@@ -5,6 +5,11 @@ import type {
   PullRequestCommandResult,
   PullRequestCreateInput,
   PullRequestFailureReason,
+  PullRequestListFilter,
+  PullRequestListInput,
+  PullRequestListItem,
+  PullRequestListResult,
+  PullRequestListState,
   PullRequestMergeCondition,
   PullRequestMergeState,
   PullRequestPlatformAdapter,
@@ -14,6 +19,7 @@ import type {
 } from './pull-request-adapter-types'
 import { PullRequestCommandError } from './pull-request-adapter-types'
 import {
+  assertListFiltersSupported,
   classifyFailure,
   invalidRequiredField,
   nonNegativeInteger,
@@ -25,6 +31,7 @@ import {
   parseCommandJsonArray,
   requiredBoolean,
   requiredNonNegativeInteger,
+  requiredPositiveInteger,
   requiredString,
   requiredTimestamp,
   sortMergeConditions,
@@ -45,6 +52,18 @@ const PAGE_LIMIT = 50
  */
 export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
   readonly platform = 'gitea' as const
+  // The Gitea list API only accepts label ids; the normalized --label is names.
+  readonly supportedListFilters: ReadonlySet<PullRequestListFilter> = new Set([
+    'state',
+    'author',
+    'base',
+  ])
+  // Gitea silently ignores state=merged and returns closed rows; reject it.
+  readonly supportedListStates: ReadonlySet<PullRequestListState> = new Set([
+    'open',
+    'closed',
+    'all',
+  ])
   constructor(private readonly dependencies: PullRequestAdapterDependencies) {}
 
   async view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
@@ -151,6 +170,20 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
     const url = stringValue(created.html_url) ?? stringValue(created.url)
     if (!url) invalidRequiredField('Gitea html_url', created.html_url)
     return { canonicalUrl: url }
+  }
+
+  async list(input: PullRequestListInput): Promise<PullRequestListResult> {
+    assertListFiltersSupported(this, input)
+    const params = new URLSearchParams()
+    params.set('state', input.state)
+    params.set('limit', String(input.limit))
+    if (input.author !== undefined) params.set('poster', input.author)
+    if (input.base !== undefined) params.set('base_branch', input.base)
+    const endpoint = `/repos/${encodeRepositoryPath(input.repositoryPath)}/pulls?${params.toString()}`
+    const result = await this.run(input.host, endpoint)
+    assertTeaSuccess(result)
+    const items = parseCommandJsonArray(result).map(giteaListItem)
+    return { items, hasMore: items.length >= input.limit }
   }
 
   private async run(
@@ -268,6 +301,23 @@ function encodeRepositoryPath(path: string): string {
   if (segments.length !== 2)
     throw new PullRequestCommandError('无效的 Gitea 仓库路径', 'invalid_output')
   return segments.map((segment) => encodeURIComponent(segment)).join('/')
+}
+
+function giteaListItem(entry: unknown): PullRequestListItem {
+  const row = objectValue(entry) ?? invalidRequiredField('Gitea list item', entry)
+  const head = objectValue(row.head)
+  const base = objectValue(row.base)
+  return {
+    number: requiredPositiveInteger(row.number, 'Gitea number'),
+    canonicalUrl: requiredString(row.html_url, 'Gitea html_url'),
+    title: requiredString(row.title, 'Gitea title'),
+    state: giteaState(row),
+    isDraft: requiredBoolean(row.draft, 'Gitea draft'),
+    author: objectString(row.user, 'login') ?? objectString(row.user, 'full_name'),
+    headLabel: requiredString(head?.ref, 'Gitea head.ref'),
+    baseLabel: requiredString(base?.ref, 'Gitea base.ref'),
+    updatedAt: requiredTimestamp(row.updated_at, 'Gitea updated_at'),
+  }
 }
 
 function giteaState(detail: Record<string, unknown>): PullRequestSnapshot['state'] {

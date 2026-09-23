@@ -30,6 +30,7 @@ let summaryUnavailable = false
 let daemonFailure:
   | { path: string; status: number; code: string; message: string; data?: unknown }
   | undefined
+let listResult: Record<string, unknown> = { items: [], hasMore: false }
 const snapshot = () => ({
   title: 'PR title',
   state: merged ? 'merged' : 'open',
@@ -66,6 +67,7 @@ beforeEach(async () => {
   baseLabel = 'feature/base'
   summaryUnavailable = false
   daemonFailure = undefined
+  listResult = { items: [], hasMore: false }
   daemon = createServer(async (req, res) => {
     const chunks: Buffer[] = []
     for await (const c of req) chunks.push(Buffer.from(c))
@@ -86,6 +88,7 @@ beforeEach(async () => {
     if (req.url === '/api/daemon/pullRequest/view') result = snapshot()
     else if (req.url === '/api/daemon/pullRequest/create')
       result = { canonicalUrl: 'https://github.com/acme/repo/pull/42' }
+    else if (req.url === '/api/daemon/pullRequest/list') result = listResult
     else if (req.url === '/api/daemon/pullRequest/status')
       result = { state: statusMerged || merged ? 'merged' : 'open', base: { label: baseLabel } }
     else if (req.url === '/api/daemon/pullRequest/merge') {
@@ -678,4 +681,178 @@ it('resolves Markdown attachment PR links without contacting a Computer', async 
     },
   ])
   expect(calls).toHaveLength(0)
+})
+
+it('lists repository pull requests for the caller Agent without writing DB state', async () => {
+  listResult = {
+    items: [
+      {
+        number: 42,
+        canonicalUrl: 'https://github.com/acme/repo/pull/42?tab=checks',
+        title: 'PR title',
+        state: 'open',
+        isDraft: false,
+        author: 'dev',
+        headLabel: 'feature/head',
+        baseLabel: 'main',
+        updatedAt: 10,
+      },
+    ],
+    hasMore: true,
+  }
+  const result = await rpc('pullRequest/list', { state: 'open', limit: 30 }, true)
+
+  expect(result.response.status).toBe(200)
+  expect(result.body).toEqual({
+    items: [
+      {
+        number: 42,
+        canonicalUrl: 'https://github.com/acme/repo/pull/42',
+        title: 'PR title',
+        state: 'open',
+        isDraft: false,
+        author: 'dev',
+        headLabel: 'feature/head',
+        baseLabel: 'main',
+        updatedAt: 10,
+      },
+    ],
+    hasMore: true,
+    executionComputer: {
+      computerId: 1,
+      name: 'C',
+      mode: 'session',
+      source: 'caller_session',
+    },
+  })
+  expect(calls).toEqual([
+    {
+      path: '/api/daemon/pullRequest/list',
+      body: {
+        sessionId: 1,
+        host: 'github.com',
+        repositoryPath: 'acme/repo',
+        state: 'open',
+        limit: 30,
+      },
+    },
+  ])
+  expect(await target.one('SELECT count(*)::int AS n FROM "pullRequests"')).toEqual({ n: 0 })
+})
+
+it('sends every list filter and applies --repo on the task repository host', async () => {
+  const result = await rpc(
+    'pullRequest/list',
+    {
+      repo: 'acme/other',
+      state: 'all',
+      author: 'dev',
+      base: 'main',
+      labels: ['bug', 'p1'],
+      createdAfter: '2026-09-01',
+      createdBefore: '2026-09-30',
+      updatedAfter: '2026-09-02',
+      updatedBefore: '2026-09-29',
+      limit: 5,
+    },
+    true,
+  )
+  expect(result.response.status).toBe(200)
+  expect(calls).toEqual([
+    {
+      path: '/api/daemon/pullRequest/list',
+      body: {
+        sessionId: 1,
+        host: 'github.com',
+        repositoryPath: 'acme/other',
+        state: 'all',
+        author: 'dev',
+        base: 'main',
+        labels: ['bug', 'p1'],
+        createdAfter: '2026-09-01',
+        createdBefore: '2026-09-30',
+        updatedAfter: '2026-09-02',
+        updatedBefore: '2026-09-29',
+        limit: 5,
+      },
+    },
+  ])
+})
+
+it('rejects Human pullRequest/list because list is Session-scoped', async () => {
+  const result = await rpc('pullRequest/list', { state: 'open', limit: 30 })
+  expect(result.response.status).toBe(401)
+  expect(result.body.code).toBe('AuthenticationRequired')
+  expect(calls).toEqual([])
+})
+
+it('rejects a repository without a git URL before contacting a Computer', async () => {
+  await target.client.query('UPDATE "repos" SET "gitUrl"=NULL WHERE "id"=1')
+  const result = await rpc('pullRequest/list', { state: 'open', limit: 30 }, true)
+  expect(result.response.status).toBe(400)
+  expect(result.body.code).toBe('InvalidParams')
+  expect(calls).toEqual([])
+})
+
+it('passes through PullRequestFilterUnsupported with the execution computer', async () => {
+  daemonFailure = {
+    path: '/api/daemon/pullRequest/list',
+    status: 400,
+    code: 'PullRequestFilterUnsupported',
+    message: 'Gitea 不支持以下过滤：state=merged',
+    data: { platform: 'gitea', filters: ['state=merged'] },
+  }
+  const result = await rpc('pullRequest/list', { state: 'merged', limit: 30 }, true)
+  expect(result.response.status).toBe(400)
+  expect(result.body).toEqual({
+    code: 'PullRequestFilterUnsupported',
+    message: 'Gitea 不支持以下过滤：state=merged',
+    data: {
+      platform: 'gitea',
+      filters: ['state=merged'],
+      executionComputer: {
+        computerId: 1,
+        name: 'C',
+        mode: 'session',
+        source: 'caller_session',
+      },
+    },
+  })
+})
+
+it('fails loud when the Daemon returns an unparseable pull request URL', async () => {
+  listResult = {
+    items: [
+      {
+        number: 42,
+        canonicalUrl: 'https://example.test/not/a/pull/42',
+        title: 'PR title',
+        state: 'open',
+        isDraft: false,
+        author: null,
+        headLabel: 'feature',
+        baseLabel: 'main',
+        updatedAt: 10,
+      },
+    ],
+    hasMore: false,
+  }
+  const result = await rpc('pullRequest/list', { state: 'open', limit: 30 }, true)
+  expect(result.response.status).toBe(502)
+  expect(result.body).toMatchObject({ code: 'InvalidDaemonResponse' })
+})
+
+it('rejects malformed pullRequest/list requests', async () => {
+  for (const params of [
+    { state: 'wat', limit: 30 },
+    { state: 'open', limit: 0 },
+    { state: 'open', limit: 101 },
+    { state: 'open', limit: 30, taskId: 1 },
+    { state: 'open', limit: 30, repo: 'not-a-path' },
+  ]) {
+    const result = await rpc('pullRequest/list', params, true)
+    expect(result.response.status, JSON.stringify(params)).toBe(400)
+    expect(result.body.code).toBe('InvalidParams')
+  }
+  expect(calls).toEqual([])
 })

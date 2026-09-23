@@ -33,6 +33,7 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 
 - `beecodeai pr create --title <title> [--body <text>] [--draft]` — 在当前任务的工作区创建 PR/MR（源分支须已推送到远端；不会自动 push）
 - `beecodeai pr view --url <PR/MR URL>` — 查看 PR/MR 的实时状态、源分支和目标分支
+- `beecodeai pr list` — 列出当前任务代码库在平台上的 PR/MR（仓库维度；可按状态/作者/目标分支/标签/时间过滤）
 - `beecodeai pr merge --url <PR/MR URL>` — 由当前任务 executor 发起受控合并，通常用于非主干 PR/MR
 
 ### 重负载执行

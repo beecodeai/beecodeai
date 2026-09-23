@@ -4,6 +4,11 @@ import type {
   PullRequestCliTool,
   PullRequestCommandResult,
   PullRequestCreateInput,
+  PullRequestListFilter,
+  PullRequestListInput,
+  PullRequestListItem,
+  PullRequestListResult,
+  PullRequestListState,
   PullRequestMergeCondition,
   PullRequestMergeState,
   PullRequestPlatformAdapter,
@@ -12,15 +17,19 @@ import type {
   ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
 import {
+  assertListFiltersSupported,
   extractCreatedPullRequestUrl,
   invalidRequiredField,
   nonNegativeInteger,
+  normalizeListInstant,
   normalizeText,
   objectString,
+  objectValue,
   parseCommandJson,
   parseCommandJsonArray,
   requiredBoolean,
   requiredNonNegativeInteger,
+  requiredPositiveInteger,
   requiredState,
   requiredString,
   requiredTimestamp,
@@ -28,6 +37,18 @@ import {
   stringValue,
   unavailableChangeSummary,
 } from './pull-request-adapter-utils'
+
+const LIST_FIELDS = [
+  'number',
+  'title',
+  'state',
+  'isDraft',
+  'author',
+  'headRefName',
+  'baseRefName',
+  'updatedAt',
+  'url',
+].join(',')
 
 const VIEW_FIELDS = [
   'title',
@@ -46,6 +67,22 @@ const VIEW_FIELDS = [
 
 export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
   readonly platform = 'github' as const
+  readonly supportedListFilters: ReadonlySet<PullRequestListFilter> = new Set([
+    'state',
+    'author',
+    'base',
+    'label',
+    'createdAfter',
+    'createdBefore',
+    'updatedAfter',
+    'updatedBefore',
+  ])
+  readonly supportedListStates: ReadonlySet<PullRequestListState> = new Set([
+    'open',
+    'closed',
+    'merged',
+    'all',
+  ])
   constructor(private readonly dependencies: PullRequestAdapterDependencies) {}
 
   async view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
@@ -143,6 +180,30 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
     return { canonicalUrl: extractCreatedPullRequestUrl(result, 'github') }
   }
 
+  async list(input: PullRequestListInput): Promise<PullRequestListResult> {
+    assertListFiltersSupported(this, input)
+    const args = [
+      'pr',
+      'list',
+      '-R',
+      `${input.host}/${input.repositoryPath}`,
+      '--state',
+      input.state,
+      '--limit',
+      String(input.limit),
+      '--json',
+      LIST_FIELDS,
+    ]
+    if (input.author !== undefined) args.push('--author', input.author)
+    if (input.base !== undefined) args.push('--base', input.base)
+    for (const label of input.labels ?? []) args.push('--label', label)
+    const qualifiers = githubSearchQualifiers(input)
+    if (qualifiers.length > 0) args.push('--search', qualifiers.join(' '))
+    const result = await this.dependencies.command(this.requireBinary(), args)
+    const items = parseCommandJsonArray(result).map(githubListItem)
+    return { items, hasMore: items.length >= input.limit }
+  }
+
   private requireBinary(): PullRequestCliTool {
     return 'gh'
   }
@@ -188,6 +249,35 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
     } catch (error) {
       return unavailableChangeSummary('GitHub', error)
     }
+  }
+}
+
+/** GitHub has no created/updated flags; date bounds are search qualifiers. */
+function githubSearchQualifiers(input: PullRequestListInput): string[] {
+  const qualifiers: string[] = []
+  if (input.createdAfter !== undefined)
+    qualifiers.push(`created:>=${normalizeListInstant(input.createdAfter)}`)
+  if (input.createdBefore !== undefined)
+    qualifiers.push(`created:<=${normalizeListInstant(input.createdBefore)}`)
+  if (input.updatedAfter !== undefined)
+    qualifiers.push(`updated:>=${normalizeListInstant(input.updatedAfter)}`)
+  if (input.updatedBefore !== undefined)
+    qualifiers.push(`updated:<=${normalizeListInstant(input.updatedBefore)}`)
+  return qualifiers
+}
+
+function githubListItem(entry: unknown): PullRequestListItem {
+  const row = objectValue(entry) ?? invalidRequiredField('GitHub list item', entry)
+  return {
+    number: requiredPositiveInteger(row.number, 'GitHub number'),
+    canonicalUrl: requiredString(row.url, 'GitHub url'),
+    title: requiredString(row.title, 'GitHub title'),
+    state: requiredState(row.state, 'GitHub state'),
+    isDraft: requiredBoolean(row.isDraft, 'GitHub isDraft'),
+    author: objectString(row.author, 'login'),
+    headLabel: requiredString(row.headRefName, 'GitHub headRefName'),
+    baseLabel: requiredString(row.baseRefName, 'GitHub baseRefName'),
+    updatedAt: requiredTimestamp(row.updatedAt, 'GitHub updatedAt'),
   }
 }
 

@@ -52,6 +52,19 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     invalidResponse: { canonicalUrl: 'not-a-url' },
   },
   {
+    method: 'pullRequest/list',
+    validRequest: {
+      sessionId: 'session_a',
+      host: 'github.com',
+      repositoryPath: 'a/b',
+      state: 'open',
+      limit: 30,
+    },
+    invalidRequest: { sessionId: 'session_a', host: 'github.com', repositoryPath: 'a/b' },
+    validResponse: { items: [], hasMore: false },
+    invalidResponse: { items: {}, hasMore: false },
+  },
+  {
     method: 'agent/modelOptions',
     validRequest: { runtimeType: 'claude' },
     invalidRequest: { computerId: 'client-selected' },

@@ -1,8 +1,45 @@
 import { readFileSync } from 'node:fs'
 
 import type { Command } from 'commander'
+import { pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, parseTaskId } from '../runtime-services'
+
+/** pr list 行字段：CLI 消费的稳定投影，时间戳由 encodeOutput 统一归一。 */
+const PR_LIST_FIELDS = [
+  'number',
+  'title',
+  'state',
+  'isDraft',
+  'author',
+  'headLabel',
+  'baseLabel',
+  'updatedAt',
+  'canonicalUrl',
+] as const
+
+const DEFAULT_PR_LIST_LIMIT = 30
+const MAX_PR_LIST_LIMIT = 100
+
+function parsePrListLimit(value: string): number {
+  const limit = Number(value)
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PR_LIST_LIMIT) {
+    throw new Error(`limit 必须是 1..${MAX_PR_LIST_LIMIT} 的整数`)
+  }
+  return limit
+}
+
+function collect(value: string, previous: string[] = []): string[] {
+  return [...previous, value]
+}
+
+function projectPullRequestList(data: unknown): Record<string, unknown> {
+  const response = data as { items: Record<string, unknown>[]; hasMore?: boolean }
+  return {
+    ...(response.hasMore === undefined ? {} : { hasMore: response.hasMore }),
+    items: pickList(response.items, PR_LIST_FIELDS),
+  }
+}
 
 export function registerPullRequestCommands(program: Command, services: CliCommandServices): void {
   const { output, requireTaskId, serverApiCall, withErrorHandling } = services
@@ -57,6 +94,58 @@ export function registerPullRequestCommands(program: Command, services: CliComma
     .addHelpText(
       'after',
       '\n说明：在调用方 Session 所属任务的工作区创建 PR/MR；源分支必须已 push 到远端，不会自动 push。仅在 Agent Session 中可用。',
+    )
+
+  pr.command('list')
+    .description('列出当前任务所属代码库的 PR/MR（仓库维度）')
+    .option('--repo <owner/repo>', '覆盖代码库路径（同一 host，默认当前任务代码库）')
+    .option('--state <state>', '状态过滤: open|closed|merged|all（默认 open）', 'open')
+    .option('--author <user>', '按作者过滤')
+    .option('--base <branch>', '按目标分支过滤')
+    .option('--label <label>', '按标签过滤（可重复，多标签为 AND）', collect, [])
+    .option('--created-after <date>', '创建时间大于等于（ISO 8601）')
+    .option('--created-before <date>', '创建时间小于等于（ISO 8601）')
+    .option('--updated-after <date>', '更新时间大于等于（ISO 8601）')
+    .option('--updated-before <date>', '更新时间小于等于（ISO 8601）')
+    .option(
+      '--limit <n>',
+      `返回上限，默认 ${DEFAULT_PR_LIST_LIMIT}，最大 ${MAX_PR_LIST_LIMIT}`,
+      parsePrListLimit,
+    )
+    .action(
+      withErrorHandling(
+        async (opts: {
+          repo?: string
+          state: string
+          author?: string
+          base?: string
+          label: string[]
+          createdAfter?: string
+          createdBefore?: string
+          updatedAfter?: string
+          updatedBefore?: string
+          limit?: number
+        }) => {
+          const params: Record<string, unknown> = {
+            state: opts.state,
+            limit: opts.limit ?? DEFAULT_PR_LIST_LIMIT,
+          }
+          if (opts.repo !== undefined) params.repo = opts.repo
+          if (opts.author !== undefined) params.author = opts.author
+          if (opts.base !== undefined) params.base = opts.base
+          if (opts.label.length > 0) params.labels = opts.label
+          if (opts.createdAfter !== undefined) params.createdAfter = opts.createdAfter
+          if (opts.createdBefore !== undefined) params.createdBefore = opts.createdBefore
+          if (opts.updatedAfter !== undefined) params.updatedAfter = opts.updatedAfter
+          if (opts.updatedBefore !== undefined) params.updatedBefore = opts.updatedBefore
+          const result = await serverApiCall('pullRequest/list', params)
+          output(result, projectPullRequestList)
+        },
+      ),
+    )
+    .addHelpText(
+      'after',
+      '\n说明：列出调用方 Session 所属任务代码库在平台上的 PR/MR；仅 Agent Session 可用。平台不支持的过滤会一次性明确报错，不会静默忽略。',
     )
 
   pr.command('merge')

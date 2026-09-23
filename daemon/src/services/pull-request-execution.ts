@@ -6,14 +6,19 @@ import {
   PullRequestCommandError,
   type PullRequestCommandResult,
   type PullRequestFailureReason,
+  type PullRequestListInput,
+  type PullRequestListResult,
+  type PullRequestPlatform,
   type PullRequestPlatformAdapter,
   type PullRequestSnapshot,
   type PullRequestStatus,
+  PullRequestUnsupportedFilterError,
   type ResolvedPullRequestAdapter,
   type ResolvedPullRequestUrl,
   runPullRequestCommand,
 } from './pull-request-adapters'
 import { type PullRequestCreateTarget, resolveCreateTarget } from './pull-request-create-target'
+import { resolvePlatformForHost } from './pull-request-platform'
 import { createTeaLoginResolver, resolveTeaCommandCwd } from './pull-request-tea-login'
 
 interface PullRequestExecutionRegistry {
@@ -40,6 +45,10 @@ export interface PullRequestExecutionDependencies {
     workdir: string,
     overrides: { head?: string; base?: string },
   ) => Promise<PullRequestCreateTarget>
+  resolvePlatform?: (
+    host: string,
+    cwd: string,
+  ) => Promise<{ platform: PullRequestPlatform; host: string }>
 }
 
 export interface PullRequestExecutionMergeResult {
@@ -150,6 +159,29 @@ export function createPullRequestExecutionOperations(
         throw executionError('PullRequestCreateFailed', error, target.platform)
       }
     },
+    async list(sessionId: number, input: PullRequestListInput): Promise<PullRequestListResult> {
+      const workdir = await dependencies.resolveWorkdir(sessionId)
+      const resolvePlatform = dependencies.resolvePlatform ?? resolvePlatformForHost
+      let target: { platform: PullRequestPlatform; host: string }
+      try {
+        target = await resolvePlatform(input.host, workdir)
+      } catch (error) {
+        throw executionError('PullRequestListFailed', error)
+      }
+      const adapter = buildRegistry(workdir).resolvePlatform(target.platform)
+      if (!adapter)
+        throw new RpcError('UnsupportedPullRequestPlatform', 'Unsupported pull request platform')
+      try {
+        return await adapter.list({ ...input, host: target.host })
+      } catch (error) {
+        if (error instanceof PullRequestUnsupportedFilterError)
+          throw new RpcError('PullRequestFilterUnsupported', error.message, {
+            platform: error.platform,
+            filters: [...error.filters],
+          })
+        throw executionError('PullRequestListFailed', error, target.platform)
+      }
+    },
     async viewGlobal(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
       const resolved = await resolveGlobal(ref)
       try {
@@ -204,7 +236,11 @@ function mergeRefreshOutcomeUnknown(execution: PullRequestCommandResult): RpcErr
 }
 
 function executionError(
-  code: 'PullRequestViewFailed' | 'PullRequestMergeFailed' | 'PullRequestCreateFailed',
+  code:
+    | 'PullRequestViewFailed'
+    | 'PullRequestMergeFailed'
+    | 'PullRequestCreateFailed'
+    | 'PullRequestListFailed',
   error: unknown,
   platform?: ResolvedPullRequestUrl['platform'],
 ): RpcError {
