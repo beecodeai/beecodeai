@@ -1,15 +1,39 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createWindowsDaemonService,
   generateWindowsInstallationProcessIdsScript,
+  generateWindowsTaskDefinitionScript,
   generateWindowsTaskScript,
   generateWindowsTaskStateScript,
+  parseWindowsTaskDefinition,
+  sameWindowsTaskDefinition,
   WindowsDaemonService,
   windowsDaemonReadyForInstall,
+  windowsTaskDefinition,
   windowsTaskName,
 } from '../../src/cli/daemon-service-windows'
 
 const WINDOWS_TASK_NAME = windowsTaskName('v6')
+
+/** 与多数 install 用例一致的安装参数。 */
+const TASK_OPTIONS = {
+  executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
+  hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+  workingDirectory: 'C:\\BeeCodeAI',
+  logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+  taskName: WINDOWS_TASK_NAME,
+}
+
+/** 构造 Get-ScheduledTask 导出的注册定义 JSON；默认与 TASK_OPTIONS 期望一致。 */
+function registeredDefinitionJson(overrides: Record<string, unknown> = {}): string {
+  const user = process.env.USERNAME ?? 'winadmin'
+  return JSON.stringify({
+    ...windowsTaskDefinition(TASK_OPTIONS),
+    userId: user,
+    triggerUserId: `win11-test\\${user}`,
+    ...overrides,
+  })
+}
 
 const runtimeState = vi.hoisted(() => ({
   current: null as {
@@ -26,6 +50,14 @@ vi.mock('../../src/daemon-runtime-state', async (importOriginal) => {
 })
 
 describe('Windows daemon scheduled task service', () => {
+  beforeEach(() => {
+    vi.stubEnv('USERNAME', 'winadmin')
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
   it('accepts local health while Server registration is retrying', () => {
     expect(
       windowsDaemonReadyForInstall({
@@ -153,6 +185,7 @@ describe('Windows daemon scheduled task service', () => {
     await expect(service.install({ start: false })).resolves.toEqual({
       service: WINDOWS_TASK_NAME,
       active: false,
+      taskRegistered: true,
     })
     expect(runPowerShell.mock.calls.map(([script]) => script).join('\n')).toContain(
       'Disable-ScheduledTask',
@@ -160,24 +193,27 @@ describe('Windows daemon scheduled task service', () => {
   })
 
   it('restarts an existing task without re-registering it', async () => {
-    const runPowerShell = vi.fn(async () => '')
+    const scripts: string[] = []
+    const runPowerShell = vi.fn(async (script: string) => {
+      scripts.push(script)
+      if (script.includes('hostExecutablePath')) return registeredDefinitionJson()
+      return ''
+    })
     let healthChecks = 0
     const service = new WindowsDaemonService({
-      taskName: WINDOWS_TASK_NAME,
-      executablePath: 'C:\\BeeCodeAI\\beecodeai.exe',
-      hostExecutablePath: 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
-      workingDirectory: 'C:\\BeeCodeAI',
-      logPath: 'C:\\BeeCodeAI\\logs\\daemon.log',
+      ...TASK_OPTIONS,
       runPowerShell,
       readTaskState: vi.fn(async () => 'Ready'),
       readHealth: vi.fn(async () => healthChecks++ > 0),
     })
 
-    await expect(service.install()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
+    await expect(service.install()).resolves.toEqual({
+      service: WINDOWS_TASK_NAME,
+      active: true,
+      taskRegistered: false,
+    })
 
-    expect(runPowerShell.mock.calls.map(([script]) => script).join('\n')).not.toContain(
-      'Register-ScheduledTask',
-    )
+    expect(scripts.join('\n')).not.toContain('Register-ScheduledTask')
   })
 
   it('reports task and health state separately', async () => {
@@ -363,6 +399,7 @@ describe('Windows daemon scheduled task service', () => {
     await expect(service.install()).resolves.toEqual({
       service: WINDOWS_TASK_NAME,
       active: true,
+      taskRegistered: true,
     })
     expect(runPowerShell.mock.calls.map(([script]) => script).join('\n')).toContain(
       'Register-ScheduledTask',
@@ -392,6 +429,7 @@ describe('Windows daemon scheduled task service', () => {
     await expect(service.install({ start: false })).resolves.toEqual({
       service: WINDOWS_TASK_NAME,
       active: false,
+      taskRegistered: true,
     })
     expect(readHealth).not.toHaveBeenCalled()
   })
@@ -443,5 +481,220 @@ describe('Windows daemon scheduled task service', () => {
     })
 
     await expect(service.uninstall()).rejects.toThrow('did not unregister within 2 seconds')
+  })
+
+  it('does not re-register when the registered definition matches', async () => {
+    const scripts: string[] = []
+    const runPowerShell = vi.fn(async (script: string) => {
+      scripts.push(script)
+      if (script.includes('hostExecutablePath')) return registeredDefinitionJson()
+      return ''
+    })
+    let healthChecks = 0
+    const service = new WindowsDaemonService({
+      ...TASK_OPTIONS,
+      runPowerShell,
+      readTaskState: vi.fn(async () => 'Ready'),
+      readHealth: vi.fn(async () => healthChecks++ > 0),
+    })
+
+    const result = await service.install()
+
+    expect(result).toEqual({
+      service: WINDOWS_TASK_NAME,
+      active: true,
+      taskRegistered: false,
+    })
+    expect(scripts.join('\n')).not.toContain('Register-ScheduledTask')
+  })
+
+  it('re-registers when the registered definition drifts', async () => {
+    const scripts: string[] = []
+    const runPowerShell = vi.fn(async (script: string) => {
+      scripts.push(script)
+      if (script.includes('hostExecutablePath')) {
+        return registeredDefinitionJson({ hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe' })
+      }
+      return ''
+    })
+    let healthChecks = 0
+    const service = new WindowsDaemonService({
+      ...TASK_OPTIONS,
+      runPowerShell,
+      readTaskState: vi.fn(async () => 'Ready'),
+      readHealth: vi.fn(async () => healthChecks++ > 0),
+    })
+
+    const result = await service.install()
+
+    expect(result.taskRegistered).toBe(true)
+    expect(scripts.join('\n')).toContain('Register-ScheduledTask')
+  })
+
+  it('stops a running task before re-registering a drifted definition', async () => {
+    const scripts: string[] = []
+    const runPowerShell = vi.fn(async (script: string) => {
+      scripts.push(script)
+      if (script.includes('hostExecutablePath')) {
+        return registeredDefinitionJson({ hostExecutablePath: 'C:\\Old\\beecodeai-desktop.exe' })
+      }
+      return ''
+    })
+    let healthChecks = 0
+    const service = new WindowsDaemonService({
+      ...TASK_OPTIONS,
+      runPowerShell,
+      readTaskState: vi.fn().mockResolvedValueOnce('Running').mockResolvedValue('Ready'),
+      readHealth: vi.fn(async () => healthChecks++ > 1),
+    })
+
+    const result = await service.install()
+
+    expect(result.taskRegistered).toBe(true)
+    const stopIndex = scripts.findIndex((script) => script.includes('Stop-ScheduledTask'))
+    const registerIndex = scripts.findIndex((script) => script.includes('Register-ScheduledTask'))
+    expect(stopIndex).toBeGreaterThanOrEqual(0)
+    expect(registerIndex).toBeGreaterThan(stopIndex)
+  })
+
+  it('re-registers conservatively when the registered definition cannot be read', async () => {
+    const scripts: string[] = []
+    const runPowerShell = vi.fn(async (script: string) => {
+      scripts.push(script)
+      if (script.includes('hostExecutablePath')) throw new Error('task definition read failed')
+      return ''
+    })
+    const service = new WindowsDaemonService({
+      ...TASK_OPTIONS,
+      runPowerShell,
+      readTaskState: vi.fn(async () => 'Ready'),
+      readHealth: vi.fn(async () => false),
+    })
+
+    const result = await service.install({ start: false })
+
+    expect(result.taskRegistered).toBe(true)
+    expect(scripts.join('\n')).toContain('Register-ScheduledTask')
+  })
+
+  it('compares task definitions with the same normalization as hostSync', () => {
+    const expected = windowsTaskDefinition(TASK_OPTIONS)
+    const current = {
+      ...expected,
+      hostExecutablePath: 'c:/beecodeai/BEECODEAI-DESKTOP.EXE',
+      workingDirectory: 'c:/beecodeai',
+      runLevel: 'limited',
+      logonType: 'interactive',
+      userId: 'win11-test\\winadmin',
+      triggerUserId: 'winadmin',
+    }
+
+    expect(sameWindowsTaskDefinition(expected, current, 'winadmin')).toBe(true)
+  })
+
+  it('treats every generator field change as drift', () => {
+    const expected = windowsTaskDefinition(TASK_OPTIONS)
+    const base = {
+      ...expected,
+      userId: 'winadmin',
+      triggerUserId: 'win11-test\\winadmin',
+    }
+    const mutators: Array<(definition: typeof base) => void> = [
+      (definition) => {
+        definition.hostExecutablePath = 'C:\\Other\\beecodeai-desktop.exe'
+      },
+      (definition) => {
+        definition.arguments = '--other'
+      },
+      (definition) => {
+        definition.workingDirectory = 'C:\\Other'
+      },
+      (definition) => {
+        definition.runLevel = 'Highest'
+      },
+      (definition) => {
+        definition.logonType = 'Password'
+      },
+      (definition) => {
+        definition.triggerAtLogon = false
+      },
+      (definition) => {
+        definition.startWhenAvailable = false
+      },
+      (definition) => {
+        definition.allowStartIfOnBatteries = false
+      },
+      (definition) => {
+        definition.dontStopIfGoingOnBatteries = false
+      },
+      (definition) => {
+        definition.executionTimeLimitZero = false
+      },
+      (definition) => {
+        definition.restartCount = 0
+      },
+      (definition) => {
+        definition.restartIntervalMinutes = 5
+      },
+      (definition) => {
+        definition.description = 'other'
+      },
+      (definition) => {
+        definition.userId = 'OTHER\\someone'
+      },
+      (definition) => {
+        definition.triggerUserId = ''
+      },
+    ]
+    for (const mutate of mutators) {
+      const changed = { ...base }
+      mutate(changed)
+      expect(sameWindowsTaskDefinition(expected, changed, 'winadmin')).toBe(false)
+    }
+    // taskName 是查找键，不参与比较（与 Rust 一致）。
+    const renamed = { ...base, taskName: 'Other Task' }
+    expect(sameWindowsTaskDefinition(expected, renamed, 'winadmin')).toBe(true)
+  })
+
+  it('parses the registered definition and rejects null or malformed output', () => {
+    const parsed = parseWindowsTaskDefinition(registeredDefinitionJson())
+
+    expect(parsed?.hostExecutablePath).toBe(TASK_OPTIONS.hostExecutablePath)
+    expect(parsed?.userId).toBe('winadmin')
+    expect(parseWindowsTaskDefinition('')).toBeNull()
+    expect(parseWindowsTaskDefinition('null')).toBeNull()
+    expect(parseWindowsTaskDefinition('not json')).toBeNull()
+    expect(parseWindowsTaskDefinition('[]')).toBeNull()
+
+    const partial = parseWindowsTaskDefinition('{"taskName":"BeeCodeAI Daemon v6"}')
+    if (partial === null) throw new Error('expected partial definition')
+    expect(
+      sameWindowsTaskDefinition(windowsTaskDefinition(TASK_OPTIONS), partial, 'winadmin'),
+    ).toBe(false)
+  })
+
+  it('reads the registered definition with XmlConvert instead of a raw TimeSpan cast', () => {
+    const script = generateWindowsTaskDefinitionScript(WINDOWS_TASK_NAME)
+
+    expect(script).toContain('Get-ScheduledTask')
+    expect(script).toContain('[System.Xml.XmlConvert]::ToTimeSpan')
+    expect(script).not.toContain('[TimeSpan]$settings')
+    expect(script).toContain("'BeeCodeAI Daemon v6'")
+  })
+
+  it('keeps generator literals aligned with windowsTaskDefinition', () => {
+    const script = generateWindowsTaskScript(TASK_OPTIONS)
+    const definition = windowsTaskDefinition(TASK_OPTIONS)
+
+    expect(script).toContain(`-Argument '${definition.arguments}'`)
+    expect(script).toContain(`-RunLevel ${definition.runLevel}`)
+    expect(script).toContain('-ExecutionTimeLimit ([TimeSpan]::Zero)')
+    expect(script).toContain(`-RestartCount ${definition.restartCount}`)
+    expect(script).toContain(`New-TimeSpan -Minutes ${definition.restartIntervalMinutes}`)
+    expect(script).toContain('-StartWhenAvailable')
+    expect(script).toContain('-AllowStartIfOnBatteries')
+    expect(script).toContain('-DontStopIfGoingOnBatteries')
+    expect(script).toContain('New-ScheduledTaskTrigger -AtLogOn')
+    expect(script).toContain(`-Description '${definition.description}'`)
   })
 })
