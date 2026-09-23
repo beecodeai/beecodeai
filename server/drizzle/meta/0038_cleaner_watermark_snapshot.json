@@ -1,6 +1,6 @@
 {
-  "id": "14f4b941-ab89-4158-852e-5b8258670f56",
-  "prevId": "ad781c6c-39d2-4b09-9a16-d421f7356933",
+  "id": "74f0311b-51e7-4437-9b35-431cc3145b26",
+  "prevId": "14f4b941-ab89-4158-852e-5b8258670f56",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2639,6 +2639,12 @@
         },
         "closedAt": {
           "name": "closedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "cleanedAt": {
+          "name": "cleanedAt",
           "type": "bigint",
           "primaryKey": false,
           "notNull": false

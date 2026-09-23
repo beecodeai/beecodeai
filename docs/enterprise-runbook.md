@@ -171,6 +171,16 @@ Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境
 - 从旧版升级：先在旧数据目录内把 `deploy.<代号>.env` → `deploy.env`、`external.<代号>.env` → `external.env`、`compose.<代号>.yaml` → `docker-compose.yaml`（目录名按需统一为 `~/deploy/beecodeai-<代号>`），再执行 `deploy.sh`。检测到旧命名脚本会明确报错，不会当新装重写。
 - 安全边界：`/dl` 与根路径 `/install.sh`、`/install.ps1` 是公开只读静态文件，不做鉴权、签名链接、CDN 或防下载；`deploy.env`/`external.env` 含数据库与 Meilisearch 密钥，权限 0600，不得外传。
 
+### 2.8 closed Task 物化清理（cleaner）
+
+Server 周期性（`BEECODEAI_SERVER_CLEANER_INTERVAL_MS`，默认 60000ms）向相关 Computer 的 Daemon 发起 `task/cleanup`，删除已关闭 Task 的整个物化目录 `tasks/<taskId>`（含 `workdirs/`、`uploads/`）。
+
+- 清理延迟默认 3 天：`BEECODEAI_SERVER_TASK_TTL=259200`（秒）。只有 `closedAt` 早于 `now - TTL` 且尚未清理的 Task 才会被清理。
+- `BEECODEAI_SERVER_TASK_TTL=0` 禁用 cleaner，不清理任何 closed Task。
+- 清理成功记录在 `tasks.cleanedAt` 水位；已清理的 Task 后续 tick 不再重扫。Task reopen→再次 closed 后会重新纳入清理。
+- 相关 Computer 离线时本轮跳过该 Computer，每个 Computer 每轮最多一条聚合 warn；恢复后下一轮补齐。
+- 配置入口：`BEECODEAI_SERVER_TASK_TTL` 随 Server 环境变量传入；企业部署的配置方式见 §2.5。
+
 ## 3. daemon 安装与升级
 
 ### 3.1 新装（必须人工执行）

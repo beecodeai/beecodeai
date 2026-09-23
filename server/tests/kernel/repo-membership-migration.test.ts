@@ -146,7 +146,7 @@ it('upgrades a real 0031 database: guard backfills orphan computer then enforces
     const applied = await client.query<{ count: number }>(
       `SELECT count(*)::int AS count FROM "__drizzle_migrations"`,
     )
-    expect(applied.rows[0]?.count).toBe(38)
+    expect(applied.rows[0]?.count).toBe(39)
     await expect(
       client.query(
         `INSERT INTO "computers" ("ownerUserId","name","createdAt","updatedAt") VALUES (NULL,'no-owner',1,1)`,
