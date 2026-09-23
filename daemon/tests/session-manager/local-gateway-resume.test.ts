@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ensureActiveLocalModelGateway } from '../../src/local-model-gateway/service'
+import { attachSessionToLocalModelGateway } from '../../src/local-model-gateway/service'
 import { openManagedRuntime } from '../../src/session-manager/managed-runtime-adapter'
 
 vi.mock('../../src/local-model-gateway/service', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/local-model-gateway/service')>()
-  return { ...actual, ensureActiveLocalModelGateway: vi.fn() }
+  return { ...actual, attachSessionToLocalModelGateway: vi.fn() }
 })
 vi.mock('../../src/services/login-shell', () => ({
   getAgentWorkdirLoginEnvironment: vi.fn(async () => ({})),
@@ -82,33 +82,29 @@ function open(sessionId: number, localGatewayEnabled: boolean) {
 }
 
 describe('local gateway materialization (resume re-registration)', () => {
-  it('registers on every materialization, including a resumed session', async () => {
-    const registerSession = vi.fn(() => ({
+  it('attaches the gateway on every materialization, including a resumed session', async () => {
+    vi.mocked(attachSessionToLocalModelGateway).mockImplementation(async (options) => ({
+      providerEnv: options.providerEnv,
       token: 'tok',
-      rewrittenBaseUrl: 'http://127.0.0.1:9/tok',
     }))
-    vi.mocked(ensureActiveLocalModelGateway).mockResolvedValue({
-      isRunning: () => true,
-      registerSession,
-    } as never)
-    vi.mocked(ensureActiveLocalModelGateway).mockClear()
+    vi.mocked(attachSessionToLocalModelGateway).mockClear()
     await open(1, true)
     await open(1, true) // resume: materialization runs again
-    expect(ensureActiveLocalModelGateway).toHaveBeenCalledTimes(2)
-    expect(registerSession).toHaveBeenCalledTimes(2)
-    expect(registerSession).toHaveBeenCalledWith(
+    expect(attachSessionToLocalModelGateway).toHaveBeenCalledTimes(2)
+    expect(attachSessionToLocalModelGateway).toHaveBeenCalledWith(
       expect.objectContaining({
+        gatewayEnabled: true,
         sessionId: 1,
         taskId: 1013,
         agentId: 603396,
-        targetBaseUrl: 'https://provider.test',
+        originalBaseUrl: 'https://provider.test',
       }),
     )
   })
 
-  it('does not start or register the gateway when the provider flag is off', async () => {
-    vi.mocked(ensureActiveLocalModelGateway).mockClear()
+  it('does not attach the gateway when the provider flag is off', async () => {
+    vi.mocked(attachSessionToLocalModelGateway).mockClear()
     await open(2, false)
-    expect(ensureActiveLocalModelGateway).not.toHaveBeenCalled()
+    expect(attachSessionToLocalModelGateway).not.toHaveBeenCalled()
   })
 })

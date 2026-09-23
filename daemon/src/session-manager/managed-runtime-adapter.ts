@@ -1,8 +1,6 @@
 import {
-  captureProxySnapshot,
-  ensureActiveLocalModelGateway,
+  attachSessionToLocalModelGateway,
   getActiveLocalModelGateway,
-  rewriteBaseUrlEnv,
 } from '../local-model-gateway/service'
 import type { RuntimeResourceScope } from '../resources/interface'
 import type { RuntimeSessionHandle } from '../runtime/interface'
@@ -160,33 +158,27 @@ export async function openManagedRuntime(
     let providerEnv = modelConfig.providerEnv
     // 只有显式开启 localGatewayEnabled 的 Provider 才走网关；惰性启动。
     const localGatewayEnabled = options.materialization.provider?.localGatewayEnabled === true
-    const gateway = localGatewayEnabled ? await ensureActiveLocalModelGateway() : null
-    if (gateway?.isRunning() && originalBaseUrl) {
+    if (localGatewayEnabled && originalBaseUrl) {
       try {
         const loginEnv = await getAgentWorkdirLoginEnvironment(
           options.request.taskId,
           options.request.agentId,
           options.workdir,
         )
-        const mergedNoProxy = mergeLoopbackNoProxy(loginEnv.NO_PROXY ?? loginEnv.no_proxy)
-        const registered = gateway.registerSession({
-          targetBaseUrl: originalBaseUrl,
+        const attached = await attachSessionToLocalModelGateway({
+          providerEnv,
+          originalBaseUrl,
+          gatewayEnabled: true,
           sessionId,
           taskId: options.request.taskId,
           agentId: options.request.agentId,
           runtimeType: options.materialization.context.agent.runtimeType,
           providerId: modelConfig.modelProviderId ?? null,
           modelApi: modelConfig.modelApi ?? null,
-          proxy: captureProxySnapshot(loginEnv),
+          loginEnv,
         })
-        if (registered) {
-          gatewayToken = registered.token
-          providerEnv = rewriteBaseUrlEnv(
-            modelConfig.providerEnv,
-            registered.rewrittenBaseUrl,
-            mergedNoProxy,
-          )
-        }
+        providerEnv = attached.providerEnv
+        gatewayToken = attached.token
       } catch (error) {
         // fail-open：注册失败不阻断模型请求
         console.error(

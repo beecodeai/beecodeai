@@ -17,6 +17,12 @@ interface ResumeScenarioResult {
     readonly remembered: true
   }
   readonly invalid: { readonly reason: 'not_found'; readonly residueClean: true }
+  /** 开启本机网关时：恢复前后各观察到多少条网关请求记录。 */
+  readonly gateway: {
+    readonly enabled: boolean
+    readonly beforeResume: number
+    readonly afterResume: number
+  }
   readonly cleanupSessions: readonly RuntimeVerificationSession[]
 }
 
@@ -33,7 +39,12 @@ export class RuntimeVerificationResumeScenarioFailure extends Error {
 export async function runResumeScenario(options: {
   readonly host: Pick<
     RuntimeVerificationHost,
-    'openSession' | 'restartSession' | 'openSessionAttempt'
+    | 'openSession'
+    | 'restartSession'
+    | 'openSessionAttempt'
+    | 'localGatewayEnabled'
+    | 'localGatewayAttached'
+    | 'localGatewayRecordCount'
   >
   readonly workspace: RuntimeVerificationCaseWorkspace
   readonly num: number
@@ -43,6 +54,18 @@ export async function runResumeScenario(options: {
   let resumed: RuntimeVerificationSession | undefined
   let result: ResumeScenarioResult | undefined
   let scenarioError: unknown
+  const waitForGatewayRecords = async (sessionId: number, minimum: number): Promise<number> => {
+    const deadline = Date.now() + options.timeoutMs
+    let count = options.host.localGatewayRecordCount(sessionId)
+    while (count < minimum && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      count = options.host.localGatewayRecordCount(sessionId)
+    }
+    if (count < minimum) {
+      throw new Error(`local gateway recorded ${count} requests, expected at least ${minimum}`)
+    }
+    return count
+  }
   try {
     first = await options.host.openSession(options.workspace)
     const storedNumber = String(options.num)
@@ -58,6 +81,12 @@ export async function runResumeScenario(options: {
       storedNumber,
       1,
     )
+    if (options.host.localGatewayEnabled && !options.host.localGatewayAttached(first.sessionId)) {
+      throw new Error('local gateway was not attached to the first session')
+    }
+    const gatewayBeforeResume = options.host.localGatewayEnabled
+      ? await waitForGatewayRecords(first.sessionId, 1)
+      : 0
     const runtimeSessionId = first.runtimeSessionId
     await first.forceKill()
     await waitForRuntimeVerificationMessages({
@@ -96,6 +125,12 @@ export async function runResumeScenario(options: {
       rememberedNumber,
       1,
     )
+    if (options.host.localGatewayEnabled && !options.host.localGatewayAttached(resumed.sessionId)) {
+      throw new Error('local gateway was not re-attached after resume')
+    }
+    const gatewayAfterResume = options.host.localGatewayEnabled
+      ? await waitForGatewayRecords(resumed.sessionId, gatewayBeforeResume + 1)
+      : 0
 
     const invalidAttempt = await options.host.openSessionAttempt(
       options.workspace,
@@ -121,6 +156,11 @@ export async function runResumeScenario(options: {
         remembered: true,
       },
       invalid: { reason: 'not_found', residueClean: true },
+      gateway: {
+        enabled: options.host.localGatewayEnabled,
+        beforeResume: gatewayBeforeResume,
+        afterResume: gatewayAfterResume,
+      },
       cleanupSessions: [first, resumed],
     }
   } catch (error) {

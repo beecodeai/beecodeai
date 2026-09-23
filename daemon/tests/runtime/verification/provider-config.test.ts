@@ -43,6 +43,19 @@ describe('Runtime verification provider config', () => {
     })
   })
 
+  it('accepts localGatewayEnabled for exams that exercise the local gateway', async () => {
+    const config = await readRuntimeVerificationProviderConfig(
+      writeConfig({
+        label: 'acceptance-gateway',
+        model: 'deepseek-v4-flash',
+        modelApi: 'anthropic.messages',
+        localGatewayEnabled: true,
+        env: { ANTHROPIC_API_KEY: 'secret', ANTHROPIC_BASE_URL: 'https://api.example.test' },
+      }),
+    )
+    expect(config.localGatewayEnabled).toBe(true)
+  })
+
   it('derives a report identity without provider env values', async () => {
     const config = await readRuntimeVerificationProviderConfig(
       writeConfig({

@@ -12,6 +12,7 @@ import {
   resolvePerformanceDbPath,
 } from '../model-performance/store'
 import type { ProxySnapshot } from '../model-performance/types'
+import { mergeLoopbackNoProxy } from '../services/session-environment'
 import { LocalModelGateway } from './gateway'
 import { readSystemProxy, type SystemProxySnapshot } from './system-proxy'
 
@@ -148,7 +149,7 @@ function mergeNoProxy(...values: Array<string | undefined>): string | undefined 
  * @param systemProxy 测试可注入；缺省读取当前平台系统代理。
  */
 export function captureProxySnapshot(
-  env: Readonly<Record<string, string>>,
+  env: Readonly<Record<string, string | undefined>>,
   systemProxy?: SystemProxySnapshot | null,
 ): ProxySnapshot {
   const system = systemProxy === undefined ? readSystemProxy() : systemProxy
@@ -177,4 +178,57 @@ export function rewriteBaseUrlEnv(
   // Runtime → 网关回环必须被 NO_PROXY 命中；与 login env 的 NO_PROXY 合并。
   if (noProxy) next.NO_PROXY = noProxy
   return next
+}
+
+export interface LocalModelGatewayAttachment {
+  providerEnv: Record<string, string>
+  token: string | null
+}
+
+/**
+ * 为一次 session materialization 附加本机网关（session-manager 与 runtime 验收 host 共用）。
+ * 未开启 / 网关未运行 / 无原始 Base URL / 注册失败 → 原样返回 providerEnv（fail-open）。
+ * 成功 → 返回改写后的 providerEnv 与 token；close 时用
+ * `getActiveLocalModelGateway()?.unregisterSession(token)` 注销。
+ */
+export async function attachSessionToLocalModelGateway(options: {
+  providerEnv: Record<string, string>
+  originalBaseUrl: string | null
+  gatewayEnabled: boolean
+  sessionId: number
+  taskId: number
+  agentId: number
+  runtimeType: string
+  providerId: number | null
+  modelApi: string | null
+  loginEnv: Readonly<Record<string, string | undefined>>
+}): Promise<LocalModelGatewayAttachment> {
+  if (!options.gatewayEnabled || !options.originalBaseUrl) {
+    return { providerEnv: options.providerEnv, token: null }
+  }
+  try {
+    const gateway = await ensureActiveLocalModelGateway()
+    if (!gateway?.isRunning()) return { providerEnv: options.providerEnv, token: null }
+    const registered = gateway.registerSession({
+      targetBaseUrl: options.originalBaseUrl,
+      sessionId: options.sessionId,
+      taskId: options.taskId,
+      agentId: options.agentId,
+      runtimeType: options.runtimeType,
+      providerId: options.providerId,
+      modelApi: options.modelApi,
+      proxy: captureProxySnapshot(options.loginEnv),
+    })
+    if (!registered) return { providerEnv: options.providerEnv, token: null }
+    const noProxy = mergeLoopbackNoProxy(options.loginEnv.NO_PROXY ?? options.loginEnv.no_proxy)
+    return {
+      providerEnv: rewriteBaseUrlEnv(options.providerEnv, registered.rewrittenBaseUrl, noProxy),
+      token: registered.token,
+    }
+  } catch (error) {
+    console.error(
+      `[performance] gateway registration failed for session ${options.sessionId}: ${String(error)}`,
+    )
+    return { providerEnv: options.providerEnv, token: null }
+  }
 }

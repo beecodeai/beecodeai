@@ -3,6 +3,13 @@ import { randomInt } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import {
+  attachSessionToLocalModelGateway,
+  createLocalModelGatewayService,
+  getActiveLocalModelGateway,
+  setActiveLocalModelGatewayService,
+} from '../../local-model-gateway/service'
+import type { PerformanceStore } from '../../model-performance/store'
 import type { RuntimeResourceScope } from '../../resources/interface'
 import { getResourceGuard } from '../../resources/resource-guard-singleton'
 import { SessionMessageReader } from '../../session/message-store/sqlite-store'
@@ -110,6 +117,7 @@ export type RuntimeVerificationOpenAttempt =
 
 export class RuntimeVerificationHost {
   private readonly activeSessions = new Map<number, string>()
+  private readonly gatewaySessions = new Set<number>()
 
   constructor(
     private readonly options: {
@@ -126,9 +134,27 @@ export class RuntimeVerificationHost {
       readonly hasScope?: (sessionId: number) => boolean
       readonly workerPidFor?: (sessionId: number) => number | undefined
       readonly faultInjector?: (sessionId: number, workerInstanceId: string) => Promise<void>
+      readonly localGatewayStore?: () => PerformanceStore | null
       readonly dispose?: () => Promise<void>
     },
   ) {}
+
+  /** 考卷的 Provider 是否开启了本机网关。 */
+  get localGatewayEnabled(): boolean {
+    return this.options.providerConfig.localGatewayEnabled === true
+  }
+
+  /** 该 session 的 providerEnv 是否被改写为指向本机网关。 */
+  localGatewayAttached(sessionId: number): boolean {
+    return this.gatewaySessions.has(sessionId)
+  }
+
+  /** 该 session 在本机网关观测库里的记录数（未启用/未启动返回 0）。 */
+  localGatewayRecordCount(sessionId: number): number {
+    const store = this.options.localGatewayStore?.()
+    if (!store) return 0
+    return store.list({ since: 0, until: Date.now() + 60_000, limit: 1000, sessionId }).total
+  }
 
   createCaseWorkspace(
     name: RuntimeVerificationScenarioName,
@@ -206,16 +232,36 @@ export class RuntimeVerificationHost {
     this.options.registry.registerOpening(sessionId)
     let scope: RuntimeResourceScope | undefined
     let worker: CreatedWorker | undefined
+    let gatewayToken: string | null = null
     let published = false
     try {
       scope = await this.options.createScope(sessionId)
+      const providerConfig = this.options.providerConfig
+      const originalBaseUrl =
+        providerConfig.modelApi === 'anthropic.messages'
+          ? (providerConfig.env.ANTHROPIC_BASE_URL ?? null)
+          : (providerConfig.env.OPENAI_BASE_URL ?? null)
+      const attached = await attachSessionToLocalModelGateway({
+        providerEnv: providerConfig.env,
+        originalBaseUrl,
+        gatewayEnabled: providerConfig.localGatewayEnabled === true,
+        sessionId,
+        taskId: workspace.taskId,
+        agentId,
+        runtimeType: this.options.runtimeType,
+        providerId: providerConfig.modelProviderId ?? null,
+        modelApi: providerConfig.modelApi ?? null,
+        loginEnv: process.env,
+      })
+      gatewayToken = attached.token
+      if (attached.token) this.gatewaySessions.add(sessionId)
       worker = await this.options.workerFactory({
         scope,
         sessionId,
         taskId: workspace.taskId,
         agentId,
         workdir: workspace.workdir,
-        providerEnv: this.options.providerConfig.env,
+        providerEnv: attached.providerEnv,
         modelApi: this.options.providerConfig.modelApi,
         modelProviderId: this.options.providerConfig.modelProviderId,
         runtimeSessionId,
@@ -235,7 +281,7 @@ export class RuntimeVerificationHost {
       this.activeSessions.set(sessionId, worker.workerInstanceId)
       return {
         status: 'opened',
-        session: this.sessionHandle(sessionId, agentId, workspace, scope, worker),
+        session: this.sessionHandle(sessionId, agentId, workspace, scope, worker, gatewayToken),
       }
     } catch (error) {
       if (worker) await worker.abort().catch(() => undefined)
@@ -286,12 +332,23 @@ export class RuntimeVerificationHost {
     if (errors.length > 1) throw new AggregateError(errors, 'verification host disposal failed')
   }
 
+  private unregisterGateway(token: string | null, sessionId: number): void {
+    this.gatewaySessions.delete(sessionId)
+    if (!token) return
+    try {
+      getActiveLocalModelGateway()?.unregisterSession(token)
+    } catch {
+      /* best-effort */
+    }
+  }
+
   private sessionHandle(
     sessionId: number,
     agentId: number,
     workspace: RuntimeVerificationCaseWorkspace,
     scope: RuntimeResourceScope,
     worker: CreatedWorker,
+    gatewayToken: string | null,
   ): RuntimeVerificationSession {
     const read = <T>(query: (reader: SessionMessageReader) => T): T => {
       const reader = new SessionMessageReader(sessionId, worker.messageStorePath)
@@ -319,11 +376,13 @@ export class RuntimeVerificationHost {
       close: async () => {
         if (this.activeSessions.get(sessionId) !== worker.workerInstanceId) return
         this.activeSessions.delete(sessionId)
+        this.unregisterGateway(gatewayToken, sessionId)
         await this.options.registry.close(sessionId)
       },
       abort: async () => {
         if (this.activeSessions.get(sessionId) !== worker.workerInstanceId) return
         this.activeSessions.delete(sessionId)
+        this.unregisterGateway(gatewayToken, sessionId)
         await worker.abort(true)
         this.options.registry.discardWorker(sessionId)
         this.options.unregisterScope(sessionId)
@@ -370,6 +429,9 @@ export async function startRuntimeVerificationHost(options: {
   const root = mkdtempSync(join(tmpdir(), 'beecodeai-runtime-verification-'))
   const previousDataDir = process.env.BEECODEAI_DIR
   process.env.BEECODEAI_DIR = root
+  // 考卷 host 也需要网关接缝：开启 localGatewayEnabled 时在 open/resume 注册会话。
+  const gatewayService = createLocalModelGatewayService()
+  setActiveLocalModelGatewayService(gatewayService)
   const registry = new SessionRegistry({ idleTimeoutMs: 0 })
   const guard = getResourceGuard()
   const workerPids = new Map<number, number>()
@@ -413,6 +475,7 @@ export async function startRuntimeVerificationHost(options: {
     faultInjector: async (sessionId, workerInstanceId) => {
       await runtimeWorkerRegistry.terminateForAcceptance(sessionId, workerInstanceId)
     },
+    localGatewayStore: () => gatewayService.getStore(),
     workerFactory: (workerOptions) =>
       createRuntimeWorkerSession({
         ...workerOptions,
@@ -424,6 +487,8 @@ export async function startRuntimeVerificationHost(options: {
       }),
     dispose: async () => {
       await callbackServer.close()
+      await gatewayService.stop().catch(() => undefined)
+      setActiveLocalModelGatewayService(null)
       if (previousDataDir === undefined) delete process.env.BEECODEAI_DIR
       else process.env.BEECODEAI_DIR = previousDataDir
       rmSync(root, { recursive: true, force: true })
