@@ -2,21 +2,31 @@ import type {
   PullRequestAdapterDependencies,
   PullRequestCliTool,
   PullRequestCommandResult,
+  PullRequestCreateInput,
+  PullRequestListFilter,
+  PullRequestListInput,
+  PullRequestListItem,
+  PullRequestListResult,
+  PullRequestListState,
   PullRequestMergeCondition,
   PullRequestMergeState,
   PullRequestPlatformAdapter,
   PullRequestSnapshot,
   PullRequestStatus,
+  ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
 import { PullRequestCommandError } from './pull-request-adapter-types'
 import {
+  assertListFiltersSupported,
   classifyFailure,
   invalidRequiredField,
+  normalizeListInstant,
   objectString,
   objectValue,
   parseCommandJson,
   requiredBoolean,
   requiredNonNegativeInteger,
+  requiredPositiveInteger,
   requiredState,
   requiredString,
   requiredTimestamp,
@@ -24,10 +34,22 @@ import {
   stringValue,
   unavailableChangeSummary,
 } from './pull-request-adapter-utils'
-import type { ResolvedPullRequestUrl } from './pull-request-links'
 
 export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
   readonly platform = 'gitee' as const
+  readonly supportedListFilters: ReadonlySet<PullRequestListFilter> = new Set([
+    'state',
+    'author',
+    'base',
+    'label',
+    'updatedAfter',
+  ])
+  readonly supportedListStates: ReadonlySet<PullRequestListState> = new Set([
+    'open',
+    'closed',
+    'merged',
+    'all',
+  ])
   constructor(private readonly dependencies: PullRequestAdapterDependencies) {}
 
   async view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
@@ -140,6 +162,49 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
     }
   }
 
+  async create(input: PullRequestCreateInput): Promise<{ canonicalUrl: string }> {
+    const [owner, repo] = input.repositoryPath.split('/')
+    if (!owner || !repo)
+      throw new PullRequestCommandError('无效的 Gitee 仓库路径', 'invalid_output')
+    const result = await this.dependencies.command(
+      this.requireBinary(),
+      mcporterArgs('gitee.create_pull', {
+        owner,
+        repo,
+        title: input.title,
+        head: input.head,
+        base: input.base,
+        ...(input.body === undefined ? {} : { body: input.body }),
+        ...(input.draft ? { draft: true } : {}),
+      }),
+    )
+    const parsed = parseGiteeCommandJson(result)
+    const url = stringValue(parsed.html_url)
+    if (!url) invalidRequiredField('Gitee html_url', parsed.html_url)
+    return { canonicalUrl: url }
+  }
+
+  async list(input: PullRequestListInput): Promise<PullRequestListResult> {
+    assertListFiltersSupported(this, input)
+    const identity = giteeIdentity({ repositoryPath: input.repositoryPath })
+    const args: Record<string, unknown> = {
+      owner: identity.owner,
+      repo: identity.repo,
+      state: input.state,
+      per_page: input.limit,
+    }
+    if (input.author !== undefined) args.author = input.author
+    if (input.base !== undefined) args.base = input.base
+    if ((input.labels?.length ?? 0) > 0) args.labels = input.labels?.join(',')
+    if (input.updatedAfter !== undefined) args.since = normalizeListInstant(input.updatedAfter)
+    const result = await this.dependencies.command(
+      this.requireBinary(),
+      mcporterArgs('gitee.list_repo_pulls', args),
+    )
+    const items = parseGiteeListJson(result).map(giteeListItem)
+    return { items, hasMore: items.length >= input.limit }
+  }
+
   private async prepareMerge(
     binary: PullRequestCliTool,
     tool: string,
@@ -219,6 +284,48 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
   }
 }
 
+function parseGiteeListJson(result: PullRequestCommandResult): unknown[] {
+  if (!result.succeeded)
+    throw new PullRequestCommandError(
+      result.diagnostic ?? '平台 CLI 执行失败',
+      result.failure_reason ?? 'unknown',
+    )
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(result.raw_stdout ?? result.stdout)
+  } catch {
+    throw new PullRequestCommandError('平台 CLI 返回了非法 JSON', 'invalid_output')
+  }
+  if (Array.isArray(parsed)) return parsed
+  const envelope = objectValue(parsed)
+  const error = envelope ? stringValue(envelope.error) : null
+  if (error) throw new PullRequestCommandError(error, classifyFailure(error, false))
+  throw new PullRequestCommandError('平台 CLI 返回了非数组 JSON', 'invalid_output')
+}
+
+function giteeListItem(entry: unknown): PullRequestListItem {
+  const row = objectValue(entry) ?? invalidRequiredField('Gitee list item', entry)
+  const head = objectValue(row.head)
+  const base = objectValue(row.base)
+  return {
+    number: requiredPositiveInteger(row.number, 'Gitee number'),
+    canonicalUrl: requiredString(row.html_url, 'Gitee html_url'),
+    title: requiredString(row.title, 'Gitee title'),
+    state: requiredState(row.state, 'Gitee state'),
+    isDraft: requiredBoolean(row.draft, 'Gitee draft'),
+    author: objectString(row.user, 'login') ?? objectString(row.user, 'name'),
+    headLabel:
+      stringValue(head?.label) ??
+      stringValue(head?.ref) ??
+      invalidRequiredField('Gitee head', row.head),
+    baseLabel:
+      stringValue(base?.label) ??
+      stringValue(base?.ref) ??
+      invalidRequiredField('Gitee base', row.base),
+    updatedAt: requiredTimestamp(row.updated_at, 'Gitee updated_at'),
+  }
+}
+
 function parseGiteeCommandJson(result: PullRequestCommandResult): Record<string, unknown> {
   const parsed = parseCommandJson(result)
   const error = stringValue(parsed.error)
@@ -226,7 +333,7 @@ function parseGiteeCommandJson(result: PullRequestCommandResult): Record<string,
   return parsed
 }
 
-function giteeIdentity(ref: ResolvedPullRequestUrl): { owner: string; repo: string } {
+function giteeIdentity(ref: { repositoryPath: string }): { owner: string; repo: string } {
   const [owner, repo] = ref.repositoryPath.split('/')
   if (!owner || !repo) throw new PullRequestCommandError('无效的 Gitee 仓库路径', 'invalid_output')
   return { owner, repo }

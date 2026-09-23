@@ -16,7 +16,7 @@
  */
 
 import type { Command } from 'commander'
-import { formatDetail, formatTable, formatTimestamp } from '../formatter'
+import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, parsePositiveId, parseTaskId } from '../runtime-services'
 
@@ -25,38 +25,34 @@ import { type CliCommandServices, parsePositiveId, parseTaskId } from '../runtim
 // ============================================================================
 
 // 字段与 Server sessions 表 canonical 行一致（session/list、session/get 原样返回表行）
-const SESSION_LIST_COLUMNS = [
-  { header: 'ID', key: 'id' },
-  { header: 'AGENT', key: 'agentId' },
-  { header: 'DESIRED', key: 'desiredState' },
-  { header: 'STATUS', key: 'lastStatus' },
-  {
-    header: 'ENDED',
-    key: 'desiredEndedAt',
-    format: (v: unknown) => (v ? formatTimestamp(v) : '-'),
-  },
-  { header: 'REASON', key: 'desiredReason' },
-]
+const SESSION_LIST_FIELDS = [
+  'id',
+  'agentId',
+  'desiredState',
+  'lastStatus',
+  'desiredEndedAt',
+  'desiredReason',
+] as const
 
-const SESSION_DETAIL_FIELDS: [string, string][] = [
-  ['id', 'ID'],
-  ['taskId', '任务'],
-  ['agentId', 'Agent'],
-  ['computerId', 'Computer'],
-  ['desiredState', '期望状态'],
-  ['desiredReason', '结束原因'],
-  ['desiredEndedAt', '结束时间'],
-  ['lastStatus', '最近状态'],
-  ['lastStatusAt', '最近状态时间'],
-  ['createdAt', '创建时间'],
-]
+const SESSION_DETAIL_FIELDS = [
+  'id',
+  'taskId',
+  'agentId',
+  'computerId',
+  'desiredState',
+  'desiredReason',
+  'desiredEndedAt',
+  'lastStatus',
+  'lastStatusAt',
+  'createdAt',
+] as const
 
 // ============================================================================
 // 命令注册
 // ============================================================================
 
 export function registerSessionCommands(program: Command, services: CliCommandServices): void {
-  const { getAuthorTaskId, output, serverApiCall, withErrorHandling, write } = services
+  const { getAuthorTaskId, output, serverApiCall, withErrorHandling } = services
   const session = addPublicCommand(program, 'session')
 
   // session list
@@ -79,7 +75,7 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
         const result = await serverApiCall('session/list', params)
         output(result, (data) => {
           const { items } = data as { items: Record<string, unknown>[] }
-          formatTable(items, SESSION_LIST_COLUMNS, write)
+          return { items: pickList(items, SESSION_LIST_FIELDS) }
         })
       }),
     )
@@ -92,9 +88,7 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('session/get', { sessionId: opts.id })
-        output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, SESSION_DETAIL_FIELDS, write)
-        })
+        output(result, (data) => pickFields(data as Record<string, unknown>, SESSION_DETAIL_FIELDS))
       }),
     )
 
@@ -111,23 +105,7 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
         if (opts.beforeSeq !== undefined) params.beforeSeq = opts.beforeSeq
         if (opts.limit !== undefined) params.limit = opts.limit
         const result = await serverApiCall('session/messages', params)
-        output(result, (data) => {
-          const envelope = data as {
-            events: unknown[]
-            nextCursor: number
-            hasMore?: boolean
-          }
-          if (envelope.events.length === 0) {
-            write('(无消息)')
-            return
-          }
-          write(`nextCursor: ${envelope.nextCursor}  hasMore: ${envelope.hasMore ?? false}`)
-          write('---')
-          for (const msg of envelope.events) {
-            write(JSON.stringify(msg, null, 2))
-            write('---')
-          }
-        })
+        output(result)
       }),
     )
 
@@ -139,9 +117,7 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('session/interrupt', { sessionId: opts.id })
-        output(result, (data) => {
-          write(String(data))
-        })
+        output(result)
       }),
     )
 
@@ -156,7 +132,7 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
       .action(
         withErrorHandling(async (opts: { id: number }) => {
           const result = await serverApiCall(operation[2], { sessionId: opts.id })
-          output(result, (data) => write(JSON.stringify(data, null, 2)))
+          output(result)
         }),
       )
   }
@@ -169,9 +145,7 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('session/close', { sessionId: opts.id })
-        output(result, (data) => {
-          writeAcceptance(data, write)
-        })
+        output(result)
       }),
     )
 
@@ -183,17 +157,9 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('session/abandon', { sessionId: opts.id })
-        output(result, (data) => {
-          writeAcceptance(data, write)
-        })
+        output(result)
       }),
     )
-}
-
-/** session/close、session/abandon 只返回受理结果，不返回会话行 */
-function writeAcceptance(data: unknown, write: (value: string) => void): void {
-  const { accepted, sessionId } = data as { accepted: boolean; sessionId: number }
-  write(`已受理: ${accepted ? '是' : '否'}  sessionId: ${sessionId}`)
 }
 
 /** 将 Commander 字符串选项转为 number（未提供时返回 undefined） */

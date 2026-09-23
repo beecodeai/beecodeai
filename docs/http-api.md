@@ -86,7 +86,7 @@ Server 面向客户端，Daemon 表达单机执行能力，因此允许存在显
 
 Server 不再向 Daemon 拨号。Daemon 主动出站连接 Server 的 `ws(s)://<server>/api/ws/daemon`，WS 字节流承载一条标准 **HTTP/2** 双工连接（Server = h2 client，Daemon = h2 server）。隧道内仍按 §1 的 Daemon RPC 路径（`POST /api/daemon/{module}/{action}`）调用，authority 固定为 `daemon.tunnel`；Server 按 `computerId` 在内存索引里定位隧道，不使用 Daemon 地址。
 
-- **连接即注册**：WS 升级请求带 `Authorization: Computer <computer token>` 与身份头 `x-beecodeai-computer-id`、`x-beecodeai-instance-id`（可选 `x-beecodeai-platform`、`x-beecodeai-arch`、`x-beecodeai-build`）。Server 校验 token 与 `deletedAt`，并以既有 wire 路由 `computer/verify` 作就绪探测，探测成功后才执行注册 CAS；探测失败只关闭连接、不落库。
+- **连接即注册**：WS 升级请求带 `Authorization: Computer <computer token>` 与身份头 `x-beecodeai-computer-id`、`x-beecodeai-instance-id`（可选 `x-beecodeai-platform`、`x-beecodeai-arch`、`x-beecodeai-build`）。Server 校验 token 与 `deletedAt` 后，先执行注册 CAS 提交 `computers.instanceId`，再以既有 wire 路由 `computer/verify` 作就绪探测。probe 晚于落库，保证 Daemon 只在收到 probe 成功后才开始的心跳必然看到已提交实例；probe 失败或连接已断开时把注册 CAS 回退到提交前的值，不保留半提交状态。
 - **拒绝用 WS close code 表达**：`4401 ComputerTokenInvalid`、`4403 ComputerDeleted`、`4409 DaemonInstanceSuperseded`（同 `computerId` 的另一活实例）。同一 `computerId` 只保留一个活隧道。
 - **无直连回退**：隧道不在即 `ComputerOffline`；`computer/status` 的 online 由活隧道判定。
 - **错误语义**（沿用 §3 错误信封与稳定 `code`）：传输层失败映射为 `ComputerOffline`（HTTP 503）、`DaemonTimeout`（504）、`InvalidDaemonResponse`（502）；Daemon RPC 的 `code` 原样透传。Server 本地并发队列溢出为 `DaemonBusy`（HTTP 503，body `{code:"DaemonBusy"}`），不发给 Daemon；`session/messagesStream` 以 subscribe-response 错误帧透传同一 code。

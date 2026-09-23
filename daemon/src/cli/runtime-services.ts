@@ -1,3 +1,4 @@
+import { encodeOutput } from './formatter'
 import type { CliRuntime } from './runtime'
 
 export interface AttachmentFetchResponse {
@@ -22,7 +23,11 @@ export function parseTaskId(value: string): number {
 
 export interface CliCommandServices {
   readonly runtime: CliRuntime
-  readonly output: (result: unknown, humanize: (data: unknown) => void) => void
+  /**
+   * 默认（非 --json）把 project 返回的纯数据用 TOON 编码；--json 输出 pretty JSON 全量 result。
+   * project 返回 undefined 时不追加输出（用于仍直接 write 文本的运维命令）。
+   */
+  readonly output: (result: unknown, project?: (data: unknown) => unknown) => void
   readonly serverApiCall: (method: string, params?: Record<string, unknown>) => Promise<unknown>
   readonly daemonApiCall: (method: string, params?: Record<string, unknown>) => Promise<unknown>
   readonly serverFetch: (path: string, init?: RequestInit) => Promise<Response>
@@ -47,9 +52,13 @@ export interface CliCommandServices {
 export function createCliCommandServices(runtime: CliRuntime): CliCommandServices {
   return {
     runtime,
-    output: (result, humanize) => {
-      if (runtime.json) runtime.write(JSON.stringify(result, null, 2))
-      else humanize(result)
+    output: (result, project = (value) => value) => {
+      if (runtime.json) {
+        runtime.write(JSON.stringify(result, null, 2))
+        return
+      }
+      const projected = project(result)
+      if (projected !== undefined) runtime.write(encodeOutput(projected))
     },
     serverApiCall: runtime.serverApiCall.bind(runtime),
     daemonApiCall: runtime.daemonApiCall.bind(runtime),

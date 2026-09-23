@@ -1,5 +1,4 @@
 import { z } from 'zod'
-import { RpcError } from './rpc.js'
 
 const strict = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict()
 
@@ -59,6 +58,27 @@ export const pullRequestStatus = strict({
   state: z.enum(['open', 'closed', 'merged']),
   base: strict({ label: z.string().min(1) }),
 })
+/** Daemon create response: the created PR's canonical URL, before the view refresh. */
+export const createdPullRequest = strict({
+  canonicalUrl: z.url(),
+})
+const pullRequestListItem = strict({
+  number: z.number().int().positive(),
+  canonicalUrl: z.url(),
+  title: z.string().min(1),
+  state: z.enum(['open', 'closed', 'merged']),
+  isDraft: z.boolean(),
+  author: z.string().nullable(),
+  headLabel: z.string().min(1),
+  baseLabel: z.string().min(1),
+  updatedAt: z.number().int(),
+})
+/** Daemon list response: one platform query, no stored snapshot. */
+export const pullRequestList = strict({
+  items: z.array(pullRequestListItem),
+  hasMore: z.boolean(),
+})
+export type PullRequestListItem = z.infer<typeof pullRequestListItem>
 export const mergeResult = strict({
   outcome: z.enum(['merged', 'not_merged']),
   cliSucceeded: z.boolean(),
@@ -78,46 +98,50 @@ export const mergeResult = strict({
   snapshot: pullRequestSnapshot,
 })
 export type Ref = {
-  platform: 'github' | 'gitlab' | 'gitee'
+  platform: 'github' | 'gitlab' | 'gitee' | 'gitea'
   host: string
   repositoryPath: string
   number: number
   canonicalUrl: string
 }
-export function resolveUrl(raw: string): Ref {
+export function resolvePullRequestUrl(raw: string): Ref | null {
   let url: URL
   try {
     url = new URL(raw)
   } catch {
-    throw new RpcError('InvalidParams', 'Unsupported pull request URL')
+    return null
   }
-  if (!['http:', 'https:'].includes(url.protocol))
-    throw new RpcError('InvalidParams', 'Unsupported pull request URL')
-  const segments = url.pathname.split('/').filter(Boolean),
-    number = Number(segments.at(-1))
-  if (!Number.isSafeInteger(number) || number <= 0)
-    throw new RpcError('InvalidParams', 'Unsupported pull request URL')
+  if (!['http:', 'https:'].includes(url.protocol)) return null
+  const segments = url.pathname.split('/').filter(Boolean)
+  const number = positiveInteger(segments.at(-1))
+  if (number === null) return null
   let platform: Ref['platform'] | undefined,
     repo: string[] = []
-  if (
-    url.hostname.toLowerCase() === 'github.com' &&
-    segments.length === 4 &&
-    segments[2] === 'pull'
-  ) {
+  const hostname = url.hostname.toLowerCase()
+  if (hostname === 'github.com' && segments.length === 4 && segments[2] === 'pull') {
     platform = 'github'
     repo = segments.slice(0, 2)
   } else if (
     url.protocol === 'https:' &&
-    url.hostname.toLowerCase() === 'gitee.com' &&
+    hostname === 'gitee.com' &&
     segments.length === 4 &&
     segments[2] === 'pulls'
   ) {
     platform = 'gitee'
     repo = segments.slice(0, 2)
+  } else if (
+    hostname !== 'github.com' &&
+    hostname !== 'gitee.com' &&
+    segments.length === 4 &&
+    segments[2] === 'pulls'
+  ) {
+    platform = 'gitea'
+    repo = segments.slice(0, 2)
   } else {
     const marker = segments.lastIndexOf('-')
     if (
-      url.hostname.toLowerCase() !== 'github.com' &&
+      hostname !== 'github.com' &&
+      hostname !== 'gitee.com' &&
       marker >= 1 &&
       marker === segments.length - 3 &&
       segments[marker + 1] === 'merge_requests'
@@ -126,14 +150,13 @@ export function resolveUrl(raw: string): Ref {
       repo = segments.slice(0, marker)
     }
   }
-  if (!platform || repo.length === 0)
-    throw new RpcError('InvalidParams', 'Unsupported pull request URL')
+  if (!platform || repo.length === 0) return null
   url.search = ''
   url.hash = ''
   url.pathname =
     platform === 'github'
       ? `/${repo.join('/')}/pull/${number}`
-      : platform === 'gitee'
+      : platform === 'gitee' || platform === 'gitea'
         ? `/${repo.join('/')}/pulls/${number}`
         : `/${repo.join('/')}/-/merge_requests/${number}`
   return {
@@ -143,6 +166,12 @@ export function resolveUrl(raw: string): Ref {
     number,
     canonicalUrl: url.toString(),
   }
+}
+
+function positiveInteger(value: string | undefined): number | null {
+  if (!value || !/^[1-9]\d*$/.test(value)) return null
+  const number = Number(value)
+  return Number.isSafeInteger(number) ? number : null
 }
 export function repoIdentity(gitUrl: string): { host: string; path: string } | null {
   const scp = gitUrl.match(/^[^@]+@([^:]+):(.+)$/)

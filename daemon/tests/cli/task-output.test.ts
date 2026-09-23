@@ -1,9 +1,10 @@
+import { decode } from '@toon-format/toon'
 import { describe, expect, it } from 'vitest'
 import { runCli } from '../../src/cli/run-cli'
 import { runWithJsonResponse, testContext } from './run-cli-test-helpers'
 
 describe('task human output', () => {
-  it('renders task members through the invocation writer', async () => {
+  it('task get 输出字段名投影（含成员与角色归属）', async () => {
     const { result } = await runWithJsonResponse(['task', 'get', '--id', '9'], {
       id: 9,
       repoId: 2,
@@ -14,19 +15,54 @@ describe('task human output', () => {
       reviewerAgentId: 12,
     })
 
-    expect(result.stdout).toContain('AgentID')
-    expect(result.stdout).toContain('执行者')
-    expect(result.stdout).toContain('审查者')
+    expect(result.exitCode).toBe(0)
+    const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+    expect(decoded).toMatchObject({
+      id: 9,
+      repoId: 2,
+      title: '测试任务',
+      agentIds: [11],
+      pausedAgentIds: [12],
+      executorAgentId: 11,
+      reviewerAgentId: 12,
+    })
+    // 不再有手拼的成员表头
+    expect(result.stdout).not.toContain('AgentID')
   })
 
-  it('renders explicit empty members without touching console', async () => {
+  it('空成员投影为 API 原值空数组', async () => {
     const { result } = await runWithJsonResponse(['task', 'get', '--id', '9'], {
       id: 9,
       agentIds: [],
       pausedAgentIds: [],
     })
 
-    expect(result.stdout).toContain('(无成员)')
+    const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+    expect(decoded.agentIds).toEqual([])
+    expect(decoded.pausedAgentIds).toEqual([])
+  })
+
+  it('task events 默认输出把 createdAt 归一为 ISO，--json 仍是 epoch ms', async () => {
+    const event = {
+      id: 1,
+      type: 'comment',
+      taskId: 9,
+      authorType: 'agent',
+      createdAt: 1756512345678,
+      content: 'hi',
+    }
+    const { result } = await runWithJsonResponse(['task', 'events', '--id', '9'], {
+      items: [event],
+    })
+
+    const decoded = decode(result.stdout.trim()) as { items: Array<{ createdAt: string }> }
+    expect(decoded.items[0]?.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+
+    const json = await runWithJsonResponse(['--json', 'task', 'events', '--id', '9'], {
+      items: [event],
+    })
+    const parsed = JSON.parse(json.result.stdout) as { items: Array<{ createdAt: number }> }
+    expect(parsed.items[0]?.createdAt).toBe(1756512345678)
   })
 
   it('explains that Repo reset abandons Sessions but deletes local execution data', async () => {
@@ -106,5 +142,123 @@ describe('task human output', () => {
     expect(parsed.items).toHaveLength(120)
     expect(parsed.items[0]?.id).toBe(1)
     expect(parsed.items.at(-1)?.id).toBe(120)
+  })
+})
+
+describe('task list pagination contract', () => {
+  const listPage = (overrides: Record<string, unknown> = {}): Record<string, unknown> => ({
+    items: [
+      {
+        id: 43593,
+        title: '任务 A',
+        status: 'open',
+        workflowStage: 'discussing',
+        updatedAt: 1758557943000,
+        description: '很长的描述',
+      },
+    ],
+    total: 46,
+    hasMore: true,
+    nextCursor: 'cursor-1',
+    ...overrides,
+  })
+
+  it('默认只取 open 第一页，并在默认输出里保留分页元数据', async () => {
+    const { result, requests } = await runWithJsonResponse(['task', 'list'], listPage())
+
+    expect(result.exitCode).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.body).toEqual({ status: 'open', limit: 50 })
+    const decoded = decode(result.stdout.trim()) as {
+      total: number
+      hasMore: boolean
+      nextCursor: string
+      items: Array<Record<string, unknown>>
+    }
+    expect(decoded.total).toBe(46)
+    expect(decoded.hasMore).toBe(true)
+    expect(decoded.nextCursor).toBe('cursor-1')
+    expect(decoded.items[0]).toMatchObject({
+      id: 43593,
+      status: 'open',
+      workflowStage: 'discussing',
+    })
+    expect(decoded.items[0]).not.toHaveProperty('description')
+    expect(decoded.items[0]?.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+  })
+
+  it('--json 保留 Server 原始全字段与分页元数据', async () => {
+    const { result, requests } = await runWithJsonResponse(['--json', 'task', 'list'], listPage())
+
+    expect(requests[0]?.body).toEqual({ status: 'open', limit: 50 })
+    const parsed = JSON.parse(result.stdout) as {
+      items: Array<Record<string, unknown>>
+      total: number
+      hasMore: boolean
+      nextCursor: string
+    }
+    expect(parsed.items[0]?.description).toBe('很长的描述')
+    expect(parsed.total).toBe(46)
+    expect(parsed.hasMore).toBe(true)
+    expect(parsed.nextCursor).toBe('cursor-1')
+  })
+
+  it('--status all 不传 status，仍按 limit 走分页', async () => {
+    const { requests } = await runWithJsonResponse(
+      ['task', 'list', '--status', 'all', '--limit', '5'],
+      listPage(),
+    )
+    expect(requests[0]?.body).toEqual({ limit: 5 })
+  })
+
+  it('--status closed 与 --cursor 一起透传', async () => {
+    const { requests } = await runWithJsonResponse(
+      ['task', 'list', '--status', 'closed', '--cursor', 'c2', '--limit', '2'],
+      listPage(),
+    )
+    expect(requests[0]?.body).toEqual({ status: 'closed', cursor: 'c2', limit: 2 })
+  })
+
+  it('--repo-id 可重复或逗号分隔，合并为去重的 repoIds', async () => {
+    const { requests } = await runWithJsonResponse(
+      ['task', 'list', '--repo-id', '3', '--repo-id', '4,5,3'],
+      listPage(),
+    )
+    expect(requests[0]?.body).toEqual({ status: 'open', limit: 50, repoIds: [3, 4, 5] })
+  })
+
+  it('--is-recurring 透传 isRecurring', async () => {
+    const { requests } = await runWithJsonResponse(['task', 'list', '--is-recurring'], listPage())
+    expect(requests[0]?.body).toEqual({ status: 'open', limit: 50, isRecurring: true })
+  })
+
+  it('空页元数据为 0/false/null 时不被省略', async () => {
+    const { result } = await runWithJsonResponse(
+      ['task', 'list'],
+      listPage({ items: [], total: 0, hasMore: false, nextCursor: null }),
+    )
+    const decoded = decode(result.stdout.trim()) as {
+      total: number
+      hasMore: boolean
+      nextCursor: null
+      items: unknown[]
+    }
+    expect(decoded.total).toBe(0)
+    expect(decoded.hasMore).toBe(false)
+    expect(decoded.nextCursor).toBeNull()
+    expect(decoded.items).toEqual([])
+  })
+
+  it.each([
+    [['task', 'list', '--limit', '0'], 'limit 必须是 1..100 的整数'],
+    [['task', 'list', '--limit', '101'], 'limit 必须是 1..100 的整数'],
+    [['task', 'list', '--limit', 'x'], 'limit 必须是 1..100 的整数'],
+    [['task', 'list', '--repo-id', '0'], 'Repo ID 必须是正整数'],
+  ] as const)('校验失败在 HTTP 前退出: %j', async (argv, message) => {
+    const { result, requests } = await runWithJsonResponse([...argv], listPage())
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain(message)
+    expect(requests).toEqual([])
   })
 })

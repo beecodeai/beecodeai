@@ -21,8 +21,6 @@ export type TaskAgentChange =
   | { action: 'remove_agent'; agentId: number }
   | { action: 'assign_role'; role: 'executor' | 'reviewer'; toAgentId: number }
 
-type TaskUpdateAgentsAuthor = { id: number }
-
 export interface TaskListPage {
   items: TaskResponse[]
   nextCursor: string | null
@@ -35,22 +33,6 @@ export interface TaskEventPage {
   nextAfterEventId: number
   hasMore: boolean
 }
-
-export type TaskUpdateAgentsParams = TaskUpdateAgentsAuthor &
-  (
-    | {
-        changes: TaskAgentChange[]
-        add?: never
-        pause?: never
-        remove?: never
-      }
-    | {
-        changes?: never
-        add?: number[]
-        pause?: number[]
-        remove?: number[]
-      }
-  )
 
 export class TaskModule {
   readonly #http: HttpClient
@@ -130,10 +112,6 @@ export class TaskModule {
 
   reopen(params: { id: number }): Promise<TaskResponse> {
     return this.#http.post('task/reopen', { ...params })
-  }
-
-  updateAgents(params: TaskUpdateAgentsParams): Promise<TaskResponse> {
-    return this.#http.post('task/updateAgents', { ...params })
   }
 
   getEvents(params: {

@@ -7,12 +7,12 @@ import {
   constants as h2Constants,
 } from 'node:http2'
 import type { Duplex } from 'node:stream'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { createWebSocketStream, WebSocket, WebSocketServer } from 'ws'
-import type { CommittedChangePublisher } from './committed-changes.js'
+import { type CommittedChangePublisher, recordSessionChange } from './committed-changes.js'
 import type { ComputerReachabilityService } from './computer-reachability.js'
 import type { ServerDatabase } from './db/database.js'
-import { computers } from './db/schema.js'
+import { computers, sessions } from './db/schema.js'
 
 /** Daemon 反向隧道固定路径；升级分发器按此路径把 socket 交给本模块。 */
 export const DAEMON_TUNNEL_PATH = '/api/ws/daemon'
@@ -325,6 +325,7 @@ interface TunnelComputerRow {
   readonly computerToken: string | null
   readonly platform: string | null
   readonly arch: string | null
+  readonly lastReportSeq: number
   readonly deletedAt: number | null
 }
 
@@ -351,6 +352,8 @@ export interface DaemonTunnelDependencies {
   readonly db: ServerDatabase
   readonly committedChanges: CommittedChangePublisher
   readonly computerReachability: ComputerReachabilityService
+  /** 注册成功后补发 desiredState=ended 会话的 stop（best-effort；未注入时不做）。 */
+  readonly enqueueComputer?: (computerId: number) => void
 }
 
 export interface DaemonTunnelOptions {
@@ -360,8 +363,9 @@ export interface DaemonTunnelOptions {
   readonly pingMissLimit?: number
   readonly authTimeoutMs?: number
   /**
-   * 生命周期钩子：在同步挂好 h2 读端之后、就绪 probe 之前运行。
-   * 生产不设置；测试用它制造慢 CAS/probe 来断言 B17（不丢早期 SETTINGS 帧）。
+   * 生命周期钩子：在注册 CAS 提交之后、就绪 probe 之前运行。
+   * 生产不设置；测试用它制造慢 probe 来断言 B17（不丢早期 SETTINGS 帧），
+   * 也用于断言「落库先于 probe」的注册顺序不变量。
    */
   readonly beforeProbe?: (info: { computerId: number; instanceId: string }) => void | Promise<void>
 }
@@ -513,6 +517,29 @@ export class DaemonTunnelRegistry {
     }
     const platform = headerValue(req, 'x-beecodeai-platform')
     const arch = headerValue(req, 'x-beecodeai-arch')
+    const previousInstanceId = auth.row.instanceId
+    // 先提交注册 CAS、再发送就绪 probe：daemon 只在 probe 成功后才开始上报 heartbeat，
+    // probe 晚于落库才能保证新实例的首个 heartbeat 看到已提交的 instanceId，不会被误判 superseded。
+    const persisted = await this.persistRegistration({
+      computerId: auth.computerId,
+      instanceId,
+      currentInstanceId: previousInstanceId,
+      platform,
+      arch,
+    })
+    if (!persisted) {
+      this.reject(ws, session, 'DaemonInstanceSuperseded', 'Computer registration changed')
+      return
+    }
+    const revertRegistration = async (): Promise<void> => {
+      if (previousInstanceId === instanceId) return
+      await this.revertRegistration({
+        computerId: auth.computerId,
+        instanceId,
+        previousInstanceId,
+        previousLastReportSeq: auth.row.lastReportSeq,
+      })
+    }
     if (this.beforeProbe) await this.beforeProbe({ computerId: auth.computerId, instanceId })
     const probeFetch = createTunnelFetch(session, auth.computerToken)
     let probe: Response
@@ -523,26 +550,26 @@ export class DaemonTunnelRegistry {
         body: JSON.stringify({ computerId: auth.computerId, instanceId }),
       })
     } catch {
+      await revertRegistration()
       this.reject(ws, session, 'ProbeFailed', 'Daemon readiness probe failed')
       return
     }
     const probeBody = await probe.json().catch(() => undefined)
     if (!probe.ok || (probeBody as { success?: unknown } | undefined)?.success !== true) {
+      await revertRegistration()
       this.reject(ws, session, 'ProbeFailed', 'Daemon readiness probe rejected')
       return
     }
-    const persisted = await this.persistRegistration({
-      computerId: auth.computerId,
-      instanceId,
-      currentInstanceId: auth.row.instanceId,
-      platform,
-      arch,
-    })
-    if (!persisted) {
-      this.reject(ws, session, 'DaemonInstanceSuperseded', 'Computer registration changed')
+    if (ws.readyState !== WebSocket.OPEN) {
+      await revertRegistration()
+      this.destroySession(session)
       return
     }
-    if (ws.readyState !== WebSocket.OPEN) {
+    const currentEntry = this.entries.get(auth.computerId)
+    if (currentEntry !== undefined && currentEntry !== existing) {
+      // probe 往返期间已有另一个实例完成注册并装上 entry；不要用本实例覆盖它。
+      // revertRegistration 的条件更新在 DB 已被对方改写时是 no-op，不会回退对方的注册。
+      await revertRegistration()
       this.destroySession(session)
       return
     }
@@ -664,6 +691,7 @@ export class DaemonTunnelRegistry {
         computerToken: computers.computerToken,
         platform: computers.platform,
         arch: computers.arch,
+        lastReportSeq: computers.lastReportSeq,
         deletedAt: computers.deletedAt,
       })
       .from(computers)
@@ -685,7 +713,7 @@ export class DaemonTunnelRegistry {
   }): Promise<boolean> {
     const at = this.now()
     let updated = 0
-    await this.deps.committedChanges.transaction(this.deps.db.orm, async (tx) => {
+    await this.deps.committedChanges.transaction(this.deps.db.orm, async (tx, changes) => {
       const rows = await tx
         .update(computers)
         .set({
@@ -707,9 +735,57 @@ export class DaemonTunnelRegistry {
         )
         .returning({ id: computers.id })
       updated = rows.length
+      if (updated === 0) return
+      const instanceChanged =
+        input.currentInstanceId !== null && input.currentInstanceId !== input.instanceId
+      if (!instanceChanged) return
+      // 新 Daemon 实例接管：旧实例上的在途工作已中断，收口为 failed；
+      // idle/turn_error/failed/ended/null 保留中心已确认状态。
+      const interrupted = await tx
+        .update(sessions)
+        .set({ lastStatus: 'failed', lastStatusAt: at, updatedAt: at })
+        .where(
+          and(
+            eq(sessions.computerId, input.computerId),
+            eq(sessions.desiredState, 'active'),
+            inArray(sessions.lastStatus, ['preparing', 'turn_running']),
+          ),
+        )
+        .returning()
+      for (const session of interrupted) recordSessionChange(changes, 'updated', session)
     })
     if (updated > 0) this.deps.computerReachability.notePersistedEvidence(input.computerId, at)
+    if (updated > 0) queueMicrotask(() => this.deps.enqueueComputer?.(input.computerId))
     return updated > 0
+  }
+
+  /**
+   * 就绪 probe 失败或连接已断开时回退注册 CAS：把 instanceId 与 lastReportSeq 恢复到本次注册前的值。
+   * 条件更新（instanceId = 本次写入值），若已被别的注册改写则不动，避免覆盖更新的实例。
+   */
+  private async revertRegistration(input: {
+    computerId: number
+    instanceId: string
+    previousInstanceId: string | null
+    previousLastReportSeq: number
+  }): Promise<void> {
+    const at = this.now()
+    await this.deps.committedChanges.transaction(this.deps.db.orm, async (tx) => {
+      await tx
+        .update(computers)
+        .set({
+          instanceId: input.previousInstanceId,
+          lastReportSeq: input.previousLastReportSeq,
+          updatedAt: at,
+        })
+        .where(
+          and(
+            eq(computers.id, input.computerId),
+            isNull(computers.deletedAt),
+            eq(computers.instanceId, input.instanceId),
+          ),
+        )
+    })
   }
 
   private withTimeout<T>(promise: Promise<T>): Promise<T> {

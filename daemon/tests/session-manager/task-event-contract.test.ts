@@ -35,3 +35,26 @@ describe('catchUpPageSchema child_event', () => {
     ).toBe(false)
   })
 })
+
+describe('catchUpPageSchema reaction', () => {
+  const reaction = {
+    id: 12,
+    taskId: 1,
+    authorId: 3,
+    authorType: 'agent',
+    authorTaskId: 1,
+    createdAt: 1,
+    type: 'reaction',
+    content: '👍',
+    reactionToEventId: 9,
+  }
+
+  it('accepts a reaction bound to a target event', () => {
+    expect(catchUpPageSchema.safeParse(page(reaction)).success).toBe(true)
+  })
+
+  it('rejects a reaction without its target event id', () => {
+    const { reactionToEventId: _ignored, ...incomplete } = reaction
+    expect(catchUpPageSchema.safeParse(page(incomplete)).success).toBe(false)
+  })
+})

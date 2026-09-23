@@ -1,26 +1,26 @@
 # beecodeai Logo（艺爪编程）
 
-beecodeai / 艺爪编程 的品牌标志（正脸圆身「机器蜂」）。本目录同时存放**设计原稿**（矢量源）与**交付稿**（各平台导出资产）。
-
-> 本 PR 只新增设计资产，**不改动任何代码**；把 logo 接入 Webapp / Android / iOS 是后续独立实施。
+beecodeai / 艺爪编程 的品牌标志（正面「蜜蜂」）。本目录同时存放**设计原稿**（矢量源）与**交付稿**（各平台导出资产），并已接入 Webapp / Android / iOS。
 
 ## 品牌规格
 
 | 项 | 值 |
 |---|---|
-| 造型 | 正脸圆身机器蜂：圆头/身 + 方形圆角眼 + 方帽触角 + 两道腹带 + 实心尾刺 + 两侧细线环翅 |
-| 主色 | `#1976d2`（= Webapp `--primary`） |
-| 深底 | `#1565c0` |
-| 单色 | 黑 / 白（透明挖空） |
-| 配色 | 只用蓝 + 白，不用渐变 |
-| mark viewBox | 紧致（内容 bbox + 仅 5% 留白） |
-| 几何 | 4 连通域（主体含双翅 + 腹带 ×2 + 尾刺）；左右镜像 3×3 差异块 = 0 |
+| 造型 | 正面蜜蜂：圆头身 + 两对叶形翅 + 两道腹带 + 触角 + 尖尾刺；眼睛为白眼球（挖空）+ 同色圆瞳 + 高光缺口；翅与身体之间为等宽负形缝 |
+| 主色 | `#5292E5`（Webapp `--brand` token；取样自晴空照片的中段蓝） |
+| 深底 | `#FFFFFF`（单色反相，同一形状） |
+| 单色 | 黑 `#111111` / 白（透明挖空） |
+| 配色 | 只用品牌蓝 + 白，不用渐变 |
+| mark viewBox | `0 0 800 643`（紧致，内容即 bbox） |
+| 几何 | 连通域 5（主体含腹带挖空 + 双翅 + 双瞳）；孔洞 4（双腹带 + 双眼白）；左右镜像逐像素差异 = 0 |
+
+> 主色 `--brand` 只用于品牌标 / favicon / APP 图标，**不等于** UI 语义色 `--primary`（仍为 `#1976d2`）。
 
 ### 底色与使用规则
 
-- **App 图标**：纯白底 `#FFFFFF`，满幅、无圆角、无 alpha（圆角由系统裁）。
-- **favicon**：**白底 tile**（推荐，浅色 / 深色标签栏都可见）；另备透明底版本。
-- **Webapp 内 logo**：一律用**透明底 mark**（浅色主题蓝标 / 深色主题白标），不套白底或色块。
+- **App 图标**：白底蓝标（默认，Android 自适应背景 `#FFFFFF` 不变）；另备蓝底白标。
+- **favicon**：**白底 tile**（浅色 / 深色标签栏都可见）；另备透明底。
+- **Webapp 内 logo**：透明底 mark，用 `text-brand` 着色（浅色主题蓝标 / 深色主题白标）。
 
 ## 目录结构
 
@@ -28,9 +28,9 @@ beecodeai / 艺爪编程 的品牌标志（正脸圆身「机器蜂」）。本�
 docs/logo/
 ├── README.md
 ├── source/                     # 设计原稿（矢量源）
-│   ├── logo-mark.svg           # 主 mark（currentColor，透明底）
+│   ├── logo-mark.svg           # 主 mark（currentColor，透明底，单形状）
 │   ├── logo-mark-white.svg     # 白标（透明挖空）
-│   ├── logo-mark-mono.svg      # 单色（透明挖空）
+│   ├── logo-mark-mono.svg      # 单色黑
 │   ├── favicon-white.svg       # favicon 白底 tile
 │   └── favicon-transparent.svg # favicon 透明底
 ├── deliverables/               # 交付稿
@@ -38,7 +38,7 @@ docs/logo/
 │   ├── android/mipmap-*/       # ic_launcher / ic_launcher_round / ic_launcher_foreground（各密度）
 │   ├── ios/AppIcon-512@2x.png  # 1024×1024
 │   ├── favicon/                # 白底 / 透明，各 48 / 32 / 16
-│   └── mark/                   # 透明底 PNG（蓝 / 白），供 Webapp 使用
+│   └── mark/                   # 透明底 PNG（蓝 / 白 / 黑），1024 / 512 / 256
 └── mockups/                    # 效果预览（设计稿，非真实环境截图）
 ```
 
@@ -46,37 +46,37 @@ docs/logo/
 
 | 资产 | 文件 | 规格 |
 |---|---|---|
-| APP 图标（白底） | `deliverables/app-icon/white/app-icon-white-*.png` | 纯白底 + `#1976d2`，mark 占 80%，`mode=RGB` |
-| APP 图标（蓝底） | `deliverables/app-icon/blue/app-icon-blue-*.png` | `#1976d2` 底 + 白标 |
+| APP 图标（白底） | `deliverables/app-icon/white/app-icon-white-*.png` | 纯白底 + `#5292E5`，mark 占画布 80%，`mode=RGB`（无 alpha） |
+| APP 图标（蓝底） | `deliverables/app-icon/blue/app-icon-blue-*.png` | `#5292E5` 底 + 白标，mark 占画布 80% |
 | Android legacy | `deliverables/android/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher{,_round}.png` | 48 / 72 / 96 / 144 / 192 |
-| Android 自适应前景 | 同上目录 `ic_launcher_foreground.png` | 108dp：108 / 162 / 216 / 324 / 432；透明、居中，mark 占可见区（72dp）80% ≈ 画布 53% |
+| Android 自适应前景 | 同上目录 `ic_launcher_foreground.png` | 108dp：108 / 162 / 216 / 324 / 432；透明、居中，mark 占**可见区 72dp 的 80% ≈ 画布 53%** |
 | iOS | `deliverables/ios/AppIcon-512@2x.png` | 1024×1024，纯白底、无 alpha |
-| favicon | `deliverables/favicon/favicon-{white,transparent}-{48,32,16}.png` | mark 占 84% / 92% |
-| 透明 mark | `deliverables/mark/mark-{blue,white}.png` | 供 Webapp 透明底使用 |
+| favicon | `deliverables/favicon/favicon-{white,transparent}-{48,32,16}.png` | mark 占画布 84% / 92% |
+| 透明 mark | `deliverables/mark/mark-{blue,white,black}-{1024,512,256}.png` | 供 Webapp 透明底使用 |
 
 ## 效果预览（mockups）
 
 | 文件 | 场景 |
 |---|---|
-| `browser-and-header.png` | 浏览器标签栏（浅 / 深）+ 网站页头组合标 |
+| `browser-and-header.png` | 浏览器标签栏（浅 / 深）+ 网站页头 |
 | `loading-screen.png` | APP 加载页（浅 / 深，透明底 mark） |
-| `android-home.jpg` | Android 主屏（真实截图，替换「纳米 AI」位） |
+| `android-home.jpg` | Android 主屏（真实截图合成，替换「纳米 AI」位） |
 | `ios-home.png` | iOS 主屏 |
-| `brand-assets.png` | 组合标 / mark 三态 / APP 图标 / favicon |
+| `brand-assets.png` | mark 尺寸 / 深浅底 / APP 图标 / favicon |
 
-> 以上为**设计稿预览**，用于看效果；真实环境证据（浏览器 favicon、加载页、真机图标）在后续接入实施后产出。
+## 已接入位置
 
-## 接入指引（后续实施，不在本 PR）
+| 位置 | 内容 |
+|---|---|
+| `webapp/src/components/brand-mark.tsx` | `viewBox = 0 0 800 643` + 5 段路径，`fill=currentColor` |
+| `webapp/src/index.css` | 新增 `--brand: #5292e5` 与 `--color-brand`（Tailwind `text-brand`） |
+| `webapp/src/components/loading-screen.tsx` | 加载页 mark 用 `text-brand` |
+| `webapp/public/favicon.svg` | 同 `source/favicon-white.svg` |
+| `webapp/android/app/src/main/res/mipmap-*/` | `ic_launcher{,_round,_foreground}.png` 同名替换 |
+| `webapp/ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png` | 同名替换 |
 
-| 位置 | 现状 | 目标 |
-|---|---|---|
-| `webapp/public/favicon.svg` | 紫色模板 `#863bff` | `source/favicon-white.svg` |
-| `webapp/src/components/loading-screen.tsx` | lucide `Bot` + 色块容器 | 透明底 mark（去色块） |
-| `webapp/android/.../mipmap-*/ic_launcher*.png` | 默认 | `deliverables/android/mipmap-*/` 同名替换 |
-| `webapp/ios/.../AppIcon.appiconset/AppIcon-512@2x.png` | 默认 | `deliverables/ios/AppIcon-512@2x.png` |
-
-Android 自适应 `mipmap-anydpi-v26/ic_launcher{,_round}.xml` 与 `values/ic_launcher_background.xml`（`#FFFFFF`）无需改动。
+Android 自适应 `mipmap-anydpi-v26/ic_launcher{,_round}.xml` 与 `values/ic_launcher_background.xml`（`#FFFFFF`）不变。
 
 ## 待办
 
-- 中文文字标（`艺爪编程`）的专门字型：当前 mockup 中为系统字体占位，尚未做专门字型。
+- 中文文字标（`艺爪编程`）的专门字型：尚未做，当前界面沿用系统字体。

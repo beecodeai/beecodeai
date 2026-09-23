@@ -9,7 +9,7 @@
 
 import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
-import { formatDetail, formatTable, formatTimestamp } from '../formatter'
+import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, parsePositiveId } from '../runtime-services'
 
@@ -34,87 +34,54 @@ Workdir Cache JSON（v1）：
   保存时校验 JSON 和以上结构。cwd、inputs、command 与 output 是否可用只能在创建新 workdir 时验证；失败会报告 warning 并使用无 Cache 的 workdir。
 `
 
-const REPO_LIST_COLUMNS = [
-  { header: 'ID', key: 'id' },
-  { header: 'NAME', key: 'name' },
-  { header: 'TYPE', key: 'repoType' },
-  { header: 'GIT_URL', key: 'gitUrl', format: (v: unknown) => (v ? String(v) : '-') },
-  { header: 'LOCAL_PATH', key: 'localPath', format: (v: unknown) => (v ? String(v) : '-') },
-  { header: 'BRANCH', key: 'branch' },
-  { header: 'SUBDIR', key: 'subdirectory', format: (v: unknown) => (v ? String(v) : '-') },
-  { header: 'DESCRIPTION', key: 'description', format: (v: unknown) => (v ? String(v) : '-') },
-  {
-    header: 'OWNER',
-    key: 'ownerUserId',
-    format: (v: unknown) => (v === null || v === undefined ? '-' : String(v)),
-  },
-  {
-    header: 'MEMBERS',
-    key: 'humanMemberCount',
-    format: (v: unknown) => (v === undefined ? '-' : String(v)),
-  },
-  {
-    header: 'AGENTS',
-    key: 'agentCount',
-    format: (v: unknown) => (v === undefined ? '-' : String(v)),
-  },
-  { header: 'UPDATED', key: 'updatedAt', format: (v: unknown) => formatTimestamp(v) },
-]
+const REPO_LIST_FIELDS = [
+  'id',
+  'name',
+  'repoType',
+  'gitUrl',
+  'localPath',
+  'branch',
+  'subdirectory',
+  'description',
+  'ownerUserId',
+  'humanMemberCount',
+  'agentCount',
+  'updatedAt',
+] as const
 
-const REPO_MEMBER_COLUMNS = [
-  { header: 'USER_ID', key: 'userId' },
-  { header: 'NAME', key: 'displayName' },
-  { header: 'ROLE', key: 'role' },
-  { header: 'STATUS', key: 'status' },
-]
+const REPO_MEMBER_FIELDS = ['userId', 'displayName', 'role', 'status'] as const
 
-const REPO_AGENT_COLUMNS = [
-  { header: 'AGENT_ID', key: 'agentId' },
-  { header: 'NAME', key: 'name', format: (v: unknown) => (v ? String(v) : '-') },
-  { header: 'COMPUTER_ID', key: 'computerId', format: (v: unknown) => (v ? String(v) : '-') },
-  { header: 'STATUS', key: 'status' },
-]
+const REPO_AGENT_FIELDS = ['agentId', 'name', 'computerId', 'status'] as const
 
-const REPO_DETAIL_FIELDS: [string, string][] = [
-  ['id', 'ID'],
-  ['name', '名称'],
-  ['repoType', '类型'],
-  ['gitUrl', 'Git URL'],
-  ['localPath', '本地路径'],
-  ['branch', '分支'],
-  ['subdirectory', '工作子目录'],
-  ['description', '描述'],
-  ['createdAt', '创建时间'],
-  ['updatedAt', '更新时间'],
-]
+const REPO_DETAIL_FIELDS = [
+  'id',
+  'name',
+  'repoType',
+  'gitUrl',
+  'localPath',
+  'branch',
+  'subdirectory',
+  'description',
+  'ownerUserId',
+  'owner',
+  'createdAt',
+  'updatedAt',
+] as const
 
-function repoOwnerLabel(owner: unknown): string {
-  if (!owner || typeof owner !== 'object') return '-'
-  const value = owner as Record<string, unknown>
-  const name =
-    value.displayName === null || value.displayName === undefined
-      ? `用户 ${String(value.userId)}`
-      : String(value.displayName)
-  const status =
-    value.status === null || value.status === undefined ? '' : `（${String(value.status)}）`
-  return `${name}（ID: ${String(value.userId)}）${status}`
-}
-
-/** repo create/get/update 的详情：基础字段 + 负责人 + 成员 + Agent 成员。 */
-function renderRepoDetail(data: unknown, write: (value: string) => void): void {
+/** repo create/get/update 的详情：基础字段 + 成员 + Agent 成员，嵌套成一个对象。 */
+function projectRepoDetail(data: unknown): Record<string, unknown> {
   const obj = data as Record<string, unknown>
-  formatDetail(obj, REPO_DETAIL_FIELDS, write)
-  write(`负责人${' '.repeat(6)}${repoOwnerLabel(obj.owner)}`)
   const members = Array.isArray(obj.members) ? (obj.members as Record<string, unknown>[]) : []
-  write('成员:')
-  formatTable(members, REPO_MEMBER_COLUMNS, write)
   const agents = Array.isArray(obj.agents) ? (obj.agents as Record<string, unknown>[]) : []
-  write('Agent:')
-  formatTable(agents, REPO_AGENT_COLUMNS, write)
+  return {
+    ...pickFields(obj, REPO_DETAIL_FIELDS),
+    members: pickList(members, REPO_MEMBER_FIELDS),
+    agents: pickList(agents, REPO_AGENT_FIELDS),
+  }
 }
 
 export function registerRepoCommands(program: Command, services: CliCommandServices): void {
-  const { output, serverApiCall, withErrorHandling, write } = services
+  const { output, serverApiCall, withErrorHandling } = services
   const repo = addPublicCommand(program, 'repo')
 
   // repo create
@@ -160,9 +127,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           if (opts.workdirCacheJsonFile)
             params.workdirCacheJson = readFileSync(opts.workdirCacheJsonFile, 'utf8')
           const result = await serverApiCall('repo/create', params)
-          output(result, (data) => {
-            renderRepoDetail(data, write)
-          })
+          output(result, (data) => projectRepoDetail(data))
         },
       ),
     )
@@ -176,7 +141,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
         const result = await serverApiCall('repo/list')
         output(result, (data) => {
           const { items } = data as { items: Record<string, unknown>[] }
-          formatTable(items, REPO_LIST_COLUMNS, write)
+          return { items: pickList(items, REPO_LIST_FIELDS) }
         })
       }),
     )
@@ -189,9 +154,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('repo/get', { id: opts.id })
-        output(result, (data) => {
-          renderRepoDetail(data, write)
-        })
+        output(result, (data) => projectRepoDetail(data))
       }),
     )
 
@@ -254,25 +217,13 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
             params.workdirCacheJson = readFileSync(opts.workdirCacheJsonFile, 'utf8')
           else if (opts.clearWorkdirCacheJson) params.workdirCacheJson = null
           const result = await serverApiCall('repo/update', params)
-          output(result, (data) => {
-            renderRepoDetail(data, write)
-          })
+          output(result, (data) => projectRepoDetail(data))
         },
       ),
     )
 
-  const memberDetailFields: [string, string][] = [
-    ['repoId', '项目'],
-    ['userId', '用户'],
-    ['role', '角色'],
-    ['removed', '已移除'],
-  ]
-  const agentDetailFields: [string, string][] = [
-    ['repoId', '项目'],
-    ['agentId', 'Agent'],
-    ['added', '已添加'],
-    ['removed', '已移除'],
-  ]
+  const memberDetailFields = ['repoId', 'userId', 'role', 'removed'] as const
+  const agentDetailFields = ['repoId', 'agentId', 'added', 'removed'] as const
 
   repo
     .command('add-member')
@@ -288,7 +239,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           role: opts.role,
         })
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, memberDetailFields, write)
+          return pickFields(data as Record<string, unknown>, memberDetailFields)
         })
       }),
     )
@@ -305,7 +256,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           userId: opts.userId,
         })
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, memberDetailFields, write)
+          return pickFields(data as Record<string, unknown>, memberDetailFields)
         })
       }),
     )
@@ -322,7 +273,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           agentId: opts.agentId,
         })
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, agentDetailFields, write)
+          return pickFields(data as Record<string, unknown>, agentDetailFields)
         })
       }),
     )
@@ -339,7 +290,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           agentId: opts.agentId,
         })
         output(result, (data) => {
-          formatDetail(data as Record<string, unknown>, agentDetailFields, write)
+          return pickFields(data as Record<string, unknown>, agentDetailFields)
         })
       }),
     )

@@ -59,6 +59,12 @@ export type TaskEventInput =
       newStage: string
       content: string
     })
+  | (Base & {
+      type: 'reaction'
+      author: Author
+      content: string
+      reactionToEventId: number
+    })
 
 export type TaskTransaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
 export type LockedTask = typeof tasks.$inferSelect
@@ -149,11 +155,13 @@ export async function recordTaskEvent(
         input.type === 'workflow_action' || input.type === 'child_event' ? input.oldStage : null,
       newStage:
         input.type === 'workflow_action' || input.type === 'child_event' ? input.newStage : null,
+      reactionToEventId: input.type === 'reaction' ? input.reactionToEventId : null,
     })
     .returning()
   if (!event) throw new Error('Task event insert returned no row')
 
-  if (event.content?.trim()) {
+  // 轻回复不参与搜索索引；@ / 成员自动加入 / 自动跟进活动时间也一律不处理。
+  if (input.type !== 'reaction' && event.content?.trim()) {
     const [repo] = await tx
       .select({ repoType: repos.repoType })
       .from(repos)
@@ -185,6 +193,7 @@ export async function recordTaskEvent(
   if (input.type === 'task_closed') {
     updates.status = 'closed'
     updates.closedAt = at
+    updates.cleanedAt = null
     updates.privilegedMode = false
   } else if (input.type === 'task_reopened') {
     const referencedAgentIds = [
@@ -304,6 +313,7 @@ const eventTypes = new Set([
   'workflow_action',
   'task_triggered',
   'child_event',
+  'reaction',
 ])
 export function taskEventRow(row: Record<string, unknown>): Record<string, unknown> {
   const type = String(row.type)
@@ -333,5 +343,8 @@ export function taskEventRow(row: Record<string, unknown>): Record<string, unkno
     ...(row.workflowAction === null ? {} : { workflowAction: String(row.workflowAction) }),
     ...(row.oldStage === null ? {} : { oldStage: String(row.oldStage) }),
     ...(row.newStage === null ? {} : { newStage: String(row.newStage) }),
+    ...(row.reactionToEventId === null || row.reactionToEventId === undefined
+      ? {}
+      : { reactionToEventId: Number(row.reactionToEventId) }),
   }
 }

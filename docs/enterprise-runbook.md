@@ -68,7 +68,7 @@
     cd beecodeai-enterprise-<buildId>
     sudo ./deploy.sh install --deployment default --port 9630 --public-url http://<tailnet-ip>:9630
 
-完整参数见 `./deploy.sh --help`（--deployment / --port / --public-url / --data-dir / --skip-meilisearch / --external-env-file / --external-network）。
+完整参数见 `./deploy.sh --help`（--deployment / --port / --public-url / --data-dir / --skip-meilisearch / --external-env-file / --external-network / --attachment-volume）。
 
 - 脚本自行提权（root / sudo / su）；首装生成 DB 密码、Meilisearch master key 与 8 位 bootstrap code，写入 <data-dir>/deploy.env（0600），只打印 bootstrap code。
 - 只 docker load 包内镜像，Compose 用 pull_policy: never，断网可装。
@@ -88,14 +88,15 @@
 
     sudo ./deploy.sh
 
-- 只重建 Server 容器，PostgreSQL / Meilisearch（external 模式为外部实例）与数据卷不动；Server 启动自动执行数据库 migration。external 模式如需刷新外部配置，重跑时加 `--external-env-file`。
+- 只重建 Server 容器，PostgreSQL / Meilisearch（external 模式为外部实例）与数据卷不动；Server 启动自动执行 database migration。external 模式如需刷新外部配置，重跑时加 `--external-env-file`。
+- **附件卷自动迁移**：附件卷固定为 `beecodeai-<代号>-server-attachments`。若目标卷不存在、而旧卷 `beecodeai-<代号>_server-attachments`（或 Server 当前实际挂载的卷）存在，升级会复制数据、校验文件数与字节、新容器 healthy 后删除旧卷；任一步失败保留旧卷与迁移标记，重跑自动续传。可用 `--attachment-volume <name>` 指定并复用已有卷（写入状态文件，后续无参升级沿用）。
 - 新 daemon build 目录追加到 <data-dir>/server-artifacts/，旧 build 保留（支持降级/修复与旧客户端）。
 - 升级后各客户端 daemon 的「最新版本」随新 build 出现。
 
 ### 2.4 回滚 / 状态 / 卸载
 
     # 回滚 Server：旧镜像仍在本机，把 <data-dir>/docker-compose.yaml 里 server 的 image 改回旧 buildId 后重建
-    docker compose -p beecodeai-<deployment> -f <data-dir>/docker-compose.yaml up -d
+    docker compose -f <data-dir>/docker-compose.yaml up -d
 
     sudo ./deploy.sh status
     sudo ./deploy.sh uninstall        # 只删容器/网络，保留数据卷、制品目录、状态文件
@@ -106,13 +107,20 @@
 
 企业已有 PostgreSQL 17 / Meilisearch 时，用 `--external-env-file` 复用；脚本只创建/管理本部署的 Server 容器与附件卷，不创建、不启动、不删除、不升级外部依赖。该模式在首装时选定，之后不可切换。
 
-外部 env 文件只读取以下键（其余键忽略），与旧单容器部署的 `SERVER_ENV_FILE` 合同一致：
+外部 env 文件里除下列保护键外的 `BEECODEAI_SERVER_*` 都会透传到 Server 容器（同键后写覆盖前写）；非该前缀的键忽略。可用它设置 `BEECODEAI_SERVER_DATABASE_POOL_MAX`、`BEECODEAI_SERVER_TASK_TTL` 等运行参数，无参升级不丢。
 
     BEECODEAI_SERVER_DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<db>
     # 以下三项可选；缺省时搜索降级，之后可在 App 内配置。
     BEECODEAI_SERVER_MEILISEARCH_URL=http://<host>:7700
     BEECODEAI_SERVER_MEILISEARCH_API_KEY=<key>
     BEECODEAI_SERVER_MEILISEARCH_INDEX=tasks
+    # 任意其它 Server 运行参数，例如：
+    BEECODEAI_SERVER_DATABASE_POOL_MAX=20
+    BEECODEAI_SERVER_TASK_TTL=0
+
+保护键（由 deploy.sh 拥有，写了会被忽略并在 stderr 告警）：`BEECODEAI_SERVER_DATABASE_URL`、`BEECODEAI_SERVER_MEILISEARCH_URL/API_KEY/INDEX`、`BEECODEAI_SERVER_PUBLIC_URL`、`BEECODEAI_SERVER_INTERNAL_URL`、`BEECODEAI_SERVER_HOST`、`BEECODEAI_SERVER_PORT`、`BEECODEAI_SERVER_ATTACHMENT_DIR`、`BEECODEAI_SERVER_ARTIFACTS_DIR`、`BEECODEAI_SERVER_DEPLOYMENT`、`BEECODEAI_SERVER_BOOTSTRAP_CODE`、`BEECODEAI_SERVER_ENV`、`BEECODEAI_SERVER_WEB_ROOT`。
+
+Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境变量 > 默认值」：在 App 里保存过 Meili 配置后，文件里的值不再生效；清除 App 配置后回落到文件值。
 
     sudo ./deploy.sh install --deployment default --port 9630 \
       --public-url http://<tailnet-ip>:9630 \
@@ -158,9 +166,20 @@
 └── server-artifacts/<buildId>/
 ```
 
+- Docker 资源名固定：compose 顶层 `name: beecodeai-<代号>`（不再用 `-p`）；附件卷 `beecodeai-<代号>-server-attachments`（`--attachment-volume` 可覆盖）、PostgreSQL 卷 `beecodeai-<代号>_postgres-data`、Meilisearch 卷 `beecodeai-<代号>_meilisearch-data`（bundled）、默认网络 `beecodeai-<代号>_default`、容器 `beecodeai-server-<代号>` 等。附件卷不自动删除，`uninstall` 只列不删。
 - 一个数据目录只放一个部署；脚本不做旧版命名兼容。
 - 从旧版升级：先在旧数据目录内把 `deploy.<代号>.env` → `deploy.env`、`external.<代号>.env` → `external.env`、`compose.<代号>.yaml` → `docker-compose.yaml`（目录名按需统一为 `~/deploy/beecodeai-<代号>`），再执行 `deploy.sh`。检测到旧命名脚本会明确报错，不会当新装重写。
 - 安全边界：`/dl` 与根路径 `/install.sh`、`/install.ps1` 是公开只读静态文件，不做鉴权、签名链接、CDN 或防下载；`deploy.env`/`external.env` 含数据库与 Meilisearch 密钥，权限 0600，不得外传。
+
+### 2.8 closed Task 物化清理（cleaner）
+
+Server 周期性（`BEECODEAI_SERVER_CLEANER_INTERVAL_MS`，默认 60000ms）向相关 Computer 的 Daemon 发起 `task/cleanup`，删除已关闭 Task 的整个物化目录 `tasks/<taskId>`（含 `workdirs/`、`uploads/`）。
+
+- 清理延迟默认 3 天：`BEECODEAI_SERVER_TASK_TTL=259200`（秒）。只有 `closedAt` 早于 `now - TTL` 且尚未清理的 Task 才会被清理。
+- `BEECODEAI_SERVER_TASK_TTL=0` 禁用 cleaner，不清理任何 closed Task。
+- 清理成功记录在 `tasks.cleanedAt` 水位；已清理的 Task 后续 tick 不再重扫。Task reopen→再次 closed 后会重新纳入清理。
+- 相关 Computer 离线时本轮跳过该 Computer，每个 Computer 每轮最多一条聚合 warn；恢复后下一轮补齐。
+- 配置入口：`BEECODEAI_SERVER_TASK_TTL` 随 Server 环境变量传入；企业部署的配置方式见 §2.5。
 
 ## 3. daemon 安装与升级
 
@@ -280,6 +299,8 @@ Windows 没有独立 root host 进程，也没有 systemd/launchd：host 就是�
     %USERPROFILE%\.beecodeai-<代号>\daemon.runtime.json   # 运行期端口（无 secret）
 
 Scheduled Task：名称 BeeCodeAI Daemon <代号>；动作 beecodeai-desktop.exe --daemon-host；触发 AtLogOn；当前用户、LogonType Interactive、RunLevel Limited（不需要管理员）。Task 定义唯一来源是 beecodeai.exe daemon inspect --data-root %USERPROFILE%\.beecodeai-<代号> --json 的 service.content。
+
+重跑 Setup 或 `daemon install` 时，若同名 Scheduled Task 的动作/参数与实际安装目录不一致（例如指向旧 root 的残留 task），CLI 会先停止该任务、再按当前安装目录重新注册；定义一致则不重复注册。`daemon install` 的 JSON 结果中 `taskRegistered` 表示本次是否注册/重注册了 Scheduled Task。
 
 查看与手动操作（PowerShell）：
 
@@ -401,3 +422,64 @@ Windows 客户端：
     Get-ChildItem "$env:LOCALAPPDATA\BeeCodeAI-<代号>" -Force | Where-Object { $_.Name -like '*.bak' -or $_.Name -like '.beecodeai-upgrade-*' }   # 应为空
 
 判据：installedBuildId == 目标 buildId、syncStatus == ok、lastError == null、daemon 进程非 root、codesign --verify 通过、无 .bak/临时文件残留。
+
+## 6. 可选内网 Gitea 部署
+
+适用场景：客户没有内网 Git，或需要交钥匙。客户已有 GitLab / Gitee 私有化 / 其他 Git 时优先复用，不部署本组件。本组件随企业离线包以 git/ 子树提供，单独安装，不参与 deploy.sh 一键安装。
+
+### 6.1 前提
+
+- 宿主机有 Docker。
+- HTTP / SSH 端口空闲（默认 13300 / 13322）。
+- 安装全程离线（镜像随包）；CI 运行 actions/checkout 等官方 action 默认需要公网，受限出口可把 [actions] DEFAULT_ACTIONS_URL 指向内网镜像。
+
+### 6.2 安装
+
+    cd <离线包>/git
+    GIT_HOST_ADDR=<可被访问的域名或 IP> bash install-git.sh install
+
+安装完成后输出浏览器地址、SSH 地址、仓库 URL 模板与卸载命令。默认数据目录 ~/deploy/gitea，管理员 admin / admin@localhost，密码写在 ~/deploy/gitea/admin-password（0600），脚本不打印。
+
+### 6.3 使用
+
+1. 浏览器打开安装输出的地址，用管理员登录。
+2. 建仓库；HTTPS 推送用 Web 生成的 access token（Settings → Applications），SSH 推送先上传公钥。
+3. CI：仓库放 .gitea/workflows/ci.yml，push 触发；Runner 安装时已注册为 online。
+
+### 6.4 运行期网络前提
+
+| 环节 | 需要公网 | 说明 |
+|---|---|---|
+| 安装（镜像、SQLite） | 否 | 镜像随离线包 |
+| job 镜像 | 否 | 随包预置 |
+| actions/checkout 等 action | 默认是 | 受限出口改 [actions] DEFAULT_ACTIONS_URL |
+| 模型 API | 是 | 私有化不等于完全离线 |
+
+### 6.5 运维边界
+
+本组件只做安装 / 初始化 / 卸载，不含备份、升级、安全补丁等长期运维。Runner 挂载 docker.sock（CI job 可起容器），生产使用前评估权限影响，按需改用 rootless / dind / 宿主机执行等模式。
+
+### 6.6 卸载
+
+    bash ~/deploy/gitea/install-git.sh uninstall
+
+默认保留镜像；要连镜像一起删除，加 GIT_REMOVE_IMAGES=1。
+
+BeeCodeAI 接入 Gitea（PR 卡片 / view / merge）见 docs/gitea-integration.md。
+
+### 6.7 客户端安装 / 配置 tea CLI（可选）
+
+Gitea 官方 CLI 为 tea；在 daemon 主机（Agent 运行处）安装并登录后，可用它创建 / 查看 / 合并 PR。以 0.15.0 为例（各平台二进制与 sha256 见 https://gitea.com/gitea/tea/releases ）：
+
+    curl -fsSLO https://gitea.com/gitea/tea/releases/download/v0.15.0/tea-0.15.0-linux-amd64
+    curl -fsSL -o checksums.txt https://gitea.com/gitea/tea/releases/download/v0.15.0/checksums.txt
+    sha256sum -c --ignore-missing checksums.txt
+    install -m 0755 tea-0.15.0-linux-amd64 ~/.local/bin/tea
+    GITEA_SERVER_TOKEN="$(cat /path/to/token)" ~/.local/bin/tea logins add \
+      --name gitea --url http://<gitea>:13300/ --git-credentials
+    ~/.local/bin/tea logins default gitea
+    ~/.local/bin/tea logins list
+
+- 登录时 --git-credentials 会注册 git credential helper，git HTTPS clone / push 免密。
+- token 经环境变量 GITEA_SERVER_TOKEN 传入，避免进 argv；卸载用 tea logins delete gitea 再删二进制。
+

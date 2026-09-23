@@ -1925,23 +1925,6 @@ const server = http
                 : visualTask()
       return send(res, 200, task)
     }
-    if (taskSession && req.url === '/api/task/updateAgents')
-      return send(res, 200, {
-        id: params.id,
-        repoId: 21,
-        title: 'Git Task',
-        status: 'open',
-        agentIds: [11, 12],
-        pausedAgentIds: [],
-        executorAgentId: 11,
-        reviewerAgentId: null,
-        workflowStage: 'developing',
-        privilegedMode: false,
-        lastEventId: taskEventVersion,
-        createdAt: 1,
-        updatedAt: 2,
-        closedAt: null,
-      })
     if (acceptance && req.url === '/api/session/list')
       return send(res, 200, sessionListPage([], params))
     if (sessionVisuals && req.url === '/api/session/list') {

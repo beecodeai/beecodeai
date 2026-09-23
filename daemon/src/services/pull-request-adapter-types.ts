@@ -1,4 +1,10 @@
-import type { ResolvedPullRequestUrl } from './pull-request-links'
+export interface ResolvedPullRequestUrl {
+  platform: 'github' | 'gitlab' | 'gitee' | 'gitea'
+  host: string
+  repositoryPath: string
+  number: number
+  canonicalUrl: string
+}
 
 export type PullRequestCheckStatus =
   | 'pending'
@@ -74,7 +80,68 @@ export interface PullRequestStatus {
   base: { label: string }
 }
 
-export type PullRequestCliTool = 'gh' | 'glab' | 'mcporter'
+export type PullRequestPlatform = ResolvedPullRequestUrl['platform']
+
+/**
+ * Create input after the execution layer resolved the git remote and the
+ * source/target branches in the Session workdir. Adapters never read git.
+ */
+export interface PullRequestCreateInput {
+  host: string
+  repositoryPath: string
+  title: string
+  body?: string
+  base: string
+  head: string
+  draft: boolean
+}
+
+export type PullRequestCliTool = 'gh' | 'glab' | 'mcporter' | 'tea'
+
+/** Normalized list filter dimension; adapters declare which ones they support. */
+export type PullRequestListFilter =
+  | 'state'
+  | 'author'
+  | 'base'
+  | 'label'
+  | 'createdAfter'
+  | 'createdBefore'
+  | 'updatedAfter'
+  | 'updatedBefore'
+
+/** Requested list state; adapters declare which values they can express. */
+export type PullRequestListState = 'open' | 'closed' | 'merged' | 'all'
+
+export interface PullRequestListInput {
+  host: string
+  repositoryPath: string
+  state: PullRequestListState
+  author?: string
+  base?: string
+  labels?: string[]
+  createdAfter?: string
+  createdBefore?: string
+  updatedAfter?: string
+  updatedBefore?: string
+  limit: number
+}
+
+export interface PullRequestListItem {
+  number: number
+  canonicalUrl: string
+  title: string
+  state: 'open' | 'closed' | 'merged'
+  isDraft: boolean
+  author: string | null
+  headLabel: string
+  baseLabel: string
+  updatedAt: number
+}
+
+export interface PullRequestListResult {
+  items: PullRequestListItem[]
+  hasMore: boolean
+}
 
 export interface PullRequestCommandResult {
   succeeded: boolean
@@ -98,6 +165,12 @@ export interface PullRequestPlatformAdapter {
   view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot>
   status(ref: ResolvedPullRequestUrl): Promise<PullRequestStatus>
   merge(ref: ResolvedPullRequestUrl): Promise<PullRequestCommandResult>
+  create(input: PullRequestCreateInput): Promise<{ canonicalUrl: string }>
+  list(input: PullRequestListInput): Promise<PullRequestListResult>
+  /** Filter dimensions this platform can express (checked before running a command). */
+  readonly supportedListFilters: ReadonlySet<PullRequestListFilter>
+  /** List state values this platform can express; `merged` is not universal. */
+  readonly supportedListStates: ReadonlySet<PullRequestListState>
 }
 
 export interface ResolvedPullRequestAdapter {
@@ -107,6 +180,10 @@ export interface ResolvedPullRequestAdapter {
 
 export interface PullRequestAdapterDependencies {
   command: PullRequestCommand
+  /** Resolves the Gitea CLI login name for a host; never carries credentials. */
+  teaLogin?: (host: string) => Promise<string | null>
+  /** Working directory for the Gitea CLI (tea requires a git repository). */
+  teaCwd?: () => Promise<string>
 }
 
 export class PullRequestCommandError extends Error {
@@ -115,5 +192,31 @@ export class PullRequestCommandError extends Error {
     public readonly reason: PullRequestFailureReason,
   ) {
     super(message)
+  }
+}
+
+const PLATFORM_LABELS: Record<ResolvedPullRequestUrl['platform'], string> = {
+  github: 'GitHub',
+  gitlab: 'GitLab',
+  gitea: 'Gitea',
+  gitee: 'Gitee',
+}
+
+export function platformLabel(platform: ResolvedPullRequestUrl['platform']): string {
+  return PLATFORM_LABELS[platform]
+}
+
+/**
+ * Raised before any platform command runs when the request uses filters the
+ * platform cannot express. Carries every unsupported item so callers can report
+ * them all at once instead of one round trip per filter.
+ */
+export class PullRequestUnsupportedFilterError extends Error {
+  constructor(
+    public readonly platform: ResolvedPullRequestUrl['platform'],
+    public readonly filters: readonly string[],
+  ) {
+    super(`${platformLabel(platform)} 不支持以下过滤：${filters.join('、')}`)
+    this.name = 'PullRequestUnsupportedFilterError'
   }
 }

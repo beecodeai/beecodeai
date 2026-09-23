@@ -4,10 +4,15 @@ import type {
   PullRequestCommandResult,
   PullRequestConditionLevel,
   PullRequestFailureReason,
+  PullRequestListInput,
   PullRequestMergeCondition,
+  PullRequestPlatformAdapter,
   PullRequestSnapshot,
 } from './pull-request-adapter-types'
-import { PullRequestCommandError } from './pull-request-adapter-types'
+import {
+  PullRequestCommandError,
+  PullRequestUnsupportedFilterError,
+} from './pull-request-adapter-types'
 
 const OUTPUT_LIMIT = 2_000
 const RAW_VALUE_LIMIT = 200
@@ -94,6 +99,52 @@ export function requiredNonNegativeInteger(value: unknown, field: string): numbe
   return nonNegativeInteger(value) ?? invalidRequiredField(field, value)
 }
 
+export function requiredPositiveInteger(value: unknown, field: string): number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+    ? value
+    : invalidRequiredField(field, value)
+}
+
+/**
+ * A bare ISO date means midnight UTC; platform CLIs (notably glab) reject a
+ * date-only string, so normalize it before formatting a platform argument.
+ */
+export function normalizeListInstant(value: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00Z` : value
+}
+
+/**
+ * Rejects a list request before any platform command runs when it uses filters
+ * the platform cannot express. All unsupported items are reported in one pass
+ * (state value is checked separately from the filter dimensions).
+ */
+export function assertListFiltersSupported(
+  adapter: Pick<
+    PullRequestPlatformAdapter,
+    'platform' | 'supportedListFilters' | 'supportedListStates'
+  >,
+  input: PullRequestListInput,
+): void {
+  const unsupported: string[] = []
+  if (!adapter.supportedListStates.has(input.state)) unsupported.push(`state=${input.state}`)
+  if (input.author !== undefined && !adapter.supportedListFilters.has('author'))
+    unsupported.push('author')
+  if (input.base !== undefined && !adapter.supportedListFilters.has('base'))
+    unsupported.push('base')
+  if ((input.labels?.length ?? 0) > 0 && !adapter.supportedListFilters.has('label'))
+    unsupported.push('label')
+  if (input.createdAfter !== undefined && !adapter.supportedListFilters.has('createdAfter'))
+    unsupported.push('created-after')
+  if (input.createdBefore !== undefined && !adapter.supportedListFilters.has('createdBefore'))
+    unsupported.push('created-before')
+  if (input.updatedAfter !== undefined && !adapter.supportedListFilters.has('updatedAfter'))
+    unsupported.push('updated-after')
+  if (input.updatedBefore !== undefined && !adapter.supportedListFilters.has('updatedBefore'))
+    unsupported.push('updated-before')
+  if (unsupported.length > 0)
+    throw new PullRequestUnsupportedFilterError(adapter.platform, unsupported)
+}
+
 export function requiredNonNegativeIntegerString(value: unknown, field: string): number {
   if (typeof value === 'string' && /^\d+$/.test(value)) {
     const parsed = Number(value)
@@ -156,6 +207,39 @@ export function unavailableChangeSummary(
 
 export function requiredString(value: unknown, field: string): string {
   return stringValue(value) ?? invalidRequiredField(field, value)
+}
+
+/** Fails with the CLI's classified reason when a create command did not run successfully. */
+export function requireCommandSuccess(result: PullRequestCommandResult, label: string): void {
+  if (!result.succeeded)
+    throw new PullRequestCommandError(
+      result.diagnostic ?? `${label} 创建失败`,
+      result.failure_reason ?? 'unknown',
+    )
+}
+
+/**
+ * Extracts the created PR/MR URL from a CLI's stdout. Looks for the platform's
+ * URL shape and takes the last match, tolerating extra status lines.
+ */
+export function extractCreatedPullRequestUrl(
+  result: PullRequestCommandResult,
+  platform: 'github' | 'gitlab',
+): string {
+  const label = platform === 'github' ? 'GitHub' : 'GitLab'
+  requireCommandSuccess(result, label)
+  const shape =
+    platform === 'github'
+      ? /\/pull\/[1-9]\d*(?:$|[/?#])/
+      : /\/-\/merge_requests\/[1-9]\d*(?:$|[/?#])/
+  const text = result.raw_stdout ?? result.stdout
+  const matches = [...text.matchAll(/https?:\/\/[^\s"'`<>]+/g)].map((match) =>
+    match[0].replace(/[)\].,;]+$/, ''),
+  )
+  const found = matches.filter((url) => shape.test(url)).at(-1)
+  if (!found)
+    throw new PullRequestCommandError(`${label} 创建成功但未返回 PR/MR URL`, 'invalid_output')
+  return found
 }
 
 export function requiredBoolean(value: unknown, field: string): boolean {

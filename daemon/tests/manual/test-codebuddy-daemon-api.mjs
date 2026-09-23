@@ -196,9 +196,10 @@ async function main() {
   state.taskId = task.id
   log(`task: ${state.taskId}`)
 
-  await api('task/updateAgents', {
-    id: state.taskId,
-    add: [state.agentId],
+  await api('comment/create', {
+    taskId: state.taskId,
+    content: '',
+    agentChanges: [{ action: 'assign_agent', agentId: state.agentId }],
     authorId: 613681,
     authorType: 'human',
   })

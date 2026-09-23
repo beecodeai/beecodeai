@@ -20,6 +20,7 @@ export type AgentMemoryStatus = 'active' | 'overflow' | 'forgotten'
 export const MEMORY_REINFORCE_NOTE_MAX_TOKENS = 24
 export const MEMORY_REINFORCE_NOTES_INJECTED = 10
 export const MEMORY_NAME_MAX_TOKENS = 20
+export const MEMORY_CONTENT_MAX_TOKENS = 140
 
 export interface MemoryReinforceNote {
   task_id: number
@@ -188,6 +189,12 @@ async function agentTaskContext(
 
 function validateContent(content: string): void {
   if (content.trim().length === 0) throw new RpcError('InvalidParams', 'Memory 内容不能为空')
+  const tokens = estimateTokens(content)
+  if (tokens > MEMORY_CONTENT_MAX_TOKENS)
+    throw new RpcError(
+      'InvalidParams',
+      `Memory 正文不能超过 ${MEMORY_CONTENT_MAX_TOKENS} tokens（当前 ${tokens}）`,
+    )
 }
 function validateName(name: string): void {
   if (name.trim().length === 0) throw new RpcError('InvalidParams', 'Memory name 不能为空')

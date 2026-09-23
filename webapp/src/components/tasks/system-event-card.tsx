@@ -8,10 +8,11 @@
  * 注意：task_created 事件不在详情页展示（描述从 TaskConfig.description 直接渲染）。
  */
 
-import { memo } from 'react'
+import { memo, type ReactNode } from 'react'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import type { MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import { CommentCard } from '@/components/tasks/comment-card.js'
+import type { ReactionAlign } from '@/components/tasks/reaction-chips'
 import { formatTaskReference } from '@/lib/display-labels'
 import type { CommentEvent, PullRequestLink, TaskEvent } from '@/lib/schemas/task-events.js'
 import {
@@ -38,6 +39,8 @@ interface SystemEventCardProps {
   onRetry?: (comment: CommentEvent, workflowAction?: WorkflowAction) => void
   onPreviewRequest?: AttachmentPreviewRequestHandler
   imagePreviewKeyPrefix?: string
+  /** 轻回复 chip，有内容时交给内部 CommentCard 渲染在气泡与复制之间；按消息侧对齐 */
+  reactions?: (align: ReactionAlign) => ReactNode
 }
 
 /**
@@ -88,6 +91,7 @@ function formatEventText(
     case 'comment':
     case 'auto_follow_up':
     case 'child_event':
+    case 'reaction':
       return null
     default:
       return assertNever(event)
@@ -109,6 +113,7 @@ export const SystemEventCard = memo(function SystemEventCard({
   onRetry,
   onPreviewRequest,
   imagePreviewKeyPrefix,
+  reactions,
 }: SystemEventCardProps) {
   const defaultGetStageName = (id: string) => id
   const getStageName = getStageNameProp ?? defaultGetStageName
@@ -173,6 +178,7 @@ export const SystemEventCard = memo(function SystemEventCard({
             pullRequestStates={pullRequestStates}
             onPreviewRequest={onPreviewRequest}
             imagePreviewKeyPrefix={imagePreviewKeyPrefix}
+            reactions={reactions}
             onRetry={(comment) =>
               onRetry?.(
                 comment,
@@ -181,6 +187,9 @@ export const SystemEventCard = memo(function SystemEventCard({
             }
           />
         </div>
+      )}
+      {!contentAsComment && reactions && (
+        <div className="mt-1 w-full min-w-0">{reactions('center')}</div>
       )}
     </div>
   )

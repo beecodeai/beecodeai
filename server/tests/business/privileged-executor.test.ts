@@ -149,17 +149,20 @@ async function agentRpc(method: string, params: unknown) {
 describe('privileged executor Boss-equivalent permissions', () => {
   it('allows cross-task member management only after the source executor gains privilege', async () => {
     const params = {
-      id: 2,
-      changes: [{ action: 'assign_role', role: 'reviewer', toAgentId: 3 }],
+      taskId: 2,
+      content: '',
+      agentChanges: [{ action: 'assign_role', role: 'reviewer', toAgentId: 3 }],
     }
-    const denied = await agentRpc('task/updateAgents', params)
+    const denied = await agentRpc('comment/create', params)
     expect(denied.response.status).toBe(403)
     expect(denied.body.code).toBe('PermissionDenied')
 
     await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=1')
-    const allowed = await agentRpc('task/updateAgents', params)
+    const allowed = await agentRpc('comment/create', params)
     expect(allowed.response.status).toBe(200)
-    expect(allowed.body.reviewerAgentId).toBe(3)
+    expect(await target.one('SELECT "reviewerAgentId" FROM "tasks" WHERE "id"=2')).toEqual({
+      reviewerAgentId: 3,
+    })
     expect(
       await target.one(
         'SELECT "authorId","authorTaskId" FROM "taskEvents" WHERE "taskId"=2 ORDER BY "id" DESC LIMIT 1',
@@ -218,9 +221,10 @@ describe('privileged executor Boss-equivalent permissions', () => {
     await target.client.query(
       'UPDATE "tasks" SET "privilegedMode"=true,"executorAgentId"=2 WHERE "id"=1',
     )
-    const denied = await agentRpc('task/updateAgents', {
-      id: 2,
-      changes: [{ action: 'assign_role', role: 'reviewer', toAgentId: 3 }],
+    const denied = await agentRpc('comment/create', {
+      taskId: 2,
+      content: '',
+      agentChanges: [{ action: 'assign_role', role: 'reviewer', toAgentId: 3 }],
     })
     expect(denied.response.status).toBe(403)
     expect(denied.body.code).toBe('PermissionDenied')

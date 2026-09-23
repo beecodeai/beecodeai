@@ -76,7 +76,6 @@ vi.mock('@/services/task-store', () => ({
     removeOptimisticComment: vi.fn(),
     closeTask: vi.fn(),
     reopenTask: vi.fn(),
-    updateAgents: vi.fn(),
     triggerTask: vi.fn(),
     updateAutoFollowUp: vi.fn(),
     setPinned: vi.fn(),

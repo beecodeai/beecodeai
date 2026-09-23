@@ -166,7 +166,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   await expect(page.getByRole('heading', { name: taskTitle, exact: true })).toBeVisible()
   await expect(page.getByText(comment, { exact: true })).toBeVisible()
 
-  const workflowComments = await postRpc(request, 'comment/list', { taskId })
+  const workflowComments = await postRpc(request, 'task/getEvents', { taskId })
   expect(workflowComments.status()).toBe(200)
   expect((await workflowComments.json()).items).toEqual(
     expect.arrayContaining([

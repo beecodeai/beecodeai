@@ -9,6 +9,7 @@
   --color-foreground: var(--foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-brand: var(--brand);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -32,6 +33,8 @@
   --foreground: #333333;
   --primary: #1976d2;
   --primary-foreground: #ffffff;
+  /* 品牌标主色（logo / favicon / APP 图标），不用于 UI 语义 */
+  --brand: #5292e5;
   --secondary: #f5f5f5;
   --secondary-foreground: #333333;
   --muted: #f5f5f5;

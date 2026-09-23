@@ -2,16 +2,16 @@ import { getLoginEnvironment, LoginShellCommandError, runLoginShellProcess } fro
 import { GiteePullRequestAdapter } from './pull-request-adapter-gitee'
 import { GithubPullRequestAdapter } from './pull-request-adapter-github'
 import { GitlabPullRequestAdapter } from './pull-request-adapter-gitlab'
+import { TeaPullRequestAdapter } from './pull-request-adapter-tea'
 import type {
   PullRequestAdapterDependencies,
   PullRequestCliTool,
   PullRequestCommandResult,
   PullRequestPlatformAdapter,
   ResolvedPullRequestAdapter,
+  ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
 import { classifyFailure, normalizeOutput } from './pull-request-adapter-utils'
-import type { ResolvedPullRequestUrl } from './pull-request-links'
-import { resolvePullRequestUrl } from './pull-request-links'
 import { resolveRealBin } from './real-bin'
 
 export type {
@@ -25,14 +25,24 @@ export type {
   PullRequestCommandResult,
   PullRequestConditionLevel,
   PullRequestFailureReason,
+  PullRequestListFilter,
+  PullRequestListInput,
+  PullRequestListItem,
+  PullRequestListResult,
+  PullRequestListState,
   PullRequestMergeCondition,
   PullRequestMergeState,
+  PullRequestPlatform,
   PullRequestPlatformAdapter,
   PullRequestSnapshot,
   PullRequestStatus,
   ResolvedPullRequestAdapter,
+  ResolvedPullRequestUrl,
 } from './pull-request-adapter-types'
-export { PullRequestCommandError } from './pull-request-adapter-types'
+export {
+  PullRequestCommandError,
+  PullRequestUnsupportedFilterError,
+} from './pull-request-adapter-types'
 
 const CLI_TIMEOUT_MS = 15_000
 const CLI_MAX_OUTPUT_BYTES = 1_000_000
@@ -126,11 +136,13 @@ export class PullRequestAdapterRegistry {
     this.adapters = new Map(adapters.map((adapter) => [adapter.platform, adapter]))
   }
 
-  resolve(url: string): ResolvedPullRequestAdapter | null {
-    const ref = resolvePullRequestUrl(url)
-    if (!ref) return null
+  resolve(ref: ResolvedPullRequestUrl): ResolvedPullRequestAdapter | null {
     const adapter = this.adapters.get(ref.platform)
     return adapter ? { ref, adapter } : null
+  }
+
+  resolvePlatform(platform: ResolvedPullRequestUrl['platform']): PullRequestPlatformAdapter | null {
+    return this.adapters.get(platform) ?? null
   }
 }
 
@@ -141,5 +153,6 @@ export function createPullRequestAdapterRegistry(
     new GithubPullRequestAdapter(dependencies),
     new GitlabPullRequestAdapter(dependencies),
     new GiteePullRequestAdapter(dependencies),
+    new TeaPullRequestAdapter(dependencies),
   ])
 }

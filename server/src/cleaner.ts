@@ -1,6 +1,6 @@
-import { and, asc, eq, isNotNull, lte } from 'drizzle-orm'
+import { and, asc, eq, isNotNull, isNull, lte } from 'drizzle-orm'
 import { z } from 'zod'
-import type { DaemonClient } from './daemon-client.js'
+import { type DaemonClient, DaemonClientError } from './daemon-client.js'
 import type { ServerOrm } from './db/database.js'
 import { computers, sessions, tasks } from './db/schema.js'
 
@@ -59,20 +59,56 @@ export class Cleaner {
       .select({ id: tasks.id })
       .from(tasks)
       .where(
-        and(eq(tasks.status, 'closed'), isNotNull(tasks.closedAt), lte(tasks.closedAt, cutoff)),
+        and(
+          eq(tasks.status, 'closed'),
+          isNotNull(tasks.closedAt),
+          lte(tasks.closedAt, cutoff),
+          isNull(tasks.cleanedAt),
+        ),
       )
       .orderBy(asc(tasks.closedAt), asc(tasks.id))
-    for (const task of rows) await this.cleanTask(task.id, signal)
+    // 同一 tick 内已判定断线的 Computer 不再重复尝试；每 Computer 每 tick 只落一条聚合 warn。
+    const offline = new Map<number, number>()
+    for (const task of rows) {
+      if (signal.aborted) break
+      if (await this.cleanTask(task.id, signal, offline)) await this.markCleaned(task.id)
+    }
+    if (signal.aborted) return
+    for (const [computerId, skippedTasks] of offline) {
+      console.warn(
+        JSON.stringify({
+          level: 'warn',
+          component: 'cleaner',
+          phase: 'remote',
+          computerId,
+          skippedTasks,
+          error: 'ComputerOffline',
+        }),
+      )
+    }
   }
 
-  private async cleanTask(taskId: number, signal: AbortSignal) {
+  /** 调用每个相关 Computer 清理 Task，返回该 Task 是否已全部清理成功。 */
+  private async cleanTask(
+    taskId: number,
+    signal: AbortSignal,
+    offline: Map<number, number>,
+  ): Promise<boolean> {
     const rows = await this.db
       .selectDistinct({ id: computers.id })
       .from(sessions)
       .innerJoin(computers, eq(computers.id, sessions.computerId))
-      .where(eq(sessions.taskId, taskId))
+      // 已删除 Computer 的隧道永久断开，其 task root 不可达也不该拖住水位。
+      .where(and(eq(sessions.taskId, taskId), isNull(computers.deletedAt)))
       .orderBy(asc(computers.id))
+    let allCleaned = true
     for (const computer of rows) {
+      const skipped = offline.get(computer.id)
+      if (skipped !== undefined) {
+        offline.set(computer.id, skipped + 1)
+        allCleaned = false
+        continue
+      }
       try {
         await this.client.transient(
           computer.id,
@@ -83,18 +119,32 @@ export class Cleaner {
           signal,
         )
       } catch (error) {
-        console.error(
-          JSON.stringify({
-            level: 'error',
-            component: 'cleaner',
-            taskId,
-            computerId: computer.id,
-            phase: 'remote',
-            error: String(error),
-          }),
-        )
+        if (signal.aborted) return false
+        allCleaned = false
+        if (error instanceof DaemonClientError && error.code === 'ComputerOffline') {
+          offline.set(computer.id, 1)
+        } else {
+          console.error(
+            JSON.stringify({
+              level: 'error',
+              component: 'cleaner',
+              taskId,
+              computerId: computer.id,
+              phase: 'remote',
+              error: String(error),
+            }),
+          )
+        }
       }
     }
+    return allCleaned
+  }
+
+  private async markCleaned(taskId: number): Promise<void> {
+    await this.db
+      .update(tasks)
+      .set({ cleanedAt: this.now() })
+      .where(and(eq(tasks.id, taskId), eq(tasks.status, 'closed')))
   }
 
   private now() {

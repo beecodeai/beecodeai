@@ -123,7 +123,6 @@ export interface TaskActions {
   ) => Promise<{ task: TaskConfig; resetRequired: boolean }>
   closeTask: (id: number, permanent?: boolean) => Promise<void>
   reopenTask: (id: number) => Promise<void>
-  updateAgents: (id: number, add?: number[], pause?: number[], remove?: number[]) => Promise<void>
   markReadThrough: (taskId: number, eventId: number) => void
   markAsRead: (taskId: number) => void
   isUnread: (taskId: number) => boolean

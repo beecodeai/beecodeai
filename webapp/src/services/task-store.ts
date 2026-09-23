@@ -13,19 +13,13 @@
 import { create } from 'zustand'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events.js'
 import type { CreateTaskParams } from '@/lib/schemas/tasks-api.js'
-import { SdkError } from '@/lib/sdk/errors.js'
 import { getClient } from '@/services/agent-client.js'
-import { useAgentStore } from '@/services/agent-store.js'
 import { executeCentralMutation } from '@/services/central-mutation.js'
 import {
   collectPullRequestProjections,
   pullRequestProjectionKey,
 } from '@/services/pull-request-projection.js'
 import { useRepoStore } from '@/services/repo-store.js'
-import {
-  applyTaskAgentChanges,
-  validateTaskAgentComputerConstraint,
-} from '@/services/task-computer-constraint.js'
 import { applyEvent } from '@/services/task-state-machine.js'
 import { createOptimisticActions } from '@/services/task-store-optimistic.js'
 import { createSelectorActions } from '@/services/task-store-selectors.js'
@@ -108,38 +102,6 @@ function mergeTaskEvents(current: TaskEvent[], incoming: TaskEvent[]): TaskEvent
     else merged.push(event)
   }
   return merged.sort((a, b) => a.createdAt - b.createdAt || a.id - b.id)
-}
-
-function assertTaskAgentChangesAllowed(
-  taskId: number,
-  changes: import('@/lib/sdk/modules/task.js').TaskAgentChange[],
-) {
-  const task = useTaskStore.getState().taskById[taskId]
-  if (!task) throw new SdkError(`Task not found: ${taskId}`, 404, 'ObjectNotFound')
-  const repo = useRepoStore.getState().repos.find((item) => item.id === task.repoId)
-  if (!repo) throw new SdkError(`Repo not found: ${task.repoId}`, 404, 'ObjectNotFound')
-  const finalMembership = applyTaskAgentChanges(
-    {
-      activeAgentIds: task.agentIds,
-      pausedAgentIds: task.pausedAgentIds,
-      executorAgentId: task.executorAgentId,
-      reviewerAgentId: task.reviewerAgentId,
-    },
-    changes,
-  )
-  const violation = validateTaskAgentComputerConstraint({
-    repo,
-    agents: useAgentStore.getState().agents,
-    ...finalMembership,
-  })
-  if (violation) {
-    throw new SdkError(
-      `Agent ${violation.agentId} does not belong to Repo Computer ${violation.repoComputerId}`,
-      409,
-      'RepoComputerMismatch',
-      violation,
-    )
-  }
 }
 
 export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
@@ -572,21 +534,5 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       reconcile: () => get().loadTask(id),
     })
     await get().loadTask(id)
-  },
-
-  updateAgents: async (id, add, pause, remove) => {
-    const client = getClient()
-    if (!client) throw new Error('未连接 Server')
-    const changes = [
-      ...(add ?? []).map((agentId) => ({ action: 'assign_agent' as const, agentId })),
-      ...(pause ?? []).map((agentId) => ({ action: 'pause_agent' as const, agentId })),
-      ...(remove ?? []).map((agentId) => ({ action: 'remove_agent' as const, agentId })),
-    ]
-    assertTaskAgentChangesAllowed(id, changes)
-    const res = await executeCentralMutation({
-      mutate: () => client.task.updateAgents({ id, changes }),
-      reconcile: () => get().loadTask(id),
-    })
-    set((state) => mergeTaskState(state, fromApi(res)))
   },
 }))

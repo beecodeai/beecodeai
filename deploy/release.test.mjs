@@ -79,6 +79,8 @@ function createEnterpriseSources(root) {
 	write(join(root, "deploy", "enterprise", "install.sh"), "#!/usr/bin/env bash\necho install\n");
 	write(join(root, "deploy", "enterprise", "install.ps1"), "Write-Host install\n");
 	write(join(root, "docs", "enterprise-runbook.md"), "# RUNBOOK\n");
+	write(join(root, "deploy", "enterprise", "git", "install-git.sh"), "#!/usr/bin/env bash\necho git-install\n");
+	write(join(root, "deploy", "enterprise", "git", "README.md"), "# GIT README\n");
 }
 
 function fakeWriteImage(image, output) {
@@ -93,7 +95,7 @@ function prepare() {
 
 test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 	const distDir = prepare();
-	const result = releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage });
+	const result = releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} });
 	assert.equal(result.buildId, buildId);
 	assert.equal(
 		result.directory,
@@ -105,6 +107,7 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 		"RUNBOOK.md",
 		"SHA256SUMS",
 		"deploy.sh",
+		"git",
 		"images",
 		"server-artifacts",
 		"server.docker",
@@ -120,6 +123,26 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 	assert.equal(
 		readFileSync(join(bundle, "images", "meilisearch.docker"), "utf8"),
 		"docker-image:getmeili/meilisearch:v1.53.1\n",
+	);
+	assert.equal(
+		readFileSync(join(bundle, "git", "install-git.sh"), "utf8"),
+		readFileSync(join(testRoot, "deploy", "enterprise", "git", "install-git.sh"), "utf8"),
+	);
+	assert.equal(
+		readFileSync(join(bundle, "git", "README.md"), "utf8"),
+		"# GIT README\n",
+	);
+	assert.equal(
+		readFileSync(join(bundle, "git", "images", "gitea-1.27.3.docker"), "utf8"),
+		"docker-image:gitea/gitea:1.27.3\n",
+	);
+	assert.equal(
+		readFileSync(join(bundle, "git", "images", "act_runner-0.6.1.docker"), "utf8"),
+		"docker-image:gitea/act_runner:0.6.1\n",
+	);
+	assert.equal(
+		readFileSync(join(bundle, "git", "images", "node-24-bookworm-slim.docker"), "utf8"),
+		"docker-image:node:24-bookworm-slim\n",
 	);
 
 	const artifacts = join(bundle, "server-artifacts", buildId);
@@ -188,7 +211,7 @@ test("fails when the T2 deploy.sh is missing", () => {
 	prepare();
 	rmSync(join(testRoot, "deploy", "enterprise", "deploy.sh"));
 	assert.throws(
-		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage }),
+		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} }),
 		/deploy\/enterprise\/deploy\.sh is required/,
 	);
 });
@@ -200,7 +223,7 @@ test("fails when a required daemon target is missing", () => {
 	metadata.targets = metadata.targets.filter((entry) => entry.target !== "linux-arm64");
 	writeFileSync(metadataPath, JSON.stringify(metadata, null, 2) + "\n");
 	assert.throws(
-		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage }),
+		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} }),
 		/missing target: linux-arm64/,
 	);
 });
@@ -209,7 +232,31 @@ test("fails when a daemon target file does not match metadata sha256", () => {
 	const distDir = prepare();
 	writeFileSync(join(distDir, "daemon", "beecodeai-linux-x64.tar.gz"), "tampered\n");
 	assert.throws(
-		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage }),
+		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} }),
 		/daemon target sha256 mismatch: linux-x64/,
+	);
+});
+
+test("fails when the git installer source is missing", () => {
+	prepare();
+	rmSync(join(testRoot, "deploy", "enterprise", "git", "install-git.sh"));
+	assert.throws(
+		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} }),
+		/deploy\/enterprise\/git\/install-git\.sh is required/,
+	);
+});
+
+test("fails when a required git image is absent on the build host", () => {
+	prepare();
+	assert.throws(
+		() =>
+			releaseEnterprise({
+				root: testRoot,
+				writeImage: fakeWriteImage,
+				assertImage: (image) => {
+					throw new Error("missing git image: " + image);
+				},
+			}),
+		/missing git image: gitea\/gitea:1\.27\.3/,
 	);
 });

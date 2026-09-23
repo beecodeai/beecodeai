@@ -13,7 +13,7 @@
 import { checkGitArgv } from './command-guard-git'
 
 /** guard 支持的工具 */
-export type GuardTool = 'git' | 'gh' | 'glab' | 'mcporter'
+export type GuardTool = 'git' | 'gh' | 'glab' | 'mcporter' | 'tea'
 
 /** 危险检测结果 */
 export interface DangerResult {
@@ -53,6 +53,7 @@ export const GUARD_REASONS = {
   mergeGh: '直接通过 gh 合并 PR 属于特权操作。',
   mergeGlab: '直接通过 glab 合并 MR 属于特权操作。',
   mergeGitee: '直接通过 gitee 合并 PR 属于特权操作。',
+  mergeTea: '直接通过 tea 合并 PR 属于特权操作。',
 } as const
 
 function safe(): DangerResult {
@@ -91,6 +92,55 @@ function isMergeSubcommand(sub: string | null): boolean {
 }
 
 // ============================================================================
+// tea 子命令解析（组别名 pulls/pull/pr + 取值选项）
+// ============================================================================
+
+/** tea 命令组别名（tea pull/pr 都是 pulls 的别名） */
+const TEA_GROUPS = new Set(['pulls', 'pull', 'pr'])
+
+/** tea 取值型选项（会消耗下一个 token 作为值，参考 tea 0.15.0 help） */
+const TEA_VALUE_FLAGS = new Set([
+  '-f',
+  '--fields',
+  '--state',
+  '-p',
+  '--page',
+  '--limit',
+  '--lm',
+  '-r',
+  '--repo',
+  '-R',
+  '--remote',
+  '-l',
+  '--login',
+  '-s',
+  '--style',
+  '-t',
+  '--title',
+  '-m',
+  '--message',
+  '-o',
+  '--output',
+])
+
+/**
+ * 定位 tea 命令组之后的子命令，跳过其前后的取值选项。
+ * @returns 子命令 token；未找到命令组或无子命令返回 null
+ */
+function teaSubcommandAfterGroup(argv: string[]): string | null {
+  let i = 0
+  while (i < argv.length && !TEA_GROUPS.has(argv[i] as string)) {
+    i = TEA_VALUE_FLAGS.has(argv[i] as string) ? i + 2 : i + 1
+  }
+  if (i >= argv.length) return null
+  i++ // 越过命令组
+  while (i < argv.length && (argv[i] as string).startsWith('-') && argv[i] !== '--') {
+    i = TEA_VALUE_FLAGS.has(argv[i] as string) ? i + 2 : i + 1
+  }
+  return i < argv.length ? (argv[i] as string) : null
+}
+
+// ============================================================================
 // 入口
 // ============================================================================
 
@@ -116,6 +166,13 @@ export function checkArgv(tool: GuardTool, argv: string[], deps: CheckDeps = {})
   if (tool === 'glab') {
     if (isMergeSubcommand(subcommandAfterGroup(argv, 'mr'))) {
       return { danger: true, reason: GUARD_REASONS.mergeGlab }
+    }
+    return safe()
+  }
+
+  if (tool === 'tea') {
+    if (isMergeSubcommand(teaSubcommandAfterGroup(argv))) {
+      return { danger: true, reason: GUARD_REASONS.mergeTea }
     }
     return safe()
   }

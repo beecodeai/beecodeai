@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNull } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { parseAttachmentRef } from './attachment-ref.js'
 import { objectNotFound, parse, type Register } from './business-shared.js'
@@ -54,6 +54,7 @@ async function commentRow(
               ? (JSON.parse(event.agentChanges) as unknown)
               : event.agentChanges,
         }),
+    ...(event.reactionToEventId === null ? {} : { reactionToEventId: event.reactionToEventId }),
     ...(includeWorkflowMetadata && event.type === 'workflow_action'
       ? {
           workflowAction: event.workflowAction,
@@ -72,11 +73,27 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       attachmentRefs: z.array(z.string()).optional(),
       workflowAction: z.string().optional(),
       agentChanges: z.array(taskAgentChangeSchema).min(1).optional(),
+      // 带此字段即为轻回复（type='reaction'），指向同任务内一条既有事件。
+      reactionToEventId: z.number().int().positive().optional(),
     }),
     raw,
   )
   const author = await resolveRequestAuthor(ctx)
   const hasAgentChanges = input.agentChanges !== undefined
+  const isReaction = input.reactionToEventId !== undefined
+  if (isReaction) {
+    if (
+      input.workflowAction !== undefined ||
+      hasAgentChanges ||
+      (input.attachmentRefs?.length ?? 0) > 0
+    )
+      throw new RpcError(
+        'InvalidParams',
+        'Reaction cannot combine with workflow action, agent changes or attachments',
+      )
+    if (!input.content.trim() || Buffer.byteLength(input.content, 'utf8') > 8)
+      throw new RpcError('InvalidParams', 'Reaction content must be 1..8 UTF-8 bytes')
+  }
   const humanMayOmitWorkflowContent = author.type === 'human' && input.workflowAction !== undefined
   // 纯成员指令（agentChanges）允许空正文；Human 的 workflow 动作正文可选，Agent 仍必填。
   if (
@@ -85,9 +102,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   )
     throw new RpcError('InvalidParams', 'Workflow action requires content')
 
-  const refs = extractAttachmentRefs(input.content)
+  const refs = isReaction ? new Set<string>() : extractAttachmentRefs(input.content)
   const attachmentIds = [...refs].map((ref) => parseAttachmentRef(ref).id)
-  const mentions = extractMentions(input.content)
+  const mentions = isReaction ? extractMentions('') : extractMentions(input.content)
   const requestedTaskIds = [
     ...new Set([
       input.taskId,
@@ -102,6 +119,17 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       const taskById = new Map(lockedTasks.map((task) => [task.id, task]))
       const current = taskById.get(input.taskId)
       if (!current) objectNotFound('task', input.taskId)
+
+      if (isReaction) {
+        const [target] = await tx
+          .select({ id: taskEvents.id })
+          .from(taskEvents)
+          .where(
+            and(eq(taskEvents.id, input.reactionToEventId!), eq(taskEvents.taskId, input.taskId)),
+          )
+          .limit(1)
+        if (!target) throw new RpcError('InvalidParams', 'Reaction target event not found')
+      }
 
       if (attachmentIds.length > 0) {
         const ready = await tx
@@ -197,7 +225,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         }
       }
 
-      // 显式指令中的新成员沿用 task/updateAgents 的 Agent/Computer 合同校验
+      // 显式指令中的新成员沿用成员变更的 Agent/Computer 合同校验
       if (requested.some((change) => change.action === 'assign_agent')) {
         const [repo] = await tx.select().from(repos).where(eq(repos.id, current.repoId)).limit(1)
         if (!repo) objectNotFound('repo', current.repoId)
@@ -272,13 +300,21 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       } else if (!(pureAgentOps && !agentUpdate)) {
         eventId = await recordTaskEvent(
           tx,
-          {
-            taskId: input.taskId,
-            type: 'comment',
-            content: input.content,
-            author,
-            ...(agentUpdate ? { agentUpdate } : {}),
-          },
+          isReaction
+            ? {
+                taskId: input.taskId,
+                type: 'reaction',
+                content: input.content,
+                author,
+                reactionToEventId: input.reactionToEventId!,
+              }
+            : {
+                taskId: input.taskId,
+                type: 'comment',
+                content: input.content,
+                author,
+                ...(agentUpdate ? { agentUpdate } : {}),
+              },
           changes,
         )
       }
@@ -326,36 +362,6 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   return commentRow(ctx.deps.db.orm, result.eventId, true)
 }
 
-const commentList: RpcHandler = async (ctx, raw) => {
-  const input = parse(
-    z.object({
-      taskId: z.number().int().positive(),
-      afterEventId: z.number().int().min(0).optional(),
-    }),
-    raw,
-  )
-  const rows = await ctx.deps.db.orm
-    .select({ id: taskEvents.id })
-    .from(taskEvents)
-    .where(
-      and(
-        eq(taskEvents.taskId, input.taskId),
-        gt(taskEvents.id, input.afterEventId ?? 0),
-        inArray(taskEvents.type, [
-          'comment',
-          'auto_follow_up',
-          'pull_request_merged',
-          'workflow_action',
-        ]),
-      ),
-    )
-    .orderBy(taskEvents.id)
-  return {
-    items: await Promise.all(rows.map((row) => commentRow(ctx.deps.db.orm, row.id))),
-  }
-}
-
 export function registerCommentRoutes(register: Register) {
   register('comment/create', commentCreate)
-  register('comment/list', commentList)
 }

@@ -80,12 +80,13 @@ it('triggers a due recurring Task once with canonical applied membership and rol
   ])
   expect(
     await target.one(
-      'SELECT "agentIds","executorAgentId","reviewerAgentId","lastTriggeredAt"::float8 AS "lastTriggeredAt","nextRunAt"::float8 AS "nextRunAt" FROM "tasks" WHERE "id"=1',
+      'SELECT "agentIds","executorAgentId","reviewerAgentId","workflowStage","lastTriggeredAt"::float8 AS "lastTriggeredAt","nextRunAt"::float8 AS "nextRunAt" FROM "tasks" WHERE "id"=1',
     ),
   ).toEqual({
     agentIds: [1],
     executorAgentId: 1,
     reviewerAgentId: 1,
+    workflowStage: 'developing',
     lastTriggeredAt: now,
     nextRunAt: 1010000,
   })
@@ -106,7 +107,7 @@ it('rolls a triggered recurring Task into a new instance when the next occurrenc
   await scheduler().tick()
 
   const tasks = await target.query(
-    'SELECT "id","status","relatedIds","lastTriggeredAt"::float8 AS "lastTriggeredAt","nextRunAt"::float8 AS "nextRunAt","agentIds","executorAgentId","reviewerAgentId" FROM "tasks" ORDER BY "id"',
+    'SELECT "id","status","relatedIds","lastTriggeredAt"::float8 AS "lastTriggeredAt","nextRunAt"::float8 AS "nextRunAt","agentIds","executorAgentId","reviewerAgentId","workflowStage" FROM "tasks" ORDER BY "id"',
   )
   const nextId = Number((tasks[1] as { id: number } | undefined)?.id)
   expect(nextId).toBeGreaterThan(1)
@@ -120,6 +121,7 @@ it('rolls a triggered recurring Task into a new instance when the next occurrenc
       agentIds: [1],
       executorAgentId: 1,
       reviewerAgentId: 1,
+      workflowStage: 'discussing',
     },
     {
       id: nextId,
@@ -130,6 +132,7 @@ it('rolls a triggered recurring Task into a new instance when the next occurrenc
       agentIds: [1],
       executorAgentId: 1,
       reviewerAgentId: 1,
+      workflowStage: 'developing',
     },
   ])
   expect(await target.query('SELECT "taskId","type" FROM "taskEvents" ORDER BY "id"')).toEqual([
@@ -156,13 +159,31 @@ it('triggers a never-triggered recurring Task in place even when an Agent is alr
   expect(await target.one('SELECT count(*)::int AS n FROM "tasks"')).toEqual({ n: 1 })
   expect(
     await target.one(
-      'SELECT "status","agentIds","lastTriggeredAt"::float8 AS "lastTriggeredAt","nextRunAt"::float8 AS "nextRunAt" FROM "tasks" WHERE "id"=1',
+      'SELECT "status","agentIds","lastTriggeredAt"::float8 AS "lastTriggeredAt","nextRunAt"::float8 AS "nextRunAt","workflowStage" FROM "tasks" WHERE "id"=1',
     ),
-  ).toEqual({ status: 'open', agentIds: [1], lastTriggeredAt: now, nextRunAt: 1010000 })
+  ).toEqual({
+    status: 'open',
+    agentIds: [1],
+    lastTriggeredAt: now,
+    nextRunAt: 1010000,
+    workflowStage: 'developing',
+  })
   expect(await target.query('SELECT "taskId","type" FROM "taskEvents" ORDER BY "id"')).toEqual([
     { taskId: 1, type: 'task_triggered' },
   ])
   expect(wakes).toEqual([1])
+})
+
+it('does not overwrite an explicit non-discussing stage when a never-triggered recurring occurrence fires', async () => {
+  await target.client.query(
+    `INSERT INTO "tasks" ("id","repoId","title","status","isRecurring","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","executorAgentId","reviewerAgentId","workflowStage","createdAt","updatedAt") VALUES (1,1,'T','open',true,'FREQ=SECONDLY;INTERVAL=10',900000,999999,'[1]'::jsonb,'[1]'::jsonb,1,1,'reviewing',1,1)`,
+  )
+  await target.syncIdentities()
+  await scheduler().tick()
+
+  expect(await target.one('SELECT "workflowStage" FROM "tasks" WHERE "id"=1')).toEqual({
+    workflowStage: 'reviewing',
+  })
 })
 
 it('rejects a stale recurring Agent that has been soft deleted', async () => {
@@ -189,8 +210,10 @@ it('skips a busy recurring occurrence and advances without emitting an Event', a
   await scheduler().tick()
   expect(await target.one('SELECT count(*)::int AS n FROM "taskEvents"')).toEqual({ n: 0 })
   expect(
-    await target.one('SELECT "nextRunAt"::float8 AS "nextRunAt" FROM "tasks" WHERE "id"=1'),
-  ).toEqual({ nextRunAt: 1010000 })
+    await target.one(
+      'SELECT "nextRunAt"::float8 AS "nextRunAt","workflowStage" FROM "tasks" WHERE "id"=1',
+    ),
+  ).toEqual({ nextRunAt: 1010000, workflowStage: 'discussing' })
 })
 
 it('emits durable auto-follow-ups and uses their activity projection for the interval', async () => {

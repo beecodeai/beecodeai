@@ -19,6 +19,8 @@ daemon/computer/verify
 daemon/heavy/list
 daemon/heavy/start
 daemon/heavy/stop
+daemon/pullRequest/create
+daemon/pullRequest/list
 daemon/pullRequest/merge
 daemon/pullRequest/status
 daemon/pullRequest/view
@@ -101,8 +103,10 @@ describe('daemon ownership cutover', () => {
   it('keeps pull request operations as daemon execution routes only', () => {
     expect(Methods.pullRequest.view).toBe('daemon/pullRequest/view')
     expect(Methods.pullRequest.merge).toBe('daemon/pullRequest/merge')
+    expect(Methods.pullRequest.create).toBe('daemon/pullRequest/create')
     expect(createRouter().list()).not.toContain('pullRequest/view')
     expect(createRouter().list()).not.toContain('pullRequest/merge')
+    expect(createRouter().list()).not.toContain('pullRequest/create')
   })
 })
 

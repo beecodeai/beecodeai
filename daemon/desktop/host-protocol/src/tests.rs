@@ -266,3 +266,14 @@ fn parse_task_definition_handles_null_and_object() {
     assert_eq!(parsed.run_level, "Limited");
     assert!(parse_task_definition(b"not json").is_err());
 }
+
+#[test]
+fn export_task_definition_script_uses_xml_convert_for_iso8601_durations() {
+    // Get-ScheduledTask 在 PS 5.1 返回 "PT0S"/"PT1M" 字符串，[TimeSpan] 强转必失败。
+    let script = export_task_definition_script("BeeCodeAI Daemon v6");
+
+    assert!(script.contains("Get-ScheduledTask"));
+    assert!(script.contains("[System.Xml.XmlConvert]::ToTimeSpan"));
+    assert!(!script.contains("[TimeSpan]$settings"));
+    assert!(script.contains("'BeeCodeAI Daemon v6'"));
+}

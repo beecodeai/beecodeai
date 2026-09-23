@@ -388,6 +388,8 @@ export const tasks = pgTable(
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
     closedAt: timestamp('closedAt'),
+    // closed 生命周期清理完成水位：NULL=未清理；cleaner 在全部 (task,computer) 成功后写入，task_closed 时重置。
+    cleanedAt: timestamp('cleanedAt'),
     isRecurring: boolean('isRecurring').notNull().default(false),
     isPinned: boolean('isPinned').notNull().default(false),
     recurrenceRule: text('recurrenceRule'),
@@ -430,6 +432,8 @@ export const taskEvents = pgTable(
     workflowAction: text('workflowAction'),
     oldStage: text('oldStage'),
     newStage: text('newStage'),
+    // 轻回复（type='reaction'）指向的被回复事件；其他类型为 NULL。
+    reactionToEventId: integer('reactionToEventId'),
   },
   (table) => [index('idx_taskEvents_taskId_id').on(table.taskId, table.id)],
 )

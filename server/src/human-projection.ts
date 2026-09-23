@@ -74,7 +74,7 @@ export async function projectHumanRpcResult(
   const result = value as Record<string, unknown>
   if (method === 'comment/create')
     return 'authorType' in result ? (await projectHumanEvents(deps, signer, [result]))[0] : result
-  if (method === 'comment/list' || method === 'task/getEvents') {
+  if (method === 'task/getEvents') {
     const items = Array.isArray(result.items)
       ? await projectHumanEvents(deps, signer, result.items as Record<string, unknown>[])
       : []

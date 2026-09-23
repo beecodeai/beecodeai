@@ -1,3 +1,4 @@
+import { decode } from '@toon-format/toon'
 import { describe, expect, it } from 'vitest'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
@@ -51,8 +52,18 @@ describe('task search', () => {
       repoIds: [1, 2, 3],
       offset: 10,
     })
-    expect(result.stdout).toContain('[#42](mention://task/42) 修复中文搜索')
-    expect(result.stdout).toContain('错误：中文分词未命中')
+    const decoded = decode(result.stdout.trim()) as {
+      items: Array<{
+        task: { id: number; updatedAt: string }
+        match: { parts: Array<{ text: string }> }
+      }>
+    }
+    expect(decoded.items[0]?.task.id).toBe(42)
+    // 原始输出命令也走共享时间戳归一：task.updatedAt 变 ISO
+    expect(decoded.items[0]?.task.updatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    expect(decoded.items[0]?.match.parts.map((part) => part.text).join('')).toBe(
+      '错误：中文分词未命中',
+    )
   })
 
   it('prints the API response unchanged in JSON mode', async () => {
@@ -72,7 +83,7 @@ describe('task search', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('(无结果)')
+    expect(result.stdout).toContain('items: []')
   })
 
   it('requires a query before HTTP', async () => {

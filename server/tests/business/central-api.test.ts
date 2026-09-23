@@ -167,6 +167,108 @@ describe('central business HTTP API', () => {
     )
   })
 
+  it('creates reactions bound to an existing Task Event and rejects invalid ones', async () => {
+    const repo = (
+      await rpc('repo/create', {
+        name: 'Reaction repo',
+        repoType: 'git',
+        gitUrl: 'git@example/reaction.git',
+      })
+    ).body
+    const task = (await rpc('task/create', { repoId: repo.id, title: 'Reaction' })).body
+    const other = (await rpc('task/create', { repoId: repo.id, title: 'Other' })).body
+    const comment = (await rpc('comment/create', { taskId: task.id, content: 'target' })).body
+    const wakeTask = vi.spyOn(deps.coordinator, 'wakeTask')
+    wakeTask.mockClear()
+
+    const reaction = await rpc('comment/create', {
+      taskId: task.id,
+      content: '👍',
+      reactionToEventId: comment.id,
+    })
+    expect(reaction.response.status).toBe(200)
+    expect(reaction.body).toMatchObject({
+      id: expect.any(Number),
+      taskId: task.id,
+      content: '👍',
+      reactionToEventId: comment.id,
+    })
+    // 与 comment 相同：事务提交后全量广播唤醒该任务
+    expect(wakeTask).toHaveBeenCalledWith(task.id)
+
+    const events = (await rpc('task/getEvents', { taskId: task.id })).body.items as Array<
+      Record<string, unknown>
+    >
+    expect(events.at(-1)).toMatchObject({
+      type: 'reaction',
+      content: '👍',
+      reactionToEventId: comment.id,
+      authorType: 'human',
+    })
+
+    // 长度校验只在 server：8 bytes 通过、9 bytes / 空白拒绝（批准矩阵）
+    const atLimit = await rpc('comment/create', {
+      taskId: task.id,
+      content: '👍🏻',
+      reactionToEventId: comment.id,
+    })
+    expect(atLimit.response.status).toBe(200)
+    expect(atLimit.body).toMatchObject({ content: '👍🏻', reactionToEventId: comment.id })
+    const overLimit = await rpc('comment/create', {
+      taskId: task.id,
+      content: '👍🏻a',
+      reactionToEventId: comment.id,
+    })
+    expect(overLimit.response.status).toBe(400)
+    expect(overLimit.body.code).toBe('InvalidParams')
+    const tooLong = await rpc('comment/create', {
+      taskId: task.id,
+      content: '👍🏻👍🏻',
+      reactionToEventId: comment.id,
+    })
+    expect(tooLong.response.status).toBe(400)
+    expect(tooLong.body.code).toBe('InvalidParams')
+    const blank = await rpc('comment/create', {
+      taskId: task.id,
+      content: '   ',
+      reactionToEventId: comment.id,
+    })
+    expect(blank.response.status).toBe(400)
+
+    // 目标事件必须存在且属于同一 Task
+    const foreign = await rpc('comment/create', {
+      taskId: other.id,
+      content: '👍',
+      reactionToEventId: comment.id,
+    })
+    expect(foreign.response.status).toBe(400)
+    expect(foreign.body.code).toBe('InvalidParams')
+    const missing = await rpc('comment/create', {
+      taskId: task.id,
+      content: '👍',
+      reactionToEventId: 999999,
+    })
+    expect(missing.response.status).toBe(400)
+    expect(missing.body.code).toBe('InvalidParams')
+
+    // 与流程动作 / 成员指令 / 附件互斥
+    for (const extra of [
+      { workflowAction: 'request-review' },
+      { agentChanges: [{ action: 'pause_agent', agentId: 1 }] },
+      { attachmentRefs: ['x'] },
+    ]) {
+      const result = await rpc('comment/create', {
+        taskId: task.id,
+        content: '👍',
+        reactionToEventId: comment.id,
+        ...extra,
+      })
+      expect(result.response.status).toBe(400)
+      expect(result.body.code).toBe('InvalidParams')
+    }
+    wakeTask.mockRestore()
+  })
+
   it('soft deletes a Repo, closes its Task, and hides it from active lists', async () => {
     const repo = (
       await rpc('repo/create', {
@@ -769,9 +871,10 @@ describe('central business HTTP API', () => {
       localPath: '/repo',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
-    const mismatch = await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 2 }],
+    const mismatch = await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 2 }],
     })
     expect(mismatch.response.status).toBe(409)
     expect(mismatch.body.code).toBe('RepoComputerMismatch')
@@ -787,15 +890,16 @@ describe('central business HTTP API', () => {
     ).toHaveLength(1)
     expect(
       (
-        await rpc('task/updateAgents', {
-          id: task.id,
-          changes: [{ action: 'assign_agent', agentId: 1 }],
+        await rpc('comment/create', {
+          taskId: task.id,
+          content: '',
+          agentChanges: [{ action: 'assign_agent', agentId: 1 }],
         })
       ).response.status,
     ).toBe(200)
     const events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
       .items as Array<Record<string, unknown>>
-    expect(events.map((event) => event.type)).toEqual(['task_created', 'agents_updated'])
+    expect(events.map((event) => event.type)).toEqual(['task_created', 'comment'])
     expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
       agentIds: [1],
       lastEventId: events[1]?.id,
@@ -834,6 +938,7 @@ describe('central business HTTP API', () => {
       executorAgentId: 1,
       reviewerAgentId: 1,
       nextRunAt: null,
+      workflowStage: 'developing',
     })
     const events = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 })).body
       .items as Array<Record<string, unknown>>
@@ -899,7 +1004,12 @@ describe('central business HTTP API', () => {
 
     const first = await rpc('task/trigger', { id: task.id })
     expect(first.response.status).toBe(200)
-    expect(first.body).toMatchObject({ id: task.id, status: 'open', agentIds: [1] })
+    expect(first.body).toMatchObject({
+      id: task.id,
+      status: 'open',
+      agentIds: [1],
+      workflowStage: 'developing',
+    })
 
     await target.client.query(`UPDATE "sessions" SET "lastStatus"='idle' WHERE "taskId"=$1`, [
       task.id,
@@ -907,7 +1017,12 @@ describe('central business HTTP API', () => {
 
     const second = await rpc('task/trigger', { id: task.id })
     expect(second.response.status).toBe(200)
-    expect(second.body).toMatchObject({ status: 'open', isRecurring: true, agentIds: [1] })
+    expect(second.body).toMatchObject({
+      status: 'open',
+      isRecurring: true,
+      agentIds: [1],
+      workflowStage: 'developing',
+    })
     expect(second.body.id).not.toBe(task.id)
     expect((await rpc('task/get', { id: task.id })).body).toMatchObject({ status: 'closed' })
   })
@@ -925,19 +1040,21 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/repo.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     await target.client.query('DELETE FROM "sessions" WHERE "taskId"=$1', [task.id])
     await target.client.query('DELETE FROM "agents" WHERE "id"=1')
 
-    const removed = await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'remove_agent', agentId: 1 }],
+    const removed = await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'remove_agent', agentId: 1 }],
     })
     expect(removed.response.status).toBe(200)
-    expect(removed.body).toMatchObject({
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
       agentIds: [],
       executorAgentId: null,
       reviewerAgentId: null,
@@ -1043,9 +1160,10 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/pure-ops.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Pure ops' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     const eventsBefore = (await rpc('task/getEvents', { taskId: task.id, afterEventId: 0 }))
       .body as unknown as { items: Array<Record<string, unknown>> }
@@ -1086,13 +1204,6 @@ describe('central business HTTP API', () => {
       content: '',
       agentChanges: first.body.agentChanges,
     })
-    const commentsAfter = (await rpc('comment/list', { taskId: task.id })).body.items as Array<
-      Record<string, unknown>
-    >
-    expect(commentsAfter.at(-1)).toMatchObject({
-      content: '',
-      agentChanges: first.body.agentChanges,
-    })
     // pause 不改变职责：暂停的 Agent 仍是执行者/审查者
     expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
       agentIds: [],
@@ -1123,9 +1234,10 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/mixed.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Mixed handover' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
 
     // 显式停用 A + 正文 @ 未加入的 B：单事件打包，无中间态
@@ -1234,13 +1346,15 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/atomic.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Atomic handover' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 2 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 2 }],
     })
 
     // 交接：停用 A + 指定 B 为执行者，与评论在同一个事务内原子生效
@@ -1297,9 +1411,10 @@ describe('central business HTTP API', () => {
     })
 
     // 显式指令优先：显式 resume A，正文再 @ A 不触发 mention 二次处理
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'pause_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'pause_agent', agentId: 1 }],
     })
     const deduped = await rpc('comment/create', {
       taskId: task.id,
@@ -1337,9 +1452,10 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/paired-handoff.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Paired handoff' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
 
     const response = await rpc('comment/create', {
@@ -1384,9 +1500,10 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/workflow-inline.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Workflow handover' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [
         { action: 'assign_agent', agentId: 1 },
         { action: 'assign_agent', agentId: 2 },
       ],
@@ -1463,13 +1580,15 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/guard.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Guard rails' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [
         { action: 'assign_agent', agentId: 2 },
         { action: 'assign_role', role: 'executor', toAgentId: 2 },
       ],
@@ -1570,9 +1689,10 @@ describe('central business HTTP API', () => {
       gitUrl: 'git@example/repo.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
     const session = await target.one<{ id: number }>(
       'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=1',
@@ -1673,11 +1793,13 @@ describe('center secrets, workflow, context, and attachments', () => {
       gitUrl: 'git@example/repo.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
-    const assigned = await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: 1 }],
+    const assigned = await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
-    expect(assigned.body).toMatchObject({
+    expect(assigned.response.status).toBe(200)
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
       executorAgentId: 1,
       reviewerAgentId: 1,
     })
@@ -2380,10 +2502,11 @@ describe('center secrets, workflow, context, and attachments', () => {
       attachmentRefs: [rawAttachmentRef(attachment.attachmentRef)],
     })
     expect(reused.response.status).toBe(200)
-    const comments = (await rpc('comment/list', { taskId: targetTask.id })).body.items as Array<{
+    const comments = (await rpc('task/getEvents', { taskId: targetTask.id })).body.items as Array<{
+      type: string
       content: string
     }>
-    expect(comments[0]?.content).toBe(content)
+    expect(comments.find((event) => event.type === 'comment')?.content).toBe(content)
     expect(await target.one('SELECT count(*)::int AS n FROM "attachments"')).toEqual(before)
     expect(
       await target.one('SELECT "taskId" FROM "attachments" WHERE "id"=$1', [attachment.id]),
@@ -2409,10 +2532,11 @@ describe('center secrets, workflow, context, and attachments', () => {
       content,
     })
     expect(result.response.status).toBe(200)
-    const comments = (await rpc('comment/list', { taskId: task.id })).body.items as Array<{
+    const comments = (await rpc('task/getEvents', { taskId: task.id })).body.items as Array<{
+      type: string
       content: string
     }>
-    expect(comments[0]?.content).toBe(content)
+    expect(comments.find((event) => event.type === 'comment')?.content).toBe(content)
   })
 
   it('enforces Workflow roles without changing active Session desired state', async () => {
@@ -2431,9 +2555,10 @@ describe('center secrets, workflow, context, and attachments', () => {
       gitUrl: 'git@example/repo.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'Task' })).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [
         { action: 'assign_agent', agentId: 1 },
         { action: 'assign_role', role: 'reviewer', toAgentId: 1 },
       ],
@@ -2647,9 +2772,10 @@ describe('error mapping and boundary guards', () => {
         title: 'Historical computer Task',
       })
     ).body
-    await rpc('task/updateAgents', {
-      id: historicalTask.id,
-      changes: [{ action: 'assign_agent', agentId: agent.id }],
+    await rpc('comment/create', {
+      taskId: historicalTask.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: agent.id }],
     })
     const historicalSession = await target.one<{ id: number }>(
       'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2',
@@ -2667,9 +2793,10 @@ describe('error mapping and boundary guards', () => {
         title: 'Current computer Task',
       })
     ).body
-    await rpc('task/updateAgents', {
-      id: currentTask.id,
-      changes: [{ action: 'assign_agent', agentId: agent.id }],
+    await rpc('comment/create', {
+      taskId: currentTask.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: agent.id }],
     })
     const currentSession = await target.one<{ id: number }>(
       'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2',
@@ -2736,9 +2863,10 @@ describe('error mapping and boundary guards', () => {
         title: 'Reopen computer Task',
       })
     ).body
-    await rpc('task/updateAgents', {
-      id: task.id,
-      changes: [{ action: 'assign_agent', agentId: agent.id }],
+    await rpc('comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: agent.id }],
     })
     await rpc('task/close', { id: task.id, permanent: true })
     await target.client.query(

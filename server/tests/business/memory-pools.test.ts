@@ -91,6 +91,23 @@ async function createTask(agentIds: number[]) {
   return taskId
 }
 
+async function insertMemory(input: {
+  memoryPoolId: number
+  name: string
+  content: string
+  lastActivatedAt: number
+}) {
+  const row = await target.one<{ id: number }>(
+    `INSERT INTO "memories" (
+      "scope","memoryPoolId","repoId","name","content","version","createdTaskId","createdAgentId",
+      "lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt"
+    ) VALUES ('agent',$1,NULL,$2,$3,1,NULL,NULL,NULL,0,$4,$4,$4,NULL) RETURNING "id"`,
+    [input.memoryPoolId, input.name, input.content, input.lastActivatedAt],
+  )
+  if (!row) throw new Error('Memory insert returned no row')
+  return row.id
+}
+
 describe('Memory Pool lifecycle', () => {
   it('creates an independent pool by default and reuses a selected pool for create and copy', async () => {
     const first = await createAgent('Pool owner')
@@ -261,12 +278,12 @@ describe('Memory Pool lifecycle', () => {
     })
     const forgottenId = (sourceForgotten.body.affectedMemoryIds as number[])[0]
     await rpc('memory/forget', { ...human, ids: [forgottenId] })
-    await rpc('memory/add', {
-      scope: 'agent',
-      ...human,
+    // 超过 140 token 的正文不能走 memory/add（写入校验拒绝），用直接 DB 夹具保留容量重算语义
+    await insertMemory({
       memoryPoolId: targetAgent.memoryPoolId,
       name: '池合并后重新计算容量',
-      contents: ['x'.repeat(64_000)],
+      content: 'x'.repeat(64_000),
+      lastActivatedAt: Date.now(),
     })
 
     const merged = await rpc('memoryPool/merge', {
@@ -469,9 +486,10 @@ describe('Memory Pool lifecycle', () => {
 
     const historicalTaskId = (await rpc('task/create', { repoId, title: 'Historical Agent task' }))
       .body.id as number
-    await rpc('task/updateAgents', {
-      id: historicalTaskId,
-      changes: [{ action: 'assign_agent', agentId: agent.id }],
+    await rpc('comment/create', {
+      taskId: historicalTaskId,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: agent.id }],
     })
     const historicalSession = await target.one<{ id: number }>(
       'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2',
@@ -491,9 +509,10 @@ describe('Memory Pool lifecycle', () => {
         recurringAgentIds: [agent.id],
       })
     ).body.id as number
-    await rpc('task/updateAgents', {
-      id: currentTaskId,
-      changes: [{ action: 'assign_agent', agentId: agent.id }],
+    await rpc('comment/create', {
+      taskId: currentTaskId,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: agent.id }],
     })
     const currentSession = await target.one<{ id: number }>(
       'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=$2',

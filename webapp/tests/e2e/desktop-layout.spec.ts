@@ -13,6 +13,9 @@ test.describe('desktop large-screen layout', () => {
 
     await expect(page.getByTestId('desktop-nav')).toBeVisible()
     await expect(page.getByTestId('mobile-tab-bar')).toBeHidden()
+    // 桌面侧栏固定宽度：第一列 64px、第二列 360px
+    await expect(page.getByTestId('desktop-nav')).toHaveCSS('width', '64px')
+    await expect(page.getByTestId('list-column')).toHaveCSS('width', '360px')
     await expect(page.getByRole('button', { name: '打开任务 Session 状态视觉验收' })).toBeVisible()
     await expect(page.getByText('选择一个任务查看详情')).toBeVisible()
   })

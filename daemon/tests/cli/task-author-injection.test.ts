@@ -45,6 +45,19 @@ describe('task and comment author injection', () => {
       'comment/create',
       { taskId: 9, content: 'hello', workflowAction: 'request-review', ...author },
     ],
+    [
+      ['comment', 'create', '--task-id', '9', '--pause', '2', '--remove', '3'],
+      'comment/create',
+      {
+        taskId: 9,
+        content: '',
+        agentChanges: [
+          { action: 'pause_agent', agentId: 2 },
+          { action: 'remove_agent', agentId: 3 },
+        ],
+        ...author,
+      },
+    ],
   ] as const)('sends %j with context-only author identity', async (argv, method, body) => {
     const { result, requests } = await runWithJsonResponse([...argv], { id: 9, ...body })
 
@@ -68,7 +81,7 @@ describe('task and comment author injection', () => {
 
   it('rejects conflicting membership changes before HTTP', async () => {
     const { result, requests } = await runWithJsonResponse(
-      ['task', 'update-agents', '--id', '9', '--pause', '2', '--remove', '2'],
+      ['comment', 'create', '--task-id', '9', '--pause', '2', '--remove', '2'],
       {},
       { env: {} },
     )

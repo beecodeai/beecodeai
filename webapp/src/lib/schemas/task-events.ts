@@ -60,6 +60,11 @@ export type WorkflowActionEvent = BaseEvent &
     newStage: WorkflowStage
     agentChanges?: AppliedTaskAgentChange[]
   }
+export type ReactionEvent = BaseEvent & {
+  type: 'reaction'
+  content: string
+  reactionToEventId: number
+}
 export type TaskTriggeredEvent = BaseEvent & { type: 'task_triggered' }
 export type ChildEvent = BaseEvent &
   ContentEvent & {
@@ -81,6 +86,7 @@ export type TaskEvent =
   | WorkflowActionEvent
   | TaskTriggeredEvent
   | ChildEvent
+  | ReactionEvent
 
 export interface TaskConfig {
   id: number

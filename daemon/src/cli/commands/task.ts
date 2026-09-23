@@ -2,15 +2,13 @@
  * task 子命令组 — 任务管理
  *
  * beecodeai task create --repo-id <repo> --title <title> [--parent-task-id <id>]
- * beecodeai task list [--status open|closed] [--repo-id <repo>]
+ * beecodeai task list [--status open|closed|all] [--repo-id <repo>] [--limit <n>] [--cursor <cursor>]
  * beecodeai task get --id <id>
  * beecodeai task search <query> [--repo-id <ids>] [--offset <n>]
  * beecodeai task update --id <id> [--title <title>]
  * beecodeai task close --id <id> [--permanent]
  * beecodeai task reopen --id <id>
  * beecodeai task auto-follow-up --id <id> --disable
- * beecodeai task update-agents --id <id> [--pause <a1>] [--resume <a2>]
- *   [--executor <a2>] [--reviewer <a3>] [--remove <a4,a5>]
  * beecodeai task link --id <id> --related-id <related>
  * beecodeai task events --id <id> [--from-id <id> --to-id <id>]
  * beecodeai task trigger --id <id>
@@ -22,7 +20,7 @@
 import { readFileSync } from 'node:fs'
 
 import type { Command } from 'commander'
-import { formatDetail, formatTable, formatTimestamp } from '../formatter'
+import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, parsePositiveId, parseTaskId } from '../runtime-services'
 
@@ -39,102 +37,58 @@ function author(services: CliCommandServices): {
   }
 }
 
-const TASK_LIST_COLUMNS = [
-  { header: 'ID', key: 'id', format: (value: unknown) => `#${String(value)}` },
-  { header: 'TITLE', key: 'title' },
-  { header: 'STATUS', key: 'status' },
-  { header: 'WORKFLOW', key: 'workflowStage' },
-  {
-    header: 'ACTIVE',
-    key: 'agentIds',
-    format: (v: unknown) => (Array.isArray(v) ? String(v.length) : '0'),
-  },
-  {
-    header: 'PAUSED',
-    key: 'pausedAgentIds',
-    format: (v: unknown) => (Array.isArray(v) ? String(v.length) : '0'),
-  },
-  { header: 'UPDATED', key: 'updatedAt', format: (v: unknown) => formatTimestamp(v) },
-]
+const TASK_LIST_FIELDS = ['id', 'title', 'status', 'workflowStage', 'updatedAt'] as const
 
-const TASK_DETAIL_FIELDS: [string, string][] = [
-  ['id', 'ID'],
-  ['repoId', '项目'],
-  ['title', '标题'],
-  ['status', '状态'],
-  ['workflowStage', '流程阶段'],
-  ['privilegedMode', '特权模式'],
-  ['autoFollowUpEnabled', '自动跟进'],
-  ['lastEventId', '最后事件ID'],
-  ['createdAt', '创建时间'],
-  ['updatedAt', '更新时间'],
-  ['closedAt', '关闭时间'],
-]
+/** task list 默认分页大小，与 Server page-cursor.ts 的 DEFAULT_PAGE_SIZE 对齐。 */
+const DEFAULT_TASK_LIST_LIMIT = 50
+/** task list 单页上限，与 Server page-cursor.ts 的 MAX_PAGE_SIZE 对齐。 */
+const MAX_TASK_LIST_LIMIT = 100
 
-const TASK_AGENT_COLUMNS = [
-  { header: 'AgentID', key: 'agentId' },
-  { header: '状态', key: 'status' },
-  { header: '角色', key: 'roles' },
-]
-
-export function formatTaskDetail(
-  task: Record<string, unknown>,
-  write: (value: string) => void,
-): void {
-  formatDetail({ ...task, id: `#${String(task.id)}` }, TASK_DETAIL_FIELDS, write)
-  write('')
-  formatTaskAgents(task, write)
-}
-
-function formatTaskAgents(task: Record<string, unknown>, write: (value: string) => void): void {
-  const active = Array.isArray(task.agentIds) ? task.agentIds.filter(isNumber) : []
-  const paused = Array.isArray(task.pausedAgentIds) ? task.pausedAgentIds.filter(isNumber) : []
-  const executor = typeof task.executorAgentId === 'number' ? task.executorAgentId : null
-  const reviewer = typeof task.reviewerAgentId === 'number' ? task.reviewerAgentId : null
-  const memberIds = new Set([...active, ...paused])
-  const invalidRoleAgentIds = [...new Set([executor, reviewer].filter(isNumber))].filter(
-    (agentId) => !memberIds.has(agentId),
-  )
-  const rows = [
-    ...active.map((agentId) => taskAgentRow(agentId, '在岗', executor, reviewer)),
-    ...paused.map((agentId) => taskAgentRow(agentId, '已停用', executor, reviewer)),
-    ...invalidRoleAgentIds.map((agentId) =>
-      taskAgentRow(agentId, '异常（非成员）', executor, reviewer),
-    ),
-  ]
-
-  if (rows.length === 0) {
-    write('AgentID  状态  角色')
-    write('(无成员)')
-    return
+function parseTaskListLimit(value: string): number {
+  const limit = Number(value)
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_TASK_LIST_LIMIT) {
+    throw new Error(`limit 必须是 1..${MAX_TASK_LIST_LIMIT} 的整数`)
   }
-  formatTable(rows, TASK_AGENT_COLUMNS, write)
+  return limit
 }
 
-function taskAgentRow(
-  agentId: number,
-  status: '在岗' | '已停用' | '异常（非成员）',
-  executor: number | null,
-  reviewer: number | null,
-): Record<string, unknown> {
-  const roles: string[] = []
-  if (agentId === executor) roles.push('执行者')
-  if (agentId === reviewer) roles.push('审查者')
-  return { agentId: agentId, status, roles: roles.join('+') || '-' }
-}
-
-function isNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
-}
-
-function parseAgentList(value: string | undefined): number[] {
-  if (!value) return []
-  const agentIds = value.split(',').map((agentId) => Number(agentId.trim()))
-  if (agentIds.some((agentId) => !Number.isSafeInteger(agentId) || agentId <= 0)) {
-    throw new Error('Agent ID 必须是正整数')
+/**
+ * task list 默认输出投影：保留 Server 分页元数据（total/hasMore/nextCursor），行按
+ * TASK_LIST_FIELDS 投影。元数据缺失时省略而不补 null（非分页 legacy 响应没有这些字段）。
+ */
+function projectTaskList(data: unknown): Record<string, unknown> {
+  const response = data as {
+    items: Record<string, unknown>[]
+    total?: number
+    hasMore?: boolean
+    nextCursor?: string | null
   }
-  return agentIds
+  return {
+    ...(response.total === undefined ? {} : { total: response.total }),
+    ...(response.hasMore === undefined ? {} : { hasMore: response.hasMore }),
+    ...(response.nextCursor === undefined ? {} : { nextCursor: response.nextCursor }),
+    items: pickList(response.items, TASK_LIST_FIELDS),
+  }
 }
+
+const TASK_DETAIL_FIELDS = [
+  'id',
+  'repoId',
+  'title',
+  'description',
+  'status',
+  'workflowStage',
+  'privilegedMode',
+  'autoFollowUpEnabled',
+  'lastEventId',
+  'agentIds',
+  'pausedAgentIds',
+  'executorAgentId',
+  'reviewerAgentId',
+  'createdAt',
+  'updatedAt',
+  'closedAt',
+] as const
 
 function collect(value: string, previous: string[] = []): string[] {
   return previous.concat(value)
@@ -156,27 +110,6 @@ function parseOffset(value: string): number {
   return offset
 }
 
-interface TaskSearchResponse {
-  items: Array<{
-    task: { id: number; title: string }
-    match: { parts: Array<{ text: string; highlighted: boolean }> }
-  }>
-  nextOffset: number | null
-}
-
-const EVENT_DETAIL_FIELDS: [string, string][] = [
-  ['id', 'ID'],
-  ['type', '类型'],
-  ['taskId', '任务'],
-  ['authorId', '作者'],
-  ['authorType', '作者类型'],
-  ['createdAt', '时间'],
-  ['content', '内容'],
-  ['title', '标题'],
-  ['agentId', 'Agent'],
-  ['relatedTaskId', '关联任务'],
-]
-
 export function registerTaskCommands(program: Command, services: CliCommandServices): void {
   const { output, serverApiCall, withErrorHandling, write } = services
   const currentAuthor = () => author(services)
@@ -188,7 +121,10 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .description('创建任务')
     .requiredOption('--repo-id <repo>', '项目 ID', parsePositiveId)
     .requiredOption('--title <title>', '任务标题')
-    .option('--description <description>', '任务描述（自动创建为第一条评论）')
+    .option(
+      '--description <description>',
+      '任务描述；描述里的 @ 不会分配成员（加成员请在评论里 @）',
+    )
     .option('--description-file <path>', '从文件读取任务描述（长内容或含代码块时使用）')
     .option('--parent-task-id <id>', '父任务 ID', parsePositiveId)
     .action(
@@ -218,9 +154,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
             params.parentTaskId = opts.parentTaskId
           }
           const result = await serverApiCall('task/create', params)
-          output(result, (data) => {
-            formatTaskDetail(data as Record<string, unknown>, write)
-          })
+          output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
         },
       ),
     )
@@ -228,20 +162,37 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
   // task list
   task
     .command('list')
-    .description('列出任务')
-    .option('--status <status>', '状态筛选 (open|closed)')
-    .option('--repo-id <repo>', '项目 ID 筛选')
+    .description('列出任务（默认 open，按更新时间倒序，一页 50 条）')
+    .option('--status <status>', '状态筛选: open|closed|all（默认 open）', 'open')
+    .option('--repo-id <repo>', '项目 ID 筛选（可重复或逗号分隔）', collect, [])
+    .option(
+      '--limit <n>',
+      `每页条数，默认 ${DEFAULT_TASK_LIST_LIMIT}，最大 ${MAX_TASK_LIST_LIMIT}`,
+      parseTaskListLimit,
+    )
+    .option('--cursor <cursor>', '上一页返回的 nextCursor，用于继续翻页')
+    .option('--is-recurring', '只看重复任务')
     .action(
-      withErrorHandling(async (opts: { status?: string; repoId?: number }) => {
-        const params: Record<string, unknown> = {}
-        if (opts.status) params.status = opts.status
-        if (opts.repoId) params.repoId = opts.repoId
-        const result = await serverApiCall('task/list', params)
-        output(result, (data) => {
-          const { items } = data as { items: Record<string, unknown>[] }
-          formatTable(items, TASK_LIST_COLUMNS, write)
-        })
-      }),
+      withErrorHandling(
+        async (opts: {
+          status: string
+          repoId: string[]
+          limit?: number
+          cursor?: string
+          isRecurring?: boolean
+        }) => {
+          // 始终显式传 limit，稳定走 Server 分页支路并拿到 total/hasMore/nextCursor。
+          const params: Record<string, unknown> = {
+            limit: opts.limit ?? DEFAULT_TASK_LIST_LIMIT,
+          }
+          if (opts.status !== 'all') params.status = opts.status
+          if (opts.repoId.length > 0) params.repoIds = parseRepoIds(opts.repoId)
+          if (opts.cursor !== undefined) params.cursor = opts.cursor
+          if (opts.isRecurring) params.isRecurring = true
+          const result = await serverApiCall('task/list', params)
+          output(result, projectTaskList)
+        },
+      ),
     )
 
   // task get
@@ -252,9 +203,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('task/get', { id: opts.id })
-        output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>, write)
-        })
+        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
       }),
     )
 
@@ -270,17 +219,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
         if (opts.repoId.length > 0) params.repoIds = parseRepoIds(opts.repoId)
         if (opts.offset !== undefined) params.offset = opts.offset
         const result = await serverApiCall('task/search', params)
-        output(result, (data) => {
-          const response = data as TaskSearchResponse
-          if (response.items.length === 0) {
-            write('(无结果)')
-            return
-          }
-          for (const item of response.items) {
-            write(`[#${item.task.id}](mention://task/${item.task.id}) ${item.task.title}`)
-            write(item.match.parts.map((part) => part.text).join(''))
-          }
-        })
+        output(result)
       }),
     )
 
@@ -297,9 +236,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           params.permanent = true
         }
         const result = await serverApiCall('task/close', params)
-        output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>, write)
-        })
+        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
       }),
     )
 
@@ -329,9 +266,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           if (opts.title) params.title = opts.title
           if (description !== undefined) params.description = description
           const result = await serverApiCall('task/update', params)
-          output(result, (data) => {
-            formatTaskDetail(data as Record<string, unknown>, write)
-          })
+          output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
         },
       ),
     )
@@ -344,9 +279,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('task/reopen', { id: opts.id, ...currentAuthor() })
-        output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>, write)
-        })
+        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
       }),
     )
 
@@ -363,106 +296,9 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           enabled: false,
           ...currentAuthor(),
         })
-        output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>, write)
-        })
+        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
       }),
     )
-
-  // task update-agents
-  const updateAgents = task
-    .command('update-agents')
-    .description('管理已有 Agent 的状态、职责和成员关系')
-    .requiredOption('--id <id>', '任务 ID', parseTaskId)
-    .option('--pause <agents>', '停用在岗 Agent（逗号分隔）')
-    .option('--resume <agents>', '恢复已停用 Agent（逗号分隔）')
-    .option('--executor <agent>', '设置执行者')
-    .option('--reviewer <agent>', '设置审查者')
-    .option('--remove <agents>', '移除成员（逗号分隔）')
-    .action(
-      withErrorHandling(
-        async (opts: {
-          id: number
-          pause?: string
-          resume?: string
-          executor?: string
-          reviewer?: string
-          remove?: string
-        }) => {
-          const resumeAgentIds = parseAgentList(opts.resume)
-          const pauseAgentIds = parseAgentList(opts.pause)
-          const removeAgentIds = parseAgentList(opts.remove)
-          validateMembershipActions({
-            resume: resumeAgentIds,
-            pause: pauseAgentIds,
-            remove: removeAgentIds,
-          })
-          const changes = [
-            ...resumeAgentIds.map((agentId) => ({
-              action: 'resume_agent' as const,
-              agentId,
-            })),
-            ...(opts.executor
-              ? [
-                  {
-                    action: 'assign_role' as const,
-                    role: 'executor' as const,
-                    toAgentId: Number(opts.executor),
-                  },
-                ]
-              : []),
-            ...(opts.reviewer
-              ? [
-                  {
-                    action: 'assign_role' as const,
-                    role: 'reviewer' as const,
-                    toAgentId: Number(opts.reviewer),
-                  },
-                ]
-              : []),
-            ...pauseAgentIds.map((agentId) => ({
-              action: 'pause_agent' as const,
-              agentId,
-            })),
-            ...removeAgentIds.map((agentId) => ({
-              action: 'remove_agent' as const,
-              agentId,
-            })),
-          ]
-          if (changes.length === 0) {
-            throw new Error('至少指定一个 --pause / --resume / --executor / --reviewer / --remove')
-          }
-          const result = await serverApiCall('task/updateAgents', {
-            id: opts.id,
-            changes,
-            ...currentAuthor(),
-          })
-          output(result, (data) => {
-            formatTaskDetail(data as Record<string, unknown>, write)
-          })
-        },
-      ),
-    )
-
-  updateAgents.addHelpText(
-    'after',
-    `\n说明：
-  - 新增或分配 Agent 请在目标任务评论中 mention 该 Agent。
-  - 所有选项可组合，并作为同一个原子 changes 事务提交。
-  - 特权任务的当前在岗 executor 可跨任务管理，权限与 Boss 相同。
-  - 父任务的 executor 可管理其直属子任务的成员。
-  - 职责目标必须是本次变更完成后的任务成员。
-  - 移除执行者或审查者时，必须在同一命令中完成职责交接。
-  - 停用和恢复只改变运行状态，不改变职责。
-  - 已关闭任务必须先 reopen。
-  - 同一 Agent 不能在一次命令中同时 pause、resume 或 remove。
-
-示例：
-  beecodeai task update-agents --id T --pause code1
-  beecodeai task update-agents --id T --resume code1
-  beecodeai task update-agents --id T --executor code1 --reviewer review1
-  beecodeai task update-agents --id T --resume code1 --executor code1 --reviewer code1 --remove old-a,old-b`,
-  )
 
   // task link
   task
@@ -477,9 +313,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           relatedId: opts.relatedId,
           ...currentAuthor(),
         })
-        output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>, write)
-        })
+        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
       }),
     )
 
@@ -511,7 +345,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
               write('确认继续请重新执行并添加 --confirm-reset。')
               return
             }
-            formatTaskDetail(response.task, write)
+            return pickFields(response.task, TASK_DETAIL_FIELDS)
           })
         },
       ),
@@ -556,30 +390,10 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
             break
           }
         }
-        output(
-          {
-            items: events,
-            ...(truncatedAfter === null ? {} : { truncatedAfterEventId: truncatedAfter }),
-          },
-          (data) => {
-            const { items, truncatedAfterEventId } = data as {
-              items: Record<string, unknown>[]
-              truncatedAfterEventId?: number
-            }
-            if (items.length === 0) {
-              write('(无事件)')
-              return
-            }
-            for (const event of items) {
-              write('---')
-              formatDetail(event, EVENT_DETAIL_FIELDS, write)
-            }
-            if (truncatedAfterEventId !== undefined)
-              write(
-                `（已达单次输出上限 ${MAX_EVENTS} 条；可用 --from-id ${truncatedAfterEventId + 1} 继续读取）`,
-              )
-          },
-        )
+        output({
+          items: events,
+          ...(truncatedAfter === null ? {} : { truncatedAfterEventId: truncatedAfter }),
+        })
       }),
     )
 
@@ -591,22 +405,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('task/trigger', { id: opts.id, ...currentAuthor() })
-        output(result, (data) => {
-          formatTaskDetail(data as Record<string, unknown>, write)
-        })
+        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
       }),
     )
-}
-
-function validateMembershipActions(actions: Record<string, number[]>): void {
-  const actionByAgent = new Map<number, string>()
-  for (const [action, agentIds] of Object.entries(actions)) {
-    for (const agentId of agentIds) {
-      const previousAction = actionByAgent.get(agentId)
-      if (previousAction) {
-        throw new Error(`Agent ${agentId} 不能同时执行 ${previousAction} 和 ${action}`)
-      }
-      actionByAgent.set(agentId, action)
-    }
-  }
 }

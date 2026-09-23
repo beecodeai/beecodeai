@@ -366,6 +366,10 @@ export function formatTaskEvent(
       return `<child-event ${attrs.join(' ')}>${cdata(event.content)}</child-event>`
     }
 
+    case 'reaction':
+      // 轻回复不产 mention-targets：它是挂在被回复事件上的轻量标记，不构成回复义务。
+      return `<reaction id="${id}" author="${author}" event-id="${escapeAttr(String(event.reactionToEventId))}" time="${escapeAttr(time)}">${cdata(event.content)}</reaction>`
+
     case 'task_triggered':
       return `<task-triggered id="${id}" author="${author}" time="${escapeAttr(time)}" />`
 

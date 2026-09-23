@@ -20,7 +20,7 @@ import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
 import type { CliFileInput } from '../credential-files'
 import { loadCredentialFile, mergeFileSnapshot } from '../credential-files'
-import { formatDetail, formatTable, formatTimestamp, truncate } from '../formatter'
+import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, parsePositiveId } from '../runtime-services'
 
@@ -35,81 +35,52 @@ function parseBooleanOption(value: string): boolean {
   throw new Error('--auto-materialize 只接受 true 或 false')
 }
 
-const CREDENTIAL_LIST_COLUMNS = [
-  { header: 'ID', key: 'id' },
-  { header: 'NAME', key: 'name' },
-  {
-    header: 'REPO',
-    key: 'repoName',
-    format: (v: unknown) => truncate(String(v ?? '-'), 24),
-  },
-  { header: 'AUTO', key: 'autoMaterializeText' },
-  {
-    header: 'DESCRIPTION',
-    key: 'description',
-    format: (v: unknown) => truncate(String(v ?? ''), 40),
-  },
-  {
-    header: 'FILES',
-    key: 'files',
-    format: (v: unknown) => String((v as unknown[])?.length ?? 0),
-  },
-  { header: 'UPDATED', key: 'updatedAt', format: (v: unknown) => formatTimestamp(v) },
-]
+const CREDENTIAL_SUMMARY_FIELDS = [
+  'id',
+  'name',
+  'description',
+  'instructions',
+  'repoId',
+  'autoMaterialize',
+  'envConfigured',
+  'createdAt',
+  'updatedAt',
+] as const
 
-async function repoNameById(
-  serverApiCall: CliCommandServices['serverApiCall'],
-): Promise<Map<number, string>> {
-  const result = (await serverApiCall('repo/list')) as { items?: Array<Record<string, unknown>> }
-  const map = new Map<number, string>()
-  for (const repo of result.items ?? []) map.set(Number(repo.id), String(repo.name))
-  return map
+const CREDENTIAL_DETAIL_FIELDS = [
+  'id',
+  'name',
+  'description',
+  'instructions',
+  'repoId',
+  'autoMaterialize',
+  'envText',
+  'createdAt',
+  'updatedAt',
+] as const
+
+/** Credential 文件只投影元数据；content 正文永不进入默认输出。 */
+const CREDENTIAL_FILE_FIELDS = [
+  'id',
+  'name',
+  'contentEncoding',
+  'sizeBytes',
+  'createdAt',
+  'updatedAt',
+] as const
+
+function pickCredentialFiles(value: unknown): unknown {
+  if (!Array.isArray(value)) return value
+  return pickList(value as Record<string, unknown>[], CREDENTIAL_FILE_FIELDS)
 }
 
-function decorateCredential(
-  result: Record<string, unknown>,
-  repoNames: Map<number, string>,
+/** Credential 详情：字段投影 + 文件只保留元数据（丢弃 content 正文）。 */
+function projectCredentialDetail(
+  value: unknown,
+  fields: readonly string[],
 ): Record<string, unknown> {
-  const repoId =
-    result.repoId === null || result.repoId === undefined ? null : Number(result.repoId)
-  return {
-    ...result,
-    repoName: repoId === null ? '-' : (repoNames.get(repoId) ?? String(repoId)),
-    autoMaterializeText: result.autoMaterialize === true ? '是' : '否',
-  }
-}
-
-/**
- * 详情输出。
- *
- * @param withEnvText — true 表示 get（含 envText），false 表示 list/create/update（envConfigured）
- */
-function formatCredentialDetail(
-  result: Record<string, unknown>,
-  withEnvText: boolean,
-  write: (value: string) => void,
-): void {
-  const obj: Record<string, unknown> = { ...result }
-  obj.files = ((result.files as Array<Record<string, unknown>> | undefined) ?? []).map(
-    (f) => `${f.name} (${f.contentEncoding}, ${f.sizeBytes} B)`,
-  )
-  if (!withEnvText) {
-    obj.envText = undefined
-  }
-
-  const fields: [string, string][] = [
-    ['id', 'ID'],
-    ['name', '名称'],
-    ['description', '描述'],
-    ['instructions', '使用说明'],
-  ]
-  fields.push(['repoName', '归属代码库'])
-  fields.push(['autoMaterializeText', '任务启动时自动带上该凭证'])
-  fields.push(withEnvText ? ['envText', '环境变量'] : ['envConfigured', '环境变量'])
-  fields.push(['files', '文件'])
-  fields.push(['createdAt', '创建时间'])
-  fields.push(['updatedAt', '更新时间'])
-  formatDetail(obj, fields, write)
+  const obj = value as Record<string, unknown>
+  return { ...pickFields(obj, fields), files: pickCredentialFiles(obj.files) }
 }
 
 /** 加载本地文件（camelCase 内部结构，转 wire 时再映射） */
@@ -118,7 +89,7 @@ function loadFiles(paths: string[]): CliFileInput[] {
 }
 
 export function registerCredentialCommands(program: Command, services: CliCommandServices): void {
-  const { output, serverApiCall, withErrorHandling, write } = services
+  const { output, serverApiCall, withErrorHandling } = services
   const ds = addPublicCommand(program, 'credential')
 
   // credential list
@@ -126,17 +97,10 @@ export function registerCredentialCommands(program: Command, services: CliComman
     .description('列出所有 Credential')
     .action(
       withErrorHandling(async () => {
-        const [result, repoNames] = await Promise.all([
-          serverApiCall('credential/list'),
-          repoNameById(serverApiCall),
-        ])
+        const result = await serverApiCall('credential/list')
         output(result, (data) => {
           const { items } = data as { items: Record<string, unknown>[] }
-          formatTable(
-            items.map((item) => decorateCredential(item, repoNames)),
-            CREDENTIAL_LIST_COLUMNS,
-            write,
-          )
+          return { items: pickList(items, CREDENTIAL_SUMMARY_FIELDS) }
         })
       }),
     )
@@ -147,17 +111,8 @@ export function registerCredentialCommands(program: Command, services: CliComman
     .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
     .action(
       withErrorHandling(async (opts: { id: number }) => {
-        const [result, repoNames] = await Promise.all([
-          serverApiCall('credential/get', { id: opts.id }),
-          repoNameById(serverApiCall),
-        ])
-        output(result, (data) => {
-          formatCredentialDetail(
-            decorateCredential(data as Record<string, unknown>, repoNames),
-            true,
-            write,
-          )
-        })
+        const result = await serverApiCall('credential/get', { id: opts.id })
+        output(result, (data) => projectCredentialDetail(data, CREDENTIAL_DETAIL_FIELDS))
       }),
     )
 
@@ -198,17 +153,8 @@ export function registerCredentialCommands(program: Command, services: CliComman
               contentEncoding: f.contentEncoding,
             }))
           }
-          const [result, repoNames] = await Promise.all([
-            serverApiCall('credential/create', params),
-            repoNameById(serverApiCall),
-          ])
-          output(result, (data) => {
-            formatCredentialDetail(
-              decorateCredential(data as Record<string, unknown>, repoNames),
-              false,
-              write,
-            )
-          })
+          const result = await serverApiCall('credential/create', params)
+          output(result, (data) => projectCredentialDetail(data, CREDENTIAL_SUMMARY_FIELDS))
         },
       ),
     )
@@ -275,17 +221,8 @@ export function registerCredentialCommands(program: Command, services: CliComman
             throw new Error('请至少指定一个要更新的字段')
           }
 
-          const [result, repoNames] = await Promise.all([
-            serverApiCall('credential/update', params),
-            repoNameById(serverApiCall),
-          ])
-          output(result, (data) => {
-            formatCredentialDetail(
-              decorateCredential(data as Record<string, unknown>, repoNames),
-              false,
-              write,
-            )
-          })
+          const result = await serverApiCall('credential/update', params)
+          output(result, (data) => projectCredentialDetail(data, CREDENTIAL_SUMMARY_FIELDS))
         },
       ),
     )
@@ -307,17 +244,8 @@ export function registerCredentialCommands(program: Command, services: CliComman
           }
           if (opts.autoMaterialize !== undefined)
             params.autoMaterialize = parseBooleanOption(opts.autoMaterialize)
-          const [result, repoNames] = await Promise.all([
-            serverApiCall('credential/copy', params),
-            repoNameById(serverApiCall),
-          ])
-          output(result, (data) => {
-            formatCredentialDetail(
-              decorateCredential(data as Record<string, unknown>, repoNames),
-              false,
-              write,
-            )
-          })
+          const result = await serverApiCall('credential/copy', params)
+          output(result, (data) => projectCredentialDetail(data, CREDENTIAL_SUMMARY_FIELDS))
         },
       ),
     )

@@ -7,12 +7,17 @@
  */
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
-import type { Query, SDKUserMessage as QwenSDKUserMessage } from '@qwen-code/sdk'
+import type {
+  Query,
+  SDKMessage as QwenSDKMessage,
+  SDKUserMessage as QwenSDKUserMessage,
+} from '@qwen-code/sdk'
 import type {
   IRuntimeSession,
   PromptResult,
   RuntimeContextUsageResult,
   RuntimeInput,
+  RuntimeOutput,
 } from '../interface'
 import { InputInbox } from '../shared/input-inbox'
 import { inputConsumedOutput, turnStartedOutput } from '../shared/turn-started'
@@ -35,8 +40,10 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
   private _dead = false
   private interruptedResultPending = false
   private closePromise: Promise<void> | undefined
-  /** 已提交但尚未在 native turn 起点被消费的输入 id（FIFO，与 SDK 队列顺序一致）。 */
-  private readonly pendingInputIds: string[] = []
+  /** prompt() 受理即产的生命周期信号；messages() 不等下一条 SDK 消息就就近 yield。 */
+  private readonly lifecycleQueue: RuntimeOutput[] = []
+  private lifecyclePull: (() => void) | null = null
+  private lifecycleClosed = false
 
   constructor(init: QwenCodeSessionInit) {
     this.sessionId = init.sessionId
@@ -65,18 +72,54 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
     if (!accepted) {
       return { disposition: 'dropped', reason: 'session-closing' }
     }
-    // SDK 会立即拉走并自行排队；真正的 native turn 起点在 messages() 的 system/init 处，
-    // 届时按 FIFO 取 inputId 产 TurnStarted + InputConsumed（实测：两条输入 = 两个串行 turn）。
-    this.pendingInputIds.push(input.inputId)
+    // 受理即回执：SDK 的 streamInput 已接手这条输入（写 CLI stdin）。
+    // turn 边界仍由 messages() 的 system/init 产出 TurnStarted（turnId 需要它）。
+    this.enqueueLifecycle(inputConsumedOutput(input.inputId))
 
     return { disposition: 'accepted' }
   }
 
+  // ─── 生命周期信号队列（prompt 产 → messages 就近 yield）─────────
+
+  private enqueueLifecycle(output: RuntimeOutput): void {
+    if (this.lifecycleClosed) return
+    // 必须先入队再唤醒：messages() 平时 parked 在 race 上（lifecyclePull 已注册），
+    // 若走 pull 分支而不入队，信号会在循环顶部被 drain 空队列时丢失。
+    this.lifecycleQueue.push(output)
+    const pull = this.lifecyclePull
+    this.lifecyclePull = null
+    pull?.()
+  }
+
+  private nextLifecycle(): Promise<void> {
+    if (this.lifecycleQueue.length > 0) return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      this.lifecyclePull = resolve
+    })
+  }
+
   // ─── IRuntimeSession: messages() ──────────────────────────────
 
-  async *messages(): AsyncGenerator<import('../../runtime/interface').RuntimeOutput> {
-    for await (const msg of this.query) {
-      const qmsg = msg
+  async *messages(): AsyncGenerator<RuntimeOutput> {
+    const iterator = this.query[Symbol.asyncIterator]()
+    let pendingNext: Promise<IteratorResult<QwenSDKMessage>> | null = null
+    while (true) {
+      // prompt() 产的生命周期信号优先就近产出，不等 SDK 下一条消息。
+      while (this.lifecycleQueue.length > 0) {
+        yield this.lifecycleQueue.shift()!
+      }
+      // 关键：iterator.next() 只保留一个 in-flight promise；生命周期信号赢得 race
+      // 时不能丢弃尚未解析的 next 结果。
+      if (pendingNext === null) pendingNext = iterator.next()
+      const next = pendingNext
+      const raced = await Promise.race([
+        next.then((result) => ({ kind: 'message' as const, result })),
+        this.nextLifecycle().then(() => ({ kind: 'lifecycle' as const })),
+      ])
+      if (raced.kind === 'lifecycle') continue
+      pendingNext = null
+      if (raced.result.done) break
+      const qmsg = raced.result.value
 
       if (this.consumeInterruptedResult(qmsg)) {
         yield {
@@ -89,16 +132,10 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
 
       // Internal telemetry / lifecycle events: keep raw for auditing,
       // skip normalized — they are never user-visible content.
-      // Note: system/init is kept — it marks turn boundaries and carries
-      // model/tools/permission context.
+      // system/init 只标 turn 边界（turnId 用它分配），不再承担输入回执。
       const m = qmsg as { type?: string; subtype?: string }
       if (m.type === 'system' && m.subtype === 'init') {
-        // native turn 起点：消费 FIFO 队首输入，产 TurnStarted + InputConsumed。
-        const inputId = this.pendingInputIds.shift()
-        if (inputId !== undefined) {
-          yield turnStartedOutput()
-          yield inputConsumedOutput(inputId)
-        }
+        yield turnStartedOutput()
       }
       if (m.type === 'system') {
         if (m.subtype === 'thinking_tokens') {
@@ -134,6 +171,9 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
   close(): Promise<void> {
     if (!this.closePromise) {
       this._closing = true
+      this.lifecycleClosed = true
+      this.lifecyclePull?.()
+      this.lifecyclePull = null
       this.inbox.close()
       this.closePromise = Promise.resolve().then(() => this.query.close())
     }

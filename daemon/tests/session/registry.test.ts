@@ -217,14 +217,8 @@ describe('SessionRegistry (Route S)', () => {
     await expect(pending).resolves.toBe('unavailable')
   })
 
-  it('消费回执超时 ⇒ waitForInputConsumed 解析 timeout（有界看门狗）', async () => {
-    const registry = new SessionRegistry({ idleTimeoutMs: 0, inputConsumptionTimeoutMs: 20 })
-    registry.openSession({ sessionId: 335153, runtimeSession: makeMockRuntimeSession() })
-    await expect(registry.waitForInputConsumed(335153, 'never-consumed')).resolves.toBe('timeout')
-  })
-
-  it('abandonInputConsumed 释放等待并解析 unavailable（清理 timer）', async () => {
-    const registry = new SessionRegistry({ idleTimeoutMs: 0, inputConsumptionTimeoutMs: 60_000 })
+  it('abandonInputConsumed 释放等待并解析 unavailable', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.openSession({ sessionId: 335153, runtimeSession: makeMockRuntimeSession() })
     const pending = registry.waitForInputConsumed(335153, 'dropped-input')
     registry.abandonInputConsumed(335153, 'dropped-input')

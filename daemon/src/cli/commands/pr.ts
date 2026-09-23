@@ -1,63 +1,48 @@
+import { readFileSync } from 'node:fs'
+
 import type { Command } from 'commander'
+import { pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, parseTaskId } from '../runtime-services'
 
-function printSnapshot(data: unknown, write: (value: string) => void): void {
-  type SummaryField =
-    | 'commitCount'
-    | 'changedFileCount'
-    | 'deletedFileCount'
-    | 'addedLineCount'
-    | 'deletedLineCount'
-  type Summary =
-    | {
-        status: 'available'
-        commitCount?: number
-        changedFileCount?: number
-        deletedFileCount?: number
-        addedLineCount?: number
-        deletedLineCount?: number
-        lowerBoundFields?: SummaryField[]
-      }
-    | { status: 'unavailable'; reason?: string }
-  const snapshot = data as {
-    title?: string
-    state?: string
-    head?: { label?: string }
-    base?: { label?: string }
-    mergeState?: string
-    changeSummary?: Summary
+/** pr list 行字段：CLI 消费的稳定投影，时间戳由 encodeOutput 统一归一。 */
+const PR_LIST_FIELDS = [
+  'number',
+  'title',
+  'state',
+  'isDraft',
+  'author',
+  'headLabel',
+  'baseLabel',
+  'updatedAt',
+  'canonicalUrl',
+] as const
+
+const DEFAULT_PR_LIST_LIMIT = 30
+const MAX_PR_LIST_LIMIT = 100
+
+function parsePrListLimit(value: string): number {
+  const limit = Number(value)
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PR_LIST_LIMIT) {
+    throw new Error(`limit 必须是 1..${MAX_PR_LIST_LIMIT} 的整数`)
   }
-  write(`标题: ${snapshot.title ?? '-'}`)
-  write(`状态: ${snapshot.state ?? '-'}`)
-  write(`分支: ${snapshot.head?.label ?? '-'} → ${snapshot.base?.label ?? '-'}`)
-  const summary = snapshot.changeSummary
-  if (summary?.status === 'unavailable') {
-    const reason = (summary.reason ?? '平台统计接口未返回有效数据').replace(/\s+/g, ' ').trim()
-    write(`变更: 暂不可用。${reason}`)
-  } else if (summary) {
-    const value = (field: SummaryField, count: number | undefined) =>
-      `${count ?? '-'}${summary.lowerBoundFields?.includes(field) ? '+' : ''}`
-    write(
-      `变更: ${value('commitCount', summary.commitCount)} 提交 · ${value('changedFileCount', summary.changedFileCount)} 文件（删除 ${value('deletedFileCount', summary.deletedFileCount)}） · +${value('addedLineCount', summary.addedLineCount)} / -${value('deletedLineCount', summary.deletedLineCount)} 行`,
-    )
-  }
-  write(`合并状态: ${snapshot.mergeState ?? '-'}`)
+  return limit
 }
 
-function printMergeResult(data: unknown, write: (value: string) => void): void {
-  const result = data as {
-    outcome?: string
-    diagnostic?: string | null
-    snapshot?: unknown
+function collect(value: string, previous: string[] = []): string[] {
+  return [...previous, value]
+}
+
+function projectPullRequestList(data: unknown): Record<string, unknown> {
+  const response = data as { items: Record<string, unknown>[]; hasMore?: boolean }
+  return {
+    ...(response.hasMore === undefined ? {} : { hasMore: response.hasMore }),
+    items: pickList(response.items, PR_LIST_FIELDS),
   }
-  write(`结果: ${result.outcome === 'merged' ? '已合并' : '未合并'}`)
-  if (result.diagnostic) write(`诊断: ${result.diagnostic}`)
-  if (result.snapshot) printSnapshot(result.snapshot, write)
 }
 
 export function registerPullRequestCommands(program: Command, services: CliCommandServices): void {
-  const { output, requireTaskId, serverApiCall, withErrorHandling, write } = services
+  const { output, requireTaskId, serverApiCall, withErrorHandling } = services
   const pr = addPublicCommand(program, 'pr')
 
   pr.command('view')
@@ -70,8 +55,97 @@ export function registerPullRequestCommands(program: Command, services: CliComma
           taskId: opts.taskId ?? requireTaskId(),
           url: opts.url,
         })
-        output(result, (data) => printSnapshot(data, write))
+        output(result)
       }),
+    )
+
+  pr.command('create')
+    .description('在当前任务的工作区创建 PR/MR')
+    .requiredOption('--title <title>', 'PR/MR 标题')
+    .option('--body <text>', 'PR/MR 描述')
+    .option('--body-file <path>', '从文件读取描述')
+    .option('--base <branch>', '目标分支（默认远端默认分支）')
+    .option('--head <branch>', '源分支（默认当前分支）')
+    .option('--draft', '创建为草稿')
+    .action(
+      withErrorHandling(
+        async (opts: {
+          title: string
+          body?: string
+          bodyFile?: string
+          base?: string
+          head?: string
+          draft?: boolean
+        }) => {
+          if (opts.body !== undefined && opts.bodyFile !== undefined)
+            throw new Error('--body 与 --body-file 不能同时使用')
+          const body = opts.bodyFile !== undefined ? readFileSync(opts.bodyFile, 'utf8') : opts.body
+          const result = await serverApiCall('pullRequest/create', {
+            title: opts.title,
+            ...(body === undefined ? {} : { body }),
+            ...(opts.base === undefined ? {} : { base: opts.base }),
+            ...(opts.head === undefined ? {} : { head: opts.head }),
+            draft: Boolean(opts.draft),
+          })
+          output(result)
+        },
+      ),
+    )
+    .addHelpText(
+      'after',
+      '\n说明：在调用方 Session 所属任务的工作区创建 PR/MR；源分支必须已 push 到远端，不会自动 push。仅在 Agent Session 中可用。',
+    )
+
+  pr.command('list')
+    .description('列出当前任务所属代码库的 PR/MR（仓库维度）')
+    .option('--repo <owner/repo>', '覆盖代码库路径（同一 host，默认当前任务代码库）')
+    .option('--state <state>', '状态过滤: open|closed|merged|all（默认 open）', 'open')
+    .option('--author <user>', '按作者过滤')
+    .option('--base <branch>', '按目标分支过滤')
+    .option('--label <label>', '按标签过滤（可重复，多标签为 AND）', collect, [])
+    .option('--created-after <date>', '创建时间大于等于（ISO 8601）')
+    .option('--created-before <date>', '创建时间小于等于（ISO 8601）')
+    .option('--updated-after <date>', '更新时间大于等于（ISO 8601）')
+    .option('--updated-before <date>', '更新时间小于等于（ISO 8601）')
+    .option(
+      '--limit <n>',
+      `返回上限，默认 ${DEFAULT_PR_LIST_LIMIT}，最大 ${MAX_PR_LIST_LIMIT}`,
+      parsePrListLimit,
+    )
+    .action(
+      withErrorHandling(
+        async (opts: {
+          repo?: string
+          state: string
+          author?: string
+          base?: string
+          label: string[]
+          createdAfter?: string
+          createdBefore?: string
+          updatedAfter?: string
+          updatedBefore?: string
+          limit?: number
+        }) => {
+          const params: Record<string, unknown> = {
+            state: opts.state,
+            limit: opts.limit ?? DEFAULT_PR_LIST_LIMIT,
+          }
+          if (opts.repo !== undefined) params.repo = opts.repo
+          if (opts.author !== undefined) params.author = opts.author
+          if (opts.base !== undefined) params.base = opts.base
+          if (opts.label.length > 0) params.labels = opts.label
+          if (opts.createdAfter !== undefined) params.createdAfter = opts.createdAfter
+          if (opts.createdBefore !== undefined) params.createdBefore = opts.createdBefore
+          if (opts.updatedAfter !== undefined) params.updatedAfter = opts.updatedAfter
+          if (opts.updatedBefore !== undefined) params.updatedBefore = opts.updatedBefore
+          const result = await serverApiCall('pullRequest/list', params)
+          output(result, projectPullRequestList)
+        },
+      ),
+    )
+    .addHelpText(
+      'after',
+      '\n说明：列出调用方 Session 所属任务代码库在平台上的 PR/MR；仅 Agent Session 可用。平台不支持的过滤会一次性明确报错，不会静默忽略。',
     )
 
   pr.command('merge')
@@ -84,7 +158,7 @@ export function registerPullRequestCommands(program: Command, services: CliComma
           taskId: opts.taskId ?? requireTaskId(),
           url: opts.url,
         })
-        output(result, (data) => printMergeResult(data, write))
+        output(result)
         if ((result as { outcome?: string }).outcome !== 'merged') services.runtime.fail()
       }),
     )

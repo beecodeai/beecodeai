@@ -1,4 +1,4 @@
-import { act, render } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskInputBar } from '@/components/tasks/task-input-bar.js'
 import { useTaskDraftStore } from '@/services/task-draft-store.js'
@@ -40,6 +40,11 @@ function pressCtrlEnter(options: KeyboardEventInit = {}): KeyboardEvent {
     editorElement().dispatchEvent(event)
   })
   return event
+}
+
+async function selectWorkflowAction(label: string): Promise<void> {
+  fireEvent.click(screen.getByText('流程'))
+  fireEvent.click(await screen.findByText(label))
 }
 
 function pasteImage(): void {
@@ -120,5 +125,33 @@ describe('TaskInputBar — 真实 TipTap 发送快捷键', () => {
     expect(onSend).not.toHaveBeenCalled()
     expect(event.defaultPrevented).toBe(true)
     expect(editorElement().innerHTML).toBe('<p>hello</p>')
+  })
+
+  it('选中流程操作后空内容 Ctrl+Enter 发送', async () => {
+    const onSend = vi.fn().mockResolvedValue(true)
+    render(<TaskInputBar {...PROPS} onSend={onSend} />)
+
+    await selectWorkflowAction('批准实施')
+    pressCtrlEnter()
+
+    expect(onSend).toHaveBeenCalledWith('', 'approve-proposal')
+  })
+
+  it('暂存成员操作后空内容 Ctrl+Enter 发送', () => {
+    useTaskDraftStore.setState({
+      drafts: {
+        'shortcut-task': {
+          text: '',
+          attachments: [],
+          agentChanges: [{ action: 'assign_agent', agentId: 1 }],
+        },
+      },
+    })
+    const onSend = vi.fn().mockResolvedValue(true)
+    render(<TaskInputBar {...PROPS} onSend={onSend} />)
+
+    pressCtrlEnter()
+
+    expect(onSend).toHaveBeenCalledWith('', undefined, [{ action: 'assign_agent', agentId: 1 }])
   })
 })

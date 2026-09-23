@@ -15,7 +15,40 @@ it('keeps a legal and illegal standalone fixture for every Server to Daemon exec
       (fixture) => fixture.validRequest,
     ),
   ).toEqual([
-    { sessionId: 'session_a', url: 'https://github.com/a/b/pull/1' },
-    { sessionId: 'session_a', url: 'https://github.com/a/b/pull/1' },
+    {
+      sessionId: 'session_a',
+      ref: {
+        platform: 'github',
+        host: 'github.com',
+        repositoryPath: 'a/b',
+        number: 1,
+        canonicalUrl: 'https://github.com/a/b/pull/1',
+      },
+    },
+    {
+      sessionId: 'session_a',
+      ref: {
+        platform: 'github',
+        host: 'github.com',
+        repositoryPath: 'a/b',
+        number: 1,
+        canonicalUrl: 'https://github.com/a/b/pull/1',
+      },
+    },
+    {
+      sessionId: 'session_a',
+      title: 'Add feature',
+      body: 'body',
+      base: 'main',
+      head: 'feature',
+      draft: false,
+    },
+    {
+      sessionId: 'session_a',
+      host: 'github.com',
+      repositoryPath: 'a/b',
+      state: 'open',
+      limit: 30,
+    },
   ])
 })

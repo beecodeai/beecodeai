@@ -13,12 +13,12 @@ import type { RuntimeOutput } from '../../../src/runtime/interface'
 import { getLoginEnvironment } from '../../../src/services/login-shell'
 
 /**
- * Real-dsh regression for #43462: a `queue` input must produce `InputConsumed`
- * when its turn starts, not only when DSH reports `user/message`. The mock
- * provider is real DSH's model backend; the app plugin's `input.consumed`
- * notifications are dropped to reproduce an interrupted turn that never
- * reaches the first user message. Without the adapter-side receipt the driver
- * waits 120s and fails the session.
+ * Real-dsh regression for #43585 / #43462: `session/prompt` success means DSH
+ * has already durably spliced the input (steer→next-step, queue→next-turn), so
+ * the adapter must emit `InputConsumed` at acceptance even when DSH never
+ * reports `user/message` / `input.consumed` (an interrupted or long-running
+ * turn). Without the adapter-side receipt the old driver waited 120s and
+ * failed the session.
  */
 
 const PROBE_TIMEOUT_MS = 120_000
@@ -40,7 +40,7 @@ function raw(outputs: RuntimeOutput[]): Array<Record<string, unknown>> {
 
 describe('DeepSeek Harness input consumption', () => {
   it.skipIf(!product)(
-    'consumes a queued input at turn/start even when the runtime never reports input.consumed (#43462)',
+    'consumes a queued input at acceptance even when the runtime never reports input.consumed (#43462)',
     async () => {
       const provider = await startDeepSeekHarnessMockProvider()
       const workdir = process.cwd()
@@ -196,6 +196,92 @@ describe('DeepSeek Harness input consumption', () => {
                 (message as { terminal_reason?: string }).terminal_reason === 'aborted_streaming',
             ),
         ).toBe(true)
+        await session.close()
+      } finally {
+        try {
+          await connection.client.request('shutdown', {})
+        } catch {
+          // already shut down by session.close()
+        }
+        await terminateDeepSeekHarnessProcess(connection.proc)
+        await provider.close()
+      }
+      await done
+    },
+    PROBE_TIMEOUT_MS,
+  )
+
+  it.skipIf(!product)(
+    'consumes a steered input at acceptance while the turn is still running (#43585)',
+    async () => {
+      const provider = await startDeepSeekHarnessMockProvider('ok', { delayMs: 8_000 })
+      const workdir = process.cwd()
+      const connection = await createDeepSeekHarnessConnection({
+        env: await getLoginEnvironment(workdir),
+        workdir,
+        executable: product!.executable,
+        nodeExecutable: product!.nodeExecutable,
+        patchPath: (
+          await materializeDeepSeekHarnessLaunch({
+            taskId: 43585,
+            sessionId: 3,
+            workerInstanceId: 'steer-acceptance',
+            workdir,
+            systemPrompt: 'Reply with the single word ok.',
+            providerEnv: {
+              OPENAI_API_KEY: 'mock-key',
+              OPENAI_BASE_URL: provider.baseUrl,
+              OPENAI_MODEL: 'mock-model',
+            },
+            modelApi: 'openai.chat',
+          })
+        ).patchPath,
+        apiKey: 'mock-key',
+      })
+      // Drop the plugin's input.consumed notifications: the receipt must come
+      // from the adapter accepting session/prompt, not from a later user/message.
+      const client = {
+        request: (method: string, params: Record<string, unknown>) =>
+          connection.client.request(method, params),
+        onNotification(handler: (notification: { method?: string }) => void) {
+          connection.client.onNotification((notification) => {
+            if (notification.method === 'input.consumed') return
+            handler(notification)
+          })
+        },
+        onClose(handler: (error?: Error) => void) {
+          connection.client.onClose(handler)
+        },
+      }
+      const session = new DeepSeekHarnessRuntimeSession({
+        sessionId: 3,
+        runtimeSessionId: randomUUID(),
+        client: client as never,
+        proc: connection.proc,
+      })
+      const outputs: RuntimeOutput[] = []
+      const done = (async () => {
+        for await (const output of session.messages()) outputs.push(output)
+      })().catch((error) => error)
+      try {
+        await session.prompt({ inputId: 'evt:1', text: 'Reply ok.' })
+        // The first turn starts while the mock provider holds the request, so the
+        // next evt: input is delivered as steer.
+        await vi.waitFor(
+          () => {
+            expect(raw(outputs)).toContainEqual(expect.objectContaining({ type: 'TurnStarted' }))
+          },
+          { timeout: 30_000 },
+        )
+        await session.prompt({ inputId: 'evt:2', text: 'steer while running' })
+        await vi.waitFor(
+          () => {
+            expect(raw(outputs)).toContainEqual(
+              expect.objectContaining({ type: 'InputConsumed', inputId: 'evt:2' }),
+            )
+          },
+          { timeout: 5_000 },
+        )
         await session.close()
       } finally {
         try {

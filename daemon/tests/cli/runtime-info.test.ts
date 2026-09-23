@@ -2,12 +2,11 @@
  * `beecodeai runtime info` CLI 回归。
  *
  * 通过 runWithJsonResponse 拦截 daemon 传输，跑真实 CLI 命令与渲染层。
- * 覆盖交付目标要求的四类输入：全部已安装 / 部分未安装 / 版本输出异常 / 探测失败，
- * 以及空清单、畸形信封与 --json 透传。
+ * 覆盖全部已安装 / 部分未安装 / 版本输出异常 / 探测失败，以及空清单、畸形信封与 --json 透传。
  */
 
 import { describe, expect, it } from 'vitest'
-import { RUNTIME_INFO_COLUMNS } from '../../src/cli/commands/runtime.js'
+import { RUNTIME_INFO_FIELDS } from '../../src/cli/commands/runtime.js'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
 type RuntimeInfoItem = {
@@ -42,29 +41,34 @@ function runtimeInfo(overrides: Partial<RuntimeInfoItem>): RuntimeInfoItem {
   }
 }
 
-describe('runtime info 列定义', () => {
+describe('runtime info 字段定义', () => {
   it('对照 daemon RuntimeInfoSchema 的真实字段', () => {
-    const keys = RUNTIME_INFO_COLUMNS.map((column) => column.key)
-    expect(keys).toEqual(['type', 'name', 'availability', 'version', 'unavailableReason'])
-    // registered 只表示 adapter 注册成功，不表示能用，不再作为独立展示列。
-    expect(keys).not.toContain('registered')
+    expect([...RUNTIME_INFO_FIELDS]).toEqual([
+      'type',
+      'name',
+      'availability',
+      'version',
+      'unavailableReason',
+    ])
+    // registered 只表示 adapter 注册成功，不表示能用，不作为展示字段。
+    expect(RUNTIME_INFO_FIELDS).not.toContain('registered')
   })
 })
 
 describe('runtime info CLI', () => {
-  it('全部已安装：可用 + 版本', async () => {
+  it('全部已安装：available + 版本', async () => {
     const { result } = await runWithJsonResponse(['runtime', 'info'], {
       items: [runtimeInfo({ version: '2.1.222 (Claude Code)' })],
     })
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('STATUS')
-    expect(result.stdout).toContain('可用')
+    expect(result.stdout).toContain('availability')
+    expect(result.stdout).toContain('available')
     expect(result.stdout).toContain('2.1.222 (Claude Code)')
     expect(result.stderr).toBe('')
   })
 
-  it('部分未安装：不可用 + 版本未知 + 原因', async () => {
+  it('部分未安装：unavailable + 原因', async () => {
     const { result } = await runWithJsonResponse(['runtime', 'info'], {
       items: [
         runtimeInfo({ version: '2.1.222 (Claude Code)' }),
@@ -78,8 +82,7 @@ describe('runtime info CLI', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('不可用')
-    expect(result.stdout).toContain('未知')
+    expect(result.stdout).toContain('unavailable')
     expect(result.stdout).toContain('mimo is not installed or could not be started')
     expect(result.stderr).toBe('')
   })
@@ -93,12 +96,11 @@ describe('runtime info CLI', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    // 空版本降级为「未知」而不是空白。
-    expect(result.stdout).toContain('未知')
+    expect(result.stdout).toContain('Qwen Code')
     expect(result.stderr).toBe('')
   })
 
-  it('探测失败：不可用 + 原因原文', async () => {
+  it('探测失败：unavailable + 原因原文', async () => {
     const { result } = await runWithJsonResponse(['runtime', 'info'], {
       items: [
         runtimeInfo({
@@ -109,16 +111,16 @@ describe('runtime info CLI', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('不可用')
+    expect(result.stdout).toContain('unavailable')
     expect(result.stdout).toContain('Runtime adapter failed to register')
     expect(result.stderr).toBe('')
   })
 
-  it('空清单：退出码 0 且输出 (无数据)', async () => {
+  it('空清单：保留信封与退出码 0', async () => {
     const { result } = await runWithJsonResponse(['runtime', 'info'], { items: [] })
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout.trim()).toBe('(无数据)')
+    expect(result.stdout.trim()).toBe('items: []')
     expect(result.stderr).toBe('')
   })
 

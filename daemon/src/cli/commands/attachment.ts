@@ -44,10 +44,7 @@ async function doUpload(filePath: string, services: CliCommandServices): Promise
       return response.json()
     },
   )
-  services.output(result, (data) => {
-    const d = data as Record<string, unknown>
-    services.write(`上传成功: ${d.attachmentRef}`)
-  })
+  services.output(result)
 }
 
 function attachmentContext(services: CliCommandServices): { sessionId: number; taskId: number } {
@@ -138,9 +135,7 @@ async function downloadAttachment(
     } finally {
       await unlink(tempPath).catch(() => undefined)
     }
-    services.output({ path: outputPath, filename, ...result }, () =>
-      services.write(`下载成功: ${outputPath}`),
-    )
+    services.output({ path: outputPath, filename, ...result })
   } catch (error) {
     await unlink(tempPath).catch(() => undefined)
     throw error
@@ -148,7 +143,7 @@ async function downloadAttachment(
 }
 
 export function registerAttachmentCommands(program: Command, services: CliCommandServices): void {
-  const { output, serverApiCall, withErrorHandling, write } = services
+  const { output, serverApiCall, withErrorHandling } = services
   const attachment = addPublicCommand(program, 'attachment')
   attachment
     .command('upload')
@@ -170,7 +165,7 @@ export function registerAttachmentCommands(program: Command, services: CliComman
           ...attachmentContext(services),
           id: opts.id,
         })
-        output(result, (data) => write(JSON.stringify(data, null, 2)))
+        output(result)
       }),
     )
 

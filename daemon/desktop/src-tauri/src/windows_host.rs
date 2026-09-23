@@ -3,11 +3,12 @@ use super::{
     should_restart_daemon_host,
 };
 use beecodeai_host_protocol::{
-    decide_recovery, encode_powershell_command, healthy_build_id, is_stale_upgrade_entry,
-    parse_computer_config, parse_inspect, parse_local_status, parse_runtime_state,
-    parse_sync_response, parse_task_definition, powershell_quote, same_task_definition,
-    sync_endpoint, HealthGate, HostConnection, HostSyncRequest, InspectResult, RuntimeState,
-    StableHealth, SyncOutcome, SyncStatus, TaskDefinition, HEALTH_STABLE_MS, HEALTH_TIMEOUT_MS,
+    decide_recovery, encode_powershell_command, export_task_definition_script, healthy_build_id,
+    is_stale_upgrade_entry, parse_computer_config, parse_inspect, parse_local_status,
+    parse_runtime_state, parse_sync_response, parse_task_definition, powershell_quote,
+    same_task_definition, sync_endpoint, HealthGate, HostConnection, HostSyncRequest,
+    InspectResult, RuntimeState, StableHealth, SyncOutcome, SyncStatus, TaskDefinition,
+    HEALTH_STABLE_MS, HEALTH_TIMEOUT_MS,
 };
 use sha2::{Digest, Sha256};
 use std::ffi::{c_void, OsStr};
@@ -936,11 +937,7 @@ fn run_powershell(script: &str) -> Result<String, String> {
 }
 
 fn export_task_definition(task_name: &str) -> Result<Option<TaskDefinition>, String> {
-    let script = format!(
-        "$ErrorActionPreference = 'Stop'\n$task = Get-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue\nif ($null -eq $task) {{ Write-Output 'null' }} else {{ $action = @($task.Actions)[0]; $trigger = @($task.Triggers)[0]; $settings = $task.Settings; $principal = $task.Principal; [ordered]@{{ taskName = [string]$task.TaskName; hostExecutablePath = [string]$action.Execute; arguments = [string]$action.Arguments; workingDirectory = [string]$action.WorkingDirectory; runLevel = [string]$principal.RunLevel; logonType = [string]$principal.LogonType; triggerAtLogon = [bool]($trigger.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger'); startWhenAvailable = [bool]$settings.StartWhenAvailable; allowStartIfOnBatteries = -not [bool]$settings.DisallowStartIfOnBatteries; dontStopIfGoingOnBatteries = -not [bool]$settings.StopIfGoingOnBatteries; executionTimeLimitZero = ([TimeSpan]$settings.ExecutionTimeLimit -eq [TimeSpan]::Zero); restartCount = [int]$settings.RestartCount; restartIntervalMinutes = [int]([TimeSpan]$settings.RestartInterval).TotalMinutes; description = [string]$task.Description; userId = [string]$principal.UserId; triggerUserId = [string]$trigger.UserId }} | ConvertTo-Json -Compress }}",
-        name = powershell_quote(task_name)
-    );
-    let output = run_powershell(&script)?;
+    let output = run_powershell(&export_task_definition_script(task_name))?;
     parse_task_definition(output.trim().as_bytes()).map_err(|error| error.message)
 }
 

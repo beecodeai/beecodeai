@@ -66,7 +66,7 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
       {/* 大屏左侧导航；手机端仍用底部 Tab */}
       <nav
         data-testid="desktop-nav"
-        className="hidden shrink-0 flex-col gap-1 border-r border-border bg-muted/30 pt-2 lg:flex lg:w-20"
+        className="hidden shrink-0 flex-col gap-1 border-r border-border bg-muted/30 pt-2 lg:flex lg:w-16"
       >
         {tabs.map((tab) => {
           const active = activeTab === tab.key
@@ -88,11 +88,11 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
         })}
       </nav>
 
-      {/* 中列：手机整栏 / 大屏固定 340；手机子路由下整体隐藏，避免与右列分高 */}
+      {/* 中列：手机整栏 / 大屏固定 360；手机子路由下整体隐藏，避免与右列分高 */}
       <div
         data-testid="list-column"
         className={cn(
-          'min-h-0 min-w-0 flex-col overflow-hidden lg:w-[340px] lg:flex-none lg:border-r lg:border-border',
+          'min-h-0 min-w-0 flex-col overflow-hidden lg:w-[360px] lg:flex-none lg:border-r lg:border-border',
           isHomePage ? 'flex flex-1' : 'hidden lg:flex',
         )}
       >

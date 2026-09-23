@@ -50,7 +50,6 @@ const HUMAN_OR_AGENT = new Set<string>([
   'collection/list',
   'collection/update',
   'comment/create',
-  'comment/list',
   'credential/copy',
   'credential/create',
   'credential/get',
@@ -65,6 +64,8 @@ const HUMAN_OR_AGENT = new Set<string>([
   'modelProvider/get',
   'modelProvider/list',
   'modelProvider/update',
+  'pullRequest/create',
+  'pullRequest/list',
   'pullRequest/merge',
   'pullRequest/resolveLinks',
   'pullRequest/view',
@@ -97,7 +98,6 @@ const HUMAN_OR_AGENT = new Set<string>([
   'task/setAutoFollowUp',
   'task/trigger',
   'task/update',
-  'task/updateAgents',
   'workfile/create',
 ])
 

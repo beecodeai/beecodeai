@@ -126,6 +126,16 @@ describe('formatTaskEvent — XML 格式化', () => {
         }),
         tag: 'child-event',
       },
+      {
+        event: makeEvent({
+          type: 'reaction',
+          authorType: 'agent',
+          authorId: 346360,
+          content: '👍',
+          reactionToEventId: 9,
+        }),
+        tag: 'reaction',
+      },
       { event: makeEvent({ type: 'task_triggered' }), tag: 'task-triggered' },
     ]
 
@@ -154,6 +164,23 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).toContain('old="developing"')
       expect(out).toContain('new="reviewing"')
       expect(out).toContain('mention://taskevent/2/9')
+      expect(out).not.toContain('mention-targets')
+    })
+  })
+
+  describe('reaction', () => {
+    it('renders the target event id and does not emit mention-targets', () => {
+      const event = makeEvent({
+        type: 'reaction',
+        authorType: 'agent',
+        authorId: 346360,
+        content: '👍',
+        reactionToEventId: 203580,
+      })
+      const out = formatTaskEvent(event, 529838)
+      expect(out).toContain('<reaction id="1"')
+      expect(out).toContain('event-id="203580"')
+      expect(out).toContain('<![CDATA[👍]]>')
       expect(out).not.toContain('mention-targets')
     })
   })

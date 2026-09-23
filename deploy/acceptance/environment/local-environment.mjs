@@ -22,6 +22,7 @@ import {
 } from './database.mjs'
 import { cleanupEnvironment } from './environment-cleanup.mjs'
 import { createEnvironmentLayout } from './layout.mjs'
+import { seedAcceptanceEnvironment } from './manual-seed.mjs'
 import { writeEnvironmentManifest } from './manifest.mjs'
 import {
   assertPortAvailable,
@@ -269,6 +270,17 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
         : undefined,
     })
     environment = await environmentPromise
+    if (options.seed && !options.deferComputer) {
+      await seedAcceptanceEnvironment({
+        serverUrl: environment.network.serverUrl,
+        humanToken: environment.humanToken,
+        computerId: environment.computerId,
+        fixtureRepoRoot: environment.fixtureRepoRoot,
+        environmentRoot: environment.root,
+        acceptanceEnvFile: options.acceptanceEnvFile,
+      })
+      console.log('Seeded:  验收示例数据（Provider / Agent / 代码库 / 凭证 / 清单 / 多状态任务）')
+    }
     console.log(`Webapp:  ${environment.network.webappUrl}`)
     console.log(`Server:  ${environment.network.serverUrl}`)
     console.log(`Daemon:  ${environment.network.daemonUrl}`)

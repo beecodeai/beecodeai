@@ -261,6 +261,11 @@ const taskEventSchema = z
       newStage: z.enum(WORKFLOW_STAGES),
       content: z.string(),
     }),
+    taskEventBaseSchema.extend({
+      type: z.literal('reaction'),
+      content: z.string(),
+      reactionToEventId: id,
+    }),
     taskEventBaseSchema.extend({ type: z.literal('task_triggered') }),
   ])
   .superRefine((value, ctx) => {

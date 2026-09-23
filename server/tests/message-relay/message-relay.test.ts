@@ -396,13 +396,15 @@ describe('message relay', () => {
     await rpc('comment/create', { taskId: 1, content: 'live' })
     await rpc('agent/create', { name: 'Fixture agent a2', computerId: 1, runtimeType: 'claude' })
     const created = await rpc('task/create', { repoId: 1, title: 'Created over WS' })
-    await rpc('task/updateAgents', {
-      id: created.id,
-      changes: [{ action: 'assign_agent', agentId: 2 }],
+    await rpc('comment/create', {
+      taskId: created.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 2 }],
     })
-    await rpc('task/updateAgents', {
-      id: created.id,
-      changes: [{ action: 'pause_agent', agentId: 2 }],
+    await rpc('comment/create', {
+      taskId: created.id,
+      content: '',
+      agentChanges: [{ action: 'pause_agent', agentId: 2 }],
     })
     await waitFor(() => {
       const types = got

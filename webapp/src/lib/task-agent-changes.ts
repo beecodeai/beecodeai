@@ -1,7 +1,7 @@
 /**
  * 待发送成员/职责指令的集合语义。
  *
- * server 的 task/updateAgents 与 comment/create 的 agentChanges 约束：
+ * server 的 comment/create agentChanges 约束：
  * 同一 Agent 只能有一个成员动作，同一角色只能有一条 assign_role。
  */
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'

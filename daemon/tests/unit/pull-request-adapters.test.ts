@@ -2,8 +2,75 @@ import { describe, expect, it } from 'vitest'
 import {
   createPullRequestAdapterRegistry,
   type PullRequestCommandResult,
+  type ResolvedPullRequestUrl,
   runPullRequestCommand,
 } from '../../src/services/pull-request-adapters.js'
+
+// The daemon no longer parses URLs; these are the resolved refs the Server sends.
+const REFS: Record<string, ResolvedPullRequestUrl> = {
+  'https://github.com/acme/mobile/pull/42': {
+    platform: 'github',
+    host: 'github.com',
+    repositoryPath: 'acme/mobile',
+    number: 42,
+    canonicalUrl: 'https://github.com/acme/mobile/pull/42',
+  },
+  'https://github.com/acme/mobile/pull/42?tab=checks#top': {
+    platform: 'github',
+    host: 'github.com',
+    repositoryPath: 'acme/mobile',
+    number: 42,
+    canonicalUrl: 'https://github.com/acme/mobile/pull/42',
+  },
+  'https://github.com/acme/app/pull/42': {
+    platform: 'github',
+    host: 'github.com',
+    repositoryPath: 'acme/app',
+    number: 42,
+    canonicalUrl: 'https://github.com/acme/app/pull/42',
+  },
+  'https://gitlab.example.test/acme/app/-/merge_requests/42': {
+    platform: 'gitlab',
+    host: 'gitlab.example.test',
+    repositoryPath: 'acme/app',
+    number: 42,
+    canonicalUrl: 'https://gitlab.example.test/acme/app/-/merge_requests/42',
+  },
+  'https://gitlab.example.test/group/sub/project/-/merge_requests/17?view=parallel': {
+    platform: 'gitlab',
+    host: 'gitlab.example.test',
+    repositoryPath: 'group/sub/project',
+    number: 17,
+    canonicalUrl: 'https://gitlab.example.test/group/sub/project/-/merge_requests/17',
+  },
+  'https://gitlab.com/acme/mobile/-/merge_requests/42': {
+    platform: 'gitlab',
+    host: 'gitlab.com',
+    repositoryPath: 'acme/mobile',
+    number: 42,
+    canonicalUrl: 'https://gitlab.com/acme/mobile/-/merge_requests/42',
+  },
+  'https://gitee.com/acme/mobile/pulls/42': {
+    platform: 'gitee',
+    host: 'gitee.com',
+    repositoryPath: 'acme/mobile',
+    number: 42,
+    canonicalUrl: 'https://gitee.com/acme/mobile/pulls/42',
+  },
+  'https://gitee.com/acme/mobile/pulls/42?tab=files#top': {
+    platform: 'gitee',
+    host: 'gitee.com',
+    repositoryPath: 'acme/mobile',
+    number: 42,
+    canonicalUrl: 'https://gitee.com/acme/mobile/pulls/42',
+  },
+}
+
+function refFromUrl(url: string): ResolvedPullRequestUrl {
+  const ref = REFS[url]
+  if (!ref) throw new Error(`No pull request ref fixture for ${url}`)
+  return ref
+}
 
 const success: PullRequestCommandResult = {
   succeeded: true,
@@ -58,7 +125,7 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://github.com/acme/mobile/pull/42')
+    const resolved = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       title: 'Adapter view',
       state: 'open',
@@ -101,7 +168,7 @@ describe('pull request adapter registry', () => {
           : { ...success, stdout: JSON.stringify({ behind_by: 0 }) },
     })
 
-    const resolved = registry.resolve('https://github.com/acme/mobile/pull/42')
+    const resolved = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
     await expect(resolved?.adapter.view(resolved.ref)).rejects.toMatchObject({
       reason: 'invalid_output',
     })
@@ -148,7 +215,7 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://github.com/acme/mobile/pull/42')
+    const resolved = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       changeSummary: {
         status: 'available',
@@ -191,7 +258,7 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://github.com/acme/mobile/pull/42')
+    const resolved = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       title: 'GitHub core survives',
       mergeState: 'mergeable',
@@ -227,7 +294,7 @@ describe('pull request adapter registry', () => {
           : { ...success, stdout: JSON.stringify({ behind_by: 0 }) },
     })
 
-    const resolved = registry.resolve('https://github.com/acme/mobile/pull/42')
+    const resolved = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
     await expect(resolved?.adapter.view(resolved.ref)).rejects.toMatchObject({
       reason: 'invalid_output',
       message: expect.stringContaining('FUTURE_STATUS'),
@@ -268,7 +335,7 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://github.com/acme/mobile/pull/42')
+    const resolved = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       mergeable: false,
       mergeState: 'blocked',
@@ -309,14 +376,14 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://github.com/acme/mobile/pull/42')
+    const resolved = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       mergeable: false,
       mergeState: 'conflict',
     })
   })
 
-  it('re-resolves the explicit URL and executes the GitHub canonical URL with fixed merge argv', async () => {
+  it('executes the provided GitHub canonical ref with fixed merge argv', async () => {
     const calls: Array<{ binary: string; args: string[] }> = []
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: (tool) => (tool === 'gh' ? 'gh' : null),
@@ -326,7 +393,9 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://github.com/acme/mobile/pull/42?tab=checks#top')
+    const resolved = registry.resolve(
+      refFromUrl('https://github.com/acme/mobile/pull/42?tab=checks#top'),
+    )
     expect(resolved?.ref.canonicalUrl).toBe('https://github.com/acme/mobile/pull/42')
 
     await expect(resolved?.adapter.merge(resolved.ref)).resolves.toEqual(success)
@@ -353,7 +422,7 @@ describe('pull request adapter registry', () => {
     })
 
     const resolved = registry.resolve(
-      'https://gitlab.example.test/group/sub/project/-/merge_requests/17?view=parallel',
+      refFromUrl('https://gitlab.example.test/group/sub/project/-/merge_requests/17?view=parallel'),
     )
     await resolved?.adapter.merge(resolved.ref)
 
@@ -393,7 +462,9 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
+    const resolved = registry.resolve(
+      refFromUrl('https://gitlab.example.test/acme/app/-/merge_requests/42'),
+    )
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       mergeable: false,
       mergeState: 'blocked',
@@ -469,7 +540,9 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
+    const resolved = registry.resolve(
+      refFromUrl('https://gitlab.example.test/acme/app/-/merge_requests/42'),
+    )
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       mergeConditions: expect.arrayContaining([
         { level: 'success', text: 'CI required child：已通过', url: 'https://ci/51522' },
@@ -509,7 +582,9 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
+    const resolved = registry.resolve(
+      refFromUrl('https://gitlab.example.test/acme/app/-/merge_requests/42'),
+    )
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       mergeable: false,
       mergeState: 'unknown',
@@ -570,7 +645,9 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
+    const resolved = registry.resolve(
+      refFromUrl('https://gitlab.example.test/acme/app/-/merge_requests/42'),
+    )
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       changeSummary: {
         status: 'available',
@@ -613,7 +690,9 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
+    const resolved = registry.resolve(
+      refFromUrl('https://gitlab.example.test/acme/app/-/merge_requests/42'),
+    )
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       title: 'GitLab core survives',
       mergeState: 'mergeable',
@@ -668,7 +747,9 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://gitlab.example.test/acme/app/-/merge_requests/42')
+    const resolved = registry.resolve(
+      refFromUrl('https://gitlab.example.test/acme/app/-/merge_requests/42'),
+    )
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       changeSummary: {
         status: 'available',
@@ -713,7 +794,7 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://github.com/acme/app/pull/42')
+    const resolved = registry.resolve(refFromUrl('https://github.com/acme/app/pull/42'))
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       state: 'merged',
       mergeable: false,
@@ -754,7 +835,7 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    const resolved = registry.resolve(refFromUrl('https://gitee.com/acme/mobile/pulls/42'))
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toEqual({
       title: 'Gitee adapter',
       state: 'open',
@@ -828,7 +909,7 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    const resolved = registry.resolve(refFromUrl('https://gitee.com/acme/mobile/pulls/42'))
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       mergeable: false,
       mergeState: 'conflict',
@@ -862,7 +943,7 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    const resolved = registry.resolve(refFromUrl('https://gitee.com/acme/mobile/pulls/42'))
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       mergeable: false,
       mergeState: 'blocked',
@@ -892,7 +973,7 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    const resolved = registry.resolve(refFromUrl('https://gitee.com/acme/mobile/pulls/42'))
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       title: 'Incomplete Gitee comparison',
       changeSummary: {
@@ -930,7 +1011,7 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    const resolved = registry.resolve(refFromUrl('https://gitee.com/acme/mobile/pulls/42'))
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       title: 'Gitee core survives',
       mergeState: 'mergeable',
@@ -955,7 +1036,7 @@ describe('pull request adapter registry', () => {
         }),
     })
 
-    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    const resolved = registry.resolve(refFromUrl('https://gitee.com/acme/mobile/pulls/42'))
     await expect(resolved?.adapter.view(resolved.ref)).rejects.toMatchObject({
       message: '平台返回缺少或包含无效字段：Gitee updated_at（原始值：undefined）',
       reason: 'invalid_output',
@@ -974,7 +1055,9 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42?tab=files#top')
+    const resolved = registry.resolve(
+      refFromUrl('https://gitee.com/acme/mobile/pulls/42?tab=files#top'),
+    )
     await expect(resolved?.adapter.merge(resolved.ref)).resolves.toMatchObject({ succeeded: true })
     expect(calls).toEqual([
       {
@@ -1028,7 +1111,7 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    const resolved = registry.resolve(refFromUrl('https://gitee.com/acme/mobile/pulls/42'))
     await expect(resolved?.adapter.merge(resolved.ref)).resolves.toMatchObject({ succeeded: true })
     expect(calls).toEqual(['gitee.manage_pull_review', 'gitee.update_pull', 'gitee.merge_pull'])
     expect(calls.filter((tool) => tool === 'gitee.merge_pull')).toHaveLength(1)
@@ -1046,17 +1129,19 @@ describe('pull request adapter registry', () => {
       },
     })
 
-    const github = registry.resolve('https://github.com/acme/mobile/pull/42')
+    const github = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
     await expect(github?.adapter.status(github.ref)).resolves.toEqual({
       state: 'open',
       base: { label: 'main' },
     })
-    const gitlab = registry.resolve('https://gitlab.com/acme/mobile/-/merge_requests/42')
+    const gitlab = registry.resolve(
+      refFromUrl('https://gitlab.com/acme/mobile/-/merge_requests/42'),
+    )
     await expect(gitlab?.adapter.status(gitlab.ref)).resolves.toEqual({
       state: 'open',
       base: { label: 'main' },
     })
-    const gitee = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    const gitee = registry.resolve(refFromUrl('https://gitee.com/acme/mobile/pulls/42'))
     await expect(gitee?.adapter.status(gitee.ref)).resolves.toEqual({
       state: 'open',
       base: { label: 'main' },
@@ -1100,7 +1185,7 @@ describe('pull request adapter registry', () => {
         }),
     })
 
-    const resolved = registry.resolve('https://gitee.com/acme/mobile/pulls/42')
+    const resolved = registry.resolve(refFromUrl('https://gitee.com/acme/mobile/pulls/42'))
     await expect(resolved?.adapter.merge(resolved.ref)).resolves.toMatchObject({
       succeeded: false,
       exit_code: 0,

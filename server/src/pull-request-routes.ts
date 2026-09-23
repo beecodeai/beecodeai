@@ -6,11 +6,14 @@ import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
 import { computers, pullRequests, repos, sessions, taskEvents, tasks, users } from './db/schema.js'
 import {
+  createdPullRequest,
   mergeResult,
+  pullRequestList,
   pullRequestSnapshot,
   pullRequestStatus,
   type Ref,
-  resolveUrl,
+  repoIdentity,
+  resolvePullRequestUrl,
 } from './pull-request-contract.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
@@ -32,6 +35,7 @@ type ExecutionComputer = {
 type OperationTarget = {
   task: typeof tasks.$inferSelect
   repoId: number
+  repoGitUrl: string | null
   computerId: number
   sessionId?: number
   executionComputer: ExecutionComputer
@@ -42,6 +46,7 @@ async function taskContext(ctx: Parameters<RpcHandler>[0], taskId: number) {
     .select({
       task: tasks,
       repoId: repos.id,
+      repoGitUrl: repos.gitUrl,
       repoDeletedAt: repos.deletedAt,
     })
     .from(tasks)
@@ -53,7 +58,7 @@ async function taskContext(ctx: Parameters<RpcHandler>[0], taskId: number) {
       objectId: String(taskId),
     })
   if (row.repoDeletedAt !== null) throw new RpcError('RepoDeleted', 'Repository is deleted')
-  return { task: row.task, repoId: row.repoId }
+  return { task: row.task, repoId: row.repoId, repoGitUrl: row.repoGitUrl }
 }
 
 async function callerTarget(
@@ -94,6 +99,7 @@ async function callerTarget(
   return {
     task: current.task,
     repoId: current.repoId,
+    repoGitUrl: current.repoGitUrl,
     computerId: row.computerId,
     sessionId: ctx.agentPrincipal.sessionId,
     executionComputer: {
@@ -170,6 +176,7 @@ async function humanTarget(
     return {
       task: current.task,
       repoId: current.repoId,
+      repoGitUrl: current.repoGitUrl,
       computerId: computer.id,
       executionComputer: {
         computerId: computer.id,
@@ -212,6 +219,7 @@ async function humanTarget(
       return {
         task: current.task,
         repoId: current.repoId,
+        repoGitUrl: current.repoGitUrl,
         computerId: session.computerId,
         sessionId: session.sessionId,
         executionComputer: {
@@ -236,6 +244,7 @@ async function humanTarget(
     return {
       task: current.task,
       repoId: current.repoId,
+      repoGitUrl: current.repoGitUrl,
       computerId: selected.id,
       executionComputer: {
         computerId: selected.id,
@@ -429,6 +438,26 @@ async function mayMerge(
     )
 }
 
+function requirePullRequestUrl(raw: string): Ref {
+  const ref = resolvePullRequestUrl(raw)
+  if (!ref) throw new RpcError('InvalidParams', 'Unsupported pull request URL')
+  return ref
+}
+
+/** Host always comes from the task repository; --repo only overrides its path. */
+function listTarget(
+  override: string | undefined,
+  gitUrl: string | null,
+): { host: string; path: string } {
+  const identity = gitUrl ? repoIdentity(gitUrl) : null
+  if (!identity) throw new RpcError('InvalidParams', '该代码库不是 Git 仓库，无法查询 PR')
+  if (override === undefined) return { host: identity.host, path: identity.path }
+  const path = override.replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '')
+  if (!/^[^/\s]+\/[^/\s]+(?:\/[^/\s]+)*$/.test(path))
+    throw new RpcError('InvalidParams', '--repo 必须是 owner/repo 形式')
+  return { host: identity.host, path }
+}
+
 const view: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z
@@ -440,7 +469,7 @@ const view: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
-  const ref = resolveUrl(p.url)
+  const ref = requirePullRequestUrl(p.url)
   const current = await operationTarget(ctx, p.taskId, p.computerId)
   const result = await daemonCall(
     ctx,
@@ -448,11 +477,117 @@ const view: RpcHandler = async (ctx, raw) => {
     'pullRequest/view',
     {
       ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
-      url: ref.canonicalUrl,
+      ref,
     },
     pullRequestSnapshot,
   )
   return { ...(await upsert(ctx, ref, result)), executionComputer: current.executionComputer }
+}
+
+const create: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z
+      .object({
+        title: z.string().trim().min(1).max(2_000),
+        body: z.string().max(200_000).optional(),
+        base: z.string().trim().min(1).max(300).optional(),
+        head: z.string().trim().min(1).max(300).optional(),
+        draft: z.boolean(),
+      })
+      .strict(),
+    raw,
+  )
+  if (!ctx.agentPrincipal)
+    throw new RpcError('AuthenticationRequired', 'Agent authentication is required')
+  const current = await operationTarget(ctx, ctx.agentPrincipal.taskId)
+  const created = await daemonCall(
+    ctx,
+    current,
+    'pullRequest/create',
+    {
+      ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
+      title: p.title,
+      ...(p.body === undefined ? {} : { body: p.body }),
+      ...(p.base === undefined ? {} : { base: p.base }),
+      ...(p.head === undefined ? {} : { head: p.head }),
+      draft: p.draft,
+    },
+    createdPullRequest,
+  )
+  const ref = requirePullRequestUrl(created.canonicalUrl)
+  let snapshot: ReturnType<typeof snapshotDto> | null = null
+  try {
+    const result = await daemonCall(
+      ctx,
+      current,
+      'pullRequest/view',
+      {
+        ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
+        ref,
+      },
+      pullRequestSnapshot,
+    )
+    snapshot = await upsert(ctx, ref, result)
+  } catch {
+    // The PR exists; only its snapshot could not be refreshed. Keep the link.
+    snapshot = null
+  }
+  return { canonicalUrl: ref.canonicalUrl, snapshot }
+}
+
+const list: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z
+      .object({
+        repo: z.string().trim().min(1).max(300).optional(),
+        state: z.enum(['open', 'closed', 'merged', 'all']).default('open'),
+        author: z.string().trim().min(1).max(300).optional(),
+        base: z.string().trim().min(1).max(300).optional(),
+        labels: z.array(z.string().trim().min(1).max(300)).max(50).optional(),
+        createdAfter: z.string().trim().min(1).max(100).optional(),
+        createdBefore: z.string().trim().min(1).max(100).optional(),
+        updatedAfter: z.string().trim().min(1).max(100).optional(),
+        updatedBefore: z.string().trim().min(1).max(100).optional(),
+        limit: z.number().int().min(1).max(100).default(30),
+      })
+      .strict(),
+    raw,
+  )
+  if (!ctx.agentPrincipal)
+    throw new RpcError('AuthenticationRequired', 'Agent authentication is required')
+  const current = await operationTarget(ctx, ctx.agentPrincipal.taskId)
+  if (current.sessionId === undefined)
+    throw new RpcError('AuthenticationRequired', 'Agent authentication is required')
+  const target = listTarget(p.repo, current.repoGitUrl)
+  const result = await daemonCall(
+    ctx,
+    current,
+    'pullRequest/list',
+    {
+      sessionId: current.sessionId,
+      host: target.host,
+      repositoryPath: target.path,
+      state: p.state,
+      ...(p.author === undefined ? {} : { author: p.author }),
+      ...(p.base === undefined ? {} : { base: p.base }),
+      ...(p.labels === undefined ? {} : { labels: p.labels }),
+      ...(p.createdAfter === undefined ? {} : { createdAfter: p.createdAfter }),
+      ...(p.createdBefore === undefined ? {} : { createdBefore: p.createdBefore }),
+      ...(p.updatedAfter === undefined ? {} : { updatedAfter: p.updatedAfter }),
+      ...(p.updatedBefore === undefined ? {} : { updatedBefore: p.updatedBefore }),
+      limit: p.limit,
+    },
+    pullRequestList,
+  )
+  const items = result.items.map((item) => {
+    const ref = resolvePullRequestUrl(item.canonicalUrl)
+    if (!ref)
+      throw new RpcError('InvalidDaemonResponse', 'Daemon returned an invalid pull request URL', {
+        canonicalUrl: item.canonicalUrl,
+      })
+    return { ...item, canonicalUrl: ref.canonicalUrl }
+  })
+  return { items, hasMore: result.hasMore, executionComputer: current.executionComputer }
 }
 
 const resolveLinks: RpcHandler = async (ctx, raw) => {
@@ -472,7 +607,7 @@ const merge: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
-  const ref = resolveUrl(p.url)
+  const ref = requirePullRequestUrl(p.url)
   const current = await operationTarget(ctx, p.taskId, p.computerId)
   const status = await daemonCall(
     ctx,
@@ -480,7 +615,7 @@ const merge: RpcHandler = async (ctx, raw) => {
     'pullRequest/status',
     {
       ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
-      url: ref.canonicalUrl,
+      ref,
     },
     pullRequestStatus,
   )
@@ -492,7 +627,7 @@ const merge: RpcHandler = async (ctx, raw) => {
       'pullRequest/view',
       {
         ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
-        url: ref.canonicalUrl,
+        ref,
       },
       pullRequestSnapshot,
     )
@@ -513,7 +648,7 @@ const merge: RpcHandler = async (ctx, raw) => {
     'pullRequest/merge',
     {
       ...(current.sessionId === undefined ? {} : { sessionId: current.sessionId }),
-      url: ref.canonicalUrl,
+      ref,
     },
     mergeResult,
   )
@@ -608,6 +743,8 @@ const listComputers: RpcHandler = async (ctx, raw) => {
 export function registerPullRequestRoutes(register: Register) {
   register('pullRequest/resolveLinks', resolveLinks)
   register('pullRequest/view', view)
+  register('pullRequest/list', list)
+  register('pullRequest/create', create)
   register('pullRequest/merge', merge)
   register('pullRequest/listComputers', listComputers)
 }
