@@ -596,6 +596,16 @@ pub fn powershell_quote(value: &str) -> String {
     format!("'{}'", value.replace('\'', "''"))
 }
 
+/// 生成读取已注册 Scheduled Task 定义的 PowerShell；字段口径与 TS
+/// `generateWindowsTaskDefinitionScript` 一致。
+/// TimeSpan 用 XmlConvert 解析 ISO 8601——PS 5.1 的 `[TimeSpan]'PT0S'` 会抛错。
+pub fn export_task_definition_script(task_name: &str) -> String {
+    format!(
+        "$ErrorActionPreference = 'Stop'\n$task = Get-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue\nif ($null -eq $task) {{ Write-Output 'null' }} else {{ $action = @($task.Actions)[0]; $trigger = @($task.Triggers)[0]; $settings = $task.Settings; $principal = $task.Principal; [ordered]@{{ taskName = [string]$task.TaskName; hostExecutablePath = [string]$action.Execute; arguments = [string]$action.Arguments; workingDirectory = [string]$action.WorkingDirectory; runLevel = [string]$principal.RunLevel; logonType = [string]$principal.LogonType; triggerAtLogon = [bool]($trigger.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger'); startWhenAvailable = [bool]$settings.StartWhenAvailable; allowStartIfOnBatteries = -not [bool]$settings.DisallowStartIfOnBatteries; dontStopIfGoingOnBatteries = -not [bool]$settings.StopIfGoingOnBatteries; executionTimeLimitZero = ([System.Xml.XmlConvert]::ToTimeSpan([string]$settings.ExecutionTimeLimit) -eq [TimeSpan]::Zero); restartCount = [int]$settings.RestartCount; restartIntervalMinutes = [int][System.Xml.XmlConvert]::ToTimeSpan([string]$settings.RestartInterval).TotalMinutes; description = [string]$task.Description; userId = [string]$principal.UserId; triggerUserId = [string]$trigger.UserId }} | ConvertTo-Json -Compress }}",
+        name = powershell_quote(task_name)
+    )
+}
+
 /// 生成 powershell.exe -EncodedCommand 需要的 base64(UTF-16LE) 载荷。
 pub fn encode_powershell_command(script: &str) -> String {
     let bytes: Vec<u8> = script
