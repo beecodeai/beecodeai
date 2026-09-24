@@ -46,6 +46,13 @@ export const REQUEST_PARSE_LIMIT_BYTES = 64 * 1024
 /** 兜底总超时：覆盖响应头+响应流，固定 1h；远大于任何 SDK 超时，只是防挂死的安全网。 */
 export const FALLBACK_TIMEOUT_MS = 60 * 60 * 1000
 
+/**
+ * 「无响应中断」阈值：客户端断开、且从请求开始到断开都没拿到任何响应头时，
+ * 只有等待已达该时长才判为上游无响应（timeout/no_response），否则视为用户主动取消。
+ * 固定常量，不随部署变。
+ */
+export const NO_RESPONSE_TIMEOUT_MS = 120_000
+
 const HOP_BY_HOP_HEADERS = new Set([
   'connection',
   'keep-alive',
@@ -189,6 +196,8 @@ export interface LocalModelGatewayOptions {
   host?: string
   /** 测试可注入的兜底总超时；默认 1h。 */
   fallbackTimeoutMs?: number
+  /** 测试可注入的「无响应中断」阈值；默认 120s。 */
+  noResponseTimeoutMs?: number
 }
 
 export class LocalModelGateway {
@@ -198,6 +207,7 @@ export class LocalModelGateway {
   private readonly timezone: string
   private readonly host: string
   private readonly fallbackTimeoutMs: number
+  private readonly noResponseTimeoutMs: number
   private readonly descriptors = new Map<string, LocalModelGatewayDescriptor>()
   private server: Bun.Server<unknown> | null = null
   private startPromise: Promise<{ port: number }> | null = null
@@ -211,6 +221,7 @@ export class LocalModelGateway {
     this.timezone = options.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
     this.host = options.host ?? '127.0.0.1'
     this.fallbackTimeoutMs = options.fallbackTimeoutMs ?? FALLBACK_TIMEOUT_MS
+    this.noResponseTimeoutMs = options.noResponseTimeoutMs ?? NO_RESPONSE_TIMEOUT_MS
   }
 
   start(): Promise<{ port: number }> {
@@ -353,11 +364,17 @@ export class LocalModelGateway {
       } as RequestInit)
     } catch (error) {
       clearTimeout(timeout)
+      // 未拿到响应头：区分「网关兜底超时」「客户端等待过久后放弃（上游无响应）」
+      // 「客户端主动取消」与「真实建连/请求失败」。
+      const clientAborted = request.signal.aborted
+      const noResponse = clientAborted && nowFn() - startedAt >= this.noResponseTimeoutMs
       const outcome: PerformanceOutcome = timedOut
         ? 'timeout'
-        : request.signal.aborted
-          ? 'cancelled'
-          : 'networkError'
+        : noResponse
+          ? 'timeout'
+          : clientAborted
+            ? 'cancelled'
+            : 'networkError'
       const requestMeta = parseRequestMeta(concatBytes(captured))
       this.commit({
         descriptor,
@@ -370,9 +387,13 @@ export class LocalModelGateway {
         httpStatus: null,
         errorClass: timedOut
           ? 'gateway_timeout'
-          : error instanceof Error
-            ? error.name
-            : 'fetch_error',
+          : noResponse
+            ? 'no_response'
+            : clientAborted
+              ? null
+              : error instanceof Error
+                ? error.name
+                : 'fetch_error',
         observer: null,
         responseBytes: 0,
         requestHeaderBytes,
@@ -405,9 +426,12 @@ export class LocalModelGateway {
     let responseBytes = 0
     let firstBodyByteMs: number | null = null
     let finalized = false
+    // 非客户端原因导致的读流异常；客户端断开由 request.signal / cancel 单独判定。
     let streamError: Error | null = null
+    let sawEof = false
+    let clientCancelled = false
 
-    const finalize = async (termination: PerformanceOutcome) => {
+    const finalize = async () => {
       if (finalized) return
       finalized = true
       clearTimeout(timeout)
@@ -432,15 +456,42 @@ export class LocalModelGateway {
         'text/event-stream',
       )
       const isStream = parsedStream ?? (responseIsEventStream ? true : null)
-      const recordOutcome: PerformanceOutcome = timedOut
-        ? 'timeout'
-        : streamError !== null
-          ? termination === 'cancelled'
-            ? 'cancelled'
-            : 'networkError'
-          : performance.errorClass !== null
-            ? 'streamError'
-            : termination
+      // 判定顺序见提案 §2.3.2：客户端断开优先于读流异常，用 terminalSeen 区分
+      // 「读完终止事件的正常断开（completed）」与「中途放弃（cancelled）」。
+      const clientAborted = request.signal.aborted || clientCancelled
+      let recordOutcome: PerformanceOutcome
+      let recordErrorClass: string | null
+      if (timedOut) {
+        recordOutcome = 'timeout'
+        recordErrorClass = 'gateway_timeout'
+      } else if (performance.errorClass !== null) {
+        recordOutcome = 'streamError'
+        recordErrorClass = performance.errorClass
+      } else if (clientAborted) {
+        if (upstream.status >= 400) {
+          recordOutcome = 'httpError'
+          recordErrorClass = null
+        } else if (performance.terminalSeen) {
+          recordOutcome = 'completed'
+          recordErrorClass = null
+        } else {
+          recordOutcome = 'cancelled'
+          recordErrorClass = null
+        }
+      } else if (streamError !== null) {
+        recordOutcome = 'networkError'
+        recordErrorClass = streamError.name
+      } else if (sawEof && responseIsEventStream && !performance.terminalSeen) {
+        // SSE 干净 EOF 但没有任何终止事件：上游提前断开，DSH 会判 STREAM_CLOSED 并重试。
+        recordOutcome = 'streamError'
+        recordErrorClass = 'stream_closed'
+      } else if (upstream.status >= 400) {
+        recordOutcome = 'httpError'
+        recordErrorClass = null
+      } else {
+        recordOutcome = 'completed'
+        recordErrorClass = null
+      }
       this.commit({
         descriptor,
         startedAt,
@@ -451,7 +502,7 @@ export class LocalModelGateway {
         requestPath: sanitizeRequestPath(parsed.restPath),
         outcome: recordOutcome,
         httpStatus: upstream.status,
-        errorClass: timedOut ? 'gateway_timeout' : (streamError?.name ?? performance.errorClass),
+        errorClass: recordErrorClass,
         observer: performance,
         responseBytes,
         responseHeaderBytes: headerByteLength(upstream.headers),
@@ -468,7 +519,7 @@ export class LocalModelGateway {
 
     const body = upstream.body
     if (!body) {
-      await finalize(upstream.status >= 400 ? 'httpError' : 'completed')
+      await finalize()
       return new Response(null, {
         status: upstream.status,
         headers: buildResponseHeaders(upstream.headers),
@@ -481,8 +532,9 @@ export class LocalModelGateway {
         try {
           const next = await reader.read()
           if (next.done) {
+            sawEof = true
             outController.close()
-            await finalize(upstream.status >= 400 ? 'httpError' : 'completed')
+            await finalize()
             return
           }
           const value = next.value
@@ -494,14 +546,15 @@ export class LocalModelGateway {
         } catch (error) {
           streamError = error instanceof Error ? error : new Error(String(error))
           outController.error(error)
-          await finalize('networkError')
+          await finalize()
         }
       },
       async cancel(reason) {
+        clientCancelled = true
         try {
           await reader.cancel(reason)
         } finally {
-          await finalize('cancelled')
+          await finalize()
         }
       },
     })
