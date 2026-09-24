@@ -298,8 +298,21 @@ export class StreamObserver {
       if (response) this.applyUsage(asRecord(response.usage))
       return
     }
-    if (type === 'response.failed' || type === 'response.incomplete') {
+    if (type === 'response.failed') {
       this.performance.terminalSeen = true
+      if (this.performance.errorClass === null) {
+        const error = asRecord(response?.error)
+        this.performance.errorClass =
+          asString(error?.code) ?? asString(error?.type) ?? 'response_failed'
+      }
+      return
+    }
+    if (type === 'response.incomplete') {
+      this.performance.terminalSeen = true
+      if (this.performance.errorClass === null) {
+        const details = asRecord(response?.incomplete_details)
+        this.performance.errorClass = asString(details?.reason) ?? 'response_incomplete'
+      }
       return
     }
     if (

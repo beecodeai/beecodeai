@@ -625,4 +625,67 @@ describe('LocalModelGateway outcome classification (proposal §2.3/§2.4)', () =
       await harness.cleanup()
     }
   })
+
+  it('13. responses response.failed clean EOF => streamError', async () => {
+    const harness = await setup({
+      modelApi: 'openai.responses',
+      path: '/responses',
+      upstreamFetch: () =>
+        new Response(
+          'data: {"type":"response.failed","response":{"status":"failed","error":{"code":"server_error"}}}\n\n',
+          { status: 200, headers: SSE },
+        ),
+    })
+    try {
+      await readAll(harness.url)
+      const record = await harness.read()
+      expect(record.outcome).toBe('streamError')
+      expect(record.errorClass).toBe('server_error')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('14. responses response.failed then client aborts => streamError', async () => {
+    const gate = gated({
+      initial:
+        'data: {"type":"response.failed","response":{"error":{"type":"invalid_request"}}}\n\n',
+    })
+    const harness = await setup({
+      modelApi: 'openai.responses',
+      path: '/responses',
+      upstreamFetch: () => gate.response,
+    })
+    try {
+      await abortAfter(harness.url, (text) => text.includes('response.failed'))
+      const record = await harness.read()
+      expect(record.outcome).toBe('streamError')
+      expect(record.errorClass).toBe('invalid_request')
+      expect(record.outcome).not.toBe('completed')
+    } finally {
+      gate.close()
+      await harness.cleanup()
+    }
+  })
+
+  it('15. responses response.incomplete clean EOF => streamError', async () => {
+    const harness = await setup({
+      modelApi: 'openai.responses',
+      path: '/responses',
+      upstreamFetch: () =>
+        new Response(
+          'data: {"type":"response.incomplete","response":{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}}\n\n',
+          { status: 200, headers: SSE },
+        ),
+    })
+    try {
+      await readAll(harness.url)
+      const record = await harness.read()
+      expect(record.outcome).toBe('streamError')
+      expect(record.errorClass).toBe('max_output_tokens')
+      expect(record.outcome).not.toBe('completed')
+    } finally {
+      await harness.cleanup()
+    }
+  })
 })
