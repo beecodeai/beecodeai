@@ -1,7 +1,9 @@
 import { AlertCircle, Loader2 } from 'lucide-react'
 import { type FC, useEffect, useRef } from 'react'
+import { NoComputersState } from '@/components/no-computers-state'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
+import { useMyComputers } from '@/hooks/use-my-computers'
 import { useUsageStore } from '@/services/usage-store'
 import { DailyTrend } from './components/DailyTrend'
 import { ModelUsage } from './components/ModelUsage'
@@ -26,12 +28,22 @@ export const UsagePage: FC = () => {
   const error = useUsageStore((state) => state.error)
   const computerId = useUsageStore((state) => state.computerId)
   const refresh = useUsageStore((state) => state.refresh)
+  const selectComputer = useUsageStore((state) => state.selectComputer)
+  const myComputers = useMyComputers()
   const ccusageStatus = useUsageStore((state) => state.ccusageStatus)
   const ccusageLoading = useUsageStore((state) => state.ccusageLoading)
   const ccusageError = useUsageStore((state) => state.ccusageError)
   const refreshCcusage = useUsageStore((state) => state.refreshCcusage)
   const installCcusage = useUsageStore((state) => state.installCcusage)
   const wasInstalling = useRef(false)
+  const noMyComputers =
+    myComputers.loaded && !myComputers.error && myComputers.computers.length === 0
+
+  // 进入页面默认选中我的电脑（最近活跃优先）；个人视角下看不到同事的电脑。
+  useEffect(() => {
+    if (computerId !== 0 || !myComputers.loaded) return
+    if (myComputers.defaultComputer) selectComputer(myComputers.defaultComputer.id)
+  }, [computerId, myComputers.loaded, myComputers.defaultComputer, selectComputer])
 
   useEffect(() => {
     if (computerId) void refreshCcusage()
@@ -76,14 +88,15 @@ export const UsagePage: FC = () => {
               <FirstLoadSkeleton />
             )}
 
-          {computerId === 0 && (
-            <div className="rounded-2xl bg-background px-6 py-10 text-center shadow-sm">
-              <p className="text-sm font-medium text-foreground">先选择一台电脑</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                选择后会自动读取这台电脑的 Runtime 用量
-              </p>
+          {myComputers.error && (
+            <div className="rounded-2xl border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
+              加载电脑列表失败：{myComputers.error}
             </div>
           )}
+
+          {noMyComputers && <NoComputersState />}
+
+          {!myComputers.error && !noMyComputers && computerId === 0 && <FirstLoadSkeleton />}
 
           {error && (
             <div className="flex items-start gap-2 rounded-2xl border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">

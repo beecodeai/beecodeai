@@ -36,6 +36,8 @@ export interface AgentConfig {
 
 interface AgentState {
   agents: AgentConfig[]
+  /** 是否已至少取回一次列表（成功或失败）；用于区分「未加载」与「确实没有 Agent」。 */
+  loaded: boolean
   loading: boolean
   error: string | null
 }
@@ -109,6 +111,7 @@ export function fromApi(api: AgentResponse): AgentConfig {
 
 export const useAgentStore = create<AgentStore>()((set, get) => ({
   agents: [],
+  loaded: false,
   loading: false,
   error: null,
 
@@ -122,11 +125,12 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
     try {
       const list = await client.agent.list()
       if (options?.shouldCommit?.() !== false)
-        set({ agents: list.map((api) => fromApi(api)), loading: false })
+        set({ agents: list.map((api) => fromApi(api)), loading: false, loaded: true })
     } catch (e) {
       if (options?.shouldCommit?.() !== false)
         set({
           loading: false,
+          loaded: true,
           error: e instanceof SdkError ? e.message : '加载 Agent 列表失败',
         })
       if (options?.throwOnError) throw e

@@ -16,18 +16,23 @@ const mocks = vi.hoisted(() => ({
     computers: Array<{
       id: string
       displayName: string
+      ownerUserId: number | null
+      lastSeenAt: number | null
       deletedAt: number | null
       createdAt: number
       updatedAt: number
     }>
     healthByComputerId: Record<string, unknown>
+    loaded: boolean
+    loading: boolean
+    error: string | null
   },
   statusCallback: null as
     | ((status: 'connected' | 'connecting' | 'reconnecting' | 'disconnected') => void)
     | null,
 }))
 vi.mock('@/app/app-controller', () => ({
-  useAppRuntime: () => ({ switchServer: mocks.switchServer }),
+  useAppRuntime: () => ({ switchServer: mocks.switchServer, user: { id: 1 } }),
 }))
 
 vi.mock('@/services/agent-client', () => ({
@@ -79,7 +84,15 @@ beforeEach(() => {
   mocks.refreshComputerHealthList.mockResolvedValue(undefined)
   mocks.computerState = {
     computers: [
-      { id: 'computer-1', displayName: 'Workstation', deletedAt: null, createdAt: 1, updatedAt: 1 },
+      {
+        id: 'computer-1',
+        displayName: 'Workstation',
+        ownerUserId: 1,
+        lastSeenAt: 1,
+        deletedAt: null,
+        createdAt: 1,
+        updatedAt: 1,
+      },
     ],
     healthByComputerId: {
       'computer-1': {
@@ -91,9 +104,12 @@ beforeEach(() => {
         loading: false,
       },
     },
+    loaded: true,
+    loading: false,
+    error: null,
   }
   mocks.statusCallback = null
-  useAgentStore.setState({ agents: [], loading: false, error: null })
+  useAgentStore.setState({ agents: [], loaded: true, loading: false, error: null })
   useRepoStore.setState({ repos: [], loading: false, error: null })
   useTaskStore.setState({
     tasks: {},
@@ -290,8 +306,24 @@ describe('Home pages consume App-owned global data', () => {
   it('opens the unified Computers list when multiple Computers share the highest alert', () => {
     mocks.computerState = {
       computers: [
-        { id: 'computer-1', displayName: 'One', deletedAt: null, createdAt: 1, updatedAt: 1 },
-        { id: 'computer-2', displayName: 'Two', deletedAt: null, createdAt: 1, updatedAt: 1 },
+        {
+          id: 'computer-1',
+          displayName: 'One',
+          ownerUserId: 1,
+          lastSeenAt: 1,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 'computer-2',
+          displayName: 'Two',
+          ownerUserId: 1,
+          lastSeenAt: 1,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
       ],
       healthByComputerId: {
         'computer-1': {
@@ -311,6 +343,9 @@ describe('Home pages consume App-owned global data', () => {
           loading: false,
         },
       },
+      loaded: true,
+      loading: false,
+      error: null,
     }
     render(
       <MemoryRouter initialEntries={['/home']}>
@@ -323,5 +358,143 @@ describe('Home pages consume App-owned global data', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '上次状态：2 台电脑严重' }))
     expect(screen.getByText('Computers list')).toBeInTheDocument()
+  })
+
+  it('keeps another owner’s alert out of my home badge', () => {
+    mocks.computerState = {
+      computers: [
+        {
+          id: 'mine',
+          displayName: 'Mine',
+          ownerUserId: 1,
+          lastSeenAt: 1,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 'theirs',
+          displayName: 'Theirs',
+          ownerUserId: 2,
+          lastSeenAt: 2,
+          deletedAt: null,
+          createdAt: 2,
+          updatedAt: 2,
+        },
+      ],
+      healthByComputerId: {
+        mine: {
+          reachability: 'online',
+          resource: {},
+          health: { level: 'ok', text: '运行正常' },
+          error: null,
+          fetchedAt: 1,
+          loading: false,
+        },
+        theirs: {
+          reachability: 'online',
+          resource: {},
+          health: { level: 'critical', text: '内存高压' },
+          error: null,
+          fetchedAt: 1,
+          loading: false,
+        },
+      },
+      loaded: true,
+      loading: false,
+      error: null,
+    }
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <Routes>
+          <Route path="/home" element={<TaskList />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.queryByRole('button', { name: '上次状态：内存高压' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '上次状态：2 台电脑严重' })).not.toBeInTheDocument()
+  })
+
+  it('still surfaces my own abnormal Computer', () => {
+    mocks.computerState = {
+      computers: [
+        {
+          id: 'mine',
+          displayName: 'Mine',
+          ownerUserId: 1,
+          lastSeenAt: 1,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      healthByComputerId: {
+        mine: {
+          reachability: 'online',
+          resource: {},
+          health: { level: 'critical', text: '内存高压' },
+          error: null,
+          fetchedAt: 1,
+          loading: false,
+        },
+      },
+      loaded: true,
+      loading: false,
+      error: null,
+    }
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <Routes>
+          <Route path="/home" element={<TaskList />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('button', { name: '上次状态：内存高压' })).toBeInTheDocument()
+  })
+
+  it('polls health only for my Computers', async () => {
+    vi.useFakeTimers()
+    mocks.computerState = {
+      computers: [
+        {
+          id: 'mine',
+          displayName: 'Mine',
+          ownerUserId: 1,
+          lastSeenAt: 1,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 'theirs',
+          displayName: 'Theirs',
+          ownerUserId: 2,
+          lastSeenAt: 2,
+          deletedAt: null,
+          createdAt: 2,
+          updatedAt: 2,
+        },
+      ],
+      healthByComputerId: {},
+      loaded: true,
+      loading: false,
+      error: null,
+    }
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <Routes>
+          <Route path="/home" element={<TaskList />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    await act(async () => {
+      mocks.statusCallback?.('connected')
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mocks.refreshComputerHealthList).toHaveBeenCalledWith(['mine'])
+    vi.useRealTimers()
   })
 })

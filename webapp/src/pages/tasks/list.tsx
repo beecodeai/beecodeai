@@ -37,6 +37,8 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from '@/components/ui/drawer'
+import { useMyComputers } from '@/hooks/use-my-computers'
+import type { Computer } from '@/lib/schemas/computers-api'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
@@ -54,16 +56,26 @@ import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
 import { aggregateComputerHealth } from './system-health'
 
 // ---------------------------------------------------------------------------
-// SetupGuide — 新用户引导（没有项目或 Agent 时显示）
+// SetupGuide — 新用户引导（个人没有项目或 Agent 时显示）
 // ---------------------------------------------------------------------------
 
-function SetupGuide() {
+interface SetupGuideProps {
+  /** 当前用户名下、未软删的电脑。引导只看个人资源，不看全局计数。 */
+  myComputers: Computer[]
+  /** 电脑与 Agent 列表是否都已加载完成；未完成不判定，避免引导闪烁。 */
+  ready: boolean
+}
+
+export function SetupGuide({ myComputers, ready }: SetupGuideProps) {
   const navigate = useNavigate()
   const repos = useRepoStore((s) => s.repos)
   const agents = useAgentStore((s) => s.agents)
 
+  if (!ready) return null
+
+  const myComputerIds = new Set(myComputers.map((computer) => computer.id))
   const hasRepos = repos.length > 0
-  const hasAgents = agents.length > 0
+  const hasAgents = agents.some((agent) => myComputerIds.has(agent.computerId))
 
   if (hasRepos && hasAgents) return null
 
@@ -117,17 +129,23 @@ export function TaskList() {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [triggeringTaskId, setTriggeringTaskId] = useState<number | null>(null)
   const [showErrorDetail, setShowErrorDetail] = useState(false)
-  const computers = useComputerStore((state) => state.computers)
+  const myComputers = useMyComputers()
+  const agentsLoaded = useAgentStore((state) => state.loaded)
   const healthByComputerId = useComputerStore((state) => state.healthByComputerId)
   const refreshComputerHealthList = useComputerStore((state) => state.refreshComputerHealthList)
+  // 告警与健康轮询都只看我的电脑：别人机器异常不打扰我。
   const activeComputerIds = useMemo(
-    () =>
-      computers.filter((computer) => computer.deletedAt === null).map((computer) => computer.id),
-    [computers],
+    () => myComputers.computers.map((computer) => computer.id),
+    [myComputers.computers],
   )
   const systemHealth = useMemo(
-    () => aggregateComputerHealth(computers, healthByComputerId, connectionStatus === 'connected'),
-    [computers, healthByComputerId, connectionStatus],
+    () =>
+      aggregateComputerHealth(
+        myComputers.computers,
+        healthByComputerId,
+        connectionStatus === 'connected',
+      ),
+    [myComputers.computers, healthByComputerId, connectionStatus],
   )
 
   const collections = useCollectionStore((s) => s.collections)
@@ -402,7 +420,10 @@ ${errorDetail || '无详细信息'}`
         // 正常状态
         <>
           {/* 新用户引导 */}
-          <SetupGuide />
+          <SetupGuide
+            myComputers={myComputers.computers}
+            ready={myComputers.loaded && agentsLoaded}
+          />
 
           {/* Task 分组列表 */}
           {canCreateTask && (

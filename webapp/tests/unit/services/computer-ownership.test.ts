@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
+import type { Computer } from '@/lib/schemas/computers-api'
 import {
+  filterMyComputers,
   getComputerLabel,
   getComputerOwnedAgentLabel,
   getKnownComputerReachability,
   groupAgentsByComputer,
+  pickDefaultComputer,
   sortAgentsByOrderAndName,
 } from '@/services/computer-ownership'
 
@@ -75,5 +78,56 @@ describe('Computer ownership labels', () => {
     expect(getKnownComputerReachability(2, computers)).toBe('deleted')
     expect(getKnownComputerReachability(99, computers)).toBe('unknown')
     expect(getKnownComputerReachability(99, computers, 'computer_deleted')).toBe('deleted')
+  })
+})
+
+function ownedComputer(id: number, overrides: Partial<Computer> = {}): Computer {
+  return {
+    id,
+    name: `Computer ${id}`,
+    reachability: 'unknown',
+    lastSeenAt: null,
+    ownerUserId: null,
+    ownerDisplayName: null,
+    deletedAt: null,
+    createdAt: 1,
+    updatedAt: 1,
+    daemonInstalledBuildId: null,
+    daemonSyncStatus: null,
+    daemonLatestBuildId: null,
+    ...overrides,
+  }
+}
+
+describe('个人电脑集合', () => {
+  it('只保留名下未软删的电脑，绝不把无主或他人机器算作「我的」', () => {
+    const list = [
+      ownedComputer(1, { ownerUserId: 7, lastSeenAt: 100 }),
+      ownedComputer(2, { ownerUserId: 7, lastSeenAt: 200 }),
+      ownedComputer(3, { ownerUserId: 8, lastSeenAt: 999 }),
+      ownedComputer(4, { ownerUserId: null, lastSeenAt: 999 }),
+      ownedComputer(5, { ownerUserId: 7, deletedAt: 5, lastSeenAt: 999 }),
+    ]
+
+    expect(filterMyComputers(list, 7).map((computer) => computer.id)).toEqual([1, 2])
+    expect(filterMyComputers(list, 8).map((computer) => computer.id)).toEqual([3])
+    // 当前用户未就绪时，不因为 ownerUserId 也是 null 而误认为无主机器属于任何人
+    expect(filterMyComputers(list, null)).toEqual([])
+  })
+
+  it('默认取最近活跃的电脑，同活跃时间取最近创建的', () => {
+    const bySeen = [
+      ownedComputer(1, { ownerUserId: 7, lastSeenAt: 100, createdAt: 9 }),
+      ownedComputer(2, { ownerUserId: 7, lastSeenAt: 300, createdAt: 1 }),
+    ]
+    expect(pickDefaultComputer(bySeen)?.id).toBe(2)
+
+    const byCreated = [
+      ownedComputer(1, { ownerUserId: 7, lastSeenAt: null, createdAt: 5 }),
+      ownedComputer(2, { ownerUserId: 7, lastSeenAt: null, createdAt: 9 }),
+    ]
+    expect(pickDefaultComputer(byCreated)?.id).toBe(2)
+
+    expect(pickDefaultComputer([])).toBeNull()
   })
 })

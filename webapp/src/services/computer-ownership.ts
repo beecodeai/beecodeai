@@ -59,6 +59,34 @@ export function groupAgentsByComputer<T extends ComputerOwnedAgent>(
     .sort((a, b) => a.label.localeCompare(b.label, 'en-US') || a.computerId - b.computerId)
 }
 
+/**
+ * 当前用户名下、未软删的电脑。
+ * userId 为空时不匹配任何电脑——包括 ownerUserId 为空的遗留机器，避免把无主机器当成「我的」。
+ */
+export function filterMyComputers(computers: Computer[], userId: number | null): Computer[] {
+  if (userId === null) return []
+  return computers.filter(
+    (computer) => computer.deletedAt === null && computer.ownerUserId === userId,
+  )
+}
+
+/** 默认选中的电脑：最近活跃优先，其次最近创建。 */
+export function pickDefaultComputer(computers: Computer[]): Computer | null {
+  let best: Computer | null = null
+  for (const computer of computers) {
+    const seen = computer.lastSeenAt ?? 0
+    const bestSeen = best?.lastSeenAt ?? 0
+    if (
+      best === null ||
+      seen > bestSeen ||
+      (seen === bestSeen && computer.createdAt > best.createdAt)
+    ) {
+      best = computer
+    }
+  }
+  return best
+}
+
 export function getKnownComputerReachability(
   computerId: number,
   computers: Computer[],
