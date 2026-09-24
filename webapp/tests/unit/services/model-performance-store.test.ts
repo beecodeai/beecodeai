@@ -211,4 +211,68 @@ describe('model performance request list', () => {
     expect(state.records.map((item) => item.id)).toEqual([1, 2])
     expect(state.recordsOffset).toBe(2)
   })
+
+  it('ignores load-more started while a refresh is in flight', async () => {
+    summary.mockResolvedValue(summaryFixture())
+    let resolveFirstPage!: (value: { items: PerformanceRecord[]; total: number }) => void
+    let recentCalls = 0
+    list.mockImplementation(async (params: ListParams) => {
+      if (params.order === 'impact') return { items: [], total: 0 }
+      recentCalls += 1
+      if (recentCalls === 1) return { items: [record(1), record(2)], total: 6 }
+      return new Promise((resolve) => {
+        resolveFirstPage = (value) => resolve(value)
+      })
+    })
+
+    useModelPerformanceStore.getState().selectComputer(9)
+    await useModelPerformanceStore.getState().refresh(1)
+
+    const refreshPromise = useModelPerformanceStore.getState().refresh(1)
+    await useModelPerformanceStore.getState().loadMore()
+    // load-more 在 refresh 在途时被守卫拦下，没有发起第二次记录请求
+    expect(recentCalls).toBe(2)
+    resolveFirstPage({ items: [record(1), record(2)], total: 6 })
+    await refreshPromise
+
+    expect(useModelPerformanceStore.getState().loading).toBe(false)
+  })
+
+  it('does not page-skip when a refresh overlaps an in-flight load-more', async () => {
+    summary.mockResolvedValue(summaryFixture())
+    let resolveOffset4!: () => void
+    let offset4Deferred = true
+    list.mockImplementation(async (params: ListParams) => {
+      if (params.order === 'impact') return { items: [], total: 0 }
+      if (params.offset === 0) return { items: [record(1), record(2)], total: 6 }
+      if (params.offset === 2) return { items: [record(3), record(4)], total: 6 }
+      if (offset4Deferred) {
+        offset4Deferred = false
+        return new Promise((resolve) => {
+          resolveOffset4 = () => resolve({ items: [record(5), record(6)], total: 6 })
+        })
+      }
+      return { items: [record(5), record(6)], total: 6 }
+    })
+
+    useModelPerformanceStore.getState().selectComputer(9)
+    await useModelPerformanceStore.getState().refresh(1)
+    await useModelPerformanceStore.getState().loadMore()
+
+    // 在途 load-more（用旧 offset=4 挂起）
+    const pendingLoadMore = useModelPerformanceStore.getState().loadMore()
+    // 同时手动刷新，先返回首页并把 offset 重置为 2
+    const refreshPromise = useModelPerformanceStore.getState().refresh(1)
+    await refreshPromise
+    resolveOffset4()
+    await pendingLoadMore
+
+    // 无跳页：后续加载应依次拿回 [3,4]、[5,6]
+    await useModelPerformanceStore.getState().loadMore()
+    await useModelPerformanceStore.getState().loadMore()
+
+    const state = useModelPerformanceStore.getState()
+    expect(state.records.map((item) => item.id)).toEqual([1, 2, 3, 4, 5, 6])
+    expect(state.recordsOffset).toBe(6)
+  })
 })

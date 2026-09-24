@@ -126,7 +126,9 @@ export const useModelPerformanceStore = create<ModelPerformanceState>()((set, ge
     closeRecord: () => set({ selected: null }),
     loadMore: async () => {
       const state = get()
-      if (!state.computerId || state.recordsLoadingMore) return
+      // refresh 一开始就置 loading=true：此窗口内不得再发起 load-more，
+      // 否则会用旧 offset 拼到刷新后的首页上，造成静默跳页。
+      if (!state.computerId || state.recordsLoadingMore || state.loading) return
       if (state.recordsOffset >= state.recordsTotal) return
       const gen = generation
       const requestId = ++latestLoadMoreId

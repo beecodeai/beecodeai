@@ -97,7 +97,7 @@ export const RequestList: FC = () => {
       {canLoadMore && (
         <button
           type="button"
-          disabled={recordsLoadingMore}
+          disabled={recordsLoadingMore || loading}
           onClick={() => void loadMore()}
           className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-2xl bg-background py-2.5 text-sm font-medium text-foreground shadow-sm disabled:opacity-60"
         >
