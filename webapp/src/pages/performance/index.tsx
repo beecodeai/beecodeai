@@ -81,19 +81,30 @@ export const PerformancePage: FC = () => {
     if (!myComputers.loaded && !myComputers.loading) void fetchComputers()
   }, [myComputers.loaded, myComputers.loading, fetchComputers])
 
-  // 进入页面默认选中我的电脑（最近活跃优先）；个人视角下看不到同事的电脑。
+  // 默认选中我的电脑；已选电脑不属于我（换账号/转走残留）时回落，避免继续查询别人的机器。
   useEffect(() => {
-    if (computerId !== 0 || !myComputers.loaded) return
-    if (myComputers.defaultComputer) selectComputer(myComputers.defaultComputer.id)
-  }, [computerId, myComputers.loaded, myComputers.defaultComputer, selectComputer])
+    if (!myComputers.loaded) return
+    if (myComputers.computers.some((computer) => computer.id === computerId)) return
+    selectComputer(myComputers.defaultComputer?.id ?? 0)
+  }, [
+    computerId,
+    myComputers.loaded,
+    myComputers.computers,
+    myComputers.defaultComputer,
+    selectComputer,
+  ])
 
   useEffect(() => {
     if (providers.length === 0) void fetchProviders()
   }, [providers.length, fetchProviders])
 
   useEffect(() => {
-    if (computerId && !summary && !loading) void refresh(days)
-  }, [computerId, days, loading, refresh, summary])
+    if (!computerId || summary || loading) return
+    // 该电脑不属于我时不查询；失败后不自动重试（刷新按钮/切换天数仍可手动重试）
+    if (!myComputers.computers.some((computer) => computer.id === computerId)) return
+    if (error) return
+    void refresh(days)
+  }, [computerId, days, error, loading, refresh, summary, myComputers.computers])
 
   const selectedComputer = myComputers.computers.find((computer) => computer.id === computerId)
   const selectedHealth = computerId ? healthByComputerId[computerId] : null

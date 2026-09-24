@@ -5,10 +5,12 @@ import {
   useCollectionStore,
 } from '@/services/collection-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
+import { useModelPerformanceStore } from '@/services/model-performance-store.js'
 import { useProviderStore } from '@/services/provider-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
 import { useSessionStore } from '@/services/session-store.js'
 import { useTaskStore } from '@/services/task-store.js'
+import { useUsageStore } from '@/services/usage-store.js'
 import { useUserStore } from '@/services/user-store.js'
 
 let refreshOperation: { generation: number; promise: Promise<void> } | null = null
@@ -23,6 +25,9 @@ function resetStores(): void {
   useTaskStore.setState(useTaskStore.getInitialState(), true)
   useSessionStore.setState(useSessionStore.getInitialState(), true)
   useUserStore.setState(useUserStore.getInitialState(), true)
+  // 用量/模型性能的选择、报告都属于账号级状态；换账号或会话失效必须清掉，避免残留 computerId 查询别人的电脑
+  useUsageStore.setState(useUsageStore.getInitialState(), true)
+  useModelPerformanceStore.setState(useModelPerformanceStore.getInitialState(), true)
 }
 
 async function settleAll(promises: Promise<unknown>[]): Promise<void> {

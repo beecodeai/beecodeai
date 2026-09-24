@@ -247,6 +247,80 @@ describe('UsagePage', () => {
     expect(screen.queryByText('Teammate')).not.toBeInTheDocument()
   })
 
+  it('ignores a stale Computer id that is not mine and falls back to my Computer', async () => {
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 1,
+          name: 'Mine',
+          ownerUserId: 7,
+          lastSeenAt: 10,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 3,
+          name: 'Teammate',
+          ownerUserId: 8,
+          lastSeenAt: 999,
+          deletedAt: null,
+          createdAt: 3,
+          updatedAt: 3,
+        },
+      ],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+    act(() => useUsageStore.getState().selectComputer(99))
+    generate.mockReturnValue(new Promise(() => {}))
+
+    await act(async () => {
+      render(
+        <MemoryRouter>
+          <UsagePage />
+        </MemoryRouter>,
+      )
+    })
+
+    await waitFor(() => expect(generate).toHaveBeenCalledWith({ computerId: 1, days: 7 }))
+    expect(generate).not.toHaveBeenCalledWith(expect.objectContaining({ computerId: 99 }))
+    expect(useUsageStore.getState().computerId).toBe(1)
+  })
+
+  it('does not auto-retry forever when the report request fails', async () => {
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 1,
+          name: 'Mine',
+          ownerUserId: 7,
+          lastSeenAt: 10,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+    generate.mockRejectedValue(new Error('boom'))
+
+    await act(async () => {
+      render(
+        <MemoryRouter>
+          <UsagePage />
+        </MemoryRouter>,
+      )
+    })
+
+    await waitFor(() => expect(generate).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(generate).toHaveBeenCalledTimes(1)
+  })
+
   it('shows pending state when switching day range', async () => {
     useComputerStore.setState({
       computers: [

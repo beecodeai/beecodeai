@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -117,5 +117,42 @@ describe('PerformancePage 个人视角', () => {
 
     expect(screen.queryByText('你还没有电脑')).not.toBeInTheDocument()
     expect(screen.getByText('正在选择电脑…')).toBeInTheDocument()
+  })
+
+  it('ignores a stale Computer id that is not mine and falls back to my Computer', async () => {
+    summary.mockReturnValue(new Promise(() => {}))
+    list.mockResolvedValue({ items: [], total: 0 })
+    useComputerStore.setState({
+      computers: [mineOld, teammate],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+    act(() => useModelPerformanceStore.getState().selectComputer(99))
+
+    renderPage()
+
+    await waitFor(() =>
+      expect(summary).toHaveBeenCalledWith(expect.objectContaining({ computerId: 1 })),
+    )
+    expect(summary).not.toHaveBeenCalledWith(expect.objectContaining({ computerId: 99 }))
+    expect(useModelPerformanceStore.getState().computerId).toBe(1)
+  })
+
+  it('does not auto-retry forever when the summary request fails', async () => {
+    summary.mockRejectedValue(new Error('boom'))
+    list.mockResolvedValue({ items: [], total: 0 })
+    useComputerStore.setState({
+      computers: [mineOld],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+
+    renderPage()
+
+    await waitFor(() => expect(summary).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(summary).toHaveBeenCalledTimes(1)
   })
 })
