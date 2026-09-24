@@ -9,7 +9,7 @@
  */
 
 import { Clock, Repeat, User } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { RRuleBuilder } from '@/components/tasks/rrule-builder'
@@ -79,6 +79,12 @@ export function RecurringSettings({
   const runtime = useOptionalAppRuntime()
   const currentUserId = runtime?.user?.id
   const repo = useRepoStore((store) => (repoId == null ? undefined : store.getRepo(repoId)))
+  const fetchRepo = useRepoStore((store) => store.fetchRepo)
+  // 代码库智能体只在 repo/get 详情里；进入表单时按需拉取（与 @ 成员选择器同做法）。
+  useEffect(() => {
+    if (repoId == null) return
+    void fetchRepo(repoId).catch(() => undefined)
+  }, [repoId, fetchRepo])
   // 与 @ 成员选择器同口径：本任务成员 ∪ 代码库智能体 ∪ 自己拥有的；当前已选的始终保留可见。
   const executableAgents = useMemo(() => {
     const hasContext = taskMemberAgentIds !== undefined || repoId != null

@@ -146,8 +146,22 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     if (options?.shouldCommit?.() !== false) set({ loading: true, error: null })
     try {
       const list = await client.repo.list()
-      if (options?.shouldCommit?.() !== false)
-        set({ repos: sortReposByName(list.map(fromApi)), loading: false })
+      if (options?.shouldCommit?.() !== false) {
+        const existing = get()
+        set({
+          repos: sortReposByName(
+            list.map((item) => {
+              const mapped = fromApi(item)
+              const loaded = existing.getRepo(mapped.id)
+              // 列表行不带 agents；保留已从 repo/get 加载的代码库智能体，避免整表替换把它们清空。
+              return loaded && loaded.agents.length > 0
+                ? { ...mapped, agents: loaded.agents }
+                : mapped
+            }),
+          ),
+          loading: false,
+        })
+      }
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : '加载失败'
       if (options?.shouldCommit?.() !== false) set({ error: message, loading: false })
