@@ -26,6 +26,7 @@ const TASK: TaskConfig = {
   closedAt: null,
   isRecurring: false,
   isPinned: false,
+  pinnedAt: null,
   recurrenceRule: null,
   dtstart: null,
   nextRunAt: null,
@@ -73,7 +74,7 @@ describe('TaskDetailHeader workflow badge', () => {
 
     rerender(
       <MemoryRouter>
-        <TaskDetailHeader task={{ ...TASK, isPinned: true }} onTogglePinned={onTogglePinned} />
+        <TaskDetailHeader task={{ ...TASK, pinnedAt: 123 }} onTogglePinned={onTogglePinned} />
       </MemoryRouter>,
     )
     expect(screen.getByRole('button', { name: '取消置顶' })).toBeInTheDocument()

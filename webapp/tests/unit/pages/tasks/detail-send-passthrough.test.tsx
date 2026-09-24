@@ -153,7 +153,7 @@ function renderDetail(taskId: number) {
 }
 
 async function stageExecutorChange() {
-  fireEvent.click(screen.getByRole('button', { name: '智能体' }))
+  fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
   const staged = screen.getByRole('button', { name: `设 Agent ${AGENT_NAME_ID} 为执行者` })
   fireEvent.click(staged)
   fireEvent.click(screen.getByRole('button', { name: '引用 Agent 1' }))
@@ -170,7 +170,7 @@ beforeEach(() => {
 describe('TaskDetail send passthrough', () => {
   it('纯操作发送：wrapper 把 agentChanges 透传到 addComment', async () => {
     renderDetail(101)
-    await waitFor(() => expect(screen.getByRole('button', { name: '智能体' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: '@ 成员' })).toBeEnabled())
 
     await stageExecutorChange()
     // eslint-disable-next-line no-console
@@ -195,7 +195,7 @@ describe('TaskDetail send passthrough', () => {
 
   it('文字 + 操作发送：content 与 agentChanges 同时到达 addComment', async () => {
     renderDetail(101)
-    await waitFor(() => expect(screen.getByRole('button', { name: '智能体' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole('button', { name: '@ 成员' })).toBeEnabled())
 
     await stageExecutorChange()
     fireEvent.change(screen.getByTestId('passthrough-editor'), { target: { value: '交接说明' } })

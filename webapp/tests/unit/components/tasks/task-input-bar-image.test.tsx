@@ -11,6 +11,7 @@ import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-l
 import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskInputBar } from '@/components/tasks/task-input-bar.js'
+import { useComputerStore } from '@/services/computer-store.js'
 import { useTaskDraftStore } from '@/services/task-draft-store.js'
 
 // ── Mock toast (must use vi.fn() directly inside factory due to hoisting) ──
@@ -181,6 +182,7 @@ const AGENTS = [
 const AGENT_PROPS = {
   task: TASK,
   agents: AGENTS,
+  currentUserId: 1,
 }
 const EDITOR = '[data-testid="task-message-editor-container"]'
 const SEND_TITLE = '发送（Ctrl/⌘Enter）'
@@ -521,6 +523,21 @@ describe('TaskInputBar — 回归测试', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     useTaskDraftStore.setState({ drafts: {} })
+    // 让 Alpha/Gamma 都成为「我自己拥有的」候选（ownership 依赖 computer.ownerUserId）。
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 1,
+          ownerUserId: 1,
+          name: '本地电脑',
+          reachability: 'online',
+          lastSeenAt: 1,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
     mockUpload.mockImplementation(({ file }) => Promise.resolve(uploaded(file)))
   })
 
@@ -537,7 +554,7 @@ describe('TaskInputBar — 回归测试', () => {
     fireEvent.click(triggerBtn!)
 
     expect(editorMethods.consumeMentionTrigger).toHaveBeenCalledTimes(1)
-    expect(screen.getByText('@智能体')).toBeInTheDocument()
+    expect(screen.getByText('@ 团队成员')).toBeInTheDocument()
   })
 
   it('closed Task 键入 @ 不消费字符也不打开 Agent Sheet', () => {
@@ -548,21 +565,21 @@ describe('TaskInputBar — 回归测试', () => {
     fireEvent.click(screen.getByTestId('trigger-mention-btn'))
 
     expect(editorMethods.consumeMentionTrigger).not.toHaveBeenCalled()
-    expect(screen.queryByText('@智能体')).not.toBeInTheDocument()
+    expect(screen.queryByText('@ 团队成员')).not.toBeInTheDocument()
   })
 
   it('open recurring Task 即使暂无 Session 也可打开 Agent Sheet', () => {
     render(<TaskInputBar {...PROPS} {...AGENT_PROPS} isRecurring hasSessions={false} />)
 
-    const agentButton = screen.getByRole('button', { name: '智能体' })
+    const agentButton = screen.getByRole('button', { name: '@ 成员' })
     expect(agentButton).toBeEnabled()
     fireEvent.click(agentButton)
-    expect(screen.getByText('@智能体')).toBeInTheDocument()
+    expect(screen.getByText('@ 团队成员')).toBeInTheDocument()
   })
 
   it('点击 Agent 身份后插入 mention、关闭 Sheet 并恢复编辑器焦点', async () => {
     render(<TaskInputBar {...PROPS} {...AGENT_PROPS} />)
-    fireEvent.click(screen.getByRole('button', { name: '智能体' }))
+    fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
 
     fireEvent.click(screen.getByRole('button', { name: '引用 Gamma' }))
 
@@ -826,7 +843,7 @@ describe('TaskInputBar — 回归测试', () => {
         }}
       />,
     )
-    fireEvent.click(screen.getByRole('button', { name: '智能体' }))
+    fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
     fireEvent.click(screen.getByRole('button', { name: '设 Gamma 为执行者' }))
     fireEvent.click(screen.getByRole('button', { name: '设 Gamma 为审查者' }))
 
@@ -843,7 +860,7 @@ describe('TaskInputBar — 回归测试', () => {
       useTaskDraftStore.getState().setDraft(1, content, [])
     })
     render(<TaskInputBar {...PROPS} {...AGENT_PROPS} onSend={onSend} />)
-    fireEvent.click(screen.getByRole('button', { name: '智能体' }))
+    fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
     fireEvent.click(screen.getByRole('button', { name: '设 Gamma 为执行者' }))
     fireEvent.click(screen.getByRole('button', { name: '设 Gamma 为审查者' }))
 
@@ -876,7 +893,7 @@ describe('TaskInputBar — 回归测试', () => {
       ])
     })
     render(<TaskInputBar {...PROPS} {...AGENT_PROPS} />)
-    fireEvent.click(screen.getByRole('button', { name: '智能体' }))
+    fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
     expect(screen.getByRole('button', { name: '设 Gamma 为执行者（待发送）' })).toBeInTheDocument()
 
     fireEvent.change(screen.getByTestId('mock-editor-textarea'), {

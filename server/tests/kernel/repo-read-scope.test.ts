@@ -9,6 +9,7 @@ const EXPECTED_NON_NONE = new Set([
   'task/getEvents',
   'task/list',
   'task/search',
+  'task/setOwner',
   'repo/get',
   'repo/list',
 ])

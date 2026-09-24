@@ -96,7 +96,6 @@ export function repoRow(row: Record<string, unknown>, credentialIds: number[]) {
     initSh: row.initSh === null ? null : String(row.initSh),
     workdirCacheJson,
     visibility: row.visibility === 'private' ? 'private' : 'internal',
-    agentIds: numberArray(row.agentIds),
     credentialIds,
     deletedAt: row.deletedAt === null ? null : Number(row.deletedAt),
     createdAt: Number(row.createdAt),

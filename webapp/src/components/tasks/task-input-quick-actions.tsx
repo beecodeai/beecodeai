@@ -156,8 +156,7 @@ export function TaskInputQuickActions({
           disabled={sending || isClosed}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[14px] font-medium bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED] active:scale-95 transition-all disabled:opacity-50"
         >
-          <AtSign size={13} />
-          智能体
+          <AtSign size={13} />@ 成员
         </button>
 
         <button

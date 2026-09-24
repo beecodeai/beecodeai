@@ -52,6 +52,12 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
       return lastRead < task.lastEventId
     },
 
+    isMentioned: (taskId: number) => {
+      const task = get().taskById[taskId]
+      if (!task || task.status === 'closed') return false
+      return (task.lastMentionEventId ?? 0) > (get().lastReadEventId[taskId] ?? 0)
+    },
+
     getGroupedTasks: (
       collectionId?: number,
       tasksOverride?: Record<string, TaskConfig>,
@@ -88,7 +94,7 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
       const closed: TaskConfig[] = []
 
       for (const task of all) {
-        if (task.isPinned) {
+        if ((task.pinnedAt ?? null) !== null) {
           pinned.push(task)
         } else if (task.status === 'closed') {
           closed.push(task)
@@ -99,11 +105,19 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
         }
       }
 
-      const sortByTime = (a: TaskConfig, b: TaskConfig) => b.updatedAt - a.updatedAt
-      pinned.sort(sortByTime)
-      inProgress.sort(sortByTime)
-      backlog.sort(sortByTime)
-      closed.sort(sortByTime)
+      // 组内：待回应 @ 排最前；置顶组按置顶时间倒序，其余按更新时间倒序。
+      const isMentioned = (task: TaskConfig) =>
+        task.status !== 'closed' &&
+        (task.lastMentionEventId ?? 0) > (get().lastReadEventId[task.id] ?? 0)
+      pinned.sort(
+        (a, b) =>
+          Number(isMentioned(b)) - Number(isMentioned(a)) || (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0),
+      )
+      const byMentionThenTime = (a: TaskConfig, b: TaskConfig) =>
+        Number(isMentioned(b)) - Number(isMentioned(a)) || b.updatedAt - a.updatedAt
+      inProgress.sort(byMentionThenTime)
+      backlog.sort(byMentionThenTime)
+      closed.sort(byMentionThenTime)
 
       return { pinned, inProgress, backlog, closed }
     },

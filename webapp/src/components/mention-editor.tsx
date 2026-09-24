@@ -123,7 +123,7 @@ export interface MentionEditorProps {
    * Categories not in the list are preserved as plain markdown text.
    * When undefined, all categories are allowed (backward-compatible).
    */
-  allowedCategories?: ('agent' | 'credential' | 'repo')[]
+  allowedCategories?: ('agent' | 'credential' | 'repo' | 'user')[]
 }
 
 export interface MentionEditorRef {
@@ -133,6 +133,8 @@ export interface MentionEditorRef {
   insertCredentialMention: (credentialId: number, label?: string) => void
   /** Insert a repo mention chip at the current cursor position */
   insertRepoMention: (repoId: number, label?: string) => void
+  /** Insert a human member mention chip at the current cursor position */
+  insertUserMention: (userId: number, label?: string) => void
   /** Set content programmatically */
   setContent: (content: string) => void
   /** Focus the editor */
@@ -165,7 +167,7 @@ export function serializeToMarkdown(json: TipTapJSON): string {
         const category = node.attrs?.category || 'agent'
         const url = `mention://${category}/${node.attrs?.id}`
         const label = node.attrs?.label || node.attrs?.id || ''
-        if (category === 'agent') {
+        if (category === 'agent' || category === 'user') {
           parts.push(`[@${label}](${url})`)
         } else if (category === 'credential') {
           parts.push(`[🔑 ${label}](${url})`)
@@ -193,10 +195,10 @@ export function serializeToMarkdown(json: TipTapJSON): string {
 /** Parse markdown with mention syntax to TipTap JSON */
 export function parseMarkdownToNodes(
   text: string,
-  allowedCategories?: ('agent' | 'credential' | 'repo')[],
+  allowedCategories?: ('agent' | 'credential' | 'repo' | 'user')[],
 ): TipTapNode[] {
   const nodes: TipTapNode[] = []
-  const mentionRegex = /\[([^\]]+)\]\(mention:\/\/(agent|credential|repo)\/([^)]+)\)/g
+  const mentionRegex = /\[([^\]]+)\]\(mention:\/\/(agent|credential|repo|user)\/([^)]+)\)/g
   let lastIndex = 0
   let match: RegExpExecArray | null = mentionRegex.exec(text)
 
@@ -209,11 +211,11 @@ export function parseMarkdownToNodes(
       }
     }
 
-    const category = match[2] // 'agent', 'credential', or 'repo'
+    const category = match[2] // 'agent', 'credential', 'repo', or 'user'
 
     if (
       allowedCategories &&
-      !allowedCategories.includes(category as 'agent' | 'credential' | 'repo')
+      !allowedCategories.includes(category as 'agent' | 'credential' | 'repo' | 'user')
     ) {
       // Not an allowed category — preserve as plain markdown text
       nodes.push({ type: 'text', text: match[0] })
@@ -249,7 +251,7 @@ export function parseMarkdownToNodes(
 function insertMentionNode(
   editor: Editor | null,
   id: string,
-  category: 'agent' | 'credential' | 'repo',
+  category: 'agent' | 'credential' | 'repo' | 'user',
   label?: string,
 ) {
   if (!editor) return
@@ -402,6 +404,9 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
       },
       insertRepoMention: (repoId: number, label?: string) => {
         insertMentionNode(editor, String(repoId), 'repo', label || '未知代码库')
+      },
+      insertUserMention: (userId: number, label?: string) => {
+        insertMentionNode(editor, String(userId), 'user', label || '未知成员')
       },
       setContent: (newContent: string) => {
         if (editor) {

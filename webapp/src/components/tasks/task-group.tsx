@@ -21,6 +21,7 @@ interface TaskGroupProps {
   tasks: TaskConfig[]
   defaultOpen: boolean
   isUnread: (task: TaskConfig) => boolean
+  isMentioned?: (task: TaskConfig) => boolean
   onClickTask: (task: TaskConfig) => void
   onTrigger?: (taskId: number) => void
   triggeringTaskId?: number | null
@@ -35,6 +36,7 @@ export function TaskGroup({
   tasks,
   defaultOpen,
   isUnread,
+  isMentioned,
   onClickTask,
   onTrigger,
   triggeringTaskId,
@@ -83,6 +85,7 @@ export function TaskGroup({
                 <TaskCard
                   task={task}
                   isUnread={isUnread(task)}
+                  isMentioned={isMentioned ? isMentioned(task) : false}
                   isActive={task.id === activeTaskId}
                   onClick={() => onClickTask(task)}
                 />

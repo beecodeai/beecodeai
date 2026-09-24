@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import type { VirtuosoHandle } from 'react-virtuoso'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import { TaskAttachmentPreview } from '@/components/attachment-preview/task-attachment-preview'
 import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
 import { usePreviewHistory } from '@/components/attachment-preview/use-preview-history'
@@ -118,6 +119,7 @@ export function TaskDetail() {
     reopening,
     pinning,
   } = useTaskDetailActions(id)
+  const runtime = useOptionalAppRuntime()
 
   useEffect(() => {
     if (!id) return
@@ -283,7 +285,7 @@ export function TaskDetail() {
               repoName={repoName}
               backTarget={backTarget}
               onClick={() => setDetailSheetOpen(true)}
-              onTogglePinned={() => void handlePinnedChange(!task.isPinned)}
+              onTogglePinned={() => void handlePinnedChange(task.pinnedAt == null)}
               pinning={pinning}
             />
             <AgentButtonRow taskId={id ?? 0} onAgentClick={handleAgentClick} />
@@ -341,6 +343,7 @@ export function TaskDetail() {
           privilegedMode={task.privilegedMode}
           repoId={task?.repoId}
           task={task}
+          currentUserId={runtime?.user?.id}
         />
 
         <TaskDetailSheet

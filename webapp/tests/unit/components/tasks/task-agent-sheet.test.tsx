@@ -212,7 +212,7 @@ describe('TaskAgentSheet', () => {
   it('lists task members first and exposes management only for members', () => {
     renderSheet()
 
-    expect(screen.getByText('@智能体')).toBeInTheDocument()
+    expect(screen.getByText('@ 团队成员')).toBeInTheDocument()
     expect(
       screen
         .getAllByRole('button', { name: /引用/ })

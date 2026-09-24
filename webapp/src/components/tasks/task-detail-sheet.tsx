@@ -4,9 +4,11 @@
  * 信息分组：标题 / 任务引用（可复制）/ 状态 / 阶段（纯展示）/ 统计 / 时间 / 重复配置
  * 点击 DrawerHeader 右上角铅笔图标跳转 Task 编辑页。
  */
-import { Check, Copy, CornerDownRight, Pencil, UserMinus } from 'lucide-react'
+import { Check, Copy, CornerDownRight, Pencil, UserMinus, UserRoundCheck } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import { ChangeRepoDialog } from '@/components/tasks/change-repo-dialog'
 import { SetParentDialog } from '@/components/tasks/set-parent-dialog'
 import {
@@ -23,6 +25,8 @@ import { describeRrule } from '@/lib/rrule-utils'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
 import { useAgentStore } from '@/services/agent-store'
+import { useTaskStore } from '@/services/task-store'
+import { useUserStore } from '@/services/user-store'
 import { formatDateTime } from '@/utils/time-format'
 
 interface TaskDetailSheetProps {
@@ -54,6 +58,40 @@ export function TaskDetailSheet({
   const [pendingMoving, setPendingMoving] = useState(false)
   const [pendingAutoFollowUp, setPendingAutoFollowUp] = useState(false)
   const { copy, copied } = useClipboard()
+  const runtime = useOptionalAppRuntime()
+  const currentUserId = runtime?.user?.id
+  const users = useUserStore((state) => state.users)
+  const getUser = useUserStore((state) => state.getUser)
+  const setOwner = useTaskStore((state) => state.setOwner)
+  const setWatching = useTaskStore((state) => state.setWatching)
+  const [ownerPickerOpen, setOwnerPickerOpen] = useState(false)
+  const [pendingOwner, setPendingOwner] = useState(false)
+  const [pendingWatching, setPendingWatching] = useState(false)
+  const ownerCandidates = users.filter((user) => user.status === 'active')
+
+  const handleSetOwner = async (userId: number | null) => {
+    setPendingOwner(true)
+    try {
+      await setOwner(task.id, userId)
+      setOwnerPickerOpen(false)
+      toast.success(userId === null ? '已取消负责人' : '已设置负责人')
+    } catch {
+      toast.error('设置负责人失败')
+    } finally {
+      setPendingOwner(false)
+    }
+  }
+
+  const handleWatchingChange = async (enabled: boolean) => {
+    setPendingWatching(true)
+    try {
+      await setWatching(task.id, enabled)
+    } catch {
+      toast.error('更新关注状态失败')
+    } finally {
+      setPendingWatching(false)
+    }
+  }
 
   const hasAnyAgent = task.agentIds.length > 0 || task.pausedAgentIds.length > 0
 
@@ -189,6 +227,77 @@ export function TaskDetailSheet({
               </button>
             </div>
           )}
+
+          {/* 协作：负责人 + 关注动态 */}
+          <div className="border-t border-slate-100 space-y-3 pt-4">
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[14px] font-medium text-slate-700">负责人</span>
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="flex min-w-0 items-center gap-1 text-[14px] text-slate-600">
+                  {task.ownerUserId != null ? (
+                    <>
+                      <UserRoundCheck
+                        size={15}
+                        className="shrink-0 text-slate-500"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">
+                        {getUser(task.ownerUserId)?.displayName ?? '未知成员'}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-slate-400">未指派</span>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setOwnerPickerOpen((value) => !value)}
+                  disabled={pendingOwner}
+                  className="shrink-0 rounded-md px-2 py-1 text-[13px] font-medium text-primary hover:bg-primary/10 active:scale-95 disabled:opacity-50"
+                >
+                  {task.ownerUserId == null ? '认领/转交' : '转交'}
+                </button>
+              </div>
+            </div>
+            {ownerPickerOpen && (
+              <div className="max-h-56 overflow-auto rounded-lg border border-slate-100">
+                {ownerCandidates.map((candidate) => (
+                  <button
+                    type="button"
+                    key={candidate.id}
+                    disabled={pendingOwner}
+                    onClick={() => void handleSetOwner(candidate.id)}
+                    className="flex w-full items-center gap-2 border-b border-slate-100 px-3 py-2 text-left last:border-0 hover:bg-slate-50 disabled:opacity-50"
+                  >
+                    <span className="min-w-0 flex-1 truncate text-[14px] text-slate-800">
+                      {candidate.displayName}
+                      {candidate.id === currentUserId ? '（我）' : ''}
+                    </span>
+                  </button>
+                ))}
+                {!hasAnyAgent && (
+                  <button
+                    type="button"
+                    disabled={pendingOwner}
+                    onClick={() => void handleSetOwner(null)}
+                    className="flex w-full items-center gap-2 border-t border-slate-100 px-3 py-2 text-left text-[14px] text-orange-600 hover:bg-orange-50 disabled:opacity-50"
+                  >
+                    取消负责人
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-[14px] font-medium text-slate-700">关注动态</span>
+              <Switch
+                aria-label="关注动态"
+                checked={task.watching === true}
+                disabled={pendingWatching}
+                onCheckedChange={(enabled) => void handleWatchingChange(enabled)}
+              />
+            </div>
+            <p className="text-[12px] text-slate-500">关注后，任务动态会进入「我的任务」</p>
+          </div>
 
           {/* 统计 */}
           <div className="flex items-center gap-3 text-[13px] text-slate-500">

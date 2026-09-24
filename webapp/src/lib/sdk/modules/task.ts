@@ -45,6 +45,7 @@ export class TaskModule {
     repoId?: number
     status?: 'open' | 'closed'
     isRecurring?: boolean
+    filter?: 'mine'
   }): Promise<TaskResponse[]> {
     return this.#http
       .post('task/list', { ...params })
@@ -56,6 +57,7 @@ export class TaskModule {
     repoIds?: number[]
     status?: 'open' | 'closed'
     isRecurring?: boolean
+    filter?: 'mine'
     limit?: number
     cursor?: string
   }): Promise<TaskListPage> {
@@ -90,6 +92,14 @@ export class TaskModule {
 
   setPinned(params: { id: number; pinned: boolean }): Promise<TaskResponse> {
     return this.#http.post('task/setPinned', { ...params })
+  }
+
+  setWatching(params: { id: number; watching: boolean }): Promise<TaskResponse> {
+    return this.#http.post('task/setWatching', { ...params })
+  }
+
+  setOwner(params: { id: number; userId: number | null }): Promise<TaskResponse> {
+    return this.#http.post('task/setOwner', { ...params })
   }
 
   setParent(params: {

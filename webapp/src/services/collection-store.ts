@@ -44,7 +44,17 @@ interface CollectionActions {
   isDefaultCollection: (id: number) => boolean
   getCollectionTaskCount: (
     collectionId: number,
-    tasks: Record<string, { repoId: number; status: string }>,
+    tasks: Record<
+      string,
+      {
+        repoId: number
+        status: string
+        createdByUserId?: number | null
+        ownerUserId?: number | null
+        watching?: boolean
+      }
+    >,
+    mineUserId?: number,
   ) => number
   clearError: () => void
 }
@@ -61,6 +71,17 @@ export const DEFAULT_COLLECTION_ID = -1
 /** 默认"全部任务"清单名称 */
 export const DEFAULT_COLLECTION_NAME = '全部任务'
 
+/** 特殊"我的任务"清单 ID（负数，虚拟项）。 */
+export const MINE_COLLECTION_ID = -2
+
+/** 特殊"我的任务"清单名称。 */
+export const MINE_COLLECTION_NAME = '我的任务'
+
+/** 虚拟清单（我的任务 / 全部任务）：不可编辑、不可删除。 */
+export function isVirtualCollectionId(id: number): boolean {
+  return id === MINE_COLLECTION_ID || id === DEFAULT_COLLECTION_ID
+}
+
 /** 创建虚拟默认清单配置 */
 function createDefaultCollection(): CollectionConfig {
   return {
@@ -68,6 +89,17 @@ function createDefaultCollection(): CollectionConfig {
     name: DEFAULT_COLLECTION_NAME,
     repoIds: [], // 空数组表示匹配所有任务
     order: 0,
+    createdAt: 0,
+    updatedAt: 0,
+  }
+}
+
+function createMineCollection(): CollectionConfig {
+  return {
+    id: MINE_COLLECTION_ID,
+    name: MINE_COLLECTION_NAME,
+    repoIds: [],
+    order: -1,
     createdAt: 0,
     updatedAt: 0,
   }
@@ -99,12 +131,13 @@ function loadActiveCollectionId(): number {
     const stored = localStorage.getItem(ACTIVE_COLLECTION_KEY)
     if (stored) {
       const id = parseInt(stored, 10)
-      if (!Number.isNaN(id) && id > 0) return id
+      // 允许负数虚拟清单（我的任务 / 全部任务）。
+      if (!Number.isNaN(id) && id !== 0) return id
     }
   } catch {
     // ignore
   }
-  return DEFAULT_COLLECTION_ID // 默认清单
+  return MINE_COLLECTION_ID // 默认进入「我的任务」
 }
 
 function saveActiveCollectionId(id: number): void {
@@ -137,11 +170,12 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
       const collections = list.map(fromApi)
 
       // 前端统一处理默认清单：过滤后端可能返回的默认清单，添加虚拟默认清单
-      const filteredCollections = collections.filter((c) => c.id !== DEFAULT_COLLECTION_ID)
+      const filteredCollections = collections.filter((c) => c.id > 0)
+      const mineCollection = createMineCollection()
       const defaultCollection = createDefaultCollection()
 
-      // 按 order 排序，默认清单始终在最前面
-      const sortedCollections = [defaultCollection, ...filteredCollections].sort(
+      // 我的任务 → 全部任务 → 自定义清单；我的任务 order=-1 保证在最前。
+      const sortedCollections = [mineCollection, defaultCollection, ...filteredCollections].sort(
         (a, b) => a.order - b.order,
       )
 
@@ -189,9 +223,9 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
   },
 
   updateCollection: async (id, updates) => {
-    // 默认清单不支持修改
-    if (id === DEFAULT_COLLECTION_ID) {
-      throw new Error('默认清单不支持修改')
+    // 虚拟清单不支持修改
+    if (isVirtualCollectionId(id)) {
+      throw new Error('虚拟清单不支持修改')
     }
 
     const client = getClient()
@@ -209,9 +243,9 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
   },
 
   removeCollection: async (id) => {
-    // 默认清单不支持删除
-    if (id === DEFAULT_COLLECTION_ID) {
-      throw new Error('默认清单不支持删除')
+    // 虚拟清单不支持删除
+    if (isVirtualCollectionId(id)) {
+      throw new Error('虚拟清单不支持删除')
     }
 
     const client = getClient()
@@ -239,9 +273,18 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
     return id === DEFAULT_COLLECTION_ID
   },
 
-  getCollectionTaskCount: (collectionId, tasks) => {
+  getCollectionTaskCount: (collectionId, tasks, mineUserId) => {
     const collection = get().collections.find((c) => c.id === collectionId)
     if (!collection) return 0
+
+    if (collectionId === MINE_COLLECTION_ID) {
+      if (mineUserId === undefined) return 0
+      return Object.values(tasks).filter(
+        (t) =>
+          t.status === 'open' &&
+          (t.createdByUserId === mineUserId || t.ownerUserId === mineUserId || t.watching === true),
+      ).length
+    }
 
     // 默认清单（id=1，repoIds 为空）：计算所有 open 任务
     if (collectionId === DEFAULT_COLLECTION_ID || collection.repoIds.length === 0) {

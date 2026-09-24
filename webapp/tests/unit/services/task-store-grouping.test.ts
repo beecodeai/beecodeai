@@ -24,6 +24,7 @@ function makeTask(overrides: Partial<TaskConfig>): TaskConfig {
     closedAt: null,
     isRecurring: false,
     isPinned: false,
+    pinnedAt: null,
     recurrenceRule: null,
     dtstart: null,
     nextRunAt: null,
@@ -47,8 +48,8 @@ describe('getGroupedTasks: pinned 分组', () => {
   it('置顶优先于任务状态且不重复进入其他分组', () => {
     useTaskStore.setState({
       taskById: {
-        1: makeTask({ id: 1, isPinned: true, agentIds: [1] }),
-        2: makeTask({ id: 2, isPinned: true, status: 'closed', closedAt: 1000 }),
+        1: makeTask({ id: 1, pinnedAt: 2000, agentIds: [1] }),
+        2: makeTask({ id: 2, pinnedAt: 1000, status: 'closed', closedAt: 1000 }),
       },
     })
 
@@ -58,12 +59,12 @@ describe('getGroupedTasks: pinned 分组', () => {
     expect(result.closed).toEqual([])
   })
 
-  it('置顶分组沿用 updatedAt 降序', () => {
+  it('置顶分组按 pinnedAt 倒序', () => {
     useTaskStore.setState({
       taskById: {
-        1: makeTask({ id: 1, isPinned: true, updatedAt: 1000 }),
-        2: makeTask({ id: 2, isPinned: true, updatedAt: 3000 }),
-        3: makeTask({ id: 3, isPinned: true, updatedAt: 2000 }),
+        1: makeTask({ id: 1, pinnedAt: 1000, updatedAt: 1000 }),
+        2: makeTask({ id: 2, pinnedAt: 3000, updatedAt: 3000 }),
+        3: makeTask({ id: 3, pinnedAt: 2000, updatedAt: 2000 }),
       },
     })
 
@@ -110,8 +111,8 @@ describe('getGroupedTasks: collection 过滤', () => {
     ]
     useTaskStore.setState({
       taskById: {
-        1: makeTask({ id: 1, repoId: 1, isPinned: true }),
-        2: makeTask({ id: 2, repoId: 2, isPinned: true }),
+        1: makeTask({ id: 1, repoId: 1, pinnedAt: 2000 }),
+        2: makeTask({ id: 2, repoId: 2, pinnedAt: 1000 }),
       },
     })
 

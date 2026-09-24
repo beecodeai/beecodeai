@@ -45,7 +45,10 @@ import {
 } from '@/lib/task-workflow.js'
 import { getClient } from '@/services/agent-client.js'
 import type { AgentConfig } from '@/services/agent-store.js'
+import { useComputerStore } from '@/services/computer-store.js'
+import { useRepoStore } from '@/services/repo-store.js'
 import { type TaskDraftAttachment, useTaskDraftStore } from '@/services/task-draft-store.js'
+import { useUserStore } from '@/services/user-store.js'
 
 interface TaskInputBarProps {
   taskId: number
@@ -74,6 +77,8 @@ interface TaskInputBarProps {
   /** 任务所属代码库 ID（用于置灰当前代码库） */
   repoId?: number
   task?: TaskConfig
+  /** 当前用户 id（人类候选排除自己用；测试环境可不传） */
+  currentUserId?: number
 }
 
 /** 待发送操作 chip 的展示文案与图标 */
@@ -120,6 +125,7 @@ export function TaskInputBar({
   privilegedMode = false,
   repoId,
   task,
+  currentUserId,
 }: TaskInputBarProps) {
   const editorRef = useRef<TaskMessageEditorRef>(null)
   const [mentionPickerOpen, setMentionPickerOpen] = useState(false)
@@ -144,6 +150,34 @@ export function TaskInputBar({
   const setDraft = useTaskDraftStore((s) => s.setDraft)
   const setDraftAgentChanges = useTaskDraftStore((s) => s.setDraftAgentChanges)
   const clearDraft = useTaskDraftStore((s) => s.clearDraft)
+  const computers = useComputerStore((s) => s.computers)
+  const users = useUserStore((s) => s.users)
+  const getUser = useUserStore((s) => s.getUser)
+  const repo = useRepoStore((s) => (task ? s.getRepo(task.repoId) : undefined))
+  // 可 @ 智能体 = 本任务已有 ∪ 代码库的智能体 ∪ 我自己拥有的。
+  const candidateAgents = useMemo(() => {
+    if (!task) return agents
+    const memberIds = new Set([...task.agentIds, ...task.pausedAgentIds])
+    const repoAgentIds = new Set(repo?.agents.map((agent) => agent.agentId) ?? [])
+    const ownedAgentIds = new Set(
+      agents
+        .filter((agent) =>
+          computers.some(
+            (computer) =>
+              computer.id === agent.computerId && computer.ownerUserId === currentUserId,
+          ),
+        )
+        .map((agent) => agent.id),
+    )
+    return agents.filter(
+      (agent) =>
+        memberIds.has(agent.id) || repoAgentIds.has(agent.id) || ownedAgentIds.has(agent.id),
+    )
+  }, [agents, task, repo, computers, currentUserId])
+  const humanCandidates = useMemo(
+    () => users.filter((user) => user.status === 'active' && user.id !== currentUserId),
+    [users, currentUserId],
+  )
   const mentionedAgentIds = useMemo(() => extractMentionedAgentIds(input), [input])
 
   // Refs for latest values (used in callbacks that depend on both text and attachments)
@@ -323,11 +357,27 @@ export function TaskInputBar({
     },
     [agents, restoreEditorFocus],
   )
+  const handleMentionUserPick = useCallback(
+    (userId: number) => {
+      editorRef.current?.insertUserMention(userId, getUser(userId)?.displayName ?? '成员')
+      requestAnimationFrame(restoreEditorFocus)
+    },
+    [getUser, restoreEditorFocus],
+  )
+  const openMentionPicker = useCallback(() => {
+    setMentionPickerOpen(true)
+    // 代码库的智能体只在 repo/get 详情里；打开选择器时按需拉取。
+    if (task)
+      void useRepoStore
+        .getState()
+        .fetchRepo(task.repoId)
+        .catch(() => undefined)
+  }, [task])
   const handleTriggeredMention = useCallback(() => {
     if (isClosed) return
     editorRef.current?.consumeMentionTrigger()
-    setMentionPickerOpen(true)
-  }, [isClosed])
+    openMentionPicker()
+  }, [isClosed, openMentionPicker])
 
   const handleSubmitShortcut = useCallback(() => {
     void handleSend()
@@ -363,7 +413,7 @@ export function TaskInputBar({
           reopening={reopening}
           selectedWorkflowAction={selectedWorkflowAction}
           onTrigger={onTrigger}
-          onOpenAgents={() => setMentionPickerOpen(true)}
+          onOpenAgents={openMentionPicker}
           onOpenWorkflow={() => setWorkflowSheetOpen(true)}
           onCloseTask={onCloseTask}
           onReopenTask={onReopenTask}
@@ -384,7 +434,7 @@ export function TaskInputBar({
             attachments={attachments}
             onAttachmentsChange={handleAttachmentsChange}
             disabled={sending || isSendingTemporaryCredentials}
-            allowedCategories={['agent', 'credential', 'repo']}
+            allowedCategories={['agent', 'credential', 'repo', 'user']}
             repoId={repoId}
             onTriggerMention={handleTriggeredMention}
             onUploadingChange={handleUploadingChange}
@@ -440,7 +490,12 @@ export function TaskInputBar({
         <TaskAgentSheet
           open={mentionPickerOpen}
           task={task}
-          agents={agents}
+          agents={candidateAgents}
+          humans={humanCandidates}
+          currentUserId={currentUserId}
+          ownerUserId={task.ownerUserId ?? null}
+          createdByUserId={task.createdByUserId ?? null}
+          onMentionUser={handleMentionUserPick}
           pendingChanges={agentChanges}
           mentionedAgentIds={mentionedAgentIds}
           onClose={closeAgentSheet}

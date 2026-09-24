@@ -50,7 +50,7 @@ test.describe('desktop large-screen layout', () => {
     await expect(page).toHaveURL(/\/home\?tab=profile$/)
     await expect(page.getByText('从左侧选择一项设置')).toBeVisible()
 
-    await page.getByTestId('list-column').getByRole('button', { name: '智能体' }).click()
+    await page.getByTestId('list-column').getByRole('button', { name: '@ 成员' }).click()
     await expect(page).toHaveURL(/\/agents$/)
     await expect(page.locator('[data-active="true"]')).toContainText('智能体')
   })

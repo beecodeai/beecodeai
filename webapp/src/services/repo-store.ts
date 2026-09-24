@@ -5,7 +5,12 @@
  * 通过 SDK client.repo.* 读写，启动时调用 fetchRepos() 同步。
  */
 import { create } from 'zustand'
-import type { RepoListResponse, RepoResponse, RepoType } from '@/lib/schemas/repos-api.js'
+import type {
+  RepoAgent,
+  RepoListResponse,
+  RepoResponse,
+  RepoType,
+} from '@/lib/schemas/repos-api.js'
 import { getClient } from '@/services/agent-client.js'
 import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 
@@ -30,6 +35,8 @@ export interface RepoConfig {
   workdirCacheSource: 'repo_file' | 'database'
   /** 该代码库的、任务启动时自动带上的凭证 ID（由归属 + 开关反投影） */
   credentialIds: number[]
+  /** 代码库的智能体（仅 repo/get 详情带；list 为空数组） */
+  agents: RepoAgent[]
   createdAt: number
   updatedAt: number
   deletedAt: number | null
@@ -113,6 +120,7 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
         : 'database'
       : r.workdirCacheSource,
     credentialIds: r.credentialIds ?? [],
+    agents: detail ? r.agents : [],
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     deletedAt: r.deletedAt ?? null,

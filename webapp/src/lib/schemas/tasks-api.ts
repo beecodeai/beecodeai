@@ -26,6 +26,12 @@ export interface TaskResponse {
   closedAt: number | null
   isRecurring?: boolean
   isPinned?: boolean
+  ownerUserId?: number | null
+  createdByUserId?: number | null
+  pinnedAt?: number | null
+  watching?: boolean
+  lastMentionEventId?: number | null
+  mentioned?: boolean
   recurrenceRule?: string | null
   dtstart?: number | null
   nextRunAt?: number | null
