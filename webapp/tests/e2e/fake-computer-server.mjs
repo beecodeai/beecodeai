@@ -469,6 +469,7 @@ function visualTask() {
     workflowStage: 'reviewing',
     privilegedMode: true,
     isPinned: pinnedVisualTaskIds.has(81),
+    pinnedAt: pinnedVisualTaskIds.has(81) ? 1 : null,
     autoFollowUpEnabled: true,
     lastEventId: 1,
     createdAt: 1,
@@ -490,6 +491,7 @@ function prComputerVisualTask() {
     workflowStage: 'developing',
     privilegedMode: false,
     isPinned: false,
+    pinnedAt: null,
     autoFollowUpEnabled: false,
     lastEventId: 951,
     createdAt: 1,
@@ -546,6 +548,7 @@ function recurringWaitingTask() {
     workflowStage: 'discussing',
     privilegedMode: true,
     isPinned: pinnedVisualTaskIds.has(82),
+    pinnedAt: pinnedVisualTaskIds.has(82) ? 1 : null,
     autoFollowUpEnabled: true,
     lastEventId: null,
     createdAt: Date.now(),
@@ -568,6 +571,7 @@ function recurringRunningTask() {
     workflowStage: 'developing',
     privilegedMode: false,
     isPinned: pinnedVisualTaskIds.has(83),
+    pinnedAt: pinnedVisualTaskIds.has(83) ? 1 : null,
     recurrenceRule: 'FREQ=WEEKLY',
     lastEventId: 1,
   }
@@ -584,6 +588,7 @@ function regularNoAgentTask() {
     workflowStage: 'discussing',
     privilegedMode: false,
     isPinned: pinnedVisualTaskIds.has(84),
+    pinnedAt: pinnedVisualTaskIds.has(84) ? 1 : null,
     autoFollowUpEnabled: false,
     lastEventId: null,
     createdAt: Date.now(),
@@ -599,6 +604,7 @@ function regularClosedTask() {
     status: 'closed',
     workflowStage: 'done',
     isPinned: pinnedVisualTaskIds.has(85),
+    pinnedAt: pinnedVisualTaskIds.has(85) ? 1 : null,
     createdAt: 1,
     updatedAt: 1,
     closedAt: 1,
@@ -614,6 +620,7 @@ function pausedAgentTask() {
     executorAgentId: 108,
     workflowStage: 'discussing',
     isPinned: false,
+    pinnedAt: null,
   }
 }
 
