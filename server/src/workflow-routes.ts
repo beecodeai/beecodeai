@@ -13,7 +13,6 @@ import { type CommittedChangeSet, recordTaskChange } from './committed-changes.j
 import { repos, tasks } from './db/schema.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringOccurrence } from './recurring-task.js'
-import type { MentionFilter } from './repo-visibility.js'
 import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
@@ -104,7 +103,6 @@ export async function applyWorkflow(
     changes: AppliedTaskAgentChange[]
     task: TaskAgentSnapshot
   },
-  mentionFilter?: MentionFilter,
 ): Promise<AppliedWorkflow> {
   const task = taskSnapshot ?? (await lockTaskRows(tx, [taskId]))[0]
   if (!task) objectNotFound('task', taskId)
@@ -130,7 +128,6 @@ export async function applyWorkflow(
         newStage: task.workflowStage,
         content,
         author,
-        ...(mentionFilter ? { mentionFilter } : {}),
         ...(agentUpdate ? { agentUpdate } : {}),
       },
       changes,
@@ -163,7 +160,6 @@ export async function applyWorkflow(
       newStage: rule.to,
       content,
       author,
-      ...(mentionFilter ? { mentionFilter } : {}),
       ...(agentUpdate ? { agentUpdate } : {}),
     },
     changes,

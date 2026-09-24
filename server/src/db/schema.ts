@@ -546,8 +546,6 @@ export const attachments = pgTable(
   {
     id: text('id').primaryKey(),
     taskId: integer('taskId'),
-    // 上传者；taskId 为空（孤儿附件）时用于读判定；存量行为 NULL。
-    createdByUserId: integer('createdByUserId'),
     filename: text('filename').notNull(),
     extension: text('extension').notNull(),
     sizeBytes: bigint('sizeBytes', { mode: 'number' }).notNull(),

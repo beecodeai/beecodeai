@@ -27,7 +27,6 @@ import {
 import { authorizeFileAccess } from './human-file-access.js'
 import { projectHumanRpcResult } from './human-projection.js'
 import { authenticateComputerToken, authenticateRpcRequest } from './human-request-auth.js'
-import { repoReadActorForHuman } from './repo-visibility.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
 import type { Router } from './router.js'
 import { type ComputerPrincipal, makeHandlerCtx } from './rpc.js'
@@ -321,18 +320,7 @@ export function buildApp({
         return binaryResponse(result, requestId)
       }
       if (requestAuth.humanFileSigner)
-        result = await projectHumanResult(
-          deps,
-          requestAuth.humanFileSigner,
-          method,
-          result,
-          requestAuth.humanPrincipal
-            ? repoReadActorForHuman(
-                requestAuth.humanPrincipal.userId,
-                requestAuth.humanPrincipal.isSuperAdmin,
-              )
-            : undefined,
-        )
+        result = await projectHumanResult(deps, requestAuth.humanFileSigner, method, result)
       const response = jsonResult(
         result,
         200,

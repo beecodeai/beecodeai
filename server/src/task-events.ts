@@ -5,7 +5,6 @@ import { recordTaskChange, recordTaskEventChange } from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
 import { agents, computers, repos, taskEvents, tasks } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
-import { filterMentions, type MentionFilter } from './repo-visibility.js'
 import { enqueueSearchRefresh, isEventWithinSearchLimit } from './search/search-outbox.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
@@ -33,8 +32,6 @@ export type TaskEventInput =
       type: 'comment'
       author: Author
       content: string
-      /** D8：只并入 actor 可读的 repo/credential 引用（internal 下无可剔除）。 */
-      mentionFilter?: MentionFilter
       agentUpdate?: {
         changes: AppliedTaskAgentChange[]
         task: TaskAgentSnapshot
@@ -49,8 +46,6 @@ export type TaskEventInput =
       workflowAction: string
       oldStage: string
       newStage: string
-      /** D8：只并入 actor 可读的 repo/credential 引用（internal 下无可剔除）。 */
-      mentionFilter?: MentionFilter
       agentUpdate?: {
         changes: AppliedTaskAgentChange[]
         task: TaskAgentSnapshot
@@ -165,9 +160,8 @@ export async function recordTaskEvent(
     .returning()
   if (!event) throw new Error('Task event insert returned no row')
 
-  // 轻回复与 child_event 不参与搜索索引（后者内嵌跨库子任务标题，索引阶段排除）；
-  // @ / 成员自动加入 / 自动跟进活动时间也一律不处理。
-  if (input.type !== 'reaction' && input.type !== 'child_event' && event.content?.trim()) {
+  // 轻回复不参与搜索索引；@ / 成员自动加入 / 自动跟进活动时间也一律不处理。
+  if (input.type !== 'reaction' && event.content?.trim()) {
     const [repo] = await tx
       .select({ repoType: repos.repoType })
       .from(repos)
@@ -262,9 +256,8 @@ export async function recordTaskEvent(
 
   if ((input.type === 'comment' || input.type === 'workflow_action') && input.content) {
     const mentions = extractMentions(input.content)
-    const readable = filterMentions(mentions, input.mentionFilter)
-    updates.credentialIds = [...new Set([...task.credentialIds, ...readable.credentialIds])]
-    updates.referencedRepoIds = [...new Set([...task.referencedRepoIds, ...readable.repoIds])]
+    updates.credentialIds = [...new Set([...task.credentialIds, ...mentions.credentialIds])]
+    updates.referencedRepoIds = [...new Set([...task.referencedRepoIds, ...mentions.repoIds])]
   }
 
   const closesActivity =

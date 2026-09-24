@@ -3,7 +3,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
 import { agents, computers, repoMembers, repos, users } from '../../src/db/schema.js'
 import { registerRepoRoutes } from '../../src/repo-routes.js'
-import { clearRepoVisibilityCache } from '../../src/repo-visibility.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
 import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
 
@@ -26,8 +25,6 @@ async function rpc(
 ): Promise<Record<string, unknown>> {
   const handler = handlers.get(method)
   if (!handler) throw new Error(`Missing handler: ${method}`)
-  // 直接调 handler 绕过 Router；每次调用前清可见集缓存，避免 TTL 窗口内读到旧集合。
-  clearRepoVisibilityCache()
   const ctx: HandlerCtx = {
     deps: { db: database } as unknown as HandlerCtx['deps'],
     requestId: 'repo-membership-test',
@@ -42,7 +39,6 @@ async function rpcAsAgent(
 ): Promise<Record<string, unknown>> {
   const handler = handlers.get(method)
   if (!handler) throw new Error(`Missing handler: ${method}`)
-  clearRepoVisibilityCache()
   const ctx: HandlerCtx = {
     deps: { db: database } as unknown as HandlerCtx['deps'],
     requestId: 'repo-membership-agent-test',

@@ -66,12 +66,7 @@ function notFound(type: string, id: string | number): never {
 
 export async function commitAttachment(
   deps: ServerDependencies,
-  input: z.infer<typeof AttachmentUploadMetadataSchema> & {
-    tempPath: string
-    sizeBytes: number
-    /** 上传者 effective userId（human/agent/computer 均落到 owner）；未知才 NULL。 */
-    createdByUserId?: number | null
-  },
+  input: z.infer<typeof AttachmentUploadMetadataSchema> & { tempPath: string; sizeBytes: number },
 ): Promise<Record<string, unknown>> {
   if (
     !Number.isSafeInteger(input.sizeBytes) ||
@@ -117,7 +112,6 @@ export async function commitAttachment(
         .values({
           id,
           taskId: input.taskId ?? null,
-          createdByUserId: input.createdByUserId ?? null,
           filename: input.filename,
           extension,
           sizeBytes: input.sizeBytes,

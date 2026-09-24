@@ -1,5 +1,5 @@
 {
-  "id": "0d693851-2f75-4eb6-9864-04a62e657874",
+  "id": "f0fa0b4d-7ff7-4c3a-8fcd-5ca84191e484",
   "prevId": "414b7a95-3fa9-4ab7-84ca-930dc9227841",
   "version": "7",
   "dialect": "postgresql",
@@ -374,12 +374,6 @@
         },
         "taskId": {
           "name": "taskId",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "createdByUserId": {
-          "name": "createdByUserId",
           "type": "integer",
           "primaryKey": false,
           "notNull": false

@@ -35,7 +35,6 @@ export async function handleAttachmentStreamUpload(
   res: ServerResponse,
   deps: ServerDependencies,
   requestId: string,
-  createdByUserId: number | null,
 ): Promise<number> {
   const start = Date.now()
   const method = req.method ?? 'POST'
@@ -193,7 +192,6 @@ export async function handleAttachmentStreamUpload(
           ...metadata,
           tempPath,
           sizeBytes,
-          createdByUserId,
         })
         settled = true
         const serialized = serializeJson(attachment)

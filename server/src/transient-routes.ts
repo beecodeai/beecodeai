@@ -16,7 +16,6 @@ import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
 import { agents, computers, sessions, tasks } from './db/schema.js'
 import { selfTestModelProvider } from './model-provider-self-test.js'
-import { requireRepoReadActor, visibleRepoIds } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import {
   agentModelOptionsResponse,
@@ -349,7 +348,7 @@ const usage: RpcHandler = async (ctx, raw) => {
   const agentIds = [...new Set(report.taskUsage.map((row) => row.agentId))]
   const [taskRows, agentRows] = await Promise.all([
     sql(ctx)
-      .select({ id: tasks.id, title: tasks.title, repoId: tasks.repoId })
+      .select({ id: tasks.id, title: tasks.title })
       .from(tasks)
       .where(inArray(tasks.id, taskIds)),
     sql(ctx)
@@ -357,23 +356,15 @@ const usage: RpcHandler = async (ctx, raw) => {
       .from(agents)
       .where(inArray(agents.id, agentIds)),
   ])
-  const actor = await requireRepoReadActor(ctx)
-  const visible = await visibleRepoIds(sql(ctx), actor)
-  const taskVisible = new Map(
-    taskRows.map((row) => [row.id, visible.has(Number(row.repoId))] as const),
-  )
   const taskTitles = new Map(taskRows.map((row) => [row.id, row.title]))
   const agentNames = new Map(agentRows.map((row) => [row.id, row.name]))
   return {
     ...report,
-    // taskUsage 只保留可见库的任务；Task 行缺失（数据不一致）保持原行为。
-    taskUsage: report.taskUsage
-      .filter((row) => taskVisible.get(row.taskId) !== false)
-      .map((row) => ({
-        ...row,
-        taskTitle: taskTitles.get(row.taskId) ?? row.taskTitle,
-        agentName: agentNames.get(row.agentId) ?? row.agentName,
-      })),
+    taskUsage: report.taskUsage.map((row) => ({
+      ...row,
+      taskTitle: taskTitles.get(row.taskId) ?? row.taskTitle,
+      agentName: agentNames.get(row.agentId) ?? row.agentName,
+    })),
   }
 }
 const ccusageStatus: RpcHandler = async (ctx, raw) => {

@@ -8,7 +8,6 @@ import { sessions, taskEvents, tasks as taskTable } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { type HumanFileSigner, humanFileSigner } from './human-file-access.js'
 import { projectHumanEvents } from './human-projection.js'
-import { repoReadActorForHuman, sessionTaskTarget, visibleRepoIds } from './repo-visibility.js'
 import { taskEventRow } from './task-events.js'
 import { logRelayError, openRelay, RelayTransportError } from './ws-relay.js'
 import { attachUpgradeDispatcher, type UpgradeHandler } from './ws-upgrade.js'
@@ -218,10 +217,6 @@ export function createStreamUpgradeHandler(
       return
     }
     const { signer } = connection
-    const projectionActor = repoReadActorForHuman(
-      connection.principal.userId,
-      connection.principal.isSuperAdmin,
-    )
     const projectEvents = options.projectEvents ?? projectHumanEvents
     const cancelGlobal = deps.globalEvents.subscribe((event) => {
       void lane.send({ type: 'global-event', event }).catch(() => ws.terminate())
@@ -253,18 +248,6 @@ export function createStreamUpgradeHandler(
           return
         }
         if (msg.type === 'subscribe') {
-          const target = await sessionTaskTarget(deps.db.orm, msg.sessionId)
-          if (target && !(await visibleRepoIds(deps.db.orm, projectionActor)).has(target.repoId)) {
-            void lane.send(
-              errorFrame(
-                'subscribe-response',
-                msg.requestId,
-                'PermissionDenied',
-                'You do not have permission to view this session',
-              ),
-            )
-            return
-          }
           const previous = subscriptions.get(msg.sessionId)
           previous?.controller.abort()
           const controller = new AbortController()
@@ -331,23 +314,12 @@ export function createStreamUpgradeHandler(
           return
         }
         const [task] = await deps.db.orm
-          .select({ id: taskTable.id, repoId: taskTable.repoId })
+          .select({ id: taskTable.id })
           .from(taskTable)
           .where(eq(taskTable.id, msg.taskId))
         if (!task) {
           void lane.send(
             errorFrame('subscribe-task-response', msg.requestId, 'TaskNotFound', 'Task not found'),
-          )
-          return
-        }
-        if (!(await visibleRepoIds(deps.db.orm, projectionActor)).has(Number(task.repoId))) {
-          void lane.send(
-            errorFrame(
-              'subscribe-task-response',
-              msg.requestId,
-              'PermissionDenied',
-              'You do not have permission to view this task',
-            ),
           )
           return
         }
@@ -361,12 +333,7 @@ export function createStreamUpgradeHandler(
           else {
             void lane
               .sendComputed(async () => {
-                const [projected] = await projectEvents(
-                  deps,
-                  signer,
-                  [wireTaskEvent(event)],
-                  projectionActor,
-                )
+                const [projected] = await projectEvents(deps, signer, [wireTaskEvent(event)])
                 return { type: 'task-event', event: projected }
               })
               .catch(() => ws.terminate())
@@ -392,12 +359,7 @@ export function createStreamUpgradeHandler(
           })
           if (tasks.get(msg.taskId)?.generation !== generation) return
           const ids = new Set(rows.map((x) => Number(x.id)))
-          const projectedRows = await projectEvents(
-            deps,
-            signer,
-            rows.map(wireTaskEvent),
-            projectionActor,
-          )
+          const projectedRows = await projectEvents(deps, signer, rows.map(wireTaskEvent))
           for (const event of projectedRows)
             await lane.send({
               type: 'task-event',
@@ -410,12 +372,7 @@ export function createStreamUpgradeHandler(
               break
             }
             for (const row of pending) ids.add(Number(row.id))
-            const projected = await projectEvents(
-              deps,
-              signer,
-              pending.map(wireTaskEvent),
-              projectionActor,
-            )
+            const projected = await projectEvents(deps, signer, pending.map(wireTaskEvent))
             for (const event of projected)
               await lane.send({
                 type: 'task-event',

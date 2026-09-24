@@ -94,17 +94,6 @@ describe('search documents', () => {
         createdAt: 456,
       }),
     ).toBeNull()
-    // child_event 内嵌被引用子任务标题，索引阶段必须排除（读侧另做脱敏）。
-    expect(
-      eventSearchDocument({
-        id: 10,
-        taskId: 7,
-        repoId: 3,
-        content: 'SecretChild 标题',
-        createdAt: 456,
-        type: 'child_event',
-      }),
-    ).toBeNull()
   })
 })
 

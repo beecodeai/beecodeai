@@ -1,4 +1,4 @@
-import { and, asc, sql as dbSql, desc, eq, inArray, isNull } from 'drizzle-orm'
+import { and, asc, sql as dbSql, desc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   assertRepo,
@@ -14,7 +14,6 @@ import {
 import type { ServerOrm } from './db/database.js'
 import { credentialFiles, credentials } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
-import { requireRepoReadActor, visibleRepoIds } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 const MAX_FILES = 32
@@ -212,17 +211,10 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
 const credentialList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
   const db = sql(ctx)
-  const actor = await requireRepoReadActor(ctx)
-  const visible = [...(await visibleRepoIds(db, actor))]
   const rows = await db
     .select({ id: credentials.id })
     .from(credentials)
-    .where(
-      and(
-        isNull(credentials.deletedAt),
-        visible.length === 0 ? dbSql`false` : inArray(credentials.repoId, visible),
-      ),
-    )
+    .where(isNull(credentials.deletedAt))
     .orderBy(desc(credentials.createdAt))
   return { items: await Promise.all(rows.map((row) => credentialSummary(db, row.id))) }
 }

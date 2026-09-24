@@ -1,12 +1,9 @@
 import type { SERVER_METHODS } from './methods.js'
 import {
-  attachmentReadAccess,
   canReadRepo,
-  fileRefReadAccess,
-  repoIdForCredential,
+  repoExists,
   repoPermissionDenied,
   resolveRepoReadActor,
-  sessionTaskTarget,
   taskReadTarget,
 } from './repo-visibility.js'
 import { type HandlerCtx, RpcError } from './rpc.js'
@@ -15,21 +12,16 @@ import { type HandlerCtx, RpcError } from './rpc.js'
  * 每个 SERVER_METHOD 的读权限挂法（单一注册表）。
  * - none：不读代码库内容（写、daemon 通道、系统方法等）。
  * - query-filtered：handler 内部把可见 repo 集合下推到查询/搜索（Router 不代劳）。
- * - repo/task/session/attachment/file-ref/credential/task-or-session：按 id 解析资源后判定。
+ * - repo / task：按 id 解析资源归属库后判定。
  *
  * 用 satisfies 强制穷举：新增 SERVER_METHOD 而漏分类会在 typecheck 直接失败（fail-closed）。
- * 所有 by-id 入口一律只按代码库可见性判定，不引入任务级例外（Boss 206044 定按 v3.8）。
+ * 本轮只覆盖 task / repo 两类资源（Boss 2026-09-24 定稿 v6.1）。
  */
 export type ReadScope =
   | { kind: 'none' }
   | { kind: 'query-filtered' }
   | { kind: 'repo'; param: string }
-  | { kind: 'task'; param?: string }
-  | { kind: 'session'; param: string }
-  | { kind: 'attachment'; param: string }
-  | { kind: 'file-ref'; param: string }
-  | { kind: 'credential'; param: string }
-  | { kind: 'task-or-session'; taskParam: string; sessionParam: string }
+  | { kind: 'task'; param: string }
 
 type ServerMethod = (typeof SERVER_METHODS)[number]
 
@@ -53,11 +45,11 @@ export const REPO_READ_SCOPE = {
   'codebuddy/authStart': { kind: 'none' },
   'codebuddy/authStatus': { kind: 'none' },
   'attachment/deleteTemporaryContent': { kind: 'none' },
-  'attachment/get': { kind: 'attachment', param: 'id' },
+  'attachment/get': { kind: 'none' },
   'collection/create': { kind: 'none' },
   'collection/delete': { kind: 'none' },
-  'collection/get': { kind: 'query-filtered' },
-  'collection/list': { kind: 'query-filtered' },
+  'collection/get': { kind: 'none' },
+  'collection/list': { kind: 'none' },
   'collection/update': { kind: 'none' },
   'comment/create': { kind: 'none' },
   'computer/create': { kind: 'none' },
@@ -76,10 +68,10 @@ export const REPO_READ_SCOPE = {
   'credential/copy': { kind: 'none' },
   'credential/create': { kind: 'none' },
   'credential/delete': { kind: 'none' },
-  'credential/get': { kind: 'credential', param: 'id' },
-  'credential/list': { kind: 'query-filtered' },
+  'credential/get': { kind: 'none' },
+  'credential/list': { kind: 'none' },
   'credential/update': { kind: 'none' },
-  'file/createAccessUrl': { kind: 'file-ref', param: 'ref' },
+  'file/createAccessUrl': { kind: 'none' },
   'daemon/computer/enroll': { kind: 'none' },
   'daemon/computer/heartbeat': { kind: 'none' },
   'daemon/credential/materialize': { kind: 'none' },
@@ -91,7 +83,7 @@ export const REPO_READ_SCOPE = {
   'memory/add': { kind: 'none' },
   'memory/edit': { kind: 'none' },
   'memory/forget': { kind: 'none' },
-  'memory/list': { kind: 'query-filtered' },
+  'memory/list': { kind: 'none' },
   'memory/purge': { kind: 'none' },
   'memory/reinforce': { kind: 'none' },
   'memory/restore': { kind: 'none' },
@@ -102,16 +94,8 @@ export const REPO_READ_SCOPE = {
   'memoryPool/list': { kind: 'none' },
   'memoryPool/merge': { kind: 'none' },
   'memoryPool/rename': { kind: 'none' },
-  'modelPerformance/list': {
-    kind: 'task-or-session',
-    taskParam: 'taskId',
-    sessionParam: 'sessionId',
-  },
-  'modelPerformance/summary': {
-    kind: 'task-or-session',
-    taskParam: 'taskId',
-    sessionParam: 'sessionId',
-  },
+  'modelPerformance/list': { kind: 'none' },
+  'modelPerformance/summary': { kind: 'none' },
   'modelProvider/create': { kind: 'none' },
   'modelProvider/delete': { kind: 'none' },
   'modelProvider/get': { kind: 'none' },
@@ -119,11 +103,11 @@ export const REPO_READ_SCOPE = {
   'modelProvider/update': { kind: 'none' },
   'modelProvider/selfTest': { kind: 'none' },
   'pullRequest/create': { kind: 'none' },
-  'pullRequest/list': { kind: 'task' },
-  'pullRequest/listComputers': { kind: 'task', param: 'taskId' },
+  'pullRequest/list': { kind: 'none' },
+  'pullRequest/listComputers': { kind: 'none' },
   'pullRequest/merge': { kind: 'none' },
   'pullRequest/resolveLinks': { kind: 'none' },
-  'pullRequest/view': { kind: 'task', param: 'taskId' },
+  'pullRequest/view': { kind: 'none' },
   'repo/addAgent': { kind: 'none' },
   'repo/addMember': { kind: 'none' },
   'repo/create': { kind: 'none' },
@@ -138,16 +122,16 @@ export const REPO_READ_SCOPE = {
   'server/health': { kind: 'none' },
   'serverConfig/list': { kind: 'none' },
   'serverConfig/update': { kind: 'none' },
-  'session/abandon': { kind: 'session', param: 'sessionId' },
-  'session/close': { kind: 'session', param: 'sessionId' },
-  'session/contextUsage': { kind: 'session', param: 'sessionId' },
-  'session/runtimeInfo': { kind: 'session', param: 'sessionId' },
-  'session/get': { kind: 'session', param: 'sessionId' },
-  'session/gitStatus': { kind: 'session', param: 'sessionId' },
-  'session/interrupt': { kind: 'session', param: 'sessionId' },
-  'session/list': { kind: 'query-filtered' },
-  'session/messages': { kind: 'session', param: 'sessionId' },
-  'session/status': { kind: 'session', param: 'sessionId' },
+  'session/abandon': { kind: 'none' },
+  'session/close': { kind: 'none' },
+  'session/contextUsage': { kind: 'none' },
+  'session/runtimeInfo': { kind: 'none' },
+  'session/get': { kind: 'none' },
+  'session/gitStatus': { kind: 'none' },
+  'session/interrupt': { kind: 'none' },
+  'session/list': { kind: 'none' },
+  'session/messages': { kind: 'none' },
+  'session/status': { kind: 'none' },
   'task/close': { kind: 'none' },
   'task/create': { kind: 'none' },
   'task/changeRepo': { kind: 'none' },
@@ -163,7 +147,7 @@ export const REPO_READ_SCOPE = {
   'task/setPinned': { kind: 'none' },
   'task/trigger': { kind: 'none' },
   'task/update': { kind: 'none' },
-  'usage/generate': { kind: 'query-filtered' },
+  'usage/generate': { kind: 'none' },
   'usage/ccusageInstall': { kind: 'none' },
   'usage/ccusageStatus': { kind: 'none' },
   'user/createInvite': { kind: 'none' },
@@ -188,73 +172,22 @@ export async function assertRepoReadScope(
 ): Promise<void> {
   const scope = (REPO_READ_SCOPE as Record<string, ReadScope | undefined>)[method]
   // 非标准 SERVER_METHOD 的动态路由（acceptance-only / 测试注入）不参与读判定；
-  // 标准方法漏分类由 satisfies Record<ServerMethod, ReadScope> 在编译期拦截。
+  // 标准方法漏分类由 satisfies 在编译期拦截。
   if (!scope) return
   if (scope.kind === 'none' || scope.kind === 'query-filtered') return
   const actor = await resolveRepoReadActor(ctx)
   if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
-  // db 延迟到确认请求带资源 id 后再取，未带资源的请求不触碰依赖。
-  switch (scope.kind) {
-    case 'repo': {
-      const repoId = positiveIntParam(params[scope.param])
-      if (repoId === undefined) return
-      if (!(await canReadRepo(ctx.deps.db.orm, actor, repoId))) repoPermissionDenied()
-      return
-    }
-    case 'task': {
-      const taskId = scope.param
-        ? positiveIntParam(params[scope.param])
-        : ctx.agentPrincipal?.taskId
-      if (taskId === undefined) return
-      const target = await taskReadTarget(ctx.deps.db.orm, taskId)
-      if (!target) return
-      if (!(await canReadRepo(ctx.deps.db.orm, actor, target.repoId))) repoPermissionDenied()
-      return
-    }
-    case 'session': {
-      const sessionId = positiveIntParam(params[scope.param])
-      if (sessionId === undefined) return
-      const target = await sessionTaskTarget(ctx.deps.db.orm, sessionId)
-      if (!target) return
-      if (!(await canReadRepo(ctx.deps.db.orm, actor, target.repoId))) repoPermissionDenied()
-      return
-    }
-    case 'credential': {
-      const credentialId = positiveIntParam(params[scope.param])
-      if (credentialId === undefined) return
-      const repoId = await repoIdForCredential(ctx.deps.db.orm, credentialId)
-      if (repoId === undefined) return
-      if (!(await canReadRepo(ctx.deps.db.orm, actor, repoId))) repoPermissionDenied()
-      return
-    }
-    case 'attachment': {
-      const rawAttachmentId = params[scope.param]
-      const attachmentId = typeof rawAttachmentId === 'string' ? rawAttachmentId : undefined
-      if (attachmentId === undefined) return
-      const access = await attachmentReadAccess(ctx.deps.db.orm, actor, attachmentId)
-      if (access === 'denied') repoPermissionDenied()
-      return
-    }
-    case 'file-ref': {
-      const rawRef = params[scope.param]
-      const ref = typeof rawRef === 'string' ? rawRef : undefined
-      if (ref === undefined) return
-      const access = await fileRefReadAccess(ctx.deps.db.orm, actor, ref)
-      if (access === 'denied') repoPermissionDenied()
-      return
-    }
-    case 'task-or-session': {
-      const taskId = positiveIntParam(params[scope.taskParam])
-      const sessionId = positiveIntParam(params[scope.sessionParam])
-      const target =
-        taskId !== undefined
-          ? await taskReadTarget(ctx.deps.db.orm, taskId)
-          : sessionId !== undefined
-            ? await sessionTaskTarget(ctx.deps.db.orm, sessionId)
-            : undefined
-      if (!target) return
-      if (!(await canReadRepo(ctx.deps.db.orm, actor, target.repoId))) repoPermissionDenied()
-      return
-    }
+  if (scope.kind === 'repo') {
+    const repoId = positiveIntParam(params[scope.param])
+    if (repoId === undefined) return
+    // 先判存在：不存在时交给原 handler 返回 404，不能误判成 403。
+    if (!(await repoExists(ctx.deps.db.orm, repoId))) return
+    if (!(await canReadRepo(ctx.deps.db.orm, actor, repoId))) repoPermissionDenied()
+    return
   }
+  const taskId = positiveIntParam(params[scope.param])
+  if (taskId === undefined) return
+  const target = await taskReadTarget(ctx.deps.db.orm, taskId)
+  if (!target) return
+  if (!(await canReadRepo(ctx.deps.db.orm, actor, target.repoId))) repoPermissionDenied()
 }

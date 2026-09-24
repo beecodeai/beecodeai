@@ -1,15 +1,14 @@
-import { and, asc, count, desc, eq, exists, inArray, lt, or, type SQL, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, inArray, lt, or, type SQL, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, parse, type Register, stamp } from './business-shared.js'
 import { recordSessionChange } from './committed-changes.js'
-import { repos, sessions, tasks } from './db/schema.js'
+import { sessions } from './db/schema.js'
 import {
   DEFAULT_PAGE_SIZE,
   decodePageCursor,
   encodePageCursor,
   MAX_PAGE_SIZE,
 } from './page-cursor.js'
-import { requireRepoReadActor, visibleRepoIds } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { EndReason } from './session-planner.js'
 
@@ -32,20 +31,7 @@ const list: RpcHandler = async (ctx, raw) => {
     throw new RpcError('InvalidParams', 'taskId and taskIds cannot be combined')
   if (p.latestPerTaskAgent && p.taskIds === undefined)
     throw new RpcError('InvalidParams', 'latestPerTaskAgent requires taskIds')
-  const actor = await requireRepoReadActor(ctx)
-  const visible = [...(await visibleRepoIds(ctx.deps.db.orm, actor))]
-  const filters: SQL[] = [
-    // session 归属任务的可读库白名单；不可见库的会话静默过滤（不破坏分页/total）。
-    visible.length === 0
-      ? sql`false`
-      : exists(
-          ctx.deps.db.orm
-            .select({ id: repos.id })
-            .from(tasks)
-            .innerJoin(repos, eq(repos.id, tasks.repoId))
-            .where(and(eq(tasks.id, sessions.taskId), inArray(repos.id, visible))),
-        ),
-  ]
+  const filters: SQL[] = []
   if (p.taskId !== undefined) filters.push(eq(sessions.taskId, p.taskId))
   if (p.agentId !== undefined) filters.push(eq(sessions.agentId, p.agentId))
   if (p.computerId !== undefined) filters.push(eq(sessions.computerId, p.computerId))

@@ -3,7 +3,6 @@ import { z } from 'zod'
 import { IdSchema, parse, type Register, sql } from './business-shared.js'
 import { memoryPools, repos, tasks } from './db/schema.js'
 import { RpcError } from './errors.js'
-import { requireRepoReadActor, visibleRepoIds } from './repo-visibility.js'
 import type { RpcHandler } from './rpc.js'
 import {
   type AgentMemoryActor,
@@ -133,36 +132,13 @@ const memoryList: RpcHandler = async (ctx, raw) => {
   )
   await assertPublicMemoryPoolOwner(ctx, p)
   const db = sql(ctx)
-  const projected = await listAgentMemoryState(db, {
+  const value = await listAgentMemoryState(db, {
     actor: actor(p),
     ...(p.scopes === undefined ? {} : { scopes: p.scopes as MemoryScope[] }),
     ...(p.memoryPoolId === undefined ? {} : { memoryPoolId: p.memoryPoolId }),
     ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
     ...(p.includeForgotten === undefined ? {} : { includeForgotten: p.includeForgotten }),
   })
-  // repo scope 的 Memory 正文只保留可见库；被隐藏时该 scope 上下文清零（不泄露正文/计数）。
-  const actorUser = await requireRepoReadActor(ctx)
-  const visible = await visibleRepoIds(db, actorUser)
-  const visibleMemories = projected.memories.filter(
-    (memory) => memory.repo_id === null || visible.has(memory.repo_id),
-  )
-  const value =
-    visibleMemories.length === projected.memories.length
-      ? projected
-      : {
-          ...projected,
-          memories: visibleMemories,
-          effective_contexts: projected.effective_contexts.repo
-            ? {
-                ...projected.effective_contexts,
-                repo: {
-                  ...projected.effective_contexts.repo,
-                  used_tokens: 0,
-                  total_tokens: 0,
-                },
-              }
-            : projected.effective_contexts,
-        }
   const taskIds = [
     ...new Set(
       value.memories.flatMap((memory) =>
