@@ -454,6 +454,8 @@ const performanceListQuery = performanceQuery
     limit: z.number().int().positive().max(500).optional(),
     offset: z.number().int().nonnegative().optional(),
     order: z.enum(['recent', 'impact']).optional(),
+    modelOnly: z.boolean().optional(),
+    problemOnly: z.boolean().optional(),
   })
   .strict()
 const modelPerformanceSummary: RpcHandler = async (ctx, raw) => {

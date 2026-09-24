@@ -8,6 +8,7 @@ import { getClient } from '@/services/agent-client'
 import { useModelPerformanceStore } from '@/services/model-performance-store'
 import { useProviderStore } from '@/services/provider-store'
 import {
+  errorClassLabel,
   formatMs,
   formatPercent,
   formatSpeed,
@@ -279,6 +280,9 @@ export const PerformanceModelDetail: FC = () => {
                         <div className="flex items-center justify-between">
                           <span className="text-sm text-foreground">
                             {OUTCOME_LABELS[record.outcome]}
+                            {errorClassLabel(record.errorClass)
+                              ? ` · ${errorClassLabel(record.errorClass)}`
+                              : ''}
                             {record.httpStatus ? ` · HTTP ${record.httpStatus}` : ''}
                           </span>
                           <span className="text-sm tabular-nums text-muted-foreground">
