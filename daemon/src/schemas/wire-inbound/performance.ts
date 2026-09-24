@@ -19,4 +19,8 @@ export const PerformanceListParamsSchema = PerformanceSummaryParamsSchema.extend
   limit: z.number().int().positive().max(500).optional(),
   offset: z.number().int().nonnegative().optional(),
   order: z.enum(['recent', 'impact']).optional(),
+  /** 只保留模型调用 endpoint；默认 false（additive，保持旧行为）。 */
+  modelOnly: z.boolean().optional(),
+  /** 只保留非 completed（含 cancelled）；默认 false。 */
+  problemOnly: z.boolean().optional(),
 }).strict()

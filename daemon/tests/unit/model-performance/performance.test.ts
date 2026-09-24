@@ -228,6 +228,60 @@ describe('PerformanceStore', () => {
     expect(store.list({ since: 0, until: 30_000, limit: 10 }).total).toBe(1)
     store.close()
   })
+
+  it('filters list by modelOnly/problemOnly and matches the effective model on the byModel key', () => {
+    const store = new PerformanceStore({ dbPath: join(dir, 'filter.db'), now: () => 2_000 })
+    store.enqueue(record({ outcome: 'completed' }))
+    store.enqueue(record({ outcome: 'cancelled', errorClass: null }))
+    store.enqueue(
+      record({
+        endpointClass: 'other',
+        requestedModel: null,
+        responseModel: null,
+        requestPath: '/v1/files',
+      }),
+    )
+    // requestedModel 为空时 byModel key 取 responseModel（P6）
+    store.enqueue(record({ providerId: 9, requestedModel: null, responseModel: 'resp-only' }))
+    // providerId 为空时 byModel key 以空串前缀编码
+    store.enqueue(
+      record({ providerId: null, requestedModel: null, responseModel: 'null-provider' }),
+    )
+
+    expect(store.list({ since: 0, until: 10_000, limit: 10 }).total).toBe(5)
+
+    const modelOnly = store.list({ since: 0, until: 10_000, limit: 10, modelOnly: true })
+    expect(modelOnly.total).toBe(4)
+
+    const problemOnly = store.list({ since: 0, until: 10_000, limit: 10, problemOnly: true })
+    expect(problemOnly.total).toBe(1)
+    expect(problemOnly.items[0].outcome).toBe('cancelled')
+
+    expect(
+      store.list({ since: 0, until: 10_000, limit: 10, modelOnly: true, problemOnly: true }).total,
+    ).toBe(1)
+
+    // P6：模型详情按聚合 key 匹配，requestedModel 为空也能查到
+    const fallback = store.list({ since: 0, until: 10_000, limit: 10, modelKey: '9|resp-only' })
+    expect(fallback.total).toBe(1)
+    expect(fallback.items[0].responseModel).toBe('resp-only')
+
+    const nullProvider = store.list({
+      since: 0,
+      until: 10_000,
+      limit: 10,
+      modelKey: '|null-provider',
+    })
+    expect(nullProvider.total).toBe(1)
+    expect(nullProvider.items[0].providerId).toBeNull()
+
+    // 非模型行的 key（两者皆空）不会与模型行混淆
+    expect(
+      store.list({ since: 0, until: 10_000, limit: 10, modelKey: '4|gpt-x', modelOnly: true })
+        .total,
+    ).toBe(2)
+    store.close()
+  })
 })
 
 describe('LocalModelGateway', () => {

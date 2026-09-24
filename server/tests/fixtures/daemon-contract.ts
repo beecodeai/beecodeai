@@ -292,8 +292,8 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
   },
   {
     method: 'runtime/modelPerformanceList',
-    validRequest: { since: 0, until: 1 },
-    invalidRequest: { since: 0 },
+    validRequest: { since: 0, until: 1, modelOnly: true, problemOnly: false },
+    invalidRequest: { since: 0, modelOnly: 'yes' },
     validResponse: { items: [], total: 0 },
     invalidResponse: null,
   },

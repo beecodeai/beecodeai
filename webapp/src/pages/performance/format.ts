@@ -40,7 +40,7 @@ export const OUTCOME_LABELS: Record<PerformanceOutcome, string> = {
   completed: '完成',
   httpError: 'HTTP 错误',
   networkError: '网络错误',
-  timeout: '网关兜底超时',
+  timeout: '超时',
   cancelled: '中断',
   streamError: '流内错误',
 }
@@ -91,4 +91,27 @@ export const PROXY_LABELS: Record<ProxyMode, string> = {
   https: 'HTTPS 代理',
   socks: 'SOCKS 代理',
   unknown: '未知',
+}
+
+/** errorClass 是网关/上游的原始错误名，界面需要可读文案（P7）。 */
+export const ERROR_CLASS_LABELS: Record<string, string> = {
+  AbortError: '客户端断开',
+  TypeError: '连接失败',
+  no_response: '无响应',
+  gateway_timeout: '网关兜底',
+  stream_closed: '流提前结束',
+  overloaded_error: '上游过载',
+}
+
+/** 列表行用短文案；无错误时为 null，未知错误名原样返回便于排查。 */
+export function errorClassLabel(value: string | null | undefined): string | null {
+  if (!value) return null
+  return ERROR_CLASS_LABELS[value] ?? value
+}
+
+/** 详情抽屉用：已识别的给「中文（原始）」，保留原始名用于诊断。 */
+export function formatErrorClass(value: string | null | undefined): string {
+  if (!value) return '—'
+  const label = ERROR_CLASS_LABELS[value]
+  return label ? `${label}（${value}）` : value
 }
