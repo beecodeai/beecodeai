@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { registerCredentialRoutes } from '../../src/credential-routes.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
 import { registerRepoRoutes } from '../../src/repo-routes.js'
+import { clearRepoVisibilityCache } from '../../src/repo-visibility.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
 import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
 
@@ -17,6 +18,8 @@ let ctx: HandlerCtx
 async function rpc(method: string, params: Record<string, unknown> = {}) {
   const handler = handlers.get(method)
   if (!handler) throw new Error(`Missing handler: ${method}`)
+  // 直接调 handler 绕过 Router；每次调用前清可见集缓存，避免 TTL 窗口内读到旧集合。
+  clearRepoVisibilityCache()
   return handler(ctx, params) as Promise<Record<string, unknown>>
 }
 

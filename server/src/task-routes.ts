@@ -20,6 +20,14 @@ import {
 } from './page-cursor.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
+import {
+  computeMentionFilter,
+  filterMentions,
+  requireRepoReadActor,
+  resolveRepoReadActor,
+  taskReadTarget,
+  visibleRepoIds,
+} from './repo-visibility.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
@@ -93,6 +101,12 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   const at = Date.now()
   const description = input.description ?? ''
   const mentions = extractMentions(description)
+  // D8：只并入 actor 可读的 repo/credential 引用；internal 下无可剔除（行为不变）。
+  const actor = await resolveRepoReadActor(ctx)
+  const readableMentions = filterMentions(
+    mentions,
+    actor ? await computeMentionFilter(ctx.deps.db.orm, actor, mentions) : undefined,
+  )
   const attachmentIds = [...extractAttachmentRefs(description)]
     .map((ref) => parseAttachmentRef(ref).id)
     .sort()
@@ -137,8 +151,8 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         dtstart,
         recurringAgentIds: isRecurring ? [...new Set(input.recurringAgentIds ?? [])] : [],
         nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart }),
-        credentialIds: mentions.credentialIds,
-        referencedRepoIds: mentions.repoIds,
+        credentialIds: readableMentions.credentialIds,
+        referencedRepoIds: readableMentions.repoIds,
       })
       .returning()
     if (!created) throw new Error('Task insert returned no row')
@@ -198,11 +212,18 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
     task.parentTaskId === null
       ? []
       : await ctx.deps.db.orm
-          .select({ title: tasks.title })
+          .select({ title: tasks.title, repoId: tasks.repoId })
           .from(tasks)
           .where(eq(tasks.id, task.parentTaskId))
           .limit(1)
-  const result = { ...taskRow(task), parentTitle: parent?.title ?? null }
+  // 逐引用渲染：父任务不可读（且非该父的直接子任务的父 executor）⇒ parentTitle=null，不泄露标题。
+  let parentTitle: string | null = null
+  if (parent) {
+    const actor = await requireRepoReadActor(ctx)
+    const visible = await visibleRepoIds(ctx.deps.db.orm, actor)
+    if (visible.has(Number(parent.repoId))) parentTitle = String(parent.title)
+  }
+  const result = { ...taskRow(task), parentTitle }
   if (!ctx.humanPrincipal) return result
   const [read] = await ctx.deps.db.orm
     .select({ lastReadEventId: taskReadStates.lastReadEventId })
@@ -231,6 +252,8 @@ const taskList: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
+  const actor = await requireRepoReadActor(ctx)
+  const visible = [...(await visibleRepoIds(ctx.deps.db.orm, actor))]
   const conditions = [
     exists(
       ctx.deps.db.orm
@@ -238,6 +261,8 @@ const taskList: RpcHandler = async (ctx, raw) => {
         .from(repos)
         .where(and(eq(repos.id, tasks.repoId), ne(repos.repoType, 'systemTest'))),
     ),
+    // 查询期白名单下推（不可见库静默过滤，不破坏分页/total）。
+    visible.length === 0 ? sql`false` : inArray(tasks.repoId, visible),
   ]
   if (input.repoId !== undefined && input.repoIds !== undefined)
     throw new RpcError('InvalidParams', 'repoId and repoIds cannot be combined')
@@ -333,6 +358,39 @@ const taskList: RpcHandler = async (ctx, raw) => {
   }
 }
 
+/**
+ * D7 逐引用渲染：child_event 内嵌子任务标题/阶段，调用方不可读该子任务时服务端脱敏，
+ * 只留占位、去掉 workflowAction/oldStage/newStage（不泄露标题与阶段）。
+ */
+async function redactInvisibleChildEvents(
+  ctx: Parameters<RpcHandler>[0],
+  rows: Record<string, unknown>[],
+): Promise<void> {
+  const childTaskIds = [
+    ...new Set(
+      rows
+        .filter((row) => row.type === 'child_event' && Number.isInteger(row.relatedTaskId))
+        .map((row) => Number(row.relatedTaskId)),
+    ),
+  ]
+  if (childTaskIds.length === 0) return
+  const actor = await requireRepoReadActor(ctx)
+  const visible = await visibleRepoIds(ctx.deps.db.orm, actor)
+  const readable = new Map<number, boolean>()
+  for (const childTaskId of childTaskIds) {
+    const target = await taskReadTarget(ctx.deps.db.orm, childTaskId)
+    readable.set(childTaskId, !target || visible.has(target.repoId))
+  }
+  for (const row of rows) {
+    if (row.type !== 'child_event') continue
+    if (readable.get(Number(row.relatedTaskId)) !== false) continue
+    row.content = '[子任务] 工作流状态变更（无权限查看）'
+    delete row.workflowAction
+    delete row.oldStage
+    delete row.newStage
+  }
+}
+
 const taskEvents: RpcHandler = async (ctx, raw) => {
   const input = parse(
     z.object({
@@ -367,8 +425,10 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
   const hasMore = limit !== undefined && rows.length > limit
   const pageRows = limit === undefined ? rows : rows.slice(0, limit)
   const nextAfterEventId = pageRows.at(-1)?.id ?? afterEventId
+  const mappedRows = pageRows.map(taskEventRow)
+  await redactInvisibleChildEvents(ctx, mappedRows)
   return {
-    items: await enrichPullRequestLinks(ctx.deps.db.orm, pageRows.map(taskEventRow)),
+    items: await enrichPullRequestLinks(ctx.deps.db.orm, mappedRows),
     ...(limit === undefined ? {} : { nextAfterEventId, hasMore }),
   }
 }

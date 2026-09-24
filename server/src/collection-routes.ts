@@ -10,6 +10,7 @@ import {
   stamp,
 } from './business-shared.js'
 import { collections, repos } from './db/schema.js'
+import { requireRepoReadActor, visibleRepoIds } from './repo-visibility.js'
 import type { RpcHandler } from './rpc.js'
 
 async function assertRepos(db: ReturnType<typeof sql>, ids: number[]) {
@@ -59,6 +60,8 @@ const collectionCreate: RpcHandler = async (ctx, raw) => {
 
 const collectionList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
+  const actor = await requireRepoReadActor(ctx)
+  const visible = await visibleRepoIds(sql(ctx), actor)
   const rows = await sql(ctx)
     .select()
     .from(collections)
@@ -75,13 +78,17 @@ const collectionList: RpcHandler = async (ctx, raw) => {
   return {
     items: rows.map((row) => ({
       ...row,
-      repoIds: row.repoIds.filter((repoId) => activeIds.has(repoId)),
+      repoIds: row.repoIds.filter((repoId) => activeIds.has(repoId) && visible.has(repoId)),
     })),
   }
 }
 
-const collectionGet: RpcHandler = async (ctx, raw) =>
-  collection(sql(ctx), parse(z.object({ id: IdSchema }), raw).id)
+const collectionGet: RpcHandler = async (ctx, raw) => {
+  const row = await collection(sql(ctx), parse(z.object({ id: IdSchema }), raw).id)
+  const actor = await requireRepoReadActor(ctx)
+  const visible = await visibleRepoIds(sql(ctx), actor)
+  return { ...row, repoIds: row.repoIds.filter((repoId) => visible.has(repoId)) }
+}
 
 const collectionUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(

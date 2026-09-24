@@ -289,6 +289,9 @@ export const repos = pgTable(
     workdirCacheJson: text('workdirCacheJson'),
     // Agent 成员（正整数数组，应用层去重 + 确定性升序）；无 FK，读取时按 active 过滤
     agentIds: jsonb('agentIds').$type<number[]>().notNull().default([]),
+    // 可见性：internal（默认，所有人可见）| private（仅 owner/成员/超管可见）。
+    // S2a 只加列、无写入入口；private 仅测试夹具构造。
+    visibility: text('visibility').notNull().default('internal'),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
@@ -300,6 +303,7 @@ export const repos = pgTable(
       sql`jsonb_typeof(${table.agentIds}) = 'array' AND NOT jsonb_path_exists(${table.agentIds}, '$[*] ? (@.type() != "number" || @ <= 0 || @ != @.floor())')`,
     ),
     check('repos_git_no_computer', sql`${table.repoType} <> 'git' OR ${table.computerId} IS NULL`),
+    check('repos_visibility', sql`${table.visibility} IN ('internal','private')`),
     uniqueIndex('idx_repos_active_name')
       .on(sql`lower(${table.name})`)
       .where(sql`${table.deletedAt} IS NULL`),
@@ -542,6 +546,8 @@ export const attachments = pgTable(
   {
     id: text('id').primaryKey(),
     taskId: integer('taskId'),
+    // 上传者；taskId 为空（孤儿附件）时用于读判定；存量行为 NULL。
+    createdByUserId: integer('createdByUserId'),
     filename: text('filename').notNull(),
     extension: text('extension').notNull(),
     sizeBytes: bigint('sizeBytes', { mode: 'number' }).notNull(),

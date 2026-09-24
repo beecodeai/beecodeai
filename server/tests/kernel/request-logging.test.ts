@@ -8,7 +8,8 @@ afterEach(() => vi.restoreAllMocks())
 
 function createApp(method: string, handler: () => Promise<unknown>) {
   const router = new Router()
-  router.register(method, handler)
+  // 用 human audience 注册，走真实认证链（读方法判定需要 actor）。
+  router.register(method, handler, 'human')
   return buildApp({
     deps: {
       humanAuth: {

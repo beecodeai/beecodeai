@@ -5,6 +5,7 @@ import { recordTaskChange, recordTaskEventChange } from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
 import { agents, computers, repos, taskEvents, tasks } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
+import { filterMentions, type MentionFilter } from './repo-visibility.js'
 import { enqueueSearchRefresh, isEventWithinSearchLimit } from './search/search-outbox.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
@@ -32,6 +33,8 @@ export type TaskEventInput =
       type: 'comment'
       author: Author
       content: string
+      /** D8：只并入 actor 可读的 repo/credential 引用（internal 下无可剔除）。 */
+      mentionFilter?: MentionFilter
       agentUpdate?: {
         changes: AppliedTaskAgentChange[]
         task: TaskAgentSnapshot
@@ -46,6 +49,8 @@ export type TaskEventInput =
       workflowAction: string
       oldStage: string
       newStage: string
+      /** D8：只并入 actor 可读的 repo/credential 引用（internal 下无可剔除）。 */
+      mentionFilter?: MentionFilter
       agentUpdate?: {
         changes: AppliedTaskAgentChange[]
         task: TaskAgentSnapshot
@@ -256,8 +261,9 @@ export async function recordTaskEvent(
 
   if ((input.type === 'comment' || input.type === 'workflow_action') && input.content) {
     const mentions = extractMentions(input.content)
-    updates.credentialIds = [...new Set([...task.credentialIds, ...mentions.credentialIds])]
-    updates.referencedRepoIds = [...new Set([...task.referencedRepoIds, ...mentions.repoIds])]
+    const readable = filterMentions(mentions, input.mentionFilter)
+    updates.credentialIds = [...new Set([...task.credentialIds, ...readable.credentialIds])]
+    updates.referencedRepoIds = [...new Set([...task.referencedRepoIds, ...readable.repoIds])]
   }
 
   const closesActivity =

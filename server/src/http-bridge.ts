@@ -9,6 +9,7 @@ import { errorCodeToHttpStatus } from './errors.js'
 import { publicRpcError } from './http-observability.js'
 import { authenticateRpcRequest } from './human-request-auth.js'
 import { serializeJson } from './json-response.js'
+import { principalUserId } from './repo-visibility.js'
 import { emitRequestFact } from './request-fact.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
 export const MAX_BODY_BYTES = 10 * 1024 * 1024
@@ -44,8 +45,9 @@ export function toNodeHandler(
     try {
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
       if (req.method === 'POST' && url.pathname === '/api/attachment/upload') {
+        let uploadAuth: Awaited<ReturnType<typeof authenticateRpcRequest>>
         try {
-          await authenticateRpcRequest(deps, 'attachment/upload', 'human-or-agent', {
+          uploadAuth = await authenticateRpcRequest(deps, 'attachment/upload', 'human-or-agent', {
             ...(typeof req.headers.authorization === 'string'
               ? { authorization: req.headers.authorization }
               : {}),
@@ -112,7 +114,14 @@ export function toNodeHandler(
           })
           return
         }
-        const status = await handleAttachmentStreamUpload(req, res, deps, requestId)
+        const createdByUserId = await principalUserId(deps, uploadAuth)
+        const status = await handleAttachmentStreamUpload(
+          req,
+          res,
+          deps,
+          requestId,
+          createdByUserId,
+        )
         emitRequestFact({
           endpointRole: 'server',
           requestId,

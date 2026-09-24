@@ -6,6 +6,7 @@ import { agents, attachments, computers, repos, taskEvents, tasks } from './db/s
 import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
+import { computeMentionFilter, resolveRepoReadActor } from './repo-visibility.js'
 import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import {
@@ -105,6 +106,11 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   const refs = isReaction ? new Set<string>() : extractAttachmentRefs(input.content)
   const attachmentIds = [...refs].map((ref) => parseAttachmentRef(ref).id)
   const mentions = isReaction ? extractMentions('') : extractMentions(input.content)
+  // D8：comment / workflow_action 的 mention 只并入 actor 可读的引用；internal 下无剔除。
+  const mentionActor = isReaction ? null : await resolveRepoReadActor(ctx)
+  const mentionFilter = mentionActor
+    ? await computeMentionFilter(ctx.deps.db.orm, mentionActor, mentions)
+    : undefined
   const requestedTaskIds = [
     ...new Set([
       input.taskId,
@@ -294,6 +300,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
             ? taskById.get(author.taskId)
             : undefined,
           agentUpdate,
+          mentionFilter,
         )
         eventId = applied.eventId
         childEventParentTaskId = applied.childEventParentTaskId
@@ -313,6 +320,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
                 type: 'comment',
                 content: input.content,
                 author,
+                ...(mentionFilter ? { mentionFilter } : {}),
                 ...(agentUpdate ? { agentUpdate } : {}),
               },
           changes,
