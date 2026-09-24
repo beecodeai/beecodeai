@@ -32,6 +32,7 @@ export interface LocalModelGatewayService {
 export function createLocalModelGatewayService(options?: {
   now?: () => number
   fallbackTimeoutMs?: number
+  noResponseTimeoutMs?: number
 }): LocalModelGatewayService {
   const now = options?.now ?? (() => Date.now())
   const dropped: PerformanceDroppedCounter = createDroppedCounter()
@@ -61,6 +62,9 @@ export function createLocalModelGatewayService(options?: {
             ...(options?.fallbackTimeoutMs === undefined
               ? {}
               : { fallbackTimeoutMs: options.fallbackTimeoutMs }),
+            ...(options?.noResponseTimeoutMs === undefined
+              ? {}
+              : { noResponseTimeoutMs: options.noResponseTimeoutMs }),
           })
           await createdGateway.start()
           store = created

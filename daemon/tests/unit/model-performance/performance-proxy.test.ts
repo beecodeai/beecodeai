@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -5,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LocalModelGateway, resolveProxy } from '../../../src/local-model-gateway/gateway'
 import { createLocalModelGatewayService } from '../../../src/local-model-gateway/service'
 import { PerformanceStore } from '../../../src/model-performance/store'
+import type { PerformanceModelApi, PerformanceRecord } from '../../../src/model-performance/types'
 
 let dir: string
 beforeEach(() => {
@@ -269,6 +271,358 @@ describe('LocalModelGateway privacy canary', () => {
       await gateway.stop()
       store.close()
       await upstream.stop(true)
+    }
+  })
+})
+
+describe('LocalModelGateway outcome classification (proposal §2.3/§2.4)', () => {
+  const encoder = new TextEncoder()
+  const SSE = { 'content-type': 'text/event-stream' }
+
+  // 可手动开关的上游 body；用于模拟「发完终止事件后不关连接」。
+  function gated(options: { status?: number; contentType?: string; initial?: string } = {}) {
+    let controller: ReadableStreamDefaultController<Uint8Array> | null = null
+    const stream = new ReadableStream<Uint8Array>({
+      start(c) {
+        controller = c
+        if (options.initial) c.enqueue(encoder.encode(options.initial))
+      },
+    })
+    return {
+      response: new Response(stream, {
+        status: options.status ?? 200,
+        headers: { 'content-type': options.contentType ?? 'text/event-stream' },
+      }),
+      close: () => {
+        try {
+          controller?.close()
+        } catch {
+          // already cancelled/closed
+        }
+      },
+    }
+  }
+
+  async function setup(options: {
+    modelApi?: PerformanceModelApi | null
+    path?: string
+    noResponseTimeoutMs?: number
+    upstreamFetch: (request: Request) => Response | Promise<Response>
+  }) {
+    const upstream = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: options.upstreamFetch })
+    const store = new PerformanceStore({ dbPath: join(dir, `case-${randomUUID()}.db`) })
+    const gateway = new LocalModelGateway({
+      store,
+      now: () => Date.now(),
+      ...(options.noResponseTimeoutMs === undefined
+        ? {}
+        : { noResponseTimeoutMs: options.noResponseTimeoutMs }),
+    })
+    await gateway.start()
+    const registered = gateway.registerSession({
+      targetBaseUrl: `http://127.0.0.1:${upstream.port}/v1`,
+      sessionId: 1,
+      taskId: 1,
+      agentId: 1,
+      runtimeType: 'codex',
+      providerId: 1,
+      modelApi: options.modelApi === undefined ? 'openai.chat' : options.modelApi,
+      proxy: {},
+    })
+    if (!registered) throw new Error('gateway registration failed')
+    const url = registered.rewrittenBaseUrl + (options.path ?? '/chat/completions')
+    const read = async (): Promise<PerformanceRecord> => {
+      const deadline = Date.now() + 3_000
+      while (Date.now() < deadline) {
+        const listed = store.list({ since: 0, until: Date.now() + 60_000, limit: 10 })
+        if (listed.total > 0) return listed.items[0]
+        await Bun.sleep(10)
+      }
+      throw new Error('outcome record not written within 3s')
+    }
+    const cleanup = async () => {
+      await gateway.stop()
+      store.close()
+      await upstream.stop(true)
+    }
+    return { gateway, store, url, read, cleanup }
+  }
+
+  // 模拟 DSH：读到目标事件后主动 abort，不等上游关连接。
+  async function abortAfter(url: string, condition: (text: string) => boolean) {
+    const client = new AbortController()
+    const response = await fetch(url, {
+      method: 'POST',
+      body: '{}',
+      headers: { 'content-type': 'application/json' },
+      signal: client.signal,
+    })
+    const reader = response.body?.getReader()
+    const decoder = new TextDecoder()
+    let text = ''
+    if (reader) {
+      try {
+        while (!condition(text)) {
+          const next = await reader.read()
+          if (next.done) break
+          text += decoder.decode(next.value, { stream: true })
+        }
+      } catch {
+        // abort/stream error
+      }
+    }
+    client.abort()
+    try {
+      await reader?.cancel()
+    } catch {
+      // already gone
+    }
+    return text
+  }
+
+  async function readAll(url: string) {
+    const response = await fetch(url, {
+      method: 'POST',
+      body: '{}',
+      headers: { 'content-type': 'application/json' },
+    })
+    const text = await response.text()
+    return { status: response.status, text }
+  }
+
+  it('1. [DONE] then client aborts with upstream held open => completed', async () => {
+    const gate = gated({ initial: 'data: [DONE]\n\n' })
+    const harness = await setup({ upstreamFetch: () => gate.response })
+    try {
+      await abortAfter(harness.url, (text) => text.includes('[DONE]'))
+      const record = await harness.read()
+      expect(record.outcome).toBe('completed')
+      expect(record.errorClass).toBeNull()
+      expect(record.httpStatus).toBe(200)
+    } finally {
+      gate.close()
+      await harness.cleanup()
+    }
+  })
+
+  it('2. [DONE] then upstream closes cleanly => completed (no-op positive)', async () => {
+    const harness = await setup({
+      upstreamFetch: () => new Response('data: [DONE]\n\n', { status: 200, headers: SSE }),
+    })
+    try {
+      const { status } = await readAll(harness.url)
+      expect(status).toBe(200)
+      const record = await harness.read()
+      expect(record.outcome).toBe('completed')
+      expect(record.errorClass).toBeNull()
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('3. no terminal event then client aborts mid-stream => cancelled', async () => {
+    const gate = gated({ initial: 'data: {"choices":[{"delta":{"content":"partial"}}]}\n\n' })
+    const harness = await setup({ upstreamFetch: () => gate.response })
+    try {
+      await abortAfter(harness.url, (text) => text.includes('partial'))
+      const record = await harness.read()
+      expect(record.outcome).toBe('cancelled')
+      expect(record.errorClass).toBeNull()
+    } finally {
+      gate.close()
+      await harness.cleanup()
+    }
+  })
+
+  it('4. choices[].finish_reason then client aborts => completed', async () => {
+    const gate = gated({
+      initial: 'data: {"choices":[{"delta":{"content":"x"},"finish_reason":"stop"}]}\n\n',
+    })
+    const harness = await setup({ upstreamFetch: () => gate.response })
+    try {
+      await abortAfter(harness.url, (text) => text.includes('finish_reason'))
+      const record = await harness.read()
+      expect(record.outcome).toBe('completed')
+      expect(record.errorClass).toBeNull()
+    } finally {
+      gate.close()
+      await harness.cleanup()
+    }
+  })
+
+  it('5. anthropic message_stop then client aborts => completed', async () => {
+    const gate = gated({ initial: 'data: {"type":"message_stop"}\n\n' })
+    const harness = await setup({
+      modelApi: 'anthropic.messages',
+      path: '/messages',
+      upstreamFetch: () => gate.response,
+    })
+    try {
+      await abortAfter(harness.url, (text) => text.includes('message_stop'))
+      const record = await harness.read()
+      expect(record.outcome).toBe('completed')
+      expect(record.errorClass).toBeNull()
+    } finally {
+      gate.close()
+      await harness.cleanup()
+    }
+  })
+
+  it('6. responses response.completed then client aborts => completed', async () => {
+    const gate = gated({ initial: 'data: {"type":"response.completed","response":{}}\n\n' })
+    const harness = await setup({
+      modelApi: 'openai.responses',
+      path: '/responses',
+      upstreamFetch: () => gate.response,
+    })
+    try {
+      await abortAfter(harness.url, (text) => text.includes('response.completed'))
+      const record = await harness.read()
+      expect(record.outcome).toBe('completed')
+      expect(record.errorClass).toBeNull()
+    } finally {
+      gate.close()
+      await harness.cleanup()
+    }
+  })
+
+  it('7. upstream body errors mid-stream => networkError', async () => {
+    const harness = await setup({
+      upstreamFetch: () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(
+                encoder.encode('data: {"choices":[{"delta":{"content":"x"}}]}\n\n'),
+              )
+              controller.error(new TypeError('upstream reset'))
+            },
+          }),
+          { status: 200, headers: SSE },
+        ),
+    })
+    try {
+      await readAll(harness.url).catch(() => undefined)
+      const record = await harness.read()
+      expect(record.outcome).toBe('networkError')
+      expect(record.errorClass).toBe('TypeError')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('8. clean SSE EOF without terminal event => streamError/stream_closed', async () => {
+    const harness = await setup({
+      upstreamFetch: () =>
+        new Response('data: {"choices":[{"delta":{"content":"x"}}]}\n\n', {
+          status: 200,
+          headers: SSE,
+        }),
+    })
+    try {
+      await readAll(harness.url)
+      const record = await harness.read()
+      expect(record.outcome).toBe('streamError')
+      expect(record.errorClass).toBe('stream_closed')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('9. upstream 500 with body read cleanly => httpError', async () => {
+    const harness = await setup({
+      upstreamFetch: () =>
+        new Response('nope', { status: 500, headers: { 'content-type': 'text/plain' } }),
+    })
+    try {
+      const { status } = await readAll(harness.url)
+      expect(status).toBe(500)
+      const record = await harness.read()
+      expect(record.outcome).toBe('httpError')
+      expect(record.httpStatus).toBe(500)
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('10. upstream 500 with body then client aborts => httpError', async () => {
+    const gate = gated({ status: 500, contentType: 'text/plain', initial: 'nope' })
+    const harness = await setup({ upstreamFetch: () => gate.response })
+    try {
+      await abortAfter(harness.url, (text) => text.includes('nope'))
+      const record = await harness.read()
+      expect(record.outcome).toBe('httpError')
+      expect(record.httpStatus).toBe(500)
+    } finally {
+      gate.close()
+      await harness.cleanup()
+    }
+  })
+
+  it('11. SSE error event read cleanly => streamError', async () => {
+    const harness = await setup({
+      upstreamFetch: () =>
+        new Response('data: {"error":{"type":"overloaded_error"}}\n\n', {
+          status: 200,
+          headers: SSE,
+        }),
+    })
+    try {
+      await readAll(harness.url)
+      const record = await harness.read()
+      expect(record.outcome).toBe('streamError')
+      expect(record.errorClass).toBe('overloaded_error')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('12a. no response headers, abort after threshold => timeout/no_response', async () => {
+    const harness = await setup({
+      noResponseTimeoutMs: 50,
+      upstreamFetch: () => new Promise<Response>(() => {}),
+    })
+    try {
+      const client = new AbortController()
+      const pending = fetch(harness.url, {
+        method: 'POST',
+        body: '{}',
+        headers: { 'content-type': 'application/json' },
+        signal: client.signal,
+      }).catch(() => undefined)
+      await Bun.sleep(150)
+      client.abort()
+      await pending
+      const record = await harness.read()
+      expect(record.outcome).toBe('timeout')
+      expect(record.errorClass).toBe('no_response')
+      expect(record.httpStatus).toBeNull()
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('12b. no response headers, abort before threshold => cancelled', async () => {
+    const harness = await setup({
+      noResponseTimeoutMs: 5_000,
+      upstreamFetch: () => new Promise<Response>(() => {}),
+    })
+    try {
+      const client = new AbortController()
+      const pending = fetch(harness.url, {
+        method: 'POST',
+        body: '{}',
+        headers: { 'content-type': 'application/json' },
+        signal: client.signal,
+      }).catch(() => undefined)
+      await Bun.sleep(80)
+      client.abort()
+      await pending
+      const record = await harness.read()
+      expect(record.outcome).toBe('cancelled')
+      expect(record.errorClass).toBeNull()
+    } finally {
+      await harness.cleanup()
     }
   })
 })

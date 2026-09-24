@@ -90,6 +90,8 @@ export interface StreamPerformance {
   cacheWriteTokens: number | null
   reasoningTokens: number | null
   errorClass: string | null
+  /** 已观测到明确的流终止信号（[DONE]/finish_reason/message_stop/response.completed/完整非流式 JSON）。 */
+  terminalSeen: boolean
 }
 
 interface MutablePerformance extends StreamPerformance {
@@ -108,6 +110,7 @@ function emptyPerformance(): MutablePerformance {
     cacheWriteTokens: null,
     reasoningTokens: null,
     errorClass: null,
+    terminalSeen: false,
     gapMax: 0,
   }
 }
@@ -183,7 +186,11 @@ export class StreamObserver {
       .filter((line) => line.startsWith('data:'))
       .map((line) => line.slice('data:'.length).trim())
     const payload = dataLines.join('\n')
-    if (payload.length === 0 || payload === '[DONE]') return
+    if (payload.length === 0) return
+    if (payload === '[DONE]') {
+      this.performance.terminalSeen = true
+      return
+    }
     let parsed: unknown
     try {
       parsed = JSON.parse(payload)
@@ -231,7 +238,17 @@ export class StreamObserver {
       }
       return
     }
+    if (type === 'message_stop') {
+      this.performance.terminalSeen = true
+      return
+    }
     if (type === 'message_delta') {
+      if (
+        asString(asRecord(event.delta)?.stop_reason) !== null ||
+        asString(event.stop_reason) !== null
+      ) {
+        this.performance.terminalSeen = true
+      }
       this.applyUsage(asRecord(event.usage))
       return
     }
@@ -256,7 +273,10 @@ export class StreamObserver {
     const choices = event.choices
     if (!Array.isArray(choices)) return
     for (const choice of choices) {
-      const delta = asRecord(asRecord(choice)?.delta)
+      const choiceRecord = asRecord(choice)
+      if (!choiceRecord) continue
+      if (asString(choiceRecord.finish_reason) !== null) this.performance.terminalSeen = true
+      const delta = asRecord(choiceRecord.delta)
       if (!delta) continue
       const hasText = typeof delta.content === 'string' && delta.content.length > 0
       const hasReasoning =
@@ -273,8 +293,13 @@ export class StreamObserver {
     if (response && this.performance.responseModel === null) {
       this.performance.responseModel = asString(response.model)
     }
-    if (type === 'response.completed' && response) {
-      this.applyUsage(asRecord(response.usage))
+    if (type === 'response.completed') {
+      this.performance.terminalSeen = true
+      if (response) this.applyUsage(asRecord(response.usage))
+      return
+    }
+    if (type === 'response.failed' || type === 'response.incomplete') {
+      this.performance.terminalSeen = true
       return
     }
     if (
@@ -330,6 +355,7 @@ export class StreamObserver {
     try {
       const parsed = asRecord(JSON.parse(body))
       if (!parsed) return
+      this.performance.terminalSeen = true
       if (this.performance.responseModel === null)
         this.performance.responseModel = asString(parsed.model)
       this.applyUsage(asRecord(parsed.usage))

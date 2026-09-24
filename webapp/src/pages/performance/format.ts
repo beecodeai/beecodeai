@@ -40,7 +40,7 @@ export const OUTCOME_LABELS: Record<PerformanceOutcome, string> = {
   completed: '完成',
   httpError: 'HTTP 错误',
   networkError: '网络错误',
-  timeout: '网关兜底超时',
+  timeout: '超时',
   cancelled: '中断',
   streamError: '流内错误',
 }
