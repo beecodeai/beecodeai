@@ -12,6 +12,7 @@ import {
   ENDPOINT_LABELS,
   formatBytes,
   formatDateTime,
+  formatErrorClass,
   formatMs,
   formatTextField,
   formatTokens,
@@ -83,7 +84,7 @@ export const RequestDetailDrawer: FC<{
           <Group title="结果">
             <Row label="outcome" value={OUTCOME_LABELS[record.outcome]} />
             <Row label="httpStatus" value={formatTextField(record.httpStatus)} />
-            <Row label="errorClass" value={formatTextField(record.errorClass)} />
+            <Row label="errorClass" value={formatErrorClass(record.errorClass)} />
           </Group>
           <Group title="Token（思考 ⊂ 输出，缓存读 ⊂ 输入）">
             <Row label="inputTokens" value={formatTokens(record.inputTokens)} />

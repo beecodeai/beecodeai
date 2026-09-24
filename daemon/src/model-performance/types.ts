@@ -104,4 +104,8 @@ export interface PerformanceListQuery extends PerformanceQuery {
   limit: number
   offset?: number
   order?: 'recent' | 'impact'
+  /** 只保留模型调用 endpoint（anthropic.messages/openai.chat/openai.responses）。 */
+  modelOnly?: boolean
+  /** 只保留 outcome <> 'completed'（含 cancelled）。 */
+  problemOnly?: boolean
 }

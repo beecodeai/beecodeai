@@ -60,6 +60,8 @@ export function createPerformanceListHandler(
       limit: params.limit ?? 100,
       ...(params.offset === undefined ? {} : { offset: params.offset }),
       ...(params.order === undefined ? {} : { order: params.order }),
+      ...(params.modelOnly === undefined ? {} : { modelOnly: params.modelOnly }),
+      ...(params.problemOnly === undefined ? {} : { problemOnly: params.problemOnly }),
       ...(params.sessionId === undefined ? {} : { sessionId: params.sessionId }),
       ...(params.taskId === undefined ? {} : { taskId: params.taskId }),
       ...(params.providerId === undefined ? {} : { providerId: params.providerId }),

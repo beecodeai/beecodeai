@@ -139,6 +139,10 @@ export interface PerformanceListParams extends PerformanceQueryParams {
   limit?: number
   offset?: number
   order?: 'recent' | 'impact'
+  /** 只保留模型调用 endpoint；服务端过滤。 */
+  modelOnly?: boolean
+  /** 只保留非 completed（含 cancelled）；服务端过滤。 */
+  problemOnly?: boolean
 }
 
 export class ModelPerformanceModule {

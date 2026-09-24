@@ -283,10 +283,11 @@ export class PerformanceStore {
 
   private windowWhere(
     query: PerformanceQuery,
-    modelOnly: boolean,
+    options: { modelOnly: boolean; problemOnly?: boolean },
   ): { sql: string; params: SQLQueryBindings[] } {
     const clauses = ['startedAt >= ?', 'startedAt < ?']
-    if (modelOnly) clauses.push(MODEL_ENDPOINT_SQL)
+    if (options.modelOnly) clauses.push(MODEL_ENDPOINT_SQL)
+    if (options.problemOnly) clauses.push("outcome <> 'completed'")
     const params: SQLQueryBindings[] = [query.since, query.until]
     if (query.sessionId !== undefined) {
       clauses.push('sessionId = ?')
@@ -310,15 +311,23 @@ export class PerformanceStore {
     }
     if (query.modelKey !== undefined) {
       const [provider, ...rest] = query.modelKey.split('|')
-      clauses.push('providerId = ? AND requestedModel = ?')
-      params.push(Number(provider), rest.join('|'))
+      // byModel 的 key 用 requestedModel ?? responseModel；过滤必须匹配同一有效模型，
+      // 否则 requestedModel 为空的请求在详情页查不到（P6）。providerId 为空串表示 NULL。
+      const model = rest.join('|')
+      if (provider === '') {
+        clauses.push('providerId IS NULL AND COALESCE(requestedModel, responseModel) = ?')
+        params.push(model)
+      } else {
+        clauses.push('providerId = ? AND COALESCE(requestedModel, responseModel) = ?')
+        params.push(Number(provider), model)
+      }
     }
     return { sql: clauses.join(' AND '), params }
   }
 
   private selectWindow(query: PerformanceQuery): PerformanceRow[] {
     this.flush()
-    const where = this.windowWhere(query, true)
+    const where = this.windowWhere(query, { modelOnly: true })
     return this.db
       .prepare(`SELECT * FROM performance_records WHERE ${where.sql} ORDER BY startedAt ASC`)
       .all(...where.params) as PerformanceRow[]
@@ -326,7 +335,10 @@ export class PerformanceStore {
 
   list(query: PerformanceListQuery): { items: PerformanceRecord[]; total: number } {
     this.flush()
-    const where = this.windowWhere(query, false)
+    const where = this.windowWhere(query, {
+      modelOnly: query.modelOnly ?? false,
+      problemOnly: query.problemOnly ?? false,
+    })
     const total = (
       this.db
         .prepare(`SELECT COUNT(*) AS n FROM performance_records WHERE ${where.sql}`)
@@ -412,7 +424,7 @@ export class PerformanceStore {
 
   summary(query: PerformanceQuery, dropped: number): PerformanceSummary {
     const rows = this.selectWindow(query)
-    const otherWindow = this.windowWhere(query, false)
+    const otherWindow = this.windowWhere(query, { modelOnly: false })
     const otherRequests = (
       this.db
         .prepare(

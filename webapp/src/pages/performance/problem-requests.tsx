@@ -1,7 +1,7 @@
 import type { FC } from 'react'
 import { SectionLabel } from '@/pages/usage/components/SectionLabel'
 import { useModelPerformanceStore } from '@/services/model-performance-store'
-import { formatClock, formatMs, OUTCOME_LABELS, PROXY_LABELS } from './format'
+import { errorClassLabel, formatClock, formatMs, OUTCOME_LABELS, PROXY_LABELS } from './format'
 
 export const ProblemRequests: FC = () => {
   const problems = useModelPerformanceStore((state) => state.problems)
@@ -29,6 +29,7 @@ export const ProblemRequests: FC = () => {
             </div>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               {OUTCOME_LABELS[record.outcome]}
+              {errorClassLabel(record.errorClass) ? ` · ${errorClassLabel(record.errorClass)}` : ''}
               {record.httpStatus ? ` · HTTP ${record.httpStatus}` : ''} ·{' '}
               {PROXY_LABELS[record.proxyMode]} · {formatClock(record.startedAt)}
             </p>

@@ -82,4 +82,29 @@ describe('performance handlers read the store through a getter', () => {
     expect(listed.total).toBe(1)
     created.close()
   })
+
+  it('forwards modelOnly/problemOnly to the store and rejects non-boolean values', async () => {
+    const store = new PerformanceStore({ dbPath: join(dir, 'filter.db'), now: () => 2_000 })
+    store.enqueue(record())
+    store.enqueue(record({ outcome: 'cancelled', errorClass: null }))
+    store.enqueue(record({ endpointClass: 'other', requestPath: '/v1/files' }))
+    const list = createPerformanceListHandler({ store: () => store, droppedCount: () => 0 })
+
+    const filtered = (await list(undefined as never, {
+      since: 0,
+      until: 10_000,
+      modelOnly: true,
+      problemOnly: true,
+    })) as { total: number; items: Array<{ outcome: string }> }
+    expect(filtered.total).toBe(1)
+    expect(filtered.items[0].outcome).toBe('cancelled')
+
+    await expect(
+      list(undefined as never, { since: 0, until: 10_000, modelOnly: 'yes' }),
+    ).rejects.toThrow()
+    await expect(
+      list(undefined as never, { since: 0, until: 10_000, problemOnly: 1 }),
+    ).rejects.toThrow()
+    store.close()
+  })
 })
