@@ -246,7 +246,9 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         await assertAllowedTaskAgentIds(tx, {
           actorUserId: actor?.userId ?? null,
           repoId: current.repoId,
-          memberIds: [...current.agentIds, ...current.pausedAgentIds],
+          // 存量 recurringAgentIds 允许保留（不因历史值不再属于候选而挡住周期编辑），
+          // 新增值仍受候选集限制。
+          memberIds: [...current.agentIds, ...current.pausedAgentIds, ...current.recurringAgentIds],
           agentIds: recurring.recurringAgentIds,
         })
       }

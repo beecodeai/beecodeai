@@ -9,7 +9,8 @@
  */
 
 import { Clock, Repeat, User } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { RRuleBuilder } from '@/components/tasks/rrule-builder'
 import { createDefaultDraft, draftToPreview, type RRuleDraft } from '@/lib/rrule-draft'
@@ -17,6 +18,7 @@ import { cn } from '@/lib/utils'
 import type { AgentConfig } from '@/services/agent-store'
 import { getComputerOwnedAgentLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
+import { useRepoStore } from '@/services/repo-store'
 
 // ─── Types ─────────────────────────────────────────────────────────
 
@@ -35,6 +37,10 @@ interface RecurringSettingsProps {
   onChange: (state: RecurringFormState) => void
   agents: AgentConfig[]
   disabled?: boolean
+  /** 本任务已有成员（agentIds ∪ pausedAgentIds ∪ recurringAgentIds），用于候选过滤 */
+  taskMemberAgentIds?: number[]
+  /** 当前代码库，用于候选过滤（repos.agentIds） */
+  repoId?: number | null
 }
 
 // ─── Helpers ───────────────────────────────────────────────────────
@@ -64,11 +70,28 @@ export function RecurringSettings({
   onChange,
   agents,
   disabled = false,
+  taskMemberAgentIds,
+  repoId,
 }: RecurringSettingsProps) {
   const [agentSheetOpen, setAgentSheetOpen] = useState(false)
   const [builderOpen, setBuilderOpen] = useState(false)
-  const executableAgents = getExecutableAgents(agents)
   const computers = useComputerStore((computerState) => computerState.computers)
+  const runtime = useOptionalAppRuntime()
+  const currentUserId = runtime?.user?.id
+  const repo = useRepoStore((store) => (repoId == null ? undefined : store.getRepo(repoId)))
+  // 与 @ 成员选择器同口径：本任务成员 ∪ 代码库智能体 ∪ 自己拥有的；当前已选的始终保留可见。
+  const executableAgents = useMemo(() => {
+    const hasContext = taskMemberAgentIds !== undefined || repoId != null
+    if (!hasContext) return getExecutableAgents(agents)
+    const allowed = new Set<number>(taskMemberAgentIds ?? [])
+    for (const agent of repo?.agents ?? []) allowed.add(agent.agentId)
+    for (const agent of agents) {
+      const computer = computers.find((item) => item.id === agent.computerId)
+      if (computer && computer.ownerUserId === currentUserId) allowed.add(agent.id)
+    }
+    if (state.recurringAgentId != null) allowed.add(state.recurringAgentId)
+    return agents.filter((agent) => allowed.has(agent.id))
+  }, [agents, taskMemberAgentIds, repoId, repo, computers, currentUserId, state.recurringAgentId])
 
   const update = (patch: Partial<RecurringFormState>) => {
     onChange({ ...state, ...patch })

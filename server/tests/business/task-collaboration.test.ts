@@ -360,4 +360,34 @@ describe('task collaboration (S1)', () => {
     expect(denied.response.status).toBe(409)
     expect(denied.body.code).toBe('AgentNotAvailable')
   })
+
+  it('keeps legacy recurringAgentIds on task/update but rejects new non-candidates', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-legacy-recurring')
+    const task = await createTaskAs(userA.token, repoId, 'Legacy recurring')
+    // 模拟本 PR 之前建的重复任务：recurringAgentId=3 属 B 的电脑、不在仓库候选里。
+    await target.client.query(
+      'UPDATE "tasks" SET "isRecurring"=true, "recurringAgentIds"=$1::jsonb WHERE "id"=$2',
+      ['[3]', task.id],
+    )
+
+    const ruleOnly = await rpcAs(userA.token, 'task/update', {
+      id: task.id,
+      recurrenceRule: 'FREQ=WEEKLY',
+      dtstart: Date.now(),
+    })
+    expect(ruleOnly.response.status).toBe(200)
+
+    const keptLegacy = await rpcAs(userA.token, 'task/update', {
+      id: task.id,
+      recurringAgentIds: [3, 1],
+    })
+    expect(keptLegacy.response.status).toBe(200)
+
+    const newNonCandidate = await rpcAs(userA.token, 'task/update', {
+      id: task.id,
+      recurringAgentIds: [3, 2],
+    })
+    expect(newNonCandidate.response.status).toBe(409)
+    expect(newNonCandidate.body.code).toBe('AgentNotAvailable')
+  })
 })
