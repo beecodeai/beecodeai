@@ -303,6 +303,27 @@ describe('repo read visibility (S2a)', () => {
     expect((await rpc('attachment/get', { id: orphan.id }, S.token)).response.status).toBe(200)
   })
 
+  it('agent(Computer token + caller session) 上传落 owner userId', async () => {
+    const form = new FormData()
+    form.set('file', new Blob(['agent-bytes']), 'agent.txt')
+    form.set('taskId', '1')
+    const response = await fetch(base + '/api/attachment/upload', {
+      method: 'POST',
+      headers: {
+        authorization: 'Computer ' + '1.' + 'A'.repeat(43),
+        'x-beecodeai-caller-session-id': '1',
+      },
+      body: form,
+    })
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as { id: string }
+    const row = await target.one<{ createdByUserId: number | null }>(
+      'SELECT "createdByUserId" FROM attachments WHERE id=$1',
+      [body.id],
+    )
+    expect(row?.createdByUserId).toBe(A.id)
+  })
+
   it('文件令牌签发/消费按可见性；撤权后旧令牌失效', async () => {
     expect(
       (await rpc('file/createAccessUrl', { ref: privateAttachment.attachmentRef }, C.token))
