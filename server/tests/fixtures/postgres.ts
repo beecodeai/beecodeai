@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Client, type QueryResultRow } from 'pg'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import { clearRepoVisibilityCache } from '../../src/repo-visibility.js'
 
 function required(name: string): string {
   const value = process.env[name]
@@ -82,6 +83,8 @@ export async function openTestDatabase(prefix: string): Promise<OpenTestDatabase
   let client: Client | undefined
   try {
     database = await openDatabase(target.appUrl)
+    // 可见集缓存按 userId 进程内共享；每个测试库开始前清空，避免跨用例串扰。
+    clearRepoVisibilityCache()
     client = new Client({ connectionString: target.appUrl })
     await client.connect()
     return {

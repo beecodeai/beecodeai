@@ -3,6 +3,7 @@ import { and, eq, inArray, isNull, ne } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, parse, type Register } from '../business-shared.js'
 import { repos, tasks } from '../db/schema.js'
+import { repoPermissionDenied, requireRepoReadActor, visibleRepoIds } from '../repo-visibility.js'
 import { resolveRequestAuthor } from '../request-author-context.js'
 import { RpcError, type RpcHandler } from '../rpc.js'
 import { selectSearchMatch } from './search-highlight.js'
@@ -34,23 +35,33 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const repoIds = input.repoIds ? [...new Set(input.repoIds)] : undefined
+  const actor = await requireRepoReadActor(ctx)
+  const visible = await visibleRepoIds(ctx.deps.db.orm, actor)
+  // 客户端 scope：先校验存在性（不存在/systemTest/软删 ⇒ InvalidParams，保持现状），
+  // 再与可见集合取交集；部分不可见静默剔出，全部不可见 ⇒ 403（不把无权伪装成没结果）。
+  let scopedRepoIds: number[] | undefined
   if (repoIds) {
-    const visible = await ctx.deps.db.orm
+    const existing = await ctx.deps.db.orm
       .select({ id: repos.id })
       .from(repos)
       .where(
         and(inArray(repos.id, repoIds), ne(repos.repoType, 'systemTest'), isNull(repos.deletedAt)),
       )
-    if (visible.length !== repoIds.length)
+    if (existing.length !== repoIds.length)
       throw new RpcError('InvalidParams', 'Search Repo scope is invalid')
+    scopedRepoIds = repoIds.filter((id) => visible.has(id))
+    if (scopedRepoIds.length === 0) repoPermissionDenied()
   }
+  // 可见集为空 ⇒ 直接返回空页，不调 Meilisearch（也不发 repoId IN []）。
+  const effectiveRepoIds = scopedRepoIds ?? [...visible]
+  if (effectiveRepoIds.length === 0) return { items: [], nextOffset: null }
   const nonce = randomBytes(16).toString('hex')
   const highlightStart = `__BEECODEAI_${nonce}_START__`
   const highlightEnd = `__BEECODEAI_${nonce}_END__`
   const result = await ctx.deps.search
     .search({
       query: input.query,
-      ...(repoIds ? { repoIds } : {}),
+      repoIds: effectiveRepoIds,
       ...(input.createdAtFrom === undefined
         ? {}
         : { createdAtFrom: input.createdAtFrom, createdAtTo: input.createdAtTo as number }),
@@ -81,7 +92,7 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
               inArray(tasks.id, taskIds),
               ne(repos.repoType, 'systemTest'),
               isNull(repos.deletedAt),
-              ...(repoIds ? [inArray(tasks.repoId, repoIds)] : []),
+              inArray(tasks.repoId, effectiveRepoIds),
             ),
           )
   const taskById = new Map(rows.map((row) => [row.id, row]))

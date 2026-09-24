@@ -1,0 +1,197 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { buildApp } from '../../src/app-builder.js'
+import type { ServerDatabase } from '../../src/db/database.js'
+import { repos, tasks } from '../../src/db/schema.js'
+import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
+import { toNodeHandler } from '../../src/http-bridge.js'
+import { clearRepoVisibilityCache } from '../../src/repo-visibility.js'
+import { createRouter } from '../../src/router-setup.js'
+import type { SearchSystem } from '../../src/search/search-service.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+
+let root = ''
+let target: OpenTestDatabase
+let db: ServerDatabase
+let deps: ServerDependencies
+let server: Server
+let base = ''
+let A = { id: 0, token: '' }
+let B = { id: 0, token: '' }
+let C = { id: 0, token: '' }
+let searched: Parameters<SearchSystem['search']>[0] | undefined
+
+const search: SearchSystem = {
+  configured: true,
+  start: async () => undefined,
+  stop: async () => undefined,
+  async search(input) {
+    searched = input
+    return { estimatedTotalHits: 0, hits: [] }
+  },
+  async status(): Promise<never> {
+    throw new Error('search/status not used')
+  },
+  async requestRebuild(): Promise<never> {
+    throw new Error('search/rebuild not used')
+  },
+  health() {
+    return { state: 'normal', pendingDocuments: 0, oldestPendingAt: null }
+  },
+}
+
+async function seedUser(label: string, isSuperAdmin = false) {
+  const token = await seedHumanSession(db, label, { isSuperAdmin })
+  const row = await target.one<{ id: number }>('SELECT max(id)::int AS id FROM users')
+  if (!row) throw new Error('seed user failed')
+  return { id: row.id, token }
+}
+
+async function rpc(method: string, params: unknown = {}, token?: string) {
+  const response = await fetch(base + '/api/' + method, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(token ? humanHeaders(token) : {}) },
+    body: JSON.stringify(params),
+  })
+  return { response, body: (await response.json()) as Record<string, unknown> }
+}
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), 'repo-visibility-'))
+  target = await openTestDatabase('repo_visibility')
+  db = target.database
+  A = await seedUser('owner-a')
+  B = await seedUser('member-b')
+  C = await seedUser('stranger-c')
+  await seedUser('superadmin-s', true)
+  await db.orm.insert(repos).values([
+    {
+      id: 1,
+      ownerUserId: A.id,
+      name: 'Private repo',
+      repoType: 'git',
+      gitUrl: 'git@example/private.git',
+      visibility: 'private',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+    {
+      id: 2,
+      name: 'Internal repo',
+      repoType: 'git',
+      gitUrl: 'git@example/internal.git',
+      visibility: 'internal',
+      createdAt: 1,
+      updatedAt: 1,
+    },
+  ])
+  await db.orm.insert(tasks).values([
+    { id: 1, repoId: 1, title: 'Private task', status: 'open', createdAt: 1, updatedAt: 1 },
+    { id: 2, repoId: 2, title: 'Internal task', status: 'open', createdAt: 1, updatedAt: 1 },
+  ])
+  await target.syncIdentities()
+  deps = createServerDependencies(db, {
+    daemonTransport: createTestDaemonTransport(db),
+    publicUrl: 'https://center.example.test',
+    search,
+  })
+  server = createServer(toNodeHandler(buildApp({ deps, router: createRouter() }), deps))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('missing address')
+  base = 'http://127.0.0.1:' + address.port
+  await rpc('repo/addMember', { repoId: 1, userId: B.id }, A.token)
+  clearRepoVisibilityCache()
+})
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()))
+  await deps.coordinator.stop()
+  await target.cleanup()
+  rmSync(root, { recursive: true, force: true })
+})
+
+describe('repo read visibility (S2a v6.1)', () => {
+  it('默认 internal：非成员可读 task/repo', async () => {
+    expect((await rpc('repo/get', { id: 2 }, C.token)).response.status).toBe(200)
+    expect((await rpc('task/get', { id: 2 }, C.token)).response.status).toBe(200)
+    const repoNames = (
+      (await rpc('repo/list', {}, C.token)).body.items as Array<{ id: number }>
+    ).map((row) => row.id)
+    expect(repoNames).toContain(2)
+    const taskIds = ((await rpc('task/list', {}, C.token)).body.items as Array<{ id: number }>).map(
+      (row) => row.id,
+    )
+    expect(taskIds).toContain(2)
+  })
+
+  it('private 库：6 入口越权 403 / 列表过滤', async () => {
+    expect((await rpc('repo/get', { id: 1 }, C.token)).response.status).toBe(403)
+    expect((await rpc('task/get', { id: 1 }, C.token)).response.status).toBe(403)
+    expect((await rpc('task/getEvents', { taskId: 1 }, C.token)).response.status).toBe(403)
+    const repoIds = ((await rpc('repo/list', {}, C.token)).body.items as Array<{ id: number }>).map(
+      (row) => row.id,
+    )
+    expect(repoIds).not.toContain(1)
+    const listed = await rpc('task/list', { limit: 50 }, C.token)
+    expect((listed.body.items as Array<{ id: number }>).map((row) => row.id)).toEqual([2])
+    expect(listed.body.total).toBe(1)
+  })
+
+  it('owner 与成员可见；private→internal 反向放行', async () => {
+    expect((await rpc('task/get', { id: 1 }, A.token)).response.status).toBe(200)
+    expect((await rpc('task/get', { id: 1 }, B.token)).response.status).toBe(200)
+    await target.client.query("UPDATE repos SET visibility='internal' WHERE id=1")
+    clearRepoVisibilityCache()
+    expect((await rpc('task/get', { id: 1 }, C.token)).response.status).toBe(200)
+  })
+
+  it('不存在沿原 handler：repo/get 404、task/get 404、task/getEvents 空', async () => {
+    expect((await rpc('repo/get', { id: 999 }, C.token)).response.status).toBe(404)
+    expect((await rpc('task/get', { id: 999 }, C.token)).response.status).toBe(404)
+    expect((await rpc('task/getEvents', { taskId: 999 }, C.token)).body).toEqual({ items: [] })
+  })
+
+  it('task/search：不存在 InvalidParams / 部分剔除 / 全不可见 403 / 可见集空直接空页', async () => {
+    searched = undefined
+    expect((await rpc('task/search', { query: 'x', repoIds: [1] }, C.token)).response.status).toBe(
+      403,
+    )
+    searched = undefined
+    expect(
+      (await rpc('task/search', { query: 'x', repoIds: [1, 2] }, C.token)).response.status,
+    ).toBe(200)
+    expect(searched?.repoIds).toEqual([2])
+    const missing = await rpc('task/search', { query: 'x', repoIds: [999] }, C.token)
+    expect(missing.response.status).toBe(400)
+    expect(missing.body.code).toBe('InvalidParams')
+    searched = undefined
+    await rpc('task/search', { query: 'x' }, C.token)
+    expect(searched?.repoIds).toEqual([2])
+
+    // 全部不可见：可见集为空 -> 直接空页，不调用 Meilisearch
+    await target.client.query("UPDATE repos SET visibility='private' WHERE id=2")
+    clearRepoVisibilityCache()
+    searched = undefined
+    const empty = await rpc('task/search', { query: 'x' }, C.token)
+    expect(empty.response.status).toBe(200)
+    expect(empty.body).toEqual({ items: [], nextOffset: null })
+    expect(searched).toBeUndefined()
+    expect((await rpc('task/search', { query: 'x', repoIds: [2] }, C.token)).response.status).toBe(
+      403,
+    )
+  })
+
+  it('可见集缓存：外部 SQL 改动 TTL 内不生效，清缓存后生效', async () => {
+    expect((await rpc('repo/get', { id: 1 }, C.token)).response.status).toBe(403)
+    await target.client.query("UPDATE repos SET visibility='internal' WHERE id=1")
+    expect((await rpc('repo/get', { id: 1 }, C.token)).response.status).toBe(403)
+    clearRepoVisibilityCache()
+    expect((await rpc('repo/get', { id: 1 }, C.token)).response.status).toBe(200)
+  })
+})

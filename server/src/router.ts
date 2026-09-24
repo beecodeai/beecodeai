@@ -1,3 +1,4 @@
+import { assertRepoReadScope } from './repo-read-scope.js'
 import type { RouteAudience } from './route-audience.js'
 import { type HandlerCtx, RpcError, type RpcHandler } from './rpc.js'
 
@@ -20,6 +21,8 @@ export class Router {
   ): Promise<unknown> {
     const route = this.handlers.get(method)
     if (!route) throw new RpcError('MethodNotFound', `Method not found: ${method}`)
+    // 单一执行点：执行 handler 前先按注册表判定代码库读权限（fail-closed）。
+    await assertRepoReadScope(ctx, method, params)
     return route.handler(ctx, params)
   }
 }

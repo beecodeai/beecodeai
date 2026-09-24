@@ -24,6 +24,11 @@ import {
 import { repoMembers, repos, tasks, users } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { closeTaskAndChainRecurring } from './recurring-task.js'
+import {
+  clearRepoVisibilityCache,
+  requireRepoReadActor,
+  visibleRepoIds,
+} from './repo-visibility.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { lockTaskRows } from './task-events.js'
@@ -120,6 +125,8 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       return row
     })
     const owner = await resolveRepoOwner(orm, created.ownerUserId)
+    // 写后立即失效可见集缓存：新建库/改 owner/成员变化无需等 TTL，保持既有「立即可见」。
+    clearRepoVisibilityCache()
     return { ...repoRow(created, []), owner, members: [], agents: [] }
   } catch (error) {
     throw mapPostgresError(error)
@@ -129,10 +136,18 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
 const repoList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
   const orm = db(ctx)
+  const actor = await requireRepoReadActor(ctx)
+  const visible = [...(await visibleRepoIds(orm, actor))]
   const rows = await orm
     .select()
     .from(repos)
-    .where(and(ne(repos.repoType, 'systemTest'), isNull(repos.deletedAt)))
+    .where(
+      and(
+        ne(repos.repoType, 'systemTest'),
+        isNull(repos.deletedAt),
+        visible.length === 0 ? sql`false` : inArray(repos.id, visible),
+      ),
+    )
     .orderBy(asc(sql`lower(${repos.name})`), asc(repos.id))
   const repoIds = rows.map((row) => Number(row.id))
   const credentialIdsByRepo = await repoCredentialIdsMap(orm, repoIds)
@@ -291,6 +306,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     resolveRepoOwner(orm, updated.ownerUserId),
   ])
   const agents = await repoAgentsByIds(orm, numberArray(updated.agentIds))
+  clearRepoVisibilityCache()
   return {
     ...repoRow(updated, credentialIdsByRepo.get(p.id) ?? []),
     owner,
@@ -328,6 +344,7 @@ const repoAddMember: RpcHandler = async (ctx, raw) => {
   } catch (error) {
     throw mapPostgresError(error)
   }
+  clearRepoVisibilityCache()
   return { repoId: p.repoId, userId: p.userId, role: p.role }
 }
 
@@ -339,6 +356,7 @@ const repoRemoveMember: RpcHandler = async (ctx, raw) => {
     .delete(repoMembers)
     .where(and(eq(repoMembers.repoId, p.repoId), eq(repoMembers.userId, p.userId)))
     .returning({ id: repoMembers.id })
+  clearRepoVisibilityCache()
   return { removed: removed.length > 0 }
 }
 
@@ -435,6 +453,7 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
   if (result.temporaryCredentialDeletionFailed)
     throw new RpcError('InternalError', 'Temporary credential content deletion failed')
   for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
+  clearRepoVisibilityCache()
   return { deleted: true }
 }
 

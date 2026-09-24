@@ -1,0 +1,143 @@
+import { and, eq, exists, or } from 'drizzle-orm'
+import type { ServerOrm } from './db/database.js'
+import { computers, repoMembers, repos, tasks, users } from './db/schema.js'
+import { type HandlerCtx, RpcError } from './rpc.js'
+
+/**
+ * 代码库读权限的唯一判定（S2a 最小版：只覆盖 task / repo 两类资源）。
+ * actor = { userId, isSuperAdmin }：Human 取本人；Agent 取其 Computer owner（含超管）。
+ * visible = internal ∪ owner ∪ member；超管 = 全部；不按 deletedAt 过滤。
+ */
+export type RepoReadActor = { userId: number; isSuperAdmin: boolean }
+
+/** 可见集缓存 TTL（毫秒）：撤权/加权限/新建库最多 1s 生效。 */
+export const REPO_VISIBILITY_TTL_MS = 1000
+/** 可见集缓存 LRU 上限（条）；正确性不依赖上限，只是内存硬边界。 */
+export const REPO_VISIBILITY_CACHE_MAX_ENTRIES = 1024
+
+type VisibilityCacheEntry = { ids: Set<number>; fetchedAt: number }
+const visibilityCache = new Map<number, VisibilityCacheEntry>()
+
+/** 仅测试用：清空可见集缓存，避免同进程内 TTL 窗口造成串扰。 */
+export function clearRepoVisibilityCache(userId?: number): void {
+  if (userId === undefined) visibilityCache.clear()
+  else visibilityCache.delete(userId)
+}
+
+function cacheRead(userId: number): Set<number> | undefined {
+  const entry = visibilityCache.get(userId)
+  if (!entry) return undefined
+  if (Date.now() - entry.fetchedAt > REPO_VISIBILITY_TTL_MS) {
+    visibilityCache.delete(userId)
+    return undefined
+  }
+  // LRU：命中即移到队尾（Map 保持插入顺序）。
+  visibilityCache.delete(userId)
+  visibilityCache.set(userId, entry)
+  return entry.ids
+}
+
+function cacheWrite(userId: number, ids: Set<number>): void {
+  visibilityCache.delete(userId)
+  visibilityCache.set(userId, { ids, fetchedAt: Date.now() })
+  while (visibilityCache.size > REPO_VISIBILITY_CACHE_MAX_ENTRIES) {
+    const oldest = visibilityCache.keys().next().value
+    if (oldest === undefined) break
+    visibilityCache.delete(oldest)
+  }
+}
+
+export function repoReadActorForHuman(userId: number, isSuperAdmin: boolean): RepoReadActor {
+  return { userId, isSuperAdmin }
+}
+
+export async function resolveRepoReadActor(ctx: HandlerCtx): Promise<RepoReadActor | null> {
+  if (ctx.humanPrincipal)
+    return repoReadActorForHuman(ctx.humanPrincipal.userId, ctx.humanPrincipal.isSuperAdmin)
+  if (ctx.agentPrincipal) {
+    const [row] = await ctx.deps.db.orm
+      .select({ ownerUserId: computers.ownerUserId, isSuperAdmin: users.isSuperAdmin })
+      .from(computers)
+      .leftJoin(users, eq(users.id, computers.ownerUserId))
+      .where(eq(computers.id, ctx.agentPrincipal.computerId))
+      .limit(1)
+    if (!row) return null
+    return { userId: Number(row.ownerUserId), isSuperAdmin: row.isSuperAdmin === true }
+  }
+  return null
+}
+
+export async function requireRepoReadActor(ctx: HandlerCtx): Promise<RepoReadActor> {
+  const actor = await resolveRepoReadActor(ctx)
+  if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+  return actor
+}
+
+/**
+ * 全量可见集白名单（fail-closed）：查询失败向上抛（不静默当空集）。
+ * 不按 deletedAt 过滤——软删 internal 仍全员可见、软删 private 仅 owner/成员可见。
+ */
+export async function visibleRepoIds(db: ServerOrm, actor: RepoReadActor): Promise<Set<number>> {
+  if (actor.isSuperAdmin) {
+    const rows = await db.select({ id: repos.id }).from(repos)
+    return new Set(rows.map((row) => Number(row.id)))
+  }
+  const cached = cacheRead(actor.userId)
+  if (cached) return cached
+  const rows = await db
+    .select({ id: repos.id })
+    .from(repos)
+    .where(
+      or(
+        eq(repos.visibility, 'internal'),
+        eq(repos.ownerUserId, actor.userId),
+        exists(
+          db
+            .select({ id: repoMembers.id })
+            .from(repoMembers)
+            .where(and(eq(repoMembers.repoId, repos.id), eq(repoMembers.userId, actor.userId))),
+        ),
+      ),
+    )
+  const ids = new Set(rows.map((row) => Number(row.id)))
+  cacheWrite(actor.userId, ids)
+  return ids
+}
+
+export async function canReadRepo(
+  db: ServerOrm,
+  actor: RepoReadActor | null,
+  repoId: number,
+): Promise<boolean> {
+  if (!actor) return false
+  const visible = await visibleRepoIds(db, actor)
+  return visible.has(repoId)
+}
+
+export function repoPermissionDenied(): never {
+  throw new RpcError('PermissionDenied', '你没有访问该代码库的权限，请联系负责人')
+}
+
+/** 先判行存在（含软删/systemTest）：不存在时交给原 handler 返回 404，不误判成 403。 */
+export async function repoExists(db: ServerOrm, repoId: number): Promise<boolean> {
+  const [row] = await db.select({ id: repos.id }).from(repos).where(eq(repos.id, repoId)).limit(1)
+  return row !== undefined
+}
+
+export interface TaskReadTarget {
+  id: number
+  repoId: number
+}
+
+export async function taskReadTarget(
+  db: ServerOrm,
+  taskId: number,
+): Promise<TaskReadTarget | undefined> {
+  const [row] = await db
+    .select({ id: tasks.id, repoId: tasks.repoId })
+    .from(tasks)
+    .where(eq(tasks.id, taskId))
+    .limit(1)
+  if (!row) return undefined
+  return { id: Number(row.id), repoId: Number(row.repoId) }
+}

@@ -1,6 +1,6 @@
 {
-  "id": "414b7a95-3fa9-4ab7-84ca-930dc9227841",
-  "prevId": "74f0311b-51e7-4437-9b35-431cc3145b26",
+  "id": "f0fa0b4d-7ff7-4c3a-8fcd-5ca84191e484",
+  "prevId": "414b7a95-3fa9-4ab7-84ca-930dc9227841",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1782,6 +1782,13 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "visibility": {
+          "name": "visibility",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'internal'"
+        },
         "deletedAt": {
           "name": "deletedAt",
           "type": "bigint",
@@ -1851,6 +1858,10 @@
         "repos_git_no_computer": {
           "name": "repos_git_no_computer",
           "value": "\"repos\".\"repoType\" <> 'git' OR \"repos\".\"computerId\" IS NULL"
+        },
+        "repos_visibility": {
+          "name": "repos_visibility",
+          "value": "\"repos\".\"visibility\" IN ('internal','private')"
         }
       },
       "isRLSEnabled": false

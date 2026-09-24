@@ -20,6 +20,7 @@ import {
 } from './page-cursor.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
+import { requireRepoReadActor, visibleRepoIds } from './repo-visibility.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
@@ -231,6 +232,8 @@ const taskList: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
+  const actor = await requireRepoReadActor(ctx)
+  const visible = [...(await visibleRepoIds(ctx.deps.db.orm, actor))]
   const conditions = [
     exists(
       ctx.deps.db.orm
@@ -238,6 +241,8 @@ const taskList: RpcHandler = async (ctx, raw) => {
         .from(repos)
         .where(and(eq(repos.id, tasks.repoId), ne(repos.repoType, 'systemTest'))),
     ),
+    // 查询期白名单下推：不可见库的任务静默过滤（items 与 total 一致）。
+    visible.length === 0 ? sql`false` : inArray(tasks.repoId, visible),
   ]
   if (input.repoId !== undefined && input.repoIds !== undefined)
     throw new RpcError('InvalidParams', 'repoId and repoIds cannot be combined')
