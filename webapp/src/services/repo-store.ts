@@ -120,7 +120,7 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
         : 'database'
       : r.workdirCacheSource,
     credentialIds: r.credentialIds ?? [],
-    agents: detail ? r.agents : [],
+    agents: Array.isArray((r as RepoResponse).agents) ? (r as RepoResponse).agents : [],
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     deletedAt: r.deletedAt ?? null,
