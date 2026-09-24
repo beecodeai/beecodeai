@@ -16,6 +16,7 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 - `beecodeai task create --repo-id <id> --title "标题" [--description "描述"]` — 创建子任务（长描述使用 `--description-file`）
 - `beecodeai task update --id <task-id> --title "新标题"` — 更新任务标题
 - `beecodeai task auto-follow-up --id <task-id> --disable` — reviewer 关闭自动跟进
+- `beecodeai task set-owner --id <task-id> --user-id <user-id>`（或 `--clear`）— 设置/清空任务负责人
 - `beecodeai task close --id <task-id>` — 关闭任务
 - `beecodeai task reopen --id <task-id>` — 重新打开任务
 - `beecodeai task trigger --id <task-id>` — 手动触发重复任务（创建下一个实例）

@@ -27,3 +27,22 @@ describe('extractMentions taskEventRefs', () => {
     expect(mentions.unknownMentionUrls).toEqual([href])
   })
 })
+
+describe('extractMentions userIds', () => {
+  it('collects direct human mentions in document order and de-duplicates', () => {
+    const mentions = extractMentions(
+      '[甲](mention://user/12) text [乙](mention://agent/3) [甲](mention://user/12) [丙](mention://user/5)',
+    )
+    expect(mentions.userIds).toEqual([12, 5])
+    expect(mentions.agentIds).toEqual([3])
+  })
+
+  it.each(['mention://user/0', 'mention://user/a'])(
+    'treats malformed user ref %s as unknown',
+    (href) => {
+      const mentions = extractMentions(`[x](${href})`)
+      expect(mentions.userIds).toEqual([])
+      expect(mentions.unknownMentionUrls).toEqual([href])
+    },
+  )
+})
