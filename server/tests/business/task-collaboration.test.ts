@@ -328,4 +328,36 @@ describe('task collaboration (S1)', () => {
     expect(agentSet.response.status).toBe(200)
     expect(Number(agentSet.body.ownerUserId)).toBe(userB.id)
   })
+
+  it('enforces recurringAgentIds candidates on task/update', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-recurring')
+    await target.client.query('UPDATE "repos" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
+      '[2]',
+      repoId,
+    ])
+    clearRepoVisibilityCache()
+    const task = await createTaskAs(userA.token, repoId, 'Recurring')
+
+    const owned = await rpcAs(userA.token, 'task/update', {
+      id: task.id,
+      isRecurring: true,
+      recurrenceRule: 'FREQ=DAILY',
+      dtstart: Date.now(),
+      recurringAgentIds: [1],
+    })
+    expect(owned.response.status).toBe(200)
+
+    const repoAgent = await rpcAs(userA.token, 'task/update', {
+      id: task.id,
+      recurringAgentIds: [1, 2],
+    })
+    expect(repoAgent.response.status).toBe(200)
+
+    const denied = await rpcAs(userA.token, 'task/update', {
+      id: task.id,
+      recurringAgentIds: [3],
+    })
+    expect(denied.response.status).toBe(409)
+    expect(denied.body.code).toBe('AgentNotAvailable')
+  })
 })

@@ -428,6 +428,7 @@ ${errorDetail || '无详细信息'}`
                 tasks={grouped.inProgress}
                 defaultOpen
                 isUnread={(task) => isUnread(task.id)}
+                isMentioned={(task) => isMentioned(task.id)}
                 onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
                 onTrigger={handleTrigger}
                 triggeringTaskId={triggeringTaskId}
@@ -439,6 +440,7 @@ ${errorDetail || '无详细信息'}`
                 tasks={grouped.backlog}
                 defaultOpen
                 isUnread={(task) => isUnread(task.id)}
+                isMentioned={(task) => isMentioned(task.id)}
                 onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
                 onTrigger={handleTrigger}
                 triggeringTaskId={triggeringTaskId}
@@ -450,6 +452,7 @@ ${errorDetail || '无详细信息'}`
                 tasks={grouped.closed}
                 defaultOpen={false}
                 isUnread={(task) => isUnread(task.id)}
+                isMentioned={(task) => isMentioned(task.id)}
                 onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
                 onTrigger={handleTrigger}
                 triggeringTaskId={triggeringTaskId}

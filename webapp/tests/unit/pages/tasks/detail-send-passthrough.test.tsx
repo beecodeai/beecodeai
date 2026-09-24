@@ -103,8 +103,10 @@ vi.mock('@/services/provider-store', () => ({
   useProviderStore: (selector: (state: unknown) => unknown) => selector({ providers: [] }),
 }))
 vi.mock('@/services/repo-store', () => ({
-  useRepoStore: (selector: (state: unknown) => unknown) =>
-    selector({ repos: [], getRepo: () => undefined }),
+  useRepoStore: Object.assign(
+    (selector: (state: unknown) => unknown) => selector({ repos: [], getRepo: () => undefined }),
+    { getState: () => ({ fetchRepo: vi.fn().mockResolvedValue(undefined) }) },
+  ),
 }))
 
 import { TaskDetail } from '@/pages/tasks/detail'

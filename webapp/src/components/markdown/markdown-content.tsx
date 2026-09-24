@@ -244,7 +244,9 @@ export const MarkdownContent = memo(function MarkdownContent({
                 id: decodeURIComponent(mentionMatch[2]),
               }
         if (mention) {
-          if (!onMentionClick) return <span>{props.children}</span>
+          // 人类 mention 没有目标页：渲染为普通文本，不给可点样式，避免点了无反应。
+          if (!onMentionClick || mention.type === 'user')
+            return <span className="text-primary align-baseline">{props.children}</span>
           return (
             <span
               role="link"

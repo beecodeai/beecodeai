@@ -13,10 +13,12 @@ import { type CommittedChangeSet, recordTaskChange } from './committed-changes.j
 import { repos, tasks } from './db/schema.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringOccurrence } from './recurring-task.js'
+import { resolveRepoReadActor } from './repo-visibility.js'
 import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
+import { assertAllowedTaskAgentIds } from './task-collaboration.js'
 import {
   type Author,
   type LockedTask,
@@ -238,7 +240,16 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
             nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart }),
           }
         : null
-      if (recurring) await assertActiveAgentIds(tx, recurring.recurringAgentIds)
+      if (recurring) {
+        await assertActiveAgentIds(tx, recurring.recurringAgentIds)
+        const actor = await resolveRepoReadActor(ctx)
+        await assertAllowedTaskAgentIds(tx, {
+          actorUserId: actor?.userId ?? null,
+          repoId: current.repoId,
+          memberIds: [...current.agentIds, ...current.pausedAgentIds],
+          agentIds: recurring.recurringAgentIds,
+        })
+      }
       const [task] = await tx
         .update(tasks)
         .set({
