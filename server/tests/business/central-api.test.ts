@@ -298,7 +298,7 @@ describe('central business HTTP API', () => {
       'ObjectNotFound',
     )
   })
-  it('sets Task pinning without changing business updatedAt and remains idempotent', async () => {
+  it('sets Task pinning per user without changing business updatedAt and remains idempotent', async () => {
     await rpc('repo/create', {
       name: 'Pin repo',
       repoType: 'git',
@@ -306,50 +306,32 @@ describe('central business HTTP API', () => {
     })
     const created = (await rpc('task/create', { repoId: 1, title: 'Pinned Task' })).body
 
-    const pinned = await rpc('task/setPinned', {
-      id: created.id,
-      pinned: true,
-    })
+    const pinned = await rpc('task/setPinned', { id: created.id, pinned: true })
     expect(pinned.response.status).toBe(200)
-    expect(pinned.body).toMatchObject({
-      isPinned: true,
-      updatedAt: created.updatedAt,
-    })
+    expect(typeof pinned.body.pinnedAt).toBe('number')
+    expect(pinned.body.updatedAt).toBe(created.updatedAt)
+    // 旧全局 isPinned 已停写。
+    expect(pinned.body.isPinned).toBe(false)
 
-    const repeated = await rpc('task/setPinned', {
-      id: created.id,
-      pinned: true,
-    })
+    const pinnedAt = pinned.body.pinnedAt
+    const repeated = await rpc('task/setPinned', { id: created.id, pinned: true })
     expect(repeated.response.status).toBe(200)
-    expect(repeated.body).toMatchObject({
-      isPinned: true,
-      updatedAt: created.updatedAt,
-    })
+    expect(repeated.body.pinnedAt).toBe(pinnedAt)
+    expect(repeated.body.updatedAt).toBe(created.updatedAt)
 
-    const unpinned = await rpc('task/setPinned', {
-      id: created.id,
-      pinned: false,
-    })
-    expect(unpinned.body).toMatchObject({
-      isPinned: false,
-      updatedAt: created.updatedAt,
-    })
+    const unpinned = await rpc('task/setPinned', { id: created.id, pinned: false })
+    expect(unpinned.body.pinnedAt).toBeNull()
+    expect(unpinned.body.updatedAt).toBe(created.updatedAt)
 
     await rpc('task/setPinned', { id: created.id, pinned: true })
     const closed = await rpc('task/close', { id: created.id })
-    expect(closed.body).toMatchObject({ status: 'closed', isPinned: false })
+    expect(closed.body).toMatchObject({ status: 'closed' })
 
-    const closedPinned = await rpc('task/setPinned', {
-      id: created.id,
-      pinned: true,
-    })
-    expect(closedPinned.body).toMatchObject({
-      status: 'closed',
-      isPinned: true,
-    })
-
+    // 关闭不清 per-user 置顶；重新打开后仍在。
     const reopened = await rpc('task/reopen', { id: created.id })
-    expect(reopened.body).toMatchObject({ status: 'open', isPinned: true })
+    expect(reopened.body).toMatchObject({ status: 'open' })
+    const after = await rpc('task/get', { id: created.id })
+    expect(typeof after.body.pinnedAt).toBe('number')
   })
 
   it('maps real PostgreSQL constraint and lock failures to stable non-500 RPC errors', async () => {

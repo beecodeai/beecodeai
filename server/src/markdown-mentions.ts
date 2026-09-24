@@ -2,6 +2,8 @@ import { lexer, walkTokens } from 'marked'
 
 export interface ExtractedMentions {
   agentIds: number[]
+  // 直接 @ 的人类，按正文首次出现顺序、去重。
+  userIds: number[]
   taskIds: number[]
   credentialIds: number[]
   repoIds: number[]
@@ -12,7 +14,7 @@ export interface ExtractedMentions {
   unknownMentionUrls: string[]
 }
 
-// 已知引用类型共七种：agent、task、credential、repo、memory、attachment、workfile
+// 已知引用类型共八种：agent、user、task、credential、repo、memory、attachment、workfile
 
 function parseMentionId(id: string): number | undefined {
   if (!/^[1-9]\d*$/.test(id)) return undefined
@@ -30,6 +32,7 @@ function decodeMentionPath(path: string): string {
 
 function emptyMentions(): {
   agentIds: Set<number>
+  userIds: Set<number>
   taskIds: Set<number>
   credentialIds: Set<number>
   repoIds: Set<number>
@@ -41,6 +44,7 @@ function emptyMentions(): {
 } {
   return {
     agentIds: new Set(),
+    userIds: new Set(),
     taskIds: new Set(),
     credentialIds: new Set(),
     repoIds: new Set(),
@@ -68,6 +72,7 @@ function collectMentions(into: ReturnType<typeof emptyMentions>, content: string
     const numericId = parseMentionId(id)
     const host = url.hostname
     if (host === 'agent' && numericId !== undefined) into.agentIds.add(numericId)
+    else if (host === 'user' && numericId !== undefined) into.userIds.add(numericId)
     else if (host === 'task' && numericId !== undefined) into.taskIds.add(numericId)
     else if (host === 'credential' && numericId !== undefined) into.credentialIds.add(numericId)
     else if (host === 'repo' && numericId !== undefined) into.repoIds.add(numericId)
@@ -93,6 +98,7 @@ export function extractMentions(content: string): ExtractedMentions {
   collectMentions(collected, content)
   return {
     agentIds: [...collected.agentIds],
+    userIds: [...collected.userIds],
     taskIds: [...collected.taskIds],
     credentialIds: [...collected.credentialIds],
     repoIds: [...collected.repoIds],

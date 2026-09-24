@@ -1,6 +1,4 @@
 {
-  "id": "f0fa0b4d-7ff7-4c3a-8fcd-5ca84191e484",
-  "prevId": "414b7a95-3fa9-4ab7-84ca-930dc9227841",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2475,8 +2473,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.taskReadStates": {
-      "name": "taskReadStates",
+    "public.taskUserStates": {
+      "name": "taskUserStates",
       "schema": "",
       "columns": {
         "id": {
@@ -2486,7 +2484,7 @@
           "notNull": true,
           "identity": {
             "type": "byDefault",
-            "name": "taskReadStates_id_seq",
+            "name": "taskUserStates_id_seq",
             "schema": "public",
             "increment": "1",
             "startWith": "1",
@@ -2515,6 +2513,25 @@
           "notNull": true,
           "default": 0
         },
+        "pinnedAt": {
+          "name": "pinnedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "watching": {
+          "name": "watching",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "lastMentionEventId": {
+          "name": "lastMentionEventId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "updatedAt": {
           "name": "updatedAt",
           "type": "bigint",
@@ -2523,8 +2540,8 @@
         }
       },
       "indexes": {
-        "idx_taskReadStates_user_task": {
-          "name": "idx_taskReadStates_user_task",
+        "idx_taskUserStates_user_task": {
+          "name": "idx_taskUserStates_user_task",
           "columns": [
             {
               "expression": "userId",
@@ -2620,6 +2637,18 @@
         },
         "reviewerAgentId": {
           "name": "reviewerAgentId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ownerUserId": {
+          "name": "ownerUserId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "createdByUserId": {
+          "name": "createdByUserId",
           "type": "integer",
           "primaryKey": false,
           "notNull": false
@@ -3076,8 +3105,10 @@
   "policies": {},
   "views": {},
   "_meta": {
-    "columns": {},
     "schemas": {},
-    "tables": {}
-  }
+    "tables": {},
+    "columns": {}
+  },
+  "id": "ff782188-54eb-4b3c-b0de-74d25dfb3f26",
+  "prevId": "f0fa0b4d-7ff7-4c3a-8fcd-5ca84191e484"
 }

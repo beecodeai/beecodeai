@@ -1,8 +1,8 @@
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, or } from 'drizzle-orm'
 import rrule from 'rrule'
 import { assertActiveAgentIds } from './active-agents.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
-import { sessions, tasks } from './db/schema.js'
+import { sessions, tasks, taskUserStates } from './db/schema.js'
 import { RpcError } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import { planAgentChanges } from './task-agent-changes.js'
@@ -22,22 +22,11 @@ export async function closeTaskAndChainRecurring(
   if (!task) throw new Error('TaskNotFound')
   if (task.status !== 'open') return null
   await recordTaskEvent(tx, { taskId, type: 'task_closed', author, at }, changes)
-  if (!task.isRecurring) {
-    if (task.isPinned) {
-      const [updated] = await tx
-        .update(tasks)
-        .set({ isPinned: false })
-        .where(eq(tasks.id, taskId))
-        .returning()
-      if (!updated) throw new Error('TaskNotFound')
-      recordTaskChange(changes, 'updated', updated)
-    }
-    return null
-  }
+  if (!task.isRecurring) return null
   if (permanent) {
     const [updated] = await tx
       .update(tasks)
-      .set({ isRecurring: false, isPinned: false, nextRunAt: null, updatedAt: at })
+      .set({ isRecurring: false, nextRunAt: null, updatedAt: at })
       .where(eq(tasks.id, taskId))
       .returning()
     if (!updated) throw new Error('TaskNotFound')
@@ -58,7 +47,8 @@ export async function closeTaskAndChainRecurring(
       createdAt: at,
       updatedAt: at,
       isRecurring: true,
-      isPinned: task.isPinned,
+      ownerUserId: task.ownerUserId,
+      createdByUserId: task.createdByUserId,
       recurrenceRule: task.recurrenceRule,
       dtstart: task.dtstart,
       recurringAgentIds: task.recurringAgentIds,
@@ -68,14 +58,28 @@ export async function closeTaskAndChainRecurring(
     })
     .returning()
   if (!next) throw new Error('Recurring task insert returned no row')
-  if (task.isPinned) {
-    const [updated] = await tx
-      .update(tasks)
-      .set({ isPinned: false })
-      .where(eq(tasks.id, taskId))
-      .returning()
-    if (!updated) throw new Error('TaskNotFound')
-    recordTaskChange(changes, 'updated', updated)
+  // 新实例延续 per-user 置顶/关注；读水位重置、@ 水位不延续。
+  const carriedStates = await tx
+    .select()
+    .from(taskUserStates)
+    .where(
+      and(
+        eq(taskUserStates.taskId, taskId),
+        or(isNotNull(taskUserStates.pinnedAt), eq(taskUserStates.watching, true)),
+      ),
+    )
+  if (carriedStates.length > 0) {
+    await tx.insert(taskUserStates).values(
+      carriedStates.map((state) => ({
+        userId: state.userId,
+        taskId: next.id,
+        lastReadEventId: 0,
+        pinnedAt: state.pinnedAt,
+        watching: state.watching,
+        lastMentionEventId: null,
+        updatedAt: at,
+      })),
+    )
   }
   await enqueueSearchRefresh(tx, 'task', next.id, at)
   recordTaskChange(changes, 'created', next)

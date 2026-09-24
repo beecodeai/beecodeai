@@ -189,6 +189,31 @@ export async function recordTaskEvent(
     updates.pausedAgentIds = agentTask.pausedAgentIds
     updates.executorAgentId = agentTask.executorAgentId
     updates.reviewerAgentId = agentTask.reviewerAgentId
+    // 「有 Agent 必有负责人」：owner 为空且本次有新 assign/resume 时，
+    // 取第一个新入组 Agent 的 Computer owner 作为负责人（不覆盖已有的 human 负责人）。
+    if (task.ownerUserId === null) {
+      const appliedChanges =
+        input.type === 'agents_updated'
+          ? input.changes
+          : input.type === 'comment' || input.type === 'workflow_action'
+            ? (input.agentUpdate?.changes ?? [])
+            : []
+      const firstAssigned = appliedChanges.find(
+        (
+          change,
+        ): change is Extract<AppliedTaskAgentChange, { action: 'assign_agent' | 'resume_agent' }> =>
+          change.action === 'assign_agent' || change.action === 'resume_agent',
+      )
+      if (firstAssigned) {
+        const [owner] = await tx
+          .select({ ownerUserId: computers.ownerUserId })
+          .from(agents)
+          .innerJoin(computers, eq(computers.id, agents.computerId))
+          .where(eq(agents.id, firstAssigned.agentId))
+          .limit(1)
+        if (owner?.ownerUserId != null) updates.ownerUserId = Number(owner.ownerUserId)
+      }
+    }
   }
   if (input.type === 'task_closed') {
     updates.status = 'closed'
