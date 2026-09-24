@@ -23,9 +23,9 @@ import { recurringCursor } from './recurrence.js'
 import {
   computeMentionFilter,
   filterMentions,
+  redactInvisibleChildEvents,
   requireRepoReadActor,
   resolveRepoReadActor,
-  taskReadTarget,
   visibleRepoIds,
 } from './repo-visibility.js'
 import { resolveRequestAuthor } from './request-author-context.js'
@@ -358,39 +358,6 @@ const taskList: RpcHandler = async (ctx, raw) => {
   }
 }
 
-/**
- * D7 逐引用渲染：child_event 内嵌子任务标题/阶段，调用方不可读该子任务时服务端脱敏，
- * 只留占位、去掉 workflowAction/oldStage/newStage（不泄露标题与阶段）。
- */
-async function redactInvisibleChildEvents(
-  ctx: Parameters<RpcHandler>[0],
-  rows: Record<string, unknown>[],
-): Promise<void> {
-  const childTaskIds = [
-    ...new Set(
-      rows
-        .filter((row) => row.type === 'child_event' && Number.isInteger(row.relatedTaskId))
-        .map((row) => Number(row.relatedTaskId)),
-    ),
-  ]
-  if (childTaskIds.length === 0) return
-  const actor = await requireRepoReadActor(ctx)
-  const visible = await visibleRepoIds(ctx.deps.db.orm, actor)
-  const readable = new Map<number, boolean>()
-  for (const childTaskId of childTaskIds) {
-    const target = await taskReadTarget(ctx.deps.db.orm, childTaskId)
-    readable.set(childTaskId, !target || visible.has(target.repoId))
-  }
-  for (const row of rows) {
-    if (row.type !== 'child_event') continue
-    if (readable.get(Number(row.relatedTaskId)) !== false) continue
-    row.content = '[子任务] 工作流状态变更（无权限查看）'
-    delete row.workflowAction
-    delete row.oldStage
-    delete row.newStage
-  }
-}
-
 const taskEvents: RpcHandler = async (ctx, raw) => {
   const input = parse(
     z.object({
@@ -426,7 +393,7 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
   const pageRows = limit === undefined ? rows : rows.slice(0, limit)
   const nextAfterEventId = pageRows.at(-1)?.id ?? afterEventId
   const mappedRows = pageRows.map(taskEventRow)
-  await redactInvisibleChildEvents(ctx, mappedRows)
+  await redactInvisibleChildEvents(ctx.deps.db.orm, await requireRepoReadActor(ctx), mappedRows)
   return {
     items: await enrichPullRequestLinks(ctx.deps.db.orm, mappedRows),
     ...(limit === undefined ? {} : { nextAfterEventId, hasMore }),

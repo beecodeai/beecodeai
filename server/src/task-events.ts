@@ -165,8 +165,9 @@ export async function recordTaskEvent(
     .returning()
   if (!event) throw new Error('Task event insert returned no row')
 
-  // 轻回复不参与搜索索引；@ / 成员自动加入 / 自动跟进活动时间也一律不处理。
-  if (input.type !== 'reaction' && event.content?.trim()) {
+  // 轻回复与 child_event 不参与搜索索引（后者内嵌跨库子任务标题，索引阶段排除）；
+  // @ / 成员自动加入 / 自动跟进活动时间也一律不处理。
+  if (input.type !== 'reaction' && input.type !== 'child_event' && event.content?.trim()) {
     const [repo] = await tx
       .select({ repoType: repos.repoType })
       .from(repos)

@@ -15,11 +15,10 @@ import { type HandlerCtx, RpcError } from './rpc.js'
  * 每个 SERVER_METHOD 的读权限挂法（单一注册表）。
  * - none：不读代码库内容（写、daemon 通道、系统方法等）。
  * - query-filtered：handler 内部把可见 repo 集合下推到查询/搜索（Router 不代劳）。
- * - repo/task/task-meta/session/attachment/file-ref/credential/task-or-session：按 id 解析资源后判定。
+ * - repo/task/session/attachment/file-ref/credential/task-or-session：按 id 解析资源后判定。
  *
  * 用 satisfies 强制穷举：新增 SERVER_METHOD 而漏分类会在 typecheck 直接失败（fail-closed）。
- * task-meta（task/get、task/getEvents）包含 D7「直接父 executor」窄授权；
- * 其余 session/attachment/file-ref/PR/modelPerformance 一律只按库可见性（窄授权不到库资源）。
+ * 所有 by-id 入口一律只按代码库可见性判定，不引入任务级例外（Boss 206044 定按 v3.8）。
  */
 export type ReadScope =
   | { kind: 'none' }

@@ -115,6 +115,7 @@ export class SearchOutboxWorker {
               repoId: tasks.repoId,
               content: taskEvents.content,
               createdAt: taskEvents.createdAt,
+              type: taskEvents.type,
             })
             .from(taskEvents)
             .innerJoin(tasks, eq(tasks.id, taskEvents.taskId))

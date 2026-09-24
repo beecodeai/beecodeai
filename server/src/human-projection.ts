@@ -8,7 +8,11 @@ import {
   type HumanFileSigner,
   tryCanonicalFileRef,
 } from './human-file-access.js'
-import { fileRefReadAccess, type RepoReadActor } from './repo-visibility.js'
+import {
+  fileRefReadAccess,
+  type RepoReadActor,
+  redactInvisibleChildEvents,
+} from './repo-visibility.js'
 
 function contentRefs(content: unknown): string[] {
   if (typeof content !== 'string' || content.length === 0) return []
@@ -63,8 +67,11 @@ export async function projectHumanEvents(
   actor?: RepoReadActor,
 ): Promise<Record<string, unknown>[]> {
   const names = await authorNames(deps, rows)
+  // child_event 内嵌被引用子任务标题/阶段：WS 与 getEvents 共用同一读侧脱敏。
+  const redacted = rows.map((row) => ({ ...row }))
+  await redactInvisibleChildEvents(deps.db.orm, actor ?? null, redacted)
   return Promise.all(
-    rows.map(async (row) => ({
+    redacted.map(async (row) => ({
       ...row,
       authorDisplayName:
         row.authorType === 'human' && Number.isInteger(row.authorId)

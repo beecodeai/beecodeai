@@ -44,7 +44,12 @@ export function eventSearchDocument(input: {
   repoId: number
   content: string | null
   createdAt: number
+  /** 事件类型；child_event 内嵌被引用子任务标题/阶段，索引阶段直接排除。 */
+  type?: string
 }): EventSearchDocument | null {
+  // child_event 落在父任务文档里（repoId=父库），不能用 repoId 过滤掉，
+  // 只能索引阶段排除；读侧 getEvents/WS 另做脱敏。
+  if (input.type === 'child_event') return null
   const content = input.content?.trim() ?? ''
   if (!content) return null
   return {

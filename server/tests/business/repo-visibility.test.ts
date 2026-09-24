@@ -6,7 +6,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { buildApp } from '../../src/app-builder.js'
 import type { ServerDatabase } from '../../src/db/database.js'
-import { agents, computers, repos, sessions, taskEvents, tasks } from '../../src/db/schema.js'
+import {
+  agents,
+  computers,
+  repos,
+  sessions,
+  taskEvents,
+  tasks,
+  workfiles,
+} from '../../src/db/schema.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { clearRepoVisibilityCache } from '../../src/repo-visibility.js'
@@ -96,6 +104,27 @@ function nextJson(ws: WebSocket) {
   })
 }
 
+function collectFrames(
+  ws: WebSocket,
+  predicate: (frame: Record<string, unknown>) => boolean,
+  timeoutMs = 3_000,
+) {
+  return new Promise<Record<string, unknown>>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      ws.off('message', onMessage)
+      reject(new Error('frame timeout'))
+    }, timeoutMs)
+    const onMessage = (raw: { toString: () => string }) => {
+      const frame = JSON.parse(raw.toString()) as Record<string, unknown>
+      if (!predicate(frame)) return
+      clearTimeout(timer)
+      ws.off('message', onMessage)
+      resolve(frame)
+    }
+    ws.on('message', onMessage)
+  })
+}
+
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'repo-visibility-'))
   target = await openTestDatabase('repo_visibility')
@@ -173,6 +202,16 @@ beforeEach(async () => {
       updatedAt: 1,
     },
   ])
+  await db.orm.insert(workfiles).values({
+    id: 1,
+    computerId: 1,
+    sourceTaskId: 1,
+    sourceAgentId: 1,
+    canonicalPath: '/x/report.md',
+    filename: 'report.md',
+    extension: 'md',
+    createdAt: 1,
+  })
   await target.syncIdentities()
   deps = createServerDependencies(db, {
     daemonTransport: createTestDaemonTransport(db),
@@ -222,11 +261,18 @@ describe('repo read visibility (S2a)', () => {
       ['session/get', { sessionId: 1 }],
       ['session/status', { sessionId: 1 }],
       ['session/messages', { sessionId: 1 }],
+      ['session/gitStatus', { sessionId: 1 }],
+      ['session/contextUsage', { sessionId: 1 }],
+      ['session/runtimeInfo', { sessionId: 1 }],
+      ['session/interrupt', { sessionId: 1 }],
       ['attachment/get', { id: privateAttachment.id }],
       ['credential/get', { id: credentialId }],
       ['file/createAccessUrl', { ref: privateAttachment.attachmentRef }],
+      ['file/createAccessUrl', { ref: 'mention://workfile/1/1.md' }],
       ['pullRequest/view', { taskId: 1, url: 'https://github.com/acme/repo/pull/1' }],
+      ['pullRequest/listComputers', { taskId: 1 }],
       ['modelPerformance/summary', { computerId: 1, since: 0, until: 1, taskId: 1 }],
+      ['modelPerformance/list', { computerId: 1, since: 0, until: 1, taskId: 1 }],
     ]
     for (const [method, params] of cases) {
       const result = await rpc(method, params, C.token)
@@ -342,6 +388,17 @@ describe('repo read visibility (S2a)', () => {
     expect((await fetch(base + accessPath)).status).toBe(403)
   })
 
+  it('Workfile 字节：签发与消费按库可见性', async () => {
+    const ref = 'mention://workfile/1/1.md'
+    expect((await rpc('file/createAccessUrl', { ref }, C.token)).response.status).toBe(403)
+    const created = await rpc('file/createAccessUrl', { ref }, B.token)
+    expect(created.response.status).toBe(200)
+    const accessPath = String(created.body.accessPath)
+    await rpc('repo/removeMember', { repoId: 1, userId: B.id }, A.token)
+    clearRepoVisibilityCache()
+    expect((await fetch(base + accessPath)).status).toBe(403)
+  })
+
   it('跨库 parentTitle 与 child_event 读侧按库可见性降级', async () => {
     expect((await rpc('task/get', { id: 2 }, C.token)).body.parentTitle).toBeNull()
     expect((await rpc('task/get', { id: 2 }, A.token)).body.parentTitle).toBe('Private task')
@@ -433,6 +490,34 @@ describe('repo read visibility (S2a)', () => {
     wsB.send(JSON.stringify({ type: 'subscribe-task', requestId: 'r3', taskId: 1 }))
     expect((await allowed).ok).toBe(true)
     wsB.close()
+  })
+
+  it('WS task-event 投影对不可读 child_event 同样脱敏', async () => {
+    await db.orm.insert(taskEvents).values({
+      id: 901,
+      taskId: 2,
+      type: 'child_event',
+      authorType: 'system',
+      createdAt: 1,
+      content:
+        '[子任务「SecretChild」approve-proposal：discussing → developing](mention://taskevent/1/1)',
+      relatedTaskId: 1,
+      workflowAction: 'approve-proposal',
+      oldStage: 'discussing',
+      newStage: 'developing',
+    })
+    const ws = await connect(C.token)
+    const frameP = collectFrames(
+      ws,
+      (frame) =>
+        frame.type === 'task-event' && (frame.event as { type?: string })?.type === 'child_event',
+    )
+    ws.send(JSON.stringify({ type: 'subscribe-task', requestId: 'rw', taskId: 2, lastEventId: 0 }))
+    const event = (await frameP).event as Record<string, unknown>
+    expect(String(event.content)).not.toContain('SecretChild')
+    expect(event.newStage).toBeUndefined()
+    expect(event.workflowAction).toBeUndefined()
+    ws.close()
   })
 
   it('可见集缓存 TTL：外部写不立即生效，清缓存后生效', async () => {

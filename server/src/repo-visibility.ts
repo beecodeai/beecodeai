@@ -221,7 +221,7 @@ export async function repoIdForCredential(
 
 export type ResourceAccess = 'missing' | 'allowed' | 'denied'
 
-/** 库级判定（不含任务级窄授权）：附件/Workfile/会话等库资源只按库可见性。 */
+/** 库级判定：附件/Workfile/会话等库资源只按库可见性（不使用任何任务级例外）。 */
 async function taskRepoAccess(
   db: ServerOrm,
   actor: RepoReadActor,
@@ -295,6 +295,40 @@ export async function fileRefReadAccess(
     return workfileReadAccess(db, actor, location.id)
   }
   return 'invalid'
+}
+
+/**
+ * child_event 读侧脱敏（getEvents 与 WS 投影共用）：事件内嵌被引用子任务的标题/阶段，
+ * 调用方不可读该子任务时置占位并去掉 title/stage 字段，不整条丢弃。
+ */
+export async function redactInvisibleChildEvents(
+  db: ServerOrm,
+  actor: RepoReadActor | null,
+  rows: Record<string, unknown>[],
+): Promise<void> {
+  if (!actor) return
+  const childTaskIds = [
+    ...new Set(
+      rows
+        .filter((row) => row.type === 'child_event' && Number.isInteger(row.relatedTaskId))
+        .map((row) => Number(row.relatedTaskId)),
+    ),
+  ]
+  if (childTaskIds.length === 0) return
+  const visible = await visibleRepoIds(db, actor)
+  const readable = new Map<number, boolean>()
+  for (const childTaskId of childTaskIds) {
+    const target = await taskReadTarget(db, childTaskId)
+    readable.set(childTaskId, !target || visible.has(target.repoId))
+  }
+  for (const row of rows) {
+    if (row.type !== 'child_event') continue
+    if (readable.get(Number(row.relatedTaskId)) !== false) continue
+    row.content = '[子任务] 工作流状态变更（无权限查看）'
+    delete row.workflowAction
+    delete row.oldStage
+    delete row.newStage
+  }
 }
 
 /** D8 引用剔除：只剔除「存在但 actor 不可读」的 ref；不存在/格式非法维持现状。 */

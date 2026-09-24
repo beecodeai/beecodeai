@@ -86,14 +86,16 @@ export async function runSearchRebuild(
         taskId: number
         content: string
         createdAt: number
+        type: string
       }>(sql`
-        SELECT ranked.id, ranked."taskId", ranked.content, ranked."createdAt"
+        SELECT ranked.id, ranked."taskId", ranked.content, ranked."createdAt", ranked.type
         FROM (
           SELECT
             ${taskEvents.id} AS id,
             ${taskEvents.taskId} AS "taskId",
             ${taskEvents.content} AS content,
             ${taskEvents.createdAt} AS "createdAt",
+            ${taskEvents.type} AS type,
             row_number() OVER (
               PARTITION BY ${taskEvents.taskId}
               ORDER BY ${taskEvents.id}
@@ -115,6 +117,7 @@ export async function runSearchRebuild(
             ...event,
             repoId,
             createdAt: Number(event.createdAt),
+            type: String(event.type),
           })
           return document ? [document] : []
         }),
