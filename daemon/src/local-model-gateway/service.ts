@@ -7,8 +7,11 @@
 
 import {
   createDroppedCounter,
+  isPerformanceDbUnusable,
+  openPerformanceStoreReadOnly,
   type PerformanceDroppedCounter,
   PerformanceStore,
+  quarantinePerformanceDb,
   resolvePerformanceDbPath,
 } from '../model-performance/store'
 import type { ProxySnapshot } from '../model-performance/types'
@@ -23,8 +26,13 @@ const PERFORMANCE_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000
 export interface LocalModelGatewayService {
   /** 首次被开启 Provider 的会话触发；单飞幂等；失败 fail-open 返回 null。 */
   ensureStarted(): Promise<LocalModelGateway | null>
-  /** 未启动时为 null；查询 RPC 返回空结果。 */
+  /** 网关的读写 store；未启动时为 null。 */
   getStore(): PerformanceStore | null
+  /**
+   * 读接口专用：网关已启动返回其 store；否则惰性只读打开已存在的观测库。
+   * 库文件不存在或不可读返回 null；不启动网关、不建库、不监听。
+   */
+  getQueryStore(): PerformanceStore | null
   getDroppedCount(): number
   stop(): Promise<void>
 }
@@ -37,6 +45,8 @@ export function createLocalModelGatewayService(options?: {
   const now = options?.now ?? (() => Date.now())
   const dropped: PerformanceDroppedCounter = createDroppedCounter()
   let store: PerformanceStore | null = null
+  let readStore: PerformanceStore | null = null
+  let readStoreAttempted = false
   let gateway: LocalModelGateway | null = null
   let cleanupTimer: ReturnType<typeof setInterval> | null = null
   let startPromise: Promise<LocalModelGateway | null> | null = null
@@ -49,12 +59,72 @@ export function createLocalModelGatewayService(options?: {
     }
   }
 
+  /** 释放只读句柄；下次查询允许重新打开（例如 stop 之后）。 */
+  const closeReadStore = () => {
+    const current = readStore
+    readStore = null
+    readStoreAttempted = false
+    try {
+      current?.close()
+    } catch {
+      /* best-effort */
+    }
+  }
+
+  const getQueryStore = (): PerformanceStore | null => {
+    if (store) return store
+    if (!readStoreAttempted) {
+      readStoreAttempted = true
+      try {
+        readStore = openPerformanceStoreReadOnly(resolvePerformanceDbPath())
+      } catch (error) {
+        console.error(`[performance] read-only store open failed: ${String(error)}`)
+        readStore = null
+      }
+    }
+    return readStore
+  }
+
   const ensureStarted = (): Promise<LocalModelGateway | null> => {
     if (gateway) return Promise.resolve(gateway)
     if (!startPromise) {
       startPromise = (async () => {
         try {
-          const created = new PerformanceStore({ dbPath: resolvePerformanceDbPath(), dropped, now })
+          const dbPath = resolvePerformanceDbPath()
+          // 释放缓存的只读句柄，避免它继续指向即将被改名/重建的旧 inode。
+          closeReadStore()
+          // 写库前先只读探测：损坏/缺表/深页损坏则隔离现场，随后重建空库。
+          let probe: PerformanceStore | null = null
+          let probeError: unknown
+          try {
+            probe = openPerformanceStoreReadOnly(dbPath)
+            // quick_check 才能发现 assertReadable 采样不到的深页损坏。
+            probe?.assertIntegrity()
+          } catch (error) {
+            probeError = error
+          } finally {
+            // 先关闭探测句柄；Windows 上打开的文件无法 rename。
+            probe?.close()
+            probe = null
+          }
+          if (probeError !== undefined && isPerformanceDbUnusable(probeError)) {
+            console.error(
+              `[performance] unusable store detected; quarantining: ${String(probeError)}`,
+            )
+            quarantinePerformanceDb(dbPath)
+          }
+          // 若写库初始化仍因不可用失败（如探测未覆盖的页损坏），隔离后重试一次。
+          let created: PerformanceStore
+          try {
+            created = new PerformanceStore({ dbPath, dropped, now })
+          } catch (error) {
+            if (!isPerformanceDbUnusable(error)) throw error
+            console.error(
+              `[performance] store init failed; quarantining and retrying: ${String(error)}`,
+            )
+            quarantinePerformanceDb(dbPath)
+            created = new PerformanceStore({ dbPath, dropped, now })
+          }
           const createdGateway = new LocalModelGateway({
             store: created,
             dropped,
@@ -69,6 +139,8 @@ export function createLocalModelGatewayService(options?: {
           await createdGateway.start()
           store = created
           gateway = createdGateway
+          // 启动期间若并发查询又开了只读句柄，这里一并释放，避免遗留句柄。
+          closeReadStore()
           setActiveLocalModelGateway(createdGateway)
           purge()
           cleanupTimer = setInterval(purge, PERFORMANCE_CLEANUP_INTERVAL_MS)
@@ -89,8 +161,10 @@ export function createLocalModelGatewayService(options?: {
   return {
     ensureStarted,
     getStore: () => store,
+    getQueryStore,
     getDroppedCount: () => dropped.count(),
     async stop() {
+      closeReadStore()
       if (cleanupTimer) {
         clearInterval(cleanupTimer)
         cleanupTimer = null

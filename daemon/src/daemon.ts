@@ -315,7 +315,7 @@ export class Daemon {
         }),
         workfileOperations: new WorkfileService((sessionId) => sessionManager.workdir(sessionId)),
         performance: {
-          store: () => performanceService.getStore(),
+          store: () => performanceService.getQueryStore(),
           droppedCount: () => performanceService.getDroppedCount(),
         },
       }),

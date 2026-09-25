@@ -39,9 +39,14 @@ export function createPerformanceSummaryHandler(
     }
     const store = dependencies?.store()
     const dropped = dependencies?.droppedCount() ?? 0
-    return PerformanceSummarySchema.parse(
-      store ? store.summary(query, dropped) : emptyPerformanceSummary(query, dropped),
-    )
+    let result: unknown
+    try {
+      result = store ? store.summary(query, dropped) : emptyPerformanceSummary(query, dropped)
+    } catch (error) {
+      console.error(`[performance] summary query failed: ${String(error)}`)
+      result = emptyPerformanceSummary(query, dropped)
+    }
+    return PerformanceSummarySchema.parse(result)
   }
 }
 
@@ -70,6 +75,13 @@ export function createPerformanceListHandler(
       ...(params.proxyMode === undefined ? {} : { proxyMode: params.proxyMode }),
     }
     const listStore = dependencies?.store()
-    return PerformanceListSchema.parse(listStore ? listStore.list(query) : { items: [], total: 0 })
+    let result: unknown
+    try {
+      result = listStore ? listStore.list(query) : { items: [], total: 0 }
+    } catch (error) {
+      console.error(`[performance] list query failed: ${String(error)}`)
+      result = { items: [], total: 0 }
+    }
+    return PerformanceListSchema.parse(result)
   }
 }

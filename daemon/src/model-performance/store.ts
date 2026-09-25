@@ -6,8 +6,8 @@
  */
 
 import { Database, type SQLQueryBindings } from 'bun:sqlite'
-import { mkdirSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { getBeecodeaiDir, getEnvSuffix } from '../env-config'
 import { PERFORMANCE_INDEXES_DDL, PERFORMANCE_TABLE_DDL, PERFORMANCE_WAL_PRAGMAS } from './schema'
 import type { PerformanceListQuery, PerformanceQuery, PerformanceRecord, ProxyMode } from './types'
@@ -181,29 +181,56 @@ function tzOffsetMs(timeZone: string, epochMs: number): number {
   return asUtc - epochMs
 }
 
+/** 观测库完整性检查失败；归入 SQLITE_CORRUPT 分类，便于统一隔离重建。 */
+export class PerformanceDbCorruptError extends Error {
+  readonly code = 'SQLITE_CORRUPT'
+  constructor(message: string) {
+    super(message)
+    this.name = 'PerformanceDbCorruptError'
+  }
+}
+
 export class PerformanceStore {
   private readonly db: Database
-  private readonly insertStmt: ReturnType<Database['prepare']>
+  private readonly insertStmt: ReturnType<Database['prepare']> | null
   private pending: PerformanceRecord[] = []
   private flushScheduled = false
   private readonly dropped: PerformanceDroppedCounter
   private readonly now: () => number
+  private readonly readOnly: boolean
 
   constructor(options: {
     dbPath: string
     dropped?: PerformanceDroppedCounter
     now?: () => number
+    /** 只读打开已存在的观测库：不建目录、不建表、不准备写语句。 */
+    readOnly?: boolean
   }) {
-    mkdirSync(dirname(options.dbPath), { recursive: true })
+    this.readOnly = options.readOnly ?? false
+    if (!this.readOnly) mkdirSync(dirname(options.dbPath), { recursive: true })
     this.dropped = options.dropped ?? createDroppedCounter()
     this.now = options.now ?? (() => Date.now())
-    this.db = new Database(options.dbPath, { strict: true })
-    this.db.exec('PRAGMA busy_timeout = 5000;')
-    this.db.exec(PERFORMANCE_WAL_PRAGMAS)
-    this.db.exec(PERFORMANCE_TABLE_DDL)
-    this.db.exec(PERFORMANCE_INDEXES_DDL)
-    this.insertStmt = this.db.prepare(
-      `INSERT INTO performance_records (
+    this.db = new Database(options.dbPath, { readonly: this.readOnly, strict: true })
+    try {
+      this.db.exec('PRAGMA busy_timeout = 5000;')
+      if (!this.readOnly) {
+        this.db.exec(PERFORMANCE_WAL_PRAGMAS)
+        this.db.exec(PERFORMANCE_TABLE_DDL)
+        this.db.exec(PERFORMANCE_INDEXES_DDL)
+      }
+    } catch (error) {
+      // 初始化失败时关闭已打开的句柄，避免残留句柄影响文件隔离（Windows 改名）。
+      try {
+        this.db.close()
+      } catch {
+        /* best-effort */
+      }
+      throw error
+    }
+    this.insertStmt = this.readOnly
+      ? null
+      : this.db.prepare(
+          `INSERT INTO performance_records (
         startedAt, sessionId, taskId, agentId, runtimeType, providerId, modelApi,
         requestedModel, responseModel, endpointClass, isStream, upstreamHeadersMs, firstBodyByteMs,
         firstModelEventMs, generationMs, totalMs, streamGapMaxMs, outcome, httpStatus, errorClass,
@@ -213,11 +240,12 @@ export class PerformanceStore {
       ) VALUES (
         ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
       )`,
-    )
+        )
   }
 
   /** 入队一条观测；实际写库异步批量完成，写失败只计入 dropped。 */
   enqueue(record: PerformanceRecord): void {
+    if (this.readOnly) throw new Error('performance store is read-only')
     this.pending.push(record)
     if (!this.flushScheduled) {
       this.flushScheduled = true
@@ -228,12 +256,13 @@ export class PerformanceStore {
   /** 立即落库；查询前也应调用以保证读到最新写入。 */
   flush(): void {
     this.flushScheduled = false
-    if (this.pending.length === 0) return
+    const insertStmt = this.insertStmt
+    if (!insertStmt || this.pending.length === 0) return
     const batch = this.pending
     this.pending = []
     try {
       const tx = this.db.transaction((rows: PerformanceRecord[]) => {
-        for (const row of rows) this.insertStmt.run(...this.toBindings(row))
+        for (const row of rows) insertStmt.run(...this.toBindings(row))
       })
       tx(batch)
     } catch {
@@ -533,11 +562,29 @@ export class PerformanceStore {
 
   /** 只按保留期清理；不随 Task 删除（数据生命周期与 Task 无关）。 */
   deleteOlderThan(cutoff: number): number {
+    if (this.readOnly) throw new Error('performance store is read-only')
     this.flush()
     const result = this.db
       .prepare('DELETE FROM performance_records WHERE startedAt < ?')
       .run(cutoff)
     return Number(result.changes)
+  }
+
+  /** 轻量可用性探测：损坏 / 缺表在此抛错；供只读获取时 fail-fast。 */
+  assertReadable(): void {
+    this.db.prepare('SELECT 1 FROM performance_records LIMIT 1').get()
+  }
+
+  /**
+   * 完整性探测（PRAGMA quick_check）：能发现 assertReadable 采样不到的深页损坏。
+   * 只用于自愈判定，不用于每次读请求；损坏时抛 PerformanceDbCorruptError。
+   */
+  assertIntegrity(): void {
+    const row = this.db.prepare('PRAGMA quick_check').get() as Record<string, unknown> | null
+    const value = row ? Object.values(row)[0] : 'ok'
+    if (typeof value === 'string' && value !== 'ok') {
+      throw new PerformanceDbCorruptError(`performance store integrity check failed: ${value}`)
+    }
   }
 
   close(): void {
@@ -546,8 +593,88 @@ export class PerformanceStore {
     } catch {
       /* best-effort */
     }
-    this.insertStmt.finalize()
+    this.insertStmt?.finalize()
     this.db.close()
+  }
+}
+
+/**
+ * 只读打开已存在的观测库；文件不存在返回 null。
+ *
+ * 不创建文件/目录、不启动网关、不改写；打开后做一次轻量探测，
+ * 损坏或缺表立即抛错，由调用方决定 fail-safe。
+ */
+export function openPerformanceStoreReadOnly(dbPath: string): PerformanceStore | null {
+  if (!existsSync(dbPath)) return null
+  const store = new PerformanceStore({ dbPath, readOnly: true })
+  try {
+    store.assertReadable()
+  } catch (error) {
+    store.close()
+    throw error
+  }
+  return store
+}
+
+/**
+ * 观测库是否处于「不可用、需隔离重建」的状态。
+ *
+ * 只认文件级损坏与缺表；锁等待、权限等瞬时/环境错误不触发改名。
+ */
+export function isPerformanceDbUnusable(error: unknown): boolean {
+  const candidate = error as { code?: unknown; message?: unknown } | null
+  const code = candidate?.code
+  if (code === 'SQLITE_NOTADB' || code === 'SQLITE_CORRUPT') return true
+  const message = typeof candidate?.message === 'string' ? candidate.message : String(error)
+  return (
+    message.includes('file is not a database') ||
+    message.includes('database disk image is malformed') ||
+    message.includes('no such table: performance_records')
+  )
+}
+
+/**
+ * 把损坏的观测库及其 -wal/-shm 改名为 <db>.corrupt-<ts>（保留现场、不删除）。
+ * 任一步失败只记日志，返回是否至少改成了一个文件。
+ */
+export function quarantinePerformanceDb(dbPath: string): boolean {
+  const suffixes = ['', '-wal', '-shm']
+  if (!suffixes.some((suffix) => existsSync(dbPath + suffix))) return false
+  // 有界：只保留最近一份隔离现场，先移除同前缀旧文件。
+  pruneQuarantineFiles(dbPath)
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+  let moved = false
+  for (const suffix of suffixes) {
+    const source = dbPath + suffix
+    if (!existsSync(source)) continue
+    const target = `${dbPath}.corrupt-${stamp}${suffix}`
+    try {
+      renameSync(source, target)
+      moved = true
+    } catch (error) {
+      console.error(`[performance] quarantine failed for ${source}: ${String(error)}`)
+    }
+  }
+  return moved
+}
+
+/** 移除同前缀的旧隔离文件，保证隔离现场只保留最近一份。 */
+function pruneQuarantineFiles(dbPath: string): void {
+  const dir = dirname(dbPath)
+  const prefix = `${basename(dbPath)}.corrupt-`
+  let entries: string[]
+  try {
+    entries = readdirSync(dir)
+  } catch {
+    return
+  }
+  for (const entry of entries) {
+    if (!entry.startsWith(prefix)) continue
+    try {
+      rmSync(join(dir, entry), { force: true })
+    } catch (error) {
+      console.error(`[performance] quarantine prune failed for ${entry}: ${String(error)}`)
+    }
   }
 }
 
