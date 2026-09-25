@@ -64,9 +64,11 @@ interface SetupGuideProps {
   myComputers: Computer[]
   /** 电脑与 Agent 列表是否都已加载完成；未完成不判定，避免引导闪烁。 */
   ready: boolean
+  /** 首页是否已有可见任务。有任务时引导降级为准备提示，不再断言「还没有任务」。 */
+  hasTasks: boolean
 }
 
-export function SetupGuide({ myComputers, ready }: SetupGuideProps) {
+export function SetupGuide({ myComputers, ready, hasTasks }: SetupGuideProps) {
   const navigate = useNavigate()
   const repos = useRepoStore((s) => s.repos)
   const agents = useAgentStore((s) => s.agents)
@@ -79,35 +81,56 @@ export function SetupGuide({ myComputers, ready }: SetupGuideProps) {
 
   if (hasRepos && hasAgents) return null
 
+  const missing = !hasRepos
+    ? hasAgents
+      ? '可用的项目'
+      : '可用的项目和自己电脑上的 Agent'
+    : '自己电脑上的 Agent'
+
+  const addRepoButton = !hasRepos && (
+    <Button
+      variant="outline"
+      size="lg"
+      className="w-full"
+      onClick={() => navigate('/repos/create')}
+    >
+      <FolderOpen size={18} className="mr-2" />
+      添加项目
+    </Button>
+  )
+
+  const addAgentButton = !hasAgents && (
+    <Button
+      variant="outline"
+      size="lg"
+      className="w-full"
+      onClick={() => navigate('/agents/create')}
+    >
+      <Bot size={18} className="mr-2" />
+      添加 Agent
+    </Button>
+  )
+
+  // 首页已有可见任务时，引导只是「个人准备未完成」的提示，不能再说「还没有任务」
+  if (hasTasks) {
+    return (
+      <div className="mx-4 mt-3 flex flex-col items-center gap-3 rounded-2xl bg-background p-4 shadow-sm">
+        <p className="text-center text-xs leading-5 text-muted-foreground">
+          你还没有{missing}，添加后才能创建任务
+        </p>
+        {addRepoButton}
+        {addAgentButton}
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col items-center justify-center py-16 px-6 gap-3">
       <ListTodo size={40} className="text-muted-foreground/50" />
       <p className="text-muted-foreground text-sm">还没有任务</p>
       <p className="text-muted-foreground text-xs">需要先完成以下准备</p>
-
-      {!hasRepos && (
-        <Button
-          variant="outline"
-          size="lg"
-          className="w-full"
-          onClick={() => navigate('/repos/create')}
-        >
-          <FolderOpen size={18} className="mr-2" />
-          添加项目
-        </Button>
-      )}
-
-      {!hasAgents && (
-        <Button
-          variant="outline"
-          size="lg"
-          className="w-full"
-          onClick={() => navigate('/agents/create')}
-        >
-          <Bot size={18} className="mr-2" />
-          添加 Agent
-        </Button>
-      )}
+      {addRepoButton}
+      {addAgentButton}
     </div>
   )
 }
@@ -187,6 +210,12 @@ export function TaskList() {
   // The entity/index subscriptions above make this recompute only when the visible Task set changes.
   const grouped = getGroupedTasks(activeCollectionId, undefined, collections)
   const canCreateTask = repos.length > 0 && agents.length > 0
+  const hasTasks =
+    grouped.pinned.length > 0 ||
+    grouped.inProgress.length > 0 ||
+    grouped.backlog.length > 0 ||
+    grouped.closed.length > 0 ||
+    closedTotal > 0
 
   const handleSelectCollection = useCallback(
     (id: number) => {
@@ -423,6 +452,7 @@ ${errorDetail || '无详细信息'}`
           <SetupGuide
             myComputers={myComputers.computers}
             ready={myComputers.loaded && agentsLoaded}
+            hasTasks={hasTasks}
           />
 
           {/* Task 分组列表 */}

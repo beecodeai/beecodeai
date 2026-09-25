@@ -16,12 +16,15 @@ import { useRepoStore } from '@/services/repo-store'
 
 const myComputers = [{ id: 1, ownerUserId: 7 }]
 
-function renderGuide(overrides: { ready?: boolean; computers?: typeof myComputers } = {}) {
+function renderGuide(
+  overrides: { ready?: boolean; hasTasks?: boolean; computers?: typeof myComputers } = {},
+) {
   return render(
     <MemoryRouter>
       <SetupGuide
         myComputers={overrides.computers ?? myComputers}
         ready={overrides.ready ?? true}
+        hasTasks={overrides.hasTasks ?? false}
       />
     </MemoryRouter>,
   )
@@ -80,5 +83,33 @@ describe('SetupGuide 个人资源判断', () => {
     })
     const { container } = renderGuide()
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('已有任务时降级为准备提示，不再断言「还没有任务」', () => {
+    // 有可见项目、没有自己电脑上的 Agent，且首页已有任务
+    useRepoStore.setState({ repos: [{ id: 1 }], loading: false, error: null })
+    useAgentStore.setState({
+      agents: [{ id: 11, computerId: 99 }],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+    renderGuide({ hasTasks: true })
+
+    expect(screen.getByText('你还没有自己电脑上的 Agent，添加后才能创建任务')).toBeInTheDocument()
+    expect(screen.queryByText('还没有任务')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '添加项目' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加 Agent' })).toBeInTheDocument()
+  })
+
+  it('已有任务且两个个人资源都缺时，提示同时列出缺项', () => {
+    renderGuide({ hasTasks: true })
+
+    expect(
+      screen.getByText('你还没有可用的项目和自己电脑上的 Agent，添加后才能创建任务'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('还没有任务')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加项目' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加 Agent' })).toBeInTheDocument()
   })
 })

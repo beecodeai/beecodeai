@@ -113,6 +113,10 @@ beforeEach(() => {
   useRepoStore.setState({ repos: [], loading: false, error: null })
   useTaskStore.setState({
     tasks: {},
+    taskById: {},
+    openTaskIds: [],
+    closedPageIds: [],
+    closedTotal: 0,
     eventLogs: {},
     loading: false,
     error: null,
@@ -452,6 +456,61 @@ describe('Home pages consume App-owned global data', () => {
     )
 
     expect(screen.getByRole('button', { name: '上次状态：内存高压' })).toBeInTheDocument()
+  })
+
+  it('passes visible tasks to SetupGuide so it shows a preparation hint, not "还没有任务"', () => {
+    mocks.computerState = {
+      computers: [
+        {
+          id: 'mine',
+          displayName: 'Mine',
+          ownerUserId: 1,
+          lastSeenAt: 1,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      healthByComputerId: {},
+      loaded: true,
+      loading: false,
+      error: null,
+    }
+    // 首页已有可见任务；个人资源（项目/自己电脑上的 Agent）都未就绪
+    useTaskStore.setState({
+      taskById: {
+        1: {
+          id: 1,
+          repoId: 1,
+          title: 'Shared task',
+          status: 'open',
+          isPinned: false,
+          agentIds: [],
+          pausedAgentIds: [],
+          createdAt: 1,
+          updatedAt: 1,
+          lastEventId: 0,
+        },
+      },
+      openTaskIds: [1],
+      closedPageIds: [],
+      closedTotal: 0,
+      error: null,
+      errorDetail: null,
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <Routes>
+          <Route path="/home" element={<TaskList />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(
+      screen.getByText('你还没有可用的项目和自己电脑上的 Agent，添加后才能创建任务'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText('还没有任务')).not.toBeInTheDocument()
   })
 
   it('polls health only for my Computers', async () => {
