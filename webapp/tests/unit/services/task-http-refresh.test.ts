@@ -110,6 +110,7 @@ describe('Task HTTP snapshot cursor', () => {
       openTaskIds: [1],
       closedPageIds: [],
       closedQueryRepoIds: null,
+      closedLoaded: true,
       closedTotal: 0,
     })
     get.mockResolvedValueOnce({
@@ -145,6 +146,7 @@ describe('Task HTTP snapshot cursor', () => {
       openTaskIds: [1],
       closedPageIds: [],
       closedQueryRepoIds: null,
+      closedLoaded: true,
       closedTotal: 0,
       eventLogs: { 1: [] },
     })

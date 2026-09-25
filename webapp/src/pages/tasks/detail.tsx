@@ -51,6 +51,7 @@ export function TaskDetail() {
     loadTask,
     markAsRead,
     recordPullRequestState,
+    setOpenDetailTaskId,
   } = useTaskStore()
   const fetchSessions = useSessionStore((state) => state.fetchSessions)
   const sessionIds = useSessionStore((state) =>
@@ -128,6 +129,13 @@ export function TaskDetail() {
     fetchSessions(id)
     markAsRead(id)
   }, [id, loadTask, fetchAgents, fetchSessions, markAsRead])
+
+  // 记录「当前打开的任务详情」；重连后 App 只对它补拉一次 Task Event。
+  useEffect(() => {
+    if (!id) return
+    setOpenDetailTaskId(id)
+    return () => setOpenDetailTaskId(null)
+  }, [id, setOpenDetailTaskId])
 
   useEffect(() => {
     setPreview((current) => (current && current.taskId !== id ? null : current))

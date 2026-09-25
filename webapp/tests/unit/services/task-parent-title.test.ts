@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TaskResponse } from '@/lib/schemas/tasks-api'
-import { fromApi, preserveParentTitle } from '@/services/task-store-types'
+import { fromApi, preserveDetailFields, preserveParentTitle } from '@/services/task-store-types'
 
 const base: TaskResponse = {
   id: 3,
@@ -38,5 +38,26 @@ describe('parent title mapping', () => {
     const prev = fromApi({ ...base, parentTaskId: 5, parentTitle: '父任务' })
     expect(preserveParentTitle(fromApi({ ...base, parentTaskId: 6 }), prev).parentTitle).toBeNull()
     expect(preserveParentTitle(fromApi(base), prev).parentTitle).toBeNull()
+  })
+})
+
+describe('preserveDetailFields', () => {
+  it('keeps a loaded description when a list snapshot omits it', () => {
+    const prev = fromApi({ ...base, description: '详情描述' })
+    const next = fromApi(base) // task/list 不返回 description
+    expect(next.description).toBeUndefined()
+    expect(preserveDetailFields(next, prev).description).toBe('详情描述')
+  })
+
+  it('keeps an explicit empty description instead of falling back to the old value', () => {
+    const prev = fromApi({ ...base, description: '旧描述' })
+    const next = fromApi({ ...base, description: '' })
+    expect(preserveDetailFields(next, prev).description).toBe('')
+  })
+
+  it('still preserves parentTitle for the same parent', () => {
+    const prev = fromApi({ ...base, parentTaskId: 5, parentTitle: '父任务' })
+    const next = fromApi({ ...base, parentTaskId: 5 })
+    expect(preserveDetailFields(next, prev).parentTitle).toBe('父任务')
   })
 })

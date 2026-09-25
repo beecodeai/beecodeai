@@ -82,6 +82,7 @@ try {
       'tests/e2e/search-management.spec.ts',
       'tests/e2e/session-state-visuals.spec.ts',
       'tests/e2e/task-card-visuals.spec.ts',
+      'tests/e2e/task-list-loading.spec.ts',
       'tests/e2e/desktop-layout.spec.ts',
       'tests/e2e/goose-message-consistency.spec.ts',
       'tests/e2e/dsh-run-code.spec.ts',

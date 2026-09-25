@@ -460,6 +460,8 @@ function visualTask() {
   return {
     id: 81,
     repoId: 91,
+    // 单用户测试宿主：默认「我的任务」客户端筛选要求归属字段。
+    createdByUserId: 1,
     title: 'Session 状态视觉验收',
     status: 'open',
     agentIds: visualSessions.map((session) => session.agentId),
@@ -482,6 +484,7 @@ function prComputerVisualTask() {
   return {
     id: 95,
     repoId: 95,
+    createdByUserId: 1,
     title: 'PR Computer 选择视觉验收',
     status: 'open',
     agentIds: [151],
@@ -539,6 +542,7 @@ function recurringWaitingTask() {
   return {
     id: 82,
     repoId: 91,
+    createdByUserId: 1,
     title: '每日需求整理',
     status: 'open',
     agentIds: [],
@@ -679,7 +683,22 @@ function taskListPage(items, params) {
       (!Array.isArray(params.repoIds) || params.repoIds.includes(task.repoId)) &&
       (params.isRecurring === undefined || task.isRecurring === params.isRecurring),
   )
-  return { items: filtered, nextCursor: null, hasMore: false, total: filtered.length }
+  // 真实 task/list 的列表投影不返回 description（详情才返回）；fake server 同步该合同。
+  // 测试宿主是单用户（human id=1），默认「我的任务」用客户端 mine 筛选，
+  // 列表任务补上归属字段使其在默认视图可见。
+  const rows = filtered.map((task) => {
+    const row = { ...task }
+    delete row.description
+    if (
+      row.createdByUserId === undefined &&
+      row.ownerUserId === undefined &&
+      row.watching === undefined
+    ) {
+      row.createdByUserId = 1
+    }
+    return row
+  })
+  return { items: rows, nextCursor: null, hasMore: false, total: rows.length }
 }
 
 function enableTaskSessionFixtures() {
@@ -1770,6 +1789,7 @@ const server = http
       return send(res, 200, {
         id: Number(params.id),
         repoId: index === 10 ? 72 : 71,
+        createdByUserId: 1,
         title: `搜索结果任务 ${index + 1}`,
         status: 'open',
         agentIds: [61],
@@ -1790,6 +1810,7 @@ const server = http
       return send(res, 200, {
         id: 601,
         repoId: 701,
+        createdByUserId: 1,
         title: 'BPR 5 APK 验收',
         description:
           '[acceptance.txt](mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt)',
@@ -1826,6 +1847,7 @@ const server = http
       return send(res, 200, {
         id: params.id,
         repoId: local ? 22 : 21,
+        createdByUserId: 1,
         title: local ? 'Local Task' : 'Git Task',
         status: 'open',
         agentIds: [11],

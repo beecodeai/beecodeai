@@ -164,6 +164,16 @@ export function taskRow(row: Record<string, unknown>) {
   }
 }
 
+/**
+ * task/list 的列表投影：与 taskRow 相同但不返回 description。
+ * 列表卡片不渲染描述，去掉大字段以压小分页载荷；描述只在 task/get 等详情接口返回。
+ */
+export function taskListRow(row: Record<string, unknown>) {
+  const result: Record<string, unknown> = { ...taskRow(row) }
+  delete result.description
+  return result
+}
+
 export async function assertComputer(db: ServerOrm, computerId: number) {
   const computer = await getRow(db, 'computers', computerId)
   if (!computer)

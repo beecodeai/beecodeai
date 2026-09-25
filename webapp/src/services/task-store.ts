@@ -16,6 +16,11 @@ import type { CreateTaskParams } from '@/lib/schemas/tasks-api.js'
 import { getClient } from '@/services/agent-client.js'
 import { executeCentralMutation } from '@/services/central-mutation.js'
 import {
+  DEFAULT_COLLECTION_ID,
+  MINE_COLLECTION_ID,
+  useCollectionStore,
+} from '@/services/collection-store.js'
+import {
   collectPullRequestProjections,
   pullRequestProjectionKey,
 } from '@/services/pull-request-projection.js'
@@ -26,7 +31,7 @@ import { createSelectorActions } from '@/services/task-store-selectors.js'
 import {
   fromApi,
   mergeReadWatermark,
-  preserveParentTitle,
+  preserveDetailFields,
   type TaskActions,
   type TaskState,
 } from '@/services/task-store-types.js'
@@ -50,10 +55,26 @@ function matchesClosedQuery(task: TaskConfig, repoIds: number[] | null): boolean
   return repoIds === null || repoIds.includes(task.repoId)
 }
 
+/** 当前清单对应的 closed 查询范围；null = 全部可见 repo（默认清单/我的任务/空 repoIds 清单）。 */
+function closedScopeRepoIds(collectionId: number): number[] | null {
+  if (collectionId === DEFAULT_COLLECTION_ID) return null
+  const collection = useCollectionStore.getState().collections.find((c) => c.id === collectionId)
+  if (!collection || collection.repoIds.length === 0) return null
+  return [...new Set(collection.repoIds)].sort((left, right) => left - right)
+}
+
+/**
+ * closed 是服务端分页懒加载，客户端无法可靠筛选「我的」；「我的任务」清单的 closed
+ * 查询继续带服务端 filter:'mine'。open 列表已全量加载，不需要该参数。
+ */
+function closedScopeFilter(collectionId: number): 'mine' | null {
+  return collectionId === MINE_COLLECTION_ID ? 'mine' : null
+}
+
 function mergeTaskState(state: TaskState, config: TaskConfig): Partial<TaskState> | TaskState {
   const current = state.taskById[config.id]
   if ((current?.lastEventId ?? -1) > (config.lastEventId ?? -1)) return state
-  const taskById = { ...state.taskById, [config.id]: preserveParentTitle(config, current) }
+  const taskById = { ...state.taskById, [config.id]: preserveDetailFields(config, current) }
   let openTaskIds = state.openTaskIds
   let closedPageIds = state.closedPageIds
   let closedTotal = state.closedTotal
@@ -61,7 +82,10 @@ function mergeTaskState(state: TaskState, config: TaskConfig): Partial<TaskState
   const wasClosed = state.closedPageIds.includes(config.id)
   if (config.status === 'closed') {
     openTaskIds = state.openTaskIds.filter((id) => id !== config.id)
-    const shouldBeClosed = matchesClosedQuery(config, state.closedQueryRepoIds)
+    // closed 尚未按当前清单加载时，无法判断该任务是否落在当前清单范围；只从 open 索引移除，
+    // 等展开「已关闭」时由 loadClosedTasks 统一纳入，避免把别的 repo 混进当前清单。
+    const shouldBeClosed =
+      state.closedLoaded && matchesClosedQuery(config, state.closedQueryRepoIds)
     closedPageIds = shouldBeClosed
       ? sortTaskIds([...state.closedPageIds, config.id], taskById)
       : state.closedPageIds.filter((id) => id !== config.id)
@@ -113,6 +137,12 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   closedTotal: 0,
   closedQueryRepoIds: null,
   closedQueryFilter: null,
+  closedQueryCollectionId: null,
+  closedGeneration: 0,
+  closedLoaded: false,
+  closedLoading: false,
+  closedError: null,
+  openDetailTaskId: null,
   eventLogs: {},
   pullRequestStates: {},
   lastReadEventId: {},
@@ -130,7 +160,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     get as Parameters<typeof createOptimisticActions>[1],
   ),
 
-  refreshTaskLists: async (repoIds, options) => {
+  refreshTaskLists: async (options) => {
     const client = getClient()
     if (!client) {
       if (options?.throwOnError) throw new Error('未连接 Server')
@@ -138,17 +168,13 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     }
     if (options?.shouldCommit?.() !== false) set({ loading: true, error: null, errorDetail: null })
     try {
-      const previousOpenIds = get().openTaskIds
       const openIds: number[] = []
       const incoming: TaskConfig[] = []
       const readWatermarkByTask = new Map<number, number>()
       let openCursor: string | undefined
       do {
-        const page = await client.task.listPage({
-          status: 'open',
-          cursor: openCursor,
-          ...(options?.filter ? { filter: options.filter } : {}),
-        })
+        // 分页拉取「全部可见 open」，不带 repoIds/服务端筛选；可见性由 Server 白名单下推。
+        const page = await client.task.listPage({ status: 'open', cursor: openCursor })
         incoming.push(...page.items.map(fromApi))
         openIds.push(...page.items.map((task) => task.id))
         for (const task of page.items)
@@ -156,16 +182,6 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
             readWatermarkByTask.set(task.id, task.lastReadEventId)
         openCursor = page.nextCursor ?? undefined
       } while (openCursor)
-      const normalizedRepoIds = repoIds?.length ? [...new Set(repoIds)].sort() : null
-      const closedPage = await client.task.listPage({
-        status: 'closed',
-        ...(normalizedRepoIds ? { repoIds: normalizedRepoIds } : {}),
-        ...(options?.filter ? { filter: options.filter } : {}),
-      })
-      incoming.push(...closedPage.items.map(fromApi))
-      for (const task of closedPage.items)
-        if (task.lastReadEventId !== undefined)
-          readWatermarkByTask.set(task.id, task.lastReadEventId)
       if (options?.shouldCommit?.() === false) return
       set((state) => {
         let taskById = state.taskById
@@ -173,7 +189,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         for (const task of incoming) {
           const current = taskById[task.id]
           if ((current?.lastEventId ?? -1) > (task.lastEventId ?? -1)) continue
-          taskById = { ...taskById, [task.id]: preserveParentTitle(task, current) }
+          taskById = { ...taskById, [task.id]: preserveDetailFields(task, current) }
         }
         for (const [taskId, serverWatermark] of readWatermarkByTask) {
           lastReadEventId = mergeReadWatermark(lastReadEventId, taskId, serverWatermark)
@@ -182,12 +198,6 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           taskById,
           lastReadEventId,
           openTaskIds: sortTaskIds(openIds, taskById),
-          closedPageIds: closedPage.items.map((task) => task.id),
-          closedPageCursor: closedPage.nextCursor,
-          closedHasMore: closedPage.hasMore,
-          closedTotal: closedPage.total,
-          closedQueryRepoIds: normalizedRepoIds,
-          closedQueryFilter: options?.filter ?? null,
           loading: false,
         }
       })
@@ -198,11 +208,6 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       await Promise.all(
         historicalRepoIds.map((repoId) => useRepoStore.getState().fetchRepo(repoId, options)),
       )
-      if (options?.shouldCommit?.() === false) return
-      const missingOpenIds = previousOpenIds.filter((id) => !openIds.includes(id))
-      for (const id of missingOpenIds) {
-        await get().refreshTaskMetadata(id, options)
-      }
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : '加载失败'
       const detail = e instanceof Error ? e.stack || e.message : String(e)
@@ -212,42 +217,134 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     }
   },
 
+  loadClosedTasks: async ({ collectionId }) => {
+    const client = getClient()
+    if (!client) return
+    const repoIds = closedScopeRepoIds(collectionId)
+    const filter = closedScopeFilter(collectionId)
+    const generation = get().closedGeneration
+    set({ closedLoading: true, closedError: null })
+    try {
+      const page = await client.task.listPage({
+        status: 'closed',
+        ...(repoIds ? { repoIds } : {}),
+        ...(filter ? { filter } : {}),
+      })
+      // 在途期间切换了清单（resetClosedTasks 递增代次）→ 丢弃旧清单的响应。
+      if (get().closedGeneration !== generation) return
+      set((state) => {
+        let taskById = state.taskById
+        let lastReadEventId = state.lastReadEventId
+        for (const response of page.items) {
+          const task = fromApi(response)
+          const current = taskById[task.id]
+          if ((current?.lastEventId ?? -1) > (task.lastEventId ?? -1)) continue
+          taskById = { ...taskById, [task.id]: preserveDetailFields(task, current) }
+          if (response.lastReadEventId !== undefined)
+            lastReadEventId = mergeReadWatermark(
+              lastReadEventId,
+              response.id,
+              response.lastReadEventId,
+            )
+        }
+        return {
+          taskById,
+          lastReadEventId,
+          closedPageIds: page.items.map((task) => task.id),
+          closedPageCursor: page.nextCursor,
+          closedHasMore: page.hasMore,
+          closedTotal: page.total,
+          closedQueryRepoIds: repoIds,
+          closedQueryFilter: filter,
+          closedQueryCollectionId: collectionId,
+          closedLoaded: true,
+          closedLoading: false,
+        }
+      })
+      const knownRepoIds = new Set(useRepoStore.getState().repos.map((repo) => repo.id))
+      const historicalRepoIds = [...new Set(page.items.map((task) => task.repoId))].filter(
+        (repoId) => !knownRepoIds.has(repoId),
+      )
+      await Promise.all(
+        historicalRepoIds.map((repoId) => useRepoStore.getState().fetchRepo(repoId)),
+      )
+    } catch (e: unknown) {
+      if (get().closedGeneration !== generation) return
+      const message = e instanceof Error ? e.message : '加载失败'
+      set({ closedLoading: false, closedError: message })
+    }
+  },
+
+  resetClosedTasks: () => {
+    set((state) => ({
+      closedPageIds: [],
+      closedPageCursor: null,
+      closedHasMore: false,
+      closedTotal: 0,
+      closedQueryRepoIds: null,
+      closedQueryFilter: null,
+      closedQueryCollectionId: null,
+      closedGeneration: state.closedGeneration + 1,
+      closedLoaded: false,
+      closedLoading: false,
+      closedError: null,
+    }))
+  },
+
+  setOpenDetailTaskId: (taskId) => {
+    if (get().openDetailTaskId === taskId) return
+    set({ openDetailTaskId: taskId })
+  },
+
   loadMoreClosedTasks: async () => {
     const client = getClient()
     const cursor = get().closedPageCursor
     if (!client || !cursor || !get().closedHasMore) return
     const repoIds = get().closedQueryRepoIds
     const filter = get().closedQueryFilter
-    const page = await client.task.listPage({
-      status: 'closed',
-      ...(repoIds ? { repoIds } : {}),
-      ...(filter ? { filter } : {}),
-      cursor,
-    })
-    set((state) => {
-      let taskById = state.taskById
-      let lastReadEventId = state.lastReadEventId
-      for (const response of page.items) {
-        const task = fromApi(response)
-        const current = taskById[task.id]
-        if ((current?.lastEventId ?? -1) > (task.lastEventId ?? -1)) continue
-        taskById = { ...taskById, [task.id]: preserveParentTitle(task, current) }
-        if (response.lastReadEventId !== undefined)
-          lastReadEventId = mergeReadWatermark(
-            lastReadEventId,
-            response.id,
-            response.lastReadEventId,
-          )
-      }
-      return {
-        taskById,
-        lastReadEventId,
-        closedPageIds: [...new Set([...state.closedPageIds, ...page.items.map((task) => task.id)])],
-        closedPageCursor: page.nextCursor,
-        closedHasMore: page.hasMore,
-        closedTotal: page.total,
-      }
-    })
+    const generation = get().closedGeneration
+    set({ closedLoading: true, closedError: null })
+    try {
+      const page = await client.task.listPage({
+        status: 'closed',
+        ...(repoIds ? { repoIds } : {}),
+        ...(filter ? { filter } : {}),
+        cursor,
+      })
+      // 在途期间切换了清单 → 丢弃旧清单的翻页响应。
+      if (get().closedGeneration !== generation) return
+      set((state) => {
+        let taskById = state.taskById
+        let lastReadEventId = state.lastReadEventId
+        for (const response of page.items) {
+          const task = fromApi(response)
+          const current = taskById[task.id]
+          if ((current?.lastEventId ?? -1) > (task.lastEventId ?? -1)) continue
+          taskById = { ...taskById, [task.id]: preserveDetailFields(task, current) }
+          if (response.lastReadEventId !== undefined)
+            lastReadEventId = mergeReadWatermark(
+              lastReadEventId,
+              response.id,
+              response.lastReadEventId,
+            )
+        }
+        return {
+          taskById,
+          lastReadEventId,
+          closedPageIds: [
+            ...new Set([...state.closedPageIds, ...page.items.map((task) => task.id)]),
+          ],
+          closedPageCursor: page.nextCursor,
+          closedHasMore: page.hasMore,
+          closedTotal: page.total,
+          closedLoading: false,
+        }
+      })
+    } catch (e: unknown) {
+      if (get().closedGeneration !== generation) return
+      const message = e instanceof Error ? e.message : '加载失败'
+      set({ closedLoading: false, closedError: message })
+    }
   },
 
   refreshTaskMetadata: async (taskId, options) => {

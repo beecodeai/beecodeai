@@ -6,6 +6,7 @@
  * 编辑成功后返回 Task 详情页。
  */
 
+import { Loader2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -26,6 +27,9 @@ export function TaskEdit() {
   const { repos, fetchRepos } = useRepoStore()
   const { agents, fetchAgents } = useAgentStore()
   const [submitting, setSubmitting] = useState(false)
+  // task/list 不返回 description：必须等 task/get 详情回来再初始化表单，
+  // 否则表单把已加载的描述初始化成空，用户只改标题保存时会丢描述。
+  const [detailLoaded, setDetailLoaded] = useState(false)
 
   const task = useMemo(() => taskById[id ?? ''], [taskById, id])
 
@@ -36,12 +40,29 @@ export function TaskEdit() {
     return repo ? [repo] : []
   }, [repos, task])
 
-  // 初始加载
+  // 初始加载：等 task/get 详情（含 description）回来后再渲染表单。列表缓存里已有详情时无需等待。
   useEffect(() => {
-    if (id) void refreshTaskMetadata(id)
+    if (!id) {
+      setDetailLoaded(false)
+      return
+    }
+    if (taskById[id]?.description !== undefined) {
+      setDetailLoaded(true)
+      fetchRepos()
+      fetchAgents()
+      return
+    }
+    let cancelled = false
+    setDetailLoaded(false)
+    void refreshTaskMetadata(id).finally(() => {
+      if (!cancelled) setDetailLoaded(true)
+    })
     fetchRepos()
     fetchAgents()
-  }, [id, refreshTaskMetadata, fetchRepos, fetchAgents])
+    return () => {
+      cancelled = true
+    }
+  }, [id, taskById, refreshTaskMetadata, fetchRepos, fetchAgents])
 
   /** 永久关闭重复任务 */
   const handlePermanentClose = async () => {
@@ -64,6 +85,32 @@ export function TaskEdit() {
           <p className="text-muted-foreground text-sm">任务不存在</p>
           <Button variant="ghost" size="sm" onClick={() => navigate('/home')}>
             返回首页
+          </Button>
+        </div>
+      </PageLayout>
+    )
+  }
+
+  // 详情（含 description）未加载完前不渲染表单，避免用空描述初始化后回写清空。
+  if (task.description === undefined && !detailLoaded) {
+    return (
+      <PageLayout>
+        <PageHeader title="编辑任务" backButton />
+        <div className="flex-1 flex items-center justify-center gap-2 text-muted-foreground text-sm">
+          <Loader2 size={16} className="animate-spin" />
+          加载中…
+        </div>
+      </PageLayout>
+    )
+  }
+  if (task.description === undefined) {
+    return (
+      <PageLayout>
+        <PageHeader title="编辑任务" backButton />
+        <div className="flex-1 flex flex-col items-center justify-center px-6 gap-3">
+          <p className="text-muted-foreground text-sm">任务详情加载失败，无法安全编辑</p>
+          <Button variant="outline" size="sm" onClick={() => void refreshTaskMetadata(task.id)}>
+            重试
           </Button>
         </div>
       </PageLayout>

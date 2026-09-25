@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   fetchLatestSessionSummaries: vi.fn(),
   loadTask: vi.fn(),
   openTaskIds: [1, 2],
+  openDetailTaskId: null as number | null,
   eventLogs: {} as Record<string, unknown[]>,
   resetStore: vi.fn(),
   visibleData: 'empty',
@@ -89,6 +90,7 @@ vi.mock('@/services/task-store.js', () => ({
   useTaskStore: {
     getState: () => ({
       openTaskIds: mocks.openTaskIds,
+      openDetailTaskId: mocks.openDetailTaskId,
       eventLogs: mocks.eventLogs,
       refreshTaskLists: mocks.refreshTaskLists,
       loadTask: mocks.loadTask,
@@ -103,6 +105,7 @@ import { clearAppData, refreshAppData } from '@/services/app-data'
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.eventLogs = {}
+  mocks.openDetailTaskId = null
   mocks.visibleData = 'empty'
   mocks.resetStore.mockImplementation(() => {
     mocks.visibleData = 'empty'
@@ -129,7 +132,6 @@ describe('global App data refresh', () => {
     finishComputers()
     await first
     expect(mocks.refreshTaskLists).toHaveBeenCalledWith(
-      undefined,
       expect.objectContaining({ throwOnError: true }),
     )
     expect(mocks.fetchLatestSessionSummaries).toHaveBeenCalledWith(
@@ -143,8 +145,14 @@ describe('global App data refresh', () => {
     expect(mocks.loadTask).not.toHaveBeenCalled()
   })
 
-  it('catches up only Task details that were previously loaded', async () => {
+  it('never reloads Task events in bulk, even for previously opened Tasks', async () => {
     mocks.eventLogs = { 7: [] }
+    await refreshAppData()
+    expect(mocks.loadTask).not.toHaveBeenCalled()
+  })
+
+  it('reloads only the currently open Task detail after a reconnect refresh', async () => {
+    mocks.openDetailTaskId = 7
     await refreshAppData()
     expect(mocks.loadTask).toHaveBeenCalledOnce()
     expect(mocks.loadTask).toHaveBeenCalledWith(7, expect.objectContaining({ throwOnError: true }))

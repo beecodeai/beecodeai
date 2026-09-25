@@ -201,7 +201,7 @@ export function CredentialForm() {
     try {
       await Promise.all([
         fetchRepos({ throwOnError: true }),
-        refreshTaskLists(undefined, { throwOnError: true }),
+        refreshTaskLists({ throwOnError: true }),
       ])
     } catch (cause) {
       setImpactError(cause instanceof Error ? cause.message : '影响范围加载失败')
