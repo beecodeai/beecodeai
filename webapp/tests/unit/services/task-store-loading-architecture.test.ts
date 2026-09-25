@@ -204,6 +204,49 @@ describe('closed 独立按需', () => {
     expect(useTaskStore.getState().closedLoaded).toBe(false)
     expect(useTaskStore.getState().closedTotal).toBe(0)
   })
+
+  it('discards an in-flight closed page that finishes after switching collection', async () => {
+    let resolvePage: (value: unknown) => void = () => {}
+    listPage.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolvePage = resolve
+      }),
+    )
+    const pending = useTaskStore.getState().loadClosedTasks({ collectionId: 10 })
+    // 在途时切换清单（list.tsx 会调用 resetClosedTasks）
+    useTaskStore.getState().resetClosedTasks()
+    resolvePage(page([taskResponse({ id: 9, repoId: 7, status: 'closed' })], { total: 1 }))
+    await pending
+
+    expect(useTaskStore.getState().closedLoaded).toBe(false)
+    expect(useTaskStore.getState().closedPageIds).toEqual([])
+    expect(useTaskStore.getState().closedTotal).toBe(0)
+    expect(useTaskStore.getState().closedQueryCollectionId).toBeNull()
+  })
+
+  it('discards an in-flight closed pagination that finishes after reset', async () => {
+    useTaskStore.setState({
+      closedPageIds: [8],
+      closedPageCursor: 'cursor-1',
+      closedHasMore: true,
+      closedQueryRepoIds: [7],
+      closedLoaded: true,
+      closedTotal: 2,
+    })
+    let resolvePage: (value: unknown) => void = () => {}
+    listPage.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolvePage = resolve
+      }),
+    )
+    const pending = useTaskStore.getState().loadMoreClosedTasks()
+    useTaskStore.getState().resetClosedTasks()
+    resolvePage(page([taskResponse({ id: 9, repoId: 7, status: 'closed' })], { total: 2 }))
+    await pending
+
+    expect(useTaskStore.getState().closedPageIds).toEqual([])
+    expect(useTaskStore.getState().closedLoaded).toBe(false)
+  })
 })
 
 describe('客户端 mine 筛选', () => {

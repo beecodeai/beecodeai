@@ -227,6 +227,12 @@ export function TaskList() {
   const myComputerIds = new Set(myComputers.computers.map((computer) => computer.id))
   const hasPersonalAgents = agents.some((agent) => myComputerIds.has(agent.computerId))
 
+  // 激活清单变化即失效 closed 缓存：覆盖 handleSelectCollection，也覆盖 collection-store
+  // 自身自动切换 activeCollectionId（删除/重拉清单）而不经过本函数的情况。
+  useEffect(() => {
+    resetClosedTasks()
+  }, [activeCollectionId, resetClosedTasks])
+
   const handleSelectCollection = useCallback(
     (id: number) => {
       setDrawerOpen(false)
@@ -522,10 +528,11 @@ ${errorDetail || '无详细信息'}`
                     triggeringTaskId={triggeringTaskId}
                     activeTaskId={activeTaskId}
                   />
+                  {/* closed 未加载前不显示数字（0 会误导）；展开后为服务端 total。 */}
                   <TaskGroup
                     key={activeCollectionId}
                     title="已关闭"
-                    count={closedTotal}
+                    count={closedLoaded ? closedTotal : undefined}
                     tasks={grouped.closed}
                     defaultOpen={false}
                     isUnread={(task) => isUnread(task.id)}

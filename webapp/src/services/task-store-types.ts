@@ -53,6 +53,10 @@ export interface TaskState {
   closedQueryRepoIds: number[] | null
   /** 当前 closed 列表使用的服务端筛选；closed 懒加载分页无法客户端筛选，故保留。 */
   closedQueryFilter: 'mine' | null
+  /** 当前 closed 数据所属清单 id；仅 closedLoaded=true 时有意义。 */
+  closedQueryCollectionId: number | null
+  /** closed 加载代次；resetClosedTasks 递增，用于丢弃跨清单/失效的在途响应。 */
+  closedGeneration: number
   /** 当前清单的 closed 首页是否已拉取（懒加载）；切换清单会重置。 */
   closedLoaded: boolean
   /** closed 分组加载中（用于首次展开/翻页的可见反馈）。 */
@@ -69,6 +73,8 @@ export interface TaskState {
   errorDetail: string | null
   /** 评论发送中（阻塞连续发送） */
   sending: boolean
+  /** 当前打开的任务详情 id；重连后只对它补拉一次 Task Event，避免逐任务重拉。 */
+  openDetailTaskId: number | null
 }
 
 export interface TaskActions {
@@ -76,8 +82,10 @@ export interface TaskActions {
   refreshTaskLists: (options?: StoreRefreshOptions) => Promise<void>
   /** 展开「已关闭」时按当前清单拉取首页（懒加载）。 */
   loadClosedTasks: (scope: { collectionId: number }) => Promise<void>
-  /** 切换清单：清空 closed 缓存（零网络请求）。 */
+  /** 切换清单：清空 closed 缓存并使在途响应失效（零网络请求）。 */
   resetClosedTasks: () => void
+  /** 记录当前打开的任务详情（打开/关闭时由 detail 页维护）。 */
+  setOpenDetailTaskId: (taskId: number | null) => void
   loadMoreClosedTasks: () => Promise<void>
   refreshTaskMetadata: (taskId: number, options?: StoreRefreshOptions) => Promise<void>
   loadTask: (taskId: number, options?: StoreRefreshOptions) => Promise<void>

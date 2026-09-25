@@ -111,6 +111,42 @@ describe('TaskGroup', () => {
     expect(await screen.findByText('Task 详情')).toBeInTheDocument()
   })
 
+  it('does not render a misleading count when count is not provided', () => {
+    render(
+      <TaskGroup
+        title="已关闭"
+        tasks={[]}
+        defaultOpen={false}
+        isUnread={() => false}
+        onClickTask={() => {}}
+      />,
+    )
+
+    expect(screen.getByText('已关闭')).toBeInTheDocument()
+    expect(screen.queryByText('0')).not.toBeInTheDocument()
+  })
+
+  it('shows an error row even when some tasks are already loaded (pagination failure)', () => {
+    const onRetry = vi.fn()
+    render(
+      <TaskGroup
+        title="已关闭"
+        count={2}
+        tasks={[makeTask('c1', 'Closed 1')]}
+        defaultOpen
+        isUnread={() => false}
+        onClickTask={() => {}}
+        error="boom"
+        onRetry={onRetry}
+      />,
+    )
+
+    expect(screen.getByText('Closed 1')).toBeVisible()
+    expect(screen.getByText(/加载失败：boom/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(onRetry).toHaveBeenCalledTimes(1)
+  })
+
   it('calls onOpen when an initially-collapsed group is expanded (lazy load trigger)', () => {
     const onOpen = vi.fn()
     render(

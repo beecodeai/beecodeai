@@ -68,6 +68,7 @@ const taskStore = {
   sending: false,
   loadTask: vi.fn(),
   markAsRead: vi.fn(),
+  setOpenDetailTaskId: vi.fn(),
 }
 vi.mock('@/services/task-store', () => ({
   useTaskStore: () => ({

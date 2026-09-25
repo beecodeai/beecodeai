@@ -137,9 +137,12 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   closedTotal: 0,
   closedQueryRepoIds: null,
   closedQueryFilter: null,
+  closedQueryCollectionId: null,
+  closedGeneration: 0,
   closedLoaded: false,
   closedLoading: false,
   closedError: null,
+  openDetailTaskId: null,
   eventLogs: {},
   pullRequestStates: {},
   lastReadEventId: {},
@@ -219,6 +222,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     if (!client) return
     const repoIds = closedScopeRepoIds(collectionId)
     const filter = closedScopeFilter(collectionId)
+    const generation = get().closedGeneration
     set({ closedLoading: true, closedError: null })
     try {
       const page = await client.task.listPage({
@@ -226,6 +230,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         ...(repoIds ? { repoIds } : {}),
         ...(filter ? { filter } : {}),
       })
+      // 在途期间切换了清单（resetClosedTasks 递增代次）→ 丢弃旧清单的响应。
+      if (get().closedGeneration !== generation) return
       set((state) => {
         let taskById = state.taskById
         let lastReadEventId = state.lastReadEventId
@@ -250,6 +256,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           closedTotal: page.total,
           closedQueryRepoIds: repoIds,
           closedQueryFilter: filter,
+          closedQueryCollectionId: collectionId,
           closedLoaded: true,
           closedLoading: false,
         }
@@ -262,23 +269,31 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         historicalRepoIds.map((repoId) => useRepoStore.getState().fetchRepo(repoId)),
       )
     } catch (e: unknown) {
+      if (get().closedGeneration !== generation) return
       const message = e instanceof Error ? e.message : '加载失败'
       set({ closedLoading: false, closedError: message })
     }
   },
 
   resetClosedTasks: () => {
-    set({
+    set((state) => ({
       closedPageIds: [],
       closedPageCursor: null,
       closedHasMore: false,
       closedTotal: 0,
       closedQueryRepoIds: null,
       closedQueryFilter: null,
+      closedQueryCollectionId: null,
+      closedGeneration: state.closedGeneration + 1,
       closedLoaded: false,
       closedLoading: false,
       closedError: null,
-    })
+    }))
+  },
+
+  setOpenDetailTaskId: (taskId) => {
+    if (get().openDetailTaskId === taskId) return
+    set({ openDetailTaskId: taskId })
   },
 
   loadMoreClosedTasks: async () => {
@@ -287,6 +302,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     if (!client || !cursor || !get().closedHasMore) return
     const repoIds = get().closedQueryRepoIds
     const filter = get().closedQueryFilter
+    const generation = get().closedGeneration
     set({ closedLoading: true, closedError: null })
     try {
       const page = await client.task.listPage({
@@ -295,6 +311,8 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         ...(filter ? { filter } : {}),
         cursor,
       })
+      // 在途期间切换了清单 → 丢弃旧清单的翻页响应。
+      if (get().closedGeneration !== generation) return
       set((state) => {
         let taskById = state.taskById
         let lastReadEventId = state.lastReadEventId
@@ -323,6 +341,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         }
       })
     } catch (e: unknown) {
+      if (get().closedGeneration !== generation) return
       const message = e instanceof Error ? e.message : '加载失败'
       set({ closedLoading: false, closedError: message })
     }
