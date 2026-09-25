@@ -1,4 +1,13 @@
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  closeSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -15,7 +24,9 @@ import {
 import {
   isPerformanceDbUnusable,
   openPerformanceStoreReadOnly,
+  PerformanceDbCorruptError,
   PerformanceStore,
+  quarantinePerformanceDb,
 } from '../../../src/model-performance/store'
 import type { PerformanceRecord } from '../../../src/model-performance/types'
 
@@ -84,6 +95,26 @@ function seed(records: PerformanceRecord[] = [record()]): void {
   for (const item of records) store.enqueue(item)
   store.flush()
   store.close()
+}
+
+function seedMany(count: number): void {
+  const store = new PerformanceStore({ dbPath: dbPath() })
+  for (let i = 0; i < count; i += 1) store.enqueue(record({ startedAt: Date.now() - i * 1_000 }))
+  store.flush()
+  store.close()
+}
+
+/** 覆盖文件中段（fromFraction 到 2*fromFraction）：只取样第一行的 assertReadable 测不到。 */
+function corruptRegion(path: string, fromFraction: number): void {
+  const size = statSync(path).size
+  const start = Math.floor(size * fromFraction)
+  const length = Math.floor(size * fromFraction)
+  const fd = openSync(path, 'r+')
+  try {
+    writeSync(fd, Buffer.alloc(length, 0x41), 0, length, start)
+  } finally {
+    closeSync(fd)
+  }
 }
 
 describe('openPerformanceStoreReadOnly', () => {
@@ -247,9 +278,41 @@ describe('corrupt store handling', () => {
     await service.stop()
   })
 
+  it('bounds quarantine to the latest set', () => {
+    for (let round = 0; round < 3; round += 1) {
+      writeFileSync(dbPath(), Buffer.alloc(1024, 0x41))
+      expect(quarantinePerformanceDb(dbPath())).toBe(true)
+    }
+    const quarantined = readdirSync(dir).filter((name) =>
+      name.startsWith('model-performance-dev.db.corrupt-'),
+    )
+    expect(quarantined).toHaveLength(1)
+  })
+
+  it('self-heals deep page corruption that assertReadable misses', async () => {
+    seedMany(5_000)
+    corruptRegion(dbPath(), 0.3)
+    const probe = openPerformanceStoreReadOnly(dbPath())
+    expect(probe).not.toBeNull()
+    expect(() => probe?.assertIntegrity()).toThrow()
+    probe?.close()
+
+    const service = createLocalModelGatewayService()
+    const gateway = await service.ensureStarted()
+    expect(gateway).not.toBeNull()
+    expect(
+      readdirSync(dir).some((name) => name.startsWith('model-performance-dev.db.corrupt-')),
+    ).toBe(true)
+    service.getStore()?.enqueue(record())
+    service.getStore()?.flush()
+    expect(service.getStore()?.list({ ...window, limit: 10 }).total).toBe(1)
+    await service.stop()
+  })
+
   it('classifies only unusable errors as self-heal triggers', () => {
     expect(isPerformanceDbUnusable({ code: 'SQLITE_NOTADB' })).toBe(true)
     expect(isPerformanceDbUnusable({ code: 'SQLITE_CORRUPT' })).toBe(true)
+    expect(isPerformanceDbUnusable(new PerformanceDbCorruptError('integrity failed'))).toBe(true)
     expect(
       isPerformanceDbUnusable({
         code: 'SQLITE_ERROR',

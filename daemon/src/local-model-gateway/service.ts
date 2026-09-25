@@ -93,14 +93,19 @@ export function createLocalModelGatewayService(options?: {
           const dbPath = resolvePerformanceDbPath()
           // 释放缓存的只读句柄，避免它继续指向即将被改名/重建的旧 inode。
           closeReadStore()
-          // 写库前先只读探测：损坏/缺表则隔离现场，随后重建空库。
+          // 写库前先只读探测：损坏/缺表/深页损坏则隔离现场，随后重建空库。
+          let probe: PerformanceStore | null = null
           try {
-            openPerformanceStoreReadOnly(dbPath)?.close()
+            probe = openPerformanceStoreReadOnly(dbPath)
+            // quick_check 才能发现 assertReadable 采样不到的深页损坏。
+            probe?.assertIntegrity()
           } catch (error) {
             if (isPerformanceDbUnusable(error)) {
               console.error(`[performance] unusable store detected; quarantining: ${String(error)}`)
               quarantinePerformanceDb(dbPath)
             }
+          } finally {
+            probe?.close()
           }
           // 若写库初始化仍因不可用失败（如探测未覆盖的页损坏），隔离后重试一次。
           let created: PerformanceStore

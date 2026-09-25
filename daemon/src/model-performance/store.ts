@@ -6,8 +6,8 @@
  */
 
 import { Database, type SQLQueryBindings } from 'bun:sqlite'
-import { existsSync, mkdirSync, renameSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
+import { basename, dirname, join } from 'node:path'
 import { getBeecodeaiDir, getEnvSuffix } from '../env-config'
 import { PERFORMANCE_INDEXES_DDL, PERFORMANCE_TABLE_DDL, PERFORMANCE_WAL_PRAGMAS } from './schema'
 import type { PerformanceListQuery, PerformanceQuery, PerformanceRecord, ProxyMode } from './types'
@@ -179,6 +179,15 @@ function tzOffsetMs(timeZone: string, epochMs: number): number {
     get('second'),
   )
   return asUtc - epochMs
+}
+
+/** 观测库完整性检查失败；归入 SQLITE_CORRUPT 分类，便于统一隔离重建。 */
+export class PerformanceDbCorruptError extends Error {
+  readonly code = 'SQLITE_CORRUPT'
+  constructor(message: string) {
+    super(message)
+    this.name = 'PerformanceDbCorruptError'
+  }
 }
 
 export class PerformanceStore {
@@ -566,6 +575,18 @@ export class PerformanceStore {
     this.db.prepare('SELECT 1 FROM performance_records LIMIT 1').get()
   }
 
+  /**
+   * 完整性探测（PRAGMA quick_check）：能发现 assertReadable 采样不到的深页损坏。
+   * 只用于自愈判定，不用于每次读请求；损坏时抛 PerformanceDbCorruptError。
+   */
+  assertIntegrity(): void {
+    const row = this.db.prepare('PRAGMA quick_check').get() as Record<string, unknown> | null
+    const value = row ? Object.values(row)[0] : 'ok'
+    if (typeof value === 'string' && value !== 'ok') {
+      throw new PerformanceDbCorruptError(`performance store integrity check failed: ${value}`)
+    }
+  }
+
   close(): void {
     try {
       this.flush()
@@ -617,9 +638,13 @@ export function isPerformanceDbUnusable(error: unknown): boolean {
  * 任一步失败只记日志，返回是否至少改成了一个文件。
  */
 export function quarantinePerformanceDb(dbPath: string): boolean {
+  const suffixes = ['', '-wal', '-shm']
+  if (!suffixes.some((suffix) => existsSync(dbPath + suffix))) return false
+  // 有界：只保留最近一份隔离现场，先移除同前缀旧文件。
+  pruneQuarantineFiles(dbPath)
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')
   let moved = false
-  for (const suffix of ['', '-wal', '-shm']) {
+  for (const suffix of suffixes) {
     const source = dbPath + suffix
     if (!existsSync(source)) continue
     const target = `${dbPath}.corrupt-${stamp}${suffix}`
@@ -631,6 +656,26 @@ export function quarantinePerformanceDb(dbPath: string): boolean {
     }
   }
   return moved
+}
+
+/** 移除同前缀的旧隔离文件，保证隔离现场只保留最近一份。 */
+function pruneQuarantineFiles(dbPath: string): void {
+  const dir = dirname(dbPath)
+  const prefix = `${basename(dbPath)}.corrupt-`
+  let entries: string[]
+  try {
+    entries = readdirSync(dir)
+  } catch {
+    return
+  }
+  for (const entry of entries) {
+    if (!entry.startsWith(prefix)) continue
+    try {
+      rmSync(join(dir, entry), { force: true })
+    } catch (error) {
+      console.error(`[performance] quarantine prune failed for ${entry}: ${String(error)}`)
+    }
+  }
 }
 
 /** 观测库尚未创建（无 Provider 开启）时的空汇总。 */
