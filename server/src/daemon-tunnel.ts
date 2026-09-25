@@ -368,6 +368,15 @@ export interface DaemonTunnelOptions {
    * 也用于断言「落库先于 probe」的注册顺序不变量。
    */
   readonly beforeProbe?: (info: { computerId: number; instanceId: string }) => void | Promise<void>
+  /**
+   * 生命周期钩子：在 authenticate 读取 computers 行之后、注册 CAS 提交之前运行。
+   * 生产不设置；测试用它模拟并发实例在读取之后、CAS 之前改写 instanceId，
+   * 断言 CAS 失败时不执行在途会话收口。
+   */
+  readonly beforeRegistration?: (info: {
+    computerId: number
+    instanceId: string
+  }) => void | Promise<void>
 }
 
 /**
@@ -385,6 +394,7 @@ export class DaemonTunnelRegistry {
   private readonly pingMissLimit: number
   private readonly authTimeoutMs: number
   private readonly beforeProbe: DaemonTunnelOptions['beforeProbe']
+  private readonly beforeRegistration: DaemonTunnelOptions['beforeRegistration']
 
   constructor(
     private readonly deps: DaemonTunnelDependencies,
@@ -400,6 +410,7 @@ export class DaemonTunnelRegistry {
     this.pingMissLimit = options.pingMissLimit ?? TUNNEL_PING_MISS_LIMIT
     this.authTimeoutMs = options.authTimeoutMs ?? TUNNEL_AUTH_TIMEOUT_MS
     this.beforeProbe = options.beforeProbe
+    this.beforeRegistration = options.beforeRegistration
   }
 
   /**
@@ -518,6 +529,8 @@ export class DaemonTunnelRegistry {
     const platform = headerValue(req, 'x-beecodeai-platform')
     const arch = headerValue(req, 'x-beecodeai-arch')
     const previousInstanceId = auth.row.instanceId
+    if (this.beforeRegistration)
+      await this.beforeRegistration({ computerId: auth.computerId, instanceId })
     // 先提交注册 CAS、再发送就绪 probe：daemon 只在 probe 成功后才开始上报 heartbeat，
     // probe 晚于落库才能保证新实例的首个 heartbeat 看到已提交的 instanceId，不会被误判 superseded。
     const persisted = await this.persistRegistration({
