@@ -174,10 +174,7 @@ export function TaskInputBar({
         memberIds.has(agent.id) || repoAgentIds.has(agent.id) || ownedAgentIds.has(agent.id),
     )
   }, [agents, task, repo, computers, currentUserId])
-  const humanCandidates = useMemo(
-    () => users.filter((user) => user.status === 'active' && user.id !== currentUserId),
-    [users, currentUserId],
-  )
+  const humanCandidates = useMemo(() => users.filter((user) => user.status === 'active'), [users])
   const mentionedAgentIds = useMemo(() => extractMentionedAgentIds(input), [input])
 
   // Refs for latest values (used in callbacks that depend on both text and attachments)
