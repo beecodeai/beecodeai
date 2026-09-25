@@ -9,7 +9,6 @@ import {
   Button,
   Drawer,
   DrawerContent,
-  DrawerDescription,
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
@@ -123,7 +122,6 @@ export function OwnerPickerSheet({
     <PickerModal
       visible={visible}
       title="选择负责人"
-      description="负责人只是一个标记，不参与权限；更换负责人不影响成员。"
       items={items}
       selectedId={selectedId}
       selectedLabel="当前"
@@ -159,9 +157,6 @@ export function RemoveConfirmSheet({
       <DrawerContent>
         <DrawerHeader className="text-left">
           <DrawerTitle>{title}</DrawerTitle>
-          <DrawerDescription className="mt-2 leading-6">
-            移除只删除代码库成员关系，不影响账号与 Agent 本身。
-          </DrawerDescription>
         </DrawerHeader>
         <DrawerFooter>
           <Button variant="destructive" size="lg" onClick={onConfirm} disabled={submitting}>

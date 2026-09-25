@@ -546,7 +546,7 @@ const taskSetOwner: RpcHandler = async (ctx, raw) => {
   )
   const ownerUserId = input.userId
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
-    const current = await requiredTask(tx, input.id)
+    await requiredTask(tx, input.id)
     if (ownerUserId !== null) {
       const [user] = await tx
         .select({ id: users.id, status: users.status })
@@ -555,8 +555,6 @@ const taskSetOwner: RpcHandler = async (ctx, raw) => {
         .limit(1)
       if (!user) objectNotFound('user', ownerUserId)
       if (user.status !== 'active') throw new RpcError('InvalidParams', '负责人必须是 active 用户')
-    } else if (current.agentIds.length > 0 || current.pausedAgentIds.length > 0) {
-      throw new RpcError('InvalidParams', '先移除全部智能体才能清空负责人')
     }
     const [updated] = await tx
       .update(tasks)

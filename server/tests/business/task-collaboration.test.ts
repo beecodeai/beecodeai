@@ -222,7 +222,7 @@ describe('task collaboration (S1)', () => {
     expect(view.body.agentIds).toEqual([1, 2])
   })
 
-  it('sets and clears the owner, enforces the agent invariant and repo read access', async () => {
+  it('sets and clears the owner and enforces repo read access', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-set-owner')
     const task = await createTaskAs(userA.token, repoId, 'Set owner')
 
@@ -240,9 +240,13 @@ describe('task collaboration (S1)', () => {
       content: '',
       agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
-    const rejected = await rpcAs(userA.token, 'task/setOwner', { id: task.id, userId: null })
-    expect(rejected.response.status).toBe(400)
-    expect(rejected.body.code).toBe('InvalidParams')
+    // 负责人是普通可空字段：有 Agent 时也可清空（Boss 207327）
+    const clearedWithAgent = await rpcAs(userA.token, 'task/setOwner', {
+      id: task.id,
+      userId: null,
+    })
+    expect(clearedWithAgent.response.status).toBe(200)
+    expect(clearedWithAgent.body.ownerUserId).toBeNull()
 
     const notFound = await rpcAs(userA.token, 'task/setOwner', { id: 999999, userId: userB.id })
     expect(notFound.response.status).toBe(404)

@@ -1,7 +1,7 @@
 /**
  * RepoMembers — 代码库成员页
  *
- * 负责人 / 成员（Human）/ Agent 三段 + 已失效坏引用；增删入口与常显权限说明。
+ * 负责人 / 成员（Human）/ Agent 三段 + 已失效坏引用；增删入口。
  * 无头像：全部为文字行。计数与 repo/list 同口径（成员=全部行，Agent=active）。
  */
 
@@ -385,10 +385,6 @@ export function RepoMembers() {
             )}
           </>
         )}
-
-        <p className="px-4 py-4 text-xs text-muted-foreground">
-          成员与 Agent 的权限、可见性将在后续版本生效。
-        </p>
       </div>
 
       <AddChooserSheet
