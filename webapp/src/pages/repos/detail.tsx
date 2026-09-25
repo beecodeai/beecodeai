@@ -201,7 +201,7 @@ export function RepoDetail() {
     setImpactLoading(true)
     setImpactError('')
     try {
-      await refreshTaskLists(undefined, { throwOnError: true })
+      await refreshTaskLists({ throwOnError: true })
     } catch (cause) {
       setImpactError(cause instanceof Error ? cause.message : '影响范围加载失败')
     } finally {

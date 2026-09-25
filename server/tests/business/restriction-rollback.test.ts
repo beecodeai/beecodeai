@@ -132,6 +132,39 @@ describe('bounded Task and Session pagination', () => {
     expect(legacy.body.items).toHaveLength(54)
   })
 
+  it('omits description from task/list rows but keeps it in task/get', async () => {
+    const repo = (
+      await rpc('repo/create', {
+        name: 'List projection repo',
+        gitUrl: 'https://example.test/list-projection.git',
+      })
+    ).body
+    const created = (
+      await rpc('task/create', {
+        repoId: repo.id,
+        title: 'With description',
+        description: 'detail-only body',
+      })
+    ).body
+
+    for (const params of [{}, { limit: 50 }]) {
+      const listed = await rpc('task/list', params)
+      const row = (listed.body.items as Array<Record<string, unknown>>).find(
+        (item) => item.id === created.id,
+      )
+      expect(row).toBeDefined()
+      expect(row).not.toHaveProperty('description')
+      expect(row).toHaveProperty('title', 'With description')
+    }
+
+    const paged = await rpc('task/list', { limit: 50 })
+    expect(paged.body).toMatchObject({ hasMore: expect.any(Boolean), total: expect.any(Number) })
+    expect(paged.body).toHaveProperty('nextCursor')
+
+    const detail = await rpc('task/get', { id: created.id })
+    expect(detail.body).toHaveProperty('description', 'detail-only body')
+  })
+
   it('returns one latest Session per Task/Agent and pages Task history newest first', async () => {
     const task = await createRepoAndTask('session-page-repo', 'Session page task')
     await target.client.query(

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskGroup } from '@/components/tasks/task-group.js'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { useAgentStore } from '@/services/agent-store'
@@ -109,6 +109,61 @@ describe('TaskGroup', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '打开任务 BPR 5 APK 验收' }))
     expect(await screen.findByText('Task 详情')).toBeInTheDocument()
+  })
+
+  it('calls onOpen when an initially-collapsed group is expanded (lazy load trigger)', () => {
+    const onOpen = vi.fn()
+    render(
+      <TaskGroup
+        title="已关闭"
+        count={0}
+        tasks={[]}
+        defaultOpen={false}
+        isUnread={() => false}
+        onClickTask={() => {}}
+        onOpen={onOpen}
+      />,
+    )
+
+    expect(onOpen).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /已关闭/i }))
+    expect(onOpen).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows a loading row while the lazy group is loading', () => {
+    render(
+      <TaskGroup
+        title="已关闭"
+        count={0}
+        tasks={[]}
+        defaultOpen
+        isUnread={() => false}
+        onClickTask={() => {}}
+        loading
+      />,
+    )
+
+    expect(screen.getByText('加载中…')).toBeInTheDocument()
+  })
+
+  it('shows an error row with retry when the lazy load fails', () => {
+    const onRetry = vi.fn()
+    render(
+      <TaskGroup
+        title="已关闭"
+        count={0}
+        tasks={[]}
+        defaultOpen
+        isUnread={() => false}
+        onClickTask={() => {}}
+        error="boom"
+        onRetry={onRetry}
+      />,
+    )
+
+    expect(screen.getByText(/加载失败：boom/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(onRetry).toHaveBeenCalledTimes(1)
   })
 
   it('shows collapsed header when count is zero', () => {

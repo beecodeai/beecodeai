@@ -1,9 +1,5 @@
 import { useAgentStore } from '@/services/agent-store.js'
-import {
-  DEFAULT_COLLECTION_ID,
-  MINE_COLLECTION_ID,
-  useCollectionStore,
-} from '@/services/collection-store.js'
+import { useCollectionStore } from '@/services/collection-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
 import { useModelPerformanceStore } from '@/services/model-performance-store.js'
 import { useProviderStore } from '@/services/provider-store.js'
@@ -52,26 +48,12 @@ async function refresh(generation: number): Promise<void> {
     useUserStore.getState().fetchUsers(options),
   ])
   if (!options.shouldCommit()) return
-  const collectionState = useCollectionStore.getState()
-  const activeCollection = collectionState.collections.find(
-    (collection) => collection.id === collectionState.activeCollectionId,
-  )
-  const repoIds =
-    activeCollection && activeCollection.id !== DEFAULT_COLLECTION_ID
-      ? activeCollection.repoIds
-      : undefined
-  const filter = activeCollection?.id === MINE_COLLECTION_ID ? ('mine' as const) : undefined
-  await useTaskStore.getState().refreshTaskLists(repoIds, filter ? { ...options, filter } : options)
+  // 首屏/重连只拉「全部可见 open」；closed 展开时按需拉，任务事件只在打开详情时拉。
+  await useTaskStore.getState().refreshTaskLists(options)
   if (!options.shouldCommit()) return
   await useSessionStore
     .getState()
     .fetchLatestSessionSummaries(useTaskStore.getState().openTaskIds, options)
-  if (!options.shouldCommit()) return
-  await settleAll(
-    Object.keys(useTaskStore.getState().eventLogs).map((taskId) =>
-      useTaskStore.getState().loadTask(Number(taskId), options),
-    ),
-  )
 }
 
 export function refreshAppData(): Promise<void> {

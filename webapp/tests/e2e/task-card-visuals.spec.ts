@@ -1,4 +1,11 @@
+import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+
+/** 「已关闭」独立按需：展开后才拉取 closed；pinned+closed 任务随 closed 一起出现。 */
+async function expandClosedGroup(page: Page) {
+  await page.getByText('已关闭', { exact: true }).click()
+  await expect(page.getByRole('button', { name: '打开任务 已完成的历史任务' })).toBeVisible()
+}
 
 test.beforeEach(async ({ page }) => {
   await page.request.post(`${process.env.PLAYWRIGHT_SERVER_URL}/__test/reset`)
@@ -42,6 +49,7 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
 }, testInfo) => {
   await page.setViewportSize({ width: 360, height: 900 })
   await page.goto('/')
+  await expandClosedGroup(page)
 
   const pinnedGroup = page.getByText('置顶', { exact: true }).locator('../..')
   await expect(pinnedGroup.getByText('Session 状态视觉验收')).toBeVisible()
@@ -203,6 +211,7 @@ test('shows workflow, privilege and auto follow-up markers in the task detail ti
 test('pins and unpins from the task detail title bar', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 360, height: 900 })
   await page.goto('/')
+  await expandClosedGroup(page)
 
   const pinnedGroup = page.getByText('置顶', { exact: true }).locator('../..')
   await expect(pinnedGroup).toContainText('Session 状态视觉验收')

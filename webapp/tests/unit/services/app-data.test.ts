@@ -129,7 +129,6 @@ describe('global App data refresh', () => {
     finishComputers()
     await first
     expect(mocks.refreshTaskLists).toHaveBeenCalledWith(
-      undefined,
       expect.objectContaining({ throwOnError: true }),
     )
     expect(mocks.fetchLatestSessionSummaries).toHaveBeenCalledWith(
@@ -143,11 +142,10 @@ describe('global App data refresh', () => {
     expect(mocks.loadTask).not.toHaveBeenCalled()
   })
 
-  it('catches up only Task details that were previously loaded', async () => {
+  it('never reloads Task events on startup, even for previously opened Tasks', async () => {
     mocks.eventLogs = { 7: [] }
     await refreshAppData()
-    expect(mocks.loadTask).toHaveBeenCalledOnce()
-    expect(mocks.loadTask).toHaveBeenCalledWith(7, expect.objectContaining({ throwOnError: true }))
+    expect(mocks.loadTask).not.toHaveBeenCalled()
   })
 
   it('starts a new generation immediately and rejects late writes from the old refresh', async () => {

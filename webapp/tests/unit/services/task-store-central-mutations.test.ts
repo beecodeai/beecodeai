@@ -155,7 +155,8 @@ describe('Task central mutation wiring', () => {
     ).rejects.toMatchObject({ code: 'OutcomeUnknown' })
 
     expect(createTask).toHaveBeenCalledTimes(1)
-    expect(listTaskPage).toHaveBeenCalledTimes(2)
+    // 首屏只拉 open 一页；closed 改为展开时按需加载。
+    expect(listTaskPage).toHaveBeenCalledTimes(1)
     expect(useTaskStore.getState().taskById[101]).toBeDefined()
   })
 

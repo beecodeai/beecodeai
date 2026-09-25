@@ -49,8 +49,16 @@ export interface TaskState {
   closedPageCursor: string | null
   closedHasMore: boolean
   closedTotal: number
+  /** 当前 closed 列表所加载的 repo 范围；null = 全部可见 repo。仅 closedLoaded=true 时有意义。 */
   closedQueryRepoIds: number[] | null
+  /** 当前 closed 列表使用的服务端筛选；closed 懒加载分页无法客户端筛选，故保留。 */
   closedQueryFilter: 'mine' | null
+  /** 当前清单的 closed 首页是否已拉取（懒加载）；切换清单会重置。 */
+  closedLoaded: boolean
+  /** closed 分组加载中（用于首次展开/翻页的可见反馈）。 */
+  closedLoading: boolean
+  /** closed 分组加载失败；必须在界面可见，不能静默隐藏。 */
+  closedError: string | null
   eventLogs: Record<string, TaskEvent[]>
   /** Mutable PR cache projection, kept separate from immutable task events. */
   pullRequestStates: PullRequestProjectionState
@@ -64,10 +72,12 @@ export interface TaskState {
 }
 
 export interface TaskActions {
-  refreshTaskLists: (
-    repoIds?: number[],
-    options?: StoreRefreshOptions & { filter?: 'mine' },
-  ) => Promise<void>
+  /** 首屏/重连：分页拉取「全部可见 open」（不带清单、不带服务端过滤）。 */
+  refreshTaskLists: (options?: StoreRefreshOptions) => Promise<void>
+  /** 展开「已关闭」时按当前清单拉取首页（懒加载）。 */
+  loadClosedTasks: (scope: { collectionId: number }) => Promise<void>
+  /** 切换清单：清空 closed 缓存（零网络请求）。 */
+  resetClosedTasks: () => void
   loadMoreClosedTasks: () => Promise<void>
   refreshTaskMetadata: (taskId: number, options?: StoreRefreshOptions) => Promise<void>
   loadTask: (taskId: number, options?: StoreRefreshOptions) => Promise<void>
@@ -137,6 +147,7 @@ export interface TaskActions {
     collectionId?: number,
     tasksOverride?: Record<string, TaskConfig>,
     collections?: import('./collection-store.js').CollectionConfig[],
+    mineUserId?: number,
   ) => GroupedTasks
   getTask: (id: number) => TaskConfig | undefined
   clearError: () => void
@@ -155,7 +166,9 @@ export function fromApi(r: TaskResponse): TaskConfig {
     id: r.id,
     repoId: r.repoId,
     title: r.title,
-    description: r.description ?? '',
+    // task/list 不返回 description：保留 undefined，合并时用 preserveDetailFields 区分
+    // 「本次没返回」与「显式空描述」。
+    description: r.description,
     status: r.status,
     agentIds,
     pausedAgentIds,
@@ -201,4 +214,17 @@ export function preserveParentTitle(next: TaskConfig, prev: TaskConfig | undefin
     return { ...next, parentTitle: prev.parentTitle }
   }
   return next
+}
+
+/**
+ * 列表响应（task/list）不返回 description、parentTitle 等详情字段，整体覆盖 taskById 时
+ * 会把 task/get 取到的详情清掉。保留父标题，并在本次没返回 description 时沿用已加载值；
+ * description 为 '' 表示服务端显式空描述，必须保留空串而不是回退旧值。
+ */
+export function preserveDetailFields(next: TaskConfig, prev: TaskConfig | undefined): TaskConfig {
+  const withParent = preserveParentTitle(next, prev)
+  if (withParent.description === undefined && prev?.description !== undefined) {
+    return { ...withParent, description: prev.description }
+  }
+  return withParent
 }

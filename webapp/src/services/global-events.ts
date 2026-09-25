@@ -9,6 +9,15 @@ interface RefreshState {
 
 const refreshes = new Map<string, RefreshState>()
 
+/**
+ * task.created/updated 只带任务 ID，客户端需重新读权威数据。评论刷屏会连续推同一任务，
+ * 若每条都发 task/get 会造成请求风暴；这里用一个固定时间窗合并：窗口内同一任务只刷新一次，
+ * 窗口结束统一处理。session/computer 事件保留即时语义。
+ */
+const TASK_EVENT_DEBOUNCE_MS = 300
+const pendingTaskIds = new Set<number>()
+let taskWindowTimer: ReturnType<typeof setTimeout> | null = null
+
 function runRefresh(key: string, state: RefreshState, refresh: () => Promise<unknown>): void {
   const current = refresh().catch((error) => {
     console.warn(`[GlobalEvents] refresh failed for ${key}`, error)
@@ -35,20 +44,35 @@ function refreshOnce(key: string, refresh: () => Promise<unknown>): void {
   runRefresh(key, state, refresh)
 }
 
+function refreshTask(taskId: number): void {
+  refreshOnce(`task:${taskId}`, async () => {
+    const store = useTaskStore.getState()
+    await (Object.hasOwn(store.eventLogs, taskId)
+      ? store.loadTask(taskId)
+      : store.refreshTaskMetadata(taskId))
+    const task = useTaskStore.getState().taskById[taskId]
+    const sessions = useSessionStore.getState()
+    if (task?.status === 'open' && !sessions.latestSummaryLoadedTaskIds[taskId])
+      await sessions.fetchLatestSessionSummaries([taskId])
+  })
+}
+
+function scheduleTaskEvent(taskId: number): void {
+  pendingTaskIds.add(taskId)
+  if (taskWindowTimer) return
+  taskWindowTimer = setTimeout(() => {
+    taskWindowTimer = null
+    const ids = [...pendingTaskIds]
+    pendingTaskIds.clear()
+    for (const id of ids) refreshTask(id)
+  }, TASK_EVENT_DEBOUNCE_MS)
+}
+
 export function handleGlobalEvent(event: GlobalStreamEvent | null | undefined): void {
   if (!event || typeof event !== 'object') return
   if (event.type === 'task.created' || event.type === 'task.updated') {
     if (!event.taskId) return
-    refreshOnce(`task:${event.taskId}`, async () => {
-      const store = useTaskStore.getState()
-      await (Object.hasOwn(store.eventLogs, event.taskId)
-        ? store.loadTask(event.taskId)
-        : store.refreshTaskMetadata(event.taskId))
-      const task = useTaskStore.getState().taskById[event.taskId]
-      const sessions = useSessionStore.getState()
-      if (task?.status === 'open' && !sessions.latestSummaryLoadedTaskIds[event.taskId])
-        await sessions.fetchLatestSessionSummaries([event.taskId])
-    })
+    scheduleTaskEvent(event.taskId)
     return
   }
   if (event.type === 'session.created' || event.type === 'session.updated') {
@@ -83,4 +107,9 @@ export function cleanupGlobalEvents(): void {
   unsubscribe?.()
   unsubscribe = null
   refreshes.clear()
+  pendingTaskIds.clear()
+  if (taskWindowTimer) {
+    clearTimeout(taskWindowTimer)
+    taskWindowTimer = null
+  }
 }

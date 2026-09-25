@@ -202,13 +202,20 @@ export function TaskList() {
   useTaskStore((s) => s.closedPageIds)
   const closedTotal = useTaskStore((s) => s.closedTotal)
   const closedHasMore = useTaskStore((s) => s.closedHasMore)
+  const closedLoaded = useTaskStore((s) => s.closedLoaded)
+  const closedLoading = useTaskStore((s) => s.closedLoading)
+  const closedError = useTaskStore((s) => s.closedError)
+  const taskLoading = useTaskStore((s) => s.loading)
   const loadMoreClosedTasks = useTaskStore((s) => s.loadMoreClosedTasks)
-  const refreshTaskLists = useTaskStore((s) => s.refreshTaskLists)
+  const loadClosedTasks = useTaskStore((s) => s.loadClosedTasks)
+  const resetClosedTasks = useTaskStore((s) => s.resetClosedTasks)
   const activeCollection = collections.find((c) => c.id === activeCollectionId)
+  // 首屏加载中：显示加载态，不把「加载中」渲染成「我的任务为空」。
+  const showInitialLoading = taskLoading && !hasLoadedTasks
   const activeCollectionName = activeCollection?.name ?? '全部任务'
 
   // The entity/index subscriptions above make this recompute only when the visible Task set changes.
-  const grouped = getGroupedTasks(activeCollectionId, undefined, collections)
+  const grouped = getGroupedTasks(activeCollectionId, undefined, collections, currentUserId)
   const canCreateTask = repos.length > 0 && agents.length > 0
   const hasTasks =
     grouped.pinned.length > 0 ||
@@ -222,16 +229,22 @@ export function TaskList() {
 
   const handleSelectCollection = useCallback(
     (id: number) => {
-      setActiveCollection(id)
       setDrawerOpen(false)
-      const collection = collections.find((item) => item.id === id)
-      void refreshTaskLists(
-        collection && collection.id !== DEFAULT_COLLECTION_ID ? collection.repoIds : undefined,
-        id === MINE_COLLECTION_ID ? { filter: 'mine' } : undefined,
-      )
+      if (id === activeCollectionId) return
+      // 切换清单 = 纯客户端：只切激活清单、重置 closed 缓存，重新分组渲染；不发网络请求。
+      setActiveCollection(id)
+      resetClosedTasks()
     },
-    [collections, refreshTaskLists, setActiveCollection],
+    [activeCollectionId, resetClosedTasks, setActiveCollection],
   )
+
+  const handleLoadClosed = useCallback(() => {
+    if (!closedLoaded && !closedLoading) void loadClosedTasks({ collectionId: activeCollectionId })
+  }, [activeCollectionId, closedLoaded, closedLoading, loadClosedTasks])
+
+  const handleRetryClosed = useCallback(() => {
+    void loadClosedTasks({ collectionId: activeCollectionId })
+  }, [activeCollectionId, loadClosedTasks])
 
   const handleTrigger = useCallback(
     async (taskId: number) => {
@@ -451,101 +464,121 @@ ${errorDetail || '无详细信息'}`
       ) : (
         // 正常状态
         <>
-          {/* 新用户引导 */}
-          <SetupGuide
-            myComputers={myComputers.computers}
-            ready={myComputers.loaded && agentsLoaded}
-            hasTasks={hasTasks}
-          />
-
-          {/* Task 分组列表 */}
-          {canCreateTask && (
-            <div className="py-2">
-              {grouped.pinned.length > 0 && (
-                <TaskGroup
-                  title="置顶"
-                  count={grouped.pinned.length}
-                  tasks={grouped.pinned}
-                  defaultOpen
-                  isUnread={(task) => isUnread(task.id)}
-                  isMentioned={(task) => isMentioned(task.id)}
-                  onTrigger={handleTrigger}
-                  onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
-                  triggeringTaskId={triggeringTaskId}
-                  activeTaskId={activeTaskId}
-                />
-              )}
-
-              <TaskGroup
-                title="进行中"
-                count={grouped.inProgress.length}
-                tasks={grouped.inProgress}
-                defaultOpen
-                isUnread={(task) => isUnread(task.id)}
-                isMentioned={(task) => isMentioned(task.id)}
-                onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
-                onTrigger={handleTrigger}
-                triggeringTaskId={triggeringTaskId}
-                activeTaskId={activeTaskId}
-              />
-              <TaskGroup
-                title="待办"
-                count={grouped.backlog.length}
-                tasks={grouped.backlog}
-                defaultOpen
-                isUnread={(task) => isUnread(task.id)}
-                isMentioned={(task) => isMentioned(task.id)}
-                onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
-                onTrigger={handleTrigger}
-                triggeringTaskId={triggeringTaskId}
-                activeTaskId={activeTaskId}
-              />
-              <TaskGroup
-                title="已关闭"
-                count={closedTotal}
-                tasks={grouped.closed}
-                defaultOpen={false}
-                isUnread={(task) => isUnread(task.id)}
-                isMentioned={(task) => isMentioned(task.id)}
-                onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
-                onTrigger={handleTrigger}
-                triggeringTaskId={triggeringTaskId}
-                activeTaskId={activeTaskId}
-                hasMore={closedHasMore}
-                onLoadMore={() => void loadMoreClosedTasks()}
-              />
-
-              {/* 空状态（有项目和 Agent 但没有任务时显示） */}
-              {hasPersonalAgents &&
-                grouped.pinned.length === 0 &&
-                grouped.inProgress.length === 0 &&
-                grouped.backlog.length === 0 &&
-                grouped.closed.length === 0 && (
-                  <div className="flex flex-col items-center justify-center py-16 px-6 gap-3">
-                    <ListTodo size={40} className="text-muted-foreground/50" />
-                    <p className="text-muted-foreground text-sm">
-                      {activeCollectionId === MINE_COLLECTION_ID ? '我的任务为空' : '暂无任务'}
-                    </p>
-                    {activeCollectionId === MINE_COLLECTION_ID ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => handleSelectCollection(DEFAULT_COLLECTION_ID)}
-                      >
-                        查看全部任务
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => navigate('/home/tasks/create')}
-                      >
-                        创建任务
-                      </Button>
-                    )}
-                  </div>
-                )}
+          {showInitialLoading && (
+            <div className="flex items-center justify-center gap-2 py-16 text-sm text-muted-foreground">
+              <RefreshCw size={16} className="animate-spin" />
+              正在加载任务…
             </div>
+          )}
+
+          {!showInitialLoading && (
+            <>
+              {/* 新用户引导 */}
+              <SetupGuide
+                myComputers={myComputers.computers}
+                ready={myComputers.loaded && agentsLoaded}
+                hasTasks={hasTasks}
+              />
+
+              {/* Task 分组列表 */}
+              {canCreateTask && (
+                <div className="py-2">
+                  {grouped.pinned.length > 0 && (
+                    <TaskGroup
+                      title="置顶"
+                      count={grouped.pinned.length}
+                      tasks={grouped.pinned}
+                      defaultOpen
+                      isUnread={(task) => isUnread(task.id)}
+                      isMentioned={(task) => isMentioned(task.id)}
+                      onTrigger={handleTrigger}
+                      onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
+                      triggeringTaskId={triggeringTaskId}
+                      activeTaskId={activeTaskId}
+                    />
+                  )}
+
+                  <TaskGroup
+                    title="进行中"
+                    count={grouped.inProgress.length}
+                    tasks={grouped.inProgress}
+                    defaultOpen
+                    isUnread={(task) => isUnread(task.id)}
+                    isMentioned={(task) => isMentioned(task.id)}
+                    onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
+                    onTrigger={handleTrigger}
+                    triggeringTaskId={triggeringTaskId}
+                    activeTaskId={activeTaskId}
+                  />
+                  <TaskGroup
+                    title="待办"
+                    count={grouped.backlog.length}
+                    tasks={grouped.backlog}
+                    defaultOpen
+                    isUnread={(task) => isUnread(task.id)}
+                    isMentioned={(task) => isMentioned(task.id)}
+                    onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
+                    onTrigger={handleTrigger}
+                    triggeringTaskId={triggeringTaskId}
+                    activeTaskId={activeTaskId}
+                  />
+                  <TaskGroup
+                    key={activeCollectionId}
+                    title="已关闭"
+                    count={closedTotal}
+                    tasks={grouped.closed}
+                    defaultOpen={false}
+                    isUnread={(task) => isUnread(task.id)}
+                    isMentioned={(task) => isMentioned(task.id)}
+                    onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
+                    onTrigger={handleTrigger}
+                    triggeringTaskId={triggeringTaskId}
+                    activeTaskId={activeTaskId}
+                    hasMore={closedHasMore}
+                    onLoadMore={() => void loadMoreClosedTasks()}
+                    onOpen={handleLoadClosed}
+                    loading={closedLoading}
+                    error={closedError}
+                    onRetry={handleRetryClosed}
+                  />
+
+                  {/* 空状态（有项目和 Agent 但没有任务时显示） */}
+                  {hasPersonalAgents &&
+                    grouped.pinned.length === 0 &&
+                    grouped.inProgress.length === 0 &&
+                    grouped.backlog.length === 0 &&
+                    grouped.closed.length === 0 && (
+                      <div className="flex flex-col items-center justify-center py-16 px-6 gap-3">
+                        <ListTodo size={40} className="text-muted-foreground/50" />
+                        <p className="text-muted-foreground text-sm">
+                          {!closedLoaded
+                            ? '暂无进行中的任务，可展开「已关闭」查看历史'
+                            : activeCollectionId === MINE_COLLECTION_ID
+                              ? '我的任务为空'
+                              : '暂无任务'}
+                        </p>
+                        {activeCollectionId === MINE_COLLECTION_ID ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => handleSelectCollection(DEFAULT_COLLECTION_ID)}
+                          >
+                            查看全部任务
+                          </Button>
+                        ) : (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => navigate('/home/tasks/create')}
+                          >
+                            创建任务
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                </div>
+              )}
+            </>
           )}
         </>
       )}

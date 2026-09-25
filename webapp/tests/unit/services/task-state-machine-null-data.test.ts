@@ -18,8 +18,8 @@ describe('fromApi: canonical Task snapshot mapping', () => {
     closedAt: null,
   }
 
-  it('normalizes an omitted description to an empty string', () => {
-    expect(fromApi({ ...baseTask, description: undefined }).description).toBe('')
+  it('keeps an omitted description undefined so list merges preserve cached detail', () => {
+    expect(fromApi({ ...baseTask, description: undefined }).description).toBeUndefined()
   })
 
   it('preserves an explicit description', () => {

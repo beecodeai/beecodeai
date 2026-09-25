@@ -154,7 +154,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
       await Promise.all([
         fetchAgents({ throwOnError: true }),
         fetchRepos({ throwOnError: true }),
-        refreshTaskLists(undefined, { throwOnError: true }),
+        refreshTaskLists({ throwOnError: true }),
       ])
     } catch (cause) {
       setImpactError(cause instanceof Error ? cause.message : '影响范围加载失败')

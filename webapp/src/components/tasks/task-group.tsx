@@ -28,6 +28,13 @@ interface TaskGroupProps {
   activeTaskId?: number
   hasMore?: boolean
   onLoadMore?: () => void
+  /** 展开时触发（用于「已关闭」首次展开懒加载）。 */
+  onOpen?: () => void
+  /** 分组内容加载中（仅在没有已加载条目时展示）。 */
+  loading?: boolean
+  /** 分组内容加载失败；展示错误与重试，不静默隐藏。 */
+  error?: string | null
+  onRetry?: () => void
 }
 
 export function TaskGroup({
@@ -43,20 +50,30 @@ export function TaskGroup({
   activeTaskId,
   hasMore,
   onLoadMore,
+  onOpen,
+  loading,
+  error,
+  onRetry,
 }: TaskGroupProps) {
   const [open, setOpen] = useState(defaultOpen)
   const Icon = open ? ChevronDown : ChevronRight
+
+  const toggle = () => {
+    const next = !open
+    setOpen(next)
+    if (next) onOpen?.()
+  }
 
   return (
     <div className="mx-3 mb-3 rounded-2xl bg-white overflow-hidden">
       <div
         role="button"
         tabIndex={0}
-        onClick={() => setOpen(!open)}
+        onClick={toggle}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault()
-            setOpen(!open)
+            toggle()
           }
         }}
         className="flex items-center justify-between w-full px-4 py-3 active:bg-slate-50 transition-colors duration-100 cursor-pointer"
@@ -68,41 +85,68 @@ export function TaskGroup({
         </div>
       </div>
 
-      {open && tasks.length > 0 && (
+      {open && (
         <div>
-          {tasks.map((task, index) => (
-            <div key={task.id} className={index !== 0 ? 'border-t border-slate-100' : undefined}>
-              {task.isRecurring && onTrigger ? (
-                <RecurringTaskCard
-                  task={task}
-                  isUnread={isUnread(task)}
-                  isActive={task.id === activeTaskId}
-                  onTrigger={onTrigger}
-                  onClickTask={onClickTask}
-                  triggering={triggeringTaskId === task.id}
-                />
-              ) : (
-                <TaskCard
-                  task={task}
-                  isUnread={isUnread(task)}
-                  isMentioned={isMentioned ? isMentioned(task) : false}
-                  isActive={task.id === activeTaskId}
-                  onClick={() => onClickTask(task)}
-                />
+          {error && tasks.length === 0 ? (
+            <div className="flex items-center justify-between gap-2 border-t border-slate-100 px-4 py-3">
+              <span className="text-sm text-destructive">加载失败：{error}</span>
+              {onRetry && (
+                <button
+                  type="button"
+                  className="shrink-0 text-sm font-medium text-primary active:opacity-70"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onRetry()
+                  }}
+                >
+                  重试
+                </button>
               )}
             </div>
-          ))}
-          {hasMore && onLoadMore && (
-            <button
-              type="button"
-              className="w-full border-t border-slate-100 px-4 py-3 text-sm font-medium text-primary active:bg-slate-50"
-              onClick={(event) => {
-                event.stopPropagation()
-                onLoadMore()
-              }}
-            >
-              加载更多
-            </button>
+          ) : loading && tasks.length === 0 ? (
+            <div className="border-t border-slate-100 px-4 py-3 text-sm text-slate-400">
+              加载中…
+            </div>
+          ) : (
+            <>
+              {tasks.map((task, index) => (
+                <div
+                  key={task.id}
+                  className={index !== 0 ? 'border-t border-slate-100' : undefined}
+                >
+                  {task.isRecurring && onTrigger ? (
+                    <RecurringTaskCard
+                      task={task}
+                      isUnread={isUnread(task)}
+                      isActive={task.id === activeTaskId}
+                      onTrigger={onTrigger}
+                      onClickTask={onClickTask}
+                      triggering={triggeringTaskId === task.id}
+                    />
+                  ) : (
+                    <TaskCard
+                      task={task}
+                      isUnread={isUnread(task)}
+                      isMentioned={isMentioned ? isMentioned(task) : false}
+                      isActive={task.id === activeTaskId}
+                      onClick={() => onClickTask(task)}
+                    />
+                  )}
+                </div>
+              ))}
+              {hasMore && onLoadMore && (
+                <button
+                  type="button"
+                  className="w-full border-t border-slate-100 px-4 py-3 text-sm font-medium text-primary active:bg-slate-50"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onLoadMore()
+                  }}
+                >
+                  {loading ? '加载中…' : '加载更多'}
+                </button>
+              )}
+            </>
           )}
         </div>
       )}
