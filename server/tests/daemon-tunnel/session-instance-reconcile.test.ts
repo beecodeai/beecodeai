@@ -11,7 +11,7 @@ beforeAll(async () => {
   harness = await startDaemonSeamHarness({
     instanceId: 'inst-old',
     registryOptions: {
-      beforeProbe: async ({ computerId }) => {
+      beforeRegistration: async ({ computerId }) => {
         if (!loseNextRegistrationCas) return
         // 模拟并发注册在 authenticate 读取实例之后、CAS 之前抢先切换了 instanceId。
         casRaceCounter += 1
@@ -79,11 +79,17 @@ describe('Daemon instance change reconciles in-flight Sessions', () => {
   it('does not reconcile in-flight Sessions when the registration CAS loses to a concurrent instance', async () => {
     await harness.target.query(`UPDATE "sessions" SET "lastStatus"='turn_running' WHERE "id"=102`)
     loseNextRegistrationCas = true
-    await harness.restartDaemon('inst-old')
-    // 注册被 CAS 拒绝后 fixture 关闭隧道并退出；等待拒绝落定。
-    await new Promise((resolve) => setTimeout(resolve, 3000))
-    loseNextRegistrationCas = false
+    const racesBefore = casRaceCounter
+    try {
+      await harness.restartDaemon('inst-old')
+      // 注册被 CAS 拒绝后 fixture 收到 4409 关闭并退出；等它退出即证明注册流程已落定。
+      await harness.waitForDaemonExit(15000)
+    } finally {
+      loseNextRegistrationCas = false
+    }
 
+    // 先证明并发改写确实执行过；否则 fixture 未连上时下面的断言会空过。
+    expect(casRaceCounter).toBe(racesBefore + 1)
     // 注册未成功，不得产生任何收口（否则会给出假 session.updated 事件）。
     expect(harness.registry.isReachable(harness.computerId)).toBe(false)
     expect(await statusOf(102)).toEqual({ id: 102, lastStatus: 'turn_running' })
