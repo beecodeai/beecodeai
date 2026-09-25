@@ -1,0 +1,158 @@
+import { act, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const summary = vi.fn()
+const list = vi.fn()
+const listComputers = vi.fn()
+const listProviders = vi.fn()
+
+vi.mock('@/app/app-controller', () => ({
+  useAppRuntime: () => ({ user: { id: 7 } }),
+}))
+
+vi.mock('@/services/agent-client', () => ({
+  getClient: () => ({
+    computer: { list: listComputers },
+    modelPerformance: { summary, list },
+    modelProvider: { list: listProviders },
+  }),
+}))
+
+import { PerformancePage } from '@/pages/performance'
+import { useComputerStore } from '@/services/computer-store'
+import { useModelPerformanceStore } from '@/services/model-performance-store'
+import { useProviderStore } from '@/services/provider-store'
+
+function computer(id: number, name: string, ownerUserId: number, lastSeenAt: number) {
+  return {
+    id,
+    name,
+    ownerUserId,
+    lastSeenAt,
+    reachability: 'online',
+    deletedAt: null,
+    createdAt: id,
+    updatedAt: id,
+  }
+}
+
+const mineOld = computer(1, 'Mine-old', 7, 10)
+const mineNew = computer(2, 'Mine-new', 7, 20)
+const teammate = computer(3, 'Teammate', 8, 999)
+
+beforeEach(() => {
+  summary.mockReset()
+  list.mockReset()
+  listComputers.mockReset().mockResolvedValue([])
+  listProviders.mockReset().mockResolvedValue([])
+  useComputerStore.getState().reset()
+  useModelPerformanceStore.getState().reset()
+  useProviderStore.setState({ providers: [], loading: false, error: null })
+})
+
+afterEach(() => {
+  useComputerStore.getState().reset()
+  useModelPerformanceStore.getState().reset()
+  useProviderStore.setState({ providers: [], loading: false, error: null })
+})
+
+function renderPage() {
+  return render(
+    <MemoryRouter>
+      <PerformancePage />
+    </MemoryRouter>,
+  )
+}
+
+describe('PerformancePage 个人视角', () => {
+  it('auto-selects my most recently seen Computer and only lists my Computers', async () => {
+    summary.mockReturnValue(new Promise(() => {}))
+    list.mockResolvedValue({ items: [], total: 0 })
+    useComputerStore.setState({
+      computers: [mineOld, mineNew, teammate],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+
+    renderPage()
+
+    await waitFor(() =>
+      expect(summary).toHaveBeenCalledWith(expect.objectContaining({ computerId: 2 })),
+    )
+    // PickerModal 始终渲染候选项，可直接断言同事的电脑不在候选中
+    expect(screen.getAllByText('Mine-new').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Teammate')).not.toBeInTheDocument()
+  })
+
+  it('shows the add-Computer empty state when I have none', async () => {
+    useComputerStore.setState({
+      computers: [teammate],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+
+    renderPage()
+
+    expect(await screen.findByText('你还没有电脑')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '去添加电脑' })).toBeInTheDocument()
+    expect(summary).not.toHaveBeenCalled()
+  })
+
+  it('surfaces a Computer list load failure instead of pretending it is empty', () => {
+    useComputerStore.setState({ computers: [], loaded: true, loading: false, error: '不可达' })
+
+    renderPage()
+
+    expect(screen.getByText(/加载电脑列表失败/)).toBeInTheDocument()
+    expect(screen.queryByText('你还没有电脑')).not.toBeInTheDocument()
+  })
+
+  it('does not flash the empty state before the Computer list loads', () => {
+    useComputerStore.setState({ computers: [], loaded: false, loading: true, error: null })
+
+    renderPage()
+
+    expect(screen.queryByText('你还没有电脑')).not.toBeInTheDocument()
+    expect(screen.getByText('正在选择电脑…')).toBeInTheDocument()
+  })
+
+  it('ignores a stale Computer id that is not mine and falls back to my Computer', async () => {
+    summary.mockReturnValue(new Promise(() => {}))
+    list.mockResolvedValue({ items: [], total: 0 })
+    useComputerStore.setState({
+      computers: [mineOld, teammate],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+    act(() => useModelPerformanceStore.getState().selectComputer(99))
+
+    renderPage()
+
+    await waitFor(() =>
+      expect(summary).toHaveBeenCalledWith(expect.objectContaining({ computerId: 1 })),
+    )
+    expect(summary).not.toHaveBeenCalledWith(expect.objectContaining({ computerId: 99 }))
+    expect(useModelPerformanceStore.getState().computerId).toBe(1)
+  })
+
+  it('does not auto-retry forever when the summary request fails', async () => {
+    summary.mockRejectedValue(new Error('boom'))
+    list.mockResolvedValue({ items: [], total: 0 })
+    useComputerStore.setState({
+      computers: [mineOld],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+
+    renderPage()
+
+    await waitFor(() => expect(summary).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(summary).toHaveBeenCalledTimes(1)
+  })
+})

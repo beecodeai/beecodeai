@@ -64,6 +64,20 @@ vi.mock('@/services/user-store.js', () => ({
     setState: mocks.resetStore,
   },
 }))
+vi.mock('@/services/usage-store.js', () => ({
+  useUsageStore: {
+    getState: () => ({}),
+    getInitialState: () => ({ store: 'usage' }),
+    setState: mocks.resetStore,
+  },
+}))
+vi.mock('@/services/model-performance-store.js', () => ({
+  useModelPerformanceStore: {
+    getState: () => ({}),
+    getInitialState: () => ({ store: 'performance' }),
+    setState: mocks.resetStore,
+  },
+}))
 vi.mock('@/services/session-store.js', () => ({
   useSessionStore: {
     getState: () => ({ fetchLatestSessionSummaries: mocks.fetchLatestSessionSummaries }),
@@ -154,7 +168,7 @@ describe('global App data refresh', () => {
     const oldRefresh = refreshAppData()
 
     clearAppData()
-    expect(mocks.resetStore).toHaveBeenCalledTimes(8)
+    expect(mocks.resetStore).toHaveBeenCalledTimes(10)
     const newRefresh = refreshAppData()
     expect(mocks.fetchComputers).toHaveBeenCalledTimes(2)
     await newRefresh
@@ -163,8 +177,17 @@ describe('global App data refresh', () => {
     finishComputers()
     await oldRefresh
 
-    expect(mocks.resetStore).toHaveBeenCalledTimes(8)
+    expect(mocks.resetStore).toHaveBeenCalledTimes(10)
     expect(mocks.fetchComputers).toHaveBeenCalledTimes(2)
     expect(mocks.visibleData).toBe('new-account')
+  })
+
+  it('clears account-scoped usage and model-performance state', () => {
+    clearAppData()
+    const stores = mocks.resetStore.mock.calls.map(
+      ([initial]: [initial?: { store?: string }]) => initial?.store,
+    )
+    expect(stores).toContain('usage')
+    expect(stores).toContain('performance')
   })
 })

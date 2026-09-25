@@ -18,6 +18,8 @@ export interface ComputerHealthEntry {
 
 interface ComputerState {
   computers: Computer[]
+  /** 是否已至少取回一次列表（成功或失败）；用于区分「未加载」与「确实没有电脑」。 */
+  loaded: boolean
   loading: boolean
   error: string | null
   healthByComputerId: Record<number, ComputerHealthEntry>
@@ -54,6 +56,7 @@ function isOutcomeUnknown(error: unknown): boolean {
 
 const initialState = {
   computers: [] as Computer[],
+  loaded: false,
   loading: false,
   error: null as string | null,
   healthByComputerId: {} as Record<number, ComputerHealthEntry>,
@@ -67,10 +70,14 @@ export const useComputerStore = create<ComputerState>()((set) => ({
     if (options?.shouldCommit?.() !== false) set({ loading: true, error: null })
     try {
       const computers = await client.computer.list()
-      if (options?.shouldCommit?.() !== false) set({ computers, loading: false })
+      if (options?.shouldCommit?.() !== false) set({ computers, loading: false, loaded: true })
     } catch (error) {
       if (options?.shouldCommit?.() !== false)
-        set({ loading: false, error: error instanceof Error ? error.message : '加载电脑失败' })
+        set({
+          loading: false,
+          loaded: true,
+          error: error instanceof Error ? error.message : '加载电脑失败',
+        })
       throw error
     }
   },

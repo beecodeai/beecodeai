@@ -1,7 +1,9 @@
 import { AlertCircle, Loader2 } from 'lucide-react'
 import { type FC, useEffect, useRef } from 'react'
+import { NoComputersState } from '@/components/no-computers-state'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
+import { useMyComputers } from '@/hooks/use-my-computers'
 import { useUsageStore } from '@/services/usage-store'
 import { DailyTrend } from './components/DailyTrend'
 import { ModelUsage } from './components/ModelUsage'
@@ -26,12 +28,29 @@ export const UsagePage: FC = () => {
   const error = useUsageStore((state) => state.error)
   const computerId = useUsageStore((state) => state.computerId)
   const refresh = useUsageStore((state) => state.refresh)
+  const selectComputer = useUsageStore((state) => state.selectComputer)
+  const myComputers = useMyComputers()
   const ccusageStatus = useUsageStore((state) => state.ccusageStatus)
   const ccusageLoading = useUsageStore((state) => state.ccusageLoading)
   const ccusageError = useUsageStore((state) => state.ccusageError)
   const refreshCcusage = useUsageStore((state) => state.refreshCcusage)
   const installCcusage = useUsageStore((state) => state.installCcusage)
   const wasInstalling = useRef(false)
+  const noMyComputers =
+    myComputers.loaded && !myComputers.error && myComputers.computers.length === 0
+
+  // 默认选中我的电脑；已选电脑不属于我（换账号/转走残留）时回落，避免继续查询别人的机器。
+  useEffect(() => {
+    if (!myComputers.loaded) return
+    if (myComputers.computers.some((computer) => computer.id === computerId)) return
+    selectComputer(myComputers.defaultComputer?.id ?? 0)
+  }, [
+    computerId,
+    myComputers.loaded,
+    myComputers.computers,
+    myComputers.defaultComputer,
+    selectComputer,
+  ])
 
   useEffect(() => {
     if (computerId) void refreshCcusage()
@@ -46,11 +65,14 @@ export const UsagePage: FC = () => {
 
   useEffect(() => {
     if (!computerId || loading) return
+    // 该电脑不属于我时不查询；失败后不自动重试（刷新按钮/切换天数仍可手动重试）
+    if (!myComputers.computers.some((computer) => computer.id === computerId)) return
+    if (error && !wasInstalling.current) return
     if (!report || wasInstalling.current) {
       wasInstalling.current = false
       void refresh(days)
     }
-  }, [computerId, days, loading, refresh, report])
+  }, [computerId, days, error, loading, refresh, report, myComputers.computers])
 
   const sources = sortUsageSources(report?.sources ?? [])
   const models = combineUsageModels(report?.sources ?? [])
@@ -76,14 +98,15 @@ export const UsagePage: FC = () => {
               <FirstLoadSkeleton />
             )}
 
-          {computerId === 0 && (
-            <div className="rounded-2xl bg-background px-6 py-10 text-center shadow-sm">
-              <p className="text-sm font-medium text-foreground">先选择一台电脑</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                选择后会自动读取这台电脑的 Runtime 用量
-              </p>
+          {myComputers.error && (
+            <div className="rounded-2xl border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
+              加载电脑列表失败：{myComputers.error}
             </div>
           )}
+
+          {noMyComputers && <NoComputersState />}
+
+          {!myComputers.error && !noMyComputers && computerId === 0 && <FirstLoadSkeleton />}
 
           {error && (
             <div className="flex items-start gap-2 rounded-2xl border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">

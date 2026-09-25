@@ -14,11 +14,16 @@ vi.mock('@/services/agent-client', () => ({
   }),
 }))
 
+vi.mock('@/app/app-controller', () => ({
+  useAppRuntime: () => ({ user: { id: 7 } }),
+}))
+
 import { UsagePage } from '@/pages/usage'
 import { useComputerStore } from '@/services/computer-store'
 import { useUsageStore } from '@/services/usage-store'
 
 beforeEach(() => {
+  listComputers.mockReset().mockResolvedValue([])
   ccusageStatus.mockReset().mockResolvedValue({
     installable: true,
     available: true,
@@ -47,11 +52,16 @@ describe('UsagePage', () => {
         {
           id: 1,
           name: 'Workstation',
+          ownerUserId: 7,
+          lastSeenAt: 1,
           deletedAt: null,
           createdAt: 1,
           updatedAt: 1,
         },
       ],
+      loaded: true,
+      loading: false,
+      error: null,
     })
     act(() => useUsageStore.getState().selectComputer(1))
     generate.mockResolvedValue({
@@ -112,11 +122,16 @@ describe('UsagePage', () => {
         {
           id: 1,
           name: 'Workstation',
+          ownerUserId: 7,
+          lastSeenAt: 1,
           deletedAt: null,
           createdAt: 1,
           updatedAt: 1,
         },
       ],
+      loaded: true,
+      loading: false,
+      error: null,
     })
     act(() => {
       useUsageStore.getState().selectComputer(1)
@@ -135,17 +150,22 @@ describe('UsagePage', () => {
     expect(screen.getByRole('button', { name: '生成中' })).toBeDisabled()
   })
 
-  it('requires the user to choose a Computer before generating a report', async () => {
+  it('shows a clear empty state with an entry when I have no Computer of my own', async () => {
     useComputerStore.setState({
       computers: [
         {
-          id: 1,
-          name: 'Workstation',
+          id: 2,
+          name: 'Teammate',
+          ownerUserId: 8,
+          lastSeenAt: 999,
           deletedAt: null,
           createdAt: 1,
           updatedAt: 1,
         },
       ],
+      loaded: true,
+      loading: false,
+      error: null,
     })
     await act(async () => {
       render(
@@ -154,14 +174,151 @@ describe('UsagePage', () => {
         </MemoryRouter>,
       )
     })
-    // Header button shows "选择电脑" when no computer selected
-    expect(screen.getByRole('button', { name: /选择电脑/i })).toBeInTheDocument()
-    expect(screen.getByText('先选择一台电脑')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '生成' })).not.toBeInTheDocument()
+
+    expect(screen.getByText('你还没有电脑')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '去添加电脑' })).toBeInTheDocument()
+    expect(screen.queryByText('Teammate')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '7 天' })).not.toBeInTheDocument()
-    expect(screen.queryByText('北京时间 · 读取所选电脑的 Runtime 用量日志')).not.toBeInTheDocument()
-    expect(screen.queryByText('0')).not.toBeInTheDocument()
     expect(generate).not.toHaveBeenCalled()
+  })
+
+  it('surfaces a Computer list load failure instead of pretending it is empty', async () => {
+    useComputerStore.setState({ computers: [], loaded: true, loading: false, error: '不可达' })
+    await act(async () => {
+      render(
+        <MemoryRouter>
+          <UsagePage />
+        </MemoryRouter>,
+      )
+    })
+
+    expect(screen.getByText(/加载电脑列表失败/)).toBeInTheDocument()
+    expect(screen.queryByText('你还没有电脑')).not.toBeInTheDocument()
+  })
+
+  it('auto-selects my most recently seen Computer and only lists my Computers', async () => {
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 1,
+          name: 'Mine-old',
+          ownerUserId: 7,
+          lastSeenAt: 10,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 2,
+          name: 'Mine-new',
+          ownerUserId: 7,
+          lastSeenAt: 20,
+          deletedAt: null,
+          createdAt: 2,
+          updatedAt: 2,
+        },
+        {
+          id: 3,
+          name: 'Teammate',
+          ownerUserId: 8,
+          lastSeenAt: 999,
+          deletedAt: null,
+          createdAt: 3,
+          updatedAt: 3,
+        },
+      ],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+    generate.mockReturnValue(new Promise(() => {}))
+
+    await act(async () => {
+      render(
+        <MemoryRouter>
+          <UsagePage />
+        </MemoryRouter>,
+      )
+    })
+
+    await waitFor(() => expect(generate).toHaveBeenCalledWith({ computerId: 2, days: 7 }))
+    // PickerModal 始终渲染候选项，可直接断言同事的电脑不在候选中
+    expect(screen.getAllByText('Mine-new').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Teammate')).not.toBeInTheDocument()
+  })
+
+  it('ignores a stale Computer id that is not mine and falls back to my Computer', async () => {
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 1,
+          name: 'Mine',
+          ownerUserId: 7,
+          lastSeenAt: 10,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 3,
+          name: 'Teammate',
+          ownerUserId: 8,
+          lastSeenAt: 999,
+          deletedAt: null,
+          createdAt: 3,
+          updatedAt: 3,
+        },
+      ],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+    act(() => useUsageStore.getState().selectComputer(99))
+    generate.mockReturnValue(new Promise(() => {}))
+
+    await act(async () => {
+      render(
+        <MemoryRouter>
+          <UsagePage />
+        </MemoryRouter>,
+      )
+    })
+
+    await waitFor(() => expect(generate).toHaveBeenCalledWith({ computerId: 1, days: 7 }))
+    expect(generate).not.toHaveBeenCalledWith(expect.objectContaining({ computerId: 99 }))
+    expect(useUsageStore.getState().computerId).toBe(1)
+  })
+
+  it('does not auto-retry forever when the report request fails', async () => {
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 1,
+          name: 'Mine',
+          ownerUserId: 7,
+          lastSeenAt: 10,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+    generate.mockRejectedValue(new Error('boom'))
+
+    await act(async () => {
+      render(
+        <MemoryRouter>
+          <UsagePage />
+        </MemoryRouter>,
+      )
+    })
+
+    await waitFor(() => expect(generate).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(generate).toHaveBeenCalledTimes(1)
   })
 
   it('shows pending state when switching day range', async () => {
@@ -170,11 +327,16 @@ describe('UsagePage', () => {
         {
           id: 1,
           name: 'Workstation',
+          ownerUserId: 7,
+          lastSeenAt: 1,
           deletedAt: null,
           createdAt: 1,
           updatedAt: 1,
         },
       ],
+      loaded: true,
+      loading: false,
+      error: null,
     })
     act(() => {
       useUsageStore.getState().selectComputer(1)

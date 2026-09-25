@@ -3,6 +3,7 @@ import { type FC, useEffect, useState } from 'react'
 import type { PickerItem } from '@/components/picker-modal'
 import { PickerModal } from '@/components/picker-modal'
 import { Button } from '@/components/ui'
+import { useMyComputers } from '@/hooks/use-my-computers'
 import { useComputerStore } from '@/services/computer-store'
 import { useUsageStore } from '@/services/usage-store'
 
@@ -15,9 +16,9 @@ interface UsageFiltersProps {
 /** 统计对象筛选：电脑选择 + 天数范围，沿用原版控件样式。 */
 export const UsageFilters: FC<UsageFiltersProps> = ({ onRefresh }) => {
   const [computerPickerOpen, setComputerPickerOpen] = useState(false)
-  const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const healthByComputerId = useComputerStore((state) => state.healthByComputerId)
+  const myComputers = useMyComputers()
   const computerId = useUsageStore((state) => state.computerId)
   const selectComputer = useUsageStore((state) => state.selectComputer)
   const days = useUsageStore((state) => state.days)
@@ -25,12 +26,12 @@ export const UsageFilters: FC<UsageFiltersProps> = ({ onRefresh }) => {
   const loading = useUsageStore((state) => state.loading)
   const ccusageStatus = useUsageStore((state) => state.ccusageStatus)
 
-  const selectedComputer = computers.find((computer) => computer.id === computerId)
+  const selectedComputer = myComputers.computers.find((computer) => computer.id === computerId)
   const selectedHealth = computerId ? healthByComputerId[computerId] : null
   const selectedReachability = selectedHealth?.reachability ?? selectedComputer?.reachability
   const isOnline = selectedReachability === 'online'
 
-  const computerItems: PickerItem[] = computers.map((computer) => {
+  const computerItems: PickerItem[] = myComputers.computers.map((computer) => {
     const health = healthByComputerId[computer.id]
     const reachability = health?.reachability ?? computer.reachability
     return {
@@ -43,8 +44,9 @@ export const UsageFilters: FC<UsageFiltersProps> = ({ onRefresh }) => {
   const effectiveDays = pendingDays ?? days
 
   useEffect(() => {
-    if (computers.length === 0) void fetchComputers()
-  }, [computers.length, fetchComputers])
+    // 仅在尚未取回列表时补拉；已有结果（哪怕为空或失败）不再重复请求，避免把失败态冲掉
+    if (!myComputers.loaded && !myComputers.loading) void fetchComputers()
+  }, [myComputers.loaded, myComputers.loading, fetchComputers])
 
   const handleDaySelect = (option: (typeof DAY_OPTIONS)[number]) => {
     useUsageStore.getState().setDays(option)

@@ -1,10 +1,12 @@
 import { ChevronRight, Loader2, RefreshCw, Wifi, WifiOff } from 'lucide-react'
 import { type FC, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { NoComputersState } from '@/components/no-computers-state'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Button } from '@/components/ui'
+import { useMyComputers } from '@/hooks/use-my-computers'
 import { useComputerStore } from '@/services/computer-store'
 import { type PerformanceView, useModelPerformanceStore } from '@/services/model-performance-store'
 import { useProviderStore } from '@/services/provider-store'
@@ -53,7 +55,6 @@ const EmptyGatewayState: FC<{ hasEnabledGateway: boolean }> = ({ hasEnabledGatew
 
 export const PerformancePage: FC = () => {
   const [pickerOpen, setPickerOpen] = useState(false)
-  const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const healthByComputerId = useComputerStore((state) => state.healthByComputerId)
   const computerId = useModelPerformanceStore((state) => state.computerId)
@@ -71,25 +72,46 @@ export const PerformancePage: FC = () => {
   const providers = useProviderStore((state) => state.providers)
   const fetchProviders = useProviderStore((state) => state.fetchProviders)
   const hasEnabledGateway = providers.some((provider) => provider.localGatewayEnabled)
+  const myComputers = useMyComputers()
+  const noMyComputers =
+    myComputers.loaded && !myComputers.error && myComputers.computers.length === 0
 
   useEffect(() => {
-    if (computers.length === 0) void fetchComputers()
-  }, [computers.length, fetchComputers])
+    // 仅在尚未取回列表时补拉；已有结果（哪怕为空或失败）不再重复请求，避免把失败态冲掉
+    if (!myComputers.loaded && !myComputers.loading) void fetchComputers()
+  }, [myComputers.loaded, myComputers.loading, fetchComputers])
+
+  // 默认选中我的电脑；已选电脑不属于我（换账号/转走残留）时回落，避免继续查询别人的机器。
+  useEffect(() => {
+    if (!myComputers.loaded) return
+    if (myComputers.computers.some((computer) => computer.id === computerId)) return
+    selectComputer(myComputers.defaultComputer?.id ?? 0)
+  }, [
+    computerId,
+    myComputers.loaded,
+    myComputers.computers,
+    myComputers.defaultComputer,
+    selectComputer,
+  ])
 
   useEffect(() => {
     if (providers.length === 0) void fetchProviders()
   }, [providers.length, fetchProviders])
 
   useEffect(() => {
-    if (computerId && !summary && !loading) void refresh(days)
-  }, [computerId, days, loading, refresh, summary])
+    if (!computerId || summary || loading) return
+    // 该电脑不属于我时不查询；失败后不自动重试（刷新按钮/切换天数仍可手动重试）
+    if (!myComputers.computers.some((computer) => computer.id === computerId)) return
+    if (error) return
+    void refresh(days)
+  }, [computerId, days, error, loading, refresh, summary, myComputers.computers])
 
-  const selectedComputer = computers.find((computer) => computer.id === computerId)
+  const selectedComputer = myComputers.computers.find((computer) => computer.id === computerId)
   const selectedHealth = computerId ? healthByComputerId[computerId] : null
   const reachability = selectedHealth?.reachability ?? selectedComputer?.reachability
   const isOnline = reachability === 'online'
 
-  const computerItems: PickerItem[] = computers.map((computer) => {
+  const computerItems: PickerItem[] = myComputers.computers.map((computer) => {
     const health = healthByComputerId[computer.id]
     const itemReachability = health?.reachability ?? computer.reachability
     return {
@@ -191,12 +213,18 @@ export const PerformancePage: FC = () => {
         </div>
 
         <div className="space-y-4 px-4 pt-4">
-          {computerId === 0 && (
+          {myComputers.error && (
+            <div className="rounded-2xl border border-destructive/20 bg-destructive/5 p-3 text-sm text-destructive">
+              加载电脑列表失败：{myComputers.error}
+            </div>
+          )}
+
+          {noMyComputers && <NoComputersState />}
+
+          {!myComputers.error && !noMyComputers && computerId === 0 && (
             <div className="rounded-2xl bg-background px-6 py-10 text-center shadow-sm">
-              <p className="text-sm font-medium text-foreground">先选择一台电脑</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">
-                选择后会自动读取这台电脑的模型请求性能
-              </p>
+              <Loader2 className="mx-auto animate-spin text-primary" size={22} />
+              <p className="mt-3 text-sm text-muted-foreground">正在选择电脑…</p>
             </div>
           )}
 
