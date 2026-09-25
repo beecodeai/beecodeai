@@ -216,6 +216,9 @@ export function TaskList() {
     grouped.backlog.length > 0 ||
     grouped.closed.length > 0 ||
     closedTotal > 0
+  // 个人准备未完成时由 SetupGuide 承担空态，避免与列表自己的「我的任务为空」叠成两层
+  const myComputerIds = new Set(myComputers.computers.map((computer) => computer.id))
+  const hasPersonalAgents = agents.some((agent) => myComputerIds.has(agent.computerId))
 
   const handleSelectCollection = useCallback(
     (id: number) => {
@@ -513,7 +516,8 @@ ${errorDetail || '无详细信息'}`
               />
 
               {/* 空状态（有项目和 Agent 但没有任务时显示） */}
-              {grouped.pinned.length === 0 &&
+              {hasPersonalAgents &&
+                grouped.pinned.length === 0 &&
                 grouped.inProgress.length === 0 &&
                 grouped.backlog.length === 0 &&
                 grouped.closed.length === 0 && (

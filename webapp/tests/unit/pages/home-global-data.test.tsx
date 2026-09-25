@@ -513,6 +513,53 @@ describe('Home pages consume App-owned global data', () => {
     expect(screen.queryByText('还没有任务')).not.toBeInTheDocument()
   })
 
+  it('does not stack the SetupGuide empty state with the list empty state', () => {
+    mocks.computerState = {
+      computers: [
+        {
+          id: 'mine',
+          displayName: 'Mine',
+          ownerUserId: 1,
+          lastSeenAt: 1,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      healthByComputerId: {},
+      loaded: true,
+      loading: false,
+      error: null,
+    }
+    useRepoStore.setState({ repos: [{ id: 1, name: 'Repo' }], loading: false, error: null })
+    // 公司里有 Agent（另一台电脑），但我自己没有 → 个人准备未完成
+    useAgentStore.setState({
+      agents: [{ id: 11, computerId: 99 }],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+    useCollectionStore.setState({
+      collections: [],
+      activeCollectionId: -2,
+      loading: false,
+      error: null,
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/home']}>
+        <Routes>
+          <Route path="/home" element={<TaskList />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    // 只由 SetupGuide 承担空态
+    expect(screen.getByText('还没有任务')).toBeInTheDocument()
+    expect(screen.queryByText('我的任务为空')).not.toBeInTheDocument()
+    expect(screen.queryByText('暂无任务')).not.toBeInTheDocument()
+  })
+
   it('polls health only for my Computers', async () => {
     vi.useFakeTimers()
     mocks.computerState = {
