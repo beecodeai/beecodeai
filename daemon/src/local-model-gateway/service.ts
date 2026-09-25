@@ -95,17 +95,23 @@ export function createLocalModelGatewayService(options?: {
           closeReadStore()
           // 写库前先只读探测：损坏/缺表/深页损坏则隔离现场，随后重建空库。
           let probe: PerformanceStore | null = null
+          let probeError: unknown
           try {
             probe = openPerformanceStoreReadOnly(dbPath)
             // quick_check 才能发现 assertReadable 采样不到的深页损坏。
             probe?.assertIntegrity()
           } catch (error) {
-            if (isPerformanceDbUnusable(error)) {
-              console.error(`[performance] unusable store detected; quarantining: ${String(error)}`)
-              quarantinePerformanceDb(dbPath)
-            }
+            probeError = error
           } finally {
+            // 先关闭探测句柄；Windows 上打开的文件无法 rename。
             probe?.close()
+            probe = null
+          }
+          if (probeError !== undefined && isPerformanceDbUnusable(probeError)) {
+            console.error(
+              `[performance] unusable store detected; quarantining: ${String(probeError)}`,
+            )
+            quarantinePerformanceDb(dbPath)
           }
           // 若写库初始化仍因不可用失败（如探测未覆盖的页损坏），隔离后重试一次。
           let created: PerformanceStore
