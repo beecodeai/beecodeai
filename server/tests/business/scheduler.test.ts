@@ -270,6 +270,7 @@ it('closing a recurring instance atomically creates and links an empty next inst
   await target.client.query(`
     INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","isPinned","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (1,1,'T','D','open',true,true,'FREQ=DAILY',900000,1000000,'[1]'::jsonb,'[1]'::jsonb,'[2]'::jsonb,1,'[3]'::jsonb,'[1]'::jsonb,1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1);
+    INSERT INTO "taskUserStates" ("userId","taskId","lastReadEventId","pinnedAt","watching","updatedAt") VALUES (1,1,0,555,true,1);
   `)
   await target.syncIdentities()
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
@@ -281,23 +282,19 @@ it('closing a recurring instance atomically creates and links an empty next inst
     }),
   )
   expect(nextId).toBeGreaterThan(1)
-  expect(
-    await target.one('SELECT "status","isPinned","relatedIds" FROM "tasks" WHERE "id"=1'),
-  ).toEqual({
+  expect(await target.one('SELECT "status","relatedIds" FROM "tasks" WHERE "id"=1')).toEqual({
     status: 'closed',
-    isPinned: false,
     relatedIds: [nextId],
   })
   expect(
     await target.one(
-      'SELECT "title","description","isRecurring","isPinned","recurrenceRule","dtstart"::float8 AS "dtstart","nextRunAt"::float8 AS "nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","relatedIds" FROM "tasks" WHERE "id"=$1',
+      'SELECT "title","description","isRecurring","recurrenceRule","dtstart"::float8 AS "dtstart","nextRunAt"::float8 AS "nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","relatedIds" FROM "tasks" WHERE "id"=$1',
       [nextId],
     ),
   ).toEqual({
     title: 'T',
     description: 'D',
     isRecurring: true,
-    isPinned: true,
     recurrenceRule: 'FREQ=DAILY',
     dtstart: 900000,
     nextRunAt: 1000000,
@@ -312,6 +309,13 @@ it('closing a recurring instance atomically creates and links an empty next inst
   expect(
     await target.one('SELECT count(*)::int AS n FROM "sessions" WHERE "taskId"=$1', [nextId]),
   ).toEqual({ n: 0 })
+  // 新实例延续 per-user 置顶/关注；读水位重置、@ 水位不延续。
+  expect(
+    await target.one(
+      'SELECT "pinnedAt"::float8 AS "pinnedAt","watching","lastMentionEventId","lastReadEventId" FROM "taskUserStates" WHERE "taskId"=$1',
+      [nextId],
+    ),
+  ).toEqual({ pinnedAt: 555, watching: true, lastMentionEventId: null, lastReadEventId: 0 })
   expect(
     await target.query(
       'SELECT "type","taskId" FROM "taskEvents" WHERE "taskId" = ANY($1::int[]) ORDER BY "id"',
@@ -387,14 +391,17 @@ it('permanently closes a recurring Task without chaining another instance', asyn
   expect(nextId).toBeNull()
   expect(
     await target.one(
-      'SELECT "status","isRecurring","isPinned","nextRunAt"::float8 AS "nextRunAt" FROM "tasks" WHERE "id"=2',
+      'SELECT "status","isRecurring","nextRunAt"::float8 AS "nextRunAt" FROM "tasks" WHERE "id"=2',
     ),
-  ).toEqual({ status: 'closed', isRecurring: false, isPinned: false, nextRunAt: null })
+  ).toEqual({ status: 'closed', isRecurring: false, nextRunAt: null })
 })
 
-it('closing an ordinary Task clears its pinned state', async () => {
+it('closing an ordinary Task leaves per-user pinned state untouched', async () => {
   await target.client.query(
     `INSERT INTO "tasks" ("id","repoId","title","status","isPinned","createdAt","updatedAt") VALUES (3,1,'Pinned','open',true,1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "taskUserStates" ("userId","taskId","lastReadEventId","pinnedAt","watching","updatedAt") VALUES (1,3,0,777,true,1)`,
   )
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
   await committedChanges.transaction(db.orm, (tx, changes) =>
@@ -405,8 +412,9 @@ it('closing an ordinary Task clears its pinned state', async () => {
     }),
   )
 
-  expect(await target.one('SELECT "status","isPinned" FROM "tasks" WHERE "id"=3')).toEqual({
-    status: 'closed',
-    isPinned: false,
-  })
+  expect(
+    await target.one(
+      'SELECT "pinnedAt"::float8 AS "pinnedAt","watching" FROM "taskUserStates" WHERE "taskId"=3',
+    ),
+  ).toEqual({ pinnedAt: 777, watching: true })
 })

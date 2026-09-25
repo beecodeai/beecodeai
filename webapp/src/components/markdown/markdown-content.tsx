@@ -36,7 +36,7 @@ import { remarkRawSvgToCode } from './remark-raw-svg-to-code'
 import { SvgBlock } from './svg-block'
 
 export type MentionInfo =
-  | { type: 'agent' | 'task' | 'credential' | 'repo'; id: string }
+  | { type: 'agent' | 'user' | 'task' | 'credential' | 'repo'; id: string }
   | { type: 'taskevent'; taskId: number; eventId: number }
 
 /** mention://taskevent/<taskId>/<eventId>：两段都必须是正整数，否则按未知 mention 处理。 */
@@ -231,18 +231,22 @@ export const MarkdownContent = memo(function MarkdownContent({
       const { href, ...anchorProps } = props
       if (!href) return <a {...anchorProps}>{props.children}</a>
 
-      const mentionMatch = href.match(/^mention:\/\/(agent|task|credential|repo|taskevent)\/(.+)$/i)
+      const mentionMatch = href.match(
+        /^mention:\/\/(agent|user|task|credential|repo|taskevent)\/(.+)$/i,
+      )
       if (mentionMatch) {
         const mentionType = mentionMatch[1].toLowerCase()
         const mention =
           mentionType === 'taskevent'
             ? parseTaskEventMention(decodeURIComponent(mentionMatch[2]))
             : {
-                type: mentionType as 'agent' | 'task' | 'credential' | 'repo',
+                type: mentionType as 'agent' | 'user' | 'task' | 'credential' | 'repo',
                 id: decodeURIComponent(mentionMatch[2]),
               }
         if (mention) {
-          if (!onMentionClick) return <span>{props.children}</span>
+          // 人类 mention 没有目标页：渲染为普通文本，不给可点样式，避免点了无反应。
+          if (!onMentionClick || mention.type === 'user')
+            return <span className="text-primary align-baseline">{props.children}</span>
           return (
             <span
               role="link"

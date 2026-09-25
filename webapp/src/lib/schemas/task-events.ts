@@ -110,6 +110,15 @@ export interface TaskConfig {
   closedAt: number | null
   isRecurring: boolean
   isPinned: boolean
+  /** 负责人（Human，单人可空） */
+  ownerUserId?: number | null
+  createdByUserId?: number | null
+  /** 本用户置顶时间；null=未置顶 */
+  pinnedAt?: number | null
+  /** 本用户是否关注动态 */
+  watching?: boolean
+  /** 最近一次直接 @ 我的 event id；与 lastReadEventId 比较判 @ */
+  lastMentionEventId?: number | null
   recurrenceRule: string | null
   dtstart: number | null
   lastTriggeredAt: number | null

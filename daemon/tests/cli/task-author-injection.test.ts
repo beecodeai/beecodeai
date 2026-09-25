@@ -27,6 +27,16 @@ describe('task and comment author injection', () => {
       { id: 9, enabled: false, ...author },
     ],
     [
+      ['task', 'set-owner', '--id', '9', '--user-id', '7'],
+      'task/setOwner',
+      { id: 9, userId: 7, ...author },
+    ],
+    [
+      ['task', 'set-owner', '--id', '9', '--clear'],
+      'task/setOwner',
+      { id: 9, userId: null, ...author },
+    ],
+    [
       ['task', 'link', '--id', '9', '--related-id', '10'],
       'task/link',
       { id: 9, relatedId: 10, ...author },

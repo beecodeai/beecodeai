@@ -9,6 +9,7 @@
  * beecodeai task close --id <id> [--permanent]
  * beecodeai task reopen --id <id>
  * beecodeai task auto-follow-up --id <id> --disable
+ * beecodeai task set-owner --id <id> [--user-id <id> | --clear]
  * beecodeai task link --id <id> --related-id <related>
  * beecodeai task events --id <id> [--from-id <id> --to-id <id>]
  * beecodeai task trigger --id <id>
@@ -294,6 +295,27 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
         const result = await serverApiCall('task/setAutoFollowUp', {
           id: opts.id,
           enabled: false,
+          ...currentAuthor(),
+        })
+        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
+      }),
+    )
+
+  // task set-owner
+  task
+    .command('set-owner')
+    .description('设置/清空任务负责人')
+    .requiredOption('--id <id>', '任务 ID', parseTaskId)
+    .option('--user-id <id>', '负责人用户 ID', parsePositiveId)
+    .option('--clear', '清空负责人')
+    .action(
+      withErrorHandling(async (opts: { id: number; userId?: number; clear?: boolean }) => {
+        if ((opts.userId !== undefined) === Boolean(opts.clear)) {
+          throw new Error('--user-id 与 --clear 必须且只能指定一个')
+        }
+        const result = await serverApiCall('task/setOwner', {
+          id: opts.id,
+          userId: opts.clear ? null : opts.userId,
           ...currentAuthor(),
         })
         output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))

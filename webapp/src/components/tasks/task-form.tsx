@@ -38,6 +38,8 @@ interface TaskFormProps {
     recurrenceRule?: string | null
     dtstart?: number | null
     recurringAgentIds?: number[]
+    agentIds?: number[]
+    pausedAgentIds?: number[]
   }
   /** 可选项目列表（由父组件根据清单过滤） */
   availableRepos: RepoConfig[]
@@ -225,7 +227,17 @@ export function TaskForm({
           <div className="h-px bg-border mx-4" />
 
           {/* 重复设置（创建和编辑模式均可编辑） */}
-          <RecurringSettings state={recurringState} onChange={setRecurringState} agents={agents} />
+          <RecurringSettings
+            state={recurringState}
+            onChange={setRecurringState}
+            agents={agents}
+            taskMemberAgentIds={[
+              ...(initialData?.agentIds ?? []),
+              ...(initialData?.pausedAgentIds ?? []),
+              ...(initialData?.recurringAgentIds ?? []),
+            ]}
+            repoId={repoId}
+          />
         </FormCard>
       </div>
 

@@ -1,23 +1,27 @@
-import { CornerDownRight } from 'lucide-react'
+import { AtSign, CornerDownRight, UserRoundCheck, UserRoundPen } from 'lucide-react'
 import { TaskAgentSessionBadges } from '@/components/tasks/task-agent-session-badges'
 import { TaskCardWorkflowStatus } from '@/components/tasks/task-card-workflow-status'
 import { useTaskAgentPresentations } from '@/components/tasks/use-task-agent-presentations'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { cn } from '@/lib/utils'
 import { useRepoStore } from '@/services/repo-store'
+import { useUserStore } from '@/services/user-store'
 import { UNREAD_COLOR } from '@/utils/task-status-colors'
 import { formatTime } from '@/utils/time-format'
 
 interface TaskCardProps {
   task: TaskConfig
   isUnread: boolean
+  /** 未读区间里有直接 @ 我（未读 @ 优先于未读点显示） */
+  isMentioned?: boolean
   isActive?: boolean
   onClick: () => void
 }
 
-export function TaskCard({ task, isUnread, isActive, onClick }: TaskCardProps) {
+export function TaskCard({ task, isUnread, isMentioned, isActive, onClick }: TaskCardProps) {
   const timeDisplay = formatTime(task.lastEventId ? task.updatedAt : task.createdAt)
   const repoName = useRepoStore((state) => state.getRepo(task.repoId))?.name.trim() || '未知代码库'
+  const getUser = useUserStore((state) => state.getUser)
   const { agents: agentStates } = useTaskAgentPresentations(task)
   const hasAgentSession = agentStates.some((agent) => agent.presentation !== null)
 
@@ -55,14 +59,22 @@ export function TaskCard({ task, isUnread, isActive, onClick }: TaskCardProps) {
             >
               {task.title}
             </span>
-            {isUnread && (
+            {isMentioned ? (
+              <AtSign
+                size={14}
+                aria-hidden="true"
+                data-testid="task-mention-mark"
+                className="shrink-0"
+                style={{ color: UNREAD_COLOR }}
+              />
+            ) : isUnread ? (
               <span
                 aria-hidden="true"
                 data-testid="task-unread-dot"
                 className="block h-2 w-2 shrink-0 rounded-full"
                 style={{ backgroundColor: UNREAD_COLOR }}
               />
-            )}
+            ) : null}
           </span>
         </div>
 
@@ -74,13 +86,36 @@ export function TaskCard({ task, isUnread, isActive, onClick }: TaskCardProps) {
           <TaskCardWorkflowStatus task={task} timeDisplay={timeDisplay} />
         </div>
 
-        {hasAgentSession && (
-          <div className="task-card-agent-row flex min-h-[18px] min-w-0 items-center gap-2 text-[12px] text-slate-400">
-            <span className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+        <div className="task-card-responsible-row flex min-h-[18px] min-w-0 items-center gap-2 text-[12px] text-slate-400">
+          <span className="flex shrink-0 items-center gap-1">
+            {task.ownerUserId != null ? (
+              <>
+                <UserRoundCheck size={13} aria-hidden="true" aria-label="负责人" />
+                <span className="max-w-[8rem] truncate">
+                  {getUser(task.ownerUserId)?.displayName ?? '未知成员'}
+                </span>
+              </>
+            ) : (
+              <>
+                <UserRoundPen
+                  size={13}
+                  aria-hidden="true"
+                  aria-label={task.createdByUserId != null ? '创建人' : '未指派'}
+                />
+                <span className="max-w-[8rem] truncate">
+                  {task.createdByUserId != null
+                    ? (getUser(task.createdByUserId)?.displayName ?? '未知成员')
+                    : '未指派'}
+                </span>
+              </>
+            )}
+          </span>
+          {hasAgentSession && (
+            <span className="task-card-agent-row flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
               <TaskAgentSessionBadges agents={agentStates} />
             </span>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     </div>
   )

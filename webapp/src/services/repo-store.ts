@@ -5,7 +5,12 @@
  * 通过 SDK client.repo.* 读写，启动时调用 fetchRepos() 同步。
  */
 import { create } from 'zustand'
-import type { RepoListResponse, RepoResponse, RepoType } from '@/lib/schemas/repos-api.js'
+import type {
+  RepoAgent,
+  RepoListResponse,
+  RepoResponse,
+  RepoType,
+} from '@/lib/schemas/repos-api.js'
 import { getClient } from '@/services/agent-client.js'
 import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 
@@ -30,6 +35,8 @@ export interface RepoConfig {
   workdirCacheSource: 'repo_file' | 'database'
   /** 该代码库的、任务启动时自动带上的凭证 ID（由归属 + 开关反投影） */
   credentialIds: number[]
+  /** 代码库的智能体（仅 repo/get 详情带；list 为空数组） */
+  agents: RepoAgent[]
   createdAt: number
   updatedAt: number
   deletedAt: number | null
@@ -113,6 +120,7 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
         : 'database'
       : r.workdirCacheSource,
     credentialIds: r.credentialIds ?? [],
+    agents: Array.isArray((r as RepoResponse).agents) ? (r as RepoResponse).agents : [],
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     deletedAt: r.deletedAt ?? null,
@@ -138,8 +146,22 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     if (options?.shouldCommit?.() !== false) set({ loading: true, error: null })
     try {
       const list = await client.repo.list()
-      if (options?.shouldCommit?.() !== false)
-        set({ repos: sortReposByName(list.map(fromApi)), loading: false })
+      if (options?.shouldCommit?.() !== false) {
+        const existing = get()
+        set({
+          repos: sortReposByName(
+            list.map((item) => {
+              const mapped = fromApi(item)
+              const loaded = existing.getRepo(mapped.id)
+              // 列表行不带 agents；保留已从 repo/get 加载的代码库智能体，避免整表替换把它们清空。
+              return loaded && loaded.agents.length > 0
+                ? { ...mapped, agents: loaded.agents }
+                : mapped
+            }),
+          ),
+          loading: false,
+        })
+      }
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : '加载失败'
       if (options?.shouldCommit?.() !== false) set({ error: message, loading: false })

@@ -6,6 +6,7 @@ import { agents, attachments, computers, repos, taskEvents, tasks } from './db/s
 import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
+import { resolveRepoReadActor } from './repo-visibility.js'
 import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import {
@@ -15,6 +16,11 @@ import {
   type TaskAgentSnapshot,
   taskAgentChangeSchema,
 } from './task-agent-changes.js'
+import {
+  activeUserIdsInOrder,
+  assertAllowedTaskAgentIds,
+  recordDirectMention,
+} from './task-collaboration.js'
 import { lockTaskRows, recordTaskEvent } from './task-events.js'
 import { applyWorkflow } from './workflow-routes.js'
 
@@ -79,6 +85,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const author = await resolveRequestAuthor(ctx)
+  const actor = await resolveRepoReadActor(ctx)
+  const actorUserId = actor?.userId ?? null
   const hasAgentChanges = input.agentChanges !== undefined
   const isReaction = input.reactionToEventId !== undefined
   if (isReaction) {
@@ -203,6 +211,12 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
                 .innerJoin(computers, eq(computers.id, agents.computerId))
                 .where(and(inArray(agents.id, candidateAgentIds), isNull(agents.deletedAt)))
         const agentById = new Map(mentionedAgents.map((agent) => [agent.id, agent]))
+        await assertAllowedTaskAgentIds(tx, {
+          actorUserId,
+          repoId: current.repoId,
+          memberIds: [...current.agentIds, ...current.pausedAgentIds],
+          agentIds: mentionedAgents.map((agent) => agent.id),
+        })
         for (const agentId of mentions.agentIds) {
           if (explicitMembershipAgentIds.has(agentId)) continue
           const agent = agentById.get(agentId)
@@ -238,6 +252,12 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           .innerJoin(computers, eq(computers.id, agents.computerId))
           .where(and(inArray(agents.id, assignIds), isNull(agents.deletedAt)))
         const agentById = new Map(assignedAgents.map((agent) => [agent.id, agent]))
+        await assertAllowedTaskAgentIds(tx, {
+          actorUserId,
+          repoId: current.repoId,
+          memberIds: [...current.agentIds, ...current.pausedAgentIds],
+          agentIds: assignedAgents.map((agent) => agent.id),
+        })
         for (const change of requested) {
           if (change.action !== 'assign_agent') continue
           const agent = agentById.get(change.agentId)
@@ -273,6 +293,17 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         }
       }
 
+      const mentionedUserIds = await activeUserIdsInOrder(tx, mentions.userIds)
+      if (
+        current.status === 'open' &&
+        current.ownerUserId === null &&
+        mentionedUserIds[0] !== undefined
+      ) {
+        await tx
+          .update(tasks)
+          .set({ ownerUserId: mentionedUserIds[0] })
+          .where(eq(tasks.id, input.taskId))
+      }
       const refreshedRoot = (await lockTaskRows(tx, [input.taskId]))[0] ?? current
       const pureAgentOps =
         !input.workflowAction && !input.content.trim() && input.agentChanges !== undefined
@@ -319,6 +350,11 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         )
       }
 
+      if (eventId !== undefined) {
+        for (const userId of mentionedUserIds) {
+          await recordDirectMention(tx, userId, input.taskId, eventId)
+        }
+      }
       const wakeTaskIds = new Set<number>()
       // child_event 落在父任务流；recordTaskEvent 只 ensure 会话不入队，须提交后显式唤醒父 executor。
       if (childEventParentTaskId !== null) wakeTaskIds.add(childEventParentTaskId)

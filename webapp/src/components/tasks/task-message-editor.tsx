@@ -27,6 +27,8 @@ import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 export interface TaskMessageEditorRef {
   /** Insert an agent mention chip at the current cursor position */
   insertMention: (agentId: number, label?: string) => void
+  /** Insert a human member mention chip at the current cursor position */
+  insertUserMention: (userId: number, label?: string) => void
   consumeMentionTrigger: () => void
   focus: () => void
 }
@@ -79,7 +81,7 @@ export interface TaskMessageEditorProps {
   /** Disable editor and buttons */
   disabled?: boolean
   /** Restrict mention categories. undefined = allow all. */
-  allowedCategories?: ('agent' | 'credential' | 'repo')[]
+  allowedCategories?: ('agent' | 'credential' | 'repo' | 'user')[]
   /** Current task's repo ID — used to gray out in picker */
   repoId?: number
   /** Rendered on the right side of the action bar (e.g., Send button) */
@@ -499,6 +501,9 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     useImperativeHandle(ref, () => ({
       insertMention: (agentId: number, label?: string) => {
         editorRef.current?.insertMention(agentId, label)
+      },
+      insertUserMention: (userId: number, label?: string) => {
+        editorRef.current?.insertUserMention(userId, label)
       },
       consumeMentionTrigger: () => {
         editorRef.current?.consumeMentionTrigger?.()

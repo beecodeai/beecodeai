@@ -139,6 +139,8 @@ export function taskRow(row: Record<string, unknown>) {
     pausedAgentIds: numberArray(row.pausedAgentIds),
     executorAgentId: row.executorAgentId === null ? null : Number(row.executorAgentId),
     reviewerAgentId: row.reviewerAgentId === null ? null : Number(row.reviewerAgentId),
+    ownerUserId: row.ownerUserId == null ? null : Number(row.ownerUserId),
+    createdByUserId: row.createdByUserId == null ? null : Number(row.createdByUserId),
     lastEventId: row.lastEventId === null ? null : Number(row.lastEventId),
     relatedIds: numberArray(row.relatedIds),
     parentTaskId: row.parentTaskId == null ? null : Number(row.parentTaskId),

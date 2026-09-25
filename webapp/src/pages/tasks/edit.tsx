@@ -111,6 +111,8 @@ export function TaskEdit() {
           recurrenceRule: task.recurrenceRule,
           dtstart: task.dtstart,
           recurringAgentIds: task.recurringAgentIds,
+          agentIds: task.agentIds,
+          pausedAgentIds: task.pausedAgentIds,
         }}
         availableRepos={editRepos}
         agents={agents}

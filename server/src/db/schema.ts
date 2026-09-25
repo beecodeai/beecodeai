@@ -387,6 +387,10 @@ export const tasks = pgTable(
     pausedAgentIds: jsonb('pausedAgentIds').$type<number[]>().notNull().default([]),
     executorAgentId: integer('executorAgentId'),
     reviewerAgentId: integer('reviewerAgentId'),
+    // 负责人（单人、可空，Human）；修改写字段 + recordTaskChange('updated')，不写 Task Event。
+    ownerUserId: integer('ownerUserId'),
+    // 创建人；Agent 创建时取其 Computer 的 ownerUserId。
+    createdByUserId: integer('createdByUserId'),
     lastEventId: integer('lastEventId'),
     relatedIds: jsonb('relatedIds').$type<number[]>().notNull().default([]),
     parentTaskId: integer('parentTaskId'),
@@ -443,16 +447,22 @@ export const taskEvents = pgTable(
   (table) => [index('idx_taskEvents_taskId_id').on(table.taskId, table.id)],
 )
 
-export const taskReadStates = pgTable(
-  'taskReadStates',
+export const taskUserStates = pgTable(
+  'taskUserStates',
   {
     id: id(),
     userId: integer('userId').notNull(),
     taskId: integer('taskId').notNull(),
     lastReadEventId: integer('lastReadEventId').notNull().default(0),
+    // 本用户置顶时间；null = 未置顶。
+    pinnedAt: timestamp('pinnedAt'),
+    // 关注动态；创建人/负责人/被直接 @ 自动 true。
+    watching: boolean('watching').notNull().default(false),
+    // 最近一次「直接 @ 我」的 event id；与 lastReadEventId 比较判 @。
+    lastMentionEventId: integer('lastMentionEventId'),
     updatedAt: timestamp('updatedAt').notNull(),
   },
-  (table) => [uniqueIndex('idx_taskReadStates_user_task').on(table.userId, table.taskId)],
+  (table) => [uniqueIndex('idx_taskUserStates_user_task').on(table.userId, table.taskId)],
 )
 
 export const searchOutbox = pgTable(

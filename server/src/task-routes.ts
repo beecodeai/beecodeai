@@ -3,12 +3,14 @@ import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
 import { parseAttachmentRef } from './attachment-ref.js'
 import { IdSchema, objectNotFound, parse, type Register, taskRow } from './business-shared.js'
+import { recordTaskChange } from './committed-changes.js'
 import {
   attachments,
   repos,
   taskEvents as taskEventsTable,
-  taskReadStates,
   tasks,
+  taskUserStates,
+  users,
 } from './db/schema.js'
 import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
@@ -20,11 +22,82 @@ import {
 } from './page-cursor.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
-import { requireRepoReadActor, visibleRepoIds } from './repo-visibility.js'
+import { requireRepoReadActor, resolveRepoReadActor, visibleRepoIds } from './repo-visibility.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
+import {
+  activeUserIdsInOrder,
+  assertAllowedTaskAgentIds,
+  upsertTaskUserState,
+} from './task-collaboration.js'
 import { lockTaskRows, recordTaskEvent, type TaskTransaction, taskEventRow } from './task-events.js'
+
+type ServerDb = Parameters<RpcHandler>[0]['deps']['db']['orm']
+
+type TaskUserStateRow = {
+  lastReadEventId: number
+  pinnedAt: number | null
+  watching: boolean
+  lastMentionEventId: number | null
+}
+
+function userStateFields(state: TaskUserStateRow | undefined) {
+  const lastReadEventId = state?.lastReadEventId ?? 0
+  const lastMentionEventId = state?.lastMentionEventId ?? null
+  return {
+    lastReadEventId,
+    pinnedAt: state?.pinnedAt ?? null,
+    watching: state?.watching ?? false,
+    lastMentionEventId,
+    mentioned: lastMentionEventId !== null && lastReadEventId < lastMentionEventId,
+  }
+}
+
+async function loadTaskUserState(
+  db: ServerDb,
+  userId: number,
+  taskId: number,
+): Promise<TaskUserStateRow | undefined> {
+  const [state] = await db
+    .select({
+      lastReadEventId: taskUserStates.lastReadEventId,
+      pinnedAt: taskUserStates.pinnedAt,
+      watching: taskUserStates.watching,
+      lastMentionEventId: taskUserStates.lastMentionEventId,
+    })
+    .from(taskUserStates)
+    .where(and(eq(taskUserStates.userId, userId), eq(taskUserStates.taskId, taskId)))
+    .limit(1)
+  return state
+}
+
+async function loadTaskUserStates(
+  db: ServerDb,
+  userId: number | null,
+  taskIds: number[],
+): Promise<Map<number, TaskUserStateRow>> {
+  const result = new Map<number, TaskUserStateRow>()
+  if (userId === null || taskIds.length === 0) return result
+  const rows = await db
+    .select({
+      taskId: taskUserStates.taskId,
+      lastReadEventId: taskUserStates.lastReadEventId,
+      pinnedAt: taskUserStates.pinnedAt,
+      watching: taskUserStates.watching,
+      lastMentionEventId: taskUserStates.lastMentionEventId,
+    })
+    .from(taskUserStates)
+    .where(and(eq(taskUserStates.userId, userId), inArray(taskUserStates.taskId, taskIds)))
+  for (const row of rows) result.set(Number(row.taskId), row)
+  return result
+}
+
+async function requiredTask(tx: TaskTransaction, taskId: number) {
+  const [task] = await tx.select().from(tasks).where(eq(tasks.id, taskId)).limit(1)
+  if (!task) objectNotFound('task', taskId)
+  return task
+}
 
 async function assertValidParentLink(
   tx: TaskTransaction,
@@ -91,6 +164,8 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const author = await resolveRequestAuthor(ctx)
+  const actor = await resolveRepoReadActor(ctx)
+  const actorUserId = actor?.userId ?? null
   const at = Date.now()
   const description = input.description ?? ''
   const mentions = extractMentions(description)
@@ -109,7 +184,15 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       .for('update')
     if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
       objectNotFound('repo', input.repoId)
-    if (isRecurring) await assertActiveAgentIds(tx, input.recurringAgentIds ?? [])
+    if (isRecurring) {
+      await assertActiveAgentIds(tx, input.recurringAgentIds ?? [])
+      await assertAllowedTaskAgentIds(tx, {
+        actorUserId,
+        repoId: input.repoId,
+        memberIds: [],
+        agentIds: input.recurringAgentIds ?? [],
+      })
+    }
     const claimed =
       attachmentIds.length === 0
         ? []
@@ -123,10 +206,14 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     for (const attachmentId of attachmentIds) {
       if (!byId.has(attachmentId)) objectNotFound('attachment', attachmentId)
     }
+    const mentionedUserIds = await activeUserIdsInOrder(tx, mentions.userIds)
+    const createdByUserId = author.type === 'human' ? author.id : actorUserId
     const [created] = await tx
       .insert(tasks)
       .values({
         repoId: input.repoId,
+        ownerUserId: mentionedUserIds[0] ?? null,
+        createdByUserId,
         title: input.title,
         description,
         parentTaskId: input.parentTaskId ?? null,
@@ -150,7 +237,19 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         .update(attachments)
         .set({ taskId: sql`COALESCE(${attachments.taskId}, ${created.id})` })
         .where(inArray(attachments.id, attachmentIds))
-    await recordTaskEvent(tx, { taskId: created.id, type: 'task_created', author, at }, changes)
+    const createdEventId = await recordTaskEvent(
+      tx,
+      { taskId: created.id, type: 'task_created', author, at },
+      changes,
+    )
+    const watchingUserIds = new Set<number>(mentionedUserIds)
+    if (createdByUserId !== null) watchingUserIds.add(createdByUserId)
+    for (const userId of watchingUserIds) {
+      await upsertTaskUserState(tx, userId, created.id, {
+        watching: true,
+        ...(mentionedUserIds.includes(userId) ? { lastMentionEventId: createdEventId } : {}),
+      })
+    }
     return (await lockTaskRows(tx, [created.id]))[0] ?? created
   })
   ctx.deps.coordinator.wakeTask(task.id)
@@ -178,16 +277,16 @@ const taskMarkReadThrough: RpcHandler = async (ctx, raw) => {
   if (!event || input.eventId > (task.lastEventId ?? 0))
     throw new RpcError('InvalidParams', 'eventId is not valid for task')
   const [row] = await ctx.deps.db.orm
-    .insert(taskReadStates)
+    .insert(taskUserStates)
     .values({ userId, taskId: input.taskId, lastReadEventId: input.eventId, updatedAt: Date.now() })
     .onConflictDoUpdate({
-      target: [taskReadStates.userId, taskReadStates.taskId],
+      target: [taskUserStates.userId, taskUserStates.taskId],
       set: {
-        lastReadEventId: sql`GREATEST(${taskReadStates.lastReadEventId}, ${input.eventId})`,
+        lastReadEventId: sql`GREATEST(${taskUserStates.lastReadEventId}, ${input.eventId})`,
         updatedAt: Date.now(),
       },
     })
-    .returning({ lastReadEventId: taskReadStates.lastReadEventId })
+    .returning({ lastReadEventId: taskUserStates.lastReadEventId })
   return { taskId: input.taskId, lastReadEventId: row?.lastReadEventId ?? input.eventId }
 }
 
@@ -204,18 +303,9 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
           .where(eq(tasks.id, task.parentTaskId))
           .limit(1)
   const result = { ...taskRow(task), parentTitle: parent?.title ?? null }
-  if (!ctx.humanPrincipal) return result
-  const [read] = await ctx.deps.db.orm
-    .select({ lastReadEventId: taskReadStates.lastReadEventId })
-    .from(taskReadStates)
-    .where(
-      and(
-        eq(taskReadStates.userId, ctx.humanPrincipal.userId),
-        eq(taskReadStates.taskId, input.id),
-      ),
-    )
-    .limit(1)
-  return { ...result, lastReadEventId: read?.lastReadEventId ?? 0 }
+  if (!ctx.humanPrincipal) return { ...result, ...userStateFields(undefined) }
+  const state = await loadTaskUserState(ctx.deps.db.orm, ctx.humanPrincipal.userId, input.id)
+  return { ...result, ...userStateFields(state) }
 }
 
 const taskList: RpcHandler = async (ctx, raw) => {
@@ -226,6 +316,8 @@ const taskList: RpcHandler = async (ctx, raw) => {
         repoIds: z.array(IdSchema).max(1000).optional(),
         status: z.enum(['open', 'closed']).optional(),
         isRecurring: z.boolean().optional(),
+        // 我的任务 = 我创建 ∪ 我负责 ∪ 我关注（Human 语义）。
+        filter: z.literal('mine').optional(),
         limit: z.number().int().min(1).max(MAX_PAGE_SIZE).optional(),
         cursor: z.string().min(1).optional(),
       })
@@ -244,6 +336,26 @@ const taskList: RpcHandler = async (ctx, raw) => {
     // 查询期白名单下推：不可见库的任务静默过滤（items 与 total 一致）。
     visible.length === 0 ? sql`false` : inArray(tasks.repoId, visible),
   ]
+  if (input.filter === 'mine') {
+    conditions.push(
+      or(
+        eq(tasks.createdByUserId, actor.userId),
+        eq(tasks.ownerUserId, actor.userId),
+        exists(
+          ctx.deps.db.orm
+            .select({ id: taskUserStates.id })
+            .from(taskUserStates)
+            .where(
+              and(
+                eq(taskUserStates.taskId, tasks.id),
+                eq(taskUserStates.userId, actor.userId),
+                eq(taskUserStates.watching, true),
+              ),
+            ),
+        ),
+      )!,
+    )
+  }
   if (input.repoId !== undefined && input.repoIds !== undefined)
     throw new RpcError('InvalidParams', 'repoId and repoIds cannot be combined')
   if (input.repoId !== undefined) conditions.push(eq(tasks.repoId, input.repoId))
@@ -260,22 +372,17 @@ const taskList: RpcHandler = async (ctx, raw) => {
       .from(tasks)
       .where(and(...conditions))
       .orderBy(desc(tasks.createdAt))
-    if (!ctx.humanPrincipal || rows.length === 0) return { items: rows.map(taskRow) }
-    const reads = await ctx.deps.db.orm
-      .select({ taskId: taskReadStates.taskId, lastReadEventId: taskReadStates.lastReadEventId })
-      .from(taskReadStates)
-      .where(
-        and(
-          eq(taskReadStates.userId, ctx.humanPrincipal.userId),
-          inArray(
-            taskReadStates.taskId,
-            rows.map((row) => row.id),
-          ),
-        ),
-      )
-    const readByTask = new Map(reads.map((read) => [read.taskId, read.lastReadEventId]))
+    if (rows.length === 0) return { items: [] }
+    const stateByTask = await loadTaskUserStates(
+      ctx.deps.db.orm,
+      ctx.humanPrincipal?.userId ?? null,
+      rows.map((row) => Number(row.id)),
+    )
     return {
-      items: rows.map((row) => ({ ...taskRow(row), lastReadEventId: readByTask.get(row.id) ?? 0 })),
+      items: rows.map((row) => ({
+        ...taskRow(row),
+        ...userStateFields(stateByTask.get(Number(row.id))),
+      })),
     }
   }
   const limit = input.limit ?? DEFAULT_PAGE_SIZE
@@ -284,6 +391,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
     repoIds: repoIds ?? null,
     status: input.status ?? null,
     isRecurring: input.isRecurring ?? null,
+    filter: input.filter ?? null,
   })
   const cursor = decodePageCursor(input.cursor, { kind: 'task-list', filter })
   if (cursor)
@@ -307,28 +415,16 @@ const taskList: RpcHandler = async (ctx, raw) => {
     .select({ value: count() })
     .from(tasks)
     .where(and(...totalConditions))
-  const readByTask = new Map<number, number>()
-  if (ctx.humanPrincipal && pageRows.length > 0) {
-    const reads = await ctx.deps.db.orm
-      .select({ taskId: taskReadStates.taskId, lastReadEventId: taskReadStates.lastReadEventId })
-      .from(taskReadStates)
-      .where(
-        and(
-          eq(taskReadStates.userId, ctx.humanPrincipal.userId),
-          inArray(
-            taskReadStates.taskId,
-            pageRows.map((row) => row.id),
-          ),
-        ),
-      )
-    for (const read of reads) readByTask.set(read.taskId, read.lastReadEventId)
-  }
+  const stateByTask = await loadTaskUserStates(
+    ctx.deps.db.orm,
+    ctx.humanPrincipal?.userId ?? null,
+    pageRows.map((row) => Number(row.id)),
+  )
   return {
-    items: pageRows.map((row) =>
-      ctx.humanPrincipal
-        ? { ...taskRow(row), lastReadEventId: readByTask.get(row.id) ?? 0 }
-        : taskRow(row),
-    ),
+    items: pageRows.map((row) => ({
+      ...taskRow(row),
+      ...userStateFields(stateByTask.get(Number(row.id))),
+    })),
     nextCursor:
       hasMore && last
         ? encodePageCursor({ kind: 'task-list', filter, value: last.updatedAt, id: last.id })
@@ -399,6 +495,77 @@ const taskSetParent: RpcHandler = async (ctx, raw) => {
   return { id: task.id, parentTaskId: task.parentTaskId }
 }
 
+const taskPinned: RpcHandler = async (ctx, raw) => {
+  const input = parse(z.object({ id: z.number().int().positive(), pinned: z.boolean() }), raw)
+  const userId = ctx.humanPrincipal?.userId
+  if (!userId) throw new RpcError('AuthenticationRequired', 'Human authentication is required')
+  const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx) => {
+    const current = await requiredTask(tx, input.id)
+    const [existing] = await tx
+      .select({ pinnedAt: taskUserStates.pinnedAt })
+      .from(taskUserStates)
+      .where(and(eq(taskUserStates.userId, userId), eq(taskUserStates.taskId, input.id)))
+      .limit(1)
+    const alreadyPinned = existing?.pinnedAt != null
+    if (input.pinned !== alreadyPinned) {
+      await upsertTaskUserState(tx, userId, input.id, {
+        pinnedAt: input.pinned ? Date.now() : null,
+      })
+    }
+    return current
+  })
+  const state = await loadTaskUserState(ctx.deps.db.orm, userId, input.id)
+  return { ...taskRow(task), ...userStateFields(state) }
+}
+
+const taskWatching: RpcHandler = async (ctx, raw) => {
+  const input = parse(z.object({ id: z.number().int().positive(), watching: z.boolean() }), raw)
+  const userId = ctx.humanPrincipal?.userId
+  if (!userId) throw new RpcError('AuthenticationRequired', 'Human authentication is required')
+  const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx) => {
+    const current = await requiredTask(tx, input.id)
+    await upsertTaskUserState(tx, userId, input.id, { watching: input.watching })
+    return current
+  })
+  const state = await loadTaskUserState(ctx.deps.db.orm, userId, input.id)
+  return { ...taskRow(task), ...userStateFields(state) }
+}
+
+const taskSetOwner: RpcHandler = async (ctx, raw) => {
+  const input = parse(
+    z.object({ id: z.number().int().positive(), userId: z.number().int().positive().nullable() }),
+    raw,
+  )
+  const ownerUserId = input.userId
+  const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
+    const current = await requiredTask(tx, input.id)
+    if (ownerUserId !== null) {
+      const [user] = await tx
+        .select({ id: users.id, status: users.status })
+        .from(users)
+        .where(eq(users.id, ownerUserId))
+        .limit(1)
+      if (!user) objectNotFound('user', ownerUserId)
+      if (user.status !== 'active') throw new RpcError('InvalidParams', '负责人必须是 active 用户')
+    } else if (current.agentIds.length > 0 || current.pausedAgentIds.length > 0) {
+      throw new RpcError('InvalidParams', '先移除全部智能体才能清空负责人')
+    }
+    const [updated] = await tx
+      .update(tasks)
+      .set({ ownerUserId })
+      .where(eq(tasks.id, input.id))
+      .returning()
+    if (!updated) objectNotFound('task', input.id)
+    if (ownerUserId !== null)
+      await upsertTaskUserState(tx, ownerUserId, input.id, { watching: true })
+    recordTaskChange(changes, 'updated', updated)
+    return updated
+  })
+  const actor = await resolveRepoReadActor(ctx)
+  const state = actor ? await loadTaskUserState(ctx.deps.db.orm, actor.userId, input.id) : undefined
+  return { ...taskRow(task), ...userStateFields(state) }
+}
+
 export function registerTaskRoutes(register: Register) {
   register('task/create', taskCreate)
   register('task/get', taskGet)
@@ -406,4 +573,7 @@ export function registerTaskRoutes(register: Register) {
   register('task/list', taskList)
   register('task/getEvents', taskEvents)
   register('task/setParent', taskSetParent)
+  register('task/setPinned', taskPinned)
+  register('task/setWatching', taskWatching)
+  register('task/setOwner', taskSetOwner)
 }

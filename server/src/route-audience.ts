@@ -96,6 +96,7 @@ const HUMAN_OR_AGENT = new Set<string>([
   'task/reopen',
   'task/search',
   'task/setAutoFollowUp',
+  'task/setOwner',
   'task/trigger',
   'task/update',
   'workfile/create',

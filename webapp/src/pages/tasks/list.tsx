@@ -25,6 +25,7 @@ import {
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useMatch, useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { useAppRuntime } from '@/app/app-controller'
 import { ConnectionStatusText } from '@/components/connection-status-text'
 import { TaskGroup } from '@/components/tasks/task-group'
 import { Button } from '@/components/ui'
@@ -40,7 +41,11 @@ import type { ConnectionStatus } from '@/lib/sdk'
 import { onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { refreshAppData } from '@/services/app-data'
-import { DEFAULT_COLLECTION_ID, useCollectionStore } from '@/services/collection-store'
+import {
+  DEFAULT_COLLECTION_ID,
+  MINE_COLLECTION_ID,
+  useCollectionStore,
+} from '@/services/collection-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useSearchStore } from '@/services/search-store'
@@ -105,7 +110,7 @@ export function TaskList() {
   const rawTaskId = useMatch('/home/tasks/:id/*')?.params.id
   const activeTaskId = rawTaskId && /^\d+$/.test(rawTaskId) ? Number(rawTaskId) : undefined
   const resetSearch = useSearchStore((state) => state.reset)
-  const { getGroupedTasks, isUnread, triggerTask, error, errorDetail } = useTaskStore()
+  const { getGroupedTasks, isUnread, isMentioned, triggerTask, error, errorDetail } = useTaskStore()
   const repos = useRepoStore((s) => s.repos)
   const agents = useAgentStore((s) => s.agents)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
@@ -129,6 +134,8 @@ export function TaskList() {
   const activeCollectionId = useCollectionStore((s) => s.activeCollectionId)
   const setActiveCollection = useCollectionStore((s) => s.setActiveCollection)
   const getCollectionTaskCount = useCollectionStore((s) => s.getCollectionTaskCount)
+  const runtime = useAppRuntime()
+  const currentUserId = runtime.user?.id
 
   useEffect(() => {
     const unsub = onStatus((status: ConnectionStatus) => {
@@ -170,6 +177,7 @@ export function TaskList() {
       const collection = collections.find((item) => item.id === id)
       void refreshTaskLists(
         collection && collection.id !== DEFAULT_COLLECTION_ID ? collection.repoIds : undefined,
+        id === MINE_COLLECTION_ID ? { filter: 'mine' } : undefined,
       )
     },
     [collections, refreshTaskLists, setActiveCollection],
@@ -233,7 +241,7 @@ ${errorDetail || '无详细信息'}`
                 <DrawerDescription className="sr-only">选择一个清单查看对应任务</DrawerDescription>
                 <div className="min-h-0 flex-1 overflow-auto">
                   {collections.map((collection) => {
-                    const count = getCollectionTaskCount(collection.id, taskById)
+                    const count = getCollectionTaskCount(collection.id, taskById, currentUserId)
                     const isActive = collection.id === activeCollectionId
                     return (
                       <button
@@ -406,6 +414,7 @@ ${errorDetail || '无详细信息'}`
                   tasks={grouped.pinned}
                   defaultOpen
                   isUnread={(task) => isUnread(task.id)}
+                  isMentioned={(task) => isMentioned(task.id)}
                   onTrigger={handleTrigger}
                   onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
                   triggeringTaskId={triggeringTaskId}
@@ -419,6 +428,7 @@ ${errorDetail || '无详细信息'}`
                 tasks={grouped.inProgress}
                 defaultOpen
                 isUnread={(task) => isUnread(task.id)}
+                isMentioned={(task) => isMentioned(task.id)}
                 onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
                 onTrigger={handleTrigger}
                 triggeringTaskId={triggeringTaskId}
@@ -430,6 +440,7 @@ ${errorDetail || '无详细信息'}`
                 tasks={grouped.backlog}
                 defaultOpen
                 isUnread={(task) => isUnread(task.id)}
+                isMentioned={(task) => isMentioned(task.id)}
                 onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
                 onTrigger={handleTrigger}
                 triggeringTaskId={triggeringTaskId}
@@ -441,6 +452,7 @@ ${errorDetail || '无详细信息'}`
                 tasks={grouped.closed}
                 defaultOpen={false}
                 isUnread={(task) => isUnread(task.id)}
+                isMentioned={(task) => isMentioned(task.id)}
                 onClickTask={(task) => navigate(`/home/tasks/${task.id}`)}
                 onTrigger={handleTrigger}
                 triggeringTaskId={triggeringTaskId}
@@ -456,14 +468,26 @@ ${errorDetail || '无详细信息'}`
                 grouped.closed.length === 0 && (
                   <div className="flex flex-col items-center justify-center py-16 px-6 gap-3">
                     <ListTodo size={40} className="text-muted-foreground/50" />
-                    <p className="text-muted-foreground text-sm">暂无任务</p>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => navigate('/home/tasks/create')}
-                    >
-                      创建任务
-                    </Button>
+                    <p className="text-muted-foreground text-sm">
+                      {activeCollectionId === MINE_COLLECTION_ID ? '我的任务为空' : '暂无任务'}
+                    </p>
+                    {activeCollectionId === MINE_COLLECTION_ID ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleSelectCollection(DEFAULT_COLLECTION_ID)}
+                      >
+                        查看全部任务
+                      </Button>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => navigate('/home/tasks/create')}
+                      >
+                        创建任务
+                      </Button>
+                    )}
                   </div>
                 )}
             </div>

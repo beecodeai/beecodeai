@@ -15,7 +15,7 @@ test('searches explicitly, loads more, changes scope and returns from Task detai
   await page.goto('/home')
   await page.getByRole('button', { name: '搜索任务' }).click()
   await expect(page).toHaveURL(/\/home\/search$/)
-  await expect(page.getByRole('button', { name: '全部任务 不限时间' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '我的任务 不限时间' })).toBeVisible()
   const results = page.getByTestId('task-search-results')
 
   await page.getByPlaceholder('搜索任务和事件').fill('中文')
@@ -54,7 +54,7 @@ test('searches explicitly, loads more, changes scope and returns from Task detai
   await expect(page).toHaveURL(/\/home\/search$/)
   await expect.poll(() => results.evaluate((element) => element.scrollTop)).toBeGreaterThan(300)
 
-  await page.getByRole('button', { name: '全部任务 不限时间' }).click()
+  await page.getByRole('button', { name: '我的任务 不限时间' }).click()
   await expect(page.getByRole('heading', { name: '筛选搜索' })).toBeVisible()
   await expect(page.locator('button button')).toHaveCount(0)
   await expect(page.getByPlaceholder('搜索代码库')).toHaveCount(0)
@@ -91,6 +91,6 @@ test('searches explicitly, loads more, changes scope and returns from Task detai
 
   await page.getByRole('button', { name: '返回任务列表' }).click()
   await page.getByRole('button', { name: '搜索任务' }).click()
-  await expect(page.getByRole('button', { name: '全部任务 不限时间' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '我的任务 不限时间' })).toBeVisible()
   await expect(page.getByPlaceholder('搜索任务和事件')).toHaveValue('')
 })

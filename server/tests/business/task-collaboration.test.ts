@@ -1,0 +1,393 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { buildApp } from '../../src/app-builder.js'
+import type { ServerDatabase } from '../../src/db/database.js'
+import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
+import { toNodeHandler } from '../../src/http-bridge.js'
+import { clearRepoVisibilityCache } from '../../src/repo-visibility.js'
+import { createRouter } from '../../src/router-setup.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+
+let root: string
+let db: ServerDatabase
+let server: Server
+let base: string
+let target: OpenTestDatabase
+let deps: ServerDependencies
+let userA: { id: number; token: string }
+let userB: { id: number; token: string }
+let computerTokenA: string
+
+function computerToken(computerId: number, byte: number): string {
+  return computerId + '.' + Buffer.alloc(32, byte).toString('base64url')
+}
+
+async function userIdByLabel(label: string): Promise<number> {
+  const row = await target.one<{ id: number }>(
+    'SELECT "id" FROM "users" WHERE "email" LIKE $1 ORDER BY "id" DESC LIMIT 1',
+    [label + '-%'],
+  )
+  if (!row) throw new Error('missing user ' + label)
+  return Number(row.id)
+}
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), 'task-collab-'))
+  target = await openTestDatabase('task_collab')
+  db = target.database
+  const tokenA = await seedHumanSession(db, 'collab-a')
+  const tokenB = await seedHumanSession(db, 'collab-b')
+  const idA = await userIdByLabel('collab-a')
+  const idB = await userIdByLabel('collab-b')
+  userA = { id: idA, token: tokenA }
+  userB = { id: idB, token: tokenB }
+  computerTokenA = computerToken(1, 0xa1)
+  await target.client.query(
+    'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1),(2,$4,$5,$6,1,1)',
+    [idA, 'Computer A', computerTokenA, idB, 'Computer B', computerToken(2, 0xb2)],
+  )
+  await target.client.query(
+    'INSERT INTO "agents" ("id","computerId","name","runtimeType","createdAt","updatedAt") VALUES (1,1,$1,$4,1,1),(2,2,$2,$4,1,1),(3,2,$3,$4,1,1)',
+    ['Agent A', 'Agent B1', 'Agent B2', 'claude'],
+  )
+  await target.syncIdentities()
+  const router = createRouter()
+  deps = createServerDependencies(db, {
+    daemonTransport: createTestDaemonTransport(db),
+    publicUrl: 'https://center.example.test',
+    internalUrl: 'http://server.tailnet.test:9630',
+    attachmentDir: join(root, 'attachments'),
+  })
+  const app = buildApp({ deps, router })
+  server = createServer(toNodeHandler(app, deps))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('missing address')
+  base = 'http://127.0.0.1:' + address.port
+})
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()))
+  await target.cleanup()
+  rmSync(root, { recursive: true, force: true })
+})
+
+async function rpcAs(token: string, method: string, params: unknown = {}) {
+  const response = await fetch(base + '/api/' + method, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...humanHeaders(token) },
+    body: JSON.stringify(params),
+  })
+  return { response, body: (await response.json()) as Record<string, unknown> }
+}
+
+async function agentRpc(computer: string, sessionId: number, method: string, params: unknown) {
+  const response = await fetch(base + '/api/' + method, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Computer ' + computer,
+      'x-beecodeai-caller-session-id': String(sessionId),
+    },
+    body: JSON.stringify(params),
+  })
+  return { response, body: (await response.json()) as Record<string, unknown> }
+}
+
+async function createRepoAs(token: string, name: string): Promise<number> {
+  const created = await rpcAs(token, 'repo/create', {
+    name,
+    repoType: 'git',
+    gitUrl: 'git@example/' + name + '.git',
+  })
+  return Number(created.body.id)
+}
+
+async function createTaskAs(
+  token: string,
+  repoId: number,
+  title: string,
+  description?: string,
+): Promise<Record<string, unknown>> {
+  const created = await rpcAs(token, 'task/create', {
+    repoId,
+    title,
+    ...(description === undefined ? {} : { description }),
+  })
+  return created.body
+}
+
+function mentionUser(id: number, label: string): string {
+  return '[@' + label + '](mention://user/' + id + ')'
+}
+
+function mentionAgent(id: number, label: string): string {
+  return '[@' + label + '](mention://agent/' + id + ')'
+}
+
+describe('task collaboration (S1)', () => {
+  it('records creator, description mention owner, and clears the mention badge on read', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-basic')
+    const task = await createTaskAs(userA.token, repoId, 'Collab', mentionUser(userB.id, 'B'))
+    expect(Number(task.ownerUserId)).toBe(userB.id)
+    expect(Number(task.createdByUserId)).toBe(userA.id)
+
+    const asB = await rpcAs(userB.token, 'task/get', { id: task.id })
+    expect(asB.body.watching).toBe(true)
+    expect(asB.body.mentioned).toBe(true)
+    expect(Number(asB.body.lastMentionEventId)).toBeGreaterThan(0)
+
+    const asA = await rpcAs(userA.token, 'task/get', { id: task.id })
+    expect(asA.body.watching).toBe(true)
+    expect(asA.body.mentioned).toBe(false)
+
+    await rpcAs(userB.token, 'task/markReadThrough', {
+      taskId: task.id,
+      eventId: Number(asB.body.lastEventId),
+    })
+    const after = await rpcAs(userB.token, 'task/get', { id: task.id })
+    expect(after.body.mentioned).toBe(false)
+  })
+
+  it('re-follows a mentioned human and prefers a human owner over the agent fallback', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-owner')
+    const task = await createTaskAs(userA.token, repoId, 'Owner')
+    await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: mentionUser(userB.id, 'B'),
+    })
+    expect(Number((await rpcAs(userA.token, 'task/get', { id: task.id })).body.ownerUserId)).toBe(
+      userB.id,
+    )
+
+    await rpcAs(userB.token, 'task/setWatching', { id: task.id, watching: false })
+    expect((await rpcAs(userB.token, 'task/get', { id: task.id })).body.watching).toBe(false)
+
+    await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: mentionUser(userB.id, 'B'),
+    })
+    expect((await rpcAs(userB.token, 'task/get', { id: task.id })).body.watching).toBe(true)
+
+    const agentTask = await createTaskAs(userA.token, repoId, 'Agent owner')
+    await rpcAs(userA.token, 'comment/create', {
+      taskId: agentTask.id,
+      content: mentionAgent(1, 'Agent A'),
+    })
+    expect(
+      Number((await rpcAs(userA.token, 'task/get', { id: agentTask.id })).body.ownerUserId),
+    ).toBe(userA.id)
+  })
+
+  it('enforces the agent mention candidate set', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-agents')
+    await target.client.query('UPDATE "repos" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
+      '[2]',
+      repoId,
+    ])
+    clearRepoVisibilityCache()
+    const task = await createTaskAs(userA.token, repoId, 'Agents')
+
+    const owned = await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: mentionAgent(1, 'Agent A'),
+    })
+    expect(owned.response.status).toBe(200)
+    const repoAgent = await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: mentionAgent(2, 'Agent B1'),
+    })
+    expect(repoAgent.response.status).toBe(200)
+
+    const denied = await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: mentionAgent(3, 'Agent B2'),
+    })
+    expect(denied.response.status).toBe(409)
+    expect(denied.body.code).toBe('AgentNotAvailable')
+
+    // 不存在的 Agent 仍按历史行为忽略，不阻断评论。
+    const missing = await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: mentionAgent(999, 'Ghost'),
+    })
+    expect(missing.response.status).toBe(200)
+
+    const view = await rpcAs(userA.token, 'task/get', { id: task.id })
+    expect(view.body.agentIds).toEqual([1, 2])
+  })
+
+  it('sets and clears the owner, enforces the agent invariant and repo read access', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-set-owner')
+    const task = await createTaskAs(userA.token, repoId, 'Set owner')
+
+    const set = await rpcAs(userA.token, 'task/setOwner', { id: task.id, userId: userB.id })
+    expect(set.response.status).toBe(200)
+    expect(Number(set.body.ownerUserId)).toBe(userB.id)
+    expect((await rpcAs(userB.token, 'task/get', { id: task.id })).body.watching).toBe(true)
+
+    const cleared = await rpcAs(userA.token, 'task/setOwner', { id: task.id, userId: null })
+    expect(cleared.response.status).toBe(200)
+    expect(cleared.body.ownerUserId).toBeNull()
+
+    await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    const rejected = await rpcAs(userA.token, 'task/setOwner', { id: task.id, userId: null })
+    expect(rejected.response.status).toBe(400)
+    expect(rejected.body.code).toBe('InvalidParams')
+
+    const notFound = await rpcAs(userA.token, 'task/setOwner', { id: 999999, userId: userB.id })
+    expect(notFound.response.status).toBe(404)
+
+    const privateRepo = await createRepoAs(userB.token, 'collab-private')
+    const privateTask = await createTaskAs(userB.token, privateRepo, 'Private')
+    await target.client.query('UPDATE "repos" SET "visibility"=$1 WHERE "id"=$2', [
+      'private',
+      privateRepo,
+    ])
+    clearRepoVisibilityCache()
+    const denied = await rpcAs(userA.token, 'task/setOwner', {
+      id: privateTask.id,
+      userId: userA.id,
+    })
+    expect(denied.response.status).toBe(403)
+    expect(denied.body.code).toBe('PermissionDenied')
+  })
+
+  it('isolates per-user pin and watch state', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-pin')
+    const task = await createTaskAs(userA.token, repoId, 'Pin')
+
+    const pinned = await rpcAs(userA.token, 'task/setPinned', { id: task.id, pinned: true })
+    const pinnedAt = pinned.body.pinnedAt
+    expect(typeof pinnedAt).toBe('number')
+    expect((await rpcAs(userB.token, 'task/get', { id: task.id })).body.pinnedAt).toBeNull()
+    expect((await rpcAs(userA.token, 'task/get', { id: task.id })).body.pinnedAt).toBe(pinnedAt)
+
+    await rpcAs(userB.token, 'task/setWatching', { id: task.id, watching: true })
+    expect((await rpcAs(userB.token, 'task/get', { id: task.id })).body.watching).toBe(true)
+    expect((await rpcAs(userA.token, 'task/get', { id: task.id })).body.watching).toBe(true)
+  })
+
+  it('mine is the union of created, owned and watching', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-mine')
+    const created = await createTaskAs(userA.token, repoId, 'Created by A')
+
+    const owned = await createTaskAs(userB.token, repoId, 'Owned by A')
+    await rpcAs(userB.token, 'task/setOwner', { id: owned.id, userId: userA.id })
+
+    const watched = await createTaskAs(userB.token, repoId, 'Watched by A')
+    await rpcAs(userB.token, 'comment/create', {
+      taskId: watched.id,
+      content: mentionUser(userA.id, 'A'),
+    })
+
+    const unrelated = await createTaskAs(userB.token, repoId, 'Unrelated')
+
+    const page = await rpcAs(userA.token, 'task/list', { filter: 'mine' })
+    const ids = (page.body.items as Array<{ id: number }>).map((item) => Number(item.id))
+    expect(ids).toContain(Number(created.id))
+    expect(ids).toContain(Number(owned.id))
+    expect(ids).toContain(Number(watched.id))
+    expect(ids).not.toContain(Number(unrelated.id))
+  })
+
+  it('returns per-user defaults for an Agent principal and lets an Agent set the owner', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-agent')
+    const task = await createTaskAs(userA.token, repoId, 'Agent call')
+    await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    const session = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=1 AND "desiredState"=$2',
+      [task.id, 'active'],
+    )
+    if (!session) throw new Error('expected an active session for agent 1')
+
+    const view = await agentRpc(computerTokenA, session.id, 'task/get', { id: task.id })
+    expect(view.response.status).toBe(200)
+    expect(view.body.pinnedAt).toBeNull()
+    expect(view.body.watching).toBe(false)
+    expect(view.body.mentioned).toBe(false)
+    expect(Number(view.body.ownerUserId)).toBe(userA.id)
+
+    const agentSet = await agentRpc(computerTokenA, session.id, 'task/setOwner', {
+      id: task.id,
+      userId: userB.id,
+    })
+    expect(agentSet.response.status).toBe(200)
+    expect(Number(agentSet.body.ownerUserId)).toBe(userB.id)
+  })
+
+  it('enforces recurringAgentIds candidates on task/update', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-recurring')
+    await target.client.query('UPDATE "repos" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
+      '[2]',
+      repoId,
+    ])
+    clearRepoVisibilityCache()
+    const task = await createTaskAs(userA.token, repoId, 'Recurring')
+
+    const owned = await rpcAs(userA.token, 'task/update', {
+      id: task.id,
+      isRecurring: true,
+      recurrenceRule: 'FREQ=DAILY',
+      dtstart: Date.now(),
+      recurringAgentIds: [1],
+    })
+    expect(owned.response.status).toBe(200)
+
+    const repoAgent = await rpcAs(userA.token, 'task/update', {
+      id: task.id,
+      recurringAgentIds: [1, 2],
+    })
+    expect(repoAgent.response.status).toBe(200)
+
+    const denied = await rpcAs(userA.token, 'task/update', {
+      id: task.id,
+      recurringAgentIds: [3],
+    })
+    expect(denied.response.status).toBe(409)
+    expect(denied.body.code).toBe('AgentNotAvailable')
+  })
+
+  it('keeps legacy recurringAgentIds on task/update but rejects new non-candidates', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-legacy-recurring')
+    const task = await createTaskAs(userA.token, repoId, 'Legacy recurring')
+    // 模拟本 PR 之前建的重复任务：recurringAgentId=3 属 B 的电脑、不在仓库候选里。
+    await target.client.query(
+      'UPDATE "tasks" SET "isRecurring"=true, "recurringAgentIds"=$1::jsonb WHERE "id"=$2',
+      ['[3]', task.id],
+    )
+
+    const ruleOnly = await rpcAs(userA.token, 'task/update', {
+      id: task.id,
+      recurrenceRule: 'FREQ=WEEKLY',
+      dtstart: Date.now(),
+    })
+    expect(ruleOnly.response.status).toBe(200)
+
+    const keptLegacy = await rpcAs(userA.token, 'task/update', {
+      id: task.id,
+      recurringAgentIds: [3, 1],
+    })
+    expect(keptLegacy.response.status).toBe(200)
+
+    const newNonCandidate = await rpcAs(userA.token, 'task/update', {
+      id: task.id,
+      recurringAgentIds: [3, 2],
+    })
+    expect(newNonCandidate.response.status).toBe(409)
+    expect(newNonCandidate.body.code).toBe('AgentNotAvailable')
+  })
+})

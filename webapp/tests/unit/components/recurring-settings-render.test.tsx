@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type RecurringFormState, RecurringSettings } from '@/components/tasks/recurring-settings'
 import type { AgentConfig } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
+import { useRepoStore } from '@/services/repo-store'
 
 const state: RecurringFormState = {
   isRecurring: true,
@@ -38,7 +39,10 @@ const agents: AgentConfig[] = [
   },
 ]
 
-afterEach(() => useComputerStore.getState().reset())
+afterEach(() => {
+  useComputerStore.getState().reset()
+  useRepoStore.setState({ repos: [] })
+})
 
 describe('RecurringSettings Agent picker', () => {
   it('shows Computer / Agent for the selected value and every picker option', () => {
@@ -67,5 +71,47 @@ describe('RecurringSettings Agent picker', () => {
     fireEvent.click(screen.getAllByRole('button', { name: /Alpha Computer \/ Alpha/ })[0])
     expect(screen.getByText('Retired Computer（已删除） / Beta')).toBeInTheDocument()
     expect(screen.queryByText(/Provider #/)).not.toBeInTheDocument()
+  })
+
+  it('includes a repo agent that the current user does not own', () => {
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 11,
+          name: 'Alpha Computer',
+          deletedAt: null,
+          createdAt: 0,
+          updatedAt: 0,
+        },
+        {
+          id: 12,
+          name: 'Shared Computer',
+          deletedAt: null,
+          createdAt: 0,
+          updatedAt: 0,
+        },
+      ],
+    })
+    useRepoStore.setState({
+      repos: [
+        {
+          id: 7,
+          name: 'Shared repo',
+          agents: [{ agentId: 2, name: 'Beta', computerId: 12 }],
+        },
+      ],
+    } as never)
+
+    render(
+      <RecurringSettings
+        state={state}
+        onChange={vi.fn()}
+        agents={agents}
+        repoId={7}
+        taskMemberAgentIds={[1]}
+      />,
+    )
+    fireEvent.click(screen.getAllByRole('button', { name: /Alpha Computer \/ Alpha/ })[0])
+    expect(screen.getByText('Shared Computer / Beta')).toBeInTheDocument()
   })
 })

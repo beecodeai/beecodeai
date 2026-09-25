@@ -1,5 +1,9 @@
 import { useAgentStore } from '@/services/agent-store.js'
-import { DEFAULT_COLLECTION_ID, useCollectionStore } from '@/services/collection-store.js'
+import {
+  DEFAULT_COLLECTION_ID,
+  MINE_COLLECTION_ID,
+  useCollectionStore,
+} from '@/services/collection-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
 import { useProviderStore } from '@/services/provider-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
@@ -51,7 +55,8 @@ async function refresh(generation: number): Promise<void> {
     activeCollection && activeCollection.id !== DEFAULT_COLLECTION_ID
       ? activeCollection.repoIds
       : undefined
-  await useTaskStore.getState().refreshTaskLists(repoIds, options)
+  const filter = activeCollection?.id === MINE_COLLECTION_ID ? ('mine' as const) : undefined
+  await useTaskStore.getState().refreshTaskLists(repoIds, filter ? { ...options, filter } : options)
   if (!options.shouldCommit()) return
   await useSessionStore
     .getState()

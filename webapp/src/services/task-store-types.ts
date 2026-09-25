@@ -50,6 +50,7 @@ export interface TaskState {
   closedHasMore: boolean
   closedTotal: number
   closedQueryRepoIds: number[] | null
+  closedQueryFilter: 'mine' | null
   eventLogs: Record<string, TaskEvent[]>
   /** Mutable PR cache projection, kept separate from immutable task events. */
   pullRequestStates: PullRequestProjectionState
@@ -63,7 +64,10 @@ export interface TaskState {
 }
 
 export interface TaskActions {
-  refreshTaskLists: (repoIds?: number[], options?: StoreRefreshOptions) => Promise<void>
+  refreshTaskLists: (
+    repoIds?: number[],
+    options?: StoreRefreshOptions & { filter?: 'mine' },
+  ) => Promise<void>
   loadMoreClosedTasks: () => Promise<void>
   refreshTaskMetadata: (taskId: number, options?: StoreRefreshOptions) => Promise<void>
   loadTask: (taskId: number, options?: StoreRefreshOptions) => Promise<void>
@@ -114,6 +118,8 @@ export interface TaskActions {
   ) => Promise<void>
   updateAutoFollowUp: (id: number, enabled: boolean) => Promise<void>
   setPinned: (id: number, pinned: boolean) => Promise<void>
+  setWatching: (id: number, watching: boolean) => Promise<void>
+  setOwner: (id: number, userId: number | null) => Promise<void>
   setParent: (id: number, parentTaskId: number | null) => Promise<void>
   triggerTask: (taskId: number) => Promise<TaskConfig>
   changeRepo: (
@@ -126,6 +132,7 @@ export interface TaskActions {
   markReadThrough: (taskId: number, eventId: number) => void
   markAsRead: (taskId: number) => void
   isUnread: (taskId: number) => boolean
+  isMentioned: (taskId: number) => boolean
   getGroupedTasks: (
     collectionId?: number,
     tasksOverride?: Record<string, TaskConfig>,
@@ -165,6 +172,11 @@ export function fromApi(r: TaskResponse): TaskConfig {
     closedAt: r.closedAt,
     isRecurring: r.isRecurring ?? false,
     isPinned: r.isPinned ?? false,
+    ownerUserId: r.ownerUserId ?? null,
+    createdByUserId: r.createdByUserId ?? null,
+    pinnedAt: r.pinnedAt ?? null,
+    watching: r.watching ?? false,
+    lastMentionEventId: r.lastMentionEventId ?? null,
     recurrenceRule: r.recurrenceRule ?? null,
     dtstart: r.dtstart ?? null,
     nextRunAt: r.nextRunAt ?? null,

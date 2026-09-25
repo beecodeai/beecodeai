@@ -112,6 +112,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   closedHasMore: false,
   closedTotal: 0,
   closedQueryRepoIds: null,
+  closedQueryFilter: null,
   eventLogs: {},
   pullRequestStates: {},
   lastReadEventId: {},
@@ -143,7 +144,11 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       const readWatermarkByTask = new Map<number, number>()
       let openCursor: string | undefined
       do {
-        const page = await client.task.listPage({ status: 'open', cursor: openCursor })
+        const page = await client.task.listPage({
+          status: 'open',
+          cursor: openCursor,
+          ...(options?.filter ? { filter: options.filter } : {}),
+        })
         incoming.push(...page.items.map(fromApi))
         openIds.push(...page.items.map((task) => task.id))
         for (const task of page.items)
@@ -155,6 +160,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       const closedPage = await client.task.listPage({
         status: 'closed',
         ...(normalizedRepoIds ? { repoIds: normalizedRepoIds } : {}),
+        ...(options?.filter ? { filter: options.filter } : {}),
       })
       incoming.push(...closedPage.items.map(fromApi))
       for (const task of closedPage.items)
@@ -181,6 +187,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           closedHasMore: closedPage.hasMore,
           closedTotal: closedPage.total,
           closedQueryRepoIds: normalizedRepoIds,
+          closedQueryFilter: options?.filter ?? null,
           loading: false,
         }
       })
@@ -210,9 +217,11 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     const cursor = get().closedPageCursor
     if (!client || !cursor || !get().closedHasMore) return
     const repoIds = get().closedQueryRepoIds
+    const filter = get().closedQueryFilter
     const page = await client.task.listPage({
       status: 'closed',
       ...(repoIds ? { repoIds } : {}),
+      ...(filter ? { filter } : {}),
       cursor,
     })
     set((state) => {
@@ -470,6 +479,26 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     if (!client) throw new Error('未连接 Server')
     const res = await executeCentralMutation({
       mutate: () => client.task.setPinned({ id, pinned }),
+      reconcile: () => get().loadTask(id),
+    })
+    set((state) => mergeTaskState(state, fromApi(res)))
+  },
+
+  setWatching: async (id, watching) => {
+    const client = getClient()
+    if (!client) throw new Error('未连接 Server')
+    const res = await executeCentralMutation({
+      mutate: () => client.task.setWatching({ id, watching }),
+      reconcile: () => get().loadTask(id),
+    })
+    set((state) => mergeTaskState(state, fromApi(res)))
+  },
+
+  setOwner: async (id, userId) => {
+    const client = getClient()
+    if (!client) throw new Error('未连接 Server')
+    const res = await executeCentralMutation({
+      mutate: () => client.task.setOwner({ id, userId }),
       reconcile: () => get().loadTask(id),
     })
     set((state) => mergeTaskState(state, fromApi(res)))

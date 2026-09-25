@@ -39,6 +39,7 @@ vi.mock('@/services/repo-store.js', () => ({
 }))
 vi.mock('@/services/collection-store.js', () => ({
   DEFAULT_COLLECTION_ID: 1,
+  MINE_COLLECTION_ID: -2,
   useCollectionStore: {
     getState: () => ({
       collections: [{ id: 1, repoIds: [] }],

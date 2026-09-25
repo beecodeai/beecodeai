@@ -114,14 +114,14 @@ export function TaskDetailHeader({
 
           <button
             type="button"
-            aria-label={task.isPinned ? '取消置顶' : '置顶任务'}
+            aria-label={task.pinnedAt != null ? '取消置顶' : '置顶任务'}
             disabled={pinning}
             onClick={onTogglePinned}
             className="w-12 h-8 flex items-center justify-end pr-1 hover:bg-slate-100 active:scale-95 transition-all shrink-0 disabled:opacity-50"
           >
             <Pin
               size={19}
-              className={task.isPinned ? 'text-primary fill-current' : 'text-slate-500'}
+              className={task.pinnedAt != null ? 'text-primary fill-current' : 'text-slate-500'}
             />
           </button>
         </div>
