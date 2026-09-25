@@ -704,6 +704,16 @@ write_compose() {
 
 compose() { docker compose -f "$COMPOSE_FILE" "$@"; }
 
+# 一次性回填存量任务的创建人/负责人/关注/置顶（任务 43648）。
+# 幂等：已回填过再跑为 0 变更。运行在 Server 容器内（dist/ 入口），先 dry-run 再 apply。
+run_task_collaboration_backfill() {
+  log "Backfilling task collaboration fields (createdBy/owner/watching/pinned)"
+  compose exec -T server node dist/backfill-task-collaboration.js ||
+    fail "task collaboration backfill dry-run failed"
+  compose exec -T server node dist/backfill-task-collaboration.js --apply ||
+    fail "task collaboration backfill apply failed"
+}
+
 wait_for_health() {
   local timeout="$1" deadline status
   deadline=$(($(date +%s) + timeout))
@@ -902,6 +912,7 @@ do_install() {
   compose up -d || fail "docker compose up failed"
   wait_for_health 240 || fail "Server did not become healthy"
   finalize_attachment_migration
+  run_task_collaboration_backfill
   print_summary 1
 }
 
@@ -931,6 +942,7 @@ do_upgrade() {
   compose up -d || fail "docker compose up failed"
   wait_for_health 240 || fail "Server did not become healthy after upgrade"
   finalize_attachment_migration
+  run_task_collaboration_backfill
   log "Upgraded to $SERVER_BUILD_ID"
   if [[ "$port_changed" == "1" ]]; then
     log "Server now listens on port $PORT"

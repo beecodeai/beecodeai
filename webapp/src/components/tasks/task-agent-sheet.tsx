@@ -1,5 +1,5 @@
 import { ClipboardCheck, Hammer, Pause, Play, Search } from 'lucide-react'
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer.js'
 import type { TaskConfig, TaskRole } from '@/lib/schemas/task-events.js'
 import type { HumanUser } from '@/lib/sdk/modules/auth'
@@ -120,12 +120,10 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
   const providers = useProviderStore((state) => state.providers)
   const [tab, setTab] = useState<'agent' | 'human'>('agent')
   const [query, setQuery] = useState('')
-  const searchRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (open) {
       setTab('agent')
       setQuery('')
-      requestAnimationFrame(() => searchRef.current?.focus())
     }
   }, [open])
   const members = useMemo(() => new Set([...task.agentIds, ...task.pausedAgentIds]), [task])
@@ -174,23 +172,35 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
           <DrawerTitle className="text-center">@ 团队成员</DrawerTitle>
         </DrawerHeader>
         <div className="px-4 pb-2">
-          <div className="flex items-center gap-2">
+          <div
+            role="tablist"
+            aria-label="@ 成员类型"
+            className="flex items-center gap-1 rounded-xl bg-slate-100 p-1"
+          >
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === 'agent'}
               onClick={() => setTab('agent')}
               className={cn(
-                'flex-1 rounded-lg py-1.5 text-[14px] font-medium',
-                tab === 'agent' ? 'bg-primary/10 text-primary' : 'text-slate-500',
+                'flex-1 rounded-lg py-1.5 text-[14px] font-medium transition-colors',
+                tab === 'agent'
+                  ? 'bg-white text-foreground shadow-sm'
+                  : 'text-slate-500 hover:text-foreground',
               )}
             >
               智能体
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === 'human'}
               onClick={() => setTab('human')}
               className={cn(
-                'flex-1 rounded-lg py-1.5 text-[14px] font-medium',
-                tab === 'human' ? 'bg-primary/10 text-primary' : 'text-slate-500',
+                'flex-1 rounded-lg py-1.5 text-[14px] font-medium transition-colors',
+                tab === 'human'
+                  ? 'bg-white text-foreground shadow-sm'
+                  : 'text-slate-500 hover:text-foreground',
               )}
             >
               人类
@@ -205,7 +215,6 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              ref={searchRef}
               placeholder={tab === 'agent' ? '搜索智能体' : '搜索成员'}
               className="w-full rounded-lg bg-slate-100 py-2 pl-8 pr-3 text-[15px] outline-none"
             />
