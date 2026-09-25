@@ -1,5 +1,5 @@
 import { ClipboardCheck, Hammer, Pause, Play, Search } from 'lucide-react'
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer.js'
 import type { TaskConfig, TaskRole } from '@/lib/schemas/task-events.js'
 import type { HumanUser } from '@/lib/sdk/modules/auth'
@@ -120,7 +120,6 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
   const providers = useProviderStore((state) => state.providers)
   const [tab, setTab] = useState<'agent' | 'human'>('agent')
   const [query, setQuery] = useState('')
-  const searchRef = useRef<HTMLInputElement>(null)
   useEffect(() => {
     if (open) {
       setTab('agent')
@@ -216,7 +215,6 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              ref={searchRef}
               placeholder={tab === 'agent' ? '搜索智能体' : '搜索成员'}
               className="w-full rounded-lg bg-slate-100 py-2 pl-8 pr-3 text-[15px] outline-none"
             />
