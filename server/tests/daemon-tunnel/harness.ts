@@ -60,6 +60,8 @@ export interface DaemonSeamHarness {
   readonly daemonPid: number | undefined
   waitForReachable(timeoutMs?: number): Promise<void>
   waitForDaemonLine(prefix: string, timeoutMs?: number): Promise<string>
+  /** 等待当前 fixture daemon 进程退出（例如注册被拒后 fixture 自行退出）。 */
+  waitForDaemonExit(timeoutMs?: number): Promise<void>
   /** 用新的 instanceId 重启 fixture daemon，模拟 Daemon 实例切换。 */
   restartDaemon(instanceId: string): Promise<void>
   stop(): Promise<void>
@@ -171,6 +173,23 @@ export async function startDaemonSeamHarness(
     throw new Error(`timeout waiting for ${prefix}; saw: ${daemonLines.join(' | ')}`)
   }
 
+  const waitForDaemonExit = async (timeoutMs = 15000): Promise<void> => {
+    const target = child
+    if (!target || target.exitCode !== null) return
+    await new Promise<void>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout>
+      const onExit = (): void => {
+        clearTimeout(timer)
+        resolve()
+      }
+      timer = setTimeout(() => {
+        target.removeListener('exit', onExit)
+        reject(new Error(`timeout waiting for daemon exit; daemon: ${daemonLines.join(' | ')}`))
+      }, timeoutMs)
+      target.once('exit', onExit)
+    })
+  }
+
   const waitForReachable = async (timeoutMs = 15000): Promise<void> => {
     const deadline = Date.now() + timeoutMs
     while (Date.now() < deadline) {
@@ -181,15 +200,19 @@ export async function startDaemonSeamHarness(
   }
 
   const stopChild = async (): Promise<void> => {
-    if (!child || child.exitCode !== null) return
-    child.kill('SIGTERM')
+    const target = child
+    if (!target || target.exitCode !== null) return
+    target.kill('SIGTERM')
     await new Promise<void>((resolve) => {
-      if (!child || child.exitCode !== null) return resolve()
-      child.once('exit', () => resolve())
-      setTimeout(() => {
-        if (child && child.exitCode === null) child.kill('SIGKILL')
+      if (target.exitCode !== null) return resolve()
+      const fallback = setTimeout(() => {
+        if (target.exitCode === null) target.kill('SIGKILL')
         resolve()
       }, 2000)
+      target.once('exit', () => {
+        clearTimeout(fallback)
+        resolve()
+      })
     })
   }
 
@@ -216,6 +239,7 @@ export async function startDaemonSeamHarness(
     daemonPid: child?.pid,
     waitForReachable,
     waitForDaemonLine,
+    waitForDaemonExit,
     restartDaemon,
     async stop() {
       await registry.close().catch(() => {})
