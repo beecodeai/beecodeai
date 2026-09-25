@@ -52,7 +52,7 @@ const operations: Array<[string, ReturnType<typeof vi.fn>, SnapshotLoad]> = [
     'Tasks',
     mocks.listTaskPage,
     ((options?: SnapshotOptions) =>
-      useTaskStore.getState().refreshTaskLists(undefined, options)) as SnapshotLoad,
+      useTaskStore.getState().refreshTaskLists(options)) as SnapshotLoad,
   ],
   [
     'Sessions',

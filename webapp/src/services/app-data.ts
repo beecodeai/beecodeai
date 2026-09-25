@@ -1,9 +1,5 @@
 import { useAgentStore } from '@/services/agent-store.js'
-import {
-  DEFAULT_COLLECTION_ID,
-  MINE_COLLECTION_ID,
-  useCollectionStore,
-} from '@/services/collection-store.js'
+import { useCollectionStore } from '@/services/collection-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
 import { useModelPerformanceStore } from '@/services/model-performance-store.js'
 import { useProviderStore } from '@/services/provider-store.js'
@@ -52,26 +48,17 @@ async function refresh(generation: number): Promise<void> {
     useUserStore.getState().fetchUsers(options),
   ])
   if (!options.shouldCommit()) return
-  const collectionState = useCollectionStore.getState()
-  const activeCollection = collectionState.collections.find(
-    (collection) => collection.id === collectionState.activeCollectionId,
-  )
-  const repoIds =
-    activeCollection && activeCollection.id !== DEFAULT_COLLECTION_ID
-      ? activeCollection.repoIds
-      : undefined
-  const filter = activeCollection?.id === MINE_COLLECTION_ID ? ('mine' as const) : undefined
-  await useTaskStore.getState().refreshTaskLists(repoIds, filter ? { ...options, filter } : options)
+  // 首屏/重连只拉「全部可见 open」；closed 展开时按需拉。
+  await useTaskStore.getState().refreshTaskLists(options)
   if (!options.shouldCommit()) return
   await useSessionStore
     .getState()
     .fetchLatestSessionSummaries(useTaskStore.getState().openTaskIds, options)
   if (!options.shouldCommit()) return
-  await settleAll(
-    Object.keys(useTaskStore.getState().eventLogs).map((taskId) =>
-      useTaskStore.getState().loadTask(Number(taskId), options),
-    ),
-  )
+  // 重连时只对「当前打开的任务详情」补拉一次 Task Event（该任务在断网期间可能产生新评论），
+  // 不恢复对全部已打开任务的逐条重拉。
+  const openDetailTaskId = useTaskStore.getState().openDetailTaskId
+  if (openDetailTaskId !== null) await useTaskStore.getState().loadTask(openDetailTaskId, options)
 }
 
 export function refreshAppData(): Promise<void> {

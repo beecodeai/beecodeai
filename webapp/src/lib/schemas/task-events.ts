@@ -92,7 +92,8 @@ export interface TaskConfig {
   id: number
   repoId: number
   title: string
-  description: string
+  /** 仅 task/get（及 create/update 等详情返回）携带；task/list 列表投影不返回。 */
+  description?: string
   status: 'open' | 'closed'
   agentIds: number[]
   pausedAgentIds: number[]

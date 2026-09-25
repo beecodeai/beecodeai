@@ -2,7 +2,14 @@ import { and, count, desc, eq, exists, gt, inArray, lt, lte, ne, or, sql } from 
 import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
 import { parseAttachmentRef } from './attachment-ref.js'
-import { IdSchema, objectNotFound, parse, type Register, taskRow } from './business-shared.js'
+import {
+  IdSchema,
+  objectNotFound,
+  parse,
+  type Register,
+  taskListRow,
+  taskRow,
+} from './business-shared.js'
 import { recordTaskChange } from './committed-changes.js'
 import {
   attachments,
@@ -317,6 +324,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
         status: z.enum(['open', 'closed']).optional(),
         isRecurring: z.boolean().optional(),
         // 我的任务 = 我创建 ∪ 我负责 ∪ 我关注（Human 语义）。
+        // webapp 的 open 列表改用客户端筛选；closed 是懒加载分页，仍用它保证 mine 语义。
         filter: z.literal('mine').optional(),
         limit: z.number().int().min(1).max(MAX_PAGE_SIZE).optional(),
         cursor: z.string().min(1).optional(),
@@ -380,7 +388,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
     )
     return {
       items: rows.map((row) => ({
-        ...taskRow(row),
+        ...taskListRow(row),
         ...userStateFields(stateByTask.get(Number(row.id))),
       })),
     }
@@ -422,7 +430,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
   )
   return {
     items: pageRows.map((row) => ({
-      ...taskRow(row),
+      ...taskListRow(row),
       ...userStateFields(stateByTask.get(Number(row.id))),
     })),
     nextCursor:

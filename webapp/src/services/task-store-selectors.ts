@@ -6,7 +6,11 @@
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
 import { getClient } from '@/services/agent-client.js'
 import type { CollectionConfig } from '@/services/collection-store.js'
-import { DEFAULT_COLLECTION_ID, useCollectionStore } from '@/services/collection-store.js'
+import {
+  DEFAULT_COLLECTION_ID,
+  MINE_COLLECTION_ID,
+  useCollectionStore,
+} from '@/services/collection-store.js'
 import type { GroupedTasks, TaskState } from '@/services/task-store-types.js'
 import { mergeReadWatermark } from '@/services/task-store-types.js'
 
@@ -62,6 +66,7 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
       collectionId?: number,
       tasksOverride?: Record<string, TaskConfig>,
       collections?: CollectionConfig[],
+      mineUserId?: number,
     ): GroupedTasks => {
       const state = get()
       const tasks = tasksOverride ?? state.taskById
@@ -79,8 +84,18 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
         all = Object.values(tasks)
       }
 
-      // 按清单过滤：默认清单（DEFAULT_COLLECTION_ID）不过滤，其他按 repoIds 过滤
-      if (collectionId && collectionId !== DEFAULT_COLLECTION_ID) {
+      // 「我的任务」= 我创建 ∪ 我负责 ∪ 我关注；纯客户端筛选，且不含置顶口径。
+      // 未取得当前用户时视为空集，避免把全部任务误当成「我的」。
+      if (collectionId === MINE_COLLECTION_ID) {
+        all = all.filter(
+          (task) =>
+            mineUserId !== undefined &&
+            (task.createdByUserId === mineUserId ||
+              task.ownerUserId === mineUserId ||
+              task.watching === true),
+        )
+      } else if (collectionId && collectionId !== DEFAULT_COLLECTION_ID) {
+        // 自定义清单按 repoIds 过滤；默认清单不过滤。
         const list = collections ?? useCollectionStore.getState().collections
         const collection = list.find((c) => c.id === collectionId)
         if (collection && collection.repoIds.length > 0) {

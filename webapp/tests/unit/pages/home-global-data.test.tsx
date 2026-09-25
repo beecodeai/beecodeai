@@ -487,6 +487,8 @@ describe('Home pages consume App-owned global data', () => {
           isPinned: false,
           agentIds: [],
           pausedAgentIds: [],
+          // 当前用户 id=1；「我的任务」视图按创建的/负责的/关注的客户端筛选。
+          createdByUserId: 1,
           createdAt: 1,
           updatedAt: 1,
           lastEventId: 0,
