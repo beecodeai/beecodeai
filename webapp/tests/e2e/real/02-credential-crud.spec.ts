@@ -59,17 +59,31 @@ test('Credential two-scope management reads back from the real Server', async ({
   await page.getByText(createdName, { exact: true }).click()
   await expect(page).toHaveURL(new RegExp('/credentials/' + id + '/detail$'))
   await page.getByPlaceholder('例如 阿里云 OSS').fill(updatedName)
-  const updateResponse = await expectMutation(page, 'credential/update', async () => {
+  // 未保存离开守卫：点返回弹确认，取消后留在页内
+  await page.getByRole('button', { name: '返回' }).click()
+  const leaveDialog = page.getByRole('dialog')
+  await expect(leaveDialog.getByText('有未保存的改动，确定离开吗？')).toBeVisible()
+  await leaveDialog.getByRole('button', { name: '取消', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp('/credentials/' + id + '/detail$'))
+  // 一次 credential/save 提交内容
+  const saveResponse = await expectMutation(page, 'credential/save', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
   })
-  expect(updateResponse.request().postDataJSON()).toEqual({
+  expect(saveResponse.request().postDataJSON()).toEqual({
     id,
     name: updatedName,
     description: '',
     instructions: '',
     envText: '',
     files: [],
+    expectedUpdatedAt: expect.any(Number),
   })
+  // 保存成功后的界面状态：无错误 / 无 TypeError、保存禁用（dirty 清除）、刷新后值一致
+  await expect(page.getByText('该凭证已被其他终端修改')).toHaveCount(0)
+  await expect(page.getByText(/Cannot read properties/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
+  await page.reload()
+  await expect(page.getByPlaceholder('例如 阿里云 OSS')).toHaveValue(updatedName)
 
   // 删除：回到全局凭证列表
   await page.goto('/credentials/' + id + '/detail')
@@ -106,7 +120,7 @@ test('Credential two-scope management reads back from the real Server', async ({
           credentialId: id,
           repoId: repo.id,
           create: { url: createResponse.url(), httpStatus: createResponse.status() },
-          update: { url: updateResponse.url(), httpStatus: updateResponse.status() },
+          save: { url: saveResponse.url(), httpStatus: saveResponse.status() },
           delete: { url: deleteResponse.url(), httpStatus: deleteResponse.status() },
         },
         null,

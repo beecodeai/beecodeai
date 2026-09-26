@@ -145,23 +145,38 @@ describe('Credential 两态与库级共享（v50）', () => {
     expect(same.autoMaterialize).toBe(true)
   })
 
-  it('changeOwner：个人→库保留 id；库→库源库保留为共享行且 auto 保留', async () => {
+  it('save：个人→库保留 id；库→库省略共享时源库保留为共享行且 auto 保留', async () => {
     const repoA = await createRepo('repo-change-a')
     const repoB = await createRepo('repo-change-b')
     const personal = await rpc('credential/create', { name: 'To team', envText: 'K=V' })
-    const moved = await rpc('credential/changeOwner', { id: personal.id, repoId: repoA.id })
+    const d0 = await rpc('credential/get', { id: personal.id })
+    const moved = await rpc('credential/save', {
+      id: personal.id,
+      ownerRepoId: repoA.id,
+      accessRepoIds: [],
+      expectedUpdatedAt: d0.updatedAt,
+    })
     expect(moved).toMatchObject({ id: personal.id, scope: 'repo', ownerRepoId: repoA.id })
     expect((await rpc('credential/get', { id: personal.id })).envText).toBe('K=V')
 
-    // repoA 负责 + 共享给 repoB，且 repoA auto 打开
-    await rpc('credential/updateAccess', { id: personal.id, addRepoIds: [repoB.id] })
+    const d1 = await rpc('credential/get', { id: personal.id })
+    await rpc('credential/save', {
+      id: personal.id,
+      accessRepoIds: [repoA.id, repoB.id],
+      expectedUpdatedAt: d1.updatedAt,
+    })
     await rpc('repo/setCredentialAutoMaterialize', {
       repoId: repoA.id,
       credentialId: personal.id,
       enabled: true,
     })
-    // 库→库：repoA 降级为共享行，auto 保留；repoB 升为负责行
-    const moved2 = await rpc('credential/changeOwner', { id: personal.id, repoId: repoB.id })
+    // 库→库：省略 accessRepoIds → 沿用现有使用关系（repoA 降级为共享、auto 保留；repoB 升为负责）
+    const d2 = await rpc('credential/get', { id: personal.id })
+    const moved2 = await rpc('credential/save', {
+      id: personal.id,
+      ownerRepoId: repoB.id,
+      expectedUpdatedAt: d2.updatedAt,
+    })
     expect(moved2).toMatchObject({ ownerRepoId: repoB.id })
     const access = (await rpc('credential/get', { id: personal.id })).access as Array<
       Record<string, unknown>
@@ -171,29 +186,102 @@ describe('Credential 两态与库级共享（v50）', () => {
     expect(byRepo.get(repoB.id)).toMatchObject({ isResponsible: true, autoMaterialize: false })
   })
 
-  it('updateAccess：共享增删、负责行不可移除；self-exit 走 repo/removeCredentialShare', async () => {
+  it('save：共享按最终集合对齐；负责行不可移除', async () => {
     const repoA = await createRepo('repo-share-a')
     const repoB = await createRepo('repo-share-b')
     const credential = await rpc('credential/create', { name: 'Shared', repoId: repoA.id })
-    await rpc('credential/updateAccess', { id: credential.id, addRepoIds: [repoB.id] })
+    let d = await rpc('credential/get', { id: credential.id })
+    await rpc('credential/save', {
+      id: credential.id,
+      accessRepoIds: [repoA.id, repoB.id],
+      expectedUpdatedAt: d.updatedAt,
+    })
     expect((await rpc('repo/get', { id: repoB.id })).credentialIds).toEqual([])
-    // 负责行不可移除：removeRepoIds 里含 repoA 被忽略
-    await rpc('credential/updateAccess', { id: credential.id, removeRepoIds: [repoA.id] })
-    let access = (await rpc('credential/get', { id: credential.id })).access as Array<
+    // 最终集合不含 repoB → 移除共享；负责行始终保留
+    d = await rpc('credential/get', { id: credential.id })
+    await rpc('credential/save', {
+      id: credential.id,
+      accessRepoIds: [repoA.id],
+      expectedUpdatedAt: d.updatedAt,
+    })
+    const access = (await rpc('credential/get', { id: credential.id })).access as Array<
       Record<string, unknown>
     >
-    expect(access.some((row) => row.repoId === repoA.id)).toBe(true)
-    // 负责行不能被 self-exit
+    expect(access.map((row) => row.repoId)).toEqual([repoA.id])
     const selfExit = await failure(
       rpc('repo/removeCredentialShare', { repoId: repoA.id, credentialId: credential.id }),
     )
     expect(selfExit?.code).toBe('InvalidParams')
-    // 共享库 self-exit
-    await rpc('repo/removeCredentialShare', { repoId: repoB.id, credentialId: credential.id })
-    access = (await rpc('credential/get', { id: credential.id })).access as Array<
-      Record<string, unknown>
-    >
-    expect(access.map((row) => row.repoId)).toEqual([repoA.id])
+  })
+
+  it('save 是 patch：只改单字段不影响其他字段；expectedUpdatedAt 冲突返回 ObjectModified', async () => {
+    const repo = await createRepo('repo-patch')
+    const credential = await rpc('credential/create', {
+      name: 'Patch',
+      repoId: repo.id,
+      description: 'keep',
+      envText: 'K=V',
+    })
+    const d0 = await rpc('credential/get', { id: credential.id })
+    const renamed = await rpc('credential/save', {
+      id: credential.id,
+      name: 'Renamed',
+      expectedUpdatedAt: d0.updatedAt,
+    })
+    expect(renamed).toMatchObject({ name: 'Renamed', description: 'keep' })
+    // save 返回完整 detail（含 envText / files / access），与 credential/get 一致
+    expect(renamed.envText).toBe('K=V')
+    expect(Array.isArray(renamed.access)).toBe(true)
+    expect((renamed.access as unknown[]).length).toBe(1)
+    expect((await rpc('credential/get', { id: credential.id })).envText).toBe('K=V')
+
+    // 用过期 expectedUpdatedAt 再保存 → ObjectModified，且不落库
+    const stale = await failure(
+      rpc('credential/save', {
+        id: credential.id,
+        description: 'stale',
+        expectedUpdatedAt: d0.updatedAt,
+      }),
+    )
+    expect(stale?.code).toBe('ObjectModified')
+    expect((await rpc('credential/get', { id: credential.id })).description).toBe('keep')
+  })
+
+  it('save 真并发：同 expectedUpdatedAt 两个请求只有一个成功，另一个 ObjectModified', async () => {
+    const repo = await createRepo('repo-concurrent')
+    const credential = await rpc('credential/create', {
+      name: 'Concurrent',
+      repoId: repo.id,
+      description: 'a',
+    })
+    const before = await rpc('credential/get', { id: credential.id })
+    const results = await Promise.allSettled([
+      rpc('credential/save', {
+        id: credential.id,
+        description: 'one',
+        expectedUpdatedAt: before.updatedAt,
+      }),
+      rpc('credential/save', {
+        id: credential.id,
+        description: 'two',
+        expectedUpdatedAt: before.updatedAt,
+      }),
+    ])
+    const ok = results.filter((result) => result.status === 'fulfilled')
+    const rejected = results.filter(
+      (result): result is PromiseRejectedResult => result.status === 'rejected',
+    )
+    expect(ok).toHaveLength(1)
+    expect(rejected).toHaveLength(1)
+    expect((rejected[0].reason as { code?: string }).code).toBe('ObjectModified')
+    // 用新 updatedAt 重试成功
+    const after = await rpc('credential/get', { id: credential.id })
+    const retried = await rpc('credential/save', {
+      id: credential.id,
+      description: 'retry',
+      expectedUpdatedAt: after.updatedAt,
+    })
+    expect(retried.description).toBe('retry')
   })
 
   it('delete 清理 credentialRepos；删库后凭证冻结：不可管理/不可自动带上', async () => {
@@ -205,7 +293,12 @@ describe('Credential 两态与库级共享（v50）', () => {
     const repoA = await createRepo('repo-freeze-a')
     const repoB = await createRepo('repo-freeze-b')
     const frozenCred = await rpc('credential/create', { name: 'Frozen', repoId: repoA.id })
-    await rpc('credential/updateAccess', { id: frozenCred.id, addRepoIds: [repoB.id] })
+    const fd = await rpc('credential/get', { id: frozenCred.id })
+    await rpc('credential/save', {
+      id: frozenCred.id,
+      accessRepoIds: [repoA.id, repoB.id],
+      expectedUpdatedAt: fd.updatedAt,
+    })
     await rpc('repo/setCredentialAutoMaterialize', {
       repoId: repoB.id,
       credentialId: frozenCred.id,
@@ -222,14 +315,14 @@ describe('Credential 两态与库级共享（v50）', () => {
       (await failure(rpc('credential/update', { id: frozenCred.id, description: 'nope' })))?.code,
     ).toBe('PermissionDenied')
     expect(
-      (await failure(rpc('credential/updateAccess', { id: frozenCred.id, addRepoIds: [repoB.id] })))
+      (await failure(rpc('credential/save', { id: frozenCred.id, accessRepoIds: [repoB.id] })))
         ?.code,
     ).toBe('PermissionDenied')
     expect((await failure(rpc('credential/delete', { id: frozenCred.id })))?.code).toBe(
       'PermissionDenied',
     )
     expect(
-      (await failure(rpc('credential/changeOwner', { id: frozenCred.id, repoId: repoB.id })))?.code,
+      (await failure(rpc('credential/save', { id: frozenCred.id, ownerRepoId: repoB.id })))?.code,
     ).toBe('PermissionDenied')
     expect(
       (

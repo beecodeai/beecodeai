@@ -232,9 +232,15 @@ export function registerCredentialCommands(program: Command, services: CliComman
     .requiredOption('--repo-id <id>', '目标代码库 ID', parsePositiveId)
     .action(
       withErrorHandling(async (opts: { id: number; repoId: number }) => {
-        const result = await serverApiCall('credential/changeOwner', {
+        const detail = (await serverApiCall('credential/get', { id: opts.id })) as {
+          access?: Array<{ repoId: number }>
+          updatedAt: number
+        }
+        const result = await serverApiCall('credential/save', {
           id: opts.id,
-          repoId: opts.repoId,
+          ownerRepoId: opts.repoId,
+          accessRepoIds: (detail.access ?? []).map((row) => row.repoId),
+          expectedUpdatedAt: detail.updatedAt,
         })
         output(result, (data) => projectCredentialDetail(data, CREDENTIAL_SUMMARY_FIELDS))
       }),
@@ -249,12 +255,24 @@ export function registerCredentialCommands(program: Command, services: CliComman
     .action(
       withErrorHandling(
         async (opts: { id: number; addRepoId?: string[]; removeRepoId?: string[] }) => {
-          const params: Record<string, unknown> = { id: opts.id }
-          if (opts.addRepoId && opts.addRepoId.length > 0)
-            params.addRepoIds = opts.addRepoId.map((value) => parsePositiveId(value))
-          if (opts.removeRepoId && opts.removeRepoId.length > 0)
-            params.removeRepoIds = opts.removeRepoId.map((value) => parsePositiveId(value))
-          const result = await serverApiCall('credential/updateAccess', params)
+          const detail = (await serverApiCall('credential/get', { id: opts.id })) as {
+            scope?: string
+            access?: Array<{ repoId: number; isResponsible: boolean }>
+            updatedAt: number
+          }
+          if (detail.scope === 'personal') throw new Error('个人凭证没有共享')
+          const final = new Set((detail.access ?? []).map((row) => row.repoId))
+          for (const value of opts.addRepoId ?? []) final.add(parsePositiveId(value))
+          for (const value of opts.removeRepoId ?? []) {
+            const repoId = parsePositiveId(value)
+            const row = (detail.access ?? []).find((item) => item.repoId === repoId)
+            if (!row?.isResponsible) final.delete(repoId)
+          }
+          const result = await serverApiCall('credential/save', {
+            id: opts.id,
+            accessRepoIds: [...final],
+            expectedUpdatedAt: detail.updatedAt,
+          })
           output(result, (data) => data as Record<string, unknown>)
         },
       ),

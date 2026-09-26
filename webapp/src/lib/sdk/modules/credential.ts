@@ -82,22 +82,28 @@ export interface UpdateCredentialParams {
   description?: string
   instructions?: string
   envText?: string
-  /** 仅允许与当前归属相同；变更请用 changeOwner */
+  /** 仅允许与当前归属相同；变更请用 save */
   repoId?: number | null
   autoMaterialize?: boolean
   /** undefined=文件不变，[]=清空，非空=完整文件快照 */
   files?: CredentialFileWrite[]
 }
 
-export interface ChangeCredentialOwnerParams {
+/** 编辑页「保存」：patch 语义，只有 id 必填，省略=不改。 */
+export interface SaveCredentialParams {
   id: number
-  repoId: number
-}
-
-export interface UpdateCredentialAccessParams {
-  id: number
-  addRepoIds?: number[]
-  removeRepoIds?: number[]
+  name?: string
+  description?: string
+  instructions?: string
+  envText?: string
+  /** undefined=文件不变，[]=清空，非空=完整文件快照 */
+  files?: CredentialFileWrite[]
+  /** 省略=不改归属；null=个人；number=库内负责库 */
+  ownerRepoId?: number | null
+  /** 省略=不改共享；提供=最终共享集合（不含负责库） */
+  accessRepoIds?: number[]
+  /** 省略=不做乐观校验；提供则冲突返回 ObjectModified(409) */
+  expectedUpdatedAt?: number
 }
 
 export class CredentialModule {
@@ -125,14 +131,8 @@ export class CredentialModule {
     return this.#http.post('credential/update', { ...params })
   }
 
-  changeOwner(params: ChangeCredentialOwnerParams): Promise<CredentialSummary> {
-    return this.#http.post('credential/changeOwner', { ...params })
-  }
-
-  updateAccess(
-    params: UpdateCredentialAccessParams,
-  ): Promise<{ id: number; access: CredentialAccessRow[] }> {
-    return this.#http.post('credential/updateAccess', { ...params })
+  save(params: SaveCredentialParams): Promise<CredentialDetail> {
+    return this.#http.post('credential/save', { ...params })
   }
 
   delete(params: { id: number }): Promise<{ deleted: true }> {

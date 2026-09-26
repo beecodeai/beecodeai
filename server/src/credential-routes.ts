@@ -520,32 +520,9 @@ const credentialList: RpcHandler = async (ctx, raw) => {
   return { items: await summariesFor(orm, actor, rows) }
 }
 
-const credentialGet: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema }), raw)
-  const orm = sql(ctx)
-  const actor = await requireActor(ctx)
-  const row = await activeCredential(orm, p.id)
-  const scope = scopeOf(row)
-  let allowed = actor.isSuperAdmin
-  if (!allowed) {
-    if (scope === 'personal') {
-      allowed = Number(row.ownerUserId) === actor.userId
-    } else {
-      const accessRows = await orm
-        .select({ repoId: credentialRepos.repoId })
-        .from(credentialRepos)
-        .where(eq(credentialRepos.credentialId, p.id))
-      for (const access of accessRows) {
-        if (await canReadRepo(orm, actor, Number(access.repoId))) {
-          allowed = true
-          break
-        }
-      }
-    }
-  }
-  if (!allowed) throw new RpcError('PermissionDenied', '你没有访问该凭证的权限')
-  const frozen = await frozenState(orm, row)
-  if (frozen && !actor.isSuperAdmin) throw new RpcError('PermissionDenied', '该凭证已冻结')
+/** credential/get 与 credential/save 共用的完整 detail（含 envText、files 正文、access）。 */
+async function detailResponse(orm: ServerOrm, actor: RepoReadActor, row: CredentialRow) {
+  const id = Number(row.id)
   const canManage = await canManageCredential(orm, actor, row)
   const files = await orm
     .select({
@@ -558,10 +535,9 @@ const credentialGet: RpcHandler = async (ctx, raw) => {
       updatedAt: credentialFiles.updatedAt,
     })
     .from(credentialFiles)
-    .where(eq(credentialFiles.credentialId, p.id))
+    .where(eq(credentialFiles.credentialId, id))
     .orderBy(asc(credentialFiles.name))
   const maps = await ownerMaps(orm, actor, [row])
-  const ownerUserId = row.ownerUserId === null ? null : Number(row.ownerUserId)
   const ownerRepoId = row.repoId === null ? null : Number(row.repoId)
   const autoRows =
     ownerRepoId === null
@@ -569,9 +545,7 @@ const credentialGet: RpcHandler = async (ctx, raw) => {
       : await orm
           .select({ autoMaterialize: credentialRepos.autoMaterialize })
           .from(credentialRepos)
-          .where(
-            and(eq(credentialRepos.credentialId, p.id), eq(credentialRepos.repoId, ownerRepoId)),
-          )
+          .where(and(eq(credentialRepos.credentialId, id), eq(credentialRepos.repoId, ownerRepoId)))
           .limit(1)
   return {
     ...credentialSummary(
@@ -599,8 +573,37 @@ const credentialGet: RpcHandler = async (ctx, raw) => {
       updatedAt: Number(file.updatedAt),
     })),
     canManage,
-    access: ownerRepoId === null ? [] : await accessList(orm, p.id, ownerRepoId),
+    access: ownerRepoId === null ? [] : await accessList(orm, id, ownerRepoId),
   }
+}
+
+const credentialGet: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema }), raw)
+  const orm = sql(ctx)
+  const actor = await requireActor(ctx)
+  const row = await activeCredential(orm, p.id)
+  const scope = scopeOf(row)
+  let allowed = actor.isSuperAdmin
+  if (!allowed) {
+    if (scope === 'personal') {
+      allowed = Number(row.ownerUserId) === actor.userId
+    } else {
+      const accessRows = await orm
+        .select({ repoId: credentialRepos.repoId })
+        .from(credentialRepos)
+        .where(eq(credentialRepos.credentialId, p.id))
+      for (const access of accessRows) {
+        if (await canReadRepo(orm, actor, Number(access.repoId))) {
+          allowed = true
+          break
+        }
+      }
+    }
+  }
+  if (!allowed) throw new RpcError('PermissionDenied', '你没有访问该凭证的权限')
+  const frozen = await frozenState(orm, row)
+  if (frozen && !actor.isSuperAdmin) throw new RpcError('PermissionDenied', '该凭证已冻结')
+  return detailResponse(orm, actor, row)
 }
 
 const credentialUpdate: RpcHandler = async (ctx, raw) => {
@@ -634,7 +637,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
     p.repoId !== undefined &&
     p.repoId !== (current.repoId === null ? null : Number(current.repoId))
   )
-    throw new RpcError('ImmutableField', '凭证归属不可修改；请使用更换归属')
+    throw new RpcError('ImmutableField', '凭证归属不可修改；请使用 credential/save')
   if (p.autoMaterialize !== undefined) {
     const responsibleRepoId = current.repoId === null ? null : Number(current.repoId)
     const [responsible] =
@@ -704,50 +707,141 @@ const credentialDelete: RpcHandler = async (ctx, raw) => {
   return { deleted: true }
 }
 
-const credentialChangeOwner: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema, repoId: IdSchema }), raw)
+const credentialSave: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z.object({
+      ...credentialSchema,
+      id: IdSchema,
+      ownerRepoId: IdSchema.nullable().optional(),
+      accessRepoIds: z.array(IdSchema).optional(),
+      expectedUpdatedAt: z.number().int().nonnegative().optional(),
+    }),
+    raw,
+  )
+  validateEnvText(p.envText)
+  const files = fileWrites(p.files)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
   const current = await activeCredential(orm, p.id)
-  await assertRepo(orm, p.repoId)
-  const target = p.repoId
   const currentRepoId = current.repoId === null ? null : Number(current.repoId)
-  if (currentRepoId === target) return summaryById(orm, actor, p.id)
-  await assertNotFrozen(orm, actor, current)
-  const canTarget = await canManageRepo(orm, actor, target)
-  if (!canTarget) throw new RpcError('PermissionDenied', '你没有管理目标代码库凭证的权限')
-  if (currentRepoId === null) {
-    if (!actor.isSuperAdmin && Number(current.ownerUserId) !== actor.userId)
-      throw new RpcError('PermissionDenied', '只有凭证所有者可以更换归属')
-  } else if (!(await canManageCredential(orm, actor, current))) {
+  const currentOwnerUserId = current.ownerUserId === null ? null : Number(current.ownerUserId)
+
+  const contentChanged =
+    p.name !== undefined ||
+    p.description !== undefined ||
+    p.instructions !== undefined ||
+    p.envText !== undefined ||
+    files !== undefined
+  const ownerProvided = p.ownerRepoId !== undefined
+  const desiredOwnerRepoId: number | null = ownerProvided ? (p.ownerRepoId ?? null) : currentRepoId
+  const ownerChanged = ownerProvided && desiredOwnerRepoId !== currentRepoId
+  const accessProvided = p.accessRepoIds !== undefined
+
+  if (ownerChanged && desiredOwnerRepoId === null && currentRepoId !== null)
+    throw new RpcError('InvalidParams', '凭证不能改为个人归属')
+  if (desiredOwnerRepoId === null && accessProvided && (p.accessRepoIds?.length ?? 0) > 0)
+    throw new RpcError('InvalidParams', '个人凭证没有共享')
+
+  const frozen = await frozenState(orm, current)
+  if (!actor.isSuperAdmin && (contentChanged || ownerChanged || accessProvided) && frozen)
+    throw new RpcError('PermissionDenied', '该凭证已冻结，只有超级管理员可以处理')
+
+  if (contentChanged && !actor.isSuperAdmin && !(await canManageCredential(orm, actor, current)))
     throw new RpcError('PermissionDenied', '你没有管理该凭证的权限')
+  if (ownerChanged) {
+    if (currentRepoId === null) {
+      if (!actor.isSuperAdmin && currentOwnerUserId !== actor.userId)
+        throw new RpcError('PermissionDenied', '只有凭证所有者可以变更归属')
+    } else if (!actor.isSuperAdmin && !(await canManageCredential(orm, actor, current))) {
+      throw new RpcError('PermissionDenied', '你没有管理该凭证的权限')
+    }
+    if (desiredOwnerRepoId !== null && !(await canManageRepo(orm, actor, desiredOwnerRepoId)))
+      throw new RpcError('PermissionDenied', '你没有管理目标代码库凭证的权限')
   }
+  if (
+    accessProvided &&
+    desiredOwnerRepoId !== null &&
+    !(await canManageRepo(orm, actor, desiredOwnerRepoId))
+  )
+    throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
+  if (ownerProvided && desiredOwnerRepoId !== null) await assertRepo(orm, desiredOwnerRepoId)
+  if (accessProvided)
+    for (const repoId of p.accessRepoIds ?? []) {
+      if (repoId !== desiredOwnerRepoId) await assertRepo(orm, repoId)
+    }
+
   const time = stamp()
   try {
     await orm.transaction(async (tx) => {
-      const [existingTarget] = await tx
-        .select({ id: credentialRepos.id })
-        .from(credentialRepos)
-        .where(and(eq(credentialRepos.credentialId, p.id), eq(credentialRepos.repoId, target)))
-        .limit(1)
+      const updateSet: Record<string, unknown> = { updatedAt: time }
+      if (p.name !== undefined) updateSet.name = p.name
+      if (p.description !== undefined) updateSet.description = p.description
+      if (p.instructions !== undefined) updateSet.instructions = p.instructions
+      if (p.envText !== undefined) updateSet.envText = p.envText
+      if (ownerChanged) {
+        if (desiredOwnerRepoId === null) {
+          updateSet.ownerUserId = currentOwnerUserId
+          updateSet.repoId = null
+        } else {
+          updateSet.ownerUserId = null
+          updateSet.repoId = desiredOwnerRepoId
+        }
+      }
+      const condition =
+        p.expectedUpdatedAt !== undefined
+          ? and(
+              eq(credentials.id, p.id),
+              isNull(credentials.deletedAt),
+              eq(credentials.updatedAt, p.expectedUpdatedAt),
+            )
+          : and(eq(credentials.id, p.id), isNull(credentials.deletedAt))
       const [updated] = await tx
         .update(credentials)
-        .set(
-          currentRepoId === null
-            ? { ownerUserId: null, repoId: target, updatedAt: time }
-            : { repoId: target, updatedAt: time },
-        )
-        .where(and(eq(credentials.id, p.id), isNull(credentials.deletedAt)))
+        .set(updateSet)
+        .where(condition)
         .returning({ id: credentials.id })
-      if (!updated) objectNotFound('credential', p.id)
-      if (!existingTarget)
-        await tx.insert(credentialRepos).values({
-          credentialId: p.id,
-          repoId: target,
-          autoMaterialize: false,
-          createdAt: time,
-          updatedAt: time,
-        })
+      if (!updated) {
+        if (p.expectedUpdatedAt !== undefined)
+          throw new RpcError('ObjectModified', '凭证已被其他终端修改，请刷新后重试')
+        objectNotFound('credential', p.id)
+      }
+      if (files !== undefined) await replaceFiles(tx, p.id, files, time)
+
+      const existingRows = await tx
+        .select({ repoId: credentialRepos.repoId })
+        .from(credentialRepos)
+        .where(eq(credentialRepos.credentialId, p.id))
+      const existing = new Set(existingRows.map((row) => Number(row.repoId)))
+      let desired: Set<number>
+      if (desiredOwnerRepoId === null) {
+        desired = new Set()
+      } else if (accessProvided) {
+        desired = new Set((p.accessRepoIds ?? []).filter((id) => id !== desiredOwnerRepoId))
+        desired.add(desiredOwnerRepoId)
+      } else {
+        desired = new Set(existing)
+        desired.add(desiredOwnerRepoId)
+        if (ownerChanged && currentRepoId !== null) desired.add(currentRepoId)
+      }
+      for (const repoId of existing) {
+        if (!desired.has(repoId))
+          await tx
+            .delete(credentialRepos)
+            .where(and(eq(credentialRepos.credentialId, p.id), eq(credentialRepos.repoId, repoId)))
+      }
+      for (const repoId of desired) {
+        if (!existing.has(repoId))
+          await tx
+            .insert(credentialRepos)
+            .values({
+              credentialId: p.id,
+              repoId,
+              autoMaterialize: false,
+              createdAt: time,
+              updatedAt: time,
+            })
+            .onConflictDoNothing({ target: [credentialRepos.credentialId, credentialRepos.repoId] })
+      }
     })
   } catch (error) {
     throw mapPostgresError(error)
@@ -756,65 +850,14 @@ const credentialChangeOwner: RpcHandler = async (ctx, raw) => {
     JSON.stringify({
       level: 'info',
       component: 'credential',
-      kind: 'change-owner',
+      kind: 'save',
       credentialId: p.id,
       fromRepoId: currentRepoId,
-      toRepoId: target,
+      toRepoId: desiredOwnerRepoId,
       actorUserId: actor.userId,
     }),
   )
-  return summaryById(orm, actor, p.id)
-}
-
-const credentialUpdateAccess: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-    z.object({
-      id: IdSchema,
-      addRepoIds: z.array(IdSchema).optional(),
-      removeRepoIds: z.array(IdSchema).optional(),
-    }),
-    raw,
-  )
-  const orm = sql(ctx)
-  const actor = await requireActor(ctx)
-  const current = await activeCredential(orm, p.id)
-  if (current.repoId === null) throw new RpcError('InvalidParams', '个人凭证没有共享')
-  await assertCanManage(orm, actor, current)
-  await assertNotFrozen(orm, actor, current)
-  const responsible = Number(current.repoId)
-  const time = stamp()
-  const addIds = [...new Set(p.addRepoIds ?? [])].filter((id) => id !== responsible)
-  const removeIds = [...new Set(p.removeRepoIds ?? [])].filter((id) => id !== responsible)
-  for (const repoId of addIds) await assertRepo(orm, repoId)
-  if (removeIds.length)
-    await orm
-      .delete(credentialRepos)
-      .where(
-        and(eq(credentialRepos.credentialId, p.id), inArray(credentialRepos.repoId, removeIds)),
-      )
-  for (const repoId of addIds)
-    await orm
-      .insert(credentialRepos)
-      .values({
-        credentialId: p.id,
-        repoId,
-        autoMaterialize: false,
-        createdAt: time,
-        updatedAt: time,
-      })
-      .onConflictDoNothing({ target: [credentialRepos.credentialId, credentialRepos.repoId] })
-  console.info(
-    JSON.stringify({
-      level: 'info',
-      component: 'credential',
-      kind: 'update-access',
-      credentialId: p.id,
-      added: addIds,
-      removed: removeIds,
-      actorUserId: actor.userId,
-    }),
-  )
-  return { id: p.id, access: await accessList(orm, p.id, responsible) }
+  return detailResponse(orm, actor, await activeCredential(orm, p.id))
 }
 
 export function registerCredentialRoutes(register: Register) {
@@ -823,9 +866,8 @@ export function registerCredentialRoutes(register: Register) {
     'credential/list': credentialList,
     'credential/get': credentialGet,
     'credential/update': credentialUpdate,
+    'credential/save': credentialSave,
     'credential/delete': credentialDelete,
-    'credential/changeOwner': credentialChangeOwner,
-    'credential/updateAccess': credentialUpdateAccess,
     'credential/copy': credentialCopyDeprecated,
   }))
     register(method, handler)

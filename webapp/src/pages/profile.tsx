@@ -26,6 +26,7 @@ import { useAppRuntime } from '@/app/app-controller'
 import { ConnectionDot } from '@/components/connection-dot'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
+import { confirmLeaveIfDirty } from '@/navigation/unsaved-guard'
 import { getClient, getServerUrl, onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useCollectionStore } from '@/services/collection-store'
@@ -56,6 +57,11 @@ interface ProfileProps {
 export function Profile({ active, activeKey }: ProfileProps) {
   const runtime = useAppRuntime()
   const navigate = useNavigate()
+  const go = (path: string) => {
+    void confirmLeaveIfDirty().then((ok) => {
+      if (ok) navigate(path)
+    })
+  }
   const agents = useAgentStore((s) => s.agents)
   const repos = useRepoStore((s) => s.repos)
   const collections = useCollectionStore((s) => s.collections)
@@ -104,7 +110,7 @@ export function Profile({ active, activeKey }: ProfileProps) {
         aria-label="个人设置"
         data-active={activeKey === 'settings' || undefined}
         tabIndex={0}
-        onClick={() => navigate('/settings')}
+        onClick={() => go('/settings')}
         onKeyDown={(event) => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault()
@@ -155,79 +161,74 @@ export function Profile({ active, activeKey }: ProfileProps) {
           label="智能体"
           count={agents.length}
           active={activeKey === 'agents'}
-          onClick={() => navigate('/agents')}
+          onClick={() => go('/agents')}
         />
         <ListItem
           icon={Server}
           label="电脑"
           count={computers.filter((computer) => computer.deletedAt === null).length}
           active={activeKey === 'computers'}
-          onClick={() => navigate('/computers')}
+          onClick={() => go('/computers')}
         />
         <ListItem
           icon={Cpu}
           label="模型"
           count={modelCount}
           active={activeKey === 'models'}
-          onClick={() => navigate('/models')}
+          onClick={() => go('/models')}
         />
         <ListItem
           icon={GitBranch}
           label="代码库"
           count={repos.filter((repo) => repo.deletedAt === null).length}
           active={activeKey === 'repos'}
-          onClick={() => navigate('/repos')}
+          onClick={() => go('/repos')}
         />
-        <ListItem
-          icon={KeyRound}
-          label="凭证"
-          active={false}
-          onClick={() => navigate('/credentials')}
-        />
+        <ListItem icon={KeyRound} label="凭证" active={false} onClick={() => go('/credentials')} />
         <ListItem
           icon={Brain}
           label="记忆池"
           count={counts.memoryPools}
           active={activeKey === 'memory-pools'}
-          onClick={() => navigate('/memory-pools')}
+          onClick={() => go('/memory-pools')}
         />
         <ListItem
           icon={FolderOpen}
           label="清单"
           count={collections.length}
           active={activeKey === 'collections'}
-          onClick={() => navigate('/collections')}
+          onClick={() => go('/collections')}
         />
         <ListItem
           icon={Users}
           label="用户"
           count={users.length}
           active={activeKey === 'account'}
-          onClick={() => navigate('/account')}
+          onClick={() => go('/account')}
         />
         <ListItem
           icon={BarChart3}
           label="用量分析"
           active={activeKey === 'usage'}
-          onClick={() => navigate('/usage')}
+          onClick={() => go('/usage')}
         />
         <ListItem
           icon={Gauge}
           label="模型性能"
           active={activeKey === 'performance'}
-          onClick={() => navigate('/performance')}
+          onClick={() => go('/performance')}
         />
         <ListItem
           icon={SearchCheck}
           label="搜索服务"
           active={activeKey === 'search-service'}
-          onClick={() => navigate('/search-service')}
+          onClick={() => go('/search-service')}
         />
         <ListItem
           icon={Info}
           label="关于"
           active={activeKey === 'about'}
-          onClick={() => navigate('/about')}
+          onClick={() => go('/about')}
         />
       </div>
     </main>
