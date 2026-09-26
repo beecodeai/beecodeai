@@ -79,10 +79,9 @@ export function createSessionPrepare<TPreflight = void>(
       throwIfAborted(signal)
 
       // 只有任务所属库的自动带上凭证 + 任务显式引用；被引用库不再隐式带入凭证。
-      const credentialIds = [
-        ...context.task.credentialIds,
-        ...context.repo.credentialIds,
-      ].filter((credentialId, index, all) => all.indexOf(credentialId) === index)
+      const credentialIds = [...context.task.credentialIds, ...context.repo.credentialIds].filter(
+        (credentialId, index, all) => all.indexOf(credentialId) === index,
+      )
       const credentials: CredentialMaterialization[] = []
       const credentialFailures = new Map<number, ResourceFailureReason>()
       for (const credentialId of credentialIds) {

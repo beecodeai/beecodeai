@@ -261,14 +261,16 @@ export function registerCredentialCommands(program: Command, services: CliComman
     .option('--add-repo-id <id>', '增加共享的代码库（可重复）', collect, [])
     .option('--remove-repo-id <id>', '移除共享的代码库（可重复）', collect, [])
     .action(
-      withErrorHandling(async (opts: { id: number; addRepoId?: string[]; removeRepoId?: string[] }) => {
-        const params: Record<string, unknown> = { id: opts.id }
-        if (opts.addRepoId && opts.addRepoId.length > 0)
-          params.addRepoIds = opts.addRepoId.map((value) => parsePositiveId(value))
-        if (opts.removeRepoId && opts.removeRepoId.length > 0)
-          params.removeRepoIds = opts.removeRepoId.map((value) => parsePositiveId(value))
-        const result = await serverApiCall('credential/updateAccess', params)
-        output(result, (data) => data as Record<string, unknown>)
-      }),
+      withErrorHandling(
+        async (opts: { id: number; addRepoId?: string[]; removeRepoId?: string[] }) => {
+          const params: Record<string, unknown> = { id: opts.id }
+          if (opts.addRepoId && opts.addRepoId.length > 0)
+            params.addRepoIds = opts.addRepoId.map((value) => parsePositiveId(value))
+          if (opts.removeRepoId && opts.removeRepoId.length > 0)
+            params.removeRepoIds = opts.removeRepoId.map((value) => parsePositiveId(value))
+          const result = await serverApiCall('credential/updateAccess', params)
+          output(result, (data) => data as Record<string, unknown>)
+        },
+      ),
     )
 }
