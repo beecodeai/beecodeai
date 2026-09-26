@@ -78,6 +78,12 @@ test('Credential two-scope management reads back from the real Server', async ({
     files: [],
     expectedUpdatedAt: expect.any(Number),
   })
+  // 保存成功后的界面状态：无错误 / 无 TypeError、保存禁用（dirty 清除）、刷新后值一致
+  await expect(page.getByText('该凭证已被其他终端修改')).toHaveCount(0)
+  await expect(page.getByText(/Cannot read properties/)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
+  await page.reload()
+  await expect(page.getByPlaceholder('例如 阿里云 OSS')).toHaveValue(updatedName)
 
   // 删除：回到全局凭证列表
   await page.goto('/credentials/' + id + '/detail')

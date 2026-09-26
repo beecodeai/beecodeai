@@ -82,7 +82,7 @@ export interface UpdateCredentialParams {
   description?: string
   instructions?: string
   envText?: string
-  /** 仅允许与当前归属相同；变更请用 changeOwner */
+  /** 仅允许与当前归属相同；变更请用 save */
   repoId?: number | null
   autoMaterialize?: boolean
   /** undefined=文件不变，[]=清空，非空=完整文件快照 */

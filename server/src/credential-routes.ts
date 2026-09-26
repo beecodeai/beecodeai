@@ -520,32 +520,9 @@ const credentialList: RpcHandler = async (ctx, raw) => {
   return { items: await summariesFor(orm, actor, rows) }
 }
 
-const credentialGet: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema }), raw)
-  const orm = sql(ctx)
-  const actor = await requireActor(ctx)
-  const row = await activeCredential(orm, p.id)
-  const scope = scopeOf(row)
-  let allowed = actor.isSuperAdmin
-  if (!allowed) {
-    if (scope === 'personal') {
-      allowed = Number(row.ownerUserId) === actor.userId
-    } else {
-      const accessRows = await orm
-        .select({ repoId: credentialRepos.repoId })
-        .from(credentialRepos)
-        .where(eq(credentialRepos.credentialId, p.id))
-      for (const access of accessRows) {
-        if (await canReadRepo(orm, actor, Number(access.repoId))) {
-          allowed = true
-          break
-        }
-      }
-    }
-  }
-  if (!allowed) throw new RpcError('PermissionDenied', '你没有访问该凭证的权限')
-  const frozen = await frozenState(orm, row)
-  if (frozen && !actor.isSuperAdmin) throw new RpcError('PermissionDenied', '该凭证已冻结')
+/** credential/get 与 credential/save 共用的完整 detail（含 envText、files 正文、access）。 */
+async function detailResponse(orm: ServerOrm, actor: RepoReadActor, row: CredentialRow) {
+  const id = Number(row.id)
   const canManage = await canManageCredential(orm, actor, row)
   const files = await orm
     .select({
@@ -558,10 +535,9 @@ const credentialGet: RpcHandler = async (ctx, raw) => {
       updatedAt: credentialFiles.updatedAt,
     })
     .from(credentialFiles)
-    .where(eq(credentialFiles.credentialId, p.id))
+    .where(eq(credentialFiles.credentialId, id))
     .orderBy(asc(credentialFiles.name))
   const maps = await ownerMaps(orm, actor, [row])
-  const ownerUserId = row.ownerUserId === null ? null : Number(row.ownerUserId)
   const ownerRepoId = row.repoId === null ? null : Number(row.repoId)
   const autoRows =
     ownerRepoId === null
@@ -569,9 +545,7 @@ const credentialGet: RpcHandler = async (ctx, raw) => {
       : await orm
           .select({ autoMaterialize: credentialRepos.autoMaterialize })
           .from(credentialRepos)
-          .where(
-            and(eq(credentialRepos.credentialId, p.id), eq(credentialRepos.repoId, ownerRepoId)),
-          )
+          .where(and(eq(credentialRepos.credentialId, id), eq(credentialRepos.repoId, ownerRepoId)))
           .limit(1)
   return {
     ...credentialSummary(
@@ -599,8 +573,37 @@ const credentialGet: RpcHandler = async (ctx, raw) => {
       updatedAt: Number(file.updatedAt),
     })),
     canManage,
-    access: ownerRepoId === null ? [] : await accessList(orm, p.id, ownerRepoId),
+    access: ownerRepoId === null ? [] : await accessList(orm, id, ownerRepoId),
   }
+}
+
+const credentialGet: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema }), raw)
+  const orm = sql(ctx)
+  const actor = await requireActor(ctx)
+  const row = await activeCredential(orm, p.id)
+  const scope = scopeOf(row)
+  let allowed = actor.isSuperAdmin
+  if (!allowed) {
+    if (scope === 'personal') {
+      allowed = Number(row.ownerUserId) === actor.userId
+    } else {
+      const accessRows = await orm
+        .select({ repoId: credentialRepos.repoId })
+        .from(credentialRepos)
+        .where(eq(credentialRepos.credentialId, p.id))
+      for (const access of accessRows) {
+        if (await canReadRepo(orm, actor, Number(access.repoId))) {
+          allowed = true
+          break
+        }
+      }
+    }
+  }
+  if (!allowed) throw new RpcError('PermissionDenied', '你没有访问该凭证的权限')
+  const frozen = await frozenState(orm, row)
+  if (frozen && !actor.isSuperAdmin) throw new RpcError('PermissionDenied', '该凭证已冻结')
+  return detailResponse(orm, actor, row)
 }
 
 const credentialUpdate: RpcHandler = async (ctx, raw) => {
@@ -634,7 +637,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
     p.repoId !== undefined &&
     p.repoId !== (current.repoId === null ? null : Number(current.repoId))
   )
-    throw new RpcError('ImmutableField', '凭证归属不可修改；请使用更换归属')
+    throw new RpcError('ImmutableField', '凭证归属不可修改；请使用 credential/save')
   if (p.autoMaterialize !== undefined) {
     const responsibleRepoId = current.repoId === null ? null : Number(current.repoId)
     const [responsible] =
@@ -748,7 +751,7 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
   if (ownerChanged) {
     if (currentRepoId === null) {
       if (!actor.isSuperAdmin && currentOwnerUserId !== actor.userId)
-        throw new RpcError('PermissionDenied', '只有凭证所有者可以更换归属')
+        throw new RpcError('PermissionDenied', '只有凭证所有者可以变更归属')
     } else if (!actor.isSuperAdmin && !(await canManageCredential(orm, actor, current))) {
       throw new RpcError('PermissionDenied', '你没有管理该凭证的权限')
     }
@@ -854,7 +857,7 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
       actorUserId: actor.userId,
     }),
   )
-  return summaryById(orm, actor, p.id)
+  return detailResponse(orm, actor, await activeCredential(orm, p.id))
 }
 
 export function registerCredentialRoutes(register: Register) {

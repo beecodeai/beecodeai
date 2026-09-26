@@ -229,6 +229,10 @@ describe('Credential 两态与库级共享（v50）', () => {
       expectedUpdatedAt: d0.updatedAt,
     })
     expect(renamed).toMatchObject({ name: 'Renamed', description: 'keep' })
+    // save 返回完整 detail（含 envText / files / access），与 credential/get 一致
+    expect(renamed.envText).toBe('K=V')
+    expect(Array.isArray(renamed.access)).toBe(true)
+    expect((renamed.access as unknown[]).length).toBe(1)
     expect((await rpc('credential/get', { id: credential.id })).envText).toBe('K=V')
 
     // 用过期 expectedUpdatedAt 再保存 → ObjectModified，且不落库
@@ -241,6 +245,43 @@ describe('Credential 两态与库级共享（v50）', () => {
     )
     expect(stale?.code).toBe('ObjectModified')
     expect((await rpc('credential/get', { id: credential.id })).description).toBe('keep')
+  })
+
+  it('save 真并发：同 expectedUpdatedAt 两个请求只有一个成功，另一个 ObjectModified', async () => {
+    const repo = await createRepo('repo-concurrent')
+    const credential = await rpc('credential/create', {
+      name: 'Concurrent',
+      repoId: repo.id,
+      description: 'a',
+    })
+    const before = await rpc('credential/get', { id: credential.id })
+    const results = await Promise.allSettled([
+      rpc('credential/save', {
+        id: credential.id,
+        description: 'one',
+        expectedUpdatedAt: before.updatedAt,
+      }),
+      rpc('credential/save', {
+        id: credential.id,
+        description: 'two',
+        expectedUpdatedAt: before.updatedAt,
+      }),
+    ])
+    const ok = results.filter((result) => result.status === 'fulfilled')
+    const rejected = results.filter(
+      (result): result is PromiseRejectedResult => result.status === 'rejected',
+    )
+    expect(ok).toHaveLength(1)
+    expect(rejected).toHaveLength(1)
+    expect((rejected[0].reason as { code?: string }).code).toBe('ObjectModified')
+    // 用新 updatedAt 重试成功
+    const after = await rpc('credential/get', { id: credential.id })
+    const retried = await rpc('credential/save', {
+      id: credential.id,
+      description: 'retry',
+      expectedUpdatedAt: after.updatedAt,
+    })
+    expect(retried.description).toBe('retry')
   })
 
   it('delete 清理 credentialRepos；删库后凭证冻结：不可管理/不可自动带上', async () => {

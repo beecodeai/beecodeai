@@ -101,7 +101,7 @@ export function CredentialForm() {
     setEnvText(data.envText || '')
     setRepoId(data.ownerRepoId)
     setScope(data.scope)
-    const shares = data.access.filter((row) => !row.isResponsible).map((row) => row.repoId)
+    const shares = (data.access ?? []).filter((row) => !row.isResponsible).map((row) => row.repoId)
     setAccessRepoIds(shares)
     loadFromDetail(data)
     setSnapshot({
