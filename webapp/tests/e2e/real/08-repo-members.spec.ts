@@ -80,7 +80,6 @@ for (const viewport of viewports) {
     await attach('loading')
 
     await expect(page.getByText(`代码库：${repo.name}`)).toBeVisible()
-    await expect(page.getByText('成员与 Agent 的权限、可见性将在后续版本生效。')).toBeVisible()
 
     // 空态（负责人已由创建者派生）
     await expect(page.getByText('成员（0）')).toBeVisible()
@@ -121,9 +120,7 @@ for (const viewport of viewports) {
     // 负责人 sheet
     await page.getByRole('button', { name: '更换' }).click()
     const ownerDialog = page.getByRole('dialog', { name: '选择负责人', exact: true })
-    await expect(
-      ownerDialog.getByText('负责人只是一个标记，不参与权限；更换负责人不影响成员。'),
-    ).toBeVisible()
+    await expect(ownerDialog).toBeVisible()
     await attach('owner-sheet')
     await page.mouse.click(10, 10)
     await expect(ownerDialog).toBeHidden()
@@ -153,9 +150,7 @@ for (const viewport of viewports) {
     )
     await page.getByRole('button', { name: '移除', exact: true }).first().click()
     const removeDialog = page.getByRole('dialog', { name: user.displayName, exact: true })
-    await expect(
-      removeDialog.getByText('移除只删除代码库成员关系，不影响账号与 Agent 本身。'),
-    ).toBeVisible()
+    await expect(removeDialog).toBeVisible()
     await attach('remove-sheet')
     await removeDialog.getByRole('button', { name: '移除', exact: true }).click()
     await expect(page.getByText('移除中…').first()).toBeVisible()

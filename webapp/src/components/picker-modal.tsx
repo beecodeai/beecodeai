@@ -4,7 +4,8 @@
  */
 
 import { Check, List, Upload } from 'lucide-react'
-import { useEffect, useMemo } from 'react'
+import { type ReactNode, useEffect, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/index.js'
 import { cn } from '@/lib/utils'
 
@@ -52,6 +53,8 @@ interface PickerModalProps {
     description?: string
     onClick: () => void
   }
+  /** 标题下方的自定义内容（如「当前选中项 + 操作」） */
+  header?: ReactNode
 }
 
 function RadioIndicator({ checked }: { checked: boolean }) {
@@ -84,6 +87,7 @@ export function PickerModal({
   emptyText = '没有可选项',
   emptyAction,
   topAction,
+  header,
 }: PickerModalProps) {
   useEffect(() => {
     if (visible) {
@@ -116,13 +120,16 @@ export function PickerModal({
   const isSingleEmpty = mode === 'single' && items.length === 0
   const isMultiEmpty = mode === 'multi' && items.length === 0
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={title}
       className={cn(
-        'fixed inset-0 z-50 transition-colors duration-200',
+        // 必须高于同页其它 bottom sheet（任务详情 Drawer/Dialog 都是 z-50），
+        // 且显式 pointer-events-auto：vaul 打开时给 body 设了 pointer-events:none，
+        // portal 出来的选择器会继承而点不到。
+        'pointer-events-auto fixed inset-0 z-[60] transition-colors duration-200',
         visible ? 'visible bg-black/40' : 'invisible bg-black/0',
       )}
       onClick={onClose}
@@ -151,6 +158,7 @@ export function PickerModal({
 
         {/* 列表 */}
         <div className="overflow-auto flex-1">
+          {header && <div className="px-4 pt-1">{header}</div>}
           {topAction && (
             <div className="px-4 pt-2 pb-1">
               <button
@@ -261,6 +269,7 @@ export function PickerModal({
         {/* 安全区 */}
         <div className="shrink-0" style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }} />
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
