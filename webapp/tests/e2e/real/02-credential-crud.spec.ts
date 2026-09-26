@@ -18,7 +18,7 @@ test('Credential two-scope management reads back from the real Server', async ({
   await expect(page.getByText(repoName, { exact: true }).first()).toBeVisible()
   await page.getByText(repoName, { exact: true }).first().click()
   await expect(page).toHaveURL((url) => url.pathname === '/repos/' + String(repo.id))
-  await page.getByRole('button', { name: /个凭证/ }).click()
+  await page.getByRole('button', { name: /可用凭证/ }).click()
   await expect(page).toHaveURL(new RegExp('/repos/' + repo.id + '/credentials$'))
   await expect(page.getByText('该代码库还没有可用凭证')).toBeVisible()
 

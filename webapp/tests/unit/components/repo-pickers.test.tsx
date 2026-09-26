@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { RepoCheckList } from '@/components/repo-check-list'
 import { RepoPickerSheet } from '@/components/repo-picker-sheet'
+import { RepoButtonGroup } from '@/components/tasks/repo-button-group'
 
 const repo = (id: number, name: string, overrides: Record<string, unknown> = {}) => ({
   id,
@@ -86,6 +87,21 @@ describe('RepoPickerSheet', () => {
     expect(screen.queryByRole('button', { name: 'beta' })).not.toBeInTheDocument()
   })
 
+  it('空候选：无查询显示 emptyText，有查询显示未匹配', () => {
+    render(
+      <RepoPickerSheet
+        visible
+        title="引用代码库"
+        repos={[]}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('暂无代码库')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('搜索代码库'), { target: { value: 'x' } })
+    expect(screen.getByText('没有找到匹配的代码库')).toBeInTheDocument()
+  })
+
   it('description 模式显示描述且不标「当前」', () => {
     render(
       <RepoPickerSheet
@@ -100,5 +116,21 @@ describe('RepoPickerSheet', () => {
     )
     expect(screen.getByText('描述 A')).toBeInTheDocument()
     expect(screen.queryByText('当前')).not.toBeInTheDocument()
+  })
+})
+
+describe('RepoButtonGroup', () => {
+  it('无收窄胶囊（含自定义清单为空）时给正常「选择代码库」按钮', () => {
+    render(<RepoButtonGroup repos={[]} allRepos={repos} selectedId={null} onSelect={vi.fn()} />)
+    expect(screen.getByRole('button', { name: '选择代码库' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '更多…' })).not.toBeInTheDocument()
+  })
+
+  it('有胶囊时平铺并带「更多…」', () => {
+    render(
+      <RepoButtonGroup repos={[repos[0]]} allRepos={repos} selectedId={1} onSelect={vi.fn()} />,
+    )
+    expect(screen.getAllByRole('button', { name: 'alpha' }).length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: '更多…' })).toBeInTheDocument()
   })
 })

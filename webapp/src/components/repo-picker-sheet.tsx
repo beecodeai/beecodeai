@@ -28,6 +28,8 @@ interface RepoPickerSheetProps {
   onClose: () => void
   /** 副行内容：'source' = 完整地址（默认），'description' = 描述（@代码库沿用现状）。 */
   subtitle?: 'source' | 'description'
+  /** 无匹配且搜索为空时的空态文案；默认「暂无代码库」。 */
+  emptyText?: string
   onEmptyAction?: ReactNode
 }
 
@@ -40,6 +42,7 @@ export function RepoPickerSheet({
   onSelect,
   onClose,
   subtitle = 'source',
+  emptyText = '暂无代码库',
   onEmptyAction,
 }: RepoPickerSheetProps) {
   const [query, setQuery] = useState('')
@@ -117,7 +120,9 @@ export function RepoPickerSheet({
         <div className="min-h-0 flex-1 overflow-auto">
           {items.length === 0 ? (
             <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-              <p className="text-[15px] text-muted-foreground">没有找到匹配的代码库</p>
+              <p className="text-[15px] text-muted-foreground">
+                {query.trim() ? '没有找到匹配的代码库' : emptyText}
+              </p>
               {onEmptyAction}
             </div>
           ) : (

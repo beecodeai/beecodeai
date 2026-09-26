@@ -42,7 +42,8 @@ export function TaskCreate() {
   const availableRepos = useMemo(() => {
     if (isVirtualCollectionId(activeCollectionId))
       return sortReposByPinned(repos.filter((repo) => repo.pinnedAt != null))
-    if (!activeCollection || activeCollection.repoIds.length === 0) return repos
+    // 清单为空（含自定义清单未选库）：不给全量胶囊，改用正常「选择代码库」按钮
+    if (!activeCollection || activeCollection.repoIds.length === 0) return []
     return repos.filter((repo) => activeCollection.repoIds.includes(repo.id))
   }, [repos, activeCollectionId, activeCollection])
 
