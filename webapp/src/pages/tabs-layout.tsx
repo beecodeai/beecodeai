@@ -9,6 +9,7 @@ import type { ReactNode } from 'react'
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { SettingsEmpty, TaskDetailEmpty } from '@/components/detail-empty'
 import { cn } from '@/lib/utils'
+import { confirmLeaveIfDirty } from '@/navigation/unsaved-guard'
 import { Profile, type ProfileKey } from './profile'
 import { TaskList } from './tasks/list'
 
@@ -54,7 +55,8 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
     searchParams.get('tab') === 'profile' || !isHomePath ? 'profile' : 'tasks'
   const activeProfileKey = profileKeyFromPath(location.pathname)
 
-  const setActiveTab = (tab: TabKey) => {
+  const setActiveTab = async (tab: TabKey) => {
+    if (!(await confirmLeaveIfDirty())) return
     if (!isHomePage) {
       navigate(tab === 'tasks' ? '/home' : '/home?tab=profile')
       return
@@ -76,7 +78,7 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
             <button
               type="button"
               key={tab.key}
-              onClick={() => setActiveTab(tab.key)}
+              onClick={() => void setActiveTab(tab.key)}
               className={cn(
                 'flex flex-col items-center justify-center gap-1 py-2.5 text-xs font-medium transition-colors',
                 active ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
@@ -136,7 +138,7 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
                 <button
                   type="button"
                   key={tab.key}
-                  onClick={() => setActiveTab(tab.key)}
+                  onClick={() => void setActiveTab(tab.key)}
                   className={cn(
                     'flex flex-1 flex-col items-center justify-center gap-1 py-3 text-xs font-medium transition-colors',
                     'min-h-[--touch-target-min]',

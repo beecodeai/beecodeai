@@ -1,8 +1,8 @@
 /**
  * CredentialForm 保存逻辑测试
  *
- * 覆盖：详情模式统一保存时清空的 description/instructions 以空字符串提交（而非 undefined）；
- * 归属不在 update 中提交；创建页归属 Tab + 代码库选择以 repoId 提交。
+ * 覆盖：编辑页一次 credential/save（内容 + 可选归属/共享），未改动时保存禁用；
+ * 创建页归属 Tab + 代码库选择。
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
@@ -10,16 +10,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRepoStore } from '@/services/repo-store'
 import { CredentialForm } from '../../../../src/pages/credentials/create'
 
-const { updateMock, getMock, listMock, createMock, listReposMock, changeOwnerMock } = vi.hoisted(
-  () => ({
-    updateMock: vi.fn(),
-    getMock: vi.fn(),
-    listMock: vi.fn(),
-    createMock: vi.fn(),
-    listReposMock: vi.fn(),
-    changeOwnerMock: vi.fn(),
-  }),
-)
+const { saveMock, getMock, listMock, createMock, listReposMock } = vi.hoisted(() => ({
+  saveMock: vi.fn(),
+  getMock: vi.fn(),
+  listMock: vi.fn(),
+  createMock: vi.fn(),
+  listReposMock: vi.fn(),
+}))
 
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
@@ -27,10 +24,8 @@ vi.mock('@/services/agent-client', () => ({
       list: listMock,
       get: getMock,
       create: createMock,
-      update: updateMock,
+      save: saveMock,
       delete: vi.fn(),
-      changeOwner: changeOwnerMock,
-      updateAccess: vi.fn(),
     },
     repo: { list: listReposMock },
   }),
@@ -79,10 +74,10 @@ const detail = (overrides: Record<string, unknown> = {}) => ({
   autoMaterialize: false,
   canManage: true,
   frozen: false,
-  access: [],
+  access: [{ repoId: 7, repoName: 'Repo 7', autoMaterialize: false, isResponsible: true }],
   files: [],
   createdAt: 0,
-  updatedAt: 0,
+  updatedAt: 100,
   ...overrides,
 })
 
@@ -104,40 +99,48 @@ describe('CredentialForm', () => {
     useRepoStore.setState({ repos, loading: false, error: null })
   })
 
-  it('详情模式清空 description/instructions 后以空字符串提交，且不提交归属', async () => {
+  it('编辑页无改动时保存禁用；改动后一次 save 提交内容', async () => {
     getMock.mockResolvedValue(detail())
-    updateMock.mockResolvedValue(detail())
+    saveMock.mockResolvedValue(detail({ description: '改后' }))
 
     renderAt('/credentials/1/detail', '/credentials/:id/detail')
-
     await screen.findByDisplayValue('旧描述')
-    fireEvent.change(screen.getByPlaceholderText('可选'), { target: { value: '' } })
-    fireEvent.change(screen.getByPlaceholderText('告诉智能体如何访问和使用'), {
-      target: { value: '' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '保存' }))
 
-    await waitFor(() => expect(updateMock).toHaveBeenCalled())
-    const params = updateMock.mock.calls[0][0] as Record<string, unknown>
-    expect(params.description).toBe('')
-    expect(params.instructions).toBe('')
-    expect(params.name).toBe('凭证')
-    expect(params.repoId).toBeUndefined()
+    const saveButton = screen.getByRole('button', { name: '保存' })
+    expect(saveButton).toBeDisabled()
+
+    fireEvent.change(screen.getByPlaceholderText('可选'), { target: { value: '改后' } })
+    await waitFor(() => expect(saveButton).toBeEnabled())
+    fireEvent.click(saveButton)
+
+    await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1))
+    const params = saveMock.mock.calls[0][0] as Record<string, unknown>
+    expect(params.id).toBe(1)
+    expect(params.description).toBe('改后')
+    expect(params.expectedUpdatedAt).toBe(100)
+    // 归属与共享未改动 → 不提交
+    expect(params.ownerRepoId).toBeUndefined()
+    expect(params.accessRepoIds).toBeUndefined()
   })
 
-  it('详情模式未修改的字段按加载值原样提交', async () => {
-    getMock.mockResolvedValue(detail({ description: '描述', instructions: '说明' }))
-    updateMock.mockResolvedValue(detail())
+  it('更换归属只在本地暂存，保存时随 save 一起提交 ownerRepoId', async () => {
+    getMock.mockResolvedValue(detail())
+    saveMock.mockResolvedValue(detail({ ownerRepoId: 8, ownerRepoName: 'Repo 8' }))
 
     renderAt('/credentials/1/detail', '/credentials/:id/detail')
+    await screen.findByDisplayValue('旧描述')
 
-    await screen.findByDisplayValue('描述')
+    fireEvent.click(screen.getByRole('button', { name: '更换归属' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Repo 8' }))
+    // 还没有任何请求发出
+    expect(saveMock).not.toHaveBeenCalled()
+
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
-
-    await waitFor(() => expect(updateMock).toHaveBeenCalled())
-    const params = updateMock.mock.calls[0][0] as Record<string, unknown>
-    expect(params.description).toBe('描述')
-    expect(params.instructions).toBe('说明')
+    await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1))
+    const params = saveMock.mock.calls[0][0] as Record<string, unknown>
+    expect(params.ownerRepoId).toBe(8)
+    // 原负责库降级为共享，因此共享集合含 repo 7
+    expect(params.accessRepoIds).toEqual(expect.arrayContaining([7]))
   })
 
   it('创建页预填代码库并以该 repoId 提交', async () => {

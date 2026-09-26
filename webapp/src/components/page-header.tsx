@@ -7,6 +7,7 @@ interface PageHeaderProps {
   title: string
   backButton?: boolean | string
   backButtonReplace?: boolean
+  beforeBack?: () => Promise<boolean>
   rightAction?: React.ReactNode
   className?: string
 }
@@ -15,12 +16,14 @@ export function PageHeader({
   title,
   backButton,
   backButtonReplace,
+  beforeBack,
   rightAction,
   className,
 }: PageHeaderProps) {
   const navigate = useNavigate()
 
-  const handleBack = () => {
+  const handleBack = async () => {
+    if (beforeBack && !(await beforeBack())) return
     if (typeof backButton === 'string') {
       if (backButtonReplace) navigate(backButton, { replace: true })
       else navigate(backButton)
@@ -37,7 +40,7 @@ export function PageHeader({
       )}
     >
       {backButton && (
-        <Button variant="ghost" size="icon" aria-label="返回" onClick={handleBack}>
+        <Button variant="ghost" size="icon" aria-label="返回" onClick={() => void handleBack()}>
           <ArrowLeft size={20} />
         </Button>
       )}
