@@ -8,6 +8,7 @@ import { create } from 'zustand'
 import type {
   RepoAgent,
   RepoListResponse,
+  RepoMember,
   RepoResponse,
   RepoType,
 } from '@/lib/schemas/repos-api.js'
@@ -37,8 +38,12 @@ export interface RepoConfig {
   credentialIds: number[]
   /** 当前用户是否可管理该代码库（负责人/成员/超管） */
   canManage: boolean
+  /** 当前用户是否置顶；null = 未置顶（仅 repo/list、repo/get 带） */
+  pinnedAt: number | null
   /** 代码库的智能体（仅 repo/get 详情带；list 为空数组） */
   agents: RepoAgent[]
+  /** 代码库的用户成员（仅 repo/get 详情带；list 为空数组） */
+  members: RepoMember[]
   createdAt: number
   updatedAt: number
   deletedAt: number | null
@@ -82,6 +87,8 @@ interface RepoActions {
     },
   ) => Promise<void>
   fetchRepo: (id: number, options?: StoreRefreshOptions) => Promise<RepoConfig | undefined>
+  /** 置顶/取消置顶（per-user，立即更新内存，返回最新 pinnedAt）。 */
+  setPinned: (id: number, pinned: boolean) => Promise<number | null>
   removeRepo: (id: number) => Promise<void>
   getRepo: (id: number) => RepoConfig | undefined
   clearError: () => void
@@ -123,7 +130,9 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
       : r.workdirCacheSource,
     credentialIds: r.credentialIds ?? [],
     canManage: r.canManage === true,
+    pinnedAt: typeof r.pinnedAt === 'number' ? r.pinnedAt : null,
     agents: Array.isArray((r as RepoResponse).agents) ? (r as RepoResponse).agents : [],
+    members: Array.isArray((r as RepoResponse).members) ? (r as RepoResponse).members : [],
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     deletedAt: r.deletedAt ?? null,
@@ -156,9 +165,9 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
             list.map((item) => {
               const mapped = fromApi(item)
               const loaded = existing.getRepo(mapped.id)
-              // 列表行不带 agents；保留已从 repo/get 加载的代码库智能体，避免整表替换把它们清空。
-              return loaded && loaded.agents.length > 0
-                ? { ...mapped, agents: loaded.agents }
+              // 列表行不带 agents/members；保留已从 repo/get 加载的详情，避免整表替换清空。
+              return loaded && (loaded.agents.length > 0 || loaded.members.length > 0)
+                ? { ...mapped, agents: loaded.agents, members: loaded.members }
                 : mapped
             }),
           ),
@@ -209,9 +218,12 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       initSh: updates.initSh,
       workdirCacheJson: updates.workdirCacheJson,
     })
-    const config = fromApi(res)
+    const mapped = fromApi(res)
     set((s) => ({
-      repos: sortReposByName(s.repos.map((r) => (r.id === id ? config : r))),
+      // repo/update 不返回 per-user pinnedAt，保留 store 中的当前值
+      repos: sortReposByName(
+        s.repos.map((r) => (r.id === id ? { ...mapped, pinnedAt: r.pinnedAt } : r)),
+      ),
     }))
   },
 
@@ -232,6 +244,18 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
           : { historicalRepos: { ...s.historicalRepos, [id]: config } },
       )
     return config
+  },
+
+  setPinned: async (id, pinned) => {
+    const client = getClient()
+    if (!client) throw new Error('未连接 Server')
+    const result = await client.repo.setPinned({ id, pinned })
+    set((s) => ({
+      repos: s.repos.map((repo) =>
+        repo.id === id ? { ...repo, pinnedAt: result.pinnedAt } : repo,
+      ),
+    }))
+    return result.pinnedAt
   },
 
   removeRepo: async (id) => {

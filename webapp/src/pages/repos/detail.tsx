@@ -12,8 +12,10 @@ import {
   GitBranch,
   Key,
   Loader2,
+  Pin,
   Save,
   Trash2,
+  Users,
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
@@ -48,7 +50,7 @@ export function RepoDetail() {
   const { id: idParam } = useParams<{ id: string }>()
   const id = parsePositiveIdParam(idParam)
   const navigate = useNavigate()
-  const { repos, updateRepo, removeRepo, fetchRepo } = useRepoStore()
+  const { repos, updateRepo, removeRepo, fetchRepo, setPinned } = useRepoStore()
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const taskById = useTaskStore((state) => state.taskById)
@@ -73,6 +75,7 @@ export function RepoDetail() {
   )
   const [workdirCacheJson, setWorkdirCacheJson] = useState(() => repo?.workdirCacheJson ?? '')
   const [saving, setSaving] = useState(false)
+  const [pinning, setPinning] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
@@ -125,6 +128,7 @@ export function RepoDetail() {
 
   const isLocalPath = repo.repoType === 'local_path'
   const isGit = repo.repoType === 'git'
+  const activeAgentCount = repo.agents.filter((agent) => agent.status === 'active').length
 
   function handleSave() {
     if (!repo) return
@@ -179,6 +183,19 @@ export function RepoDetail() {
       })
   }
 
+  async function handleTogglePin() {
+    if (!repo || pinning) return
+    setPinning(true)
+    try {
+      const next = await setPinned(repo.id, repo.pinnedAt === null)
+      toast.success(next === null ? '已取消置顶' : '已置顶')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '操作失败')
+    } finally {
+      setPinning(false)
+    }
+  }
+
   function handleDelete() {
     if (!repo) return
     setDeleting(true)
@@ -229,17 +246,32 @@ export function RepoDetail() {
 
   return (
     <PageLayout>
-      <PageHeader title={repo.name} backButton />
+      <PageHeader
+        title={repo.name}
+        backButton
+        rightAction={
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={repo.pinnedAt === null ? '置顶代码库' : '取消置顶'}
+            disabled={pinning}
+            onClick={() => void handleTogglePin()}
+          >
+            <Pin
+              size={18}
+              className={
+                repo.pinnedAt === null ? 'text-muted-foreground' : 'fill-current text-primary'
+              }
+            />
+          </Button>
+        }
+      />
 
       {/* Form */}
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
           <FormField label="名称" required>
             <Input value={name} onChange={(event) => setName(event.target.value)} />
-          </FormField>
-
-          <FormField label="ID">
-            <Input type="text" value={String(repo.id)} readOnly className="bg-muted/30" />
           </FormField>
 
           {isLocalPath && (
@@ -381,6 +413,20 @@ export function RepoDetail() {
             </>
           ) : null}
 
+          <FormField label="成员">
+            <button
+              type="button"
+              onClick={() => navigate(`/repos/${repo.id}/members`)}
+              className="flex w-full items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2.5 text-left active:bg-muted"
+            >
+              <span className="flex items-center gap-2 text-sm text-foreground">
+                <Users size={16} className="text-muted-foreground" />
+                {repo.members.length} 位用户 · {activeAgentCount} 个智能体
+              </span>
+              <ChevronRight size={16} className="shrink-0 text-muted-foreground" />
+            </button>
+          </FormField>
+
           <FormField label="凭证">
             <button
               type="button"
@@ -389,7 +435,12 @@ export function RepoDetail() {
             >
               <span className="flex items-center gap-2 text-sm text-foreground">
                 <Key size={16} className="text-muted-foreground" />
-                {ownedCredentials.loading ? '加载中…' : `${ownedCredentials.owned.length} 个凭证`}
+                {ownedCredentials.loading
+                  ? '加载中…'
+                  : `${ownedCredentials.owned.length} 个可用凭证` +
+                    (ownedCredentials.autoCount > 0
+                      ? ` · ${ownedCredentials.autoCount} 个自动带上`
+                      : '')}
               </span>
               <ChevronRight size={16} className="shrink-0 text-muted-foreground" />
             </button>
@@ -412,6 +463,8 @@ export function RepoDetail() {
             不准备代码库，Agent 直接在当前任务的临时工作目录中工作。
           </p>
         )}
+
+        <p className="px-4 py-3 text-center text-[11px] text-muted-foreground">ID {repo.id}</p>
       </div>
 
       <PickerModal

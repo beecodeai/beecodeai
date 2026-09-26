@@ -50,11 +50,11 @@ describe('SetupGuide 个人资源判断', () => {
       error: null,
     })
     renderGuide()
-    expect(screen.getByRole('button', { name: '添加项目' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '添加 Agent' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加代码库' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加智能体' })).toBeInTheDocument()
   })
 
-  it('我有自己电脑上的 Agent 后只剩「添加项目」', () => {
+  it('我有自己电脑上的 Agent 后只剩「添加代码库」', () => {
     useAgentStore.setState({
       agents: [{ id: 11, computerId: 1 }],
       loaded: true,
@@ -62,15 +62,15 @@ describe('SetupGuide 个人资源判断', () => {
       error: null,
     })
     renderGuide()
-    expect(screen.getByRole('button', { name: '添加项目' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '添加 Agent' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加代码库' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '添加智能体' })).not.toBeInTheDocument()
   })
 
-  it('我有可见项目后只剩「添加 Agent」', () => {
+  it('我有可见项目后只剩「添加智能体」', () => {
     useRepoStore.setState({ repos: [{ id: 1 }], loading: false, error: null })
     renderGuide()
-    expect(screen.queryByRole('button', { name: '添加项目' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '添加 Agent' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '添加代码库' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加智能体' })).toBeInTheDocument()
   })
 
   it('我有可见项目和自己电脑上的 Agent 后完全不显示', () => {
@@ -96,20 +96,20 @@ describe('SetupGuide 个人资源判断', () => {
     })
     renderGuide({ hasTasks: true })
 
-    expect(screen.getByText('你还没有自己电脑上的 Agent，添加后才能创建任务')).toBeInTheDocument()
+    expect(screen.getByText('你还没有自己电脑上的智能体，添加后才能创建任务')).toBeInTheDocument()
     expect(screen.queryByText('还没有任务')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '添加项目' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '添加 Agent' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '添加代码库' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加智能体' })).toBeInTheDocument()
   })
 
   it('已有任务且两个个人资源都缺时，提示同时列出缺项', () => {
     renderGuide({ hasTasks: true })
 
     expect(
-      screen.getByText('你还没有可用的项目和自己电脑上的 Agent，添加后才能创建任务'),
+      screen.getByText('你还没有可用的代码库和自己电脑上的智能体，添加后才能创建任务'),
     ).toBeInTheDocument()
     expect(screen.queryByText('还没有任务')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '添加项目' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '添加 Agent' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加代码库' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '添加智能体' })).toBeInTheDocument()
   })
 })

@@ -45,6 +45,8 @@ interface RepoBase {
   credentialIds: number[]
   /** 当前用户是否可管理该代码库（负责人/成员/超管） */
   canManage: boolean
+  /** 当前用户是否置顶；null = 未置顶（repo/list、repo/get 返回；create/update 不带） */
+  pinnedAt?: number | null
   createdAt: number
   updatedAt: number
   deletedAt: number | null

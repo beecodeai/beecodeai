@@ -511,7 +511,7 @@ describe('Home pages consume App-owned global data', () => {
     )
 
     expect(
-      screen.getByText('你还没有可用的项目和自己电脑上的 Agent，添加后才能创建任务'),
+      screen.getByText('你还没有可用的代码库和自己电脑上的智能体，添加后才能创建任务'),
     ).toBeInTheDocument()
     expect(screen.queryByText('还没有任务')).not.toBeInTheDocument()
   })

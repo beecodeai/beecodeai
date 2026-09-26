@@ -92,6 +92,7 @@ export const SERVER_METHODS = [
   'repo/removeCredentialShare',
   'repo/removeMember',
   'repo/setCredentialAutoMaterialize',
+  'repo/setPinned',
   'repo/update',
   'search/rebuild',
   'search/status',

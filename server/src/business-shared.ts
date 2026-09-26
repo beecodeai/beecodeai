@@ -10,6 +10,7 @@ import {
   modelProviders,
   repoMembers,
   repos,
+  repoUserPrefs,
   sessions,
   tasks,
   users,
@@ -127,6 +128,27 @@ export async function repoCredentialIdsMap(
     )
     .orderBy(asc(credentials.id))
   for (const row of rows) result.get(Number(row.repoId))?.push(Number(row.id))
+  return result
+}
+
+/**
+ * 当前用户对一批 repo 的置顶时间（repoUserPrefs.pinnedAt）；未置顶/无行不出现。
+ * userId 为空（Agent 调用）或 repoIds 为空时返回空 Map。
+ */
+export async function repoPinnedAtMap(
+  db: ServerOrm,
+  userId: number | undefined,
+  repoIds: number[],
+): Promise<Map<number, number>> {
+  const result = new Map<number, number>()
+  if (userId === undefined || repoIds.length === 0) return result
+  const rows = await db
+    .select({ repoId: repoUserPrefs.repoId, pinnedAt: repoUserPrefs.pinnedAt })
+    .from(repoUserPrefs)
+    .where(and(eq(repoUserPrefs.userId, userId), inArray(repoUserPrefs.repoId, repoIds)))
+  for (const row of rows) {
+    if (row.pinnedAt !== null) result.set(Number(row.repoId), Number(row.pinnedAt))
+  }
   return result
 }
 

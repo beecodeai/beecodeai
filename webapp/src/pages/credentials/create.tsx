@@ -4,7 +4,7 @@
  * 编辑页是一个表单：归属 / 用于 / 内容都进表单，底部「保存」一次提交（credential/save，单事务）。
  * 有改动才可保存；未保存离开（返回 / 手势 / 路由）统一确认；删除独立确认。
  */
-import { ChevronDown, Loader2, Plus, Trash2, X } from 'lucide-react'
+import { ChevronDown, Loader2, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -12,7 +12,8 @@ import { CredentialFilesEditor } from '@/components/credentials/credential-files
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { type PickerItem, PickerModal } from '@/components/picker-modal'
+import { RepoCheckList } from '@/components/repo-check-list'
+import { RepoPickerSheet } from '@/components/repo-picker-sheet'
 import {
   Button,
   Drawer,
@@ -79,7 +80,6 @@ export function CredentialForm() {
   const [error, setError] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [repoPickerOpen, setRepoPickerOpen] = useState(false)
-  const [repoPickerMode, setRepoPickerMode] = useState<'owner' | 'share'>('owner')
   const [showEnv, setShowEnv] = useState(false)
   const {
     files,
@@ -126,7 +126,9 @@ export function CredentialForm() {
     if (!client || !id) return
     try {
       applyDetail(await client.credential.get({ id }))
-    } catch {}
+    } catch {
+      // 刷新详情失败时保留现有表单内容
+    }
   }
 
   useEffect(() => {
@@ -309,10 +311,7 @@ export function CredentialForm() {
                       type="button"
                       className="text-[13px] font-medium text-primary disabled:opacity-50"
                       disabled={saving}
-                      onClick={() => {
-                        setRepoPickerMode('owner')
-                        setRepoPickerOpen(true)
-                      }}
+                      onClick={() => setRepoPickerOpen(true)}
                     >
                       更换归属
                     </button>
@@ -349,10 +348,7 @@ export function CredentialForm() {
               {manageableRepos.length > 0 ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    setRepoPickerMode('owner')
-                    setRepoPickerOpen(true)
-                  }}
+                  onClick={() => setRepoPickerOpen(true)}
                   disabled={saving}
                   className="flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2.5 text-left text-[15px] leading-[22px] disabled:opacity-50"
                 >
@@ -440,47 +436,19 @@ export function CredentialForm() {
         </div>
 
         {isDetail && detail && repoId !== null && (
-          <div className="mt-4 border-t border-border">
-            <div className="flex items-center justify-between px-4 pb-1 pt-4">
-              <span className="text-xs font-medium text-muted-foreground">用于</span>
-              {editable && !frozen && (
-                <button
-                  type="button"
-                  className="flex items-center gap-1 text-[13px] font-medium text-primary disabled:opacity-50"
-                  disabled={saving}
-                  onClick={() => {
-                    setRepoPickerMode('share')
-                    setRepoPickerOpen(true)
-                  }}
-                >
-                  <Plus size={14} /> 添加代码库
-                </button>
-              )}
-            </div>
-            <div className="flex items-center gap-3 px-4 py-3">
-              <div className="min-w-0 flex-1 truncate text-[15px] text-foreground">
-                {repoName(repoId)}
-                <span className="ml-2 text-xs text-muted-foreground">负责</span>
-              </div>
-            </div>
-            {accessRepoIds.map((sharedId) => (
-              <div key={sharedId} className="flex items-center gap-3 px-4 py-3">
-                <div className="min-w-0 flex-1 truncate text-[15px] text-foreground">
-                  {repoName(sharedId)}
-                </div>
-                {editable && !frozen && (
-                  <button
-                    type="button"
-                    aria-label="移除共享"
-                    className="shrink-0 text-muted-foreground disabled:opacity-50"
-                    disabled={saving}
-                    onClick={() => setAccessRepoIds((prev) => prev.filter((v) => v !== sharedId))}
-                  >
-                    <X size={16} />
-                  </button>
-                )}
-              </div>
-            ))}
+          <div className="mt-4 border-t border-border px-4 py-4">
+            <div className="mb-2 text-xs font-medium text-muted-foreground">用于</div>
+            <RepoCheckList
+              repos={manageableRepos}
+              selectedIds={accessRepoIds}
+              onToggle={(id) =>
+                setAccessRepoIds((prev) =>
+                  prev.includes(id) ? prev.filter((v) => v !== id) : [...new Set([...prev, id])],
+                )
+              }
+              lockedIds={[repoId]}
+              disabled={!editable || frozen || saving}
+            />
           </div>
         )}
       </div>
@@ -537,22 +505,13 @@ export function CredentialForm() {
         )}
       </PageFooter>
 
-      <PickerModal
+      <RepoPickerSheet
         visible={repoPickerOpen}
-        title={repoPickerMode === 'owner' ? '选择归属代码库' : '添加可用代码库'}
-        items={manageableRepos
-          .filter((repo) => {
-            if (repoPickerMode === 'share')
-              return repo.id !== repoId && !accessRepoIds.includes(repo.id)
-            return true
-          })
-          .map((repo) => ({ id: repo.id, label: repo.name }) satisfies PickerItem)}
-        selectedId={repoPickerMode === 'owner' ? repoId : null}
-        onSelect={(item) => {
-          if (typeof item.id !== 'number') return
-          if (repoPickerMode === 'owner') selectOwner(item.id)
-          else setAccessRepoIds((prev) => [...new Set([...prev, item.id as number])])
-        }}
+        title="选择归属代码库"
+        repos={manageableRepos}
+        disabledId={repoId}
+        showCurrent
+        onSelect={selectOwner}
         onClose={() => setRepoPickerOpen(false)}
       />
 

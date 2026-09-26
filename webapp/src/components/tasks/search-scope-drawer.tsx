@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react'
+import { Check, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { type DateRange, DayPicker } from 'react-day-picker'
 import { zhCN } from 'react-day-picker/locale'
@@ -11,6 +11,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui/drawer'
+import { repoMatchesQuery, repoSourceLabel } from '@/lib/repo-source'
 import {
   ALL_TIME_FILTER,
   customTimeFilter,
@@ -59,6 +60,7 @@ export function SearchScopeDrawer({
   const [selectedRepoIds, setSelectedRepoIds] = useState<number[]>(repoIds)
   const [draftTimeKind, setDraftTimeKind] = useState<SearchTimeFilter['kind']>('all')
   const [customRange, setCustomRange] = useState<DateRange | undefined>()
+  const [query, setQuery] = useState('')
 
   useEffect(() => {
     if (!open) return
@@ -69,6 +71,7 @@ export function SearchScopeDrawer({
     setSelectedCollectionId(collection?.id ?? null)
     setSelectedRepoIds(repoIds)
     setDraftTimeKind(timeFilter.kind)
+    setQuery('')
     setCustomRange(
       timeFilter.kind === 'custom'
         ? { from: new Date(timeFilter.createdAtFrom), to: new Date(timeFilter.createdAtTo) }
@@ -119,6 +122,15 @@ export function SearchScopeDrawer({
 
   const customIncomplete = draftTimeKind === 'custom' && (!customRange?.from || !customRange.to)
 
+  // 按代码库：全量 + 搜索；已选排在列表顶部
+  const visibleRepos = useMemo(() => {
+    const matched = repos.filter((repo) => repoMatchesQuery(repo, query))
+    const selected = new Set(selectedRepoIds)
+    const selectedItems = matched.filter((repo) => selected.has(repo.id))
+    const rest = matched.filter((repo) => !selected.has(repo.id))
+    return [...selectedItems, ...rest]
+  }, [repos, query, selectedRepoIds])
+
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent className="max-h-[88vh]">
@@ -143,56 +155,92 @@ export function SearchScopeDrawer({
                       : 'text-muted-foreground'
                   }`}
                 >
-                  {mode === 'collection' ? '清单' : '代码库'}
+                  {mode === 'collection' ? '按清单' : '按代码库'}
                 </button>
               ))}
             </div>
 
-            <div className="overflow-hidden rounded-xl border border-border">
-              {scopeMode === 'collection'
-                ? collections.map((collection, index) => {
-                    const selected = selectedCollectionId === collection.id
-                    return (
-                      <button
-                        type="button"
-                        key={collection.id}
-                        aria-pressed={selected}
-                        onClick={() => chooseCollection(collection)}
-                        className={`flex w-full items-center gap-3 px-3 py-3 text-left active:bg-muted/50 ${
-                          index === 0 ? '' : 'border-t border-border'
+            {scopeMode === 'repositories' && (
+              <div className="relative mb-2">
+                <Search
+                  size={16}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="搜索代码库"
+                  aria-label="搜索代码库"
+                  className="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-9 text-[15px] outline-none focus:border-primary"
+                />
+                {query !== '' && (
+                  <button
+                    type="button"
+                    aria-label="清空搜索"
+                    onClick={() => setQuery('')}
+                    className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground active:bg-muted"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="max-h-[38vh] overflow-y-auto rounded-xl border border-border">
+              {scopeMode === 'collection' ? (
+                collections.map((collection, index) => {
+                  const selected = selectedCollectionId === collection.id
+                  return (
+                    <button
+                      type="button"
+                      key={collection.id}
+                      aria-pressed={selected}
+                      onClick={() => chooseCollection(collection)}
+                      className={`flex w-full items-center gap-3 px-3 py-3 text-left active:bg-muted/50 ${
+                        index === 0 ? '' : 'border-t border-border'
+                      }`}
+                    >
+                      <span className="min-w-0 flex-1 truncate text-[15px]">{collection.name}</span>
+                      {selected && <Check size={18} className="shrink-0 text-primary" />}
+                    </button>
+                  )
+                })
+              ) : visibleRepos.length === 0 ? (
+                <p className="px-3 py-8 text-center text-sm text-muted-foreground">
+                  没有找到匹配的代码库
+                </p>
+              ) : (
+                visibleRepos.map((repo, index) => {
+                  const selected = selectedRepoIds.includes(repo.id)
+                  return (
+                    <button
+                      type="button"
+                      key={repo.id}
+                      aria-pressed={selected}
+                      onClick={() => toggleRepo(repo.id)}
+                      className={`flex w-full items-center gap-3 px-3 py-3 text-left active:bg-muted/50 ${
+                        index === 0 ? '' : 'border-t border-border'
+                      }`}
+                    >
+                      <span
+                        aria-hidden
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border border-primary ${
+                          selected ? 'bg-primary text-primary-foreground' : ''
                         }`}
                       >
-                        <span className="min-w-0 flex-1 truncate text-[15px]">
-                          {collection.name}
+                        {selected && <Check size={14} className="stroke-[3]" />}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[15px]">{repo.name}</span>
+                        <span className="block truncate text-[13px] text-muted-foreground">
+                          {repoSourceLabel(repo)}
                         </span>
-                        {selected && <Check size={18} className="shrink-0 text-primary" />}
-                      </button>
-                    )
-                  })
-                : repos.map((repo, index) => {
-                    const selected = selectedRepoIds.includes(repo.id)
-                    return (
-                      <button
-                        type="button"
-                        key={repo.id}
-                        aria-pressed={selected}
-                        onClick={() => toggleRepo(repo.id)}
-                        className={`flex w-full items-center gap-3 px-3 py-3 text-left active:bg-muted/50 ${
-                          index === 0 ? '' : 'border-t border-border'
-                        }`}
-                      >
-                        <span
-                          aria-hidden
-                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded border border-primary ${
-                            selected ? 'bg-primary text-primary-foreground' : ''
-                          }`}
-                        >
-                          {selected && <Check size={14} className="stroke-[3]" />}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-[15px]">{repo.name}</span>
-                      </button>
-                    )
-                  })}
+                      </span>
+                    </button>
+                  )
+                })
+              )}
             </div>
           </section>
 

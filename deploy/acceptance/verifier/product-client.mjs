@@ -75,12 +75,12 @@ export class ProductClient {
     return this.rpc('agent/create', params)
   }
 
-  createRepo({ name, computerId, localPath }) {
+  createRepo({ name, repoType = 'local_path', computerId, gitUrl, localPath }) {
     return this.rpc('repo/create', {
       name,
-      repoType: 'local_path',
-      computerId,
-      localPath,
+      repoType,
+      ...(repoType === 'git' ? { gitUrl } : {}),
+      ...(repoType === 'local_path' ? { computerId, localPath } : {}),
     })
   }
 
@@ -102,6 +102,10 @@ export class ProductClient {
 
   setPinned({ taskId, pinned }) {
     return this.rpc('task/setPinned', { id: taskId, pinned })
+  }
+
+  setRepoPinned({ repoId, pinned }) {
+    return this.rpc('repo/setPinned', { id: repoId, pinned })
   }
 
   closeTask({ taskId }) {

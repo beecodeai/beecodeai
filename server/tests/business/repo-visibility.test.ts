@@ -195,3 +195,50 @@ describe('repo read visibility (S2a v6.1)', () => {
     expect((await rpc('repo/get', { id: 1 }, C.token)).response.status).toBe(200)
   })
 })
+
+describe('repo per-user pinning (S2b)', () => {
+  it('置顶 per-user：仅本人 list/get 带 pinnedAt，取消后为 null', async () => {
+    const pinned = await rpc('repo/setPinned', { id: 2, pinned: true }, A.token)
+    expect(pinned.response.status).toBe(200)
+    expect(typeof pinned.body.pinnedAt).toBe('number')
+
+    const aList = (await rpc('repo/list', {}, A.token)).body.items as Array<{
+      id: number
+      pinnedAt: number | null
+    }>
+    expect(aList.find((row) => row.id === 2)?.pinnedAt).toBe(pinned.body.pinnedAt)
+    expect((await rpc('repo/get', { id: 2 }, A.token)).body.pinnedAt).toBe(pinned.body.pinnedAt)
+
+    // B 未被影响（per-user）
+    const bList = (await rpc('repo/list', {}, B.token)).body.items as Array<{
+      id: number
+      pinnedAt: number | null
+    }>
+    expect(bList.find((row) => row.id === 2)?.pinnedAt).toBeNull()
+    expect((await rpc('repo/get', { id: 2 }, B.token)).body.pinnedAt).toBeNull()
+
+    const unpinned = await rpc('repo/setPinned', { id: 2, pinned: false }, A.token)
+    expect(unpinned.response.status).toBe(200)
+    expect(unpinned.body.pinnedAt).toBeNull()
+    expect((await rpc('repo/get', { id: 2 }, A.token)).body.pinnedAt).toBeNull()
+  })
+
+  it('同值重复置顶不刷新时间（仅状态变化才写入）', async () => {
+    const first = await rpc('repo/setPinned', { id: 2, pinned: true }, A.token)
+    const at = first.body.pinnedAt as number
+    const second = await rpc('repo/setPinned', { id: 2, pinned: true }, A.token)
+    expect(second.body.pinnedAt).toBe(at)
+    const row = await target.one<{ pinnedAt: string }>(
+      'SELECT "pinnedAt" FROM "repoUserPrefs" WHERE "userId" = $1 AND "repoId" = $2',
+      [A.id, 2],
+    )
+    expect(Number(row?.pinnedAt)).toBe(at)
+  })
+
+  it('读权限：private 非成员 403、不存在 404', async () => {
+    expect((await rpc('repo/setPinned', { id: 1, pinned: true }, C.token)).response.status).toBe(403)
+    expect((await rpc('repo/setPinned', { id: 999, pinned: true }, A.token)).response.status).toBe(
+      404,
+    )
+  })
+})

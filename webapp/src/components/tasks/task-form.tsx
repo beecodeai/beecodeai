@@ -41,8 +41,10 @@ interface TaskFormProps {
     agentIds?: number[]
     pausedAgentIds?: number[]
   }
-  /** 可选项目列表（由父组件根据清单过滤） */
+  /** 平铺的代码库（由父组件根据清单类型收窄） */
   availableRepos: RepoConfig[]
+  /** 全量代码库（「更多…」候选）；缺省时等同 availableRepos */
+  allRepos?: RepoConfig[]
   /** 可选 Agent 列表 */
   agents: AgentConfig[]
   /** 提交回调 */
@@ -83,6 +85,7 @@ export function TaskForm({
   taskId,
   initialData,
   availableRepos,
+  allRepos = availableRepos,
   agents,
   onSubmit,
   onPermanentClose,
@@ -106,9 +109,9 @@ export function TaskForm({
     setIsUploading(v)
   }, [])
 
-  // 只有一个 repo 时自动选中
+  // 默认选中平铺列表的第一个（自定义清单的库 / 特殊清单的置顶库）
   useEffect(() => {
-    if (!isEdit && availableRepos.length === 1 && !repoId) {
+    if (!isEdit && availableRepos.length > 0 && repoId === null) {
       setRepoId(availableRepos[0].id)
     }
   }, [availableRepos, repoId, isEdit])
@@ -192,9 +195,10 @@ export function TaskForm({
     <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
       <div className="flex-1 overflow-auto">
         <FormCard className="mt-4">
-          {/* 项目选择 */}
+          {/* 代码库选择 */}
           <RepoButtonGroup
             repos={availableRepos}
+            allRepos={allRepos}
             selectedId={repoId}
             onSelect={setRepoId}
             disabled={isEdit}

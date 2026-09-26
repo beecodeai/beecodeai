@@ -1,4 +1,6 @@
 {
+  "id": "5fa21f68-f74f-4f7a-aabf-65b5f5d422ec",
+  "prevId": "3b0e63e9-1938-469a-a4f5-ac00d9c31a6f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1844,6 +1846,82 @@
       },
       "isRLSEnabled": false
     },
+    "public.repoUserPrefs": {
+      "name": "repoUserPrefs",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "byDefault",
+            "name": "repoUserPrefs_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "userId": {
+          "name": "userId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "repoId": {
+          "name": "repoId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "pinnedAt": {
+          "name": "pinnedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "updatedAt": {
+          "name": "updatedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "idx_repoUserPrefs_user_repo": {
+          "name": "idx_repoUserPrefs_user_repo",
+          "columns": [
+            {
+              "expression": "userId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "repoId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.repos": {
       "name": "repos",
       "schema": "",
@@ -3270,10 +3348,8 @@
   "policies": {},
   "views": {},
   "_meta": {
+    "columns": {},
     "schemas": {},
-    "tables": {},
-    "columns": {}
-  },
-  "id": "3b0e63e9-1938-469a-a4f5-ac00d9c31a6f",
-  "prevId": "ff782188-54eb-4b3c-b0de-74d25dfb3f26"
+    "tables": {}
+  }
 }

@@ -176,6 +176,24 @@ export async function seedManualAcceptance({
     computerId,
     localPath: fixtureRepoRoot,
   })
+  // 置顶示例库，覆盖列表「置顶项排最前」
+  await client.setRepoPinned({ repoId: repo.id, pinned: true })
+  // 覆盖多 host / 单段 SCP / 空代码库等来源形态
+  const extraRepos = []
+  for (const definition of [
+    { name: '验收 GitHub 库', gitUrl: 'https://github.com/beecodeai/beecodeai.git' },
+    { name: '验收 Gitee 库', gitUrl: 'https://gitee.com/beecodeai/demo-app.git' },
+    { name: '验收 SCP 库', gitUrl: 'git@git.example.com:standalone.git' },
+    { name: '验收空代码库', repoType: 'empty' },
+  ]) {
+    extraRepos.push(
+      await client.createRepo({
+        name: definition.name,
+        repoType: definition.repoType ?? 'git',
+        gitUrl: definition.gitUrl,
+      }),
+    )
+  }
   const credential = await client.createCredential({
     name: '验收演示凭证',
     repoId: repo.id,
@@ -185,6 +203,11 @@ export async function seedManualAcceptance({
   const collection = await client.createCollection({
     name: '验收示例清单',
     repoIds: [repo.id],
+  })
+  // 大清单：覆盖「关联多个代码库」的内联全量勾选
+  const bigCollection = await client.createCollection({
+    name: '验收多库清单',
+    repoIds: [repo.id, ...extraRepos.map((item) => item.id)],
   })
   const task = await client.createTask({ repoId: repo.id, title: taskTitle })
   await client.createComment({
@@ -213,8 +236,16 @@ export async function seedManualAcceptance({
     executorAgentId: executor.id,
     reviewerAgentId: reviewer.id,
     repoId: repo.id,
+    repoIds: {
+      main: repo.id,
+      github: extraRepos[0].id,
+      gitee: extraRepos[1].id,
+      scp: extraRepos[2].id,
+      empty: extraRepos[3].id,
+    },
     credentialId: credential.id,
     collectionId: collection.id,
+    bigCollectionId: bigCollection.id,
     taskId: task.id,
     taskIds: {
       primary: task.id,

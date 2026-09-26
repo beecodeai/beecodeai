@@ -1,8 +1,8 @@
 /**
- * 代码库的凭证（归属该代码库）——读取 + 归属过滤。
+ * 代码库可用凭证——与代码库凭证列表（credentials/list.tsx）同源。
  *
- * 凭证归属与「任务启动时自动带上」都在凭证编辑页维护（`credentials.repoId` /
- * `credentials.autoMaterialize`）；这里只读取归属该 Repo 的凭证。
+ * 服务端 credential/list({ repoId }) 返回「本库拥有的 + 其他库共享进来的」凭证；
+ * 凭证内容/归属在凭证详情页维护。这里只读取计数与列表。
  */
 
 import { useCallback, useEffect, useState } from 'react'
@@ -16,25 +16,27 @@ export function useRepoOwnedCredentials(repoId: number | undefined) {
 
   const reload = useCallback(async () => {
     const client = getClient()
-    if (!client) return
+    if (!client || repoId === undefined) return
     setLoading(true)
     setError('')
     try {
-      setCredentials(await client.credential.list())
+      setCredentials(await client.credential.list({ repoId }))
     } catch (e) {
       setError(e instanceof Error ? e.message : '加载凭证失败')
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [repoId])
 
   useEffect(() => {
     void reload()
   }, [reload])
 
-  const owned = credentials.filter(
-    (credential) => repoId !== undefined && credential.repoId === repoId,
-  )
-
-  return { owned, loading, error, reload }
+  return {
+    owned: credentials,
+    autoCount: credentials.filter((credential) => credential.autoMaterialize).length,
+    loading,
+    error,
+    reload,
+  }
 }
