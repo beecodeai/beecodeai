@@ -144,11 +144,13 @@ describe('legacy center API behavior', () => {
 
   it('uses legacy Credential Summary/Detail shapes and createdAt-desc ordering', async () => {
     await target.client.query(`
-      INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES
-        (1,'Fixture repo','git','git@example.com:fixture.git',1,1);
+      INSERT INTO "repos" ("id","ownerUserId","name","repoType","gitUrl","createdAt","updatedAt") VALUES
+        (1,1,'Fixture repo','git','git@example.com:fixture.git',1,1);
       INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","createdAt","updatedAt") VALUES
         (4,'Older','','','',1,10,10),
         (5,'Newer','','','TOKEN=x',1,20,20);
+      INSERT INTO "credentialRepos" ("credentialId","repoId","autoMaterialize","createdAt","updatedAt") VALUES
+        (4,1,false,1,1),(5,1,false,1,1);
       INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES
         (5,'b.txt','hello','utf8',5,21,22);
     `)
@@ -164,7 +166,14 @@ describe('legacy center API behavior', () => {
         'instructions',
         'envConfigured',
         'repoId',
+        'ownerRepoId',
+        'ownerRepoName',
+        'ownerUserId',
+        'ownerName',
+        'scope',
         'autoMaterialize',
+        'canManage',
+        'frozen',
         'files',
         'createdAt',
         'updatedAt',

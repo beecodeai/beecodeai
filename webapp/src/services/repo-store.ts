@@ -35,6 +35,8 @@ export interface RepoConfig {
   workdirCacheSource: 'repo_file' | 'database'
   /** 该代码库的、任务启动时自动带上的凭证 ID（由归属 + 开关反投影） */
   credentialIds: number[]
+  /** 当前用户是否可管理该代码库（负责人/成员/超管） */
+  canManage: boolean
   /** 代码库的智能体（仅 repo/get 详情带；list 为空数组） */
   agents: RepoAgent[]
   createdAt: number
@@ -120,6 +122,7 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
         : 'database'
       : r.workdirCacheSource,
     credentialIds: r.credentialIds ?? [],
+    canManage: r.canManage === true,
     agents: Array.isArray((r as RepoResponse).agents) ? (r as RepoResponse).agents : [],
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,

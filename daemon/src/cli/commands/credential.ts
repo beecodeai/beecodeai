@@ -40,8 +40,15 @@ const CREDENTIAL_SUMMARY_FIELDS = [
   'name',
   'description',
   'instructions',
+  'scope',
+  'ownerUserId',
+  'ownerName',
+  'ownerRepoId',
+  'ownerRepoName',
   'repoId',
   'autoMaterialize',
+  'canManage',
+  'frozen',
   'envConfigured',
   'createdAt',
   'updatedAt',
@@ -52,8 +59,15 @@ const CREDENTIAL_DETAIL_FIELDS = [
   'name',
   'description',
   'instructions',
+  'scope',
+  'ownerUserId',
+  'ownerName',
+  'ownerRepoId',
+  'ownerRepoName',
   'repoId',
   'autoMaterialize',
+  'canManage',
+  'frozen',
   'envText',
   'createdAt',
   'updatedAt',
@@ -118,9 +132,9 @@ export function registerCredentialCommands(program: Command, services: CliComman
 
   // credential create
   ds.command('create')
-    .description('创建 Credential')
+    .description('创建 Credential；不传 --repo-id 为个人凭证，传则为库内凭证')
     .requiredOption('--name <name>', '名称')
-    .requiredOption('--repo-id <id>', '归属代码库 ID（必填）', parsePositiveId)
+    .option('--repo-id <id>', '归属代码库 ID（省略=个人凭证）', parsePositiveId)
     .option('--auto-materialize <bool>', '归属代码库的任务启动时是否自动带上（true/false）')
     .option('--description <desc>', '描述')
     .option('--instructions <text>', '使用说明（AI 可见）')
@@ -131,7 +145,7 @@ export function registerCredentialCommands(program: Command, services: CliComman
       withErrorHandling(
         async (opts: {
           name: string
-          repoId: number
+          repoId?: number
           autoMaterialize?: string
           description?: string
           instructions?: string
@@ -139,7 +153,8 @@ export function registerCredentialCommands(program: Command, services: CliComman
           envFile?: string
           file?: string[]
         }) => {
-          const params: Record<string, unknown> = { name: opts.name, repoId: opts.repoId }
+          const params: Record<string, unknown> = { name: opts.name }
+          if (opts.repoId !== undefined) params.repoId = opts.repoId
           if (opts.autoMaterialize !== undefined)
             params.autoMaterialize = parseBooleanOption(opts.autoMaterialize)
           if (opts.description !== undefined) params.description = opts.description
@@ -163,7 +178,6 @@ export function registerCredentialCommands(program: Command, services: CliComman
   ds.command('update')
     .description('更新 Credential（文件为增量语义，未指定的文件保持不变）')
     .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
-    .option('--repo-id <id>', '改为归属该代码库（移动）', parsePositiveId)
     .option('--auto-materialize <bool>', '归属代码库的任务启动时是否自动带上（true/false）')
     .option('--name <name>', '名称')
     .option('--description <desc>', '描述')
@@ -176,7 +190,6 @@ export function registerCredentialCommands(program: Command, services: CliComman
       withErrorHandling(
         async (opts: {
           id: number
-          repoId?: number
           autoMaterialize?: string
           name?: string
           description?: string
@@ -187,7 +200,6 @@ export function registerCredentialCommands(program: Command, services: CliComman
           deleteFile?: string[]
         }) => {
           const params: Record<string, unknown> = { id: opts.id }
-          if (opts.repoId !== undefined) params.repoId = opts.repoId
           if (opts.autoMaterialize !== undefined)
             params.autoMaterialize = parseBooleanOption(opts.autoMaterialize)
           if (opts.name !== undefined) params.name = opts.name
@@ -227,26 +239,36 @@ export function registerCredentialCommands(program: Command, services: CliComman
       ),
     )
 
-  // credential copy
-  ds.command('copy')
-    .description('复制凭证到另一个代码库（含环境变量与文件）。')
-    .requiredOption('--id <id>', '源 Credential ID', parsePositiveId)
+  // credential change-owner：更换归属（人->库 / 库->库）
+  ds.command('change-owner')
+    .description('更换凭证归属（个人 -> 代码库、或库 -> 库）')
+    .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
     .requiredOption('--repo-id <id>', '目标代码库 ID', parsePositiveId)
-    .requiredOption('--name <name>', '新名称')
-    .option('--auto-materialize <bool>', '目标代码库的任务启动时是否自动带上（true/false）')
     .action(
-      withErrorHandling(
-        async (opts: { id: number; repoId: number; name: string; autoMaterialize?: string }) => {
-          const params: Record<string, unknown> = {
-            id: opts.id,
-            repoId: opts.repoId,
-            name: opts.name,
-          }
-          if (opts.autoMaterialize !== undefined)
-            params.autoMaterialize = parseBooleanOption(opts.autoMaterialize)
-          const result = await serverApiCall('credential/copy', params)
-          output(result, (data) => projectCredentialDetail(data, CREDENTIAL_SUMMARY_FIELDS))
-        },
-      ),
+      withErrorHandling(async (opts: { id: number; repoId: number }) => {
+        const result = await serverApiCall('credential/changeOwner', {
+          id: opts.id,
+          repoId: opts.repoId,
+        })
+        output(result, (data) => projectCredentialDetail(data, CREDENTIAL_SUMMARY_FIELDS))
+      }),
+    )
+
+  // credential update-access：维护库内凭证的共享代码库
+  ds.command('update-access')
+    .description('维护库内凭证可用的代码库（加/减共享）')
+    .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
+    .option('--add-repo-id <id>', '增加共享的代码库（可重复）', collect, [])
+    .option('--remove-repo-id <id>', '移除共享的代码库（可重复）', collect, [])
+    .action(
+      withErrorHandling(async (opts: { id: number; addRepoId?: string[]; removeRepoId?: string[] }) => {
+        const params: Record<string, unknown> = { id: opts.id }
+        if (opts.addRepoId && opts.addRepoId.length > 0)
+          params.addRepoIds = opts.addRepoId.map((value) => parsePositiveId(value))
+        if (opts.removeRepoId && opts.removeRepoId.length > 0)
+          params.removeRepoIds = opts.removeRepoId.map((value) => parsePositiveId(value))
+        const result = await serverApiCall('credential/updateAccess', params)
+        output(result, (data) => data as Record<string, unknown>)
+      }),
     )
 }

@@ -1,8 +1,8 @@
 /**
  * CredentialForm 保存逻辑测试
  *
- * 覆盖：编辑模式统一保存时清空的 description/instructions 以空字符串提交（而非 undefined）；
- * 归属代码库用 bottom sheet 选择，选中后以该 repoId 提交。
+ * 覆盖：详情模式统一保存时清空的 description/instructions 以空字符串提交（而非 undefined）；
+ * 归属不在 update 中提交；创建页归属 Tab + 代码库选择以 repoId 提交。
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
@@ -10,13 +10,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRepoStore } from '@/services/repo-store'
 import { CredentialForm } from '../../../../src/pages/credentials/create'
 
-const { updateMock, getMock, listMock, createMock, listReposMock } = vi.hoisted(() => ({
-  updateMock: vi.fn(),
-  getMock: vi.fn(),
-  listMock: vi.fn(),
-  createMock: vi.fn(),
-  listReposMock: vi.fn(),
-}))
+const { updateMock, getMock, listMock, createMock, listReposMock, changeOwnerMock } = vi.hoisted(
+  () => ({
+    updateMock: vi.fn(),
+    getMock: vi.fn(),
+    listMock: vi.fn(),
+    createMock: vi.fn(),
+    listReposMock: vi.fn(),
+    changeOwnerMock: vi.fn(),
+  }),
+)
 
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
@@ -26,7 +29,8 @@ vi.mock('@/services/agent-client', () => ({
       create: createMock,
       update: updateMock,
       delete: vi.fn(),
-      copy: vi.fn(),
+      changeOwner: changeOwnerMock,
+      updateAccess: vi.fn(),
     },
     repo: { list: listReposMock },
   }),
@@ -52,12 +56,45 @@ const repoConfig = (id: number, name: string) => ({
   initSource: 'repo_file' as const,
   workdirCacheSource: 'repo_file' as const,
   credentialIds: [],
+  canManage: true,
   createdAt: 1,
   updatedAt: 1,
   deletedAt: null,
 })
 
 const repos = [repoConfig(7, 'Repo 7'), repoConfig(8, 'Repo 8')]
+
+const detail = (overrides: Record<string, unknown> = {}) => ({
+  id: 1,
+  name: '凭证',
+  description: '旧描述',
+  instructions: '旧说明',
+  envText: 'K=V',
+  scope: 'repo' as const,
+  repoId: 7,
+  ownerRepoId: 7,
+  ownerRepoName: 'Repo 7',
+  ownerUserId: null,
+  ownerName: null,
+  autoMaterialize: false,
+  canManage: true,
+  frozen: false,
+  access: [],
+  files: [],
+  createdAt: 0,
+  updatedAt: 0,
+  ...overrides,
+})
+
+function renderAt(path: string, routePath: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path={routePath} element={<CredentialForm />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
 
 describe('CredentialForm', () => {
   beforeEach(() => {
@@ -67,43 +104,15 @@ describe('CredentialForm', () => {
     useRepoStore.setState({ repos, loading: false, error: null })
   })
 
-  it('清空 description/instructions 后以空字符串提交（而非 undefined）', async () => {
-    getMock.mockResolvedValue({
-      id: 1,
-      name: '凭证',
-      description: '旧描述',
-      instructions: '旧说明',
-      envText: 'K=V',
-      repoId: 7,
-      autoMaterialize: false,
-      files: [],
-      createdAt: 0,
-      updatedAt: 0,
-    })
-    updateMock.mockResolvedValue({
-      id: 1,
-      name: '凭证',
-      repoId: 7,
-      autoMaterialize: false,
-      files: [],
-      createdAt: 0,
-      updatedAt: 0,
-    })
+  it('详情模式清空 description/instructions 后以空字符串提交，且不提交归属', async () => {
+    getMock.mockResolvedValue(detail())
+    updateMock.mockResolvedValue(detail())
 
-    render(
-      <MemoryRouter initialEntries={['/credentials/1/edit']}>
-        <Routes>
-          <Route path="/credentials/:id/edit" element={<CredentialForm />} />
-        </Routes>
-      </MemoryRouter>,
-    )
+    renderAt('/credentials/1/detail', '/credentials/:id/detail')
 
-    // 等待编辑数据加载
     await screen.findByDisplayValue('旧描述')
-
-    // 清空描述与访问说明
-    fireEvent.change(screen.getByPlaceholderText('简短描述'), { target: { value: '' } })
-    fireEvent.change(screen.getByPlaceholderText('此系统的访问方式，如网址、账号、使用方法'), {
+    fireEvent.change(screen.getByPlaceholderText('可选'), { target: { value: '' } })
+    fireEvent.change(screen.getByPlaceholderText('告诉智能体如何访问和使用'), {
       target: { value: '' },
     })
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
@@ -113,31 +122,14 @@ describe('CredentialForm', () => {
     expect(params.description).toBe('')
     expect(params.instructions).toBe('')
     expect(params.name).toBe('凭证')
-    expect(params.repoId).toBe(7)
+    expect(params.repoId).toBeUndefined()
   })
 
-  it('编辑时未修改的字段按加载值原样提交', async () => {
-    getMock.mockResolvedValue({
-      id: 1,
-      name: '凭证',
-      description: '描述',
-      instructions: '说明',
-      envText: 'K=V',
-      repoId: 7,
-      autoMaterialize: false,
-      files: [],
-      createdAt: 0,
-      updatedAt: 0,
-    })
-    updateMock.mockResolvedValue({})
+  it('详情模式未修改的字段按加载值原样提交', async () => {
+    getMock.mockResolvedValue(detail({ description: '描述', instructions: '说明' }))
+    updateMock.mockResolvedValue(detail())
 
-    render(
-      <MemoryRouter initialEntries={['/credentials/1/edit']}>
-        <Routes>
-          <Route path="/credentials/:id/edit" element={<CredentialForm />} />
-        </Routes>
-      </MemoryRouter>,
-    )
+    renderAt('/credentials/1/detail', '/credentials/:id/detail')
 
     await screen.findByDisplayValue('描述')
     fireEvent.click(screen.getByRole('button', { name: '保存' }))
@@ -148,40 +140,36 @@ describe('CredentialForm', () => {
     expect(params.instructions).toBe('说明')
   })
 
-  it('创建页归属代码库用 bottom sheet 选择，选中后以该 repoId 提交', async () => {
-    createMock.mockResolvedValue({
-      id: 9,
-      name: '新凭证',
-      repoId: 8,
-      autoMaterialize: false,
-      files: [],
-      createdAt: 0,
-      updatedAt: 0,
-    })
+  it('创建页预填代码库并以该 repoId 提交', async () => {
+    createMock.mockResolvedValue(detail({ id: 9, name: '新凭证' }))
 
-    render(
-      <MemoryRouter initialEntries={['/repos/7/credentials/create']}>
-        <Routes>
-          <Route path="/repos/:repoId/credentials/create" element={<CredentialForm />} />
-        </Routes>
-      </MemoryRouter>,
-    )
+    renderAt('/credentials/create?repoId=7', '/credentials/create')
 
-    // 路由归属预填为 Repo 7
-    const ownerButton = await screen.findByRole('button', { name: 'Repo 7' })
-    fireEvent.click(ownerButton)
-
-    // bottom sheet 里选择 Repo 8
-    fireEvent.click(await screen.findByRole('button', { name: 'Repo 8' }))
-
-    fireEvent.change(screen.getByPlaceholderText('GitHub Issues'), {
+    fireEvent.change(screen.getByPlaceholderText('例如 阿里云 OSS'), {
       target: { value: '新凭证' },
     })
     fireEvent.click(screen.getByRole('button', { name: '创建' }))
 
     await waitFor(() => expect(createMock).toHaveBeenCalled())
     const params = createMock.mock.calls[0][0] as Record<string, unknown>
-    expect(params.repoId).toBe(8)
+    expect(params.repoId).toBe(7)
     expect(params.name).toBe('新凭证')
+  })
+
+  it('创建页切到「仅自己」时不提交 repoId（个人凭证）', async () => {
+    createMock.mockResolvedValue(detail({ id: 10, name: '个人' }))
+
+    renderAt('/credentials/create', '/credentials/create')
+
+    fireEvent.click(screen.getByRole('button', { name: '仅自己' }))
+    fireEvent.change(screen.getByPlaceholderText('例如 阿里云 OSS'), {
+      target: { value: '个人' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '创建' }))
+
+    await waitFor(() => expect(createMock).toHaveBeenCalled())
+    const params = createMock.mock.calls[0][0] as Record<string, unknown>
+    expect(params.repoId).toBeUndefined()
+    expect(params.name).toBe('个人')
   })
 })

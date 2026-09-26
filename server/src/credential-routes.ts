@@ -8,9 +8,9 @@ import {
   NameSchema,
   objectNotFound,
   parse,
+  type Register,
   sql,
   stamp,
-  type Register,
 } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
 import {
@@ -22,13 +22,13 @@ import {
   users,
 } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
+import type { RepoReadActor } from './repo-visibility.js'
 import {
   canManageRepo,
   canReadRepo,
   manageableRepoIds,
   resolveRepoReadActor,
 } from './repo-visibility.js'
-import type { RepoReadActor } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 const MAX_FILES = 32
@@ -91,7 +91,12 @@ function fileWrites(
   })
 }
 
-async function replaceFiles(db: Transaction, credentialId: number, files: FileWrite[], time: number) {
+async function replaceFiles(
+  db: Transaction,
+  credentialId: number,
+  files: FileWrite[],
+  time: number,
+) {
   const existing = await db
     .select()
     .from(credentialFiles)
@@ -101,11 +106,21 @@ async function replaceFiles(db: Transaction, credentialId: number, files: FileWr
   for (const file of files) {
     const current = byName.get(file.name)
     if (!current) {
-      await db.insert(credentialFiles).values({ credentialId, ...file, createdAt: time, updatedAt: time })
-    } else if (current.content !== file.content || current.contentEncoding !== file.contentEncoding) {
+      await db
+        .insert(credentialFiles)
+        .values({ credentialId, ...file, createdAt: time, updatedAt: time })
+    } else if (
+      current.content !== file.content ||
+      current.contentEncoding !== file.contentEncoding
+    ) {
       await db
         .update(credentialFiles)
-        .set({ content: file.content, contentEncoding: file.contentEncoding, sizeBytes: file.sizeBytes, updatedAt: time })
+        .set({
+          content: file.content,
+          contentEncoding: file.contentEncoding,
+          sizeBytes: file.sizeBytes,
+          updatedAt: time,
+        })
         .where(eq(credentialFiles.id, current.id))
     }
   }
@@ -194,7 +209,11 @@ type OwnerMaps = {
   managing: Set<number>
 }
 
-async function ownerMaps(orm: ServerOrm, actor: RepoReadActor, rows: CredentialRow[]): Promise<OwnerMaps> {
+async function ownerMaps(
+  orm: ServerOrm,
+  actor: RepoReadActor,
+  rows: CredentialRow[],
+): Promise<OwnerMaps> {
   const userIds = [
     ...new Set(rows.map((row) => row.ownerUserId).filter((v): v is number => v !== null)),
   ]
@@ -273,7 +292,9 @@ async function summariesFor(orm: ServerOrm, actor: RepoReadActor, rows: Credenti
   if (rows.length === 0) return []
   const maps = await ownerMaps(orm, actor, rows)
   const ids = rows.map((row) => Number(row.id))
-  const responsibleByCred = new Map(rows.map((row) => [Number(row.id), row.repoId === null ? null : Number(row.repoId)]))
+  const responsibleByCred = new Map(
+    rows.map((row) => [Number(row.id), row.repoId === null ? null : Number(row.repoId)]),
+  )
   const [fileRows, repoRows] = await Promise.all([
     orm
       .select({
@@ -341,7 +362,10 @@ async function accessList(orm: ServerOrm, credentialId: number, responsibleRepoI
     .orderBy(asc(credentialRepos.repoId))
   const repoIds = rows.map((row) => Number(row.repoId))
   const repoRows = repoIds.length
-    ? await orm.select({ id: repos.id, name: repos.name }).from(repos).where(inArray(repos.id, repoIds))
+    ? await orm
+        .select({ id: repos.id, name: repos.name })
+        .from(repos)
+        .where(inArray(repos.id, repoIds))
     : []
   const nameById = new Map(repoRows.map((row) => [Number(row.id), row.name]))
   return rows.map((row) => ({
@@ -371,7 +395,8 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
   let repoId: number | null = null
   let auto = false
   if (p.repoId === undefined) {
-    if (creatorUserId === null) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+    if (creatorUserId === null)
+      throw new RpcError('AuthenticationRequired', 'Authentication is required')
     ownerUserId = creatorUserId
   } else {
     await assertRepo(orm, p.repoId)
@@ -417,14 +442,17 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
 }
 
 const credentialList: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ repoId: IdSchema.optional() }), raw)
+  const p = parse(z.object({ repoId: IdSchema.optional() }).strict(), raw)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
   if (p.repoId !== undefined) {
     if (!(await canReadRepo(orm, actor, p.repoId)))
       throw new RpcError('PermissionDenied', '你没有访问该代码库的权限，请联系负责人')
     const repoRows = await orm
-      .select({ credentialId: credentialRepos.credentialId, autoMaterialize: credentialRepos.autoMaterialize })
+      .select({
+        credentialId: credentialRepos.credentialId,
+        autoMaterialize: credentialRepos.autoMaterialize,
+      })
       .from(credentialRepos)
       .innerJoin(credentials, eq(credentials.id, credentialRepos.credentialId))
       .where(and(eq(credentialRepos.repoId, p.repoId), isNull(credentials.deletedAt)))
@@ -435,13 +463,18 @@ const credentialList: RpcHandler = async (ctx, raw) => {
       : []
     const summaries = await summariesFor(orm, actor, rows)
     const byId = new Map(summaries.map((summary) => [summary.id, summary]))
-    const autoById = new Map(repoRows.map((row) => [Number(row.credentialId), row.autoMaterialize === true]))
+    const autoById = new Map(
+      repoRows.map((row) => [Number(row.credentialId), row.autoMaterialize === true]),
+    )
+    // 代码库凭证区的管理权以「本库」为准（负责库/成员/超管），不是凭证归属库的管理权。
+    const canManageThisRepo = actor.isSuperAdmin || (await canManageRepo(orm, actor, p.repoId))
     return {
       items: ids.map((id) => {
         const summary = byId.get(id)
         if (!summary) throw new Error('Credential summary missing')
         return {
           ...summary,
+          canManage: canManageThisRepo,
           autoMaterialize: autoById.get(id) ?? false,
           shared: summary.ownerRepoId !== p.repoId,
         }
@@ -517,22 +550,31 @@ const credentialGet: RpcHandler = async (ctx, raw) => {
   const maps = await ownerMaps(orm, actor, [row])
   const ownerUserId = row.ownerUserId === null ? null : Number(row.ownerUserId)
   const ownerRepoId = row.repoId === null ? null : Number(row.repoId)
-  const autoRows = ownerRepoId === null
-    ? []
-    : await orm
-        .select({ autoMaterialize: credentialRepos.autoMaterialize })
-        .from(credentialRepos)
-        .where(and(eq(credentialRepos.credentialId, p.id), eq(credentialRepos.repoId, ownerRepoId)))
-        .limit(1)
+  const autoRows =
+    ownerRepoId === null
+      ? []
+      : await orm
+          .select({ autoMaterialize: credentialRepos.autoMaterialize })
+          .from(credentialRepos)
+          .where(
+            and(eq(credentialRepos.credentialId, p.id), eq(credentialRepos.repoId, ownerRepoId)),
+          )
+          .limit(1)
   return {
-    ...credentialSummary(row, maps, actor, autoRows[0]?.autoMaterialize === true, files.map((file) => ({
-      id: Number(file.id),
-      name: String(file.name),
-      contentEncoding: String(file.contentEncoding),
-      sizeBytes: Number(file.sizeBytes),
-      createdAt: Number(file.createdAt),
-      updatedAt: Number(file.updatedAt),
-    }))),
+    ...credentialSummary(
+      row,
+      maps,
+      actor,
+      autoRows[0]?.autoMaterialize === true,
+      files.map((file) => ({
+        id: Number(file.id),
+        name: String(file.name),
+        contentEncoding: String(file.contentEncoding),
+        sizeBytes: Number(file.sizeBytes),
+        createdAt: Number(file.createdAt),
+        updatedAt: Number(file.updatedAt),
+      })),
+    ),
     envText: String(row.envText),
     files: files.map((file) => ({
       id: Number(file.id),
@@ -574,7 +616,10 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   const actor = await requireActor(ctx)
   const current = await activeCredential(orm, p.id)
   await assertCanManage(orm, actor, current)
-  if (p.repoId !== undefined && p.repoId !== (current.repoId === null ? null : Number(current.repoId)))
+  if (
+    p.repoId !== undefined &&
+    p.repoId !== (current.repoId === null ? null : Number(current.repoId))
+  )
     throw new RpcError('ImmutableField', '凭证归属不可修改；请使用更换归属')
   const time = stamp()
   try {
@@ -597,10 +642,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
           .update(credentialRepos)
           .set({ autoMaterialize: p.autoMaterialize, updatedAt: time })
           .where(
-            and(
-              eq(credentialRepos.credentialId, p.id),
-              eq(credentialRepos.repoId, updated.repoId),
-            ),
+            and(eq(credentialRepos.credentialId, p.id), eq(credentialRepos.repoId, updated.repoId)),
           )
     })
   } catch (error) {
@@ -700,7 +742,11 @@ const credentialChangeOwner: RpcHandler = async (ctx, raw) => {
 
 const credentialUpdateAccess: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z.object({ id: IdSchema, addRepoIds: z.array(IdSchema).optional(), removeRepoIds: z.array(IdSchema).optional() }),
+    z.object({
+      id: IdSchema,
+      addRepoIds: z.array(IdSchema).optional(),
+      removeRepoIds: z.array(IdSchema).optional(),
+    }),
     raw,
   )
   const orm = sql(ctx)
@@ -717,15 +763,18 @@ const credentialUpdateAccess: RpcHandler = async (ctx, raw) => {
     await orm
       .delete(credentialRepos)
       .where(
-        and(
-          eq(credentialRepos.credentialId, p.id),
-          inArray(credentialRepos.repoId, removeIds),
-        ),
+        and(eq(credentialRepos.credentialId, p.id), inArray(credentialRepos.repoId, removeIds)),
       )
   for (const repoId of addIds)
     await orm
       .insert(credentialRepos)
-      .values({ credentialId: p.id, repoId, autoMaterialize: false, createdAt: time, updatedAt: time })
+      .values({
+        credentialId: p.id,
+        repoId,
+        autoMaterialize: false,
+        createdAt: time,
+        updatedAt: time,
+      })
       .onConflictDoNothing({ target: [credentialRepos.credentialId, credentialRepos.repoId] })
   console.info(
     JSON.stringify({

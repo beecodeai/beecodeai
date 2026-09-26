@@ -173,20 +173,26 @@ describe('BASE-02 Repo owner 与成员', () => {
     expect(created.ownerUserId).toBe(userA)
   })
 
-  it('repo/update 可设/改/清空 owner；改 owner 不动 repoMembers', async () => {
+  it('repo/update 改 owner 只限现任负责人，且不动 repoMembers', async () => {
     const repo = await createRepo('update-owner')
     await rpc('repo/addMember', { repoId: repo.id, userId: userB })
     const moved = await rpc('repo/update', { id: repo.id, ownerUserId: userB })
     expect(moved.ownerUserId).toBe(userB)
     expect(moved.owner).toMatchObject({ userId: userB })
     expect((moved.members as Record<string, unknown>[]).map((m) => m.userId)).toEqual([userB])
-    const cleared = await rpc('repo/update', { id: repo.id, ownerUserId: null })
-    expect(cleared.ownerUserId).toBeNull()
-    expect(cleared.owner).toBeNull()
-    const rejected = await rpc('repo/update', { id: repo.id, ownerUserId: 999999 }).catch(
+    // 已经不是负责人：不能清空/改负责人（避免自提权）。
+    const denied = await rpc('repo/update', { id: repo.id, ownerUserId: null }).catch(
+      (error: { code?: string }) => error,
+    )
+    expect(denied.code).toBe('PermissionDenied')
+    // 现任负责人 userB：先校验目标用户存在，再清空。
+    const rejected = await rpc('repo/update', { id: repo.id, ownerUserId: 999999 }, userB).catch(
       (error: { code?: string }) => error,
     )
     expect(rejected.code).toBe('ObjectNotFound')
+    const cleared = await rpc('repo/update', { id: repo.id, ownerUserId: null }, userB)
+    expect(cleared.ownerUserId).toBeNull()
+    expect(cleared.owner).toBeNull()
   })
 
   it('addMember：重复冲突、user 不存在拒绝、disabled 可加入；removeMember 硬删后可重加', async () => {

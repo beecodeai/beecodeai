@@ -17,8 +17,8 @@ import { ComputerDetail } from './pages/computers/detail'
 import { ComputersList } from './pages/computers/list'
 import { ComputerResourcesPage } from './pages/computers/resources'
 import { ComputerSkillDetailPage, ComputerSkillsPage } from './pages/computers/skills'
-import { CredentialCopy } from './pages/credentials/copy'
 import { CredentialForm } from './pages/credentials/create'
+import { CredentialsList } from './pages/credentials/list'
 import { MemoryPoolCreate } from './pages/memory-pools/create'
 import { MemoryPoolDetail } from './pages/memory-pools/detail'
 import { MemoryPoolsList } from './pages/memory-pools/list'
@@ -72,12 +72,12 @@ export function ProductRoutes() {
         <Route path="/repos/:id/members" element={<RepoMembers />} />
         <Route path="/repos/:id/memories" element={<RepoMemories />} />
         <Route path="/repos/:repoId/credentials" element={<RepoCredentialList />} />
-        <Route path="/repos/:repoId/credentials/create" element={<CredentialForm />} />
         <Route path="/models" element={<Models />} />
         <Route path="/models/create" element={<ProviderCreate />} />
         <Route path="/models/:id/edit" element={<ProviderEdit />} />
-        <Route path="/credentials/:id/edit" element={<CredentialForm />} />
-        <Route path="/credentials/:id/copy" element={<CredentialCopy />} />
+        <Route path="/credentials" element={<CredentialsList />} />
+        <Route path="/credentials/create" element={<CredentialForm />} />
+        <Route path="/credentials/:id/detail" element={<CredentialForm />} />
         <Route path="/collections" element={<CollectionsList />} />
         <Route path="/collections/create" element={<CollectionCreate />} />
         <Route path="/collections/:id" element={<CollectionDetail />} />

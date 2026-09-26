@@ -209,6 +209,7 @@ describe('Home pages consume App-owned global data', () => {
       '电脑',
       '模型',
       '代码库',
+      '凭证',
       '记忆池',
       '清单',
       '用户',

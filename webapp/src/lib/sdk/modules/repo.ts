@@ -82,4 +82,19 @@ export class RepoModule {
       ...params,
     })
   }
+
+  setCredentialAutoMaterialize(params: {
+    repoId: number
+    credentialId: number
+    enabled: boolean
+  }): Promise<{ repoId: number; credentialId: number; enabled: boolean }> {
+    return this.#http.post('repo/setCredentialAutoMaterialize', { ...params })
+  }
+
+  removeCredentialShare(params: {
+    repoId: number
+    credentialId: number
+  }): Promise<{ repoId: number; credentialId: number; removed: boolean }> {
+    return this.#http.post('repo/removeCredentialShare', { ...params })
+  }
 }

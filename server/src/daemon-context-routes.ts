@@ -248,30 +248,26 @@ const credential: RpcHandler = async (ctx, raw) => {
   if (!credential) throw new RpcError('ObjectNotFound', '该凭证已被删除')
   if (credential.repoId === null) {
     const ownerUserId = credential.ownerUserId === null ? null : Number(credential.ownerUserId)
-    const [ownerUser] = ownerUserId === null
-      ? []
-      : await db
-          .select({ displayName: users.displayName, status: users.status })
-          .from(users)
-          .where(eq(users.id, ownerUserId))
-          .limit(1)
+    const [ownerUser] =
+      ownerUserId === null
+        ? []
+        : await db
+            .select({ displayName: users.displayName, status: users.status })
+            .from(users)
+            .where(eq(users.id, ownerUserId))
+            .limit(1)
     const ownerName = ownerUser?.displayName ?? '该用户'
     const [agentComputer] = await db
       .select({ ownerUserId: computers.ownerUserId })
       .from(computers)
       .where(eq(computers.id, Number(authority.agent.computerId)))
       .limit(1)
-    if (
-      ownerUserId === null ||
-      !agentComputer ||
-      Number(agentComputer.ownerUserId) !== ownerUserId
-    )
+    if (ownerUserId === null || !agentComputer || Number(agentComputer.ownerUserId) !== ownerUserId)
       throw new RpcError(
         'PermissionDenied',
         '这是 ' + ownerName + ' 的个人凭证，仅 ' + ownerName + ' 的智能体可使用',
       )
-    if (ownerUser?.status !== 'active')
-      throw new RpcError('PermissionDenied', '该凭证已冻结')
+    if (ownerUser?.status !== 'active') throw new RpcError('PermissionDenied', '该凭证已冻结')
   } else {
     const [access] = await db
       .select({ id: credentialRepos.id })

@@ -447,10 +447,7 @@ const repoRemoveAgent: RpcHandler = async (ctx, raw) => {
 }
 
 const repoSetCredentialAutoMaterialize: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-    z.object({ repoId: IdSchema, credentialId: IdSchema, enabled: z.boolean() }),
-    raw,
-  )
+  const p = parse(z.object({ repoId: IdSchema, credentialId: IdSchema, enabled: z.boolean() }), raw)
   const orm = db(ctx)
   await assertRepo(orm, p.repoId)
   await requireManageRepo(ctx, p.repoId)
