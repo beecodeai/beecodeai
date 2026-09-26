@@ -89,6 +89,7 @@ interface ProviderDetailRow extends ProviderListRow {
   anthropicUrl: string | null
   openaiUrl: string | null
   isSupportResponsesApi: boolean
+  localGatewayEnabled: boolean
   apiKey: string
   hasApiKey: boolean
 }
@@ -259,6 +260,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
+    localGatewayEnabled: false,
     apiKey,
     hasApiKey: true,
     createdAt: expect.any(Number),
@@ -276,6 +278,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
+    localGatewayEnabled: false,
     apiKey,
     hasApiKey: true,
   })
@@ -309,6 +312,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
         modelApis,
         models,
         order: 11,
+        localGatewayEnabled: false,
         createdAt: expect.any(Number),
         updatedAt: expect.any(Number),
       },
@@ -382,6 +386,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
+    localGatewayEnabled: false,
     apiKey,
     hasApiKey: true,
   })
@@ -401,6 +406,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
         modelApis,
         models: [models[0]],
         order: 7,
+        localGatewayEnabled: false,
         createdAt: expect.any(Number),
         updatedAt: expect.any(Number),
       },
