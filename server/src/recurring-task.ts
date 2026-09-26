@@ -53,8 +53,8 @@ export async function closeTaskAndChainRecurring(
       dtstart: task.dtstart,
       recurringAgentIds: task.recurringAgentIds,
       nextRunAt: task.nextRunAt,
-      credentialIds: [],
-      referencedRepoIds: [],
+      credentialIds: task.credentialIds,
+      referencedRepoIds: task.referencedRepoIds,
     })
     .returning()
   if (!next) throw new Error('Recurring task insert returned no row')

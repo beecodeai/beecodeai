@@ -16,12 +16,14 @@ import {
   agents,
   computers,
   credentialFiles,
+  credentialRepos,
   credentials,
   modelProviders,
   repos,
   sessions,
   taskEvents,
   tasks,
+  users,
 } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -141,14 +143,12 @@ const context: RpcHandler = async (ctx, raw) => {
     ? await db.select().from(repos).where(inArray(repos.id, referencedRepoIds))
     : []
   const referencedById = new Map(referencedRows.map((repo) => [repo.id, repo]))
-  const credentialIdsByRepo = await repoCredentialIdsMap(db, [
-    Number(authority.repo.id),
-    ...referencedRepoIds,
-  ])
+  // 只有任务所属库的凭证会自动带上；被引用库不再隐式带入凭证（跨库用显式共享或新建）。
+  const credentialIdsByRepo = await repoCredentialIdsMap(db, [Number(authority.repo.id)])
   const referencedRepos = referencedRepoIds.map((repoId) => {
     const repo = referencedById.get(repoId)
     if (!repo) throw new RpcError('InternalError', 'Referenced repo is missing')
-    return repoRow(repo, credentialIdsByRepo.get(Number(repo.id)) ?? [])
+    return repoRow(repo, [])
   })
   const state = await listAgentMemoryState(db, {
     actor: {
@@ -239,12 +239,60 @@ const credential: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ sessionId: IdSchema, credentialId: IdSchema }), raw)
   const db = sql(ctx)
   await assertSessionComputer(ctx, p.sessionId)
-  await sessionAuthority(db, p.sessionId)
+  const authority = await sessionAuthority(db, p.sessionId)
+  const taskRepoId = Number(authority.repo.id)
   const [credential] = await db
     .select()
     .from(credentials)
     .where(and(eq(credentials.id, p.credentialId), isNull(credentials.deletedAt)))
-  if (!credential) throw new RpcError('ObjectNotFound', 'Credential not found')
+  if (!credential) throw new RpcError('ObjectNotFound', '该凭证已被删除')
+  if (credential.repoId === null) {
+    const ownerUserId = credential.ownerUserId === null ? null : Number(credential.ownerUserId)
+    const [ownerUser] = ownerUserId === null
+      ? []
+      : await db
+          .select({ displayName: users.displayName, status: users.status })
+          .from(users)
+          .where(eq(users.id, ownerUserId))
+          .limit(1)
+    const ownerName = ownerUser?.displayName ?? '该用户'
+    const [agentComputer] = await db
+      .select({ ownerUserId: computers.ownerUserId })
+      .from(computers)
+      .where(eq(computers.id, Number(authority.agent.computerId)))
+      .limit(1)
+    if (
+      ownerUserId === null ||
+      !agentComputer ||
+      Number(agentComputer.ownerUserId) !== ownerUserId
+    )
+      throw new RpcError(
+        'PermissionDenied',
+        '这是 ' + ownerName + ' 的个人凭证，仅 ' + ownerName + ' 的智能体可使用',
+      )
+    if (ownerUser?.status !== 'active')
+      throw new RpcError('PermissionDenied', '该凭证已冻结')
+  } else {
+    const [access] = await db
+      .select({ id: credentialRepos.id })
+      .from(credentialRepos)
+      .where(
+        and(
+          eq(credentialRepos.credentialId, p.credentialId),
+          eq(credentialRepos.repoId, taskRepoId),
+        ),
+      )
+      .limit(1)
+    if (!access)
+      throw new RpcError('PermissionDenied', '该凭证没有共享给本库；请让负责方共享或新建')
+    const [ownerRepo] = await db
+      .select({ deletedAt: repos.deletedAt })
+      .from(repos)
+      .where(eq(repos.id, Number(credential.repoId)))
+      .limit(1)
+    if (!ownerRepo || ownerRepo.deletedAt !== null)
+      throw new RpcError('PermissionDenied', '该凭证已冻结')
+  }
   const files = await db
     .select({
       name: credentialFiles.name,

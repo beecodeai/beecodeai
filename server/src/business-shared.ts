@@ -5,6 +5,7 @@ import {
   agents,
   collections,
   computers,
+  credentialRepos,
   credentials,
   modelProviders,
   repoMembers,
@@ -111,20 +112,18 @@ export async function repoCredentialIdsMap(
   for (const repoId of repoIds) result.set(repoId, [])
   if (repoIds.length === 0) return result
   const rows = await db
-    .select({ id: credentials.id, repoId: credentials.repoId })
-    .from(credentials)
+    .select({ id: credentials.id, repoId: credentialRepos.repoId })
+    .from(credentialRepos)
+    .innerJoin(credentials, eq(credentials.id, credentialRepos.credentialId))
     .where(
       and(
-        inArray(credentials.repoId, repoIds),
-        eq(credentials.autoMaterialize, true),
+        inArray(credentialRepos.repoId, repoIds),
+        eq(credentialRepos.autoMaterialize, true),
         isNull(credentials.deletedAt),
       ),
     )
     .orderBy(asc(credentials.id))
-  for (const row of rows) {
-    if (row.repoId === null) continue
-    result.get(Number(row.repoId))?.push(Number(row.id))
-  }
+  for (const row of rows) result.get(Number(row.repoId))?.push(Number(row.id))
   return result
 }
 

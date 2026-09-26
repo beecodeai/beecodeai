@@ -295,6 +295,13 @@
       "when": 1790268944584,
       "tag": "0041_task-user-states",
       "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1790403434623,
+      "tag": "0042_credential-two-scopes",
+      "breakpoints": true
     }
   ]
 }
