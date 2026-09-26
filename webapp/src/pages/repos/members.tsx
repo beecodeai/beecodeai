@@ -1,8 +1,8 @@
 /**
  * RepoMembers — 代码库成员页
  *
- * 负责人 / 成员（Human）/ Agent 三段 + 已失效坏引用；增删入口。
- * 无头像：全部为文字行。计数与 repo/list 同口径（成员=全部行，Agent=active）。
+ * 负责人 / 用户 / 智能体 三段 + 已失效坏引用；增删入口。
+ * 无头像：全部为文字行。计数与 repo/list 同口径（用户=repoMembers 全部行，智能体=active）。
  */
 
 import { AlertCircle, Bot, Plus, Trash2, UserCog, Users } from 'lucide-react'
@@ -20,6 +20,7 @@ import {
   RemoveConfirmSheet,
 } from '@/components/repos/repo-member-sheets'
 import { Button, Skeleton } from '@/components/ui'
+import { useUserCardStore } from '@/components/user-card/user-card-store'
 import type { RepoAgent, RepoAgentStatus, RepoMember, RepoOwner } from '@/lib/schemas/repos-api'
 import { isSdkError } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
@@ -206,7 +207,7 @@ export function RepoMembers() {
     return (
       <Row
         key={agent.agentId}
-        name={unknown ? '未知 Agent（已删除）' : (agent.name ?? `Agent #${agent.agentId}`)}
+        name={unknown ? '未知智能体（已删除）' : (agent.name ?? `智能体 #${agent.agentId}`)}
         subtitle={unknown ? `ID: ${agent.agentId}` : computerName(agent)}
         badge={<AgentStatusBadge status={agent.status} />}
         action={
@@ -220,8 +221,8 @@ export function RepoMembers() {
                 kind: 'removeAgent',
                 agentId: agent.agentId,
                 name: unknown
-                  ? `未知 Agent（ID: ${agent.agentId}）`
-                  : (agent.name ?? `Agent #${agent.agentId}`),
+                  ? `未知智能体（ID: ${agent.agentId}）`
+                  : (agent.name ?? `智能体 #${agent.agentId}`),
               })
             }
           >
@@ -243,7 +244,7 @@ export function RepoMembers() {
             variant="primary"
             size="icon"
             className="rounded-full"
-            aria-label="添加成员或 Agent"
+            aria-label="添加成员或智能体"
             onClick={() => setSheet({ kind: 'add' })}
           >
             <Plus size={20} />
@@ -292,6 +293,7 @@ export function RepoMembers() {
                   <Row
                     name={controller.owner.displayName ?? '未知用户'}
                     subtitle={ownerSubtitle(controller.owner)}
+                    onNameClick={() => useUserCardStore.getState().open(controller.owner!.userId)}
                     action={
                       <Button
                         variant="ghost"
@@ -327,9 +329,9 @@ export function RepoMembers() {
             </div>
 
             <div className="mt-4">
-              <Subhead icon={Users} label={`成员（${controller.members.length}）`} />
+              <Subhead icon={Users} label={`用户（${controller.members.length}）`} />
               {controller.members.length === 0 ? (
-                <EmptyRow text="暂未添加成员" />
+                <EmptyRow text="暂未添加用户" />
               ) : (
                 <div className="bg-background">
                   {controller.members.map((member) => {
@@ -341,6 +343,7 @@ export function RepoMembers() {
                         key={member.userId}
                         name={member.displayName}
                         subtitle={memberSubtitle(member)}
+                        onNameClick={() => useUserCardStore.getState().open(member.userId)}
                         action={
                           <Button
                             variant="ghost"
@@ -367,11 +370,11 @@ export function RepoMembers() {
             </div>
 
             <div className="mt-4">
-              <Subhead icon={Bot} label={`Agent（${activeAgents.length}）`} />
+              <Subhead icon={Bot} label={`智能体（${activeAgents.length}）`} />
               {controller.agents.length === 0 ? (
-                <EmptyRow text="暂未添加 Agent" />
+                <EmptyRow text="暂未添加智能体" />
               ) : activeAgents.length === 0 ? (
-                <EmptyRow text="暂无可用 Agent" />
+                <EmptyRow text="暂无可用智能体" />
               ) : (
                 <div className="bg-background">{activeAgents.map(renderAgentRow)}</div>
               )}
@@ -460,12 +463,14 @@ function Row({
   badge,
   action,
   muted,
+  onNameClick,
 }: {
   name: string
   subtitle?: string
   badge?: React.ReactNode
   action?: React.ReactNode
   muted?: boolean
+  onNameClick?: () => void
 }) {
   return (
     <div className="flex items-center gap-3 border-b border-border px-4 py-3 last:border-0">
@@ -476,7 +481,17 @@ function Row({
             muted ? 'text-muted-foreground' : 'font-medium text-foreground',
           )}
         >
-          {name}
+          {onNameClick ? (
+            <button
+              type="button"
+              onClick={onNameClick}
+              className="block max-w-full truncate text-left active:opacity-70"
+            >
+              {name}
+            </button>
+          ) : (
+            name
+          )}
         </div>
         {subtitle && (
           <div className="mt-0.5 truncate text-xs text-muted-foreground">{subtitle}</div>

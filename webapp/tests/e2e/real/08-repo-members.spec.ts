@@ -82,16 +82,16 @@ for (const viewport of viewports) {
     await expect(page.getByText(`代码库：${repo.name}`)).toBeVisible()
 
     // 空态（负责人已由创建者派生）
-    await expect(page.getByText('成员（0）')).toBeVisible()
-    await expect(page.getByText('暂未添加成员')).toBeVisible()
-    await expect(page.getByText('Agent（0）')).toBeVisible()
-    await expect(page.getByText('暂未添加 Agent')).toBeVisible()
+    await expect(page.getByText('用户（0）')).toBeVisible()
+    await expect(page.getByText('暂未添加用户')).toBeVisible()
+    await expect(page.getByText('智能体（0）')).toBeVisible()
+    await expect(page.getByText('暂未添加智能体')).toBeVisible()
     // 负责人邮箱：限定在成员页内容区，避免命中桌面布局中可见的「我的」中列邮箱
     await expect(content.getByText(user.email).first()).toBeVisible()
     await attach('empty')
 
     // 添加成员：添加 sheet → 成员多选 sheet
-    await page.getByRole('button', { name: '添加成员或 Agent' }).click()
+    await page.getByRole('button', { name: '添加成员或智能体' }).click()
     const addDialog = page.getByRole('dialog', { name: '添加', exact: true })
     await expect(addDialog.getByRole('button', { name: '添加成员' })).toBeVisible()
     await attach('add-sheet')
@@ -102,19 +102,19 @@ for (const viewport of viewports) {
     await memberDialog.getByRole('button', { name: user.displayName }).click()
     await expect(memberDialog.getByRole('button', { name: '确认添加（1）' })).toBeEnabled()
     await memberDialog.getByRole('button', { name: '确认添加（1）' }).click()
-    await expect(page.getByText('成员（1）')).toBeVisible()
+    await expect(page.getByText('用户（1）')).toBeVisible()
 
     // 添加 Agent
-    await page.getByRole('button', { name: '添加成员或 Agent' }).click()
+    await page.getByRole('button', { name: '添加成员或智能体' }).click()
     await page
       .getByRole('dialog', { name: '添加', exact: true })
-      .getByRole('button', { name: '添加 Agent' })
+      .getByRole('button', { name: '添加智能体' })
       .click()
-    const agentDialog = page.getByRole('dialog', { name: '添加 Agent', exact: true })
+    const agentDialog = page.getByRole('dialog', { name: '添加智能体', exact: true })
     await expect(agentDialog).toBeVisible()
     await attach('agent-sheet')
     await agentDialog.getByRole('button', { name: agent.name }).click()
-    await expect(page.getByText('Agent（1）')).toBeVisible()
+    await expect(page.getByText('智能体（1）')).toBeVisible()
     await expect(page.getByText('可用', { exact: true })).toBeVisible()
 
     // 负责人 sheet
@@ -155,14 +155,14 @@ for (const viewport of viewports) {
     await removeDialog.getByRole('button', { name: '移除', exact: true }).click()
     await expect(page.getByText('移除中…').first()).toBeVisible()
     await attach('removing')
-    await expect(page.getByText('成员（0）')).toBeVisible()
-    await expect(page.getByText('暂未添加成员')).toBeVisible()
+    await expect(page.getByText('用户（0）')).toBeVisible()
+    await expect(page.getByText('暂未添加用户')).toBeVisible()
 
     // 移除 Agent
     await page.getByRole('button', { name: '移除', exact: true }).first().click()
     const removeAgentDialog = page.getByRole('dialog', { name: agent.name, exact: true })
     await removeAgentDialog.getByRole('button', { name: '移除', exact: true }).click()
-    await expect(page.getByText('Agent（0）')).toBeVisible()
+    await expect(page.getByText('智能体（0）')).toBeVisible()
 
     await rpc(request, 'repo/delete', { id: repo.id })
     await rpc(request, 'agent/delete', { id: agent.id })
@@ -197,8 +197,8 @@ for (const viewport of viewports) {
 
     await page.goto(`/repos/${repo.id}/members`)
     await expect(page.getByText(`代码库：${repo.name}`)).toBeVisible()
-    await expect(page.getByText('Agent（0）')).toBeVisible()
-    await expect(page.getByText('暂无可用 Agent')).toBeVisible()
+    await expect(page.getByText('智能体（0）')).toBeVisible()
+    await expect(page.getByText('暂无可用智能体')).toBeVisible()
     await expect(page.getByText('已失效（1）')).toBeVisible()
     await expect(page.getByText('电脑不可用', { exact: true })).toBeVisible()
     await attach('bad-ref')
@@ -210,7 +210,7 @@ for (const viewport of viewports) {
     })
 
     // 重复冲突：先打开候选面板，再绕过 UI 预置成员，最后走 UI 添加
-    await page.getByRole('button', { name: '添加成员或 Agent' }).click()
+    await page.getByRole('button', { name: '添加成员或智能体' }).click()
     await page
       .getByRole('dialog', { name: '添加', exact: true })
       .getByRole('button', { name: '添加成员' })

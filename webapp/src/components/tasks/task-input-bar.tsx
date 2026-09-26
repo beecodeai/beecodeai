@@ -356,7 +356,7 @@ export function TaskInputBar({
   )
   const handleMentionUserPick = useCallback(
     (userId: number) => {
-      editorRef.current?.insertUserMention(userId, getUser(userId)?.displayName ?? '成员')
+      editorRef.current?.insertUserMention(userId, getUser(userId)?.displayName ?? '用户')
       requestAnimationFrame(restoreEditorFocus)
     },
     [getUser, restoreEditorFocus],

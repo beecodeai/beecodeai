@@ -203,7 +203,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                   : 'text-slate-500 hover:text-foreground',
               )}
             >
-              人类
+              用户
             </button>
           </div>
           <div className="relative mt-2">

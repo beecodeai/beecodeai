@@ -7,6 +7,7 @@ import { useCallback, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import type { MentionInfo } from '@/components/markdown/markdown-renderer.js'
+import { useUserCardStore } from '@/components/user-card/user-card-store'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import type { WorkflowAction } from '@/lib/task-workflow.js'
 import { useSessionStore } from '@/services/session-store'
@@ -128,7 +129,10 @@ export function useTaskDetailActions(taskId: number | undefined) {
 
   const handleMentionClick = useCallback(
     (mention: MentionInfo) => {
-      if (mention.type === 'agent') {
+      if (mention.type === 'user') {
+        const userId = Number(mention.id)
+        if (Number.isSafeInteger(userId) && userId > 0) useUserCardStore.getState().open(userId)
+      } else if (mention.type === 'agent') {
         navigate(`/agents/${mention.id}`)
       } else if (mention.type === 'task') {
         if (Number(mention.id) === taskId) {

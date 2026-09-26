@@ -13,6 +13,7 @@ import {
   DrawerTitle,
   Input,
 } from '@/components/ui'
+import { useUserCardStore } from '@/components/user-card/user-card-store'
 import type { HumanUser } from '@/lib/sdk/modules/auth'
 import type { AccountAction } from '@/lib/sdk/modules/user'
 import { getClient } from '@/services/agent-client'
@@ -43,7 +44,7 @@ function confirmationDescription(action: ConfirmationAction, isSelf: boolean): s
     return '停用后，该账号会立即退出所有 Web 和 App；Computer、Agent、Task 和运行中的 Agent Session 不受影响。'
   if (action === 'restore') return '恢复后，该账号可以重新登录。'
   if (action === 'promote') return '设为超级管理员后，该账号拥有全部系统权限。'
-  if (action === 'demote') return '取消后，该账号只保留普通成员权限。'
+  if (action === 'demote') return '取消后，该账号只保留普通用户权限。'
   return isSelf
     ? '这会退出你当前及其他设备上的全部登录。'
     : '这会退出该账号在 Web 和 App 上的全部登录。'
@@ -188,13 +189,19 @@ export function AccountManagement() {
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="font-medium">
-                    {user.displayName}
+                    <button
+                      type="button"
+                      onClick={() => useUserCardStore.getState().open(user.id)}
+                      className="text-left active:opacity-70"
+                    >
+                      {user.displayName}
+                    </button>
                     {self && <span className="ml-2 text-xs text-primary">本人</span>}
                   </div>
                   <div className="truncate text-sm text-muted-foreground">{user.email}</div>
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1 text-xs text-muted-foreground">
-                  <span>{user.isSuperAdmin ? '超级管理员' : '成员'}</span>
+                  <span>{user.isSuperAdmin ? '超级管理员' : '普通用户'}</span>
                   <span>{user.status === 'active' ? '正常' : '已停用'}</span>
                 </div>
               </div>

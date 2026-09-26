@@ -95,7 +95,7 @@ describe('Account management role gating', () => {
 
     await waitFor(() => expect(screen.getByText('member@example.test')).toBeInTheDocument())
     expect(screen.getAllByText('超级管理员')).toHaveLength(1)
-    expect(screen.getAllByText('成员')).toHaveLength(1)
+    expect(screen.getAllByText('普通用户')).toHaveLength(1)
     expect(screen.getAllByText('生成重置码')).toHaveLength(2)
     // 不给「本人」停用按钮，但可以调整任何人的角色。
     expect(screen.getAllByText('停用')).toHaveLength(1)

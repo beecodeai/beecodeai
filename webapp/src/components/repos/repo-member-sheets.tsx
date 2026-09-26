@@ -27,7 +27,7 @@ export function AddChooserSheet({
 }) {
   const items: PickerItem[] = [
     { id: 'member', label: '添加成员', subtitle: '从团队成员中选择（可多选）' },
-    { id: 'agent', label: '添加 Agent', subtitle: '选择要加入该代码库的 Agent' },
+    { id: 'agent', label: '添加智能体', subtitle: '选择要加入该代码库的智能体' },
   ]
   return (
     <PickerModal
@@ -94,12 +94,12 @@ export function AgentPickerSheet({
   return (
     <PickerModal
       visible={visible}
-      title="添加 Agent"
+      title="添加智能体"
       items={items}
       onSelect={(item) => {
         if (typeof item.id === 'number') onSelect(item.id)
       }}
-      emptyText="没有可添加的 Agent"
+      emptyText="没有可添加的智能体"
       onClose={onClose}
     />
   )
