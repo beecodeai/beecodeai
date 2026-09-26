@@ -29,7 +29,7 @@ const EMOJI = /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/u
 
 // 手机单栏（390×844）与 #958 桌面三栏（1280×900，≥lg）各拍一套，附件名带 viewport 后缀。
 const viewports = [
-  { label: 'mobile', suffix: '', width: 390, height: 844 },
+  { label: 'mobile', suffix: '', width: 360, height: 800 },
   { label: 'desktop', suffix: '-desktop', width: 1280, height: 900 },
 ] as const
 
@@ -60,11 +60,21 @@ for (const viewport of viewports) {
     }
 
     await page.goto('/repos')
-    const membersButton = page.getByRole('button', { name: `管理成员 ${repo.name}` })
-    await expect(membersButton).toBeVisible()
+    const repoRow = page.getByText(repo.name, { exact: true }).first()
+    await expect(repoRow).toBeVisible()
     await attach('list')
 
-    // 加载中：延迟首个 repo/get，截图骨架
+    // 列表点行进详情，再从详情「成员」入口进入成员页
+    const detailRepoGet = page.waitForResponse((response) =>
+      response.url().endsWith('/api/repo/get'),
+    )
+    await repoRow.click()
+    await expect(page).toHaveURL((url) => url.pathname === `/repos/${repo.id}`)
+    await detailRepoGet
+    const membersEntry = page.getByRole('button', { name: /位用户/ })
+    await expect(membersEntry).toBeVisible()
+
+    // 加载中：详情页 repo/get 已完成，延迟成员页首个 repo/get，截图骨架
     await page.route(
       `${serverUrl}/api/repo/get`,
       async (route) => {
@@ -73,7 +83,7 @@ for (const viewport of viewports) {
       },
       { times: 1 },
     )
-    await membersButton.click()
+    await membersEntry.click()
     await expect(page).toHaveURL(new RegExp(`/repos/${repo.id}/members$`))
     const content = page.getByTestId('repo-members-content')
     await expect(content.locator('.animate-pulse').first()).toBeVisible()

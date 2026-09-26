@@ -83,6 +83,13 @@ export class RepoModule {
     })
   }
 
+  setPinned(params: { id: number; pinned: boolean }): Promise<{
+    id: number
+    pinnedAt: number | null
+  }> {
+    return this.#http.post('repo/setPinned', { ...params })
+  }
+
   setCredentialAutoMaterialize(params: {
     repoId: number
     credentialId: number

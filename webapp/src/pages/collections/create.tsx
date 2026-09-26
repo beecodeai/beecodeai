@@ -11,7 +11,19 @@ import { toast } from 'sonner'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { Button, Checkbox, FormField, Input } from '@/components/ui'
+import { RepoCheckList } from '@/components/repo-check-list'
+import {
+  Button,
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+  FormField,
+  Input,
+} from '@/components/ui'
+import { useUnsavedChanges } from '@/navigation/unsaved-guard'
 import { useCollectionStore } from '@/services/collection-store'
 import { useRepoStore } from '@/services/repo-store'
 
@@ -58,9 +70,21 @@ export function CollectionCreate() {
 
   const canSave = name.trim() && !saving
 
+  const dirty = name.trim() !== '' || selectedRepoIds.length > 0
+  const { confirmOpen, confirmLeave, cancelLeave, requestLeave } = useUnsavedChanges(dirty, () =>
+    navigate('/collections'),
+  )
+
   return (
     <PageLayout>
-      <PageHeader title="创建清单" backButton="/collections" />
+      <PageHeader
+        title="创建清单"
+        backButton="/collections"
+        beforeBack={async () => {
+          void requestLeave()
+          return false
+        }}
+      />
 
       {/* Form */}
       <div className="flex-1 overflow-auto">
@@ -76,36 +100,16 @@ export function CollectionCreate() {
           </FormField>
         </div>
 
-        {/* 代码库多选 */}
-        {repos.length > 0 && (
-          <>
-            <div className="px-4 py-3 text-xs text-muted-foreground">选择关联的代码库（可选）</div>
-            <div className="divide-y divide-border">
-              {repos.map((repo) => (
-                <div
-                  key={repo.id}
-                  className="flex items-center gap-3 px-4 py-3 cursor-pointer active:bg-muted/50 transition-colors"
-                  onClick={() => toggleRepo(repo.id)}
-                >
-                  <Checkbox
-                    checked={selectedRepoIds.includes(repo.id)}
-                    aria-hidden
-                    tabIndex={-1}
-                    className="pointer-events-none"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[17px] text-foreground truncate">{repo.name}</div>
-                    {repo.description && (
-                      <div className="text-xs text-muted-foreground mt-0.5 truncate">
-                        {repo.description}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
+        {/* 代码库多选（全量内联勾选，已选置顶） */}
+        <div className="px-4 py-3">
+          <div className="mb-2 text-xs text-muted-foreground">关联的代码库（可选）</div>
+          <RepoCheckList
+            repos={repos}
+            selectedIds={selectedRepoIds}
+            onToggle={toggleRepo}
+            emptyText="还没有代码库，可先创建"
+          />
+        </div>
 
         <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
           创建清单后，可以在首页切换查看不同代码库的任务
@@ -130,6 +134,30 @@ export function CollectionCreate() {
           创建
         </Button>
       </PageFooter>
+
+      <Drawer
+        open={confirmOpen}
+        onOpenChange={(open) => {
+          if (!open) cancelLeave()
+        }}
+      >
+        <DrawerContent>
+          <DrawerHeader className="text-left">
+            <DrawerTitle>有未保存的改动，确定离开吗？</DrawerTitle>
+            <DrawerDescription className="mt-2 leading-6">
+              离开后本次修改不会保存。
+            </DrawerDescription>
+          </DrawerHeader>
+          <DrawerFooter>
+            <Button variant="destructive" size="lg" onClick={confirmLeave}>
+              离开
+            </Button>
+            <Button variant="outline" size="lg" onClick={cancelLeave}>
+              取消
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
     </PageLayout>
   )
 }

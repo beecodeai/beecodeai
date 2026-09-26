@@ -1,16 +1,21 @@
 /**
- * RepoButtonGroup — 项目按钮组选择器
+ * RepoButtonGroup — 建任务选库
  *
- * 水平排列的胶囊按钮，点击选中项目。
- * 替代 RepoSelectorRow + PickerModal，操作更快捷。
+ * 平铺当前上下文的代码库胶囊（默认选中第一个、不设上限）；末尾「更多…」打开全量
+ * 单选弹层，可从全部代码库中选。没有胶囊时给正常的「选择代码库」按钮。
  */
 
+import { ChevronDown } from 'lucide-react'
+import { useState } from 'react'
+import { RepoPickerSheet } from '@/components/repo-picker-sheet.js'
 import { cn } from '@/lib/utils'
 import type { RepoConfig } from '@/services/repo-store.js'
 
 interface RepoButtonGroupProps {
-  /** 可选项目列表 */
+  /** 平铺的代码库（按当前清单类型收窄） */
   repos: RepoConfig[]
+  /** 全量代码库（「更多…」/「选择代码库」的候选） */
+  allRepos: RepoConfig[]
   /** 当前选中的 repo id */
   selectedId?: number | null
   /** 选中回调 */
@@ -21,46 +26,79 @@ interface RepoButtonGroupProps {
 
 export function RepoButtonGroup({
   repos,
+  allRepos,
   selectedId,
   onSelect,
   disabled = false,
 }: RepoButtonGroupProps) {
-  if (repos.length === 0) {
+  const [pickerOpen, setPickerOpen] = useState(false)
+
+  if (disabled) {
     return (
       <div className="px-4 py-3.5">
-        <div className="text-[13px] text-muted-foreground mb-2">项目</div>
-        <div className="text-[15px] text-muted-foreground">暂无项目，请先在设置中添加</div>
+        <div className="mb-2 text-[13px] text-muted-foreground">代码库</div>
+        <div className="text-[15px] text-foreground">
+          {allRepos.find((repo) => repo.id === selectedId)?.name ?? '—'}
+        </div>
       </div>
     )
   }
 
+  const openPicker = () => setPickerOpen(true)
+
   return (
     <div className="px-4 py-3.5">
-      <div className="text-[13px] text-muted-foreground mb-2">项目</div>
-      <div className="max-h-[120px] overflow-y-auto">
-        <div className="flex flex-wrap gap-2">
+      <div className="mb-2 text-[13px] text-muted-foreground">代码库</div>
+      {allRepos.length === 0 ? (
+        <div className="text-[15px] text-muted-foreground">暂无代码库，请先在设置中创建</div>
+      ) : repos.length === 0 ? (
+        <button
+          type="button"
+          onClick={openPicker}
+          className="flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2.5 text-left text-[15px] text-foreground active:bg-muted/50"
+        >
+          <span>选择代码库</span>
+          <ChevronDown size={16} className="shrink-0 text-muted-foreground" />
+        </button>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
           {repos.map((repo) => {
             const isSelected = repo.id === selectedId
             return (
               <button
                 key={repo.id}
                 type="button"
-                disabled={disabled}
                 onClick={() => onSelect(repo.id)}
                 className={cn(
-                  'px-3.5 py-1.5 rounded-full text-[14px] transition-colors shrink-0',
+                  'shrink-0 rounded-full px-3.5 py-1.5 text-[14px] transition-colors',
                   isSelected
                     ? 'bg-foreground text-background'
-                    : 'border border-border text-foreground',
-                  disabled ? 'opacity-60 cursor-not-allowed' : !isSelected && 'active:bg-muted/50',
+                    : 'border border-border text-foreground active:bg-muted/50',
                 )}
               >
                 {repo.name}
               </button>
             )
           })}
+          <button
+            type="button"
+            onClick={openPicker}
+            className="shrink-0 rounded-full border border-dashed border-border px-3.5 py-1.5 text-[14px] text-muted-foreground active:bg-muted/50"
+          >
+            更多…
+          </button>
         </div>
-      </div>
+      )}
+
+      <RepoPickerSheet
+        visible={pickerOpen}
+        title="选择代码库"
+        repos={allRepos}
+        disabledId={selectedId}
+        showCurrent
+        onSelect={onSelect}
+        onClose={() => setPickerOpen(false)}
+      />
     </div>
   )
 }

@@ -12,6 +12,7 @@ const EXPECTED_NON_NONE = new Set([
   'task/setOwner',
   'repo/get',
   'repo/list',
+  'repo/setPinned',
 ])
 
 describe('repo read scope registry', () => {
@@ -19,7 +20,7 @@ describe('repo read scope registry', () => {
     expect(Object.keys(REPO_READ_SCOPE).sort()).toEqual([...SERVER_METHODS].sort())
   })
 
-  it('classifies exactly the six task/repo entries as non-none', () => {
+  it('classifies exactly the seven task/repo entries as non-none', () => {
     const actual = new Set(
       [...SERVER_METHODS].filter((method) => REPO_READ_SCOPE[method].kind !== 'none'),
     )
@@ -30,6 +31,7 @@ describe('repo read scope registry', () => {
     expect(REPO_READ_SCOPE['task/get']).toEqual({ kind: 'task', param: 'id' })
     expect(REPO_READ_SCOPE['task/getEvents']).toEqual({ kind: 'task', param: 'taskId' })
     expect(REPO_READ_SCOPE['repo/get']).toEqual({ kind: 'repo', param: 'id' })
+    expect(REPO_READ_SCOPE['repo/setPinned']).toEqual({ kind: 'repo', param: 'id' })
     expect(REPO_READ_SCOPE['task/list']).toEqual({ kind: 'query-filtered' })
     expect(REPO_READ_SCOPE['repo/list']).toEqual({ kind: 'query-filtered' })
     expect(REPO_READ_SCOPE['task/search']).toEqual({ kind: 'query-filtered' })

@@ -1,22 +1,21 @@
 /**
- * ReposList 卡片测试
+ * ReposList 扁平列表测试
  *
- * 覆盖：卡片展示代码库类型/地址/凭证摘要，凭证入口与编辑入口跳转正确。
+ * 覆盖：行展示名称 + 完整地址；点行进详情；置顶排最前；搜索过滤与空态。
  */
 import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useRepoStore } from '@/services/repo-store'
 import { ReposList } from '../../../../src/pages/repos/list'
 
-const { listReposMock, listCredentialsMock } = vi.hoisted(() => ({
+const { listReposMock } = vi.hoisted(() => ({
   listReposMock: vi.fn(),
-  listCredentialsMock: vi.fn(),
 }))
 
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     repo: { list: listReposMock },
-    credential: { list: listCredentialsMock },
   }),
 }))
 
@@ -33,65 +32,74 @@ const repoConfig = (overrides: Record<string, unknown>) => ({
   allowInitScript: false,
   initSource: 'repo_file',
   workdirCacheSource: 'repo_file',
-  credentialIds: [40],
+  credentialIds: [],
+  canManage: true,
+  pinnedAt: null,
   createdAt: 1,
   updatedAt: 1,
   deletedAt: null,
   ...overrides,
 })
 
+function renderList() {
+  return render(
+    <MemoryRouter initialEntries={['/repos']}>
+      <Routes>
+        <Route path="/repos" element={<ReposList />} />
+        <Route path="/repos/:id" element={<div>Repo detail</div>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
 describe('ReposList', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    useRepoStore.setState({ repos: [], historicalRepos: {}, loading: false, error: null })
     listReposMock.mockResolvedValue([
       repoConfig({}),
       repoConfig({
         id: 8,
         name: 'example',
         repoType: 'local_path',
+        gitUrl: null,
         localPath: '~/work/example',
-        credentialIds: [],
       }),
     ])
-    listCredentialsMock.mockResolvedValue([
-      { id: 40, name: 'a', repoId: 7 },
-      { id: 41, name: 'b', repoId: 7 },
-      { id: 42, name: 'c', repoId: 8 },
-    ])
   })
 
-  it('展示凭证摘要，并提供编辑与凭证入口', async () => {
-    render(
-      <MemoryRouter initialEntries={['/repos']}>
-        <Routes>
-          <Route path="/repos" element={<ReposList />} />
-          <Route path="/repos/:id" element={<div>Repo detail</div>} />
-          <Route path="/repos/:repoId/credentials" element={<div>Repo credentials</div>} />
-        </Routes>
-      </MemoryRouter>,
-    )
-
+  it('展示完整地址并点整行进详情', async () => {
+    renderList()
     expect(await screen.findByText('beecodeai')).toBeInTheDocument()
-    expect(screen.getByText('git@github.com:beecodeai/beecodeai.git')).toBeInTheDocument()
-    expect(screen.getByText('凭证 2 个 · 1 个自动带上')).toBeInTheDocument()
-    expect(screen.getByText('凭证 1 个')).toBeInTheDocument()
+    expect(screen.getByText('github.com/beecodeai/beecodeai')).toBeInTheDocument()
+    expect(screen.getByText('~/work/example')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '管理凭证 beecodeai' }))
-    expect(screen.getByText('Repo credentials')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('beecodeai'))
+    expect(screen.getByText('Repo detail')).toBeInTheDocument()
   })
 
-  it('卡片上的编辑入口进入代码库详情', async () => {
-    render(
-      <MemoryRouter initialEntries={['/repos']}>
-        <Routes>
-          <Route path="/repos" element={<ReposList />} />
-          <Route path="/repos/:id" element={<div>Repo detail</div>} />
-          <Route path="/repos/:repoId/credentials" element={<div>Repo credentials</div>} />
-        </Routes>
-      </MemoryRouter>,
-    )
+  it('置顶项排最前，搜索就地过滤，无命中给空态', async () => {
+    listReposMock.mockResolvedValue([
+      repoConfig({ name: 'beecodeai' }),
+      repoConfig({
+        id: 8,
+        name: 'example',
+        repoType: 'local_path',
+        gitUrl: null,
+        localPath: '~/work/example',
+        pinnedAt: 100,
+      }),
+    ])
+    renderList()
+    const rows = await screen.findAllByRole('button', { name: /example|beecodeai/ })
+    expect(rows[0]).toHaveTextContent('example')
+    expect(screen.getByLabelText('已置顶')).toBeInTheDocument()
 
-    fireEvent.click(await screen.findByRole('button', { name: '编辑代码库 beecodeai' }))
-    expect(screen.getByText('Repo detail')).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText('搜索代码库'), { target: { value: 'beecodeai' } })
+    expect(screen.getByText('beecodeai')).toBeInTheDocument()
+    expect(screen.queryByText('example')).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('搜索代码库'), { target: { value: 'zzz' } })
+    expect(screen.getByText('没有找到匹配的代码库')).toBeInTheDocument()
   })
 })

@@ -18,10 +18,19 @@ import {
   repoAgentsByIds,
   repoCredentialIdsMap,
   repoMembersByRepo,
+  repoPinnedAtMap,
   repoRow,
   resolveRepoOwner,
 } from './business-shared.js'
-import { credentialRepos, credentials, repoMembers, repos, tasks, users } from './db/schema.js'
+import {
+  credentialRepos,
+  credentials,
+  repoMembers,
+  repos,
+  repoUserPrefs,
+  tasks,
+  users,
+} from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { closeTaskAndChainRecurring } from './recurring-task.js'
 import {
@@ -184,12 +193,15 @@ const repoList: RpcHandler = async (ctx, raw) => {
   }
   const activeAgents = await activeAgentIdSet(orm)
   const managing = actor.isSuperAdmin ? null : await manageableRepoIds(orm, actor)
+  // pinnedAt 是 Human 个人偏好；Agent 调用（daemon CLI）无 humanPrincipal → null。
+  const pinnedByRepo = await repoPinnedAtMap(orm, ctx.humanPrincipal?.userId, repoIds)
   return {
     items: rows.map((row) => ({
       ...repoRow(row, credentialIdsByRepo.get(Number(row.id)) ?? []),
       canManage: actor.isSuperAdmin || (managing?.has(Number(row.id)) ?? false),
       humanMemberCount: humanMemberCounts.get(Number(row.id)) ?? 0,
       agentCount: numberArray(row.agentIds).filter((id) => activeAgents.has(id)).length,
+      pinnedAt: pinnedByRepo.get(Number(row.id)) ?? null,
       initSource: row.initSh === null ? 'repo_file' : 'database',
       workdirCacheSource: row.workdirCacheJson === null ? 'repo_file' : 'database',
     })),
@@ -208,13 +220,47 @@ const repoGet: RpcHandler = async (ctx, raw) => {
     resolveRepoOwner(orm, row.ownerUserId),
   ])
   const agents = await repoAgentsByIds(orm, numberArray(row.agentIds))
+  const pinnedByRepo = await repoPinnedAtMap(orm, ctx.humanPrincipal?.userId, [p.id])
   return {
     ...repoRow(row, credentialIdsByRepo.get(p.id) ?? []),
     canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
+    pinnedAt: pinnedByRepo.get(p.id) ?? null,
     owner,
     members: memberMap.get(p.id) ?? [],
     agents,
   }
+}
+
+const repoSetPinned: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema, pinned: z.boolean() }), raw)
+  const userId = ctx.humanPrincipal?.userId
+  if (!userId) throw new RpcError('AuthenticationRequired', 'Human authentication is required')
+  const orm = db(ctx)
+  await assertRepo(orm, p.id)
+  const at = now()
+  await orm.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({ pinnedAt: repoUserPrefs.pinnedAt })
+      .from(repoUserPrefs)
+      .where(and(eq(repoUserPrefs.userId, userId), eq(repoUserPrefs.repoId, p.id)))
+      .limit(1)
+    const alreadyPinned = existing?.pinnedAt != null
+    // 与 task/setPinned 对齐：仅布尔状态变化时写入，同值重复置顶不刷新时间。
+    if (p.pinned === alreadyPinned) return
+    await tx
+      .insert(repoUserPrefs)
+      .values({ userId, repoId: p.id, pinnedAt: p.pinned ? at : null, updatedAt: at })
+      .onConflictDoUpdate({
+        target: [repoUserPrefs.userId, repoUserPrefs.repoId],
+        set: { pinnedAt: p.pinned ? at : null, updatedAt: at },
+      })
+  })
+  const [state] = await orm
+    .select({ pinnedAt: repoUserPrefs.pinnedAt })
+    .from(repoUserPrefs)
+    .where(and(eq(repoUserPrefs.userId, userId), eq(repoUserPrefs.repoId, p.id)))
+    .limit(1)
+  return { id: p.id, pinnedAt: state?.pinnedAt == null ? null : Number(state.pinnedAt) }
 }
 
 const repoUpdate: RpcHandler = async (ctx, raw) => {
@@ -570,6 +616,7 @@ export function registerRepoRoutes(register: Register) {
     'repo/removeAgent': repoRemoveAgent,
     'repo/removeCredentialShare': repoRemoveCredentialShare,
     'repo/setCredentialAutoMaterialize': repoSetCredentialAutoMaterialize,
+    'repo/setPinned': repoSetPinned,
   }))
     register(method, handler)
 }

@@ -73,7 +73,11 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   await expect(page).toHaveURL(/\/repos$/)
 
   await page.goto('/home/tasks/create')
-  await page.getByRole('button', { name: repoName, exact: true }).click()
+  const repoPill = page.getByRole('button', { name: repoName, exact: true })
+  if ((await repoPill.count()) === 0) {
+    await page.getByRole('button', { name: '选择代码库' }).click()
+  }
+  await repoPill.click()
   await page.getByPlaceholder('输入任务标题...').fill(taskTitle)
   await page
     .locator('[contenteditable="true"][data-placeholder="详细描述你的任务..."]')

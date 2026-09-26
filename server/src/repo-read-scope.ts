@@ -119,6 +119,7 @@ export const REPO_READ_SCOPE = {
   'repo/removeCredentialShare': { kind: 'none' },
   'repo/removeMember': { kind: 'none' },
   'repo/setCredentialAutoMaterialize': { kind: 'none' },
+  'repo/setPinned': { kind: 'repo', param: 'id' },
   'repo/update': { kind: 'none' },
   'search/rebuild': { kind: 'none' },
   'search/status': { kind: 'none' },

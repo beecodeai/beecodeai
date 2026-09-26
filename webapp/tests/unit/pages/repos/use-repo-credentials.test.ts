@@ -6,7 +6,7 @@ const list = vi.fn()
 
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
-    credential: { list: () => list() },
+    credential: { list: (...args: unknown[]) => list(...args) },
   }),
 }))
 
@@ -19,7 +19,14 @@ const credential = (overrides: Partial<CredentialSummary>): CredentialSummary =>
   instructions: '',
   envConfigured: false,
   repoId: 7,
+  ownerRepoId: 7,
+  ownerRepoName: 'Repo',
+  ownerUserId: null,
+  ownerName: null,
+  scope: 'repo',
   autoMaterialize: false,
+  canManage: true,
+  frozen: false,
   files: [],
   createdAt: 1,
   updatedAt: 1,
@@ -31,15 +38,15 @@ describe('useRepoOwnedCredentials', () => {
     vi.clearAllMocks()
   })
 
-  it('只返回归属当前 Repo 的凭证', async () => {
+  it('按 repoId 调 credential/list，返回可用凭证并统计自动带上', async () => {
     list.mockResolvedValue([
-      credential({ id: 1, name: 'A', repoId: 7 }),
-      credential({ id: 2, name: 'B', repoId: 8 }),
-      credential({ id: 3, name: 'C', repoId: null }),
+      credential({ id: 1, name: 'A', autoMaterialize: true }),
+      credential({ id: 2, name: 'B', autoMaterialize: false }),
     ])
     const { result } = renderHook(() => useRepoOwnedCredentials(7))
-    await waitFor(() => expect(result.current.owned).toHaveLength(1))
-    expect(result.current.owned[0]?.name).toBe('A')
+    await waitFor(() => expect(result.current.owned).toHaveLength(2))
+    expect(list).toHaveBeenCalledWith({ repoId: 7 })
+    expect(result.current.autoCount).toBe(1)
   })
 
   it('加载失败给出错误，reload 后可恢复', async () => {
@@ -47,7 +54,7 @@ describe('useRepoOwnedCredentials', () => {
     const { result } = renderHook(() => useRepoOwnedCredentials(7))
     await waitFor(() => expect(result.current.error).toBe('boom'))
 
-    list.mockResolvedValueOnce([credential({ id: 1, repoId: 7 })])
+    list.mockResolvedValueOnce([credential({ id: 1 })])
     await act(async () => {
       await result.current.reload()
     })

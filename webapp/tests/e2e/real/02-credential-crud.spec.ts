@@ -13,10 +13,12 @@ test('Credential two-scope management reads back from the real Server', async ({
     repoType: 'empty',
   })
 
-  // 从代码库卡片的「凭证」入口进入代码库凭证区
+  // 从代码库列表点行进详情，再从详情「凭证」入口进入代码库凭证区
   await page.goto('/repos')
-  await expect(page.getByText(repoName, { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '管理凭证 ' + repoName, exact: true }).click()
+  await expect(page.getByText(repoName, { exact: true }).first()).toBeVisible()
+  await page.getByText(repoName, { exact: true }).first().click()
+  await expect(page).toHaveURL((url) => url.pathname === '/repos/' + String(repo.id))
+  await page.getByRole('button', { name: /个凭证/ }).click()
   await expect(page).toHaveURL(new RegExp('/repos/' + repo.id + '/credentials$'))
   await expect(page.getByText('该代码库还没有可用凭证')).toBeVisible()
 

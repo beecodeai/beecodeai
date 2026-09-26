@@ -56,7 +56,7 @@ import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
 import { aggregateComputerHealth } from './system-health'
 
 // ---------------------------------------------------------------------------
-// SetupGuide — 新用户引导（个人没有项目或 Agent 时显示）
+// SetupGuide — 新用户引导（个人没有代码库或智能体时显示）
 // ---------------------------------------------------------------------------
 
 interface SetupGuideProps {
@@ -83,9 +83,9 @@ export function SetupGuide({ myComputers, ready, hasTasks }: SetupGuideProps) {
 
   const missing = !hasRepos
     ? hasAgents
-      ? '可用的项目'
-      : '可用的项目和自己电脑上的 Agent'
-    : '自己电脑上的 Agent'
+      ? '可用的代码库'
+      : '可用的代码库和自己电脑上的智能体'
+    : '自己电脑上的智能体'
 
   const addRepoButton = !hasRepos && (
     <Button
@@ -95,7 +95,7 @@ export function SetupGuide({ myComputers, ready, hasTasks }: SetupGuideProps) {
       onClick={() => navigate('/repos/create')}
     >
       <FolderOpen size={18} className="mr-2" />
-      添加项目
+      添加代码库
     </Button>
   )
 
@@ -107,7 +107,7 @@ export function SetupGuide({ myComputers, ready, hasTasks }: SetupGuideProps) {
       onClick={() => navigate('/agents/create')}
     >
       <Bot size={18} className="mr-2" />
-      添加 Agent
+      添加智能体
     </Button>
   )
 

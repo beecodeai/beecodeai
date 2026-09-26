@@ -302,6 +302,13 @@
       "when": 1790403434623,
       "tag": "0042_credential-two-scopes",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1790426425697,
+      "tag": "0043_repo-user-prefs",
+      "breakpoints": true
     }
   ]
 }

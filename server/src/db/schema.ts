@@ -360,6 +360,20 @@ export const repoMembers = pgTable(
   ],
 )
 
+// 每个用户对代码库的个人偏好（目前只有置顶）；与 taskUserStates 同构。
+// pinnedAt = 本用户置顶时间，null = 未置顶；repo 删除不清理此表（读时按可见性过滤）。
+export const repoUserPrefs = pgTable(
+  'repoUserPrefs',
+  {
+    id: id(),
+    userId: integer('userId').notNull(),
+    repoId: integer('repoId').notNull(),
+    pinnedAt: timestamp('pinnedAt'),
+    updatedAt: timestamp('updatedAt').notNull(),
+  },
+  (table) => [uniqueIndex('idx_repoUserPrefs_user_repo').on(table.userId, table.repoId)],
+)
+
 export const memories = pgTable(
   'memories',
   {

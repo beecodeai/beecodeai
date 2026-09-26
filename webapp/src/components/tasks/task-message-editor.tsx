@@ -17,6 +17,7 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useSta
 import { toast } from 'sonner'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
+import { RepoPickerSheet } from '@/components/repo-picker-sheet.js'
 import { getFileIcon, truncateName } from '@/components/tasks/attachment-utils.js'
 import type { RepoListResponse } from '@/lib/schemas/repos-api.js'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from '@/lib/sdk/modules/attachment.js'
@@ -486,16 +487,13 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     // ── Repo Picker ──
 
-    const repoPickerItems: PickerItem[] = repos.map((r) => ({
-      id: r.id,
-      label: r.name,
-      subtitle: r.description || undefined,
-      disabled: repoId ? r.id === repoId : false,
-    }))
-
-    const handleRepoPick = useCallback((item: PickerItem) => {
-      typeof item.id === 'number' && editorRef.current?.insertRepoMention(item.id, item.label)
-    }, [])
+    const handleRepoPick = useCallback(
+      (id: number) => {
+        const repo = repos.find((item) => item.id === id)
+        editorRef.current?.insertRepoMention(id, repo?.name ?? '')
+      },
+      [repos],
+    )
 
     // Expose insertMention for parent (task-input-bar Agent picker)
     useImperativeHandle(ref, () => ({
@@ -775,13 +773,14 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         />
 
         {/* Repo Picker */}
-        <PickerModal
+        <RepoPickerSheet
           visible={repoPickerOpen}
           title="引用代码库"
-          items={repoPickerItems}
+          repos={repos}
+          disabledId={repoId ?? null}
+          subtitle="description"
           onSelect={handleRepoPick}
           onClose={() => setRepoPickerOpen(false)}
-          emptyText="暂无代码库"
         />
       </div>
     )

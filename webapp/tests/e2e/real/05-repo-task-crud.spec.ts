@@ -143,7 +143,11 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   await expect(page).toHaveURL(/\/repos$/)
 
   await page.goto('/home/tasks/create')
-  await page.getByRole('button', { name: taskRepoName, exact: true }).click()
+  const taskRepoPill = page.getByRole('button', { name: taskRepoName, exact: true })
+  if ((await taskRepoPill.count()) === 0) {
+    await page.getByRole('button', { name: '选择代码库' }).click()
+  }
+  await taskRepoPill.click()
   await page.getByPlaceholder('输入任务标题...').fill(taskTitle)
   await page
     .locator('[contenteditable="true"][data-placeholder="详细描述你的任务..."]')

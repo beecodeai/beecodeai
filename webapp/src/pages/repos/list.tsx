@@ -1,18 +1,18 @@
 /**
- * Repo List Page — 代码库列表（卡片）
+ * Repo List Page — 代码库列表（扁平紧凑行）
  *
- * 对齐电脑管理页：卡片承载摘要与操作，凭证入口直接放在卡片上。
- * 凭证归属由所属代码库决定，凭证管理入口随之下沉到每个代码库。
+ * 置顶项排最前（图钉跟在库名后），其余按名称；行 = 名称 + 完整 Git 地址；
+ * 点整行进详情。搜索就地过滤（不分组、不自动聚焦）。
  */
 
-import { Code, FolderOpen, GitBranch, Key, Plus } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Code, FolderOpen, GitBranch, Pin, Plus, Search, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
+import { repoMatchesQuery, repoSourceLabel, sortReposByPinned } from '@/lib/repo-source'
 import type { RepoType } from '@/lib/schemas/repos-api'
-import { getClient } from '@/services/agent-client'
 import { useRepoStore } from '@/services/repo-store'
 
 const TYPE_ICON_COLOR: Record<RepoType, string> = {
@@ -29,34 +29,16 @@ function RepoTypeIcon({ type }: { type: RepoType }) {
 export function ReposList() {
   const navigate = useNavigate()
   const { repos, loading, error, fetchRepos } = useRepoStore()
-  const [credentialCounts, setCredentialCounts] = useState<Record<number, number> | null>(null)
+  const [query, setQuery] = useState('')
 
   useEffect(() => {
     fetchRepos()
   }, [fetchRepos])
 
-  useEffect(() => {
-    const client = getClient()
-    if (!client) return
-    let cancelled = false
-    client.credential
-      .list()
-      .then((list) => {
-        if (cancelled) return
-        const counts: Record<number, number> = {}
-        for (const credential of list) {
-          if (credential.repoId === null) continue
-          counts[credential.repoId] = (counts[credential.repoId] ?? 0) + 1
-        }
-        setCredentialCounts(counts)
-      })
-      .catch(() => {
-        if (!cancelled) setCredentialCounts(null)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+  const items = useMemo(
+    () => sortReposByPinned(repos).filter((repo) => repoMatchesQuery(repo, query)),
+    [repos, query],
+  )
 
   return (
     <PageLayout>
@@ -76,14 +58,38 @@ export function ReposList() {
         }
       />
 
-      <div
-        className="flex-1 overflow-auto bg-muted/70"
-        style={{ paddingBottom: 'var(--safe-area-bottom)' }}
-      >
+      <div className="shrink-0 border-b border-border bg-background px-3 py-2">
+        <div className="relative">
+          <Search
+            size={16}
+            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+          />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="搜索代码库"
+            aria-label="搜索代码库"
+            className="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-9 text-[15px] outline-none focus:border-primary"
+          />
+          {query !== '' && (
+            <button
+              type="button"
+              aria-label="清空搜索"
+              onClick={() => setQuery('')}
+              className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground active:bg-muted"
+            >
+              <X size={15} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
         {loading && repos.length === 0 ? (
-          <div className="space-y-3 px-3 py-3">
+          <div className="space-y-2 px-3 py-3">
             {[0, 1, 2].map((i) => (
-              <div key={i} className="h-28 animate-pulse rounded-2xl bg-background" />
+              <div key={i} className="h-16 animate-pulse rounded-xl bg-background" />
             ))}
           </div>
         ) : error ? (
@@ -93,87 +99,46 @@ export function ReposList() {
               重试
             </Button>
           </div>
-        ) : repos.length === 0 ? (
-          <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 text-muted-foreground">
+        ) : items.length === 0 ? (
+          <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-6 text-muted-foreground">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-background">
               <Code size={32} />
             </div>
-            <p className="text-sm">还没有代码库，点击右上角创建</p>
+            <p className="text-sm">
+              {query.trim() ? '没有找到匹配的代码库' : '还没有代码库，点击右上角创建'}
+            </p>
           </div>
         ) : (
-          <div className="animate-page-enter space-y-3 px-3 py-3">
-            <p className="px-1 text-sm text-muted-foreground">{repos.length} 个代码库</p>
-            {repos.map((repo) => {
-              const total = credentialCounts?.[repo.id] ?? 0
-              const autoCount = repo.credentialIds.length
-              return (
-                <article key={repo.id} className="rounded-2xl bg-background p-4">
-                  <div className="flex items-start gap-2.5">
-                    <span
-                      className="mt-0.5 shrink-0"
-                      style={{ color: TYPE_ICON_COLOR[repo.repoType] }}
-                    >
-                      <RepoTypeIcon type={repo.repoType} />
+          <div className="animate-page-enter divide-y divide-border">
+            {items.map((repo) => (
+              <button
+                type="button"
+                key={repo.id}
+                onClick={() => navigate(`/repos/${repo.id}`)}
+                className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-muted/50"
+              >
+                <span className="shrink-0" style={{ color: TYPE_ICON_COLOR[repo.repoType] }}>
+                  <RepoTypeIcon type={repo.repoType} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-[17px] font-medium text-foreground">
+                      {repo.name}
                     </span>
-                    <div className="min-w-0 flex-1">
-                      <h2 className="truncate text-lg font-semibold">{repo.name}</h2>
-                      {repo.repoType === 'git' ? (
-                        <p className="mt-1 flex items-center gap-1 truncate text-xs text-muted-foreground">
-                          <span className="truncate">{repo.gitUrl || '未配置 Git 地址'}</span>
-                          <span className="shrink-0">· {repo.branch}</span>
-                        </p>
-                      ) : repo.repoType === 'local_path' ? (
-                        <p className="mt-1 truncate text-xs text-muted-foreground">
-                          {repo.localPath || '未配置路径'}
-                        </p>
-                      ) : null}
-                      {credentialCounts !== null && (
-                        <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                          <Key size={12} className="shrink-0" />
-                          {total > 0 ? (
-                            <span className="truncate">
-                              凭证 {total} 个{autoCount > 0 ? ` · ${autoCount} 个自动带上` : ''}
-                            </span>
-                          ) : (
-                            <span>暂无凭证</span>
-                          )}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="mt-4 grid grid-cols-3 gap-2">
-                    <Button
-                      variant="outline"
-                      size="default"
-                      className="h-10 w-full rounded-lg px-3 text-sm font-medium"
-                      aria-label={`编辑代码库 ${repo.name}`}
-                      onClick={() => navigate(`/repos/${repo.id}`)}
-                    >
-                      编辑
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="default"
-                      className="h-10 w-full rounded-lg border-primary/25 bg-primary/[0.04] px-3 text-sm font-medium text-primary hover:border-primary/40 hover:bg-primary/[0.08] hover:text-primary active:bg-primary/[0.12]"
-                      aria-label={`管理成员 ${repo.name}`}
-                      onClick={() => navigate(`/repos/${repo.id}/members`)}
-                    >
-                      成员
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="default"
-                      className="h-10 w-full rounded-lg border-primary/25 bg-primary/[0.04] px-3 text-sm font-medium text-primary hover:border-primary/40 hover:bg-primary/[0.08] hover:text-primary active:bg-primary/[0.12]"
-                      aria-label={`管理凭证 ${repo.name}`}
-                      onClick={() => navigate(`/repos/${repo.id}/credentials`)}
-                    >
-                      凭证
-                    </Button>
-                  </div>
-                </article>
-              )
-            })}
+                    {repo.pinnedAt !== null && (
+                      <Pin
+                        size={13}
+                        aria-label="已置顶"
+                        className="shrink-0 fill-current text-primary"
+                      />
+                    )}
+                  </span>
+                  <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-muted-foreground">
+                    {repoSourceLabel(repo)}
+                  </span>
+                </span>
+              </button>
+            ))}
           </div>
         )}
       </div>

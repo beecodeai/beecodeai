@@ -10,9 +10,10 @@ import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header.js'
 import { PageLayout } from '@/components/page-layout.js'
 import { TaskForm } from '@/components/tasks/task-form.js'
+import { sortReposByPinned } from '@/lib/repo-source.js'
 import { useAgentStore } from '@/services/agent-store.js'
 import { isOutcomeUnknown } from '@/services/central-mutation.js'
-import { useCollectionStore } from '@/services/collection-store.js'
+import { isVirtualCollectionId, useCollectionStore } from '@/services/collection-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
 import { useTaskStore } from '@/services/task-store.js'
 
@@ -32,14 +33,18 @@ export function TaskCreate() {
     fetchAgents()
   }, [fetchRepos, fetchAgents])
 
-  // 根据当前清单过滤可选项目
+  const activeCollection = useMemo(
+    () => collections.find((c) => c.id === activeCollectionId),
+    [collections, activeCollectionId],
+  )
+
+  // 平铺胶囊按当前清单类型收窄：自定义清单 = 清单的库；特殊清单 = 我的置顶库
   const availableRepos = useMemo(() => {
-    // 默认清单（id=1）：显示全部
-    if (activeCollectionId === 1) return repos
-    const collection = collections.find((c) => c.id === activeCollectionId)
-    if (!collection || collection.repoIds.length === 0) return repos
-    return repos.filter((r) => collection.repoIds.includes(r.id))
-  }, [repos, activeCollectionId, collections])
+    if (isVirtualCollectionId(activeCollectionId))
+      return sortReposByPinned(repos.filter((repo) => repo.pinnedAt != null))
+    if (!activeCollection || activeCollection.repoIds.length === 0) return repos
+    return repos.filter((repo) => activeCollection.repoIds.includes(repo.id))
+  }, [repos, activeCollectionId, activeCollection])
 
   const handleSubmit = async (data: {
     title: string
@@ -95,6 +100,7 @@ export function TaskCreate() {
       )}
       <TaskForm
         availableRepos={availableRepos}
+        allRepos={repos}
         agents={agents}
         onSubmit={handleSubmit}
         submitting={submitting}

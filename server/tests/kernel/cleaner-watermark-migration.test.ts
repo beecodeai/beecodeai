@@ -69,7 +69,7 @@ it('adds a nullable cleanedAt watermark to an existing database', async () => {
     const applied = await client.query<{ count: number }>(
       'SELECT count(*)::int AS count FROM "__drizzle_migrations"',
     )
-    expect(applied.rows[0]?.count).toBe(43)
+    expect(applied.rows[0]?.count).toBe(44)
   } finally {
     await client.end()
     await upgraded.close()

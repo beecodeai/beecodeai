@@ -270,7 +270,7 @@ npm run acceptance:local
 
 命令使用随机 loopback 端口，输出本轮 Webapp、Server、Daemon URL 和父进程 PID。按 Ctrl-C 或向该 PID 发送 `SIGTERM` 会停止本轮全部子进程并删除临时数据。
 
-环境就绪后默认自动播种一组可直接查看的示例数据：4 个 Model Provider、全部 Runtime Agent、1 个 fixture 代码库、示例凭证与清单，以及覆盖置顶/进行中/待办/已关闭的示例任务。未提供 LLM 密钥时使用明确标注的占位 Provider（页面数据完整，但不能真实运行 Session）；需要真实运行 Agent 时传入 0600 的验收 env 文件：
+环境就绪后默认自动播种一组可直接查看的示例数据：4 个 Model Provider、全部 Runtime Agent、1 个 fixture 代码库（已置顶）与覆盖 Git / 本地路径 / 空代码库来源的示例代码库、示例凭证与清单（含多库清单），以及覆盖置顶/进行中/待办/已关闭的示例任务。未提供 LLM 密钥时使用明确标注的占位 Provider（页面数据完整，但不能真实运行 Session）；需要真实运行 Agent 时传入 0600 的验收 env 文件：
 
 ```bash
 npm run acceptance:local -- --acceptance-env-file=/secure/acceptance.env
