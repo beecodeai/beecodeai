@@ -123,11 +123,18 @@ export function UpgradeDrawer({
             <div className="rounded-lg border border-border">
               <button
                 type="button"
+                aria-label="选择版本"
                 aria-expanded={showVersions}
-                className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm"
+                className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm"
                 onClick={() => setShowVersions((value) => !value)}
               >
-                <span>选择版本</span>
+                <span className="shrink-0 text-muted-foreground">版本</span>
+                <span className="min-w-0 flex-1 truncate text-right font-mono text-xs">
+                  {selected ?? '选择版本'}
+                </span>
+                {selected === latestBuildId && (
+                  <span className="shrink-0 text-xs text-muted-foreground">最新</span>
+                )}
                 <ChevronDown
                   size={16}
                   className={cn(
@@ -196,7 +203,7 @@ export function UpgradeDrawer({
               disabled={!selected}
               onClick={() => selected && onStart(selected)}
             >
-              {selected ? `${downgrade ? '降级到' : '升级到'} ${selected}` : '升级'}
+              {downgrade ? '降级' : '升级'}
             </Button>
           )}
         </DrawerFooter>

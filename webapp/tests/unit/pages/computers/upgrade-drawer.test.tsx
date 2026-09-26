@@ -31,8 +31,11 @@ describe('UpgradeDrawer', () => {
   it('defaults to the latest version and starts the upgrade', () => {
     const props = renderDrawer()
 
-    expect(screen.getByRole('button', { name: `升级到 ${NEW}` })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: `升级到 ${NEW}` }))
+    const selector = screen.getByRole('button', { name: '选择版本' })
+    expect(selector).toHaveTextContent(NEW)
+    expect(selector).toHaveTextContent('最新')
+
+    fireEvent.click(screen.getByRole('button', { name: '升级' }))
     expect(props.onStart).toHaveBeenCalledWith(NEW)
   })
 
@@ -41,7 +44,7 @@ describe('UpgradeDrawer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '选择版本' }))
     fireEvent.click(screen.getByRole('button', { name: new RegExp(OLDEST) }))
-    expect(screen.getByRole('button', { name: `降级到 ${OLDEST}` })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '降级' })).toBeInTheDocument()
   })
 
   it('warns that an offline computer will run the command after it is online', () => {
