@@ -22,7 +22,10 @@ test('Credential two-scope management reads back from the real Server', async ({
 
   // 新建库内凭证：/credentials/create?repoId=..，归属预填
   await page.getByRole('button', { name: '创建凭证' }).click()
-  await expect(page).toHaveURL(new RegExp('/credentials/create?repoId=' + repo.id + '$'))
+  await expect(page).toHaveURL(
+    (url) =>
+      url.pathname === '/credentials/create' && url.searchParams.get('repoId') === String(repo.id),
+  )
   await page.getByPlaceholder('例如 阿里云 OSS').fill(createdName)
   const createResponse = await expectMutation(page, 'credential/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
