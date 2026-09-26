@@ -218,7 +218,8 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
     order: null,
   })
 
-  await expect(page).toHaveURL(/\/agents$/)
+  // 编辑保存后留在 Agent 详情页
+  await expect(page).toHaveURL(new RegExp('/agents/' + id + '$'))
   type PersistedListResult = {
     url: string
     status: number

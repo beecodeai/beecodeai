@@ -68,7 +68,8 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   const createdRepo = await repoCreateResponse.json()
   const repoId = createdRepo.id as number
   expect(Number.isSafeInteger(repoId) && repoId > 0).toBe(true)
-  await expect(page).toHaveURL(/\/repos$/)
+  // 创建后落到新代码库的编辑页
+  await expect(page).toHaveURL(new RegExp('/repos/' + repoId + '$'))
 
   const repoList = await postRpc(request, 'repo/list')
   expect(repoList.status()).toBe(200)
@@ -92,7 +93,8 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     localPath: updatedLocalPath,
     description: `${runPrefix} repository updated`,
   })
-  await expect(page).toHaveURL(/\/repos$/)
+  // 保存后留在代码库编辑页
+  await expect(page).toHaveURL(new RegExp('/repos/' + repoId + '$'))
   const repoPageGetPromise = waitForPageRpc('repo/get')
   await page.goto(`/repos/${repoId}`)
   const repoPageGet = await repoPageGetPromise
@@ -140,7 +142,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   const createdTaskRepo = await taskRepoCreateResponse.json()
   const taskRepoId = createdTaskRepo.id as number
   expect(Number.isSafeInteger(taskRepoId) && taskRepoId > 0).toBe(true)
-  await expect(page).toHaveURL(/\/repos$/)
+  await expect(page).toHaveURL(new RegExp('/repos/' + taskRepoId + '$'))
 
   await page.goto('/home/tasks/create')
   const taskRepoPill = page.getByRole('button', { name: taskRepoName, exact: true })
@@ -193,7 +195,8 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     description: updatedDescription,
     isRecurring: false,
   })
-  await expect(page).toHaveURL(new RegExp(`/home/tasks/${task.id}$`))
+  // 编辑保存后留在编辑页
+  await expect(page).toHaveURL(new RegExp(`/home/tasks/${task.id}/edit$`))
   const taskPageGet = await taskPageGetPromise
   expect(taskPageGet.status).toBe(200)
   expect(taskPageGet.body).toMatchObject({

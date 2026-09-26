@@ -460,7 +460,8 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     id: brokenAgent.id,
     description: '坏引用仍可编辑非模型字段',
   })
-  await expect(page).toHaveURL(/\/models$/)
+  // 编辑保存后留在 Agent 详情页
+  await expect(page).toHaveURL(new RegExp('/agents/' + brokenAgent.id + '$'))
   await page.goto(`/agents/${brokenAgent.id}`)
   await expect(
     page.getByText(`自配模型配置不可用 · Provider #${id} · ${models[0]!.id}`),

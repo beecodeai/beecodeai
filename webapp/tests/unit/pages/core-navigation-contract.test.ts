@@ -15,7 +15,7 @@ describe('APK core route parent contracts', () => {
       ['src/pages/performance/index.tsx', 'backButton="/home?tab=profile"'],
       ['src/pages/performance/model-detail.tsx', 'backButton="/performance"'],
       ['src/pages/agents/list.tsx', 'backButton="/home?tab=profile"'],
-      ['src/pages/agents/detail.tsx', 'backButton="/agents"'],
+      ['src/pages/agents/form.tsx', 'backButton="/agents"'],
       ['src/pages/memories/management.tsx', 'backButton={'],
       ['src/components/tasks/task-detail-header.tsx', "backTarget = '/home'"],
     ])

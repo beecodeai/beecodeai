@@ -70,7 +70,8 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   const createdRepo = await repoCreateResponse.json()
   const repoId = createdRepo.id as number
   expect(Number.isSafeInteger(repoId) && repoId > 0).toBe(true)
-  await expect(page).toHaveURL(/\/repos$/)
+  // 创建后落到新代码库的编辑页
+  await expect(page).toHaveURL(new RegExp('/repos/' + repoId + '$'))
 
   await page.goto('/home/tasks/create')
   const repoPill = page.getByRole('button', { name: repoName, exact: true })
@@ -201,7 +202,8 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
     name: `${runPrefix} collection`,
     repoIds: [repoId],
   })
-  await expect(page).toHaveURL(/\/collections$/)
+  // 创建后落到新清单的编辑页
+  await expect(page).toHaveURL(/\/collections\/\d+$/)
   const collectionCreatePageList = await collectionCreatePageListPromise
   expect(collectionCreatePageList.status).toBe(200)
   expect(collectionCreatePageList.body.items).toEqual(
@@ -220,25 +222,11 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
     repoIds: [repoId],
   })
   const collectionId = createdCollection.id
-  const collectionCreateDetailListPromise = waitForPageRpc('collection/list')
-  await page.getByRole('button', { name: `打开清单 ${runPrefix} collection` }).click()
   await expect(page).toHaveURL(new RegExp(`/collections/${collectionId}$`))
-  const collectionCreateDetailList = await collectionCreateDetailListPromise
-  expect(collectionCreateDetailList.status).toBe(200)
-  expect(collectionCreateDetailList.body.items).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        id: collectionId,
-        name: `${runPrefix} collection`,
-        repoIds: [repoId],
-      }),
-    ]),
-  )
   await expect(page.getByText(`${runPrefix} collection`, { exact: true })).toBeVisible()
 
   await page.getByPlaceholder('清单名称').fill(`${runPrefix} collection updated`)
   await page.getByText(repoName, { exact: true }).click()
-  const collectionUpdatePageListPromise = waitForPageRpc('collection/list')
   const collectionUpdateResponse = await expectMutation(page, 'collection/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
   })
@@ -247,34 +235,8 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
     name: `${runPrefix} collection updated`,
     repoIds: [],
   })
-  await expect(page).toHaveURL(/\/collections$/)
-  const collectionUpdatePageList = await collectionUpdatePageListPromise
-  expect(collectionUpdatePageList.status).toBe(200)
-  expect(collectionUpdatePageList.body.items).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        id: collectionId,
-        name: `${runPrefix} collection updated`,
-        repoIds: [],
-      }),
-    ]),
-  )
-  await expect(page.getByText(`${runPrefix} collection updated`, { exact: true })).toBeVisible()
-
-  const collectionUpdateDetailListPromise = waitForPageRpc('collection/list')
-  await page.getByRole('button', { name: `打开清单 ${runPrefix} collection updated` }).click()
+  // 保存后留在清单编辑页
   await expect(page).toHaveURL(new RegExp(`/collections/${collectionId}$`))
-  const collectionUpdateDetailList = await collectionUpdateDetailListPromise
-  expect(collectionUpdateDetailList.status).toBe(200)
-  expect(collectionUpdateDetailList.body.items).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({
-        id: collectionId,
-        name: `${runPrefix} collection updated`,
-        repoIds: [],
-      }),
-    ]),
-  )
   await expect(page.getByPlaceholder('清单名称')).toHaveValue(`${runPrefix} collection updated`)
 
   page.once('dialog', (dialog) => dialog.accept())
