@@ -26,7 +26,8 @@ export function PlatformShell({ children }: PlatformShellProps) {
         theme="system"
         richColors
         closeButton
-        style={{ top: 'calc(16px + var(--safe-area-top))' }}
+        // 标题栏最高 69px（实测）：下移到标题栏下方，避免遮挡标题与返回
+        style={{ top: 'calc(var(--safe-area-top) + 80px)' }}
       />
       <ErrorBoundary>{children}</ErrorBoundary>
     </div>

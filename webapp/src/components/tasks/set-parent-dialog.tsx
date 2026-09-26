@@ -75,7 +75,6 @@ export function SetParentDialog({ open, onClose, task }: SetParentDialogProps) {
     setSubmitting(true)
     try {
       await setParent(task.id, parentTaskId)
-      toast.success(parentTaskId === null ? '已解除父任务' : '父任务已更新')
       onClose()
     } catch (error) {
       toast.error(error instanceof Error ? error.message : '设置父任务失败')

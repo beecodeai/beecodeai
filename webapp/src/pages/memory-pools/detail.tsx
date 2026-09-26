@@ -100,7 +100,6 @@ export function MemoryPoolDetail() {
     try {
       const target = await mergePools(pool.id, sourceIds)
       setMergeOpen(false)
-      toast.success(`已合并 ${sourceIds.length} 个记忆池`)
       navigate(`/memory-pools/${target.id}`, { replace: true })
     } catch (cause) {
       toast.error(cause instanceof Error ? cause.message : '合并失败')

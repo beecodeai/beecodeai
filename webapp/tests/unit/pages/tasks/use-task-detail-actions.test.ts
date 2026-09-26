@@ -198,14 +198,14 @@ describe('useTaskDetailActions comment payloads', () => {
     expect(mockToastInfo).not.toHaveBeenCalled()
   })
 
-  it('事件引用指向当前任务时提示且不重复导航', () => {
+  it('事件引用指向当前任务时不重复导航', () => {
     const { result } = renderHook(() => useTaskDetailActions(43))
 
     act(() => {
       result.current.handleMentionClick({ type: 'taskevent', taskId: 43, eventId: 9 })
     })
 
-    expect(mockToastInfo).toHaveBeenCalledWith('你已在当前任务页面')
+    expect(mockToastInfo).not.toHaveBeenCalled()
     expect(mockNavigate).not.toHaveBeenCalled()
   })
 

@@ -115,7 +115,6 @@ export function useTaskDetailActions(taskId: number | undefined) {
         return
       }
       await fetchSessions(taskId)
-      toast.success('已移至待办')
     },
     [taskId, addComment, fetchSessions],
   )
@@ -136,13 +135,11 @@ export function useTaskDetailActions(taskId: number | undefined) {
         navigate(`/agents/${mention.id}`)
       } else if (mention.type === 'task') {
         if (Number(mention.id) === taskId) {
-          toast.info('你已在当前任务页面')
           return
         }
         navigate(`/home/tasks/${mention.id}`)
       } else if (mention.type === 'taskevent') {
         if (mention.taskId === taskId) {
-          toast.info('你已在当前任务页面')
           return
         }
         navigate(`/home/tasks/${mention.taskId}`)
@@ -160,7 +157,6 @@ export function useTaskDetailActions(taskId: number | undefined) {
     try {
       setTriggering(true)
       await triggerTask(taskId)
-      toast.success('已触发')
     } catch (e) {
       toast.error(getTriggerErrorMessage(e))
     } finally {
@@ -186,7 +182,6 @@ export function useTaskDetailActions(taskId: number | undefined) {
       setPinning(true)
       try {
         await setPinned(taskId, pinned)
-        toast.success(pinned ? '已置顶' : '已取消置顶')
       } catch (e) {
         toast.error(e instanceof Error ? e.message : '更新置顶状态失败')
       } finally {

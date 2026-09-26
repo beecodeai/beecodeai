@@ -302,7 +302,6 @@ export function AgentDetail() {
       const result = await client.agent.selfTest({ id: agent.id })
       setTestResult(result)
       setTestDrawerOpen(true)
-      toast.success(`自检通过 (${(result.durationMs / 1000).toFixed(1)}s)`)
     } catch (e) {
       setError(e instanceof Error ? e.message : '自检失败')
     } finally {

@@ -83,7 +83,6 @@ export function TaskDetailSheet({
     try {
       await setOwner(task.id, userId)
       setOwnerPickerOpen(false)
-      toast.success(userId === null ? '已移除负责人' : '已设置负责人')
     } catch {
       toast.error('设置负责人失败')
     } finally {

@@ -187,8 +187,7 @@ export function RepoDetail() {
     if (!repo || pinning) return
     setPinning(true)
     try {
-      const next = await setPinned(repo.id, repo.pinnedAt === null)
-      toast.success(next === null ? '已取消置顶' : '已置顶')
+      await setPinned(repo.id, repo.pinnedAt === null)
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '操作失败')
     } finally {
