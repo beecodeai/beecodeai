@@ -168,6 +168,7 @@ export const modelProviders = pgTable(
   ],
 )
 
+// 凭证归属恰好一个：ownerUserId（个人）或 repoId（库内）。个人凭证不写 credentialRepos 行。
 export const credentials = pgTable(
   'credentials',
   {
@@ -176,18 +177,27 @@ export const credentials = pgTable(
     description: text('description').notNull().default(''),
     instructions: text('instructions').notNull().default(''),
     envText: text('envText').notNull().default(''),
-    repoId: integer('repoId').notNull(),
-    autoMaterialize: boolean('autoMaterialize').notNull().default(false),
+    ownerUserId: integer('ownerUserId'),
+    repoId: integer('repoId'),
+    createdByUserId: integer('createdByUserId'),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
   },
   (table) => [
     check('credentials_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    uniqueIndex('idx_credentials_active_name')
-      .on(sql`lower(${table.name})`)
-      .where(sql`${table.deletedAt} IS NULL`),
+    check(
+      'credentials_owner_exactly_one',
+      sql`(${table.ownerUserId} IS NOT NULL)::int + (${table.repoId} IS NOT NULL)::int = 1`,
+    ),
+    uniqueIndex('idx_credentials_owner_name')
+      .on(table.ownerUserId, sql`lower(${table.name})`)
+      .where(sql`${table.ownerUserId} IS NOT NULL AND ${table.deletedAt} IS NULL`),
+    uniqueIndex('idx_credentials_repo_name')
+      .on(table.repoId, sql`lower(${table.name})`)
+      .where(sql`${table.repoId} IS NOT NULL AND ${table.deletedAt} IS NULL`),
     index('idx_credentials_repoId').on(table.repoId),
+    index('idx_credentials_ownerUserId').on(table.ownerUserId),
   ],
 )
 
@@ -206,6 +216,25 @@ export const credentialFiles = pgTable(
   (table) => [
     uniqueIndex('idx_credentialFiles_identity').on(table.credentialId, table.name),
     index('idx_credentialFiles_credentialId').on(table.credentialId),
+  ],
+)
+
+// 「库 ↔ 凭证」唯一访问表：一行 = 该库能用这把凭证；autoMaterialize = 该库任务是否自动带上。
+// 库内凭证的负责库始终有一行且不可删；其他行是共享库。个人凭证没有任何行。
+export const credentialRepos = pgTable(
+  'credentialRepos',
+  {
+    id: id(),
+    credentialId: integer('credentialId').notNull(),
+    repoId: integer('repoId').notNull(),
+    autoMaterialize: boolean('autoMaterialize').notNull().default(false),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_credentialRepos_credential_repo').on(table.credentialId, table.repoId),
+    index('idx_credentialRepos_repoId').on(table.repoId),
+    index('idx_credentialRepos_credentialId').on(table.credentialId),
   ],
 )
 

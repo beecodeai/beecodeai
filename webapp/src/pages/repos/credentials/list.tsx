@@ -1,20 +1,22 @@
 /**
- * RepoCredentialList — 代码库的凭证列表
+ * RepoCredentialList — 代码库可用凭证
  *
- * 凭证归属由所属代码库决定，因此凭证管理收进代码库：代码库卡片上的「凭证」入口
- * 落到这里，只列归属本代码库的凭证。每行是普通列表行，点整行进凭证编辑页操作；
- * 已开启「任务启动时自动带上」的凭证用标签标出。全量凭证列表与独立入口已移除。
+ * 列出本库拥有的 + 其他库共享进来的凭证；每行一个「自动带上」开关（本库管理者可拨），
+ * 共享进来的可移除（self-exit）。凭证内容/归属在详情页管理。
  */
-
-import { ChevronRight, Key, Plus } from 'lucide-react'
-import { useEffect } from 'react'
+import { ChevronRight, Key, Loader2, Plus } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
+import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { Button } from '@/components/ui'
+import { Button, Switch } from '@/components/ui'
+import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
+import { getClient } from '@/services/agent-client'
 import { useRepoStore } from '@/services/repo-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
-import { useRepoOwnedCredentials } from '../use-repo-credentials'
+
+type RepoCredential = CredentialSummary & { shared?: boolean }
 
 export function RepoCredentialList() {
   const { repoId: repoIdParam } = useParams<{ repoId?: string }>()
@@ -23,11 +25,72 @@ export function RepoCredentialList() {
   const repos = useRepoStore((state) => state.repos)
   const fetchRepos = useRepoStore((state) => state.fetchRepos)
   const repo = repos.find((item) => item.id === repoId)
-  const { owned, loading, error, reload } = useRepoOwnedCredentials(repoId)
+
+  const [items, setItems] = useState<RepoCredential[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [busyId, setBusyId] = useState<number | null>(null)
+
+  const reload = useCallback(async () => {
+    const client = getClient()
+    if (!client || repoId === undefined) {
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    setError('')
+    try {
+      setItems((await client.credential.list({ repoId })) as RepoCredential[])
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '加载凭证失败')
+    } finally {
+      setLoading(false)
+    }
+  }, [repoId])
 
   useEffect(() => {
     void fetchRepos()
   }, [fetchRepos])
+  useEffect(() => {
+    void reload()
+  }, [reload])
+
+  async function toggleAuto(credential: RepoCredential, enabled: boolean) {
+    const client = getClient()
+    if (!client || repoId === undefined) return
+    setBusyId(credential.id)
+    try {
+      await client.repo.setCredentialAutoMaterialize({
+        repoId,
+        credentialId: credential.id,
+        enabled,
+      })
+      setItems((prev) =>
+        prev.map((item) =>
+          item.id === credential.id ? { ...item, autoMaterialize: enabled } : item,
+        ),
+      )
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '设置失败')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  async function removeShare(credential: RepoCredential) {
+    const client = getClient()
+    if (!client || repoId === undefined) return
+    setBusyId(credential.id)
+    try {
+      await client.repo.removeCredentialShare({ repoId, credentialId: credential.id })
+      setItems((prev) => prev.filter((item) => item.id !== credential.id))
+      toast.success('已移除')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '移除失败')
+    } finally {
+      setBusyId(null)
+    }
+  }
 
   if (repoId === undefined) {
     return (
@@ -54,27 +117,18 @@ export function RepoCredentialList() {
             size="icon"
             className="rounded-full"
             aria-label="创建凭证"
-            onClick={() => navigate(`/repos/${repoId}/credentials/create`)}
+            onClick={() => navigate('/credentials/create?repoId=' + String(repoId))}
           >
             <Plus size={20} />
           </Button>
         }
       />
-
       <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
         {repo && <p className="px-4 pt-3 text-xs text-muted-foreground">代码库：{repo.name}</p>}
 
-        {loading && owned.length === 0 ? (
-          <div className="mt-2">
-            {[0, 1, 2].map((i) => (
-              <div key={i} className="flex items-center gap-3 px-4 py-3 animate-pulse">
-                <div className="h-10 w-10 shrink-0 rounded-lg bg-muted" />
-                <div className="flex-1 py-0.5">
-                  <div className="h-4 w-24 rounded bg-muted" />
-                  <div className="mt-1.5 h-3 w-32 rounded bg-muted" />
-                </div>
-              </div>
-            ))}
+        {loading && items.length === 0 ? (
+          <div className="flex min-h-[50vh] items-center justify-center text-muted-foreground">
+            <Loader2 size={20} className="animate-spin" />
           </div>
         ) : error ? (
           <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-6 text-muted-foreground">
@@ -83,57 +137,72 @@ export function RepoCredentialList() {
               重试
             </Button>
           </div>
-        ) : owned.length === 0 ? (
+        ) : items.length === 0 ? (
           <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-6 text-muted-foreground">
             <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted">
               <Key size={32} />
             </div>
-            <p className="text-sm">该代码库还没有凭证</p>
+            <p className="text-sm">该代码库还没有可用凭证</p>
             <Button
               variant="primary"
               size="default"
-              onClick={() => navigate(`/repos/${repoId}/credentials/create`)}
+              onClick={() => navigate('/credentials/create?repoId=' + String(repoId))}
             >
               新建凭证
             </Button>
           </div>
         ) : (
           <div className="mt-2 animate-page-enter">
-            {owned.map((credential) => (
-              <button
-                type="button"
+            {items.map((credential) => (
+              <div
                 key={credential.id}
-                onClick={() => navigate(`/credentials/${credential.id}/edit`)}
-                className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-muted/50"
+                className="flex w-full items-center gap-2 px-4 py-3 transition-colors"
               >
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent">
-                  <Key size={18} className="text-accent-foreground" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[17px] font-medium text-foreground">
-                    {credential.name}
+                <button
+                  type="button"
+                  onClick={() => navigate('/credentials/' + String(credential.id) + '/detail')}
+                  className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                >
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-accent">
+                    <Key size={18} className="text-accent-foreground" />
                   </div>
-                  {credential.description && (
-                    <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
-                      {credential.description}
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[17px] font-medium text-foreground">
+                      {credential.name}
                     </div>
+                    <div className="mt-0.5 truncate text-xs text-muted-foreground">
+                      {credential.shared
+                        ? '来自 ' + (credential.ownerRepoName ?? '其他代码库')
+                        : '本库'}
+                      {credential.frozen ? ' · 已冻结' : ''}
+                    </div>
+                  </div>
+                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="text-xs text-muted-foreground">自动带上</span>
+                  <Switch
+                    checked={credential.autoMaterialize}
+                    disabled={
+                      !credential.canManage || busyId === credential.id || credential.frozen
+                    }
+                    onCheckedChange={(checked) => void toggleAuto(credential, checked)}
+                  />
+                  {credential.shared && credential.canManage && (
+                    <button
+                      type="button"
+                      aria-label="移除共享"
+                      className="text-xs text-muted-foreground disabled:opacity-50"
+                      disabled={busyId === credential.id}
+                      onClick={() => void removeShare(credential)}
+                    >
+                      移除
+                    </button>
                   )}
+                  <ChevronRight size={16} className="text-muted-foreground" />
                 </div>
-                {credential.autoMaterialize && (
-                  <span className="shrink-0 rounded bg-accent px-1.5 py-0.5 text-[11px] text-accent-foreground">
-                    自动带上
-                  </span>
-                )}
-                <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
-              </button>
+              </div>
             ))}
           </div>
-        )}
-
-        {owned.length > 0 && (
-          <p className="px-4 py-4 text-center text-xs text-muted-foreground">
-            标记「自动带上」的凭证，会在该代码库的任务启动时自动带上；进凭证详情可修改。
-          </p>
         )}
       </div>
     </PageLayout>

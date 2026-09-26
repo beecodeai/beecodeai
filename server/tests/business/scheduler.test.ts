@@ -302,8 +302,8 @@ it('closing a recurring instance atomically creates and links an empty next inst
     agentIds: [],
     pausedAgentIds: [],
     executorAgentId: null,
-    credentialIds: [],
-    referencedRepoIds: [],
+    credentialIds: [3],
+    referencedRepoIds: [1],
     relatedIds: [1],
   })
   expect(

@@ -1,5 +1,5 @@
 /**
- * Credential 模块 — Credential 资源 CRUD
+ * Credential 模块 — Credential 资源 CRUD 与归属/共享
  *
  * POST /api/credential/{action}
  *
@@ -10,6 +10,8 @@
  */
 
 import type { HttpClient } from '../http-transport.js'
+
+export type CredentialScope = 'personal' | 'repo'
 
 export interface CredentialFileMeta {
   id: number
@@ -24,6 +26,13 @@ export interface CredentialFileDetail extends CredentialFileMeta {
   content: string
 }
 
+export interface CredentialAccessRow {
+  repoId: number
+  repoName: string | null
+  autoMaterialize: boolean
+  isResponsible: boolean
+}
+
 export interface CredentialSummary {
   id: number
   name: string
@@ -31,23 +40,23 @@ export interface CredentialSummary {
   instructions: string
   envConfigured: boolean
   repoId: number | null
+  ownerRepoId: number | null
+  ownerRepoName: string | null
+  ownerUserId: number | null
+  ownerName: string | null
+  scope: CredentialScope
   autoMaterialize: boolean
+  canManage: boolean
+  frozen: boolean
   files: CredentialFileMeta[]
   createdAt: number
   updatedAt: number
 }
 
-export interface CredentialDetail {
-  id: number
-  name: string
-  description: string
-  instructions: string
+export interface CredentialDetail extends CredentialSummary {
   envText: string
-  repoId: number | null
-  autoMaterialize: boolean
   files: CredentialFileDetail[]
-  createdAt: number
-  updatedAt: number
+  access: CredentialAccessRow[]
 }
 
 export interface CredentialFileWrite {
@@ -61,7 +70,7 @@ export interface CreateCredentialParams {
   description?: string
   instructions?: string
   envText?: string
-  repoId: number
+  repoId?: number
   autoMaterialize?: boolean
   /** undefined=无文件，[]=空，非空=完整文件快照 */
   files?: CredentialFileWrite[]
@@ -73,21 +82,22 @@ export interface UpdateCredentialParams {
   description?: string
   instructions?: string
   envText?: string
-  repoId?: number
+  /** 仅允许与当前归属相同；变更请用 changeOwner */
+  repoId?: number | null
   autoMaterialize?: boolean
   /** undefined=文件不变，[]=清空，非空=完整文件快照 */
   files?: CredentialFileWrite[]
 }
 
-export interface CopyCredentialParams {
+export interface ChangeCredentialOwnerParams {
   id: number
   repoId: number
-  name: string
-  autoMaterialize?: boolean
 }
 
-export interface DeleteCredentialParams {
+export interface UpdateCredentialAccessParams {
   id: number
+  addRepoIds?: number[]
+  removeRepoIds?: number[]
 }
 
 export class CredentialModule {
@@ -97,9 +107,9 @@ export class CredentialModule {
     this.#http = http
   }
 
-  list(): Promise<CredentialSummary[]> {
+  list(params: { repoId?: number } = {}): Promise<CredentialSummary[]> {
     return this.#http
-      .post('credential/list')
+      .post('credential/list', { ...params })
       .then((response) => (response as { items: CredentialSummary[] }).items)
   }
 
@@ -115,11 +125,17 @@ export class CredentialModule {
     return this.#http.post('credential/update', { ...params })
   }
 
-  copy(params: CopyCredentialParams): Promise<CredentialSummary> {
-    return this.#http.post('credential/copy', { ...params })
+  changeOwner(params: ChangeCredentialOwnerParams): Promise<CredentialSummary> {
+    return this.#http.post('credential/changeOwner', { ...params })
   }
 
-  delete(params: DeleteCredentialParams): Promise<{ deleted: true }> {
+  updateAccess(
+    params: UpdateCredentialAccessParams,
+  ): Promise<{ id: number; access: CredentialAccessRow[] }> {
+    return this.#http.post('credential/updateAccess', { ...params })
+  }
+
+  delete(params: { id: number }): Promise<{ deleted: true }> {
     return this.#http.post('credential/delete', { ...params })
   }
 }

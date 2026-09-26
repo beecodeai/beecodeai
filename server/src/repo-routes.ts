@@ -21,12 +21,16 @@ import {
   repoRow,
   resolveRepoOwner,
 } from './business-shared.js'
-import { repoMembers, repos, tasks, users } from './db/schema.js'
+import { credentialRepos, credentials, repoMembers, repos, tasks, users } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { closeTaskAndChainRecurring } from './recurring-task.js'
 import {
+  canGovernRepo,
+  canManageRepo,
   clearRepoVisibilityCache,
+  manageableRepoIds,
   requireRepoReadActor,
+  resolveRepoReadActor,
   visibleRepoIds,
 } from './repo-visibility.js'
 import { resolveRequestAuthor } from './request-author-context.js'
@@ -40,6 +44,24 @@ function validateGitUrl(url: string): string | null {
   if (!allowedSchemes.some((scheme) => url.startsWith(scheme)))
     return `Unsupported gitUrl format. Allowed: ${allowedSchemes.join(', ')}, or an absolute path`
   return null
+}
+
+async function requireManageRepo(ctx: Parameters<RpcHandler>[0], repoId: number) {
+  const orm = db(ctx)
+  const actor = await resolveRepoReadActor(ctx)
+  if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+  if (!(await canManageRepo(orm, actor, repoId)))
+    throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
+  return actor
+}
+
+async function requireGovernRepo(ctx: Parameters<RpcHandler>[0], repoId: number) {
+  const orm = db(ctx)
+  const actor = await resolveRepoReadActor(ctx)
+  if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+  if (!(await canGovernRepo(orm, actor, repoId)))
+    throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
+  return actor
 }
 
 const repoCreate: RpcHandler = async (ctx, raw) => {
@@ -161,9 +183,11 @@ const repoList: RpcHandler = async (ctx, raw) => {
     for (const row of memberRows) humanMemberCounts.set(Number(row.repoId), Number(row.count))
   }
   const activeAgents = await activeAgentIdSet(orm)
+  const managing = actor.isSuperAdmin ? null : await manageableRepoIds(orm, actor)
   return {
     items: rows.map((row) => ({
       ...repoRow(row, credentialIdsByRepo.get(Number(row.id)) ?? []),
+      canManage: actor.isSuperAdmin || (managing?.has(Number(row.id)) ?? false),
       humanMemberCount: humanMemberCounts.get(Number(row.id)) ?? 0,
       agentCount: numberArray(row.agentIds).filter((id) => activeAgents.has(id)).length,
       initSource: row.initSh === null ? 'repo_file' : 'database',
@@ -175,6 +199,7 @@ const repoList: RpcHandler = async (ctx, raw) => {
 const repoGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const orm = db(ctx)
+  const actor = await requireRepoReadActor(ctx)
   const row = await getRow(orm, 'repos', p.id)
   if (!row || row.repoType === 'systemTest') objectNotFound('repo', p.id)
   const [credentialIdsByRepo, memberMap, owner] = await Promise.all([
@@ -185,6 +210,7 @@ const repoGet: RpcHandler = async (ctx, raw) => {
   const agents = await repoAgentsByIds(orm, numberArray(row.agentIds))
   return {
     ...repoRow(row, credentialIdsByRepo.get(p.id) ?? []),
+    canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
     owner,
     members: memberMap.get(p.id) ?? [],
     agents,
@@ -213,6 +239,16 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   const orm = db(ctx)
   const current = await getRow(orm, 'repos', p.id)
   if (!current || current.deletedAt !== null) objectNotFound('repo', p.id)
+  const actor = await resolveRepoReadActor(ctx)
+  if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+  const currentOwner = current.ownerUserId === null ? null : Number(current.ownerUserId)
+  const changesOwner = p.ownerUserId !== undefined && p.ownerUserId !== currentOwner
+  if (changesOwner) {
+    if (!(await canGovernRepo(orm, actor, p.id)))
+      throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
+  } else if (!(await canManageRepo(orm, actor, p.id))) {
+    throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
+  }
   if (p.ownerUserId !== undefined && p.ownerUserId !== null) {
     const [ownerUser] = await orm
       .select({ id: users.id })
@@ -309,6 +345,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   clearRepoVisibilityCache()
   return {
     ...repoRow(updated, credentialIdsByRepo.get(p.id) ?? []),
+    canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
     owner,
     members: memberMap.get(p.id) ?? [],
     agents,
@@ -326,6 +363,7 @@ const repoAddMember: RpcHandler = async (ctx, raw) => {
   )
   const orm = db(ctx)
   await assertRepo(orm, p.repoId)
+  await requireGovernRepo(ctx, p.repoId)
   const [user] = await orm
     .select({ id: users.id })
     .from(users)
@@ -352,6 +390,7 @@ const repoRemoveMember: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ repoId: IdSchema, userId: IdSchema }), raw)
   const orm = db(ctx)
   await assertRepo(orm, p.repoId)
+  await requireGovernRepo(ctx, p.repoId)
   const removed = await orm
     .delete(repoMembers)
     .where(and(eq(repoMembers.repoId, p.repoId), eq(repoMembers.userId, p.userId)))
@@ -407,8 +446,67 @@ const repoRemoveAgent: RpcHandler = async (ctx, raw) => {
   }
 }
 
+const repoSetCredentialAutoMaterialize: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ repoId: IdSchema, credentialId: IdSchema, enabled: z.boolean() }), raw)
+  const orm = db(ctx)
+  await assertRepo(orm, p.repoId)
+  await requireManageRepo(ctx, p.repoId)
+  const [row] = await orm
+    .select({ id: credentialRepos.id })
+    .from(credentialRepos)
+    .where(
+      and(eq(credentialRepos.repoId, p.repoId), eq(credentialRepos.credentialId, p.credentialId)),
+    )
+    .limit(1)
+  if (!row) throw new RpcError('InvalidParams', '该凭证没有用于此代码库')
+  if (p.enabled === true) {
+    const [credential] = await orm
+      .select({ repoId: credentials.repoId })
+      .from(credentials)
+      .where(eq(credentials.id, p.credentialId))
+      .limit(1)
+    if (credential && credential.repoId !== null) {
+      const [ownerRepo] = await orm
+        .select({ deletedAt: repos.deletedAt })
+        .from(repos)
+        .where(eq(repos.id, Number(credential.repoId)))
+        .limit(1)
+      if (!ownerRepo || ownerRepo.deletedAt !== null)
+        throw new RpcError('PermissionDenied', '该凭证已冻结，无法自动带上')
+    }
+  }
+  await orm
+    .update(credentialRepos)
+    .set({ autoMaterialize: p.enabled, updatedAt: now() })
+    .where(eq(credentialRepos.id, row.id))
+  return { repoId: p.repoId, credentialId: p.credentialId, enabled: p.enabled }
+}
+
+const repoRemoveCredentialShare: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ repoId: IdSchema, credentialId: IdSchema }), raw)
+  const orm = db(ctx)
+  await assertRepo(orm, p.repoId)
+  await requireManageRepo(ctx, p.repoId)
+  const [credential] = await orm
+    .select({ repoId: credentials.repoId })
+    .from(credentials)
+    .where(eq(credentials.id, p.credentialId))
+    .limit(1)
+  if (!credential || credential.repoId === null) objectNotFound('credential', p.credentialId)
+  if (Number(credential.repoId) === p.repoId)
+    throw new RpcError('InvalidParams', '负责库不能移除自己；如需删除请删除凭证')
+  const removed = await orm
+    .delete(credentialRepos)
+    .where(
+      and(eq(credentialRepos.credentialId, p.credentialId), eq(credentialRepos.repoId, p.repoId)),
+    )
+    .returning({ id: credentialRepos.id })
+  return { repoId: p.repoId, credentialId: p.credentialId, removed: removed.length > 0 }
+}
+
 const repoDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
+  await requireGovernRepo(ctx, p.id)
   const author = await Promise.resolve(resolveRequestAuthor(ctx))
   const at = Date.now()
   let result: { taskIds: number[]; temporaryCredentialDeletionFailed: boolean }
@@ -442,6 +540,8 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
         .where(and(eq(repos.id, p.id), isNull(repos.deletedAt)))
         .returning()
       if (!deleted) objectNotFound('repo', p.id)
+      // 删库后其拥有/被共享的凭证都不再对该库可用；清掉指向它的访问行，冻结由 repos.deletedAt 派生。
+      await tx.delete(credentialRepos).where(eq(credentialRepos.repoId, p.id))
       return {
         taskIds: openTasks.map((task) => task.id),
         temporaryCredentialDeletionFailed: false,
@@ -468,6 +568,8 @@ export function registerRepoRoutes(register: Register) {
     'repo/removeMember': repoRemoveMember,
     'repo/addAgent': repoAddAgent,
     'repo/removeAgent': repoRemoveAgent,
+    'repo/removeCredentialShare': repoRemoveCredentialShare,
+    'repo/setCredentialAutoMaterialize': repoSetCredentialAutoMaterialize,
   }))
     register(method, handler)
 }

@@ -1,19 +1,15 @@
 /**
- * CredentialForm — 创建/编辑凭证
+ * CredentialForm — 创建凭证 / 凭证详情与编辑
  *
- * 表单页风格：Header（编辑态右上角「复制」）+ 表单区域 + 底部一行操作。
- * 归属代码库用 bottom sheet 选择；编辑模式 get 返回完整内容（envText + 文件 content），
- * 内容默认折叠隐藏，统一保存提交完整快照。
- *
- * 归属：每张凭证归属一个代码库；「任务启动时自动带上该凭证」开关只在该代码库生效。
+ * 路由：/credentials/create?repoId=.. 与 /credentials/:id/detail
+ * 归属在创建时选择（个人 / 代码库），详情页只读；变更归属走「更换归属」。
+ * 「自动带上」在代码库凭证区控制，这里不提供。
  */
-
-import { ChevronDown, Copy, Loader2, Trash2 } from 'lucide-react'
+import { ChevronDown, Loader2, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { CredentialFilesEditor } from '@/components/credentials/credential-files-editor'
-import { DeletionImpactList } from '@/components/deletion-impact-list'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
@@ -28,44 +24,43 @@ import {
   DrawerTitle,
   FormField,
   Input,
-  Switch,
   Textarea,
 } from '@/components/ui'
 import type { CredentialDetail } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client'
-import { credentialImpact } from '@/services/deletion-impact'
 import { useRepoStore } from '@/services/repo-store'
-import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { useCredentialFiles } from './use-credential-files'
 
 const ENV_TEXT_MAX_BYTES = 100 * 1024
 
 export function CredentialForm() {
-  const { id: idParam, repoId: routeRepoIdParam } = useParams<{ id?: string; repoId?: string }>()
+  const { id: idParam } = useParams<{ id?: string }>()
+  const [searchParams] = useSearchParams()
   const id = parsePositiveIdParam(idParam)
-  const routeRepoId = parsePositiveIdParam(routeRepoIdParam)
-  const isEdit = !!id
+  const routeRepoId = parsePositiveIdParam(searchParams.get('repoId') ?? undefined)
+  const isDetail = !!id
   const navigate = useNavigate()
   const repos = useRepoStore((state) => state.repos)
   const fetchRepos = useRepoStore((state) => state.fetchRepos)
-  const taskById = useTaskStore((state) => state.taskById)
-  const refreshTaskLists = useTaskStore((state) => state.refreshTaskLists)
 
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [instructions, setInstructions] = useState('')
   const [envText, setEnvText] = useState('')
+  const [scope, setScope] = useState<'personal' | 'repo'>(
+    routeRepoId === undefined ? 'personal' : 'repo',
+  )
   const [repoId, setRepoId] = useState<number | null>(routeRepoId ?? null)
-  const [originalRepoId, setOriginalRepoId] = useState<number | null>(routeRepoId ?? null)
-  const [autoMaterialize, setAutoMaterialize] = useState(false)
+  const [detail, setDetail] = useState<CredentialDetail | null>(null)
   const [saving, setSaving] = useState(false)
+  const [loading, setLoading] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
-  const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
-  const [impactLoading, setImpactLoading] = useState(false)
-  const [impactError, setImpactError] = useState('')
+  const [deleteOpen, setDeleteOpen] = useState(false)
   const [repoPickerOpen, setRepoPickerOpen] = useState(false)
+  const [repoPickerMode, setRepoPickerMode] = useState<'owner' | 'share'>('owner')
+  const [showEnv, setShowEnv] = useState(false)
   const {
     files,
     setFiles,
@@ -78,97 +73,74 @@ export function CredentialForm() {
     void fetchRepos()
   }, [fetchRepos])
 
-  // Load existing data for edit mode
   useEffect(() => {
-    if (!isEdit || !id) return
+    if (!isDetail || !id) return
     const client = getClient()
     if (!client) return
-    setSaving(true)
+    setLoading(true)
     client.credential
       .get({ id })
-      .then((ds: CredentialDetail) => {
-        setName(ds.name)
-        setDescription(ds.description || '')
-        setInstructions(ds.instructions || '')
-        setEnvText(ds.envText || '')
-        setRepoId(ds.repoId)
-        setOriginalRepoId(ds.repoId)
-        setAutoMaterialize(ds.autoMaterialize)
-        loadFromDetail(ds)
+      .then((data) => {
+        setDetail(data)
+        setName(data.name)
+        setDescription(data.description || '')
+        setInstructions(data.instructions || '')
+        setEnvText(data.envText || '')
+        setRepoId(data.ownerRepoId)
+        setScope(data.scope)
+        loadFromDetail(data)
       })
-      .catch((e: Error) => {
-        setError(e.message || '加载凭证失败')
-      })
-      .finally(() => {
-        setSaving(false)
-      })
-  }, [isEdit, id, loadFromDetail])
+      .catch((e: Error) => setError(e.message || '加载凭证失败'))
+      .finally(() => setLoading(false))
+  }, [isDetail, id, loadFromDetail])
 
   const activeRepos = repos.filter((repo) => repo.deletedAt === null)
-  const repoName = (ownerRepoId: number | null) => {
-    if (ownerRepoId === null) return '未归属代码库'
-    return activeRepos.find((repo) => repo.id === ownerRepoId)?.name ?? `代码库 #${ownerRepoId}`
+  const manageableRepos = activeRepos.filter((repo) => repo.canManage)
+  const repoName = (value: number | null) => {
+    if (value === null) return ''
+    return activeRepos.find((repo) => repo.id === value)?.name ?? '代码库 #' + String(value)
   }
+  const backToList = () => navigate('/credentials', { replace: true })
 
-  function navigateAfterSave(savedRepoId: number | null) {
-    if (savedRepoId !== originalRepoId && savedRepoId !== null) {
-      navigate(`/repos/${savedRepoId}/credentials`, { replace: true })
-      return
-    }
-    navigate(-1)
+  function validateForm(): string {
+    if (!name.trim()) return '名称不能为空'
+    if (!isDetail && scope === 'repo' && repoId === null) return '请选择归属代码库'
+    if (new TextEncoder().encode(envText).length > ENV_TEXT_MAX_BYTES)
+      return '环境变量超过 100 KiB 上限'
+    return validateFiles() ?? ''
   }
 
   async function handleSave() {
     const client = getClient()
-    if (!client) {
-      setError('SDK client 未初始化')
+    if (!client) return
+    const problem = validateForm()
+    if (problem) {
+      setError(problem)
       return
     }
-
-    if (!name.trim()) {
-      setError('名称不能为空')
-      return
-    }
-
-    if (repoId === null) {
-      setError('请选择归属代码库')
-      return
-    }
-
-    if (new TextEncoder().encode(envText).length > ENV_TEXT_MAX_BYTES) {
-      setError('环境变量超过 100 KiB 上限')
-      return
-    }
-
-    const filesErr = validateFiles()
-    if (filesErr) {
-      setError(filesErr)
-      return
-    }
-
     setError('')
     setSaving(true)
     try {
-      // 统一保存：提交完整表单状态，空字符串即清空（不传 undefined 以免"不修改"语义）
       const base = {
         name: name.trim(),
         description: description.trim(),
         instructions,
-        envText: envText,
-        autoMaterialize,
+        envText,
         files: toSubmit(),
-        repoId,
       }
-      let savedRepoId: number | null = repoId
-      if (isEdit && id) {
+      if (isDetail && id) {
         await client.credential.update({ id, ...base })
         toast.success('凭证已更新')
-      } else {
-        const created = await client.credential.create(base)
-        savedRepoId = created.repoId
-        toast.success('凭证已创建')
+        backToList()
+        return
       }
-      navigateAfterSave(savedRepoId)
+      if (scope === 'repo' && repoId !== null) {
+        await client.credential.create({ ...base, repoId })
+      } else {
+        await client.credential.create(base)
+      }
+      toast.success('凭证已创建')
+      backToList()
     } catch (e) {
       setError(e instanceof Error ? e.message : '保存失败')
     } finally {
@@ -180,109 +152,159 @@ export function CredentialForm() {
     if (!id) return
     const client = getClient()
     if (!client) return
-
     setDeleting(true)
     try {
       await client.credential.delete({ id })
       toast.success('凭证已删除')
-      navigate(originalRepoId !== null ? `/repos/${originalRepoId}/credentials` : '/repos', {
-        replace: true,
-      })
+      backToList()
     } catch (e) {
       setError(e instanceof Error ? e.message : '删除失败')
       setDeleting(false)
     }
   }
 
-  async function openDeleteSheet() {
-    setDeleteSheetOpen(true)
-    setImpactLoading(true)
-    setImpactError('')
+  async function handleChangeOwner(target: number) {
+    const client = getClient()
+    if (!client || !id) return
+    setSaving(true)
+    setError('')
     try {
-      await Promise.all([
-        fetchRepos({ throwOnError: true }),
-        refreshTaskLists({ throwOnError: true }),
-      ])
-    } catch (cause) {
-      setImpactError(cause instanceof Error ? cause.message : '影响范围加载失败')
+      const updated = await client.credential.changeOwner({ id, repoId: target })
+      const fresh = await client.credential.get({ id })
+      setDetail(fresh)
+      setRepoId(updated.ownerRepoId)
+      toast.success('归属已更换')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '更换归属失败')
     } finally {
-      setImpactLoading(false)
+      setSaving(false)
     }
   }
 
-  const canSave = !!name.trim() && !saving
+  async function handleAccessChange(addRepoIds: number[], removeRepoIds: number[]) {
+    const client = getClient()
+    if (!client || !id) return
+    setSaving(true)
+    setError('')
+    try {
+      const result = await client.credential.updateAccess({ id, addRepoIds, removeRepoIds })
+      setDetail((prev) => (prev ? { ...prev, access: result.access } : prev))
+      toast.success('已更新可用代码库')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '更新共享失败')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const canSave = !!name.trim() && !saving && !(detail?.frozen ?? false)
+  const editable = !isDetail || detail?.canManage === true
+
+  if (loading) {
+    return (
+      <PageLayout>
+        <PageHeader title="凭证" backButton />
+        <div className="flex flex-1 items-center justify-center text-muted-foreground">
+          <Loader2 size={20} className="animate-spin" />
+        </div>
+      </PageLayout>
+    )
+  }
 
   return (
     <PageLayout>
-      <PageHeader
-        title={isEdit ? `编辑 ${name || 'Credential'}` : '创建凭证'}
-        backButton
-        rightAction={
-          isEdit && id ? (
-            <button
-              type="button"
-              aria-label="复制到其他代码库"
-              className="flex items-center gap-1 px-1 text-[15px] font-medium text-primary"
-              onClick={() => navigate(`/credentials/${id}/copy`)}
-            >
-              <Copy size={16} />
-              复制
-            </button>
-          ) : undefined
-        }
-      />
+      <PageHeader title={isDetail ? name || '凭证' : '新建凭证'} backButton />
 
-      {/* Form */}
       <div className="flex-1 overflow-auto">
-        <p className="px-4 pt-3 text-xs text-muted-foreground">
-          凭证用于 AI 在任务中访问外部系统。
-        </p>
+        {detail?.frozen && (
+          <div className="mx-4 mt-3 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
+            该凭证已冻结，暂不可用；请联系管理员更换归属或删除。
+          </div>
+        )}
         <div className="mt-2 divide-y divide-border">
-          {isEdit && id !== undefined && (
-            <FormField label="ID">
-              <Input value={String(id)} readOnly className="bg-muted/30 font-mono" />
+          {isDetail && detail && (
+            <FormField label="归属">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[15px] text-foreground">
+                  {detail.scope === 'personal'
+                    ? '个人 · 我'
+                    : '代码库 · ' + (detail.ownerRepoName ?? repoName(detail.ownerRepoId))}
+                </span>
+                {detail.canManage &&
+                  !detail.frozen &&
+                  (manageableRepos.length > 0 ? (
+                    <button
+                      type="button"
+                      className="text-[13px] font-medium text-primary disabled:opacity-50"
+                      disabled={saving}
+                      onClick={() => {
+                        setRepoPickerMode('owner')
+                        setRepoPickerOpen(true)
+                      }}
+                    >
+                      更换归属
+                    </button>
+                  ) : (
+                    <span className="text-[13px] text-muted-foreground">暂无可管理的代码库</span>
+                  ))}
+              </div>
             </FormField>
           )}
+          {!isDetail && (
+            <FormField label="归属">
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  type="button"
+                  variant={scope === 'personal' ? 'primary' : 'outline'}
+                  onClick={() => setScope('personal')}
+                  disabled={saving}
+                >
+                  仅自己
+                </Button>
+                <Button
+                  type="button"
+                  variant={scope === 'repo' ? 'primary' : 'outline'}
+                  onClick={() => setScope('repo')}
+                  disabled={saving}
+                >
+                  代码库
+                </Button>
+              </div>
+            </FormField>
+          )}
+
+          {!isDetail && scope === 'repo' && (
+            <FormField label="代码库" required>
+              {manageableRepos.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRepoPickerMode('owner')
+                    setRepoPickerOpen(true)
+                  }}
+                  disabled={saving}
+                  className="flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2.5 text-left text-[15px] leading-[22px] disabled:opacity-50"
+                >
+                  <span className={repoId === null ? 'text-muted-foreground' : 'text-foreground'}>
+                    {repoId === null ? '请选择代码库' : repoName(repoId)}
+                  </span>
+                  <ChevronDown size={16} className="shrink-0 text-muted-foreground" />
+                </button>
+              ) : (
+                <p className="text-sm text-muted-foreground">暂无可管理的代码库</p>
+              )}
+            </FormField>
+          )}
+
           <FormField label="名称" required>
             <Input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="GitHub Issues"
+              placeholder="例如 阿里云 OSS"
               autoComplete="off"
-              disabled={saving}
+              disabled={saving || !editable}
             />
-            <p className="text-xs text-muted-foreground mt-1">凭证显示名称</p>
-          </FormField>
-
-          <FormField label="归属代码库" required>
-            <button
-              type="button"
-              onClick={() => setRepoPickerOpen(true)}
-              disabled={saving}
-              className="flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2.5 text-left text-[15px] leading-[22px] disabled:opacity-50"
-            >
-              <span className={repoId === null ? 'text-muted-foreground' : 'text-foreground'}>
-                {repoId === null ? '请选择代码库' : repoName(repoId)}
-              </span>
-              <ChevronDown size={16} className="shrink-0 text-muted-foreground" />
-            </button>
-            <p className="text-xs text-muted-foreground mt-1">
-              这张凭证归属的代码库；点按后用底部选择器选择。
-            </p>
-          </FormField>
-
-          <FormField label="任务启动时自动带上该凭证">
-            <div className="flex items-center gap-3">
-              <Switch
-                checked={autoMaterialize}
-                onCheckedChange={setAutoMaterialize}
-                disabled={saving}
-              />
-              <span className="text-sm text-muted-foreground">
-                开启后，归属代码库的任务启动时会自动带上该凭证。
-              </span>
-            </div>
           </FormField>
 
           <FormField label="描述">
@@ -290,53 +312,108 @@ export function CredentialForm() {
               type="text"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="简短描述"
+              placeholder="可选"
               autoComplete="off"
-              disabled={saving}
+              disabled={saving || !editable}
             />
-            <p className="text-xs text-muted-foreground mt-1">可选</p>
           </FormField>
 
           <FormField label="访问说明">
             <Textarea
               value={instructions}
               onChange={(e) => setInstructions(e.target.value)}
-              placeholder="此系统的访问方式，如网址、账号、使用方法"
+              placeholder="告诉智能体如何访问和使用"
               autoHeight
               rows={4}
               className="min-h-[80px] max-h-40 resize-none text-[15px] leading-[22px] w-full border border-border rounded-lg px-3 py-2.5"
-              disabled={saving}
+              disabled={saving || !editable}
             />
-            <p className="text-xs text-muted-foreground mt-1">
-              告诉 AI 如何访问和使用此系统，支持 Markdown。
-            </p>
           </FormField>
 
           <FormField label="环境变量">
-            <Textarea
-              value={envText}
-              onChange={(e) => setEnvText(e.target.value)}
-              placeholder={
-                'MYSQL_HOST=192.0.2.10\nMYSQL_USER=admin\nMYSQL_PASSWORD=your_password\nMYSQL_DATABASE=erp'
-              }
-              autoHeight
-              rows={4}
-              className="min-h-[80px] max-h-40 resize-none text-[15px] leading-[22px] w-full border border-border rounded-lg px-3 py-2.5 font-mono text-sm"
-              disabled={saving}
-            />
-            <p className="text-xs text-muted-foreground mt-1">
-              每行一项，写成 名称=内容，可含地址、账号、密码、API Key 等（最大 100 KiB）。
-            </p>
+            {envText.trim() !== '' && !showEnv ? (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
+                <span className="font-mono text-sm text-muted-foreground">••••••••</span>
+                <button
+                  type="button"
+                  className="text-[13px] font-medium text-primary"
+                  onClick={() => setShowEnv(true)}
+                >
+                  显示
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <Textarea
+                  value={envText}
+                  onChange={(e) => setEnvText(e.target.value)}
+                  placeholder={
+                    'MYSQL_HOST=192.0.2.10\nMYSQL_USER=admin\nMYSQL_PASSWORD=your_password'
+                  }
+                  autoHeight
+                  rows={4}
+                  className="min-h-[80px] max-h-40 resize-none text-[15px] leading-[22px] w-full border border-border rounded-lg px-3 py-2.5 font-mono text-sm"
+                  disabled={saving || !editable}
+                />
+                {envText.trim() !== '' && (
+                  <button
+                    type="button"
+                    className="text-[13px] font-medium text-primary"
+                    onClick={() => setShowEnv(false)}
+                  >
+                    隐藏
+                  </button>
+                )}
+              </div>
+            )}
           </FormField>
 
           <FormField label="凭证文件">
             <CredentialFilesEditor files={files} onChange={setFiles} />
-            <p className="text-xs text-muted-foreground mt-2">
-              单文件最大 100 KiB，最多 32 个文件。文本可直接编辑；Base64 表示二进制文件的原始字节。
-              文件会随凭证一起保存；内容默认隐藏，点眼睛查看。
-            </p>
           </FormField>
         </div>
+
+        {isDetail && detail && detail.scope === 'repo' && (
+          <div className="mt-4 border-t border-border">
+            <div className="flex items-center justify-between px-4 pb-1 pt-4">
+              <span className="text-xs font-medium text-muted-foreground">用于</span>
+              {editable && (
+                <button
+                  type="button"
+                  className="flex items-center gap-1 text-[13px] font-medium text-primary disabled:opacity-50"
+                  disabled={saving}
+                  onClick={() => {
+                    setRepoPickerMode('share')
+                    setRepoPickerOpen(true)
+                  }}
+                >
+                  <Plus size={14} /> 添加代码库
+                </button>
+              )}
+            </div>
+            {detail.access.map((row) => (
+              <div key={row.repoId} className="flex items-center gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1 truncate text-[15px] text-foreground">
+                  {row.repoName ?? '代码库 #' + String(row.repoId)}
+                  {row.isResponsible && (
+                    <span className="ml-2 text-xs text-muted-foreground">负责</span>
+                  )}
+                </div>
+                {editable && !row.isResponsible && (
+                  <button
+                    type="button"
+                    aria-label="移除共享"
+                    className="shrink-0 text-muted-foreground disabled:opacity-50"
+                    disabled={saving}
+                    onClick={() => void handleAccessChange([], [row.repoId])}
+                  >
+                    <X size={16} />
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       <PageFooter>
@@ -346,33 +423,39 @@ export function CredentialForm() {
             <span>{error}</span>
           </div>
         )}
-        {isEdit ? (
-          <div className="grid grid-cols-2 gap-2">
-            <Button
-              variant="outline"
-              size="lg"
-              className="w-full border-destructive/30 text-destructive"
-              onClick={() => void openDeleteSheet()}
-              disabled={saving || deleting}
-            >
-              {deleting ? (
-                <Loader2 size={16} className="animate-spin mr-1.5" />
-              ) : (
-                <Trash2 size={16} className="mr-1.5" />
-              )}
-              删除凭证
-            </Button>
-            <Button
-              variant="primary"
-              size="lg"
-              className="w-full"
-              onClick={handleSave}
-              disabled={!canSave}
-            >
-              {saving && <Loader2 size={16} className="animate-spin mr-1.5" />}
-              保存
-            </Button>
-          </div>
+        {isDetail ? (
+          detail?.canManage ? (
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className="w-full border-destructive/30 text-destructive"
+                  onClick={() => setDeleteOpen(true)}
+                  disabled={saving || deleting}
+                >
+                  {deleting ? (
+                    <Loader2 size={16} className="animate-spin mr-1.5" />
+                  ) : (
+                    <Trash2 size={16} className="mr-1.5" />
+                  )}
+                  删除
+                </Button>
+                <Button
+                  variant="primary"
+                  size="lg"
+                  className="w-full"
+                  onClick={handleSave}
+                  disabled={!canSave}
+                >
+                  {saving && <Loader2 size={16} className="animate-spin mr-1.5" />}
+                  保存
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <p className="py-3 text-center text-xs text-muted-foreground">你没有管理该凭证的权限</p>
+          )
         ) : (
           <Button
             variant="primary"
@@ -389,45 +472,38 @@ export function CredentialForm() {
 
       <PickerModal
         visible={repoPickerOpen}
-        title="选择代码库"
-        items={activeRepos.map((repo) => ({ id: repo.id, label: repo.name }) satisfies PickerItem)}
-        selectedId={repoId}
+        title={repoPickerMode === 'owner' ? '选择归属代码库' : '添加可用代码库'}
+        items={manageableRepos
+          .filter((repo) => {
+            if (repoPickerMode === 'share') {
+              return !detail?.access.some((row) => row.repoId === repo.id)
+            }
+            return true
+          })
+          .map((repo) => ({ id: repo.id, label: repo.name }) satisfies PickerItem)}
+        selectedId={repoPickerMode === 'owner' ? repoId : null}
         onSelect={(item) => {
-          if (typeof item.id === 'number') setRepoId(item.id)
+          if (typeof item.id !== 'number') return
+          if (repoPickerMode === 'owner') {
+            if (isDetail) void handleChangeOwner(item.id)
+            else setRepoId(item.id)
+          } else {
+            void handleAccessChange([item.id], [])
+          }
         }}
         onClose={() => setRepoPickerOpen(false)}
       />
 
-      <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
+      <Drawer open={deleteOpen} onOpenChange={setDeleteOpen}>
         <DrawerContent>
           <DrawerHeader className="text-left">
-            <DrawerTitle>删除「{name || 'Credential'}」</DrawerTitle>
+            <DrawerTitle>删除「{name || '凭证'}」</DrawerTitle>
             <DrawerDescription className="mt-2 leading-6">
-              删除后无法恢复，环境变量和凭证文件内容会被清空；现有引用会保留，并在下次使用时失败。
+              删除后无法恢复；用到它的任务下次运行会拿不到。
             </DrawerDescription>
           </DrawerHeader>
-          <div className="px-4">
-            <DeletionImpactList
-              loading={impactLoading}
-              error={impactError}
-              sections={(() => {
-                const impact = id
-                  ? credentialImpact(id, originalRepoId, repos, Object.values(taskById))
-                  : { owner: [], tasks: [] }
-                return [
-                  { title: '归属代码库', items: impact.owner },
-                  { title: '直接引用此凭证的开放任务', items: impact.tasks },
-                ]
-              })()}
-            />
-          </div>
           <DrawerFooter>
-            <Button
-              variant="destructive"
-              size="lg"
-              onClick={handleDelete}
-              disabled={deleting || impactLoading || Boolean(impactError)}
-            >
+            <Button variant="destructive" size="lg" onClick={handleDelete} disabled={deleting}>
               {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
               {deleting ? '删除中…' : '删除'}
             </Button>

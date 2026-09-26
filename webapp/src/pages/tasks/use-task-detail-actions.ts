@@ -147,7 +147,7 @@ export function useTaskDetailActions(taskId: number | undefined) {
         }
         navigate(`/home/tasks/${mention.taskId}`)
       } else if (mention.type === 'credential') {
-        navigate(`/credentials/${mention.id}/edit`)
+        navigate(`/credentials/${mention.id}/detail`)
       } else if (mention.type === 'repo') {
         navigate(`/repos/${mention.id}`)
       }

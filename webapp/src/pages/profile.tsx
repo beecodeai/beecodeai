@@ -14,6 +14,7 @@ import {
   Gauge,
   GitBranch,
   Info,
+  KeyRound,
   SearchCheck,
   Server,
   User,
@@ -176,6 +177,12 @@ export function Profile({ active, activeKey }: ProfileProps) {
           count={repos.filter((repo) => repo.deletedAt === null).length}
           active={activeKey === 'repos'}
           onClick={() => navigate('/repos')}
+        />
+        <ListItem
+          icon={KeyRound}
+          label="凭证"
+          active={false}
+          onClick={() => navigate('/credentials')}
         />
         <ListItem
           icon={Brain}

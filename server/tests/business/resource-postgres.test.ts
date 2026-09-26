@@ -86,10 +86,14 @@ describe('resource routes on PostgreSQL', () => {
     const credential = await rpc('credential/create', {
       name: 'Resource credential',
       repoId: repo.id,
-      autoMaterialize: true,
       files: [{ name: 'token.txt', content: 'abc', contentEncoding: 'utf8' }],
     })
-    expect(credential).toMatchObject({ repoId: repo.id, autoMaterialize: true })
+    expect(credential).toMatchObject({ repoId: repo.id, autoMaterialize: false })
+    await rpc('repo/setCredentialAutoMaterialize', {
+      repoId: repo.id,
+      credentialId: credential.id,
+      enabled: true,
+    })
     expect((await rpc('repo/get', { id: repo.id })).credentialIds).toEqual([credential.id])
 
     const collection = await rpc('collection/create', {

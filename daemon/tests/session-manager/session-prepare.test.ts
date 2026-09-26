@@ -81,7 +81,7 @@ describe('createSessionPrepare', () => {
     expect(openRuntime).toHaveBeenCalledOnce()
   })
 
-  it('materializes Task, current Repo, and referenced Repo credentials once in canonical order', async () => {
+  it('materializes Task and current Repo credentials once in canonical order', async () => {
     const calls: string[] = []
     const runtime = { close: vi.fn(), status: () => 'idle' as const }
     const prepare = createSessionPrepare({
@@ -125,6 +125,7 @@ describe('createSessionPrepare', () => {
     await expect(
       prepare({ sessionId: 335153, taskId: 1013, agentId: 603396 }, new AbortController().signal),
     ).resolves.toBe(runtime)
+    // 被引用库不再隐式带入凭证：只物化任务显式引用 + 当前库自动带上的。
     expect(calls).toEqual([
       'context',
       'credential:150227',
@@ -132,10 +133,6 @@ describe('createSessionPrepare', () => {
       'credential:125972',
       'local-materialize',
       'credential:488764',
-      'local-materialize',
-      'credential:730758',
-      'local-materialize',
-      'credential:822812',
       'local-materialize',
       'provider',
       'runtime',

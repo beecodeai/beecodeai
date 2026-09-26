@@ -1,23 +1,29 @@
 /**
  * RepoCredentialList 测试
  *
- * 覆盖：只列归属当前代码库的凭证、「自动带上」标签、无行内开关、右上角新建跳转、空态、进详情。
+ * 覆盖：代码库可用凭证（本库 + 共享进来）、自动带上开关调用、移除共享、右上角新建预填、空态、进详情。
  */
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRepoStore } from '@/services/repo-store'
 import { RepoCredentialList } from '../../../../src/pages/repos/credentials/list'
 
-const { listMock, listReposMock } = vi.hoisted(() => ({
+const { listMock, listReposMock, setAutoMock, removeShareMock } = vi.hoisted(() => ({
   listMock: vi.fn(),
   listReposMock: vi.fn(),
+  setAutoMock: vi.fn(),
+  removeShareMock: vi.fn(),
 }))
 
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     credential: { list: listMock },
-    repo: { list: listReposMock },
+    repo: {
+      list: listReposMock,
+      setCredentialAutoMaterialize: setAutoMock,
+      removeCredentialShare: removeShareMock,
+    },
   }),
 }))
 
@@ -41,6 +47,7 @@ const repoConfig = (id: number, name: string) => ({
   initSource: 'repo_file' as const,
   workdirCacheSource: 'repo_file' as const,
   credentialIds: [],
+  canManage: true,
   createdAt: 1,
   updatedAt: 1,
   deletedAt: null,
@@ -53,20 +60,27 @@ const credential = (overrides: Record<string, unknown>) => ({
   instructions: '',
   envConfigured: false,
   repoId: 7,
+  ownerRepoId: 7,
+  ownerRepoName: 'example',
+  ownerUserId: null,
+  ownerName: null,
+  scope: 'repo' as const,
   autoMaterialize: false,
+  canManage: true,
+  frozen: false,
   files: [],
   createdAt: 1,
   updatedAt: 1,
   ...overrides,
 })
 
-function renderPage(initialEntry: string) {
+function renderPage() {
   return render(
-    <MemoryRouter initialEntries={[initialEntry]}>
+    <MemoryRouter initialEntries={['/repos/7/credentials']}>
       <Routes>
         <Route path="/repos/:repoId/credentials" element={<RepoCredentialList />} />
-        <Route path="/repos/:repoId/credentials/create" element={<div>Create page</div>} />
-        <Route path="/credentials/:id/edit" element={<div>Edit page</div>} />
+        <Route path="/credentials/create" element={<div>Create page</div>} />
+        <Route path="/credentials/:id/detail" element={<div>Detail page</div>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -78,36 +92,58 @@ describe('RepoCredentialList', () => {
     const repos = [repoConfig(7, 'example'), repoConfig(8, 'example')]
     listReposMock.mockResolvedValue(repos)
     useRepoStore.setState({ repos, loading: false, error: null })
+    setAutoMock.mockResolvedValue({ repoId: 7, credentialId: 1, enabled: true })
+    removeShareMock.mockResolvedValue({ repoId: 7, credentialId: 2, removed: true })
   })
 
-  it('只显示归属当前代码库的凭证', async () => {
+  it('列出本库与共享进来的凭证，并标明来源', async () => {
     listMock.mockResolvedValue([
-      credential({ id: 1, name: 'sample-vendor-1', repoId: 7 }),
-      credential({ id: 2, name: 'example-token', repoId: 8 }),
+      credential({ id: 1, name: 'sample-vendor-1', ownerRepoId: 7, shared: false }),
+      credential({
+        id: 2,
+        name: 'example-token',
+        ownerRepoId: 8,
+        ownerRepoName: 'example',
+        shared: true,
+      }),
     ])
 
-    renderPage('/repos/7/credentials')
+    renderPage()
 
     expect(await screen.findByText('sample-vendor-1')).toBeInTheDocument()
-    expect(screen.getByText('代码库：example')).toBeInTheDocument()
-    expect(screen.queryByText('example-token')).not.toBeInTheDocument()
+    expect(screen.getByText('example-token')).toBeInTheDocument()
+    expect(screen.getByText('本库')).toBeInTheDocument()
+    expect(screen.getByText('来自 example')).toBeInTheDocument()
+    expect(listMock).toHaveBeenCalledWith({ repoId: 7 })
   })
 
-  it('已开启「自动带上」的凭证显示标签，列表不放开关', async () => {
+  it('自动带上开关直接调用 repo/setCredentialAutoMaterialize', async () => {
+    listMock.mockResolvedValue([credential({ id: 1, name: 'sample-vendor-1' })])
+
+    renderPage()
+
+    fireEvent.click(await screen.findByRole('switch'))
+    await waitFor(() =>
+      expect(setAutoMock).toHaveBeenCalledWith({ repoId: 7, credentialId: 1, enabled: true }),
+    )
+  })
+
+  it('共享进来的凭证可移除', async () => {
     listMock.mockResolvedValue([
-      credential({ id: 1, name: 'sample-vendor-1', repoId: 7, autoMaterialize: true }),
-      credential({ id: 2, name: 'github-token', repoId: 7, autoMaterialize: false }),
+      credential({ id: 2, name: 'example-token', ownerRepoId: 8, shared: true }),
     ])
 
-    renderPage('/repos/7/credentials')
+    renderPage()
 
-    expect(await screen.findByText('自动带上')).toBeInTheDocument()
-    expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+    fireEvent.click(await screen.findByRole('button', { name: '移除共享' }))
+    await waitFor(() =>
+      expect(removeShareMock).toHaveBeenCalledWith({ repoId: 7, credentialId: 2 }),
+    )
   })
 
-  it('右上角新建跳转到该代码库的新建页', async () => {
+  it('右上角新建预填该代码库', async () => {
     listMock.mockResolvedValue([])
-    renderPage('/repos/7/credentials')
+    renderPage()
 
     fireEvent.click(await screen.findByRole('button', { name: '创建凭证' }))
     expect(screen.getByText('Create page')).toBeInTheDocument()
@@ -115,17 +151,17 @@ describe('RepoCredentialList', () => {
 
   it('空态显示新建入口', async () => {
     listMock.mockResolvedValue([])
-    renderPage('/repos/7/credentials')
+    renderPage()
 
-    expect(await screen.findByText('该代码库还没有凭证')).toBeInTheDocument()
+    expect(await screen.findByText('该代码库还没有可用凭证')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '新建凭证' })).toBeInTheDocument()
   })
 
-  it('点凭证行进入编辑页', async () => {
-    listMock.mockResolvedValue([credential({ id: 3, name: 'sample-vendor-1', repoId: 7 })])
-    renderPage('/repos/7/credentials')
+  it('点凭证行进入详情页', async () => {
+    listMock.mockResolvedValue([credential({ id: 3, name: 'sample-vendor-1' })])
+    renderPage()
 
     fireEvent.click(await screen.findByText('sample-vendor-1'))
-    expect(screen.getByText('Edit page')).toBeInTheDocument()
+    expect(screen.getByText('Detail page')).toBeInTheDocument()
   })
 })

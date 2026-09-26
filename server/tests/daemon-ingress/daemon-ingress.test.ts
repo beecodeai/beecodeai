@@ -52,7 +52,8 @@ async function fixture() {
   await target.client.query(`
     INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","deletedAt","createdAt","updatedAt") VALUES (1,1,'C','http://127.0.0.1:1','${computerToken}',NULL,1,1);
     INSERT INTO "modelProviders" ("id","name","apiKey","anthropicUrl","models","order","createdAt","updatedAt") VALUES (1,'Provider 1','provider-canary','https://provider-1.test','[]'::jsonb,NULL,1,1),(2,'Provider 2','other-provider-canary','https://provider-2.test','[]'::jsonb,NULL,1,1);
-    INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","autoMaterialize","createdAt","updatedAt") VALUES (1,'Cred','','','TOKEN=credential-canary',1,true,1,1),(2,'Referenced','','','TOKEN=referenced-canary',2,true,1,1),(3,'Unreferenced','','','TOKEN=unreferenced-canary',2,false,1,1);
+    INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","createdAt","updatedAt") VALUES (1,'Cred','','','TOKEN=credential-canary',1,1,1),(2,'Referenced','','','TOKEN=referenced-canary',2,1,1),(3,'Unreferenced','','','TOKEN=unreferenced-canary',2,1,1);
+    INSERT INTO "credentialRepos" ("credentialId","repoId","autoMaterialize","createdAt","updatedAt") VALUES (1,1,true,1,1),(2,2,true,1,1),(3,2,false,1,1);
     INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES (1,'key','file-canary','utf8',11,1,1);
     INSERT INTO "agents" ("id","computerId","memoryPoolId","name","description","providerId","runtimeType","builtinModel","modelApi","order","createdAt","updatedAt") VALUES (1,1,1,'Agent','Desc',1,'claude','','anthropic.messages',NULL,1,1);
     INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","createdAt","updatedAt") VALUES (1,'Repo 1','local_path',1,NULL,NULL,'/canonical/path','Repo',NULL,false,NULL,'{"version":1,"entries":[]}',1,1),(2,'Repo 2','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,1,1);
@@ -143,8 +144,9 @@ describe('daemon ingress', () => {
     expect(context.body.repo).toMatchObject({
       workdirCacheJson: '{"version":1,"entries":[]}',
     })
+    // 被引用库不再隐式带入凭证。
     expect(context.body.referencedRepos).toEqual([
-      expect.objectContaining({ id: 2, credentialIds: [2] }),
+      expect.objectContaining({ id: 2, credentialIds: [] }),
     ])
     const materializedCredential = await rpc('daemon/credential/materialize', {
       sessionId: 1,
@@ -183,6 +185,7 @@ describe('daemon ingress', () => {
       modelApi: 'anthropic.messages',
       reasoningEffort: null,
     })
+    // 凭证 2 属于 repo 2、未共享给任务库 repo 1：即使被引用库提到也不再物化。
     expect(
       (
         await rpc('daemon/credential/materialize', {
@@ -190,7 +193,7 @@ describe('daemon ingress', () => {
           credentialId: 2,
         })
       ).body,
-    ).toMatchObject({ envText: 'TOKEN=referenced-canary' })
+    ).toMatchObject({ code: 'PermissionDenied' })
     const mismatchedClaims = await rpc('daemon/executionContext/get', {
       sessionId: 1,
       taskId: 2,
@@ -209,7 +212,7 @@ describe('daemon ingress', () => {
           credentialId: 3,
         })
       ).body,
-    ).toMatchObject({ envText: 'TOKEN=unreferenced-canary' })
+    ).toMatchObject({ code: 'PermissionDenied' })
     expect(
       (
         await rpc('daemon/provider/materialize', {
@@ -420,7 +423,8 @@ it('applies ordered Computer heartbeats without letting duplicates overwrite new
 it('materializes assets by ID and redacts their secrets from logs', async () => {
   await fixture()
   await target.client.query(
-    `INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","createdAt","updatedAt") VALUES (4,'Foreign','','','DO_NOT_LOG',1,1,1)`,
+    `INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","createdAt","updatedAt") VALUES (4,'Foreign','','','DO_NOT_LOG',1,1,1);
+     INSERT INTO "credentialRepos" ("credentialId","repoId","autoMaterialize","createdAt","updatedAt") VALUES (4,1,false,1,1)`,
   )
   const lines: string[] = []
   const original = console.log

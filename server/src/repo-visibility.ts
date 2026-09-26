@@ -114,6 +114,66 @@ export async function canReadRepo(
   return visible.has(repoId)
 }
 
+/**
+ * 库级「管理」：负责库成员（任意角色）或超管。用于库内凭证的建/改/删/共享、
+ * 「自动带上」开关与共享 self-exit——这些是日常协作，不涉及库的治理。
+ */
+export async function canManageRepo(
+  db: ServerOrm,
+  actor: RepoReadActor | null,
+  repoId: number,
+): Promise<boolean> {
+  if (!actor) return false
+  if (actor.isSuperAdmin) return true
+  const [row] = await db
+    .select({ ownerUserId: repos.ownerUserId })
+    .from(repos)
+    .where(eq(repos.id, repoId))
+    .limit(1)
+  if (!row) return false
+  if (row.ownerUserId !== null && Number(row.ownerUserId) === actor.userId) return true
+  const [member] = await db
+    .select({ id: repoMembers.id })
+    .from(repoMembers)
+    .where(and(eq(repoMembers.repoId, repoId), eq(repoMembers.userId, actor.userId)))
+    .limit(1)
+  return member !== undefined
+}
+
+/**
+ * 库级「治理」：仅现负责人（repos.ownerUserId）或超管。用于改负责人、加删成员、删库。
+ * owner 为空时只有超管可操作（避免任一可读者把自己提为负责人）。
+ */
+export async function canGovernRepo(
+  db: ServerOrm,
+  actor: RepoReadActor | null,
+  repoId: number,
+): Promise<boolean> {
+  if (!actor) return false
+  if (actor.isSuperAdmin) return true
+  const [row] = await db
+    .select({ ownerUserId: repos.ownerUserId })
+    .from(repos)
+    .where(eq(repos.id, repoId))
+    .limit(1)
+  return row !== undefined && row.ownerUserId !== null && Number(row.ownerUserId) === actor.userId
+}
+
+/** 「我参与/负责的库」= 我是成员 ∪ 我是负责人。用于全局列表与 canManage 判定。 */
+export async function manageableRepoIds(db: ServerOrm, actor: RepoReadActor): Promise<Set<number>> {
+  const [memberRows, ownedRows] = await Promise.all([
+    db
+      .select({ repoId: repoMembers.repoId })
+      .from(repoMembers)
+      .where(eq(repoMembers.userId, actor.userId)),
+    db.select({ id: repos.id }).from(repos).where(eq(repos.ownerUserId, actor.userId)),
+  ])
+  return new Set([
+    ...memberRows.map((row) => Number(row.repoId)),
+    ...ownedRows.map((row) => Number(row.id)),
+  ])
+}
+
 export function repoPermissionDenied(): never {
   throw new RpcError('PermissionDenied', '你没有访问该代码库的权限，请联系负责人')
 }
