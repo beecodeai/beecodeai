@@ -67,7 +67,7 @@ describe('TaskOwnerSheet', () => {
   it('shows the empty state with no candidates', () => {
     renderSheet({ owner: null, candidates: [] })
 
-    expect(screen.getByText('没有可转交的成员')).toBeInTheDocument()
+    expect(screen.getByText('没有可转交的用户')).toBeInTheDocument()
   })
 
   it('excludes the current owner from transfer candidates', () => {

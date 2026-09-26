@@ -92,7 +92,7 @@ export function TaskCard({ task, isUnread, isMentioned, isActive, onClick }: Tas
               <>
                 <UserRoundCheck size={13} aria-hidden="true" aria-label="负责人" />
                 <span className="max-w-[8rem] truncate">
-                  {getUser(task.ownerUserId)?.displayName ?? '未知成员'}
+                  {getUser(task.ownerUserId)?.displayName ?? '未知用户'}
                 </span>
               </>
             ) : (
@@ -104,7 +104,7 @@ export function TaskCard({ task, isUnread, isMentioned, isActive, onClick }: Tas
                 />
                 <span className="max-w-[8rem] truncate">
                   {task.createdByUserId != null
-                    ? (getUser(task.createdByUserId)?.displayName ?? '未知成员')
+                    ? (getUser(task.createdByUserId)?.displayName ?? '未知用户')
                     : '未指派'}
                 </span>
               </>

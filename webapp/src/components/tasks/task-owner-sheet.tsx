@@ -47,7 +47,7 @@ export function TaskOwnerSheet({
       visible={visible}
       title="负责人"
       items={items}
-      emptyText="没有可转交的成员"
+      emptyText="没有可转交的用户"
       header={
         <div className="space-y-3">
           {owner && (
