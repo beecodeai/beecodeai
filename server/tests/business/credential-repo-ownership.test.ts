@@ -249,4 +249,29 @@ describe('Credential 两态与库级共享（v50）', () => {
     expect(frozenRow?.frozen).toBe(true)
     expect(frozenRow?.canManage).toBe(false)
   })
+
+  it('超管 credential/list 返回他人个人凭证（同一界面、范围=全部）', async () => {
+    await database.orm.execute(
+      rawSql`INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (99,'other@example.test','Other','active','hash',false,1,1)`,
+    )
+    const inserted = (await database.orm.execute(
+      rawSql`INSERT INTO "credentials" ("name","description","instructions","envText","ownerUserId","repoId","createdByUserId","deletedAt","createdAt","updatedAt") VALUES ('他人个人','','','',99,NULL,99,NULL,1,1) RETURNING "id"`,
+    )) as unknown as { rows: Array<{ id: number }> }
+    const otherId = Number(inserted.rows[0]?.id)
+
+    // 非超管：看不到他人的个人凭证。
+    const normal = (await rpc('credential/list')).items as Array<Record<string, unknown>>
+    expect(normal.some((item) => item.id === otherId)).toBe(false)
+
+    const principal = ctx.humanPrincipal as unknown as { isSuperAdmin?: boolean }
+    principal.isSuperAdmin = true
+    try {
+      const all = (await rpc('credential/list')).items as Array<Record<string, unknown>>
+      const row = all.find((item) => item.id === otherId)
+      expect(row?.ownerUserId).toBe(99)
+      expect(row?.canManage).toBe(true)
+    } finally {
+      principal.isSuperAdmin = false
+    }
+  })
 })

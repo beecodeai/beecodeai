@@ -230,19 +230,23 @@ export function CredentialForm() {
                     ? '个人 · 我'
                     : '代码库 · ' + (detail.ownerRepoName ?? repoName(detail.ownerRepoId))}
                 </span>
-                {detail.canManage && !detail.frozen && (
-                  <button
-                    type="button"
-                    className="text-[13px] font-medium text-primary disabled:opacity-50"
-                    disabled={saving}
-                    onClick={() => {
-                      setRepoPickerMode('owner')
-                      setRepoPickerOpen(true)
-                    }}
-                  >
-                    更换归属
-                  </button>
-                )}
+                {detail.canManage &&
+                  !detail.frozen &&
+                  (manageableRepos.length > 0 ? (
+                    <button
+                      type="button"
+                      className="text-[13px] font-medium text-primary disabled:opacity-50"
+                      disabled={saving}
+                      onClick={() => {
+                        setRepoPickerMode('owner')
+                        setRepoPickerOpen(true)
+                      }}
+                    >
+                      更换归属
+                    </button>
+                  ) : (
+                    <span className="text-[13px] text-muted-foreground">暂无可管理的代码库</span>
+                  ))}
               </div>
             </FormField>
           )}
@@ -271,20 +275,24 @@ export function CredentialForm() {
 
           {!isDetail && scope === 'repo' && (
             <FormField label="代码库" required>
-              <button
-                type="button"
-                onClick={() => {
-                  setRepoPickerMode('owner')
-                  setRepoPickerOpen(true)
-                }}
-                disabled={saving}
-                className="flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2.5 text-left text-[15px] leading-[22px] disabled:opacity-50"
-              >
-                <span className={repoId === null ? 'text-muted-foreground' : 'text-foreground'}>
-                  {repoId === null ? '请选择代码库' : repoName(repoId)}
-                </span>
-                <ChevronDown size={16} className="shrink-0 text-muted-foreground" />
-              </button>
+              {manageableRepos.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRepoPickerMode('owner')
+                    setRepoPickerOpen(true)
+                  }}
+                  disabled={saving}
+                  className="flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2.5 text-left text-[15px] leading-[22px] disabled:opacity-50"
+                >
+                  <span className={repoId === null ? 'text-muted-foreground' : 'text-foreground'}>
+                    {repoId === null ? '请选择代码库' : repoName(repoId)}
+                  </span>
+                  <ChevronDown size={16} className="shrink-0 text-muted-foreground" />
+                </button>
+              ) : (
+                <p className="text-sm text-muted-foreground">暂无可管理的代码库</p>
+              )}
             </FormField>
           )}
 
