@@ -204,6 +204,10 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     title: updatedTitle,
     description: updatedDescription,
   })
+  // 保存后留在编辑页，断言标题输入框的值
+  await expect(page.getByPlaceholder('输入任务标题...')).toHaveValue(updatedTitle)
+  // 回到任务详情页执行后续关闭
+  await page.goto(`/home/tasks/${task.id}`)
   await expect(page.getByRole('heading', { name: updatedTitle, exact: true })).toBeVisible()
 
   const closedTaskPageGetPromise = waitForPageRpc('task/get')
