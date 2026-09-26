@@ -252,8 +252,9 @@ export function AgentDetail() {
         // 工具模式独立于模型选择：`null` 与 `ptc` 行为一致，归一化后比较，避免多发字段。
         ...((toolsMode ?? 'ptc') !== (agent.toolsMode ?? 'ptc') ? { toolsMode } : {}),
       })
+      // 保存后留在本页；清掉 hydration 守卫，用服务端实体重灌表单以清除 dirty
+      hydratedAgentId.current = null
       toast.success('保存成功')
-      navigate(-1)
     } catch (e) {
       setError(e instanceof Error ? e.message : '保存失败')
     } finally {

@@ -213,13 +213,12 @@ export function CredentialForm() {
         envText,
         files: toSubmit(),
       }
-      if (scope === 'repo' && repoId !== null) {
-        await client.credential.create({ ...base, repoId })
-      } else {
-        await client.credential.create(base)
-      }
+      const created =
+        scope === 'repo' && repoId !== null
+          ? await client.credential.create({ ...base, repoId })
+          : await client.credential.create(base)
       toast.success('凭证已创建')
-      backToList()
+      navigate(`/credentials/${created.id}/detail`, { replace: true })
     } catch (e) {
       const code = (e as { code?: string }).code
       if (code === 'ObjectModified') {

@@ -172,8 +172,9 @@ export function RepoDetail() {
           : base,
     )
       .then(() => {
+        // 保存后留在本页；清掉 hydration 守卫，用服务端实体重灌表单以清除 dirty
+        hydratedRepoId.current = null
         toast.success('保存成功')
-        navigate(-1)
       })
       .catch((e) => {
         setError(e instanceof Error ? e.message : '保存失败')

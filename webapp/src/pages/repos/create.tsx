@@ -126,9 +126,9 @@ export function RepoCreate() {
             }
           : base,
     )
-      .then(() => {
+      .then((created) => {
         toast.success('代码库已创建')
-        navigate(-1)
+        navigate(`/repos/${created.id}`, { replace: true })
       })
       .catch((e) => {
         setError(e instanceof Error ? e.message : '创建失败')

@@ -137,7 +137,7 @@ export function TaskEdit() {
         dtstart: data.dtstart,
         recurringAgentIds: data.recurringAgentIds,
       })
-      navigate(-1)
+      toast.success('保存成功')
     } catch (e) {
       console.error('[TaskEdit] submit failed:', e)
       toast.error(e instanceof Error ? e.message : '保存失败，请重试')
