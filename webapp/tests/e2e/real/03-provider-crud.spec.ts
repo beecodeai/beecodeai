@@ -243,6 +243,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
+    localGatewayEnabled: false,
     models,
     order: 11,
   })
@@ -358,6 +359,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
+    localGatewayEnabled: false,
     models: [models[0]],
     order: 7,
   })
