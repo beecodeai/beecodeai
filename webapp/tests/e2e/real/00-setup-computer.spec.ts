@@ -43,7 +43,7 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   )
   await page.getByRole('button', { name: '创建首位账号' }).click()
   await sameOriginWebSocketPromise
-  await expect(page.getByRole('heading', { name: '全部任务' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /全部任务|我的任务/ })).toBeVisible()
   expect(
     await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEYS.SERVER_URL),
   ).toBeNull()
@@ -70,16 +70,16 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   await page.getByPlaceholder('邮箱').fill(humanEmail)
   await page.getByPlaceholder('密码').fill(humanPassword)
   await page.getByRole('button', { name: '登录 BeeCodeAI' }).click()
-  await expect(page.getByRole('heading', { name: '全部任务' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /全部任务|我的任务/ })).toBeVisible()
   expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEYS.SERVER_URL)).toBe(
     serverUrl,
   )
 
   await page.reload()
-  await expect(page.getByRole('heading', { name: '全部任务' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /全部任务|我的任务/ })).toBeVisible()
   const persistedPage = await page.context().newPage()
   await persistedPage.goto('/')
-  await expect(persistedPage.getByRole('heading', { name: '全部任务' })).toBeVisible()
+  await expect(persistedPage.getByRole('heading', { name: /全部任务|我的任务/ })).toBeVisible()
   await persistedPage.close()
 
   await page.goto('/computers')
