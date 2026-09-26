@@ -115,11 +115,14 @@ export async function repoCredentialIdsMap(
     .select({ id: credentials.id, repoId: credentialRepos.repoId })
     .from(credentialRepos)
     .innerJoin(credentials, eq(credentials.id, credentialRepos.credentialId))
+    .innerJoin(repos, eq(repos.id, credentials.repoId))
     .where(
       and(
         inArray(credentialRepos.repoId, repoIds),
         eq(credentialRepos.autoMaterialize, true),
         isNull(credentials.deletedAt),
+        // owner 库已删 → 凭证冻结，不再自动带上。
+        isNull(repos.deletedAt),
       ),
     )
     .orderBy(asc(credentials.id))

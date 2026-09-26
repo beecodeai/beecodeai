@@ -2971,8 +2971,8 @@ describe('CRUD completeness and Task copy protection', () => {
       envText: 'A=B',
       files: [{ name: 'token.txt', content: 'secret', contentEncoding: 'utf8' }],
       repoId: 1,
-      autoMaterialize: true,
     })
+    await rpc('repo/setCredentialAutoMaterialize', { repoId: 1, credentialId: 1, enabled: true })
     expect((await rpc('repo/get', { id: 1 })).body.credentialIds).toEqual([1])
     const taskUsingCredential = (await rpc('task/create', { repoId: 1, title: 'Uses credential' }))
       .body

@@ -459,6 +459,22 @@ const repoSetCredentialAutoMaterialize: RpcHandler = async (ctx, raw) => {
     )
     .limit(1)
   if (!row) throw new RpcError('InvalidParams', '该凭证没有用于此代码库')
+  if (p.enabled === true) {
+    const [credential] = await orm
+      .select({ repoId: credentials.repoId })
+      .from(credentials)
+      .where(eq(credentials.id, p.credentialId))
+      .limit(1)
+    if (credential && credential.repoId !== null) {
+      const [ownerRepo] = await orm
+        .select({ deletedAt: repos.deletedAt })
+        .from(repos)
+        .where(eq(repos.id, Number(credential.repoId)))
+        .limit(1)
+      if (!ownerRepo || ownerRepo.deletedAt !== null)
+        throw new RpcError('PermissionDenied', '该凭证已冻结，无法自动带上')
+    }
+  }
   await orm
     .update(credentialRepos)
     .set({ autoMaterialize: p.enabled, updatedAt: now() })

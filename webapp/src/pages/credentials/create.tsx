@@ -60,6 +60,7 @@ export function CredentialForm() {
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [repoPickerOpen, setRepoPickerOpen] = useState(false)
   const [repoPickerMode, setRepoPickerMode] = useState<'owner' | 'share'>('owner')
+  const [showEnv, setShowEnv] = useState(false)
   const {
     files,
     setFiles,
@@ -221,6 +222,30 @@ export function CredentialForm() {
           </div>
         )}
         <div className="mt-2 divide-y divide-border">
+          {isDetail && detail && (
+            <FormField label="归属">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[15px] text-foreground">
+                  {detail.scope === 'personal'
+                    ? '个人 · 我'
+                    : '代码库 · ' + (detail.ownerRepoName ?? repoName(detail.ownerRepoId))}
+                </span>
+                {detail.canManage && !detail.frozen && (
+                  <button
+                    type="button"
+                    className="text-[13px] font-medium text-primary disabled:opacity-50"
+                    disabled={saving}
+                    onClick={() => {
+                      setRepoPickerMode('owner')
+                      setRepoPickerOpen(true)
+                    }}
+                  >
+                    更换归属
+                  </button>
+                )}
+              </div>
+            </FormField>
+          )}
           {!isDetail && (
             <FormField label="归属">
               <div className="grid grid-cols-2 gap-2">
@@ -298,17 +323,41 @@ export function CredentialForm() {
           </FormField>
 
           <FormField label="环境变量">
-            <Textarea
-              value={envText}
-              onChange={(e) => setEnvText(e.target.value)}
-              placeholder={
-                'MYSQL_HOST=192.0.2.10\nMYSQL_USER=admin\nMYSQL_PASSWORD=your_password'
-              }
-              autoHeight
-              rows={4}
-              className="min-h-[80px] max-h-40 resize-none text-[15px] leading-[22px] w-full border border-border rounded-lg px-3 py-2.5 font-mono text-sm"
-              disabled={saving || !editable}
-            />
+            {envText.trim() !== '' && !showEnv ? (
+              <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
+                <span className="font-mono text-sm text-muted-foreground">••••••••</span>
+                <button
+                  type="button"
+                  className="text-[13px] font-medium text-primary"
+                  onClick={() => setShowEnv(true)}
+                >
+                  显示
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <Textarea
+                  value={envText}
+                  onChange={(e) => setEnvText(e.target.value)}
+                  placeholder={
+                    'MYSQL_HOST=192.0.2.10\nMYSQL_USER=admin\nMYSQL_PASSWORD=your_password'
+                  }
+                  autoHeight
+                  rows={4}
+                  className="min-h-[80px] max-h-40 resize-none text-[15px] leading-[22px] w-full border border-border rounded-lg px-3 py-2.5 font-mono text-sm"
+                  disabled={saving || !editable}
+                />
+                {envText.trim() !== '' && (
+                  <button
+                    type="button"
+                    className="text-[13px] font-medium text-primary"
+                    onClick={() => setShowEnv(false)}
+                  >
+                    隐藏
+                  </button>
+                )}
+              </div>
+            )}
           </FormField>
 
           <FormField label="凭证文件">
@@ -341,9 +390,6 @@ export function CredentialForm() {
                   {row.isResponsible && (
                     <span className="ml-2 text-xs text-muted-foreground">负责</span>
                   )}
-                  {row.autoMaterialize && (
-                    <span className="ml-2 text-xs text-muted-foreground">自动带上</span>
-                  )}
                 </div>
                 {editable && !row.isResponsible && (
                   <button
@@ -372,20 +418,6 @@ export function CredentialForm() {
         {isDetail ? (
           detail?.canManage ? (
             <div className="space-y-2">
-              {detail.scope === 'repo' && (
-                <Button
-                  variant="outline"
-                  size="lg"
-                  className="w-full"
-                  disabled={saving || detail.frozen}
-                  onClick={() => {
-                    setRepoPickerMode('owner')
-                    setRepoPickerOpen(true)
-                  }}
-                >
-                  更换归属
-                </Button>
-              )}
               <div className="grid grid-cols-2 gap-2">
                 <Button
                   variant="outline"

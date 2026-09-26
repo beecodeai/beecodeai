@@ -170,6 +170,16 @@ async function assertCanManage(
     throw new RpcError('PermissionDenied', '你没有管理该凭证的权限')
 }
 
+/** owner 失效（个人被禁用/删除，或归属库被删）→ 冻结：非超管不可管理、不可用。 */
+async function assertNotFrozen(
+  orm: ServerOrm,
+  actor: RepoReadActor,
+  credential: CredentialRow,
+): Promise<void> {
+  if (!actor.isSuperAdmin && (await frozenState(orm, credential)))
+    throw new RpcError('PermissionDenied', '该凭证已冻结，只有超级管理员可以处理')
+}
+
 async function frozenState(orm: ServerOrm, credential: CredentialRow): Promise<boolean> {
   if (credential.repoId === null) {
     if (credential.ownerUserId === null) return true
@@ -264,9 +274,11 @@ function credentialSummary(
       : ownerRepo === undefined || ownerRepo.deletedAt !== null
   const canManage = actor.isSuperAdmin
     ? true
-    : ownerRepoId === null
-      ? ownerUserId === actor.userId
-      : maps.managing.has(ownerRepoId)
+    : frozen
+      ? false
+      : ownerRepoId === null
+        ? ownerUserId === actor.userId
+        : maps.managing.has(ownerRepoId)
   return {
     id: Number(row.id),
     name: String(row.name),
@@ -393,7 +405,9 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
   const creatorUserId = await actorUserId(ctx, orm)
   let ownerUserId: number | null = null
   let repoId: number | null = null
-  let auto = false
+  // 自动带上唯一入口在代码库凭证区：创建时不接受开启。
+  if (p.autoMaterialize === true)
+    throw new RpcError('InvalidParams', '自动带上已移到代码库凭证区设置')
   if (p.repoId === undefined) {
     if (creatorUserId === null)
       throw new RpcError('AuthenticationRequired', 'Authentication is required')
@@ -403,7 +417,6 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
     if (!(await canManageRepo(orm, actor, p.repoId)))
       throw new RpcError('PermissionDenied', '你没有管理该代码库凭证的权限')
     repoId = p.repoId
-    auto = p.autoMaterialize ?? false
   }
   const time = stamp()
   let credentialId: number
@@ -429,7 +442,7 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
         await tx.insert(credentialRepos).values({
           credentialId: created.id,
           repoId,
-          autoMaterialize: auto,
+          autoMaterialize: false,
           createdAt: time,
           updatedAt: time,
         })
@@ -616,11 +629,31 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   const actor = await requireActor(ctx)
   const current = await activeCredential(orm, p.id)
   await assertCanManage(orm, actor, current)
+  await assertNotFrozen(orm, actor, current)
   if (
     p.repoId !== undefined &&
     p.repoId !== (current.repoId === null ? null : Number(current.repoId))
   )
     throw new RpcError('ImmutableField', '凭证归属不可修改；请使用更换归属')
+  if (p.autoMaterialize !== undefined) {
+    const responsibleRepoId = current.repoId === null ? null : Number(current.repoId)
+    const [responsible] =
+      responsibleRepoId === null
+        ? []
+        : await orm
+            .select({ autoMaterialize: credentialRepos.autoMaterialize })
+            .from(credentialRepos)
+            .where(
+              and(
+                eq(credentialRepos.credentialId, p.id),
+                eq(credentialRepos.repoId, responsibleRepoId),
+              ),
+            )
+            .limit(1)
+    const currentAuto = responsible?.autoMaterialize === true
+    if (p.autoMaterialize !== currentAuto)
+      throw new RpcError('InvalidParams', '自动带上已移到代码库凭证区设置')
+  }
   const time = stamp()
   try {
     await orm.transaction(async (tx) => {
@@ -637,13 +670,6 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
         .returning({ id: credentials.id, repoId: credentials.repoId })
       if (!updated) objectNotFound('credential', p.id)
       if (files !== undefined) await replaceFiles(tx, p.id, files, time)
-      if (p.autoMaterialize !== undefined && updated.repoId !== null)
-        await tx
-          .update(credentialRepos)
-          .set({ autoMaterialize: p.autoMaterialize, updatedAt: time })
-          .where(
-            and(eq(credentialRepos.credentialId, p.id), eq(credentialRepos.repoId, updated.repoId)),
-          )
     })
   } catch (error) {
     throw mapPostgresError(error)
@@ -657,6 +683,7 @@ const credentialDelete: RpcHandler = async (ctx, raw) => {
   const actor = await requireActor(ctx)
   const current = await activeCredential(orm, p.id)
   await assertCanManage(orm, actor, current)
+  await assertNotFrozen(orm, actor, current)
   const time = stamp()
   const deletedName = String(current.name) + ' #' + String(current.id)
   const deleted = await orm.transaction(async (tx) => {
@@ -686,13 +713,12 @@ const credentialChangeOwner: RpcHandler = async (ctx, raw) => {
   const target = p.repoId
   const currentRepoId = current.repoId === null ? null : Number(current.repoId)
   if (currentRepoId === target) return summaryById(orm, actor, p.id)
+  await assertNotFrozen(orm, actor, current)
   const canTarget = await canManageRepo(orm, actor, target)
   if (!canTarget) throw new RpcError('PermissionDenied', '你没有管理目标代码库凭证的权限')
   if (currentRepoId === null) {
     if (!actor.isSuperAdmin && Number(current.ownerUserId) !== actor.userId)
       throw new RpcError('PermissionDenied', '只有凭证所有者可以更换归属')
-    if (await frozenState(orm, current))
-      throw new RpcError('PermissionDenied', '该凭证已冻结，只有超级管理员可以处理')
   } else if (!(await canManageCredential(orm, actor, current))) {
     throw new RpcError('PermissionDenied', '你没有管理该凭证的权限')
   }
@@ -754,6 +780,7 @@ const credentialUpdateAccess: RpcHandler = async (ctx, raw) => {
   const current = await activeCredential(orm, p.id)
   if (current.repoId === null) throw new RpcError('InvalidParams', '个人凭证没有共享')
   await assertCanManage(orm, actor, current)
+  await assertNotFrozen(orm, actor, current)
   const responsible = Number(current.repoId)
   const time = stamp()
   const addIds = [...new Set(p.addRepoIds ?? [])].filter((id) => id !== responsible)

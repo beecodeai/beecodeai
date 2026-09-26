@@ -122,16 +122,27 @@ describe('Credential 两态与库级共享（v50）', () => {
     expect(same).toMatchObject({ ownerRepoId: repoA.id, description: 'kept' })
   })
 
-  it('负责库的自动带上：update 写负责库行；repo/get.credentialIds 反映', async () => {
+  it('自动带上唯一入口在代码库凭证区：create/update 不再写 auto', async () => {
     const repo = await createRepo('repo-auto')
-    const credential = await rpc('credential/create', {
-      name: 'Auto',
+    const rejectedCreate = await failure(
+      rpc('credential/create', { name: 'Auto', repoId: repo.id, autoMaterialize: true }),
+    )
+    expect(rejectedCreate?.code).toBe('InvalidParams')
+    const credential = await rpc('credential/create', { name: 'Auto', repoId: repo.id })
+    expect((await rpc('repo/get', { id: repo.id })).credentialIds).toEqual([])
+    await rpc('repo/setCredentialAutoMaterialize', {
       repoId: repo.id,
-      autoMaterialize: true,
+      credentialId: credential.id,
+      enabled: true,
     })
     expect((await rpc('repo/get', { id: repo.id })).credentialIds).toEqual([credential.id])
-    await rpc('credential/update', { id: credential.id, autoMaterialize: false })
-    expect((await rpc('repo/get', { id: repo.id })).credentialIds).toEqual([])
+    const rejectedUpdate = await failure(
+      rpc('credential/update', { id: credential.id, autoMaterialize: false }),
+    )
+    expect(rejectedUpdate?.code).toBe('InvalidParams')
+    // 传相同值被忽略
+    const same = await rpc('credential/update', { id: credential.id, autoMaterialize: true })
+    expect(same.autoMaterialize).toBe(true)
   })
 
   it('changeOwner：个人→库保留 id；库→库源库保留为共享行且 auto 保留', async () => {
@@ -185,20 +196,57 @@ describe('Credential 两态与库级共享（v50）', () => {
     expect(access.map((row) => row.repoId)).toEqual([repoA.id])
   })
 
-  it('delete 清理 credentialRepos；删库后其拥有凭证冻结且访问行被清', async () => {
+  it('delete 清理 credentialRepos；删库后凭证冻结：不可管理/不可自动带上', async () => {
     const repo = await createRepo('repo-delete')
-    const credential = await rpc('credential/create', {
-      name: 'Temp',
-      repoId: repo.id,
-      autoMaterialize: true,
-    })
+    const credential = await rpc('credential/create', { name: 'Temp', repoId: repo.id })
     await rpc('credential/delete', { id: credential.id })
     expect((await rpc('repo/get', { id: repo.id })).credentialIds).toEqual([])
 
-    const repo2 = await createRepo('repo-delete2')
-    const kept = await rpc('credential/create', { name: 'Kept', repoId: repo2.id })
-    await rpc('repo/delete', { id: repo2.id })
-    const frozen = await failure(rpc('credential/get', { id: kept.id }))
-    expect(frozen?.code).toBe('PermissionDenied')
+    const repoA = await createRepo('repo-freeze-a')
+    const repoB = await createRepo('repo-freeze-b')
+    const frozenCred = await rpc('credential/create', { name: 'Frozen', repoId: repoA.id })
+    await rpc('credential/updateAccess', { id: frozenCred.id, addRepoIds: [repoB.id] })
+    await rpc('repo/setCredentialAutoMaterialize', {
+      repoId: repoB.id,
+      credentialId: frozenCred.id,
+      enabled: true,
+    })
+    expect((await rpc('repo/get', { id: repoB.id })).credentialIds).toEqual([frozenCred.id])
+
+    await rpc('repo/delete', { id: repoA.id })
+
+    expect((await failure(rpc('credential/get', { id: frozenCred.id })))?.code).toBe(
+      'PermissionDenied',
+    )
+    expect(
+      (await failure(rpc('credential/update', { id: frozenCred.id, description: 'nope' })))?.code,
+    ).toBe('PermissionDenied')
+    expect(
+      (await failure(rpc('credential/updateAccess', { id: frozenCred.id, addRepoIds: [repoB.id] })))
+        ?.code,
+    ).toBe('PermissionDenied')
+    expect((await failure(rpc('credential/delete', { id: frozenCred.id })))?.code).toBe(
+      'PermissionDenied',
+    )
+    expect(
+      (await failure(rpc('credential/changeOwner', { id: frozenCred.id, repoId: repoB.id })))?.code,
+    ).toBe('PermissionDenied')
+    expect(
+      (
+        await failure(
+          rpc('repo/setCredentialAutoMaterialize', {
+            repoId: repoB.id,
+            credentialId: frozenCred.id,
+            enabled: true,
+          }),
+        )
+      )?.code,
+    ).toBe('PermissionDenied')
+    // 冻结后共享库不再自动带上
+    expect((await rpc('repo/get', { id: repoB.id })).credentialIds).toEqual([])
+    const listItem = (await rpc('credential/list')).items as Array<Record<string, unknown>>
+    const frozenRow = listItem.find((item) => item.id === frozenCred.id)
+    expect(frozenRow?.frozen).toBe(true)
+    expect(frozenRow?.canManage).toBe(false)
   })
 })
