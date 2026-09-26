@@ -255,7 +255,7 @@ export function TaskDetailSheet({
                       aria-hidden="true"
                     />
                     <span className="truncate">
-                      {getUser(task.ownerUserId)?.displayName ?? '未知成员'}
+                      {getUser(task.ownerUserId)?.displayName ?? '未知用户'}
                       {task.ownerUserId === currentUserId ? '（我）' : ''}
                     </span>
                   </span>

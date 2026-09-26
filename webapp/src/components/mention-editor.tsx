@@ -406,7 +406,7 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         insertMentionNode(editor, String(repoId), 'repo', label || '未知代码库')
       },
       insertUserMention: (userId: number, label?: string) => {
-        insertMentionNode(editor, String(userId), 'user', label || '未知成员')
+        insertMentionNode(editor, String(userId), 'user', label || '未知用户')
       },
       setContent: (newContent: string) => {
         if (editor) {

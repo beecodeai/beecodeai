@@ -38,6 +38,7 @@ vi.mock('@/services/session-store', () => ({
   useSessionStore: () => ({ fetchSessions }),
 }))
 
+import { useUserCardStore } from '@/components/user-card/user-card-store'
 import { useTaskDetailActions } from '@/pages/tasks/use-task-detail-actions'
 
 const mentionContent = '请处理 [@worker](mention://agent/worker)'
@@ -57,6 +58,7 @@ describe('useTaskDetailActions comment payloads', () => {
     updateAutoFollowUp.mockReset().mockResolvedValue(undefined)
     setPinned.mockReset().mockResolvedValue(undefined)
     closeTask.mockReset().mockResolvedValue(undefined)
+    useUserCardStore.getState().close()
   })
 
   it('sends mention markdown unchanged without the retired mentioned_agentIds field', async () => {
@@ -205,6 +207,26 @@ describe('useTaskDetailActions comment payloads', () => {
 
     expect(mockToastInfo).toHaveBeenCalledWith('你已在当前任务页面')
     expect(mockNavigate).not.toHaveBeenCalled()
+  })
+
+  it('用户 mention 打开用户名片', () => {
+    const { result } = renderHook(() => useTaskDetailActions(1))
+
+    act(() => {
+      result.current.handleMentionClick({ type: 'user', id: '9' })
+    })
+
+    expect(useUserCardStore.getState().userId).toBe(9)
+  })
+
+  it('非法用户 mention id 不打开名片', () => {
+    const { result } = renderHook(() => useTaskDetailActions(1))
+
+    act(() => {
+      result.current.handleMentionClick({ type: 'user', id: 'abc' })
+    })
+
+    expect(useUserCardStore.getState().userId).toBeNull()
   })
 
   it('moves all agents to pending via a comment with remove_agent changes', async () => {

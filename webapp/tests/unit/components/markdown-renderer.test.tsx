@@ -550,6 +550,33 @@ describe('MarkdownRenderer', () => {
       expect(onMentionClick).toHaveBeenCalledWith({ type: 'task', id: '7' })
     })
   })
+  describe('mention://user/ 协议', () => {
+    it('有 onMentionClick 时用户 mention 可点并回传 user 载荷', () => {
+      const onMentionClick = vi.fn()
+      render(
+        <MarkdownRenderer content="[@张三](mention://user/9)" onMentionClick={onMentionClick} />,
+      )
+
+      fireEvent.click(screen.getByRole('link', { name: '@张三' }))
+
+      expect(onMentionClick).toHaveBeenCalledWith({ type: 'user', id: '9' })
+    })
+
+    it('没有 onMentionClick 时用户 mention 渲染为普通文本、不是链接', () => {
+      render(<MarkdownRenderer content="[@张三](mention://user/9)" />)
+
+      expect(screen.getByText('@张三')).toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: '@张三' })).not.toBeInTheDocument()
+    })
+
+    it('没有 onMentionClick 时智能体与任务 mention 也渲染为普通文本', () => {
+      render(<MarkdownRenderer content="[@worker](mention://agent/2) [任务](mention://task/7)" />)
+
+      expect(screen.queryByRole('link', { name: '@worker' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('link', { name: '任务' })).not.toBeInTheDocument()
+    })
+  })
+
   describe('流式传输模式', () => {
     it('流式传输时修复未闭合的代码块', () => {
       const content = '```javascript\nconst x = 1;'
