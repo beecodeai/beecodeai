@@ -28,12 +28,15 @@ test('daemon upgrade: list tag, version picker and completed result', async ({ p
   await expect(page.getByText('最新版本')).toBeVisible()
 
   await page.getByRole('button', { name: '升级 daemon' }).click()
-  await expect(page.getByRole('button', { name: `升级到 ${NEW}` })).toBeVisible()
+  const upgradeButton = page.getByRole('dialog').getByRole('button', { name: '升级', exact: true })
+  await expect(upgradeButton).toBeVisible()
+  // 默认选中最新版本
+  await expect(page.getByRole('button', { name: '选择版本' })).toContainText(NEW)
 
   await page.getByRole('button', { name: '选择版本' }).click()
   await expect(page.getByRole('button', { name: new RegExp(OLD) })).toBeVisible()
 
-  await page.getByRole('button', { name: `升级到 ${NEW}` }).click()
+  await upgradeButton.click()
   await expect(page.getByText('正在处理，可以离开此页面')).toBeVisible()
 
   await page.request.post(`${serverUrl}/__test/daemon-upgrade-complete`)
@@ -48,12 +51,14 @@ test('daemon upgrade: failed result with a plain-language reason', async ({ page
 
   await page.goto('/computers/1')
   await page.getByRole('button', { name: '升级 daemon' }).click()
-  await page.getByRole('button', { name: `升级到 ${NEW}` }).click()
+  await page.getByRole('dialog').getByRole('button', { name: '升级', exact: true }).click()
   await expect(page.getByText('正在处理，可以离开此页面')).toBeVisible()
 
   await page.request.post(`${serverUrl}/__test/daemon-upgrade-complete`)
   await expect(page.getByRole('dialog').getByText('升级失败，请重试')).toBeVisible({
     timeout: 15_000,
   })
-  await expect(page.getByRole('button', { name: '重试' })).toBeVisible()
+  await expect(
+    page.getByRole('dialog').getByRole('button', { name: '重试', exact: true }),
+  ).toBeVisible()
 })

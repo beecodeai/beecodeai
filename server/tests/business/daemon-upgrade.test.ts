@@ -197,6 +197,36 @@ it('completes the upgrade when the reported installed build equals the target', 
   expect(state.daemonLastError).toBeNull()
 })
 
+it('clears a stale failure when the requested build is already installed', async () => {
+  writeMetadata(TARGET)
+  await target.client.query(
+    `UPDATE "computers" SET "daemonInstalledBuildId"=$1, "daemonTargetBuildId"=NULL, "daemonSyncStatus"='failed', "daemonLastError"='boom' WHERE id=1`,
+    [TARGET],
+  )
+  const result = await rpcHuman('computer/upgradeDaemon', { id: 1, buildId: TARGET })
+  expect(result.response.status).toBe(409)
+  expect(result.body.code).toBe('AlreadyUpToDate')
+  const state = await computerState()
+  expect(state.daemonTargetBuildId).toBeNull()
+  expect(state.daemonSyncStatus).toBe('ok')
+  expect(state.daemonLastError).toBeNull()
+})
+
+it('does not clear a pending target when the requested build is already installed', async () => {
+  writeMetadata(INSTALLED)
+  writeMetadata(TARGET)
+  await target.client.query(
+    `UPDATE "computers" SET "daemonInstalledBuildId"=$1, "daemonTargetBuildId"=$2, "daemonSyncStatus"='installing' WHERE id=1`,
+    [INSTALLED, TARGET],
+  )
+  const result = await rpcHuman('computer/upgradeDaemon', { id: 1, buildId: INSTALLED })
+  expect(result.response.status).toBe(409)
+  expect(result.body.code).toBe('AlreadyUpToDate')
+  const state = await computerState()
+  expect(state.daemonTargetBuildId).toBe(TARGET)
+  expect(state.daemonSyncStatus).toBe('installing')
+})
+
 it('keeps an existing failure visible on a regular sync without a pending target', async () => {
   writeMetadata(TARGET)
   await target.client.query(

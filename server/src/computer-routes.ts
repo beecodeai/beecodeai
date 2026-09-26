@@ -344,7 +344,8 @@ const daemonHostSync: RpcHandler = async (ctx, raw) => {
 const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, buildId: z.string().min(1).optional() }).strict(), raw)
   const root = resolveServerArtifactsDir()
-  return db(ctx).transaction(async (tx) => {
+  // 事务内 return（而非 throw）才会提交；AlreadyUpToDate 的陈旧失败清理必须提交，所以先返回结果、提交后再抛错。
+  const outcome = await db(ctx).transaction(async (tx) => {
     const [row] = await tx
       .select()
       .from(computers)
@@ -364,11 +365,19 @@ const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
       throw new RpcError('DaemonArtifactMissing', 'No Daemon artifact is available', {
         computerId: p.id,
       })
-    if (buildId === row.daemonInstalledBuildId)
-      throw new RpcError('AlreadyUpToDate', 'Daemon is already at the requested build', {
-        computerId: p.id,
-        buildId,
-      })
+    if (buildId === row.daemonInstalledBuildId) {
+      // 目标已是当前版本：顺手清掉历史 failed，避免「重试→AlreadyUpToDate→仍旧失败」死循环。
+      // 有 pending target 时不碰，避免把另一个已排队的升级取消掉。
+      if (
+        row.daemonTargetBuildId === null &&
+        (row.daemonSyncStatus === 'failed' || row.daemonLastError !== null)
+      )
+        await tx
+          .update(computers)
+          .set({ daemonSyncStatus: 'ok', daemonLastError: null, updatedAt: now() })
+          .where(eq(computers.id, p.id))
+      return { accepted: false as const, computerId: p.id, buildId }
+    }
     if (!resolveDaemonInstallPlan(root, buildId, canonicalComputerPlatform(row.platform), row.arch))
       throw new RpcError('DaemonArtifactMissing', 'Daemon artifact is missing for this computer', {
         computerId: p.id,
@@ -383,8 +392,14 @@ const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
         updatedAt: now(),
       })
       .where(eq(computers.id, p.id))
-    return { accepted: true, buildId }
+    return { accepted: true as const, buildId }
   })
+  if (!outcome.accepted)
+    throw new RpcError('AlreadyUpToDate', 'Daemon is already at the requested build', {
+      computerId: outcome.computerId,
+      buildId: outcome.buildId,
+    })
+  return { accepted: true, buildId: outcome.buildId }
 }
 
 export function registerComputerRoutes(register: Register) {
