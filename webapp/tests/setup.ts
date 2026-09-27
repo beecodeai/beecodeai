@@ -108,3 +108,9 @@ if (typeof globalThis.localStorage === 'undefined' || !globalThis.localStorage) 
     writable: true,
   })
 }
+
+// jsdom 不实现 document.elementFromPoint，而 TipTap Placeholder 的视口追踪会经
+// ProseMirror 的 posAtCoords → elementFromPoint。补一个空实现让其降级，不影响断言。
+if (typeof document !== 'undefined' && typeof document.elementFromPoint !== 'function') {
+  document.elementFromPoint = () => null
+}

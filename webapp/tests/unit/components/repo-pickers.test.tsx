@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { RepoCheckList } from '@/components/repo-check-list'
 import { RepoPickerSheet } from '@/components/repo-picker-sheet'
@@ -132,5 +132,29 @@ describe('RepoButtonGroup', () => {
     )
     expect(screen.getAllByRole('button', { name: 'alpha' }).length).toBeGreaterThan(0)
     expect(screen.getByRole('button', { name: '更多…' })).toBeInTheDocument()
+  })
+
+  it('无平铺胶囊但已有选中库时，按钮显示该库名', () => {
+    // 弹层 portal 到 body，用 container 收窄到按钮组本身。
+    const { container } = render(
+      <RepoButtonGroup repos={[]} allRepos={repos} selectedId={2} onSelect={vi.fn()} />,
+    )
+    const group = within(container)
+    expect(group.getByRole('button', { name: 'beta' })).toBeInTheDocument()
+    expect(group.queryByRole('button', { name: '选择代码库' })).not.toBeInTheDocument()
+    expect(group.queryByRole('button', { name: '更多…' })).not.toBeInTheDocument()
+  })
+
+  it('选中库不在平铺列表时补一个选中 chip', () => {
+    const { container } = render(
+      <RepoButtonGroup repos={[repos[0]]} allRepos={repos} selectedId={2} onSelect={vi.fn()} />,
+    )
+    const group = within(container)
+    expect(group.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'alpha',
+      'beta',
+      '更多…',
+    ])
+    expect(group.getByRole('button', { name: 'beta' })).toHaveClass('bg-foreground')
   })
 })

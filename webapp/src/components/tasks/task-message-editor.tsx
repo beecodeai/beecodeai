@@ -104,7 +104,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     {
       text,
       onTextChange,
-      placeholder = '输入指令...',
+      placeholder = '输入评论...',
       taskId,
       allowTemporaryCredentials = false,
       attachments,
