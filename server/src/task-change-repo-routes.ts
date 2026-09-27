@@ -1,11 +1,12 @@
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
-import { IdSchema, objectNotFound, parse, type Register, taskRow } from './business-shared.js'
+import { IdSchema, objectNotFound, parse, type Register } from './business-shared.js'
 import { recordTaskChange } from './committed-changes.js'
 import { repos, sessions, taskEvents, tasks } from './db/schema.js'
 import { isPrivilegedExecutor, resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefreshes } from './search/search-outbox.js'
+import { taskUserSnapshot } from './task-collaboration.js'
 import { lockTaskRows } from './task-events.js'
 
 /**
@@ -33,7 +34,11 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
   const author = await resolveRequestAuthor(ctx)
   if (author.type === 'agent' && !(await isPrivilegedExecutor(orm, author)))
     throw new RpcError('PermissionDenied', 'Changing Task Repo requires privileged executor')
-  if (current.repoId === input.repoId) return { task: taskRow(current), resetRequired: false }
+  if (current.repoId === input.repoId)
+    return {
+      task: await taskUserSnapshot(orm, ctx.humanPrincipal?.userId ?? null, current),
+      resetRequired: false,
+    }
   const [existingSession] = await orm
     .select({ id: sessions.id })
     .from(sessions)
@@ -90,7 +95,10 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
     recordTaskChange(changes, 'updated', changed)
     return changed
   })
-  return { task: taskRow(updated), resetRequired: false }
+  return {
+    task: await taskUserSnapshot(orm, ctx.humanPrincipal?.userId ?? null, updated),
+    resetRequired: false,
+  }
 }
 
 export function registerTaskChangeRepoRoutes(register: Register): void {
