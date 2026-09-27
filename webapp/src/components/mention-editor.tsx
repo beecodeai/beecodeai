@@ -10,6 +10,7 @@
 
 import { Extension } from '@tiptap/core'
 import Mention from '@tiptap/extension-mention'
+import { Placeholder } from '@tiptap/extensions'
 import { Plugin } from '@tiptap/pm/state'
 import { type Editor, EditorContent, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
@@ -301,7 +302,7 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
       content = '',
       onChange,
       onTriggerMention,
-      placeholder = '输入指令...',
+      placeholder = '输入评论...',
       disabled = false,
       onSubmitShortcut,
       className,
@@ -314,10 +315,16 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
     const lastContentRef = useRef(content)
     const submitShortcutRef = useRef(onSubmitShortcut)
     submitShortcutRef.current = onSubmitShortcut
+    // 占位文案可能随调用方变化，用 ref 让 TipTap Placeholder 读取最新值。
+    const placeholderRef = useRef(placeholder)
+    placeholderRef.current = placeholder
 
     const editor = useEditor({
       extensions: [
         StarterKit.configure(plainTextStarterKitOptions),
+        Placeholder.configure({
+          placeholder: () => placeholderRef.current,
+        }),
         CustomMention.configure({
           HTMLAttributes: {
             class: 'mention-chip',

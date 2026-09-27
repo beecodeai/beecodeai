@@ -46,6 +46,12 @@ export function RepoButtonGroup({
 
   const openPicker = () => setPickerOpen(true)
 
+  // 从弹层选中的库可能不在当前平铺列表里；补一个选中 chip，避免「选完看不到选中态」。
+  const selectedOutsideList =
+    selectedId != null && !repos.some((repo) => repo.id === selectedId)
+      ? allRepos.find((repo) => repo.id === selectedId)
+      : undefined
+
   return (
     <div className="px-4 py-3.5">
       <div className="mb-2 text-[13px] text-muted-foreground">代码库</div>
@@ -57,7 +63,7 @@ export function RepoButtonGroup({
           onClick={openPicker}
           className="flex w-full items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2.5 text-left text-[15px] text-foreground active:bg-muted/50"
         >
-          <span>选择代码库</span>
+          <span>{selectedOutsideList?.name ?? '选择代码库'}</span>
           <ChevronDown size={16} className="shrink-0 text-muted-foreground" />
         </button>
       ) : (
@@ -80,10 +86,19 @@ export function RepoButtonGroup({
               </button>
             )
           })}
+          {selectedOutsideList && (
+            <button
+              type="button"
+              onClick={() => onSelect(selectedOutsideList.id)}
+              className="shrink-0 rounded-full bg-foreground px-3.5 py-1.5 text-[14px] text-background transition-colors"
+            >
+              {selectedOutsideList.name}
+            </button>
+          )}
           <button
             type="button"
             onClick={openPicker}
-            className="shrink-0 rounded-full border border-dashed border-border px-3.5 py-1.5 text-[14px] text-muted-foreground active:bg-muted/50"
+            className="shrink-0 rounded-full border border-border px-3.5 py-1.5 text-[14px] text-foreground active:bg-muted/50"
           >
             更多…
           </button>

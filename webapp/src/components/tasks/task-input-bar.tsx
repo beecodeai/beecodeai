@@ -39,7 +39,6 @@ import {
 } from '@/lib/task-agent-changes.js'
 import {
   isHumanWorkflowContentOptional,
-  WORKFLOW_ACTION_LABELS,
   type WorkflowAction,
   type WorkflowStage,
 } from '@/lib/task-workflow.js'
@@ -384,11 +383,8 @@ export function TaskInputBar({
     (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
     [agents],
   )
-  const placeholder = selectedWorkflowAction
-    ? workflowContentOptional
-      ? `可选：补充「${WORKFLOW_ACTION_LABELS[selectedWorkflowAction]}」的说明...`
-      : `请填写「${WORKFLOW_ACTION_LABELS[selectedWorkflowAction]}」的评论...`
-    : '输入指令...'
+  // 占位文案保持简单直接，不随流程动作变化。
+  const placeholder = '输入评论...'
 
   return (
     <div className="shrink-0" style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}>

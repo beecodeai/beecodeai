@@ -89,7 +89,9 @@ describe('TaskInputBar — 真实 TipTap 发送快捷键', () => {
 
     expect(PROPS.onSend).not.toHaveBeenCalled()
     expect(event.defaultPrevented).toBe(true)
-    expect(editorElement().innerHTML).toBe('<p><br class="ProseMirror-trailingBreak"></p>')
+    // 空编辑器只应有 ProseMirror 的 trailingBreak；不得出现用户 HardBreak。
+    expect(editorElement().querySelectorAll('br:not(.ProseMirror-trailingBreak)').length).toBe(0)
+    expect(editorElement().textContent).toBe('')
   })
 
   it('发送中时 Ctrl+Enter 静默消费且不插入 HardBreak', () => {
