@@ -9,7 +9,7 @@
 
 - 交付/运维（Boss / MacDS）：发布机产包、交付介质（U 盘/预装）、现场或 SSH 部署 Server、按需首装/排障 daemon。
 - 企业管理员：浏览器建 Computer、复制一行安装命令、在电脑详情点「升级」。
-- 网络前提：Server 宿主机、客户端电脑、手机先加入同一 Tailscale / VPN，之后全部使用该 tailnet 地址访问；网络不通时 App 与 daemon 都连不上 Server。
+- 网络前提：**客户端设备（浏览器/App）能访问 Server；Daemon 能出站访问 Server。** 不再要求 Server 能回连 Daemon（ADR-002 反向隧道，Daemon 只绑 loopback、无需任何入站放行）。**Tailscale 可选**：客户内网走局域网地址即可，Tailscale 只用于我们的远程运维。
 - 分发通道：离线交付（U 盘 / 预装物理机）；无 CDN / 对象存储 / 制品鉴权 / 防下载。
 - Server 平台：仅 Linux + Docker（含 compose v2）；客户端：Linux / macOS / Windows。
 
@@ -58,7 +58,7 @@
 ### 2.1 前提
 
 - Linux 宿主机，Docker Engine + Compose v2，数据目录所在分区剩余不少于 2 GiB。
-- Server 与客户端电脑、手机加入同一 Tailscale / VPN。
+- 客户端设备能访问 Server；Daemon 能出站访问 Server（同一局域网、同一 Tailscale / VPN 或公网均可，见 §0）。
 - 端口（默认 9630）空闲。
 - 复用已有 PostgreSQL 17 / Meilisearch 时用 external 模式（见 2.5），不在本机启动依赖容器。
 - 默认数据目录 `~/deploy/beecodeai-<代号>`（`--data-dir` 可覆盖），目录内文件不带代号。
@@ -66,10 +66,11 @@
 ### 2.2 首装
 
     cd beecodeai-enterprise-<buildId>
-    sudo ./deploy.sh install --deployment default --port 9630 --public-url http://<tailnet-ip>:9630
+    sudo ./deploy.sh install --deployment default --port 9630 --public-url http://<可达地址>:9630
 
 完整参数见 `./deploy.sh --help`（--deployment / --port / --public-url / --data-dir / --skip-meilisearch / --external-env-file / --external-network / --attachment-volume）。
 
+- `--public-url` 的主机部分决定 Server 端口绑定：**IPv4 → 只绑该 IP；主机名 → 绑 0.0.0.0**；不传时自动探测，装了 Tailscale 的主机会优先取 tailnet IP。客户走局域网时请传客户可达的地址：内网 IPv4（只服务局域网）或客户内网 DNS 主机名（需要局域网与远程运维同时可达时用主机名）。不要照抄 tailnet 示例地址，否则 Server 只绑 tailnet、客户内网连不上。
 - 脚本自行提权（root / sudo / su）；首装生成 DB 密码、Meilisearch master key 与 8 位 bootstrap code，写入 <data-dir>/deploy.env（0600），只打印 bootstrap code。
 - 只 docker load 包内镜像，Compose 用 pull_policy: never，断网可装。
 - 把包内 server-artifacts/<buildId>/ 以「先写 <buildId>.staging 再原子 rename」复制到 <data-dir>/server-artifacts/，容器只读挂载并由 Server 静态托管在 /dl。
@@ -97,7 +98,7 @@
 ### 2.4 回滚 / 状态 / 卸载
 
     # 回滚 Server：旧镜像仍在本机，把 <data-dir>/docker-compose.yaml 里 server 的 image 改回旧 buildId 后重建
-    docker compose -f <data-dir>/docker-compose.yaml up -d
+    sudo docker compose -f <data-dir>/docker-compose.yaml up -d
 
     sudo ./deploy.sh status
     sudo ./deploy.sh uninstall        # 只删容器/网络，保留数据卷、制品目录、状态文件
@@ -124,7 +125,7 @@
 Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境变量 > 默认值」：在 App 里保存过 Meili 配置后，文件里的值不再生效；清除 App 配置后回落到文件值。
 
     sudo ./deploy.sh install --deployment default --port 9630 \
-      --public-url http://<tailnet-ip>:9630 \
+      --public-url http://<可达地址>:9630 \
       --external-env-file /secure/beecodeai-server.env \
       --external-network shared
 

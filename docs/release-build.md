@@ -66,7 +66,7 @@ node deploy/release.mjs
 
 产出 `dist/enterprise/beecodeai-enterprise-<buildId>/`（包内文件清单与交付步骤见 RUNBOOK §1.2；本文件只列构建/发布约束）：
 
-- 消费已构建 `dist/`，不重复构建；依赖镜像按本机已有 tag 执行 `docker image save`（不 pull）。
+- 消费已构建 `dist/`，不重复构建；依赖镜像统一用 `docker buildx build --output type=docker` 导出为带原 tag 的完整归档，再校验归档确实包含 `manifest.json` 引用的全部 blob，残缺即失败。不用 `docker image save`：本机 content store 只剩索引/清单时它会静默产出只有元数据的归档。
 - `server-artifacts/<buildId>/` 与客户 Server 托管目录同构、扁平；发布时逐 target/APK 校验 SHA-256 与 metadata 一致。
 - `deploy.sh` 由 Server 部署任务提供；缺失即失败。
 - 只打印 `sha256sum -c SHA256SUMS` 与 U 盘/预装拷贝说明，不做任何上传。

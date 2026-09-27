@@ -5,6 +5,7 @@ import {
 	cpSync,
 	existsSync,
 	mkdirSync,
+	mkdtempSync,
 	readFileSync,
 	readdirSync,
 	renameSync,
@@ -12,6 +13,7 @@ import {
 	statSync,
 	writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -19,7 +21,7 @@ const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const buildIdPattern = /^\d{14}-[0-9a-f]{12}$/;
 
 // Dependency images bundled into the offline package (Boss D1). Tags are fixed
-// by the proposal; the build host must already have them (no pull).
+// by the proposal; export goes through buildx (see defaultWriteImage).
 export const IMAGE_ARTIFACTS = Object.freeze([
 	{ file: "images/postgres17.docker", image: "postgres:17.11-bookworm" },
 	{ file: "images/meilisearch.docker", image: "getmeili/meilisearch:v1.53.1" },
@@ -67,13 +69,70 @@ function listFiles(root) {
 	return files;
 }
 
-function defaultWriteImage(image, output) {
-	const result = spawnSync("docker", ["image", "save", "--output", output, image], {
-		stdio: "inherit",
+// Assert that a docker image archive actually contains every blob its
+// manifest.json references. The export goes through buildx, which should always
+// produce a complete archive; this post-condition catches a silent regression
+// before an unusable image is packaged into the offline bundle.
+export function assertImageArchiveComplete(path, image, spawn = spawnSync) {
+	const list = spawn("tar", ["-tf", path], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+	if (list.error) throw list.error;
+	if (list.status !== 0)
+		throw new Error(
+			`cannot read image archive for ${image} (exit ${list.status}): ${(list.stderr ?? "").trim()}`,
+		);
+	const entries = new Set(
+		(list.stdout ?? "")
+			.split("\n")
+			.map((line) => line.replace(/\r$/, ""))
+			.filter(Boolean),
+	);
+	const manifestRead = spawn("tar", ["-xOf", path, "manifest.json"], {
+		encoding: "utf8",
+		maxBuffer: 64 * 1024 * 1024,
 	});
-	if (result.error) throw result.error;
-	if (result.status !== 0)
-		throw new Error(`docker image save failed for ${image} (exit ${result.status})`);
+	if (manifestRead.error) throw manifestRead.error;
+	if (manifestRead.status !== 0 || !manifestRead.stdout)
+		throw new Error(`image archive for ${image} is missing manifest.json: ${path}`);
+	let manifest;
+	try {
+		manifest = JSON.parse(manifestRead.stdout);
+	} catch {
+		throw new Error(`image archive for ${image} has invalid manifest.json: ${path}`);
+	}
+	const required = new Set();
+	for (const item of Array.isArray(manifest) ? manifest : []) {
+		if (item?.Config) required.add(item.Config);
+		for (const layer of item?.Layers ?? []) required.add(layer);
+	}
+	if (required.size === 0)
+		throw new Error(`image archive for ${image} references no blobs in manifest.json`);
+	const missing = [...required].filter((entry) => !entries.has(entry));
+	if (missing.length > 0)
+		throw new Error(
+			`image archive for ${image} is incomplete: ${missing.length} blob(s) referenced by manifest.json are missing (e.g. ${missing[0]})`,
+		);
+}
+
+// Export a dependency image into a loadable docker archive with its repo tag.
+// `docker image save` can silently produce a metadata-only archive when the
+// build host only has a containerd index without an exportable platform
+// manifest; buildx materializes a complete platform image instead.
+export function defaultWriteImage(image, output, spawn = spawnSync) {
+	const dir = mkdtempSync(join(tmpdir(), "beecodeai-image-export-"));
+	try {
+		writeFileSync(join(dir, "Dockerfile"), `FROM ${image}\n`);
+		const result = spawn(
+			"docker",
+			["buildx", "build", "--tag", image, "--output", `type=docker,dest=${output}`, dir],
+			{ stdio: "inherit" },
+		);
+		if (result.error) throw result.error;
+		if (result.status !== 0)
+			throw new Error(`docker buildx export failed for ${image} (exit ${result.status})`);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+	assertImageArchiveComplete(output, image);
 }
 
 function defaultAssertImage(image) {
