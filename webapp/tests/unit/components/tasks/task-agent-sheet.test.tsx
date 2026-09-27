@@ -396,4 +396,61 @@ describe('TaskAgentSheet', () => {
 
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+
+  const humans = [
+    {
+      id: 11,
+      email: 'owner@example.com',
+      displayName: 'Owner',
+      status: 'active' as const,
+      isSuperAdmin: false,
+      createdAt: 0,
+      updatedAt: 0,
+    },
+    {
+      id: 12,
+      email: 'member@example.com',
+      displayName: 'Member',
+      status: 'active' as const,
+      isSuperAdmin: false,
+      createdAt: 0,
+      updatedAt: 0,
+    },
+  ]
+
+  it('keeps the sheet title for screen readers and shows both centred tabs', () => {
+    renderSheet()
+
+    expect(screen.getByText('@ 团队成员')).toHaveClass('sr-only')
+    expect(screen.getByRole('tab', { name: '智能体' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('tab', { name: '用户' })).toHaveAttribute('aria-selected', 'false')
+  })
+
+  it('switches to the user tab, lists users and updates the search placeholder', () => {
+    renderSheet({ humans })
+
+    fireEvent.click(screen.getByRole('tab', { name: '用户' }))
+
+    expect(screen.getByRole('tab', { name: '用户' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByText('Owner')).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('搜索用户')).toBeInTheDocument()
+  })
+
+  it('shows an empty hint when search has no match', () => {
+    renderSheet()
+
+    fireEvent.change(screen.getByPlaceholderText('搜索智能体'), {
+      target: { value: '不存在的智能体' },
+    })
+
+    expect(screen.getByText('没有匹配的智能体')).toBeInTheDocument()
+  })
+
+  it('shows an empty hint when the user tab has no candidates', () => {
+    renderSheet({ humans: [] })
+
+    fireEvent.click(screen.getByRole('tab', { name: '用户' }))
+
+    expect(screen.getByText('暂无可选的用户')).toBeInTheDocument()
+  })
 })
