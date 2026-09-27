@@ -6,6 +6,7 @@ import {
   access as defaultAccess,
   lstat as defaultLstat,
   mkdir as defaultMkdir,
+  readdir as defaultReaddir,
   statfs as defaultStatfs,
 } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
@@ -17,7 +18,11 @@ const execFileAsync = promisify(execFile)
 const BTRFS_SUPER_MAGIC = 0x9123683en
 const COMMAND_TIMEOUT_MS = 1_000
 
-type LstatResult = { isDirectory(): boolean; isSymbolicLink(): boolean }
+type LstatResult = {
+  ino?: number | bigint
+  isDirectory(): boolean
+  isSymbolicLink(): boolean
+}
 type RunBtrfs = (args: string[]) => Promise<{ stdout: string; stderr: string }>
 
 export type TaskStorageBackend = 'btrfs' | 'directory'
@@ -93,6 +98,7 @@ export interface TaskSubvolumeService {
   ensure(taskId: number): Promise<TaskStorage>
   inspect(taskId: number): Promise<TaskStorage>
   delete(taskId: number): Promise<TaskStorageDeleteResult>
+  deleteNested(taskId: number): Promise<{ deleted: number }>
 }
 
 export interface TaskSubvolumeServiceOptions {
@@ -100,6 +106,7 @@ export interface TaskSubvolumeServiceOptions {
   tasksRoot: string
   run?: RunBtrfs
   lstat?: (path: string) => Promise<LstatResult>
+  readdir?: (path: string) => Promise<string[]>
 }
 
 function assertTaskId(taskId: number): void {
@@ -125,6 +132,7 @@ export function createTaskSubvolumeService(
 ): TaskSubvolumeService {
   const run = options.run ?? runBtrfs
   const lstat = options.lstat ?? defaultLstat
+  const readdir = options.readdir ?? ((path: string) => defaultReaddir(path))
   let backendPromise: Promise<TaskStorageBackend> | undefined
 
   function backend(): Promise<TaskStorageBackend> {
@@ -205,7 +213,68 @@ export function createTaskSubvolumeService(
     }
   }
 
-  return { ensure, inspect, delete: deleteTask }
+  async function deleteNested(taskId: number): Promise<{ deleted: number }> {
+    if ((await backend()) !== 'btrfs') return { deleted: 0 }
+    const root = target(taskId)
+    let rootStat: LstatResult
+    try {
+      rootStat = await lstat(root)
+    } catch (error) {
+      if (isNotFound(error)) return { deleted: 0 }
+      throw error
+    }
+    if (rootStat.isSymbolicLink()) {
+      throw new Error(`[task-subvolume] task root is a symbolic link: ${root}`)
+    }
+    if (!rootStat.isDirectory()) {
+      throw new Error(`[task-subvolume] task root is not a directory: ${root}`)
+    }
+
+    const nested: string[] = []
+    const pending: Array<{ path: string; subvolume: boolean; visited: boolean }> = [
+      { path: root, subvolume: false, visited: false },
+    ]
+    while (pending.length > 0) {
+      const current = pending.pop()
+      if (!current) break
+      if (current.visited) {
+        if (current.subvolume) nested.push(current.path)
+        continue
+      }
+
+      let names: string[]
+      try {
+        names = await readdir(current.path)
+      } catch (error) {
+        if (isNotFound(error)) continue
+        throw error
+      }
+      const childDirectories: Array<{ path: string; subvolume: boolean }> = []
+      for (const name of names) {
+        const child = join(current.path, name)
+        let stat: LstatResult
+        try {
+          stat = await lstat(child)
+        } catch (error) {
+          if (isNotFound(error)) continue
+          throw error
+        }
+        if (stat.isSymbolicLink() || !stat.isDirectory()) continue
+        childDirectories.push({ path: child, subvolume: Number(stat.ino) === 256 })
+      }
+      if (current.subvolume) pending.push({ ...current, visited: true })
+      for (let index = childDirectories.length - 1; index >= 0; index -= 1) {
+        pending.push({ ...childDirectories[index], visited: false })
+      }
+    }
+
+    for (const path of nested) {
+      await run(['subvolume', 'delete', '--commit-after', path])
+    }
+    return { deleted: nested.length }
+  }
+
+  return { ensure, inspect, delete: deleteTask, deleteNested }
 }
 
 let defaultService: { tasksRoot: string; service: TaskSubvolumeService } | undefined
@@ -234,4 +303,8 @@ export function inspectTaskStorage(taskId: number): Promise<TaskStorage> {
 
 export function deleteTaskStorage(taskId: number): Promise<TaskStorageDeleteResult> {
   return getDefaultService().delete(taskId)
+}
+
+export function deleteNestedTaskStorage(taskId: number): Promise<{ deleted: number }> {
+  return getDefaultService().deleteNested(taskId)
 }

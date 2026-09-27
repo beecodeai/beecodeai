@@ -58,6 +58,7 @@ export const ErrorCode = {
   StreamNotFound: 'StreamNotFound',
   InvalidFileType: 'InvalidFileType',
   WorkfileUnavailable: 'WorkfileUnavailable',
+  TaskCleanupFailed: 'TaskCleanupFailed',
 
   // Provider
   ProviderNotFound: 'ProviderNotFound',
@@ -175,6 +176,7 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   PullRequestFilterUnsupported: 400,
   InvalidFileType: 400,
   WorkfileUnavailable: 404,
+  TaskCleanupFailed: 500,
   SessionDead: 410,
   PayloadTooLarge: 413,
   CallbackTimeout: 504,

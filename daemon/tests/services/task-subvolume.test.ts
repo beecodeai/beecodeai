@@ -81,6 +81,80 @@ describe('task storage backend resolver', () => {
 })
 
 describe('task subvolume storage', () => {
+  it('deletes nested subvolumes deepest first without following symbolic links', async () => {
+    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
+    const directories = new Map<string, string[]>([
+      ['/data/tasks/1001', ['workdirs', 'outside-link']],
+      ['/data/tasks/1001/workdirs', ['nested', 'plain']],
+      ['/data/tasks/1001/workdirs/nested', ['child']],
+      ['/data/tasks/1001/workdirs/nested/child', []],
+      ['/data/tasks/1001/workdirs/plain', []],
+    ])
+    const stats = new Map<
+      string,
+      { dev: number; directory: boolean; symbolicLink: boolean; ino: number }
+    >([
+      ['/data/tasks/1001/workdirs', { dev: 137, directory: true, symbolicLink: false, ino: 900 }],
+      [
+        '/data/tasks/1001/outside-link',
+        { dev: 137, directory: false, symbolicLink: true, ino: 901 },
+      ],
+      [
+        '/data/tasks/1001/workdirs/nested',
+        { dev: 138, directory: true, symbolicLink: false, ino: 256 },
+      ],
+      [
+        '/data/tasks/1001/workdirs/plain',
+        { dev: 137, directory: true, symbolicLink: false, ino: 902 },
+      ],
+      [
+        '/data/tasks/1001/workdirs/nested/child',
+        { dev: 139, directory: true, symbolicLink: false, ino: 256 },
+      ],
+    ])
+    const run = vi.fn().mockResolvedValue({ stdout: 'Delete subvolume done\n', stderr: '' })
+    const service = createTaskSubvolumeService({
+      backend: 'btrfs',
+      tasksRoot: '/data/tasks',
+      run,
+      lstat: vi.fn(async (path: string) => {
+        if (path === '/data/tasks/1001') return { ...directoryStat, dev: 137 }
+        const stat = stats.get(path)
+        if (!stat) throw missingError()
+        return {
+          dev: stat.dev,
+          ino: stat.ino,
+          isDirectory: () => stat.directory,
+          isSymbolicLink: () => stat.symbolicLink,
+        }
+      }),
+      readdir: vi.fn(async (path: string) => directories.get(path) ?? []),
+    })
+
+    await expect(service.deleteNested(1001)).resolves.toEqual({ deleted: 2 })
+    expect(run.mock.calls).toEqual([
+      [['subvolume', 'delete', '--commit-after', '/data/tasks/1001/workdirs/nested/child']],
+      [['subvolume', 'delete', '--commit-after', '/data/tasks/1001/workdirs/nested']],
+    ])
+  })
+
+  it('does not scan for nested subvolumes on the directory backend', async () => {
+    const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
+    const readdir = vi.fn()
+    const run = vi.fn()
+    const service = createTaskSubvolumeService({
+      backend: 'directory',
+      tasksRoot: '/data/tasks',
+      run,
+      lstat: vi.fn().mockResolvedValue(directoryStat),
+      readdir,
+    })
+
+    await expect(service.deleteNested(1001)).resolves.toEqual({ deleted: 0 })
+    expect(readdir).not.toHaveBeenCalled()
+    expect(run).not.toHaveBeenCalled()
+  })
+
   it('creates a missing Task subvolume as the daemon user and reads its rootid', async () => {
     const { createTaskSubvolumeService } = await import('../../src/services/task-subvolume.js')
     const run = vi

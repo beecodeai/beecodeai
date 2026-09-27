@@ -93,6 +93,17 @@ describe('Task materialization cleanup', () => {
     expect(await exists(task)).toBe(true)
   })
 
+  it('returns a diagnostic RPC error when workspace cleanup fails', async () => {
+    const task = taskRoot(1017)
+    await mkdir(tasksRoot(), { recursive: true })
+    await writeFile(task, 'not a directory')
+
+    await expect(manager().cleanupTask(1017)).rejects.toMatchObject({
+      code: 'TaskCleanupFailed',
+      message: expect.stringContaining('Task 1017 workspace cleanup failed:'),
+    })
+  })
+
   it('rejects invalid numeric Task IDs', async () => {
     await expect(manager().cleanupTask(0)).rejects.toThrow(/正整数/)
   })

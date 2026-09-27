@@ -323,7 +323,12 @@ export class SessionManager {
       )
     )
       throw new RpcError('SessionUnavailable', `Task ${taskId} still has an active Session`)
-    return cleanupTaskStorage(taskId)
+    try {
+      return await cleanupTaskStorage(taskId)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      throw new RpcError('TaskCleanupFailed', `Task ${taskId} workspace cleanup failed: ${message}`)
+    }
   }
 
   async messages(params: {
