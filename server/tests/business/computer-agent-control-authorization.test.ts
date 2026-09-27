@@ -133,6 +133,39 @@ describe('Computer/Agent 控制类鉴权（owner + 超管）', () => {
     expect((await rpc('agent/delete', { id: agentId }, ownerToken)).response.status).toBe(200)
   })
 
+  it('逐入口 member 403：skillList/skillRead/runtimeInstall/upgradeDaemon/delete/usage/ccusage/performance/codebuddy/selfTest', async () => {
+    const computerId = await createOwnedComputer('Matrix laptop')
+    const created = await rpc(
+      'agent/create',
+      { name: 'matrix-agent', computerId, runtimeType: 'claude' },
+      ownerToken,
+    )
+    expect(created.response.status).toBe(200)
+    const agentId = created.body.id as number
+    const attemptId = '11111111-1111-4111-8111-111111111111'
+    const cases: Array<[string, Record<string, unknown>]> = [
+      ['computer/skillList', { id: computerId }],
+      ['computer/skillRead', { id: computerId, skillName: 'demo' }],
+      ['computer/runtimeInstall', { id: computerId, runtimeType: 'claude' }],
+      ['computer/upgradeDaemon', { id: computerId }],
+      ['computer/delete', { id: computerId }],
+      ['usage/generate', { computerId, days: 7 }],
+      ['usage/ccusageStatus', { computerId }],
+      ['usage/ccusageInstall', { computerId }],
+      ['modelPerformance/summary', { computerId, since: 0, until: 1 }],
+      ['modelPerformance/list', { computerId, since: 0, until: 1 }],
+      ['codebuddy/authStart', { computerId, attemptId, environment: 'internal' }],
+      ['codebuddy/authStatus', { computerId, attemptId }],
+      ['codebuddy/authCancel', { computerId, attemptId }],
+      ['agent/selfTest', { agentId }],
+    ]
+    for (const [method, body] of cases) {
+      const denied = await rpc(method, body, memberToken)
+      expect(denied.response.status, method).toBe(403)
+      expect(denied.body.code, method).toBe('PermissionDenied')
+    }
+  })
+
   it('MANAGED_RUNTIME_NAMES 覆盖全部类型且 pi = Pi Coding Agent', () => {
     expect(Object.keys(MANAGED_RUNTIME_NAMES).sort()).toEqual([...MANAGED_RUNTIME_TYPES].sort())
     expect(Object.keys(MANAGED_RUNTIME_NAMES).length).toBe(10)
