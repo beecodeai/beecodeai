@@ -11,7 +11,7 @@ import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
-import { useCollectionStore } from '@/services/collection-store'
+import { isVirtualCollectionId, useCollectionStore } from '@/services/collection-store'
 import { useTaskStore } from '@/services/task-store'
 
 export function CollectionsList() {
@@ -32,7 +32,8 @@ export function CollectionsList() {
 
   // 分离默认清单和自定义清单
   const defaultCollection = collections.find((c) => isDefaultCollection(c.id))
-  const customCollections = collections.filter((c) => !isDefaultCollection(c.id))
+  // 自定义清单 = 非虚拟清单；虚拟清单（-1 全部任务 / -2 我的任务）都不得进自定义列表
+  const customCollections = collections.filter((c) => !isVirtualCollectionId(c.id))
 
   return (
     <PageLayout>
