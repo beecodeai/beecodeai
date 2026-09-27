@@ -118,6 +118,9 @@ const computerRename: RpcHandler = async (ctx, raw) => {
 }
 
 const computerInstall: RpcHandler = async (ctx, raw) => {
+  const human = ctx.humanPrincipal
+  if (!human)
+    throw new RpcError('AuthenticationRequired', 'Human authentication is required', undefined, 401)
   const p = parse(z.object({ id: IdSchema }), raw)
   const time = now()
   const expiresAt = time + ENROLLMENT_TTL_MS
@@ -128,7 +131,13 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
       .where(eq(computers.id, p.id))
       .for('update')
       .limit(1)
-    if (!computer || computer.deletedAt !== null)
+    if (!computer)
+      throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
+    // 提权口修复：注册码只签发给 owner 或超管；归属判定先于删除态，非 owner 对已软删
+    // Computer 也回 403，不泄漏删除态（提案 v8 §4）。
+    if (Number(computer.ownerUserId) !== human.userId && !human.isSuperAdmin)
+      throw new RpcError('PermissionDenied', '你没有管理该电脑的权限')
+    if (computer.deletedAt !== null)
       throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
     const enrollmentCode =
       computer.enrollmentCode !== null &&
