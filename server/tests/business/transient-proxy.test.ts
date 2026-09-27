@@ -240,7 +240,7 @@ beforeEach(async () => {
     [daemonBase, INSTANCE_ID, COMPUTER_TOKEN],
   )
   await target.client.query(
-    `INSERT INTO "modelProviders" ("id","name","apiKey","anthropicUrl","models","createdAt","updatedAt") VALUES (1,'Provider 1','key','https://provider.test','[]'::jsonb,1,1)`,
+    `INSERT INTO "modelProviders" ("id","ownerUserId","name","apiKey","anthropicUrl","models","createdAt","updatedAt") VALUES (1,1,'Provider 1','key','https://provider.test','[]'::jsonb,1,1)`,
   )
   await target.client.query(
     `INSERT INTO "agents" ("id","name","computerId","memoryPoolId","providerId","runtimeType","modelApi","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,1,'claude','anthropic.messages',1,1)`,

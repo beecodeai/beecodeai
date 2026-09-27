@@ -145,6 +145,7 @@ export const modelProviders = pgTable(
   'modelProviders',
   {
     id: id(),
+    ownerUserId: integer('ownerUserId').notNull(),
     name: text('name').notNull(),
     apiKey: text('apiKey').notNull().default(''),
     anthropicUrl: text('anthropicUrl'),
@@ -159,9 +160,10 @@ export const modelProviders = pgTable(
   },
   (table) => [
     check('modelProviders_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    uniqueIndex('idx_modelProviders_active_name')
-      .on(sql`lower(${table.name})`)
+    uniqueIndex('idx_modelProviders_owner_name')
+      .on(table.ownerUserId, sql`lower(${table.name})`)
       .where(sql`${table.deletedAt} IS NULL`),
+    index('idx_modelProviders_ownerUserId').on(table.ownerUserId),
   ],
 )
 

@@ -324,6 +324,8 @@ const provider: RpcHandler = async (ctx, raw) => {
     .from(modelProviders)
     .where(and(eq(modelProviders.id, p.providerId), isNull(modelProviders.deletedAt)))
   if (!provider) throw new RpcError('ObjectNotFound', 'Provider not found')
+  if (Number(provider.ownerUserId) !== Number(authority.computer.ownerUserId))
+    throw new RpcError('PermissionDenied', 'Provider does not belong to the Computer owner')
   const modelApi = authority.agent.modelApi
   if (
     modelApi !== 'anthropic.messages' &&

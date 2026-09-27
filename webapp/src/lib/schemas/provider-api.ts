@@ -5,6 +5,9 @@
 export interface ProviderResponse {
   id: number
   name: string
+  /** 归属用户；旧 Server 可能不返回。 */
+  ownerUserId?: number
+  ownerName?: string | null
   modelApis: ModelApi[]
   /** 该 Provider 是否经本机模型网关；旧 Server 可能不返回，缺省按 false。 */
   localGatewayEnabled?: boolean

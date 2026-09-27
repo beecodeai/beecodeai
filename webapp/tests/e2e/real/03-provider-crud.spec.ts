@@ -120,6 +120,8 @@ async function expectProviderDetail(
   const body = (await response.json()) as ProviderDetailRow
   expect(body).toEqual({
     ...expected,
+    ownerUserId: expect.any(Number),
+    ownerName: expect.any(String),
     createdAt: expect.any(Number),
     updatedAt: expect.any(Number),
   })
@@ -149,7 +151,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   expect(initialListResponse.status()).toBe(200)
   const initialListBody = await initialListResponse.json()
   expect(initialListBody).toEqual({ items: [] })
-  await expect(page.getByText('暂无模型配置')).toBeVisible()
+  await expect(page.getByText('还没有自己的模型，Agent 会用内置模型')).toBeVisible()
   await page.getByRole('button', { name: '创建模型配置' }).click()
 
   await page.getByRole('textbox', { name: '名称*', exact: true }).fill(name)
@@ -254,6 +256,8 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   expect(created).toEqual({
     id,
     name,
+    ownerUserId: expect.any(Number),
+    ownerName: expect.any(String),
     modelApis,
     models,
     order: 11,
@@ -309,6 +313,8 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
       {
         id,
         name,
+        ownerUserId: expect.any(Number),
+        ownerName: expect.any(String),
         modelApis,
         models,
         order: 11,
@@ -333,7 +339,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   const profileListResponse = await profileListPromise
   expect(await profileListResponse.json()).toEqual(createdListBody)
   const profileModelsButton = page.getByRole('button', {
-    name: '模型',
+    name: '我的模型',
     exact: true,
   })
   await expect(profileModelsButton.getByText('1', { exact: true })).toBeVisible()
@@ -403,6 +409,8 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
       {
         id,
         name,
+        ownerUserId: expect.any(Number),
+        ownerName: expect.any(String),
         modelApis,
         models: [models[0]],
         order: 7,
@@ -437,7 +445,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   })
   expect(deleteResponse.request().postDataJSON()).toEqual({ id })
   await expect(page).toHaveURL(/\/models$/)
-  await expect(page.getByText('暂无模型配置')).toBeVisible()
+  await expect(page.getByText('还没有自己的模型，Agent 会用内置模型')).toBeVisible()
 
   const brokenAgentListPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/agent/list`,

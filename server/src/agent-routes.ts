@@ -40,6 +40,7 @@ interface ModelSelection {
 async function validateModelSelection(
   ctx: Parameters<RpcHandler>[0],
   selection: ModelSelection,
+  computerOwnerUserId: number,
 ): Promise<void> {
   if (selection.providerId === null) {
     if (selection.modelId !== null || selection.modelApi !== null)
@@ -57,12 +58,30 @@ async function validateModelSelection(
     .where(and(eq(modelProviders.id, selection.providerId), isNull(modelProviders.deletedAt)))
     .limit(1)
   if (!provider) objectNotFound('modelProvider', selection.providerId)
+  if (Number(provider.ownerUserId) !== computerOwnerUserId)
+    throw new RpcError('InvalidParams', 'Provider does not belong to the Computer owner')
   if (!providerModelApis(provider).includes(selection.modelApi))
     throw new RpcError('InvalidParams', 'Provider does not support the selected model API')
   if (!selection.modelId)
     throw new RpcError('InvalidParams', 'Model ID is required for a Provider model')
   if (!provider.models.some((model) => model.id === selection.modelId))
     throw new RpcError('InvalidParams', 'Model ID is not configured on the Provider')
+}
+
+/** 复制 Agent 时保留「provider 已删/型号失效仍可复制」的宽松语义，但 owner 必须匹配目标 Computer。 */
+async function assertCopiedProviderOwner(
+  ctx: Parameters<RpcHandler>[0],
+  providerId: number | null,
+  computerOwnerUserId: number,
+): Promise<void> {
+  if (providerId === null) return
+  const [row] = await db(ctx)
+    .select({ ownerUserId: modelProviders.ownerUserId })
+    .from(modelProviders)
+    .where(eq(modelProviders.id, providerId))
+    .limit(1)
+  if (row && Number(row.ownerUserId) !== computerOwnerUserId)
+    throw new RpcError('InvalidParams', 'Provider does not belong to the Computer owner')
 }
 
 async function ordinaryAgent(orm: ReturnType<typeof db>, id: number) {
@@ -101,7 +120,8 @@ async function createAgent(
   const time = now()
   try {
     return await orm.transaction(async (tx) => {
-      await assertComputer(tx, p.computerId)
+      const computer = await assertComputer(tx, p.computerId)
+      const computerOwnerUserId = Number(computer.ownerUserId)
       const selection: ModelSelection = {
         providerId: p.providerId ?? null,
         builtinModel: p.providerId ? '' : (p.builtinModel ?? ''),
@@ -109,7 +129,8 @@ async function createAgent(
         modelApi: p.providerId ? (p.modelApi ?? null) : null,
         reasoningEffort: p.reasoningEffort ?? null,
       }
-      if (validateSelection) await validateModelSelection(ctx, selection)
+      if (validateSelection) await validateModelSelection(ctx, selection, computerOwnerUserId)
+      else await assertCopiedProviderOwner(ctx, selection.providerId, computerOwnerUserId)
       let memoryPoolId = p.memoryPoolId
       if (memoryPoolId !== undefined) {
         const [pool] = await tx
@@ -232,7 +253,8 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
       reasoningEffort:
         p.reasoningEffort === undefined ? current.reasoningEffort : p.reasoningEffort,
     }
-    await validateModelSelection(ctx, modelSelection)
+    const computer = await assertComputer(orm, current.computerId)
+    await validateModelSelection(ctx, modelSelection, Number(computer.ownerUserId))
   }
   try {
     const [updated] = await orm
