@@ -17,9 +17,6 @@ import {
 const id = (name = 'id') => integer(name).primaryKey().generatedByDefaultAsIdentity()
 const timestamp = (name: string) => bigint(name, { mode: 'number' })
 const bytes = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' })
-const caseInsensitiveName = (name: string, column: { getSQL(): unknown }) =>
-  uniqueIndex(name).on(sql`lower(${column})`)
-
 export const users = pgTable(
   'users',
   {
@@ -643,6 +640,7 @@ export const collections = pgTable(
   'collections',
   {
     id: id(),
+    ownerUserId: integer('ownerUserId').notNull(),
     name: text('name').notNull(),
     repoIds: jsonb('repoIds').$type<number[]>().notNull().default([]),
     order: integer('order').notNull().default(0),
@@ -651,7 +649,7 @@ export const collections = pgTable(
   },
   (table) => [
     check('collections_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    caseInsensitiveName('idx_collections_name', table.name),
+    uniqueIndex('idx_collections_owner_name').on(table.ownerUserId, sql`lower(${table.name})`),
   ],
 )
 

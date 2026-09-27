@@ -496,10 +496,10 @@ describe('legacy ordering', () => {
 
   it('orders collections by order then createdAt descending', async () => {
     await target.client.query(`
-      INSERT INTO "collections" ("id","name","repoIds","order","createdAt","updatedAt") VALUES
-        (1,'low','[]'::jsonb,1,300,300),
-        (2,'high-old','[]'::jsonb,2,100,100),
-        (3,'high-new','[]'::jsonb,2,200,200)
+      INSERT INTO "collections" ("id","ownerUserId","name","repoIds","order","createdAt","updatedAt") VALUES
+        (1,(SELECT "id" FROM "users" LIMIT 1),'low','[]'::jsonb,1,300,300),
+        (2,(SELECT "id" FROM "users" LIMIT 1),'high-old','[]'::jsonb,2,100,100),
+        (3,(SELECT "id" FROM "users" LIMIT 1),'high-new','[]'::jsonb,2,200,200)
     `)
     expect(
       ((await rpc('collection/list')).body.items as Array<{ name: string }>).map((x) => x.name),

@@ -76,4 +76,6 @@ export function refreshAppData(): Promise<void> {
 export function clearAppData(): void {
   dataGeneration += 1
   resetStores()
+  // 清单选择是账号级状态：除重置 store 外，还要清掉 localStorage 里的 activeCollectionId。
+  useCollectionStore.getState().resetSelection()
 }

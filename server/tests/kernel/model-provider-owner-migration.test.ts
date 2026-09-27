@@ -5,7 +5,7 @@ import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
 
 const databases: TestDatabase[] = []
 const migrationSql = await readFile(
-  new URL('../../drizzle/0044_model-provider-owner.sql', import.meta.url),
+  new URL('../../drizzle/0045_model-provider-owner.sql', import.meta.url),
   'utf8',
 )
 

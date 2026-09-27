@@ -1,6 +1,6 @@
 {
-  "id": "364496a5-f31a-45a6-a3df-c6e0b6b274a0",
-  "prevId": "5fa21f68-f74f-4f7a-aabf-65b5f5d422ec",
+  "id": "a70b9ebc-7fdf-4771-be5c-ba480d5bb839",
+  "prevId": "79ee6efe-2e06-4e89-88b7-f47066ca7900",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -545,6 +545,12 @@
             "cycle": false
           }
         },
+        "ownerUserId": {
+          "name": "ownerUserId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
         "name": {
           "name": "name",
           "type": "text",
@@ -579,9 +585,15 @@
         }
       },
       "indexes": {
-        "idx_collections_name": {
-          "name": "idx_collections_name",
+        "idx_collections_owner_name": {
+          "name": "idx_collections_owner_name",
           "columns": [
+            {
+              "expression": "ownerUserId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
             {
               "expression": "lower(\"name\")",
               "asc": true,
