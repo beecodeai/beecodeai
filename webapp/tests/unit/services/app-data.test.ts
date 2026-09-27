@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   openDetailTaskId: null as number | null,
   eventLogs: {} as Record<string, unknown[]>,
   resetStore: vi.fn(),
+  resetSelection: vi.fn(),
   visibleData: 'empty',
 }))
 
@@ -46,6 +47,7 @@ vi.mock('@/services/collection-store.js', () => ({
       collections: [{ id: 1, repoIds: [] }],
       activeCollectionId: 1,
       fetchCollections: mocks.fetchCollections,
+      resetSelection: mocks.resetSelection,
     }),
     getInitialState: () => ({ store: 'collection' }),
     setState: mocks.resetStore,
@@ -197,5 +199,6 @@ describe('global App data refresh', () => {
     )
     expect(stores).toContain('usage')
     expect(stores).toContain('performance')
+    expect(mocks.resetSelection).toHaveBeenCalledOnce()
   })
 })

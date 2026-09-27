@@ -40,6 +40,7 @@ interface CollectionActions {
   ) => Promise<void>
   removeCollection: (id: number) => Promise<void>
   setActiveCollection: (id: number) => void
+  resetSelection: () => void
   getActiveCollection: () => CollectionConfig | undefined
   isDefaultCollection: (id: number) => boolean
   getCollectionTaskCount: (
@@ -169,7 +170,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
       const list = await client.collection.list()
       const collections = list.map(fromApi)
 
-      // 前端统一处理默认清单：过滤后端可能返回的默认清单，添加虚拟默认清单
+      // 虚拟清单（全部任务/我的任务）纯前端：保留服务端返回的真实清单，再追加虚拟项
       const filteredCollections = collections.filter((c) => c.id > 0)
       const mineCollection = createMineCollection()
       const defaultCollection = createDefaultCollection()
@@ -180,7 +181,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
       )
 
       // 兼容性处理：检查当前 activeCollectionId 是否有对应的 collection
-      // 如果没有（包括旧的 id=1），自动切换到默认清单
+      // 如果没有（例如已删除或属于其他账号），自动切换到默认清单
       const currentState = get()
       const currentActiveId = currentState.activeCollectionId
       const hasCollection = sortedCollections.some((c) => c.id === currentActiveId)
@@ -264,6 +265,16 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
     set({ activeCollectionId: id })
   },
 
+  // 账号级清理：换账号/会话失效时同时清持久化，避免残留上一个账号的清单 id。
+  resetSelection: () => {
+    try {
+      localStorage.removeItem(ACTIVE_COLLECTION_KEY)
+    } catch {
+      // ignore
+    }
+    set({ activeCollectionId: MINE_COLLECTION_ID })
+  },
+
   getActiveCollection: () => {
     const state = get()
     return state.collections.find((c) => c.id === state.activeCollectionId)
@@ -286,7 +297,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
       ).length
     }
 
-    // 默认清单（id=1，repoIds 为空）：计算所有 open 任务
+    // 虚拟默认清单（repoIds 为空）：计算所有 open 任务
     if (collectionId === DEFAULT_COLLECTION_ID || collection.repoIds.length === 0) {
       return Object.values(tasks).filter((t) => t.status === 'open').length
     }

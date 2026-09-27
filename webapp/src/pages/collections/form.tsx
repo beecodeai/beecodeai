@@ -2,7 +2,7 @@
  * CollectionForm — 清单创建/编辑共用页面
  *
  * 路由 /collections/create 与 /collections/:id 渲染同一个组件：
- * 无 id = 创建；有 id = 编辑。默认清单（id=1）只读。
+ * 无 id = 创建；有 id = 编辑。虚拟清单纯前端，详情路由已重定向回列表。
  */
 import { Loader2, Save, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -23,12 +23,20 @@ import {
   FormField,
   Input,
 } from '@/components/ui'
+import { isSdkError } from '@/lib/sdk/errors'
 import { useUnsavedChanges } from '@/navigation/unsaved-guard'
 import { useCollectionStore } from '@/services/collection-store'
 import { useRepoStore } from '@/services/repo-store'
 
 const sameRepoIds = (a: number[], b: number[]) =>
   a.length === b.length && a.every((id) => b.includes(id))
+
+function collectionErrorText(cause: unknown, fallback: string): string {
+  if (isSdkError(cause) && cause.code === 'ObjectAlreadyExists')
+    return '已存在同名的清单，换一个名称再试'
+  console.error(cause)
+  return fallback
+}
 
 export function CollectionForm() {
   const { id } = useParams<{ id: string }>()
@@ -118,7 +126,7 @@ export function CollectionForm() {
         navigate(`/collections/${created.id}`, { replace: true })
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : isEdit ? '保存失败' : '创建失败')
+      setError(collectionErrorText(e, isEdit ? '保存失败，请稍后再试' : '创建失败，请稍后再试'))
     } finally {
       setSaving(false)
     }
@@ -126,7 +134,9 @@ export function CollectionForm() {
 
   async function handleDelete() {
     if (isDefault || !collection) return
-    const confirmed = window.confirm(`确定删除清单 "${collection.name}" 吗？此操作不可撤销。`)
+    const confirmed = window.confirm(
+      `确定删除清单 "${collection.name}" 吗？不会删除代码库或任务，此操作不可撤销。`,
+    )
     if (!confirmed) return
     setDeleting(true)
     setError('')
@@ -135,7 +145,7 @@ export function CollectionForm() {
       toast.success('清单已删除')
       navigate('/collections', { replace: true })
     } catch (e) {
-      setError(e instanceof Error ? e.message : '删除失败')
+      setError(collectionErrorText(e, '删除失败，请稍后再试'))
     } finally {
       setDeleting(false)
     }
