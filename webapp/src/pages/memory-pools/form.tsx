@@ -16,6 +16,7 @@ import {
   FormField,
   Input,
 } from '@/components/ui'
+import { memoryErrorMessage } from '@/pages/memories/error-message'
 import { MemoryManagement } from '@/pages/memories/management'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
@@ -94,7 +95,7 @@ export function MemoryPoolForm() {
       await renamePool(pool.id, name.trim())
       toast.success('记忆池已改名')
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : '改名失败')
+      toast.error(memoryErrorMessage(cause, '改名失败'))
     } finally {
       setRenaming(false)
     }
@@ -108,7 +109,7 @@ export function MemoryPoolForm() {
       setMergeOpen(false)
       navigate(`/memory-pools/${target.id}`, { replace: true })
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : '合并失败')
+      toast.error(memoryErrorMessage(cause, '合并失败'))
     } finally {
       setMerging(false)
     }
@@ -123,7 +124,7 @@ export function MemoryPoolForm() {
       toast.success('记忆池已删除')
       navigate('/memory-pools', { replace: true })
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : '删除失败')
+      toast.error(memoryErrorMessage(cause, '删除失败'))
     } finally {
       setDeleting(false)
     }
@@ -139,7 +140,7 @@ export function MemoryPoolForm() {
       // 创建后切到新记忆池的编辑页（同一组件），不跳列表
       navigate(`/memory-pools/${created.id}`, { replace: true })
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : '创建失败')
+      toast.error(memoryErrorMessage(cause, '创建失败'))
     } finally {
       setCreating(false)
     }

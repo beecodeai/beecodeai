@@ -108,11 +108,6 @@ it('updates toolsMode independently of model selection and copies it', async () 
   expect(invalid.response.status).toBe(400)
   expect(invalid.body.code).toBe('InvalidParams')
 
-  await rpc('agent/update', { id: agentId, toolsMode: 'ptc' })
-  const copied = await rpc('agent/copy', { id: agentId, name: 'copied', computerId: 1 })
-  expect(copied.response.status).toBe(200)
-  expect(copied.body.toolsMode).toBe('ptc')
-
   const claude = await createAgent('claude')
   const claudeUpdate = await rpc('agent/update', {
     id: claude.body.id as number,

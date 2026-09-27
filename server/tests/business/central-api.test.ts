@@ -2942,13 +2942,6 @@ describe('CRUD completeness and Task copy protection', () => {
     expect((await rpc('agent/update', { id: agent.body.id, modelId: 'model-a' })).body.code).toBe(
       'ObjectNotFound',
     )
-    const copied = await rpc('agent/copy', {
-      id: agent.body.id,
-      name: 'Fixture agent copied-broken',
-      computerId: computer,
-    })
-    expect(copied.response.status).toBe(200)
-    expect(copied.body).toMatchObject({ providerId: 1, modelId: 'model-a' })
     expect(
       (
         await rpc('modelProvider/create', {

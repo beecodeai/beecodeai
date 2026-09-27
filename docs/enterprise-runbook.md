@@ -92,6 +92,14 @@
 - 只重建 Server 容器，PostgreSQL / Meilisearch（external 模式为外部实例）与数据卷不动；Server 启动自动执行 database migration。external 模式如需刷新外部配置，重跑时加 `--external-env-file`。
 - **附件卷自动迁移**：附件卷固定为 `beecodeai-<代号>-server-attachments`。若目标卷不存在、而旧卷 `beecodeai-<代号>_server-attachments`（或 Server 当前实际挂载的卷）存在，升级会复制数据、校验文件数与字节、新容器 healthy 后删除旧卷；任一步失败保留旧卷与迁移标记，重跑自动续传。可用 `--attachment-volume <name>` 指定并复用已有卷（写入状态文件，后续无参升级沿用）。
 - **存量任务协作字段自动回填**：Server healthy 后，deploy.sh 在容器内执行 `node dist/backfill-task-collaboration.js`（先 dry-run 打印摘要，再 `--apply`），把存量任务的创建人 / 负责人 / 关注 / 置顶按 0041 语义补齐；幂等，已回填过再跑为 0 变更。任一步失败会中止升级并保留现场（可单独在容器内重跑，命令同上）。
+- **存量记忆池 owner 自动回填**：迁移 0046 先把所有存量 `memoryPools` 的 `ownerUserId` 占位为 bootstrap 超管；Server healthy 后 deploy.sh 在容器内执行 `node dist/backfill-memory-pool-owner.js`（先 dry-run 打印摘要，再 `--apply`）。脚本只处理仍处于 bootstrap 占位的池，按「引用 Agent → `memories.createdAgentId` → `memories.createdTaskId`」推导 owner；幂等，已归属用户的池（含其 Agent 全删）不会被改回。
+  - **前置条件**：迁移 0046 在「库中已有用户但无 active 超管」时会 `SET NOT NULL` 失败并整事务回滚（有意的 fail loud），升级前需先恢复/指定一个 active 超管；完全无用户的极老实例用 `ownerUserId = 0` 占位，不阻塞启动。
+  - **冲突 / 孤立池人工改派**：无可推导 owner（孤立）或推导出多个 owner（冲突）的池保持 bootstrap 并打印进 dry-run 清单，用显式 map 改派（幂等）：
+    ```bash
+    docker compose -f "$COMPOSE_FILE" exec -T server \
+      node dist/backfill-memory-pool-owner.js --apply --map - < map.json
+    ```
+    map.json 形如 `{ "pools": [{ "poolId": 12, "ownerUserId": 3 }] }`。容器内需文件方式时先 `docker cp map.json <container>:/tmp/`，再 `--map /tmp/map.json`。
 - 新 daemon build 目录追加到 <data-dir>/server-artifacts/，旧 build 保留（支持降级/修复与旧客户端）。
 - 升级后各客户端 daemon 的「最新版本」随新 build 出现。
 

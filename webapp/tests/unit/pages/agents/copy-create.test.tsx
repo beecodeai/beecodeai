@@ -144,7 +144,8 @@ describe('Agent copy through create page', () => {
     expect(screen.getAllByRole('button', { name: /QA Computer/ }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: /codebuddy/i }).length).toBeGreaterThan(0)
     expect(screen.getByPlaceholderText('可选，Agent 的描述信息')).toHaveValue('Copied description')
-    expect(screen.getAllByRole('button', { name: /Shared Memory/ }).length).toBeGreaterThan(0)
+    // 复制默认新建独立池，不继承源池
+    expect(screen.getAllByRole('button', { name: /新建独立池/ }).length).toBeGreaterThan(0)
     expect(await screen.findByText('Provider QA · provider-model')).toBeInTheDocument()
 
     fireEvent.change(nameInput, { target: { value: 'New Agent' } })
@@ -155,7 +156,6 @@ describe('Agent copy through create page', () => {
       expect(addAgent).toHaveBeenCalledWith({
         name: 'New Agent',
         computerId: 11,
-        memoryPoolId: 21,
         description: 'Copied description',
         providerId: 31,
         builtinModel: '',

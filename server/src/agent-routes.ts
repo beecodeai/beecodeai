@@ -68,22 +68,6 @@ async function validateModelSelection(
     throw new RpcError('InvalidParams', 'Model ID is not configured on the Provider')
 }
 
-/** 复制 Agent 时保留「provider 已删/型号失效仍可复制」的宽松语义，但 owner 必须匹配目标 Computer。 */
-async function assertCopiedProviderOwner(
-  ctx: Parameters<RpcHandler>[0],
-  providerId: number | null,
-  computerOwnerUserId: number,
-): Promise<void> {
-  if (providerId === null) return
-  const [row] = await db(ctx)
-    .select({ ownerUserId: modelProviders.ownerUserId })
-    .from(modelProviders)
-    .where(eq(modelProviders.id, providerId))
-    .limit(1)
-  if (row && Number(row.ownerUserId) !== computerOwnerUserId)
-    throw new RpcError('InvalidParams', 'Provider does not belong to the Computer owner')
-}
-
 async function ordinaryAgent(orm: ReturnType<typeof db>, id: number) {
   const [row] = await orm
     .select()
@@ -93,11 +77,7 @@ async function ordinaryAgent(orm: ReturnType<typeof db>, id: number) {
   return row
 }
 
-async function createAgent(
-  ctx: Parameters<RpcHandler>[0],
-  raw: unknown,
-  validateSelection: boolean,
-) {
+async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
   const p = parse(
     z.object({
       name: NameSchema,
@@ -129,21 +109,28 @@ async function createAgent(
         modelApi: p.providerId ? (p.modelApi ?? null) : null,
         reasoningEffort: p.reasoningEffort ?? null,
       }
-      if (validateSelection) await validateModelSelection(ctx, selection, computerOwnerUserId)
-      else await assertCopiedProviderOwner(ctx, selection.providerId, computerOwnerUserId)
+      await validateModelSelection(ctx, selection, computerOwnerUserId)
       let memoryPoolId = p.memoryPoolId
       if (memoryPoolId !== undefined) {
         const [pool] = await tx
-          .select({ id: memoryPools.id })
+          .select({ id: memoryPools.id, ownerUserId: memoryPools.ownerUserId })
           .from(memoryPools)
           .where(and(eq(memoryPools.id, memoryPoolId), isNull(memoryPools.deletedAt)))
           .limit(1)
           .for('share')
         if (!pool) objectNotFound('memoryPool', memoryPoolId)
+        // 池归属必须与目标 Computer owner 一致；超管也不得把自己的池绑到他人电脑
+        if (Number(pool.ownerUserId) !== computerOwnerUserId)
+          throw new RpcError('PermissionDenied', '记忆池不属于该电脑的负责人')
       } else {
         const [pool] = await tx
           .insert(memoryPools)
-          .values({ name: p.name, createdAt: time, updatedAt: time })
+          .values({
+            ownerUserId: computerOwnerUserId,
+            name: p.name,
+            createdAt: time,
+            updatedAt: time,
+          })
           .returning({ id: memoryPools.id })
         if (!pool) throw new Error('Memory Pool insert returned no row')
         memoryPoolId = pool.id
@@ -175,7 +162,7 @@ async function createAgent(
   }
 }
 
-const agentCreate: RpcHandler = (ctx, raw) => createAgent(ctx, raw, true)
+const agentCreate: RpcHandler = (ctx, raw) => createAgent(ctx, raw)
 
 const agentList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
@@ -295,30 +282,6 @@ const agentDelete: RpcHandler = async (ctx, raw) => {
   return { deleted: true }
 }
 
-const agentCopy: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema, name: NameSchema, computerId: IdSchema }), raw)
-  const source = await ordinaryAgent(db(ctx), p.id)
-  if (!source) objectNotFound('agent', p.id)
-  return createAgent(
-    ctx,
-    {
-      name: p.name,
-      computerId: p.computerId,
-      description: source.description,
-      providerId: source.providerId,
-      runtimeType: source.runtimeType,
-      builtinModel: source.builtinModel,
-      modelId: source.modelId,
-      modelApi: source.modelApi,
-      reasoningEffort: source.reasoningEffort,
-      toolsMode: source.toolsMode,
-      order: source.order,
-      memoryPoolId: source.memoryPoolId,
-    },
-    false,
-  )
-}
-
 export function registerAgentRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
     'agent/create': agentCreate,
@@ -326,7 +289,6 @@ export function registerAgentRoutes(register: Register) {
     'agent/get': agentGet,
     'agent/update': agentUpdate,
     'agent/delete': agentDelete,
-    'agent/copy': agentCopy,
   }))
     register(method, handler)
 }

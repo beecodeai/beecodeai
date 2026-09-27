@@ -52,18 +52,6 @@ export class AgentModule {
     return this.#http.post('agent/create', { ...params })
   }
 
-  copy(params: {
-    sourceAgentId: number
-    name: string
-    computerId: number
-  }): Promise<AgentResponse> {
-    return this.#http.post('agent/copy', {
-      id: params.sourceAgentId,
-      name: params.name,
-      computerId: params.computerId,
-    })
-  }
-
   update(params: { id: number } & UpdateAgentParams): Promise<AgentResponse> {
     return this.#http.post('agent/update', { ...params })
   }

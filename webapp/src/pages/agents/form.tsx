@@ -154,9 +154,7 @@ export function AgentForm() {
     copySource?.computerId ?? null,
   )
   const [showComputerPicker, setShowComputerPicker] = useState(false)
-  const [createMemoryPoolId, setCreateMemoryPoolId] = useState<number | null>(
-    copySource?.memoryPoolId ?? null,
-  )
+  const [createMemoryPoolId, setCreateMemoryPoolId] = useState<number | null>(null)
   const [createRuntimeType, setCreateRuntimeType] = useState(copySource?.runtimeType ?? '')
   const [showRuntimePicker, setShowRuntimePicker] = useState(false)
   const [loadingRuntimes, setLoadingRuntimes] = useState(false)
@@ -546,6 +544,10 @@ export function AgentForm() {
       return false
     return provider.modelApis.some((api) => modelOptions?.modelApis.includes(api))
   })
+  // 记忆池按目标 Computer owner 过滤：超管给他人电脑建 Agent 时只列目标 owner 的池
+  const compatiblePools = pools.filter(
+    (pool) => targetOwnerId !== undefined && pool.ownerUserId === targetOwnerId,
+  )
   const availableModelApis =
     modelValue.type === 'provider'
       ? (modelOptions?.modelApis.filter((api) =>
@@ -886,7 +888,7 @@ export function AgentForm() {
         <PickerModal
           visible={memoryPoolPickerOpen}
           title="更换记忆池"
-          items={pools.map((pool) => ({
+          items={compatiblePools.map((pool) => ({
             id: pool.id,
             label: pool.name,
             subtitle: `${agents.filter((item) => item.memoryPoolId === pool.id).length} 个 Agent 共用`,
@@ -1065,7 +1067,7 @@ export function AgentForm() {
         title="选择记忆池"
         items={[
           { id: 'new', label: '新建独立池', subtitle: '使用 Agent 名称创建' },
-          ...pools.map((pool) => ({
+          ...compatiblePools.map((pool) => ({
             id: pool.id,
             label: pool.name,
             subtitle: '继承已有 Memory',

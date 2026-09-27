@@ -2187,19 +2187,6 @@ const server = http
       agents.push(created)
       return send(res, 200, created)
     }
-    if (req.url === '/api/agent/copy') {
-      const source = agents.find((agent) => agent.id === params.sourceAgentId)
-      const created = {
-        ...source,
-        id: params.id,
-        name: params.name,
-        computerId: params.computerId,
-        createdAt: 4,
-        updatedAt: 4,
-      }
-      agents.push(created)
-      return send(res, 200, created)
-    }
     if (req.url === '/api/repo/list') return send(res, 200, { items: repos })
     if (req.url === '/api/repo/create') {
       const created = {

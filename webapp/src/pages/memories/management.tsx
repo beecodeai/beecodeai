@@ -16,6 +16,7 @@ import type { AgentMemoryState, AgentMemoryView, MemoryScope } from '@/lib/schem
 import { SdkError } from '@/lib/sdk/errors'
 import type { MemoryTarget } from '@/lib/sdk/modules/memory'
 import { getClient } from '@/services/agent-client'
+import { memoryErrorMessage } from './error-message'
 import { MemoryList } from './memory-list'
 import { MemoryEditor, type MemoryEditorState } from './presentation'
 
@@ -61,7 +62,7 @@ export function MemoryManagement({
       setState(await fetchState())
     } catch (cause) {
       setState(null)
-      setError(cause instanceof Error ? cause.message : 'Memory 加载失败')
+      setError(memoryErrorMessage(cause, 'Memory 加载失败'))
     } finally {
       setLoading(false)
     }
@@ -96,7 +97,7 @@ export function MemoryManagement({
       await action()
       await refreshAfterMutation(success)
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : '操作失败')
+      toast.error(memoryErrorMessage(cause, '操作失败'))
     } finally {
       setBusyId(null)
     }
@@ -145,7 +146,7 @@ export function MemoryManagement({
         const latest = await fetchState().catch(() => null)
         if (latest) setState(latest)
       } else {
-        toast.error(cause instanceof Error ? cause.message : '保存失败')
+        toast.error(memoryErrorMessage(cause, '保存失败'))
       }
     } finally {
       setSaving(false)
@@ -166,15 +167,13 @@ export function MemoryManagement({
               void client.memory
                 .restore({ ids: [memory.id] })
                 .then(() => refreshAfterMutation('Memory 已恢复'))
-                .catch((cause: unknown) =>
-                  toast.error(cause instanceof Error ? cause.message : '恢复失败'),
-                )
+                .catch((cause: unknown) => toast.error(memoryErrorMessage(cause, '恢复失败')))
             },
           },
         })
       }
     } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : '忘记失败')
+      toast.error(memoryErrorMessage(cause, '忘记失败'))
     } finally {
       setBusyId(null)
     }

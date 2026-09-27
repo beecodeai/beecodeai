@@ -12,6 +12,14 @@ import {
 } from '../db/schema.js'
 import { RpcError } from '../errors.js'
 import { extractMentions } from '../markdown-mentions.js'
+import {
+  assertMemoryPoolOwner,
+  assertMemoryPoolOwnerAnyState,
+  assertRepoMemoryRead,
+  assertRepoMemoryWrite,
+  assertRepoMemoryWriteAnyState,
+  type MemoryActor,
+} from '../memory-access.js'
 import { estimateTokens } from './token-estimator.js'
 
 export const AGENT_MEMORY_CAPACITY_TOKENS = 16_000
@@ -76,15 +84,23 @@ export interface AgentMemoryActor {
   author_id: number | null
   author_task_id: number | null
 }
-export interface MemoryProjectionInput {
+interface ProjectionOwnerInput {
   actor: AgentMemoryActor
   scopes?: MemoryScope[]
   memoryPoolId?: number
   repoId?: number
+}
+export interface MemoryProjectionInput extends ProjectionOwnerInput {
+  /** 已认证的归属主体；RPC 路径必填。受信 session 注入用 listAgentMemoryStateForSession。 */
+  access: MemoryActor
   includeForgotten?: boolean
 }
+/** daemon session 注入路径：不携带 access（受信内部）。 */
+export type SessionProjectionInput = ProjectionOwnerInput & { includeForgotten?: boolean }
 interface MutationInput {
   actor: AgentMemoryActor
+  /** 已认证的归属主体；所有 RPC 写路径必填。 */
+  access: MemoryActor
   memoryPoolId?: number
   repoId?: number
   now?: number
@@ -105,6 +121,7 @@ async function assertExists(
   table: 'agents' | 'memoryPools' | 'repos',
   id: number,
   lock = false,
+  allowDeleted = false,
 ): Promise<void> {
   let rows: { id: number }[]
   if (table === 'agents')
@@ -117,14 +134,18 @@ async function assertExists(
     const query = db
       .select({ id: memoryPools.id })
       .from(memoryPools)
-      .where(and(eq(memoryPools.id, id), sql`${memoryPools.deletedAt} IS NULL`))
+      .where(
+        allowDeleted
+          ? eq(memoryPools.id, id)
+          : and(eq(memoryPools.id, id), sql`${memoryPools.deletedAt} IS NULL`),
+      )
       .limit(1)
     rows = lock ? await query.for('update') : await query
   } else {
     const query = db
       .select({ id: repos.id })
       .from(repos)
-      .where(and(eq(repos.id, id), isNull(repos.deletedAt)))
+      .where(allowDeleted ? eq(repos.id, id) : and(eq(repos.id, id), isNull(repos.deletedAt)))
       .limit(1)
     rows = lock ? await query.for('update') : await query
   }
@@ -357,7 +378,26 @@ async function loadByIds(
   return ids.map((id) => byId.get(id) as MemoryDbRow)
 }
 
-function selectedScopes(input: MemoryProjectionInput): MemoryScope[] {
+/**
+ * 逐条解析 Memory 当前归属（不限 owner 行是否软删）：agent scope -> 池 owner；repo scope -> canManageRepo。
+ * 用于 revise/编辑源、reinforce 与批量 forget/restore/purge。
+ */
+async function assertMemoryRowAccess(db: Db, access: MemoryActor, row: MemoryDbRow): Promise<void> {
+  const memory = toMemory(row)
+  if (memory.scope === 'agent')
+    await assertMemoryPoolOwnerAnyState(db, access, memory.memory_pool_id as number)
+  else await assertRepoMemoryWriteAnyState(db, access, memory.repo_id as number)
+}
+
+async function assertMemoriesAccess(
+  db: Db,
+  access: MemoryActor,
+  rows: readonly MemoryDbRow[],
+): Promise<void> {
+  for (const row of rows) await assertMemoryRowAccess(db, access, row)
+}
+
+function selectedScopes(input: ProjectionOwnerInput): MemoryScope[] {
   const scopes = input.scopes ?? (input.actor.author_type === 'agent' ? ['agent', 'repo'] : [])
   if (scopes.length === 0) throw new RpcError('InvalidParams', '至少选择一个 Memory scope')
   if (new Set(scopes).size !== scopes.length)
@@ -365,7 +405,7 @@ function selectedScopes(input: MemoryProjectionInput): MemoryScope[] {
   return scopes
 }
 
-async function projectionOwners(db: Db, input: MemoryProjectionInput) {
+async function projectionOwners(db: Db, input: ProjectionOwnerInput) {
   const scopes = selectedScopes(input)
   if (input.actor.author_type === 'human') {
     const usesAgent = scopes.includes('agent')
@@ -539,11 +579,11 @@ export function buildMemoryPoolState(
   }
 }
 
-export async function listAgentMemoryState(
-  db: ServerOrm,
-  input: MemoryProjectionInput,
+async function projectOwnersState(
+  db: Db,
+  owners: Awaited<ReturnType<typeof projectionOwners>>,
+  includeForgotten: boolean,
 ): Promise<AgentMemoryState> {
-  const owners = await projectionOwners(db, input)
   const state: AgentMemoryState = { effective_contexts: {}, memories: [] }
   for (const scope of owners.scopes) {
     const ownerId = scope === 'agent' ? owners.memoryPoolId : owners.repoId
@@ -560,7 +600,7 @@ export async function listAgentMemoryState(
     const memories = await readPool(db, scope, ownerId)
     const pool = buildMemoryPoolState(
       memories,
-      input.includeForgotten ?? false,
+      includeForgotten,
       await readRecentReinforceNotes(
         db,
         memories.map((memory) => memory.id),
@@ -570,6 +610,39 @@ export async function listAgentMemoryState(
     state.memories.push(...pool.memories)
   }
   return state
+}
+
+async function assertProjectionAccess(
+  db: Db,
+  access: MemoryActor,
+  owners: Awaited<ReturnType<typeof projectionOwners>>,
+): Promise<void> {
+  for (const scope of owners.scopes) {
+    if (scope === 'agent') {
+      if (owners.memoryPoolId) await assertMemoryPoolOwner(db, access, owners.memoryPoolId)
+    } else if (owners.repoId !== undefined) {
+      await assertRepoMemoryRead(db, access, owners.repoId)
+    }
+  }
+}
+
+/** RPC memory/list：强制携带 access。 */
+export async function listAgentMemoryState(
+  db: ServerOrm,
+  input: MemoryProjectionInput,
+): Promise<AgentMemoryState> {
+  const owners = await projectionOwners(db, input)
+  await assertProjectionAccess(db, input.access, owners)
+  return projectOwnersState(db, owners, input.includeForgotten ?? false)
+}
+
+/** daemon execution-context 注入：受信内部路径，不做 owner 判定。 */
+export async function listAgentMemoryStateForSession(
+  db: ServerOrm,
+  input: SessionProjectionInput,
+): Promise<AgentMemoryState> {
+  const owners = await projectionOwners(db, input)
+  return projectOwnersState(db, owners, input.includeForgotten ?? false)
 }
 
 async function mutationOwner(db: Db, input: MutationInput, scope: MemoryScope) {
@@ -585,6 +658,7 @@ async function mutationOwner(db: Db, input: MutationInput, scope: MemoryScope) {
           'InvalidParams',
           '未绑定记忆池且未显式指定 memoryPoolId，不能写入 Agent Memory',
         )
+      await assertMemoryPoolOwner(db, input.access, memoryPoolId)
       return {
         memoryPoolId,
         repoId: null,
@@ -597,6 +671,7 @@ async function mutationOwner(db: Db, input: MutationInput, scope: MemoryScope) {
     // Repo 层任意仓库：显式 repoId 优先，缺省落到当前 Task 的仓库
     const repoId = input.repoId ?? task.repoId
     await assertExists(db, 'repos', repoId)
+    await assertRepoMemoryWrite(db, input.access, repoId)
     return {
       memoryPoolId: null,
       repoId,
@@ -607,6 +682,7 @@ async function mutationOwner(db: Db, input: MutationInput, scope: MemoryScope) {
   if (scope === 'agent') {
     if (!input.memoryPoolId || input.repoId !== undefined)
       throw new RpcError('InvalidParams', 'Agent Memory 写入需要唯一 memoryPoolId owner')
+    await assertMemoryPoolOwner(db, input.access, input.memoryPoolId)
     return {
       memoryPoolId: input.memoryPoolId,
       repoId: null,
@@ -617,6 +693,7 @@ async function mutationOwner(db: Db, input: MutationInput, scope: MemoryScope) {
   if (!input.repoId || input.memoryPoolId !== undefined)
     throw new RpcError('InvalidParams', 'Repo Memory 写入需要唯一 repoId owner')
   await assertExists(db, 'repos', input.repoId)
+  await assertRepoMemoryWrite(db, input.access, input.repoId)
   return {
     memoryPoolId: null,
     repoId: input.repoId,
@@ -762,6 +839,7 @@ export async function reinforceAgentMemory(
     if (!memory) throw new Error(`Memory ${input.id} 查询结果缺失`)
     if (memory.deletedAt !== null)
       throw new RpcError('InvalidParams', '已忘记的 Memory 不能 reinforce')
+    await assertMemoryRowAccess(tx, input.access, memory)
     const task = await authorizeAgentTask(tx, input.actor)
     if (!task) throw new RpcError('InvalidParams', '此操作只能由 Agent 执行')
     await validateMemoryReferences(tx, [input.note])
@@ -863,12 +941,13 @@ export async function editAgentMemory(
             'InvalidParams',
             '未绑定记忆池且未显式指定 memoryPoolId，不能移入 Agent Memory',
           )
-        await assertExists(tx, 'memoryPools', targetPool, true)
+        // 非移动：锁当前 owner 行以串行化同名检查，池软删也允许（owner 仍可改正文）
+        await assertExists(tx, 'memoryPools', targetPool, true, !preIsMove)
       } else {
         const targetRepo = preIsMove ? (input.repoId ?? agentTask?.repoId ?? null) : pre.repoId
         if (targetRepo === null)
           throw new RpcError('InvalidParams', '移入 Repo Memory 需要提供 repoId')
-        await assertExists(tx, 'repos', targetRepo, true)
+        await assertExists(tx, 'repos', targetRepo, true, !preIsMove)
       }
     }
     // 锁行读取，保证 OCC：后到者在本事务内看到新 version 并报冲突
@@ -923,6 +1002,12 @@ export async function editAgentMemory(
         if (agentTask) createdAgentId = agentTask.agentId
       }
     }
+    // 源按当前 row 判定（不限池/库软删）；仅移动时目标必须是未删归属（任一越权即 403）
+    await assertMemoryRowAccess(tx, input.access, row)
+    if (isMove) {
+      if (scope === 'agent') await assertMemoryPoolOwner(tx, input.access, memoryPoolId as number)
+      else await assertRepoMemoryWrite(tx, input.access, repoId as number)
+    }
     const nameChanged = input.name !== undefined && input.name !== row.name
     const contentChanged = input.content !== undefined && input.content !== row.content
     const targetName = input.name ?? row.name
@@ -972,6 +1057,7 @@ export async function forgetAgentMemories(
   return db.transaction(async (tx) => {
     const rows = await loadByIds(tx, input.ids)
     await authorizeAgentTask(tx, input.actor)
+    await assertMemoriesAccess(tx, input.access, rows)
     if (rows.some((row) => row.deletedAt !== null))
       throw new RpcError('InvalidParams', '部分 Memory 已被忘记')
     const now = input.now ?? Date.now()
@@ -994,6 +1080,7 @@ export async function restoreAgentMemories(
   return db.transaction(async (tx) => {
     assertHuman(input.actor)
     const rows = await loadByIds(tx, input.ids)
+    await assertMemoriesAccess(tx, input.access, rows)
     if (rows.some((row) => row.deletedAt === null))
       throw new RpcError('InvalidParams', '部分 Memory 尚未被忘记')
     const now = input.now ?? Date.now()
@@ -1017,6 +1104,7 @@ export async function purgeAgentMemories(
   return db.transaction(async (tx) => {
     assertHuman(input.actor)
     const rows = await loadByIds(tx, input.ids)
+    await assertMemoriesAccess(tx, input.access, rows)
     if (rows.some((row) => row.deletedAt === null))
       throw new RpcError('InvalidParams', '只能永久删除已忘记的 Memory')
     await tx.delete(memoryReinforces).where(inArray(memoryReinforces.memoryId, input.ids))

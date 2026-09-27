@@ -11,6 +11,7 @@ import {
 import { z } from 'zod'
 import { IdSchema, NameSchema, objectNotFound, parse, sql, stamp } from './business-shared.js'
 import { agents, memories, memoryPools } from './db/schema.js'
+import { assertAgentOwner, assertMemoryPoolOwner, resolveMemoryActor } from './memory-access.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
@@ -20,8 +21,16 @@ function activePoolWhere(id: number) {
   return and(eq(memoryPools.id, id), isNull(memoryPools.deletedAt))
 }
 
+function poolPermissionDenied(): never {
+  throw new RpcError('PermissionDenied', '你没有权限操作该记忆池')
+}
+
 const list: RpcHandler = async (ctx, raw) => {
   parse(z.object(human).strict(), raw)
+  const actor = await resolveMemoryActor(ctx)
+  const where = actor.isSuperAdmin
+    ? isNull(memoryPools.deletedAt)
+    : and(isNull(memoryPools.deletedAt), eq(memoryPools.ownerUserId, actor.userId))
   return {
     items: await sql(ctx)
       .select({
@@ -33,7 +42,7 @@ const list: RpcHandler = async (ctx, raw) => {
         memories,
         and(eq(memories.memoryPoolId, memoryPools.id), isNull(memories.deletedAt)),
       )
-      .where(isNull(memoryPools.deletedAt))
+      .where(where)
       .groupBy(memoryPools.id)
       .orderBy(asc(memoryPools.name), asc(memoryPools.id)),
   }
@@ -41,17 +50,18 @@ const list: RpcHandler = async (ctx, raw) => {
 
 const get: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ ...human, id: IdSchema }).strict(), raw)
-  const [pool] = await sql(ctx).select().from(memoryPools).where(activePoolWhere(p.id)).limit(1)
-  return pool ?? objectNotFound('memoryPool', p.id)
+  const actor = await resolveMemoryActor(ctx)
+  return assertMemoryPoolOwner(sql(ctx), actor, p.id)
 }
 
 const create: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ ...human, name: NameSchema }).strict(), raw)
+  const actor = await resolveMemoryActor(ctx)
   const time = stamp()
   try {
     const [pool] = await sql(ctx)
       .insert(memoryPools)
-      .values({ name: p.name, createdAt: time, updatedAt: time })
+      .values({ ownerUserId: actor.userId, name: p.name, createdAt: time, updatedAt: time })
       .returning()
     if (!pool) throw new Error('Memory Pool insert returned no row')
     return pool
@@ -62,8 +72,11 @@ const create: RpcHandler = async (ctx, raw) => {
 
 const rename: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ ...human, id: IdSchema, name: NameSchema }).strict(), raw)
+  const actor = await resolveMemoryActor(ctx)
+  const orm = sql(ctx)
+  await assertMemoryPoolOwner(orm, actor, p.id)
   try {
-    const [pool] = await sql(ctx)
+    const [pool] = await orm
       .update(memoryPools)
       .set({ name: p.name, updatedAt: stamp() })
       .where(activePoolWhere(p.id))
@@ -76,14 +89,17 @@ const rename: RpcHandler = async (ctx, raw) => {
 
 const bind: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ ...human, agentId: IdSchema, memoryPoolId: IdSchema }).strict(), raw)
+  const actor = await resolveMemoryActor(ctx)
   return sql(ctx).transaction(async (tx) => {
     const [pool] = await tx
-      .select({ id: memoryPools.id })
+      .select({ id: memoryPools.id, ownerUserId: memoryPools.ownerUserId })
       .from(memoryPools)
       .where(activePoolWhere(p.memoryPoolId))
       .limit(1)
       .for('share')
     if (!pool) objectNotFound('memoryPool', p.memoryPoolId)
+    if (!actor.isSuperAdmin && Number(pool.ownerUserId) !== actor.userId) poolPermissionDenied()
+    await assertAgentOwner(tx, actor, p.agentId)
     const [agent] = await tx
       .update(agents)
       .set({ memoryPoolId: p.memoryPoolId, updatedAt: stamp() })
@@ -95,6 +111,7 @@ const bind: RpcHandler = async (ctx, raw) => {
 
 const remove: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ ...human, id: IdSchema }).strict(), raw)
+  const actor = await resolveMemoryActor(ctx)
   return sql(ctx).transaction(async (tx) => {
     const time = stamp()
     const [current] = await tx
@@ -104,9 +121,10 @@ const remove: RpcHandler = async (ctx, raw) => {
       .limit(1)
       .for('update')
     if (!current) objectNotFound('memoryPool', p.id)
+    if (!actor.isSuperAdmin && Number(current.ownerUserId) !== actor.userId) poolPermissionDenied()
     const [pool] = await tx
       .update(memoryPools)
-      .set({ name: `${current.name} #${current.id}`, deletedAt: time, updatedAt: time })
+      .set({ name: current.name + ' #' + current.id, deletedAt: time, updatedAt: time })
       .where(activePoolWhere(p.id))
       .returning()
     if (!pool) throw new Error('Memory Pool delete update failed')
@@ -129,6 +147,7 @@ const merge: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
+  const actor = await resolveMemoryActor(ctx)
   try {
     return await sql(ctx).transaction(async (tx) => {
       const ids = [...new Set([p.targetPoolId, ...p.sourcePoolIds])]
@@ -138,6 +157,10 @@ const merge: RpcHandler = async (ctx, raw) => {
         .where(inArray(memoryPools.id, ids))
         .orderBy(asc(memoryPools.id))
         .for('update')
+      // 权限：target 与每个存在的 source 都必须归 actor（超管除外）
+      for (const pool of locked) {
+        if (!actor.isSuperAdmin && Number(pool.ownerUserId) !== actor.userId) poolPermissionDenied()
+      }
       const target = locked.find((pool) => pool.id === p.targetPoolId)
       if (!target) objectNotFound('memoryPool', p.targetPoolId)
       if (target.deletedAt !== null || target.mergedIntoPoolId !== null)
@@ -161,7 +184,7 @@ const merge: RpcHandler = async (ctx, raw) => {
         const [deletedSource] = await tx
           .update(memoryPools)
           .set({
-            name: `${source.name} #${source.id}`,
+            name: source.name + ' #' + source.id,
             mergedIntoPoolId: target.id,
             deletedAt: time,
             updatedAt: time,

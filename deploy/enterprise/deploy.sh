@@ -714,6 +714,16 @@ run_task_collaboration_backfill() {
     fail "task collaboration backfill apply failed"
 }
 
+# 回填存量记忆池 owner（任务 43677）。幂等：只处理仍处于迁移 bootstrap 占位的池。
+# 迁移完成到本脚本执行之间所有池暂归 bootstrap 超管，属同一次部署内的预期状态，不是故障。
+run_memory_pool_owner_backfill() {
+  log "Backfilling memory pool owners"
+  compose exec -T server node dist/backfill-memory-pool-owner.js ||
+    fail "memory pool owner backfill dry-run failed"
+  compose exec -T server node dist/backfill-memory-pool-owner.js --apply ||
+    fail "memory pool owner backfill apply failed"
+}
+
 wait_for_health() {
   local timeout="$1" deadline status
   deadline=$(($(date +%s) + timeout))
@@ -913,6 +923,7 @@ do_install() {
   wait_for_health 240 || fail "Server did not become healthy"
   finalize_attachment_migration
   run_task_collaboration_backfill
+  run_memory_pool_owner_backfill
   print_summary 1
 }
 
@@ -943,6 +954,7 @@ do_upgrade() {
   wait_for_health 240 || fail "Server did not become healthy after upgrade"
   finalize_attachment_migration
   run_task_collaboration_backfill
+  run_memory_pool_owner_backfill
   log "Upgraded to $SERVER_BUILD_ID"
   if [[ "$port_changed" == "1" ]]; then
     log "Server now listens on port $PORT"
