@@ -11,7 +11,12 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import test, { after } from "node:test";
-import { releaseEnterprise } from "./release.mjs";
+import { gzipSync } from "node:zlib";
+import {
+	assertImageArchiveComplete,
+	defaultWriteImage,
+	releaseEnterprise,
+} from "./release.mjs";
 
 const testRoot = resolve("tmp/release-test");
 after(() => rmSync(testRoot, { recursive: true, force: true }));
@@ -258,5 +263,121 @@ test("fails when a required git image is absent on the build host", () => {
 				},
 			}),
 		/missing git image: gitea\/gitea:1\.27\.3/,
+	);
+});
+
+function makeImageArchive(archivePath, { manifest, blobs, gzip = false }) {
+	const dir = join(testRoot, "archive-src-" + Math.random().toString(36).slice(2));
+	mkdirSync(dir, { recursive: true });
+	if (manifest !== undefined)
+		writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest));
+	for (const blob of blobs) write(join(dir, blob), blob + "\n");
+	const tarPath = gzip ? archivePath + ".tar" : archivePath;
+	const entries = manifest === undefined ? blobs : ["manifest.json", ...blobs];
+	const result = spawnSync("tar", ["-cf", tarPath, ...entries], {
+		cwd: dir,
+		encoding: "utf8",
+	});
+	assert.equal(result.status, 0, result.stderr || result.stdout);
+	if (gzip) {
+		writeFileSync(archivePath, gzipSync(readFileSync(tarPath)));
+		rmSync(tarPath, { force: true });
+	}
+}
+
+test("accepts a complete docker image archive", () => {
+	prepare();
+	const archive = join(testRoot, "complete.docker");
+	makeImageArchive(archive, {
+		manifest: [
+			{ Config: "blobs/sha256/config", Layers: ["blobs/sha256/layer1", "blobs/sha256/layer2"] },
+		],
+		blobs: ["blobs/sha256/config", "blobs/sha256/layer1", "blobs/sha256/layer2"],
+	});
+	assert.doesNotThrow(() => assertImageArchiveComplete(archive, "example/image:tag"));
+});
+
+test("accepts a gzipped complete docker image archive", () => {
+	prepare();
+	const archive = join(testRoot, "complete.docker");
+	makeImageArchive(archive, {
+		manifest: [{ Config: "blobs/sha256/config", Layers: ["blobs/sha256/layer1"] }],
+		blobs: ["blobs/sha256/config", "blobs/sha256/layer1"],
+		gzip: true,
+	});
+	assert.doesNotThrow(() => assertImageArchiveComplete(archive, "example/image:tag"));
+});
+
+test("rejects a manifest-only image archive whose blobs are missing", () => {
+	prepare();
+	const archive = join(testRoot, "incomplete.docker");
+	makeImageArchive(archive, {
+		manifest: [
+			{
+				Config: "blobs/sha256/357e14dd8105e8ce58cbd8dee32a3cbf56409110dea7abf92ca01d725e1e83f9",
+				Layers: [
+					"blobs/sha256/f7ee36c9aa34bbb665f975c76e5c0d1607f0674b94c84cfb0061f87006ea5d10",
+					"blobs/sha256/e00c0c42a9d2fb4bdec4777d1571c54b23571b75a55be3c7d57af87a0d9d2757",
+				],
+			},
+		],
+		blobs: [],
+	});
+	assert.throws(
+		() => assertImageArchiveComplete(archive, "getmeili/meilisearch:v1.53.1"),
+		/is incomplete: 3 blob\(s\)/,
+	);
+});
+
+test("rejects an image archive without manifest.json", () => {
+	prepare();
+	const archive = join(testRoot, "no-manifest.docker");
+	makeImageArchive(archive, { blobs: ["blobs/sha256/layer1"] });
+	assert.throws(
+		() => assertImageArchiveComplete(archive, "example/image:tag"),
+		/is missing manifest\.json/,
+	);
+});
+
+test("defaultWriteImage exports via docker buildx with the repo tag", () => {
+	prepare();
+	const archive = join(testRoot, "buildx.docker");
+	const fakeSpawn = (_cmd, args) => {
+		assert.equal(args[0], "buildx");
+		const destArg = args.find((arg) => String(arg).startsWith("type=docker,dest="));
+		const dest = String(destArg).slice("type=docker,dest=".length);
+		makeImageArchive(dest, {
+			manifest: [{ Config: "blobs/sha256/config", Layers: ["blobs/sha256/layer1"] }],
+			blobs: ["blobs/sha256/config", "blobs/sha256/layer1"],
+		});
+		return { status: 0 };
+	};
+	assert.doesNotThrow(() => defaultWriteImage("example/image:tag", archive, fakeSpawn));
+});
+
+test("defaultWriteImage fails when docker buildx export fails", () => {
+	prepare();
+	const archive = join(testRoot, "buildx-fail.docker");
+	assert.throws(
+		() => defaultWriteImage("example/image:tag", archive, () => ({ status: 1 })),
+		/docker buildx export failed/,
+	);
+});
+
+test("defaultWriteImage fails when the exported archive is incomplete", () => {
+	prepare();
+	const archive = join(testRoot, "buildx-incomplete.docker");
+	const fakeSpawn = (_cmd, args) => {
+		const destArg = args.find((arg) => String(arg).startsWith("type=docker,dest="));
+		const dest = String(destArg).slice("type=docker,dest=".length);
+		makeImageArchive(dest, {
+			manifest: [{ Config: "blobs/sha256/config", Layers: ["blobs/sha256/layer1"] }],
+			blobs: [],
+		});
+		return { status: 0 };
+	};
+	assert.throws(
+		() => defaultWriteImage("example/image:tag", archive, fakeSpawn),
+		/is incomplete/,
 	);
 });
