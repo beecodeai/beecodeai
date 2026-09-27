@@ -22,6 +22,8 @@ import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 export interface ProviderConfig {
   id: number
   name: string
+  ownerUserId?: number
+  ownerName?: string | null
   modelApis: ModelApi[]
   /** 该 Provider 是否经本机模型网关；旧 Server 缺省 false。 */
   localGatewayEnabled: boolean
@@ -69,6 +71,8 @@ function fromApi(api: ProviderResponse): ProviderConfig {
   return {
     id: api.id,
     name: api.name,
+    ownerUserId: api.ownerUserId,
+    ownerName: api.ownerName ?? null,
     modelApis: api.modelApis,
     localGatewayEnabled: api.localGatewayEnabled ?? false,
     models: api.models,

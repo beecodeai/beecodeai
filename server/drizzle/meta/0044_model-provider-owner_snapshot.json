@@ -1,6 +1,6 @@
 {
-  "id": "5fa21f68-f74f-4f7a-aabf-65b5f5d422ec",
-  "prevId": "3b0e63e9-1938-469a-a4f5-ac00d9c31a6f",
+  "id": "364496a5-f31a-45a6-a3df-c6e0b6b274a0",
+  "prevId": "5fa21f68-f74f-4f7a-aabf-65b5f5d422ec",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1530,6 +1530,12 @@
             "cycle": false
           }
         },
+        "ownerUserId": {
+          "name": "ownerUserId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
         "name": {
           "name": "name",
           "type": "text",
@@ -1602,9 +1608,15 @@
         }
       },
       "indexes": {
-        "idx_modelProviders_active_name": {
-          "name": "idx_modelProviders_active_name",
+        "idx_modelProviders_owner_name": {
+          "name": "idx_modelProviders_owner_name",
           "columns": [
+            {
+              "expression": "ownerUserId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
             {
               "expression": "lower(\"name\")",
               "asc": true,
@@ -1614,6 +1626,21 @@
           ],
           "isUnique": true,
           "where": "\"modelProviders\".\"deletedAt\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_modelProviders_ownerUserId": {
+          "name": "idx_modelProviders_ownerUserId",
+          "columns": [
+            {
+              "expression": "ownerUserId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}

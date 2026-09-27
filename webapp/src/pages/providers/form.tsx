@@ -7,6 +7,7 @@ import { Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import { DeletionImpactList } from '@/components/deletion-impact-list'
 import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
@@ -61,6 +62,7 @@ export function ProviderForm() {
   const id = parsePositiveIdParam(useParams<{ id: string }>().id)
   const isEdit = id !== undefined
   const navigate = useNavigate()
+  const myUserId = useOptionalAppRuntime()?.user?.id
   const { addProvider, updateProvider, removeProvider, providers } = useProviderStore()
   const agents = useAgentStore((state) => state.agents)
   const fetchAgents = useAgentStore((state) => state.fetchAgents)
@@ -102,10 +104,13 @@ export function ProviderForm() {
 
   const models = parseProviderModels(form.modelsText)
   const normalizedName = form.name.trim()
+  // 同名只在同一 owner 内判定：超管会同时看到多个 owner 的同名模型。
+  const formOwnerUserId = isEdit ? detail?.ownerUserId : myUserId
   const nameDuplicate = providers.some(
     (provider) =>
       provider.name.toLocaleLowerCase() === normalizedName.toLocaleLowerCase() &&
-      provider.id !== id,
+      provider.id !== id &&
+      (provider.ownerUserId ?? myUserId) === (formOwnerUserId ?? myUserId),
   )
 
   async function performSave() {

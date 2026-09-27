@@ -8,6 +8,7 @@ import { Brain, Copy, Loader2, Minus, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import { AgentDetailActions } from '@/components/agents/agent-detail-actions'
 import { AgentTestResultDrawer } from '@/components/agents/agent-test-result-drawer'
 import { DeletionImpactList } from '@/components/deletion-impact-list'
@@ -61,6 +62,7 @@ export function AgentForm() {
   const isEdit = idParam !== undefined
   const id = parsePositiveIdParam(idParam)
   const navigate = useNavigate()
+  const runtime = useOptionalAppRuntime()
   const location = useLocation()
   const copySource = (location.state as { copyFrom?: AgentConfig } | null)?.copyFrom
 
@@ -528,9 +530,22 @@ export function AgentForm() {
       : true) &&
     !saving
 
-  const compatibleProviders = providers.filter((provider) =>
-    provider.modelApis.some((api) => modelOptions?.modelApis.includes(api)),
-  )
+  // 只列目标 Computer owner 的模型：非超管且 Computer 不是自己的 → 不列任何自配模型（只留内置）。
+  const myUserId = runtime?.user?.id
+  const isSuperAdmin = runtime?.user?.isSuperAdmin === true
+  const targetComputerId = isEdit ? editComputerId : createComputerId
+  const targetOwnerId =
+    computers.find((computer) => computer.id === targetComputerId)?.ownerUserId ?? myUserId
+  const compatibleProviders = providers.filter((provider) => {
+    if (!isSuperAdmin && targetOwnerId !== myUserId) return false
+    if (
+      provider.ownerUserId != null &&
+      targetOwnerId != null &&
+      provider.ownerUserId !== targetOwnerId
+    )
+      return false
+    return provider.modelApis.some((api) => modelOptions?.modelApis.includes(api))
+  })
   const availableModelApis =
     modelValue.type === 'provider'
       ? (modelOptions?.modelApis.filter((api) =>

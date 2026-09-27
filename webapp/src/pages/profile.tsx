@@ -172,7 +172,7 @@ export function Profile({ active, activeKey }: ProfileProps) {
         />
         <ListItem
           icon={Cpu}
-          label="模型"
+          label="我的模型"
           count={modelCount}
           active={activeKey === 'models'}
           onClick={() => go('/models')}

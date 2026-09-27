@@ -9,9 +9,10 @@ import {
   sql,
   stamp,
 } from './business-shared.js'
-import { modelProviders } from './db/schema.js'
+import { modelProviders, users } from './db/schema.js'
 import { providerModelApis } from './model-config.js'
 import { mapPostgresError } from './postgres-errors.js'
+import { type RepoReadActor, requireRepoReadActor } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 const UrlSchema = z
@@ -56,10 +57,23 @@ const ProviderFieldsSchema = ProviderFieldsBaseSchema.superRefine((value, ctx) =
     })
 })
 
-function listRow(provider: typeof modelProviders.$inferSelect) {
+type ProviderWithOwner = typeof modelProviders.$inferSelect & { ownerName: string | null }
+
+function assertProviderAllowed(
+  provider: ProviderWithOwner,
+  actor: RepoReadActor,
+  message: string,
+): void {
+  if (!actor.isSuperAdmin && Number(provider.ownerUserId) !== actor.userId)
+    throw new RpcError('PermissionDenied', message)
+}
+
+function listRow(provider: ProviderWithOwner) {
   return {
     id: provider.id,
     name: provider.name,
+    ownerUserId: provider.ownerUserId,
+    ownerName: provider.ownerName,
     modelApis: providerModelApis(provider),
     localGatewayEnabled: provider.localGatewayEnabled,
     models: provider.models,
@@ -69,7 +83,7 @@ function listRow(provider: typeof modelProviders.$inferSelect) {
   }
 }
 
-function detailRow(provider: typeof modelProviders.$inferSelect) {
+function detailRow(provider: ProviderWithOwner) {
   return {
     ...listRow(provider),
     anthropicUrl: provider.anthropicUrl,
@@ -81,23 +95,26 @@ function detailRow(provider: typeof modelProviders.$inferSelect) {
   }
 }
 
-async function providerDetail(db: ReturnType<typeof sql>, id: number) {
-  const [provider] = await db
-    .select()
+async function providerDetail(db: ReturnType<typeof sql>, id: number): Promise<ProviderWithOwner> {
+  const [row] = await db
+    .select({ provider: modelProviders, ownerName: users.displayName })
     .from(modelProviders)
+    .leftJoin(users, eq(users.id, modelProviders.ownerUserId))
     .where(and(eq(modelProviders.id, id), isNull(modelProviders.deletedAt)))
     .limit(1)
-  if (!provider) nf('modelProvider', id)
-  return provider as typeof modelProviders.$inferSelect
+  if (!row) nf('modelProvider', id)
+  return { ...row.provider, ownerName: row.ownerName }
 }
 
 const providerCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(ProviderFieldsSchema, raw)
+  const actor = await requireRepoReadActor(ctx)
   const time = stamp()
   try {
     const [created] = await sql(ctx)
       .insert(modelProviders)
       .values({
+        ownerUserId: actor.userId,
         name: p.name,
         apiKey: p.apiKey,
         anthropicUrl: p.anthropicUrl ?? null,
@@ -111,7 +128,7 @@ const providerCreate: RpcHandler = async (ctx, raw) => {
       })
       .returning()
     if (!created) throw new Error('Provider insert returned no row')
-    return detailRow(created)
+    return detailRow(await providerDetail(sql(ctx), created.id))
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -119,30 +136,39 @@ const providerCreate: RpcHandler = async (ctx, raw) => {
 
 const providerList: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
-  return {
-    items: (
-      await sql(ctx)
-        .select()
-        .from(modelProviders)
-        .where(isNull(modelProviders.deletedAt))
-        .orderBy(
-          isNull(modelProviders.order),
-          asc(modelProviders.order),
-          asc(modelProviders.name),
-          asc(modelProviders.id),
-        )
-    ).map(listRow),
-  }
+  const actor = await requireRepoReadActor(ctx)
+  const rows = await sql(ctx)
+    .select({ provider: modelProviders, ownerName: users.displayName })
+    .from(modelProviders)
+    .leftJoin(users, eq(users.id, modelProviders.ownerUserId))
+    .where(
+      actor.isSuperAdmin
+        ? isNull(modelProviders.deletedAt)
+        : and(isNull(modelProviders.deletedAt), eq(modelProviders.ownerUserId, actor.userId)),
+    )
+    .orderBy(
+      isNull(modelProviders.order),
+      asc(modelProviders.order),
+      asc(modelProviders.name),
+      asc(modelProviders.id),
+    )
+  return { items: rows.map((row) => listRow({ ...row.provider, ownerName: row.ownerName })) }
 }
 
-const providerGet: RpcHandler = async (ctx, raw) =>
-  detailRow(await providerDetail(sql(ctx), parse(z.object({ id: IdSchema }), raw).id))
+const providerGet: RpcHandler = async (ctx, raw) => {
+  const actor = await requireRepoReadActor(ctx)
+  const provider = await providerDetail(sql(ctx), parse(z.object({ id: IdSchema }), raw).id)
+  assertProviderAllowed(provider, actor, '你没有访问该模型的权限')
+  return detailRow(provider)
+}
 
 const providerUpdate: RpcHandler = async (ctx, raw) => {
+  const actor = await requireRepoReadActor(ctx)
   const current = await providerDetail(
     sql(ctx),
     parse(z.object({ id: IdSchema }).passthrough(), raw).id,
   )
+  assertProviderAllowed(current, actor, '你没有管理该模型的权限')
   const p = parse(
     ProviderFieldsBaseSchema.partial()
       .extend({ id: IdSchema })
@@ -198,7 +224,9 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
       })
       .where(and(eq(modelProviders.id, p.id), isNull(modelProviders.deletedAt)))
       .returning()
-    return updated ? detailRow(updated) : nf('modelProvider', p.id)
+    return updated
+      ? detailRow({ ...updated, ownerName: current.ownerName })
+      : nf('modelProvider', p.id)
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -206,6 +234,9 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
 
 const providerDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
+  const actor = await requireRepoReadActor(ctx)
+  const current = await providerDetail(sql(ctx), p.id)
+  assertProviderAllowed(current, actor, '你没有管理该模型的权限')
   const db = sql(ctx)
   const time = stamp()
   const [deleted] = await db

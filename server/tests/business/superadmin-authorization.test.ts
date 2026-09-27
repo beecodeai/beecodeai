@@ -254,6 +254,138 @@ describe.sequential('superadmin / member authorization', () => {
     ).toBe(200)
   })
 
+  it('scopes model Providers to owner with superadmin override', async () => {
+    const ownerProvider = await rpc(
+      'modelProvider/create',
+      {
+        name: 'Owner model',
+        apiKey: 'owner-key',
+        anthropicUrl: 'https://owner-model.test',
+        models: [{ id: 'owner-model' }],
+      },
+      ownerToken,
+    )
+    expect(ownerProvider.response.status).toBe(200)
+    expect(ownerProvider.body).toMatchObject({ ownerUserId: ownerId })
+    const ownerProviderId = ownerProvider.body.id as number
+
+    const memberProvider = await rpc(
+      'modelProvider/create',
+      {
+        name: 'Member model',
+        apiKey: 'member-key',
+        anthropicUrl: 'https://member-model.test',
+        models: [{ id: 'member-model' }],
+      },
+      memberToken,
+    )
+    expect(memberProvider.response.status).toBe(200)
+    expect(memberProvider.body).toMatchObject({ ownerUserId: memberId })
+    const memberProviderId = memberProvider.body.id as number
+
+    const memberList = await rpc('modelProvider/list', {}, memberToken)
+    expect(
+      (memberList.body.items as Array<{ ownerUserId: number }>).map((p) => p.ownerUserId),
+    ).toEqual([memberId])
+    const ownerList = await rpc('modelProvider/list', {}, ownerToken)
+    expect(
+      (ownerList.body.items as Array<{ id: number }>).map((p) => p.id).sort((a, b) => a - b),
+    ).toEqual([ownerProviderId, memberProviderId].sort((a, b) => a - b))
+
+    expect(
+      (await rpc('modelProvider/get', { id: ownerProviderId }, memberToken)).response.status,
+    ).toBe(403)
+    expect((await rpc('modelProvider/get', { id: ownerProviderId }, memberToken)).body.code).toBe(
+      'PermissionDenied',
+    )
+    expect(
+      (await rpc('modelProvider/update', { id: ownerProviderId, name: 'hijack' }, memberToken))
+        .response.status,
+    ).toBe(403)
+    expect(
+      (await rpc('modelProvider/delete', { id: ownerProviderId }, memberToken)).response.status,
+    ).toBe(403)
+    expect(
+      (await rpc('modelProvider/get', { id: memberProviderId }, ownerToken)).response.status,
+    ).toBe(200)
+
+    expect(
+      (
+        await rpc(
+          'modelProvider/create',
+          {
+            name: 'Shared name',
+            apiKey: 'a',
+            anthropicUrl: 'https://a.test',
+            models: [{ id: 'a' }],
+          },
+          ownerToken,
+        )
+      ).response.status,
+    ).toBe(200)
+    expect(
+      (
+        await rpc(
+          'modelProvider/create',
+          {
+            name: 'Shared name',
+            apiKey: 'b',
+            anthropicUrl: 'https://b.test',
+            models: [{ id: 'b' }],
+          },
+          memberToken,
+        )
+      ).response.status,
+    ).toBe(200)
+    expect(
+      (
+        await rpc(
+          'modelProvider/create',
+          {
+            name: 'shared name',
+            apiKey: 'c',
+            anthropicUrl: 'https://c.test',
+            models: [{ id: 'c' }],
+          },
+          memberToken,
+        )
+      ).response.status,
+    ).toBe(409)
+
+    const memberComputer = await rpc('computer/create', { name: 'Member computer' }, memberToken)
+    const memberComputerId = memberComputer.body.computerId as number
+    expect(
+      (
+        await rpc(
+          'agent/create',
+          {
+            name: 'Own model agent',
+            computerId: memberComputerId,
+            runtimeType: 'claude',
+            providerId: memberProviderId,
+            modelId: 'member-model',
+            modelApi: 'anthropic.messages',
+          },
+          memberToken,
+        )
+      ).response.status,
+    ).toBe(200)
+    const foreignSelection = await rpc(
+      'agent/create',
+      {
+        name: 'Foreign model agent',
+        computerId: memberComputerId,
+        runtimeType: 'claude',
+        providerId: ownerProviderId,
+        modelId: 'owner-model',
+        modelApi: 'anthropic.messages',
+      },
+      memberToken,
+    )
+    expect(foreignSelection.response.status).toBe(400)
+    expect(foreignSelection.body.code).toBe('InvalidParams')
+  })
+
   it('applies role changes on the next request and protects the last active superadmin', async () => {
     const promote = await rpc(
       'user/setSuperAdmin',

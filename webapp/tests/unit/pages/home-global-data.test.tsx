@@ -207,7 +207,7 @@ describe('Home pages consume App-owned global data', () => {
       '个人设置',
       '智能体',
       '电脑',
-      '模型',
+      '我的模型',
       '代码库',
       '凭证',
       '记忆池',
@@ -249,7 +249,7 @@ describe('Home pages consume App-owned global data', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByRole('button', { name: '模型' })).toHaveTextContent('2')
+    expect(screen.getByRole('button', { name: '我的模型' })).toHaveTextContent('2')
   })
 
   it('does not reload Tasks when TaskList mounts', async () => {

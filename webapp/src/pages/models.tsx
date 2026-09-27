@@ -8,6 +8,7 @@
 import { Brain, ChevronRight, CloudOff, Plus } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
@@ -20,6 +21,7 @@ export function Models() {
   const navigate = useNavigate()
   const [connected, setConnected] = useState(false)
   const { providers, loading, error, fetchProviders } = useProviderStore()
+  const myUserId = useOptionalAppRuntime()?.user?.id
 
   useEffect(() => {
     const unsub = onStatus((status: ConnectionStatus) => {
@@ -32,7 +34,7 @@ export function Models() {
   if (!connected) {
     return (
       <PageLayout>
-        <PageHeader title="模型" backButton />
+        <PageHeader title="我的模型" backButton />
         <div className="flex flex-col items-center justify-center flex-1 text-muted-foreground gap-4 px-6">
           <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center">
             <CloudOff size={32} className="opacity-40" />
@@ -56,7 +58,7 @@ export function Models() {
   return (
     <PageLayout>
       <PageHeader
-        title="模型"
+        title="我的模型"
         backButton
         rightAction={
           <Button
@@ -103,7 +105,7 @@ export function Models() {
             <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center">
               <Brain size={32} className="opacity-40" />
             </div>
-            <p className="text-sm">暂无模型配置</p>
+            <p className="text-sm">还没有自己的模型，Agent 会用内置模型</p>
             <Button variant="ghost" size="sm" onClick={() => navigate('/models/create')}>
               创建模型配置
             </Button>
@@ -131,6 +133,11 @@ export function Models() {
                       {provider.order != null && (
                         <span className="ml-1.5 text-[11px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded align-middle">
                           顺序 {provider.order}
+                        </span>
+                      )}
+                      {provider.ownerUserId != null && provider.ownerUserId !== myUserId && (
+                        <span className="ml-1.5 text-[11px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded align-middle">
+                          {provider.ownerName ?? '其他用户'}
                         </span>
                       )}
                     </div>

@@ -122,6 +122,8 @@ describe('legacy center API behavior', () => {
         {
           id: 1,
           name: 'Fixture provider provider',
+          ownerUserId: expect.any(Number),
+          ownerName: expect.any(String),
           modelApis: ['openai.chat', 'openai.responses'],
           localGatewayEnabled: false,
           models: [{ id: 'model-a[1m]' }],
