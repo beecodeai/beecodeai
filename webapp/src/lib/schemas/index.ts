@@ -263,6 +263,7 @@ export type {
   RepoOwner,
   RepoResponse,
   RepoUserStatus,
+  RepoVisibility,
   UpdateRepoParams,
 } from './repos-api'
 export type {

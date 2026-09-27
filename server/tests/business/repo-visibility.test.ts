@@ -24,6 +24,7 @@ let base = ''
 let A = { id: 0, token: '' }
 let B = { id: 0, token: '' }
 let C = { id: 0, token: '' }
+let S = { id: 0, token: '' }
 let searched: Parameters<SearchSystem['search']>[0] | undefined
 
 const search: SearchSystem = {
@@ -68,7 +69,7 @@ beforeEach(async () => {
   A = await seedUser('owner-a')
   B = await seedUser('member-b')
   C = await seedUser('stranger-c')
-  await seedUser('superadmin-s', true)
+  S = await seedUser('superadmin-s', true)
   await db.orm.insert(repos).values([
     {
       id: 1,
@@ -242,5 +243,87 @@ describe('repo per-user pinning (S2b)', () => {
     expect((await rpc('repo/setPinned', { id: 999, pinned: true }, A.token)).response.status).toBe(
       404,
     )
+  })
+})
+
+describe('repo visibility write (S2g)', () => {
+  it('超管切换 internal 库：repo/task 入口即时生效', async () => {
+    const toPrivate = await rpc('repo/setVisibility', { id: 2, visibility: 'private' }, S.token)
+    expect(toPrivate.response.status).toBe(200)
+    expect(toPrivate.body.visibility).toBe('private')
+    expect(toPrivate.body.canGovern).toBe(true)
+
+    expect((await rpc('repo/get', { id: 2 }, C.token)).response.status).toBe(403)
+    const cRepos = ((await rpc('repo/list', {}, C.token)).body.items as Array<{ id: number }>).map(
+      (row) => row.id,
+    )
+    expect(cRepos).not.toContain(2)
+    expect((await rpc('task/get', { id: 2 }, C.token)).response.status).toBe(403)
+    const cTasks = (
+      (await rpc('task/list', { limit: 50 }, C.token)).body.items as Array<{ id: number }>
+    ).map((row) => row.id)
+    expect(cTasks).not.toContain(2)
+
+    const back = await rpc('repo/setVisibility', { id: 2, visibility: 'internal' }, S.token)
+    expect(back.response.status).toBe(200)
+    expect(back.body.visibility).toBe('internal')
+    expect((await rpc('repo/get', { id: 2 }, C.token)).response.status).toBe(200)
+  })
+
+  it('非超管 owner 可切自己的库；成员/陌生人 403；不存在 404', async () => {
+    const created = await rpc('repo/create', { name: 'vis-owner-repo', repoType: 'empty' }, A.token)
+    expect(created.response.status).toBe(200)
+    const rid = created.body.id as number
+
+    const toPrivate = await rpc('repo/setVisibility', { id: rid, visibility: 'private' }, A.token)
+    expect(toPrivate.response.status).toBe(200)
+    expect(toPrivate.body.visibility).toBe('private')
+    expect(toPrivate.body.canGovern).toBe(true)
+
+    // B 是 repo1 的成员、C 是陌生人，都不是本库 owner
+    expect(
+      (await rpc('repo/setVisibility', { id: rid, visibility: 'internal' }, B.token)).response
+        .status,
+    ).toBe(403)
+    expect(
+      (await rpc('repo/setVisibility', { id: rid, visibility: 'internal' }, C.token)).response
+        .status,
+    ).toBe(403)
+    expect(
+      (await rpc('repo/setVisibility', { id: 999, visibility: 'private' }, A.token)).response
+        .status,
+    ).toBe(404)
+
+    const back = await rpc('repo/setVisibility', { id: rid, visibility: 'internal' }, A.token)
+    expect(back.response.status).toBe(200)
+  })
+
+  it('同值幂等 200；canGovern 在 create/update/get/list 一致', async () => {
+    const created = await rpc('repo/create', { name: 'vis-can-govern', repoType: 'empty' }, A.token)
+    expect(created.body.canGovern).toBe(true)
+    const rid = created.body.id as number
+
+    const updated = await rpc('repo/update', { id: rid, description: 'x' }, A.token)
+    expect(updated.body.canGovern).toBe(true)
+
+    expect(
+      (await rpc('repo/setVisibility', { id: rid, visibility: 'internal' }, A.token)).response
+        .status,
+    ).toBe(200)
+    const again = await rpc('repo/setVisibility', { id: rid, visibility: 'internal' }, A.token)
+    expect(again.response.status).toBe(200)
+    expect(again.body.visibility).toBe('internal')
+
+    expect((await rpc('repo/get', { id: rid }, A.token)).body.canGovern).toBe(true)
+    expect((await rpc('repo/get', { id: 2 }, A.token)).body.canGovern).toBe(false)
+    expect((await rpc('repo/get', { id: 2 }, C.token)).body.canGovern).toBe(false)
+    expect((await rpc('repo/get', { id: 1 }, S.token)).body.canGovern).toBe(true)
+
+    const list = (await rpc('repo/list', {}, A.token)).body.items as Array<{
+      id: number
+      canGovern: boolean
+    }>
+    expect(list.find((row) => row.id === rid)?.canGovern).toBe(true)
+    expect(list.find((row) => row.id === 2)?.canGovern).toBe(false)
   })
 })
