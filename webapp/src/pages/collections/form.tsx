@@ -2,7 +2,7 @@
  * CollectionForm — 清单创建/编辑共用页面
  *
  * 路由 /collections/create 与 /collections/:id 渲染同一个组件：
- * 无 id = 创建；有 id = 编辑。默认清单（id=1）只读。
+ * 无 id = 创建；有 id = 编辑。虚拟清单纯前端，详情路由已重定向回列表。
  */
 import { Loader2, Save, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
@@ -126,7 +126,9 @@ export function CollectionForm() {
 
   async function handleDelete() {
     if (isDefault || !collection) return
-    const confirmed = window.confirm(`确定删除清单 "${collection.name}" 吗？此操作不可撤销。`)
+    const confirmed = window.confirm(
+      `确定删除清单 "${collection.name}" 吗？不会删除代码库或任务，此操作不可撤销。`,
+    )
     if (!confirmed) return
     setDeleting(true)
     setError('')
