@@ -483,7 +483,7 @@ const modelPerformanceSummary: RpcHandler = async (ctx, raw) => {
   const { computerId, ...params } = p
   return call(
     ctx,
-    await computerTarget(ctx, computerId),
+    await controlComputerTarget(ctx, computerId),
     'runtime/modelPerformanceSummary',
     params,
     performanceSummaryResponse,
@@ -494,7 +494,7 @@ const modelPerformanceList: RpcHandler = async (ctx, raw) => {
   const { computerId, ...params } = p
   return call(
     ctx,
-    await computerTarget(ctx, computerId),
+    await controlComputerTarget(ctx, computerId),
     'runtime/modelPerformanceList',
     params,
     performanceListResponse,

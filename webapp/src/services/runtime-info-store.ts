@@ -62,10 +62,12 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
         }))
       } catch (error) {
         if (requestGeneration !== connectionGeneration) return
-        // 离线是预期业务状态，不作为异常噪音上报；其余错误可能含英文/内部术语，
+        // 离线是预期业务状态；PermissionDenied（非 owner 访问设备内省读）也是预期，
+        // 都不作为异常噪音上报，也不给用户可见错误；其余错误可能含英文/内部术语，
         // 不上界面，以 Error 实体作为首参记录，让全局诊断拦截器完整保留 message 与调用栈
         const offline = isSdkError(error) && error.code === 'ComputerOffline'
-        if (!offline) console.error(error)
+        const denied = isSdkError(error) && error.code === 'PermissionDenied'
+        if (!offline && !denied) console.error(error)
         set((state) => {
           const itemsByComputerId = { ...state.itemsByComputerId }
           delete itemsByComputerId[computerId]
@@ -74,7 +76,11 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
             loadingByComputerId: { ...state.loadingByComputerId, [computerId]: false },
             errorByComputerId: {
               ...state.errorByComputerId,
-              [computerId]: offline ? '电脑离线，暂时无法查看编程工具' : '暂时无法获取编程工具信息',
+              [computerId]: offline
+                ? '电脑离线，暂时无法查看编程工具'
+                : denied
+                  ? null
+                  : '暂时无法获取编程工具信息',
             },
           }
         })
