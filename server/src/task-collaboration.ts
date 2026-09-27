@@ -1,4 +1,6 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { taskRow } from './business-shared.js'
+import type { ServerOrm } from './db/database.js'
 import { agents, computers, repos, taskUserStates, users } from './db/schema.js'
 import { RpcError } from './rpc.js'
 import type { TaskTransaction } from './task-events.js'
@@ -77,6 +79,62 @@ export async function upsertTaskUserState(
       target: [taskUserStates.userId, taskUserStates.taskId],
       set: { ...patch, updatedAt: now },
     })
+}
+
+export type TaskUserStateRow = {
+  lastReadEventId: number
+  pinnedAt: number | null
+  watching: boolean
+  lastMentionEventId: number | null
+}
+
+export function userStateFields(state: TaskUserStateRow | undefined) {
+  const lastReadEventId = state?.lastReadEventId ?? 0
+  const lastMentionEventId = state?.lastMentionEventId ?? null
+  return {
+    lastReadEventId,
+    pinnedAt: state?.pinnedAt ?? null,
+    watching: state?.watching ?? false,
+    lastMentionEventId,
+    mentioned: lastMentionEventId !== null && lastReadEventId < lastMentionEventId,
+  }
+}
+
+/** 读取某用户对该任务的 per-user 状态；无记录返回 undefined。 */
+export async function loadTaskUserState(
+  db: ServerOrm,
+  userId: number,
+  taskId: number,
+): Promise<TaskUserStateRow | undefined> {
+  const [state] = await db
+    .select({
+      lastReadEventId: taskUserStates.lastReadEventId,
+      pinnedAt: taskUserStates.pinnedAt,
+      watching: taskUserStates.watching,
+      lastMentionEventId: taskUserStates.lastMentionEventId,
+    })
+    .from(taskUserStates)
+    .where(and(eq(taskUserStates.userId, userId), eq(taskUserStates.taskId, taskId)))
+    .limit(1)
+  return state
+}
+
+/**
+ * 任务详情读快照：tasks 行 + 当前用户 per-user 状态。
+ *
+ * 所有「返回 task 且客户端会按完整 TaskResponse 合并」的 RPC 都必须走这里，
+ * 否则客户端会把缺失的 watching/pinnedAt 兜成默认值、覆盖本地缓存。
+ *
+ * 必须在事务提交后调用：读的是连接池的连接，读不到本事务尚未提交的
+ * pinnedAt=null / status='closed' 等新值。
+ */
+export async function taskUserSnapshot(
+  db: ServerOrm,
+  userId: number | null,
+  task: { id: number } & Record<string, unknown>,
+) {
+  const state = userId === null ? undefined : await loadTaskUserState(db, userId, task.id)
+  return { ...taskRow(task), ...userStateFields(state) }
 }
 
 /** @ 水位只增不减：取 old 与 eventId 的较大者。 */

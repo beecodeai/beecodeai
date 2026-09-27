@@ -18,7 +18,7 @@ import { isParentExecutorOf, resolveRequestAuthor } from './request-author-conte
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
-import { assertAllowedTaskAgentIds } from './task-collaboration.js'
+import { assertAllowedTaskAgentIds, taskUserSnapshot } from './task-collaboration.js'
 import {
   type Author,
   type LockedTask,
@@ -273,12 +273,12 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
     },
   )
   ctx.deps.coordinator.wakeTask(input.id)
-  return updated
+  return taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, updated)
 }
 
 const taskAuto: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive(), enabled: z.boolean() }), raw)
-  return ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
+  const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
     await requiredTask(tx, input.id)
     const at = Date.now()
     const [task] = await tx
@@ -294,6 +294,7 @@ const taskAuto: RpcHandler = async (ctx, raw) => {
     recordTaskChange(changes, 'updated', task)
     return task
   })
+  return taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task)
 }
 
 const taskLifecycle =
@@ -354,7 +355,7 @@ const taskLifecycle =
     if (temporaryCredentialDeletionFailed)
       throw new RpcError('InternalError', 'Temporary credential content deletion failed')
     ctx.deps.coordinator.enqueueTask(input.id)
-    return task
+    return taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task)
   }
 
 export async function linkTasks(
@@ -415,7 +416,7 @@ const taskTrigger: RpcHandler = async (ctx, raw) => {
     },
   )
   if (result.triggeredId !== null) ctx.deps.coordinator.enqueueTask(result.triggeredId)
-  return result.task
+  return taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, result.task)
 }
 
 export function registerWorkflowRoutes(register: Register) {

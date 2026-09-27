@@ -2,14 +2,7 @@ import { and, count, desc, eq, exists, gt, inArray, lt, lte, ne, or, sql } from 
 import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
 import { parseAttachmentRef } from './attachment-ref.js'
-import {
-  IdSchema,
-  objectNotFound,
-  parse,
-  type Register,
-  taskListRow,
-  taskRow,
-} from './business-shared.js'
+import { IdSchema, objectNotFound, parse, type Register, taskListRow } from './business-shared.js'
 import { recordTaskChange } from './committed-changes.js'
 import {
   attachments,
@@ -36,48 +29,14 @@ import { enqueueSearchRefresh } from './search/search-outbox.js'
 import {
   activeUserIdsInOrder,
   assertAllowedTaskAgentIds,
+  type TaskUserStateRow,
+  taskUserSnapshot,
   upsertTaskUserState,
+  userStateFields,
 } from './task-collaboration.js'
 import { lockTaskRows, recordTaskEvent, type TaskTransaction, taskEventRow } from './task-events.js'
 
 type ServerDb = Parameters<RpcHandler>[0]['deps']['db']['orm']
-
-type TaskUserStateRow = {
-  lastReadEventId: number
-  pinnedAt: number | null
-  watching: boolean
-  lastMentionEventId: number | null
-}
-
-function userStateFields(state: TaskUserStateRow | undefined) {
-  const lastReadEventId = state?.lastReadEventId ?? 0
-  const lastMentionEventId = state?.lastMentionEventId ?? null
-  return {
-    lastReadEventId,
-    pinnedAt: state?.pinnedAt ?? null,
-    watching: state?.watching ?? false,
-    lastMentionEventId,
-    mentioned: lastMentionEventId !== null && lastReadEventId < lastMentionEventId,
-  }
-}
-
-async function loadTaskUserState(
-  db: ServerDb,
-  userId: number,
-  taskId: number,
-): Promise<TaskUserStateRow | undefined> {
-  const [state] = await db
-    .select({
-      lastReadEventId: taskUserStates.lastReadEventId,
-      pinnedAt: taskUserStates.pinnedAt,
-      watching: taskUserStates.watching,
-      lastMentionEventId: taskUserStates.lastMentionEventId,
-    })
-    .from(taskUserStates)
-    .where(and(eq(taskUserStates.userId, userId), eq(taskUserStates.taskId, taskId)))
-    .limit(1)
-  return state
-}
 
 async function loadTaskUserStates(
   db: ServerDb,
@@ -260,7 +219,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     return (await lockTaskRows(tx, [created.id]))[0] ?? created
   })
   ctx.deps.coordinator.wakeTask(task.id)
-  return taskRow(task)
+  return taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task)
 }
 
 const taskMarkReadThrough: RpcHandler = async (ctx, raw) => {
@@ -309,10 +268,8 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
           .from(tasks)
           .where(eq(tasks.id, task.parentTaskId))
           .limit(1)
-  const result = { ...taskRow(task), parentTitle: parent?.title ?? null }
-  if (!ctx.humanPrincipal) return { ...result, ...userStateFields(undefined) }
-  const state = await loadTaskUserState(ctx.deps.db.orm, ctx.humanPrincipal.userId, input.id)
-  return { ...result, ...userStateFields(state) }
+  const snapshot = await taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task)
+  return { ...snapshot, parentTitle: parent?.title ?? null }
 }
 
 const taskList: RpcHandler = async (ctx, raw) => {
@@ -522,8 +479,7 @@ const taskPinned: RpcHandler = async (ctx, raw) => {
     }
     return current
   })
-  const state = await loadTaskUserState(ctx.deps.db.orm, userId, input.id)
-  return { ...taskRow(task), ...userStateFields(state) }
+  return taskUserSnapshot(ctx.deps.db.orm, userId, task)
 }
 
 const taskWatching: RpcHandler = async (ctx, raw) => {
@@ -535,8 +491,7 @@ const taskWatching: RpcHandler = async (ctx, raw) => {
     await upsertTaskUserState(tx, userId, input.id, { watching: input.watching })
     return current
   })
-  const state = await loadTaskUserState(ctx.deps.db.orm, userId, input.id)
-  return { ...taskRow(task), ...userStateFields(state) }
+  return taskUserSnapshot(ctx.deps.db.orm, userId, task)
 }
 
 const taskSetOwner: RpcHandler = async (ctx, raw) => {
@@ -568,8 +523,7 @@ const taskSetOwner: RpcHandler = async (ctx, raw) => {
     return updated
   })
   const actor = await resolveRepoReadActor(ctx)
-  const state = actor ? await loadTaskUserState(ctx.deps.db.orm, actor.userId, input.id) : undefined
-  return { ...taskRow(task), ...userStateFields(state) }
+  return taskUserSnapshot(ctx.deps.db.orm, actor?.userId ?? null, task)
 }
 
 export function registerTaskRoutes(register: Register) {

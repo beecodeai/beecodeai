@@ -297,6 +297,97 @@ describe('task collaboration (S1)', () => {
     expect(closedB.body.watching).toBe(true)
   })
 
+  it('task/close returns the caller per-user snapshot (watching kept, pinned cleared)', async () => {
+    const repoId = await createRepoAs(userA.token, 'close-snapshot')
+    const task = await createTaskAs(userA.token, repoId, 'Close Snapshot')
+    await rpcAs(userB.token, 'task/setWatching', { id: task.id, watching: true })
+    const pinned = await rpcAs(userB.token, 'task/setPinned', { id: task.id, pinned: true })
+    expect(pinned.body.pinnedAt).not.toBeNull()
+
+    const closed = await rpcAs(userB.token, 'task/close', { id: task.id })
+    expect(closed.body).toMatchObject({ status: 'closed', watching: true, pinnedAt: null })
+
+    // 服务端读接口与关闭响应一致
+    const view = await rpcAs(userB.token, 'task/get', { id: task.id })
+    expect(view.body).toMatchObject({ watching: true, pinnedAt: null })
+  })
+
+  it('task/reopen returns the caller per-user snapshot', async () => {
+    const repoId = await createRepoAs(userA.token, 'reopen-snapshot')
+    const task = await createTaskAs(userA.token, repoId, 'Reopen Snapshot')
+    await rpcAs(userB.token, 'task/setWatching', { id: task.id, watching: true })
+    await rpcAs(userB.token, 'task/close', { id: task.id })
+
+    const reopened = await rpcAs(userB.token, 'task/reopen', { id: task.id })
+    expect(reopened.body).toMatchObject({ status: 'open', watching: true, pinnedAt: null })
+  })
+
+  it('task/create response carries the creator per-user snapshot', async () => {
+    const repoId = await createRepoAs(userA.token, 'create-snapshot')
+    const created = await rpcAs(userA.token, 'task/create', { repoId, title: 'Create Snapshot' })
+    expect(created.body).toMatchObject({ watching: true, pinnedAt: null })
+  })
+
+  it('task/update and task/setAutoFollowUp keep watching in their responses', async () => {
+    const repoId = await createRepoAs(userA.token, 'write-snapshot')
+    const task = await createTaskAs(userA.token, repoId, 'Write Snapshot')
+    await rpcAs(userB.token, 'task/setWatching', { id: task.id, watching: true })
+
+    const updated = await rpcAs(userB.token, 'task/update', { id: task.id, title: 'Renamed' })
+    expect(updated.body).toMatchObject({ title: 'Renamed', watching: true })
+
+    const auto = await rpcAs(userB.token, 'task/setAutoFollowUp', { id: task.id, enabled: true })
+    expect(auto.body).toMatchObject({ autoFollowUpEnabled: true, watching: true })
+  })
+
+  it('task/trigger and task/changeRepo keep watching in their responses', async () => {
+    const repoId = await createRepoAs(userA.token, 'trigger-snapshot')
+    const targetRepoId = await createRepoAs(userA.token, 'change-target')
+
+    const recurring = await rpcAs(userA.token, 'task/create', {
+      repoId,
+      title: 'Recurring Snapshot',
+      isRecurring: true,
+      recurringAgentIds: [1],
+    })
+    await rpcAs(userB.token, 'task/setWatching', { id: recurring.body.id, watching: true })
+    const triggered = await rpcAs(userB.token, 'task/trigger', { id: recurring.body.id })
+    expect(triggered.body).toMatchObject({ watching: true })
+
+    const plain = await createTaskAs(userB.token, repoId, 'Change Repo Snapshot')
+    // 同库 early return 也要拼 per-user 快照
+    const same = await rpcAs(userB.token, 'task/changeRepo', { id: plain.id, repoId })
+    expect(same.body).toMatchObject({ resetRequired: false, task: { watching: true } })
+
+    const moved = await rpcAs(userB.token, 'task/changeRepo', {
+      id: plain.id,
+      repoId: targetRepoId,
+    })
+    expect(moved.body).toMatchObject({
+      resetRequired: false,
+      task: { repoId: targetRepoId, watching: true },
+    })
+  })
+
+  it('task/close as an Agent principal returns per-user defaults', async () => {
+    const repoId = await createRepoAs(userA.token, 'agent-close')
+    const task = await createTaskAs(userA.token, repoId, 'Agent Close')
+    await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    const session = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=1 AND "desiredState"=$2',
+      [task.id, 'active'],
+    )
+    if (!session) throw new Error('expected an active session for agent 1')
+
+    const closed = await agentRpc(computerTokenA, session.id, 'task/close', { id: task.id })
+    expect(closed.response.status).toBe(200)
+    expect(closed.body).toMatchObject({ status: 'closed', watching: false, pinnedAt: null })
+  })
+
   it('mine is the union of created, owned and watching', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-mine')
     const created = await createTaskAs(userA.token, repoId, 'Created by A')
