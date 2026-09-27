@@ -59,7 +59,7 @@ try {
   $actual = (Get-FileHash -Algorithm SHA256 -Path $setup).Hash.ToLowerInvariant()
   if ($actual -ne $target.sha256) { Fail ($target.file + ' sha256 校验失败') }
 
-  # 新安装需要管理员权限（现场/SSH 部署动作）。
+  # 新安装以当前用户权限运行（安装器 RequestExecutionLevel user，零提权、不弹 UAC）。
   $process = Start-Process -FilePath $setup -ArgumentList @('/S', '--config', $Config) -Wait -PassThru
   if ($process.ExitCode -ne 0) { Fail ('BeeCodeAI-Setup.exe 退出码 ' + $process.ExitCode) }
 } finally {

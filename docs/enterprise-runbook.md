@@ -192,7 +192,7 @@ webapp → 电脑列表 → 新建 → 详情页安装面板给出一行命令�
     curl -fsSL '<serverUrl>/install.sh' -o /tmp/bcai-install.sh
     bash /tmp/bcai-install.sh --config '<配置码>'
 
-Windows 用户主路径：详情页下载 `BeeCodeAI-Setup.exe`，双击安装，打开 BeeCodeAI 粘贴配置码。
+Windows 用户主路径：详情页下载 `BeeCodeAI-Setup.exe`，双击安装，打开 BeeCodeAI 粘贴配置码。Windows 安装不需要管理员（安装器 `RequestExecutionLevel user`）、不触发 UAC；开机自启 Scheduled Task 归当前用户所有。
 Windows 自动化（PowerShell，保留）：
 
     iwr '<serverUrl>/install.ps1' -OutFile $env:TEMP\bcai-install.ps1 -UseBasicParsing; if ($?) { powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\bcai-install.ps1 -Config '<配置码>' }
@@ -317,7 +317,9 @@ Scheduled Task：名称 BeeCodeAI Daemon <代号>；动作 beecodeai-desktop.exe
 
 - 成功：下载 beecodeai-windows-x64.exe 校验 sha256 → 前检查 --version/daemon inspect → 停 Job 进程树并等到全部退出 → 备份 beecodeai.exe.bak → 原子替换 → 按需重注册 Task → 重启 daemon（host 重新拉起自己的子进程，不是 Stop/Start-ScheduledTask）→ 健康门禁（buildId==目标、register 收敛、连续约 30s）→ 删 .bak。
 - 失败/坏包：还原 .bak + 旧 Task XML + 重启，二次 sync 报 failed，界面保留到用户重试。
-- 升级全程不替换 beecodeai-desktop.exe、不跑 Setup、不需要管理员、不弹 UAC（首次安装的 Setup 才需要管理员）。
+- 升级全程不替换 beecodeai-desktop.exe、不跑 Setup、不需要管理员、不弹 UAC（安装用的 Setup 同样在当前用户态运行，不需要管理员）。
+- 开机自启任务归当前用户所有：任务被删或定义漂移时，会在下次升级自动重新注册修复。若删任务后又重启、没有进程触发升级，则用界面「保存并重启」或 `daemon install` 修复。
+- 存量机器（任务仍是旧版提权 Setup 创建、归管理员）按 §3.1 一次性迁移：管理员删旧任务 → 新版零提权 Setup → 确认新任务归当前用户。
 
 ### 3.7 存量机器：旧的全局 CLI symlink 处理
 

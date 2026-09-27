@@ -135,6 +135,11 @@ test('every installer MessageBox has a silent default so /S never blocks', () =>
   }
 })
 
+test('installer declares non-elevated (user) execution level', () => {
+  assert.match(installer, /RequestExecutionLevel user/)
+  assert.doesNotMatch(installer, /RequestExecutionLevel admin/)
+})
+
 test('installer carries the deployment code through identity, paths and uninstall', () => {
   assert.match(installer, /!ifndef DEPLOYMENT/)
   assert.match(installer, /Name "BeeCodeAI \$\{DEPLOYMENT\}"/)

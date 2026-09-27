@@ -25,8 +25,9 @@ Name "BeeCodeAI ${DEPLOYMENT}"
 OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\BeeCodeAI-${DEPLOYMENT}"
 ; Daemon 只监听 loopback 并经反向隧道出站，安装器不需要任何入站防火墙规则；
-; 这里仍以管理员运行只为注册 Scheduled Task 等安装动作。
-RequestExecutionLevel admin
+; 全部安装动作（程序文件、HKCU Run/ARP、快捷方式、用户上下文注册 Scheduled Task）
+; 都在当前用户态完成，不需要管理员；显式声明 user，确保不触发 UAC。
+RequestExecutionLevel user
 Unicode True
 Var installFailure
 Var snapshotReady
