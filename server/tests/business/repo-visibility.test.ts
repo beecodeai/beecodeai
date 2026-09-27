@@ -270,17 +270,25 @@ describe('repo visibility write (S2g)', () => {
     expect((await rpc('repo/get', { id: 2 }, C.token)).response.status).toBe(200)
   })
 
-  it('非超管 owner 可切自己的库；成员/陌生人 403；不存在 404', async () => {
+  it('非超管 owner 可切自己的库；同库成员/陌生人 403；不存在 404', async () => {
     const created = await rpc('repo/create', { name: 'vis-owner-repo', repoType: 'empty' }, A.token)
     expect(created.response.status).toBe(200)
     const rid = created.body.id as number
+    // 把 B 加为 rid 的成员：B 可读/可管理该库，但不是负责人
+    expect(
+      (await rpc('repo/addMember', { repoId: rid, userId: B.id }, A.token)).response.status,
+    ).toBe(200)
 
     const toPrivate = await rpc('repo/setVisibility', { id: rid, visibility: 'private' }, A.token)
     expect(toPrivate.response.status).toBe(200)
     expect(toPrivate.body.visibility).toBe('private')
     expect(toPrivate.body.canGovern).toBe(true)
 
-    // B 是 repo1 的成员、C 是陌生人，都不是本库 owner
+    // 同库成员 B：canManage=true、canGovern=false；改可见性仍 403（变异 requireGovernRepo->requireManageRepo 必须转红）
+    const bDetail = await rpc('repo/get', { id: rid }, B.token)
+    expect(bDetail.response.status).toBe(200)
+    expect(bDetail.body.canManage).toBe(true)
+    expect(bDetail.body.canGovern).toBe(false)
     expect(
       (await rpc('repo/setVisibility', { id: rid, visibility: 'internal' }, B.token)).response
         .status,
