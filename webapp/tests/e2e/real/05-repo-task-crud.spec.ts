@@ -147,7 +147,9 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   await page.goto('/home/tasks/create')
   const taskRepoPill = page.getByRole('button', { name: taskRepoName, exact: true })
   if ((await taskRepoPill.count()) === 0) {
-    await page.getByRole('button', { name: '选择代码库' }).click()
+    // 虚拟清单只平铺置顶库：目标库不在平铺区。有平铺胶囊时入口是「更多…」，
+    // 没有时是「选择代码库」；两者都打开同一个全量选择弹层。
+    await page.getByRole('button', { name: /^(选择代码库|更多…)$/ }).click()
   }
   await taskRepoPill.click()
   await page.getByPlaceholder('输入任务标题...').fill(taskTitle)
@@ -156,7 +158,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     .fill(`${runPrefix} initial`)
   const taskCreatePageGetPromise = waitForPageRpc('task/get')
   const taskCreateResponse = await expectMutation(page, 'task/create', async () => {
-    await page.getByRole('button', { name: '创建任务', exact: true }).click()
+    await page.locator('form').getByRole('button', { name: '创建任务', exact: true }).click()
   })
   expect(taskCreateResponse.request().postDataJSON()).toEqual({
     repoId: taskRepoId,

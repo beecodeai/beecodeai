@@ -76,7 +76,9 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   await page.goto('/home/tasks/create')
   const repoPill = page.getByRole('button', { name: repoName, exact: true })
   if ((await repoPill.count()) === 0) {
-    await page.getByRole('button', { name: '选择代码库' }).click()
+    // 虚拟清单只平铺置顶库：目标库不在平铺区。有平铺胶囊时入口是「更多…」，
+    // 没有时是「选择代码库」；两者都打开同一个全量选择弹层。
+    await page.getByRole('button', { name: /^(选择代码库|更多…)$/ }).click()
   }
   await repoPill.click()
   await page.getByPlaceholder('输入任务标题...').fill(taskTitle)
@@ -85,7 +87,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
     .fill(`${runPrefix} initial`)
   const taskCreatePageGetPromise = waitForPageRpc('task/get')
   const taskCreateResponse = await expectMutation(page, 'task/create', async () => {
-    await page.getByRole('button', { name: '创建任务', exact: true }).click()
+    await page.locator('form').getByRole('button', { name: '创建任务', exact: true }).click()
   })
   expect(taskCreateResponse.request().postDataJSON()).toEqual({
     repoId,
@@ -193,7 +195,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
 
   await page.goto('/collections/create')
   await page.getByPlaceholder('我的清单').fill(`${runPrefix} collection`)
-  await page.getByText(repoName, { exact: true }).click()
+  await page.getByRole('button', { name: repoName }).click()
   const collectionCreatePageListPromise = waitForPageRpc('collection/list')
   const collectionCreateResponse = await expectMutation(page, 'collection/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
@@ -226,7 +228,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   await expect(page.getByText(`${runPrefix} collection`, { exact: true })).toBeVisible()
 
   await page.getByPlaceholder('清单名称').fill(`${runPrefix} collection updated`)
-  await page.getByText(repoName, { exact: true }).click()
+  await page.getByRole('button', { name: repoName }).click()
   const collectionUpdateResponse = await expectMutation(page, 'collection/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
   })
@@ -252,5 +254,8 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   expect(deletedCollections.body.items).not.toEqual(
     expect.arrayContaining([expect.objectContaining({ id: collectionId })]),
   )
-  await expect(page.getByText('还没有自定义清单，点击右上角创建', { exact: true })).toBeVisible()
+  // 删除已生效：列表里不再有该清单（其余自定义清单是否存在取决于环境）
+  await expect(
+    page.getByRole('button', { name: `打开清单 ${runPrefix} collection updated`, exact: true }),
+  ).toHaveCount(0)
 })
