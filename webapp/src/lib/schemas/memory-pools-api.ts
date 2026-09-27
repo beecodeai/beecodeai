@@ -1,5 +1,6 @@
 export interface MemoryPoolResponse {
   id: number
+  ownerUserId: number
   name: string
   mergedIntoPoolId: number | null
   deletedAt: number | null

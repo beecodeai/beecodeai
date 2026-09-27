@@ -279,6 +279,8 @@ export const memoryPools = pgTable(
   'memoryPools',
   {
     id: id(),
+    // 创建者；memoryPool/create 取当前 human，agent/create 自动建池取目标 Computer owner
+    ownerUserId: integer('ownerUserId').notNull(),
     name: text('name').notNull(),
     mergedIntoPoolId: integer('mergedIntoPoolId'),
     deletedAt: timestamp('deletedAt'),
@@ -291,8 +293,8 @@ export const memoryPools = pgTable(
       'memoryPools_merge_state',
       sql`${table.mergedIntoPoolId} IS NULL OR (${table.deletedAt} IS NOT NULL AND ${table.mergedIntoPoolId} <> ${table.id})`,
     ),
-    uniqueIndex('idx_memoryPools_active_name')
-      .on(sql`lower(${table.name})`)
+    uniqueIndex('idx_memoryPools_owner_name')
+      .on(table.ownerUserId, sql`lower(${table.name})`)
       .where(sql`${table.deletedAt} IS NULL`),
     index('idx_memoryPools_mergedIntoPoolId').on(table.mergedIntoPoolId),
   ],

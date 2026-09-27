@@ -11,15 +11,6 @@ const silentLogger = {
 }
 
 describe('AgentModule', () => {
-  it('maps the copy source to the Server id field', async () => {
-    const post = vi.fn().mockResolvedValue({})
-    const agent = new AgentModule({ post } as never)
-
-    await agent.copy({ sourceAgentId: 7, name: 'Copy', computerId: 3 })
-
-    expect(post).toHaveBeenCalledWith('agent/copy', { id: 7, name: 'Copy', computerId: 3 })
-  })
-
   it('preserves code, message and data of a non-2xx RuntimeUnavailable self-test failure', async () => {
     const body = {
       code: 'RuntimeUnavailable',

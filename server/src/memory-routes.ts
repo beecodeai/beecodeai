@@ -1,8 +1,9 @@
 import { eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, parse, type Register, sql } from './business-shared.js'
-import { memoryPools, repos, tasks } from './db/schema.js'
+import { repos, tasks } from './db/schema.js'
 import { RpcError } from './errors.js'
+import { type MemoryActor, resolveMemoryActor } from './memory-access.js'
 import type { RpcHandler } from './rpc.js'
 import {
   type AgentMemoryActor,
@@ -99,25 +100,6 @@ function reinforce(value: AgentMemoryReinforceRecord) {
     createdAt: value.created_at,
   }
 }
-async function assertPublicMemoryPoolOwner(
-  ctx: Parameters<RpcHandler>[0],
-  input: {
-    authorType: 'human' | 'agent'
-    memoryPoolId?: number | undefined
-  },
-) {
-  if (input.authorType !== 'human' || input.memoryPoolId === undefined) return
-  const [pool] = await sql(ctx)
-    .select({ id: memoryPools.id, deletedAt: memoryPools.deletedAt })
-    .from(memoryPools)
-    .where(eq(memoryPools.id, input.memoryPoolId))
-    .limit(1)
-  if (!pool || pool.deletedAt !== null)
-    throw new RpcError('ObjectNotFound', 'Memory Pool not found', {
-      objectType: 'memoryPool',
-      objectId: input.memoryPoolId,
-    })
-}
 const memoryList: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z
@@ -130,10 +112,11 @@ const memoryList: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
-  await assertPublicMemoryPoolOwner(ctx, p)
+  const access = await resolveMemoryActor(ctx)
   const db = sql(ctx)
   const value = await listAgentMemoryState(db, {
     actor: actor(p),
+    access,
     ...(p.scopes === undefined ? {} : { scopes: p.scopes as MemoryScope[] }),
     ...(p.memoryPoolId === undefined ? {} : { memoryPoolId: p.memoryPoolId }),
     ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
@@ -169,10 +152,11 @@ const memoryAdd: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
-  await assertPublicMemoryPoolOwner(ctx, p)
+  const access = await resolveMemoryActor(ctx)
   return receipt(
     await addAgentMemories(sql(ctx), {
       actor: actor(p),
+      access,
       ...(p.memoryPoolId === undefined ? {} : { memoryPoolId: p.memoryPoolId }),
       ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
       scope: p.scope as MemoryScope,
@@ -183,8 +167,9 @@ const memoryAdd: RpcHandler = async (ctx, raw) => {
 }
 const memoryReinforce: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ ...actorShape, id: memoryId, note: z.string() }).strict(), raw)
+  const access = await resolveMemoryActor(ctx)
   return reinforce(
-    await reinforceAgentMemory(sql(ctx), { actor: actor(p), id: p.id, note: p.note }),
+    await reinforceAgentMemory(sql(ctx), { actor: actor(p), access, id: p.id, note: p.note }),
   )
 }
 const memoryEdit: RpcHandler = async (ctx, raw) => {
@@ -219,9 +204,11 @@ const memoryEdit: RpcHandler = async (ctx, raw) => {
       'InvalidParams',
       'memory edit 需要 ifVersion：先运行 beecodeai memory list 取 version',
     )
+  const access = await resolveMemoryActor(ctx)
   return receipt(
     await editAgentMemory(sql(ctx), {
       actor: actor(p),
+      access,
       id: p.id,
       ifVersion: p.ifVersion,
       ...(p.name === undefined ? {} : { name: p.name }),
@@ -235,12 +222,13 @@ const memoryEdit: RpcHandler = async (ctx, raw) => {
 function batchHandler(
   operation: (
     db: ReturnType<typeof sql>,
-    input: { actor: AgentMemoryActor; ids: number[] },
+    input: { actor: AgentMemoryActor; access: MemoryActor; ids: number[] },
   ) => Promise<AgentMemoryMutationResult>,
 ): RpcHandler {
   return async (ctx, raw) => {
     const p = parse(z.object({ ...actorShape, ids: z.array(memoryId).min(1) }).strict(), raw)
-    return receipt(await operation(sql(ctx), { actor: actor(p), ids: p.ids }))
+    const access = await resolveMemoryActor(ctx)
+    return receipt(await operation(sql(ctx), { actor: actor(p), access, ids: p.ids }))
   }
 }
 export function registerMemoryRoutes(register: Register) {

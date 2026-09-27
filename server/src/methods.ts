@@ -6,7 +6,6 @@ export const SERVER_METHODS = [
   'auth/login',
   'auth/logout',
   'auth/me',
-  'agent/copy',
   'agent/create',
   'agent/delete',
   'agent/get',

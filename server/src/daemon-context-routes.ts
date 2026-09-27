@@ -27,7 +27,10 @@ import {
 } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { listAgentMemoryState, renderEffectiveAgentMemory } from './services/agent-memory.js'
+import {
+  listAgentMemoryStateForSession,
+  renderEffectiveAgentMemory,
+} from './services/agent-memory.js'
 import { taskEventRow } from './task-events.js'
 
 function collectAgentIdsFromChanges(value: unknown, into: Set<number>): void {
@@ -150,7 +153,7 @@ const context: RpcHandler = async (ctx, raw) => {
     if (!repo) throw new RpcError('InternalError', 'Referenced repo is missing')
     return repoRow(repo, [])
   })
-  const state = await listAgentMemoryState(db, {
+  const state = await listAgentMemoryStateForSession(db, {
     actor: {
       author_type: 'agent',
       author_id: Number(authority.agent.id),

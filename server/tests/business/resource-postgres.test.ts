@@ -197,20 +197,23 @@ it('persists and projects Agent Memory through PostgreSQL transactions', async (
     author_id: agent.id as number,
     author_task_id: task!.id,
   }
+  const access = { userId: 1, isSuperAdmin: false }
   const added = await memory.addAgentMemories(database.orm, {
     scope: 'agent',
     actor,
+    access,
     name: 'PostgreSQL 原生资源可持久化记忆',
     contents: ['remember native PostgreSQL'],
   })
   expect(added.affected_memory_ids).toHaveLength(1)
-  const state = await memory.listAgentMemoryState(database.orm, { actor })
+  const state = await memory.listAgentMemoryState(database.orm, { actor, access })
   expect(state.memories).toMatchObject([
     { content: 'remember native PostgreSQL', scope: 'agent', status: 'active' },
   ])
   expect(
     await memory.reinforceAgentMemory(database.orm, {
       actor,
+      access,
       id: added.affected_memory_ids[0]!,
       note: '用于原生 PostgreSQL 验证',
     }),
@@ -223,6 +226,7 @@ it('persists and projects Agent Memory through PostgreSQL transactions', async (
   expect(
     await memory.reinforceAgentMemory(database.orm, {
       actor,
+      access,
       id: added.affected_memory_ids[0]!,
       note: '用于原生 PostgreSQL 验证',
     }),

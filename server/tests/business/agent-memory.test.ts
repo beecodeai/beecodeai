@@ -738,8 +738,9 @@ describe('Server-owned Agent Memory contract', () => {
       await target.one<{ computerId: number }>('SELECT "computerId" FROM "agents" WHERE "id"=1')
     )?.computerId
     const otherPool = await target.one<{ id: number }>(
-      `INSERT INTO "memoryPools" ("name","createdAt","updatedAt")
-       VALUES ('Agent 2',1,1) RETURNING "id"`,
+      `INSERT INTO "memoryPools" ("ownerUserId","name","createdAt","updatedAt")
+       VALUES ((SELECT "ownerUserId" FROM "computers" WHERE "id"=$1),'Agent 2',1,1) RETURNING "id"`,
+      [computerId],
     )
     await target.client.query(
       `INSERT INTO "agents" ("id","name","memoryPoolId","computerId","description","providerId","runtimeType","builtinModel","order","createdAt","updatedAt")

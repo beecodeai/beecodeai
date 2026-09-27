@@ -58,7 +58,6 @@ interface AgentActions {
     runtimeType?: string
     order?: number | null
   }) => Promise<AgentConfig>
-  copyAgent: (sourceAgentId: number, name: string, computerId: number) => Promise<AgentConfig>
   updateAgent: (
     id: number,
     updates: {
@@ -155,14 +154,6 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
       order: data.order,
     })
     const config = fromApi(agent)
-    set((state) => ({ agents: [...state.agents, config] }))
-    return config
-  },
-
-  copyAgent: async (sourceAgentId, name, computerId) => {
-    const client = getClient()
-    if (!client) throw new Error('未连接 Server')
-    const config = fromApi(await client.agent.copy({ sourceAgentId, name, computerId }))
     set((state) => ({ agents: [...state.agents, config] }))
     return config
   },

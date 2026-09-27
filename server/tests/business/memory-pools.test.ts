@@ -109,7 +109,7 @@ async function insertMemory(input: {
 }
 
 describe('Memory Pool lifecycle', () => {
-  it('creates an independent pool by default and reuses a selected pool for create and copy', async () => {
+  it('creates an independent pool by default and reuses a selected pool for create', async () => {
     const first = await createAgent('Pool owner')
     const pool = await rpc('memoryPool/get', {
       ...human,
@@ -123,14 +123,6 @@ describe('Memory Pool lifecycle', () => {
 
     const second = await createAgent('Pool member', first.memoryPoolId)
     expect(second.memoryPoolId).toBe(first.memoryPoolId)
-
-    const copied = await rpc('agent/copy', {
-      id: first.id,
-      name: 'Pool owner copy',
-      computerId,
-    })
-    expect(copied.response.status).toBe(200)
-    expect(copied.body).toMatchObject({ memoryPoolId: first.memoryPoolId })
 
     expect((await rpc('memoryPool/list', human)).body).toMatchObject({
       items: [expect.objectContaining({ id: first.memoryPoolId })],

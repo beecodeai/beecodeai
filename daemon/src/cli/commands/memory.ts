@@ -143,7 +143,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .description('列出 Agent Memory 与当前 Repo Memory，包括 active 和 overflow')
     .option('--scope <scope>', '只查看 Agent Memory 或 Repo Memory')
     .option('--repo <repoId>', '查看指定仓库的 Repo Memory')
-    .option('--pool <poolId>', '查看指定记忆池的 Agent Memory（可指定任意池）')
+    .option('--pool <poolId>', '查看指定记忆池的 Agent Memory（只能是自己拥有的池）')
     .action(
       withErrorHandling(async (opts: { scope?: string; repo?: string; pool?: string }) => {
         const scope = opts.scope === undefined ? undefined : parseScope(opts.scope)
@@ -243,7 +243,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     )
     .option('--scope <scope>', '移动到 Agent Memory 或 Repo Memory', parseScope)
     .option('--repo <repoId>', '移动到指定仓库的 Repo Memory')
-    .option('--pool <poolId>', '移动到指定记忆池的 Agent Memory（可指定任意池）')
+    .option('--pool <poolId>', '移动到指定记忆池的 Agent Memory（只能是自己拥有的池）')
     .action(
       withErrorHandling(
         async (opts: {

@@ -10,6 +10,13 @@ import { type HandlerCtx, RpcError } from './rpc.js'
  */
 export type RepoReadActor = { userId: number; isSuperAdmin: boolean }
 
+/**
+ * 允许在事务内做库读/管理判定的 db 类型：ServerOrm 或事务句柄。
+ * 与 active-agents.ts 的 ServerOrm | TaskTransaction 同构（union 上的 select 可编译）。
+ */
+type TransactionOrm = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
+export type RepoPermissionDb = ServerOrm | TransactionOrm
+
 /** 可见集缓存 TTL（毫秒）：撤权/加权限/新建库最多 1s 生效。 */
 export const REPO_VISIBILITY_TTL_MS = 1000
 /** 可见集缓存 LRU 上限（条）；正确性不依赖上限，只是内存硬边界。 */
@@ -77,7 +84,10 @@ export async function requireRepoReadActor(ctx: HandlerCtx): Promise<RepoReadAct
  * 全量可见集白名单（fail-closed）：查询失败向上抛（不静默当空集）。
  * 不按 deletedAt 过滤——软删 internal 仍全员可见、软删 private 仅 owner/成员可见。
  */
-export async function visibleRepoIds(db: ServerOrm, actor: RepoReadActor): Promise<Set<number>> {
+export async function visibleRepoIds(
+  db: RepoPermissionDb,
+  actor: RepoReadActor,
+): Promise<Set<number>> {
   if (actor.isSuperAdmin) {
     const rows = await db.select({ id: repos.id }).from(repos)
     return new Set(rows.map((row) => Number(row.id)))
@@ -105,7 +115,7 @@ export async function visibleRepoIds(db: ServerOrm, actor: RepoReadActor): Promi
 }
 
 export async function canReadRepo(
-  db: ServerOrm,
+  db: RepoPermissionDb,
   actor: RepoReadActor | null,
   repoId: number,
 ): Promise<boolean> {
@@ -119,7 +129,7 @@ export async function canReadRepo(
  * 「自动带上」开关与共享 self-exit——这些是日常协作，不涉及库的治理。
  */
 export async function canManageRepo(
-  db: ServerOrm,
+  db: RepoPermissionDb,
   actor: RepoReadActor | null,
   repoId: number,
 ): Promise<boolean> {
