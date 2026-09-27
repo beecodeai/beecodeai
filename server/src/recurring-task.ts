@@ -21,7 +21,26 @@ export async function closeTaskAndChainRecurring(
   const [task] = await lockTaskRows(tx, [taskId])
   if (!task) throw new Error('TaskNotFound')
   if (task.status !== 'open') return null
+  // 关闭前捕获需要延续到继任实例的 per-user 状态（置顶/关注），
+  // 因为下面的关闭会清空本实例的 pinnedAt。
+  const carriedStates =
+    task.isRecurring && !permanent
+      ? await tx
+          .select()
+          .from(taskUserStates)
+          .where(
+            and(
+              eq(taskUserStates.taskId, taskId),
+              or(isNotNull(taskUserStates.pinnedAt), eq(taskUserStates.watching, true)),
+            ),
+          )
+      : []
   await recordTaskEvent(tx, { taskId, type: 'task_closed', author, at }, changes)
+  // 任务关闭即取消 per-user 置顶（watching 保留）；重复任务的置顶已在上方捕获。
+  await tx
+    .update(taskUserStates)
+    .set({ pinnedAt: null, updatedAt: at })
+    .where(and(eq(taskUserStates.taskId, taskId), isNotNull(taskUserStates.pinnedAt)))
   if (!task.isRecurring) return null
   if (permanent) {
     const [updated] = await tx
@@ -58,16 +77,7 @@ export async function closeTaskAndChainRecurring(
     })
     .returning()
   if (!next) throw new Error('Recurring task insert returned no row')
-  // 新实例延续 per-user 置顶/关注；读水位重置、@ 水位不延续。
-  const carriedStates = await tx
-    .select()
-    .from(taskUserStates)
-    .where(
-      and(
-        eq(taskUserStates.taskId, taskId),
-        or(isNotNull(taskUserStates.pinnedAt), eq(taskUserStates.watching, true)),
-      ),
-    )
+  // 新实例延续关闭前捕获的 per-user 置顶/关注；读水位重置、@ 水位不延续。
   if (carriedStates.length > 0) {
     await tx.insert(taskUserStates).values(
       carriedStates.map((state) => ({

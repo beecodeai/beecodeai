@@ -95,6 +95,26 @@ describe('task-state-machine: task_triggered 事件', () => {
   })
 })
 
+describe('task-state-machine: task_closed 事件', () => {
+  it('task_closed 应清空本用户置顶状态、保留关注', () => {
+    const task = { ...createInitialTaskConfig(), pinnedAt: 123, watching: true }
+    const result = applyEvent(
+      {
+        id: 200,
+        taskId: 'task-1',
+        authorId: null,
+        authorType: 'system',
+        createdAt: 1700000000000,
+        type: 'task_closed',
+      },
+      task,
+    )
+    expect(result.status).toBe('closed')
+    expect(result.pinnedAt).toBeNull()
+    expect(result.watching).toBe(true)
+  })
+})
+
 describe('task-state-machine: workflow_action 事件', () => {
   it('更新 Workflow 阶段和 done 生命周期状态', () => {
     const task = {

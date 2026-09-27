@@ -281,6 +281,22 @@ describe('task collaboration (S1)', () => {
     expect((await rpcAs(userA.token, 'task/get', { id: task.id })).body.watching).toBe(true)
   })
 
+  it('clears every user pin when the task is closed while keeping watching', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-close-pin')
+    const task = await createTaskAs(userA.token, repoId, 'Close Pin')
+    await rpcAs(userA.token, 'task/setPinned', { id: task.id, pinned: true })
+    await rpcAs(userB.token, 'task/setPinned', { id: task.id, pinned: true })
+    await rpcAs(userB.token, 'task/setWatching', { id: task.id, watching: true })
+
+    await rpcAs(userA.token, 'task/close', { id: task.id })
+
+    const closedA = await rpcAs(userA.token, 'task/get', { id: task.id })
+    const closedB = await rpcAs(userB.token, 'task/get', { id: task.id })
+    expect(closedA.body).toMatchObject({ status: 'closed', pinnedAt: null })
+    expect(closedB.body).toMatchObject({ status: 'closed', pinnedAt: null })
+    expect(closedB.body.watching).toBe(true)
+  })
+
   it('mine is the union of created, owned and watching', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-mine')
     const created = await createTaskAs(userA.token, repoId, 'Created by A')

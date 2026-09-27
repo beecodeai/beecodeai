@@ -327,11 +327,11 @@ describe('central business HTTP API', () => {
     const closed = await rpc('task/close', { id: created.id })
     expect(closed.body).toMatchObject({ status: 'closed' })
 
-    // 关闭不清 per-user 置顶；重新打开后仍在。
+    // 关闭即取消 per-user 置顶；重新打开后不自动恢复。
+    expect((await rpc('task/get', { id: created.id })).body.pinnedAt).toBeNull()
     const reopened = await rpc('task/reopen', { id: created.id })
     expect(reopened.body).toMatchObject({ status: 'open' })
-    const after = await rpc('task/get', { id: created.id })
-    expect(typeof after.body.pinnedAt).toBe('number')
+    expect((await rpc('task/get', { id: created.id })).body.pinnedAt).toBeNull()
   })
 
   it('maps real PostgreSQL constraint and lock failures to stable non-500 RPC errors', async () => {

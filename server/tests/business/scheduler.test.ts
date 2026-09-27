@@ -309,7 +309,13 @@ it('closing a recurring instance atomically creates and links an empty next inst
   expect(
     await target.one('SELECT count(*)::int AS n FROM "sessions" WHERE "taskId"=$1', [nextId]),
   ).toEqual({ n: 0 })
-  // 新实例延续 per-user 置顶/关注；读水位重置、@ 水位不延续。
+  // 关闭实例自身取消置顶、保留关注。
+  expect(
+    await target.one(
+      'SELECT "pinnedAt"::float8 AS "pinnedAt","watching" FROM "taskUserStates" WHERE "taskId"=1',
+    ),
+  ).toEqual({ pinnedAt: null, watching: true })
+  // 新实例延续关闭前的 per-user 置顶/关注；读水位重置、@ 水位不延续。
   expect(
     await target.one(
       'SELECT "pinnedAt"::float8 AS "pinnedAt","watching","lastMentionEventId","lastReadEventId" FROM "taskUserStates" WHERE "taskId"=$1',
@@ -374,7 +380,8 @@ it('loads the compiled production Scheduler under native Node ESM', async () => 
 
 it('permanently closes a recurring Task without chaining another instance', async () => {
   await target.client.query(
-    `INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","isPinned","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (2,1,'Permanent','D','open',true,true,'FREQ=DAILY',900000,1000000,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,1,1)`,
+    `INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","isPinned","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (2,1,'Permanent','D','open',true,true,'FREQ=DAILY',900000,1000000,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,1,1);
+    INSERT INTO "taskUserStates" ("userId","taskId","lastReadEventId","pinnedAt","watching","updatedAt") VALUES (1,2,0,888,true,1)`,
   )
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
   const nextId = await committedChanges.transaction(db.orm, (tx, changes) =>
@@ -394,9 +401,15 @@ it('permanently closes a recurring Task without chaining another instance', asyn
       'SELECT "status","isRecurring","nextRunAt"::float8 AS "nextRunAt" FROM "tasks" WHERE "id"=2',
     ),
   ).toEqual({ status: 'closed', isRecurring: false, nextRunAt: null })
+  // 永久关闭不创建继任，置顶直接取消、关注保留。
+  expect(
+    await target.one(
+      'SELECT "pinnedAt"::float8 AS "pinnedAt","watching" FROM "taskUserStates" WHERE "taskId"=2',
+    ),
+  ).toEqual({ pinnedAt: null, watching: true })
 })
 
-it('closing an ordinary Task leaves per-user pinned state untouched', async () => {
+it('closing an ordinary Task clears per-user pinned state', async () => {
   await target.client.query(
     `INSERT INTO "tasks" ("id","repoId","title","status","isPinned","createdAt","updatedAt") VALUES (3,1,'Pinned','open',true,1,1)`,
   )
@@ -416,5 +429,5 @@ it('closing an ordinary Task leaves per-user pinned state untouched', async () =
     await target.one(
       'SELECT "pinnedAt"::float8 AS "pinnedAt","watching" FROM "taskUserStates" WHERE "taskId"=3',
     ),
-  ).toEqual({ pinnedAt: 777, watching: true })
+  ).toEqual({ pinnedAt: null, watching: true })
 })
