@@ -66,5 +66,5 @@ test('closing a watched Task keeps the watch toggle on without a refresh', async
   expect(await view.json()).toMatchObject({ watching: true, pinnedAt: null })
 
   // 清理：删除本轮代码库（任务随库软删保留历史）
-  expect(repo.id).toBeGreaterThan(0)
+  await rpc(request, 'repo/delete', { id: repo.id })
 })
