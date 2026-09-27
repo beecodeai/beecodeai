@@ -5,9 +5,10 @@ import { describe, test } from 'node:test'
 const script = await readFile(new URL('./build-windows.mjs', import.meta.url), 'utf8')
 
 describe('Windows desktop build', () => {
-  test('build keeps the installer elevated for scheduled task registration', async () => {
+  test('installer runs as the current user without elevation', async () => {
     const installer = await readFile(new URL('../src-tauri/windows/installer.nsi', import.meta.url), 'utf8')
-    assert.match(installer, /RequestExecutionLevel admin/)
+    assert.match(installer, /RequestExecutionLevel user/)
+    assert.doesNotMatch(installer, /RequestExecutionLevel admin/)
   })
 
   test('routes every cargo invocation through the pinned container wrapper', async () => {
