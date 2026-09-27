@@ -129,6 +129,8 @@ function handleTaskClosed(event: TaskEvent, task: TaskConfig): TaskConfig {
   return {
     ...task,
     status: 'closed',
+    // 任务关闭即取消本用户置顶；服务端已清理，这里保证事件驱动的本地状态一致。
+    pinnedAt: null,
     privilegedMode: false,
     closedAt: event.createdAt,
     updatedAt: event.createdAt,
