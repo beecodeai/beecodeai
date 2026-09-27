@@ -24,15 +24,15 @@ let userB: { id: number; token: string }
 let computerTokenA: string
 
 function computerToken(computerId: number, byte: number): string {
-  return computerId + '.' + Buffer.alloc(32, byte).toString('base64url')
+  return `${computerId}.${Buffer.alloc(32, byte).toString('base64url')}`
 }
 
 async function userIdByLabel(label: string): Promise<number> {
   const row = await target.one<{ id: number }>(
     'SELECT "id" FROM "users" WHERE "email" LIKE $1 ORDER BY "id" DESC LIMIT 1',
-    [label + '-%'],
+    [`${label}-%`],
   )
-  if (!row) throw new Error('missing user ' + label)
+  if (!row) throw new Error(`missing user ${label}`)
   return Number(row.id)
 }
 
@@ -68,7 +68,7 @@ beforeEach(async () => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('missing address')
-  base = 'http://127.0.0.1:' + address.port
+  base = `http://127.0.0.1:${address.port}`
 })
 
 afterEach(async () => {
@@ -78,7 +78,7 @@ afterEach(async () => {
 })
 
 async function rpcAs(token: string, method: string, params: unknown = {}) {
-  const response = await fetch(base + '/api/' + method, {
+  const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...humanHeaders(token) },
     body: JSON.stringify(params),
@@ -87,11 +87,11 @@ async function rpcAs(token: string, method: string, params: unknown = {}) {
 }
 
 async function agentRpc(computer: string, sessionId: number, method: string, params: unknown) {
-  const response = await fetch(base + '/api/' + method, {
+  const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      authorization: 'Computer ' + computer,
+      authorization: `Computer ${computer}`,
       'x-beecodeai-caller-session-id': String(sessionId),
     },
     body: JSON.stringify(params),
@@ -103,7 +103,7 @@ async function createRepoAs(token: string, name: string): Promise<number> {
   const created = await rpcAs(token, 'repo/create', {
     name,
     repoType: 'git',
-    gitUrl: 'git@example/' + name + '.git',
+    gitUrl: `git@example/${name}.git`,
   })
   return Number(created.body.id)
 }
@@ -123,11 +123,11 @@ async function createTaskAs(
 }
 
 function mentionUser(id: number, label: string): string {
-  return '[@' + label + '](mention://user/' + id + ')'
+  return `[@${label}](mention://user/${id})`
 }
 
 function mentionAgent(id: number, label: string): string {
-  return '[@' + label + '](mention://agent/' + id + ')'
+  return `[@${label}](mention://agent/${id})`
 }
 
 describe('task collaboration (S1)', () => {

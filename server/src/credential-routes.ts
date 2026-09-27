@@ -13,14 +13,7 @@ import {
   stamp,
 } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
-import {
-  credentialFiles,
-  credentialRepos,
-  credentials,
-  repoMembers,
-  repos,
-  users,
-} from './db/schema.js'
+import { credentialFiles, credentialRepos, credentials, repos, users } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import type { RepoReadActor } from './repo-visibility.js'
 import {
@@ -196,21 +189,6 @@ async function frozenState(orm: ServerOrm, credential: CredentialRow): Promise<b
     .where(eq(repos.id, Number(credential.repoId)))
     .limit(1)
   return repo === undefined || repo.deletedAt !== null
-}
-
-async function fileMeta(db: ServerOrm | Transaction, credentialId: number) {
-  return db
-    .select({
-      id: credentialFiles.id,
-      name: credentialFiles.name,
-      contentEncoding: credentialFiles.contentEncoding,
-      sizeBytes: credentialFiles.sizeBytes,
-      createdAt: credentialFiles.createdAt,
-      updatedAt: credentialFiles.updatedAt,
-    })
-    .from(credentialFiles)
-    .where(eq(credentialFiles.credentialId, credentialId))
-    .orderBy(asc(credentialFiles.name))
 }
 
 type OwnerMaps = {
@@ -688,7 +666,7 @@ const credentialDelete: RpcHandler = async (ctx, raw) => {
   await assertCanManage(orm, actor, current)
   await assertNotFrozen(orm, actor, current)
   const time = stamp()
-  const deletedName = String(current.name) + ' #' + String(current.id)
+  const deletedName = `${String(current.name)} #${String(current.id)}`
   const deleted = await orm.transaction(async (tx) => {
     const [row] = await tx
       .update(credentials)
