@@ -1,8 +1,12 @@
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import type { APIRequestContext, APIResponse, BrowserContext } from '@playwright/test'
 import { STORAGE_KEYS } from '@/constants/config'
 import { anchorComputer, currentHumanToken, expect, runPrefix, serverUrl, test } from './fixtures'
 
 type SessionResult = { token: string; user: { id: number; displayName: string } }
+
+const execFileAsync = promisify(execFile)
 
 async function post(
   request: APIRequestContext,
@@ -33,6 +37,38 @@ async function setSession(context: BrowserContext, token: string): Promise<void>
       serverUrl,
       token,
     ] as const,
+  )
+}
+
+/**
+ * 产品不提供 Computer 转移；本地验收用 SQL 改 owner，构造「超管在成员的 Computer 上」这一选择器场景。
+ * 仅测试夹具用，不改产品行为。
+ */
+async function setComputerOwner(computerId: number, userId: number): Promise<void> {
+  const source = process.env.PG17_APP_DATABASE_URL
+  const databaseName = process.env.ST5_DATABASE_NAME
+  if (!source || !databaseName) throw new Error('Acceptance database environment is required')
+  if (!/^beecodeai_test_r[a-z0-9]+$/.test(databaseName))
+    throw new Error('Invalid acceptance database name')
+  const url = new URL(source)
+  await execFileAsync(
+    'psql',
+    [
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-c',
+      'UPDATE "computers" SET "ownerUserId" = ' + userId + ' WHERE "id" = ' + computerId,
+    ],
+    {
+      env: {
+        ...process.env,
+        PGHOST: url.hostname,
+        PGPORT: url.port || '5432',
+        PGUSER: decodeURIComponent(url.username),
+        PGPASSWORD: decodeURIComponent(url.password),
+        PGDATABASE: databaseName,
+      },
+    },
   )
 }
 
@@ -169,7 +205,7 @@ test('Model personalization stays owner-scoped in list, edit and the Agent selec
 
   // #5 Agent 选择器只列目标 Computer owner 的模型
   const computer = await anchorComputer(request)
-  const openSelector = async (targetPage: typeof page, label: string) => {
+  const openSelector = async (targetPage: typeof page, label: string, expectedText: string) => {
     await targetPage.goto('/agents/create')
     await targetPage.getByRole('button', { name: '选择 Computer' }).click()
     await targetPage.getByRole('button', { name: computer.name, exact: true }).click()
@@ -182,22 +218,32 @@ test('Model personalization stays owner-scoped in list, edit and the Agent selec
     await targetPage.getByRole('button', { name: '选择模型' }).click()
     const drawer = targetPage.locator('[data-vaul-drawer][data-state="open"]')
     await expect(drawer).toBeVisible()
+    // 等抽屉滑到最终位置、内容进入视口再截图，避免截到动画中途
     await expect
       .poll(async () => (await drawer.boundingBox())?.y ?? Number.POSITIVE_INFINITY)
-      .toBeLessThan(650)
+      .toBeLessThan(560)
+    const expected = drawer.getByText(expectedText).first()
+    await expect(expected).toBeVisible()
+    await expected.scrollIntoViewIfNeeded()
     await testInfo.attach(label, { body: await targetPage.screenshot(), contentType: 'image/png' })
   }
 
   // 非超管成员在管理员 Computer 上：provider 列表为空，只留内置模型
-  await openSelector(memberPage, 'agent-selector-member-on-admin-computer')
+  await openSelector(memberPage, 'agent-selector-member-on-admin-computer', '暂无兼容的自配模型')
   await expect(memberPage.getByText('暂无兼容的自配模型', { exact: true })).toBeVisible()
   await expect(memberPage.getByRole('button', { name: new RegExp(adminName) })).toHaveCount(0)
   await expect(memberPage.getByRole('button', { name: new RegExp(memberName) })).toHaveCount(0)
 
-  // 超管在管理员 Computer 上：只出现该 owner 的模型，不出现成员的
-  await openSelector(page, 'agent-selector-admin-on-own-computer')
+  // 超管在自己的 Computer 上：只出现自己的模型，不出现成员的
+  await openSelector(page, 'agent-selector-admin-on-own-computer', adminName)
   await expect(page.getByRole('button', { name: new RegExp(adminName) })).toBeVisible()
   await expect(page.getByRole('button', { name: new RegExp(memberName) })).toHaveCount(0)
+
+  // #5 ② 超管在成员的 Computer 上：只出现该 owner 的模型，不出现超管自己的
+  await setComputerOwner(computer.id, member.user.id)
+  await openSelector(page, 'agent-selector-admin-on-member-computer', memberName)
+  await expect(page.getByRole('button', { name: new RegExp(memberName) })).toBeVisible()
+  await expect(page.getByRole('button', { name: new RegExp(adminName) })).toHaveCount(0)
 
   await memberContext.close()
 })
