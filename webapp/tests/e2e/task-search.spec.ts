@@ -58,7 +58,7 @@ test('searches explicitly, loads more, changes scope and returns from Task detai
   await expect(page.getByRole('heading', { name: '筛选搜索' })).toBeVisible()
   await expect(page.locator('button button')).toHaveCount(0)
   await expect(page.getByPlaceholder('搜索代码库')).toHaveCount(0)
-  await page.getByRole('button', { name: '代码库', exact: true }).click()
+  await page.getByRole('button', { name: '按代码库', exact: true }).click()
   const beeCodeAiRepo = page.getByRole('button', { name: 'BeeCodeAI' })
   await expect(beeCodeAiRepo).toHaveAttribute('aria-pressed', 'true')
   await beeCodeAiRepo.click()
