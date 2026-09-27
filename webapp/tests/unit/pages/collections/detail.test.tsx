@@ -14,6 +14,7 @@ const collection = {
 }
 
 vi.mock('@/services/collection-store', () => ({
+  isVirtualCollectionId: (id: number) => id === -1 || id === -2,
   useCollectionStore: () => ({
     collections: [collection],
     updateCollection: vi.fn(),
@@ -54,4 +55,18 @@ it('loads repository choices when opened directly after a page reload', async ()
   expect(screen.getByText('Repo 1')).toBeInTheDocument()
   await waitFor(() => expect(fetchCollections).toHaveBeenCalledOnce())
   expect(fetchRepos).toHaveBeenCalledOnce()
+})
+
+it('redirects virtual collection ids back to the collections list', () => {
+  render(
+    <MemoryRouter initialEntries={['/collections/-2']}>
+      <Routes>
+        <Route path="/collections" element={<div>collections-list-marker</div>} />
+        <Route path="/collections/:id" element={<CollectionDetail />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+
+  expect(screen.getByText('collections-list-marker')).toBeInTheDocument()
+  expect(screen.queryByPlaceholderText('清单名称')).not.toBeInTheDocument()
 })
