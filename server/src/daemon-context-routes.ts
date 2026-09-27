@@ -265,7 +265,7 @@ const credential: RpcHandler = async (ctx, raw) => {
     if (ownerUserId === null || !agentComputer || Number(agentComputer.ownerUserId) !== ownerUserId)
       throw new RpcError(
         'PermissionDenied',
-        '这是 ' + ownerName + ' 的个人凭证，仅 ' + ownerName + ' 的智能体可使用',
+        `这是 ${ownerName} 的个人凭证，仅 ${ownerName} 的智能体可使用`,
       )
     if (ownerUser?.status !== 'active') throw new RpcError('PermissionDenied', '该凭证已冻结')
   } else {

@@ -53,7 +53,7 @@ async function seedUser(label: string, isSuperAdmin = false) {
 }
 
 async function rpc(method: string, params: unknown = {}, token?: string) {
-  const response = await fetch(base + '/api/' + method, {
+  const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...(token ? humanHeaders(token) : {}) },
     body: JSON.stringify(params),
@@ -104,7 +104,7 @@ beforeEach(async () => {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('missing address')
-  base = 'http://127.0.0.1:' + address.port
+  base = `http://127.0.0.1:${address.port}`
   await rpc('repo/addMember', { repoId: 1, userId: B.id }, A.token)
   clearRepoVisibilityCache()
 })
@@ -236,7 +236,9 @@ describe('repo per-user pinning (S2b)', () => {
   })
 
   it('读权限：private 非成员 403、不存在 404', async () => {
-    expect((await rpc('repo/setPinned', { id: 1, pinned: true }, C.token)).response.status).toBe(403)
+    expect((await rpc('repo/setPinned', { id: 1, pinned: true }, C.token)).response.status).toBe(
+      403,
+    )
     expect((await rpc('repo/setPinned', { id: 999, pinned: true }, A.token)).response.status).toBe(
       404,
     )

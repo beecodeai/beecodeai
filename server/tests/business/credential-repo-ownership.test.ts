@@ -16,12 +16,12 @@ let ctx: HandlerCtx
 
 async function rpc(method: string, params: Record<string, unknown> = {}) {
   const handler = handlers.get(method)
-  if (!handler) throw new Error('Missing handler: ' + method)
+  if (!handler) throw new Error(`Missing handler: ${method}`)
   return handler(ctx, params) as Promise<Record<string, unknown>>
 }
 
 async function createRepo(name: string) {
-  return rpc('repo/create', { name, repoType: 'git', gitUrl: 'git@example/' + name + '.git' })
+  return rpc('repo/create', { name, repoType: 'git', gitUrl: `git@example/${name}.git` })
 }
 
 async function failure(promise: Promise<unknown>) {
