@@ -630,7 +630,6 @@ describe('AgentDetail Memory entry', () => {
     ]) {
       expect(screen.getByText(label)).toBeInTheDocument()
     }
-    expect(toast.success).toHaveBeenCalledTimes(1)
     expect(toast.error).not.toHaveBeenCalled()
   })
 

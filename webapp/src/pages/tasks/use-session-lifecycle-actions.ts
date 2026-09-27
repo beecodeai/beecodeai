@@ -58,9 +58,9 @@ export function useSessionLifecycleActions(
       })
       setOperationResult(result)
       closeDialog()
-      if (result.kind === 'accepted') toast.success('Server 已接受操作；中心状态已刷新')
-      else if (result.kind === 'unknown') toast.error('操作结果未知；已读取中心状态，未自动重试')
-      else toast.error(`${result.code}: ${result.message}`)
+      // accepted 的可见性由 Session 页常驻「同步操作」结果条承载，不再弹 toast
+      if (result.kind === 'unknown') toast.error('操作结果未知；已读取中心状态，未自动重试')
+      else if (result.kind === 'failed') toast.error(`${result.code}: ${result.message}`)
       setLoading(false)
     },
     [refreshReachability, refreshSessionFacts, sessionId],

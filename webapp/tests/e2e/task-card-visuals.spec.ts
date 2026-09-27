@@ -240,7 +240,6 @@ test('pins and unpins from the task detail title bar', async ({ page }, testInfo
 
   await pinButton.click()
   await expect(page.getByRole('button', { name: '取消置顶', exact: true })).toBeVisible()
-  await expect(page.getByText('已置顶', { exact: true })).toBeVisible()
 
   const pinnedDetailScreenshot = testInfo.outputPath('task-detail-pinned-360.png')
   await page.screenshot({ path: pinnedDetailScreenshot, fullPage: true })

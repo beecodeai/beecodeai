@@ -43,7 +43,8 @@ test('Credential two-scope management reads back from the real Server', async ({
   const createBody = await createResponse.json()
   const id = createBody.id as number
   expect(Number.isSafeInteger(id) && id > 0).toBe(true)
-  await expect(page).toHaveURL(/\/credentials$/)
+  // 创建后落到新凭证的编辑页，不回列表
+  await expect(page).toHaveURL(new RegExp('/credentials/' + id + '/detail$'))
 
   // 代码库凭证区：打开「自动带上」
   await page.goto('/repos/' + repo.id + '/credentials')

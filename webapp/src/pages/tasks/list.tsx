@@ -257,7 +257,6 @@ export function TaskList() {
       try {
         setTriggeringTaskId(taskId)
         await triggerTask(taskId)
-        toast.success('已触发')
       } catch (e) {
         toast.error(getTriggerErrorMessage(e))
       } finally {

@@ -10,13 +10,12 @@ describe('APK core route parent contracts', () => {
   it('declares every verified product parent explicitly', () => {
     const contracts = new Map([
       ['src/pages/collections/list.tsx', 'backButton="/home?tab=profile"'],
-      ['src/pages/collections/create.tsx', 'backButton="/collections"'],
-      ['src/pages/collections/detail.tsx', 'backButton="/collections"'],
+      ['src/pages/collections/form.tsx', 'backButton="/collections"'],
       ['src/pages/usage/components/UsageHeader.tsx', 'backButton="/home?tab=profile"'],
       ['src/pages/performance/index.tsx', 'backButton="/home?tab=profile"'],
       ['src/pages/performance/model-detail.tsx', 'backButton="/performance"'],
       ['src/pages/agents/list.tsx', 'backButton="/home?tab=profile"'],
-      ['src/pages/agents/detail.tsx', 'backButton="/agents"'],
+      ['src/pages/agents/form.tsx', 'backButton="/agents"'],
       ['src/pages/memories/management.tsx', 'backButton={'],
       ['src/components/tasks/task-detail-header.tsx', "backTarget = '/home'"],
     ])
@@ -36,8 +35,7 @@ describe('APK core route parent contracts', () => {
     expect(source('src/pages/about.tsx')).toContain('backButtonReplace')
   })
 
-  it('Collection mutations return to the Collection list without history back', () => {
-    expect(source('src/pages/collections/create.tsx')).not.toContain('navigate(-1)')
-    expect(source('src/pages/collections/detail.tsx')).not.toContain('navigate(-1)')
+  it('Collection mutations do not use history back', () => {
+    expect(source('src/pages/collections/form.tsx')).not.toContain('navigate(-1)')
   })
 })
