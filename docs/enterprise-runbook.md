@@ -100,6 +100,7 @@
       node dist/backfill-memory-pool-owner.js --apply --map - < map.json
     ```
     map.json 形如 `{ "pools": [{ "poolId": 12, "ownerUserId": 3 }] }`。容器内需文件方式时先 `docker cp map.json <container>:/tmp/`，再 `--map /tmp/map.json`。
+- **存量附件上传者回填（可选）**：迁移 0047 只加 `attachments.createdByUserId` 列，不阻塞启动。需要补齐存量「已挂任务」附件的上传者时，在容器内执行 `node dist/backfill-attachment-created-by.js` 看 dry-run 摘要，确认后加 `--apply`。已挂附件按任务的 `createdByUserId ?? ownerUserId` 回填；孤儿（`taskId` 为空）保持 NULL（仅超管可读）；幂等，重复执行为 0 变更。
 - 新 daemon build 目录追加到 <data-dir>/server-artifacts/，旧 build 保留（支持降级/修复与旧客户端）。
 - 升级后各客户端 daemon 的「最新版本」随新 build 出现。
 

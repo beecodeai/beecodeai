@@ -12,7 +12,7 @@ import {
   DEPLOYMENT_CODE_PATTERN,
 } from './daemon-install-bootstrap.js'
 import type { ServerDependencies } from './dependencies.js'
-import { errorCodeToHttpStatus } from './errors.js'
+import { errorCodeToHttpStatus, RpcError } from './errors.js'
 import {
   contentSecurityPolicyForMediaType,
   fileResponseSecurityHeaders,
@@ -27,6 +27,7 @@ import {
 import { authorizeFileAccess } from './human-file-access.js'
 import { projectHumanRpcResult } from './human-projection.js'
 import { authenticateComputerToken, authenticateRpcRequest } from './human-request-auth.js'
+import { type RepoReadActor, resolveRepoReadActor } from './repo-visibility.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
 import type { Router } from './router.js'
 import { type ComputerPrincipal, makeHandlerCtx } from './rpc.js'
@@ -125,17 +126,25 @@ export function buildApp({
     try {
       const tokens = new URL(ctx.req.url).searchParams.getAll('accessToken')
       let computerPrincipal: ComputerPrincipal | undefined
-      if (tokens.length > 0) {
-        await authorizeFileAccess(
+      let actor: RepoReadActor | undefined
+      if (tokens.length > 0)
+        actor = await authorizeFileAccess(
           deps,
           tokens.length === 1 ? tokens[0] : undefined,
           `mention://attachment/${value}`,
         )
-      } else
+      else {
         computerPrincipal = await authenticateComputerToken(deps, ctx.req.header('authorization'))
+        actor =
+          (await resolveRepoReadActor(makeHandlerCtx(deps, requestId, { computerPrincipal }))) ??
+          undefined
+      }
+      if (!actor)
+        throw new RpcError('AuthenticationRequired', 'Authentication is required', undefined, 401)
       const result = await readAttachmentBinary(
         makeHandlerCtx(deps, requestId, computerPrincipal ? { computerPrincipal } : undefined),
         value,
+        actor,
       )
       logHttpOut(requestId, ctx.req.method, ctx.req.path, 200, Date.now() - start, result.sizeBytes)
       return binaryResponse(result, requestId, {
