@@ -1,38 +1,34 @@
-import { Bot, ChevronRight, Plus } from 'lucide-react'
-import { useEffect, useMemo } from 'react'
+import { Bot, ChevronRight, Plus, User } from 'lucide-react'
+import { useEffect } from 'react'
 import { useNavigate } from 'react-router'
-import { AgentAvatar } from '@/components/agent-avatar'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
+import { RuntimeLogo } from '@/components/runtime-logo'
 import { Button } from '@/components/ui'
-import { getRuntimeLabel } from '@/lib/runtime-labels'
-import { getAgentStatus, useAgentStore } from '@/services/agent-store'
-import { getComputerLabel, sortAgentsByOrderAndName } from '@/services/computer-ownership'
-import { useComputerStore } from '@/services/computer-store'
-import { useProviderStore } from '@/services/provider-store'
-import { useRuntimeInfoStore } from '@/services/runtime-info-store'
+import { type AgentOverview, useAgentStore } from '@/services/agent-store'
+import { sortAgentsByOrderAndName } from '@/services/computer-ownership'
+
+function modelSegments(agent: AgentOverview): string[] {
+  if (agent.modelKind === 'builtin') return ['内置模型', agent.modelName ?? '默认']
+  return [agent.modelProviderName, agent.modelName].filter((value): value is string =>
+    Boolean(value),
+  )
+}
 
 export function AgentsList() {
   const navigate = useNavigate()
-  const { agents, loading, error, fetchAgents } = useAgentStore()
-  const providers = useProviderStore((state) => state.providers)
-  const computers = useComputerStore((state) => state.computers)
-  const fetchComputers = useComputerStore((state) => state.fetchComputers)
-  const itemsByComputerId = useRuntimeInfoStore((state) => state.itemsByComputerId)
-  const loadingByComputerId = useRuntimeInfoStore((state) => state.loadingByComputerId)
-  const fetchRuntimeInfos = useRuntimeInfoStore((state) => state.fetchRuntimeInfos)
-  const computerIds = useMemo(() => [...new Set(agents.map((agent) => agent.computerId))], [agents])
+  const myUserId = useOptionalAppRuntime()?.user?.id ?? null
+  const overviews = useAgentStore((state) => state.overviews)
+  const overviewLoading = useAgentStore((state) => state.overviewLoading)
+  const overviewError = useAgentStore((state) => state.overviewError)
+  const fetchAgentOverviews = useAgentStore((state) => state.fetchAgentOverviews)
 
   useEffect(() => {
-    fetchAgents()
-    if (computers.length === 0) void fetchComputers()
-  }, [computers.length, fetchAgents, fetchComputers])
+    void fetchAgentOverviews()
+  }, [fetchAgentOverviews])
 
-  useEffect(() => {
-    for (const computerId of computerIds) void fetchRuntimeInfos(computerId)
-  }, [computerIds, fetchRuntimeInfos])
-
-  const orderedAgents = sortAgentsByOrderAndName(agents)
+  const orderedAgents = sortAgentsByOrderAndName(overviews)
 
   return (
     <PageLayout>
@@ -53,26 +49,23 @@ export function AgentsList() {
       />
 
       <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
-        {loading && agents.length === 0 ? (
+        {overviewLoading && overviews.length === 0 ? (
           <div className="divide-y divide-border">
             {[0, 1, 2].map((index) => (
-              <div key={index} className="flex items-center gap-3 px-4 py-3 animate-pulse">
-                <div className="w-12 h-12 rounded-lg bg-muted shrink-0" />
-                <div className="flex-1 py-0.5">
-                  <div className="h-4 w-24 bg-muted rounded" />
-                  <div className="mt-1.5 h-3 w-40 bg-muted rounded" />
-                </div>
+              <div key={index} className="px-4 py-[15px] animate-pulse">
+                <div className="h-5 w-40 bg-muted rounded" />
+                <div className="mt-2 h-3 w-56 bg-muted rounded" />
               </div>
             ))}
           </div>
-        ) : error ? (
+        ) : overviewError ? (
           <div className="flex flex-col items-center justify-center min-h-[60vh] px-6 gap-4 text-muted-foreground">
-            <p className="text-sm">{error}</p>
-            <Button variant="ghost" size="sm" onClick={() => fetchAgents()}>
+            <p className="text-sm">{overviewError}</p>
+            <Button variant="ghost" size="sm" onClick={() => fetchAgentOverviews()}>
               重试
             </Button>
           </div>
-        ) : agents.length === 0 ? (
+        ) : overviews.length === 0 ? (
           <div className="flex flex-col items-center justify-center min-h-[60vh] px-6 gap-4 text-muted-foreground">
             <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center">
               <Bot size={32} />
@@ -81,59 +74,58 @@ export function AgentsList() {
           </div>
         ) : (
           <div className="divide-y divide-border animate-page-enter">
-            {orderedAgents.map((agent) => {
-              const runtimeInfos = itemsByComputerId[agent.computerId]
-              const status = getAgentStatus(agent, providers, runtimeInfos)
-              return (
-                <div
-                  role="button"
-                  aria-label={`打开 Agent ${agent.name}`}
-                  tabIndex={0}
-                  key={agent.id}
-                  onClick={() => navigate(`/agents/${agent.id}`)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault()
-                      navigate(`/agents/${agent.id}`)
-                    }
-                  }}
-                  className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-muted/50 transition-colors cursor-pointer"
-                >
-                  <AgentAvatar name={agent.name} className="rounded-lg" />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[17px] font-medium text-foreground truncate">
+            {orderedAgents.map((agent) => (
+              <div
+                role="button"
+                aria-label={`打开 Agent ${agent.name}`}
+                tabIndex={0}
+                key={agent.id}
+                onClick={() => navigate(`/agents/${agent.id}`)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    navigate(`/agents/${agent.id}`)
+                  }
+                }}
+                className="w-full flex items-center gap-3 px-4 py-[15px] text-left active:bg-muted/50 transition-colors cursor-pointer"
+              >
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-[17px] leading-6 font-bold text-foreground min-w-0 truncate">
                       {agent.name}
-                      {agent.order != null && (
-                        <span className="ml-1.5 text-[11px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded align-middle">
-                          顺序 {agent.order}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-xs text-muted-foreground mt-0.5 truncate">
-                      {getComputerLabel(agent.computerId, computers)} ·{' '}
-                      {getRuntimeLabel(agent.runtimeType, runtimeInfos)} · {status} ·{' '}
-                      {loadingByComputerId[agent.computerId]
-                        ? 'Runtime 加载中'
-                        : formatDate(agent.updatedAt)}
-                    </div>
+                    </span>
+                    <RuntimeLogo runtimeType={agent.runtimeType} runtimeName={agent.runtimeName} />
+                    {agent.order != null && (
+                      <span className="shrink-0 rounded bg-muted px-1.5 py-px text-[11px] leading-4 font-medium text-muted-foreground">
+                        顺序 {agent.order}
+                      </span>
+                    )}
+                    {agent.ownerUserId !== null && agent.ownerUserId !== myUserId && (
+                      <span className="shrink-0 inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] leading-4 font-medium text-accent-foreground">
+                        <User size={12} />
+                        {agent.ownerDisplayName ?? `#${agent.ownerUserId}`}
+                      </span>
+                    )}
                   </div>
-                  <ChevronRight size={18} className="text-muted-foreground shrink-0" />
+                  <div className="flex flex-wrap text-[13px] leading-[19px] text-muted-foreground mt-1">
+                    <span>{agent.computerName}</span>
+                    {modelSegments(agent).map((segment, index) => (
+                      <span
+                        // biome-ignore lint/suspicious/noArrayIndexKey: 固定顺序的展示片段
+                        key={index}
+                        className="before:mx-1.5 before:text-input before:content-['·']"
+                      >
+                        {segment}
+                      </span>
+                    ))}
+                  </div>
                 </div>
-              )
-            })}
+                <ChevronRight size={18} className="text-muted-foreground/40 shrink-0" />
+              </div>
+            ))}
           </div>
         )}
       </div>
     </PageLayout>
   )
-}
-
-function formatDate(timestamp: number): string {
-  const date = new Date(timestamp)
-  const now = new Date()
-  const diffDays = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60 * 24))
-  if (diffDays === 0)
-    return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-  if (diffDays < 7) return `${diffDays}天前`
-  return date.toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })
 }

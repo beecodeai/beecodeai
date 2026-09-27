@@ -2,6 +2,15 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+// 当前登录用户 id=1，与 computer.ownerUserId 一致，使控制类入口可见
+vi.mock('@/app/app-controller', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/app/app-controller')>()
+  return {
+    ...actual,
+    useOptionalAppRuntime: () => ({ user: { id: 1, isSuperAdmin: false } }),
+  }
+})
+
 const computer = {
   id: 1,
   name: 'Workstation',
@@ -10,6 +19,8 @@ const computer = {
   deletedAt: null,
   createdAt: 1,
   updatedAt: 2,
+  ownerUserId: 1,
+  ownerDisplayName: 'Owner',
   daemonInstalledBuildId: null as string | null,
   daemonSyncStatus: null as 'ok' | 'installing' | 'failed' | null,
   daemonLatestBuildId: null as string | null,

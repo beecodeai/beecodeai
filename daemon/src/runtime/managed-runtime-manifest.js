@@ -7,7 +7,7 @@
  * ManagedRuntimeType at their respective process boundaries.
  *
  * Key order is the canonical user-facing Runtime order (Agent runtime picker,
- * computer runtime list, CLI `runtime info`). Keep it aligned across packages.
+ * computer runtime list). Display names live on the Server side.
  */
 export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   deepseekharness: {
@@ -16,7 +16,6 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'dsh',
-    name: 'DeepSeek Harness',
     supportsBuiltinModels: false,
     acceptance: {
       probe: {
@@ -34,7 +33,6 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'pi',
-    name: 'Pi',
     supportsBuiltinModels: false,
     acceptance: {
       probe: {
@@ -52,7 +50,6 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'claude',
-    name: 'Claude Code',
     supportsBuiltinModels: false,
     acceptance: {
       probe: {
@@ -70,7 +67,6 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'codex',
-    name: 'Codex',
     supportsBuiltinModels: false,
     acceptance: {
       probe: {
@@ -88,7 +84,6 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'codebuddy',
-    name: 'CodeBuddy',
     supportsBuiltinModels: true,
     acceptance: {
       probe: {
@@ -106,7 +101,6 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'opencode',
-    name: 'OpenCode',
     supportsBuiltinModels: false,
     acceptance: {
       probe: {
@@ -124,7 +118,6 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'goose',
-    name: 'Goose',
     supportsBuiltinModels: false,
     acceptance: {
       probe: {
@@ -143,7 +136,6 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'kimi',
-    name: 'Kimi Code',
     supportsBuiltinModels: false,
     acceptance: {
       probe: {
@@ -161,7 +153,6 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'mimo',
-    name: 'MiMo Code',
     supportsBuiltinModels: false,
     acceptance: {
       probe: {
@@ -179,7 +170,6 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'qwen',
-    name: 'Qwen Code',
     supportsBuiltinModels: false,
     acceptance: {
       probe: {

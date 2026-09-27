@@ -1,12 +1,13 @@
-import { and, eq, isNull } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
-import { agents, computers, memoryPools, repos } from './db/schema.js'
+import { memoryPools, repos } from './db/schema.js'
 import {
   canManageRepo,
   canReadRepo,
   type RepoReadActor,
   resolveRepoReadActor,
 } from './repo-visibility.js'
+import { assertAgentControl } from './resource-access.js'
 import { type HandlerCtx, RpcError } from './rpc.js'
 
 /**
@@ -37,10 +38,6 @@ function memoryPoolNotFound(poolId: number): never {
     objectType: 'memoryPool',
     objectId: poolId,
   })
-}
-
-function agentNotFound(agentId: number): never {
-  throw new RpcError('ObjectNotFound', 'Agent 不存在', { objectType: 'agent', objectId: agentId })
 }
 
 function repoNotFound(repoId: number): never {
@@ -76,21 +73,16 @@ export async function assertMemoryPoolOwnerAnyState(
   return pool
 }
 
-/** Agent 缺失/软删 -> 404；其 Computer owner 非 actor 且非超管 -> 403。 */
+/**
+ * Agent 缺失/软删（或其 Computer 缺失/软删）-> 404；非 owner/超管 -> 403。
+ * 复用 resource-access 的通用判定，仅定制文案。
+ */
 export async function assertAgentOwner(
   db: MemoryDb,
   actor: MemoryActor,
   agentId: number,
 ): Promise<void> {
-  const [row] = await db
-    .select({ id: agents.id, ownerUserId: computers.ownerUserId })
-    .from(agents)
-    .innerJoin(computers, eq(computers.id, agents.computerId))
-    .where(and(eq(agents.id, agentId), isNull(agents.deletedAt), isNull(computers.deletedAt)))
-    .limit(1)
-  if (!row) agentNotFound(agentId)
-  if (!actor.isSuperAdmin && Number(row.ownerUserId) !== actor.userId)
-    permissionDenied('你没有权限操作该 Agent 的记忆池绑定')
+  await assertAgentControl(db, actor, agentId, '你没有权限操作该 Agent 的记忆池绑定')
 }
 
 /** repo 缺失/软删 -> 404；不可读 -> 403。 */

@@ -1,22 +1,21 @@
-import { and, eq, inArray, isNull } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { runAgentSelfTest } from './agent-self-test.js'
 import { isCanonicalBuildId } from './build-id-format.js'
-import {
-  assertComputer,
-  IdSchema,
-  objectNotFound,
-  parse,
-  type Register,
-  sql,
-} from './business-shared.js'
+import { assertComputer, IdSchema, parse, type Register, sql } from './business-shared.js'
 import { canonicalComputerPlatform } from './computer-platform.js'
 import { listDaemonBuildIds, resolveServerArtifactsDir } from './daemon-artifacts.js'
 import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
 import { agents, computers, sessions, tasks } from './db/schema.js'
 import { selfTestModelProvider } from './model-provider-self-test.js'
+import {
+  assertAgentControl,
+  assertComputerControl,
+  requireResourceActor,
+} from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { MANAGED_RUNTIME_NAMES, type ManagedRuntimeType } from './schemas/runtime-types.js'
 import {
   agentModelOptionsResponse,
   agentSelfTestResponse,
@@ -31,6 +30,7 @@ import {
   performanceSummaryResponse,
   providerSelfTestResponse,
   resourceResponse,
+  runtimeInfoClientResponse,
   runtimeInfoResponse,
   sessionRuntimeInfoResponse,
   sessionStatusResponse,
@@ -47,6 +47,17 @@ async function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: number
     computerId,
     ...(row.instanceId ? { instanceId: String(row.instanceId) } : {}),
   }
+}
+/**
+ * 控制类/设备内省读的目标：先判 owner/超管（软删=删除 -> 404），再判可达性。
+ * 非 owner × 离线 -> 403（不是 ComputerOffline）。
+ */
+async function controlComputerTarget(
+  ctx: Parameters<RpcHandler>[0],
+  computerId: number,
+): Promise<Target> {
+  await assertComputerControl(sql(ctx), await requireResourceActor(ctx), computerId)
+  return computerTarget(ctx, computerId)
 }
 async function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number): Promise<Target> {
   const [row] = await sql(ctx)
@@ -158,7 +169,7 @@ const computerSkillList: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }).strict(), raw)
   return call(
     ctx,
-    await computerTarget(ctx, p.id),
+    await controlComputerTarget(ctx, p.id),
     'skill/list',
     {},
     z
@@ -177,7 +188,7 @@ const computerSkillList: RpcHandler = async (ctx, raw) => {
 }
 const computerSkillRead: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, skillName: z.string().min(1).max(200) }).strict(), raw)
-  const target = await computerTarget(ctx, p.id)
+  const target = await controlComputerTarget(ctx, p.id)
   try {
     const response = await ctx.deps.daemonClient.stream(
       target.computerId,
@@ -209,17 +220,30 @@ const computerSkillRead: RpcHandler = async (ctx, raw) => {
 }
 const computerResource: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }).strict(), raw)
-  return call(ctx, await computerTarget(ctx, p.id), 'runtime/resource', {}, resourceResponse)
+  return call(ctx, await controlComputerTarget(ctx, p.id), 'runtime/resource', {}, resourceResponse)
 }
 const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }).strict(), raw)
-  return call(ctx, await computerTarget(ctx, p.id), 'runtime/runtimeInfo', {}, runtimeInfoResponse)
+  const report = await call(
+    ctx,
+    await controlComputerTarget(ctx, p.id),
+    'runtime/runtimeInfo',
+    {},
+    runtimeInfoResponse,
+  )
+  // 出站严出：Server 单点目录补齐 name（daemon 自本版起不再维护 name）
+  return runtimeInfoClientResponse.parse({
+    items: report.items.map((item) => ({
+      ...item,
+      name: MANAGED_RUNTIME_NAMES[item.type as ManagedRuntimeType] ?? item.type,
+    })),
+  })
 }
 const computerRuntimeInstall: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, runtimeType: z.string().min(1) }).strict(), raw)
   return call(
     ctx,
-    await computerTarget(ctx, p.id),
+    await controlComputerTarget(ctx, p.id),
     'runtime/install',
     { runtimeType: p.runtimeType },
     toolInstallResponse,
@@ -281,7 +305,7 @@ export const agentModelOptions: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema, runtimeType: z.string().min(1) }).strict(), raw)
   return call(
     ctx,
-    await computerTarget(ctx, p.computerId),
+    await controlComputerTarget(ctx, p.computerId),
     'agent/modelOptions',
     { runtimeType: p.runtimeType },
     agentModelOptionsResponse,
@@ -300,7 +324,7 @@ const codeBuddyAuthStart: RpcHandler = async (ctx, raw) => {
   )
   return call(
     ctx,
-    await computerTarget(ctx, p.computerId),
+    await controlComputerTarget(ctx, p.computerId),
     'codebuddy/authStart',
     { attemptId: p.attemptId, environment: p.environment },
     codeBuddyAuthStartResponse,
@@ -311,7 +335,7 @@ const codeBuddyAuthStatus: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema, attemptId: z.string().uuid() }).strict(), raw)
   return call(
     ctx,
-    await computerTarget(ctx, p.computerId),
+    await controlComputerTarget(ctx, p.computerId),
     'codebuddy/authStatus',
     { attemptId: p.attemptId },
     codeBuddyAuthStatusResponse,
@@ -321,7 +345,7 @@ const codeBuddyAuthCancel: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema, attemptId: z.string().uuid() }).strict(), raw)
   return call(
     ctx,
-    await computerTarget(ctx, p.computerId),
+    await controlComputerTarget(ctx, p.computerId),
     'codebuddy/authCancel',
     { attemptId: p.attemptId },
     codeBuddyAuthCancelResponse,
@@ -337,7 +361,7 @@ const usage: RpcHandler = async (ctx, raw) => {
   )
   const report = await call(
     ctx,
-    await computerTarget(ctx, p.computerId),
+    await controlComputerTarget(ctx, p.computerId),
     'runtime/usage',
     { days: p.days },
     usageResponse,
@@ -371,7 +395,7 @@ const ccusageStatus: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
   return call(
     ctx,
-    await computerTarget(ctx, p.computerId),
+    await controlComputerTarget(ctx, p.computerId),
     'usage/ccusageStatus',
     {},
     ccusageStatusResponse,
@@ -381,7 +405,7 @@ const ccusageInstall: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
   return call(
     ctx,
-    await computerTarget(ctx, p.computerId),
+    await controlComputerTarget(ctx, p.computerId),
     'usage/ccusageInstall',
     {},
     toolInstallResponse,
@@ -427,12 +451,8 @@ const providerSelfTest: RpcHandler = async (_ctx, raw) => {
 }
 const agentSelfTest: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ agentId: IdSchema }).strict(), raw)
-  const [agent] = await sql(ctx)
-    .select({ id: agents.id })
-    .from(agents)
-    .where(and(eq(agents.id, p.agentId), isNull(agents.deletedAt)))
-    .limit(1)
-  if (!agent) objectNotFound('agent', p.agentId)
+  // 先判归属（软删=删除 -> 404；非 owner/超管 -> 403），再触达设备
+  await assertAgentControl(sql(ctx), await requireResourceActor(ctx), p.agentId)
   return agentSelfTestResponse.parse(await runAgentSelfTest(ctx, p.agentId))
 }
 const performanceQuery = z

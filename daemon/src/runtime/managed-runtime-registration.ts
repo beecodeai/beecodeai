@@ -50,7 +50,7 @@ export function registerManagedRuntimeMetadata(
     try {
       runtimeManager.registerManaged(runtimeType, MANAGED_RUNTIME_VERSION_LOADERS[runtimeType])
       logger.info(
-        `[server] Registered managed ${MANAGED_RUNTIME_MANIFEST[runtimeType].name} runtime metadata`,
+        `[server] Registered managed ${runtimeType} runtime metadata`,
       )
     } catch (error) {
       logger.warn(`[server] Failed to register managed runtime metadata for ${runtimeType}:`, error)

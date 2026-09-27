@@ -2,107 +2,87 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentsList } from '@/pages/agents/list'
-import { useAgentStore } from '@/services/agent-store'
-import { useComputerStore } from '@/services/computer-store'
-import { useProviderStore } from '@/services/provider-store'
-import { useRuntimeInfoStore } from '@/services/runtime-info-store'
+import { type AgentOverview, useAgentStore } from '@/services/agent-store'
 
 vi.mock('@/services/agent-client', () => ({ getClient: () => null }))
+// 当前登录用户 id=1
+vi.mock('@/app/app-controller', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/app/app-controller')>()
+  return {
+    ...actual,
+    useOptionalAppRuntime: () => ({ user: { id: 1, isSuperAdmin: false } }),
+  }
+})
+
+const overview: AgentOverview = {
+  id: 1,
+  computerId: 11,
+  memoryPoolId: null,
+  name: 'QA Agent',
+  providerId: null,
+  builtinModel: '',
+  modelId: null,
+  modelApi: null,
+  reasoningEffort: null,
+  toolsMode: null,
+  description: '',
+  runtimeType: 'claude',
+  runtimeName: 'Claude Code',
+  order: 2,
+  createdAt: 1,
+  updatedAt: 1,
+  computerName: 'BPR 5 验收电脑',
+  ownerUserId: 1,
+  ownerDisplayName: '张三',
+  modelProviderName: null,
+  modelKind: 'builtin',
+  modelName: null,
+  canManage: true,
+}
+
+function renderList() {
+  return render(
+    <MemoryRouter initialEntries={['/agents']}>
+      <Routes>
+        <Route path="/agents" element={<AgentsList />} />
+        <Route path="/agents/:id" element={<div>Agent 详情</div>} />
+        <Route path="/home" element={<div>Profile reached</div>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
 
 describe('AgentsList', () => {
   beforeEach(() => {
-    useRuntimeInfoStore.getState().reset()
     useAgentStore.setState({
-      agents: [
-        {
-          id: 1,
-          computerId: 11,
-          name: 'QA Agent',
-          providerId: '',
-          builtinModel: '',
-          description: '',
-          runtimeType: 'claude',
-          order: null,
-          createdAt: 1,
-          updatedAt: 1,
-        },
-      ],
-      loading: false,
-      error: null,
-      fetchAgents: vi.fn().mockResolvedValue(undefined),
-    })
-    useComputerStore.setState({
-      computers: [
-        {
-          id: 11,
-          name: 'BPR 5 验收电脑',
-          deletedAt: null,
-          createdAt: 1,
-          updatedAt: 1,
-        },
-      ],
-      loading: false,
-      error: null,
-      fetchComputers: vi.fn().mockResolvedValue(undefined),
-    })
-    useProviderStore.setState({
-      providers: [],
-      loading: false,
-      error: null,
-      fetchProviders: vi.fn().mockResolvedValue(undefined),
+      overviews: [overview],
+      overviewLoading: false,
+      overviewError: null,
+      overviewLoaded: true,
+      fetchAgentOverviews: vi.fn().mockResolvedValue(undefined),
     })
   })
 
-  it('shows Runtime metadata from the Agent Computer', () => {
-    useRuntimeInfoStore.setState({
-      itemsByComputerId: {
-        11: [
-          {
-            type: 'claude',
-            name: 'Claude Runtime',
-            registered: true,
-            supportsBuiltinModels: true,
-          },
-        ],
-      },
-      loadingByComputerId: {},
-      errorByComputerId: {},
-    })
+  it('渲染静态列表项：名称 + runtime logo + 顺序 + 电脑/模型', () => {
+    renderList()
 
-    render(
-      <MemoryRouter initialEntries={['/agents']}>
-        <Routes>
-          <Route path="/agents" element={<AgentsList />} />
-        </Routes>
-      </MemoryRouter>,
-    )
-
-    expect(screen.getByText(/Claude Runtime · 内置模型 · 默认/)).toBeInTheDocument()
+    expect(screen.getByText('QA Agent')).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: 'Claude Code' })).toBeInTheDocument()
+    expect(screen.getByText('顺序 2')).toBeInTheDocument()
+    expect(screen.getByText('BPR 5 验收电脑')).toBeInTheDocument()
+    expect(screen.getByText('内置模型')).toBeInTheDocument()
+    expect(screen.getByText('默认')).toBeInTheDocument()
+    // 本人不显示负责人 tag
+    expect(screen.queryByText('张三')).not.toBeInTheDocument()
   })
 
-  it('does not render an offline banner when Runtime metadata fails, but still renders the Agent row', () => {
-    useRuntimeInfoStore.setState({
-      itemsByComputerId: {},
-      loadingByComputerId: {},
-      errorByComputerId: { 11: 'Computer offline' },
+  it('非本人显示负责人 tag', () => {
+    useAgentStore.setState({
+      overviews: [{ ...overview, ownerUserId: 2, ownerDisplayName: '欧阳娜娜' }],
     })
+    renderList()
 
-    render(
-      <MemoryRouter initialEntries={['/agents']}>
-        <Routes>
-          <Route path="/agents" element={<AgentsList />} />
-        </Routes>
-      </MemoryRouter>,
-    )
-
-    // 行内容照常渲染：runtime 名回退为原始 runtimeType，模型状态照常计算。
-    expect(screen.getByText(/claude · 模型未配置/)).toBeInTheDocument()
-    // 不再出现离线横幅与其重试入口。
-    expect(screen.queryByText('Computer offline')).not.toBeInTheDocument()
-    expect(screen.queryByText('电脑离线，暂时无法查看编程工具')).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: '重试 BPR 5 验收电脑 Runtime' }),
-    ).not.toBeInTheDocument()
+    expect(screen.getByText('欧阳娜娜')).toBeInTheDocument()
   })
 
   it('returns to Profile instead of re-entering Agent detail history', async () => {
@@ -121,14 +101,7 @@ describe('AgentsList', () => {
   })
 
   it('exposes a stable named entry and navigates to Agent detail', async () => {
-    render(
-      <MemoryRouter initialEntries={['/agents']}>
-        <Routes>
-          <Route path="/agents" element={<AgentsList />} />
-          <Route path="/agents/:id" element={<div>Agent 详情</div>} />
-        </Routes>
-      </MemoryRouter>,
-    )
+    renderList()
 
     fireEvent.click(screen.getByRole('button', { name: '打开 Agent QA Agent' }))
     expect(await screen.findByText('Agent 详情')).toBeInTheDocument()

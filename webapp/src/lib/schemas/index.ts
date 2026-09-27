@@ -229,6 +229,7 @@ export type { ConnectionStatus } from './session-options'
 // ─── Server RPC API Types ────────────────────────────────────────────
 
 export type {
+  AgentOverviewResponse,
   AgentResponse,
   CreateAgentParams,
   GitBranch,
