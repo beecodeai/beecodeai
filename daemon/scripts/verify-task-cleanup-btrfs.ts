@@ -40,6 +40,15 @@ async function writeTaskData(root: string): Promise<void> {
   }
 }
 
+async function createNestedSubvolumes(root: string): Promise<void> {
+  const parent = join(root, 'workdirs', 'nested-parent')
+  const child = join(parent, 'nested-child')
+  await mkdir(join(parent, '..'), { recursive: true })
+  execFileSync('/usr/bin/btrfs', ['subvolume', 'create', parent], { stdio: 'pipe' })
+  execFileSync('/usr/bin/btrfs', ['subvolume', 'create', child], { stdio: 'pipe' })
+  await writeFile(join(child, 'nested.txt'), 'nested data')
+}
+
 function verifyRestartRecognition(taskId: number, expectedRootId: number): void {
   execFileSync(
     process.execPath,
@@ -84,6 +93,7 @@ async function verifySubvolume(): Promise<void> {
   assert(rootId === storage.subvolumeId, 'Task subvolume rootid mismatch')
   verifyRestartRecognition(taskId, rootId)
   await writeTaskData(root)
+  await createNestedSubvolumes(root)
   assert(
     (await cleanupTaskStorage(taskId)).status === 'cleaned',
     'subvolume cleanup was not cleaned',
@@ -99,6 +109,7 @@ async function verifyDirectoryOnBtrfs(): Promise<void> {
   const taskId = testTaskId()
   const root = taskRoot(taskId)
   await writeTaskData(root)
+  await createNestedSubvolumes(root)
   assert(
     (await inspectTaskStorage(taskId)).kind === 'directory',
     'directory was not identified as directory',

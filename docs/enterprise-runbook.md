@@ -179,6 +179,7 @@ Server 周期性（`BEECODEAI_SERVER_CLEANER_INTERVAL_MS`，默认 60000ms）向
 - 清理延迟默认 3 天：`BEECODEAI_SERVER_TASK_TTL=259200`（秒）。只有 `closedAt` 早于 `now - TTL` 且尚未清理的 Task 才会被清理。
 - `BEECODEAI_SERVER_TASK_TTL=0` 禁用 cleaner，不清理任何 closed Task。
 - 清理成功记录在 `tasks.cleanedAt` 水位；已清理的 Task 后续 tick 不再重扫。Task reopen→再次 closed 后会重新纳入清理。
+- Btrfs Task 工作区内存在嵌套子卷时，Daemon 会在首次顶层删除失败后按最深优先顺序删除内部子卷，再重试顶层删除；最终失败以 `TaskCleanupFailed` 返回，cleaner 日志包含具体文件系统失败摘要且不会推进 `cleanedAt`。
 - 相关 Computer 离线时本轮跳过该 Computer，每个 Computer 每轮最多一条聚合 warn；恢复后下一轮补齐。
 - 配置入口：`BEECODEAI_SERVER_TASK_TTL` 随 Server 环境变量传入；企业部署的配置方式见 §2.5。
 
@@ -483,4 +484,3 @@ Gitea 官方 CLI 为 tea；在 daemon 主机（Agent 运行处）安装并登录
 
 - 登录时 --git-credentials 会注册 git credential helper，git HTTPS clone / push 免密。
 - token 经环境变量 GITEA_SERVER_TOKEN 传入，避免进 argv；卸载用 tea logins delete gitea 再删二进制。
-

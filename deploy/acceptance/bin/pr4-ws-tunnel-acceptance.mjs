@@ -16,6 +16,8 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, readFileSync } from 'node:fs'
+import { lstat, mkdir, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import WebSocket from 'ws'
@@ -35,7 +37,9 @@ import {
   daemonConfigPath,
 } from '../environment/product-config.mjs'
 import { postRpc, waitForComputer, waitForDaemon, waitForServer } from '../environment/readiness.mjs'
-import { writeFile, mkdir } from 'node:fs/promises'
+
+const requireFromServer = createRequire(join(serverRoot, 'package.json'))
+const { Client } = requireFromServer('pg')
 
 const results = []
 const daemonLog = []
@@ -456,7 +460,29 @@ try {
   await step('entry-08+12b-task-cleanup', async () => {
     const task2 = await rpcOk('task/create', { repoId: repo.id, title: 'PR4 cleanup task' })
     await rpcOk('comment/create', { taskId: task2.id, content: '[@PR4 agent](mention://agent/' + agent.id + ')' })
-    await sleep(3000)
+    const taskRoot = join(layout.daemonDataRoot, 'tasks', String(task2.id))
+    const taskRootStat = await waitFor('cleanup task root', async () => {
+      try {
+        return await lstat(taskRoot)
+      } catch (error) {
+        if (error?.code === 'ENOENT') return false
+        throw error
+      }
+    }, 60000)
+    if (Number(taskRootStat.ino) !== 256) {
+      throw new Error('cleanup task root is not a Btrfs subvolume')
+    }
+
+    const nestedParent = join(taskRoot, 'workdirs', 'nested-parent')
+    const nestedChild = join(nestedParent, 'nested-child')
+    const uploadPath = join(taskRoot, 'uploads', 'acceptance', 'attachment.txt')
+    await mkdir(join(taskRoot, 'workdirs'), { recursive: true })
+    execFileSync('/usr/bin/btrfs', ['subvolume', 'create', nestedParent])
+    execFileSync('/usr/bin/btrfs', ['subvolume', 'create', nestedChild])
+    await writeFile(join(nestedChild, 'payload.txt'), 'nested cleanup acceptance\n')
+    await mkdir(join(taskRoot, 'uploads', 'acceptance'), { recursive: true })
+    await writeFile(uploadPath, 'attachment cleanup acceptance\n')
+
     const before = daemonLog.join('').length
     await rpcOk('task/close', { id: task2.id })
     const hits = await waitFor('task/cleanup in daemon log', () => {
@@ -465,7 +491,31 @@ try {
         ? fresh.split('\n').filter((l) => l.includes('task/cleanup')).slice(-1)[0]
         : false
     }, 60000)
-    return 'cleaner invoked daemon task/cleanup: ' + short(hits, 200)
+    await waitFor('task root removed', async () => {
+      try {
+        await lstat(taskRoot)
+        return false
+      } catch (error) {
+        if (error?.code === 'ENOENT') return true
+        throw error
+      }
+    }, 60000)
+
+    const database = new Client({ connectionString: acceptanceDatabaseUrl(databaseName) })
+    await database.connect()
+    let cleanedAt
+    try {
+      const query = await database.query('SELECT "cleanedAt" FROM "tasks" WHERE "id"=$1', [task2.id])
+      cleanedAt = query.rows[0]?.cleanedAt ?? null
+    } finally {
+      await database.end()
+    }
+    if (cleanedAt === null) throw new Error('cleaner did not persist tasks.cleanedAt')
+
+    return (
+      'nested-depth=2 root-removed=true uploads-removed=true cleanedAt-set=true: ' +
+      short(hits, 160)
+    )
   })
 
   // 12) 断线恢复：重启 Daemon，Server 先离线再自动 online
@@ -521,6 +571,7 @@ try {
   await stopDaemon()
   if (server) { await stopOwnedProcess(server).catch(() => {}); server = null }
   try { await provisionAcceptanceDatabase('drop', databaseName) } catch (error) { console.log('WARN drop db: ' + error.message) }
+  try { await rm(layout.environmentRoot, { recursive: true, force: true }) } catch (error) { console.log('WARN remove environment: ' + error.message) }
   const failed = results.filter((r) => r.status === 'fail')
   const path = await writeReport(failed.length === 0 ? 'passed' : 'failed')
   console.log('SUMMARY total=' + results.length + ' pass=' + results.filter((r) => r.status === 'pass').length + ' fail=' + failed.length)

@@ -2,11 +2,17 @@
 
 import { lstat as defaultLstat, rm as defaultRm } from 'node:fs/promises'
 import { taskRoot as defaultTaskRoot } from './task-paths'
-import { deleteTaskStorage, inspectTaskStorage, type TaskStorage } from './task-subvolume'
+import {
+  deleteNestedTaskStorage,
+  deleteTaskStorage,
+  inspectTaskStorage,
+  type TaskStorage,
+} from './task-subvolume'
 
 type CleanupResult = { status: 'cleaned' | 'already-cleaned' }
 type InspectTaskStorage = (taskId: number) => Promise<TaskStorage>
 type DeleteTaskStorage = (taskId: number) => Promise<unknown>
+type DeleteNestedTaskStorage = (taskId: number) => Promise<{ deleted: number }>
 type Lstat = (path: string) => Promise<unknown>
 type Remove = (path: string, options: { recursive: true; force: false }) => Promise<void>
 
@@ -14,6 +20,7 @@ export interface TaskCleanupServiceOptions {
   taskRoot?: (taskId: number) => string
   inspect?: InspectTaskStorage
   deleteTaskStorage?: DeleteTaskStorage
+  deleteNestedTaskStorage?: DeleteNestedTaskStorage
   lstat?: Lstat
   rm?: Remove
 }
@@ -32,6 +39,7 @@ export function createTaskCleanupService(
   const taskRoot = options.taskRoot ?? defaultTaskRoot
   const inspect = options.inspect ?? inspectTaskStorage
   const removeSubvolume = options.deleteTaskStorage ?? deleteTaskStorage
+  const removeNestedSubvolumes = options.deleteNestedTaskStorage ?? deleteNestedTaskStorage
   const lstat = options.lstat ?? defaultLstat
   const rm = options.rm ?? defaultRm
 
@@ -50,11 +58,20 @@ export function createTaskCleanupService(
     const path = taskRoot(taskId)
     const storage = await inspect(taskId)
     if (storage.kind === 'missing') return { status: 'already-cleaned' }
-    if (storage.kind === 'subvolume') {
-      await removeSubvolume(taskId)
-      return { status: 'cleaned' }
+    const cleanupOnce = async (): Promise<CleanupResult> => {
+      if (storage.kind === 'subvolume') {
+        await removeSubvolume(taskId)
+        return { status: 'cleaned' }
+      }
+      return removeDirectory(path)
     }
-    return removeDirectory(path)
+    try {
+      return await cleanupOnce()
+    } catch (error) {
+      const nested = await removeNestedSubvolumes(taskId)
+      if (nested.deleted === 0) throw error
+      return cleanupOnce()
+    }
   }
 
   return { cleanup }
