@@ -27,7 +27,8 @@
     "benchmark:http-logging": "tsx scripts/benchmark-http-logging.ts",
     "auth:recover": "node dist/auth-recovery.js",
     "backfill:task-collaboration": "node dist/backfill-task-collaboration.js",
-    "backfill:memory-pool-owner": "node dist/backfill-memory-pool-owner.js"
+    "backfill:memory-pool-owner": "node dist/backfill-memory-pool-owner.js",
+    "backfill:attachment-created-by": "node dist/backfill-attachment-created-by.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.112.5",

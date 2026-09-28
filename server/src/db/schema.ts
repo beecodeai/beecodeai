@@ -600,6 +600,8 @@ export const attachments = pgTable(
   {
     id: text('id').primaryKey(),
     taskId: integer('taskId'),
+    // 上传者（Human=userId；Agent=其 Computer owner）；行级审计字段与 tasks.createdByUserId 同款。
+    createdByUserId: integer('createdByUserId'),
     filename: text('filename').notNull(),
     extension: text('extension').notNull(),
     sizeBytes: bigint('sizeBytes', { mode: 'number' }).notNull(),

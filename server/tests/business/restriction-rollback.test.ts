@@ -453,6 +453,7 @@ describe('attachment upload limit', () => {
         filename: 'mismatch.bin',
         tempPath,
         sizeBytes: 1,
+        createdByUserId: 1,
       }),
     ).rejects.toMatchObject({ code: 'InternalError', message: 'Attachment size mismatch' })
   })
@@ -466,6 +467,7 @@ describe('attachment upload limit', () => {
         filename: 'oversized.bin',
         tempPath,
         sizeBytes: ATTACHMENT_MAX_BYTES,
+        createdByUserId: 1,
       }),
     ).rejects.toMatchObject({ code: 'PayloadTooLarge', message: '长期附件最大 25 MiB' })
   })

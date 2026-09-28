@@ -1,11 +1,13 @@
 import { open } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { eq } from 'drizzle-orm'
+import { assertOrphanAttachmentReadable } from './attachment-access.js'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from './attachment-limits.js'
 import { attachmentDate, attachmentFilePath, parseAttachmentRef } from './attachment-ref.js'
 import type { BinaryResult } from './binary-result.js'
 import { attachments } from './db/schema.js'
 import { resolveFileContentType } from './mime-resolver.js'
+import type { RepoReadActor } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 /**
@@ -26,6 +28,7 @@ export function attachmentReadError(error: unknown): RpcError {
 export async function readAttachmentBinary(
   ctx: Parameters<RpcHandler>[0],
   value: string,
+  actor: RepoReadActor,
 ): Promise<BinaryResult> {
   const requested = parseAttachmentRef(value)
   const [row] = await ctx.deps.db.orm
@@ -53,6 +56,8 @@ export async function readAttachmentBinary(
     throw new RpcError('PayloadTooLarge', attachmentTooLargeMessage(), {
       maxBytes: ATTACHMENT_MAX_BYTES,
     })
+  // B1：归属判定放在 413 之后、开文件之前，保持既有资源上限语义。
+  assertOrphanAttachmentReadable(row, actor)
   const filePath = attachmentFilePath(ctx.deps.attachmentDir, canonical)
   let handle: Awaited<ReturnType<typeof open>> | undefined
   try {

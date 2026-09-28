@@ -1,6 +1,7 @@
 import { and, count, desc, eq, exists, gt, inArray, lt, lte, ne, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
+import { assertOrphanAttachmentReadable } from './attachment-access.js'
 import { parseAttachmentRef } from './attachment-ref.js'
 import { IdSchema, objectNotFound, parse, type Register, taskListRow } from './business-shared.js'
 import { recordTaskChange } from './committed-changes.js'
@@ -172,6 +173,9 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     for (const attachmentId of attachmentIds) {
       if (!byId.has(attachmentId)) objectNotFound('attachment', attachmentId)
     }
+    // 防冒领：孤儿附件首次认领必须是创建者或超管（已挂附件跳过，跨任务引用照旧）。
+    if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+    for (const attachment of claimed) assertOrphanAttachmentReadable(attachment, actor)
     const mentionedUserIds = await activeUserIdsInOrder(tx, mentions.userIds)
     const createdByUserId = author.type === 'human' ? author.id : actorUserId
     const [created] = await tx

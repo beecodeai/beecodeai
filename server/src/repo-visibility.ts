@@ -61,12 +61,13 @@ export function repoReadActorForHuman(userId: number, isSuperAdmin: boolean): Re
 export async function resolveRepoReadActor(ctx: HandlerCtx): Promise<RepoReadActor | null> {
   if (ctx.humanPrincipal)
     return repoReadActorForHuman(ctx.humanPrincipal.userId, ctx.humanPrincipal.isSuperAdmin)
-  if (ctx.agentPrincipal) {
+  const computerId = ctx.agentPrincipal?.computerId ?? ctx.computerPrincipal?.computerId
+  if (computerId !== undefined) {
     const [row] = await ctx.deps.db.orm
       .select({ ownerUserId: computers.ownerUserId, isSuperAdmin: users.isSuperAdmin })
       .from(computers)
       .leftJoin(users, eq(users.id, computers.ownerUserId))
-      .where(eq(computers.id, ctx.agentPrincipal.computerId))
+      .where(eq(computers.id, computerId))
       .limit(1)
     if (!row) return null
     return { userId: Number(row.ownerUserId), isSuperAdmin: row.isSuperAdmin === true }

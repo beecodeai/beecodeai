@@ -2,6 +2,7 @@ import { mkdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
+import { assertOrphanAttachmentReadable } from './attachment-access.js'
 import { attachmentReadError } from './attachment-binary.js'
 import { createAttachmentId } from './attachment-id.js'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from './attachment-limits.js'
@@ -16,6 +17,7 @@ import { parse, type Register, stamp } from './business-shared.js'
 import { attachments, tasks } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { resolveFileContentType, resolveKnownContentType } from './mime-resolver.js'
+import { requireRepoReadActor } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { TaskTransaction } from './task-events.js'
 
@@ -66,7 +68,11 @@ function notFound(type: string, id: string | number): never {
 
 export async function commitAttachment(
   deps: ServerDependencies,
-  input: z.infer<typeof AttachmentUploadMetadataSchema> & { tempPath: string; sizeBytes: number },
+  input: z.infer<typeof AttachmentUploadMetadataSchema> & {
+    tempPath: string
+    sizeBytes: number
+    createdByUserId: number
+  },
 ): Promise<Record<string, unknown>> {
   if (
     !Number.isSafeInteger(input.sizeBytes) ||
@@ -112,6 +118,7 @@ export async function commitAttachment(
         .values({
           id,
           taskId: input.taskId ?? null,
+          createdByUserId: input.createdByUserId,
           filename: input.filename,
           extension,
           sizeBytes: input.sizeBytes,
@@ -162,6 +169,8 @@ const attachmentGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: z.string() }), raw)
   const [row] = await ctx.deps.db.orm.select().from(attachments).where(eq(attachments.id, p.id))
   if (!row) notFound('attachment', p.id)
+  const actor = await requireRepoReadActor(ctx)
+  assertOrphanAttachmentReadable(row, actor)
   return publicAttachment(ctx.deps, row)
 }
 

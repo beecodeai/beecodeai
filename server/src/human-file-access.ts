@@ -3,10 +3,11 @@ import { and, eq, isNull } from 'drizzle-orm'
 import { attachmentRelativePath, parseAttachmentRef } from './attachment-ref.js'
 import { authSessions, users } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
+import type { RepoReadActor } from './repo-visibility.js'
 import { type HumanPrincipal, RpcError } from './rpc.js'
 import { createWorkfileRef, parseWorkfileRef } from './workfile-ref.js'
 
-type SessionSecret = { id: number; userId: number; tokenHash: Buffer }
+type SessionSecret = { id: number; userId: number; tokenHash: Buffer; isSuperAdmin: boolean }
 export type HumanFileSigner = Pick<SessionSecret, 'id' | 'tokenHash'>
 
 export function humanFileSigner(principal: HumanPrincipal, rawToken: string): HumanFileSigner {
@@ -54,6 +55,7 @@ async function activeSession(
       userId: authSessions.userId,
       tokenHash: authSessions.tokenHash,
       userStatus: users.status,
+      isSuperAdmin: users.isSuperAdmin,
     })
     .from(authSessions)
     .innerJoin(users, eq(users.id, authSessions.userId))
@@ -61,7 +63,12 @@ async function activeSession(
     .limit(1)
   if (row?.userStatus !== 'active')
     throw new RpcError('HumanSessionInvalid', 'Human session is invalid', undefined, 401)
-  return { id: row.id, userId: row.userId, tokenHash: row.tokenHash }
+  return {
+    id: row.id,
+    userId: row.userId,
+    tokenHash: row.tokenHash,
+    isSuperAdmin: row.isSuperAdmin === true,
+  }
 }
 
 function signature(secret: Pick<SessionSecret, 'tokenHash'>, canonicalRef: string): string {
@@ -86,7 +93,7 @@ export async function authorizeFileAccess(
   deps: ServerDependencies,
   accessToken: string | undefined,
   canonicalRef: string,
-): Promise<void> {
+): Promise<RepoReadActor> {
   const match = /^([1-9]\d*)\.([A-Za-z0-9_-]{43})$/.exec(accessToken ?? '')
   const authSessionId = Number(match?.[1])
   const actual = match?.[2]
@@ -99,4 +106,5 @@ export async function authorizeFileAccess(
   const expectedBytes = Buffer.from(expected, 'ascii')
   if (actualBytes.length !== expectedBytes.length || !timingSafeEqual(actualBytes, expectedBytes))
     throw new RpcError('AuthenticationRequired', 'File authentication is required', undefined, 401)
+  return { userId: secret.userId, isSuperAdmin: secret.isSuperAdmin }
 }
