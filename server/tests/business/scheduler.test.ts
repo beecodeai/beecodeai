@@ -230,10 +230,10 @@ it('emits durable auto-follow-ups and uses their activity projection for the int
     {
       type: 'auto_follow_up',
       content:
-        '[@Agent 1](mention://agent/1) 请回顾任务目标、最近进展和未完成事项，继续推进任务，及时评论汇报进度。若在等待外部结果，请立即检查并持续跟进；若是协调任务，请检查并推动相关任务。不要只汇报现状后结束，有阻塞请处理或明确上报。若已无任何 Agent 可执行的事项，只剩 Boss 处理，请说明工作已完成；reviewer 可以在核验后执行关闭自动跟进。',
+        '[@Agent 1](mention://agent/1) 请回顾任务目标、最近进展和未完成事项，继续推进任务。先自己检查、检验：交付不合格、不完整、留下尾巴就是没完成，不要交给 Boss 明显有问题的结果；反思自己的交付，找事情做，把没做好的做好，不要干等，不要每次都回复没用的废话。决策、交付、代码要研究清楚、考虑充分再定，把依据讲明白——理由、研究证据、设计依据，从用户角度，以用户需求和体验为标准做判断；给推荐决策写到提案，提案要附设计原型、交互效果，让 Boss 能直接看清楚、看明白。若在等待外部结果，请立即检查并持续跟进；若是协调任务，请检查并推动相关任务。有新的进展或问题就评论汇报，不要只汇报现状后结束，有阻塞请处理或明确上报；若确认已无任何 Agent 可执行的事项、只剩 Boss 处理且交付已自查合格，直接说明「已完成并自查合格」，由 reviewer 核验后关闭自动跟进。',
     },
   ])
-  expect(rows[0]?.content).toContain('reviewer 可以在核验后执行关闭自动跟进')
+  expect(rows[0]?.content).toContain('由 reviewer 核验后关闭自动跟进')
   expect(rows[0]?.content.match(/mention:\/\/agent\//g)).toHaveLength(1)
   expect(
     await target.one(
