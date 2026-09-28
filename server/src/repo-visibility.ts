@@ -151,7 +151,17 @@ export async function canManageRepo(
 }
 
 /**
- * 库级「治理」：仅现负责人（repos.ownerUserId）或超管。用于改负责人、加删成员、删库。
+ * 纯判定：actor 是否为「该行的负责人」或超管。供已持有 repo 行的返回处使用，
+ * 避免为每个 list 行再查一次库；语义与 canGovernRepo 完全一致。
+ */
+export function isRepoGovernor(actor: RepoReadActor | null, ownerUserId: unknown): boolean {
+  if (!actor) return false
+  if (actor.isSuperAdmin) return true
+  return ownerUserId !== null && ownerUserId !== undefined && Number(ownerUserId) === actor.userId
+}
+
+/**
+ * 库级「治理」：仅现负责人（repos.ownerUserId）或超管。用于改负责人、加删成员、删库、改可见性。
  * owner 为空时只有超管可操作（避免任一可读者把自己提为负责人）。
  */
 export async function canGovernRepo(
@@ -166,7 +176,7 @@ export async function canGovernRepo(
     .from(repos)
     .where(eq(repos.id, repoId))
     .limit(1)
-  return row !== undefined && row.ownerUserId !== null && Number(row.ownerUserId) === actor.userId
+  return row !== undefined && isRepoGovernor(actor, row.ownerUserId)
 }
 
 /** 「我参与/负责的库」= 我是成员 ∪ 我是负责人。用于全局列表与 canManage 判定。 */
