@@ -90,7 +90,7 @@
     sudo ./deploy.sh --deployment <代号>
 
 - 只重建 Server 容器，PostgreSQL / Meilisearch（external 模式为外部实例）与数据卷不动；Server 启动自动执行 database migration。external 模式如需刷新外部配置，重跑时加 `--external-env-file`。
-- **附件卷自动迁移**：附件卷固定为 `beecodeai-<代号>-server-attachments`。若目标卷不存在、而旧卷 `beecodeai-<代号>_server-attachments`（或 Server 当前实际挂载的卷）存在，升级会复制数据、校验文件数与字节、新容器 healthy 后删除旧卷；任一步失败保留旧卷与迁移标记，重跑自动续传。可用 `--attachment-volume <name>` 指定并复用已有卷（写入状态文件，后续无参升级沿用）。
+- **附件卷自动迁移**：附件卷固定为 `beecodeai-<代号>-server-attachments`。若目标卷不存在、而旧卷 `beecodeai-<代号>_server-attachments`（或 Server 当前实际挂载的卷）存在，升级会复制数据、校验文件数与字节、新容器 healthy 后删除旧卷；任一步失败保留旧卷与迁移标记，重跑自动续传。可用 `--attachment-volume <name>` 指定并复用已有卷（写入状态文件，后续升级沿用）。
 - **存量数据自动回填**：Server healthy 后，deploy.sh 在容器内执行该版本附带的幂等回填脚本（先 dry-run 打印摘要，再 `--apply`）；任一步失败会中止升级并保留现场，回填脚本可单独在容器内重跑（幂等）。
 - **部分 NOT NULL 回填迁移的前置**：这类迁移在库内缺少必要账号时会 fail loud、整事务回滚（Server 起不来）；升级前确保库内存在一个 active 超管。
 - 迁移与回填的清单 / 语义随版本演进，以该版本 `server/drizzle/`、`deploy/enterprise/deploy.sh` 与各回填脚本 `--help` 为准；本 Runbook 不逐条列举。
@@ -111,7 +111,7 @@
 
 企业已有 PostgreSQL 17 / Meilisearch 时，用 `--external-env-file` 复用；脚本只创建/管理本部署的 Server 容器与附件卷，不创建、不启动、不删除、不升级外部依赖。该模式在首装时选定，之后不可切换。
 
-外部 env 文件里除下列保护键外的 `BEECODEAI_SERVER_*` 都会透传到 Server 容器（同键后写覆盖前写）；非该前缀的键忽略。可用它设置 `BEECODEAI_SERVER_DATABASE_POOL_MAX`、`BEECODEAI_SERVER_TASK_TTL` 等运行参数，无参升级不丢。
+外部 env 文件里除下列保护键外的 `BEECODEAI_SERVER_*` 都会透传到 Server 容器（同键后写覆盖前写）；非该前缀的键忽略。可用它设置 `BEECODEAI_SERVER_DATABASE_POOL_MAX`、`BEECODEAI_SERVER_TASK_TTL` 等运行参数，升级不丢。
 
     BEECODEAI_SERVER_DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<db>
     # 以下三项可选；缺省时搜索降级，之后可在 App 内配置。
@@ -135,10 +135,10 @@ Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境
 - `--external-network`：可选的已有 Docker 网络名；不传则用 Compose 默认网络。外部 PG/Meili 必须能被 Server 按 env 中的 hostname 访问。
 - compose 只含 Server 服务：无 postgres/meilisearch service、无依赖卷、无 depends_on；只 docker load server.docker。外部值中的 `$` 与单引号按 Compose 规则转义。
 
-升级（无参重跑，或加 `--external-env-file` 刷新外部配置）：
+升级（按部署代号重跑；external 模式如需刷新外部配置，再加 `--external-env-file`）：
 
-    sudo ./deploy.sh
-    sudo ./deploy.sh --external-env-file /secure/beecodeai-server.env
+    sudo ./deploy.sh --deployment <代号>
+    sudo ./deploy.sh --deployment <代号> --external-env-file /secure/beecodeai-server.env
 
 - upgrade 只重建 Server；status 增加 `Dependencies:` 行（external / bundled）；uninstall 只删除本部署 Server 容器与网络，保留附件卷、制品目录、状态文件和外部依赖数据。
 
