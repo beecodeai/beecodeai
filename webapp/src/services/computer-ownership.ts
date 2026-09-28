@@ -70,23 +70,6 @@ export function filterMyComputers(computers: Computer[], userId: number | null):
   )
 }
 
-/** 默认选中的电脑：最近活跃优先，其次最近创建。 */
-export function pickDefaultComputer(computers: Computer[]): Computer | null {
-  let best: Computer | null = null
-  for (const computer of computers) {
-    const seen = computer.lastSeenAt ?? 0
-    const bestSeen = best?.lastSeenAt ?? 0
-    if (
-      best === null ||
-      seen > bestSeen ||
-      (seen === bestSeen && computer.createdAt > best.createdAt)
-    ) {
-      best = computer
-    }
-  }
-  return best
-}
-
 export function getKnownComputerReachability(
   computerId: number,
   computers: Computer[],

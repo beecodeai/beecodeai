@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { useAppRuntime } from '@/app/app-controller'
 import type { Computer } from '@/lib/schemas/computers-api'
-import { filterMyComputers, pickDefaultComputer } from '@/services/computer-ownership'
+import { filterMyComputers } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 
 export interface MyComputers {
@@ -11,8 +11,6 @@ export interface MyComputers {
   loaded: boolean
   loading: boolean
   error: string | null
-  /** 进入页面时的默认电脑：最近活跃优先，其次最近创建。 */
-  defaultComputer: Computer | null
 }
 
 /**
@@ -28,6 +26,6 @@ export function useMyComputers(): MyComputers {
 
   return useMemo(() => {
     const mine = filterMyComputers(computers, userId)
-    return { computers: mine, loaded, loading, error, defaultComputer: pickDefaultComputer(mine) }
+    return { computers: mine, loaded, loading, error }
   }, [computers, userId, loaded, loading, error])
 }

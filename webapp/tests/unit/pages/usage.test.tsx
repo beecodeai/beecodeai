@@ -196,7 +196,7 @@ describe('UsagePage', () => {
     expect(screen.queryByText('你还没有电脑')).not.toBeInTheDocument()
   })
 
-  it('auto-selects my most recently seen Computer and only lists my Computers', async () => {
+  it('does not auto-select when I have multiple Computers and only lists my Computers', async () => {
     useComputerStore.setState({
       computers: [
         {
@@ -241,10 +241,43 @@ describe('UsagePage', () => {
       )
     })
 
-    await waitFor(() => expect(generate).toHaveBeenCalledWith({ computerId: 2, days: 7 }))
+    expect(screen.getByText('请选择电脑')).toBeInTheDocument()
+    expect(useUsageStore.getState().computerId).toBe(0)
+    expect(generate).not.toHaveBeenCalled()
     // PickerModal 始终渲染候选项，可直接断言同事的电脑不在候选中
     expect(screen.getAllByText('Mine-new').length).toBeGreaterThan(0)
     expect(screen.queryByText('Teammate')).not.toBeInTheDocument()
+  })
+
+  it('auto-selects when I have exactly one Computer', async () => {
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 1,
+          name: 'Mine',
+          ownerUserId: 7,
+          lastSeenAt: 10,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+    generate.mockReturnValue(new Promise(() => {}))
+
+    await act(async () => {
+      render(
+        <MemoryRouter>
+          <UsagePage />
+        </MemoryRouter>,
+      )
+    })
+
+    await waitFor(() => expect(generate).toHaveBeenCalledWith({ computerId: 1, days: 7 }))
+    expect(useUsageStore.getState().computerId).toBe(1)
   })
 
   it('ignores a stale Computer id that is not mine and falls back to my Computer', async () => {
@@ -287,6 +320,57 @@ describe('UsagePage', () => {
     await waitFor(() => expect(generate).toHaveBeenCalledWith({ computerId: 1, days: 7 }))
     expect(generate).not.toHaveBeenCalledWith(expect.objectContaining({ computerId: 99 }))
     expect(useUsageStore.getState().computerId).toBe(1)
+  })
+
+  it('clears a stale Computer id that is not mine when I have multiple Computers', async () => {
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 1,
+          name: 'Mine-old',
+          ownerUserId: 7,
+          lastSeenAt: 10,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 2,
+          name: 'Mine-new',
+          ownerUserId: 7,
+          lastSeenAt: 20,
+          deletedAt: null,
+          createdAt: 2,
+          updatedAt: 2,
+        },
+        {
+          id: 3,
+          name: 'Teammate',
+          ownerUserId: 8,
+          lastSeenAt: 999,
+          deletedAt: null,
+          createdAt: 3,
+          updatedAt: 3,
+        },
+      ],
+      loaded: true,
+      loading: false,
+      error: null,
+    })
+    act(() => useUsageStore.getState().selectComputer(99))
+    generate.mockReturnValue(new Promise(() => {}))
+
+    await act(async () => {
+      render(
+        <MemoryRouter>
+          <UsagePage />
+        </MemoryRouter>,
+      )
+    })
+
+    expect(useUsageStore.getState().computerId).toBe(0)
+    expect(screen.getByText('请选择电脑')).toBeInTheDocument()
+    expect(generate).not.toHaveBeenCalled()
   })
 
   it('does not auto-retry forever when the report request fails', async () => {

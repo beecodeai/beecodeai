@@ -5,6 +5,7 @@ import { NoComputersState } from '@/components/no-computers-state'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
+import { SelectComputerState } from '@/components/select-computer-state'
 import { Button } from '@/components/ui'
 import { useMyComputers } from '@/hooks/use-my-computers'
 import { useComputerStore } from '@/services/computer-store'
@@ -81,18 +82,13 @@ export const PerformancePage: FC = () => {
     if (!myComputers.loaded && !myComputers.loading) void fetchComputers()
   }, [myComputers.loaded, myComputers.loading, fetchComputers])
 
-  // 默认选中我的电脑；已选电脑不属于我（换账号/转走残留）时回落，避免继续查询别人的机器。
+  // 只有唯一一台我的电脑时自动选中；多台时保持空态，由用户主动选。
+  // 已选电脑不属于我（换账号/转走残留）时同样回落，避免继续查询别人的机器。
   useEffect(() => {
     if (!myComputers.loaded) return
     if (myComputers.computers.some((computer) => computer.id === computerId)) return
-    selectComputer(myComputers.defaultComputer?.id ?? 0)
-  }, [
-    computerId,
-    myComputers.loaded,
-    myComputers.computers,
-    myComputers.defaultComputer,
-    selectComputer,
-  ])
+    selectComputer(myComputers.computers.length === 1 ? myComputers.computers[0].id : 0)
+  }, [computerId, myComputers.loaded, myComputers.computers, selectComputer])
 
   useEffect(() => {
     if (providers.length === 0) void fetchProviders()
@@ -219,14 +215,24 @@ export const PerformancePage: FC = () => {
             </div>
           )}
 
-          {noMyComputers && <NoComputersState />}
-
-          {!myComputers.error && !noMyComputers && computerId === 0 && (
+          {!myComputers.error && !myComputers.loaded && (
             <div className="rounded-2xl bg-background px-6 py-10 text-center shadow-sm">
               <Loader2 className="mx-auto animate-spin text-primary" size={22} />
-              <p className="mt-3 text-sm text-muted-foreground">正在选择电脑…</p>
+              <p className="mt-3 text-sm text-muted-foreground">正在加载电脑…</p>
             </div>
           )}
+
+          {noMyComputers && <NoComputersState />}
+
+          {!myComputers.error &&
+            myComputers.loaded &&
+            computerId === 0 &&
+            myComputers.computers.length > 1 && (
+              <SelectComputerState
+                description="选择一台电脑，查看它的模型请求速度与流量"
+                onSelect={() => setPickerOpen(true)}
+              />
+            )}
 
           {computerId !== 0 && loading && !summary && (
             <div className="rounded-2xl bg-background px-6 py-10 text-center shadow-sm">
