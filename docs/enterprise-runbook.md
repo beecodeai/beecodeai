@@ -32,9 +32,9 @@
 
     dist/enterprise/beecodeai-enterprise-<buildId>/
       deploy.sh                    Server 部署脚本（install/upgrade/status/uninstall）
-      server.docker                Server 镜像（docker image save | gzip）
-      images/postgres17.docker     PostgreSQL 17.11 依赖镜像
-      images/meilisearch.docker    Meilisearch v1.53.1 依赖镜像
+      server.docker                Server 镜像（gzip 归档，docker load 可加载）
+      images/postgres17.docker     依赖镜像（版本随发布固定）
+      images/meilisearch.docker    依赖镜像（版本随发布固定）
       server-artifacts/<buildId>/  与客户 Server 托管目录同构（扁平），静态前缀 /dl
         metadata.json              唯一元数据
         install.sh / install.ps1   引导安装脚本
@@ -85,22 +85,15 @@
 
 ### 2.3 升级
 
-带新离线包到现场，解压后**无参重跑**：
+带新离线包到现场，解压后按部署代号重跑；未显式给出的参数从已存的 deploy.env / external.env 复用：
 
-    sudo ./deploy.sh
+    sudo ./deploy.sh --deployment <代号>
 
 - 只重建 Server 容器，PostgreSQL / Meilisearch（external 模式为外部实例）与数据卷不动；Server 启动自动执行 database migration。external 模式如需刷新外部配置，重跑时加 `--external-env-file`。
 - **附件卷自动迁移**：附件卷固定为 `beecodeai-<代号>-server-attachments`。若目标卷不存在、而旧卷 `beecodeai-<代号>_server-attachments`（或 Server 当前实际挂载的卷）存在，升级会复制数据、校验文件数与字节、新容器 healthy 后删除旧卷；任一步失败保留旧卷与迁移标记，重跑自动续传。可用 `--attachment-volume <name>` 指定并复用已有卷（写入状态文件，后续无参升级沿用）。
-- **存量任务协作字段自动回填**：Server healthy 后，deploy.sh 在容器内执行 `node dist/backfill-task-collaboration.js`（先 dry-run 打印摘要，再 `--apply`），把存量任务的创建人 / 负责人 / 关注 / 置顶按 0041 语义补齐；幂等，已回填过再跑为 0 变更。任一步失败会中止升级并保留现场（可单独在容器内重跑，命令同上）。
-- **存量记忆池 owner 自动回填**：迁移 0046 先把所有存量 `memoryPools` 的 `ownerUserId` 占位为 bootstrap 超管；Server healthy 后 deploy.sh 在容器内执行 `node dist/backfill-memory-pool-owner.js`（先 dry-run 打印摘要，再 `--apply`）。脚本只处理仍处于 bootstrap 占位的池，按「引用 Agent → `memories.createdAgentId` → `memories.createdTaskId`」推导 owner；幂等，已归属用户的池（含其 Agent 全删）不会被改回。
-  - **前置条件**：迁移 0046 在「库中已有用户但无 active 超管」时会 `SET NOT NULL` 失败并整事务回滚（有意的 fail loud），升级前需先恢复/指定一个 active 超管；完全无用户的极老实例用 `ownerUserId = 0` 占位，不阻塞启动。
-  - **冲突 / 孤立池人工改派**：无可推导 owner（孤立）或推导出多个 owner（冲突）的池保持 bootstrap 并打印进 dry-run 清单，用显式 map 改派（幂等）：
-    ```bash
-    docker compose -f "$COMPOSE_FILE" exec -T server \
-      node dist/backfill-memory-pool-owner.js --apply --map - < map.json
-    ```
-    map.json 形如 `{ "pools": [{ "poolId": 12, "ownerUserId": 3 }] }`。容器内需文件方式时先 `docker cp map.json <container>:/tmp/`，再 `--map /tmp/map.json`。
-- **存量附件上传者回填（可选）**：迁移 0047 只加 `attachments.createdByUserId` 列，不阻塞启动。需要补齐存量「已挂任务」附件的上传者时，在容器内执行 `node dist/backfill-attachment-created-by.js` 看 dry-run 摘要，确认后加 `--apply`。已挂附件按任务的 `createdByUserId ?? ownerUserId` 回填；孤儿（`taskId` 为空）保持 NULL（仅超管可读）；幂等，重复执行为 0 变更。
+- **存量数据自动回填**：Server healthy 后，deploy.sh 在容器内执行该版本附带的幂等回填脚本（先 dry-run 打印摘要，再 `--apply`）；任一步失败会中止升级并保留现场，回填脚本可单独在容器内重跑（幂等）。
+- **部分 NOT NULL 回填迁移的前置**：这类迁移在库内缺少必要账号时会 fail loud、整事务回滚（Server 起不来）；升级前确保库内存在一个 active 超管。
+- 迁移与回填的清单 / 语义随版本演进，以该版本 `server/drizzle/`、`deploy/enterprise/deploy.sh` 与各回填脚本 `--help` 为准；本 Runbook 不逐条列举。
 - 新 daemon build 目录追加到 <data-dir>/server-artifacts/，旧 build 保留（支持降级/修复与旧客户端）。
 - 升级后各客户端 daemon 的「最新版本」随新 build 出现。
 
@@ -178,8 +171,7 @@ Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境
 ```
 
 - Docker 资源名固定：compose 顶层 `name: beecodeai-<代号>`（不再用 `-p`）；附件卷 `beecodeai-<代号>-server-attachments`（`--attachment-volume` 可覆盖）、PostgreSQL 卷 `beecodeai-<代号>_postgres-data`、Meilisearch 卷 `beecodeai-<代号>_meilisearch-data`（bundled）、默认网络 `beecodeai-<代号>_default`、容器 `beecodeai-server-<代号>` 等。附件卷不自动删除，`uninstall` 只列不删。
-- 一个数据目录只放一个部署；脚本不做旧版命名兼容。
-- 从旧版升级：先在旧数据目录内把 `deploy.<代号>.env` → `deploy.env`、`external.<代号>.env` → `external.env`、`compose.<代号>.yaml` → `docker-compose.yaml`（目录名按需统一为 `~/deploy/beecodeai-<代号>`），再执行 `deploy.sh`。检测到旧命名脚本会明确报错，不会当新装重写。
+- 一个数据目录只放一个部署；脚本按当前命名读取部署文件，不猜测其它命名。
 - 安全边界：`/dl` 与根路径 `/install.sh`、`/install.ps1` 是公开只读静态文件，不做鉴权、签名链接、CDN 或防下载；`deploy.env`/`external.env` 含数据库与 Meilisearch 密钥，权限 0600，不得外传。
 
 ### 2.8 closed Task 物化清理（cleaner）
@@ -226,7 +218,7 @@ Windows 自动化（PowerShell，保留）：
 
 - Server 按 metadata 中 target=<platform>-<arch> 显式挑选**裸 daemon 制品**：Linux tar.gz、macOS zip、Windows beecodeai-windows-x64.exe。
 - Windows 用 beecodeai-windows-x64.exe 原地替换；只有首次安装用 install.ps1 按 target=windows-x64-setup 挑 BeeCodeAI-Setup.exe。
-- Windows 自助升级只支持发布物含裸 daemon 制品（beecodeai-windows-x64.exe）的构建；pre-T8 构建的 windows-x64 是 NSIS Setup，没有 hostSync，不支持降级到该版本之前。Server 对 Windows 目标要求 format=raw，非裸 daemon 按「制品缺失」置 failed，界面显示「升级失败，请重试」，不会执行 Setup。
+- Windows 自助升级只支持发布物含裸 daemon 制品（beecodeai-windows-x64.exe）的构建；不含裸 daemon 制品（无 hostSync）的早期构建不支持自助升级/降级。Server 对 Windows 目标要求 format=raw，非裸 daemon 按「制品缺失」置 failed，界面显示「升级失败，请重试」，不会执行 Setup。
 - macOS 分支：reload = launchctl bootout + bootstrap，重启 = launchctl kickstart -k；候选二进制在 --version 之前以安装用户身份做 ad-hoc codesign（arm64 未签名二进制无法执行）。
 
 手动触发一次 host run（排障用）：
@@ -329,38 +321,6 @@ Scheduled Task：名称 BeeCodeAI Daemon <代号>；动作 beecodeai-desktop.exe
 - 失败/坏包：还原 .bak + 旧 Task XML + 重启，二次 sync 报 failed，界面保留到用户重试。
 - 升级全程不替换 beecodeai-desktop.exe、不跑 Setup、不需要管理员、不弹 UAC（安装用的 Setup 同样在当前用户态运行，不需要管理员）。
 - 开机自启任务归当前用户所有：任务被删或定义漂移时，会在下次升级自动重新注册修复。若删任务后又重启、没有进程触发升级，则用界面「保存并重启」或 `daemon install` 修复。
-- 存量机器（任务仍是旧版提权 Setup 创建、归管理员）按 §3.6 一次性迁移：管理员删旧任务 → 新版零提权 Setup → 确认新任务归当前用户。
-
-### 3.7 存量机器：旧的全局 CLI symlink 处理
-
-老部署（v6 时代）可能在本机留了一个全局软链，例如：
-
-    ls -l /usr/local/bin/beecodeai
-    lrwxrwxrwx 1 root root 40 ... /usr/local/bin/beecodeai -> /home/user/.beecodeai-v6/beecodeai
-
-影响：
-
-- 直接敲 beecodeai 会解析到这个旧二进制，可能不是当前部署，且没有 host/status 新字段。
-- CLI 从二进制路径后缀 /.beecodeai-<代号>/bin/beecodeai 识别「当前部署」；旧布局（如 ~/.beecodeai-v6/beecodeai，无 bin/）不匹配，会明确失败（没有编译期默认代号），不会静默操作到错误部署。
-
-企业版安装**不会**创建全局软链；请始终用部署内绝对路径调用：
-
-    ~/.beecodeai-<代号>/bin/beecodeai daemon status
-
-检测与处理：
-
-    which -a beecodeai
-    readlink -f /usr/local/bin/beecodeai            # 记录原指向，便于回退
-    ls -l /usr/local/bin/beecodeai
-
-    # 不再需要旧全局入口：只删软链，不删任何部署目录
-    sudo rm -f /usr/local/bin/beecodeai
-
-    # 需要保留旧 v6 入口：保留软链，但企业版运维一律用部署内绝对路径，不要用裸 beecodeai
-
-macOS 同为 /usr/local/bin/beecodeai。处理后复核：
-
-    command -v beecodeai && readlink -f "$(command -v beecodeai)" || echo 'no global beecodeai'
 
 ## 4. 回滚与排障
 
