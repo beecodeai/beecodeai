@@ -230,10 +230,10 @@ it('emits durable auto-follow-ups and uses their activity projection for the int
     {
       type: 'auto_follow_up',
       content:
-        '[@Agent 1](mention://agent/1) 请回顾任务目标、最近进展和未完成事项，继续推进任务，及时评论汇报进度。若在等待外部结果，请立即检查并持续跟进；若是协调任务，请检查并推动相关任务。不要只汇报现状后结束，有阻塞请处理或明确上报。若已无任何 Agent 可执行的事项，只剩 Boss 处理，请说明工作已完成；reviewer 可以在核验后执行关闭自动跟进。',
+        '[@Agent 1](mention://agent/1) 请先反思交付是否完整、有没有留下未验证的尾巴：自己检查、验证（门禁、真实环境证据、边界与失败态），把没做好的做好，不要干等。有新的进展或问题就评论汇报；若确认已无任何 Agent 可执行的事项、只剩 Boss 处理且交付已自查通过，直接说明「已完成并自查通过」，不要重复发送相同内容，由 reviewer 核验后关闭自动跟进。',
     },
   ])
-  expect(rows[0]?.content).toContain('reviewer 可以在核验后执行关闭自动跟进')
+  expect(rows[0]?.content).toContain('由 reviewer 核验后关闭自动跟进')
   expect(rows[0]?.content.match(/mention:\/\/agent\//g)).toHaveLength(1)
   expect(
     await target.one(
