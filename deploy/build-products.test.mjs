@@ -12,9 +12,11 @@ import {
 } from "node:fs";
 import { join, resolve } from "node:path";
 import test, { after } from "node:test";
+import { gunzipSync } from "node:zlib";
 import {
 	packageDaemonArtifacts,
 	packageRuntimeTestBundle,
+	saveServerImage,
 } from "./build-products.mjs";
 
 const testRoot = resolve("tmp/build-products-test");
@@ -331,4 +333,71 @@ test("publishes Windows raw-only when no Setup artifact exists", () => {
 	});
 	assert.deepEqual(metadata.targets.map((entry) => entry.target), ["windows-x64"]);
 	assert.equal(existsSync(join(outputDir, "BeeCodeAI-Setup.exe")), false);
+});
+
+function makeImageArchive(archivePath, { manifest, blobs }) {
+	const dir = join(testRoot, "image-src-" + Math.random().toString(36).slice(2));
+	mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest));
+	for (const blob of blobs) {
+		const blobPath = join(dir, blob);
+		mkdirSync(join(blobPath, ".."), { recursive: true });
+		writeFileSync(blobPath, blob + "\n");
+	}
+	const result = spawnSync("tar", ["-cf", archivePath, "manifest.json", ...blobs], {
+		cwd: dir,
+		encoding: "utf8",
+	});
+	assert.equal(result.status, 0, result.stderr || result.stdout);
+}
+
+test("saveServerImage exports via buildx, gzips, and removes the intermediate archive", async () => {
+	rmSync(testRoot, { recursive: true, force: true });
+	mkdirSync(testRoot, { recursive: true });
+	const output = join(testRoot, "server.docker");
+	const spawn = (_command, args) => {
+		assert.equal(args[0], "buildx");
+		const destArg = args.find((arg) => String(arg).startsWith("type=docker,dest="));
+		const dest = String(destArg).slice("type=docker,dest=".length);
+		makeImageArchive(dest, {
+			manifest: [
+				{ Config: "blobs/sha256/config", Layers: ["blobs/sha256/layer1"] },
+			],
+			blobs: ["blobs/sha256/config", "blobs/sha256/layer1"],
+		});
+		return { status: 0 };
+	};
+	await saveServerImage("beecodeai-server:20260818000000-123456789abc", output, {
+		spawn,
+	});
+	const extractedTar = join(testRoot, "extracted.tar");
+	writeFileSync(extractedTar, gunzipSync(readFileSync(output)));
+	const listed = spawnSync("tar", ["-tf", extractedTar], { encoding: "utf8" });
+	assert.equal(listed.status, 0, listed.stderr);
+	assert.match(listed.stdout, /manifest\.json/);
+	assert.match(listed.stdout, /blobs\/sha256\/layer1/);
+	assert.equal(existsSync(output + ".tar"), false);
+});
+
+test("saveServerImage rejects an incomplete buildx archive and leaves no artifact", async () => {
+	rmSync(testRoot, { recursive: true, force: true });
+	mkdirSync(testRoot, { recursive: true });
+	const output = join(testRoot, "server-incomplete.docker");
+	const spawn = (_command, args) => {
+		const destArg = args.find((arg) => String(arg).startsWith("type=docker,dest="));
+		const dest = String(destArg).slice("type=docker,dest=".length);
+		makeImageArchive(dest, {
+			manifest: [
+				{ Config: "blobs/sha256/config", Layers: ["blobs/sha256/layer1"] },
+			],
+			blobs: [],
+		});
+		return { status: 0 };
+	};
+	await assert.rejects(
+		() => saveServerImage("example/image:tag", output, { spawn }),
+		/is incomplete/,
+	);
+	assert.equal(existsSync(output), false);
+	assert.equal(existsSync(output + ".tar"), false);
 });

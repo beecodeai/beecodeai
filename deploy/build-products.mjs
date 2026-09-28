@@ -1,15 +1,13 @@
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
 	chmodSync,
-	closeSync,
 	cpSync,
+	createReadStream,
 	createWriteStream,
 	mkdirSync,
-	openSync,
 	readFileSync,
 	readdirSync,
-	readSync,
 	rmSync,
 	statSync,
 	writeFileSync,
@@ -24,6 +22,7 @@ import {
 	packageDaemonArtifacts,
 	targetDefinition,
 } from "./daemon-artifacts.mjs";
+import { defaultWriteImage } from "./release.mjs";
 
 export { DAEMON_TARGETS, packageDaemonArtifacts };
 
@@ -196,34 +195,26 @@ function inspectServerImage(image, buildId) {
 	}
 }
 
-async function saveServerImage(image, output) {
-	const docker = spawn("docker", ["image", "save", image], {
-		cwd: repoRoot,
-		stdio: ["ignore", "pipe", "inherit"],
-	});
-	const completion = new Promise((resolve, reject) => {
-		docker.once("error", reject);
-		docker.once("close", resolve);
-	});
-	const [code] = await Promise.all([
-		completion,
-		pipeline(
-			docker.stdout,
+// 与 release.mjs 依赖镜像导出一致：buildx --output type=docker 物化完整平台
+// 镜像；defaultWriteImage 内部调用 assertImageArchiveComplete 校验归档确实
+// 含 manifest.json 引用的全部 blob（docker image save 在 content store 只剩
+// 索引时会静默产出残缺归档）。server.docker 保持 gzip 归档。
+export async function saveServerImage(
+	image,
+	output,
+	{ spawn = spawnSync } = {},
+) {
+	const tarPath = `${output}.tar`;
+	try {
+		defaultWriteImage(image, tarPath, spawn);
+		await pipeline(
+			createReadStream(tarPath),
 			createGzip(),
 			createWriteStream(output, { flags: "wx" }),
-		),
-	]);
-	if (code !== 0)
-		throw new Error(`docker image save failed with exit code ${code}`);
-	const header = Buffer.alloc(2);
-	const descriptor = openSync(output, "r");
-	try {
-		readSync(descriptor, header, 0, 2, 0);
+		);
 	} finally {
-		closeSync(descriptor);
+		rmSync(tarPath, { force: true });
 	}
-	if (header[0] !== 0x1f || header[1] !== 0x8b)
-		throw new Error("Server archive is not gzip");
 }
 
 export async function buildServer(context) {
