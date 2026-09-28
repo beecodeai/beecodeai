@@ -6,6 +6,7 @@
 
 import type {
   AgentModelOptions,
+  AgentOverviewResponse,
   AgentResponse,
   CreateAgentParams,
   UpdateAgentParams,
@@ -46,6 +47,13 @@ export class AgentModule {
     return this.#http
       .post('agent/list')
       .then((response) => (response as { items: AgentResponse[] }).items)
+  }
+
+  /** 列表页专用投影：Server 一次算好电脑/负责人/模型展示信息，不查设备。 */
+  listOverview(): Promise<AgentOverviewResponse[]> {
+    return this.#http
+      .post('agent/list', { view: 'overview' })
+      .then((response) => (response as { items: AgentOverviewResponse[] }).items)
   }
 
   create(params: CreateAgentParams): Promise<AgentResponse> {

@@ -15,9 +15,22 @@ export interface AgentResponse {
   toolsMode: 'native' | 'ptc' | null
   description: string
   runtimeType: string
+  /** Runtime 展示名（Server 单点目录；未知 type 为 null） */
+  runtimeName?: string | null
   order: number | null
   createdAt: number
   updatedAt: number
+}
+
+/** Agent 列表页专用投影（agent/list { view: 'overview' }） */
+export interface AgentOverviewResponse extends AgentResponse {
+  computerName: string
+  ownerUserId: number | null
+  ownerDisplayName: string | null
+  modelProviderName: string | null
+  modelKind: 'provider' | 'builtin'
+  modelName: string | null
+  canManage: boolean
 }
 
 export interface CreateAgentParams {

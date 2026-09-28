@@ -233,7 +233,6 @@ describe('handleRuntimeInfo — strict wire contract', () => {
       items: expect.arrayContaining([
         expect.objectContaining({
           type: expect.any(String),
-          name: expect.any(String),
           supportsBuiltinModels: expect.any(Boolean),
           included: expect.any(Boolean),
           deliveryLevel: expect.stringMatching(/^(required|bestEffort)$/),

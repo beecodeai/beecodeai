@@ -9,6 +9,7 @@
 import { Check, ChevronDown, Download, Loader2, Pencil, Sparkles } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import { DeletionImpactList } from '@/components/deletion-impact-list'
 import {
   Button,
@@ -47,10 +48,12 @@ export function ComputerDetail() {
 function NameRow({
   name,
   saving,
+  canManage,
   onCommit,
 }: {
   name: string
   saving: boolean
+  canManage: boolean
   onCommit(value: string): void
 }) {
   const [editing, setEditing] = useState(false)
@@ -94,14 +97,16 @@ function NameRow({
   return (
     <div className="flex items-center gap-2">
       <h2 className="min-w-0 truncate text-xl font-semibold">{name}</h2>
-      <button
-        type="button"
-        aria-label="重命名"
-        onClick={() => setEditing(true)}
-        className="shrink-0 rounded-full p-1.5 text-muted-foreground transition-colors active:bg-muted"
-      >
-        <Pencil size={15} />
-      </button>
+      {canManage && (
+        <button
+          type="button"
+          aria-label="重命名"
+          onClick={() => setEditing(true)}
+          className="shrink-0 rounded-full p-1.5 text-muted-foreground transition-colors active:bg-muted"
+        >
+          <Pencil size={15} />
+        </button>
+      )}
     </div>
   )
 }
@@ -163,6 +168,13 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
     }
   }
 
+  const appRuntime = useOptionalAppRuntime()
+  const myUserId = appRuntime?.user?.id ?? null
+  const isSuperAdmin = appRuntime?.user?.isSuperAdmin === true
+  // 控制类操作 = owner + 超管；非 owner 只看身份事实，不出现管理入口
+  const canManage =
+    isSuperAdmin || (data.computer.ownerUserId !== null && data.computer.ownerUserId === myUserId)
+
   const reachability = data.computer.reachability
   const online =
     reachability === 'online' ||
@@ -210,6 +222,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
               <NameRow
                 name={data.computer.name}
                 saving={renaming}
+                canManage={canManage}
                 onCommit={(value) => void rename(value)}
               />
               <span
@@ -249,7 +262,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
                 <span className="truncate">{data.computer.ownerDisplayName ?? '未设置'}</span>
               </div>
             </div>
-            {(showUpgradeAction || upgradeDone) && (
+            {canManage && (showUpgradeAction || upgradeDone) && (
               <div className="flex items-center justify-between gap-3 border-t border-border px-4 py-3 text-xs">
                 <span className="min-w-0">
                   {installing ? (
@@ -281,59 +294,67 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
             )}
           </section>
 
-          <section className="rounded-2xl bg-background shadow-sm">
-            <button
-              type="button"
-              className="flex w-full items-center gap-3 px-4 py-3.5 text-left"
-              onClick={() => navigate(`/computers/${data.computerId}/skills`)}
+          {canManage && (
+            <section className="rounded-2xl bg-background shadow-sm">
+              <button
+                type="button"
+                className="flex w-full items-center gap-3 px-4 py-3.5 text-left"
+                onClick={() => navigate(`/computers/${data.computerId}/skills`)}
+              >
+                <Sparkles size={18} className="shrink-0 text-indigo-500" />
+                <span className="flex-1 text-[15px]">Skills</span>
+                <span className="text-sm text-muted-foreground">查看这台电脑上的 Skill</span>
+                <ChevronDown size={16} className="-rotate-90 text-muted-foreground" />
+              </button>
+            </section>
+          )}
+
+          {canManage && (
+            <section className="rounded-2xl bg-background shadow-sm">
+              <button
+                type="button"
+                aria-expanded={installOpen}
+                onClick={() => setInstallOpen((value) => !value)}
+                className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors active:bg-muted/50"
+              >
+                <Download size={18} className="shrink-0 text-muted-foreground" />
+                <span className="flex-1 text-[15px]">安装 / 重新安装</span>
+                <ChevronDown
+                  size={16}
+                  className={cn(
+                    'shrink-0 text-muted-foreground transition-transform',
+                    installOpen && 'rotate-180',
+                  )}
+                />
+              </button>
+              {installOpen && <InstallPanel computerId={data.computerId} />}
+            </section>
+          )}
+
+          {canManage && (
+            <section>
+              <div className="rounded-2xl bg-background shadow-sm">
+                <RuntimeSection
+                  runtimeInfos={data.runtimeInfos ?? []}
+                  loading={Boolean(data.runtimeLoading)}
+                  error={data.runtimeError ?? null}
+                  onRetry={data.retryRuntime}
+                  onInstall={(runtimeType) => void data.installRuntime(runtimeType)}
+                />
+              </div>
+            </section>
+          )}
+
+          {canManage && (
+            <Button
+              variant="outline"
+              size="lg"
+              className="w-full bg-background text-destructive"
+              onClick={() => void openDeleteSheet()}
             >
-              <Sparkles size={18} className="shrink-0 text-indigo-500" />
-              <span className="flex-1 text-[15px]">Skills</span>
-              <span className="text-sm text-muted-foreground">查看这台电脑上的 Skill</span>
-              <ChevronDown size={16} className="-rotate-90 text-muted-foreground" />
-            </button>
-          </section>
-
-          <section className="rounded-2xl bg-background shadow-sm">
-            <button
-              type="button"
-              aria-expanded={installOpen}
-              onClick={() => setInstallOpen((value) => !value)}
-              className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors active:bg-muted/50"
-            >
-              <Download size={18} className="shrink-0 text-muted-foreground" />
-              <span className="flex-1 text-[15px]">安装 / 重新安装</span>
-              <ChevronDown
-                size={16}
-                className={cn(
-                  'shrink-0 text-muted-foreground transition-transform',
-                  installOpen && 'rotate-180',
-                )}
-              />
-            </button>
-            {installOpen && <InstallPanel computerId={data.computerId} />}
-          </section>
-
-          <section>
-            <div className="rounded-2xl bg-background shadow-sm">
-              <RuntimeSection
-                runtimeInfos={data.runtimeInfos ?? []}
-                loading={Boolean(data.runtimeLoading)}
-                error={data.runtimeError ?? null}
-                onRetry={data.retryRuntime}
-                onInstall={(runtimeType) => void data.installRuntime(runtimeType)}
-              />
-            </div>
-          </section>
-
-          <Button
-            variant="outline"
-            size="lg"
-            className="w-full bg-background text-destructive"
-            onClick={() => void openDeleteSheet()}
-          >
-            删除电脑
-          </Button>
+              删除电脑
+            </Button>
+          )}
         </div>
       </div>
       <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>

@@ -5,7 +5,7 @@
  * 通过 SDK client.agent.* 读写，启动时调用 fetchAgents() 同步。
  */
 import { create } from 'zustand'
-import type { AgentResponse } from '@/lib/schemas/agents-api.js'
+import type { AgentOverviewResponse, AgentResponse } from '@/lib/schemas/agents-api.js'
 import type { ModelApi } from '@/lib/schemas/provider-api.js'
 import { SdkError } from '@/lib/sdk/errors.js'
 import { getClient } from '@/services/agent-client.js'
@@ -29,9 +29,22 @@ export interface AgentConfig {
   toolsMode: AgentResponse['toolsMode']
   description: string
   runtimeType: string
+  /** Runtime 展示名（Server 单点目录；未知 type 为 null） */
+  runtimeName: string | null
   order: number | null
   createdAt: number
   updatedAt: number
+}
+
+/** 列表页专用投影（agent/list { view: 'overview' }） */
+export interface AgentOverview extends AgentConfig {
+  computerName: string
+  ownerUserId: number | null
+  ownerDisplayName: string | null
+  modelProviderName: string | null
+  modelKind: 'provider' | 'builtin'
+  modelName: string | null
+  canManage: boolean
 }
 
 interface AgentState {
@@ -40,10 +53,15 @@ interface AgentState {
   loaded: boolean
   loading: boolean
   error: string | null
+  overviews: AgentOverview[]
+  overviewLoaded: boolean
+  overviewLoading: boolean
+  overviewError: string | null
 }
 
 interface AgentActions {
   fetchAgents: (options?: StoreRefreshOptions) => Promise<void>
+  fetchAgentOverviews: (options?: StoreRefreshOptions) => Promise<void>
   addAgent: (data: {
     name: string
     computerId: number
@@ -98,9 +116,24 @@ export function fromApi(api: AgentResponse): AgentConfig {
     toolsMode: api.toolsMode,
     description: api.description,
     runtimeType: api.runtimeType,
+    runtimeName: api.runtimeName ?? null,
     order: api.order,
     createdAt: api.createdAt,
     updatedAt: api.updatedAt,
+  }
+}
+
+/** 将列表页投影映射为 AgentOverview */
+export function fromOverviewApi(api: AgentOverviewResponse): AgentOverview {
+  return {
+    ...fromApi(api),
+    computerName: api.computerName,
+    ownerUserId: api.ownerUserId,
+    ownerDisplayName: api.ownerDisplayName,
+    modelProviderName: api.modelProviderName,
+    modelKind: api.modelKind,
+    modelName: api.modelName,
+    canManage: api.canManage,
   }
 }
 
@@ -113,6 +146,10 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
   loaded: false,
   loading: false,
   error: null,
+  overviews: [],
+  overviewLoaded: false,
+  overviewLoading: false,
+  overviewError: null,
 
   fetchAgents: async (options) => {
     const client = getClient()
@@ -131,6 +168,32 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
           loading: false,
           loaded: true,
           error: e instanceof SdkError ? e.message : '加载 Agent 列表失败',
+        })
+      if (options?.throwOnError) throw e
+    }
+  },
+
+  fetchAgentOverviews: async (options) => {
+    const client = getClient()
+    if (!client) {
+      if (options?.throwOnError) throw new Error('未连接 Server')
+      return
+    }
+    if (options?.shouldCommit?.() !== false) set({ overviewLoading: true, overviewError: null })
+    try {
+      const list = await client.agent.listOverview()
+      if (options?.shouldCommit?.() !== false)
+        set({
+          overviews: list.map((api) => fromOverviewApi(api)),
+          overviewLoading: false,
+          overviewLoaded: true,
+        })
+    } catch (e) {
+      if (options?.shouldCommit?.() !== false)
+        set({
+          overviewLoading: false,
+          overviewLoaded: true,
+          overviewError: e instanceof SdkError ? e.message : '加载 Agent 列表失败',
         })
       if (options?.throwOnError) throw e
     }

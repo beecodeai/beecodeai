@@ -13,7 +13,7 @@ export type ResourceFact =
   | { status: 'loading' }
   | { status: 'available'; currentBytes: number; processCount: number }
   | { status: 'empty' }
-  | { status: 'offline' | 'deleted' | 'error'; message: string }
+  | { status: 'offline' | 'deleted' | 'error' | 'hidden'; message: string }
   | {
       status: 'stale'
       currentBytes: number
@@ -38,9 +38,10 @@ export function ResourceFactSection({
         <LabeledValue label="当前会话进程" value={values.processes} />
       </div>
       {values.message && <FactMessage>{values.message}</FactMessage>}
-      {fact.status !== 'loading' && fact.status !== 'available' && onRetry && (
-        <RetryButton onClick={onRetry} />
-      )}
+      {fact.status !== 'loading' &&
+        fact.status !== 'available' &&
+        fact.status !== 'hidden' &&
+        onRetry && <RetryButton onClick={onRetry} />}
     </FactBlock>
   )
 }

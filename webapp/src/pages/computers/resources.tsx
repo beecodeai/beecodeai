@@ -8,6 +8,7 @@
 
 import { Loader2, RefreshCw } from 'lucide-react'
 import { useLocation, useNavigate, useParams } from 'react-router'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import { Button } from '@/components/ui'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { useComputerDetailData } from './detail-data'
@@ -52,9 +53,22 @@ export function ComputerResourcesPage() {
 
 function ComputerResourcesBody({ data }: { data: ComputerReadyView }) {
   const navigate = useNavigate()
+  const appRuntime = useOptionalAppRuntime()
+  const myUserId = appRuntime?.user?.id ?? null
+  const isSuperAdmin = appRuntime?.user?.isSuperAdmin === true
+  const canManage =
+    isSuperAdmin || (data.computer.ownerUserId !== null && data.computer.ownerUserId === myUserId)
   const summary = summarizeStatus(data.health)
   const resource = data.health?.resource ?? null
   const sensors = resource?.thermal.sensors ?? []
+
+  // 资源详情 = 设备内省读（owner + 超管）；非 owner 只给可读文案，不展示指标
+  if (!canManage && !data.deleted)
+    return (
+      <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
+        <p className="px-4 py-10 text-center text-sm text-muted-foreground">资源详情仅负责人可见</p>
+      </div>
+    )
 
   return (
     <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>

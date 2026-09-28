@@ -6,6 +6,15 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+// 当前登录用户 id=1，与 computer.ownerUserId 一致，使控制类入口可见
+vi.mock('@/app/app-controller', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/app/app-controller')>()
+  return {
+    ...actual,
+    useOptionalAppRuntime: () => ({ user: { id: 1, isSuperAdmin: false } }),
+  }
+})
+
 const OLD = '20260816051456-aaaaaaaaaaaa'
 const NEW = '20260816051457-bbbbbbbbbbbb'
 
@@ -17,6 +26,8 @@ const computer = {
   deletedAt: null,
   createdAt: 1,
   updatedAt: 2,
+  ownerUserId: 1,
+  ownerDisplayName: 'Owner',
   daemonInstalledBuildId: OLD,
   daemonSyncStatus: null,
   daemonLatestBuildId: NEW,

@@ -93,6 +93,14 @@ export function AgentForm() {
   const editRuntimeInfo = editRuntimeInfos?.find((item) => item.type === editRuntimeType)
   const editRuntimeLoading = agent ? loadingByComputerId[agent.computerId] === true : false
   const editStoreError = agent ? errorByComputerId[agent.computerId] : null
+  const myUserId = runtime?.user?.id
+  const isSuperAdmin = runtime?.user?.isSuperAdmin === true
+  // 控制 = owner + 超管；非 owner 对他人 Agent 只读，且不拉取设备内省的 runtimeInfo/modelOptions
+  const agentComputer = computers.find((computer) => computer.id === agent?.computerId)
+  const canManageAgent =
+    !isEdit ||
+    isSuperAdmin ||
+    (agentComputer?.ownerUserId != null && agentComputer.ownerUserId === myUserId)
 
   // ── 表单状态：创建态从 copySource 初始化，编辑态由 service 实体重灌 ──
   const [name, setName] = useState(() => agent?.name ?? '')
@@ -176,9 +184,10 @@ export function AgentForm() {
     if (isEdit) fetchAgents()
     if (computers.length === 0) void fetchComputers()
     if (pools.length === 0) void fetchPools()
-    if (agent?.computerId !== undefined) void fetchRuntimeInfos(agent.computerId)
+    if (canManageAgent && agent?.computerId !== undefined) void fetchRuntimeInfos(agent.computerId)
   }, [
     agent?.computerId,
+    canManageAgent,
     computers.length,
     fetchAgents,
     fetchComputers,
@@ -529,8 +538,6 @@ export function AgentForm() {
     !saving
 
   // 只列目标 Computer owner 的模型：非超管且 Computer 不是自己的 → 不列任何自配模型（只留内置）。
-  const myUserId = runtime?.user?.id
-  const isSuperAdmin = runtime?.user?.isSuperAdmin === true
   const targetComputerId = isEdit ? editComputerId : createComputerId
   const targetOwnerId =
     computers.find((computer) => computer.id === targetComputerId)?.ownerUserId ?? myUserId
@@ -804,7 +811,7 @@ export function AgentForm() {
           }
         />
         <div className="flex-1 overflow-auto">
-          <div className="mt-2 divide-y divide-border">
+          <fieldset disabled={!canManageAgent} className="mt-2 divide-y divide-border">
             <section
               className="flex items-center justify-between gap-4 px-4 py-4"
               aria-labelledby="agent-memory-heading"
@@ -880,7 +887,7 @@ export function AgentForm() {
             {descriptionField}
 
             {modelFields}
-          </div>
+          </fieldset>
         </div>
 
         {modelPickers}
@@ -912,6 +919,7 @@ export function AgentForm() {
           testing={testing}
           hasChanges={hasChanges && canSaveEdit}
           canTest={canTest}
+          canManage={canManageAgent}
           onSave={handleSave}
           onTest={handleTest}
           onDelete={() => void openDeleteSheet()}

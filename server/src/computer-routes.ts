@@ -23,6 +23,7 @@ import { buildDaemonInstallCommand } from './daemon-install-command.js'
 import { encodeDaemonInstallConfig } from './daemon-install-config.js'
 import { agents, computers, sessions, users } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
+import { assertComputerControl, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { readServerDeployment } from './server-deployment.js'
 
@@ -103,6 +104,8 @@ const computerGet: RpcHandler = async (ctx, raw) => {
 
 const computerRename: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, name: NameSchema }), raw)
+  const actor = await requireResourceActor(ctx)
+  await assertComputerControl(db(ctx), actor, p.id)
   try {
     const [updated] = await db(ctx)
       .update(computers)
@@ -213,6 +216,7 @@ const computerEnroll: RpcHandler = async (ctx, raw) => {
 
 const computerDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
+  const actor = await requireResourceActor(ctx)
   const result = await ctx.deps.committedChanges.transaction(db(ctx), async (tx, changes) => {
     const [computer] = await tx
       .select()
@@ -222,7 +226,8 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
       .limit(1)
     if (!computer)
       throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
-    if (computer.deletedAt !== null) return { sessionIds: [], taskIds: [] }
+    // 软删=删除：已软删 -> 404；非 owner/超管 -> 403（提案 v7 §3）
+    await assertComputerControl(tx, actor, p.id)
     const at = now()
     const computerAgents = await tx
       .select({ id: agents.id })
@@ -353,6 +358,7 @@ const daemonHostSync: RpcHandler = async (ctx, raw) => {
 const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, buildId: z.string().min(1).optional() }).strict(), raw)
   const root = resolveServerArtifactsDir()
+  const actor = await requireResourceActor(ctx)
   // 事务内 return（而非 throw）才会提交；AlreadyUpToDate 的陈旧失败清理必须提交，所以先返回结果、提交后再抛错。
   const outcome = await db(ctx).transaction(async (tx) => {
     const [row] = await tx
@@ -361,8 +367,8 @@ const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
       .where(eq(computers.id, p.id))
       .for('update')
       .limit(1)
-    if (!row || row.deletedAt !== null)
-      throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
+    if (!row) throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
+    await assertComputerControl(tx, actor, p.id)
     if (row.daemonInstalledBuildId === null)
       throw new RpcError(
         'ComputerNeverInstalled',

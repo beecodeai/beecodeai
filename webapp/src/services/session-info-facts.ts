@@ -27,6 +27,9 @@ export function deriveResourceFact(
   sessionId: number,
 ): ResourceFact {
   if (!entry || entry.loading) return { status: 'loading' }
+  // 资源详情 = 设备内省读（owner + 超管）；非 owner 给可读空态，不显示错误
+  if (entry.errorCode === 'PermissionDenied')
+    return { status: 'hidden', message: '资源详情仅负责人可见' }
 
   const session = entry.resource?.sessions.find((item) => item.sessionId === sessionId)
   if (entry.error) {

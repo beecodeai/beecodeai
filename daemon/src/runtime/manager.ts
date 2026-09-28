@@ -19,13 +19,12 @@ import {
 
 // ─── Runtime 元数据（单一真相源）───────────────────────────────────────────
 //
-// 所有 runtime 的 type / 显示名称 / 内置模型支持 / 默认值 统一在此定义。
+// 所有 runtime 的 type / 内置模型支持 / 默认值 统一在此定义（展示名只在 Server 侧维护）。
 // RUNTIME_TYPES / BUILTIN_MODEL_RUNTIME_TYPES / API 的 runtimeInfos 全部从此派生。
 // 新增 Runtime 只需在此加一条记录。
 
 export interface RuntimeInfo {
   type: string
-  name: string
   supportsBuiltinModels: boolean
   /** 当前正式构建是否包含 Worker adapter */
   included: boolean
@@ -152,7 +151,6 @@ export class RuntimeManager {
       const available = info.included && isRegistered && version !== undefined
       return {
         type,
-        name: info.name,
         supportsBuiltinModels: info.supportsBuiltinModels,
         included: info.included,
         deliveryLevel: info.deliveryLevel,

@@ -9,13 +9,21 @@ interface AgentDetailActionsProps {
   testing: boolean
   hasChanges: boolean
   canTest: boolean
+  /** 仅 owner/超管可改；false 时只读，不出现删除/自检/保存 */
+  canManage: boolean
   onSave: () => void
   onTest: () => void
   onDelete: () => void
 }
 
 export function AgentDetailActions(props: AgentDetailActionsProps) {
-  const { error, saving, deleting, testing, hasChanges, canTest } = props
+  const { error, saving, deleting, testing, hasChanges, canTest, canManage } = props
+  if (!canManage)
+    return (
+      <PageFooter>
+        <p className="text-center text-sm text-muted-foreground">仅负责人可修改该 Agent</p>
+      </PageFooter>
+    )
   return (
     <PageFooter>
       {error && (

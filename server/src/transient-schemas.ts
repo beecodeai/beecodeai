@@ -214,7 +214,31 @@ export const usageResponse = strict({
   }),
   warnings: z.array(z.string()).optional(),
 })
+/**
+ * daemon 入站（宽进）：新 daemon 不再返回 name，老 daemon 仍可能带 name，
+ * 因此 name 可选；Server 会在返回客户端前用 MANAGED_RUNTIME_NAMES 补齐。
+ */
 export const runtimeInfoResponse = strict({
+  items: z.array(
+    strict({
+      type: z.string(),
+      name: z.string().optional(),
+      supportsBuiltinModels: z.boolean(),
+      included: z.boolean(),
+      deliveryLevel: z.enum(['required', 'bestEffort']),
+      execution: z.enum(['embedded', 'externalProduct']),
+      registered: z.boolean(),
+      availability: z.enum(['available', 'unavailable']),
+      installable: z.boolean(),
+      installing: z.boolean(),
+      error: z.string().optional(),
+      unavailableReason: z.string().optional(),
+      version: z.string().optional(),
+    }),
+  ),
+})
+/** 客户端出站（严出）：name 必填，由 Server 单点目录补齐。 */
+export const runtimeInfoClientResponse = strict({
   items: z.array(
     strict({
       type: z.string(),

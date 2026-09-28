@@ -11,11 +11,20 @@ import {
   parse,
   type Register,
 } from './business-shared.js'
-import { agents, memoryPools, modelProviders } from './db/schema.js'
+import { agents, computers, memoryPools, modelProviders, users } from './db/schema.js'
 import { type ModelApi, ModelApiSchema, providerModelApis } from './model-config.js'
 import { mapPostgresError } from './postgres-errors.js'
+import {
+  assertAgentControl,
+  assertComputerControl,
+  requireResourceActor,
+} from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { AGENT_RUNTIME_TYPES } from './schemas/runtime-types.js'
+import {
+  AGENT_RUNTIME_TYPES,
+  MANAGED_RUNTIME_NAMES,
+  type ManagedRuntimeType,
+} from './schemas/runtime-types.js'
 
 const NullableIdSchema = IdSchema.nullable()
 const NullableStringSchema = z.string().nullable()
@@ -98,9 +107,11 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
   assertToolsModeRuntime(p.runtimeType, p.toolsMode)
   const orm = db(ctx)
   const time = now()
+  const actor = await requireResourceActor(ctx)
   try {
     return await orm.transaction(async (tx) => {
-      const computer = await assertComputer(tx, p.computerId)
+      // 目标 Computer 必须存在且未软删，且为 owner/超管（软删=删除 -> 404）
+      const computer = await assertComputerControl(tx, actor, p.computerId)
       const computerOwnerUserId = Number(computer.ownerUserId)
       const selection: ModelSelection = {
         providerId: p.providerId ?? null,
@@ -164,22 +175,65 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
 
 const agentCreate: RpcHandler = (ctx, raw) => createAgent(ctx, raw)
 
+function runtimeNameFor(runtimeType: string): string | null {
+  return MANAGED_RUNTIME_NAMES[runtimeType as ManagedRuntimeType] ?? null
+}
+
 const agentList: RpcHandler = async (ctx, raw) => {
-  parse(z.object({}).strict(), raw)
-  const rows = await db(ctx)
-    .select()
+  const p = parse(z.object({ view: z.literal('overview').optional() }).strict(), raw)
+  const orm = db(ctx)
+  const orderBy = [isNull(agents.order), asc(agents.order), asc(agents.name), asc(agents.id)]
+  if (p.view !== 'overview') {
+    const rows = await orm
+      .select()
+      .from(agents)
+      .where(isNull(agents.deletedAt))
+      .orderBy(...orderBy)
+    return {
+      items: rows.map((row) => ({ ...row, runtimeName: runtimeNameFor(row.runtimeType) })),
+    }
+  }
+  // 列表页专用投影：一次算好电脑/负责人/模型展示信息，不查设备、不查 session。
+  const actor = await requireResourceActor(ctx)
+  const rows = await orm
+    .select({
+      agent: agents,
+      computerName: computers.name,
+      ownerUserId: computers.ownerUserId,
+      ownerDisplayName: users.displayName,
+      providerName: modelProviders.name,
+    })
     .from(agents)
+    .innerJoin(computers, eq(computers.id, agents.computerId))
+    .leftJoin(users, eq(users.id, computers.ownerUserId))
+    .leftJoin(modelProviders, eq(modelProviders.id, agents.providerId))
     .where(isNull(agents.deletedAt))
-    .orderBy(isNull(agents.order), asc(agents.order), asc(agents.name), asc(agents.id))
+    .orderBy(...orderBy)
   return {
-    items: rows,
+    items: rows.map((row) => ({
+      ...row.agent,
+      runtimeName: runtimeNameFor(row.agent.runtimeType),
+      computerName: row.computerName,
+      ownerUserId: row.ownerUserId === null ? null : Number(row.ownerUserId),
+      ownerDisplayName: row.ownerDisplayName ?? null,
+      modelProviderName: row.agent.providerId === null ? null : row.providerName,
+      modelKind: row.agent.providerId === null ? ('builtin' as const) : ('provider' as const),
+      modelName:
+        row.agent.providerId === null
+          ? row.agent.builtinModel || null
+          : (row.agent.modelId ?? null),
+      canManage:
+        actor.isSuperAdmin ||
+        (row.ownerUserId !== null && Number(row.ownerUserId) === actor.userId),
+    })),
   }
 }
 
 const agentGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const row = await ordinaryAgent(db(ctx), p.id)
-  return row ?? objectNotFound('agent', p.id)
+  if (!row) objectNotFound('agent', p.id)
+  return { ...row, runtimeName: runtimeNameFor(row.runtimeType) }
 }
 
 const agentUpdate: RpcHandler = async (ctx, raw) => {
@@ -207,6 +261,7 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
   const orm = db(ctx)
   const current = await ordinaryAgent(orm, p.id)
   if (!current) objectNotFound('agent', p.id)
+  await assertAgentControl(orm, await requireResourceActor(ctx), p.id)
   assertToolsModeRuntime(current.runtimeType, p.toolsMode)
   let modelSelection: ModelSelection | undefined
   if (
@@ -272,7 +327,9 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
 
 const agentDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
+  const actor = await requireResourceActor(ctx)
   const result = await ctx.deps.committedChanges.transaction(db(ctx), async (tx, changes) => {
+    await assertAgentControl(tx, actor, p.id)
     const deleted = await softDeleteAgents(tx, [p.id], now(), changes)
     if (deleted.agentIds.length === 0) objectNotFound('agent', p.id)
     return deleted

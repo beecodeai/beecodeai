@@ -27,8 +27,8 @@ export function ComputerSkillsPage() {
       const code =
         typeof cause === 'object' && cause !== null && 'code' in cause ? cause.code : undefined
       setError(
-        code === 'ComputerOffline'
-          ? 'ComputerOffline'
+        code === 'ComputerOffline' || code === 'PermissionDenied'
+          ? code
           : cause instanceof Error && cause.message
             ? cause.message
             : '无法读取 Skills 列表',
@@ -68,11 +68,17 @@ export function ComputerSkillsPage() {
           <div className="flex flex-col items-center justify-center gap-3 px-6 pt-20 text-center">
             <FileWarning className="size-8 text-destructive" aria-hidden="true" />
             <p className="text-sm text-foreground">
-              {error === 'ComputerOffline' ? '电脑离线，无法查看 Skills' : '无法读取 Skills 列表'}
+              {error === 'PermissionDenied'
+                ? '仅负责人可查看该电脑的 Skills'
+                : error === 'ComputerOffline'
+                  ? '电脑离线，无法查看 Skills'
+                  : '无法读取 Skills 列表'}
             </p>
-            <Button variant="outline" size="sm" onClick={() => void load()}>
-              <RefreshCw size={15} /> 重试
-            </Button>
+            {error !== 'PermissionDenied' && (
+              <Button variant="outline" size="sm" onClick={() => void load()}>
+                <RefreshCw size={15} /> 重试
+              </Button>
+            )}
           </div>
         )}
         {!loading && !error && items.length === 0 && (
@@ -138,7 +144,7 @@ export function ComputerSkillDetailPage() {
   const [raw, setRaw] = useState('')
   const [description, setDescription] = useState<string | null>(null)
   const [mode, setMode] = useState<'render' | 'raw'>('render')
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const requestGeneration = useRef(0)
   const { copy, copied } = useClipboard()
@@ -147,15 +153,18 @@ export function ComputerSkillDetailPage() {
     if (!client || !computerId) return
     const generation = ++requestGeneration.current
     setLoading(true)
-    setError(false)
+    setError(null)
     try {
       const value = await client.computer.skillRead({
         id: Number(computerId),
         skillName: displayName,
       })
       if (generation === requestGeneration.current) setRaw(value)
-    } catch {
-      if (generation === requestGeneration.current) setError(true)
+    } catch (cause) {
+      const code =
+        typeof cause === 'object' && cause !== null && 'code' in cause ? cause.code : undefined
+      if (generation === requestGeneration.current)
+        setError(typeof code === 'string' ? code : '无法读取 SKILL.md')
     } finally {
       if (generation === requestGeneration.current) setLoading(false)
     }
@@ -215,10 +224,14 @@ export function ComputerSkillDetailPage() {
         {!loading && error && (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pt-20 text-center">
             <FileWarning className="size-8 text-destructive" aria-hidden="true" />
-            <p className="text-sm text-foreground">无法读取 SKILL.md</p>
-            <Button variant="outline" size="sm" onClick={() => void load()}>
-              <RefreshCw size={15} /> 重试
-            </Button>
+            <p className="text-sm text-foreground">
+              {error === 'PermissionDenied' ? '仅负责人可查看该电脑的 Skills' : '无法读取 SKILL.md'}
+            </p>
+            {error !== 'PermissionDenied' && (
+              <Button variant="outline" size="sm" onClick={() => void load()}>
+                <RefreshCw size={15} /> 重试
+              </Button>
+            )}
           </div>
         )}
         {!loading && !error && mode === 'raw' && (

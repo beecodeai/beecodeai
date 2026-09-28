@@ -114,6 +114,18 @@ describe('Computer store', () => {
     expect(useComputerStore.getState().computers).toEqual([])
   })
 
+  it('treats a resource PermissionDenied as expected without a user-visible error', async () => {
+    api.resource.mockRejectedValue(
+      Object.assign(new Error('forbidden'), { code: 'PermissionDenied' }),
+    )
+    api.status.mockResolvedValue({ ok: true, computerId: 31, online: false })
+    await useComputerStore.getState().refreshComputerHealth(31)
+    expect(useComputerStore.getState().healthByComputerId[31]).toMatchObject({
+      errorCode: 'PermissionDenied',
+      error: null,
+    })
+  })
+
   it('does not turn a missing Server connection into a Computer reachability error', async () => {
     clientAvailable = false
 

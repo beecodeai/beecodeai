@@ -29,6 +29,13 @@ function status(overrides: Partial<SessionStatusEntry> = {}): SessionStatusEntry
 }
 
 describe('Session info runtime fact projection', () => {
+  it('projects a resource PermissionDenied as the owner-only hidden fact', () => {
+    expect(deriveResourceFact(health({ errorCode: 'PermissionDenied', error: null }), 1)).toEqual({
+      status: 'hidden',
+      message: '资源详情仅负责人可见',
+    })
+  })
+
   it('uses only the keyed active Session status workdir', () => {
     expect(
       deriveWorkdirFact(

@@ -278,7 +278,11 @@ export const useComputerStore = create<ComputerState>()((set) => ({
               }),
               reachability,
               errorCode: isSdkError(resourceError) ? resourceError.code : null,
-              error: message,
+              // 设备资源内省读已收 owner+超管：非 owner 的 403 是预期，不给用户可见错误
+              error:
+                isSdkError(resourceError) && resourceError.code === 'PermissionDenied'
+                  ? null
+                  : message,
               loading: false,
             },
           },

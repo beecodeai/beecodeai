@@ -11,6 +11,8 @@ const computer = {
   deletedAt: null,
   createdAt: 1,
   updatedAt: 2,
+  ownerUserId: 1,
+  ownerDisplayName: 'Owner',
 }
 const resource = {
   isolation: 'cgroup' as const,
@@ -53,6 +55,14 @@ vi.mock('@/services/agent-client', () => ({
     return () => undefined
   },
 }))
+// 当前登录用户 id=1，与 computer.ownerUserId 一致，使控制类入口（owner/超管）可见
+vi.mock('@/app/app-controller', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/app/app-controller')>()
+  return {
+    ...actual,
+    useOptionalAppRuntime: () => ({ user: { id: 1, isSuperAdmin: false } }),
+  }
+})
 
 import { ComputerDetail } from '@/pages/computers/detail'
 import { ComputersList } from '@/pages/computers/list'

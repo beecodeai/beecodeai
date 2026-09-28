@@ -2717,7 +2717,7 @@ describe('error mapping and boundary guards', () => {
           runtimeType: 'claude',
         })
       ).body.code,
-    ).toBe('ComputerDeleted')
+    ).toBe('ComputerNotFound')
     expect(
       (
         await rpc('repo/create', {

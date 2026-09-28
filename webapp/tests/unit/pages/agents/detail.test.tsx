@@ -11,6 +11,14 @@ import { useProviderStore } from '@/services/provider-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
 vi.mock('@/services/agent-client', () => ({ getClient: vi.fn() }))
+// 当前登录用户 id=1，与 Computer owner 一致，使 Agent 详情可编辑（owner/超管）
+vi.mock('@/app/app-controller', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/app/app-controller')>()
+  return {
+    ...actual,
+    useOptionalAppRuntime: () => ({ user: { id: 1, isSuperAdmin: false } }),
+  }
+})
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
 }))
@@ -102,8 +110,22 @@ describe('AgentDetail Memory entry', () => {
     })
     useComputerStore.setState({
       computers: [
-        { id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 },
-        { id: 12, name: 'QA Computer 2', deletedAt: null, createdAt: 1, updatedAt: 1 },
+        {
+          id: 11,
+          name: 'QA Computer',
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+          ownerUserId: 1,
+        },
+        {
+          id: 12,
+          name: 'QA Computer 2',
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+          ownerUserId: 1,
+        },
       ],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
@@ -190,7 +212,16 @@ describe('AgentDetail Memory entry', () => {
       fetchAgents: vi.fn().mockResolvedValue(undefined),
     })
     useComputerStore.setState({
-      computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
+      computers: [
+        {
+          id: 11,
+          name: 'QA Computer',
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+          ownerUserId: 1,
+        },
+      ],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
     useProviderStore.setState({
@@ -259,6 +290,7 @@ describe('AgentDetail Memory entry', () => {
           deletedAt: null,
           createdAt: 1,
           updatedAt: 1,
+          ownerUserId: 1,
         },
       ],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
@@ -327,6 +359,7 @@ describe('AgentDetail Memory entry', () => {
           deletedAt: null,
           createdAt: 1,
           updatedAt: 1,
+          ownerUserId: 1,
         },
       ],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
@@ -381,6 +414,7 @@ describe('AgentDetail Memory entry', () => {
           deletedAt: null,
           createdAt: 1,
           updatedAt: 1,
+          ownerUserId: 1,
         },
       ],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
@@ -428,7 +462,7 @@ describe('AgentDetail Memory entry', () => {
       fetchAgents: vi.fn().mockResolvedValue(undefined),
     })
     useComputerStore.setState({
-      computers: [{ id: 11, name: 'QA Computer' }],
+      computers: [{ id: 11, name: 'QA Computer', ownerUserId: 1 }],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
     useProviderStore.setState({
@@ -457,7 +491,7 @@ describe('AgentDetail Memory entry', () => {
       fetchAgents: vi.fn().mockResolvedValue(undefined),
     })
     useComputerStore.setState({
-      computers: [{ id: 11, name: 'QA Computer' }],
+      computers: [{ id: 11, name: 'QA Computer', ownerUserId: 1 }],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
     useProviderStore.setState({
@@ -495,7 +529,7 @@ describe('AgentDetail Memory entry', () => {
       }),
     })
     useComputerStore.setState({
-      computers: [{ id: 11, name: 'QA Computer' }],
+      computers: [{ id: 11, name: 'QA Computer', ownerUserId: 1 }],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
     useProviderStore.setState({
@@ -547,7 +581,16 @@ describe('AgentDetail Memory entry', () => {
       fetchAgents: vi.fn().mockResolvedValue(undefined),
     })
     useComputerStore.setState({
-      computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
+      computers: [
+        {
+          id: 11,
+          name: 'QA Computer',
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+          ownerUserId: 1,
+        },
+      ],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
     useProviderStore.setState({
@@ -658,7 +701,16 @@ describe('AgentDetail Memory entry', () => {
       fetchAgents: vi.fn().mockResolvedValue(undefined),
     })
     useComputerStore.setState({
-      computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
+      computers: [
+        {
+          id: 11,
+          name: 'QA Computer',
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+          ownerUserId: 1,
+        },
+      ],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
     useProviderStore.setState({
