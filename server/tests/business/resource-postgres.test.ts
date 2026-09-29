@@ -1,9 +1,11 @@
+import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { registerAgentRoutes } from '../../src/agent-routes.js'
 import { registerCollectionRoutes } from '../../src/collection-routes.js'
 import { registerComputerRoutes } from '../../src/computer-routes.js'
 import { registerCredentialRoutes } from '../../src/credential-routes.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import { repos } from '../../src/db/schema.js'
 import { registerProviderRoutes } from '../../src/provider-routes.js'
 import { registerRepoRoutes } from '../../src/repo-routes.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
@@ -181,6 +183,8 @@ it('persists and projects Agent Memory through PostgreSQL transactions', async (
   const repoId = await (await import('../../src/system-test-repo.js')).ensureSystemTestRepo(
     database.orm,
   )
+  // 43700 起 systemTest 库也按成员可见：把 access.userId 设为负责人。
+  await database.orm.update(repos).set({ ownerUserId: 1 }).where(eq(repos.id, repoId))
   const [task] = await database.orm
     .insert((await import('../../src/db/schema.js')).tasks)
     .values({

@@ -227,11 +227,13 @@ export async function runBackfillRepoMembership(options: {
 async function main(): Promise<void> {
   const args = process.argv.slice(2)
   const apply = args.includes('--apply')
+  const noMigrate = args.includes('--no-migrate')
   const mapIndex = args.indexOf('--map')
   const mapPath = mapIndex >= 0 ? args[mapIndex + 1] : undefined
-  if (!mapPath) throw new Error('Usage: backfill-repo-membership --map <path> [--apply]')
+  if (!mapPath)
+    throw new Error('Usage: backfill-repo-membership --map <path> [--apply] [--no-migrate]')
   const map = JSON.parse(await readFile(mapPath, 'utf8')) as MembershipMap
-  const database = await openDatabase()
+  const database = await openDatabase(undefined, { migrate: !noMigrate })
   try {
     await runBackfillRepoMembership({ orm: database.orm, map, apply })
   } finally {

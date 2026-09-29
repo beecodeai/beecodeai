@@ -3,7 +3,6 @@
  */
 
 export type RepoType = 'git' | 'local_path' | 'empty'
-export type RepoVisibility = 'internal' | 'private'
 
 export type RepoUserStatus = 'active' | 'disabled'
 export type RepoMemberRole = 'maintainer' | 'member'
@@ -46,9 +45,7 @@ interface RepoBase {
   credentialIds: number[]
   /** 当前用户是否可管理该代码库（负责人/成员/超管） */
   canManage: boolean
-  /** 代码库可见性：internal=团队可见；private=仅成员 */
-  visibility: RepoVisibility
-  /** 当前用户是否可治理该代码库（负责人/超管）；用于显示「更改」入口 */
+  /** 当前用户是否可治理该代码库（负责人/超管） */
   canGovern: boolean
   /** 当前用户是否置顶；null = 未置顶（repo/list、repo/get 返回；create/update 不带） */
   pinnedAt?: number | null

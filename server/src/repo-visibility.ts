@@ -6,7 +6,7 @@ import { type HandlerCtx, RpcError } from './rpc.js'
 /**
  * 代码库读权限的唯一判定（S2a 最小版：只覆盖 task / repo 两类资源）。
  * actor = { userId, isSuperAdmin }：Human 取本人；Agent 取其 Computer owner（含超管）。
- * visible = internal ∪ owner ∪ member；超管 = 全部；不按 deletedAt 过滤。
+ * visible = owner ∪ member；超管 = 全部；不按 deletedAt 过滤。
  */
 export type RepoReadActor = { userId: number; isSuperAdmin: boolean }
 
@@ -83,7 +83,7 @@ export async function requireRepoReadActor(ctx: HandlerCtx): Promise<RepoReadAct
 
 /**
  * 全量可见集白名单（fail-closed）：查询失败向上抛（不静默当空集）。
- * 不按 deletedAt 过滤——软删 internal 仍全员可见、软删 private 仅 owner/成员可见。
+ * 不按 deletedAt 过滤——软删库仍对 owner/成员可见。
  */
 export async function visibleRepoIds(
   db: RepoPermissionDb,
@@ -100,7 +100,6 @@ export async function visibleRepoIds(
     .from(repos)
     .where(
       or(
-        eq(repos.visibility, 'internal'),
         eq(repos.ownerUserId, actor.userId),
         exists(
           db
@@ -162,7 +161,7 @@ export function isRepoGovernor(actor: RepoReadActor | null, ownerUserId: unknown
 }
 
 /**
- * 库级「治理」：仅现负责人（repos.ownerUserId）或超管。用于改负责人、加删成员、删库、改可见性。
+ * 库级「治理」：仅现负责人（repos.ownerUserId）或超管。用于改负责人、加删成员、删库。
  * owner 为空时只有超管可操作（避免任一可读者把自己提为负责人）。
  */
 export async function canGovernRepo(

@@ -21,12 +21,18 @@ let base: string
 let deps: ServerDependencies
 let target: OpenTestDatabase
 let humanToken: string
+let humanUserId: number
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'restriction-rollback-'))
   target = await openTestDatabase('restriction_rollback')
   db = target.database
   humanToken = await seedHumanSession(db, 'restriction-rollback')
+  const humanRow = await target.one<{ id: number }>(
+    'SELECT "id" FROM "users" ORDER BY "id" DESC LIMIT 1',
+  )
+  if (!humanRow) throw new Error('missing human user')
+  humanUserId = Number(humanRow.id)
   deps = createServerDependencies(db, {
     daemonTransport: createTestDaemonTransport(db),
     publicUrl: 'https://center.example.test',
@@ -480,8 +486,8 @@ describe('legacy ordering', () => {
       [11, 'Newer', 200, 2],
     ] as const) {
       await target.client.query(
-        `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES ($1,$2,'git',$3,$4,$4)`,
-        [id, name, `https://example.test/${id}.git`, createdAt],
+        `INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES ($1,$2,'git',$3,$5,$4,$4)`,
+        [id, name, `https://example.test/${id}.git`, createdAt, humanUserId],
       )
       await target.client.query(
         `INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","pausedAgentIds","relatedIds","recurringAgentIds","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES ($1,$2,$3,'','open','[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,$4,$4)`,

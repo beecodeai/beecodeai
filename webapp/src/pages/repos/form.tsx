@@ -58,8 +58,7 @@ export function RepoForm() {
   const isEdit = idParam !== undefined
   const id = parsePositiveIdParam(idParam)
   const navigate = useNavigate()
-  const { repos, addRepo, updateRepo, removeRepo, fetchRepo, setPinned, setVisibility } =
-    useRepoStore()
+  const { repos, addRepo, updateRepo, removeRepo, fetchRepo, setPinned } = useRepoStore()
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const taskById = useTaskStore((state) => state.taskById)
@@ -95,9 +94,6 @@ export function RepoForm() {
     isEdit ? 'loading' : 'ready',
   )
   const [loadError, setLoadError] = useState('')
-  const [visibilitySheetOpen, setVisibilitySheetOpen] = useState(false)
-  const [visibilitySaving, setVisibilitySaving] = useState(false)
-  const [visibilityError, setVisibilityError] = useState('')
   const hydratedRepoId = useRef<number | null>(null)
 
   const availableComputers = computers.filter((computer) => computer.deletedAt === null)
@@ -332,38 +328,6 @@ export function RepoForm() {
       toast.error(e instanceof Error ? e.message : '操作失败')
     } finally {
       setPinning(false)
-    }
-  }
-
-  function visibilityLabel(value: 'internal' | 'private'): string {
-    return value === 'private' ? '仅成员' : '团队可见'
-  }
-
-  function visibilityHint(value: 'internal' | 'private'): string {
-    return value === 'private'
-      ? '只有成员能看到并进入这个代码库'
-      : '团队内所有人都能看到并进入这个代码库'
-  }
-
-  function visibilityErrorText(cause: unknown): string {
-    if (isSdkError(cause) && cause.code === 'PermissionDenied')
-      return '你没有修改该代码库可见性的权限'
-    return '操作失败，请重试'
-  }
-
-  async function handleSetVisibility() {
-    if (!repo) return
-    const next = repo.visibility === 'private' ? 'internal' : 'private'
-    setVisibilitySaving(true)
-    setVisibilityError('')
-    try {
-      await setVisibility(repo.id, next)
-      setVisibilitySheetOpen(false)
-      toast.success(next === 'private' ? '已改为仅成员' : '已改为团队可见')
-    } catch (cause) {
-      setVisibilityError(visibilityErrorText(cause))
-    } finally {
-      setVisibilitySaving(false)
     }
   }
 
@@ -865,31 +829,6 @@ export function RepoForm() {
             </>
           ) : null}
 
-          <FormField label="可见性">
-            <div className="flex items-center justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2.5">
-              <span className="min-w-0">
-                <span className="block text-sm text-foreground">
-                  {visibilityLabel(repo.visibility)}
-                </span>
-                <span className="mt-0.5 block text-xs text-muted-foreground">
-                  {visibilityHint(repo.visibility)}
-                </span>
-              </span>
-              {repo.canGovern && (
-                <button
-                  type="button"
-                  className="shrink-0 text-sm text-primary active:opacity-70"
-                  onClick={() => {
-                    setVisibilityError('')
-                    setVisibilitySheetOpen(true)
-                  }}
-                >
-                  更改
-                </button>
-              )}
-            </div>
-          </FormField>
-
           <FormField label="成员">
             <button
               type="button"
@@ -996,61 +935,6 @@ export function RepoForm() {
           删除代码库
         </Button>
       </PageFooter>
-      <Drawer
-        open={visibilitySheetOpen}
-        onOpenChange={(open) => {
-          if (!open && !visibilitySaving) setVisibilitySheetOpen(false)
-        }}
-      >
-        <DrawerContent>
-          <DrawerHeader className="text-left">
-            <DrawerTitle>
-              {repo.visibility === 'private' ? '改为团队可见' : '改为仅成员'}
-            </DrawerTitle>
-            <DrawerDescription className="mt-2 leading-6">
-              {repo.visibility === 'private'
-                ? '改后：团队内所有人都能看到并进入这个代码库；库里的任务与凭证也对所有人可见。'
-                : '改后：只有成员能看到并进入这个代码库；非成员访问会提示没有访问权限。库里的任务与凭证也不再对非成员显示。'}
-            </DrawerDescription>
-          </DrawerHeader>
-          <div className="space-y-2 px-4 py-2">
-            <div className="flex items-center justify-between rounded-lg bg-muted/40 px-3 py-2 text-sm">
-              <span className="text-muted-foreground">当前可见性</span>
-              <span>{visibilityLabel(repo.visibility)}</span>
-            </div>
-            <div className="flex items-center justify-between rounded-lg bg-muted/40 px-3 py-2 text-sm">
-              <span className="text-muted-foreground">改为</span>
-              <span>{visibilityLabel(repo.visibility === 'private' ? 'internal' : 'private')}</span>
-            </div>
-            {visibilityError && (
-              <div className="flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                <span className="mt-0.5 shrink-0">⚠</span>
-                <span>{visibilityError}</span>
-              </div>
-            )}
-          </div>
-          <DrawerFooter>
-            <Button
-              variant="primary"
-              size="lg"
-              onClick={() => void handleSetVisibility()}
-              disabled={visibilitySaving}
-            >
-              {visibilitySaving
-                ? '提交中…'
-                : `确认改为${visibilityLabel(repo.visibility === 'private' ? 'internal' : 'private')}`}
-            </Button>
-            <Button
-              variant="outline"
-              size="lg"
-              onClick={() => setVisibilitySheetOpen(false)}
-              disabled={visibilitySaving}
-            >
-              取消
-            </Button>
-          </DrawerFooter>
-        </DrawerContent>
-      </Drawer>
 
       <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
         <DrawerContent>

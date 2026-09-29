@@ -9,7 +9,6 @@ import type {
   RepoListResponse,
   RepoMemberRole,
   RepoResponse,
-  RepoVisibility,
   UpdateRepoParams,
 } from '../../schemas/index.js'
 import type { HttpClient } from '../http-transport.js'
@@ -82,10 +81,6 @@ export class RepoModule {
     return this.#http.post<RepoAgentMutationResult & { removed: boolean }>('repo/removeAgent', {
       ...params,
     })
-  }
-
-  setVisibility(params: { id: number; visibility: RepoVisibility }): Promise<RepoResponse> {
-    return this.#http.post('repo/setVisibility', { ...params })
   }
 
   setPinned(params: { id: number; pinned: boolean }): Promise<{

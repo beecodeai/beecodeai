@@ -16,6 +16,7 @@ let server: Server
 let base: string
 let target: OpenTestDatabase
 let humanToken: string
+let humanUserId: number
 const attachmentDir = join(process.cwd(), '..', 'tmp', 'search-routes-attachments')
 const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
@@ -83,12 +84,18 @@ beforeEach(async () => {
   mkdirSync(attachmentDir, { recursive: true })
   target = await openTestDatabase('search_routes')
   humanToken = await seedHumanSession(target.database, 'search-routes')
+  const humanRow = await target.one<{ id: number }>(
+    'SELECT "id" FROM "users" ORDER BY "id" DESC LIMIT 1',
+  )
+  if (!humanRow) throw new Error('missing human user')
+  humanUserId = Number(humanRow.id)
   await target.database.orm.insert(repos).values([
     {
       id: 1,
       name: 'Visible repo',
       repoType: 'git',
       gitUrl: 'https://example.test/visible.git',
+      ownerUserId: humanUserId,
       createdAt: 1,
       updatedAt: 1,
     },
