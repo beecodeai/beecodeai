@@ -1540,7 +1540,7 @@ describe('central business HTTP API', () => {
     })
   })
 
-  it('rejects comment agentChanges on closed Tasks, invalid handovers, and non-privileged Agents', async () => {
+  it('rejects privileged workflow actions, invalid handovers, and comment agentChanges on closed Tasks', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     const token = await enrollComputer(computer, 0x21)
     await rpc('agent/create', {
@@ -1598,12 +1598,12 @@ describe('central business HTTP API', () => {
         }
       ).items.length
 
-    // 非特权 Agent 发成员指令 → 拒绝且评论不写入
+    // 非特权 Agent 不能做特权动作 → 拒绝且评论不写入（成员 Agent 的 agentChanges 现为成员级，见 §3）
     const deniedCount = await eventCount()
     const denied = await agentRpc({
       taskId: task.id,
-      content: 'agent managed changes',
-      agentChanges: [{ action: 'pause_agent', agentId: 1 }],
+      content: 'agent privileged toggle',
+      workflowAction: 'enter-privileged',
     })
     expect(denied.status).toBe(403)
     expect(((await denied.json()) as Record<string, unknown>).code).toBe('PermissionDenied')

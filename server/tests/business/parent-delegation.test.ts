@@ -73,7 +73,7 @@ beforeEach(async () => {
     'INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (1,$$A$$,1,1,$$claude$$,1,1),(2,$$B$$,1,2,$$claude$$,1,1),(3,$$D$$,1,3,$$claude$$,1,1)',
   )
   await target.client.query(
-    'INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,$$Repo 1$$,$$git$$,$$https://github.com/acme/repo.git$$,1,1)',
+    'INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES (1,$$Repo 1$$,$$git$$,$$https://github.com/acme/repo.git$$,1,1,1)',
   )
   await target.client.query(
     'INSERT INTO "tasks" ("id","repoId","title","status","parentTaskId","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","createdAt","updatedAt") VALUES (1,1,$$Parent$$,$$open$$,NULL,$$[1]$$::jsonb,1,1,$$discussing$$,false,1,1),(2,1,$$Child$$,$$open$$,1,$$[2]$$::jsonb,2,2,$$discussing$$,false,1,1),(3,1,$$Grand$$,$$open$$,2,$$[2]$$::jsonb,2,2,$$discussing$$,false,1,1),(4,1,$$Other$$,$$open$$,NULL,$$[3]$$::jsonb,3,3,$$discussing$$,false,1,1)',

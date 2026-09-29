@@ -16,7 +16,9 @@ import {
   resolvePullRequestUrl,
 } from './pull-request-contract.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
+import { canUseRepo } from './repo-visibility.js'
 import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
+import { type ResourceActor, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { recordTaskEvent } from './task-events.js'
 
@@ -412,26 +414,46 @@ function isMain(label: string) {
   )
 }
 
-async function mayMerge(
+/** PR 合并访问：任务库成员 ∪ 父 executor（直属子任务，含跨库）∪ 超管；非成员/非父 -> 403。 */
+async function assertTaskMergeAccess(
   ctx: Parameters<RpcHandler>[0],
   task: typeof tasks.$inferSelect,
-  baseLabel: string,
-) {
+  actor: ResourceActor,
+): Promise<void> {
+  const author = await resolveRequestAuthor(ctx)
+  const member = await canUseRepo(ctx.deps.db.orm, actor, Number(task.repoId))
+  if (author.type !== 'agent') {
+    if (!member) throw new RpcError('PermissionDenied', '你没有权限合并该 PR')
+    return
+  }
+  let authorTask: typeof tasks.$inferSelect | undefined
+  if (author.taskId !== null) {
+    const [row] = await ctx.deps.db.orm
+      .select()
+      .from(tasks)
+      .where(eq(tasks.id, author.taskId))
+      .limit(1)
+    authorTask = row
+  }
+  if (!member && !isParentExecutorOf(author, authorTask, task))
+    throw new RpcError('PermissionDenied', '你没有权限合并该 PR')
+}
+
+async function mayMerge(ctx: Parameters<RpcHandler>[0], baseLabel: string, actor: ResourceActor) {
   const author = await resolveRequestAuthor(ctx)
   if (author.type !== 'agent') return
-  const [authorTask] = await ctx.deps.db.orm.select().from(tasks).where(eq(tasks.id, author.taskId))
+  const [authorTask] =
+    author.taskId === null
+      ? []
+      : await ctx.deps.db.orm.select().from(tasks).where(eq(tasks.id, author.taskId)).limit(1)
   const privileged =
-    authorTask?.status === 'open' &&
-    authorTask.privilegedMode &&
-    authorTask.executorAgentId === author.id &&
-    authorTask.agentIds.includes(author.id)
-  const parentDelegated = isParentExecutorOf(author, authorTask, task)
-  const activeExecutor =
-    author.taskId === task.id &&
-    task.status === 'open' &&
-    task.executorAgentId === author.id &&
-    task.agentIds.includes(author.id)
-  if (!privileged && ((!activeExecutor && !parentDelegated) || isMain(baseLabel)))
+    actor.isSuperAdmin ||
+    (authorTask?.status === 'open' &&
+      authorTask.privilegedMode &&
+      authorTask.executorAgentId === author.id &&
+      authorTask.agentIds.includes(author.id))
+  // 非主干放开（成员/父委派已在上一步校验）；主干需特权或超管。
+  if (isMain(baseLabel) && !privileged)
     throw new RpcError(
       'PermissionDenied',
       `Target branch ${baseLabel} requires privileged executor`,
@@ -608,7 +630,9 @@ const merge: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const ref = requirePullRequestUrl(p.url)
+  const actor = await requireResourceActor(ctx)
   const current = await operationTarget(ctx, p.taskId, p.computerId)
+  await assertTaskMergeAccess(ctx, current.task, actor)
   const status = await daemonCall(
     ctx,
     current,
@@ -619,7 +643,7 @@ const merge: RpcHandler = async (ctx, raw) => {
     },
     pullRequestStatus,
   )
-  await mayMerge(ctx, current.task, status.base.label)
+  await mayMerge(ctx, status.base.label, actor)
   if (status.state === 'merged') {
     const snapshot = await daemonCall(
       ctx,

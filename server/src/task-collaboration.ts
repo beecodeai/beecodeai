@@ -1,7 +1,8 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, eq, inArray, sql } from 'drizzle-orm'
 import { taskRow } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
-import { agents, computers, repos, taskUserStates, users } from './db/schema.js'
+import { agents, computers, repoMembers, repos, taskUserStates, users } from './db/schema.js'
+import type { RepoReadActor } from './repo-visibility.js'
 import { RpcError } from './rpc.js'
 import type { TaskTransaction } from './task-events.js'
 
@@ -26,33 +27,55 @@ export async function activeUserIdsInOrder(
 }
 
 /**
- * 可 @ / 可设为成员的智能体 = 本任务已有 ∪ 代码库的智能体 ∪ actor 自己拥有的。
+ * 可 @ / 可设为成员的智能体（Boss 211022：Agent 是个人资源，入任务=临时共享）：
+ * 本任务已有 ∪ {库共享 agentIds 中 owner 仍是成员的} ∪ {owner == actor 的 Agent} ∪ 超管任意。
  * 违规抛 AgentNotAvailable(409)；只读校验，不改数据。
  */
 export async function assertAllowedTaskAgentIds(
   db: TaskTransaction,
-  params: { actorUserId: number | null; repoId: number; memberIds: number[]; agentIds: number[] },
+  params: {
+    actor: RepoReadActor | null
+    repoId: number
+    memberIds: number[]
+    agentIds: number[]
+  },
 ): Promise<void> {
   const requested = [...new Set(params.agentIds)]
   if (requested.length === 0) return
-  const allowed = new Set<number>(params.memberIds.map((id) => Number(id)))
+  const actor = params.actor
+  if (actor?.isSuperAdmin) return
   const [repo] = await db
-    .select({ agentIds: repos.agentIds })
+    .select({ ownerUserId: repos.ownerUserId, agentIds: repos.agentIds })
     .from(repos)
     .where(eq(repos.id, params.repoId))
     .limit(1)
-  for (const id of repo?.agentIds ?? []) allowed.add(Number(id))
-  if (params.actorUserId !== null) {
-    const owned = await db
-      .select({ id: agents.id })
-      .from(agents)
-      .innerJoin(computers, eq(computers.id, agents.computerId))
-      .where(and(eq(computers.ownerUserId, params.actorUserId), isNull(agents.deletedAt)))
-    for (const row of owned) allowed.add(Number(row.id))
-  }
+  const memberUserIds = new Set<number>()
+  if (repo?.ownerUserId !== null && repo?.ownerUserId !== undefined)
+    memberUserIds.add(Number(repo.ownerUserId))
+  const memberRows = await db
+    .select({ userId: repoMembers.userId })
+    .from(repoMembers)
+    .where(eq(repoMembers.repoId, params.repoId))
+  for (const row of memberRows) memberUserIds.add(Number(row.userId))
+  const repoAgentIds = new Set<number>((repo?.agentIds ?? []).map((id) => Number(id)))
+  const inTask = new Set<number>(params.memberIds.map((id) => Number(id)))
+  const owners = await db
+    .select({ id: agents.id, ownerUserId: computers.ownerUserId })
+    .from(agents)
+    .innerJoin(computers, eq(computers.id, agents.computerId))
+    .where(inArray(agents.id, requested))
+  const ownerById = new Map(
+    owners.map((row) => [
+      Number(row.id),
+      row.ownerUserId === null ? null : Number(row.ownerUserId),
+    ]),
+  )
   for (const id of requested) {
-    if (!allowed.has(id))
-      throw new RpcError('AgentNotAvailable', '该智能体不在此任务的可用范围内', { agentId: id })
+    if (inTask.has(id)) continue
+    const owner = ownerById.get(id) ?? null
+    if (owner !== null && actor !== null && owner === actor.userId) continue
+    if (owner !== null && repoAgentIds.has(id) && memberUserIds.has(owner)) continue
+    throw new RpcError('AgentNotAvailable', '该智能体不在此任务的可用范围内', { agentId: id })
   }
 }
 

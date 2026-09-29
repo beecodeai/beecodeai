@@ -128,7 +128,7 @@ export async function canReadRepo(
  * 库级「管理」：负责库成员（任意角色）或超管。用于库内凭证的建/改/删/共享、
  * 「自动带上」开关与共享 self-exit——这些是日常协作，不涉及库的治理。
  */
-export async function canManageRepo(
+export async function canUseRepo(
   db: RepoPermissionDb,
   actor: RepoReadActor | null,
   repoId: number,

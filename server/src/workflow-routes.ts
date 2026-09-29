@@ -13,8 +13,13 @@ import { type CommittedChangeSet, recordTaskChange } from './committed-changes.j
 import { repos, tasks } from './db/schema.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringOccurrence } from './recurring-task.js'
-import { resolveRepoReadActor } from './repo-visibility.js'
-import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
+import { canUseRepo, resolveRepoReadActor } from './repo-visibility.js'
+import {
+  isParentExecutorOf,
+  isPrivilegedExecutor as isPrivilegedExecutorByOrm,
+  resolveRequestAuthor,
+} from './request-author-context.js'
+import { assertTaskAccess, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
@@ -209,6 +214,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
     }),
     raw,
   )
+  await assertTaskAccess(ctx.deps.db.orm, await requireResourceActor(ctx), input.id)
   const updated = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,
     async (tx, changes) => {
@@ -244,7 +250,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         await assertActiveAgentIds(tx, recurring.recurringAgentIds)
         const actor = await resolveRepoReadActor(ctx)
         await assertAllowedTaskAgentIds(tx, {
-          actorUserId: actor?.userId ?? null,
+          actor,
           repoId: current.repoId,
           // 存量 recurringAgentIds 允许保留（不因历史值不再属于候选而挡住周期编辑），
           // 新增值仍受候选集限制。
@@ -278,6 +284,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
 
 const taskAuto: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive(), enabled: z.boolean() }), raw)
+  await assertTaskAccess(ctx.deps.db.orm, await requireResourceActor(ctx), input.id)
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
     await requiredTask(tx, input.id)
     const at = Date.now()
@@ -308,11 +315,29 @@ const taskLifecycle =
       raw,
     )
     const author = await Promise.resolve(resolveRequestAuthor(ctx))
+    const actor = await requireResourceActor(ctx)
     let temporaryCredentialDeletionFailed = false
     const task = await ctx.deps.committedChanges.transaction(
       ctx.deps.db.orm,
       async (tx, changes) => {
         const current = await requiredTask(tx, input.id)
+        // 关闭/重开：Human 成员 / 父 executor（不受成员限制）/ 特权 executor（受 owner 上限）/ 超管。
+        if (!actor.isSuperAdmin) {
+          let allowed = false
+          if (author.type === 'human') {
+            allowed = await canUseRepo(tx, actor, Number(current.repoId))
+          } else {
+            const authorTask =
+              author.taskId === null ? undefined : (await lockTaskRows(tx, [author.taskId]))[0]
+            if (isParentExecutorOf(author, authorTask, current)) allowed = true
+            else if (
+              (await canUseRepo(tx, actor, Number(current.repoId))) &&
+              (await isPrivilegedExecutorByOrm(ctx.deps.db.orm, author))
+            )
+              allowed = true
+          }
+          if (!allowed) throw new RpcError('PermissionDenied', 'Workflow permission denied')
+        }
         if (kind === 'reopen') {
           const [repo] = await tx
             .select({ deletedAt: repos.deletedAt })
@@ -390,6 +415,7 @@ const taskLink: RpcHandler = async (ctx, raw) => {
     }),
     raw,
   )
+  await assertTaskAccess(ctx.deps.db.orm, await requireResourceActor(ctx), input.id)
   const author = await Promise.resolve(resolveRequestAuthor(ctx))
   await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, (tx, changes) =>
     linkTasks(tx, changes, input.id, input.relatedId, author),
@@ -401,6 +427,7 @@ const taskLink: RpcHandler = async (ctx, raw) => {
 
 const taskTrigger: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive() }), raw)
+  await assertTaskAccess(ctx.deps.db.orm, await requireResourceActor(ctx), input.id)
   const author = await Promise.resolve(resolveRequestAuthor(ctx))
   const result = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,

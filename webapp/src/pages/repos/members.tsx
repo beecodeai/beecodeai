@@ -9,6 +9,7 @@ import { AlertCircle, Bot, Plus, Trash2, UserCog, Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import type { PickerItem } from '@/components/picker-modal'
@@ -51,6 +52,9 @@ export function RepoMembers() {
   const users = useUserStore((state) => state.users)
   const computers = useComputerStore((state) => state.computers)
   const agents = useAgentStore((state) => state.agents)
+  const appRuntime = useOptionalAppRuntime()
+  const myUserId = appRuntime?.user?.id ?? null
+  const isSuperAdmin = appRuntime?.user?.isSuperAdmin === true
 
   const [sheet, setSheet] = useState<SheetState | null>(null)
   const [selectedUserIds, setSelectedUserIds] = useState<number[]>([])
@@ -86,21 +90,28 @@ export function RepoMembers() {
     [users, memberIdSet],
   )
 
+  // 只能把自己拥有的 Agent 加入代码库（超管不受限）；服务端同样只允许 owner==actor。
   const agentItems: PickerItem[] = useMemo(
     () =>
-      agents.map((agent) => {
-        const computer = computers.find((item) => item.id === agent.computerId)
-        const available = computer !== undefined && computer.deletedAt === null
-        const member = repoAgentIdSet.has(agent.id)
-        return {
-          id: agent.id,
-          label: agent.name,
-          subtitle: computer ? computer.name : '电脑不可用',
-          disabled: member || !available,
-          disabledDescription: member ? '已在代码库中' : '电脑不可用',
-        }
-      }),
-    [agents, computers, repoAgentIdSet],
+      agents
+        .filter((agent) => {
+          if (isSuperAdmin) return true
+          const computer = computers.find((item) => item.id === agent.computerId)
+          return computer?.ownerUserId != null && computer.ownerUserId === myUserId
+        })
+        .map((agent) => {
+          const computer = computers.find((item) => item.id === agent.computerId)
+          const available = computer !== undefined && computer.deletedAt === null
+          const member = repoAgentIdSet.has(agent.id)
+          return {
+            id: agent.id,
+            label: agent.name,
+            subtitle: computer ? computer.name : '电脑不可用',
+            disabled: member || !available,
+            disabledDescription: member ? '已在代码库中' : '电脑不可用',
+          }
+        }),
+    [agents, computers, repoAgentIdSet, isSuperAdmin, myUserId],
   )
 
   const ownerItems: PickerItem[] = useMemo(

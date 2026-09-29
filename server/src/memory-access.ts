@@ -2,8 +2,8 @@ import { eq } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
 import { memoryPools, repos } from './db/schema.js'
 import {
-  canManageRepo,
   canReadRepo,
+  canUseRepo,
   type RepoReadActor,
   resolveRepoReadActor,
 } from './repo-visibility.js'
@@ -111,7 +111,7 @@ export async function assertRepoMemoryWriteAnyState(
 ): Promise<void> {
   const [row] = await db.select({ id: repos.id }).from(repos).where(eq(repos.id, repoId)).limit(1)
   if (!row) repoNotFound(repoId)
-  if (!(await canManageRepo(db, actor, repoId))) permissionDenied('你没有权限修改该代码库的记忆')
+  if (!(await canUseRepo(db, actor, repoId))) permissionDenied('你没有权限修改该代码库的记忆')
 }
 
 /** repo 缺失/软删 -> 404；不可写 -> 403。 */
@@ -126,5 +126,5 @@ export async function assertRepoMemoryWrite(
     .where(eq(repos.id, repoId))
     .limit(1)
   if (!row || row.deletedAt !== null) repoNotFound(repoId)
-  if (!(await canManageRepo(db, actor, repoId))) permissionDenied('你没有权限修改该代码库的记忆')
+  if (!(await canUseRepo(db, actor, repoId))) permissionDenied('你没有权限修改该代码库的记忆')
 }

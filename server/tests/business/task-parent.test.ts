@@ -51,6 +51,37 @@ async function rpc(method: string, params: unknown = {}) {
   return { response, body: (await response.json()) as Record<string, unknown> }
 }
 
+async function rpcAs(token: string, method: string, params: unknown = {}) {
+  const response = await fetch(`${base}/api/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...humanHeaders(token) },
+    body: JSON.stringify(params),
+  })
+  return { response, body: (await response.json()) as Record<string, unknown> }
+}
+
+async function agentRpc(computerToken: string, sessionId: number, method: string, params: unknown) {
+  const response = await fetch(`${base}/api/${method}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Computer ${computerToken}`,
+      'x-beecodeai-caller-session-id': String(sessionId),
+    },
+    body: JSON.stringify(params),
+  })
+  return { response, body: (await response.json()) as Record<string, unknown> }
+}
+
+async function userIdByLabel(prefix: string): Promise<number> {
+  const row = await target.one<{ id: number }>(
+    'SELECT "id" FROM "users" WHERE "email" LIKE $1 ORDER BY "id" ASC LIMIT 1',
+    [prefix + '%'],
+  )
+  if (!row) throw new Error('missing user ' + prefix)
+  return Number(row.id)
+}
+
 async function createRepo(name: string): Promise<Record<string, unknown>> {
   return (await rpc('repo/create', { name, repoType: 'git', gitUrl: `git@example/${name}.git` }))
     .body
@@ -152,13 +183,122 @@ describe('task parent relationship', () => {
     expect(missingTarget.body.code).toBe('ObjectNotFound')
   })
 
-  it('rejects an Agent (Computer) principal from task/setParent', async () => {
-    const computerToken = `2147483001.${Buffer.alloc(32, 0x51).toString('base64url')}`
-    const response = await fetch(`${base}/api/task/setParent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Computer ${computerToken}` },
-      body: JSON.stringify({ id: 1, parentTaskId: null }),
+  it('lets a member-owner Agent setParent, rejects an Agent without task access', async () => {
+    const db = target.database
+    const otherToken = await seedHumanSession(db, 'task-parent-other')
+    const humanId = await userIdByLabel('task-parent')
+    const computerToken = '1.' + Buffer.alloc(32, 0x52).toString('base64url')
+    await target.client.query(
+      'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1)',
+      [humanId, 'Agent C', computerToken],
+    )
+    await target.client.query(
+      'INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,$1,1,$2,1,1)',
+      ['Agent A', 'claude'],
+    )
+    await target.syncIdentities()
+
+    const repo = await createRepo('agent-setparent')
+    const parent = await createTask(repo.id, 'Parent')
+    const child = await createTask(repo.id, 'Child')
+    await rpc('comment/create', {
+      taskId: child.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
-    expect(response.ok).toBe(false)
+    const session = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=1 AND "desiredState"=$2',
+      [child.id, 'active'],
+    )
+    if (!session) throw new Error('expected an active session')
+
+    const ok = await agentRpc(computerToken, session.id, 'task/setParent', {
+      id: child.id,
+      parentTaskId: parent.id,
+    })
+    expect(ok.response.status).toBe(200)
+
+    const otherRepo = await rpcAs(otherToken, 'repo/create', {
+      name: 'agent-no-access',
+      repoType: 'git',
+      gitUrl: 'git@example/no-access.git',
+    })
+    const otherTask = await rpcAs(otherToken, 'task/create', {
+      repoId: otherRepo.body.id,
+      title: 'Other',
+    })
+    const denied = await agentRpc(computerToken, session.id, 'task/setParent', {
+      id: otherTask.body.id,
+      parentTaskId: null,
+    })
+    expect(denied.response.status).toBe(403)
+  })
+
+  it('cross-repo setParent/link/create follow decision 7 (current repo member + title echo)', async () => {
+    const otherToken = await seedHumanSession(target.database, 'task-parent-other')
+    const repoA = await createRepo('cross-a')
+    const repoB = await rpcAs(otherToken, 'repo/create', {
+      name: 'cross-b',
+      repoType: 'git',
+      gitUrl: 'git@example/cross-b.git',
+    })
+    const a = await createTask(repoA.id, 'A')
+    const bInA = await createTask(repoA.id, 'B in A')
+    const bTask = await rpcAs(otherToken, 'task/create', {
+      repoId: repoB.body.id,
+      title: 'B',
+    })
+
+    const set = await rpc('task/setParent', { id: bInA.id, parentTaskId: bTask.body.id })
+    expect(set.response.status).toBe(200)
+    expect(set.body.parentTaskId).toBe(bTask.body.id)
+
+    const created = await rpc('task/create', {
+      repoId: repoA.id,
+      title: 'child cross',
+      parentTaskId: bTask.body.id,
+    })
+    expect(created.response.status).toBe(200)
+
+    const link = await rpc('task/link', { id: a.id, relatedId: bTask.body.id })
+    expect(link.response.status).toBe(200)
+
+    const denied = await rpc('task/link', { id: bTask.body.id, relatedId: a.id })
+    expect(denied.response.status).toBe(403)
+  })
+
+  it('@task cross-repo writes a backlink only when both repos are accessible', async () => {
+    const db = target.database
+    const otherToken = await seedHumanSession(db, 'task-parent-other')
+    const humanId = await userIdByLabel('task-parent')
+    const repoA = await createRepo('mention-a')
+    const repoB = await rpcAs(otherToken, 'repo/create', {
+      name: 'mention-b',
+      repoType: 'git',
+      gitUrl: 'git@example/mention-b.git',
+    })
+    const aTask = await createTask(repoA.id, 'A')
+    const bTask = await rpcAs(otherToken, 'task/create', { repoId: repoB.body.id, title: 'B' })
+
+    const mention = '[@B](mention://task/' + String(bTask.body.id) + ')'
+    const first = await rpc('comment/create', { taskId: aTask.id, content: mention })
+    expect(first.response.status).toBe(200)
+    expect((await rpc('task/get', { id: aTask.id })).body.relatedIds).toEqual([])
+    const noLinks = await target.one<{ n: number }>(
+      'SELECT count(*)::int AS n FROM "taskEvents" WHERE "type"=$1',
+      ['tasks_linked'],
+    )
+    expect(Number(noLinks.n)).toBe(0)
+
+    await rpcAs(otherToken, 'repo/addMember', { repoId: repoB.body.id, userId: humanId })
+    const second = await rpc('comment/create', { taskId: aTask.id, content: mention })
+    expect(second.response.status).toBe(200)
+    const related = (await rpc('task/get', { id: aTask.id })).body.relatedIds as number[]
+    expect(related.map((id) => Number(id))).toContain(Number(bTask.body.id))
+    const links = await target.one<{ n: number }>(
+      'SELECT count(*)::int AS n FROM "taskEvents" WHERE "type"=$1',
+      ['tasks_linked'],
+    )
+    expect(Number(links.n)).toBeGreaterThan(0)
   })
 })

@@ -3,7 +3,8 @@ import { z } from 'zod'
 import { IdSchema, objectNotFound, parse, type Register } from './business-shared.js'
 import { recordTaskChange } from './committed-changes.js'
 import { repos, sessions, taskEvents, tasks } from './db/schema.js'
-import { isPrivilegedExecutor, resolveRequestAuthor } from './request-author-context.js'
+import { canUseRepo } from './repo-visibility.js'
+import { requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefreshes } from './search/search-outbox.js'
 import { taskUserSnapshot } from './task-collaboration.js'
@@ -31,9 +32,11 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
   const [target] = await orm.select().from(repos).where(eq(repos.id, input.repoId)).limit(1)
   if (!target || target.repoType === 'systemTest' || target.deletedAt !== null)
     objectNotFound('repo', input.repoId)
-  const author = await resolveRequestAuthor(ctx)
-  if (author.type === 'agent' && !(await isPrivilegedExecutor(orm, author)))
-    throw new RpcError('PermissionDenied', 'Changing Task Repo requires privileged executor')
+  const actor = await requireResourceActor(ctx)
+  if (!(await canUseRepo(orm, actor, Number(current.repoId))))
+    throw new RpcError('PermissionDenied', '你没有权限更换该任务的代码库')
+  if (!(await canUseRepo(orm, actor, input.repoId)))
+    throw new RpcError('PermissionDenied', '你没有权限将任务移入该代码库')
   if (current.repoId === input.repoId)
     return {
       task: await taskUserSnapshot(orm, ctx.humanPrincipal?.userId ?? null, current),

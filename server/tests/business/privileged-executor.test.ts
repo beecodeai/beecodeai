@@ -105,7 +105,7 @@ beforeEach(async () => {
       (1,'Agent 1',1,1,'claude',1,1),
       (2,'Target executor',1,2,'claude',1,1),
       (3,'Target reviewer',1,3,'claude',1,1);
-    INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/acme/repo.git',1,1);
+    INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/acme/repo.git',1,1,1);
     INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","createdAt","updatedAt") VALUES
       (1,1,'Source','open','[1]'::jsonb,1,1,'developing',false,1,1),
       (2,1,'Target','open','[2,3]'::jsonb,2,2,'discussing',false,1,1);
@@ -147,17 +147,12 @@ async function agentRpc(method: string, params: unknown) {
 }
 
 describe('privileged executor Boss-equivalent permissions', () => {
-  it('allows cross-task member management only after the source executor gains privilege', async () => {
+  it('lets a member Agent manage another Task agents without privilege', async () => {
     const params = {
       taskId: 2,
       content: '',
       agentChanges: [{ action: 'assign_role', role: 'reviewer', toAgentId: 3 }],
     }
-    const denied = await agentRpc('comment/create', params)
-    expect(denied.response.status).toBe(403)
-    expect(denied.body.code).toBe('PermissionDenied')
-
-    await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=1')
     const allowed = await agentRpc('comment/create', params)
     expect(allowed.response.status).toBe(200)
     expect(await target.one('SELECT "reviewerAgentId" FROM "tasks" WHERE "id"=2')).toEqual({
@@ -217,14 +212,14 @@ describe('privileged executor Boss-equivalent permissions', () => {
     })
   })
 
-  it('rejects cross-task management when the privileged source Agent is no longer executor', async () => {
+  it('rejects privileged cross-task workflow actions when the source Agent is no longer executor', async () => {
     await target.client.query(
       'UPDATE "tasks" SET "privilegedMode"=true,"executorAgentId"=2 WHERE "id"=1',
     )
     const denied = await agentRpc('comment/create', {
       taskId: 2,
-      content: '',
-      agentChanges: [{ action: 'assign_role', role: 'reviewer', toAgentId: 3 }],
+      content: 'approve child proposal',
+      workflowAction: 'approve-proposal',
     })
     expect(denied.response.status).toBe(403)
     expect(denied.body.code).toBe('PermissionDenied')

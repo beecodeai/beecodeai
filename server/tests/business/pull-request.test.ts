@@ -474,24 +474,39 @@ it('rejects a caller Session that belongs to another Task', async () => {
   expect(calls).toEqual([])
 })
 
-it('enforces agent role and main-branch privilege before merge execution', async () => {
+it('opens non-main merges to members and requires privilege for main', async () => {
   await target.client.query(`
     INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (2,'Agent 2',1,2,'claude',1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (2,1,2,1,'active',1,1);
     UPDATE "tasks" SET "executorAgentId"=2 WHERE "id"=1;
   `)
-  expect((await rpc('pullRequest/merge', { taskId: 1, url }, true)).body.code).toBe(
-    'PermissionDenied',
-  )
-  expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pullRequest/status'])
+  // 非执行者的库成员 Agent：非主干可合（Boss 210717：非主干完全放开）
+  baseLabel = 'feature/integration'
+  merged = false
   calls.length = 0
+  const memberMerge = await rpc('pullRequest/merge', { taskId: 1, url }, true)
+  expect(memberMerge.response.status).toBe(200)
+  expect(calls.map((c) => c.path)).toEqual([
+    '/api/daemon/pullRequest/status',
+    '/api/daemon/pullRequest/merge',
+  ])
+
+  // 主干需特权：非特权成员 Agent -> 403，不触达 daemon merge
   await target.client.query('UPDATE "tasks" SET "executorAgentId"=1 WHERE "id"=1')
   baseLabel = 'main'
+  merged = false
+  calls.length = 0
   expect((await rpc('pullRequest/merge', { taskId: 1, url }, true)).body.code).toBe(
     'PermissionDenied',
   )
-  expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pullRequest/status'])
+  expect(calls.map((c) => c.path).filter((p) => p.startsWith('/api/daemon/pullRequest/'))).toEqual([
+    '/api/daemon/pullRequest/status',
+  ])
+
+  // 特权可合主干
   await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=1')
+  merged = false
+  calls.length = 0
   const mergedResult = await rpc('pullRequest/merge', { taskId: 1, url }, true)
   expect(mergedResult.response.status).toBe(200)
   expect(

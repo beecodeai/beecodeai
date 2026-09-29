@@ -1,7 +1,8 @@
-import { and, eq } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
-import { agents, computers } from './db/schema.js'
-import { type RepoReadActor, resolveRepoReadActor } from './repo-visibility.js'
+import { agents, computers, sessions, tasks } from './db/schema.js'
+import { canUseRepo, type RepoReadActor, resolveRepoReadActor } from './repo-visibility.js'
+import { isPrivilegedExecutor, resolveRequestAuthor } from './request-author-context.js'
 import { type HandlerCtx, RpcError } from './rpc.js'
 
 /**
@@ -70,4 +71,65 @@ export async function assertAgentControl(
   if (!actor.isSuperAdmin && Number(row.ownerUserId) !== actor.userId)
     throw new RpcError('PermissionDenied', message)
   return row.agent
+}
+
+/**
+ * 任务访问判定（写操作 / 评论）：任务存在 -> canUseRepo(task.repoId) ∪ 超管。
+ * 不存在 -> 404；存在但非成员 -> 403。父委派不在此判定内，调用点按「或」并上。
+ */
+export async function assertTaskAccess(
+  db: ResourceDb,
+  actor: ResourceActor,
+  taskId: number,
+): Promise<typeof tasks.$inferSelect> {
+  const [row] = await db.select().from(tasks).where(eq(tasks.id, taskId)).limit(1)
+  if (!row)
+    throw new RpcError('ObjectNotFound', 'task not found', {
+      objectType: 'task',
+      objectId: String(taskId),
+    })
+  if (!(await canUseRepo(db, actor, Number(row.repoId))))
+    throw new RpcError('PermissionDenied', '你没有权限操作该任务')
+  return row
+}
+
+/**
+ * 会话读+控制判定：Session 存在 -> canUseRepo(其任务库) ∪ (Human 且 actor == 设备 owner) ∪ 超管。
+ * 不存在 -> 404；无权 -> 403。设备 owner 豁免仅 Human（Agent 走任务库成员）。
+ */
+export async function assertSessionAccess(
+  db: ResourceDb,
+  actor: ResourceActor,
+  sessionId: number,
+  opts: { human: boolean },
+): Promise<typeof sessions.$inferSelect> {
+  const [row] = await db
+    .select({ session: sessions, ownerUserId: computers.ownerUserId })
+    .from(sessions)
+    .innerJoin(computers, eq(computers.id, sessions.computerId))
+    .where(eq(sessions.id, sessionId))
+    .limit(1)
+  if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId })
+  if (actor.isSuperAdmin) return row.session
+  const [task] = await db
+    .select({ repoId: tasks.repoId })
+    .from(tasks)
+    .where(eq(tasks.id, row.session.taskId))
+    .limit(1)
+  if (task && (await canUseRepo(db, actor, Number(task.repoId)))) return row.session
+  if (opts.human && Number(row.ownerUserId) === actor.userId) return row.session
+  throw new RpcError('PermissionDenied', '你没有权限访问该会话')
+}
+
+/**
+ * 受限操作的 Agent 门：Human 放行；Agent principal 仅「特权 executor」或超管放行，其余 403。
+ * 用于凭证管理/共享、credential/get（明文 reveal）、库治理。
+ */
+export async function assertHumanOrPrivileged(ctx: HandlerCtx): Promise<void> {
+  if (!ctx.agentPrincipal) return
+  const actor = await resolveResourceActor(ctx)
+  if (actor?.isSuperAdmin) return
+  const author = await resolveRequestAuthor(ctx)
+  if (!(await isPrivilegedExecutor(ctx.deps.db.orm, author)))
+    throw new RpcError('PermissionDenied', '该操作需要人类成员或特权执行者')
 }
