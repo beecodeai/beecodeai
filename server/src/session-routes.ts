@@ -42,14 +42,11 @@ const list: RpcHandler = async (ctx, raw) => {
   const taskIds = p.taskIds === undefined ? undefined : [...new Set(p.taskIds)].sort()
   if (taskIds !== undefined)
     filters.push(taskIds.length === 0 ? sql`false` : inArray(sessions.taskId, taskIds))
-  // 会话可见性：任务库成员 ∪ 自己电脑上的会话 ∪ 超管（Boss 210935）。
+  // 会话可见性：任务库成员 ∪ 自己电脑上的会话（仅 Human）∪ 超管（Boss 210935）。
   const actor = await requireResourceActor(ctx)
+  const isHuman = ctx.humanPrincipal !== undefined
   if (!actor.isSuperAdmin) {
     const visible = [...(await visibleRepoIds(ctx.deps.db.orm, actor))]
-    const ownedComputers = await ctx.deps.db.orm
-      .select({ id: computers.id })
-      .from(computers)
-      .where(eq(computers.ownerUserId, actor.userId))
     const access: SQL[] = []
     if (visible.length > 0)
       access.push(
@@ -60,13 +57,20 @@ const list: RpcHandler = async (ctx, raw) => {
             .where(and(eq(tasks.id, sessions.taskId), inArray(tasks.repoId, visible))),
         ),
       )
-    if (ownedComputers.length > 0)
-      access.push(
-        inArray(
-          sessions.computerId,
-          ownedComputers.map((row) => Number(row.id)),
-        ),
-      )
+    // 设备 owner 豁免仅 Human，与 assertSessionAccess(opts.human) 同一谓词。
+    if (isHuman) {
+      const ownedComputers = await ctx.deps.db.orm
+        .select({ id: computers.id })
+        .from(computers)
+        .where(eq(computers.ownerUserId, actor.userId))
+      if (ownedComputers.length > 0)
+        access.push(
+          inArray(
+            sessions.computerId,
+            ownedComputers.map((row) => Number(row.id)),
+          ),
+        )
+    }
     filters.push(access.length > 0 ? or(...access)! : sql`false`)
   }
   const paginated =

@@ -22,8 +22,10 @@ let tokenC: string
 let tokenS: string
 let userA: number
 let userB: number
+let userS: number
 const computerAToken = '1.' + 'A'.repeat(43)
 const computerBToken = '2.' + 'B'.repeat(43)
+const computerSToken = '3.' + 'C'.repeat(43)
 
 async function userIdByLabel(label: string): Promise<number> {
   const row = await target.one<{ id: number }>(
@@ -44,13 +46,14 @@ beforeEach(async () => {
   tokenS = await seedHumanSession(db, 'ctl-s', { isSuperAdmin: true })
   userA = await userIdByLabel('ctl-a')
   userB = await userIdByLabel('ctl-b')
+  userS = await userIdByLabel('ctl-s')
   await target.client.query(
-    'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1),(2,$4,$5,$6,1,1)',
-    [userA, 'CA', computerAToken, userB, 'CB', computerBToken],
+    'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1),(2,$4,$5,$6,1,1),(3,$7,$8,$9,1,1)',
+    [userA, 'CA', computerAToken, userB, 'CB', computerBToken, userS, 'CS', computerSToken],
   )
   await target.client.query(
-    'INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,$1,1,$3,1,1),(2,$2,2,$3,1,1)',
-    ['A1', 'B1', 'claude'],
+    'INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,$1,1,$3,1,1),(2,$2,2,$3,1,1),(3,$4,3,$3,1,1)',
+    ['A1', 'B1', 'claude', 'S1'],
   )
   await target.client.query(
     'INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES (1,$1,$3,$4,$5,1,1),(2,$2,$3,$4,$5,1,1),(3,\'R3\',$3,$4,$6,1,1)',
@@ -65,7 +68,7 @@ beforeEach(async () => {
     ['T1', 'T2', 'open', 'discussing', '[1]', '[]', '[]', '[1]'],
   )
   await target.client.query(
-    'INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,$1,1,1),(2,4,1,1,$1,1,1)',
+    'INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,$1,1,1),(2,4,1,1,$1,1,1),(3,1,3,3,$1,1,1)',
     ['active'],
   )
   await target.syncIdentities()
@@ -127,7 +130,10 @@ describe('S4 task & session control', () => {
     expect((await rpc(tokenC, 'session/get', { sessionId: 1 })).response.status).toBe(403)
     expect((await rpc(tokenB, 'session/get', { sessionId: 1 })).response.status).toBe(200)
     expect((await rpc(tokenC, 'session/list', { taskId: 1 })).body.items).toHaveLength(0)
-    expect((await rpc(tokenB, 'session/list', { taskId: 1 })).body.items).toHaveLength(1)
+    const bItems = (await rpc(tokenB, 'session/list', { taskId: 1 })).body.items as Array<{
+      id: number
+    }>
+    expect(bItems.map((row) => Number(row.id)).sort()).toEqual([1, 3])
     expect((await rpc(tokenC, 'session/close', { sessionId: 1 })).response.status).toBe(403)
     expect((await rpc(tokenB, 'session/close', { sessionId: 1 })).response.status).toBe(200)
   })
@@ -204,6 +210,28 @@ describe('S4 task & session control', () => {
       (await rpc(tokenA, 'comment/create', { taskId: 1, content: agentMention(1, 'A1') })).response
         .status,
     ).toBe(200)
+  })
+
+  it('session/list device-owner branch is Human-only (Agent does not inherit)', async () => {
+    const asAgent = await agentRpc(computerAToken, 1, 'session/list', {})
+    const agentIds = (asAgent.body.items as Array<{ id: number }>).map((row) => Number(row.id))
+    expect(agentIds).toContain(1) // repo1 成员可见
+    expect(agentIds).not.toContain(2) // repo3 非成员；Agent 不享受设备 owner 豁免
+    const asHuman = await rpc(tokenA, 'session/list', {})
+    const humanIds = (asHuman.body.items as Array<{ id: number }>).map((row) => Number(row.id))
+    expect(humanIds).toContain(2) // Human 设备主人可见
+  })
+
+  it('superadmin-owned Agent passes Agent gates (credential/get 200)', async () => {
+    const created = await rpc(tokenA, 'credential/create', {
+      name: 'Deploy S',
+      repoId: 1,
+      envText: 'A=B',
+    })
+    expect(created.response.status).toBe(200)
+    const id = Number(created.body.id)
+    const res = await agentRpc(computerSToken, 3, 'credential/get', { id })
+    expect(res.response.status).toBe(200)
   })
 
   it('credential management: ordinary Agent 403, human member 200, superadmin 200', async () => {
