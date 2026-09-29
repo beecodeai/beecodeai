@@ -11,7 +11,6 @@ import type {
   RepoMember,
   RepoResponse,
   RepoType,
-  RepoVisibility,
 } from '@/lib/schemas/repos-api.js'
 import { getClient } from '@/services/agent-client.js'
 import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
@@ -39,9 +38,7 @@ export interface RepoConfig {
   credentialIds: number[]
   /** 当前用户是否可管理该代码库（负责人/成员/超管） */
   canManage: boolean
-  /** 代码库可见性：internal=团队可见；private=仅成员 */
-  visibility: RepoVisibility
-  /** 当前用户是否可治理该代码库（负责人/超管）；用于显示「更改」入口 */
+  /** 当前用户是否可治理该代码库（负责人/超管） */
   canGovern: boolean
   /** 当前用户是否置顶；null = 未置顶（仅 repo/list、repo/get 带） */
   pinnedAt: number | null
@@ -94,8 +91,6 @@ interface RepoActions {
   fetchRepo: (id: number, options?: StoreRefreshOptions) => Promise<RepoConfig | undefined>
   /** 置顶/取消置顶（per-user，立即更新内存，返回最新 pinnedAt）。 */
   setPinned: (id: number, pinned: boolean) => Promise<number | null>
-  /** 改可见性（负责人/超管；立即更新内存并保留 per-user pinnedAt）。 */
-  setVisibility: (id: number, visibility: RepoVisibility) => Promise<void>
   removeRepo: (id: number) => Promise<void>
   getRepo: (id: number) => RepoConfig | undefined
   clearError: () => void
@@ -137,7 +132,6 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
       : r.workdirCacheSource,
     credentialIds: r.credentialIds ?? [],
     canManage: r.canManage === true,
-    visibility: r.visibility === 'private' ? 'private' : 'internal',
     canGovern: r.canGovern === true,
     pinnedAt: typeof r.pinnedAt === 'number' ? r.pinnedAt : null,
     agents: Array.isArray((r as RepoResponse).agents) ? (r as RepoResponse).agents : [],
@@ -265,19 +259,6 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
       ),
     }))
     return result.pinnedAt
-  },
-
-  setVisibility: async (id, visibility) => {
-    const client = getClient()
-    if (!client) throw new Error('未连接 Server')
-    const res = await client.repo.setVisibility({ id, visibility })
-    const mapped = fromApi(res)
-    set((s) => ({
-      // repo/setVisibility 不返回 per-user pinnedAt，保留 store 中的当前值
-      repos: sortReposByName(
-        s.repos.map((r) => (r.id === id ? { ...mapped, pinnedAt: r.pinnedAt } : r)),
-      ),
-    }))
   },
 
   removeRepo: async (id) => {

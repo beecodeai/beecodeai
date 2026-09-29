@@ -39,6 +39,7 @@ export function databasePoolConfig(connectionString: string): PoolConfig {
 
 export async function openDatabase(
   connectionString = resolveServerDatabaseUrl(),
+  options: { migrate?: boolean } = {},
 ): Promise<ServerDatabase> {
   const pool = new Pool(databasePoolConfig(connectionString))
   try {
@@ -51,7 +52,7 @@ export async function openDatabase(
         throw new Error(
           `BeeCodeAI Server requires PostgreSQL 17 (received ${result.rows[0]?.major ?? 'unknown'})`,
         )
-      await migrateServerDatabase(client)
+      if (options.migrate !== false) await migrateServerDatabase(client)
     } finally {
       client.release()
     }

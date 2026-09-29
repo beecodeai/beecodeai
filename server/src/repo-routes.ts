@@ -409,37 +409,6 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   }
 }
 
-const repoSetVisibility: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema, visibility: z.enum(['internal', 'private']) }), raw)
-  const orm = db(ctx)
-  // 先判存在（不存在/软删/systemTest -> 404），再判权限（非负责人/超管 -> 403）。
-  const current = await assertRepo(orm, p.id)
-  const actor = await requireGovernRepo(ctx, p.id)
-  if (current.visibility !== p.visibility) {
-    await orm
-      .update(repos)
-      .set({ visibility: p.visibility, updatedAt: now() })
-      .where(eq(repos.id, p.id))
-  }
-  const [updated] = await orm.select().from(repos).where(eq(repos.id, p.id)).limit(1)
-  if (!updated) objectNotFound('repo', p.id)
-  const [credentialIdsByRepo, memberMap, owner] = await Promise.all([
-    repoCredentialIdsMap(orm, [p.id]),
-    repoMembersByRepo(orm, [p.id]),
-    resolveRepoOwner(orm, updated.ownerUserId),
-  ])
-  const agents = await repoAgentsByIds(orm, numberArray(updated.agentIds))
-  clearRepoVisibilityCache()
-  return {
-    ...repoRow(updated, credentialIdsByRepo.get(p.id) ?? []),
-    canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
-    canGovern: isRepoGovernor(actor, updated.ownerUserId),
-    owner,
-    members: memberMap.get(p.id) ?? [],
-    agents,
-  }
-}
-
 const repoAddMember: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
@@ -659,7 +628,6 @@ export function registerRepoRoutes(register: Register) {
     'repo/removeCredentialShare': repoRemoveCredentialShare,
     'repo/setCredentialAutoMaterialize': repoSetCredentialAutoMaterialize,
     'repo/setPinned': repoSetPinned,
-    'repo/setVisibility': repoSetVisibility,
   }))
     register(method, handler)
 }

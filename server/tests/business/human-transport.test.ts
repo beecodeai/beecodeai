@@ -599,10 +599,16 @@ describe('Human transport authentication and projections', () => {
        VALUES ($1,'comment',NULL,'human',NULL,$2,'legacy')`,
       [task.body.id, Date.now() + 1],
     )
+    const reader = await seedHuman('reader@example.test', 'Reader', 7)
+    const addedReader = await rpc(
+      'repo/addMember',
+      { repoId: repo.body.id, userId: reader.userId },
+      { token: ownerToken },
+    )
+    expect(addedReader.response.status, JSON.stringify(addedReader.body)).toBe(200)
     await target.client.query(`UPDATE "users" SET "status"='disabled' WHERE "id"=$1`, [
       comment.body.authorId,
     ])
-    const reader = await seedHuman('reader@example.test', 'Reader', 7)
     const events = await rpc('task/getEvents', { taskId: task.body.id }, { token: reader.token })
     const owned = events.body.items.find(
       (event: Record<string, unknown>) => event.content === 'owned',

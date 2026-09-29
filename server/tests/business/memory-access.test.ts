@@ -296,7 +296,7 @@ describe('MemoryPool/Memory owner 判定', () => {
     ).toBe(200)
   })
 
-  it('repo-scope：写按 canManageRepo；internal 读全员，private 读按库可见性', async () => {
+  it('repo-scope：写按 canManageRepo；读按库成员', async () => {
     const repo = (
       await rpcAs(tokenA, 'repo/create', {
         name: 'A repo',
@@ -341,17 +341,7 @@ describe('MemoryPool/Memory owner 判定', () => {
         })
       ).response.status,
     ).toBe(403)
-    // internal 读：全员可读
-    expect(
-      (await rpcAs(tokenB, 'memory/list', { authorType: 'human', scopes: ['repo'], repoId }))
-        .response.status,
-    ).toBe(200)
-    // private 读：非成员 403，owner 200
-    await target.client.query('UPDATE "repos" SET "visibility"=$1 WHERE "id"=$2', [
-      'private',
-      repoId,
-    ])
-    clearRepoVisibilityCache()
+    // 读按库成员：非成员 B 403，owner A 200
     expect(
       (await rpcAs(tokenB, 'memory/list', { authorType: 'human', scopes: ['repo'], repoId }))
         .response.status,

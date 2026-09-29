@@ -108,6 +108,13 @@ async function createRepoAs(token: string, name: string): Promise<number> {
   return Number(created.body.id)
 }
 
+/** userB 需要读/操作 userA 的库时，先由负责人把 B 加为成员（43700 起非成员读被拒）。 */
+async function shareRepoWithB(repoId: number): Promise<void> {
+  const added = await rpcAs(userA.token, 'repo/addMember', { repoId, userId: userB.id })
+  if (added.response.status !== 200)
+    throw new Error(`repo/addMember failed: ${added.response.status}`)
+}
+
 async function createTaskAs(
   token: string,
   repoId: number,
@@ -133,6 +140,7 @@ function mentionAgent(id: number, label: string): string {
 describe('task collaboration (S1)', () => {
   it('records creator, description mention owner, and clears the mention badge on read', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-basic')
+    await shareRepoWithB(repoId)
     const task = await createTaskAs(userA.token, repoId, 'Collab', mentionUser(userB.id, 'B'))
     expect(Number(task.ownerUserId)).toBe(userB.id)
     expect(Number(task.createdByUserId)).toBe(userA.id)
@@ -156,6 +164,7 @@ describe('task collaboration (S1)', () => {
 
   it('re-follows a mentioned human and prefers a human owner over the agent fallback', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-owner')
+    await shareRepoWithB(repoId)
     const task = await createTaskAs(userA.token, repoId, 'Owner')
     await rpcAs(userA.token, 'comment/create', {
       taskId: task.id,
@@ -224,6 +233,7 @@ describe('task collaboration (S1)', () => {
 
   it('sets and clears the owner and enforces repo read access', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-set-owner')
+    await shareRepoWithB(repoId)
     const task = await createTaskAs(userA.token, repoId, 'Set owner')
 
     const set = await rpcAs(userA.token, 'task/setOwner', { id: task.id, userId: userB.id })
@@ -253,11 +263,6 @@ describe('task collaboration (S1)', () => {
 
     const privateRepo = await createRepoAs(userB.token, 'collab-private')
     const privateTask = await createTaskAs(userB.token, privateRepo, 'Private')
-    await target.client.query('UPDATE "repos" SET "visibility"=$1 WHERE "id"=$2', [
-      'private',
-      privateRepo,
-    ])
-    clearRepoVisibilityCache()
     const denied = await rpcAs(userA.token, 'task/setOwner', {
       id: privateTask.id,
       userId: userA.id,
@@ -268,6 +273,7 @@ describe('task collaboration (S1)', () => {
 
   it('isolates per-user pin and watch state', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-pin')
+    await shareRepoWithB(repoId)
     const task = await createTaskAs(userA.token, repoId, 'Pin')
 
     const pinned = await rpcAs(userA.token, 'task/setPinned', { id: task.id, pinned: true })
@@ -283,6 +289,7 @@ describe('task collaboration (S1)', () => {
 
   it('clears every user pin when the task is closed while keeping watching', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-close-pin')
+    await shareRepoWithB(repoId)
     const task = await createTaskAs(userA.token, repoId, 'Close Pin')
     await rpcAs(userA.token, 'task/setPinned', { id: task.id, pinned: true })
     await rpcAs(userB.token, 'task/setPinned', { id: task.id, pinned: true })
@@ -299,6 +306,7 @@ describe('task collaboration (S1)', () => {
 
   it('task/close returns the caller per-user snapshot (watching kept, pinned cleared)', async () => {
     const repoId = await createRepoAs(userA.token, 'close-snapshot')
+    await shareRepoWithB(repoId)
     const task = await createTaskAs(userA.token, repoId, 'Close Snapshot')
     await rpcAs(userB.token, 'task/setWatching', { id: task.id, watching: true })
     const pinned = await rpcAs(userB.token, 'task/setPinned', { id: task.id, pinned: true })
@@ -390,6 +398,7 @@ describe('task collaboration (S1)', () => {
 
   it('mine is the union of created, owned and watching', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-mine')
+    await shareRepoWithB(repoId)
     const created = await createTaskAs(userA.token, repoId, 'Created by A')
 
     const owned = await createTaskAs(userB.token, repoId, 'Owned by A')

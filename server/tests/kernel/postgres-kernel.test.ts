@@ -279,9 +279,31 @@ describe('PostgreSQL database kernel', () => {
       const migrations = await reopened.orm.execute<{ count: number }>(
         sql`SELECT count(*)::integer AS count FROM "__drizzle_migrations"`,
       )
-      expect(migrations.rows).toEqual([{ count: 48 }])
+      expect(migrations.rows).toEqual([{ count: 49 }])
     } finally {
       await reopened.close()
+    }
+  })
+
+  it('openDatabase({ migrate: false }) skips migrations; the default applies them', async () => {
+    const target = await isolatedDatabase()
+    const noMigrate = await openDatabase(target.appUrl, { migrate: false })
+    try {
+      const table = await noMigrate.orm.execute<{ name: string | null }>(
+        sql`SELECT to_regclass('public.__drizzle_migrations')::text AS name`,
+      )
+      expect(table.rows).toEqual([{ name: null }])
+    } finally {
+      await noMigrate.close()
+    }
+    const migrated = await openDatabase(target.appUrl)
+    try {
+      const migrations = await migrated.orm.execute<{ count: number }>(
+        sql`SELECT count(*)::integer AS count FROM "__drizzle_migrations"`,
+      )
+      expect(migrations.rows).toEqual([{ count: 49 }])
+    } finally {
+      await migrated.close()
     }
   })
 })

@@ -125,11 +125,6 @@ export function ReposList() {
                     <span className="truncate text-[17px] font-medium text-foreground">
                       {repo.name}
                     </span>
-                    {repo.visibility === 'private' && (
-                      <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[11px] font-normal text-muted-foreground">
-                        仅成员
-                      </span>
-                    )}
                     {repo.pinnedAt !== null && (
                       <Pin
                         size={13}

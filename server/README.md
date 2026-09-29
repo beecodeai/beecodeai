@@ -63,6 +63,8 @@ npx tsx scripts/backfill-repo-membership.ts --map scripts/backfill-repo-membersh
 
 `--apply` 才在单事务内写入；未列出的 Repo 不动，默认跳过软删 Repo，可重复执行（幂等）。写入前先审阅 dry-run 计划。
 
+`npx tsx` 经 `openDatabase()` 连接，默认会在连接时应用当前 checkout 的迁移。**发布前**对生产库做回填时加 `--no-migrate`：只写 `repoMembers`/`repos.agentIds`，不触发尚未发布的迁移（前提：库已在上一迁移 tip）；新 Server 启动时再应用迁移。
+
 ## Container
 
 The production image includes the Server, migrations and Web static output on one listener. Build from the repository root with the A1 Build ID:

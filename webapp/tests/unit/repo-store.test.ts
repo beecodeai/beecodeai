@@ -18,7 +18,6 @@ function repo(id: number, name: string): RepoConfig {
     initSource: 'repo_file',
     workdirCacheSource: 'repo_file',
     credentialIds: [],
-    visibility: 'internal',
     canGovern: false,
     createdAt: 0,
     updatedAt: 0,

@@ -304,7 +304,7 @@ export const repos = pgTable(
   'repos',
   {
     id: id(),
-    // 可改的 owner 标记（只记录归属，不参与权限/可见性/执行/计数，也不自动成为成员）
+    // 可改的 owner 标记（只记录归属，不参与权限判定/执行/计数，也不自动成为成员）
     ownerUserId: integer('ownerUserId'),
     name: text('name').notNull(),
     repoType: text('repoType').notNull(),
@@ -319,9 +319,6 @@ export const repos = pgTable(
     workdirCacheJson: text('workdirCacheJson'),
     // Agent 成员（正整数数组，应用层去重 + 确定性升序）；无 FK，读取时按 active 过滤
     agentIds: jsonb('agentIds').$type<number[]>().notNull().default([]),
-    // 可见性：internal（默认，所有人可见）| private（仅 owner/成员/超管可见）。
-    // S2a 只加列、无写入入口；private 仅测试夹具构造。
-    visibility: text('visibility').notNull().default('internal'),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
@@ -333,7 +330,6 @@ export const repos = pgTable(
       sql`jsonb_typeof(${table.agentIds}) = 'array' AND NOT jsonb_path_exists(${table.agentIds}, '$[*] ? (@.type() != "number" || @ <= 0 || @ != @.floor())')`,
     ),
     check('repos_git_no_computer', sql`${table.repoType} <> 'git' OR ${table.computerId} IS NULL`),
-    check('repos_visibility', sql`${table.visibility} IN ('internal','private')`),
     uniqueIndex('idx_repos_active_name')
       .on(sql`lower(${table.name})`)
       .where(sql`${table.deletedAt} IS NULL`),
@@ -362,7 +358,7 @@ export const repoMembers = pgTable(
 )
 
 // 每个用户对代码库的个人偏好（目前只有置顶）；与 taskUserStates 同构。
-// pinnedAt = 本用户置顶时间，null = 未置顶；repo 删除不清理此表（读时按可见性过滤）。
+// pinnedAt = 本用户置顶时间，null = 未置顶；repo 删除不清理此表（读时按可读库白名单过滤）。
 export const repoUserPrefs = pgTable(
   'repoUserPrefs',
   {
