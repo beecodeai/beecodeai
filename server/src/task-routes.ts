@@ -23,8 +23,14 @@ import {
 } from './page-cursor.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
-import { requireRepoReadActor, resolveRepoReadActor, visibleRepoIds } from './repo-visibility.js'
+import {
+  canUseRepo,
+  requireRepoReadActor,
+  resolveRepoReadActor,
+  visibleRepoIds,
+} from './repo-visibility.js'
 import { resolveRequestAuthor } from './request-author-context.js'
+import { assertTaskAccess, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import {
@@ -151,10 +157,13 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       .for('update')
     if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
       objectNotFound('repo', input.repoId)
+    if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+    if (!(await canUseRepo(tx, actor, input.repoId)))
+      throw new RpcError('PermissionDenied', '你没有权限在该代码库创建任务')
     if (isRecurring) {
       await assertActiveAgentIds(tx, input.recurringAgentIds ?? [])
       await assertAllowedTaskAgentIds(tx, {
-        actorUserId,
+        actor,
         repoId: input.repoId,
         memberIds: [],
         agentIds: input.recurringAgentIds ?? [],
@@ -452,6 +461,7 @@ const taskSetParent: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx) => {
+    await assertTaskAccess(tx, await requireResourceActor(ctx), input.id)
     await assertValidParentLink(tx, input.id, input.parentTaskId)
     const [updated] = await tx
       .update(tasks)

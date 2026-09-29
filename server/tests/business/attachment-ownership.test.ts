@@ -231,6 +231,7 @@ describe('attachment ownership', () => {
 
   it('keeps first-wins and cross-task reference for attached attachments', async () => {
     const repoId = await ensureRepo(tokenA)
+    await rpc('repo/addMember', { repoId, userId: userB }, tokenA)
     const first = (await rpc('task/create', { repoId, title: 'First' }, tokenA)).body
     const attached = await upload(
       formFor('owned.png', [4, 5, 6], first.id as number),

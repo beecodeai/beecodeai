@@ -6,6 +6,7 @@ import {
   resolveRepoReadActor,
   taskReadTarget,
 } from './repo-visibility.js'
+import { assertSessionAccess } from './resource-access.js'
 import { type HandlerCtx, RpcError } from './rpc.js'
 
 /**
@@ -22,6 +23,7 @@ export type ReadScope =
   | { kind: 'query-filtered' }
   | { kind: 'repo'; param: string }
   | { kind: 'task'; param: string }
+  | { kind: 'session'; param: string }
 
 type ServerMethod = (typeof SERVER_METHODS)[number]
 
@@ -125,16 +127,16 @@ export const REPO_READ_SCOPE = {
   'server/health': { kind: 'none' },
   'serverConfig/list': { kind: 'none' },
   'serverConfig/update': { kind: 'none' },
-  'session/abandon': { kind: 'none' },
-  'session/close': { kind: 'none' },
-  'session/contextUsage': { kind: 'none' },
-  'session/runtimeInfo': { kind: 'none' },
-  'session/get': { kind: 'none' },
-  'session/gitStatus': { kind: 'none' },
-  'session/interrupt': { kind: 'none' },
-  'session/list': { kind: 'none' },
-  'session/messages': { kind: 'none' },
-  'session/status': { kind: 'none' },
+  'session/abandon': { kind: 'session', param: 'sessionId' },
+  'session/close': { kind: 'session', param: 'sessionId' },
+  'session/contextUsage': { kind: 'session', param: 'sessionId' },
+  'session/runtimeInfo': { kind: 'session', param: 'sessionId' },
+  'session/get': { kind: 'session', param: 'sessionId' },
+  'session/gitStatus': { kind: 'session', param: 'sessionId' },
+  'session/interrupt': { kind: 'session', param: 'sessionId' },
+  'session/list': { kind: 'query-filtered' },
+  'session/messages': { kind: 'session', param: 'sessionId' },
+  'session/status': { kind: 'session', param: 'sessionId' },
   'task/close': { kind: 'none' },
   'task/create': { kind: 'none' },
   'task/changeRepo': { kind: 'none' },
@@ -188,6 +190,14 @@ export async function assertRepoReadScope(
     // 先判存在：不存在时交给原 handler 返回 404，不能误判成 403。
     if (!(await repoExists(ctx.deps.db.orm, repoId))) return
     if (!(await canReadRepo(ctx.deps.db.orm, actor, repoId))) repoPermissionDenied()
+    return
+  }
+  if (scope.kind === 'session') {
+    const sessionId = positiveIntParam(params[scope.param])
+    if (sessionId === undefined) return
+    await assertSessionAccess(ctx.deps.db.orm, actor, sessionId, {
+      human: ctx.humanPrincipal !== undefined,
+    })
     return
   }
   const taskId = positiveIntParam(params[scope.param])

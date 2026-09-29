@@ -6,8 +6,9 @@ import { agents, attachments, computers, repos, taskEvents, tasks } from './db/s
 import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
-import { resolveRepoReadActor } from './repo-visibility.js'
+import { canUseRepo, resolveRepoReadActor } from './repo-visibility.js'
 import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
+import { assertTaskAccess } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import {
   type AppliedTaskAgentChange,
@@ -86,7 +87,6 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   )
   const author = await resolveRequestAuthor(ctx)
   const actor = await resolveRepoReadActor(ctx)
-  const actorUserId = actor?.userId ?? null
   const hasAgentChanges = input.agentChanges !== undefined
   const isReaction = input.reactionToEventId !== undefined
   if (isReaction) {
@@ -127,6 +127,13 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       const taskById = new Map(lockedTasks.map((task) => [task.id, task]))
       const current = taskById.get(input.taskId)
       if (!current) objectNotFound('task', input.taskId)
+      if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+      const accessActor = actor
+      const authorTaskForAccess =
+        author.type === 'agent' && author.taskId !== null ? taskById.get(author.taskId) : undefined
+      // 任务访问 = 库成员 ∪ 父 executor（直属子任务，含跨库）。
+      if (!isParentExecutorOf(author, authorTaskForAccess, current))
+        await assertTaskAccess(tx, accessActor, input.taskId)
 
       if (isReaction) {
         const [target] = await tx
@@ -176,17 +183,6 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       if (input.agentChanges) {
         if (current.status !== 'open')
           throw new RpcError('InvalidParams', 'Agent changes require an open Task')
-        if (author.type === 'agent') {
-          const authorTask = author.taskId === null ? undefined : taskById.get(author.taskId)
-          const privileged =
-            authorTask?.status === 'open' &&
-            authorTask.privilegedMode &&
-            authorTask.executorAgentId === author.id &&
-            authorTask.agentIds.includes(author.id)
-          const parentDelegated = isParentExecutorOf(author, authorTask, current)
-          if (!privileged && !parentDelegated)
-            throw new RpcError('PermissionDenied', 'Only Boss may update Task agents')
-        }
         requested.push(...input.agentChanges)
         for (const change of input.agentChanges)
           if (change.action !== 'assign_role') explicitMembershipAgentIds.add(change.agentId)
@@ -212,7 +208,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
                 .where(and(inArray(agents.id, candidateAgentIds), isNull(agents.deletedAt)))
         const agentById = new Map(mentionedAgents.map((agent) => [agent.id, agent]))
         await assertAllowedTaskAgentIds(tx, {
-          actorUserId,
+          actor: accessActor,
           repoId: current.repoId,
           memberIds: [...current.agentIds, ...current.pausedAgentIds],
           agentIds: mentionedAgents.map((agent) => agent.id),
@@ -253,7 +249,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           .where(and(inArray(agents.id, assignIds), isNull(agents.deletedAt)))
         const agentById = new Map(assignedAgents.map((agent) => [agent.id, agent]))
         await assertAllowedTaskAgentIds(tx, {
-          actorUserId,
+          actor: accessActor,
           repoId: current.repoId,
           memberIds: [...current.agentIds, ...current.pausedAgentIds],
           agentIds: assignedAgents.map((agent) => agent.id),
@@ -360,6 +356,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       if (childEventParentTaskId !== null) wakeTaskIds.add(childEventParentTaskId)
       for (const relatedTaskId of mentions.taskIds) {
         if (relatedTaskId === input.taskId || !taskById.has(relatedTaskId)) continue
+        // @任务：跨库只在自己也能访问的库写反链（决策 7 / Boss 211022）。
+        if (!(await canUseRepo(tx, accessActor, Number(taskById.get(relatedTaskId)!.repoId))))
+          continue
         for (const [taskId, otherTaskId] of [
           [input.taskId, relatedTaskId],
           [relatedTaskId, input.taskId],

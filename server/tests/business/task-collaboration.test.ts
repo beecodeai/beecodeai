@@ -195,6 +195,7 @@ describe('task collaboration (S1)', () => {
 
   it('enforces the agent mention candidate set', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-agents')
+    await shareRepoWithB(repoId)
     await target.client.query('UPDATE "repos" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
       '[2]',
       repoId,
@@ -322,6 +323,7 @@ describe('task collaboration (S1)', () => {
 
   it('task/reopen returns the caller per-user snapshot', async () => {
     const repoId = await createRepoAs(userA.token, 'reopen-snapshot')
+    await shareRepoWithB(repoId)
     const task = await createTaskAs(userA.token, repoId, 'Reopen Snapshot')
     await rpcAs(userB.token, 'task/setWatching', { id: task.id, watching: true })
     await rpcAs(userB.token, 'task/close', { id: task.id })
@@ -338,6 +340,7 @@ describe('task collaboration (S1)', () => {
 
   it('task/update and task/setAutoFollowUp keep watching in their responses', async () => {
     const repoId = await createRepoAs(userA.token, 'write-snapshot')
+    await shareRepoWithB(repoId)
     const task = await createTaskAs(userA.token, repoId, 'Write Snapshot')
     await rpcAs(userB.token, 'task/setWatching', { id: task.id, watching: true })
 
@@ -351,6 +354,8 @@ describe('task collaboration (S1)', () => {
   it('task/trigger and task/changeRepo keep watching in their responses', async () => {
     const repoId = await createRepoAs(userA.token, 'trigger-snapshot')
     const targetRepoId = await createRepoAs(userA.token, 'change-target')
+    await shareRepoWithB(repoId)
+    await shareRepoWithB(targetRepoId)
 
     const recurring = await rpcAs(userA.token, 'task/create', {
       repoId,
@@ -377,7 +382,7 @@ describe('task collaboration (S1)', () => {
     })
   })
 
-  it('task/close as an Agent principal returns per-user defaults', async () => {
+  it('rejects task/close from an ordinary Agent principal', async () => {
     const repoId = await createRepoAs(userA.token, 'agent-close')
     const task = await createTaskAs(userA.token, repoId, 'Agent Close')
     await rpcAs(userA.token, 'comment/create', {
@@ -391,9 +396,10 @@ describe('task collaboration (S1)', () => {
     )
     if (!session) throw new Error('expected an active session for agent 1')
 
+    // 普通 Agent（含该任务 executor）不能关任务；只有 Human 成员/父 executor/特权/超管可关。
     const closed = await agentRpc(computerTokenA, session.id, 'task/close', { id: task.id })
-    expect(closed.response.status).toBe(200)
-    expect(closed.body).toMatchObject({ status: 'closed', watching: false, pinnedAt: null })
+    expect(closed.response.status).toBe(403)
+    expect(closed.body.code).toBe('PermissionDenied')
   })
 
   it('mine is the union of created, owned and watching', async () => {
@@ -451,6 +457,7 @@ describe('task collaboration (S1)', () => {
 
   it('enforces recurringAgentIds candidates on task/update', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-recurring')
+    await shareRepoWithB(repoId)
     await target.client.query('UPDATE "repos" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
       '[2]',
       repoId,

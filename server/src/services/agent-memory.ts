@@ -379,7 +379,7 @@ async function loadByIds(
 }
 
 /**
- * 逐条解析 Memory 当前归属（不限 owner 行是否软删）：agent scope -> 池 owner；repo scope -> canManageRepo。
+ * 逐条解析 Memory 当前归属（不限 owner 行是否软删）：agent scope -> 池 owner；repo scope -> canUseRepo。
  * 用于 revise/编辑源、reinforce 与批量 forget/restore/purge。
  */
 async function assertMemoryRowAccess(db: Db, access: MemoryActor, row: MemoryDbRow): Promise<void> {

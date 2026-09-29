@@ -1,14 +1,16 @@
-import { and, asc, count, desc, eq, inArray, lt, or, type SQL, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, exists, inArray, lt, or, type SQL, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, parse, type Register, stamp } from './business-shared.js'
 import { recordSessionChange } from './committed-changes.js'
-import { sessions } from './db/schema.js'
+import { computers, sessions, tasks } from './db/schema.js'
 import {
   DEFAULT_PAGE_SIZE,
   decodePageCursor,
   encodePageCursor,
   MAX_PAGE_SIZE,
 } from './page-cursor.js'
+import { visibleRepoIds } from './repo-visibility.js'
+import { requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { EndReason } from './session-planner.js'
 
@@ -40,6 +42,33 @@ const list: RpcHandler = async (ctx, raw) => {
   const taskIds = p.taskIds === undefined ? undefined : [...new Set(p.taskIds)].sort()
   if (taskIds !== undefined)
     filters.push(taskIds.length === 0 ? sql`false` : inArray(sessions.taskId, taskIds))
+  // 会话可见性：任务库成员 ∪ 自己电脑上的会话 ∪ 超管（Boss 210935）。
+  const actor = await requireResourceActor(ctx)
+  if (!actor.isSuperAdmin) {
+    const visible = [...(await visibleRepoIds(ctx.deps.db.orm, actor))]
+    const ownedComputers = await ctx.deps.db.orm
+      .select({ id: computers.id })
+      .from(computers)
+      .where(eq(computers.ownerUserId, actor.userId))
+    const access: SQL[] = []
+    if (visible.length > 0)
+      access.push(
+        exists(
+          ctx.deps.db.orm
+            .select({ id: tasks.id })
+            .from(tasks)
+            .where(and(eq(tasks.id, sessions.taskId), inArray(tasks.repoId, visible))),
+        ),
+      )
+    if (ownedComputers.length > 0)
+      access.push(
+        inArray(
+          sessions.computerId,
+          ownedComputers.map((row) => Number(row.id)),
+        ),
+      )
+    filters.push(access.length > 0 ? or(...access)! : sql`false`)
+  }
   const paginated =
     p.limit !== undefined ||
     p.cursor !== undefined ||

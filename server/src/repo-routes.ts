@@ -23,6 +23,8 @@ import {
   resolveRepoOwner,
 } from './business-shared.js'
 import {
+  agents,
+  computers,
   credentialRepos,
   credentials,
   repoMembers,
@@ -35,7 +37,7 @@ import { mapPostgresError } from './postgres-errors.js'
 import { closeTaskAndChainRecurring } from './recurring-task.js'
 import {
   canGovernRepo,
-  canManageRepo,
+  canUseRepo,
   clearRepoVisibilityCache,
   isRepoGovernor,
   manageableRepoIds,
@@ -44,6 +46,7 @@ import {
   visibleRepoIds,
 } from './repo-visibility.js'
 import { resolveRequestAuthor } from './request-author-context.js'
+import { assertHumanOrPrivileged, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { lockTaskRows } from './task-events.js'
 
@@ -56,11 +59,11 @@ function validateGitUrl(url: string): string | null {
   return null
 }
 
-async function requireManageRepo(ctx: Parameters<RpcHandler>[0], repoId: number) {
+async function requireUseRepo(ctx: Parameters<RpcHandler>[0], repoId: number) {
   const orm = db(ctx)
   const actor = await resolveRepoReadActor(ctx)
   if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
-  if (!(await canManageRepo(orm, actor, repoId)))
+  if (!(await canUseRepo(orm, actor, repoId)))
     throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
   return actor
 }
@@ -302,7 +305,8 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   if (changesOwner) {
     if (!(await canGovernRepo(orm, actor, p.id)))
       throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
-  } else if (!(await canManageRepo(orm, actor, p.id))) {
+    await assertHumanOrPrivileged(ctx)
+  } else if (!(await canUseRepo(orm, actor, p.id))) {
     throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
   }
   if (p.ownerUserId !== undefined && p.ownerUserId !== null) {
@@ -420,7 +424,7 @@ const repoAddMember: RpcHandler = async (ctx, raw) => {
   )
   const orm = db(ctx)
   await assertRepo(orm, p.repoId)
-  await requireGovernRepo(ctx, p.repoId)
+  await requireUseRepo(ctx, p.repoId)
   const [user] = await orm
     .select({ id: users.id })
     .from(users)
@@ -447,7 +451,15 @@ const repoRemoveMember: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ repoId: IdSchema, userId: IdSchema }), raw)
   const orm = db(ctx)
   await assertRepo(orm, p.repoId)
-  await requireGovernRepo(ctx, p.repoId)
+  const actor = await requireResourceActor(ctx)
+  if (p.userId === actor.userId) {
+    // 成员可自己退出（负责人自退只删成员行，repos.ownerUserId 不变）。
+    if (!(await canUseRepo(orm, actor, p.repoId)))
+      throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
+  } else {
+    await requireGovernRepo(ctx, p.repoId)
+    await assertHumanOrPrivileged(ctx)
+  }
   const removed = await orm
     .delete(repoMembers)
     .where(and(eq(repoMembers.repoId, p.repoId), eq(repoMembers.userId, p.userId)))
@@ -459,13 +471,27 @@ const repoRemoveMember: RpcHandler = async (ctx, raw) => {
 const repoAddAgent: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ repoId: IdSchema, agentId: IdSchema }), raw)
   const orm = db(ctx)
+  const actor = await requireResourceActor(ctx)
   try {
     const added = await orm.transaction(async (tx) => {
       // 锁定 Repo 行，串行化并发的 read-modify-write，避免丢写。
       const [repo] = await tx.select().from(repos).where(eq(repos.id, p.repoId)).for('update')
       if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
         objectNotFound('repo', p.repoId)
+      // 成员级；只能加自己的 Agent（超管不受限）——Agent 是个人的资源。
+      if (!(await canUseRepo(tx, actor, p.repoId)))
+        throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
       await assertUsableRepoAgent(tx, p.agentId)
+      if (!actor.isSuperAdmin) {
+        const [owner] = await tx
+          .select({ ownerUserId: computers.ownerUserId })
+          .from(agents)
+          .innerJoin(computers, eq(computers.id, agents.computerId))
+          .where(eq(agents.id, p.agentId))
+          .limit(1)
+        if (!owner || Number(owner.ownerUserId) !== actor.userId)
+          throw new RpcError('PermissionDenied', '只能将自己的智能体加入代码库')
+      }
       const current = numberArray(repo.agentIds)
       const next = [...new Set([...current, p.agentId])].sort((a, b) => a - b)
       const changed =
@@ -486,11 +512,28 @@ const repoAddAgent: RpcHandler = async (ctx, raw) => {
 const repoRemoveAgent: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ repoId: IdSchema, agentId: IdSchema }), raw)
   const orm = db(ctx)
+  const actor = await requireResourceActor(ctx)
   try {
     const removed = await orm.transaction(async (tx) => {
       const [repo] = await tx.select().from(repos).where(eq(repos.id, p.repoId)).for('update')
       if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
         objectNotFound('repo', p.repoId)
+      // 移除自己的 Agent = 成员自助；移除他人 = 负责人治理（Agent 不替人拍板）。
+      const [owner] = await tx
+        .select({ ownerUserId: computers.ownerUserId })
+        .from(agents)
+        .innerJoin(computers, eq(computers.id, agents.computerId))
+        .where(eq(agents.id, p.agentId))
+        .limit(1)
+      const isOwn = owner !== undefined && Number(owner.ownerUserId) === actor.userId
+      if (isOwn) {
+        if (!(await canUseRepo(tx, actor, p.repoId)))
+          throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
+      } else {
+        if (!(await canGovernRepo(orm, actor, p.repoId)))
+          throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
+        await assertHumanOrPrivileged(ctx)
+      }
       const current = numberArray(repo.agentIds)
       if (!current.includes(p.agentId)) return false
       const next = current.filter((id) => id !== p.agentId)
@@ -507,7 +550,8 @@ const repoSetCredentialAutoMaterialize: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ repoId: IdSchema, credentialId: IdSchema, enabled: z.boolean() }), raw)
   const orm = db(ctx)
   await assertRepo(orm, p.repoId)
-  await requireManageRepo(ctx, p.repoId)
+  await requireUseRepo(ctx, p.repoId)
+  await assertHumanOrPrivileged(ctx)
   const [row] = await orm
     .select({ id: credentialRepos.id })
     .from(credentialRepos)
@@ -543,7 +587,8 @@ const repoRemoveCredentialShare: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ repoId: IdSchema, credentialId: IdSchema }), raw)
   const orm = db(ctx)
   await assertRepo(orm, p.repoId)
-  await requireManageRepo(ctx, p.repoId)
+  await requireUseRepo(ctx, p.repoId)
+  await assertHumanOrPrivileged(ctx)
   const [credential] = await orm
     .select({ repoId: credentials.repoId })
     .from(credentials)
@@ -564,6 +609,7 @@ const repoRemoveCredentialShare: RpcHandler = async (ctx, raw) => {
 const repoDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   await requireGovernRepo(ctx, p.id)
+  await assertHumanOrPrivileged(ctx)
   const author = await Promise.resolve(resolveRequestAuthor(ctx))
   const at = Date.now()
   let result: { taskIds: number[]; temporaryCredentialDeletionFailed: boolean }

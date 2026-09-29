@@ -17,11 +17,12 @@ import { credentialFiles, credentialRepos, credentials, repos, users } from './d
 import { mapPostgresError } from './postgres-errors.js'
 import type { RepoReadActor } from './repo-visibility.js'
 import {
-  canManageRepo,
   canReadRepo,
+  canUseRepo,
   manageableRepoIds,
   resolveRepoReadActor,
 } from './repo-visibility.js'
+import { assertHumanOrPrivileged } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 const MAX_FILES = 32
@@ -151,7 +152,7 @@ async function canManageCredential(
 ): Promise<boolean> {
   if (actor.isSuperAdmin) return true
   if (credential.repoId === null) return Number(credential.ownerUserId) === actor.userId
-  return canManageRepo(orm, actor, Number(credential.repoId))
+  return canUseRepo(orm, actor, Number(credential.repoId))
 }
 
 async function assertCanManage(
@@ -367,6 +368,7 @@ async function accessList(orm: ServerOrm, credentialId: number, responsibleRepoI
 }
 
 const credentialCreate: RpcHandler = async (ctx, raw) => {
+  await assertHumanOrPrivileged(ctx)
   const p = parse(
     z.object({
       ...credentialSchema,
@@ -392,7 +394,7 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
     ownerUserId = creatorUserId
   } else {
     await assertRepo(orm, p.repoId)
-    if (!(await canManageRepo(orm, actor, p.repoId)))
+    if (!(await canUseRepo(orm, actor, p.repoId)))
       throw new RpcError('PermissionDenied', '你没有管理该代码库凭证的权限')
     repoId = p.repoId
   }
@@ -458,7 +460,7 @@ const credentialList: RpcHandler = async (ctx, raw) => {
       repoRows.map((row) => [Number(row.credentialId), row.autoMaterialize === true]),
     )
     // 代码库凭证区的管理权以「本库」为准（负责库/成员/超管），不是凭证归属库的管理权。
-    const canManageThisRepo = actor.isSuperAdmin || (await canManageRepo(orm, actor, p.repoId))
+    const canManageThisRepo = actor.isSuperAdmin || (await canUseRepo(orm, actor, p.repoId))
     return {
       items: ids.map((id) => {
         const summary = byId.get(id)
@@ -556,6 +558,7 @@ async function detailResponse(orm: ServerOrm, actor: RepoReadActor, row: Credent
 }
 
 const credentialGet: RpcHandler = async (ctx, raw) => {
+  await assertHumanOrPrivileged(ctx)
   const p = parse(z.object({ id: IdSchema }), raw)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
@@ -585,6 +588,7 @@ const credentialGet: RpcHandler = async (ctx, raw) => {
 }
 
 const credentialUpdate: RpcHandler = async (ctx, raw) => {
+  await assertHumanOrPrivileged(ctx)
   const p = parse(
     z.object({
       id: IdSchema,
@@ -659,6 +663,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
 }
 
 const credentialDelete: RpcHandler = async (ctx, raw) => {
+  await assertHumanOrPrivileged(ctx)
   const p = parse(z.object({ id: IdSchema }), raw)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
@@ -686,6 +691,7 @@ const credentialDelete: RpcHandler = async (ctx, raw) => {
 }
 
 const credentialSave: RpcHandler = async (ctx, raw) => {
+  await assertHumanOrPrivileged(ctx)
   const p = parse(
     z.object({
       ...credentialSchema,
@@ -733,13 +739,13 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
     } else if (!actor.isSuperAdmin && !(await canManageCredential(orm, actor, current))) {
       throw new RpcError('PermissionDenied', '你没有管理该凭证的权限')
     }
-    if (desiredOwnerRepoId !== null && !(await canManageRepo(orm, actor, desiredOwnerRepoId)))
+    if (desiredOwnerRepoId !== null && !(await canUseRepo(orm, actor, desiredOwnerRepoId)))
       throw new RpcError('PermissionDenied', '你没有管理目标代码库凭证的权限')
   }
   if (
     accessProvided &&
     desiredOwnerRepoId !== null &&
-    !(await canManageRepo(orm, actor, desiredOwnerRepoId))
+    !(await canUseRepo(orm, actor, desiredOwnerRepoId))
   )
     throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
   if (ownerProvided && desiredOwnerRepoId !== null) await assertRepo(orm, desiredOwnerRepoId)
