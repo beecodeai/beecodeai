@@ -155,16 +155,24 @@ const tokenUsage = {
   cacheHitRate: z.number().min(0).max(1).nullable(),
   reasoningTokens: nonnegative.optional(),
 }
-const usageSource = z.enum([
+const canonicalUsageSource = z.enum([
   'claude',
   'codex',
   'opencode',
   'goose',
   'pi',
-  'qwen',
-  'kimi',
+  'qwencode',
+  'kimicode',
   'deepseekharness',
 ])
+/**
+ * 入站宽、出站严：旧 daemon 仍发 ccusage 子命令名（qwen/kimi），解析即归一为 Runtime id；
+ * usageResponse 因此只产出规范值。
+ */
+const usageSource = z
+  .union([canonicalUsageSource, z.enum(['qwen', 'kimi'])])
+  .transform((value) => (value === 'qwen' ? 'qwencode' : value === 'kimi' ? 'kimicode' : value))
+  .pipe(canonicalUsageSource)
 export const usageResponse = strict({
   generatedAt: z.number().int().nonnegative(),
   durationMs: z.number().int().nonnegative(),

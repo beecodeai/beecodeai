@@ -344,7 +344,7 @@ describe('generateUsageReport', () => {
     expect(calls).toEqual(['claude:daily', 'claude:session', 'codex:daily', 'codex:session'])
   })
 
-  it('parses ccusage modelBreakdowns for additional runtimes and maps Qwen/Kimi attribution', async () => {
+  it('parses ccusage modelBreakdowns for additional runtimes and attributes by runtime id', async () => {
     const daily = {
       daily: [
         {
@@ -389,9 +389,9 @@ describe('generateUsageReport', () => {
     const report = await generateUsageReport(
       { days: 7, timezone: 'Asia/Shanghai', now: new Date('2026-08-02T04:00:00Z') },
       {
-        sources: ['opencode', 'qwen', 'kimi'],
+        sources: ['opencode', 'qwencode', 'kimicode'],
         runCommand: async (source, reportKind) => {
-          if (source === 'qwen') return reportKind === 'daily' ? daily : qwenSession
+          if (source === 'qwencode') return reportKind === 'daily' ? daily : qwenSession
           return reportKind === 'daily'
             ? { daily: [], totals: null }
             : { sessions: [], totals: null }
@@ -409,7 +409,7 @@ describe('generateUsageReport', () => {
     )
 
     expect(report.sources).toHaveLength(3)
-    expect(report.sources.find((source) => source.source === 'qwen')).toEqual(
+    expect(report.sources.find((source) => source.source === 'qwencode')).toEqual(
       expect.objectContaining({
         status: 'ok',
         models: [expect.objectContaining({ model: 'qwen-max', totalTokens: 20 })],

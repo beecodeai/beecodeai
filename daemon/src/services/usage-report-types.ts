@@ -16,14 +16,18 @@ export interface UsageAgent {
   name: string
 }
 
+/**
+ * 用量来源 = Runtime 类型 id，与 agents.runtimeType、sessionCheckpoints.runtimeType 同域。
+ * ccusage 子命令名（如 qwen/kimi）只在 ccusage 适配层内部使用，不进入此类型。
+ */
 export type UsageSource =
   | 'claude'
   | 'codex'
   | 'opencode'
   | 'goose'
   | 'pi'
-  | 'qwen'
-  | 'kimi'
+  | 'qwencode'
+  | 'kimicode'
   | 'deepseekharness'
 
 /** 只有这些来源由外部 `ccusage` 提供；DSH 由 daemon 自己的 collector 取数。 */

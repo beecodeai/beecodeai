@@ -25,8 +25,8 @@ export type UsageSource =
   | 'opencode'
   | 'goose'
   | 'pi'
-  | 'qwen'
-  | 'kimi'
+  | 'qwencode'
+  | 'kimicode'
   | 'deepseekharness'
 
 export type UsageSourceReport =
