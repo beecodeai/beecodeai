@@ -309,6 +309,12 @@ it('validates canonical relations then routes transient calls with exact bodies 
       { runtimeType: 'claude' },
     ],
     [
+      'agent/modelOptions',
+      { computerId: 1, runtimeType: 'deepseekharness', providerId: 1 },
+      '/api/daemon/agent/modelOptions',
+      { runtimeType: 'deepseekharness', provider: { anthropicUrl: 'https://provider.test' } },
+    ],
+    [
       'codebuddy/authStart',
       {
         computerId: 1,

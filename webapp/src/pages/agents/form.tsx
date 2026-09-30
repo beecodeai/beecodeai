@@ -57,6 +57,15 @@ function getRuntimeErrorMessage(cause: unknown): string {
   return cause instanceof Error ? cause.message : 'Runtime 信息加载失败'
 }
 
+/** 推荐项排第一；推荐不在有效列表（如运行时不支持）时原样返回。 */
+function promoteRecommended(
+  list: ModelApi[],
+  recommended: ModelApi | null | undefined,
+): ModelApi[] {
+  if (!recommended || !list.includes(recommended)) return list
+  return [recommended, ...list.filter((api) => api !== recommended)]
+}
+
 export function AgentForm() {
   const { id: idParam } = useParams<{ id: string }>()
   const isEdit = idParam !== undefined
@@ -356,18 +365,68 @@ export function AgentForm() {
     if (createComputerId !== null) void fetchCreateBuiltinModels(createComputerId, rt)
   }
 
+  async function refreshModelOptionsForProvider(providerId: number) {
+    const targetComputerId = isEdit ? editComputerId : createComputerId
+    const targetRuntimeType = isEdit ? editRuntimeType : createRuntimeType
+    if (targetComputerId === undefined || targetComputerId === null || !targetRuntimeType) return
+    const generationRef = isEdit ? modelRequestGeneration : createModelRequestGeneration
+    const generation = ++generationRef.current
+    setLoadingBuiltinModels(true)
+    try {
+      const client = getClient()
+      if (!client) throw new Error('未连接 Server')
+      const info = await client.agent.modelOptions({
+        computerId: targetComputerId,
+        runtimeType: targetRuntimeType,
+        providerId,
+      })
+      if (generation !== generationRef.current) return
+      setModelOptions(info)
+      const provider = providers.find((item) => item.id === providerId)
+      const available = info.modelApis.filter((api) => provider?.modelApis.includes(api))
+      setModelApi(promoteRecommended(available, info.recommendedModelApi ?? null)[0] ?? null)
+    } catch {
+      // 推荐获取失败不阻塞表单：保留当前选择。
+    } finally {
+      if (generation === generationRef.current) setLoadingBuiltinModels(false)
+    }
+  }
+
   function handleModelChange(v: ModelSelectValue) {
     setModelValue(v)
     setProviderId(v.providerId)
     setBuiltinModel(v.builtinModel)
     setModelId(v.modelId)
-    if (v.type === 'builtin') {
+    if (v.type === 'builtin' || v.providerId === null) {
       setModelApi(null)
       return
     }
     const provider = providers.find((item) => item.id === v.providerId)
     setModelApi(modelOptions?.modelApis.find((api) => provider?.modelApis.includes(api)) ?? null)
+    void refreshModelOptionsForProvider(v.providerId)
   }
+
+  // 协议候选与有效性：推荐项排第一，且推荐需在有效列表内（运行时不支持时原样返回）。
+  const selectedProvider = providers.find((provider) => provider.id === modelValue.providerId)
+  const availableModelApis =
+    modelValue.type === 'provider'
+      ? promoteRecommended(
+          modelOptions?.modelApis.filter((api) => selectedProvider?.modelApis.includes(api)) ?? [],
+          modelOptions?.recommendedModelApi ?? null,
+        )
+      : []
+  const recommendedModelApi =
+    modelValue.type === 'provider' &&
+    modelOptions?.recommendedModelApi != null &&
+    availableModelApis.includes(modelOptions.recommendedModelApi)
+      ? modelOptions.recommendedModelApi
+      : null
+  const protocolStale =
+    modelValue.type === 'provider' &&
+    modelOptions !== null &&
+    modelApi !== null &&
+    !availableModelApis.includes(modelApi)
+  const protocolInvalid = modelValue.type === 'provider' && (modelApi === null || protocolStale)
 
   async function handleSave() {
     if (isEdit) {
@@ -375,7 +434,7 @@ export function AgentForm() {
       if (
         modelSelectionChanged &&
         modelValue.type === 'provider' &&
-        (modelValue.providerId === null || modelValue.modelId === null || modelApi === null)
+        (modelValue.providerId === null || modelValue.modelId === null || protocolInvalid)
       ) {
         setError('请选择可用的自配模型和接口协议')
         return
@@ -416,7 +475,7 @@ export function AgentForm() {
     if (!normalizedName || nameDuplicate || createComputerId === null) return
     if (
       modelValue.type === 'provider' &&
-      (modelValue.providerId === null || modelValue.modelId === null || modelApi === null)
+      (modelValue.providerId === null || modelValue.modelId === null || protocolInvalid)
     )
       return
     setSaving(true)
@@ -522,7 +581,7 @@ export function AgentForm() {
   const canSaveEdit =
     !modelSelectionChanged ||
     modelValue.type === 'builtin' ||
-    (modelValue.providerId !== null && modelValue.modelId !== null && modelApi !== null)
+    (modelValue.providerId !== null && modelValue.modelId !== null && !protocolInvalid)
 
   const canCreate =
     createComputerId !== null &&
@@ -533,7 +592,7 @@ export function AgentForm() {
       (runtime) => runtime.type === createRuntimeType && isRuntimeSelectable(runtime),
     ) &&
     (modelValue.type === 'provider'
-      ? modelValue.providerId !== null && modelValue.modelId !== null && modelApi !== null
+      ? modelValue.providerId !== null && modelValue.modelId !== null && !protocolInvalid
       : true) &&
     !saving
 
@@ -555,14 +614,6 @@ export function AgentForm() {
   const compatiblePools = pools.filter(
     (pool) => targetOwnerId !== undefined && pool.ownerUserId === targetOwnerId,
   )
-  const availableModelApis =
-    modelValue.type === 'provider'
-      ? (modelOptions?.modelApis.filter((api) =>
-          providers
-            .find((provider) => provider.id === modelValue.providerId)
-            ?.modelApis.includes(api),
-        ) ?? [])
-      : []
 
   const createRuntimeItems: PickerItem[] = createRuntimeInfos.map((runtime) => {
     const selectable = isRuntimeSelectable(runtime)
@@ -670,10 +721,13 @@ export function AgentForm() {
       </FormField>
       <div className="flex gap-3 px-4 py-3">
         <div className="min-w-0 flex-1">
-          <span className="mb-2 block text-xs text-muted-foreground">
-            接口协议<span className="ml-0.5 text-destructive">*</span>
-          </span>
-          {modelValue.type === 'builtin' || availableModelApis.length <= 1 ? (
+          <span className="mb-2 block text-xs text-muted-foreground">接口协议</span>
+          {protocolStale ? (
+            <div className="rounded-[var(--radius)] border border-input px-3 py-2 text-sm">
+              <div className="truncate">{modelApi ? formatModelApi(modelApi) : ''}</div>
+              <div className="mt-1 text-xs text-amber-600">当前协议已不适用，请重新选择</div>
+            </div>
+          ) : modelValue.type === 'builtin' || availableModelApis.length <= 1 ? (
             <div className="flex h-11 items-center rounded-[var(--radius)] bg-muted/30 px-3 text-sm">
               {modelValue.type === 'builtin'
                 ? 'Runtime 内置'
@@ -731,6 +785,7 @@ export function AgentForm() {
         items={availableModelApis.map((api) => ({
           id: api,
           label: formatModelApi(api),
+          ...(api === recommendedModelApi ? { badge: '推荐' } : {}),
         }))}
         selectedId={modelApi}
         onSelect={(item) => {

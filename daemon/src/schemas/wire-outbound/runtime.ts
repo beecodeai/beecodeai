@@ -38,6 +38,8 @@ export type BuiltinModels = z.infer<typeof BuiltinModelsSchema>
 
 export const AgentModelOptionsResponseSchema = z.object({
   modelApis: z.array(ModelApiSchema),
+  /** 命中官方 DeepSeek（且 Runtime 支持）时为 anthropic.messages，否则 null。 */
+  recommendedModelApi: ModelApiSchema.nullable(),
   builtinModels: BuiltinModelsSchema,
   reasoningEfforts: z.array(z.string().nullable()),
   toolsModes: z.array(z.enum(['native', 'ptc'])),

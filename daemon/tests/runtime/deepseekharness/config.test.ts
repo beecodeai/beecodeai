@@ -2,10 +2,11 @@ import { readFile, rm, stat } from 'node:fs/promises'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildDeepSeekHarnessPatch,
-  isOfficialDeepSeekBaseURL,
+  isOfficialDeepSeekMessagesBaseURL,
   materializeDeepSeekHarnessLaunch,
   resolveDeepSeekHarnessProvider,
   resolveDeepSeekHarnessProviderId,
+  resolveRecommendedModelApi,
 } from '../../../src/runtime/deepseekharness/config'
 
 const PROMPT = 'file:///private/literal-system-prompt.mjs'
@@ -28,13 +29,37 @@ function inserted(patch: Array<Record<string, any>>): Array<Record<string, any>>
 
 describe('DeepSeek Harness launch config', () => {
   it.each([
-    ['https://api.deepseek.com', true],
-    ['https://api.deepseek.com/v1', true],
-    ['https://api.deepseek.com.evil.io', false],
-    ['https://my-deepseek.com-proxy.io', false],
-    ['https://api.deepseek.com.cn', false],
-  ])('uses strict DeepSeek hostname matching for %s', (baseURL, expected) => {
-    expect(isOfficialDeepSeekBaseURL(baseURL)).toBe(expected)
+    ['https://api.deepseek.com', false],
+    ['https://api.deepseek.com/v1', false],
+    ['https://api.deepseek.com/anthropic', true],
+    ['https://api.deepseek.com/anthropic/', true],
+    ['https://API.DEEPSEEK.COM/anthropic', true],
+    ['https://api.deepseek.com:443/anthropic', true], // gitleaks:allow（URL 夹具，非密钥）
+    ['https://api.deepseek.com:8443/anthropic', false], // gitleaks:allow（URL 夹具，非密钥）
+    ['https://api.deepseek.com.evil.io/anthropic', false],
+    ['https://my-deepseek.com-proxy.io/anthropic', false],
+    ['https://api.deepseek.com.cn/anthropic', false],
+  ])('matches the official DeepSeek Messages base for %s', (baseURL, expected) => {
+    expect(isOfficialDeepSeekMessagesBaseURL(baseURL)).toBe(expected)
+  })
+
+  it('does not treat a missing anthropic URL as official', () => {
+    expect(isOfficialDeepSeekMessagesBaseURL(undefined)).toBe(false)
+    expect(isOfficialDeepSeekMessagesBaseURL(null)).toBe(false)
+    expect(isOfficialDeepSeekMessagesBaseURL('')).toBe(false)
+  })
+
+  it('recommends Anthropic Messages only for official DeepSeek on a supporting runtime', () => {
+    expect(
+      resolveRecommendedModelApi(['anthropic.messages'], 'https://api.deepseek.com/anthropic'),
+    ).toBe('anthropic.messages')
+    expect(
+      resolveRecommendedModelApi(['anthropic.messages'], 'https://example.example/v1'),
+    ).toBeNull()
+    expect(resolveRecommendedModelApi(['anthropic.messages'], null)).toBeNull()
+    expect(
+      resolveRecommendedModelApi(['openai.chat'], 'https://api.deepseek.com/anthropic'),
+    ).toBeNull()
   })
 
   it.each([
@@ -73,23 +98,29 @@ describe('DeepSeek Harness launch config', () => {
     ).not.toHaveProperty('contextWindow')
   })
 
-  it('selects the route id from the resolved provider', () => {
+  it('routes on the selected protocol base, not the provider host', () => {
+    // anthropic.messages selected: base is the provider's anthropic URL.
     expect(
       resolveDeepSeekHarnessProviderId({
-        api: 'openai-completions',
-        baseURL: 'https://api.deepseek.com/v1',
+        baseURL: 'https://api.deepseek.com/anthropic',
       }),
     ).toBe('deepseek-official')
+    // Observation gateway rewrite must not change the decision.
     expect(
       resolveDeepSeekHarnessProviderId({
-        api: 'openai-completions',
-        baseURL: 'https://provider.example/v1',
+        baseURL: 'http://127.0.0.1:1234/token/anthropic',
+        originalBaseURL: 'https://api.deepseek.com/anthropic',
+      }),
+    ).toBe('deepseek-official')
+    // openai.chat selected: base is the provider's openai URL, so never official.
+    expect(
+      resolveDeepSeekHarnessProviderId({
+        baseURL: 'https://api.deepseek.com/v1',
       }),
     ).toBe('beecodeai-runtime')
     expect(
       resolveDeepSeekHarnessProviderId({
-        api: 'openai-responses',
-        baseURL: 'https://api.deepseek.com/v1',
+        baseURL: 'https://provider.example/v1',
       }),
     ).toBe('beecodeai-runtime')
   })
@@ -151,11 +182,11 @@ describe('DeepSeek Harness launch config', () => {
     expect(patch.find((row) => row.id === 'tools')?.config).toEqual({ mode: 'ptc' })
   })
 
-  it('selects the official DeepSeek adapter for openai.chat and declares image capability', () => {
+  it('selects the official DeepSeek adapter when the base is the official Messages endpoint', () => {
     const patch = build({
       provider: {
-        api: 'openai-completions',
-        baseURL: 'https://api.deepseek.com/v1',
+        api: 'anthropic-messages',
+        baseURL: 'https://api.deepseek.com/anthropic',
         model: 'deepseek-flash',
         contextWindow: 1_000_000,
       },
@@ -168,8 +199,9 @@ describe('DeepSeek Harness launch config', () => {
     )
   })
 
-  it('falls back to pi-ai for non-chat APIs or non-DeepSeek hosts', () => {
+  it('falls back to pi-ai for every non-official base, including openai.chat on DeepSeek', () => {
     for (const provider of [
+      { api: 'openai-completions' as const, baseURL: 'https://api.deepseek.com/v1' },
       { api: 'openai-responses' as const, baseURL: 'https://api.deepseek.com/v1' },
       { api: 'openai-completions' as const, baseURL: 'https://provider.example/v1' },
     ]) {
@@ -189,8 +221,8 @@ describe('DeepSeek Harness launch config', () => {
   it('preserves the configured context window for every model', () => {
     const patch = build({
       provider: {
-        api: 'openai-completions',
-        baseURL: 'https://api.deepseek.com/v1',
+        api: 'anthropic-messages',
+        baseURL: 'https://api.deepseek.com/anthropic',
         model: 'deepseek-v4-flash',
         contextWindow: 128_000,
       },
@@ -264,8 +296,8 @@ describe('DeepSeek Harness launch config', () => {
 
 describe('DeepSeek Harness reasoning effort', () => {
   const officialProvider = {
-    api: 'openai-completions' as const,
-    baseURL: 'https://api.deepseek.com/v1',
+    api: 'anthropic-messages' as const,
+    baseURL: 'https://api.deepseek.com/anthropic',
     model: 'deepseek-v4-flash',
   }
   const piAiProvider = {

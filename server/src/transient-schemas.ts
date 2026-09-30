@@ -13,6 +13,11 @@ const builtinModelsResponse = strict({
 })
 export const agentModelOptionsResponse = strict({
   modelApis: z.array(z.enum(['anthropic.messages', 'openai.chat', 'openai.responses'])),
+  // 老 Daemon 不返回该字段：缺省即无推荐（不是失败）。
+  recommendedModelApi: z
+    .enum(['anthropic.messages', 'openai.chat', 'openai.responses'])
+    .nullable()
+    .optional(),
   builtinModels: builtinModelsResponse,
   reasoningEfforts: z.array(z.string().nullable()),
   // 老 Daemon 不返回该字段：缺省即「该 runtime 没有工具模式候选」，不能整体判失败。

@@ -42,6 +42,8 @@ export interface CodeBuddyAuthStatusResult {
 
 export interface AgentModelOptions {
   modelApis: import('./provider-api').ModelApi[]
+  /** 老 Daemon 不返回该字段；缺省即无推荐。 */
+  recommendedModelApi?: import('./provider-api').ModelApi | null
   builtinModels: BuiltinModels
   reasoningEfforts: Array<string | null>
   /** 老 Daemon 不返回该字段；缺省即没有工具模式候选。 */
