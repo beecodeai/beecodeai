@@ -487,9 +487,10 @@ describe('Agent copy through create page', () => {
       installing: false,
       supportsBuiltinModels: false,
     }
-    const modelOptions = vi.fn().mockResolvedValue({
+    const modelOptions = vi.fn(async (params: { providerId?: number | null }) => ({
       modelApis: ['openai.chat', 'anthropic.messages', 'openai.responses'],
-      recommendedModelApi: 'anthropic.messages',
+      // 只有带 providerId 的调用才返回推荐，入口漏传时用例会转红。
+      recommendedModelApi: params?.providerId === 31 ? ('anthropic.messages' as const) : null,
       reasoningEfforts: [null],
       toolsModes: ['ptc', 'native'],
       builtinModels: {
@@ -499,7 +500,7 @@ describe('Agent copy through create page', () => {
         items: [],
         emptyMessage: '请使用自配模型',
       },
-    })
+    }))
     vi.mocked(getClient).mockReturnValue({
       agent: { modelOptions },
       computer: { runtimeInfo: vi.fn().mockResolvedValue({ items: [dshRuntime] }) },
@@ -544,6 +545,8 @@ describe('Agent copy through create page', () => {
     // 「推荐」与「已选」是两个独立标记；默认态二者落在同一项。
     expect(await screen.findByText('推荐')).toBeInTheDocument()
     expect(screen.getAllByText('已选').length).toBeGreaterThan(0)
+    // 编辑入口必须带 providerId 取推荐，否则不会出现推荐标。
+    expect(modelOptions).toHaveBeenCalledWith(expect.objectContaining({ providerId: 31 }))
   })
 
   it('shows a stale protocol warning instead of silently saving it', async () => {

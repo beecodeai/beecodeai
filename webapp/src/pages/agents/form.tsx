@@ -245,7 +245,12 @@ export function AgentForm() {
   )
 
   const fetchCreateBuiltinModels = useCallback(
-    async (targetComputerId: number, rt: string, preserveSelection = false) => {
+    async (
+      targetComputerId: number,
+      rt: string,
+      preserveSelection = false,
+      providerId?: number | null,
+    ) => {
       const generation = ++createModelRequestGeneration.current
       setModelOptions(null)
       setCreateRuntimeError('')
@@ -256,6 +261,7 @@ export function AgentForm() {
         const info = await client.agent.modelOptions({
           computerId: targetComputerId,
           runtimeType: rt,
+          ...(providerId === undefined || providerId === null ? {} : { providerId }),
         })
         if (generation !== createModelRequestGeneration.current) return
         setModelOptions(info)
@@ -274,7 +280,7 @@ export function AgentForm() {
   )
 
   const fetchEditBuiltinModels = useCallback(
-    async (targetComputerId: number, targetRuntimeType: string) => {
+    async (targetComputerId: number, targetRuntimeType: string, providerId?: number | null) => {
       const generation = ++modelRequestGeneration.current
       if (editRuntimeInfo?.registered !== true || editRuntimeInfo.availability !== 'available') {
         setModelOptions(null)
@@ -288,6 +294,7 @@ export function AgentForm() {
         const info = await client.agent.modelOptions({
           computerId: targetComputerId,
           runtimeType: targetRuntimeType,
+          ...(providerId === undefined || providerId === null ? {} : { providerId }),
         })
         if (generation !== modelRequestGeneration.current) return
         setModelOptions(info)
@@ -312,7 +319,12 @@ export function AgentForm() {
         setCreateRuntimeError('源 Agent 的 Runtime 当前不可用，请重新选择 Runtime')
         return
       }
-      void fetchCreateBuiltinModels(copySource.computerId, copySource.runtimeType, true)
+      void fetchCreateBuiltinModels(
+        copySource.computerId,
+        copySource.runtimeType,
+        true,
+        copySource.providerId,
+      )
     })
   }, [copySource, fetchCreateBuiltinModels, fetchCreateRuntimeInfo, isEdit])
 
@@ -347,8 +359,8 @@ export function AgentForm() {
 
   useEffect(() => {
     if (!isEdit || editComputerId === undefined || editRuntimeType === undefined) return
-    void fetchEditBuiltinModels(editComputerId, editRuntimeType)
-  }, [editComputerId, editRuntimeType, fetchEditBuiltinModels, isEdit])
+    void fetchEditBuiltinModels(editComputerId, editRuntimeType, agent?.providerId)
+  }, [agent?.providerId, editComputerId, editRuntimeType, fetchEditBuiltinModels, isEdit])
 
   function handleComputerChange(targetComputerId: number) {
     setCreateComputerId(targetComputerId)
@@ -629,12 +641,17 @@ export function AgentForm() {
   const refreshModelOptions = () => {
     if (isEdit) {
       if (editComputerId !== undefined && editRuntimeType !== undefined) {
-        void fetchEditBuiltinModels(editComputerId, editRuntimeType)
+        void fetchEditBuiltinModels(editComputerId, editRuntimeType, modelValue.providerId)
       }
       return
     }
     if (createComputerId !== null)
-      void fetchCreateBuiltinModels(createComputerId, createRuntimeType)
+      void fetchCreateBuiltinModels(
+        createComputerId,
+        createRuntimeType,
+        false,
+        modelValue.providerId,
+      )
   }
 
   const nameOrderRow = (
