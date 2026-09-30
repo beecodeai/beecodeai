@@ -1,7 +1,7 @@
 import type { FC } from 'react'
+import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { UsageSourceReport } from '@/lib/sdk/modules/usage'
 import { formatPercent, formatTokens } from '../usage-format'
-import { SOURCE_LABELS } from '../usage-labels'
 
 interface SourceOverviewProps {
   sources: UsageSourceReport[]
@@ -12,7 +12,7 @@ interface SourceOverviewProps {
  * 卡片之间不做跨 Runtime 合计；标题由页面决定，这里不自带分区标题。
  */
 const RuntimeCard: FC<{ source: UsageSourceReport }> = ({ source }) => {
-  const label = SOURCE_LABELS[source.source]
+  const label = getRuntimeLabel(source.source)
 
   if (source.status === 'unavailable') {
     return (

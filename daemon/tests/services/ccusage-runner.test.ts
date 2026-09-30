@@ -85,6 +85,18 @@ describe('createCcusageRunner', () => {
     )
   })
 
+  it('maps runtimeType ids to ccusage subcommands', async () => {
+    const execute = vi.fn(async (_command: string, _args: string[]) => '{"daily":[],"totals":null}')
+    const runner = createCcusageRunner({ execute })
+    const range = { since: '2026-07-27', until: '2026-08-02', timezone: 'Asia/Shanghai' }
+
+    await runner('qwencode', 'daily', range)
+    await runner('kimicode', 'daily', range)
+    await runner('claude', 'daily', range)
+
+    expect(execute.mock.calls.map(([, args]) => args[0])).toEqual(['qwen', 'kimi', 'claude'])
+  })
+
   it('classifies a missing login-PATH product as unavailable', async () => {
     const runner = createCcusageRunner({
       execute: async () => {

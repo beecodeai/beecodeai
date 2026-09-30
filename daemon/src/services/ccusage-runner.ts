@@ -1,20 +1,32 @@
 import { spawn } from 'node:child_process'
 import { getLoginEnvironment } from './login-shell'
-import type { UsageCommandRunner } from './usage-report'
+import type { CcusageSource, UsageCommandRunner } from './usage-report'
 
 const DEFAULT_TIMEOUT_MS = 15_000
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024
 
 export const CCUSAGE_VERSION = 'external'
+/** 由外部 ccusage 采集的来源，按 Runtime 类型 id 命名；deepseekharness 走 native collector。 */
 export const CCUSAGE_SOURCES = [
   'claude',
   'codex',
   'opencode',
   'goose',
   'pi',
-  'qwen',
-  'kimi',
+  'qwencode',
+  'kimicode',
 ] as const
+
+/** runtimeType → ccusage 子命令名；外部 CLI 细节只允许留在本适配层。 */
+const CCUSAGE_COMMAND: Record<CcusageSource, string> = {
+  claude: 'claude',
+  codex: 'codex',
+  opencode: 'opencode',
+  goose: 'goose',
+  pi: 'pi',
+  qwencode: 'qwen',
+  kimicode: 'kimi',
+}
 
 type ExecuteCommand = (command: string, args: string[], timeoutMs: number) => Promise<string>
 
@@ -71,7 +83,7 @@ export function createCcusageRunner(options: CcusageRunnerOptions = {}): UsageCo
     const until =
       source === 'claude' && report === 'session' ? nextCalendarDay(range.until) : range.until
     const args = [
-      source,
+      CCUSAGE_COMMAND[source],
       report,
       '--since',
       range.since,

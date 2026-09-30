@@ -456,6 +456,63 @@ it('forwards a canonical Daemon buildId and omits a malformed optional value', a
   })
 })
 
+it('normalizes legacy ccusage source ids from an older Daemon in both usage return branches', async () => {
+  const base = daemonHandler
+  daemonHandler = (path, body) => {
+    const response = base(path, body)
+    if (path !== '/api/daemon/runtime/usage') return response
+    if (response instanceof Promise) throw new Error('unexpected async base handler')
+    const payload = response.body as Record<string, unknown>
+    return {
+      ...response,
+      body: {
+        ...payload,
+        sources: [
+          { source: 'qwen', status: 'unavailable' },
+          {
+            source: 'kimi',
+            status: 'ok',
+            totals: {
+              inputTokens: 1,
+              outputTokens: 1,
+              cacheReadTokens: 0,
+              cacheCreationTokens: 0,
+              totalTokens: 2,
+              cacheHitRate: 0.5,
+            },
+            daily: [],
+            models: [],
+          },
+        ],
+        taskUsage: [
+          {
+            taskId: 1,
+            taskTitle: 'fallback',
+            agentId: 1,
+            agentName: 'fallback',
+            runtimeType: 'qwencode',
+            sessionCount: 1,
+            inputTokens: 1,
+            outputTokens: 1,
+            cacheReadTokens: 0,
+            cacheCreationTokens: 0,
+            totalTokens: 2,
+            cacheHitRate: 0.5,
+          },
+        ],
+      },
+    }
+  }
+
+  const result = await rpc('usage/generate', { computerId: 1, days: 7 })
+  expect(result.response.status).toBe(200)
+  expect((result.body.sources as Array<{ source: string }>).map((source) => source.source)).toEqual(
+    ['qwencode', 'kimicode'],
+  )
+  // taskUsage 非空走 enrich 分支，sources 也必须已归一（旧实现只改早返回会漏这条）。
+  expect(result.body.taskUsage).toHaveLength(1)
+})
+
 it('strips unknown session input while rejecting missing relations and offline computers before calls', async () => {
   expect((await rpc('session/gitStatus', { sessionId: 999 })).body.code).toBe('SessionNotFound')
   expect(

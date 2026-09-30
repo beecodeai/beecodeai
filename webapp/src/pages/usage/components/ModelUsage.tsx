@@ -1,7 +1,7 @@
 import type { FC } from 'react'
+import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { UsageModelWithSource } from '../usage-format'
 import { formatPercent, formatTokens } from '../usage-format'
-import { SOURCE_LABELS } from '../usage-labels'
 
 interface ModelUsageProps {
   models: UsageModelWithSource[]
@@ -30,7 +30,7 @@ export const ModelUsage: FC<ModelUsageProps> = ({ models }) => {
               {model.model}
             </span>
             <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-              {SOURCE_LABELS[model.source]}
+              {getRuntimeLabel(model.source)}
             </span>
             <span className="ml-auto shrink-0 text-[15px] font-bold tabular-nums text-foreground">
               {formatTokens(model.totalTokens)}

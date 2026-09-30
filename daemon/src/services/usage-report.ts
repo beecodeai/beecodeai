@@ -234,9 +234,7 @@ function attributeSessions(
   for (const usage of usageSessions) {
     const externalId =
       usage.source === 'codex' ? extractCodexThreadId(usage.sessionId) : usage.sessionId
-    const runtimeType =
-      usage.source === 'qwen' ? 'qwencode' : usage.source === 'kimi' ? 'kimicode' : usage.source
-    const session = sessionByRuntimeId.get(`${runtimeType}\u0000${externalId}`)
+    const session = sessionByRuntimeId.get(`${usage.source}\u0000${externalId}`)
     if (!session) continue
 
     matchedSessions += 1
