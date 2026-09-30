@@ -185,21 +185,54 @@ export function createTunnelFetch(
       let responded = false
       let bodySettled = false
       let bodyController: ReadableStreamDefaultController<Uint8Array> | null = null
+      /** 响应体已接收字节数，以及声明的 content-length（无/非法为 null），用于按帧判完整。 */
+      let receivedBytes = 0
+      let declaredLength: number | null = null
+      /** 只 settle 一次：响应头之前 reject Promise，之后 error/close 响应体。 */
+      const settleBody = (error?: Error): void => {
+        if (bodySettled) return
+        bodySettled = true
+        try {
+          if (error) bodyController?.error(error)
+          else bodyController?.close()
+        } catch {
+          /* already closed */
+        }
+      }
+      /** 与直接 HTTP 一致：取消请求必须让请求失败；已拿到响应头时也要让响应体读取失败。 */
+      const abortRequest = (): void => {
+        if (responded) settleBody(abortError())
+        else reject(abortError())
+        stream.close(h2Constants.NGHTTP2_CANCEL)
+      }
       stream.on('error', (error) => {
         if (!responded) {
           reject(error)
           return
         }
-        if (bodySettled) return
-        bodySettled = true
-        try {
-          bodyController?.error(error)
-        } catch {
-          /* already closed */
-        }
+        settleBody(error)
       })
       stream.on('aborted', () => {
         if (!responded) reject(new Error('TunnelStreamAborted'))
+        else settleBody(new Error('TunnelStreamAborted'))
+      })
+      /** 记录 END_STREAM 是否在会话仍存活时到达：正常结束为 true，传输中断被 Node 补出的 end 为 false。 */
+      let endedWhileSessionLive = false
+      stream.on('end', () => {
+        if (!session.destroyed) endedWhileSessionLive = true
+      })
+      stream.on('close', () => {
+        if (!responded) {
+          reject(new Error('TunnelStreamClosed'))
+          return
+        }
+        // 响应头之后：对端在会话存活时发来 END_STREAM（rstCode=0）才算正常结束；
+        // 会话/连接中断（session.destroyed 或 rstCode≠0）必须报错，否则会把半截响应当成完整响应。
+        const lengthSatisfied = declaredLength !== null && receivedBytes === declaredLength
+        const complete =
+          lengthSatisfied ||
+          (stream.rstCode === h2Constants.NGHTTP2_NO_ERROR && endedWhileSessionLive)
+        settleBody(complete ? undefined : new Error('TunnelStreamClosed'))
       })
       stream.on('response', (incoming) => {
         responded = true
@@ -210,6 +243,9 @@ export function createTunnelFetch(
           if (Array.isArray(value)) for (const item of value) responseHeaders.append(key, item)
           else if (value !== undefined) responseHeaders.append(key, String(value))
         }
+        const lengthHeader = responseHeaders.get('content-length')
+        declaredLength =
+          lengthHeader !== null && /^\d+$/.test(lengthHeader) ? Number(lengthHeader) : null
         const noBody = method === 'HEAD' || status === 204 || status === 205 || status === 304
         if (noBody) {
           stream.on('data', () => {})
@@ -223,26 +259,9 @@ export function createTunnelFetch(
               // cancel 后底层 h2 stream 仍可能吐出一个在途 data 帧；必须守卫，
               // 否则对已关闭的 controller enqueue 会抛未处理异常（取消即崩进程）。
               if (bodySettled) return
+              receivedBytes += chunk.length
               controller.enqueue(new Uint8Array(chunk))
               if ((controller.desiredSize ?? 1) <= 0) stream.pause()
-            })
-            stream.on('end', () => {
-              if (bodySettled) return
-              bodySettled = true
-              try {
-                controller.close()
-              } catch {
-                /* already closed */
-              }
-            })
-            stream.on('aborted', () => {
-              if (bodySettled) return
-              bodySettled = true
-              try {
-                controller.error(new Error('TunnelStreamAborted'))
-              } catch {
-                /* already closed */
-              }
             })
           },
           pull() {
@@ -259,12 +278,10 @@ export function createTunnelFetch(
       const signal = init?.signal
       if (signal) {
         if (signal.aborted) {
-          stream.close(h2Constants.NGHTTP2_CANCEL)
+          abortRequest()
           return
         }
-        signal.addEventListener('abort', () => stream.close(h2Constants.NGHTTP2_CANCEL), {
-          once: true,
-        })
+        signal.addEventListener('abort', abortRequest, { once: true })
       }
       writeRequestBody(stream, init?.body)
     })
