@@ -1,8 +1,8 @@
 import { and, eq, inArray, sql } from 'drizzle-orm'
 import { taskRow } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
-import { agents, computers, repoMembers, repos, taskUserStates, users } from './db/schema.js'
-import type { RepoReadActor } from './repo-visibility.js'
+import { agents, computers, repos, taskUserStates, users } from './db/schema.js'
+import { type RepoReadActor, repoMemberUserIds } from './repo-visibility.js'
 import { RpcError } from './rpc.js'
 import type { TaskTransaction } from './task-events.js'
 
@@ -45,18 +45,11 @@ export async function assertAllowedTaskAgentIds(
   const actor = params.actor
   if (actor?.isSuperAdmin) return
   const [repo] = await db
-    .select({ ownerUserId: repos.ownerUserId, agentIds: repos.agentIds })
+    .select({ agentIds: repos.agentIds })
     .from(repos)
     .where(eq(repos.id, params.repoId))
     .limit(1)
-  const memberUserIds = new Set<number>()
-  if (repo?.ownerUserId !== null && repo?.ownerUserId !== undefined)
-    memberUserIds.add(Number(repo.ownerUserId))
-  const memberRows = await db
-    .select({ userId: repoMembers.userId })
-    .from(repoMembers)
-    .where(eq(repoMembers.repoId, params.repoId))
-  for (const row of memberRows) memberUserIds.add(Number(row.userId))
+  const memberUserIds = await repoMemberUserIds(db, params.repoId)
   const repoAgentIds = new Set<number>((repo?.agentIds ?? []).map((id) => Number(id)))
   const inTask = new Set<number>(params.memberIds.map((id) => Number(id)))
   const owners = await db

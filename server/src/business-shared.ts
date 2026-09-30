@@ -15,6 +15,7 @@ import {
   tasks,
   users,
 } from './db/schema.js'
+import { repoMemberUserIds } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 export const IdSchema = z.number().int().positive().safe()
@@ -294,37 +295,48 @@ export interface RepoAgentOut {
 }
 
 /**
- * 数组 ID 保留、不静默重写；返回全部并带 status，只有 active 进入有效成员集合。
- * active = agent 未软删 且 其 Computer 存在且未软删。
+ * 只返回「owner 仍是当前库成员」的 Agent（读侧过滤非成员脏数据），保留 active/unavailable。
+ * 成员集合 = repos.ownerUserId ∪ repoMembers.userId，与 assertAllowedTaskAgentIds 同口径。
+ * fail-closed：agent 行不存在（dangling）或 Computer 行缺失导致 owner 不可判 → 不返回。
+ * active = agent 未软删 且 其 Computer 未软删；owner 非成员 → 直接过滤。
  */
-export async function repoAgentsByIds(db: ServerOrm, agentIds: number[]): Promise<RepoAgentOut[]> {
+export async function repoAgentsByIds(
+  db: ServerOrm,
+  repoId: number,
+  agentIds: number[],
+): Promise<RepoAgentOut[]> {
   const unique = [...new Set(agentIds)].sort((a, b) => a - b)
   if (unique.length === 0) return []
-  const rows = await db
-    .select({
-      id: agents.id,
-      name: agents.name,
-      computerId: agents.computerId,
-      deletedAt: agents.deletedAt,
-      computerRowId: computers.id,
-      computerDeletedAt: computers.deletedAt,
-    })
-    .from(agents)
-    .leftJoin(computers, eq(computers.id, agents.computerId))
-    .where(inArray(agents.id, unique))
-  const byId = new Map(rows.map((row) => [Number(row.id), row]))
-  return unique.map((agentId) => {
-    const row = byId.get(agentId)
-    if (!row) return { agentId, name: null, computerId: null, status: 'unknown' as const }
-    const available =
-      row.deletedAt === null && row.computerRowId !== null && row.computerDeletedAt === null
-    return {
+  const [memberUserIds, rows] = await Promise.all([
+    repoMemberUserIds(db, repoId),
+    db
+      .select({
+        id: agents.id,
+        name: agents.name,
+        computerId: agents.computerId,
+        deletedAt: agents.deletedAt,
+        computerDeletedAt: computers.deletedAt,
+        ownerUserId: computers.ownerUserId,
+      })
+      .from(agents)
+      .innerJoin(computers, eq(computers.id, agents.computerId))
+      .where(inArray(agents.id, unique)),
+  ])
+  const rowsById = new Map(rows.map((row) => [Number(row.id), row]))
+  const result: RepoAgentOut[] = []
+  for (const agentId of unique) {
+    const row = rowsById.get(agentId)
+    if (!row) continue
+    if (!memberUserIds.has(Number(row.ownerUserId))) continue
+    const available = row.deletedAt === null && row.computerDeletedAt === null
+    result.push({
       agentId,
       name: String(row.name),
       computerId: Number(row.computerId),
       status: available ? ('active' as const) : ('unavailable' as const),
-    }
-  })
+    })
+  }
+  return result
 }
 
 /** 一次查询取得全部可用 Agent ID，供 repo/list 统计 active 数量，避免 per-repo count。 */

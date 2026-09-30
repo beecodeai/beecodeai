@@ -101,6 +101,35 @@ async function insertUser(label: string, status = 'active'): Promise<number> {
   return row.id
 }
 
+let agentInsertSeq = 0
+
+async function insertAgentForUser(label: string, ownerUserId: number): Promise<number> {
+  agentInsertSeq += 1
+  const [computer] = await database.orm
+    .insert(computers)
+    .values({
+      ownerUserId,
+      name: `C-${label}-${agentInsertSeq}`,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .returning({ id: computers.id })
+  const [agent] = await database.orm
+    .insert(agents)
+    .values({
+      computerId: computer?.id ?? 0,
+      name: `A-${label}-${agentInsertSeq}`,
+      description: '',
+      runtimeType: 'claude',
+      builtinModel: '',
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .returning({ id: agents.id })
+  if (!agent) throw new Error('agent insert failed')
+  return agent.id
+}
+
 beforeAll(async () => {
   target = await createTestDatabase('beecodeai_t43405_membership')
   database = await openDatabase(target.appUrl)
@@ -262,6 +291,57 @@ describe('BASE-02 Repo owner 与成员', () => {
     } finally {
       await database.orm.update(agents).set({ deletedAt: null }).where(eq(agents.id, agentId))
     }
+  })
+
+  it('读侧过滤：owner 非成员的 Agent 与悬空 id 都不返回，raw agentIds 保留', async () => {
+    const repo = await createRepo('read-filter')
+    const outsiderAgent = await insertAgentForUser('Outsider', userB)
+    const danglingId = 99999999
+    await database.orm
+      .update(repos)
+      .set({ agentIds: [outsiderAgent, danglingId], updatedAt: 1 })
+      .where(eq(repos.id, repo.id as number))
+    const detail = await rpc('repo/get', { id: repo.id })
+    expect(detail.agents).toEqual([])
+    expect(await readAgentIds(repo.id as number)).toEqual([outsiderAgent, danglingId])
+  })
+
+  it('写清理：移除成员后其 Agent 从 repos.agentIds 与 repo/get 一并消失', async () => {
+    const repo = await createRepo('cleanup-member')
+    const memberAgent = await insertAgentForUser('Cleanup', userB)
+    await rpc('repo/addMember', { repoId: repo.id, userId: userB })
+    await rpc('repo/addAgent', { repoId: repo.id, agentId: memberAgent }, userB)
+    expect(((await rpc('repo/get', { id: repo.id })).agents as unknown[]).length).toBe(1)
+    const removed = await rpc('repo/removeMember', { repoId: repo.id, userId: userB })
+    expect(removed.removed).toBe(true)
+    expect(await readAgentIds(repo.id as number)).toEqual([])
+    expect((await rpc('repo/get', { id: repo.id })).agents).toEqual([])
+  })
+
+  it('负责人自退成员行：其 Agent 不清（负责人仍是库成员）', async () => {
+    const repo = await createRepo('owner-self-exit')
+    const ownerAgent = await insertAgentForUser('OwnerSelf', userA)
+    await rpc('repo/addAgent', { repoId: repo.id, agentId: ownerAgent })
+    await rpc('repo/addMember', { repoId: repo.id, userId: userA })
+    const removed = await rpc('repo/removeMember', { repoId: repo.id, userId: userA })
+    expect(removed.removed).toBe(true)
+    expect(await readAgentIds(repo.id as number)).toEqual([ownerAgent])
+    expect(((await rpc('repo/get', { id: repo.id })).agents as unknown[]).length).toBe(1)
+  })
+
+  it('移除成员与 addAgent 并发不丢写（repo 行锁）', async () => {
+    const repo = await createRepo('cleanup-race')
+    const memberAgent = await insertAgentForUser('RaceMember', userB)
+    const ownerAgent = await insertAgentForUser('RaceOwner', userA)
+    await rpc('repo/addMember', { repoId: repo.id, userId: userB })
+    await rpc('repo/addAgent', { repoId: repo.id, agentId: memberAgent }, userB)
+    await Promise.all([
+      rpc('repo/removeMember', { repoId: repo.id, userId: userB }),
+      rpc('repo/addAgent', { repoId: repo.id, agentId: ownerAgent }),
+    ])
+    const ids = await readAgentIds(repo.id as number)
+    expect(ids).toContain(ownerAgent)
+    expect(ids).not.toContain(memberAgent)
   })
 
   it('addAgent 拒绝不可用 Agent；校验失败不修改数组', async () => {
