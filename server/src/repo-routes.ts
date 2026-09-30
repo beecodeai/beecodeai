@@ -231,7 +231,7 @@ const repoGet: RpcHandler = async (ctx, raw) => {
     repoMembersByRepo(orm, [p.id]),
     resolveRepoOwner(orm, row.ownerUserId),
   ])
-  const agents = await repoAgentsByIds(orm, numberArray(row.agentIds))
+  const agents = await repoAgentsByIds(orm, p.id, numberArray(row.agentIds))
   const pinnedByRepo = await repoPinnedAtMap(orm, ctx.humanPrincipal?.userId, [p.id])
   return {
     ...repoRow(row, credentialIdsByRepo.get(p.id) ?? []),
@@ -401,7 +401,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     repoMembersByRepo(orm, [p.id]),
     resolveRepoOwner(orm, updated.ownerUserId),
   ])
-  const agents = await repoAgentsByIds(orm, numberArray(updated.agentIds))
+  const agents = await repoAgentsByIds(orm, p.id, numberArray(updated.agentIds))
   clearRepoVisibilityCache()
   return {
     ...repoRow(updated, credentialIdsByRepo.get(p.id) ?? []),
@@ -460,10 +460,33 @@ const repoRemoveMember: RpcHandler = async (ctx, raw) => {
     await requireGovernRepo(ctx, p.repoId)
     await assertHumanOrPrivileged(ctx)
   }
-  const removed = await orm
-    .delete(repoMembers)
-    .where(and(eq(repoMembers.repoId, p.repoId), eq(repoMembers.userId, p.userId)))
-    .returning({ id: repoMembers.id })
+  const removed = await orm.transaction(async (tx) => {
+    // 锁 Repo 行，与 repo/addAgent|removeAgent 的 agentIds read-modify-write 串行，避免丢写。
+    const [locked] = await tx.select().from(repos).where(eq(repos.id, p.repoId)).for('update')
+    if (!locked || locked.repoType === 'systemTest' || locked.deletedAt !== null)
+      objectNotFound('repo', p.repoId)
+    const deleted = await tx
+      .delete(repoMembers)
+      .where(and(eq(repoMembers.repoId, p.repoId), eq(repoMembers.userId, p.userId)))
+      .returning({ id: repoMembers.id })
+    // 成员被移除后，其名下 Agent 不再属于本库；负责人自退仍是成员（ownerUserId 不变），豁免。
+    if (deleted.length > 0 && Number(locked.ownerUserId) !== p.userId) {
+      const owned = await tx
+        .select({ id: agents.id })
+        .from(agents)
+        .innerJoin(computers, eq(computers.id, agents.computerId))
+        .where(eq(computers.ownerUserId, p.userId))
+      const ownedIds = new Set(owned.map((row) => Number(row.id)))
+      const current = numberArray(locked.agentIds)
+      const next = current.filter((id) => !ownedIds.has(id))
+      if (next.length !== current.length)
+        await tx
+          .update(repos)
+          .set({ agentIds: next, updatedAt: now() })
+          .where(eq(repos.id, p.repoId))
+    }
+    return deleted
+  })
   clearRepoVisibilityCache()
   return { removed: removed.length > 0 }
 }

@@ -517,4 +517,22 @@ describe('task collaboration (S1)', () => {
     expect(newNonCandidate.response.status).toBe(409)
     expect(newNonCandidate.body.code).toBe('AgentNotAvailable')
   })
+
+  it('members can use another member repo agent (shared)', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-shared-agent')
+    await shareRepoWithB(repoId)
+    await target.client.query('UPDATE "repos" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
+      '[1]',
+      repoId,
+    ])
+    clearRepoVisibilityCache()
+    const task = await createTaskAs(userA.token, repoId, 'Shared agent')
+    const used = await rpcAs(userB.token, 'comment/create', {
+      taskId: task.id,
+      content: mentionAgent(1, 'Agent A'),
+    })
+    expect(used.response.status).toBe(200)
+    const view = await rpcAs(userB.token, 'task/get', { id: task.id })
+    expect(view.body.agentIds).toContain(1)
+  })
 })

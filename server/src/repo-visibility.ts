@@ -151,6 +151,30 @@ export async function canUseRepo(
 }
 
 /**
+ * 库成员集合（负责人 ∪ repoMembers.userId），供「读侧展示」与「使用准入」共用同一判定来源。
+ * owner 与成员解耦：负责人不在 repoMembers 里，必须显式并入。
+ */
+export async function repoMemberUserIds(
+  db: RepoPermissionDb,
+  repoId: number,
+): Promise<Set<number>> {
+  const [repo] = await db
+    .select({ ownerUserId: repos.ownerUserId })
+    .from(repos)
+    .where(eq(repos.id, repoId))
+    .limit(1)
+  const ids = new Set<number>()
+  if (repo?.ownerUserId !== null && repo?.ownerUserId !== undefined)
+    ids.add(Number(repo.ownerUserId))
+  const members = await db
+    .select({ userId: repoMembers.userId })
+    .from(repoMembers)
+    .where(eq(repoMembers.repoId, repoId))
+  for (const row of members) ids.add(Number(row.userId))
+  return ids
+}
+
+/**
  * 纯判定：actor 是否为「该行的负责人」或超管。供已持有 repo 行的返回处使用，
  * 避免为每个 list 行再查一次库；语义与 canGovernRepo 完全一致。
  */
