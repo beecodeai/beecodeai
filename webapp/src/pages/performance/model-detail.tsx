@@ -144,10 +144,10 @@ export const PerformanceModelDetail: FC = () => {
       >
         <div className="space-y-4 px-4 pt-4">
           <div className="rounded-2xl bg-background p-4 shadow-sm">
-            <p className="text-base font-semibold text-foreground">
+            <p className="break-words text-base font-semibold text-foreground">
               {requestedModel || '未知模型'}
             </p>
-            <p className="mt-0.5 text-xs text-muted-foreground">{providerName}</p>
+            <p className="mt-0.5 break-words text-xs text-muted-foreground">{providerName}</p>
           </div>
 
           {loading && !summary && (

@@ -13,7 +13,7 @@ export function InitialError({
   return (
     <div className="space-y-3 border-t border-destructive/25 pt-4 text-sm">
       <p className="font-medium text-destructive">{error.title}</p>
-      {error.guidance && <p className="text-muted-foreground">{error.guidance}</p>}
+      {error.guidance && <p className="break-words text-muted-foreground">{error.guidance}</p>}
       {error.diagnostic && <Diagnostic text={error.diagnostic} />}
       <Button size="sm" variant="outline" onClick={onRetry}>
         重试
@@ -27,7 +27,7 @@ export function StaleNotice({ error }: { error: PullRequestErrorPresentation }) 
     <div className="mb-4 border-b border-amber-300 pb-3 text-sm text-amber-800 dark:text-amber-300">
       <p className="font-medium">刷新失败，当前显示的是上次结果</p>
       <p className="mt-1">{error.title}</p>
-      {error.guidance && <p className="mt-1">{error.guidance}</p>}
+      {error.guidance && <p className="mt-1 break-words">{error.guidance}</p>}
       {error.diagnostic && <Diagnostic text={error.diagnostic} />}
     </div>
   )

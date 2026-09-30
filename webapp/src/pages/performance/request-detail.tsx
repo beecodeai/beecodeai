@@ -52,7 +52,7 @@ export const RequestDetailDrawer: FC<{
     <DrawerContent className="min-h-0">
       <DrawerHeader className="space-y-1 text-left">
         <DrawerTitle>请求详情</DrawerTitle>
-        <DrawerDescription className="text-xs">
+        <DrawerDescription className="break-words text-xs">
           {record
             ? `${record.requestedModel ?? '未知模型'} · ${OUTCOME_LABELS[record.outcome]}`
             : ''}

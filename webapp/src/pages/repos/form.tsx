@@ -435,7 +435,7 @@ export function RepoForm() {
               <FormField label="Computer" required>
                 <button
                   type="button"
-                  className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
+                  className="w-full truncate rounded-md border border-input px-3 py-2 text-left text-sm"
                   onClick={() => setShowComputerPicker(true)}
                 >
                   {availableComputers.find((computer) => computer.id === computerId)?.name ||
@@ -694,7 +694,7 @@ export function RepoForm() {
             <FormField label="Computer" required>
               <button
                 type="button"
-                className="w-full rounded-md border border-input px-3 py-2 text-left text-sm"
+                className="w-full truncate rounded-md border border-input px-3 py-2 text-left text-sm"
                 onClick={() => setShowComputerPicker(true)}
               >
                 {computerId ? getComputerLabel(computerId, computers) : '选择 Computer'}

@@ -43,7 +43,7 @@ export const TrafficView: FC<{ summary: PerformanceSummary }> = ({ summary }) =>
   return (
     <div className="animate-page-enter space-y-5">
       <div className="rounded-2xl bg-background p-4 shadow-sm">
-        <p className="text-sm font-medium text-foreground">
+        <p className="break-words text-sm font-medium text-foreground">
           {top
             ? `流量主要来自 ${providerName(top.providerId)}（占上行 ${formatPercent(topShare)}）`
             : '暂无流量数据'}
@@ -86,10 +86,10 @@ export const TrafficView: FC<{ summary: PerformanceSummary }> = ({ summary }) =>
                 className="border-b border-border px-4 py-3 last:border-b-0"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-foreground">
+                  <span className="min-w-0 truncate text-sm font-medium text-foreground">
                     {providerName(group.providerId)}
                   </span>
-                  <span className="text-sm font-semibold tabular-nums text-foreground">
+                  <span className="ml-3 shrink-0 text-sm font-semibold tabular-nums text-foreground">
                     {formatBytes(group.up + group.down)}
                   </span>
                 </div>

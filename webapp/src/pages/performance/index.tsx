@@ -151,10 +151,10 @@ export const PerformancePage: FC = () => {
             variant="outline"
             onClick={() => setPickerOpen(true)}
           >
-            <div className="flex items-center gap-2">
-              <span>{selectedComputer?.name ?? '选择电脑'}</span>
+            <div className="flex min-w-0 items-center gap-2">
+              <span className="truncate">{selectedComputer?.name ?? '选择电脑'}</span>
               {computerId !== 0 && (
-                <span className="flex items-center gap-1 text-[11px]">
+                <span className="flex shrink-0 items-center gap-1 text-[11px]">
                   {isOnline ? (
                     <Wifi size={10} className="text-green-500" />
                   ) : (

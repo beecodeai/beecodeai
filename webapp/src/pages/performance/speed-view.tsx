@@ -110,9 +110,11 @@ export const SpeedView: FC<{ summary: PerformanceSummary }> = ({ summary }) => {
                   <p className="truncate text-sm font-medium text-foreground">
                     {model.requestedModel ?? '未知模型'}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    {providerName(model.providerId)} · {model.requests} 次 · 成功{' '}
-                    {formatPercent(model.successRate)}
+                  <p className="mt-0.5 flex items-center text-[11px] text-muted-foreground">
+                    <span className="min-w-0 truncate">{providerName(model.providerId)}</span>
+                    <span className="ml-1 shrink-0">
+                      · {model.requests} 次 · 成功 {formatPercent(model.successRate)}
+                    </span>
                   </p>
                 </div>
                 <div className="ml-3 shrink-0 text-right">
