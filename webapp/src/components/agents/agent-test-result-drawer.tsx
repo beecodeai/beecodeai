@@ -36,23 +36,17 @@ export function AgentTestResultDrawer({ open, onOpenChange, result }: AgentTestR
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-xs">
-              {[
-                '评论已观察',
-                'Turn 已完成',
-                'Terminal 已关闭',
-                '状态已确认',
-                'Relay 已释放',
-                'Daemon 已清理',
-                '隐藏记录已删除',
-              ].map((label) => (
-                <div
-                  key={label}
-                  className="flex items-center gap-1.5 rounded-md bg-muted px-2 py-1.5"
-                >
-                  <CheckCircle size={14} className="text-green-500" />
-                  <span>{label}</span>
-                </div>
-              ))}
+              {['评论已观察', 'Turn 已完成', 'Terminal 已关闭', '状态已确认', 'Relay 已释放'].map(
+                (label) => (
+                  <div
+                    key={label}
+                    className="flex items-center gap-1.5 rounded-md bg-muted px-2 py-1.5"
+                  >
+                    <CheckCircle size={14} className="text-green-500" />
+                    <span>{label}</span>
+                  </div>
+                ),
+              )}
             </div>
 
             <div className="rounded-lg border border-border bg-muted/30 p-3 max-h-80 overflow-auto">

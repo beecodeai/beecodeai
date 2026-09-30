@@ -3,7 +3,6 @@ import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { buildApp } from './app-builder.js'
 import { buildId } from './build-id.js'
-import { DEFAULT_TASK_TTL_SECONDS } from './cleaner.js'
 import { DEFAULT_DAEMON_TIMEOUT_MS } from './daemon-client.js'
 import { DAEMON_TUNNEL_PATH } from './daemon-tunnel.js'
 import { openDatabase, type ServerDatabase } from './db/database.js'
@@ -16,6 +15,7 @@ import { toNodeHandler } from './http-bridge.js'
 import { createRouter } from './router-setup.js'
 import { readServerDeployment } from './server-deployment.js'
 import { ensureSystemTestRepo } from './system-test-repo.js'
+import { DEFAULT_TASK_TTL_SECONDS } from './task-cleanup-routes.js'
 import { createStreamUpgradeHandler } from './ws-stream.js'
 import { attachUpgradeDispatcher } from './ws-upgrade.js'
 
@@ -31,7 +31,6 @@ export interface ServerConfig {
   daemonTimeoutMs?: number
   schedulerIntervalMs?: number
   autoFollowUpMs?: number
-  cleanerIntervalMs?: number
   taskTtlSeconds?: number
   meilisearchUrl?: string
   meilisearchApiKey?: string
@@ -83,8 +82,6 @@ export class BeeCodeAIServer {
         integerEnv('BEECODEAI_SERVER_SCHEDULER_INTERVAL_MS', 30000),
       autoFollowUpMs:
         this.config.autoFollowUpMs ?? integerEnv('BEECODEAI_SERVER_AUTO_FOLLOW_UP_MS', 900000),
-      cleanerIntervalMs:
-        this.config.cleanerIntervalMs ?? integerEnv('BEECODEAI_SERVER_CLEANER_INTERVAL_MS', 60000),
       taskTtlSeconds:
         this.config.taskTtlSeconds ??
         integerEnv('BEECODEAI_SERVER_TASK_TTL', DEFAULT_TASK_TTL_SECONDS, false),
@@ -165,7 +162,6 @@ export class BeeCodeAIServer {
     await dependencies.coordinator.startup()
     await dependencies.search.start()
     dependencies.scheduler.start()
-    dependencies.cleaner.start()
     console.log(`BeeCodeAI Server listening on http://${host}:${address.port}`)
     return { host, port: address.port }
   }
@@ -182,7 +178,6 @@ export class BeeCodeAIServer {
     const server = this.httpServer
     this.httpServer = null
     await this.dependencies?.scheduler.stop()
-    await this.dependencies?.cleaner.stop()
     await this.dependencies?.computerReachability.stop()
     await this.dependencies?.search.stop()
     await this.closeWebSocket?.()

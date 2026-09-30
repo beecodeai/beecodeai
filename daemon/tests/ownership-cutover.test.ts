@@ -48,7 +48,6 @@ daemon/session/status
 daemon/session/stop
 daemon/skill/list
 daemon/skill/read
-daemon/task/cleanup
 daemon/usage/ccusageInstall
 daemon/usage/ccusageStatus
 daemon/workfile/read

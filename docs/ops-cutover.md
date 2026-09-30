@@ -124,7 +124,7 @@ curl -sS -X POST -H 'content-type: application/json' -H 'authorization: Bearer <
 | 4 | `computer/status` | 电脑详情页 | online、buildId、资源信息一致 |
 | 5/6 | `workfile/validate`、`workfile/read` | 打开任务交付的 Workfile 引用并下载 | 内容完整、sha256 与源文件一致 |
 | 7 | `pull-request/*` | 查看/合并一个 PR | 正常返回 PR 状态 |
-| 8/12b | `task/cleanup` | 清理一个已关闭任务 | 正常返回 |
+| 8/12b | Daemon 任务根扫描（`daemon/task/cleanupCandidates` + 本地删除） | 关闭任务、等 TTL 后被扫描回收 | 根目录删除、任务行保留 |
 | 9/12c | `session/stop`、coordinator close/ensure | 停止/重新激活会话 | 状态正确流转 |
 | 10 | `acceptance-fault-routes` | 仅验收环境：terminateWorker/terminateSelf | 正常返回（生产环境无此路由） |
 | 11 | `session/messagesStream` | 打开一个会话，观察实时消息 | 事件实时到达、顺序正确 |

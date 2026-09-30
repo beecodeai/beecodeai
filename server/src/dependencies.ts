@@ -1,6 +1,5 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { Cleaner, DEFAULT_TASK_TTL_SECONDS } from './cleaner.js'
 import { CommittedChangePublisher } from './committed-changes.js'
 import { ComputerReachabilityService } from './computer-reachability.js'
 import { DaemonClient, type DaemonTransport } from './daemon-client.js'
@@ -14,6 +13,7 @@ import { SearchService, type SearchSystem } from './search/search-service.js'
 import { readServerConfigRows, resolveServerConfigValue } from './server-config.js'
 import { SessionCoordinator } from './session-coordinator.js'
 import { StatusProjector } from './status-projector.js'
+import { DEFAULT_TASK_TTL_SECONDS } from './task-cleanup-routes.js'
 import { TaskEventPublisher } from './task-event-publisher.js'
 
 /** 一次全量重建等待 Meilisearch bulk 索引任务的固定上限（10 小时）；足够长，正常重建不会触发。 */
@@ -28,7 +28,6 @@ export interface ServerDependencyOptions {
   retryMaxMs?: number
   schedulerIntervalMs?: number
   autoFollowUpMs?: number
-  cleanerIntervalMs?: number
   taskTtlSeconds?: number
   search?: SearchSystem
   meilisearchUrl?: string
@@ -56,7 +55,7 @@ export interface ServerDependencies {
   readonly taskEvents: TaskEventPublisher
   readonly scheduler: Scheduler
   readonly committedChanges: CommittedChangePublisher
-  readonly cleaner: Cleaner
+  readonly taskCleanupTtlSeconds: number
   readonly search: SearchSystem
   readonly humanAuth: HumanAuthService
   readonly humanSessionRevocations: HumanSessionRevocations
@@ -124,10 +123,7 @@ export function createServerDependencies(
       ? {}
       : { intervalMs: options.schedulerIntervalMs }),
   })
-  const cleaner = new Cleaner(db.orm, daemonClient, {
-    ttlSeconds: options.taskTtlSeconds ?? DEFAULT_TASK_TTL_SECONDS,
-    ...(options.cleanerIntervalMs === undefined ? {} : { intervalMs: options.cleanerIntervalMs }),
-  })
+  const taskCleanupTtlSeconds = options.taskTtlSeconds ?? DEFAULT_TASK_TTL_SECONDS
   const search =
     options.search ??
     new SearchService(db.orm, {
@@ -165,7 +161,7 @@ export function createServerDependencies(
     taskEvents,
     scheduler,
     committedChanges,
-    cleaner,
+    taskCleanupTtlSeconds,
     search,
     humanAuth,
     humanSessionRevocations,

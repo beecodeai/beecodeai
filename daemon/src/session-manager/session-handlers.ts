@@ -21,7 +21,6 @@ const messagesStreamSchema = z.object({
   afterSeq: z.number().int().nonnegative().default(0),
 })
 const localOperationSchema = z.object({ sessionId: id }).strict()
-const taskCleanupSchema = z.object({ taskId }).strict()
 const eventsAvailableSchema = z.object({ sessionId: id }).strict()
 const stopSchema = z.object({ sessionId: id, reason: z.string().min(1).max(256) }).strict()
 const statusSchema = z
@@ -39,7 +38,6 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
   eventsAvailable: RpcHandler
   messages: RpcHandler
   messagesStream: RpcHandler
-  taskCleanup: RpcHandler
   interrupt: RpcHandler
   close: RpcHandler
   abandon: RpcHandler
@@ -57,8 +55,6 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
       manager.openMessageStream(
         parseInbound('daemon/session/messagesStream', messagesStreamSchema, raw),
       ),
-    taskCleanup: async (_ctx, raw) =>
-      manager.cleanupTask(parseInbound('daemon/task/cleanup', taskCleanupSchema, raw).taskId),
     interrupt: async (_ctx, raw) =>
       manager.interrupt(
         parseInbound('daemon/session/interrupt', localOperationSchema, raw).sessionId,

@@ -794,7 +794,7 @@ async function main() {
     await page
       .getByText('自检通过', { exact: true })
       .waitFor({ state: 'visible', timeout: 125_000 })
-    await page.getByText('隐藏记录已删除').waitFor({ state: 'visible' })
+    await page.getByText('Relay 已释放').waitFor({ state: 'visible' })
     await capture('11-agent-self-test.png')
 
     evidence.assertComplete()

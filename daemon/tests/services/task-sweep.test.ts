@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest'
+import { TaskSweep } from '../../src/services/task-sweep'
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+describe('TaskSweep', () => {
+  it('deletes only the ids the Server explicitly allows', async () => {
+    const cleaned: number[] = []
+    const sweep = new TaskSweep({
+      intervalMs: 20,
+      firstDelayMs: 0,
+      itemTimeoutMs: 50,
+      roundTimeoutMs: 200,
+      listTaskIds: async () => [1, 2, 3],
+      requestCandidates: async () => [2],
+      cleanupTask: async (id) => {
+        cleaned.push(id)
+      },
+    })
+    sweep.start()
+    await sleep(70)
+    await sweep.stop(5)
+    expect(cleaned).toContain(2)
+    expect(cleaned).not.toContain(1)
+    expect(cleaned).not.toContain(3)
+  })
+
+  it('is fail-closed: a failed candidate request deletes nothing but keeps running', async () => {
+    const cleaned: number[] = []
+    let requests = 0
+    const sweep = new TaskSweep({
+      intervalMs: 20,
+      firstDelayMs: 0,
+      itemTimeoutMs: 50,
+      roundTimeoutMs: 200,
+      listTaskIds: async () => [1, 2],
+      requestCandidates: async () => {
+        requests += 1
+        throw new Error('server offline')
+      },
+      cleanupTask: async (id) => {
+        cleaned.push(id)
+      },
+      logger: () => undefined,
+    })
+    sweep.start()
+    await sleep(80)
+    await sweep.stop(5)
+    expect(cleaned).toEqual([])
+    expect(requests).toBeGreaterThan(1)
+  })
+
+  it('keeps running after a cleanup hangs and never double-deletes the same id', async () => {
+    const cleaned: number[] = []
+    let requests = 0
+    const release: Array<() => void> = []
+    const sweep = new TaskSweep({
+      intervalMs: 20,
+      firstDelayMs: 0,
+      itemTimeoutMs: 10,
+      roundTimeoutMs: 60,
+      listTaskIds: async () => [1, 2],
+      requestCandidates: async (ids) => {
+        requests += 1
+        return ids
+      },
+      cleanupTask: (id) => {
+        cleaned.push(id)
+        return new Promise<void>((resolve) => release.push(resolve))
+      },
+      logger: () => undefined,
+    })
+    sweep.start()
+    await sleep(120)
+    await sweep.stop(5)
+    expect(requests).toBeGreaterThan(1)
+    expect(cleaned.filter((id) => id === 1)).toHaveLength(1)
+    expect(cleaned.filter((id) => id === 2)).toHaveLength(1)
+    for (const resolve of release) resolve()
+    await sleep(0)
+  })
+})

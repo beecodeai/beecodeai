@@ -174,16 +174,16 @@ Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境
 - 一个数据目录只放一个部署；脚本按当前命名读取部署文件，不猜测其它命名。
 - 安全边界：`/dl` 与根路径 `/install.sh`、`/install.ps1` 是公开只读静态文件，不做鉴权、签名链接、CDN 或防下载；`deploy.env`/`external.env` 含数据库与 Meilisearch 密钥，权限 0600，不得外传。
 
-### 2.8 closed Task 物化清理（cleaner）
+### 2.8 closed Task 物化清理（Daemon 扫描）
 
-Server 周期性（`BEECODEAI_SERVER_CLEANER_INTERVAL_MS`，默认 60000ms）向相关 Computer 的 Daemon 发起 `task/cleanup`，删除已关闭 Task 的整个物化目录 `tasks/<taskId>`（含 `workdirs/`、`uploads/`）。
+Daemon 周期枚举本机 `tasks/*`，把 taskId 批量交给 Server 的 `daemon/task/cleanupCandidates` 判定；Server 只回答"该任务是否已关闭且超过 TTL"，Daemon 只删除 Server 明确返回的集合，再本地删除整个 `tasks/<taskId>`（含 `workdirs/`、`uploads/`）。磁盘由 Daemon 自主回收，孤儿任务根与长期离线 Computer 恢复后都能被清理。
 
-- 清理延迟默认 3 天：`BEECODEAI_SERVER_TASK_TTL=259200`（秒）。只有 `closedAt` 早于 `now - TTL` 且尚未清理的 Task 才会被清理。
-- `BEECODEAI_SERVER_TASK_TTL=0` 禁用 cleaner，不清理任何 closed Task。
-- 清理成功记录在 `tasks.cleanedAt` 水位；已清理的 Task 后续 tick 不再重扫。Task reopen→再次 closed 后会重新纳入清理。
-- Btrfs Task 工作区内存在嵌套子卷时，Daemon 会在首次顶层删除失败后按最深优先顺序删除内部子卷，再重试顶层删除；最终失败以 `TaskCleanupFailed` 返回，cleaner 日志包含具体文件系统失败摘要且不会推进 `cleanedAt`。
-- 相关 Computer 离线时本轮跳过该 Computer，每个 Computer 每轮最多一条聚合 warn；恢复后下一轮补齐。
-- 配置入口：`BEECODEAI_SERVER_TASK_TTL` 随 Server 环境变量传入；企业部署的配置方式见 §2.5。
+- 清理延迟默认 3 天：`BEECODEAI_SERVER_TASK_TTL=259200`（秒），由 Server 判定。
+- `BEECODEAI_SERVER_TASK_TTL=0` 禁用清理：Server 对新 RPC 一律返回空集，不清理任何 closed Task。
+- 不再有中心水位 `tasks.cleanedAt`；Daemon 每轮重新枚举本机根，天然幂等，失败只重试不推进状态。
+- Btrfs Task 工作区内存在嵌套子卷时，Daemon 会在首次顶层删除失败后按最深优先顺序删除内部子卷，再重试顶层删除。
+- 相关 Computer 离线不阻塞其它机器；该机恢复后自行扫描回收。
+- 配置入口：`BEECODEAI_SERVER_TASK_TTL` 随 Server 环境变量传入；扫描周期是 Daemon 内部常量（5 分钟），不是用户配置面。企业部署的配置方式见 §2.5。
 
 ## 3. daemon 安装与升级
 

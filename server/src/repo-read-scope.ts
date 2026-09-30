@@ -82,6 +82,7 @@ export const REPO_READ_SCOPE = {
   'daemon/provider/materialize': { kind: 'none' },
   'daemon/session/binding/get': { kind: 'none' },
   'daemon/session/taskEventsCatchUp': { kind: 'none' },
+  'daemon/task/cleanupCandidates': { kind: 'none' },
   'memory/add': { kind: 'none' },
   'memory/edit': { kind: 'none' },
   'memory/forget': { kind: 'none' },
