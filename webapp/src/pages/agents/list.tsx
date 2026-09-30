@@ -107,7 +107,7 @@ export function AgentsList() {
                       </span>
                     )}
                   </div>
-                  <div className="flex flex-wrap text-[13px] leading-[19px] text-muted-foreground mt-1">
+                  <div className="mt-1 truncate text-[13px] leading-[19px] text-muted-foreground">
                     <span>{agent.computerName}</span>
                     {modelSegments(agent).map((segment, index) => (
                       <span

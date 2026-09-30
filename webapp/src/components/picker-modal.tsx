@@ -228,16 +228,16 @@ export function PickerModal({
                       <div className="w-5 h-5 rounded-md border-2 border-muted-foreground shrink-0" />
                     )}
                     <div className="flex-1 min-w-0">
-                      <div className={cn('text-[17px] text-foreground')}>
-                        {item.label}
+                      <div className="flex items-center text-[17px] text-foreground">
+                        <span className="min-w-0 truncate">{item.label}</span>
                         {item.badge && (
-                          <span className="ml-2 align-[2px] rounded-md bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700">
+                          <span className="ml-2 shrink-0 align-[2px] rounded-md bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700">
                             {item.badge}
                           </span>
                         )}
                       </div>
                       {item.subtitle && (
-                        <div className="text-[13px] text-muted-foreground mt-0.5 leading-[18px]">
+                        <div className="mt-0.5 truncate text-[13px] leading-[18px] text-muted-foreground">
                           {item.subtitle}
                         </div>
                       )}

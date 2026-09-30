@@ -744,4 +744,78 @@ describe('AgentDetail Memory entry', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存', exact: true }))
     await waitFor(() => expect(updateAgent).toHaveBeenCalledWith(1, { description: 'changed' }))
   })
+  it('keeps the Agent form fieldset shrinkable so long Computer/Provider names ellipsize in place', async () => {
+    setMemoryPool()
+    const modelOptions = vi.fn().mockResolvedValue({
+      modelApis: ['openai.chat'],
+      reasoningEfforts: [null],
+      builtinModels: {
+        supported: false,
+        loggedIn: false,
+        account: null,
+        items: [],
+        emptyMessage: '',
+      },
+    })
+    vi.mocked(getClient).mockReturnValue({ agent: { modelOptions } } as never)
+    useAgentStore.setState({
+      agents: [
+        {
+          ...agent,
+          runtimeType: 'codebuddy',
+          providerId: 31,
+          modelId: 'provider-model',
+          modelApi: 'openai.chat',
+        },
+      ],
+      fetchAgents: vi.fn().mockResolvedValue(undefined),
+    })
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 11,
+          name: 'st5-20260930072321392-ac586e7c-computer-very-long-name',
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+          ownerUserId: 1,
+        },
+      ],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useProviderStore.setState({
+      providers: [
+        {
+          id: 31,
+          name: 'st5-20260930072321392-ac586e7c Agent Provider very long name',
+          modelApis: ['openai.chat'],
+          models: [{ id: 'provider-model' }],
+          order: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      fetchProviders: vi.fn().mockResolvedValue(undefined),
+    })
+    useRuntimeInfoStore.setState({
+      itemsByComputerId: { 11: [codeBuddyRuntime] },
+      loadingByComputerId: {},
+      errorByComputerId: {},
+      fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
+    })
+
+    const { container } = render(
+      <MemoryRouter initialEntries={['/agents/1']}>
+        <Routes>
+          <Route path="/agents/:id" element={<AgentDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    // fieldset 的 UA 默认 min-inline-size:min-content 会被 nowrap 长名撑宽，
+    // 使整张表单超出视口、截断省略号落到屏幕外；min-w-0 把它约束回容器宽度。
+    const fieldset = container.querySelector('fieldset')
+    expect(fieldset).not.toBeNull()
+    expect(fieldset).toHaveClass('min-w-0')
+  })
 })

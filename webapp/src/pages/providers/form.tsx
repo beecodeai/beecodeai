@@ -300,7 +300,7 @@ export function ProviderForm() {
         <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
           <DrawerContent>
             <DrawerHeader className="text-left">
-              <DrawerTitle>删除「{detail?.name}」</DrawerTitle>
+              <DrawerTitle className="break-words leading-snug">删除「{detail?.name}」</DrawerTitle>
               <DrawerDescription className="mt-2 leading-6">
                 删除后，此模型配置不再显示，API Key 会被清空；引用它的 Agent
                 会保留原配置，并在下次启动时失败。
@@ -335,7 +335,9 @@ export function ProviderForm() {
       <Drawer open={saveImpactOpen} onOpenChange={setSaveImpactOpen}>
         <DrawerContent>
           <DrawerHeader className="text-left">
-            <DrawerTitle>保存模型配置「{detail?.name}」</DrawerTitle>
+            <DrawerTitle className="break-words leading-snug">
+              保存模型配置「{detail?.name}」
+            </DrawerTitle>
             <DrawerDescription className="mt-2 leading-6">
               保存后以下 Agent 的模型配置会失效（显示配置不可用），需要重新选择模型。
             </DrawerDescription>

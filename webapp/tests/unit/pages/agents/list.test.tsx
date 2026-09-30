@@ -105,4 +105,26 @@ describe('AgentsList', () => {
     fireEvent.click(screen.getByRole('button', { name: '打开 Agent QA Agent' }))
     expect(await screen.findByText('Agent 详情')).toBeInTheDocument()
   })
+
+  it('长 Computer/Provider 名在副标题单行截断，不再换行撑高', () => {
+    const longComputer = 'st5-20260930072321392-ac586e7c-computer-very-long-name'
+    const longProvider = 'st5-20260930072321392-ac586e7c-provider-very-long-name'
+    useAgentStore.setState({
+      overviews: [
+        {
+          ...overview,
+          computerName: longComputer,
+          modelKind: 'provider',
+          modelProviderName: longProvider,
+          modelName: 'st5-agent-model',
+        },
+      ],
+    })
+    renderList()
+
+    const subtitle = screen.getByText(longComputer).parentElement as HTMLElement
+    expect(subtitle).toHaveClass('truncate')
+    expect(subtitle).not.toHaveClass('flex-wrap')
+    expect(screen.getByText(longProvider)).toBeInTheDocument()
+  })
 })

@@ -360,7 +360,9 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
       <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
         <DrawerContent>
           <DrawerHeader className="text-left">
-            <DrawerTitle>删除「{data.computer.name}」</DrawerTitle>
+            <DrawerTitle className="break-words leading-snug">
+              删除「{data.computer.name}」
+            </DrawerTitle>
             <DrawerDescription className="mt-2 leading-6">
               删除后无法恢复，这台电脑上的 Agent 会一并删除；历史任务和 Session
               保留，关联代码库仍保留原 Computer 配置。

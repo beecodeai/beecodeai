@@ -90,10 +90,10 @@ export function SessionInfoSheet({
       <DrawerContent>
         <DrawerHeader className="pb-3 text-left">
           <DrawerTitle>{taskTitle ?? '会话详情'}</DrawerTitle>
-          <DrawerDescription className="mt-1 flex flex-wrap gap-x-2 gap-y-1 text-xs">
-            <span>{computerName ?? '未知电脑'}</span>
+          <DrawerDescription className="mt-1 flex flex-wrap gap-x-2 gap-y-1 break-words text-xs">
+            <span className="min-w-0">{computerName ?? '未知电脑'}</span>
             <span>·</span>
-            <span>{agentName ?? '已删除 Agent'}</span>
+            <span className="min-w-0">{agentName ?? '已删除 Agent'}</span>
             {sessionId && (
               <>
                 <span>·</span>

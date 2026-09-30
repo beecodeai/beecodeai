@@ -148,4 +148,22 @@ describe('SessionInfoSheet', () => {
     expect(screen.getByText('untracked file.txt')).toBeInTheDocument()
     expect(screen.getByText('sub/旧 name.txt → sub/新 name.txt')).toBeInTheDocument()
   })
+
+  it('长 Computer/Agent 名在描述区允许换行、不横向溢出', () => {
+    const longComputer = 'st5-20260930072321392-ac586e7c-computer-very-long-name'
+    render(
+      <SessionInfoSheet
+        open
+        onClose={vi.fn()}
+        sessionId={3344}
+        computerId={1}
+        computerName={longComputer}
+      />,
+    )
+
+    const name = screen.getByText(longComputer)
+    expect(name).toHaveClass('min-w-0')
+    const description = name.parentElement as HTMLElement
+    expect(description).toHaveClass('break-words')
+  })
 })
