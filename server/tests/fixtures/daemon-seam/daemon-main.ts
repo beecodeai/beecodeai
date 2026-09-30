@@ -88,6 +88,10 @@ async function handleStream(
     if (Array.isArray(value)) for (const item of value) requestHeaders.append(name, item)
     else if (value !== undefined) requestHeaders.append(name, String(value))
   }
+  if (process.env.SEAM_HANG_PATH && path === process.env.SEAM_HANG_PATH) {
+    log(`SEAM_HANG ${path}`)
+    return
+  }
   const chunks: Buffer[] = []
   try {
     for await (const chunk of stream) chunks.push(Buffer.from(chunk))
