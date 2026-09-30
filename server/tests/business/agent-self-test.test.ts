@@ -194,6 +194,25 @@ async function hiddenTaskCount(target: OpenTestDatabase) {
     [await systemTestRepoId(target)],
   )
 }
+/** The self-test Task rows retained in the systemTest Repo, oldest first. */
+async function selfTestTasks(target: OpenTestDatabase) {
+  return target.query<{ id: number; status: string; closedAt: string | null }>(
+    `SELECT "id", "status", "closedAt" FROM "tasks" WHERE "repoId" = $1 ORDER BY "id"`,
+    [await systemTestRepoId(target)],
+  )
+}
+
+/** A successful or failed self-test retains its Task row and marks it closed. */
+async function expectSelfTestTaskClosed(target: OpenTestDatabase) {
+  const rows = await selfTestTasks(target)
+  expect(rows).toHaveLength(1)
+  const [task] = rows
+  if (!task) throw new Error('self-test task missing')
+  expect(task.status).toBe('closed')
+  expect(task.closedAt).not.toBeNull()
+  expect(Number(task.closedAt)).toBeGreaterThan(0)
+  return task
+}
 
 /** Subscribe, then report a closed terminal, completed turn and `收到` comment over normal EOF. */
 function successfulRelay(target: OpenTestDatabase): RelayFn {
@@ -229,12 +248,12 @@ it('orchestrates a self-closed Runtime over normal EOF with an independent statu
     terminalClosed: true,
     statusAcked: true,
     relayDrained: true,
-    daemonCleaned: true,
-    hiddenRecordsDeleted: true,
   })
   expect(client.stop).toHaveBeenCalledTimes(1)
-  expect(client.transient).toHaveBeenCalledTimes(1)
-  expect(await hiddenTaskCount(target)).toEqual({ count: 0 })
+  // The self-test Task row is retained (hidden from lists by the systemTest Repo) and closed.
+  expect(client.transient).not.toHaveBeenCalled()
+  expect(await hiddenTaskCount(target)).toEqual({ count: 1 })
+  await expectSelfTestTaskClosed(target)
 })
 
 it('returns the Runtime failure message unchanged for a dead terminal over normal EOF', async () => {
@@ -249,8 +268,9 @@ it('returns the Runtime failure message unchanged for a dead terminal over norma
     },
   )
   expect(client.stop).not.toHaveBeenCalled()
-  expect(client.transient).toHaveBeenCalledTimes(1)
-  expect(await hiddenTaskCount(target)).toEqual({ count: 0 })
+  expect(client.transient).not.toHaveBeenCalled()
+  expect(await hiddenTaskCount(target)).toEqual({ count: 1 })
+  await expectSelfTestTaskClosed(target)
 })
 
 it('keeps a Runtime message with punctuation and Chinese intact', async () => {
@@ -579,26 +599,23 @@ it('recovers the persisted closed terminal when the live relay ends without one'
     ok: true,
     terminalClosed: true,
     statusAcked: true,
-    daemonCleaned: true,
-    hiddenRecordsDeleted: true,
   })
   expect(client.messages).toHaveBeenCalledTimes(1)
+  expect(await hiddenTaskCount(target)).toEqual({ count: 1 })
+  await expectSelfTestTaskClosed(target)
 })
 
-it('preserves unknown hidden records without blocking a later independent self-test', async () => {
+it('keeps a failed self-test Task closed without blocking a later independent self-test', async () => {
   const { target } = await setupTestDatabase('agent_self_test_unknown')
   const client = daemonClient()
-  client.transient.mockImplementation(async () => {
-    throw new Error('response dropped')
-  })
   const relay = vi.fn<RelayFn>(deadRelay())
   await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
     {
-      code: 'OutcomeUnknown',
-      message: 'Agent self-test cleanup outcome is unknown',
+      code: 'RuntimeUnavailable',
+      message: `Agent self-test failed: ${RUNTIME_MESSAGE}`,
     },
   )
-  expect(client.transient).toHaveBeenCalledTimes(1)
+  expect(client.transient).not.toHaveBeenCalled()
   expect(await hiddenTaskCount(target)).toEqual({ count: 1 })
   const retained = await target.one<{ taskId: number; sessionId: number }>(
     `SELECT "tasks"."id" AS "taskId", "sessions"."id" AS "sessionId"
@@ -608,6 +625,7 @@ it('preserves unknown hidden records without blocking a later independent self-t
     [await systemTestRepoId(target)],
   )
   if (!retained) throw new Error('retained self-test records missing')
+  await expectSelfTestTaskClosed(target)
 
   const successfulClient = daemonClient()
   const successfulRelayRun = vi.fn<RelayFn>(successfulRelay(target))
@@ -618,33 +636,18 @@ it('preserves unknown hidden records without blocking a later independent self-t
     successfulRelayRun,
   )
   expect(result.taskId).not.toBe(retained.taskId)
-  expect(await target.one(`SELECT "id" FROM "tasks" WHERE "id" = $1`, [retained.taskId])).toEqual({
-    id: retained.taskId,
+  expect(
+    await target.one(`SELECT "status" FROM "tasks" WHERE "id" = $1`, [retained.taskId]),
+  ).toEqual({
+    status: 'closed',
   })
-})
-
-it('maps a failed hard-delete after cleanup to OutcomeUnknown', async () => {
-  const { target } = await setupTestDatabase('agent_self_test_delete_failure')
-  await target.client.query(`
-    CREATE FUNCTION deny_task_event_delete() RETURNS trigger AS $$
-    BEGIN
-      RAISE EXCEPTION 'delete denied for test';
-    END;
-    $$ LANGUAGE plpgsql;
-    CREATE TRIGGER deny_task_event_delete
-      BEFORE DELETE ON "taskEvents"
-      FOR EACH ROW EXECUTE FUNCTION deny_task_event_delete();
-  `)
-  const client = daemonClient()
-  const relay = vi.fn<RelayFn>(deadRelay())
-  await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
-    {
-      code: 'OutcomeUnknown',
-      message: 'Agent self-test cleanup outcome is unknown',
-    },
-  )
-  expect(client.transient).toHaveBeenCalledTimes(1)
-  expect(await hiddenTaskCount(target)).toEqual({ count: 1 })
+  expect(await hiddenTaskCount(target)).toEqual({ count: 2 })
+  const tasks = await selfTestTasks(target)
+  expect(tasks).toHaveLength(2)
+  for (const task of tasks) {
+    expect(task.status).toBe('closed')
+    expect(task.closedAt).not.toBeNull()
+  }
 })
 
 it('runs two self-tests for the same Agent concurrently with isolated sessions', async () => {
@@ -682,11 +685,17 @@ it('runs two self-tests for the same Agent concurrently with isolated sessions',
   expect(new Set(fulfilled.map((result) => result.taskId))).toHaveLength(2)
   expect(new Set(fulfilled.map((result) => result.sessionId))).toHaveLength(2)
   expect(relayedSessions).toEqual(new Set(fulfilled.map((result) => result.sessionId)))
-  expect(await hiddenTaskCount(target)).toEqual({ count: 0 })
+  expect(await hiddenTaskCount(target)).toEqual({ count: 2 })
+  const tasks = await selfTestTasks(target)
+  expect(tasks).toHaveLength(2)
+  for (const task of tasks) {
+    expect(task.status).toBe('closed')
+    expect(task.closedAt).not.toBeNull()
+  }
 })
 
 it.each(['subscription-error', 'early-eof', 'reader-error'] as const)(
-  'fails closed and drains relay %s without cleanup replay',
+  'fails closed and drains relay %s',
   async (failure) => {
     const { target } = await setupTestDatabase(`agent_self_test_relay_${failure}`)
     const client = daemonClient()
@@ -708,24 +717,24 @@ it.each(['subscription-error', 'early-eof', 'reader-error'] as const)(
         code: 'OutcomeUnknown',
       },
     )
-    expect(client.transient).toHaveBeenCalledTimes(1)
+    expect(client.transient).not.toHaveBeenCalled()
+    expect(await hiddenTaskCount(target)).toEqual({ count: 1 })
+    await expectSelfTestTaskClosed(target)
     if (failure === 'subscription-error') expect(client.eventsAvailable).not.toHaveBeenCalled()
   },
 )
 
-it('does not retry a timed out cleanup mutation and preserves unknown state', async () => {
-  const { target } = await setupTestDatabase('agent_self_test_cleanup_timeout')
+it('closes the self-test Task when Runtime preparation is unknown', async () => {
+  const { target } = await setupTestDatabase('agent_self_test_prepare_unknown')
   const client = daemonClient()
   client.ensure.mockImplementation(async () => {
     throw new Error('ensure unknown')
-  })
-  client.transient.mockImplementation(async () => {
-    throw new DOMException('timed out', 'TimeoutError')
   })
   const relay = vi.fn<RelayFn>(async () => undefined)
   await expect(runAgentSelfTest(contextFor(target, client), 1, 100, relay)).rejects.toMatchObject({
     code: 'OutcomeUnknown',
   })
-  expect(client.transient).toHaveBeenCalledTimes(1)
+  expect(client.transient).not.toHaveBeenCalled()
   expect(await hiddenTaskCount(target)).toEqual({ count: 1 })
+  await expectSelfTestTaskClosed(target)
 })

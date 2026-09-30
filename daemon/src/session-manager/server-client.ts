@@ -4,6 +4,7 @@ import { attachmentDownloadPath, attachmentRelativePath } from '../utils/attachm
 import {
   type CredentialMaterialization,
   catchUpPageSchema,
+  cleanupCandidatesResponseSchema,
   credentialSchema,
   type ExecutionContext,
   errorSchema,
@@ -193,6 +194,14 @@ export class SessionServerClient {
     }
   }
 
+  async cleanupCandidates(taskIds: number[], signal?: AbortSignal): Promise<number[]> {
+    const parsed = cleanupCandidatesResponseSchema.safeParse(
+      await this.post('/api/daemon/task/cleanupCandidates', { taskIds }, signal),
+    )
+    if (!parsed.success) throw new Error('Invalid cleanup candidates response')
+    return parsed.data.cleanableTaskIds
+  }
+
   async heartbeat(
     instanceId: string,
     reportSeq: number,
@@ -285,13 +294,14 @@ export class SessionServerClient {
     return validRepoPlacement(context.repo) && context.referencedRepos.every(validRepoPlacement)
   }
 
-  private async post(path: string, body: unknown): Promise<unknown> {
+  private async post(path: string, body: unknown, externalSignal?: AbortSignal): Promise<unknown> {
     let response: Response
     try {
+      const timeout = AbortSignal.timeout(this.timeoutMs)
       response = await this.request(`${this.serverUrl}${path}`, {
         method: 'POST',
         redirect: 'manual',
-        signal: AbortSignal.timeout(this.timeoutMs),
+        signal: externalSignal ? AbortSignal.any([timeout, externalSignal]) : timeout,
         headers: {
           authorization: `Computer ${this.computerToken}`,
           'content-type': 'application/json',

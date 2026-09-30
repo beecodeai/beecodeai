@@ -3180,21 +3180,11 @@ describe('CRUD completeness and Task copy protection', () => {
   })
 
   it('rejects Repo change when an executor is assigned', async () => {
-    let expectedTaskId = 0
     const daemon = createServer((request, response) => {
       request.resume()
       request.on('end', () => {
         response.setHeader('content-type', 'application/json')
-        if (request.url?.endsWith('/task/cleanup')) {
-          response.statusCode = 409
-          response.end(
-            JSON.stringify({
-              code: 'SessionUnavailable',
-              message: 'runtime still active',
-              data: { taskId: expectedTaskId, reason: 'active_runtime' },
-            }),
-          )
-        } else response.end(JSON.stringify({ status: 'stopped' }))
+        response.end(JSON.stringify({ status: 'stopped' }))
       })
     })
     await new Promise<void>((resolve) => daemon.listen(0, '127.0.0.1', resolve))
@@ -3225,7 +3215,6 @@ describe('CRUD completeness and Task copy protection', () => {
         gitUrl: 'git@example/r2.git',
       })
       const task = (await rpc('task/create', { repoId: 1, title: 'T' })).body
-      expectedTaskId = task.id
       await target.client.query(
         `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (2,$1,1,$2,'active',1,1)`,
         [task.id, computer],

@@ -16,6 +16,10 @@ const uniqueTaskIds = z.array(taskId).superRefine((values, ctx) => {
     ctx.addIssue({ code: 'custom', message: 'duplicate Task ID' })
 })
 
+export const cleanupCandidatesResponseSchema = z
+  .object({ cleanableTaskIds: z.array(taskId) })
+  .strict()
+
 const sessionSchema = z.object({ id, taskId, agentId: id, computerId: id })
 export const sessionBindingSchema = z
   .object({ sessionId: id, taskId, agentId: id, computerId: id })

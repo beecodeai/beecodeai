@@ -5,7 +5,7 @@
  * 判据：
  *  1. 证明 Daemon listener 只绑 loopback，且用 iptables 阻断到该端口的入站后
  *     Server→Daemon 的全部调用仍可用（反向 WS 隧道）；
- *  2. 覆盖提案 §2.3 的 12 个入口文件（含 agent-self-test / task/cleanup / session-coordinator）；
+ *  2. 覆盖提案 §2.3 的关键入口（含 agent-self-test / session-coordinator / daemon 任务根扫描）；
  *  3. 断线恢复（Daemon 进程重启后 Server 重新 online）；
  *  4. Server 重启后 Daemon 重连、调度恢复；
  *  5. 结束时清理本轮进程/DB/iptables 规则。
@@ -94,7 +94,6 @@ const serverEnv = buildServerRuntimeConfiguration(
   acceptanceDatabaseUrl(databaseName),
 ).env
 const daemonEnvExtra = {
-  BEECODEAI_SERVER_CLEANER_INTERVAL_MS: '1000',
   BEECODEAI_SERVER_TASK_TTL: '1',
 }
 const daemonPort = network.daemonPort
@@ -150,7 +149,12 @@ function startServer() {
 function startDaemon() {
   const child = startOwnedProcess('bun', daemonRuntime.entryArgs, {
     cwd: daemonRoot,
-    env: { ...process.env, ...daemonRuntime.env },
+    env: {
+      ...process.env,
+      ...daemonRuntime.env,
+      // 测试钩子：把任务根清理扫描周期压到 1s，让验收不必等 5min。
+      BEECODEAI_DAEMON_TASK_SWEEP_INTERVAL_MS: '1000',
+    },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: true,
   })
@@ -456,7 +460,7 @@ try {
     return 'daemon business outcome code=' + code + (code === 'ok' ? '' : ' (no authorized provider credential in this session)')
   })
 
-  // 11) 入口 #12b：task/cleanup via cleaner（关闭任务后等待 cleaner 经隧道调用 daemon task/cleanup）
+  // 11) 入口 #12b：任务根清理（关闭任务后等待 daemon 扫描按 TTL 回收）
   await step('entry-08+12b-task-cleanup', async () => {
     const task2 = await rpcOk('task/create', { repoId: repo.id, title: 'PR4 cleanup task' })
     await rpcOk('comment/create', { taskId: task2.id, content: '[@PR4 agent](mention://agent/' + agent.id + ')' })
@@ -485,13 +489,8 @@ try {
 
     const before = daemonLog.join('').length
     await rpcOk('task/close', { id: task2.id })
-    const hits = await waitFor('task/cleanup in daemon log', () => {
-      const fresh = daemonLog.join('').slice(before)
-      return /task\/cleanup/.test(fresh)
-        ? fresh.split('\n').filter((l) => l.includes('task/cleanup')).slice(-1)[0]
-        : false
-    }, 60000)
-    await waitFor('task root removed', async () => {
+    // TASK_TTL=1s + 扫描间隔 1s：下一轮 daemon 扫描判定可清并删除整棵根（含嵌套子卷）。
+    await waitFor('task root removed by daemon sweep', async () => {
       try {
         await lstat(taskRoot)
         return false
@@ -503,19 +502,21 @@ try {
 
     const database = new Client({ connectionString: acceptanceDatabaseUrl(databaseName) })
     await database.connect()
-    let cleanedAt
+    let taskState
     try {
-      const query = await database.query('SELECT "cleanedAt" FROM "tasks" WHERE "id"=$1', [task2.id])
-      cleanedAt = query.rows[0]?.cleanedAt ?? null
+      const query = await database.query('SELECT "status","closedAt" FROM "tasks" WHERE "id"=$1', [
+        task2.id,
+      ])
+      taskState = query.rows[0] ?? null
     } finally {
       await database.end()
     }
-    if (cleanedAt === null) throw new Error('cleaner did not persist tasks.cleanedAt')
+    if (!taskState || taskState.status !== 'closed' || taskState.closedAt === null)
+      throw new Error('closed task row was not retained')
+    if (!daemonLog.join('').slice(before).includes('daemon-task-sweep'))
+      throw new Error('daemon-task-sweep log missing after close')
 
-    return (
-      'nested-depth=2 root-removed=true uploads-removed=true cleanedAt-set=true: ' +
-      short(hits, 160)
-    )
+    return 'nested-depth=2 root-removed=true uploads-removed=true task-row-retained=true via daemon sweep'
   })
 
   // 12) 断线恢复：重启 Daemon，Server 先离线再自动 online

@@ -19,8 +19,6 @@ describe('AgentTestResultDrawer', () => {
           terminalClosed: true,
           statusAcked: true,
           relayDrained: true,
-          daemonCleaned: true,
-          hiddenRecordsDeleted: true,
         }}
       />,
     )
@@ -30,8 +28,6 @@ describe('AgentTestResultDrawer', () => {
       'Terminal 已关闭',
       '状态已确认',
       'Relay 已释放',
-      'Daemon 已清理',
-      '隐藏记录已删除',
     ]) {
       expect(screen.getByText(label)).toBeInTheDocument()
     }

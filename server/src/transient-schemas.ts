@@ -510,6 +510,4 @@ export const agentSelfTestResponse = strict({
   terminalClosed: z.literal(true),
   statusAcked: z.literal(true),
   relayDrained: z.literal(true),
-  daemonCleaned: z.literal(true),
-  hiddenRecordsDeleted: z.literal(true),
 })

@@ -1,5 +1,4 @@
 import { and, eq, isNull } from 'drizzle-orm'
-import { z } from 'zod'
 import { DaemonClientError } from './daemon-client.js'
 import type { ServerOrm } from './db/database.js'
 import { agents, computers, sessions, taskEvents, tasks } from './db/schema.js'
@@ -97,21 +96,16 @@ async function hasSelfTestComment(db: ServerOrm, taskId: number, agentId: number
   return typeof match?.content === 'string' ? match.content : undefined
 }
 
-async function deleteHiddenRecords(db: ServerOrm, taskId: number, sessionId: number) {
-  await db.transaction(async (tx) => {
-    await tx.delete(taskEvents).where(eq(taskEvents.taskId, taskId))
-    await tx.delete(sessions).where(eq(sessions.id, sessionId))
-    await tx.delete(tasks).where(eq(tasks.id, taskId))
-  })
-}
-
-async function hiddenRecordsDeleted(db: ServerOrm, taskId: number, sessionId: number) {
-  const [events, session, task] = await Promise.all([
-    db.select({ id: taskEvents.id }).from(taskEvents).where(eq(taskEvents.taskId, taskId)).limit(1),
-    db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).limit(1),
-    db.select({ id: tasks.id }).from(tasks).where(eq(tasks.id, taskId)).limit(1),
-  ])
-  return events.length === 0 && session.length === 0 && task.length === 0
+/**
+ * self-test 任务保留（systemTest Repo 已对列表/搜索/详情隐藏），结束时置 closed，
+ * 其 daemon root 交给定时清理按 TTL 回收；不再硬删隐藏记录。
+ */
+async function closeSelfTestTask(db: ServerOrm, taskId: number): Promise<void> {
+  const at = Date.now()
+  await db
+    .update(tasks)
+    .set({ status: 'closed', closedAt: at, updatedAt: at })
+    .where(eq(tasks.id, taskId))
 }
 
 export async function runAgentSelfTest(
@@ -189,7 +183,6 @@ export async function runAgentSelfTest(
     relayError: unknown
   let relaySubscribed = false,
     relayEnded = false
-  let cleanupAttempted = false
   const state: { terminal: TerminalObservation } = { terminal: { kind: 'none' } }
   let terminalSealed = false
   const hasValidTerminal = () => state.terminal.kind === 'closed' || state.terminal.kind === 'dead'
@@ -358,21 +351,7 @@ export async function runAgentSelfTest(
     const relayDrained = relayEnded
     if (!relayDrained)
       throw new RpcError('OutcomeUnknown', 'Agent self-test relay drain outcome is unknown')
-    cleanupAttempted = true
-    await ctx.deps.daemonClient.transient(
-      computerId,
-      'task/cleanup',
-      { taskId },
-      z.object({ status: z.enum(['cleaned', 'already-cleaned']) }),
-      ctx.requestId,
-      undefined,
-      timeoutMs,
-    )
-    await deleteHiddenRecords(db, taskId, sessionId)
-    const daemonCleaned = true
-    const hiddenRecordsDeletedResult = await hiddenRecordsDeleted(db, taskId, sessionId)
-    if (!hiddenRecordsDeletedResult)
-      throw new RpcError('OutcomeUnknown', 'Agent self-test hidden record cleanup is unknown')
+    await closeSelfTestTask(db, taskId)
     return {
       ok: true,
       agentComment: comment,
@@ -384,46 +363,13 @@ export async function runAgentSelfTest(
       terminalClosed,
       statusAcked,
       relayDrained,
-      daemonCleaned,
-      hiddenRecordsDeleted: hiddenRecordsDeletedResult,
     }
   } catch (error) {
     terminalSealed = true
     relayController.abort()
     await relayDone?.catch(() => undefined)
-    let cleanupConfirmed = false
-    if (!cleanupAttempted) {
-      cleanupAttempted = true
-      try {
-        await ctx.deps.daemonClient.transient(
-          computerId,
-          'task/cleanup',
-          { taskId },
-          z.object({ status: z.enum(['cleaned', 'already-cleaned']) }),
-          ctx.requestId,
-          undefined,
-          timeoutMs,
-        )
-        cleanupConfirmed = true
-      } catch {
-        // Preserve the hidden records: a dropped cleanup response is OutcomeUnknown.
-      }
-    }
-    let hiddenRecordsRemoved = false
-    if (cleanupConfirmed) {
-      try {
-        await deleteHiddenRecords(db, taskId, sessionId)
-        hiddenRecordsRemoved = await hiddenRecordsDeleted(db, taskId, sessionId)
-      } catch {
-        // A failed hard-delete or verification keeps the outcome unknown.
-      }
-    }
-    const runtimeFailure =
-      error instanceof RpcError && error.code === 'RuntimeUnavailable' ? error : undefined
-    // Cleanup uncertainty outranks an already-observed Runtime failure.
-    if (runtimeFailure && cleanupConfirmed && hiddenRecordsRemoved) throw runtimeFailure
-    if (runtimeFailure)
-      throw new RpcError('OutcomeUnknown', 'Agent self-test cleanup outcome is unknown')
+    // 失败也置 closed，避免 self-test 任务永久 open 让其 daemon root 无法回收。
+    await closeSelfTestTask(db, taskId).catch(() => undefined)
     if (error instanceof RpcError) throw error
     if (error instanceof DaemonClientError)
       throw new RpcError('OutcomeUnknown', 'Agent self-test outcome is unknown')

@@ -344,6 +344,13 @@
       "when": 1790662641810,
       "tag": "0048_repo-drop-visibility",
       "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1790741461280,
+      "tag": "0049_drop-task-cleaned-at",
+      "breakpoints": true
     }
   ]
 }

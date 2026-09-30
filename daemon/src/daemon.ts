@@ -121,7 +121,7 @@ import { ComputerStatusReporter } from './computer/status-reporter'
 import { scheduleAbnormalExit } from './daemon-process'
 import { clearDaemonRuntimeState, writeDaemonRuntimeState } from './daemon-runtime-state'
 import { closeDatabase, getDatabase } from './db/database'
-import { getBeecodeaiDir } from './env-config'
+import { getBeecodeaiDir, getTaskSweepIntervalMs } from './env-config'
 import {
   createLocalModelGatewayService,
   type LocalModelGatewayService,
@@ -131,6 +131,7 @@ import { createRouter } from './router-setup'
 import { DaemonRuntimeHost as RuntimeHost } from './runtime/daemon-runtime-host'
 import { runtimeWorkerRegistry } from './runtime/worker/runtime-worker-registry'
 import { createPullRequestExecutionOperations } from './services/pull-request-execution'
+import { TaskSweep } from './services/task-sweep'
 import { WorkfileService } from './services/workfile-service'
 import { SessionCredentialWriter } from './session-manager/credential-writer'
 import { SessionServerClient } from './session-manager/server-client'
@@ -182,6 +183,7 @@ export class Daemon {
     setActiveLocalModelGatewayService(performanceService)
     let sessionManager!: SessionManager
     let statusReporter!: ComputerStatusReporter
+    let taskSweep: TaskSweep | undefined
     let tunnelApp: Hono | null = null
     let startupComputerConfig: ComputerConfigRead = {
       valid: false,
@@ -205,6 +207,7 @@ export class Daemon {
       stopRuntimes: (reason) => stopCoordinator.drain(reason),
       onRegistered: () => {
         statusReporter.start()
+        taskSweep?.start()
         for (const sessionId of sessionManager.listRuntimeSessionIds()) {
           try {
             sessionManager.eventsAvailable(sessionId)
@@ -230,19 +233,25 @@ export class Daemon {
       credentialRoot,
       onStatusChanged: () => statusReporter.changed(),
     }).manager
+    const serverClient = (): SessionServerClient => {
+      if (!startupComputerConfig.valid) throw new Error('Computer configuration is unavailable')
+      return new SessionServerClient({
+        serverUrl: startupComputerConfig.config.serverUrl,
+        computerId: startupComputerConfig.config.computerId,
+        computerToken: startupComputerConfig.config.computerToken,
+      })
+    }
+    taskSweep = new TaskSweep({
+      intervalMs: getTaskSweepIntervalMs(),
+      requestCandidates: (taskIds, signal) => serverClient().cleanupCandidates(taskIds, signal),
+      cleanupTask: (taskId) => sessionManager.cleanupTask(taskId),
+    })
     statusReporter = new ComputerStatusReporter({
       snapshot: () =>
         sessionManager
           .status(sessionManager.listSessionIds())
           .sessions.map(({ sessionId, lastStatus }) => ({ sessionId, lastStatus })),
-      send: ({ reportSeq, sessions }) => {
-        if (!startupComputerConfig.valid) throw new Error('Computer configuration is unavailable')
-        return new SessionServerClient({
-          serverUrl: startupComputerConfig.config.serverUrl,
-          computerId: startupComputerConfig.config.computerId,
-          computerToken: startupComputerConfig.config.computerToken,
-        }).heartbeat(instanceId, reportSeq, sessions)
-      },
+      send: ({ reportSeq, sessions }) => serverClient().heartbeat(instanceId, reportSeq, sessions),
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
       onAcknowledged: (sessions) => {
         for (const session of sessions) {
@@ -357,7 +366,10 @@ export class Daemon {
         stop: async () => {
           try {
             await stopDaemonServices({
-              stopControl: () => computerControl.stop(),
+              stopControl: async () => {
+                await taskSweep?.stop()
+                await computerControl.stop()
+              },
               stopReporter: (options) => statusReporter.stop(options),
               flushTimeoutMs: SHUTDOWN_FLUSH_TIMEOUT_MS,
             })

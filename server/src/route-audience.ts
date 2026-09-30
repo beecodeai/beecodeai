@@ -25,6 +25,7 @@ const COMPUTER = new Set<string>([
   'daemon/provider/materialize',
   'daemon/session/binding/get',
   'daemon/session/taskEventsCatchUp',
+  'daemon/task/cleanupCandidates',
 ])
 /**
  * 系统级超管专属方法：放开即提权 / 账号接管 / 跨账号锁定 / 全局基础设施破坏或泄露密钥。

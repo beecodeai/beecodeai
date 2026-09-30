@@ -23,7 +23,6 @@ export const Methods = {
     create: 'daemon/pullRequest/create',
     list: 'daemon/pullRequest/list',
   },
-  task: { cleanup: 'daemon/task/cleanup' },
   session: {
     ensure: 'daemon/session/ensure',
     stop: 'daemon/session/stop',
@@ -74,7 +73,6 @@ export type MethodPath =
   | (typeof Methods.codebuddy)[keyof typeof Methods.codebuddy]
   | (typeof Methods.acceptance)[keyof typeof Methods.acceptance]
   | (typeof Methods.pullRequest)[keyof typeof Methods.pullRequest]
-  | (typeof Methods.task)[keyof typeof Methods.task]
   | (typeof Methods.session)[keyof typeof Methods.session]
   | (typeof Methods.heavy)[keyof typeof Methods.heavy]
   | (typeof Methods.runtime)[keyof typeof Methods.runtime]

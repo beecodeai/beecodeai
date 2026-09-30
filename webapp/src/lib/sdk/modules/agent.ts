@@ -28,8 +28,6 @@ export interface SelfTestResult {
   terminalClosed: true
   statusAcked: true
   relayDrained: true
-  daemonCleaned: true
-  hiddenRecordsDeleted: true
 }
 
 // ---------------------------------------------------------------------------
