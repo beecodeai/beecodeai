@@ -883,7 +883,7 @@ export function AgentForm() {
           }
         />
         <div className="flex-1 overflow-auto">
-          <fieldset disabled={!canManageAgent} className="mt-2 divide-y divide-border">
+          <fieldset disabled={!canManageAgent} className="mt-2 min-w-0 divide-y divide-border">
             <section
               className="flex items-center justify-between gap-4 px-4 py-4"
               aria-labelledby="agent-memory-heading"
