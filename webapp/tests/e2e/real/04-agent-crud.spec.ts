@@ -103,9 +103,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   expect(runtimeInfoResponse.status()).toBe(200)
   const runtimeInfoBody = await runtimeInfoResponse.json()
   expect(runtimeInfoBody.items).toEqual(
-    expect.arrayContaining([
-      expect.objectContaining({ type: 'claude', name: 'Claude Code', registered: true }),
-    ]),
+    expect.arrayContaining([expect.objectContaining({ type: 'claude', registered: true })]),
   )
 
   await page.getByPlaceholder('例如：代码助手').fill(name)
@@ -291,6 +289,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   expect(copiedModelOptionsResponse.status()).toBe(200)
   expect(copiedModelOptionsResponse.request().postDataJSON()).toEqual({
     computerId: computer.id,
+    providerId,
     runtimeType: 'claude',
   })
 
@@ -314,7 +313,6 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   expect(copyCreateResponse.request().postDataJSON()).toEqual({
     name: copiedName,
     computerId: computer.id,
-    memoryPoolId: createBody.memoryPoolId,
     providerId,
     builtinModel: '',
     modelId: providerConfig.modelId,

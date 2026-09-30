@@ -30,7 +30,6 @@ describe('computer capability schemas', () => {
     expect(
       RuntimeInfoSchema.parse({
         type: 'claude',
-        name: 'Claude Code',
         supportsBuiltinModels: true,
         included: true,
         execution: 'externalProduct',

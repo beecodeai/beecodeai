@@ -33,7 +33,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   await page.getByRole('button', { name: '查看详情 Workstation' }).click()
   // 详情页只承载身份：在线标识 + 状态卡，资源健康（运行正常）只在资源监控页
   await expect(page.getByText('在线', { exact: true })).toBeVisible()
-  await expect(page.getByText('Claude', { exact: true })).toBeVisible()
+  await expect(page.getByText('Claude Code', { exact: true })).toBeVisible()
   await expect(page.getByText('vtest')).toBeVisible()
 
   // 状态卡直接展示当前/最新 Daemon 版本，无需折叠展开

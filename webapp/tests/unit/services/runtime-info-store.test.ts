@@ -11,14 +11,12 @@ vi.mock('@/services/agent-client', () => ({ getClient }))
 
 const alphaRuntime = {
   type: 'shared',
-  name: 'Alpha Runtime',
   version: '1.0.0',
   registered: true,
   supportsBuiltinModels: true,
 }
 const betaRuntime = {
   ...alphaRuntime,
-  name: 'Beta Runtime',
   supportsBuiltinModels: false,
 }
 

@@ -94,7 +94,7 @@ export function AgentsList() {
                     <span className="text-[17px] leading-6 font-bold text-foreground min-w-0 truncate">
                       {agent.name}
                     </span>
-                    <RuntimeLogo runtimeType={agent.runtimeType} runtimeName={agent.runtimeName} />
+                    <RuntimeLogo runtimeType={agent.runtimeType} />
                     {agent.order != null && (
                       <span className="shrink-0 rounded bg-muted px-1.5 py-px text-[11px] leading-4 font-medium text-muted-foreground">
                         顺序 {agent.order}

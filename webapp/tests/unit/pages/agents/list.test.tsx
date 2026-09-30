@@ -27,7 +27,6 @@ const overview: AgentOverview = {
   toolsMode: null,
   description: '',
   runtimeType: 'claude',
-  runtimeName: 'Claude Code',
   order: 2,
   createdAt: 1,
   updatedAt: 1,

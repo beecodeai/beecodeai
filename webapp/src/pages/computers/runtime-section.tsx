@@ -8,6 +8,7 @@
 import { Loader2, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui'
 import { runtimeAvailabilityText } from '@/lib/runtime-availability'
+import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 
 export function RuntimeSection({
@@ -51,7 +52,7 @@ export function RuntimeSection({
             {runtimeInfos.map((info) => (
               <div key={info.type} className="flex items-center justify-between gap-3 py-2.5">
                 <div className="min-w-0">
-                  <p className="text-[15px] font-medium">{info.name}</p>
+                  <p className="text-[15px] font-medium">{getRuntimeLabel(info.type)}</p>
                   <p
                     className={
                       info.error

@@ -29,8 +29,6 @@ export interface AgentConfig {
   toolsMode: AgentResponse['toolsMode']
   description: string
   runtimeType: string
-  /** Runtime 展示名（Server 单点目录；未知 type 为 null） */
-  runtimeName: string | null
   order: number | null
   createdAt: number
   updatedAt: number
@@ -116,7 +114,6 @@ export function fromApi(api: AgentResponse): AgentConfig {
     toolsMode: api.toolsMode,
     description: api.description,
     runtimeType: api.runtimeType,
-    runtimeName: api.runtimeName ?? null,
     order: api.order,
     createdAt: api.createdAt,
     updatedAt: api.updatedAt,

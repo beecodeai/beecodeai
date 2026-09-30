@@ -220,8 +220,8 @@ export const usageResponse = strict({
   warnings: z.array(z.string()).optional(),
 })
 /**
- * daemon 入站（宽进）：新 daemon 不再返回 name，老 daemon 仍可能带 name，
- * 因此 name 可选；Server 会在返回客户端前用 MANAGED_RUNTIME_NAMES 补齐。
+ * daemon 入站（宽进）：Server 不再使用展示名，但老 daemon 仍可能带 name，
+ * 保留为可选字段以通过 strict 校验，出站时丢弃。
  */
 export const runtimeInfoResponse = strict({
   items: z.array(
@@ -242,12 +242,14 @@ export const runtimeInfoResponse = strict({
     }),
   ),
 })
-/** 客户端出站（严出）：name 必填，由 Server 单点目录补齐。 */
-export const runtimeInfoClientResponse = strict({
+/**
+ * 客户端出站：不含 Runtime 展示名（Web 端本地目录提供）。
+ * 不用 strict：老 daemon 可能仍带 name，按未知键丢弃即可。
+ */
+export const runtimeInfoClientResponse = z.object({
   items: z.array(
-    strict({
+    z.object({
       type: z.string(),
-      name: z.string(),
       supportsBuiltinModels: z.boolean(),
       included: z.boolean(),
       deliveryLevel: z.enum(['required', 'bestEffort']),

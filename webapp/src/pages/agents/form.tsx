@@ -631,7 +631,7 @@ export function AgentForm() {
     const selectable = isRuntimeSelectable(runtime)
     return {
       id: runtime.type,
-      label: runtime.name,
+      label: getRuntimeLabel(runtime.type),
       subtitle: selectable ? runtimeAvailabilityText(runtime) : undefined,
       disabled: !selectable,
       disabledDescription: selectable ? undefined : runtimeAvailabilityText(runtime),
@@ -927,7 +927,7 @@ export function AgentForm() {
               <div className="min-w-0 flex-1">
                 <span className="mb-2 block text-xs text-muted-foreground">Runtime</span>
                 <div className="flex h-11 items-center truncate rounded-[var(--radius)] bg-muted/30 px-3 text-sm">
-                  {getRuntimeLabel(agent.runtimeType, editRuntimeInfos)}
+                  {getRuntimeLabel(agent.runtimeType)}
                 </div>
                 {runtimeLoading && (
                   <p className="mt-1 text-xs text-muted-foreground">Runtime 信息加载中</p>
@@ -1077,10 +1077,9 @@ export function AgentForm() {
                 <span className="truncate">
                   {loadingRuntimes
                     ? '加载中...'
-                    : (createRuntimeInfos.find((runtime) => runtime.type === createRuntimeType)
-                        ?.name ??
-                        createRuntimeType) ||
-                      '选择 Runtime'}
+                    : createRuntimeType
+                      ? getRuntimeLabel(createRuntimeType)
+                      : '选择 Runtime'}
                 </span>
                 <span aria-hidden="true">›</span>
               </button>
