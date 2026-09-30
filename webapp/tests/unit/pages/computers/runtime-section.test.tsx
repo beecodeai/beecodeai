@@ -1,7 +1,7 @@
 /**
  * 运行环境区块纯逻辑单测
  *
- * daemon 下发的 unavailableReason 是英文技术串，展示层必须人话化。
+ * daemon 下发的 unavailableReason 是中文技术串，展示层只做人话化收敛。
  */
 
 import { cleanup, fireEvent } from '@testing-library/react'
@@ -37,7 +37,7 @@ describe('runtimeAvailabilityText', () => {
         makeRuntimeInfo({
           availability: 'unavailable',
           registered: false,
-          unavailableReason: 'claude is not installed or could not be started',
+          unavailableReason: 'claude 未安装或无法启动',
         }),
       ),
     ).toBe('未安装')
@@ -49,7 +49,7 @@ describe('runtimeAvailabilityText', () => {
         makeRuntimeInfo({
           availability: 'unavailable',
           included: false,
-          unavailableReason: 'Runtime adapter is not included in this build',
+          unavailableReason: '此版本未包含该 Runtime 适配器',
         }),
       ),
     ).toBe('此版本未包含')
@@ -61,7 +61,7 @@ describe('runtimeAvailabilityText', () => {
         makeRuntimeInfo({
           availability: 'unavailable',
           registered: false,
-          unavailableReason: 'Runtime adapter failed to register',
+          unavailableReason: 'Runtime 适配器注册失败',
         }),
       ),
     ).toBe('暂不可用')

@@ -108,7 +108,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
       if (typeof result.messageId !== 'string' || result.messageId.length === 0) {
         return {
           disposition: 'failed',
-          reason: 'DeepSeek Harness session/prompt returned no messageId',
+          reason: 'DeepSeek Harness session/prompt 未返回 messageId',
         }
       }
       // `session/prompt` 成功 = DSH 已同步 `agent/inbox/spliced`（steer→next-step、
@@ -141,9 +141,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
       const terminated = toSDKMessage({ type: 'terminated', reason: 'process_died' })
       yield { raw: terminated, normalized: [terminated], rawContentType: 'error' }
       throw (
-        this.interruptFailure ??
-        this.runtimeFailure ??
-        new Error('DeepSeek Harness process terminated unexpectedly')
+        this.interruptFailure ?? this.runtimeFailure ?? new Error('DeepSeek Harness 进程意外退出')
       )
     }
   }
@@ -185,7 +183,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
       await this.cleanup()
     } catch (cleanupError) {
       throw new RuntimeInterruptFailedError(
-        new AggregateError([error, cleanupError], 'DeepSeek Harness interrupt cleanup failed'),
+        new AggregateError([error, cleanupError], 'DeepSeek Harness 中断清理失败'),
       )
     }
     throw failure
@@ -400,23 +398,28 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   }
 
   private pushToolResult(data: Record<string, unknown>, raw: unknown): void {
-    const message = data.message
-    const content =
-      message !== null &&
-      typeof message === 'object' &&
-      Array.isArray((message as { content?: unknown }).content)
-        ? ((message as { content: unknown[] }).content as unknown[])
-        : []
+    const message =
+      data.message !== null && typeof data.message === 'object'
+        ? (data.message as Record<string, unknown>)
+        : undefined
+    const content = Array.isArray(message?.content) ? (message.content as unknown[]) : []
     const block =
       content.length > 0 && content[0] !== null && typeof content[0] === 'object'
         ? (content[0] as Record<string, unknown>)
         : undefined
-    const toolUseId = typeof block?.toolCallId === 'string' ? block.toolCallId : undefined
+    // v4：toolCallId/isError/正文都在 message 上（正文即 message.content 块数组）；
+    // v0–v3：在 message.content[0] 包装块上（block.content 才是正文）。
+    const v4Shape = typeof message?.toolCallId === 'string'
+    const toolUseId = v4Shape
+      ? (message?.toolCallId as string)
+      : typeof block?.toolCallId === 'string'
+        ? block.toolCallId
+        : undefined
     if (toolUseId === undefined) {
       this.push({ raw, normalized: [], rawContentType: 'durable_event' })
       return
     }
-    const resultText = extractToolResultText(block?.content)
+    const resultText = extractToolResultText(v4Shape ? message?.content : block?.content)
     this.push({
       raw,
       normalized: [
@@ -424,7 +427,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
           type: 'tool_result',
           tool_use_id: toolUseId,
           content: resultText,
-          is_error: block?.isError === true,
+          is_error: v4Shape ? message?.isError === true : block?.isError === true,
         }),
       ],
       rawContentType: 'durable_event',
@@ -491,7 +494,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
       errors.push(error)
     }
     if (errors.length === 1) throw errors[0]
-    if (errors.length > 1) throw new AggregateError(errors, 'DeepSeek Harness session close failed')
+    if (errors.length > 1) throw new AggregateError(errors, 'DeepSeek Harness 会话关闭失败')
   }
 
   private cleanup(): Promise<void> {
@@ -515,16 +518,17 @@ function turnTerminalOutput(kind: string, reason: unknown, raw: unknown): Runtim
     return { raw, normalized: [message], rawContentType: 'durable_event' }
   }
   if (kind === 'completed') {
-    const message = toSDKMessage({ type: 'result', status: 'success', text: 'Turn completed' })
+    // 成功终态用空文案：App 的 result-handler 会兜底显示「Turn 完成 · Ns」。
+    const message = toSDKMessage({ type: 'result', status: 'success', text: '' })
     return { raw, normalized: [message], rawContentType: 'durable_event' }
   }
   const failureMessage = readTurnFailureMessage(reason)
   const text =
     kind === 'blocked'
-      ? 'DeepSeek Harness turn blocked'
+      ? 'DeepSeek Harness 回合被阻塞'
       : kind === 'max-tokens'
-        ? 'DeepSeek Harness hit the output token ceiling'
-        : (failureMessage ?? `DeepSeek Harness turn ended: ${kind}`)
+        ? 'DeepSeek Harness 达到输出 token 上限'
+        : (failureMessage ?? `DeepSeek Harness 回合结束：${kind}`)
   const message = toSDKMessage({ type: 'result', status: 'error', text })
   return { raw, normalized: [message], rawContentType: 'durable_event' }
 }

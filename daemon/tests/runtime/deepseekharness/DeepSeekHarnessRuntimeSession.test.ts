@@ -187,6 +187,38 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     await done
   })
 
+  it('projects a v4 tool result with its text body', async () => {
+    const f = makeSession()
+    const { outputs, done } = drain(f.session)
+    await f.session.prompt({ inputId: 'evt:1', text: 'hi' })
+    f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
+    f.emitEvent({
+      type: 'tool/result',
+      data: {
+        turn: 1,
+        step: 1,
+        message: {
+          role: 'tool',
+          toolCallId: 'c1',
+          isError: false,
+          content: [{ type: 'text', text: 'v4-body' }],
+        },
+      },
+    })
+    f.emitEvent({ type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+    await vi.waitFor(() => {
+      expect(normalized(outputs).some((message) => message.type === 'user')).toBe(true)
+    })
+    const toolResult = normalized(outputs)
+      .flatMap((message) =>
+        Array.isArray(message.message?.content) ? message.message.content : [],
+      )
+      .find((block) => block.type === 'tool_result')
+    expect(toolResult).toMatchObject({ tool_use_id: 'c1', content: 'v4-body', is_error: false })
+    await f.session.close()
+    await done
+  })
+
   it('drives a turn lifecycle for an autonomous turn with no prompt', async () => {
     const f = makeSession()
     const { outputs, done } = drain(f.session)
@@ -411,5 +443,39 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       disposition: 'dropped',
       reason: 'session-dead',
     })
+  })
+
+  it('keeps terminal result copy Chinese and leaves the success headline to the App', async () => {
+    const failed = makeSession()
+    const failedRun = drain(failed.session)
+    await failed.session.prompt({ inputId: 'evt:1', text: 'hi' })
+    failed.emitEvent({ type: 'turn/start', data: { turn: 1 } })
+    failed.emitEvent({ type: 'turn/end', data: { turn: 1, reason: { kind: 'max-tokens' } } })
+    await vi.waitFor(() => {
+      expect(normalized(failedRun.outputs).some((message) => message.type === 'result')).toBe(true)
+    })
+    expect(
+      normalized(failedRun.outputs)
+        .filter((message) => message.type === 'result')
+        .map((message) => message.result),
+    ).toContain('DeepSeek Harness 达到输出 token 上限')
+    await failed.session.close()
+    await failedRun.done
+
+    const completed = makeSession()
+    const completedRun = drain(completed.session)
+    await completed.session.prompt({ inputId: 'evt:1', text: 'hi' })
+    completed.emitEvent({ type: 'turn/start', data: { turn: 1 } })
+    completed.emitEvent({ type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+    await vi.waitFor(() => {
+      expect(normalized(completedRun.outputs).some((message) => message.type === 'result')).toBe(
+        true,
+      )
+    })
+    expect(
+      normalized(completedRun.outputs).find((message) => message.type === 'result')?.result,
+    ).toBe('')
+    await completed.session.close()
+    await completedRun.done
   })
 })

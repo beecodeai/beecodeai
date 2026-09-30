@@ -149,7 +149,7 @@ describe('DeepSeekHarnessClient', () => {
     const promise = client.request('session/prompt', {})
     proc.emit('exit', 1, null)
 
-    await expect(promise).rejects.toThrow('dsh process exited')
+    await expect(promise).rejects.toThrow('dsh 进程退出')
     expect(closes).toHaveLength(1)
     expect(closes[0]).toBeInstanceOf(Error)
   })

@@ -132,7 +132,7 @@ describe('RuntimeManager', () => {
           deliveryLevel: 'required',
           execution: 'externalProduct',
           availability: 'unavailable',
-          unavailableReason: 'codebuddy is not installed or could not be started',
+          unavailableReason: 'codebuddy 未安装或无法启动',
         }),
       ]),
     )
@@ -151,7 +151,7 @@ describe('RuntimeManager', () => {
           deliveryLevel: 'required',
           execution: 'externalProduct',
           availability: 'unavailable',
-          unavailableReason: 'qwen is not installed or could not be started',
+          unavailableReason: 'qwen 未安装或无法启动',
         }),
       ]),
     )
@@ -170,7 +170,7 @@ describe('RuntimeManager', () => {
           deliveryLevel: 'required',
           execution: 'externalProduct',
           availability: 'unavailable',
-          unavailableReason: 'claude is not installed or could not be started',
+          unavailableReason: 'claude 未安装或无法启动',
         }),
       ]),
     )
@@ -179,7 +179,9 @@ describe('RuntimeManager', () => {
   it('exposes a managed Runtime compatibility error as its unavailable reason', async () => {
     const mgr = new RuntimeManager()
     mgr.registerManaged('deepseekharness', async () => {
-      throw new Error('DeepSeek Harness requires Node.js ^22.19 or >=24')
+      throw new Error(
+        'DeepSeek Harness 需要 Node.js ^22.19 或 >=24，当前版本为 v22.10.0，请先升级 Node.js',
+      )
     })
 
     await expect(mgr.listRuntimeInfos()).resolves.toEqual(
@@ -187,7 +189,8 @@ describe('RuntimeManager', () => {
         expect.objectContaining({
           type: 'deepseekharness',
           availability: 'unavailable',
-          unavailableReason: 'DeepSeek Harness requires Node.js ^22.19 or >=24',
+          unavailableReason:
+            'DeepSeek Harness 需要 Node.js ^22.19 或 >=24，当前版本为 v22.10.0，请先升级 Node.js',
         }),
       ]),
     )
@@ -203,7 +206,7 @@ describe('RuntimeManager', () => {
           included: true,
           registered: false,
           availability: 'unavailable',
-          unavailableReason: 'Runtime adapter failed to register',
+          unavailableReason: 'Runtime 适配器注册失败',
         }),
       ]),
     )

@@ -1,7 +1,7 @@
 /**
  * 电脑详情 — 运行环境区块
  *
- * 展示各 Runtime 的可用状态；daemon 下发的英文 unavailableReason
+ * 展示各 Runtime 的可用状态；daemon 下发的 unavailableReason
  * 必须先经 runtimeAvailabilityText 人话化，不得原样透出。
  */
 

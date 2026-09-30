@@ -21,9 +21,9 @@ import { resolveDeepSeekHarnessProduct } from './version'
 export async function createDeepSeekHarnessWorkerSession(
   config: ResolvedWorkerConfig,
 ): Promise<DeepSeekHarnessRuntimeSession> {
-  if (!config.providerEnv) throw new Error('DeepSeek Harness Worker config is missing providerEnv')
+  if (!config.providerEnv) throw new Error('DeepSeek Harness Worker 配置缺少 providerEnv')
   if (!config.deepseekHarnessPatch) {
-    throw new Error('DeepSeek Harness Worker config is missing its launch patch')
+    throw new Error('DeepSeek Harness Worker 配置缺少 launch patch')
   }
   const provider = resolveDeepSeekHarnessProvider(
     config.modelApi,
@@ -32,7 +32,7 @@ export async function createDeepSeekHarnessWorkerSession(
   )
   const product = await resolveDeepSeekHarnessProduct(config.runtimeEnv)
   if (!product) {
-    throw new Error('DeepSeek Harness is unavailable: dsh is not installed or could not be started')
+    throw new Error('DeepSeek Harness 不可用：dsh 未安装或无法启动')
   }
   const connection = await createDeepSeekHarnessConnection({
     env: config.runtimeEnv,

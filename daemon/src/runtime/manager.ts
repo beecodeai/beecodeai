@@ -160,14 +160,14 @@ export class RuntimeManager {
         unavailableReason: available
           ? undefined
           : !info.included
-            ? 'Runtime adapter is not included in this build'
+            ? '此版本未包含该 Runtime 适配器'
             : !isRegistered
-              ? 'Runtime adapter failed to register'
+              ? 'Runtime 适配器注册失败'
               : versionResult?.unavailableReason
                 ? versionResult.unavailableReason
                 : info.execution === 'externalProduct'
-                  ? `${info.command} is not installed or could not be started`
-                  : 'Runtime is unavailable',
+                  ? `${info.command} 未安装或无法启动`
+                  : 'Runtime 不可用',
         version,
       }
     })

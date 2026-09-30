@@ -9,7 +9,7 @@ export const DEEPSEEK_HARNESS_PROCESS_SIGNAL_GRACE_MS = 2_000
 
 export class DeepSeekHarnessRequestTimeoutError extends Error {
   constructor(operation: string, timeoutMs: number) {
-    super(`DeepSeek Harness ${operation} timed out after ${timeoutMs}ms`)
+    super(`DeepSeek Harness ${operation} 超时（${timeoutMs}ms）`)
     this.name = 'DeepSeekHarnessRequestTimeoutError'
   }
 }
@@ -46,14 +46,14 @@ export async function terminateDeepSeekHarnessProcess(
   if (proc.exitCode != null || proc.signalCode != null) return
   proc.stdin?.destroy()
   if (!proc.kill('SIGTERM')) {
-    throw new Error('failed to deliver SIGTERM to DeepSeek Harness process')
+    throw new Error('向 DeepSeek Harness 进程发送 SIGTERM 失败')
   }
   if (await waitForExit(proc, signalGraceMs)) return
   if (!proc.kill('SIGKILL')) {
-    throw new Error('failed to deliver SIGKILL to DeepSeek Harness process')
+    throw new Error('向 DeepSeek Harness 进程发送 SIGKILL 失败')
   }
   if (!(await waitForExit(proc, signalGraceMs))) {
-    throw new Error('DeepSeek Harness process did not exit after SIGKILL')
+    throw new Error('DeepSeek Harness 进程在 SIGKILL 后仍未退出')
   }
 }
 

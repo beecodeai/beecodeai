@@ -16,7 +16,7 @@ afterEach(async () => {
 const SELF_TEST_REPLY = '收到'
 const DEAD_CODE = 'RUNTIME_WORKER_START_FAILED'
 const RUNTIME_MESSAGE =
-  'DeepSeek Harness is unavailable: dsh is not installed or could not be started'
+  'DeepSeek Harness 不可用：dsh 未安装或无法启动'
 
 type SendFrame = (value: unknown) => Promise<void>
 type RelayFn = (

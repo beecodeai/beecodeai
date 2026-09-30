@@ -39,12 +39,12 @@ describe('Agent Runtime status', () => {
             type: 'claude',
             registered: false,
             availability: 'unavailable',
-            unavailableReason: 'Runtime adapter failed to register',
+            unavailableReason: 'Runtime 适配器注册失败',
             supportsBuiltinModels: false,
           },
         ],
       ),
-    ).toBe('Runtime adapter failed to register')
+    ).toBe('Runtime 适配器注册失败')
   })
 
   it('shows builtin default only for a registered Runtime with builtin model support', () => {
