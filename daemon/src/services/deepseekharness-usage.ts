@@ -37,7 +37,8 @@ export class DeepSeekHarnessUsageUnavailableError extends Error {
 }
 
 const MAX_SESSION_FILE_BYTES = 64 * 1024 * 1024
-const SUPPORTED_FORMAT_VERSION = 3
+// 已知的最高会话格式版本；仅用于「更高版本」告警。v0–v4 都按 best-effort 解析。
+const SUPPORTED_FORMAT_VERSION = 4
 const SHARD_FILE_THRESHOLD = 64
 const SHARD_BYTE_THRESHOLD = 32 * 1024 * 1024
 const MAX_SHARDS = 8
@@ -223,10 +224,32 @@ function scanSessionFile(
   if (formatVersion > SUPPORTED_FORMAT_VERSION) stats.unknownVersion += 1
 
   const seedLength = typeof header.seedLength === 'number' ? header.seedLength : undefined
-  // 只有真正被 seed 的会话（`isSeeded === true`）才需要种子边界；本版本 fork 子会话
-  // 日志是自包含的（`parentSession` 有值但 `isSeeded` 为 false），不能据此报警。
-  if (header.isSeeded === true && seedLength === undefined) stats.seededWithoutSeedLength += 1
-  const firstOwnSeq = header.parentSession !== undefined ? (seedLength ?? 0) : 0
+  // v4 的继承边界是「最后一个 data.inherited === true 的 session/end-seed」；
+  // v0–v3 沿用 header.seedLength 的旧语义（前缀里原样拷贝的无标记 marker 不作边界）。
+  let inheritedMarkerSeq: number | undefined
+  for (const line of lines) {
+    if (!line.includes('"session/end-seed"')) continue
+    const marker = parseJsonObject(line)
+    if (
+      marker?.type === 'session/end-seed' &&
+      (marker.data as { inherited?: unknown } | undefined)?.inherited === true &&
+      typeof marker.seq === 'number'
+    ) {
+      inheritedMarkerSeq = marker.seq
+    }
+  }
+  const isForkChild = header.parentSession !== undefined && header.isSeeded === true
+  if (isForkChild && inheritedMarkerSeq === undefined && seedLength === undefined) {
+    stats.seededWithoutSeedLength += 1
+  }
+  const firstOwnSeq =
+    seedLength !== undefined
+      ? header.parentSession !== undefined
+        ? seedLength
+        : 0
+      : inheritedMarkerSeq !== undefined
+        ? inheritedMarkerSeq + 1
+        : 0
 
   const daily: Record<string, SessionDayData> = {}
   for (let index = headerLineIndex + 1; index < lines.length; index += 1) {

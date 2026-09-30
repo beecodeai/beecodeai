@@ -46,10 +46,10 @@ export class DeepSeekHarnessClient {
       this.onData(String(chunk))
     })
     proc.on('error', (error) => {
-      this.close(new Error(`dsh process error: ${error.message}`))
+      this.close(new Error(`dsh 进程错误：${error.message}`))
     })
     proc.on('exit', (code, signal) => {
-      this.close(new Error(`dsh process exited: code=${code ?? 'null'} signal=${signal ?? 'null'}`))
+      this.close(new Error(`dsh 进程退出：code=${code ?? 'null'} signal=${signal ?? 'null'}`))
     })
   }
 
@@ -131,7 +131,7 @@ export class DeepSeekHarnessClient {
     if (this.closeNotified) return
     this.closeNotified = true
     this.closedError = error
-    for (const entry of this.pending.values()) entry.reject(error ?? new Error('dsh client closed'))
+    for (const entry of this.pending.values()) entry.reject(error ?? new Error('dsh 客户端已关闭'))
     this.pending.clear()
     this.closeHandler?.(error)
   }
@@ -212,7 +212,7 @@ export async function createDeepSeekHarnessConnection(options: {
   }
   const onSpawnExit = (code: number | null): void => {
     if (code !== null && code !== 0) {
-      const error = new Error(`dsh exited with code ${code}`)
+      const error = new Error(`dsh 退出，code=${code}`)
       spawnErrors.push(error)
       rejectSpawnFailure(error)
     }
@@ -233,7 +233,7 @@ export async function createDeepSeekHarnessConnection(options: {
     if (missing.length > 0) throw new DeepSeekHarnessCapabilityError(missing)
     if (proc.exitCode != null || proc.signalCode != null) {
       throw new Error(
-        `dsh exited during initialize: code=${proc.exitCode ?? 'null'} signal=${proc.signalCode ?? 'null'}`,
+        `dsh 在初始化阶段退出：code=${proc.exitCode ?? 'null'} signal=${proc.signalCode ?? 'null'}`,
       )
     }
     proc.off('error', onSpawnError)
@@ -243,15 +243,12 @@ export async function createDeepSeekHarnessConnection(options: {
     const detail = error instanceof Error ? error.message : String(error)
     const spawnDetail = spawnErrors.map((item) => item.message).join('; ')
     const primary = new Error(
-      `DeepSeek Harness Runtime failed to connect: ${detail}${spawnDetail ? `; ${spawnDetail}` : ''}`,
+      `DeepSeek Harness 运行时连接失败：${detail}${spawnDetail ? `；${spawnDetail}` : ''}`,
     )
     try {
       await terminateDeepSeekHarnessProcess(proc)
     } catch (cleanupError) {
-      throw new AggregateError(
-        [primary, cleanupError],
-        'DeepSeek Harness connection failed and cleanup failed',
-      )
+      throw new AggregateError([primary, cleanupError], 'DeepSeek Harness 连接失败且清理失败')
     }
     throw primary
   }

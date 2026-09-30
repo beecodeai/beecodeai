@@ -32,7 +32,7 @@ export class DeepSeekHarnessCapabilityError extends Error {
   readonly missing: readonly string[]
 
   constructor(missing: readonly string[]) {
-    super(`DeepSeek Harness plugin is missing required capabilities: ${missing.join(', ')}`)
+    super(`DeepSeek Harness 插件缺少必需能力：${missing.join(', ')}`)
     this.name = 'DeepSeekHarnessCapabilityError'
     this.missing = missing
   }

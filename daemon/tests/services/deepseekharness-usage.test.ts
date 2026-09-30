@@ -169,6 +169,85 @@ describe('deepseekharness usage collector', () => {
     ])
   })
 
+  it('covers mixed versions and counts a v3+v4 directory once', async () => {
+    const root = makeRoot()
+    const time = Date.parse('2026-09-15T10:00:00+08:00')
+    writeSession(
+      root,
+      'legacy-v0',
+      [
+        sessionHeader('legacy-v0', { version: 0 }),
+        assistantMessage(1, time, { inputTokens: 5, outputTokens: 6, totalTokens: 11 }),
+      ],
+      { fileName: 'session.jsonl.zstd' },
+    )
+    writeSession(root, 'only-v3', [
+      sessionHeader('only-v3', { version: 3 }),
+      assistantMessage(1, time, { inputTokens: 1, outputTokens: 2, totalTokens: 3 }),
+    ])
+    writeSession(
+      root,
+      'migrated',
+      [
+        sessionHeader('migrated', { version: 3 }),
+        assistantMessage(1, time, { inputTokens: 10, outputTokens: 0, totalTokens: 10 }),
+      ],
+      { fileName: 'session.v3.jsonl.zstd' },
+    )
+    writeSession(
+      root,
+      'migrated',
+      [
+        sessionHeader('migrated', { version: 4 }),
+        assistantMessage(1, time, { inputTokens: 10, outputTokens: 0, totalTokens: 10 }),
+        assistantMessage(2, time, { inputTokens: 20, outputTokens: 0, totalTokens: 20 }),
+      ],
+      { fileName: 'session.v4.jsonl.zstd' },
+    )
+
+    const collector = createDeepSeekHarnessUsageCollector({
+      sessionsRoot: root,
+      shardRunner: inlineShard,
+    })
+    const result = await collector(RANGE)
+    const totals = Object.fromEntries(
+      result.sessions.map((session) => [session.sessionId, session.totalTokens]),
+    )
+    expect(totals).toMatchObject({ 'legacy-v0': 11, 'only-v3': 3, migrated: 30 })
+  })
+
+  it('ignores the inherited prefix up to the last inherited marker (v4)', async () => {
+    const root = makeRoot()
+    const time = Date.parse('2026-09-15T10:00:00+08:00')
+    writeSession(
+      root,
+      'seeded-v4',
+      [
+        sessionHeader('seeded-v4', {
+          version: 4,
+          isSeeded: true,
+          parentSession: 'parent-id',
+          delegationDepth: 1,
+        }),
+        { type: 'session/end-seed', seq: 0, time, data: {} },
+        assistantMessage(1, time, { inputTokens: 100, outputTokens: 0, totalTokens: 100 }),
+        { type: 'session/end-seed', seq: 2, time, data: { inherited: true } },
+        assistantMessage(4, time, { inputTokens: 5, outputTokens: 0, totalTokens: 5 }),
+      ],
+      { fileName: 'session.v4.jsonl.zstd' },
+    )
+
+    const collector = createDeepSeekHarnessUsageCollector({
+      sessionsRoot: root,
+      shardRunner: inlineShard,
+    })
+    const result = await collector(RANGE)
+    expect(result.warnings).toEqual([])
+    expect(result.sessions).toEqual([
+      expect.objectContaining({ sessionId: 'seeded-v4', totalTokens: 5 }),
+    ])
+  })
+
   it('ignores the seeded prefix of a fork child when seedLength is present', async () => {
     const root = makeRoot()
     writeSession(root, 'fork-child', [

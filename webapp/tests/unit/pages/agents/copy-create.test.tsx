@@ -206,7 +206,7 @@ describe('Agent copy through create page', () => {
               execution: 'externalProduct',
               deliveryLevel: 'required',
               availability: 'unavailable',
-              unavailableReason: 'claude is not installed or could not be started',
+              unavailableReason: 'claude 未安装或无法启动',
               installable: true,
               installing: false,
               supportsBuiltinModels: false,

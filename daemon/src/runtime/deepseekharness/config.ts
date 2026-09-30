@@ -37,9 +37,7 @@ function parseReasoningEffort(
 ): DeepSeekHarnessReasoningEffort | undefined {
   if (value === undefined || value === '') return undefined
   if (!DEEPSEEK_HARNESS_REASONING_EFFORTS.has(value as DeepSeekHarnessReasoningEffort)) {
-    throw new Error(
-      `DeepSeek Harness reasoning effort must be one of low, high, max (got "${value}")`,
-    )
+    throw new Error(`DeepSeek Harness reasoning effort 只能是 low、high、max（收到 "${value}"）`)
   }
   return value as DeepSeekHarnessReasoningEffort
 }
@@ -145,16 +143,16 @@ export function resolveDeepSeekHarnessProvider(
   providerEnv: Record<string, string>,
   originalBaseUrl?: string,
 ): DeepSeekHarnessProviderConfig {
-  if (!modelApi) throw new Error('DeepSeek Harness requires an explicit Model API')
+  if (!modelApi) throw new Error('DeepSeek Harness 需要显式指定 Model API')
   const anthropic = modelApi === 'anthropic.messages'
   const apiKey = providerEnv[anthropic ? 'ANTHROPIC_AUTH_TOKEN' : 'OPENAI_API_KEY']?.trim()
   const baseURL = providerEnv[anthropic ? 'ANTHROPIC_BASE_URL' : 'OPENAI_BASE_URL']?.trim()
   const rawModel = providerEnv[anthropic ? 'ANTHROPIC_MODEL' : 'OPENAI_MODEL']?.trim()
-  if (!apiKey) throw new Error('DeepSeek Harness provider API key is required')
-  if (!baseURL) throw new Error('DeepSeek Harness provider Base URL is required')
-  if (!rawModel) throw new Error('DeepSeek Harness provider model is required')
+  if (!apiKey) throw new Error('DeepSeek Harness 需要 Provider API Key')
+  if (!baseURL) throw new Error('DeepSeek Harness 需要 Provider Base URL')
+  if (!rawModel) throw new Error('DeepSeek Harness 需要 Provider Model')
   const parsed = parseModelWithContextWindow(rawModel)
-  if (!parsed?.clean) throw new Error('DeepSeek Harness provider model is invalid')
+  if (!parsed?.clean) throw new Error('DeepSeek Harness Provider Model 无效')
   return {
     api:
       modelApi === 'anthropic.messages'
@@ -226,17 +224,8 @@ export function buildDeepSeekHarnessPatch(options: {
           name: options.appPluginUrl,
           config: { provider: providerId, model: options.provider.model, cwd: options.workdir },
         },
-        // PTC 需要 composed `codeRuntime`；worker-thread 自己 provision `codeRuntime`，
-        // 不要再插 `@deepseek-ai/dsh-code-runtime`（两行都在会 boot 失败：service "codeRuntime" has been registered）。
-        // `native` 不需要 code runtime，少一个 boot 依赖。
-        ...(toolsMode === 'ptc'
-          ? [
-              {
-                id: 'beecodeai-code-runtime-worker-thread',
-                name: '@deepseek-ai/dsh-code-runtime-worker-thread',
-              },
-            ]
-          : []),
+        // PTC runtime 由 acp 默认 profile 提供（id `ptc-runtime` = @deepseek-ai/dsh-ptc-runtime-node）；
+        // 0.2.0 起旧的 worker-thread 包已删除，插入只会触发 "1 entry did not activate"。
       ],
     },
     { id: 'tools', config: { mode: toolsMode } },

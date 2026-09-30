@@ -400,23 +400,28 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   }
 
   private pushToolResult(data: Record<string, unknown>, raw: unknown): void {
-    const message = data.message
-    const content =
-      message !== null &&
-      typeof message === 'object' &&
-      Array.isArray((message as { content?: unknown }).content)
-        ? ((message as { content: unknown[] }).content as unknown[])
-        : []
+    const message =
+      data.message !== null && typeof data.message === 'object'
+        ? (data.message as Record<string, unknown>)
+        : undefined
+    const content = Array.isArray(message?.content) ? (message.content as unknown[]) : []
     const block =
       content.length > 0 && content[0] !== null && typeof content[0] === 'object'
         ? (content[0] as Record<string, unknown>)
         : undefined
-    const toolUseId = typeof block?.toolCallId === 'string' ? block.toolCallId : undefined
+    // v4：toolCallId/isError/正文都在 message 上（正文即 message.content 块数组）；
+    // v0–v3：在 message.content[0] 包装块上（block.content 才是正文）。
+    const v4Shape = typeof message?.toolCallId === 'string'
+    const toolUseId = v4Shape
+      ? (message?.toolCallId as string)
+      : typeof block?.toolCallId === 'string'
+        ? block.toolCallId
+        : undefined
     if (toolUseId === undefined) {
       this.push({ raw, normalized: [], rawContentType: 'durable_event' })
       return
     }
-    const resultText = extractToolResultText(block?.content)
+    const resultText = extractToolResultText(v4Shape ? message?.content : block?.content)
     this.push({
       raw,
       normalized: [
@@ -424,7 +429,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
           type: 'tool_result',
           tool_use_id: toolUseId,
           content: resultText,
-          is_error: block?.isError === true,
+          is_error: v4Shape ? message?.isError === true : block?.isError === true,
         }),
       ],
       rawContentType: 'durable_event',

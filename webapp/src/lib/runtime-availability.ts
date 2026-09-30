@@ -8,8 +8,8 @@ export function runtimeAvailabilityText(info: RuntimeInfo): string {
   if (info.error) return info.error
   if (info.availability === 'available') return info.version ? `v${info.version}` : '可用'
   const reason = info.unavailableReason ?? ''
-  if (reason.includes('not installed')) return '未安装'
-  if (reason.includes('not included in this build')) return '此版本未包含'
+  if (reason.includes('未安装')) return '未安装'
+  if (reason.includes('未包含')) return '此版本未包含'
   return '暂不可用'
 }
 

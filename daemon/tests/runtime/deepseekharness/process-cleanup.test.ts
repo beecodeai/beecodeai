@@ -56,7 +56,7 @@ describe('DeepSeek Harness process cleanup', () => {
     const result = withDeepSeekHarnessTimeout(new Promise(() => undefined), 'test')
     const rejection = expect(result).rejects.toMatchObject({
       name: 'DeepSeekHarnessRequestTimeoutError',
-      message: 'DeepSeek Harness test timed out after 2000ms',
+      message: 'DeepSeek Harness test 超时（2000ms）',
     })
 
     await vi.advanceTimersByTimeAsync(2_000)
@@ -80,7 +80,7 @@ describe('DeepSeek Harness process cleanup', () => {
     await rejection
     expect(settled).toBe(true)
     await expect(result).rejects.toMatchObject({
-      message: 'DeepSeek Harness initialize timed out after 30000ms',
+      message: 'DeepSeek Harness initialize 超时（30000ms）',
     })
     vi.useRealTimers()
   })

@@ -222,7 +222,7 @@ const runtimeInfo = {
       deliveryLevel: 'required',
       registered: true,
       availability: 'unavailable',
-      unavailableReason: 'codex is not installed or could not be started',
+      unavailableReason: 'codex 未安装或无法启动',
       installable: true,
       installing: false,
     },

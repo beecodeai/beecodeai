@@ -167,18 +167,18 @@ describe('DeepSeek Harness launch config', () => {
     })
   })
 
-  it('defaults to ptc and inserts the worker-thread code runtime', () => {
+  it('defaults to ptc mode', () => {
     const patch = build()
     expect(patch.find((row) => row.id === 'tools')?.config).toEqual({ mode: 'ptc' })
     const names = inserted(patch).map((entry) => entry.name)
-    expect(names).toEqual([PROMPT, APP, '@deepseek-ai/dsh-code-runtime-worker-thread'])
+    expect(names).toEqual([PROMPT, APP])
   })
 
-  it('selects ptc through the worker-thread code runtime', () => {
+  it('selects ptc mode', () => {
     const patch = build({ toolsMode: 'ptc' })
     const names = inserted(patch).map((entry) => entry.name)
-    expect(names).toContain('@deepseek-ai/dsh-code-runtime-worker-thread')
     expect(names).not.toContain('@deepseek-ai/dsh-code-runtime')
+    expect(names).not.toContain('@deepseek-ai/dsh-code-runtime-worker-thread')
     expect(patch.find((row) => row.id === 'tools')?.config).toEqual({ mode: 'ptc' })
   })
 
@@ -270,7 +270,7 @@ describe('DeepSeek Harness launch config', () => {
     await rm(launch.directory, { recursive: true, force: true })
   })
 
-  it('materializes ptc with the worker-thread code runtime', async () => {
+  it('materializes ptc mode', async () => {
     vi.stubEnv('BEECODEAI_DIR', `/tmp/beecodeai-dsh-ptc-${process.pid}-${Date.now()}`)
     const launch = await materializeDeepSeekHarnessLaunch({
       taskId: 43437,
@@ -289,7 +289,7 @@ describe('DeepSeek Harness launch config', () => {
     const patch = JSON.parse(await readFile(launch.patchPath, 'utf8')) as Array<Record<string, any>>
     expect(patch.find((row) => row.id === 'tools')?.config).toEqual({ mode: 'ptc' })
     const names = inserted(patch).map((row) => row.name)
-    expect(names).toContain('@deepseek-ai/dsh-code-runtime-worker-thread')
+    expect(names).not.toContain('@deepseek-ai/dsh-code-runtime-worker-thread')
     await rm(launch.directory, { recursive: true, force: true })
   })
 })
@@ -343,7 +343,7 @@ describe('DeepSeek Harness reasoning effort', () => {
 
   it.each(['medium', 'off', 'minimal'])('rejects the unsupported effort %s', (value) => {
     expect(() => effort(officialProvider, value)).toThrow(
-      'DeepSeek Harness reasoning effort must be one of low, high, max',
+      'DeepSeek Harness reasoning effort 只能是 low、high、max',
     )
   })
 })
