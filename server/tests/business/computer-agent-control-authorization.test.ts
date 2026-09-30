@@ -7,7 +7,11 @@ import { buildApp } from '../../src/app-builder.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
-import { AGENT_RUNTIME_TYPES, MANAGED_RUNTIME_TYPES } from '../../src/schemas/runtime-types.js'
+import {
+  AGENT_RUNTIME_TYPES,
+  MANAGED_RUNTIME_NAMES,
+  MANAGED_RUNTIME_TYPES,
+} from '../../src/schemas/runtime-types.js'
 import { runtimeInfoClientResponse, runtimeInfoResponse } from '../../src/transient-schemas.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
@@ -162,13 +166,13 @@ describe('Computer/Agent 控制类鉴权（owner + 超管）', () => {
     }
   })
 
-  it('MANAGED_RUNTIME_TYPES 覆盖全部受管类型', () => {
-    expect(AGENT_RUNTIME_TYPES).toEqual(MANAGED_RUNTIME_TYPES)
-    expect(MANAGED_RUNTIME_TYPES.length).toBe(10)
-    expect(MANAGED_RUNTIME_TYPES).toContain('pi')
+  it('MANAGED_RUNTIME_NAMES 覆盖全部类型（旧客户端兼容目录）', () => {
+    expect(Object.keys(MANAGED_RUNTIME_NAMES).sort()).toEqual([...MANAGED_RUNTIME_TYPES].sort())
+    expect(MANAGED_RUNTIME_NAMES.pi).toBe('Pi Coding Agent')
+    expect(AGENT_RUNTIME_TYPES.length).toBe(10)
   })
 
-  it('runtimeInfo schema：入站容忍老 daemon 的 name，出站不返回展示名', () => {
+  it('runtimeInfo schema：入站容忍老 daemon 的 name，出站要求 name（旧客户端兼容）', () => {
     const item = {
       type: 'claude',
       supportsBuiltinModels: true,
@@ -184,8 +188,9 @@ describe('Computer/Agent 控制类鉴权（owner + 超管）', () => {
     expect(
       runtimeInfoResponse.parse({ items: [{ ...item, name: 'Claude Code' }] }).items[0].name,
     ).toBe('Claude Code')
+    expect(() => runtimeInfoClientResponse.parse({ items: [item] })).toThrow()
     expect(
-      runtimeInfoClientResponse.parse({ items: [{ ...item, name: 'Claude Code' }] }).items[0],
-    ).not.toHaveProperty('name')
+      runtimeInfoClientResponse.parse({ items: [{ ...item, name: 'Claude Code' }] }).items[0].name,
+    ).toBe('Claude Code')
   })
 })

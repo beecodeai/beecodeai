@@ -786,7 +786,6 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
           items: [
             {
               type: 'claude',
-              name: 'Claude Code',
               supportsBuiltinModels: true,
               included: true,
               deliveryLevel: 'required',
@@ -826,9 +825,8 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
 
   const runtimeInfo = await rpc('computer/runtimeInfo', { id: 1 })
   expect(runtimeInfo.response.status).toBe(200)
-  expect(runtimeInfo.body.items).toMatchObject([{ type: 'claude' }])
-  // 老 daemon 的 name 只用于入站兼容，不在客户端响应中透出
-  expect(runtimeInfo.body.items[0]).not.toHaveProperty('name')
+  // 新 daemon 不出 name，Server 出站仍补目录 name（旧客户端兼容）
+  expect(runtimeInfo.body.items).toMatchObject([{ type: 'claude', name: 'Claude Code' }])
 
   const resource = await rpc('computer/resource', { id: 1 })
   expect(resource.response.status).toBe(200)

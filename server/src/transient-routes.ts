@@ -15,6 +15,7 @@ import {
   requireResourceActor,
 } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { MANAGED_RUNTIME_NAMES, type ManagedRuntimeType } from './schemas/runtime-types.js'
 import {
   agentModelOptionsResponse,
   agentSelfTestResponse,
@@ -230,8 +231,13 @@ const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
     {},
     runtimeInfoResponse,
   )
-  // 出站不含 Runtime 展示名：展示名由 Web 端本地目录提供。
-  return runtimeInfoClientResponse.parse(report)
+  // 旧客户端兼容：出站仍需 name（新 Web 使用本地目录，不读该字段）。
+  return runtimeInfoClientResponse.parse({
+    items: report.items.map((item) => ({
+      ...item,
+      name: MANAGED_RUNTIME_NAMES[item.type as ManagedRuntimeType] ?? item.type,
+    })),
+  })
 }
 const computerRuntimeInstall: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, runtimeType: z.string().min(1) }).strict(), raw)

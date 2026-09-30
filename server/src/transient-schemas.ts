@@ -242,14 +242,12 @@ export const runtimeInfoResponse = strict({
     }),
   ),
 })
-/**
- * 客户端出站：不含 Runtime 展示名（Web 端本地目录提供）。
- * 不用 strict：老 daemon 可能仍带 name，按未知键丢弃即可。
- */
-export const runtimeInfoClientResponse = z.object({
+/** 客户端出站（严出）：name 必填，仅为旧客户端兼容（新 Web 不读该字段）。 */
+export const runtimeInfoClientResponse = strict({
   items: z.array(
-    z.object({
+    strict({
       type: z.string(),
+      name: z.string(),
       supportsBuiltinModels: z.boolean(),
       included: z.boolean(),
       deliveryLevel: z.enum(['required', 'bestEffort']),
