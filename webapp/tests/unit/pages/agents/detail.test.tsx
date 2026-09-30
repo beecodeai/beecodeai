@@ -43,7 +43,6 @@ const agent = {
 
 const codeBuddyRuntime = {
   type: 'codebuddy',
-  name: 'CodeBuddy',
   registered: true,
   included: true,
   execution: 'externalProduct',
@@ -314,7 +313,6 @@ describe('AgentDetail Memory entry', () => {
         11: [
           {
             type: 'codebuddy',
-            name: 'CodeBuddy',
             registered: true,
             included: true,
             execution: 'externalProduct',
@@ -375,7 +373,6 @@ describe('AgentDetail Memory entry', () => {
         11: [
           {
             type: 'claude',
-            name: 'Claude Runtime',
             registered: true,
             included: true,
             execution: 'externalProduct',
@@ -398,7 +395,7 @@ describe('AgentDetail Memory entry', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('Claude Runtime')).toBeInTheDocument()
+    expect(screen.getByText('Claude Code')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '自检' })).toBeEnabled()
   })
 
@@ -430,7 +427,6 @@ describe('AgentDetail Memory entry', () => {
         11: [
           {
             type: 'claude',
-            name: 'Claude Runtime',
             registered: true,
             included: true,
             execution: 'externalProduct',
@@ -604,7 +600,6 @@ describe('AgentDetail Memory entry', () => {
         11: [
           {
             type: 'claude',
-            name: 'Claude Runtime',
             registered: true,
             included: true,
             execution: 'externalProduct',
@@ -720,7 +715,6 @@ describe('AgentDetail Memory entry', () => {
         11: [
           {
             type: 'claude',
-            name: 'Claude Runtime',
             registered: true,
             included: true,
             execution: 'externalProduct',

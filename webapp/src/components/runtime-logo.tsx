@@ -8,13 +8,14 @@ import openai from '@/assets/runtime-logos/openai.svg'
 import opencode from '@/assets/runtime-logos/opencode.svg'
 import pi from '@/assets/runtime-logos/pi.svg'
 import qwenColor from '@/assets/runtime-logos/qwen-color.svg'
+import { getRuntimeLabel } from '@/lib/runtime-labels'
 import { cn } from '@/lib/utils'
 
 /**
  * runtimeType -> 本地打包 logo（不热链第三方）。
  * Codex 用 OpenAI 结、Goose/Kimi 用官方 SVG、MiMo 用官方 banner 裁出的 MIMO 字标。
  */
-const RUNTIME_LOGOS: Record<string, string> = {
+export const RUNTIME_LOGOS: Record<string, string> = {
   deepseekharness: deepseekColor,
   pi,
   claude: claudeColor,
@@ -33,19 +34,17 @@ const RUNTIME_LOGO_SIZE: Record<string, string> = {
 }
 
 /**
- * Runtime 图标：接口只出 type + name，前端把 type 映射为本地 logo。
- * 未映射显示 runtimeName（无则 type），不出坏图标；纯 logo 带 aria-label/title 全名。
+ * Runtime 图标：前端把 type 映射为本地 logo，展示名取 Web 端目录（runtime-labels），
+ * 不出坏图标；纯文字或 logo 都带 aria-label/title 全名。
  */
 export function RuntimeLogo({
   runtimeType,
-  runtimeName,
   className,
 }: {
   runtimeType: string
-  runtimeName?: string | null
   className?: string
 }) {
-  const label = runtimeName ?? runtimeType
+  const label = getRuntimeLabel(runtimeType)
   const src = RUNTIME_LOGOS[runtimeType]
   if (!src)
     return (

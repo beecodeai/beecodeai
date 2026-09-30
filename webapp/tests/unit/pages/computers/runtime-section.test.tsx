@@ -12,7 +12,6 @@ import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 function makeRuntimeInfo(over: Partial<RuntimeInfo> = {}): RuntimeInfo {
   return {
     type: 'claude',
-    name: 'Claude',
     supportsBuiltinModels: true,
     included: true,
     execution: 'externalProduct',
@@ -116,7 +115,7 @@ describe('RuntimeSection 渲染状态机', () => {
 
     render(
       <RuntimeSection
-        runtimeInfos={[makeRuntimeInfo({ type: 'claude', name: 'Claude Code', version: '1.0.0' })]}
+        runtimeInfos={[makeRuntimeInfo({ type: 'claude', version: '1.0.0' })]}
         loading={false}
         error={null}
         onRetry={() => {}}
@@ -137,15 +136,14 @@ describe('RuntimeSection 渲染状态机', () => {
     render(
       <RuntimeSection
         runtimeInfos={[
-          makeRuntimeInfo({ type: 'claude', name: 'Claude', installing: true }),
-          makeRuntimeInfo({ type: 'codex', name: 'Codex', availability: 'unavailable' }),
+          makeRuntimeInfo({ type: 'claude', installing: true }),
+          makeRuntimeInfo({ type: 'codex', availability: 'unavailable' }),
           makeRuntimeInfo({
             type: 'goose',
-            name: 'Goose',
             availability: 'unavailable',
             installable: false,
           }),
-          makeRuntimeInfo({ type: 'pi', name: 'Pi', execution: 'embedded', installable: false }),
+          makeRuntimeInfo({ type: 'pi', execution: 'embedded', installable: false }),
         ]}
         loading={false}
         error={null}

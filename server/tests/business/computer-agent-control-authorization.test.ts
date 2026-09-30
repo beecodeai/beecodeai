@@ -166,14 +166,13 @@ describe('Computer/Agent 控制类鉴权（owner + 超管）', () => {
     }
   })
 
-  it('MANAGED_RUNTIME_NAMES 覆盖全部类型且 pi = Pi Coding Agent', () => {
+  it('MANAGED_RUNTIME_NAMES 覆盖全部类型（旧客户端兼容目录）', () => {
     expect(Object.keys(MANAGED_RUNTIME_NAMES).sort()).toEqual([...MANAGED_RUNTIME_TYPES].sort())
-    expect(Object.keys(MANAGED_RUNTIME_NAMES).length).toBe(10)
     expect(MANAGED_RUNTIME_NAMES.pi).toBe('Pi Coding Agent')
     expect(AGENT_RUNTIME_TYPES.length).toBe(10)
   })
 
-  it('runtimeInfo schema：入站容忍新旧 daemon（无/有 name），出站要求 name', () => {
+  it('runtimeInfo schema：入站容忍老 daemon 的 name，出站要求 name（旧客户端兼容）', () => {
     const item = {
       type: 'claude',
       supportsBuiltinModels: true,

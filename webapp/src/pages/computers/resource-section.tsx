@@ -7,7 +7,6 @@
 
 import { Cpu, Gauge, Layers, Server } from 'lucide-react'
 import { formatTaskReference } from '@/lib/display-labels'
-import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import type { ComputerResource } from '@/lib/schemas/computers-api'
 import { useAgentStore } from '@/services/agent-store'
 import { useRepoStore } from '@/services/repo-store'
@@ -20,13 +19,11 @@ import { SessionResourceRow } from './session-resource-row'
 export function ResourceSection({
   resource,
   closingSessionId,
-  runtimeInfos,
   onOpenSession,
   onCloseSession,
 }: {
   resource: ComputerResource
   closingSessionId: number | null
-  runtimeInfos?: RuntimeInfo[]
   onOpenSession(taskId: number, sessionId: number): void
   onCloseSession(sessionId: number): void
 }) {
@@ -87,7 +84,6 @@ export function ResourceSection({
                 taskReference={formatTaskReference(session.taskId, repoName)}
                 agentName={agentName}
                 closing={closingSessionId === session.sessionId}
-                runtimeInfos={runtimeInfos}
                 onClick={() => onOpenSession(session.taskId, session.sessionId)}
                 onClose={() => onCloseSession(session.sessionId)}
               />

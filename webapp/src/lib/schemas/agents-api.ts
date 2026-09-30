@@ -15,8 +15,6 @@ export interface AgentResponse {
   toolsMode: 'native' | 'ptc' | null
   description: string
   runtimeType: string
-  /** Runtime 展示名（Server 单点目录；未知 type 为 null） */
-  runtimeName?: string | null
   order: number | null
   createdAt: number
   updatedAt: number

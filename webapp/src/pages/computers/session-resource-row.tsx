@@ -9,7 +9,7 @@ import { Loader2, X } from 'lucide-react'
 import { Badge } from '@/components/ui'
 import { formatTaskReference } from '@/lib/display-labels'
 import { getRuntimeLabel } from '@/lib/runtime-labels'
-import type { DaemonResourceSession, RuntimeInfo } from '@/lib/schemas/computer-capabilities'
+import type { DaemonResourceSession } from '@/lib/schemas/computer-capabilities'
 import { cn } from '@/lib/utils'
 import { barColor, formatBps, formatBytes, formatCores } from './resource-format'
 
@@ -66,7 +66,6 @@ export function SessionResourceRow({
   closing,
   onClose,
   onClick,
-  runtimeInfos,
 }: {
   session: DaemonResourceSession
   taskTitle?: string
@@ -75,7 +74,6 @@ export function SessionResourceRow({
   closing: boolean
   onClose: () => void
   onClick: () => void
-  runtimeInfos?: RuntimeInfo[]
 }) {
   const interrupted = session.breaker.state === 'interrupted'
   const noop = session.isolation === 'noop'
@@ -112,7 +110,7 @@ export function SessionResourceRow({
             <span className="text-xs text-muted-foreground">{agentLabel}</span>
             {activity && <span className="text-xs text-muted-foreground">{activity}</span>}
             <Badge variant="secondary" className="px-1.5 py-0 text-[10px]">
-              {getRuntimeLabel(session.runtimeType, runtimeInfos)}
+              {getRuntimeLabel(session.runtimeType)}
             </Badge>
             {interrupted && (
               <Badge variant="destructive" className="px-1.5 py-0 text-[10px]">

@@ -231,7 +231,7 @@ const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
     {},
     runtimeInfoResponse,
   )
-  // 出站严出：Server 单点目录补齐 name（daemon 自本版起不再维护 name）
+  // 旧客户端兼容：出站仍需 name（新 Web 使用本地目录，不读该字段）。
   return runtimeInfoClientResponse.parse({
     items: report.items.map((item) => ({
       ...item,

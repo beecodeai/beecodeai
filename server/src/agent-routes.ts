@@ -20,11 +20,7 @@ import {
   requireResourceActor,
 } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import {
-  AGENT_RUNTIME_TYPES,
-  MANAGED_RUNTIME_NAMES,
-  type ManagedRuntimeType,
-} from './schemas/runtime-types.js'
+import { AGENT_RUNTIME_TYPES } from './schemas/runtime-types.js'
 
 const NullableIdSchema = IdSchema.nullable()
 const NullableStringSchema = z.string().nullable()
@@ -175,10 +171,6 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
 
 const agentCreate: RpcHandler = (ctx, raw) => createAgent(ctx, raw)
 
-function runtimeNameFor(runtimeType: string): string | null {
-  return MANAGED_RUNTIME_NAMES[runtimeType as ManagedRuntimeType] ?? null
-}
-
 const agentList: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ view: z.literal('overview').optional() }).strict(), raw)
   const orm = db(ctx)
@@ -190,7 +182,7 @@ const agentList: RpcHandler = async (ctx, raw) => {
       .where(isNull(agents.deletedAt))
       .orderBy(...orderBy)
     return {
-      items: rows.map((row) => ({ ...row, runtimeName: runtimeNameFor(row.runtimeType) })),
+      items: rows,
     }
   }
   // 列表页专用投影：一次算好电脑/负责人/模型展示信息，不查设备、不查 session。
@@ -212,7 +204,6 @@ const agentList: RpcHandler = async (ctx, raw) => {
   return {
     items: rows.map((row) => ({
       ...row.agent,
-      runtimeName: runtimeNameFor(row.agent.runtimeType),
       computerName: row.computerName,
       ownerUserId: row.ownerUserId === null ? null : Number(row.ownerUserId),
       ownerDisplayName: row.ownerDisplayName ?? null,
@@ -233,7 +224,7 @@ const agentGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const row = await ordinaryAgent(db(ctx), p.id)
   if (!row) objectNotFound('agent', p.id)
-  return { ...row, runtimeName: runtimeNameFor(row.runtimeType) }
+  return row
 }
 
 const agentUpdate: RpcHandler = async (ctx, raw) => {

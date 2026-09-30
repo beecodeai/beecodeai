@@ -2,7 +2,6 @@ import { z } from 'zod'
 
 export const RuntimeInfoSchema = z.object({
   type: z.string(),
-  name: z.string(),
   supportsBuiltinModels: z.boolean(),
   included: z.boolean(),
   execution: z.enum(['embedded', 'externalProduct']),

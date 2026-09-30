@@ -87,7 +87,6 @@ function ComputerResourcesBody({ data }: { data: ComputerReadyView }) {
           <ResourceSection
             resource={resource}
             closingSessionId={data.closingSessionId}
-            runtimeInfos={data.runtimeInfos}
             onOpenSession={(taskId, sessionId) =>
               navigate(`/home/tasks/${taskId}/sessions/${sessionId}`)
             }

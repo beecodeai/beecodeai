@@ -54,7 +54,6 @@ describe('Agent copy through create page', () => {
           items: [
             {
               type: 'codebuddy',
-              name: 'CodeBuddy',
               registered: true,
               included: true,
               execution: 'externalProduct',
@@ -109,7 +108,6 @@ describe('Agent copy through create page', () => {
         11: [
           {
             type: 'codebuddy',
-            name: 'CodeBuddy',
             registered: true,
             included: true,
             execution: 'externalProduct',
@@ -187,7 +185,6 @@ describe('Agent copy through create page', () => {
           items: [
             {
               type: 'codex',
-              name: 'Codex',
               version: '1.2.3',
               registered: true,
               included: true,
@@ -200,7 +197,6 @@ describe('Agent copy through create page', () => {
             },
             {
               type: 'claude',
-              name: 'Claude Code',
               registered: true,
               included: true,
               execution: 'externalProduct',
@@ -280,7 +276,6 @@ describe('Agent copy through create page', () => {
           items: [
             {
               type: 'deepseekharness',
-              name: 'DeepSeek Harness',
               registered: true,
               included: true,
               execution: 'externalProduct',
@@ -335,7 +330,6 @@ describe('Agent copy through create page', () => {
         11: [
           {
             type: 'deepseekharness',
-            name: 'DeepSeek Harness',
             registered: true,
             included: true,
             execution: 'externalProduct',
@@ -398,7 +392,6 @@ describe('Agent copy through create page', () => {
           items: [
             {
               type: 'deepseekharness',
-              name: 'DeepSeek Harness',
               registered: true,
               included: true,
               execution: 'externalProduct',
@@ -429,7 +422,6 @@ describe('Agent copy through create page', () => {
         11: [
           {
             type: 'deepseekharness',
-            name: 'DeepSeek Harness',
             registered: true,
             included: true,
             execution: 'externalProduct',
@@ -477,7 +469,6 @@ describe('Agent copy through create page', () => {
     }
     const dshRuntime = {
       type: 'deepseekharness',
-      name: 'DeepSeek Harness',
       registered: true,
       included: true,
       execution: 'externalProduct',
@@ -562,7 +553,6 @@ describe('Agent copy through create page', () => {
     }
     const dshRuntime = {
       type: 'deepseekharness',
-      name: 'DeepSeek Harness',
       registered: true,
       included: true,
       execution: 'externalProduct',

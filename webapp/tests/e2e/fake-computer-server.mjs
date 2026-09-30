@@ -177,7 +177,6 @@ const runtimeInfo = {
   items: [
     {
       type: 'claude',
-      name: 'Claude',
       supportsBuiltinModels: true,
       included: true,
       execution: 'externalProduct',
@@ -190,7 +189,6 @@ const runtimeInfo = {
     },
     {
       type: 'deepseekharness',
-      name: 'DeepSeek Harness',
       supportsBuiltinModels: false,
       included: true,
       execution: 'externalProduct',
@@ -202,7 +200,6 @@ const runtimeInfo = {
     },
     {
       type: 'codebuddy',
-      name: 'CodeBuddy',
       supportsBuiltinModels: true,
       included: false,
       execution: 'externalProduct',
@@ -215,7 +212,6 @@ const runtimeInfo = {
     },
     {
       type: 'codex',
-      name: 'Codex',
       supportsBuiltinModels: false,
       included: true,
       execution: 'externalProduct',

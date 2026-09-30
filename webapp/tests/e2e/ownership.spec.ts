@@ -18,7 +18,7 @@ test('two Computers preserve Agent and localPath ownership without Daemon routin
   await page.getByRole('button', { name: 'Alpha' }).click()
   await page.getByPlaceholder('例如：代码助手').fill('Remote Agent')
   await page.getByRole('button', { name: '选择 Runtime' }).click()
-  await page.getByText('Claude', { exact: true }).click()
+  await page.getByText('Claude Code', { exact: true }).click()
   await page.getByRole('button', { name: '选择模型' }).click()
   await page.getByRole('button', { name: '内置模型' }).click()
   await page.getByText('Claude Default', { exact: true }).click()
@@ -66,7 +66,7 @@ test('Agent Runtime models stay scoped to the selected Computer', async ({ page 
   await page.getByRole('button', { name: 'Beta Offline' }).click()
   await page.getByRole('button', { name: 'Alpha' }).click()
   await page.getByRole('button', { name: '选择 Runtime' }).click()
-  await page.getByText('Claude', { exact: true }).click()
+  await page.getByText('Claude Code', { exact: true }).click()
   await expect(page.getByRole('button', { name: '选择模型' })).toBeVisible()
 
   const recorded = (await (

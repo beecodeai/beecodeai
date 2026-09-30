@@ -211,7 +211,6 @@ describe('Computer health pages', () => {
       items: [
         {
           type: 'claude',
-          name: 'Claude',
           supportsBuiltinModels: true,
           included: true,
           execution: 'externalProduct',
