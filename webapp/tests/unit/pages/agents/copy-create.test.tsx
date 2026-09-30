@@ -463,4 +463,171 @@ describe('Agent copy through create page', () => {
     // 候选顺序 ['ptc','native']：从未选过工具模式的新 Agent 默认 PTC。
     expect(await screen.findByRole('button', { name: 'PTC 模式' })).toBeInTheDocument()
   })
+
+  it('marks the recommended official DeepSeek protocol and keeps the current selection independent', async () => {
+    const dshAgent = {
+      ...source,
+      id: 7,
+      name: 'DeepSeek Agent',
+      runtimeType: 'deepseekharness',
+      providerId: 31,
+      modelId: 'provider-model',
+      modelApi: 'anthropic.messages' as const,
+      toolsMode: 'ptc' as const,
+    }
+    const dshRuntime = {
+      type: 'deepseekharness',
+      name: 'DeepSeek Harness',
+      registered: true,
+      included: true,
+      execution: 'externalProduct',
+      deliveryLevel: 'required',
+      availability: 'available',
+      installable: true,
+      installing: false,
+      supportsBuiltinModels: false,
+    }
+    const modelOptions = vi.fn(async (params: { providerId?: number | null }) => ({
+      modelApis: ['openai.chat', 'anthropic.messages', 'openai.responses'],
+      // 只有带 providerId 的调用才返回推荐，入口漏传时用例会转红。
+      recommendedModelApi: params?.providerId === 31 ? ('anthropic.messages' as const) : null,
+      reasoningEfforts: [null],
+      toolsModes: ['ptc', 'native'],
+      builtinModels: {
+        supported: false,
+        loggedIn: false,
+        account: null,
+        items: [],
+        emptyMessage: '请使用自配模型',
+      },
+    }))
+    vi.mocked(getClient).mockReturnValue({
+      agent: { modelOptions },
+      computer: { runtimeInfo: vi.fn().mockResolvedValue({ items: [dshRuntime] }) },
+    } as never)
+    useAgentStore.setState({
+      agents: [dshAgent],
+      fetchAgents: vi.fn().mockResolvedValue(undefined),
+    })
+    useComputerStore.setState({
+      computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useMemoryPoolStore.setState({ pools: [], fetchPools: vi.fn().mockResolvedValue(undefined) })
+    useProviderStore.setState({
+      providers: [
+        {
+          id: 31,
+          name: 'DeepSeek example',
+          modelApis: ['openai.chat', 'anthropic.messages', 'openai.responses'],
+          models: [{ id: 'provider-model' }],
+          order: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+    useRuntimeInfoStore.setState({
+      itemsByComputerId: { 11: [dshRuntime] },
+      loadingByComputerId: {},
+      errorByComputerId: {},
+      fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/agents/7']}>
+        <Routes>
+          <Route path="/agents/:id" element={<AgentDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    // 「推荐」与「已选」是两个独立标记；默认态二者落在同一项。
+    expect(await screen.findByText('推荐')).toBeInTheDocument()
+    expect(screen.getAllByText('已选').length).toBeGreaterThan(0)
+    // 编辑入口必须带 providerId 取推荐，否则不会出现推荐标。
+    expect(modelOptions).toHaveBeenCalledWith(expect.objectContaining({ providerId: 31 }))
+  })
+
+  it('shows a stale protocol warning instead of silently saving it', async () => {
+    const staleAgent = {
+      ...source,
+      id: 8,
+      name: 'Stale Agent',
+      runtimeType: 'deepseekharness',
+      providerId: 31,
+      modelId: 'provider-model',
+      modelApi: 'openai.responses' as const,
+      toolsMode: 'ptc' as const,
+    }
+    const dshRuntime = {
+      type: 'deepseekharness',
+      name: 'DeepSeek Harness',
+      registered: true,
+      included: true,
+      execution: 'externalProduct',
+      deliveryLevel: 'required',
+      availability: 'available',
+      installable: true,
+      installing: false,
+      supportsBuiltinModels: false,
+    }
+    const modelOptions = vi.fn().mockResolvedValue({
+      modelApis: ['openai.chat', 'anthropic.messages', 'openai.responses'],
+      recommendedModelApi: null,
+      reasoningEfforts: [null],
+      toolsModes: ['ptc', 'native'],
+      builtinModels: {
+        supported: false,
+        loggedIn: false,
+        account: null,
+        items: [],
+        emptyMessage: '请使用自配模型',
+      },
+    })
+    vi.mocked(getClient).mockReturnValue({
+      agent: { modelOptions },
+      computer: { runtimeInfo: vi.fn().mockResolvedValue({ items: [dshRuntime] }) },
+    } as never)
+    useAgentStore.setState({
+      agents: [staleAgent],
+      fetchAgents: vi.fn().mockResolvedValue(undefined),
+    })
+    useComputerStore.setState({
+      computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useMemoryPoolStore.setState({ pools: [], fetchPools: vi.fn().mockResolvedValue(undefined) })
+    useProviderStore.setState({
+      providers: [
+        {
+          id: 31,
+          name: 'DeepSeek example',
+          modelApis: ['anthropic.messages'],
+          models: [{ id: 'provider-model' }],
+          order: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+    useRuntimeInfoStore.setState({
+      itemsByComputerId: { 11: [dshRuntime] },
+      loadingByComputerId: {},
+      errorByComputerId: {},
+      fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/agents/8']}>
+        <Routes>
+          <Route path="/agents/:id" element={<AgentDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText('当前协议已不适用，请重新选择')).toBeInTheDocument()
+    // 未命中官方（recommendedModelApi 为 null）时不出现推荐标。
+    expect(screen.queryByText('推荐')).toBeNull()
+  })
 })

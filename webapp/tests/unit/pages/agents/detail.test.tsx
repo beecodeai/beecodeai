@@ -339,9 +339,11 @@ describe('AgentDetail Memory entry', () => {
     )
 
     expect(await screen.findByText('Provider QA · provider-model')).toBeInTheDocument()
+    // Provider 就绪后编辑入口必须带 providerId 取推荐。
     expect(modelOptions).toHaveBeenCalledWith({
       computerId: 11,
       runtimeType: 'codebuddy',
+      providerId: 31,
     })
   })
 

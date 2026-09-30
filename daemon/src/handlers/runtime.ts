@@ -11,6 +11,7 @@ import { getBeecodeaiDir } from '../env-config'
 import type { RpcHandler } from '../rpc'
 import { RpcError } from '../rpc'
 import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from '../runtime/codebuddy/context'
+import { resolveRecommendedModelApi } from '../runtime/deepseekharness/config'
 import { BUILTIN_MODEL_RUNTIME_TYPES, getRuntimeManager } from '../runtime/manager'
 import {
   AgentModelOptionsParamsSchema,
@@ -85,6 +86,9 @@ export const handleAgentModelOptions: RpcHandler<
 
   const base = {
     modelApis: [...MODEL_APIS[params.runtimeType]],
+    recommendedModelApi: params.provider
+      ? resolveRecommendedModelApi(MODEL_APIS[params.runtimeType], params.provider.anthropicUrl)
+      : null,
     reasoningEfforts: [...REASONING_EFFORTS[params.runtimeType]],
     toolsModes: [...TOOLS_MODES[params.runtimeType]],
   }

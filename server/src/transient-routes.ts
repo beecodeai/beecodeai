@@ -1,4 +1,4 @@
-import { eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { runAgentSelfTest } from './agent-self-test.js'
 import { isCanonicalBuildId } from './build-id-format.js'
@@ -7,7 +7,7 @@ import { canonicalComputerPlatform } from './computer-platform.js'
 import { listDaemonBuildIds, resolveServerArtifactsDir } from './daemon-artifacts.js'
 import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
-import { agents, computers, sessions, tasks } from './db/schema.js'
+import { agents, computers, modelProviders, sessions, tasks } from './db/schema.js'
 import { selfTestModelProvider } from './model-provider-self-test.js'
 import {
   assertAgentControl,
@@ -302,12 +302,36 @@ function sessionRoute(action: string, schema: z.ZodType): RpcHandler {
   }
 }
 export const agentModelOptions: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ computerId: IdSchema, runtimeType: z.string().min(1) }).strict(), raw)
+  const p = parse(
+    z
+      .object({
+        computerId: IdSchema,
+        runtimeType: z.string().min(1),
+        providerId: IdSchema.nullable().optional(),
+      })
+      .strict(),
+    raw,
+  )
+  const target = await controlComputerTarget(ctx, p.computerId)
+  let provider: { anthropicUrl: string | null } | undefined
+  if (p.providerId != null) {
+    const [row] = await sql(ctx)
+      .select()
+      .from(modelProviders)
+      .where(and(eq(modelProviders.id, p.providerId), isNull(modelProviders.deletedAt)))
+      .limit(1)
+    if (!row) throw new RpcError('ObjectNotFound', 'Provider not found')
+    // 推荐键只看 provider 的 anthropicUrl；归属与 daemon-context 同口径（provider 属 Computer owner）。
+    const computer = await assertComputer(sql(ctx), p.computerId)
+    if (Number(row.ownerUserId) !== Number(computer.ownerUserId))
+      throw new RpcError('PermissionDenied', 'Provider does not belong to the Computer owner')
+    provider = { anthropicUrl: row.anthropicUrl }
+  }
   return call(
     ctx,
-    await controlComputerTarget(ctx, p.computerId),
+    target,
     'agent/modelOptions',
-    { runtimeType: p.runtimeType },
+    { runtimeType: p.runtimeType, ...(provider ? { provider } : {}) },
     agentModelOptionsResponse,
   )
 }

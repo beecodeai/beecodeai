@@ -66,7 +66,11 @@ export class AgentModule {
     return this.#http.post('agent/delete', { ...params })
   }
 
-  modelOptions(params: { computerId: number; runtimeType: string }): Promise<AgentModelOptions> {
+  modelOptions(params: {
+    computerId: number
+    runtimeType: string
+    providerId?: number | null
+  }): Promise<AgentModelOptions> {
     return this.#http.post('agent/modelOptions', { ...params })
   }
 

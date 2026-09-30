@@ -51,9 +51,9 @@ export interface DeepSeekHarnessAssemblyProbeOptions {
   /** Selected reasoning effort, passed through to the production launch patch. */
   reasoningEffort?: string
   /**
-   * Build the patch with an official `*.deepseek.com` Base URL so the production
+   * Build the patch with the official DeepSeek Messages base URL so the production
    * selector picks `llm-deepseek`, then point only that adapter row at the local
-   * mock. Test-only: the route choice must still be made on the real hostname.
+   * mock. Test-only: the route choice must still be made on the real base URL.
    */
   officialDeepSeekRoute?: boolean
   executable: string
@@ -130,12 +130,65 @@ export async function startDeepSeekHarnessMockProvider(
           usage: { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 },
         },
       ]
+      const isMessages = (request.url ?? '').split('?')[0].endsWith('/messages')
       const respond = () => {
         response.writeHead(200, {
           'content-type': 'text/event-stream',
           'cache-control': 'no-cache',
           connection: 'keep-alive',
         })
+        if (isMessages) {
+          // Official DeepSeek adapter speaks Anthropic Messages.
+          const events: Array<{ event: string; data: Record<string, unknown> }> = [
+            {
+              event: 'message_start',
+              data: {
+                type: 'message_start',
+                message: {
+                  id: 'msg_mock',
+                  type: 'message',
+                  role: 'assistant',
+                  model: 'mock',
+                  content: [],
+                  stop_reason: null,
+                  stop_sequence: null,
+                  usage: { input_tokens: 1, output_tokens: 0 },
+                },
+              },
+            },
+            {
+              event: 'content_block_start',
+              data: {
+                type: 'content_block_start',
+                index: 0,
+                content_block: { type: 'text', text: '' },
+              },
+            },
+            {
+              event: 'content_block_delta',
+              data: {
+                type: 'content_block_delta',
+                index: 0,
+                delta: { type: 'text_delta', text: replyText },
+              },
+            },
+            { event: 'content_block_stop', data: { type: 'content_block_stop', index: 0 } },
+            {
+              event: 'message_delta',
+              data: {
+                type: 'message_delta',
+                delta: { stop_reason: 'end_turn', stop_sequence: null },
+                usage: { output_tokens: 1 },
+              },
+            },
+            { event: 'message_stop', data: { type: 'message_stop' } },
+          ]
+          for (const item of events) {
+            response.write(`event: ${item.event}\ndata: ${JSON.stringify(item.data)}\n\n`)
+          }
+          response.end()
+          return
+        }
         for (const chunk of chunks) response.write(`data: ${JSON.stringify(chunk)}\n\n`)
         response.write('data: [DONE]\n\n')
         response.end()
@@ -173,10 +226,10 @@ export async function probeDeepSeekHarnessAssembly(
   options: DeepSeekHarnessAssemblyProbeOptions,
 ): Promise<DeepSeekHarnessAssemblyResult> {
   const provider = await startDeepSeekHarnessMockProvider()
-  // The production selector must see the real hostname; only after the route is
-  // chosen does the official adapter get redirected at the mock.
+  // The production selector must see the real official Messages base; only after
+  // the route is chosen does the official adapter get redirected at the mock.
   const materializeBaseURL = options.officialDeepSeekRoute
-    ? 'https://api.deepseek.com/v1'
+    ? 'https://api.deepseek.com/anthropic'
     : provider.baseUrl
   const providerEnv: Record<string, string> = {
     ...options.providerEnv,
@@ -261,8 +314,7 @@ export async function probeDeepSeekHarnessAssembly(
       systemText,
       toolNames: tools.map((tool) => readToolName(tool)),
       providerRequestCount: provider.requests.length,
-      providerReasoningEffort:
-        typeof chatRequest?.reasoning_effort === 'string' ? chatRequest.reasoning_effort : null,
+      providerReasoningEffort: readReasoningEffort(chatRequest),
       providerThinking: chatRequest?.thinking ?? null,
     }
   } finally {
@@ -275,6 +327,14 @@ export async function probeDeepSeekHarnessAssembly(
     }
     await provider.close()
   }
+}
+
+/** OpenAI chat uses `reasoning_effort`; Anthropic Messages uses `output_config.effort`. */
+function readReasoningEffort(request: Record<string, unknown> | undefined): string | null {
+  if (!request) return null
+  if (typeof request.reasoning_effort === 'string') return request.reasoning_effort
+  const outputConfig = request.output_config as { effort?: unknown } | undefined
+  return typeof outputConfig?.effort === 'string' ? outputConfig.effort : null
 }
 
 function readToolName(tool: Record<string, unknown>): string {

@@ -530,17 +530,15 @@ describe('loopback NO_PROXY', () => {
 })
 
 describe('DeepSeek official route', () => {
-  it('uses the original base URL for the official check after rewrite', () => {
+  it('decides on the selected protocol original base URL after rewrite', () => {
     expect(
       resolveDeepSeekHarnessProviderId({
-        api: 'openai-completions',
-        baseURL: 'http://127.0.0.1:1234/token/v1',
-        originalBaseURL: 'https://api.deepseek.com/v1',
+        baseURL: 'http://127.0.0.1:1234/token/anthropic',
+        originalBaseURL: 'https://api.deepseek.com/anthropic',
       }),
     ).toBe('deepseek-official')
     expect(
       resolveDeepSeekHarnessProviderId({
-        api: 'openai-completions',
         baseURL: 'http://127.0.0.1:1234/token/v1',
         originalBaseURL: 'https://example.example/v1',
       }),

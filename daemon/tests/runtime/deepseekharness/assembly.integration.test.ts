@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { realpathSync } from 'node:fs'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -7,6 +9,7 @@ import {
   probeDeepSeekHarnessAssembly,
   resolveInstalledSystemPromptApi,
 } from '../../../scripts/deepseekharness-verify/assembly-probe'
+import { OFFICIAL_DEEPSEEK_MESSAGES_BASE } from '../../../src/runtime/deepseekharness/config'
 import { resolveDeepSeekHarnessProduct } from '../../../src/runtime/deepseekharness/version'
 import { resolveExternalProduct } from '../../../src/runtime/external-product'
 
@@ -89,6 +92,20 @@ function probe(
 }
 
 describe('DeepSeek Harness assembly', () => {
+  it.skipIf(!product)(
+    'pins the official DeepSeek Messages base to the bundled adapter default',
+    async () => {
+      const requireFromDsh = createRequire(realpathSync(product!.executable))
+      const entry = requireFromDsh.resolve('@deepseek-ai/dsh-llm-deepseek')
+      const source = await readFile(entry, 'utf8')
+      const match = source.match(/PUBLIC_BASE_URL = "([^"]+)"/u)
+      console.warn(
+        `[deepseekharness assembly] dsh-llm-deepseek PUBLIC_BASE_URL=${match?.[1] ?? 'unresolved'}`,
+      )
+      expect(match?.[1]).toBe(OFFICIAL_DEEPSEEK_MESSAGES_BASE)
+    },
+  )
+
   it.skipIf(!product)(
     'delivers the deployment rules and the native tool set when native mode is selected',
     async () => {

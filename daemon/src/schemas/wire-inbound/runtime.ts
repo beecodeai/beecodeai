@@ -7,6 +7,13 @@ import { RUNTIME_TYPES } from '../../runtime/manager'
 export const AgentModelOptionsParamsSchema = z
   .object({
     runtimeType: z.enum(RUNTIME_TYPES),
+    // 选中 Provider 后带上，用于计算该 Provider 的推荐协议；未选中时不传。
+    provider: z
+      .object({
+        anthropicUrl: z.string().nullable(),
+      })
+      .strict()
+      .optional(),
   })
   .strict()
 

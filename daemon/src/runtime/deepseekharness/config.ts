@@ -59,13 +59,52 @@ export interface DeepSeekHarnessLaunch {
   patchPath: string
 }
 
-export function isOfficialDeepSeekBaseURL(baseURL: string): boolean {
+/**
+ * Official DeepSeek's Anthropic Messages endpoint. Mirrors the bundled
+ * `dsh-llm-deepseek` adapter's public `PUBLIC_BASE_URL` (its config default).
+ * A daemon contract test pins the two values together.
+ */
+export const OFFICIAL_DEEPSEEK_MESSAGES_BASE = 'https://api.deepseek.com/anthropic'
+
+/** Normalize a base URL for equality: lowercased host, default ports dropped, trailing slashes removed. */
+function normalizeBaseUrl(baseURL: string): string | undefined {
   try {
-    const hostname = new URL(baseURL).hostname.toLowerCase()
-    return hostname === 'api.deepseek.com' || hostname.endsWith('.deepseek.com')
+    const url = new URL(baseURL)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined
+    const defaultPort =
+      (url.protocol === 'https:' && url.port === '443') ||
+      (url.protocol === 'http:' && url.port === '80')
+    const port = url.port === '' || defaultPort ? '' : `:${url.port}`
+    const pathname = url.pathname.replace(/\/+$/u, '')
+    return `${url.protocol}//${url.hostname.toLowerCase()}${port}${pathname}`
   } catch {
-    return false
+    return undefined
   }
+}
+
+/**
+ * Match the configured base URL against DeepSeek's official Messages endpoint.
+ * Used for the adapter route key (the selected protocol's base) and for the UI
+ * recommendation key (the provider's anthropic URL).
+ */
+export function isOfficialDeepSeekMessagesBaseURL(baseURL: string | null | undefined): boolean {
+  if (!baseURL) return false
+  return normalizeBaseUrl(baseURL) === OFFICIAL_DEEPSEEK_MESSAGES_BASE
+}
+
+/**
+ * The protocol the UI should recommend: the one that routes through the official
+ * adapter. Only official DeepSeek (its anthropic URL matches the default) on a
+ * runtime that speaks Anthropic Messages qualifies.
+ */
+export function resolveRecommendedModelApi(
+  supportedModelApis: readonly string[],
+  anthropicUrl: string | null | undefined,
+): 'anthropic.messages' | null {
+  return supportedModelApis.includes('anthropic.messages') &&
+    isOfficialDeepSeekMessagesBaseURL(anthropicUrl)
+    ? 'anthropic.messages'
+    : null
 }
 
 /**
@@ -132,16 +171,16 @@ export function resolveDeepSeekHarnessProvider(
 }
 
 /**
- * The LLM route id the app plugin must select. Official DeepSeek chat routes use
- * the bundled llm-deepseek provider id; everything else uses our pi-ai route.
+ * The LLM route id the app plugin must select. The bundled llm-deepseek adapter
+ * speaks Anthropic Messages, so only the selected protocol's own base URL can
+ * route there: the base is compared before the observation gateway rewrites it.
+ * Every other route goes to our pi-ai route.
  */
 export function resolveDeepSeekHarnessProviderId(provider: {
-  api: DeepSeekHarnessProviderConfig['api']
   baseURL: string
   originalBaseURL?: string
 }): string {
-  return provider.api === 'openai-completions' &&
-    isOfficialDeepSeekBaseURL(provider.originalBaseURL ?? provider.baseURL)
+  return isOfficialDeepSeekMessagesBaseURL(provider.originalBaseURL ?? provider.baseURL)
     ? 'deepseek-official'
     : 'beecodeai-runtime'
 }

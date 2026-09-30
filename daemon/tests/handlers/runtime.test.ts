@@ -62,6 +62,7 @@ describe('handleAgentModelOptions — CodeBuddy', () => {
 
     expect(result).toEqual({
       modelApis: ['openai.chat'],
+      recommendedModelApi: null,
       reasoningEfforts: [null],
       toolsModes: [],
       builtinModels: {
@@ -152,6 +153,7 @@ describe('handleAgentModelOptions — unsupported builtin models', () => {
 
     expect(result).toEqual({
       modelApis: ['anthropic.messages'],
+      recommendedModelApi: null,
       reasoningEfforts: [null, 'low', 'medium', 'high', 'xhigh', 'max'],
       toolsModes: [],
       builtinModels: {
@@ -171,6 +173,29 @@ describe('handleAgentModelOptions — model API order', () => {
     const result = await handleAgentModelOptions(makeCtx(), { runtimeType: 'deepseekharness' })
 
     expect(result.modelApis).toEqual(['openai.chat', 'anthropic.messages', 'openai.responses'])
+  })
+
+  it('recommends Anthropic Messages only for an official DeepSeek provider on a supporting runtime', async () => {
+    const official = await handleAgentModelOptions(makeCtx(), {
+      runtimeType: 'deepseekharness',
+      provider: { anthropicUrl: 'https://api.deepseek.com/anthropic' },
+    })
+    expect(official.recommendedModelApi).toBe('anthropic.messages')
+
+    const nonOfficial = await handleAgentModelOptions(makeCtx(), {
+      runtimeType: 'deepseekharness',
+      provider: { anthropicUrl: 'https://example.example/v1' },
+    })
+    expect(nonOfficial.recommendedModelApi).toBeNull()
+
+    const unsupportedRuntime = await handleAgentModelOptions(makeCtx(), {
+      runtimeType: 'codex',
+      provider: { anthropicUrl: 'https://api.deepseek.com/anthropic' },
+    })
+    expect(unsupportedRuntime.recommendedModelApi).toBeNull()
+
+    const noProvider = await handleAgentModelOptions(makeCtx(), { runtimeType: 'deepseekharness' })
+    expect(noProvider.recommendedModelApi).toBeNull()
   })
 
   it.each(['opencode', 'goose', 'mimocode', 'qwencode', 'kimicode', 'pi'])(
