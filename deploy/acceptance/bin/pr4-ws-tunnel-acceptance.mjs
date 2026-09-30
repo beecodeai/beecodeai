@@ -460,7 +460,7 @@ try {
     return 'daemon business outcome code=' + code + (code === 'ok' ? '' : ' (no authorized provider credential in this session)')
   })
 
-  // 11) 入口 #12b：task/cleanup via cleaner（关闭任务后等待 cleaner 经隧道调用 daemon task/cleanup）
+  // 11) 入口 #12b：任务根清理（关闭任务后等待 daemon 扫描按 TTL 回收）
   await step('entry-08+12b-task-cleanup', async () => {
     const task2 = await rpcOk('task/create', { repoId: repo.id, title: 'PR4 cleanup task' })
     await rpcOk('comment/create', { taskId: task2.id, content: '[@PR4 agent](mention://agent/' + agent.id + ')' })
