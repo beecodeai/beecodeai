@@ -73,6 +73,8 @@ export class TaskSweep {
   private readonly inFlight = new Map<number, Promise<SweepOutcome>>()
   private timer: ReturnType<typeof setTimeout> | null = null
   private roundAbort: AbortController | null = null
+  /** start() 幂等标记：与 timer 无关，避免轮次进行中重连再次排链。 */
+  private started = false
   private stopped = false
 
   constructor(deps: TaskSweepDependencies) {
@@ -95,9 +97,9 @@ export class TaskSweep {
   }
 
   start(): void {
-    if (this.stopped || this.timer) return
-    this.timer = setTimeout(() => void this.runRound(), this.firstDelayMs)
-    this.timer.unref?.()
+    if (this.stopped || this.started) return
+    this.started = true
+    this.scheduleNext(this.firstDelayMs)
   }
 
   /** 停机：停止重排，并给在途删除一个有界等待。 */
@@ -116,9 +118,10 @@ export class TaskSweep {
     ])
   }
 
-  private scheduleNext(): void {
-    if (this.stopped) return
-    this.timer = setTimeout(() => void this.runRound(), this.intervalMs)
+  private scheduleNext(delayMs = this.intervalMs): void {
+    // 同一时刻只允许一个已排定时器，保证全局只有一条扫描链。
+    if (this.stopped || this.timer) return
+    this.timer = setTimeout(() => void this.runRound(), delayMs)
     this.timer.unref?.()
   }
 

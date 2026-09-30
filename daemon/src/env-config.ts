@@ -192,12 +192,12 @@ export function getUploadTimeoutMs(): number {
 
 // ─── 会话参数 ──────────────────────────────────────────────────────
 
-/** idle 自动关闭超时（ms）；默认 1h，可为 0（禁用 idle TTL） */
 /** 任务根清理扫描间隔；内部/测试钩子，不是用户配置面。 */
 export function getTaskSweepIntervalMs(): number {
   return readInt('BEECODEAI_DAEMON_TASK_SWEEP_INTERVAL_MS', 5 * 60_000, 1)
 }
 
+/** idle 自动关闭超时（ms）；默认 1h，可为 0（禁用 idle TTL） */
 export function getIdleTimeoutMs(): number {
   return readInt('BEECODEAI_IDLE_TIMEOUT_MS', DEFAULT_IDLE_TIMEOUT_MS, 0)
 }

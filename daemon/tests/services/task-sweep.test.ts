@@ -50,6 +50,33 @@ describe('TaskSweep', () => {
     expect(requests).toBeGreaterThan(1)
   })
 
+  it('start() is idempotent while a round is running (no overlapping chains)', async () => {
+    let concurrentList = 0
+    let maxConcurrentList = 0
+    const sweep = new TaskSweep({
+      intervalMs: 20,
+      firstDelayMs: 0,
+      itemTimeoutMs: 5,
+      roundTimeoutMs: 400,
+      listTaskIds: async () => {
+        concurrentList += 1
+        maxConcurrentList = Math.max(maxConcurrentList, concurrentList)
+        await sleep(30)
+        concurrentList -= 1
+        return []
+      },
+      requestCandidates: async () => [],
+      cleanupTask: async () => undefined,
+      logger: () => undefined,
+    })
+    sweep.start()
+    await sleep(5) // 第一轮 listTaskIds 正在进行
+    sweep.start() // 重连时的重复 start()
+    await sleep(80)
+    await sweep.stop(5)
+    expect(maxConcurrentList).toBe(1)
+  })
+
   it('keeps running after a cleanup hangs and never double-deletes the same id', async () => {
     const cleaned: number[] = []
     let requests = 0
