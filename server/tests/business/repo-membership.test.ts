@@ -1,13 +1,52 @@
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { registerAgentRoutes } from '../../src/agent-routes.js'
+import { CommittedChangePublisher } from '../../src/committed-changes.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
-import { agents, computers, repoMembers, repos, users } from '../../src/db/schema.js'
+import {
+  agents,
+  authSessions,
+  computers,
+  repoMembers,
+  repos,
+  sessions,
+  taskEvents,
+  tasks,
+  users,
+} from '../../src/db/schema.js'
+import { GlobalEventPublisher } from '../../src/global-events.js'
+import { HumanAuthService } from '../../src/human-auth.js'
+import { registerHumanAuthRoutes } from '../../src/human-auth-routes.js'
+import { HumanSessionRevocations } from '../../src/human-session-revocations.js'
 import { registerRepoRoutes } from '../../src/repo-routes.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
+import { assertAllowedTaskAgentIds } from '../../src/task-collaboration.js'
+import { TaskEventPublisher } from '../../src/task-event-publisher.js'
 import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
 
 const handlers = new Map<string, RpcHandler>()
 registerRepoRoutes((method, handler) => handlers.set(method, handler))
+registerAgentRoutes((method, handler) => handlers.set(method, handler))
+registerHumanAuthRoutes((method, handler) => handlers.set(method, handler))
+
+const committedChanges = new CommittedChangePublisher(
+  new GlobalEventPublisher(),
+  new TaskEventPublisher(),
+)
+const coordinator = { enqueueTask: async () => undefined, enqueueSession: async () => undefined }
+const humanSessionRevocations = new HumanSessionRevocations()
+function testDeps(): HandlerCtx['deps'] {
+  return {
+    db: database,
+    committedChanges,
+    coordinator,
+    humanSessionRevocations,
+    humanAuth: new HumanAuthService(database.orm, {
+      publicUrl: 'http://test',
+      sessionRevocations: humanSessionRevocations,
+    }),
+  } as unknown as HandlerCtx['deps']
+}
 
 let target: TestDatabase
 let database: ServerDatabase
@@ -26,7 +65,7 @@ async function rpc(
   const handler = handlers.get(method)
   if (!handler) throw new Error(`Missing handler: ${method}`)
   const ctx: HandlerCtx = {
-    deps: { db: database } as unknown as HandlerCtx['deps'],
+    deps: testDeps(),
     requestId: 'repo-membership-test',
     humanPrincipal: { audience: 'human', userId: humanUserId, authSessionId: 1 },
   }
@@ -40,7 +79,7 @@ async function rpcAsAgent(
   const handler = handlers.get(method)
   if (!handler) throw new Error(`Missing handler: ${method}`)
   const ctx: HandlerCtx = {
-    deps: { db: database } as unknown as HandlerCtx['deps'],
+    deps: testDeps(),
     requestId: 'repo-membership-agent-test',
     agentPrincipal: { audience: 'computer', computerId, sessionId: 1, taskId: 1, agentId },
   }
@@ -402,5 +441,266 @@ describe('BASE-02 Repo owner 与成员', () => {
     expect(duplicate.code).toBe('ObjectAlreadyExists')
     const after = await database.orm.select({ id: repos.id }).from(repos)
     expect(after.length).toBe(before.length)
+  })
+})
+
+describe('AUTH-01 撤权/停用/降级', () => {
+  it('移除成员：清其在开放 Task 的引用、结束 Session，并清库 Agent 名单', async () => {
+    const repo = await createRepo('auth01-cascade')
+    const memberAgent = await insertAgentForUser('Cascade', userB)
+    await rpc('repo/addMember', { repoId: repo.id, userId: userB })
+    await rpc('repo/addAgent', { repoId: repo.id, agentId: memberAgent }, userB)
+    const [agentRow] = await database.orm
+      .select({ computerId: agents.computerId })
+      .from(agents)
+      .where(eq(agents.id, memberAgent))
+    const [task] = await database.orm
+      .insert(tasks)
+      .values({
+        repoId: repo.id as number,
+        title: 'Cascade',
+        status: 'open',
+        agentIds: [memberAgent],
+        executorAgentId: memberAgent,
+        reviewerAgentId: memberAgent,
+        ownerUserId: userB,
+        recurringAgentIds: [memberAgent],
+        isRecurring: true,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .returning({ id: tasks.id })
+    if (!task) throw new Error('task insert failed')
+    const [session] = await database.orm
+      .insert(sessions)
+      .values({
+        taskId: task.id,
+        agentId: memberAgent,
+        computerId: agentRow?.computerId ?? 0,
+        desiredState: 'active',
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .returning({ id: sessions.id })
+    if (!session) throw new Error('session insert failed')
+
+    expect((await rpc('repo/removeMember', { repoId: repo.id, userId: userB })).removed).toBe(true)
+
+    const [after] = await database.orm.select().from(tasks).where(eq(tasks.id, task.id))
+    expect(after?.agentIds).toEqual([])
+    expect(after?.pausedAgentIds).toEqual([])
+    expect(after?.executorAgentId).toBeNull()
+    expect(after?.reviewerAgentId).toBeNull()
+    expect(after?.recurringAgentIds).toEqual([])
+    expect(after?.isRecurring).toBe(false)
+    expect(after?.ownerUserId).toBeNull()
+    const [afterSession] = await database.orm
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, session.id))
+    expect(afterSession?.desiredState).toBe('ended')
+    expect(afterSession?.desiredReason).toBe('agent_paused')
+    const events = await database.orm
+      .select({ type: taskEvents.type })
+      .from(taskEvents)
+      .where(eq(taskEvents.taskId, task.id))
+    expect(events.some((event) => event.type === 'agents_updated')).toBe(true)
+    expect(await readAgentIds(repo.id as number)).toEqual([])
+    expect((await rpc('repo/removeMember', { repoId: repo.id, userId: userB })).removed).toBe(false)
+  })
+
+  it('负责人自退：不清其 Agent 在任务里的引用', async () => {
+    const repo = await createRepo('auth01-owner-self')
+    const ownerAgent = await insertAgentForUser('OwnerSelf2', userA)
+    await rpc('repo/addAgent', { repoId: repo.id, agentId: ownerAgent })
+    const [task] = await database.orm
+      .insert(tasks)
+      .values({
+        repoId: repo.id as number,
+        title: 'Keep',
+        status: 'open',
+        agentIds: [ownerAgent],
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .returning({ id: tasks.id })
+    if (!task) throw new Error('task insert failed')
+    await rpc('repo/removeMember', { repoId: repo.id, userId: userA })
+    const [after] = await database.orm.select().from(tasks).where(eq(tasks.id, task.id))
+    expect(after?.agentIds).toEqual([ownerAgent])
+  })
+
+  it('停用 owner 的 Agent 不能被新增到任务（超管也不放行，存量放行）', async () => {
+    const repo = await createRepo('auth01-guard')
+    const disabledAgent = await insertAgentForUser('DisabledAgent', disabledUser)
+    await rpc('repo/addMember', { repoId: repo.id, userId: disabledUser })
+    await database.orm
+      .update(repos)
+      .set({ agentIds: [disabledAgent] })
+      .where(eq(repos.id, repo.id as number))
+    const run = (memberIds: number[], actor: { userId: number; isSuperAdmin: boolean }) =>
+      database.orm.transaction((tx) =>
+        assertAllowedTaskAgentIds(tx, {
+          actor,
+          repoId: repo.id as number,
+          memberIds,
+          agentIds: [disabledAgent],
+        }),
+      )
+    await expect(run([], { userId: userA, isSuperAdmin: false })).rejects.toMatchObject({
+      code: 'AgentNotAvailable',
+    })
+    await expect(run([], { userId: userA, isSuperAdmin: true })).rejects.toMatchObject({
+      code: 'AgentNotAvailable',
+    })
+    await expect(
+      run([disabledAgent], { userId: userA, isSuperAdmin: true }),
+    ).resolves.toBeUndefined()
+  })
+
+  it('agent/list availableOnly 过滤停用 owner；默认列表保留并标 disabled', async () => {
+    const disabledAgent = await insertAgentForUser('ListDisabled', disabledUser)
+    const activeAgent = await insertAgentForUser('ListActive', userA)
+    const all = await rpc('agent/list', {}, userA)
+    const allItems = all.items as Array<Record<string, unknown>>
+    expect(allItems.find((item) => item.id === disabledAgent)).toMatchObject({
+      ownerStatus: 'disabled',
+    })
+    expect(allItems.find((item) => item.id === activeAgent)).toMatchObject({
+      ownerStatus: 'active',
+    })
+    const eligible = await rpc('agent/list', { availableOnly: true }, userA)
+    const eligibleIds = (eligible.items as Array<Record<string, unknown>>).map((item) => item.id)
+    expect(eligibleIds).not.toContain(disabledAgent)
+    expect(eligibleIds).toContain(activeAgent)
+  })
+})
+
+describe('AUTH-01 停用/降级级联', () => {
+  it('停用用户：清其所有库的开放 Task 引用并结束 Session，保留库成员/库 Agent 名单', async () => {
+    const repo = await createRepo('auth01-disable')
+    const disAgent = await insertAgentForUser('DisableCascade', disabledUser)
+    const [agentRow] = await database.orm
+      .select({ computerId: agents.computerId })
+      .from(agents)
+      .where(eq(agents.id, disAgent))
+    await rpc('repo/addMember', { repoId: repo.id, userId: disabledUser })
+    await database.orm
+      .update(repos)
+      .set({ agentIds: [disAgent] })
+      .where(eq(repos.id, repo.id as number))
+    const [task] = await database.orm
+      .insert(tasks)
+      .values({
+        repoId: repo.id as number,
+        title: 'DisableCascade',
+        status: 'open',
+        agentIds: [disAgent],
+        executorAgentId: disAgent,
+        ownerUserId: disabledUser,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .returning({ id: tasks.id })
+    if (!task) throw new Error('task insert failed')
+    const [session] = await database.orm
+      .insert(sessions)
+      .values({
+        taskId: task.id,
+        agentId: disAgent,
+        computerId: agentRow?.computerId ?? 0,
+        desiredState: 'active',
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .returning({ id: sessions.id })
+    if (!session) throw new Error('session insert failed')
+    await database.orm
+      .insert(authSessions)
+      .values({ userId: disabledUser, tokenHash: Buffer.from('session-token'), createdAt: 1 })
+    const revoked: number[][] = []
+    const unsubscribe = humanSessionRevocations.subscribe((ids) => revoked.push(ids))
+
+    const result = await rpc('user/disable', { id: disabledUser, disabled: true }, userA)
+    unsubscribe()
+
+    expect(result.status).toBe('disabled')
+    expect(await memberCount(repo.id as number)).toBe(1)
+    expect(await readAgentIds(repo.id as number)).toEqual([disAgent])
+    const [after] = await database.orm.select().from(tasks).where(eq(tasks.id, task.id))
+    expect(after?.agentIds).toEqual([])
+    expect(after?.executorAgentId).toBeNull()
+    expect(after?.ownerUserId).toBeNull()
+    const [afterSession] = await database.orm
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, session.id))
+    expect(afterSession?.desiredState).toBe('ended')
+    expect(revoked.length).toBe(1)
+  })
+
+  it('降级超管：只清“仅超管可见库”的开放 Task 引用，成员/负责库不动', async () => {
+    await database.orm.update(users).set({ isSuperAdmin: true }).where(eq(users.id, userA))
+    await database.orm.update(users).set({ isSuperAdmin: true }).where(eq(users.id, userB))
+    const lostRepo = await rpc(
+      'repo/create',
+      { name: 'auth01-downgrade-lost', repoType: 'git', gitUrl: 'git@example/lost.git' },
+      userB,
+    )
+    const [lostTask] = await database.orm
+      .insert(tasks)
+      .values({
+        repoId: lostRepo.id as number,
+        title: 'Lost',
+        status: 'open',
+        agentIds: [agentId],
+        ownerUserId: userA,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .returning({ id: tasks.id })
+    const keptRepo = await createRepo('auth01-downgrade-keep')
+    const [keptTask] = await database.orm
+      .insert(tasks)
+      .values({
+        repoId: keptRepo.id as number,
+        title: 'Keep',
+        status: 'open',
+        agentIds: [agentId],
+        ownerUserId: userA,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .returning({ id: tasks.id })
+    if (!lostTask || !keptTask) throw new Error('task insert failed')
+
+    await rpc('user/setSuperAdmin', { id: userA, isSuperAdmin: false }, userA)
+
+    const [lostAfter] = await database.orm.select().from(tasks).where(eq(tasks.id, lostTask.id))
+    expect(lostAfter?.agentIds).toEqual([])
+    const [keptAfter] = await database.orm.select().from(tasks).where(eq(tasks.id, keptTask.id))
+    expect(keptAfter?.agentIds).toEqual([agentId])
+    await database.orm.update(users).set({ isSuperAdmin: false }).where(eq(users.id, userB))
+  })
+})
+
+describe('AUTH-01 setSuperAdmin no-op', () => {
+  it('对非超管调用 setSuperAdmin(false) 不修改任务行', async () => {
+    const repo = await createRepo('auth01-superadmin-noop')
+    const [task] = await database.orm
+      .insert(tasks)
+      .values({
+        repoId: repo.id as number,
+        title: 'Noop',
+        status: 'open',
+        ownerUserId: userB,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .returning({ id: tasks.id })
+    if (!task) throw new Error('task insert failed')
+    await rpc('user/setSuperAdmin', { id: userB, isSuperAdmin: false }, userA)
+    const [after] = await database.orm.select().from(tasks).where(eq(tasks.id, task.id))
+    expect(after?.ownerUserId).toBe(userB)
   })
 })

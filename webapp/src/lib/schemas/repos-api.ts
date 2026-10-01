@@ -27,6 +27,8 @@ export interface RepoAgent {
   name: string | null
   computerId: number | null
   status: RepoAgentStatus
+  /** owner 账号状态（additive）：disabled = 展示“已停用”，不可再加入任务/库。 */
+  ownerStatus?: 'active' | 'disabled'
 }
 
 interface RepoBase {

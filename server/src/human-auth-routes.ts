@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { IdSchema, parse, type Register } from './business-shared.js'
+import { repos } from './db/schema.js'
 import {
   ActionCodeSchema,
   BootstrapCodeSchema,
@@ -8,7 +9,9 @@ import {
   PasswordSchema,
 } from './human-auth.js'
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './page-cursor.js'
+import { clearRepoVisibilityCache, manageableRepoIds } from './repo-visibility.js'
 import { type HandlerCtx, type HumanPrincipal, RpcError, type RpcHandler } from './rpc.js'
+import { revokeUserFromOpenTasks } from './user-revocation.js'
 
 const EmptySchema = z.object({}).strict()
 const PageSchema = {
@@ -120,7 +123,24 @@ const listUsers: RpcHandler = async (ctx, raw) => {
 
 const disableUser: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, disabled: z.boolean() }), raw)
-  return ctx.deps.humanAuth.disableUser(principal(ctx), p.id, p.disabled)
+  const me = principal(ctx)
+  const at = Date.now()
+  const result = await ctx.deps.committedChanges.transaction(
+    ctx.deps.db.orm,
+    async (tx, changes) => {
+      const applied = await ctx.deps.humanAuth.applyDisableUser(tx, me, p.id, p.disabled, at)
+      const revocation: { taskIds: number[]; sessionIds: number[] } = p.disabled
+        ? await revokeUserFromOpenTasks(tx, changes, { userId: p.id, at })
+        : { taskIds: [], sessionIds: [] }
+      return { user: applied.user, revokedSessionIds: applied.revokedSessionIds, ...revocation }
+    },
+  )
+  // 保持既有语义：disable 提交后广播撤销的 authSessions，关闭已建 WS。
+  ctx.deps.humanSessionRevocations.publish(result.revokedSessionIds)
+  clearRepoVisibilityCache(p.id)
+  for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
+  for (const sessionId of result.sessionIds) ctx.deps.coordinator.enqueueSession(sessionId)
+  return result.user
 }
 
 const createInvite: RpcHandler = async (ctx, raw) => {
@@ -171,7 +191,31 @@ const revokeSessions: RpcHandler = async (ctx, raw) => {
 
 const setSuperAdmin: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, isSuperAdmin: z.boolean() }), raw)
-  return ctx.deps.humanAuth.setSuperAdmin(p.id, p.isSuperAdmin)
+  const at = Date.now()
+  const result = await ctx.deps.committedChanges.transaction(
+    ctx.deps.db.orm,
+    async (tx, changes) => {
+      const applied = await ctx.deps.humanAuth.applySetSuperAdmin(tx, p.id, p.isSuperAdmin, at)
+      let revocation: { taskIds: number[]; sessionIds: number[] } = { taskIds: [], sessionIds: [] }
+      // 只在真实发生 true→false 降级时级联；重复/无变更调用是 no-op，不得写数据。
+      if (!p.isSuperAdmin && applied.changed) {
+        // 降级只清“仅超管可见库”（非 owner∪member）里的开放 Task 引用；成员库不动。
+        const accessible = await manageableRepoIds(tx, { userId: p.id, isSuperAdmin: false })
+        const all = await tx.select({ id: repos.id }).from(repos)
+        const revokedRepos = all.map((row) => Number(row.id)).filter((id) => !accessible.has(id))
+        revocation = await revokeUserFromOpenTasks(tx, changes, {
+          userId: p.id,
+          at,
+          repoIds: revokedRepos,
+        })
+      }
+      return { user: applied.user, ...revocation }
+    },
+  )
+  clearRepoVisibilityCache(p.id)
+  for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
+  for (const sessionId of result.sessionIds) ctx.deps.coordinator.enqueueSession(sessionId)
+  return result.user
 }
 
 export function registerHumanAuthRoutes(register: Register): void {

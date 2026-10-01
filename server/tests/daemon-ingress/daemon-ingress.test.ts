@@ -50,18 +50,28 @@ async function rpc(method: string, body: unknown) {
 }
 async function fixture() {
   await target.client.query(`
+    INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (1,'device-owner@test','Device Owner','active','x',false,1,1),(2,'repo-owner@test','Repo Owner','active','x',false,1,1);
     INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","deletedAt","createdAt","updatedAt") VALUES (1,1,'C','http://127.0.0.1:1','${computerToken}',NULL,1,1);
     INSERT INTO "modelProviders" ("id","ownerUserId","name","apiKey","anthropicUrl","models","order","createdAt","updatedAt") VALUES (1,1,'Provider 1','provider-canary','https://provider-1.test','[]'::jsonb,NULL,1,1),(2,1,'Provider 2','other-provider-canary','https://provider-2.test','[]'::jsonb,NULL,1,1);
     INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","createdAt","updatedAt") VALUES (1,'Cred','','','TOKEN=credential-canary',1,1,1),(2,'Referenced','','','TOKEN=referenced-canary',2,1,1),(3,'Unreferenced','','','TOKEN=unreferenced-canary',2,1,1);
     INSERT INTO "credentialRepos" ("credentialId","repoId","autoMaterialize","createdAt","updatedAt") VALUES (1,1,true,1,1),(2,2,true,1,1),(3,2,false,1,1);
     INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES (1,'key','file-canary','utf8',11,1,1);
     INSERT INTO "agents" ("id","computerId","memoryPoolId","name","description","providerId","runtimeType","builtinModel","modelApi","order","createdAt","updatedAt") VALUES (1,1,1,'Agent','Desc',1,'claude','','anthropic.messages',NULL,1,1);
-    INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","createdAt","updatedAt") VALUES (1,'Repo 1','local_path',1,NULL,NULL,'/canonical/path','Repo',NULL,false,NULL,'{"version":1,"entries":[]}',1,1),(2,'Repo 2','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,1,1);
+    INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","ownerUserId","createdAt","updatedAt") VALUES (1,'Repo 1','local_path',1,NULL,NULL,'/canonical/path','Repo',NULL,false,NULL,'{"version":1,"entries":[]}',2,1,1),(2,'Repo 2','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,2,1,1);
+    INSERT INTO "repoMembers" ("repoId","userId","role","createdAt","updatedAt") VALUES (1,1,'member',1,1);
     INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","pausedAgentIds","executorAgentId","reviewerAgentId","lastEventId","relatedIds","createdAt","updatedAt","closedAt","isRecurring","recurrenceRule","dtstart","lastTriggeredAt","recurringAgentIds","nextRunAt","workflowStage","privilegedMode","credentialIds","referencedRepoIds","autoFollowUpEnabled","autoFollowUpLastActivityAt") VALUES (1,1,'Task','Description','open','[1]'::jsonb,'[]'::jsonb,NULL,NULL,3,'[]'::jsonb,1,1,NULL,false,NULL,NULL,NULL,'[]'::jsonb,NULL,'discussing',false,'[]'::jsonb,'[2]'::jsonb,false,NULL),(2,1,'Other','','open','[]'::jsonb,'[]'::jsonb,NULL,NULL,2,'[]'::jsonb,1,1,NULL,false,NULL,NULL,NULL,'[]'::jsonb,NULL,'discussing',false,'[]'::jsonb,'[]'::jsonb,false,NULL);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","lastStatus","lastStatusAt","createdAt","updatedAt","desiredEndedAt") VALUES (1,1,1,1,'active',NULL,NULL,NULL,1,1,NULL);
     INSERT INTO "taskEvents" ("id","taskId","type","authorId","authorType","authorTaskId","createdAt","content") VALUES (1,1,'comment',NULL,'human',NULL,1,'one'),(2,2,'comment',NULL,'human',NULL,2,'SECRET OTHER'),(3,1,'comment',NULL,'human',NULL,3,'two');
   `)
 }
+const DATA_RPCS: Array<[string, Record<string, unknown>]> = [
+  ['daemon/session/binding/get', { sessionId: 1 }],
+  ['daemon/session/taskEventsCatchUp', { sessionId: 1, afterEventId: 0, limit: 10 }],
+  ['daemon/executionContext/get', { sessionId: 1 }],
+  ['daemon/credential/materialize', { sessionId: 1, credentialId: 1 }],
+  ['daemon/provider/materialize', { sessionId: 1, providerId: 1 }],
+]
+
 describe('daemon ingress', () => {
   it('returns a minimal Session binding after the historical Agent leaves current membership', async () => {
     await fixture()
@@ -372,6 +382,88 @@ describe('daemon ingress', () => {
     expect(response.headers.get('content-type')).toBe('application/octet-stream')
     expect(response.headers.get('content-length')).toBe('0')
     expect((await response.arrayBuffer()).byteLength).toBe(0)
+  })
+
+  it('denies the 5 daemon data RPCs when the Computer owner is disabled, keeping control channel', async () => {
+    await fixture()
+    await target.client.query(`UPDATE "users" SET "status"='disabled' WHERE "id"=1`)
+    for (const [method, body] of DATA_RPCS) {
+      const result = await rpc(method, body)
+      expect(result.response.status, method).toBe(401)
+      expect(result.body.code, method).toBe('AccountDisabled')
+    }
+    // Agent 元数据 CRUD 也必须 fail-closed（agent/get、默认 agent/list）。
+    // human-or-agent 走 agentAuth，需带 caller session；owner 停用应在 handler 的 actor 解析处被拒。
+    const agentRpc = async (method: string, body: unknown) => {
+      const res = await fetch(`${base}/api/${method}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Computer ${computerToken}`,
+          'x-beecodeai-caller-session-id': '1',
+        },
+        body: JSON.stringify(body),
+      })
+      return { response: res, body: (await res.json()) as Record<string, unknown> }
+    }
+    const agentGet = await agentRpc('agent/get', { id: 1 })
+    expect(agentGet.response.status).toBe(401)
+    expect(agentGet.body.code).toBe('AccountDisabled')
+    const agentList = await agentRpc('agent/list', {})
+    expect(agentList.response.status).toBe(401)
+    expect(agentList.body.code).toBe('AccountDisabled')
+    await target.client.query(`UPDATE "computers" SET "instanceId"='i-current' WHERE "id"=1`)
+    const heartbeat = await rpc('daemon/computer/heartbeat', {
+      computerId: 1,
+      instanceId: 'i-current',
+      reportSeq: 1,
+      sessions: [],
+    })
+    expect(heartbeat.response.status).toBe(200)
+    const cleanup = await rpc('daemon/task/cleanupCandidates', { taskIds: [1] })
+    expect(cleanup.response.status).toBe(200)
+    const hostSync = await rpc('daemon/hostSync', {})
+    expect(hostSync.response.status).not.toBe(401)
+  })
+
+  it('denies the 5 daemon data RPCs after the owner is removed from the repo, keeping control channel', async () => {
+    await fixture()
+    await target.client.query(`DELETE FROM "repoMembers" WHERE "repoId"=1 AND "userId"=1`)
+    for (const [method, body] of DATA_RPCS) {
+      const result = await rpc(method, body)
+      expect(result.response.status, method).toBe(403)
+      expect(result.body.code, method).toBe('PermissionDenied')
+    }
+    await target.client.query(`UPDATE "computers" SET "instanceId"='i-current' WHERE "id"=1`)
+    const heartbeat = await rpc('daemon/computer/heartbeat', {
+      computerId: 1,
+      instanceId: 'i-current',
+      reportSeq: 1,
+      sessions: [],
+    })
+    expect(heartbeat.response.status).toBe(200)
+  })
+
+  it('allows daemon data RPCs for a systemTest session with no owner/member', async () => {
+    await fixture()
+    await target.client.query(`
+      INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","ownerUserId","createdAt","updatedAt") VALUES (3,'System','systemTest',NULL,NULL,NULL,NULL,'Sys',NULL,false,NULL,NULL,NULL,1,1);
+      INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","pausedAgentIds","executorAgentId","reviewerAgentId","lastEventId","relatedIds","createdAt","updatedAt","closedAt","isRecurring","recurrenceRule","dtstart","lastTriggeredAt","recurringAgentIds","nextRunAt","workflowStage","privilegedMode","credentialIds","referencedRepoIds","autoFollowUpEnabled","autoFollowUpLastActivityAt") VALUES (3,3,'Self','','open','[1]'::jsonb,'[]'::jsonb,1,1,0,'[]'::jsonb,1,1,NULL,false,NULL,NULL,NULL,'[]'::jsonb,NULL,'developing',false,'[]'::jsonb,'[]'::jsonb,false,NULL);
+      INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","lastStatus","lastStatusAt","createdAt","updatedAt","desiredEndedAt") VALUES (2,3,1,1,'active',NULL,NULL,NULL,1,1,NULL);
+    `)
+    const binding = await rpc('daemon/session/binding/get', { sessionId: 2 })
+    expect(binding.response.status).toBe(200)
+    expect(binding.body).toEqual({ sessionId: 2, taskId: 3, agentId: 1, computerId: 1 })
+    const context = await rpc('daemon/executionContext/get', { sessionId: 2 })
+    expect(context.response.status).toBe(200)
+    const catchUp = await rpc('daemon/session/taskEventsCatchUp', {
+      sessionId: 2,
+      afterEventId: 0,
+      limit: 10,
+    })
+    expect(catchUp.response.status).toBe(200)
+    const provider = await rpc('daemon/provider/materialize', { sessionId: 2, providerId: 1 })
+    expect(provider.response.status).toBe(200)
   })
 })
 

@@ -41,9 +41,9 @@ export class AgentModule {
     this.#http = http
   }
 
-  list(): Promise<AgentResponse[]> {
+  list(params: { availableOnly?: boolean } = {}): Promise<AgentResponse[]> {
     return this.#http
-      .post('agent/list')
+      .post('agent/list', params)
       .then((response) => (response as { items: AgentResponse[] }).items)
   }
 

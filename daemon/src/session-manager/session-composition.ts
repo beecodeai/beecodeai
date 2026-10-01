@@ -43,9 +43,17 @@ import {
   ResourceMaterializationError,
   resourceFailureMessage,
 } from './resource-materialization'
-import { SessionServerClient } from './server-client'
+import { ServerRequestError, SessionServerClient } from './server-client'
 import { SessionManager } from './session-manager'
 import { createSessionPrepare } from './session-prepare'
+
+// 撤权/停用后 Server 对数据 RPC 回 401/403；事件消费对这类终态错误不再重试。
+function isTerminalAuthError(error: unknown): boolean {
+  return (
+    error instanceof ServerRequestError &&
+    (error.code === 'AccountDisabled' || error.code === 'PermissionDenied')
+  )
+}
 
 export interface SessionCompositionOptions {
   db: DrizzleDb
@@ -246,6 +254,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     download: (_taskId, attachmentRef, signal) =>
       configuredClient(options).downloadAttachment(attachmentRef, signal),
   })
+  let manager!: SessionManager
   const coordinator = new EventAdmissionCoordinator({
     persistedCursor: (sessionId) =>
       getOrCreateSessionCheckpoint(options.db, sessionId).lastConsumedEventId,
@@ -408,9 +417,12 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       const entry = options.registry.get(sessionId)
       if (entry) observeReplyReminderEvents(entry, events)
     },
-    onError: (sessionId) => console.error(`[event-catch-up] session ${sessionId} failed`),
+    isTerminalError: isTerminalAuthError,
+    onError: (sessionId, error) => {
+      console.error(`[event-catch-up] session ${sessionId} failed`)
+      if (isTerminalAuthError(error)) void manager.failRuntime(sessionId)
+    },
   })
-  let manager!: SessionManager
   manager = new SessionManager({
     prepare: createSessionPrepare({
       server,

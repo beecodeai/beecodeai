@@ -5,6 +5,11 @@ import { REPO_READ_SCOPE } from '../../src/repo-read-scope.js'
 // 读权限注册表与 SERVER_METHODS 一一对应：遗漏 = 编译期 satisfies 失败。
 // 这里再断言本轮（v6.1，仅 task/repo 两类）预期的非 none 集合，防止读方法被静默归类成 none。
 const EXPECTED_NON_NONE = new Set([
+  'daemon/credential/materialize',
+  'daemon/executionContext/get',
+  'daemon/provider/materialize',
+  'daemon/session/binding/get',
+  'daemon/session/taskEventsCatchUp',
   'session/abandon',
   'session/close',
   'session/contextUsage',
@@ -35,6 +40,31 @@ describe('repo read scope registry', () => {
       [...SERVER_METHODS].filter((method) => REPO_READ_SCOPE[method].kind !== 'none'),
     )
     expect(actual).toEqual(EXPECTED_NON_NONE)
+  })
+
+  it('marks the 5 daemon data methods as session scope with allowSystemTest', () => {
+    for (const method of [
+      'daemon/credential/materialize',
+      'daemon/executionContext/get',
+      'daemon/provider/materialize',
+      'daemon/session/binding/get',
+      'daemon/session/taskEventsCatchUp',
+    ])
+      expect(REPO_READ_SCOPE[method]).toEqual({
+        kind: 'session',
+        param: 'sessionId',
+        allowSystemTest: true,
+      })
+  })
+
+  it('keeps control-channel daemon methods as none', () => {
+    for (const method of [
+      'daemon/computer/enroll',
+      'daemon/computer/heartbeat',
+      'daemon/hostSync',
+      'daemon/task/cleanupCandidates',
+    ])
+      expect(REPO_READ_SCOPE[method]).toEqual({ kind: 'none' })
   })
 
   it('keeps by-id entries with an id parameter', () => {
