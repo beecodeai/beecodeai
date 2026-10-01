@@ -1,7 +1,7 @@
 /**
  * memory 子命令组 — 维护长期记忆
  *
- * beecodeai memory record --event <id> --source-text <text> (--scope user|repo | --reinforce <id> | --forget <id>) --content <text> --background <text> --rationale <text>
+ * beecodeai memory record --event <id> --source-text <text> (--scope user|repo | --reinforce <id> | --forget <id>) --content <text> --background <text> --exposition <text>
  * beecodeai memory review <entryId> --accept | --reject
  * beecodeai memory list [--user <userId> | --repo <repoId>] [--kind quote|reinforce|forgot|all] [--status <v>[,<v>...]|all] [--parent <entryId>] [--include-deleted]
  * beecodeai memory get <entryId>
@@ -102,7 +102,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .option('--forget <id>', '遗忘 / 撤回目标记忆 ID', parsePositiveId)
     .requiredOption('--content <text>', '一句话规则，≤40t')
     .requiredOption('--background <text>', '历史背景（不注入），≤100t')
-    .requiredOption('--rationale <text>', '理论内涵（注入），≤60t')
+    .requiredOption('--exposition <text>', '理论内涵（注入），≤60t')
     .action(
       withErrorHandling(
         async (opts: {
@@ -113,7 +113,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
           forget?: number
           content: string
           background: string
-          rationale: string
+          exposition: string
         }) => {
           const targets = [opts.scope, opts.reinforce, opts.forget].filter(
             (value) => value !== undefined,
@@ -125,7 +125,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
             sourceText: opts.sourceText,
             content: opts.content,
             background: opts.background,
-            rationale: opts.rationale,
+            exposition: opts.exposition,
           }
           if (opts.scope !== undefined) params.scope = opts.scope
           if (opts.reinforce !== undefined) params.reinforceId = opts.reinforce

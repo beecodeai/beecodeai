@@ -429,7 +429,7 @@ export const memoryEntries = pgTable(
     userId: integer('userId'),
     content: text('content').notNull(),
     background: text('background').notNull(),
-    rationale: text('rationale').notNull(),
+    exposition: text('exposition').notNull(),
     tokenCount: integer('tokenCount').notNull(),
     sourceEventId: integer('sourceEventId').notNull(),
     sourceTaskId: integer('sourceTaskId').notNull(),

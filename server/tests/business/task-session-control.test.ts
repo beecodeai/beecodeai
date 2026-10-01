@@ -23,16 +23,16 @@ let tokenS: string
 let userA: number
 let userB: number
 let userS: number
-const computerAToken = '1.' + 'A'.repeat(43)
-const computerBToken = '2.' + 'B'.repeat(43)
-const computerSToken = '3.' + 'C'.repeat(43)
+const computerAToken = `1.${'A'.repeat(43)}`
+const computerBToken = `2.${'B'.repeat(43)}`
+const computerSToken = `3.${'C'.repeat(43)}`
 
 async function userIdByLabel(label: string): Promise<number> {
   const row = await target.one<{ id: number }>(
     'SELECT "id" FROM "users" WHERE "email" LIKE $1 ORDER BY "id" DESC LIMIT 1',
-    [label + '-%'],
+    [`${label}-%`],
   )
-  if (!row) throw new Error('missing user ' + label)
+  if (!row) throw new Error(`missing user ${label}`)
   return Number(row.id)
 }
 
@@ -80,7 +80,7 @@ beforeEach(async () => {
   await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve))
   const address = api.address()
   if (!address || typeof address === 'string') throw new Error('missing api address')
-  base = 'http://127.0.0.1:' + address.port
+  base = `http://127.0.0.1:${address.port}`
 })
 
 afterEach(async () => {
@@ -91,7 +91,7 @@ afterEach(async () => {
 })
 
 async function rpc(token: string, method: string, params: unknown) {
-  const response = await fetch(base + '/api/' + method, {
+  const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...humanHeaders(token) },
     body: JSON.stringify(params),
@@ -100,11 +100,11 @@ async function rpc(token: string, method: string, params: unknown) {
 }
 
 async function agentRpc(computerToken: string, sessionId: number, method: string, params: unknown) {
-  const response = await fetch(base + '/api/' + method, {
+  const response = await fetch(`${base}/api/${method}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
-      authorization: 'Computer ' + computerToken,
+      authorization: `Computer ${computerToken}`,
       'x-beecodeai-caller-session-id': String(sessionId),
     },
     body: JSON.stringify(params),
@@ -112,7 +112,7 @@ async function agentRpc(computerToken: string, sessionId: number, method: string
   return { response, body: (await response.json()) as Record<string, unknown> }
 }
 
-const agentMention = (id: number, name: string) => '[@' + name + '](mention://agent/' + id + ')'
+const agentMention = (id: number, name: string) => `[@${name}](mention://agent/${id})`
 
 describe('S4 task & session control', () => {
   it('task access: non-member 403, member 200', async () => {

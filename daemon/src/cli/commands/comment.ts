@@ -180,7 +180,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
             )
           }
           if (opts.workflowAction && !isWorkflowAction(opts.workflowAction)) {
-            throw new Error('未知 Workflow 动作: ' + opts.workflowAction)
+            throw new Error(`未知 Workflow 动作: ${opts.workflowAction}`)
           }
           if (
             opts.workflowAction === 'enter-privileged' ||

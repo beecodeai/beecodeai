@@ -32,7 +32,7 @@ export interface MemoryEntry {
   scope: MemoryScope | null
   content: string
   background: string
-  rationale: string
+  exposition: string
   sourceEventId: number
   sourceTaskId: number
   sourceTaskTitle: string | null
@@ -51,7 +51,7 @@ export interface MemoryChild {
   status: MemoryStatus | null
   content: string
   background: string
-  rationale: string
+  exposition: string
   sourceTaskId: number
   sourceTaskTitle: string | null
   createdAt: number

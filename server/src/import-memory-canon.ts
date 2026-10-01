@@ -25,7 +25,7 @@ export interface CanonEntry {
   sourceTexts?: string[]
   content: string
   background: string
-  rationale: string
+  exposition: string
   quoteEventId?: number
   reinforceEventIds?: number[]
   similarity?: number
@@ -43,7 +43,7 @@ interface PlannedInsert {
   scope: 'user' | 'repo'
   content: string
   background: string
-  rationale: string
+  exposition: string
   sourceText: string
   tokenCount: number
   similarity: number | null
@@ -97,15 +97,15 @@ export async function planCanonImport(
     }
     const [event] = await orm.select().from(taskEvents).where(eq(taskEvents.id, eventId)).limit(1)
     if (!event) {
-      skipped.push({ seq, reason: 'event not found: ' + eventId })
+      skipped.push({ seq, reason: `event not found: ${eventId}` })
       continue
     }
     if (event.authorType !== 'human' || event.authorId === null || event.content === null) {
-      skipped.push({ seq, reason: 'event is not a human comment: ' + eventId })
+      skipped.push({ seq, reason: `event is not a human comment: ${eventId}` })
       continue
     }
     if (!event.content.includes(sourceText)) {
-      skipped.push({ seq, reason: 'sourceText not verbatim in event ' + eventId })
+      skipped.push({ seq, reason: `sourceText not verbatim in event ${eventId}` })
       continue
     }
     const [existing] = await orm
@@ -120,7 +120,7 @@ export async function planCanonImport(
       )
       .limit(1)
     if (existing) {
-      skipped.push({ seq, reason: 'already imported: ' + eventId })
+      skipped.push({ seq, reason: `already imported: ${eventId}` })
       continue
     }
     inserts.push({
@@ -131,9 +131,9 @@ export async function planCanonImport(
       scope: entry.scope,
       content: entry.content,
       background: entry.background,
-      rationale: entry.rationale,
+      exposition: entry.exposition,
       sourceText,
-      tokenCount: estimateTokens(entry.content + entry.rationale),
+      tokenCount: estimateTokens(entry.content + entry.exposition),
       similarity: entry.similarity ?? null,
       needsReview: entry.needsReview === true,
     })
@@ -162,7 +162,7 @@ export async function applyCanonImport(
           userId: insert.scope === 'user' ? options.userId : null,
           content: insert.content,
           background: insert.background,
-          rationale: insert.rationale,
+          exposition: insert.exposition,
           tokenCount: insert.tokenCount,
           sourceEventId: insert.eventId,
           sourceTaskId: insert.taskId,
@@ -184,8 +184,8 @@ export function formatCanonReport(
   options: { userId: number; repoId: number | null; apply: boolean },
 ): string {
   const lines: string[] = []
-  lines.push('import-memory-canon ' + (options.apply ? 'APPLY' : 'DRY-RUN'))
-  lines.push('user=' + options.userId + ' repo=' + (options.repoId ?? 'none'))
+  lines.push(`import-memory-canon ${options.apply ? 'APPLY' : 'DRY-RUN'}`)
+  lines.push(`user=${options.userId} repo=${options.repoId ?? 'none'}`)
   lines.push(
     'entries=' +
       plan.entries +
@@ -208,9 +208,9 @@ export function formatCanonReport(
         insert.content,
     )
   for (const item of plan.skipped.slice(0, 50))
-    lines.push('skip seq=' + item.seq + ' reason=' + item.reason)
+    lines.push(`skip seq=${item.seq} reason=${item.reason}`)
   for (const item of plan.needsReview)
-    lines.push('needs-review seq=' + item.seq + ' similarity=' + (item.similarity ?? 'n/a'))
+    lines.push(`needs-review seq=${item.seq} similarity=${item.similarity ?? 'n/a'}`)
   if (!options.apply) lines.push('(dry-run：未写入；加 --apply 执行)')
   return lines.join(NL)
 }

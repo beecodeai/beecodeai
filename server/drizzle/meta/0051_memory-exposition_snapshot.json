@@ -1,6 +1,4 @@
 {
-  "id": "cedae459-bbcf-4a37-9c7e-70cff9993baa",
-  "prevId": "50a46ec4-c645-4775-b7fb-452420361a0b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1444,8 +1442,8 @@
           "primaryKey": false,
           "notNull": true
         },
-        "rationale": {
-          "name": "rationale",
+        "exposition": {
+          "name": "exposition",
           "type": "text",
           "primaryKey": false,
           "notNull": true
@@ -3695,8 +3693,10 @@
   "policies": {},
   "views": {},
   "_meta": {
-    "columns": {},
     "schemas": {},
-    "tables": {}
-  }
+    "tables": {},
+    "columns": {}
+  },
+  "id": "ca04edea-eaa6-4d5e-96f4-517e47ecb5d9",
+  "prevId": "cedae459-bbcf-4a37-9c7e-70cff9993baa"
 }
