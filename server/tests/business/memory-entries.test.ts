@@ -130,7 +130,7 @@ async function createQuote(taskIndex = 0) {
     content: QUOTE_CONTENT,
     sourceText: COMMENT_1,
     background: '背景',
-    rationale: '理由',
+    exposition: '理由',
     scope: 'user',
   })
 }
@@ -160,7 +160,7 @@ describe('memoryEntries record/review', () => {
       content: '不要过度设计：从用户角度、业务场景和需求考虑，做最小有效 & <注意>',
       sourceText: COMMENT_1,
       background: '背景',
-      rationale: '理由',
+      exposition: '理由',
       scope: 'user',
     })
     await reviewMemoryEntry(orm(), {
@@ -183,7 +183,7 @@ describe('memoryEntries record/review', () => {
         content: 'x',
         sourceText: '不存在于评论里',
         background: 'b',
-        rationale: 'r',
+        exposition: 'r',
         scope: 'user',
       }),
     ).rejects.toMatchObject({ code: 'MEMORY_SOURCE_NOT_VERBATIM' })
@@ -195,7 +195,7 @@ describe('memoryEntries record/review', () => {
         content: '完全无关的另一句话',
         sourceText: COMMENT_1,
         background: 'b',
-        rationale: 'r',
+        exposition: 'r',
         scope: 'user',
       }),
     ).rejects.toMatchObject({ code: 'MEMORY_SIMILARITY_LOW' })
@@ -207,7 +207,7 @@ describe('memoryEntries record/review', () => {
         content: QUOTE_CONTENT,
         sourceText: COMMENT_1,
         background: 'b',
-        rationale: 'r',
+        exposition: 'r',
       }),
     ).rejects.toMatchObject({ code: 'InvalidParams' })
   })
@@ -230,7 +230,7 @@ describe('memoryEntries record/review', () => {
       content: REINFORCE_CONTENT,
       sourceText: COMMENT_1,
       background: '新情境',
-      rationale: '再次确认',
+      exposition: '再次确认',
       reinforceId: quote.id,
     })
     expect(reinforce).toMatchObject({ kind: 'reinforce', status: 'draft' })
@@ -255,7 +255,7 @@ describe('memoryEntries record/review', () => {
         content: FORGET_CONTENT,
         sourceText: COMMENT_2,
         background: 'b',
-        rationale: 'r',
+        exposition: 'r',
         reinforceId: quote.id,
       }),
     ).rejects.toMatchObject({ code: 'MEMORY_SELF_REINFORCE' })
@@ -275,7 +275,7 @@ describe('memoryEntries record/review', () => {
       content: REINFORCE_CONTENT,
       sourceText: COMMENT_1,
       background: '新情境',
-      rationale: '再次确认',
+      exposition: '再次确认',
       reinforceId: quote.id,
     })
     await reviewMemoryEntry(orm(), {
@@ -291,7 +291,7 @@ describe('memoryEntries record/review', () => {
       content: FORGET_CONTENT,
       sourceText: COMMENT_2,
       background: '撤回',
-      rationale: '不再成立',
+      exposition: '不再成立',
       forgetId: reinforce.id,
     })
     const accepted = await reviewMemoryEntry(orm(), {
@@ -325,7 +325,7 @@ describe('memoryEntries record/review', () => {
           content: REINFORCE_CONTENT,
           sourceText: COMMENT_1,
           background: '新情境',
-          rationale: '再次确认',
+          exposition: '再次确认',
           reinforceId: quote.id,
         }),
       )
@@ -366,7 +366,7 @@ describe('memoryEntries record/review', () => {
         content: FORGET_CONTENT,
         sourceText: COMMENT_2,
         background: 'b',
-        rationale: 'r',
+        exposition: 'r',
         reinforceId: quote.id,
       }),
     ).rejects.toMatchObject({ code: 'PermissionDenied' })
@@ -378,7 +378,7 @@ describe('memoryEntries record/review', () => {
         content: FORGET_CONTENT,
         sourceText: COMMENT_2,
         background: 'b',
-        rationale: 'r',
+        exposition: 'r',
         forgetId: quote.id,
       }),
     ).rejects.toMatchObject({ code: 'PermissionDenied' })
@@ -411,7 +411,7 @@ describe('memoryEntries list/get/delete', () => {
       content: REINFORCE_CONTENT,
       sourceText: COMMENT_1,
       background: 'b',
-      rationale: 'r',
+      exposition: 'r',
       reinforceId: quote.id,
     })
     const childrenDefault = await listMemoryEntries(orm(), {
@@ -443,7 +443,7 @@ describe('memoryEntries list/get/delete', () => {
       content: REINFORCE_CONTENT,
       sourceText: COMMENT_1,
       background: 'b',
-      rationale: 'r',
+      exposition: 'r',
       reinforceId: quote.id,
     })
     const detail = await getMemoryEntry(orm(), { id: reinforce.id })
@@ -472,7 +472,7 @@ describe('memoryEntries list/get/delete', () => {
       content: FORGET_CONTENT,
       sourceText: COMMENT_2,
       background: 'b',
-      rationale: 'r',
+      exposition: 'r',
       forgetId: quote.id,
     })
     await expect(

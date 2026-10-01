@@ -14,7 +14,7 @@ export const MEMORY_SCOPE_CAPACITY_TOKENS = 16_000
 export const MEMORY_MAX_REINFORCES = 5
 export const MEMORY_CONTENT_MAX_TOKENS = 40
 export const MEMORY_SOURCE_TEXT_MAX_TOKENS = 40
-export const MEMORY_RATIONALE_MAX_TOKENS = 60
+export const MEMORY_EXPOSITION_MAX_TOKENS = 60
 export const MEMORY_BACKGROUND_MAX_TOKENS = 100
 export const MEMORY_SIMILARITY_MIN = 0.67
 
@@ -53,7 +53,7 @@ export interface MemoryChildView {
   status: MemoryStatus | null
   content: string
   background: string
-  rationale: string
+  exposition: string
   sourceTaskId: number
   sourceTaskTitle: string | null
   createdAt: number
@@ -74,7 +74,7 @@ export interface MemoryEntryView {
   scope: MemoryScope | null
   content: string
   background: string
-  rationale: string
+  exposition: string
   sourceEventId: number
   sourceTaskId: number
   sourceTaskTitle: string | null
@@ -94,13 +94,13 @@ export interface MemoryGetResult {
 export interface EffectiveReinforce {
   id: number
   content: string
-  rationale: string
+  exposition: string
 }
 export interface EffectiveMemory {
   id: number
   status: MemoryStatus
   content: string
-  rationale: string
+  exposition: string
   reinforces: EffectiveReinforce[]
 }
 export interface EffectiveMemoryGroup {
@@ -162,8 +162,8 @@ function permissionDenied(message: string): never {
 function notFound(id: number): never {
   return objectNotFound('memory', id)
 }
-function tokenCountOf(content: string, rationale: string): number {
-  return estimateTokens(content + rationale)
+function tokenCountOf(content: string, exposition: string): number {
+  return estimateTokens(content + exposition)
 }
 
 async function loadTaskRow(db: MemoryDb, taskId: number) {
@@ -253,7 +253,7 @@ export interface RecordMemoryInput {
   content: string
   sourceText: string
   background: string
-  rationale: string
+  exposition: string
   scope?: MemoryScope
   reinforceId?: number
   forgetId?: number
@@ -270,7 +270,7 @@ export async function recordMemoryEntry(
   const { agentId, taskId } = assertAuthorCanWrite(input.author)
   fieldLimit('content', input.content, MEMORY_CONTENT_MAX_TOKENS)
   fieldLimit('sourceText', input.sourceText, MEMORY_SOURCE_TEXT_MAX_TOKENS)
-  fieldLimit('rationale', input.rationale, MEMORY_RATIONALE_MAX_TOKENS)
+  fieldLimit('exposition', input.exposition, MEMORY_EXPOSITION_MAX_TOKENS)
   fieldLimit('background', input.background, MEMORY_BACKGROUND_MAX_TOKENS)
   if (input.content.trim().length === 0 || input.sourceText.trim().length === 0)
     throw new RpcError('MEMORY_FIELD_LIMIT', 'content 与 sourceText 不能为空')
@@ -349,8 +349,8 @@ export async function recordMemoryEntry(
           userId: null,
           content: input.content,
           background: input.background,
-          rationale: input.rationale,
-          tokenCount: tokenCountOf(input.content, input.rationale),
+          exposition: input.exposition,
+          tokenCount: tokenCountOf(input.content, input.exposition),
           sourceEventId: input.eventId,
           sourceTaskId: taskId,
           sourceText: input.sourceText,
@@ -406,7 +406,7 @@ export async function recordMemoryEntry(
           userId: null,
           content: input.content,
           background: input.background,
-          rationale: input.rationale,
+          exposition: input.exposition,
           tokenCount: 0,
           sourceEventId: input.eventId,
           sourceTaskId: taskId,
@@ -449,8 +449,8 @@ export async function recordMemoryEntry(
         userId,
         content: input.content,
         background: input.background,
-        rationale: input.rationale,
-        tokenCount: tokenCountOf(input.content, input.rationale),
+        exposition: input.exposition,
+        tokenCount: tokenCountOf(input.content, input.exposition),
         sourceEventId: input.eventId,
         sourceTaskId: taskId,
         sourceText: input.sourceText,
@@ -727,7 +727,7 @@ function childFromRow(entry: MemoryRow, title: string | null): MemoryChildView {
     status: entry.status as MemoryStatus | null,
     content: entry.content,
     background: entry.background,
-    rationale: entry.rationale,
+    exposition: entry.exposition,
     sourceTaskId: Number(entry.sourceTaskId),
     sourceTaskTitle: title,
     createdAt: Number(entry.createdAt),
@@ -794,7 +794,7 @@ export async function getMemoryEntry(
     scope: entry.scope === null ? null : (entry.scope as MemoryScope),
     content: entry.content,
     background: entry.background,
-    rationale: entry.rationale,
+    exposition: entry.exposition,
     sourceEventId: Number(entry.sourceEventId),
     sourceTaskId: Number(entry.sourceTaskId),
     sourceTaskTitle: taskRow?.title ?? null,
@@ -918,7 +918,7 @@ export async function listEffectiveMemories(
       list.push({
         id: Number(reinforce.id),
         content: reinforce.content,
-        rationale: reinforce.rationale,
+        exposition: reinforce.exposition,
       })
       byParent.set(Number(reinforce.parentId), list)
     }
@@ -926,7 +926,7 @@ export async function listEffectiveMemories(
       id: Number(quote.id),
       status: quote.status as MemoryStatus,
       content: quote.content,
-      rationale: quote.rationale,
+      exposition: quote.exposition,
       reinforces: byParent.get(Number(quote.id)) ?? [],
     }))
     memories.sort(
@@ -945,11 +945,11 @@ export function renderEffectiveMemory(groups: readonly EffectiveMemoryGroup[]): 
     for (const memory of group.memories) {
       lines.push('  <memory id=' + DQ + memory.id + DQ + ' status=' + DQ + memory.status + DQ + '>')
       lines.push('    <content>' + memory.content + '</content>')
-      lines.push('    <rationale>' + memory.rationale + '</rationale>')
+      lines.push('    <exposition>' + memory.exposition + '</exposition>')
       for (const reinforce of memory.reinforces) {
         lines.push('    <reinforce id=' + DQ + reinforce.id + DQ + '>')
         lines.push('      <content>' + reinforce.content + '</content>')
-        lines.push('      <rationale>' + reinforce.rationale + '</rationale>')
+        lines.push('      <exposition>' + reinforce.exposition + '</exposition>')
         lines.push('    </reinforce>')
       }
       lines.push('  </memory>')

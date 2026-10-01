@@ -53,7 +53,7 @@ const canon: CanonFile = {
       sourceTexts: ['这句不在评论里'],
       content: '不存在的原话',
       background: 'b2',
-      rationale: 'r2',
+      exposition: 'r2',
       similarity: 0.8,
       needsReview: false,
     },
@@ -64,7 +64,7 @@ const canon: CanonFile = {
       sourceTexts: [SOURCE_B],
       content: '校验只放一处',
       background: 'b3',
-      rationale: 'r3',
+      exposition: 'r3',
       similarity: 0.639,
       needsReview: true,
     },
@@ -78,6 +78,9 @@ describe('import-memory-canon', () => {
     expect(plan.skipped.map((item) => item.seq)).toEqual([2])
     expect(plan.needsReview.map((item) => item.seq)).toEqual([3])
     expect(plan.inserts[0]?.tokenCount).toBeGreaterThan(0)
+    // 兼容旧种子的 rationale key 与新种子的 exposition key
+    expect(plan.inserts[0]?.exposition).toBe('r1')
+    expect(plan.inserts[1]?.exposition).toBe('r3')
   })
   it('applies as unverified quotes and is idempotent by source event', async () => {
     const plan = await planCanonImport(target.database.orm, canon, { userId: 1, repoId: 29 })

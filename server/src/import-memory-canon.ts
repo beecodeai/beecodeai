@@ -25,7 +25,9 @@ export interface CanonEntry {
   sourceTexts?: string[]
   content: string
   background: string
-  rationale: string
+  /** 理论内涵：新种子用 exposition，兼容旧种子的 rationale */
+  exposition?: string
+  rationale?: string
   quoteEventId?: number
   reinforceEventIds?: number[]
   similarity?: number
@@ -43,7 +45,7 @@ interface PlannedInsert {
   scope: 'user' | 'repo'
   content: string
   background: string
-  rationale: string
+  exposition: string
   sourceText: string
   tokenCount: number
   similarity: number | null
@@ -85,6 +87,11 @@ export async function planCanonImport(
     const sourceText = entry.sourceTexts?.[0]
     if (sourceText === undefined || sourceText.length === 0) {
       skipped.push({ seq, reason: 'missing source text' })
+      continue
+    }
+    const exposition = entry.exposition ?? entry.rationale
+    if (exposition === undefined || exposition.length === 0) {
+      skipped.push({ seq, reason: 'missing exposition' })
       continue
     }
     if (entry.scope !== 'user' && entry.scope !== 'repo') {
@@ -131,9 +138,9 @@ export async function planCanonImport(
       scope: entry.scope,
       content: entry.content,
       background: entry.background,
-      rationale: entry.rationale,
+      exposition,
       sourceText,
-      tokenCount: estimateTokens(entry.content + entry.rationale),
+      tokenCount: estimateTokens(entry.content + exposition),
       similarity: entry.similarity ?? null,
       needsReview: entry.needsReview === true,
     })
@@ -162,7 +169,7 @@ export async function applyCanonImport(
           userId: insert.scope === 'user' ? options.userId : null,
           content: insert.content,
           background: insert.background,
-          rationale: insert.rationale,
+          exposition: insert.exposition,
           tokenCount: insert.tokenCount,
           sourceEventId: insert.eventId,
           sourceTaskId: insert.taskId,

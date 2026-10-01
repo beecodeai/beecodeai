@@ -43,10 +43,11 @@
    - 换一个无关代码库仍然成立 → `user`（人类对 Agent 的通用规范、偏好、纠正）；
    - 只在本代码库成立的设计决策、不变量、约束 → `repo`。
    强化 / 遗忘不传 scope，等于目标记忆的 scope。
-4. **写一条记忆**：`beecodeai memory record --event <人类评论事件ID> --source-text "<该评论里的逐字原话>" (--scope user|repo | --reinforce <id> | --forget <id>) --content ... --background ... --rationale ...`
-   - `--content`（注入）：一句话规则。贴紧原话、只做小幅规范（去口语、改明显错别字和多余词），保留原话的精炼表达；能脱离本任务单独被引用和理解，像一句可反复使用的语录；一条只写一个规则，不扩写、不解释。≤40 token。
-   - `--background`（不注入）：如实记录当时现场——看到什么信号、做了什么、结果如何。是事实记录，不是主张；自包含；不写「以后遇到类似情况」；不重复时间。≤100 token。
-   - `--rationale`（注入）：阐述这条语录的道理——它体现什么原则、要维护什么、不这么做会有什么后果；不复述动作、不写空话。≤60 token。
+4. **写一条记忆**：`beecodeai memory record --event <人类评论事件ID> --source-text "<该评论里的逐字原话>"（--scope user|repo / --reinforce <id> / --forget <id>，三选一）--content ... --background ... --exposition ...`
+   - `--content`（注入）：语录——从人类原话提炼的一句话，完整、容易看懂；贴紧原话、只做小幅规范（去口语、改明显错别字和多余词、补成完整句），保留原话的精炼表达；一条只写一个规则，不扩写、不解释。≤40 token。
+   - `--background`（不注入）：把这条语录产生时的现场写成一段自包含的事实叙事：当时在做什么、碰到什么具体问题或分歧、谁怎么判断的、结果如何。读者没有前置知识也能读懂——出现任务编号、文件名或内部术语时，换成白话或就地解释；不写时间。≤100 token。
+   - `--exposition`（注入）：阐述这条语录的理论内涵——它强调什么原则、纠正或反对什么错误认识或做法、支撑什么更一般的判断。≤60 token。
+   三类记录（新建 / 强化 / 遗忘）都锚定**它自己**的那条人类评论；强化 / 遗忘子条的三个字段写它自己来源任务里的独立增量，不继承父条。
    程序会校验：来源是人类评论、`--source-text` 是评论里的逐字子串、content 与 source-text 的相似度 ≥0.67、字段限额、唯一约束。校验不通过就改，不要绕过。
 5. **审批**：三类草稿都由 reviewer 审批，`beecodeai memory review <id> --accept` 之后才生效，`--reject` 软删除；单 Agent 任务自审；只审本任务产生的草稿。若 accept 返回 `MEMORY_SCOPE_FULL` 或 `MEMORY_REINFORCE_LIMIT`，先 forget 低价值条目腾出空间，再 accept。
 6. **已有同一条规则**：

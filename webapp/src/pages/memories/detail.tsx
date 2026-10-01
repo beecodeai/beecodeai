@@ -42,11 +42,11 @@ function summarize(text: string, max = 24): string {
 function BodyCard({
   header,
   content,
-  rationale,
+  exposition,
 }: {
   header?: ReactNode
   content: string
-  rationale: string
+  exposition: string
 }) {
   return (
     <MemoryCard>
@@ -54,11 +54,11 @@ function BodyCard({
       <p className="whitespace-pre-wrap break-words text-[17px] font-medium leading-[27px] text-foreground">
         {content}
       </p>
-      {rationale.trim() && (
+      {exposition.trim() && (
         <div className="mt-3">
           <MemorySectionTitle>理论内涵</MemorySectionTitle>
           <p className="mt-1 whitespace-pre-wrap break-words text-[15px] leading-6 text-foreground">
-            {rationale}
+            {exposition}
           </p>
         </div>
       )}
@@ -278,7 +278,7 @@ export function MemoryDetailPage() {
                   </>
                 }
                 content={entry.content}
-                rationale={entry.rationale}
+                exposition={entry.exposition}
               />
               <BackgroundCard background={entry.background} />
               <SourceCard source={result.source} />
@@ -314,7 +314,7 @@ export function MemoryDetailPage() {
               <BodyCard
                 header={<MemoryStatusBadge status={entry.status} kind="reinforce" />}
                 content={entry.content}
-                rationale={entry.rationale}
+                exposition={entry.exposition}
               />
               <BackgroundCard background={entry.background} />
               <SourceCard source={result.source} />
@@ -349,7 +349,7 @@ export function MemoryDetailPage() {
               <BodyCard
                 header={<MemoryStatusBadge status={entry.status} kind="forgot" />}
                 content={entry.content}
-                rationale={entry.rationale}
+                exposition={entry.exposition}
               />
               <BackgroundCard background={entry.background} />
               <SourceCard source={result.source} />

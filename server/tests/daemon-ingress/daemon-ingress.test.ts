@@ -257,11 +257,11 @@ describe('daemon ingress', () => {
       repoId: number | null,
       parentId: number | null,
       content: string,
-      rationale: string,
+      exposition: string,
       at: number,
     ) => {
       const row = await target.one<{ id: number }>(
-        'INSERT INTO "memoryEntries" ("kind","parentId","status","scope","repoId","userId","content","background","rationale","tokenCount","sourceEventId","sourceTaskId","sourceText","sourceUserId","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$12,1,$7,1,$11,$11) RETURNING "id"',
+        'INSERT INTO "memoryEntries" ("kind","parentId","status","scope","repoId","userId","content","background","exposition","tokenCount","sourceEventId","sourceTaskId","sourceText","sourceUserId","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$12,1,$7,1,$11,$11) RETURNING "id"',
         [
           kind,
           parentId,
@@ -271,7 +271,7 @@ describe('daemon ingress', () => {
           userId,
           content,
           'bg',
-          rationale,
+          exposition,
           content.length,
           at,
           at,
