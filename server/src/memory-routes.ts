@@ -1,245 +1,105 @@
-import { eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, parse, type Register, sql } from './business-shared.js'
-import { repos, tasks } from './db/schema.js'
-import { RpcError } from './errors.js'
-import { type MemoryActor, resolveMemoryActor } from './memory-access.js'
+import { requireRepoReadActor } from './repo-visibility.js'
+import { resolveRequestAuthor } from './request-author-context.js'
 import type { RpcHandler } from './rpc.js'
 import {
-  type AgentMemoryActor,
-  type AgentMemoryMutationResult,
-  type AgentMemoryReinforceRecord,
-  type AgentMemoryState,
-  type AgentMemoryView,
-  addAgentMemories,
-  editAgentMemory,
-  forgetAgentMemories,
-  listAgentMemoryState,
-  type MemoryScope,
-  purgeAgentMemories,
-  reinforceAgentMemory,
-  restoreAgentMemories,
-} from './services/agent-memory.js'
+  deleteMemoryEntry,
+  getMemoryEntry,
+  listMemoryEntries,
+  type MemoryKind,
+  type MemoryStatus,
+  recordMemoryEntry,
+  reviewMemoryEntry,
+} from './services/memory-entries.js'
 
-const memoryId = z.number().int().positive()
-const memoryContent = z
-  .string()
-  .refine((value) => value.trim().length > 0, { message: 'Memory 内容不能为空' })
-const scopeSchema = z.enum(['agent', 'repo'])
-const actorShape = {
-  authorType: z.enum(['human', 'agent']),
-  authorId: IdSchema.nullable().optional(),
-  authorTaskId: IdSchema.nullable().optional(),
+const statusSchema = z.enum(['draft', 'unverified', 'verified', 'forgotten', 'active'])
+const kindSchema = z.enum(['quote', 'reinforce', 'forgot', 'all'])
+
+const memoryRecord: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z
+      .object({
+        eventId: IdSchema,
+        content: z.string(),
+        sourceText: z.string(),
+        background: z.string(),
+        rationale: z.string(),
+        scope: z.enum(['user', 'repo']).optional(),
+        reinforceId: IdSchema.optional(),
+        forgetId: IdSchema.optional(),
+      })
+      .strict(),
+    raw,
+  )
+  const author = await resolveRequestAuthor(ctx)
+  const actor = await requireRepoReadActor(ctx)
+  return recordMemoryEntry(sql(ctx), {
+    author,
+    actor,
+    eventId: p.eventId,
+    content: p.content,
+    sourceText: p.sourceText,
+    background: p.background,
+    rationale: p.rationale,
+    ...(p.scope === undefined ? {} : { scope: p.scope }),
+    ...(p.reinforceId === undefined ? {} : { reinforceId: p.reinforceId }),
+    ...(p.forgetId === undefined ? {} : { forgetId: p.forgetId }),
+  })
 }
-const ownerShape = { memoryPoolId: IdSchema.optional(), repoId: IdSchema.optional() }
-function actor(value: {
-  authorType: 'human' | 'agent'
-  authorId?: number | null | undefined
-  authorTaskId?: number | null | undefined
-}): AgentMemoryActor {
-  return {
-    author_type: value.authorType,
-    author_id: value.authorId ?? null,
-    author_task_id: value.authorTaskId ?? null,
-  }
+
+const memoryReview: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema, action: z.enum(['accept', 'reject']) }).strict(), raw)
+  const author = await resolveRequestAuthor(ctx)
+  const actor = await requireRepoReadActor(ctx)
+  return reviewMemoryEntry(sql(ctx), { author, actor, id: p.id, action: p.action })
 }
-function item(memory: AgentMemoryView, taskRepoNames: ReadonlyMap<number, string>) {
-  return {
-    id: memory.id,
-    scope: memory.scope,
-    memoryPoolId: memory.memory_pool_id,
-    repoId: memory.repo_id,
-    name: memory.name,
-    content: memory.content,
-    version: memory.version,
-    createdTaskId: memory.created_task_id,
-    createdTaskRepoName:
-      memory.created_task_id === null ? null : (taskRepoNames.get(memory.created_task_id) ?? null),
-    createdAgentId: memory.created_agent_id,
-    lastUsedTaskId: memory.last_used_task_id,
-    usedTaskCount: memory.used_task_count,
-    lastActivatedAt: memory.last_activated_at,
-    createdAt: memory.created_at,
-    updatedAt: memory.updated_at,
-    deletedAt: memory.deleted_at,
-    status: memory.status,
-    rank: memory.rank,
-    contentTokens: memory.content_tokens,
-    reinforceNotes: memory.reinforce_notes.map((note) => ({
-      taskId: note.task_id,
-      note: note.note,
-      agentId: note.agent_id,
-      createdAt: note.created_at,
-    })),
-  }
-}
-function state(value: AgentMemoryState, taskRepoNames: ReadonlyMap<number, string>) {
-  return {
-    effectiveContexts: Object.fromEntries(
-      Object.entries(value.effective_contexts).map(([scope, context]) => [
-        scope,
-        {
-          capacityTokens: context?.capacity_tokens,
-          usedTokens: context?.used_tokens,
-          totalTokens: context?.total_tokens,
-        },
-      ]),
-    ),
-    items: value.memories.map((memory) => item(memory, taskRepoNames)),
-  }
-}
-function receipt(value: AgentMemoryMutationResult) {
-  return { affectedMemoryIds: value.affected_memory_ids }
-}
-function reinforce(value: AgentMemoryReinforceRecord) {
-  return {
-    memoryId: value.memory_id,
-    taskId: value.task_id,
-    agentId: value.agent_id,
-    note: value.note,
-    createdAt: value.created_at,
-  }
-}
+
 const memoryList: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z
       .object({
-        ...actorShape,
-        ...ownerShape,
-        scopes: z.array(scopeSchema).min(1).optional(),
-        includeForgotten: z.boolean().optional(),
-      })
-      .strict(),
-    raw,
-  )
-  const access = await resolveMemoryActor(ctx)
-  const db = sql(ctx)
-  const value = await listAgentMemoryState(db, {
-    actor: actor(p),
-    access,
-    ...(p.scopes === undefined ? {} : { scopes: p.scopes as MemoryScope[] }),
-    ...(p.memoryPoolId === undefined ? {} : { memoryPoolId: p.memoryPoolId }),
-    ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
-    ...(p.includeForgotten === undefined ? {} : { includeForgotten: p.includeForgotten }),
-  })
-  const taskIds = [
-    ...new Set(
-      value.memories.flatMap((memory) =>
-        memory.created_task_id === null ? [] : [memory.created_task_id],
-      ),
-    ),
-  ]
-  const taskRows =
-    taskIds.length === 0
-      ? []
-      : await db
-          .select({ taskId: tasks.id, repoName: repos.name })
-          .from(tasks)
-          .innerJoin(repos, eq(repos.id, tasks.repoId))
-          .where(inArray(tasks.id, taskIds))
-  return state(value, new Map(taskRows.map((row) => [row.taskId, row.repoName])))
-}
-const memoryAdd: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-    z
-      .object({
-        ...actorShape,
-        ...ownerShape,
-        scope: scopeSchema,
-        name: z.string(),
-        contents: z.array(memoryContent).min(1),
-      })
-      .strict(),
-    raw,
-  )
-  const access = await resolveMemoryActor(ctx)
-  return receipt(
-    await addAgentMemories(sql(ctx), {
-      actor: actor(p),
-      access,
-      ...(p.memoryPoolId === undefined ? {} : { memoryPoolId: p.memoryPoolId }),
-      ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
-      scope: p.scope as MemoryScope,
-      name: p.name,
-      contents: p.contents,
-    }),
-  )
-}
-const memoryReinforce: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ ...actorShape, id: memoryId, note: z.string() }).strict(), raw)
-  const access = await resolveMemoryActor(ctx)
-  return reinforce(
-    await reinforceAgentMemory(sql(ctx), { actor: actor(p), access, id: p.id, note: p.note }),
-  )
-}
-const memoryEdit: RpcHandler = async (ctx, raw) => {
-  const p = parse(
-    z
-      .object({
-        ...actorShape,
-        id: memoryId,
-        ifVersion: z.number().int().positive().optional(),
-        name: z.string().optional(),
-        content: memoryContent.optional(),
-        scope: scopeSchema.optional(),
+        userId: IdSchema.optional(),
         repoId: IdSchema.optional(),
-        memoryPoolId: IdSchema.optional(),
+        kind: kindSchema.optional(),
+        status: z.union([z.array(statusSchema).min(1), z.literal('all')]).optional(),
+        parentId: IdSchema.optional(),
+        includeDeleted: z.boolean().optional(),
       })
-      .strict()
-      .refine(
-        (value) =>
-          value.name !== undefined ||
-          value.content !== undefined ||
-          value.scope !== undefined ||
-          value.repoId !== undefined ||
-          value.memoryPoolId !== undefined,
-        {
-          message: 'name、content、scope 与 owner 至少提供一个',
-        },
-      ),
+      .strict(),
     raw,
   )
-  if (p.ifVersion === undefined)
-    throw new RpcError(
-      'InvalidParams',
-      'memory edit 需要 ifVersion：先运行 beecodeai memory list 取 version',
-    )
-  const access = await resolveMemoryActor(ctx)
-  return receipt(
-    await editAgentMemory(sql(ctx), {
-      actor: actor(p),
-      access,
-      id: p.id,
-      ifVersion: p.ifVersion,
-      ...(p.name === undefined ? {} : { name: p.name }),
-      ...(p.content === undefined ? {} : { content: p.content }),
-      ...(p.scope === undefined ? {} : { scope: p.scope as MemoryScope }),
-      ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
-      ...(p.memoryPoolId === undefined ? {} : { memoryPoolId: p.memoryPoolId }),
-    }),
-  )
+  const author = await resolveRequestAuthor(ctx)
+  await requireRepoReadActor(ctx)
+  const items = await listMemoryEntries(sql(ctx), {
+    author,
+    ...(p.userId === undefined ? {} : { userId: p.userId }),
+    ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
+    ...(p.kind === undefined ? {} : { kind: p.kind as MemoryKind | 'all' }),
+    ...(p.status === undefined ? {} : { status: p.status as MemoryStatus[] | 'all' }),
+    ...(p.parentId === undefined ? {} : { parentId: p.parentId }),
+    ...(p.includeDeleted === undefined ? {} : { includeDeleted: p.includeDeleted }),
+  })
+  return { items }
 }
-function batchHandler(
-  operation: (
-    db: ReturnType<typeof sql>,
-    input: { actor: AgentMemoryActor; access: MemoryActor; ids: number[] },
-  ) => Promise<AgentMemoryMutationResult>,
-): RpcHandler {
-  return async (ctx, raw) => {
-    const p = parse(z.object({ ...actorShape, ids: z.array(memoryId).min(1) }).strict(), raw)
-    const access = await resolveMemoryActor(ctx)
-    return receipt(await operation(sql(ctx), { actor: actor(p), access, ids: p.ids }))
-  }
+
+const memoryGet: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema }).strict(), raw)
+  await requireRepoReadActor(ctx)
+  return getMemoryEntry(sql(ctx), { id: p.id })
 }
+
+const memoryDelete: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema }).strict(), raw)
+  const author = await resolveRequestAuthor(ctx)
+  const actor = await requireRepoReadActor(ctx)
+  return deleteMemoryEntry(sql(ctx), { author, actor, id: p.id })
+}
+
 export function registerMemoryRoutes(register: Register) {
-  for (const [method, handler] of Object.entries({
-    'memory/list': memoryList,
-    'memory/add': memoryAdd,
-    'memory/edit': memoryEdit,
-    'memory/reinforce': memoryReinforce,
-    'memory/forget': batchHandler(forgetAgentMemories),
-    'memory/restore': batchHandler(restoreAgentMemories),
-    'memory/purge': batchHandler(purgeAgentMemories),
-  }))
-    register(method, handler)
+  register('memory/record', memoryRecord)
+  register('memory/review', memoryReview)
+  register('memory/list', memoryList)
+  register('memory/get', memoryGet)
+  register('memory/delete', memoryDelete)
 }

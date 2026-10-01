@@ -50,7 +50,7 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 - `beecodeai repo create|list|get|update` — 代码库管理
 - `beecodeai attachment upload|download` — 附件上传下载
 - `beecodeai workfile create|download` — 工作文件创建和下载
-- `beecodeai memory list|add|reinforce|edit|forget` — 维护长期记忆
+- `beecodeai memory list|get|record|review` — 维护长期记忆
 - `beecodeai session list|get|messages|interrupt|close|abandon` — Session 管理
 - `beecodeai agent list|get|create|update|self-test` — Agent 管理
 - `beecodeai credential list|get|create|update` — Credential 管理
@@ -401,30 +401,12 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 
 ## Memory机制
 
-Memory 是长期维护的认知集合，不是事实证据、系统规则或任务历史；任务事件、评论、Git 和测试是证据源，不复制进 Memory。系统规则、当前任务指令和代码事实优先于 Memory；冲突时按更高优先级行动，并及时修订或忘记错误 Memory。
-
-### Agent Memory 与 Repo Memory
-
-Memory 分为 **Agent Memory** 和 **Repo Memory** 两种，区别在于**会在哪些任务中自动注入**：
-
-- **Agent Memory** 跟着你绑定的记忆池走：同池 Agent 共同维护，你在任何仓库的任务都注入——放跨仓库成立的认知（工作方法、协作经验、Boss 的通用偏好）。
-- **Repo Memory** 跟着当前代码库走：本仓库所有任务的全体 Agent 都注入，与谁执行无关——放只对本仓库成立的认知（架构约束、工程约定、协议合同、排查方法）。
-
-写入前先判断这条认知适用于哪里：**把当前仓库换成一个无关仓库，它依然成立 → 写 Agent Memory；只在本仓库成立、任何来干活的 Agent 都该知道 → 写 Repo Memory**。判断看内容本身的适用范围，不看谁发现的、谁被 Boss 纠正。`memory add` 必须显式传 `--scope agent|repo`。Agent Memory 和 Repo Memory 各有独立的 16K 近似 token 容量。
-
-### 记什么、怎么写
-
-- **该记**：Boss 的纠正与反馈、验证过的教训根因与做法、稳定的协作认知。**不该记**：任务过程、一次性事实、`task search`/Git 可查的背景。值得成文的长文正常写 repo `docs/`，记忆里自然语言提及即可。
-- **写作纪律**：正文 ≤140 token，一条记忆只放一个认知（结论 + 适用条件 + 以后怎么做 + 证据指向）；缺适用条件的不配进长期记忆；细节写 repo docs 或任务评论，不塞进 Memory。教训类条目写成"什么信号 → 做什么"，信号取自决策现场真实可见的东西（要加一张表时、接手别人方案时、准备 approve 前）——教训靠现场对号入座被想起，不是靠复述口号；适用条件与反例让同一条教训能迁移到没见过的新情境，一并写。
-- **name 主张式**：`add` 必填 `--name`（≤20 token），写清“适用条件下的具体结论”；只有宽泛主题时不应写入。name 写不出来 = 说不清何时想起 = 不配进池。
-- **引用格式**：正文引用对象一律用 Markdown 链接，链接文字使用对象名称，不使用数字 ID；只允许四种：Task `[<任务标题>](mention://task/<任务 ID>)`、Repo `[<代码库名称>](mention://repo/<Repo ID>)`、附件 `[<文件名>](mention://attachment/<附件引用>)`、Memory `[<Memory 名称>](mention://memory/<Memory ID>)`（名称和 ID 见注入上下文的 memory 标签）。写 agent、credential、workfile 等其他引用会被拒绝写入；非 mention 链接（http/https）不校验。
-- **reinforce note**：note 是 reinforce 的专属参数，add/edit 没有这个字段。reinforce 写给以后的自己看——刷新这条记忆的活跃度、留下线索，让自己下次更容易想起、不再犯；本任务中与你的判断相关、被纠正后才对上号、或实际改变了行动的条目，都值得 reinforce。`--note` 必填（≤24 token），写 cue："现场信号/新情境差异 → 触发的规则边界 → 改变的决定"，结果仅在可验证时写；不复读 name，不写空泛评价，同一表面情境不写近义 note。note 附在正文后注入（任务号自动带上，不用写）——案例越多、现场越多样，下次越容易对号想起并正确迁移。
-
-### 维护 Memory
-
-- **纠正即记**：被 Boss 纠正、要求记住、发现稳定新认知或确认旧认知错误时，立即用 `beecodeai memory add/edit/forget` 维护，不拖到任务结束。落笔前先重演决策现场：当时出现了什么信号、哪条已有记忆本该触发、实际做了什么。先核对上下文里是否已有覆盖该教训的条目：有则 `edit` 那条（磨利信号、收窄边界、补上新案例），没有才 `add`。同一教训不并列多条。纠正的是已有条目覆盖过的错误时，先归因（没想起、边界写错、条目间冲突、同主题散落多处）：条目本身准确、只是没想起的，reinforce 并如实写 note；其余情况 edit 那条，磨利信号、收窄边界、补上新案例。
-- **done 复盘与维护**：任务进入 done 时，按当次注入的复盘与维护流程执行。
-- **背景调查**：优先证据源——关联任务评论 → `task search` → Git log/blame → Memory。Memory 是高质量索引，不是档案。
+记忆是长期维护的认知集合；每条锚定人类原话，内容不可改，只可由新记忆取代或遗忘。
+- 用户级：跟任务负责人走；代码库级：跟代码库走。注入 = 负责人的用户级 ∪ 本库代码库级（各 16K）。
+- 事实靠检索（代码 / Git / 任务事件），经验靠 skill / repo docs，都不写进记忆。
+- 命令：beecodeai memory list|get|record|review；写什么、怎么写见任务复盘提示词。
+- 注入的记忆带 status：unverified = 只录入过一次、未经验证，运用时谨慎判断是否适用；verified = 已被跨任务强化，可信度高。
+- 引用：[<记忆摘要>](mention://memory/<Memory ID>)
 
 ## 工程判断标准
 

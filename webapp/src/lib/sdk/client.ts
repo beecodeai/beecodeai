@@ -20,7 +20,6 @@ import { ComputerModule } from './modules/computer.js'
 import { CredentialModule } from './modules/credential.js'
 import { FileModule } from './modules/file.js'
 import { MemoryModule } from './modules/memory.js'
-import { MemoryPoolModule } from './modules/memory-pool.js'
 import { ModelPerformanceModule } from './modules/model-performance.js'
 import { ModelProviderModule } from './modules/provider.js'
 import { PullRequestModule } from './modules/pull-request.js'
@@ -92,7 +91,6 @@ export class SdkClient {
   readonly pullRequest: PullRequestModule
   readonly usage: UsageModule
   readonly memory: MemoryModule
-  readonly memoryPool: MemoryPoolModule
   readonly workfile: WorkfileModule
   readonly search: SearchModule
 
@@ -139,7 +137,6 @@ export class SdkClient {
     this.pullRequest = new PullRequestModule(http)
     this.usage = new UsageModule(http)
     this.memory = new MemoryModule(http)
-    this.memoryPool = new MemoryPoolModule(http)
     this.workfile = new WorkfileModule(http)
     this.search = new SearchModule(http)
   }

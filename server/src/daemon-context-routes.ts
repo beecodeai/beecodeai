@@ -27,10 +27,7 @@ import {
 } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import {
-  listAgentMemoryStateForSession,
-  renderEffectiveAgentMemory,
-} from './services/agent-memory.js'
+import { renderSessionMemory } from './services/memory-entries.js'
 import { taskEventRow } from './task-events.js'
 
 function collectAgentIdsFromChanges(value: unknown, into: Set<number>): void {
@@ -153,17 +150,14 @@ const context: RpcHandler = async (ctx, raw) => {
     if (!repo) throw new RpcError('InternalError', 'Referenced repo is missing')
     return repoRow(repo, [])
   })
-  const state = await listAgentMemoryStateForSession(db, {
-    actor: {
-      author_type: 'agent',
-      author_id: Number(authority.agent.id),
-      author_task_id: Number(authority.task.id),
-    },
-    scopes: ['agent', 'repo'],
+  const ownerUserId =
+    authority.task.ownerUserId === null || authority.task.ownerUserId === undefined
+      ? null
+      : Number(authority.task.ownerUserId)
+  const agentMemory = await renderSessionMemory(db, {
+    userId: ownerUserId,
+    repoId: Number(authority.repo.id),
   })
-  const memories = state.memories
-    .filter((memory) => memory.status === 'active')
-    .sort((left, right) => left.id - right.id)
   return {
     session: {
       id: Number(authority.session.id),
@@ -193,17 +187,8 @@ const context: RpcHandler = async (ctx, raw) => {
     task: taskRow(authority.task),
     repo: repoRow(authority.repo, credentialIdsByRepo.get(Number(authority.repo.id)) ?? []),
     referencedRepos,
-    agentMemory: renderEffectiveAgentMemory(memories),
-    memories: memories.map((memory) => ({
-      id: memory.id,
-      memoryPoolId: memory.memory_pool_id,
-      repoId: memory.repo_id,
-      scope: memory.scope,
-      name: memory.name,
-      content: memory.content,
-      createdAt: memory.created_at,
-      updatedAt: memory.updated_at,
-    })),
+    agentMemory,
+    memories: [],
   }
 }
 

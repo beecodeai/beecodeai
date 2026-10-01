@@ -27,7 +27,6 @@ export const sessionBindingSchema = z
 const agentSchema = z.object({
   id,
   computerId: id,
-  memoryPoolId: nullableId,
   name: z.string().max(10_000),
   description: z.string().max(100_000),
   providerId: nullableId,
@@ -88,16 +87,6 @@ const repoSchema = z.object({
   createdAt: timestamp,
   updatedAt: timestamp,
 })
-const memorySchema = z.object({
-  id: z.number().int().positive(),
-  scope: z.enum(['agent', 'repo']),
-  memoryPoolId: nullableId,
-  repoId: nullableId,
-  name: z.string().max(1_000_000).nullable(),
-  content: z.string().max(1_000_000),
-  createdAt: timestamp,
-  updatedAt: timestamp,
-})
 export const executionContextSchema = z.object({
   session: sessionSchema,
   agent: agentSchema,
@@ -105,7 +94,6 @@ export const executionContextSchema = z.object({
   repo: repoSchema,
   referencedRepos: z.array(repoSchema),
   agentMemory: z.string().max(2_000_000),
-  memories: z.array(memorySchema),
 })
 
 const safeFileName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/)

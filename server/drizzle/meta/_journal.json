@@ -351,6 +351,13 @@
       "when": 1790741461280,
       "tag": "0049_drop-task-cleaned-at",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1790852404881,
+      "tag": "0050_memory-entries",
+      "breakpoints": true
     }
   ]
 }

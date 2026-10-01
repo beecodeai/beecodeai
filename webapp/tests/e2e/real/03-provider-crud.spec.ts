@@ -458,7 +458,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   const descriptionInput = page.getByPlaceholder('可选，Agent 的描述信息')
   const saveButton = page.getByRole('button', { name: '保存', exact: true })
   let brokenAgentUpdate: APIResponse | undefined
-  // Page load fetches Computer / MemoryPool, which re-triggers agent/list and re-syncs the
+  // Page load fetches Computer, which re-triggers agent/list and re-syncs the
   // form state. Retry the edit until agent/update is actually dispatched so a background
   // refresh landing mid-edit cannot leave Save disabled forever.
   await expect(async () => {

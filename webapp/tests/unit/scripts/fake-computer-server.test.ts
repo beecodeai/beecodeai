@@ -61,11 +61,16 @@ describe('production acceptance fake Server', () => {
     expect(await post('collection/list')).toEqual({
       items: [expect.objectContaining({ id: 101, name: 'BPR 5 验收清单' })],
     })
-    expect(await post('memory/list', { agentId: 801, scopes: ['agent'] })).toEqual(
-      expect.objectContaining({
-        items: [expect.objectContaining({ agentId: 801, content: '中心 Memory 验收数据' })],
-      }),
-    )
+    expect(await post('memory/list', { userId: 801, kind: 'quote', status: 'all' })).toEqual({
+      items: [
+        expect.objectContaining({
+          id: 1,
+          kind: 'quote',
+          status: 'verified',
+          content: '中心 Memory 验收数据',
+        }),
+      ],
+    })
     const wrongUsage = await fetch(`${base}/api/usage/generate`, {
       method: 'POST',
       headers: {

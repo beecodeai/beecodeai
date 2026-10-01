@@ -17,7 +17,6 @@ vi.mock('@/app/app-controller', async (importOriginal) => {
 const overview: AgentOverview = {
   id: 1,
   computerId: 11,
-  memoryPoolId: null,
   name: 'QA Agent',
   providerId: null,
   builtinModel: '',

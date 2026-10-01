@@ -76,6 +76,21 @@ export const ErrorCode = {
   ActionExpired: 'ActionExpired',
   CannotDisableSelf: 'CannotDisableSelf',
   LastSuperAdmin: 'LastSuperAdmin',
+  MemoryEventNotHuman: 'MEMORY_EVENT_NOT_HUMAN',
+  MemorySourceNotVerbatim: 'MEMORY_SOURCE_NOT_VERBATIM',
+  MemorySimilarityLow: 'MEMORY_SIMILARITY_LOW',
+  MemoryFieldLimit: 'MEMORY_FIELD_LIMIT',
+  MemoryEventDuplicate: 'MEMORY_EVENT_DUPLICATE',
+  MemoryTargetInvalid: 'MEMORY_TARGET_INVALID',
+  MemorySelfReinforce: 'MEMORY_SELF_REINFORCE',
+  MemoryReinforceDuplicate: 'MEMORY_REINFORCE_DUPLICATE',
+  MemoryForgetDuplicate: 'MEMORY_FORGET_DUPLICATE',
+  MemoryNotDraft: 'MEMORY_NOT_DRAFT',
+  MemoryNotYourTask: 'MEMORY_NOT_YOUR_TASK',
+  MemoryScopeFull: 'MEMORY_SCOPE_FULL',
+  MemoryReinforceLimit: 'MEMORY_REINFORCE_LIMIT',
+  MemoryTargetGone: 'MEMORY_TARGET_GONE',
+  MemoryNotDeletable: 'MEMORY_NOT_DELETABLE',
 } as const
 type ServerErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
 export type ErrorCodeValue = ServerErrorCodeValue | (string & {})
@@ -168,6 +183,21 @@ export function errorCodeToHttpStatus(code: string): number {
     ActionExpired: 410,
     CannotDisableSelf: 409,
     LastSuperAdmin: 409,
+    MEMORY_EVENT_NOT_HUMAN: 400,
+    MEMORY_SOURCE_NOT_VERBATIM: 400,
+    MEMORY_SIMILARITY_LOW: 400,
+    MEMORY_FIELD_LIMIT: 400,
+    MEMORY_EVENT_DUPLICATE: 409,
+    MEMORY_TARGET_INVALID: 400,
+    MEMORY_SELF_REINFORCE: 400,
+    MEMORY_REINFORCE_DUPLICATE: 409,
+    MEMORY_FORGET_DUPLICATE: 409,
+    MEMORY_NOT_DRAFT: 409,
+    MEMORY_NOT_YOUR_TASK: 403,
+    MEMORY_SCOPE_FULL: 409,
+    MEMORY_REINFORCE_LIMIT: 409,
+    MEMORY_TARGET_GONE: 409,
+    MEMORY_NOT_DELETABLE: 400,
   }
   return status[code as ServerErrorCodeValue] ?? 500
 }

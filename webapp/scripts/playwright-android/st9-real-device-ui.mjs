@@ -315,45 +315,8 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
     modelApi: 'anthropic.messages',
   })
   const agentId = agent.id
-  const memoryPoolId = agent.memoryPoolId
-  // 单条正文上限 140 token、池容量 16,000：用 112 条 139-token 记忆逼近容量，
-  // 产生恰好 1 条 overflow，保留 active/overflow/forgotten 三态供真机界面断言。
-  for (let index = 0; index < 112; index += 1) {
-    await rpc.call('memory/add', {
-      memoryPoolId,
-      scope: 'agent',
-      authorType: 'human',
-      name: `ST-9 filler ${index}`,
-      contents: ['A'.repeat(556)],
-    })
-  }
-  const forgotten = await rpc.call('memory/add', {
-    memoryPoolId,
-    scope: 'agent',
-    authorType: 'human',
-    name: 'ST-9 已忘记记忆可恢复',
-    contents: ['ST-9 forgotten memory'],
-  })
-  const forgottenId = forgotten.affectedMemoryIds[0]
-  await rpc.call('memory/forget', {
-    authorType: 'human',
-    ids: [forgottenId],
-  })
-  const memory = await rpc.call('memory/list', {
-    memoryPoolId,
-    authorType: 'human',
-    scopes: ['agent'],
-    includeForgotten: true,
-  })
-  const statuses = new Set(memory.items.map((item) => item.status))
-  if (
-    memory.effectiveContexts.agent.capacityTokens !== 16_000 ||
-    memory.effectiveContexts.agent.usedTokens < 15_700 ||
-    memory.effectiveContexts.agent.usedTokens > 15_900 ||
-    !['active', 'overflow', 'forgotten'].every((status) => statuses.has(status))
-  ) {
-    throw new Error('Memory fixture did not produce active/overflow/forgotten near capacity')
-  }
+  // 新记忆机制的人类界面只做 list/get/delete，写入需要 Agent 会话主体经 memory/record + review，
+  // 真机脚本不再构造记忆 fixture 与记忆页截图（见任务汇报）。
   const filename = 'st9-attachment.txt'
   const attachment = await rpc.uploadAttachment(task.id, filename, 'text/plain', attachmentBytes)
   await rpc.call('comment/create', {
@@ -535,7 +498,6 @@ const SCREENSHOTS = [
   '03-computer-resource.png',
   '04-task-comments.png',
   '05-task-workflow.png',
-  '06-memory-context-overflow-forgotten.png',
   '07-attachment-preview.png',
   '08-attachment-download.png',
   '09-collection-detail.png',
@@ -579,8 +541,6 @@ export function buildVisibleNavigationMatrix(fixture) {
       name: `打开 Agent ${fixture.agentId}`,
       to: `/agents/${fixture.agentId}`,
     },
-    agentMemory: { role: 'button', name: '管理', to: `/agents/${fixture.agentId}/memories` },
-    memoryBack: { role: 'button', name: '返回', to: `/agents/${fixture.agentId}` },
     agentBack: { role: 'button', name: '返回', to: '/agents' },
     agentsBack: { role: 'button', name: '返回', to: '/home?tab=profile' },
     collectionList: { role: 'button', name: '清单', to: '/collections' },
@@ -730,14 +690,6 @@ async function main() {
     await clickVisibleRoute(page, routes.profileTab)
     await clickVisibleRoute(page, routes.agentList)
     await clickVisibleRoute(page, routes.agentDetail)
-    await clickVisibleRoute(page, routes.agentMemory)
-    await page.getByText('有效上下文').waitFor({ state: 'visible', timeout: 20_000 })
-    await page.getByText('未注入', { exact: true }).waitFor({ state: 'visible' })
-    await page.getByRole('button', { name: /已忘记（可恢复）1/ }).click()
-    await page.getByText('已忘记', { exact: true }).waitFor({ state: 'visible' })
-    await capture('06-memory-context-overflow-forgotten.png')
-
-    await clickVisibleRoute(page, routes.memoryBack)
     await clickVisibleRoute(page, routes.agentBack)
     await clickVisibleRoute(page, routes.agentsBack)
     await clickVisibleRoute(page, routes.tasksTab)

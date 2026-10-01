@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { toast } from 'sonner'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -6,7 +6,6 @@ import { AgentDetail } from '@/pages/agents/detail'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
-import { useMemoryPoolStore } from '@/services/memory-pool-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
@@ -26,7 +25,6 @@ vi.mock('sonner', () => ({
 const agent = {
   id: 1,
   computerId: 11,
-  memoryPoolId: 21,
   name: 'QA Agent',
   providerId: null,
   builtinModel: '',
@@ -54,33 +52,14 @@ const codeBuddyRuntime = {
 
 afterEach(() => {
   useRuntimeInfoStore.getState().reset()
-  useMemoryPoolStore.setState({ pools: [], loading: false })
   vi.restoreAllMocks()
   vi.mocked(getClient).mockReturnValue(null)
   vi.mocked(toast.success).mockClear()
   vi.mocked(toast.error).mockClear()
 })
 
-function setMemoryPool() {
-  useMemoryPoolStore.setState({
-    pools: [
-      {
-        id: 21,
-        name: 'QA 经验',
-        mergedIntoPoolId: null,
-        deletedAt: null,
-        createdAt: 1,
-        updatedAt: 1,
-      },
-    ],
-    fetchPools: vi.fn().mockResolvedValue(undefined),
-    bindAgent: vi.fn().mockResolvedValue(undefined),
-  })
-}
-
-describe('AgentDetail Memory entry', () => {
+describe('AgentDetail', () => {
   it('keeps the newest builtin model response when an older request finishes later', async () => {
-    setMemoryPool()
     let resolveOld!: (value: never) => void
     let resolveNew!: (value: never) => void
     const modelOptions = vi
@@ -192,7 +171,6 @@ describe('AgentDetail Memory entry', () => {
   })
 
   it('does not reset in-progress edits or refetch model options when the Agent store refreshes with the same id', async () => {
-    setMemoryPool()
     const modelOptions = vi.fn().mockResolvedValue({
       modelApis: ['openai.chat'],
       reasoningEfforts: [null],
@@ -256,7 +234,6 @@ describe('AgentDetail Memory entry', () => {
   })
 
   it('loads model API choices for a Provider even when the Runtime has no built-in models', async () => {
-    setMemoryPool()
     const modelOptions = vi.fn().mockResolvedValue({
       modelApis: ['openai.chat'],
       reasoningEfforts: [null],
@@ -346,7 +323,6 @@ describe('AgentDetail Memory entry', () => {
   })
 
   it('uses the Agent Computer Runtime metadata for friendly name and builtin self-test', () => {
-    setMemoryPool()
     useAgentStore.setState({
       agents: [agent],
       fetchAgents: vi.fn().mockResolvedValue(undefined),
@@ -400,7 +376,6 @@ describe('AgentDetail Memory entry', () => {
   })
 
   it('keeps self-test disabled while Runtime metadata is loading', () => {
-    setMemoryPool()
     useAgentStore.setState({
       agents: [agent],
       fetchAgents: vi.fn().mockResolvedValue(undefined),
@@ -453,111 +428,7 @@ describe('AgentDetail Memory entry', () => {
     expect(screen.getByRole('button', { name: '自检' })).toBeDisabled()
   })
 
-  it('returns to the Agent list instead of re-entering memories history', async () => {
-    setMemoryPool()
-    useAgentStore.setState({
-      agents: [agent],
-      fetchAgents: vi.fn().mockResolvedValue(undefined),
-    })
-    useComputerStore.setState({
-      computers: [{ id: 11, name: 'QA Computer', ownerUserId: 1 }],
-      fetchComputers: vi.fn().mockResolvedValue(undefined),
-    })
-    useProviderStore.setState({
-      providers: [],
-      fetchProviders: vi.fn().mockResolvedValue(undefined),
-    })
-
-    render(
-      <MemoryRouter initialEntries={['/agents/1/memories', '/agents/1']} initialIndex={1}>
-        <Routes>
-          <Route path="/agents" element={<div>Agent list reached</div>} />
-          <Route path="/agents/:id" element={<AgentDetail />} />
-          <Route path="/agents/:id/memories" element={<div>Memory history entry</div>} />
-        </Routes>
-      </MemoryRouter>,
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: '返回' }))
-    expect(await screen.findByText('Agent list reached')).toBeInTheDocument()
-  })
-
-  it('exposes the current pool and navigates to the Memory Pool route', () => {
-    setMemoryPool()
-    useAgentStore.setState({
-      agents: [agent],
-      fetchAgents: vi.fn().mockResolvedValue(undefined),
-    })
-    useComputerStore.setState({
-      computers: [{ id: 11, name: 'QA Computer', ownerUserId: 1 }],
-      fetchComputers: vi.fn().mockResolvedValue(undefined),
-    })
-    useProviderStore.setState({
-      providers: [],
-      fetchProviders: vi.fn().mockResolvedValue(undefined),
-    })
-
-    render(
-      <MemoryRouter initialEntries={['/agents/1']}>
-        <Routes>
-          <Route path="/agents/:id" element={<AgentDetail />} />
-          <Route path="/memory-pools/:id" element={<div>Memory Pool route reached</div>} />
-        </Routes>
-      </MemoryRouter>,
-    )
-
-    const memoryRegion = screen.getByRole('region', { name: '记忆池' })
-    expect(within(memoryRegion).getByText('QA 经验')).toBeInTheDocument()
-    const actions = within(memoryRegion).getAllByRole('button', {
-      name: '管理',
-    })
-    expect(actions).toHaveLength(1)
-    expect(actions[0]).toBeEnabled()
-
-    fireEvent.click(actions[0])
-    expect(screen.getByText('Memory Pool route reached')).toBeInTheDocument()
-  })
-  it('waits for an asynchronously fetched Agent before exposing the Memory action', async () => {
-    setMemoryPool()
-    useAgentStore.setState({
-      agents: [],
-      fetchAgents: vi.fn().mockImplementation(async () => {
-        await Promise.resolve()
-        useAgentStore.setState({ agents: [agent] })
-      }),
-    })
-    useComputerStore.setState({
-      computers: [{ id: 11, name: 'QA Computer', ownerUserId: 1 }],
-      fetchComputers: vi.fn().mockResolvedValue(undefined),
-    })
-    useProviderStore.setState({
-      providers: [],
-      fetchProviders: vi.fn().mockResolvedValue(undefined),
-    })
-
-    render(
-      <MemoryRouter initialEntries={['/agents/1']}>
-        <Routes>
-          <Route path="/agents/:id" element={<AgentDetail />} />
-          <Route path="/memory-pools/:id" element={<div>Memory Pool route reached</div>} />
-        </Routes>
-      </MemoryRouter>,
-    )
-
-    expect(screen.getByText('Agent 不存在')).toBeInTheDocument()
-    const memoryRegion = await screen.findByRole('region', { name: '记忆池' })
-    const actions = within(memoryRegion).getAllByRole('button', {
-      name: '管理',
-    })
-    expect(actions).toHaveLength(1)
-    expect(actions[0]).toBeEnabled()
-
-    fireEvent.click(actions[0])
-    expect(screen.getByText('Memory Pool route reached')).toBeInTheDocument()
-  })
-
   function renderSelfTestAgent(selfTest: ReturnType<typeof vi.fn>) {
-    setMemoryPool()
     vi.mocked(getClient).mockReturnValue({
       agent: {
         modelOptions: vi.fn().mockResolvedValue({
@@ -670,7 +541,6 @@ describe('AgentDetail Memory entry', () => {
   })
 
   it('omits toolsMode when only the description changes on an Agent without one', async () => {
-    setMemoryPool()
     const updateAgent = vi.fn().mockResolvedValue(undefined)
     vi.mocked(getClient).mockReturnValue({
       agent: {
@@ -745,7 +615,6 @@ describe('AgentDetail Memory entry', () => {
     await waitFor(() => expect(updateAgent).toHaveBeenCalledWith(1, { description: 'changed' }))
   })
   it('keeps the Agent form fieldset shrinkable so long Computer/Provider names ellipsize in place', async () => {
-    setMemoryPool()
     const modelOptions = vi.fn().mockResolvedValue({
       modelApis: ['openai.chat'],
       reasoningEfforts: [null],

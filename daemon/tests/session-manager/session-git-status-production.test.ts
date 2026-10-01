@@ -30,7 +30,6 @@ function context(root: string, repoType: 'git' | 'local_path' = 'git') {
     agent: {
       id: 603396,
       computerId: 859458,
-      memoryPoolId: 603396,
       name: 'Agent',
       description: '',
       providerId: 462068,
@@ -91,7 +90,6 @@ function context(root: string, repoType: 'git' | 'local_path' = 'git') {
     },
     referencedRepos: [],
     agentMemory: '',
-    memories: [],
   }
 }
 

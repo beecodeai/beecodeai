@@ -19,7 +19,6 @@ import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 export interface AgentConfig {
   id: number
   computerId: number
-  memoryPoolId: number | null
   name: string
   providerId: number | null
   builtinModel: string
@@ -63,7 +62,6 @@ interface AgentActions {
   addAgent: (data: {
     name: string
     computerId: number
-    memoryPoolId?: number
     providerId?: number | null
     builtinModel?: string
     modelId?: string | null
@@ -104,7 +102,6 @@ export function fromApi(api: AgentResponse): AgentConfig {
   return {
     id: api.id,
     computerId: api.computerId,
-    memoryPoolId: api.memoryPoolId,
     name: api.name,
     providerId: api.providerId,
     builtinModel: api.builtinModel ?? '',
@@ -202,7 +199,6 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
     const agent = await client.agent.create({
       name: data.name,
       computerId: data.computerId,
-      memoryPoolId: data.memoryPoolId,
       providerId: data.providerId,
       builtinModel: data.builtinModel,
       modelId: data.modelId,

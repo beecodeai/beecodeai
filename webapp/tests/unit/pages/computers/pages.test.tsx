@@ -111,7 +111,6 @@ describe('Computer pages', () => {
         {
           id: 11,
           computerId: 1,
-          memoryPoolId: 21,
           name: 'Agent A',
           providerId: null,
           builtinModel: '',
@@ -124,7 +123,6 @@ describe('Computer pages', () => {
         {
           id: 12,
           computerId: 1,
-          memoryPoolId: 22,
           name: 'Agent B',
           providerId: null,
           builtinModel: '',

@@ -132,8 +132,6 @@ test('visible navigation matrix covers every parent route through semantic contr
       tasksTab: '/home',
       agentList: '/agents',
       agentDetail: '/agents/agent-1',
-      agentMemory: '/agents/agent-1/memories',
-      memoryBack: '/agents/agent-1',
       agentBack: '/agents',
       agentsBack: '/home?tab=profile',
       collectionList: '/collections',
@@ -275,17 +273,7 @@ test('createFixture builds isolated business data and preserves attachment bytes
         'collection/create': { id: 41 },
         'task/create': { id: 'task-1' },
         'modelProvider/create': { id: 'st9-provider' },
-        'agent/create': { id: 'st9-agent', memoryPoolId: 7 },
-        'memory/add': { affectedMemoryIds: [1, 2, 3] },
-        'memory/forget': { affectedMemoryIds: [3] },
-        'memory/list': {
-          effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 15_800 } },
-          items: [
-            { id: 1, status: 'active' },
-            { id: 2, status: 'overflow' },
-            { id: 3, status: 'forgotten' },
-          ],
-        },
+        'agent/create': { id: 'st9-agent' },
         'comment/create': { eventId: 9 },
       }
       return replies[method]
@@ -332,34 +320,6 @@ test('createFixture builds isolated business data and preserves attachment bytes
   const comment = calls.find((call) => call.method === 'comment/create')
   assert.match(comment.params.content, /mention:\/\/attachment\/20260814\/file\.txt/)
   assert.deepEqual(comment.params.attachmentRefs, ['20260814/file.txt'])
-  const memoryAdds = calls.filter((call) => call.method === 'memory/add')
-  assert.equal(memoryAdds.length, 3)
-  assert.deepEqual(
-    memoryAdds.map((call) => call.params.contents[0].length),
-    [63_200, 64_800, 'ST-9 forgotten memory'.length],
-  )
-  assert.deepEqual(
-    memoryAdds.map((call) => call.params.name),
-    ['ST-9 活跃记忆进入上下文', 'ST-9 超量记忆进入 overflow', 'ST-9 已忘记记忆可恢复'],
-  )
-  assert.ok(
-    memoryAdds.every(
-      (call) =>
-        call.params.memoryPoolId === 7 &&
-        !('agentId' in call.params) &&
-        call.params.scope === 'agent' &&
-        !('includeForgotten' in call.params),
-    ),
-  )
-  assert.ok(
-    calls.some(
-      (call) =>
-        call.method === 'memory/list' &&
-        call.params.memoryPoolId === 7 &&
-        call.params.includeForgotten === true &&
-        call.params.scopes?.[0] === 'agent',
-    ),
-  )
 })
 
 test('AdbClient passes arguments without a shell and captures exact bytes', async () => {

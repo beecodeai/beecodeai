@@ -147,6 +147,8 @@ export function useTaskDetailActions(taskId: number | undefined) {
         navigate(`/credentials/${mention.id}/detail`)
       } else if (mention.type === 'repo') {
         navigate(`/repos/${mention.id}`)
+      } else if (mention.type === 'memory') {
+        navigate(`/memories/${mention.id}`)
       }
     },
     [taskId, navigate],

@@ -229,6 +229,16 @@ describe('useTaskDetailActions comment payloads', () => {
     expect(useUserCardStore.getState().userId).toBeNull()
   })
 
+  it('记忆 mention 导航到记忆详情页', () => {
+    const { result } = renderHook(() => useTaskDetailActions(1))
+
+    act(() => {
+      result.current.handleMentionClick({ type: 'memory', id: '88' })
+    })
+
+    expect(mockNavigate).toHaveBeenCalledWith('/memories/88')
+  })
+
   it('moves all agents to pending via a comment with remove_agent changes', async () => {
     const { result } = renderHook(() => useTaskDetailActions(1))
 

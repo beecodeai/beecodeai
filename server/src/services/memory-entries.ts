@@ -1,0 +1,961 @@
+import { and, asc, count, desc, eq, inArray, isNull, or, sum } from 'drizzle-orm'
+import { objectNotFound } from '../business-shared.js'
+import type { ServerOrm } from '../db/database.js'
+import { memoryEntries, taskEvents, tasks } from '../db/schema.js'
+import { RpcError } from '../errors.js'
+import { canUseRepo } from '../repo-visibility.js'
+import { isPrivilegedExecutor } from '../request-author-context.js'
+import { estimateTokens } from './token-estimator.js'
+
+const DQ = String.fromCharCode(34)
+const NL = String.fromCharCode(10)
+
+export const MEMORY_SCOPE_CAPACITY_TOKENS = 16_000
+export const MEMORY_MAX_REINFORCES = 5
+export const MEMORY_CONTENT_MAX_TOKENS = 40
+export const MEMORY_SOURCE_TEXT_MAX_TOKENS = 40
+export const MEMORY_RATIONALE_MAX_TOKENS = 60
+export const MEMORY_BACKGROUND_MAX_TOKENS = 100
+export const MEMORY_SIMILARITY_MIN = 0.67
+
+export type MemoryKind = 'quote' | 'reinforce' | 'forgot'
+export type MemoryScope = 'user' | 'repo'
+export type MemoryStatus = 'draft' | 'unverified' | 'verified' | 'forgotten' | 'active'
+export interface MemoryAuthor {
+  type: 'human' | 'agent' | 'system'
+  id: number | null
+  taskId: number | null
+}
+export interface MemoryActor {
+  userId: number
+  isSuperAdmin: boolean
+}
+
+type MemoryRow = typeof memoryEntries.$inferSelect
+type Tx = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
+type MemoryDb = ServerOrm | Tx
+
+export interface MemoryEntryLite {
+  id: number
+  kind: MemoryKind
+  status: MemoryStatus | null
+  parentId: number | null
+  content: string
+  reinforceCount: number
+  createdAt: number
+  sourceTaskId: number
+  sourceTaskTitle: string | null
+  deletedAt: number | null
+}
+export interface MemoryChildView {
+  id: number
+  kind: MemoryKind
+  status: MemoryStatus | null
+  content: string
+  background: string
+  rationale: string
+  sourceTaskId: number
+  sourceTaskTitle: string | null
+  createdAt: number
+}
+export interface MemorySourceView {
+  eventId: number
+  taskId: number
+  taskTitle: string | null
+  text: string
+  userId: number | null
+  createdAt: number
+}
+export interface MemoryEntryView {
+  id: number
+  kind: MemoryKind
+  status: MemoryStatus | null
+  parentId: number | null
+  scope: MemoryScope | null
+  content: string
+  background: string
+  rationale: string
+  sourceEventId: number
+  sourceTaskId: number
+  sourceTaskTitle: string | null
+  sourceText: string
+  sourceUserId: number | null
+  reinforceCount: number
+  createdAt: number
+  updatedAt: number
+  deletedAt: number | null
+}
+export interface MemoryGetResult {
+  entry: MemoryEntryView
+  children: MemoryChildView[]
+  parent: { id: number; kind: MemoryKind; content: string } | null
+  source: MemorySourceView
+}
+export interface EffectiveReinforce {
+  id: number
+  content: string
+  rationale: string
+}
+export interface EffectiveMemory {
+  id: number
+  status: MemoryStatus
+  content: string
+  rationale: string
+  reinforces: EffectiveReinforce[]
+}
+export interface EffectiveMemoryGroup {
+  scope: MemoryScope
+  memories: EffectiveMemory[]
+}
+
+// 字符相似度：去掉空白与标点后，按字符二元组求 Dice 系数；不引入 tokenizer/embedding。
+function ignoredForSimilarity(ch: string): boolean {
+  const code = ch.codePointAt(0) ?? 0
+  if (code <= 0x20) return true
+  if (code >= 0x21 && code <= 0x2f) return true
+  if (code >= 0x3a && code <= 0x40) return true
+  if (code >= 0x5b && code <= 0x60) return true
+  if (code >= 0x7b && code <= 0x7e) return true
+  if (code >= 0x2000 && code <= 0x206f) return true
+  if (code >= 0x3000 && code <= 0x303f) return true
+  if (code >= 0xff01 && code <= 0xff0f) return true
+  if (code >= 0xff1a && code <= 0xff20) return true
+  if (code >= 0xff3b && code <= 0xff40) return true
+  if (code >= 0xff5b && code <= 0xff65) return true
+  return false
+}
+function bigrams(value: string): Map<string, number> {
+  const chars = Array.from(value).filter((ch) => !ignoredForSimilarity(ch))
+  const map = new Map<string, number>()
+  if (chars.length < 2) {
+    if (chars.length === 1) map.set(chars[0] as string, 1)
+    return map
+  }
+  for (let index = 0; index + 1 < chars.length; index += 1) {
+    const key = String(chars[index]) + String(chars[index + 1])
+    map.set(key, (map.get(key) ?? 0) + 1)
+  }
+  return map
+}
+export function diceSimilarity(left: string, right: string): number {
+  const a = bigrams(left)
+  const b = bigrams(right)
+  let totalA = 0
+  for (const value of a.values()) totalA += value
+  let totalB = 0
+  for (const value of b.values()) totalB += value
+  if (totalA === 0 && totalB === 0) return 1
+  if (totalA === 0 || totalB === 0) return 0
+  let intersection = 0
+  for (const [key, value] of a) intersection += Math.min(value, b.get(key) ?? 0)
+  return (2 * intersection) / (totalA + totalB)
+}
+
+function fieldLimit(label: string, value: string, max: number): void {
+  const tokens = estimateTokens(value)
+  if (tokens > max)
+    throw new RpcError('MEMORY_FIELD_LIMIT', label + ' 不能超过 ' + max + ' tokens，当前 ' + tokens)
+}
+function permissionDenied(message: string): never {
+  throw new RpcError('PermissionDenied', message)
+}
+function notFound(id: number): never {
+  return objectNotFound('memory', id)
+}
+function tokenCountOf(content: string, rationale: string): number {
+  return estimateTokens(content + rationale)
+}
+
+async function loadTaskRow(db: MemoryDb, taskId: number) {
+  const [task] = await db.select().from(tasks).where(eq(tasks.id, taskId)).limit(1)
+  return task
+}
+async function loadEventRow(db: MemoryDb, eventId: number) {
+  const [event] = await db.select().from(taskEvents).where(eq(taskEvents.id, eventId)).limit(1)
+  return event
+}
+async function loadEntryRow(db: MemoryDb, id: number): Promise<MemoryRow | undefined> {
+  const [entry] = await db.select().from(memoryEntries).where(eq(memoryEntries.id, id)).limit(1)
+  return entry
+}
+function isEffectiveQuoteStatus(status: string | null): boolean {
+  return status === 'unverified' || status === 'verified'
+}
+function isEffectiveTarget(kind: MemoryKind, status: string | null): boolean {
+  if (kind === 'quote') return isEffectiveQuoteStatus(status)
+  if (kind === 'reinforce') return status === 'active'
+  return false
+}
+
+async function scopeUsedTokens(db: MemoryDb, scope: MemoryScope, scopeId: number): Promise<number> {
+  const scopeCondition =
+    scope === 'repo' ? eq(memoryEntries.repoId, scopeId) : eq(memoryEntries.userId, scopeId)
+  const quoteWhere = and(
+    eq(memoryEntries.kind, 'quote'),
+    eq(memoryEntries.scope, scope),
+    scopeCondition,
+    inArray(memoryEntries.status, ['unverified', 'verified']),
+    isNull(memoryEntries.deletedAt),
+  )
+  const [quoteSum] = await db
+    .select({ total: sum(memoryEntries.tokenCount) })
+    .from(memoryEntries)
+    .where(quoteWhere)
+  const quoteIds = db.select({ id: memoryEntries.id }).from(memoryEntries).where(quoteWhere)
+  const [reinforceSum] = await db
+    .select({ total: sum(memoryEntries.tokenCount) })
+    .from(memoryEntries)
+    .where(
+      and(
+        eq(memoryEntries.kind, 'reinforce'),
+        eq(memoryEntries.status, 'active'),
+        isNull(memoryEntries.deletedAt),
+        inArray(memoryEntries.parentId, quoteIds),
+      ),
+    )
+  return Number(quoteSum?.total ?? 0) + Number(reinforceSum?.total ?? 0)
+}
+async function activeReinforceCount(db: MemoryDb, parentId: number): Promise<number> {
+  const [row] = await db
+    .select({ value: count() })
+    .from(memoryEntries)
+    .where(
+      and(
+        eq(memoryEntries.kind, 'reinforce'),
+        eq(memoryEntries.parentId, parentId),
+        eq(memoryEntries.status, 'active'),
+        isNull(memoryEntries.deletedAt),
+      ),
+    )
+  return Number(row?.value ?? 0)
+}
+async function recomputeParentStatus(db: MemoryDb, parentId: number): Promise<void> {
+  const parent = await loadEntryRow(db, parentId)
+  if (!parent || parent.status !== 'verified') return
+  const remaining = await activeReinforceCount(db, parentId)
+  if (remaining > 0) return
+  await db
+    .update(memoryEntries)
+    .set({ status: 'unverified', updatedAt: Date.now() })
+    .where(eq(memoryEntries.id, parentId))
+}
+
+function assertAuthorCanWrite(author: MemoryAuthor): { agentId: number; taskId: number } {
+  if (author.type !== 'agent' || author.id === null || author.taskId === null)
+    throw new RpcError('AuthenticationRequired', '仅 Agent 可以写入记忆')
+  return { agentId: author.id, taskId: author.taskId }
+}
+
+export interface RecordMemoryInput {
+  author: MemoryAuthor
+  actor: MemoryActor
+  eventId: number
+  content: string
+  sourceText: string
+  background: string
+  rationale: string
+  scope?: MemoryScope
+  reinforceId?: number
+  forgetId?: number
+}
+export interface RecordedMemory {
+  id: number
+  kind: MemoryKind
+  status: 'draft'
+}
+export async function recordMemoryEntry(
+  db: ServerOrm,
+  input: RecordMemoryInput,
+): Promise<RecordedMemory> {
+  const { agentId, taskId } = assertAuthorCanWrite(input.author)
+  fieldLimit('content', input.content, MEMORY_CONTENT_MAX_TOKENS)
+  fieldLimit('sourceText', input.sourceText, MEMORY_SOURCE_TEXT_MAX_TOKENS)
+  fieldLimit('rationale', input.rationale, MEMORY_RATIONALE_MAX_TOKENS)
+  fieldLimit('background', input.background, MEMORY_BACKGROUND_MAX_TOKENS)
+  if (input.content.trim().length === 0 || input.sourceText.trim().length === 0)
+    throw new RpcError('MEMORY_FIELD_LIMIT', 'content 与 sourceText 不能为空')
+  if (input.reinforceId !== undefined && input.forgetId !== undefined)
+    throw new RpcError('InvalidParams', '--reinforce 与 --forget 只能二选一')
+  const event = await loadEventRow(db, input.eventId)
+  if (!event || event.taskId !== taskId)
+    throw new RpcError('MEMORY_EVENT_NOT_HUMAN', '来源事件必须属于当前任务')
+  if (event.authorType !== 'human' || event.authorId === null || event.content === null)
+    throw new RpcError('MEMORY_EVENT_NOT_HUMAN', '来源事件必须是人类评论')
+  const sourceUserId = event.authorId
+  if (!event.content.includes(input.sourceText))
+    throw new RpcError('MEMORY_SOURCE_NOT_VERBATIM', 'sourceText 必须是该评论的逐字子串')
+  if (diceSimilarity(input.content, input.sourceText) < MEMORY_SIMILARITY_MIN)
+    throw new RpcError('MEMORY_SIMILARITY_LOW', 'content 与原话的相似度过低')
+  const now = Date.now()
+  return db.transaction(async (tx) => {
+    const task = await loadTaskRow(tx, taskId)
+    if (!task || task.status !== 'open')
+      throw new RpcError('MEMORY_TARGET_INVALID', '当前任务不可写入记忆')
+    if (!task.agentIds.includes(agentId))
+      throw new RpcError('MEMORY_NOT_YOUR_TASK', '你不是该任务的成员')
+    if (input.reinforceId !== undefined) {
+      const targetId = input.reinforceId
+      const target = await loadEntryRow(tx, targetId)
+      if (
+        !target ||
+        target.deletedAt !== null ||
+        target.kind !== 'quote' ||
+        !isEffectiveQuoteStatus(target.status)
+      )
+        throw new RpcError('MEMORY_TARGET_INVALID', '强化的目标必须是已生效的记忆')
+      if (Number(target.sourceTaskId) === taskId)
+        throw new RpcError(
+          'MEMORY_SELF_REINFORCE',
+          '同一任务不能强化自己创建的记忆，必须来自其他任务',
+        )
+      const [sameEvent] = await tx
+        .select({ id: memoryEntries.id })
+        .from(memoryEntries)
+        .where(
+          and(
+            eq(memoryEntries.sourceEventId, input.eventId),
+            eq(memoryEntries.parentId, targetId),
+            eq(memoryEntries.kind, 'reinforce'),
+            isNull(memoryEntries.deletedAt),
+          ),
+        )
+        .limit(1)
+      if (sameEvent) throw new RpcError('MEMORY_EVENT_DUPLICATE', '该事件已用于强化这条记忆')
+      const [sameTask] = await tx
+        .select({ id: memoryEntries.id })
+        .from(memoryEntries)
+        .where(
+          and(
+            eq(memoryEntries.parentId, targetId),
+            eq(memoryEntries.sourceTaskId, taskId),
+            eq(memoryEntries.kind, 'reinforce'),
+            isNull(memoryEntries.deletedAt),
+          ),
+        )
+        .limit(1)
+      if (sameTask)
+        throw new RpcError('MEMORY_REINFORCE_DUPLICATE', '同一任务对同一条记忆只能强化一次')
+      const [row] = await tx
+        .insert(memoryEntries)
+        .values({
+          kind: 'reinforce',
+          parentId: targetId,
+          status: 'draft',
+          scope: null,
+          repoId: null,
+          userId: null,
+          content: input.content,
+          background: input.background,
+          rationale: input.rationale,
+          tokenCount: tokenCountOf(input.content, input.rationale),
+          sourceEventId: input.eventId,
+          sourceTaskId: taskId,
+          sourceText: input.sourceText,
+          sourceUserId,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning({ id: memoryEntries.id })
+      return { id: Number(row?.id), kind: 'reinforce', status: 'draft' }
+    }
+    if (input.forgetId !== undefined) {
+      const targetId = input.forgetId
+      const target = await loadEntryRow(tx, targetId)
+      if (
+        !target ||
+        target.deletedAt !== null ||
+        !isEffectiveTarget(target.kind as MemoryKind, target.status)
+      )
+        throw new RpcError('MEMORY_TARGET_INVALID', '遗忘的目标必须是已生效的记忆或强化')
+      const [sameEvent] = await tx
+        .select({ id: memoryEntries.id })
+        .from(memoryEntries)
+        .where(
+          and(
+            eq(memoryEntries.sourceEventId, input.eventId),
+            eq(memoryEntries.parentId, targetId),
+            eq(memoryEntries.kind, 'forgot'),
+            isNull(memoryEntries.deletedAt),
+          ),
+        )
+        .limit(1)
+      if (sameEvent) throw new RpcError('MEMORY_EVENT_DUPLICATE', '该事件已用于遗忘这条记录')
+      const [sameTarget] = await tx
+        .select({ id: memoryEntries.id })
+        .from(memoryEntries)
+        .where(
+          and(
+            eq(memoryEntries.parentId, targetId),
+            eq(memoryEntries.kind, 'forgot'),
+            isNull(memoryEntries.deletedAt),
+          ),
+        )
+        .limit(1)
+      if (sameTarget) throw new RpcError('MEMORY_FORGET_DUPLICATE', '该目标已有遗忘记录')
+      const [row] = await tx
+        .insert(memoryEntries)
+        .values({
+          kind: 'forgot',
+          parentId: targetId,
+          status: 'draft',
+          scope: null,
+          repoId: null,
+          userId: null,
+          content: input.content,
+          background: input.background,
+          rationale: input.rationale,
+          tokenCount: 0,
+          sourceEventId: input.eventId,
+          sourceTaskId: taskId,
+          sourceText: input.sourceText,
+          sourceUserId,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .returning({ id: memoryEntries.id })
+      return { id: Number(row?.id), kind: 'forgot', status: 'draft' }
+    }
+    if (task.executorAgentId !== agentId)
+      throw new RpcError('PermissionDenied', '只有任务执行者可以新建记忆')
+    const scope = input.scope
+    if (scope !== 'user' && scope !== 'repo')
+      throw new RpcError('InvalidParams', '新建记忆必须提供 --scope user|repo')
+    const repoId = scope === 'repo' ? Number(task.repoId) : null
+    const ownerUserId = task.ownerUserId === null ? null : Number(task.ownerUserId)
+    const userId = scope === 'user' ? ownerUserId : null
+    if (scope === 'user' && userId === null)
+      throw new RpcError('MEMORY_TARGET_INVALID', '当前任务没有负责人，无法写入用户级记忆')
+    const [sameEvent] = await tx
+      .select({ id: memoryEntries.id })
+      .from(memoryEntries)
+      .where(
+        and(
+          eq(memoryEntries.sourceEventId, input.eventId),
+          eq(memoryEntries.kind, 'quote'),
+          isNull(memoryEntries.deletedAt),
+        ),
+      )
+      .limit(1)
+    if (sameEvent) throw new RpcError('MEMORY_EVENT_DUPLICATE', '该事件已用于创建记忆')
+    const [row] = await tx
+      .insert(memoryEntries)
+      .values({
+        kind: 'quote',
+        parentId: null,
+        status: 'draft',
+        scope,
+        repoId,
+        userId,
+        content: input.content,
+        background: input.background,
+        rationale: input.rationale,
+        tokenCount: tokenCountOf(input.content, input.rationale),
+        sourceEventId: input.eventId,
+        sourceTaskId: taskId,
+        sourceText: input.sourceText,
+        sourceUserId,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning({ id: memoryEntries.id })
+    return { id: Number(row?.id), kind: 'quote', status: 'draft' }
+  })
+}
+
+export interface ReviewMemoryInput {
+  author: MemoryAuthor
+  actor: MemoryActor
+  id: number
+  action: 'accept' | 'reject'
+}
+export interface ReviewedMemory {
+  id: number
+  kind: MemoryKind
+  status: MemoryStatus | null
+  deleted: boolean
+}
+export async function reviewMemoryEntry(
+  db: ServerOrm,
+  input: ReviewMemoryInput,
+): Promise<ReviewedMemory> {
+  const { agentId, taskId } = assertAuthorCanWrite(input.author)
+  const now = Date.now()
+  return db.transaction(async (tx) => {
+    const entry = await loadEntryRow(tx, input.id)
+    if (!entry || entry.deletedAt !== null) notFound(input.id)
+    if (entry.status !== 'draft') throw new RpcError('MEMORY_NOT_DRAFT', '只有草稿可以审批')
+    if (Number(entry.sourceTaskId) !== taskId)
+      throw new RpcError('MEMORY_NOT_YOUR_TASK', '只能审批本任务产生的草稿')
+    const task = await loadTaskRow(tx, taskId)
+    if (
+      !task ||
+      task.status !== 'open' ||
+      task.reviewerAgentId !== agentId ||
+      !task.agentIds.includes(agentId)
+    )
+      throw new RpcError('MEMORY_NOT_YOUR_TASK', '只有该任务的审查者可以审批')
+    const kind = entry.kind as MemoryKind
+    if (input.action === 'reject') {
+      await tx
+        .update(memoryEntries)
+        .set({ deletedAt: now, deletedByUserId: input.actor.userId, updatedAt: now })
+        .where(eq(memoryEntries.id, input.id))
+      return { id: input.id, kind, status: null, deleted: true }
+    }
+    if (kind === 'quote') {
+      const used = await scopeUsedTokens(
+        tx,
+        entry.scope as MemoryScope,
+        Number(entry.repoId ?? entry.userId),
+      )
+      if (used + Number(entry.tokenCount) > MEMORY_SCOPE_CAPACITY_TOKENS)
+        throw new RpcError('MEMORY_SCOPE_FULL', '记忆容量已满，请先遗忘或删除低价值条目')
+      await tx
+        .update(memoryEntries)
+        .set({ status: 'unverified', updatedAt: now })
+        .where(eq(memoryEntries.id, input.id))
+      return { id: input.id, kind, status: 'unverified', deleted: false }
+    }
+    if (kind === 'reinforce') {
+      if (entry.parentId === null) throw new RpcError('MEMORY_TARGET_GONE', '强化的父记忆不存在')
+      const parent = await loadEntryRow(tx, entry.parentId)
+      if (!parent || parent.deletedAt !== null || !isEffectiveQuoteStatus(parent.status))
+        throw new RpcError('MEMORY_TARGET_GONE', '强化的父记忆已失效')
+      if ((await activeReinforceCount(tx, parent.id)) >= MEMORY_MAX_REINFORCES)
+        throw new RpcError('MEMORY_REINFORCE_LIMIT', '每条记忆最多 5 条强化')
+      const used = await scopeUsedTokens(
+        tx,
+        parent.scope as MemoryScope,
+        Number(parent.repoId ?? parent.userId),
+      )
+      if (used + Number(entry.tokenCount) > MEMORY_SCOPE_CAPACITY_TOKENS)
+        throw new RpcError('MEMORY_SCOPE_FULL', '记忆容量已满，请先遗忘或删除低价值条目')
+      await tx
+        .update(memoryEntries)
+        .set({ status: 'active', updatedAt: now })
+        .where(eq(memoryEntries.id, input.id))
+      if (parent.status === 'unverified')
+        await tx
+          .update(memoryEntries)
+          .set({ status: 'verified', updatedAt: now })
+          .where(eq(memoryEntries.id, parent.id))
+      return { id: input.id, kind, status: 'active', deleted: false }
+    }
+    if (entry.parentId === null) throw new RpcError('MEMORY_TARGET_GONE', '遗忘的目标不存在')
+    const target = await loadEntryRow(tx, entry.parentId)
+    if (
+      !target ||
+      target.deletedAt !== null ||
+      !isEffectiveTarget(target.kind as MemoryKind, target.status)
+    )
+      throw new RpcError('MEMORY_TARGET_GONE', '遗忘的目标已失效')
+    await tx
+      .update(memoryEntries)
+      .set({ status: 'active', updatedAt: now })
+      .where(eq(memoryEntries.id, input.id))
+    await tx
+      .update(memoryEntries)
+      .set({ status: 'forgotten', updatedAt: now })
+      .where(eq(memoryEntries.id, target.id))
+    if (target.kind === 'reinforce' && target.parentId !== null)
+      await recomputeParentStatus(tx, target.parentId)
+    return { id: input.id, kind, status: 'active', deleted: false }
+  })
+}
+
+export interface ListMemoryInput {
+  author: MemoryAuthor
+  userId?: number
+  repoId?: number
+  kind?: MemoryKind | 'all'
+  status?: MemoryStatus[] | 'all'
+  parentId?: number
+  includeDeleted?: boolean
+}
+type ScopeTarget = { scope: MemoryScope; scopeId: number }
+async function resolveScopeTargets(db: MemoryDb, input: ListMemoryInput): Promise<ScopeTarget[]> {
+  if (input.userId !== undefined && input.repoId !== undefined)
+    throw new RpcError('InvalidParams', '--user 与 --repo 互斥')
+  if (input.userId !== undefined) return [{ scope: 'user', scopeId: input.userId }]
+  if (input.repoId !== undefined) return [{ scope: 'repo', scopeId: input.repoId }]
+  const taskId = input.author.taskId
+  if (taskId === null) throw new RpcError('InvalidParams', '请指定 --user 或 --repo')
+  const task = await loadTaskRow(db, taskId)
+  if (!task) throw new RpcError('InvalidParams', '当前任务不存在')
+  const targets: ScopeTarget[] = []
+  if (task.ownerUserId !== null) targets.push({ scope: 'user', scopeId: Number(task.ownerUserId) })
+  targets.push({ scope: 'repo', scopeId: Number(task.repoId) })
+  return targets
+}
+function quoteScopeTargetCondition(targets: readonly ScopeTarget[]) {
+  const parts = targets.map((target) =>
+    and(
+      eq(memoryEntries.scope, target.scope),
+      target.scope === 'repo'
+        ? eq(memoryEntries.repoId, target.scopeId)
+        : eq(memoryEntries.userId, target.scopeId),
+    ),
+  )
+  if (parts.length === 0) return eq(memoryEntries.id, -1)
+  if (parts.length === 1) return parts[0] as NonNullable<(typeof parts)[0]>
+  return or(...parts) as NonNullable<(typeof parts)[0]>
+}
+function quoteIdsSubquery(db: MemoryDb, targets: readonly ScopeTarget[], includeDeleted: boolean) {
+  const conditions = [eq(memoryEntries.kind, 'quote'), quoteScopeTargetCondition(targets)]
+  if (!includeDeleted) conditions.push(isNull(memoryEntries.deletedAt))
+  return db
+    .select({ id: memoryEntries.id })
+    .from(memoryEntries)
+    .where(and(...conditions))
+}
+function statusesFor(input: ListMemoryInput): MemoryStatus[] | 'all' {
+  if (input.status === 'all') return 'all'
+  if (input.status !== undefined) return input.status
+  const kind = input.kind ?? 'quote'
+  if (kind === 'quote') return ['unverified', 'verified']
+  if (kind === 'all') return ['unverified', 'verified', 'active']
+  return ['active']
+}
+function liteFromRow(
+  entry: MemoryRow,
+  title: string | null,
+  reinforceCount: number,
+): MemoryEntryLite {
+  return {
+    id: Number(entry.id),
+    kind: entry.kind as MemoryKind,
+    status: entry.status as MemoryStatus | null,
+    parentId: entry.parentId === null ? null : Number(entry.parentId),
+    content: entry.content,
+    reinforceCount,
+    createdAt: Number(entry.createdAt),
+    sourceTaskId: Number(entry.sourceTaskId),
+    sourceTaskTitle: title,
+    deletedAt: entry.deletedAt === null ? null : Number(entry.deletedAt),
+  }
+}
+async function attachLite(
+  db: MemoryDb,
+  rows: Array<{ entry: MemoryRow; title: string | null }>,
+): Promise<MemoryEntryLite[]> {
+  const quoteIds = rows
+    .filter((row) => row.entry.kind === 'quote')
+    .map((row) => Number(row.entry.id))
+  const counts = new Map<number, number>()
+  if (quoteIds.length > 0) {
+    const grouped = await db
+      .select({ parentId: memoryEntries.parentId, value: count() })
+      .from(memoryEntries)
+      .where(
+        and(
+          eq(memoryEntries.kind, 'reinforce'),
+          eq(memoryEntries.status, 'active'),
+          isNull(memoryEntries.deletedAt),
+          inArray(memoryEntries.parentId, quoteIds),
+        ),
+      )
+      .groupBy(memoryEntries.parentId)
+    for (const row of grouped) counts.set(Number(row.parentId), Number(row.value))
+  }
+  return rows.map((row) => liteFromRow(row.entry, row.title, counts.get(Number(row.entry.id)) ?? 0))
+}
+export async function listMemoryEntries(
+  db: ServerOrm,
+  input: ListMemoryInput,
+): Promise<MemoryEntryLite[]> {
+  const includeDeleted = input.includeDeleted === true
+  const statusFilter = statusesFor(input)
+  if (input.parentId !== undefined) {
+    const parent = await loadEntryRow(db, input.parentId)
+    if (!parent || (!includeDeleted && parent.deletedAt !== null)) return []
+    const kinds: MemoryKind[] =
+      input.kind === 'reinforce' || input.kind === 'forgot' ? [input.kind] : ['reinforce', 'forgot']
+    const conditions = [
+      inArray(memoryEntries.kind, kinds),
+      eq(memoryEntries.parentId, input.parentId),
+    ]
+    if (!includeDeleted) conditions.push(isNull(memoryEntries.deletedAt))
+    if (statusFilter !== 'all') conditions.push(inArray(memoryEntries.status, statusFilter))
+    const rows = await db
+      .select({ entry: memoryEntries, title: tasks.title })
+      .from(memoryEntries)
+      .leftJoin(tasks, eq(tasks.id, memoryEntries.sourceTaskId))
+      .where(and(...conditions))
+      .orderBy(desc(memoryEntries.createdAt), desc(memoryEntries.id))
+    return attachLite(db, rows)
+  }
+  const targets = await resolveScopeTargets(db, input)
+  const kinds: MemoryKind[] =
+    input.kind === undefined
+      ? ['quote']
+      : input.kind === 'all'
+        ? ['quote', 'reinforce', 'forgot']
+        : [input.kind]
+  const conditions = [inArray(memoryEntries.kind, kinds)]
+  if (!includeDeleted) conditions.push(isNull(memoryEntries.deletedAt))
+  if (statusFilter !== 'all') conditions.push(inArray(memoryEntries.status, statusFilter))
+  const targetCondition = quoteScopeTargetCondition(targets)
+  if (kinds.length === 1 && kinds[0] === 'quote') {
+    conditions.push(targetCondition)
+  } else {
+    conditions.push(
+      or(
+        and(eq(memoryEntries.kind, 'quote'), targetCondition),
+        inArray(memoryEntries.parentId, quoteIdsSubquery(db, targets, includeDeleted)),
+      ) as NonNullable<(typeof conditions)[0]>,
+    )
+  }
+  const rows = await db
+    .select({ entry: memoryEntries, title: tasks.title })
+    .from(memoryEntries)
+    .leftJoin(tasks, eq(tasks.id, memoryEntries.sourceTaskId))
+    .where(and(...conditions))
+    .orderBy(desc(memoryEntries.createdAt), desc(memoryEntries.id))
+  return attachLite(db, rows)
+}
+
+function childFromRow(entry: MemoryRow, title: string | null): MemoryChildView {
+  return {
+    id: Number(entry.id),
+    kind: entry.kind as MemoryKind,
+    status: entry.status as MemoryStatus | null,
+    content: entry.content,
+    background: entry.background,
+    rationale: entry.rationale,
+    sourceTaskId: Number(entry.sourceTaskId),
+    sourceTaskTitle: title,
+    createdAt: Number(entry.createdAt),
+  }
+}
+export async function getMemoryEntry(
+  db: ServerOrm,
+  input: { id: number },
+): Promise<MemoryGetResult> {
+  const entry = await loadEntryRow(db, input.id)
+  if (!entry) notFound(input.id)
+  const [taskRow] = await db
+    .select({ title: tasks.title })
+    .from(tasks)
+    .where(eq(tasks.id, entry.sourceTaskId))
+    .limit(1)
+  const [eventRow] = await db
+    .select({ createdAt: taskEvents.createdAt, authorId: taskEvents.authorId })
+    .from(taskEvents)
+    .where(eq(taskEvents.id, entry.sourceEventId))
+    .limit(1)
+  let parent: { id: number; kind: MemoryKind; content: string } | null = null
+  let effectiveDeleted = entry.deletedAt !== null
+  let deletedAt = entry.deletedAt
+  if (entry.parentId !== null) {
+    const parentRow = await loadEntryRow(db, entry.parentId)
+    if (!parentRow) {
+      effectiveDeleted = true
+    } else {
+      parent = {
+        id: Number(parentRow.id),
+        kind: parentRow.kind as MemoryKind,
+        content: parentRow.content,
+      }
+      if (parentRow.deletedAt !== null) {
+        effectiveDeleted = true
+        if (deletedAt === null) deletedAt = parentRow.deletedAt
+      }
+    }
+  }
+  let children: MemoryChildView[] = []
+  if (!effectiveDeleted) {
+    const rows = await db
+      .select({ entry: memoryEntries, title: tasks.title })
+      .from(memoryEntries)
+      .leftJoin(tasks, eq(tasks.id, memoryEntries.sourceTaskId))
+      .where(
+        and(
+          eq(memoryEntries.parentId, entry.id),
+          inArray(memoryEntries.kind, ['reinforce', 'forgot']),
+          inArray(memoryEntries.status, ['draft', 'active']),
+          isNull(memoryEntries.deletedAt),
+        ),
+      )
+      .orderBy(asc(memoryEntries.id))
+    children = rows.map((row) => childFromRow(row.entry, row.title))
+  }
+  const reinforceCount = entry.kind === 'quote' ? await activeReinforceCount(db, entry.id) : 0
+  const view: MemoryEntryView = {
+    id: Number(entry.id),
+    kind: entry.kind as MemoryKind,
+    status: entry.status as MemoryStatus | null,
+    parentId: entry.parentId === null ? null : Number(entry.parentId),
+    scope: entry.scope === null ? null : (entry.scope as MemoryScope),
+    content: entry.content,
+    background: entry.background,
+    rationale: entry.rationale,
+    sourceEventId: Number(entry.sourceEventId),
+    sourceTaskId: Number(entry.sourceTaskId),
+    sourceTaskTitle: taskRow?.title ?? null,
+    sourceText: entry.sourceText,
+    sourceUserId: entry.sourceUserId === null ? null : Number(entry.sourceUserId),
+    reinforceCount,
+    createdAt: Number(entry.createdAt),
+    updatedAt: Number(entry.updatedAt),
+    deletedAt: deletedAt === null ? null : Number(deletedAt),
+  }
+  return {
+    entry: view,
+    children,
+    parent,
+    source: {
+      eventId: Number(entry.sourceEventId),
+      taskId: Number(entry.sourceTaskId),
+      taskTitle: taskRow?.title ?? null,
+      text: entry.sourceText,
+      userId: entry.sourceUserId === null ? null : Number(entry.sourceUserId),
+      createdAt: eventRow ? Number(eventRow.createdAt) : Number(entry.createdAt),
+    },
+  }
+}
+
+export interface DeleteMemoryInput {
+  author: MemoryAuthor
+  actor: MemoryActor
+  id: number
+}
+async function assertCanDelete(
+  db: ServerOrm,
+  entry: MemoryRow,
+  parent: MemoryRow | undefined,
+  actor: MemoryActor,
+  author: MemoryAuthor,
+): Promise<void> {
+  if (actor.isSuperAdmin) return
+  if (author.type === 'agent') {
+    if (author.id !== null && author.taskId !== null) {
+      if (await isPrivilegedExecutor(db, { type: 'agent', id: author.id, taskId: author.taskId }))
+        return
+    }
+    permissionDenied('普通 Agent 不能删除记忆，请改用遗忘')
+  }
+  const source = entry.kind === 'quote' ? entry : parent
+  if (!source) permissionDenied('没有权限删除这条记忆')
+  if (source.scope === 'user') {
+    if (Number(source.userId) === actor.userId) return
+    permissionDenied('你没有权限删除这条记忆')
+  }
+  if (await canUseRepo(db, actor, Number(source.repoId))) return
+  permissionDenied('你没有权限删除这条记忆')
+}
+export async function deleteMemoryEntry(
+  db: ServerOrm,
+  input: DeleteMemoryInput,
+): Promise<Record<string, never>> {
+  const entry = await loadEntryRow(db, input.id)
+  if (!entry) notFound(input.id)
+  if (entry.kind === 'forgot') throw new RpcError('MEMORY_NOT_DELETABLE', '遗忘记录不提供删除')
+  if (entry.deletedAt !== null) return {}
+  const parent = entry.parentId === null ? undefined : await loadEntryRow(db, entry.parentId)
+  await assertCanDelete(db, entry, parent, input.actor, input.author)
+  const now = Date.now()
+  await db.transaction(async (tx) => {
+    await tx
+      .update(memoryEntries)
+      .set({ deletedAt: now, deletedByUserId: input.actor.userId, updatedAt: now })
+      .where(eq(memoryEntries.id, entry.id))
+    if (entry.kind === 'reinforce' && entry.parentId !== null && entry.status === 'active')
+      await recomputeParentStatus(tx, entry.parentId)
+  })
+  return {}
+}
+
+export async function listEffectiveMemories(
+  db: ServerOrm,
+  input: { userId: number | null; repoId: number | null },
+): Promise<EffectiveMemoryGroup[]> {
+  const targets: ScopeTarget[] = []
+  if (input.userId !== null) targets.push({ scope: 'user', scopeId: input.userId })
+  if (input.repoId !== null) targets.push({ scope: 'repo', scopeId: input.repoId })
+  const groups: EffectiveMemoryGroup[] = []
+  for (const target of targets) {
+    const scopeCondition =
+      target.scope === 'repo'
+        ? eq(memoryEntries.repoId, target.scopeId)
+        : eq(memoryEntries.userId, target.scopeId)
+    const quotes = await db
+      .select()
+      .from(memoryEntries)
+      .where(
+        and(
+          eq(memoryEntries.kind, 'quote'),
+          eq(memoryEntries.scope, target.scope),
+          scopeCondition,
+          inArray(memoryEntries.status, ['unverified', 'verified']),
+          isNull(memoryEntries.deletedAt),
+        ),
+      )
+    const quoteIds = quotes.map((quote) => Number(quote.id))
+    const reinforces =
+      quoteIds.length === 0
+        ? []
+        : await db
+            .select()
+            .from(memoryEntries)
+            .where(
+              and(
+                eq(memoryEntries.kind, 'reinforce'),
+                eq(memoryEntries.status, 'active'),
+                isNull(memoryEntries.deletedAt),
+                inArray(memoryEntries.parentId, quoteIds),
+              ),
+            )
+            .orderBy(asc(memoryEntries.id))
+    const byParent = new Map<number, EffectiveReinforce[]>()
+    for (const reinforce of reinforces) {
+      const list = byParent.get(Number(reinforce.parentId)) ?? []
+      list.push({
+        id: Number(reinforce.id),
+        content: reinforce.content,
+        rationale: reinforce.rationale,
+      })
+      byParent.set(Number(reinforce.parentId), list)
+    }
+    const memories: EffectiveMemory[] = quotes.map((quote) => ({
+      id: Number(quote.id),
+      status: quote.status as MemoryStatus,
+      content: quote.content,
+      rationale: quote.rationale,
+      reinforces: byParent.get(Number(quote.id)) ?? [],
+    }))
+    memories.sort(
+      (left, right) => right.reinforces.length - left.reinforces.length || left.id - right.id,
+    )
+    groups.push({ scope: target.scope, memories })
+  }
+  return groups
+}
+export function renderEffectiveMemory(groups: readonly EffectiveMemoryGroup[]): string {
+  const blocks: string[] = []
+  for (const group of groups) {
+    if (group.memories.length === 0) continue
+    const lines: string[] = []
+    lines.push('<memory_scope scope=' + DQ + group.scope + DQ + '>')
+    for (const memory of group.memories) {
+      lines.push('  <memory id=' + DQ + memory.id + DQ + ' status=' + DQ + memory.status + DQ + '>')
+      lines.push('    <content>' + memory.content + '</content>')
+      lines.push('    <rationale>' + memory.rationale + '</rationale>')
+      for (const reinforce of memory.reinforces) {
+        lines.push('    <reinforce id=' + DQ + reinforce.id + DQ + '>')
+        lines.push('      <content>' + reinforce.content + '</content>')
+        lines.push('      <rationale>' + reinforce.rationale + '</rationale>')
+        lines.push('    </reinforce>')
+      }
+      lines.push('  </memory>')
+    }
+    lines.push('</memory_scope>')
+    blocks.push(lines.join(NL))
+  }
+  return blocks.join(NL)
+}
+export async function renderSessionMemory(
+  db: ServerOrm,
+  input: { userId: number | null; repoId: number | null },
+): Promise<string> {
+  return renderEffectiveMemory(await listEffectiveMemories(db, input))
+}

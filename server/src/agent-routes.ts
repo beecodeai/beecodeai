@@ -11,7 +11,7 @@ import {
   parse,
   type Register,
 } from './business-shared.js'
-import { agents, computers, memoryPools, modelProviders, users } from './db/schema.js'
+import { agents, computers, modelProviders, users } from './db/schema.js'
 import { type ModelApi, ModelApiSchema, providerModelApis } from './model-config.js'
 import { mapPostgresError } from './postgres-errors.js'
 import {
@@ -87,7 +87,6 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
     z.object({
       name: NameSchema,
       computerId: IdSchema,
-      memoryPoolId: IdSchema.optional(),
       description: z.string().optional(),
       providerId: NullableIdSchema.optional(),
       runtimeType: z.enum(AGENT_RUNTIME_TYPES),
@@ -117,36 +116,10 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
         reasoningEffort: p.reasoningEffort ?? null,
       }
       await validateModelSelection(ctx, selection, computerOwnerUserId)
-      let memoryPoolId = p.memoryPoolId
-      if (memoryPoolId !== undefined) {
-        const [pool] = await tx
-          .select({ id: memoryPools.id, ownerUserId: memoryPools.ownerUserId })
-          .from(memoryPools)
-          .where(and(eq(memoryPools.id, memoryPoolId), isNull(memoryPools.deletedAt)))
-          .limit(1)
-          .for('share')
-        if (!pool) objectNotFound('memoryPool', memoryPoolId)
-        // 池归属必须与目标 Computer owner 一致；超管也不得把自己的池绑到他人电脑
-        if (Number(pool.ownerUserId) !== computerOwnerUserId)
-          throw new RpcError('PermissionDenied', '记忆池不属于该电脑的负责人')
-      } else {
-        const [pool] = await tx
-          .insert(memoryPools)
-          .values({
-            ownerUserId: computerOwnerUserId,
-            name: p.name,
-            createdAt: time,
-            updatedAt: time,
-          })
-          .returning({ id: memoryPools.id })
-        if (!pool) throw new Error('Memory Pool insert returned no row')
-        memoryPoolId = pool.id
-      }
       const [created] = await tx
         .insert(agents)
         .values({
           computerId: p.computerId,
-          memoryPoolId,
           name: p.name,
           description: p.description ?? '',
           providerId: selection.providerId,

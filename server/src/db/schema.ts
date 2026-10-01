@@ -279,7 +279,7 @@ export const memoryPools = pgTable(
   'memoryPools',
   {
     id: id(),
-    // 创建者；memoryPool/create 取当前 human，agent/create 自动建池取目标 Computer owner
+    // legacy：记忆池已废弃（记忆机制 v67）；表与列保留，不再读写
     ownerUserId: integer('ownerUserId').notNull(),
     name: text('name').notNull(),
     mergedIntoPoolId: integer('mergedIntoPoolId'),
@@ -413,6 +413,81 @@ export const memoryReinforces = pgTable(
     createdAt: timestamp('createdAt').notNull(),
   },
   (table) => [primaryKey({ columns: [table.memoryId, table.taskId] })],
+)
+
+// 记忆机制（提案 v67）：一张表三种 kind，scope 两值，status 按 kind 取值；
+// 旧 memories / memoryPools / memoryReinforces / agents.memoryPoolId 仅保留为 legacy、不再读写。
+export const memoryEntries = pgTable(
+  'memoryEntries',
+  {
+    id: id(),
+    kind: text('kind').notNull(),
+    parentId: integer('parentId'),
+    status: text('status'),
+    scope: text('scope'),
+    repoId: integer('repoId'),
+    userId: integer('userId'),
+    content: text('content').notNull(),
+    background: text('background').notNull(),
+    rationale: text('rationale').notNull(),
+    tokenCount: integer('tokenCount').notNull(),
+    sourceEventId: integer('sourceEventId').notNull(),
+    sourceTaskId: integer('sourceTaskId').notNull(),
+    sourceText: text('sourceText').notNull(),
+    sourceUserId: integer('sourceUserId').notNull(),
+    createdAt: timestamp('createdAt').notNull(),
+    updatedAt: timestamp('updatedAt').notNull(),
+    deletedAt: timestamp('deletedAt'),
+    deletedByUserId: integer('deletedByUserId'),
+  },
+  (table) => [
+    check('memoryEntries_kind', sql`${table.kind} IN ('quote','reinforce','forgot')`),
+    check(
+      'memoryEntries_status',
+      sql`${table.status} IS NULL OR ${table.status} IN ('draft','unverified','verified','forgotten','active')`,
+    ),
+    check('memoryEntries_scope', sql`${table.scope} IS NULL OR ${table.scope} IN ('repo','user')`),
+    check(
+      'memoryEntries_shape',
+      sql`
+        (${table.kind} = 'quote' AND ${table.parentId} IS NULL AND ${table.status} IS NOT NULL AND ${table.scope} IS NOT NULL
+          AND ((${table.scope} = 'repo' AND ${table.repoId} IS NOT NULL AND ${table.userId} IS NULL)
+            OR (${table.scope} = 'user' AND ${table.userId} IS NOT NULL AND ${table.repoId} IS NULL)))
+        OR (${table.kind} = 'reinforce' AND ${table.parentId} IS NOT NULL AND ${table.status} IN ('draft','active','forgotten')
+          AND ${table.scope} IS NULL AND ${table.repoId} IS NULL AND ${table.userId} IS NULL)
+        OR (${table.kind} = 'forgot' AND ${table.parentId} IS NOT NULL AND ${table.status} IN ('draft','active')
+          AND ${table.scope} IS NULL AND ${table.repoId} IS NULL AND ${table.userId} IS NULL)
+      `,
+    ),
+    check(
+      'memoryEntries_deleted',
+      sql`
+        (${table.deletedAt} IS NULL AND ${table.deletedByUserId} IS NULL)
+        OR (${table.deletedAt} IS NOT NULL AND ${table.deletedByUserId} IS NOT NULL)
+      `,
+    ),
+    uniqueIndex('idx_memoryEntries_quote_event')
+      .on(table.sourceEventId)
+      .where(sql`${table.kind} = 'quote' AND ${table.deletedAt} IS NULL`),
+    uniqueIndex('idx_memoryEntries_child_event')
+      .on(table.sourceEventId, table.parentId)
+      .where(sql`${table.kind} IN ('reinforce','forgot') AND ${table.deletedAt} IS NULL`),
+    uniqueIndex('idx_memoryEntries_reinforce_task')
+      .on(table.parentId, table.sourceTaskId)
+      .where(
+        sql`${table.kind} = 'reinforce' AND ${table.deletedAt} IS NULL AND ${table.status} <> 'forgotten'`,
+      ),
+    uniqueIndex('idx_memoryEntries_forgot_once')
+      .on(table.parentId)
+      .where(sql`${table.kind} = 'forgot' AND ${table.deletedAt} IS NULL`),
+    index('idx_memoryEntries_repo')
+      .on(table.scope, table.repoId, table.status)
+      .where(sql`${table.deletedAt} IS NULL`),
+    index('idx_memoryEntries_user')
+      .on(table.scope, table.userId, table.status)
+      .where(sql`${table.deletedAt} IS NULL`),
+    index('idx_memoryEntries_parent').on(table.parentId),
+  ],
 )
 
 export const tasks = pgTable(

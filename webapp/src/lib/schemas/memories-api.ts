@@ -1,39 +1,94 @@
-export type MemoryScope = 'agent' | 'repo'
-export type AgentMemoryStatus = 'active' | 'overflow' | 'forgotten'
+/**
+ * 记忆条目 API 类型 — 与 server/src/services/memory-entries.ts 的投影一致。
+ *
+ * 五阶段状态的取值按 kind 不同：quote = draft | unverified | verified | forgotten；
+ * reinforce = draft | active | forgotten；forgot = draft | active。
+ */
 
-export interface AgentMemoryResponse {
+export type MemoryKind = 'quote' | 'reinforce' | 'forgot'
+export type MemoryScope = 'user' | 'repo'
+export type MemoryStatus = 'draft' | 'unverified' | 'verified' | 'forgotten' | 'active'
+
+/** 列表行投影（memory/list）。 */
+export interface MemoryEntryLite {
   id: number
-  scope: MemoryScope
-  memoryPoolId: number | null
-  repoId: number | null
-  name: string | null
+  kind: MemoryKind
+  status: MemoryStatus | null
+  parentId: number | null
   content: string
-  version: number
-  createdTaskId: number | null
-  createdTaskRepoName?: string | null
-  createdAgentId: number | null
-  lastUsedTaskId: number | null
-  usedTaskCount: number
-  lastActivatedAt: number
+  reinforceCount: number
+  createdAt: number
+  sourceTaskId: number
+  sourceTaskTitle: string | null
+  deletedAt: number | null
+}
+
+/** 详情主体投影（memory/get）。 */
+export interface MemoryEntry {
+  id: number
+  kind: MemoryKind
+  status: MemoryStatus | null
+  parentId: number | null
+  scope: MemoryScope | null
+  content: string
+  background: string
+  rationale: string
+  sourceEventId: number
+  sourceTaskId: number
+  sourceTaskTitle: string | null
+  sourceText: string
+  sourceUserId: number | null
+  reinforceCount: number
   createdAt: number
   updatedAt: number
   deletedAt: number | null
 }
-export interface AgentMemoryView extends AgentMemoryResponse {
-  status: AgentMemoryStatus
-  rank: number | null
-  contentTokens: number
-  reinforceNotes: Array<{ taskId: number; note: string; agentId: number; createdAt: number }>
+
+/** 子条投影：quote 的强化 / 遗忘；reinforce 的遗忘。 */
+export interface MemoryChild {
+  id: number
+  kind: MemoryKind
+  status: MemoryStatus | null
+  content: string
+  background: string
+  rationale: string
+  sourceTaskId: number
+  sourceTaskTitle: string | null
+  createdAt: number
 }
-export interface MemoryEffectiveContext {
-  capacityTokens: number
-  usedTokens: number
-  totalTokens?: number
+
+/** 该条记录自己的来源事件与人类原话。 */
+export interface MemorySource {
+  eventId: number
+  taskId: number
+  taskTitle: string | null
+  text: string
+  userId: number | null
+  createdAt: number
 }
-export interface AgentMemoryState {
-  effectiveContexts: Partial<Record<MemoryScope, MemoryEffectiveContext>>
-  items: AgentMemoryView[]
+
+export interface MemoryParent {
+  id: number
+  kind: MemoryKind
+  content: string
 }
-export interface AgentMemoryMutationState {
-  affectedMemoryIds: number[]
+
+export interface MemoryGetResult {
+  entry: MemoryEntry
+  children: MemoryChild[]
+  parent: MemoryParent | null
+  source: MemorySource
+}
+
+export interface MemoryListParams {
+  userId?: number
+  repoId?: number
+  kind?: MemoryKind | 'all'
+  status?: MemoryStatus[] | 'all'
+  parentId?: number
+  includeDeleted?: boolean
+}
+
+export interface MemoryListResult {
+  items: MemoryEntryLite[]
 }

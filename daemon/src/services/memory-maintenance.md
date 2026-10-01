@@ -25,27 +25,26 @@
 
 Boss 纠正、request-changes/reject、事故、同类复发、高风险任务：必须完成独立复盘与交叉互评并收敛后才维护。普通成功小任务：各自简短复盘后即可进入维护。单 Agent 任务：发出复盘评论后直接进入维护。
 
-多 Agent 任务收敛后，Repo Memory 由 executor 统一维护：其他 Agent 在复盘/互评评论里写明要补进 Repo 记忆的结论，由 executor 合并落地；Agent Memory 由各 Agent 各自维护。
+多 Agent 任务收敛后，代码库级记忆由 executor 统一维护：其他 Agent 在复盘/互评评论里写明要补进代码库记忆的结论，由 executor 合并落地；用户级记忆由各 Agent 各自维护。
 
-## 三、维护 Memory（以校正后的结论为准）
+## 三、整理记忆（以校正后的结论为准）
 
-1. 运行 beecodeai memory list 查看 Agent Memory 与 Repo Memory 及 overflow 条目。
-   - edit 用 list 里的 version 带 --if-version；若提示 Memory 已被修改，重新 list 取得最新正文再改。
-   - add 若提示同名已存在，改 edit 合并到已有条目，不新增重复。
-2. 按错误诊断选择动作：
-   - 提炼错：edit 正文，重写条件/cue/边界；
-   - 没想起：磨利正文 cue，等后续任务成功识别再积累 note；
-   - 映射错：补边界与反例，等成功迁移再存新 cue。
-3. 逐条回顾本次被 Boss 纠正过的点：已有条目覆盖的就 edit 那条（磨利信号、收窄边界、补上新案例），没有才 add，同一教训不并列多条。
-   - 发现违反了已有条目时：条目本身准确、只是没想起的，reinforce 并如实写 note（记录漏看的现场与纠正后的做法）；条目边界错的，edit 那条。
-   - 同一教训多次复发的，只靠记忆不可靠：能写成测试、lint 规则或门禁的，提独立任务落实成自动化检查；属于提示词或流程改动的，单独提任务；其余的留在记忆里，把触发条件写到最具体。
-4. 先整理后新增：修订过时表述、按主题归并重复条目（同一教训散落多条的，合并成一条"信号清单→动作"的高密度条目）、忘记低价值；overflow 条目全部处理完——逐条判断价值后改写、合并或删除；低频长文同样不留原样。
-5. 新增 Memory 前先选对地方：教训换一个无关仓库仍然成立的，写 Agent Memory；只在当前代码库成立的，写 Repo Memory。发现已有条目放错了位置，用 edit 移到正确的地方。
-6. 对本任务中与你的判断相关、被纠正后才对上号、或实际改变了行动的 Memory 执行 reinforce——记忆是写给以后的自己看的，reinforce 让相关线索下次更容易被想起（--note 必填，写 cue："现场信号/新情境差异 → 触发的规则边界 → 改变的决定"，结果仅在可验证时写；同一表面情境不写近义 note，不复读条目名）；确有新认知最后 add。
-7. Memory 只写提炼后的结论与做法：任务事件、评论、Git 历史、测试输出是证据，留在原处，需要指向时用 mention 链接，不要把原文抄进记忆。
+1. 复盘评论收敛后，executor 运行 beecodeai memory list --kind all --status draft 看待审批草稿（三类），再运行 memory list（默认 kind=quote、unverified+verified，即会注入的集合）。
+2. 准入标准（必须满足其一）：(a) 对 Agent 的明确纠正；(b) 明确、已定、可长期适用的一般规范。
+   以下不记：探索性/不确定想法、提问、一次性任务指令、事实汇报/证据、私事、已被推翻的结论。
+3. 写一条记忆 memory record --event <人类评论事件ID> --source-text <该评论里的逐字原话>：
+   --content：一句话规则；贴紧原话、只做小幅规范、不扩写；≤40t；一条一个规则。
+   --background：如实写当时现场（信号/动作/现象），自包含，不写"以后遇到类似情况"，不重复时间；≤100t。
+   --rationale：为什么成立 / 要维护什么性质 / 不做会怎样；不复述动作；≤60t。
+   --scope（仅创建时必填）：换一个无关代码库仍成立 → user；只在本库成立的设计决策/不变量 → repo；强化/遗忘不传 scope，等于目标记忆的 scope。
+   程序会校验：事件是人类评论、sourceText 逐字子串、content 与 sourceText 相似度 ≥0.67、字段限额、唯一约束。
+4. 审批（三类都要）：executor 写完后由 reviewer 对每条 draft 执行 beecodeai memory review <id> --accept——quote → unverified、reinforce → active、forgot → active 并施加；若返回 MEMORY_SCOPE_FULL / MEMORY_REINFORCE_LIMIT，先 forget / delete 低价值条目再 accept；Reject = beecodeai memory review <id> --reject（软删除）；单 Agent 任务自审。只审本任务（sourceTask）产生的 draft。
+5. 已有同规则：跨任务 → memory record --reinforce <id>（禁止同任务自强化；写成 draft，需 reviewer accept 才生效）；本任务内再次出现 → 忽略。
+6. 记错/失效 → memory record --forget <id>（写成 draft，accept 后生效；只能忘已生效的目标）；要改规则 → 新建一条再 forget 旧条。
+7. 事实不写；经验/流程 how-to 写 repo docs 或 skill。
 
 ## 四、完成条件与维护结果
 
-维护完成的条件：无 overflow 条目。
+维护完成的条件：本任务产生的三类 draft 已全部处理（accept 或 reject）。
 
-最后，发一条 Memory 维护结果评论，用 diff 格式展示每条变更：edit 的旧正文（-）与新正文（+）、新增条目的正文（+）、忘记的条目（-）；无变更也要说明。
+最后，发一条 Memory 维护结果评论，用 diff 格式展示每条变更：新增 / 强化的正文（+）、遗忘 / 删除的条目（-）；无变更也要说明。

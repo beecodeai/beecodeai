@@ -1,46 +1,35 @@
-import type { AgentMemoryMutationState, AgentMemoryState } from '../../schemas/memories-api.js'
-import type { HttpClient } from '../http-transport.js'
+/**
+ * Memory 模块 — 记忆条目查询与软删除
+ *
+ * POST /api/memory/{list|get|delete}
+ * 写入（record/review）只由 Agent CLI 调用，Webapp 仅查看 + 删除。
+ */
 
-export type AgentMemoryTarget = { scope: 'agent'; memoryPoolId: number }
-export type RepoMemoryTarget = { scope: 'repo'; repoId: number }
-export type MemoryTarget = AgentMemoryTarget | RepoMemoryTarget
-const humanActor = { authorType: 'human' as const }
+import type {
+  MemoryEntryLite,
+  MemoryGetResult,
+  MemoryListParams,
+} from '../../schemas/memories-api.js'
+import type { HttpClient } from '../http-transport.js'
 
 export class MemoryModule {
   readonly #http: HttpClient
+
   constructor(http: HttpClient) {
     this.#http = http
   }
 
-  list(params: MemoryTarget): Promise<AgentMemoryState> {
-    const { scope, ...owner } = params
-    return this.#http.post('memory/list', {
-      ...owner,
-      ...humanActor,
-      scopes: [scope],
-      includeForgotten: true,
-    })
+  list(params: MemoryListParams): Promise<MemoryEntryLite[]> {
+    return this.#http
+      .post('memory/list', { ...params })
+      .then((response) => (response as { items: MemoryEntryLite[] }).items)
   }
-  add(
-    params: MemoryTarget & { name: string; contents: string[] },
-  ): Promise<AgentMemoryMutationState> {
-    return this.#http.post('memory/add', { ...params, ...humanActor })
+
+  get(id: number): Promise<MemoryGetResult> {
+    return this.#http.post<MemoryGetResult>('memory/get', { id })
   }
-  edit(params: {
-    id: number
-    ifVersion: number
-    name?: string
-    content?: string
-  }): Promise<AgentMemoryMutationState> {
-    return this.#http.post('memory/edit', { ...params, ...humanActor })
-  }
-  forget(params: { ids: number[] }): Promise<AgentMemoryMutationState> {
-    return this.#http.post('memory/forget', { ...params, ...humanActor })
-  }
-  restore(params: { ids: number[] }): Promise<AgentMemoryMutationState> {
-    return this.#http.post('memory/restore', { ...params, ...humanActor })
-  }
-  purge(params: { ids: number[] }): Promise<AgentMemoryMutationState> {
-    return this.#http.post('memory/purge', { ...params, ...humanActor })
+
+  delete(id: number): Promise<Record<string, never>> {
+    return this.#http.post<Record<string, never>>('memory/delete', { id })
   }
 }

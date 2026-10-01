@@ -1,55 +1,47 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
-import type { AgentMemoryView } from '@/lib/schemas/memories-api'
-import { MemoryEditor, MemoryTitle } from '@/pages/memories/presentation'
+import { describe, expect, it } from 'vitest'
+import {
+  MEMORY_GROUPS,
+  memoryGroupKey,
+  memoryRowMeta,
+  memoryStatusBadge,
+} from '@/pages/memories/presentation'
 
-const memory = {
-  id: 12,
-  scope: 'agent',
-  memoryPoolId: 1,
-  repoId: null,
-  name: 'PS5.1 用 taskkill 回收进程树',
-  content: '正文',
-  createdTaskId: null,
-  createdTaskRepoName: null,
-  createdAgentId: null,
-  lastUsedTaskId: null,
-  usedTaskCount: 0,
-  lastActivatedAt: 1,
-  createdAt: 1,
-  updatedAt: 1,
-  deletedAt: null,
-  status: 'active',
-  rank: 1,
-  contentTokens: 2,
-  reinforceNotes: [],
-} satisfies AgentMemoryView
-
-describe('Memory name presentation', () => {
-  it('uses name as the title and exposes an explicit legacy fallback', () => {
-    const { rerender } = render(<MemoryTitle memory={memory} />)
-    expect(screen.getByRole('heading')).toHaveTextContent(memory.name)
-
-    rerender(<MemoryTitle memory={{ ...memory, name: null }} />)
-    expect(screen.getByRole('heading')).toHaveTextContent('未命名 Memory #12')
+describe('memory presentation', () => {
+  it('lists the four trust groups with verified/unverified expanded by default', () => {
+    expect(MEMORY_GROUPS.map((group) => group.key)).toEqual([
+      'verified',
+      'unverified',
+      'draft',
+      'forgotten',
+    ])
+    expect(MEMORY_GROUPS.filter((group) => group.defaultOpen).map((group) => group.key)).toEqual([
+      'verified',
+      'unverified',
+    ])
   })
 
-  it('shows the shared token count and blocks names over 20 tokens', () => {
-    const props = {
-      editor: { mode: 'add', memory: null } as const,
-      content: '正文',
-      saving: false,
-      onNameChange: vi.fn(),
-      onContentChange: vi.fn(),
-      onClose: vi.fn(),
-      onSave: vi.fn(),
-    }
-    const { rerender } = render(<MemoryEditor {...props} name={'a'.repeat(80)} />)
-    expect(screen.getByText('20 / 20 tokens')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
+  it('groups only the four quote statuses', () => {
+    expect(memoryGroupKey('verified')).toBe('verified')
+    expect(memoryGroupKey('unverified')).toBe('unverified')
+    expect(memoryGroupKey('draft')).toBe('draft')
+    expect(memoryGroupKey('forgotten')).toBe('forgotten')
+    expect(memoryGroupKey('active')).toBeNull()
+  })
 
-    rerender(<MemoryEditor {...props} name={'a'.repeat(81)} />)
-    expect(screen.getByText('21 / 20 tokens')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
+  it('maps badges by status and kind; active has no badge', () => {
+    expect(memoryStatusBadge('verified', 'quote')?.label).toBe('已验证')
+    expect(memoryStatusBadge('unverified', 'quote')?.label).toBe('未验证')
+    expect(memoryStatusBadge('draft', 'quote')?.label).toBe('草稿 · 暂不生效')
+    expect(memoryStatusBadge('forgotten', 'quote')?.label).toBe('已遗忘')
+    expect(memoryStatusBadge('forgotten', 'reinforce')?.label).toBe('已撤回')
+    expect(memoryStatusBadge('active', 'reinforce')).toBeNull()
+    expect(memoryStatusBadge('active', 'forgot')).toBeNull()
+  })
+
+  it('formats row meta by active reinforce count', () => {
+    expect(
+      memoryRowMeta({ reinforceCount: 3, createdAt: Date.now() - 2 * 24 * 60 * 60 * 1000 }),
+    ).toContain('强化 3')
+    expect(memoryRowMeta({ reinforceCount: 0, createdAt: Date.now() })).toBe('还没有强化')
   })
 })

@@ -1,7 +1,10 @@
-import { useEffect, useRef } from 'react'
+import { Brain, ChevronRight } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
 import { pushOverlayBackHandler } from '@/navigation/overlay-back'
+import { getClient } from '@/services/agent-client'
 import { useUserStore } from '@/services/user-store'
 import { useUserCardStore } from './user-card-store'
 
@@ -18,6 +21,8 @@ export function UserCardSheet() {
   const loading = useUserStore((state) => state.loading)
   const error = useUserStore((state) => state.error)
   const fetchUsers = useUserStore((state) => state.fetchUsers)
+  const navigate = useNavigate()
+  const [memoryCount, setMemoryCount] = useState<number | undefined>(undefined)
   const fetchedRef = useRef<number | null>(null)
 
   useEffect(() => {
@@ -27,6 +32,27 @@ export function UserCardSheet() {
     }
     return pushOverlayBackHandler(close)
   }, [userId, close])
+
+  useEffect(() => {
+    if (userId === null) {
+      setMemoryCount(undefined)
+      return
+    }
+    const client = getClient()
+    if (!client) return
+    let cancelled = false
+    void client.memory
+      .list({ userId, kind: 'quote', status: ['unverified', 'verified'] })
+      .then((items) => {
+        if (!cancelled) setMemoryCount(items.length)
+      })
+      .catch(() => {
+        if (!cancelled) setMemoryCount(undefined)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [userId])
 
   useEffect(() => {
     if (userId === null || loading || error || users.length > 0) return
@@ -62,6 +88,27 @@ export function UserCardSheet() {
             <div className="px-4 pb-6">
               <InfoRow label="邮箱" value={user.email} />
               {user.status === 'disabled' && <InfoRow label="状态" value="已停用" destructive />}
+              <button
+                type="button"
+                className="flex w-full items-center justify-between gap-3 border-b border-border py-3 text-left text-[16px] last:border-0 active:bg-muted/50"
+                onClick={() => {
+                  close()
+                  navigate(`/users/${user.id}/memories`)
+                }}
+              >
+                <span className="flex items-center gap-2 text-foreground">
+                  <Brain size={18} className="text-muted-foreground" />
+                  记忆
+                </span>
+                <span className="flex items-center gap-1 text-muted-foreground">
+                  {memoryCount !== undefined && (
+                    <span className="text-sm tabular-nums text-muted-foreground/50">
+                      {memoryCount}
+                    </span>
+                  )}
+                  <ChevronRight size={18} className="text-muted-foreground/50" />
+                </span>
+              </button>
             </div>
           </>
         ) : (

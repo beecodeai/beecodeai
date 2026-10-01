@@ -1,0 +1,394 @@
+/**
+ * 记忆详情 — /memories/:id，按 entry.kind 渲染 quote / reinforce / forgot 三形态。
+ *
+ * quote / reinforce 底部可删除（Drawer 确认，软删除不撤销，成功后返回上一页）；
+ * forgot 是撤回留痕，不显示删除。删除可见性由入口上下文决定（列表传入 state.canDelete），
+ * 未知上下文默认显示、由服务端兜底校验并把失败显示在界面。
+ */
+import { ChevronRight } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { useLocation, useNavigate, useParams } from 'react-router'
+import { toast } from 'sonner'
+import { PageHeader } from '@/components/page-header'
+import { PageLayout } from '@/components/page-layout'
+import {
+  Button,
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerFooter,
+  DrawerHeader,
+  DrawerTitle,
+} from '@/components/ui'
+import type { MemoryChild, MemoryGetResult, MemorySource } from '@/lib/schemas/memories-api'
+import { isSdkError } from '@/lib/sdk'
+import { getClient } from '@/services/agent-client'
+import { useUserStore } from '@/services/user-store'
+import { parsePositiveIdParam } from '@/utils/task-id'
+import { memoryErrorMessage } from './error-message'
+import {
+  formatMemoryRelativeTime,
+  MemoryCard,
+  MemorySectionTitle,
+  MemoryStatusBadge,
+} from './presentation'
+
+function summarize(text: string, max = 24): string {
+  const compact = text.replace(/\s+/g, ' ').trim()
+  return compact.length > max ? `${compact.slice(0, max)}…` : compact
+}
+
+function BodyCard({
+  header,
+  content,
+  rationale,
+}: {
+  header?: ReactNode
+  content: string
+  rationale: string
+}) {
+  return (
+    <MemoryCard>
+      {header && <div className="mb-2 flex flex-wrap items-center gap-2">{header}</div>}
+      <p className="whitespace-pre-wrap break-words text-[17px] font-medium leading-[27px] text-foreground">
+        {content}
+      </p>
+      {rationale.trim() && (
+        <div className="mt-3">
+          <MemorySectionTitle>为什么</MemorySectionTitle>
+          <p className="mt-1 whitespace-pre-wrap break-words text-[15px] leading-6 text-foreground">
+            {rationale}
+          </p>
+        </div>
+      )}
+    </MemoryCard>
+  )
+}
+
+function BackgroundCard({ background }: { background: string }) {
+  if (!background.trim()) return null
+  return (
+    <MemoryCard>
+      <MemorySectionTitle>当时的情况</MemorySectionTitle>
+      <p className="mt-1 whitespace-pre-wrap break-words text-[15px] leading-6 text-foreground">
+        {background}
+      </p>
+    </MemoryCard>
+  )
+}
+
+function SourceCard({ source }: { source: MemorySource }) {
+  const navigate = useNavigate()
+  const users = useUserStore((state) => state.users)
+  const proposer =
+    source.userId === null
+      ? '未知用户'
+      : (users.find((user) => user.id === source.userId)?.displayName ?? `用户 #${source.userId}`)
+  return (
+    <MemoryCard>
+      <MemorySectionTitle>来源</MemorySectionTitle>
+      <blockquote className="mt-2 whitespace-pre-wrap break-words border-l-[3px] border-border pl-3 text-[15px] leading-6 text-muted-foreground">
+        {source.text}
+      </blockquote>
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span>{proposer}</span>
+        <span>{formatMemoryRelativeTime(source.createdAt)}</span>
+        <button
+          type="button"
+          className="text-primary"
+          onClick={() => navigate(`/home/tasks/${source.taskId}`)}
+        >
+          {source.taskTitle ?? `任务 #${source.taskId}`}
+        </button>
+      </div>
+    </MemoryCard>
+  )
+}
+
+function NavCard({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex w-full items-center gap-2 rounded-xl border border-border bg-background px-3.5 py-3 text-left active:bg-muted/50"
+    >
+      <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-foreground">
+        {label}
+      </span>
+      <ChevronRight size={18} className="shrink-0 text-muted-foreground/60" />
+    </button>
+  )
+}
+
+function ChildRow({ child, canDelete }: { child: MemoryChild; canDelete: boolean }) {
+  const navigate = useNavigate()
+  return (
+    <button
+      type="button"
+      onClick={() => navigate(`/memories/${child.id}`, { state: { canDelete } })}
+      className="flex w-full items-start gap-2 px-3.5 py-3 text-left active:bg-muted/50"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block whitespace-pre-wrap break-words text-[15px] font-medium leading-6 text-foreground">
+          {child.content}
+        </span>
+        <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+          <MemoryStatusBadge status={child.status} kind={child.kind} />
+          <span>{formatMemoryRelativeTime(child.createdAt)}</span>
+        </span>
+      </span>
+      <ChevronRight size={18} className="mt-0.5 shrink-0 text-muted-foreground/50" />
+    </button>
+  )
+}
+
+function ChildListCard({
+  title,
+  rows,
+  canDelete,
+}: {
+  title: string
+  rows: MemoryChild[]
+  canDelete: boolean
+}) {
+  if (rows.length === 0) return null
+  return (
+    <section className="overflow-hidden rounded-xl border border-border bg-background">
+      <div className="border-b border-border px-3.5 py-3">
+        <MemorySectionTitle>{title}</MemorySectionTitle>
+      </div>
+      <div className="divide-y divide-[#f1f2f4]">
+        {rows.map((child) => (
+          <ChildRow key={child.id} child={child} canDelete={canDelete} />
+        ))}
+      </div>
+    </section>
+  )
+}
+
+export function MemoryDetailPage() {
+  const { id: idParam } = useParams<{ id: string }>()
+  const id = parsePositiveIdParam(idParam)
+  const navigate = useNavigate()
+  const location = useLocation()
+  const [result, setResult] = useState<MemoryGetResult | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [confirmOpen, setConfirmOpen] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+
+  const contextCanDelete =
+    (location.state as { canDelete?: boolean } | null | undefined)?.canDelete ?? true
+
+  const load = useCallback(async () => {
+    if (id === undefined) {
+      setResult(null)
+      setError('记忆不存在')
+      setLoading(false)
+      return
+    }
+    const client = getClient()
+    if (!client) {
+      setResult(null)
+      setError('未连接 Server')
+      setLoading(false)
+      return
+    }
+    setLoading(true)
+    setError('')
+    try {
+      setResult(await client.memory.get(id))
+    } catch (cause) {
+      setResult(null)
+      console.error(cause)
+      setError(
+        isSdkError(cause) && cause.code === 'ObjectNotFound'
+          ? '记忆不存在或已删除'
+          : '记忆加载失败',
+      )
+    } finally {
+      setLoading(false)
+    }
+  }, [id])
+
+  useEffect(() => void load(), [load])
+
+  async function confirmDelete() {
+    const client = getClient()
+    if (!client || !result) return
+    setDeleting(true)
+    try {
+      await client.memory.delete(result.entry.id)
+      toast.success('已删除')
+      navigate(-1)
+    } catch (cause) {
+      toast.error(memoryErrorMessage(cause, '删除失败'))
+      setDeleting(false)
+      setConfirmOpen(false)
+    }
+  }
+
+  const entry = result?.entry
+  const title =
+    entry?.kind === 'reinforce' ? '强化记录' : entry?.kind === 'forgot' ? '遗忘记录' : '记忆'
+  const deleted = entry !== undefined && entry.deletedAt !== null
+  const canDeleteRecord = contextCanDelete
+  const reinforceChildren = result?.children.filter((child) => child.kind === 'reinforce') ?? []
+  const activeReinforces = reinforceChildren.filter((child) => child.status === 'active')
+  const draftReinforces = reinforceChildren.filter((child) => child.status === 'draft')
+  const forgotChildren = result?.children.filter((child) => child.kind === 'forgot') ?? []
+
+  return (
+    <PageLayout>
+      <PageHeader title={title} backButton />
+      <div
+        className="flex-1 overflow-auto bg-[#f4f5f7]"
+        style={{ paddingBottom: 'var(--safe-area-bottom)' }}
+      >
+        <div className="space-y-3 px-4 py-4">
+          {loading ? (
+            [0, 1, 2].map((index) => (
+              <div
+                key={index}
+                className="h-24 animate-pulse rounded-xl border border-border bg-background"
+              />
+            ))
+          ) : error || !entry || !result ? (
+            <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4 px-6 text-center">
+              <p className="text-sm text-muted-foreground">{error || '记忆不存在或已删除'}</p>
+              <Button variant="outline" size="sm" onClick={() => void load()}>
+                重试
+              </Button>
+            </div>
+          ) : deleted ? (
+            <div className="flex min-h-[50vh] items-center justify-center px-6">
+              <p className="text-sm text-muted-foreground">这条记忆已删除</p>
+            </div>
+          ) : entry.kind === 'quote' ? (
+            <>
+              <BodyCard
+                header={
+                  <>
+                    <MemoryStatusBadge status={entry.status} kind="quote" />
+                    <span className="text-xs font-medium text-primary">
+                      强化 {entry.reinforceCount}
+                    </span>
+                  </>
+                }
+                content={entry.content}
+                rationale={entry.rationale}
+              />
+              <BackgroundCard background={entry.background} />
+              <SourceCard source={result.source} />
+              <ChildListCard
+                title={`强化记录 ${activeReinforces.length}`}
+                rows={[...activeReinforces, ...draftReinforces]}
+                canDelete={canDeleteRecord}
+              />
+              <ChildListCard title="遗忘记录" rows={forgotChildren} canDelete={canDeleteRecord} />
+              {canDeleteRecord && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmOpen(true)}
+                  className="w-full rounded-xl border border-border bg-background px-3.5 py-3.5 text-center text-base font-medium text-[#f44336] active:bg-muted/50"
+                >
+                  删除这条记忆
+                </button>
+              )}
+            </>
+          ) : entry.kind === 'reinforce' ? (
+            <>
+              {result.parent && (
+                <NavCard
+                  label={`强化了「${summarize(result.parent.content)}」`}
+                  onClick={() =>
+                    result.parent &&
+                    navigate(`/memories/${result.parent.id}`, {
+                      state: { canDelete: canDeleteRecord },
+                    })
+                  }
+                />
+              )}
+              <BodyCard
+                header={<MemoryStatusBadge status={entry.status} kind="reinforce" />}
+                content={entry.content}
+                rationale={entry.rationale}
+              />
+              <BackgroundCard background={entry.background} />
+              <SourceCard source={result.source} />
+              <ChildListCard title="遗忘记录" rows={forgotChildren} canDelete={canDeleteRecord} />
+              {canDeleteRecord && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmOpen(true)}
+                  className="w-full rounded-xl border border-border bg-background px-3.5 py-3.5 text-center text-base font-medium text-[#f44336] active:bg-muted/50"
+                >
+                  删除这条强化
+                </button>
+              )}
+            </>
+          ) : (
+            <>
+              {result.parent && (
+                <NavCard
+                  label={
+                    result.parent.kind === 'reinforce'
+                      ? `撤回了「${summarize(result.parent.content)}」`
+                      : `遗忘了「${summarize(result.parent.content)}」`
+                  }
+                  onClick={() =>
+                    result.parent &&
+                    navigate(`/memories/${result.parent.id}`, {
+                      state: { canDelete: canDeleteRecord },
+                    })
+                  }
+                />
+              )}
+              <BodyCard
+                header={<MemoryStatusBadge status={entry.status} kind="forgot" />}
+                content={entry.content}
+                rationale={entry.rationale}
+              />
+              <BackgroundCard background={entry.background} />
+              <SourceCard source={result.source} />
+            </>
+          )}
+        </div>
+      </div>
+
+      <Drawer open={confirmOpen} onOpenChange={setConfirmOpen}>
+        <DrawerContent>
+          <DrawerHeader>
+            <DrawerTitle>
+              {entry?.kind === 'reinforce' ? '删除这条强化？' : '删除这条记忆？'}
+            </DrawerTitle>
+            <DrawerDescription className="mt-2 leading-6">
+              {entry?.kind === 'reinforce'
+                ? '删除后这条强化不再生效；若它是这条记忆唯一的强化，记忆会回到「未验证」。'
+                : '删除后这条记忆将不再生效。'}
+            </DrawerDescription>
+          </DrawerHeader>
+          <DrawerFooter>
+            <Button
+              variant="destructive"
+              size="lg"
+              onClick={() => void confirmDelete()}
+              disabled={deleting}
+            >
+              {deleting ? '删除中…' : '删除'}
+            </Button>
+            <Button
+              variant="ghost"
+              size="lg"
+              onClick={() => setConfirmOpen(false)}
+              disabled={deleting}
+            >
+              取消
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
+    </PageLayout>
+  )
+}

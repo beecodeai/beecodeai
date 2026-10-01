@@ -4,7 +4,6 @@ import { type AgentConfig, getAgentStatus } from '@/services/agent-store'
 const agent: AgentConfig = {
   id: 1,
   computerId: 2,
-  memoryPoolId: null,
   name: 'Agent A',
   providerId: null,
   builtinModel: '',

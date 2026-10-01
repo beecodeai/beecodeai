@@ -6,7 +6,6 @@ import { AgentDetail } from '@/pages/agents/detail'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
-import { useMemoryPoolStore } from '@/services/memory-pool-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
@@ -15,7 +14,6 @@ vi.mock('@/services/agent-client', () => ({ getClient: vi.fn() }))
 const source = {
   id: 1,
   computerId: 11,
-  memoryPoolId: 21,
   name: 'Source Agent',
   providerId: 31,
   builtinModel: '',
@@ -77,19 +75,6 @@ describe('Agent copy through create page', () => {
       computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
-    useMemoryPoolStore.setState({
-      pools: [
-        {
-          id: 21,
-          name: 'Shared Memory',
-          mergedIntoPoolId: null,
-          deletedAt: null,
-          createdAt: 1,
-          updatedAt: 1,
-        },
-      ],
-      fetchPools: vi.fn().mockResolvedValue(undefined),
-    })
     useProviderStore.setState({
       providers: [
         {
@@ -142,8 +127,6 @@ describe('Agent copy through create page', () => {
     expect(screen.getAllByRole('button', { name: /QA Computer/ }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: /codebuddy/i }).length).toBeGreaterThan(0)
     expect(screen.getByPlaceholderText('可选，Agent 的描述信息')).toHaveValue('Copied description')
-    // 复制默认新建独立池，不继承源池
-    expect(screen.getAllByRole('button', { name: /新建独立池/ }).length).toBeGreaterThan(0)
     expect(await screen.findByText('Provider QA · provider-model')).toBeInTheDocument()
 
     fireEvent.change(nameInput, { target: { value: 'New Agent' } })
@@ -221,7 +204,6 @@ describe('Agent copy through create page', () => {
       computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
-    useMemoryPoolStore.setState({ pools: [], fetchPools: vi.fn().mockResolvedValue(undefined) })
     useProviderStore.setState({ providers: [] })
 
     render(
@@ -298,19 +280,6 @@ describe('Agent copy through create page', () => {
     useComputerStore.setState({
       computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
-    })
-    useMemoryPoolStore.setState({
-      pools: [
-        {
-          id: 21,
-          name: 'Shared Memory',
-          mergedIntoPoolId: null,
-          deletedAt: null,
-          createdAt: 1,
-          updatedAt: 1,
-        },
-      ],
-      fetchPools: vi.fn().mockResolvedValue(undefined),
     })
     useProviderStore.setState({
       providers: [
@@ -415,7 +384,6 @@ describe('Agent copy through create page', () => {
       computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
-    useMemoryPoolStore.setState({ pools: [], fetchPools: vi.fn().mockResolvedValue(undefined) })
     useProviderStore.setState({ providers: [] })
     useRuntimeInfoStore.setState({
       itemsByComputerId: {
@@ -504,7 +472,6 @@ describe('Agent copy through create page', () => {
       computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
-    useMemoryPoolStore.setState({ pools: [], fetchPools: vi.fn().mockResolvedValue(undefined) })
     useProviderStore.setState({
       providers: [
         {
@@ -587,7 +554,6 @@ describe('Agent copy through create page', () => {
       computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
       fetchComputers: vi.fn().mockResolvedValue(undefined),
     })
-    useMemoryPoolStore.setState({ pools: [], fetchPools: vi.fn().mockResolvedValue(undefined) })
     useProviderStore.setState({
       providers: [
         {
