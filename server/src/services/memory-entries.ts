@@ -293,6 +293,9 @@ export async function recordMemoryEntry(
       throw new RpcError('MEMORY_TARGET_INVALID', '当前任务不可写入记忆')
     if (!task.agentIds.includes(agentId))
       throw new RpcError('MEMORY_NOT_YOUR_TASK', '你不是该任务的成员')
+    // 新建 / 强化 / 遗忘三类写入都只由任务 executor 落地（Reviewer 只审；单 Agent 自审）。
+    if (task.executorAgentId !== agentId)
+      throw new RpcError('PermissionDenied', '只有任务执行者可以写入记忆')
     if (input.reinforceId !== undefined) {
       const targetId = input.reinforceId
       const target = await loadEntryRow(tx, targetId)
@@ -415,8 +418,6 @@ export async function recordMemoryEntry(
         .returning({ id: memoryEntries.id })
       return { id: Number(row?.id), kind: 'forgot', status: 'draft' }
     }
-    if (task.executorAgentId !== agentId)
-      throw new RpcError('PermissionDenied', '只有任务执行者可以新建记忆')
     const scope = input.scope
     if (scope !== 'user' && scope !== 'repo')
       throw new RpcError('InvalidParams', '新建记忆必须提供 --scope user|repo')

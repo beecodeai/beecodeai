@@ -350,6 +350,39 @@ describe('memoryEntries record/review', () => {
       }),
     ).rejects.toMatchObject({ code: 'MEMORY_REINFORCE_LIMIT' })
   })
+  it('强化 / 遗忘也只能由任务 executor 写，其他成员被拒', async () => {
+    const quote = await createQuote()
+    await reviewMemoryEntry(orm(), {
+      author: agent(11, 100),
+      actor: ACTOR_OWNER,
+      id: quote.id,
+      action: 'accept',
+    })
+    await expect(
+      recordMemoryEntry(orm(), {
+        author: agent(11, 100),
+        actor: ACTOR_OWNER,
+        eventId: 1002,
+        content: FORGET_CONTENT,
+        sourceText: COMMENT_2,
+        background: 'b',
+        rationale: 'r',
+        reinforceId: quote.id,
+      }),
+    ).rejects.toMatchObject({ code: 'PermissionDenied' })
+    await expect(
+      recordMemoryEntry(orm(), {
+        author: agent(11, 100),
+        actor: ACTOR_OWNER,
+        eventId: 1002,
+        content: FORGET_CONTENT,
+        sourceText: COMMENT_2,
+        background: 'b',
+        rationale: 'r',
+        forgetId: quote.id,
+      }),
+    ).rejects.toMatchObject({ code: 'PermissionDenied' })
+  })
 })
 
 describe('memoryEntries list/get/delete', () => {
