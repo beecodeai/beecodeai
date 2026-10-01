@@ -1,4 +1,6 @@
 {
+  "id": "0c4d54be-ef1c-4f02-9513-6954d50d1232",
+  "prevId": "ca04edea-eaa6-4d5e-96f4-517e47ecb5d9",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -205,12 +207,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "memoryPoolId": {
-          "name": "memoryPoolId",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
         "name": {
           "name": "name",
           "type": "text",
@@ -314,21 +310,6 @@
           "columns": [
             {
               "expression": "computerId",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_agents_memoryPoolId": {
-          "name": "idx_agents_memoryPoolId",
-          "columns": [
-            {
-              "expression": "memoryPoolId",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -1213,166 +1194,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.memories": {
-      "name": "memories",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "type": "byDefault",
-            "name": "memories_id_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "2147483647",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "scope": {
-          "name": "scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "memoryPoolId": {
-          "name": "memoryPoolId",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "repoId": {
-          "name": "repoId",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "content": {
-          "name": "content",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "version": {
-          "name": "version",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "createdTaskId": {
-          "name": "createdTaskId",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "createdAgentId": {
-          "name": "createdAgentId",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "lastUsedTaskId": {
-          "name": "lastUsedTaskId",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "usedTaskCount": {
-          "name": "usedTaskCount",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "lastActivatedAt": {
-          "name": "lastActivatedAt",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "createdAt": {
-          "name": "createdAt",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updatedAt": {
-          "name": "updatedAt",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "deletedAt": {
-          "name": "deletedAt",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "idx_memories_memoryPoolId": {
-          "name": "idx_memories_memoryPoolId",
-          "columns": [
-            {
-              "expression": "memoryPoolId",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_memories_repoId": {
-          "name": "idx_memories_repoId",
-          "columns": [
-            {
-              "expression": "repoId",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "memories_scope": {
-          "name": "memories_scope",
-          "value": "\"memories\".\"scope\" IN ('agent','repo')"
-        },
-        "memories_owner": {
-          "name": "memories_owner",
-          "value": "(\"memories\".\"scope\" = 'agent' AND \"memories\".\"memoryPoolId\" IS NOT NULL AND \"memories\".\"repoId\" IS NULL) OR (\"memories\".\"scope\" = 'repo' AND \"memories\".\"memoryPoolId\" IS NULL AND \"memories\".\"repoId\" IS NOT NULL)"
-        },
-        "memories_usedTaskCount": {
-          "name": "memories_usedTaskCount",
-          "value": "\"memories\".\"usedTaskCount\" >= 0"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.memoryEntries": {
       "name": "memoryEntries",
       "schema": "",
@@ -1678,170 +1499,6 @@
           "value": "\n        (\"memoryEntries\".\"deletedAt\" IS NULL AND \"memoryEntries\".\"deletedByUserId\" IS NULL)\n        OR (\"memoryEntries\".\"deletedAt\" IS NOT NULL AND \"memoryEntries\".\"deletedByUserId\" IS NOT NULL)\n      "
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.memoryPools": {
-      "name": "memoryPools",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "identity": {
-            "type": "byDefault",
-            "name": "memoryPools_id_seq",
-            "schema": "public",
-            "increment": "1",
-            "startWith": "1",
-            "minValue": "1",
-            "maxValue": "2147483647",
-            "cache": "1",
-            "cycle": false
-          }
-        },
-        "ownerUserId": {
-          "name": "ownerUserId",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "mergedIntoPoolId": {
-          "name": "mergedIntoPoolId",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deletedAt": {
-          "name": "deletedAt",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "createdAt": {
-          "name": "createdAt",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updatedAt": {
-          "name": "updatedAt",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "idx_memoryPools_owner_name": {
-          "name": "idx_memoryPools_owner_name",
-          "columns": [
-            {
-              "expression": "ownerUserId",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "lower(\"name\")",
-              "asc": true,
-              "isExpression": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"memoryPools\".\"deletedAt\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_memoryPools_mergedIntoPoolId": {
-          "name": "idx_memoryPools_mergedIntoPoolId",
-          "columns": [
-            {
-              "expression": "mergedIntoPoolId",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "memoryPools_name_nonempty": {
-          "name": "memoryPools_name_nonempty",
-          "value": "length(trim(\"memoryPools\".\"name\")) > 0"
-        },
-        "memoryPools_merge_state": {
-          "name": "memoryPools_merge_state",
-          "value": "\"memoryPools\".\"mergedIntoPoolId\" IS NULL OR (\"memoryPools\".\"deletedAt\" IS NOT NULL AND \"memoryPools\".\"mergedIntoPoolId\" <> \"memoryPools\".\"id\")"
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.memoryReinforces": {
-      "name": "memoryReinforces",
-      "schema": "",
-      "columns": {
-        "memoryId": {
-          "name": "memoryId",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "taskId": {
-          "name": "taskId",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "agentId": {
-          "name": "agentId",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "createdAt": {
-          "name": "createdAt",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "memoryReinforces_memoryId_taskId_pk": {
-          "name": "memoryReinforces_memoryId_taskId_pk",
-          "columns": [
-            "memoryId",
-            "taskId"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.modelProviders": {
@@ -3693,10 +3350,8 @@
   "policies": {},
   "views": {},
   "_meta": {
+    "columns": {},
     "schemas": {},
-    "tables": {},
-    "columns": {}
-  },
-  "id": "ca04edea-eaa6-4d5e-96f4-517e47ecb5d9",
-  "prevId": "cedae459-bbcf-4a37-9c7e-70cff9993baa"
+    "tables": {}
+  }
 }
