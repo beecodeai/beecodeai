@@ -56,7 +56,7 @@ function BodyCard({
       </p>
       {rationale.trim() && (
         <div className="mt-3">
-          <MemorySectionTitle>为什么</MemorySectionTitle>
+          <MemorySectionTitle>理论内涵</MemorySectionTitle>
           <p className="mt-1 whitespace-pre-wrap break-words text-[15px] leading-6 text-foreground">
             {rationale}
           </p>
@@ -70,7 +70,7 @@ function BackgroundCard({ background }: { background: string }) {
   if (!background.trim()) return null
   return (
     <MemoryCard>
-      <MemorySectionTitle>当时的情况</MemorySectionTitle>
+      <MemorySectionTitle>历史背景</MemorySectionTitle>
       <p className="mt-1 whitespace-pre-wrap break-words text-[15px] leading-6 text-foreground">
         {background}
       </p>
