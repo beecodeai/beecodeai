@@ -62,14 +62,16 @@ describe('PostgreSQL database kernel', () => {
       expect(schema.tables).toContain('taskEvents')
       expect(schema.tables).toContain('searchOutbox')
       expect(schema.tables).toContain('searchRebuilds')
-      expect(schema.tables).toContain('memoryPools')
       expect(schema.tables).toContain('memoryEntries')
       expect(schema.columns.memoryEntries).toContain('tokenCount')
       expect(schema.columns.users).toContain('lastPullRequestComputerId')
       expect(schema.columns.taskEvents).toContain('taskId')
       expect(schema.columns.repos).toContain('localPath')
-      expect(schema.columns.agents).toContain('memoryPoolId')
-      expect(schema.columns.memories).toContain('memoryPoolId')
+      // 旧记忆机制已随 0052 删除（负向断言即 drop 的验收证据）。
+      expect(schema.tables).not.toContain('memories')
+      expect(schema.tables).not.toContain('memoryPools')
+      expect(schema.tables).not.toContain('memoryReinforces')
+      expect(schema.columns.agents).not.toContain('memoryPoolId')
       expect(schema.foreignKeys).toEqual([])
 
       const workdirCacheColumn = await database.orm.execute<{ dataType: string }>(sql`
@@ -233,30 +235,19 @@ describe('PostgreSQL database kernel', () => {
         SELECT "lastReportSeq"::integer AS value FROM "computers" WHERE "name" = 'upgraded'
       `)
       expect(reportSeq.rows).toEqual([{ value: 0 }])
-      const legacyReinforce = await database.orm.execute<{
-        agentId: number | null
-        note: string | null
-      }>(sql`
-        SELECT "agentId", "note"
-        FROM "memoryReinforces"
-        WHERE "memoryId" = 1 AND "taskId" = 2
-      `)
-      expect(legacyReinforce.rows).toEqual([{ agentId: null, note: null }])
-      const migratedOwner = await database.orm.execute<{
-        agentPoolId: number
-        memoryPoolId: number
-        content: string
+      // 旧三表在非空 legacy 库上升级后必须被 0052 删除。
+      const droppedLegacyTables = await database.orm.execute<{
+        memories: string | null
+        memoryPools: string | null
+        memoryReinforces: string | null
       }>(sql`
         SELECT
-          a."memoryPoolId"::integer AS "agentPoolId",
-          m."memoryPoolId"::integer AS "memoryPoolId",
-          m."content"
-        FROM "agents" a
-        JOIN "memories" m ON m."memoryPoolId" = a."memoryPoolId"
-        WHERE a."id" = 7 AND m."id" = 9
+          to_regclass('public."memories"')::text AS "memories",
+          to_regclass('public."memoryPools"')::text AS "memoryPools",
+          to_regclass('public."memoryReinforces"')::text AS "memoryReinforces"
       `)
-      expect(migratedOwner.rows).toEqual([
-        { agentPoolId: 7, memoryPoolId: 7, content: 'legacy lesson' },
+      expect(droppedLegacyTables.rows).toEqual([
+        { memories: null, memoryPools: null, memoryReinforces: null },
       ])
       await expect(
         database.orm.execute(sql`
@@ -281,7 +272,7 @@ describe('PostgreSQL database kernel', () => {
       const migrations = await reopened.orm.execute<{ count: number }>(
         sql`SELECT count(*)::integer AS count FROM "__drizzle_migrations"`,
       )
-      expect(migrations.rows).toEqual([{ count: 53 }])
+      expect(migrations.rows).toEqual([{ count: 54 }])
     } finally {
       await reopened.close()
     }
@@ -303,7 +294,7 @@ describe('PostgreSQL database kernel', () => {
       const migrations = await migrated.orm.execute<{ count: number }>(
         sql`SELECT count(*)::integer AS count FROM "__drizzle_migrations"`,
       )
-      expect(migrations.rows).toEqual([{ count: 53 }])
+      expect(migrations.rows).toEqual([{ count: 54 }])
     } finally {
       await migrated.close()
     }

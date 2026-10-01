@@ -168,8 +168,6 @@ const context: RpcHandler = async (ctx, raw) => {
     },
     agent: {
       id: Number(authority.agent.id),
-      memoryPoolId:
-        authority.agent.memoryPoolId === null ? null : Number(authority.agent.memoryPoolId),
       computerId: Number(authority.agent.computerId),
       name: String(authority.agent.name),
       description: String(authority.agent.description),
@@ -189,7 +187,6 @@ const context: RpcHandler = async (ctx, raw) => {
     repo: repoRow(authority.repo, credentialIdsByRepo.get(Number(authority.repo.id)) ?? []),
     referencedRepos,
     agentMemory,
-    memories: [],
   }
 }
 

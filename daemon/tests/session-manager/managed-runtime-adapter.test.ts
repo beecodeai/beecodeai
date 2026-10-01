@@ -71,10 +71,6 @@ describe('openManagedRuntime', () => {
     repo &amp; shared
   </memory>
 </memory_scope>`,
-          memories: [
-            { id: 3, scope: 'agent', content: 'personal <rule>' },
-            { id: 9, scope: 'repo', content: 'repo & shared' },
-          ],
           task: { id: 1013 },
           session: {},
         },
@@ -190,7 +186,6 @@ describe('openManagedRuntime', () => {
             },
             task: { id: 1013 },
             agentMemory: '',
-            memories: [],
           },
           provider: {
             providerId: 462068,
@@ -253,7 +248,6 @@ describe('openManagedRuntime', () => {
             },
             task: { id: 1013 },
             agentMemory: '',
-            memories: [],
           },
           provider: {
             providerId: 462068,
@@ -321,7 +315,6 @@ describe('openManagedRuntime', () => {
             },
             task: { id: 1013 },
             agentMemory: '',
-            memories: [],
           },
           provider: {
             providerId: 462068,
@@ -378,7 +371,6 @@ describe('openManagedRuntime', () => {
             },
             task: { id: 1013 },
             agentMemory: '',
-            memories: [],
           },
           provider: {
             providerId: 462068,
@@ -453,7 +445,6 @@ it('converges a managed Worker close failure to failed after the Worker is alrea
             },
             task: { id: 1013 },
             agentMemory: '',
-            memories: [],
           },
           provider: {
             providerId: 462068,
@@ -539,7 +530,6 @@ it('exposes managed Worker shutdown failure to explicit stop callers', async () 
         },
         task: { id: 1013 },
         agentMemory: '',
-        memories: [],
       },
       provider: {
         providerId: 462068,
@@ -673,7 +663,6 @@ it('composes supervisor shutdown failure through Registry and Manager terminal s
             },
             task: { id: 1013 },
             agentMemory: '',
-            memories: [],
           },
           provider: {
             providerId: 462068,

@@ -41,7 +41,6 @@ function materialization(localGatewayEnabled: boolean) {
         localPath: null,
       },
       agentMemory: '',
-      memories: [],
       task: { id: 1013 },
       session: {},
     },

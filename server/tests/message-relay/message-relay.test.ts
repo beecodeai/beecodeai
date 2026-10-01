@@ -99,7 +99,7 @@ async function fixture(endpoint: string) {
     [endpoint],
   )
   await target.client.query(`
-    INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (2,'Agent 2',1,2,'claude',1,1);
+    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (2,'Agent 2',1,'claude',1,1);
     INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES (1,'Repo 1','git','x',1,1,1);
     INSERT INTO "tasks" ("id","repoId","title","description","status","createdAt","updatedAt") VALUES (1,1,'T','','open',1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","lastStatus","lastStatusAt","createdAt","updatedAt") VALUES (1,1,2,1,'active','idle',1,1,1);
