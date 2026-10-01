@@ -932,16 +932,19 @@ describe('formatTaskEvent — XML 格式化', () => {
       const out = formatTaskEvent(event, 529838)
       expect(out).toContain('<workflow-action ')
       expect(out).toContain('<memory-maintenance>')
-      expect(out).toContain('先复盘推演，再维护 Memory')
-      expect(out).toContain('没想起：正确的教训已在上下文')
+      for (const section of [
+        '## 一、复盘推演',
+        '## 二、发布复盘评论',
+        '## 三、整理记忆',
+        '## 四、完成条件与维护结果',
+      ]) {
+        expect(out).toContain(section)
+      }
       expect(out).toContain('beecodeai memory list --kind all --status draft')
-      expect(out).toContain('以校正后的结论为准')
-      expect(out).toContain('互评未收敛前不维护记忆')
-      expect(out).toContain('memory record --event')
+      expect(out).toContain('beecodeai memory record --event')
       expect(out).toContain('--source-text')
-      expect(out).toContain('memory review <id> --accept')
-      expect(out).toContain('本任务产生的三类 draft 已全部处理')
-      expect(out).toContain('用 diff 格式展示每条变更')
+      expect(out).toContain('beecodeai memory review <id> --accept')
+      expect(out).toContain('diff 格式')
     })
 
     it('end 进入 done 时即使 Boss 未填写评论也附加复盘指令', () => {
