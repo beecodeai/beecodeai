@@ -47,9 +47,9 @@ async function setupTestDatabase(prefix: string) {
       ("id", "ownerUserId", "name", "daemonEndpoint", "computerToken", "createdAt", "updatedAt")
     VALUES (1, 1, 'C', 'http://daemon', '1.${Buffer.alloc(32, 0x71).toString('base64url')}', 1, 1);
     INSERT INTO "agents"
-      ("id", "computerId", "memoryPoolId", "name", "description", "providerId", "runtimeType",
+      ("id", "computerId", "name", "description", "providerId", "runtimeType",
        "builtinModel", "order", "createdAt", "updatedAt")
-    VALUES (1, 1, 1, 'A', '', NULL, 'claude', '', NULL, 1, 1);
+    VALUES (1, 1, 'A', '', NULL, 'claude', '', NULL, 1, 1);
   `)
   await target.syncIdentities()
   return { target, database: target.database }

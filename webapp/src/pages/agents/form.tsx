@@ -161,7 +161,7 @@ export function AgentForm() {
   const [reasoningPickerOpen, setReasoningPickerOpen] = useState(false)
   const [toolsModePickerOpen, setToolsModePickerOpen] = useState(false)
 
-  // ── 创建态：本地选择 Computer / Runtime / 记忆池 ──
+  // ── 创建态：本地选择 Computer / Runtime ──
   const [createComputerId, setCreateComputerId] = useState<number | null>(
     copySource?.computerId ?? null,
   )

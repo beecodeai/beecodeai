@@ -45,7 +45,6 @@ beforeAll(async () => {
     .insert(agents)
     .values({
       computerId: computer!.id,
-      memoryPoolId: 1,
       name: 'Workfile agent',
       runtimeType: 'claude',
       createdAt: now,

@@ -45,7 +45,6 @@ loadEnvFile()
  * @property {string} deviceSerial2
  * @property {string} serverUrl
  * @property {string} collectionId
- * @property {string} agentId
  * @property {string} taskId
  * @property {string} appPkg
  * @property {string} apkDevDebug
@@ -59,7 +58,6 @@ export function loadConfig() {
     deviceSerial2: process.env.QA_DEVICE_SERIAL_2 || '',
     serverUrl: process.env.QA_SERVER_URL || '',
     collectionId: process.env.QA_COLLECTION_ID || '',
-    agentId: process.env.QA_AGENT_ID || '',
     taskId: process.env.QA_TASK_ID || '',
     appPkg: process.env.QA_APP_PKG || process.env.QA_APP_PKG_PROD || '',
     apkDevDebug:
