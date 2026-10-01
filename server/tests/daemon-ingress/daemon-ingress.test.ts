@@ -392,6 +392,26 @@ describe('daemon ingress', () => {
       expect(result.response.status, method).toBe(401)
       expect(result.body.code, method).toBe('AccountDisabled')
     }
+    // Agent 元数据 CRUD 也必须 fail-closed（agent/get、默认 agent/list）。
+    // human-or-agent 走 agentAuth，需带 caller session；owner 停用应在 handler 的 actor 解析处被拒。
+    const agentRpc = async (method: string, body: unknown) => {
+      const res = await fetch(`${base}/api/${method}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Computer ${computerToken}`,
+          'x-beecodeai-caller-session-id': '1',
+        },
+        body: JSON.stringify(body),
+      })
+      return { response: res, body: (await res.json()) as Record<string, unknown> }
+    }
+    const agentGet = await agentRpc('agent/get', { id: 1 })
+    expect(agentGet.response.status).toBe(401)
+    expect(agentGet.body.code).toBe('AccountDisabled')
+    const agentList = await agentRpc('agent/list', {})
+    expect(agentList.response.status).toBe(401)
+    expect(agentList.body.code).toBe('AccountDisabled')
     await target.client.query(`UPDATE "computers" SET "instanceId"='i-current' WHERE "id"=1`)
     const heartbeat = await rpc('daemon/computer/heartbeat', {
       computerId: 1,

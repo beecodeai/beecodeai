@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { IdSchema, parse, type Register } from './business-shared.js'
+import { repos } from './db/schema.js'
 import {
   ActionCodeSchema,
   BootstrapCodeSchema,
@@ -7,7 +8,6 @@ import {
   EmailSchema,
   PasswordSchema,
 } from './human-auth.js'
-import { repos } from './db/schema.js'
 import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './page-cursor.js'
 import { clearRepoVisibilityCache, manageableRepoIds } from './repo-visibility.js'
 import { type HandlerCtx, type HumanPrincipal, RpcError, type RpcHandler } from './rpc.js'
@@ -195,9 +195,10 @@ const setSuperAdmin: RpcHandler = async (ctx, raw) => {
   const result = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,
     async (tx, changes) => {
-      const user = await ctx.deps.humanAuth.applySetSuperAdmin(tx, p.id, p.isSuperAdmin, at)
+      const applied = await ctx.deps.humanAuth.applySetSuperAdmin(tx, p.id, p.isSuperAdmin, at)
       let revocation: { taskIds: number[]; sessionIds: number[] } = { taskIds: [], sessionIds: [] }
-      if (!p.isSuperAdmin) {
+      // 只在真实发生 true→false 降级时级联；重复/无变更调用是 no-op，不得写数据。
+      if (!p.isSuperAdmin && applied.changed) {
         // 降级只清“仅超管可见库”（非 owner∪member）里的开放 Task 引用；成员库不动。
         const accessible = await manageableRepoIds(tx, { userId: p.id, isSuperAdmin: false })
         const all = await tx.select({ id: repos.id }).from(repos)
@@ -208,7 +209,7 @@ const setSuperAdmin: RpcHandler = async (ctx, raw) => {
           repoIds: revokedRepos,
         })
       }
-      return { user, ...revocation }
+      return { user: applied.user, ...revocation }
     },
   )
   clearRepoVisibilityCache(p.id)

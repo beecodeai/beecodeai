@@ -1,10 +1,8 @@
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { registerAgentRoutes } from '../../src/agent-routes.js'
 import { CommittedChangePublisher } from '../../src/committed-changes.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
-import { GlobalEventPublisher } from '../../src/global-events.js'
-import { TaskEventPublisher } from '../../src/task-event-publisher.js'
-import { registerAgentRoutes } from '../../src/agent-routes.js'
 import {
   agents,
   authSessions,
@@ -16,12 +14,14 @@ import {
   tasks,
   users,
 } from '../../src/db/schema.js'
+import { GlobalEventPublisher } from '../../src/global-events.js'
 import { HumanAuthService } from '../../src/human-auth.js'
 import { registerHumanAuthRoutes } from '../../src/human-auth-routes.js'
 import { HumanSessionRevocations } from '../../src/human-session-revocations.js'
 import { registerRepoRoutes } from '../../src/repo-routes.js'
-import { assertAllowedTaskAgentIds } from '../../src/task-collaboration.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
+import { assertAllowedTaskAgentIds } from '../../src/task-collaboration.js'
+import { TaskEventPublisher } from '../../src/task-event-publisher.js'
 import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
 
 const handlers = new Map<string, RpcHandler>()
@@ -681,5 +681,26 @@ describe('AUTH-01 停用/降级级联', () => {
     const [keptAfter] = await database.orm.select().from(tasks).where(eq(tasks.id, keptTask.id))
     expect(keptAfter?.agentIds).toEqual([agentId])
     await database.orm.update(users).set({ isSuperAdmin: false }).where(eq(users.id, userB))
+  })
+})
+
+describe('AUTH-01 setSuperAdmin no-op', () => {
+  it('对非超管调用 setSuperAdmin(false) 不修改任务行', async () => {
+    const repo = await createRepo('auth01-superadmin-noop')
+    const [task] = await database.orm
+      .insert(tasks)
+      .values({
+        repoId: repo.id as number,
+        title: 'Noop',
+        status: 'open',
+        ownerUserId: userB,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      .returning({ id: tasks.id })
+    if (!task) throw new Error('task insert failed')
+    await rpc('user/setSuperAdmin', { id: userB, isSuperAdmin: false }, userA)
+    const [after] = await database.orm.select().from(tasks).where(eq(tasks.id, task.id))
+    expect(after?.ownerUserId).toBe(userB)
   })
 })

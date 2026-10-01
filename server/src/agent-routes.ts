@@ -151,6 +151,8 @@ const agentList: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
+  // owner 非 active 的 Computer/Agent principal 一律拒绝（与全拒绝口径一致）。
+  const actor = await requireResourceActor(ctx)
   const orm = db(ctx)
   const orderBy = [isNull(agents.order), asc(agents.order), asc(agents.name), asc(agents.id)]
   if (p.view !== 'overview') {
@@ -175,7 +177,6 @@ const agentList: RpcHandler = async (ctx, raw) => {
     }
   }
   // 列表页专用投影：一次算好电脑/负责人/模型展示信息，不查设备、不查 session。
-  const actor = await requireResourceActor(ctx)
   const rows = await orm
     .select({
       agent: agents,
@@ -219,6 +220,7 @@ const agentList: RpcHandler = async (ctx, raw) => {
 
 const agentGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
+  await requireResourceActor(ctx)
   const row = await ordinaryAgent(db(ctx), p.id)
   if (!row) objectNotFound('agent', p.id)
   return row

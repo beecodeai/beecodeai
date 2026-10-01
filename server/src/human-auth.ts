@@ -509,11 +509,11 @@ export class HumanAuthService {
     id: number,
     isSuperAdmin: boolean,
     now: number,
-  ): Promise<PublicUser> {
+  ): Promise<{ user: PublicUser; changed: boolean }> {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${SUPERADMIN_LOCK_ID})`)
     const [current] = await tx.select().from(users).where(eq(users.id, id)).for('update').limit(1)
     if (!current) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
-    if (current.isSuperAdmin === isSuperAdmin) return publicUser(current)
+    if (current.isSuperAdmin === isSuperAdmin) return { user: publicUser(current), changed: false }
     if (!isSuperAdmin && current.status === 'active') {
       const [superAdminCount] = await tx
         .select({ count: sql<number>`count(*)::int` })
@@ -533,11 +533,14 @@ export class HumanAuthService {
       .where(eq(users.id, id))
       .returning()
     if (!updated) throw new Error('User update returned no row')
-    return publicUser(updated)
+    return { user: publicUser(updated), changed: true }
   }
 
   async setSuperAdmin(id: number, isSuperAdmin: boolean): Promise<PublicUser> {
-    return this.db.transaction((tx) => this.applySetSuperAdmin(tx, id, isSuperAdmin, Date.now()))
+    const result = await this.db.transaction((tx) =>
+      this.applySetSuperAdmin(tx, id, isSuperAdmin, Date.now()),
+    )
+    return result.user
   }
 
   async listUsers(input: { status?: UserStatus; limit: number; cursor?: string }) {
