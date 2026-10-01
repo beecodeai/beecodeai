@@ -30,7 +30,7 @@ function staticProxy(
   if (!host) return undefined
   const trimmed = host.trim()
   if (!trimmed || trimmed === '0.0.0.0') return undefined
-  return port && port.trim() ? `${scheme}://${trimmed}:${port.trim()}` : `${scheme}://${trimmed}`
+  return port?.trim() ? `${scheme}://${trimmed}:${port.trim()}` : `${scheme}://${trimmed}`
 }
 
 /** 解析 `scutil --proxy` 输出为静态代理快照。 */

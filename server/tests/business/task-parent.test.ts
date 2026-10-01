@@ -76,9 +76,9 @@ async function agentRpc(computerToken: string, sessionId: number, method: string
 async function userIdByLabel(prefix: string): Promise<number> {
   const row = await target.one<{ id: number }>(
     'SELECT "id" FROM "users" WHERE "email" LIKE $1 ORDER BY "id" ASC LIMIT 1',
-    [prefix + '%'],
+    [`${prefix}%`],
   )
-  if (!row) throw new Error('missing user ' + prefix)
+  if (!row) throw new Error(`missing user ${prefix}`)
   return Number(row.id)
 }
 
@@ -187,7 +187,7 @@ describe('task parent relationship', () => {
     const db = target.database
     const otherToken = await seedHumanSession(db, 'task-parent-other')
     const humanId = await userIdByLabel('task-parent')
-    const computerToken = '1.' + Buffer.alloc(32, 0x52).toString('base64url')
+    const computerToken = `1.${Buffer.alloc(32, 0x52).toString('base64url')}`
     await target.client.query(
       'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1)',
       [humanId, 'Agent C', computerToken],
@@ -280,7 +280,7 @@ describe('task parent relationship', () => {
     const aTask = await createTask(repoA.id, 'A')
     const bTask = await rpcAs(otherToken, 'task/create', { repoId: repoB.body.id, title: 'B' })
 
-    const mention = '[@B](mention://task/' + String(bTask.body.id) + ')'
+    const mention = `[@B](mention://task/${String(bTask.body.id)})`
     const first = await rpc('comment/create', { taskId: aTask.id, content: mention })
     expect(first.response.status).toBe(200)
     expect((await rpc('task/get', { id: aTask.id })).body.relatedIds).toEqual([])

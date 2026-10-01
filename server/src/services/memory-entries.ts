@@ -54,6 +54,8 @@ export interface MemoryChildView {
   content: string
   background: string
   exposition: string
+  /** @deprecated 兼容旧客户端的别名，等于 exposition；弃用窗口后移除。 */
+  rationale: string
   sourceTaskId: number
   sourceTaskTitle: string | null
   createdAt: number
@@ -75,6 +77,8 @@ export interface MemoryEntryView {
   content: string
   background: string
   exposition: string
+  /** @deprecated 兼容旧客户端的别名，等于 exposition；弃用窗口后移除。 */
+  rationale: string
   sourceEventId: number
   sourceTaskId: number
   sourceTaskTitle: string | null
@@ -154,7 +158,7 @@ export function diceSimilarity(left: string, right: string): number {
 function fieldLimit(label: string, value: string, max: number): void {
   const tokens = estimateTokens(value)
   if (tokens > max)
-    throw new RpcError('MEMORY_FIELD_LIMIT', label + ' 不能超过 ' + max + ' tokens，当前 ' + tokens)
+    throw new RpcError('MEMORY_FIELD_LIMIT', `${label} 不能超过 ${max} tokens，当前 ${tokens}`)
 }
 function permissionDenied(message: string): never {
   throw new RpcError('PermissionDenied', message)
@@ -231,7 +235,7 @@ async function activeReinforceCount(db: MemoryDb, parentId: number): Promise<num
 }
 async function recomputeParentStatus(db: MemoryDb, parentId: number): Promise<void> {
   const parent = await loadEntryRow(db, parentId)
-  if (!parent || parent.status !== 'verified') return
+  if (parent?.status !== 'verified') return
   const remaining = await activeReinforceCount(db, parentId)
   if (remaining > 0) return
   await db
@@ -289,8 +293,7 @@ export async function recordMemoryEntry(
   const now = Date.now()
   return db.transaction(async (tx) => {
     const task = await loadTaskRow(tx, taskId)
-    if (!task || task.status !== 'open')
-      throw new RpcError('MEMORY_TARGET_INVALID', '当前任务不可写入记忆')
+    if (task?.status !== 'open') throw new RpcError('MEMORY_TARGET_INVALID', '当前任务不可写入记忆')
     if (!task.agentIds.includes(agentId))
       throw new RpcError('MEMORY_NOT_YOUR_TASK', '你不是该任务的成员')
     // 新建 / 强化 / 遗忘三类写入都只由任务 executor 落地（Reviewer 只审；单 Agent 自审）。
@@ -489,8 +492,7 @@ export async function reviewMemoryEntry(
       throw new RpcError('MEMORY_NOT_YOUR_TASK', '只能审批本任务产生的草稿')
     const task = await loadTaskRow(tx, taskId)
     if (
-      !task ||
-      task.status !== 'open' ||
+      task?.status !== 'open' ||
       task.reviewerAgentId !== agentId ||
       !task.agentIds.includes(agentId)
     )
@@ -678,8 +680,7 @@ export async function listMemoryEntries(
     if (!includeDeleted) conditions.push(isNull(memoryEntries.deletedAt))
     // 子条默认给非撤回集合（draft/active），与 memory/get 的 children 一致；
     // 未显式给 status 时不能沿用 quote 的 unverified/verified。
-    const childStatusFilter =
-      input.status === 'all' ? 'all' : (input.status ?? ['draft', 'active'])
+    const childStatusFilter = input.status === 'all' ? 'all' : (input.status ?? ['draft', 'active'])
     if (childStatusFilter !== 'all')
       conditions.push(inArray(memoryEntries.status, childStatusFilter))
     const rows = await db
@@ -728,6 +729,7 @@ function childFromRow(entry: MemoryRow, title: string | null): MemoryChildView {
     content: entry.content,
     background: entry.background,
     exposition: entry.exposition,
+    rationale: entry.exposition,
     sourceTaskId: Number(entry.sourceTaskId),
     sourceTaskTitle: title,
     createdAt: Number(entry.createdAt),
@@ -795,6 +797,7 @@ export async function getMemoryEntry(
     content: entry.content,
     background: entry.background,
     exposition: entry.exposition,
+    rationale: entry.exposition,
     sourceEventId: Number(entry.sourceEventId),
     sourceTaskId: Number(entry.sourceTaskId),
     sourceTaskTitle: taskRow?.title ?? null,
@@ -941,15 +944,15 @@ export function renderEffectiveMemory(groups: readonly EffectiveMemoryGroup[]): 
   for (const group of groups) {
     if (group.memories.length === 0) continue
     const lines: string[] = []
-    lines.push('<memory_scope scope=' + DQ + group.scope + DQ + '>')
+    lines.push(`<memory_scope scope=${DQ}${group.scope}${DQ}>`)
     for (const memory of group.memories) {
-      lines.push('  <memory id=' + DQ + memory.id + DQ + ' status=' + DQ + memory.status + DQ + '>')
-      lines.push('    <content>' + memory.content + '</content>')
-      lines.push('    <exposition>' + memory.exposition + '</exposition>')
+      lines.push(`  <memory id=${DQ}${memory.id}${DQ} status=${DQ}${memory.status}${DQ}>`)
+      lines.push(`    <content>${memory.content}</content>`)
+      lines.push(`    <exposition>${memory.exposition}</exposition>`)
       for (const reinforce of memory.reinforces) {
-        lines.push('    <reinforce id=' + DQ + reinforce.id + DQ + '>')
-        lines.push('      <content>' + reinforce.content + '</content>')
-        lines.push('      <exposition>' + reinforce.exposition + '</exposition>')
+        lines.push(`    <reinforce id=${DQ}${reinforce.id}${DQ}>`)
+        lines.push(`      <content>${reinforce.content}</content>`)
+        lines.push(`      <exposition>${reinforce.exposition}</exposition>`)
         lines.push('    </reinforce>')
       }
       lines.push('  </memory>')
