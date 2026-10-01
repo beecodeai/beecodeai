@@ -247,14 +247,6 @@ export class SessionServerClient {
       return false
     if (context.task.id !== context.session.taskId || context.task.repoId !== context.repo.id)
       return false
-    if (
-      context.memories.some((memory) =>
-        memory.scope === 'agent'
-          ? memory.memoryPoolId !== context.agent.memoryPoolId || memory.repoId !== null
-          : memory.repoId !== context.repo.id || memory.memoryPoolId !== null,
-      )
-    )
-      return false
     if (context.referencedRepos.length !== context.task.referencedRepoIds.length) return false
     if (
       context.referencedRepos.some(

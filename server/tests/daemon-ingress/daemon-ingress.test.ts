@@ -236,98 +236,89 @@ describe('daemon ingress', () => {
     ).toMatchObject({ code: 'PermissionDenied' })
   })
 
-  it('projects only capacity-active memories into execution context in stable ID order', async () => {
+  it('projects effective memories with status and reinforces into execution context', async () => {
     await fixture()
-    const insertMemory = async (
-      scope: 'agent' | 'repo',
-      memoryPoolId: number | null,
+    await target.client.query('UPDATE "tasks" SET "ownerUserId" = 1 WHERE "id" = 1')
+    const insertEntry = async (
+      kind: string,
+      status: string,
+      scope: string | null,
+      userId: number | null,
       repoId: number | null,
+      parentId: number | null,
       content: string,
+      rationale: string,
       at: number,
-      deletedAt: number | null,
-      name: string | null = null,
     ) => {
       const row = await target.one<{ id: number }>(
-        `INSERT INTO "memories" ("scope","memoryPoolId","repoId","name","content","createdTaskId","createdAgentId","lastUsedTaskId","usedTaskCount","lastActivatedAt","createdAt","updatedAt","deletedAt")
-         VALUES ($1,$2,$3,$4,$5,NULL,NULL,NULL,0,$6,$6,$6,$7) RETURNING "id"`,
-        [scope, memoryPoolId, repoId, name, content, at, deletedAt],
+        'INSERT INTO "memoryEntries" ("kind","parentId","status","scope","repoId","userId","content","background","rationale","tokenCount","sourceEventId","sourceTaskId","sourceText","sourceUserId","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$12,1,$7,1,$11,$11) RETURNING "id"',
+        [
+          kind,
+          parentId,
+          status,
+          scope,
+          repoId,
+          userId,
+          content,
+          'bg',
+          rationale,
+          content.length,
+          at,
+          at,
+        ],
       )
       if (!row) throw new Error('missing memory id')
       return row.id
     }
-    const oldActiveId = await insertMemory('agent', 1, null, 'old active', 100, null)
-    const overflowId = await insertMemory('agent', 1, null, 'x'.repeat(64_001), 300, null)
-    const newActiveId = await insertMemory(
-      'agent',
+    await insertEntry(
+      'quote',
+      'unverified',
+      'user',
       1,
       null,
-      'new active',
-      200,
       null,
-      '新上下文用 <name> & 属性',
+      'user active & <x>',
+      '因为 A',
+      100,
     )
-    const repoActiveId = await insertMemory(
+    await insertEntry('quote', 'draft', 'user', 1, null, null, 'draft content', '因为 D', 120)
+    const repoQuote = await insertEntry(
+      'quote',
+      'verified',
       'repo',
       null,
       1,
-      'repo active',
-      150,
       null,
-      '仓库记忆使用稳定入口',
+      'repo active',
+      '因为 R',
+      110,
     )
-    await insertMemory('agent', 1, null, 'forgotten', 400, 500)
-    await target.client.query(
-      'INSERT INTO "memoryReinforces" ("memoryId","taskId","agentId","note","createdAt") VALUES ($1,1,1,$2,600)',
-      [newActiveId, '用于新上下文验证'],
+    await insertEntry(
+      'reinforce',
+      'active',
+      null,
+      null,
+      null,
+      repoQuote,
+      'repo reinforce',
+      '因为 RR',
+      130,
     )
-
     const context = await rpc('daemon/executionContext/get', {
       sessionId: 1,
       taskId: 1,
       agentId: 1,
     })
-
     expect(context.response.status).toBe(200)
-    expect(context.body.memories).toEqual([
-      expect.objectContaining({
-        id: oldActiveId,
-        scope: 'agent',
-        memoryPoolId: 1,
-        name: null,
-        content: 'old active',
-      }),
-      expect.objectContaining({
-        id: newActiveId,
-        scope: 'agent',
-        memoryPoolId: 1,
-        name: '新上下文用 <name> & 属性',
-        content: 'new active',
-      }),
-      expect.objectContaining({
-        id: repoActiveId,
-        scope: 'repo',
-        name: '仓库记忆使用稳定入口',
-        content: 'repo active',
-      }),
-    ])
-    expect(
-      (context.body.memories as Array<{ id: number }>).map((memory) => memory.id),
-    ).not.toContain(overflowId)
-    expect(JSON.stringify(context.body.memories)).not.toContain('forgotten')
-    expect(context.body.agentMemory).toBe(`<memory_scope scope="agent">
-  <memory id="${oldActiveId}">
-    old active
-  </memory>
-  <memory id="${newActiveId}" name="新上下文用 &lt;name&gt; &amp; 属性">
-    new active
-    <reinforce task="1">用于新上下文验证</reinforce>
-  </memory>
-</memory_scope>
-<memory_scope scope="repo">
-  <memory id="${repoActiveId}" name="仓库记忆使用稳定入口">
-    repo active
-  </memory>
-</memory_scope>`)
+    expect(context.body.memories).toEqual([])
+    const agentMemory = context.body.agentMemory as string
+    expect(agentMemory).toContain('scope="user"')
+    expect(agentMemory).toContain('user active & <x>')
+    expect(agentMemory).not.toContain('draft content')
+    expect(agentMemory).toContain('repo active')
+    expect(agentMemory).toContain('repo reinforce')
+    expect(agentMemory).toContain('verified')
+    expect(agentMemory).toContain('unverified')
   })
   it('uploads and downloads exact session-task bytes', async () => {
     await fixture()

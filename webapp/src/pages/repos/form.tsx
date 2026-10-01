@@ -40,6 +40,7 @@ import {
 } from '@/components/ui'
 import type { RepoType } from '@/lib/schemas/repos-api'
 import { isSdkError } from '@/lib/sdk'
+import { getClient } from '@/services/agent-client'
 import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 import { tasksAffectedByRepo } from '@/services/deletion-impact'
@@ -90,10 +91,29 @@ export function RepoForm() {
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
   const [impactLoading, setImpactLoading] = useState(false)
   const [impactError, setImpactError] = useState('')
+  const [memoryCount, setMemoryCount] = useState<number | undefined>(undefined)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'denied' | 'missing' | 'error'>(
     isEdit ? 'loading' : 'ready',
   )
   const [loadError, setLoadError] = useState('')
+
+  useEffect(() => {
+    if (repo?.id === undefined) return
+    const client = getClient()
+    if (!client) return
+    let cancelled = false
+    void client.memory
+      .list({ repoId: repo.id, kind: 'quote', status: ['unverified', 'verified'] })
+      .then((items) => {
+        if (!cancelled) setMemoryCount(items.length)
+      })
+      .catch(() => {
+        if (!cancelled) setMemoryCount(undefined)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [repo?.id])
   const hydratedRepoId = useRef<number | null>(null)
 
   const availableComputers = computers.filter((computer) => computer.deletedAt === null)
@@ -910,7 +930,10 @@ export function RepoForm() {
           onClick={() => navigate(`/repos/${repo.id}/memories`)}
         >
           <Brain size={16} className="mr-1.5" />
-          Repo Memory
+          记忆
+          {memoryCount !== undefined && (
+            <span className="ml-1.5 text-muted-foreground">{memoryCount}</span>
+          )}
         </Button>
         <Button
           variant="primary"

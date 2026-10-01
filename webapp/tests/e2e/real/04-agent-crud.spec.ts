@@ -20,7 +20,6 @@ interface AgentWireBody {
   modelApi: 'anthropic.messages' | 'openai.chat' | 'openai.responses' | null
   reasoningEffort: string | null
   toolsMode: 'native' | 'ptc' | null
-  memoryPoolId: number
   description: string
   runtimeType: string
   order: number | null
@@ -50,7 +49,6 @@ async function expectAgentResponse(
     modelApi: 'anthropic.messages',
     reasoningEffort: null,
     toolsMode: null,
-    memoryPoolId: expect.any(Number),
     runtimeType: 'claude',
     createdAt: expect.any(Number),
     updatedAt: expect.any(Number),

@@ -932,16 +932,19 @@ describe('formatTaskEvent — XML 格式化', () => {
       const out = formatTaskEvent(event, 529838)
       expect(out).toContain('<workflow-action ')
       expect(out).toContain('<memory-maintenance>')
-      expect(out).toContain('先复盘推演，再维护 Memory')
-      expect(out).toContain('没想起：正确的教训已在上下文')
-      expect(out).toContain('beecodeai memory list')
-      expect(out).toContain('以校正后的结论为准')
-      expect(out).toContain('互评未收敛前不维护记忆')
-      expect(out).toContain('写 cue：')
-      expect(out).toContain('无 overflow 条目')
-      expect(out).toContain('reinforce')
-      expect(out).toContain('--note')
-      expect(out).toContain('用 diff 格式展示每条变更')
+      for (const section of [
+        '## 一、复盘推演',
+        '## 二、发布复盘评论',
+        '## 三、整理记忆',
+        '## 四、完成条件与维护结果',
+      ]) {
+        expect(out).toContain(section)
+      }
+      expect(out).toContain('beecodeai memory list --kind all --status draft')
+      expect(out).toContain('beecodeai memory record --event')
+      expect(out).toContain('--source-text')
+      expect(out).toContain('beecodeai memory review <id> --accept')
+      expect(out).toContain('diff 格式')
     })
 
     it('end 进入 done 时即使 Boss 未填写评论也附加复盘指令', () => {
@@ -1103,7 +1106,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
       agent: { id: 529838, name: 'example', description: '专精 TypeScript 的执行 Agent' },
       repo,
       agentMemory:
-        '<memory_scope scope="agent">A</memory_scope>\n<memory_scope scope="repo">B</memory_scope>',
+        '<memory_scope scope="user"><memory id="1" status="unverified"><content>A</content></memory></memory_scope>\n<memory_scope scope="repo">B</memory_scope>',
     })
 
     expect(
@@ -1118,7 +1121,9 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     expect(memoryIdx).toBeGreaterThan(0)
     expect(repoIdx).toBeGreaterThan(memoryIdx)
     expect(taskIdx).toBeGreaterThan(repoIdx)
-    expect(out).toContain('<memory_scope scope="agent">A</memory_scope>')
+    expect(out).toContain(
+      '<memory_scope scope="user"><memory id="1" status="unverified"><content>A</content></memory></memory_scope>',
+    )
     expect(out).toContain('- **Git URL**: git@github.com:user/myrepo.git')
     expect(out).not.toContain('## 你的身份')
   })

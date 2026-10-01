@@ -1,6 +1,6 @@
 {
-  "id": "50a46ec4-c645-4775-b7fb-452420361a0b",
-  "prevId": "fb60faf8-693d-4472-b259-98fdd2d68cac",
+  "id": "cedae459-bbcf-4a37-9c7e-70cff9993baa",
+  "prevId": "50a46ec4-c645-4775-b7fb-452420361a0b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1371,6 +1371,313 @@
         "memories_usedTaskCount": {
           "name": "memories_usedTaskCount",
           "value": "\"memories\".\"usedTaskCount\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.memoryEntries": {
+      "name": "memoryEntries",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "byDefault",
+            "name": "memoryEntries_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "parentId": {
+          "name": "parentId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "repoId": {
+          "name": "repoId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "userId": {
+          "name": "userId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "content": {
+          "name": "content",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "background": {
+          "name": "background",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rationale": {
+          "name": "rationale",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tokenCount": {
+          "name": "tokenCount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sourceEventId": {
+          "name": "sourceEventId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sourceTaskId": {
+          "name": "sourceTaskId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sourceText": {
+          "name": "sourceText",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sourceUserId": {
+          "name": "sourceUserId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updatedAt": {
+          "name": "updatedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "deletedAt": {
+          "name": "deletedAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deletedByUserId": {
+          "name": "deletedByUserId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_memoryEntries_quote_event": {
+          "name": "idx_memoryEntries_quote_event",
+          "columns": [
+            {
+              "expression": "sourceEventId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"memoryEntries\".\"kind\" = 'quote' AND \"memoryEntries\".\"deletedAt\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_memoryEntries_child_event": {
+          "name": "idx_memoryEntries_child_event",
+          "columns": [
+            {
+              "expression": "sourceEventId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "parentId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"memoryEntries\".\"kind\" IN ('reinforce','forgot') AND \"memoryEntries\".\"deletedAt\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_memoryEntries_reinforce_task": {
+          "name": "idx_memoryEntries_reinforce_task",
+          "columns": [
+            {
+              "expression": "parentId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sourceTaskId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"memoryEntries\".\"kind\" = 'reinforce' AND \"memoryEntries\".\"deletedAt\" IS NULL AND \"memoryEntries\".\"status\" <> 'forgotten'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_memoryEntries_forgot_once": {
+          "name": "idx_memoryEntries_forgot_once",
+          "columns": [
+            {
+              "expression": "parentId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"memoryEntries\".\"kind\" = 'forgot' AND \"memoryEntries\".\"deletedAt\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_memoryEntries_repo": {
+          "name": "idx_memoryEntries_repo",
+          "columns": [
+            {
+              "expression": "scope",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "repoId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"memoryEntries\".\"deletedAt\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_memoryEntries_user": {
+          "name": "idx_memoryEntries_user",
+          "columns": [
+            {
+              "expression": "scope",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "userId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"memoryEntries\".\"deletedAt\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_memoryEntries_parent": {
+          "name": "idx_memoryEntries_parent",
+          "columns": [
+            {
+              "expression": "parentId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "memoryEntries_kind": {
+          "name": "memoryEntries_kind",
+          "value": "\"memoryEntries\".\"kind\" IN ('quote','reinforce','forgot')"
+        },
+        "memoryEntries_status": {
+          "name": "memoryEntries_status",
+          "value": "\"memoryEntries\".\"status\" IS NULL OR \"memoryEntries\".\"status\" IN ('draft','unverified','verified','forgotten','active')"
+        },
+        "memoryEntries_scope": {
+          "name": "memoryEntries_scope",
+          "value": "\"memoryEntries\".\"scope\" IS NULL OR \"memoryEntries\".\"scope\" IN ('repo','user')"
+        },
+        "memoryEntries_shape": {
+          "name": "memoryEntries_shape",
+          "value": "\n        (\"memoryEntries\".\"kind\" = 'quote' AND \"memoryEntries\".\"parentId\" IS NULL AND \"memoryEntries\".\"status\" IS NOT NULL AND \"memoryEntries\".\"scope\" IS NOT NULL\n          AND ((\"memoryEntries\".\"scope\" = 'repo' AND \"memoryEntries\".\"repoId\" IS NOT NULL AND \"memoryEntries\".\"userId\" IS NULL)\n            OR (\"memoryEntries\".\"scope\" = 'user' AND \"memoryEntries\".\"userId\" IS NOT NULL AND \"memoryEntries\".\"repoId\" IS NULL)))\n        OR (\"memoryEntries\".\"kind\" = 'reinforce' AND \"memoryEntries\".\"parentId\" IS NOT NULL AND \"memoryEntries\".\"status\" IN ('draft','active','forgotten')\n          AND \"memoryEntries\".\"scope\" IS NULL AND \"memoryEntries\".\"repoId\" IS NULL AND \"memoryEntries\".\"userId\" IS NULL)\n        OR (\"memoryEntries\".\"kind\" = 'forgot' AND \"memoryEntries\".\"parentId\" IS NOT NULL AND \"memoryEntries\".\"status\" IN ('draft','active')\n          AND \"memoryEntries\".\"scope\" IS NULL AND \"memoryEntries\".\"repoId\" IS NULL AND \"memoryEntries\".\"userId\" IS NULL)\n      "
+        },
+        "memoryEntries_deleted": {
+          "name": "memoryEntries_deleted",
+          "value": "\n        (\"memoryEntries\".\"deletedAt\" IS NULL AND \"memoryEntries\".\"deletedByUserId\" IS NULL)\n        OR (\"memoryEntries\".\"deletedAt\" IS NOT NULL AND \"memoryEntries\".\"deletedByUserId\" IS NOT NULL)\n      "
         }
       },
       "isRLSEnabled": false

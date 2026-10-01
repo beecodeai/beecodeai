@@ -248,11 +248,17 @@ export type {
   CreateCommentResponse,
 } from './comments-api'
 export type {
-  AgentMemoryMutationState,
-  AgentMemoryResponse,
-  AgentMemoryState,
-  AgentMemoryStatus,
-  AgentMemoryView,
+  MemoryChild,
+  MemoryEntry,
+  MemoryEntryLite,
+  MemoryGetResult,
+  MemoryKind,
+  MemoryListParams,
+  MemoryListResult,
+  MemoryParent,
+  MemoryScope,
+  MemorySource,
+  MemoryStatus,
 } from './memories-api'
 export type {
   CreateRepoParams,

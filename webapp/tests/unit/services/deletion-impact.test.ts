@@ -13,7 +13,6 @@ import type { RepoConfig } from '@/services/repo-store'
 const agent = (overrides: Partial<AgentConfig> = {}): AgentConfig => ({
   id: 1,
   computerId: 10,
-  memoryPoolId: null,
   name: 'Agent 1',
   providerId: 20,
   builtinModel: '',

@@ -577,6 +577,19 @@ describe('MarkdownRenderer', () => {
     })
   })
 
+  describe('mention://memory/ 协议', () => {
+    it('解析记忆引用为可点的 memory 载荷', () => {
+      const onMentionClick = vi.fn()
+      render(
+        <MarkdownRenderer content="[记忆](mention://memory/88)" onMentionClick={onMentionClick} />,
+      )
+
+      fireEvent.click(screen.getByRole('link', { name: '记忆' }))
+
+      expect(onMentionClick).toHaveBeenCalledWith({ type: 'memory', id: '88' })
+    })
+  })
+
   describe('流式传输模式', () => {
     it('流式传输时修复未闭合的代码块', () => {
       const content = '```javascript\nconst x = 1;'

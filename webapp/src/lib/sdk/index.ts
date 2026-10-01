@@ -15,7 +15,6 @@ export type { AgentModule, SelfTestResult } from './modules/agent.js'
 export type { CodeBuddyModule } from './modules/codebuddy.js'
 export type { CommentModule } from './modules/comment.js'
 export type { MemoryModule } from './modules/memory.js'
-export type { MemoryPoolModule } from './modules/memory-pool.js'
 export type {
   ModelPerformanceModule,
   PerformanceGroup,
@@ -144,10 +143,16 @@ export type {
   UpdateTaskParams,
 } from '../schemas/index.js'
 export type {
-  AgentMemoryMutationState,
-  AgentMemoryResponse,
-  AgentMemoryState,
-  AgentMemoryStatus,
-  AgentMemoryView,
+  MemoryChild,
+  MemoryEntry,
+  MemoryEntryLite,
+  MemoryGetResult,
+  MemoryKind,
+  MemoryListParams,
+  MemoryListResult,
+  MemoryParent,
+  MemoryScope,
+  MemorySource,
+  MemoryStatus,
 } from '../schemas/memories-api.js'
 export type { PullRequestMergeResult, PullRequestSnapshot } from '../schemas/pull-request.js'

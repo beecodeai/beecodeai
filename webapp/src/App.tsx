@@ -7,7 +7,6 @@ import { AccountManagement } from './pages/account-management'
 import { AgentCreate } from './pages/agents/create'
 import { AgentDetail } from './pages/agents/detail'
 import { AgentsList } from './pages/agents/list'
-import { RepoMemories } from './pages/agents/memories'
 import { ChangePassword } from './pages/change-password'
 import { CollectionCreate } from './pages/collections/create'
 import { CollectionDetail } from './pages/collections/detail'
@@ -19,9 +18,8 @@ import { ComputerResourcesPage } from './pages/computers/resources'
 import { ComputerSkillDetailPage, ComputerSkillsPage } from './pages/computers/skills'
 import { CredentialForm } from './pages/credentials/create'
 import { CredentialsList } from './pages/credentials/list'
-import { MemoryPoolCreate } from './pages/memory-pools/create'
-import { MemoryPoolDetail } from './pages/memory-pools/detail'
-import { MemoryPoolsList } from './pages/memory-pools/list'
+import { MemoryDetailPage } from './pages/memories/detail'
+import { RepoMemories, UserMemories } from './pages/memories/list'
 import { Models } from './pages/models'
 import { PerformancePage } from './pages/performance'
 import { PerformanceModelDetail } from './pages/performance/model-detail'
@@ -63,14 +61,13 @@ export function ProductRoutes() {
         <Route path="/agents" element={<AgentsList />} />
         <Route path="/agents/create" element={<AgentCreate />} />
         <Route path="/agents/:id" element={<AgentDetail />} />
-        <Route path="/memory-pools" element={<MemoryPoolsList />} />
-        <Route path="/memory-pools/create" element={<MemoryPoolCreate />} />
-        <Route path="/memory-pools/:id" element={<MemoryPoolDetail />} />
+        <Route path="/users/:userId/memories" element={<UserMemories />} />
+        <Route path="/memories/:id" element={<MemoryDetailPage />} />
         <Route path="/repos" element={<ReposList />} />
         <Route path="/repos/create" element={<RepoCreate />} />
         <Route path="/repos/:id" element={<RepoDetail />} />
         <Route path="/repos/:id/members" element={<RepoMembers />} />
-        <Route path="/repos/:id/memories" element={<RepoMemories />} />
+        <Route path="/repos/:repoId/memories" element={<RepoMemories />} />
         <Route path="/repos/:repoId/credentials" element={<RepoCredentialList />} />
         <Route path="/models" element={<Models />} />
         <Route path="/models/create" element={<ProviderCreate />} />

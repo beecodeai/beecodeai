@@ -1,4 +1,5 @@
 import { act, render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { UserCardSheet } from '@/components/user-card/user-card-sheet'
 import { useUserCardStore } from '@/components/user-card/user-card-store'
@@ -26,13 +27,21 @@ describe('UserCardSheet', () => {
 
   it('关闭时不渲染任何内容', () => {
     useUserStore.setState({ users: [baseUser] })
-    render(<UserCardSheet />)
+    render(
+      <MemoryRouter>
+        <UserCardSheet />
+      </MemoryRouter>,
+    )
     expect(screen.queryByText('张三')).not.toBeInTheDocument()
   })
 
   it('展示显示名、邮箱与超级管理员徽标', async () => {
     useUserStore.setState({ users: [{ ...baseUser, isSuperAdmin: true }] })
-    render(<UserCardSheet />)
+    render(
+      <MemoryRouter>
+        <UserCardSheet />
+      </MemoryRouter>,
+    )
 
     open(9)
 
@@ -43,7 +52,11 @@ describe('UserCardSheet', () => {
 
   it('普通用户不显示角色行与停用状态', async () => {
     useUserStore.setState({ users: [baseUser] })
-    render(<UserCardSheet />)
+    render(
+      <MemoryRouter>
+        <UserCardSheet />
+      </MemoryRouter>,
+    )
 
     open(9)
 
@@ -54,7 +67,11 @@ describe('UserCardSheet', () => {
 
   it('停用用户显示已停用', async () => {
     useUserStore.setState({ users: [{ ...baseUser, status: 'disabled' }] })
-    render(<UserCardSheet />)
+    render(
+      <MemoryRouter>
+        <UserCardSheet />
+      </MemoryRouter>,
+    )
 
     open(9)
 
@@ -63,7 +80,11 @@ describe('UserCardSheet', () => {
 
   it('store 已有数据但用户不存在时显示用户不存在', async () => {
     useUserStore.setState({ users: [{ ...baseUser, id: 10 }] })
-    render(<UserCardSheet />)
+    render(
+      <MemoryRouter>
+        <UserCardSheet />
+      </MemoryRouter>,
+    )
 
     open(9)
 
@@ -72,7 +93,11 @@ describe('UserCardSheet', () => {
 
   it('加载失败时给出可重试的失败态', async () => {
     useUserStore.setState({ users: [], loading: false, error: 'boom' })
-    render(<UserCardSheet />)
+    render(
+      <MemoryRouter>
+        <UserCardSheet />
+      </MemoryRouter>,
+    )
 
     open(9)
 

@@ -5,7 +5,6 @@
 export interface AgentResponse {
   id: number
   computerId: number
-  memoryPoolId: number | null
   name: string
   providerId: number | null
   builtinModel: string | null
@@ -34,7 +33,6 @@ export interface AgentOverviewResponse extends AgentResponse {
 export interface CreateAgentParams {
   name: string
   computerId: number
-  memoryPoolId?: number
   providerId?: number | null
   /** Runtime 内置模型名称，与 providerId 互斥 */
   builtinModel?: string

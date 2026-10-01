@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   listRepos: vi.fn(),
   listCollections: vi.fn(),
   listUsers: vi.fn(),
-  listMemoryPools: vi.fn(),
+  listMemories: vi.fn(),
   listTasks: vi.fn(),
   refreshAppData: vi.fn(),
   refreshComputerHealthList: vi.fn(),
@@ -41,7 +41,7 @@ vi.mock('@/services/agent-client', () => ({
     repo: { list: mocks.listRepos },
     collection: { list: mocks.listCollections },
     user: { list: mocks.listUsers },
-    memoryPool: { list: mocks.listMemoryPools },
+    memory: { list: mocks.listMemories },
     task: { list: mocks.listTasks },
   }),
   getServerUrl: () => 'http://server.test',
@@ -78,7 +78,7 @@ beforeEach(() => {
   mocks.listRepos.mockResolvedValue([])
   mocks.listCollections.mockResolvedValue([])
   mocks.listUsers.mockResolvedValue([])
-  mocks.listMemoryPools.mockResolvedValue([])
+  mocks.listMemories.mockResolvedValue([])
   mocks.listTasks.mockResolvedValue([])
   mocks.refreshAppData.mockResolvedValue(undefined)
   mocks.refreshComputerHealthList.mockResolvedValue(undefined)
@@ -153,7 +153,7 @@ describe('Home pages consume App-owned global data', () => {
     expect(mocks.listRepos).not.toHaveBeenCalled()
     expect(mocks.listCollections).not.toHaveBeenCalled()
     expect(mocks.listUsers).not.toHaveBeenCalled()
-    expect(mocks.listMemoryPools).not.toHaveBeenCalled()
+    expect(mocks.listMemories).not.toHaveBeenCalled()
   })
 
   it('shows global user count and Profile-only counts on activation', async () => {
@@ -181,7 +181,7 @@ describe('Home pages consume App-owned global data', () => {
       loading: false,
       error: null,
     })
-    mocks.listMemoryPools.mockResolvedValue([])
+    mocks.listMemories.mockResolvedValue([])
 
     render(
       <MemoryRouter>
@@ -190,8 +190,8 @@ describe('Home pages consume App-owned global data', () => {
     )
 
     expect(await screen.findByRole('button', { name: '用户' })).toHaveTextContent('2')
-    expect(screen.getByRole('button', { name: '记忆池' })).toHaveTextContent('0')
-    expect(mocks.listMemoryPools).toHaveBeenCalledOnce()
+    expect(screen.getByRole('button', { name: '记忆' })).toHaveTextContent('0')
+    expect(mocks.listMemories).toHaveBeenCalledOnce()
   })
 
   it('keeps every management entry in the approved continuous order', () => {
@@ -210,7 +210,7 @@ describe('Home pages consume App-owned global data', () => {
       '我的模型',
       '代码库',
       '凭证',
-      '记忆池',
+      '记忆',
       '清单',
       '用户',
       '用量分析',

@@ -4,7 +4,7 @@
  * 路由 /agents/create 与 /agents/:id 渲染同一个组件：
  * 无 id = 创建（从 copySource 初始化）；有 id = 编辑（加载 Agent、自检、删除、复制）。
  */
-import { Brain, Copy, Loader2, Minus, Plus } from 'lucide-react'
+import { Copy, Loader2, Minus, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
@@ -43,7 +43,6 @@ import { type AgentConfig, useAgentStore } from '@/services/agent-store'
 import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 import { tasksAffectedByAgent } from '@/services/deletion-impact'
-import { useMemoryPoolStore } from '@/services/memory-pool-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 import { useTaskStore } from '@/services/task-store'
@@ -84,9 +83,6 @@ export function AgentForm() {
   const computers = useComputerStore((state) => state.computers)
   const fetchComputers = useComputerStore((state) => state.fetchComputers)
   const availableComputers = computers.filter((computer) => computer.deletedAt === null)
-  const pools = useMemoryPoolStore((state) => state.pools)
-  const fetchPools = useMemoryPoolStore((state) => state.fetchPools)
-  const bindAgent = useMemoryPoolStore((state) => state.bindAgent)
   const itemsByComputerId = useRuntimeInfoStore((state) => state.itemsByComputerId)
   const loadingByComputerId = useRuntimeInfoStore((state) => state.loadingByComputerId)
   const errorByComputerId = useRuntimeInfoStore((state) => state.errorByComputerId)
@@ -164,14 +160,12 @@ export function AgentForm() {
   const [modelApiPickerOpen, setModelApiPickerOpen] = useState(false)
   const [reasoningPickerOpen, setReasoningPickerOpen] = useState(false)
   const [toolsModePickerOpen, setToolsModePickerOpen] = useState(false)
-  const [memoryPoolPickerOpen, setMemoryPoolPickerOpen] = useState(false)
 
   // ── 创建态：本地选择 Computer / Runtime / 记忆池 ──
   const [createComputerId, setCreateComputerId] = useState<number | null>(
     copySource?.computerId ?? null,
   )
   const [showComputerPicker, setShowComputerPicker] = useState(false)
-  const [createMemoryPoolId, setCreateMemoryPoolId] = useState<number | null>(null)
   const [createRuntimeType, setCreateRuntimeType] = useState(copySource?.runtimeType ?? '')
   const [showRuntimePicker, setShowRuntimePicker] = useState(false)
   const [loadingRuntimes, setLoadingRuntimes] = useState(false)
@@ -192,7 +186,6 @@ export function AgentForm() {
   useEffect(() => {
     if (isEdit) fetchAgents()
     if (computers.length === 0) void fetchComputers()
-    if (pools.length === 0) void fetchPools()
     if (canManageAgent && agent?.computerId !== undefined) void fetchRuntimeInfos(agent.computerId)
   }, [
     agent?.computerId,
@@ -200,10 +193,8 @@ export function AgentForm() {
     computers.length,
     fetchAgents,
     fetchComputers,
-    fetchPools,
     fetchRuntimeInfos,
     isEdit,
-    pools.length,
   ])
 
   const fetchCreateRuntimeInfo = useCallback(
@@ -495,7 +486,6 @@ export function AgentForm() {
       const created = await addAgent({
         name: normalizedName,
         computerId: createComputerId,
-        memoryPoolId: createMemoryPoolId ?? undefined,
         description: description || undefined,
         providerId:
           modelValue.type === 'provider' ? (modelValue.providerId ?? undefined) : undefined,
@@ -622,10 +612,6 @@ export function AgentForm() {
       return false
     return provider.modelApis.some((api) => modelOptions?.modelApis.includes(api))
   })
-  // 记忆池按目标 Computer owner 过滤：超管给他人电脑建 Agent 时只列目标 owner 的池
-  const compatiblePools = pools.filter(
-    (pool) => targetOwnerId !== undefined && pool.ownerUserId === targetOwnerId,
-  )
 
   const createRuntimeItems: PickerItem[] = createRuntimeInfos.map((runtime) => {
     const selectable = isRuntimeSelectable(runtime)
@@ -884,37 +870,6 @@ export function AgentForm() {
         />
         <div className="flex-1 overflow-auto">
           <fieldset disabled={!canManageAgent} className="mt-2 min-w-0 divide-y divide-border">
-            <section
-              className="flex items-center justify-between gap-4 px-4 py-4"
-              aria-labelledby="agent-memory-heading"
-            >
-              <div>
-                <p id="agent-memory-heading" className="text-sm font-medium">
-                  记忆池
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {agent.memoryPoolId === null
-                    ? '未绑定记忆池，Agent 运行时不注入长期记忆'
-                    : (pools.find((pool) => pool.id === agent.memoryPoolId)?.name ??
-                      `#${agent.memoryPoolId}`)}
-                </p>
-              </div>
-              <div className="flex gap-2">
-                <Button variant="outline" size="sm" onClick={() => setMemoryPoolPickerOpen(true)}>
-                  更换
-                </Button>
-                {agent.memoryPoolId !== null && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => navigate(`/memory-pools/${agent.memoryPoolId}`)}
-                  >
-                    <Brain size={16} className="mr-1" /> 管理
-                  </Button>
-                )}
-              </div>
-            </section>
-
             {nameOrderRow}
 
             <div className="flex gap-3 px-4 py-3">
@@ -965,26 +920,6 @@ export function AgentForm() {
         </div>
 
         {modelPickers}
-
-        <PickerModal
-          visible={memoryPoolPickerOpen}
-          title="更换记忆池"
-          items={compatiblePools.map((pool) => ({
-            id: pool.id,
-            label: pool.name,
-            subtitle: `${agents.filter((item) => item.memoryPoolId === pool.id).length} 个 Agent 共用`,
-          }))}
-          selectedId={agent.memoryPoolId}
-          onSelect={(item) => {
-            if (typeof item.id !== 'number' || item.id === agent.memoryPoolId) return
-            void bindAgent(agent.id, item.id)
-              .then(() => toast.success('记忆池已更换；已运行的 Session 不会热更新'))
-              .catch((cause: unknown) =>
-                toast.error(cause instanceof Error ? cause.message : '换绑失败'),
-              )
-          }}
-          onClose={() => setMemoryPoolPickerOpen(false)}
-        />
 
         <AgentDetailActions
           error={error}
@@ -1093,22 +1028,6 @@ export function AgentForm() {
 
           {descriptionField}
 
-          <FormField label="记忆池">
-            <button
-              type="button"
-              className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-left text-sm"
-              onClick={() => setMemoryPoolPickerOpen(true)}
-            >
-              <span className="truncate">
-                {createMemoryPoolId === null
-                  ? '新建独立池（默认）'
-                  : (pools.find((pool) => pool.id === createMemoryPoolId)?.name ?? '选择记忆池')}
-              </span>
-              <span aria-hidden="true">›</span>
-            </button>
-            <p className="text-xs text-muted-foreground">选择已有池可继承其中的长期 Memory</p>
-          </FormField>
-
           {modelFields}
         </div>
       </div>
@@ -1141,22 +1060,6 @@ export function AgentForm() {
           if (typeof item.id === 'number') handleComputerChange(item.id)
         }}
         onClose={() => setShowComputerPicker(false)}
-      />
-
-      <PickerModal
-        visible={memoryPoolPickerOpen}
-        title="选择记忆池"
-        items={[
-          { id: 'new', label: '新建独立池', subtitle: '使用 Agent 名称创建' },
-          ...compatiblePools.map((pool) => ({
-            id: pool.id,
-            label: pool.name,
-            subtitle: '继承已有 Memory',
-          })),
-        ]}
-        selectedId={createMemoryPoolId ?? 'new'}
-        onSelect={(item) => setCreateMemoryPoolId(typeof item.id === 'number' ? item.id : null)}
-        onClose={() => setMemoryPoolPickerOpen(false)}
       />
 
       <PickerModal

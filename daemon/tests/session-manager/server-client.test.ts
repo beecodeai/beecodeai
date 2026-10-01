@@ -6,7 +6,6 @@ const validContext = {
   agent: {
     id: 603396,
     computerId: 859458,
-    memoryPoolId: 701245,
     name: 'Agent',
     description: '',
     providerId: 462068,
@@ -71,18 +70,6 @@ const validContext = {
     memory
   </memory>
 </memory_scope>`,
-  memories: [
-    {
-      id: 1,
-      scope: 'agent',
-      memoryPoolId: 701245,
-      repoId: null,
-      name: '稳定记忆影响未来行动',
-      content: 'memory',
-      createdAt: 1,
-      updatedAt: 2,
-    },
-  ],
 }
 
 function json(body: unknown, status = 200) {
@@ -214,57 +201,6 @@ describe('SessionServerClient', () => {
     ).resolves.toEqual(validContext)
   })
 
-  it('accepts an agent whose memoryPoolId is null after its pool was deleted', async () => {
-    const context = {
-      ...validContext,
-      agent: { ...validContext.agent, memoryPoolId: null },
-      agentMemory: '',
-      memories: [],
-    }
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => json(context)),
-    )
-    const client = new SessionServerClient({
-      serverUrl: 'https://server.example',
-      computerId: 859458,
-      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-    })
-    await expect(
-      client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
-    ).resolves.toEqual(context)
-  })
-
-  it('accepts Repo Memory owned by the current repository', async () => {
-    const context = {
-      ...validContext,
-      agentMemory: '',
-      memories: [
-        ...validContext.memories,
-        {
-          ...validContext.memories[0],
-          id: 2,
-          scope: 'repo' as const,
-          memoryPoolId: null,
-          repoId: validContext.repo.id,
-          content: 'shared repo memory',
-        },
-      ],
-    }
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => json(context)),
-    )
-    const client = new SessionServerClient({
-      serverUrl: 'https://server.example',
-      computerId: 859458,
-      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-    })
-    await expect(
-      client.getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
-    ).resolves.toEqual(context)
-  })
-
   it('accepts canonical systemTest placement without user-owned assets', async () => {
     const systemTestContext = {
       ...validContext,
@@ -336,35 +272,6 @@ describe('SessionServerClient', () => {
         ],
       },
     ],
-    [
-      'Agent Memory owner mismatch',
-      {
-        ...validContext,
-        agentMemory: '',
-        memories: [
-          {
-            ...validContext.memories[0],
-            memoryPoolId: 536641,
-            content: 'MEMORY_CANARY_SECRET',
-          },
-        ],
-      },
-    ],
-    [
-      'Repo Memory owner mismatch',
-      {
-        ...validContext,
-        memories: [
-          {
-            ...validContext.memories[0],
-            scope: 'repo',
-            memoryPoolId: null,
-            repoId: 999,
-            content: 'MEMORY_CANARY_SECRET',
-          },
-        ],
-      },
-    ],
   ])('fails closed for invalid context: %s', async (_name, body) => {
     vi.stubGlobal(
       'fetch',
@@ -379,7 +286,6 @@ describe('SessionServerClient', () => {
       .getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 })
       .catch((value) => value)
     expect(String(error)).toContain('Invalid execution context')
-    expect(String(error)).not.toContain('MEMORY_CANARY_SECRET')
   })
 
   it.each([

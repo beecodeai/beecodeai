@@ -2889,7 +2889,7 @@ describe('error mapping and boundary guards', () => {
 })
 
 describe('CRUD completeness and Task copy protection', () => {
-  it('supports Provider soft delete and Credential, Memory, Collection CRUD', async () => {
+  it('supports Provider soft delete and Credential, Collection CRUD', async () => {
     await rpc('modelProvider/create', {
       name: 'Fixture provider p',
       apiKey: 'x',
@@ -3038,35 +3038,6 @@ describe('CRUD completeness and Task copy protection', () => {
         })
       ).response.status,
     ).toBe(200)
-    const human = {
-      memoryPoolId: agent.body.memoryPoolId as number,
-      authorType: 'human' as const,
-    }
-    const added = (
-      await rpc('memory/add', {
-        scope: 'agent',
-        ...human,
-        name: '中心 API 维护 Memory',
-        contents: ['remember'],
-      })
-    ).body
-    const memoryId = (added.affectedMemoryIds as number[])[0]
-    const edited = await rpc('memory/edit', {
-      authorType: 'human',
-      id: memoryId,
-      ifVersion: 1,
-      content: 'updated',
-    })
-    expect(edited.body).toEqual({ affectedMemoryIds: [memoryId] })
-    expect((await rpc('memory/list', { ...human, scopes: ['agent'] })).body.items).toEqual([
-      expect.objectContaining({ id: memoryId, content: 'updated' }),
-    ])
-    await rpc('memory/forget', { authorType: 'human', ids: [memoryId] })
-    expect((await rpc('memory/list', { ...human, scopes: ['agent'] })).body.items).toEqual([])
-    await rpc('memory/restore', { authorType: 'human', ids: [memoryId] })
-    expect(
-      ((await rpc('memory/list', { ...human, scopes: ['agent'] })).body.items as unknown[]).length,
-    ).toBe(1)
     expect((await rpc('agent/delete', { id: agent.body.id })).response.status).toBe(200)
     const collection = (await rpc('collection/create', { name: 'View', repoIds: [1] })).body
     expect((await rpc('collection/get', { id: collection.id })).body.repoIds).toEqual([1])

@@ -41,7 +41,7 @@ export type ProfileKey =
   | 'computers'
   | 'models'
   | 'repos'
-  | 'memory-pools'
+  | 'memory'
   | 'collections'
   | 'account'
   | 'usage'
@@ -71,9 +71,8 @@ export function Profile({ active, activeKey }: ProfileProps) {
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [serverUrl] = useState(() => getServerUrl())
-  const [counts, setCounts] = useState<{
-    memoryPools?: number
-  }>({})
+  const [memoryCount, setMemoryCount] = useState<number | undefined>(undefined)
+  const currentUserId = runtime.user?.id
 
   const modelCount = providers.length
 
@@ -85,19 +84,22 @@ export function Profile({ active, activeKey }: ProfileProps) {
   }, [])
 
   useEffect(() => {
-    if (!active) return
+    if (!active || currentUserId === undefined) return
     const client = getClient()
     if (!client) return
     let cancelled = false
-    void Promise.allSettled([
-      client.memoryPool.list().then((pools) => {
-        if (!cancelled) setCounts({ memoryPools: pools.length })
-      }),
-    ])
+    void client.memory
+      .list({ userId: currentUserId, kind: 'quote', status: ['unverified', 'verified'] })
+      .then((items) => {
+        if (!cancelled) setMemoryCount(items.length)
+      })
+      .catch(() => {
+        if (!cancelled) setMemoryCount(undefined)
+      })
     return () => {
       cancelled = true
     }
-  }, [active])
+  }, [active, currentUserId])
 
   return (
     <main
@@ -187,10 +189,12 @@ export function Profile({ active, activeKey }: ProfileProps) {
         <ListItem icon={KeyRound} label="凭证" active={false} onClick={() => go('/credentials')} />
         <ListItem
           icon={Brain}
-          label="记忆池"
-          count={counts.memoryPools}
-          active={activeKey === 'memory-pools'}
-          onClick={() => go('/memory-pools')}
+          label="记忆"
+          count={memoryCount}
+          active={activeKey === 'memory'}
+          onClick={() => {
+            if (currentUserId !== undefined) go(`/users/${currentUserId}/memories`)
+          }}
         />
         <ListItem
           icon={FolderOpen}

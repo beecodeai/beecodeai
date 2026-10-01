@@ -1384,32 +1384,25 @@ const server = http
         ],
       })
     if (req.url === '/api/collection/list') return send(res, 200, { items: [] })
-    if (acceptance && req.url === '/api/memory/list')
+    if (req.url === '/api/memory/list') {
+      if (!acceptance) return send(res, 200, { items: [] })
       return send(res, 200, {
-        effectiveContexts: { agent: { capacityTokens: 16_000, usedTokens: 7 } },
         items: [
           {
             id: 1,
-            scope: 'agent',
-            agentId: 801,
-            repoId: null,
+            kind: 'quote',
+            status: 'verified',
+            parentId: null,
             content: '中心 Memory 验收数据',
-            maintainedBy: 'human',
-            createdTaskId: 601,
-            createdTaskRepoName: 'BPR 5 Repo',
-            createdAgentId: null,
-            lastUsedTaskId: 601,
-            usedTaskCount: 1,
-            lastActivatedAt: 1,
+            reinforceCount: 0,
             createdAt: 1,
-            updatedAt: 1,
+            sourceTaskId: 601,
+            sourceTaskTitle: 'BPR 5 Repo',
             deletedAt: null,
-            status: 'active',
-            rank: 1,
-            contentTokens: 7,
           },
         ],
       })
+    }
     if (acceptance && req.url === '/api/usage/generate') {
       if (params.computerId !== 901) {
         return send(res, 400, { code: 'InvalidComputer', message: 'Expected Computer 901' })
@@ -2166,7 +2159,6 @@ const server = http
       const created = {
         id: 101,
         computerId: params.computerId,
-        memoryPoolId: null,
         name: params.name,
         providerId: params.providerId ?? null,
         builtinModel: params.builtinModel ?? '',
