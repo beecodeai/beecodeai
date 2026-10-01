@@ -58,26 +58,38 @@ export function repoReadActorForHuman(userId: number, isSuperAdmin: boolean): Re
   return { userId, isSuperAdmin }
 }
 
+/**
+ * userId -> 当前 actor 的唯一实现（单真源）。
+ * 现查 users，不复用 principal 快照：HTTP 可信任 authenticateHumanToken 的会话校验，
+ * 而 WS 连接寿命长于认证时刻，必须现查，否则超管被降级后会假通过。
+ * 账号不存在 -> AccountNotFound(404)；非 active -> AccountDisabled(401)，fail-closed。
+ */
+export async function resolveRepoReadActorForUser(
+  db: RepoPermissionDb,
+  userId: number,
+): Promise<RepoReadActor> {
+  const [row] = await db
+    .select({ isSuperAdmin: users.isSuperAdmin, status: users.status })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1)
+  if (!row) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
+  if (row.status !== 'active') throw new RpcError('AccountDisabled', '账号已停用', undefined, 401)
+  return { userId, isSuperAdmin: row.isSuperAdmin === true }
+}
+
 export async function resolveRepoReadActor(ctx: HandlerCtx): Promise<RepoReadActor | null> {
   if (ctx.humanPrincipal)
     return repoReadActorForHuman(ctx.humanPrincipal.userId, ctx.humanPrincipal.isSuperAdmin)
   const computerId = ctx.agentPrincipal?.computerId ?? ctx.computerPrincipal?.computerId
   if (computerId !== undefined) {
     const [row] = await ctx.deps.db.orm
-      .select({
-        ownerUserId: computers.ownerUserId,
-        isSuperAdmin: users.isSuperAdmin,
-        ownerStatus: users.status,
-      })
+      .select({ ownerUserId: computers.ownerUserId })
       .from(computers)
-      .leftJoin(users, eq(users.id, computers.ownerUserId))
       .where(eq(computers.id, computerId))
       .limit(1)
     if (!row) return null
-    // 所有者账号停用 = 名下 Agent 的凭据整体失效；抛错 fail-closed，不得返回 null 让调用方继续。
-    if (row.ownerStatus !== 'active')
-      throw new RpcError('AccountDisabled', '所有者账号已停用', undefined, 401)
-    return { userId: Number(row.ownerUserId), isSuperAdmin: row.isSuperAdmin === true }
+    return resolveRepoReadActorForUser(ctx.deps.db.orm, Number(row.ownerUserId))
   }
   return null
 }

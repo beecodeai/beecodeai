@@ -1,5 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { AccessChanges } from './access-changes.js'
 import { CommittedChangePublisher } from './committed-changes.js'
 import { ComputerReachabilityService } from './computer-reachability.js'
 import { DaemonClient, type DaemonTransport } from './daemon-client.js'
@@ -59,6 +60,7 @@ export interface ServerDependencies {
   readonly search: SearchSystem
   readonly humanAuth: HumanAuthService
   readonly humanSessionRevocations: HumanSessionRevocations
+  readonly accessChanges: AccessChanges
 }
 export function createServerDependencies(
   db: ServerDatabase,
@@ -81,6 +83,7 @@ export function createServerDependencies(
   mkdirSync(attachmentDir, { recursive: true })
   const globalEvents = new GlobalEventPublisher()
   const humanSessionRevocations = new HumanSessionRevocations()
+  const accessChanges = new AccessChanges()
   const humanAuth = new HumanAuthService(db.orm, {
     publicUrl,
     ...(process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE === undefined
@@ -165,5 +168,6 @@ export function createServerDependencies(
     search,
     humanAuth,
     humanSessionRevocations,
+    accessChanges,
   }
 }

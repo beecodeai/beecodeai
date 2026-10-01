@@ -17,6 +17,7 @@ import {
 import { GlobalEventPublisher } from '../../src/global-events.js'
 import { HumanAuthService } from '../../src/human-auth.js'
 import { registerHumanAuthRoutes } from '../../src/human-auth-routes.js'
+import { AccessChanges } from '../../src/access-changes.js'
 import { HumanSessionRevocations } from '../../src/human-session-revocations.js'
 import { registerRepoRoutes } from '../../src/repo-routes.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
@@ -35,12 +36,14 @@ const committedChanges = new CommittedChangePublisher(
 )
 const coordinator = { enqueueTask: async () => undefined, enqueueSession: async () => undefined }
 const humanSessionRevocations = new HumanSessionRevocations()
+const accessChanges = new AccessChanges()
 function testDeps(): HandlerCtx['deps'] {
   return {
     db: database,
     committedChanges,
     coordinator,
     humanSessionRevocations,
+    accessChanges,
     humanAuth: new HumanAuthService(database.orm, {
       publicUrl: 'http://test',
       sessionRevocations: humanSessionRevocations,
