@@ -108,7 +108,7 @@ describe('WS subscription access control', () => {
       [computerOwner, 'C', endpoint, `1.${Buffer.alloc(32, 0x71).toString('base64url')}`],
     )
     await target.query(
-      'INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (2,$1,1,2,$2,1,1)',
+      'INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (2,$1,1,$2,1,1)',
       ['Agent 2', 'claude'],
     )
     await target.query(
