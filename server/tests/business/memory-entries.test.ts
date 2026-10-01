@@ -244,9 +244,6 @@ describe('memoryEntries record/review', () => {
     const entry = await getMemoryEntry(orm(), { id: quote.id })
     expect(entry.entry.status).toBe('verified')
     expect(entry.entry.reinforceCount).toBe(1)
-    // 出站弃用窗口：旧客户端仍可读到 rationale 别名
-    expect(entry.entry.rationale).toBe(entry.entry.exposition)
-    expect(entry.children[0]?.rationale).toBe(entry.children[0]?.exposition)
     const rendered = await renderSessionMemory(orm(), { userId: 1, repoId: 29 })
     expect(rendered).toContain('verified')
     expect(rendered).toContain('再次确认')

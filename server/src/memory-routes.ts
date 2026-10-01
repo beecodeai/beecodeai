@@ -16,28 +16,22 @@ import {
 const statusSchema = z.enum(['draft', 'unverified', 'verified', 'forgotten', 'active'])
 const kindSchema = z.enum(['quote', 'reinforce', 'forgot', 'all'])
 
-/** 入站参数：exposition 为当前字段；rationale 为旧 daemon CLI 的兼容别名，弃用窗口后移除。 */
-export const memoryRecordInputSchema = z
-  .object({
-    eventId: IdSchema,
-    content: z.string(),
-    sourceText: z.string(),
-    background: z.string(),
-    exposition: z.string().optional(),
-    rationale: z.string().optional(),
-    scope: z.enum(['user', 'repo']).optional(),
-    reinforceId: IdSchema.optional(),
-    forgetId: IdSchema.optional(),
-  })
-  .strict()
-  .refine((value) => value.exposition !== undefined || value.rationale !== undefined, {
-    message: 'exposition is required',
-    path: ['exposition'],
-  })
-  .transform((value) => ({ ...value, exposition: (value.exposition ?? value.rationale) as string }))
-
 const memoryRecord: RpcHandler = async (ctx, raw) => {
-  const p = parse(memoryRecordInputSchema, raw)
+  const p = parse(
+    z
+      .object({
+        eventId: IdSchema,
+        content: z.string(),
+        sourceText: z.string(),
+        background: z.string(),
+        exposition: z.string(),
+        scope: z.enum(['user', 'repo']).optional(),
+        reinforceId: IdSchema.optional(),
+        forgetId: IdSchema.optional(),
+      })
+      .strict(),
+    raw,
+  )
   const author = await resolveRequestAuthor(ctx)
   const actor = await requireRepoReadActor(ctx)
   return recordMemoryEntry(sql(ctx), {

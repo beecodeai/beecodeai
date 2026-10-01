@@ -54,8 +54,6 @@ export interface MemoryChildView {
   content: string
   background: string
   exposition: string
-  /** @deprecated 兼容旧客户端的别名，等于 exposition；弃用窗口后移除。 */
-  rationale: string
   sourceTaskId: number
   sourceTaskTitle: string | null
   createdAt: number
@@ -77,8 +75,6 @@ export interface MemoryEntryView {
   content: string
   background: string
   exposition: string
-  /** @deprecated 兼容旧客户端的别名，等于 exposition；弃用窗口后移除。 */
-  rationale: string
   sourceEventId: number
   sourceTaskId: number
   sourceTaskTitle: string | null
@@ -729,7 +725,6 @@ function childFromRow(entry: MemoryRow, title: string | null): MemoryChildView {
     content: entry.content,
     background: entry.background,
     exposition: entry.exposition,
-    rationale: entry.exposition,
     sourceTaskId: Number(entry.sourceTaskId),
     sourceTaskTitle: title,
     createdAt: Number(entry.createdAt),
@@ -797,7 +792,6 @@ export async function getMemoryEntry(
     content: entry.content,
     background: entry.background,
     exposition: entry.exposition,
-    rationale: entry.exposition,
     sourceEventId: Number(entry.sourceEventId),
     sourceTaskId: Number(entry.sourceTaskId),
     sourceTaskTitle: taskRow?.title ?? null,
