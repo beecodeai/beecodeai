@@ -93,7 +93,7 @@ it('upgrades the current main migration state through the execution identity mig
     const applied = await client.query<{ count: number }>(`
       SELECT count(*)::int AS count FROM "__drizzle_migrations"
     `)
-    expect(applied.rows[0]?.count).toBe(52)
+    expect(applied.rows[0]?.count).toBe(53)
     await expect(
       client.query(`
         INSERT INTO "users" ("email","displayName","status","passwordHash","createdAt","updatedAt")

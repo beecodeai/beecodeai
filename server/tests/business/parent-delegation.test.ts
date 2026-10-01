@@ -10,6 +10,7 @@ import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 let root: string
 let base: string
@@ -84,6 +85,7 @@ beforeEach(async () => {
   await target.client.query(
     'INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,$$active$$,1,1),(2,2,2,1,$$active$$,1,1),(3,4,3,1,$$active$$,1,1)',
   )
+  await encryptSeededSecrets(target.database.orm)
   await target.syncIdentities()
   deps = createServerDependencies(db, {
     daemonTransport: createTestDaemonTransport(db),

@@ -1,0 +1,6 @@
+ALTER TABLE "computers" DROP CONSTRAINT "computers_enrollmentCode";--> statement-breakpoint
+ALTER TABLE "computers" DROP CONSTRAINT "computers_computerToken";--> statement-breakpoint
+ALTER TABLE "computers" DROP CONSTRAINT "computers_computerToken_identity";--> statement-breakpoint
+ALTER TABLE "computers" ADD CONSTRAINT "computers_enrollmentCode" CHECK ("computers"."enrollmentCode" IS NULL OR "computers"."enrollmentCode" LIKE 'enc:%' OR "computers"."enrollmentCode" ~ '^[A-Za-z0-9_-]{12}$');--> statement-breakpoint
+ALTER TABLE "computers" ADD CONSTRAINT "computers_computerToken" CHECK ("computers"."computerToken" IS NULL OR "computers"."computerToken" LIKE 'enc:%' OR "computers"."computerToken" ~ '^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$');--> statement-breakpoint
+ALTER TABLE "computers" ADD CONSTRAINT "computers_computerToken_identity" CHECK ("computers"."computerToken" IS NULL OR "computers"."computerToken" LIKE 'enc:%' OR CASE WHEN split_part("computers"."computerToken", '.', 1) ~ '^[0-9]+$' THEN split_part("computers"."computerToken", '.', 1)::integer = "computers"."id" ELSE true END);

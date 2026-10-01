@@ -29,6 +29,7 @@ All duration values are integer milliseconds, except `BEECODEAI_SERVER_TASK_TTL`
 | `BEECODEAI_SERVER_INTERNAL_URL` | public URL | Tailscale/MagicDNS URL embedded in Computer install commands for Daemon access |
 | `BEECODEAI_SERVER_HOST` / `BEECODEAI_SERVER_PORT` | `0.0.0.0` / `9630` | HTTP listener |
 | `BEECODEAI_SERVER_DATABASE_URL` | required | canonical PostgreSQL 17 connection URL |
+| `BEECODEAI_SERVER_SECRET_KEY` | non-prod: built-in dev key; prod: required | read-only 主密钥；任意非空字符串经 HKDF-SHA256 派生 32B，用于凭据类字段静态加密（SEC-01）；prod 缺失或等于内置默认值即启动失败 |
 | `BEECODEAI_SERVER_DATABASE_POOL_MAX` | `5` | maximum PostgreSQL connections per Server process |
 | `BEECODEAI_SERVER_MEILISEARCH_URL` | none | internal Meilisearch URL; search is unavailable when omitted |
 | `BEECODEAI_SERVER_MEILISEARCH_API_KEY` | none | Meilisearch key used only by Server |
@@ -42,6 +43,16 @@ All duration values are integer milliseconds, except `BEECODEAI_SERVER_TASK_TTL`
 | `BEECODEAI_SERVER_TASK_TTL` | `259200` | closed Task daemon-materialization cleanup delay in seconds (default 3 days); zero disables cleanup |
 
 The three `BEECODEAI_SERVER_MEILISEARCH_*` values can also be changed at runtime from the App (stored in the `serverConfigs` table); the effective order is database row > environment variable > default, and an App save takes effect immediately without restarting the Server.
+
+## Secret 静态加密（SEC-01）
+
+`credentials.envText`、`credentialFiles.content`、`modelProviders.apiKey`、`serverConfigs.value`、`computers.computerToken`、`computers.enrollmentCode` 静态加密落库，信封为 `enc:aes:<iv>:<tag>:<ct>`（列级 AAD `"<table>:<column>"`）。
+
+- 主密钥只从只读 `BEECODEAI_SERVER_SECRET_KEY` 读取；程序不生成、不写 `deploy.env`。
+- Server 启动时、`listen` 之前执行一次性存量迁移（keyset 分批 + CAS，失败即启动失败）；已加密值只做结构校验，每表取一个密文做 canary 深解，错钥不 healthy。
+- 读侧只接受 `enc:<已注册 scheme>:` 与 `''`；其余一律 `SecretDecryptFailed`(500)，不做明文兼容。
+- 不做在线轮换；密钥泄露只能停服后用旧钥解密、新钥重写（复用 `backfill:secret-encryption` 的离线路径即可）。备份是密文，主密钥不随备份；主密钥丢失则密文不可恢复。
+- 手动诊断/回填：`node dist/backfill-secret-encryption.js [--apply] [--verify] [--no-migrate]`（默认 dry-run）。
 
 V1 permits one active Server process. PostgreSQL and Meilisearch are external dependencies; the repository does not manage their containers or lifecycle. PostgreSQL remains the sole source of truth, while the Meilisearch index may be deleted and rebuilt from the Webapp Human management page. Search failure is reported in Server health without making unrelated Server business unavailable. The attachment path requires persistent storage and must never be shared with a Daemon database or Message/workdir tree. Shutdown on SIGTERM/SIGINT stops new scheduler/search ticks, drains in-flight work, closes WebSocket/HTTP, then closes the PostgreSQL pool.
 

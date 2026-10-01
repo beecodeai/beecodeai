@@ -12,9 +12,11 @@ import {
 } from '../../src/daemon-tunnel.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { GlobalEventPublisher } from '../../src/global-events.js'
+import { createSecretBox } from '../../src/secret-box.js'
 import { TaskEventPublisher } from '../../src/task-event-publisher.js'
 import { attachUpgradeDispatcher } from '../../src/ws-upgrade.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(here, '..', '..', '..')
@@ -110,11 +112,14 @@ export async function startDaemonSeamHarness(
   if (options.seedDeleted)
     await target.query('UPDATE "computers" SET "deletedAt" = 2 WHERE "id" = $1', [computerId])
   await target.syncIdentities()
+  const secretBox = createSecretBox()
+  // 直插的是明文 token；转成密文（等同 Server 启动迁移），否则隧道 authenticate 会 fail loud。
+  await encryptSeededSecrets(db.orm)
   const globalEvents = new GlobalEventPublisher()
   const committedChanges = new CommittedChangePublisher(globalEvents, new TaskEventPublisher())
   const computerReachability = new ComputerReachabilityService(db.orm, { publish: () => {} })
   const registry = new DaemonTunnelRegistry(
-    { db, committedChanges, computerReachability },
+    { db, secretBox, committedChanges, computerReachability },
     options.registryOptions ?? {},
   )
   const server = createServer()

@@ -1,4 +1,3 @@
-import { timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import {
   type ClientHttp2Session,
@@ -13,6 +12,8 @@ import { type CommittedChangePublisher, recordSessionChange } from './committed-
 import type { ComputerReachabilityService } from './computer-reachability.js'
 import type { ServerDatabase } from './db/database.js'
 import { computers, sessions } from './db/schema.js'
+import { constantTimeEqual, type SecretBox } from './secret-box.js'
+import { SECRET_AAD } from './secret-fields.js'
 
 /** Daemon 反向隧道固定路径；升级分发器按此路径把 socket 交给本模块。 */
 export const DAEMON_TUNNEL_PATH = '/api/ws/daemon'
@@ -367,6 +368,7 @@ interface TunnelEntry {
 
 export interface DaemonTunnelDependencies {
   readonly db: ServerDatabase
+  readonly secretBox: SecretBox
   readonly committedChanges: CommittedChangePublisher
   readonly computerReachability: ComputerReachabilityService
   /** 注册成功后补发 desiredState=ended 会话的 stop（best-effort；未注入时不做）。 */
@@ -729,9 +731,14 @@ export class DaemonTunnelRegistry {
       .limit(1)
     if (!row) return { ok: false, code: 'ComputerTokenInvalid' }
     if (row.deletedAt !== null) return { ok: false, code: 'ComputerDeleted' }
-    if (!row.computerToken || !safeEqual(row.computerToken, token[0]!))
+    if (!row.computerToken) return { ok: false, code: 'ComputerTokenInvalid' }
+    const storedToken = this.deps.secretBox.open(
+      SECRET_AAD.computersComputerToken,
+      row.computerToken,
+    )
+    if (!constantTimeEqual(storedToken, token[0]!))
       return { ok: false, code: 'ComputerTokenInvalid' }
-    return { ok: true, computerId, computerToken: row.computerToken, row }
+    return { ok: true, computerId, computerToken: storedToken, row }
   }
 
   private async persistRegistration(input: {
@@ -833,12 +840,6 @@ export class DaemonTunnelRegistry {
       )
     })
   }
-}
-
-function safeEqual(left: string, right: string): boolean {
-  const a = Buffer.from(left)
-  const b = Buffer.from(right)
-  return a.length === b.length && timingSafeEqual(a, b)
 }
 
 function headerValue(req: IncomingMessage, name: string): string | null {

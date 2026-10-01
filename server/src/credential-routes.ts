@@ -24,6 +24,8 @@ import {
 } from './repo-visibility.js'
 import { assertHumanOrPrivileged } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import type { SecretBox } from './secret-box.js'
+import { SECRET_AAD } from './secret-fields.js'
 
 const MAX_FILES = 32
 const MAX_FILE_BYTES = 100 * 1024
@@ -90,6 +92,7 @@ async function replaceFiles(
   credentialId: number,
   files: FileWrite[],
   time: number,
+  box: SecretBox,
 ) {
   const existing = await db
     .select()
@@ -100,17 +103,23 @@ async function replaceFiles(
   for (const file of files) {
     const current = byName.get(file.name)
     if (!current) {
-      await db
-        .insert(credentialFiles)
-        .values({ credentialId, ...file, createdAt: time, updatedAt: time })
+      await db.insert(credentialFiles).values({
+        credentialId,
+        name: file.name,
+        content: box.seal(SECRET_AAD.credentialFilesContent, file.content),
+        contentEncoding: file.contentEncoding,
+        sizeBytes: file.sizeBytes,
+        createdAt: time,
+        updatedAt: time,
+      })
     } else if (
-      current.content !== file.content ||
+      box.contentChanged(SECRET_AAD.credentialFilesContent, current.content, file.content) ||
       current.contentEncoding !== file.contentEncoding
     ) {
       await db
         .update(credentialFiles)
         .set({
-          content: file.content,
+          content: box.seal(SECRET_AAD.credentialFilesContent, file.content),
           contentEncoding: file.contentEncoding,
           sizeBytes: file.sizeBytes,
           updatedAt: time,
@@ -242,6 +251,7 @@ function credentialSummary(
   actor: RepoReadActor,
   responsibleAuto: boolean,
   files: Array<Record<string, unknown>>,
+  box: SecretBox,
 ) {
   const ownerUserId = row.ownerUserId === null ? null : Number(row.ownerUserId)
   const ownerRepoId = row.repoId === null ? null : Number(row.repoId)
@@ -263,7 +273,7 @@ function credentialSummary(
     name: String(row.name),
     description: String(row.description),
     instructions: String(row.instructions),
-    envConfigured: String(row.envText).length > 0,
+    envConfigured: box.open(SECRET_AAD.credentialsEnvText, String(row.envText)).length > 0,
     repoId: ownerRepoId,
     ownerRepoId,
     ownerRepoName: ownerRepo?.name ?? null,
@@ -279,7 +289,12 @@ function credentialSummary(
   }
 }
 
-async function summariesFor(orm: ServerOrm, actor: RepoReadActor, rows: CredentialRow[]) {
+async function summariesFor(
+  orm: ServerOrm,
+  actor: RepoReadActor,
+  rows: CredentialRow[],
+  box: SecretBox,
+) {
   if (rows.length === 0) return []
   const maps = await ownerMaps(orm, actor, rows)
   const ids = rows.map((row) => Number(row.id))
@@ -335,13 +350,14 @@ async function summariesFor(orm: ServerOrm, actor: RepoReadActor, rows: Credenti
       actor,
       autoByCred.get(Number(row.id)) ?? false,
       filesById.get(Number(row.id)) ?? [],
+      box,
     ),
   )
 }
 
-async function summaryById(orm: ServerOrm, actor: RepoReadActor, id: number) {
+async function summaryById(orm: ServerOrm, actor: RepoReadActor, id: number, box: SecretBox) {
   const row = await activeCredential(orm, id)
-  const [summary] = await summariesFor(orm, actor, [row])
+  const [summary] = await summariesFor(orm, actor, [row], box)
   return summary
 }
 
@@ -382,6 +398,7 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
   const files = fileWrites(p.files) ?? []
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
+  const box = ctx.deps.secretBox
   const creatorUserId = await actorUserId(ctx, orm)
   let ownerUserId: number | null = null
   let repoId: number | null = null
@@ -408,7 +425,7 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
           name: p.name,
           description: p.description ?? '',
           instructions: p.instructions ?? '',
-          envText: p.envText ?? '',
+          envText: box.seal(SECRET_AAD.credentialsEnvText, p.envText ?? ''),
           ownerUserId,
           repoId,
           createdByUserId: creatorUserId,
@@ -417,7 +434,7 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
         })
         .returning({ id: credentials.id })
       if (!created) throw new Error('Credential insert returned no row')
-      await replaceFiles(tx, created.id, files, time)
+      await replaceFiles(tx, created.id, files, time, box)
       if (repoId !== null)
         await tx.insert(credentialRepos).values({
           credentialId: created.id,
@@ -431,13 +448,14 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
   } catch (error) {
     throw mapPostgresError(error)
   }
-  return summaryById(orm, actor, credentialId)
+  return summaryById(orm, actor, credentialId, box)
 }
 
 const credentialList: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ repoId: IdSchema.optional() }).strict(), raw)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
+  const box = ctx.deps.secretBox
   if (p.repoId !== undefined) {
     if (!(await canReadRepo(orm, actor, p.repoId)))
       throw new RpcError('PermissionDenied', '你没有访问该代码库的权限，请联系负责人')
@@ -454,7 +472,7 @@ const credentialList: RpcHandler = async (ctx, raw) => {
     const rows = ids.length
       ? await orm.select().from(credentials).where(inArray(credentials.id, ids))
       : []
-    const summaries = await summariesFor(orm, actor, rows)
+    const summaries = await summariesFor(orm, actor, rows, box)
     const byId = new Map(summaries.map((summary) => [summary.id, summary]))
     const autoById = new Map(
       repoRows.map((row) => [Number(row.credentialId), row.autoMaterialize === true]),
@@ -497,11 +515,16 @@ const credentialList: RpcHandler = async (ctx, raw) => {
       )
       .orderBy(desc(credentials.createdAt))
   }
-  return { items: await summariesFor(orm, actor, rows) }
+  return { items: await summariesFor(orm, actor, rows, box) }
 }
 
 /** credential/get 与 credential/save 共用的完整 detail（含 envText、files 正文、access）。 */
-async function detailResponse(orm: ServerOrm, actor: RepoReadActor, row: CredentialRow) {
+async function detailResponse(
+  orm: ServerOrm,
+  actor: RepoReadActor,
+  row: CredentialRow,
+  box: SecretBox,
+) {
   const id = Number(row.id)
   const canManage = await canManageCredential(orm, actor, row)
   const files = await orm
@@ -541,12 +564,13 @@ async function detailResponse(orm: ServerOrm, actor: RepoReadActor, row: Credent
         createdAt: Number(file.createdAt),
         updatedAt: Number(file.updatedAt),
       })),
+      box,
     ),
-    envText: String(row.envText),
+    envText: box.open(SECRET_AAD.credentialsEnvText, String(row.envText)),
     files: files.map((file) => ({
       id: Number(file.id),
       name: String(file.name),
-      content: String(file.content),
+      content: box.open(SECRET_AAD.credentialFilesContent, String(file.content)),
       contentEncoding: String(file.contentEncoding),
       sizeBytes: Number(file.sizeBytes),
       createdAt: Number(file.createdAt),
@@ -584,7 +608,7 @@ const credentialGet: RpcHandler = async (ctx, raw) => {
   if (!allowed) throw new RpcError('PermissionDenied', '你没有访问该凭证的权限')
   const frozen = await frozenState(orm, row)
   if (frozen && !actor.isSuperAdmin) throw new RpcError('PermissionDenied', '该凭证已冻结')
-  return detailResponse(orm, actor, row)
+  return detailResponse(orm, actor, row, ctx.deps.secretBox)
 }
 
 const credentialUpdate: RpcHandler = async (ctx, raw) => {
@@ -612,9 +636,15 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   const files = fileWrites(p.files)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
+  const box = ctx.deps.secretBox
   const current = await activeCredential(orm, p.id)
   await assertCanManage(orm, actor, current)
   await assertNotFrozen(orm, actor, current)
+  const sealedEnvText =
+    p.envText !== undefined &&
+    box.contentChanged(SECRET_AAD.credentialsEnvText, String(current.envText), p.envText)
+      ? box.seal(SECRET_AAD.credentialsEnvText, p.envText)
+      : undefined
   if (
     p.repoId !== undefined &&
     p.repoId !== (current.repoId === null ? null : Number(current.repoId))
@@ -648,18 +678,18 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
           ...(p.name !== undefined ? { name: p.name } : {}),
           ...(p.description !== undefined ? { description: p.description } : {}),
           ...(p.instructions !== undefined ? { instructions: p.instructions } : {}),
-          ...(p.envText !== undefined ? { envText: p.envText } : {}),
+          ...(sealedEnvText === undefined ? {} : { envText: sealedEnvText }),
           updatedAt: time,
         })
         .where(and(eq(credentials.id, p.id), isNull(credentials.deletedAt)))
         .returning({ id: credentials.id, repoId: credentials.repoId })
       if (!updated) objectNotFound('credential', p.id)
-      if (files !== undefined) await replaceFiles(tx, p.id, files, time)
+      if (files !== undefined) await replaceFiles(tx, p.id, files, time, box)
     })
   } catch (error) {
     throw mapPostgresError(error)
   }
-  return summaryById(orm, actor, p.id)
+  return summaryById(orm, actor, p.id, box)
 }
 
 const credentialDelete: RpcHandler = async (ctx, raw) => {
@@ -706,6 +736,7 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
   const files = fileWrites(p.files)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
+  const box = ctx.deps.secretBox
   const current = await activeCredential(orm, p.id)
   const currentRepoId = current.repoId === null ? null : Number(current.repoId)
   const currentOwnerUserId = current.ownerUserId === null ? null : Number(current.ownerUserId)
@@ -761,7 +792,11 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
       if (p.name !== undefined) updateSet.name = p.name
       if (p.description !== undefined) updateSet.description = p.description
       if (p.instructions !== undefined) updateSet.instructions = p.instructions
-      if (p.envText !== undefined) updateSet.envText = p.envText
+      if (
+        p.envText !== undefined &&
+        box.contentChanged(SECRET_AAD.credentialsEnvText, String(current.envText), p.envText)
+      )
+        updateSet.envText = box.seal(SECRET_AAD.credentialsEnvText, p.envText)
       if (ownerChanged) {
         if (desiredOwnerRepoId === null) {
           updateSet.ownerUserId = currentOwnerUserId
@@ -789,7 +824,7 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
           throw new RpcError('ObjectModified', '凭证已被其他终端修改，请刷新后重试')
         objectNotFound('credential', p.id)
       }
-      if (files !== undefined) await replaceFiles(tx, p.id, files, time)
+      if (files !== undefined) await replaceFiles(tx, p.id, files, time, box)
 
       const existingRows = await tx
         .select({ repoId: credentialRepos.repoId })
@@ -841,7 +876,7 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
       actorUserId: actor.userId,
     }),
   )
-  return detailResponse(orm, actor, await activeCredential(orm, p.id))
+  return detailResponse(orm, actor, await activeCredential(orm, p.id), box)
 }
 
 export function registerCredentialRoutes(register: Register) {

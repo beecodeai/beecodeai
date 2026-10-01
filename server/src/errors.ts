@@ -91,6 +91,7 @@ export const ErrorCode = {
   MemoryReinforceLimit: 'MEMORY_REINFORCE_LIMIT',
   MemoryTargetGone: 'MEMORY_TARGET_GONE',
   MemoryNotDeletable: 'MEMORY_NOT_DELETABLE',
+  SecretDecryptFailed: 'SecretDecryptFailed',
 } as const
 type ServerErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
 export type ErrorCodeValue = ServerErrorCodeValue | (string & {})
@@ -198,6 +199,7 @@ export function errorCodeToHttpStatus(code: string): number {
     MEMORY_REINFORCE_LIMIT: 409,
     MEMORY_TARGET_GONE: 409,
     MEMORY_NOT_DELETABLE: 400,
+    SecretDecryptFailed: 500,
   }
   return status[code as ServerErrorCodeValue] ?? 500
 }

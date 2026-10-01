@@ -11,6 +11,7 @@ import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 let root: string
 let db: ServerDatabase
@@ -254,6 +255,7 @@ beforeEach(async () => {
   await target.client.query(
     `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1)`,
   )
+  await encryptSeededSecrets(db.orm)
   const deps = createServerDependencies(db, {
     daemonTransport: createTestDaemonTransport(db),
     publicUrl: 'https://center.test',

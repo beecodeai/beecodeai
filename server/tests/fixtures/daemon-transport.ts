@@ -2,6 +2,8 @@ import { eq } from 'drizzle-orm'
 import type { DaemonTransport } from '../../src/daemon-client.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { computers } from '../../src/db/schema.js'
+import { createSecretBox } from '../../src/secret-box.js'
+import { SECRET_AAD } from '../../src/secret-fields.js'
 
 /**
  * 业务测试用的传输替身：按 computerId 从 DB 读取 daemonEndpoint/computerToken，
@@ -9,6 +11,7 @@ import { computers } from '../../src/db/schema.js'
  * 隧道接缝本身由 tests/daemon-tunnel 的 seam 契约测试覆盖，业务测试不重复验证。
  */
 export function createTestDaemonTransport(db: ServerDatabase): DaemonTransport {
+  const box = createSecretBox()
   const targetFor = async (computerId: number) => {
     const [row] = await db.orm
       .select({ endpoint: computers.daemonEndpoint, token: computers.computerToken })
@@ -16,7 +19,8 @@ export function createTestDaemonTransport(db: ServerDatabase): DaemonTransport {
       .where(eq(computers.id, computerId))
       .limit(1)
     if (!row?.endpoint) return null
-    return { endpoint: row.endpoint.replace(/\/+$/, ''), token: row.token }
+    const token = row.token === null ? null : box.open(SECRET_AAD.computersComputerToken, row.token)
+    return { endpoint: row.endpoint.replace(/\/+$/, ''), token }
   }
   return {
     fetcherFor(computerId: number): typeof fetch {

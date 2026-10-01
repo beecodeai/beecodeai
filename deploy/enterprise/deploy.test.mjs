@@ -353,6 +353,7 @@ test('installs PostgreSQL, Meilisearch and the Server from bundled images', (t) 
   assert.match(values.BOOTSTRAP_CODE, /^[A-Za-z0-9]{8}$/)
   assert.ok((values.DB_PASSWORD || '').length >= 32)
   assert.ok((values.MEILI_MASTER_KEY || '').length >= 32)
+  assert.match(values.SECRET_KEY, /^[0-9a-f]{64}$/)
 
   const composePath = join(root, 'data', 'docker-compose.yaml')
   assert.equal(statSync(composePath).mode & 0o777, 0o600)
@@ -830,6 +831,8 @@ test('external env forwards non-protected BEECODEAI_SERVER_* keys and keeps them
 
   const result = run(pkg, ['install', ...externalArgs(root, envFile)], dockerEnv(docker, {}))
   assert.equal(result.status, 0, result.stderr)
+  const secretBefore = externalState(root).SECRET_KEY
+  assert.match(secretBefore, /^[0-9a-f]{64}$/)
 
   const compose = externalCompose(root)
   assert.ok(compose.includes("BEECODEAI_SERVER_DATABASE_POOL_MAX: '20'"))
@@ -859,6 +862,35 @@ test('external env forwards non-protected BEECODEAI_SERVER_* keys and keeps them
   const upgraded = externalCompose(root)
   assert.ok(upgraded.includes("BEECODEAI_SERVER_DATABASE_POOL_MAX: '20'"))
   assert.ok(upgraded.includes("BEECODEAI_SERVER_TASK_TTL: '0'"))
+  assert.equal(externalState(root).SECRET_KEY, secretBefore)
+})
+
+test('upgrade generates a missing SECRET_KEY for a legacy deploy.env', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  const envFile = writeExternalEnv(root, {
+    BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:TEST_ONLY_FAKE_pw@db:5432/beecodeai',
+    BEECODEAI_SERVER_MEILISEARCH_URL: 'http://meili:7700',
+    BEECODEAI_SERVER_MEILISEARCH_API_KEY: 'key',
+    BEECODEAI_SERVER_MEILISEARCH_INDEX: 'tasks',
+  })
+  const args = externalArgs(root, envFile)
+  assert.equal(run(pkg, ['install', ...args], dockerEnv(docker, {})).status, 0)
+
+  // 模拟旧部署：deploy.env 里没有 SECRET_KEY（升级必须为空才生成）。
+  const statePath = join(root, 'data', 'deploy.env')
+  const stripped = readFileSync(statePath, 'utf8')
+    .split(String.fromCharCode(10))
+    .filter((line) => !line.startsWith('SECRET_KEY='))
+    .join(String.fromCharCode(10))
+  writeFileSync(statePath, stripped)
+
+  addBuild(pkg, buildIdB)
+  assert.equal(run(pkg, ['upgrade', ...args], dockerEnv(docker, {})).status, 0)
+  assert.match(externalState(root).SECRET_KEY, /^[0-9a-f]{64}$/)
+  assert.ok(externalCompose(root).includes('BEECODEAI_SERVER_SECRET_KEY'))
 })
 
 test('install rejects a non-empty data directory before touching Docker', (t) => {

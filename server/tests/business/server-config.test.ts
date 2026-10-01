@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { createSecretBox } from '../../src/secret-box.js'
 import {
   applyServerConfigPlan,
   listServerConfigs,
@@ -112,13 +113,14 @@ describe('server config listing', () => {
 describe('server config persistence', () => {
   it('keeps one row per key, advances write time on same-value writes, and reports clears', async () => {
     const orm = await database()
+    const box = createSecretBox('server-config-test')
 
     const first = planServerConfigUpdate(
       [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: 'tasks_staging' }],
       10,
     )
     if (!first.ok) throw new Error('expected plan')
-    const firstResult = await applyServerConfigPlan(orm, first, 7)
+    const firstResult = await applyServerConfigPlan(orm, first, 7, box)
     expect([...firstResult.applied.keys()]).toEqual(['BEECODEAI_SERVER_MEILISEARCH_INDEX'])
     expect([...firstResult.cleared.keys()]).toEqual([])
 
@@ -128,8 +130,8 @@ describe('server config persistence', () => {
       20,
     )
     if (!second.ok) throw new Error('expected plan')
-    await applyServerConfigPlan(orm, second, 8)
-    const rows = await readServerConfigRows(orm)
+    await applyServerConfigPlan(orm, second, 8, box)
+    const rows = await readServerConfigRows(orm, box)
     expect(rows.get('BEECODEAI_SERVER_MEILISEARCH_INDEX')).toEqual({
       value: 'tasks_staging',
       updatedAt: 20,
@@ -141,12 +143,12 @@ describe('server config persistence', () => {
       30,
     )
     if (!clearPlan.ok) throw new Error('expected plan')
-    const cleared = await applyServerConfigPlan(orm, clearPlan, 8)
+    const cleared = await applyServerConfigPlan(orm, clearPlan, 8, box)
     expect(receiptsFor(clearPlan.entries, cleared)).toEqual([
       { key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', cleared: true },
     ])
 
-    const again = await applyServerConfigPlan(orm, clearPlan, 8)
+    const again = await applyServerConfigPlan(orm, clearPlan, 8, box)
     expect(receiptsFor(clearPlan.entries, again)).toEqual([
       { key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', cleared: false },
     ])
@@ -160,7 +162,7 @@ describe('server config persistence', () => {
       40,
     )
     if (!mixed.ok) throw new Error('expected plan')
-    const mixedResult = await applyServerConfigPlan(orm, mixed, 9)
+    const mixedResult = await applyServerConfigPlan(orm, mixed, 9, box)
     expect(receiptsFor(mixed.entries, mixedResult)).toEqual([
       { key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', updatedAt: 40 },
       { key: 'BEECODEAI_SERVER_MEILISEARCH_URL', updatedAt: 40 },
