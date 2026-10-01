@@ -13,6 +13,8 @@ import { decodePageCursor, encodePageCursor } from './page-cursor.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { type HumanPrincipal, RpcError } from './rpc.js'
 
+type HumanAuthTransaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
+
 const PASSWORD_OPTIONS = {
   type: argon2id,
   memoryCost: 19_456,
@@ -501,35 +503,41 @@ export class HumanAuthService {
     return result
   }
 
+  /** 事务内超管升降级；供路由把“状态写入 + 撤权级联”组合进同一事务。 */
+  async applySetSuperAdmin(
+    tx: HumanAuthTransaction,
+    id: number,
+    isSuperAdmin: boolean,
+    now: number,
+  ): Promise<PublicUser> {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${SUPERADMIN_LOCK_ID})`)
+    const [current] = await tx.select().from(users).where(eq(users.id, id)).for('update').limit(1)
+    if (!current) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+    if (current.isSuperAdmin === isSuperAdmin) return publicUser(current)
+    if (!isSuperAdmin && current.status === 'active') {
+      const [superAdminCount] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(users)
+        .where(and(eq(users.isSuperAdmin, true), eq(users.status, 'active')))
+      if ((superAdminCount?.count ?? 0) <= 1)
+        throw new RpcError(
+          'LastSuperAdmin',
+          'At least one active superadmin is required',
+          undefined,
+          409,
+        )
+    }
+    const [updated] = await tx
+      .update(users)
+      .set({ isSuperAdmin, updatedAt: now })
+      .where(eq(users.id, id))
+      .returning()
+    if (!updated) throw new Error('User update returned no row')
+    return publicUser(updated)
+  }
+
   async setSuperAdmin(id: number, isSuperAdmin: boolean): Promise<PublicUser> {
-    const now = Date.now()
-    const user = await this.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(${SUPERADMIN_LOCK_ID})`)
-      const [current] = await tx.select().from(users).where(eq(users.id, id)).for('update').limit(1)
-      if (!current) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
-      if (current.isSuperAdmin === isSuperAdmin) return current
-      if (!isSuperAdmin && current.status === 'active') {
-        const [superAdminCount] = await tx
-          .select({ count: sql<number>`count(*)::int` })
-          .from(users)
-          .where(and(eq(users.isSuperAdmin, true), eq(users.status, 'active')))
-        if ((superAdminCount?.count ?? 0) <= 1)
-          throw new RpcError(
-            'LastSuperAdmin',
-            'At least one active superadmin is required',
-            undefined,
-            409,
-          )
-      }
-      const [updated] = await tx
-        .update(users)
-        .set({ isSuperAdmin, updatedAt: now })
-        .where(eq(users.id, id))
-        .returning()
-      if (!updated) throw new Error('User update returned no row')
-      return updated
-    })
-    return publicUser(user)
+    return this.db.transaction((tx) => this.applySetSuperAdmin(tx, id, isSuperAdmin, Date.now()))
   }
 
   async listUsers(input: { status?: UserStatus; limit: number; cursor?: string }) {
@@ -562,46 +570,57 @@ export class HumanAuthService {
     }
   }
 
-  async disableUser(principal: HumanPrincipal, id: number, disabled: boolean): Promise<PublicUser> {
+  /** 事务内停用/启用 + 撤销 authSessions；返回 revokedSessionIds 供提交后广播。 */
+  async applyDisableUser(
+    tx: HumanAuthTransaction,
+    principal: HumanPrincipal,
+    id: number,
+    disabled: boolean,
+    now: number,
+  ): Promise<{ user: PublicUser; revokedSessionIds: number[] }> {
     if (disabled && id === principal.userId)
       throw new RpcError('CannotDisableSelf', 'Cannot disable the current account')
-    const now = Date.now()
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${SUPERADMIN_LOCK_ID})`)
+    const [current] = await tx.select().from(users).where(eq(users.id, id)).for('update').limit(1)
+    if (!current) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+    if (disabled && current.status === 'active' && current.isSuperAdmin) {
+      const [superAdminCount] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(users)
+        .where(and(eq(users.isSuperAdmin, true), eq(users.status, 'active')))
+      if ((superAdminCount?.count ?? 0) <= 1)
+        throw new RpcError(
+          'LastSuperAdmin',
+          'At least one active superadmin is required',
+          undefined,
+          409,
+        )
+    }
+    const [updated] = await tx
+      .update(users)
+      .set({ status: disabled ? 'disabled' : 'active', updatedAt: now })
+      .where(eq(users.id, id))
+      .returning()
+    if (!updated) throw new Error('User update returned no row')
     let revokedSessionIds: number[] = []
-    const user = await this.db.transaction(async (tx) => {
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(${SUPERADMIN_LOCK_ID})`)
-      const [current] = await tx.select().from(users).where(eq(users.id, id)).for('update').limit(1)
-      if (!current) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
-      if (disabled && current.status === 'active' && current.isSuperAdmin) {
-        const [superAdminCount] = await tx
-          .select({ count: sql<number>`count(*)::int` })
-          .from(users)
-          .where(and(eq(users.isSuperAdmin, true), eq(users.status, 'active')))
-        if ((superAdminCount?.count ?? 0) <= 1)
-          throw new RpcError(
-            'LastSuperAdmin',
-            'At least one active superadmin is required',
-            undefined,
-            409,
-          )
-      }
-      const [updated] = await tx
-        .update(users)
-        .set({ status: disabled ? 'disabled' : 'active', updatedAt: now })
-        .where(eq(users.id, id))
-        .returning()
-      if (!updated) throw new Error('User update returned no row')
-      if (disabled) {
-        const revoked = await tx
-          .update(authSessions)
-          .set({ revokedAt: now })
-          .where(and(eq(authSessions.userId, id), isNull(authSessions.revokedAt)))
-          .returning({ id: authSessions.id })
-        revokedSessionIds = revoked.map((row) => row.id)
-      }
-      return updated
-    })
-    this.options.sessionRevocations.publish(revokedSessionIds)
-    return publicUser(user)
+    if (disabled) {
+      const revoked = await tx
+        .update(authSessions)
+        .set({ revokedAt: now })
+        .where(and(eq(authSessions.userId, id), isNull(authSessions.revokedAt)))
+        .returning({ id: authSessions.id })
+      revokedSessionIds = revoked.map((row) => row.id)
+    }
+    return { user: publicUser(updated), revokedSessionIds }
+  }
+
+  async disableUser(principal: HumanPrincipal, id: number, disabled: boolean): Promise<PublicUser> {
+    const now = Date.now()
+    const result = await this.db.transaction((tx) =>
+      this.applyDisableUser(tx, principal, id, disabled, now),
+    )
+    this.options.sessionRevocations.publish(result.revokedSessionIds)
+    return result.user
   }
 
   async createInvite(email: string, createdByUserId: number) {

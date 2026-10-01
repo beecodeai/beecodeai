@@ -25,6 +25,8 @@ export interface EventCatchUpLaneOptions<Event extends CatchUpEvent> {
   sleep?(delayMs: number): Promise<void>
   now?(): number
   onError?(error: unknown): void
+  /** 终态错误（如鉴权 401/403）：不再重试并关闭本 lane，避免撤权后继续消费。 */
+  isTerminalError?(error: unknown): boolean
   onPage?(page: CatchUpPage<Event>): void
   retryWindowMs?: number
 }
@@ -51,6 +53,7 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
   private readonly sleep: (delayMs: number) => Promise<void>
   private readonly now: () => number
   private readonly onError: (error: unknown) => void
+  private readonly isTerminalError: (error: unknown) => boolean
   private readonly onPage: (page: CatchUpPage<Event>) => void
   private readonly retryWindowMs: number
   private readonly admittedIds: Set<number>
@@ -72,6 +75,7 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
       options.sleep ?? ((delayMs) => new Promise((resolve) => setTimeout(resolve, delayMs)))
     this.now = options.now ?? Date.now
     this.onError = options.onError ?? (() => undefined)
+    this.isTerminalError = options.isTerminalError ?? (() => false)
     this.onPage = options.onPage ?? (() => undefined)
     this.retryWindowMs = options.retryWindowMs ?? 5 * 60_000
   }
@@ -139,6 +143,11 @@ export class EventCatchUpLane<Event extends CatchUpEvent> {
         if (this.closed) return
         this.lastError = error
         this.onError(error)
+        // 鉴权类终态错误：撤权/停用后停止消费，不进入重试窗口。
+        if (this.isTerminalError(error)) {
+          this.close()
+          return
+        }
         const delay = RETRY_DELAYS_MS[Math.min(retryIndex, RETRY_DELAYS_MS.length - 1)]
         if (this.now() - startedAt + delay >= this.retryWindowMs) return
         retryIndex += 1

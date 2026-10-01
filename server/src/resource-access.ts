@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
-import { agents, computers, sessions, tasks } from './db/schema.js'
+import { agents, computers, repos, sessions, tasks } from './db/schema.js'
 import { canUseRepo, type RepoReadActor, resolveRepoReadActor } from './repo-visibility.js'
 import { isPrivilegedExecutor, resolveRequestAuthor } from './request-author-context.js'
 import { type HandlerCtx, RpcError } from './rpc.js'
@@ -101,7 +101,7 @@ export async function assertSessionAccess(
   db: ResourceDb,
   actor: ResourceActor,
   sessionId: number,
-  opts: { human: boolean },
+  opts: { human: boolean; allowSystemTest?: boolean },
 ): Promise<typeof sessions.$inferSelect> {
   const [row] = await db
     .select({ session: sessions, ownerUserId: computers.ownerUserId })
@@ -112,10 +112,14 @@ export async function assertSessionAccess(
   if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId })
   if (actor.isSuperAdmin) return row.session
   const [task] = await db
-    .select({ repoId: tasks.repoId })
+    .select({ repoId: tasks.repoId, repoType: repos.repoType })
     .from(tasks)
+    .leftJoin(repos, eq(repos.id, tasks.repoId))
     .where(eq(tasks.id, row.session.taskId))
     .limit(1)
+  // 系统自检库无 owner/成员（system-test-repo.ts）；daemon 数据 RPC 对它豁免库成员判定，
+  // 仅保留 owner-active（actor 解析已判）+ handler 的 assertSessionComputer 同机约束。
+  if (opts.allowSystemTest && task?.repoType === 'systemTest') return row.session
   if (task && (await canUseRepo(db, actor, Number(task.repoId)))) return row.session
   if (opts.human && Number(row.ownerUserId) === actor.userId) return row.session
   throw new RpcError('PermissionDenied', '你没有权限访问该会话')

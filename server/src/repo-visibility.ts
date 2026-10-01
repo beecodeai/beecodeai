@@ -64,12 +64,19 @@ export async function resolveRepoReadActor(ctx: HandlerCtx): Promise<RepoReadAct
   const computerId = ctx.agentPrincipal?.computerId ?? ctx.computerPrincipal?.computerId
   if (computerId !== undefined) {
     const [row] = await ctx.deps.db.orm
-      .select({ ownerUserId: computers.ownerUserId, isSuperAdmin: users.isSuperAdmin })
+      .select({
+        ownerUserId: computers.ownerUserId,
+        isSuperAdmin: users.isSuperAdmin,
+        ownerStatus: users.status,
+      })
       .from(computers)
       .leftJoin(users, eq(users.id, computers.ownerUserId))
       .where(eq(computers.id, computerId))
       .limit(1)
     if (!row) return null
+    // 所有者账号停用 = 名下 Agent 的凭据整体失效；抛错 fail-closed，不得返回 null 让调用方继续。
+    if (row.ownerStatus !== 'active')
+      throw new RpcError('AccountDisabled', '所有者账号已停用', undefined, 401)
     return { userId: Number(row.ownerUserId), isSuperAdmin: row.isSuperAdmin === true }
   }
   return null
@@ -204,7 +211,10 @@ export async function canGovernRepo(
 }
 
 /** 「我参与/负责的库」= 我是成员 ∪ 我是负责人。用于全局列表与 canManage 判定。 */
-export async function manageableRepoIds(db: ServerOrm, actor: RepoReadActor): Promise<Set<number>> {
+export async function manageableRepoIds(
+  db: RepoPermissionDb,
+  actor: RepoReadActor,
+): Promise<Set<number>> {
   const [memberRows, ownedRows] = await Promise.all([
     db
       .select({ repoId: repoMembers.repoId })

@@ -31,6 +31,8 @@ export interface AgentConfig {
   order: number | null
   createdAt: number
   updatedAt: number
+  /** owner 账号状态；缺省视为 active（create/update 响应不带该字段）。 */
+  ownerStatus?: 'active' | 'disabled'
 }
 
 /** 列表页专用投影（agent/list { view: 'overview' }） */
@@ -46,6 +48,9 @@ export interface AgentOverview extends AgentConfig {
 
 interface AgentState {
   agents: AgentConfig[]
+  /** 候选投影（agent/list { availableOnly: true }）：只含 owner active 且 Computer 未删的 Agent。 */
+  eligibleAgents: AgentConfig[]
+  eligibleLoaded: boolean
   /** 是否已至少取回一次列表（成功或失败）；用于区分「未加载」与「确实没有 Agent」。 */
   loaded: boolean
   loading: boolean
@@ -58,6 +63,7 @@ interface AgentState {
 
 interface AgentActions {
   fetchAgents: (options?: StoreRefreshOptions) => Promise<void>
+  fetchEligibleAgents: (options?: StoreRefreshOptions) => Promise<void>
   fetchAgentOverviews: (options?: StoreRefreshOptions) => Promise<void>
   addAgent: (data: {
     name: string
@@ -114,6 +120,7 @@ export function fromApi(api: AgentResponse): AgentConfig {
     order: api.order,
     createdAt: api.createdAt,
     updatedAt: api.updatedAt,
+    ownerStatus: api.ownerStatus ?? 'active',
   }
 }
 
@@ -137,6 +144,8 @@ export function fromOverviewApi(api: AgentOverviewResponse): AgentOverview {
 
 export const useAgentStore = create<AgentStore>()((set, get) => ({
   agents: [],
+  eligibleAgents: [],
+  eligibleLoaded: false,
   loaded: false,
   loading: false,
   error: null,
@@ -163,6 +172,22 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
           loaded: true,
           error: e instanceof SdkError ? e.message : '加载 Agent 列表失败',
         })
+      if (options?.throwOnError) throw e
+    }
+  },
+
+  fetchEligibleAgents: async (options) => {
+    const client = getClient()
+    if (!client) {
+      if (options?.throwOnError) throw new Error('未连接 Server')
+      return
+    }
+    try {
+      const list = await client.agent.list({ availableOnly: true })
+      if (options?.shouldCommit?.() !== false)
+        set({ eligibleAgents: list.map((api) => fromApi(api)), eligibleLoaded: true })
+    } catch (e) {
+      if (options?.shouldCommit?.() !== false) set({ eligibleLoaded: true, error: null })
       if (options?.throwOnError) throw e
     }
   },

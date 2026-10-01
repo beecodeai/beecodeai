@@ -51,7 +51,7 @@ export function RepoMembers() {
   const controller = useRepoMembers(repoId)
   const users = useUserStore((state) => state.users)
   const computers = useComputerStore((state) => state.computers)
-  const agents = useAgentStore((state) => state.agents)
+  const eligibleAgents = useAgentStore((state) => state.eligibleAgents)
   const appRuntime = useOptionalAppRuntime()
   const myUserId = appRuntime?.user?.id ?? null
   const isSuperAdmin = appRuntime?.user?.isSuperAdmin === true
@@ -93,7 +93,7 @@ export function RepoMembers() {
   // 只能把自己拥有的 Agent 加入代码库（超管不受限）；服务端同样只允许 owner==actor。
   const agentItems: PickerItem[] = useMemo(
     () =>
-      agents
+      eligibleAgents
         .filter((agent) => {
           if (isSuperAdmin) return true
           const computer = computers.find((item) => item.id === agent.computerId)
@@ -111,7 +111,7 @@ export function RepoMembers() {
             disabledDescription: member ? '已在代码库中' : '电脑不可用',
           }
         }),
-    [agents, computers, repoAgentIdSet, isSuperAdmin, myUserId],
+    [eligibleAgents, computers, repoAgentIdSet, isSuperAdmin, myUserId],
   )
 
   const ownerItems: PickerItem[] = useMemo(
@@ -220,7 +220,7 @@ export function RepoMembers() {
         key={agent.agentId}
         name={unknown ? '未知智能体（已删除）' : (agent.name ?? `智能体 #${agent.agentId}`)}
         subtitle={unknown ? `ID: ${agent.agentId}` : computerName(agent)}
-        badge={<AgentStatusBadge status={agent.status} />}
+        badge={<AgentStatusBadge status={agent.status} ownerStatus={agent.ownerStatus} />}
         action={
           <Button
             variant="ghost"
@@ -514,7 +514,21 @@ function Row({
   )
 }
 
-function AgentStatusBadge({ status }: { status: RepoAgentStatus }) {
+function AgentStatusBadge({
+  status,
+  ownerStatus,
+}: {
+  status: RepoAgentStatus
+  ownerStatus?: 'active' | 'disabled'
+}) {
+  if (ownerStatus === 'disabled') {
+    return (
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+        <AlertCircle size={12} />
+        已停用
+      </span>
+    )
+  }
   if (status === 'active') {
     return (
       <span className="shrink-0 rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs text-emerald-600">

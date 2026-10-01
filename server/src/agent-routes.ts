@@ -145,17 +145,33 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
 const agentCreate: RpcHandler = (ctx, raw) => createAgent(ctx, raw)
 
 const agentList: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ view: z.literal('overview').optional() }).strict(), raw)
+  const p = parse(
+    z
+      .object({ view: z.literal('overview').optional(), availableOnly: z.boolean().optional() })
+      .strict(),
+    raw,
+  )
   const orm = db(ctx)
   const orderBy = [isNull(agents.order), asc(agents.order), asc(agents.name), asc(agents.id)]
   if (p.view !== 'overview') {
     const rows = await orm
-      .select()
+      .select({ agent: agents, ownerStatus: users.status })
       .from(agents)
-      .where(isNull(agents.deletedAt))
+      .innerJoin(computers, eq(computers.id, agents.computerId))
+      .leftJoin(users, eq(users.id, computers.ownerUserId))
+      .where(
+        and(
+          isNull(agents.deletedAt),
+          p.availableOnly ? eq(users.status, 'active') : undefined,
+          p.availableOnly ? isNull(computers.deletedAt) : undefined,
+        ),
+      )
       .orderBy(...orderBy)
     return {
-      items: rows,
+      items: rows.map((row) => ({
+        ...row.agent,
+        ownerStatus: row.ownerStatus === 'active' ? ('active' as const) : ('disabled' as const),
+      })),
     }
   }
   // 列表页专用投影：一次算好电脑/负责人/模型展示信息，不查设备、不查 session。
@@ -165,6 +181,7 @@ const agentList: RpcHandler = async (ctx, raw) => {
       agent: agents,
       computerName: computers.name,
       ownerUserId: computers.ownerUserId,
+      ownerStatus: users.status,
       ownerDisplayName: users.displayName,
       providerName: modelProviders.name,
     })
@@ -172,13 +189,20 @@ const agentList: RpcHandler = async (ctx, raw) => {
     .innerJoin(computers, eq(computers.id, agents.computerId))
     .leftJoin(users, eq(users.id, computers.ownerUserId))
     .leftJoin(modelProviders, eq(modelProviders.id, agents.providerId))
-    .where(isNull(agents.deletedAt))
+    .where(
+      and(
+        isNull(agents.deletedAt),
+        p.availableOnly ? eq(users.status, 'active') : undefined,
+        p.availableOnly ? isNull(computers.deletedAt) : undefined,
+      ),
+    )
     .orderBy(...orderBy)
   return {
     items: rows.map((row) => ({
       ...row.agent,
       computerName: row.computerName,
       ownerUserId: row.ownerUserId === null ? null : Number(row.ownerUserId),
+      ownerStatus: row.ownerStatus === 'active' ? ('active' as const) : ('disabled' as const),
       ownerDisplayName: row.ownerDisplayName ?? null,
       modelProviderName: row.agent.providerId === null ? null : row.providerName,
       modelKind: row.agent.providerId === null ? ('builtin' as const) : ('provider' as const),

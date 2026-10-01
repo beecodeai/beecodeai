@@ -11,6 +11,7 @@ import { act, createEvent, fireEvent, render, screen, waitFor } from '@testing-l
 import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskInputBar } from '@/components/tasks/task-input-bar.js'
+import { useAgentStore } from '@/services/agent-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
 import { useTaskDraftStore } from '@/services/task-draft-store.js'
 
@@ -184,6 +185,10 @@ const AGENT_PROPS = {
   agents: AGENTS,
   currentUserId: 1,
 }
+// 候选投影（agent/list { availableOnly: true }）在生产由启动刷新载入；单测直接注入。
+beforeEach(() => {
+  useAgentStore.setState({ eligibleAgents: AGENTS as never, eligibleLoaded: true })
+})
 const EDITOR = '[data-testid="task-message-editor-container"]'
 const SEND_TITLE = '发送（Ctrl/⌘Enter）'
 const fn = (name: string, type: string) => new File(['x'], name, { type })

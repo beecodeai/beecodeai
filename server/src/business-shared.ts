@@ -292,6 +292,8 @@ export interface RepoAgentOut {
   name: string | null
   computerId: number | null
   status: RepoAgentStatus
+  /** owner 账号状态（additive）：非 active 时展示“已停用”，候选接口按此过滤。 */
+  ownerStatus: 'active' | 'disabled'
 }
 
 /**
@@ -317,9 +319,11 @@ export async function repoAgentsByIds(
         deletedAt: agents.deletedAt,
         computerDeletedAt: computers.deletedAt,
         ownerUserId: computers.ownerUserId,
+        ownerStatus: users.status,
       })
       .from(agents)
       .innerJoin(computers, eq(computers.id, agents.computerId))
+      .leftJoin(users, eq(users.id, computers.ownerUserId))
       .where(inArray(agents.id, unique)),
   ])
   const rowsById = new Map(rows.map((row) => [Number(row.id), row]))
@@ -334,6 +338,7 @@ export async function repoAgentsByIds(
       name: String(row.name),
       computerId: Number(row.computerId),
       status: available ? ('active' as const) : ('unavailable' as const),
+      ownerStatus: row.ownerStatus === 'active' ? ('active' as const) : ('disabled' as const),
     })
   }
   return result

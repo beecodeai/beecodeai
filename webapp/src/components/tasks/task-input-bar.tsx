@@ -43,7 +43,7 @@ import {
   type WorkflowStage,
 } from '@/lib/task-workflow.js'
 import { getClient } from '@/services/agent-client.js'
-import type { AgentConfig } from '@/services/agent-store.js'
+import { type AgentConfig, useAgentStore } from '@/services/agent-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
 import { type TaskDraftAttachment, useTaskDraftStore } from '@/services/task-draft-store.js'
@@ -153,13 +153,15 @@ export function TaskInputBar({
   const users = useUserStore((s) => s.users)
   const getUser = useUserStore((s) => s.getUser)
   const repo = useRepoStore((s) => (task ? s.getRepo(task.repoId) : undefined))
-  // 可 @ 智能体 = 本任务已有 ∪ 代码库的智能体 ∪ 我自己拥有的。
+  const eligibleAgents = useAgentStore((s) => s.eligibleAgents)
+  // 可 @ 智能体 = 本任务已有 ∪ {候选投影（owner active）里：代码库的 ∪ 我自己拥有的}。
   const candidateAgents = useMemo(() => {
     if (!task) return agents
     const memberIds = new Set([...task.agentIds, ...task.pausedAgentIds])
     const repoAgentIds = new Set(repo?.agents.map((agent) => agent.agentId) ?? [])
-    const ownedAgentIds = new Set(
-      agents
+    const eligibleIds = new Set(eligibleAgents.map((agent) => agent.id))
+    const ownedEligibleIds = new Set(
+      eligibleAgents
         .filter((agent) =>
           computers.some(
             (computer) =>
@@ -170,9 +172,11 @@ export function TaskInputBar({
     )
     return agents.filter(
       (agent) =>
-        memberIds.has(agent.id) || repoAgentIds.has(agent.id) || ownedAgentIds.has(agent.id),
+        memberIds.has(agent.id) ||
+        (eligibleIds.has(agent.id) &&
+          (repoAgentIds.has(agent.id) || ownedEligibleIds.has(agent.id))),
     )
-  }, [agents, task, repo, computers, currentUserId])
+  }, [agents, eligibleAgents, task, repo, computers, currentUserId])
   const humanCandidates = useMemo(() => users.filter((user) => user.status === 'active'), [users])
   const mentionedAgentIds = useMemo(() => extractMentionedAgentIds(input), [input])
 

@@ -43,6 +43,26 @@ export async function assertAllowedTaskAgentIds(
   const requested = [...new Set(params.agentIds)]
   if (requested.length === 0) return
   const actor = params.actor
+  const inTask = new Set<number>(params.memberIds.map((id) => Number(id)))
+  const owners = await db
+    .select({ id: agents.id, ownerUserId: computers.ownerUserId, ownerStatus: users.status })
+    .from(agents)
+    .innerJoin(computers, eq(computers.id, agents.computerId))
+    .leftJoin(users, eq(users.id, computers.ownerUserId))
+    .where(inArray(agents.id, requested))
+  const ownerById = new Map(
+    owners.map((row) => [
+      Number(row.id),
+      row.ownerUserId === null ? null : Number(row.ownerUserId),
+    ]),
+  )
+  const ownerStatusById = new Map(owners.map((row) => [Number(row.id), row.ownerStatus]))
+  // owner 停用只拦“新增”：inTask 存量豁免必须在前（workflow-routes.ts 周期编辑全量传 recurringAgentIds）。
+  for (const id of requested) {
+    if (inTask.has(id)) continue
+    if (ownerStatusById.get(id) !== 'active')
+      throw new RpcError('AgentNotAvailable', '该智能体的所有者已停用', { agentId: id })
+  }
   if (actor?.isSuperAdmin) return
   const [repo] = await db
     .select({ agentIds: repos.agentIds })
@@ -51,18 +71,6 @@ export async function assertAllowedTaskAgentIds(
     .limit(1)
   const memberUserIds = await repoMemberUserIds(db, params.repoId)
   const repoAgentIds = new Set<number>((repo?.agentIds ?? []).map((id) => Number(id)))
-  const inTask = new Set<number>(params.memberIds.map((id) => Number(id)))
-  const owners = await db
-    .select({ id: agents.id, ownerUserId: computers.ownerUserId })
-    .from(agents)
-    .innerJoin(computers, eq(computers.id, agents.computerId))
-    .where(inArray(agents.id, requested))
-  const ownerById = new Map(
-    owners.map((row) => [
-      Number(row.id),
-      row.ownerUserId === null ? null : Number(row.ownerUserId),
-    ]),
-  )
   for (const id of requested) {
     if (inTask.has(id)) continue
     const owner = ownerById.get(id) ?? null

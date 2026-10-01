@@ -49,6 +49,7 @@ import { resolveRequestAuthor } from './request-author-context.js'
 import { assertHumanOrPrivileged, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { lockTaskRows } from './task-events.js'
+import { revokeUserFromOpenTasks } from './user-revocation.js'
 
 function validateGitUrl(url: string): string | null {
   if (url.startsWith('-')) return `gitUrl cannot start with "-": ${url}`
@@ -460,7 +461,7 @@ const repoRemoveMember: RpcHandler = async (ctx, raw) => {
     await requireGovernRepo(ctx, p.repoId)
     await assertHumanOrPrivileged(ctx)
   }
-  const removed = await orm.transaction(async (tx) => {
+  const result = await ctx.deps.committedChanges.transaction(orm, async (tx, changes) => {
     // 锁 Repo 行，与 repo/addAgent|removeAgent 的 agentIds read-modify-write 串行，避免丢写。
     const [locked] = await tx.select().from(repos).where(eq(repos.id, p.repoId)).for('update')
     if (!locked || locked.repoType === 'systemTest' || locked.deletedAt !== null)
@@ -470,7 +471,9 @@ const repoRemoveMember: RpcHandler = async (ctx, raw) => {
       .where(and(eq(repoMembers.repoId, p.repoId), eq(repoMembers.userId, p.userId)))
       .returning({ id: repoMembers.id })
     // 成员被移除后，其名下 Agent 不再属于本库；负责人自退仍是成员（ownerUserId 不变），豁免。
-    if (deleted.length > 0 && Number(locked.ownerUserId) !== p.userId) {
+    const ownerSelfExit = Number(locked.ownerUserId) === p.userId
+    const removedMember = deleted.length > 0 && !ownerSelfExit
+    if (removedMember) {
       const owned = await tx
         .select({ id: agents.id })
         .from(agents)
@@ -485,10 +488,20 @@ const repoRemoveMember: RpcHandler = async (ctx, raw) => {
           .set({ agentIds: next, updatedAt: now() })
           .where(eq(repos.id, p.repoId))
     }
-    return deleted
+    // 撤权级联：清该用户 Agent 在本库开放 Task 的引用并结束相关 Session（best-effort 停止在提交后）。
+    const revocation = removedMember
+      ? await revokeUserFromOpenTasks(tx, changes, {
+          userId: p.userId,
+          at: now(),
+          repoIds: [p.repoId],
+        })
+      : { taskIds: [], sessionIds: [] }
+    return { removed: deleted.length > 0, ...revocation }
   })
   clearRepoVisibilityCache()
-  return { removed: removed.length > 0 }
+  for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
+  for (const sessionId of result.sessionIds) ctx.deps.coordinator.enqueueSession(sessionId)
+  return { removed: result.removed }
 }
 
 const repoAddAgent: RpcHandler = async (ctx, raw) => {

@@ -23,7 +23,7 @@ export type ReadScope =
   | { kind: 'query-filtered' }
   | { kind: 'repo'; param: string }
   | { kind: 'task'; param: string }
-  | { kind: 'session'; param: string }
+  | { kind: 'session'; param: string; allowSystemTest?: boolean }
 
 type ServerMethod = (typeof SERVER_METHODS)[number]
 
@@ -74,14 +74,21 @@ export const REPO_READ_SCOPE = {
   'credential/save': { kind: 'none' },
   'credential/update': { kind: 'none' },
   'file/createAccessUrl': { kind: 'none' },
+  // ── 控制通道有意例外（合同）：enroll / 隧道注册 / heartbeat / hostSync / cleanupCandidates
+  //    保持 none，不授予数据访问；仅用于 best-effort 下发停止、状态与本地清理。
+  // 5 个数据/执行 RPC 复用 session scope（Agent 语义 = canUseRepo）；systemTest 库豁免库成员判定。
   'daemon/computer/enroll': { kind: 'none' },
   'daemon/computer/heartbeat': { kind: 'none' },
-  'daemon/credential/materialize': { kind: 'none' },
-  'daemon/executionContext/get': { kind: 'none' },
+  'daemon/credential/materialize': { kind: 'session', param: 'sessionId', allowSystemTest: true },
+  'daemon/executionContext/get': { kind: 'session', param: 'sessionId', allowSystemTest: true },
   'daemon/hostSync': { kind: 'none' },
-  'daemon/provider/materialize': { kind: 'none' },
-  'daemon/session/binding/get': { kind: 'none' },
-  'daemon/session/taskEventsCatchUp': { kind: 'none' },
+  'daemon/provider/materialize': { kind: 'session', param: 'sessionId', allowSystemTest: true },
+  'daemon/session/binding/get': { kind: 'session', param: 'sessionId', allowSystemTest: true },
+  'daemon/session/taskEventsCatchUp': {
+    kind: 'session',
+    param: 'sessionId',
+    allowSystemTest: true,
+  },
   'daemon/task/cleanupCandidates': { kind: 'none' },
   'memory/delete': { kind: 'none' },
   'memory/get': { kind: 'none' },
@@ -189,6 +196,7 @@ export async function assertRepoReadScope(
     if (sessionId === undefined) return
     await assertSessionAccess(ctx.deps.db.orm, actor, sessionId, {
       human: ctx.humanPrincipal !== undefined,
+      ...(scope.allowSystemTest === undefined ? {} : { allowSystemTest: scope.allowSystemTest }),
     })
     return
   }

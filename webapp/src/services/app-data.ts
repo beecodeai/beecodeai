@@ -42,6 +42,7 @@ async function refresh(generation: number): Promise<void> {
   await settleAll([
     useComputerStore.getState().fetchComputers(options),
     useAgentStore.getState().fetchAgents(options),
+    useAgentStore.getState().fetchEligibleAgents(options),
     useRepoStore.getState().fetchRepos(options),
     useCollectionStore.getState().fetchCollections(options),
     useProviderStore.getState().fetchProviders(options),

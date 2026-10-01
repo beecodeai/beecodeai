@@ -610,3 +610,64 @@ describe('EventCatchUpLane durable commit release', () => {
     expect(lane.maxUncommittedEventId).toBe(0)
   })
 })
+
+describe('EventCatchUpLane terminal error', () => {
+  it('stops retrying and closes the lane when isTerminalError matches', async () => {
+    let calls = 0
+    const errors: unknown[] = []
+    const lane = new EventCatchUpLane<Event>({
+      sessionId: 335153,
+      taskId: 1013,
+      persistedCursor: () => 0,
+      fetchPage: async () => {
+        calls += 1
+        throw new Error('permission denied')
+      },
+      admitBatch: vi.fn(),
+      isTerminalError: () => true,
+      sleep: async () => {
+        throw new Error('must not sleep on terminal error')
+      },
+      onError: (error) => errors.push(error),
+    })
+
+    lane.wake()
+    await lane.waitForIdle()
+
+    expect(calls).toBe(1)
+    expect(errors).toHaveLength(1)
+
+    lane.wake()
+    await lane.waitForIdle()
+    expect(calls).toBe(1)
+  })
+
+  it('keeps bounded retries for non-terminal errors', async () => {
+    let now = 0
+    let calls = 0
+    const delays: number[] = []
+    const lane = new EventCatchUpLane<Event>({
+      sessionId: 335153,
+      taskId: 1013,
+      persistedCursor: () => 0,
+      fetchPage: async () => {
+        calls += 1
+        throw new Error('network')
+      },
+      admitBatch: vi.fn(),
+      isTerminalError: () => false,
+      now: () => now,
+      retryWindowMs: 21_101,
+      sleep: async (delay) => {
+        delays.push(delay)
+        now += delay
+      },
+    })
+
+    lane.wake()
+    await lane.waitForIdle()
+
+    expect(calls).toBe(5)
+    expect(delays).toEqual([100, 1_000, 5_000, 15_000])
+  })
+})

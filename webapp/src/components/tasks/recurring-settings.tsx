@@ -15,7 +15,7 @@ import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { RRuleBuilder } from '@/components/tasks/rrule-builder'
 import { createDefaultDraft, draftToPreview, type RRuleDraft } from '@/lib/rrule-draft'
 import { cn } from '@/lib/utils'
-import type { AgentConfig } from '@/services/agent-store'
+import { type AgentConfig, useAgentStore } from '@/services/agent-store'
 import { getComputerOwnedAgentLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
@@ -79,25 +79,40 @@ export function RecurringSettings({
   const runtime = useOptionalAppRuntime()
   const currentUserId = runtime?.user?.id
   const repo = useRepoStore((store) => (repoId == null ? undefined : store.getRepo(repoId)))
+  const eligibleAgents = useAgentStore((state) => state.eligibleAgents)
   const fetchRepo = useRepoStore((store) => store.fetchRepo)
   // 代码库智能体只在 repo/get 详情里；进入表单时按需拉取（与 @ 成员选择器同做法）。
   useEffect(() => {
     if (repoId == null) return
     void fetchRepo(repoId).catch(() => undefined)
   }, [repoId, fetchRepo])
-  // 与 @ 成员选择器同口径：本任务成员 ∪ 代码库智能体 ∪ 自己拥有的；当前已选的始终保留可见。
+  // 与 @ 成员选择器同口径：本任务成员 ∪ {候选投影里：代码库的 ∪ 自己拥有的}；当前已选始终保留可见。
   const executableAgents = useMemo(() => {
+    const eligibleIds = new Set(eligibleAgents.map((agent) => agent.id))
     const hasContext = taskMemberAgentIds !== undefined || repoId != null
-    if (!hasContext) return getExecutableAgents(agents)
+    if (!hasContext) return getExecutableAgents(eligibleAgents)
     const allowed = new Set<number>(taskMemberAgentIds ?? [])
-    for (const agent of repo?.agents ?? []) allowed.add(agent.agentId)
-    for (const agent of agents) {
+    for (const agent of repo?.agents ?? [])
+      if (eligibleIds.has(agent.agentId)) allowed.add(agent.agentId)
+    for (const agent of eligibleAgents) {
       const computer = computers.find((item) => item.id === agent.computerId)
       if (computer && computer.ownerUserId === currentUserId) allowed.add(agent.id)
     }
     if (state.recurringAgentId != null) allowed.add(state.recurringAgentId)
-    return agents.filter((agent) => allowed.has(agent.id))
-  }, [agents, taskMemberAgentIds, repoId, repo, computers, currentUserId, state.recurringAgentId])
+    return agents.filter(
+      (agent) =>
+        allowed.has(agent.id) && (eligibleIds.has(agent.id) || agent.id === state.recurringAgentId),
+    )
+  }, [
+    agents,
+    eligibleAgents,
+    taskMemberAgentIds,
+    repoId,
+    repo,
+    computers,
+    currentUserId,
+    state.recurringAgentId,
+  ])
 
   const update = (patch: Partial<RecurringFormState>) => {
     onChange({ ...state, ...patch })

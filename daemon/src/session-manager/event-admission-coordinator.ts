@@ -30,6 +30,8 @@ export interface EventAdmissionCoordinatorOptions {
   queueForSession(sessionId: number): TurnQueue<QueuedTaskEvent> | undefined
   sleep?(delayMs: number): Promise<void>
   onError?(sessionId: number, error: unknown): void
+  /** 终态错误（如鉴权 401/403）：停止该 Session 的事件消费。 */
+  isTerminalError?(error: unknown): boolean
   onAdmitted?(sessionId: number, events: TaskEvent[]): void
   onAgentIds?(sessionId: number, agentIds: number[]): void
   onAgentIdentities?(sessionId: number, identities: Array<{ id: number; name: string }>): void
@@ -181,6 +183,7 @@ export class EventAdmissionCoordinator {
           )
         },
         onError: (error) => this.options.onError?.(request.sessionId, error),
+        isTerminalError: this.options.isTerminalError,
       })
       this.lanes.set(request.sessionId, lane)
     }
