@@ -25,9 +25,7 @@ export interface CanonEntry {
   sourceTexts?: string[]
   content: string
   background: string
-  /** 理论内涵：新种子用 exposition，兼容旧种子的 rationale */
-  exposition?: string
-  rationale?: string
+  exposition: string
   quoteEventId?: number
   reinforceEventIds?: number[]
   similarity?: number
@@ -89,11 +87,6 @@ export async function planCanonImport(
       skipped.push({ seq, reason: 'missing source text' })
       continue
     }
-    const exposition = entry.exposition ?? entry.rationale
-    if (exposition === undefined || exposition.length === 0) {
-      skipped.push({ seq, reason: 'missing exposition' })
-      continue
-    }
     if (entry.scope !== 'user' && entry.scope !== 'repo') {
       skipped.push({ seq, reason: 'invalid scope' })
       continue
@@ -138,9 +131,9 @@ export async function planCanonImport(
       scope: entry.scope,
       content: entry.content,
       background: entry.background,
-      exposition,
+      exposition: entry.exposition,
       sourceText,
-      tokenCount: estimateTokens(entry.content + exposition),
+      tokenCount: estimateTokens(entry.content + entry.exposition),
       similarity: entry.similarity ?? null,
       needsReview: entry.needsReview === true,
     })

@@ -42,7 +42,7 @@ const canon: CanonFile = {
       sourceTexts: [SOURCE],
       content: '不要过度设计，做最小有效',
       background: 'b1',
-      rationale: 'r1',
+      exposition: 'r1',
       similarity: 0.9,
       needsReview: false,
     },
@@ -78,7 +78,6 @@ describe('import-memory-canon', () => {
     expect(plan.skipped.map((item) => item.seq)).toEqual([2])
     expect(plan.needsReview.map((item) => item.seq)).toEqual([3])
     expect(plan.inserts[0]?.tokenCount).toBeGreaterThan(0)
-    // 兼容旧种子的 rationale key 与新种子的 exposition key
     expect(plan.inserts[0]?.exposition).toBe('r1')
     expect(plan.inserts[1]?.exposition).toBe('r3')
   })
