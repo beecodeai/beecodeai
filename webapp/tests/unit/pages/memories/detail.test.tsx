@@ -52,9 +52,13 @@ function result(overrides: Partial<MemoryGetResult>): MemoryGetResult {
   }
 }
 
-function renderDetail(id = 1) {
+function renderDetail(id = 1, canDelete?: boolean) {
+  const initialEntry =
+    canDelete === undefined
+      ? `/memories/${id}`
+      : { pathname: `/memories/${id}`, state: { canDelete } }
   return render(
-    <MemoryRouter initialEntries={[`/memories/${id}`]}>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <Routes>
         <Route path="/memories/:id" element={<MemoryDetailPage />} />
       </Routes>
@@ -82,7 +86,7 @@ describe('MemoryDetailPage', () => {
             background: '',
             rationale: '',
             sourceTaskId: 601,
-            sourceTaskTitle: null,
+            sourceTaskTitle: '任务甲',
             createdAt: 1,
           },
           {
@@ -121,14 +125,16 @@ describe('MemoryDetailPage', () => {
     expect(screen.getByText('强化记录 1')).toBeInTheDocument()
     expect(screen.getByText('生效强化')).toBeInTheDocument()
     expect(screen.getByText('草稿强化')).toBeInTheDocument()
+    expect(screen.getByText('来自 任务甲')).toBeInTheDocument()
     expect(screen.getByText('遗忘记录')).toBeInTheDocument()
     expect(screen.getAllByText('草稿 · 暂不生效').length).toBeGreaterThan(0)
-    expect(screen.getByRole('button', { name: '删除这条记忆' })).toBeInTheDocument()
+    // mention 直达无入口上下文：不显示删除（只读）
+    expect(screen.queryByRole('button', { name: '删除这条记忆' })).not.toBeInTheDocument()
   })
 
   it('deletes a quote after confirming in the drawer', async () => {
     mocks.get.mockResolvedValue(result({}))
-    renderDetail(1)
+    renderDetail(1, true)
 
     fireEvent.click(await screen.findByRole('button', { name: '删除这条记忆' }))
     expect(await screen.findByText('删除这条记忆？')).toBeInTheDocument()
@@ -137,14 +143,14 @@ describe('MemoryDetailPage', () => {
     await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith(1))
   })
 
-  it('renders a reinforce with a parent navigation card and always shows delete', async () => {
+  it('renders a reinforce with a parent navigation card and delete from list context', async () => {
     mocks.get.mockResolvedValue(
       result({
         entry: entry({ id: 12, kind: 'reinforce', status: 'draft', parentId: 1 }),
         parent: { id: 1, kind: 'quote', content: '父规则摘要' },
       }),
     )
-    renderDetail(12)
+    renderDetail(12, true)
 
     expect(await screen.findByText('强化了「父规则摘要」')).toBeInTheDocument()
     expect(screen.getByText('草稿 · 暂不生效')).toBeInTheDocument()

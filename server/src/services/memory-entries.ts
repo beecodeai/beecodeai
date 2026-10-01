@@ -675,7 +675,12 @@ export async function listMemoryEntries(
       eq(memoryEntries.parentId, input.parentId),
     ]
     if (!includeDeleted) conditions.push(isNull(memoryEntries.deletedAt))
-    if (statusFilter !== 'all') conditions.push(inArray(memoryEntries.status, statusFilter))
+    // 子条默认给非撤回集合（draft/active），与 memory/get 的 children 一致；
+    // 未显式给 status 时不能沿用 quote 的 unverified/verified。
+    const childStatusFilter =
+      input.status === 'all' ? 'all' : (input.status ?? ['draft', 'active'])
+    if (childStatusFilter !== 'all')
+      conditions.push(inArray(memoryEntries.status, childStatusFilter))
     const rows = await db
       .select({ entry: memoryEntries, title: tasks.title })
       .from(memoryEntries)

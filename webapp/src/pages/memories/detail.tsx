@@ -3,7 +3,7 @@
  *
  * quote / reinforce 底部可删除（Drawer 确认，软删除不撤销，成功后返回上一页）；
  * forgot 是撤回留痕，不显示删除。删除可见性由入口上下文决定（列表传入 state.canDelete），
- * 未知上下文默认显示、由服务端兜底校验并把失败显示在界面。
+ * 未知上下文（如 mention 直达）默认不显示删除、保持只读；服务端仍做兜底校验。
  */
 import { ChevronRight } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -133,8 +133,9 @@ function ChildRow({ child, canDelete }: { child: MemoryChild; canDelete: boolean
         <span className="block whitespace-pre-wrap break-words text-[15px] font-medium leading-6 text-foreground">
           {child.content}
         </span>
-        <span className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+        <span className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <MemoryStatusBadge status={child.status} kind={child.kind} />
+          <span>{`来自 ${child.sourceTaskTitle ?? `任务 #${child.sourceTaskId}`}`}</span>
           <span>{formatMemoryRelativeTime(child.createdAt)}</span>
         </span>
       </span>
@@ -179,7 +180,7 @@ export function MemoryDetailPage() {
   const [deleting, setDeleting] = useState(false)
 
   const contextCanDelete =
-    (location.state as { canDelete?: boolean } | null | undefined)?.canDelete ?? true
+    (location.state as { canDelete?: boolean } | null | undefined)?.canDelete ?? false
 
   const load = useCallback(async () => {
     if (id === undefined) {

@@ -381,6 +381,11 @@ describe('memoryEntries list/get/delete', () => {
       rationale: 'r',
       reinforceId: quote.id,
     })
+    const childrenDefault = await listMemoryEntries(orm(), {
+      author: agent(10, 100),
+      parentId: quote.id,
+    })
+    expect(childrenDefault.map((item) => item.id)).toEqual([reinforce.id])
     const children = await listMemoryEntries(orm(), {
       author: agent(10, 100),
       parentId: quote.id,
