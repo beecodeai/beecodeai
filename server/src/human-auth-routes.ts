@@ -209,9 +209,10 @@ const setSuperAdmin: RpcHandler = async (ctx, raw) => {
           repoIds: revokedRepos,
         })
       }
-      return { user: applied.user, ...revocation }
+      return { user: applied.user, downgraded: !p.isSuperAdmin && applied.changed, ...revocation }
     },
   )
+  if (result.downgraded) ctx.deps.accessChanges.publish([p.id])
   clearRepoVisibilityCache(p.id)
   for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
   for (const sessionId of result.sessionIds) ctx.deps.coordinator.enqueueSession(sessionId)

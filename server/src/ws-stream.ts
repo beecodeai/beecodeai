@@ -4,10 +4,13 @@ import { and, asc, eq, gt, min } from 'drizzle-orm'
 import { WebSocket, WebSocketServer } from 'ws'
 import { z } from 'zod'
 import { IdSchema } from './business-shared.js'
-import { sessions, taskEvents, tasks as taskTable } from './db/schema.js'
+import { sessions, taskEvents } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { type HumanFileSigner, humanFileSigner } from './human-file-access.js'
 import { projectHumanEvents } from './human-projection.js'
+import { resolveRepoReadActorForUser } from './repo-visibility.js'
+import { assertSessionAccess, assertTaskAccess } from './resource-access.js'
+import { RpcError } from './rpc.js'
 import { taskEventRow } from './task-events.js'
 import { logRelayError, openRelay, RelayTransportError } from './ws-relay.js'
 import { attachUpgradeDispatcher, type UpgradeHandler } from './ws-upgrade.js'
@@ -95,6 +98,8 @@ const SESSION_PROTOCOL = 'beecodeai.session'
 export interface StreamUpgradeOptions {
   send?: (ws: WebSocket, value: unknown) => Promise<void>
   projectEvents?: typeof projectHumanEvents
+  /** 测试专用：鉴权通过、注册订阅之前的挂起点，用于确定性复现并发撤权窗口。 */
+  afterAuthorize?: (kind: 'session' | 'task', id: number) => Promise<void>
 }
 
 export interface StreamUpgradeHandler {
@@ -147,6 +152,14 @@ export function createStreamUpgradeHandler(
         ws.close(4001, 'Human session revoked')
     }
     pruneRevocations()
+  })
+  const unsubscribeAccessChanges = deps.accessChanges.subscribe((userIds) => {
+    if (userIds.length === 0) return
+    const affected = new Set(userIds)
+    for (const ws of wss.clients) {
+      const connection = connections.get(ws)
+      if (connection && affected.has(connection.principal.userId)) ws.close(4003, 'Access revoked')
+    }
   })
   function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
     const protocols = String(req.headers['sec-websocket-protocol'] ?? '')
@@ -218,6 +231,23 @@ export function createStreamUpgradeHandler(
     }
     const { signer } = connection
     const projectEvents = options.projectEvents ?? projectHumanEvents
+    const authorizeSubscription = async (
+      kind: 'session' | 'task',
+      id: number,
+    ): Promise<{ ok: true } | { ok: false; code: string; message: string }> => {
+      try {
+        const actor = await resolveRepoReadActorForUser(deps.db.orm, connection.principal.userId)
+        if (kind === 'session') await assertSessionAccess(deps.db.orm, actor, id, { human: true })
+        else await assertTaskAccess(deps.db.orm, actor, id)
+        if (options.afterAuthorize) await options.afterAuthorize(kind, id)
+        return { ok: true }
+      } catch (error) {
+        if (!(error instanceof RpcError)) throw error
+        const code =
+          kind === 'task' && error.code === 'ObjectNotFound' ? 'TaskNotFound' : error.code
+        return { ok: false, code, message: error.message }
+      }
+    }
     const cancelGlobal = deps.globalEvents.subscribe((event) => {
       void lane.send({ type: 'global-event', event }).catch(() => ws.terminate())
     })
@@ -248,7 +278,21 @@ export function createStreamUpgradeHandler(
           return
         }
         if (msg.type === 'subscribe') {
+          const decision = await authorizeSubscription('session', msg.sessionId)
           const previous = subscriptions.get(msg.sessionId)
+          if (!decision.ok) {
+            previous?.controller.abort()
+            subscriptions.delete(msg.sessionId)
+            await lane.send(
+              errorFrame('subscribe-response', msg.requestId, decision.code, decision.message),
+            )
+            return
+          }
+          if (ws.readyState !== WebSocket.OPEN) {
+            previous?.controller.abort()
+            subscriptions.delete(msg.sessionId)
+            return
+          }
           previous?.controller.abort()
           const controller = new AbortController()
           const start = async () => {
@@ -313,16 +357,16 @@ export function createStreamUpgradeHandler(
           void lane.send({ type: 'unsubscribe-task-response', requestId: msg.requestId, ok: true })
           return
         }
-        const [task] = await deps.db.orm
-          .select({ id: taskTable.id })
-          .from(taskTable)
-          .where(eq(taskTable.id, msg.taskId))
-        if (!task) {
-          void lane.send(
-            errorFrame('subscribe-task-response', msg.requestId, 'TaskNotFound', 'Task not found'),
+        const decision = await authorizeSubscription('task', msg.taskId)
+        if (!decision.ok) {
+          tasks.get(msg.taskId)?.cancel()
+          tasks.delete(msg.taskId)
+          await lane.send(
+            errorFrame('subscribe-task-response', msg.requestId, decision.code, decision.message),
           )
           return
         }
+        if (ws.readyState !== WebSocket.OPEN) return
         const old = tasks.get(msg.taskId)
         old?.cancel()
         const generation = {}
@@ -393,6 +437,7 @@ export function createStreamUpgradeHandler(
   const revocationBarrierSize = () => pendingUpgrades.size + revocations.length
   const close = async () => {
     unsubscribeRevocations()
+    unsubscribeAccessChanges()
     pendingUpgrades.clear()
     revocations.length = 0
     for (const ws of wss.clients) ws.terminate()

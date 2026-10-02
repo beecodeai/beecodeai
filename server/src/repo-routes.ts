@@ -413,6 +413,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     .where(eq(repos.id, p.id))
     .returning()
   if (!updated) objectNotFound('repo', p.id)
+  if (changesOwner && currentOwner !== null) ctx.deps.accessChanges.publish([currentOwner])
   const [credentialIdsByRepo, memberMap, owner] = await Promise.all([
     repoCredentialIdsMap(orm, [p.id]),
     repoMembersByRepo(orm, [p.id]),
@@ -512,8 +513,13 @@ const repoRemoveMember: RpcHandler = async (ctx, raw) => {
           repoIds: [p.repoId],
         })
       : { taskIds: [], sessionIds: [] }
-    return { removed: deleted.length > 0, ...revocation }
+    return {
+      removed: deleted.length > 0,
+      revokedUserId: removedMember ? p.userId : null,
+      ...revocation,
+    }
   })
+  if (result.revokedUserId !== null) ctx.deps.accessChanges.publish([result.revokedUserId])
   clearRepoVisibilityCache()
   for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
   for (const sessionId of result.sessionIds) ctx.deps.coordinator.enqueueSession(sessionId)

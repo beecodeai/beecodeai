@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { AccessChanges } from '../../src/access-changes.js'
 import { registerAgentRoutes } from '../../src/agent-routes.js'
 import { CommittedChangePublisher } from '../../src/committed-changes.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
@@ -35,12 +36,14 @@ const committedChanges = new CommittedChangePublisher(
 )
 const coordinator = { enqueueTask: async () => undefined, enqueueSession: async () => undefined }
 const humanSessionRevocations = new HumanSessionRevocations()
+const accessChanges = new AccessChanges()
 function testDeps(): HandlerCtx['deps'] {
   return {
     db: database,
     committedChanges,
     coordinator,
     humanSessionRevocations,
+    accessChanges,
     humanAuth: new HumanAuthService(database.orm, {
       publicUrl: 'http://test',
       sessionRevocations: humanSessionRevocations,
