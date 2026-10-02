@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
+import { clearRepoVisibilityCache } from '../../src/repo-visibility.js'
 import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
@@ -21,6 +22,7 @@ let base: string
 let tokenA: string
 let tokenB: string
 let superToken: string
+let tokenC: string
 let userA: number
 let userB: number
 
@@ -32,6 +34,7 @@ beforeEach(async () => {
   tokenA = await seedHumanSession(target.database, 'attachment-a')
   tokenB = await seedHumanSession(target.database, 'attachment-b')
   superToken = await seedHumanSession(target.database, 'attachment-super', { isSuperAdmin: true })
+  tokenC = await seedHumanSession(target.database, 'attachment-c')
   const users = await target.client.query('SELECT "id" FROM "users" ORDER BY "id"')
   userA = Number(users.rows[0]?.id)
   userB = Number(users.rows[1]?.id)
@@ -166,18 +169,17 @@ describe('attachment ownership', () => {
     expect(missing.body.code).toBe('ObjectNotFound')
   })
 
-  it('re-checks orphan ownership when consuming a signed human access token', async () => {
+  it('re-checks orphan ownership on both createAccessUrl and the signed GET', async () => {
     const orphan = await uploadOrphan(tokenA)
     const ref = orphan.attachmentRef
 
     const ownPath = (await rpc('file/createAccessUrl', { ref }, tokenA)).body.accessPath as string
     expect((await fetch(base + ownPath)).status).toBe(200)
 
-    const signedByOther = (await rpc('file/createAccessUrl', { ref }, tokenB)).body
-      .accessPath as string
-    const denied = await fetch(base + signedByOther)
-    expect(denied.status).toBe(403)
-    expect(((await denied.json()) as Record<string, unknown>).code).toBe('PermissionDenied')
+    // 签发前先判归属：非创建者不再拿到票据
+    const deniedSign = await rpc('file/createAccessUrl', { ref }, tokenB)
+    expect(deniedSign.response.status).toBe(403)
+    expect(deniedSign.body.code).toBe('PermissionDenied')
 
     const superPath = (await rpc('file/createAccessUrl', { ref }, superToken)).body
       .accessPath as string
@@ -254,8 +256,9 @@ describe('attachment ownership', () => {
     )
     expect(row?.taskId).toBe(first.id)
 
-    // 已挂附件读侧不变：他人也可读。
+    // 已挂附件读侧：任务库成员可读；非成员 403（不再任何人可读）。
     expect((await rpc('attachment/get', { id: attachment.id }, tokenB)).response.status).toBe(200)
+    expect((await rpc('attachment/get', { id: attachment.id }, tokenC)).response.status).toBe(403)
   })
 
   it('treats a legacy orphan with NULL creator as superadmin-only', async () => {
@@ -295,5 +298,221 @@ describe('attachment ownership', () => {
     })
     expect(denied.status).toBe(413)
     expect(((await denied.json()) as Record<string, unknown>).code).toBe('PayloadTooLarge')
+  })
+
+  it('gates an attached attachment by the task repo', async () => {
+    const repoId = await ensureRepo(tokenB, 'B attached repo')
+    const task = (await rpc('task/create', { repoId, title: 'B task' }, tokenB)).body as {
+      id: number
+    }
+    // 由库成员 B 上传（不依赖 upload 缺口，43748 修好后本用例仍成立）
+    const attached = (await (
+      await upload(formFor('member.png', [9, 9, 9], task.id), humanHeaders(tokenB))
+    ).json()) as { id: string; attachmentRef: string }
+
+    // 库成员 B 可读；非成员 C 不可读；超管可读
+    expect((await rpc('attachment/get', { id: attached.id }, tokenB)).response.status).toBe(200)
+    const denied = await rpc('attachment/get', { id: attached.id }, tokenC)
+    expect(denied.response.status).toBe(403)
+    expect(denied.body.code).toBe('PermissionDenied')
+    expect((await rpc('attachment/get', { id: attached.id }, superToken)).response.status).toBe(200)
+
+    // createAccessUrl：非成员 403；成员 200 且带票据 GET 200
+    expect(
+      (await rpc('file/createAccessUrl', { ref: attached.attachmentRef }, tokenC)).response.status,
+    ).toBe(403)
+    const path = (await rpc('file/createAccessUrl', { ref: attached.attachmentRef }, tokenB)).body
+      .accessPath as string
+    expect((await fetch(base + path)).status).toBe(200)
+
+    // Computer token 路径：B 的 Computer 可读，非成员 A 的 Computer 403
+    const computerB = await insertComputer(userB, 0x61)
+    const computerNonMember = await insertComputer(userA, 0x62)
+    const raw = rawRef(attached.attachmentRef)
+    expect((await getBin(raw, { authorization: `Computer ${computerB.token}` })).status).toBe(200)
+    const computerDenied = await getBin(raw, {
+      authorization: `Computer ${computerNonMember.token}`,
+    })
+    expect(computerDenied.status).toBe(403)
+  })
+
+  it('gates Workfile HTTP reads by Computer owner or sourceTask repo', async () => {
+    const repoB = await ensureRepo(tokenB, 'WF HTTP B repo')
+    const sourceTask = (await rpc('task/create', { repoId: repoB, title: 'WF source' }, tokenB))
+      .body as { id: number }
+    const computerB = await insertComputer(userB, 0x81)
+    const computerNonMember = await insertComputer(userA, 0x82)
+    const stored = await target.one<{ id: number }>(
+      'INSERT INTO "workfiles" ("computerId","sourceTaskId","sourceAgentId","canonicalPath","filename","extension","createdAt") VALUES ($1,$2,1,$3,$4,$5,$6) RETURNING "id"',
+      [computerB.id, sourceTask.id, '/work/fixture.md', 'fixture.md', 'md', Date.now()],
+    )
+    const ref = `mention://workfile/${computerB.id}/${stored!.id}.md`
+
+    // 非成员 createAccessUrl 403；成员/owner 200
+    expect((await rpc('file/createAccessUrl', { ref }, tokenA)).response.status).toBe(403)
+    expect((await rpc('file/createAccessUrl', { ref }, tokenB)).response.status).toBe(200)
+
+    // 投影为 A 签名后，A 的带票据 GET 仍 403（HTTP 入口按真实请求解析 actor，而非直测传 actor）
+    const repoA = await ensureRepo(tokenA, 'WF HTTP A repo')
+    const created = await rpc(
+      'task/create',
+      { repoId: repoA, title: 'WF ref', description: `[wf](${ref})` },
+      tokenA,
+    )
+    expect(created.response.status).toBe(200)
+    const projected = await rpc('task/get', { id: created.body.id as number }, tokenA)
+    const path = ((projected.body.fileAccessPaths ?? {}) as Record<string, string>)[ref]
+    expect(typeof path).toBe('string')
+    const deniedSigned = await fetch(base + path)
+    expect(deniedSigned.status).toBe(403)
+    expect(((await deniedSigned.json()) as Record<string, unknown>).code).toBe('PermissionDenied')
+
+    // 非成员 Computer token GET 403（owner 正向见 workfile.test.ts / daemon-ingress）
+    const raw = ref.slice('mention://workfile/'.length)
+    const deniedComputer = await fetch(`${base}/api/workfile/${raw}`, {
+      headers: { authorization: `Computer ${computerNonMember.token}` },
+    })
+    expect(deniedComputer.status).toBe(403)
+    expect(((await deniedComputer.json()) as Record<string, unknown>).code).toBe('PermissionDenied')
+  })
+
+  it('rechecks attachment ownership when a ticket is used after the reader leaves the repo', async () => {
+    const repoId = await ensureRepo(tokenA)
+    await rpc('repo/addMember', { repoId, userId: userB }, tokenA)
+    const task = (await rpc('task/create', { repoId, title: 'Revoke' }, tokenA)).body as {
+      id: number
+    }
+    const attached = (await (
+      await upload(formFor('revoke.png', [1, 2], task.id), humanHeaders(tokenB))
+    ).json()) as { id: string; attachmentRef: string }
+
+    expect((await rpc('attachment/get', { id: attached.id }, tokenB)).response.status).toBe(200)
+    const path = (await rpc('file/createAccessUrl', { ref: attached.attachmentRef }, tokenB)).body
+      .accessPath as string
+    expect((await fetch(base + path)).status).toBe(200)
+
+    await rpc('repo/removeMember', { repoId, userId: userB }, tokenA)
+    clearRepoVisibilityCache(userB)
+
+    // 创建者 B 被移出库后不可读（createdByUserId 不是独立读路径）；
+    // 同一票据在移除后重判归属 -> 403（撤权闭环，不依赖票据过期）
+    expect((await rpc('attachment/get', { id: attached.id }, tokenB)).response.status).toBe(403)
+    expect((await fetch(base + path)).status).toBe(403)
+  })
+
+  it('gates temporary credential deletion by the task repo and keeps non-temporary rejection', async () => {
+    const repoId = await ensureRepo(tokenA)
+    const task = (await rpc('task/create', { repoId, title: 'Temp' }, tokenA)).body as {
+      id: number
+    }
+    const tempForm = formFor('secret.env', [1, 2, 3], task.id)
+    tempForm.set('isTemporaryCredential', 'true')
+    const temporary = (await (await upload(tempForm, humanHeaders(tokenA))).json()) as {
+      id: string
+      attachmentRef: string
+    }
+
+    // 非成员 403；成员可删；二次幂等
+    expect(
+      (await rpc('attachment/deleteTemporaryContent', { id: temporary.id }, tokenB)).response
+        .status,
+    ).toBe(403)
+    expect(
+      (await rpc('attachment/deleteTemporaryContent', { id: temporary.id }, tokenA)).body,
+    ).toEqual({ deleted: true })
+    expect(
+      (await rpc('attachment/deleteTemporaryContent', { id: temporary.id }, tokenA)).body,
+    ).toEqual({ deleted: true })
+
+    // 已删内容的临时凭证：非成员读得到 409（409 先于归属 403，锁既有 B1 语义）
+    const computerB = await insertComputer(userB, 0x71)
+    const deletedRead = await getBin(rawRef(temporary.attachmentRef), {
+      authorization: `Computer ${computerB.token}`,
+    })
+    expect(deletedRead.status).toBe(409)
+    expect(((await deletedRead.json()) as Record<string, unknown>).code).toBe(
+      'AttachmentContentDeleted',
+    )
+
+    // 非临时凭证：成员 400、非成员 403；不存在 404
+    const durable = (await (
+      await upload(formFor('durable.bin', [4], task.id), humanHeaders(tokenA))
+    ).json()) as { id: string }
+    expect(
+      (await rpc('attachment/deleteTemporaryContent', { id: durable.id }, tokenA)).response.status,
+    ).toBe(400)
+    expect(
+      (await rpc('attachment/deleteTemporaryContent', { id: durable.id }, tokenB)).response.status,
+    ).toBe(403)
+    expect(
+      (await rpc('attachment/deleteTemporaryContent', { id: randomUUID() }, tokenA)).response
+        .status,
+    ).toBe(404)
+  })
+
+  it('fails closed for an attachment whose task row is missing', async () => {
+    const id = randomUUID()
+    const createdAt = Date.UTC(2026, 0, 1)
+    await target.client.query(
+      'INSERT INTO "attachments" ("id","taskId","createdByUserId","filename","extension","sizeBytes","createdAt") VALUES ($1,$2,$3,$4,$5,$6,$7)',
+      [id, 999999, userA, 'dangling.bin', 'bin', 3, createdAt],
+    )
+    mkdirSync(join(root, 'attachments', '20260101'), { recursive: true })
+    writeFileSync(join(root, 'attachments', '20260101', `${id}.bin`), Buffer.from([1, 2, 3]))
+
+    expect((await rpc('attachment/get', { id }, tokenA)).response.status).toBe(403)
+    expect((await rpc('attachment/get', { id }, superToken)).response.status).toBe(200)
+  })
+
+  it('advertises unreadable refs in projections and rejects them at fetch (not silent success)', async () => {
+    const repoB = await ensureRepo(tokenB, 'Projection B repo')
+    const taskB = (await rpc('task/create', { repoId: repoB, title: 'B source' }, tokenB)).body as {
+      id: number
+    }
+    const attached = (await (
+      await upload(formFor('proj.png', [5, 5], taskB.id), humanHeaders(tokenB))
+    ).json()) as { id: string; attachmentRef: string }
+
+    const repoA = await ensureRepo(tokenA, 'Projection A repo')
+    const created = await rpc(
+      'task/create',
+      { repoId: repoA, title: 'A ref', description: `[x](${attached.attachmentRef})` },
+      tokenA,
+    )
+    expect(created.response.status).toBe(200)
+
+    const fetched = await rpc('task/get', { id: created.body.id as number }, tokenA)
+    const paths = (fetched.body.fileAccessPaths ?? {}) as Record<string, string>
+    const accessPath = paths[attached.attachmentRef]
+    expect(typeof accessPath).toBe('string')
+
+    // 读路径被归属判定拒绝，不是静默成功
+    const response = await fetch(base + accessPath)
+    expect(response.status).toBe(403)
+    expect(((await response.json()) as Record<string, unknown>).code).toBe('PermissionDenied')
+
+    // 不经投影的 createAccessUrl 同样 403
+    expect(
+      (await rpc('file/createAccessUrl', { ref: attached.attachmentRef }, tokenA)).response.status,
+    ).toBe(403)
+  })
+
+  it('rejects createAccessUrl for missing or metadata-mismatched attachments', async () => {
+    const missing = await rpc(
+      'file/createAccessUrl',
+      { ref: 'mention://attachment/20260101/0198a123-4567-7890-abcd-ef0123456789.txt' },
+      tokenA,
+    )
+    expect(missing.response.status).toBe(404)
+    expect(missing.body.code).toBe('ObjectNotFound')
+
+    const orphan = await uploadOrphan(tokenA)
+    const mismatched = await rpc(
+      'file/createAccessUrl',
+      { ref: orphan.attachmentRef.replace(/\.png$/, '.bin') },
+      tokenA,
+    )
+    expect(mismatched.response.status).toBe(404)
+    expect(mismatched.body.code).toBe('ObjectNotFound')
   })
 })
