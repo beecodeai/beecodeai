@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import type { AuditDomain, AuditFailureInfo, AuditMethod, ExcludedMethod } from '../audit.js'
-import { users } from '../db/schema.js'
+import { accountActions, users } from '../db/schema.js'
+import { sha256 } from '../hash.js'
 import type { HandlerCtx } from '../rpc.js'
 
 /** 登录失败的 actor：email 命中用户则 human，否则 anonymous；查询异常降级 anonymous，绝不抛错。 */
@@ -30,6 +31,32 @@ async function resolveLoginFailure(
   return { actor: { type: 'anonymous' }, targetId: email }
 }
 
+/** changePassword 参数没有 userId，失败 target 取当前登录人。 */
+async function resolveChangePasswordFailure(ctx: HandlerCtx): Promise<AuditFailureInfo> {
+  return { targetId: ctx.humanPrincipal?.userId ?? null }
+}
+
+/** 重置失败：用 resetCode 的 sha256 反查 action.userId；查不到/异常都返回 null，绝不抛错。 */
+async function resolveResetFailure(
+  ctx: HandlerCtx,
+  params: Record<string, unknown>,
+): Promise<AuditFailureInfo> {
+  const raw = params.resetCode
+  if (typeof raw !== 'string' || raw.length === 0)
+    return { actor: { type: 'anonymous' }, targetId: null }
+  try {
+    const [action] = await ctx.deps.db.orm
+      .select({ userId: accountActions.userId })
+      .from(accountActions)
+      .where(eq(accountActions.codeHash, sha256(raw)))
+      .limit(1)
+    return { actor: { type: 'anonymous' }, targetId: action?.userId ?? null }
+  } catch (error) {
+    console.error('[audit] auth/completePasswordReset failure target lookup failed', error)
+    return { actor: { type: 'anonymous' }, targetId: null }
+  }
+}
+
 const audited: readonly AuditMethod[] = [
   {
     method: 'auth/login',
@@ -39,22 +66,48 @@ const audited: readonly AuditMethod[] = [
   },
   // logout 对无效/已撤销 token 幂等成功，没有可记的“业务失败”；成功由 handler 同事务写。
   { method: 'auth/logout', targetType: 'user', failureAudited: false },
+  // S2：账号与认证治理
+  { method: 'auth/bootstrap', targetType: 'user', failureAudited: true },
+  {
+    method: 'auth/changePassword',
+    targetType: 'user',
+    failureAudited: true,
+    failureExtract: resolveChangePasswordFailure,
+  },
+  { method: 'auth/completeInvite', targetType: 'user', failureAudited: true },
+  {
+    method: 'auth/completePasswordReset',
+    targetType: 'user',
+    failureAudited: true,
+    failureExtract: resolveResetFailure,
+  },
+  {
+    method: 'user/createInvite',
+    targetType: 'accountAction',
+    failureAudited: true,
+    targetIdParam: 'email',
+  },
+  {
+    method: 'user/createPasswordReset',
+    targetType: 'user',
+    failureAudited: true,
+    targetIdParam: 'userId',
+  },
+  { method: 'user/disable', targetType: 'user', failureAudited: true },
+  { method: 'user/revokeAccountAction', targetType: 'accountAction', failureAudited: true },
+  {
+    method: 'user/revokeSessions',
+    targetType: 'user',
+    failureAudited: true,
+    targetIdParam: 'userId',
+  },
+  { method: 'user/setSuperAdmin', targetType: 'user', failureAudited: true },
 ]
 
 const excluded: readonly ExcludedMethod[] = [
-  { method: 'auth/bootstrap', reason: '计划纳入 S2（账号与认证治理），本片未接入' },
-  { method: 'auth/changePassword', reason: '计划纳入 S2（账号与认证治理），本片未接入' },
-  { method: 'auth/completeInvite', reason: '计划纳入 S2（账号与认证治理），本片未接入' },
-  { method: 'auth/completePasswordReset', reason: '计划纳入 S2（账号与认证治理），本片未接入' },
   { method: 'auth/me', reason: '纯读：不改变状态' },
-  { method: 'user/createInvite', reason: '计划纳入 S2（账号与认证治理），本片未接入' },
-  { method: 'user/createPasswordReset', reason: '计划纳入 S2（账号与认证治理），本片未接入' },
-  { method: 'user/disable', reason: '计划纳入 S2（账号与认证治理），本片未接入' },
   { method: 'user/list', reason: '纯读：不改变状态' },
   { method: 'user/listAccountActions', reason: '纯读：不改变状态' },
-  { method: 'user/revokeAccountAction', reason: '计划纳入 S2（账号与认证治理），本片未接入' },
-  { method: 'user/revokeSessions', reason: '计划纳入 S2（账号与认证治理），本片未接入' },
-  { method: 'user/setSuperAdmin', reason: '计划纳入 S2（账号与认证治理），本片未接入' },
 ]
 
 export const account: AuditDomain = { audited, excluded }

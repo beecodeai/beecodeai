@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt } from 'node:crypto'
+import { randomBytes, randomInt } from 'node:crypto'
 import {
   argon2id,
   hash as hashPasswordWithArgon2,
@@ -6,9 +6,10 @@ import {
 } from 'argon2'
 import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
-import { recordAudit } from './audit.js'
+import { type AuditActor, recordAudit } from './audit.js'
 import type { ServerOrm } from './db/database.js'
 import { accountActions, authSessions, users } from './db/schema.js'
+import { sha256 } from './hash.js'
 import type { HumanSessionRevocations } from './human-session-revocations.js'
 import { decodePageCursor, encodePageCursor } from './page-cursor.js'
 import { mapPostgresError } from './postgres-errors.js'
@@ -16,7 +17,7 @@ import { type HumanPrincipal, RpcError } from './rpc.js'
 
 type HumanAuthTransaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
 
-interface AuditRequestContext {
+export interface AuditRequestContext {
   requestId?: string
   sourceIp?: string
 }
@@ -107,10 +108,6 @@ function publicUser(user: typeof users.$inferSelect): PublicUser {
 
 function randomCode(length: number): string {
   return Array.from({ length }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('')
-}
-
-function sha256(value: string): Buffer {
-  return createHash('sha256').update(value, 'utf8').digest()
 }
 
 function postgresErrorFact(error: unknown): { code: string; constraint?: string } | null {
@@ -211,12 +208,26 @@ export class HumanAuthService {
     return existing !== undefined
   }
 
-  async bootstrap(input: {
-    bootstrapCode: string
-    email: string
-    displayName: string
-    password: string
-  }): Promise<SessionResult> {
+  /** 审计用的人 actor：按 userId 取 displayName 快照；查不到 fail-closed。 */
+  private async humanActor(tx: HumanAuthTransaction, userId: number): Promise<AuditActor> {
+    const [row] = await tx
+      .select({ displayName: users.displayName })
+      .from(users)
+      .where(eq(users.id, userId))
+      .limit(1)
+    if (!row) throw new RpcError('InternalError', 'Internal error', undefined, 500)
+    return { type: 'human', userId, name: row.displayName }
+  }
+
+  async bootstrap(
+    input: {
+      bootstrapCode: string
+      email: string
+      displayName: string
+      password: string
+    },
+    context: AuditRequestContext = {},
+  ): Promise<SessionResult> {
     await this.initializeBootstrap()
     if (await this.isInitialized())
       throw new RpcError('SystemAlreadyInitialized', 'System is already initialized')
@@ -250,6 +261,16 @@ export class HumanAuthService {
           .values({ userId: user.id, tokenHash, createdAt })
           .returning()
         if (!session) throw new Error('Human session insert returned no row')
+        await recordAudit(tx, {
+          action: 'auth/bootstrap',
+          targetType: 'user',
+          targetId: user.id,
+          targetName: user.displayName,
+          actor: { type: 'anonymous' },
+          after: { userId: user.id, email: user.email },
+          sourceIp: context.sourceIp ?? null,
+          ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
+        })
         return { token, user: publicUser(user), authSession: { id: session.id, createdAt } }
       })
       this.bootstrapCode = null
@@ -385,6 +406,7 @@ export class HumanAuthService {
     principal: HumanPrincipal,
     currentPassword: string,
     newPassword: string,
+    context: AuditRequestContext = {},
   ): Promise<{ success: true }> {
     const [user] = await this.db.select().from(users).where(eq(users.id, principal.userId)).limit(1)
     if (!user) sessionInvalid()
@@ -412,16 +434,29 @@ export class HumanAuthService {
             gt(accountActions.expiresAt, now),
           ),
         )
+      await recordAudit(tx, {
+        action: 'auth/changePassword',
+        targetType: 'user',
+        targetId: user.id,
+        targetName: user.displayName,
+        actor: { type: 'human', userId: user.id, name: user.displayName },
+        after: {},
+        sourceIp: context.sourceIp ?? null,
+        ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
+      })
     })
     return { success: true }
   }
 
-  async completeInvite(input: {
-    email: string
-    inviteCode: string
-    displayName: string
-    password: string
-  }): Promise<SessionResult> {
+  async completeInvite(
+    input: {
+      email: string
+      inviteCode: string
+      displayName: string
+      password: string
+    },
+    context: AuditRequestContext = {},
+  ): Promise<SessionResult> {
     const codeHash = sha256(input.inviteCode)
     const passwordHash = await hashHumanPassword(input.password)
     const token = randomBytes(32).toString('base64url')
@@ -473,6 +508,16 @@ export class HumanAuthService {
           .values({ userId: user.id, tokenHash, createdAt: now })
           .returning()
         if (!session) throw new Error('Human session insert returned no row')
+        await recordAudit(tx, {
+          action: 'auth/completeInvite',
+          targetType: 'user',
+          targetId: user.id,
+          targetName: user.displayName,
+          actor: { type: 'anonymous' },
+          after: { email: user.email, displayName: user.displayName },
+          sourceIp: context.sourceIp ?? null,
+          ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
+        })
         return { token, user: publicUser(user), authSession: { id: session.id, createdAt: now } }
       })
     } catch (error) {
@@ -490,11 +535,14 @@ export class HumanAuthService {
     }
   }
 
-  async completePasswordReset(input: {
-    email: string
-    resetCode: string
-    password: string
-  }): Promise<SessionResult> {
+  async completePasswordReset(
+    input: {
+      email: string
+      resetCode: string
+      password: string
+    },
+    context: AuditRequestContext = {},
+  ): Promise<SessionResult> {
     const codeHash = sha256(input.resetCode)
     const passwordHash = await hashHumanPassword(input.password)
     const token = randomBytes(32).toString('base64url')
@@ -554,6 +602,16 @@ export class HumanAuthService {
         .values({ userId: user.id, tokenHash, createdAt: now })
         .returning()
       if (!session) throw new Error('Human session insert returned no row')
+      await recordAudit(tx, {
+        action: 'auth/completePasswordReset',
+        targetType: 'user',
+        targetId: user.id,
+        targetName: user.displayName,
+        actor: { type: 'anonymous' },
+        after: {},
+        sourceIp: context.sourceIp ?? null,
+        ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
+      })
       return { token, user: publicUser(user), authSession: { id: session.id, createdAt: now } }
     })
     this.options.sessionRevocations.publish(revokedSessionIds)
@@ -637,7 +695,7 @@ export class HumanAuthService {
     id: number,
     disabled: boolean,
     now: number,
-  ): Promise<{ user: PublicUser; revokedSessionIds: number[] }> {
+  ): Promise<{ user: PublicUser; revokedSessionIds: number[]; previousStatus: UserStatus }> {
     if (disabled && id === principal.userId)
       throw new RpcError('CannotDisableSelf', 'Cannot disable the current account')
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${SUPERADMIN_LOCK_ID})`)
@@ -671,7 +729,11 @@ export class HumanAuthService {
         .returning({ id: authSessions.id })
       revokedSessionIds = revoked.map((row) => row.id)
     }
-    return { user: publicUser(updated), revokedSessionIds }
+    return {
+      user: publicUser(updated),
+      revokedSessionIds,
+      previousStatus: current.status as UserStatus,
+    }
   }
 
   async disableUser(principal: HumanPrincipal, id: number, disabled: boolean): Promise<PublicUser> {
@@ -683,7 +745,7 @@ export class HumanAuthService {
     return result.user
   }
 
-  async createInvite(email: string, createdByUserId: number) {
+  async createInvite(email: string, createdByUserId: number, context: AuditRequestContext = {}) {
     const now = Date.now()
     const code = randomCode(12)
     const expiresAt = now + ACTION_TTL_MS
@@ -720,6 +782,16 @@ export class HumanAuthService {
         })
         .returning()
       if (!created) throw new Error('Invite action insert returned no row')
+      await recordAudit(tx, {
+        action: 'user/createInvite',
+        targetType: 'accountAction',
+        targetId: email,
+        targetName: email,
+        actor: await this.humanActor(tx, createdByUserId),
+        after: { email },
+        sourceIp: context.sourceIp ?? null,
+        ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
+      })
       return created
     })
     return {
@@ -730,7 +802,11 @@ export class HumanAuthService {
     }
   }
 
-  async createPasswordReset(userId: number, createdByUserId: number) {
+  async createPasswordReset(
+    userId: number,
+    createdByUserId: number,
+    context: AuditRequestContext = {},
+  ) {
     const now = Date.now()
     const code = randomCode(12)
     const expiresAt = now + ACTION_TTL_MS
@@ -765,6 +841,16 @@ export class HumanAuthService {
         })
         .returning()
       if (!created) throw new Error('Password reset action insert returned no row')
+      await recordAudit(tx, {
+        action: 'user/createPasswordReset',
+        targetType: 'user',
+        targetId: userId,
+        targetName: user.displayName,
+        actor: await this.humanActor(tx, createdByUserId),
+        after: {},
+        sourceIp: context.sourceIp ?? null,
+        ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
+      })
       return created
     })
     return {
@@ -844,7 +930,11 @@ export class HumanAuthService {
     }
   }
 
-  async revokeAccountAction(principal: HumanPrincipal, id: number): Promise<{ revoked: true }> {
+  async revokeAccountAction(
+    principal: HumanPrincipal,
+    id: number,
+    context: AuditRequestContext = {},
+  ): Promise<{ revoked: true }> {
     const now = Date.now()
     await this.db.transaction(async (tx) => {
       const [action] = await tx
@@ -866,6 +956,16 @@ export class HumanAuthService {
       if (action.revokedAt !== null) return
       if (action.expiresAt <= now) throw new RpcError('ActionExpired', 'Account action has expired')
       await tx.update(accountActions).set({ revokedAt: now }).where(eq(accountActions.id, id))
+      await recordAudit(tx, {
+        action: 'user/revokeAccountAction',
+        targetType: 'accountAction',
+        targetId: action.id,
+        targetName: action.email,
+        actor: await this.humanActor(tx, principal.userId),
+        before: { actionType: action.actionType, email: action.email },
+        sourceIp: context.sourceIp ?? null,
+        ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
+      })
     })
     return { revoked: true }
   }
@@ -873,6 +973,7 @@ export class HumanAuthService {
   async revokeSessions(
     principal: HumanPrincipal,
     userId: number,
+    context: AuditRequestContext = {},
   ): Promise<{ revokedCount: number }> {
     if (!principal.isSuperAdmin && userId !== principal.userId)
       throw new RpcError(
@@ -881,17 +982,31 @@ export class HumanAuthService {
         undefined,
         403,
       )
-    const [user] = await this.db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.id, userId))
-      .limit(1)
-    if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
-    const revoked = await this.db
-      .update(authSessions)
-      .set({ revokedAt: Date.now() })
-      .where(and(eq(authSessions.userId, userId), isNull(authSessions.revokedAt)))
-      .returning({ id: authSessions.id })
+    const revoked = await this.db.transaction(async (tx) => {
+      const [user] = await tx
+        .select({ id: users.id, displayName: users.displayName })
+        .from(users)
+        .where(eq(users.id, userId))
+        .limit(1)
+      if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+      const rows = await tx
+        .update(authSessions)
+        .set({ revokedAt: Date.now() })
+        .where(and(eq(authSessions.userId, userId), isNull(authSessions.revokedAt)))
+        .returning({ id: authSessions.id })
+      await recordAudit(tx, {
+        action: 'user/revokeSessions',
+        targetType: 'user',
+        targetId: userId,
+        targetName: user.displayName,
+        actor: await this.humanActor(tx, principal.userId),
+        after: {},
+        sourceIp: context.sourceIp ?? null,
+        ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
+      })
+      return rows
+    })
+    // publish 必须在事务提交之后：审计写失败回滚时不得广播假下线。
     this.options.sessionRevocations.publish(revoked.map((row) => row.id))
     return { revokedCount: revoked.length }
   }
