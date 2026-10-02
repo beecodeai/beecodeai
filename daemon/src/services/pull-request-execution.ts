@@ -248,8 +248,10 @@ function executionError(
       reason: error.reason,
       diagnostic: error.message,
     })
-  return new RpcError(code, error instanceof Error ? error.message : String(error), {
+  const detail = error instanceof Error ? error.message : String(error)
+  return new RpcError(code, 'Pull Request 操作失败', {
     ...platformData,
     reason: 'unknown',
+    diagnostic: detail,
   })
 }

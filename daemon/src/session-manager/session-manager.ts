@@ -358,8 +358,10 @@ export class SessionManager {
         reader = new SessionMessageReader(params.sessionId, path, this.messageStoreBusyTimeoutMs)
       } catch (error) {
         if (isSqliteLockError(error))
-          throw new RpcError('OutcomeUnknown', `消息存储被占用，操作结果未知：${String(error)}`)
-        throw new RpcError('InternalError', `打开消息存储失败：${String(error)}`)
+          throw new RpcError('OutcomeUnknown', '消息存储被占用，操作结果未知', {
+            cause: String(error),
+          })
+        throw new RpcError('InternalError', '打开消息存储失败', { cause: String(error) })
       }
       try {
         const afterSeq = params.afterSeq
@@ -392,8 +394,10 @@ export class SessionManager {
       } catch (error) {
         if (error instanceof RpcError) throw error
         if (isSqliteLockError(error))
-          throw new RpcError('OutcomeUnknown', `消息存储被占用，操作结果未知：${String(error)}`)
-        throw new RpcError('InternalError', `读取消息存储失败：${String(error)}`)
+          throw new RpcError('OutcomeUnknown', '消息存储被占用，操作结果未知', {
+            cause: String(error),
+          })
+        throw new RpcError('InternalError', '读取消息存储失败', { cause: String(error) })
       } finally {
         reader.close()
       }
@@ -437,8 +441,10 @@ export class SessionManager {
     } catch (error) {
       releaseMessageUser()
       if (isSqliteLockError(error))
-        throw new RpcError('OutcomeUnknown', `消息存储被占用，操作结果未知：${String(error)}`)
-      throw new RpcError('InternalError', `打开消息存储失败：${String(error)}`)
+        throw new RpcError('OutcomeUnknown', '消息存储被占用，操作结果未知', {
+          cause: String(error),
+        })
+      throw new RpcError('InternalError', '打开消息存储失败', { cause: String(error) })
     }
 
     const buffer = this.resolveLiveBuffer?.(params.sessionId)
@@ -536,8 +542,10 @@ export class SessionManager {
     } catch (error) {
       close()
       if (isSqliteLockError(error))
-        throw new RpcError('OutcomeUnknown', `消息存储被占用，操作结果未知：${String(error)}`)
-      throw new RpcError('InternalError', `读取消息存储失败：${String(error)}`)
+        throw new RpcError('OutcomeUnknown', '消息存储被占用，操作结果未知', {
+          cause: String(error),
+        })
+      throw new RpcError('InternalError', '读取消息存储失败', { cause: String(error) })
     }
 
     return {

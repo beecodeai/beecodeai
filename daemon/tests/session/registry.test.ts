@@ -726,7 +726,7 @@ describe('SessionRegistry (Route S)', () => {
   it('interrupt throws SessionNotReady on preparing entry', async () => {
     const registry = new SessionRegistry()
     registry.registerPlaceholder(335153)
-    await expect(registry.interrupt(335153)).rejects.toThrow('会话 335153 仍处于 preparing 状态')
+    await expect(registry.interrupt(335153)).rejects.toThrow('会话 335153 仍处于准备中状态')
   })
 
   // ─── 资源熔断合成提示（Task 43445） ─────────────────────────────

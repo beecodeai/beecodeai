@@ -38,6 +38,19 @@ export type {
   SessionRegistryOptions,
 } from './types'
 
+const SESSION_STATUS_LABELS: Record<SessionEntryStatus, string> = {
+  preparing: '准备中',
+  opening: '启动中',
+  idle: '空闲',
+  'turn-running': '轮次执行中',
+  'turn-error': '轮次出错',
+  closing: '关闭中',
+}
+
+function sessionStatusLabel(status: SessionEntryStatus): string {
+  return SESSION_STATUS_LABELS[status]
+}
+
 /**
  * 一条输入的消费等待结果：
  * - `consumed`：runtime 在受理/取队点产出了 `InputConsumed`，可以提交 durable 水位；
@@ -685,7 +698,10 @@ export class SessionRegistry {
   async interrupt(sessionId: number): Promise<void> {
     const entry = this.requireEntry(sessionId)
     if (entry.status === 'preparing' || entry.status === 'opening') {
-      throw new RpcError('SessionNotReady', `会话 ${sessionId} 仍处于 ${entry.status} 状态`)
+      throw new RpcError(
+        'SessionNotReady',
+        `会话 ${sessionId} 仍处于${sessionStatusLabel(entry.status)}状态`,
+      )
     }
     this.touch(sessionId)
     await entry.session.interrupt()
