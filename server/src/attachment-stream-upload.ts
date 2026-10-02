@@ -9,6 +9,7 @@ import { parse } from './business-shared.js'
 import type { ServerDependencies } from './dependencies.js'
 import { errorCodeToHttpStatus, RpcError } from './errors.js'
 import { type SerializedJson, serializeJson } from './json-response.js'
+import type { RepoReadActor } from './repo-visibility.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
 
 const MAX_MULTIPART_OVERHEAD_BYTES = 64 * 1024
@@ -35,7 +36,7 @@ export async function handleAttachmentStreamUpload(
   res: ServerResponse,
   deps: ServerDependencies,
   requestId: string,
-  createdByUserId: number,
+  actor: RepoReadActor,
 ): Promise<number> {
   const start = Date.now()
   const method = req.method ?? 'POST'
@@ -193,7 +194,7 @@ export async function handleAttachmentStreamUpload(
           ...metadata,
           tempPath,
           sizeBytes,
-          createdByUserId,
+          actor,
         })
         settled = true
         const serialized = serializeJson(attachment)

@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import { eq } from 'drizzle-orm'
 import type { Hono } from 'hono'
 import { handleAttachmentStreamUpload } from './attachment-stream-upload.js'
 import {
@@ -11,33 +10,16 @@ import {
   DEFAULT_CLIENT_IP_MODE,
   resolveSourceIp,
 } from './client-ip.js'
-import { computers } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
-import { errorCodeToHttpStatus, RpcError } from './errors.js'
+import { errorCodeToHttpStatus } from './errors.js'
 import { publicRpcError } from './http-observability.js'
-import { authenticateRpcRequest, type RequestAuth } from './human-request-auth.js'
+import { authenticateRpcRequest } from './human-request-auth.js'
 import { serializeJson } from './json-response.js'
+import { type RepoReadActor, requireRepoReadActor } from './repo-visibility.js'
 import { emitRequestFact } from './request-fact.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
+import { makeHandlerCtx } from './rpc.js'
 export const MAX_BODY_BYTES = 10 * 1024 * 1024
-async function resolveCreatedByUserId(
-  deps: ServerDependencies,
-  auth: RequestAuth,
-): Promise<number> {
-  if (auth.humanPrincipal) return auth.humanPrincipal.userId
-  const computerId = auth.agentPrincipal?.computerId ?? auth.computerPrincipal?.computerId
-  if (computerId === undefined)
-    throw new RpcError('AuthenticationRequired', 'Authentication is required', undefined, 401)
-  const [row] = await deps.db.orm
-    .select({ ownerUserId: computers.ownerUserId })
-    .from(computers)
-    .where(eq(computers.id, computerId))
-    .limit(1)
-  if (!row)
-    throw new RpcError('AuthenticationRequired', 'Authentication is required', undefined, 401)
-  return Number(row.ownerUserId)
-}
-
 function writeError(
   res: ServerResponse,
   status: number,
@@ -72,7 +54,7 @@ export function toNodeHandler(
     try {
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
       if (req.method === 'POST' && url.pathname === '/api/attachment/upload') {
-        let createdByUserId: number
+        let actor: RepoReadActor
         try {
           const auth = await authenticateRpcRequest(deps, 'attachment/upload', 'human-or-agent', {
             ...(typeof req.headers.authorization === 'string'
@@ -82,7 +64,7 @@ export function toNodeHandler(
               ? { callerSession: req.headers['x-beecodeai-caller-session-id'] }
               : {}),
           })
-          createdByUserId = await resolveCreatedByUserId(deps, auth)
+          actor = await requireRepoReadActor(makeHandlerCtx(deps, requestId, auth))
         } catch (error) {
           req.resume()
           const rpcError = publicRpcError(error, requestId, url.pathname)
@@ -142,13 +124,7 @@ export function toNodeHandler(
           })
           return
         }
-        const status = await handleAttachmentStreamUpload(
-          req,
-          res,
-          deps,
-          requestId,
-          createdByUserId,
-        )
+        const status = await handleAttachmentStreamUpload(req, res, deps, requestId, actor)
         emitRequestFact({
           endpointRole: 'server',
           requestId,
