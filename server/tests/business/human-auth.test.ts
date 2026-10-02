@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { AuthRateLimiter } from '../../src/auth-rate-limit.js'
 import { runAuthRecovery } from '../../src/auth-recovery.js'
 import { openDatabase } from '../../src/db/database.js'
 import type { ServerDependencies } from '../../src/dependencies.js'
@@ -160,7 +161,10 @@ describe.sequential('Human account domain', () => {
   })
 
   it('publishes the fixed RPC schemas and trims only the fields defined by the contract', async () => {
-    const deps = { humanAuth: service } as ServerDependencies
+    const deps = {
+      humanAuth: service,
+      authRateLimiter: new AuthRateLimiter(),
+    } as ServerDependencies
     const router = createRouter()
     const created = (await router.dispatch(makeHandlerCtx(deps, 'bootstrap'), 'auth/bootstrap', {
       bootstrapCode: ` ${BOOTSTRAP_CODE} `,
@@ -221,6 +225,7 @@ describe.sequential('Human account domain', () => {
         search: {
           health: () => ({ state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null }),
         },
+        authRateLimiter: new AuthRateLimiter(),
       } as ServerDependencies,
       router,
     })
