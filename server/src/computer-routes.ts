@@ -25,6 +25,7 @@ import { agents, computers, sessions, users } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { assertComputerControl, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { SECRET_AAD } from './secret-fields.js'
 import { readServerDeployment } from './server-deployment.js'
 
 const ENROLLMENT_TTL_MS = 24 * 60 * 60 * 1000
@@ -127,6 +128,7 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const time = now()
   const expiresAt = time + ENROLLMENT_TTL_MS
+  const box = ctx.deps.secretBox
   const result = await db(ctx).transaction(async (tx) => {
     const [computer] = await tx
       .select()
@@ -146,11 +148,15 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
       computer.enrollmentCode !== null &&
       computer.enrollmentExpiresAt !== null &&
       computer.enrollmentExpiresAt > time
-        ? computer.enrollmentCode
+        ? box.open(SECRET_AAD.computersEnrollmentCode, computer.enrollmentCode)
         : randomBytes(9).toString('base64url')
     await tx
       .update(computers)
-      .set({ enrollmentCode, enrollmentExpiresAt: expiresAt, updatedAt: time })
+      .set({
+        enrollmentCode: box.seal(SECRET_AAD.computersEnrollmentCode, enrollmentCode),
+        enrollmentExpiresAt: expiresAt,
+        updatedAt: time,
+      })
       .where(eq(computers.id, p.id))
     return { enrollmentCode }
   })
@@ -180,6 +186,7 @@ const computerEnroll: RpcHandler = async (ctx, raw) => {
   const enrollmentCode = ctx.rawEnrollmentCode
   if (!enrollmentCode)
     throw new RpcError('CredentialMissing', 'Enrollment credential is required', undefined, 401)
+  const box = ctx.deps.secretBox
   return db(ctx).transaction(async (tx) => {
     const [computer] = await tx
       .select()
@@ -195,16 +202,26 @@ const computerEnroll: RpcHandler = async (ctx, raw) => {
       throw new RpcError('ComputerDeleted', 'Computer has been deleted', {
         computerId: p.computerId,
       })
-    if (computer.enrollmentCode !== enrollmentCode)
+    if (
+      computer.enrollmentCode === null ||
+      box.open(SECRET_AAD.computersEnrollmentCode, computer.enrollmentCode) !== enrollmentCode
+    )
       throw new RpcError('EnrollmentCodeInvalid', 'Enrollment code is invalid', undefined, 401)
     if (computer.enrollmentExpiresAt === null || computer.enrollmentExpiresAt <= now())
       throw new RpcError('EnrollmentCodeExpired', 'Enrollment code has expired')
+    const existingToken =
+      computer.computerToken === null
+        ? null
+        : box.open(SECRET_AAD.computersComputerToken, computer.computerToken)
     const computerToken =
-      computer.computerToken ?? `${p.computerId}.${randomBytes(32).toString('base64url')}`
-    if (computer.computerToken === null)
+      existingToken ?? `${p.computerId}.${randomBytes(32).toString('base64url')}`
+    if (existingToken === null)
       await tx
         .update(computers)
-        .set({ computerToken, updatedAt: now() })
+        .set({
+          computerToken: box.seal(SECRET_AAD.computersComputerToken, computerToken),
+          updatedAt: now(),
+        })
         .where(eq(computers.id, p.computerId))
     return {
       computerId: p.computerId,

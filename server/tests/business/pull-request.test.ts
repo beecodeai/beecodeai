@@ -11,6 +11,7 @@ import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 let root: string, base: string, daemonBase: string
 let db: ServerDatabase, api: Server, daemon: Server, deps: ServerDependencies
@@ -120,8 +121,9 @@ beforeEach(async () => {
     `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","lastSeenAt","createdAt","updatedAt") VALUES (1,(SELECT "id" FROM "users" LIMIT 1),'C',$1,$2,$3,1,1)`,
     [daemonBase, computerToken, Date.now()],
   )
+  await encryptSeededSecrets(target.database.orm)
   await target.client.query(`
-    INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,'claude',1,1);
+    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,'claude',1,1);
     INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/acme/repo.git',(SELECT "id" FROM "users" LIMIT 1),1,1),(2,'Other','git','https://github.com/acme/other.git',(SELECT "id" FROM "users" LIMIT 1),1,1);
     INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","createdAt","updatedAt") VALUES (1,1,'T','open','[1]'::jsonb,1,1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1);
@@ -316,6 +318,7 @@ it('never uses another Human executor Session and falls back to the current Huma
      VALUES (2,(SELECT "userId" FROM "authSessions" LIMIT 1),'Mine',$1,'2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$2,1,1)`,
     [daemonBase, Date.now()],
   )
+  await encryptSeededSecrets(target.database.orm)
   const result = await rpc('pullRequest/view', { taskId: 1, url })
   expect(result.response.status).toBe(200)
   expect(result.body.executionComputer).toEqual({
@@ -336,6 +339,7 @@ it('requires a choice for multiple owned online Computers and persists the expli
      VALUES (2,(SELECT "userId" FROM "authSessions" LIMIT 1),'Second',$1,'2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$2,1,1)`,
     [daemonBase, Date.now()],
   )
+  await encryptSeededSecrets(target.database.orm)
 
   const required = await rpc('pullRequest/view', { taskId: 1, url })
   expect(required.response.status).toBe(409)
@@ -404,6 +408,7 @@ it('shares the user preference across repos and only writes it on explicit selec
      VALUES (2,(SELECT "id" FROM "users" LIMIT 1),'Second',$1,'2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$2,1,1)`,
     [daemonBase, Date.now()],
   )
+  await encryptSeededSecrets(target.database.orm)
   const required = await rpc('pullRequest/view', { taskId: 2, url })
   expect(required.response.status).toBe(409)
   const selected = await rpc('pullRequest/view', { taskId: 2, url, computerId: 2 })
@@ -437,6 +442,7 @@ it('rejects cross-owner Human selection and Agent Computer override before Daemo
      VALUES (2,(SELECT "id" FROM "users" WHERE "email"='other@example.test'),'Other',$1,'2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$2,1,1)`,
     [daemonBase, Date.now()],
   )
+  await encryptSeededSecrets(target.database.orm)
   const human = await rpc('pullRequest/view', { taskId: 1, url, computerId: 2 })
   expect(human.response.status).toBe(409)
   expect(human.body).toMatchObject({
@@ -476,7 +482,7 @@ it('rejects a caller Session that belongs to another Task', async () => {
 
 it('opens non-main merges to members and requires privilege for main', async () => {
   await target.client.query(`
-    INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (2,'Agent 2',1,2,'claude',1,1);
+    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (2,'Agent 2',1,'claude',1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (2,1,2,1,'active',1,1);
     UPDATE "tasks" SET "executorAgentId"=2 WHERE "id"=1;
   `)

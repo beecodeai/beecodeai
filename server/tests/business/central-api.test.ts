@@ -19,6 +19,7 @@ import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 let root: string
 let db: ServerDatabase
@@ -39,6 +40,7 @@ async function enrollComputer(computerId: number, byte: number): Promise<string>
     token,
     computerId,
   ])
+  await encryptSeededSecrets(target.database.orm)
   return token
 }
 
@@ -124,6 +126,7 @@ async function getAttachment(path: string) {
      ON CONFLICT ("id") DO UPDATE SET "computerToken"=EXCLUDED."computerToken"`,
     [attachmentComputerToken],
   )
+  await encryptSeededSecrets(target.database.orm)
   return fetch(`${base}/api/attachment/${path}`, {
     headers: { authorization: `Computer ${attachmentComputerToken}` },
   })
@@ -470,12 +473,12 @@ describe('central business HTTP API', () => {
     const retry = await enroll(config.enrollmentCode)
     expect(first.computerToken).toMatch(new RegExp(`^${computerId}\\.[A-Za-z0-9_-]{43}$`))
     expect(retry.computerToken).toBe(first.computerToken)
-    expect(
-      await target.client.query(
-        'SELECT "enrollmentCode", "enrollmentExpiresAt" FROM "computers" WHERE "id"=$1',
-        [computerId],
-      ),
-    ).toMatchObject({ rows: [{ enrollmentCode: config.enrollmentCode }] })
+    const storedEnrollment = await target.client.query(
+      'SELECT "enrollmentCode" FROM "computers" WHERE "id"=$1',
+      [computerId],
+    )
+    // SEC-01：落库的是密文，不再等于明文注册码；功能正确性由上面的 enroll 链路覆盖。
+    expect(String(storedEnrollment.rows[0]?.enrollmentCode)).toMatch(/^enc:aes:/)
 
     await target.client.query('UPDATE "computers" SET "enrollmentExpiresAt"=$1 WHERE "id"=$2', [
       Date.now() - 1,

@@ -13,6 +13,7 @@ import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 const FIXTURE = readFixture()
 
@@ -170,6 +171,7 @@ beforeEach(async () => {
     `INSERT INTO "computers" ("id","ownerUserId","name","platform","arch","computerToken","createdAt","updatedAt") VALUES (1,1,'C1','linux','x64',$1,1,1)`,
     [TOKEN],
   )
+  await encryptSeededSecrets(target.database.orm)
   const deps = createServerDependencies(db, {
     daemonTransport: createTestDaemonTransport(db),
     publicUrl: 'https://center.test',

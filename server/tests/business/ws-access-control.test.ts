@@ -14,6 +14,7 @@ import { createRouter } from '../../src/router-setup.js'
 import { attachStreamWebSocket } from '../../src/ws-stream.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 type Human = { token: string; userId: number; authSessionId: number }
 type WsFrame = Record<string, any>
@@ -124,6 +125,7 @@ describe('WS subscription access control', () => {
       ['active', 'idle'],
     )
     await target.syncIdentities()
+    await encryptSeededSecrets(target.database.orm)
   }
 
   const setupWorld = async (computerOwner: number, repoOwner: number) => {

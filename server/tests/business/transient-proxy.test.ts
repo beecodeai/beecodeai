@@ -11,6 +11,7 @@ import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 let root: string
 let db: ServerDatabase
@@ -243,7 +244,7 @@ beforeEach(async () => {
     `INSERT INTO "modelProviders" ("id","ownerUserId","name","apiKey","anthropicUrl","models","createdAt","updatedAt") VALUES (1,1,'Provider 1','key','https://provider.test','[]'::jsonb,1,1)`,
   )
   await target.client.query(
-    `INSERT INTO "agents" ("id","name","computerId","memoryPoolId","providerId","runtimeType","modelApi","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,1,'claude','anthropic.messages',1,1)`,
+    `INSERT INTO "agents" ("id","name","computerId","providerId","runtimeType","modelApi","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,'claude','anthropic.messages',1,1)`,
   )
   await target.client.query(
     `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/acme/repo.git',1,1)`,
@@ -254,6 +255,7 @@ beforeEach(async () => {
   await target.client.query(
     `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1)`,
   )
+  await encryptSeededSecrets(db.orm)
   const deps = createServerDependencies(db, {
     daemonTransport: createTestDaemonTransport(db),
     publicUrl: 'https://center.test',

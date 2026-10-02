@@ -11,6 +11,7 @@ import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 let root: string
 let db: ServerDatabase
@@ -81,6 +82,7 @@ async function rpc(method: string, params: unknown = {}, headers: Record<string,
       `UPDATE "computers" SET "daemonEndpoint"=$1,"computerToken"=COALESCE("computerToken",$2),"instanceId"=$3,"platform"=COALESCE($4,"platform"),"arch"=COALESCE($5,"arch"),"lastSeenAt"=$7,"updatedAt"=$7 WHERE "id"=$6`,
       [p.daemonUrl, token, p.instanceId, p.platform ?? null, p.arch ?? null, computerId, at],
     )
+    await encryptSeededSecrets(target.database.orm)
     return { response: new Response('{}', { status: 200 }), body: { ok: true, computerId } }
   }
   if (method === 'daemon/computer/heartbeat' && typeof computerId === 'number') {
@@ -89,6 +91,7 @@ async function rpc(method: string, params: unknown = {}, headers: Record<string,
       'UPDATE "computers" SET "computerToken"=COALESCE("computerToken",$1) WHERE "id"=$2',
       [token, computerId],
     )
+    await encryptSeededSecrets(target.database.orm)
     headers = { ...headers, authorization: `Computer ${token}` }
   }
   const response = await fetch(`${base}/api/${method}`, {

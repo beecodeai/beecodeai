@@ -8,7 +8,6 @@ import {
   integer,
   jsonb,
   pgTable,
-  primaryKey,
   text,
   uniqueIndex,
   varchar,
@@ -125,15 +124,15 @@ export const computers = pgTable(
     ),
     check(
       'computers_enrollmentCode',
-      sql`${table.enrollmentCode} IS NULL OR ${table.enrollmentCode} ~ '^[A-Za-z0-9_-]{12}$'`,
+      sql`${table.enrollmentCode} IS NULL OR ${table.enrollmentCode} LIKE 'enc:%' OR ${table.enrollmentCode} ~ '^[A-Za-z0-9_-]{12}$'`,
     ),
     check(
       'computers_computerToken',
-      sql`${table.computerToken} IS NULL OR ${table.computerToken} ~ '^[1-9][0-9]*\\.[A-Za-z0-9_-]{43}$'`,
+      sql`${table.computerToken} IS NULL OR ${table.computerToken} LIKE 'enc:%' OR ${table.computerToken} ~ '^[1-9][0-9]*\\.[A-Za-z0-9_-]{43}$'`,
     ),
     check(
       'computers_computerToken_identity',
-      sql`${table.computerToken} IS NULL OR split_part(${table.computerToken}, '.', 1)::integer = ${table.id}`,
+      sql`${table.computerToken} IS NULL OR ${table.computerToken} LIKE 'enc:%' OR CASE WHEN split_part(${table.computerToken}, '.', 1) ~ '^[0-9]+$' THEN split_part(${table.computerToken}, '.', 1)::integer = ${table.id} ELSE true END`,
     ),
     uniqueIndex('idx_computers_active_name')
       .on(sql`lower(${table.name})`)
@@ -242,7 +241,6 @@ export const agents = pgTable(
   {
     id: id(),
     computerId: integer('computerId').notNull(),
-    memoryPoolId: integer('memoryPoolId'),
     name: text('name').notNull(),
     description: text('description').notNull().default(''),
     providerId: integer('providerId'),
@@ -271,32 +269,6 @@ export const agents = pgTable(
       .on(sql`lower(${table.name})`)
       .where(sql`${table.deletedAt} IS NULL`),
     index('idx_agents_computerId').on(table.computerId),
-    index('idx_agents_memoryPoolId').on(table.memoryPoolId),
-  ],
-)
-
-export const memoryPools = pgTable(
-  'memoryPools',
-  {
-    id: id(),
-    // legacy：记忆池已废弃（记忆机制 v67）；表与列保留，不再读写
-    ownerUserId: integer('ownerUserId').notNull(),
-    name: text('name').notNull(),
-    mergedIntoPoolId: integer('mergedIntoPoolId'),
-    deletedAt: timestamp('deletedAt'),
-    createdAt: timestamp('createdAt').notNull(),
-    updatedAt: timestamp('updatedAt').notNull(),
-  },
-  (table) => [
-    check('memoryPools_name_nonempty', sql`length(trim(${table.name})) > 0`),
-    check(
-      'memoryPools_merge_state',
-      sql`${table.mergedIntoPoolId} IS NULL OR (${table.deletedAt} IS NOT NULL AND ${table.mergedIntoPoolId} <> ${table.id})`,
-    ),
-    uniqueIndex('idx_memoryPools_owner_name')
-      .on(table.ownerUserId, sql`lower(${table.name})`)
-      .where(sql`${table.deletedAt} IS NULL`),
-    index('idx_memoryPools_mergedIntoPoolId').on(table.mergedIntoPoolId),
   ],
 )
 
@@ -371,52 +343,7 @@ export const repoUserPrefs = pgTable(
   (table) => [uniqueIndex('idx_repoUserPrefs_user_repo').on(table.userId, table.repoId)],
 )
 
-export const memories = pgTable(
-  'memories',
-  {
-    id: id(),
-    scope: text('scope').notNull(),
-    memoryPoolId: integer('memoryPoolId'),
-    repoId: integer('repoId'),
-    name: text('name'),
-    content: text('content').notNull(),
-    // 语义版本：name/content/scope/owner/deletedAt 变化时 +1；reinforce 不加。
-    version: integer('version').notNull().default(1),
-    createdTaskId: integer('createdTaskId'),
-    createdAgentId: integer('createdAgentId'),
-    lastUsedTaskId: integer('lastUsedTaskId'),
-    usedTaskCount: integer('usedTaskCount').notNull().default(0),
-    lastActivatedAt: timestamp('lastActivatedAt').notNull(),
-    createdAt: timestamp('createdAt').notNull(),
-    updatedAt: timestamp('updatedAt').notNull(),
-    deletedAt: timestamp('deletedAt'),
-  },
-  (table) => [
-    check('memories_scope', sql`${table.scope} IN ('agent','repo')`),
-    check(
-      'memories_owner',
-      sql`(${table.scope} = 'agent' AND ${table.memoryPoolId} IS NOT NULL AND ${table.repoId} IS NULL) OR (${table.scope} = 'repo' AND ${table.memoryPoolId} IS NULL AND ${table.repoId} IS NOT NULL)`,
-    ),
-    check('memories_usedTaskCount', sql`${table.usedTaskCount} >= 0`),
-    index('idx_memories_memoryPoolId').on(table.memoryPoolId),
-    index('idx_memories_repoId').on(table.repoId),
-  ],
-)
-
-export const memoryReinforces = pgTable(
-  'memoryReinforces',
-  {
-    memoryId: integer('memoryId').notNull(),
-    taskId: integer('taskId').notNull(),
-    agentId: integer('agentId'),
-    note: text('note'),
-    createdAt: timestamp('createdAt').notNull(),
-  },
-  (table) => [primaryKey({ columns: [table.memoryId, table.taskId] })],
-)
-
-// 记忆机制（提案 v67）：一张表三种 kind，scope 两值，status 按 kind 取值；
-// 旧 memories / memoryPools / memoryReinforces / agents.memoryPoolId 仅保留为 legacy、不再读写。
+// 记忆机制（提案 v67）：一张表三种 kind，scope 两值，status 按 kind 取值。
 export const memoryEntries = pgTable(
   'memoryEntries',
   {

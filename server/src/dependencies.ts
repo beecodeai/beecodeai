@@ -11,6 +11,7 @@ import { HumanAuthService } from './human-auth.js'
 import { HumanSessionRevocations } from './human-session-revocations.js'
 import { Scheduler } from './scheduler.js'
 import { SearchService, type SearchSystem } from './search/search-service.js'
+import { createSecretBox, type SecretBox } from './secret-box.js'
 import { readServerConfigRows, resolveServerConfigValue } from './server-config.js'
 import { SessionCoordinator } from './session-coordinator.js'
 import { StatusProjector } from './status-projector.js'
@@ -40,6 +41,8 @@ export interface ServerDependencyOptions {
   buildId?: string
   /** 测试注入的传输替身；生产缺省为反向隧道注册表。 */
   daemonTransport?: DaemonTransport
+  /** 测试注入的密钥盒；生产缺省从只读 env `BEECODEAI_SERVER_SECRET_KEY` 构造。 */
+  secretBox?: SecretBox
 }
 export interface ServerDependencies {
   readonly db: ServerDatabase
@@ -61,6 +64,7 @@ export interface ServerDependencies {
   readonly humanAuth: HumanAuthService
   readonly humanSessionRevocations: HumanSessionRevocations
   readonly accessChanges: AccessChanges
+  readonly secretBox: SecretBox
 }
 export function createServerDependencies(
   db: ServerDatabase,
@@ -81,6 +85,7 @@ export function createServerDependencies(
     throw new Error('BEECODEAI_SERVER_INTERNAL_URL must be an HTTP(S) URL')
   const attachmentDir = options.attachmentDir ?? join(process.cwd(), 'data', 'attachments')
   mkdirSync(attachmentDir, { recursive: true })
+  const secretBox = options.secretBox ?? createSecretBox()
   const globalEvents = new GlobalEventPublisher()
   const humanSessionRevocations = new HumanSessionRevocations()
   const accessChanges = new AccessChanges()
@@ -98,6 +103,7 @@ export function createServerDependencies(
   const committedChanges = new CommittedChangePublisher(globalEvents, taskEvents)
   const daemonTunnel = new DaemonTunnelRegistry({
     db,
+    secretBox,
     committedChanges,
     computerReachability,
     enqueueComputer: (computerId) => coordinator.enqueueComputer(computerId),
@@ -137,7 +143,7 @@ export function createServerDependencies(
       // 运行时配置来源：数据库行 > 环境变量 > 默认；显式构造参数最优先。
       // 存在这一来源后，APP 改配置只需一次 serverConfig/update 就能立即生效。
       configSource: async () => {
-        const rows = await readServerConfigRows(db.orm)
+        const rows = await readServerConfigRows(db.orm, secretBox)
         const read = (key: string) => resolveServerConfigValue(key, rows, process.env).value
         return {
           url: options.meilisearchUrl ?? read('BEECODEAI_SERVER_MEILISEARCH_URL'),
@@ -169,5 +175,6 @@ export function createServerDependencies(
     humanAuth,
     humanSessionRevocations,
     accessChanges,
+    secretBox,
   }
 }

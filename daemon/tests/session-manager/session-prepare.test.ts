@@ -11,7 +11,6 @@ const context = {
     { id: 'rr2', credentialIds: [822812, 125972] },
   ],
   agentMemory: '',
-  memories: [],
 } as never
 
 describe('createSessionPrepare', () => {

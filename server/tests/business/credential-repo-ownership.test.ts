@@ -4,6 +4,7 @@ import { registerCredentialRoutes } from '../../src/credential-routes.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
 import { registerRepoRoutes } from '../../src/repo-routes.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
+import { createSecretBox } from '../../src/secret-box.js'
 import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
 
 const handlers = new Map<string, RpcHandler>()
@@ -40,6 +41,7 @@ beforeAll(async () => {
   ctx = {
     deps: {
       db: database,
+      secretBox: createSecretBox(),
       internalUrl: 'http://server.test:9630',
       daemonClient: { health: async () => ({ computerId: 1 }) },
       coordinator: { enqueueComputer() {}, enqueueSession() {} },

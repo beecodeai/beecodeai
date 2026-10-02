@@ -6,7 +6,9 @@ import { runAgentSelfTest } from '../../src/agent-self-test.js'
 import { DaemonClientError } from '../../src/daemon-client.js'
 import { tasks } from '../../src/db/schema.js'
 import type { HandlerCtx } from '../../src/rpc.js'
+import { createSecretBox } from '../../src/secret-box.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 const cleanups: Array<() => Promise<void>> = []
 afterEach(async () => {
@@ -47,10 +49,11 @@ async function setupTestDatabase(prefix: string) {
       ("id", "ownerUserId", "name", "daemonEndpoint", "computerToken", "createdAt", "updatedAt")
     VALUES (1, 1, 'C', 'http://daemon', '1.${Buffer.alloc(32, 0x71).toString('base64url')}', 1, 1);
     INSERT INTO "agents"
-      ("id", "computerId", "memoryPoolId", "name", "description", "providerId", "runtimeType",
+      ("id", "computerId", "name", "description", "providerId", "runtimeType",
        "builtinModel", "order", "createdAt", "updatedAt")
-    VALUES (1, 1, 1, 'A', '', NULL, 'claude', '', NULL, 1, 1);
+    VALUES (1, 1, 'A', '', NULL, 'claude', '', NULL, 1, 1);
   `)
+  await encryptSeededSecrets(target.database.orm)
   await target.syncIdentities()
   return { target, database: target.database }
 }
@@ -183,7 +186,12 @@ type DaemonClientMock = ReturnType<typeof daemonClient>
 function contextFor(target: OpenTestDatabase, client: DaemonClientMock) {
   return {
     requestId: 'r',
-    deps: { db: target.database, daemonClient: client, statusProjector: {} },
+    deps: {
+      db: target.database,
+      daemonClient: client,
+      statusProjector: {},
+      secretBox: createSecretBox(),
+    },
   } as unknown as HandlerCtx
 }
 

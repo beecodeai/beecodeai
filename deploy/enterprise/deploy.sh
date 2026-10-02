@@ -49,6 +49,7 @@ readonly PROTECTED_SERVER_ENV_KEYS=(
   BEECODEAI_SERVER_ARTIFACTS_DIR
   BEECODEAI_SERVER_DEPLOYMENT
   BEECODEAI_SERVER_BOOTSTRAP_CODE
+  BEECODEAI_SERVER_SECRET_KEY
   BEECODEAI_SERVER_ENV
   BEECODEAI_SERVER_WEB_ROOT
 )
@@ -86,6 +87,7 @@ EXTERNAL_CONFIG_ERROR=""
 DB_PASSWORD=""
 MEILI_MASTER_KEY=""
 BOOTSTRAP_CODE=""
+SECRET_KEY=""
 SERVER_BUILD_ID=""
 STORED_PORT=""
 
@@ -547,6 +549,7 @@ write_state() {
     printf 'DB_PASSWORD=%s\n' "$DB_PASSWORD"
     printf 'MEILI_MASTER_KEY=%s\n' "$MEILI_MASTER_KEY"
     printf 'BOOTSTRAP_CODE=%s\n' "$BOOTSTRAP_CODE"
+    printf 'SECRET_KEY=%s\n' "$SECRET_KEY"
     printf 'SKIP_MEILISEARCH=%s\n' "$SKIP_MEILISEARCH"
     printf 'SERVER_BUILD_ID=%s\n' "$SERVER_BUILD_ID"
     printf 'EXTERNAL_DEPS=%s\n' "$EXTERNAL_DEPS"
@@ -590,6 +593,7 @@ write_compose_external() {
     printf '      BEECODEAI_SERVER_ARTIFACTS_DIR: /var/lib/beecodeai-server/artifacts\n'
     printf '      BEECODEAI_SERVER_DEPLOYMENT: %s\n' "$(compose_quote "$DEPLOYMENT")"
     printf '      BEECODEAI_SERVER_BOOTSTRAP_CODE: %s\n' "$(compose_quote "$BOOTSTRAP_CODE")"
+    printf '      BEECODEAI_SERVER_SECRET_KEY: %s\n' "$(compose_quote "$SECRET_KEY")"
     if [[ "$meili_enabled" == "1" ]]; then
       printf '      BEECODEAI_SERVER_MEILISEARCH_URL: %s\n' "$(compose_quote "$EXTERNAL_MEILI_URL")"
       printf '      BEECODEAI_SERVER_MEILISEARCH_API_KEY: %s\n' "$(compose_quote "$EXTERNAL_MEILI_KEY")"
@@ -676,6 +680,7 @@ write_compose() {
     printf '      BEECODEAI_SERVER_ARTIFACTS_DIR: /var/lib/beecodeai-server/artifacts\n'
     printf '      BEECODEAI_SERVER_DEPLOYMENT: "%s"\n' "$DEPLOYMENT"
     printf '      BEECODEAI_SERVER_BOOTSTRAP_CODE: "%s"\n' "$BOOTSTRAP_CODE"
+    printf '      BEECODEAI_SERVER_SECRET_KEY: "%s"\n' "$SECRET_KEY"
     if [[ "$meili_enabled" == "1" ]]; then
       printf '      BEECODEAI_SERVER_MEILISEARCH_URL: http://meilisearch:7700\n'
       printf '      BEECODEAI_SERVER_MEILISEARCH_API_KEY: "%s"\n' "$MEILI_MASTER_KEY"
@@ -896,6 +901,7 @@ do_install() {
     MEILI_MASTER_KEY=$(random_hex 24)
   fi
   BOOTSTRAP_CODE=$(random_code)
+  SECRET_KEY=$(random_hex 32)
   SERVER_BUILD_ID=$(latest_package_build_id)
   [[ -n "$SERVER_BUILD_ID" ]] || fail "no server-artifacts/<buildId>/ directory found in the package"
   load_images
@@ -936,6 +942,7 @@ do_upgrade() {
   docker image inspect "$SERVER_IMAGE_REPO:$SERVER_BUILD_ID" >/dev/null 2>&1 ||
     fail "server.docker does not contain $SERVER_IMAGE_REPO:$SERVER_BUILD_ID"
   copy_artifacts
+  [[ -n "${SECRET_KEY:-}" ]] || SECRET_KEY=$(random_hex 32)
   write_state
   write_compose
   ensure_attachment_volume

@@ -10,6 +10,7 @@ import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 let root: string
 let base: string
@@ -104,10 +105,10 @@ beforeEach(async () => {
     [daemonBase, computerToken],
   )
   await target.client.query(`
-    INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES
-      (1,'Agent 1',1,1,'claude',1,1),
-      (2,'Target executor',1,2,'claude',1,1),
-      (3,'Target reviewer',1,3,'claude',1,1);
+    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES
+      (1,'Agent 1',1,'claude',1,1),
+      (2,'Target executor',1,'claude',1,1),
+      (3,'Target reviewer',1,'claude',1,1);
     INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES (1,'Repo 1','git','https://github.com/acme/repo.git',1,1,1);
     INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","createdAt","updatedAt") VALUES
       (1,1,'Source','open','[1]'::jsonb,1,1,'developing',false,1,1),
@@ -116,6 +117,7 @@ beforeEach(async () => {
       (1,1,1,1,'active',1,1),
       (2,2,2,1,'active',1,1);
   `)
+  await encryptSeededSecrets(target.database.orm)
   await target.syncIdentities()
   deps = createServerDependencies(db, {
     daemonTransport: createTestDaemonTransport(db),

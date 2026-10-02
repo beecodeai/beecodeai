@@ -13,6 +13,12 @@ import {
 } from './dependencies.js'
 import { toNodeHandler } from './http-bridge.js'
 import { createRouter } from './router-setup.js'
+import { createSecretBox } from './secret-box.js'
+import {
+  assertNoPlaintextSecrets,
+  assertSecretCanaries,
+  encryptExistingSecrets,
+} from './secret-migration.js'
 import { readServerDeployment } from './server-deployment.js'
 import { ensureSystemTestRepo } from './system-test-repo.js'
 import { DEFAULT_TASK_TTL_SECONDS } from './task-cleanup-routes.js'
@@ -59,8 +65,24 @@ export class BeeCodeAIServer {
     const artifactsRoot =
       this.config.artifactsDir ??
       (process.env.BEECODEAI_SERVER_ARTIFACTS_DIR || DEFAULT_ARTIFACTS_DIR)
+    const secretBox = createSecretBox()
     this.database = await openDatabase(this.config.databaseUrl)
-    await ensureSystemTestRepo(this.database.orm)
+    try {
+      await ensureSystemTestRepo(this.database.orm)
+      // 破坏性迁移：存量明文在 listen 之前一次性加密。失败即启动失败、容器 unhealthy。
+      // 迁移本身逐行 inspect 分类（未知 scheme/坏结构即抛），成功即复核为零；
+      // 仅当本次确有写入时才再跑一次只读复核，避免稳定态每次启动做两遍全表读。
+      const secretReport = await encryptExistingSecrets(this.database.orm, secretBox, {
+        apply: true,
+      })
+      if (secretReport.encryptedNow > 0)
+        await assertNoPlaintextSecrets(this.database.orm, secretBox)
+      await assertSecretCanaries(this.database.orm, secretBox)
+    } catch (error) {
+      await this.database.close()
+      this.database = null
+      throw error
+    }
     const dependencies = createServerDependencies(this.database, {
       publicUrl:
         process.env.BEECODEAI_SERVER_PUBLIC_URL ??
@@ -104,6 +126,7 @@ export class BeeCodeAIServer {
         integerEnv('BEECODEAI_SERVER_SEARCH_REQUEST_TIMEOUT_MS', 5000),
       searchTaskTimeoutMs: this.config.searchTaskTimeoutMs ?? SEARCH_TASK_TIMEOUT_MS,
       ...(buildId ? { buildId } : {}),
+      secretBox,
     })
     this.dependencies = dependencies
     try {

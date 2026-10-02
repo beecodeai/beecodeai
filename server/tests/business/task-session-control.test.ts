@@ -10,6 +10,7 @@ import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 let root: string
 let base: string
@@ -51,6 +52,7 @@ beforeEach(async () => {
     'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1),(2,$4,$5,$6,1,1),(3,$7,$8,$9,1,1)',
     [userA, 'CA', computerAToken, userB, 'CB', computerBToken, userS, 'CS', computerSToken],
   )
+  await encryptSeededSecrets(target.database.orm)
   await target.client.query(
     'INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,$1,1,$3,1,1),(2,$2,2,$3,1,1),(3,$4,3,$3,1,1)',
     ['A1', 'B1', 'claude', 'S1'],

@@ -15,6 +15,7 @@ import { createRouter } from '../../src/router-setup.js'
 import { attachStreamWebSocket } from '../../src/ws-stream.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 type RpcResponse = { response: Response; body: Record<string, any> }
 
@@ -169,6 +170,7 @@ describe('Human transport authentication and projections', () => {
        VALUES (91,1,'Computer auth',$1,1,1)`,
       [computerToken],
     )
+    await encryptSeededSecrets(target.database.orm)
     const missingCaller = await rpc('task/list', {}, { authorization: `Computer ${computerToken}` })
     expect(missingCaller.response.status).toBe(401)
     expect(missingCaller.body.code).toBe('CallerSessionMissing')
@@ -342,6 +344,7 @@ describe('Human transport authentication and projections', () => {
        VALUES (91,1,'Workfile computer',$1,$2,1,1)`,
       [`http://127.0.0.1:${address.port}`, computerToken],
     )
+    await encryptSeededSecrets(target.database.orm)
     await target.client.query(
       `INSERT INTO "workfiles" ("id","computerId","sourceTaskId","sourceAgentId","canonicalPath","filename","extension","createdAt")
        VALUES (92,91,1,1,'/runtime/report.md','report.md','md',1)`,

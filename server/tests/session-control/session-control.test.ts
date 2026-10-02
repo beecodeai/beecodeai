@@ -10,6 +10,7 @@ import {
 import type { ServerOrm } from '../../src/db/database.js'
 import { SessionCoordinator } from '../../src/session-coordinator.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 const servers: Server[] = []
 const databases: OpenTestDatabase[] = []
@@ -336,10 +337,11 @@ async function coordinatorFixture(): Promise<CoordinatorFixture> {
   await target.client.query(`
     INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","deletedAt","createdAt","updatedAt") VALUES (1,1,'C','http://daemon.test','${computerToken}',NULL,1,1);
     INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'Repo 1','git','x',1,1);
-    INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,1,'claude',1,1);
+    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,'claude',1,1);
     INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","createdAt","updatedAt") VALUES (1,1,'T','','open','[1]'::jsonb,1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1);
   `)
+  await encryptSeededSecrets(target.database.orm)
   return { db: target.database.orm, target, sessionId: 1, computerId: 1 }
 }
 async function until(check: () => boolean, timeoutMs = 500) {

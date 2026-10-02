@@ -13,6 +13,7 @@ import { attachStreamWebSocket } from '../../src/ws-stream.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 let root: string
 let db: ServerDatabase
@@ -98,12 +99,14 @@ async function fixture(endpoint: string) {
     [endpoint],
   )
   await target.client.query(`
-    INSERT INTO "agents" ("id","name","computerId","memoryPoolId","runtimeType","createdAt","updatedAt") VALUES (2,'Agent 2',1,2,'claude',1,1);
+    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (2,'Agent 2',1,'claude',1,1);
     INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES (1,'Repo 1','git','x',1,1,1);
     INSERT INTO "tasks" ("id","repoId","title","description","status","createdAt","updatedAt") VALUES (1,1,'T','','open',1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","lastStatus","lastStatusAt","createdAt","updatedAt") VALUES (1,1,2,1,'active','idle',1,1,1);
   `)
   await target.syncIdentities()
+  // fixture 直插明文 computerToken；转密文，否则 relay 读 token 会 SecretDecryptFailed。
+  await encryptSeededSecrets(db.orm)
 }
 async function fake(h: Parameters<typeof createServer>[0]) {
   const s = createServer(h)
