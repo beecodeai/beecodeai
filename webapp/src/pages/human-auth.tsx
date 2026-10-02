@@ -127,6 +127,13 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
         runtime.retry()
         return
       }
+      if (codeValue === 'TooManyRequests') {
+        // 服务端 message 已含剩余时长（单一格式化来源）；直接展示让用户知道等多久。
+        setError(
+          cause instanceof Error && cause.message ? cause.message : '尝试次数过多，请稍后再试',
+        )
+        return
+      }
       setError(
         actionErrorMessage(mode, codeValue) ??
           (cause instanceof Error ? cause.message : '操作失败'),

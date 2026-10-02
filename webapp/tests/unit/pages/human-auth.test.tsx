@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppState } from '@/hooks/use-app-state'
+import { SdkError } from '@/lib/sdk/errors'
 import { HumanAuthScreen } from '@/pages/human-auth'
 
 const mocks = vi.hoisted(() => ({
@@ -192,5 +193,25 @@ describe('Human auth forms', () => {
     expect(screen.getByPlaceholderText('再次输入新密码')).toHaveValue('password1')
     expect(screen.getByRole('alert')).toHaveTextContent('尚未提交')
     expect(app.clearAuthDraft).toHaveBeenCalledOnce()
+  })
+
+  it('shows the server-provided retry duration for TooManyRequests', async () => {
+    mocks.login.mockRejectedValue(
+      new SdkError('尝试次数过多，请在 42 秒后重试', 429, 'TooManyRequests', {
+        retryAfterSeconds: 42,
+      }),
+    )
+    render(<HumanAuthScreen runtime={runtime()} />)
+    fireEvent.change(screen.getByPlaceholderText('邮箱'), {
+      target: { value: 'owner@example.test' },
+    })
+    fireEvent.change(screen.getByPlaceholderText('密码'), { target: { value: 'password' } })
+    fireEvent.click(screen.getByRole('button', { name: '登录 BeeCodeAI' }))
+
+    await waitFor(() => {
+      const alert = screen.getByRole('alert')
+      expect(alert).toHaveTextContent('42')
+      expect(alert).toHaveTextContent('秒')
+    })
   })
 })
