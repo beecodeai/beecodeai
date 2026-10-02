@@ -109,9 +109,9 @@ export class AuthRateLimiter {
     this.buckets.clear()
   }
 
-  /** 时钟回拨时 elapsed 按 0；补充上限 `容量 - inFlight`，不把在途已扣的格子补回来。 */
+  /** 补充上限 `容量 - inFlight`，不把在途已扣的格子补回来；时钟回拨产生的负 elapsed 由下面的 guard 直接返回。 */
   private refill(entry: Bucket, spec: BucketSpec, now: number): void {
-    const elapsed = Math.max(0, now - entry.lastRefillAt)
+    const elapsed = now - entry.lastRefillAt
     if (elapsed < spec.refillMs) return
     const added = Math.floor(elapsed / spec.refillMs)
     entry.tokens = Math.max(0, Math.min(spec.capacity - entry.inFlight, entry.tokens + added))

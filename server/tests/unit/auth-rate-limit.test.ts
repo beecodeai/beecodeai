@@ -196,6 +196,23 @@ describe('auth rate limiter (failure-only token bucket)', () => {
     expect(after.tokens).toBeGreaterThanOrEqual(before.tokens - 1)
   })
 
+  it('keeps retryAfterMs within one interval when the clock moves backwards on a blocked key', () => {
+    const limiter = new AuthRateLimiter()
+    const now = 1_000_000
+    for (let i = 0; i < 10; i += 1) {
+      const decision = limiter.reserve('auth/login', 'a@example.test', undefined, now)
+      limiter.settle(ticketOf(decision), 'failure', now)
+    }
+    const blocked = bucketOf(limiter, ACCOUNT_KEY) as Bucket
+    expect(blocked.tokens).toBe(0)
+    expect(blocked.inFlight).toBe(0)
+
+    const backwards = limiter.reserve('auth/login', 'a@example.test', undefined, now - 500_000)
+    expect(backwards.allowed).toBe(false)
+    expect(backwards.retryAfterMs).toBeGreaterThan(0)
+    expect(backwards.retryAfterMs).toBeLessThanOrEqual(18_000)
+  })
+
   it('settles each ticket exactly once', () => {
     const limiter = new AuthRateLimiter()
     const ticket = ticketOf(limiter.reserve('auth/login', 'a@example.test', undefined, 1_000))
