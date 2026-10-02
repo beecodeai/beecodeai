@@ -52,6 +52,7 @@ const healthVersions = new Map<number, number>()
 let healthGeneration = 0
 
 const statusInFlight = new Map<number, Promise<ComputerStatus | null>>()
+const statusVersions = new Map<number, number>()
 let statusGeneration = 0
 
 function invalidateComputerHealth(computerId: number): void {
@@ -60,6 +61,7 @@ function invalidateComputerHealth(computerId: number): void {
 }
 
 function invalidateComputerStatus(computerId: number): void {
+  statusVersions.set(computerId, (statusVersions.get(computerId) ?? 0) + 1)
   statusInFlight.delete(computerId)
 }
 
@@ -341,6 +343,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
     if (existing) return existing
 
     const requestGeneration = statusGeneration
+    const requestVersion = statusVersions.get(computerId) ?? 0
     const request = (async (): Promise<ComputerStatus | null> => {
       // 已有 status 时后台重取，不进入 loading，避免挂载/连接变化闪「正在读取…」
       set((state) => {
@@ -359,7 +362,10 @@ export const useComputerStore = create<ComputerState>()((set) => ({
 
       const client = getClient()
       if (!client) {
-        if (requestGeneration === statusGeneration)
+        if (
+          requestGeneration === statusGeneration &&
+          requestVersion === (statusVersions.get(computerId) ?? 0)
+        )
           set((state) => ({
             statusByComputerId: {
               ...state.statusByComputerId,
@@ -371,7 +377,11 @@ export const useComputerStore = create<ComputerState>()((set) => ({
 
       try {
         const status = await client.computer.status({ id: computerId })
-        if (requestGeneration !== statusGeneration) return null
+        if (
+          requestGeneration !== statusGeneration ||
+          requestVersion !== (statusVersions.get(computerId) ?? 0)
+        )
+          return null
         set((state) => ({
           statusByComputerId: {
             ...state.statusByComputerId,
@@ -380,7 +390,11 @@ export const useComputerStore = create<ComputerState>()((set) => ({
         }))
         return status
       } catch (error) {
-        if (requestGeneration !== statusGeneration) return null
+        if (
+          requestGeneration !== statusGeneration ||
+          requestVersion !== (statusVersions.get(computerId) ?? 0)
+        )
+          return null
         set((state) => ({
           statusByComputerId: {
             ...state.statusByComputerId,
@@ -419,6 +433,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
     healthVersions.clear()
     statusGeneration += 1
     statusInFlight.clear()
+    statusVersions.clear()
     set(initialState)
   },
 }))

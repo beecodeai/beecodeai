@@ -469,4 +469,22 @@ describe('Computer store', () => {
 
     expect(useComputerStore.getState().statusByComputerId).toEqual({})
   })
+
+  it('does not restore status after a Computer is deleted during refresh', async () => {
+    let resolveStatus: ((value: typeof status) => void) | undefined
+    api.status.mockReturnValue(
+      new Promise<typeof status>((resolve) => {
+        resolveStatus = resolve
+      }),
+    )
+    api.delete.mockResolvedValue({ deleted: true })
+    useComputerStore.setState({ computers: [computer] })
+
+    const refresh = useComputerStore.getState().refreshComputerStatus(31)
+    await useComputerStore.getState().deleteComputer(31)
+    resolveStatus?.(status)
+    await refresh
+
+    expect(useComputerStore.getState().statusByComputerId).toEqual({})
+  })
 })
