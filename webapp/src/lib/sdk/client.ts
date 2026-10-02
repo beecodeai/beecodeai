@@ -12,6 +12,7 @@ import type { Logger } from './logger.js'
 import { ConsoleLogger } from './logger.js'
 import { AgentModule } from './modules/agent.js'
 import { AttachmentModule } from './modules/attachment.js'
+import { AuditModule } from './modules/audit.js'
 import { AuthModule } from './modules/auth.js'
 import { CodeBuddyModule } from './modules/codebuddy.js'
 import { CollectionModule } from './modules/collection.js'
@@ -93,6 +94,7 @@ export class SdkClient {
   readonly memory: MemoryModule
   readonly workfile: WorkfileModule
   readonly search: SearchModule
+  readonly audit: AuditModule
 
   constructor(config: SdkClientConfig) {
     this.#logger = config.logger ?? new ConsoleLogger()
@@ -139,6 +141,7 @@ export class SdkClient {
     this.memory = new MemoryModule(http)
     this.workfile = new WorkfileModule(http)
     this.search = new SearchModule(http)
+    this.audit = new AuditModule(http)
   }
 
   // ─── 连接管理 ──────────────────────────────────────────────────────

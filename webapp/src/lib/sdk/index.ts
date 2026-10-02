@@ -12,6 +12,7 @@ export { createClient, SdkClient } from './client.js'
 // ─── 模块类型 ──────────────────────────────────────────────────────────
 
 export type { AgentModule, SelfTestResult } from './modules/agent.js'
+export type { AuditModule } from './modules/audit.js'
 export type { CodeBuddyModule } from './modules/codebuddy.js'
 export type { CommentModule } from './modules/comment.js'
 export type { MemoryModule } from './modules/memory.js'

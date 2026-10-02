@@ -36,6 +36,7 @@ const PROFILE_PREFIXES: ReadonlyArray<readonly [ProfileKey, string]> = [
   ['usage', '/usage'],
   ['performance', '/performance'],
   ['search-service', '/search-service'],
+  ['audit', '/audit'],
   ['about', '/about'],
 ]
 
