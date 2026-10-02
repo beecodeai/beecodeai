@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   createPullRequestAdapterRegistry,
   type PullRequestCommand,
@@ -99,6 +99,17 @@ function build(
   return { calls, cwds, adapter: resolved.adapter }
 }
 
+async function settleWithFakeTimers<T>(run: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const promise = run()
+    await vi.advanceTimersByTimeAsync(10_000)
+    return await promise
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
 describe('TeaPullRequestAdapter', () => {
   it('maps an open mergeable PR with CI success and change summary via tea api', async () => {
     const { adapter, calls } = build({
@@ -152,19 +163,44 @@ describe('TeaPullRequestAdapter', () => {
   })
 
   it('maps non-mergeable to blocked without claiming a conflict', async () => {
-    const { adapter } = build({
+    const { adapter, calls } = build({
       [DETAIL]: ok(detail({ mergeable: false })),
       [COMMITS]: ok([]),
       [FILES]: ok([]),
       [STATUS]: ok({ state: '', total_count: 0 }),
     })
-    const snapshot = await adapter.view(ref)
+    const snapshot = await settleWithFakeTimers(() => adapter.view(ref))
     expect(snapshot.mergeState).toBe('blocked')
     expect(snapshot.mergeConditions).toContainEqual({
       level: 'blocking',
       text: '平台判定暂不可合并',
       action: 'handle',
     })
+    // A persistently non-mergeable PR is confirmed once and then returned.
+    expect(calls.filter((call) => call[call.length - 1] === DETAIL)).toHaveLength(3)
+  })
+
+  it('re-reads a transient Gitea mergeable flag until it settles', async () => {
+    let detailCalls = 0
+    const registry = createPullRequestAdapterRegistry({
+      command: async (_tool, args) => {
+        const endpoint = args[args.length - 1] as string
+        if (endpoint === DETAIL) {
+          detailCalls += 1
+          return ok(detail({ mergeable: detailCalls > 1 }))
+        }
+        if (endpoint === COMMITS) return ok([])
+        if (endpoint === FILES) return ok([])
+        if (endpoint === STATUS) return ok({ state: '', total_count: 0 })
+        throw new Error(`unexpected endpoint: ${endpoint}`)
+      },
+      teaLogin: async () => 'example',
+    })
+    const resolved = registry.resolve(ref)
+    if (!resolved) throw new Error('gitea adapter not registered')
+    const snapshot = await settleWithFakeTimers(() => resolved.adapter.view(resolved.ref))
+    expect(snapshot).toMatchObject({ mergeable: true, mergeState: 'mergeable' })
+    expect(detailCalls).toBe(2)
   })
 
   it('maps merged/closed to terminal with no conditions', async () => {
@@ -181,18 +217,19 @@ describe('TeaPullRequestAdapter', () => {
   })
 
   it('maps a missing mergeable flag to checking', async () => {
-    const { adapter } = build({
+    const { adapter, calls } = build({
       [DETAIL]: ok(detail({ mergeable: null })),
       [COMMITS]: ok([]),
       [FILES]: ok([]),
       [STATUS]: ok({ state: '', total_count: 0 }),
     })
-    const snapshot = await adapter.view(ref)
+    const snapshot = await settleWithFakeTimers(() => adapter.view(ref))
     expect(snapshot.mergeState).toBe('checking')
     expect(snapshot.mergeConditions).toContainEqual({
       level: 'pending',
       text: '平台正在检查是否可合并',
     })
+    expect(calls.filter((call) => call[call.length - 1] === DETAIL)).toHaveLength(3)
   })
 
   it('downgrades failed CI to a warning when the PR is mergeable', async () => {

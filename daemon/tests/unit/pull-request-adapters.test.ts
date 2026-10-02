@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   createPullRequestAdapterRegistry,
   type PullRequestCommandResult,
@@ -80,6 +80,38 @@ const success: PullRequestCommandResult = {
   diagnostic: null,
 }
 
+/**
+ * Runs a view under fake timers so the bounded transient re-read does not make
+ * the suite wait the real 1.2s per attempt.
+ */
+async function settleWithFakeTimers<T>(run: () => Promise<T>): Promise<T> {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    const promise = run()
+    await vi.advanceTimersByTimeAsync(10_000)
+    return await promise
+  } finally {
+    vi.useRealTimers()
+  }
+}
+
+const githubViewJson = (overrides: Record<string, unknown>) =>
+  JSON.stringify({
+    title: 'Transient',
+    state: 'OPEN',
+    author: { login: 'code1' },
+    isDraft: false,
+    headRefName: 'feature',
+    headRefOid: 'abc1234',
+    baseRefName: 'main',
+    updatedAt: '2026-07-31T00:00:00Z',
+    reviewDecision: '',
+    mergeable: 'UNKNOWN',
+    mergeStateStatus: 'UNKNOWN',
+    statusCheckRollup: [],
+    ...overrides,
+  })
+
 describe('pull request adapter registry', () => {
   it('keeps GitHub view argv and JSON mapping inside the selected adapter', async () => {
     const calls: Array<{ binary: string; args: string[] }> = []
@@ -153,7 +185,7 @@ describe('pull request adapter registry', () => {
         },
       ],
     })
-    expect(calls[0]).toMatchObject({
+    expect(calls.find((call) => call.args[0] === 'pr' && call.args[1] === 'view')).toMatchObject({
       binary: 'gh',
       args: ['pr', 'view', 'https://github.com/acme/mobile/pull/42', '--json', expect.any(String)],
     })
@@ -346,10 +378,12 @@ describe('pull request adapter registry', () => {
   })
 
   it('prioritizes an explicit GitHub conflict over a transient unknown flag', async () => {
+    let viewCalls = 0
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'gh',
       command: async (_binary, args) => {
         if (args[1] === 'view') {
+          viewCalls += 1
           return {
             ...success,
             stdout: JSON.stringify({
@@ -381,6 +415,92 @@ describe('pull request adapter registry', () => {
       mergeable: false,
       mergeState: 'conflict',
     })
+    expect(viewCalls).toBe(1)
+  })
+
+  it('re-reads a transient GitHub merge state until it settles', async () => {
+    let viewCalls = 0
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'gh',
+      command: async (_binary, args) => {
+        if (args[1] === 'view') {
+          viewCalls += 1
+          return {
+            ...success,
+            stdout:
+              viewCalls === 1
+                ? githubViewJson({})
+                : githubViewJson({ mergeable: 'MERGEABLE', mergeStateStatus: 'CLEAN' }),
+          }
+        }
+        if (args[1]?.includes('/files?')) return { ...success, stdout: '[]' }
+        return {
+          ...success,
+          stdout: JSON.stringify({ commits: 2, changed_files: 5, additions: 72, deletions: 9 }),
+        }
+      },
+    })
+
+    const resolved = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
+    const snapshot = await settleWithFakeTimers(() => resolved!.adapter.view(resolved!.ref))
+    expect(snapshot).toMatchObject({ mergeable: true, mergeState: 'mergeable' })
+    expect(viewCalls).toBe(2)
+  })
+
+  it('falls back to the first GitHub snapshot when a transient re-read fails', async () => {
+    let viewCalls = 0
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'gh',
+      command: async (_binary, args) => {
+        if (args[1] === 'view') {
+          viewCalls += 1
+          if (viewCalls > 1) return { ...success, succeeded: false, diagnostic: 'platform down' }
+          return { ...success, stdout: githubViewJson({}) }
+        }
+        if (args[1]?.includes('/files?')) return { ...success, stdout: '[]' }
+        return {
+          ...success,
+          stdout: JSON.stringify({ commits: 2, changed_files: 5, additions: 72, deletions: 9 }),
+        }
+      },
+    })
+
+    const resolved = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
+    const snapshot = await settleWithFakeTimers(() => resolved!.adapter.view(resolved!.ref))
+    expect(snapshot).toMatchObject({ mergeable: false, mergeState: 'checking' })
+    expect(viewCalls).toBe(2)
+  })
+
+  it('keeps the last valid GitHub snapshot when a transient re-read is malformed', async () => {
+    let viewCalls = 0
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'gh',
+      command: async (_binary, args) => {
+        if (args[1] === 'view') {
+          viewCalls += 1
+          if (viewCalls > 1)
+            return {
+              ...success,
+              stdout: githubViewJson({
+                title: undefined,
+                mergeable: 'MERGEABLE',
+                mergeStateStatus: 'CLEAN',
+              }),
+            }
+          return { ...success, stdout: githubViewJson({}) }
+        }
+        if (args[1]?.includes('/files?')) return { ...success, stdout: '[]' }
+        return {
+          ...success,
+          stdout: JSON.stringify({ commits: 2, changed_files: 5, additions: 72, deletions: 9 }),
+        }
+      },
+    })
+
+    const resolved = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
+    const snapshot = await settleWithFakeTimers(() => resolved!.adapter.view(resolved!.ref))
+    expect(snapshot).toMatchObject({ mergeable: false, mergeState: 'checking' })
+    expect(viewCalls).toBe(2)
   })
 
   it('executes the provided GitHub canonical ref with fixed merge argv', async () => {
@@ -434,6 +554,42 @@ describe('pull request adapter registry', () => {
         env: expect.objectContaining({ GITLAB_HOST: 'gitlab.example.test', NO_COLOR: '1' }),
       },
     })
+  })
+
+  it('re-reads a transient GitLab merge status until it settles', async () => {
+    let viewCalls = 0
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'glab',
+      command: async (_binary, args) => {
+        if (args[0] !== 'mr') return { ...success, stdout: '[]' }
+        viewCalls += 1
+        return {
+          ...success,
+          stdout: JSON.stringify({
+            title: 'Settling MR',
+            state: 'opened',
+            author: { username: 'code1' },
+            draft: false,
+            source_branch: 'feature',
+            sha: 'abc1234',
+            target_branch: 'main',
+            updated_at: '2026-07-31T00:00:00Z',
+            detailed_merge_status: viewCalls === 1 ? 'preparing' : 'mergeable',
+            has_conflicts: false,
+            diverged_commits_count: 0,
+            pipeline: null,
+            changes_count: '0',
+          }),
+        }
+      },
+    })
+
+    const resolved = registry.resolve(
+      refFromUrl('https://gitlab.example.test/acme/app/-/merge_requests/42'),
+    )
+    const snapshot = await settleWithFakeTimers(() => resolved!.adapter.view(resolved!.ref))
+    expect(snapshot).toMatchObject({ mergeable: true, mergeState: 'mergeable' })
+    expect(viewCalls).toBe(2)
   })
 
   it('normalizes a long-lived GitLab approval block into one actionable condition', async () => {
@@ -884,10 +1040,12 @@ describe('pull request adapter registry', () => {
   })
 
   it('maps Gitee conflicts without a reverse comparison request', async () => {
+    let detailCalls = 0
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'mcporter',
       command: async (_binary, args) => {
         if (args[1] === 'gitee.get_pull_detail') {
+          detailCalls += 1
           return jsonSuccess({
             title: 'Conflicting Gitee PR',
             state: 'open',
@@ -910,7 +1068,8 @@ describe('pull request adapter registry', () => {
     })
 
     const resolved = registry.resolve(refFromUrl('https://gitee.com/acme/mobile/pulls/42'))
-    await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
+    const snapshot = await settleWithFakeTimers(() => resolved!.adapter.view(resolved!.ref))
+    expect(snapshot).toMatchObject({
       mergeable: false,
       mergeState: 'conflict',
       mergeConditions: [
@@ -921,6 +1080,41 @@ describe('pull request adapter registry', () => {
         },
       ],
     })
+    expect(detailCalls).toBe(3)
+  })
+
+  it('re-reads a transient Gitee conflict flag until it settles', async () => {
+    let detailCalls = 0
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'mcporter',
+      command: async (_binary, args) => {
+        if (args[1] === 'gitee.get_pull_detail') {
+          detailCalls += 1
+          return jsonSuccess({
+            title: 'Settling Gitee PR',
+            state: 'open',
+            user: { login: 'gitee-user' },
+            draft: false,
+            head: { label: 'feature', sha: 'head' },
+            base: { label: 'main', sha: 'base' },
+            updated_at: '2026-07-31T08:00:00+08:00',
+            is_conflict: detailCalls === 1,
+          })
+        }
+        if (args[3]?.includes('"base":"base","head":"head"'))
+          return jsonSuccess({
+            commits: [{ sha: '1' }],
+            files: [{ filename: 'changed.ts', status: 'modified', additions: 1, deletions: 1 }],
+            truncated: false,
+          })
+        return jsonSuccess({ commits: [{ sha: '1' }], truncated: true })
+      },
+    })
+
+    const resolved = registry.resolve(refFromUrl('https://gitee.com/acme/mobile/pulls/42'))
+    const snapshot = await settleWithFakeTimers(() => resolved!.adapter.view(resolved!.ref))
+    expect(snapshot).toMatchObject({ mergeable: true, mergeState: 'mergeable' })
+    expect(detailCalls).toBe(2)
   })
 
   it('shows only the actionable draft condition for a Gitee draft', async () => {

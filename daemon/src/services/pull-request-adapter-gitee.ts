@@ -30,10 +30,53 @@ import {
   requiredState,
   requiredString,
   requiredTimestamp,
+  settleTransient,
   sortMergeConditions,
   stringValue,
   unavailableChangeSummary,
 } from './pull-request-adapter-utils'
+
+interface GiteeView {
+  raw: Record<string, unknown>
+  title: string
+  state: PullRequestSnapshot['state']
+  isDraft: boolean
+  headLabel: string
+  headSha: string
+  baseLabel: string
+  baseSha: string
+  updatedAt: number
+  conflict: boolean
+  mergeState: PullRequestMergeState
+}
+
+function parseGiteeView(raw: Record<string, unknown>): GiteeView {
+  const headValue = objectValue(raw.head)
+  const baseValue = objectValue(raw.base)
+  const state = requiredState(raw.state, 'Gitee state')
+  const isDraft = requiredBoolean(raw.draft, 'Gitee draft')
+  const conflict = requiredBoolean(raw.is_conflict, 'Gitee is_conflict')
+  return {
+    raw,
+    title: requiredString(raw.title, 'Gitee title'),
+    state,
+    isDraft,
+    headLabel:
+      stringValue(headValue?.label) ??
+      stringValue(headValue?.ref) ??
+      invalidRequiredField('Gitee head.label', raw.head),
+    headSha: requiredString(headValue?.sha, 'Gitee head.sha'),
+    baseLabel:
+      stringValue(baseValue?.label) ??
+      stringValue(baseValue?.ref) ??
+      invalidRequiredField('Gitee base.label', raw.base),
+    baseSha: requiredString(baseValue?.sha, 'Gitee base.sha'),
+    updatedAt: requiredTimestamp(raw.updated_at, 'Gitee updated_at'),
+    conflict,
+    mergeState:
+      state !== 'open' ? 'terminal' : conflict ? 'conflict' : isDraft ? 'blocked' : 'mergeable',
+  }
+}
 
 export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
   readonly platform = 'gitee' as const
@@ -55,47 +98,36 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
   async view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
     const binary = this.requireBinary()
     const identity = giteeIdentity(ref)
-    const detail = parseGiteeCommandJson(
-      await this.dependencies.command(
-        binary,
-        mcporterArgs('gitee.get_pull_detail', { ...identity, number: ref.number }),
-      ),
-    )
-    const headValue = objectValue(detail.head)
-    const baseValue = objectValue(detail.base)
-    const title = requiredString(detail.title, 'Gitee title')
-    const state = requiredState(detail.state, 'Gitee state')
-    const isDraft = requiredBoolean(detail.draft, 'Gitee draft')
-    const headLabel =
-      stringValue(headValue?.label) ??
-      stringValue(headValue?.ref) ??
-      invalidRequiredField('Gitee head.label', detail.head)
-    const baseLabel =
-      stringValue(baseValue?.label) ??
-      stringValue(baseValue?.ref) ??
-      invalidRequiredField('Gitee base.label', detail.base)
-    const headSha = requiredString(headValue?.sha, 'Gitee head.sha')
-    const baseSha = requiredString(baseValue?.sha, 'Gitee base.sha')
-    const updatedAt = requiredTimestamp(detail.updated_at, 'Gitee updated_at')
-    const conflict = requiredBoolean(detail.is_conflict, 'Gitee is_conflict')
-    const mergeState: PullRequestMergeState =
-      state !== 'open' ? 'terminal' : conflict ? 'conflict' : isDraft ? 'blocked' : 'mergeable'
+    const readDetail = async () =>
+      parseGiteeView(
+        parseGiteeCommandJson(
+          await this.dependencies.command(
+            binary,
+            mcporterArgs('gitee.get_pull_detail', { ...identity, number: ref.number }),
+          ),
+        ),
+      )
+    const detail = await settleTransient({
+      initial: await readDetail(),
+      isPending: (value) => value.state === 'open' && !value.isDraft && value.conflict,
+      read: readDetail,
+    })
     return {
-      title,
-      state,
-      author: objectString(detail.user, 'login') ?? objectString(detail.user, 'name'),
-      isDraft: isDraft,
-      head: { label: headLabel, sha: headSha },
-      base: { label: baseLabel },
-      updatedAt: updatedAt,
-      mergeable: mergeState === 'mergeable',
-      mergeState: mergeState,
+      title: detail.title,
+      state: detail.state,
+      author: objectString(detail.raw.user, 'login') ?? objectString(detail.raw.user, 'name'),
+      isDraft: detail.isDraft,
+      head: { label: detail.headLabel, sha: detail.headSha },
+      base: { label: detail.baseLabel },
+      updatedAt: detail.updatedAt,
+      mergeable: detail.mergeState === 'mergeable',
+      mergeState: detail.mergeState,
       mergeConditions: giteeMergeConditions({
-        state,
-        isDraft,
-        conflict,
+        state: detail.state,
+        isDraft: detail.isDraft,
+        conflict: detail.conflict,
       }),
-      changeSummary: await this.changeSummary(binary, identity, baseSha, headSha),
+      changeSummary: await this.changeSummary(binary, identity, detail.baseSha, detail.headSha),
     }
   }
 

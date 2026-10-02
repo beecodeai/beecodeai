@@ -33,6 +33,7 @@ import {
   requiredState,
   requiredString,
   requiredTimestamp,
+  settleTransient,
   sortMergeConditions,
   stringValue,
   unavailableChangeSummary,
@@ -51,6 +52,39 @@ query($fullPath: ID!, $iid: String!) {
     }
   }
 }`
+
+interface GitlabView {
+  raw: Record<string, unknown>
+  title: string
+  state: PullRequestSnapshot['state']
+  isDraft: boolean
+  hasConflicts: boolean
+  sourceBranch: string
+  sourceSha: string
+  targetBranch: string
+  updatedAt: number
+  behind: number | null
+  decision: { mergeState: PullRequestMergeState; status: string | null }
+}
+
+function parseGitlabView(raw: Record<string, unknown>): GitlabView {
+  const state = requiredState(raw.state, 'GitLab state')
+  const isDraft = requiredBoolean(raw.draft, 'GitLab draft')
+  const hasConflicts = requiredBoolean(raw.has_conflicts, 'GitLab has_conflicts')
+  return {
+    raw,
+    title: requiredString(raw.title, 'GitLab title'),
+    state,
+    isDraft,
+    hasConflicts,
+    sourceBranch: requiredString(raw.source_branch, 'GitLab source_branch'),
+    sourceSha: requiredString(raw.sha, 'GitLab sha'),
+    targetBranch: requiredString(raw.target_branch, 'GitLab target_branch'),
+    updatedAt: requiredTimestamp(raw.updated_at, 'GitLab updated_at'),
+    behind: nonNegativeInteger(raw.diverged_commits_count),
+    decision: gitlabDecision(raw.detailed_merge_status, hasConflicts, state, isDraft),
+  }
+}
 
 export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
   readonly platform = 'gitlab' as const
@@ -73,50 +107,54 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
   async view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
     const binary = this.requireBinary()
     const options = { env: { ...process.env, GITLAB_HOST: ref.host, NO_COLOR: '1' } }
-    const [gitlab, changeSummary] = await Promise.all([
-      this.dependencies
-        .command(
-          binary,
-          ['mr', 'view', String(ref.number), '--repo', ref.repositoryPath, '--output', 'json'],
-          options,
-        )
-        .then(parseCommandJson),
-      this.changeSummary(binary, ref, options),
-    ])
-    const title = requiredString(gitlab.title, 'GitLab title')
-    const state = requiredState(gitlab.state, 'GitLab state')
-    const isDraft = requiredBoolean(gitlab.draft, 'GitLab draft')
-    const sourceBranch = requiredString(gitlab.source_branch, 'GitLab source_branch')
-    const sourceSha = requiredString(gitlab.sha, 'GitLab sha')
-    const targetBranch = requiredString(gitlab.target_branch, 'GitLab target_branch')
-    const updatedAt = requiredTimestamp(gitlab.updated_at, 'GitLab updated_at')
-    const hasConflicts = requiredBoolean(gitlab.has_conflicts, 'GitLab has_conflicts')
-    const decision = gitlabDecision(gitlab.detailed_merge_status, hasConflicts, state, isDraft)
-    const behind = nonNegativeInteger(gitlab.diverged_commits_count)
-    const childPipelines = await this.childPipelines(binary, ref, gitlab.pipeline, options)
+    const changeSummary = this.changeSummary(binary, ref, options)
+    const gitlab = await settleTransient({
+      initial: await this.readView(binary, ref, options),
+      isPending: (value) => value.decision.mergeState === 'checking',
+      read: () => this.readView(binary, ref, options),
+    })
+    const { title, state, isDraft, hasConflicts, sourceBranch, sourceSha, targetBranch } = gitlab
+    const childPipelines = await this.childPipelines(binary, ref, gitlab.raw.pipeline, options)
     return {
       title,
       state,
-      author: objectString(gitlab.author, 'username') ?? objectString(gitlab.author, 'name'),
+      author:
+        objectString(gitlab.raw.author, 'username') ?? objectString(gitlab.raw.author, 'name'),
       isDraft: isDraft,
       head: { label: sourceBranch, sha: sourceSha },
       base: { label: targetBranch },
-      updatedAt: updatedAt,
-      mergeable: decision.mergeState === 'mergeable',
-      mergeState: decision.mergeState,
+      updatedAt: gitlab.updatedAt,
+      mergeable: gitlab.decision.mergeState === 'mergeable',
+      mergeState: gitlab.decision.mergeState,
       mergeConditions: gitlabMergeConditions({
-        gitlab,
+        gitlab: gitlab.raw,
         state,
         isDraft,
         hasConflicts,
         targetBranch,
-        behind,
-        mergeState: decision.mergeState,
-        status: decision.status,
+        behind: gitlab.behind,
+        mergeState: gitlab.decision.mergeState,
+        status: gitlab.decision.status,
         childPipelines,
       }),
-      changeSummary,
+      changeSummary: await changeSummary,
     }
+  }
+
+  private async readView(
+    binary: PullRequestCliTool,
+    ref: ResolvedPullRequestUrl,
+    options: { env: NodeJS.ProcessEnv },
+  ): Promise<GitlabView> {
+    return parseGitlabView(
+      parseCommandJson(
+        await this.dependencies.command(
+          binary,
+          ['mr', 'view', String(ref.number), '--repo', ref.repositoryPath, '--output', 'json'],
+          options,
+        ),
+      ),
+    )
   }
 
   /** Lightweight lifecycle facts for the merge path: the mr view call alone, no summary. */
