@@ -277,6 +277,52 @@ export function sortMergeConditions(
   return conditions.sort((left, right) => weight[left.level] - weight[right.level])
 }
 
+/**
+ * Some platforms compute merge state asynchronously and briefly report a
+ * "still computing" value. Re-read a bounded number of times so a single view
+ * returns the settled state instead of making the caller refresh.
+ */
+const TRANSIENT_MERGE_STATE_ATTEMPTS = 2
+const TRANSIENT_MERGE_STATE_DELAY_MS = 1_200
+
+export async function settleTransient<T>(input: {
+  initial: T
+  isPending: (value: T) => boolean
+  read: () => Promise<T>
+  attempts?: number
+  delayMs?: number
+}): Promise<T> {
+  const attempts = input.attempts ?? TRANSIENT_MERGE_STATE_ATTEMPTS
+  const delayMs = input.delayMs ?? TRANSIENT_MERGE_STATE_DELAY_MS
+  let current = input.initial
+  for (let index = 0; index < attempts; index += 1) {
+    const pending = evaluatePending(input.isPending, current)
+    if (!pending.ok || !pending.value) return current
+    await new Promise<void>((resolve) => setTimeout(resolve, delayMs))
+    let next: T
+    try {
+      next = await input.read()
+    } catch {
+      return current
+    }
+    // Malformed retry data must not replace the last usable value.
+    if (!evaluatePending(input.isPending, next).ok) return current
+    current = next
+  }
+  return current
+}
+
+function evaluatePending<T>(
+  isPending: (value: T) => boolean,
+  value: T,
+): { ok: true; value: boolean } | { ok: false } {
+  try {
+    return { ok: true, value: isPending(value) }
+  } catch {
+    return { ok: false }
+  }
+}
+
 function mapState(value: unknown): PullRequestSnapshot['state'] | null {
   switch (normalizeText(value)) {
     case 'open':
