@@ -13,7 +13,10 @@ type GfmParserData = {
   fromMarkdownExtensions?: ReturnType<typeof gfmFootnoteFromMarkdown>[]
 }
 
-/** Enable all GFM syntax supported by the app except automatic URL and email links. */
+/**
+ * Enable all GFM syntax supported by the app except automatic URL and email links,
+ * and single-tilde strikethrough (see the note at the gfmStrikethrough call).
+ */
 export const remarkGfmWithoutAutolinks: Plugin = function () {
   const data = this.data() as GfmParserData
   const micromarkExtensions = data.micromarkExtensions ?? []
@@ -21,7 +24,15 @@ export const remarkGfmWithoutAutolinks: Plugin = function () {
   data.micromarkExtensions = micromarkExtensions
   data.fromMarkdownExtensions = fromMarkdownExtensions
 
-  micromarkExtensions.push(gfmFootnote(), gfmStrikethrough(), gfmTable(), gfmTaskListItem())
+  micromarkExtensions.push(
+    gfmFootnote(),
+    // 单个 ~ 不当作删除线：数值区间（如 0.4~2.7s）远多于单波浪号删除线，
+    // 且输入框是纯文本、无法预览删除线，一次误触发会吞掉整段文字。
+    // `~~text~~` 不受影响；GFM 规范本身也禁止单波浪号删除线。
+    gfmStrikethrough({ singleTilde: false }),
+    gfmTable(),
+    gfmTaskListItem(),
+  )
   fromMarkdownExtensions.push(
     gfmFootnoteFromMarkdown(),
     gfmStrikethroughFromMarkdown(),
