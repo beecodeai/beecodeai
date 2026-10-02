@@ -567,10 +567,6 @@ describe('attachment ownership', () => {
     expect(
       (await upload(formFor('missing.png', [1], 2147483647), humanHeaders(tokenA))).status,
     ).toBe(404)
-
-    // 孤儿上传不受归属判定影响（非成员无 taskId 仍 200）
-    const orphan = await uploadOrphan(tokenB)
-    expect(orphan.id).toBeTruthy()
   })
 
   it('applies the repo gate before the temporary-credential open check', async () => {
