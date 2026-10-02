@@ -41,7 +41,8 @@ export function errorMessage(error: unknown): string {
 /** 升级请求被拒时的人话原因；不上技术词。 */
 function upgradeErrorMessage(error: unknown): string {
   const code = errorCode(error)
-  if (code === 'ComputerNeverInstalled') return errorText(error, '这台电脑还没有安装过，请先完成安装')
+  if (code === 'ComputerNeverInstalled')
+    return errorText(error, '这台电脑还没有安装过，请先完成安装')
   if (code === 'DaemonArtifactMissing') return errorText(error, '升级包缺失，请联系管理员')
   if (code === 'ComputerNotFound') return errorText(error, '电脑不存在')
   if (code === 'ComputerOffline') return errorText(error, '电脑离线，指令会在它上线后自动执行')

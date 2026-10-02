@@ -10,8 +10,8 @@ import { ChevronDown, Loader2, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
-import { errorText } from '@/lib/sdk'
 import type { InstallConfigResult } from '@/lib/schemas/computers-api'
+import { errorText } from '@/lib/sdk'
 import { getClient, getServerUrl } from '@/services/agent-client'
 
 /** 等待电脑上线的轮询间隔与放弃提示时限。 */
