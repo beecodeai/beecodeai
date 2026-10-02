@@ -27,7 +27,8 @@ import { computerImpact } from '@/services/deletion-impact'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
-import { canUpgrade, useComputerDetailData } from './detail-data'
+import { canUpgrade } from './daemon-version'
+import { useComputerDetailData } from './detail-data'
 import type { ComputerPageState } from './detail-navigation'
 import { ComputerPageGate, type ComputerReadyView } from './detail-state'
 import { InstallPanel } from './install-panel'
@@ -188,9 +189,9 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
   const impact = computerImpact(data.computerId, agents, repos, Object.values(taskById))
 
   const daemonStatus = data.daemonStatus
-  // computer/status 是实时权威：升级完成后 get 的旧字段可能还没回读
-  const installedBuildId = daemonStatus?.installedBuildId ?? data.computer.daemonInstalledBuildId
-  const latestBuildId = daemonStatus?.latestBuildId ?? data.computer.daemonLatestBuildId
+  // computer/status 的全局 store 是唯一权威，不用 computer/get 的旧字段兜底
+  const installedBuildId = daemonStatus?.installedBuildId ?? null
+  const latestBuildId = daemonStatus?.latestBuildId ?? null
   const versions = daemonStatus?.versions ?? []
   const canUpgradeNow = canUpgrade(installedBuildId, latestBuildId)
   const serverFailed = daemonStatus?.syncStatus === 'failed'
@@ -203,10 +204,10 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
     : data.daemonStatusUnavailable
       ? '暂不可获取'
       : (data.daemonCurrentBuildId ?? '未安装')
-  const latestBuildText = daemonStatus
-    ? (latestBuildId ?? '暂无可用版本')
-    : data.daemonStatusLoading
-      ? '正在读取…'
+  const latestBuildText = data.daemonStatusLoading
+    ? '正在读取…'
+    : data.daemonStatusUnavailable
+      ? '暂不可获取'
       : (latestBuildId ?? '暂无可用版本')
 
   return (

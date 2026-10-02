@@ -197,4 +197,23 @@ describe('daemon upgrade UI', () => {
 
     expect(await screen.findByText('可升级')).toBeInTheDocument()
   })
+
+  it('hides the 可升级 badge when the authoritative status is up to date, even if the cached list is stale', async () => {
+    api.status.mockResolvedValue({
+      ...status,
+      buildId: NEW,
+      installedBuildId: NEW,
+      latestBuildId: NEW,
+      versions: [NEW],
+      upToDate: true,
+    })
+    render(
+      <MemoryRouter>
+        <ComputersList />
+      </MemoryRouter>,
+    )
+
+    expect(await screen.findByText(`版本 ${NEW}`)).toBeInTheDocument()
+    expect(screen.queryByText('可升级')).not.toBeInTheDocument()
+  })
 })

@@ -44,6 +44,13 @@ test('daemon upgrade: list tag, version picker and completed result', async ({ p
   await expect(page.getByRole('dialog').getByText(`已升级到 ${NEW}`)).toBeVisible()
   // 已是最新：详情页不再显示升级操作
   await expect(page.getByRole('button', { name: '升级 daemon' })).toHaveCount(0)
+
+  // 关闭 Drawer 回列表：列表读同一份权威状态，版本=NEW 且「可升级」消失
+  await page.getByRole('dialog').getByRole('button', { name: '完成' }).click()
+  await page.getByRole('button', { name: '返回' }).click()
+  await expect(page).toHaveURL(/\/computers$/)
+  await expect(page.getByText(`版本 ${NEW}`)).toBeVisible()
+  await expect(page.getByText('可升级')).toHaveCount(0)
 })
 
 test('daemon upgrade: failed result with a plain-language reason', async ({ page }) => {

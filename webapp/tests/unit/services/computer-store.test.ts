@@ -36,6 +36,22 @@ const resource = {
   heavyWorkloads: [],
 }
 
+const status = {
+  ok: true as const,
+  computerId: 31,
+  online: true,
+  buildId: '20260816051456-aaaaaaaaaaaa',
+  installedBuildId: '20260816051456-aaaaaaaaaaaa',
+  latestBuildId: '20260816051457-bbbbbbbbbbbb',
+  versions: ['20260816051457-bbbbbbbbbbbb', '20260816051456-aaaaaaaaaaaa'],
+  upToDate: false,
+  platform: 'linux',
+  arch: 'x64',
+  syncStatus: null,
+  lastError: null,
+  lastSyncAt: null,
+}
+
 let clientAvailable = true
 const api = {
   list: vi.fn(),
@@ -351,5 +367,106 @@ describe('Computer store', () => {
     await refresh
 
     expect(useComputerStore.getState().healthByComputerId).toEqual({})
+  })
+
+  it('writes the authoritative status into the shared slice and returns it', async () => {
+    api.status.mockResolvedValue(status)
+
+    const result = await useComputerStore.getState().refreshComputerStatus(31)
+
+    expect(result).toEqual(status)
+    expect(useComputerStore.getState().statusByComputerId[31]).toEqual({
+      status,
+      loading: false,
+      error: null,
+    })
+  })
+
+  it('records a status failure as unavailable without keeping a stale status', async () => {
+    api.status.mockRejectedValueOnce(new Error('status failed'))
+
+    await useComputerStore.getState().refreshComputerStatus(31)
+
+    expect(useComputerStore.getState().statusByComputerId[31]).toEqual({
+      status: null,
+      loading: false,
+      error: 'status failed',
+    })
+  })
+
+  it('keeps the previous status visible while a background refresh is in flight', async () => {
+    api.status.mockResolvedValueOnce(status)
+    await useComputerStore.getState().refreshComputerStatus(31)
+
+    let resolveStatus: ((value: typeof status) => void) | undefined
+    api.status.mockReturnValueOnce(
+      new Promise<typeof status>((resolve) => {
+        resolveStatus = resolve
+      }),
+    )
+    const refresh = useComputerStore.getState().refreshComputerStatus(31)
+
+    expect(useComputerStore.getState().statusByComputerId[31]).toMatchObject({
+      status,
+      loading: false,
+    })
+    resolveStatus?.({ ...status, installedBuildId: status.latestBuildId, upToDate: true })
+    await refresh
+    expect(useComputerStore.getState().statusByComputerId[31]?.status?.installedBuildId).toBe(
+      status.latestBuildId,
+    )
+  })
+
+  it('deduplicates concurrent status refreshes for the same Computer', async () => {
+    let resolveStatus: ((value: typeof status) => void) | undefined
+    api.status.mockReturnValue(
+      new Promise<typeof status>((resolve) => {
+        resolveStatus = resolve
+      }),
+    )
+
+    const first = useComputerStore.getState().refreshComputerStatus(31)
+    const second = useComputerStore.getState().refreshComputerStatus(31)
+    expect(api.status).toHaveBeenCalledTimes(1)
+    resolveStatus?.(status)
+    await Promise.all([first, second])
+  })
+
+  it('does not restore a status snapshot after the store resets during refresh', async () => {
+    let resolveStatus: ((value: typeof status) => void) | undefined
+    api.status.mockReturnValue(
+      new Promise<typeof status>((resolve) => {
+        resolveStatus = resolve
+      }),
+    )
+
+    const refresh = useComputerStore.getState().refreshComputerStatus(31)
+    useComputerStore.getState().reset()
+    resolveStatus?.(status)
+    await refresh
+
+    expect(useComputerStore.getState().statusByComputerId).toEqual({})
+  })
+
+  it('applies an upgrade-polled status to the single shared slice', () => {
+    useComputerStore.getState().applyComputerStatus(31, status)
+
+    expect(useComputerStore.getState().statusByComputerId[31]).toEqual({
+      status,
+      loading: false,
+      error: null,
+    })
+  })
+
+  it('drops the status snapshot when delete is committed', async () => {
+    useComputerStore.setState({
+      computers: [computer],
+      statusByComputerId: { 31: { status, loading: false, error: null } },
+    })
+    api.delete.mockResolvedValue({ deleted: true })
+
+    await useComputerStore.getState().deleteComputer(31)
+
+    expect(useComputerStore.getState().statusByComputerId).toEqual({})
   })
 })
