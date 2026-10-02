@@ -439,7 +439,14 @@ export const MarkdownContent = memo(function MarkdownContent({
       )}
     >
       <ReactMarkdown
-        remarkPlugins={[remarkGfmWithoutAutolinks, remarkMath, remarkBreaks, remarkRawSvgToCode]}
+        remarkPlugins={[
+          remarkGfmWithoutAutolinks,
+          // 单个 `$` 不解析为行内公式：$HOME、$5 这类字面美元在技术内容里常见，
+          // 误触发会把变量/文字吞进 KaTeX。`$$...$$` 公式不受影响。
+          [remarkMath, { singleDollarTextMath: false }],
+          remarkBreaks,
+          remarkRawSvgToCode,
+        ]}
         rehypePlugins={[[rehypeKatex, { throwOnError: false }]]}
         components={components}
         urlTransform={transformMarkdownUrl}

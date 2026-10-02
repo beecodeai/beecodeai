@@ -33,6 +33,7 @@ import {
   requiredState,
   requiredString,
   requiredTimestamp,
+  settleTransient,
   sortMergeConditions,
   stringValue,
   unavailableChangeSummary,
@@ -65,6 +66,34 @@ const VIEW_FIELDS = [
   'statusCheckRollup',
 ].join(',')
 
+interface GithubView {
+  raw: Record<string, unknown>
+  title: string
+  state: PullRequestSnapshot['state']
+  isDraft: boolean
+  head: string
+  headSha: string
+  base: string
+  updatedAt: number
+  decision: { mergeable: boolean; mergeState: PullRequestMergeState }
+}
+
+function parseGithubView(raw: Record<string, unknown>): GithubView {
+  const state = requiredState(raw.state, 'GitHub state')
+  const isDraft = requiredBoolean(raw.isDraft, 'GitHub isDraft')
+  return {
+    raw,
+    title: requiredString(raw.title, 'GitHub title'),
+    state,
+    isDraft,
+    head: requiredString(raw.headRefName, 'GitHub headRefName'),
+    headSha: requiredString(raw.headRefOid, 'GitHub headRefOid'),
+    base: requiredString(raw.baseRefName, 'GitHub baseRefName'),
+    updatedAt: requiredTimestamp(raw.updatedAt, 'GitHub updatedAt'),
+    decision: githubDecision(raw.mergeable, raw.mergeStateStatus, state, isDraft),
+  }
+}
+
 export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
   readonly platform = 'github' as const
   readonly supportedListFilters: ReadonlySet<PullRequestListFilter> = new Set([
@@ -87,19 +116,13 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
 
   async view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
     const binary = this.requireBinary()
-    const [github, changeSummary] = await Promise.all([
-      this.dependencies
-        .command(binary, ['pr', 'view', ref.canonicalUrl, '--json', VIEW_FIELDS])
-        .then(parseCommandJson),
-      this.changeSummary(binary, ref),
-    ])
-    const title = requiredString(github.title, 'GitHub title')
-    const state = requiredState(github.state, 'GitHub state')
-    const isDraft = requiredBoolean(github.isDraft, 'GitHub isDraft')
-    const head = requiredString(github.headRefName, 'GitHub headRefName')
-    const headSha = requiredString(github.headRefOid, 'GitHub headRefOid')
-    const base = requiredString(github.baseRefName, 'GitHub baseRefName')
-    const updatedAt = requiredTimestamp(github.updatedAt, 'GitHub updatedAt')
+    const changeSummary = this.changeSummary(binary, ref)
+    const github = await settleTransient({
+      initial: await this.readView(binary, ref),
+      isPending: (value) => value.decision.mergeState === 'checking',
+      read: () => this.readView(binary, ref),
+    })
+    const { title, state, isDraft, head, headSha, base, updatedAt, decision } = github
     let behind: number | null = null
     let comparisonAvailable = true
     try {
@@ -113,19 +136,18 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
     } catch {
       comparisonAvailable = false
     }
-    const decision = githubDecision(github.mergeable, github.mergeStateStatus, state, isDraft)
     return {
       title,
       state,
-      author: objectString(github.author, 'login'),
-      isDraft: isDraft,
+      author: objectString(github.raw.author, 'login'),
+      isDraft,
       head: { label: head, sha: headSha },
       base: { label: base },
-      updatedAt: updatedAt,
+      updatedAt,
       mergeable: decision.mergeable,
       mergeState: decision.mergeState,
       mergeConditions: githubMergeConditions({
-        github,
+        github: github.raw,
         state,
         isDraft,
         base,
@@ -134,8 +156,25 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
         mergeable: decision.mergeable,
         mergeState: decision.mergeState,
       }),
-      changeSummary,
+      changeSummary: await changeSummary,
     }
+  }
+
+  private async readView(
+    binary: PullRequestCliTool,
+    ref: ResolvedPullRequestUrl,
+  ): Promise<GithubView> {
+    return parseGithubView(
+      parseCommandJson(
+        await this.dependencies.command(binary, [
+          'pr',
+          'view',
+          ref.canonicalUrl,
+          '--json',
+          VIEW_FIELDS,
+        ]),
+      ),
+    )
   }
 
   /** Lightweight lifecycle facts for the merge path: one call, no change summary. */

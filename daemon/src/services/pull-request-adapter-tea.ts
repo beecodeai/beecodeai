@@ -34,6 +34,7 @@ import {
   requiredPositiveInteger,
   requiredString,
   requiredTimestamp,
+  settleTransient,
   sortMergeConditions,
   stringValue,
   unavailableChangeSummary,
@@ -50,6 +51,36 @@ const PAGE_LIMIT = 50
  * Gitea has no separate merge-state field, so mergeState is derived from
  * state/draft/mergeable and kept consistent with the pullRequestSnapshot contract.
  */
+interface TeaView {
+  raw: Record<string, unknown>
+  title: string
+  state: PullRequestSnapshot['state']
+  isDraft: boolean
+  headLabel: string
+  headSha: string
+  baseLabel: string
+  updatedAt: number
+  mergeState: PullRequestMergeState
+}
+
+function parseTeaView(raw: Record<string, unknown>): TeaView {
+  const state = giteaState(raw)
+  const isDraft = requiredBoolean(raw.draft, 'Gitea draft')
+  const head = objectValue(raw.head)
+  const base = objectValue(raw.base)
+  return {
+    raw,
+    title: requiredString(raw.title, 'Gitea title'),
+    state,
+    isDraft,
+    headLabel: requiredString(head?.ref, 'Gitea head.ref'),
+    headSha: requiredString(head?.sha, 'Gitea head.sha'),
+    baseLabel: requiredString(base?.ref, 'Gitea base.ref'),
+    updatedAt: requiredTimestamp(raw.updated_at, 'Gitea updated_at'),
+    mergeState: giteaMergeState(state, isDraft, raw.mergeable),
+  }
+}
+
 export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
   readonly platform = 'gitea' as const
   // The Gitea list API only accepts label ids; the normalized --label is names.
@@ -67,33 +98,39 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
   constructor(private readonly dependencies: PullRequestAdapterDependencies) {}
 
   async view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
-    const detail = await this.requestJson(ref, `/repos/${repositoryPath(ref)}/pulls/${ref.number}`)
-    const state = giteaState(detail)
-    const isDraft = requiredBoolean(detail.draft, 'Gitea draft')
-    const head = objectValue(detail.head)
-    const base = objectValue(detail.base)
-    const headLabel = requiredString(head?.ref, 'Gitea head.ref')
-    const headSha = requiredString(head?.sha, 'Gitea head.sha')
-    const baseLabel = requiredString(base?.ref, 'Gitea base.ref')
-    const updatedAt = requiredTimestamp(detail.updated_at, 'Gitea updated_at')
-    const mergeState = giteaMergeState(state, isDraft, detail.mergeable)
+    const endpoint = `/repos/${repositoryPath(ref)}/pulls/${ref.number}`
+    const detail = await settleTransient({
+      initial: await this.readView(ref, endpoint),
+      isPending: (value) =>
+        value.state === 'open' && !value.isDraft && value.mergeState !== 'mergeable',
+      read: () => this.readView(ref, endpoint),
+    })
     const [changeSummary, ciStatus] = await Promise.all([
-      this.changeSummary(ref, detail),
-      this.commitStatus(ref, headSha),
+      this.changeSummary(ref, detail.raw),
+      this.commitStatus(ref, detail.headSha),
     ])
     return {
-      title: requiredString(detail.title, 'Gitea title'),
-      state,
-      author: objectString(detail.user, 'login') ?? objectString(detail.user, 'full_name'),
-      isDraft,
-      head: { label: headLabel, sha: headSha },
-      base: { label: baseLabel },
-      updatedAt,
-      mergeable: mergeState === 'mergeable',
-      mergeState,
-      mergeConditions: giteaMergeConditions({ state, mergeState, isDraft, ciStatus }),
+      title: detail.title,
+      state: detail.state,
+      author: objectString(detail.raw.user, 'login') ?? objectString(detail.raw.user, 'full_name'),
+      isDraft: detail.isDraft,
+      head: { label: detail.headLabel, sha: detail.headSha },
+      base: { label: detail.baseLabel },
+      updatedAt: detail.updatedAt,
+      mergeable: detail.mergeState === 'mergeable',
+      mergeState: detail.mergeState,
+      mergeConditions: giteaMergeConditions({
+        state: detail.state,
+        mergeState: detail.mergeState,
+        isDraft: detail.isDraft,
+        ciStatus,
+      }),
       changeSummary,
     }
+  }
+
+  private async readView(ref: ResolvedPullRequestUrl, endpoint: string): Promise<TeaView> {
+    return parseTeaView(await this.requestJson(ref, endpoint))
   }
 
   /** Minimal lifecycle facts for the merge path: the pull detail call alone. */
