@@ -42,25 +42,60 @@ type Transaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
 type CredentialRow = Record<string, unknown>
 type HandlerCtx = Parameters<RpcHandler>[0]
 
+const credentialFilesSchema = z
+  .array(
+    z.object({
+      name: z.string().min(1),
+      content: z.string(),
+      contentEncoding: z.enum(['utf8', 'base64']),
+    }),
+  )
+  .optional()
+
+/** 创建：新凭证，envText 为普通字符串（空串即空值，无歧义）。 */
 const credentialSchema = {
   name: NameSchema.optional(),
   description: z.string().optional(),
   instructions: z.string().optional(),
   envText: z.string().optional(),
-  files: z
-    .array(
-      z.object({
-        name: z.string().min(1),
-        content: z.string(),
-        contentEncoding: z.enum(['utf8', 'base64']),
-      }),
-    )
-    .optional(),
+  files: credentialFilesSchema,
 }
 
-function validateEnvText(envText: string | undefined) {
-  if (envText !== undefined && Buffer.byteLength(envText, 'utf8') > MAX_ENV_TEXT_BYTES)
+/**
+ * 编辑（save/update）：envText 只表达「改 / 不改」。
+ * 省略=不改；null=清空；非空=覆盖；''=忽略（升级窗口期旧端会误发，不覆盖不报错）。
+ */
+const credentialWriteSchema = {
+  name: NameSchema.optional(),
+  description: z.string().optional(),
+  instructions: z.string().optional(),
+  envText: z.string().nullable().optional(),
+  files: credentialFilesSchema,
+}
+
+function validateEnvText(envText: string | null | undefined) {
+  if (typeof envText === 'string' && Buffer.byteLength(envText, 'utf8') > MAX_ENV_TEXT_BYTES)
     throw new RpcError('InvalidParams', 'envText exceeds 100 KiB')
+}
+
+/** 归一化 envText 写入意图；返回 undefined 表示本次不写 envText。 */
+function resolveEnvTextWrite(envText: string | null | undefined): string | undefined {
+  if (envText === undefined || envText === '') return undefined
+  if (envText === null) return ''
+  return envText
+}
+
+/** 升级窗口期旧端会误发空串 envText；忽略并留一条 info 日志，便于运维观察。 */
+function logIgnoredEmptyEnvText(credentialId: number, envText: string | null | undefined) {
+  if (envText !== '') return
+  console.info(
+    JSON.stringify({
+      level: 'info',
+      component: 'credential',
+      kind: 'envText.empty_ignored',
+      credentialId,
+    }),
+  )
 }
 
 function fileWrites(
@@ -518,7 +553,7 @@ const credentialList: RpcHandler = async (ctx, raw) => {
   return { items: await summariesFor(orm, actor, rows, box) }
 }
 
-/** credential/get 与 credential/save 共用的完整 detail（含 envText、files 正文、access）。 */
+/** credential/get 与 credential/save 共用的元数据 detail（无 envText / 文件正文；明文只在 credential/reveal）。 */
 async function detailResponse(
   orm: ServerOrm,
   actor: RepoReadActor,
@@ -526,12 +561,10 @@ async function detailResponse(
   box: SecretBox,
 ) {
   const id = Number(row.id)
-  const canManage = await canManageCredential(orm, actor, row)
   const files = await orm
     .select({
       id: credentialFiles.id,
       name: credentialFiles.name,
-      content: credentialFiles.content,
       contentEncoding: credentialFiles.contentEncoding,
       sizeBytes: credentialFiles.sizeBytes,
       createdAt: credentialFiles.createdAt,
@@ -566,27 +599,13 @@ async function detailResponse(
       })),
       box,
     ),
-    envText: box.open(SECRET_AAD.credentialsEnvText, String(row.envText)),
-    files: files.map((file) => ({
-      id: Number(file.id),
-      name: String(file.name),
-      content: box.open(SECRET_AAD.credentialFilesContent, String(file.content)),
-      contentEncoding: String(file.contentEncoding),
-      sizeBytes: Number(file.sizeBytes),
-      createdAt: Number(file.createdAt),
-      updatedAt: Number(file.updatedAt),
-    })),
-    canManage,
     access: ownerRepoId === null ? [] : await accessList(orm, id, ownerRepoId),
   }
 }
 
-const credentialGet: RpcHandler = async (ctx, raw) => {
-  await assertHumanOrPrivileged(ctx)
-  const p = parse(z.object({ id: IdSchema }), raw)
-  const orm = sql(ctx)
-  const actor = await requireActor(ctx)
-  const row = await activeCredential(orm, p.id)
+/** credential/get 与 credential/reveal 共用的读取权限与冻结判定。 */
+async function assertCanReadCredential(orm: ServerOrm, actor: RepoReadActor, row: CredentialRow) {
+  const id = Number(row.id)
   const scope = scopeOf(row)
   let allowed = actor.isSuperAdmin
   if (!allowed) {
@@ -596,7 +615,7 @@ const credentialGet: RpcHandler = async (ctx, raw) => {
       const accessRows = await orm
         .select({ repoId: credentialRepos.repoId })
         .from(credentialRepos)
-        .where(eq(credentialRepos.credentialId, p.id))
+        .where(eq(credentialRepos.credentialId, id))
       for (const access of accessRows) {
         if (await canReadRepo(orm, actor, Number(access.repoId))) {
           allowed = true
@@ -608,7 +627,46 @@ const credentialGet: RpcHandler = async (ctx, raw) => {
   if (!allowed) throw new RpcError('PermissionDenied', '你没有访问该凭证的权限')
   const frozen = await frozenState(orm, row)
   if (frozen && !actor.isSuperAdmin) throw new RpcError('PermissionDenied', '该凭证已冻结')
+}
+
+const credentialGet: RpcHandler = async (ctx, raw) => {
+  await assertHumanOrPrivileged(ctx)
+  const p = parse(z.object({ id: IdSchema }), raw)
+  const orm = sql(ctx)
+  const actor = await requireActor(ctx)
+  const row = await activeCredential(orm, p.id)
+  await assertCanReadCredential(orm, actor, row)
   return detailResponse(orm, actor, row, ctx.deps.secretBox)
+}
+
+/** 唯一明文出口：envText + 文件正文；权限与 get 一致。 */
+const credentialReveal: RpcHandler = async (ctx, raw) => {
+  await assertHumanOrPrivileged(ctx)
+  const p = parse(z.object({ id: IdSchema }), raw)
+  const orm = sql(ctx)
+  const actor = await requireActor(ctx)
+  const box = ctx.deps.secretBox
+  const row = await activeCredential(orm, p.id)
+  await assertCanReadCredential(orm, actor, row)
+  const files = await orm
+    .select({
+      name: credentialFiles.name,
+      content: credentialFiles.content,
+      contentEncoding: credentialFiles.contentEncoding,
+    })
+    .from(credentialFiles)
+    .where(eq(credentialFiles.credentialId, p.id))
+    .orderBy(asc(credentialFiles.name))
+  return {
+    id: Number(row.id),
+    envText: box.open(SECRET_AAD.credentialsEnvText, String(row.envText)),
+    files: files.map((file) => ({
+      name: String(file.name),
+      content: box.open(SECRET_AAD.credentialFilesContent, String(file.content)),
+      contentEncoding: String(file.contentEncoding),
+    })),
+    updatedAt: Number(row.updatedAt),
+  }
 }
 
 const credentialUpdate: RpcHandler = async (ctx, raw) => {
@@ -616,23 +674,25 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
       id: IdSchema,
-      ...credentialSchema,
+      ...credentialWriteSchema,
       repoId: IdSchema.optional().nullable(),
       autoMaterialize: z.boolean().optional(),
     }),
     raw,
   )
+  validateEnvText(p.envText)
+  const nextEnvPlain = resolveEnvTextWrite(p.envText)
+  logIgnoredEmptyEnvText(p.id, p.envText)
   if (
     p.name === undefined &&
     p.description === undefined &&
     p.instructions === undefined &&
-    p.envText === undefined &&
+    nextEnvPlain === undefined &&
     p.files === undefined &&
     p.repoId === undefined &&
     p.autoMaterialize === undefined
   )
     throw new RpcError('InvalidParams', 'Empty request body')
-  validateEnvText(p.envText)
   const files = fileWrites(p.files)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
@@ -641,9 +701,9 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   await assertCanManage(orm, actor, current)
   await assertNotFrozen(orm, actor, current)
   const sealedEnvText =
-    p.envText !== undefined &&
-    box.contentChanged(SECRET_AAD.credentialsEnvText, String(current.envText), p.envText)
-      ? box.seal(SECRET_AAD.credentialsEnvText, p.envText)
+    nextEnvPlain !== undefined &&
+    box.contentChanged(SECRET_AAD.credentialsEnvText, String(current.envText), nextEnvPlain)
+      ? box.seal(SECRET_AAD.credentialsEnvText, nextEnvPlain)
       : undefined
   if (
     p.repoId !== undefined &&
@@ -724,7 +784,7 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
   await assertHumanOrPrivileged(ctx)
   const p = parse(
     z.object({
-      ...credentialSchema,
+      ...credentialWriteSchema,
       id: IdSchema,
       ownerRepoId: IdSchema.nullable().optional(),
       accessRepoIds: z.array(IdSchema).optional(),
@@ -733,6 +793,8 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
     raw,
   )
   validateEnvText(p.envText)
+  const nextEnvPlain = resolveEnvTextWrite(p.envText)
+  logIgnoredEmptyEnvText(p.id, p.envText)
   const files = fileWrites(p.files)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
@@ -745,7 +807,7 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
     p.name !== undefined ||
     p.description !== undefined ||
     p.instructions !== undefined ||
-    p.envText !== undefined ||
+    nextEnvPlain !== undefined ||
     files !== undefined
   const ownerProvided = p.ownerRepoId !== undefined
   const desiredOwnerRepoId: number | null = ownerProvided ? (p.ownerRepoId ?? null) : currentRepoId
@@ -793,10 +855,10 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
       if (p.description !== undefined) updateSet.description = p.description
       if (p.instructions !== undefined) updateSet.instructions = p.instructions
       if (
-        p.envText !== undefined &&
-        box.contentChanged(SECRET_AAD.credentialsEnvText, String(current.envText), p.envText)
+        nextEnvPlain !== undefined &&
+        box.contentChanged(SECRET_AAD.credentialsEnvText, String(current.envText), nextEnvPlain)
       )
-        updateSet.envText = box.seal(SECRET_AAD.credentialsEnvText, p.envText)
+        updateSet.envText = box.seal(SECRET_AAD.credentialsEnvText, nextEnvPlain)
       if (ownerChanged) {
         if (desiredOwnerRepoId === null) {
           updateSet.ownerUserId = currentOwnerUserId
@@ -884,6 +946,7 @@ export function registerCredentialRoutes(register: Register) {
     'credential/create': credentialCreate,
     'credential/list': credentialList,
     'credential/get': credentialGet,
+    'credential/reveal': credentialReveal,
     'credential/update': credentialUpdate,
     'credential/save': credentialSave,
     'credential/delete': credentialDelete,

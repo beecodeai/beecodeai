@@ -48,7 +48,8 @@ const EMPTY_FORM: ProviderFormValues = {
 function formValues(provider: ProviderDetailResponse): ProviderFormValues {
   return {
     name: provider.name,
-    apiKey: provider.apiKey,
+    // get 不回 apiKey；未主动查看/更换时不提交
+    apiKey: '',
     anthropicUrl: provider.anthropicUrl ?? '',
     openaiUrl: provider.openaiUrl ?? '',
     isSupportResponsesApi: provider.isSupportResponsesApi,
@@ -70,6 +71,10 @@ export function ProviderForm() {
   const [form, setForm] = useState(EMPTY_FORM)
   const [loading, setLoading] = useState(isEdit)
   const [saving, setSaving] = useState(false)
+  const [revealing, setRevealing] = useState(false)
+  const [apiKeyRevealed, setApiKeyRevealed] = useState(false)
+  const [replaceApiKey, setReplaceApiKey] = useState(false)
+  const [apiKeyTouched, setApiKeyTouched] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   const [deleteSheetOpen, setDeleteSheetOpen] = useState(false)
@@ -97,6 +102,9 @@ export function ProviderForm() {
       .then((provider) => {
         setDetail(provider)
         setForm(formValues(provider))
+        setApiKeyRevealed(false)
+        setReplaceApiKey(false)
+        setApiKeyTouched(false)
       })
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '加载失败'))
       .finally(() => setLoading(false))
@@ -113,23 +121,46 @@ export function ProviderForm() {
       (provider.ownerUserId ?? myUserId) === (formOwnerUserId ?? myUserId),
   )
 
+  /** 唯一明文入口：主动「查看」时取回库存密钥。 */
+  async function revealApiKey() {
+    if (!id) return
+    const client = getClient()
+    if (!client) return
+    setRevealing(true)
+    setError('')
+    try {
+      const revealed = await client.modelProvider.reveal({ id })
+      setForm((current) => ({ ...current, apiKey: revealed.apiKey }))
+      setApiKeyRevealed(true)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '查看密钥失败，请重试')
+    } finally {
+      setRevealing(false)
+    }
+  }
+
   async function performSave() {
     setSaving(true)
     setError('')
     try {
       if (isEdit && id) {
-        const provider = await updateProvider(id, {
+        const updates: Parameters<typeof updateProvider>[1] = {
           name: normalizedName,
-          apiKey: form.apiKey.trim(),
           anthropicUrl: form.anthropicUrl.trim() || null,
           openaiUrl: form.openaiUrl.trim() || null,
           isSupportResponsesApi: form.openaiUrl.trim() ? form.isSupportResponsesApi : false,
           localGatewayEnabled: form.localGatewayEnabled,
           models,
           order: form.order.trim() ? Number(form.order) : null,
-        })
+        }
+        // 未查看、未更换密钥 → 省略，不逼用户重填
+        if (replaceApiKey || apiKeyTouched) updates.apiKey = form.apiKey.trim()
+        const provider = await updateProvider(id, updates)
         setDetail(provider)
         setForm(formValues(provider))
+        setApiKeyRevealed(false)
+        setReplaceApiKey(false)
+        setApiKeyTouched(false)
         toast.success('保存成功')
       } else {
         const provider = await addProvider({
@@ -156,7 +187,9 @@ export function ProviderForm() {
   async function handleSave() {
     if (!normalizedName) return setError('请输入名称')
     if (nameDuplicate) return setError('该名称已存在')
-    if (!form.apiKey.trim()) return setError('请输入 API Key')
+    if (!isEdit || replaceApiKey || apiKeyTouched) {
+      if (!form.apiKey.trim()) return setError('请输入 API Key')
+    }
     if (!form.anthropicUrl.trim() && !form.openaiUrl.trim())
       return setError('请至少填写一个 API 地址')
     if (models.length === 0) return setError('请至少填写一个模型 ID')
@@ -244,8 +277,26 @@ export function ProviderForm() {
       <div className="flex-1 overflow-auto">
         <ProviderFormFields
           values={form}
-          onChange={(key, value) => setForm((current) => ({ ...current, [key]: value }))}
+          onChange={(key, value) => {
+            if (key === 'apiKey') setApiKeyTouched(true)
+            setForm((current) => ({ ...current, [key]: value }))
+          }}
           nameError={nameDuplicate ? '该名称已存在' : undefined}
+          secret={
+            isEdit
+              ? {
+                  hasApiKey: detail?.hasApiKey ?? false,
+                  revealed: apiKeyRevealed || replaceApiKey,
+                  revealing,
+                  onReveal: () => void revealApiKey(),
+                  onReplace: () => {
+                    setReplaceApiKey(true)
+                    setApiKeyTouched(true)
+                    setForm((current) => ({ ...current, apiKey: '' }))
+                  },
+                }
+              : undefined
+          }
         />
       </div>
       <PageFooter>
@@ -289,7 +340,10 @@ export function ProviderForm() {
         open={testOpen}
         onOpenChange={setTestOpen}
         config={{
-          apiKey: form.apiKey,
+          // 未查看、未改密钥 → 用库存密钥自测，密钥不出服务端
+          ...(isEdit && !replaceApiKey && !apiKeyTouched
+            ? { providerId: id as number }
+            : { apiKey: form.apiKey.trim() }),
           anthropicUrl: form.anthropicUrl.trim() || null,
           openaiUrl: form.openaiUrl.trim() || null,
           isSupportResponsesApi: form.isSupportResponsesApi,

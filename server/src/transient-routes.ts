@@ -16,6 +16,7 @@ import {
 } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { MANAGED_RUNTIME_NAMES, type ManagedRuntimeType } from './schemas/runtime-types.js'
+import { SECRET_AAD } from './secret-fields.js'
 import {
   agentModelOptionsResponse,
   agentSelfTestResponse,
@@ -435,7 +436,25 @@ const ccusageInstall: RpcHandler = async (ctx, raw) => {
     toolInstallResponse,
   )
 }
-const providerSelfTest: RpcHandler = async (_ctx, raw) => {
+/** 按 providerId 取库存 apiKey（owner/超管），密钥不出服务端。 */
+async function storedProviderApiKey(
+  ctx: Parameters<RpcHandler>[0],
+  providerId: number,
+): Promise<string> {
+  const actor = await requireResourceActor(ctx)
+  const db = sql(ctx)
+  const [provider] = await db
+    .select()
+    .from(modelProviders)
+    .where(and(eq(modelProviders.id, providerId), isNull(modelProviders.deletedAt)))
+    .limit(1)
+  if (!provider) throw new RpcError('ObjectNotFound', 'modelProvider not found')
+  if (!actor.isSuperAdmin && Number(provider.ownerUserId) !== actor.userId)
+    throw new RpcError('PermissionDenied', '你没有访问该模型的权限')
+  return ctx.deps.secretBox.open(SECRET_AAD.modelProvidersApiKey, provider.apiKey)
+}
+
+const providerSelfTest: RpcHandler = async (ctx, raw) => {
   const nullableUrl = z.union([
     z
       .string()
@@ -445,16 +464,18 @@ const providerSelfTest: RpcHandler = async (_ctx, raw) => {
     z.literal('').transform(() => null),
     z.null(),
   ])
+  const common = {
+    anthropicUrl: nullableUrl,
+    openaiUrl: nullableUrl,
+    isSupportResponsesApi: z.boolean(),
+    modelId: z.string().trim().min(1),
+  }
   const p = parse(
     z
-      .object({
-        apiKey: z.string().trim().min(1),
-        anthropicUrl: nullableUrl,
-        openaiUrl: nullableUrl,
-        isSupportResponsesApi: z.boolean(),
-        modelId: z.string().trim().min(1),
-      })
-      .strict()
+      .union([
+        z.object({ apiKey: z.string().trim().min(1), ...common }).strict(),
+        z.object({ providerId: IdSchema, ...common }).strict(),
+      ])
       .superRefine((value, issue) => {
         if (!value.anthropicUrl && !value.openaiUrl)
           issue.addIssue({
@@ -471,7 +492,16 @@ const providerSelfTest: RpcHandler = async (_ctx, raw) => {
       }),
     raw,
   )
-  return providerSelfTestResponse.parse(await selfTestModelProvider(p))
+  const apiKey = 'apiKey' in p ? p.apiKey : await storedProviderApiKey(ctx, p.providerId)
+  return providerSelfTestResponse.parse(
+    await selfTestModelProvider({
+      apiKey,
+      anthropicUrl: p.anthropicUrl,
+      openaiUrl: p.openaiUrl,
+      isSupportResponsesApi: p.isSupportResponsesApi,
+      modelId: p.modelId,
+    }),
+  )
 }
 const agentSelfTest: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ agentId: IdSchema }).strict(), raw)

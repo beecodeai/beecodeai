@@ -1725,7 +1725,8 @@ describe('center secrets, workflow, context, and attachments', () => {
           })
         ).response.status,
       ).toBe(200)
-      expect(JSON.stringify((await rpc('credential/get', { id: 1 })).body)).toContain(canary)
+      expect(JSON.stringify((await rpc('credential/get', { id: 1 })).body)).not.toContain(canary)
+      expect(JSON.stringify((await rpc('credential/reveal', { id: 1 })).body)).toContain(canary)
       expect(JSON.stringify((await rpc('credential/list')).body)).not.toContain(canary)
       expect(
         (

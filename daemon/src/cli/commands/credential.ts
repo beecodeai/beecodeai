@@ -12,9 +12,9 @@
  *
  * 安全边界：
  * - 文件内容只从本地文件读取（--file），不经过 argv；CLI 不向终端输出文件内容
- * - update 文件操作为增量语义：内部 get 完整快照 → 按 name 合并 → 提交完整快照
- * - list/create/update 只展示摘要元数据，不展示 envText 与文件内容
- * - get 返回完整内容（Boss 决策），仍只展示 envText 与文件元数据
+ * - update 文件操作为增量语义：内部 reveal 完整快照 → 按 name 合并 → 提交完整快照
+ * - list/create/update/get 只展示元数据；envText 只在显式 `credential reveal` 输出
+ * - reveal 是唯一明文入口；仍不向终端打印文件正文
  */
 import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
@@ -62,7 +62,6 @@ const CREDENTIAL_DETAIL_FIELDS = [
   'autoMaterialize',
   'canManage',
   'frozen',
-  'envText',
   'createdAt',
   'updatedAt',
 ] as const
@@ -115,12 +114,30 @@ export function registerCredentialCommands(program: Command, services: CliComman
 
   // credential get
   ds.command('get')
-    .description('获取 Credential 详情（含 envText 与文件元数据）')
+    .description('获取 Credential 元数据（envText 请用 credential reveal）')
     .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('credential/get', { id: opts.id })
         output(result, (data) => projectCredentialDetail(data, CREDENTIAL_DETAIL_FIELDS))
+      }),
+    )
+
+  // credential reveal：唯一明文入口
+  ds.command('reveal')
+    .description('显式查看 Credential 的 envText（唯一明文入口；不打印文件正文）')
+    .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
+    .action(
+      withErrorHandling(async (opts: { id: number }) => {
+        const result = await serverApiCall('credential/reveal', { id: opts.id })
+        output(result, (data) => {
+          const obj = data as Record<string, unknown>
+          const files = Array.isArray(obj.files) ? (obj.files as Record<string, unknown>[]) : []
+          return {
+            ...pickFields(obj, ['id', 'envText', 'updatedAt']),
+            files: pickList(files, ['name', 'contentEncoding']),
+          }
+        })
       }),
     )
 
@@ -171,8 +188,9 @@ export function registerCredentialCommands(program: Command, services: CliComman
     .option('--name <name>', '名称')
     .option('--description <desc>', '描述')
     .option('--instructions <text>', '使用说明（AI 可见）')
-    .option('--env-file <path>', '从文件读取环境变量文本（.env 格式）')
-    .option('--env-text <text>', '[兼容] 环境变量文本（.env 格式）')
+    .option('--env-file <path>', '从文件读取环境变量文本（空文件=清空）')
+    .option('--env-text <text>', '[兼容] 环境变量文本（空串=清空）')
+    .option('--clear-env', '显式清空环境变量')
     .option('--file <path>', '新增/替换文件（可重复，从文件读取）', collect, [])
     .option('--delete-file <name>', '删除文件（可重复）', collect, [])
     .action(
@@ -184,6 +202,7 @@ export function registerCredentialCommands(program: Command, services: CliComman
           instructions?: string
           envText?: string
           envFile?: string
+          clearEnv?: boolean
           file?: string[]
           deleteFile?: string[]
         }) => {
@@ -191,22 +210,26 @@ export function registerCredentialCommands(program: Command, services: CliComman
           if (opts.name !== undefined) params.name = opts.name
           if (opts.description !== undefined) params.description = opts.description
           if (opts.instructions !== undefined) params.instructions = opts.instructions
-          if (opts.envFile !== undefined) params.envText = readFileSync(opts.envFile, 'utf8')
-          else if (opts.envText !== undefined) params.envText = opts.envText
+          // 清空用 null；空文件 / 空串也视为清空（CLI 是显式操作）
+          if (opts.clearEnv) params.envText = null
+          else if (opts.envFile !== undefined)
+            params.envText = readFileSync(opts.envFile, 'utf8') || null
+          else if (opts.envText !== undefined)
+            params.envText = opts.envText === '' ? null : opts.envText
 
-          // 文件增量：内部 get 完整快照 → 合并 → 提交（合并内容不打印）
+          // 文件增量：内部 reveal 完整快照 → 合并 → 提交（合并内容不打印）
           if (
             (opts.file && opts.file.length > 0) ||
             (opts.deleteFile && opts.deleteFile.length > 0)
           ) {
-            const existing = (await serverApiCall('credential/get', { id: opts.id })) as {
+            const revealed = (await serverApiCall('credential/reveal', { id: opts.id })) as {
               files?: Array<{
                 name: string
                 content: string
                 contentEncoding: 'utf8' | 'base64'
               }>
             }
-            const existingFiles = (existing.files ?? []).map((f) => ({
+            const existingFiles = (revealed.files ?? []).map((f) => ({
               name: f.name,
               content: f.content,
               contentEncoding: f.contentEncoding,

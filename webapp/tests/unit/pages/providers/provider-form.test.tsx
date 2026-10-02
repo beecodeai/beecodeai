@@ -93,6 +93,35 @@ describe('Provider form', () => {
     expect(screen.getByRole('button', { name: '复制全部' })).toBeInTheDocument()
   })
 
+  it('REVEAL-01：无 apiKey 时用 providerId 自测（密钥不出服务端）', async () => {
+    const selfTest = vi.fn().mockResolvedValue({ results: [] })
+    vi.mocked(getClient).mockReturnValue({ modelProvider: { selfTest } } as never)
+
+    render(
+      <ProviderSelfTestSheet
+        open
+        onOpenChange={vi.fn()}
+        config={{
+          providerId: 31,
+          anthropicUrl: null,
+          openaiUrl: 'https://draft.example.test/v1',
+          isSupportResponsesApi: false,
+        }}
+        modelIds={['only-model']}
+      />,
+    )
+
+    await waitFor(() =>
+      expect(selfTest).toHaveBeenCalledWith({
+        providerId: 31,
+        anthropicUrl: null,
+        openaiUrl: 'https://draft.example.test/v1',
+        isSupportResponsesApi: false,
+        modelId: 'only-model',
+      }),
+    )
+  })
+
   it('starts immediately when there is only one model', async () => {
     const selfTest = vi.fn().mockResolvedValue({ results: [] })
     vi.mocked(getClient).mockReturnValue({ modelProvider: { selfTest } } as never)

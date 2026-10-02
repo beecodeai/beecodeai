@@ -70,6 +70,19 @@ export function registerModelProviderCommands(
       }),
     )
 
+  // model-provider reveal：唯一明文入口
+  mp.command('reveal')
+    .description('显式查看 Provider 的 apiKey（唯一明文入口）')
+    .requiredOption('--id <id>', 'Provider ID', parsePositiveId)
+    .action(
+      withErrorHandling(async (opts: { id: number }) => {
+        const result = await serverApiCall('modelProvider/reveal', { id: opts.id })
+        output(result, (data) =>
+          pickFields(data as Record<string, unknown>, ['id', 'apiKey', 'hasApiKey', 'updatedAt']),
+        )
+      }),
+    )
+
   // model-provider create
   mp.command('create')
     .description('创建 Provider')

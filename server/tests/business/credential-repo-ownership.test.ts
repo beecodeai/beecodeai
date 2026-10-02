@@ -74,7 +74,9 @@ describe('Credential 两态与库级共享（v50）', () => {
     })
     expect(created.repoId).toBeNull()
     const detail = await rpc('credential/get', { id: created.id })
-    expect(detail).toMatchObject({ scope: 'personal', ownerUserId: 1, envText: 'A=B' })
+    expect(detail).toMatchObject({ scope: 'personal', ownerUserId: 1, envConfigured: true })
+    expect(detail).not.toHaveProperty('envText')
+    expect((await rpc('credential/reveal', { id: created.id })).envText).toBe('A=B')
     const duplicate = await failure(rpc('credential/create', { name: 'personal KEY' }))
     expect(duplicate?.code).toBe('ObjectAlreadyExists')
   })
@@ -159,7 +161,7 @@ describe('Credential 两态与库级共享（v50）', () => {
       expectedUpdatedAt: d0.updatedAt,
     })
     expect(moved).toMatchObject({ id: personal.id, scope: 'repo', ownerRepoId: repoA.id })
-    expect((await rpc('credential/get', { id: personal.id })).envText).toBe('K=V')
+    expect((await rpc('credential/reveal', { id: personal.id })).envText).toBe('K=V')
 
     const d1 = await rpc('credential/get', { id: personal.id })
     await rpc('credential/save', {
@@ -231,11 +233,11 @@ describe('Credential 两态与库级共享（v50）', () => {
       expectedUpdatedAt: d0.updatedAt,
     })
     expect(renamed).toMatchObject({ name: 'Renamed', description: 'keep' })
-    // save 返回完整 detail（含 envText / files / access），与 credential/get 一致
-    expect(renamed.envText).toBe('K=V')
+    // save 返回元数据 detail（含 access）；envText 只在 reveal
+    expect(renamed).not.toHaveProperty('envText')
     expect(Array.isArray(renamed.access)).toBe(true)
     expect((renamed.access as unknown[]).length).toBe(1)
-    expect((await rpc('credential/get', { id: credential.id })).envText).toBe('K=V')
+    expect((await rpc('credential/reveal', { id: credential.id })).envText).toBe('K=V')
 
     // 用过期 expectedUpdatedAt 再保存 → ObjectModified，且不落库
     const stale = await failure(
@@ -368,5 +370,84 @@ describe('Credential 两态与库级共享（v50）', () => {
     } finally {
       principal.isSuperAdmin = false
     }
+  })
+
+  it('REVEAL-01：明文只在 reveal，get/save/create 只回元数据', async () => {
+    const repo = await createRepo('repo-reveal')
+    const created = await rpc('credential/create', {
+      name: 'Reveal',
+      repoId: repo.id,
+      envText: 'TOKEN=abc',
+      files: [{ name: 'sa.json', content: '{"k":1}', contentEncoding: 'utf8' }],
+    })
+    expect(created).not.toHaveProperty('envText')
+    expect((created.files as Record<string, unknown>[])[0]).not.toHaveProperty('content')
+
+    const detail = await rpc('credential/get', { id: created.id })
+    expect(detail).not.toHaveProperty('envText')
+    expect((detail.files as Record<string, unknown>[])[0]).not.toHaveProperty('content')
+    expect(detail.envConfigured).toBe(true)
+
+    const saved = await rpc('credential/save', { id: created.id, name: 'Reveal renamed' })
+    expect(saved).not.toHaveProperty('envText')
+    expect((saved.files as Record<string, unknown>[])[0]).not.toHaveProperty('content')
+
+    const revealed = await rpc('credential/reveal', { id: created.id })
+    expect(revealed).toMatchObject({
+      id: created.id,
+      envText: 'TOKEN=abc',
+      files: [{ name: 'sa.json', content: '{"k":1}', contentEncoding: 'utf8' }],
+    })
+    expect(typeof revealed.updatedAt).toBe('number')
+  })
+
+  it('REVEAL-01：envText 省略=不改、空串=忽略、null=清空', async () => {
+    const created = await rpc('credential/create', { name: 'Env three states', envText: 'A=B' })
+    await rpc('credential/update', { id: created.id, description: 'changed' })
+    expect((await rpc('credential/reveal', { id: created.id })).envText).toBe('A=B')
+    // 只发空串 = 没有有效改动 → 空请求；库内值不变
+    const ignored = await failure(rpc('credential/update', { id: created.id, envText: '' }))
+    expect(ignored?.code).toBe('InvalidParams')
+    expect((await rpc('credential/reveal', { id: created.id })).envText).toBe('A=B')
+    await rpc('credential/update', { id: created.id, envText: null })
+    expect((await rpc('credential/reveal', { id: created.id })).envText).toBe('')
+    expect((await rpc('credential/get', { id: created.id })).envConfigured).toBe(false)
+  })
+
+  it('REVEAL-01：仅发 {id, envText:""} 视为空请求', async () => {
+    const created = await rpc('credential/create', { name: 'Empty body', envText: 'A=B' })
+    const error = await failure(rpc('credential/update', { id: created.id, envText: '' }))
+    expect(error?.code).toBe('InvalidParams')
+  })
+
+  it('REVEAL-01：旧端格式 files 缺 content 被拒绝且不改库', async () => {
+    const created = await rpc('credential/create', {
+      name: 'Missing content',
+      files: [{ name: 'keep.txt', content: 'hello', contentEncoding: 'utf8' }],
+    })
+    const error = await failure(
+      rpc('credential/update', {
+        id: created.id,
+        files: [{ name: 'keep.txt', contentEncoding: 'utf8' }],
+      }),
+    )
+    expect(error?.code).toBe('InvalidParams')
+    expect((await rpc('credential/reveal', { id: created.id })).files).toEqual([
+      { name: 'keep.txt', content: 'hello', contentEncoding: 'utf8' },
+    ])
+  })
+
+  it('REVEAL-01：reveal 后把已有文件内容改成空，落库为空', async () => {
+    const created = await rpc('credential/create', {
+      name: 'Clear file content',
+      files: [{ name: 'a.txt', content: 'hello', contentEncoding: 'utf8' }],
+    })
+    await rpc('credential/update', {
+      id: created.id,
+      files: [{ name: 'a.txt', content: '', contentEncoding: 'utf8' }],
+    })
+    expect((await rpc('credential/reveal', { id: created.id })).files).toEqual([
+      { name: 'a.txt', content: '', contentEncoding: 'utf8' },
+    ])
   })
 })

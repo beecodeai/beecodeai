@@ -186,7 +186,7 @@ describe('Server HTTP request logging', () => {
     })
   })
 
-  it.each(['get', 'create', 'update'])(
+  it.each(['get', 'create', 'update', 'reveal'])(
     'logs credential/%s request and success metadata without credential content',
     async (action) => {
       const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
