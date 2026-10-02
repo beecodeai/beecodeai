@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SdkError } from '@/lib/sdk/errors'
 
 // 当前登录用户 id=1，与 computer.ownerUserId 一致，使控制类入口可见
 vi.mock('@/app/app-controller', async (importOriginal) => {
@@ -300,7 +301,7 @@ describe('Computer health pages', () => {
 
   it('shows only the second computer center error and drops the previous identity when its lookup fails', async () => {
     api.get.mockImplementation(async ({ id }: { id: number }) => {
-      if (id === 2) throw new Error('center unavailable')
+      if (id === 2) throw new SdkError('电脑信息暂时不可用', 500, 'InternalError')
       return computer
     })
 
@@ -317,9 +318,10 @@ describe('Computer health pages', () => {
     fireEvent.click(screen.getByText('Second computer'))
     // 第一台的 Daemon build 与管理内容立即消失，不得带着旧身份渲染
     expect(screen.queryByText('20260816051456-6a335a4155d9')).not.toBeInTheDocument()
-    // 中心读取失败只显示中文人话错误，内部口径与英文原文不上主界面
-    expect(await screen.findByText('电脑信息暂时不可用')).toBeInTheDocument()
-    expect(screen.queryByText(/center unavailable/)).not.toBeInTheDocument()
+    // 中心读取失败显示源头中文（带错误码），内部口径不上主界面
+    expect(
+      await screen.findByText('电脑信息暂时不可用（错误码：InternalError）'),
+    ).toBeInTheDocument()
     expect(screen.queryByText(/中心信息|中心事实|Runtime/)).not.toBeInTheDocument()
     expect(screen.queryByText('Workstation')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '删除电脑' })).not.toBeInTheDocument()

@@ -49,9 +49,9 @@ import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 
 function getRuntimeErrorMessage(cause: unknown): string {
-  if (isSdkError(cause) && cause.code === 'ComputerOffline') return '电脑离线'
+  if (isSdkError(cause) && cause.code === 'ComputerOffline') return errorText(cause, '电脑离线')
   if (isSdkError(cause) && cause.code === 'RuntimeUnavailable') {
-    return 'Runtime 信息当前不可用'
+    return errorText(cause, 'Runtime 信息当前不可用')
   }
   return errorText(cause)
 }

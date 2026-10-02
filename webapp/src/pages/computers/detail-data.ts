@@ -11,7 +11,7 @@ import { toast } from 'sonner'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import type { Computer, ComputerStatus } from '@/lib/schemas/computers-api'
 import type { ConnectionStatus } from '@/lib/sdk'
-import { isSdkError } from '@/lib/sdk'
+import { errorText, isSdkError } from '@/lib/sdk'
 import { getClient, onStatus } from '@/services/agent-client'
 import { type ComputerHealthEntry, useComputerStore } from '@/services/computer-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
@@ -28,28 +28,24 @@ function errorCode(error: unknown): string | undefined {
   return undefined
 }
 
-export function errorMessage(error: unknown, fallback: string): string {
+export function errorMessage(error: unknown): string {
   const code = errorCode(error)
-  if (code === 'ComputerOffline') return '电脑离线'
-  if (code === 'RuntimeUnavailable') return '编程工具信息当前不可用'
+  if (code === 'ComputerOffline') return errorText(error, '电脑离线')
+  if (code === 'RuntimeUnavailable') return errorText(error, '编程工具信息当前不可用')
   if (code === 'OutcomeUnknown' || code === 'Timeout') {
-    return '操作结果未知，已重新检查电脑状态，请确认后再操作'
+    return errorText(error, '操作结果未知，已重新检查电脑状态，请确认后再操作')
   }
-  // 原始错误可能含内部术语或英文原文，不上主界面；以 Error 实体作为首参
-  // 记录，让全局诊断拦截器走 reportError 完整保留 message 与调用栈
-  console.error(error)
-  return fallback
+  return errorText(error)
 }
 
 /** 升级请求被拒时的人话原因；不上技术词。 */
 function upgradeErrorMessage(error: unknown): string {
   const code = errorCode(error)
-  if (code === 'ComputerNeverInstalled') return '这台电脑还没有安装过，请先完成安装'
-  if (code === 'DaemonArtifactMissing') return '升级包缺失，请联系管理员'
-  if (code === 'ComputerNotFound') return '电脑不存在'
-  if (code === 'ComputerOffline') return '电脑离线，指令会在它上线后自动执行'
-  console.error(error)
-  return '升级失败，请重试'
+  if (code === 'ComputerNeverInstalled') return errorText(error, '这台电脑还没有安装过，请先完成安装')
+  if (code === 'DaemonArtifactMissing') return errorText(error, '升级包缺失，请联系管理员')
+  if (code === 'ComputerNotFound') return errorText(error, '电脑不存在')
+  if (code === 'ComputerOffline') return errorText(error, '电脑离线，指令会在它上线后自动执行')
+  return errorText(error)
 }
 
 /** 服务端 / host 上报的失败原因摘要；不展示原始技术文案。 */
@@ -206,7 +202,7 @@ export function useComputerDetailData(computerId: number | undefined) {
           computerId: requestedComputerId,
           loading: false,
           computer: prev.computerId === requestedComputerId ? prev.computer : null,
-          error: errorMessage(error, '电脑信息暂时不可用'),
+          error: errorMessage(error),
         }))
       }
       return null
@@ -307,7 +303,7 @@ export function useComputerDetailData(computerId: number | undefined) {
         const actual = await loadCentral()
         if (actual) toast.success('名称已更新')
       } catch (error) {
-        setMutationError(errorMessage(error, '重命名失败'))
+        setMutationError(errorMessage(error))
         if (isSdkError(error) && (error.code === 'OutcomeUnknown' || error.code === 'Timeout')) {
           await loadCentral()
         }
@@ -331,7 +327,7 @@ export function useComputerDetailData(computerId: number | undefined) {
       toast.success('删除已提交')
       return true
     } catch (error) {
-      setMutationError(errorMessage(error, '删除失败'))
+      setMutationError(errorMessage(error))
       if (isSdkError(error) && (error.code === 'OutcomeUnknown' || error.code === 'Timeout')) {
         const actual = await loadCentral()
         // 必须拿到"已删除"的中心事实证明才允许 committed；回读无结果
@@ -356,7 +352,7 @@ export function useComputerDetailData(computerId: number | undefined) {
         await client.session.close({ sessionId })
         await refreshComputerHealth(computerId)
       } catch (error) {
-        toast.error(errorMessage(error, '关闭会话失败'))
+        toast.error(errorMessage(error))
       } finally {
         setClosingSessionId(null)
       }
@@ -373,7 +369,7 @@ export function useComputerDetailData(computerId: number | undefined) {
       try {
         await client.computer.runtimeInstall({ id: computerId, runtimeType })
       } catch (error) {
-        toast.error(errorMessage(error, '无法开始安装'))
+        toast.error(errorMessage(error))
       } finally {
         await fetchRuntimeInfos(computerId, { force: true })
       }

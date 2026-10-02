@@ -44,6 +44,8 @@ it('maps a duplicate name error to a readable Chinese message', async () => {
   fireEvent.change(screen.getByPlaceholderText('我的清单'), { target: { value: '同名清单' } })
   fireEvent.click(screen.getByRole('button', { name: '创建' }))
 
-  expect(await screen.findByText('已存在同名的清单，换一个名称再试')).toBeInTheDocument()
+  expect(
+    await screen.findByText('已存在同名的清单，换一个名称再试（错误码：ObjectAlreadyExists）'),
+  ).toBeInTheDocument()
   expect(screen.queryByText('Object already exists')).not.toBeInTheDocument()
 })

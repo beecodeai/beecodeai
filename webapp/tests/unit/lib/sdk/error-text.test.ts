@@ -70,19 +70,19 @@ describe('errorText', () => {
   it('原始 error 被 console 收到（SdkError 实例原样传入）', () => {
     const original = new SdkError('原文', 0, 'SomeCode')
     errorText(original)
-    expect(errorSpy).toHaveBeenCalledWith('[errorText]', 'SomeCode', original)
+    expect(errorSpy).toHaveBeenCalledWith(original, '[errorText]', 'SomeCode')
   })
 
   it('无 code 时 console 的 code 槽位是空串', () => {
     const original = new Error('boom')
     errorText(original)
-    expect(errorSpy).toHaveBeenCalledWith('[errorText]', '', original)
+    expect(errorSpy).toHaveBeenCalledWith(original, '[errorText]', '')
   })
 
   it('null / undefined 边界也进入 console', () => {
     errorText(null)
-    expect(errorSpy).toHaveBeenCalledWith('[errorText]', '', null)
+    expect(errorSpy).toHaveBeenCalledWith(null, '[errorText]', '')
     errorText(undefined)
-    expect(errorSpy).toHaveBeenCalledWith('[errorText]', '', undefined)
+    expect(errorSpy).toHaveBeenCalledWith(undefined, '[errorText]', '')
   })
 })

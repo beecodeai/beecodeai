@@ -363,11 +363,11 @@ export function AccountManagement() {
 
 function friendlyError(cause: unknown): string {
   const code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : ''
-  if (code === 'AccountAlreadyExists') return '该邮箱已有账号，请直接登录'
-  if (code === 'AccountDisabled') return '该账号已停用，请先恢复后再操作'
-  if (code === 'CannotDisableSelf') return '不能停用当前登录账号'
-  if (code === 'LastSuperAdmin') return '至少需要保留一名启用的超级管理员'
-  if (code === 'ActionAlreadyUsed') return '该 Code 已使用，不能撤销'
+  if (code === 'AccountAlreadyExists') return errorText(cause, '该邮箱已有账号，请直接登录')
+  if (code === 'AccountDisabled') return errorText(cause, '该账号已停用，请先恢复后再操作')
+  if (code === 'CannotDisableSelf') return errorText(cause, '不能停用当前登录账号')
+  if (code === 'LastSuperAdmin') return errorText(cause, '至少需要保留一名启用的超级管理员')
+  if (code === 'ActionAlreadyUsed') return errorText(cause, '该 Code 已使用，不能撤销')
   return errorText(cause)
 }
 

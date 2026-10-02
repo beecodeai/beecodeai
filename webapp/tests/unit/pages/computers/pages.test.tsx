@@ -195,16 +195,17 @@ describe('Computer pages', () => {
   })
 
   it('keeps the detail page with an error when deletion fails, and returns to the list once the Server confirms it', async () => {
-    api.delete.mockRejectedValueOnce(new Error('delete failed'))
+    api.delete.mockRejectedValueOnce(new SdkError('删除电脑失败，请稍后重试', 500, 'InternalError'))
     renderAt('/computers/1')
     await screen.findByText('安装 / 重新安装')
     const { sheet, submit } = await openComputerDeleteSheet()
     expect(within(sheet).getByText('Agent A')).toBeInTheDocument()
     expect(within(sheet).getByText('Agent B')).toBeInTheDocument()
     fireEvent.click(submit)
-    // 未知异常只显示上下文中文兜底，原始英文错误不上主界面
-    expect(await screen.findByText('删除失败')).toBeInTheDocument()
-    expect(screen.queryByText(/delete failed/)).not.toBeInTheDocument()
+    // 显示源头中文并附错误码，内部口径不上主界面
+    expect(
+      await screen.findByText('删除电脑失败，请稍后重试（错误码：InternalError）'),
+    ).toBeInTheDocument()
     expect(screen.queryByText(/中心信息|中心事实|Runtime/)).not.toBeInTheDocument()
     // 失败必须留在详情页，不能跳走也不能出现已删除结论
     expect(screen.getByText('安装 / 重新安装')).toBeInTheDocument()
@@ -263,7 +264,7 @@ describe('Computer pages', () => {
   it('does not keep the previous computer when the route switches to another id and the second read fails', async () => {
     api.get.mockImplementation(async ({ id }: { id: number }) => {
       if (id === 1) return computer
-      throw new Error('central read failed')
+      throw new SdkError('电脑信息暂时不可用', 500, 'InternalError')
     })
     renderAt('/computers/1')
     await screen.findByText('安装 / 重新安装')
@@ -271,9 +272,10 @@ describe('Computer pages', () => {
 
     navigateRef?.('/computers/2')
     // 第二台读取失败：第一台的一切（名称/设置/安装/删除）必须立即消失，
-    // 只显示第二台的中文人话错误，内部口径与英文原文不得上主界面
-    expect(await screen.findByText('电脑信息暂时不可用')).toBeInTheDocument()
-    expect(screen.queryByText(/central read failed/)).not.toBeInTheDocument()
+    // 只显示第二台的源头中文（带错误码），内部口径不上主界面
+    expect(
+      await screen.findByText('电脑信息暂时不可用（错误码：InternalError）'),
+    ).toBeInTheDocument()
     expect(screen.queryByText(/中心信息|中心事实|Runtime/)).not.toBeInTheDocument()
     expect(screen.queryByText('Workstation', { selector: 'h2' })).not.toBeInTheDocument()
     expect(screen.queryByText('安装 / 重新安装')).not.toBeInTheDocument()
