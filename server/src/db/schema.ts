@@ -178,6 +178,7 @@ export const credentials = pgTable(
     envText: text('envText').notNull().default(''),
     ownerUserId: integer('ownerUserId'),
     repoId: integer('repoId'),
+    taskId: integer('taskId'),
     createdByUserId: integer('createdByUserId'),
     deletedAt: timestamp('deletedAt'),
     createdAt: timestamp('createdAt').notNull(),
@@ -187,7 +188,7 @@ export const credentials = pgTable(
     check('credentials_name_nonempty', sql`length(trim(${table.name})) > 0`),
     check(
       'credentials_owner_exactly_one',
-      sql`(${table.ownerUserId} IS NOT NULL)::int + (${table.repoId} IS NOT NULL)::int = 1`,
+      sql`(${table.ownerUserId} IS NOT NULL)::int + (${table.repoId} IS NOT NULL)::int + (${table.taskId} IS NOT NULL)::int = 1`,
     ),
     uniqueIndex('idx_credentials_owner_name')
       .on(table.ownerUserId, sql`lower(${table.name})`)
@@ -197,6 +198,8 @@ export const credentials = pgTable(
       .where(sql`${table.repoId} IS NOT NULL AND ${table.deletedAt} IS NULL`),
     index('idx_credentials_repoId').on(table.repoId),
     index('idx_credentials_ownerUserId').on(table.ownerUserId),
+    index('idx_credentials_createdByUserId').on(table.createdByUserId),
+    index('idx_credentials_taskId').on(table.taskId),
   ],
 )
 
@@ -596,31 +599,16 @@ export const sessions = pgTable(
   ],
 )
 
-export const attachments = pgTable(
-  'attachments',
-  {
-    id: text('id').primaryKey(),
-    taskId: integer('taskId'),
-    // 上传者（Human=userId；Agent=其 Computer owner）；行级审计字段与 tasks.createdByUserId 同款。
-    createdByUserId: integer('createdByUserId'),
-    filename: text('filename').notNull(),
-    extension: text('extension').notNull(),
-    sizeBytes: bigint('sizeBytes', { mode: 'number' }).notNull(),
-    isTemporaryCredential: boolean('isTemporaryCredential').notNull().default(false),
-    contentDeletedAt: timestamp('contentDeletedAt'),
-    createdAt: timestamp('createdAt').notNull(),
-  },
-  (table) => [
-    check(
-      'attachments_temporary_credential_has_task',
-      sql`NOT ${table.isTemporaryCredential} OR ${table.taskId} IS NOT NULL`,
-    ),
-    check(
-      'attachments_deleted_content_is_temporary_credential',
-      sql`${table.contentDeletedAt} IS NULL OR ${table.isTemporaryCredential}`,
-    ),
-  ],
-)
+export const attachments = pgTable('attachments', {
+  id: text('id').primaryKey(),
+  taskId: integer('taskId'),
+  // 上传者（Human=userId；Agent=其 Computer owner）；行级审计字段与 tasks.createdByUserId 同款。
+  createdByUserId: integer('createdByUserId'),
+  filename: text('filename').notNull(),
+  extension: text('extension').notNull(),
+  sizeBytes: bigint('sizeBytes', { mode: 'number' }).notNull(),
+  createdAt: timestamp('createdAt').notNull(),
+})
 
 export const workfiles = pgTable(
   'workfiles',

@@ -18,7 +18,6 @@ export interface UploadedAttachment {
   previewUrl: string
   /** 附件类型 */
   type: 'image' | 'file'
-  isTemporaryCredential?: boolean
 }
 
 /** 根据文件扩展名返回对应的 lucide 图标组件 */
@@ -79,30 +78,38 @@ export function truncateName(name: string, maxLen = 6): string {
  *
  * Markdown 是 ASCII 格式——只有 ASCII 字符可能影响解析。
  * 非 ASCII（CJK / emoji / 全部 Unicode）天然安全，全部保留。
- * 仅移除 ASCII 中可能破坏 markdown 语法的字符。
+ * 下划线转连字符（不再删除），并去掉首尾符号（开头 . 保留，保住 .env 语义）。
  */
 export function sanitizeLinkText(name: string): string {
-  // 保留：非 ASCII 全留 + ASCII 字母数字 . ( ) 空格 -
-  // 移除：其余 ASCII 符号（markdown 危险 + 无意义符号）+ 控制字符
-  return name.replace(/[^\P{ASCII}a-zA-Z0-9.() -]/gu, '')
+  return name
+    .replace(/_/g, '-')
+    .replace(/[^\P{ASCII}a-zA-Z0-9.() -]/gu, '')
+    .replace(/^[^\p{L}\p{N}.]+/u, '')
+    .replace(/[^\p{L}\p{N}]+$/u, '')
 }
 
 /**
  * 生成附件引用 Markdown
  * 图片：![name](mention://attachment/<id>)
  * 文件：[name](mention://attachment/<id>)
- * 文件名中的特殊字符会被移除，防止 markdown 注入和链接破坏
  */
 export function getAttachmentMarkdown(attachments: UploadedAttachment[]): string {
   if (attachments.length === 0) return ''
   return attachments
     .map((att) => {
-      const safeName = sanitizeLinkText(
-        att.isTemporaryCredential ? `🎫 ${att.name.replace(/^🎫\s*/, '')}` : att.name,
-      )
-      return att.type === 'image' && !att.isTemporaryCredential
+      const safeName = sanitizeLinkText(att.name)
+      return att.type === 'image'
         ? `![${safeName}](${att.contentRef})`
         : `[${safeName}](${att.contentRef})`
     })
+    .join('\n')
+}
+
+/** 生成临时凭证引用 Markdown：[`🎫 name`](mention://credential/<id>)。 */
+export function getCredentialMarkdown(
+  items: Array<{ credentialId: number; name: string }>,
+): string {
+  return items
+    .map((item) => `[🎫 ${sanitizeLinkText(item.name)}](mention://credential/${item.credentialId})`)
     .join('\n')
 }

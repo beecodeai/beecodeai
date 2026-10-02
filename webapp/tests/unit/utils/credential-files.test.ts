@@ -1,7 +1,7 @@
 /**
  * 前端 credential 文件编码/校验工具测试
  *
- * 覆盖：bytes↔base64、UTF-8 严格解码、Base64 空白归一化、内容字节估算、文件名校验。
+ * 覆盖：bytes↔base64、UTF-8 严格解码、Base64 空白归一化、内容字节估算、文件快照校验。
  */
 import { describe, expect, it } from 'vitest'
 import {
@@ -13,7 +13,6 @@ import {
   MAX_CREDENTIAL_FILES,
   normalizeBase64,
   tryDecodeUtf8,
-  validateCredentialFilename,
   validateFilesForSubmit,
 } from '../../../src/utils/credential-files'
 
@@ -78,20 +77,6 @@ describe('estimateContentBytes', () => {
   })
 })
 
-describe('validateCredentialFilename', () => {
-  it('接受合法文件名', () => {
-    for (const name of ['a', 'sa.json', 'ca.pem', 'client.key', 'a.b-c_d']) {
-      expect(validateCredentialFilename(name), name).toBeNull()
-    }
-  })
-
-  it('拒绝非法文件名', () => {
-    for (const name of ['', '.', '..', 'a/b', 'a\\b', '.env', 'x y', '配置.json']) {
-      expect(validateCredentialFilename(name), name).not.toBeNull()
-    }
-  })
-})
-
 describe('buildFilesPayload', () => {
   it('utf8 内容原样提交', () => {
     const payload = buildFilesPayload([{ name: 'a.txt', content: 'abc', contentEncoding: 'utf8' }])
@@ -118,12 +103,6 @@ describe('validateFilesForSubmit', () => {
       contentEncoding: 'utf8' as const,
     }))
     expect(validateFilesForSubmit(files)).not.toBeNull()
-  })
-
-  it('文件名非法拒绝', () => {
-    expect(
-      validateFilesForSubmit([{ name: '../x', content: '1', contentEncoding: 'utf8' }]),
-    ).not.toBeNull()
   })
 
   it('重复文件名拒绝', () => {

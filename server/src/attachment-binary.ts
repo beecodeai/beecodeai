@@ -55,8 +55,6 @@ export async function readAttachmentBinary(
       objectId: requested.id,
     })
   }
-  if (row.contentDeletedAt !== null)
-    throw new RpcError('AttachmentContentDeleted', 'Temporary credential content was deleted')
   if (row.sizeBytes > ATTACHMENT_MAX_BYTES)
     throw new RpcError('PayloadTooLarge', attachmentTooLargeMessage(), {
       maxBytes: ATTACHMENT_MAX_BYTES,
@@ -78,7 +76,6 @@ export async function readAttachmentBinary(
       sizeBytes: row.sizeBytes,
       filename: row.filename,
       mediaType,
-      isTemporaryCredential: row.isTemporaryCredential,
     }
   } catch (error) {
     await handle?.close().catch(() => undefined)

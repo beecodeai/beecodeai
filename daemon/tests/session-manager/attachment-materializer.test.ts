@@ -62,10 +62,7 @@ describe('SessionAttachmentMaterializer', () => {
     const target = join(base, 'tasks', '335153', 'uploads', 'date')
     await mkdir(target, { recursive: true })
     await writeFile(join(target, 'file'), 'existing')
-    const download = vi.fn(async () => ({
-      ...downloaded('replacement'),
-      isTemporaryCredential: true,
-    }))
+    const download = vi.fn(async () => downloaded('replacement'))
     const materializer = new SessionAttachmentMaterializer({ root: base, download })
 
     await expect(
@@ -74,7 +71,6 @@ describe('SessionAttachmentMaterializer', () => {
       {
         ref: 'mention://attachment/date/file',
         path: join(target, 'file'),
-        isTemporaryCredential: true,
       },
     ])
     expect(download).toHaveBeenCalledOnce()

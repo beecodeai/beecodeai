@@ -176,8 +176,11 @@ describe('legacy center API behavior', () => {
         'ownerUserId',
         'ownerName',
         'scope',
+        'taskId',
+        'taskTitle',
         'autoMaterialize',
         'canManage',
+        'canDelete',
         'frozen',
         'files',
         'createdAt',
@@ -322,7 +325,7 @@ describe('legacy center API behavior', () => {
     expect(empty.body.code).toBe('InvalidParams')
 
     for (const files of [
-      [{ name: '../bad', content: 'x', contentEncoding: 'utf8' }],
+      [{ name: 'big.txt', content: 'x'.repeat(100 * 1024 + 1), contentEncoding: 'utf8' }],
       [
         { name: 'dup', content: 'x', contentEncoding: 'utf8' },
         { name: 'dup', content: 'y', contentEncoding: 'utf8' },
@@ -492,6 +495,10 @@ describe('legacy center API behavior', () => {
     const repo = await createGitRepo('repo')
     await target.client.query(
       `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","createdAt","updatedAt") VALUES (2,'Repo 2','systemTest',NULL,NULL,false,1,1)`,
+    )
+    // 统一 mention 校验要求被引用的凭证真实存在
+    await target.client.query(
+      `INSERT INTO "credentials" ("id","name","description","instructions","envText","ownerUserId","createdAt","updatedAt") VALUES (2,'Mentioned','','','',1,1,1)`,
     )
     const normal = await rpc('task/create', {
       repoId: repo.id,

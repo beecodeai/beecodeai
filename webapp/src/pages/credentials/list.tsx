@@ -11,8 +11,14 @@ type Group = { key: string; title: string; items: CredentialSummary[] }
 
 function buildGroups(items: CredentialSummary[]): Group[] {
   const personal: CredentialSummary[] = []
+  const tasks: CredentialSummary[] = []
   const byRepo = new Map<number, CredentialSummary[]>()
   for (const item of items) {
+    // task 凭证 ownerRepoId 也是 null，必须先判 scope，否则会被并进「我的（个人）」。
+    if (item.scope === 'task') {
+      tasks.push(item)
+      continue
+    }
     if (item.ownerRepoId === null) {
       personal.push(item)
       continue
@@ -23,6 +29,7 @@ function buildGroups(items: CredentialSummary[]): Group[] {
   }
   const groups: Group[] = []
   if (personal.length > 0) groups.push({ key: 'personal', title: '我的（个人）', items: personal })
+  if (tasks.length > 0) groups.push({ key: 'task', title: '临时凭证', items: tasks })
   for (const [repoId, list] of [...byRepo.entries()].sort((a, b) => a[0] - b[0])) {
     groups.push({
       key: 'repo-' + String(repoId),
@@ -148,6 +155,11 @@ export function CredentialsList() {
                       <div className="truncate text-[17px] font-medium text-foreground">
                         {credential.name}
                       </div>
+                      {credential.scope === 'task' && credential.taskTitle && (
+                        <div className="truncate text-xs text-muted-foreground">
+                          {credential.taskTitle}
+                        </div>
+                      )}
                     </div>
                     {credential.frozen && (
                       <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">

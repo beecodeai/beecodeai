@@ -21,8 +21,11 @@ function metadataDetail(files: CredentialDetail['files']): CredentialDetail {
     ownerUserId: null,
     ownerName: null,
     scope: 'repo',
+    taskId: null,
+    taskTitle: null,
     autoMaterialize: false,
     canManage: true,
+    canDelete: true,
     frozen: false,
     files,
     createdAt: 0,
@@ -99,8 +102,8 @@ describe('useCredentialFiles', () => {
     const { result } = renderHook(() => useCredentialFiles())
     act(() => {
       result.current.loadRevealed([
-        { name: 'a.json', content: '{}', contentEncoding: 'utf8' },
-        { name: 'b.bin', content: 'AQID', contentEncoding: 'base64' },
+        { id: 1, name: 'a.json', content: '{}', contentEncoding: 'utf8' },
+        { id: 2, name: 'b.bin', content: 'AQID', contentEncoding: 'base64' },
       ])
     })
     expect(result.current.files).toHaveLength(2)

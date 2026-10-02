@@ -2,7 +2,7 @@
  * Credential 文件内容与文件名校验工具
  *
  * 合同：
- * - 文件名：1–128 ASCII 安全字符，首字符为字母或数字，仅允许字母、数字、点、下划线、连字符
+ * - 文件名：本地只做非空轻校验；规范化（normalizeFileName）由 Server 唯一负责
  * - utf8：content 为普通文本，物化时按 UTF-8 编码；大小按 UTF-8 字节计算
  * - base64：content 为无空白、标准 padding 的 RFC 4648 Base64；大小按解码后字节计算
  * - 后端对 base64 只校验不修改：`Buffer.from(content,'base64')` 重编码必须与输入相等
@@ -11,8 +11,6 @@
 export const MAX_CREDENTIAL_FILES = 32
 export const MAX_CREDENTIAL_FILE_BYTES = 100 * 1024 // 100 KiB
 export const MAX_CREDENTIAL_ENV_TEXT_BYTES = 100 * 1024 // 100 KiB
-
-const FILE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
 
 export type CredentialContentEncoding = 'utf8' | 'base64'
 
@@ -30,14 +28,6 @@ export type CredentialFilesValidateResult =
   | { ok: true; sizeBytesList: number[] }
   | { ok: false; error: string }
 
-/** 文件名校验：合法返回 null，否则返回错误说明 */
-export function validateCredentialFilename(name: string): string | null {
-  if (!FILE_NAME_RE.test(name)) {
-    return '文件名仅支持 1-128 个字符，首字符为字母或数字，仅允许字母、数字、点、下划线和连字符'
-  }
-  return null
-}
-
 /**
  * 严格 base64 解码。
  *
@@ -52,8 +42,7 @@ export function decodeBase64Strict(content: string): Buffer | null {
 
 /** 单文件校验：返回最终物化字节数（sizeBytes）或错误说明 */
 export function validateCredentialFile(file: CredentialFileInput): CredentialFileValidateResult {
-  const nameErr = validateCredentialFilename(file.name)
-  if (nameErr) return { ok: false, error: `文件 ${file.name}: ${nameErr}` }
+  if (file.name.trim() === '') return { ok: false, error: '文件名不能为空' }
 
   if (file.contentEncoding === 'utf8') {
     const sizeBytes = Buffer.byteLength(file.content, 'utf8')

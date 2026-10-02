@@ -109,8 +109,6 @@ export function buildApp({
     }
     const csp = contentSecurityPolicyForMediaType(result.mediaType)
     if (csp) headers['content-security-policy'] = csp
-    if (result.isTemporaryCredential !== undefined)
-      headers['x-beecodeai-temporary-credential'] = String(result.isTemporaryCredential)
     if (disposition) {
       const filename = safeDownloadFilename(disposition.requestedFilename ?? '') || result.filename
       headers['content-disposition'] = contentDisposition(filename, disposition.download)

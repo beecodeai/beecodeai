@@ -7,12 +7,13 @@
  * - list / create / update / get / save 都只返回元数据（不含 envText 与文件 content）
  * - reveal 是唯一明文入口，返回 envText 与文件 content（编辑页主动查看时调用）
  * - 写接口 files 只传 name/content/contentEncoding，不传 id/sizeBytes
+ * - 编辑时用 upsertFiles（有 id 改、无 id 按规范化名 upsert）+ removeFiles（按 id）做增量
  * - 编辑时 envText：省略=不改、null=清空、非空=覆盖、''=忽略（兼容旧端）
  */
 
 import type { HttpClient } from '../http-transport.js'
 
-export type CredentialScope = 'personal' | 'repo'
+export type CredentialScope = 'personal' | 'repo' | 'task'
 
 export interface CredentialFileMeta {
   id: number
@@ -23,8 +24,9 @@ export interface CredentialFileMeta {
   updatedAt: number
 }
 
-/** reveal 返回的文件：只有读取所需的三个字段。 */
+/** reveal 返回的文件：含 id，供编辑按 id 增量提交。 */
 export interface CredentialRevealFile {
+  id: number
   name: string
   content: string
   contentEncoding: 'utf8' | 'base64'
@@ -56,8 +58,11 @@ export interface CredentialSummary {
   ownerUserId: number | null
   ownerName: string | null
   scope: CredentialScope
+  taskId: number | null
+  taskTitle: string | null
   autoMaterialize: boolean
   canManage: boolean
+  canDelete: boolean
   frozen: boolean
   files: CredentialFileMeta[]
   createdAt: number
@@ -72,6 +77,14 @@ export interface CredentialFileWrite {
   name: string
   content: string
   contentEncoding: 'utf8' | 'base64'
+}
+
+/** 增量 upsert：有 id 改该文件；无 id 按规范化名 upsert（已有同名则更新那一行）。 */
+export interface CredentialFileUpsert {
+  id?: number
+  name?: string
+  content?: string
+  contentEncoding?: 'utf8' | 'base64'
 }
 
 export interface CreateCredentialParams {
@@ -97,6 +110,10 @@ export interface UpdateCredentialParams {
   autoMaterialize?: boolean
   /** undefined=文件不变，[]=清空，非空=完整文件快照 */
   files?: CredentialFileWrite[]
+  /** 增量：有 id 改、无 id 按规范化名 upsert */
+  upsertFiles?: CredentialFileUpsert[]
+  /** 按 id 删除文件 */
+  removeFiles?: Array<{ id: number }>
 }
 
 /** 编辑页「保存」：patch 语义，只有 id 必填，省略=不改。 */
@@ -109,12 +126,23 @@ export interface SaveCredentialParams {
   envText?: string | null
   /** undefined=文件不变，[]=清空，非空=完整文件快照 */
   files?: CredentialFileWrite[]
+  /** 增量：有 id 改、无 id 按规范化名 upsert */
+  upsertFiles?: CredentialFileUpsert[]
+  /** 按 id 删除文件 */
+  removeFiles?: Array<{ id: number }>
   /** 省略=不改归属；null=个人；number=库内负责库 */
   ownerRepoId?: number | null
   /** 省略=不改共享；提供=最终共享集合（不含负责库） */
   accessRepoIds?: number[]
   /** 省略=不做乐观校验；提供则冲突返回 ObjectModified(409) */
   expectedUpdatedAt?: number
+}
+
+export interface TemporaryCredentialResult {
+  credentialId: number
+  name: string
+  sizeBytes: number
+  createdAt: number
 }
 
 export class CredentialModule {
@@ -141,6 +169,16 @@ export class CredentialModule {
 
   create(params: CreateCredentialParams): Promise<CredentialSummary> {
     return this.#http.post('credential/create', { ...params })
+  }
+
+  /** 上传任务作用域临时凭证：单文件，创建即绑定任务。 */
+  createTemporary(params: {
+    taskId: number
+    name: string
+    content: string
+    contentEncoding: 'utf8' | 'base64'
+  }): Promise<TemporaryCredentialResult> {
+    return this.#http.post('credential/createTemporary', { ...params })
   }
 
   update(params: UpdateCredentialParams): Promise<CredentialSummary> {

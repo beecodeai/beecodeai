@@ -217,7 +217,6 @@ describe('EventAdmissionCoordinator', () => {
         {
           ref: refs[0],
           path: join(root, String(1013), 'uploads', '20260813', 'a.txt'),
-          isTemporaryCredential: true,
         },
       ]
     })
@@ -263,7 +262,7 @@ describe('EventAdmissionCoordinator', () => {
         event: { id: 1 },
         attachmentPaths: {
           'mention://attachment/20260813/a.txt': {
-            isTemporaryCredential: true,
+            path: join(root, String(1013), 'uploads', '20260813', 'a.txt'),
           },
         },
       },
@@ -272,7 +271,7 @@ describe('EventAdmissionCoordinator', () => {
     expect(first?.kind).toBe('task-event')
     if (first?.kind !== 'task-event') throw new Error('Task event was not admitted')
     expect(formatTaskEvent(first.event, 603396, false, first.attachmentPaths)).toContain(
-      '<temporary-credential>',
+      'uploads/20260813/a.txt',
     )
   })
 

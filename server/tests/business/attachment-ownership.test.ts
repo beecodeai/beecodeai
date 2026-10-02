@@ -400,56 +400,6 @@ describe('attachment ownership', () => {
     expect((await fetch(base + path)).status).toBe(403)
   })
 
-  it('gates temporary credential deletion by the task repo and keeps non-temporary rejection', async () => {
-    const repoId = await ensureRepo(tokenA)
-    const task = (await rpc('task/create', { repoId, title: 'Temp' }, tokenA)).body as {
-      id: number
-    }
-    const tempForm = formFor('secret.env', [1, 2, 3], task.id)
-    tempForm.set('isTemporaryCredential', 'true')
-    const temporary = (await (await upload(tempForm, humanHeaders(tokenA))).json()) as {
-      id: string
-      attachmentRef: string
-    }
-
-    // 非成员 403；成员可删；二次幂等
-    expect(
-      (await rpc('attachment/deleteTemporaryContent', { id: temporary.id }, tokenB)).response
-        .status,
-    ).toBe(403)
-    expect(
-      (await rpc('attachment/deleteTemporaryContent', { id: temporary.id }, tokenA)).body,
-    ).toEqual({ deleted: true })
-    expect(
-      (await rpc('attachment/deleteTemporaryContent', { id: temporary.id }, tokenA)).body,
-    ).toEqual({ deleted: true })
-
-    // 已删内容的临时凭证：非成员读得到 409（409 先于归属 403，锁既有 B1 语义）
-    const computerB = await insertComputer(userB, 0x71)
-    const deletedRead = await getBin(rawRef(temporary.attachmentRef), {
-      authorization: `Computer ${computerB.token}`,
-    })
-    expect(deletedRead.status).toBe(409)
-    expect(((await deletedRead.json()) as Record<string, unknown>).code).toBe(
-      'AttachmentContentDeleted',
-    )
-
-    // 非临时凭证：成员 400、非成员 403；不存在 404
-    const durable = (await (
-      await upload(formFor('durable.bin', [4], task.id), humanHeaders(tokenA))
-    ).json()) as { id: string }
-    expect(
-      (await rpc('attachment/deleteTemporaryContent', { id: durable.id }, tokenA)).response.status,
-    ).toBe(400)
-    expect(
-      (await rpc('attachment/deleteTemporaryContent', { id: durable.id }, tokenB)).response.status,
-    ).toBe(403)
-    expect(
-      (await rpc('attachment/deleteTemporaryContent', { id: randomUUID() }, tokenA)).response
-        .status,
-    ).toBe(404)
-  })
-
   it('fails closed for an attachment whose task row is missing', async () => {
     const id = randomUUID()
     const createdAt = Date.UTC(2026, 0, 1)
@@ -567,24 +517,6 @@ describe('attachment ownership', () => {
     expect(
       (await upload(formFor('missing.png', [1], 2147483647), humanHeaders(tokenA))).status,
     ).toBe(404)
-  })
-
-  it('applies the repo gate before the temporary-credential open check', async () => {
-    const repoId = await ensureRepo(tokenA, 'Order repo')
-    const task = (await rpc('task/create', { repoId, title: 'Order' }, tokenA)).body as {
-      id: number
-    }
-    expect((await rpc('task/close', { id: task.id }, tokenA)).response.status).toBe(200)
-
-    const deniedForm = formFor('secret.env', [1], task.id)
-    deniedForm.set('isTemporaryCredential', 'true')
-    const denied = await upload(deniedForm, humanHeaders(tokenB))
-    expect(denied.status).toBe(403)
-    expect(((await denied.json()) as Record<string, unknown>).code).toBe('PermissionDenied')
-
-    const memberForm = formFor('secret-member.env', [1], task.id)
-    memberForm.set('isTemporaryCredential', 'true')
-    expect((await upload(memberForm, humanHeaders(tokenA))).status).toBe(409)
   })
 
   it('fails closed for a task upload after the repo is soft-deleted', async () => {

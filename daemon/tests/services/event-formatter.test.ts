@@ -562,44 +562,6 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).not.toContain('private.txt → /')
     })
 
-    it('根据 Server 元数据而不是链接文字告知 Agent 临时凭证语义', () => {
-      const ref = 'mention://attachment/20260617/account.env'
-      const event = makeEvent({
-        type: 'comment',
-        authorId: null,
-        authorType: 'human',
-        content: `请使用 [account.env](${ref}) 排查`,
-      })
-      const out = formatTaskEvent(event, 529838, false, {
-        [ref]: {
-          path: '/tasks/1013/uploads/20260617/account.env',
-          isTemporaryCredential: true,
-        },
-      })
-
-      expect(out).toContain('<temporary-credential>')
-      expect(out).toContain(
-        '<file name="account.env" path="/tasks/1013/uploads/20260617/account.env"/>',
-      )
-      expect(out).toContain('临时凭证仅在本任务内使用，任务关闭后自动删除。')
-      expect(out).toContain('禁止将内容写入代码、日志，或提交到代码库。')
-    })
-
-    it('不允许链接文字伪造临时凭证语义', () => {
-      const ref = 'mention://attachment/20260617/ordinary.txt'
-      const event = makeEvent({
-        type: 'comment',
-        authorId: null,
-        authorType: 'human',
-        content: `[🎫 ordinary.txt](${ref})`,
-      })
-      const out = formatTaskEvent(event, 529838, false, {
-        [ref]: { path: '/tasks/1013/uploads/20260617/ordinary.txt' },
-      })
-
-      expect(out).not.toContain('<temporary-credential>')
-    })
-
     it('多个 mention://attachment/ 链接 → 原文各自完整，映射各自给出', () => {
       const event = makeEvent({
         type: 'comment',

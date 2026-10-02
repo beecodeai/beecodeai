@@ -42,6 +42,7 @@ import {
   upsertTaskUserState,
   userStateFields,
 } from './task-collaboration.js'
+import { resolveTaskCredentialIds } from './task-credentials.js'
 import { lockTaskRows, recordTaskEvent, type TaskTransaction, taskEventRow } from './task-events.js'
 
 type ServerDb = Parameters<RpcHandler>[0]['deps']['db']['orm']
@@ -194,6 +195,8 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         ? firstMentionUserId
         : null
     const createdByUserId = author.type === 'human' ? author.id : actorUserId
+    // 新任务不可能已有 task 凭证；跨任务引用在写入源头拒绝（tokenId=null）。
+    const credentialIds = await resolveTaskCredentialIds(tx, null, mentions.credentialIds)
     const [created] = await tx
       .insert(tasks)
       .values({
@@ -211,7 +214,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         dtstart,
         recurringAgentIds: isRecurring ? [...new Set(input.recurringAgentIds ?? [])] : [],
         nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart }),
-        credentialIds: mentions.credentialIds,
+        credentialIds,
         referencedRepoIds: mentions.repoIds,
       })
       .returning()

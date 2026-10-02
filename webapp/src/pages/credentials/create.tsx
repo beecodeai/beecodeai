@@ -72,7 +72,7 @@ export function CredentialForm() {
   const [description, setDescription] = useState('')
   const [instructions, setInstructions] = useState('')
   const [envText, setEnvText] = useState('')
-  const [scope, setScope] = useState<'personal' | 'repo'>(
+  const [scope, setScope] = useState<'personal' | 'repo' | 'task'>(
     routeRepoId === undefined ? 'personal' : 'repo',
   )
   const [repoId, setRepoId] = useState<number | null>(routeRepoId ?? null)
@@ -95,6 +95,7 @@ export function CredentialForm() {
     loadFromMetadata,
     loadRevealed,
     toSubmit,
+    toSubmitOps,
     validate: validateFiles,
   } = useCredentialFiles()
 
@@ -205,8 +206,8 @@ export function CredentialForm() {
 
   const editable = !isDetail || detail?.canManage === true
   const frozen = detail?.frozen === true
-  const fileexampleed =
-    isDetail && (detail?.files.length ?? 0) > 0 && !secretsRevealed && editable && !frozen
+  // 去掉 editable：可读不可管理的读者（如任务凭证）也要能点「查看密钥」reveal 文件正文。
+  const fileexampleed = isDetail && (detail?.files.length ?? 0) > 0 && !secretsRevealed && !frozen
 
   const filesKey = JSON.stringify(toSubmit())
   const metadataDirty =
@@ -260,7 +261,11 @@ export function CredentialForm() {
           payload.accessRepoIds = accessRepoIds
         // 秘密字段：未查看且未修改 → 省略；清空 → null；改过 → 新值
         if (envWritable && envDirty) payload.envText = envText === '' ? null : envText
-        if (filesWritable && filesDirty) payload.files = toSubmit()
+        if (filesWritable && filesDirty) {
+          const ops = toSubmitOps()
+          payload.upsertFiles = ops.upsertFiles
+          payload.removeFiles = ops.removeFiles
+        }
         applySaved(await client.credential.save(payload))
         toast.success('已保存')
         return
@@ -299,7 +304,12 @@ export function CredentialForm() {
     try {
       await client.credential.delete({ id })
       toast.success('凭证已删除')
-      backToList()
+      // 任务凭证不在凭证列表；删除后回到所属任务。
+      if (detail?.scope === 'task' && detail.taskId) {
+        navigate('/home/tasks/' + String(detail.taskId), { replace: true })
+      } else {
+        backToList()
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : '删除失败')
       setDeleting(false)
@@ -358,7 +368,11 @@ export function CredentialForm() {
             <FormField label="归属">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[15px] text-foreground">
-                  {repoId === null ? '个人 · 我' : '代码库 · ' + repoName(repoId)}
+                  {detail.scope === 'task'
+                    ? '任务 · ' + (detail.taskTitle ?? '')
+                    : repoId === null
+                      ? '个人 · 我'
+                      : '代码库 · ' + repoName(repoId)}
                 </span>
                 {editable &&
                   !frozen &&
@@ -508,11 +522,11 @@ export function CredentialForm() {
                   >
                     查看密钥
                   </button>
-                  后可编辑
+                  {editable ? '后可编辑' : ''}
                 </p>
               </div>
             ) : (
-              <CredentialFilesEditor files={files} onChange={setFiles} />
+              <CredentialFilesEditor files={files} onChange={setFiles} readOnly={!editable} />
             )}
           </FormField>
         </div>
@@ -543,33 +557,55 @@ export function CredentialForm() {
           </div>
         )}
         {isDetail ? (
-          detail?.canManage ? (
-            <div className="grid grid-cols-2 gap-2">
-              <Button
-                variant="outline"
-                size="lg"
-                className="w-full border-destructive/30 text-destructive"
-                onClick={() => setDeleteOpen(true)}
-                disabled={saving || deleting}
-              >
-                {deleting ? (
-                  <Loader2 size={16} className="animate-spin mr-1.5" />
-                ) : (
-                  <Trash2 size={16} className="mr-1.5" />
-                )}
-                删除
-              </Button>
-              <Button
-                variant="primary"
-                size="lg"
-                className="w-full"
-                onClick={handleSave}
-                disabled={!canSave}
-              >
-                {saving && <Loader2 size={16} className="animate-spin mr-1.5" />}
-                保存
-              </Button>
-            </div>
+          detail?.canDelete ? (
+            detail.canManage ? (
+              <div className="grid grid-cols-2 gap-2">
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className="w-full border-destructive/30 text-destructive"
+                  onClick={() => setDeleteOpen(true)}
+                  disabled={saving || deleting}
+                >
+                  {deleting ? (
+                    <Loader2 size={16} className="animate-spin mr-1.5" />
+                  ) : (
+                    <Trash2 size={16} className="mr-1.5" />
+                  )}
+                  删除
+                </Button>
+                <Button
+                  variant="primary"
+                  size="lg"
+                  className="w-full"
+                  onClick={handleSave}
+                  disabled={!canSave}
+                >
+                  {saving && <Loader2 size={16} className="animate-spin mr-1.5" />}
+                  保存
+                </Button>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                <p className="text-center text-xs text-muted-foreground">
+                  任务凭证只读，可删除后重新上传
+                </p>
+                <Button
+                  variant="outline"
+                  size="lg"
+                  className="w-full border-destructive/30 text-destructive"
+                  onClick={() => setDeleteOpen(true)}
+                  disabled={saving || deleting}
+                >
+                  {deleting ? (
+                    <Loader2 size={16} className="animate-spin mr-1.5" />
+                  ) : (
+                    <Trash2 size={16} className="mr-1.5" />
+                  )}
+                  删除
+                </Button>
+              </div>
+            )
           ) : (
             <p className="py-3 text-center text-xs text-muted-foreground">你没有管理该凭证的权限</p>
           )

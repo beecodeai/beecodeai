@@ -1,7 +1,6 @@
 import { eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
-import { deleteTemporaryCredentialContents } from './attachment-routes.js'
 import {
   IdSchema,
   markdownLinkText,
@@ -11,6 +10,7 @@ import {
 } from './business-shared.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { repos, tasks } from './db/schema.js'
+import { extractMentions } from './markdown-mentions.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringOccurrence } from './recurring-task.js'
 import { canUseRepo, repoMemberUserIds, resolveRepoReadActor } from './repo-visibility.js'
@@ -24,6 +24,11 @@ import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
 import { assertAllowedTaskAgentIds, taskUserSnapshot } from './task-collaboration.js'
+import {
+  deleteTaskCredentials,
+  mergeCredentialIds,
+  resolveTaskCredentialIds,
+} from './task-credentials.js'
 import {
   type Author,
   type LockedTask,
@@ -219,6 +224,11 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
     ctx.deps.db.orm,
     async (tx, changes) => {
       const current = await requiredTask(tx, input.id)
+      const mentions = input.description === undefined ? null : extractMentions(input.description)
+      const resolvedCredentialIds =
+        mentions === null
+          ? undefined
+          : await resolveTaskCredentialIds(tx, input.id, mentions.credentialIds)
       const recurringChanged =
         input.isRecurring !== undefined ||
         input.recurrenceRule !== undefined ||
@@ -263,6 +273,9 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         .set({
           ...(input.title === undefined ? {} : { title: input.title }),
           ...(input.description === undefined ? {} : { description: input.description }),
+          ...(resolvedCredentialIds === undefined
+            ? {}
+            : { credentialIds: mergeCredentialIds(current.credentialIds, resolvedCredentialIds) }),
           ...(recurring ?? {}),
           updatedAt: Date.now(),
         })
@@ -318,7 +331,6 @@ const taskLifecycle =
     )
     const author = await Promise.resolve(resolveRequestAuthor(ctx))
     const actor = await requireResourceActor(ctx)
-    let temporaryCredentialDeletionFailed = false
     const task = await ctx.deps.committedChanges.transaction(
       ctx.deps.db.orm,
       async (tx, changes) => {
@@ -364,16 +376,7 @@ const taskLifecycle =
         }
         const at = Date.now()
         if (kind === 'close') {
-          const deleted = await deleteTemporaryCredentialContents(
-            tx,
-            ctx.deps.attachmentDir,
-            input.id,
-            at,
-          )
-          if (!deleted) {
-            temporaryCredentialDeletionFailed = true
-            return requiredTask(tx, input.id)
-          }
+          await deleteTaskCredentials(tx, input.id, at)
           await closeTaskAndChainRecurring(
             tx,
             changes,
@@ -392,8 +395,6 @@ const taskLifecycle =
         return requiredTask(tx, input.id)
       },
     )
-    if (temporaryCredentialDeletionFailed)
-      throw new RpcError('InternalError', 'Temporary credential content deletion failed')
     ctx.deps.coordinator.enqueueTask(input.id)
     return taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task)
   }

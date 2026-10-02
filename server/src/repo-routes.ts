@@ -1,7 +1,6 @@
 import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertUsableRepoAgent } from './active-agents.js'
-import { deleteTemporaryCredentialContents } from './attachment-routes.js'
 import { type AuditFields, type AuditScalar, recordAudit, requireAuditActor } from './audit.js'
 import {
   activeAgentIdSet,
@@ -50,6 +49,7 @@ import {
 import { resolveRequestAuthor } from './request-author-context.js'
 import { assertHumanOrPrivileged, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { deleteTaskCredentials } from './task-credentials.js'
 import { lockTaskRows } from './task-events.js'
 import { revokeUserFromOpenTasks } from './user-revocation.js'
 
@@ -826,7 +826,6 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
   const at = Date.now()
   let result: {
     taskIds: number[]
-    temporaryCredentialDeletionFailed: boolean
     affectedInTx: number[]
   }
   try {
@@ -842,15 +841,7 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
         .where(and(eq(tasks.repoId, p.id), eq(tasks.status, 'open')))
       for (const task of openTasks) {
         await lockTaskRows(tx, [task.id])
-      }
-      for (const task of openTasks) {
-        const deleted = await deleteTemporaryCredentialContents(
-          tx,
-          ctx.deps.attachmentDir,
-          task.id,
-          at,
-        )
-        if (!deleted) return { taskIds: [], temporaryCredentialDeletionFailed: true, affectedInTx }
+        await deleteTaskCredentials(tx, task.id, at)
       }
       for (const task of openTasks) {
         await closeTaskAndChainRecurring(tx, changes, task.id, at, author, true)
@@ -875,15 +866,12 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
       await tx.delete(credentialRepos).where(eq(credentialRepos.repoId, p.id))
       return {
         taskIds: openTasks.map((task) => task.id),
-        temporaryCredentialDeletionFailed: false,
         affectedInTx,
       }
     })
   } catch (error) {
     throw mapPostgresError(error)
   }
-  if (result.temporaryCredentialDeletionFailed)
-    throw new RpcError('InternalError', 'Temporary credential content deletion failed')
   // 软删=失权：通知 WS 关闭受影响用户的连接（复用 AUTH-02 AccessChanges）
   let affectedPost: number[] = []
   try {

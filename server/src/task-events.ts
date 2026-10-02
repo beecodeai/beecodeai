@@ -9,6 +9,7 @@ import { isRepoOwnerCandidate } from './repo-visibility.js'
 import { enqueueSearchRefresh, isEventWithinSearchLimit } from './search/search-outbox.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
+import { mergeCredentialIds, resolveTaskCredentialIds } from './task-credentials.js'
 
 export type Author =
   | { type: 'human'; id: number | null; taskId: null }
@@ -294,7 +295,12 @@ export async function recordTaskEvent(
 
   if ((input.type === 'comment' || input.type === 'workflow_action') && input.content) {
     const mentions = extractMentions(input.content)
-    updates.credentialIds = [...new Set([...task.credentialIds, ...mentions.credentialIds])]
+    const resolvedCredentialIds = await resolveTaskCredentialIds(
+      tx,
+      input.taskId,
+      mentions.credentialIds,
+    )
+    updates.credentialIds = mergeCredentialIds(task.credentialIds, resolvedCredentialIds)
     updates.referencedRepoIds = [...new Set([...task.referencedRepoIds, ...mentions.repoIds])]
   }
 

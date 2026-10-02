@@ -61,7 +61,6 @@ export async function handleAttachmentStreamUpload(
   mkdirSync(deps.attachmentDir, { recursive: true })
   const tempPath = join(deps.attachmentDir, `${createAttachmentId()}.uploading`)
   let taskId: number | undefined
-  let isTemporaryCredential = false
   let fileFilename = ''
   let fileSeen = false
   let invalid = false
@@ -110,7 +109,7 @@ export async function handleAttachmentStreamUpload(
         limits: {
           files: 1,
           fileSize: maxBytes + 1,
-          fields: 2,
+          fields: 1,
           fieldSize: 64 * 1024,
         },
       })
@@ -127,9 +126,6 @@ export async function handleAttachmentStreamUpload(
         const parsed = Number(value)
         if (!Number.isSafeInteger(parsed) || parsed <= 0) invalid = true
         else taskId = parsed
-      } else if (name === 'isTemporaryCredential') {
-        if (value !== 'true') invalid = true
-        else isTemporaryCredential = true
       } else invalid = true
     })
     parser.on('file', (name, file, info) => {
@@ -188,7 +184,6 @@ export async function handleAttachmentStreamUpload(
         const metadata = parse(AttachmentUploadMetadataSchema, {
           taskId,
           filename: fileFilename,
-          isTemporaryCredential,
         })
         const attachment = await commitAttachment(deps, {
           ...metadata,

@@ -4,7 +4,6 @@ export interface BinaryResult {
   sizeBytes: number
   filename: string
   mediaType: string
-  isTemporaryCredential?: boolean
 }
 export function isBinaryResult(value: unknown): value is BinaryResult {
   return Boolean(

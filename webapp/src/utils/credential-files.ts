@@ -10,8 +10,6 @@
 export const MAX_CREDENTIAL_FILES = 32
 export const MAX_CREDENTIAL_FILE_BYTES = 100 * 1024 // 100 KiB
 
-const FILE_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
-
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true })
 const utf8Encoder = new TextEncoder()
 
@@ -63,14 +61,6 @@ export function estimateContentBytes(contentEncoding: 'utf8' | 'base64', content
   return Math.floor((cleaned.length * 3) / 4)
 }
 
-/** 文件名校验：合法返回 null，否则返回错误说明 */
-export function validateCredentialFilename(name: string): string | null {
-  if (!FILE_NAME_RE.test(name)) {
-    return '文件名仅支持 1-128 个字符，首字符为字母或数字，仅允许字母、数字、点、下划线和连字符'
-  }
-  return null
-}
-
 /** 编辑器文件项（camelCase 内部结构） */
 export interface EditorFileItem {
   name: string
@@ -95,15 +85,13 @@ export function buildFilesPayload(files: EditorFileItem[]): Array<{
   }))
 }
 
-/** 文件快照提交前校验：数量上限、文件名安全、重复名、单文件大小。通过返回 null，否则返回错误说明。 */
+/** 文件快照提交前校验：数量上限、重复名（按原样，规范化由 Server 负责）、单文件大小。 */
 export function validateFilesForSubmit(files: EditorFileItem[]): string | null {
   if (files.length > MAX_CREDENTIAL_FILES) {
     return `文件数量超过 ${MAX_CREDENTIAL_FILES} 个上限`
   }
   const names = new Set<string>()
   for (const f of files) {
-    const nameErr = validateCredentialFilename(f.name)
-    if (nameErr) return `${f.name || '未命名文件'}: ${nameErr}`
     if (names.has(f.name)) return `文件名 ${f.name} 重复`
     names.add(f.name)
     if (estimateContentBytes(f.contentEncoding, f.content) > MAX_CREDENTIAL_FILE_BYTES) {

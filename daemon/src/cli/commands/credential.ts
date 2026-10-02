@@ -12,14 +12,14 @@
  *
  * 安全边界：
  * - 文件内容只从本地文件读取（--file），不经过 argv；CLI 不向终端输出文件内容
- * - update 文件操作为增量语义：内部 reveal 完整快照 → 按 name 合并 → 提交完整快照
+ * - update 文件操作为增量语义：--file 走 upsertFiles（按规范化名 upsert）、--delete-file 按文件 id 走 removeFiles
  * - list/create/update/get 只展示元数据；envText 只在显式 `credential reveal` 输出
  * - reveal 是唯一明文入口；仍不向终端打印文件正文
  */
 import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
 import type { CliFileInput } from '../credential-files'
-import { loadCredentialFile, mergeFileSnapshot } from '../credential-files'
+import { loadCredentialFile } from '../credential-files'
 import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, parsePositiveId } from '../runtime-services'
@@ -135,7 +135,7 @@ export function registerCredentialCommands(program: Command, services: CliComman
           const files = Array.isArray(obj.files) ? (obj.files as Record<string, unknown>[]) : []
           return {
             ...pickFields(obj, ['id', 'envText', 'updatedAt']),
-            files: pickList(files, ['name', 'contentEncoding']),
+            files: pickList(files, ['id', 'name', 'contentEncoding']),
           }
         })
       }),
@@ -191,8 +191,13 @@ export function registerCredentialCommands(program: Command, services: CliComman
     .option('--env-file <path>', '从文件读取环境变量文本（空文件报错，请用 --clear-env）')
     .option('--env-text <text>', '[兼容] 环境变量文本（空串报错，请用 --clear-env）')
     .option('--clear-env', '显式清空环境变量（唯一清空入口）')
-    .option('--file <path>', '新增/替换文件（可重复，从文件读取）', collect, [])
-    .option('--delete-file <name>', '删除文件（可重复）', collect, [])
+    .option('--file <path>', '新增或替换文件（可重复，按规范化文件名 upsert）', collect, [])
+    .option(
+      '--delete-file <id>',
+      '按文件 id 删除（可重复，id 可用 credential get 查看）',
+      collect,
+      [],
+    )
     .action(
       withErrorHandling(
         async (opts: {
@@ -224,25 +229,16 @@ export function registerCredentialCommands(program: Command, services: CliComman
             params.envText = opts.envText
           }
 
-          // 文件增量：内部 reveal 完整快照 → 合并 → 提交（合并内容不打印）
-          if (
-            (opts.file && opts.file.length > 0) ||
-            (opts.deleteFile && opts.deleteFile.length > 0)
-          ) {
-            const revealed = (await serverApiCall('credential/reveal', { id: opts.id })) as {
-              files?: Array<{
-                name: string
-                content: string
-                contentEncoding: 'utf8' | 'base64'
-              }>
-            }
-            const existingFiles = (revealed.files ?? []).map((f) => ({
+          // 文件增量：--file → upsertFiles（按规范化名 upsert）；--delete-file <id> → removeFiles。
+          if (opts.file && opts.file.length > 0) {
+            params.upsertFiles = loadFiles(opts.file).map((f) => ({
               name: f.name,
               content: f.content,
               contentEncoding: f.contentEncoding,
             }))
-            const adds = loadFiles(opts.file ?? [])
-            params.files = mergeFileSnapshot(existingFiles, adds, opts.deleteFile ?? [])
+          }
+          if (opts.deleteFile && opts.deleteFile.length > 0) {
+            params.removeFiles = opts.deleteFile.map((value) => ({ id: parsePositiveId(value) }))
           }
 
           if (Object.keys(params).filter((k) => k !== 'id').length === 0) {
