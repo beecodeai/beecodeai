@@ -173,6 +173,7 @@ Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境
 - Docker 资源名固定：compose 顶层 `name: beecodeai-<代号>`（不再用 `-p`）；附件卷 `beecodeai-<代号>-server-attachments`（`--attachment-volume` 可覆盖）、PostgreSQL 卷 `beecodeai-<代号>_postgres-data`、Meilisearch 卷 `beecodeai-<代号>_meilisearch-data`（bundled）、默认网络 `beecodeai-<代号>_default`、容器 `beecodeai-server-<代号>` 等。附件卷不自动删除，`uninstall` 只列不删。
 - 一个数据目录只放一个部署；脚本按当前命名读取部署文件，不猜测其它命名。
 - 安全边界：`/dl` 与根路径 `/install.sh`、`/install.ps1` 是公开只读静态文件，不做鉴权、签名链接、CDN 或防下载；`deploy.env`/`external.env` 含数据库与 Meilisearch 密钥，权限 0600，不得外传。
+- 来源 IP：默认 `BEECODEAI_SERVER_CLIENT_IP_MODE=direct`（只取 TCP 对端，`x-forwarded-for` 客户端可伪造、默认忽略）。若 Server 置于反向代理之后，设 `internal-proxy`（随外部环境变量文件传入，非保护键），并要求代理**覆盖**而非追加 `X-Forwarded-For`，否则最左值可被客户端伪造；直连部署保持 `direct`。
 
 **凭据静态加密与主密钥（SEC-01）**
 

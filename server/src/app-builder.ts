@@ -5,6 +5,7 @@ import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { readAttachmentBinary } from './attachment-binary.js'
 import { type BinaryResult, isBinaryResult } from './binary-result.js'
+import { CLIENT_IP_HEADER } from './client-ip.js'
 import { listDaemonBuildIds, readDaemonArtifactMetadata } from './daemon-artifacts.js'
 import {
   buildPosixInstallBootstrap,
@@ -136,13 +137,24 @@ export function buildApp({
       else {
         computerPrincipal = await authenticateComputerToken(deps, ctx.req.header('authorization'))
         actor =
-          (await resolveRepoReadActor(makeHandlerCtx(deps, requestId, { computerPrincipal }))) ??
-          undefined
+          (await resolveRepoReadActor(
+            makeHandlerCtx(
+              deps,
+              requestId,
+              { computerPrincipal },
+              ctx.req.header(CLIENT_IP_HEADER),
+            ),
+          )) ?? undefined
       }
       if (!actor)
         throw new RpcError('AuthenticationRequired', 'Authentication is required', undefined, 401)
       const result = await readAttachmentBinary(
-        makeHandlerCtx(deps, requestId, computerPrincipal ? { computerPrincipal } : undefined),
+        makeHandlerCtx(
+          deps,
+          requestId,
+          computerPrincipal ? { computerPrincipal } : undefined,
+          ctx.req.header(CLIENT_IP_HEADER),
+        ),
         value,
         actor,
       )
@@ -188,7 +200,12 @@ export function buildApp({
       } else
         computerPrincipal = await authenticateComputerToken(deps, ctx.req.header('authorization'))
       const result = await readWorkfileBinary(
-        makeHandlerCtx(deps, requestId, computerPrincipal ? { computerPrincipal } : undefined),
+        makeHandlerCtx(
+          deps,
+          requestId,
+          computerPrincipal ? { computerPrincipal } : undefined,
+          ctx.req.header(CLIENT_IP_HEADER),
+        ),
         value,
         ctx.req.raw.signal,
       )
@@ -304,7 +321,7 @@ export function buildApp({
     logHttpIn(requestId, ctx.req.method, ctx.req.path, reqBytes)
     try {
       let result = await router.dispatch(
-        makeHandlerCtx(deps, requestId, requestAuth),
+        makeHandlerCtx(deps, requestId, requestAuth, ctx.req.header(CLIENT_IP_HEADER)),
         method,
         params,
       )
