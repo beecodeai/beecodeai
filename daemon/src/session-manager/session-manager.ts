@@ -125,7 +125,8 @@ export class SessionManager {
     | { status: 'accepted'; lastStatus: 'preparing' }
     | { status: 'already_exists'; lastStatus: 'idle' | 'turn_running' | 'turn_error' }
   > {
-    if (!this.accepting) throw new RpcError('SessionUnavailable', 'Daemon Sessions are draining')
+    if (!this.accepting)
+      throw new RpcError('SessionUnavailable', '会话服务正在关闭，暂时无法创建会话')
     const existing = this.entries.get(request.sessionId)
     if (existing) {
       this.assertSameRelationship(existing, request)
@@ -135,7 +136,7 @@ export class SessionManager {
           status: 'already_exists',
           lastStatus: existing.runtime.status(),
         }
-      throw new RpcError('SessionUnavailable', `Session ${request.sessionId} cannot be ensured`)
+      throw new RpcError('SessionUnavailable', `会话 ${request.sessionId} 无法就绪`)
     }
 
     const abort = new AbortController()
@@ -189,7 +190,7 @@ export class SessionManager {
         operation,
         new Promise<never>((_, reject) => {
           timer = setTimeout(
-            () => reject(new RpcError('OutcomeUnknown', `${label} outcome is unknown`)),
+            () => reject(new RpcError('OutcomeUnknown', `${label}：执行结果未知`)),
             this.operationDeadlineMs,
           )
         }),
@@ -203,11 +204,11 @@ export class SessionManager {
     const operation = this.runInOperationLane(sessionId, async () => {
       const entry = this.entries.get(sessionId)
       if (entry?.state !== 'active' || !entry.runtime)
-        throw new RpcError('SessionUnavailable', `Session ${sessionId} is not active`)
+        throw new RpcError('SessionUnavailable', `会话 ${sessionId} 未在运行`)
       if (entry.runtime.status() !== 'turn_running')
-        throw new RpcError('SessionUnavailable', `Session ${sessionId} has no running turn`)
+        throw new RpcError('SessionUnavailable', `会话 ${sessionId} 没有正在执行的回合`)
       if (!entry.runtime.interrupt)
-        throw new RpcError('SessionUnavailable', `Session ${sessionId} cannot be interrupted`)
+        throw new RpcError('SessionUnavailable', `会话 ${sessionId} 无法中断`)
       await entry.runtime.interrupt()
       return { interrupted: true as const }
     })
@@ -228,7 +229,7 @@ export class SessionManager {
     const operation = this.runInOperationLane(sessionId, async () => {
       const entry = this.entries.get(sessionId)
       if (entry?.state !== 'active' || !entry.runtime)
-        throw new RpcError('SessionUnavailable', `Session ${sessionId} is not active`)
+        throw new RpcError('SessionUnavailable', `会话 ${sessionId} 未在运行`)
       const usage: RuntimeContextUsageResult = entry.runtime.getContextUsage
         ? await entry.runtime.getContextUsage()
         : {
@@ -247,7 +248,7 @@ export class SessionManager {
     const operation = this.runInOperationLane(sessionId, async () => {
       const entry = this.entries.get(sessionId)
       if (entry?.state !== 'active' || !entry.runtime)
-        throw new RpcError('SessionUnavailable', `Session ${sessionId} is not active`)
+        throw new RpcError('SessionUnavailable', `会话 ${sessionId} 未在运行`)
       if (entry.runtime.getRuntimeInfo) return entry.runtime.getRuntimeInfo()
       const runtime =
         entry.runtime.runtimeType ?? this.resolveCheckpoint(sessionId)?.runtimeType ?? 'unknown'
@@ -269,10 +270,10 @@ export class SessionManager {
     const operation = readiness.then(() =>
       this.runInOperationLane(sessionId, async () => {
         if (!this.resolveWorkdir)
-          throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
+          throw new RpcError('SessionNotFound', `会话 ${sessionId} 不存在或不可用`)
         const entry = this.entries.get(sessionId)
         if (entry && (entry.state !== 'active' || !entry.runtime))
-          throw new RpcError('SessionUnavailable', `Session ${sessionId} is not active`)
+          throw new RpcError('SessionUnavailable', `会话 ${sessionId} 未在运行`)
         const relationship = entry
           ? {
               sessionId: entry.sessionId,
@@ -289,7 +290,7 @@ export class SessionManager {
   gitStatus(sessionId: number): Promise<unknown> {
     const operation = this.runInOperationLane(sessionId, async () => {
       if (!this.resolveGitStatus)
-        throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
+        throw new RpcError('SessionNotFound', `会话 ${sessionId} 不存在或不可用`)
       const entry = this.entries.get(sessionId)
       const relationship = entry
         ? {
@@ -322,12 +323,12 @@ export class SessionManager {
         (entry) => entry.taskId === taskId && entry.state !== 'terminal',
       )
     )
-      throw new RpcError('SessionUnavailable', `Task ${taskId} still has an active Session`)
+      throw new RpcError('SessionUnavailable', `任务 ${taskId} 仍有正在运行的会话`)
     try {
       return await cleanupTaskStorage(taskId)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      throw new RpcError('TaskCleanupFailed', `Task ${taskId} workspace cleanup failed: ${message}`)
+      throw new RpcError('TaskCleanupFailed', `任务 ${taskId} 工作目录清理失败：${message}`)
     }
   }
 
@@ -340,7 +341,7 @@ export class SessionManager {
     const releaseMessageUser = this.acquireMessageUser(params.sessionId)
     try {
       if (!this.resolveMessageStorePath)
-        throw new RpcError('SessionNotFound', `Session ${params.sessionId} is not available`)
+        throw new RpcError('SessionNotFound', `会话 ${params.sessionId} 不存在或不可用`)
       const entry = this.entries.get(params.sessionId)
       const relationship = entry
         ? {
@@ -351,17 +352,14 @@ export class SessionManager {
         : undefined
       const path = await this.resolveMessageStorePath(params.sessionId, relationship)
       if (!existsSync(path))
-        throw new RpcError('MessageStoreNotFound', `Message Store not found: ${params.sessionId}`)
+        throw new RpcError('MessageStoreNotFound', `会话 ${params.sessionId} 的消息记录不存在`)
       let reader: SessionMessageReader
       try {
         reader = new SessionMessageReader(params.sessionId, path, this.messageStoreBusyTimeoutMs)
       } catch (error) {
         if (isSqliteLockError(error))
-          throw new RpcError(
-            'OutcomeUnknown',
-            `Message Store lock outcome is unknown: ${String(error)}`,
-          )
-        throw new RpcError('InternalError', `Failed to open Message Store: ${String(error)}`)
+          throw new RpcError('OutcomeUnknown', `消息存储被占用，操作结果未知：${String(error)}`)
+        throw new RpcError('InternalError', `打开消息存储失败：${String(error)}`)
       }
       try {
         const afterSeq = params.afterSeq
@@ -394,11 +392,8 @@ export class SessionManager {
       } catch (error) {
         if (error instanceof RpcError) throw error
         if (isSqliteLockError(error))
-          throw new RpcError(
-            'OutcomeUnknown',
-            `Message Store lock outcome is unknown: ${String(error)}`,
-          )
-        throw new RpcError('InternalError', `Failed to read Message Store: ${String(error)}`)
+          throw new RpcError('OutcomeUnknown', `消息存储被占用，操作结果未知：${String(error)}`)
+        throw new RpcError('InternalError', `读取消息存储失败：${String(error)}`)
       } finally {
         reader.close()
       }
@@ -414,7 +409,7 @@ export class SessionManager {
     const releaseMessageUser = this.acquireMessageUser(params.sessionId)
     if (!this.resolveMessageStorePath) {
       releaseMessageUser()
-      throw new RpcError('SessionNotFound', `Session ${params.sessionId} is not available`)
+      throw new RpcError('SessionNotFound', `会话 ${params.sessionId} 不存在或不可用`)
     }
     const entry = this.entries.get(params.sessionId)
     const relationship = entry
@@ -433,7 +428,7 @@ export class SessionManager {
     }
     if (!existsSync(path)) {
       releaseMessageUser()
-      throw new RpcError('MessageStoreNotFound', `Message Store not found: ${params.sessionId}`)
+      throw new RpcError('MessageStoreNotFound', `会话 ${params.sessionId} 的消息记录不存在`)
     }
 
     let reader: SessionMessageReader
@@ -442,11 +437,8 @@ export class SessionManager {
     } catch (error) {
       releaseMessageUser()
       if (isSqliteLockError(error))
-        throw new RpcError(
-          'OutcomeUnknown',
-          `Message Store lock outcome is unknown: ${String(error)}`,
-        )
-      throw new RpcError('InternalError', `Failed to open Message Store: ${String(error)}`)
+        throw new RpcError('OutcomeUnknown', `消息存储被占用，操作结果未知：${String(error)}`)
+      throw new RpcError('InternalError', `打开消息存储失败：${String(error)}`)
     }
 
     const buffer = this.resolveLiveBuffer?.(params.sessionId)
@@ -544,11 +536,8 @@ export class SessionManager {
     } catch (error) {
       close()
       if (isSqliteLockError(error))
-        throw new RpcError(
-          'OutcomeUnknown',
-          `Message Store lock outcome is unknown: ${String(error)}`,
-        )
-      throw new RpcError('InternalError', `Failed to read Message Store: ${String(error)}`)
+        throw new RpcError('OutcomeUnknown', `消息存储被占用，操作结果未知：${String(error)}`)
+      throw new RpcError('InternalError', `读取消息存储失败：${String(error)}`)
     }
 
     return {
@@ -580,7 +569,7 @@ export class SessionManager {
 
   relationship(sessionId: number): EnsureSessionRequest {
     const entry = this.entries.get(sessionId)
-    if (!entry) throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
+    if (!entry) throw new RpcError('SessionNotFound', `会话 ${sessionId} 不存在或不可用`)
     return {
       sessionId: entry.sessionId,
       taskId: entry.taskId,
@@ -591,7 +580,7 @@ export class SessionManager {
   eventsAvailable(sessionId: number): { status: 'accepted' } {
     const entry = this.entries.get(sessionId)
     if (!entry || (entry.state !== 'preparing' && entry.state !== 'active'))
-      throw new RpcError('SessionNotFound', `Session ${sessionId} is not available`)
+      throw new RpcError('SessionNotFound', `会话 ${sessionId} 不存在或不可用`)
     if (entry.state === 'active') {
       this.onEventsAvailable({
         sessionId: entry.sessionId,
@@ -821,9 +810,6 @@ export class SessionManager {
 
   private assertSameRelationship(entry: SessionEntry, request: EnsureSessionRequest): void {
     if (entry.taskId !== request.taskId || entry.agentId !== request.agentId)
-      throw new RpcError(
-        'SessionUnavailable',
-        `Session ${request.sessionId} relationship does not match`,
-      )
+      throw new RpcError('SessionUnavailable', `会话 ${request.sessionId} 的归属信息不匹配`)
   }
 }
