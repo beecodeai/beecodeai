@@ -1,4 +1,4 @@
-import { and, eq, exists, or } from 'drizzle-orm'
+import { and, eq, exists, isNull, or } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
 import { computers, repoMembers, repos, tasks, users } from './db/schema.js'
 import { type HandlerCtx, RpcError } from './rpc.js'
@@ -6,7 +6,7 @@ import { type HandlerCtx, RpcError } from './rpc.js'
 /**
  * 代码库读权限的唯一判定（S2a 最小版：只覆盖 task / repo 两类资源）。
  * actor = { userId, isSuperAdmin }：Human 取本人；Agent 取其 Computer owner（含超管）。
- * visible = owner ∪ member；超管 = 全部；不按 deletedAt 过滤。
+ * visible = owner ∪ member；超管 = 全部存活库；软删库视为不存在。
  */
 export type RepoReadActor = { userId: number; isSuperAdmin: boolean }
 
@@ -102,14 +102,14 @@ export async function requireRepoReadActor(ctx: HandlerCtx): Promise<RepoReadAct
 
 /**
  * 全量可见集白名单（fail-closed）：查询失败向上抛（不静默当空集）。
- * 不按 deletedAt 过滤——软删库仍对 owner/成员可见。
+ * 软删库视为不存在，不入可见集。
  */
 export async function visibleRepoIds(
   db: RepoPermissionDb,
   actor: RepoReadActor,
 ): Promise<Set<number>> {
   if (actor.isSuperAdmin) {
-    const rows = await db.select({ id: repos.id }).from(repos)
+    const rows = await db.select({ id: repos.id }).from(repos).where(isNull(repos.deletedAt))
     return new Set(rows.map((row) => Number(row.id)))
   }
   const cached = cacheRead(actor.userId)
@@ -118,13 +118,16 @@ export async function visibleRepoIds(
     .select({ id: repos.id })
     .from(repos)
     .where(
-      or(
-        eq(repos.ownerUserId, actor.userId),
-        exists(
-          db
-            .select({ id: repoMembers.id })
-            .from(repoMembers)
-            .where(and(eq(repoMembers.repoId, repos.id), eq(repoMembers.userId, actor.userId))),
+      and(
+        isNull(repos.deletedAt),
+        or(
+          eq(repos.ownerUserId, actor.userId),
+          exists(
+            db
+              .select({ id: repoMembers.id })
+              .from(repoMembers)
+              .where(and(eq(repoMembers.repoId, repos.id), eq(repoMembers.userId, actor.userId))),
+          ),
         ),
       ),
     )
@@ -153,13 +156,13 @@ export async function canUseRepo(
   repoId: number,
 ): Promise<boolean> {
   if (!actor) return false
-  if (actor.isSuperAdmin) return true
   const [row] = await db
     .select({ ownerUserId: repos.ownerUserId })
     .from(repos)
-    .where(eq(repos.id, repoId))
+    .where(and(eq(repos.id, repoId), isNull(repos.deletedAt)))
     .limit(1)
   if (!row) return false
+  if (actor.isSuperAdmin) return true
   if (row.ownerUserId !== null && Number(row.ownerUserId) === actor.userId) return true
   const [member] = await db
     .select({ id: repoMembers.id })
@@ -231,8 +234,12 @@ export async function manageableRepoIds(
     db
       .select({ repoId: repoMembers.repoId })
       .from(repoMembers)
-      .where(eq(repoMembers.userId, actor.userId)),
-    db.select({ id: repos.id }).from(repos).where(eq(repos.ownerUserId, actor.userId)),
+      .innerJoin(repos, eq(repos.id, repoMembers.repoId))
+      .where(and(eq(repoMembers.userId, actor.userId), isNull(repos.deletedAt))),
+    db
+      .select({ id: repos.id })
+      .from(repos)
+      .where(and(eq(repos.ownerUserId, actor.userId), isNull(repos.deletedAt))),
   ])
   return new Set([
     ...memberRows.map((row) => Number(row.repoId)),
@@ -244,15 +251,20 @@ export function repoPermissionDenied(): never {
   throw new RpcError('PermissionDenied', '你没有访问该代码库的权限，请联系负责人')
 }
 
-/** 先判行存在（含软删/systemTest）：不存在时交给原 handler 返回 404，不误判成 403。 */
+/** 库存在且未软删；软删库按不存在交给原 handler 返回 404（不泄漏存在性）。 */
 export async function repoExists(db: ServerOrm, repoId: number): Promise<boolean> {
-  const [row] = await db.select({ id: repos.id }).from(repos).where(eq(repos.id, repoId)).limit(1)
+  const [row] = await db
+    .select({ id: repos.id })
+    .from(repos)
+    .where(and(eq(repos.id, repoId), isNull(repos.deletedAt)))
+    .limit(1)
   return row !== undefined
 }
 
 export interface TaskReadTarget {
   id: number
   repoId: number
+  repoDeleted: boolean
 }
 
 export async function taskReadTarget(
@@ -260,10 +272,11 @@ export async function taskReadTarget(
   taskId: number,
 ): Promise<TaskReadTarget | undefined> {
   const [row] = await db
-    .select({ id: tasks.id, repoId: tasks.repoId })
+    .select({ id: tasks.id, repoId: tasks.repoId, repoDeletedAt: repos.deletedAt })
     .from(tasks)
+    .leftJoin(repos, eq(repos.id, tasks.repoId))
     .where(eq(tasks.id, taskId))
     .limit(1)
   if (!row) return undefined
-  return { id: Number(row.id), repoId: Number(row.repoId) }
+  return { id: Number(row.id), repoId: Number(row.repoId), repoDeleted: row.repoDeletedAt !== null }
 }

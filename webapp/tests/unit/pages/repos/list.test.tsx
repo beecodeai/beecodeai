@@ -55,7 +55,7 @@ function renderList() {
 describe('ReposList', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    useRepoStore.setState({ repos: [], historicalRepos: {}, loading: false, error: null })
+    useRepoStore.setState({ repos: [], loading: false, error: null })
     listReposMock.mockResolvedValue([
       repoConfig({}),
       repoConfig({

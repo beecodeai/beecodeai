@@ -1,3 +1,4 @@
+import { objectNotFound } from './business-shared.js'
 import type { SERVER_METHODS } from './methods.js'
 import {
   canReadRepo,
@@ -206,5 +207,6 @@ export async function assertRepoReadScope(
   if (taskId === undefined) return
   const target = await taskReadTarget(ctx.deps.db.orm, taskId)
   if (!target) return
+  if (target.repoDeleted) objectNotFound('task', taskId)
   if (!(await canReadRepo(ctx.deps.db.orm, actor, target.repoId))) repoPermissionDenied()
 }
