@@ -188,9 +188,9 @@ export function registerCredentialCommands(program: Command, services: CliComman
     .option('--name <name>', '名称')
     .option('--description <desc>', '描述')
     .option('--instructions <text>', '使用说明（AI 可见）')
-    .option('--env-file <path>', '从文件读取环境变量文本（空文件=清空）')
-    .option('--env-text <text>', '[兼容] 环境变量文本（空串=清空）')
-    .option('--clear-env', '显式清空环境变量')
+    .option('--env-file <path>', '从文件读取环境变量文本（空文件报错，请用 --clear-env）')
+    .option('--env-text <text>', '[兼容] 环境变量文本（空串报错，请用 --clear-env）')
+    .option('--clear-env', '显式清空环境变量（唯一清空入口）')
     .option('--file <path>', '新增/替换文件（可重复，从文件读取）', collect, [])
     .option('--delete-file <name>', '删除文件（可重复）', collect, [])
     .action(
@@ -210,12 +210,19 @@ export function registerCredentialCommands(program: Command, services: CliComman
           if (opts.name !== undefined) params.name = opts.name
           if (opts.description !== undefined) params.description = opts.description
           if (opts.instructions !== undefined) params.instructions = opts.instructions
-          // 清空用 null；空文件 / 空串也视为清空（CLI 是显式操作）
-          if (opts.clearEnv) params.envText = null
-          else if (opts.envFile !== undefined)
-            params.envText = readFileSync(opts.envFile, 'utf8') || null
-          else if (opts.envText !== undefined)
-            params.envText = opts.envText === '' ? null : opts.envText
+          // 只有 --clear-env 是显式清空；空串/空文件一律报错，避免脚本变量为空时静默清空
+          if (opts.clearEnv) {
+            if (opts.envText !== undefined || opts.envFile !== undefined)
+              throw new Error('--clear-env 不能与 --env-text/--env-file 同用')
+            params.envText = null
+          } else if (opts.envFile !== undefined) {
+            const value = readFileSync(opts.envFile, 'utf8')
+            if (value === '') throw new Error('环境变量内容为空；如需清空请使用 --clear-env')
+            params.envText = value
+          } else if (opts.envText !== undefined) {
+            if (opts.envText === '') throw new Error('环境变量内容为空；如需清空请使用 --clear-env')
+            params.envText = opts.envText
+          }
 
           // 文件增量：内部 reveal 完整快照 → 合并 → 提交（合并内容不打印）
           if (
