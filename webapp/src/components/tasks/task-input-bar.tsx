@@ -28,6 +28,7 @@ import {
   TaskMessageEditor,
   type TaskMessageEditorRef,
 } from '@/components/tasks/task-message-editor.js'
+import { isRepoVisibleHuman } from '@/components/tasks/task-owner-sheet.js'
 import { WorkflowSheet } from '@/components/tasks/workflow-sheet.js'
 import { Button } from '@/components/ui'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
@@ -177,7 +178,10 @@ export function TaskInputBar({
           (repoAgentIds.has(agent.id) || ownedEligibleIds.has(agent.id))),
     )
   }, [agents, eligibleAgents, task, repo, computers, currentUserId])
-  const humanCandidates = useMemo(() => users.filter((user) => user.status === 'active'), [users])
+  const humanCandidates = useMemo(
+    () => users.filter((user) => isRepoVisibleHuman(user, repo)),
+    [users, repo],
+  )
   const mentionedAgentIds = useMemo(() => extractMentionedAgentIds(input), [input])
 
   // Refs for latest values (used in callbacks that depend on both text and attachments)

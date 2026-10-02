@@ -139,6 +139,25 @@ function mentionAgent(id: number, label: string): string {
   return `[@${label}](mention://agent/${id})`
 }
 
+/** 直接插一个 Human（不经 RPC），用于非成员 / 超管 / 停用目标。 */
+async function insertUser(
+  label: string,
+  options: { status?: 'active' | 'disabled'; isSuperAdmin?: boolean } = {},
+): Promise<number> {
+  const [row] = await target.query<{ id: number }>(
+    'INSERT INTO "users" ("email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5,1,1) RETURNING "id"',
+    [
+      label + '-' + Math.random().toString(36).slice(2) + '@test',
+      label,
+      options.status ?? 'active',
+      'test-only',
+      options.isSuperAdmin ?? false,
+    ],
+  )
+  if (!row) throw new Error('insertUser failed: ' + label)
+  return Number(row.id)
+}
+
 describe('task collaboration (S1)', () => {
   it('records creator, description mention owner, and clears the mention badge on read', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-basic')
@@ -430,6 +449,7 @@ describe('task collaboration (S1)', () => {
 
   it('returns per-user defaults for an Agent principal and lets an Agent set the owner', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-agent')
+    await shareRepoWithB(repoId)
     const task = await createTaskAs(userA.token, repoId, 'Agent call')
     await rpcAs(userA.token, 'comment/create', {
       taskId: task.id,
@@ -536,5 +556,198 @@ describe('task collaboration (S1)', () => {
     expect(used.response.status).toBe(200)
     const view = await rpcAs(userB.token, 'task/get', { id: task.id })
     expect(view.body.agentIds).toContain(1)
+  })
+})
+
+describe('AUTH-04 owner repo visibility', () => {
+  it('task/create 首个 mention 非成员时不写负责人', async () => {
+    const repoId = await createRepoAs(userA.token, 'auth04-create-reject')
+    const c = await insertUser('auth04-c')
+    const task = await createTaskAs(userA.token, repoId, 'T', mentionUser(c, 'C'))
+    expect(task.ownerUserId).toBeNull()
+    const [row] = await target.query<{ ownerUserId: number | null }>(
+      'SELECT "ownerUserId" FROM "tasks" WHERE "id"=$1',
+      [task.id],
+    )
+    expect(row?.ownerUserId).toBeNull()
+  })
+
+  it('task/create 首个非成员、第二个成员也不向后补位', async () => {
+    const repoId = await createRepoAs(userA.token, 'auth04-create-nofallback')
+    await shareRepoWithB(repoId)
+    const c = await insertUser('auth04-c2')
+    const task = await createTaskAs(
+      userA.token,
+      repoId,
+      'T',
+      mentionUser(c, 'C') + ' ' + mentionUser(userB.id, 'B'),
+    )
+    expect(task.ownerUserId).toBeNull()
+  })
+
+  it('task/create 首个 mention 是成员时写负责人', async () => {
+    const repoId = await createRepoAs(userA.token, 'auth04-create-allow')
+    await shareRepoWithB(repoId)
+    const task = await createTaskAs(userA.token, repoId, 'T', mentionUser(userB.id, 'B'))
+    expect(Number(task.ownerUserId)).toBe(userB.id)
+  })
+
+  it('task/create 首个 mention 是超管时写负责人', async () => {
+    const repoId = await createRepoAs(userA.token, 'auth04-create-super')
+    const s = await insertUser('auth04-cs', { isSuperAdmin: true })
+    const task = await createTaskAs(userA.token, repoId, 'T', mentionUser(s, 'S'))
+    expect(Number(task.ownerUserId)).toBe(s)
+  })
+
+  it('comment/create 首个 mention 非成员时不写负责人', async () => {
+    const repoId = await createRepoAs(userA.token, 'auth04-comment-reject')
+    const task = await createTaskAs(userA.token, repoId, 'T')
+    const c = await insertUser('auth04-cc')
+    const res = await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: mentionUser(c, 'C'),
+    })
+    expect(res.response.status).toBe(200)
+    const [row] = await target.query<{ ownerUserId: number | null }>(
+      'SELECT "ownerUserId" FROM "tasks" WHERE "id"=$1',
+      [task.id],
+    )
+    expect(row?.ownerUserId).toBeNull()
+  })
+
+  it('comment/create Agent owner 不可见时不写负责人，Agent 仍入组', async () => {
+    const repoId = await createRepoAs(userA.token, 'auth04-agent-reject')
+    const task = await createTaskAs(userA.token, repoId, 'T')
+    const superToken = await seedHumanSession(db, 'auth04-super-agent', { isSuperAdmin: true })
+    const res = await rpcAs(superToken, 'comment/create', {
+      taskId: task.id,
+      content: mentionAgent(2, 'Agent B1'),
+    })
+    expect(res.response.status).toBe(200)
+    const view = await rpcAs(userA.token, 'task/get', { id: task.id })
+    expect(view.body.agentIds).toContain(2)
+    expect(view.body.ownerUserId).toBeNull()
+  })
+
+  it('comment/create Agent owner 可见时写负责人', async () => {
+    const repoId = await createRepoAs(userA.token, 'auth04-agent-allow')
+    const task = await createTaskAs(userA.token, repoId, 'T')
+    await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: mentionAgent(1, 'Agent A'),
+    })
+    const view = await rpcAs(userA.token, 'task/get', { id: task.id })
+    expect(Number(view.body.ownerUserId)).toBe(userA.id)
+  })
+
+  it('task/setOwner 非成员与 disabled 被拒，成员与超管通过', async () => {
+    const repoId = await createRepoAs(userA.token, 'auth04-setowner')
+    await shareRepoWithB(repoId)
+    const task = await createTaskAs(userA.token, repoId, 'T')
+    const c = await insertUser('auth04-so-c')
+    const d = await insertUser('auth04-so-d', { status: 'disabled' })
+    const s = await insertUser('auth04-so-s', { isSuperAdmin: true })
+
+    const denyC = await rpcAs(userA.token, 'task/setOwner', { id: task.id, userId: c })
+    expect(denyC.response.status).toBe(400)
+    expect(denyC.body.code).toBe('InvalidParams')
+    expect((await rpcAs(userA.token, 'task/get', { id: task.id })).body.ownerUserId).toBeNull()
+
+    const denyD = await rpcAs(userA.token, 'task/setOwner', { id: task.id, userId: d })
+    expect(denyD.response.status).toBe(400)
+    expect(denyD.body.code).toBe('InvalidParams')
+
+    const allowB = await rpcAs(userA.token, 'task/setOwner', { id: task.id, userId: userB.id })
+    expect(allowB.response.status).toBe(200)
+    expect(Number(allowB.body.ownerUserId)).toBe(userB.id)
+
+    const allowS = await rpcAs(userA.token, 'task/setOwner', { id: task.id, userId: s })
+    expect(allowS.response.status).toBe(200)
+    expect(Number(allowS.body.ownerUserId)).toBe(s)
+  })
+
+  it('changeRepo 负责人可见两库时允许且负责人不变', async () => {
+    const repoA = await createRepoAs(userA.token, 'auth04-cr-a')
+    const repoB = await createRepoAs(userA.token, 'auth04-cr-b')
+    await shareRepoWithB(repoA)
+    await shareRepoWithB(repoB)
+    const task = await createTaskAs(userA.token, repoA, 'T', mentionUser(userB.id, 'B'))
+    expect(Number(task.ownerUserId)).toBe(userB.id)
+    const moved = await rpcAs(userA.token, 'task/changeRepo', { id: task.id, repoId: repoB })
+    expect(moved.response.status).toBe(200)
+    expect(moved.body.task).toMatchObject({ repoId: repoB, ownerUserId: userB.id })
+  })
+
+  it('changeRepo 负责人不可见目标库时拒绝且任务不变', async () => {
+    const repoA = await createRepoAs(userA.token, 'auth04-cr2-a')
+    const repoC = await createRepoAs(userA.token, 'auth04-cr2-c')
+    await shareRepoWithB(repoA)
+    const task = await createTaskAs(userA.token, repoA, 'T', mentionUser(userB.id, 'B'))
+    const denied = await rpcAs(userA.token, 'task/changeRepo', { id: task.id, repoId: repoC })
+    expect(denied.response.status).toBe(400)
+    expect(denied.body.code).toBe('InvalidParams')
+    const view = await rpcAs(userA.token, 'task/get', { id: task.id })
+    expect(Number(view.body.repoId)).toBe(repoA)
+    expect(Number(view.body.ownerUserId)).toBe(userB.id)
+  })
+
+  it('changeRepo 负责人不可见源库时拒绝', async () => {
+    const repoA = await createRepoAs(userA.token, 'auth04-cr3-a')
+    const repoB = await createRepoAs(userA.token, 'auth04-cr3-b')
+    await shareRepoWithB(repoB)
+    const task = await createTaskAs(userA.token, repoA, 'T')
+    const c = await insertUser('auth04-cr3-c')
+    await target.query('UPDATE "tasks" SET "ownerUserId"=$1 WHERE "id"=$2', [c, task.id])
+    const denied = await rpcAs(userA.token, 'task/changeRepo', { id: task.id, repoId: repoB })
+    expect(denied.response.status).toBe(400)
+    expect(denied.body.code).toBe('InvalidParams')
+  })
+
+  it('changeRepo 负责人为空时不约束', async () => {
+    const repoA = await createRepoAs(userA.token, 'auth04-cr4-a')
+    const repoC = await createRepoAs(userA.token, 'auth04-cr4-c')
+    const task = await createTaskAs(userA.token, repoA, 'T')
+    const moved = await rpcAs(userA.token, 'task/changeRepo', { id: task.id, repoId: repoC })
+    expect(moved.response.status).toBe(200)
+    expect(moved.body.task).toMatchObject({ repoId: repoC, ownerUserId: null })
+  })
+
+  it('reopen 负责人仍可见时保留', async () => {
+    const repoId = await createRepoAs(userA.token, 'auth04-ro-keep')
+    await shareRepoWithB(repoId)
+    const task = await createTaskAs(userA.token, repoId, 'T', mentionUser(userB.id, 'B'))
+    await rpcAs(userA.token, 'task/close', { id: task.id })
+    const reopened = await rpcAs(userA.token, 'task/reopen', { id: task.id })
+    expect(reopened.response.status).toBe(200)
+    expect(Number(reopened.body.ownerUserId)).toBe(userB.id)
+  })
+
+  it('reopen 关闭期间移除成员后清空负责人', async () => {
+    const repoId = await createRepoAs(userA.token, 'auth04-ro-clear')
+    await shareRepoWithB(repoId)
+    const task = await createTaskAs(userA.token, repoId, 'T', mentionUser(userB.id, 'B'))
+    await rpcAs(userA.token, 'task/close', { id: task.id })
+    const removed = await rpcAs(userA.token, 'repo/removeMember', { repoId, userId: userB.id })
+    expect(removed.response.status).toBe(200)
+    const [before] = await target.query<{ ownerUserId: number | null }>(
+      'SELECT "ownerUserId" FROM "tasks" WHERE "id"=$1',
+      [task.id],
+    )
+    expect(Number(before?.ownerUserId)).toBe(userB.id)
+    const reopened = await rpcAs(userA.token, 'task/reopen', { id: task.id })
+    expect(reopened.response.status).toBe(200)
+    expect(reopened.body.ownerUserId).toBeNull()
+  })
+
+  it('reopen 负责人已停用时清空负责人', async () => {
+    const repoId = await createRepoAs(userA.token, 'auth04-ro-disabled')
+    await shareRepoWithB(repoId)
+    const task = await createTaskAs(userA.token, repoId, 'T', mentionUser(userB.id, 'B'))
+    await rpcAs(userA.token, 'task/close', { id: task.id })
+    const d = await insertUser('auth04-ro-d', { status: 'disabled' })
+    await target.query('UPDATE "tasks" SET "ownerUserId"=$1 WHERE "id"=$2', [d, task.id])
+    const reopened = await rpcAs(userA.token, 'task/reopen', { id: task.id })
+    expect(reopened.response.status).toBe(200)
+    expect(reopened.body.ownerUserId).toBeNull()
   })
 })

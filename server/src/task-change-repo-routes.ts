@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { IdSchema, objectNotFound, parse, type Register } from './business-shared.js'
 import { recordTaskChange } from './committed-changes.js'
 import { repos, sessions, taskEvents, tasks } from './db/schema.js'
-import { canUseRepo } from './repo-visibility.js'
+import { canUseRepo, isRepoOwnerCandidate } from './repo-visibility.js'
 import { requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefreshes } from './search/search-outbox.js'
@@ -67,6 +67,13 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
       .where(eq(sessions.taskId, input.id))
     if (task.executorAgentId !== null || currentSessions.length > 0)
       throw new RpcError('ObjectInUse', 'Task execution state changed during Repo change')
+    const ownerUserId = task.ownerUserId === null ? null : Number(task.ownerUserId)
+    if (
+      ownerUserId !== null &&
+      (!(await isRepoOwnerCandidate(tx, Number(task.repoId), ownerUserId)) ||
+        !(await isRepoOwnerCandidate(tx, Number(targetRepo.id), ownerUserId)))
+    )
+      throw new RpcError('InvalidParams', '任务负责人必须同时能访问变更前后的两个代码库')
     const [changed] = await tx
       .update(tasks)
       .set({

@@ -34,6 +34,7 @@ import { describeRrule } from '@/lib/rrule-utils'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
 import { useAgentStore } from '@/services/agent-store'
+import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
 import { useUserStore } from '@/services/user-store'
 import { formatDateTime } from '@/utils/time-format'
@@ -71,12 +72,14 @@ export function TaskDetailSheet({
   const currentUserId = runtime?.user?.id
   const users = useUserStore((state) => state.users)
   const getUser = useUserStore((state) => state.getUser)
+  const repo = useRepoStore((state) => state.getRepo(task.repoId))
+  const fetchRepo = useRepoStore((state) => state.fetchRepo)
   const setOwner = useTaskStore((state) => state.setOwner)
   const setWatching = useTaskStore((state) => state.setWatching)
   const [ownerPickerOpen, setOwnerPickerOpen] = useState(false)
   const [pendingOwner, setPendingOwner] = useState(false)
   const [pendingWatching, setPendingWatching] = useState(false)
-  const ownerCandidates = selectOwnerCandidates(users, task.ownerUserId ?? null)
+  const ownerCandidates = selectOwnerCandidates(users, repo, task.ownerUserId ?? null)
 
   const handleSetOwner = async (userId: number | null) => {
     setPendingOwner(true)
@@ -242,7 +245,10 @@ export function TaskDetailSheet({
               <span className="text-[14px] font-medium text-slate-700">负责人</span>
               <button
                 type="button"
-                onClick={() => setOwnerPickerOpen(true)}
+                onClick={() => {
+                  void fetchRepo(task.repoId).catch(() => undefined)
+                  setOwnerPickerOpen(true)
+                }}
                 disabled={pendingOwner}
                 className="mt-2 flex w-full items-center justify-between rounded-lg border border-slate-200 px-3 py-2.5 active:scale-[0.99] disabled:opacity-50"
               >

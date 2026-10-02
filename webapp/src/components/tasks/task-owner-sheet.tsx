@@ -6,10 +6,24 @@
  */
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import type { HumanUser } from '@/lib/sdk/modules/auth'
+import type { RepoConfig } from '@/services/repo-store'
 
-/** 可转交的候选人：active 且不是当前负责人（同屏不出现两个同一人）。 */
-export function selectOwnerCandidates(users: HumanUser[], ownerUserId: number | null): HumanUser[] {
-  return users.filter((user) => user.status === 'active' && user.id !== ownerUserId)
+/** 与 server isRepoOwnerCandidate 同义：active ∧（超管 ∨ 库负责人 ∨ 库成员）。 */
+export function isRepoVisibleHuman(user: HumanUser, repo: RepoConfig | undefined): boolean {
+  if (user.status !== 'active') return false
+  if (user.isSuperAdmin) return true
+  if (!repo) return false
+  if (repo.ownerUserId === user.id) return true
+  return repo.members.some((member) => member.userId === user.id)
+}
+
+/** 可转交的候选人：可见该 Repo 且不是当前负责人（同屏不出现两个同一人）。 */
+export function selectOwnerCandidates(
+  users: HumanUser[],
+  repo: RepoConfig | undefined,
+  ownerUserId: number | null,
+): HumanUser[] {
+  return users.filter((user) => user.id !== ownerUserId && isRepoVisibleHuman(user, repo))
 }
 
 interface TaskOwnerSheetProps {

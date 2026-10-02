@@ -5,6 +5,7 @@ import { recordTaskChange, recordTaskEventChange } from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
 import { agents, computers, repos, taskEvents, tasks } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
+import { isRepoOwnerCandidate } from './repo-visibility.js'
 import { enqueueSearchRefresh, isEventWithinSearchLimit } from './search/search-outbox.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
@@ -211,7 +212,11 @@ export async function recordTaskEvent(
           .innerJoin(computers, eq(computers.id, agents.computerId))
           .where(eq(agents.id, firstAssigned.agentId))
           .limit(1)
-        if (owner?.ownerUserId != null) updates.ownerUserId = Number(owner.ownerUserId)
+        if (owner?.ownerUserId != null) {
+          const agentOwnerUserId = Number(owner.ownerUserId)
+          if (await isRepoOwnerCandidate(tx, Number(task.repoId), agentOwnerUserId))
+            updates.ownerUserId = agentOwnerUserId
+        }
       }
     }
   }
@@ -261,6 +266,12 @@ export async function recordTaskEvent(
         ? task.reviewerAgentId
         : null
     updates.recurringAgentIds = recurringAgentIds
+    if (
+      task.ownerUserId !== null &&
+      !(await isRepoOwnerCandidate(tx, Number(task.repoId), Number(task.ownerUserId)))
+    ) {
+      updates.ownerUserId = null
+    }
     if (task.isRecurring && recurringAgentIds.length === 0) {
       updates.isRecurring = false
       updates.nextRunAt = null
