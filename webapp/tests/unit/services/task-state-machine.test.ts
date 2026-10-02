@@ -97,7 +97,12 @@ describe('task-state-machine: task_triggered 事件', () => {
 
 describe('task-state-machine: task_closed 事件', () => {
   it('task_closed 应清空本用户置顶状态、保留关注', () => {
-    const task = { ...createInitialTaskConfig(), pinnedAt: 123, watching: true }
+    const task = {
+      ...createInitialTaskConfig(),
+      pinnedAt: 123,
+      watching: true,
+      autoFollowUpEnabled: true,
+    }
     const result = applyEvent(
       {
         id: 200,
@@ -112,6 +117,42 @@ describe('task-state-machine: task_closed 事件', () => {
     expect(result.status).toBe('closed')
     expect(result.pinnedAt).toBeNull()
     expect(result.watching).toBe(true)
+    expect(result.autoFollowUpEnabled).toBe(false)
+  })
+})
+
+describe('task-state-machine: task_reopened 事件', () => {
+  const reopenEvent = {
+    id: 300,
+    taskId: 'task-1',
+    authorId: null,
+    authorType: 'human' as const,
+    createdAt: 1700000000000,
+    type: 'task_reopened' as const,
+  }
+
+  it('done 任务重开后回到 discussing', () => {
+    const task = {
+      ...createInitialTaskConfig(),
+      status: 'closed' as const,
+      workflowStage: 'done' as const,
+    }
+    const result = applyEvent(reopenEvent, task)
+    expect(result).toMatchObject({
+      status: 'open',
+      workflowStage: 'discussing',
+      closedAt: null,
+      lastEventId: 300,
+    })
+  })
+
+  it('非 done 任务重开保留原阶段', () => {
+    const task = {
+      ...createInitialTaskConfig(),
+      status: 'closed' as const,
+      workflowStage: 'developing' as const,
+    }
+    expect(applyEvent(reopenEvent, task).workflowStage).toBe('developing')
   })
 })
 
@@ -121,6 +162,7 @@ describe('task-state-machine: workflow_action 事件', () => {
       ...createInitialTaskConfig(),
       status: 'closed' as const,
       workflowStage: 'acceptance' as const,
+      autoFollowUpEnabled: true,
     }
     const result = applyEvent(
       {
@@ -142,6 +184,7 @@ describe('task-state-machine: workflow_action 事件', () => {
       workflowStage: 'done',
       status: 'closed',
       privilegedMode: false,
+      autoFollowUpEnabled: false,
       lastEventId: 9,
     })
   })

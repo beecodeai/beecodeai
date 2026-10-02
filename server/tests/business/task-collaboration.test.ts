@@ -372,6 +372,65 @@ describe('task collaboration (S1)', () => {
     expect(auto.body).toMatchObject({ autoFollowUpEnabled: true, watching: true })
   })
 
+  it('rejects enabling auto follow-up on done or closed tasks', async () => {
+    const repoId = await createRepoAs(userA.token, 'auto-follow-up-terminal')
+
+    const done = await createTaskAs(userA.token, repoId, 'Done Task')
+    await target.client.query(`UPDATE "tasks" SET "workflowStage"='done' WHERE "id"=$1`, [
+      Number(done.id),
+    ])
+    const rejectedDone = await rpcAs(userA.token, 'task/setAutoFollowUp', {
+      id: done.id,
+      enabled: true,
+    })
+    expect(rejectedDone.response.status).toBe(400)
+
+    const closed = await createTaskAs(userA.token, repoId, 'Closed Task')
+    await rpcAs(userA.token, 'task/close', { id: closed.id })
+    const rejectedClosed = await rpcAs(userA.token, 'task/setAutoFollowUp', {
+      id: closed.id,
+      enabled: true,
+    })
+    expect(rejectedClosed.response.status).toBe(400)
+
+    // 关闭动作在终态仍允许，保证幂等与可回退。
+    const noop = await rpcAs(userA.token, 'task/setAutoFollowUp', {
+      id: closed.id,
+      enabled: false,
+    })
+    expect(noop.response.status).toBe(200)
+    expect(noop.body.autoFollowUpEnabled).toBe(false)
+  })
+
+  it('reopening a done task returns it to discussing so auto follow-up can be enabled', async () => {
+    const repoId = await createRepoAs(userA.token, 'auto-follow-up-reopen')
+
+    const done = await createTaskAs(userA.token, repoId, 'Done Reopen')
+    await target.client.query(`UPDATE "tasks" SET "workflowStage"='done' WHERE "id"=$1`, [
+      Number(done.id),
+    ])
+    await rpcAs(userA.token, 'task/close', { id: done.id })
+    const reopened = await rpcAs(userA.token, 'task/reopen', { id: done.id })
+    expect(reopened.response.status).toBe(200)
+    expect(reopened.body).toMatchObject({ status: 'open', workflowStage: 'discussing' })
+
+    const enabled = await rpcAs(userA.token, 'task/setAutoFollowUp', {
+      id: done.id,
+      enabled: true,
+    })
+    expect(enabled.response.status).toBe(200)
+    expect(enabled.body.autoFollowUpEnabled).toBe(true)
+
+    // 非终态关闭后重开保留原阶段，不误重置。
+    const developing = await createTaskAs(userA.token, repoId, 'Developing Reopen')
+    await target.client.query(`UPDATE "tasks" SET "workflowStage"='developing' WHERE "id"=$1`, [
+      Number(developing.id),
+    ])
+    await rpcAs(userA.token, 'task/close', { id: developing.id })
+    const kept = await rpcAs(userA.token, 'task/reopen', { id: developing.id })
+    expect(kept.body).toMatchObject({ status: 'open', workflowStage: 'developing' })
+  })
+
   it('task/trigger and task/changeRepo keep watching in their responses', async () => {
     const repoId = await createRepoAs(userA.token, 'trigger-snapshot')
     const targetRepoId = await createRepoAs(userA.token, 'change-target')

@@ -98,6 +98,7 @@ function handleWorkflowAction(event: TaskEvent, task: TaskConfig): TaskConfig {
   return {
     ...withAgents,
     workflowStage: e.newStage,
+    autoFollowUpEnabled: e.newStage === 'done' ? false : withAgents.autoFollowUpEnabled,
     privilegedMode:
       e.workflowAction === 'enter-privileged'
         ? true
@@ -132,6 +133,7 @@ function handleTaskClosed(event: TaskEvent, task: TaskConfig): TaskConfig {
     // 任务关闭即取消本用户置顶；服务端已清理，这里保证事件驱动的本地状态一致。
     pinnedAt: null,
     privilegedMode: false,
+    autoFollowUpEnabled: false,
     closedAt: event.createdAt,
     updatedAt: event.createdAt,
     lastEventId: event.id,
@@ -142,6 +144,8 @@ function handleTaskReopened(event: TaskEvent, task: TaskConfig): TaskConfig {
   return {
     ...task,
     status: 'open',
+    // done 是终态；关闭后重开回到讨论，与服务端一致。
+    ...(task.workflowStage === 'done' ? { workflowStage: 'discussing' as const } : {}),
     privilegedMode: false,
     closedAt: null,
     updatedAt: event.createdAt,

@@ -253,6 +253,9 @@ export async function recordTaskEvent(
     updates.status = 'open'
     updates.closedAt = null
     updates.privilegedMode = false
+    // done 是终态；关闭后重开回到讨论，避免 workflowStage 卡在 done，
+    // 让已重新打开的任务被自动跟进等终态校验永久拒绝。
+    if (task.workflowStage === 'done') updates.workflowStage = 'discussing'
     updates.agentIds = []
     updates.pausedAgentIds = [...new Set([...task.pausedAgentIds, ...task.agentIds])].filter((id) =>
       validAgentIds.has(id),
@@ -303,8 +306,10 @@ export async function recordTaskEvent(
       ['comment', 'workflow_action', 'agents_updated', 'task_closed', 'task_reopened'].includes(
         input.type,
       ))
-  if (closesActivity) updates.autoFollowUpLastActivityAt = null
-  else if (recordsActivity)
+  if (closesActivity) {
+    updates.autoFollowUpLastActivityAt = null
+    updates.autoFollowUpEnabled = false
+  } else if (recordsActivity)
     updates.autoFollowUpLastActivityAt = sql`CASE WHEN ${tasks.autoFollowUpEnabled} THEN ${at} ELSE ${tasks.autoFollowUpLastActivityAt} END`
 
   const [updated] = await tx
