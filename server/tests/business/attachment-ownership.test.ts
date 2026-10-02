@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -103,16 +103,16 @@ async function insertComputer(ownerUserId: number, byte: number) {
   return { id: id as number, token }
 }
 
-async function insertSession(computerId: number) {
+async function insertSession(computerId: number, taskId = 1, agentId = 1) {
   const row = await target.one<{ id: number }>(
-    'INSERT INTO "sessions" ("taskId","agentId","computerId","desiredState","desiredReason","createdAt","updatedAt") VALUES (1,1,$1,$2,$3,1,1) RETURNING "id"',
-    [computerId, 'active', 'test'],
+    'INSERT INTO "sessions" ("taskId","agentId","computerId","desiredState","desiredReason","createdAt","updatedAt") VALUES ($1,$2,$3,$4,$5,1,1) RETURNING "id"',
+    [taskId, agentId, computerId, 'active', 'test'],
   )
   return row && (row.id as number)
 }
 
-function agentUpload(computer: { id: number; token: string }, sessionId: number) {
-  return upload(formFor(), {
+function agentUpload(computer: { id: number; token: string }, sessionId: number, taskId?: number) {
+  return upload(formFor('shot.png', [1, 2, 3], taskId), {
     authorization: `Computer ${computer.token}`,
     'x-beecodeai-caller-session-id': String(sessionId),
   })
@@ -514,5 +514,102 @@ describe('attachment ownership', () => {
     )
     expect(mismatched.response.status).toBe(404)
     expect(mismatched.body.code).toBe('ObjectNotFound')
+  })
+
+  it('gates task upload by the task repo membership', async () => {
+    const repoId = await ensureRepo(tokenA, 'Upload gate repo')
+    const task = (await rpc('task/create', { repoId, title: 'Gate' }, tokenA)).body as {
+      id: number
+    }
+
+    const before = await target.one<{ n: number }>('SELECT count(*)::int AS n FROM "attachments"')
+    const denied = await upload(formFor('denied.png', [1], task.id), humanHeaders(tokenB))
+    expect(denied.status).toBe(403)
+    expect(((await denied.json()) as Record<string, unknown>).code).toBe('PermissionDenied')
+    const after = await target.one<{ n: number }>('SELECT count(*)::int AS n FROM "attachments"')
+    expect(after?.n).toBe(before?.n)
+    const leftover = existsSync(join(root, 'attachments'))
+      ? readdirSync(join(root, 'attachments'), { recursive: true, withFileTypes: true })
+      : []
+    expect(leftover.filter((entry) => entry.isFile())).toHaveLength(0)
+    expect(leftover.some((entry) => entry.name.endsWith('.uploading'))).toBe(false)
+
+    const ownerUpload = await upload(formFor('owner.png', [1], task.id), humanHeaders(tokenA))
+    expect(ownerUpload.status).toBe(200)
+    const ownerBody = (await ownerUpload.json()) as { id: string }
+    const stored = await target.one<{ taskId: number; createdByUserId: number }>(
+      'SELECT "taskId","createdByUserId" FROM "attachments" WHERE "id"=$1',
+      [ownerBody.id],
+    )
+    expect(Number(stored?.taskId)).toBe(task.id)
+    expect(Number(stored?.createdByUserId)).toBe(userA)
+
+    const superUpload = await upload(formFor('super.png', [1], task.id), humanHeaders(superToken))
+    expect(superUpload.status).toBe(200)
+
+    // 非成员 owner 的 Computer：403；成员 owner 的 Computer：200
+    const outsiderComputer = await insertComputer(userB, 0xa1)
+    const outsiderSession = await insertSession(outsiderComputer.id)
+    const outsiderUpload = await agentUpload(outsiderComputer, outsiderSession, task.id)
+    expect(outsiderUpload.status).toBe(403)
+    expect(((await outsiderUpload.json()) as Record<string, unknown>).code).toBe('PermissionDenied')
+
+    const memberComputer = await insertComputer(userA, 0xa2)
+    const memberSession = await insertSession(memberComputer.id, 2, 2)
+    expect((await agentUpload(memberComputer, memberSession, task.id)).status).toBe(200)
+
+    // 库成员（非 owner）可上传；非成员该任务不存在时仍 404
+    await rpc('repo/addMember', { repoId, userId: userB }, tokenA)
+    clearRepoVisibilityCache(userB)
+    expect((await upload(formFor('member.png', [1], task.id), humanHeaders(tokenB))).status).toBe(
+      200,
+    )
+    expect(
+      (await upload(formFor('missing.png', [1], 2147483647), humanHeaders(tokenA))).status,
+    ).toBe(404)
+
+    // 孤儿上传不受归属判定影响（非成员无 taskId 仍 200）
+    const orphan = await uploadOrphan(tokenB)
+    expect(orphan.id).toBeTruthy()
+  })
+
+  it('applies the repo gate before the temporary-credential open check', async () => {
+    const repoId = await ensureRepo(tokenA, 'Order repo')
+    const task = (await rpc('task/create', { repoId, title: 'Order' }, tokenA)).body as {
+      id: number
+    }
+    expect((await rpc('task/close', { id: task.id }, tokenA)).response.status).toBe(200)
+
+    const deniedForm = formFor('secret.env', [1], task.id)
+    deniedForm.set('isTemporaryCredential', 'true')
+    const denied = await upload(deniedForm, humanHeaders(tokenB))
+    expect(denied.status).toBe(403)
+    expect(((await denied.json()) as Record<string, unknown>).code).toBe('PermissionDenied')
+
+    const memberForm = formFor('secret-member.env', [1], task.id)
+    memberForm.set('isTemporaryCredential', 'true')
+    expect((await upload(memberForm, humanHeaders(tokenA))).status).toBe(409)
+  })
+
+  it('fails closed for a task upload after the repo is soft-deleted', async () => {
+    const repoId = await ensureRepo(tokenA, 'Soft delete upload repo')
+    const task = (await rpc('task/create', { repoId, title: 'Soft' }, tokenA)).body as {
+      id: number
+    }
+    expect((await rpc('repo/delete', { id: repoId }, tokenA)).response.status).toBe(200)
+
+    const memberDenied = await upload(
+      formFor('soft-member.png', [1], task.id),
+      humanHeaders(tokenA),
+    )
+    expect(memberDenied.status).toBe(403)
+    expect(((await memberDenied.json()) as Record<string, unknown>).code).toBe('PermissionDenied')
+
+    // 超管 bypass：与读侧 assertAttachmentReadable 同口径
+    const superAllowed = await upload(
+      formFor('soft-super.png', [1], task.id),
+      humanHeaders(superToken),
+    )
+    expect(superAllowed.status).toBe(200)
   })
 })

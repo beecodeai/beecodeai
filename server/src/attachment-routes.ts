@@ -17,7 +17,12 @@ import { parse, type Register, stamp } from './business-shared.js'
 import { attachments, tasks } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { resolveFileContentType, resolveKnownContentType } from './mime-resolver.js'
-import { requireRepoReadActor } from './repo-visibility.js'
+import {
+  canReadRepo,
+  type RepoReadActor,
+  repoPermissionDenied,
+  requireRepoReadActor,
+} from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { TaskTransaction } from './task-events.js'
 
@@ -71,7 +76,7 @@ export async function commitAttachment(
   input: z.infer<typeof AttachmentUploadMetadataSchema> & {
     tempPath: string
     sizeBytes: number
-    createdByUserId: number
+    actor: RepoReadActor
   },
 ): Promise<Record<string, unknown>> {
   if (
@@ -104,11 +109,13 @@ export async function commitAttachment(
     const row = await deps.db.orm.transaction(async (tx) => {
       if (input.taskId) {
         const [task] = await tx
-          .select({ id: tasks.id, status: tasks.status })
+          .select({ id: tasks.id, status: tasks.status, repoId: tasks.repoId })
           .from(tasks)
           .where(eq(tasks.id, input.taskId))
           .for('update')
         if (!task) notFound('task', input.taskId)
+        if (!input.actor.isSuperAdmin && !(await canReadRepo(tx, input.actor, Number(task.repoId))))
+          repoPermissionDenied()
         if (input.isTemporaryCredential && task.status !== 'open')
           throw new RpcError('ObjectInUse', 'Temporary credential requires an open Task')
       }
@@ -118,7 +125,7 @@ export async function commitAttachment(
         .values({
           id,
           taskId: input.taskId ?? null,
-          createdByUserId: input.createdByUserId,
+          createdByUserId: input.actor.userId,
           filename: input.filename,
           extension,
           sizeBytes: input.sizeBytes,
