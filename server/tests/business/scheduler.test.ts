@@ -268,7 +268,8 @@ it('escapes the executor name in the auto-follow-up Markdown link', async () => 
 
 it('closing a recurring instance atomically creates and links an empty next instance', async () => {
   await target.client.query(`
-    INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","isPinned","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (1,1,'T','D','open',true,true,'FREQ=DAILY',900000,1000000,'[1]'::jsonb,'[1]'::jsonb,'[2]'::jsonb,1,'[3]'::jsonb,'[1]'::jsonb,1,1);
+    INSERT INTO "credentials" ("id","name","description","instructions","envText","ownerUserId","taskId","createdAt","updatedAt") VALUES (3,'persist','','','',1,NULL,1,1),(4,'taskcred','','','',NULL,1,1,1);
+    INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","isPinned","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (1,1,'T','D','open',true,true,'FREQ=DAILY',900000,1000000,'[1]'::jsonb,'[1]'::jsonb,'[2]'::jsonb,1,'[3,4]'::jsonb,'[1]'::jsonb,1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1);
     INSERT INTO "taskUserStates" ("userId","taskId","lastReadEventId","pinnedAt","watching","updatedAt") VALUES (1,1,0,555,true,1);
   `)
@@ -302,6 +303,7 @@ it('closing a recurring instance atomically creates and links an empty next inst
     agentIds: [],
     pausedAgentIds: [],
     executorAgentId: null,
+    // 任务作用域凭证 4 不延续，只保留持久凭证 3
     credentialIds: [3],
     referencedRepoIds: [1],
     relatedIds: [1],

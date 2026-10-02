@@ -360,4 +360,72 @@ describe('task-scoped credentials', () => {
     revealed = await rpc('credential/reveal', { id: credentialId }, tokenA)
     expect(revealed.body.files).toHaveLength(1)
   })
+
+  it('validates credential mentions on comment/create and task create/update', async () => {
+    const repoId = await createRepo(tokenA)
+    const taskA = await createTask(tokenA, repoId, 'A')
+    const taskB = await createTask(tokenA, repoId, 'B')
+    const other = await createTemporary(tokenA, taskB, 'other.env', 'B=1')
+    const otherId = other.body.credentialId as number
+
+    // 跨任务 mention：在任务 A 引用任务 B 的凭证 → 拒绝整条评论
+    const cross = await rpc(
+      'comment/create',
+      { taskId: taskA, content: `请用 [other](mention://credential/${otherId})` },
+      tokenA,
+    )
+    expect(cross.response.status).toBe(400)
+    expect(cross.body.code).toBe('InvalidParams')
+
+    // 已删持久凭证 mention → 整条评论失败
+    const persistent = await rpc('credential/create', { name: 'Deleted' }, tokenA)
+    const persistentId = persistent.body.id as number
+    await rpc('credential/delete', { id: persistentId }, tokenA)
+    const deletedMention = await rpc(
+      'comment/create',
+      { taskId: taskA, content: `[gone](mention://credential/${persistentId})` },
+      tokenA,
+    )
+    expect(deletedMention.response.status).toBe(400)
+    expect(deletedMention.body.code).toBe('InvalidParams')
+
+    // 不存在的凭证 id → 拒绝
+    const missing = await rpc(
+      'comment/create',
+      { taskId: taskA, content: '[x](mention://credential/999999)' },
+      tokenA,
+    )
+    expect(missing.response.status).toBe(400)
+    expect(missing.body.code).toBe('InvalidParams')
+
+    // task/create description 引用 task 凭证 → 拒绝
+    const taskCreate = await rpc(
+      'task/create',
+      { repoId, title: 'C', description: `[other](mention://credential/${otherId})` },
+      tokenA,
+    )
+    expect(taskCreate.response.status).toBe(400)
+    expect(taskCreate.body.code).toBe('InvalidParams')
+
+    // task/update 新增本任务凭证 mention → credentialIds 并集；评论引用成功
+    const own = await createTemporary(tokenA, taskA, 'own.env', 'A=1')
+    const ownId = own.body.credentialId as number
+    const updated = await rpc(
+      'task/update',
+      { id: taskA, description: `[own](mention://credential/${ownId})` },
+      tokenA,
+    )
+    expect(updated.response.status).toBe(200)
+    const taskRow = await target.one<{ credentialIds: number[] }>(
+      'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
+      [taskA],
+    )
+    expect(taskRow?.credentialIds).toContain(ownId)
+    const ok = await rpc(
+      'comment/create',
+      { taskId: taskA, content: `[own](mention://credential/${ownId})` },
+      tokenA,
+    )
+    expect(ok.response.status).toBe(200)
+  })
 })

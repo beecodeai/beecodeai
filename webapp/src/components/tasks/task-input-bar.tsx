@@ -277,12 +277,15 @@ export function TaskInputBar({
           })
           createdCredentials.push({ credentialId: result.credentialId, name: result.name })
         }
-      } catch {
+      } catch (error) {
         await Promise.allSettled(
           createdCredentials.map((item) => client.credential.delete({ id: item.credentialId })),
         )
         setIsSendingTemporaryCredentials(false)
-        toast.error('临时凭证创建失败，请重试')
+        const code = (error as { code?: string }).code
+        toast.error(
+          code === 'ObjectInUse' ? '任务已关闭，无法上传临时凭证' : '临时凭证创建失败，请重试',
+        )
         return
       }
     }
@@ -411,7 +414,7 @@ export function TaskInputBar({
           <TaskMessageEditor
             ref={editorRef}
             taskId={taskId}
-            allowTemporaryCredentials
+            allowTemporaryCredentials={!isClosed}
             text={input}
             onTextChange={handleInputChange}
             placeholder={placeholder}

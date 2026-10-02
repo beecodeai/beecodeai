@@ -1001,3 +1001,45 @@ describe('TaskInputBar — 回归测试', () => {
     ])
   })
 })
+
+describe('TaskInputBar — 临时凭证关闭态', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useTaskDraftStore.setState({ drafts: {} })
+    mockCreateTemporary.mockResolvedValue({
+      credentialId: 42,
+      name: 'account.env',
+      sizeBytes: 6,
+      createdAt: 1,
+    })
+    mockCredentialDelete.mockResolvedValue(undefined)
+  })
+
+  it('任务关闭时把 createTemporary 的 ObjectInUse 映射为关闭提示', async () => {
+    const file = fn('account.env', 'text/plain')
+    mockCreateTemporary.mockRejectedValueOnce({ code: 'ObjectInUse' })
+    act(() => {
+      useTaskDraftStore.getState().setDraft(1, '请排查', [
+        {
+          id: 'local-credential',
+          name: 'account.env',
+          previewData: '',
+          type: 'file',
+          size: file.size,
+          status: 'staged-temporary-credential',
+          file,
+        },
+      ])
+    })
+    render(<TaskInputBar {...PROPS} />)
+    fireEvent.click(screen.getByRole('button', { name: '发送（Ctrl/⌘Enter）' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('任务已关闭，无法上传临时凭证'))
+    expect(mockCredentialDelete).not.toHaveBeenCalled()
+  })
+
+  it('任务关闭时不提供 🎫 上传临时凭证入口', () => {
+    render(<TaskInputBar {...PROPS} isClosed task={TASK} />)
+    fireEvent.click(screen.getByTitle('引用凭证'))
+    expect(screen.queryByRole('button', { name: '🎫 上传临时凭证' })).not.toBeInTheDocument()
+  })
+})
