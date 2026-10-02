@@ -53,7 +53,6 @@ export interface RepoConfig {
 
 interface RepoState {
   repos: RepoConfig[]
-  historicalRepos: Record<number, RepoConfig>
   loading: boolean
   error: string | null
 }
@@ -148,7 +147,6 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
 
 export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
   repos: [],
-  historicalRepos: {},
   loading: false,
   error: null,
 
@@ -235,17 +233,13 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     if (!client) throw new Error('未连接 Server')
     const config = fromApi(await client.repo.get({ id }))
     if (options?.shouldCommit?.() !== false)
-      set((s) =>
-        config.deletedAt === null
-          ? {
-              repos: sortReposByName(
-                s.repos.some((repo) => repo.id === id)
-                  ? s.repos.map((repo) => (repo.id === id ? config : repo))
-                  : [...s.repos, config],
-              ),
-            }
-          : { historicalRepos: { ...s.historicalRepos, [id]: config } },
-      )
+      set((s) => ({
+        repos: sortReposByName(
+          s.repos.some((repo) => repo.id === id)
+            ? s.repos.map((repo) => (repo.id === id ? config : repo))
+            : [...s.repos, config],
+        ),
+      }))
     return config
   },
 
@@ -268,7 +262,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     set((s) => ({ repos: s.repos.filter((r) => r.id !== id) }))
   },
 
-  getRepo: (id) => get().repos.find((r) => r.id === id) ?? get().historicalRepos[id],
+  getRepo: (id) => get().repos.find((r) => r.id === id),
 
   clearError: () => set({ error: null }),
 }))

@@ -379,6 +379,13 @@
       "when": 1790880151980,
       "tag": "0053_secret-encryption",
       "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "7",
+      "when": 1790921378266,
+      "tag": "0054_memory-child-scope",
+      "breakpoints": true
     }
   ]
 }

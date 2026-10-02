@@ -201,13 +201,6 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           loading: false,
         }
       })
-      const knownRepoIds = new Set(useRepoStore.getState().repos.map((repo) => repo.id))
-      const historicalRepoIds = [...new Set(incoming.map((task) => task.repoId))].filter(
-        (repoId) => !knownRepoIds.has(repoId),
-      )
-      await Promise.all(
-        historicalRepoIds.map((repoId) => useRepoStore.getState().fetchRepo(repoId, options)),
-      )
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : '加载失败'
       const detail = e instanceof Error ? e.stack || e.message : String(e)
@@ -261,13 +254,6 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           closedLoading: false,
         }
       })
-      const knownRepoIds = new Set(useRepoStore.getState().repos.map((repo) => repo.id))
-      const historicalRepoIds = [...new Set(page.items.map((task) => task.repoId))].filter(
-        (repoId) => !knownRepoIds.has(repoId),
-      )
-      await Promise.all(
-        historicalRepoIds.map((repoId) => useRepoStore.getState().fetchRepo(repoId)),
-      )
     } catch (e: unknown) {
       if (get().closedGeneration !== generation) return
       const message = e instanceof Error ? e.message : '加载失败'

@@ -1,5 +1,6 @@
 import { sql as rawSql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { AccessChanges } from '../../src/access-changes.js'
 import { registerCredentialRoutes } from '../../src/credential-routes.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
 import { registerRepoRoutes } from '../../src/repo-routes.js'
@@ -45,6 +46,7 @@ beforeAll(async () => {
       internalUrl: 'http://server.test:9630',
       daemonClient: { health: async () => ({ computerId: 1 }) },
       coordinator: { enqueueComputer() {}, enqueueSession() {} },
+      accessChanges: new AccessChanges(),
       committedChanges: {
         transaction: (
           orm: ServerDatabase['orm'],

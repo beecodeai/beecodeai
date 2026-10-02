@@ -1,8 +1,22 @@
-import { and, asc, count, desc, eq, exists, inArray, lt, or, type SQL, sql } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  exists,
+  inArray,
+  isNotNull,
+  lt,
+  notExists,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm'
 import { z } from 'zod'
 import { IdSchema, parse, type Register, stamp } from './business-shared.js'
 import { recordSessionChange } from './committed-changes.js'
-import { computers, sessions, tasks } from './db/schema.js'
+import { computers, repos, sessions, tasks } from './db/schema.js'
 import {
   DEFAULT_PAGE_SIZE,
   decodePageCursor,
@@ -34,6 +48,17 @@ const list: RpcHandler = async (ctx, raw) => {
   if (p.latestPerTaskAgent && p.taskIds === undefined)
     throw new RpcError('InvalidParams', 'latestPerTaskAgent requires taskIds')
   const filters: SQL[] = []
+  // 软删库的会话对任何 actor 不可见（覆盖超管与设备 owner 分支）；
+  // 用 not exists(软删库) 而非 exists(存活库)，避免误伤 task 行缺失的历史数据。
+  filters.push(
+    notExists(
+      ctx.deps.db.orm
+        .select({ id: tasks.id })
+        .from(tasks)
+        .innerJoin(repos, eq(repos.id, tasks.repoId))
+        .where(and(eq(tasks.id, sessions.taskId), isNotNull(repos.deletedAt))),
+    ),
+  )
   if (p.taskId !== undefined) filters.push(eq(sessions.taskId, p.taskId))
   if (p.agentId !== undefined) filters.push(eq(sessions.agentId, p.agentId))
   if (p.computerId !== undefined) filters.push(eq(sessions.computerId, p.computerId))

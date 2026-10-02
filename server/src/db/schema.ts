@@ -381,9 +381,13 @@ export const memoryEntries = pgTable(
           AND ((${table.scope} = 'repo' AND ${table.repoId} IS NOT NULL AND ${table.userId} IS NULL)
             OR (${table.scope} = 'user' AND ${table.userId} IS NOT NULL AND ${table.repoId} IS NULL)))
         OR (${table.kind} = 'reinforce' AND ${table.parentId} IS NOT NULL AND ${table.status} IN ('draft','active','forgotten')
-          AND ${table.scope} IS NULL AND ${table.repoId} IS NULL AND ${table.userId} IS NULL)
+          AND ${table.scope} IS NOT NULL
+          AND ((${table.scope} = 'repo' AND ${table.repoId} IS NOT NULL AND ${table.userId} IS NULL)
+            OR (${table.scope} = 'user' AND ${table.userId} IS NOT NULL AND ${table.repoId} IS NULL)))
         OR (${table.kind} = 'forgot' AND ${table.parentId} IS NOT NULL AND ${table.status} IN ('draft','active')
-          AND ${table.scope} IS NULL AND ${table.repoId} IS NULL AND ${table.userId} IS NULL)
+          AND ${table.scope} IS NOT NULL
+          AND ((${table.scope} = 'repo' AND ${table.repoId} IS NOT NULL AND ${table.userId} IS NULL)
+            OR (${table.scope} = 'user' AND ${table.userId} IS NOT NULL AND ${table.repoId} IS NULL)))
       `,
     ),
     check(

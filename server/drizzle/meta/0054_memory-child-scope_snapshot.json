@@ -1,6 +1,6 @@
 {
-  "id": "5b9c1dc3-cdce-4857-80c1-b1e8367d7df1",
-  "prevId": "0c4d54be-ef1c-4f02-9513-6954d50d1232",
+  "id": "4290dd27-d908-4d16-b40e-c428bc77df95",
+  "prevId": "5b9c1dc3-cdce-4857-80c1-b1e8367d7df1",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1492,7 +1492,7 @@
         },
         "memoryEntries_shape": {
           "name": "memoryEntries_shape",
-          "value": "\n        (\"memoryEntries\".\"kind\" = 'quote' AND \"memoryEntries\".\"parentId\" IS NULL AND \"memoryEntries\".\"status\" IS NOT NULL AND \"memoryEntries\".\"scope\" IS NOT NULL\n          AND ((\"memoryEntries\".\"scope\" = 'repo' AND \"memoryEntries\".\"repoId\" IS NOT NULL AND \"memoryEntries\".\"userId\" IS NULL)\n            OR (\"memoryEntries\".\"scope\" = 'user' AND \"memoryEntries\".\"userId\" IS NOT NULL AND \"memoryEntries\".\"repoId\" IS NULL)))\n        OR (\"memoryEntries\".\"kind\" = 'reinforce' AND \"memoryEntries\".\"parentId\" IS NOT NULL AND \"memoryEntries\".\"status\" IN ('draft','active','forgotten')\n          AND \"memoryEntries\".\"scope\" IS NULL AND \"memoryEntries\".\"repoId\" IS NULL AND \"memoryEntries\".\"userId\" IS NULL)\n        OR (\"memoryEntries\".\"kind\" = 'forgot' AND \"memoryEntries\".\"parentId\" IS NOT NULL AND \"memoryEntries\".\"status\" IN ('draft','active')\n          AND \"memoryEntries\".\"scope\" IS NULL AND \"memoryEntries\".\"repoId\" IS NULL AND \"memoryEntries\".\"userId\" IS NULL)\n      "
+          "value": "\n        (\"memoryEntries\".\"kind\" = 'quote' AND \"memoryEntries\".\"parentId\" IS NULL AND \"memoryEntries\".\"status\" IS NOT NULL AND \"memoryEntries\".\"scope\" IS NOT NULL\n          AND ((\"memoryEntries\".\"scope\" = 'repo' AND \"memoryEntries\".\"repoId\" IS NOT NULL AND \"memoryEntries\".\"userId\" IS NULL)\n            OR (\"memoryEntries\".\"scope\" = 'user' AND \"memoryEntries\".\"userId\" IS NOT NULL AND \"memoryEntries\".\"repoId\" IS NULL)))\n        OR (\"memoryEntries\".\"kind\" = 'reinforce' AND \"memoryEntries\".\"parentId\" IS NOT NULL AND \"memoryEntries\".\"status\" IN ('draft','active','forgotten')\n          AND \"memoryEntries\".\"scope\" IS NOT NULL\n          AND ((\"memoryEntries\".\"scope\" = 'repo' AND \"memoryEntries\".\"repoId\" IS NOT NULL AND \"memoryEntries\".\"userId\" IS NULL)\n            OR (\"memoryEntries\".\"scope\" = 'user' AND \"memoryEntries\".\"userId\" IS NOT NULL AND \"memoryEntries\".\"repoId\" IS NULL)))\n        OR (\"memoryEntries\".\"kind\" = 'forgot' AND \"memoryEntries\".\"parentId\" IS NOT NULL AND \"memoryEntries\".\"status\" IN ('draft','active')\n          AND \"memoryEntries\".\"scope\" IS NOT NULL\n          AND ((\"memoryEntries\".\"scope\" = 'repo' AND \"memoryEntries\".\"repoId\" IS NOT NULL AND \"memoryEntries\".\"userId\" IS NULL)\n            OR (\"memoryEntries\".\"scope\" = 'user' AND \"memoryEntries\".\"userId\" IS NOT NULL AND \"memoryEntries\".\"repoId\" IS NULL)))\n      "
         },
         "memoryEntries_deleted": {
           "name": "memoryEntries_deleted",
