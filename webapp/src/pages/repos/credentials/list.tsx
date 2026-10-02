@@ -11,6 +11,7 @@ import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, Switch } from '@/components/ui'
+import { errorText } from '@/lib/sdk'
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client'
 import { useRepoStore } from '@/services/repo-store'
@@ -42,7 +43,7 @@ export function RepoCredentialList() {
     try {
       setItems((await client.credential.list({ repoId })) as RepoCredential[])
     } catch (e) {
-      setError(e instanceof Error ? e.message : '加载凭证失败')
+      setError(errorText(e))
     } finally {
       setLoading(false)
     }
@@ -71,7 +72,7 @@ export function RepoCredentialList() {
         ),
       )
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '设置失败')
+      toast.error(errorText(e))
     } finally {
       setBusyId(null)
     }
@@ -86,7 +87,7 @@ export function RepoCredentialList() {
       setItems((prev) => prev.filter((item) => item.id !== credential.id))
       toast.success('已移除')
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '移除失败')
+      toast.error(errorText(e))
     } finally {
       setBusyId(null)
     }

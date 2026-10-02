@@ -8,7 +8,7 @@ import { assertWorkfileReadable } from './workfile-access.js'
 import { parseWorkfileRef, workfileLocationMatches } from './workfile-ref.js'
 
 function attachmentNotFound(objectId: string): RpcError {
-  return new RpcError('ObjectNotFound', 'Attachment not found', {
+  return new RpcError('ObjectNotFound', '附件不存在', {
     objectType: 'attachment',
     objectId,
   })
@@ -45,15 +45,15 @@ export async function assertFileRefReadable(
       .from(workfiles)
       .leftJoin(computers, eq(computers.id, workfiles.computerId))
       .where(eq(workfiles.id, location.id))
-    if (!row) throw new RpcError('ObjectNotFound', 'Workfile not found')
+    if (!row) throw new RpcError('ObjectNotFound', '工作区文件不存在')
     await assertWorkfileReadable(
       db,
       { ownerUserId: row.ownerUserId, sourceTaskId: row.workfile.sourceTaskId },
       actor,
     )
     if (!workfileLocationMatches(row.workfile, location))
-      throw new RpcError('WorkfileReferenceMismatch', 'Workfile reference does not match metadata')
+      throw new RpcError('WorkfileReferenceMismatch', '工作区文件引用与元数据不一致')
     return
   }
-  throw new RpcError('InvalidParams', 'Unsupported file reference')
+  throw new RpcError('InvalidParams', '不支持的文件引用')
 }

@@ -17,6 +17,7 @@ import {
 } from './db/schema.js'
 import { repoMemberUserIds } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import './zod-locale.js'
 
 export const IdSchema = z.number().int().positive().safe()
 export const NameSchema = z.string().trim().min(1)
@@ -24,7 +25,7 @@ export const NameSchema = z.string().trim().min(1)
 export function parse<T>(schema: z.ZodType<T>, raw: unknown): T {
   const result = schema.safeParse(raw)
   if (!result.success)
-    throw new RpcError('InvalidParams', result.error.issues[0]?.message ?? 'Invalid params')
+    throw new RpcError('InvalidParams', result.error.issues[0]?.message ?? '参数错误')
   return result.data
 }
 
@@ -61,7 +62,7 @@ export async function getRow(
 }
 
 export function objectNotFound(type: string, id: string | number): never {
-  throw new RpcError('ObjectNotFound', `${type} not found`, {
+  throw new RpcError('ObjectNotFound', '对象不存在', {
     objectType: type,
     objectId: String(id),
   })
@@ -201,11 +202,11 @@ export function taskListRow(row: Record<string, unknown>) {
 export async function assertComputer(db: ServerOrm, computerId: number) {
   const computer = await getRow(db, 'computers', computerId)
   if (!computer)
-    throw new RpcError('ComputerNotFound', 'Computer not found', {
+    throw new RpcError('ComputerNotFound', '电脑不存在', {
       computerId,
     })
   if (computer.deletedAt !== null)
-    throw new RpcError('ComputerDeleted', 'Computer is deleted', {
+    throw new RpcError('ComputerDeleted', '电脑已被删除', {
       computerId,
     })
   return computer

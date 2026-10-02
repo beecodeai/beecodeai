@@ -154,17 +154,14 @@ export async function triggerRecurringTask(
   author: Author,
 ): Promise<boolean> {
   const [task] = await lockTaskRows(tx, [taskId])
-  if (!task) throw new RpcError('ObjectNotFound', 'Task not found')
-  if (!task.isRecurring) throw new RpcError('InvalidParams', 'Task is not recurring')
-  if (task.status !== 'open') throw new RpcError('InvalidParams', 'Task is closed')
+  if (!task) throw new RpcError('ObjectNotFound', '任务不存在')
+  if (!task.isRecurring) throw new RpcError('InvalidParams', '任务不是重复任务')
+  if (task.status !== 'open') throw new RpcError('InvalidParams', '任务已关闭')
   if (task.recurringAgentIds.length === 0)
-    throw new RpcError('InvalidParams', 'Recurring Task requires an Agent')
+    throw new RpcError('InvalidParams', '重复任务必须指定智能体')
   await assertActiveAgentIds(tx, task.recurringAgentIds)
   if ((task.recurrenceRule === null) !== (task.dtstart === null))
-    throw new RpcError(
-      'InvalidParams',
-      'Scheduled recurring Task requires recurrenceRule and dtstart',
-    )
+    throw new RpcError('InvalidParams', '定时重复任务必须提供 recurrenceRule 和 dtstart')
 
   let nextRunAt: number | null = null
   if (task.recurrenceRule !== null)
@@ -177,11 +174,10 @@ export async function triggerRecurringTask(
           .after(new Date(at), false)
           ?.getTime() ?? null
     } catch {
-      throw new RpcError('InvalidParams', 'Invalid RRULE')
+      throw new RpcError('InvalidParams', 'RRULE 无效')
     }
   if (await hasActiveRun(tx, taskId)) {
-    if (author.type !== 'system')
-      throw new RpcError('RunAlreadyActive', 'Task already has an active run')
+    if (author.type !== 'system') throw new RpcError('RunAlreadyActive', '任务已有进行中的运行')
     const [updated] = await tx
       .update(tasks)
       .set({ nextRunAt, updatedAt: at })
@@ -250,9 +246,9 @@ export async function triggerRecurringOccurrence(
   author: Author,
 ): Promise<number | null> {
   const [task] = await lockTaskRows(tx, [taskId])
-  if (!task) throw new RpcError('ObjectNotFound', 'Task not found')
-  if (!task.isRecurring) throw new RpcError('InvalidParams', 'Task is not recurring')
-  if (task.status !== 'open') throw new RpcError('InvalidParams', 'Task is closed')
+  if (!task) throw new RpcError('ObjectNotFound', '任务不存在')
+  if (!task.isRecurring) throw new RpcError('InvalidParams', '任务不是重复任务')
+  if (task.status !== 'open') throw new RpcError('InvalidParams', '任务已关闭')
 
   if (task.lastTriggeredAt === null || (await hasActiveRun(tx, taskId))) {
     const emitted = await triggerRecurringTask(tx, changes, taskId, at, author)

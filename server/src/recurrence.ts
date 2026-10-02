@@ -10,10 +10,7 @@ export function recurringCursor(input: {
   if (!input.enabled) return null
   if (input.recurrenceRule === null && input.dtstart === null) return null
   if (input.recurrenceRule === null || input.dtstart === null)
-    throw new RpcError(
-      'InvalidParams',
-      'Scheduled recurring Task requires recurrenceRule and dtstart',
-    )
+    throw new RpcError('InvalidParams', '定时重复任务必须提供 recurrenceRule 和 dtstart')
   try {
     const rule = new RRule({
       ...RRule.parseString(input.recurrenceRule),
@@ -21,6 +18,6 @@ export function recurringCursor(input: {
     })
     return rule.after(new Date(input.dtstart - 1), false)?.getTime() ?? null
   } catch {
-    throw new RpcError('InvalidParams', 'Invalid RRULE')
+    throw new RpcError('InvalidParams', 'RRULE 无效')
   }
 }

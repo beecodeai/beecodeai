@@ -76,8 +76,7 @@ function conditionSummary(input: AuditListInput): Record<string, AuditScalar> {
 const auditList: RpcHandler = async (ctx, raw) => {
   const input = parse(auditListParams, raw)
   const actor = await requireRepoReadActor(ctx)
-  if (!actor.isSuperAdmin)
-    throw new RpcError('PermissionDenied', 'Superadmin permission is required')
+  if (!actor.isSuperAdmin) throw new RpcError('PermissionDenied', '需要超级管理员权限')
 
   const limit = input.limit ?? AUDIT_LIST_DEFAULT_LIMIT
   const where = filterConditions(input)
@@ -138,8 +137,7 @@ const auditList: RpcHandler = async (ctx, raw) => {
 const auditMethods: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
   const actor = await requireRepoReadActor(ctx)
-  if (!actor.isSuperAdmin)
-    throw new RpcError('PermissionDenied', 'Superadmin permission is required')
+  if (!actor.isSuperAdmin) throw new RpcError('PermissionDenied', '需要超级管理员权限')
   return listAuditMethodCatalog()
 }
 

@@ -2,6 +2,7 @@ import { Eye, EyeOff, KeyRound, LogIn, Server, UserPlus } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Input } from '@/components/ui'
 import type { AppState, AuthScreenDraft, AuthScreenMode } from '@/hooks/use-app-state'
+import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { getServerUrl } from '@/services/server-url'
 
@@ -129,15 +130,10 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
       }
       if (codeValue === 'TooManyRequests') {
         // 服务端 message 已含剩余时长（单一格式化来源）；直接展示让用户知道等多久。
-        setError(
-          cause instanceof Error && cause.message ? cause.message : '尝试次数过多，请稍后再试',
-        )
+        setError(errorText(cause))
         return
       }
-      setError(
-        actionErrorMessage(mode, codeValue) ??
-          (cause instanceof Error ? cause.message : '操作失败'),
-      )
+      setError(errorText(cause, actionErrorMessage(mode, codeValue)))
     } finally {
       setSubmitting(false)
     }

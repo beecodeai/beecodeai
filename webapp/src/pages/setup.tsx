@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight, Server } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Button, Input } from '@/components/ui'
+import { errorText } from '@/lib/sdk'
 import { createClient } from '@/lib/sdk/client'
 import { getServerUrl, normalizeServerUrl } from '@/services/server-url'
 
@@ -38,7 +39,7 @@ export function SetupScreen({ onComplete, onCancel }: SetupScreenProps) {
       await onComplete(normalized)
     } catch (cause) {
       if (operationRef.current !== operation) return
-      setError(cause instanceof Error ? cause.message : '无法连接 Server')
+      setError(errorText(cause))
     } finally {
       if (client) await client.close().catch(() => undefined)
       if (operationRef.current === operation) setTesting(false)

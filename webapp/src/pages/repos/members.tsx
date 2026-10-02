@@ -23,7 +23,7 @@ import {
 import { Button, Skeleton } from '@/components/ui'
 import { useUserCardStore } from '@/components/user-card/user-card-store'
 import type { RepoAgent, RepoAgentStatus, RepoMember, RepoOwner } from '@/lib/schemas/repos-api'
-import { isSdkError } from '@/lib/sdk'
+import { errorText, isSdkError } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
 import { useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
@@ -39,9 +39,11 @@ type SheetState =
   | { kind: 'removeMember'; userId: number; name: string }
   | { kind: 'removeAgent'; agentId: number; name: string }
 
-function errorText(cause: unknown): string {
-  if (isSdkError(cause) && cause.code === 'ObjectAlreadyExists') return '该成员已在代码库中'
-  return cause instanceof Error ? cause.message : '操作失败'
+function memberErrorText(cause: unknown): string {
+  if (isSdkError(cause) && cause.code === 'ObjectAlreadyExists') {
+    return errorText(cause, '该成员已在代码库中')
+  }
+  return errorText(cause)
 }
 
 export function RepoMembers() {
@@ -148,7 +150,7 @@ export function RepoMembers() {
       setSelectedUserIds([])
       setSheet(null)
     } catch (cause) {
-      toast.error(errorText(cause))
+      toast.error(memberErrorText(cause))
       setSelectedUserIds([])
     }
   }
@@ -157,7 +159,7 @@ export function RepoMembers() {
     try {
       await controller.addAgent(agentId)
     } catch (cause) {
-      toast.error(errorText(cause))
+      toast.error(memberErrorText(cause))
     }
   }
 
@@ -165,7 +167,7 @@ export function RepoMembers() {
     try {
       await controller.updateOwner(userId)
     } catch (cause) {
-      toast.error(errorText(cause))
+      toast.error(memberErrorText(cause))
     }
   }
 
@@ -175,14 +177,14 @@ export function RepoMembers() {
         await controller.removeMember(sheet.userId)
         setSheet(null)
       } catch (cause) {
-        toast.error(errorText(cause))
+        toast.error(memberErrorText(cause))
       }
     } else if (sheet?.kind === 'removeAgent') {
       try {
         await controller.removeAgent(sheet.agentId)
         setSheet(null)
       } catch (cause) {
-        toast.error(errorText(cause))
+        toast.error(memberErrorText(cause))
       }
     }
   }

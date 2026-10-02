@@ -8,6 +8,7 @@ import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import type { MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import { useUserCardStore } from '@/components/user-card/user-card-store'
+import { errorText } from '@/lib/sdk'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import type { WorkflowAction } from '@/lib/task-workflow.js'
 import { useSessionStore } from '@/services/session-store'
@@ -172,7 +173,7 @@ export function useTaskDetailActions(taskId: number | undefined) {
       try {
         await updateAutoFollowUp(taskId, enabled)
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : '更新自动跟进失败')
+        toast.error(errorText(e))
       }
     },
     [taskId, updateAutoFollowUp],
@@ -185,7 +186,7 @@ export function useTaskDetailActions(taskId: number | undefined) {
       try {
         await setPinned(taskId, pinned)
       } catch (e) {
-        toast.error(e instanceof Error ? e.message : '更新置顶状态失败')
+        toast.error(errorText(e))
       } finally {
         setPinning(false)
       }

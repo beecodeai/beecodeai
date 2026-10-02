@@ -77,13 +77,13 @@ export function createPullRequestExecutionOperations(
     const workdir = await dependencies.resolveWorkdir(sessionId)
     const resolved = buildRegistry(workdir).resolve(ref)
     if (!resolved)
-      throw new RpcError('UnsupportedPullRequestPlatform', 'Unsupported pull request URL')
+      throw new RpcError('UnsupportedPullRequestPlatform', '不支持的 Pull Request 链接')
     return resolved
   }
   const resolveGlobal = async (ref: ResolvedPullRequestUrl) => {
     const resolved = buildRegistry().resolve(ref)
     if (!resolved)
-      throw new RpcError('UnsupportedPullRequestPlatform', 'Unsupported pull request URL')
+      throw new RpcError('UnsupportedPullRequestPlatform', '不支持的 Pull Request 链接')
     return resolved
   }
   const createTarget = dependencies.createTarget ?? resolveCreateTarget
@@ -143,7 +143,7 @@ export function createPullRequestExecutionOperations(
       }
       const adapter = buildRegistry(workdir).resolvePlatform(target.platform)
       if (!adapter)
-        throw new RpcError('UnsupportedPullRequestPlatform', 'Unsupported pull request platform')
+        throw new RpcError('UnsupportedPullRequestPlatform', '不支持的 Pull Request 平台')
       try {
         const result = await adapter.create({
           host: target.host,
@@ -170,7 +170,7 @@ export function createPullRequestExecutionOperations(
       }
       const adapter = buildRegistry(workdir).resolvePlatform(target.platform)
       if (!adapter)
-        throw new RpcError('UnsupportedPullRequestPlatform', 'Unsupported pull request platform')
+        throw new RpcError('UnsupportedPullRequestPlatform', '不支持的 Pull Request 平台')
       try {
         return await adapter.list({ ...input, host: target.host })
       } catch (error) {
@@ -224,15 +224,11 @@ export function createPullRequestExecutionOperations(
 }
 
 function mergeRefreshOutcomeUnknown(execution: PullRequestCommandResult): RpcError {
-  return new RpcError(
-    'OutcomeUnknown',
-    'Merge result could not be confirmed by a fresh platform view',
-    {
-      cliSucceeded: execution.succeeded,
-      cliFailureReason: execution.succeeded ? null : (execution.failure_reason ?? 'unknown'),
-      diagnostic: execution.diagnostic,
-    },
-  )
+  return new RpcError('OutcomeUnknown', '无法通过平台最新状态确认合并结果', {
+    cliSucceeded: execution.succeeded,
+    cliFailureReason: execution.succeeded ? null : (execution.failure_reason ?? 'unknown'),
+    diagnostic: execution.diagnostic,
+  })
 }
 
 function executionError(
@@ -252,8 +248,10 @@ function executionError(
       reason: error.reason,
       diagnostic: error.message,
     })
-  return new RpcError(code, error instanceof Error ? error.message : String(error), {
+  const detail = error instanceof Error ? error.message : String(error)
+  return new RpcError(code, 'Pull Request 操作失败', {
     ...platformData,
     reason: 'unknown',
+    diagnostic: detail,
   })
 }

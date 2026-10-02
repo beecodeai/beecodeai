@@ -95,12 +95,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       hasAgentChanges ||
       (input.attachmentRefs?.length ?? 0) > 0
     )
-      throw new RpcError(
-        'InvalidParams',
-        'Reaction cannot combine with workflow action, agent changes or attachments',
-      )
+      throw new RpcError('InvalidParams', '表情回应不能与流程动作、智能体变更或附件同时提交')
     if (!input.content.trim() || Buffer.byteLength(input.content, 'utf8') > 8)
-      throw new RpcError('InvalidParams', 'Reaction content must be 1..8 UTF-8 bytes')
+      throw new RpcError('InvalidParams', '表情回应内容必须为 1-8 个 UTF-8 字节')
   }
   const humanMayOmitWorkflowContent = author.type === 'human' && input.workflowAction !== undefined
   // 纯成员指令（agentChanges）允许空正文；Human 的 workflow 动作正文可选，Agent 仍必填。
@@ -108,7 +105,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     (!input.workflowAction && !hasAgentChanges && input.content.length === 0) ||
     (input.workflowAction && !input.content.trim() && !humanMayOmitWorkflowContent)
   )
-    throw new RpcError('InvalidParams', 'Workflow action requires content')
+    throw new RpcError('InvalidParams', '流程动作必须填写评论内容')
 
   const refs = isReaction ? new Set<string>() : extractAttachmentRefs(input.content)
   const attachmentIds = [...refs].map((ref) => parseAttachmentRef(ref).id)
@@ -127,7 +124,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       const taskById = new Map(lockedTasks.map((task) => [task.id, task]))
       const current = taskById.get(input.taskId)
       if (!current) objectNotFound('task', input.taskId)
-      if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+      if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
       const accessActor = actor
       const authorTaskForAccess =
         author.type === 'agent' && author.taskId !== null ? taskById.get(author.taskId) : undefined
@@ -143,7 +140,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
             and(eq(taskEvents.id, input.reactionToEventId!), eq(taskEvents.taskId, input.taskId)),
           )
           .limit(1)
-        if (!target) throw new RpcError('InvalidParams', 'Reaction target event not found')
+        if (!target) throw new RpcError('InvalidParams', '表情回应的目标事件不存在')
       }
 
       if (attachmentIds.length > 0) {
@@ -161,15 +158,13 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           const attachmentId = parseAttachmentRef(ref).id
           const attachment = ready.find((item) => item.id === attachmentId)
           if (!readyIds.has(attachmentId) || attachment?.contentDeletedAt !== null)
-            throw new RpcError('AttachmentNotReady', 'Attachment is not ready', {
+            throw new RpcError('AttachmentNotReady', '附件尚未就绪', {
               attachmentRef: ref,
             })
           if (attachment?.isTemporaryCredential && attachment.taskId !== input.taskId)
-            throw new RpcError(
-              'AttachmentReferenceMismatch',
-              'Temporary credential belongs to another Task',
-              { attachmentRef: ref },
-            )
+            throw new RpcError('AttachmentReferenceMismatch', '临时凭证属于其他任务', {
+              attachmentRef: ref,
+            })
         }
       }
 
@@ -182,7 +177,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       const explicitMembershipAgentIds = new Set<number>()
       if (input.agentChanges) {
         if (current.status !== 'open')
-          throw new RpcError('InvalidParams', 'Agent changes require an open Task')
+          throw new RpcError('InvalidParams', '智能体变更要求任务处于进行中')
         requested.push(...input.agentChanges)
         for (const change of input.agentChanges)
           if (change.action !== 'assign_role') explicitMembershipAgentIds.add(change.agentId)
@@ -219,11 +214,11 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           if (!agent) continue
           if (current.agentIds.includes(agentId)) continue
           if (agent.deletedAt !== null)
-            throw new RpcError('ComputerDeleted', 'Computer is deleted', {
+            throw new RpcError('ComputerDeleted', '电脑已删除', {
               computerId: agent.computerId,
             })
           if (repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
-            throw new RpcError('RepoComputerMismatch', 'Agent belongs to another Computer', {
+            throw new RpcError('RepoComputerMismatch', '智能体属于其他电脑', {
               repoId: repo.id,
               repoComputerId: repo.computerId,
               agentId,
@@ -259,11 +254,11 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           const agent = agentById.get(change.agentId)
           if (!agent) objectNotFound('agent', change.agentId)
           if (agent.deletedAt !== null)
-            throw new RpcError('ComputerDeleted', 'Computer is deleted', {
+            throw new RpcError('ComputerDeleted', '电脑已删除', {
               computerId: agent.computerId,
             })
           if (repo.repoType === 'local_path' && agent.computerId !== repo.computerId)
-            throw new RpcError('RepoComputerMismatch', 'Agent belongs to another Computer', {
+            throw new RpcError('RepoComputerMismatch', '智能体属于其他电脑', {
               repoId: repo.id,
               repoComputerId: repo.computerId,
               agentId: change.agentId,

@@ -13,6 +13,7 @@ import { PageLayout } from '@/components/page-layout.js'
 import { TaskForm } from '@/components/tasks/task-form.js'
 import { Button } from '@/components/ui/index.js'
 import { sortReposByPinned } from '@/lib/repo-source.js'
+import { errorText } from '@/lib/sdk'
 import { useAgentStore } from '@/services/agent-store.js'
 import { isOutcomeUnknown } from '@/services/central-mutation.js'
 import { isVirtualCollectionId, useCollectionStore } from '@/services/collection-store.js'
@@ -100,7 +101,7 @@ export function TaskFormPage() {
       navigate(-1)
     } catch (e) {
       console.error('[TaskFormPage] permanent close failed:', e)
-      toast.error(e instanceof Error ? e.message : '永久关闭失败')
+      toast.error(errorText(e))
     }
   }
 
@@ -135,11 +136,7 @@ export function TaskFormPage() {
       console.error('[TaskFormPage] submit failed:', e)
       const message = isOutcomeUnknown(e)
         ? '创建结果未知；已刷新中心任务列表，未自动重试，请先返回任务列表确认'
-        : e instanceof Error
-          ? e.message
-          : isEdit
-            ? '保存失败，请重试'
-            : '创建失败，请重试'
+        : errorText(e)
       if (isEdit) toast.error(message)
       else setError(message)
     } finally {

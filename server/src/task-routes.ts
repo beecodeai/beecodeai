@@ -83,15 +83,13 @@ async function assertValidParentLink(
     if (!target) objectNotFound('task', taskId)
     return
   }
-  if (parentTaskId === taskId)
-    throw new RpcError('InvalidParams', 'A task cannot be its own parent')
+  if (parentTaskId === taskId) throw new RpcError('InvalidParams', '任务不能作为自己的父任务')
   const chain: number[] = []
   const seen = new Set<number>([taskId])
   let cursor: number | null = parentTaskId
   while (cursor !== null) {
-    if (seen.has(cursor))
-      throw new RpcError('InvalidParams', 'The parent relationship would create a cycle')
-    if (chain.length >= 1000) throw new RpcError('InvalidParams', 'The parent chain is too deep')
+    if (seen.has(cursor)) throw new RpcError('InvalidParams', '父任务关系会形成循环')
+    if (chain.length >= 1000) throw new RpcError('InvalidParams', '父任务层级过深')
     seen.add(cursor)
     chain.push(cursor)
     const [row] = await tx
@@ -99,26 +97,24 @@ async function assertValidParentLink(
       .from(tasks)
       .where(eq(tasks.id, cursor))
       .limit(1)
-    if (!row) throw new RpcError('InvalidParams', 'Parent task not found')
+    if (!row) throw new RpcError('InvalidParams', '父任务不存在')
     cursor = row.parentTaskId
   }
   const locked = await lockTaskRows(tx, [taskId, ...chain])
   const byId = new Map(locked.map((task) => [task.id, task]))
   if (!byId.has(taskId)) objectNotFound('task', taskId)
   const parent = byId.get(parentTaskId)
-  if (!parent) throw new RpcError('InvalidParams', 'Parent task not found')
-  if (parent.status !== 'open') throw new RpcError('InvalidParams', 'Parent task is not open')
+  if (!parent) throw new RpcError('InvalidParams', '父任务不存在')
+  if (parent.status !== 'open') throw new RpcError('InvalidParams', '父任务已关闭')
   const recheck = new Set<number>([taskId])
   let node = parent
   while (true) {
-    if (recheck.has(node.id))
-      throw new RpcError('InvalidParams', 'The parent relationship would create a cycle')
+    if (recheck.has(node.id)) throw new RpcError('InvalidParams', '父任务关系会形成循环')
     recheck.add(node.id)
     if (node.parentTaskId === null) break
-    if (node.parentTaskId === taskId)
-      throw new RpcError('InvalidParams', 'The parent relationship would create a cycle')
+    if (node.parentTaskId === taskId) throw new RpcError('InvalidParams', '父任务关系会形成循环')
     const next = byId.get(node.parentTaskId)
-    if (!next) throw new RpcError('InvalidParams', 'The parent relationship changed concurrently')
+    if (!next) throw new RpcError('InvalidParams', '父任务关系已被并发修改')
     node = next
   }
 }
@@ -158,7 +154,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       .for('update')
     if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
       objectNotFound('repo', input.repoId)
-    if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+    if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
     if (!(await canUseRepo(tx, actor, input.repoId)))
       throw new RpcError('PermissionDenied', '你没有权限在该代码库创建任务')
     if (isRecurring) {
@@ -184,7 +180,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       if (!byId.has(attachmentId)) objectNotFound('attachment', attachmentId)
     }
     // 防冒领：孤儿附件首次认领必须是创建者或超管（已挂附件跳过，跨任务引用照旧）。
-    if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+    if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
     for (const attachment of claimed) assertOrphanAttachmentReadable(attachment, actor)
     const mentionedUserIds = await activeUserIdsInOrder(tx, mentions.userIds)
     const firstMentionUserId = mentionedUserIds[0]
@@ -248,7 +244,7 @@ const taskMarkReadThrough: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const userId = ctx.humanPrincipal?.userId
-  if (!userId) throw new RpcError('AuthenticationRequired', 'Human authentication is required')
+  if (!userId) throw new RpcError('AuthenticationRequired', '需要人类账号登录')
   const [task] = await ctx.deps.db.orm
     .select({ lastEventId: tasks.lastEventId })
     .from(tasks)
@@ -261,7 +257,7 @@ const taskMarkReadThrough: RpcHandler = async (ctx, raw) => {
     .where(and(eq(taskEventsTable.id, input.eventId), eq(taskEventsTable.taskId, input.taskId)))
     .limit(1)
   if (!event || input.eventId > (task.lastEventId ?? 0))
-    throw new RpcError('InvalidParams', 'eventId is not valid for task')
+    throw new RpcError('InvalidParams', 'eventId 不属于该任务')
   const [row] = await ctx.deps.db.orm
     .insert(taskUserStates)
     .values({ userId, taskId: input.taskId, lastReadEventId: input.eventId, updatedAt: Date.now() })
@@ -342,7 +338,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
     )
   }
   if (input.repoId !== undefined && input.repoIds !== undefined)
-    throw new RpcError('InvalidParams', 'repoId and repoIds cannot be combined')
+    throw new RpcError('InvalidParams', 'repoId 与 repoIds 不能同时使用')
   if (input.repoId !== undefined) conditions.push(eq(tasks.repoId, input.repoId))
   const repoIds = input.repoIds === undefined ? undefined : [...new Set(input.repoIds)].sort()
   if (repoIds !== undefined)
@@ -431,7 +427,7 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
   )
   const afterEventId = input.afterEventId ?? 0
   if (input.throughEventId !== undefined && input.throughEventId < afterEventId)
-    throw new RpcError('InvalidParams', 'throughEventId must not be before afterEventId')
+    throw new RpcError('InvalidParams', 'throughEventId 不能早于 afterEventId')
   const limit =
     input.throughEventId === undefined ? input.limit : (input.limit ?? DEFAULT_PAGE_SIZE)
   let query = ctx.deps.db.orm
@@ -484,7 +480,7 @@ const taskSetParent: RpcHandler = async (ctx, raw) => {
 const taskPinned: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive(), pinned: z.boolean() }), raw)
   const userId = ctx.humanPrincipal?.userId
-  if (!userId) throw new RpcError('AuthenticationRequired', 'Human authentication is required')
+  if (!userId) throw new RpcError('AuthenticationRequired', '需要人类账号登录')
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx) => {
     const current = await requiredTask(tx, input.id)
     const [existing] = await tx
@@ -506,7 +502,7 @@ const taskPinned: RpcHandler = async (ctx, raw) => {
 const taskWatching: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive(), watching: z.boolean() }), raw)
   const userId = ctx.humanPrincipal?.userId
-  if (!userId) throw new RpcError('AuthenticationRequired', 'Human authentication is required')
+  if (!userId) throw new RpcError('AuthenticationRequired', '需要人类账号登录')
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx) => {
     const current = await requiredTask(tx, input.id)
     await upsertTaskUserState(tx, userId, input.id, { watching: input.watching })

@@ -62,9 +62,13 @@ const api = {
   resource: vi.fn(),
   status: vi.fn(),
 }
-vi.mock('@/lib/sdk', () => ({
-  isSdkError: (error: unknown) => error instanceof Error && 'code' in error,
-}))
+vi.mock('@/lib/sdk', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/sdk')>()
+  return {
+    ...actual,
+    isSdkError: (error: unknown) => error instanceof Error && 'code' in error,
+  }
+})
 vi.mock('@/services/agent-client', () => ({
   getClient: () => (clientAvailable ? { computer: api } : null),
 }))
@@ -183,7 +187,7 @@ describe('Computer store', () => {
 
     expect(useComputerStore.getState().healthByComputerId[31]).toMatchObject({
       errorCode: 'ComputerDeleted',
-      error: 'Computer is deleted',
+      error: 'Computer is deleted（错误码：ComputerDeleted）',
     })
   })
 

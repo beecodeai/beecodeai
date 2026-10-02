@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ResourceFact } from '@/components/chat/session-info-fact-sections'
 import type { GitStatusResult } from '@/lib/schemas/agents-api'
+import { errorText } from '@/lib/sdk'
 import type { SessionRuntimeInfoResponse } from '@/lib/sdk/modules/session'
 import { getClient } from '@/services/agent-client'
 import { useComputerStore } from '@/services/computer-store'
 import { deriveResourceFact, deriveWorkdirFact } from '@/services/session-info-facts'
 import { useSessionStatusStore } from '@/services/session-status-store'
 import type { SessionConfig } from '@/services/session-store'
+
+const GIT_STATUS_ERROR_TEXT: Record<string, string> = {
+  timeout: '读取 Git 状态超时，请稍后重试',
+  output_limit: 'Git 状态输出过大，无法完整读取',
+  git_not_found: '目标电脑未安装 Git',
+  command_failed: 'Git 状态读取失败',
+}
 
 export function useSessionDetailFacts(
   sessionId: number | undefined,
@@ -49,11 +57,16 @@ export function useSessionDetailFacts(
         })
         if (!isCurrent()) return
         setGitInfo(result.status === 'git' ? result : null)
-        setGitStatusMessage(result.status === 'error' ? result.message : null)
+        if (result.status === 'error') {
+          console.error('[SessionDetail] git status error:', result.reason, result.message)
+          setGitStatusMessage(GIT_STATUS_ERROR_TEXT[result.reason] ?? 'Git 状态读取失败')
+        } else {
+          setGitStatusMessage(null)
+        }
       } catch (error) {
         if (!isCurrent()) return
         console.error('[SessionDetail] Failed to load git status:', error)
-        setGitStatusMessage(error instanceof Error ? error.message : 'Git 状态读取失败')
+        setGitStatusMessage(errorText(error))
       }
     })()
 

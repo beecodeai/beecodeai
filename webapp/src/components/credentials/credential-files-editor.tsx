@@ -14,6 +14,7 @@ import { useRef } from 'react'
 import { toast } from 'sonner'
 import { v4 as uuidv4 } from 'uuid'
 import { Button, Input, Textarea } from '@/components/ui'
+import { errorText } from '@/lib/sdk'
 import {
   base64ToBytes,
   bytesToBase64,
@@ -62,7 +63,12 @@ export async function fileToEditor(file: File): Promise<CredentialFileEditorItem
   if (file.size > MAX_CREDENTIAL_FILE_BYTES) {
     throw new Error(`文件 ${file.name} 超过 100 KiB 上限`)
   }
-  const bytes = new Uint8Array(await file.arrayBuffer())
+  let bytes: Uint8Array
+  try {
+    bytes = new Uint8Array(await file.arrayBuffer())
+  } catch {
+    throw new Error('文件读取失败')
+  }
   const text = tryDecodeUtf8(bytes)
   return {
     key: uuidv4(),
@@ -145,7 +151,7 @@ export function CredentialFilesEditor({ files, onChange }: CredentialFilesEditor
         items.push(await fileToEditor(file))
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '文件读取失败')
+      toast.error(errorText(error))
       return
     }
 

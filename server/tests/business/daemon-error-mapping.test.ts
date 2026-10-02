@@ -24,7 +24,7 @@ describe('Daemon business error propagation', () => {
       daemonRpcError(new DaemonClientError('DaemonRpcError', 'invalid detail', { status: 500 })),
     ).toMatchObject({
       code: 'InvalidDaemonResponse',
-      message: 'Daemon returned an invalid error',
+      message: '电脑端返回了无效的响应',
     })
   })
 

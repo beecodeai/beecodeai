@@ -461,7 +461,7 @@ describe('attachment upload limit', () => {
         sizeBytes: 1,
         actor: { userId: 1, isSuperAdmin: false },
       }),
-    ).rejects.toMatchObject({ code: 'InternalError', message: 'Attachment size mismatch' })
+    ).rejects.toMatchObject({ code: 'InternalError', message: '附件大小不一致' })
   })
 
   it('rejects an oversized staged file even when the declared size is within the limit', async () => {

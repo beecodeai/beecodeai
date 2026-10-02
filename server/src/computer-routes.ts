@@ -56,7 +56,7 @@ function computerResponse(
 
 const computerCreate: RpcHandler = async (ctx, raw) => {
   if (!ctx.humanPrincipal)
-    throw new RpcError('AuthenticationRequired', 'Human authentication is required', undefined, 401)
+    throw new RpcError('AuthenticationRequired', '需要人类账号登录', undefined, 401)
   const p = parse(z.object({ name: NameSchema }), raw)
   const userId = ctx.humanPrincipal.userId
   const actor = await requireAuditActor(ctx)
@@ -109,7 +109,7 @@ const computerGet: RpcHandler = async (ctx, raw) => {
     .from(computers)
     .leftJoin(users, eq(users.id, computers.ownerUserId))
     .where(eq(computers.id, p.id))
-  if (!row) throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
+  if (!row) throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: p.id })
   const daemonLatestBuildId = listDaemonBuildIds(resolveServerArtifactsDir())[0] ?? null
   return computerResponse(row.computer, row.ownerDisplayName, daemonLatestBuildId)
 }
@@ -124,7 +124,7 @@ const computerRename: RpcHandler = async (ctx, raw) => {
       .set({ name: p.name, updatedAt: now() })
       .where(and(eq(computers.id, p.id), isNull(computers.deletedAt)))
       .returning()
-    if (!updated) throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
+    if (!updated) throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: p.id })
     const daemonLatestBuildId = listDaemonBuildIds(resolveServerArtifactsDir())[0] ?? null
     return computerResponse(updated, null, daemonLatestBuildId)
   } catch (error) {
@@ -134,8 +134,7 @@ const computerRename: RpcHandler = async (ctx, raw) => {
 
 const computerInstall: RpcHandler = async (ctx, raw) => {
   const human = ctx.humanPrincipal
-  if (!human)
-    throw new RpcError('AuthenticationRequired', 'Human authentication is required', undefined, 401)
+  if (!human) throw new RpcError('AuthenticationRequired', '需要人类账号登录', undefined, 401)
   const p = parse(z.object({ id: IdSchema }), raw)
   const time = now()
   const expiresAt = time + ENROLLMENT_TTL_MS
@@ -148,14 +147,13 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
       .where(eq(computers.id, p.id))
       .for('update')
       .limit(1)
-    if (!computer)
-      throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
+    if (!computer) throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: p.id })
     // 提权口修复：注册码只签发给 owner 或超管；归属判定先于删除态，非 owner 对已软删
     // Computer 也回 403，不泄漏删除态（提案 v8 §4）。
     if (Number(computer.ownerUserId) !== human.userId && !human.isSuperAdmin)
       throw new RpcError('PermissionDenied', '你没有管理该电脑的权限')
     if (computer.deletedAt !== null)
-      throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
+      throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: p.id })
     const enrollmentCode =
       computer.enrollmentCode !== null &&
       computer.enrollmentExpiresAt !== null &&
@@ -206,8 +204,7 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
 const computerEnroll: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }), raw)
   const enrollmentCode = ctx.rawEnrollmentCode
-  if (!enrollmentCode)
-    throw new RpcError('CredentialMissing', 'Enrollment credential is required', undefined, 401)
+  if (!enrollmentCode) throw new RpcError('CredentialMissing', '缺少注册凭证', undefined, 401)
   const box = ctx.deps.secretBox
   return db(ctx).transaction(async (tx) => {
     const [computer] = await tx
@@ -217,20 +214,20 @@ const computerEnroll: RpcHandler = async (ctx, raw) => {
       .for('update')
       .limit(1)
     if (!computer)
-      throw new RpcError('ComputerNotFound', 'Computer not found', {
+      throw new RpcError('ComputerNotFound', '电脑不存在', {
         computerId: p.computerId,
       })
     if (computer.deletedAt !== null)
-      throw new RpcError('ComputerDeleted', 'Computer has been deleted', {
+      throw new RpcError('ComputerDeleted', '电脑已删除', {
         computerId: p.computerId,
       })
     if (
       computer.enrollmentCode === null ||
       box.open(SECRET_AAD.computersEnrollmentCode, computer.enrollmentCode) !== enrollmentCode
     )
-      throw new RpcError('EnrollmentCodeInvalid', 'Enrollment code is invalid', undefined, 401)
+      throw new RpcError('EnrollmentCodeInvalid', '注册码无效', undefined, 401)
     if (computer.enrollmentExpiresAt === null || computer.enrollmentExpiresAt <= now())
-      throw new RpcError('EnrollmentCodeExpired', 'Enrollment code has expired')
+      throw new RpcError('EnrollmentCodeExpired', '注册码已过期')
     const existingToken =
       computer.computerToken === null
         ? null
@@ -280,8 +277,7 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
       .where(eq(computers.id, p.id))
       .for('update')
       .limit(1)
-    if (!computer)
-      throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
+    if (!computer) throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: p.id })
     // 软删=删除：已软删 -> 404；非 owner/超管 -> 403（提案 v7 §3）
     await assertComputerControl(tx, actor, p.id)
     const at = now()
@@ -369,7 +365,7 @@ const daemonHostSync: RpcHandler = async (ctx, raw) => {
       .for('update')
       .limit(1)
     if (!row)
-      throw new RpcError('ComputerNotFound', 'Computer not found', {
+      throw new RpcError('ComputerNotFound', '电脑不存在', {
         computerId: principal.computerId,
       })
     const at = now()
@@ -434,17 +430,13 @@ const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
       .where(eq(computers.id, p.id))
       .for('update')
       .limit(1)
-    if (!row) throw new RpcError('ComputerNotFound', 'Computer not found', { computerId: p.id })
+    if (!row) throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: p.id })
     await assertComputerControl(tx, actor, p.id)
     if (row.daemonInstalledBuildId === null)
-      throw new RpcError(
-        'ComputerNeverInstalled',
-        'Daemon has never been installed on this computer',
-        { computerId: p.id },
-      )
+      throw new RpcError('ComputerNeverInstalled', '该电脑从未安装过 Daemon', { computerId: p.id })
     const buildId = p.buildId ?? listDaemonBuildIds(root)[0] ?? null
     if (buildId === null)
-      throw new RpcError('DaemonArtifactMissing', 'No Daemon artifact is available', {
+      throw new RpcError('DaemonArtifactMissing', '没有可用的 Daemon 安装包', {
         computerId: p.id,
       })
     if (buildId === row.daemonInstalledBuildId) {
@@ -461,7 +453,7 @@ const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
       return { accepted: false as const, computerId: p.id, buildId }
     }
     if (!resolveDaemonInstallPlan(root, buildId, canonicalComputerPlatform(row.platform), row.arch))
-      throw new RpcError('DaemonArtifactMissing', 'Daemon artifact is missing for this computer', {
+      throw new RpcError('DaemonArtifactMissing', '该电脑缺少 Daemon 安装包', {
         computerId: p.id,
         buildId,
       })
@@ -487,7 +479,7 @@ const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
     return { accepted: true as const, buildId }
   })
   if (!outcome.accepted)
-    throw new RpcError('AlreadyUpToDate', 'Daemon is already at the requested build', {
+    throw new RpcError('AlreadyUpToDate', 'Daemon 已是指定版本', {
       computerId: outcome.computerId,
       buildId: outcome.buildId,
     })

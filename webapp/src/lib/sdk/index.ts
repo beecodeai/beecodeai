@@ -37,6 +37,7 @@ export type { UsageModule, UsageReport } from './modules/usage.js'
 
 // ─── 错误类型 ──────────────────────────────────────────────────────────
 
+export { errorText } from './error-text.js'
 export type { SdkErrorCode } from './errors.js'
 export {
   ErrorCode,

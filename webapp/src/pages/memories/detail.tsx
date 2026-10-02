@@ -22,7 +22,7 @@ import {
   DrawerTitle,
 } from '@/components/ui'
 import type { MemoryChild, MemoryGetResult, MemorySource } from '@/lib/schemas/memories-api'
-import { isSdkError } from '@/lib/sdk'
+import { errorText, isSdkError } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { useUserStore } from '@/services/user-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
@@ -202,11 +202,10 @@ export function MemoryDetailPage() {
       setResult(await client.memory.get(id))
     } catch (cause) {
       setResult(null)
-      console.error(cause)
       setError(
         isSdkError(cause) && cause.code === 'ObjectNotFound'
-          ? '记忆不存在或已删除'
-          : '记忆加载失败',
+          ? errorText(cause, '记忆不存在或已删除')
+          : errorText(cause),
       )
     } finally {
       setLoading(false)
@@ -224,7 +223,7 @@ export function MemoryDetailPage() {
       toast.success('已删除')
       navigate(-1)
     } catch (cause) {
-      toast.error(memoryErrorMessage(cause, '删除失败'))
+      toast.error(memoryErrorMessage(cause))
       setDeleting(false)
       setConfirmOpen(false)
     }

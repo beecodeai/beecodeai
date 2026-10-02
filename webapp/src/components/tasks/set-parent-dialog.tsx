@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import type { TaskConfig } from '@/lib/schemas/task-events'
+import { errorText } from '@/lib/sdk'
 import { WORKFLOW_STAGE_LABELS } from '@/lib/task-workflow.js'
 import { cn } from '@/lib/utils'
 import { useAgentStore } from '@/services/agent-store'
@@ -50,7 +51,7 @@ export function SetParentDialog({ open, onClose, task }: SetParentDialogProps) {
     try {
       await Promise.all(missing.map((id) => refreshTaskMetadata(id, { throwOnError: true })))
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : '加载关联任务失败')
+      setLoadError(errorText(error))
     } finally {
       setLoading(false)
     }
@@ -77,7 +78,7 @@ export function SetParentDialog({ open, onClose, task }: SetParentDialogProps) {
       await setParent(task.id, parentTaskId)
       onClose()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : '设置父任务失败')
+      toast.error(errorText(error))
     } finally {
       setSubmitting(false)
     }

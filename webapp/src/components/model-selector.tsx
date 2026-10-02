@@ -10,6 +10,7 @@ import {
   DrawerTitle,
 } from '@/components/ui/drawer'
 import type { BuiltinModels } from '@/lib/schemas/runtime-api'
+import { errorText } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
 import type { ProviderConfig } from '@/services/provider-store'
@@ -187,7 +188,7 @@ export function ModelSelectField({
         if (stopped) return
         authAttemptRef.current = null
         setAuthAttemptId(null)
-        setAuthError(cause instanceof Error ? cause.message : 'CodeBuddy 登录状态查询失败')
+        setAuthError(errorText(cause))
       }
     }
 
@@ -220,7 +221,7 @@ export function ModelSelectField({
     } catch (cause) {
       if (authAttemptRef.current !== attemptId) return
       cancelCodeBuddyAuth()
-      setAuthError(cause instanceof Error ? cause.message : 'CodeBuddy 登录启动失败')
+      setAuthError(errorText(cause))
     } finally {
       if (authAttemptRef.current === attemptId) setAuthLoading(false)
     }

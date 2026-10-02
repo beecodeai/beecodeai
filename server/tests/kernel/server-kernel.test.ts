@@ -110,7 +110,7 @@ describe('minimal HTTP kernel', () => {
       expect(response.status).toBe(404)
       expect(await response.json()).toEqual({
         code: 'MethodNotFound',
-        message: `Method not found: ${method}`,
+        message: `接口方法不存在：${method}`,
       })
     }
     expect((await fetch(`${base}/api/status`)).status).toBe(404)

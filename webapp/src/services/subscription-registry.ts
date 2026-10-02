@@ -1,4 +1,4 @@
-import { isSdkError } from '@/lib/sdk/errors.js'
+import { errorText, isSdkError } from '@/lib/sdk'
 
 export type RelayUnavailableReason =
   | 'store-not-found'
@@ -27,7 +27,7 @@ interface Subscription {
 }
 
 function unavailableState(error: unknown): SessionRelayState {
-  const diagnostic = error instanceof Error ? error.message : '实时消息订阅失败'
+  const diagnostic = errorText(error)
   if (!isSdkError(error)) return { kind: 'unavailable', reason: 'unknown', diagnostic }
   const reason: RelayUnavailableReason =
     error.code === 'MessageStoreNotFound'

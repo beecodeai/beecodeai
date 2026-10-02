@@ -93,7 +93,7 @@ describe('runtimeWorker daemon callbacks', () => {
         { registry: {} as never, requestId: 'r1' },
         { sessionId: 335153, workerInstanceId: 'test-worker', port: 0 },
       ),
-    ).rejects.toThrow(/runtimeWorker\/bootstrap/)
+    ).rejects.toMatchObject({ data: { label: 'daemon/runtimeWorker/bootstrap' } })
   })
 
   it('projects a committed watermark through the active daemon registry', async () => {

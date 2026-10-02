@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { errorText } from '@/lib/sdk'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
 
@@ -51,7 +52,7 @@ export function ChangeRepoDialog({ open, onClose, taskId, currentRepoId }: Chang
         onClose()
       } catch (error) {
         await loadTask(taskId)
-        toast.error(error instanceof Error ? error.message : '更换代码库失败')
+        toast.error(errorText(error))
       } finally {
         setSubmitting(false)
       }

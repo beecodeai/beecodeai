@@ -109,6 +109,10 @@ describe('Session relay subscription registry', () => {
       onState: (s) => states.push(s),
       client,
     })
-    expect(states.at(-1)).toEqual({ kind: 'unavailable', reason, diagnostic: 'arbitrary' })
+    expect(states.at(-1)).toEqual({
+      kind: 'unavailable',
+      reason,
+      diagnostic: 'arbitrary（错误码：' + code + '）',
+    })
   })
 })

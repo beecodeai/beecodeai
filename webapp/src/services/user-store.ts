@@ -5,7 +5,7 @@
  * 通过 SDK client.user.* 读取；随 APP 启动加载（与 agent/computer 一致）。
  */
 import { create } from 'zustand'
-import { SdkError } from '@/lib/sdk/errors'
+import { errorText } from '@/lib/sdk'
 import type { HumanUser } from '@/lib/sdk/modules/auth'
 import { getClient } from '@/services/agent-client'
 import type { StoreRefreshOptions } from '@/services/store-refresh-options'
@@ -40,8 +40,7 @@ export const useUserStore = create<UserStore>()((set, get) => ({
       const users = await client.user.list()
       if (options?.shouldCommit?.() !== false) set({ users, loading: false })
     } catch (e) {
-      if (options?.shouldCommit?.() !== false)
-        set({ loading: false, error: e instanceof SdkError ? e.message : '加载用户列表失败' })
+      if (options?.shouldCommit?.() !== false) set({ loading: false, error: errorText(e) })
       if (options?.throwOnError) throw e
     }
   },

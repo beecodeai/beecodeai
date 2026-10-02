@@ -8,9 +8,9 @@ describe('getTriggerErrorMessage', () => {
       getTriggerErrorMessage(
         new SdkError('Task already has an active run', 409, 'RunAlreadyActive'),
       ),
-    ).toBe('任务仍在执行中，本次未触发')
+    ).toBe('任务仍在执行中，本次未触发（错误码：RunAlreadyActive）')
     expect(getTriggerErrorMessage(new SdkError('Task not found', 404, 'ObjectNotFound'))).toBe(
-      '任务不存在',
+      '任务不存在（错误码：ObjectNotFound）',
     )
   })
 })

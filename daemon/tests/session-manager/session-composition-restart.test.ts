@@ -752,7 +752,7 @@ describe('Session composition accepted checkpoint boundary', () => {
     expect(requestedAfter).not.toContain(2)
     const fetchCountAfterFailure = requestedAfter.length
     const materializeCountAfterFailure = materialize.mock.calls.length
-    expect(() => built.manager.eventsAvailable(335153)).toThrow('not available')
+    expect(() => built.manager.eventsAvailable(335153)).toThrow('会话 335153 不存在或不可用')
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(requestedAfter).toHaveLength(fetchCountAfterFailure)
     expect(materialize).toHaveBeenCalledTimes(materializeCountAfterFailure)
@@ -849,7 +849,7 @@ describe('Session composition accepted checkpoint boundary', () => {
     expect(prompts[0]).toContain('event-1')
     expect(prompts[0]).not.toContain('event-2')
     const fetchCountAfterDrop = requestedAfter.length
-    expect(() => first.manager.eventsAvailable(335153)).toThrow('not available')
+    expect(() => first.manager.eventsAvailable(335153)).toThrow('会话 335153 不存在或不可用')
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(requestedAfter).toHaveLength(fetchCountAfterDrop)
 

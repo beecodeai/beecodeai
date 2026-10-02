@@ -38,6 +38,19 @@ export type {
   SessionRegistryOptions,
 } from './types'
 
+const SESSION_STATUS_LABELS: Record<SessionEntryStatus, string> = {
+  preparing: '准备中',
+  opening: '启动中',
+  idle: '空闲',
+  'turn-running': '轮次执行中',
+  'turn-error': '轮次出错',
+  closing: '关闭中',
+}
+
+function sessionStatusLabel(status: SessionEntryStatus): string {
+  return SESSION_STATUS_LABELS[status]
+}
+
 /**
  * 一条输入的消费等待结果：
  * - `consumed`：runtime 在受理/取队点产出了 `InputConsumed`，可以提交 durable 水位；
@@ -275,7 +288,7 @@ export class SessionRegistry {
   /** 注册占位 entry（只创建 buffer，不创建 TurnQueue 和 RuntimeSessionHandle）。 */
   registerPlaceholder(sessionId: number): SessionEntry {
     if (this.entries.has(sessionId)) {
-      throw new RpcError('InvalidParams', `Session already exists: ${sessionId}`)
+      throw new RpcError('InvalidParams', `会话 ${sessionId} 已存在`)
     }
     const buffer = this.buffers.create(sessionId)
     const entry: SessionEntry = {
@@ -307,10 +320,10 @@ export class SessionRegistry {
   attachTurnQueue(sessionId: number): TurnQueue<QueuedTaskEvent> {
     const entry = this.entries.get(sessionId)
     if (!entry) {
-      throw new RpcError('SessionNotFound', `Session not found: ${sessionId}`)
+      throw new RpcError('SessionNotFound', `会话 ${sessionId} 不存在`)
     }
     if (entry.turnQueue) {
-      throw new RpcError('InvalidParams', `Session ${sessionId} turnQueue already attached`)
+      throw new RpcError('InvalidParams', `会话 ${sessionId} 的输入队列已挂载`)
     }
     const turnQueue = new TurnQueue<QueuedTaskEvent>()
     entry.turnQueue = turnQueue
@@ -322,7 +335,7 @@ export class SessionRegistry {
     const entry = this.entries.get(sessionId)
     if (!entry) return
     if (entry.status !== 'preparing' && entry.status !== 'opening') {
-      throw new RpcError('InvalidParams', `Session ${sessionId} is already active`)
+      throw new RpcError('InvalidParams', `会话 ${sessionId} 已处于活动状态`)
     }
     this.idleTimers.cancel(sessionId)
     this.cancelPromptDriver(sessionId)
@@ -338,7 +351,7 @@ export class SessionRegistry {
     const entry = this.entries.get(sessionId)
     if (!entry) return
     if (!this.isManagedWorker(entry)) {
-      throw new RpcError('InvalidParams', `Session ${sessionId} is not a managed Worker session`)
+      throw new RpcError('InvalidParams', `会话 ${sessionId} 不是受管的 Worker 会话`)
     }
     this.idleTimers.cancel(sessionId)
     this.cancelPromptDriver(sessionId)
@@ -367,9 +380,9 @@ export class SessionRegistry {
       return this.startSession(existing, args)
     } else if (existing) {
       if (existing.status === 'closing') {
-        throw new RpcError('InvalidParams', `Session is closing: ${args.sessionId}`)
+        throw new RpcError('InvalidParams', `会话 ${args.sessionId} 正在关闭`)
       }
-      throw new RpcError('InvalidParams', `Session already exists: ${args.sessionId}`)
+      throw new RpcError('InvalidParams', `会话 ${args.sessionId} 已存在`)
     }
 
     // 新建路径：先创建 preparing entry，再用 attachTurnQueue（统一入口）挂载 turnQueue，
@@ -397,22 +410,16 @@ export class SessionRegistry {
   openWorkerSession(args: OpenWorkerSessionArgs): SessionEntry {
     const entry = this.entries.get(args.sessionId)
     if (!entry) {
-      throw new RpcError('SessionNotFound', `Session not found: ${args.sessionId}`)
+      throw new RpcError('SessionNotFound', `会话 ${args.sessionId} 不存在`)
     }
     if (entry.status !== 'preparing' && entry.status !== 'opening') {
-      throw new RpcError('InvalidParams', `Session already active: ${args.sessionId}`)
+      throw new RpcError('InvalidParams', `会话 ${args.sessionId} 已处于活动状态`)
     }
     if (!entry.turnQueue) {
-      throw new RpcError(
-        'InvalidParams',
-        `Session ${entry.sessionId} turnQueue not attached (call attachTurnQueue first)`,
-      )
+      throw new RpcError('InvalidParams', `会话 ${entry.sessionId} 的输入队列未挂载`)
     }
     if (entry.messageWriter || entry.messageReader || entry.projector) {
-      throw new RpcError(
-        'InvalidParams',
-        `Session ${entry.sessionId} message resources already open`,
-      )
+      throw new RpcError('InvalidParams', `会话 ${entry.sessionId} 的消息资源已打开`)
     }
 
     entry.agentId = args.agentId
@@ -444,7 +451,7 @@ export class SessionRegistry {
   projectWorkerMessages(sessionId: number, committedThrough: number): void {
     const entry = this.requireEntry(sessionId)
     if (!this.isManagedWorker(entry) || !entry.projector || entry.messageWriter) {
-      throw new RpcError('InvalidParams', `Session ${sessionId} is not a managed Worker session`)
+      throw new RpcError('InvalidParams', `会话 ${sessionId} 不是受管的 Worker 会话`)
     }
     try {
       entry.projector.projectThrough(committedThrough)
@@ -453,7 +460,7 @@ export class SessionRegistry {
       console.error(`[session-registry] message projection failed for ${sessionId}:`, error)
       throw new RpcError(
         'MessageProjectionFailed',
-        `Message projection failed for session ${sessionId}: ${error instanceof Error ? error.message : String(error)}`,
+        `会话 ${sessionId} 的消息投影失败：${error instanceof Error ? error.message : String(error)}`,
         { sessionId, committedThrough },
       )
     }
@@ -621,7 +628,7 @@ export class SessionRegistry {
     const entry = this.entries.get(sessionId)
     if (!entry) return undefined
     if (!this.isManagedWorker(entry) || !entry.projector || entry.messageWriter) {
-      throw new RpcError('InvalidParams', `Session ${sessionId} is not a managed Worker session`)
+      throw new RpcError('InvalidParams', `会话 ${sessionId} 不是受管的 Worker 会话`)
     }
 
     let message = error instanceof Error ? error.message : String(error)
@@ -657,10 +664,7 @@ export class SessionRegistry {
    */
   private startSession(entry: SessionEntry, args: OpenSessionArgs): SessionEntry {
     if (!entry.turnQueue) {
-      throw new RpcError(
-        'InvalidParams',
-        `Session ${entry.sessionId} turnQueue not attached (call attachTurnQueue first)`,
-      )
+      throw new RpcError('InvalidParams', `会话 ${entry.sessionId} 的输入队列未挂载`)
     }
     // 创建 per-session message store
     if (entry.taskId && !entry.messageWriter) {
@@ -694,7 +698,10 @@ export class SessionRegistry {
   async interrupt(sessionId: number): Promise<void> {
     const entry = this.requireEntry(sessionId)
     if (entry.status === 'preparing' || entry.status === 'opening') {
-      throw new RpcError('SessionNotReady', `Session ${sessionId} is still ${entry.status}`)
+      throw new RpcError(
+        'SessionNotReady',
+        `会话 ${sessionId} 仍处于${sessionStatusLabel(entry.status)}状态`,
+      )
     }
     this.touch(sessionId)
     await entry.session.interrupt()
@@ -1258,7 +1265,7 @@ export class SessionRegistry {
 
   private requireEntry(sessionId: number): SessionEntry {
     const entry = this.entries.get(sessionId)
-    if (!entry) throw new RpcError('SessionNotFound', `Session not found: ${sessionId}`)
+    if (!entry) throw new RpcError('SessionNotFound', `会话 ${sessionId} 不存在`)
     return entry
   }
 }

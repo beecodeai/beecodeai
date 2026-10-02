@@ -96,13 +96,13 @@ export class HttpClient {
   async #errorFromResponse(response: Response): Promise<SdkError> {
     const errorBody = await response.text()
     try {
-      return (
-        this.#errorFromValue(JSON.parse(errorBody), response.status) ??
-        new SdkError(errorBody || `HTTP ${response.status}`, response.status, 'HttpError')
-      )
-    } catch {
-      return new SdkError(errorBody || `HTTP ${response.status}`, response.status, 'HttpError')
+      const parsed = this.#errorFromValue(JSON.parse(errorBody), response.status)
+      if (parsed) return parsed
+    } catch (error) {
+      console.error('[http] errorFromResponse invalid JSON', response.status, errorBody, error)
     }
+    if (errorBody) console.error('[http] errorFromResponse', response.status, errorBody)
+    return new SdkError('服务请求失败，请稍后重试', response.status, 'HttpError')
   }
 
   #errorFromValue(value: unknown, status: number): SdkError | undefined {
@@ -186,10 +186,11 @@ export class HttpClient {
       if (err instanceof SdkError) throw err
 
       if (err instanceof Error && err.name === 'AbortError') {
-        throw new SdkError(`Request timeout: ${method} (${effectiveTimeout}ms)`, 408, 'Timeout')
+        throw new SdkError('请求超时，请稍后重试', 408, 'Timeout')
       }
 
-      throw new SdkError(err instanceof Error ? err.message : String(err), 0, 'NetworkError')
+      console.error('[http] network error', method, err)
+      throw new SdkError('网络连接失败，请检查网络后重试', 0, 'NetworkError')
     }
   }
 
@@ -264,10 +265,11 @@ export class HttpClient {
       if (err instanceof SdkError) throw err
 
       if (err instanceof Error && err.name === 'AbortError') {
-        throw new SdkError(`Upload timeout: ${url} (${effectiveTimeout}ms)`, 408, 'Timeout')
+        throw new SdkError('上传超时，请稍后重试', 408, 'Timeout')
       }
 
-      throw new SdkError(err instanceof Error ? err.message : String(err), 0, 'NetworkError')
+      console.error('[http] upload network error', url, err)
+      throw new SdkError('网络连接失败，请检查网络后重试', 0, 'NetworkError')
     } finally {
       signal?.removeEventListener('abort', abort)
     }

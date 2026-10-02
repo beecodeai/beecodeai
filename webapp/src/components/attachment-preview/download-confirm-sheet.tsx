@@ -9,6 +9,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui/drawer'
+import { errorText } from '@/lib/sdk'
 import { pushOverlayBackHandler } from '@/navigation/overlay-back'
 import { useDownloadConfirmStore } from './download-confirm-store'
 import { downloadPreviewFile } from './download-preview-file'
@@ -27,9 +28,7 @@ export function DownloadConfirmSheet() {
     if (!target) return
     close()
     void downloadPreviewFile(target.attachmentSrc, target.filename).catch((cause) => {
-      toast.error('下载失败', {
-        description: cause instanceof Error ? cause.message : String(cause),
-      })
+      toast.error(errorText(cause))
     })
   }
 

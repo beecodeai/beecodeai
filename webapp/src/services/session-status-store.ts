@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { SessionStatus } from '@/lib/schemas/sessions'
-import { isSdkError } from '@/lib/sdk'
+import { errorText, isSdkError } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 
 export interface SessionStatusEntry {
@@ -72,7 +72,7 @@ export const useSessionStatusStore = create<SessionStatusState>()((set) => ({
               loading: false,
               value: null,
               errorCode: isSdkError(error) ? error.code : null,
-              error: error instanceof Error ? error.message : '加载 Session 状态失败',
+              error: errorText(error),
             },
           },
         }))

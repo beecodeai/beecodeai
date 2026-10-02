@@ -411,11 +411,7 @@ export class WsTransport {
       const error =
         cause instanceof SdkError
           ? cause
-          : new SdkError(
-              `Failed to create WebSocket: ${cause instanceof Error ? cause.message : String(cause)}`,
-              0,
-              'NetworkError',
-            )
+          : new SdkError('网络连接失败，请检查网络后重试', 0, 'NetworkError')
       this.logger.warn('WS attempt creation failed', { origin, error: error.message })
       if (this.credentialLookup?.id === id) this.credentialLookup = null
       if (!lookup.settled) {
@@ -670,9 +666,10 @@ export class WsTransport {
         generation.ws.send(JSON.stringify({ type: 'ping' }))
         this.startPongTimeout(generationId)
       } catch (error) {
+        this.logger.warn('WS heartbeat send failed', { error })
         this.terminateGeneration(
           generationId,
-          error instanceof Error ? error : new SdkError(String(error), 0, 'NetworkError'),
+          new SdkError('网络连接失败，请检查网络后重试', 0, 'NetworkError'),
           { retry: true, closeCode: 4002, closeReason: 'Heartbeat send failed' },
         )
       }

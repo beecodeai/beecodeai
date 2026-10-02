@@ -27,6 +27,7 @@ import {
   Input,
   Textarea,
 } from '@/components/ui'
+import { errorText } from '@/lib/sdk'
 import type { CredentialDetail } from '@/lib/sdk/modules/credential.js'
 import { useUnsavedChanges } from '@/navigation/unsaved-guard'
 import { getClient } from '@/services/agent-client'
@@ -170,7 +171,7 @@ export function CredentialForm() {
     client.credential
       .get({ id })
       .then((data) => applyDetail(data))
-      .catch((e: Error) => setError(e.message || '加载凭证失败'))
+      .catch((e: unknown) => setError(errorText(e)))
       .finally(() => setLoading(false))
   }, [isDetail, id, applyDetail])
 
@@ -189,7 +190,7 @@ export function CredentialForm() {
       setFilesBaseline(JSON.stringify(buildFilesPayload(revealed.files)))
       setDetail((prev) => (prev ? { ...prev, updatedAt: revealed.updatedAt } : prev))
     } catch (e) {
-      setError(e instanceof Error ? e.message : '查看密钥失败，请重试')
+      setError(errorText(e))
     } finally {
       setRevealing(false)
     }
@@ -284,7 +285,7 @@ export function CredentialForm() {
         setError(CONFLICT_MESSAGE)
         await reloadDetail()
       } else {
-        setError(e instanceof Error ? e.message : '保存失败')
+        setError(errorText(e))
       }
     } finally {
       setSaving(false)
@@ -301,7 +302,7 @@ export function CredentialForm() {
       toast.success('凭证已删除')
       backToList()
     } catch (e) {
-      setError(e instanceof Error ? e.message : '删除失败')
+      setError(errorText(e))
       setDeleting(false)
     }
   }

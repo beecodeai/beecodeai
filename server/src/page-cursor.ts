@@ -32,6 +32,6 @@ export function decodePageCursor(
       throw new Error('cursor does not match query')
     return { value: parsed.value as number, id: parsed.id as number }
   } catch {
-    throw new RpcError('InvalidParams', 'Invalid or mismatched page cursor')
+    throw new RpcError('InvalidParams', '分页游标无效或不一致')
   }
 }

@@ -23,7 +23,7 @@ import {
   FormField,
   Input,
 } from '@/components/ui'
-import { isSdkError } from '@/lib/sdk/errors'
+import { errorText, isSdkError } from '@/lib/sdk'
 import { useUnsavedChanges } from '@/navigation/unsaved-guard'
 import { useCollectionStore } from '@/services/collection-store'
 import { useRepoStore } from '@/services/repo-store'
@@ -31,11 +31,10 @@ import { useRepoStore } from '@/services/repo-store'
 const sameRepoIds = (a: number[], b: number[]) =>
   a.length === b.length && a.every((id) => b.includes(id))
 
-function collectionErrorText(cause: unknown, fallback: string): string {
+function collectionErrorText(cause: unknown): string {
   if (isSdkError(cause) && cause.code === 'ObjectAlreadyExists')
-    return '已存在同名的清单，换一个名称再试'
-  console.error(cause)
-  return fallback
+    return errorText(cause, '已存在同名的清单，换一个名称再试')
+  return errorText(cause)
 }
 
 export function CollectionForm() {
@@ -126,7 +125,7 @@ export function CollectionForm() {
         navigate(`/collections/${created.id}`, { replace: true })
       }
     } catch (e) {
-      setError(collectionErrorText(e, isEdit ? '保存失败，请稍后再试' : '创建失败，请稍后再试'))
+      setError(collectionErrorText(e))
     } finally {
       setSaving(false)
     }
@@ -145,7 +144,7 @@ export function CollectionForm() {
       toast.success('清单已删除')
       navigate('/collections', { replace: true })
     } catch (e) {
-      setError(collectionErrorText(e, '删除失败，请稍后再试'))
+      setError(collectionErrorText(e))
     } finally {
       setDeleting(false)
     }

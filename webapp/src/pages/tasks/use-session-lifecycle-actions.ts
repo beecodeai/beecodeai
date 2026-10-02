@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
 import { toast } from 'sonner'
+import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { useComputerStore } from '@/services/computer-store'
 import {
@@ -60,7 +61,7 @@ export function useSessionLifecycleActions(
       closeDialog()
       // accepted 的可见性由 Session 页常驻「同步操作」结果条承载，不再弹 toast
       if (result.kind === 'unknown') toast.error('操作结果未知；已读取中心状态，未自动重试')
-      else if (result.kind === 'failed') toast.error(`${result.code}: ${result.message}`)
+      else if (result.kind === 'failed') toast.error(errorText(result))
       setLoading(false)
     },
     [refreshReachability, refreshSessionFacts, sessionId],

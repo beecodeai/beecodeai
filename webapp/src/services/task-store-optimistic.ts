@@ -10,6 +10,7 @@ import type {
   TaskEvent,
   WorkflowActionEvent,
 } from '@/lib/schemas/task-events.js'
+import { errorText } from '@/lib/sdk'
 import { getWorkflowActionTarget } from '@/lib/task-workflow.js'
 import { getClient } from '@/services/agent-client.js'
 import { isOutcomeUnknown } from '@/services/central-mutation.js'
@@ -135,7 +136,7 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
         get().markReadThrough(commentResponse.taskId, commentResponse.id)
         return { ok: true as const }
       } catch (e) {
-        const message = e instanceof Error ? e.message : '发送失败'
+        const message = errorText(e)
         const outcomeUnknown = isOutcomeUnknown(e)
         if (outcomeUnknown) {
           set((state) => ({

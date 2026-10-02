@@ -176,7 +176,7 @@ describe.sequential('audit auth end-to-end', () => {
       targetId: 'owner@example.test',
       outcome: 'failure',
       errorCode: 'PasswordIncorrect',
-      errorMessage: 'Password is incorrect',
+      errorMessage: '密码错误',
       sourceIp: '203.0.113.8',
       requestId: 'req-fail-1',
     })
