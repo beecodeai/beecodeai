@@ -3,9 +3,10 @@ import type { AuditEvent, AuditListResponse } from '@/lib/schemas/audit-api'
 import { SdkError } from '@/lib/sdk/errors'
 
 const list = vi.fn()
+const methods = vi.fn()
 
 vi.mock('@/services/agent-client', () => ({
-  getClient: () => ({ audit: { list } }),
+  getClient: () => ({ audit: { list, methods } }),
 }))
 
 import {
@@ -49,6 +50,7 @@ function response(overrides: Partial<AuditListResponse> = {}): AuditListResponse
 
 afterEach(() => {
   list.mockReset()
+  methods.mockReset()
   useAuditStore.getState().reset()
 })
 
@@ -172,6 +174,35 @@ describe('audit store loading', () => {
     await oldLoad
 
     expect(useAuditStore.getState().items.map((row) => row.id)).toEqual([9])
+  })
+
+  it('loads the audit catalog once and exposes it to the filter', async () => {
+    methods.mockResolvedValueOnce({
+      actions: [{ method: 'repo/create', domain: 'repo', targetType: 'repo' }],
+      targetTypes: ['repo'],
+    })
+    await useAuditStore.getState().loadCatalog()
+
+    expect(methods).toHaveBeenCalledTimes(1)
+    expect(useAuditStore.getState()).toMatchObject({
+      catalogStatus: 'ready',
+      catalog: { targetTypes: ['repo'] },
+    })
+    await useAuditStore.getState().loadCatalog()
+    expect(methods).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a catalog load error and allows retry', async () => {
+    methods.mockRejectedValueOnce(new Error('网络超时'))
+    await useAuditStore.getState().loadCatalog()
+    expect(useAuditStore.getState()).toMatchObject({
+      catalogStatus: 'error',
+      catalogError: '网络超时',
+    })
+
+    methods.mockResolvedValueOnce({ actions: [], targetTypes: [] })
+    await useAuditStore.getState().loadCatalog()
+    expect(useAuditStore.getState().catalogStatus).toBe('ready')
   })
 
   it('applies and resets filters by reloading', async () => {
