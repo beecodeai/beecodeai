@@ -154,7 +154,7 @@ async function insertUser(
       options.isSuperAdmin ?? false,
     ],
   )
-  if (!row) throw new Error('insertUser failed: ' + label)
+  if (!row) throw new Error(`insertUser failed: ${label}`)
   return Number(row.id)
 }
 
