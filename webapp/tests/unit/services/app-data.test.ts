@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/services/computer-store.js', () => ({
   useComputerStore: {
-    getState: () => ({ fetchComputers: mocks.fetchComputers }),
+    getState: () => ({ fetchComputers: mocks.fetchComputers, reset: mocks.resetStore }),
     getInitialState: () => ({ store: 'computer' }),
     setState: mocks.resetStore,
   },

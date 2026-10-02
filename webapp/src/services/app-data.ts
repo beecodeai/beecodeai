@@ -13,7 +13,8 @@ let refreshOperation: { generation: number; promise: Promise<void> } | null = nu
 let dataGeneration = 0
 
 function resetStores(): void {
-  useComputerStore.setState(useComputerStore.getInitialState(), true)
+  // reset() 会 bump generation 并清 in-flight；setState(getInitialState()) 不会
+  useComputerStore.getState().reset()
   useAgentStore.setState(useAgentStore.getInitialState(), true)
   useRepoStore.setState(useRepoStore.getInitialState(), true)
   useCollectionStore.setState(useCollectionStore.getInitialState(), true)
