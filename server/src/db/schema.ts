@@ -12,6 +12,7 @@ import {
   uniqueIndex,
   varchar,
 } from 'drizzle-orm/pg-core'
+import type { AuditFields } from '../audit.js'
 
 const id = (name = 'id') => integer(name).primaryKey().generatedByDefaultAsIdentity()
 const timestamp = (name: string) => bigint(name, { mode: 'number' })
@@ -684,3 +685,57 @@ export const serverConfigs = pgTable('serverConfigs', {
   updatedAt: timestamp('updatedAt').notNull(),
   updatedByUserId: integer('updatedByUserId').notNull(),
 })
+
+export const auditEvents = pgTable(
+  'auditEvents',
+  {
+    id: id(),
+    createdAt: timestamp('createdAt').notNull(),
+    // human: 本人；agent: 其 Computer owner；anonymous: 无法解析身份（如登录失败未命中用户）
+    actorType: text('actorType').notNull(),
+    actorUserId: integer('actorUserId'),
+    actorAgentId: integer('actorAgentId'),
+    actorTaskId: integer('actorTaskId'),
+    actorName: text('actorName'), // 事件时操作人名称快照
+    action: text('action').notNull(), // = RPC method
+    targetType: text('targetType').notNull(),
+    targetId: text('targetId'), // 成功变更必有；失败事件可为空
+    targetName: text('targetName'), // 事件时对象名称快照
+    outcome: text('outcome').notNull().default('success'),
+    errorCode: text('errorCode'), // 失败时 = 现有错误响应 code
+    errorMessage: text('errorMessage'), // 失败时 = 现有错误响应 message（源头已安全化；入库截断 200）
+    sourceIp: text('sourceIp'), // 归一化对端 IP
+    before: jsonb('before').$type<AuditFields | null>(),
+    after: jsonb('after').$type<AuditFields | null>(),
+    requestId: text('requestId'),
+  },
+  (table) => [
+    check(
+      'auditEvents_actor',
+      sql`(${table.actorType} = 'human' AND ${table.actorUserId} IS NOT NULL AND ${table.actorAgentId} IS NULL) OR (${table.actorType} = 'agent' AND ${table.actorAgentId} IS NOT NULL AND ${table.actorUserId} IS NOT NULL) OR (${table.actorType} = 'anonymous' AND ${table.actorUserId} IS NULL AND ${table.actorAgentId} IS NULL)`,
+    ),
+    check('auditEvents_outcome', sql`${table.outcome} IN ('success', 'failure')`),
+    index('idx_auditEvents_createdAt_id').on(table.createdAt, table.id),
+    index('idx_auditEvents_actorUser_createdAt_id').on(
+      table.actorUserId,
+      table.createdAt,
+      table.id,
+    ),
+    index('idx_auditEvents_actorAgent_createdAt_id').on(
+      table.actorAgentId,
+      table.createdAt,
+      table.id,
+    ),
+    index('idx_auditEvents_target_createdAt_id').on(
+      table.targetType,
+      table.targetId,
+      table.createdAt,
+      table.id,
+    ),
+    index('idx_auditEvents_action_createdAt_id').on(table.action, table.createdAt, table.id),
+    index('idx_auditEvents_requestId').on(table.requestId),
+    uniqueIndex('idx_auditEvents_providerMaterialize_dedupe')
+      .on(table.actorAgentId, table.targetType, table.targetId)
+      .where(sql`${table.action} = 'daemon/provider/materialize' AND ${table.outcome} = 'success'`),
+  ],
+)

@@ -4,6 +4,7 @@ import { serveStatic } from '@hono/node-server/serve-static'
 import { Hono } from 'hono'
 import { cors } from 'hono/cors'
 import { readAttachmentBinary } from './attachment-binary.js'
+import { recordAuditFailure } from './audit.js'
 import { type BinaryResult, isBinaryResult } from './binary-result.js'
 import { CLIENT_IP_HEADER } from './client-ip.js'
 import { listDaemonBuildIds, readDaemonArtifactMetadata } from './daemon-artifacts.js'
@@ -333,12 +334,22 @@ export function buildApp({
       return result.response
     }
     logHttpIn(requestId, ctx.req.method, ctx.req.path, reqBytes)
+    const handlerCtx = makeHandlerCtx(
+      deps,
+      requestId,
+      requestAuth,
+      ctx.req.header(CLIENT_IP_HEADER),
+    )
     try {
-      let result = await router.dispatch(
-        makeHandlerCtx(deps, requestId, requestAuth, ctx.req.header(CLIENT_IP_HEADER)),
-        method,
-        params,
-      )
+      let result: unknown
+      // 失败审计：只窄包 dispatch（覆盖 assertRepoReadScope 403 与 handler 失败）；
+      // 独立事务、fail-open，绝不改写原有业务错误。
+      try {
+        result = await router.dispatch(handlerCtx, method, params)
+      } catch (error) {
+        await recordAuditFailure(handlerCtx, method, params, error)
+        throw error
+      }
       if (method === 'server/health')
         result = {
           service: 'beecodeai-server',

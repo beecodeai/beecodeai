@@ -6,6 +6,7 @@ import {
 } from 'argon2'
 import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
+import { recordAudit } from './audit.js'
 import type { ServerOrm } from './db/database.js'
 import { accountActions, authSessions, users } from './db/schema.js'
 import type { HumanSessionRevocations } from './human-session-revocations.js'
@@ -14,6 +15,11 @@ import { mapPostgresError } from './postgres-errors.js'
 import { type HumanPrincipal, RpcError } from './rpc.js'
 
 type HumanAuthTransaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
+
+interface AuditRequestContext {
+  requestId?: string
+  sourceIp?: string
+}
 
 const PASSWORD_OPTIONS = {
   type: argon2id,
@@ -253,23 +259,44 @@ export class HumanAuthService {
     }
   }
 
-  async login(email: string, password: string): Promise<SessionResult> {
+  async login(
+    email: string,
+    password: string,
+    context: AuditRequestContext = {},
+  ): Promise<SessionResult> {
     const [user] = await this.db.select().from(users).where(eq(users.email, email)).limit(1)
     if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 401)
     if (user.status === 'disabled') accountDisabled(401)
     if (!(await verifyHumanPassword(user.passwordHash, password)))
       throw new RpcError('PasswordIncorrect', 'Password is incorrect', undefined, 401)
-    return this.createSession(user)
+    return this.createSession(user, context)
   }
 
-  private async createSession(user: typeof users.$inferSelect): Promise<SessionResult> {
+  /** 登录成功：authSessions 创建与审计在同一事务（A 类 fail-closed）。 */
+  private async createSession(
+    user: typeof users.$inferSelect,
+    context: AuditRequestContext,
+  ): Promise<SessionResult> {
     const token = randomBytes(32).toString('base64url')
     const createdAt = Date.now()
-    const [session] = await this.db
-      .insert(authSessions)
-      .values({ userId: user.id, tokenHash: sha256(token), createdAt })
-      .returning()
-    if (!session) throw new Error('Human session insert returned no row')
+    const session = await this.db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(authSessions)
+        .values({ userId: user.id, tokenHash: sha256(token), createdAt })
+        .returning()
+      if (!created) throw new Error('Human session insert returned no row')
+      await recordAudit(tx, {
+        action: 'auth/login',
+        targetType: 'user',
+        targetId: user.email,
+        targetName: user.displayName,
+        actor: { type: 'human', userId: user.id, name: user.displayName },
+        after: { sessionId: created.id },
+        sourceIp: context.sourceIp ?? null,
+        ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
+      })
+      return created
+    })
     return { token, user: publicUser(user), authSession: { id: session.id, createdAt } }
   }
 
@@ -312,15 +339,45 @@ export class HumanAuthService {
     }
   }
 
-  async logout(rawToken: string | undefined): Promise<{ success: true }> {
+  async logout(
+    rawToken: string | undefined,
+    context: AuditRequestContext = {},
+  ): Promise<{ success: true }> {
     if (!rawToken || !/^[A-Za-z0-9_-]{43}$/.test(rawToken)) return { success: true }
     const revokedAt = Date.now()
-    const revoked = await this.db
-      .update(authSessions)
-      .set({ revokedAt })
-      .where(and(eq(authSessions.tokenHash, sha256(rawToken)), isNull(authSessions.revokedAt)))
-      .returning({ id: authSessions.id })
-    this.options.sessionRevocations.publish(revoked.map((row) => row.id))
+    const tokenHash = sha256(rawToken)
+    const revokedIds = await this.db.transaction(async (tx) => {
+      const [row] = await tx
+        .select({
+          sessionId: authSessions.id,
+          userId: authSessions.userId,
+          displayName: users.displayName,
+        })
+        .from(authSessions)
+        .innerJoin(users, eq(users.id, authSessions.userId))
+        .where(and(eq(authSessions.tokenHash, tokenHash), isNull(authSessions.revokedAt)))
+        .limit(1)
+      const revoked = await tx
+        .update(authSessions)
+        .set({ revokedAt })
+        .where(and(eq(authSessions.tokenHash, tokenHash), isNull(authSessions.revokedAt)))
+        .returning({ id: authSessions.id })
+      if (row && revoked.length > 0) {
+        await recordAudit(tx, {
+          action: 'auth/logout',
+          targetType: 'user',
+          targetId: String(row.userId),
+          targetName: row.displayName,
+          actor: { type: 'human', userId: row.userId, name: row.displayName },
+          after: { authSessionId: row.sessionId },
+          sourceIp: context.sourceIp ?? null,
+          ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
+        })
+      }
+      return revoked.map((item) => item.id)
+    })
+    // 广播必须在事务提交之后：审计失败回滚撤销时不得广播。
+    this.options.sessionRevocations.publish(revokedIds)
     return { success: true }
   }
 
