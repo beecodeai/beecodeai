@@ -1,12 +1,22 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { DaemonClientError } from '../../src/daemon-client.js'
-import { agents, computers, repos, sessions, tasks, workfiles } from '../../src/db/schema.js'
+import {
+  agents,
+  computers,
+  repoMembers,
+  repos,
+  sessions,
+  tasks,
+  workfiles,
+} from '../../src/db/schema.js'
+import { assertFileRefReadable } from '../../src/file-access.js'
 import type { Router } from '../../src/router.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
 import { createSecretBox } from '../../src/secret-box.js'
 import { readWorkfileBinary } from '../../src/workfile-binary.js'
 import { registerWorkfileRoutes } from '../../src/workfile-routes.js'
+import { seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
@@ -22,6 +32,7 @@ const transient = vi.fn(async () => ({
   filename: 'report.md',
 }))
 const stream = vi.fn(async () => daemonResponse)
+const ownerActor = { userId: 1, isSuperAdmin: false }
 
 async function rpc(method: string, params: Record<string, unknown>) {
   const handler = handlers.get(method)
@@ -32,6 +43,8 @@ async function rpc(method: string, params: Record<string, unknown>) {
 beforeAll(async () => {
   target = await openTestDatabase('workfile')
   const now = Date.now()
+  // Computer owner / repo owner 需要真实 active 用户行（resolveRepoReadActor 现查 users）。
+  await seedHumanSession(target.database, 'workfile-owner')
   const [computer] = await target.database.orm
     .insert(computers)
     .values({
@@ -56,7 +69,13 @@ beforeAll(async () => {
     .returning()
   const [repo] = await target.database.orm
     .insert(repos)
-    .values({ name: 'Workfile repo', repoType: 'test', createdAt: now, updatedAt: now })
+    .values({
+      ownerUserId: 1,
+      name: 'Workfile repo',
+      repoType: 'test',
+      createdAt: now,
+      updatedAt: now,
+    })
     .returning()
   const [task] = await target.database.orm
     .insert(tasks)
@@ -150,7 +169,7 @@ describe('Workfile routes', () => {
       }),
     )
     await expect(
-      readWorkfileBinary(ctx, `${row!.computerId}/${row!.id}.${row!.extension}`),
+      readWorkfileBinary(ctx, `${row!.computerId}/${row!.id}.${row!.extension}`, ownerActor),
     ).rejects.toMatchObject({
       code: 'WorkfileUnavailable',
       message: 'Workfile disappeared',
@@ -174,6 +193,7 @@ describe('Workfile routes', () => {
     const result = await readWorkfileBinary(
       ctx,
       `${row!.computerId}/${row!.id}.${row!.extension}`,
+      ownerActor,
       new AbortController().signal,
     )
     expect(await new Response(result.stream).text()).toBe('current')
@@ -190,11 +210,11 @@ describe('Workfile routes', () => {
       expect.any(AbortSignal),
     )
 
-    await expect(readWorkfileBinary(ctx, `999/${row!.id}.${row!.extension}`)).rejects.toMatchObject(
-      { code: 'WorkfileReferenceMismatch' },
-    )
     await expect(
-      readWorkfileBinary(ctx, `${row!.computerId}/${row!.id}.txt`),
+      readWorkfileBinary(ctx, `999/${row!.id}.${row!.extension}`, ownerActor),
+    ).rejects.toMatchObject({ code: 'WorkfileReferenceMismatch' })
+    await expect(
+      readWorkfileBinary(ctx, `${row!.computerId}/${row!.id}.txt`, ownerActor),
     ).rejects.toMatchObject({ code: 'WorkfileReferenceMismatch' })
   })
 
@@ -226,6 +246,7 @@ describe('Workfile routes', () => {
     const text = await readWorkfileBinary(
       ctx,
       `${row!.computerId}/${row!.id}.${row!.extension}`,
+      ownerActor,
       new AbortController().signal,
     )
     expect(text.mediaType).toBe('text/plain')
@@ -245,6 +266,7 @@ describe('Workfile routes', () => {
     const binary = await readWorkfileBinary(
       ctx,
       `${row!.computerId}/${row!.id}.${row!.extension}`,
+      ownerActor,
       new AbortController().signal,
     )
     expect(binary.mediaType).toBe('application/octet-stream')
@@ -267,6 +289,7 @@ describe('Workfile routes', () => {
     const beyondWindow = await readWorkfileBinary(
       ctx,
       `${row!.computerId}/${row!.id}.${row!.extension}`,
+      ownerActor,
       new AbortController().signal,
     )
     expect(beyondWindow.mediaType).toBe('text/plain')
@@ -322,6 +345,7 @@ describe('Workfile routes', () => {
     const result = await readWorkfileBinary(
       ctx,
       `${row!.computerId}/${row!.id}.${row!.extension}`,
+      ownerActor,
       new AbortController().signal,
     )
     // 样本内（前 8000 bytes）无 null → text/plain，尽管第 9001 字节存在 null
@@ -394,8 +418,82 @@ describe('Workfile routes', () => {
     )
 
     await expect(
-      readWorkfileBinary(ctx, `${row!.computerId}/${row!.id}.${row!.extension}`),
+      readWorkfileBinary(ctx, `${row!.computerId}/${row!.id}.${row!.extension}`, ownerActor),
     ).rejects.toMatchObject({ code: 'InvalidDaemonResponse' })
     expect(cancelled).toBe(true)
+  })
+
+  it('gates Workfile reads by Computer owner or sourceTask repo', async () => {
+    const [row] = await target.database.orm.select().from(workfiles)
+    const ref = `${row!.computerId}/${row!.id}.${row!.extension}`
+    const daemonBody = () => {
+      daemonResponse = new Response('current', {
+        headers: { 'content-length': '7', 'content-type': 'text/markdown' },
+      })
+    }
+    // 归属链 ①：Computer owner
+    daemonBody()
+    expect((await readWorkfileBinary(ctx, ref, ownerActor)).sizeBytes).toBe(7)
+    // 归属链 ②：sourceTask 所属库成员（非 Computer owner）
+    await target.database.orm.insert(repoMembers).values({
+      repoId: (await target.database.orm.select().from(repos))[0]!.id,
+      userId: 3,
+      role: 'member',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    })
+    daemonBody()
+    expect((await readWorkfileBinary(ctx, ref, { userId: 3, isSuperAdmin: false })).sizeBytes).toBe(
+      7,
+    )
+    // 非成员非 owner：403
+    await expect(
+      readWorkfileBinary(ctx, ref, { userId: 2, isSuperAdmin: false }),
+    ).rejects.toMatchObject({ code: 'PermissionDenied' })
+    // 归属链 ③：超管
+    daemonBody()
+    expect((await readWorkfileBinary(ctx, ref, { userId: 2, isSuperAdmin: true })).sizeBytes).toBe(
+      7,
+    )
+  })
+
+  it('checks Workfile ownership before the reference mismatch', async () => {
+    const [row] = await target.database.orm.select().from(workfiles)
+    // 非成员遇到 computerId 不匹配：返回 403，不借 409 探知该 id 是否存在
+    await expect(
+      readWorkfileBinary(ctx, `999/${row!.id}.${row!.extension}`, {
+        userId: 2,
+        isSuperAdmin: false,
+      }),
+    ).rejects.toMatchObject({ code: 'PermissionDenied' })
+    // owner 通过归属后，仍按原语义返回 409
+    await expect(
+      readWorkfileBinary(ctx, `999/${row!.id}.${row!.extension}`, ownerActor),
+    ).rejects.toMatchObject({ code: 'WorkfileReferenceMismatch' })
+  })
+
+  it('rejects assertFileRefReadable for missing or metadata-mismatched Workfiles', async () => {
+    const [row] = await target.database.orm.select().from(workfiles)
+    await expect(
+      assertFileRefReadable(
+        target.database.orm,
+        ownerActor,
+        `mention://workfile/${row!.computerId}/${row!.id}.${row!.extension}`,
+      ),
+    ).resolves.toBeUndefined()
+    await expect(
+      assertFileRefReadable(
+        target.database.orm,
+        ownerActor,
+        `mention://workfile/999/${row!.id}.${row!.extension}`,
+      ),
+    ).rejects.toMatchObject({ code: 'WorkfileReferenceMismatch' })
+    await expect(
+      assertFileRefReadable(
+        target.database.orm,
+        ownerActor,
+        `mention://workfile/${row!.computerId}/999999.${row!.extension}`,
+      ),
+    ).rejects.toMatchObject({ code: 'ObjectNotFound' })
   })
 })

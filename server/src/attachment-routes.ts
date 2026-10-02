@@ -2,7 +2,7 @@ import { mkdir, rename, rm, stat } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
-import { assertOrphanAttachmentReadable } from './attachment-access.js'
+import { assertAttachmentReadable } from './attachment-access.js'
 import { attachmentReadError } from './attachment-binary.js'
 import { createAttachmentId } from './attachment-id.js'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from './attachment-limits.js'
@@ -170,17 +170,19 @@ const attachmentGet: RpcHandler = async (ctx, raw) => {
   const [row] = await ctx.deps.db.orm.select().from(attachments).where(eq(attachments.id, p.id))
   if (!row) notFound('attachment', p.id)
   const actor = await requireRepoReadActor(ctx)
-  assertOrphanAttachmentReadable(row, actor)
+  await assertAttachmentReadable(ctx.deps.db.orm, row, actor)
   return publicAttachment(ctx.deps, row)
 }
 
 /** 只删除临时凭证附件的内容（字节 + contentDeletedAt），保留 row；由 DB CHECK 保证只对临时凭证生效。 */
 const attachmentDeleteTemporaryContent: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: z.string() }), raw)
+  const actor = await requireRepoReadActor(ctx)
   const at = Date.now()
   await ctx.deps.db.orm.transaction(async (tx) => {
     const [row] = await tx.select().from(attachments).where(eq(attachments.id, p.id)).for('update')
     if (!row) notFound('attachment', p.id)
+    await assertAttachmentReadable(tx, row, actor)
     if (!row.isTemporaryCredential)
       throw new RpcError('InvalidParams', 'Only temporary credential content can be deleted')
     if (row.contentDeletedAt !== null) return
