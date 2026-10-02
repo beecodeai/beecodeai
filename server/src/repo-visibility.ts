@@ -234,8 +234,12 @@ export async function manageableRepoIds(
     db
       .select({ repoId: repoMembers.repoId })
       .from(repoMembers)
-      .where(eq(repoMembers.userId, actor.userId)),
-    db.select({ id: repos.id }).from(repos).where(eq(repos.ownerUserId, actor.userId)),
+      .innerJoin(repos, eq(repos.id, repoMembers.repoId))
+      .where(and(eq(repoMembers.userId, actor.userId), isNull(repos.deletedAt))),
+    db
+      .select({ id: repos.id })
+      .from(repos)
+      .where(and(eq(repos.ownerUserId, actor.userId), isNull(repos.deletedAt))),
   ])
   return new Set([
     ...memberRows.map((row) => Number(row.repoId)),

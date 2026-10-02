@@ -341,12 +341,21 @@ describe('Credential 两态与库级共享（v50）', () => {
         )
       )?.code,
     ).toBe('PermissionDenied')
-    // 冻结后共享库不再自动带上
+    // 冻结后共享库不再自动带上；软删库=物理删除：非超管的 credential/list 不再出现该冻结凭证
     expect((await rpc('repo/get', { id: repoB.id })).credentialIds).toEqual([])
     const listItem = (await rpc('credential/list')).items as Array<Record<string, unknown>>
-    const frozenRow = listItem.find((item) => item.id === frozenCred.id)
-    expect(frozenRow?.frozen).toBe(true)
-    expect(frozenRow?.canManage).toBe(false)
+    expect(listItem.some((item) => item.id === frozenCred.id)).toBe(false)
+    // 超管不受影响，仍可见冻结凭证（canManage 由 frozen 决定）
+    const principal = ctx.humanPrincipal as unknown as { isSuperAdmin?: boolean }
+    principal.isSuperAdmin = true
+    try {
+      const superItems = (await rpc('credential/list')).items as Array<Record<string, unknown>>
+      const frozenRow = superItems.find((item) => item.id === frozenCred.id)
+      expect(frozenRow?.frozen).toBe(true)
+      expect(frozenRow?.canManage).toBe(true)
+    } finally {
+      principal.isSuperAdmin = false
+    }
   })
 
   it('超管 credential/list 返回他人个人凭证（同一界面、范围=全部）', async () => {
