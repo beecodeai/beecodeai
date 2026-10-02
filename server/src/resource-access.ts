@@ -82,15 +82,20 @@ export async function assertTaskAccess(
   actor: ResourceActor,
   taskId: number,
 ): Promise<typeof tasks.$inferSelect> {
-  const [row] = await db.select().from(tasks).where(eq(tasks.id, taskId)).limit(1)
-  if (!row)
+  const [row] = await db
+    .select({ task: tasks, repoDeletedAt: repos.deletedAt })
+    .from(tasks)
+    .leftJoin(repos, eq(repos.id, tasks.repoId))
+    .where(eq(tasks.id, taskId))
+    .limit(1)
+  if (!row || row.repoDeletedAt !== null)
     throw new RpcError('ObjectNotFound', 'task not found', {
       objectType: 'task',
       objectId: String(taskId),
     })
-  if (!(await canUseRepo(db, actor, Number(row.repoId))))
+  if (!(await canUseRepo(db, actor, Number(row.task.repoId))))
     throw new RpcError('PermissionDenied', '你没有权限操作该任务')
-  return row
+  return row.task
 }
 
 /**
@@ -110,16 +115,19 @@ export async function assertSessionAccess(
     .where(eq(sessions.id, sessionId))
     .limit(1)
   if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId })
-  if (actor.isSuperAdmin) return row.session
   const [task] = await db
-    .select({ repoId: tasks.repoId, repoType: repos.repoType })
+    .select({ repoId: tasks.repoId, repoType: repos.repoType, repoDeletedAt: repos.deletedAt })
     .from(tasks)
     .leftJoin(repos, eq(repos.id, tasks.repoId))
     .where(eq(tasks.id, row.session.taskId))
     .limit(1)
+  // 软删库的会话按不存在处理（先于超管/设备 owner/allowSystemTest）
+  if (task?.repoDeletedAt != null)
+    throw new RpcError('SessionNotFound', 'Session not found', { sessionId })
   // 系统自检库无 owner/成员（system-test-repo.ts）；daemon 数据 RPC 对它豁免库成员判定，
   // 仅保留 owner-active（actor 解析已判）+ handler 的 assertSessionComputer 同机约束。
   if (opts.allowSystemTest && task?.repoType === 'systemTest') return row.session
+  if (actor.isSuperAdmin) return row.session
   if (task && (await canUseRepo(db, actor, Number(task.repoId)))) return row.session
   if (opts.human && Number(row.ownerUserId) === actor.userId) return row.session
   throw new RpcError('PermissionDenied', '你没有权限访问该会话')

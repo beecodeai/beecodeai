@@ -309,9 +309,9 @@ describe('daemon ingress', () => {
     await insertEntry(
       'reinforce',
       'active',
+      'repo',
       null,
-      null,
-      null,
+      1,
       repoQuote,
       'repo reinforce',
       '因为 RR',

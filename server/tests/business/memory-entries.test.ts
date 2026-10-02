@@ -241,7 +241,7 @@ describe('memoryEntries record/review', () => {
       action: 'accept',
     })
     expect(accepted).toMatchObject({ kind: 'reinforce', status: 'active' })
-    const entry = await getMemoryEntry(orm(), { id: quote.id })
+    const entry = await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })
     expect(entry.entry.status).toBe('verified')
     expect(entry.entry.reinforceCount).toBe(1)
     const rendered = await renderSessionMemory(orm(), { userId: 1, repoId: 29 })
@@ -301,7 +301,7 @@ describe('memoryEntries record/review', () => {
       action: 'accept',
     })
     expect(accepted).toMatchObject({ kind: 'forgot', status: 'active' })
-    const after = await getMemoryEntry(orm(), { id: quote.id })
+    const after = await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })
     expect(after.entry.status).toBe('unverified')
     expect(after.entry.reinforceCount).toBe(0)
     const rendered = await renderSessionMemory(orm(), { userId: 1, repoId: 29 })
@@ -388,7 +388,7 @@ describe('memoryEntries record/review', () => {
 describe('memoryEntries list/get/delete', () => {
   it('list 默认只返回生效 quote；kind=all / parent 可取子条', async () => {
     const quote = await createQuote()
-    const draftList = await listMemoryEntries(orm(), { author: agent(10, 100) })
+    const draftList = await listMemoryEntries(orm(), { author: agent(10, 100), actor: ACTOR_OWNER })
     expect(draftList).toHaveLength(0)
     await reviewMemoryEntry(orm(), {
       author: agent(11, 100),
@@ -396,10 +396,11 @@ describe('memoryEntries list/get/delete', () => {
       id: quote.id,
       action: 'accept',
     })
-    const list = await listMemoryEntries(orm(), { author: agent(10, 100) })
+    const list = await listMemoryEntries(orm(), { author: agent(10, 100), actor: ACTOR_OWNER })
     expect(list.map((item) => item.id)).toEqual([quote.id])
     const all = await listMemoryEntries(orm(), {
       author: agent(10, 100),
+      actor: ACTOR_OWNER,
       kind: 'all',
       status: 'all',
     })
@@ -416,16 +417,22 @@ describe('memoryEntries list/get/delete', () => {
     })
     const childrenDefault = await listMemoryEntries(orm(), {
       author: agent(10, 100),
+      actor: ACTOR_OWNER,
       parentId: quote.id,
     })
     expect(childrenDefault.map((item) => item.id)).toEqual([reinforce.id])
     const children = await listMemoryEntries(orm(), {
       author: agent(10, 100),
+      actor: ACTOR_OWNER,
       parentId: quote.id,
       status: 'all',
     })
     expect(children.map((item) => item.id)).toEqual([reinforce.id])
-    const byRepo = await listMemoryEntries(orm(), { author: agent(10, 100), repoId: 29 })
+    const byRepo = await listMemoryEntries(orm(), {
+      author: agent(10, 100),
+      repoId: 29,
+      actor: ACTOR_OWNER,
+    })
     expect(byRepo).toHaveLength(0)
   })
   it('get 支持任意 kind；list --kind reinforce 可取回', async () => {
@@ -446,12 +453,13 @@ describe('memoryEntries list/get/delete', () => {
       exposition: 'r',
       reinforceId: quote.id,
     })
-    const detail = await getMemoryEntry(orm(), { id: reinforce.id })
+    const detail = await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: reinforce.id })
     expect(detail.entry.kind).toBe('reinforce')
     expect(detail.parent).toMatchObject({ id: quote.id, kind: 'quote' })
     expect(detail.source.eventId).toBe(1101)
     const reinforces = await listMemoryEntries(orm(), {
       author: agent(10, 100),
+      actor: ACTOR_OWNER,
       kind: 'reinforce',
       status: 'all',
     })
@@ -479,7 +487,7 @@ describe('memoryEntries list/get/delete', () => {
       deleteMemoryEntry(orm(), { author: agent(10, 100), actor: ACTOR_OWNER, id: forget.id }),
     ).rejects.toMatchObject({ code: 'MEMORY_NOT_DELETABLE' })
     await deleteMemoryEntry(orm(), { author: agent(10, 100), actor: ACTOR_SUPER, id: quote.id })
-    const deleted = await getMemoryEntry(orm(), { id: quote.id })
+    const deleted = await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })
     expect(deleted.entry.deletedAt).not.toBeNull()
     const again = await createQuote()
     expect(again.status).toBe('draft')
@@ -498,7 +506,9 @@ describe('memoryEntries list/get/delete', () => {
       actor: ACTOR_OWNER,
       id: quote.id,
     })
-    expect((await getMemoryEntry(orm(), { id: quote.id })).entry.deletedAt).not.toBeNull()
+    expect(
+      (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })).entry.deletedAt,
+    ).not.toBeNull()
   })
   it('reject 等于软删除，且非本任务 reviewer 不能审', async () => {
     const quote = await createQuote()
@@ -517,6 +527,8 @@ describe('memoryEntries list/get/delete', () => {
       action: 'reject',
     })
     expect(rejected).toMatchObject({ deleted: true })
-    expect((await getMemoryEntry(orm(), { id: quote.id })).entry.deletedAt).not.toBeNull()
+    expect(
+      (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })).entry.deletedAt,
+    ).not.toBeNull()
   })
 })

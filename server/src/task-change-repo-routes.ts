@@ -29,6 +29,14 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
   const orm = ctx.deps.db.orm
   const [current] = await orm.select().from(tasks).where(eq(tasks.id, input.id)).limit(1)
   if (!current) objectNotFound('task', input.id)
+  // 软删当前库 = 库不存在，与读门/目标库判定一致；canUseRepo 只负责成员/owner
+  const [currentRepo] = await orm
+    .select({ repoType: repos.repoType, deletedAt: repos.deletedAt })
+    .from(repos)
+    .where(eq(repos.id, current.repoId))
+    .limit(1)
+  if (!currentRepo || currentRepo.repoType === 'systemTest' || currentRepo.deletedAt !== null)
+    objectNotFound('repo', current.repoId)
   const [target] = await orm.select().from(repos).where(eq(repos.id, input.repoId)).limit(1)
   if (!target || target.repoType === 'systemTest' || target.deletedAt !== null)
     objectNotFound('repo', input.repoId)

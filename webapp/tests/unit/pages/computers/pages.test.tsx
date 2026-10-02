@@ -139,7 +139,6 @@ describe('Computer pages', () => {
     })
     useRepoStore.setState({
       repos: [],
-      historicalRepos: {},
       loading: false,
       error: null,
       fetchRepos: vi.fn().mockResolvedValue(undefined),

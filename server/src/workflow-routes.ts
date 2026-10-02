@@ -13,7 +13,7 @@ import { type CommittedChangeSet, recordTaskChange } from './committed-changes.j
 import { repos, tasks } from './db/schema.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringOccurrence } from './recurring-task.js'
-import { canUseRepo, resolveRepoReadActor } from './repo-visibility.js'
+import { canUseRepo, repoMemberUserIds, resolveRepoReadActor } from './repo-visibility.js'
 import {
   isParentExecutorOf,
   isPrivilegedExecutor as isPrivilegedExecutorByOrm,
@@ -321,6 +321,19 @@ const taskLifecycle =
       ctx.deps.db.orm,
       async (tx, changes) => {
         const current = await requiredTask(tx, input.id)
+        // 软删当前库：仅「原 owner/成员或超管」保留既有 RepoDeleted；其余走原授权块 → 403
+        if (kind === 'reopen') {
+          const [repo] = await tx
+            .select({ deletedAt: repos.deletedAt })
+            .from(repos)
+            .where(eq(repos.id, current.repoId))
+            .limit(1)
+          if (!repo || repo.deletedAt !== null) {
+            const memberIds = await repoMemberUserIds(tx, current.repoId)
+            if (actor.isSuperAdmin || (author.type === 'human' && memberIds.has(actor.userId)))
+              throw new RpcError('RepoDeleted', '该代码库已删除，请先更换代码库后再重开')
+          }
+        }
         // 关闭/重开：Human 成员 / 父 executor（不受成员限制）/ 特权 executor（受 owner 上限）/ 超管。
         if (!actor.isSuperAdmin) {
           let allowed = false

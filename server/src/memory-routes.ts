@@ -70,9 +70,10 @@ const memoryList: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const author = await resolveRequestAuthor(ctx)
-  await requireRepoReadActor(ctx)
+  const actor = await requireRepoReadActor(ctx)
   const items = await listMemoryEntries(sql(ctx), {
     author,
+    actor,
     ...(p.userId === undefined ? {} : { userId: p.userId }),
     ...(p.repoId === undefined ? {} : { repoId: p.repoId }),
     ...(p.kind === undefined ? {} : { kind: p.kind as MemoryKind | 'all' }),
@@ -85,8 +86,8 @@ const memoryList: RpcHandler = async (ctx, raw) => {
 
 const memoryGet: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }).strict(), raw)
-  await requireRepoReadActor(ctx)
-  return getMemoryEntry(sql(ctx), { id: p.id })
+  const actor = await requireRepoReadActor(ctx)
+  return getMemoryEntry(sql(ctx), { id: p.id, actor })
 }
 
 const memoryDelete: RpcHandler = async (ctx, raw) => {

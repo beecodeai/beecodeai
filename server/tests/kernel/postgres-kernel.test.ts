@@ -272,7 +272,7 @@ describe('PostgreSQL database kernel', () => {
       const migrations = await reopened.orm.execute<{ count: number }>(
         sql`SELECT count(*)::integer AS count FROM "__drizzle_migrations"`,
       )
-      expect(migrations.rows).toEqual([{ count: 54 }])
+      expect(migrations.rows).toEqual([{ count: 55 }])
     } finally {
       await reopened.close()
     }
@@ -294,7 +294,7 @@ describe('PostgreSQL database kernel', () => {
       const migrations = await migrated.orm.execute<{ count: number }>(
         sql`SELECT count(*)::integer AS count FROM "__drizzle_migrations"`,
       )
-      expect(migrations.rows).toEqual([{ count: 54 }])
+      expect(migrations.rows).toEqual([{ count: 55 }])
     } finally {
       await migrated.close()
     }

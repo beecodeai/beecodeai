@@ -286,16 +286,12 @@ describe('central business HTTP API', () => {
     expect((await rpc('repo/list')).body.items).not.toContainEqual(
       expect.objectContaining({ id: repo.id }),
     )
-    expect((await rpc('repo/get', { id: repo.id })).body).toEqual(
-      expect.objectContaining({
-        id: repo.id,
-        name: `Delete me #${repo.id}`,
-        deletedAt: expect.any(Number),
-      }),
-    )
-    expect((await rpc('task/get', { id: task.id })).body).toEqual(
-      expect.objectContaining({ id: task.id, status: 'closed' }),
-    )
+    // 软删=不存在：读入口 404、列表剔除；RepoDeleted 业务码保留
+    expect((await rpc('repo/get', { id: repo.id })).response.status).toBe(404)
+    expect((await rpc('task/get', { id: task.id })).response.status).toBe(404)
+    expect(
+      (await rpc('task/list', { repoId: repo.id, limit: 50 })).body.items as unknown[],
+    ).toHaveLength(0)
     expect((await rpc('task/reopen', { id: task.id })).body.code).toBe('RepoDeleted')
     expect((await rpc('task/create', { repoId: repo.id, title: 'blocked' })).body.code).toBe(
       'ObjectNotFound',

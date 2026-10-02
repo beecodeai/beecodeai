@@ -41,6 +41,7 @@ import {
   clearRepoVisibilityCache,
   isRepoGovernor,
   manageableRepoIds,
+  repoMemberUserIds,
   requireRepoReadActor,
   resolveRepoReadActor,
   visibleRepoIds,
@@ -242,7 +243,7 @@ const repoGet: RpcHandler = async (ctx, raw) => {
   const orm = db(ctx)
   const actor = await requireRepoReadActor(ctx)
   const row = await getRow(orm, 'repos', p.id)
-  if (!row || row.repoType === 'systemTest') objectNotFound('repo', p.id)
+  if (!row || row.repoType === 'systemTest' || row.deletedAt !== null) objectNotFound('repo', p.id)
   const [credentialIdsByRepo, memberMap, owner] = await Promise.all([
     repoCredentialIdsMap(orm, [p.id]),
     repoMembersByRepo(orm, [p.id]),
@@ -670,12 +671,18 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
   await assertHumanOrPrivileged(ctx)
   const author = await Promise.resolve(resolveRequestAuthor(ctx))
   const at = Date.now()
-  let result: { taskIds: number[]; temporaryCredentialDeletionFailed: boolean }
+  let result: {
+    taskIds: number[]
+    temporaryCredentialDeletionFailed: boolean
+    affectedInTx: number[]
+  }
   try {
     result = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
       const [repo] = await tx.select().from(repos).where(eq(repos.id, p.id)).for('update')
       if (!repo || repo.repoType === 'systemTest' || repo.deletedAt !== null)
         objectNotFound('repo', p.id)
+      // 事务内成员快照兜底（提交后成员不可再增，仍以提交后读为准）
+      const affectedInTx = [...(await repoMemberUserIds(tx, p.id))]
       const openTasks = await tx
         .select({ id: tasks.id })
         .from(tasks)
@@ -690,7 +697,7 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
           task.id,
           at,
         )
-        if (!deleted) return { taskIds: [], temporaryCredentialDeletionFailed: true }
+        if (!deleted) return { taskIds: [], temporaryCredentialDeletionFailed: true, affectedInTx }
       }
       for (const task of openTasks) {
         await closeTaskAndChainRecurring(tx, changes, task.id, at, author, true)
@@ -706,6 +713,7 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
       return {
         taskIds: openTasks.map((task) => task.id),
         temporaryCredentialDeletionFailed: false,
+        affectedInTx,
       }
     })
   } catch (error) {
@@ -713,6 +721,14 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
   }
   if (result.temporaryCredentialDeletionFailed)
     throw new RpcError('InternalError', 'Temporary credential content deletion failed')
+  // 软删=失权：通知 WS 关闭受影响用户的连接（复用 AUTH-02 AccessChanges）
+  let affectedPost: number[] = []
+  try {
+    affectedPost = [...(await repoMemberUserIds(ctx.deps.db.orm, p.id))]
+  } catch (error) {
+    console.error('[repo/delete] member read for access change failed', { repoId: p.id, error })
+  }
+  ctx.deps.accessChanges.publish([...new Set([...result.affectedInTx, ...affectedPost])])
   for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
   clearRepoVisibilityCache()
   return { deleted: true }
