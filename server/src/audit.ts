@@ -215,9 +215,7 @@ export async function recordAuditFailure(
   const contract = AUDITED_METHODS.get(method)
   if (!contract?.failureAudited) return
   if (error instanceof AuditWriteError) {
-    console.error(
-      '[audit] rid=' + ctx.requestId + ' method=' + method + ' 审计自身失败，跳过 failure 记录',
-    )
+    console.error(`[audit] rid=${ctx.requestId} method=${method} 审计自身失败，跳过 failure 记录`)
     return
   }
   const mapped = mapPostgresError(error)
@@ -241,9 +239,6 @@ export async function recordAuditFailure(
       requestId: ctx.requestId,
     })
   } catch (auditError) {
-    console.error(
-      '[audit] rid=' + ctx.requestId + ' method=' + method + ' failure 审计写入失败',
-      auditError,
-    )
+    console.error(`[audit] rid=${ctx.requestId} method=${method} failure 审计写入失败`, auditError)
   }
 }

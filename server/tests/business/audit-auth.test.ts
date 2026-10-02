@@ -49,8 +49,8 @@ describe.sequential('audit auth end-to-end', () => {
     const headers: Record<string, string> = { 'content-type': 'application/json' }
     if (options.requestId !== undefined) headers['x-request-id'] = options.requestId
     if (options.sourceIp !== undefined) headers['x-beecodeai-client-ip'] = options.sourceIp
-    if (options.token !== undefined) headers.authorization = 'Bearer ' + options.token
-    const response = await app.request('/api/' + method, {
+    if (options.token !== undefined) headers.authorization = `Bearer ${options.token}`
+    const response = await app.request(`/api/${method}`, {
       method: 'POST',
       headers,
       body: JSON.stringify(body),
