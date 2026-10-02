@@ -12,6 +12,7 @@ import { ChatMessageList } from '@/components/chat/chat-message-list'
 import { SessionInfoSheet } from '@/components/chat/session-info-sheet'
 import { PageLayout } from '@/components/page-layout'
 import { SessionDetailHeader } from '@/components/tasks/session-detail-header'
+import { errorText } from '@/lib/sdk'
 import { useAgentStore } from '@/services/agent-store'
 import { getKnownComputerReachability } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
@@ -184,7 +185,7 @@ export function SessionDetail() {
             ? 'Server 已接受；以下状态来自刷新后的中心快照'
             : lifecycle.operationResult.kind === 'unknown'
               ? '结果未知；已刷新中心快照，未自动重试'
-              : `${lifecycle.operationResult.code}: ${lifecycle.operationResult.message}`}
+              : errorText(lifecycle.operationResult)}
         </div>
       )}
 

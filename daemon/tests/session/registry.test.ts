@@ -126,7 +126,7 @@ describe('SessionRegistry (Route S)', () => {
         sessionId: 335153,
         runtimeSession: makeMockRuntimeSession(),
       }),
-    ).toThrow(/already exists/)
+    ).toThrow(/已存在/)
   })
 
   it('activeCount counts live entries', () => {
@@ -703,7 +703,7 @@ describe('SessionRegistry (Route S)', () => {
   it('registerPlaceholder throws if sessionId already exists', () => {
     const registry = new SessionRegistry()
     registry.registerPlaceholder(335153)
-    expect(() => registry.registerPlaceholder(335153)).toThrow('Session already exists')
+    expect(() => registry.registerPlaceholder(335153)).toThrow('会话 335153 已存在')
   })
 
   it('registerPlaceholder throws if session already opened', () => {
@@ -712,7 +712,7 @@ describe('SessionRegistry (Route S)', () => {
       sessionId: 335153,
       runtimeSession: makeMockRuntimeSession(),
     })
-    expect(() => registry.registerPlaceholder(335153)).toThrow('Session already exists')
+    expect(() => registry.registerPlaceholder(335153)).toThrow('会话 335153 已存在')
   })
 
   it('close works on preparing entry', async () => {
@@ -726,7 +726,7 @@ describe('SessionRegistry (Route S)', () => {
   it('interrupt throws SessionNotReady on preparing entry', async () => {
     const registry = new SessionRegistry()
     registry.registerPlaceholder(335153)
-    await expect(registry.interrupt(335153)).rejects.toThrow('Session 335153 is still preparing')
+    await expect(registry.interrupt(335153)).rejects.toThrow('会话 335153 仍处于准备中状态')
   })
 
   // ─── 资源熔断合成提示（Task 43445） ─────────────────────────────
@@ -865,14 +865,14 @@ describe('attachTurnQueue (turnQueue 生命周期收口)', () => {
 
   it('entry 不存在时抛错', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
-    expect(() => registry.attachTurnQueue('unknown')).toThrow(/not found/i)
+    expect(() => registry.attachTurnQueue('unknown')).toThrow(/不存在/)
   })
 
   it('turnQueue 已挂载时抛错（防重复挂载）', () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.registerPlaceholder(335153)
     registry.attachTurnQueue(335153)
-    expect(() => registry.attachTurnQueue(335153)).toThrow(/already attached/i)
+    expect(() => registry.attachTurnQueue(335153)).toThrow(/已挂载/)
   })
 
   it('挂载后 entry 仍为 preparing 状态（attach 不改变 status）', () => {
@@ -892,7 +892,7 @@ describe('openSession 强制 attach 收口（防延迟挂载回归）', () => {
         sessionId: 335153,
         runtimeSession: makeMockRuntimeSession(),
       }),
-    ).toThrow(/not attached/i)
+    ).toThrow(/未挂载/)
   })
 
   it('复用 preparing entry 且已 attach turnQueue → 正常 openSession', () => {

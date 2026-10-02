@@ -250,7 +250,7 @@ export async function resolveAuditActor(ctx: HandlerCtx): Promise<AuditActor | n
 /** handler 成功审计用：解析不到 actor 即 fail-closed（提案 3.3 规则 4）。 */
 export async function requireAuditActor(ctx: HandlerCtx): Promise<AuditActor> {
   const actor = await resolveAuditActor(ctx)
-  if (!actor) throw new RpcError('InternalError', 'Audit actor is unavailable')
+  if (!actor) throw new RpcError('InternalError', '审计操作者不可用')
   return actor
 }
 

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { TaskSearchItem, TaskSearchRequest } from '@/lib/schemas/search-api'
+import { errorText } from '@/lib/sdk'
 import { ALL_TIME_FILTER, type SearchTimeFilter } from '@/lib/search-time-filter'
 import { getClient } from '@/services/agent-client'
 
@@ -50,10 +51,6 @@ function uniqueIds(repoIds: number[]): number[] {
   return [...new Set(repoIds)]
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : '搜索服务暂时不可用'
-}
-
 function appendUnique(current: TaskSearchItem[], incoming: TaskSearchItem[]): TaskSearchItem[] {
   const seen = new Set(current.map((item) => item.task.id))
   return [...current, ...incoming.filter((item) => !seen.has(item.task.id))]
@@ -101,7 +98,7 @@ export const useSearchStore = create<SearchState>()((set, get) => {
       set({ items: result.items, nextOffset: result.nextOffset, loading: false })
     } catch (error) {
       if (requestId !== latestRequestId) return
-      set({ loading: false, error: errorMessage(error) })
+      set({ loading: false, error: errorText(error) })
     }
   }
 
@@ -144,7 +141,7 @@ export const useSearchStore = create<SearchState>()((set, get) => {
         }))
       } catch (error) {
         if (requestId !== latestRequestId) return
-        set({ loadingMore: false, loadMoreError: errorMessage(error) })
+        set({ loadingMore: false, loadMoreError: errorText(error) })
       }
     },
     setScrollTop: (scrollTop) => set({ scrollTop }),

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { fileResourceKind } from '@/utils/file-resource-url'
 import { dispositionForMediaType, type PreviewDisposition } from '@/utils/file-type'
@@ -71,7 +72,7 @@ export function useTextAttachment(contentRef: string, onClose: () => void): Text
     async function load() {
       try {
         const client = getClient()
-        if (!client) throw new Error('Server client is not ready')
+        if (!client) throw new Error('无法连接 Server，请稍后重试')
         if (!fileResourceKind(contentRef)) throw new Error('不支持的文件引用')
 
         // 单次签名 URL 获取；正文 GET 与后续外部打开复用同一 URL
@@ -164,9 +165,7 @@ export function useTextAttachment(contentRef: string, onClose: () => void): Text
                 ? '文件读取超时，请稍后重试'
                 : isWorkfile
                   ? '工作区文件当前不可用'
-                  : error instanceof Error
-                    ? error.message
-                    : String(error),
+                  : errorText(error, '文件读取失败'),
           })
         }
       }

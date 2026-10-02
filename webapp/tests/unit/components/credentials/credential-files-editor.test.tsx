@@ -246,7 +246,7 @@ describe('CredentialFilesEditor', () => {
     Object.defineProperty(input, 'files', { value: [readable, broken], configurable: true })
     fireEvent.change(input)
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('读取 bad.txt 失败'))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('文件读取失败'))
     expect(onChange).not.toHaveBeenCalled()
   })
 })

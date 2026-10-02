@@ -270,7 +270,7 @@ it('returns the Runtime failure message unchanged for a dead terminal over norma
   await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
     {
       code: 'RuntimeUnavailable',
-      message: `Agent self-test failed: ${RUNTIME_MESSAGE}`,
+      message: `智能体自检失败：${RUNTIME_MESSAGE}`,
       data: { runtimeError: { code: DEAD_CODE, message: RUNTIME_MESSAGE } },
     },
   )
@@ -296,7 +296,7 @@ it('keeps a Runtime message with punctuation and Chinese intact', async () => {
   await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
     {
       code: 'RuntimeUnavailable',
-      message: `Agent self-test failed: ${message}`,
+      message: `智能体自检失败：${message}`,
       data: { runtimeError: { code: 'RUNTIME_WORKER_START_FAILED', message } },
     },
   )
@@ -336,7 +336,7 @@ it('does not count a reply that contains no expected text', async () => {
   await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
     {
       code: 'OutcomeUnknown',
-      message: 'Agent self-test comment is missing',
+      message: '智能体自检缺少回复评论',
     },
   )
 })
@@ -355,7 +355,7 @@ it('does not count a reply from another Agent on the same Task', async () => {
   await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
     {
       code: 'OutcomeUnknown',
-      message: 'Agent self-test comment is missing',
+      message: '智能体自检缺少回复评论',
     },
   )
 })
@@ -374,7 +374,7 @@ it('does not count a reply from another Task', async () => {
   await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
     {
       code: 'OutcomeUnknown',
-      message: 'Agent self-test comment is missing',
+      message: '智能体自检缺少回复评论',
     },
   )
 })
@@ -459,14 +459,14 @@ it.each(['SessionTerminated'] as const)(
 )
 
 it.each([
-  ['comment is missing', false, true],
-  ['turn completion is missing', true, false],
-  ['comment and turn completion are missing', false, false],
+  ['comment is missing', '智能体自检缺少回复评论', false, true],
+  ['turn completion is missing', '智能体自检缺少回合结束事件', true, false],
+  ['comment and turn completion are missing', '智能体自检缺少回复评论和回合结束事件', false, false],
 ] as const)(
   'reports %s when a closed Session ends by EOF',
-  async (expected, withComment, withTurn) => {
+  async (label, expected, withComment, withTurn) => {
     const { target } = await setupTestDatabase(
-      `agent_self_test_missing_${expected.replaceAll(' ', '_')}`,
+      `agent_self_test_missing_${label.replaceAll(' ', '_')}`,
     )
     const client = daemonClient()
     const relay = vi.fn<RelayFn>(
@@ -481,7 +481,7 @@ it.each([
       runAgentSelfTest(contextFor(target, client), 1, 2_000, relay),
     ).rejects.toMatchObject({
       code: 'OutcomeUnknown',
-      message: `Agent self-test ${expected}`,
+      message: expected,
     })
   },
 )
@@ -573,7 +573,7 @@ it('preserves relay ended early when no terminal arrived', async () => {
   await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
     {
       code: 'OutcomeUnknown',
-      message: 'Agent self-test relay ended early',
+      message: '智能体自检中继提前结束',
     },
   )
 })
@@ -619,7 +619,7 @@ it('keeps a failed self-test Task closed without blocking a later independent se
   await expect(runAgentSelfTest(contextFor(target, client), 1, 2_000, relay)).rejects.toMatchObject(
     {
       code: 'RuntimeUnavailable',
-      message: `Agent self-test failed: ${RUNTIME_MESSAGE}`,
+      message: `智能体自检失败：${RUNTIME_MESSAGE}`,
     },
   )
   expect(client.transient).not.toHaveBeenCalled()

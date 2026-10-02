@@ -35,7 +35,7 @@ import { getRuntimeLabel } from '@/lib/runtime-labels'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import type { ModelApi } from '@/lib/schemas/provider-api'
 import type { AgentModelOptions } from '@/lib/schemas/runtime-api'
-import { isSdkError } from '@/lib/sdk/errors'
+import { errorText, isSdkError } from '@/lib/sdk'
 import type { SelfTestResult } from '@/lib/sdk/index.js'
 import { formatToolsMode, type ToolsMode } from '@/lib/tools-mode-labels'
 import { getClient } from '@/services/agent-client'
@@ -49,11 +49,11 @@ import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 
 function getRuntimeErrorMessage(cause: unknown): string {
-  if (isSdkError(cause) && cause.code === 'ComputerOffline') return '电脑离线'
+  if (isSdkError(cause) && cause.code === 'ComputerOffline') return errorText(cause, '电脑离线')
   if (isSdkError(cause) && cause.code === 'RuntimeUnavailable') {
-    return 'Runtime 信息当前不可用'
+    return errorText(cause, 'Runtime 信息当前不可用')
   }
-  return cause instanceof Error ? cause.message : 'Runtime 信息加载失败'
+  return errorText(cause)
 }
 
 /** 推荐项排第一；推荐不在有效列表（如运行时不支持）时原样返回。 */
@@ -468,7 +468,7 @@ export function AgentForm() {
         hydratedAgentId.current = null
         toast.success('保存成功')
       } catch (e) {
-        setError(e instanceof Error ? e.message : '保存失败')
+        setError(errorText(e))
       } finally {
         setSaving(false)
       }
@@ -515,7 +515,7 @@ export function AgentForm() {
       toast.success('Agent 已删除')
       navigate('/agents', { replace: true })
     } catch (e) {
-      setError(e instanceof Error ? e.message : '删除失败')
+      setError(errorText(e))
     } finally {
       setDeleting(false)
     }
@@ -529,7 +529,7 @@ export function AgentForm() {
     try {
       await refreshTaskLists({ throwOnError: true })
     } catch (cause) {
-      setImpactError(cause instanceof Error ? cause.message : '影响范围加载失败')
+      setImpactError(errorText(cause))
     } finally {
       setImpactLoading(false)
     }
@@ -549,7 +549,7 @@ export function AgentForm() {
       setTestResult(result)
       setTestDrawerOpen(true)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '自检失败')
+      setError(errorText(e))
     } finally {
       setTesting(false)
     }

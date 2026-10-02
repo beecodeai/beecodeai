@@ -75,7 +75,7 @@ describe('session status store', () => {
       loading: false,
       value: null,
       errorCode: 'ComputerOffline',
-      error: 'Computer is offline',
+      error: 'Computer is offline（错误码：ComputerOffline）',
     })
   })
 

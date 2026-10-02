@@ -5,6 +5,7 @@
 
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { SdkError } from '@/lib/sdk/errors'
 import { installAppDiagnostics } from '@/utils/app-diagnostics'
 
 const { copy, installConfig, status } = vi.hoisted(() => ({
@@ -134,29 +135,35 @@ describe('InstallPanel', () => {
     expect(screen.getByText('正在等待电脑上线…')).toBeInTheDocument()
   })
 
-  it('shows a Chinese fallback instead of the raw error and recovers after retry', async () => {
-    installConfig.mockRejectedValueOnce(new Error('ENOENT: command not found'))
+  it('shows the localized error with its code and recovers after retry', async () => {
+    installConfig.mockRejectedValueOnce(
+      new SdkError('获取安装配置失败，请稍后重试', 500, 'InternalError'),
+    )
     render(<InstallPanel computerId={7} />)
 
-    expect(await screen.findByText('获取安装配置失败，请稍后重试')).toBeInTheDocument()
-    expect(screen.queryByText(/ENOENT/)).not.toBeInTheDocument()
+    expect(
+      await screen.findByText('获取安装配置失败，请稍后重试（错误码：InternalError）'),
+    ).toBeInTheDocument()
 
     installConfig.mockResolvedValue(result)
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
     expect(await screen.findByText(posixCommand)).toBeInTheDocument()
   })
 
-  it('keeps the raw error in app diagnostics while the UI shows only the Chinese fallback', async () => {
+  it('keeps the original error in app diagnostics while the UI shows the localized message', async () => {
     installAppDiagnostics()
     window.__APP_DIAGNOSTICS__?.clear()
-    installConfig.mockRejectedValueOnce(new Error('ENOENT: no such file or directory'))
+    installConfig.mockRejectedValueOnce(
+      new SdkError('获取安装配置失败，请稍后重试', 500, 'InternalError'),
+    )
     render(<InstallPanel computerId={7} />)
 
-    expect(await screen.findByText('获取安装配置失败，请稍后重试')).toBeInTheDocument()
-    expect(screen.queryByText(/ENOENT/)).not.toBeInTheDocument()
+    expect(
+      await screen.findByText('获取安装配置失败，请稍后重试（错误码：InternalError）'),
+    ).toBeInTheDocument()
 
     const reported = window.__APP_DIAGNOSTICS__?.getErrors() ?? []
-    expect(reported.find((item) => item.message.includes('ENOENT'))).toBeDefined()
+    expect(reported.find((item) => item.message.includes('获取安装配置失败'))).toBeDefined()
   })
 
   it('shows an explicit empty state when no artifact is available', async () => {

@@ -504,7 +504,7 @@ describe('AgentDetail', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: '自检' }))
 
-    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(await screen.findByText(`${message}（错误码：RuntimeUnavailable）`)).toBeInTheDocument()
     expect(screen.queryByText('自检结果')).not.toBeInTheDocument()
     expect(toast.error).not.toHaveBeenCalled()
     expect(toast.success).not.toHaveBeenCalled()

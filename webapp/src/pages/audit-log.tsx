@@ -230,7 +230,7 @@ export function AuditLogPage() {
         ) : showError ? (
           <div className="flex min-h-[55vh] flex-col items-center justify-center gap-3 px-6 text-center">
             <AlertCircle size={36} className="text-rose-500" />
-            <p className="text-sm text-muted-foreground">{error ?? '加载审计日志失败'}</p>
+            <p className="text-sm text-muted-foreground">{error}</p>
             <Button variant="outline" size="sm" onClick={() => void load()}>
               <RefreshCw size={15} className="mr-1.5" />
               重试

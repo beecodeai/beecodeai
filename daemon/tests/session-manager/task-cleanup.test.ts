@@ -100,7 +100,7 @@ describe('Task materialization cleanup', () => {
 
     await expect(manager().cleanupTask(1017)).rejects.toMatchObject({
       code: 'TaskCleanupFailed',
-      message: expect.stringContaining('Task 1017 workspace cleanup failed:'),
+      message: expect.stringContaining('任务 1017 工作目录清理失败：'),
     })
   })
 

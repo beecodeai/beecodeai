@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
 import type { InstallConfigResult } from '@/lib/schemas/computers-api'
+import { errorText } from '@/lib/sdk'
 import { getClient, getServerUrl } from '@/services/agent-client'
 
 /** 等待电脑上线的轮询间隔与放弃提示时限。 */
@@ -23,10 +24,7 @@ type InstallConfigState =
   | { phase: 'error'; message: string }
 
 function installConfigErrorMessage(error: unknown): string {
-  // 原始错误可能含英文/内部术语，不上界面；以 Error 实体作为首参记录，
-  // 让全局诊断拦截器走 reportError 完整保留 message 与调用栈
-  console.error(error)
-  return '获取安装配置失败，请稍后重试'
+  return errorText(error)
 }
 
 function trimTrailingSlash(url: string): string {

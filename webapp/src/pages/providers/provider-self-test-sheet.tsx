@@ -11,6 +11,7 @@ import {
 } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { formatModelApi } from '@/lib/model-api-labels'
+import { errorText } from '@/lib/sdk'
 import type { ProviderSelfTestParams, ProviderSelfTestResult } from '@/lib/sdk/modules/provider'
 import { getClient } from '@/services/agent-client'
 
@@ -84,7 +85,7 @@ export function ProviderSelfTestSheet({
         })
         setResults(response.results)
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : '自检失败')
+        setError(errorText(cause))
       } finally {
         setTesting(false)
       }

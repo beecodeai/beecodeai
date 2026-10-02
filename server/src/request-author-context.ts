@@ -14,7 +14,7 @@ export async function resolveRequestAuthor(ctx: Parameters<RpcHandler>[0]): Prom
     .where(eq(tasks.id, ctx.agentPrincipal.taskId))
     .limit(1)
   if (!task)
-    throw new RpcError('ObjectNotFound', 'task not found', {
+    throw new RpcError('ObjectNotFound', '对象不存在', {
       objectType: 'task',
       objectId: String(ctx.agentPrincipal.taskId),
     })

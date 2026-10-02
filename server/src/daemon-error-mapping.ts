@@ -11,7 +11,7 @@ export function daemonRpcError(error: DaemonClientError): RpcError | undefined {
   if (error.code !== 'DaemonRpcError') return undefined
   const response = error.data as DaemonErrorData | undefined
   if (typeof response?.code !== 'string' || response.code.length === 0)
-    return new RpcError('InvalidDaemonResponse', 'Daemon returned an invalid error')
+    return new RpcError('InvalidDaemonResponse', '电脑端返回了无效的响应')
   const status = Number(response.status)
   return new RpcError(
     response.code,

@@ -54,7 +54,7 @@ export const AttachmentUploadMetadataSchema = z.object({
 })
 
 function notFound(type: string, id: string | number): never {
-  throw new RpcError('ObjectNotFound', `${type} not found`, {
+  throw new RpcError('ObjectNotFound', '对象不存在', {
     objectType: type,
     objectId: String(id),
   })
@@ -81,8 +81,7 @@ export async function commitAttachment(
     throw new RpcError('PayloadTooLarge', attachmentTooLargeMessage(), {
       maxBytes: ATTACHMENT_MAX_BYTES,
     })
-  if (actual.size !== input.sizeBytes)
-    throw new RpcError('InternalError', 'Attachment size mismatch')
+  if (actual.size !== input.sizeBytes) throw new RpcError('InternalError', '附件大小不一致')
   const id = createAttachmentId()
   const createdAt = stamp()
   const extension = attachmentExtension(input.filename)

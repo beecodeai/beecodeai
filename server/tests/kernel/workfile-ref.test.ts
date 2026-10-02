@@ -23,7 +23,7 @@ describe('canonical Workfile references', () => {
       'mention://workfile/1/2.MD',
       'mention://workfile/1/2.',
     ]) {
-      expect(() => parseWorkfileRef(value)).toThrow('Invalid canonical Workfile reference')
+      expect(() => parseWorkfileRef(value)).toThrow('工作区文件引用无效')
     }
   })
 })

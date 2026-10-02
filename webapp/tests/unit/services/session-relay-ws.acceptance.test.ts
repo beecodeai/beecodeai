@@ -171,7 +171,7 @@ describe('Session relay over real WebSocket frames', () => {
       expect(states.at(-1)).toMatchObject({
         kind: 'unavailable',
         reason,
-        diagnostic: `${code}: fake ${code}`,
+        diagnostic: `fake ${code}（错误码：${code}）`,
       })
       expect(useSessionStore.getState().messages[103]).toBeUndefined()
     },

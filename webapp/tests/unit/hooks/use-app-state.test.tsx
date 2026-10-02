@@ -235,7 +235,7 @@ describe('useAppState Server bootstrap', () => {
     const { result } = renderHook(() => useAppState())
 
     await waitFor(() => expect(result.current.status).toBe('error'))
-    expect(result.current.error).toBe('Computer token is invalid')
+    expect(result.current.error).toBe('Computer token is invalid（错误码：ComputerTokenInvalid）')
     expect(mocks.removeSession).not.toHaveBeenCalled()
     expect(mocks.clearAppData).not.toHaveBeenCalled()
   })

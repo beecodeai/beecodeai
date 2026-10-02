@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, Input } from '@/components/ui'
+import { errorText } from '@/lib/sdk'
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client'
 
@@ -59,8 +60,8 @@ export function CredentialsList() {
       .then((rows) => {
         if (!cancelled) setItems(rows)
       })
-      .catch((e: Error) => {
-        if (!cancelled) setError(e.message || '加载凭证失败')
+      .catch((e: unknown) => {
+        if (!cancelled) setError(errorText(e))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)

@@ -24,10 +24,10 @@ export function attachmentReadError(error: unknown): RpcError {
   const code = (error as NodeJS.ErrnoException).code
   if (code === 'ENOENT' || code === 'ENOTDIR') {
     console.error('[attachment] stored file is missing', { code })
-    return new RpcError('ObjectNotFound', 'Attachment not found')
+    return new RpcError('ObjectNotFound', '附件不存在')
   }
   console.error('[attachment] storage read failed', { code: code ?? 'unknown' })
-  return new RpcError('InternalError', 'Attachment storage read failed')
+  return new RpcError('InternalError', '附件存储读取失败')
 }
 
 export async function readAttachmentBinary(
@@ -41,7 +41,7 @@ export async function readAttachmentBinary(
     .from(attachments)
     .where(eq(attachments.id, requested.id))
   if (!row)
-    throw new RpcError('ObjectNotFound', 'Attachment not found', {
+    throw new RpcError('ObjectNotFound', '附件不存在', {
       objectType: 'attachment',
       objectId: requested.id,
     })
@@ -50,7 +50,7 @@ export async function readAttachmentBinary(
   const canonical = { date: attachmentDate(row.createdAt), id: row.id, extension: row.extension }
   if (!attachmentLocationMatches(row, requested)) {
     console.warn('[attachment] reference does not match metadata', { ref: value })
-    throw new RpcError('ObjectNotFound', 'Attachment not found', {
+    throw new RpcError('ObjectNotFound', '附件不存在', {
       objectType: 'attachment',
       objectId: requested.id,
     })

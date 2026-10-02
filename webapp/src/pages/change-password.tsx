@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { Button, Input } from '@/components/ui'
+import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 
 export function ChangePassword() {
@@ -28,14 +29,7 @@ export function ChangePassword() {
       toast.success('密码已修改，其他设备保持登录')
       navigate(-1)
     } catch (cause) {
-      const code = cause && typeof cause === 'object' && 'code' in cause ? String(cause.code) : ''
-      setError(
-        code === 'CurrentPasswordIncorrect'
-          ? '当前密码错误'
-          : cause instanceof Error
-            ? cause.message
-            : '修改失败',
-      )
+      setError(errorText(cause))
     } finally {
       setSaving(false)
     }

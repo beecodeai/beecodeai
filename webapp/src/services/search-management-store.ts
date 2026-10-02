@@ -4,6 +4,7 @@ import type {
   ServerConfigListResponse,
   ServerConfigUpdateEntry,
 } from '@/lib/schemas/search-api'
+import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 
 interface SearchManagementState {
@@ -40,10 +41,6 @@ const initialState = {
   saveNotice: null as string | null,
 }
 
-function message(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback
-}
-
 export const useSearchManagementStore = create<SearchManagementState>()((set) => {
   // 状态与配置各自一个代次：两者在同一屏并发加载，共用一个计数器会让后发的请求
   // 把先发请求的响应丢弃（页面会一直停在"正在读取"）。
@@ -61,7 +58,7 @@ export const useSearchManagementStore = create<SearchManagementState>()((set) =>
       set({ status, loading: false })
     } catch (error) {
       if (requestId !== statusRequestId) return
-      set({ loading: false, error: message(error, '读取搜索服务状态失败') })
+      set({ loading: false, error: errorText(error) })
     }
   }
 
@@ -76,7 +73,7 @@ export const useSearchManagementStore = create<SearchManagementState>()((set) =>
       set({ config, configLoading: false })
     } catch (error) {
       if (requestId !== configRequestId) return
-      set({ configLoading: false, configError: message(error, '读取远程配置失败') })
+      set({ configLoading: false, configError: errorText(error) })
     }
   }
 
@@ -104,7 +101,7 @@ export const useSearchManagementStore = create<SearchManagementState>()((set) =>
         })
         return true
       } catch (error) {
-        set({ savingConfig: false, saveConfigError: message(error, '保存远程配置失败') })
+        set({ savingConfig: false, saveConfigError: errorText(error) })
         return false
       }
     },
@@ -117,7 +114,7 @@ export const useSearchManagementStore = create<SearchManagementState>()((set) =>
         await refresh()
         set({ rebuilding: false })
       } catch (error) {
-        set({ rebuilding: false, rebuildError: message(error, '启动索引重建失败') })
+        set({ rebuilding: false, rebuildError: errorText(error) })
       }
     },
     reset: () => {

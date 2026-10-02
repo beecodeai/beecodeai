@@ -13,6 +13,7 @@
 import { create } from 'zustand'
 import type { TaskConfig, TaskEvent } from '@/lib/schemas/task-events.js'
 import type { CreateTaskParams } from '@/lib/schemas/tasks-api.js'
+import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client.js'
 import { executeCentralMutation } from '@/services/central-mutation.js'
 import {
@@ -202,7 +203,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         }
       })
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : '加载失败'
+      const message = errorText(e)
       const detail = e instanceof Error ? e.stack || e.message : String(e)
       if (options?.shouldCommit?.() !== false)
         set({ error: message, errorDetail: detail, loading: false })
@@ -256,7 +257,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       })
     } catch (e: unknown) {
       if (get().closedGeneration !== generation) return
-      const message = e instanceof Error ? e.message : '加载失败'
+      const message = errorText(e)
       set({ closedLoading: false, closedError: message })
     }
   },
@@ -328,7 +329,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       })
     } catch (e: unknown) {
       if (get().closedGeneration !== generation) return
-      const message = e instanceof Error ? e.message : '加载失败'
+      const message = errorText(e)
       set({ closedLoading: false, closedError: message })
     }
   },
@@ -427,7 +428,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         }
       })
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : '加载失败'
+      const message = errorText(e)
       const detail = e instanceof Error ? e.stack || e.message : String(e)
       if (options?.shouldCommit?.() !== false) set({ error: message, errorDetail: detail })
       if (options?.throwOnError) throw e

@@ -12,6 +12,7 @@ import type {
   ProviderResponse,
   UpdateProviderParams,
 } from '@/lib/schemas/provider-api.js'
+import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client.js'
 import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 
@@ -106,7 +107,7 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
       if (options?.shouldCommit?.() !== false)
         set({
           loading: false,
-          error: e instanceof Error ? e.message : '加载模型列表失败',
+          error: errorText(e),
         })
       if (options?.throwOnError) throw e
     }

@@ -48,6 +48,6 @@ describe('SEC-01 startup wiring', () => {
     // 错误主密钥：canary 深解失败，start() 必须 reject（不静默降级、不 healthy）。
     vi.stubEnv('BEECODEAI_SERVER_SECRET_KEY', 'wrong-key-for-startup-test')
     const second = new BeeCodeAIServer({ databaseUrl: target.appUrl, host: '127.0.0.1', port: 0 })
-    await expect(second.start()).rejects.toThrow(/Secret decryption failed|authentication failed/i)
+    await expect(second.start()).rejects.toThrow(/数据读取失败，请联系管理员/)
   })
 })

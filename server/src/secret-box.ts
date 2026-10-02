@@ -73,7 +73,8 @@ const SCHEMES: Record<string, SchemeDefinition> = {
 }
 
 function decryptError(message: string): RpcError {
-  return new RpcError('SecretDecryptFailed', `Secret decryption failed: ${message}`)
+  console.error(`[secret-box] secret decryption failed: ${message}`)
+  return new RpcError('SecretDecryptFailed', '数据读取失败，请联系管理员')
 }
 
 function encodePart(value: Buffer): string {

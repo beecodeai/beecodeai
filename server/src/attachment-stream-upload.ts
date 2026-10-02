@@ -92,11 +92,13 @@ export async function handleAttachmentStreamUpload(
     const fail = (error: unknown) => {
       void writeFinished?.catch(() => undefined)
       const rpcError =
-        error instanceof RpcError ? error : new RpcError('InternalError', 'Internal error')
+        error instanceof RpcError
+          ? error
+          : new RpcError('InternalError', '服务器内部错误，请稍后重试')
       const internal = rpcError.code === 'InternalError'
       finish(errorCodeToHttpStatus(rpcError.code), {
         code: rpcError.code,
-        message: internal ? 'Internal error' : rpcError.message,
+        message: internal ? '服务器内部错误，请稍后重试' : rpcError.message,
         ...(!internal && rpcError.data !== undefined ? { data: rpcError.data } : {}),
       })
     }
@@ -116,7 +118,7 @@ export async function handleAttachmentStreamUpload(
     } catch {
       finish(400, {
         code: 'InvalidParams',
-        message: 'Invalid multipart request',
+        message: '上传请求格式无效',
       })
       return
     }
@@ -161,7 +163,7 @@ export async function handleAttachmentStreamUpload(
     parser.on('close', async () => {
       if (settled) return
       if (!fileSeen) {
-        finish(400, { code: 'InvalidParams', message: 'Invalid upload form' })
+        finish(400, { code: 'InvalidParams', message: '上传表单无效' })
         return
       }
       try {
@@ -169,7 +171,7 @@ export async function handleAttachmentStreamUpload(
         if (invalid) {
           finish(400, {
             code: 'InvalidParams',
-            message: 'Invalid upload form',
+            message: '上传表单无效',
           })
           return
         }
@@ -208,7 +210,7 @@ export async function handleAttachmentStreamUpload(
       parser.destroy()
       output?.destroy()
       cleanup()
-      const body = { code: 'InvalidRequest', message: 'Client closed request' }
+      const body = { code: 'InvalidRequest', message: '客户端已断开连接' }
       const serialized = serializeJson(body)
       logHttpOut(
         requestId,

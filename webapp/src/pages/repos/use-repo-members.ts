@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RepoAgent, RepoMember, RepoOwner } from '@/lib/schemas/repos-api'
+import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { useUserStore } from '@/services/user-store'
 
@@ -71,7 +72,7 @@ export function useRepoMembers(repoId: number | undefined): RepoMembersControlle
       setError(null)
     } catch (cause) {
       if (requestId !== requestIdRef.current) return
-      setError(cause instanceof Error ? cause.message : '成员加载失败')
+      setError(errorText(cause))
     } finally {
       if (requestId === requestIdRef.current) setLoading(false)
     }

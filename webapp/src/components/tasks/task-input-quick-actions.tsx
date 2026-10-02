@@ -9,6 +9,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui'
+import { errorText } from '@/lib/sdk'
 import { WORKFLOW_ACTION_LABELS, type WorkflowAction } from '@/lib/task-workflow'
 import { cn } from '@/lib/utils'
 import { isCapacitor } from '@/utils/platform'
@@ -127,7 +128,7 @@ export function TaskInputQuickActions({
     } catch (error) {
       closeSubmittingRef.current = false
       setCloseSubmitting(false)
-      setCloseError(error instanceof Error ? error.message : '关闭任务失败，请重试')
+      setCloseError(errorText(error))
     }
   }, [closeSheet, onCloseTask])
 

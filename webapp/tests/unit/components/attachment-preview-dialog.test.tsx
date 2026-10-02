@@ -144,7 +144,7 @@ describe('AttachmentPreviewDialog history', () => {
     render(<AttachmentPreviewDialog target={target} onClose={onClosed} />)
 
     expect(await screen.findByText('附件读取失败')).toBeInTheDocument()
-    expect(screen.getByText('Attachment unavailable')).toBeInTheDocument()
+    expect(screen.getByText('文件读取失败')).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'note.txt' })).toBeInTheDocument()
     expect(onClosed).not.toHaveBeenCalled()
     expect(openAttachment).not.toHaveBeenCalled()

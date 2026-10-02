@@ -103,8 +103,8 @@ export class WsRpc {
     } else {
       const err = (msg as { error?: { code?: string; message?: string } }).error
       const code = err?.code ?? 'UnknownError'
-      const message = err?.message ?? 'Unknown error'
-      call.reject(new SdkError(`${code}: ${message}`, 0, code))
+      const message = err?.message ?? '未知错误'
+      call.reject(new SdkError(message, 0, code))
     }
   }
 
@@ -150,9 +150,8 @@ export class WsRpc {
             const call = this.inflight.get(requestId)
             if (!call) return
             this.inflight.delete(requestId)
-            reject(
-              new SdkError(`wsCall(${type}) timed out after ${effectiveTimeout}ms`, 0, 'Timeout'),
-            )
+            this.logger.warn('ws call timeout', { type, timeoutMs: effectiveTimeout })
+            reject(new SdkError('请求超时，请稍后重试', 0, 'Timeout'))
           }, effectiveTimeout)
         : null
     this.inflight.set(requestId, { requestId, resolve, reject, timer })
@@ -162,7 +161,12 @@ export class WsRpc {
     } catch (err) {
       this.inflight.delete(requestId)
       if (timer) clearTimeout(timer)
-      reject(err instanceof Error ? err : new SdkError(String(err), 0, 'NetworkError'))
+      if (err instanceof SdkError) {
+        reject(err)
+      } else {
+        this.logger.warn('ws call send failed', { type, error: err })
+        reject(new SdkError('网络连接失败，请检查网络后重试', 0, 'NetworkError'))
+      }
     }
   }
 

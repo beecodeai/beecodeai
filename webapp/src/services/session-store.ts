@@ -8,7 +8,7 @@
 import { produce } from 'immer'
 import { create } from 'zustand'
 import type { SDKMessage } from '@/lib/schemas/messages.js'
-import { isSdkError } from '@/lib/sdk/errors.js'
+import { errorText, isSdkError } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client.js'
 import type { StateMachineContext } from '@/services/chat-agent-data.js'
 import { createInitialSessionData, createInitialSMContext } from '@/services/chat-agent-data.js'
@@ -172,7 +172,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
           taskErrors: { ...state.taskErrors, [taskId]: undefined },
         }))
       } catch (e) {
-        const message = e instanceof Error ? e.message : '加载会话列表失败'
+        const message = errorText(e)
         set((state) => ({
           taskErrors: { ...state.taskErrors, [taskId]: message },
           error: message,
@@ -222,7 +222,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
     if (!client) {
       const error = new Error('客户端未连接')
       if (options?.throwOnError) throw error
-      set({ error: error.message })
+      set({ error: errorText(error) })
       return
     }
     const requested = [...new Set(taskIds)]
@@ -268,8 +268,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
         }
       })
     } catch (error) {
-      if (options?.shouldCommit?.() !== false)
-        set({ error: error instanceof Error ? error.message : '加载 Session 摘要失败' })
+      if (options?.shouldCommit?.() !== false) set({ error: errorText(error) })
       if (options?.throwOnError) throw error
     }
   },

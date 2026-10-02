@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { errorText } from '@/lib/sdk'
 import { isHumanSessionInvalidationCode, SdkError } from '@/lib/sdk/errors'
 import type { HumanSessionResult, HumanUser } from '@/lib/sdk/modules/auth'
 import {
@@ -166,7 +167,7 @@ export function useAppState(): AppState {
       }
     } catch (cause) {
       if (generationRef.current !== generation) return
-      setError(cause instanceof Error ? cause.message : '初始化失败')
+      setError(errorText(cause))
       setStatus('error')
     }
   }, [enterProduct, probeServerInfo])
@@ -215,7 +216,7 @@ export function useAppState(): AppState {
         await enterProduct(generation)
       } catch (cause) {
         if (generationRef.current === generation) {
-          setError(cause instanceof Error ? cause.message : '初始化失败')
+          setError(errorText(cause))
           setStatus('error')
         }
         throw cause

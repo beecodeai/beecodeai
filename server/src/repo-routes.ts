@@ -54,27 +54,25 @@ import { lockTaskRows } from './task-events.js'
 import { revokeUserFromOpenTasks } from './user-revocation.js'
 
 function validateGitUrl(url: string): string | null {
-  if (url.startsWith('-')) return `gitUrl cannot start with "-": ${url}`
+  if (url.startsWith('-')) return `gitUrl 不能以 "-" 开头：${url}`
   if (url.startsWith('/')) return null
   const allowedSchemes = ['https://', 'http://', 'git@', 'ssh://', 'git://', 'file://']
   if (!allowedSchemes.some((scheme) => url.startsWith(scheme)))
-    return `Unsupported gitUrl format. Allowed: ${allowedSchemes.join(', ')}, or an absolute path`
+    return `不支持的 gitUrl 格式，允许：${allowedSchemes.join(', ')}，或绝对路径`
   // git url 明文入库（SEC-01 决策：gitUrl/initSh 不加密），因此入口必须拒绝内嵌凭据，
   // 否则 DB/备份泄露会直接暴露 PAT。标准 SSH 用户名（ssh://git@host、git@host:path）放行。
   if (url.startsWith('git@')) {
-    if (url.slice(0, url.indexOf('@')).includes(':'))
-      return `gitUrl must not embed credentials: ${url}`
+    if (url.slice(0, url.indexOf('@')).includes(':')) return `gitUrl 不能内嵌凭据：${url}`
     return null
   }
   let parsed: URL
   try {
     parsed = new URL(url)
   } catch {
-    return `Invalid gitUrl: ${url}`
+    return `gitUrl 无效：${url}`
   }
-  if (parsed.password !== '') return `gitUrl must not embed credentials: ${url}`
-  if (parsed.protocol !== 'ssh:' && parsed.username !== '')
-    return `gitUrl must not embed credentials: ${url}`
+  if (parsed.password !== '') return `gitUrl 不能内嵌凭据：${url}`
+  if (parsed.protocol !== 'ssh:' && parsed.username !== '') return `gitUrl 不能内嵌凭据：${url}`
   return null
 }
 
@@ -125,7 +123,7 @@ function repoUpdateChanges(
 async function requireUseRepo(ctx: Parameters<RpcHandler>[0], repoId: number) {
   const orm = db(ctx)
   const actor = await resolveRepoReadActor(ctx)
-  if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
   if (!(await canUseRepo(orm, actor, repoId)))
     throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
   return actor
@@ -134,7 +132,7 @@ async function requireUseRepo(ctx: Parameters<RpcHandler>[0], repoId: number) {
 async function requireGovernRepo(ctx: Parameters<RpcHandler>[0], repoId: number) {
   const orm = db(ctx)
   const actor = await resolveRepoReadActor(ctx)
-  if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
   if (!(await canGovernRepo(orm, actor, repoId)))
     throw new RpcError('PermissionDenied', '你没有管理该代码库的权限')
   return actor
@@ -161,7 +159,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
   const actor = await resolveRepoReadActor(ctx)
   if (p.repoType === 'git') {
     if (!p.gitUrl || p.localPath)
-      throw new RpcError('InvalidParams', 'Git repo requires gitUrl and forbids localPath')
+      throw new RpcError('InvalidParams', 'Git 代码库需要填写 gitUrl，且不能填写 localPath')
     const urlError = validateGitUrl(p.gitUrl)
     if (urlError) throw new RpcError('InvalidParams', urlError)
   } else if (p.repoType === 'local_path') {
@@ -176,7 +174,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
     )
       throw new RpcError(
         'InvalidParams',
-        'localPath repo requires computerId and localPath, and forbids Git and setup configuration',
+        'localPath 代码库需要 computerId 和 localPath，且不能配置 Git 和初始化脚本',
       )
     await assertComputer(orm, p.computerId)
   } else {
@@ -188,10 +186,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       p.initSh ||
       p.workdirCacheJson
     )
-      throw new RpcError(
-        'InvalidParams',
-        'Empty repo forbids Git, localPath, subdirectory, and setup configuration',
-      )
+      throw new RpcError('InvalidParams', '空代码库不能配置 Git、localPath、子目录和初始化脚本')
     if (p.computerId !== undefined && p.computerId !== null) await assertComputer(orm, p.computerId)
   }
   // owner 只从 principal 派生，不接受请求体自带：Human=自己；Agent=其所属 Computer 的 owner。
@@ -321,7 +316,7 @@ const repoGet: RpcHandler = async (ctx, raw) => {
 const repoSetPinned: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, pinned: z.boolean() }), raw)
   const userId = ctx.humanPrincipal?.userId
-  if (!userId) throw new RpcError('AuthenticationRequired', 'Human authentication is required')
+  if (!userId) throw new RpcError('AuthenticationRequired', '需要人类账号登录')
   const orm = db(ctx)
   await assertRepo(orm, p.id)
   const at = now()
@@ -373,7 +368,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   const current = await getRow(orm, 'repos', p.id)
   if (!current || current.deletedAt !== null) objectNotFound('repo', p.id)
   const actor = await resolveRepoReadActor(ctx)
-  if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
   const currentOwner = current.ownerUserId === null ? null : Number(current.ownerUserId)
   const changesOwner = p.ownerUserId !== undefined && p.ownerUserId !== currentOwner
   if (changesOwner) {
@@ -392,7 +387,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     if (!ownerUser) objectNotFound('user', p.ownerUserId)
   }
   if (p.repoType !== undefined && p.repoType !== current.repoType)
-    throw new RpcError('ImmutableField', 'repoType cannot be changed')
+    throw new RpcError('ImmutableField', '代码库类型不能修改')
   const targetType = String(current.repoType)
   const targetLocalPath =
     p.localPath === undefined ? (current.localPath as string | null) : p.localPath
@@ -424,11 +419,11 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     )
       throw new RpcError(
         'InvalidParams',
-        'localPath repo requires computerId and localPath, and forbids Git and setup configuration',
+        'localPath 代码库需要 computerId 和 localPath，且不能配置 Git 和初始化脚本',
       )
   } else if (targetType === 'git') {
     if (targetLocalPath || !targetGitUrl)
-      throw new RpcError('InvalidParams', 'Git repo requires gitUrl and forbids localPath')
+      throw new RpcError('InvalidParams', 'Git 代码库需要填写 gitUrl，且不能填写 localPath')
     const urlError = validateGitUrl(targetGitUrl)
     if (urlError) throw new RpcError('InvalidParams', urlError)
   } else if (
@@ -439,10 +434,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     targetInitSh ||
     targetWorkdirCacheJson
   ) {
-    throw new RpcError(
-      'InvalidParams',
-      'Empty repo forbids Git, localPath, subdirectory, and setup configuration',
-    )
+    throw new RpcError('InvalidParams', '空代码库不能配置 Git、localPath、子目录和初始化脚本')
   }
   if (targetComputerId !== null) await assertComputer(orm, targetComputerId)
   const auditActor = await requireAuditActor(ctx)

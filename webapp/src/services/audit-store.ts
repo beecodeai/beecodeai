@@ -5,7 +5,7 @@ import type {
   AuditMethodsResponse,
   AuditOutcome,
 } from '@/lib/schemas/audit-api'
-import { isSdkError } from '@/lib/sdk/errors'
+import { errorText, isSdkError } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 
 export type AuditTimePreset = 'today' | 'last7d' | 'last30d' | 'custom'
@@ -95,10 +95,6 @@ export function buildListParams(filters: AuditFilters, cursor?: string): AuditLi
   return params
 }
 
-function message(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback
-}
-
 function toErrorCode(error: unknown): string | null {
   return isSdkError(error) ? error.code : null
 }
@@ -182,7 +178,7 @@ export const useAuditStore = create<AuditState>()((set, get) => {
           hasMore: false,
           total: null,
           status: 'error',
-          error: message(error, '加载审计日志失败'),
+          error: errorText(error),
           errorCode: toErrorCode(error),
         })
       }
@@ -205,7 +201,7 @@ export const useAuditStore = create<AuditState>()((set, get) => {
         }))
       } catch (error) {
         if (rid !== requestId) return
-        set({ loadingMore: false, loadMoreError: message(error, '加载更多失败') })
+        set({ loadingMore: false, loadMoreError: errorText(error) })
       }
     },
     loadCatalog: async () => {
@@ -218,7 +214,7 @@ export const useAuditStore = create<AuditState>()((set, get) => {
         const result = await client.audit.methods()
         set({ catalog: result, catalogStatus: 'ready', catalogError: null })
       } catch (error) {
-        set({ catalogStatus: 'error', catalogError: message(error, '加载筛选选项失败') })
+        set({ catalogStatus: 'error', catalogError: errorText(error) })
       }
     },
     applyFilters: async (filters) => {

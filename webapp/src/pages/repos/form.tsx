@@ -39,7 +39,7 @@ import {
   Textarea,
 } from '@/components/ui'
 import type { RepoType } from '@/lib/schemas/repos-api'
-import { isSdkError } from '@/lib/sdk'
+import { errorText, isSdkError } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
@@ -134,7 +134,7 @@ export function RepoForm() {
       if (isSdkError(cause) && cause.code === 'PermissionDenied') setLoadState('denied')
       else if (isSdkError(cause) && cause.code === 'ObjectNotFound') setLoadState('missing')
       else {
-        setLoadError(cause instanceof Error ? cause.message : '加载失败')
+        setLoadError(errorText(cause))
         setLoadState('error')
       }
     }
@@ -278,7 +278,7 @@ export function RepoForm() {
           navigate(`/repos/${created.id}`, { replace: true })
         })
         .catch((e) => {
-          setError(e instanceof Error ? e.message : '创建失败')
+          setError(errorText(e))
         })
         .finally(() => {
           setSaving(false)
@@ -332,7 +332,7 @@ export function RepoForm() {
         toast.success('保存成功')
       })
       .catch((e) => {
-        setError(e instanceof Error ? e.message : '保存失败')
+        setError(errorText(e))
       })
       .finally(() => {
         setSaving(false)
@@ -345,7 +345,7 @@ export function RepoForm() {
     try {
       await setPinned(repo.id, repo.pinnedAt === null)
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : '操作失败')
+      toast.error(errorText(e))
     } finally {
       setPinning(false)
     }
@@ -361,7 +361,7 @@ export function RepoForm() {
         navigate('/repos', { replace: true })
       })
       .catch((e) => {
-        setError(e instanceof Error ? e.message : '删除失败')
+        setError(errorText(e))
       })
       .finally(() => {
         setDeleting(false)
@@ -375,7 +375,7 @@ export function RepoForm() {
     try {
       await refreshTaskLists({ throwOnError: true })
     } catch (cause) {
-      setImpactError(cause instanceof Error ? cause.message : '影响范围加载失败')
+      setImpactError(errorText(cause))
     } finally {
       setImpactLoading(false)
     }

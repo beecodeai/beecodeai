@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { errorText } from '@/lib/sdk'
 import type { CcusageStatus, UsageReport } from '@/lib/sdk/modules/usage'
 import { getClient } from '@/services/agent-client'
 
@@ -90,7 +91,7 @@ export const useUsageStore = create<UsageState>()((set, get) => {
         set({
           loading: false,
           pendingDays: null,
-          error: error instanceof Error ? error.message : '生成用量统计失败',
+          error: errorText(error),
         })
       }
     },
@@ -110,7 +111,7 @@ export const useUsageStore = create<UsageState>()((set, get) => {
         if (get().computerId !== computerId) return
         set({
           ccusageLoading: false,
-          ccusageError: error instanceof Error ? error.message : '无法读取 ccusage 状态',
+          ccusageError: errorText(error),
         })
       }
     },
@@ -135,7 +136,7 @@ export const useUsageStore = create<UsageState>()((set, get) => {
         if (get().computerId !== computerId) return
         set({
           ccusageStatus: current,
-          ccusageError: error instanceof Error ? error.message : '无法开始安装 ccusage',
+          ccusageError: errorText(error),
         })
       }
     },

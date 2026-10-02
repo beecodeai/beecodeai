@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { errorText } from '@/lib/sdk'
 import type {
   PerformanceDays,
   PerformanceRecord,
@@ -59,9 +60,6 @@ const initialState = {
   loading: false,
   error: null as string | null,
 }
-
-const errorText = (error: unknown, fallback: string): string =>
-  error instanceof Error ? error.message : fallback
 
 export const useModelPerformanceStore = create<ModelPerformanceState>()((set, get) => {
   // 查询上下文代次：电脑/时间窗/筛选变化或整页刷新时推进，用于丢弃过期响应。
@@ -159,7 +157,7 @@ export const useModelPerformanceStore = create<ModelPerformanceState>()((set, ge
         })
       } catch (error) {
         if (gen !== generation || requestId !== latestLoadMoreId) return
-        set({ recordsLoadingMore: false, error: errorText(error, '加载更多失败') })
+        set({ recordsLoadingMore: false, error: errorText(error) })
       }
     },
     refresh: async (days) => {
@@ -215,7 +213,7 @@ export const useModelPerformanceStore = create<ModelPerformanceState>()((set, ge
         })
       } catch (error) {
         if (gen !== generation || requestId !== latestRefreshId) return
-        set({ loading: false, error: errorText(error, '读取模型性能失败') })
+        set({ loading: false, error: errorText(error) })
       }
     },
     reset: () => {

@@ -298,7 +298,7 @@ describe('chat-state-machine V4: flat block model', () => {
     [{ reason: 'closed' }, '运行实例已结束', 'info'],
     [
       { reason: 'dead', error: { code: 'RUNTIME_EXITED', message: 'process exited' } },
-      '运行实例异常终止 · RUNTIME_EXITED: process exited',
+      '运行实例异常终止 · process exited（错误码：RUNTIME_EXITED）',
       'error',
     ],
     [

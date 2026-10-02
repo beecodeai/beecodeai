@@ -74,7 +74,7 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
       .from(sessions)
       .where(eq(sessions.taskId, input.id))
     if (task.executorAgentId !== null || currentSessions.length > 0)
-      throw new RpcError('ObjectInUse', 'Task execution state changed during Repo change')
+      throw new RpcError('ObjectInUse', '更换代码库期间任务执行状态已变化')
     const ownerUserId = task.ownerUserId === null ? null : Number(task.ownerUserId)
     if (
       ownerUserId !== null &&

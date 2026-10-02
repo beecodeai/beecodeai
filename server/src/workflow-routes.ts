@@ -122,14 +122,14 @@ export async function applyWorkflow(
     author.type === 'human' || isPrivilegedExecutor(authorTaskSnapshot ?? task, author)
   const parentDelegated = isParentExecutorOf(author, authorTaskSnapshot, task)
   if (action === 'enter-privileged' || action === 'exit-privileged') {
-    if (!bossEquivalent) throw new RpcError('PermissionDenied', 'Workflow permission denied')
+    if (!bossEquivalent) throw new RpcError('PermissionDenied', '没有执行该流程动作的权限')
     const entering = action === 'enter-privileged'
     if (
       task.status !== 'open' ||
       (entering && task.workflowStage === 'done') ||
       task.privilegedMode === entering
     )
-      throw new RpcError('InvalidWorkflowTransition', 'Invalid workflow transition')
+      throw new RpcError('InvalidWorkflowTransition', '当前流程阶段不允许该动作')
     const eventId = await recordTaskEvent(
       tx,
       {
@@ -151,7 +151,7 @@ export async function applyWorkflow(
     const message =
       action === 'request-changes' && task.workflowStage === 'acceptance'
         ? '当前 Workflow 阶段不能执行 request-changes: acceptance；Reviewer 发现 blocking 时应执行 reject'
-        : 'Invalid workflow transition'
+        : '当前流程阶段不允许该动作'
     throw new RpcError('InvalidWorkflowTransition', message)
   }
   const allowed =
@@ -161,7 +161,7 @@ export async function applyWorkflow(
       : rule.actor === 'reviewer' || rule.actor === 'human-or-reviewer'
         ? isActiveRole(task, author, 'reviewer')
         : false)
-  if (!allowed) throw new RpcError('PermissionDenied', 'Workflow permission denied')
+  if (!allowed) throw new RpcError('PermissionDenied', '没有执行该流程动作的权限')
   const eventId = await recordTaskEvent(
     tx,
     {
@@ -363,7 +363,7 @@ const taskLifecycle =
             )
               allowed = true
           }
-          if (!allowed) throw new RpcError('PermissionDenied', 'Workflow permission denied')
+          if (!allowed) throw new RpcError('PermissionDenied', '没有执行该流程动作的权限')
         }
         if (kind === 'reopen') {
           const [repo] = await tx

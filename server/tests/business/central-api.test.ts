@@ -433,7 +433,7 @@ describe('central business HTTP API', () => {
     expect(response.status).toBe(410)
     expect(await response.json()).toEqual({
       code: 'EnrollmentCodeExpired',
-      message: 'Enrollment code has expired',
+      message: '注册码已过期',
     })
   })
 
@@ -2106,7 +2106,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(response.status).toBe(404)
     expect(await response.json()).toEqual({
       code: 'ObjectNotFound',
-      message: 'Attachment not found',
+      message: '附件不存在',
     })
   })
 
@@ -2126,7 +2126,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(wrongDate.status).toBe(404)
     expect(await wrongDate.json()).toMatchObject({
       code: 'ObjectNotFound',
-      message: 'Attachment not found',
+      message: '附件不存在',
     })
 
     const wrongExtension = await getAttachment(`${date}/${id}.png`)
@@ -2186,7 +2186,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(response.headers.get('content-type')).toContain('application/json')
     expect(await response.json()).toEqual({
       code: 'InternalError',
-      message: 'Internal error',
+      message: '服务器内部错误，请稍后重试',
     })
   })
 
@@ -2222,7 +2222,7 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(response.headers.get('content-type')).toContain('application/json')
     expect(await response.json()).toEqual({
       code: 'InternalError',
-      message: 'Internal error',
+      message: '服务器内部错误，请稍后重试',
     })
   })
 
@@ -3087,7 +3087,7 @@ it('validates recurring configuration and derives the durable next occurrence on
     ).body,
   ).toMatchObject({
     code: 'InvalidParams',
-    message: 'Scheduled recurring Task requires recurrenceRule and dtstart',
+    message: '定时重复任务必须提供 recurrenceRule 和 dtstart',
   })
   expect(
     (
