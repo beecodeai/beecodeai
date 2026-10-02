@@ -32,7 +32,7 @@ const listConfig: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
   const author = await resolveRequestAuthor(ctx)
   if (author.type !== 'human')
-    throw new RpcError('PermissionDenied', 'Only Human may read Server configuration')
+    throw new RpcError('PermissionDenied', '仅人类账号可以读取服务端配置')
   const rows = await readServerConfigRows(ctx.deps.db.orm, ctx.deps.secretBox)
   return listServerConfigs(rows, process.env)
 }
@@ -41,12 +41,12 @@ const updateConfig: RpcHandler = async (ctx, raw) => {
   const input = parse(updateSchema, raw)
   const author = await resolveRequestAuthor(ctx)
   if (author.type !== 'human' || author.id === null)
-    throw new RpcError('PermissionDenied', 'Only Human may update Server configuration')
+    throw new RpcError('PermissionDenied', '仅人类账号可以更新服务端配置')
   const byUserId = author.id
   const entries = input.entries as ServerConfigUpdateEntry[]
   const now = Date.now()
   const plan = planServerConfigUpdate(entries, now)
-  if (!plan.ok) throw new RpcError('InvalidParams', `Server config update rejected: ${plan.reason}`)
+  if (!plan.ok) throw new RpcError('InvalidParams', `服务端配置更新被拒绝：${plan.reason}`)
   const actor = await requireAuditActor(ctx)
   // 审计与配置写入同一事务（A 类 fail-closed）：逐 entry 只记 set/clear，绝不记 value。
   const result = await applyServerConfigPlan(ctx.deps.db.orm, plan, byUserId, ctx.deps.secretBox, {

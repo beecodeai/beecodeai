@@ -186,7 +186,7 @@ export async function assertRepoReadScope(
   if (!scope) return
   if (scope.kind === 'none' || scope.kind === 'query-filtered') return
   const actor = await resolveRepoReadActor(ctx)
-  if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
   if (scope.kind === 'repo') {
     const repoId = positiveIntParam(params[scope.param])
     if (repoId === undefined) return

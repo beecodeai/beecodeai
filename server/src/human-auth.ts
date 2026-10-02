@@ -140,11 +140,11 @@ export async function verifyHumanPassword(hash: string, password: string): Promi
 }
 
 function sessionInvalid(): never {
-  throw new RpcError('HumanSessionInvalid', 'Human session is invalid', undefined, 401)
+  throw new RpcError('HumanSessionInvalid', '登录状态已失效，请重新登录', undefined, 401)
 }
 
 function accountDisabled(status = 409): never {
-  throw new RpcError('AccountDisabled', 'Account is disabled', undefined, status)
+  throw new RpcError('AccountDisabled', '账号已被停用，请联系管理员', undefined, status)
 }
 
 function actionState(action: typeof accountActions.$inferSelect, now: number): AccountActionStatus {
@@ -157,11 +157,11 @@ function actionState(action: typeof accountActions.$inferSelect, now: number): A
 function assertActionPending(action: typeof accountActions.$inferSelect, now: number): void {
   switch (actionState(action, now)) {
     case 'used':
-      throw new RpcError('ActionAlreadyUsed', 'Account action has already been used')
+      throw new RpcError('ActionAlreadyUsed', '该账号操作已被使用')
     case 'revoked':
-      throw new RpcError('ActionRevoked', 'Account action has been revoked')
+      throw new RpcError('ActionRevoked', '该账号操作已被撤销')
     case 'expired':
-      throw new RpcError('ActionExpired', 'Account action has expired')
+      throw new RpcError('ActionExpired', '该账号操作已过期')
     case 'pending':
       return
   }
@@ -215,7 +215,7 @@ export class HumanAuthService {
       .from(users)
       .where(eq(users.id, userId))
       .limit(1)
-    if (!row) throw new RpcError('InternalError', 'Internal error', undefined, 500)
+    if (!row) throw new RpcError('InternalError', '服务器内部错误，请稍后重试', undefined, 500)
     return { type: 'human', userId, name: row.displayName }
   }
 
@@ -230,9 +230,9 @@ export class HumanAuthService {
   ): Promise<SessionResult> {
     await this.initializeBootstrap()
     if (await this.isInitialized())
-      throw new RpcError('SystemAlreadyInitialized', 'System is already initialized')
+      throw new RpcError('SystemAlreadyInitialized', '系统已完成初始化')
     if (input.bootstrapCode !== this.bootstrapCode)
-      throw new RpcError('BootstrapCodeInvalid', 'Bootstrap code is invalid')
+      throw new RpcError('BootstrapCodeInvalid', '初始化校验码无效')
     const passwordHash = await hashHumanPassword(input.password)
     const token = randomBytes(32).toString('base64url')
     const tokenHash = sha256(token)
@@ -242,7 +242,7 @@ export class HumanAuthService {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(${BOOTSTRAP_LOCK_ID})`)
         const [existing] = await tx.select({ id: users.id }).from(users).limit(1)
         if (existing)
-          throw new RpcError('SystemAlreadyInitialized', 'System is already initialized')
+          throw new RpcError('SystemAlreadyInitialized', '系统已完成初始化')
         const [user] = await tx
           .insert(users)
           .values({
@@ -286,10 +286,10 @@ export class HumanAuthService {
     context: AuditRequestContext = {},
   ): Promise<SessionResult> {
     const [user] = await this.db.select().from(users).where(eq(users.email, email)).limit(1)
-    if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 401)
+    if (!user) throw new RpcError('AccountNotFound', '账号不存在', undefined, 401)
     if (user.status === 'disabled') accountDisabled(401)
     if (!(await verifyHumanPassword(user.passwordHash, password)))
-      throw new RpcError('PasswordIncorrect', 'Password is incorrect', undefined, 401)
+      throw new RpcError('PasswordIncorrect', '密码错误', undefined, 401)
     return this.createSession(user, context)
   }
 
@@ -414,7 +414,7 @@ export class HumanAuthService {
     if (!(await verifyHumanPassword(user.passwordHash, currentPassword)))
       throw new RpcError(
         'CurrentPasswordIncorrect',
-        'Current password is incorrect',
+        '当前密码错误',
         undefined,
         401,
       )
@@ -472,10 +472,10 @@ export class HumanAuthService {
           )
           .for('update')
           .limit(1)
-        if (!action) throw new RpcError('ActionCodeInvalid', 'Invite code is invalid')
+        if (!action) throw new RpcError('ActionCodeInvalid', '邀请码无效')
         assertActionPending(action, now)
         if (action.email !== input.email)
-          throw new RpcError('ActionEmailMismatch', 'Email does not match invite code')
+          throw new RpcError('ActionEmailMismatch', '邮箱与邀请码不匹配')
         const [existing] = await tx
           .select()
           .from(users)
@@ -483,7 +483,7 @@ export class HumanAuthService {
           .limit(1)
         if (existing) {
           if (existing.status === 'disabled') accountDisabled()
-          throw new RpcError('AccountAlreadyExists', 'Account already exists')
+          throw new RpcError('AccountAlreadyExists', '账号已存在')
         }
         const [user] = await tx
           .insert(users)
@@ -502,7 +502,7 @@ export class HumanAuthService {
           .set({ consumedAt: now })
           .where(and(eq(accountActions.id, action.id), isNull(accountActions.consumedAt)))
           .returning({ id: accountActions.id })
-        if (!consumed) throw new RpcError('ActionAlreadyUsed', 'Invite code has already been used')
+        if (!consumed) throw new RpcError('ActionAlreadyUsed', '邀请码已被使用')
         const [session] = await tx
           .insert(authSessions)
           .values({ userId: user.id, tokenHash, createdAt: now })
@@ -529,7 +529,7 @@ export class HumanAuthService {
           .where(eq(users.email, input.email))
           .limit(1)
         if (existing?.status === 'disabled') accountDisabled()
-        throw new RpcError('AccountAlreadyExists', 'Account already exists')
+        throw new RpcError('AccountAlreadyExists', '账号已存在')
       }
       throw mapPostgresError(error)
     }
@@ -561,23 +561,23 @@ export class HumanAuthService {
         )
         .for('update')
         .limit(1)
-      if (!action) throw new RpcError('ActionCodeInvalid', 'Reset code is invalid')
+      if (!action) throw new RpcError('ActionCodeInvalid', '重置码无效')
       assertActionPending(action, now)
       if (action.email !== input.email)
-        throw new RpcError('ActionEmailMismatch', 'Email does not match reset code')
+        throw new RpcError('ActionEmailMismatch', '邮箱与重置码不匹配')
       const [user] = await tx
         .select()
         .from(users)
         .where(eq(users.id, action.userId as number))
         .limit(1)
-      if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+      if (!user) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
       if (user.status === 'disabled') accountDisabled()
       const [consumed] = await tx
         .update(accountActions)
         .set({ consumedAt: now })
         .where(and(eq(accountActions.id, action.id), isNull(accountActions.consumedAt)))
         .returning({ id: accountActions.id })
-      if (!consumed) throw new RpcError('ActionAlreadyUsed', 'Reset code has already been used')
+      if (!consumed) throw new RpcError('ActionAlreadyUsed', '重置码已被使用')
       await tx.update(users).set({ passwordHash, updatedAt: now }).where(eq(users.id, user.id))
       await tx
         .update(accountActions)
@@ -627,7 +627,7 @@ export class HumanAuthService {
   ): Promise<{ user: PublicUser; changed: boolean }> {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${SUPERADMIN_LOCK_ID})`)
     const [current] = await tx.select().from(users).where(eq(users.id, id)).for('update').limit(1)
-    if (!current) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+    if (!current) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
     if (current.isSuperAdmin === isSuperAdmin) return { user: publicUser(current), changed: false }
     if (!isSuperAdmin && current.status === 'active') {
       const [superAdminCount] = await tx
@@ -637,7 +637,7 @@ export class HumanAuthService {
       if ((superAdminCount?.count ?? 0) <= 1)
         throw new RpcError(
           'LastSuperAdmin',
-          'At least one active superadmin is required',
+          '至少需要保留一名启用状态的超级管理员',
           undefined,
           409,
         )
@@ -697,10 +697,10 @@ export class HumanAuthService {
     now: number,
   ): Promise<{ user: PublicUser; revokedSessionIds: number[]; previousStatus: UserStatus }> {
     if (disabled && id === principal.userId)
-      throw new RpcError('CannotDisableSelf', 'Cannot disable the current account')
+      throw new RpcError('CannotDisableSelf', '不能停用当前登录的账号')
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${SUPERADMIN_LOCK_ID})`)
     const [current] = await tx.select().from(users).where(eq(users.id, id)).for('update').limit(1)
-    if (!current) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+    if (!current) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
     if (disabled && current.status === 'active' && current.isSuperAdmin) {
       const [superAdminCount] = await tx
         .select({ count: sql<number>`count(*)::int` })
@@ -709,7 +709,7 @@ export class HumanAuthService {
       if ((superAdminCount?.count ?? 0) <= 1)
         throw new RpcError(
           'LastSuperAdmin',
-          'At least one active superadmin is required',
+          '至少需要保留一名启用状态的超级管理员',
           undefined,
           409,
         )
@@ -753,7 +753,7 @@ export class HumanAuthService {
       const [existing] = await tx.select().from(users).where(eq(users.email, email)).limit(1)
       if (existing) {
         if (existing.status === 'disabled') accountDisabled()
-        throw new RpcError('AccountAlreadyExists', 'Account already exists')
+        throw new RpcError('AccountAlreadyExists', '账号已存在')
       }
       await tx
         .update(accountActions)
@@ -812,7 +812,7 @@ export class HumanAuthService {
     const expiresAt = now + ACTION_TTL_MS
     const action = await this.db.transaction(async (tx) => {
       const [user] = await tx.select().from(users).where(eq(users.id, userId)).limit(1)
-      if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+      if (!user) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
       if (user.status === 'disabled') accountDisabled()
       await tx
         .update(accountActions)
@@ -943,18 +943,18 @@ export class HumanAuthService {
         .where(eq(accountActions.id, id))
         .for('update')
         .limit(1)
-      if (!action) throw new RpcError('ActionCodeInvalid', 'Account action not found')
+      if (!action) throw new RpcError('ActionCodeInvalid', '账号操作不存在')
       if (!principal.isSuperAdmin && action.createdByUserId !== principal.userId)
         throw new RpcError(
           'PermissionDenied',
-          'Cannot revoke an action created by another user',
+          '不能撤销其他用户创建的账号操作',
           undefined,
           403,
         )
       if (action.consumedAt !== null)
-        throw new RpcError('ActionAlreadyUsed', 'Account action has already been used')
+        throw new RpcError('ActionAlreadyUsed', '该账号操作已被使用')
       if (action.revokedAt !== null) return
-      if (action.expiresAt <= now) throw new RpcError('ActionExpired', 'Account action has expired')
+      if (action.expiresAt <= now) throw new RpcError('ActionExpired', '该账号操作已过期')
       await tx.update(accountActions).set({ revokedAt: now }).where(eq(accountActions.id, id))
       await recordAudit(tx, {
         action: 'user/revokeAccountAction',
@@ -978,7 +978,7 @@ export class HumanAuthService {
     if (!principal.isSuperAdmin && userId !== principal.userId)
       throw new RpcError(
         'PermissionDenied',
-        'Cannot revoke sessions for another user',
+        '不能撤销其他用户的登录会话',
         undefined,
         403,
       )
@@ -988,7 +988,7 @@ export class HumanAuthService {
         .from(users)
         .where(eq(users.id, userId))
         .limit(1)
-      if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+      if (!user) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
       const rows = await tx
         .update(authSessions)
         .set({ revokedAt: Date.now() })
@@ -1022,7 +1022,7 @@ export class HumanAuthService {
         .where(eq(users.email, email))
         .for('update')
         .limit(1)
-      if (!user) throw new RpcError('AccountNotFound', 'Account not found', undefined, 404)
+      if (!user) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
       await tx
         .update(users)
         .set({ status: 'active', passwordHash, updatedAt: now })

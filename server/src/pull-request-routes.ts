@@ -55,11 +55,11 @@ async function taskContext(ctx: Parameters<RpcHandler>[0], taskId: number) {
     .innerJoin(repos, eq(repos.id, tasks.repoId))
     .where(eq(tasks.id, taskId))
   if (!row)
-    throw new RpcError('ObjectNotFound', 'task not found', {
+    throw new RpcError('ObjectNotFound', '任务不存在', {
       objectType: 'task',
       objectId: String(taskId),
     })
-  if (row.repoDeletedAt !== null) throw new RpcError('RepoDeleted', 'Repository is deleted')
+  if (row.repoDeletedAt !== null) throw new RpcError('RepoDeleted', '代码库已删除')
   return { task: row.task, repoId: row.repoId, repoGitUrl: row.repoGitUrl }
 }
 
@@ -81,11 +81,11 @@ async function callerTarget(
     .innerJoin(computers, eq(computers.id, sessions.computerId))
     .where(eq(sessions.id, ctx.agentPrincipal.sessionId))
   if (row?.desiredState !== 'active')
-    throw new RpcError('SessionNotFound', 'Session not found', {
+    throw new RpcError('SessionNotFound', '会话不存在', {
       sessionId: ctx.agentPrincipal.sessionId,
     })
-  if (row.deletedAt !== null) throw new RpcError('ComputerDeleted', 'Computer is deleted')
-  if (!row.computerToken) throw new RpcError('ComputerOffline', 'Computer is offline')
+  if (row.deletedAt !== null) throw new RpcError('ComputerDeleted', '电脑已删除')
+  if (!row.computerToken) throw new RpcError('ComputerOffline', '电脑离线')
   if (row.taskId !== current.task.id) {
     const author = await resolveRequestAuthor(ctx)
     const [authorTask] = await ctx.deps.db.orm
@@ -94,7 +94,7 @@ async function callerTarget(
       .where(eq(tasks.id, ctx.agentPrincipal.taskId))
       .limit(1)
     if (!isParentExecutorOf(author, authorTask, current.task))
-      throw new RpcError('SessionNotFound', 'Session not found', {
+      throw new RpcError('SessionNotFound', '会话不存在', {
         sessionId: ctx.agentPrincipal.sessionId,
       })
   }
@@ -146,7 +146,7 @@ async function humanTarget(
   explicitComputerId?: number,
 ): Promise<OperationTarget> {
   const userId = ctx.humanPrincipal?.userId
-  if (!userId) throw new RpcError('AuthenticationRequired', 'Human authentication is required')
+  if (!userId) throw new RpcError('AuthenticationRequired', '需要人类账号登录')
 
   if (explicitComputerId !== undefined) {
     const [computer] = await ctx.deps.db.orm
@@ -155,23 +155,23 @@ async function humanTarget(
       .where(eq(computers.id, explicitComputerId))
       .limit(1)
     if (!computer)
-      throw new RpcError('PullRequestComputerUnavailable', 'Computer is unavailable', {
+      throw new RpcError('PullRequestComputerUnavailable', '电脑不可用', {
         reason: 'deleted',
       })
     if (computer.ownerUserId !== userId)
-      throw new RpcError('PullRequestComputerUnavailable', 'Computer is unavailable', {
+      throw new RpcError('PullRequestComputerUnavailable', '电脑不可用', {
         reason: 'not_owned',
       })
     if (computer.deletedAt !== null)
-      throw new RpcError('PullRequestComputerUnavailable', 'Computer is unavailable', {
+      throw new RpcError('PullRequestComputerUnavailable', '电脑不可用', {
         reason: 'deleted',
       })
     if (!isEnrolled(computer))
-      throw new RpcError('PullRequestComputerUnavailable', 'Computer is unavailable', {
+      throw new RpcError('PullRequestComputerUnavailable', '电脑不可用', {
         reason: 'not_enrolled',
       })
     if (!isOnline(computer.lastSeenAt))
-      throw new RpcError('PullRequestComputerUnavailable', 'Computer is unavailable', {
+      throw new RpcError('PullRequestComputerUnavailable', '电脑不可用', {
         reason: 'offline',
       })
     await savePreference(ctx, userId, computer.id)
@@ -256,10 +256,10 @@ async function humanTarget(
       },
     }
   if (online.length > 1)
-    throw new RpcError('PullRequestComputerRequired', 'Select a Computer for this operation', {
+    throw new RpcError('PullRequestComputerRequired', '请为本次操作选择电脑', {
       reason: 'multiple_online',
     })
-  throw new RpcError('PullRequestComputerUnavailable', 'No available Computer', {
+  throw new RpcError('PullRequestComputerUnavailable', '没有可用的电脑', {
     reason: owned.length === 0 ? 'no_computer' : 'all_offline',
   })
 }
@@ -272,9 +272,9 @@ async function operationTarget(
   const current = await taskContext(ctx, taskId)
   if (ctx.agentPrincipal) {
     if (explicitComputerId !== undefined)
-      throw new RpcError('InvalidParams', 'Agent requests cannot select a Computer')
+      throw new RpcError('InvalidParams', '智能体请求不能选择电脑')
     const target = await callerTarget(ctx, current)
-    if (!target) throw new RpcError('AuthenticationRequired', 'Agent authentication is required')
+    if (!target) throw new RpcError('AuthenticationRequired', '需要智能体身份')
     return target
   }
   return humanTarget(ctx, current, explicitComputerId)
@@ -310,7 +310,7 @@ async function daemonCall<T>(
           target.executionComputer,
         )
       throw withExecutionComputer(
-        new RpcError('OutcomeUnknown', 'Pull request operation outcome is unknown'),
+        new RpcError('OutcomeUnknown', 'PR 操作结果未知'),
         target.executionComputer,
       )
     }
@@ -456,13 +456,13 @@ async function mayMerge(ctx: Parameters<RpcHandler>[0], baseLabel: string, actor
   if (isMain(baseLabel) && !privileged)
     throw new RpcError(
       'PermissionDenied',
-      `Target branch ${baseLabel} requires privileged executor`,
+      `目标分支 ${baseLabel} 需要特权执行者`,
     )
 }
 
 function requirePullRequestUrl(raw: string): Ref {
   const ref = resolvePullRequestUrl(raw)
-  if (!ref) throw new RpcError('InvalidParams', 'Unsupported pull request URL')
+  if (!ref) throw new RpcError('InvalidParams', '不支持的 PR 链接')
   return ref
 }
 
@@ -520,7 +520,7 @@ const create: RpcHandler = async (ctx, raw) => {
     raw,
   )
   if (!ctx.agentPrincipal)
-    throw new RpcError('AuthenticationRequired', 'Agent authentication is required')
+    throw new RpcError('AuthenticationRequired', '需要智能体身份')
   const current = await operationTarget(ctx, ctx.agentPrincipal.taskId)
   const created = await daemonCall(
     ctx,
@@ -576,10 +576,10 @@ const list: RpcHandler = async (ctx, raw) => {
     raw,
   )
   if (!ctx.agentPrincipal)
-    throw new RpcError('AuthenticationRequired', 'Agent authentication is required')
+    throw new RpcError('AuthenticationRequired', '需要智能体身份')
   const current = await operationTarget(ctx, ctx.agentPrincipal.taskId)
   if (current.sessionId === undefined)
-    throw new RpcError('AuthenticationRequired', 'Agent authentication is required')
+    throw new RpcError('AuthenticationRequired', '需要智能体身份')
   const target = listTarget(p.repo, current.repoGitUrl)
   const result = await daemonCall(
     ctx,
@@ -604,7 +604,7 @@ const list: RpcHandler = async (ctx, raw) => {
   const items = result.items.map((item) => {
     const ref = resolvePullRequestUrl(item.canonicalUrl)
     if (!ref)
-      throw new RpcError('InvalidDaemonResponse', 'Daemon returned an invalid pull request URL', {
+      throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的 PR 链接', {
         canonicalUrl: item.canonicalUrl,
       })
     return { ...item, canonicalUrl: ref.canonicalUrl }
@@ -683,7 +683,7 @@ const merge: RpcHandler = async (ctx, raw) => {
     isDefiniteMergeFailure(executed.cliFailureReason)
   )
     throw withExecutionComputer(
-      new RpcError('PullRequestMergeFailed', 'Pull request merge command failed', {
+      new RpcError('PullRequestMergeFailed', 'PR 合并命令执行失败', {
         cliSucceeded: false,
         cliFailureReason: executed.cliFailureReason,
         diagnostic: executed.diagnostic,
@@ -692,7 +692,7 @@ const merge: RpcHandler = async (ctx, raw) => {
     )
   if (executed.snapshot.state !== 'merged')
     throw withExecutionComputer(
-      new RpcError('OutcomeUnknown', 'Merge was not confirmed by a fresh platform view', {
+      new RpcError('OutcomeUnknown', '未能通过平台最新状态确认合并结果', {
         cliSucceeded: executed.cliSucceeded,
         cliFailureReason: executed.cliFailureReason,
         diagnostic: executed.diagnostic,
@@ -740,7 +740,7 @@ const listComputers: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ taskId: z.number().int().positive() }).strict(), raw)
   await taskContext(ctx, p.taskId)
   const userId = ctx.humanPrincipal?.userId
-  if (!userId) throw new RpcError('AuthenticationRequired', 'Human authentication is required')
+  if (!userId) throw new RpcError('AuthenticationRequired', '需要人类账号登录')
   const preferenceComputerId = await readPreference(ctx, userId)
   const rows = await ctx.deps.db.orm
     .select()

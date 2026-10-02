@@ -44,9 +44,9 @@ const list: RpcHandler = async (ctx, raw) => {
     raw,
   )
   if (p.taskId !== undefined && p.taskIds !== undefined)
-    throw new RpcError('InvalidParams', 'taskId and taskIds cannot be combined')
+    throw new RpcError('InvalidParams', 'taskId 与 taskIds 不能同时使用')
   if (p.latestPerTaskAgent && p.taskIds === undefined)
-    throw new RpcError('InvalidParams', 'latestPerTaskAgent requires taskIds')
+    throw new RpcError('InvalidParams', 'latestPerTaskAgent 需要提供 taskIds')
   const filters: SQL[] = []
   // 软删库的会话对任何 actor 不可见（覆盖超管与设备 owner 分支）；
   // 用 not exists(软删库) 而非 exists(存活库)，避免误伤 task 行缺失的历史数据。
@@ -166,7 +166,7 @@ const list: RpcHandler = async (ctx, raw) => {
 const get: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ sessionId: IdSchema }), raw)
   const [row] = await ctx.deps.db.orm.select().from(sessions).where(eq(sessions.id, p.sessionId))
-  if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId: p.sessionId })
+  if (!row) throw new RpcError('SessionNotFound', '会话不存在', { sessionId: p.sessionId })
   return row
 }
 
@@ -181,7 +181,7 @@ const end =
         .where(eq(sessions.id, p.sessionId))
         .for('update')
       if (!row)
-        throw new RpcError('SessionNotFound', 'Session not found', { sessionId: p.sessionId })
+        throw new RpcError('SessionNotFound', '会话不存在', { sessionId: p.sessionId })
       const shouldUpdate =
         row.desiredState === 'active' ||
         (reason === 'abandon' &&

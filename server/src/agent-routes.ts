@@ -45,7 +45,7 @@ const AGENT_UPDATE_AUDIT_FIELDS = [
 
 function assertToolsModeRuntime(runtimeType: string, toolsMode: string | null | undefined): void {
   if (toolsMode !== null && toolsMode !== undefined && runtimeType !== TOOLS_MODE_RUNTIME_TYPE)
-    throw new RpcError('InvalidParams', 'Tools mode is only supported for DeepSeek Harness')
+    throw new RpcError('InvalidParams', '仅 DeepSeek Harness 支持工具模式')
 }
 
 interface ModelSelection {
@@ -63,14 +63,14 @@ async function validateModelSelection(
 ): Promise<void> {
   if (selection.providerId === null) {
     if (selection.modelId !== null || selection.modelApi !== null)
-      throw new RpcError('InvalidParams', 'Provider model fields require a Provider')
+      throw new RpcError('InvalidParams', '填写模型字段时必须选择模型')
     return
   }
 
   if (selection.builtinModel !== '')
-    throw new RpcError('InvalidParams', 'Built-in model must be empty for a Provider model')
+    throw new RpcError('InvalidParams', '使用模型时不能同时填写内置模型')
   if (!selection.modelApi)
-    throw new RpcError('InvalidParams', 'Model API is required for a Provider model')
+    throw new RpcError('InvalidParams', '使用模型时必须填写模型 API')
   const [provider] = await db(ctx)
     .select()
     .from(modelProviders)
@@ -78,13 +78,13 @@ async function validateModelSelection(
     .limit(1)
   if (!provider) objectNotFound('modelProvider', selection.providerId)
   if (Number(provider.ownerUserId) !== computerOwnerUserId)
-    throw new RpcError('InvalidParams', 'Provider does not belong to the Computer owner')
+    throw new RpcError('InvalidParams', '模型不属于该电脑的所有者')
   if (!providerModelApis(provider).includes(selection.modelApi))
-    throw new RpcError('InvalidParams', 'Provider does not support the selected model API')
+    throw new RpcError('InvalidParams', '该模型不支持所选的模型 API')
   if (!selection.modelId)
-    throw new RpcError('InvalidParams', 'Model ID is required for a Provider model')
+    throw new RpcError('InvalidParams', '使用模型时必须填写模型 ID')
   if (!provider.models.some((model) => model.id === selection.modelId))
-    throw new RpcError('InvalidParams', 'Model ID is not configured on the Provider')
+    throw new RpcError('InvalidParams', '该模型未配置此模型 ID')
 }
 
 async function ordinaryAgent(orm: ReturnType<typeof db>, id: number) {
@@ -277,7 +277,7 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
     raw,
   )
   if (p.computerId !== undefined || p.runtimeType !== undefined)
-    throw new RpcError('ImmutableField', 'Agent identity is immutable', {
+    throw new RpcError('ImmutableField', '智能体身份不可修改', {
       fields: ['computerId', 'runtimeType'],
     })
   const orm = db(ctx)
@@ -298,7 +298,7 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
     p.toolsMode === undefined &&
     p.order === undefined
   )
-    throw new RpcError('InvalidParams', 'Empty request body')
+    throw new RpcError('InvalidParams', '请求内容为空')
   if (
     p.providerId !== undefined ||
     p.builtinModel !== undefined ||

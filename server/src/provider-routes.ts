@@ -56,13 +56,13 @@ const ProviderFieldsSchema = ProviderFieldsBaseSchema.superRefine((value, ctx) =
     ctx.addIssue({
       code: 'custom',
       path: ['anthropicUrl'],
-      message: 'At least one URL is required',
+      message: '至少填写一个 URL',
     })
   if (value.isSupportResponsesApi && !value.openaiUrl)
     ctx.addIssue({
       code: 'custom',
       path: ['isSupportResponsesApi'],
-      message: 'OpenAI URL is required for Responses API',
+      message: '启用 Responses API 时必须填写 OpenAI URL',
     })
 })
 
@@ -240,13 +240,13 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
           ctx.addIssue({
             code: 'custom',
             path: ['anthropicUrl'],
-            message: 'At least one URL is required',
+            message: '至少填写一个 URL',
           })
         if (responses && !openaiUrl)
           ctx.addIssue({
             code: 'custom',
             path: ['isSupportResponsesApi'],
-            message: 'OpenAI URL is required for Responses API',
+            message: '启用 Responses API 时必须填写 OpenAI URL',
           })
       }),
     raw,
@@ -263,7 +263,7 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
     p.models === undefined &&
     p.order === undefined
   )
-    throw new RpcError('InvalidParams', 'Empty request body')
+    throw new RpcError('InvalidParams', '请求内容为空')
   const sealedApiKey =
     p.apiKey !== undefined &&
     box.contentChanged(SECRET_AAD.modelProvidersApiKey, current.apiKey, p.apiKey)

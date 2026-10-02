@@ -34,6 +34,6 @@ export function parseWorkfileRef(value: string): WorkfileLocation {
   const id = Number(match?.[2])
   const extension = match?.[3]
   if (!match || !Number.isSafeInteger(computerId) || !Number.isSafeInteger(id) || !extension)
-    throw new RpcError('InvalidParams', 'Invalid canonical Workfile reference')
+    throw new RpcError('InvalidParams', '工作区文件引用无效')
   return { computerId, id, extension }
 }

@@ -23,7 +23,7 @@ const PageSchema = {
 
 function principal(ctx: HandlerCtx): HumanPrincipal {
   if (!ctx.humanPrincipal)
-    throw new RpcError('AuthenticationRequired', 'Human authentication is required', undefined, 401)
+    throw new RpcError('AuthenticationRequired', '需要人类账号登录', undefined, 401)
   return ctx.humanPrincipal
 }
 
@@ -40,7 +40,7 @@ function parseBootstrapCode(raw: unknown): string {
   if (!result.success)
     throw new RpcError(
       'BootstrapCodeInvalid',
-      result.error.issues[0]?.message ?? 'Invalid bootstrap code',
+      result.error.issues[0]?.message ?? '初始化校验码无效',
     )
   return result.data
 }
@@ -50,7 +50,7 @@ function parseActionCode(raw: unknown): string {
   if (!result.success)
     throw new RpcError(
       'ActionCodeInvalid',
-      result.error.issues[0]?.message ?? 'Invalid action code',
+      result.error.issues[0]?.message ?? '操作码无效',
     )
   return result.data
 }

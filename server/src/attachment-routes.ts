@@ -65,7 +65,7 @@ export const AttachmentUploadMetadataSchema = z.object({
 })
 
 function notFound(type: string, id: string | number): never {
-  throw new RpcError('ObjectNotFound', `${type} not found`, {
+  throw new RpcError('ObjectNotFound', '对象不存在', {
     objectType: type,
     objectId: String(id),
   })
@@ -93,9 +93,9 @@ export async function commitAttachment(
       maxBytes: ATTACHMENT_MAX_BYTES,
     })
   if (actual.size !== input.sizeBytes)
-    throw new RpcError('InternalError', 'Attachment size mismatch')
+    throw new RpcError('InternalError', '附件大小不一致')
   if (input.isTemporaryCredential && !input.taskId)
-    throw new RpcError('InvalidParams', 'Temporary credential requires a Task')
+    throw new RpcError('InvalidParams', '临时凭证必须关联任务')
   const id = createAttachmentId()
   const createdAt = stamp()
   const extension = attachmentExtension(input.filename)
@@ -117,7 +117,7 @@ export async function commitAttachment(
         if (!input.actor.isSuperAdmin && !(await canReadRepo(tx, input.actor, Number(task.repoId))))
           repoPermissionDenied()
         if (input.isTemporaryCredential && task.status !== 'open')
-          throw new RpcError('ObjectInUse', 'Temporary credential requires an open Task')
+          throw new RpcError('ObjectInUse', '临时凭证必须关联进行中的任务')
       }
       await rename(input.tempPath, final)
       const [inserted] = await tx
@@ -191,7 +191,7 @@ const attachmentDeleteTemporaryContent: RpcHandler = async (ctx, raw) => {
     if (!row) notFound('attachment', p.id)
     await assertAttachmentReadable(tx, row, actor)
     if (!row.isTemporaryCredential)
-      throw new RpcError('InvalidParams', 'Only temporary credential content can be deleted')
+      throw new RpcError('InvalidParams', '只有临时凭证内容可以删除')
     if (row.contentDeletedAt !== null) return
     await rm(attachmentFilePath(ctx.deps.attachmentDir, location(row)), { force: true })
     await tx.update(attachments).set({ contentDeletedAt: at }).where(eq(attachments.id, p.id))

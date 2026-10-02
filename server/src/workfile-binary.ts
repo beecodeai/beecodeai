@@ -18,10 +18,10 @@ function mapDaemonReadError(error: unknown): never {
   const rpcError = daemonRpcError(error)
   if (rpcError) throw rpcError
   if (error.code === 'ComputerOffline')
-    throw new RpcError('ComputerOffline', 'Workfile Computer is offline')
+    throw new RpcError('ComputerOffline', '工作区文件所在电脑离线')
   if (error.code === 'DaemonTimeout')
-    throw new RpcError('DaemonTimeout', 'Workfile response headers timed out')
-  throw new RpcError('InvalidDaemonResponse', 'Daemon returned an invalid Workfile response')
+    throw new RpcError('DaemonTimeout', '工作区文件响应超时')
+  throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的工作区文件响应')
 }
 
 export async function readWorkfileBinary(
@@ -41,7 +41,7 @@ export async function readWorkfileBinary(
     .from(workfiles)
     .leftJoin(computers, eq(computers.id, workfiles.computerId))
     .where(eq(workfiles.id, location.id))
-  if (!row) throw new RpcError('ObjectNotFound', 'Workfile not found')
+  if (!row) throw new RpcError('ObjectNotFound', '工作区文件不存在')
   // 归属先于 ref 元数据/离线态：非成员不借 409/503 差异探知他人 workfile。
   await assertWorkfileReadable(
     ctx.deps.db.orm,
@@ -49,9 +49,9 @@ export async function readWorkfileBinary(
     actor,
   )
   if (!workfileLocationMatches(row.workfile, location))
-    throw new RpcError('WorkfileReferenceMismatch', 'Workfile reference does not match metadata')
+    throw new RpcError('WorkfileReferenceMismatch', '工作区文件引用与元数据不一致')
   if (row.deletedAt !== null || !row.computerToken)
-    throw new RpcError('ComputerOffline', 'Workfile Computer is offline')
+    throw new RpcError('ComputerOffline', '工作区文件所在电脑离线')
 
   let response: Response
   try {
@@ -69,7 +69,7 @@ export async function readWorkfileBinary(
   const sizeBytes = Number(sizeHeader)
   if (!response.body || sizeHeader === null || !Number.isSafeInteger(sizeBytes) || sizeBytes < 0) {
     await response.body?.cancel().catch(() => undefined)
-    throw new RpcError('InvalidDaemonResponse', 'Daemon returned invalid Workfile headers')
+    throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的工作区文件响应头')
   }
 
   // MIME 由 Server 单点派生：已知扩展名零探测直接透传；未知扩展名探测上游流前 8000 bytes，

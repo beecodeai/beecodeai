@@ -21,7 +21,7 @@ export class Router {
     params: Record<string, unknown>,
   ): Promise<unknown> {
     const route = this.handlers.get(method)
-    if (!route) throw new RpcError('MethodNotFound', `Method not found: ${method}`)
+    if (!route) throw new RpcError('MethodNotFound', `接口方法不存在：${method}`)
     // 单一执行点：执行 handler 前先按注册表判定代码库读权限（fail-closed）。
     await assertRepoReadScope(ctx, method, params)
     return withAuthRateLimit(ctx, method, params, () => route.handler(ctx, params))

@@ -48,9 +48,9 @@ export function publicRpcError(error: unknown, requestId: string, path: string):
   const mapped = mapPostgresError(error)
   if (!(mapped instanceof RpcError)) {
     console.error(`[http] rid=${requestId} path=${path} internal error`, mapped)
-    return new RpcError('InternalError', 'Internal error')
+    return new RpcError('InternalError', '服务器内部错误，请稍后重试')
   }
   if (mapped.code !== 'InternalError') return mapped
   console.error(`[http] rid=${requestId} path=${path} internal error`, mapped)
-  return new RpcError('InternalError', 'Internal error')
+  return new RpcError('InternalError', '服务器内部错误，请稍后重试')
 }

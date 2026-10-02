@@ -27,7 +27,7 @@ export async function resolveResourceActor(ctx: HandlerCtx): Promise<ResourceAct
 
 export async function requireResourceActor(ctx: HandlerCtx): Promise<ResourceActor> {
   const actor = await resolveResourceActor(ctx)
-  if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
   return actor
 }
 
@@ -40,7 +40,7 @@ export async function assertComputerControl(
 ): Promise<typeof computers.$inferSelect> {
   const [row] = await db.select().from(computers).where(eq(computers.id, computerId)).limit(1)
   if (!row || row.deletedAt !== null)
-    throw new RpcError('ComputerNotFound', 'Computer not found', { computerId })
+    throw new RpcError('ComputerNotFound', '电脑不存在', { computerId })
   if (!actor.isSuperAdmin && Number(row.ownerUserId) !== actor.userId)
     throw new RpcError('PermissionDenied', message)
   return row
@@ -64,7 +64,7 @@ export async function assertAgentControl(
     .where(eq(agents.id, agentId))
     .limit(1)
   if (!row || row.agent.deletedAt !== null || row.computerDeletedAt !== null)
-    throw new RpcError('ObjectNotFound', 'agent not found', {
+    throw new RpcError('ObjectNotFound', '对象不存在', {
       objectType: 'agent',
       objectId: String(agentId),
     })
@@ -89,7 +89,7 @@ export async function assertTaskAccess(
     .where(eq(tasks.id, taskId))
     .limit(1)
   if (!row || row.repoDeletedAt !== null)
-    throw new RpcError('ObjectNotFound', 'task not found', {
+    throw new RpcError('ObjectNotFound', '对象不存在', {
       objectType: 'task',
       objectId: String(taskId),
     })
@@ -114,7 +114,7 @@ export async function assertSessionAccess(
     .innerJoin(computers, eq(computers.id, sessions.computerId))
     .where(eq(sessions.id, sessionId))
     .limit(1)
-  if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId })
+  if (!row) throw new RpcError('SessionNotFound', '会话不存在', { sessionId })
   const [task] = await db
     .select({ repoId: tasks.repoId, repoType: repos.repoType, repoDeletedAt: repos.deletedAt })
     .from(tasks)
@@ -123,7 +123,7 @@ export async function assertSessionAccess(
     .limit(1)
   // 软删库的会话按不存在处理（先于超管/设备 owner/allowSystemTest）
   if (task?.repoDeletedAt != null)
-    throw new RpcError('SessionNotFound', 'Session not found', { sessionId })
+    throw new RpcError('SessionNotFound', '会话不存在', { sessionId })
   // 系统自检库无 owner/成员（system-test-repo.ts）；daemon 数据 RPC 对它豁免库成员判定，
   // 仅保留 owner-active（actor 解析已判）+ handler 的 assertSessionComputer 同机约束。
   if (opts.allowSystemTest && task?.repoType === 'systemTest') return row.session

@@ -15,14 +15,14 @@ export function mapPostgresError(error: unknown): Error {
   if (error instanceof RpcError) return error
   switch (sqlState(error)) {
     case '23505':
-      return new RpcError('ObjectAlreadyExists', 'Object already exists')
+      return new RpcError('ObjectAlreadyExists', '对象已存在')
     case '23503':
-      return new RpcError('ObjectNotFound', 'Referenced object not found')
+      return new RpcError('ObjectNotFound', '关联的对象不存在')
     case '23502':
     case '23514':
-      return new RpcError('InvalidParams', 'Canonical constraint failed')
+      return new RpcError('InvalidParams', '数据约束校验失败')
     case '55P03':
-      return new RpcError('ObjectInUse', 'Database object is in use')
+      return new RpcError('ObjectInUse', '数据对象正在使用中')
     default:
       return error instanceof Error ? error : new Error(String(error))
   }

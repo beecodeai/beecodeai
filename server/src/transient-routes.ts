@@ -44,7 +44,7 @@ type Target = { computerId: number; instanceId?: string; name?: string }
 async function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: number): Promise<Target> {
   const row = await assertComputer(sql(ctx), computerId)
   if (typeof row.computerToken !== 'string')
-    throw new RpcError('ComputerOffline', 'Computer is not enrolled', { computerId })
+    throw new RpcError('ComputerOffline', '电脑未注册', { computerId })
   return {
     computerId,
     ...(typeof row.name === 'string' ? { name: row.name } : {}),
@@ -72,13 +72,13 @@ async function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number):
     .from(sessions)
     .innerJoin(computers, eq(computers.id, sessions.computerId))
     .where(eq(sessions.id, sessionId))
-  if (!row) throw new RpcError('SessionNotFound', 'Session not found', { sessionId })
+  if (!row) throw new RpcError('SessionNotFound', '会话不存在', { sessionId })
   if (row.deletedAt !== null)
-    throw new RpcError('ComputerDeleted', 'Computer is deleted', {
+    throw new RpcError('ComputerDeleted', '电脑已删除', {
       computerId: row.computerId,
     })
   if (!row.computerToken)
-    throw new RpcError('ComputerOffline', 'Computer is not enrolled', {
+    throw new RpcError('ComputerOffline', '电脑未注册', {
       computerId: row.computerId,
     })
   return { computerId: row.computerId }
@@ -114,7 +114,7 @@ function rethrowDaemonError(error: unknown): never {
     throw new RpcError('ComputerOffline', error.message, error.data)
   if (error.code === 'InvalidDaemonResponse')
     throw new RpcError('InvalidDaemonResponse', error.message, error.data)
-  throw new RpcError('OutcomeUnknown', 'Daemon operation outcome is unknown')
+  throw new RpcError('OutcomeUnknown', 'Daemon 操作结果未知')
 }
 const computerStatus: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }).strict(), raw)
@@ -208,7 +208,7 @@ const computerSkillRead: RpcHandler = async (ctx, raw) => {
       sizeBytes < 0
     ) {
       await response.body?.cancel().catch(() => undefined)
-      throw new RpcError('InvalidDaemonResponse', 'Daemon returned invalid Skill headers')
+      throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的技能响应头')
     }
     return {
       kind: 'binary',
@@ -276,7 +276,7 @@ const sessionStatus: RpcHandler = async (ctx, raw) => {
     sessionStatusResponse,
   )
   if (result.sessions.length !== 1 || result.sessions[0]?.sessionId !== p.sessionId)
-    throw new RpcError('InvalidDaemonResponse', 'Daemon returned an invalid Session status')
+    throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的会话状态')
   return result.sessions[0]
 }
 const sessionMessages: RpcHandler = async (ctx, raw) => {
@@ -337,11 +337,11 @@ export const agentModelOptions: RpcHandler = async (ctx, raw) => {
       .from(modelProviders)
       .where(and(eq(modelProviders.id, p.providerId), isNull(modelProviders.deletedAt)))
       .limit(1)
-    if (!row) throw new RpcError('ObjectNotFound', 'Provider not found')
+    if (!row) throw new RpcError('ObjectNotFound', '模型不存在')
     // 推荐键只看 provider 的 anthropicUrl；归属与 daemon-context 同口径（provider 属 Computer owner）。
     const computer = await assertComputer(sql(ctx), p.computerId)
     if (Number(row.ownerUserId) !== Number(computer.ownerUserId))
-      throw new RpcError('PermissionDenied', 'Provider does not belong to the Computer owner')
+      throw new RpcError('PermissionDenied', '模型不属于该电脑的所有者')
     provider = { anthropicUrl: row.anthropicUrl }
   }
   return call(
@@ -464,7 +464,7 @@ async function storedProviderApiKey(
     .from(modelProviders)
     .where(and(eq(modelProviders.id, providerId), isNull(modelProviders.deletedAt)))
     .limit(1)
-  if (!provider) throw new RpcError('ObjectNotFound', 'modelProvider not found')
+  if (!provider) throw new RpcError('ObjectNotFound', '模型不存在')
   if (!actor.isSuperAdmin && Number(provider.ownerUserId) !== actor.userId)
     throw new RpcError('PermissionDenied', '你没有访问该模型的权限')
   return ctx.deps.secretBox.open(SECRET_AAD.modelProvidersApiKey, provider.apiKey)
@@ -497,13 +497,13 @@ const providerSelfTest: RpcHandler = async (ctx, raw) => {
           issue.addIssue({
             code: 'custom',
             path: ['anthropicUrl'],
-            message: 'At least one URL is required',
+            message: '至少填写一个 URL',
           })
         if (value.isSupportResponsesApi && !value.openaiUrl)
           issue.addIssue({
             code: 'custom',
             path: ['isSupportResponsesApi'],
-            message: 'OpenAI URL is required for Responses API',
+            message: '启用 Responses API 时必须填写 OpenAI URL',
           })
       }),
     raw,

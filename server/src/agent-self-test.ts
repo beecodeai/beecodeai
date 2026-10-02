@@ -42,12 +42,12 @@ function parseTerminalObservation(event: unknown, sessionId: number): TerminalOb
   return {
     kind: 'dead',
     code: hasCode ? (code as string) : 'RuntimeFailed',
-    message: hasMessage ? (message as string) : hasCode ? (code as string) : 'Agent Runtime failed',
+    message: hasMessage ? (message as string) : hasCode ? (code as string) : '智能体运行失败',
   }
 }
 
 function runtimeFailureError(terminal: { code: string; message: string }) {
-  return new RpcError('RuntimeUnavailable', `Agent self-test failed: ${terminal.message}`, {
+  return new RpcError('RuntimeUnavailable', `智能体自检失败：${terminal.message}`, {
     runtimeError: { code: terminal.code, message: terminal.message },
   })
 }
@@ -120,13 +120,13 @@ export async function runAgentSelfTest(
     .from(agents)
     .where(and(eq(agents.id, agentId), isNull(agents.deletedAt)))
     .limit(1)
-  if (!agent) throw new RpcError('ObjectNotFound', 'Agent not found')
+  if (!agent) throw new RpcError('ObjectNotFound', '智能体不存在')
   const [computer] = await db
     .select({ computerToken: computers.computerToken })
     .from(computers)
     .where(and(eq(computers.id, agent.computerId), isNull(computers.deletedAt)))
     .limit(1)
-  if (!computer?.computerToken) throw new RpcError('ComputerOffline', 'Computer is offline')
+  if (!computer?.computerToken) throw new RpcError('ComputerOffline', '电脑离线')
   const computerId = agent.computerId
   const systemRepoId = await ensureSystemTestRepo(db)
   const at = Date.now()
@@ -203,10 +203,10 @@ export async function runAgentSelfTest(
     new RpcError(
       'OutcomeUnknown',
       commentSeen
-        ? 'Agent self-test turn completion is missing'
+        ? '智能体自检缺少回合结束事件'
         : turnSeen
-          ? 'Agent self-test comment is missing'
-          : 'Agent self-test comment and turn completion are missing',
+          ? '智能体自检缺少回复评论'
+          : '智能体自检缺少回复评论和回合结束事件',
     )
   // A self-closing Runtime can complete the live stream before the close-path Terminal is
   // broadcast, so one bounded catch-up read of the canonical Message Store is allowed.
@@ -232,19 +232,19 @@ export async function runAgentSelfTest(
       observedStatus === 'preparing' ||
       observedStatus === 'not_running'
     )
-      throw new RpcError('OutcomeUnknown', 'Agent self-test Runtime preparation outcome is unknown')
+      throw new RpcError('OutcomeUnknown', '智能体自检的运行环境准备结果未知')
     relayDone = relay(ctx.deps, sessionId, 0, ctx.requestId, relayController, async (frame) => {
       if (!frame || typeof frame !== 'object')
-        throw new RpcError('OutcomeUnknown', 'Agent self-test relay outcome is unknown')
+        throw new RpcError('OutcomeUnknown', '智能体自检的中继结果未知')
       const value = frame as Record<string, unknown>
       if (value.type === 'subscribe-response') {
         if (value.requestId !== ctx.requestId || value.ok !== true)
-          throw new RpcError('OutcomeUnknown', 'Agent self-test relay subscription is unknown')
+          throw new RpcError('OutcomeUnknown', '智能体自检的中继订阅状态未知')
         relaySubscribed = true
         return
       }
       if (value.type !== 'session-event' || !relaySubscribed)
-        throw new RpcError('OutcomeUnknown', 'Agent self-test relay outcome is unknown')
+        throw new RpcError('OutcomeUnknown', '智能体自检的中继结果未知')
       if (isTurnCompleted(value.event, sessionId)) turnCompleted = true
       observeTerminal(value.event)
     })
@@ -262,7 +262,7 @@ export async function runAgentSelfTest(
     }
     if (!relaySubscribed) {
       throwIfRuntimeFailure()
-      throw new RpcError('OutcomeUnknown', 'Agent self-test relay subscription is unknown')
+      throw new RpcError('OutcomeUnknown', '智能体自检的中继订阅状态未知')
     }
     // A catch-up Terminal is already authoritative; failed/ended Sessions cannot accept input.
     if (!hasValidTerminal() && observedStatus !== 'failed' && observedStatus !== 'ended') {
@@ -272,7 +272,7 @@ export async function runAgentSelfTest(
         // The result is decided by the Terminal; once one is merged the ping failure is moot.
         terminalSealed = true
         if (!hasValidTerminal())
-          throw new RpcError('OutcomeUnknown', 'Agent self-test relay outcome is unknown')
+          throw new RpcError('OutcomeUnknown', '智能体自检的中继结果未知')
       }
     }
     while (Date.now() < deadline) {
@@ -293,7 +293,7 @@ export async function runAgentSelfTest(
           }
           continue
         }
-        throw new RpcError('OutcomeUnknown', 'Agent self-test relay ended early')
+        throw new RpcError('OutcomeUnknown', '智能体自检中继提前结束')
       }
       await sleep(100)
     }
@@ -331,7 +331,7 @@ export async function runAgentSelfTest(
       throwIfRuntimeFailure()
     }
     if (state.terminal.kind !== 'closed' || stopCount !== 1)
-      throw new RpcError('OutcomeUnknown', 'Agent self-test terminal outcome is unknown')
+      throw new RpcError('OutcomeUnknown', '智能体自检的终端结果未知')
     const terminalClosed = true
     let statusAcked = false
     while (Date.now() < deadline && !statusAcked) {
@@ -343,14 +343,14 @@ export async function runAgentSelfTest(
       if (!statusAcked) await sleep(100)
     }
     if (!statusAcked)
-      throw new RpcError('OutcomeUnknown', 'Agent self-test status ACK outcome is unknown')
+      throw new RpcError('OutcomeUnknown', '智能体自检的状态确认结果未知')
     relayController.abort()
     await relayDone.catch((error) => {
       if (!relayController.signal.aborted) throw error
     })
     const relayDrained = relayEnded
     if (!relayDrained)
-      throw new RpcError('OutcomeUnknown', 'Agent self-test relay drain outcome is unknown')
+      throw new RpcError('OutcomeUnknown', '智能体自检的中继排空结果未知')
     await closeSelfTestTask(db, taskId)
     return {
       ok: true,
@@ -372,7 +372,7 @@ export async function runAgentSelfTest(
     await closeSelfTestTask(db, taskId).catch(() => undefined)
     if (error instanceof RpcError) throw error
     if (error instanceof DaemonClientError)
-      throw new RpcError('OutcomeUnknown', 'Agent self-test outcome is unknown')
-    throw new RpcError('OutcomeUnknown', 'Agent self-test outcome is unknown')
+      throw new RpcError('OutcomeUnknown', '智能体自检结果未知')
+    throw new RpcError('OutcomeUnknown', '智能体自检结果未知')
   }
 }

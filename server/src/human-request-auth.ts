@@ -31,7 +31,7 @@ const isScheme = (parsed: ParsedAuthorization | undefined, scheme: string) =>
 function audienceMismatch(expected: string, actual: string): never {
   throw new RpcError(
     'CredentialAudienceMismatch',
-    `Credential scheme ${actual} is not accepted by this route`,
+    `此接口不接受 ${actual} 凭证`,
     { expectedScheme: expected, actualScheme: actual },
     401,
   )
@@ -43,7 +43,7 @@ async function humanAuth(
 ): Promise<RequestAuth> {
   const parsed = parseAuthorization(authorization)
   if (!parsed)
-    throw new RpcError('AuthenticationRequired', 'Human authentication is required', undefined, 401)
+    throw new RpcError('AuthenticationRequired', '需要人类账号登录', undefined, 401)
   if (!isScheme(parsed, 'Bearer')) audienceMismatch('Bearer', parsed.scheme)
   const humanPrincipal = await deps.humanAuth.authenticateHumanToken(parsed.value)
   return {
@@ -68,9 +68,9 @@ export async function authenticateComputerToken(
     .where(eq(computers.id, token.computerId))
     .limit(1)
   if (!computer)
-    throw new RpcError('ComputerTokenInvalid', 'Computer token is invalid', undefined, 401)
+    throw new RpcError('ComputerTokenInvalid', '电脑令牌无效', undefined, 401)
   if (computer.deletedAt !== null)
-    throw new RpcError('ComputerDeleted', 'Computer is deleted', { computerId: computer.id })
+    throw new RpcError('ComputerDeleted', '电脑已被删除', { computerId: computer.id })
   if (
     computer.computerToken === null ||
     !constantTimeEqual(
@@ -78,7 +78,7 @@ export async function authenticateComputerToken(
       token.raw,
     )
   )
-    throw new RpcError('ComputerTokenInvalid', 'Computer token is invalid', undefined, 401)
+    throw new RpcError('ComputerTokenInvalid', '电脑令牌无效', undefined, 401)
   return { audience: 'computer', computerId: computer.id }
 }
 
@@ -87,28 +87,28 @@ function parseComputerCredential(authorization: string | undefined): {
   raw: string
 } {
   if (authorization === undefined)
-    throw new RpcError('CredentialMissing', 'Computer credential is required', undefined, 401)
+    throw new RpcError('CredentialMissing', '缺少电脑凭证', undefined, 401)
   const parsed = parseAuthorization(authorization)
   if (!parsed)
-    throw new RpcError('CredentialMalformed', 'Authorization header is malformed', undefined, 401)
+    throw new RpcError('CredentialMalformed', '认证请求头格式错误', undefined, 401)
   if (!isScheme(parsed, 'Computer')) audienceMismatch('Computer', parsed.scheme)
   const match = /^([1-9][0-9]*)\.([A-Za-z0-9_-]{43})$/.exec(parsed.value)
   const computerId = match ? Number(match[1]) : Number.NaN
   if (!match || !Number.isSafeInteger(computerId))
-    throw new RpcError('ComputerTokenInvalid', 'Computer token is invalid', undefined, 401)
+    throw new RpcError('ComputerTokenInvalid', '电脑令牌无效', undefined, 401)
   return { computerId, raw: parsed.value }
 }
 
 function callerSessionId(raw: string | undefined): number {
   if (raw === undefined)
-    throw new RpcError('CallerSessionMissing', 'Caller Session ID is required', undefined, 401)
+    throw new RpcError('CallerSessionMissing', '缺少调用会话 ID', undefined, 401)
   if (!/^[1-9][0-9]*$/.test(raw))
-    throw new RpcError('CallerSessionMalformed', 'Caller Session ID must be a positive integer', {
+    throw new RpcError('CallerSessionMalformed', '调用会话 ID 必须是正整数', {
       value: raw,
     })
   const value = Number(raw)
   if (!Number.isSafeInteger(value))
-    throw new RpcError('CallerSessionMalformed', 'Caller Session ID is outside the safe range', {
+    throw new RpcError('CallerSessionMalformed', '调用会话 ID 超出安全范围', {
       value: raw,
     })
   return value
@@ -131,11 +131,11 @@ async function agentAuth(
     .from(sessions)
     .where(eq(sessions.id, sessionId))
     .limit(1)
-  if (!session) throw new RpcError('SessionNotFound', 'Session not found', { sessionId })
+  if (!session) throw new RpcError('SessionNotFound', '会话不存在', { sessionId })
   if (session.computerId !== computerPrincipal.computerId)
     throw new RpcError(
       'AgentSessionIdentityMismatch',
-      'Caller Session does not belong to the authenticated Computer',
+      '调用会话不属于已认证的电脑',
       {
         sessionId,
         sessionComputerId: session.computerId,
@@ -170,7 +170,7 @@ export async function authenticateRpcRequest(
   if (audience === 'superadmin') {
     const auth = await humanAuth(deps, headers.authorization)
     if (auth.humanPrincipal?.isSuperAdmin !== true)
-      throw new RpcError('PermissionDenied', 'Superadmin permission is required', undefined, 403)
+      throw new RpcError('PermissionDenied', '需要超级管理员权限', undefined, 403)
     return auth
   }
   if (audience === 'computer') {
@@ -179,13 +179,13 @@ export async function authenticateRpcRequest(
   }
   if (audience === 'enrollment') {
     if (headers.authorization === undefined)
-      throw new RpcError('CredentialMissing', 'Enrollment credential is required', undefined, 401)
+      throw new RpcError('CredentialMissing', '缺少注册凭证', undefined, 401)
     const parsed = parseAuthorization(headers.authorization)
     if (!parsed)
-      throw new RpcError('CredentialMalformed', 'Authorization header is malformed', undefined, 401)
+      throw new RpcError('CredentialMalformed', '认证请求头格式错误', undefined, 401)
     if (!isScheme(parsed, 'Bearer')) audienceMismatch('Bearer', parsed.scheme)
     if (!/^[A-Za-z0-9_-]{12}$/.test(parsed.value))
-      throw new RpcError('EnrollmentCodeInvalid', 'Enrollment code is invalid', undefined, 401)
+      throw new RpcError('EnrollmentCodeInvalid', '注册码无效', undefined, 401)
     return { rawEnrollmentCode: parsed.value }
   }
   const parsed = parseAuthorization(headers.authorization)

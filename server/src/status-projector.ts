@@ -35,15 +35,15 @@ export class StatusProjector {
         .where(eq(computers.id, report.computerId))
         .for('update')
       if (!computer)
-        throw new RpcError('ComputerNotFound', 'Computer not found', {
+        throw new RpcError('ComputerNotFound', '电脑不存在', {
           computerId: report.computerId,
         })
       if (computer.deletedAt !== null)
-        throw new RpcError('ComputerDeleted', 'Computer is deleted', {
+        throw new RpcError('ComputerDeleted', '电脑已删除', {
           computerId: report.computerId,
         })
       if (computer.instanceId !== report.instanceId)
-        throw new RpcError('DaemonInstanceSuperseded', 'Daemon instance is no longer current')
+        throw new RpcError('DaemonInstanceSuperseded', 'Daemon 实例已不是当前实例')
 
       const at = Date.now()
       if (report.reportSeq <= computer.lastReportSeq) {
@@ -56,7 +56,7 @@ export class StatusProjector {
 
       const found = new Set(report.sessions.map((item) => item.sessionId))
       if (found.size !== report.sessions.length)
-        throw new RpcError('InvalidDaemonResponse', 'Daemon status inventory contains duplicates')
+        throw new RpcError('InvalidDaemonResponse', 'Daemon 上报的状态清单包含重复项')
       const center = await tx
         .select({
           id: sessions.id,
@@ -68,7 +68,7 @@ export class StatusProjector {
       if (report.sessions.some((item) => !center.some((row) => row.id === item.sessionId)))
         throw new RpcError(
           'InvalidDaemonResponse',
-          'Daemon status inventory contains foreign Session',
+          'Daemon 上报的状态清单包含不属于该电脑的会话',
         )
 
       const nextStatus = new Map(report.sessions.map((item) => [item.sessionId, item.lastStatus]))

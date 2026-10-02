@@ -23,7 +23,7 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
       .refine(
         (value) => (value.createdAtFrom === undefined) === (value.createdAtTo === undefined),
         {
-          message: 'Search time range requires both bounds',
+          message: '搜索时间范围必须同时指定起止时间',
         },
       )
       .refine(
@@ -31,7 +31,7 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
           value.createdAtFrom === undefined ||
           value.createdAtTo === undefined ||
           value.createdAtFrom <= value.createdAtTo,
-        { message: 'Search time range is invalid' },
+        { message: '搜索时间范围无效' },
       ),
     raw,
   )
@@ -49,7 +49,7 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
         and(inArray(repos.id, repoIds), ne(repos.repoType, 'systemTest'), isNull(repos.deletedAt)),
       )
     if (existing.length !== repoIds.length)
-      throw new RpcError('InvalidParams', 'Search Repo scope is invalid')
+      throw new RpcError('InvalidParams', '搜索的代码库范围无效')
     scopedRepoIds = repoIds.filter((id) => visible.has(id))
     if (scopedRepoIds.length === 0) repoPermissionDenied()
   }
@@ -71,7 +71,7 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
       highlightEnd,
     })
     .catch(() => {
-      throw new RpcError('SearchUnavailable', 'Search service is temporarily unavailable')
+      throw new RpcError('SearchUnavailable', '搜索服务暂时不可用')
     })
   const taskIds = [...new Set(result.hits.map((hit) => hit.taskId))]
   const rows =
@@ -122,7 +122,7 @@ const searchStatus: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
   const author = await resolveRequestAuthor(ctx)
   if (author.type !== 'human')
-    throw new RpcError('PermissionDenied', 'Only Human may manage search')
+    throw new RpcError('PermissionDenied', '只有人类账号可以管理搜索')
   return ctx.deps.search.status()
 }
 
@@ -130,11 +130,11 @@ const searchRebuild: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
   const author = await resolveRequestAuthor(ctx)
   if (author.type !== 'human')
-    throw new RpcError('PermissionDenied', 'Only Human may manage search')
+    throw new RpcError('PermissionDenied', '只有人类账号可以管理搜索')
   const rebuild = await ctx.deps.search.requestRebuild().catch((error: unknown) => {
     if (error instanceof RpcError) throw error
     // 普通 Error 失败钩子不记；统一成 RpcError 才产生 outcome=failure（SearchUnavailable → 503）
-    throw new RpcError('SearchUnavailable', 'Search service is temporarily unavailable')
+    throw new RpcError('SearchUnavailable', '搜索服务暂时不可用')
   })
   const actor = await requireAuditActor(ctx)
   await recordAuditStandalone(ctx.deps.db.orm, {

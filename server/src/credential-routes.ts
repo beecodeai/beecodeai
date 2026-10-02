@@ -88,7 +88,7 @@ const credentialWriteSchema = {
 
 function validateEnvText(envText: string | null | undefined) {
   if (typeof envText === 'string' && Buffer.byteLength(envText, 'utf8') > MAX_ENV_TEXT_BYTES)
-    throw new RpcError('InvalidParams', 'envText exceeds 100 KiB')
+    throw new RpcError('InvalidParams', 'envText 超过 100 KiB')
 }
 
 /** 归一化 envText 写入意图；返回 undefined 表示本次不写 envText。 */
@@ -115,22 +115,22 @@ function fileWrites(
   files: Array<{ name: string; content: string; contentEncoding: 'utf8' | 'base64' }> | undefined,
 ): FileWrite[] | undefined {
   if (files === undefined) return undefined
-  if (files.length > MAX_FILES) throw new RpcError('InvalidParams', 'Too many Credential files')
+  if (files.length > MAX_FILES) throw new RpcError('InvalidParams', '凭证文件过多')
   const names = new Set<string>()
   return files.map((file) => {
     if (!FILE_NAME.test(file.name))
-      throw new RpcError('InvalidParams', 'Invalid Credential filename')
-    if (names.has(file.name)) throw new RpcError('InvalidParams', 'Duplicate Credential filename')
+      throw new RpcError('InvalidParams', '凭证文件名无效')
+    if (names.has(file.name)) throw new RpcError('InvalidParams', '凭证文件名重复')
     names.add(file.name)
     let sizeBytes: number
     if (file.contentEncoding === 'base64') {
       const decoded = Buffer.from(file.content, 'base64')
       if (decoded.toString('base64') !== file.content)
-        throw new RpcError('InvalidParams', 'Invalid base64 Credential file')
+        throw new RpcError('InvalidParams', '凭证文件不是有效的 base64')
       sizeBytes = decoded.length
     } else sizeBytes = Buffer.byteLength(file.content, 'utf8')
     if (sizeBytes > MAX_FILE_BYTES)
-      throw new RpcError('InvalidParams', 'Credential file exceeds 100 KiB')
+      throw new RpcError('InvalidParams', '凭证文件超过 100 KiB')
     return { ...file, sizeBytes }
   })
 }
@@ -186,7 +186,7 @@ async function replaceFiles(
 
 async function requireActor(ctx: HandlerCtx): Promise<RepoReadActor> {
   const actor = await resolveRepoReadActor(ctx)
-  if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
   return actor
 }
 
@@ -461,7 +461,7 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
     throw new RpcError('InvalidParams', '自动带上已移到代码库凭证区设置')
   if (p.repoId === undefined) {
     if (creatorUserId === null)
-      throw new RpcError('AuthenticationRequired', 'Authentication is required')
+      throw new RpcError('AuthenticationRequired', '需要登录')
     ownerUserId = creatorUserId
   } else {
     await assertRepo(orm, p.repoId)
@@ -733,7 +733,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
     p.repoId === undefined &&
     p.autoMaterialize === undefined
   )
-    throw new RpcError('InvalidParams', 'Empty request body')
+    throw new RpcError('InvalidParams', '请求内容为空')
   const files = fileWrites(p.files)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)

@@ -102,7 +102,7 @@ export async function resolveRepoReadActor(ctx: HandlerCtx): Promise<RepoReadAct
 
 export async function requireRepoReadActor(ctx: HandlerCtx): Promise<RepoReadActor> {
   const actor = await resolveRepoReadActor(ctx)
-  if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
+  if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
   return actor
 }
 
