@@ -660,13 +660,23 @@ describe('Human transport authentication and projections', () => {
     async (action) => {
       const member = await seedHuman(`${action}@example.test`, action, action.length)
       const ws = await connect(member.token)
+      // 需要一个真实存在的附件：file/createAccessUrl 现在会先判资源存在与归属。
+      const form = new FormData()
+      form.set('file', new Blob([action]), `${action}.txt`)
+      const uploaded = await fetch(`${base}/api/attachment/upload`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${member.token}` },
+        body: form,
+      })
+      const attachment = (await uploaded.json()) as { attachmentRef: string }
       const access = await rpc(
         'file/createAccessUrl',
+        { ref: attachment.attachmentRef },
         {
-          ref: `mention://attachment/20260905/00000000-0000-4000-8000-00000000000${action.length}.txt`,
+          token: member.token,
         },
-        { token: member.token },
       )
+      expect(access.response.status).toBe(200)
       const closed = new Promise<void>((resolve) => ws.once('close', () => resolve()))
       if (action === 'logout') await rpc('auth/logout', {}, { token: member.token })
       else if (action === 'revoke')

@@ -14,6 +14,13 @@ export function workfileExtension(filename: string): string {
   return /^[A-Za-z0-9]{1,10}$/.test(extension) ? extension.toLowerCase() : 'bin'
 }
 
+export function workfileLocationMatches(
+  row: { computerId: number; extension: string },
+  location: WorkfileLocation,
+): boolean {
+  return row.computerId === location.computerId && row.extension === location.extension
+}
+
 export function createWorkfileRef(location: WorkfileLocation): string {
   return `mention://workfile/${location.computerId}/${location.id}.${location.extension}`
 }
