@@ -170,6 +170,13 @@ export async function applyServerConfigPlan(
   plan: Extract<ServerConfigPlan, { ok: true }>,
   byUserId: number,
   box: SecretBox,
+  options?: {
+    /** 与配置写入同一事务；抛错则整批回滚（A 类 fail-closed）。 */
+    recordEntry?: (
+      tx: Parameters<Parameters<ServerOrm['transaction']>[0]>[0],
+      entry: ServerConfigUpdateEntry,
+    ) => Promise<void>
+  },
 ): Promise<ServerConfigApplied> {
   const applied = new Map<string, number>()
   const cleared = new Map<string, number>()
@@ -197,6 +204,7 @@ export async function applyServerConfigPlan(
         })
       applied.set(entry.key, plan.at)
     }
+    if (options?.recordEntry) for (const entry of plan.entries) await options.recordEntry(tx, entry)
   })
   return { applied, cleared }
 }

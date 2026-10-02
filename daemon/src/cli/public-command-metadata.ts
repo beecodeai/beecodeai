@@ -17,6 +17,7 @@ export const PUBLIC_COMMAND_DEFINITIONS = [
   { name: 'collection', description: '项目分组管理' },
   { name: 'runtime', description: 'Runtime 管理' },
   { name: 'usage', description: '生成本机 Runtime 用量报告' },
+  { name: 'audit', description: '审计日志查询（仅超管）' },
 ] as const
 
 export type PublicCommandName = (typeof PUBLIC_COMMAND_DEFINITIONS)[number]['name']

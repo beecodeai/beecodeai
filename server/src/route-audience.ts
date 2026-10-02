@@ -40,6 +40,7 @@ export const SUPERADMIN = new Set<string>([
 ])
 
 const HUMAN_OR_AGENT = new Set<string>([
+  'audit/list',
   'agent/create',
   'agent/get',
   'agent/list',
