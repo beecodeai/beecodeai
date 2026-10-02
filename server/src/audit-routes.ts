@@ -4,7 +4,7 @@ import {
   AUDITED_METHODS,
   type AuditScalar,
   recordAuditStandalone,
-  resolveAuditActor,
+  requireAuditActor,
 } from './audit.js'
 import { parse, type Register } from './business-shared.js'
 import { auditEvents } from './db/schema.js'
@@ -119,8 +119,7 @@ const auditList: RpcHandler = async (ctx, raw) => {
   // 查询成功后、返回前留痕；写条件单一真源在审计契约，不在 handler 重复判 cursor。
   const contract = AUDITED_METHODS.get('audit/list')
   if (contract?.writeCondition?.(input as unknown as Record<string, unknown>)) {
-    const auditActor = await resolveAuditActor(ctx)
-    if (!auditActor) throw new RpcError('InternalError', 'Audit actor could not be resolved')
+    const auditActor = await requireAuditActor(ctx)
     await recordAuditStandalone(ctx.deps.db.orm, {
       action: 'audit/list',
       targetType: 'audit',

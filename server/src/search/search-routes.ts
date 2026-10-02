@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { and, eq, inArray, isNull, ne } from 'drizzle-orm'
 import { z } from 'zod'
-import { recordAuditStandalone, resolveAuditActor } from '../audit.js'
+import { recordAuditStandalone, requireAuditActor } from '../audit.js'
 import { IdSchema, parse, type Register } from '../business-shared.js'
 import { repos, tasks } from '../db/schema.js'
 import { repoPermissionDenied, requireRepoReadActor, visibleRepoIds } from '../repo-visibility.js'
@@ -136,8 +136,7 @@ const searchRebuild: RpcHandler = async (ctx, raw) => {
     // 普通 Error 失败钩子不记；统一成 RpcError 才产生 outcome=failure（SearchUnavailable → 503）
     throw new RpcError('SearchUnavailable', 'Search service is temporarily unavailable')
   })
-  const actor = await resolveAuditActor(ctx)
-  if (!actor) throw new RpcError('InternalError', 'Audit actor could not be resolved')
+  const actor = await requireAuditActor(ctx)
   await recordAuditStandalone(ctx.deps.db.orm, {
     action: 'search/rebuild',
     targetType: 'searchRebuild',

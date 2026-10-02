@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { recordAudit, resolveAuditActor } from './audit.js'
+import { recordAudit, requireAuditActor } from './audit.js'
 import { parse, type Register } from './business-shared.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -47,8 +47,7 @@ const updateConfig: RpcHandler = async (ctx, raw) => {
   const now = Date.now()
   const plan = planServerConfigUpdate(entries, now)
   if (!plan.ok) throw new RpcError('InvalidParams', `Server config update rejected: ${plan.reason}`)
-  const actor = await resolveAuditActor(ctx)
-  if (!actor) throw new RpcError('InternalError', 'Audit actor could not be resolved')
+  const actor = await requireAuditActor(ctx)
   // 审计与配置写入同一事务（A 类 fail-closed）：逐 entry 只记 set/clear，绝不记 value。
   const result = await applyServerConfigPlan(ctx.deps.db.orm, plan, byUserId, ctx.deps.secretBox, {
     recordEntry: async (tx, entry) => {
