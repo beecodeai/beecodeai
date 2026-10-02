@@ -95,8 +95,22 @@ describe('MarkdownRenderer', () => {
   })
 
   describe('数学公式', () => {
-    it('渲染行内公式并保留前后正文', () => {
+    it('单个美元原样渲染，不再解析为行内公式', () => {
       const { container } = render(<MarkdownRenderer content="能量公式 $E = mc^2$ 很重要" />)
+
+      expect(container.querySelector('.katex')).not.toBeInTheDocument()
+      expect(screen.getByText('能量公式 $E = mc^2$ 很重要')).toBeInTheDocument()
+    })
+
+    it('美元变量不被解析为公式', () => {
+      const { container } = render(<MarkdownRenderer content="变量 $HOME 和 $USER" />)
+
+      expect(container.querySelector('.katex')).not.toBeInTheDocument()
+      expect(screen.getByText('变量 $HOME 和 $USER')).toBeInTheDocument()
+    })
+
+    it('双美元渲染行内公式并保留前后正文', () => {
+      const { container } = render(<MarkdownRenderer content="能量公式 $$E = mc^2$$ 很重要" />)
 
       expect(container.querySelector('p')).toHaveTextContent('能量公式')
       expect(container.querySelector('p')).toHaveTextContent('很重要')
@@ -116,7 +130,7 @@ describe('MarkdownRenderer', () => {
     })
 
     it('在 GFM 表格中渲染公式', () => {
-      const { container } = render(<MarkdownRenderer content={'| 公式 |\n| --- |\n| $x^2$ |'} />)
+      const { container } = render(<MarkdownRenderer content={'| 公式 |\n| --- |\n| $$x^2$$ |'} />)
 
       expect(screen.getByRole('table')).toBeInTheDocument()
       expect(container.querySelector('.katex')).toBeInTheDocument()
@@ -138,7 +152,7 @@ describe('MarkdownRenderer', () => {
     })
 
     it('无效公式显示源码且不影响后续正文', () => {
-      const { container } = render(<MarkdownRenderer content={'错误 $\\frac{1}{$ 后续正文'} />)
+      const { container } = render(<MarkdownRenderer content={'错误 $$\\frac{1}{$$ 后续正文'} />)
 
       expect(container.querySelector('.katex-error')).toHaveTextContent('\\frac{1}{')
       expect(container.querySelector('p')).toHaveTextContent('后续正文')
@@ -146,13 +160,13 @@ describe('MarkdownRenderer', () => {
 
     it('流式未闭合公式先显示原文，闭合后渲染公式', () => {
       const { container, rerender } = render(
-        <MarkdownRenderer content="计算 $x + 1" isStreaming={true} />,
+        <MarkdownRenderer content="计算 $$x + 1" isStreaming={true} />,
       )
 
       expect(container.querySelector('.katex')).not.toBeInTheDocument()
-      expect(screen.getByText(/\$x \+ 1/)).toBeInTheDocument()
+      expect(screen.getByText(/\$\$x \+ 1/)).toBeInTheDocument()
 
-      rerender(<MarkdownRenderer content="计算 $x + 1$" isStreaming={true} />)
+      rerender(<MarkdownRenderer content="计算 $$x + 1$$" isStreaming={true} />)
       expect(container.querySelector('.katex')).toBeInTheDocument()
     })
   })
@@ -856,6 +870,24 @@ describe('MarkdownRenderer', () => {
       render(<MarkdownRenderer content="~~已完成~~" />)
 
       expect(screen.getByText('已完成').tagName).toBe('DEL')
+    })
+
+    it('单个波浪号不渲染为删除线，数值区间保持原样', () => {
+      const { container } = render(
+        <MarkdownRenderer content="四平台算完需要约 0.4~2.7s，而每次调平台 CLI/MCP 本身还要 0.3~1s。" />,
+      )
+
+      expect(container.querySelector('del')).not.toBeInTheDocument()
+      expect(
+        screen.getByText(/0\.4~2\.7s，而每次调平台 CLI\/MCP 本身还要 0\.3~1s/),
+      ).toBeInTheDocument()
+    })
+
+    it('单个波浪号包裹文本不渲染为删除线', () => {
+      const { container } = render(<MarkdownRenderer content="~there~ hello" />)
+
+      expect(container.querySelector('del')).not.toBeInTheDocument()
+      expect(screen.getByText('~there~ hello')).toBeInTheDocument()
     })
 
     it('保留任务列表渲染', () => {
