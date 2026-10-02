@@ -194,11 +194,11 @@ Daemon 周期枚举本机 `tasks/*`，把 taskId 批量交给 Server 的 `daemon
 - 相关 Computer 离线不阻塞其它机器；该机恢复后自行扫描回收。
 - 配置入口：`BEECODEAI_SERVER_TASK_TTL` 随 Server 环境变量传入；扫描周期是 Daemon 内部常量（5 分钟），不是用户配置面。企业部署的配置方式见 §2.5。
 
-`### 2.9 审计日志查询（auditEvents）
+### 2.9 审计日志查询（auditEvents）
 
 审计是 append-only 的运维日志，记录关键治理动作（`action` = RPC method、actor、target、`outcome`、来源 IP、requestId）；保留 **365 天**，由 Server 的独立保留 loop 按 `createdAt` 分批清理。直接查库（只读）：
 
-`§sql
+```sql
 -- 最近 7 天（时间戳为毫秒）
 SELECT "createdAt","actorType","actorUserId","actorAgentId","actorName",
        "action","targetType","targetId","targetName","outcome","errorCode","sourceIp"
@@ -218,7 +218,7 @@ SELECT * FROM "auditEvents" WHERE "action" = $1 AND "outcome" = $2 ORDER BY "cre
 
 -- 导出某时间窗
 COPY (SELECT * FROM "auditEvents" WHERE "createdAt" >= $1 AND "createdAt" < $2 ORDER BY "id") TO STDOUT WITH CSV HEADER;
-`§
+```
 
 - 也可用 CLI（超管）：`beecodeai audit list --from <epoch-ms> --to <epoch-ms> --actor-user-id <n> --action <method> --outcome failure`；对应 RPC `audit/list`。
 - **防篡改 / 备份**：拥有数据库写权限者可改 / 删审计行；等保 8.1.4.3 c) 的「保护、定期备份、避免未预期删除 / 修改 / 覆盖」由运维侧的数据库备份与最小权限承接，应用内不做 hash 链 / WORM / 签名。
