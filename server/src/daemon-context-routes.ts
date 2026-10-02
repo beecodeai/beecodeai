@@ -1,5 +1,6 @@
 import { and, asc, eq, gt, inArray, isNull, lte } from 'drizzle-orm'
 import { z } from 'zod'
+import { type AuditActor, recordAuditStandalone } from './audit.js'
 import {
   IdSchema,
   numberArray,
@@ -11,7 +12,7 @@ import {
   taskRow,
 } from './business-shared.js'
 import { assertSessionComputer } from './computer-principal.js'
-import { sessionAuthority } from './daemon-authority.js'
+import { type SessionAuthority, sessionAuthority } from './daemon-authority.js'
 import {
   agents,
   computers,
@@ -30,6 +31,16 @@ import { RpcError, type RpcHandler } from './rpc.js'
 import { SECRET_AAD } from './secret-fields.js'
 import { renderSessionMemory } from './services/memory-entries.js'
 import { taskEventRow } from './task-events.js'
+
+function agentAuditActor(authority: SessionAuthority): AuditActor {
+  return {
+    type: 'agent',
+    agentId: Number(authority.agent.id),
+    ownerUserId: Number(authority.computer.ownerUserId),
+    taskId: Number(authority.task.id),
+    name: String(authority.agent.name),
+  }
+}
 
 function collectAgentIdsFromChanges(value: unknown, into: Set<number>): void {
   if (!Array.isArray(value)) return
@@ -292,7 +303,7 @@ const credential: RpcHandler = async (ctx, raw) => {
     ...file,
     content: box.open(SECRET_AAD.credentialFilesContent, file.content),
   }))
-  return {
+  const payload = {
     credentialId: credential.id,
     name: credential.name,
     instructions: credential.instructions,
@@ -303,6 +314,22 @@ const credential: RpcHandler = async (ctx, raw) => {
     envText,
     files,
   }
+  await recordAuditStandalone(db, {
+    action: 'daemon/credential/materialize',
+    targetType: 'credential',
+    targetId: p.credentialId,
+    targetName: String(credential.name),
+    actor: agentAuditActor(authority),
+    after: {
+      sessionId: Number(authority.session.id),
+      taskId: Number(authority.task.id),
+      agentId: Number(authority.agent.id),
+      computerId: Number(authority.computer.id),
+    },
+    sourceIp: ctx.sourceIp ?? null,
+    requestId: ctx.requestId,
+  })
+  return payload
 }
 
 const provider: RpcHandler = async (ctx, raw) => {
@@ -328,7 +355,7 @@ const provider: RpcHandler = async (ctx, raw) => {
     throw new RpcError('InternalError', 'Agent model API is invalid')
   const baseUrl = modelApi === 'anthropic.messages' ? provider.anthropicUrl : provider.openaiUrl
   if (!baseUrl) throw new RpcError('InternalError', 'Selected Provider URL is missing')
-  return {
+  const payload = {
     providerId: provider.id,
     apiKey: ctx.deps.secretBox.open(SECRET_AAD.modelProvidersApiKey, provider.apiKey),
     baseUrl,
@@ -337,6 +364,28 @@ const provider: RpcHandler = async (ctx, raw) => {
     localGatewayEnabled: provider.localGatewayEnabled,
     reasoningEffort: authority.agent.reasoningEffort,
   }
+  await recordAuditStandalone(
+    db,
+    {
+      action: 'daemon/provider/materialize',
+      targetType: 'modelProvider',
+      targetId: p.providerId,
+      targetName: String(provider.name),
+      actor: agentAuditActor(authority),
+      after: {
+        sessionId: Number(authority.session.id),
+        taskId: Number(authority.task.id),
+        agentId: Number(authority.agent.id),
+        computerId: Number(authority.computer.id),
+        modelId: authority.agent.modelId === null ? null : String(authority.agent.modelId),
+        modelApi,
+      },
+      sourceIp: ctx.sourceIp ?? null,
+      requestId: ctx.requestId,
+    },
+    { dedupe: true },
+  )
+  return payload
 }
 
 export function registerDaemonContextRoutes(register: Register) {

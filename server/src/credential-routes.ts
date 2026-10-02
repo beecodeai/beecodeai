@@ -1,6 +1,13 @@
 import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm'
 import { z } from 'zod'
 import {
+  type AuditFields,
+  putChanged,
+  recordAudit,
+  recordAuditStandalone,
+  resolveAuditActor,
+} from './audit.js'
+import {
   assertComputer,
   assertRepo,
   getRow,
@@ -31,6 +38,12 @@ const MAX_FILES = 32
 const MAX_FILE_BYTES = 100 * 1024
 const MAX_ENV_TEXT_BYTES = 100 * 1024
 const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
+const AUDIT_TEXT_MAX = 1000
+
+/** 审计里非敏感文本的存储上限（只截断存储，不截断比较）。 */
+function auditText(value: string): string {
+  return value.length > AUDIT_TEXT_MAX ? value.slice(0, AUDIT_TEXT_MAX) : value
+}
 
 type FileWrite = {
   name: string
@@ -128,7 +141,8 @@ async function replaceFiles(
   files: FileWrite[],
   time: number,
   box: SecretBox,
-) {
+): Promise<boolean> {
+  let changed = false
   const existing = await db
     .select()
     .from(credentialFiles)
@@ -138,6 +152,7 @@ async function replaceFiles(
   for (const file of files) {
     const current = byName.get(file.name)
     if (!current) {
+      changed = true
       await db.insert(credentialFiles).values({
         credentialId,
         name: file.name,
@@ -151,6 +166,7 @@ async function replaceFiles(
       box.contentChanged(SECRET_AAD.credentialFilesContent, current.content, file.content) ||
       current.contentEncoding !== file.contentEncoding
     ) {
+      changed = true
       await db
         .update(credentialFiles)
         .set({
@@ -163,7 +179,9 @@ async function replaceFiles(
     }
   }
   const removeIds = existing.filter((file) => !keep.has(file.name)).map((file) => file.id)
+  if (removeIds.length > 0) changed = true
   for (const id of removeIds) await db.delete(credentialFiles).where(eq(credentialFiles.id, id))
+  return changed
 }
 
 async function requireActor(ctx: HandlerCtx): Promise<RepoReadActor> {
@@ -434,6 +452,7 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
   const box = ctx.deps.secretBox
+  const auditActor = (await resolveAuditActor(ctx)) ?? { type: 'anonymous' }
   const creatorUserId = await actorUserId(ctx, orm)
   let ownerUserId: number | null = null
   let repoId: number | null = null
@@ -478,6 +497,16 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
           createdAt: time,
           updatedAt: time,
         })
+      await recordAudit(tx, {
+        action: 'credential/create',
+        targetType: 'credential',
+        targetId: created.id,
+        targetName: p.name,
+        actor: auditActor,
+        after: { name: p.name, ownerUserId, repoId },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
       return created.id
     })
   } catch (error) {
@@ -646,6 +675,7 @@ const credentialReveal: RpcHandler = async (ctx, raw) => {
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
   const box = ctx.deps.secretBox
+  const auditActor = (await resolveAuditActor(ctx)) ?? { type: 'anonymous' }
   const row = await activeCredential(orm, p.id)
   await assertCanReadCredential(orm, actor, row)
   const files = await orm
@@ -657,7 +687,7 @@ const credentialReveal: RpcHandler = async (ctx, raw) => {
     .from(credentialFiles)
     .where(eq(credentialFiles.credentialId, p.id))
     .orderBy(asc(credentialFiles.name))
-  return {
+  const payload = {
     id: Number(row.id),
     envText: box.open(SECRET_AAD.credentialsEnvText, String(row.envText)),
     files: files.map((file) => ({
@@ -667,6 +697,17 @@ const credentialReveal: RpcHandler = async (ctx, raw) => {
     })),
     updatedAt: Number(row.updatedAt),
   }
+  await recordAuditStandalone(orm, {
+    action: 'credential/reveal',
+    targetType: 'credential',
+    targetId: p.id,
+    targetName: String(row.name),
+    actor: auditActor,
+    after: {},
+    sourceIp: ctx.sourceIp ?? null,
+    requestId: ctx.requestId,
+  })
+  return payload
 }
 
 const credentialUpdate: RpcHandler = async (ctx, raw) => {
@@ -697,6 +738,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
   const box = ctx.deps.secretBox
+  const auditActor = (await resolveAuditActor(ctx)) ?? { type: 'anonymous' }
   const current = await activeCredential(orm, p.id)
   await assertCanManage(orm, actor, current)
   await assertNotFrozen(orm, actor, current)
@@ -744,7 +786,29 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
         .where(and(eq(credentials.id, p.id), isNull(credentials.deletedAt)))
         .returning({ id: credentials.id, repoId: credentials.repoId })
       if (!updated) objectNotFound('credential', p.id)
-      if (files !== undefined) await replaceFiles(tx, p.id, files, time, box)
+      const filesChanged =
+        files !== undefined ? await replaceFiles(tx, p.id, files, time, box) : false
+      const before: AuditFields = {}
+      const after: AuditFields = {}
+      putChanged(before, after, 'name', String(current.name), p.name)
+      putChanged(before, after, 'description', String(current.description ?? ''), p.description)
+      if (p.instructions !== undefined && p.instructions !== String(current.instructions ?? '')) {
+        before.instructions = auditText(String(current.instructions ?? ''))
+        after.instructions = auditText(p.instructions)
+      }
+      if (sealedEnvText !== undefined) after.envTextChanged = true
+      if (filesChanged) after.filesChanged = true
+      await recordAudit(tx, {
+        action: 'credential/update',
+        targetType: 'credential',
+        targetId: p.id,
+        targetName: p.name ?? String(current.name),
+        actor: auditActor,
+        before,
+        after,
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
     })
   } catch (error) {
     throw mapPostgresError(error)
@@ -757,6 +821,7 @@ const credentialDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
+  const auditActor = (await resolveAuditActor(ctx)) ?? { type: 'anonymous' }
   const current = await activeCredential(orm, p.id)
   await assertCanManage(orm, actor, current)
   await assertNotFrozen(orm, actor, current)
@@ -774,6 +839,20 @@ const credentialDelete: RpcHandler = async (ctx, raw) => {
       .set({ content: '', sizeBytes: 0, updatedAt: time })
       .where(eq(credentialFiles.credentialId, p.id))
     await tx.delete(credentialRepos).where(eq(credentialRepos.credentialId, p.id))
+    await recordAudit(tx, {
+      action: 'credential/delete',
+      targetType: 'credential',
+      targetId: p.id,
+      targetName: String(current.name),
+      actor: auditActor,
+      before: {
+        name: String(current.name),
+        ownerUserId: current.ownerUserId === null ? null : Number(current.ownerUserId),
+        repoId: current.repoId === null ? null : Number(current.repoId),
+      },
+      sourceIp: ctx.sourceIp ?? null,
+      requestId: ctx.requestId,
+    })
     return true
   })
   if (!deleted) objectNotFound('credential', p.id)
@@ -799,6 +878,7 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
   const box = ctx.deps.secretBox
+  const auditActor = (await resolveAuditActor(ctx)) ?? { type: 'anonymous' }
   const current = await activeCredential(orm, p.id)
   const currentRepoId = current.repoId === null ? null : Number(current.repoId)
   const currentOwnerUserId = current.ownerUserId === null ? null : Number(current.ownerUserId)
@@ -850,15 +930,16 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
   const time = stamp()
   try {
     await orm.transaction(async (tx) => {
+      const before: AuditFields = {}
+      const after: AuditFields = {}
       const updateSet: Record<string, unknown> = { updatedAt: time }
       if (p.name !== undefined) updateSet.name = p.name
       if (p.description !== undefined) updateSet.description = p.description
       if (p.instructions !== undefined) updateSet.instructions = p.instructions
-      if (
+      const envTextChanged =
         nextEnvPlain !== undefined &&
         box.contentChanged(SECRET_AAD.credentialsEnvText, String(current.envText), nextEnvPlain)
-      )
-        updateSet.envText = box.seal(SECRET_AAD.credentialsEnvText, nextEnvPlain)
+      if (envTextChanged) updateSet.envText = box.seal(SECRET_AAD.credentialsEnvText, nextEnvPlain)
       if (ownerChanged) {
         if (desiredOwnerRepoId === null) {
           updateSet.ownerUserId = currentOwnerUserId
@@ -886,7 +967,8 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
           throw new RpcError('ObjectModified', '凭证已被其他终端修改，请刷新后重试')
         objectNotFound('credential', p.id)
       }
-      if (files !== undefined) await replaceFiles(tx, p.id, files, time, box)
+      const filesChanged =
+        files !== undefined ? await replaceFiles(tx, p.id, files, time, box) : false
 
       const existingRows = await tx
         .select({ repoId: credentialRepos.repoId })
@@ -923,6 +1005,34 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
             })
             .onConflictDoNothing({ target: [credentialRepos.credentialId, credentialRepos.repoId] })
       }
+      putChanged(before, after, 'name', String(current.name), p.name)
+      putChanged(before, after, 'description', String(current.description ?? ''), p.description)
+      if (p.instructions !== undefined && p.instructions !== String(current.instructions ?? '')) {
+        before.instructions = auditText(String(current.instructions ?? ''))
+        after.instructions = auditText(p.instructions)
+      }
+      if (envTextChanged) after.envTextChanged = true
+      if (filesChanged) after.filesChanged = true
+      putChanged(before, after, 'ownerRepoId', currentRepoId, desiredOwnerRepoId)
+      const beforeShared = [...existing].filter((id) => id !== currentRepoId).sort((a, b) => a - b)
+      const afterShared = [...desired]
+        .filter((id) => id !== desiredOwnerRepoId)
+        .sort((a, b) => a - b)
+      if (JSON.stringify(beforeShared) !== JSON.stringify(afterShared)) {
+        before.accessRepoIds = beforeShared
+        after.accessRepoIds = afterShared
+      }
+      await recordAudit(tx, {
+        action: 'credential/save',
+        targetType: 'credential',
+        targetId: p.id,
+        targetName: p.name !== undefined ? p.name : String(current.name),
+        actor: auditActor,
+        before,
+        after,
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
     })
   } catch (error) {
     throw mapPostgresError(error)
