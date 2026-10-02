@@ -21,6 +21,8 @@ import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 
 export interface RepoConfig {
   id: number
+  /** 库负责人 userId（repo/list 与 repo/get 都返回） */
+  ownerUserId: number | null
   name: string
   repoType: RepoType
   computerId: number | null
@@ -112,6 +114,7 @@ function fromApi(r: RepoResponse | RepoListResponse): RepoConfig {
   const detail = 'initSh' in r
   return {
     id: r.id,
+    ownerUserId: r.ownerUserId ?? null,
     name: r.name,
     repoType: r.repoType as RepoType,
     computerId: r.computerId,

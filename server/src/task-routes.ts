@@ -25,6 +25,7 @@ import { enrichPullRequestLinks } from './pull-request-links.js'
 import { recurringCursor } from './recurrence.js'
 import {
   canUseRepo,
+  isRepoOwnerCandidate,
   requireRepoReadActor,
   resolveRepoReadActor,
   visibleRepoIds,
@@ -186,12 +187,18 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     if (!actor) throw new RpcError('AuthenticationRequired', 'Authentication is required')
     for (const attachment of claimed) assertOrphanAttachmentReadable(attachment, actor)
     const mentionedUserIds = await activeUserIdsInOrder(tx, mentions.userIds)
+    const firstMentionUserId = mentionedUserIds[0]
+    const ownerUserId =
+      firstMentionUserId !== undefined &&
+      (await isRepoOwnerCandidate(tx, input.repoId, firstMentionUserId))
+        ? firstMentionUserId
+        : null
     const createdByUserId = author.type === 'human' ? author.id : actorUserId
     const [created] = await tx
       .insert(tasks)
       .values({
         repoId: input.repoId,
-        ownerUserId: mentionedUserIds[0] ?? null,
+        ownerUserId,
         createdByUserId,
         title: input.title,
         description,
@@ -515,7 +522,7 @@ const taskSetOwner: RpcHandler = async (ctx, raw) => {
   )
   const ownerUserId = input.userId
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
-    await requiredTask(tx, input.id)
+    const current = await requiredTask(tx, input.id)
     if (ownerUserId !== null) {
       const [user] = await tx
         .select({ id: users.id, status: users.status })
@@ -524,6 +531,8 @@ const taskSetOwner: RpcHandler = async (ctx, raw) => {
         .limit(1)
       if (!user) objectNotFound('user', ownerUserId)
       if (user.status !== 'active') throw new RpcError('InvalidParams', '负责人必须是 active 用户')
+      if (!(await isRepoOwnerCandidate(tx, Number(current.repoId), ownerUserId)))
+        throw new RpcError('InvalidParams', '负责人必须是可见该代码库的 active 用户')
     }
     const [updated] = await tx
       .update(tasks)

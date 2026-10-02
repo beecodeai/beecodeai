@@ -58,6 +58,16 @@ export function repoReadActorForHuman(userId: number, isSuperAdmin: boolean): Re
   return { userId, isSuperAdmin }
 }
 
+/** 读取用户的登录态行；不存在返回 undefined。active 语义的单一来源。 */
+async function loadUserAuthState(db: RepoPermissionDb, userId: number) {
+  const [row] = await db
+    .select({ isSuperAdmin: users.isSuperAdmin, status: users.status })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1)
+  return row
+}
+
 /**
  * userId -> 当前 actor 的唯一实现（单真源）。
  * 现查 users，不复用 principal 快照：HTTP 可信任 authenticateHumanToken 的会话校验，
@@ -68,11 +78,7 @@ export async function resolveRepoReadActorForUser(
   db: RepoPermissionDb,
   userId: number,
 ): Promise<RepoReadActor> {
-  const [row] = await db
-    .select({ isSuperAdmin: users.isSuperAdmin, status: users.status })
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1)
+  const row = await loadUserAuthState(db, userId)
   if (!row) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
   if (row.status !== 'active') throw new RpcError('AccountDisabled', '账号已停用', undefined, 401)
   return { userId, isSuperAdmin: row.isSuperAdmin === true }
@@ -170,6 +176,21 @@ export async function canUseRepo(
     .where(and(eq(repoMembers.repoId, repoId), eq(repoMembers.userId, actor.userId)))
     .limit(1)
   return member !== undefined
+}
+
+/**
+ * Task 负责人资格（AUTH-04）：目标用户存在 ∧ active ∧ 可见该 Repo（owner ∪ 成员 ∪ 超管）。
+ * 与 canUseRepo 一样直查，不读可见集 1s 缓存——写入必须即时反映刚加入/刚移除的成员关系。
+ * 与 resolveRepoReadActorForUser 共用 loadUserAuthState，active 判定只有一处来源。
+ */
+export async function isRepoOwnerCandidate(
+  db: RepoPermissionDb,
+  repoId: number,
+  userId: number,
+): Promise<boolean> {
+  const row = await loadUserAuthState(db, userId)
+  if (row?.status !== 'active') return false
+  return canUseRepo(db, { userId, isSuperAdmin: row.isSuperAdmin === true }, repoId)
 }
 
 /**

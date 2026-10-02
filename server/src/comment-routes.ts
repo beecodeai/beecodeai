@@ -6,7 +6,7 @@ import { agents, attachments, computers, repos, taskEvents, tasks } from './db/s
 import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
-import { canUseRepo, resolveRepoReadActor } from './repo-visibility.js'
+import { canUseRepo, isRepoOwnerCandidate, resolveRepoReadActor } from './repo-visibility.js'
 import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { assertTaskAccess } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -290,14 +290,16 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       }
 
       const mentionedUserIds = await activeUserIdsInOrder(tx, mentions.userIds)
+      const ownerCandidateUserId = mentionedUserIds[0]
       if (
         current.status === 'open' &&
         current.ownerUserId === null &&
-        mentionedUserIds[0] !== undefined
+        ownerCandidateUserId !== undefined &&
+        (await isRepoOwnerCandidate(tx, Number(current.repoId), ownerCandidateUserId))
       ) {
         await tx
           .update(tasks)
-          .set({ ownerUserId: mentionedUserIds[0] })
+          .set({ ownerUserId: ownerCandidateUserId })
           .where(eq(tasks.id, input.taskId))
       }
       const refreshedRoot = (await lockTaskRows(tx, [input.taskId]))[0] ?? current
