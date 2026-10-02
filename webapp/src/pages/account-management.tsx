@@ -161,7 +161,7 @@ export function AccountManagement() {
       <section className="mt-2 bg-background p-4">
         <h2 className="font-medium">邀请新用户</h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          受邀账号可以管理系统内的全部数据和资源。
+          受邀员工将获得一个普通账号，可登录并参与其被加入的代码库协作。
         </p>
         <div className="mt-3 flex gap-2">
           <Input
