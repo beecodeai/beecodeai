@@ -63,6 +63,7 @@ export function TaskDetailSheet({
   const navigate = useNavigate()
   const agents = useAgentStore((state) => state.agents)
   const isClosed = task.status === 'closed'
+  const isTerminal = isClosed || task.workflowStage === 'done'
   const [changeRepoDialogOpen, setChangeRepoDialogOpen] = useState(false)
   const [setParentDialogOpen, setSetParentDialogOpen] = useState(false)
   const [pendingMoving, setPendingMoving] = useState(false)
@@ -296,7 +297,7 @@ export function TaskDetailSheet({
               <Switch
                 aria-label="自动跟进"
                 checked={task.autoFollowUpEnabled}
-                disabled={pendingAutoFollowUp}
+                disabled={pendingAutoFollowUp || isTerminal}
                 onCheckedChange={(enabled) => void handleAutoFollowUpChange(enabled)}
               />
             </div>
@@ -412,9 +413,10 @@ export function TaskDetailSheet({
 }
 
 function getAutoFollowUpStatus(task: TaskConfig): string {
+  // 终态优先：字段此时已是 false，直接说明不可开启，而不是只显示「已关闭」。
+  if (task.status === 'closed') return '任务已关闭，自动跟进不可开启'
+  if (task.workflowStage === 'done') return '任务已完成，自动跟进不可开启'
   if (!task.autoFollowUpEnabled) return '已关闭'
-  if (task.status === 'closed') return '已暂停：任务已关闭'
-  if (task.workflowStage === 'done') return '已暂停：任务已完成'
   if (!task.executorAgentId || !task.agentIds.includes(task.executorAgentId)) {
     return '已暂停：无在岗执行者'
   }

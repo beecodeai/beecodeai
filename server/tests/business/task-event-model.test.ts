@@ -252,4 +252,46 @@ describe('transactional event projection', () => {
       ),
     ).toEqual({ v: 5 })
   })
+
+  it('closes auto follow-up when the workflow reaches done or the task closes', async () => {
+    const target = await database()
+    await target.client.query(
+      `UPDATE "tasks" SET "autoFollowUpEnabled"=true, "autoFollowUpLastActivityAt"=5, "workflowStage"='acceptance' WHERE "id"=1`,
+    )
+
+    await target.database.orm.transaction((tx) =>
+      recordTaskEvent(tx, {
+        taskId: 1,
+        type: 'workflow_action',
+        workflowAction: 'accept',
+        oldStage: 'acceptance',
+        newStage: 'done',
+        content: '验收通过',
+        author: { type: 'human', id: null, taskId: null },
+        at: 20,
+      }),
+    )
+    expect(
+      await target.one(
+        'SELECT "autoFollowUpEnabled","autoFollowUpLastActivityAt"::float8 AS "autoFollowUpLastActivityAt" FROM "tasks" WHERE "id"=1',
+      ),
+    ).toEqual({ autoFollowUpEnabled: false, autoFollowUpLastActivityAt: null })
+
+    await target.client.query(
+      `UPDATE "tasks" SET "autoFollowUpEnabled"=true, "autoFollowUpLastActivityAt"=5 WHERE "id"=1`,
+    )
+    await target.database.orm.transaction((tx) =>
+      recordTaskEvent(tx, {
+        taskId: 1,
+        type: 'task_closed',
+        author: { type: 'human', id: null, taskId: null },
+        at: 21,
+      }),
+    )
+    expect(
+      await target.one(
+        'SELECT "autoFollowUpEnabled","autoFollowUpLastActivityAt"::float8 AS "autoFollowUpLastActivityAt" FROM "tasks" WHERE "id"=1',
+      ),
+    ).toEqual({ autoFollowUpEnabled: false, autoFollowUpLastActivityAt: null })
+  })
 })

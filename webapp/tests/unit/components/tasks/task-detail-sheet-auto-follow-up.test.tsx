@@ -67,10 +67,21 @@ describe('TaskDetailSheet auto follow-up', () => {
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(true))
   })
 
-  it('shows why an enabled follow-up is paused', () => {
-    renderSheet(task({ autoFollowUpEnabled: true, workflowStage: 'done' }))
+  it('disables auto follow-up on a done task and explains why', () => {
+    const onChange = renderSheet(task({ workflowStage: 'done' }))
+    const switchEl = screen.getByRole('switch', { name: '自动跟进' })
 
-    expect(screen.getByText('已暂停：任务已完成')).toBeInTheDocument()
+    expect(switchEl).toBeDisabled()
+    expect(screen.getByText('任务已完成，自动跟进不可开启')).toBeInTheDocument()
+    fireEvent.click(switchEl)
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('disables auto follow-up on a closed task and explains why', () => {
+    renderSheet(task({ status: 'closed', workflowStage: 'acceptance' }))
+
+    expect(screen.getByRole('switch', { name: '自动跟进' })).toBeDisabled()
+    expect(screen.getByText('任务已关闭，自动跟进不可开启')).toBeInTheDocument()
   })
 
   it('shows the Agent name for a recurring Task default executor', () => {

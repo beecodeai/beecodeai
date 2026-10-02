@@ -363,9 +363,9 @@ it('resets auto-follow-up activity from canonical activity Events and clears it 
   )
   expect(
     await target.one(
-      'SELECT "autoFollowUpLastActivityAt"::float8 AS "autoFollowUpLastActivityAt" FROM "tasks" WHERE "id"=1',
+      'SELECT "autoFollowUpEnabled","autoFollowUpLastActivityAt"::float8 AS "autoFollowUpLastActivityAt" FROM "tasks" WHERE "id"=1',
     ),
-  ).toEqual({ autoFollowUpLastActivityAt: null })
+  ).toEqual({ autoFollowUpEnabled: false, autoFollowUpLastActivityAt: null })
 })
 
 it('loads the compiled production Scheduler under native Node ESM', async () => {

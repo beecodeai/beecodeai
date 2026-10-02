@@ -286,7 +286,9 @@ const taskAuto: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive(), enabled: z.boolean() }), raw)
   await assertTaskAccess(ctx.deps.db.orm, await requireResourceActor(ctx), input.id)
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
-    await requiredTask(tx, input.id)
+    const current = await requiredTask(tx, input.id)
+    if (input.enabled && (current.status === 'closed' || current.workflowStage === 'done'))
+      throw new RpcError('InvalidParams', '任务已完成或已关闭，无法开启自动跟进')
     const at = Date.now()
     const [task] = await tx
       .update(tasks)
