@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { softDeleteAgents } from './agent-deletion.js'
+import { recordAudit, requireAuditActor } from './audit.js'
 import {
   sql as db,
   IdSchema,
@@ -57,18 +58,28 @@ const computerCreate: RpcHandler = async (ctx, raw) => {
   if (!ctx.humanPrincipal)
     throw new RpcError('AuthenticationRequired', 'Human authentication is required', undefined, 401)
   const p = parse(z.object({ name: NameSchema }), raw)
+  const userId = ctx.humanPrincipal.userId
+  const actor = await requireAuditActor(ctx)
   const time = now()
   try {
-    const [created] = await db(ctx)
-      .insert(computers)
-      .values({
-        name: p.name,
-        ownerUserId: ctx.humanPrincipal.userId,
-        createdAt: time,
-        updatedAt: time,
+    const created = await db(ctx).transaction(async (tx) => {
+      const [row] = await tx
+        .insert(computers)
+        .values({ name: p.name, ownerUserId: userId, createdAt: time, updatedAt: time })
+        .returning({ id: computers.id })
+      if (!row) throw new Error('Computer insert returned no row')
+      await recordAudit(tx, {
+        action: 'computer/create',
+        targetType: 'computer',
+        targetId: row.id,
+        targetName: p.name,
+        actor,
+        after: { name: p.name, ownerUserId: userId },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
       })
-      .returning({ id: computers.id })
-    if (!created) throw new Error('Computer insert returned no row')
+      return row
+    })
     return { computerId: created.id }
   } catch (error) {
     throw mapPostgresError(error)
@@ -129,6 +140,7 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
   const time = now()
   const expiresAt = time + ENROLLMENT_TTL_MS
   const box = ctx.deps.secretBox
+  const actor = await requireAuditActor(ctx)
   const result = await db(ctx).transaction(async (tx) => {
     const [computer] = await tx
       .select()
@@ -158,6 +170,16 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
         updatedAt: time,
       })
       .where(eq(computers.id, p.id))
+    await recordAudit(tx, {
+      action: 'computer/installConfig',
+      targetType: 'computer',
+      targetId: p.id,
+      targetName: computer.name,
+      actor,
+      after: { issued: true },
+      sourceIp: ctx.sourceIp ?? null,
+      requestId: ctx.requestId,
+    })
     return { enrollmentCode }
   })
   const encoded = encodeDaemonInstallConfig({
@@ -223,6 +245,22 @@ const computerEnroll: RpcHandler = async (ctx, raw) => {
           updatedAt: now(),
         })
         .where(eq(computers.id, p.computerId))
+    const ownerUserId = Number(computer.ownerUserId)
+    const [owner] = await tx
+      .select({ displayName: users.displayName })
+      .from(users)
+      .where(eq(users.id, ownerUserId))
+      .limit(1)
+    await recordAudit(tx, {
+      action: 'daemon/computer/enroll',
+      targetType: 'computer',
+      targetId: p.computerId,
+      targetName: computer.name,
+      actor: { type: 'human', userId: ownerUserId, name: owner?.displayName ?? null },
+      after: {},
+      sourceIp: ctx.sourceIp ?? null,
+      requestId: ctx.requestId,
+    })
     return {
       computerId: p.computerId,
       serverUrl: ctx.deps.internalUrl,
@@ -234,6 +272,7 @@ const computerEnroll: RpcHandler = async (ctx, raw) => {
 const computerDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const actor = await requireResourceActor(ctx)
+  const auditActor = await requireAuditActor(ctx)
   const result = await ctx.deps.committedChanges.transaction(db(ctx), async (tx, changes) => {
     const [computer] = await tx
       .select()
@@ -279,6 +318,16 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
         updatedAt: at,
       })
       .where(eq(computers.id, p.id))
+    await recordAudit(tx, {
+      action: 'computer/delete',
+      targetType: 'computer',
+      targetId: p.id,
+      targetName: computer.name,
+      actor: auditActor,
+      before: { name: computer.name, ownerUserId: Number(computer.ownerUserId) },
+      sourceIp: ctx.sourceIp ?? null,
+      requestId: ctx.requestId,
+    })
     return {
       sessionIds: [
         ...new Set([...deletedAgents.sessionIds, ...endedSessions.map((session) => session.id)]),
@@ -376,6 +425,7 @@ const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, buildId: z.string().min(1).optional() }).strict(), raw)
   const root = resolveServerArtifactsDir()
   const actor = await requireResourceActor(ctx)
+  const auditActor = await requireAuditActor(ctx)
   // 事务内 return（而非 throw）才会提交；AlreadyUpToDate 的陈旧失败清理必须提交，所以先返回结果、提交后再抛错。
   const outcome = await db(ctx).transaction(async (tx) => {
     const [row] = await tx
@@ -424,6 +474,16 @@ const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
         updatedAt: now(),
       })
       .where(eq(computers.id, p.id))
+    await recordAudit(tx, {
+      action: 'computer/upgradeDaemon',
+      targetType: 'computer',
+      targetId: p.id,
+      targetName: row.name,
+      actor: auditActor,
+      after: { targetBuildId: buildId, accepted: true },
+      sourceIp: ctx.sourceIp ?? null,
+      requestId: ctx.requestId,
+    })
     return { accepted: true as const, buildId }
   })
   if (!outcome.accepted)

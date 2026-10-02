@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { softDeleteAgents } from './agent-deletion.js'
+import { type AuditFields, type AuditScalar, recordAudit, requireAuditActor } from './audit.js'
 import {
   assertComputer,
   sql as db,
@@ -28,6 +29,19 @@ const NullableStringSchema = z.string().nullable()
 /** 工具呈现模式目前只由 DeepSeek Harness 实现；其余 runtime 不接受该字段。 */
 const ToolsModeSchema = z.enum(['native', 'ptc'])
 const TOOLS_MODE_RUNTIME_TYPE = 'deepseekharness'
+
+/** agent/update 审计白名单与顺序（提案 §3.4.1）。 */
+const AGENT_UPDATE_AUDIT_FIELDS = [
+  'name',
+  'description',
+  'providerId',
+  'builtinModel',
+  'modelId',
+  'modelApi',
+  'reasoningEffort',
+  'toolsMode',
+  'order',
+] as const
 
 function assertToolsModeRuntime(runtimeType: string, toolsMode: string | null | undefined): void {
   if (toolsMode !== null && toolsMode !== undefined && runtimeType !== TOOLS_MODE_RUNTIME_TYPE)
@@ -103,6 +117,7 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
   const orm = db(ctx)
   const time = now()
   const actor = await requireResourceActor(ctx)
+  const auditActor = await requireAuditActor(ctx)
   try {
     return await orm.transaction(async (tx) => {
       // 目标 Computer 必须存在且未软删，且为 owner/超管（软删=删除 -> 404）
@@ -135,6 +150,23 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
         })
         .returning()
       if (!created) throw new Error('Agent insert returned no row')
+      await recordAudit(tx, {
+        action: 'agent/create',
+        targetType: 'agent',
+        targetId: created.id,
+        targetName: created.name,
+        actor: auditActor,
+        after: {
+          name: created.name,
+          computerId: created.computerId,
+          runtimeType: created.runtimeType,
+          providerId: created.providerId,
+          modelId: created.modelId,
+          toolsMode: created.toolsMode,
+        },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
       return created
     })
   } catch (error) {
@@ -252,6 +284,7 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
   const current = await ordinaryAgent(orm, p.id)
   if (!current) objectNotFound('agent', p.id)
   await assertAgentControl(orm, await requireResourceActor(ctx), p.id)
+  const auditActor = await requireAuditActor(ctx)
   assertToolsModeRuntime(current.runtimeType, p.toolsMode)
   let modelSelection: ModelSelection | undefined
   if (
@@ -289,27 +322,53 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
     await validateModelSelection(ctx, modelSelection, Number(computer.ownerUserId))
   }
   try {
-    const [updated] = await orm
-      .update(agents)
-      .set({
-        ...(p.name !== undefined ? { name: p.name } : {}),
-        ...(p.description !== undefined ? { description: p.description } : {}),
-        ...(modelSelection
-          ? {
-              providerId: modelSelection.providerId,
-              builtinModel: modelSelection.builtinModel,
-              modelId: modelSelection.modelId,
-              modelApi: modelSelection.modelApi,
-              reasoningEffort: modelSelection.reasoningEffort,
-            }
-          : {}),
-        ...(p.toolsMode !== undefined ? { toolsMode: p.toolsMode } : {}),
-        ...(p.order !== undefined ? { order: p.order } : {}),
-        updatedAt: now(),
-      })
-      .where(eq(agents.id, p.id))
-      .returning()
-    return updated ?? objectNotFound('agent', p.id)
+    return await orm.transaction(async (tx) => {
+      const [updated] = await tx
+        .update(agents)
+        .set({
+          ...(p.name !== undefined ? { name: p.name } : {}),
+          ...(p.description !== undefined ? { description: p.description } : {}),
+          ...(modelSelection
+            ? {
+                providerId: modelSelection.providerId,
+                builtinModel: modelSelection.builtinModel,
+                modelId: modelSelection.modelId,
+                modelApi: modelSelection.modelApi,
+                reasoningEffort: modelSelection.reasoningEffort,
+              }
+            : {}),
+          ...(p.toolsMode !== undefined ? { toolsMode: p.toolsMode } : {}),
+          ...(p.order !== undefined ? { order: p.order } : {}),
+          updatedAt: now(),
+        })
+        .where(eq(agents.id, p.id))
+        .returning()
+      if (!updated) objectNotFound('agent', p.id)
+      // 只记真正变化的字段；值全未变则不写审计行（与 S2 setSuperAdmin 对齐）。
+      const before: AuditFields = {}
+      const after: AuditFields = {}
+      for (const field of AGENT_UPDATE_AUDIT_FIELDS) {
+        const previous = current[field]
+        const next = updated[field]
+        if (previous !== next) {
+          before[field] = previous as AuditScalar
+          after[field] = next as AuditScalar
+        }
+      }
+      if (Object.keys(after).length > 0)
+        await recordAudit(tx, {
+          action: 'agent/update',
+          targetType: 'agent',
+          targetId: p.id,
+          targetName: updated.name,
+          actor: auditActor,
+          before,
+          after,
+          sourceIp: ctx.sourceIp ?? null,
+          requestId: ctx.requestId,
+        })
+      return updated
+    })
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -318,10 +377,21 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
 const agentDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const actor = await requireResourceActor(ctx)
+  const auditActor = await requireAuditActor(ctx)
   const result = await ctx.deps.committedChanges.transaction(db(ctx), async (tx, changes) => {
-    await assertAgentControl(tx, actor, p.id)
+    const agent = await assertAgentControl(tx, actor, p.id)
     const deleted = await softDeleteAgents(tx, [p.id], now(), changes)
     if (deleted.agentIds.length === 0) objectNotFound('agent', p.id)
+    await recordAudit(tx, {
+      action: 'agent/delete',
+      targetType: 'agent',
+      targetId: p.id,
+      targetName: agent.name,
+      actor: auditActor,
+      before: { name: agent.name, computerId: agent.computerId },
+      sourceIp: ctx.sourceIp ?? null,
+      requestId: ctx.requestId,
+    })
     return deleted
   })
   for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
