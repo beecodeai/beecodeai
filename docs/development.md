@@ -47,13 +47,17 @@
 
 ## 送审门禁
 
-`request-review` 前，除各模块聚合门禁（server `npm run check`、daemon `bun run check`、webapp `npm run check`）外，还必须满足两条：
+`request-review` 前，除各模块聚合门禁（server `npm run check`、daemon `bun run check`、webapp `npm run check`）外，还必须逐条满足以下自查项：
 
 - **合并态全量门禁**：PR 落后 main，或 main 已含迁移 / 数据模型 / 密文字段变更时，必须在「本分支 + 最新 main」的合并态跑全量门禁，不能只看 GitHub 的 `mergeable` / 文件无重叠——`mergeable` 只证明文本可合，不证明合并后的 schema 与代码自洽。
   - 测试夹具不得硬编码可能被迁移删除或加密的列 / 字段，改用与迁移同步的 helper（如 SEC-01 的 `encryptSeededSecrets`）。
   - 反例（AUTH-02）：main `0052_drop-legacy-memory.sql` 删除 `agents.memoryPoolId`、SEC-01 加密 `computers.computerToken`，测试夹具仍硬编码旧列 / 明文，分支上单测全绿，合并后才红。
 - **门禁退出码不得被管道吞掉**：门禁命令不得用管道尾部取退出码，必须以真实退出码为准（合法管道仍可用）；显式核对退出码，或用 `set -o pipefail`。
   - 反例（AUTH-02）：`npm run lint 2>&1 | tail` 的退出码取自 `tail`（恒 0），掩盖 lint 失败，被 reviewer `request-changes`。
+- **实现前逐条对照已批准合同**：动手前逐条对照已批准提案的逐字约定（CLI 参数名 / 默认值 / 错误行为，接口字段与错误码，数据模型等）；发现必须偏离，先在任务评论显式提出变更与理由并取得确认，再改代码，不得自行发挥或夹带。送审评论须写明对照结论（逐条一致，或列出已确认的偏离项）。
+  - 反例（REVEAL-01）：v3.1 §7 定稿 `--env-text ''` 忽略并提示用 `--clear-env`，送审版把空串映射成清空，被 reviewer `request-changes`。
+- **用户可见改动的真实 E2E 送审前逐条跑完**：改动含用户可见效果时，逐条跑与本改动相关的真实 E2E（webapp `npm run test:e2e`、`npm run acceptance:webapp-e2e`，用法见「测试 / webapp」），并在送审评论贴出逐条结果；确实跑不了的，必须在送审评论显式列出「未跑项 + 原因」交 Boss 接受为缺口，不得默认不计。
+  - 反例（REVEAL-01）：只跑 `02-credential-crud`，`03-provider-crud` 未跑且未在评论列缺口，被 reviewer `request-changes`。
 
 ## 提交
 
