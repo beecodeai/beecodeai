@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { Computer, ComputerResource } from '@/lib/schemas/computers-api'
+import type { Computer, ComputerResource, ComputerStatus } from '@/lib/schemas/computers-api'
 import { errorText, isSdkError } from '@/lib/sdk'
 import type { HealthStatus } from '@/pages/computers/resource-format'
 import { deriveHealth } from '@/pages/computers/resource-format'
@@ -16,6 +16,16 @@ export interface ComputerHealthEntry {
   loading: boolean
 }
 
+/**
+ * 电脑实时状态的全局唯一副本（SSOT）：computer/status 的权威结果。
+ * 列表页、详情页都只读这一份，升级轮询结果也写回这里。
+ */
+export interface ComputerStatusEntry {
+  status: ComputerStatus | null
+  loading: boolean
+  error: string | null
+}
+
 interface ComputerState {
   computers: Computer[]
   /** 是否已至少取回一次列表（成功或失败）；用于区分「未加载」与「确实没有电脑」。 */
@@ -23,6 +33,7 @@ interface ComputerState {
   loading: boolean
   error: string | null
   healthByComputerId: Record<number, ComputerHealthEntry>
+  statusByComputerId: Record<number, ComputerStatusEntry>
   fetchComputers(options?: StoreRefreshOptions): Promise<void>
   refreshComputer(computerId: number): Promise<void>
   createComputer(name: string): Promise<Computer>
@@ -30,6 +41,9 @@ interface ComputerState {
   deleteComputer(id: number): Promise<void>
   refreshComputerHealth(computerId: number): Promise<void>
   refreshComputerHealthList(computerIds: number[]): Promise<void>
+  refreshComputerStatus(computerId: number): Promise<ComputerStatus | null>
+  refreshComputerStatusList(computerIds: number[]): Promise<void>
+  applyComputerStatus(computerId: number, status: ComputerStatus): void
   reset(): void
 }
 
@@ -37,11 +51,19 @@ const healthInFlight = new Map<number, Promise<void>>()
 const healthVersions = new Map<number, number>()
 let healthGeneration = 0
 
+const statusInFlight = new Map<number, Promise<ComputerStatus | null>>()
+const statusVersions = new Map<number, number>()
+let statusGeneration = 0
+
 function invalidateComputerHealth(computerId: number): void {
   healthVersions.set(computerId, (healthVersions.get(computerId) ?? 0) + 1)
   healthInFlight.delete(computerId)
 }
 
+function invalidateComputerStatus(computerId: number): void {
+  statusVersions.set(computerId, (statusVersions.get(computerId) ?? 0) + 1)
+  statusInFlight.delete(computerId)
+}
 function isComputerOffline(error: unknown): boolean {
   return isSdkError(error) && error.code === 'ComputerOffline'
 }
@@ -56,6 +78,7 @@ const initialState = {
   loading: false,
   error: null as string | null,
   healthByComputerId: {} as Record<number, ComputerHealthEntry>,
+  statusByComputerId: {} as Record<number, ComputerStatusEntry>,
 }
 
 export const useComputerStore = create<ComputerState>()((set) => ({
@@ -130,19 +153,26 @@ export const useComputerStore = create<ComputerState>()((set) => ({
     try {
       await client.computer.delete({ id })
       invalidateComputerHealth(id)
+      invalidateComputerStatus(id)
       set((state) => {
         const healthByComputerId = { ...state.healthByComputerId }
         delete healthByComputerId[id]
+        const statusByComputerId = { ...state.statusByComputerId }
+        delete statusByComputerId[id]
         return {
           computers: state.computers.filter((computer) => computer.id !== id),
           healthByComputerId,
+          statusByComputerId,
         }
       })
     } catch (error) {
       if (isOutcomeUnknown(error)) {
         try {
           const actual = await client.computer.get({ id })
-          if (actual.deletedAt !== null) invalidateComputerHealth(id)
+          if (actual.deletedAt !== null) {
+            invalidateComputerHealth(id)
+            invalidateComputerStatus(id)
+          }
           set((state) => {
             if (actual.deletedAt === null) {
               return {
@@ -153,20 +183,27 @@ export const useComputerStore = create<ComputerState>()((set) => ({
             }
             const healthByComputerId = { ...state.healthByComputerId }
             delete healthByComputerId[id]
+            const statusByComputerId = { ...state.statusByComputerId }
+            delete statusByComputerId[id]
             return {
               computers: state.computers.filter((computer) => computer.id !== id),
               healthByComputerId,
+              statusByComputerId,
             }
           })
         } catch (reconcileError) {
           if (isSdkError(reconcileError) && reconcileError.code === 'ComputerNotFound') {
             invalidateComputerHealth(id)
+            invalidateComputerStatus(id)
             set((state) => {
               const healthByComputerId = { ...state.healthByComputerId }
               delete healthByComputerId[id]
+              const statusByComputerId = { ...state.statusByComputerId }
+              delete statusByComputerId[id]
               return {
                 computers: state.computers.filter((computer) => computer.id !== id),
                 healthByComputerId,
+                statusByComputerId,
               }
             })
           } else {
@@ -296,10 +333,102 @@ export const useComputerStore = create<ComputerState>()((set) => ({
       computerIds.map((id) => useComputerStore.getState().refreshComputerHealth(id)),
     )
   },
+  refreshComputerStatus(computerId) {
+    const existing = statusInFlight.get(computerId)
+    if (existing) return existing
+
+    const requestGeneration = statusGeneration
+    const requestVersion = statusVersions.get(computerId) ?? 0
+    const request = (async (): Promise<ComputerStatus | null> => {
+      // 已有 status 时后台重取，不进入 loading，避免挂载/连接变化闪「正在读取…」
+      set((state) => {
+        const previousStatus = state.statusByComputerId[computerId]?.status ?? null
+        return {
+          statusByComputerId: {
+            ...state.statusByComputerId,
+            [computerId]: {
+              status: previousStatus,
+              loading: previousStatus === null,
+              error: null,
+            },
+          },
+        }
+      })
+
+      const client = getClient()
+      if (!client) {
+        if (
+          requestGeneration === statusGeneration &&
+          requestVersion === (statusVersions.get(computerId) ?? 0)
+        )
+          set((state) => ({
+            statusByComputerId: {
+              ...state.statusByComputerId,
+              [computerId]: { status: null, loading: false, error: '未连接 Server' },
+            },
+          }))
+        return null
+      }
+
+      try {
+        const status = await client.computer.status({ id: computerId })
+        if (
+          requestGeneration !== statusGeneration ||
+          requestVersion !== (statusVersions.get(computerId) ?? 0)
+        )
+          return null
+        set((state) => ({
+          statusByComputerId: {
+            ...state.statusByComputerId,
+            [computerId]: { status, loading: false, error: null },
+          },
+        }))
+        return status
+      } catch (error) {
+        if (
+          requestGeneration !== statusGeneration ||
+          requestVersion !== (statusVersions.get(computerId) ?? 0)
+        )
+          return null
+        set((state) => ({
+          statusByComputerId: {
+            ...state.statusByComputerId,
+            [computerId]: {
+              status: null,
+              loading: false,
+              error: errorText(error),
+            },
+          },
+        }))
+        return null
+      }
+    })().finally(() => {
+      if (statusInFlight.get(computerId) === request) statusInFlight.delete(computerId)
+    })
+
+    statusInFlight.set(computerId, request)
+    return request
+  },
+  async refreshComputerStatusList(computerIds) {
+    await Promise.all(
+      computerIds.map((id) => useComputerStore.getState().refreshComputerStatus(id)),
+    )
+  },
+  applyComputerStatus(computerId, status) {
+    set((state) => ({
+      statusByComputerId: {
+        ...state.statusByComputerId,
+        [computerId]: { status, loading: false, error: null },
+      },
+    }))
+  },
   reset: () => {
     healthGeneration += 1
     healthInFlight.clear()
     healthVersions.clear()
+    statusGeneration += 1
+    statusInFlight.clear()
+    statusVersions.clear()
     set(initialState)
   },
 }))
