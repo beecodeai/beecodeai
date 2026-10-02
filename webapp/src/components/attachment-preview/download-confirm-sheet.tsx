@@ -28,9 +28,7 @@ export function DownloadConfirmSheet() {
     if (!target) return
     close()
     void downloadPreviewFile(target.attachmentSrc, target.filename).catch((cause) => {
-      toast.error('下载失败', {
-        description: errorText(cause),
-      })
+      toast.error(errorText(cause))
     })
   }
 

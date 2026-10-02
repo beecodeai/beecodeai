@@ -110,9 +110,7 @@ function PreviewActions({
       const url = await getFileResourceUrl(target.attachmentSrc, { filename: target.filename })
       await action(url)
     } catch (cause) {
-      toast.error('文件链接不可用', {
-        description: errorText(cause),
-      })
+      toast.error(errorText(cause, '文件链接不可用'))
     }
   }
 

@@ -5,11 +5,6 @@ import { join } from 'node:path'
 import type { z } from 'zod'
 import { getBeecodeaiDir } from './env-config'
 import { RpcError } from './rpc'
-import './zod-locale'
-
-export function formatZodError(err: z.ZodError): string {
-  return err.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')
-}
 
 export function beeDir(slug: string): string {
   return join(getBeecodeaiDir(), 'bee', slug)
@@ -29,7 +24,8 @@ export function beeDir(slug: string): string {
 export function parseInbound<T>(label: string, schema: z.ZodType<T>, raw: unknown): T {
   const result = schema.safeParse(raw)
   if (!result.success) {
-    throw new RpcError('InvalidParams', `参数校验失败：${label}: ${formatZodError(result.error)}`, {
+    throw new RpcError('InvalidParams', '参数校验失败', {
+      label,
       issues: result.error.issues,
     })
   }
