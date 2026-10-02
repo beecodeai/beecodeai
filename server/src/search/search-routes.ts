@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { and, eq, inArray, isNull, ne } from 'drizzle-orm'
 import { z } from 'zod'
+import { recordAuditStandalone, requireAuditActor } from '../audit.js'
 import { IdSchema, parse, type Register } from '../business-shared.js'
 import { repos, tasks } from '../db/schema.js'
 import { repoPermissionDenied, requireRepoReadActor, visibleRepoIds } from '../repo-visibility.js'
@@ -130,7 +131,22 @@ const searchRebuild: RpcHandler = async (ctx, raw) => {
   const author = await resolveRequestAuthor(ctx)
   if (author.type !== 'human')
     throw new RpcError('PermissionDenied', 'Only Human may manage search')
-  return ctx.deps.search.requestRebuild()
+  const rebuild = await ctx.deps.search.requestRebuild().catch((error: unknown) => {
+    if (error instanceof RpcError) throw error
+    // 普通 Error 失败钩子不记；统一成 RpcError 才产生 outcome=failure（SearchUnavailable → 503）
+    throw new RpcError('SearchUnavailable', 'Search service is temporarily unavailable')
+  })
+  const actor = await requireAuditActor(ctx)
+  await recordAuditStandalone(ctx.deps.db.orm, {
+    action: 'search/rebuild',
+    targetType: 'searchRebuild',
+    targetId: rebuild.id,
+    actor,
+    sourceIp: ctx.sourceIp ?? null,
+    requestId: ctx.requestId,
+    after: { indexName: rebuild.indexName, status: rebuild.status },
+  })
+  return rebuild
 }
 
 export function registerSearchRoutes(register: Register): void {

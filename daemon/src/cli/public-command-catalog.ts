@@ -100,6 +100,11 @@ export const publicCommandCatalog: readonly PublicCommandCatalogEntry[] = [
     description: getPublicCommandDefinition('usage').description,
     load: () => import('./commands/usage').then((module) => module.registerUsageCommand),
   },
+  {
+    name: 'audit',
+    description: getPublicCommandDefinition('audit').description,
+    load: () => import('./commands/audit').then((module) => module.registerAuditCommands),
+  },
 ]
 
 const catalogByName = new Map(publicCommandCatalog.map((entry) => [entry.name, entry]))

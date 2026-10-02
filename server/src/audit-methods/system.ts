@@ -1,4 +1,18 @@
-import type { AuditDomain, ExcludedMethod } from '../audit.js'
+import type { AuditDomain, AuditMethod, ExcludedMethod } from '../audit.js'
+
+const audited: readonly AuditMethod[] = [
+  {
+    // 等保审计管理：审计管理员查询本身留痕；非超管 403 不记（r35 §5.2）
+    method: 'audit/list',
+    targetType: 'audit',
+    failureAudited: false,
+    writeCondition: (params) => params.cursor === undefined,
+  },
+  // 全局配置：只记 set/clear，绝不记值（A 类，同事务）
+  { method: 'serverConfig/update', targetType: 'serverConfig', failureAudited: true },
+  // 全局重索引：记 indexName/status，绝不记密钥（B 类独立写）
+  { method: 'search/rebuild', targetType: 'searchRebuild', failureAudited: true },
+]
 
 const excluded: readonly ExcludedMethod[] = [
   { method: 'codebuddy/authCancel', reason: '运行时授权交互：不改变中心治理状态' },
@@ -32,11 +46,9 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'pullRequest/merge', reason: '任务内容/协作：由 taskEvents 承接，不重复记录' },
   { method: 'pullRequest/resolveLinks', reason: '纯读：不改变状态' },
   { method: 'pullRequest/view', reason: '纯读：不改变状态' },
-  { method: 'search/rebuild', reason: '计划纳入 S6（查询面与系统运维），本片未接入' },
   { method: 'search/status', reason: '纯读：不改变状态' },
   { method: 'server/health', reason: '纯读：不改变状态' },
   { method: 'serverConfig/list', reason: '纯读：不改变状态' },
-  { method: 'serverConfig/update', reason: '计划纳入 S6（查询面与系统运维），本片未接入' },
   { method: 'session/abandon', reason: '会话日常操作：不敏感' },
   { method: 'session/close', reason: '会话日常操作：不敏感' },
   { method: 'session/contextUsage', reason: '纯读：不改变状态' },
@@ -70,4 +82,4 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'workfile/create', reason: '内容型/非治理：不记' },
 ]
 
-export const system: AuditDomain = { audited: [], excluded }
+export const system: AuditDomain = { audited, excluded }

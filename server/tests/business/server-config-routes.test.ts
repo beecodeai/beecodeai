@@ -222,4 +222,47 @@ describe('serverConfig/update', () => {
     const rows = await target.database.orm.select().from(serverConfigs)
     expect(rows.map((row) => row.key)).toEqual(['BEECODEAI_SERVER_MEILISEARCH_URL'])
   })
+
+  it('records one audit row per entry with only set/clear and never the value', async () => {
+    await rpc('serverConfig/update', {
+      entries: [
+        { key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY', value: 'secret-from-app' },
+        { key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: 'tasks_staging' },
+      ],
+    })
+    const cleared = await rpc('serverConfig/update', {
+      entries: [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', clear: true }],
+    })
+    expect(cleared.response.status).toBe(200)
+
+    const rows = await target.query<{ targetId: string; targetType: string; after: unknown }>(
+      'SELECT "targetId","targetType","after" FROM "auditEvents" WHERE "action"=$1 ORDER BY "id"',
+      ['serverConfig/update'],
+    )
+    expect(rows.map((row) => [row.targetId, row.targetType, row.after])).toEqual([
+      ['BEECODEAI_SERVER_MEILISEARCH_API_KEY', 'serverConfig', { action: 'set' }],
+      ['BEECODEAI_SERVER_MEILISEARCH_INDEX', 'serverConfig', { action: 'set' }],
+      ['BEECODEAI_SERVER_MEILISEARCH_INDEX', 'serverConfig', { action: 'clear' }],
+    ])
+    const leaked = await target.query<{ count: number }>(
+      'SELECT count(*)::int AS count FROM "auditEvents" WHERE to_jsonb("auditEvents")::text LIKE $1',
+      ['%secret-from-app%'],
+    )
+    expect(leaked[0]?.count).toBe(0)
+  })
+
+  it('rolls back the config update when the audit insert fails (A-class fail-closed)', async () => {
+    await target.query('ALTER TABLE "auditEvents" RENAME TO "auditEvents_tmp"')
+    try {
+      const { response, body } = await rpc('serverConfig/update', {
+        entries: [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: 'tasks_staging' }],
+      })
+      expect(response.status).toBe(500)
+      expect(body.code).toBe('InternalError')
+    } finally {
+      await target.query('ALTER TABLE "auditEvents_tmp" RENAME TO "auditEvents"')
+    }
+    const rows = await target.database.orm.select().from(serverConfigs)
+    expect(rows).toHaveLength(0)
+  })
 })

@@ -1,6 +1,7 @@
 import { registerAcceptanceFaultRoutes } from './acceptance-fault-routes.js'
 import { registerAgentRoutes } from './agent-routes.js'
 import { registerAttachmentRoutes } from './attachment-routes.js'
+import { registerAuditRoutes } from './audit-routes.js'
 import { registerCollectionRoutes } from './collection-routes.js'
 import { registerCommentRoutes } from './comment-routes.js'
 import { registerComputerRoutes } from './computer-routes.js'
@@ -25,6 +26,7 @@ import { registerWorkfileRoutes } from './workfile-routes.js'
 import { registerWorkflowRoutes } from './workflow-routes.js'
 export function registerBusinessRoutes(register: (method: string, handler: RpcHandler) => void) {
   for (const add of [
+    registerAuditRoutes,
     registerComputerRoutes,
     registerHumanAuthRoutes,
     registerFileRoutes,

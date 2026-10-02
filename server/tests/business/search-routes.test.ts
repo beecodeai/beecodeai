@@ -22,6 +22,7 @@ const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 let searched: Parameters<SearchSystem['search']>[0] | undefined
 let rebuildRequested = false
+let rebuildError = false
 const search: SearchSystem = {
   configured: true,
   start: async () => undefined,
@@ -59,9 +60,11 @@ const search: SearchSystem = {
   },
   async requestRebuild() {
     rebuildRequested = true
+    if (rebuildError) throw new Error('Search unavailable')
     return {
       id: 7,
       status: 'queued',
+      indexName: 'tasks',
       phase: null,
       totalTasks: 0,
       processedTasks: 0,
@@ -81,6 +84,7 @@ const search: SearchSystem = {
 beforeEach(async () => {
   searched = undefined
   rebuildRequested = false
+  rebuildError = false
   mkdirSync(attachmentDir, { recursive: true })
   target = await openTestDatabase('search_routes')
   humanToken = await seedHumanSession(target.database, 'search-routes')
@@ -254,6 +258,42 @@ describe('search management API', () => {
     expect(rebuild.response.status).toBe(200)
     expect(rebuild.body).toMatchObject({ id: 7, status: 'queued' })
     expect(rebuildRequested).toBe(true)
+
+    const rows = await target.query<{ targetType: string; targetId: string; after: unknown }>(
+      'SELECT "targetType","targetId","after" FROM "auditEvents" WHERE "action"=$1',
+      ['search/rebuild'],
+    )
+    expect(rows).toEqual([
+      {
+        targetType: 'searchRebuild',
+        targetId: '7',
+        after: { indexName: 'tasks', status: 'queued' },
+      },
+    ])
+  })
+
+  it('records a failure row and returns 503 when the search rebuild fails', async () => {
+    rebuildError = true
+    const failure = await rpc('search/rebuild')
+    expect(failure.response.status).toBe(503)
+    expect(failure.body.code).toBe('SearchUnavailable')
+    const rows = await target.query<{
+      targetType: string
+      targetId: string | null
+      outcome: string
+      errorCode: string | null
+    }>(
+      'SELECT "targetType","targetId","outcome","errorCode" FROM "auditEvents" WHERE "action"=$1',
+      ['search/rebuild'],
+    )
+    expect(rows).toEqual([
+      {
+        targetType: 'searchRebuild',
+        targetId: null,
+        outcome: 'failure',
+        errorCode: 'SearchUnavailable',
+      },
+    ])
   })
 
   it('denies Agent search management operations', async () => {

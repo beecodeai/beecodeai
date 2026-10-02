@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { recordAudit, requireAuditActor } from './audit.js'
 import { parse, type Register } from './business-shared.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -46,10 +47,24 @@ const updateConfig: RpcHandler = async (ctx, raw) => {
   const now = Date.now()
   const plan = planServerConfigUpdate(entries, now)
   if (!plan.ok) throw new RpcError('InvalidParams', `Server config update rejected: ${plan.reason}`)
-  const result = await applyServerConfigPlan(ctx.deps.db.orm, plan, byUserId, ctx.deps.secretBox)
+  const actor = await requireAuditActor(ctx)
+  // 审计与配置写入同一事务（A 类 fail-closed）：逐 entry 只记 set/clear，绝不记 value。
+  const result = await applyServerConfigPlan(ctx.deps.db.orm, plan, byUserId, ctx.deps.secretBox, {
+    recordEntry: async (tx, entry) => {
+      await recordAudit(tx, {
+        action: 'serverConfig/update',
+        targetType: 'serverConfig',
+        targetId: entry.key,
+        actor,
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+        after: { action: 'clear' in entry ? 'clear' : 'set' },
+      })
+    },
+  })
   // 提交成功后立刻让搜索服务重读配置：APP 改完立即生效，无需重启。
   await ctx.deps.search.reloadConfig()
-  // 审计日志只在事务提交成功之后写，且只含键与操作者。
+  // 清空操作的 console 日志；auditEvents 留痕已在上面的同事务里完成。
   logServerConfigClear(
     entries
       .filter((entry) => 'clear' in entry)
