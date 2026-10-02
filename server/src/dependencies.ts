@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { AccessChanges } from './access-changes.js'
+import { AuthRateLimiter } from './auth-rate-limit.js'
 import { CommittedChangePublisher } from './committed-changes.js'
 import { ComputerReachabilityService } from './computer-reachability.js'
 import { DaemonClient, type DaemonTransport } from './daemon-client.js'
@@ -43,6 +44,8 @@ export interface ServerDependencyOptions {
   daemonTransport?: DaemonTransport
   /** 测试注入的密钥盒；生产缺省从只读 env `BEECODEAI_SERVER_SECRET_KEY` 构造。 */
   secretBox?: SecretBox
+  /** 测试注入的公开入口限流器；生产缺省新建进程内实例。 */
+  authRateLimiter?: AuthRateLimiter
 }
 export interface ServerDependencies {
   readonly db: ServerDatabase
@@ -65,6 +68,7 @@ export interface ServerDependencies {
   readonly humanSessionRevocations: HumanSessionRevocations
   readonly accessChanges: AccessChanges
   readonly secretBox: SecretBox
+  readonly authRateLimiter: AuthRateLimiter
 }
 export function createServerDependencies(
   db: ServerDatabase,
@@ -176,5 +180,6 @@ export function createServerDependencies(
     humanSessionRevocations,
     accessChanges,
     secretBox,
+    authRateLimiter: options.authRateLimiter ?? new AuthRateLimiter(),
   }
 }

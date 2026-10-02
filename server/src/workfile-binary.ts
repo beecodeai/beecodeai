@@ -5,8 +5,10 @@ import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
 import { computers, workfiles } from './db/schema.js'
 import { resolveKnownContentType, resolveSampleContentType } from './mime-resolver.js'
+import type { RepoReadActor } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { parseWorkfileRef } from './workfile-ref.js'
+import { assertWorkfileReadable } from './workfile-access.js'
+import { parseWorkfileRef, workfileLocationMatches } from './workfile-ref.js'
 
 /** 未知扩展名 Workfile 的正文探测窗口（与 Git buffer_is_binary 一致）。 */
 const WORKFILE_PROBE_LIMIT_BYTES = 8000
@@ -25,6 +27,7 @@ function mapDaemonReadError(error: unknown): never {
 export async function readWorkfileBinary(
   ctx: Parameters<RpcHandler>[0],
   value: string,
+  actor: RepoReadActor,
   signal?: AbortSignal,
 ): Promise<BinaryResult> {
   const location = parseWorkfileRef(value)
@@ -33,15 +36,19 @@ export async function readWorkfileBinary(
       workfile: workfiles,
       computerToken: computers.computerToken,
       deletedAt: computers.deletedAt,
+      ownerUserId: computers.ownerUserId,
     })
     .from(workfiles)
     .leftJoin(computers, eq(computers.id, workfiles.computerId))
     .where(eq(workfiles.id, location.id))
   if (!row) throw new RpcError('ObjectNotFound', 'Workfile not found')
-  if (
-    row.workfile.computerId !== location.computerId ||
-    row.workfile.extension !== location.extension
+  // 归属先于 ref 元数据/离线态：非成员不借 409/503 差异探知他人 workfile。
+  await assertWorkfileReadable(
+    ctx.deps.db.orm,
+    { ownerUserId: row.ownerUserId, sourceTaskId: row.workfile.sourceTaskId },
+    actor,
   )
+  if (!workfileLocationMatches(row.workfile, location))
     throw new RpcError('WorkfileReferenceMismatch', 'Workfile reference does not match metadata')
   if (row.deletedAt !== null || !row.computerToken)
     throw new RpcError('ComputerOffline', 'Workfile Computer is offline')

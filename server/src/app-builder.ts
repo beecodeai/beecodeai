@@ -191,14 +191,27 @@ export function buildApp({
     try {
       const tokens = new URL(ctx.req.url).searchParams.getAll('accessToken')
       let computerPrincipal: ComputerPrincipal | undefined
-      if (tokens.length > 0) {
-        await authorizeFileAccess(
+      let actor: RepoReadActor | undefined
+      if (tokens.length > 0)
+        actor = await authorizeFileAccess(
           deps,
           tokens.length === 1 ? tokens[0] : undefined,
           `mention://workfile/${value}`,
         )
-      } else
+      else {
         computerPrincipal = await authenticateComputerToken(deps, ctx.req.header('authorization'))
+        actor =
+          (await resolveRepoReadActor(
+            makeHandlerCtx(
+              deps,
+              requestId,
+              { computerPrincipal },
+              ctx.req.header(CLIENT_IP_HEADER),
+            ),
+          )) ?? undefined
+      }
+      if (!actor)
+        throw new RpcError('AuthenticationRequired', 'Authentication is required', undefined, 401)
       const result = await readWorkfileBinary(
         makeHandlerCtx(
           deps,
@@ -207,6 +220,7 @@ export function buildApp({
           ctx.req.header(CLIENT_IP_HEADER),
         ),
         value,
+        actor,
         ctx.req.raw.signal,
       )
       logHttpOut(requestId, ctx.req.method, ctx.req.path, 200, Date.now() - start, result.sizeBytes)

@@ -22,6 +22,17 @@ export function attachmentExtension(filename: string): string {
   return /^[A-Za-z0-9]{1,10}$/.test(extension) ? extension.toLowerCase() : 'bin'
 }
 
+export function attachmentLocationMatches(
+  row: { createdAt: number; id: string; extension: string },
+  location: AttachmentLocation,
+): boolean {
+  return (
+    attachmentDate(row.createdAt) === location.date &&
+    row.id === location.id &&
+    row.extension === location.extension
+  )
+}
+
 export function attachmentRelativePath(location: AttachmentLocation): string {
   return `${location.date}/${location.id}.${location.extension}`
 }
