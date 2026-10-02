@@ -7,7 +7,7 @@
 import { create } from 'zustand'
 import type { AgentOverviewResponse, AgentResponse } from '@/lib/schemas/agents-api.js'
 import type { ModelApi } from '@/lib/schemas/provider-api.js'
-import { SdkError } from '@/lib/sdk/errors.js'
+import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client.js'
 import type { ProviderConfig } from '@/services/provider-store.js'
 import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
@@ -170,7 +170,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
         set({
           loading: false,
           loaded: true,
-          error: e instanceof SdkError ? e.message : '加载 Agent 列表失败',
+          error: errorText(e),
         })
       if (options?.throwOnError) throw e
     }
@@ -212,7 +212,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
         set({
           overviewLoading: false,
           overviewLoaded: true,
-          overviewError: e instanceof SdkError ? e.message : '加载 Agent 列表失败',
+          overviewError: errorText(e),
         })
       if (options?.throwOnError) throw e
     }

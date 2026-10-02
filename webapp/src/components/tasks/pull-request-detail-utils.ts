@@ -1,6 +1,6 @@
 import type { PullRequestMergeResult } from '@/lib/schemas/pull-request'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
-import { isSdkError } from '@/lib/sdk/errors'
+import { errorText, isSdkError } from '@/lib/sdk'
 
 export interface PullRequestErrorPresentation {
   title: string
@@ -53,7 +53,7 @@ export function platformName(value: unknown): string {
 export function formatPullRequestError(error: unknown): PullRequestErrorPresentation {
   if (!isSdkError(error) || !error.data || typeof error.data !== 'object') {
     return {
-      title: error instanceof Error ? error.message : '读取 PR/MR 失败',
+      title: errorText(error),
       guidance: null,
       diagnostic: null,
       computerName: null,
@@ -142,7 +142,7 @@ export function formatPullRequestError(error: unknown): PullRequestErrorPresenta
       computerName,
     }
   }
-  return { title: error.message, guidance: null, diagnostic, computerName }
+  return { title: errorText(error), guidance: null, diagnostic, computerName }
 }
 
 export function mergeFailureText(

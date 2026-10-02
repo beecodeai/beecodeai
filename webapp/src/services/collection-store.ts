@@ -8,6 +8,7 @@
 import { create } from 'zustand'
 import { ENTITY_ID_STORAGE_VERSION } from '@/constants/config.js'
 import type { CollectionResponse } from '@/lib/schemas/collections-api.js'
+import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client.js'
 import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 
@@ -197,8 +198,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
         set({ collections: sortedCollections, loading: false })
       }
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : '加载失败'
-      if (options?.shouldCommit?.() !== false) set({ error: message, loading: false })
+      if (options?.shouldCommit?.() !== false) set({ error: errorText(e), loading: false })
       if (options?.throwOnError) throw e
     }
   },

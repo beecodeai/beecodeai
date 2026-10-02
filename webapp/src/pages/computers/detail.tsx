@@ -21,6 +21,7 @@ import {
   DrawerTitle,
   Input,
 } from '@/components/ui'
+import { errorText } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
 import { useAgentStore } from '@/services/agent-store'
 import { computerImpact } from '@/services/deletion-impact'
@@ -162,7 +163,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
         refreshTaskLists({ throwOnError: true }),
       ])
     } catch (cause) {
-      setImpactError(cause instanceof Error ? cause.message : '影响范围加载失败')
+      setImpactError(errorText(cause))
     } finally {
       setImpactLoading(false)
     }

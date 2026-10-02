@@ -13,9 +13,9 @@ const SRC = join(ROOT, 'src')
 
 const IDENT = '(?:e|err|error|cause|caught|ex|exception|reason|failure|problem)'
 // R1 裸错误消息读取：<ident>.message / <ident>?.message
-const R1 = new RegExp('\\b' + IDENT + '\\b\\s*(?:\\?\\.|\\.)message\\b')
+const R1 = new RegExp(`\\b${IDENT}\\b\\s*(?:\\?\\.|\\.)message\\b`)
 // R2 转字符串 / 栈：String(<ident>) 或 <ident>.stack
-const R2 = new RegExp('\\b(?:String\\(\\s*' + IDENT + '\\s*\\)|' + IDENT + '\\.stack)')
+const R2 = new RegExp(`\\b(?:String\\(\\s*${IDENT}\\s*\\)|${IDENT}\\.stack)`)
 // R3 code:message 拼接：模板串插值 或 字符串拼接
 const R3_TEMPLATE = /\$\{[^}]*\.code[^}]*\}\s*:\s*\$\{[^}]*\.message[^}]*\}/
 const R3_CONCAT = /\.code\s*\+\s*['"]\s*:\s*['"]\s*\+\s*[^;]*\.message/
@@ -27,13 +27,13 @@ const EXEMPT_FILES = [
   'src/plugins/file-download.ts',
 ]
 const EXEMPT_LINES = new Set([
-  'src/services/task-store.ts:206',
-  'src/services/task-store.ts:431',
+  'src/services/task-store.ts:207',
+  'src/services/task-store.ts:432',
   'src/services/session-lifecycle.ts:16',
   'src/components/error-boundary.tsx:36',
   'src/components/markdown/mermaid-block.tsx:40',
-  'src/pages/providers/provider-self-test-sheet.tsx:33',
-  'src/pages/providers/provider-self-test-sheet.tsx:37',
+  'src/pages/providers/provider-self-test-sheet.tsx:34',
+  'src/pages/providers/provider-self-test-sheet.tsx:38',
 ])
 
 const files = []
@@ -51,7 +51,7 @@ for (const file of files) {
   if (EXEMPT_FILES.some((prefix) => rel.startsWith(prefix))) continue
   const lines = readFileSync(file, 'utf8').split('\n')
   lines.forEach((line, index) => {
-    const key = rel + ':' + (index + 1)
+    const key = `${rel}:${index + 1}`
     if (EXEMPT_LINES.has(key)) return
     const hit = R1.test(line) || R2.test(line) || R3_TEMPLATE.test(line) || R3_CONCAT.test(line)
     if (hit) violations.push({ key, line: line.trim() })
@@ -59,11 +59,11 @@ for (const file of files) {
 }
 
 if (violations.length > 0) {
-  console.error('check-error-messages: ' + violations.length + ' violation(s)')
+  console.error(`check-error-messages: ${violations.length} violation(s)`)
   for (const violation of violations) {
-    console.error('  ' + violation.key + '  ' + violation.line.slice(0, 120))
+    console.error(`  ${violation.key}  ${violation.line.slice(0, 120)}`)
   }
   console.error('UI 错误展示请改用 errorText(error[, text])；诊断/机制白名单见脚本 EXEMPT_*。')
   process.exit(1)
 }
-console.log('check-error-messages: 0 violations (' + files.length + ' files scanned)')
+console.log(`check-error-messages: 0 violations (${files.length} files scanned)`)

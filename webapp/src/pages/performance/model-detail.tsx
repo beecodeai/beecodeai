@@ -2,6 +2,7 @@ import { type FC, useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
+import { errorText } from '@/lib/sdk'
 import type { PerformanceRecord, PerformanceSummary } from '@/lib/sdk/modules/model-performance'
 import { SectionLabel } from '@/pages/usage/components/SectionLabel'
 import { getClient } from '@/services/agent-client'
@@ -122,7 +123,7 @@ export const PerformanceModelDetail: FC = () => {
         setSummary(nextSummary)
         setProblems(nextList.items)
       } catch (caught) {
-        if (!cancelled) setError(caught instanceof Error ? caught.message : '读取模型详情失败')
+        if (!cancelled) setError(errorText(caught))
       } finally {
         if (!cancelled) setLoading(false)
       }

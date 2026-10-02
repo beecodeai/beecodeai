@@ -6,6 +6,7 @@
  */
 
 import { useCallback, useEffect, useState } from 'react'
+import { errorText } from '@/lib/sdk'
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client'
 
@@ -22,7 +23,7 @@ export function useRepoOwnedCredentials(repoId: number | undefined) {
     try {
       setCredentials(await client.credential.list({ repoId }))
     } catch (e) {
-      setError(e instanceof Error ? e.message : '加载凭证失败')
+      setError(errorText(e))
     } finally {
       setLoading(false)
     }

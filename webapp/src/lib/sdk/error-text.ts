@@ -28,6 +28,6 @@ export function errorText(error: unknown, text?: string): string {
       ? `${body}（错误码：${info.code}）`
       : `错误码：${info.code}`
     : body
-  if (error !== null && error !== undefined) console.error('[errorText]', info.code ?? '', error)
+  console.error('[errorText]', info.code ?? '', error)
   return composed
 }

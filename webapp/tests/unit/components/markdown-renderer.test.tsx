@@ -465,7 +465,7 @@ describe('MarkdownRenderer', () => {
       fireEvent.click(screen.getByText('下载文件'))
 
       // 点击进入内部预览面板；签名 URL 获取失败停留在面板错误态，不 fallback 到外部打开
-      expect(await screen.findByText('offline')).toBeInTheDocument()
+      expect(await screen.findByText('文件读取失败')).toBeInTheDocument()
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 

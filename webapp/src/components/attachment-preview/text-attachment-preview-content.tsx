@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { MarkdownContent, type MentionInfo } from '@/components/markdown/markdown-content'
 import { useClipboard } from '@/hooks/use-clipboard'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
+import { errorText } from '@/lib/sdk'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
 import { getClient } from '@/services/agent-client'
 import { fileResourceKind, getFileResourceUrl } from '@/utils/file-resource-url'
@@ -110,7 +111,7 @@ function PreviewActions({
       await action(url)
     } catch (cause) {
       toast.error('文件链接不可用', {
-        description: cause instanceof Error ? cause.message : String(cause),
+        description: errorText(cause),
       })
     }
   }

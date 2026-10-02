@@ -22,6 +22,7 @@ import {
   DrawerTitle,
 } from '@/components/ui'
 import type { ProviderDetailResponse } from '@/lib/schemas/provider-api'
+import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { agentsAffectedByProvider, agentsAffectedByRemovedModels } from '@/services/deletion-impact'
@@ -106,7 +107,7 @@ export function ProviderForm() {
         setReplaceApiKey(false)
         setApiKeyTouched(false)
       })
-      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : '加载失败'))
+      .catch((cause: unknown) => setError(errorText(cause)))
       .finally(() => setLoading(false))
   }, [isEdit, id])
 
@@ -133,7 +134,7 @@ export function ProviderForm() {
       setForm((current) => ({ ...current, apiKey: revealed.apiKey }))
       setApiKeyRevealed(true)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '查看密钥失败，请重试')
+      setError(errorText(cause))
     } finally {
       setRevealing(false)
     }
@@ -178,7 +179,7 @@ export function ProviderForm() {
         navigate(`/models/${provider.id}/edit`, { replace: true })
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : isEdit ? '更新失败' : '创建失败')
+      setError(errorText(cause))
     } finally {
       setSaving(false)
     }
@@ -205,7 +206,7 @@ export function ProviderForm() {
         try {
           await fetchAgents({ throwOnError: true })
         } catch (cause) {
-          setError(cause instanceof Error ? cause.message : '影响范围加载失败')
+          setError(errorText(cause))
           return
         } finally {
           setSaveImpactLoading(false)
@@ -233,7 +234,7 @@ export function ProviderForm() {
       toast.success('自配模型已删除')
       navigate('/models', { replace: true })
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '删除失败')
+      setError(errorText(cause))
     } finally {
       setDeleting(false)
     }
@@ -246,7 +247,7 @@ export function ProviderForm() {
     try {
       await fetchAgents({ throwOnError: true })
     } catch (cause) {
-      setImpactError(cause instanceof Error ? cause.message : '影响范围加载失败')
+      setImpactError(errorText(cause))
     } finally {
       setImpactLoading(false)
     }

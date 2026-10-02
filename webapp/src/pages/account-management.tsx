@@ -14,6 +14,7 @@ import {
   Input,
 } from '@/components/ui'
 import { useUserCardStore } from '@/components/user-card/user-card-store'
+import { errorText } from '@/lib/sdk'
 import type { HumanUser } from '@/lib/sdk/modules/auth'
 import type { AccountAction } from '@/lib/sdk/modules/user'
 import { getClient } from '@/services/agent-client'
@@ -73,7 +74,7 @@ export function AccountManagement() {
     setActions(nextActions.items)
   }, [fetchUsers])
   useEffect(() => {
-    void load().catch((cause) => setError(cause instanceof Error ? cause.message : '加载失败'))
+    void load().catch((cause) => setError(errorText(cause)))
   }, [load])
 
   async function createInvite() {
@@ -367,7 +368,7 @@ function friendlyError(cause: unknown): string {
   if (code === 'CannotDisableSelf') return '不能停用当前登录账号'
   if (code === 'LastSuperAdmin') return '至少需要保留一名启用的超级管理员'
   if (code === 'ActionAlreadyUsed') return '该 Code 已使用，不能撤销'
-  return cause instanceof Error ? cause.message : '操作失败'
+  return errorText(cause)
 }
 
 function statusLabel(status: AccountAction['status']): string {

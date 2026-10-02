@@ -12,6 +12,7 @@ import type {
   RepoResponse,
   RepoType,
 } from '@/lib/schemas/repos-api.js'
+import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client.js'
 import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 
@@ -179,8 +180,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
         })
       }
     } catch (e: unknown) {
-      const message = e instanceof Error ? e.message : '加载失败'
-      if (options?.shouldCommit?.() !== false) set({ error: message, loading: false })
+      if (options?.shouldCommit?.() !== false) set({ error: errorText(e), loading: false })
       if (options?.throwOnError) throw e
     }
   },

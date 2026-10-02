@@ -65,7 +65,7 @@ describe('useSessionSubscription relay-only lifecycle', () => {
       expect(result.current.relayState).toEqual({
         kind: 'unavailable',
         reason: 'store-not-found',
-        diagnostic: 'gone',
+        diagnostic: 'gone（错误码：MessageStoreNotFound）',
       }),
     )
   })

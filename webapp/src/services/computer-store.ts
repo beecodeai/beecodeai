@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { Computer, ComputerResource } from '@/lib/schemas/computers-api'
-import { isSdkError } from '@/lib/sdk'
+import { errorText, isSdkError } from '@/lib/sdk'
 import type { HealthStatus } from '@/pages/computers/resource-format'
 import { deriveHealth } from '@/pages/computers/resource-format'
 import { getClient } from '@/services/agent-client'
@@ -42,10 +42,6 @@ function invalidateComputerHealth(computerId: number): void {
   healthInFlight.delete(computerId)
 }
 
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error ? error.message : fallback
-}
-
 function isComputerOffline(error: unknown): boolean {
   return isSdkError(error) && error.code === 'ComputerOffline'
 }
@@ -76,7 +72,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
         set({
           loading: false,
           loaded: true,
-          error: error instanceof Error ? error.message : '加载电脑失败',
+          error: errorText(error),
         })
       throw error
     }
@@ -246,7 +242,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
         }))
       } catch (resourceError) {
         let reachability: ComputerHealthEntry['reachability'] = 'error'
-        let message = errorMessage(resourceError, '资源不可用')
+        let message = errorText(resourceError)
         if (isComputerOffline(resourceError)) {
           reachability = 'offline'
           message = '电脑离线'

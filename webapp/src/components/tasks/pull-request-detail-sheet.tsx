@@ -15,7 +15,7 @@ import type {
   PullRequestSnapshot,
 } from '@/lib/schemas/pull-request'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
-import { isSdkError } from '@/lib/sdk/errors'
+import { errorText, isSdkError } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { openLink } from '@/utils/open-link'
 import {
@@ -500,7 +500,7 @@ function handleMergeError(
     (caught.data as { phase?: unknown }).phase === 'post_view'
   ) {
     const cliSucceeded = extractCliSucceeded(caught.data)
-    const diagnostic = extractMergeDiagnostic(caught.data) ?? caught.message
+    const diagnostic = extractMergeDiagnostic(caught.data) ?? errorText(caught)
     const cliDiagnostic = extractCliDiagnostic(caught.data)
     if (cliSucceeded) setPendingConfirmation(true)
     setMergeError(
@@ -510,10 +510,8 @@ function handleMergeError(
   }
   setMergeError(
     isSdkError(caught)
-      ? (extractMergeDiagnostic(caught.data) ?? caught.message)
-      : caught instanceof Error
-        ? caught.message
-        : '合并 PR/MR 失败',
+      ? (extractMergeDiagnostic(caught.data) ?? errorText(caught))
+      : errorText(caught),
   )
 }
 

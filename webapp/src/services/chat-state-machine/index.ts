@@ -3,6 +3,7 @@
  */
 
 import type { SDKMessage } from '@/lib/schemas/messages.js'
+import { errorText } from '@/lib/sdk'
 import type { SessionData, StateMachineContext } from '@/services/chat-agent-data.js'
 import { createInitialSessionData, createInitialSMContext } from '@/services/chat-agent-data.js'
 import { handleAssistantMessage } from './handlers/assistant-handler.js'
@@ -42,7 +43,9 @@ function handleSessionTerminated(
   const headline =
     noticeHeadline ||
     (reason === 'dead'
-      ? `运行实例异常终止 · ${err?.code ?? 'UNKNOWN'}: ${err?.message ?? ''}`
+      ? err
+        ? `运行实例异常终止 · ${errorText(err)}`
+        : '运行实例异常终止'
       : data?.closeCause === 'idle_timeout'
         ? '运行实例因空闲已释放，后续消息会自动恢复'
         : '运行实例已结束')
