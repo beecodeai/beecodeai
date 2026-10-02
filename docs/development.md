@@ -6,12 +6,12 @@
 
 ### server（PostgreSQL 17）
 
-- 测试环境凭据来自 credential `beecodeai-local-pg17`（PG17_DATABASE_URL 管理 / PG17_APP_DATABASE_URL 宿主 app / PG17_SHARED_APP_DATABASE_URL 容器 app）。
+- 测试环境凭据来自 credential `BeeCodeAI 本地 PostgreSQL 17`（PG17_DATABASE_URL 管理 / PG17_APP_DATABASE_URL 宿主 app / PG17_SHARED_APP_DATABASE_URL 容器 app）。
 - env 文件变量不带 export，导入须 `set -a; source <env>; set +a`；缺 PG17_DATABASE_URL 时 server 测试整批挂且报错藏在 fixture 里，勿误判为代码回归。
 - 建/删库：`npm run db:provision -- create|drop run <id>`（库名白名单 `^beecodeai_[a-z0-9_]{1,51}$`）。
 - `tests/business/*` 的 `rpc()` 是真实集成（随机端口 listen + fetch + 每用例隔离 PG 库），复核真实链路可直接跑 focused business 测试，不必另起完整 Server。
 - webapp 真实 acceptance：`npm run acceptance:webapp-e2e -- --acceptance-env-file=<绝对路径>`，Key 复用 llm-apikey.env（0600）。
-- 企业部署脚本回归：`node --test deploy/enterprise/deploy.test.mjs`（从仓库根运行，用 fake docker，不碰真实 Docker）。。
+- 企业部署脚本回归：`node --test deploy/enterprise/deploy.test.mjs`（从仓库根运行，用 fake docker，不碰真实 Docker）。
 
 ### daemon
 
@@ -31,16 +31,19 @@
 
 - 断言端口关闭用 node:net 直连断言 ECONNREFUSED——本机 HTTP 代理会把 loopback 连接拒绝转成 502 响应，fetch().rejects 断言在本机失效。
 - 三模块测试套件并发跑会 CPU 争用产生超时类 flake，复核以串行为准；既有坏测试用 main 基线差分判恶化。
+- 全量测试出现单个超时或 hook（如 `afterEach`）失败时，先隔离重跑该用例定性：通过记为并发/资源争用类 flake，不作为 blocking 误报；仍失败再按回归处理。
 
 ## 数据库迁移（server）
 
-- 已应用迁移 `server/drizzle/0000`–`0026*.sql` 与 `_journal.json` 的既有条目**不可修改**。migrator 按 `created_at` 跳过已应用迁移、**不校验文件 hash**：改已应用迁移对线上库是 no-op，只会让全新库与已部署库结构分叉；`0000` canonical 尤不可变。
+- 已应用迁移（`server/drizzle/*.sql` 与 `_journal.json` 的既有条目）**不可修改**。migrator 按 `created_at` 跳过已应用迁移、**不校验文件 hash**：改已应用迁移对线上库是 no-op，只会让全新库与已部署库结构分叉；`0000` canonical 尤不可变。
 - 结构变更只改 `server/src/db/schema.ts`，再在 `server/` 下执行 `npx drizzle-kit generate`，它产出新迁移 SQL 并写入链尾快照 `drizzle/meta/<tag>_snapshot.json`。
 - `drizzle-kit generate` 只读 `meta/` 下文件名排序最后一个快照作为基线（缺中间号不影响）；链尾快照必须与 `schema.ts` 一致，否则会生成伪迁移。
 - **`meta/` 只保留链尾一份快照**：generate 产出新的 `<新tag>_snapshot.json` 后，删除上一版 `<旧tag>_snapshot.json`。保留历史快照会让每次迁移提交多出约 3k 行全量文件；只留链尾时 git 以 rename 识别，diff 只显示相对上一版的变化。`npm run db:check` 会校验 `meta/` 恰好只有链尾一份。
 - 仅"对账/数据迁移"允许手写 SQL，且必须 `npm run db:check` 全绿并经 review 明确认可。
 - `npm run db:check`（属于 `npm run check`）：从 `0000` 顺序迁移到最新，与 `schema.ts` 直接建库的结果做 `pg_catalog` **结构级比对**；同时校验链尾快照唯一且新鲜，并内置阳性对照（注入一处差异必须报错）。有差异即失败并打印 `only-migrations` / `only-schema` 行。
 - 命令（env 变量不带 export）：`set -a; source <PG17 env>; set +a; npm run db:check`。
+- **破坏性迁移（DROP TABLE / DROP COLUMN）的回滚评估要实测 ORM 生成的 SQL**：回退旧 binary 依赖部署前 DB 备份——旧 binary 用 table 对象 select（如 `select({ agent: agents })`）时，drizzle 会展开成显式列清单（含被删列），未恢复备份前该查询直接 `42703 column does not exist`（删表为 `42P01`）。回滚口径写成「恢复 DB 备份 + 回退镜像」绑定，不能只回退镜像；判据用目标 ORM 实际生成的 SQL 实测（drizzle 用 `.toSQL()` 打印），不凭印象。
+- **「清理残留」类验收的 grep 口径**：同时覆盖英文标识符、语义等价的本地语言词（如「记忆池」）与大小写变体，例 `rg -ni 'memoryPool|记忆池' server/src daemon/src webapp/src`（或等价 `grep -rniE`）；豁免范围（不可改的历史迁移、docs 历史文本、必需的负向断言/fixture）写死在提案里，不只在实施时口头说明。
 
 ## 提交
 
