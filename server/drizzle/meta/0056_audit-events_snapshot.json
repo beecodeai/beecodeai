@@ -1,6 +1,6 @@
 {
-  "id": "ba64a505-5f47-4ca1-8978-3e61b51f09c8",
-  "prevId": "4290dd27-d908-4d16-b40e-c428bc77df95",
+  "id": "b48adcfc-e9bb-41df-a1e9-3798a3c07ffe",
+  "prevId": "ba64a505-5f47-4ca1-8978-3e61b51f09c8",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -414,6 +414,327 @@
         "attachments_deleted_content_is_temporary_credential": {
           "name": "attachments_deleted_content_is_temporary_credential",
           "value": "\"attachments\".\"contentDeletedAt\" IS NULL OR \"attachments\".\"isTemporaryCredential\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.auditEvents": {
+      "name": "auditEvents",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "byDefault",
+            "name": "auditEvents_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "createdAt": {
+          "name": "createdAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actorType": {
+          "name": "actorType",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "actorUserId": {
+          "name": "actorUserId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actorAgentId": {
+          "name": "actorAgentId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actorTaskId": {
+          "name": "actorTaskId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actorName": {
+          "name": "actorName",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "targetType": {
+          "name": "targetType",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "targetId": {
+          "name": "targetId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "targetName": {
+          "name": "targetName",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'success'"
+        },
+        "errorCode": {
+          "name": "errorCode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "errorMessage": {
+          "name": "errorMessage",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sourceIp": {
+          "name": "sourceIp",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "before": {
+          "name": "before",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "after": {
+          "name": "after",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requestId": {
+          "name": "requestId",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "idx_auditEvents_createdAt_id": {
+          "name": "idx_auditEvents_createdAt_id",
+          "columns": [
+            {
+              "expression": "createdAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_auditEvents_actorUser_createdAt_id": {
+          "name": "idx_auditEvents_actorUser_createdAt_id",
+          "columns": [
+            {
+              "expression": "actorUserId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "createdAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_auditEvents_actorAgent_createdAt_id": {
+          "name": "idx_auditEvents_actorAgent_createdAt_id",
+          "columns": [
+            {
+              "expression": "actorAgentId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "createdAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_auditEvents_target_createdAt_id": {
+          "name": "idx_auditEvents_target_createdAt_id",
+          "columns": [
+            {
+              "expression": "targetType",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "targetId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "createdAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_auditEvents_action_createdAt_id": {
+          "name": "idx_auditEvents_action_createdAt_id",
+          "columns": [
+            {
+              "expression": "action",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "createdAt",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_auditEvents_requestId": {
+          "name": "idx_auditEvents_requestId",
+          "columns": [
+            {
+              "expression": "requestId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_auditEvents_providerMaterialize_dedupe": {
+          "name": "idx_auditEvents_providerMaterialize_dedupe",
+          "columns": [
+            {
+              "expression": "actorAgentId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "targetType",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "targetId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"auditEvents\".\"action\" = 'daemon/provider/materialize' AND \"auditEvents\".\"outcome\" = 'success'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "auditEvents_actor": {
+          "name": "auditEvents_actor",
+          "value": "(\"auditEvents\".\"actorType\" = 'human' AND \"auditEvents\".\"actorUserId\" IS NOT NULL AND \"auditEvents\".\"actorAgentId\" IS NULL) OR (\"auditEvents\".\"actorType\" = 'agent' AND \"auditEvents\".\"actorAgentId\" IS NOT NULL AND \"auditEvents\".\"actorUserId\" IS NOT NULL) OR (\"auditEvents\".\"actorType\" = 'anonymous' AND \"auditEvents\".\"actorUserId\" IS NULL AND \"auditEvents\".\"actorAgentId\" IS NULL)"
+        },
+        "auditEvents_outcome": {
+          "name": "auditEvents_outcome",
+          "value": "\"auditEvents\".\"outcome\" IN ('success', 'failure')"
         }
       },
       "isRLSEnabled": false

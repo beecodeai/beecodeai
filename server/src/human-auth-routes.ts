@@ -63,7 +63,10 @@ const bootstrap: RpcHandler = async (ctx, raw) => {
 
 const login: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ email: EmailSchema, password: z.string() }), raw)
-  return ctx.deps.humanAuth.login(p.email, p.password)
+  return ctx.deps.humanAuth.login(p.email, p.password, {
+    requestId: ctx.requestId,
+    ...(ctx.sourceIp === undefined ? {} : { sourceIp: ctx.sourceIp }),
+  })
 }
 
 const me: RpcHandler = async (ctx, raw) => {
@@ -73,7 +76,10 @@ const me: RpcHandler = async (ctx, raw) => {
 
 const logout: RpcHandler = async (ctx, raw) => {
   parse(EmptySchema, raw)
-  return ctx.deps.humanAuth.logout(ctx.rawHumanToken)
+  return ctx.deps.humanAuth.logout(ctx.rawHumanToken, {
+    requestId: ctx.requestId,
+    ...(ctx.sourceIp === undefined ? {} : { sourceIp: ctx.sourceIp }),
+  })
 }
 
 const changePassword: RpcHandler = async (ctx, raw) => {

@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { AccessChanges } from './access-changes.js'
+import { AuditRetention } from './audit-retention.js'
 import { AuthRateLimiter } from './auth-rate-limit.js'
 import { CommittedChangePublisher } from './committed-changes.js'
 import { ComputerReachabilityService } from './computer-reachability.js'
@@ -69,6 +70,7 @@ export interface ServerDependencies {
   readonly accessChanges: AccessChanges
   readonly secretBox: SecretBox
   readonly authRateLimiter: AuthRateLimiter
+  readonly auditRetention: AuditRetention
 }
 export function createServerDependencies(
   db: ServerDatabase,
@@ -181,5 +183,6 @@ export function createServerDependencies(
     accessChanges,
     secretBox,
     authRateLimiter: options.authRateLimiter ?? new AuthRateLimiter(),
+    auditRetention: new AuditRetention(db.orm),
   }
 }

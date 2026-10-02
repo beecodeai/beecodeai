@@ -181,6 +181,7 @@ export class BeeCodeAIServer {
       this.dependencies = null
       await dependencies.computerReachability.stop()
       await dependencies.search.stop()
+      await dependencies.auditRetention.stop()
       await this.database?.close()
       this.database = null
       throw error
@@ -190,6 +191,7 @@ export class BeeCodeAIServer {
     await dependencies.coordinator.startup()
     await dependencies.search.start()
     dependencies.scheduler.start()
+    dependencies.auditRetention.start()
     console.log(`BeeCodeAI Server listening on http://${host}:${address.port}`)
     return { host, port: address.port }
   }
@@ -208,6 +210,7 @@ export class BeeCodeAIServer {
     await this.dependencies?.scheduler.stop()
     await this.dependencies?.computerReachability.stop()
     await this.dependencies?.search.stop()
+    await this.dependencies?.auditRetention.stop()
     await this.closeWebSocket?.()
     this.closeWebSocket = null
     if (server)
