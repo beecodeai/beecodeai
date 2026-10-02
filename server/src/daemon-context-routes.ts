@@ -243,7 +243,12 @@ const credential: RpcHandler = async (ctx, raw) => {
     .from(credentials)
     .where(and(eq(credentials.id, p.credentialId), isNull(credentials.deletedAt)))
   if (!credential) throw new RpcError('ObjectNotFound', '该凭证已被删除')
-  if (credential.repoId === null) {
+  const isTaskCredential = credential.taskId !== null && credential.taskId !== undefined
+  if (isTaskCredential) {
+    // task 分支必须在个人分支之前：task 凭证 owner/repo 皆空，否则会误入个人分支。
+    if (Number(credential.taskId) !== Number(authority.task.id))
+      throw new RpcError('PermissionDenied', '该凭证属于其他任务，不能在本任务使用')
+  } else if (credential.repoId === null) {
     const ownerUserId = credential.ownerUserId === null ? null : Number(credential.ownerUserId)
     const [ownerUser] =
       ownerUserId === null
@@ -303,6 +308,9 @@ const credential: RpcHandler = async (ctx, raw) => {
     ...file,
     content: box.open(SECRET_AAD.credentialFilesContent, file.content),
   }))
+  // 防御：正常关闭后是软删（上面查不到）；此处兜底「行未删但内容已清」的异常数据。
+  if (isTaskCredential && envText.length === 0 && files.every((file) => file.content.length === 0))
+    throw new RpcError('InvalidParams', '该凭证内容已清除，无法物化')
   const payload = {
     credentialId: credential.id,
     name: credential.name,

@@ -6,6 +6,7 @@
  * - 内容默认折叠，眼睛按钮显示/隐藏
  * - 未保存文件直接移除；已保存文件标记为"保存后删除"，可撤销
  * - 上传同名文件替换现有项
+ * - readOnly：隐藏新建/上传/删除/编码切换，保留展示与眼睛切换（任务凭证只读复用）
  *
  * 安全边界：只编辑本地 state，不直接请求内容；内容随页面统一保存提交。
  */
@@ -26,11 +27,15 @@ import {
 export interface CredentialFileEditorItem {
   /** 本地唯一 key（编辑用；不提交给后端） */
   key: string
-  /** 已有文件的数据库 id（仅展示/定位，不参与写接口） */
+  /** 已有文件的数据库 id：参与增量写接口（有 id 改、无 id 按规范化名 upsert） */
   id?: number
   name: string
+  /** 初始名字，用于判断是否改名 */
+  originalName: string
   contentEncoding: 'utf8' | 'base64'
   content: string
+  /** 初始内容，用于判断内容是否改动 */
+  originalContent: string
   /** 内容是否已从 reveal 取回；未取回时只展示元数据。 */
   contentLoaded: boolean
   revealed: boolean
@@ -41,6 +46,8 @@ export interface CredentialFileEditorItem {
 interface CredentialFilesEditorProps {
   files: CredentialFileEditorItem[]
   onChange: (files: CredentialFileEditorItem[]) => void
+  /** 只读模式：隐藏新建/上传/删除/编码切换，保留展示与眼睛切换。 */
+  readOnly?: boolean
 }
 
 /** 新建一个空文本文件编辑项 */
@@ -48,8 +55,10 @@ export function createNewFileEditor(): CredentialFileEditorItem {
   return {
     key: uuidv4(),
     name: '',
+    originalName: '',
     contentEncoding: 'utf8',
     content: '',
+    originalContent: '',
     contentLoaded: true,
     revealed: true,
     deleted: false,
@@ -70,11 +79,14 @@ export async function fileToEditor(file: File): Promise<CredentialFileEditorItem
     throw new Error('文件读取失败')
   }
   const text = tryDecodeUtf8(bytes)
+  const content = text ?? bytesToBase64(bytes)
   return {
     key: uuidv4(),
     name: file.name,
+    originalName: file.name,
     contentEncoding: text !== null ? 'utf8' : 'base64',
-    content: text ?? bytesToBase64(bytes),
+    content,
+    originalContent: content,
     contentLoaded: true,
     revealed: true,
     deleted: false,
@@ -82,7 +94,11 @@ export async function fileToEditor(file: File): Promise<CredentialFileEditorItem
   }
 }
 
-export function CredentialFilesEditor({ files, onChange }: CredentialFilesEditorProps) {
+export function CredentialFilesEditor({
+  files,
+  onChange,
+  readOnly = false,
+}: CredentialFilesEditorProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const updateFile = (key: string, patch: Partial<CredentialFileEditorItem>) => {
@@ -172,27 +188,29 @@ export function CredentialFilesEditor({ files, onChange }: CredentialFilesEditor
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex gap-2">
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => onChange([...files, createNewFileEditor()])}
-        >
-          <FilePlus2 size={14} className="mr-1.5" />
-          新建文本文件
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <Upload size={14} className="mr-1.5" />
-          选择文件
-        </Button>
-        <input type="file" multiple hidden ref={fileInputRef} onChange={handleUpload} />
-      </div>
+      {!readOnly && (
+        <div className="flex gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => onChange([...files, createNewFileEditor()])}
+          >
+            <FilePlus2 size={14} className="mr-1.5" />
+            新建文本文件
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => fileInputRef.current?.click()}
+          >
+            <Upload size={14} className="mr-1.5" />
+            选择文件
+          </Button>
+          <input type="file" multiple hidden ref={fileInputRef} onChange={handleUpload} />
+        </div>
+      )}
 
       {visible.map((f) => (
         <div key={f.key} className="rounded-lg border border-border p-2 flex flex-col gap-2">
@@ -204,16 +222,19 @@ export function CredentialFilesEditor({ files, onChange }: CredentialFilesEditor
               placeholder="文件名（如 sa.json）"
               className="h-8 font-mono text-sm flex-1"
               autoComplete="off"
+              disabled={readOnly}
             />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => toggleEncoding(f.key)}
-              title="切换内容编码"
-            >
-              {f.contentEncoding === 'utf8' ? '文本' : 'Base64'}
-            </Button>
+            {!readOnly && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => toggleEncoding(f.key)}
+                title="切换内容编码"
+              >
+                {f.contentEncoding === 'utf8' ? '文本' : 'Base64'}
+              </Button>
+            )}
             <Button
               type="button"
               variant="ghost"
@@ -223,21 +244,24 @@ export function CredentialFilesEditor({ files, onChange }: CredentialFilesEditor
             >
               {f.revealed ? <EyeOff size={14} /> : <Eye size={14} />}
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => removeFile(f)}
-              title="删除"
-            >
-              <Trash2 size={14} />
-            </Button>
+            {!readOnly && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => removeFile(f)}
+                title="删除"
+              >
+                <Trash2 size={14} />
+              </Button>
+            )}
           </div>
           {f.revealed && (
             <Textarea
               value={f.content}
               onChange={(e) => updateFile(f.key, { content: e.target.value })}
               className="h-40 font-mono text-xs resize-none"
+              readOnly={readOnly}
               placeholder={
                 f.contentEncoding === 'utf8'
                   ? '直接输入文本内容（按 UTF-8 保存）'
@@ -248,25 +272,26 @@ export function CredentialFilesEditor({ files, onChange }: CredentialFilesEditor
         </div>
       ))}
 
-      {deleted.map((f) => (
-        <div
-          key={f.key}
-          className="rounded-lg border border-dashed border-border p-2 flex items-center gap-2 text-muted-foreground"
-        >
-          <span className="flex-1 truncate text-sm line-through">
-            {f.name || '未命名文件'}（保存后删除）
-          </span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => updateFile(f.key, { deleted: false })}
+      {!readOnly &&
+        deleted.map((f) => (
+          <div
+            key={f.key}
+            className="rounded-lg border border-dashed border-border p-2 flex items-center gap-2 text-muted-foreground"
           >
-            <RotateCcw size={14} className="mr-1.5" />
-            撤销
-          </Button>
-        </div>
-      ))}
+            <span className="flex-1 truncate text-sm line-through">
+              {f.name || '未命名文件'}（保存后删除）
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => updateFile(f.key, { deleted: false })}
+            >
+              <RotateCcw size={14} className="mr-1.5" />
+              撤销
+            </Button>
+          </div>
+        ))}
     </div>
   )
 }

@@ -69,23 +69,24 @@ export function formatCredentialContext(input: {
 }): string {
   const { credential } = input
   const credentialRoot = join(input.root, String(input.sessionId), String(credential.credentialId))
+  const envPath = join(credentialRoot, 'credential.env')
   const fileNodes = credential.files
     .map(
       (file) =>
-        `<file name="${escapeXml(file.name)}" path="${escapeXml(join(credentialRoot, file.name))}"/>`,
+        `<file name="${escapeXml(file.name)}" path="${escapeXml(join(credentialRoot, 'files', file.name))}"/>`,
     )
     .join('\n')
   const hints = [
     '禁止将密钥写入代码、日志，或提交到代码库。',
     credential.files.length > 0
       ? '文件类凭证请让消费程序直接读取上述文件路径，不要 source 或注入环境变量。'
-      : `如果要让框架自动加载，执行:\n  cp ${join(credentialRoot, 'env')} .env.local （先确认 .env.local 在 .gitignore 中）`,
+      : `如果要让框架自动加载，执行:\n  cp ${envPath} .env.local （先确认 .env.local 在 .gitignore 中）`,
   ]
 
   return [
     `<credential id="${credential.credentialId}" name="${escapeXml(credential.name)}">`,
     `<instructions>${cdata(credential.instructions)}</instructions>`,
-    `<env-file>${escapeXml(join(credentialRoot, 'env'))}</env-file>`,
+    `<env-file>${escapeXml(envPath)}</env-file>`,
     `<env-vars>${escapeXml(credential.envKeys.join(', ') || '(空)')}</env-vars>`,
     credential.files.length > 0 ? `<files>\n${fileNodes}\n</files>` : '',
     cdata(hints.join('\n')),

@@ -12,8 +12,6 @@ export interface Attachment {
   filename: string
   mediaType: string
   sizeBytes: number
-  isTemporaryCredential?: true
-  contentDeletedAt?: number | null
 }
 
 const CANONICAL_REF =
@@ -42,12 +40,10 @@ export class AttachmentModule {
     file: File
     onProgress?: (loaded: number, total: number) => void
     signal?: AbortSignal
-    isTemporaryCredential?: boolean
   }): Promise<Attachment> {
     if (params.file.size > ATTACHMENT_MAX_BYTES) throw new Error(attachmentTooLargeMessage())
     const form = new FormData()
     if (params.taskId) form.append('taskId', String(params.taskId))
-    if (params.isTemporaryCredential) form.append('isTemporaryCredential', 'true')
     form.append('file', params.file)
     const result = params.onProgress
       ? await this.#http.postFormWithProgress<Attachment>(
@@ -64,11 +60,6 @@ export class AttachmentModule {
     return validateAttachment(
       await this.#http.post<Attachment>('attachment/get', { id: attachmentId }),
     )
-  }
-
-  /** 只清除临时凭证附件的内容（保留元数据），用于「上传后未提交」的清理。 */
-  async deleteTemporaryContent(attachmentId: string): Promise<void> {
-    await this.#http.post('attachment/deleteTemporaryContent', { id: attachmentId })
   }
 
   downloadUrl(attachmentRef: string): string {

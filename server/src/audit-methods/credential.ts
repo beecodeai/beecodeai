@@ -33,6 +33,7 @@ async function materializeFailureActor(
 
 const audited: readonly AuditMethod[] = [
   { method: 'credential/create', targetType: 'credential', failureAudited: true },
+  { method: 'credential/createTemporary', targetType: 'credential', failureAudited: true },
   { method: 'credential/update', targetType: 'credential', failureAudited: true },
   { method: 'credential/save', targetType: 'credential', failureAudited: true },
   { method: 'credential/delete', targetType: 'credential', failureAudited: true },

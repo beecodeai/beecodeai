@@ -444,7 +444,7 @@ describe('Credential 两态与库级共享（v50）', () => {
     )
     expect(error?.code).toBe('InvalidParams')
     expect((await rpc('credential/reveal', { id: created.id })).files).toEqual([
-      { name: 'keep.txt', content: 'hello', contentEncoding: 'utf8' },
+      { id: expect.any(Number), name: 'keep.txt', content: 'hello', contentEncoding: 'utf8' },
     ])
   })
 
@@ -458,7 +458,7 @@ describe('Credential 两态与库级共享（v50）', () => {
       files: [{ name: 'a.txt', content: '', contentEncoding: 'utf8' }],
     })
     expect((await rpc('credential/reveal', { id: created.id })).files).toEqual([
-      { name: 'a.txt', content: '', contentEncoding: 'utf8' },
+      { id: expect.any(Number), name: 'a.txt', content: '', contentEncoding: 'utf8' },
     ])
   })
 })

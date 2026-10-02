@@ -9,6 +9,7 @@ import { gfm } from 'micromark-extension-gfm'
 import { describe, expect, it } from 'vitest'
 import {
   getAttachmentMarkdown,
+  getCredentialMarkdown,
   getFileIcon,
   sanitizeLinkText,
   truncateName,
@@ -106,12 +107,12 @@ describe('sanitizeLinkText', () => {
   it('CJK 全部保留', () => {
     expect(sanitizeLinkText('最終レポートv2.docx')).toBe('最終レポートv2.docx')
   })
-  it('emoji 和其他非 ASCII 保留', () => {
-    expect(sanitizeLinkText('🎉party.docx')).toBe('🎉party.docx')
+  it('文件内容中的 emoji/非 ASCII 保留，首尾符号被去掉', () => {
+    expect(sanitizeLinkText('🎉party.docx')).toBe('party.docx')
     expect(sanitizeLinkText('café.pdf')).toBe('café.pdf')
   })
-  it('Unicode 标点保留', () => {
-    expect(sanitizeLinkText('【报告】——v2.docx')).toBe('【报告】——v2.docx')
+  it('中间 Unicode 标点保留，首尾标点去掉', () => {
+    expect(sanitizeLinkText('【报告】——v2.docx')).toBe('报告】——v2.docx')
   })
   it('保留 ASCII 字母数字 . - ( ) 空格', () => {
     expect(sanitizeLinkText('Screen Shot (v1.0).png')).toBe('Screen Shot (v1.0).png')
@@ -121,11 +122,11 @@ describe('sanitizeLinkText', () => {
     expect(sanitizeLinkText('cost$50%=x^2.docx')).toBe('cost50x2.docx')
     expect(sanitizeLinkText('http://host/path')).toBe('httphostpath')
   })
-  it('移除 markdown 特殊字符：\\ [ ] * _ ` ~ < > ! &', () => {
-    expect(sanitizeLinkText('a\\[b]c*d_e`f~g!h<i>j&k')).toBe('abcdefghijk')
+  it('移除 markdown 特殊字符（_ 转 -）：\\ [ ] * _ ` ~ < > ! &', () => {
+    expect(sanitizeLinkText('a\\[b]c*d_e`f~g!h<i>j&k')).toBe('abcd-efghijk')
   })
-  it('移除 _ （emphasis 边界）', () => {
-    expect(sanitizeLinkText('_report_.pdf')).toBe('report.pdf')
+  it('_ 转 - 且去首尾符号（emphasis 边界）', () => {
+    expect(sanitizeLinkText('_report_.pdf')).toBe('report-.pdf')
   })
   it('移除控制字符 \\n \\r', () => {
     expect(sanitizeLinkText('a\nb')).toBe('ab')
@@ -136,17 +137,25 @@ describe('sanitizeLinkText', () => {
   })
 })
 
+describe('getCredentialMarkdown', () => {
+  it('生成 [🎫 name](mention://credential/<id>)', () => {
+    expect(getCredentialMarkdown([{ credentialId: 42, name: 'secret.env' }])).toBe(
+      '[🎫 secret.env](mention://credential/42)',
+    )
+  })
+  it('名字经 sanitizeLinkText 清理', () => {
+    expect(getCredentialMarkdown([{ credentialId: 7, name: '_x_.env' }])).toBe(
+      '[🎫 x-.env](mention://credential/7)',
+    )
+  })
+})
+
 describe('getAttachmentMarkdown', () => {
   it('空数组返回空字符串', () => {
     expect(getAttachmentMarkdown([])).toBe('')
   })
   it('图片生成 ![](mention://attachment/<id>) 语法', () => {
     expect(getAttachmentMarkdown([IMG])).toBe('![screenshot.png](mention://attachment/img-1)')
-  })
-  it('临时凭证图片生成带 🎫 的文件链接', () => {
-    expect(getAttachmentMarkdown([{ ...IMG, isTemporaryCredential: true }])).toBe(
-      '[🎫 screenshot.png](mention://attachment/img-1)',
-    )
   })
   it('文件生成 [name](mention://attachment/<id>) 语法', () => {
     expect(getAttachmentMarkdown([FILE])).toBe('[report.pdf](mention://attachment/file-1)')

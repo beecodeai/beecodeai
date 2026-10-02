@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNull, or } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm'
 import { z } from 'zod'
 import {
   type AuditFields,
@@ -19,8 +19,9 @@ import {
   sql,
   stamp,
 } from './business-shared.js'
+import { normalizeDisplayName, normalizeFileName } from './credential-file-name.js'
 import type { ServerOrm } from './db/database.js'
-import { credentialFiles, credentialRepos, credentials, repos, users } from './db/schema.js'
+import { credentialFiles, credentialRepos, credentials, repos, tasks, users } from './db/schema.js'
 import { mapPostgresError } from './postgres-errors.js'
 import type { RepoReadActor } from './repo-visibility.js'
 import {
@@ -33,11 +34,12 @@ import { assertHumanOrPrivileged } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { SecretBox } from './secret-box.js'
 import { SECRET_AAD } from './secret-fields.js'
+import { mergeCredentialIds } from './task-credentials.js'
 
 const MAX_FILES = 32
 const MAX_FILE_BYTES = 100 * 1024
 const MAX_ENV_TEXT_BYTES = 100 * 1024
-const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
+const TEMPORARY_CREDENTIAL_INSTRUCTIONS = '临时凭证仅在本任务内使用，任务关闭后自动删除。'
 const AUDIT_TEXT_MAX = 1000
 
 /** 审计里非敏感文本的存储上限（只截断存储，不截断比较）。 */
@@ -65,6 +67,34 @@ const credentialFilesSchema = z
   )
   .optional()
 
+/**
+ * 编辑时的文件增量（§4.11）：有 id 改该文件；无 id 按规范化名 upsert（已有同名 → 更新那一行）。
+ * removeFiles 按 id 删除。
+ */
+const upsertFileSchema = z
+  .object({
+    id: IdSchema.optional(),
+    name: z.string().min(1).optional(),
+    content: z.string().optional(),
+    contentEncoding: z.enum(['utf8', 'base64']).optional(),
+  })
+  .superRefine((item, ctx) => {
+    if (item.id === undefined) {
+      if (
+        item.name === undefined ||
+        item.content === undefined ||
+        item.contentEncoding === undefined
+      )
+        ctx.addIssue({ code: 'custom', message: '新增文件需要 name/content/contentEncoding' })
+    } else if (item.name === undefined && item.content === undefined) {
+      ctx.addIssue({ code: 'custom', message: '更新文件至少需要 name 或 content' })
+    }
+    if (item.content !== undefined && item.contentEncoding === undefined)
+      ctx.addIssue({ code: 'custom', message: 'content 必须同时提供 contentEncoding' })
+  })
+const upsertFilesSchema = z.array(upsertFileSchema).optional()
+const removeFilesSchema = z.array(z.object({ id: IdSchema })).optional()
+
 /** 创建：新凭证，envText 为普通字符串（空串即空值，无歧义）。 */
 const credentialSchema = {
   name: NameSchema.optional(),
@@ -84,6 +114,8 @@ const credentialWriteSchema = {
   instructions: z.string().optional(),
   envText: z.string().nullable().optional(),
   files: credentialFilesSchema,
+  upsertFiles: upsertFilesSchema,
+  removeFiles: removeFilesSchema,
 }
 
 function validateEnvText(envText: string | null | undefined) {
@@ -111,6 +143,19 @@ function logIgnoredEmptyEnvText(credentialId: number, envText: string | null | u
   )
 }
 
+/** 内容校验（base64 严格校验 + 100 KiB 上限）；返回解码后字节数。createTemporary 与 fileWrites 共用。 */
+function validateFileContent(content: string, contentEncoding: 'utf8' | 'base64'): number {
+  let sizeBytes: number
+  if (contentEncoding === 'base64') {
+    const decoded = Buffer.from(content, 'base64')
+    if (decoded.toString('base64') !== content)
+      throw new RpcError('InvalidParams', '凭证文件不是有效的 base64')
+    sizeBytes = decoded.length
+  } else sizeBytes = Buffer.byteLength(content, 'utf8')
+  if (sizeBytes > MAX_FILE_BYTES) throw new RpcError('InvalidParams', '凭证文件超过 100 KiB')
+  return sizeBytes
+}
+
 function fileWrites(
   files: Array<{ name: string; content: string; contentEncoding: 'utf8' | 'base64' }> | undefined,
 ): FileWrite[] | undefined {
@@ -118,18 +163,10 @@ function fileWrites(
   if (files.length > MAX_FILES) throw new RpcError('InvalidParams', '凭证文件过多')
   const names = new Set<string>()
   return files.map((file) => {
-    if (!FILE_NAME.test(file.name)) throw new RpcError('InvalidParams', '凭证文件名无效')
-    if (names.has(file.name)) throw new RpcError('InvalidParams', '凭证文件名重复')
-    names.add(file.name)
-    let sizeBytes: number
-    if (file.contentEncoding === 'base64') {
-      const decoded = Buffer.from(file.content, 'base64')
-      if (decoded.toString('base64') !== file.content)
-        throw new RpcError('InvalidParams', '凭证文件不是有效的 base64')
-      sizeBytes = decoded.length
-    } else sizeBytes = Buffer.byteLength(file.content, 'utf8')
-    if (sizeBytes > MAX_FILE_BYTES) throw new RpcError('InvalidParams', '凭证文件超过 100 KiB')
-    return { ...file, sizeBytes }
+    const name = normalizeFileName(file.name)
+    if (names.has(name)) throw new RpcError('InvalidParams', '凭证文件名重复')
+    names.add(name)
+    return { ...file, name, sizeBytes: validateFileContent(file.content, file.contentEncoding) }
   })
 }
 
@@ -182,6 +219,142 @@ async function replaceFiles(
   return changed
 }
 
+type UpsertFileInput = {
+  id?: number | undefined
+  name?: string | undefined
+  content?: string | undefined
+  contentEncoding?: 'utf8' | 'base64' | undefined
+}
+type CredentialWrite = {
+  files?: Array<{ name: string; content: string; contentEncoding: 'utf8' | 'base64' }> | undefined
+  upsertFiles?: UpsertFileInput[] | undefined
+  removeFiles?: Array<{ id: number }> | undefined
+}
+
+/**
+ * 持久凭证文件增量（§4.11）：先按 id 删，再 upsert。有 id 改该行（保留 id，改名一等公民）；
+ * 无 id 按规范化名 upsert（已有同名 → 更新那一行）。同一请求重复操作/重名 → InvalidParams，不静默后者胜。
+ */
+async function applyFileChanges(
+  db: Transaction,
+  credentialId: number,
+  upsertFiles: UpsertFileInput[],
+  removeFiles: Array<{ id: number }>,
+  time: number,
+  box: SecretBox,
+): Promise<boolean> {
+  let changed = false
+  const existing = await db
+    .select({
+      id: credentialFiles.id,
+      name: credentialFiles.name,
+      content: credentialFiles.content,
+      contentEncoding: credentialFiles.contentEncoding,
+    })
+    .from(credentialFiles)
+    .where(eq(credentialFiles.credentialId, credentialId))
+  const byId = new Map(existing.map((file) => [Number(file.id), file]))
+  const byName = new Map(existing.map((file) => [normalizeFileName(String(file.name)), file]))
+  const touchedIds = new Set<number>()
+  const batchNames = new Set<string>()
+  for (const { id } of removeFiles) {
+    const cur = byId.get(Number(id))
+    if (!cur) throw new RpcError('InvalidParams', `文件 id 不存在：${id}`)
+    if (touchedIds.has(Number(id))) throw new RpcError('InvalidParams', `同一文件重复操作：${id}`)
+    touchedIds.add(Number(id))
+    await db.delete(credentialFiles).where(eq(credentialFiles.id, Number(id)))
+    byId.delete(Number(id))
+    byName.delete(normalizeFileName(String(cur.name)))
+    changed = true
+  }
+  for (const item of upsertFiles) {
+    const target =
+      item.id !== undefined ? byId.get(Number(item.id)) : byName.get(normalizeFileName(item.name!))
+    if (item.id !== undefined && !target)
+      throw new RpcError('InvalidParams', `文件 id 不存在：${item.id}`)
+    if (item.id === undefined) {
+      const name = normalizeFileName(item.name!)
+      if (batchNames.has(name))
+        throw new RpcError('InvalidParams', `同一请求重复文件名：${item.name}`)
+      batchNames.add(name)
+    }
+    if (target) {
+      const id = Number(target.id)
+      if (touchedIds.has(id))
+        throw new RpcError('InvalidParams', `同一文件重复操作：${item.name ?? id}`)
+      touchedIds.add(id)
+      const oldName = normalizeFileName(String(target.name))
+      const nextName = item.name !== undefined ? normalizeFileName(item.name) : oldName
+      const collide = byName.get(nextName)
+      if (collide && Number(collide.id) !== id)
+        throw new RpcError('InvalidParams', `文件名已存在：${nextName}`)
+      if (nextName !== oldName) changed = true
+      const patch: Record<string, unknown> = { name: nextName, updatedAt: time }
+      if (item.content !== undefined) {
+        const sizeBytes = validateFileContent(item.content, item.contentEncoding!)
+        if (
+          box.contentChanged(
+            SECRET_AAD.credentialFilesContent,
+            String(target.content),
+            item.content,
+          ) ||
+          String(target.contentEncoding) !== item.contentEncoding
+        )
+          changed = true
+        patch.content = box.seal(SECRET_AAD.credentialFilesContent, item.content)
+        patch.contentEncoding = item.contentEncoding!
+        patch.sizeBytes = sizeBytes
+      }
+      await db.update(credentialFiles).set(patch).where(eq(credentialFiles.id, id))
+      byName.delete(oldName)
+      byName.set(nextName, { ...target, name: nextName })
+    } else {
+      const name = normalizeFileName(item.name!)
+      const sizeBytes = validateFileContent(item.content!, item.contentEncoding!)
+      const [row] = await db
+        .insert(credentialFiles)
+        .values({
+          credentialId,
+          name,
+          content: box.seal(SECRET_AAD.credentialFilesContent, item.content!),
+          contentEncoding: item.contentEncoding!,
+          sizeBytes,
+          createdAt: time,
+          updatedAt: time,
+        })
+        .returning({ id: credentialFiles.id })
+      if (!row) throw new Error('Credential file insert returned no row')
+      byName.set(name, {
+        id: row.id,
+        name,
+        content: '',
+        contentEncoding: item.contentEncoding!,
+      })
+      changed = true
+    }
+  }
+  if (byName.size > MAX_FILES) throw new RpcError('InvalidParams', '凭证文件过多')
+  return changed
+}
+
+/** files（整表）与 upsertFiles/removeFiles（增量）互斥；编辑 handler 共用。 */
+async function applyWriteFileOps(
+  db: Transaction,
+  credentialId: number,
+  p: CredentialWrite,
+  files: FileWrite[] | undefined,
+  time: number,
+  box: SecretBox,
+): Promise<boolean> {
+  const hasIncremental = p.upsertFiles !== undefined || p.removeFiles !== undefined
+  if (files !== undefined && hasIncremental)
+    throw new RpcError('InvalidParams', 'files 与 upsertFiles/removeFiles 互斥')
+  if (files !== undefined) return replaceFiles(db, credentialId, files, time, box)
+  if (hasIncremental)
+    return applyFileChanges(db, credentialId, p.upsertFiles ?? [], p.removeFiles ?? [], time, box)
+  return false
+}
+
 async function requireActor(ctx: HandlerCtx): Promise<RepoReadActor> {
   const actor = await resolveRepoReadActor(ctx)
   if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
@@ -201,8 +374,15 @@ async function activeCredential(orm: ServerOrm, id: number): Promise<CredentialR
   return credential
 }
 
-function scopeOf(credential: CredentialRow): 'personal' | 'repo' {
+function scopeOf(credential: CredentialRow): 'personal' | 'repo' | 'task' {
+  if (credential.taskId !== null && credential.taskId !== undefined) return 'task'
   return credential.repoId === null ? 'personal' : 'repo'
+}
+
+/** task 凭证只读：save/update 在任何权限/超管判定之前显式拒绝（含超管）。 */
+function assertNotTaskScoped(credential: CredentialRow): void {
+  if (scopeOf(credential) === 'task')
+    throw new RpcError('InvalidParams', '任务凭证只读，不支持修改')
 }
 
 async function canManageCredential(
@@ -210,6 +390,7 @@ async function canManageCredential(
   actor: RepoReadActor,
   credential: CredentialRow,
 ): Promise<boolean> {
+  if (scopeOf(credential) === 'task') return false
   if (actor.isSuperAdmin) return true
   if (credential.repoId === null) return Number(credential.ownerUserId) === actor.userId
   return canUseRepo(orm, actor, Number(credential.repoId))
@@ -255,6 +436,7 @@ async function frozenState(orm: ServerOrm, credential: CredentialRow): Promise<b
 type OwnerMaps = {
   usersById: Map<number, { name: string; status: string }>
   reposById: Map<number, { name: string; deletedAt: number | null }>
+  tasksById: Map<number, string>
   managing: Set<number>
 }
 
@@ -267,7 +449,15 @@ async function ownerMaps(
     ...new Set(rows.map((row) => row.ownerUserId).filter((v): v is number => v !== null)),
   ]
   const repoIds = [...new Set(rows.map((row) => row.repoId).filter((v): v is number => v !== null))]
-  const [userRows, repoRows, managing] = await Promise.all([
+  const taskIds = [
+    ...new Set(
+      rows
+        .map((row) => row.taskId)
+        .filter((v): v is number => v !== null && v !== undefined)
+        .map((v) => Number(v)),
+    ),
+  ]
+  const [userRows, repoRows, taskRows, managing] = await Promise.all([
     userIds.length
       ? orm
           .select({ id: users.id, displayName: users.displayName, status: users.status })
@@ -279,6 +469,12 @@ async function ownerMaps(
           .select({ id: repos.id, name: repos.name, deletedAt: repos.deletedAt })
           .from(repos)
           .where(inArray(repos.id, repoIds))
+      : Promise.resolve([]),
+    taskIds.length
+      ? orm
+          .select({ id: tasks.id, title: tasks.title })
+          .from(tasks)
+          .where(inArray(tasks.id, taskIds))
       : Promise.resolve([]),
     actor.isSuperAdmin ? Promise.resolve(new Set<number>()) : manageableRepoIds(orm, actor),
   ])
@@ -292,6 +488,7 @@ async function ownerMaps(
         { name: row.name, deletedAt: row.deletedAt === null ? null : Number(row.deletedAt) },
       ]),
     ),
+    tasksById: new Map(taskRows.map((row) => [Number(row.id), String(row.title)])),
     managing,
   }
 }
@@ -306,19 +503,26 @@ function credentialSummary(
 ) {
   const ownerUserId = row.ownerUserId === null ? null : Number(row.ownerUserId)
   const ownerRepoId = row.repoId === null ? null : Number(row.repoId)
+  const ownerTaskId = row.taskId === null || row.taskId === undefined ? null : Number(row.taskId)
   const ownerUser = ownerUserId === null ? undefined : maps.usersById.get(ownerUserId)
   const ownerRepo = ownerRepoId === null ? undefined : maps.reposById.get(ownerRepoId)
+  // task 凭证不进 frozenState：owner/repo 皆空会被误判为「已冻结」，只读展示/物化不依赖它。
   const frozen =
-    ownerRepoId === null
-      ? ownerUser === undefined || ownerUser.status !== 'active'
-      : ownerRepo === undefined || ownerRepo.deletedAt !== null
-  const canManage = actor.isSuperAdmin
-    ? true
-    : frozen
+    ownerTaskId !== null
       ? false
       : ownerRepoId === null
-        ? ownerUserId === actor.userId
-        : maps.managing.has(ownerRepoId)
+        ? ownerUser === undefined || ownerUser.status !== 'active'
+        : ownerRepo === undefined || ownerRepo.deletedAt !== null
+  const canManage =
+    ownerTaskId !== null
+      ? false
+      : actor.isSuperAdmin
+        ? true
+        : frozen
+          ? false
+          : ownerRepoId === null
+            ? ownerUserId === actor.userId
+            : maps.managing.has(ownerRepoId)
   return {
     id: Number(row.id),
     name: String(row.name),
@@ -330,9 +534,12 @@ function credentialSummary(
     ownerRepoName: ownerRepo?.name ?? null,
     ownerUserId,
     ownerName: ownerUser?.name ?? null,
-    scope: ownerRepoId === null ? 'personal' : 'repo',
+    scope: ownerTaskId !== null ? 'task' : ownerRepoId === null ? 'personal' : 'repo',
+    taskId: ownerTaskId,
+    taskTitle: ownerTaskId === null ? null : (maps.tasksById.get(ownerTaskId) ?? null),
     autoMaterialize: responsibleAuto,
     canManage,
+    canDelete: ownerTaskId !== null ? true : canManage,
     frozen,
     files,
     createdAt: Number(row.createdAt),
@@ -466,6 +673,7 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
       throw new RpcError('PermissionDenied', '你没有管理该代码库凭证的权限')
     repoId = p.repoId
   }
+  const displayName = normalizeDisplayName(p.name)
   const time = stamp()
   let credentialId: number
   try {
@@ -473,7 +681,7 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
       const [created] = await tx
         .insert(credentials)
         .values({
-          name: p.name,
+          name: displayName,
           description: p.description ?? '',
           instructions: p.instructions ?? '',
           envText: box.seal(SECRET_AAD.credentialsEnvText, p.envText ?? ''),
@@ -498,9 +706,9 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
         action: 'credential/create',
         targetType: 'credential',
         targetId: created.id,
-        targetName: p.name,
+        targetName: displayName,
         actor: auditActor,
-        after: { name: p.name, ownerUserId, repoId },
+        after: { name: displayName, ownerUserId, repoId },
         sourceIp: ctx.sourceIp ?? null,
         requestId: ctx.requestId,
       })
@@ -562,6 +770,13 @@ const credentialList: RpcHandler = async (ctx, raw) => {
       .orderBy(desc(credentials.createdAt))
   } else {
     const managing = [...(await manageableRepoIds(orm, actor))]
+    // task 凭证只看自己上传的，且要求任务所属库仍在当前 manageableRepoIds 内：
+    // 作者被移出库后列表不再显示，避免“列表可见、点进 403”（reviewer 214163）。
+    const taskIdsInManaging = managing.length
+      ? (await orm.select({ id: tasks.id }).from(tasks).where(inArray(tasks.repoId, managing))).map(
+          (row) => Number(row.id),
+        )
+      : []
     rows = await orm
       .select()
       .from(credentials)
@@ -571,6 +786,13 @@ const credentialList: RpcHandler = async (ctx, raw) => {
           or(
             eq(credentials.ownerUserId, actor.userId),
             managing.length ? inArray(credentials.repoId, managing) : eq(credentials.id, -1),
+            taskIdsInManaging.length
+              ? and(
+                  isNotNull(credentials.taskId),
+                  eq(credentials.createdByUserId, actor.userId),
+                  inArray(credentials.taskId, taskIdsInManaging),
+                )
+              : eq(credentials.id, -1),
           ),
         ),
       )
@@ -633,6 +855,18 @@ async function detailResponse(
 async function assertCanReadCredential(orm: ServerOrm, actor: RepoReadActor, row: CredentialRow) {
   const id = Number(row.id)
   const scope = scopeOf(row)
+  // task 分支必须在超管分支之前：task 凭证读权限只按任务所属库 canReadRepo。
+  if (scope === 'task') {
+    const [task] = await orm
+      .select({ repoId: tasks.repoId })
+      .from(tasks)
+      .where(eq(tasks.id, Number(row.taskId)))
+      .limit(1)
+    if (!task) objectNotFound('credential', id)
+    if (!(await canReadRepo(orm, actor, Number(task.repoId))))
+      throw new RpcError('PermissionDenied', '你没有访问该凭证的权限')
+    return
+  }
   let allowed = actor.isSuperAdmin
   if (!allowed) {
     if (scope === 'personal') {
@@ -677,6 +911,7 @@ const credentialReveal: RpcHandler = async (ctx, raw) => {
   await assertCanReadCredential(orm, actor, row)
   const files = await orm
     .select({
+      id: credentialFiles.id,
       name: credentialFiles.name,
       content: credentialFiles.content,
       contentEncoding: credentialFiles.contentEncoding,
@@ -688,6 +923,7 @@ const credentialReveal: RpcHandler = async (ctx, raw) => {
     id: Number(row.id),
     envText: box.open(SECRET_AAD.credentialsEnvText, String(row.envText)),
     files: files.map((file) => ({
+      id: Number(file.id),
       name: String(file.name),
       content: box.open(SECRET_AAD.credentialFilesContent, String(file.content)),
       contentEncoding: String(file.contentEncoding),
@@ -720,6 +956,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   )
   validateEnvText(p.envText)
   const nextEnvPlain = resolveEnvTextWrite(p.envText)
+  const nextDisplayName = p.name === undefined ? undefined : normalizeDisplayName(p.name)
   logIgnoredEmptyEnvText(p.id, p.envText)
   if (
     p.name === undefined &&
@@ -727,6 +964,8 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
     p.instructions === undefined &&
     nextEnvPlain === undefined &&
     p.files === undefined &&
+    p.upsertFiles === undefined &&
+    p.removeFiles === undefined &&
     p.repoId === undefined &&
     p.autoMaterialize === undefined
   )
@@ -737,6 +976,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   const box = ctx.deps.secretBox
   const auditActor = await requireAuditActor(ctx)
   const current = await activeCredential(orm, p.id)
+  assertNotTaskScoped(current)
   await assertCanManage(orm, actor, current)
   await assertNotFrozen(orm, actor, current)
   const sealedEnvText =
@@ -774,7 +1014,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
       const [updated] = await tx
         .update(credentials)
         .set({
-          ...(p.name !== undefined ? { name: p.name } : {}),
+          ...(nextDisplayName !== undefined ? { name: nextDisplayName } : {}),
           ...(p.description !== undefined ? { description: p.description } : {}),
           ...(p.instructions !== undefined ? { instructions: p.instructions } : {}),
           ...(sealedEnvText === undefined ? {} : { envText: sealedEnvText }),
@@ -783,11 +1023,10 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
         .where(and(eq(credentials.id, p.id), isNull(credentials.deletedAt)))
         .returning({ id: credentials.id, repoId: credentials.repoId })
       if (!updated) objectNotFound('credential', p.id)
-      const filesChanged =
-        files !== undefined ? await replaceFiles(tx, p.id, files, time, box) : false
+      const filesChanged = await applyWriteFileOps(tx, p.id, p, files, time, box)
       const before: AuditFields = {}
       const after: AuditFields = {}
-      putChanged(before, after, 'name', String(current.name), p.name)
+      putChanged(before, after, 'name', String(current.name), nextDisplayName)
       putChanged(before, after, 'description', String(current.description ?? ''), p.description)
       if (p.instructions !== undefined && p.instructions !== String(current.instructions ?? '')) {
         before.instructions = auditText(String(current.instructions ?? ''))
@@ -800,7 +1039,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
         action: 'credential/update',
         targetType: 'credential',
         targetId: p.id,
-        targetName: p.name ?? String(current.name),
+        targetName: nextDisplayName ?? String(current.name),
         actor: auditActor,
         before,
         after,
@@ -821,6 +1060,47 @@ const credentialDelete: RpcHandler = async (ctx, raw) => {
   const actor = await requireActor(ctx)
   const auditActor = await requireAuditActor(ctx)
   const current = await activeCredential(orm, p.id)
+  if (scopeOf(current) === 'task') {
+    const [task] = await orm
+      .select({ id: tasks.id, repoId: tasks.repoId })
+      .from(tasks)
+      .where(eq(tasks.id, Number(current.taskId)))
+      .limit(1)
+    if (!task) objectNotFound('credential', p.id)
+    if (!(await canReadRepo(orm, actor, Number(task.repoId))))
+      throw new RpcError('PermissionDenied', '你没有访问该凭证的权限')
+    const time = stamp()
+    await orm.transaction(async (tx) => {
+      const [locked] = await tx.select().from(tasks).where(eq(tasks.id, task.id)).for('update')
+      if (!locked) objectNotFound('task', task.id)
+      await tx
+        .update(tasks)
+        .set({
+          credentialIds: locked.credentialIds.filter((id) => Number(id) !== Number(p.id)),
+          updatedAt: time,
+        })
+        .where(eq(tasks.id, task.id))
+      await tx
+        .update(credentials)
+        .set({ envText: '', deletedAt: time, updatedAt: time })
+        .where(and(eq(credentials.id, p.id), isNull(credentials.deletedAt)))
+      await tx
+        .update(credentialFiles)
+        .set({ content: '', sizeBytes: 0, updatedAt: time })
+        .where(eq(credentialFiles.credentialId, p.id))
+      await recordAudit(tx, {
+        action: 'credential/delete',
+        targetType: 'credential',
+        targetId: p.id,
+        targetName: String(current.name),
+        actor: auditActor,
+        before: { name: String(current.name), taskId: Number(current.taskId) },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
+    })
+    return { deleted: true }
+  }
   await assertCanManage(orm, actor, current)
   await assertNotFrozen(orm, actor, current)
   const time = stamp()
@@ -871,6 +1151,7 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
   )
   validateEnvText(p.envText)
   const nextEnvPlain = resolveEnvTextWrite(p.envText)
+  const nextDisplayName = p.name === undefined ? undefined : normalizeDisplayName(p.name)
   logIgnoredEmptyEnvText(p.id, p.envText)
   const files = fileWrites(p.files)
   const orm = sql(ctx)
@@ -878,6 +1159,7 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
   const box = ctx.deps.secretBox
   const auditActor = await requireAuditActor(ctx)
   const current = await activeCredential(orm, p.id)
+  assertNotTaskScoped(current)
   const currentRepoId = current.repoId === null ? null : Number(current.repoId)
   const currentOwnerUserId = current.ownerUserId === null ? null : Number(current.ownerUserId)
 
@@ -886,7 +1168,9 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
     p.description !== undefined ||
     p.instructions !== undefined ||
     nextEnvPlain !== undefined ||
-    files !== undefined
+    files !== undefined ||
+    p.upsertFiles !== undefined ||
+    p.removeFiles !== undefined
   const ownerProvided = p.ownerRepoId !== undefined
   const desiredOwnerRepoId: number | null = ownerProvided ? (p.ownerRepoId ?? null) : currentRepoId
   const ownerChanged = ownerProvided && desiredOwnerRepoId !== currentRepoId
@@ -931,7 +1215,7 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
       const before: AuditFields = {}
       const after: AuditFields = {}
       const updateSet: Record<string, unknown> = { updatedAt: time }
-      if (p.name !== undefined) updateSet.name = p.name
+      if (nextDisplayName !== undefined) updateSet.name = nextDisplayName
       if (p.description !== undefined) updateSet.description = p.description
       if (p.instructions !== undefined) updateSet.instructions = p.instructions
       const envTextChanged =
@@ -965,8 +1249,7 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
           throw new RpcError('ObjectModified', '凭证已被其他终端修改，请刷新后重试')
         objectNotFound('credential', p.id)
       }
-      const filesChanged =
-        files !== undefined ? await replaceFiles(tx, p.id, files, time, box) : false
+      const filesChanged = await applyWriteFileOps(tx, p.id, p, files, time, box)
 
       const existingRows = await tx
         .select({ repoId: credentialRepos.repoId })
@@ -1003,7 +1286,7 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
             })
             .onConflictDoNothing({ target: [credentialRepos.credentialId, credentialRepos.repoId] })
       }
-      putChanged(before, after, 'name', String(current.name), p.name)
+      putChanged(before, after, 'name', String(current.name), nextDisplayName)
       putChanged(before, after, 'description', String(current.description ?? ''), p.description)
       if (p.instructions !== undefined && p.instructions !== String(current.instructions ?? '')) {
         before.instructions = auditText(String(current.instructions ?? ''))
@@ -1025,7 +1308,7 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
         action: 'credential/save',
         targetType: 'credential',
         targetId: p.id,
-        targetName: p.name !== undefined ? p.name : String(current.name),
+        targetName: nextDisplayName ?? String(current.name),
         actor: auditActor,
         before,
         after,
@@ -1050,9 +1333,100 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
   return detailResponse(orm, actor, await activeCredential(orm, p.id), box)
 }
 
+const credentialCreateTemporary: RpcHandler = async (ctx, raw) => {
+  await assertHumanOrPrivileged(ctx)
+  const p = parse(
+    z
+      .object({
+        taskId: IdSchema,
+        name: z.string().max(255),
+        content: z.string(),
+        contentEncoding: z.enum(['utf8', 'base64']),
+      })
+      .strict(),
+    raw,
+  )
+  const sizeBytes = validateFileContent(p.content, p.contentEncoding)
+  if (sizeBytes === 0) throw new RpcError('InvalidParams', '凭证文件不能为空')
+  const displayName = normalizeDisplayName(p.name)
+  const fileName = normalizeFileName(p.name)
+  const orm = sql(ctx)
+  const actor = await requireActor(ctx)
+  const box = ctx.deps.secretBox
+  const auditActor = await requireAuditActor(ctx)
+  const creatorUserId = await actorUserId(ctx, orm)
+  const time = stamp()
+  let credentialId: number
+  try {
+    credentialId = await orm.transaction(async (tx) => {
+      const [task] = await tx
+        .select({
+          id: tasks.id,
+          status: tasks.status,
+          repoId: tasks.repoId,
+          credentialIds: tasks.credentialIds,
+        })
+        .from(tasks)
+        .where(eq(tasks.id, p.taskId))
+        .for('update')
+      if (!task) objectNotFound('task', p.taskId)
+      if (task.status !== 'open') throw new RpcError('ObjectInUse', '临时凭证需要打开的任务')
+      if (!(await canReadRepo(tx, actor, Number(task.repoId))))
+        throw new RpcError('PermissionDenied', '你没有访问该任务所属代码库的权限')
+      const [created] = await tx
+        .insert(credentials)
+        .values({
+          name: displayName,
+          description: '',
+          instructions: TEMPORARY_CREDENTIAL_INSTRUCTIONS,
+          envText: box.seal(SECRET_AAD.credentialsEnvText, ''),
+          ownerUserId: null,
+          repoId: null,
+          taskId: p.taskId,
+          createdByUserId: creatorUserId,
+          createdAt: time,
+          updatedAt: time,
+        })
+        .returning({ id: credentials.id })
+      if (!created) throw new Error('Credential insert returned no row')
+      await tx.insert(credentialFiles).values({
+        credentialId: created.id,
+        name: fileName,
+        content: box.seal(SECRET_AAD.credentialFilesContent, p.content),
+        contentEncoding: p.contentEncoding,
+        sizeBytes,
+        createdAt: time,
+        updatedAt: time,
+      })
+      await tx
+        .update(tasks)
+        .set({
+          credentialIds: mergeCredentialIds(task.credentialIds, [created.id]),
+          updatedAt: time,
+        })
+        .where(eq(tasks.id, p.taskId))
+      await recordAudit(tx, {
+        action: 'credential/createTemporary',
+        targetType: 'credential',
+        targetId: created.id,
+        targetName: displayName,
+        actor: auditActor,
+        after: { name: displayName, taskId: p.taskId, sizeBytes },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
+      return created.id
+    })
+  } catch (error) {
+    throw mapPostgresError(error)
+  }
+  return { credentialId, name: displayName, sizeBytes, createdAt: time }
+}
+
 export function registerCredentialRoutes(register: Register) {
   for (const [method, handler] of Object.entries({
     'credential/create': credentialCreate,
+    'credential/createTemporary': credentialCreateTemporary,
     'credential/list': credentialList,
     'credential/get': credentialGet,
     'credential/reveal': credentialReveal,

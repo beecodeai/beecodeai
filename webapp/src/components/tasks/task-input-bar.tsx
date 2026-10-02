@@ -21,7 +21,10 @@ import {
 } from 'lucide-react'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
+import {
+  getAttachmentMarkdown,
+  getCredentialMarkdown,
+} from '@/components/tasks/attachment-utils.js'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet.js'
 import { TaskInputQuickActions } from '@/components/tasks/task-input-quick-actions.js'
 import {
@@ -49,6 +52,7 @@ import { useComputerStore } from '@/services/computer-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
 import { type TaskDraftAttachment, useTaskDraftStore } from '@/services/task-draft-store.js'
 import { useUserStore } from '@/services/user-store.js'
+import { bytesToBase64 } from '@/utils/credential-files'
 
 interface TaskInputBarProps {
   taskId: number
@@ -251,71 +255,53 @@ export function TaskInputBar({
     if (sending || isUploadingRef.current || isSendingTemporaryCredentials) return
 
     const originalAttachments = attachments
-    let resolvedAttachments = attachments
-    const uploadedTemporaryIds: string[] = []
     const staged = attachments.filter(
       (attachment) => attachment.status === 'staged-temporary-credential',
     )
+    const createdCredentials: Array<{ credentialId: number; name: string }> = []
     if (staged.length > 0) {
       const client = getClient()
       if (!client) {
-        toast.error('上传服务未就绪，请稍后重试')
+        toast.error('服务未就绪，请稍后重试')
         return
       }
       setIsSendingTemporaryCredentials(true)
       try {
         for (const attachment of staged) {
-          const result = await client.attachment.upload({
+          const bytes = new Uint8Array(await attachment.file.arrayBuffer())
+          const result = await client.credential.createTemporary({
             taskId,
-            file: attachment.file,
-            isTemporaryCredential: true,
-            onProgress: (loaded) => {
-              resolvedAttachments = resolvedAttachments.map((item) =>
-                item.id === attachment.id && item.status === 'staged-temporary-credential'
-                  ? { ...item, loaded }
-                  : item,
-              )
-              setDraft(taskId, input, resolvedAttachments)
-            },
+            name: attachment.name,
+            content: bytesToBase64(bytes),
+            contentEncoding: 'base64',
           })
-          uploadedTemporaryIds.push(result.id)
-          resolvedAttachments = resolvedAttachments.map((item) =>
-            item.id === attachment.id
-              ? {
-                  id: result.id,
-                  contentRef: result.attachmentRef,
-                  name: result.filename,
-                  previewData: attachment.previewData,
-                  type: attachment.type,
-                  size: result.sizeBytes,
-                  status: 'ready' as const,
-                  isTemporaryCredential: true,
-                }
-              : item,
-          )
-          setDraft(taskId, input, resolvedAttachments)
+          createdCredentials.push({ credentialId: result.credentialId, name: result.name })
         }
-      } catch {
+      } catch (error) {
         await Promise.allSettled(
-          uploadedTemporaryIds.map((id) => client.attachment.deleteTemporaryContent(id)),
+          createdCredentials.map((item) => client.credential.delete({ id: item.credentialId })),
         )
-        setDraft(taskId, input, originalAttachments)
         setIsSendingTemporaryCredentials(false)
-        toast.error('临时凭证上传失败，请重试')
+        const code = (error as { code?: string }).code
+        toast.error(
+          code === 'ObjectInUse' ? '任务已关闭，无法上传临时凭证' : '临时凭证创建失败，请重试',
+        )
         return
       }
     }
 
+    // 普通附件走附件 markdown；临时凭证走 credential mention（两者互不混入）。
+    const readyAttachments = attachments.filter((attachment) => attachment.status === 'ready')
     const attachmentMd = getAttachmentMarkdown(
-      resolvedAttachments.map((att) => ({
-        ...('contentRef' in att ? { contentRef: att.contentRef } : { contentRef: '' }),
+      readyAttachments.map((att) => ({
+        contentRef: att.contentRef,
         name: att.name,
         previewUrl: att.previewData,
         type: att.type,
-        isTemporaryCredential: att.status === 'ready' ? att.isTemporaryCredential : true,
       })),
     )
-    const content = [text, attachmentMd].filter(Boolean).join('\n\n')
+    const credentialMd = getCredentialMarkdown(createdCredentials)
+    const content = [text, attachmentMd, credentialMd].filter(Boolean).join('\n\n')
 
     const sent =
       agentChanges.length > 0
@@ -326,11 +312,11 @@ export function TaskInputBar({
     if (sent) {
       clearDraft(taskId)
       setSelectedWorkflowAction(null)
-    } else if (uploadedTemporaryIds.length > 0) {
+    } else if (createdCredentials.length > 0) {
       const client = getClient()
       if (client)
         await Promise.allSettled(
-          uploadedTemporaryIds.map((id) => client.attachment.deleteTemporaryContent(id)),
+          createdCredentials.map((item) => client.credential.delete({ id: item.credentialId })),
         )
       setDraft(taskId, input, originalAttachments)
     }
@@ -428,7 +414,7 @@ export function TaskInputBar({
           <TaskMessageEditor
             ref={editorRef}
             taskId={taskId}
-            allowTemporaryCredentials
+            allowTemporaryCredentials={!isClosed}
             text={input}
             onTextChange={handleInputChange}
             placeholder={placeholder}

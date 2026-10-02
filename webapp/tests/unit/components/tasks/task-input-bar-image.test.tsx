@@ -99,13 +99,18 @@ vi.mock('@/components/mention-editor.js', () => {
 
 // ── Mock SDK client ──
 const mockUpload = vi.fn()
-const mockDeleteTemporaryContent = vi.fn()
+const mockCreateTemporary = vi.fn()
+const mockCredentialDelete = vi.fn()
 const mockCredentialList = vi.fn().mockResolvedValue([])
 const mockRepoList = vi.fn().mockResolvedValue([])
 vi.mock('@/services/agent-client.js', () => ({
   getClient: () => ({
-    attachment: { upload: mockUpload, deleteTemporaryContent: mockDeleteTemporaryContent },
-    credential: { list: mockCredentialList },
+    attachment: { upload: mockUpload },
+    credential: {
+      list: mockCredentialList,
+      createTemporary: mockCreateTemporary,
+      delete: mockCredentialDelete,
+    },
     repo: { list: mockRepoList },
   }),
 }))
@@ -263,10 +268,16 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     vi.clearAllMocks()
     useTaskDraftStore.setState({ drafts: {} })
     mockUpload.mockImplementation(({ file }) => Promise.resolve(uploaded(file)))
-    mockDeleteTemporaryContent.mockResolvedValue(undefined)
+    mockCreateTemporary.mockResolvedValue({
+      credentialId: 42,
+      name: 'account.env',
+      sizeBytes: 6,
+      createdAt: 1,
+    })
+    mockCredentialDelete.mockResolvedValue(undefined)
   })
 
-  it('uploads a staged temporary credential only when sending and compensates a failed comment', async () => {
+  it('creates a staged temporary credential only when sending and compensates a failed comment', async () => {
     const file = fn('account.env', 'text/plain')
     const onSend = vi.fn().mockResolvedValue(false)
     act(() => {
@@ -284,18 +295,18 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     })
     render(<TaskInputBar {...PROPS} onSend={onSend} />)
 
-    expect(mockUpload).not.toHaveBeenCalled()
+    expect(mockCreateTemporary).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: '发送（Ctrl/⌘Enter）' }))
 
     await waitFor(() =>
-      expect(mockUpload).toHaveBeenCalledWith(
-        expect.objectContaining({ taskId: 1, file, isTemporaryCredential: true }),
+      expect(mockCreateTemporary).toHaveBeenCalledWith(
+        expect.objectContaining({ taskId: 1, name: 'account.env', contentEncoding: 'base64' }),
       ),
     )
     await waitFor(() =>
-      expect(onSend).toHaveBeenCalledWith('请排查\n\n[🎫 account.env](mention://attachment/att-1)'),
+      expect(onSend).toHaveBeenCalledWith('请排查\n\n[🎫 account.env](mention://credential/42)'),
     )
-    await waitFor(() => expect(mockDeleteTemporaryContent).toHaveBeenCalledWith('att-1'))
+    await waitFor(() => expect(mockCredentialDelete).toHaveBeenCalledWith({ id: 42 }))
     expect(useTaskDraftStore.getState().getDraft(1).attachments[0]).toMatchObject({
       status: 'staged-temporary-credential',
       file,
@@ -988,5 +999,47 @@ describe('TaskInputBar — 回归测试', () => {
     expect(useTaskDraftStore.getState().getDraft(1).agentChanges).toEqual([
       { action: 'resume_agent', agentId: 1 },
     ])
+  })
+})
+
+describe('TaskInputBar — 临时凭证关闭态', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useTaskDraftStore.setState({ drafts: {} })
+    mockCreateTemporary.mockResolvedValue({
+      credentialId: 42,
+      name: 'account.env',
+      sizeBytes: 6,
+      createdAt: 1,
+    })
+    mockCredentialDelete.mockResolvedValue(undefined)
+  })
+
+  it('任务关闭时把 createTemporary 的 ObjectInUse 映射为关闭提示', async () => {
+    const file = fn('account.env', 'text/plain')
+    mockCreateTemporary.mockRejectedValueOnce({ code: 'ObjectInUse' })
+    act(() => {
+      useTaskDraftStore.getState().setDraft(1, '请排查', [
+        {
+          id: 'local-credential',
+          name: 'account.env',
+          previewData: '',
+          type: 'file',
+          size: file.size,
+          status: 'staged-temporary-credential',
+          file,
+        },
+      ])
+    })
+    render(<TaskInputBar {...PROPS} />)
+    fireEvent.click(screen.getByRole('button', { name: '发送（Ctrl/⌘Enter）' }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('任务已关闭，无法上传临时凭证'))
+    expect(mockCredentialDelete).not.toHaveBeenCalled()
+  })
+
+  it('任务关闭时不提供 🎫 上传临时凭证入口', () => {
+    render(<TaskInputBar {...PROPS} isClosed task={TASK} />)
+    fireEvent.click(screen.getByTitle('引用凭证'))
+    expect(screen.queryByRole('button', { name: '🎫 上传临时凭证' })).not.toBeInTheDocument()
   })
 })

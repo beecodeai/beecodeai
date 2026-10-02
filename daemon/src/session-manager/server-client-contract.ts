@@ -96,10 +96,24 @@ export const executionContextSchema = z.object({
   agentMemory: z.string().max(2_000_000),
 })
 
-const safeFileName = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/)
+/**
+ * 安全单段路径（无分隔符/控制符/格式控制符、非 . / ..、UTF-8 ≤255）。
+ * Server 已 normalizeFileName，这里是 daemon 侧防御；schema 与 writeAtomic 共用同一 helper。
+ */
+export function isSafeFileName(name: string): boolean {
+  return (
+    name !== '' &&
+    name !== '.' &&
+    name !== '..' &&
+    Buffer.byteLength(name, 'utf8') <= 255 &&
+    !/[/\\]/.test(name) &&
+    !/\p{Cc}/u.test(name) &&
+    !/\p{Cf}/u.test(name)
+  )
+}
 const credentialFileSchema = z
   .object({
-    name: safeFileName,
+    name: z.string().refine(isSafeFileName, { message: 'unsafe credential file name' }),
     contentEncoding: z.enum(['utf8', 'base64']),
     content: z.string(),
     sizeBytes: z

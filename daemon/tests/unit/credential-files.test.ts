@@ -1,7 +1,8 @@
 /**
  * credential-files 校验工具测试
  *
- * 覆盖：文件名校验、单文件内容校验（utf8/base64）、envText 上限、快照级校验（数量/重复名）。
+ * 覆盖：单文件内容校验（utf8/base64）、envText 上限、快照级校验（数量/重复名/内容）。
+ * 文件名规范化由 Server 唯一负责，daemon 只做非空轻校验。
  * 所有用例使用纯 fixture，不包含真实 secret。
  */
 import { describe, expect, it } from 'vitest'
@@ -12,58 +13,8 @@ import {
   MAX_CREDENTIAL_FILES,
   validateCredentialEnvText,
   validateCredentialFile,
-  validateCredentialFilename,
   validateCredentialFiles,
 } from '../../src/utils/credential-files'
-
-describe('validateCredentialFilename', () => {
-  it('接受合法安全文件名', () => {
-    for (const name of [
-      'a',
-      'service-account.json',
-      'ca.pem',
-      'client.key',
-      'a.b-c_d',
-      'X1',
-      'a'.repeat(128),
-    ]) {
-      expect(validateCredentialFilename(name), name).toBeNull()
-    }
-  })
-
-  it('拒绝空字符串', () => {
-    expect(validateCredentialFilename('')).not.toBeNull()
-  })
-
-  it('拒绝单独的点、双点', () => {
-    expect(validateCredentialFilename('.')).not.toBeNull()
-    expect(validateCredentialFilename('..')).not.toBeNull()
-  })
-
-  it('拒绝以点、连字符、下划线、空格开头的隐藏/特殊名', () => {
-    expect(validateCredentialFilename('.env')).not.toBeNull()
-    expect(validateCredentialFilename('-x')).not.toBeNull()
-    expect(validateCredentialFilename('_x')).not.toBeNull()
-    expect(validateCredentialFilename(' x')).not.toBeNull()
-  })
-
-  it('拒绝路径分隔符与穿越', () => {
-    expect(validateCredentialFilename('a/b')).not.toBeNull()
-    expect(validateCredentialFilename('a\\b')).not.toBeNull()
-    expect(validateCredentialFilename('../x')).not.toBeNull()
-    expect(validateCredentialFilename('a/../../x')).not.toBeNull()
-  })
-
-  it('拒绝超过 128 字符的文件名', () => {
-    expect(validateCredentialFilename('a'.repeat(129))).not.toBeNull()
-  })
-
-  it('拒绝控制字符、空白与非 ASCII 字符', () => {
-    expect(validateCredentialFilename('a\nb')).not.toBeNull()
-    expect(validateCredentialFilename('a b')).not.toBeNull()
-    expect(validateCredentialFilename('配置.json')).not.toBeNull()
-  })
-})
 
 describe('validateCredentialFile', () => {
   it('utf8 文本返回 sizeBytes（UTF-8 字节数）', () => {
@@ -237,10 +188,10 @@ describe('validateCredentialFiles', () => {
     expect(r.ok).toBe(true)
   })
 
-  it('任一文件非法则整体失败', () => {
+  it('任一文件内容非法则整体失败', () => {
     const files = [
       { name: 'ok.txt', content: 'x', contentEncoding: 'utf8' as const },
-      { name: '../bad', content: 'x', contentEncoding: 'utf8' as const },
+      { name: 'bad.bin', content: '!!!', contentEncoding: 'base64' as const },
     ]
     const r = validateCredentialFiles(files)
     expect(r.ok).toBe(false)

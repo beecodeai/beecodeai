@@ -13,6 +13,7 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 import type { CredentialMaterialization } from './server-client'
+import { isSafeFileName } from './server-client-contract'
 import type { EnsureSessionRequest } from './session-manager'
 
 function safeComponent(value: string): string {
@@ -31,6 +32,7 @@ function ensureDirectory(path: string, recursive = false): void {
 }
 
 function writeAtomic(directory: string, name: string, content: Buffer): void {
+  if (!isSafeFileName(name)) throw new Error('Invalid credential file name')
   const temp = join(directory, `.tmp-${randomUUID()}`)
   const target = join(directory, name)
   if (existsSync(target)) {
@@ -68,14 +70,20 @@ export class SessionCredentialWriter {
     ensureDirectory(sessionRoot)
     const credentialRoot = join(sessionRoot, safeComponent(String(credential.credentialId)))
     ensureDirectory(credentialRoot)
-    writeAtomic(credentialRoot, 'env', Buffer.from(credential.envText, 'utf8'))
-    for (const file of credential.files) {
-      if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
-      const content =
-        file.contentEncoding === 'base64'
-          ? Buffer.from(file.content, 'base64')
-          : Buffer.from(file.content, 'utf8')
-      writeAtomic(credentialRoot, file.name, content)
+    // env 与用户文件分目录（Boss 214826）：env 在凭证根、用户文件在 files/ 子目录，结构性不撞名。
+    if (credential.envText.length > 0)
+      writeAtomic(credentialRoot, 'credential.env', Buffer.from(credential.envText, 'utf8'))
+    if (credential.files.length > 0) {
+      const filesRoot = join(credentialRoot, 'files')
+      ensureDirectory(filesRoot)
+      for (const file of credential.files) {
+        if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
+        const content =
+          file.contentEncoding === 'base64'
+            ? Buffer.from(file.content, 'base64')
+            : Buffer.from(file.content, 'utf8')
+        writeAtomic(filesRoot, file.name, content)
+      }
     }
   }
 

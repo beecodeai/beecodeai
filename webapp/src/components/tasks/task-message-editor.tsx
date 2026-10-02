@@ -24,6 +24,7 @@ import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from '@/lib/sdk/modul
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
+import { MAX_CREDENTIAL_FILE_BYTES } from '@/utils/credential-files'
 
 export interface TaskMessageEditorRef {
   /** Insert an agent mention chip at the current cursor position */
@@ -379,8 +380,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           toast.error('请先创建任务，再上传临时凭证')
           return
         }
-        if (file.size > ATTACHMENT_MAX_BYTES) {
-          toast.error(`${file.name}: ${attachmentTooLargeMessage()}`)
+        if (file.size > MAX_CREDENTIAL_FILE_BYTES) {
+          toast.error(`${file.name}: 文件超过 100 KiB 上限`)
           return
         }
         const isImage = file.type.startsWith('image/') && file.size <= MAX_IMAGE_PREVIEW_BYTES
@@ -474,11 +475,14 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     // ── Credential Picker ──
 
-    const credentialPickerItems: PickerItem[] = credentials.map((ds) => ({
-      id: ds.id,
-      label: ds.name,
-      subtitle: ds.description || undefined,
-    }))
+    // 临时凭证只从管理页 / 🎫 进入，不作为可引用凭证（跨任务引用会被服务端拒绝）。
+    const credentialPickerItems: PickerItem[] = credentials
+      .filter((ds) => ds.scope !== 'task')
+      .map((ds) => ({
+        id: ds.id,
+        label: ds.name,
+        subtitle: ds.description || undefined,
+      }))
 
     const handleCredentialPick = useCallback((item: PickerItem) => {
       if (typeof item.id === 'number')
@@ -578,15 +582,10 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                   >
                     <X size={10} />
                   </button>
-                  {(att.status === 'staged-temporary-credential' || att.isTemporaryCredential) && (
+                  {att.status === 'staged-temporary-credential' && (
                     <span className="absolute bottom-0 left-0 rounded-tr bg-white/90 px-1 text-xs">
                       🎫
                     </span>
-                  )}
-                  {att.status === 'staged-temporary-credential' && att.loaded !== undefined && (
-                    <div className="absolute inset-x-0 bottom-0 bg-black/60 text-center text-[9px] text-white">
-                      {formatUploadBytes(att.loaded)}/{formatUploadBytes(att.size)}
-                    </div>
                   )}
                 </div>
               ) : (
@@ -602,8 +601,9 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                     {att.size !== undefined && (
                       <span className="text-[9px] text-[#888]">{formatUploadBytes(att.size)}</span>
                     )}
-                    {(att.status === 'staged-temporary-credential' ||
-                      att.isTemporaryCredential) && <span className="text-xs">🎫</span>}
+                    {att.status === 'staged-temporary-credential' && (
+                      <span className="text-xs">🎫</span>
+                    )}
                   </div>
                   <button
                     type="button"
@@ -613,11 +613,6 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                   >
                     <X size={10} />
                   </button>
-                  {att.status === 'staged-temporary-credential' && att.loaded !== undefined && (
-                    <div className="absolute inset-x-0 bottom-0 bg-black/60 text-center text-[9px] text-white">
-                      {formatUploadBytes(att.loaded)}/{formatUploadBytes(att.size)}
-                    </div>
-                  )}
                 </div>
               ),
             )}

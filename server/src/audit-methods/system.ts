@@ -20,7 +20,6 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'codebuddy/authCancel', reason: '运行时授权交互：不改变中心治理状态' },
   { method: 'codebuddy/authStart', reason: '运行时授权交互：不改变中心治理状态' },
   { method: 'codebuddy/authStatus', reason: '纯读：不改变状态' },
-  { method: 'attachment/deleteTemporaryContent', reason: '内容型/非治理：不记' },
   { method: 'attachment/get', reason: '纯读：不改变状态' },
   { method: 'collection/create', reason: '归属个人且不敏感：不记' },
   { method: 'collection/delete', reason: '归属个人且不敏感：不记' },

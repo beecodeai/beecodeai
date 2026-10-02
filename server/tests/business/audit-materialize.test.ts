@@ -15,6 +15,7 @@ const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 const CREDENTIAL_CANARY = 'credential-canary'
 const FILE_CANARY = 'file-canary'
 const API_CANARY = 'provider-canary'
+const TASK_FILE_CANARY = 'task-file-canary'
 
 interface AuditRow {
   id: number
@@ -91,6 +92,13 @@ describe.sequential('audit daemon materialize', () => {
     await target.query(
       'INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES (1,$$key$$,$$file-canary$$,$$utf8$$,11,1,1)',
     )
+    // 任务作用域凭证：10 属于任务 1（session 1），11 属于任务 2（跨任务）。
+    await target.query(
+      'INSERT INTO "credentials" ("id","name","description","instructions","envText","taskId","createdAt","updatedAt") VALUES (10,$$TaskCred$$,$$$$,$$$$,$$$$,1,1,1),(11,$$OtherTaskCred$$,$$$$,$$$$,$$$$,2,1,1)',
+    )
+    await target.query(
+      'INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES (10,$$secret.pem$$,$$task-file-canary$$,$$utf8$$,16,1,1),(11,$$other.pem$$,$$other-canary$$,$$utf8$$,12,1,1)',
+    )
     await target.query(
       'INSERT INTO "agents" ("id","computerId","name","description","providerId","runtimeType","builtinModel","modelApi","order","createdAt","updatedAt") VALUES (1,1,$$Agent$$,$$Desc$$,1,$$claude$$,$$$$,$$anthropic.messages$$,NULL,1,1)',
     )
@@ -141,6 +149,18 @@ describe.sequential('audit daemon materialize', () => {
     expect(rows[0]?.after).toEqual({ sessionId: 1, taskId: 1, agentId: 1, computerId: 1 })
     expect(JSON.stringify(rows[0])).not.toContain(CREDENTIAL_CANARY)
     expect(JSON.stringify(rows[0])).not.toContain(FILE_CANARY)
+  })
+
+  it('materializes a task credential only for its own task', async () => {
+    const ok = await rpc('daemon/credential/materialize', { sessionId: 1, credentialId: 10 })
+    expect(ok.status).toBe(200)
+    expect(ok.body.envText).toBe('')
+    expect(ok.body.files).toEqual([
+      { name: 'secret.pem', content: TASK_FILE_CANARY, contentEncoding: 'utf8', sizeBytes: 16 },
+    ])
+
+    const cross = await rpc('daemon/credential/materialize', { sessionId: 1, credentialId: 11 })
+    expect(cross.body.code).toBe('PermissionDenied')
   })
 
   it('records a failure row when the credential is not shared to the task repo', async () => {

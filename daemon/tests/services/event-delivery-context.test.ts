@@ -35,8 +35,12 @@ describe('event delivery context', () => {
     expect(prompt).toContain('<credential id="14" name="staging database">')
     expect(prompt).toContain('Use only for local verification.')
     expect(prompt).toContain('<env-vars>DATABASE_URL</env-vars>')
-    expect(prompt).toContain('<env-file>/daemon/session-materializations/77/14/env</env-file>')
-    expect(prompt).toContain('name="ca.pem" path="/daemon/session-materializations/77/14/ca.pem"')
+    expect(prompt).toContain(
+      '<env-file>/daemon/session-materializations/77/14/credential.env</env-file>',
+    )
+    expect(prompt).toContain(
+      'name="ca.pem" path="/daemon/session-materializations/77/14/files/ca.pem"',
+    )
     expect(prompt).not.toContain('postgres://')
   })
 

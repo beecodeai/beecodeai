@@ -81,10 +81,7 @@ export class EventAdmissionCoordinator {
             if (!expectedRefs.has(item.ref) || attachmentPaths[item.ref])
               throw new Error('Attachment path mapping does not match requested refs')
             if (item.error && !item.path) {
-              attachmentPaths[item.ref] = {
-                error: item.error,
-                ...(item.isTemporaryCredential ? { isTemporaryCredential: true } : {}),
-              }
+              attachmentPaths[item.ref] = { error: item.error }
               continue
             }
             if (!item.path || item.error)
@@ -99,10 +96,7 @@ export class EventAdmissionCoordinator {
               posix.normalize(relative) !== relative
             )
               throw new Error('Attachment path mapping is outside the Task uploads root')
-            attachmentPaths[item.ref] = {
-              path: canonicalPath,
-              ...(item.isTemporaryCredential ? { isTemporaryCredential: true } : {}),
-            }
+            attachmentPaths[item.ref] = { path: canonicalPath }
           }
           if (Object.keys(attachmentPaths).length !== expectedRefs.size)
             throw new Error('Attachment path mapping is incomplete')

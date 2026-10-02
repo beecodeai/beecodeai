@@ -21,8 +21,11 @@ function metadataDetail(files: CredentialDetail['files']): CredentialDetail {
     ownerUserId: null,
     ownerName: null,
     scope: 'repo',
+    taskId: null,
+    taskTitle: null,
     autoMaterialize: false,
     canManage: true,
+    canDelete: true,
     frozen: false,
     files,
     createdAt: 0,
@@ -99,8 +102,8 @@ describe('useCredentialFiles', () => {
     const { result } = renderHook(() => useCredentialFiles())
     act(() => {
       result.current.loadRevealed([
-        { name: 'a.json', content: '{}', contentEncoding: 'utf8' },
-        { name: 'b.bin', content: 'AQID', contentEncoding: 'base64' },
+        { id: 1, name: 'a.json', content: '{}', contentEncoding: 'utf8' },
+        { id: 2, name: 'b.bin', content: 'AQID', contentEncoding: 'base64' },
       ])
     })
     expect(result.current.files).toHaveLength(2)
@@ -193,5 +196,127 @@ describe('useCredentialFiles', () => {
       ])
     })
     expect(result.current.validate()).toBeNull()
+  })
+
+  it('toSubmitOps 未 reveal/未改动的既有项不进提交', () => {
+    const { result } = renderHook(() => useCredentialFiles())
+    act(() => {
+      result.current.setFiles([
+        {
+          key: '1',
+          id: 1,
+          name: 'a.txt',
+          originalName: 'a.txt',
+          contentEncoding: 'utf8',
+          content: 'x',
+          originalContent: 'x',
+          contentLoaded: true,
+          revealed: true,
+          deleted: false,
+          isNew: false,
+        },
+        {
+          key: '2',
+          id: 2,
+          name: 'b.txt',
+          originalName: 'b.txt',
+          contentEncoding: 'utf8',
+          content: '',
+          originalContent: '',
+          contentLoaded: false,
+          revealed: false,
+          deleted: false,
+          isNew: false,
+        },
+      ])
+    })
+    expect(result.current.toSubmitOps()).toEqual({ upsertFiles: [], removeFiles: [] })
+  })
+
+  it('toSubmitOps 改内容只带 id/content/contentEncoding', () => {
+    const { result } = renderHook(() => useCredentialFiles())
+    act(() => {
+      result.current.setFiles([
+        {
+          key: '1',
+          id: 1,
+          name: 'a.txt',
+          originalName: 'a.txt',
+          contentEncoding: 'utf8',
+          content: 'y',
+          originalContent: 'x',
+          contentLoaded: true,
+          revealed: true,
+          deleted: false,
+          isNew: false,
+        },
+      ])
+    })
+    expect(result.current.toSubmitOps()).toEqual({
+      upsertFiles: [{ id: 1, content: 'y', contentEncoding: 'utf8' }],
+      removeFiles: [],
+    })
+  })
+
+  it('toSubmitOps 改名只带 id/name，不重传内容', () => {
+    const { result } = renderHook(() => useCredentialFiles())
+    act(() => {
+      result.current.setFiles([
+        {
+          key: '1',
+          id: 1,
+          name: 'a-renamed.txt',
+          originalName: 'a.txt',
+          contentEncoding: 'utf8',
+          content: 'x',
+          originalContent: 'x',
+          contentLoaded: true,
+          revealed: true,
+          deleted: false,
+          isNew: false,
+        },
+      ])
+    })
+    expect(result.current.toSubmitOps()).toEqual({
+      upsertFiles: [{ id: 1, name: 'a-renamed.txt' }],
+      removeFiles: [],
+    })
+  })
+
+  it('toSubmitOps 新项发完整、标记删除的既有项发 removeFiles', () => {
+    const { result } = renderHook(() => useCredentialFiles())
+    act(() => {
+      result.current.setFiles([
+        {
+          key: '1',
+          name: 'new.txt',
+          originalName: 'new.txt',
+          contentEncoding: 'utf8',
+          content: 'n',
+          originalContent: 'n',
+          contentLoaded: true,
+          revealed: true,
+          deleted: false,
+          isNew: true,
+        },
+        {
+          key: '2',
+          id: 2,
+          name: 'b.txt',
+          originalName: 'b.txt',
+          contentEncoding: 'utf8',
+          content: 'b',
+          originalContent: 'b',
+          contentLoaded: true,
+          revealed: true,
+          deleted: true,
+          isNew: false,
+        },
+      ])
+    })
+    expect(result.current.toSubmitOps()).toEqual({
+      upsertFiles: [{ name: 'new.txt', content: 'n', contentEncoding: 'utf8' }],
+      removeFiles: [{ id: 2 }],
+    })
   })
 })

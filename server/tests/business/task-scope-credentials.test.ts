@@ -1,0 +1,431 @@
+/**
+ * TASK-CRED-01：任务作用域凭证（临时凭证）业务测试。
+ *
+ * 覆盖：createTemporary 单事务绑定任务、密文落库、scope=task 只读、
+ * canReadRepo 读/删、save/update 拒绝、任务关闭清理、100 KiB 校验、
+ * 持久凭证 upsertFiles/removeFiles 的 id 键增量语义。
+ */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { buildApp } from '../../src/app-builder.js'
+import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
+import { toNodeHandler } from '../../src/http-bridge.js'
+import { createRouter } from '../../src/router-setup.js'
+import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+
+let root: string
+let target: OpenTestDatabase
+let deps: ServerDependencies
+let server: Server
+let base: string
+let tokenA: string
+let tokenB: string
+let superToken: string
+let userB: number
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), 'task-scope-credentials-'))
+  target = await openTestDatabase('task_scope_credentials')
+  tokenA = await seedHumanSession(target.database, 'taskcred-a')
+  tokenB = await seedHumanSession(target.database, 'taskcred-b')
+  superToken = await seedHumanSession(target.database, 'taskcred-super', { isSuperAdmin: true })
+  const users = await target.client.query('SELECT "id" FROM "users" ORDER BY "id"')
+  userB = Number(users.rows[1]?.id)
+  deps = createServerDependencies(target.database, {
+    daemonTransport: createTestDaemonTransport(target.database),
+    publicUrl: 'https://center.example.test',
+    attachmentDir: join(root, 'attachments'),
+  })
+  const app = buildApp({ deps, router: createRouter() })
+  server = createServer(toNodeHandler(app, deps))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('missing address')
+  base = `http://127.0.0.1:${address.port}`
+})
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()))
+  await target.cleanup()
+  rmSync(root, { recursive: true, force: true })
+})
+
+async function rpc(method: string, params: unknown, token: string) {
+  const response = await fetch(`${base}/api/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...humanHeaders(token) },
+    body: JSON.stringify(params),
+  })
+  return { response, body: (await response.json()) as Record<string, any> }
+}
+
+async function createRepo(token: string, name = 'Task credential repo') {
+  const created = await rpc(
+    'repo/create',
+    { name, repoType: 'git', gitUrl: 'git@example/taskcred.git' },
+    token,
+  )
+  expect(created.response.status).toBe(200)
+  return created.body.id as number
+}
+
+async function createTask(token: string, repoId: number, title = 'Task') {
+  const created = await rpc('task/create', { repoId, title }, token)
+  expect(created.response.status).toBe(200)
+  return created.body.id as number
+}
+
+function createTemporary(
+  token: string,
+  taskId: number,
+  name: string,
+  content: string,
+  contentEncoding: 'utf8' | 'base64' = 'utf8',
+) {
+  return rpc('credential/createTemporary', { taskId, name, content, contentEncoding }, token)
+}
+
+describe('task-scoped credentials', () => {
+  it('creates an encrypted task credential, binds the task, and exposes it read-only', async () => {
+    const repoId = await createRepo(tokenA)
+    const taskId = await createTask(tokenA, repoId)
+    const content = Buffer.from('certificate-bytes', 'utf8').toString('base64')
+    const created = await createTemporary(tokenA, taskId, '证书.pem', content, 'base64')
+    expect(created.response.status).toBe(200)
+    const credentialId = created.body.credentialId as number
+    expect(created.body.name).toBe('证书.pem')
+
+    const row = await target.one<{
+      taskId: number
+      ownerUserId: number | null
+      repoId: number | null
+      name: string
+      envText: string
+    }>('SELECT "taskId","ownerUserId","repoId","name","envText" FROM "credentials" WHERE "id"=$1', [
+      credentialId,
+    ])
+    expect(Number(row?.taskId)).toBe(taskId)
+    expect(row?.ownerUserId).toBeNull()
+    expect(row?.repoId).toBeNull()
+    expect(row?.name).toBe('证书.pem')
+    // envText 为空（任务凭证不带 env），空值不加密
+    expect(row?.envText).toBe('')
+    const file = await target.one<{ name: string; content: string; sizeBytes: number }>(
+      'SELECT "name","content","sizeBytes" FROM "credentialFiles" WHERE "credentialId"=$1',
+      [credentialId],
+    )
+    expect(file?.name).toBe('证书.pem')
+    expect(file?.content.startsWith('enc:')).toBe(true)
+    expect(Number(file?.sizeBytes)).toBe(Buffer.byteLength('certificate-bytes', 'utf8'))
+    const taskRow = await target.one<{ credentialIds: number[] }>(
+      'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
+      [taskId],
+    )
+    expect(taskRow?.credentialIds).toContain(credentialId)
+
+    const detail = await rpc('credential/get', { id: credentialId }, tokenA)
+    expect(detail.response.status).toBe(200)
+    expect(detail.body).toMatchObject({
+      scope: 'task',
+      canManage: false,
+      canDelete: true,
+      taskId,
+    })
+    const revealed = await rpc('credential/reveal', { id: credentialId }, tokenA)
+    expect(revealed.body.files[0]).toMatchObject({
+      name: '证书.pem',
+      content,
+      contentEncoding: 'base64',
+    })
+    expect(typeof revealed.body.files[0].id).toBe('number')
+
+    // 非成员不可读；超管可读
+    expect((await rpc('credential/get', { id: credentialId }, tokenB)).response.status).toBe(403)
+    expect((await rpc('credential/get', { id: credentialId }, superToken)).response.status).toBe(
+      200,
+    )
+
+    // 只读：save/update 对普通成员与超管都拒绝
+    expect(
+      (await rpc('credential/update', { id: credentialId, name: 'x' }, tokenA)).body.code,
+    ).toBe('InvalidParams')
+    expect(
+      (await rpc('credential/save', { id: credentialId, name: 'x' }, superToken)).body.code,
+    ).toBe('InvalidParams')
+  })
+
+  it('lets repo members read but not manage, and deletes by canReadRepo removing credentialIds', async () => {
+    const repoId = await createRepo(tokenA)
+    const taskId = await createTask(tokenA, repoId)
+    const created = await createTemporary(tokenA, taskId, 'secret.env', 'TOKEN=1')
+    const credentialId = created.body.credentialId as number
+
+    await rpc('repo/addMember', { repoId, userId: userB }, tokenA)
+    expect((await rpc('credential/get', { id: credentialId }, tokenB)).response.status).toBe(200)
+    expect(
+      (await rpc('credential/reveal', { id: credentialId }, tokenB)).body.files[0].content,
+    ).toBe('TOKEN=1')
+
+    expect((await rpc('credential/delete', { id: credentialId }, tokenB)).body).toEqual({
+      deleted: true,
+    })
+    const row = await target.one<{ envText: string; deletedAt: number | null }>(
+      'SELECT "envText","deletedAt" FROM "credentials" WHERE "id"=$1',
+      [credentialId],
+    )
+    expect(row?.envText).toBe('')
+    expect(Number(row?.deletedAt)).toBeGreaterThan(0)
+    const file = await target.one<{ content: string; sizeBytes: number }>(
+      'SELECT "content","sizeBytes" FROM "credentialFiles" WHERE "credentialId"=$1',
+      [credentialId],
+    )
+    expect(file?.content).toBe('')
+    expect(Number(file?.sizeBytes)).toBe(0)
+    const taskRow = await target.one<{ credentialIds: number[] }>(
+      'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
+      [taskId],
+    )
+    expect(taskRow?.credentialIds).not.toContain(credentialId)
+    expect((await rpc('credential/get', { id: credentialId }, tokenA)).response.status).toBe(404)
+  })
+
+  it('cleans task credential content and credentialIds on task close', async () => {
+    const repoId = await createRepo(tokenA)
+    const taskId = await createTask(tokenA, repoId)
+    const created = await createTemporary(tokenA, taskId, 'account.env', 'A=1')
+    const credentialId = created.body.credentialId as number
+
+    const closed = await rpc('task/close', { id: taskId }, tokenA)
+    expect(closed.response.status).toBe(200)
+    const row = await target.one<{ envText: string; deletedAt: number | null }>(
+      'SELECT "envText","deletedAt" FROM "credentials" WHERE "id"=$1',
+      [credentialId],
+    )
+    expect(row?.envText).toBe('')
+    expect(Number(row?.deletedAt)).toBeGreaterThan(0)
+    const file = await target.one<{ content: string; sizeBytes: number }>(
+      'SELECT "content","sizeBytes" FROM "credentialFiles" WHERE "credentialId"=$1',
+      [credentialId],
+    )
+    expect(file?.content).toBe('')
+    expect(Number(file?.sizeBytes)).toBe(0)
+    const taskRow = await target.one<{ credentialIds: number[] }>(
+      'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
+      [taskId],
+    )
+    expect(taskRow?.credentialIds).not.toContain(credentialId)
+    expect((await rpc('credential/get', { id: credentialId }, tokenA)).response.status).toBe(404)
+  })
+
+  it('allows duplicate names and validates content bounds', async () => {
+    const repoId = await createRepo(tokenA)
+    const taskId = await createTask(tokenA, repoId)
+    const first = await createTemporary(tokenA, taskId, 'secret.env', 'A=1')
+    const second = await createTemporary(tokenA, taskId, 'secret.env', 'A=2')
+    expect(first.response.status).toBe(200)
+    expect(second.response.status).toBe(200)
+    expect(first.body.credentialId).not.toBe(second.body.credentialId)
+
+    expect((await createTemporary(tokenA, taskId, 'empty.env', '')).response.status).toBe(400)
+    expect(
+      (await createTemporary(tokenA, taskId, 'bad.env', '!!!', 'base64')).response.status,
+    ).toBe(400)
+    const tooLarge = 'x'.repeat(100 * 1024 + 1)
+    expect((await createTemporary(tokenA, taskId, 'big.env', tooLarge)).response.status).toBe(400)
+
+    // 关闭的任务不接受新凭证
+    const otherTaskId = await createTask(tokenA, repoId, 'Closed')
+    await rpc('task/close', { id: otherTaskId }, tokenA)
+    expect((await createTemporary(tokenA, otherTaskId, 'late.env', 'A=1')).response.status).toBe(
+      409,
+    )
+  })
+
+  it('applies id-keyed upsertFiles/removeFiles on persistent credentials in both handlers', async () => {
+    const created = await rpc(
+      'credential/create',
+      {
+        name: 'Persistent',
+        files: [{ name: 'id_rsa', content: 'key-v1', contentEncoding: 'utf8' }],
+      },
+      tokenA,
+    )
+    expect(created.response.status).toBe(200)
+    const credentialId = created.body.id as number
+    const detail = await rpc('credential/get', { id: credentialId }, tokenA)
+    const file = detail.body.files[0] as { id: number; name: string }
+    expect(file.name).toBe('id-rsa')
+    expect((await rpc('credential/reveal', { id: credentialId }, tokenA)).body.files[0].id).toBe(
+      file.id,
+    )
+
+    // 有 id 改内容（保留 id）
+    await rpc(
+      'credential/update',
+      {
+        id: credentialId,
+        upsertFiles: [{ id: file.id, content: 'key-v2', contentEncoding: 'utf8' }],
+      },
+      tokenA,
+    )
+    let revealed = await rpc('credential/reveal', { id: credentialId }, tokenA)
+    expect(revealed.body.files[0]).toMatchObject({ id: file.id, name: 'id-rsa', content: 'key-v2' })
+
+    // 有 id 改名（不重传内容）
+    await rpc(
+      'credential/update',
+      { id: credentialId, upsertFiles: [{ id: file.id, name: 'id-rsa.pem' }] },
+      tokenA,
+    )
+    revealed = await rpc('credential/reveal', { id: credentialId }, tokenA)
+    expect(revealed.body.files[0]).toMatchObject({ id: file.id, name: 'id-rsa.pem' })
+
+    // save 新增（无 id 按规范化名 upsert）
+    await rpc(
+      'credential/save',
+      {
+        id: credentialId,
+        upsertFiles: [{ name: 'config.json', content: '{}', contentEncoding: 'utf8' }],
+      },
+      tokenA,
+    )
+    revealed = await rpc('credential/reveal', { id: credentialId }, tokenA)
+    const config = revealed.body.files.find(
+      (item: { name: string }) => item.name === 'config.json',
+    ) as { id: number }
+    expect(config).toBeTruthy()
+    expect(revealed.body.files).toHaveLength(2)
+
+    // content 无 contentEncoding / 同请求重复 id / 两个无 id 同名 / 改名撞名 / files 与增量互斥
+    expect(
+      (
+        await rpc(
+          'credential/update',
+          { id: credentialId, upsertFiles: [{ id: config.id, content: 'x' }] },
+          tokenA,
+        )
+      ).body.code,
+    ).toBe('InvalidParams')
+    expect(
+      (
+        await rpc(
+          'credential/update',
+          {
+            id: credentialId,
+            upsertFiles: [
+              { id: config.id, content: 'a', contentEncoding: 'utf8' },
+              { id: config.id, content: 'b', contentEncoding: 'utf8' },
+            ],
+          },
+          tokenA,
+        )
+      ).body.code,
+    ).toBe('InvalidParams')
+    expect(
+      (
+        await rpc(
+          'credential/update',
+          {
+            id: credentialId,
+            upsertFiles: [
+              { name: 'a.txt', content: 'x', contentEncoding: 'utf8' },
+              { name: 'a.txt', content: 'y', contentEncoding: 'utf8' },
+            ],
+          },
+          tokenA,
+        )
+      ).body.code,
+    ).toBe('InvalidParams')
+    expect(
+      (
+        await rpc(
+          'credential/update',
+          { id: credentialId, upsertFiles: [{ id: config.id, name: 'id-rsa.pem' }] },
+          tokenA,
+        )
+      ).body.code,
+    ).toBe('InvalidParams')
+    expect(
+      (await rpc('credential/update', { id: credentialId, files: [], upsertFiles: [] }, tokenA))
+        .body.code,
+    ).toBe('InvalidParams')
+
+    // 按 id 删除
+    await rpc('credential/update', { id: credentialId, removeFiles: [{ id: config.id }] }, tokenA)
+    revealed = await rpc('credential/reveal', { id: credentialId }, tokenA)
+    expect(revealed.body.files).toHaveLength(1)
+  })
+
+  it('validates credential mentions on comment/create and task create/update', async () => {
+    const repoId = await createRepo(tokenA)
+    const taskA = await createTask(tokenA, repoId, 'A')
+    const taskB = await createTask(tokenA, repoId, 'B')
+    const other = await createTemporary(tokenA, taskB, 'other.env', 'B=1')
+    const otherId = other.body.credentialId as number
+
+    // 跨任务 mention：在任务 A 引用任务 B 的凭证 → 拒绝整条评论
+    const cross = await rpc(
+      'comment/create',
+      { taskId: taskA, content: `请用 [other](mention://credential/${otherId})` },
+      tokenA,
+    )
+    expect(cross.response.status).toBe(400)
+    expect(cross.body.code).toBe('InvalidParams')
+
+    // 已删持久凭证 mention → 整条评论失败
+    const persistent = await rpc('credential/create', { name: 'Deleted' }, tokenA)
+    const persistentId = persistent.body.id as number
+    await rpc('credential/delete', { id: persistentId }, tokenA)
+    const deletedMention = await rpc(
+      'comment/create',
+      { taskId: taskA, content: `[gone](mention://credential/${persistentId})` },
+      tokenA,
+    )
+    expect(deletedMention.response.status).toBe(400)
+    expect(deletedMention.body.code).toBe('InvalidParams')
+
+    // 不存在的凭证 id → 拒绝
+    const missing = await rpc(
+      'comment/create',
+      { taskId: taskA, content: '[x](mention://credential/999999)' },
+      tokenA,
+    )
+    expect(missing.response.status).toBe(400)
+    expect(missing.body.code).toBe('InvalidParams')
+
+    // task/create description 引用 task 凭证 → 拒绝
+    const taskCreate = await rpc(
+      'task/create',
+      { repoId, title: 'C', description: `[other](mention://credential/${otherId})` },
+      tokenA,
+    )
+    expect(taskCreate.response.status).toBe(400)
+    expect(taskCreate.body.code).toBe('InvalidParams')
+
+    // task/update 新增本任务凭证 mention → credentialIds 并集；评论引用成功
+    const own = await createTemporary(tokenA, taskA, 'own.env', 'A=1')
+    const ownId = own.body.credentialId as number
+    const updated = await rpc(
+      'task/update',
+      { id: taskA, description: `[own](mention://credential/${ownId})` },
+      tokenA,
+    )
+    expect(updated.response.status).toBe(200)
+    const taskRow = await target.one<{ credentialIds: number[] }>(
+      'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
+      [taskA],
+    )
+    expect(taskRow?.credentialIds).toContain(ownId)
+    const ok = await rpc(
+      'comment/create',
+      { taskId: taskA, content: `[own](mention://credential/${ownId})` },
+      tokenA,
+    )
+    expect(ok.response.status).toBe(200)
+  })
+})
