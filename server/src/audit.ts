@@ -148,6 +148,19 @@ function toRow(input: AuditEventInput) {
   }
 }
 
+/** 只把发生变化（且本次提供了新值）的标量字段写进 before/after；类型原样保留（null 记 null）。 */
+export function putChanged(
+  before: AuditFields,
+  after: AuditFields,
+  key: string,
+  prev: AuditScalar,
+  next: AuditScalar | undefined,
+): void {
+  if (next === undefined || prev === next) return
+  before[key] = prev
+  after[key] = next
+}
+
 export async function recordAudit(tx: TaskTransaction, input: AuditEventInput): Promise<void> {
   try {
     await tx.insert(auditEvents).values(toRow(input))
@@ -156,9 +169,15 @@ export async function recordAudit(tx: TaskTransaction, input: AuditEventInput): 
   }
 }
 
-export async function recordAuditStandalone(orm: ServerOrm, input: AuditEventInput): Promise<void> {
+export async function recordAuditStandalone(
+  orm: ServerOrm,
+  input: AuditEventInput,
+  options: { dedupe?: boolean } = {},
+): Promise<void> {
   try {
-    await orm.insert(auditEvents).values(toRow(input))
+    const row = toRow(input)
+    if (options.dedupe) await orm.insert(auditEvents).values(row).onConflictDoNothing()
+    else await orm.insert(auditEvents).values(row)
   } catch (error) {
     throw new AuditWriteError(error)
   }
