@@ -45,6 +45,16 @@
 - **破坏性迁移（DROP TABLE / DROP COLUMN）的回滚评估要实测 ORM 生成的 SQL**：回退旧 binary 依赖部署前 DB 备份——旧 binary 用 table 对象 select（如 `select({ agent: agents })`）时，drizzle 会展开成显式列清单（含被删列），未恢复备份前该查询直接 `42703 column does not exist`（删表为 `42P01`）。回滚口径写成「恢复 DB 备份 + 回退镜像」绑定，不能只回退镜像；判据用目标 ORM 实际生成的 SQL 实测（drizzle 用 `.toSQL()` 打印），不凭印象。
 - **「清理残留」类验收的 grep 口径**：同时覆盖英文标识符、语义等价的本地语言词（如「记忆池」）与大小写变体，例 `rg -ni 'memoryPool|记忆池' server/src daemon/src webapp/src`（或等价 `grep -rniE`）；豁免范围（不可改的历史迁移、docs 历史文本、必需的负向断言/fixture）写死在提案里，不只在实施时口头说明。
 
+## 送审门禁
+
+`request-review` 前，除各模块聚合门禁（server `npm run check`、daemon `bun run check`、webapp `npm run check`）外，还必须满足两条：
+
+- **合并态全量门禁**：PR 落后 main，或 main 已含迁移 / 数据模型 / 密文字段变更时，必须在「本分支 + 最新 main」的合并态跑全量门禁，不能只看 GitHub 的 `mergeable` / 文件无重叠——`mergeable` 只证明文本可合，不证明合并后的 schema 与代码自洽。
+  - 测试夹具不得硬编码可能被迁移删除或加密的列 / 字段，改用与迁移同步的 helper（如 SEC-01 的 `encryptSeededSecrets`）。
+  - 反例（AUTH-02）：main `0052_drop-legacy-memory.sql` 删除 `agents.memoryPoolId`、SEC-01 加密 `computers.computerToken`，测试夹具仍硬编码旧列 / 明文，分支上单测全绿，合并后才红。
+- **门禁退出码不得被管道吞掉**：门禁命令不得用管道尾部取退出码，必须以真实退出码为准（合法管道仍可用）；显式核对退出码，或用 `set -o pipefail`。
+  - 反例（AUTH-02）：`npm run lint 2>&1 | tail` 的退出码取自 `tail`（恒 0），掩盖 lint 失败，被 reviewer `request-changes`。
+
 ## 提交
 
 - commit-msg hook 要求提交信息含独立一行 `ALL_TESTS_PASSED`；纯 docs 提交用 `SKIP_TEST_CHECK=1` 并在 message 注明 docs-only。hook 禁止直接提交 main、要求无未暂存/未跟踪文件。
