@@ -16,8 +16,7 @@ it('classifies every Server method as audited or excluded exactly once', () => {
   // 并集 = SERVER_METHODS（按 method 名，无重叠无遗漏）
   expect([...new Set([...audited, ...excluded])].sort()).toEqual([...SERVER_METHODS].sort())
 
-  // S1 的 audited 只有 auth/login、auth/logout
-  expect([...audited].sort()).toEqual(['auth/login', 'auth/logout'])
+  // 不枚举 audited 精确集合（会随分片增长）；覆盖性由并集 = SERVER_METHODS 锁定。
 
   // audited 元数据完整
   for (const entry of AUDIT_METHODS.audited) {

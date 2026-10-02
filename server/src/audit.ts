@@ -192,6 +192,13 @@ export async function resolveAuditActor(ctx: HandlerCtx): Promise<AuditActor | n
   return null
 }
 
+/** handler 成功审计用：解析不到 actor 即 fail-closed（提案 3.3 规则 4）。 */
+export async function requireAuditActor(ctx: HandlerCtx): Promise<AuditActor> {
+  const actor = await resolveAuditActor(ctx)
+  if (!actor) throw new RpcError('InternalError', 'Audit actor is unavailable')
+  return actor
+}
+
 /** 限流拒绝与参数错误不写审计（限流拒绝见记忆 #112）。 */
 const FAILURE_AUDIT_SKIPPED_CODES = new Set<string>(['InvalidParams', 'TooManyRequests'])
 

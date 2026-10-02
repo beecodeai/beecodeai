@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { runAgentSelfTest } from './agent-self-test.js'
+import { recordAuditStandalone, requireAuditActor } from './audit.js'
 import { isCanonicalBuildId } from './build-id-format.js'
 import { assertComputer, IdSchema, parse, type Register, sql } from './business-shared.js'
 import { canonicalComputerPlatform } from './computer-platform.js'
@@ -39,13 +40,14 @@ import {
   usageResponse,
 } from './transient-schemas.js'
 
-type Target = { computerId: number; instanceId?: string }
+type Target = { computerId: number; instanceId?: string; name?: string }
 async function computerTarget(ctx: Parameters<RpcHandler>[0], computerId: number): Promise<Target> {
   const row = await assertComputer(sql(ctx), computerId)
   if (typeof row.computerToken !== 'string')
     throw new RpcError('ComputerOffline', 'Computer is not enrolled', { computerId })
   return {
     computerId,
+    ...(typeof row.name === 'string' ? { name: row.name } : {}),
     ...(row.instanceId ? { instanceId: String(row.instanceId) } : {}),
   }
 }
@@ -242,13 +244,27 @@ const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
 }
 const computerRuntimeInstall: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, runtimeType: z.string().min(1) }).strict(), raw)
-  return call(
+  const actor = await requireAuditActor(ctx)
+  const target = await controlComputerTarget(ctx, p.id)
+  const result = await call(
     ctx,
-    await controlComputerTarget(ctx, p.id),
+    target,
     'runtime/install',
     { runtimeType: p.runtimeType },
     toolInstallResponse,
   )
+  // B 类：Server→Daemon 代理无 Server 事务，成功审计独立写；写失败 fail-closed 报错、不降级。
+  await recordAuditStandalone(sql(ctx), {
+    action: 'computer/runtimeInstall',
+    targetType: 'computer',
+    targetId: p.id,
+    targetName: target.name ?? null,
+    actor,
+    after: { runtimeType: p.runtimeType, installing: result.installing },
+    sourceIp: ctx.sourceIp ?? null,
+    requestId: ctx.requestId,
+  })
+  return result
 }
 const sessionStatus: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ sessionId: IdSchema }).strict(), raw)
