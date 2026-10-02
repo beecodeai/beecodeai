@@ -13,10 +13,20 @@ export interface ProviderFormValues {
   order: string
 }
 
+/** 已有密钥的掩码态控制；无既有密钥（创建/未配置）时不传。 */
+export interface ProviderSecretControls {
+  hasApiKey: boolean
+  revealed: boolean
+  revealing: boolean
+  onReveal: () => void
+  onReplace: () => void
+}
+
 interface ProviderFormFieldsProps {
   values: ProviderFormValues
   onChange: <K extends keyof ProviderFormValues>(key: K, value: ProviderFormValues[K]) => void
   nameError?: string
+  secret?: ProviderSecretControls
 }
 
 export function parseProviderModels(value: string): Array<{ id: string }> {
@@ -30,7 +40,12 @@ export function parseProviderModels(value: string): Array<{ id: string }> {
   ].map((id) => ({ id }))
 }
 
-export function ProviderFormFields({ values, onChange, nameError }: ProviderFormFieldsProps) {
+export function ProviderFormFields({
+  values,
+  onChange,
+  nameError,
+  secret,
+}: ProviderFormFieldsProps) {
   function stepOrder(delta: number) {
     const current = values.order.trim() === '' ? 0 : Number(values.order)
     onChange('order', String((Number.isFinite(current) ? current : 0) + delta))
@@ -83,14 +98,42 @@ export function ProviderFormFields({ values, onChange, nameError }: ProviderForm
           </span>
         </div>
       </div>
-      <PasswordInput
-        id="provider-api-key"
-        label="API Key"
-        value={values.apiKey}
-        onChange={(value) => onChange('apiKey', value)}
-        className="px-4 py-3"
-        required
-      />
+      {secret?.hasApiKey && !secret.revealed ? (
+        <div className="px-4 py-3">
+          <span className="mb-2 block text-xs text-muted-foreground">
+            API Key<span className="ml-0.5 text-destructive">*</span>
+          </span>
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-input bg-background px-3 py-2.5">
+            <span className="font-mono text-sm text-muted-foreground">••••••••</span>
+            <span className="flex shrink-0 items-center gap-3">
+              <button
+                type="button"
+                className="text-[13px] font-medium text-primary disabled:opacity-50"
+                disabled={secret.revealing}
+                onClick={secret.onReveal}
+              >
+                {secret.revealing ? '查看中…' : '查看'}
+              </button>
+              <button
+                type="button"
+                className="text-[13px] font-medium text-primary"
+                onClick={secret.onReplace}
+              >
+                更换密钥
+              </button>
+            </span>
+          </div>
+        </div>
+      ) : (
+        <PasswordInput
+          id="provider-api-key"
+          label="API Key"
+          value={values.apiKey}
+          onChange={(value) => onChange('apiKey', value)}
+          className="px-4 py-3"
+          required
+        />
+      )}
       <label htmlFor="provider-openai-url" className="block px-4 py-3">
         <span className="mb-2 block text-xs text-muted-foreground">OpenAI API 地址</span>
         <Input

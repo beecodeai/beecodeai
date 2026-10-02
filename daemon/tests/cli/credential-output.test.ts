@@ -1,16 +1,19 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { decode } from '@toon-format/toon'
 import { describe, expect, it } from 'vitest'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
 describe('credential default output 安全边界', () => {
-  it('credential get 展示 envText，但绝不展示文件 content', async () => {
+  it('credential get 只展示元数据，不含 envText 与文件 content', async () => {
     const { result } = await runWithJsonResponse(['credential', 'get', '--id', '46'], {
       id: 46,
       name: 'qa',
       description: '',
       instructions: '',
       repoId: 47,
-      autoMaterialize: false,
+      envConfigured: true,
       envText: 'ENV_SECRET_ABC=1\n',
       files: [
         {
@@ -28,10 +31,59 @@ describe('credential default output 安全边界', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('ENV_SECRET_ABC')
     expect(result.stdout).toContain('x.env')
     expect(result.stdout).toContain('sizeBytes')
+    expect(result.stdout).not.toContain('ENV_SECRET_ABC')
     expect(result.stdout).not.toContain('FILE_SECRET_XYZ')
+  })
+
+  it('credential reveal 显式展示 envText，但仍不展示文件 content', async () => {
+    const { result } = await runWithJsonResponse(['credential', 'reveal', '--id', '46'], {
+      id: 46,
+      envText: 'ENV_SECRET_ABC=1\n',
+      files: [{ name: 'x.env', content: 'FILE_SECRET_XYZ=2\n', contentEncoding: 'utf8' }],
+      updatedAt: 2,
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain('ENV_SECRET_ABC')
+    expect(result.stdout).toContain('x.env')
+    expect(result.stdout).not.toContain('FILE_SECRET_XYZ')
+  })
+
+  it('credential update 只有 --clear-env 才发 null 清空', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['credential', 'update', '--id', '46', '--clear-env'],
+      { id: 46, name: 'qa', envConfigured: false },
+    )
+    expect(result.exitCode).toBe(0)
+    expect(requests.at(-1)?.body).toEqual({ id: 46, envText: null })
+  })
+
+  it('credential update --env-text 空串报错并提示 --clear-env，不发请求', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['credential', 'update', '--id', '46', '--env-text', ''],
+      { id: 46 },
+    )
+    expect(result.exitCode).not.toBe(0)
+    expect(result.stderr).toContain('--clear-env')
+    expect(requests).toHaveLength(0)
+  })
+
+  it('credential update 空 env 文件报错并提示 --clear-env', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'beecodeai-cli-'))
+    try {
+      const emptyEnv = join(dir, 'empty.env')
+      writeFileSync(emptyEnv, '')
+      const { result } = await runWithJsonResponse(
+        ['credential', 'update', '--id', '46', '--env-file', emptyEnv],
+        { id: 46 },
+      )
+      expect(result.exitCode).not.toBe(0)
+      expect(result.stderr).toContain('--clear-env')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('credential list 用 envConfigured，且即使响应带 envText 也不输出', async () => {

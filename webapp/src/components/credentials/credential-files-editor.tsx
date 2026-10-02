@@ -30,6 +30,8 @@ export interface CredentialFileEditorItem {
   name: string
   contentEncoding: 'utf8' | 'base64'
   content: string
+  /** 内容是否已从 reveal 取回；未取回时只展示元数据。 */
+  contentLoaded: boolean
   revealed: boolean
   deleted: boolean
   isNew: boolean
@@ -47,6 +49,7 @@ export function createNewFileEditor(): CredentialFileEditorItem {
     name: '',
     contentEncoding: 'utf8',
     content: '',
+    contentLoaded: true,
     revealed: true,
     deleted: false,
     isNew: true,
@@ -66,6 +69,7 @@ export async function fileToEditor(file: File): Promise<CredentialFileEditorItem
     name: file.name,
     contentEncoding: text !== null ? 'utf8' : 'base64',
     content: text ?? bytesToBase64(bytes),
+    contentLoaded: true,
     revealed: true,
     deleted: false,
     isNew: true,

@@ -75,8 +75,11 @@ describe('SEC-01 secret encryption', () => {
     expect(storedFile?.content).toMatch(/^enc:aes:/)
 
     const detail = await rpc('credential/get', { id })
-    expect(detail.body.envText).toBe('TOKEN=super-secret')
-    expect((detail.body.files as Array<Record<string, unknown>>)[0]?.content).toBe('file-secret')
+    expect(detail.body).not.toHaveProperty('envText')
+    expect((detail.body.files as Array<Record<string, unknown>>)[0]).not.toHaveProperty('content')
+    const revealed = await rpc('credential/reveal', { id })
+    expect(revealed.body.envText).toBe('TOKEN=super-secret')
+    expect((revealed.body.files as Array<Record<string, unknown>>)[0]?.content).toBe('file-secret')
 
     const list = await rpc('credential/list', {})
     const item = (list.body.items as Array<Record<string, unknown>>).find((x) => x.id === id)
@@ -100,7 +103,7 @@ describe('SEC-01 secret encryption', () => {
     })
     expect(created.response.status).toBe(200)
     const id = Number(created.body.id)
-    expect(created.body.apiKey).toBe('sk-provider-secret')
+    expect(created.body).not.toHaveProperty('apiKey')
     expect(created.body.hasApiKey).toBe(true)
 
     const stored = await target.one<{ apiKey: string }>(
@@ -109,7 +112,8 @@ describe('SEC-01 secret encryption', () => {
     )
     expect(stored?.apiKey).toMatch(/^enc:aes:/)
     const got = await rpc('modelProvider/get', { id })
-    expect(got.body.apiKey).toBe('sk-provider-secret')
+    expect(got.body).not.toHaveProperty('apiKey')
+    expect((await rpc('modelProvider/reveal', { id })).body.apiKey).toBe('sk-provider-secret')
   })
 
   it('encrypts serverConfig value at rest and returns plaintext', async () => {

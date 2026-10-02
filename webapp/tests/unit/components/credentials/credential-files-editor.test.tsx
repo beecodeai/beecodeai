@@ -23,6 +23,7 @@ function makeItem(overrides: Partial<CredentialFileEditorItem> = {}): Credential
     name: 'sa.json',
     contentEncoding: 'utf8',
     content: '{}',
+    contentLoaded: true,
     revealed: false,
     deleted: false,
     isNew: true,

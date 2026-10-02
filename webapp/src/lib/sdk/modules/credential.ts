@@ -4,9 +4,10 @@
  * POST /api/credential/{action}
  *
  * 安全契约：
- * - list / create / update 返回 CredentialSummary（不含 envText 与文件 content）
- * - get 返回 CredentialDetail（含 envText 与所有文件 content，编辑页使用）
+ * - list / create / update / get / save 都只返回元数据（不含 envText 与文件 content）
+ * - reveal 是唯一明文入口，返回 envText 与文件 content（编辑页主动查看时调用）
  * - 写接口 files 只传 name/content/contentEncoding，不传 id/sizeBytes
+ * - 编辑时 envText：省略=不改、null=清空、非空=覆盖、''=忽略（兼容旧端）
  */
 
 import type { HttpClient } from '../http-transport.js'
@@ -22,8 +23,18 @@ export interface CredentialFileMeta {
   updatedAt: number
 }
 
-export interface CredentialFileDetail extends CredentialFileMeta {
+/** reveal 返回的文件：只有读取所需的三个字段。 */
+export interface CredentialRevealFile {
+  name: string
   content: string
+  contentEncoding: 'utf8' | 'base64'
+}
+
+export interface CredentialReveal {
+  id: number
+  envText: string
+  files: CredentialRevealFile[]
+  updatedAt: number
 }
 
 export interface CredentialAccessRow {
@@ -54,8 +65,6 @@ export interface CredentialSummary {
 }
 
 export interface CredentialDetail extends CredentialSummary {
-  envText: string
-  files: CredentialFileDetail[]
   access: CredentialAccessRow[]
 }
 
@@ -81,7 +90,8 @@ export interface UpdateCredentialParams {
   name?: string
   description?: string
   instructions?: string
-  envText?: string
+  /** 省略=不改；null=清空；非空=覆盖；''=忽略 */
+  envText?: string | null
   /** 仅允许与当前归属相同；变更请用 save */
   repoId?: number | null
   autoMaterialize?: boolean
@@ -95,7 +105,8 @@ export interface SaveCredentialParams {
   name?: string
   description?: string
   instructions?: string
-  envText?: string
+  /** 省略=不改；null=清空；非空=覆盖；''=忽略 */
+  envText?: string | null
   /** undefined=文件不变，[]=清空，非空=完整文件快照 */
   files?: CredentialFileWrite[]
   /** 省略=不改归属；null=个人；number=库内负责库 */
@@ -121,6 +132,11 @@ export class CredentialModule {
 
   get(params: { id: number }): Promise<CredentialDetail> {
     return this.#http.post('credential/get', { ...params })
+  }
+
+  /** 唯一明文入口：主动查看时调用。 */
+  reveal(params: { id: number }): Promise<CredentialReveal> {
+    return this.#http.post('credential/reveal', { ...params })
   }
 
   create(params: CreateCredentialParams): Promise<CredentialSummary> {

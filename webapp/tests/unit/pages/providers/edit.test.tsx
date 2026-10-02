@@ -11,8 +11,8 @@ vi.mock('@/services/agent-client', () => ({ getClient: vi.fn() }))
 const provider = {
   id: 31,
   name: 'Provider QA',
-  apiKey: 'sk-test',
   anthropicUrl: 'https://api.example.test',
+  hasApiKey: true,
   openaiUrl: 'https://api.example.test/v1',
   isSupportResponsesApi: false,
   models: [{ id: 'm1' }, { id: 'm2' }],
@@ -33,7 +33,13 @@ function renderEdit() {
 
 function setup({ agentModelId }: { agentModelId: string | null }) {
   const get = vi.fn().mockResolvedValue(provider)
-  vi.mocked(getClient).mockReturnValue({ modelProvider: { get } } as never)
+  const reveal = vi.fn().mockResolvedValue({
+    id: 31,
+    apiKey: 'sk-revealed',
+    hasApiKey: true,
+    updatedAt: 1,
+  })
+  vi.mocked(getClient).mockReturnValue({ modelProvider: { get, reveal } } as never)
   const updateProvider = vi.fn().mockResolvedValue(provider)
   useProviderStore.setState({
     providers: [],
@@ -84,6 +90,27 @@ describe('ProviderEdit model removal impact', () => {
     expect(await screen.findByText('引用被移除模型的 Agent（1）')).toBeInTheDocument()
     expect(screen.getByText('QA Agent')).toBeInTheDocument()
     expect(updateProvider).not.toHaveBeenCalled()
+  })
+
+  it('REVEAL-01：未查看密钥时保存省略 apiKey', async () => {
+    const { updateProvider } = setup({ agentModelId: 'm1' })
+    renderEdit()
+
+    expect(await screen.findByRole('button', { name: '查看' })).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText(/模型 ID/), { target: { value: 'm2' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存', exact: true }))
+    fireEvent.click(await screen.findByRole('button', { name: '确认保存' }))
+
+    await waitFor(() => expect(updateProvider).toHaveBeenCalled())
+    expect(updateProvider.mock.calls[0]?.[1]).not.toHaveProperty('apiKey')
+  })
+
+  it('REVEAL-01：查看后填入库存密钥', async () => {
+    setup({ agentModelId: 'm1' })
+    renderEdit()
+
+    fireEvent.click(await screen.findByRole('button', { name: '查看' }))
+    await waitFor(() => expect(screen.getByDisplayValue('sk-revealed')).toBeInTheDocument())
   })
 
   it('saves the new model list after confirming the impact', async () => {

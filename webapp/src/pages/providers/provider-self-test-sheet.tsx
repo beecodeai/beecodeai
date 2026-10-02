@@ -51,16 +51,16 @@ export function ProviderSelfTestSheet({
   const [error, setError] = useState('')
   const openedRef = useRef(false)
   const { copy, copied } = useClipboard()
-  const { apiKey, anthropicUrl, openaiUrl, isSupportResponsesApi } = config
+  const { apiKey, providerId, anthropicUrl, openaiUrl, isSupportResponsesApi } = config
 
   const missingFor = useCallback(
     (modelId: string) => {
       if (!modelId) return '请先填写模型 ID'
-      if (!apiKey.trim()) return '请先填写 API Key'
+      if (!apiKey?.trim() && providerId === undefined) return '请先填写 API Key'
       if (!anthropicUrl?.trim() && !openaiUrl?.trim()) return '请先填写 API 地址'
       return ''
     },
-    [anthropicUrl, apiKey, openaiUrl],
+    [anthropicUrl, apiKey, openaiUrl, providerId],
   )
 
   const runTest = useCallback(
@@ -75,7 +75,8 @@ export function ProviderSelfTestSheet({
       setResults([])
       try {
         const response = await client.modelProvider.selfTest({
-          apiKey,
+          ...(apiKey ? { apiKey } : {}),
+          ...(providerId === undefined ? {} : { providerId }),
           anthropicUrl,
           openaiUrl,
           isSupportResponsesApi,
@@ -88,7 +89,7 @@ export function ProviderSelfTestSheet({
         setTesting(false)
       }
     },
-    [anthropicUrl, apiKey, isSupportResponsesApi, missingFor, openaiUrl],
+    [anthropicUrl, apiKey, isSupportResponsesApi, missingFor, openaiUrl, providerId],
   )
 
   useEffect(() => {

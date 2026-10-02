@@ -111,11 +111,11 @@ describe('legacy center API behavior', () => {
     })
     expect(created.response.status).toBe(200)
     expect(created.body).toMatchObject({
-      apiKey: 'secret',
       hasApiKey: true,
       models: [{ id: 'model-a[1m]' }],
       modelApis: ['openai.chat', 'openai.responses'],
     })
+    expect(created.body).not.toHaveProperty('apiKey')
 
     const list = await rpc('modelProvider/list')
     expect(list.body).toEqual({
@@ -141,8 +141,9 @@ describe('legacy center API behavior', () => {
       models: [{ id: 'model-b' }],
     })
     expect(updated.body).toMatchObject({ hasApiKey: true, models: [{ id: 'model-b' }] })
-    expect(updated.body.apiKey).toBe('next')
-    expect((await rpc('modelProvider/get', { id: 1 })).body.apiKey).toBe('next')
+    expect(updated.body).not.toHaveProperty('apiKey')
+    expect((await rpc('modelProvider/get', { id: 1 })).body).not.toHaveProperty('apiKey')
+    expect((await rpc('modelProvider/reveal', { id: 1 })).body.apiKey).toBe('next')
   })
 
   it('uses legacy Credential Summary/Detail shapes and createdAt-desc ordering', async () => {
@@ -200,11 +201,16 @@ describe('legacy center API behavior', () => {
     expect(JSON.stringify(list)).not.toContain('hello')
 
     const detail = (await rpc('credential/get', { id: 5 })).body
+    expect(detail).not.toHaveProperty('envText')
     const detailFiles = detail.files as Record<string, unknown>[]
     expect(Object.keys(detailFiles[0] ?? {}).sort()).toEqual(
-      ['id', 'name', 'content', 'contentEncoding', 'sizeBytes', 'createdAt', 'updatedAt'].sort(),
+      ['id', 'name', 'contentEncoding', 'sizeBytes', 'createdAt', 'updatedAt'].sort(),
     )
-    expect(detail).toMatchObject({ envText: 'TOKEN=x', files: [{ content: 'hello' }] })
+    expect(detailFiles[0]).not.toHaveProperty('content')
+    expect((await rpc('credential/reveal', { id: 5 })).body).toMatchObject({
+      envText: 'TOKEN=x',
+      files: [{ content: 'hello' }],
+    })
 
     const created = await rpc('credential/create', {
       name: 'Created',
@@ -307,7 +313,7 @@ describe('legacy center API behavior', () => {
       repoId: ownerRepo.body.id,
       envText: ' A=  value  \n',
     })
-    expect((await rpc('credential/get', { id: 1 })).body.envText).toBe(' A=  value  \n')
+    expect((await rpc('credential/reveal', { id: 1 })).body.envText).toBe(' A=  value  \n')
     const badId = await rpc('credential/create', { name: '   ', repoId: ownerRepo.body.id })
     expect(badId.response.status).toBe(400)
     expect(badId.body.code).toBe('InvalidParams')

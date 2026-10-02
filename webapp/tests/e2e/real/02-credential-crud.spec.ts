@@ -29,6 +29,7 @@ test('Credential two-scope management reads back from the real Server', async ({
       url.pathname === '/credentials/create' && url.searchParams.get('repoId') === String(repo.id),
   )
   await page.getByPlaceholder('例如 阿里云 OSS').fill(createdName)
+  await page.getByPlaceholder(/MYSQL_HOST/).fill('E2E_TOKEN=secret')
   const createResponse = await expectMutation(page, 'credential/create', async () => {
     await page.getByRole('button', { name: '创建', exact: true }).click()
   })
@@ -36,7 +37,7 @@ test('Credential two-scope management reads back from the real Server', async ({
     name: createdName,
     description: '',
     instructions: '',
-    envText: '',
+    envText: 'E2E_TOKEN=secret',
     files: [],
     repoId: repo.id,
   })
@@ -58,9 +59,28 @@ test('Credential two-scope management reads back from the real Server', async ({
     enabled: true,
   })
 
-  // 详情：改内容后保存（update 不带归属）
+  // 详情：默认掩码，主动查看才调 reveal
   await page.getByText(createdName, { exact: true }).click()
   await expect(page).toHaveURL(new RegExp('/credentials/' + id + '/detail$'))
+  await expect(page.getByRole('button', { name: '查看', exact: true })).toBeVisible()
+  await expect(page.getByPlaceholder(/MYSQL_HOST/)).toHaveCount(0)
+  await page.setViewportSize({ width: 360, height: 800 })
+  await testInfo.attach('credential-detail-masked', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const revealResponse = await expectMutation(page, 'credential/reveal', async () => {
+    await page.getByRole('button', { name: '查看', exact: true }).click()
+  })
+  await expect(page.getByPlaceholder(/MYSQL_HOST/)).toHaveValue('E2E_TOKEN=secret')
+  await page.setViewportSize({ width: 360, height: 800 })
+  await testInfo.attach('credential-detail-revealed', {
+    body: await page.screenshot(),
+    contentType: 'image/png',
+  })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  // 改名称（秘密未改 → 保存省略 envText/files）
   await page.getByPlaceholder('例如 阿里云 OSS').fill(updatedName)
   // 未保存离开守卫：点返回弹确认，取消后留在页内
   await page.getByRole('button', { name: '返回' }).click()
@@ -68,7 +88,7 @@ test('Credential two-scope management reads back from the real Server', async ({
   await expect(leaveDialog.getByText('有未保存的改动，确定离开吗？')).toBeVisible()
   await leaveDialog.getByRole('button', { name: '取消', exact: true }).click()
   await expect(page).toHaveURL(new RegExp('/credentials/' + id + '/detail$'))
-  // 一次 credential/save 提交内容
+  // 一次 credential/save 提交内容；已查看但未改的秘密字段省略
   const saveResponse = await expectMutation(page, 'credential/save', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
   })
@@ -77,8 +97,6 @@ test('Credential two-scope management reads back from the real Server', async ({
     name: updatedName,
     description: '',
     instructions: '',
-    envText: '',
-    files: [],
     expectedUpdatedAt: expect.any(Number),
   })
   // 保存成功后的界面状态：无错误 / 无 TypeError、保存禁用（dirty 清除）、刷新后值一致
@@ -123,6 +141,7 @@ test('Credential two-scope management reads back from the real Server', async ({
           credentialId: id,
           repoId: repo.id,
           create: { url: createResponse.url(), httpStatus: createResponse.status() },
+          reveal: { url: revealResponse.url(), httpStatus: revealResponse.status() },
           save: { url: saveResponse.url(), httpStatus: saveResponse.status() },
           delete: { url: deleteResponse.url(), httpStatus: deleteResponse.status() },
         },

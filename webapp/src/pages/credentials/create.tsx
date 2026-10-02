@@ -2,10 +2,11 @@
  * CredentialForm — 创建凭证 / 凭证详情与编辑
  *
  * 编辑页是一个表单：归属 / 用于 / 内容都进表单，底部「保存」一次提交（credential/save，单事务）。
+ * 秘密默认掩码：只有主动点「查看密钥」才调 credential/reveal；未查看且未修改的秘密字段保存时省略。
  * 有改动才可保存；未保存离开（返回 / 手势 / 路由）统一确认；删除独立确认。
  */
 import { ChevronDown, Loader2, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { CredentialFilesEditor } from '@/components/credentials/credential-files-editor'
@@ -30,20 +31,20 @@ import type { CredentialDetail } from '@/lib/sdk/modules/credential.js'
 import { useUnsavedChanges } from '@/navigation/unsaved-guard'
 import { getClient } from '@/services/agent-client'
 import { useRepoStore } from '@/services/repo-store'
+import { buildFilesPayload } from '@/utils/credential-files'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { useCredentialFiles } from './use-credential-files'
 
 const ENV_TEXT_MAX_BYTES = 100 * 1024
 const CONFLICT_MESSAGE = '该凭证已被其他终端修改，已刷新为最新；请确认后重新保存'
+const EMPTY_FILES_KEY = JSON.stringify(buildFilesPayload([]))
 
 type Snapshot = {
   name: string
   description: string
   instructions: string
-  envText: string
   repoId: number | null
   accessRepoIds: number[]
-  filesKey: string
 }
 
 function sameIds(a: number[], b: number[]): boolean {
@@ -51,6 +52,10 @@ function sameIds(a: number[], b: number[]): boolean {
     a.length === b.length &&
     [...a].sort((x, y) => x - y).every((v, i) => v === [...b].sort((x, y) => x - y)[i])
   )
+}
+
+function sharesOf(detail: CredentialDetail): number[] {
+  return (detail.access ?? []).filter((row) => !row.isResponsible).map((row) => row.repoId)
 }
 
 export function CredentialForm() {
@@ -76,15 +81,19 @@ export function CredentialForm() {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(false)
+  const [revealing, setRevealing] = useState(false)
+  const [secretsRevealed, setSecretsRevealed] = useState(false)
+  const [envBaseline, setEnvBaseline] = useState('')
+  const [filesBaseline, setFilesBaseline] = useState(EMPTY_FILES_KEY)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [repoPickerOpen, setRepoPickerOpen] = useState(false)
-  const [showEnv, setShowEnv] = useState(false)
   const {
     files,
     setFiles,
-    loadFromDetail,
+    loadFromMetadata,
+    loadRevealed,
     toSubmit,
     validate: validateFiles,
   } = useCredentialFiles()
@@ -93,32 +102,54 @@ export function CredentialForm() {
     void fetchRepos()
   }, [fetchRepos])
 
-  function applyDetail(data: CredentialDetail) {
-    setDetail(data)
-    setName(data.name)
-    setDescription(data.description || '')
-    setInstructions(data.instructions || '')
-    setEnvText(data.envText || '')
-    setRepoId(data.ownerRepoId)
-    setScope(data.scope)
-    const shares = (data.access ?? []).filter((row) => !row.isResponsible).map((row) => row.repoId)
+  /** get 只回元数据：加载并回到「未查看」掩码态。 */
+  const applyDetail = useCallback(
+    (data: CredentialDetail) => {
+      setDetail(data)
+      setName(data.name)
+      setDescription(data.description || '')
+      setInstructions(data.instructions || '')
+      setRepoId(data.ownerRepoId)
+      setScope(data.scope)
+      const shares = sharesOf(data)
+      setAccessRepoIds(shares)
+      setEnvText('')
+      setEnvBaseline('')
+      setSecretsRevealed(false)
+      loadFromMetadata(data)
+      setFilesBaseline(EMPTY_FILES_KEY)
+      setSnapshot({
+        name: data.name,
+        description: data.description || '',
+        instructions: data.instructions || '',
+        repoId: data.ownerRepoId,
+        accessRepoIds: shares,
+      })
+    },
+    [loadFromMetadata],
+  )
+
+  /** 保存成功后元数据回填；已查看的秘密保留，并把 baseline 置为当前值。 */
+  function applySaved(saved: CredentialDetail) {
+    setDetail(saved)
+    setName(saved.name)
+    setDescription(saved.description || '')
+    setInstructions(saved.instructions || '')
+    setRepoId(saved.ownerRepoId)
+    setScope(saved.scope)
+    const shares = sharesOf(saved)
     setAccessRepoIds(shares)
-    loadFromDetail(data)
     setSnapshot({
-      name: data.name,
-      description: data.description || '',
-      instructions: data.instructions || '',
-      envText: data.envText || '',
-      repoId: data.ownerRepoId,
+      name: saved.name,
+      description: saved.description || '',
+      instructions: saved.instructions || '',
+      repoId: saved.ownerRepoId,
       accessRepoIds: shares,
-      filesKey: JSON.stringify(
-        (data.files ?? []).map((f) => ({
-          name: f.name,
-          content: f.content,
-          contentEncoding: f.contentEncoding,
-        })),
-      ),
     })
+    if (secretsRevealed) {
+      setEnvBaseline(envText)
+      setFilesBaseline(JSON.stringify(toSubmit()))
+    }
   }
 
   async function reloadDetail() {
@@ -141,8 +172,28 @@ export function CredentialForm() {
       .then((data) => applyDetail(data))
       .catch((e: Error) => setError(e.message || '加载凭证失败'))
       .finally(() => setLoading(false))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isDetail, id])
+  }, [isDetail, id, applyDetail])
+
+  /** 唯一明文入口：主动「查看密钥」时才调 reveal，同时取回 envText 与文件正文。 */
+  async function revealSecrets() {
+    const client = getClient()
+    if (!client || !id) return
+    setRevealing(true)
+    setError('')
+    try {
+      const revealed = await client.credential.reveal({ id })
+      setEnvText(revealed.envText)
+      setEnvBaseline(revealed.envText)
+      setSecretsRevealed(true)
+      loadRevealed(revealed.files)
+      setFilesBaseline(JSON.stringify(buildFilesPayload(revealed.files)))
+      setDetail((prev) => (prev ? { ...prev, updatedAt: revealed.updatedAt } : prev))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '查看密钥失败，请重试')
+    } finally {
+      setRevealing(false)
+    }
+  }
 
   const activeRepos = repos.filter((repo) => repo.deletedAt === null)
   const manageableRepos = activeRepos.filter((repo) => repo.canManage)
@@ -152,17 +203,25 @@ export function CredentialForm() {
   }
   const backToList = () => navigate('/credentials', { replace: true })
 
+  const editable = !isDetail || detail?.canManage === true
+  const frozen = detail?.frozen === true
+  const fileexampleed =
+    isDetail && (detail?.files.length ?? 0) > 0 && !secretsRevealed && editable && !frozen
+
   const filesKey = JSON.stringify(toSubmit())
-  const dirty =
+  const metadataDirty =
     isDetail &&
     snapshot !== null &&
     (name !== snapshot.name ||
       description !== snapshot.description ||
       instructions !== snapshot.instructions ||
-      envText !== snapshot.envText ||
       repoId !== snapshot.repoId ||
-      !sameIds(accessRepoIds, snapshot.accessRepoIds) ||
-      filesKey !== snapshot.filesKey)
+      !sameIds(accessRepoIds, snapshot.accessRepoIds))
+  const envWritable = !isDetail || detail?.envConfigured !== true || secretsRevealed
+  const envDirty = envWritable && isDetail && envText !== envBaseline
+  const filesWritable = !isDetail || (detail?.files.length ?? 0) === 0 || secretsRevealed
+  const filesDirty = filesWritable && isDetail && filesKey !== filesBaseline
+  const dirty = isDetail && snapshot !== null && (metadataDirty || envDirty || filesDirty)
 
   const { confirmOpen, confirmLeave, cancelLeave, requestLeave } = useUnsavedChanges(
     isDetail && dirty,
@@ -194,15 +253,15 @@ export function CredentialForm() {
           name: name.trim(),
           description: description.trim(),
           instructions,
-          envText,
-          files: toSubmit(),
           expectedUpdatedAt: detail.updatedAt,
         }
         if (snapshot && repoId !== snapshot.repoId) payload.ownerRepoId = repoId
         if (snapshot && !sameIds(accessRepoIds, snapshot.accessRepoIds))
           payload.accessRepoIds = accessRepoIds
-        const saved = await client.credential.save(payload)
-        applyDetail(saved)
+        // 秘密字段：未查看且未修改 → 省略；清空 → null；改过 → 新值
+        if (envWritable && envDirty) payload.envText = envText === '' ? null : envText
+        if (filesWritable && filesDirty) payload.files = toSubmit()
+        applySaved(await client.credential.save(payload))
         toast.success('已保存')
         return
       }
@@ -262,8 +321,6 @@ export function CredentialForm() {
     setRepoId(target)
   }
 
-  const editable = !isDetail || detail?.canManage === true
-  const frozen = detail?.frozen === true
   const canSave = isDetail
     ? dirty && !saving && !!name.trim() && editable && !frozen
     : !!name.trim() && !saving && (scope === 'personal' || repoId !== null)
@@ -393,15 +450,16 @@ export function CredentialForm() {
             />
           </FormField>
           <FormField label="环境变量">
-            {envText.trim() !== '' && !showEnv ? (
+            {isDetail && detail?.envConfigured === true && !secretsRevealed ? (
               <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
                 <span className="font-mono text-sm text-muted-foreground">••••••••</span>
                 <button
                   type="button"
-                  className="text-[13px] font-medium text-primary"
-                  onClick={() => setShowEnv(true)}
+                  className="text-[13px] font-medium text-primary disabled:opacity-50"
+                  disabled={revealing}
+                  onClick={() => void revealSecrets()}
                 >
-                  显示
+                  {revealing ? '查看中…' : '查看'}
                 </button>
               </div>
             ) : (
@@ -417,20 +475,45 @@ export function CredentialForm() {
                   className="min-h-[80px] max-h-40 resize-none text-[15px] leading-[22px] w-full border border-border rounded-lg px-3 py-2.5 font-mono text-sm"
                   disabled={saving || !editable}
                 />
-                {envText.trim() !== '' && (
+                {editable && envText.trim() !== '' && (
                   <button
                     type="button"
                     className="text-[13px] font-medium text-primary"
-                    onClick={() => setShowEnv(false)}
+                    onClick={() => setEnvText('')}
                   >
-                    隐藏
+                    清除环境变量
                   </button>
                 )}
               </div>
             )}
           </FormField>
           <FormField label="凭证文件">
-            <CredentialFilesEditor files={files} onChange={setFiles} />
+            {fileexampleed ? (
+              <div className="space-y-2">
+                <div className="space-y-1 rounded-lg border border-border p-2.5">
+                  {(detail?.files ?? []).map((file) => (
+                    <div key={file.id} className="flex items-center justify-between gap-2 text-sm">
+                      <span className="truncate font-mono">{file.name}</span>
+                      <span className="shrink-0 text-muted-foreground">{file.sizeBytes} B</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  文件内容已隐藏，
+                  <button
+                    type="button"
+                    className="font-medium text-primary disabled:opacity-50"
+                    disabled={revealing}
+                    onClick={() => void revealSecrets()}
+                  >
+                    查看密钥
+                  </button>
+                  后可编辑
+                </p>
+              </div>
+            ) : (
+              <CredentialFilesEditor files={files} onChange={setFiles} />
+            )}
           </FormField>
         </div>
 

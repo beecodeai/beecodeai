@@ -86,15 +86,13 @@ function listRow(provider: ProviderWithOwner) {
 }
 
 function detailRow(provider: ProviderWithOwner, box: SecretBox) {
-  const apiKey = box.open(SECRET_AAD.modelProvidersApiKey, provider.apiKey)
   return {
     ...listRow(provider),
     anthropicUrl: provider.anthropicUrl,
     openaiUrl: provider.openaiUrl,
     isSupportResponsesApi: provider.isSupportResponsesApi,
     localGatewayEnabled: provider.localGatewayEnabled,
-    apiKey,
-    hasApiKey: apiKey.length > 0,
+    hasApiKey: box.open(SECRET_AAD.modelProvidersApiKey, provider.apiKey).length > 0,
   }
 }
 
@@ -164,6 +162,20 @@ const providerGet: RpcHandler = async (ctx, raw) => {
   const provider = await providerDetail(sql(ctx), parse(z.object({ id: IdSchema }), raw).id)
   assertProviderAllowed(provider, actor, '你没有访问该模型的权限')
   return detailRow(provider, ctx.deps.secretBox)
+}
+
+/** 唯一明文出口：返回库存 apiKey；权限与 get 一致。 */
+const providerReveal: RpcHandler = async (ctx, raw) => {
+  const actor = await requireRepoReadActor(ctx)
+  const provider = await providerDetail(sql(ctx), parse(z.object({ id: IdSchema }), raw).id)
+  assertProviderAllowed(provider, actor, '你没有访问该模型的权限')
+  const apiKey = ctx.deps.secretBox.open(SECRET_AAD.modelProvidersApiKey, provider.apiKey)
+  return {
+    id: provider.id,
+    apiKey,
+    hasApiKey: apiKey.length > 0,
+    updatedAt: provider.updatedAt,
+  }
 }
 
 const providerUpdate: RpcHandler = async (ctx, raw) => {
@@ -268,6 +280,7 @@ export function registerProviderRoutes(register: Register) {
     'modelProvider/create': providerCreate,
     'modelProvider/list': providerList,
     'modelProvider/get': providerGet,
+    'modelProvider/reveal': providerReveal,
     'modelProvider/update': providerUpdate,
     'modelProvider/delete': providerDelete,
   }))

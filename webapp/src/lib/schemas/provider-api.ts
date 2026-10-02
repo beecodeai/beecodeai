@@ -23,8 +23,15 @@ export interface ProviderDetailResponse extends ProviderResponse {
   anthropicUrl: string | null
   openaiUrl: string | null
   isSupportResponsesApi: boolean
+  hasApiKey: boolean
+}
+
+/** 唯一明文入口 modelProvider/reveal 的响应。 */
+export interface ProviderRevealResponse {
+  id: number
   apiKey: string
   hasApiKey: boolean
+  updatedAt: number
 }
 
 export interface CreateProviderParams {

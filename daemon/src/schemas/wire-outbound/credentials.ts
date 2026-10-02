@@ -1,9 +1,9 @@
 /**
  * Wire outbound — credential 返回值 schema
  *
- * - list / create / update 返回 CredentialSummarySchema：不含 envText 与文件 content
- * - get 返回 CredentialRowSchema：完整对象（envText + 所有文件 content）
- *   （Boss 已决策 get 返回完整内容；日志不得记录该响应 body）
+ * - list / create / update / get 都只返回元数据（不含 envText 与文件 content）
+ * - credential/reveal 是唯一明文入口（envText + 文件 content），日志不得记录该响应 body
+ *   （本文件在 daemon/src 内无引用，保留类型定义供对照）
  */
 import { z } from 'zod'
 

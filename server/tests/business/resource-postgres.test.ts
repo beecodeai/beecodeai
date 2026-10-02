@@ -64,8 +64,8 @@ describe('resource routes on PostgreSQL', () => {
       anthropicUrl: 'https://provider.example.test',
       models: [{ id: 'model-a[1m]' }],
     })
+    expect(provider).not.toHaveProperty('apiKey')
     expect(provider).toMatchObject({
-      apiKey: 'secret',
       hasApiKey: true,
       anthropicUrl: 'https://provider.example.test',
       modelApis: ['anthropic.messages'],

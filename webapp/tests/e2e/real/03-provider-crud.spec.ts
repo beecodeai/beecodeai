@@ -90,7 +90,6 @@ interface ProviderDetailRow extends ProviderListRow {
   openaiUrl: string | null
   isSupportResponsesApi: boolean
   localGatewayEnabled: boolean
-  apiKey: string
   hasApiKey: boolean
 }
 
@@ -265,11 +264,11 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     openaiUrl,
     isSupportResponsesApi: true,
     localGatewayEnabled: false,
-    apiKey,
     hasApiKey: true,
     createdAt: expect.any(Number),
     updatedAt: expect.any(Number),
   })
+  expect(created).not.toHaveProperty('apiKey')
   await expect(page).toHaveURL(new RegExp(`/models/${id}/edit$`))
 
   const getResponse = await postRpc(request, 'modelProvider/get', { id })
@@ -283,17 +282,21 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     openaiUrl,
     isSupportResponsesApi: true,
     localGatewayEnabled: false,
-    apiKey,
     hasApiKey: true,
   })
+  const revealResponse = await postRpc(request, 'modelProvider/reveal', { id })
+  expect(await revealResponse.json()).toMatchObject({ id, apiKey, hasApiKey: true })
 
-  const keyInput = page.getByRole('textbox', { name: 'API Key*', exact: true })
-  await expect(keyInput).toHaveAttribute('type', 'password')
-  await expect(keyInput).toHaveValue(apiKey)
+  // 默认掩码：主动查看才取回库存密钥
+  await expect(page.getByRole('button', { name: '查看', exact: true })).toBeVisible()
   await testInfo.attach('provider-api-key-masked', {
     body: await page.screenshot(),
     contentType: 'image/png',
   })
+  await page.getByRole('button', { name: '查看', exact: true }).click()
+  const keyInput = page.getByRole('textbox', { name: 'API Key*', exact: true })
+  await expect(keyInput).toHaveAttribute('type', 'password')
+  await expect(keyInput).toHaveValue(apiKey)
   await page.getByRole('button', { name: '显示API Key' }).click()
   await expect(keyInput).toHaveAttribute('type', 'text')
   await testInfo.attach('provider-api-key-visible', {
@@ -365,7 +368,6 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   expect(updateResponse.request().postDataJSON()).toEqual({
     id,
     name,
-    apiKey,
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
@@ -393,7 +395,6 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     openaiUrl,
     isSupportResponsesApi: true,
     localGatewayEnabled: false,
-    apiKey,
     hasApiKey: true,
   })
 

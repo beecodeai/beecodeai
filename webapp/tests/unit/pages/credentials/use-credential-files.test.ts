@@ -1,11 +1,35 @@
 /**
  * useCredentialFiles hook 测试
  *
- * 覆盖：加载已有文件（默认折叠）、提交快照过滤删除项并归一化 base64、保存前校验。
+ * 覆盖：get 元数据加载（无正文，占位只读）、reveal 正文加载、提交快照过滤删除项并归一化 base64、保存前校验。
  */
 import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import type { CredentialDetail } from '../../../../src/lib/sdk/modules/credential'
 import { useCredentialFiles } from '../../../../src/pages/credentials/use-credential-files'
+
+function metadataDetail(files: CredentialDetail['files']): CredentialDetail {
+  return {
+    id: 1,
+    name: 'n',
+    description: '',
+    instructions: '',
+    envConfigured: true,
+    repoId: 1,
+    ownerRepoId: 1,
+    ownerRepoName: null,
+    ownerUserId: null,
+    ownerName: null,
+    scope: 'repo',
+    autoMaterialize: false,
+    canManage: true,
+    frozen: false,
+    files,
+    createdAt: 0,
+    updatedAt: 0,
+    access: [],
+  }
+}
 
 describe('useCredentialFiles', () => {
   it('缺少 crypto.randomUUID 时仍能加载已有文件', () => {
@@ -15,23 +39,18 @@ describe('useCredentialFiles', () => {
 
     try {
       act(() => {
-        result.current.loadFromDetail({
-          id: 'c1',
-          name: 'n',
-          description: '',
-          instructions: '',
-          envText: '',
-          createdAt: '',
-          updatedAt: '',
-          files: [
+        result.current.loadFromMetadata(
+          metadataDetail([
             {
               id: 1,
               name: 'config.json',
               contentEncoding: 'utf8',
-              content: '{}',
+              sizeBytes: 2,
+              createdAt: 0,
+              updatedAt: 0,
             },
-          ],
-        })
+          ]),
+        )
       })
 
       expect(result.current.files[0]?.key).toMatch(
@@ -47,40 +66,54 @@ describe('useCredentialFiles', () => {
     expect(result.current.files).toEqual([])
   })
 
-  it('loadFromDetail 加载已有文件（默认折叠，不视为新增）', () => {
+  it('loadFromMetadata 只加载元数据（contentLoaded=false，不视为新增）', () => {
     const { result } = renderHook(() => useCredentialFiles())
     act(() => {
-      result.current.loadFromDetail({
-        id: 'c1',
-        name: 'n',
-        description: '',
-        instructions: '',
-        envText: '',
-        files: [
+      result.current.loadFromMetadata(
+        metadataDetail([
           {
             id: 1,
             name: 'a.json',
             contentEncoding: 'utf8',
-            content: '{}',
             sizeBytes: 2,
             createdAt: 0,
             updatedAt: 0,
           },
-        ],
-        createdAt: 0,
-        updatedAt: 0,
-      })
+        ]),
+      )
     })
     expect(result.current.files).toHaveLength(1)
     expect(result.current.files[0]).toMatchObject({
       id: 1,
       name: 'a.json',
       contentEncoding: 'utf8',
-      content: '{}',
+      content: '',
+      contentLoaded: false,
       revealed: false,
       deleted: false,
       isNew: false,
     })
+  })
+
+  it('loadRevealed 加载真实正文（contentLoaded=true）', () => {
+    const { result } = renderHook(() => useCredentialFiles())
+    act(() => {
+      result.current.loadRevealed([
+        { name: 'a.json', content: '{}', contentEncoding: 'utf8' },
+        { name: 'b.bin', content: 'AQID', contentEncoding: 'base64' },
+      ])
+    })
+    expect(result.current.files).toHaveLength(2)
+    expect(result.current.files[0]).toMatchObject({
+      name: 'a.json',
+      content: '{}',
+      contentLoaded: true,
+      isNew: false,
+    })
+    expect(result.current.toSubmit()).toEqual([
+      { name: 'a.json', content: '{}', contentEncoding: 'utf8' },
+      { name: 'b.bin', content: 'AQID', contentEncoding: 'base64' },
+    ])
   })
 
   it('toSubmit 过滤"将删除"项并归一化 base64 空白', () => {
@@ -92,6 +125,7 @@ describe('useCredentialFiles', () => {
           name: 'a.txt',
           contentEncoding: 'utf8',
           content: 'hi',
+          contentLoaded: true,
           revealed: true,
           deleted: false,
           isNew: true,
@@ -101,6 +135,7 @@ describe('useCredentialFiles', () => {
           name: 'b.bin',
           contentEncoding: 'base64',
           content: 'MII\nK ',
+          contentLoaded: true,
           revealed: true,
           deleted: true,
           isNew: true,
@@ -121,6 +156,7 @@ describe('useCredentialFiles', () => {
           name: 'a.txt',
           contentEncoding: 'utf8',
           content: '1',
+          contentLoaded: true,
           revealed: true,
           deleted: false,
           isNew: true,
@@ -130,6 +166,7 @@ describe('useCredentialFiles', () => {
           name: 'a.txt',
           contentEncoding: 'utf8',
           content: '2',
+          contentLoaded: true,
           revealed: true,
           deleted: false,
           isNew: true,
@@ -148,6 +185,7 @@ describe('useCredentialFiles', () => {
           name: 'a.json',
           contentEncoding: 'utf8',
           content: '{}',
+          contentLoaded: true,
           revealed: true,
           deleted: false,
           isNew: true,
