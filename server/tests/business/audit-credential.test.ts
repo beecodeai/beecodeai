@@ -3,8 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
+import { requireAuditActor } from '../../src/audit.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { createRouter } from '../../src/router-setup.js'
+import type { HandlerCtx } from '../../src/rpc.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
@@ -160,13 +162,11 @@ describe.sequential('audit credential & provider', () => {
     expect(JSON.stringify(row)).not.toContain('TOKEN=new-secret')
   })
 
-  it('credential/update does not flag an unchanged encrypted envText (SecretBox.contentChanged)', async () => {
+  it('credential/update treats an unchanged envText as a no-op (SecretBox.contentChanged)', async () => {
     const id = await createCredential({ name: 'C', envText: 'TOKEN=same' })
     const res = await post('credential/update', { id, envText: 'TOKEN=same' })
     expect(res.status).toBe(200)
-    const [row] = await auditRows('credential/update')
-    expect(row?.after ?? {}).toEqual({})
-    expect(row?.before ?? {}).toEqual({})
+    expect(await auditRows('credential/update')).toHaveLength(0)
   })
 
   it('credential/update truncates instructions in before and after', async () => {
@@ -198,6 +198,13 @@ describe.sequential('audit credential & provider', () => {
     const [row] = await auditRows('credential/save')
     expect(row?.before).toMatchObject({ ownerRepoId: 1, accessRepoIds: [] })
     expect(row?.after).toMatchObject({ ownerRepoId: 2, accessRepoIds: [1] })
+  })
+
+  it('credential/save writes no success row when nothing changes', async () => {
+    const id = await createCredential({ name: 'C', repoId: 1 })
+    const res = await post('credential/save', { id, ownerRepoId: 1 })
+    expect(res.status).toBe(200)
+    expect(await auditRows('credential/save')).toHaveLength(0)
   })
 
   it('credential/delete records the pre-delete ownership snapshot', async () => {
@@ -279,6 +286,19 @@ describe.sequential('audit credential & provider', () => {
     expect(clearRow?.before).toMatchObject({ order: 7 })
   })
 
+  it('modelProvider/update writes no success row when nothing changes', async () => {
+    const create = await post('modelProvider/create', {
+      name: 'P5',
+      apiKey: 'k',
+      openaiUrl: 'https://p5.test/v1',
+      models: [{ id: 'm' }],
+    })
+    const id = Number(create.body.id)
+    const res = await post('modelProvider/update', { id, name: 'P5' })
+    expect(res.status).toBe(200)
+    expect(await auditRows('modelProvider/update')).toHaveLength(0)
+  })
+
   it('modelProvider/delete records the pre-delete snapshot', async () => {
     const create = await post('modelProvider/create', {
       name: 'P3',
@@ -343,5 +363,32 @@ describe.sequential('audit credential & provider', () => {
     expect(text).not.toContain(ENV_CANARY)
     expect(text).not.toContain(FILE_CANARY)
     expect(text).not.toContain(API_CANARY)
+  })
+
+  it('requireAuditActor keeps a resolvable actor and fails closed otherwise', async () => {
+    const base = { deps: { db: target.database }, requestId: 'actor' } as unknown as HandlerCtx
+    await expect(
+      requireAuditActor({
+        ...base,
+        humanPrincipal: {
+          audience: 'human',
+          userId: ownerId,
+          authSessionId: 1,
+          isSuperAdmin: true,
+        },
+      }),
+    ).resolves.toEqual({ type: 'human', userId: ownerId, name: 'Owner' })
+    await expect(
+      requireAuditActor({
+        ...base,
+        agentPrincipal: {
+          audience: 'computer',
+          computerId: 1,
+          sessionId: 1,
+          taskId: 1,
+          agentId: 999999,
+        },
+      }),
+    ).rejects.toMatchObject({ code: 'InternalError' })
   })
 })

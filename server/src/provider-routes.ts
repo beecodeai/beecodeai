@@ -5,7 +5,7 @@ import {
   putChanged,
   recordAudit,
   recordAuditStandalone,
-  resolveAuditActor,
+  requireAuditActor,
 } from './audit.js'
 import {
   IdSchema,
@@ -117,7 +117,7 @@ async function providerDetail(db: ReturnType<typeof sql>, id: number): Promise<P
 const providerCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(ProviderFieldsSchema, raw)
   const actor = await requireRepoReadActor(ctx)
-  const auditActor = (await resolveAuditActor(ctx)) ?? { type: 'anonymous' }
+  const auditActor = await requireAuditActor(ctx)
   const box = ctx.deps.secretBox
   const time = stamp()
   try {
@@ -197,7 +197,7 @@ const providerGet: RpcHandler = async (ctx, raw) => {
 /** 唯一明文出口：返回库存 apiKey；权限与 get 一致。 */
 const providerReveal: RpcHandler = async (ctx, raw) => {
   const actor = await requireRepoReadActor(ctx)
-  const auditActor = (await resolveAuditActor(ctx)) ?? { type: 'anonymous' }
+  const auditActor = await requireAuditActor(ctx)
   const provider = await providerDetail(sql(ctx), parse(z.object({ id: IdSchema }), raw).id)
   assertProviderAllowed(provider, actor, '你没有访问该模型的权限')
   const apiKey = ctx.deps.secretBox.open(SECRET_AAD.modelProvidersApiKey, provider.apiKey)
@@ -222,7 +222,7 @@ const providerReveal: RpcHandler = async (ctx, raw) => {
 
 const providerUpdate: RpcHandler = async (ctx, raw) => {
   const actor = await requireRepoReadActor(ctx)
-  const auditActor = (await resolveAuditActor(ctx)) ?? { type: 'anonymous' }
+  const auditActor = await requireAuditActor(ctx)
   const current = await providerDetail(
     sql(ctx),
     parse(z.object({ id: IdSchema }).passthrough(), raw).id,
@@ -320,6 +320,7 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
         }
       }
       if (sealedApiKey !== undefined) after.apiKeyChanged = true
+      if (Object.keys(before).length === 0 && Object.keys(after).length === 0) return row
       await recordAudit(tx, {
         action: 'modelProvider/update',
         targetType: 'modelProvider',
@@ -344,7 +345,7 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
 const providerDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const actor = await requireRepoReadActor(ctx)
-  const auditActor = (await resolveAuditActor(ctx)) ?? { type: 'anonymous' }
+  const auditActor = await requireAuditActor(ctx)
   const current = await providerDetail(sql(ctx), p.id)
   assertProviderAllowed(current, actor, '你没有管理该模型的权限')
   const db = sql(ctx)

@@ -5,7 +5,7 @@ import {
   putChanged,
   recordAudit,
   recordAuditStandalone,
-  resolveAuditActor,
+  requireAuditActor,
 } from './audit.js'
 import {
   assertComputer,
@@ -452,7 +452,7 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
   const box = ctx.deps.secretBox
-  const auditActor = (await resolveAuditActor(ctx)) ?? { type: 'anonymous' }
+  const auditActor = await requireAuditActor(ctx)
   const creatorUserId = await actorUserId(ctx, orm)
   let ownerUserId: number | null = null
   let repoId: number | null = null
@@ -675,7 +675,7 @@ const credentialReveal: RpcHandler = async (ctx, raw) => {
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
   const box = ctx.deps.secretBox
-  const auditActor = (await resolveAuditActor(ctx)) ?? { type: 'anonymous' }
+  const auditActor = await requireAuditActor(ctx)
   const row = await activeCredential(orm, p.id)
   await assertCanReadCredential(orm, actor, row)
   const files = await orm
@@ -738,7 +738,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
   const box = ctx.deps.secretBox
-  const auditActor = (await resolveAuditActor(ctx)) ?? { type: 'anonymous' }
+  const auditActor = await requireAuditActor(ctx)
   const current = await activeCredential(orm, p.id)
   await assertCanManage(orm, actor, current)
   await assertNotFrozen(orm, actor, current)
@@ -798,6 +798,7 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
       }
       if (sealedEnvText !== undefined) after.envTextChanged = true
       if (filesChanged) after.filesChanged = true
+      if (Object.keys(before).length === 0 && Object.keys(after).length === 0) return
       await recordAudit(tx, {
         action: 'credential/update',
         targetType: 'credential',
@@ -821,7 +822,7 @@ const credentialDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
-  const auditActor = (await resolveAuditActor(ctx)) ?? { type: 'anonymous' }
+  const auditActor = await requireAuditActor(ctx)
   const current = await activeCredential(orm, p.id)
   await assertCanManage(orm, actor, current)
   await assertNotFrozen(orm, actor, current)
@@ -878,7 +879,7 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
   const box = ctx.deps.secretBox
-  const auditActor = (await resolveAuditActor(ctx)) ?? { type: 'anonymous' }
+  const auditActor = await requireAuditActor(ctx)
   const current = await activeCredential(orm, p.id)
   const currentRepoId = current.repoId === null ? null : Number(current.repoId)
   const currentOwnerUserId = current.ownerUserId === null ? null : Number(current.ownerUserId)
@@ -1022,6 +1023,7 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
         before.accessRepoIds = beforeShared
         after.accessRepoIds = afterShared
       }
+      if (Object.keys(before).length === 0 && Object.keys(after).length === 0) return
       await recordAudit(tx, {
         action: 'credential/save',
         targetType: 'credential',

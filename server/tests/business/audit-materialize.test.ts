@@ -117,6 +117,8 @@ describe.sequential('audit daemon materialize', () => {
 
   beforeEach(async () => {
     await target.query('DELETE FROM "auditEvents"')
+    // 失败用例会把 provider owner 改成 2；复位，保证后续成功路径用例真实命中。
+    await target.query('UPDATE "modelProviders" SET "ownerUserId" = 1 WHERE "id" = 1')
   })
 
   it('records cross-person repo credential materialize with an agent actor and no secret', async () => {
@@ -209,8 +211,13 @@ describe.sequential('audit daemon materialize', () => {
 
   it('never writes any canary plaintext to auditEvents', async () => {
     await target.query('DELETE FROM "auditEvents"')
-    await rpc('daemon/credential/materialize', { sessionId: 1, credentialId: 1 })
-    await rpc('daemon/provider/materialize', { sessionId: 1, providerId: 1 })
+    const credential = await rpc('daemon/credential/materialize', {
+      sessionId: 1,
+      credentialId: 1,
+    })
+    expect(credential.status).toBe(200)
+    const provider = await rpc('daemon/provider/materialize', { sessionId: 1, providerId: 1 })
+    expect(provider.status).toBe(200)
     const rows = await target.query<AuditRow>('SELECT * FROM "auditEvents"')
     const text = JSON.stringify(rows)
     expect(text).not.toContain(CREDENTIAL_CANARY)
