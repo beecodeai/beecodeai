@@ -11,6 +11,7 @@ import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 let root: string
 let database: ServerDatabase
@@ -156,6 +157,7 @@ describe('legacy center API behavior', () => {
       INSERT INTO "credentialFiles" ("credentialId","name","content","contentEncoding","sizeBytes","createdAt","updatedAt") VALUES
         (5,'b.txt','hello','utf8',5,21,22);
     `)
+    await encryptSeededSecrets(target.database.orm)
     await target.syncIdentities()
 
     const list = (await rpc('credential/list')).body.items as Record<string, unknown>[]

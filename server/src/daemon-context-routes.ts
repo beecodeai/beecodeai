@@ -27,6 +27,7 @@ import {
 } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { SECRET_AAD } from './secret-fields.js'
 import { renderSessionMemory } from './services/memory-entries.js'
 import { taskEventRow } from './task-events.js'
 
@@ -274,25 +275,32 @@ const credential: RpcHandler = async (ctx, raw) => {
     if (!ownerRepo || ownerRepo.deletedAt !== null)
       throw new RpcError('PermissionDenied', '该凭证已冻结')
   }
-  const files = await db
-    .select({
-      name: credentialFiles.name,
-      content: credentialFiles.content,
-      contentEncoding: credentialFiles.contentEncoding,
-      sizeBytes: credentialFiles.sizeBytes,
-    })
-    .from(credentialFiles)
-    .where(eq(credentialFiles.credentialId, p.credentialId))
-    .orderBy(asc(credentialFiles.name))
+  const box = ctx.deps.secretBox
+  const envText = box.open(SECRET_AAD.credentialsEnvText, credential.envText)
+  const files = (
+    await db
+      .select({
+        name: credentialFiles.name,
+        content: credentialFiles.content,
+        contentEncoding: credentialFiles.contentEncoding,
+        sizeBytes: credentialFiles.sizeBytes,
+      })
+      .from(credentialFiles)
+      .where(eq(credentialFiles.credentialId, p.credentialId))
+      .orderBy(asc(credentialFiles.name))
+  ).map((file) => ({
+    ...file,
+    content: box.open(SECRET_AAD.credentialFilesContent, file.content),
+  }))
   return {
     credentialId: credential.id,
     name: credential.name,
     instructions: credential.instructions,
-    envKeys: credential.envText
+    envKeys: envText
       .split('\n')
       .map((line) => line.trim().match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=/)?.[1])
       .filter((key): key is string => Boolean(key)),
-    envText: credential.envText,
+    envText,
     files,
   }
 }
@@ -322,7 +330,7 @@ const provider: RpcHandler = async (ctx, raw) => {
   if (!baseUrl) throw new RpcError('InternalError', 'Selected Provider URL is missing')
   return {
     providerId: provider.id,
-    apiKey: provider.apiKey,
+    apiKey: ctx.deps.secretBox.open(SECRET_AAD.modelProvidersApiKey, provider.apiKey),
     baseUrl,
     modelId: authority.agent.modelId,
     modelApi,

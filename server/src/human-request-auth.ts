@@ -4,6 +4,8 @@ import type { ServerDependencies } from './dependencies.js'
 import { humanFileSigner } from './human-file-access.js'
 import type { RouteAudience } from './route-audience.js'
 import { type AgentSessionPrincipal, type ComputerPrincipal, RpcError } from './rpc.js'
+import { constantTimeEqual } from './secret-box.js'
+import { SECRET_AAD } from './secret-fields.js'
 
 export interface RequestAuth {
   humanPrincipal?: Awaited<ReturnType<ServerDependencies['humanAuth']['authenticateHumanToken']>>
@@ -69,7 +71,13 @@ export async function authenticateComputerToken(
     throw new RpcError('ComputerTokenInvalid', 'Computer token is invalid', undefined, 401)
   if (computer.deletedAt !== null)
     throw new RpcError('ComputerDeleted', 'Computer is deleted', { computerId: computer.id })
-  if (computer.computerToken !== token.raw)
+  if (
+    computer.computerToken === null ||
+    !constantTimeEqual(
+      deps.secretBox.open(SECRET_AAD.computersComputerToken, computer.computerToken),
+      token.raw,
+    )
+  )
     throw new RpcError('ComputerTokenInvalid', 'Computer token is invalid', undefined, 401)
   return { audience: 'computer', computerId: computer.id }
 }

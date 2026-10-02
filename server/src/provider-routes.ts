@@ -14,6 +14,8 @@ import { providerModelApis } from './model-config.js'
 import { mapPostgresError } from './postgres-errors.js'
 import { type RepoReadActor, requireRepoReadActor } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import type { SecretBox } from './secret-box.js'
+import { SECRET_AAD } from './secret-fields.js'
 
 const UrlSchema = z
   .string()
@@ -83,15 +85,16 @@ function listRow(provider: ProviderWithOwner) {
   }
 }
 
-function detailRow(provider: ProviderWithOwner) {
+function detailRow(provider: ProviderWithOwner, box: SecretBox) {
+  const apiKey = box.open(SECRET_AAD.modelProvidersApiKey, provider.apiKey)
   return {
     ...listRow(provider),
     anthropicUrl: provider.anthropicUrl,
     openaiUrl: provider.openaiUrl,
     isSupportResponsesApi: provider.isSupportResponsesApi,
     localGatewayEnabled: provider.localGatewayEnabled,
-    apiKey: provider.apiKey,
-    hasApiKey: provider.apiKey.length > 0,
+    apiKey,
+    hasApiKey: apiKey.length > 0,
   }
 }
 
@@ -109,6 +112,7 @@ async function providerDetail(db: ReturnType<typeof sql>, id: number): Promise<P
 const providerCreate: RpcHandler = async (ctx, raw) => {
   const p = parse(ProviderFieldsSchema, raw)
   const actor = await requireRepoReadActor(ctx)
+  const box = ctx.deps.secretBox
   const time = stamp()
   try {
     const [created] = await sql(ctx)
@@ -116,7 +120,7 @@ const providerCreate: RpcHandler = async (ctx, raw) => {
       .values({
         ownerUserId: actor.userId,
         name: p.name,
-        apiKey: p.apiKey,
+        apiKey: box.seal(SECRET_AAD.modelProvidersApiKey, p.apiKey),
         anthropicUrl: p.anthropicUrl ?? null,
         openaiUrl: p.openaiUrl ?? null,
         isSupportResponsesApi: p.isSupportResponsesApi ?? false,
@@ -128,7 +132,7 @@ const providerCreate: RpcHandler = async (ctx, raw) => {
       })
       .returning()
     if (!created) throw new Error('Provider insert returned no row')
-    return detailRow(await providerDetail(sql(ctx), created.id))
+    return detailRow(await providerDetail(sql(ctx), created.id), box)
   } catch (error) {
     throw mapPostgresError(error)
   }
@@ -159,7 +163,7 @@ const providerGet: RpcHandler = async (ctx, raw) => {
   const actor = await requireRepoReadActor(ctx)
   const provider = await providerDetail(sql(ctx), parse(z.object({ id: IdSchema }), raw).id)
   assertProviderAllowed(provider, actor, '你没有访问该模型的权限')
-  return detailRow(provider)
+  return detailRow(provider, ctx.deps.secretBox)
 }
 
 const providerUpdate: RpcHandler = async (ctx, raw) => {
@@ -193,6 +197,7 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const db = sql(ctx)
+  const box = ctx.deps.secretBox
   if (
     p.name === undefined &&
     p.apiKey === undefined &&
@@ -204,12 +209,17 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
     p.order === undefined
   )
     throw new RpcError('InvalidParams', 'Empty request body')
+  const sealedApiKey =
+    p.apiKey !== undefined &&
+    box.contentChanged(SECRET_AAD.modelProvidersApiKey, current.apiKey, p.apiKey)
+      ? box.seal(SECRET_AAD.modelProvidersApiKey, p.apiKey)
+      : undefined
   try {
     const [updated] = await db
       .update(modelProviders)
       .set({
         ...(p.name !== undefined ? { name: p.name } : {}),
-        ...(p.apiKey !== undefined ? { apiKey: p.apiKey } : {}),
+        ...(sealedApiKey === undefined ? {} : { apiKey: sealedApiKey }),
         ...(p.anthropicUrl !== undefined ? { anthropicUrl: p.anthropicUrl } : {}),
         ...(p.openaiUrl !== undefined ? { openaiUrl: p.openaiUrl } : {}),
         ...(p.isSupportResponsesApi !== undefined
@@ -225,7 +235,7 @@ const providerUpdate: RpcHandler = async (ctx, raw) => {
       .where(and(eq(modelProviders.id, p.id), isNull(modelProviders.deletedAt)))
       .returning()
     return updated
-      ? detailRow({ ...updated, ownerName: current.ownerName })
+      ? detailRow({ ...updated, ownerName: current.ownerName }, box)
       : nf('modelProvider', p.id)
   } catch (error) {
     throw mapPostgresError(error)

@@ -10,6 +10,7 @@ import {
 import type { ServerOrm } from '../../src/db/database.js'
 import { SessionCoordinator } from '../../src/session-coordinator.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 const servers: Server[] = []
 const databases: OpenTestDatabase[] = []
@@ -340,6 +341,7 @@ async function coordinatorFixture(): Promise<CoordinatorFixture> {
     INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","createdAt","updatedAt") VALUES (1,1,'T','','open','[1]'::jsonb,1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1);
   `)
+  await encryptSeededSecrets(target.database.orm)
   return { db: target.database.orm, target, sessionId: 1, computerId: 1 }
 }
 async function until(check: () => boolean, timeoutMs = 500) {

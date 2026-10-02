@@ -71,7 +71,7 @@
 完整参数见 `./deploy.sh --help`（--deployment / --port / --public-url / --data-dir / --skip-meilisearch / --external-env-file / --external-network / --attachment-volume）。
 
 - `--public-url` 的主机部分决定 Server 端口绑定：**IPv4 → 只绑该 IP；主机名 → 绑 0.0.0.0**；不传时自动探测，装了 Tailscale 的主机会优先取 tailnet IP。客户走局域网时请传客户可达的地址：内网 IPv4（只服务局域网）或客户内网 DNS 主机名（需要局域网与远程运维同时可达时用主机名）。不要照抄 tailnet 示例地址，否则 Server 只绑 tailnet、客户内网连不上。
-- 脚本自行提权（root / sudo / su）；首装生成 DB 密码、Meilisearch master key 与 8 位 bootstrap code，写入 <data-dir>/deploy.env（0600），只打印 bootstrap code。
+- 脚本自行提权（root / sudo / su）；首装生成 DB 密码、Meilisearch master key、凭据加密主密钥（`SECRET_KEY`）与 8 位 bootstrap code，写入 <data-dir>/deploy.env（0600），只打印 bootstrap code。升级时为空才生成、已有值（含运维手填）原样保留。
 - 只 docker load 包内镜像，Compose 用 pull_policy: never，断网可装。
 - 把包内 server-artifacts/<buildId>/ 以「先写 <buildId>.staging 再原子 rename」复制到 <data-dir>/server-artifacts/，容器只读挂载并由 Server 静态托管在 /dl。
 
@@ -122,7 +122,7 @@
     BEECODEAI_SERVER_DATABASE_POOL_MAX=20
     BEECODEAI_SERVER_TASK_TTL=0
 
-保护键（由 deploy.sh 拥有，写了会被忽略并在 stderr 告警）：`BEECODEAI_SERVER_DATABASE_URL`、`BEECODEAI_SERVER_MEILISEARCH_URL/API_KEY/INDEX`、`BEECODEAI_SERVER_PUBLIC_URL`、`BEECODEAI_SERVER_INTERNAL_URL`、`BEECODEAI_SERVER_HOST`、`BEECODEAI_SERVER_PORT`、`BEECODEAI_SERVER_ATTACHMENT_DIR`、`BEECODEAI_SERVER_ARTIFACTS_DIR`、`BEECODEAI_SERVER_DEPLOYMENT`、`BEECODEAI_SERVER_BOOTSTRAP_CODE`、`BEECODEAI_SERVER_ENV`、`BEECODEAI_SERVER_WEB_ROOT`。
+保护键（由 deploy.sh 拥有，写了会被忽略并在 stderr 告警）：`BEECODEAI_SERVER_DATABASE_URL`、`BEECODEAI_SERVER_MEILISEARCH_URL/API_KEY/INDEX`、`BEECODEAI_SERVER_PUBLIC_URL`、`BEECODEAI_SERVER_INTERNAL_URL`、`BEECODEAI_SERVER_HOST`、`BEECODEAI_SERVER_PORT`、`BEECODEAI_SERVER_ATTACHMENT_DIR`、`BEECODEAI_SERVER_ARTIFACTS_DIR`、`BEECODEAI_SERVER_DEPLOYMENT`、`BEECODEAI_SERVER_BOOTSTRAP_CODE`、`BEECODEAI_SERVER_SECRET_KEY`、`BEECODEAI_SERVER_ENV`、`BEECODEAI_SERVER_WEB_ROOT`。
 
 Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境变量 > 默认值」：在 App 里保存过 Meili 配置后，文件里的值不再生效；清除 App 配置后回落到文件值。
 
@@ -165,7 +165,7 @@ Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境
 ```text
 ~/deploy/beecodeai-<代号>/
 ├── docker-compose.yaml
-├── deploy.env              # 0600，含 DB 密码 / Meili key / bootstrap code
+├── deploy.env              # 0600，含 DB 密码 / Meili key / 凭据加密主密钥 / bootstrap code
 ├── external.env            # 0600，仅 external 模式
 └── server-artifacts/<buildId>/
 ```
@@ -173,6 +173,14 @@ Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境
 - Docker 资源名固定：compose 顶层 `name: beecodeai-<代号>`（不再用 `-p`）；附件卷 `beecodeai-<代号>-server-attachments`（`--attachment-volume` 可覆盖）、PostgreSQL 卷 `beecodeai-<代号>_postgres-data`、Meilisearch 卷 `beecodeai-<代号>_meilisearch-data`（bundled）、默认网络 `beecodeai-<代号>_default`、容器 `beecodeai-server-<代号>` 等。附件卷不自动删除，`uninstall` 只列不删。
 - 一个数据目录只放一个部署；脚本按当前命名读取部署文件，不猜测其它命名。
 - 安全边界：`/dl` 与根路径 `/install.sh`、`/install.ps1` 是公开只读静态文件，不做鉴权、签名链接、CDN 或防下载；`deploy.env`/`external.env` 含数据库与 Meilisearch 密钥，权限 0600，不得外传。
+
+**凭据静态加密与主密钥（SEC-01）**
+
+- `SECRET_KEY` 写在 `deploy.env`（0600），compose 以 `BEECODEAI_SERVER_SECRET_KEY` 注入 Server；`external.env` 里再放同名键会被忽略并告警，请统一改 `deploy.env`。应用（Server）全程只读该键，不写部署文件。
+- Server 启动时、开始监听前，把 `credentials.envText`、`credentialFiles.content`、`modelProviders.apiKey`、`serverConfigs.value`、`computers.computerToken`、`computers.enrollmentCode` 的存量明文一次性加密（keyset 分批、幂等、失败即启动失败、容器 unhealthy）。**升级前必须备份数据库**；该迁移破坏性、不可用 `git revert` 回退，回滚只能「旧镜像 + 升级前备份」。
+- 备份里是密文，主密钥不在备份内。**主密钥丢失 = 密文不可恢复**，请与数据库备份分开保管并做副本。
+- 无在线轮换：主密钥泄露时停服后对库做一次离线重加密（旧钥解密、新钥重写）再起服；已导出的旧备份仍可被旧钥解开，换钥不等于止血。
+- daemon materialize 会把明文凭据经 Server→Daemon 通道下发；生产必须使用 TLS 反代或 Tailscale/WireGuard，禁止裸 `http://` 局域网明文通道承载凭据。
 
 ### 2.8 closed Task 物化清理（Daemon 扫描）
 

@@ -57,6 +57,22 @@ function validateGitUrl(url: string): string | null {
   const allowedSchemes = ['https://', 'http://', 'git@', 'ssh://', 'git://', 'file://']
   if (!allowedSchemes.some((scheme) => url.startsWith(scheme)))
     return `Unsupported gitUrl format. Allowed: ${allowedSchemes.join(', ')}, or an absolute path`
+  // git url 明文入库（SEC-01 决策：gitUrl/initSh 不加密），因此入口必须拒绝内嵌凭据，
+  // 否则 DB/备份泄露会直接暴露 PAT。标准 SSH 用户名（ssh://git@host、git@host:path）放行。
+  if (url.startsWith('git@')) {
+    if (url.slice(0, url.indexOf('@')).includes(':'))
+      return `gitUrl must not embed credentials: ${url}`
+    return null
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return `Invalid gitUrl: ${url}`
+  }
+  if (parsed.password !== '') return `gitUrl must not embed credentials: ${url}`
+  if (parsed.protocol !== 'ssh:' && parsed.username !== '')
+    return `gitUrl must not embed credentials: ${url}`
   return null
 }
 

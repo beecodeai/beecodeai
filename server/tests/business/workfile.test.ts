@@ -4,9 +4,11 @@ import { DaemonClientError } from '../../src/daemon-client.js'
 import { agents, computers, repos, sessions, tasks, workfiles } from '../../src/db/schema.js'
 import type { Router } from '../../src/router.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
+import { createSecretBox } from '../../src/secret-box.js'
 import { readWorkfileBinary } from '../../src/workfile-binary.js'
 import { registerWorkfileRoutes } from '../../src/workfile-routes.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 const handlers = new Map<string, RpcHandler>()
 registerWorkfileRoutes((method, handler) => handlers.set(method, handler))
@@ -41,6 +43,7 @@ beforeAll(async () => {
       updatedAt: now,
     })
     .returning()
+  await encryptSeededSecrets(target.database.orm)
   const [agent] = await target.database.orm
     .insert(agents)
     .values({
@@ -79,6 +82,7 @@ beforeAll(async () => {
   ctx = {
     deps: {
       db: target.database,
+      secretBox: createSecretBox(),
       daemonClient: { transient, stream },
     } as unknown as HandlerCtx['deps'],
     requestId: 'workfile-test',

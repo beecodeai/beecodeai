@@ -11,6 +11,7 @@ import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 let root: string
 let target: OpenTestDatabase
@@ -95,6 +96,7 @@ async function insertComputer(ownerUserId: number, byte: number) {
   const id = row?.id
   const token = computerToken(id as number, byte)
   await target.client.query('UPDATE "computers" SET "computerToken"=$1 WHERE "id"=$2', [token, id])
+  await encryptSeededSecrets(target.database.orm)
   return { id: id as number, token }
 }
 

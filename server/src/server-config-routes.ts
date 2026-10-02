@@ -32,7 +32,7 @@ const listConfig: RpcHandler = async (ctx, raw) => {
   const author = await resolveRequestAuthor(ctx)
   if (author.type !== 'human')
     throw new RpcError('PermissionDenied', 'Only Human may read Server configuration')
-  const rows = await readServerConfigRows(ctx.deps.db.orm)
+  const rows = await readServerConfigRows(ctx.deps.db.orm, ctx.deps.secretBox)
   return listServerConfigs(rows, process.env)
 }
 
@@ -46,7 +46,7 @@ const updateConfig: RpcHandler = async (ctx, raw) => {
   const now = Date.now()
   const plan = planServerConfigUpdate(entries, now)
   if (!plan.ok) throw new RpcError('InvalidParams', `Server config update rejected: ${plan.reason}`)
-  const result = await applyServerConfigPlan(ctx.deps.db.orm, plan, byUserId)
+  const result = await applyServerConfigPlan(ctx.deps.db.orm, plan, byUserId, ctx.deps.secretBox)
   // 提交成功后立刻让搜索服务重读配置：APP 改完立即生效，无需重启。
   await ctx.deps.search.reloadConfig()
   // 审计日志只在事务提交成功之后写，且只含键与操作者。

@@ -2,6 +2,8 @@ import { eq } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
 import { serverConfigs } from './db/schema.js'
 import { DEFAULT_INDEX_NAME } from './search/index-name.js'
+import type { SecretBox } from './secret-box.js'
+import { SECRET_AAD } from './secret-fields.js'
 
 /**
  * 数据库驱动的运行时远程配置。
@@ -79,7 +81,10 @@ export function serverConfigEnvValue(env: NodeJS.ProcessEnv, key: string): strin
   return value === undefined || value === '' ? null : value
 }
 
-export async function readServerConfigRows(db: ServerOrm): Promise<ServerConfigRows> {
+export async function readServerConfigRows(
+  db: ServerOrm,
+  box: SecretBox,
+): Promise<ServerConfigRows> {
   const rows = await db
     .select({
       key: serverConfigs.key,
@@ -87,7 +92,12 @@ export async function readServerConfigRows(db: ServerOrm): Promise<ServerConfigR
       updatedAt: serverConfigs.updatedAt,
     })
     .from(serverConfigs)
-  return new Map(rows.map((row) => [row.key, { value: row.value, updatedAt: row.updatedAt }]))
+  return new Map(
+    rows.map((row) => [
+      row.key,
+      { value: box.open(SECRET_AAD.serverConfigsValue, row.value), updatedAt: row.updatedAt },
+    ]),
+  )
 }
 
 /** 单个键的生效值：数据库行 > 环境变量 > 默认值。 */
@@ -159,6 +169,7 @@ export async function applyServerConfigPlan(
   db: ServerOrm,
   plan: Extract<ServerConfigPlan, { ok: true }>,
   byUserId: number,
+  box: SecretBox,
 ): Promise<ServerConfigApplied> {
   const applied = new Map<string, number>()
   const cleared = new Map<string, number>()
@@ -169,11 +180,12 @@ export async function applyServerConfigPlan(
         cleared.set(entry.key, result.rowCount ?? 0)
         continue
       }
+      const sealed = box.seal(SECRET_AAD.serverConfigsValue, entry.value)
       await tx
         .insert(serverConfigs)
         .values({
           key: entry.key,
-          value: entry.value,
+          value: sealed,
           updatedAt: plan.at,
           updatedByUserId: byUserId,
         })
@@ -181,7 +193,7 @@ export async function applyServerConfigPlan(
         // 不是"值最后变化时间"，否则 APP 无法用它判断"我这次保存生效了没有"。
         .onConflictDoUpdate({
           target: serverConfigs.key,
-          set: { value: entry.value, updatedAt: plan.at, updatedByUserId: byUserId },
+          set: { value: sealed, updatedAt: plan.at, updatedByUserId: byUserId },
         })
       applied.set(entry.key, plan.at)
     }

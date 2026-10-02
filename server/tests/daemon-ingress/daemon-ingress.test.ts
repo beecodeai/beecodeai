@@ -11,6 +11,7 @@ import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 let root: string
 let db: ServerDatabase
@@ -63,6 +64,8 @@ async function fixture() {
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","lastStatus","lastStatusAt","createdAt","updatedAt","desiredEndedAt") VALUES (1,1,1,1,'active',NULL,NULL,NULL,1,1,NULL);
     INSERT INTO "taskEvents" ("id","taskId","type","authorId","authorType","authorTaskId","createdAt","content") VALUES (1,1,'comment',NULL,'human',NULL,1,'one'),(2,2,'comment',NULL,'human',NULL,2,'SECRET OTHER'),(3,1,'comment',NULL,'human',NULL,3,'two');
   `)
+  // fixture 直插明文敏感列；转密文，等价 Server 启动迁移，否则读侧 SecretDecryptFailed。
+  await encryptSeededSecrets(db.orm)
 }
 const DATA_RPCS: Array<[string, Record<string, unknown>]> = [
   ['daemon/session/binding/get', { sessionId: 1 }],
@@ -523,6 +526,7 @@ it('materializes assets by ID and redacts their secrets from logs', async () => 
     `INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","createdAt","updatedAt") VALUES (4,'Foreign','','','DO_NOT_LOG',1,1,1);
      INSERT INTO "credentialRepos" ("credentialId","repoId","autoMaterialize","createdAt","updatedAt") VALUES (4,1,false,1,1)`,
   )
+  await encryptSeededSecrets(db.orm)
   const lines: string[] = []
   const original = console.log
   console.log = (...args: unknown[]) => lines.push(args.map(String).join(' '))
