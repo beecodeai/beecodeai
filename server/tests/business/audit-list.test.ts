@@ -299,3 +299,45 @@ describe('audit/list', () => {
     expect(rows[0]?.after).toEqual({})
   })
 })
+
+describe('audit/methods', () => {
+  it('returns the audited catalog to a superadmin with display order and sorted target types', async () => {
+    const res = await rpc('audit/methods', {})
+    expect(res.response.status).toBe(200)
+    const actions = res.body.actions as Array<{
+      method: string
+      domain: string
+      targetType: string
+    }>
+    const targetTypes = res.body.targetTypes as string[]
+    expect(actions.length).toBeGreaterThan(0)
+    expect([...new Set(actions.map((entry) => entry.domain))]).toEqual([
+      'account',
+      'device',
+      'repo',
+      'credential',
+      'system',
+    ])
+    expect(targetTypes).toEqual([...targetTypes].sort((left, right) => left.localeCompare(right)))
+    expect(new Set(targetTypes).size).toBe(targetTypes.length)
+    expect(actions.find((entry) => entry.method === 'repo/create')?.targetType).toBe('repo')
+    // 只含 audited：excluded 的 audit/methods 自身不在目录里
+    expect(actions.some((entry) => entry.method === 'audit/methods')).toBe(false)
+  })
+
+  it('rejects non-superadmin humans and agents without writing an audit row', async () => {
+    const denied = await rpc('audit/methods', {}, memberToken)
+    expect(denied.response.status).toBe(403)
+    expect(denied.body.code).toBe('PermissionDenied')
+    const agentDenied = await agentRpc(MEMBER_COMPUTER_TOKEN, 2, 'audit/methods', {})
+    expect(agentDenied.response.status).toBe(403)
+    // excluded：目录查询不落审计
+    expect(await rowsByAction('audit/methods')).toHaveLength(0)
+  })
+
+  it('allows a superadmin-owned agent without writing an audit row', async () => {
+    const allowed = await agentRpc(SUPER_COMPUTER_TOKEN, 1, 'audit/methods', {})
+    expect(allowed.response.status).toBe(200)
+    expect(await rowsByAction('audit/methods')).toHaveLength(0)
+  })
+})

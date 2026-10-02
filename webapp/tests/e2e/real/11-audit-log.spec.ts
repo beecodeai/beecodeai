@@ -93,10 +93,17 @@ test('audit log: superadmin list/filter/detail, member denied', async ({
   await page.getByRole('button', { name: '应用' }).click()
   await expect(auditList.getByText('repo/create', { exact: true }).first()).toBeVisible()
 
-  // 3) 动作筛选（分组单选）到一条没有记录的动作 → 筛选无结果
+  // 3) 动作筛选（分组单选 + 可搜索）到一条没有记录的动作 → 筛选无结果
   await page.getByRole('button', { name: '筛选' }).click()
   await page.getByRole('button', { name: '全部动作' }).click()
+  const actionSearch = page.getByPlaceholder('搜索 method')
+  await actionSearch.fill('search/rebuild')
+  await expect(actionSearch).toHaveValue('search/rebuild')
   await expect(page.getByText('系统运维', { exact: true })).toBeVisible()
+  await expect(page.getByText('search/rebuild', { exact: true })).toBeVisible()
+  // 分组标题只在动作选择器里出现；搜索其他域应无残留分组
+  await expect(page.getByText('账号与认证', { exact: true })).toHaveCount(0)
+  await page.screenshot({ path: `${shots}/03-action-search.png` })
   await page.getByText('search/rebuild', { exact: true }).click()
   await page.getByRole('button', { name: '应用' }).click()
   await expect(page.getByText('没有符合条件的记录')).toBeVisible()

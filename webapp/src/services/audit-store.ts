@@ -1,5 +1,10 @@
 import { create } from 'zustand'
-import type { AuditEvent, AuditListParams, AuditOutcome } from '@/lib/schemas/audit-api'
+import type {
+  AuditEvent,
+  AuditListParams,
+  AuditMethodsResponse,
+  AuditOutcome,
+} from '@/lib/schemas/audit-api'
 import { isSdkError } from '@/lib/sdk/errors'
 import { getClient } from '@/services/agent-client'
 
@@ -110,8 +115,13 @@ interface AuditState {
   errorCode: string | null
   loadingMore: boolean
   loadMoreError: string | null
+  /** 动作/对象类型筛选目录（audit/methods）；服务端 AUDITED_METHODS 是唯一真源。 */
+  catalog: AuditMethodsResponse | null
+  catalogStatus: 'idle' | 'loading' | 'ready' | 'error'
+  catalogError: string | null
   load: () => Promise<void>
   loadMore: () => Promise<void>
+  loadCatalog: () => Promise<void>
   applyFilters: (filters: AuditFilters) => Promise<void>
   resetFilters: () => Promise<void>
   reset: () => void
@@ -129,6 +139,9 @@ function initialState() {
     errorCode: null as string | null,
     loadingMore: false,
     loadMoreError: null as string | null,
+    catalog: null as AuditMethodsResponse | null,
+    catalogStatus: 'idle' as const,
+    catalogError: null as string | null,
   }
 }
 
@@ -193,6 +206,19 @@ export const useAuditStore = create<AuditState>()((set, get) => {
       } catch (error) {
         if (rid !== requestId) return
         set({ loadingMore: false, loadMoreError: message(error, '加载更多失败') })
+      }
+    },
+    loadCatalog: async () => {
+      const { catalogStatus } = get()
+      if (catalogStatus === 'loading' || catalogStatus === 'ready') return
+      set({ catalogStatus: 'loading', catalogError: null })
+      try {
+        const client = getClient()
+        if (!client) throw new Error('未连接 Server')
+        const result = await client.audit.methods()
+        set({ catalog: result, catalogStatus: 'ready', catalogError: null })
+      } catch (error) {
+        set({ catalogStatus: 'error', catalogError: message(error, '加载筛选选项失败') })
       }
     },
     applyFilters: async (filters) => {
