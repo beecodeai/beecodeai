@@ -1,8 +1,9 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import { and, eq, isNull } from 'drizzle-orm'
 import { attachmentRelativePath, parseAttachmentRef } from './attachment-ref.js'
 import { authSessions, users } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
+import { sha256 } from './hash.js'
 import type { RepoReadActor } from './repo-visibility.js'
 import { type HumanPrincipal, RpcError } from './rpc.js'
 import { createWorkfileRef, parseWorkfileRef } from './workfile-ref.js'
@@ -13,7 +14,7 @@ export type HumanFileSigner = Pick<SessionSecret, 'id' | 'tokenHash'>
 export function humanFileSigner(principal: HumanPrincipal, rawToken: string): HumanFileSigner {
   return {
     id: principal.authSessionId,
-    tokenHash: createHash('sha256').update(rawToken, 'utf8').digest(),
+    tokenHash: sha256(rawToken),
   }
 }
 

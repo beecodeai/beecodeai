@@ -1,8 +1,10 @@
 import { z } from 'zod'
+import { recordAudit, requireAuditActor } from './audit.js'
 import { IdSchema, parse, type Register } from './business-shared.js'
 import { repos } from './db/schema.js'
 import {
   ActionCodeSchema,
+  type AuditRequestContext,
   BootstrapCodeSchema,
   DisplayNameSchema,
   EmailSchema,
@@ -23,6 +25,14 @@ function principal(ctx: HandlerCtx): HumanPrincipal {
   if (!ctx.humanPrincipal)
     throw new RpcError('AuthenticationRequired', 'Human authentication is required', undefined, 401)
   return ctx.humanPrincipal
+}
+
+/** 传给 human-auth service 的审计上下文（requestId/sourceIp）。 */
+function requestContext(ctx: HandlerCtx): AuditRequestContext {
+  return {
+    requestId: ctx.requestId,
+    ...(ctx.sourceIp === undefined ? {} : { sourceIp: ctx.sourceIp }),
+  }
 }
 
 function parseBootstrapCode(raw: unknown): string {
@@ -55,10 +65,10 @@ const bootstrap: RpcHandler = async (ctx, raw) => {
     }),
     raw,
   )
-  return ctx.deps.humanAuth.bootstrap({
-    ...p,
-    bootstrapCode: parseBootstrapCode(p.bootstrapCode),
-  })
+  return ctx.deps.humanAuth.bootstrap(
+    { ...p, bootstrapCode: parseBootstrapCode(p.bootstrapCode) },
+    requestContext(ctx),
+  )
 }
 
 const login: RpcHandler = async (ctx, raw) => {
@@ -84,7 +94,12 @@ const logout: RpcHandler = async (ctx, raw) => {
 
 const changePassword: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ currentPassword: z.string(), newPassword: PasswordSchema }), raw)
-  return ctx.deps.humanAuth.changePassword(principal(ctx), p.currentPassword, p.newPassword)
+  return ctx.deps.humanAuth.changePassword(
+    principal(ctx),
+    p.currentPassword,
+    p.newPassword,
+    requestContext(ctx),
+  )
 }
 
 const completeInvite: RpcHandler = async (ctx, raw) => {
@@ -97,7 +112,10 @@ const completeInvite: RpcHandler = async (ctx, raw) => {
     }),
     raw,
   )
-  return ctx.deps.humanAuth.completeInvite({ ...p, inviteCode: parseActionCode(p.inviteCode) })
+  return ctx.deps.humanAuth.completeInvite(
+    { ...p, inviteCode: parseActionCode(p.inviteCode) },
+    requestContext(ctx),
+  )
 }
 
 const completePasswordReset: RpcHandler = async (ctx, raw) => {
@@ -105,10 +123,10 @@ const completePasswordReset: RpcHandler = async (ctx, raw) => {
     z.object({ email: EmailSchema, resetCode: z.unknown(), password: PasswordSchema }),
     raw,
   )
-  return ctx.deps.humanAuth.completePasswordReset({
-    ...p,
-    resetCode: parseActionCode(p.resetCode),
-  })
+  return ctx.deps.humanAuth.completePasswordReset(
+    { ...p, resetCode: parseActionCode(p.resetCode) },
+    requestContext(ctx),
+  )
 }
 
 const listUsers: RpcHandler = async (ctx, raw) => {
@@ -131,10 +149,22 @@ const disableUser: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, disabled: z.boolean() }), raw)
   const me = principal(ctx)
   const at = Date.now()
+  const actor = await requireAuditActor(ctx)
   const result = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,
     async (tx, changes) => {
       const applied = await ctx.deps.humanAuth.applyDisableUser(tx, me, p.id, p.disabled, at)
+      await recordAudit(tx, {
+        action: 'user/disable',
+        targetType: 'user',
+        targetId: p.id,
+        targetName: applied.user.displayName,
+        actor,
+        before: { status: applied.previousStatus },
+        after: { status: applied.user.status },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
       const revocation: { taskIds: number[]; sessionIds: number[] } = p.disabled
         ? await revokeUserFromOpenTasks(tx, changes, { userId: p.id, at })
         : { taskIds: [], sessionIds: [] }
@@ -151,12 +181,16 @@ const disableUser: RpcHandler = async (ctx, raw) => {
 
 const createInvite: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ email: EmailSchema }), raw)
-  return ctx.deps.humanAuth.createInvite(p.email, principal(ctx).userId)
+  return ctx.deps.humanAuth.createInvite(p.email, principal(ctx).userId, requestContext(ctx))
 }
 
 const createPasswordReset: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ userId: IdSchema }), raw)
-  return ctx.deps.humanAuth.createPasswordReset(p.userId, principal(ctx).userId)
+  return ctx.deps.humanAuth.createPasswordReset(
+    p.userId,
+    principal(ctx).userId,
+    requestContext(ctx),
+  )
 }
 
 const listAccountActions: RpcHandler = async (ctx, raw) => {
@@ -186,22 +220,36 @@ const listAccountActions: RpcHandler = async (ctx, raw) => {
 const revokeAccountAction: RpcHandler = async (ctx, raw) => {
   const me = principal(ctx)
   const p = parse(z.object({ id: IdSchema }), raw)
-  return ctx.deps.humanAuth.revokeAccountAction(me, p.id)
+  return ctx.deps.humanAuth.revokeAccountAction(me, p.id, requestContext(ctx))
 }
 
 const revokeSessions: RpcHandler = async (ctx, raw) => {
   const me = principal(ctx)
   const p = parse(z.object({ userId: IdSchema }), raw)
-  return ctx.deps.humanAuth.revokeSessions(me, p.userId)
+  return ctx.deps.humanAuth.revokeSessions(me, p.userId, requestContext(ctx))
 }
 
 const setSuperAdmin: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, isSuperAdmin: z.boolean() }), raw)
   const at = Date.now()
+  const actor = await requireAuditActor(ctx)
   const result = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,
     async (tx, changes) => {
       const applied = await ctx.deps.humanAuth.applySetSuperAdmin(tx, p.id, p.isSuperAdmin, at)
+      if (applied.changed) {
+        await recordAudit(tx, {
+          action: 'user/setSuperAdmin',
+          targetType: 'user',
+          targetId: p.id,
+          targetName: applied.user.displayName,
+          actor,
+          before: { isSuperAdmin: !p.isSuperAdmin },
+          after: { isSuperAdmin: p.isSuperAdmin },
+          sourceIp: ctx.sourceIp ?? null,
+          requestId: ctx.requestId,
+        })
+      }
       let revocation: { taskIds: number[]; sessionIds: number[] } = { taskIds: [], sessionIds: [] }
       // 只在真实发生 true→false 降级时级联；重复/无变更调用是 no-op，不得写数据。
       if (!p.isSuperAdmin && applied.changed) {
