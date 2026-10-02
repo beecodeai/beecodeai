@@ -74,17 +74,53 @@ export interface AuditDomain {
   excluded: readonly ExcludedMethod[]
 }
 
-const DOMAINS: readonly AuditDomain[] = [account, device, repo, credential, system]
+export type AuditDomainName = 'account' | 'device' | 'repo' | 'credential' | 'system'
+
+/** 域顺序即筛选目录的展示顺序（account → device → repo → credential → system）。 */
+const DOMAINS: readonly { readonly domain: AuditDomainName; readonly methods: AuditDomain }[] = [
+  { domain: 'account', methods: account },
+  { domain: 'device', methods: device },
+  { domain: 'repo', methods: repo },
+  { domain: 'credential', methods: credential },
+  { domain: 'system', methods: system },
+]
 export const AUDIT_METHODS: {
   audited: readonly AuditMethod[]
   excluded: readonly ExcludedMethod[]
 } = {
-  audited: DOMAINS.flatMap((domain) => [...domain.audited]),
-  excluded: DOMAINS.flatMap((domain) => [...domain.excluded]),
+  audited: DOMAINS.flatMap(({ methods }) => [...methods.audited]),
+  excluded: DOMAINS.flatMap(({ methods }) => [...methods.excluded]),
 }
 export const AUDITED_METHODS: ReadonlyMap<string, AuditMethod> = new Map(
   AUDIT_METHODS.audited.map((entry) => [entry.method, entry]),
 )
+
+/** 审计筛选目录的一条动作：audit/methods 的唯一真源。 */
+export interface AuditMethodCatalogEntry {
+  method: string
+  domain: AuditDomainName
+  targetType: string
+}
+
+export interface AuditMethodCatalog {
+  actions: AuditMethodCatalogEntry[]
+  targetTypes: string[]
+}
+
+/** 仅暴露 audited 的 method/domain/targetType；域顺序 + 域内声明顺序，targetTypes 升序去重。 */
+export function listAuditMethodCatalog(): AuditMethodCatalog {
+  const actions = DOMAINS.flatMap(({ domain, methods }) =>
+    methods.audited.map((entry) => ({
+      method: entry.method,
+      domain,
+      targetType: entry.targetType,
+    })),
+  )
+  const targetTypes = [...new Set(actions.map((entry) => entry.targetType))].sort((left, right) =>
+    left.localeCompare(right),
+  )
+  return { actions, targetTypes }
+}
 
 /** 审计写失败的专用错误：识别“审计自身失败”，避免被当成业务失败再记一条。 */
 export class AuditWriteError extends Error {

@@ -1,12 +1,26 @@
-import { AlertCircle, ChevronDown, Loader2, Lock, RefreshCw, Search } from 'lucide-react'
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  Loader2,
+  Lock,
+  RefreshCw,
+  Search,
+} from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { type DateRange, DayPicker } from 'react-day-picker'
+import { zhCN } from 'react-day-picker/locale'
 import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import { Badge, Button, Drawer, DrawerContent, DrawerTitle, Input } from '@/components/ui'
-import type { AuditEvent, AuditFields, AuditOutcome } from '@/lib/schemas/audit-api'
+import type {
+  AuditEvent,
+  AuditFields,
+  AuditMethodEntry,
+  AuditOutcome,
+} from '@/lib/schemas/audit-api'
 import { cn } from '@/lib/utils'
 import { useAgentStore } from '@/services/agent-store'
 import {
@@ -21,88 +35,16 @@ import { useComputerStore } from '@/services/computer-store'
 import { useTaskStore } from '@/services/task-store'
 import { useUserStore } from '@/services/user-store'
 
-// ─── 展示目录（服务端 AUDITED_METHODS / targetType 是权威，这里只做筛选便利项）───
+const DAY_MS = 24 * 60 * 60 * 1000
 
-export const AUDIT_ACTION_GROUPS: ReadonlyArray<{ label: string; actions: readonly string[] }> = [
-  {
-    label: '账号与认证',
-    actions: [
-      'auth/bootstrap',
-      'user/setSuperAdmin',
-      'user/disable',
-      'user/createInvite',
-      'user/createPasswordReset',
-      'user/revokeAccountAction',
-      'user/revokeSessions',
-      'auth/login',
-      'auth/logout',
-      'auth/changePassword',
-      'auth/completePasswordReset',
-      'auth/completeInvite',
-    ],
-  },
-  {
-    label: '设备与智能体',
-    actions: [
-      'computer/create',
-      'computer/delete',
-      'computer/installConfig',
-      'computer/upgradeDaemon',
-      'computer/runtimeInstall',
-      'daemon/computer/enroll',
-      'agent/create',
-      'agent/update',
-      'agent/delete',
-    ],
-  },
-  {
-    label: '代码库',
-    actions: [
-      'repo/create',
-      'repo/update',
-      'repo/delete',
-      'repo/addMember',
-      'repo/removeMember',
-      'repo/addAgent',
-      'repo/removeAgent',
-      'repo/removeCredentialShare',
-      'repo/setCredentialAutoMaterialize',
-    ],
-  },
-  {
-    label: '凭证与模型',
-    actions: [
-      'credential/create',
-      'credential/update',
-      'credential/save',
-      'credential/delete',
-      'credential/reveal',
-      'daemon/credential/materialize',
-      'daemon/provider/materialize',
-      'modelProvider/create',
-      'modelProvider/update',
-      'modelProvider/delete',
-      'modelProvider/reveal',
-    ],
-  },
-  {
-    label: '系统运维',
-    actions: ['audit/list', 'serverConfig/update', 'search/rebuild'],
-  },
-]
-
-export const AUDIT_TARGET_TYPES: readonly string[] = [
-  'accountAction',
-  'agent',
-  'audit',
-  'computer',
-  'credential',
-  'modelProvider',
-  'repo',
-  'searchRebuild',
-  'serverConfig',
-  'user',
-]
+/** 服务端审计域 → 分组标题；仅 UI 文案映射，动作/对象目录来自 audit/methods。 */
+export const AUDIT_DOMAIN_LABEL: Record<string, string> = {
+  account: '账号与认证',
+  device: '设备与智能体',
+  repo: '代码库',
+  credential: '凭证与模型',
+  system: '系统运维',
+}
 
 export const AUDIT_TIME_PRESETS: ReadonlyArray<{ value: AuditTimePreset; label: string }> = [
   { value: 'today', label: '今天' },
@@ -133,6 +75,11 @@ export function formatAuditTime(ms: number): string {
 export function formatAuditDateTime(ms: number): string {
   const date = new Date(ms)
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
+}
+
+function formatDate(ms: number): string {
+  const date = new Date(ms)
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
 }
 
 function formatFieldValue(value: unknown): string {
@@ -186,17 +133,38 @@ export function targetPrimary(row: AuditEvent): string {
   return /^\d+$/.test(row.targetId) ? `${row.targetType} #${row.targetId}` : row.targetId
 }
 
-function dateInputValue(ms: number | null): string {
-  if (ms === null) return ''
-  const date = new Date(ms)
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+export interface AuditActionGroup {
+  domain: string
+  label: string
+  actions: AuditMethodEntry[]
 }
 
-function parseDateInput(value: string): number | null {
-  if (!value) return null
-  const [year, month, day] = value.split('-').map(Number)
-  if (!year || !month || !day) return null
-  return new Date(year, month - 1, day).getTime()
+/** 服务端目录按域分组并按搜索词过滤；保持服务端返回顺序。 */
+export function groupAuditActions(
+  actions: readonly AuditMethodEntry[],
+  query: string,
+): AuditActionGroup[] {
+  const normalized = query.trim().toLowerCase()
+  const filtered = actions.filter((entry) => {
+    if (normalized === '') return true
+    const label = AUDIT_DOMAIN_LABEL[entry.domain] ?? entry.domain
+    return (
+      entry.method.toLowerCase().includes(normalized) ||
+      entry.domain.toLowerCase().includes(normalized) ||
+      label.toLowerCase().includes(normalized)
+    )
+  })
+  const groups = new Map<string, AuditMethodEntry[]>()
+  for (const entry of filtered) {
+    const list = groups.get(entry.domain)
+    if (list) list.push(entry)
+    else groups.set(entry.domain, [entry])
+  }
+  return [...groups.entries()].map(([domain, list]) => ({
+    domain,
+    label: AUDIT_DOMAIN_LABEL[domain] ?? domain,
+    actions: list,
+  }))
 }
 
 function outcomeBadge(row: AuditEvent) {
@@ -248,7 +216,10 @@ export function AuditLogPage() {
     <PageLayout>
       <PageHeader title="审计日志" backButton="/home?tab=profile" />
       <FilterSummaryBar filters={filters} onOpen={() => setFilterOpen(true)} />
-      <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
+      <div
+        className="min-h-0 flex-1 overflow-y-auto"
+        style={{ paddingBottom: 'var(--safe-area-bottom)' }}
+      >
         {denied ? (
           <PermissionDeniedBody />
         ) : showInitialLoading ? (
@@ -428,12 +399,12 @@ function FilterSummaryBar({ filters, onOpen }: { filters: AuditFilters; onOpen: 
   )
 }
 
-// ─── 筛选 Drawer ───────────────────────────────────────────────────────────
+// ─── 筛选 Drawer（同一 Drawer 内视图切换，无嵌套弹层） ──────────────────────
 
 interface FilterDraft {
   timePreset: AuditTimePreset
-  customFrom: string
-  customTo: string
+  customFrom: number | null
+  customTo: number | null
   actorUserId: number | null
   actorAgentId: number | null
   action: string | null
@@ -445,11 +416,8 @@ interface FilterDraft {
 function filtersToDraft(filters: AuditFilters): FilterDraft {
   return {
     timePreset: filters.timePreset,
-    customFrom: filters.timePreset === 'custom' ? dateInputValue(filters.from) : '',
-    customTo:
-      filters.timePreset === 'custom' && filters.to !== null
-        ? dateInputValue(filters.to - 24 * 60 * 60 * 1000)
-        : '',
+    customFrom: filters.timePreset === 'custom' ? filters.from : null,
+    customTo: filters.timePreset === 'custom' && filters.to !== null ? filters.to - DAY_MS : null,
     actorUserId: filters.actorUserId,
     actorAgentId: filters.actorAgentId,
     action: filters.action,
@@ -460,11 +428,7 @@ function filtersToDraft(filters: AuditFilters): FilterDraft {
 }
 
 function draftToFilters(draft: FilterDraft): AuditFilters {
-  const { from, to } = resolveTimeRange(
-    draft.timePreset,
-    parseDateInput(draft.customFrom),
-    parseDateInput(draft.customTo),
-  )
+  const { from, to } = resolveTimeRange(draft.timePreset, draft.customFrom, draft.customTo)
   return {
     timePreset: draft.timePreset,
     from,
@@ -482,6 +446,17 @@ function defaultDraft(): FilterDraft {
   return filtersToDraft(defaultFilters())
 }
 
+interface OperatorItem {
+  id: string
+  label: string
+  subtitle?: string
+  badge: string
+  actorUserId: number | null
+  actorAgentId: number | null
+}
+
+type PickerView = 'operator' | 'action' | 'targetType'
+
 function FilterDrawer({
   open,
   filters,
@@ -494,35 +469,47 @@ function FilterDrawer({
   onApply: (filters: AuditFilters) => void
 }) {
   const [draft, setDraft] = useState<FilterDraft>(defaultDraft)
-  const [operatorOpen, setOperatorOpen] = useState(false)
-  const [actionOpen, setActionOpen] = useState(false)
-  const [targetOpen, setTargetOpen] = useState(false)
+  const [view, setView] = useState<PickerView | null>(null)
+  const [query, setQuery] = useState('')
 
   const users = useUserStore((state) => state.users)
   const agents = useAgentStore((state) => state.agents)
   const computers = useComputerStore((state) => state.computers)
+  const catalog = useAuditStore((state) => state.catalog)
+  const catalogStatus = useAuditStore((state) => state.catalogStatus)
+  const catalogError = useAuditStore((state) => state.catalogError)
+  const loadCatalog = useAuditStore((state) => state.loadCatalog)
 
   useEffect(() => {
-    if (open) setDraft(filtersToDraft(filters))
-  }, [open, filters])
+    if (!open) return
+    setDraft(filtersToDraft(filters))
+    setView(null)
+    setQuery('')
+    void loadCatalog()
+  }, [open, filters, loadCatalog])
 
-  const operatorItems: PickerItem[] = useMemo(
+  const operatorItems = useMemo<OperatorItem[]>(
     () => [
       ...users.map((user) => ({
         id: `user:${user.id}`,
         label: user.displayName,
         subtitle: user.email,
         badge: '用户',
+        actorUserId: user.id,
+        actorAgentId: null,
       })),
       ...agents.map((agent) => ({
         id: `agent:${agent.id}`,
         label: agent.name,
         subtitle: computers.find((computer) => computer.id === agent.computerId)?.name,
         badge: '智能体',
+        actorUserId: null,
+        actorAgentId: agent.id,
       })),
     ],
     [users, agents, computers],
   )
+
   const operatorSelectedId =
     draft.actorUserId !== null
       ? `user:${draft.actorUserId}`
@@ -536,162 +523,383 @@ function FilterDrawer({
       : draft.actorAgentId !== null
         ? (agents.find((agent) => agent.id === draft.actorAgentId)?.name ??
           `智能体 #${draft.actorAgentId}`)
-        : '选择用户 / 智能体'
+        : '全部操作人'
 
-  const targetItems: PickerItem[] = [
-    { id: 'ALL', label: '全部类型' },
-    ...AUDIT_TARGET_TYPES.map((type) => ({ id: type, label: type })),
-  ]
+  const normalizedQuery = query.trim().toLowerCase()
+  const visibleOperatorItems = useMemo(
+    () =>
+      normalizedQuery === ''
+        ? operatorItems
+        : operatorItems.filter(
+            (item) =>
+              item.label.toLowerCase().includes(normalizedQuery) ||
+              (item.subtitle?.toLowerCase().includes(normalizedQuery) ?? false),
+          ),
+    [operatorItems, normalizedQuery],
+  )
+  const actionGroups = useMemo(
+    () => groupAuditActions(catalog?.actions ?? [], query),
+    [catalog, query],
+  )
+
+  const selectedRange: DateRange | undefined =
+    draft.customFrom === null
+      ? undefined
+      : {
+          from: new Date(draft.customFrom),
+          to: draft.customTo === null ? undefined : new Date(draft.customTo),
+        }
+  const rangeLabel =
+    draft.customFrom === null
+      ? '选择开始日期'
+      : draft.customTo === null
+        ? '选择结束日期'
+        : `${formatDate(draft.customFrom)} ~ ${formatDate(draft.customTo)}`
+
+  function chooseDay(day: Date) {
+    setDraft((current) => {
+      if (current.customFrom === null || current.customTo !== null) {
+        return { ...current, customFrom: day.getTime(), customTo: null }
+      }
+      return day.getTime() < current.customFrom
+        ? { ...current, customFrom: day.getTime(), customTo: current.customFrom }
+        : { ...current, customTo: day.getTime() }
+    })
+  }
+
+  function openPicker(next: PickerView) {
+    setQuery('')
+    setView(next)
+  }
+
+  const pickerTitle =
+    view === 'operator' ? '选择操作人' : view === 'action' ? '选择动作' : '选择对象类型'
+
+  const catalogGate = (content: React.ReactNode) => {
+    if (catalogStatus === 'loading' && catalog === null)
+      return (
+        <CenteredState
+          icon={<Loader2 size={20} className="animate-spin" />}
+          text="正在加载筛选选项"
+        />
+      )
+    if (catalogStatus === 'error' && catalog === null)
+      return (
+        <div className="flex flex-col items-center gap-3 py-8 text-center">
+          <p className="text-sm text-muted-foreground">{catalogError ?? '加载筛选选项失败'}</p>
+          <Button variant="outline" size="sm" onClick={() => void loadCatalog()}>
+            重试
+          </Button>
+        </div>
+      )
+    return content
+  }
 
   return (
     <Drawer open={open} onOpenChange={(next) => !next && onClose()}>
       <DrawerContent className="max-h-[88vh]">
-        <DrawerTitle className="px-4 pt-3 text-center">筛选</DrawerTitle>
-        <div className="flex-1 overflow-auto px-4 py-3">
-          <FilterField label="时间范围">
-            <div className="flex flex-wrap gap-2">
-              {AUDIT_TIME_PRESETS.map((preset) => (
-                <button
-                  type="button"
-                  key={preset.value}
-                  onClick={() => setDraft((current) => ({ ...current, timePreset: preset.value }))}
-                  className={cn(
-                    'rounded-full border px-3 py-1.5 text-[13px]',
-                    draft.timePreset === preset.value
-                      ? 'border-primary bg-primary/10 font-semibold text-primary'
-                      : 'border-border text-foreground',
-                  )}
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-            {draft.timePreset === 'custom' && (
-              <div className="mt-2 flex items-center gap-2">
-                <Input
-                  type="date"
-                  value={draft.customFrom}
-                  onChange={(event) =>
-                    setDraft((current) => ({ ...current, customFrom: event.target.value }))
-                  }
-                />
-                <span className="text-muted-foreground">~</span>
-                <Input
-                  type="date"
-                  value={draft.customTo}
-                  onChange={(event) =>
-                    setDraft((current) => ({ ...current, customTo: event.target.value }))
-                  }
-                />
-              </div>
-            )}
-          </FilterField>
+        {view === null ? (
+          <>
+            <DrawerTitle className="px-4 pt-3 text-center">筛选</DrawerTitle>
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+              <FilterField label="时间范围">
+                <div className="flex flex-wrap gap-2">
+                  {AUDIT_TIME_PRESETS.map((preset) => (
+                    <button
+                      type="button"
+                      key={preset.value}
+                      onClick={() =>
+                        setDraft((current) => ({ ...current, timePreset: preset.value }))
+                      }
+                      className={cn(
+                        'rounded-full border px-3 py-1.5 text-[13px]',
+                        draft.timePreset === preset.value
+                          ? 'border-primary bg-primary/10 font-semibold text-primary'
+                          : 'border-border text-foreground',
+                      )}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                {draft.timePreset === 'custom' && (
+                  <div className="search-range-calendar mt-3 rounded-xl border border-border p-2">
+                    <p className="px-2 pb-1 text-center text-sm text-muted-foreground">
+                      {rangeLabel}
+                    </p>
+                    <DayPicker
+                      mode="range"
+                      locale={zhCN}
+                      weekStartsOn={1}
+                      selected={selectedRange}
+                      onDayClick={chooseDay}
+                    />
+                  </div>
+                )}
+              </FilterField>
 
-          <FilterField label="操作人">
-            <SelectorButton text={operatorText} onClick={() => setOperatorOpen(true)} />
-            {draft.actorUserId !== null && (
-              <p className="mt-1 text-[11px] text-muted-foreground">含其名下智能体</p>
-            )}
-          </FilterField>
+              <FilterField label="操作人">
+                <SelectorButton text={operatorText} onClick={() => openPicker('operator')} />
+                {draft.actorUserId !== null && (
+                  <p className="mt-1 text-[11px] text-muted-foreground">含其名下智能体</p>
+                )}
+              </FilterField>
 
-          <FilterField label="动作（分组，单选）">
-            <SelectorButton text={draft.action ?? '全部动作'} onClick={() => setActionOpen(true)} />
-          </FilterField>
-
-          <FilterField label="对象">
-            <div className="flex items-center gap-2">
-              <div className="flex-1">
+              <FilterField label="动作（分组，单选）">
                 <SelectorButton
-                  text={draft.targetType ?? '全部类型'}
-                  onClick={() => setTargetOpen(true)}
+                  text={draft.action ?? '全部动作'}
+                  onClick={() => openPicker('action')}
                 />
-              </div>
-              <div className="flex-1">
-                <Input
-                  value={draft.targetId}
-                  disabled={draft.targetType === null}
-                  placeholder="对象 ID（可选）"
-                  onChange={(event) =>
-                    setDraft((current) => ({ ...current, targetId: event.target.value }))
-                  }
-                />
-              </div>
-            </div>
-          </FilterField>
+              </FilterField>
 
-          <FilterField label="结果">
-            <div className="flex gap-2">
-              {[
-                { value: null as AuditOutcome | null, label: '全部' },
-                { value: 'success' as AuditOutcome, label: '成功' },
-                { value: 'failure' as AuditOutcome, label: '失败' },
-              ].map((option) => (
-                <button
-                  type="button"
-                  key={option.label}
-                  onClick={() => setDraft((current) => ({ ...current, outcome: option.value }))}
-                  className={cn(
-                    'rounded-full border px-3 py-1.5 text-[13px]',
-                    draft.outcome === option.value
-                      ? 'border-primary bg-primary/10 font-semibold text-primary'
-                      : 'border-border text-foreground',
+              <FilterField label="对象">
+                <div className="flex items-center gap-2">
+                  <div className="flex-1">
+                    <SelectorButton
+                      text={draft.targetType ?? '全部类型'}
+                      onClick={() => openPicker('targetType')}
+                    />
+                  </div>
+                  <div className="flex-1">
+                    <Input
+                      value={draft.targetId}
+                      disabled={draft.targetType === null}
+                      placeholder="对象 ID（可选）"
+                      onChange={(event) =>
+                        setDraft((current) => ({ ...current, targetId: event.target.value }))
+                      }
+                    />
+                  </div>
+                </div>
+              </FilterField>
+
+              <FilterField label="结果">
+                <div className="flex gap-2">
+                  {[
+                    { value: null as AuditOutcome | null, label: '全部' },
+                    { value: 'success' as AuditOutcome, label: '成功' },
+                    { value: 'failure' as AuditOutcome, label: '失败' },
+                  ].map((option) => (
+                    <button
+                      type="button"
+                      key={option.label}
+                      onClick={() => setDraft((current) => ({ ...current, outcome: option.value }))}
+                      className={cn(
+                        'rounded-full border px-3 py-1.5 text-[13px]',
+                        draft.outcome === option.value
+                          ? 'border-primary bg-primary/10 font-semibold text-primary'
+                          : 'border-border text-foreground',
+                      )}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </FilterField>
+            </div>
+
+            <div className="flex shrink-0 gap-3 border-t border-border p-4">
+              <Button variant="outline" className="flex-1" onClick={() => setDraft(defaultDraft())}>
+                重置
+              </Button>
+              <Button className="flex-1" onClick={() => onApply(draftToFilters(draft))}>
+                应用
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex shrink-0 items-center gap-2 px-4 pt-3">
+              <button
+                type="button"
+                aria-label="返回筛选"
+                onClick={() => setView(null)}
+                className="flex h-9 w-9 items-center justify-center rounded-full active:bg-muted"
+              >
+                <ChevronLeft size={20} />
+              </button>
+              <span className="flex-1 text-center text-[17px] font-semibold">{pickerTitle}</span>
+              <span className="h-9 w-9" />
+            </div>
+
+            {(view === 'operator' || view === 'action') && (
+              <div className="shrink-0 px-4 py-2">
+                <div className="relative">
+                  <Search
+                    size={15}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <Input
+                    value={query}
+                    placeholder={view === 'action' ? '搜索 method' : '搜索用户 / 智能体'}
+                    className="pl-9"
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3">
+              {view === 'operator' ? (
+                <>
+                  <PickerRow
+                    label="全部操作人"
+                    selected={draft.actorUserId === null && draft.actorAgentId === null}
+                    onSelect={() => {
+                      setDraft((current) => ({ ...current, actorUserId: null, actorAgentId: null }))
+                      setView(null)
+                    }}
+                  />
+                  {visibleOperatorItems.map((item) => (
+                    <button
+                      type="button"
+                      key={item.id}
+                      onClick={() => {
+                        setDraft((current) => ({
+                          ...current,
+                          actorUserId: item.actorUserId,
+                          actorAgentId: item.actorAgentId,
+                        }))
+                        setView(null)
+                      }}
+                      className={cn(
+                        'flex w-full items-center gap-3 border-b border-border/60 py-3 text-left active:bg-muted',
+                        item.id === operatorSelectedId && 'text-primary',
+                      )}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-2">
+                          <span className="truncate text-[15px] text-foreground">{item.label}</span>
+                          <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                            {item.badge}
+                          </span>
+                        </span>
+                        {item.subtitle && (
+                          <span className="mt-0.5 block truncate text-[13px] text-muted-foreground">
+                            {item.subtitle}
+                          </span>
+                        )}
+                      </span>
+                      {item.id === operatorSelectedId && (
+                        <Check size={16} className="shrink-0 text-primary" />
+                      )}
+                    </button>
+                  ))}
+                  {visibleOperatorItems.length === 0 && (
+                    <p className="py-8 text-center text-sm text-muted-foreground">
+                      没有匹配的用户或智能体
+                    </p>
                   )}
-                >
-                  {option.label}
-                </button>
-              ))}
+                </>
+              ) : view === 'action' ? (
+                catalogGate(
+                  <>
+                    <PickerRow
+                      label="全部动作"
+                      selected={draft.action === null}
+                      onSelect={() => {
+                        setDraft((current) => ({ ...current, action: null }))
+                        setView(null)
+                      }}
+                    />
+                    {actionGroups.map((group) => (
+                      <div key={group.domain}>
+                        <div className="bg-muted/60 px-1 py-1.5 text-xs font-medium text-muted-foreground">
+                          {group.label}
+                        </div>
+                        {group.actions.map((entry) => (
+                          <button
+                            type="button"
+                            key={entry.method}
+                            onClick={() => {
+                              setDraft((current) => ({ ...current, action: entry.method }))
+                              setView(null)
+                            }}
+                            className={cn(
+                              'flex w-full items-center gap-3 border-b border-border/60 py-3 text-left active:bg-muted',
+                              entry.method === draft.action && 'font-semibold text-primary',
+                            )}
+                          >
+                            <span className="min-w-0 flex-1 truncate text-[15px]">
+                              {entry.method}
+                            </span>
+                            {entry.method === draft.action && (
+                              <Check size={16} className="shrink-0 text-primary" />
+                            )}
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                    {actionGroups.length === 0 && (
+                      <p className="py-8 text-center text-sm text-muted-foreground">
+                        没有匹配的动作
+                      </p>
+                    )}
+                  </>,
+                )
+              ) : (
+                catalogGate(
+                  <>
+                    <PickerRow
+                      label="全部类型"
+                      selected={draft.targetType === null}
+                      onSelect={() => {
+                        setDraft((current) => ({ ...current, targetType: null, targetId: '' }))
+                        setView(null)
+                      }}
+                    />
+                    {(catalog?.targetTypes ?? []).map((type) => (
+                      <PickerRow
+                        key={type}
+                        label={type}
+                        selected={draft.targetType === type}
+                        onSelect={() => {
+                          setDraft((current) => ({ ...current, targetType: type }))
+                          setView(null)
+                        }}
+                      />
+                    ))}
+                  </>,
+                )
+              )}
             </div>
-          </FilterField>
-        </div>
 
-        <div className="flex shrink-0 gap-3 border-t border-border p-4">
-          <Button variant="outline" className="flex-1" onClick={() => setDraft(defaultDraft())}>
-            重置
-          </Button>
-          <Button className="flex-1" onClick={() => onApply(draftToFilters(draft))}>
-            应用
-          </Button>
-        </div>
-
-        <PickerModal
-          visible={operatorOpen}
-          title="选择操作人"
-          description="选择用户会同时包含其名下智能体的操作"
-          items={operatorItems}
-          selectedId={operatorSelectedId}
-          onSelect={(item) => {
-            const [kind, rawId] = String(item.id).split(':')
-            const id = Number(rawId)
-            setDraft((current) =>
-              kind === 'user'
-                ? { ...current, actorUserId: id, actorAgentId: null }
-                : { ...current, actorUserId: null, actorAgentId: id },
-            )
-          }}
-          onClose={() => setOperatorOpen(false)}
-        />
-        <ActionPickerSheet
-          visible={actionOpen}
-          selected={draft.action}
-          onSelect={(action) => setDraft((current) => ({ ...current, action }))}
-          onClose={() => setActionOpen(false)}
-        />
-        <PickerModal
-          visible={targetOpen}
-          title="选择对象类型"
-          items={targetItems}
-          selectedId={draft.targetType ?? 'ALL'}
-          onSelect={(item) =>
-            setDraft((current) => ({
-              ...current,
-              targetType: item.id === 'ALL' ? null : String(item.id),
-              targetId: item.id === 'ALL' ? '' : current.targetId,
-            }))
-          }
-          onClose={() => setTargetOpen(false)}
-        />
+            <div className="flex shrink-0 gap-3 border-t border-border p-4">
+              <Button variant="outline" className="flex-1" onClick={() => setView(null)}>
+                返回
+              </Button>
+              <Button className="flex-1" onClick={() => onApply(draftToFilters(draft))}>
+                应用
+              </Button>
+            </div>
+          </>
+        )}
       </DrawerContent>
     </Drawer>
+  )
+}
+
+function PickerRow({
+  label,
+  selected,
+  onSelect,
+}: {
+  label: string
+  selected: boolean
+  onSelect: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className={cn(
+        'flex w-full items-center gap-3 border-b border-border/60 py-3 text-left active:bg-muted',
+        selected && 'font-semibold text-primary',
+      )}
+    >
+      <span className="min-w-0 flex-1 truncate text-[15px]">{label}</span>
+      {selected && <Check size={16} className="shrink-0 text-primary" />}
+    </button>
   )
 }
 
@@ -717,118 +925,6 @@ function SelectorButton({ text, onClick }: { text: string; onClick: () => void }
   )
 }
 
-// ─── 动作选择（分组 + 搜索） ───────────────────────────────────────────────
-
-export function ActionPickerSheet({
-  visible,
-  selected,
-  onSelect,
-  onClose,
-}: {
-  visible: boolean
-  selected: string | null
-  onSelect: (action: string | null) => void
-  onClose: () => void
-}) {
-  const [query, setQuery] = useState('')
-
-  useEffect(() => {
-    if (!visible) return
-    setQuery('')
-    document.body.style.overflow = 'hidden'
-    return () => {
-      document.body.style.overflow = ''
-    }
-  }, [visible])
-
-  const normalized = query.trim().toLowerCase()
-  const groups = AUDIT_ACTION_GROUPS.map((group) => ({
-    label: group.label,
-    actions: group.actions.filter(
-      (action) => normalized === '' || action.toLowerCase().includes(normalized),
-    ),
-  })).filter((group) => group.actions.length > 0)
-
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="选择动作"
-      className={cn(
-        'pointer-events-auto fixed inset-0 z-[60] transition-colors duration-200',
-        visible ? 'visible bg-black/40' : 'invisible bg-black/0',
-      )}
-      onClick={onClose}
-    >
-      <div
-        className={cn(
-          'absolute bottom-0 left-0 right-0 flex max-h-[70vh] min-h-[45vh] flex-col rounded-t-2xl bg-background transition-transform duration-200',
-          visible ? 'translate-y-0' : 'translate-y-full',
-        )}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex shrink-0 justify-center pt-2 pb-1">
-          <div className="h-1 w-10 rounded-full bg-muted-foreground/30" />
-        </div>
-        <h3 className="shrink-0 px-4 py-3 text-center text-[17px] font-semibold">选择动作</h3>
-        <div className="shrink-0 px-4 pb-2">
-          <div className="relative">
-            <Search
-              size={15}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              value={query}
-              placeholder="搜索 method"
-              className="pl-9"
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </div>
-        </div>
-        <div className="flex-1 overflow-auto">
-          <button
-            type="button"
-            className="w-full px-4 py-3 text-left text-[15px] active:bg-muted"
-            onClick={() => {
-              onSelect(null)
-              onClose()
-            }}
-          >
-            全部动作
-          </button>
-          {groups.map((group) => (
-            <div key={group.label}>
-              <div className="bg-muted/60 px-4 py-1.5 text-xs font-medium text-muted-foreground">
-                {group.label}
-              </div>
-              {group.actions.map((action) => (
-                <button
-                  type="button"
-                  key={action}
-                  className={cn(
-                    'w-full px-4 py-3 text-left text-[15px] active:bg-muted',
-                    action === selected && 'font-semibold text-primary',
-                  )}
-                  onClick={() => {
-                    onSelect(action)
-                    onClose()
-                  }}
-                >
-                  {action}
-                </button>
-              ))}
-            </div>
-          ))}
-          {groups.length === 0 && (
-            <p className="px-4 py-8 text-center text-sm text-muted-foreground">没有匹配的动作</p>
-          )}
-        </div>
-      </div>
-    </div>,
-    document.body,
-  )
-}
-
 // ─── 详情 Drawer ───────────────────────────────────────────────────────────
 
 function DetailDrawer({ row, onClose }: { row: AuditEvent | null; onClose: () => void }) {
@@ -841,7 +937,7 @@ function DetailDrawer({ row, onClose }: { row: AuditEvent | null; onClose: () =>
       <DrawerContent className="max-h-[88vh]">
         <DrawerTitle className="px-4 pt-3 text-center">审计详情</DrawerTitle>
         {row && (
-          <div className="flex-1 overflow-auto px-4 py-3">
+          <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
             <DetailRow label="时间" value={formatAuditDateTime(row.createdAt)} />
             <DetailRow
               label="操作人"
