@@ -15,6 +15,7 @@ import {
   GitBranch,
   Info,
   KeyRound,
+  ScrollText,
   SearchCheck,
   Server,
   User,
@@ -47,6 +48,7 @@ export type ProfileKey =
   | 'usage'
   | 'performance'
   | 'search-service'
+  | 'audit'
   | 'about'
 
 interface ProfileProps {
@@ -73,6 +75,7 @@ export function Profile({ active, activeKey }: ProfileProps) {
   const [serverUrl] = useState(() => getServerUrl())
   const [memoryCount, setMemoryCount] = useState<number | undefined>(undefined)
   const currentUserId = runtime.user?.id
+  const isSuperAdmin = runtime.user?.isSuperAdmin === true
 
   const modelCount = providers.length
 
@@ -228,6 +231,14 @@ export function Profile({ active, activeKey }: ProfileProps) {
           active={activeKey === 'search-service'}
           onClick={() => go('/search-service')}
         />
+        {isSuperAdmin && (
+          <ListItem
+            icon={ScrollText}
+            label="审计日志"
+            active={activeKey === 'audit'}
+            onClick={() => go('/audit')}
+          />
+        )}
         <ListItem
           icon={Info}
           label="关于"
