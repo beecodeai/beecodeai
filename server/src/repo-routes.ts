@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertUsableRepoAgent } from './active-agents.js'
 import { deleteTemporaryCredentialContents } from './attachment-routes.js'
+import { type AuditFields, type AuditScalar, recordAudit, requireAuditActor } from './audit.js'
 import {
   activeAgentIdSet,
   assertComputer,
@@ -75,6 +76,50 @@ function validateGitUrl(url: string): string | null {
   if (parsed.protocol !== 'ssh:' && parsed.username !== '')
     return `gitUrl must not embed credentials: ${url}`
   return null
+}
+
+const REPO_UPDATE_VALUE_FIELDS = [
+  'name',
+  'computerId',
+  'localPath',
+  'branch',
+  'description',
+  'ownerUserId',
+  'subdirectory',
+  'allowInitScript',
+  'gitUrl',
+] as const
+
+function auditScalar(value: unknown): AuditScalar {
+  if (value === null || value === undefined) return null
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+    return value
+  return String(value)
+}
+
+/**
+ * repo/update 的变更字段：只收集白名单内真正变化的字段；initSh / workdirCacheJson
+ * 只记 changed 布尔、值不落审计。无任何变更时返回 null（不写成功行）。
+ */
+function repoUpdateChanges(
+  before: Record<string, unknown>,
+  after: Record<string, unknown>,
+): { before: AuditFields; after: AuditFields } | null {
+  const beforeFields: AuditFields = {}
+  const afterFields: AuditFields = {}
+  for (const field of REPO_UPDATE_VALUE_FIELDS) {
+    const prev = auditScalar(before[field])
+    const next = auditScalar(after[field])
+    if (prev !== next) {
+      beforeFields[field] = prev
+      afterFields[field] = next
+    }
+  }
+  if (auditScalar(before.initSh) !== auditScalar(after.initSh)) afterFields.initShChanged = true
+  if (auditScalar(before.workdirCacheJson) !== auditScalar(after.workdirCacheJson))
+    afterFields.workdirCacheChanged = true
+  if (Object.keys(beforeFields).length === 0 && Object.keys(afterFields).length === 0) return null
+  return { before: beforeFields, after: afterFields }
 }
 
 async function requireUseRepo(ctx: Parameters<RpcHandler>[0], repoId: number) {
@@ -153,6 +198,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
   const ownerUserId = ctx.agentPrincipal
     ? Number((await assertComputer(orm, ctx.agentPrincipal.computerId)).ownerUserId)
     : (ctx.humanPrincipal?.userId ?? null)
+  const auditActor = await requireAuditActor(ctx)
   const time = now()
   try {
     const created = await orm.transaction(async (tx) => {
@@ -176,6 +222,16 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
         })
         .returning()
       if (!row) throw new Error('Repo insert returned no row')
+      await recordAudit(tx, {
+        action: 'repo/create',
+        targetType: 'repo',
+        targetId: row.id,
+        targetName: row.name,
+        actor: auditActor,
+        after: { name: row.name, repoType: row.repoType, ownerUserId: row.ownerUserId },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
       return row
     })
     const owner = await resolveRepoOwner(orm, created.ownerUserId)
@@ -389,31 +445,48 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     )
   }
   if (targetComputerId !== null) await assertComputer(orm, targetComputerId)
-  const [updated] = await orm
-    .update(repos)
-    .set({
-      ...(p.name !== undefined ? { name: p.name } : {}),
-      ...(p.localPath !== undefined ? { localPath: p.localPath } : {}),
-      ...(p.gitUrl !== undefined ? { gitUrl: p.gitUrl } : {}),
-      ...(targetType === 'git'
-        ? current.computerId === null && p.computerId === undefined
-          ? {}
-          : { computerId: null }
-        : p.computerId !== undefined
-          ? { computerId: p.computerId }
-          : {}),
-      ...(p.branch !== undefined ? { branch: p.branch ?? 'main' } : {}),
-      ...(p.description !== undefined ? { description: p.description } : {}),
-      ...(p.ownerUserId !== undefined ? { ownerUserId: p.ownerUserId } : {}),
-      ...(p.subdirectory !== undefined ? { subdirectory: p.subdirectory } : {}),
-      ...(p.allowInitScript !== undefined ? { allowInitScript: p.allowInitScript } : {}),
-      ...(p.initSh !== undefined ? { initSh: p.initSh } : {}),
-      ...(p.workdirCacheJson !== undefined ? { workdirCacheJson: p.workdirCacheJson } : {}),
-      updatedAt: now(),
-    })
-    .where(eq(repos.id, p.id))
-    .returning()
-  if (!updated) objectNotFound('repo', p.id)
+  const auditActor = await requireAuditActor(ctx)
+  const updated = await orm.transaction(async (tx) => {
+    const [row] = await tx
+      .update(repos)
+      .set({
+        ...(p.name !== undefined ? { name: p.name } : {}),
+        ...(p.localPath !== undefined ? { localPath: p.localPath } : {}),
+        ...(p.gitUrl !== undefined ? { gitUrl: p.gitUrl } : {}),
+        ...(targetType === 'git'
+          ? current.computerId === null && p.computerId === undefined
+            ? {}
+            : { computerId: null }
+          : p.computerId !== undefined
+            ? { computerId: p.computerId }
+            : {}),
+        ...(p.branch !== undefined ? { branch: p.branch ?? 'main' } : {}),
+        ...(p.description !== undefined ? { description: p.description } : {}),
+        ...(p.ownerUserId !== undefined ? { ownerUserId: p.ownerUserId } : {}),
+        ...(p.subdirectory !== undefined ? { subdirectory: p.subdirectory } : {}),
+        ...(p.allowInitScript !== undefined ? { allowInitScript: p.allowInitScript } : {}),
+        ...(p.initSh !== undefined ? { initSh: p.initSh } : {}),
+        ...(p.workdirCacheJson !== undefined ? { workdirCacheJson: p.workdirCacheJson } : {}),
+        updatedAt: now(),
+      })
+      .where(eq(repos.id, p.id))
+      .returning()
+    if (!row) objectNotFound('repo', p.id)
+    const changed = repoUpdateChanges(current, row)
+    if (changed)
+      await recordAudit(tx, {
+        action: 'repo/update',
+        targetType: 'repo',
+        targetId: row.id,
+        targetName: row.name,
+        actor: auditActor,
+        before: changed.before,
+        after: changed.after,
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
+    return row
+  })
   if (changesOwner && currentOwner !== null) ctx.deps.accessChanges.publish([currentOwner])
   const [credentialIdsByRepo, memberMap, owner] = await Promise.all([
     repoCredentialIdsMap(orm, [p.id]),
@@ -442,7 +515,7 @@ const repoAddMember: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const orm = db(ctx)
-  await assertRepo(orm, p.repoId)
+  const repo = await assertRepo(orm, p.repoId)
   await requireUseRepo(ctx, p.repoId)
   const [user] = await orm
     .select({ id: users.id })
@@ -450,14 +523,27 @@ const repoAddMember: RpcHandler = async (ctx, raw) => {
     .where(eq(users.id, p.userId))
     .limit(1)
   if (!user) objectNotFound('user', p.userId)
+  const auditActor = await requireAuditActor(ctx)
   const at = now()
   try {
-    await orm.insert(repoMembers).values({
-      repoId: p.repoId,
-      userId: p.userId,
-      role: p.role,
-      createdAt: at,
-      updatedAt: at,
+    await orm.transaction(async (tx) => {
+      await tx.insert(repoMembers).values({
+        repoId: p.repoId,
+        userId: p.userId,
+        role: p.role,
+        createdAt: at,
+        updatedAt: at,
+      })
+      await recordAudit(tx, {
+        action: 'repo/addMember',
+        targetType: 'repo',
+        targetId: p.repoId,
+        targetName: String(repo.name),
+        actor: auditActor,
+        after: { userId: p.userId, role: p.role },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
     })
   } catch (error) {
     throw mapPostgresError(error)
@@ -471,6 +557,7 @@ const repoRemoveMember: RpcHandler = async (ctx, raw) => {
   const orm = db(ctx)
   await assertRepo(orm, p.repoId)
   const actor = await requireResourceActor(ctx)
+  const auditActor = await requireAuditActor(ctx)
   if (p.userId === actor.userId) {
     // 成员可自己退出（负责人自退只删成员行，repos.ownerUserId 不变）。
     if (!(await canUseRepo(orm, actor, p.repoId)))
@@ -487,7 +574,18 @@ const repoRemoveMember: RpcHandler = async (ctx, raw) => {
     const deleted = await tx
       .delete(repoMembers)
       .where(and(eq(repoMembers.repoId, p.repoId), eq(repoMembers.userId, p.userId)))
-      .returning({ id: repoMembers.id })
+      .returning({ id: repoMembers.id, role: repoMembers.role })
+    if (deleted.length > 0)
+      await recordAudit(tx, {
+        action: 'repo/removeMember',
+        targetType: 'repo',
+        targetId: p.repoId,
+        targetName: String(locked.name),
+        actor: auditActor,
+        before: { userId: p.userId, role: deleted[0]?.role ?? null },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
     // 成员被移除后，其名下 Agent 不再属于本库；负责人自退仍是成员（ownerUserId 不变），豁免。
     const ownerSelfExit = Number(locked.ownerUserId) === p.userId
     const removedMember = deleted.length > 0 && !ownerSelfExit
@@ -531,6 +629,7 @@ const repoAddAgent: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ repoId: IdSchema, agentId: IdSchema }), raw)
   const orm = db(ctx)
   const actor = await requireResourceActor(ctx)
+  const auditActor = await requireAuditActor(ctx)
   try {
     const added = await orm.transaction(async (tx) => {
       // 锁定 Repo 行，串行化并发的 read-modify-write，避免丢写。
@@ -552,6 +651,7 @@ const repoAddAgent: RpcHandler = async (ctx, raw) => {
           throw new RpcError('PermissionDenied', '只能将自己的智能体加入代码库')
       }
       const current = numberArray(repo.agentIds)
+      const added = !current.includes(p.agentId)
       const next = [...new Set([...current, p.agentId])].sort((a, b) => a - b)
       const changed =
         next.length !== current.length || next.some((value, index) => value !== current[index])
@@ -560,7 +660,18 @@ const repoAddAgent: RpcHandler = async (ctx, raw) => {
           .update(repos)
           .set({ agentIds: next, updatedAt: now() })
           .where(eq(repos.id, p.repoId))
-      return !current.includes(p.agentId)
+      if (added)
+        await recordAudit(tx, {
+          action: 'repo/addAgent',
+          targetType: 'repo',
+          targetId: p.repoId,
+          targetName: String(repo.name),
+          actor: auditActor,
+          after: { agentId: p.agentId },
+          sourceIp: ctx.sourceIp ?? null,
+          requestId: ctx.requestId,
+        })
+      return added
     })
     return { repoId: p.repoId, agentId: p.agentId, added }
   } catch (error) {
@@ -572,6 +683,7 @@ const repoRemoveAgent: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ repoId: IdSchema, agentId: IdSchema }), raw)
   const orm = db(ctx)
   const actor = await requireResourceActor(ctx)
+  const auditActor = await requireAuditActor(ctx)
   try {
     const removed = await orm.transaction(async (tx) => {
       const [repo] = await tx.select().from(repos).where(eq(repos.id, p.repoId)).for('update')
@@ -597,6 +709,16 @@ const repoRemoveAgent: RpcHandler = async (ctx, raw) => {
       if (!current.includes(p.agentId)) return false
       const next = current.filter((id) => id !== p.agentId)
       await tx.update(repos).set({ agentIds: next, updatedAt: now() }).where(eq(repos.id, p.repoId))
+      await recordAudit(tx, {
+        action: 'repo/removeAgent',
+        targetType: 'repo',
+        targetId: p.repoId,
+        targetName: String(repo.name),
+        actor: auditActor,
+        before: { agentId: p.agentId },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
       return true
     })
     return { repoId: p.repoId, agentId: p.agentId, removed }
@@ -608,11 +730,11 @@ const repoRemoveAgent: RpcHandler = async (ctx, raw) => {
 const repoSetCredentialAutoMaterialize: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ repoId: IdSchema, credentialId: IdSchema, enabled: z.boolean() }), raw)
   const orm = db(ctx)
-  await assertRepo(orm, p.repoId)
+  const repo = await assertRepo(orm, p.repoId)
   await requireUseRepo(ctx, p.repoId)
   await assertHumanOrPrivileged(ctx)
   const [row] = await orm
-    .select({ id: credentialRepos.id })
+    .select({ id: credentialRepos.id, autoMaterialize: credentialRepos.autoMaterialize })
     .from(credentialRepos)
     .where(
       and(eq(credentialRepos.repoId, p.repoId), eq(credentialRepos.credentialId, p.credentialId)),
@@ -635,17 +757,32 @@ const repoSetCredentialAutoMaterialize: RpcHandler = async (ctx, raw) => {
         throw new RpcError('PermissionDenied', '该凭证已冻结，无法自动带上')
     }
   }
-  await orm
-    .update(credentialRepos)
-    .set({ autoMaterialize: p.enabled, updatedAt: now() })
-    .where(eq(credentialRepos.id, row.id))
+  const auditActor = await requireAuditActor(ctx)
+  await orm.transaction(async (tx) => {
+    await tx
+      .update(credentialRepos)
+      .set({ autoMaterialize: p.enabled, updatedAt: now() })
+      .where(eq(credentialRepos.id, row.id))
+    if (row.autoMaterialize !== p.enabled)
+      await recordAudit(tx, {
+        action: 'repo/setCredentialAutoMaterialize',
+        targetType: 'repo',
+        targetId: p.repoId,
+        targetName: String(repo.name),
+        actor: auditActor,
+        before: { credentialId: p.credentialId, autoMaterialize: row.autoMaterialize },
+        after: { credentialId: p.credentialId, autoMaterialize: p.enabled },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
+  })
   return { repoId: p.repoId, credentialId: p.credentialId, enabled: p.enabled }
 }
 
 const repoRemoveCredentialShare: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ repoId: IdSchema, credentialId: IdSchema }), raw)
   const orm = db(ctx)
-  await assertRepo(orm, p.repoId)
+  const repo = await assertRepo(orm, p.repoId)
   await requireUseRepo(ctx, p.repoId)
   await assertHumanOrPrivileged(ctx)
   const [credential] = await orm
@@ -656,12 +793,27 @@ const repoRemoveCredentialShare: RpcHandler = async (ctx, raw) => {
   if (!credential || credential.repoId === null) objectNotFound('credential', p.credentialId)
   if (Number(credential.repoId) === p.repoId)
     throw new RpcError('InvalidParams', '负责库不能移除自己；如需删除请删除凭证')
-  const removed = await orm
-    .delete(credentialRepos)
-    .where(
-      and(eq(credentialRepos.credentialId, p.credentialId), eq(credentialRepos.repoId, p.repoId)),
-    )
-    .returning({ id: credentialRepos.id })
+  const auditActor = await requireAuditActor(ctx)
+  const removed = await orm.transaction(async (tx) => {
+    const deleted = await tx
+      .delete(credentialRepos)
+      .where(
+        and(eq(credentialRepos.credentialId, p.credentialId), eq(credentialRepos.repoId, p.repoId)),
+      )
+      .returning({ id: credentialRepos.id })
+    if (deleted.length > 0)
+      await recordAudit(tx, {
+        action: 'repo/removeCredentialShare',
+        targetType: 'repo',
+        targetId: p.repoId,
+        targetName: String(repo.name),
+        actor: auditActor,
+        before: { credentialId: p.credentialId },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
+    return deleted
+  })
   return { repoId: p.repoId, credentialId: p.credentialId, removed: removed.length > 0 }
 }
 
@@ -669,6 +821,7 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema }), raw)
   await requireGovernRepo(ctx, p.id)
   await assertHumanOrPrivileged(ctx)
+  const auditActor = await requireAuditActor(ctx)
   const author = await Promise.resolve(resolveRequestAuthor(ctx))
   const at = Date.now()
   let result: {
@@ -708,6 +861,16 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
         .where(and(eq(repos.id, p.id), isNull(repos.deletedAt)))
         .returning()
       if (!deleted) objectNotFound('repo', p.id)
+      await recordAudit(tx, {
+        action: 'repo/delete',
+        targetType: 'repo',
+        targetId: repo.id,
+        targetName: repo.name,
+        actor: auditActor,
+        before: { name: repo.name, ownerUserId: repo.ownerUserId },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
       // 删库后其拥有/被共享的凭证都不再对该库可用；清掉指向它的访问行，冻结由 repos.deletedAt 派生。
       await tx.delete(credentialRepos).where(eq(credentialRepos.repoId, p.id))
       return {
