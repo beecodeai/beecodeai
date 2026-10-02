@@ -69,8 +69,7 @@ async function validateModelSelection(
 
   if (selection.builtinModel !== '')
     throw new RpcError('InvalidParams', '使用模型时不能同时填写内置模型')
-  if (!selection.modelApi)
-    throw new RpcError('InvalidParams', '使用模型时必须填写模型 API')
+  if (!selection.modelApi) throw new RpcError('InvalidParams', '使用模型时必须填写模型 API')
   const [provider] = await db(ctx)
     .select()
     .from(modelProviders)
@@ -81,8 +80,7 @@ async function validateModelSelection(
     throw new RpcError('InvalidParams', '模型不属于该电脑的所有者')
   if (!providerModelApis(provider).includes(selection.modelApi))
     throw new RpcError('InvalidParams', '该模型不支持所选的模型 API')
-  if (!selection.modelId)
-    throw new RpcError('InvalidParams', '使用模型时必须填写模型 ID')
+  if (!selection.modelId) throw new RpcError('InvalidParams', '使用模型时必须填写模型 ID')
   if (!provider.models.some((model) => model.id === selection.modelId))
     throw new RpcError('InvalidParams', '该模型未配置此模型 ID')
 }

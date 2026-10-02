@@ -19,8 +19,7 @@ function mapDaemonReadError(error: unknown): never {
   if (rpcError) throw rpcError
   if (error.code === 'ComputerOffline')
     throw new RpcError('ComputerOffline', '工作区文件所在电脑离线')
-  if (error.code === 'DaemonTimeout')
-    throw new RpcError('DaemonTimeout', '工作区文件响应超时')
+  if (error.code === 'DaemonTimeout') throw new RpcError('DaemonTimeout', '工作区文件响应超时')
   throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的工作区文件响应')
 }
 

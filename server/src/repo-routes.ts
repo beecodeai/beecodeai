@@ -62,8 +62,7 @@ function validateGitUrl(url: string): string | null {
   // git url 明文入库（SEC-01 决策：gitUrl/initSh 不加密），因此入口必须拒绝内嵌凭据，
   // 否则 DB/备份泄露会直接暴露 PAT。标准 SSH 用户名（ssh://git@host、git@host:path）放行。
   if (url.startsWith('git@')) {
-    if (url.slice(0, url.indexOf('@')).includes(':'))
-      return `gitUrl 不能内嵌凭据：${url}`
+    if (url.slice(0, url.indexOf('@')).includes(':')) return `gitUrl 不能内嵌凭据：${url}`
     return null
   }
   let parsed: URL
@@ -73,8 +72,7 @@ function validateGitUrl(url: string): string | null {
     return `gitUrl 无效：${url}`
   }
   if (parsed.password !== '') return `gitUrl 不能内嵌凭据：${url}`
-  if (parsed.protocol !== 'ssh:' && parsed.username !== '')
-    return `gitUrl 不能内嵌凭据：${url}`
+  if (parsed.protocol !== 'ssh:' && parsed.username !== '') return `gitUrl 不能内嵌凭据：${url}`
   return null
 }
 
@@ -188,10 +186,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
       p.initSh ||
       p.workdirCacheJson
     )
-      throw new RpcError(
-        'InvalidParams',
-        '空代码库不能配置 Git、localPath、子目录和初始化脚本',
-      )
+      throw new RpcError('InvalidParams', '空代码库不能配置 Git、localPath、子目录和初始化脚本')
     if (p.computerId !== undefined && p.computerId !== null) await assertComputer(orm, p.computerId)
   }
   // owner 只从 principal 派生，不接受请求体自带：Human=自己；Agent=其所属 Computer 的 owner。
@@ -439,10 +434,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     targetInitSh ||
     targetWorkdirCacheJson
   ) {
-    throw new RpcError(
-      'InvalidParams',
-      '空代码库不能配置 Git、localPath、子目录和初始化脚本',
-    )
+    throw new RpcError('InvalidParams', '空代码库不能配置 Git、localPath、子目录和初始化脚本')
   }
   if (targetComputerId !== null) await assertComputer(orm, targetComputerId)
   const auditActor = await requireAuditActor(ctx)

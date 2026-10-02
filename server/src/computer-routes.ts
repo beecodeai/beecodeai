@@ -134,8 +134,7 @@ const computerRename: RpcHandler = async (ctx, raw) => {
 
 const computerInstall: RpcHandler = async (ctx, raw) => {
   const human = ctx.humanPrincipal
-  if (!human)
-    throw new RpcError('AuthenticationRequired', '需要人类账号登录', undefined, 401)
+  if (!human) throw new RpcError('AuthenticationRequired', '需要人类账号登录', undefined, 401)
   const p = parse(z.object({ id: IdSchema }), raw)
   const time = now()
   const expiresAt = time + ENROLLMENT_TTL_MS
@@ -148,8 +147,7 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
       .where(eq(computers.id, p.id))
       .for('update')
       .limit(1)
-    if (!computer)
-      throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: p.id })
+    if (!computer) throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: p.id })
     // 提权口修复：注册码只签发给 owner 或超管；归属判定先于删除态，非 owner 对已软删
     // Computer 也回 403，不泄漏删除态（提案 v8 §4）。
     if (Number(computer.ownerUserId) !== human.userId && !human.isSuperAdmin)
@@ -206,8 +204,7 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
 const computerEnroll: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ computerId: IdSchema }), raw)
   const enrollmentCode = ctx.rawEnrollmentCode
-  if (!enrollmentCode)
-    throw new RpcError('CredentialMissing', '缺少注册凭证', undefined, 401)
+  if (!enrollmentCode) throw new RpcError('CredentialMissing', '缺少注册凭证', undefined, 401)
   const box = ctx.deps.secretBox
   return db(ctx).transaction(async (tx) => {
     const [computer] = await tx
@@ -280,8 +277,7 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
       .where(eq(computers.id, p.id))
       .for('update')
       .limit(1)
-    if (!computer)
-      throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: p.id })
+    if (!computer) throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: p.id })
     // 软删=删除：已软删 -> 404；非 owner/超管 -> 403（提案 v7 §3）
     await assertComputerControl(tx, actor, p.id)
     const at = now()
@@ -437,11 +433,7 @@ const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
     if (!row) throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: p.id })
     await assertComputerControl(tx, actor, p.id)
     if (row.daemonInstalledBuildId === null)
-      throw new RpcError(
-        'ComputerNeverInstalled',
-        '该电脑从未安装过 Daemon',
-        { computerId: p.id },
-      )
+      throw new RpcError('ComputerNeverInstalled', '该电脑从未安装过 Daemon', { computerId: p.id })
     const buildId = p.buildId ?? listDaemonBuildIds(root)[0] ?? null
     if (buildId === null)
       throw new RpcError('DaemonArtifactMissing', '没有可用的 Daemon 安装包', {

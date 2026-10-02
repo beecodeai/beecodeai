@@ -42,8 +42,7 @@ async function humanAuth(
   authorization: string | undefined,
 ): Promise<RequestAuth> {
   const parsed = parseAuthorization(authorization)
-  if (!parsed)
-    throw new RpcError('AuthenticationRequired', '需要人类账号登录', undefined, 401)
+  if (!parsed) throw new RpcError('AuthenticationRequired', '需要人类账号登录', undefined, 401)
   if (!isScheme(parsed, 'Bearer')) audienceMismatch('Bearer', parsed.scheme)
   const humanPrincipal = await deps.humanAuth.authenticateHumanToken(parsed.value)
   return {
@@ -67,8 +66,7 @@ export async function authenticateComputerToken(
     .from(computers)
     .where(eq(computers.id, token.computerId))
     .limit(1)
-  if (!computer)
-    throw new RpcError('ComputerTokenInvalid', '电脑令牌无效', undefined, 401)
+  if (!computer) throw new RpcError('ComputerTokenInvalid', '电脑令牌无效', undefined, 401)
   if (computer.deletedAt !== null)
     throw new RpcError('ComputerDeleted', '电脑已被删除', { computerId: computer.id })
   if (
@@ -89,8 +87,7 @@ function parseComputerCredential(authorization: string | undefined): {
   if (authorization === undefined)
     throw new RpcError('CredentialMissing', '缺少电脑凭证', undefined, 401)
   const parsed = parseAuthorization(authorization)
-  if (!parsed)
-    throw new RpcError('CredentialMalformed', '认证请求头格式错误', undefined, 401)
+  if (!parsed) throw new RpcError('CredentialMalformed', '认证请求头格式错误', undefined, 401)
   if (!isScheme(parsed, 'Computer')) audienceMismatch('Computer', parsed.scheme)
   const match = /^([1-9][0-9]*)\.([A-Za-z0-9_-]{43})$/.exec(parsed.value)
   const computerId = match ? Number(match[1]) : Number.NaN
@@ -181,8 +178,7 @@ export async function authenticateRpcRequest(
     if (headers.authorization === undefined)
       throw new RpcError('CredentialMissing', '缺少注册凭证', undefined, 401)
     const parsed = parseAuthorization(headers.authorization)
-    if (!parsed)
-      throw new RpcError('CredentialMalformed', '认证请求头格式错误', undefined, 401)
+    if (!parsed) throw new RpcError('CredentialMalformed', '认证请求头格式错误', undefined, 401)
     if (!isScheme(parsed, 'Bearer')) audienceMismatch('Bearer', parsed.scheme)
     if (!/^[A-Za-z0-9_-]{12}$/.test(parsed.value))
       throw new RpcError('EnrollmentCodeInvalid', '注册码无效', undefined, 401)

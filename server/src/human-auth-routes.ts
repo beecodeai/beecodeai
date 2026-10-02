@@ -48,10 +48,7 @@ function parseBootstrapCode(raw: unknown): string {
 function parseActionCode(raw: unknown): string {
   const result = ActionCodeSchema.safeParse(raw)
   if (!result.success)
-    throw new RpcError(
-      'ActionCodeInvalid',
-      result.error.issues[0]?.message ?? '操作码无效',
-    )
+    throw new RpcError('ActionCodeInvalid', result.error.issues[0]?.message ?? '操作码无效')
   return result.data
 }
 

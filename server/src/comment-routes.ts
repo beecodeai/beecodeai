@@ -95,10 +95,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       hasAgentChanges ||
       (input.attachmentRefs?.length ?? 0) > 0
     )
-      throw new RpcError(
-        'InvalidParams',
-        '表情回应不能与流程动作、智能体变更或附件同时提交',
-      )
+      throw new RpcError('InvalidParams', '表情回应不能与流程动作、智能体变更或附件同时提交')
     if (!input.content.trim() || Buffer.byteLength(input.content, 'utf8') > 8)
       throw new RpcError('InvalidParams', '表情回应内容必须为 1-8 个 UTF-8 字节')
   }
@@ -165,11 +162,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
               attachmentRef: ref,
             })
           if (attachment?.isTemporaryCredential && attachment.taskId !== input.taskId)
-            throw new RpcError(
-              'AttachmentReferenceMismatch',
-              '临时凭证属于其他任务',
-              { attachmentRef: ref },
-            )
+            throw new RpcError('AttachmentReferenceMismatch', '临时凭证属于其他任务', {
+              attachmentRef: ref,
+            })
         }
       }
 

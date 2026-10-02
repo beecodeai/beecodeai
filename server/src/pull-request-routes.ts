@@ -454,10 +454,7 @@ async function mayMerge(ctx: Parameters<RpcHandler>[0], baseLabel: string, actor
       authorTask.agentIds.includes(author.id))
   // 非主干放开（成员/父委派已在上一步校验）；主干需特权或超管。
   if (isMain(baseLabel) && !privileged)
-    throw new RpcError(
-      'PermissionDenied',
-      `目标分支 ${baseLabel} 需要特权执行者`,
-    )
+    throw new RpcError('PermissionDenied', `目标分支 ${baseLabel} 需要特权执行者`)
 }
 
 function requirePullRequestUrl(raw: string): Ref {
@@ -519,8 +516,7 @@ const create: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
-  if (!ctx.agentPrincipal)
-    throw new RpcError('AuthenticationRequired', '需要智能体身份')
+  if (!ctx.agentPrincipal) throw new RpcError('AuthenticationRequired', '需要智能体身份')
   const current = await operationTarget(ctx, ctx.agentPrincipal.taskId)
   const created = await daemonCall(
     ctx,
@@ -575,8 +571,7 @@ const list: RpcHandler = async (ctx, raw) => {
       .strict(),
     raw,
   )
-  if (!ctx.agentPrincipal)
-    throw new RpcError('AuthenticationRequired', '需要智能体身份')
+  if (!ctx.agentPrincipal) throw new RpcError('AuthenticationRequired', '需要智能体身份')
   const current = await operationTarget(ctx, ctx.agentPrincipal.taskId)
   if (current.sessionId === undefined)
     throw new RpcError('AuthenticationRequired', '需要智能体身份')

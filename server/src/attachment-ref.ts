@@ -47,8 +47,7 @@ export function parseAttachmentRef(value: string): AttachmentLocation {
   )
   if (!match) throw new RpcError('InvalidParams', '附件引用无效')
   const [, date, id, extension] = match
-  if (!date || !id || !extension)
-    throw new RpcError('InvalidParams', '附件引用无效')
+  if (!date || !id || !extension) throw new RpcError('InvalidParams', '附件引用无效')
   return { date, id, extension: extension.toLowerCase() }
 }
 

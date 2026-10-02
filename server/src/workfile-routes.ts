@@ -32,8 +32,7 @@ const workfileCreate: RpcHandler = async (ctx, raw) => {
   const authority = await sessionAuthority(ctx.deps.db.orm, input.sessionId)
   const computerId = Number(authority.computer.id)
   const computerToken = authority.computer.computerToken
-  if (typeof computerToken !== 'string')
-    throw new RpcError('ComputerOffline', '电脑未注册')
+  if (typeof computerToken !== 'string') throw new RpcError('ComputerOffline', '电脑未注册')
 
   let validated: z.infer<typeof validatedWorkfile>
   try {
@@ -48,10 +47,8 @@ const workfileCreate: RpcHandler = async (ctx, raw) => {
     if (error instanceof DaemonClientError) {
       const rpcError = daemonRpcError(error)
       if (rpcError) throw rpcError
-      if (error.code === 'ComputerOffline')
-        throw new RpcError('ComputerOffline', '电脑离线')
-      if (error.code === 'DaemonTimeout')
-        throw new RpcError('DaemonTimeout', '工作区文件校验超时')
+      if (error.code === 'ComputerOffline') throw new RpcError('ComputerOffline', '电脑离线')
+      if (error.code === 'DaemonTimeout') throw new RpcError('DaemonTimeout', '工作区文件校验超时')
       throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的工作区文件响应')
     }
     throw error

@@ -93,7 +93,9 @@ export async function handleAttachmentStreamUpload(
     const fail = (error: unknown) => {
       void writeFinished?.catch(() => undefined)
       const rpcError =
-        error instanceof RpcError ? error : new RpcError('InternalError', '服务器内部错误，请稍后重试')
+        error instanceof RpcError
+          ? error
+          : new RpcError('InternalError', '服务器内部错误，请稍后重试')
       const internal = rpcError.code === 'InternalError'
       finish(errorCodeToHttpStatus(rpcError.code), {
         code: rpcError.code,

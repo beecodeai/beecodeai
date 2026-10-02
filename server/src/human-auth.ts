@@ -241,8 +241,7 @@ export class HumanAuthService {
       const result = await this.db.transaction(async (tx) => {
         await tx.execute(sql`SELECT pg_advisory_xact_lock(${BOOTSTRAP_LOCK_ID})`)
         const [existing] = await tx.select({ id: users.id }).from(users).limit(1)
-        if (existing)
-          throw new RpcError('SystemAlreadyInitialized', '系统已完成初始化')
+        if (existing) throw new RpcError('SystemAlreadyInitialized', '系统已完成初始化')
         const [user] = await tx
           .insert(users)
           .values({
@@ -412,12 +411,7 @@ export class HumanAuthService {
     if (!user) sessionInvalid()
     if (user.status === 'disabled') accountDisabled(401)
     if (!(await verifyHumanPassword(user.passwordHash, currentPassword)))
-      throw new RpcError(
-        'CurrentPasswordIncorrect',
-        '当前密码错误',
-        undefined,
-        401,
-      )
+      throw new RpcError('CurrentPasswordIncorrect', '当前密码错误', undefined, 401)
     const passwordHash = await hashHumanPassword(newPassword)
     const now = Date.now()
     await this.db.transaction(async (tx) => {
@@ -635,12 +629,7 @@ export class HumanAuthService {
         .from(users)
         .where(and(eq(users.isSuperAdmin, true), eq(users.status, 'active')))
       if ((superAdminCount?.count ?? 0) <= 1)
-        throw new RpcError(
-          'LastSuperAdmin',
-          '至少需要保留一名启用状态的超级管理员',
-          undefined,
-          409,
-        )
+        throw new RpcError('LastSuperAdmin', '至少需要保留一名启用状态的超级管理员', undefined, 409)
     }
     const [updated] = await tx
       .update(users)
@@ -707,12 +696,7 @@ export class HumanAuthService {
         .from(users)
         .where(and(eq(users.isSuperAdmin, true), eq(users.status, 'active')))
       if ((superAdminCount?.count ?? 0) <= 1)
-        throw new RpcError(
-          'LastSuperAdmin',
-          '至少需要保留一名启用状态的超级管理员',
-          undefined,
-          409,
-        )
+        throw new RpcError('LastSuperAdmin', '至少需要保留一名启用状态的超级管理员', undefined, 409)
     }
     const [updated] = await tx
       .update(users)
@@ -945,14 +929,8 @@ export class HumanAuthService {
         .limit(1)
       if (!action) throw new RpcError('ActionCodeInvalid', '账号操作不存在')
       if (!principal.isSuperAdmin && action.createdByUserId !== principal.userId)
-        throw new RpcError(
-          'PermissionDenied',
-          '不能撤销其他用户创建的账号操作',
-          undefined,
-          403,
-        )
-      if (action.consumedAt !== null)
-        throw new RpcError('ActionAlreadyUsed', '该账号操作已被使用')
+        throw new RpcError('PermissionDenied', '不能撤销其他用户创建的账号操作', undefined, 403)
+      if (action.consumedAt !== null) throw new RpcError('ActionAlreadyUsed', '该账号操作已被使用')
       if (action.revokedAt !== null) return
       if (action.expiresAt <= now) throw new RpcError('ActionExpired', '该账号操作已过期')
       await tx.update(accountActions).set({ revokedAt: now }).where(eq(accountActions.id, id))
@@ -976,12 +954,7 @@ export class HumanAuthService {
     context: AuditRequestContext = {},
   ): Promise<{ revokedCount: number }> {
     if (!principal.isSuperAdmin && userId !== principal.userId)
-      throw new RpcError(
-        'PermissionDenied',
-        '不能撤销其他用户的登录会话',
-        undefined,
-        403,
-      )
+      throw new RpcError('PermissionDenied', '不能撤销其他用户的登录会话', undefined, 403)
     const revoked = await this.db.transaction(async (tx) => {
       const [user] = await tx
         .select({ id: users.id, displayName: users.displayName })

@@ -161,10 +161,7 @@ export async function triggerRecurringTask(
     throw new RpcError('InvalidParams', '重复任务必须指定智能体')
   await assertActiveAgentIds(tx, task.recurringAgentIds)
   if ((task.recurrenceRule === null) !== (task.dtstart === null))
-    throw new RpcError(
-      'InvalidParams',
-      '定时重复任务必须提供 recurrenceRule 和 dtstart',
-    )
+    throw new RpcError('InvalidParams', '定时重复任务必须提供 recurrenceRule 和 dtstart')
 
   let nextRunAt: number | null = null
   if (task.recurrenceRule !== null)
@@ -180,8 +177,7 @@ export async function triggerRecurringTask(
       throw new RpcError('InvalidParams', 'RRULE 无效')
     }
   if (await hasActiveRun(tx, taskId)) {
-    if (author.type !== 'system')
-      throw new RpcError('RunAlreadyActive', '任务已有进行中的运行')
+    if (author.type !== 'system') throw new RpcError('RunAlreadyActive', '任务已有进行中的运行')
     const [updated] = await tx
       .update(tasks)
       .set({ nextRunAt, updatedAt: at })

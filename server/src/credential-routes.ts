@@ -118,8 +118,7 @@ function fileWrites(
   if (files.length > MAX_FILES) throw new RpcError('InvalidParams', '凭证文件过多')
   const names = new Set<string>()
   return files.map((file) => {
-    if (!FILE_NAME.test(file.name))
-      throw new RpcError('InvalidParams', '凭证文件名无效')
+    if (!FILE_NAME.test(file.name)) throw new RpcError('InvalidParams', '凭证文件名无效')
     if (names.has(file.name)) throw new RpcError('InvalidParams', '凭证文件名重复')
     names.add(file.name)
     let sizeBytes: number
@@ -129,8 +128,7 @@ function fileWrites(
         throw new RpcError('InvalidParams', '凭证文件不是有效的 base64')
       sizeBytes = decoded.length
     } else sizeBytes = Buffer.byteLength(file.content, 'utf8')
-    if (sizeBytes > MAX_FILE_BYTES)
-      throw new RpcError('InvalidParams', '凭证文件超过 100 KiB')
+    if (sizeBytes > MAX_FILE_BYTES) throw new RpcError('InvalidParams', '凭证文件超过 100 KiB')
     return { ...file, sizeBytes }
   })
 }
@@ -460,8 +458,7 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
   if (p.autoMaterialize === true)
     throw new RpcError('InvalidParams', '自动带上已移到代码库凭证区设置')
   if (p.repoId === undefined) {
-    if (creatorUserId === null)
-      throw new RpcError('AuthenticationRequired', '需要登录')
+    if (creatorUserId === null) throw new RpcError('AuthenticationRequired', '需要登录')
     ownerUserId = creatorUserId
   } else {
     await assertRepo(orm, p.repoId)

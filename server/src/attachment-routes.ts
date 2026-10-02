@@ -92,8 +92,7 @@ export async function commitAttachment(
     throw new RpcError('PayloadTooLarge', attachmentTooLargeMessage(), {
       maxBytes: ATTACHMENT_MAX_BYTES,
     })
-  if (actual.size !== input.sizeBytes)
-    throw new RpcError('InternalError', '附件大小不一致')
+  if (actual.size !== input.sizeBytes) throw new RpcError('InternalError', '附件大小不一致')
   if (input.isTemporaryCredential && !input.taskId)
     throw new RpcError('InvalidParams', '临时凭证必须关联任务')
   const id = createAttachmentId()
@@ -190,8 +189,7 @@ const attachmentDeleteTemporaryContent: RpcHandler = async (ctx, raw) => {
     const [row] = await tx.select().from(attachments).where(eq(attachments.id, p.id)).for('update')
     if (!row) notFound('attachment', p.id)
     await assertAttachmentReadable(tx, row, actor)
-    if (!row.isTemporaryCredential)
-      throw new RpcError('InvalidParams', '只有临时凭证内容可以删除')
+    if (!row.isTemporaryCredential) throw new RpcError('InvalidParams', '只有临时凭证内容可以删除')
     if (row.contentDeletedAt !== null) return
     await rm(attachmentFilePath(ctx.deps.attachmentDir, location(row)), { force: true })
     await tx.update(attachments).set({ contentDeletedAt: at }).where(eq(attachments.id, p.id))

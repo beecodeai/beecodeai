@@ -83,14 +83,12 @@ async function assertValidParentLink(
     if (!target) objectNotFound('task', taskId)
     return
   }
-  if (parentTaskId === taskId)
-    throw new RpcError('InvalidParams', '任务不能作为自己的父任务')
+  if (parentTaskId === taskId) throw new RpcError('InvalidParams', '任务不能作为自己的父任务')
   const chain: number[] = []
   const seen = new Set<number>([taskId])
   let cursor: number | null = parentTaskId
   while (cursor !== null) {
-    if (seen.has(cursor))
-      throw new RpcError('InvalidParams', '父任务关系会形成循环')
+    if (seen.has(cursor)) throw new RpcError('InvalidParams', '父任务关系会形成循环')
     if (chain.length >= 1000) throw new RpcError('InvalidParams', '父任务层级过深')
     seen.add(cursor)
     chain.push(cursor)
@@ -111,12 +109,10 @@ async function assertValidParentLink(
   const recheck = new Set<number>([taskId])
   let node = parent
   while (true) {
-    if (recheck.has(node.id))
-      throw new RpcError('InvalidParams', '父任务关系会形成循环')
+    if (recheck.has(node.id)) throw new RpcError('InvalidParams', '父任务关系会形成循环')
     recheck.add(node.id)
     if (node.parentTaskId === null) break
-    if (node.parentTaskId === taskId)
-      throw new RpcError('InvalidParams', '父任务关系会形成循环')
+    if (node.parentTaskId === taskId) throw new RpcError('InvalidParams', '父任务关系会形成循环')
     const next = byId.get(node.parentTaskId)
     if (!next) throw new RpcError('InvalidParams', '父任务关系已被并发修改')
     node = next

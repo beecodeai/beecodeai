@@ -271,8 +271,7 @@ export async function runAgentSelfTest(
       } catch {
         // The result is decided by the Terminal; once one is merged the ping failure is moot.
         terminalSealed = true
-        if (!hasValidTerminal())
-          throw new RpcError('OutcomeUnknown', '智能体自检的中继结果未知')
+        if (!hasValidTerminal()) throw new RpcError('OutcomeUnknown', '智能体自检的中继结果未知')
       }
     }
     while (Date.now() < deadline) {
@@ -342,15 +341,13 @@ export async function runAgentSelfTest(
       statusAcked = projection?.lastStatus === 'ended'
       if (!statusAcked) await sleep(100)
     }
-    if (!statusAcked)
-      throw new RpcError('OutcomeUnknown', '智能体自检的状态确认结果未知')
+    if (!statusAcked) throw new RpcError('OutcomeUnknown', '智能体自检的状态确认结果未知')
     relayController.abort()
     await relayDone.catch((error) => {
       if (!relayController.signal.aborted) throw error
     })
     const relayDrained = relayEnded
-    if (!relayDrained)
-      throw new RpcError('OutcomeUnknown', '智能体自检的中继排空结果未知')
+    if (!relayDrained) throw new RpcError('OutcomeUnknown', '智能体自检的中继排空结果未知')
     await closeSelfTestTask(db, taskId)
     return {
       ok: true,
