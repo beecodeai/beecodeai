@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { AUDIT_METHODS, AUDITED_METHODS } from '../../src/audit.js'
+import { AUDIT_METHODS, AUDITED_METHODS, listAuditMethodCatalog } from '../../src/audit.js'
 import { SERVER_METHODS } from '../../src/methods.js'
 
 it('classifies every Server method as audited or excluded exactly once', () => {
@@ -32,4 +32,30 @@ it('classifies every Server method as audited or excluded exactly once', () => {
 
   expect(AUDITED_METHODS.get('auth/login')?.failureAudited).toBe(true)
   expect(AUDITED_METHODS.get('auth/logout')?.failureAudited).toBe(false)
+})
+
+it('exposes the audited catalog in display order with sorted deduped target types', () => {
+  const catalog = listAuditMethodCatalog()
+  // 与 audited 一一对应（不枚举精确集合，随分片增长）
+  expect(catalog.actions).toHaveLength(AUDIT_METHODS.audited.length)
+  // 域展示顺序固定；域内保持 AUDITED_METHODS 声明顺序
+  expect([...new Set(catalog.actions.map((entry) => entry.domain))]).toEqual([
+    'account',
+    'device',
+    'repo',
+    'credential',
+    'system',
+  ])
+  const declaredOrder = AUDIT_METHODS.audited.map((entry) => entry.method)
+  const catalogOrder = catalog.actions.map((entry) => entry.method)
+  expect(catalogOrder).toEqual(declaredOrder)
+  for (const entry of catalog.actions) {
+    expect(AUDITED_METHODS.get(entry.method)?.targetType, entry.method).toBe(entry.targetType)
+  }
+  // targetTypes 去重且升序
+  const expected = [...new Set(catalog.actions.map((entry) => entry.targetType))].sort(
+    (left, right) => left.localeCompare(right),
+  )
+  expect(catalog.targetTypes).toEqual(expected)
+  expect(new Set(catalog.targetTypes).size).toBe(catalog.targetTypes.length)
 })

@@ -255,7 +255,7 @@ describe('Computer health pages', () => {
     act(() => statusCallback?.('disconnected'))
 
     expect(screen.getByText(/上次数据/)).toBeInTheDocument()
-    expect(screen.getByText('版本 不可用')).toBeInTheDocument()
+    expect(screen.getByText('版本 暂不可获取')).toBeInTheDocument()
   })
 
   it('renders the complete Session resource row and navigates to the Session', async () => {
@@ -294,7 +294,8 @@ describe('Computer health pages', () => {
 
     expect(await screen.findByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
     act(() => statusCallback?.('disconnected'))
-    expect(screen.getByText('暂不可获取')).toBeInTheDocument()
+    // 当前版本与最新版本两行都统一显示「暂不可获取」
+    expect(screen.getAllByText('暂不可获取')).toHaveLength(2)
     expect(screen.queryByText('20260816051456-6a335a4155d9')).not.toBeInTheDocument()
   })
 
@@ -376,7 +377,7 @@ describe('Computer health pages', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('暂不可获取')).toBeInTheDocument()
+    expect(await screen.findAllByText('暂不可获取')).toHaveLength(2)
   })
 
   it('closes a Session by sessionId and refreshes the current Computer', async () => {

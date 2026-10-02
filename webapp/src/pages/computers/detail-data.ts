@@ -58,18 +58,9 @@ export function upgradeFailureSummary(lastError: string | null | undefined): str
   return '请确认电脑在线后重试；持续失败请联系管理员'
 }
 
-export function canUpgrade(installedBuildId: string | null, latestBuildId: string | null): boolean {
-  return installedBuildId !== null && latestBuildId !== null && installedBuildId !== latestBuildId
-}
-
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
-
-type DaemonStatusState =
-  | { computerId: number | undefined; state: 'loading'; status?: never }
-  | { computerId: number | undefined; state: 'ready'; status: ComputerStatus }
-  | { computerId: number | undefined; state: 'unavailable'; status?: never }
 
 /** 本页发起的一次升级的状态机；服务端 syncStatus 是 reopened 后的权威来源。 */
 export type UpgradePhase = 'idle' | 'pending' | 'done' | 'failed' | 'timeout'
@@ -155,13 +146,10 @@ export function useComputerDetailData(computerId: number | undefined) {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const currentComputerId = useRef(computerId)
   currentComputerId.current = computerId
-  const realtimeGeneration = useRef(0)
-  const [daemonStatus, setDaemonStatus] = useState<DaemonStatusState>({
-    computerId,
-    state: 'loading',
-  })
-  const currentDaemonStatus: DaemonStatusState =
-    daemonStatus.computerId === computerId ? daemonStatus : { computerId, state: 'loading' }
+  const statusByComputerId = useComputerStore((state) => state.statusByComputerId)
+  const refreshComputerStatus = useComputerStore((state) => state.refreshComputerStatus)
+  const applyComputerStatus = useComputerStore((state) => state.applyComputerStatus)
+  const statusEntry = computerId === undefined ? undefined : statusByComputerId[computerId]
   const [upgrade, setUpgrade] = useState<UpgradeState>({
     phase: 'idle',
     target: null,
@@ -216,48 +204,19 @@ export function useComputerDetailData(computerId: number | undefined) {
   const loadRealtime = useCallback(
     async (forceRuntime = false) => {
       if (computerId === undefined) return
-      const requestedComputerId = computerId
-      const generation = ++realtimeGeneration.current
-      const isCurrent = () =>
-        currentComputerId.current === requestedComputerId &&
-        realtimeGeneration.current === generation
-      const client = getClient()
-      setDaemonStatus({ computerId: requestedComputerId, state: 'loading' })
       await Promise.all([
-        refreshComputerHealth(requestedComputerId),
-        fetchRuntimeInfos(requestedComputerId, { force: forceRuntime }),
-        client
-          ? client.computer
-              .status({ id: requestedComputerId })
-              .then((status) => {
-                if (isCurrent())
-                  setDaemonStatus({
-                    computerId: requestedComputerId,
-                    state: 'ready',
-                    status,
-                  })
-              })
-              .catch(() => {
-                if (isCurrent())
-                  setDaemonStatus({ computerId: requestedComputerId, state: 'unavailable' })
-              })
-          : Promise.resolve().then(() => {
-              if (isCurrent())
-                setDaemonStatus({ computerId: requestedComputerId, state: 'unavailable' })
-            }),
+        refreshComputerHealth(computerId),
+        fetchRuntimeInfos(computerId, { force: forceRuntime }),
+        refreshComputerStatus(computerId),
       ])
     },
-    [computerId, fetchRuntimeInfos, refreshComputerHealth],
+    [computerId, fetchRuntimeInfos, refreshComputerHealth, refreshComputerStatus],
   )
 
   useEffect(
     () =>
       onStatus((status) => {
         setConnectionStatus(status)
-        if (status === 'disconnected') {
-          realtimeGeneration.current++
-          setDaemonStatus({ computerId: currentComputerId.current, state: 'unavailable' })
-        }
       }),
     [],
   )
@@ -270,8 +229,6 @@ export function useComputerDetailData(computerId: number | undefined) {
       const central = await loadCentral()
       if (!active) return
       if (central?.deletedAt === null) await loadRealtime()
-      else if (central === null && currentComputerId.current === computerId)
-        setDaemonStatus({ computerId, state: 'unavailable' })
     })()
     return () => {
       active = false
@@ -426,7 +383,7 @@ export function useComputerDetailData(computerId: number | undefined) {
           } catch {
             continue
           }
-          setDaemonStatus({ computerId, state: 'ready', status })
+          applyComputerStatus(computerId, status)
           if (status.installedBuildId === buildId) {
             setUpgrade({ phase: 'done', target: buildId, message: null })
             return
@@ -446,7 +403,7 @@ export function useComputerDetailData(computerId: number | undefined) {
         upgradeInFlight.current = false
       }
     },
-    [computerId, loadRealtime],
+    [computerId, applyComputerStatus, loadRealtime],
   )
 
   const retryCentral = useCallback(() => void loadCentral(), [loadCentral])
@@ -455,7 +412,8 @@ export function useComputerDetailData(computerId: number | undefined) {
     if (computerId !== undefined) void fetchRuntimeInfos(computerId, { force: true })
   }, [computerId, fetchRuntimeInfos])
 
-  const status = currentDaemonStatus.state === 'ready' ? currentDaemonStatus.status : null
+  const connected = connectionStatus === 'connected'
+  const status = connected ? (statusEntry?.status ?? null) : null
   const daemonCurrentBuildId = status
     ? status.online
       ? (status.buildId ?? status.installedBuildId)
@@ -473,8 +431,9 @@ export function useComputerDetailData(computerId: number | undefined) {
     runtimeLoading,
     runtimeError,
     daemonStatus: status,
-    daemonStatusLoading: currentDaemonStatus.state === 'loading',
-    daemonStatusUnavailable: currentDaemonStatus.state === 'unavailable',
+    daemonStatusLoading: connected && (statusEntry === undefined || statusEntry.loading),
+    daemonStatusUnavailable:
+      !connected || (statusEntry != null && !statusEntry.loading && statusEntry.status == null),
     daemonCurrentBuildId,
     upgrade,
     deleted: currentCentral.computer !== null && currentCentral.computer.deletedAt !== null,

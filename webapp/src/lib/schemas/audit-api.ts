@@ -61,3 +61,18 @@ export const AuditListResponseSchema = z.object({
   total: z.number().nullable(),
 })
 export type AuditListResponse = z.infer<typeof AuditListResponseSchema>
+
+/** audit/methods 返回的一条动作目录项；domain 为服务端审计域。 */
+export const AuditMethodEntrySchema = z.object({
+  method: z.string(),
+  domain: z.string(),
+  targetType: z.string(),
+})
+export type AuditMethodEntry = z.infer<typeof AuditMethodEntrySchema>
+
+/** audit/methods 响应：筛选目录的唯一来源（服务端 AUDITED_METHODS）。 */
+export const AuditMethodsResponseSchema = z.object({
+  actions: z.array(AuditMethodEntrySchema),
+  targetTypes: z.array(z.string()),
+})
+export type AuditMethodsResponse = z.infer<typeof AuditMethodsResponseSchema>

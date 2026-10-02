@@ -3,6 +3,7 @@ import { z } from 'zod'
 import {
   AUDITED_METHODS,
   type AuditScalar,
+  listAuditMethodCatalog,
   recordAuditStandalone,
   requireAuditActor,
 } from './audit.js'
@@ -133,6 +134,16 @@ const auditList: RpcHandler = async (ctx, raw) => {
   return { items, nextCursor, hasMore, total }
 }
 
+/** 只读筛选目录：动作/对象类型来自服务端 AUDITED_METHODS 唯一真源。 */
+const auditMethods: RpcHandler = async (ctx, raw) => {
+  parse(z.object({}).strict(), raw)
+  const actor = await requireRepoReadActor(ctx)
+  if (!actor.isSuperAdmin)
+    throw new RpcError('PermissionDenied', 'Superadmin permission is required')
+  return listAuditMethodCatalog()
+}
+
 export function registerAuditRoutes(register: Register): void {
   register('audit/list', auditList)
+  register('audit/methods', auditMethods)
 }

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AuditEvent, AuditListResponse } from '@/lib/schemas/audit-api'
@@ -6,16 +6,17 @@ import { SdkError } from '@/lib/sdk/errors'
 import type { HumanUser } from '@/lib/sdk/modules/auth'
 
 const list = vi.fn()
+const methods = vi.fn()
 const runtime = { user: null as HumanUser | null }
 
 vi.mock('@/app/app-controller', () => ({ useAppRuntime: () => runtime }))
-vi.mock('@/services/agent-client', () => ({ getClient: () => ({ audit: { list } }) }))
+vi.mock('@/services/agent-client', () => ({ getClient: () => ({ audit: { list, methods } }) }))
 
 import {
-  ActionPickerSheet,
   AuditLogPage,
   actorPrimary,
   diffRows,
+  groupAuditActions,
   targetPrimary,
 } from '@/pages/audit-log'
 import { defaultFilters, useAuditStore } from '@/services/audit-store'
@@ -147,14 +148,33 @@ describe('audit formatting helpers', () => {
   })
 })
 
-describe('ActionPickerSheet', () => {
-  it('filters the grouped actions by the search query', () => {
-    render(<ActionPickerSheet visible selected={null} onSelect={() => {}} onClose={() => {}} />)
-    fireEvent.change(screen.getByPlaceholderText('搜索 method'), {
-      target: { value: 'search/rebuild' },
+describe('groupAuditActions', () => {
+  const actions = [
+    { method: 'auth/login', domain: 'account', targetType: 'user' },
+    { method: 'repo/create', domain: 'repo', targetType: 'repo' },
+    { method: 'search/rebuild', domain: 'system', targetType: 'searchRebuild' },
+  ] as const
+
+  it('keeps server order across domains and groups by domain', () => {
+    expect(groupAuditActions(actions, '').map((group) => group.domain)).toEqual([
+      'account',
+      'repo',
+      'system',
+    ])
+    expect(groupAuditActions(actions, '')[2]).toEqual({
+      domain: 'system',
+      label: '系统运维',
+      actions: [actions[2]],
     })
-    expect(screen.getByText('系统运维')).toBeInTheDocument()
-    expect(screen.getByText('search/rebuild')).toBeInTheDocument()
-    expect(screen.queryByText('auth/login')).not.toBeInTheDocument()
+  })
+
+  it('filters by method and by domain label', () => {
+    expect(groupAuditActions(actions, 'search/rebuild')).toEqual([
+      { domain: 'system', label: '系统运维', actions: [actions[2]] },
+    ])
+    expect(groupAuditActions(actions, '代码库')).toEqual([
+      { domain: 'repo', label: '代码库', actions: [actions[1]] },
+    ])
+    expect(groupAuditActions(actions, 'nothing')).toEqual([])
   })
 })

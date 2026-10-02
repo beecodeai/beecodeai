@@ -108,7 +108,8 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   }
   expect(
     businessRequests.every((url) =>
-      /\/api\/(server\/health|auth\/me|computer\/(create|installConfig|list|get|rename|delete|status|resource|runtimeInfo)|agent\/list|repo\/list|collection\/list|modelProvider\/list|task\/list|session\/list|user\/list)$/.test(
+      // Profile 列会拉取当前用户的记忆计数，memory/list 属于电脑页的预期请求
+      /\/api\/(server\/health|auth\/me|computer\/(create|installConfig|list|get|rename|delete|status|resource|runtimeInfo)|agent\/list|repo\/list|collection\/list|modelProvider\/list|task\/list|session\/list|user\/list|memory\/list)$/.test(
         new URL(url).pathname,
       ),
     ),

@@ -7,8 +7,9 @@ import { Badge, Button } from '@/components/ui'
 import type { PsiLevel } from '@/lib/schemas/computer-capabilities'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
-import { getClient, onStatus } from '@/services/agent-client'
-import { useComputerStore } from '@/services/computer-store'
+import { onStatus } from '@/services/agent-client'
+import { type ComputerStatusEntry, useComputerStore } from '@/services/computer-store'
+import { canUpgrade } from './daemon-version'
 import { barColor, formatAgo } from './resource-format'
 import {
   listHealthPillText,
@@ -16,11 +17,6 @@ import {
   type StatusTone,
   summarizeStatus,
 } from './status-summary'
-
-type BuildEntry =
-  | { state: 'loading' }
-  | { state: 'ready'; buildId: string | null; online: boolean }
-  | { state: 'unavailable' }
 
 const STATUS_PILL_CLASS: Record<StatusTone, string> = {
   ok: 'bg-emerald-500/10 text-emerald-700',
@@ -36,20 +32,13 @@ function pressureText(level: PsiLevel): string {
   return '正常'
 }
 
-function buildText(
-  entry: BuildEntry | undefined,
-  connected: boolean,
-  installedBuildId: string | null,
-): string {
-  if (!connected || entry?.state === 'unavailable') return '不可用'
-  if (!entry || entry.state === 'loading') return '正在读取…'
-  if (!entry.online) return installedBuildId ?? '不可用'
-  return entry.buildId ?? installedBuildId ?? '开发构建'
-}
-
-/** 有新版本才显示「可升级」；从未安装不算升级。 */
-function hasNewerVersion(installedBuildId: string | null, latestBuildId: string | null): boolean {
-  return installedBuildId !== null && latestBuildId !== null && installedBuildId !== latestBuildId
+function buildText(entry: ComputerStatusEntry | undefined, connected: boolean): string {
+  if (!connected) return '暂不可获取'
+  if (!entry || entry.loading) return '正在读取…'
+  const status = entry.status
+  if (!status) return '暂不可获取'
+  if (!status.online) return status.installedBuildId ?? '暂不可获取'
+  return status.buildId ?? status.installedBuildId ?? '开发构建'
 }
 
 export function ComputersList() {
@@ -57,9 +46,10 @@ export function ComputersList() {
   const computers = useComputerStore((state) => state.computers)
   const healthByComputerId = useComputerStore((state) => state.healthByComputerId)
   const refreshComputerHealthList = useComputerStore((state) => state.refreshComputerHealthList)
+  const statusByComputerId = useComputerStore((state) => state.statusByComputerId)
+  const refreshComputerStatusList = useComputerStore((state) => state.refreshComputerStatusList)
   const [, setClock] = useState(0)
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
-  const [buildByComputerId, setBuildByComputerId] = useState<Record<number, BuildEntry>>({})
   const activeComputers = useMemo(
     () => computers.filter((computer) => computer.deletedAt === null),
     [computers],
@@ -74,50 +64,9 @@ export function ComputersList() {
   }, [activeComputers, connectionStatus, refreshComputerHealthList])
 
   useEffect(() => {
-    let active = true
-    const ids = activeComputers.map((computer) => computer.id)
-    if (connectionStatus !== 'connected') {
-      setBuildByComputerId(
-        Object.fromEntries(ids.map((computerId) => [computerId, { state: 'unavailable' }])),
-      )
-      return () => {
-        active = false
-      }
-    }
-
-    setBuildByComputerId(
-      Object.fromEntries(ids.map((computerId) => [computerId, { state: 'loading' }])),
-    )
-    const client = getClient()
-    if (!client) return () => undefined
-
-    for (const computerId of ids) {
-      void client.computer
-        .status({ id: computerId })
-        .then((status) => {
-          if (!active) return
-          setBuildByComputerId((current) => ({
-            ...current,
-            [computerId]: {
-              state: 'ready',
-              buildId: status.buildId ?? null,
-              online: status.online,
-            },
-          }))
-        })
-        .catch(() => {
-          if (!active) return
-          setBuildByComputerId((current) => ({
-            ...current,
-            [computerId]: { state: 'unavailable' },
-          }))
-        })
-    }
-
-    return () => {
-      active = false
-    }
-  }, [activeComputers, connectionStatus])
+    if (connectionStatus !== 'connected') return
+    void refreshComputerStatusList(activeComputers.map((computer) => computer.id))
+  }, [activeComputers, connectionStatus, refreshComputerStatusList])
 
   // 定时重渲染，让「X 分钟前」保持新鲜
   useEffect(() => {
@@ -169,15 +118,12 @@ export function ComputersList() {
               // 双独立标识：在线状态 = 圆点+文字；资源健康 = 右侧 pill
               const onlineState = listOnlineState(computer, entry)
               const issueText = summary.issues.join(' · ')
-              const version = buildText(
-                buildByComputerId[computer.id],
-                connectionStatus === 'connected',
-                computer.daemonInstalledBuildId,
-              )
-              const upgradeAvailable = hasNewerVersion(
-                computer.daemonInstalledBuildId,
-                computer.daemonLatestBuildId,
-              )
+              const statusEntry = statusByComputerId[computer.id]
+              const version = buildText(statusEntry, connectionStatus === 'connected')
+              const upgradeAvailable =
+                connectionStatus === 'connected' &&
+                statusEntry?.status != null &&
+                canUpgrade(statusEntry.status.installedBuildId, statusEntry.status.latestBuildId)
 
               return (
                 <article key={computer.id} className="rounded-2xl bg-background p-4 shadow-sm">

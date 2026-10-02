@@ -1142,6 +1142,9 @@ const server = http
     }
     if (req.url === '/__test/daemon-upgrade-complete') {
       if (daemonUpgrade?.state === 'installing') daemonUpgrade.state = daemonUpgrade.result
+      // 与真实 Server 的 daemon/hostSync 一致：升级完成后回写已安装 build
+      if (daemonUpgrade?.state === 'done' && computer)
+        computer = { ...computer, daemonInstalledBuildId: daemonUpgrade.latest }
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/reset-requests') {
