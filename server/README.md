@@ -41,6 +41,7 @@ All duration values are integer milliseconds, except `BEECODEAI_SERVER_TASK_TTL`
 | `BEECODEAI_SERVER_SCHEDULER_INTERVAL_MS` | `30000` | recurring/follow-up scan |
 | `BEECODEAI_SERVER_AUTO_FOLLOW_UP_MS` | `900000` | inactivity window |
 | `BEECODEAI_SERVER_TASK_TTL` | `259200` | closed Task daemon-materialization cleanup delay in seconds (default 3 days); zero disables cleanup |
+| `BEECODEAI_SERVER_CLIENT_IP_MODE` | `direct` | 来源 IP 解析模式：`direct`=只信 TCP 对端；`internal-proxy`=信前置代理**覆盖**的 `X-Forwarded-For` 最左有效 IP（保留内网/Tailscale）。非法/缺省值 fail-closed 为 `direct` |
 
 The three `BEECODEAI_SERVER_MEILISEARCH_*` values can also be changed at runtime from the App (stored in the `serverConfigs` table); the effective order is database row > environment variable > default, and an App save takes effect immediately without restarting the Server.
 

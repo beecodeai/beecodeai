@@ -11,6 +11,8 @@ export interface HandlerCtx {
   readonly rawEnrollmentCode?: string
   readonly computerPrincipal?: ComputerPrincipal
   readonly agentPrincipal?: AgentSessionPrincipal
+  /** 本次 RPC 的来源 IP（HTTP 桥接层归一后注入）；非网络调用时缺省。 */
+  readonly sourceIp?: string
 }
 export interface HumanPrincipal {
   readonly audience: 'human'
@@ -42,10 +44,12 @@ export function makeHandlerCtx(
     computerPrincipal?: ComputerPrincipal
     agentPrincipal?: AgentSessionPrincipal
   },
+  sourceIp?: string,
 ): HandlerCtx {
   return {
     deps,
     requestId,
+    ...(sourceIp ? { sourceIp } : {}),
     ...(auth?.humanPrincipal ? { humanPrincipal: auth.humanPrincipal } : {}),
     ...(auth?.humanFileSigner ? { humanFileSigner: auth.humanFileSigner } : {}),
     ...(auth?.rawHumanToken ? { rawHumanToken: auth.rawHumanToken } : {}),

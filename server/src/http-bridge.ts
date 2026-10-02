@@ -5,6 +5,12 @@ import { pipeline } from 'node:stream/promises'
 import { eq } from 'drizzle-orm'
 import type { Hono } from 'hono'
 import { handleAttachmentStreamUpload } from './attachment-stream-upload.js'
+import {
+  CLIENT_IP_HEADER,
+  type ClientIpMode,
+  DEFAULT_CLIENT_IP_MODE,
+  resolveSourceIp,
+} from './client-ip.js'
 import { computers } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { errorCodeToHttpStatus, RpcError } from './errors.js'
@@ -51,7 +57,9 @@ function writeError(
 export function toNodeHandler(
   app: Hono,
   deps: ServerDependencies,
+  options: { clientIpMode?: ClientIpMode } = {},
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
+  const clientIpMode = options.clientIpMode ?? DEFAULT_CLIENT_IP_MODE
   return async (req, res) => {
     const start = Date.now()
     const rawId = req.headers['x-request-id']
@@ -158,6 +166,10 @@ export function toNodeHandler(
         } else if (value !== undefined) headers.set(key, value)
       }
       headers.set('x-request-id', requestId)
+      // 客户端全部头已复制完，这里必须覆盖/删除同名头，防客户端伪造
+      const sourceIp = resolveSourceIp(req, clientIpMode)
+      if (sourceIp === undefined) headers.delete(CLIENT_IP_HEADER)
+      else headers.set(CLIENT_IP_HEADER, sourceIp)
       const chunks: Buffer[] = []
       let size = 0
       if (req.method !== 'GET' && req.method !== 'HEAD') {

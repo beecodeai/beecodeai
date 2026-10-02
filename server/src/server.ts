@@ -3,6 +3,7 @@ import { createServer, type Server } from 'node:http'
 import { join } from 'node:path'
 import { buildApp } from './app-builder.js'
 import { buildId } from './build-id.js'
+import { parseClientIpMode } from './client-ip.js'
 import { DEFAULT_DAEMON_TIMEOUT_MS } from './daemon-client.js'
 import { DAEMON_TUNNEL_PATH } from './daemon-tunnel.js'
 import { openDatabase, type ServerDatabase } from './db/database.js'
@@ -147,7 +148,11 @@ export class BeeCodeAIServer {
       ...(artifactsRoot ? { artifactsRoot } : {}),
       deployment,
     })
-    const httpServer = createServer(toNodeHandler(app, dependencies))
+    const httpServer = createServer(
+      toNodeHandler(app, dependencies, {
+        clientIpMode: parseClientIpMode(process.env.BEECODEAI_SERVER_CLIENT_IP_MODE),
+      }),
+    )
     this.httpServer = httpServer
     const streamUpgrade = createStreamUpgradeHandler(dependencies)
     const daemonTunnel = dependencies.daemonTunnel
