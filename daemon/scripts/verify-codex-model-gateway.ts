@@ -66,6 +66,9 @@ try {
     `model = ${JSON.stringify(model)}
 model_provider = "acceptance"
 sandbox_mode = "read-only"
+# codex 0.154 默认发送内置 web_search 工具；部分 Responses 上游不支持该工具会 400。
+# 顶层 web_search="disabled" 是唯一能去掉该工具的有效写法（tools.web_search/--disable 均无效）。
+web_search = "disabled"
 
 [model_providers.acceptance]
 name = "acceptance"
