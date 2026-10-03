@@ -482,7 +482,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     options.registry.recordTurnBaseline(sessionId, classification.throughEventId)
     return {
       text,
-      count: collection.gating.length,
+      count: collection.visible.length,
       injectedCount: classification.injectedCount,
       throughEventId: classification.throughEventId,
     }
