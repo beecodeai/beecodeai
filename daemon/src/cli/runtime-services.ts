@@ -1,3 +1,4 @@
+import { MANAGED_RUNTIME_TYPES } from '../runtime/managed-runtime-manifest'
 import { encodeOutput } from './formatter'
 import type { CliRuntime } from './runtime'
 
@@ -19,6 +20,19 @@ export function parseTaskId(value: string): number {
   const id = Number(value)
   if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Task ID 必须是正整数')
   return id
+}
+
+/** Runtime 类型候选的单一真源：daemon runtime manifest。帮助与本地校验共用。 */
+export const RUNTIME_TYPE_NAMES = MANAGED_RUNTIME_TYPES
+
+export function runtimeTypeOptionHelp(): string {
+  return `Runtime 类型（${RUNTIME_TYPE_NAMES.join(' | ')}）`
+}
+
+export function parseRuntimeType(value: string): string {
+  if (!(RUNTIME_TYPE_NAMES as readonly string[]).includes(value))
+    throw new Error(`Runtime 类型无效：${value}，可选值：${RUNTIME_TYPE_NAMES.join(' | ')}`)
+  return value
 }
 
 export interface CliCommandServices {

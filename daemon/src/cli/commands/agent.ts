@@ -3,30 +3,20 @@
  *
  * beecodeai agent list
  * beecodeai agent get --id <id>
- * beecodeai agent create --name <name> --computer-id <id> --runtime-type <type> [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--order <n>]
- * beecodeai agent update --id <id> [--name <name>] [--provider-id <id>] [--builtin-model <model>] [--description <desc>] [--message-delivery-script <script>] [--order <n>]
+ * beecodeai agent create --name <name> --computer-id <id> --runtime-type <type> [--provider-id <id>] [--builtin-model <model>] [--model-id <id>] [--model-api <api>] [--reasoning-effort <effort>] [--tools-mode <mode>] [--description <desc>] [--order <n>]
+ * beecodeai agent update --id <id> [--name <name>] [--provider-id <id>] [--builtin-model <model>] [--model-id <id>] [--model-api <api>] [--reasoning-effort <effort>] [--tools-mode <mode>] [--description <desc>] [--order <n>]
  *
- * Agent 真实返回字段（来自 AgentWithPathsSchema + DB description 列）：
- * id, computerId, runtimeType, name, providerId, description, createdAt, updatedAt
+ * 默认输出 Server 返回的 Agent 行全部字段（不投影）。
  */
 
 import type { Command } from 'commander'
-import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { type CliCommandServices, parsePositiveId } from '../runtime-services'
-
-export const AGENT_LIST_FIELDS = ['id', 'name', 'providerId', 'updatedAt'] as const
-
-export const AGENT_DETAIL_FIELDS = [
-  'id',
-  'name',
-  'computerId',
-  'runtimeType',
-  'providerId',
-  'description',
-  'createdAt',
-  'updatedAt',
-] as const
+import {
+  type CliCommandServices,
+  parsePositiveId,
+  parseRuntimeType,
+  runtimeTypeOptionHelp,
+} from '../runtime-services'
 
 export function registerAgentCommands(program: Command, services: CliCommandServices): void {
   const { output, serverApiCall, withErrorHandling } = services
@@ -39,10 +29,7 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
     .action(
       withErrorHandling(async () => {
         const result = await serverApiCall('agent/list')
-        output(result, (data) => {
-          const { items } = data as { items: Record<string, unknown>[] }
-          return { items: pickList(items, AGENT_LIST_FIELDS) }
-        })
+        output(result)
       }),
     )
 
@@ -54,7 +41,7 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('agent/get', { id: opts.id })
-        output(result, (data) => pickFields(data as Record<string, unknown>, AGENT_DETAIL_FIELDS))
+        output(result)
       }),
     )
 
@@ -64,9 +51,13 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
     .description('创建 Agent')
     .requiredOption('--name <name>', 'Agent 名称')
     .requiredOption('--computer-id <id>', '所属 Computer ID', parsePositiveId)
-    .requiredOption('--runtime-type <type>', 'Runtime 类型（claude | codex | codebuddy）')
+    .requiredOption('--runtime-type <type>', runtimeTypeOptionHelp(), parseRuntimeType)
     .option('--provider-id <id>', '模型供应商 ID', parsePositiveId)
     .option('--builtin-model <model>', 'Runtime 内置模型名称')
+    .option('--model-id <id>', 'Provider 模型 ID')
+    .option('--model-api <api>', '模型 API（须为 Provider 支持的协议）')
+    .option('--reasoning-effort <effort>', '推理强度')
+    .option('--tools-mode <mode>', '工具呈现模式（native | ptc，仅 deepseekharness）')
     .option('--description <desc>', '描述')
     .option('--order <n>', '排序序号')
     .action(
@@ -77,6 +68,10 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
           runtimeType: string
           providerId?: number
           builtinModel?: string
+          modelId?: string
+          modelApi?: string
+          reasoningEffort?: string
+          toolsMode?: string
           description?: string
           order?: string
         }) => {
@@ -87,10 +82,14 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
           }
           if (opts.providerId !== undefined) params.providerId = opts.providerId
           if (opts.builtinModel !== undefined) params.builtinModel = opts.builtinModel
+          if (opts.modelId !== undefined) params.modelId = opts.modelId
+          if (opts.modelApi !== undefined) params.modelApi = opts.modelApi
+          if (opts.reasoningEffort !== undefined) params.reasoningEffort = opts.reasoningEffort
+          if (opts.toolsMode !== undefined) params.toolsMode = opts.toolsMode
           if (opts.description !== undefined) params.description = opts.description
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await serverApiCall('agent/create', params)
-          output(result, (data) => pickFields(data as Record<string, unknown>, AGENT_DETAIL_FIELDS))
+          output(result)
         },
       ),
     )
@@ -103,6 +102,10 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
     .option('--name <name>', '名称')
     .option('--provider-id <id>', '模型供应商 ID', parsePositiveId)
     .option('--builtin-model <model>', 'Runtime 内置模型名称')
+    .option('--model-id <id>', 'Provider 模型 ID')
+    .option('--model-api <api>', '模型 API（须为 Provider 支持的协议）')
+    .option('--reasoning-effort <effort>', '推理强度')
+    .option('--tools-mode <mode>', '工具呈现模式（native | ptc，仅 deepseekharness）')
     .option('--description <desc>', '描述')
     .option('--order <n>', '排序序号')
     .action(
@@ -112,6 +115,10 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
           name?: string
           providerId?: number
           builtinModel?: string
+          modelId?: string
+          modelApi?: string
+          reasoningEffort?: string
+          toolsMode?: string
           description?: string
           order?: string
         }) => {
@@ -119,10 +126,14 @@ export function registerAgentCommands(program: Command, services: CliCommandServ
           if (opts.name !== undefined) params.name = opts.name
           if (opts.providerId !== undefined) params.providerId = opts.providerId
           if (opts.builtinModel !== undefined) params.builtinModel = opts.builtinModel
+          if (opts.modelId !== undefined) params.modelId = opts.modelId
+          if (opts.modelApi !== undefined) params.modelApi = opts.modelApi
+          if (opts.reasoningEffort !== undefined) params.reasoningEffort = opts.reasoningEffort
+          if (opts.toolsMode !== undefined) params.toolsMode = opts.toolsMode
           if (opts.description !== undefined) params.description = opts.description
           if (opts.order !== undefined) params.order = parseInt(opts.order, 10)
           const result = await serverApiCall('agent/update', params)
-          output(result, (data) => pickFields(data as Record<string, unknown>, AGENT_DETAIL_FIELDS))
+          output(result)
         },
       ),
     )
