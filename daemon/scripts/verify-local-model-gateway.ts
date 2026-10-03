@@ -1,5 +1,5 @@
 /**
- * verify-performance-gateway — 真实 Provider 端到端验收（观测网关）。
+ * verify-local-model-gateway — 真实 Provider 端到端验收（观测网关）。
  *
  * 用法：
  *   set -a; source <acceptance env file>; set +a

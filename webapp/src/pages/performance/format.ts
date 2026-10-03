@@ -100,6 +100,7 @@ export const ERROR_CLASS_LABELS: Record<string, string> = {
   no_response: '无响应',
   gateway_timeout: '网关兜底',
   stream_closed: '流提前结束',
+  decompress_failed: '响应解码失败',
   overloaded_error: '上游过载',
 }
 

@@ -15,6 +15,7 @@ import {
 export interface PerformanceHandlerDependencies {
   store(): PerformanceStore | null
   droppedCount(): number
+  observeFailuresCount(): number
 }
 
 export function createPerformanceSummaryHandler(
@@ -39,12 +40,15 @@ export function createPerformanceSummaryHandler(
     }
     const store = dependencies?.store()
     const dropped = dependencies?.droppedCount() ?? 0
+    const observeFailures = dependencies?.observeFailuresCount() ?? 0
     let result: unknown
     try {
-      result = store ? store.summary(query, dropped) : emptyPerformanceSummary(query, dropped)
+      result = store
+        ? store.summary(query, dropped, observeFailures)
+        : emptyPerformanceSummary(query, dropped, observeFailures)
     } catch (error) {
       console.error(`[performance] summary query failed: ${String(error)}`)
-      result = emptyPerformanceSummary(query, dropped)
+      result = emptyPerformanceSummary(query, dropped, observeFailures)
     }
     return PerformanceSummarySchema.parse(result)
   }

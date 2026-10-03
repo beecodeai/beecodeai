@@ -311,6 +311,8 @@ export const performanceSummaryResponse = strict({
     successRate: z.number().nullable(),
     cancelled: z.number().int().nonnegative(),
     dropped: z.number().int().nonnegative(),
+    // 单向兼容：新 server 可能收到旧 daemon 响应，缺失按 0。
+    observeFailures: z.number().int().nonnegative().default(0),
     otherRequests: z.number().int().nonnegative(),
   }),
   firstModelEvent: performanceQuantiles,

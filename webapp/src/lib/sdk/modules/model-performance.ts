@@ -59,6 +59,11 @@ export interface PerformanceSummary {
     successRate: number | null
     cancelled: number
     dropped: number
+    /**
+     * 语义不可观测的响应数（未知 content-encoding，或观测解压失败）。观测 fail-open，不阻断请求：
+     * 未知编码的 outcome 由传输事实决定；corrupt 压缩体记 streamError/decompress_failed，会计入失败。
+     */
+    observeFailures: number
     /** 窗口内非模型调用（endpointClass=other）数；不计入上面统计。 */
     otherRequests: number
   }

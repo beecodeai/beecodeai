@@ -73,6 +73,11 @@ export interface PerformanceSummary {
     successRate: number | null
     cancelled: number
     dropped: number
+    /**
+     * 语义不可观测的响应数（未知 content-encoding，或观测解压失败）。观测 fail-open，不阻断请求：
+     * 未知编码的 outcome 由传输事实决定；corrupt 压缩体记 streamError/decompress_failed，会计入失败。
+     */
+    observeFailures: number
     otherRequests: number
   }
   firstModelEvent: Quantiles
@@ -451,7 +456,7 @@ export class PerformanceStore {
     return result
   }
 
-  summary(query: PerformanceQuery, dropped: number): PerformanceSummary {
+  summary(query: PerformanceQuery, dropped: number, observeFailures: number): PerformanceSummary {
     const rows = this.selectWindow(query)
     const otherWindow = this.windowWhere(query, { modelOnly: false })
     const otherRequests = (
@@ -512,6 +517,7 @@ export class PerformanceStore {
         successRate: successRate(completed, rows.length - cancelled),
         cancelled,
         dropped,
+        observeFailures,
         otherRequests,
       },
       firstModelEvent: computeQuantiles(firstEventValues),
@@ -682,6 +688,7 @@ function pruneQuarantineFiles(dbPath: string): void {
 export function emptyPerformanceSummary(
   query: PerformanceQuery,
   dropped: number,
+  observeFailures: number,
 ): PerformanceSummary {
   return {
     since: query.since,
@@ -693,6 +700,7 @@ export function emptyPerformanceSummary(
       successRate: null,
       cancelled: 0,
       dropped,
+      observeFailures,
       otherRequests: 0,
     },
     firstModelEvent: { p50: null, p95: null, p99: null, sampleCount: 0 },

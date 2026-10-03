@@ -12,6 +12,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { finished } from 'node:stream/promises'
 import {
   createBrotliDecompress,
   createGunzip,
@@ -192,6 +193,7 @@ export interface LocalModelGatewayOptions {
   store: PerformanceStore
   now?: () => number
   dropped?: PerformanceDroppedCounter
+  observeFailures?: PerformanceDroppedCounter
   timezone?: string
   host?: string
   /** 测试可注入的兜底总超时；默认 1h。 */
@@ -204,6 +206,7 @@ export class LocalModelGateway {
   private readonly store: PerformanceStore
   private readonly now: () => number
   private readonly dropped: PerformanceDroppedCounter
+  private readonly observeFailures: PerformanceDroppedCounter
   private readonly timezone: string
   private readonly host: string
   private readonly fallbackTimeoutMs: number
@@ -218,6 +221,7 @@ export class LocalModelGateway {
     this.store = options.store
     this.now = options.now ?? (() => Date.now())
     this.dropped = options.dropped ?? createDroppedCounter()
+    this.observeFailures = options.observeFailures ?? createDroppedCounter()
     this.timezone = options.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
     this.host = options.host ?? '127.0.0.1'
     this.fallbackTimeoutMs = options.fallbackTimeoutMs ?? FALLBACK_TIMEOUT_MS
@@ -360,6 +364,8 @@ export class LocalModelGateway {
         ...(forwardedBody ? { duplex: 'half' } : {}),
         redirect: 'manual',
         signal: controller.signal,
+        // 二进制透传：Bun 不代网关解压，转发原始字节；decompress:false 同时阻止 Bun 自动补 accept-encoding。
+        decompress: false,
         ...(proxy.proxyUrl ? { proxy: proxy.proxyUrl } : {}),
       } as RequestInit)
     } catch (error) {
@@ -416,12 +422,22 @@ export class LocalModelGateway {
       modelApi: (descriptor.modelApi as PerformanceModelApi | null) ?? null,
       now: this.now,
     })
+    // 原始字节喂内部解压器做旁路观测；已知编码才可语义观测（none 直接消费，other 不观测）。
     const decompressor = decompressorFor(responseCompression)
+    const observableBody = responseCompression === 'none' || decompressor !== null
+    let observationFailed = false
     if (decompressor) {
       decompressor.on('data', (chunk: Uint8Array) => observer.push(chunk))
-      // 解压失败只丢语义字段，不影响原始字节转发
-      decompressor.on('error', () => undefined)
+      // 解压失败只丢语义字段，不影响原始字节转发；但必须可观测，不静默吞。
+      decompressor.on('error', (error) => {
+        if (!observationFailed) {
+          observationFailed = true
+          this.observeFailures.add(1)
+        }
+        console.error(`[performance] observe decompression failed: ${String(error)}`)
+      })
     }
+    if (!observableBody) this.observeFailures.add(1)
 
     let responseBytes = 0
     let firstBodyByteMs: number | null = null
@@ -436,13 +452,13 @@ export class LocalModelGateway {
       finalized = true
       clearTimeout(timeout)
       if (decompressor) {
-        await new Promise<void>((resolve) => {
-          try {
-            decompressor.end(() => resolve())
-          } catch {
-            resolve()
-          }
-        })
+        try {
+          decompressor.end()
+        } catch {
+          // best-effort
+        }
+        // finished 在 finish/error/close 任一终态都 settle，不让终态挂在永不 resolve 的 await 上。
+        await finished(decompressor).catch(() => undefined)
       }
       const totalMs = this.now() - startedAt
       const performance = observer.finish()
@@ -481,7 +497,11 @@ export class LocalModelGateway {
       } else if (streamError !== null) {
         recordOutcome = 'networkError'
         recordErrorClass = streamError.name
-      } else if (sawEof && responseIsEventStream && !performance.terminalSeen) {
+      } else if (observationFailed) {
+        // 压缩体损坏/解压失败：不伪造成上游「提前结束」，如实记为解码失败。
+        recordOutcome = 'streamError'
+        recordErrorClass = 'decompress_failed'
+      } else if (sawEof && responseIsEventStream && observableBody && !performance.terminalSeen) {
         // SSE 干净 EOF 但没有任何终止事件：上游提前断开，DSH 会判 STREAM_CLOSED 并重试。
         recordOutcome = 'streamError'
         recordErrorClass = 'stream_closed'
@@ -540,8 +560,9 @@ export class LocalModelGateway {
           const value = next.value
           responseBytes += value.byteLength
           if (firstBodyByteMs === null) firstBodyByteMs = nowFn() - startedAt
+          // 原始字节原样进下行；仅对可观测体 tee 给观测解压器。
           if (decompressor) decompressor.write(value)
-          else observer.push(value)
+          else if (observableBody) observer.push(value)
           outController.enqueue(value)
         } catch (error) {
           streamError = error instanceof Error ? error : new Error(String(error))

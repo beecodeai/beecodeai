@@ -83,6 +83,7 @@ function createApp(service: ReturnType<typeof createLocalModelGatewayService>) {
       performance: {
         store: () => service.getQueryStore(),
         droppedCount: () => 0,
+        observeFailuresCount: () => 0,
       },
     }),
     instanceId: 'instance-performance-http',

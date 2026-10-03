@@ -265,7 +265,14 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
       since: 0,
       until: 1,
       timezone: 'UTC',
-      totals: { requests: 0, completed: 0, successRate: null, cancelled: 0, dropped: 0 },
+      totals: {
+        requests: 0,
+        completed: 0,
+        successRate: null,
+        cancelled: 0,
+        dropped: 0,
+        observeFailures: 0,
+      },
       firstModelEvent: { p50: null, p95: null, p99: null, sampleCount: 0 },
       outputSpeed: { tokensPerSecond: null, sampleCount: 0 },
       traffic: {

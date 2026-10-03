@@ -326,6 +326,7 @@ export class Daemon {
         performance: {
           store: () => performanceService.getQueryStore(),
           droppedCount: () => performanceService.getDroppedCount(),
+          observeFailuresCount: () => performanceService.getObserveFailureCount(),
         },
       }),
       buildId,
