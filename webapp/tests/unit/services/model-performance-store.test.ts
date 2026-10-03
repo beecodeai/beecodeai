@@ -63,6 +63,7 @@ function summaryFixture(): PerformanceSummary {
       successRate: 1,
       cancelled: 0,
       dropped: 0,
+      observeFailures: 0,
       otherRequests: 0,
     },
     firstModelEvent: { p50: null, p95: null, p99: null, sampleCount: 0 },

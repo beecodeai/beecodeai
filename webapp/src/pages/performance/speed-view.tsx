@@ -34,6 +34,7 @@ export const SpeedView: FC<{ summary: PerformanceSummary }> = ({ summary }) => {
         <p className="text-sm font-medium text-foreground">{buildSpeedBanner(summary)}</p>
         <p className="mt-1 text-xs text-muted-foreground">
           统计 {totals.requests} 次请求 · 本次启动以来丢弃 {totals.dropped} 条
+          {totals.observeFailures > 0 ? ` · 无法观测 ${totals.observeFailures} 条` : ''}
         </p>
       </div>
 

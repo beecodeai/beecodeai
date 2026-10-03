@@ -40,6 +40,7 @@ export const PerformanceSummarySchema = z
         successRate: z.number().nullable(),
         cancelled: z.number().int().nonnegative(),
         dropped: z.number().int().nonnegative(),
+        observeFailures: z.number().int().nonnegative(),
         otherRequests: z.number().int().nonnegative(),
       })
       .strict(),

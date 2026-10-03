@@ -34,6 +34,7 @@ export interface LocalModelGatewayService {
    */
   getQueryStore(): PerformanceStore | null
   getDroppedCount(): number
+  getObserveFailureCount(): number
   stop(): Promise<void>
 }
 
@@ -44,6 +45,7 @@ export function createLocalModelGatewayService(options?: {
 }): LocalModelGatewayService {
   const now = options?.now ?? (() => Date.now())
   const dropped: PerformanceDroppedCounter = createDroppedCounter()
+  const observeFailures: PerformanceDroppedCounter = createDroppedCounter()
   let store: PerformanceStore | null = null
   let readStore: PerformanceStore | null = null
   let readStoreAttempted = false
@@ -128,6 +130,7 @@ export function createLocalModelGatewayService(options?: {
           const createdGateway = new LocalModelGateway({
             store: created,
             dropped,
+            observeFailures,
             now,
             ...(options?.fallbackTimeoutMs === undefined
               ? {}
@@ -163,6 +166,7 @@ export function createLocalModelGatewayService(options?: {
     getStore: () => store,
     getQueryStore,
     getDroppedCount: () => dropped.count(),
+    getObserveFailureCount: () => observeFailures.count(),
     async stop() {
       closeReadStore()
       if (cleanupTimer) {

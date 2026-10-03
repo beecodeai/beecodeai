@@ -209,7 +209,7 @@ describe('PerformanceStore', () => {
     store.enqueue(record({ endpointClass: 'other', requestPath: '/v1/models', startedAt: 1_500 }))
     store.enqueue(record({ taskId: 99, startedAt: 20_000 }))
 
-    const summary = store.summary({ since: 0, until: 10_000 }, 0)
+    const summary = store.summary({ since: 0, until: 10_000 }, 0, 0)
     expect(summary.totals.requests).toBe(2)
     expect(summary.totals.completed).toBe(1)
     expect(summary.firstModelEvent.sampleCount).toBe(1)

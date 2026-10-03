@@ -123,7 +123,7 @@ describe('openPerformanceStoreReadOnly', () => {
     const store = openPerformanceStoreReadOnly(dbPath())
     expect(store).not.toBeNull()
     expect(store?.list({ ...window, limit: 10 }).total).toBe(1)
-    expect(store?.summary(window, 0).totals.requests).toBe(1)
+    expect(store?.summary(window, 0, 0).totals.requests).toBe(1)
     store?.close()
   })
 
@@ -190,10 +190,12 @@ describe('LocalModelGatewayService.getQueryStore', () => {
     const summary = createPerformanceSummaryHandler({
       store: () => service.getQueryStore(),
       droppedCount: () => 0,
+      observeFailuresCount: () => 0,
     })
     const list = createPerformanceListHandler({
       store: () => service.getQueryStore(),
       droppedCount: () => 0,
+      observeFailuresCount: () => 0,
     })
     const summaryResult = (await summary(undefined as never, window)) as {
       totals: { requests: number }
@@ -214,6 +216,7 @@ describe('corrupt store handling', () => {
     const summary = createPerformanceSummaryHandler({
       store: () => service.getQueryStore(),
       droppedCount: () => 0,
+      observeFailuresCount: () => 0,
     })
     const result = (await summary(undefined as never, window)) as {
       totals: { requests: number }
@@ -235,10 +238,12 @@ describe('corrupt store handling', () => {
     const summary = createPerformanceSummaryHandler({
       store: () => failing as never,
       droppedCount: () => 0,
+      observeFailuresCount: () => 0,
     })
     const list = createPerformanceListHandler({
       store: () => failing as never,
       droppedCount: () => 0,
+      observeFailuresCount: () => 0,
     })
     const summaryResult = (await summary(undefined as never, window)) as {
       totals: { requests: number }

@@ -59,7 +59,11 @@ const record = (overrides: Partial<PerformanceRecord> = {}): PerformanceRecord =
 describe('performance handlers read the store through a getter', () => {
   it('returns records that arrive after the handler was created (lazy start)', async () => {
     let store: PerformanceStore | null = null
-    const dependencies = { store: () => store, droppedCount: () => 0 }
+    const dependencies = {
+      store: () => store,
+      droppedCount: () => 0,
+      observeFailuresCount: () => 0,
+    }
     const summary = createPerformanceSummaryHandler(dependencies)
     const list = createPerformanceListHandler(dependencies)
 
@@ -88,7 +92,11 @@ describe('performance handlers read the store through a getter', () => {
     store.enqueue(record())
     store.enqueue(record({ outcome: 'cancelled', errorClass: null }))
     store.enqueue(record({ endpointClass: 'other', requestPath: '/v1/files' }))
-    const list = createPerformanceListHandler({ store: () => store, droppedCount: () => 0 })
+    const list = createPerformanceListHandler({
+      store: () => store,
+      droppedCount: () => 0,
+      observeFailuresCount: () => 0,
+    })
 
     const filtered = (await list(undefined as never, {
       since: 0,

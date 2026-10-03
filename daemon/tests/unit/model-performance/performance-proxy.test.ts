@@ -2,10 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { networkInterfaces, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { brotliCompressSync, gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { LocalModelGateway, resolveProxy } from '../../../src/local-model-gateway/gateway'
 import { createLocalModelGatewayService } from '../../../src/local-model-gateway/service'
-import { PerformanceStore } from '../../../src/model-performance/store'
+import { createDroppedCounter, PerformanceStore } from '../../../src/model-performance/store'
 import type { PerformanceModelApi, PerformanceRecord } from '../../../src/model-performance/types'
 
 let dir: string
@@ -311,9 +312,11 @@ describe('LocalModelGateway outcome classification (proposal §2.3/§2.4)', () =
   }) {
     const upstream = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: options.upstreamFetch })
     const store = new PerformanceStore({ dbPath: join(dir, `case-${randomUUID()}.db`) })
+    const observeFailures = createDroppedCounter()
     const gateway = new LocalModelGateway({
       store,
       now: () => Date.now(),
+      observeFailures,
       ...(options.noResponseTimeoutMs === undefined
         ? {}
         : { noResponseTimeoutMs: options.noResponseTimeoutMs }),
@@ -345,7 +348,7 @@ describe('LocalModelGateway outcome classification (proposal §2.3/§2.4)', () =
       store.close()
       await upstream.stop(true)
     }
-    return { gateway, store, url, read, cleanup }
+    return { gateway, store, url, read, cleanup, observeFailures }
   }
 
   // 模拟 DSH：读到目标事件后主动 abort，不等上游关连接。
@@ -684,6 +687,178 @@ describe('LocalModelGateway outcome classification (proposal §2.3/§2.4)', () =
       expect(record.outcome).toBe('streamError')
       expect(record.errorClass).toBe('max_output_tokens')
       expect(record.outcome).not.toBe('completed')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  // ─── 二进制透传合同（Boss 修正）────────────────────────────────
+  const completedSse = (marker: string) =>
+    [
+      `event: response.created\ndata: {"type":"response.created","response":{"id":"r1","model":"gpt-5.6-terra"}}\n\n`,
+      `event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"${marker}"}\n\n`,
+      `event: response.completed\ndata: {"type":"response.completed","response":{"id":"r1","model":"gpt-5.6-terra","usage":{"input_tokens":7,"output_tokens":3}}}\n\n`,
+    ].join('')
+
+  /** 原始读取：decompress:false，拿到未被 Bun 解压/解码的字节，用于断言二进制透传。 */
+  async function readRaw(url: string, acceptEncoding: string | null) {
+    const headers: Record<string, string> = { 'content-type': 'application/json' }
+    if (acceptEncoding !== null) headers['accept-encoding'] = acceptEncoding
+    const response = await fetch(url, { method: 'POST', body: '{}', headers, decompress: false })
+    return {
+      status: response.status,
+      contentEncoding: response.headers.get('content-encoding'),
+      contentLength: response.headers.get('content-length'),
+      bytes: Buffer.from(await response.arrayBuffer()),
+    }
+  }
+
+  it('16. br 压缩：字节与响应头逐一透传，观测经 tee 取到语义', async () => {
+    const compressed = brotliCompressSync(Buffer.from(completedSse('hello')))
+    const harness = await setup({
+      modelApi: 'openai.responses',
+      path: '/responses',
+      upstreamFetch: () =>
+        new Response(compressed, {
+          status: 200,
+          headers: {
+            ...SSE,
+            'content-encoding': 'br',
+            'content-length': String(compressed.length),
+          },
+        }),
+    })
+    try {
+      const raw = await readRaw(harness.url, 'br')
+      expect(raw.status).toBe(200)
+      expect(raw.contentEncoding).toBe('br')
+      expect(raw.contentLength).toBe(String(compressed.length))
+      expect(Buffer.compare(raw.bytes, compressed)).toBe(0)
+      const record = await harness.read()
+      expect(record.outcome).toBe('completed')
+      expect(record.responseModel).toBe('gpt-5.6-terra')
+      expect(record.firstModelEventMs).not.toBeNull()
+      expect(record.outputTokens).toBe(3)
+      expect(record.responseCompression).toBe('br')
+      expect(harness.observeFailures.count()).toBe(0)
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('17. gzip 压缩：同样逐一透传并正确观测', async () => {
+    const compressed = gzipSync(Buffer.from(completedSse('hello')))
+    const harness = await setup({
+      modelApi: 'openai.responses',
+      path: '/responses',
+      upstreamFetch: () =>
+        new Response(compressed, {
+          status: 200,
+          headers: {
+            ...SSE,
+            'content-encoding': 'gzip',
+            'content-length': String(compressed.length),
+          },
+        }),
+    })
+    try {
+      const raw = await readRaw(harness.url, 'gzip')
+      expect(raw.contentEncoding).toBe('gzip')
+      expect(Buffer.compare(raw.bytes, compressed)).toBe(0)
+      const record = await harness.read()
+      expect(record.outcome).toBe('completed')
+      expect(record.responseModel).toBe('gpt-5.6-terra')
+      expect(record.outputTokens).toBe(3)
+      expect(harness.observeFailures.count()).toBe(0)
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('18. accept-encoding 原样转发：客户端没发则上游收到空，发了 br 则收到 br', async () => {
+    const seen: Array<string | null> = []
+    const harness = await setup({
+      modelApi: 'openai.responses',
+      path: '/responses',
+      upstreamFetch: (request) => {
+        seen.push(request.headers.get('accept-encoding'))
+        return new Response(completedSse('x'), { status: 200, headers: SSE })
+      },
+    })
+    try {
+      await readRaw(harness.url, null)
+      await readRaw(harness.url, 'br')
+      expect(seen[0]).toBeNull()
+      expect(seen[1]).toBe('br')
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('19. 未知编码：原样透传、不判 stream_closed、observeFailures +1', async () => {
+    const body = 'x-unknown-bytes'
+    const harness = await setup({
+      modelApi: 'openai.responses',
+      path: '/responses',
+      upstreamFetch: () =>
+        new Response(body, { status: 200, headers: { ...SSE, 'content-encoding': 'x-unknown' } }),
+    })
+    try {
+      const raw = await readRaw(harness.url, null)
+      expect(raw.contentEncoding).toBe('x-unknown')
+      expect(raw.bytes.toString('utf8')).toBe(body)
+      const record = await harness.read()
+      expect(record.outcome).toBe('completed')
+      expect(record.errorClass).toBeNull()
+      expect(harness.observeFailures.count()).toBe(1)
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('20. corrupt 压缩体：记 decompress_failed、不判 stream_closed、有界返回、observeFailures +1', async () => {
+    const valid = brotliCompressSync(Buffer.from(completedSse('x')))
+    const corrupt = Buffer.concat([
+      valid.subarray(0, 8),
+      Buffer.from([0x00, 0xff, 0x13, 0x37, 0x42]),
+    ])
+    const harness = await setup({
+      modelApi: 'openai.responses',
+      path: '/responses',
+      upstreamFetch: () =>
+        new Response(corrupt, { status: 200, headers: { ...SSE, 'content-encoding': 'br' } }),
+    })
+    try {
+      const started = Date.now()
+      await readRaw(harness.url, 'br')
+      const record = await harness.read()
+      expect(Date.now() - started).toBeLessThan(3_000)
+      expect(record.outcome).toBe('streamError')
+      expect(record.errorClass).toBe('decompress_failed')
+      expect(record.errorClass).not.toBe('stream_closed')
+      expect(harness.observeFailures.count()).toBe(1)
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('21. 解码客户端与原始客户端都能消费同一个压缩流', async () => {
+    const compressed = brotliCompressSync(Buffer.from(completedSse('both')))
+    const harness = await setup({
+      modelApi: 'openai.responses',
+      path: '/responses',
+      upstreamFetch: () =>
+        new Response(compressed, { status: 200, headers: { ...SSE, 'content-encoding': 'br' } }),
+    })
+    try {
+      const decoded = await fetch(harness.url, {
+        method: 'POST',
+        body: '{}',
+        headers: { 'content-type': 'application/json', 'accept-encoding': 'br' },
+      }).then((response) => response.text())
+      expect(decoded).toContain('response.completed')
+      const raw = await readRaw(harness.url, 'br')
+      expect(Buffer.compare(raw.bytes, compressed)).toBe(0)
     } finally {
       await harness.cleanup()
     }
