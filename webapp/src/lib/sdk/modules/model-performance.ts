@@ -38,6 +38,7 @@ export interface PerformanceGroup {
   tokensPerSecond: number | null
   requestBytes: number
   responseBytes: number
+  inputTokens: number
   cacheReadTokens: number
   outputTokens: number
 }
@@ -80,7 +81,15 @@ export interface PerformanceSummary {
   byModel: PerformanceGroup[]
   byRuntime: PerformanceGroup[]
   byProxy: PerformanceGroup[]
+  /** 窗口内非完成结果分布（outcome + errorClass），按次数降序；含 cancelled（客户端中断）。 */
+  problemBreakdown: PerformanceProblemItem[]
   trend: PerformanceTrendBucket[]
+}
+
+export interface PerformanceProblemItem {
+  outcome: PerformanceOutcome
+  errorClass: string | null
+  count: number
 }
 
 export interface PerformanceRecord {

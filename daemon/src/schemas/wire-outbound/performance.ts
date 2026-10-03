@@ -23,6 +23,7 @@ const groupSchema = z
     tokensPerSecond: z.number().nullable(),
     requestBytes: z.number(),
     responseBytes: z.number(),
+    inputTokens: z.number(),
     cacheReadTokens: z.number(),
     outputTokens: z.number(),
   })
@@ -64,6 +65,22 @@ export const PerformanceSummarySchema = z
     byModel: z.array(groupSchema),
     byRuntime: z.array(groupSchema),
     byProxy: z.array(groupSchema),
+    problemBreakdown: z.array(
+      z
+        .object({
+          outcome: z.enum([
+            'completed',
+            'httpError',
+            'networkError',
+            'timeout',
+            'cancelled',
+            'streamError',
+          ]),
+          errorClass: z.string().nullable(),
+          count: z.number().int().nonnegative(),
+        })
+        .strict(),
+    ),
     trend: z.array(
       z
         .object({

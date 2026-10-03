@@ -1,4 +1,6 @@
 import type { PerformanceOutcome, ProxyMode } from '@/lib/sdk/modules/model-performance'
+import { formatBytes as formatBytesShared } from '@/pages/computers/resource-format'
+import { formatTokens as formatTokensShared } from '@/pages/usage/usage-format'
 
 export function formatMs(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—'
@@ -8,16 +10,12 @@ export function formatMs(value: number | null | undefined): string {
 
 export function formatTokens(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—'
-  if (value < 1000) return String(Math.round(value))
-  if (value < 1_000_000) return `${(value / 1000).toFixed(1)}K`
-  return `${(value / 1_000_000).toFixed(2)}M`
+  return formatTokensShared(value)
 }
 
 export function formatBytes(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—'
-  if (value < 1024) return `${Math.round(value)} B`
-  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
-  return `${(value / (1024 * 1024)).toFixed(2)} MB`
+  return formatBytesShared(value)
 }
 
 export function formatPercent(value: number | null | undefined): string {
@@ -28,6 +26,15 @@ export function formatPercent(value: number | null | undefined): string {
 export function formatSpeed(value: number | null | undefined): string {
   if (value === null || value === undefined) return '—'
   return `${value.toFixed(1)} tok/s`
+}
+
+/** 缓存命中率 = 缓存读 ÷ 输入（观测口径：缓存读 ⊂ 输入）；输入为 0 时无意义返回 null。 */
+export function cacheHitRate(
+  cacheReadTokens: number | null | undefined,
+  inputTokens: number | null | undefined,
+): number | null {
+  if (!cacheReadTokens || !inputTokens || inputTokens <= 0) return null
+  return cacheReadTokens / inputTokens
 }
 
 export function formatClock(value: number): string {
@@ -41,7 +48,7 @@ export const OUTCOME_LABELS: Record<PerformanceOutcome, string> = {
   httpError: 'HTTP 错误',
   networkError: '网络错误',
   timeout: '超时',
-  cancelled: '中断',
+  cancelled: '客户端中断',
   streamError: '流内错误',
 }
 
