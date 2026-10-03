@@ -12,18 +12,23 @@
  *   3. 打印上游实际 content-encoding（responseCompression）与 observeFailures——若上游在客户端
  *      没发 accept-encoding 时仍压缩，codex 会拿到自己没要求的编码而失败，脚本直接失败，不掩盖。
  * 密钥只在环境变量，不落盘、不进日志；缺凭据则 SKIP。
+ *
+ * 注意：codex 0.154 会发送内置 web_search 工具；若上游 Responses 网关不支持该工具，
+ * 上游会返回 400（errorClass=unsupported_feature），本脚本会如实失败——这是上游能力问题，
+ * 与网关二进制透传无关，需换支持 codex 工具的 provider 再跑。
  */
 
-import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { LocalModelGateway } from '../src/local-model-gateway/gateway'
+import { captureProxySnapshot } from '../src/local-model-gateway/service'
 import { createDroppedCounter, PerformanceStore } from '../src/model-performance/store'
 
 const baseUrl = process.env.ACCEPTANCE_OPENAI_RESPONSE_BASE_URL
 const apiKey = process.env.ACCEPTANCE_OPENAI_RESPONSE_API_KEY
-const model = process.env.ACCEPTANCE_OPENAI_RESPONSE_MODEL
+// 与 verify-local-model-gateway 一致：去掉模型名上的 [..] 变体后缀（provider 不认）。
+const model = process.env.ACCEPTANCE_OPENAI_RESPONSE_MODEL?.replace(/\[[^\]]*\]$/u, '')
 if (!baseUrl || !apiKey || !model) {
   console.log('codex gateway verify: no acceptance credentials, nothing ran')
   process.exit(0)
@@ -50,9 +55,11 @@ try {
     runtimeType: 'codex',
     providerId: null,
     modelApi: 'openai.responses',
-    proxy: {},
+    // 与生产一致：网关 → 上游使用 login env 的代理快照。
+    proxy: captureProxySnapshot(process.env),
   })
   if (!registered) throw new Error('gateway registration failed')
+  console.log(`codex gateway verify: model=${model} gatewayBase=${registered.rewrittenBaseUrl}`)
 
   writeFileSync(
     join(codexHome, 'config.toml'),
@@ -68,9 +75,10 @@ env_key = "ACCEPTANCE_OPENAI_RESPONSE_API_KEY"
 `,
   )
 
-  const result = spawnSync(
-    'codex',
+  // 必须异步 spawn：gateway 就在本进程内，spawnSync 会阻塞事件循环导致 codex 永远等不到响应。
+  const proc = Bun.spawn(
     [
+      'codex',
       'exec',
       '--skip-git-repo-check',
       '-c',
@@ -80,18 +88,23 @@ env_key = "ACCEPTANCE_OPENAI_RESPONSE_API_KEY"
     {
       cwd: workDir,
       env: { ...process.env, CODEX_HOME: codexHome, ACCEPTANCE_OPENAI_RESPONSE_API_KEY: apiKey },
-      encoding: 'utf8',
-      timeout: 180_000,
+      stdout: 'pipe',
+      stderr: 'pipe',
     },
   )
-  const codexOutput = `${result.stdout ?? ''}${result.stderr ?? ''}`
+  const killTimer = setTimeout(() => proc.kill(), 180_000)
+  const [stdoutText, stderrText] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+  ])
+  await proc.exited
+  clearTimeout(killTimer)
+  const codexOutput = `${stdoutText}${stderrText}`
   store.flush()
   const record = store.list({ since: 0, until: Date.now() + 60_000, limit: 20, modelOnly: true })
     .items[0]
 
-  console.log(
-    `codex exit=${result.status} signal=${result.signal ?? ''} error=${result.error ? String(result.error) : ''}`,
-  )
+  console.log(`codex exit=${proc.exitCode ?? ''} signal=${proc.signalCode ?? ''}`)
   if (record) {
     console.log(
       `record: http=${record.httpStatus} outcome=${record.outcome} errorClass=${record.errorClass ?? ''} ` +
@@ -106,9 +119,13 @@ env_key = "ACCEPTANCE_OPENAI_RESPONSE_API_KEY"
     console.log(`codex output tail:\n${codexOutput.split('\n').slice(-8).join('\n')}`)
   }
 
-  if (result.status !== 0) {
+  if (proc.exitCode !== 0 || proc.signalCode !== null) {
     failed = true
     console.error('FAIL: codex turn did not complete')
+  }
+  if (/ERROR|unsupported model/iu.test(codexOutput)) {
+    failed = true
+    console.error('FAIL: codex reported an error')
   }
   if (!record) {
     failed = true
