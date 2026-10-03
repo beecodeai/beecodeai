@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { TaskEvent } from '../../src/schemas/task-events'
 import {
   classifyReplyBarrier,
+  formatHeldReply,
   selectReplyBarrierEvents,
 } from '../../src/session-manager/reply-barrier'
 
@@ -131,5 +132,41 @@ describe('classifyReplyBarrier', () => {
       runtimeSupportsSteer: true,
     })
     expect(result).toEqual({ held: true, throughEventId: 2, pending: [], injectedCount: 1 })
+  })
+})
+
+describe('formatHeldReply', () => {
+  it('先物化 delivery context 再 formatBatch，正文包含新 credential 的 context 节点', async () => {
+    const context = {
+      agentNames: new Map<number, string>(),
+      credentials: new Map<number, string>(),
+      referencedRepos: new Map<number, string>(),
+      repoCredentials: new Map<number, readonly number[]>(),
+    }
+    const order: string[] = []
+    const mentionComment = {
+      ...comment(2),
+      content: '[c](mention://credential/14)',
+    } as TaskEvent
+    const text = await formatHeldReply({
+      pending: [mentionComment],
+      agentId: SELF,
+      isSoleAgent: false,
+      context,
+      request: { sessionId: 1, taskId: 43764, agentId: SELF },
+      signal: new AbortController().signal,
+      materializeDeliveryContext: async (_request, events) => {
+        order.push('context')
+        expect(events).toMatchObject([{ id: 2 }])
+        context.credentials.set(14, '<credential id="14" />')
+      },
+      materializeAttachmentPaths: async () => {
+        order.push('attachments')
+        return {}
+      },
+    })
+
+    expect(order).toEqual(['context', 'attachments'])
+    expect(text).toContain('<credential id="14" />')
   })
 })

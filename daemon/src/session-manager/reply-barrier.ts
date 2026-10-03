@@ -1,5 +1,8 @@
 import type { TaskEvent } from '../schemas/task-events'
 import { isControlEvent, isSelfAuthoredEvent } from '../services/event-consumer'
+import type { EventDeliveryContext } from '../services/event-delivery-context'
+import { type AttachmentDelivery, formatBatch } from '../services/event-formatter'
+import type { EnsureSessionRequest } from './session-manager'
 
 export interface ReplyBarrierSelection {
   /** 别人的、非控制事件的可见事件（按 id 升序）。 */
@@ -68,4 +71,39 @@ export function classifyReplyBarrier(input: {
   if (runtimeSupportsSteer) return { held: true, throughEventId, pending: [], injectedCount }
   const pending = selection.visible.filter((event) => event.id > durableConsumedEventId)
   return { held: true, throughEventId, pending, injectedCount }
+}
+
+export interface HeldReplyFormatInput {
+  pending: TaskEvent[]
+  agentId: number
+  isSoleAgent: boolean
+  context: EventDeliveryContext
+  request: EnsureSessionRequest
+  signal: AbortSignal
+  materializeDeliveryContext(request: EnsureSessionRequest, events: TaskEvent[]): Promise<void>
+  materializeAttachmentPaths(
+    taskId: number,
+    events: TaskEvent[],
+    signal: AbortSignal,
+  ): Promise<Record<string, AttachmentDelivery>>
+}
+
+/**
+ * 命中后构造 CLI 交付文本。必须先物化 delivery context（repo/credential 节点）再
+ * formatBatch，否则带新 mention 的评论正文会静默少掉 context；附件物化同理与正常投递同源。
+ */
+export async function formatHeldReply(input: HeldReplyFormatInput): Promise<string> {
+  await input.materializeDeliveryContext(input.request, input.pending)
+  const attachmentPaths = await input.materializeAttachmentPaths(
+    input.request.taskId,
+    input.pending,
+    input.signal,
+  )
+  return formatBatch(
+    input.pending,
+    input.agentId,
+    input.isSoleAgent,
+    attachmentPaths,
+    input.context,
+  )
 }

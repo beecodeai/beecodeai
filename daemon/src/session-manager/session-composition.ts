@@ -22,7 +22,6 @@ import {
   formatReferencedRepoError,
 } from '../services/event-delivery-context'
 import type { FirstPromptContext } from '../services/event-first-prompt'
-import { formatBatch } from '../services/event-formatter'
 import { observeReplyReminderEvents, updateReplyReminderMembers } from '../services/reply-reminder'
 import { startDriver } from '../services/runtime-session-factory'
 import {
@@ -38,7 +37,7 @@ import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils
 import { SessionAttachmentMaterializer } from './attachment-materializer'
 import { EventAdmissionCoordinator } from './event-admission-coordinator'
 import { openManagedRuntime } from './managed-runtime-adapter'
-import { classifyReplyBarrier, selectReplyBarrierEvents } from './reply-barrier'
+import { classifyReplyBarrier, formatHeldReply, selectReplyBarrierEvents } from './reply-barrier'
 import {
   classifyServerResourceError,
   materializeResource,
@@ -457,19 +456,18 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     let text = ''
     if (classification.pending.length > 0) {
       // 与正常投递同源：先物化 delivery context，再物化附件，最后格式化。
-      await coordinator.materializeDeliveryContext(active.request, classification.pending)
-      const attachmentPaths = await coordinator.materializeAttachmentPaths(
-        active.request.taskId,
-        classification.pending,
-        active.signal,
-      )
-      text = formatBatch(
-        classification.pending,
+      text = await formatHeldReply({
+        pending: classification.pending,
         agentId,
-        page.agentIds.length === 1,
-        attachmentPaths,
-        active.context,
-      )
+        isSoleAgent: page.agentIds.length === 1,
+        context: active.context,
+        request: active.request,
+        signal: active.signal,
+        materializeDeliveryContext: (request, events) =>
+          coordinator.materializeDeliveryContext(request, events),
+        materializeAttachmentPaths: (taskId, events, signal) =>
+          coordinator.materializeAttachmentPaths(taskId, events, signal),
+      })
     }
     if (!runtimeSupportsSteer) {
       // queue 型：driver 本轮结束才会 drain，CLI 返回正文即唯一投递；推进 durable 水位防二次投递。
