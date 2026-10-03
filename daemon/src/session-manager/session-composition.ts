@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import type { ComputerConfig } from '../computer/config'
 import type { DrizzleDb } from '../db/database'
 import {
+  advanceConsumedEventId,
   assertSessionCheckpointOwnership,
   bindSessionCheckpoint,
   getOrCreateSessionCheckpoint,
@@ -37,6 +38,11 @@ import { SessionAttachmentMaterializer } from './attachment-materializer'
 import { EventAdmissionCoordinator } from './event-admission-coordinator'
 import { openManagedRuntime } from './managed-runtime-adapter'
 import {
+  classifyReplyBarrier,
+  collectReplyBarrierSelection,
+  formatHeldReply,
+} from './reply-barrier'
+import {
   classifyServerResourceError,
   materializeResource,
   type ResourceFailureReason,
@@ -44,7 +50,7 @@ import {
   resourceFailureMessage,
 } from './resource-materialization'
 import { ServerRequestError, SessionServerClient } from './server-client'
-import { SessionManager } from './session-manager'
+import { type EnsureSessionRequest, SessionManager, type SessionUnread } from './session-manager'
 import { createSessionPrepare } from './session-prepare'
 
 // 撤权/停用后 Server 对数据 RPC 回 401/403；事件消费对这类终态错误不再重试。
@@ -231,6 +237,7 @@ interface MutableDeliveryContext {
 }
 
 interface ActiveDeliveryContext {
+  request: EnsureSessionRequest
   context: MutableDeliveryContext
   credentialFailures: Map<number, ResourceFailureReason>
   repoFailures: Map<number, ResourceFailureReason>
@@ -423,6 +430,64 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       if (isTerminalAuthError(error)) void manager.failRuntime(sessionId)
     },
   })
+
+  const readUnread = async (sessionId: number): Promise<SessionUnread> => {
+    const checkpoint = getOrCreateSessionCheckpoint(options.db, sessionId)
+    const active = deliveryContexts.get(sessionId)
+    if (!active) throw new Error(`Session ${sessionId} is not running`)
+    const agentId = checkpoint.agentId
+    if (agentId === null) throw new Error(`Session ${sessionId} has no agent binding`)
+    // 以本轮 turn 起始水位为基准：steer 中途注入的事件可能已推进 durable 水位，
+    // 只看 durable 会漏拦；baseline 之前的已在本轮上文里，baseline 之后的才需要拦。
+    const baseline = options.registry.turnBaseline(sessionId)
+    const afterEventId = baseline ?? checkpoint.lastConsumedEventId
+    const collection = await collectReplyBarrierSelection({
+      afterEventId,
+      agentId,
+      fetchPage: (cursor) => configuredClient(options).catchUpTaskEvents(sessionId, cursor, 100),
+    })
+    const runtimeSupportsSteer =
+      checkpoint.runtimeType !== null && runtimeSupportsMidTurnInput(checkpoint.runtimeType)
+    const classification = classifyReplyBarrier({
+      selection: collection,
+      afterEventId,
+      durableConsumedEventId: checkpoint.lastConsumedEventId,
+      runtimeSupportsSteer,
+    })
+    if (!classification.held)
+      return { text: '', count: 0, injectedCount: 0, throughEventId: afterEventId }
+
+    let text = ''
+    if (classification.pending.length > 0) {
+      // 与正常投递同源：先物化 delivery context，再物化附件，最后格式化。
+      text = await formatHeldReply({
+        pending: classification.pending,
+        agentId,
+        isSoleAgent: collection.agentIds.length === 1,
+        context: active.context,
+        request: active.request,
+        signal: active.signal,
+        materializeDeliveryContext: (request, events) =>
+          coordinator.materializeDeliveryContext(request, events),
+        materializeAttachmentPaths: (taskId, events, signal) =>
+          coordinator.materializeAttachmentPaths(taskId, events, signal),
+      })
+    }
+    if (!runtimeSupportsSteer) {
+      // queue 型：driver 本轮结束才会 drain，CLI 返回正文即唯一投递；推进 durable 水位防二次投递。
+      advanceConsumedEventId(options.db, sessionId, classification.throughEventId)
+      coordinator.committed(sessionId, classification.throughEventId)
+    }
+    // steer 型：正文交给 runtime 下一 step 注入，这里只推进 baseline，防止同一 turn 反复拦。
+    options.registry.recordTurnBaseline(sessionId, classification.throughEventId)
+    return {
+      text,
+      count: collection.gating.length,
+      injectedCount: classification.injectedCount,
+      throughEventId: classification.throughEventId,
+    }
+  }
+
   manager = new SessionManager({
     prepare: createSessionPrepare({
       server,
@@ -488,6 +553,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
               )
             }
             deliveryContexts.set(sessionId, {
+              request,
               context: deliveryContext,
               credentialFailures: new Map(materialization.credentialFailures),
               repoFailures: referencedRepos.failures,
@@ -558,6 +624,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     }),
     onStatusChanged: (sessionId) => options.onStatusChanged?.(sessionId),
     onEventsAvailable: (request) => coordinator.wake(request),
+    readUnread,
     onSessionClosing: (sessionId) => {
       deliveryContexts.delete(sessionId)
       void coordinator.close(sessionId)

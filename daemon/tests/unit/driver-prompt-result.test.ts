@@ -50,6 +50,8 @@ function makeMockRegistry(overrides: Record<string, unknown> = {}) {
     setPromptDriver: vi.fn(),
     abandonInputConsumed: vi.fn(),
     turnSettledCount: vi.fn(() => 0),
+    recordTurnBaseline: vi.fn(),
+    turnBaseline: vi.fn(() => undefined),
     waitForInputConsumed: vi.fn(async () => 'consumed' as const),
     waitForTurnSettled: vi.fn(async () => {}),
     ...overrides,

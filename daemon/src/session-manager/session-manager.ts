@@ -65,11 +65,20 @@ interface SessionEntry extends EnsureSessionRequest {
   }
 }
 
+export interface SessionUnread {
+  text: string
+  count: number
+  /** gating 事件中已进入 runtime 上下文（id <= durable 水位）的数量；这些不重复打印正文。 */
+  injectedCount: number
+  throughEventId: number
+}
+
 export interface SessionManagerOptions {
   prepare(request: EnsureSessionRequest, signal: AbortSignal): Promise<PreparedRuntime>
   now?: () => number
   onStatusChanged?(sessionId: number, status: PublicSessionStatus): void
   onEventsAvailable?(request: EnsureSessionRequest): void
+  readUnread?(sessionId: number): Promise<SessionUnread>
   onSessionClosing?(sessionId: number): void
   resolveMessageStorePath?(sessionId: number, relationship?: EnsureSessionRequest): Promise<string>
   resolveLiveBuffer?(sessionId: number): SessionStreamBuffer | undefined
@@ -95,6 +104,7 @@ export class SessionManager {
   private accepting = true
   private readonly onStatusChanged: NonNullable<SessionManagerOptions['onStatusChanged']>
   private readonly onEventsAvailable: NonNullable<SessionManagerOptions['onEventsAvailable']>
+  private readonly readUnreadImpl?: SessionManagerOptions['readUnread']
   private readonly onSessionClosing: NonNullable<SessionManagerOptions['onSessionClosing']>
   private readonly resolveMessageStorePath?: SessionManagerOptions['resolveMessageStorePath']
   private readonly resolveLiveBuffer?: SessionManagerOptions['resolveLiveBuffer']
@@ -109,6 +119,7 @@ export class SessionManager {
     this.now = options.now ?? Date.now
     this.onStatusChanged = options.onStatusChanged ?? (() => undefined)
     this.onEventsAvailable = options.onEventsAvailable ?? (() => undefined)
+    this.readUnreadImpl = options.readUnread
     this.onSessionClosing = options.onSessionClosing ?? (() => undefined)
     this.resolveMessageStorePath = options.resolveMessageStorePath
     this.resolveLiveBuffer = options.resolveLiveBuffer
@@ -597,6 +608,12 @@ export class SessionManager {
       })
     }
     return { status: 'accepted' }
+  }
+
+  async readUnread(sessionId: number): Promise<SessionUnread> {
+    if (!this.readUnreadImpl)
+      throw new RpcError('Unavailable', 'Session unread read is unavailable')
+    return await this.readUnreadImpl(sessionId)
   }
 
   stop(request: StopSessionRequest): Promise<{ status: 'stopped' | 'already_stopped' }> {

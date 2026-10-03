@@ -209,6 +209,21 @@ describe('SessionRegistry (Route S)', () => {
     expect(registry.turnSettledCount(335153)).toBe(1)
   })
 
+  it('recordTurnBaseline 记录当前 turn 起始水位', () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    expect(registry.turnBaseline(335153)).toBeUndefined()
+    registry.recordTurnBaseline(335153, 42)
+    expect(registry.turnBaseline(335153)).toBe(42)
+  })
+
+  it('close 后清理 turn baseline', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    registry.openSession({ sessionId: 335153, runtimeSession: makeMockRuntimeSession() })
+    registry.recordTurnBaseline(335153, 42)
+    await registry.close(335153)
+    expect(registry.turnBaseline(335153)).toBeUndefined()
+  })
+
   it('会话在回执前 close ⇒ waitForInputConsumed 解析 unavailable（driver 不 commit）', async () => {
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     registry.openSession({ sessionId: 335153, runtimeSession: makeMockRuntimeSession() })

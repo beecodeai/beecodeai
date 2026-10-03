@@ -238,6 +238,36 @@ describe('consumeEvents', () => {
     expect(advanceConsumedEventId).toHaveBeenCalledWith(expect.anything(), 335153, 2)
   })
 
+  it('drain 后重读 durable checkpoint，跳过 readUnread 已推进的事件', async () => {
+    const checkpoint = (lastConsumedEventId: number) => ({
+      sessionId: 335153,
+      taskId: 1005,
+      agentId: SELF,
+      runtimeType: null,
+      runtimeSessionId: null,
+      lastConsumedEventId,
+    })
+    // 事件已入队，但在 drain 与本批处理之间 readUnread 把水位推到了 1
+    vi.mocked(getOrCreateSessionCheckpoint)
+      .mockImplementationOnce(() => checkpoint(0))
+      .mockImplementationOnce(() => checkpoint(1))
+    tq.push(H(makeEvent({ type: 'comment', id: 1, content: 'already-read', authorId: null })))
+    tq.close()
+
+    const batches = await takeN(
+      consumeEvents({
+        sessionId: 335153,
+        agentId: SELF,
+        turnQueue: tq,
+        firstPromptContext: makeCtx(),
+      }),
+      1,
+    )
+
+    expect(batches).toEqual([])
+    expect(advanceConsumedEventId).not.toHaveBeenCalled()
+  })
+
   it('live self-only durable write failure rejects the consumer without acknowledging the lane', async () => {
     vi.mocked(advanceConsumedEventId).mockImplementationOnce(() => {
       throw new Error('DB write failed')

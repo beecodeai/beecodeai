@@ -80,14 +80,25 @@ export function startPromptDriver(
         await onFailure?.(error)
       }
     }
+    // 记录每个 turn 的起始水位：新 turn 的首条输入事件 id。
+    let observedSettled = registry.turnSettledCount(sessionId)
+    let turnBaselineSet = false
     try {
       for await (const batch of promptStream) {
         if (cancelled || abort.signal.aborted) return
 
+        const settledBefore = registry.turnSettledCount(sessionId)
+        // 只有新 turn 的首条输入更新 baseline；steer 型在 turn 运行中的后续注入不改变
+        // settled 计数，因此 baseline 保持为本轮起始水位，readUnread 据此拦截中途他人事件。
+        if (!turnBaselineSet || settledBefore > observedSettled) {
+          registry.recordTurnBaseline(sessionId, batch.maxEventId)
+          turnBaselineSet = true
+        }
+        observedSettled = settledBefore
+
         // Write user prompt + broadcast before any runtime output
         if (writeUserPrompt) registry.writeUserPrompt(sessionId, batch.text)
 
-        const settledBefore = registry.turnSettledCount(sessionId)
         // 先注册回执 waiter（防适配器回执在 prompt() 返回前已提交）。
         const consumed = registry.waitForInputConsumed(sessionId, batch.inputId)
         const result = await session.prompt({ text: batch.text, inputId: batch.inputId })

@@ -1,6 +1,9 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { COMMENT_CREATE_FIELDS } from '../../src/cli/commands/comment.js'
-import { runWithJsonResponse } from './run-cli-test-helpers'
+import { runWithJsonResponse, runWithRoutedResponses } from './run-cli-test-helpers'
 
 describe('comment create CLI output', () => {
   it('投影字段集不含 content，不回显刚写的正文', () => {
@@ -108,5 +111,182 @@ describe('comment create CLI output', () => {
     expect(result.stdout).toContain('items[1]')
     expect(result.stdout).not.toContain('items[2]')
     expect(result.stdout).not.toContain('items[3]')
+  })
+
+  it('readUnread 命中时不发布、落草稿并回显已读内容', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'comment-barrier-'))
+    try {
+      const text = '<agent-comment id="12" author="75">peer</agent-comment>'
+      const { result, requests } = await runWithRoutedResponses(
+        ['comment', 'create', '--task-id', '1019', '--content', '我的回复'],
+        (request) => {
+          if (request.url.includes('/api/daemon/session/readUnread'))
+            return { text, count: 1, injectedCount: 0, throughEventId: 12 }
+          return { id: 99 }
+        },
+        { cwd },
+      )
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toContain('你的评论未发布')
+      expect(result.stdout).toContain(text)
+      expect(result.stdout).toContain('held-reply-1019.md')
+      expect(readFileSync(join(cwd, 'tmp', 'held-reply-1019.md'), 'utf8')).toBe('我的回复')
+      expect(requests.some((item) => item.request.url.includes('/api/comment/create'))).toBe(false)
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('steer 型命中只回短提示；--json 返回结构化结果', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'comment-barrier-'))
+    try {
+      const { result } = await runWithRoutedResponses(
+        ['--json', 'comment', 'create', '--task-id', '1019', '--content', '我的回复'],
+        (request) => {
+          if (request.url.includes('/api/daemon/session/readUnread'))
+            return { text: '', count: 2, injectedCount: 1, throughEventId: 14 }
+          return { id: 99 }
+        },
+        { cwd },
+      )
+
+      expect(result.exitCode).toBe(0)
+      const parsed = JSON.parse(result.stdout)
+      expect(parsed).toMatchObject({ status: 'held', count: 2, throughEventId: 14, text: '' })
+      expect(parsed.draftPath).toContain('held-reply-1019.md')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('readUnread 失败时不发布且报错', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'comment-barrier-'))
+    try {
+      const { result, requests } = await runWithRoutedResponses(
+        ['comment', 'create', '--task-id', '1019', '--content', '我的回复'],
+        (request) => {
+          if (request.url.includes('/api/daemon/session/readUnread'))
+            return new Response(
+              JSON.stringify({ code: 'Unavailable', message: 'session read unread unavailable' }),
+              { status: 503, headers: { 'content-type': 'application/json' } },
+            )
+          return { id: 99 }
+        },
+        { cwd },
+      )
+
+      expect(result.exitCode).toBe(1)
+      expect(result.stderr).toContain('session read unread unavailable')
+      expect(requests.some((item) => item.request.url.includes('/api/comment/create'))).toBe(false)
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('用草稿成功发布后删除草稿', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'comment-barrier-'))
+    try {
+      mkdirSync(join(cwd, 'tmp'), { recursive: true })
+      const draft = join(cwd, 'tmp', 'held-reply-1019.md')
+      writeFileSync(draft, '草稿正文')
+      const { result, requests } = await runWithRoutedResponses(
+        ['comment', 'create', '--task-id', '1019', '--content-file', draft],
+        (request) => {
+          if (request.url.includes('/api/daemon/session/readUnread'))
+            return { text: '', count: 0, injectedCount: 0, throughEventId: 0 }
+          return { id: 99, taskId: 1019, authorType: 'agent' }
+        },
+        { cwd },
+      )
+
+      expect(result.exitCode).toBe(0)
+      expect(requests.some((item) => item.request.url.includes('/api/comment/create'))).toBe(true)
+      expect(() => readFileSync(draft, 'utf8')).toThrow()
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('跨任务评论不进屏障', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'comment-barrier-'))
+    try {
+      const { result, requests } = await runWithRoutedResponses(
+        ['comment', 'create', '--task-id', '2020', '--content', '跨任务'],
+        () => ({ id: 99 }),
+        { cwd },
+      )
+
+      expect(result.exitCode).toBe(0)
+      expect(requests).toHaveLength(1)
+      expect(requests[0]?.request.url).toContain('/api/comment/create')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('带 workflow action 的评论不进屏障，照常发布并保留阶段推进', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'comment-barrier-'))
+    try {
+      const { result, requests } = await runWithRoutedResponses(
+        [
+          'comment',
+          'create',
+          '--task-id',
+          '1019',
+          '--content',
+          '阶段总结',
+          '--workflow-action',
+          'request-review',
+        ],
+        (request) => {
+          if (request.url.includes('/api/daemon/session/readUnread'))
+            return { text: '', count: 1, injectedCount: 0, throughEventId: 12 }
+          return {
+            id: 99,
+            taskId: 1019,
+            workflowAction: 'request-review',
+            oldStage: 'developing',
+            newStage: 'reviewing',
+          }
+        },
+        { cwd },
+      )
+
+      expect(result.exitCode).toBe(0)
+      expect(requests).toHaveLength(1)
+      expect(requests[0]?.request.url).toContain('/api/comment/create')
+      expect(requests[0]?.body).toMatchObject({ workflowAction: 'request-review' })
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('带成员变更的评论不进屏障，照常发布并保留成员指令', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'comment-barrier-'))
+    try {
+      const { result, requests } = await runWithRoutedResponses(
+        ['comment', 'create', '--task-id', '1019', '--content', '调整成员', '--executor', '5'],
+        (request) => {
+          if (request.url.includes('/api/daemon/session/readUnread'))
+            return { text: '', count: 1, injectedCount: 0, throughEventId: 12 }
+          return {
+            id: 99,
+            taskId: 1019,
+            agentChanges: [{ action: 'assign_role', role: 'executor', toAgentId: 5 }],
+          }
+        },
+        { cwd },
+      )
+
+      expect(result.exitCode).toBe(0)
+      expect(requests).toHaveLength(1)
+      expect(requests[0]?.request.url).toContain('/api/comment/create')
+      expect(requests[0]?.body).toMatchObject({
+        agentChanges: [{ action: 'assign_role', role: 'executor', toAgentId: 5 }],
+      })
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
   })
 })

@@ -8,7 +8,8 @@
  * （优先环境变量，未设置时从 CWD workdir 路径推断）。
  */
 
-import { readFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 
 import type { Command } from 'commander'
 import { isWorkflowAction } from '../../services/task-workflow'
@@ -96,9 +97,22 @@ function buildCommentAgentChanges(opts: {
   return [...roles, ...membership]
 }
 
+/** 回复屏障命中时暂存草稿的路径；tmp/ 在任意层级被 .gitignore 忽略。 */
+function heldReplyDraftPath(cwd: string, taskId: number): string {
+  return join(cwd, 'tmp', `held-reply-${taskId}.md`)
+}
+
 export function registerCommentCommands(program: Command, services: CliCommandServices): void {
-  const { output, requireAgentId, requireTaskId, serverApiCall, withErrorHandling, write } =
-    services
+  const {
+    output,
+    requireAgentId,
+    requireTaskId,
+    requireSessionId,
+    serverApiCall,
+    daemonApiCall,
+    withErrorHandling,
+    write,
+  } = services
   const comment = addPublicCommand(program, 'comment')
 
   // comment list
@@ -223,10 +237,73 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
             params.reactionToEventId = reactionToEventId
           }
 
+          // 回复读取屏障：只拦「纯评论回复」——非 reaction、无 workflow action / 成员变更副作用、
+          // 有正文、目标为本任务。带副作用的发布不是「重复回复」，若被草稿机制拦下会静默丢掉阶段
+          // 推进/成员变更，因此照常发布。命中时 daemon 已把他人未读事件投递给本次 CLI 结果
+          //（steer 只提示、queue 带正文），CLI 落草稿不发布。
+          const isReaction = opts.reactionTo !== undefined
+          const hasPublishSideEffect = opts.workflowAction !== undefined || agentChanges.length > 0
+          if (
+            !isReaction &&
+            !hasPublishSideEffect &&
+            content.trim().length > 0 &&
+            opts.taskId === requireTaskId()
+          ) {
+            const sessionId = requireSessionId()
+            const unread = (await daemonApiCall('daemon/session/readUnread', { sessionId })) as {
+              text?: unknown
+              count?: unknown
+              injectedCount?: unknown
+              throughEventId?: unknown
+            }
+            const count = typeof unread.count === 'number' ? unread.count : 0
+            if (count > 0) {
+              const text = typeof unread.text === 'string' ? unread.text : ''
+              const injectedCount =
+                typeof unread.injectedCount === 'number' ? unread.injectedCount : 0
+              const throughEventId =
+                typeof unread.throughEventId === 'number' ? unread.throughEventId : 0
+              const draftPath = heldReplyDraftPath(
+                services.runtime.cwd || process.cwd(),
+                opts.taskId,
+              )
+              mkdirSync(dirname(draftPath), { recursive: true })
+              writeFileSync(draftPath, content, 'utf8')
+              const detail =
+                text.length > 0
+                  ? `你的评论未发布：有 ${count} 条你还没读的更新（${injectedCount} 条已在你当前上下文，其余正文见下，最新 #${throughEventId}）。`
+                  : `你的评论未发布：有 ${count} 条更新已投递到你的会话（最新 #${throughEventId}），请先读后再决定是否还要发。`
+              const instruction = `内容已存为草稿 ${draftPath}；读完后再决定用 --content-file 原样发、先编辑再发、或删掉。`
+              if (services.runtime.json) {
+                write(
+                  JSON.stringify(
+                    { status: 'held', count, injectedCount, throughEventId, draftPath, text },
+                    null,
+                    2,
+                  ),
+                )
+              } else {
+                write(`${detail}${instruction}`)
+                if (text) write(text)
+              }
+              return
+            }
+          }
+
           const result = await serverApiCall('comment/create', params)
           output(result, (data) =>
             pickFields(data as Record<string, unknown>, COMMENT_CREATE_FIELDS),
           )
+          if (opts.contentFile) {
+            const draftPath = heldReplyDraftPath(services.runtime.cwd || process.cwd(), opts.taskId)
+            if (resolve(opts.contentFile) === resolve(draftPath)) {
+              try {
+                rmSync(draftPath, { force: true })
+              } catch {
+                // 草稿是临时件；清理失败不影响已发布结果。
+              }
+            }
+          }
           if (!services.runtime.json) {
             write(
               '提示：评论已发出，不代表turn结束，不要停下来等回复；若还有可做的工作且无需等待确认的，立即继续执行。',
