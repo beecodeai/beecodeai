@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
 import type { Attachment } from '@/lib/sdk/modules/attachment.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
+import { MAX_CREDENTIAL_FILE_BYTES } from '@/utils/credential-files.js'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
 vi.mock('@/components/mention-editor.js', () => ({
@@ -289,6 +290,22 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     expect(screen.getByRole('button', { name: '添加' })).toBeDisabled()
     fireEvent.change(screen.getByLabelText('粘贴内容'), { target: { value: '   \n' } })
     expect(screen.getByRole('button', { name: '添加' })).toBeDisabled()
+    expect(attachmentsChanged).not.toHaveBeenCalled()
+  })
+
+  it('blocks oversized paste with inline alert and keeps it unstaged', async () => {
+    renderEditor('task-1', undefined, false, true)
+
+    fireEvent.click(screen.getByTitle('引用凭证'))
+    fireEvent.click(screen.getByRole('button', { name: '🎫 添加临时凭证' }))
+    fireEvent.click(screen.getByRole('button', { name: /粘贴文本/ }))
+
+    const oversized = 'x'.repeat(MAX_CREDENTIAL_FILE_BYTES + 1)
+    fireEvent.change(screen.getByLabelText('粘贴内容'), { target: { value: oversized } })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('内容超过 100 KiB 上限')
+    expect(screen.getByRole('button', { name: '添加' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '添加' }))
     expect(attachmentsChanged).not.toHaveBeenCalled()
   })
 
