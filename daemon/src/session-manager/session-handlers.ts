@@ -44,6 +44,7 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
   gitStatus: RpcHandler
   contextUsage: RpcHandler
   runtimeInfo: RpcHandler
+  readUnread: RpcHandler
 } {
   return {
     ensure: async (_ctx, raw) =>
@@ -84,6 +85,10 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
         await manager.runtimeInfo(
           parseInbound('daemon/session/runtimeInfo', localOperationSchema, raw).sessionId,
         ),
+      ),
+    readUnread: async (_ctx, raw) =>
+      manager.readUnread(
+        parseInbound('daemon/session/readUnread', localOperationSchema, raw).sessionId,
       ),
     eventsAvailable: async (_ctx, raw) =>
       manager.eventsAvailable(

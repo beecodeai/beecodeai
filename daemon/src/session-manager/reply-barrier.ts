@@ -1,0 +1,71 @@
+import type { TaskEvent } from '../schemas/task-events'
+import { isControlEvent, isSelfAuthoredEvent } from '../services/event-consumer'
+
+export interface ReplyBarrierSelection {
+  /** 别人的、非控制事件的可见事件（按 id 升序）。 */
+  visible: TaskEvent[]
+  /** visible 中需要触发拦截的事件：comment / workflow_action。 */
+  gating: TaskEvent[]
+}
+
+/**
+ * 选出「别人的、需要回复屏障关注的」事件。
+ *
+ * - 排除自己发的事件：与 event-consumer 的 self-echo 谓词同源，避免自己的评论拦自己。
+ * - 排除 task_closed / task_reopened：与 event-consumer 的控制事件过滤同源。
+ * - gating 只含 comment / workflow_action；reaction / 系统事件不触发拦截（仍作为 visible 返回）。
+ */
+export function selectReplyBarrierEvents(
+  events: readonly TaskEvent[],
+  agentId: number,
+): ReplyBarrierSelection {
+  const visible: TaskEvent[] = []
+  const gating: TaskEvent[] = []
+  for (const event of events) {
+    if (isSelfAuthoredEvent(event, agentId)) continue
+    if (isControlEvent(event)) continue
+    visible.push(event)
+    if (event.type === 'comment' || event.type === 'workflow_action') gating.push(event)
+  }
+  return { visible, gating }
+}
+
+export interface ReplyBarrierClassification {
+  /** 有他人 gating 事件 → 拦截，不发布。 */
+  held: boolean
+  /** 命中后应推进到的水位（visible 的最大 id）。 */
+  throughEventId: number
+  /**
+   * queue 型需要作为 CLI 正文返回的未消费事件（id > durable 水位）；
+   * steer 型为空数组（正文交给 runtime 在下一个 step 注入）。
+   */
+  pending: TaskEvent[]
+  /** gating 中已进入 runtime 上下文（id <= durable 水位）的数量。 */
+  injectedCount: number
+}
+
+/**
+ * 回复屏障分流：无 gating 不拦；steer 型只提示、不动 durable 水位；
+ * queue 型把未消费事件作为 pending 返回给 CLI，并（由调用方）推进 durable 水位防二次投递。
+ */
+export function classifyReplyBarrier(input: {
+  selection: ReplyBarrierSelection
+  afterEventId: number
+  durableConsumedEventId: number
+  runtimeSupportsSteer: boolean
+}): ReplyBarrierClassification {
+  const { selection, afterEventId, durableConsumedEventId, runtimeSupportsSteer } = input
+  if (selection.gating.length === 0)
+    return { held: false, throughEventId: afterEventId, pending: [], injectedCount: 0 }
+
+  let throughEventId = afterEventId
+  for (const event of selection.visible) {
+    if (event.id > throughEventId) throughEventId = event.id
+  }
+  const injectedCount = selection.gating.filter(
+    (event) => event.id <= durableConsumedEventId,
+  ).length
+  if (runtimeSupportsSteer) return { held: true, throughEventId, pending: [], injectedCount }
+  const pending = selection.visible.filter((event) => event.id > durableConsumedEventId)
+  return { held: true, throughEventId, pending, injectedCount }
+}

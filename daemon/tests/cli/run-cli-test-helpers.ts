@@ -35,3 +35,30 @@ export async function runWithJsonResponse(
   })
   return { result, requests }
 }
+
+/**
+ * 与 runWithJsonResponse 相同，但按请求 URL 路由响应，并可返回非 2xx Response。
+ * 用于 comment 回复屏障：readUnread 与 comment/create 需要不同响应。
+ */
+export async function runWithRoutedResponses(
+  argv: string[],
+  route: (request: Request, body: unknown) => unknown | Response | Promise<unknown | Response>,
+  options: { env?: Readonly<Record<string, string | undefined>>; cwd?: string } = {},
+): Promise<{ result: Awaited<ReturnType<typeof runCli>>; requests: CapturedRequest[] }> {
+  const requests: CapturedRequest[] = []
+  const result = await runCli({
+    argv,
+    env: options.env ?? { BEECODEAI_SESSION_CONTEXT: testContext },
+    cwd: options.cwd ?? '/workdir',
+    fetch: async (input, init) => {
+      const request = new Request(input, init)
+      const type = request.headers.get('content-type') ?? ''
+      const body = type.includes('application/json') ? await request.json() : await request.text()
+      requests.push({ request, body })
+      const routed = await route(request, body)
+      if (routed instanceof Response) return routed
+      return Response.json(routed)
+    },
+  })
+  return { result, requests }
+}

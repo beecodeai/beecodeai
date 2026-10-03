@@ -43,6 +43,7 @@ daemon/session/gitStatus
 daemon/session/interrupt
 daemon/session/messages
 daemon/session/messagesStream
+daemon/session/readUnread
 daemon/session/runtimeInfo
 daemon/session/status
 daemon/session/stop

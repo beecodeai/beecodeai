@@ -60,6 +60,56 @@ export class EventAdmissionCoordinator {
     return this.lanes.size
   }
 
+  /**
+   * 为一批事件物化附件本地路径。`admitBatch` 与回复屏障的 readUnread 共用同一实现，
+   * 保证 CLI 交付的正文与正常投递的 `<attachment-paths>` 完全一致。
+   */
+  async materializeAttachmentPaths(
+    taskId: number,
+    events: TaskEvent[],
+    signal: AbortSignal,
+  ): Promise<Record<string, AttachmentDelivery>> {
+    const refs = attachmentRefs(events)
+    const materialized = await this.options.materialize(taskId, refs, signal)
+    const expectedRefs = new Set(refs)
+    const uploadsRoot = resolve(this.options.uploadsRoot(taskId))
+    const attachmentPaths: Record<string, AttachmentDelivery> = {}
+    for (const item of materialized) {
+      if (!expectedRefs.has(item.ref) || attachmentPaths[item.ref])
+        throw new Error('Attachment path mapping does not match requested refs')
+      if (item.error && !item.path) {
+        attachmentPaths[item.ref] = { error: item.error }
+        continue
+      }
+      if (!item.path || item.error) throw new Error('Attachment materialization result is invalid')
+      const relative = item.ref.slice('mention://attachment/'.length)
+      const expectedPath = resolve(uploadsRoot, ...relative.split('/'))
+      const canonicalPath = resolve(item.path)
+      if (
+        item.path !== canonicalPath ||
+        canonicalPath !== expectedPath ||
+        !canonicalPath.startsWith(`${uploadsRoot}${sep}`) ||
+        posix.normalize(relative) !== relative
+      )
+        throw new Error('Attachment path mapping is outside the Task uploads root')
+      attachmentPaths[item.ref] = { path: canonicalPath }
+    }
+    if (Object.keys(attachmentPaths).length !== expectedRefs.size)
+      throw new Error('Attachment path mapping is incomplete')
+    return attachmentPaths
+  }
+
+  /**
+   * 复用与正常投递同一套的 delivery context 物化（repo/credential 节点）。
+   * 回复屏障的 readUnread 在 formatBatch 前调用它，避免 CLI 正文静默少掉 context。
+   */
+  async materializeDeliveryContext(
+    request: EnsureSessionRequest,
+    events: TaskEvent[],
+  ): Promise<void> {
+    await this.options.materializeDeliveryContext?.(request, events)
+  }
+
   wake(request: EnsureSessionRequest): void {
     let lane = this.lanes.get(request.sessionId)
     if (!lane) {
@@ -71,35 +121,12 @@ export class EventAdmissionCoordinator {
         admitBatch: async (events, isCurrent, openingHighWaterMark, signal) => {
           await this.options.materializeDeliveryContext?.(request, events)
           if (!isCurrent()) return
-          const refs = attachmentRefs(events)
-          const materialized = await this.options.materialize(request.taskId, refs, signal)
+          const attachmentPaths = await this.materializeAttachmentPaths(
+            request.taskId,
+            events,
+            signal,
+          )
           if (!isCurrent()) return
-          const expectedRefs = new Set(refs)
-          const uploadsRoot = resolve(this.options.uploadsRoot(request.taskId))
-          const attachmentPaths: Record<string, AttachmentDelivery> = {}
-          for (const item of materialized) {
-            if (!expectedRefs.has(item.ref) || attachmentPaths[item.ref])
-              throw new Error('Attachment path mapping does not match requested refs')
-            if (item.error && !item.path) {
-              attachmentPaths[item.ref] = { error: item.error }
-              continue
-            }
-            if (!item.path || item.error)
-              throw new Error('Attachment materialization result is invalid')
-            const relative = item.ref.slice('mention://attachment/'.length)
-            const expectedPath = resolve(uploadsRoot, ...relative.split('/'))
-            const canonicalPath = resolve(item.path)
-            if (
-              item.path !== canonicalPath ||
-              canonicalPath !== expectedPath ||
-              !canonicalPath.startsWith(`${uploadsRoot}${sep}`) ||
-              posix.normalize(relative) !== relative
-            )
-              throw new Error('Attachment path mapping is outside the Task uploads root')
-            attachmentPaths[item.ref] = { path: canonicalPath }
-          }
-          if (Object.keys(attachmentPaths).length !== expectedRefs.size)
-            throw new Error('Attachment path mapping is incomplete')
           let admittedEvents = events
           let openingHistoryOmissions: ReturnType<typeof selectOpeningHistory>['omissions'] = []
           const historyEvents = events.filter((event) => event.id <= openingHighWaterMark)

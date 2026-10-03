@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import type { ComputerConfig } from '../computer/config'
 import type { DrizzleDb } from '../db/database'
 import {
+  advanceConsumedEventId,
   assertSessionCheckpointOwnership,
   bindSessionCheckpoint,
   getOrCreateSessionCheckpoint,
@@ -21,6 +22,7 @@ import {
   formatReferencedRepoError,
 } from '../services/event-delivery-context'
 import type { FirstPromptContext } from '../services/event-first-prompt'
+import { formatBatch } from '../services/event-formatter'
 import { observeReplyReminderEvents, updateReplyReminderMembers } from '../services/reply-reminder'
 import { startDriver } from '../services/runtime-session-factory'
 import {
@@ -36,6 +38,7 @@ import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils
 import { SessionAttachmentMaterializer } from './attachment-materializer'
 import { EventAdmissionCoordinator } from './event-admission-coordinator'
 import { openManagedRuntime } from './managed-runtime-adapter'
+import { classifyReplyBarrier, selectReplyBarrierEvents } from './reply-barrier'
 import {
   classifyServerResourceError,
   materializeResource,
@@ -44,7 +47,7 @@ import {
   resourceFailureMessage,
 } from './resource-materialization'
 import { ServerRequestError, SessionServerClient } from './server-client'
-import { SessionManager } from './session-manager'
+import { type EnsureSessionRequest, SessionManager, type SessionUnread } from './session-manager'
 import { createSessionPrepare } from './session-prepare'
 
 // 撤权/停用后 Server 对数据 RPC 回 401/403；事件消费对这类终态错误不再重试。
@@ -231,6 +234,7 @@ interface MutableDeliveryContext {
 }
 
 interface ActiveDeliveryContext {
+  request: EnsureSessionRequest
   context: MutableDeliveryContext
   credentialFailures: Map<number, ResourceFailureReason>
   repoFailures: Map<number, ResourceFailureReason>
@@ -423,6 +427,65 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       if (isTerminalAuthError(error)) void manager.failRuntime(sessionId)
     },
   })
+
+  const readUnread = async (sessionId: number): Promise<SessionUnread> => {
+    const checkpoint = getOrCreateSessionCheckpoint(options.db, sessionId)
+    const active = deliveryContexts.get(sessionId)
+    if (!active) throw new Error(`Session ${sessionId} is not running`)
+    const agentId = checkpoint.agentId
+    if (agentId === null) throw new Error(`Session ${sessionId} has no agent binding`)
+    // 以本轮 turn 起始水位为基准：steer 中途注入的事件可能已推进 durable 水位，
+    // 只看 durable 会漏拦；baseline 之前的已在本轮上文里，baseline 之后的才需要拦。
+    const baseline = options.registry.turnBaseline(sessionId)
+    const afterEventId = baseline ?? checkpoint.lastConsumedEventId
+    const page = await configuredClient(options).catchUpTaskEvents(sessionId, afterEventId, 100)
+    const selection = selectReplyBarrierEvents(
+      page.items.filter((event) => event.id > afterEventId),
+      agentId,
+    )
+    const runtimeSupportsSteer =
+      checkpoint.runtimeType !== null && runtimeSupportsMidTurnInput(checkpoint.runtimeType)
+    const classification = classifyReplyBarrier({
+      selection,
+      afterEventId,
+      durableConsumedEventId: checkpoint.lastConsumedEventId,
+      runtimeSupportsSteer,
+    })
+    if (!classification.held)
+      return { text: '', count: 0, injectedCount: 0, throughEventId: afterEventId }
+
+    let text = ''
+    if (classification.pending.length > 0) {
+      // 与正常投递同源：先物化 delivery context，再物化附件，最后格式化。
+      await coordinator.materializeDeliveryContext(active.request, classification.pending)
+      const attachmentPaths = await coordinator.materializeAttachmentPaths(
+        active.request.taskId,
+        classification.pending,
+        active.signal,
+      )
+      text = formatBatch(
+        classification.pending,
+        agentId,
+        page.agentIds.length === 1,
+        attachmentPaths,
+        active.context,
+      )
+    }
+    if (!runtimeSupportsSteer) {
+      // queue 型：driver 本轮结束才会 drain，CLI 返回正文即唯一投递；推进 durable 水位防二次投递。
+      advanceConsumedEventId(options.db, sessionId, classification.throughEventId)
+      coordinator.committed(sessionId, classification.throughEventId)
+    }
+    // steer 型：正文交给 runtime 下一 step 注入，这里只推进 baseline，防止同一 turn 反复拦。
+    options.registry.recordTurnBaseline(sessionId, classification.throughEventId)
+    return {
+      text,
+      count: selection.gating.length,
+      injectedCount: classification.injectedCount,
+      throughEventId: classification.throughEventId,
+    }
+  }
+
   manager = new SessionManager({
     prepare: createSessionPrepare({
       server,
@@ -488,6 +551,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
               )
             }
             deliveryContexts.set(sessionId, {
+              request,
               context: deliveryContext,
               credentialFailures: new Map(materialization.credentialFailures),
               repoFailures: referencedRepos.failures,
@@ -558,6 +622,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     }),
     onStatusChanged: (sessionId) => options.onStatusChanged?.(sessionId),
     onEventsAvailable: (request) => coordinator.wake(request),
+    readUnread,
     onSessionClosing: (sessionId) => {
       deliveryContexts.delete(sessionId)
       void coordinator.close(sessionId)

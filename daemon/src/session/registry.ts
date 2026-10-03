@@ -101,6 +101,8 @@ export class SessionRegistry {
     Map<string, Set<InputConsumptionWaiter>>
   >()
   private readonly turnSettledCounts = new Map<number, number>()
+  /** 当前 turn 的起始水位：本轮首条输入对应的事件 id；turn 中途注入的事件都大于它。 */
+  private readonly turnBaselines = new Map<number, number>()
   private readonly turnSettledWaiters = new Map<
     number,
     Set<{ observed: number; resolve: () => void }>
@@ -140,6 +142,16 @@ export class SessionRegistry {
   /** 会话内已发生的 `TurnEnded` 事实数（单调，按 sessionId）。 */
   turnSettledCount(sessionId: number): number {
     return this.turnSettledCounts.get(sessionId) ?? 0
+  }
+
+  /** 记录当前 turn 的起始水位（本轮首条输入的事件 id）。由 prompt driver 在新 turn 首条输入时调用。 */
+  recordTurnBaseline(sessionId: number, eventId: number): void {
+    this.turnBaselines.set(sessionId, eventId)
+  }
+
+  /** 当前 turn 起始水位；尚未开始 turn 时返回 undefined。 */
+  turnBaseline(sessionId: number): number | undefined {
+    return this.turnBaselines.get(sessionId)
   }
 
   /**
@@ -1215,6 +1227,7 @@ export class SessionRegistry {
 
   /** Stops all reader-side activity before closing the only writer and releasing its lease. */
   private releaseMessageResources(entry: SessionEntry): void {
+    this.turnBaselines.delete(entry.sessionId)
     this.releaseTurnWaiters(entry.sessionId)
     const errors: unknown[] = []
     entry.projector = undefined

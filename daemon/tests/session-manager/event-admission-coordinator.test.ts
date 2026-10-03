@@ -159,6 +159,43 @@ describe('EventAdmissionCoordinator', () => {
     expect(onAgentIdentities).toHaveBeenCalledWith(335153, [{ id: 603396, name: 'example' }])
   })
 
+  it('materializeAttachmentPaths 复用与 admission 同一套附件物化与路径校验', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'event-admission-shared-'))
+    dirs.push(root)
+    const materialize = vi.fn(async (_taskId: number, refs: string[]) => [
+      { ref: refs[0], path: join(root, '1013', 'uploads', '20260813', 'a.txt') },
+    ])
+    const coordinator = new EventAdmissionCoordinator({
+      persistedCursor: () => 0,
+      fetchPage: async () => ({
+        items: [],
+        readThroughEventId: 0,
+        hasMore: false,
+        agentIds: [],
+      }),
+      materialize,
+      uploadsRoot: (taskId) => join(root, String(taskId), 'uploads'),
+      queueForSession: () => undefined,
+    })
+
+    const paths = await coordinator.materializeAttachmentPaths(
+      1013,
+      [comment(1, '[a](mention://attachment/20260813/a.txt)')],
+      new AbortController().signal,
+    )
+
+    expect(materialize).toHaveBeenCalledWith(
+      1013,
+      ['mention://attachment/20260813/a.txt'],
+      expect.any(AbortSignal),
+    )
+    expect(paths).toEqual({
+      'mention://attachment/20260813/a.txt': {
+        path: join(root, '1013', 'uploads', '20260813', 'a.txt'),
+      },
+    })
+  })
+
   it('marks events after the opening watermark as live without changing the catch-up path', async () => {
     const queue = new TurnQueue<QueuedTaskEvent>()
     let liveArrived = false

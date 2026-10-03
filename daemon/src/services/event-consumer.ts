@@ -61,12 +61,8 @@ export interface ConsumeEventsOptions {
   onCommitted?(maxEventId: number): void
 }
 
-function shouldFilterSelfEcho(
-  item: Extract<QueuedTaskEvent, { kind: 'task-event' }>,
-  agentId: number,
-): boolean {
-  if (item.source !== 'live') return false
-  const { event } = item
+/** 是否为本 Agent 在本任务内自己发的任务事件。self-echo 过滤与回复屏障共用同一谓词。 */
+export function isSelfAuthoredEvent(event: TaskEvent, agentId: number): boolean {
   return (
     event.authorType === 'agent' &&
     event.authorId === agentId &&
@@ -75,8 +71,17 @@ function shouldFilterSelfEcho(
   )
 }
 
-function shouldFilterControlEvent(event: TaskEvent): boolean {
+/** 任务终态控制事件：不进入 prompt，也不触发回复屏障。 */
+export function isControlEvent(event: TaskEvent): boolean {
   return event.type === 'task_closed' || event.type === 'task_reopened'
+}
+
+function shouldFilterSelfEcho(
+  item: Extract<QueuedTaskEvent, { kind: 'task-event' }>,
+  agentId: number,
+): boolean {
+  if (item.source !== 'live') return false
+  return isSelfAuthoredEvent(item.event, agentId)
 }
 
 /**
@@ -95,6 +100,13 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
   while (true) {
     const batch = await turnQueue.drainAll()
     if (batch.length === 0) return
+
+    // readUnread 屏障可能在本批入队后、本批处理前推进了 durable checkpoint；
+    // 重读一次并取较大值，跳过已读事件，避免同一事件二次投递。
+    lastConsumed = Math.max(
+      lastConsumed,
+      getOrCreateSessionCheckpoint(getDatabase(), sessionId).lastConsumedEventId,
+    )
 
     const isSoleAgent = firstPromptContext.task.agentIds?.length === 1
 
@@ -125,7 +137,7 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
       if (item.openingHistoryOmissions)
         openingHistoryOmissions.push(...item.openingHistoryOmissions)
       if (shouldFilterSelfEcho(item, agentId)) continue
-      if (shouldFilterControlEvent(item.event)) continue
+      if (isControlEvent(item.event)) continue
       filtered.push(item.event)
     }
 

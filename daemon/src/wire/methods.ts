@@ -36,6 +36,7 @@ export const Methods = {
     gitStatus: 'daemon/session/gitStatus',
     contextUsage: 'daemon/session/contextUsage',
     runtimeInfo: 'daemon/session/runtimeInfo',
+    readUnread: 'daemon/session/readUnread',
   },
   heavy: {
     start: 'daemon/heavy/start',
