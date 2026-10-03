@@ -863,4 +863,45 @@ describe('LocalModelGateway outcome classification (proposal §2.3/§2.4)', () =
       await harness.cleanup()
     }
   })
+
+  it('22. 非流式 JSON + gzip：字节逐一透传，JSON 模式观测正确', async () => {
+    const json = JSON.stringify({
+      id: 'resp_1',
+      object: 'response',
+      status: 'completed',
+      model: 'gpt-5.6-terra',
+      output: [],
+      usage: { input_tokens: 7, output_tokens: 3, total_tokens: 10 },
+    })
+    const compressed = gzipSync(Buffer.from(json))
+    const harness = await setup({
+      modelApi: 'openai.responses',
+      path: '/responses',
+      upstreamFetch: () =>
+        new Response(compressed, {
+          status: 200,
+          headers: {
+            'content-type': 'application/json',
+            'content-encoding': 'gzip',
+            'content-length': String(compressed.length),
+          },
+        }),
+    })
+    try {
+      const raw = await readRaw(harness.url, 'gzip')
+      expect(raw.contentEncoding).toBe('gzip')
+      expect(raw.contentLength).toBe(String(compressed.length))
+      expect(Buffer.compare(raw.bytes, compressed)).toBe(0)
+      const record = await harness.read()
+      expect(record.outcome).toBe('completed')
+      expect(record.responseModel).toBe('gpt-5.6-terra')
+      expect(record.inputTokens).toBe(7)
+      expect(record.outputTokens).toBe(3)
+      expect(record.isStream).toBeNull()
+      expect(record.responseCompression).toBe('gzip')
+      expect(harness.observeFailures.count()).toBe(0)
+    } finally {
+      await harness.cleanup()
+    }
+  })
 })
