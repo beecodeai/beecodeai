@@ -129,6 +129,9 @@ describe('comment create CLI output', () => {
 
       expect(result.exitCode).toBe(0)
       expect(result.stdout).toContain('你的评论未发布')
+      expect(result.stdout).toContain('有 1 条你还没读的更新（最新 #12），正文见下。')
+      expect(result.stdout).not.toContain('已在你当前上下文')
+      expect(result.stdout).toContain('请先读完，再判断这条评论是否仍然成立')
       expect(result.stdout).toContain(text)
       expect(result.stdout).toContain('held-reply-1019.md')
       expect(readFileSync(join(cwd, 'tmp', 'held-reply-1019.md'), 'utf8')).toBe('我的回复')
@@ -153,7 +156,13 @@ describe('comment create CLI output', () => {
 
       expect(result.exitCode).toBe(0)
       const parsed = JSON.parse(result.stdout)
-      expect(parsed).toMatchObject({ status: 'held', count: 2, throughEventId: 14, text: '' })
+      expect(parsed).toMatchObject({
+        status: 'held',
+        count: 2,
+        injectedCount: 1,
+        throughEventId: 14,
+        text: '',
+      })
       expect(parsed.draftPath).toContain('held-reply-1019.md')
     } finally {
       rmSync(cwd, { recursive: true, force: true })

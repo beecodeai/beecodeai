@@ -271,9 +271,9 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
               writeFileSync(draftPath, content, 'utf8')
               const detail =
                 text.length > 0
-                  ? `你的评论未发布：有 ${count} 条你还没读的更新（${injectedCount} 条已在你当前上下文，其余正文见下，最新 #${throughEventId}）。`
+                  ? `你的评论未发布：有 ${count} 条你还没读的更新（最新 #${throughEventId}），正文见下。`
                   : `你的评论未发布：有 ${count} 条更新已投递到你的会话（最新 #${throughEventId}），请先读后再决定是否还要发。`
-              const instruction = `内容已存为草稿 ${draftPath}；读完后再决定用 --content-file 原样发、先编辑再发、或删掉。`
+              const instruction = `内容已存为草稿 ${draftPath}；请先读完，再判断这条评论是否仍然成立——仍然成立再用 --content-file 发送，不成立则改完再发或删掉。`
               if (services.runtime.json) {
                 write(
                   JSON.stringify(

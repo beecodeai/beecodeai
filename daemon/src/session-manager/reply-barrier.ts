@@ -110,7 +110,7 @@ export function classifyReplyBarrier(input: {
   for (const event of selection.visible) {
     if (event.id > throughEventId) throughEventId = event.id
   }
-  const injectedCount = selection.gating.filter(
+  const injectedCount = selection.visible.filter(
     (event) => event.id <= durableConsumedEventId,
   ).length
   if (runtimeSupportsSteer) return { held: true, throughEventId, pending: [], injectedCount }
