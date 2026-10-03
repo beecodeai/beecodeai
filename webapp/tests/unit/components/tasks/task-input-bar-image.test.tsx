@@ -313,6 +313,44 @@ describe('TaskInputBar — 粘贴/拖拽上传', () => {
     })
   })
 
+  it('sends pasted temporary credential text as utf8 with fixed name and preserves raw content', async () => {
+    const onSend = vi.fn().mockResolvedValue(true)
+    mockCreateTemporary.mockResolvedValue({
+      credentialId: 43,
+      name: 'Credential.txt',
+      sizeBytes: 10,
+      createdAt: 1,
+    })
+    act(() => {
+      useTaskDraftStore.getState().setDraft(1, '请使用', [
+        {
+          id: 'pasted-credential',
+          name: 'Credential.txt',
+          previewData: '',
+          type: 'file',
+          size: 10,
+          status: 'staged-temporary-credential',
+          text: '  ghp_xxx\n',
+        },
+      ])
+    })
+    render(<TaskInputBar {...PROPS} onSend={onSend} />)
+
+    fireEvent.click(screen.getByRole('button', { name: '发送（Ctrl/⌘Enter）' }))
+
+    await waitFor(() =>
+      expect(mockCreateTemporary).toHaveBeenCalledWith({
+        taskId: 1,
+        name: 'Credential.txt',
+        content: '  ghp_xxx\n',
+        contentEncoding: 'utf8',
+      }),
+    )
+    await waitFor(() =>
+      expect(onSend).toHaveBeenCalledWith('请使用\n\n[🎫 Credential.txt](mention://credential/43)'),
+    )
+  })
+
   // ═══ 粘贴 ═══
 
   it('粘贴图片 → upload 并更新草稿', async () => {
@@ -1037,9 +1075,9 @@ describe('TaskInputBar — 临时凭证关闭态', () => {
     expect(mockCredentialDelete).not.toHaveBeenCalled()
   })
 
-  it('任务关闭时不提供 🎫 上传临时凭证入口', () => {
+  it('任务关闭时不提供 🎫 添加临时凭证入口', () => {
     render(<TaskInputBar {...PROPS} isClosed task={TASK} />)
     fireEvent.click(screen.getByTitle('引用凭证'))
-    expect(screen.queryByRole('button', { name: '🎫 上传临时凭证' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '🎫 添加临时凭证' })).not.toBeInTheDocument()
   })
 })
