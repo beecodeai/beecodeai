@@ -13,6 +13,7 @@ describe('performance format', () => {
     expect(formatTokens(1_850_000)).toBe('1.85M')
     expect(formatTokens(null)).toBe('—')
     expect(formatBytes(2.3 * 1024 * 1024 * 1024)).toBe('2.3 GB')
+    expect(formatBytes(300)).toBe('300 B')
     expect(formatBytes(null)).toBe('—')
   })
 

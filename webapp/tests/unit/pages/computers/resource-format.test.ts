@@ -548,6 +548,7 @@ describe('formatters', () => {
     expect(formatBytes(1024 * 1024 * 1024 * 2)).toBe('2.0 GB')
     expect(formatBytes(1024 * 1024 * 5)).toBe('5 MB')
     expect(formatBytes(1024 * 3)).toBe('3 KB')
+    expect(formatBytes(300)).toBe('300 B')
   })
 
   it('formatCores', () => {

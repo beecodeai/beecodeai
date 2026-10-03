@@ -19,7 +19,6 @@ import {
   formatSpeed,
   formatTokens,
   OUTCOME_LABELS,
-  PROXY_LABELS,
 } from './format'
 import { RequestDetailDrawer } from './request-detail'
 
@@ -203,23 +202,6 @@ export const PerformanceModelDetail: FC = () => {
                       <BreakdownRow
                         key={group.key}
                         label={group.runtimeType ?? group.key}
-                        value={`${formatMs(group.firstModelEvent.p95)} · ${group.requests} 次`}
-                      />
-                    ))
-                  )}
-                </div>
-              </section>
-
-              <section>
-                <SectionLabel title="按代理" subtitle="按系统 HTTP 代理设置" />
-                <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
-                  {summary.byProxy.length === 0 ? (
-                    <p className="px-4 py-6 text-center text-sm text-muted-foreground">没有数据</p>
-                  ) : (
-                    summary.byProxy.map((group) => (
-                      <BreakdownRow
-                        key={group.key}
-                        label={group.proxyMode ? PROXY_LABELS[group.proxyMode] : '—'}
                         value={`${formatMs(group.firstModelEvent.p95)} · ${group.requests} 次`}
                       />
                     ))
