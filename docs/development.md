@@ -58,6 +58,7 @@
   - 反例（REVEAL-01）：v3.1 §7 定稿 `--env-text ''` 忽略并提示用 `--clear-env`，送审版把空串映射成清空，被 reviewer `request-changes`。
 - **用户可见改动的真实 E2E 送审前逐条跑完**：改动含用户可见效果时，逐条跑与本改动相关的真实 E2E（webapp `npm run test:e2e`、`npm run acceptance:webapp-e2e`，用法见「测试 / webapp」），并在送审评论贴出逐条结果；确实跑不了的，必须在送审评论显式列出「未跑项 + 原因」交 Boss 接受为缺口，不得默认不计。
   - 反例（REVEAL-01）：只跑 `02-credential-crud`，`03-provider-crud` 未跑且未在评论列缺口，被 reviewer `request-changes`。
+- **用户可见交互改动要真机实测**：涉及 WebView 上的滚动 / 输入 / 弹层 / 选择器 / 日期选择时，`request-review` 前在真机上走一遍，并附 adb 截图或录屏（见 `webapp/README.md`「真机调试」）；桌面 Chromium / WebView e2e 与静态截图不能单独作数；真机跑不了的，在送审评论列明。e2e 只有绕过真实交互路径（元素在可访问性树里点不到）才能通过时，先查为什么点不到，不继续适配测试。
 
 ## 提交
 
