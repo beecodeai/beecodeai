@@ -13,9 +13,9 @@
  *      没发 accept-encoding 时仍压缩，codex 会拿到自己没要求的编码而失败，脚本直接失败，不掩盖。
  * 密钥只在环境变量，不落盘、不进日志；缺凭据则 SKIP。
  *
- * 注意：codex 0.154 会发送内置 web_search 工具；若上游 Responses 网关不支持该工具，
- * 上游会返回 400（errorClass=unsupported_feature），本脚本会如实失败——这是上游能力问题，
- * 与网关二进制透传无关，需换支持 codex 工具的 provider 再跑。
+ * 说明：脚本会在临时 config.toml 关闭 codex 0.154 内置的 web_search 工具
+ * （顶层 web_search="disabled"；tools.web_search / --disable 均无效），否则不支持该工具的
+ * Responses 上游会返回 400。若仍因其它上游能力返回 4xx，脚本如实失败，与网关透传无关。
  */
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
@@ -59,7 +59,8 @@ try {
     proxy: captureProxySnapshot(process.env),
   })
   if (!registered) throw new Error('gateway registration failed')
-  console.log(`codex gateway verify: model=${model} gatewayBase=${registered.rewrittenBaseUrl}`)
+  // 不打印模型等 credential 派生值，只打印本地回环网关地址。
+  console.log(`codex gateway verify: gatewayBase=${registered.rewrittenBaseUrl}`)
 
   writeFileSync(
     join(codexHome, 'config.toml'),
@@ -111,7 +112,7 @@ env_key = "ACCEPTANCE_OPENAI_RESPONSE_API_KEY"
   if (record) {
     console.log(
       `record: http=${record.httpStatus} outcome=${record.outcome} errorClass=${record.errorClass ?? ''} ` +
-        `responseModel=${record.responseModel ?? ''} firstEventMs=${record.firstModelEventMs ?? ''} ` +
+        `responseModelSet=${record.responseModel !== null} firstEventMs=${record.firstModelEventMs ?? ''} ` +
         `outputTokens=${record.outputTokens ?? ''} responseCompression=${record.responseCompression} ` +
         `observeFailures=${observeFailures.count()}`,
     )
