@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { TaskEvent } from '../../src/schemas/task-events'
 import {
   classifyReplyBarrier,
+  collectReplyBarrierSelection,
   formatHeldReply,
   selectReplyBarrierEvents,
 } from '../../src/session-manager/reply-barrier'
@@ -168,5 +169,55 @@ describe('formatHeldReply', () => {
 
     expect(order).toEqual(['context', 'attachments'])
     expect(text).toContain('<credential id="14" />')
+  })
+})
+
+describe('collectReplyBarrierSelection', () => {
+  it('首页 100 条非 gating、次页才有 comment 时仍能选出 gating（不漏拦）', async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) => reaction(index + 2))
+    const calls: number[] = []
+    let page = 0
+    const collection = await collectReplyBarrierSelection({
+      afterEventId: 1,
+      agentId: SELF,
+      fetchPage: async (afterEventId) => {
+        calls.push(afterEventId)
+        page += 1
+        if (page === 1) return { items: firstPage, agentIds: [SELF, PEER] }
+        if (page === 2) return { items: [comment(102)], agentIds: [SELF, PEER] }
+        return { items: [], agentIds: [SELF, PEER] }
+      },
+    })
+
+    expect(calls).toEqual([1, 101, 102])
+    expect(collection.gating.map((event) => event.id)).toEqual([102])
+    expect(collection.visible.map((event) => event.id)).toEqual([
+      ...firstPage.map((event) => event.id),
+      102,
+    ])
+    // 复现 reviewer 的漏拦场景：修复后必须 held=true（单页实现会得到 held=false）
+    const classification = classifyReplyBarrier({
+      selection: collection,
+      afterEventId: 1,
+      durableConsumedEventId: 1,
+      runtimeSupportsSteer: true,
+    })
+    expect(classification.held).toBe(true)
+    expect(classification.throughEventId).toBe(102)
+  })
+
+  it('超过分页上限时显式报错，不按部分页静默判定', async () => {
+    let id = 0
+    await expect(
+      collectReplyBarrierSelection({
+        afterEventId: 0,
+        agentId: SELF,
+        maxPages: 2,
+        fetchPage: async () => {
+          id += 1
+          return { items: [reaction(id)], agentIds: [SELF, PEER] }
+        },
+      }),
+    ).rejects.toThrow(/exceed/)
   })
 })

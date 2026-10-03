@@ -33,6 +33,51 @@ export function selectReplyBarrierEvents(
   return { visible, gating }
 }
 
+export interface ReplyBarrierPage {
+  items: TaskEvent[]
+  agentIds: number[]
+}
+
+export interface ReplyBarrierCollection {
+  visible: TaskEvent[]
+  gating: TaskEvent[]
+  agentIds: number[]
+}
+
+/**
+ * 分页收集屏障候选事件。
+ *
+ * 与正常投递的 catch-up lane 一致：一直翻页到没有数据为止（不按单页结束），否则
+ * 「前 N 条全是非 gating、gating 在下一页」时会误判 count=0 而漏拦。超过 maxPages
+ * 仍未取完则显式报错，不静默按部分页判定。
+ */
+export async function collectReplyBarrierSelection(options: {
+  afterEventId: number
+  agentId: number
+  fetchPage(afterEventId: number): Promise<ReplyBarrierPage>
+  maxPages?: number
+}): Promise<ReplyBarrierCollection> {
+  const maxPages = options.maxPages ?? 100
+  const visible: TaskEvent[] = []
+  const gating: TaskEvent[] = []
+  let agentIds: number[] = []
+  let cursor = options.afterEventId
+  for (let page = 0; page < maxPages; page++) {
+    const fetched = await options.fetchPage(cursor)
+    agentIds = fetched.agentIds
+    const items = fetched.items.filter((event) => event.id > cursor)
+    const selection = selectReplyBarrierEvents(items, options.agentId)
+    visible.push(...selection.visible)
+    gating.push(...selection.gating)
+    const lastId = items.at(-1)?.id ?? cursor
+    if (items.length === 0 || lastId <= cursor) return { visible, gating, agentIds }
+    cursor = lastId
+  }
+  throw new Error(
+    `Unread events after #${options.afterEventId} exceed ${maxPages} pages; refusing to decide the reply barrier on a partial page`,
+  )
+}
+
 export interface ReplyBarrierClassification {
   /** 有他人 gating 事件 → 拦截，不发布。 */
   held: boolean

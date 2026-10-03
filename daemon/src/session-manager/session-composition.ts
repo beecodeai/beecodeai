@@ -37,7 +37,11 @@ import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils
 import { SessionAttachmentMaterializer } from './attachment-materializer'
 import { EventAdmissionCoordinator } from './event-admission-coordinator'
 import { openManagedRuntime } from './managed-runtime-adapter'
-import { classifyReplyBarrier, formatHeldReply, selectReplyBarrierEvents } from './reply-barrier'
+import {
+  classifyReplyBarrier,
+  collectReplyBarrierSelection,
+  formatHeldReply,
+} from './reply-barrier'
 import {
   classifyServerResourceError,
   materializeResource,
@@ -437,15 +441,15 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     // 只看 durable 会漏拦；baseline 之前的已在本轮上文里，baseline 之后的才需要拦。
     const baseline = options.registry.turnBaseline(sessionId)
     const afterEventId = baseline ?? checkpoint.lastConsumedEventId
-    const page = await configuredClient(options).catchUpTaskEvents(sessionId, afterEventId, 100)
-    const selection = selectReplyBarrierEvents(
-      page.items.filter((event) => event.id > afterEventId),
+    const collection = await collectReplyBarrierSelection({
+      afterEventId,
       agentId,
-    )
+      fetchPage: (cursor) => configuredClient(options).catchUpTaskEvents(sessionId, cursor, 100),
+    })
     const runtimeSupportsSteer =
       checkpoint.runtimeType !== null && runtimeSupportsMidTurnInput(checkpoint.runtimeType)
     const classification = classifyReplyBarrier({
-      selection,
+      selection: collection,
       afterEventId,
       durableConsumedEventId: checkpoint.lastConsumedEventId,
       runtimeSupportsSteer,
@@ -459,7 +463,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       text = await formatHeldReply({
         pending: classification.pending,
         agentId,
-        isSoleAgent: page.agentIds.length === 1,
+        isSoleAgent: collection.agentIds.length === 1,
         context: active.context,
         request: active.request,
         signal: active.signal,
@@ -478,7 +482,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     options.registry.recordTurnBaseline(sessionId, classification.throughEventId)
     return {
       text,
-      count: selection.gating.length,
+      count: collection.gating.length,
       injectedCount: classification.injectedCount,
       throughEventId: classification.throughEventId,
     }
