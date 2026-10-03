@@ -231,6 +231,18 @@ describe('PerformanceStore', () => {
     store.close()
   })
 
+  it('buckets the trend by local day instead of by milliseconds', () => {
+    const store = new PerformanceStore({ dbPath: join(dir, 'trend.db'), now: () => 2_000 })
+    const base = 1_700_000_000_000
+    store.enqueue(record({ startedAt: base }))
+    store.enqueue(record({ startedAt: base + 135 }))
+    store.enqueue(record({ startedAt: base + 900 }))
+    const summary = store.summary({ since: 0, until: 9_999_999_999_999, bucket: 'day' }, 0, 0)
+    expect(summary.trend).toHaveLength(1)
+    expect(summary.trend[0].requests).toBe(3)
+    store.close()
+  })
+
   it('aggregates input tokens and problem breakdown including cancelled', () => {
     const store = new PerformanceStore({ dbPath: join(dir, 'breakdown.db'), now: () => 2_000 })
     store.enqueue(record({ inputTokens: 100, outputTokens: 10, outcome: 'completed' }))

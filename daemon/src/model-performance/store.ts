@@ -196,7 +196,9 @@ function tzOffsetMs(timeZone: string, epochMs: number): number {
     get('minute'),
     get('second'),
   )
-  return asUtc - epochMs
+  // asUtc 是「当地墙上时间当作 UTC」，与真实时刻（截到秒）之差即东区偏移。
+  // 必须截到秒再相减，否则偏移会带上这一行的毫秒，导致同一时刻的每条记录都落进不同桶。
+  return asUtc - Math.floor(epochMs / 1000) * 1000
 }
 
 /** 观测库完整性检查失败；归入 SQLITE_CORRUPT 分类，便于统一隔离重建。 */
@@ -528,7 +530,8 @@ export class PerformanceStore {
     const trendMap = new Map<number, { requests: number; failures: number; values: number[] }>()
     for (const row of rows) {
       const offset = tzOffsetMs(tz, row.startedAt)
-      const bucketStart = Math.floor((row.startedAt - offset) / bucketMs) * bucketMs + offset
+      // 先换算到当地时刻取整，再换回 UTC：边界落在当地 00:00。
+      const bucketStart = Math.floor((row.startedAt + offset) / bucketMs) * bucketMs - offset
       let bucket = trendMap.get(bucketStart)
       if (!bucket) {
         bucket = { requests: 0, failures: 0, values: [] }
