@@ -32,7 +32,7 @@ const ModelCard: FC<{ group: PerformanceGroup; providerName: string; onOpen: () 
         <span className="min-w-0 truncate text-[15px] font-semibold text-foreground">
           {group.requestedModel ?? '未知模型'}
         </span>
-        <span className="max-w-[45%] shrink-0 truncate rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+        <span className="min-w-0 max-w-[60%] truncate rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
           {providerName}
         </span>
       </div>
