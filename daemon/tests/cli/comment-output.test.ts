@@ -224,4 +224,69 @@ describe('comment create CLI output', () => {
       rmSync(cwd, { recursive: true, force: true })
     }
   })
+
+  it('带 workflow action 的评论不进屏障，照常发布并保留阶段推进', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'comment-barrier-'))
+    try {
+      const { result, requests } = await runWithRoutedResponses(
+        [
+          'comment',
+          'create',
+          '--task-id',
+          '1019',
+          '--content',
+          '阶段总结',
+          '--workflow-action',
+          'request-review',
+        ],
+        (request) => {
+          if (request.url.includes('/api/daemon/session/readUnread'))
+            return { text: '', count: 1, injectedCount: 0, throughEventId: 12 }
+          return {
+            id: 99,
+            taskId: 1019,
+            workflowAction: 'request-review',
+            oldStage: 'developing',
+            newStage: 'reviewing',
+          }
+        },
+        { cwd },
+      )
+
+      expect(result.exitCode).toBe(0)
+      expect(requests).toHaveLength(1)
+      expect(requests[0]?.request.url).toContain('/api/comment/create')
+      expect(requests[0]?.body).toMatchObject({ workflowAction: 'request-review' })
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('带成员变更的评论不进屏障，照常发布并保留成员指令', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'comment-barrier-'))
+    try {
+      const { result, requests } = await runWithRoutedResponses(
+        ['comment', 'create', '--task-id', '1019', '--content', '调整成员', '--executor', '5'],
+        (request) => {
+          if (request.url.includes('/api/daemon/session/readUnread'))
+            return { text: '', count: 1, injectedCount: 0, throughEventId: 12 }
+          return {
+            id: 99,
+            taskId: 1019,
+            agentChanges: [{ action: 'assign_role', role: 'executor', toAgentId: 5 }],
+          }
+        },
+        { cwd },
+      )
+
+      expect(result.exitCode).toBe(0)
+      expect(requests).toHaveLength(1)
+      expect(requests[0]?.request.url).toContain('/api/comment/create')
+      expect(requests[0]?.body).toMatchObject({
+        agentChanges: [{ action: 'assign_role', role: 'executor', toAgentId: 5 }],
+      })
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
 })

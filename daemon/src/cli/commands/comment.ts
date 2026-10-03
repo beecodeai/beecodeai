@@ -237,10 +237,18 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
             params.reactionToEventId = reactionToEventId
           }
 
-          // 回复读取屏障：只拦「对本任务、非 reaction、有正文」的发布。命中时 daemon 已把
-          // 他人未读事件投递给本次 CLI 结果（steer 只提示、queue 带正文），CLI 落草稿不发布。
+          // 回复读取屏障：只拦「纯评论回复」——非 reaction、无 workflow action / 成员变更副作用、
+          // 有正文、目标为本任务。带副作用的发布不是「重复回复」，若被草稿机制拦下会静默丢掉阶段
+          // 推进/成员变更，因此照常发布。命中时 daemon 已把他人未读事件投递给本次 CLI 结果
+          //（steer 只提示、queue 带正文），CLI 落草稿不发布。
           const isReaction = opts.reactionTo !== undefined
-          if (!isReaction && content.trim().length > 0 && opts.taskId === requireTaskId()) {
+          const hasPublishSideEffect = opts.workflowAction !== undefined || agentChanges.length > 0
+          if (
+            !isReaction &&
+            !hasPublishSideEffect &&
+            content.trim().length > 0 &&
+            opts.taskId === requireTaskId()
+          ) {
             const sessionId = requireSessionId()
             const unread = (await daemonApiCall('daemon/session/readUnread', { sessionId })) as {
               text?: unknown
