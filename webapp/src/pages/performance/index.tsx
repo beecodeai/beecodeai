@@ -11,7 +11,6 @@ import { useMyComputers } from '@/hooks/use-my-computers'
 import { useComputerStore } from '@/services/computer-store'
 import { useModelPerformanceStore } from '@/services/model-performance-store'
 import { useProviderStore } from '@/services/provider-store'
-import { RequestDetailDrawer } from './request-detail'
 import { SpeedView } from './speed-view'
 
 const DAY_OPTIONS: ReadonlyArray<{ value: 1 | 7 | 30; label: string }> = [
@@ -58,8 +57,6 @@ export const PerformancePage: FC = () => {
   const loading = useModelPerformanceStore((state) => state.loading)
   const error = useModelPerformanceStore((state) => state.error)
   const refresh = useModelPerformanceStore((state) => state.refresh)
-  const selected = useModelPerformanceStore((state) => state.selected)
-  const closeRecord = useModelPerformanceStore((state) => state.closeRecord)
   const providers = useProviderStore((state) => state.providers)
   const fetchProviders = useProviderStore((state) => state.fetchProviders)
   const hasEnabledGateway = providers.some((provider) => provider.localGatewayEnabled)
@@ -226,8 +223,6 @@ export const PerformancePage: FC = () => {
           )}
         </div>
       </div>
-
-      <RequestDetailDrawer record={selected} onClose={closeRecord} />
 
       <PickerModal
         visible={pickerOpen}

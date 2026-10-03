@@ -1,24 +1,16 @@
 import { create } from 'zustand'
 import { errorText } from '@/lib/sdk'
-import type {
-  PerformanceDays,
-  PerformanceRecord,
-  PerformanceSummary,
-} from '@/lib/sdk/modules/model-performance'
+import type { PerformanceDays, PerformanceSummary } from '@/lib/sdk/modules/model-performance'
 import { getClient } from '@/services/agent-client'
 
 interface ModelPerformanceState {
   computerId: number
   days: PerformanceDays
   summary: PerformanceSummary | null
-  /** 请求详情抽屉当前展示的样本（概览/详情共用）。 */
-  selected: PerformanceRecord | null
   loading: boolean
   error: string | null
   selectComputer: (computerId: number) => void
   setDays: (days: PerformanceDays) => void
-  openRecord: (record: PerformanceRecord) => void
-  closeRecord: () => void
   refresh: (days?: PerformanceDays) => Promise<void>
   reset: () => void
 }
@@ -27,7 +19,6 @@ const initialState = {
   computerId: 0,
   days: 1 as PerformanceDays,
   summary: null as PerformanceSummary | null,
-  selected: null as PerformanceRecord | null,
   loading: false,
   error: null as string | null,
 }
@@ -41,15 +32,13 @@ export const useModelPerformanceStore = create<ModelPerformanceState>()((set, ge
     selectComputer: (computerId) => {
       if (get().computerId === computerId) return
       generation += 1
-      set({ computerId, summary: null, selected: null, loading: false, error: null })
+      set({ computerId, summary: null, loading: false, error: null })
     },
     setDays: (days) => {
       if (get().days === days) return
       generation += 1
       set({ days, error: null })
     },
-    openRecord: (record) => set({ selected: record }),
-    closeRecord: () => set({ selected: null }),
     refresh: async (days) => {
       const requestId = ++latestRefreshId
       generation += 1

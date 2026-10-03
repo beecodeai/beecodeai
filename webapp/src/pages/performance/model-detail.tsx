@@ -2,6 +2,7 @@ import { type FC, useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
+import { getRuntimeLabel } from '@/lib/runtime-labels'
 import { errorText } from '@/lib/sdk'
 import type { PerformanceRecord, PerformanceSummary } from '@/lib/sdk/modules/model-performance'
 import { SectionLabel } from '@/pages/usage/components/SectionLabel'
@@ -201,7 +202,7 @@ export const PerformanceModelDetail: FC = () => {
                     summary.byRuntime.map((group) => (
                       <BreakdownRow
                         key={group.key}
-                        label={group.runtimeType ?? group.key}
+                        label={getRuntimeLabel(group.runtimeType ?? group.key)}
                         value={`${formatMs(group.firstModelEvent.p95)} · ${group.requests} 次`}
                       />
                     ))
