@@ -19,6 +19,10 @@ import { MentionEditor, type MentionEditorRef } from '@/components/mention-edito
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { RepoPickerSheet } from '@/components/repo-picker-sheet.js'
 import { getFileIcon, truncateName } from '@/components/tasks/attachment-utils.js'
+import {
+  PASTE_CREDENTIAL_NAME,
+  TemporaryCredentialSheet,
+} from '@/components/tasks/temporary-credential-sheet.js'
 import type { RepoListResponse } from '@/lib/schemas/repos-api.js'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from '@/lib/sdk/modules/attachment.js'
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
@@ -144,6 +148,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       onUploadingChange?.(uploading || (blockOnFailedUpload && failedUploads.length > 0))
     }, [blockOnFailedUpload, failedUploads.length, onUploadingChange, uploading])
     const [credentialPickerOpen, setCredentialPickerOpen] = useState(false)
+    const [temporaryCredentialSheetOpen, setTemporaryCredentialSheetOpen] = useState(false)
     const [credentials, setCredentials] = useState<CredentialSummary[]>([])
 
     // ── Drag state ──
@@ -371,6 +376,15 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       [onAttachmentsChange],
     )
 
+    const appendStaged = useCallback(
+      (staged: TaskDraftAttachment) => {
+        const nextAttachments = [...attachmentsRef.current, staged]
+        attachmentsRef.current = nextAttachments
+        onAttachmentsChange(nextAttachments)
+      },
+      [onAttachmentsChange],
+    )
+
     const handleTemporaryCredentialChange = useCallback(
       async (event: React.ChangeEvent<HTMLInputElement>) => {
         const file = event.target.files?.[0]
@@ -386,7 +400,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         }
         const isImage = file.type.startsWith('image/') && file.size <= MAX_IMAGE_PREVIEW_BYTES
         const previewData = isImage ? await readImagePreview(file) : ''
-        const staged: TaskDraftAttachment = {
+        appendStaged({
           id: `temporary-credential-${Date.now()}-${nextUploadIdRef.current++}`,
           name: file.name,
           previewData,
@@ -394,12 +408,29 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           size: file.size,
           status: 'staged-temporary-credential',
           file,
-        }
-        const nextAttachments = [...attachmentsRef.current, staged]
-        attachmentsRef.current = nextAttachments
-        onAttachmentsChange(nextAttachments)
+        })
       },
-      [disabled, onAttachmentsChange, taskId],
+      [appendStaged, disabled, taskId],
+    )
+
+    const handleTemporaryCredentialPaste = useCallback(
+      (content: string) => {
+        if (disabled) return
+        if (!taskId) {
+          toast.error('请先创建任务，再上传临时凭证')
+          return
+        }
+        appendStaged({
+          id: `temporary-credential-${Date.now()}-${nextUploadIdRef.current++}`,
+          name: PASTE_CREDENTIAL_NAME,
+          previewData: '',
+          type: 'file',
+          size: new TextEncoder().encode(content).length,
+          status: 'staged-temporary-credential',
+          text: content,
+        })
+      },
+      [appendStaged, disabled, taskId],
     )
 
     // ── Paste ──
@@ -754,11 +785,11 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           topAction={
             taskId && allowTemporaryCredentials
               ? {
-                  label: '🎫 上传临时凭证',
+                  label: '🎫 添加临时凭证',
                   description: '仅本任务可用，任务关闭后自动删除',
                   onClick: () => {
                     setCredentialPickerOpen(false)
-                    temporaryCredentialInputRef.current?.click()
+                    setTemporaryCredentialSheetOpen(true)
                   },
                 }
               : undefined
@@ -776,6 +807,17 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           subtitle="description"
           onSelect={handleRepoPick}
           onClose={() => setRepoPickerOpen(false)}
+        />
+
+        {/* Temporary credential sheet: choose file / paste text */}
+        <TemporaryCredentialSheet
+          visible={temporaryCredentialSheetOpen}
+          onPickFile={() => {
+            setTemporaryCredentialSheetOpen(false)
+            temporaryCredentialInputRef.current?.click()
+          }}
+          onPasteConfirm={handleTemporaryCredentialPaste}
+          onClose={() => setTemporaryCredentialSheetOpen(false)}
         />
       </div>
     )

@@ -4,7 +4,7 @@
  * 独立 Zustand store，支持多 Task 草稿。
  * 附件保存 Server canonical Attachment identity 与 contentRef；发送时不自造路径
  * - type: 'image' | 'file'，区分图片和普通文件
- * - status: 'ready' 是已上传附件；'staged-temporary-credential' 是待发送时创建的任务凭证本地文件
+ * - status: 'ready' 是已上传附件；'staged-temporary-credential' 是待发送时创建的任务凭证本地文件或粘贴文本
  * - previewData: 图片为 base64 data URL（用于预览恢复），文件为空字符串
  * agentChanges 保存「@智能体」面板暂存的待发送成员/职责指令，随下一次评论原子生效
  * task 级别粒度：每个 task 独立维护自己的草稿。
@@ -29,6 +29,11 @@ export type TaskDraftAttachment =
   | (TaskDraftAttachmentBase & {
       status: 'staged-temporary-credential'
       file: File
+    })
+  | (TaskDraftAttachmentBase & {
+      status: 'staged-temporary-credential'
+      /** 粘贴文本；发送时以 utf8 上送，内容原样保留不 trim */
+      text: string
     })
 
 export interface TaskDraftData {

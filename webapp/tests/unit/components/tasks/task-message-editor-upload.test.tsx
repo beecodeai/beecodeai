@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
 import type { Attachment } from '@/lib/sdk/modules/attachment.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
+import { MAX_CREDENTIAL_FILE_BYTES } from '@/utils/credential-files.js'
 
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }))
 vi.mock('@/components/mention-editor.js', () => ({
@@ -118,11 +119,11 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
   it('renders temporary credential upload as a separate action from credential rows', async () => {
     renderEditor('task-1', undefined, false, true)
     fireEvent.click(screen.getByTitle('引用凭证'))
-    const uploadAction = screen.getByRole('button', { name: '🎫 上传临时凭证' })
+    const uploadAction = screen.getByRole('button', { name: '🎫 添加临时凭证' })
     expect(uploadAction).toBeInTheDocument()
     expect(uploadAction.closest('button')).toBe(uploadAction)
     fireEvent.click(uploadAction)
-    expect(screen.queryByRole('button', { name: '🎫 上传临时凭证' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '🎫 添加临时凭证' })).not.toBeInTheDocument()
   })
 
   it('sends the real taskId and stores only the Server id/contentRef', async () => {
@@ -227,12 +228,13 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     reader.mockRestore()
   })
 
-  it('stages a temporary credential from the credential picker without uploading it', async () => {
+  it('stages a temporary credential file from the credential picker without uploading it', async () => {
     const file = new File(['secret'], 'account.env', { type: 'text/plain' })
     renderEditor('task-1', undefined, false, true)
 
     fireEvent.click(screen.getByTitle('引用凭证'))
-    fireEvent.click(screen.getByRole('button', { name: '🎫 上传临时凭证' }))
+    fireEvent.click(screen.getByRole('button', { name: '🎫 添加临时凭证' }))
+    fireEvent.click(screen.getByRole('button', { name: /选择文件/ }))
     const input = document.querySelector<HTMLInputElement>(
       'input[data-testid="temporary-credential-input"]',
     )!
@@ -255,12 +257,64 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     expect(screen.getByText('🎫')).toBeInTheDocument()
   })
 
+  it('stages a pasted temporary credential with fixed name and raw text', async () => {
+    renderEditor('task-1', undefined, false, true)
+
+    fireEvent.click(screen.getByTitle('引用凭证'))
+    fireEvent.click(screen.getByRole('button', { name: '🎫 添加临时凭证' }))
+    fireEvent.click(screen.getByRole('button', { name: /粘贴文本/ }))
+    fireEvent.change(screen.getByLabelText('粘贴内容'), {
+      target: { value: '  ghp_xxx\n' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '添加' }))
+
+    expect(upload).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(attachmentsChanged).toHaveBeenCalledWith([
+        expect.objectContaining({
+          name: 'Credential.txt',
+          status: 'staged-temporary-credential',
+          text: '  ghp_xxx\n',
+        }),
+      ]),
+    )
+  })
+
+  it('disables paste confirm when content is empty or whitespace', async () => {
+    renderEditor('task-1', undefined, false, true)
+
+    fireEvent.click(screen.getByTitle('引用凭证'))
+    fireEvent.click(screen.getByRole('button', { name: '🎫 添加临时凭证' }))
+    fireEvent.click(screen.getByRole('button', { name: /粘贴文本/ }))
+
+    expect(screen.getByRole('button', { name: '添加' })).toBeDisabled()
+    fireEvent.change(screen.getByLabelText('粘贴内容'), { target: { value: '   \n' } })
+    expect(screen.getByRole('button', { name: '添加' })).toBeDisabled()
+    expect(attachmentsChanged).not.toHaveBeenCalled()
+  })
+
+  it('blocks oversized paste with inline alert and keeps it unstaged', async () => {
+    renderEditor('task-1', undefined, false, true)
+
+    fireEvent.click(screen.getByTitle('引用凭证'))
+    fireEvent.click(screen.getByRole('button', { name: '🎫 添加临时凭证' }))
+    fireEvent.click(screen.getByRole('button', { name: /粘贴文本/ }))
+
+    const oversized = 'x'.repeat(MAX_CREDENTIAL_FILE_BYTES + 1)
+    fireEvent.change(screen.getByLabelText('粘贴内容'), { target: { value: oversized } })
+
+    expect(screen.getByRole('alert')).toHaveTextContent('内容超过 100 KiB 上限')
+    expect(screen.getByRole('button', { name: '添加' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '添加' }))
+    expect(attachmentsChanged).not.toHaveBeenCalled()
+  })
+
   it('does not offer temporary credentials before the Task exists', () => {
     renderEditor(undefined, undefined, false, true)
 
     fireEvent.click(screen.getByTitle('引用凭证'))
 
-    expect(screen.queryByRole('button', { name: '🎫 上传临时凭证' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '🎫 添加临时凭证' })).not.toBeInTheDocument()
   })
 
   it('does not offer temporary credentials outside the Task detail composer', () => {
@@ -268,6 +322,6 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
 
     fireEvent.click(screen.getByTitle('引用凭证'))
 
-    expect(screen.queryByRole('button', { name: '🎫 上传临时凭证' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '🎫 添加临时凭证' })).not.toBeInTheDocument()
   })
 })

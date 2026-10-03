@@ -268,13 +268,23 @@ export function TaskInputBar({
       setIsSendingTemporaryCredentials(true)
       try {
         for (const attachment of staged) {
-          const bytes = new Uint8Array(await attachment.file.arrayBuffer())
-          const result = await client.credential.createTemporary({
-            taskId,
-            name: attachment.name,
-            content: bytesToBase64(bytes),
-            contentEncoding: 'base64',
-          })
+          const result =
+            'text' in attachment
+              ? await client.credential.createTemporary({
+                  taskId,
+                  name: 'Credential.txt',
+                  content: attachment.text,
+                  contentEncoding: 'utf8',
+                })
+              : await (async () => {
+                  const bytes = new Uint8Array(await attachment.file.arrayBuffer())
+                  return client.credential.createTemporary({
+                    taskId,
+                    name: attachment.name,
+                    content: bytesToBase64(bytes),
+                    contentEncoding: 'base64',
+                  })
+                })()
           createdCredentials.push({ credentialId: result.credentialId, name: result.name })
         }
       } catch (error) {
