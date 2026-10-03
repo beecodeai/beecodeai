@@ -68,11 +68,11 @@ export function TemporaryCredentialSheet({
       role="dialog"
       aria-modal="true"
       aria-label="添加临时凭证"
-      className="pointer-events-auto fixed inset-0 z-[60] bg-black/40"
+      className="pointer-events-auto fixed left-0 right-0 top-0 z-[60] bg-black/40 h-[var(--app-height,100%)]"
       onClick={onClose}
     >
       <div
-        className="absolute bottom-0 left-0 right-0 bg-background rounded-t-2xl min-h-[40vh] max-h-[70vh] flex flex-col"
+        className="absolute bottom-0 left-0 right-0 bg-background rounded-t-2xl min-h-[40%] max-h-[70%] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex justify-center pt-2 pb-1 shrink-0">
