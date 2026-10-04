@@ -547,3 +547,39 @@ describe('MimoRuntimeSession - persistent V1 subscription', () => {
     await session.close()
   })
 })
+
+describe('MimoRuntimeSession - interrupt keeps the persistent subscription', () => {
+  it('does not tear down the persistent V1 subscription on interrupt and emits a single interrupted terminal', async () => {
+    const { abort, session, stream, subscribe } = createFixture()
+    const returnSpy = vi.spyOn(stream, 'return')
+    await session.ready()
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'long run' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+
+    await session.interrupt()
+    expect(abort).toHaveBeenCalledTimes(1)
+    expect(subscribe).toHaveBeenCalledOnce()
+    expect(returnSpy).not.toHaveBeenCalled()
+
+    stream.push({
+      type: 'session.error',
+      properties: { sessionID: 'ses-current', error: { message: 'Request aborted' } },
+    })
+    const interrupted = await nextBusinessOutput(iterator)
+    expect(interrupted.value.normalized).toEqual([
+      expect.objectContaining({ terminal_reason: 'aborted_streaming' }),
+    ])
+
+    // abort 终态之后再来的 idle 只能作为 raw，不能再产第二个 interrupted
+    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
+    const afterIdle = await nextBusinessOutput(iterator)
+    expect(afterIdle.value.normalized).toEqual([])
+    expect(subscribe).toHaveBeenCalledOnce()
+    expect(returnSpy).not.toHaveBeenCalled()
+
+    await expect(
+      session.prompt({ inputId: crypto.randomUUID(), text: 'next turn' }),
+    ).resolves.toEqual({ disposition: 'accepted' })
+    await session.close()
+  })
+})
