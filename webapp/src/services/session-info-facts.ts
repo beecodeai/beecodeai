@@ -17,7 +17,7 @@ function failureFact(
 export function deriveWorkdirFact(entry: SessionStatusEntry | undefined): WorkdirFact {
   if (!entry || entry.loading) return { status: 'loading' }
   if (entry.error) return failureFact(entry.errorCode, entry.error)
-  if (!entry.value) return { status: 'error', message: 'Session 状态不可用' }
+  if (!entry.value) return { status: 'error', message: '对话状态不可用' }
   if (entry.value.runtimePresent) return { status: 'available', value: entry.value.workdir }
   return { status: 'unavailable', reason: entry.value.lastStatus }
 }

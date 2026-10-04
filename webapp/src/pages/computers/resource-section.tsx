@@ -33,20 +33,33 @@ export function ResourceSection({
   const repos = useRepoStore((state) => state.repos)
   return (
     <div>
-      <p className="sr-only">活跃会话 {resource.activeSessionCount}</p>
+      <p className="sr-only">进行中对话 {resource.activeSessionCount}</p>
       <div className="divide-y divide-border">
         <div className="flex items-center gap-3 px-4 py-3">
           <Gauge size={18} className="text-muted-foreground" />
           <span className="text-[15px] text-foreground/70">系统压力</span>
-          <div className="ml-auto flex gap-3">
-            <PsiPill label="内存" level={resource.guard.psi.memory} />
-            <PsiPill label="IO" level={resource.guard.psi.io} />
-          </div>
+          {resource.isolation === 'cgroup' ? (
+            <div className="ml-auto flex gap-3">
+              <PsiPill label="内存" level={resource.guard.psi.memory} />
+              <PsiPill label="IO" level={resource.guard.psi.io} />
+            </div>
+          ) : (
+            <span className="ml-auto text-sm text-muted-foreground">
+              未启用资源隔离，无法统计会话资源压力
+            </span>
+          )}
         </div>
         <InfoRow
           icon={Cpu}
           label="限额"
-          value={`CPU ${formatCores(resource.guard.limits.cpuCores)} 核 · 内存上限 ${formatBytes(resource.guard.limits.memoryHighBytes)}`}
+          value={
+            resource.isolation === 'cgroup'
+              ? 'CPU ' +
+                formatCores(resource.guard.limits.cpuCores) +
+                ' 核 · 内存上限 ' +
+                formatBytes(resource.guard.limits.memoryHighBytes)
+              : '未启用资源隔离，无强制限额'
+          }
         />
         <InfoRow
           icon={Server}
@@ -58,14 +71,14 @@ export function ResourceSection({
           }
         />
         <InfoRow icon={Layers} label="文件系统" value={btrfsHealthSummary(resource.btrfs.health)} />
-        <InfoRow icon={Layers} label="活跃会话" value={String(resource.activeSessionCount)} />
+        <InfoRow icon={Layers} label="进行中对话" value={String(resource.activeSessionCount)} />
       </div>
 
       <h2 className="px-4 pt-5 pb-1 text-sm font-medium text-muted-foreground">
-        会话 · {sessions.length} 个
+        对话 · {sessions.length} 个
       </h2>
       {sessions.length === 0 ? (
-        <p className="px-4 pb-4 text-sm text-muted-foreground">当前没有活跃会话</p>
+        <p className="px-4 pb-4 text-sm text-muted-foreground">当前没有进行中的对话</p>
       ) : (
         <div className="divide-y divide-border">
           {sessions.map((session) => {

@@ -6,14 +6,25 @@ const author = { authorId: 529838, authorType: 'agent', authorTaskId: 1019 }
 describe('task and comment author injection', () => {
   it.each([
     [
-      ['task', 'create', '--repo-id', '7', '--title', 'title'],
+      ['task', 'create', '--repo-id', '7', '--title', 'title', '--source-event', '42'],
       'task/create',
-      { repoId: 7, title: 'title', ...author },
+      { repoId: 7, title: 'title', sourceEventId: 42, ...author },
     ],
     [
-      ['task', 'create', '--repo-id', '7', '--title', 'title', '--parent-task-id', '5'],
+      [
+        'task',
+        'create',
+        '--repo-id',
+        '7',
+        '--title',
+        'title',
+        '--parent-task-id',
+        '5',
+        '--source-event',
+        '42',
+      ],
       'task/create',
-      { repoId: 7, title: 'title', parentTaskId: 5, ...author },
+      { repoId: 7, title: 'title', parentTaskId: 5, sourceEventId: 42, ...author },
     ],
     [
       ['task', 'update', '--id', '9', '--title', 'next'],

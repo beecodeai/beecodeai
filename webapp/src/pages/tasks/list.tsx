@@ -17,6 +17,7 @@ import {
   Clipboard,
   FolderOpen,
   ListTodo,
+  Monitor,
   Plus,
   RefreshCw,
   Search,
@@ -56,11 +57,11 @@ import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
 import { aggregateComputerHealth } from './system-health'
 
 // ---------------------------------------------------------------------------
-// SetupGuide — 新用户引导（个人没有代码库或智能体时显示）
+// SetupGuide — 新用户引导（没有可用代码库或可用智能体时显示）
 // ---------------------------------------------------------------------------
 
 interface SetupGuideProps {
-  /** 当前用户名下、未软删的电脑。引导只看个人资源，不看全局计数。 */
+  /** 当前用户名下、未软删的电脑；仅用于判断没有自己电脑时改为引导添加电脑。 */
   myComputers: Computer[]
   /** 电脑与 Agent 列表是否都已加载完成；未完成不判定，避免引导闪烁。 */
   ready: boolean
@@ -75,17 +76,15 @@ export function SetupGuide({ myComputers, ready, hasTasks }: SetupGuideProps) {
 
   if (!ready) return null
 
-  const myComputerIds = new Set(myComputers.map((computer) => computer.id))
   const hasRepos = repos.length > 0
-  const hasAgents = agents.some((agent) => myComputerIds.has(agent.computerId))
+  // 与「创建任务」按钮同一门槛：系统里有可用智能体即可（自己的或代码库共享的都算）。
+  // 不要求「自己电脑上的智能体」——没有自己电脑的普通用户也能创建任务，不该被常驻提示。
+  const hasAgents = agents.length > 0
+  const hasComputer = myComputers.length > 0
 
   if (hasRepos && hasAgents) return null
 
-  const missing = !hasRepos
-    ? hasAgents
-      ? '可用的代码库'
-      : '可用的代码库和自己电脑上的智能体'
-    : '自己电脑上的智能体'
+  const missing = !hasRepos ? (hasAgents ? '可用的代码库' : '可用的代码库和智能体') : '可用的智能体'
 
   const addRepoButton = !hasRepos && (
     <Button
@@ -99,15 +98,16 @@ export function SetupGuide({ myComputers, ready, hasTasks }: SetupGuideProps) {
     </Button>
   )
 
+  // 没有自己的电脑时，智能体无处可加：先引导添加电脑。
   const addAgentButton = !hasAgents && (
     <Button
       variant="outline"
       size="lg"
       className="w-full"
-      onClick={() => navigate('/agents/create')}
+      onClick={() => navigate(hasComputer ? '/agents/create' : '/computers/create')}
     >
-      <Bot size={18} className="mr-2" />
-      添加智能体
+      {hasComputer ? <Bot size={18} className="mr-2" /> : <Monitor size={18} className="mr-2" />}
+      {hasComputer ? '添加智能体' : '添加电脑'}
     </Button>
   )
 
@@ -223,9 +223,7 @@ export function TaskList() {
     grouped.backlog.length > 0 ||
     grouped.closed.length > 0 ||
     closedTotal > 0
-  // 个人准备未完成时由 SetupGuide 承担空态，避免与列表自己的「我的任务为空」叠成两层
-  const myComputerIds = new Set(myComputers.computers.map((computer) => computer.id))
-  const hasPersonalAgents = agents.some((agent) => myComputerIds.has(agent.computerId))
+  // 不能创建任务时由 SetupGuide 承担空态；能创建时列表自己显示「暂无任务」，避免两层叠加。
 
   // 激活清单变化即失效 closed 缓存：覆盖 handleSelectCollection，也覆盖 collection-store
   // 自身自动切换 activeCollectionId（删除/重拉清单）而不经过本函数的情况。
@@ -549,8 +547,7 @@ ${errorDetail || '无详细信息'}`
                   />
 
                   {/* 空状态（有项目和 Agent 但没有任务时显示） */}
-                  {hasPersonalAgents &&
-                    grouped.pinned.length === 0 &&
+                  {grouped.pinned.length === 0 &&
                     grouped.inProgress.length === 0 &&
                     grouped.backlog.length === 0 &&
                     grouped.closed.length === 0 && (

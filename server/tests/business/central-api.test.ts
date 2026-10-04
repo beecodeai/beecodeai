@@ -3140,3 +3140,74 @@ it('validates recurring configuration and derives the durable next occurrence on
     nextRunAt: null,
   })
 })
+
+it('locks Task description once it starts running or is closed, while the recurring successor stays editable', async () => {
+  const repo = (
+    await rpc('repo/create', {
+      name: 'Description lock repo',
+      repoType: 'git',
+      gitUrl: 'git@example.test/description-lock.git',
+    })
+  ).body.id as number
+
+  const task = (
+    await rpc('task/create', {
+      repoId: repo,
+      title: 'Description lock',
+      description: 'original',
+    })
+  ).body
+  const taskId = task.id as number
+
+  // 待办（无 Agent）：可改描述
+  const backlogEdit = await rpc('task/update', { id: taskId, description: 'backlog edit' })
+  expect(backlogEdit.response.status).toBe(200)
+  expect(backlogEdit.body.description).toBe('backlog edit')
+
+  // 进行中（有 Agent）：描述锁定；标题与「描述原样」仍可保存
+  await target.client.query(`UPDATE "tasks" SET "agentIds"='[1]'::jsonb WHERE "id"=$1`, [taskId])
+  const runningEdit = await rpc('task/update', { id: taskId, description: 'running edit' })
+  expect(runningEdit.response.status).toBe(400)
+  expect(runningEdit.body).toMatchObject({
+    code: 'InvalidParams',
+    message: '任务已开始运行，描述不可修改；如需变更请在任务评论中说明',
+  })
+  const titleOnly = await rpc('task/update', {
+    id: taskId,
+    title: 'renamed',
+    description: 'backlog edit',
+  })
+  expect(titleOnly.response.status).toBe(200)
+  expect(titleOnly.body).toMatchObject({ title: 'renamed', description: 'backlog edit' })
+
+  // 已关闭：描述同样锁定
+  await rpc('task/close', { id: taskId })
+  const closedEdit = await rpc('task/update', { id: taskId, description: 'closed edit' })
+  expect(closedEdit.response.status).toBe(400)
+  expect(closedEdit.body).toMatchObject({
+    code: 'InvalidParams',
+    message: '任务已关闭，描述不可修改',
+  })
+
+  // 重复任务：关闭旧实例后生成的新实例处于待办，描述可改
+  const recurring = (
+    await rpc('task/create', {
+      repoId: repo,
+      title: 'recurring lock',
+      description: 'recurring original',
+      isRecurring: true,
+    })
+  ).body
+  await rpc('task/close', { id: recurring.id })
+  const successor = await target.one<{ id: number }>(
+    `SELECT "id" FROM "tasks" WHERE "id"<>$1 AND "relatedIds" @> $2::jsonb ORDER BY "id" DESC LIMIT 1`,
+    [recurring.id, JSON.stringify([recurring.id])],
+  )
+  expect(successor?.id).toBeDefined()
+  const successorEdit = await rpc('task/update', {
+    id: successor?.id,
+    description: 'recurring successor edit',
+  })
+  expect(successorEdit.response.status).toBe(200)
+  expect(successorEdit.body.description).toBe('recurring successor edit')
+})

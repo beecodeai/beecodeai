@@ -61,7 +61,7 @@ describe('TaskDetailSheet auto follow-up', () => {
     const onChange = renderSheet(task())
 
     expect(screen.getByText('自动跟进')).toBeInTheDocument()
-    expect(screen.getByText('开启后：15 分钟无 Agent 回复时自动跟进')).toBeInTheDocument()
+    expect(screen.getByText('开启后：15 分钟无智能体回复时自动跟进')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('switch', { name: '自动跟进' }))
 
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(true))
@@ -110,6 +110,6 @@ describe('TaskDetailSheet auto follow-up', () => {
   it('shows the deleted Agent label for a missing recurring default executor', () => {
     renderSheet(task({ isRecurring: true, recurringAgentIds: [7] }))
 
-    expect(screen.getByText('已删除 Agent')).toBeInTheDocument()
+    expect(screen.getByText('已删除智能体')).toBeInTheDocument()
   })
 })

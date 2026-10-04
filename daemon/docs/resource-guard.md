@@ -64,14 +64,14 @@ beecodeai heavy stop <name>           # 停止
 
 ### 降级行为
 
-macOS 不使用 cgroup：ResourceGuard 创建 PGID scope，支持 `attachPid`、整组 hard kill 和空组确认，但不提供 CPU/内存/IO 统计。只有 `kill(-pgid, 0)` 返回 `ESRCH` 才表示已清空。Darwin 在进程组只剩待回收僵尸的短暂窗口会返回 `EPERM`，`waitUntilEmpty` 会在既有 timeout 内继续轮询；持续到 timeout 的 `EPERM` 和其他未知错误会原样暴露。
+macOS 不使用 cgroup：ResourceGuard 创建 PGID scope，支持 `attachPid`、整组 hard kill 和空组确认，但不提供**会话级** CPU/内存/IO 统计。只有 `kill(-pgid, 0)` 返回 `ESRCH` 才表示已清空。Darwin 在进程组只剩待回收僵尸的短暂窗口会返回 `EPERM`，`waitUntilEmpty` 会在既有 timeout 内继续轮询；持续到 timeout 的 `EPERM` 和其他未知错误会原样暴露。
 
-Windows 不使用 cgroup：ResourceGuard 记录 worker gate 上报的 native host PID。终止该 host 会关闭其 Job handle，由 Windows 的 `KILL_ON_JOB_CLOSE` 原子回收 Job 内 Worker 和 Runtime 后代；scope 以 host PID 消失确认 ownership 已释放，但不提供 CPU/内存/IO 统计。
+Windows 不使用 cgroup：ResourceGuard 记录 worker gate 上报的 native host PID。终止该 host 会关闭其 Job handle，由 Windows 的 `KILL_ON_JOB_CLOSE` 原子回收 Job 内 Worker 和 Runtime 后代；scope 以 host PID 消失确认 ownership 已释放，但不提供**会话级** CPU/内存/IO 统计。
 
 Linux cgroup v2 不可用（cgroup v1 / 未 delegate）、显式禁用资源保护或未知平台时，系统降级为 Noop 模式：
 - 不创建 session cgroup，无资源隔离
 - API 返回 `isolation: 'noop'` + 降级原因
-- 前端标注「未隔离」
+- 前端状态标标注「会话未监控」
 
 ## 环境变量配置
 
@@ -140,10 +140,11 @@ per-session 限额以 daemon 总限额为基数计算。
 POST /api/daemon/resource
 ```
 
-返回全局隔离状态、sessions 聚合 PSI、daemon 限额、存储健康和所有活跃 session 的资源指标（CPU 核数/内存/IO/进程数/熔断状态）。存储信息在请求时实时读取，不做后台采样：
+返回全局隔离状态、sessions 聚合 PSI、整机内存占用（`systemMemory`）、daemon 限额、存储健康和所有活跃 session 的资源指标（CPU 核数/内存/IO/进程数/熔断状态）。存储信息在请求时实时读取，不做后台采样：
 
 - 普通容量：已用 `>=80%` 为 warning，`>=95%` 为 critical。
 - BTRFS Metadata runway：`<8 chunks` 为 warning，`<4 chunks` 为 critical。runway 是“当前已分配 Metadata 区可继续使用的 chunk 数 + 设备未分配空间还能扩出的 Metadata chunk 数”；单设备、单 metadata profile 时计算，其他布局返回 unavailable。
+- 整机内存 `systemMemory`：跨平台读取（Linux `/proc/meminfo` 的 `MemAvailable`、macOS `vm_stat` 活动内存、Windows/其他 `os.freemem()` 即可用物理内存）；读取失败时**缺省该字段**，前端显示「暂不可获取」，不产出 0/0 或 NaN。
 - 子卷统计：只展示文件系统总数、Task 树数量、Task 内嵌套数量、关闭超过 TTL 仍残留的 Task 数量，不参与写入闸门。
 
 普通容量或 Metadata runway 确认为 critical 时，新增 workdir、引用仓库和 Task 存储会被阻止；warning 仅提示。BTRFS 采集失败、非 BTRFS 或不支持的多设备布局会 fail-open，不会因监控不可用而停止业务。系统不会自动执行 `balance`、`scrub` 或删除异常子卷。
@@ -175,7 +176,7 @@ POST /api/session/close { id: "<session-id>" }
 
 ### Noop 降级
 
-若 API 返回 `isolation: 'noop'`，说明 cgroup v2 不可用。前端会显示「未隔离」标注。需检查：
+若 API 返回 `isolation: 'noop'`，说明 cgroup v2 不可用。前端状态标会显示「会话未监控」。需检查：
 - 是否 Linux 系统
 - cgroup v2 是否启用（`/sys/fs/cgroup/cgroup.controllers` 存在）
 - systemd unit 是否配置 `Delegate=yes`

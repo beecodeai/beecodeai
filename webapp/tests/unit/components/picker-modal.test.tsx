@@ -9,7 +9,7 @@ describe('PickerModal 长名称截断', () => {
     render(
       <PickerModal
         visible
-        title="选择 Computer"
+        title="选择电脑"
         items={[{ id: 1, label, subtitle, badge: '推荐' }]}
         selectedId={null}
         onSelect={vi.fn()}

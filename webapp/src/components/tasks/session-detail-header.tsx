@@ -63,7 +63,7 @@ export function SessionDetailHeader({
           <div className="flex min-w-0 items-center justify-center gap-2">
             <SessionStateIndicator
               state={presentation.state}
-              name={agentName ?? '已删除 Agent'}
+              name={agentName ?? '已删除智能体'}
               detail={presentation.detail}
               reachability={presentation.reachability}
             />

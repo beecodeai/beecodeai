@@ -180,6 +180,8 @@ export interface DaemonResource {
   isolation: IsolationStatus
   /** noop 时的降级原因（non-linux / cgroup-v1 / not-delegated / ...） */
   fallbackReason: string | null
+  /** 整机内存占用（跨平台）；旧 Daemon / 采集失败时缺省 */
+  systemMemory?: { totalBytes: number; availableBytes: number; usedPercent: number }
   guard: {
     /** daemon 子树压力 */
     psi: {
@@ -209,6 +211,13 @@ export interface DaemonResource {
 export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
   isolation: z.enum(['cgroup', 'noop']),
   fallbackReason: z.string().nullable(),
+  systemMemory: z
+    .object({
+      totalBytes: z.number(),
+      availableBytes: z.number(),
+      usedPercent: z.number(),
+    })
+    .optional(),
   guard: z.object({
     psi: z.object({
       memory: z.enum(['ok', 'warning', 'critical', 'unavailable']),

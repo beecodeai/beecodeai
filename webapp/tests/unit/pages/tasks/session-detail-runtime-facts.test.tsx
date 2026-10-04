@@ -272,6 +272,6 @@ describe('SessionDetail runtime facts', () => {
   it('shows not found after an empty Task Session list has loaded', () => {
     render(<MissingSessionSubject />)
 
-    expect(screen.getByText('会话不存在')).toBeInTheDocument()
+    expect(screen.getByText('对话不存在')).toBeInTheDocument()
   })
 })

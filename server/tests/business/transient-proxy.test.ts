@@ -862,6 +862,7 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
         body: {
           isolation: 'noop',
           fallbackReason: 'not-delegated',
+          systemMemory: { totalBytes: 1000, availableBytes: 250, usedPercent: 75 },
           guard: {
             psi: { memory: 'unavailable', io: 'unavailable' },
             limits: { cpuCores: 1, memoryHighBytes: 2, memoryMaxBytes: 3 },
@@ -891,6 +892,7 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
   expect(resource.response.status).toBe(200)
   expect(resource.body).toMatchObject({
     fallbackReason: 'not-delegated',
+    systemMemory: { totalBytes: 1000, availableBytes: 250, usedPercent: 75 },
     guard: { limits: { memoryMaxBytes: 3 } },
   })
   expect(calls.find((call) => call.path.endsWith('/runtime/runtimeInfo'))?.body).toEqual({})

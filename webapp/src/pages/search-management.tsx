@@ -53,7 +53,7 @@ const statePresentation: Record<
   },
   unavailable: {
     label: '不可用',
-    description: '搜索服务当前不可用，Task 和 Event 仍可正常使用。',
+    description: '搜索服务当前不可用，任务和 Event 仍可正常使用。',
     icon: SearchX,
     className: 'bg-rose-50 text-rose-700',
   },
@@ -343,7 +343,7 @@ function RebuildDetails({
       ) : (
         taskProgress !== null && (
           <ProgressBar
-            label="Task 进度"
+            label="任务进度"
             percentage={taskProgress}
             detail={`${count(rebuild.processedTasks)} / ${count(rebuild.totalTasks)} Tasks · ${count(rebuild.indexedDocuments)} 篇文档`}
           />

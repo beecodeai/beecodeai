@@ -424,7 +424,7 @@ describe('AgentDetail', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('Runtime 信息加载中')).toBeInTheDocument()
+    expect(screen.getByText('编程引擎信息加载中')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '自检' })).toBeDisabled()
   })
 
@@ -608,7 +608,7 @@ describe('AgentDetail', () => {
     )
 
     // `toolsMode` 缺省与 `PTC` 同义：只改描述时不应带上该字段。
-    fireEvent.change(await screen.findByPlaceholderText('可选，Agent 的描述信息'), {
+    fireEvent.change(await screen.findByPlaceholderText('可选，智能体的描述信息'), {
       target: { value: 'changed' },
     })
     fireEvent.click(screen.getByRole('button', { name: '保存', exact: true }))

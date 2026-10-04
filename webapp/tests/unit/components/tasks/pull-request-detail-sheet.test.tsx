@@ -428,7 +428,7 @@ describe('PullRequestDetailSheet', () => {
     renderSheet()
 
     expect(await screen.findByRole('button', { name: '合并 PR' })).not.toHaveClass('bg-amber-500')
-    expect(screen.getByRole('button', { name: '让 Agent 更新 PR' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '让智能体更新 PR' })).toBeInTheDocument()
     expect(screen.getByText('源分支落后 main 3 个提交').previousElementSibling).toHaveClass(
       'text-muted-foreground',
     )
@@ -453,7 +453,7 @@ describe('PullRequestDetailSheet', () => {
     expect(status.previousElementSibling).not.toHaveClass('animate-spin')
     expect(screen.getByRole('button', { name: '刷新平台状态' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /合并 PR/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '让 Agent 排查修复' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '让智能体排查修复' })).toBeInTheDocument()
   })
 
   it('does not show an Agent action when unknown has no non-success conditions', async () => {
@@ -470,9 +470,9 @@ describe('PullRequestDetailSheet', () => {
     renderSheet()
 
     expect(
-      await screen.findByText('平台未返回可识别的合并状态，可让 Agent 排查或手动刷新'),
+      await screen.findByText('平台未返回可识别的合并状态，可让智能体排查或手动刷新'),
     ).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /让 Agent/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /让智能体/ })).not.toBeInTheDocument()
   })
 
   it('uses the unified Agent label for non-success conditions without an action', async () => {
@@ -490,7 +490,7 @@ describe('PullRequestDetailSheet', () => {
     }
     renderSheet()
 
-    expect(await screen.findByRole('button', { name: '让 Agent 排查修复' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '让智能体排查修复' })).toBeInTheDocument()
   })
 
   it('submits one merge without an executor Session, prevents duplicates, and renders the outcome', async () => {
@@ -673,7 +673,7 @@ describe('PullRequestDetailSheet', () => {
       />,
     )
 
-    fireEvent.click(await screen.findByRole('button', { name: '让 Agent 更新 PR' }))
+    fireEvent.click(await screen.findByRole('button', { name: '让智能体更新 PR' }))
     await waitFor(() => expect(onAgentAction).toHaveBeenCalledTimes(1))
     expect(onAgentAction.mock.calls[0][0]).toContain('源分支落后 main 2 个提交')
     expect(onAgentAction.mock.calls[0][0]).not.toContain('mention://')
@@ -711,7 +711,7 @@ describe('PullRequestDetailSheet', () => {
       />,
     )
 
-    const button = await screen.findByRole('button', { name: '让 Agent 解决冲突' })
+    const button = await screen.findByRole('button', { name: '让智能体解决冲突' })
     expect(button).toBeEnabled()
     expect(screen.queryByText(/任务未指定执行者/)).not.toBeInTheDocument()
     fireEvent.click(button)

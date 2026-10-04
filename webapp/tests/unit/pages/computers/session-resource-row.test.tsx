@@ -48,9 +48,9 @@ describe('SessionResourceRow', () => {
     expect(screen.getByText(/IO 读 100 B\/s · 写 200 B\/s/)).toBeInTheDocument()
     expect(screen.getByText('进程 3/10')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '打开会话 Resource task' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开对话 Resource task' }))
     expect(onClick).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByTitle('关闭会话并释放资源'))
+    fireEvent.click(screen.getByTitle('关闭对话并释放资源'))
     expect(onClose).toHaveBeenCalledTimes(1)
     expect(onClick).toHaveBeenCalledTimes(1)
   })

@@ -114,7 +114,7 @@ export async function assertSessionAccess(
     .innerJoin(computers, eq(computers.id, sessions.computerId))
     .where(eq(sessions.id, sessionId))
     .limit(1)
-  if (!row) throw new RpcError('SessionNotFound', '会话不存在', { sessionId })
+  if (!row) throw new RpcError('SessionNotFound', '对话不存在', { sessionId })
   const [task] = await db
     .select({ repoId: tasks.repoId, repoType: repos.repoType, repoDeletedAt: repos.deletedAt })
     .from(tasks)
@@ -123,14 +123,14 @@ export async function assertSessionAccess(
     .limit(1)
   // 软删库的会话按不存在处理（先于超管/设备 owner/allowSystemTest）
   if (task?.repoDeletedAt != null)
-    throw new RpcError('SessionNotFound', '会话不存在', { sessionId })
+    throw new RpcError('SessionNotFound', '对话不存在', { sessionId })
   // 系统自检库无 owner/成员（system-test-repo.ts）；daemon 数据 RPC 对它豁免库成员判定，
   // 仅保留 owner-active（actor 解析已判）+ handler 的 assertSessionComputer 同机约束。
   if (opts.allowSystemTest && task?.repoType === 'systemTest') return row.session
   if (actor.isSuperAdmin) return row.session
   if (task && (await canUseRepo(db, actor, Number(task.repoId)))) return row.session
   if (opts.human && Number(row.ownerUserId) === actor.userId) return row.session
-  throw new RpcError('PermissionDenied', '你没有权限访问该会话')
+  throw new RpcError('PermissionDenied', '你没有权限访问该对话')
 }
 
 /**

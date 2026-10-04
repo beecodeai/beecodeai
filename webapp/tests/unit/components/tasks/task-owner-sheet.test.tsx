@@ -143,4 +143,10 @@ describe('TaskOwnerSheet', () => {
     renderSheet({ owner: alice, candidates: [bob], currentUserId: bob.id })
     expect(screen.getByText('Bob（我）')).toBeInTheDocument()
   })
+
+  it('进行中（canClear=false）时隐藏「移除负责人」', () => {
+    renderSheet({ owner: alice, candidates: [bob], canClear: false })
+    expect(screen.getByText('Alice')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '移除' })).not.toBeInTheDocument()
+  })
 })

@@ -63,6 +63,8 @@ interface TaskFormProps {
   isEdit?: boolean
   /** 提交中 */
   submitting?: boolean
+  /** 描述锁定原因；非空时禁用描述编辑并展示原因 */
+  descriptionLockReason?: string
 }
 
 /** 从编辑模式的初始数据还原 RecurringFormState（正确反向解析 RRULE） */
@@ -91,6 +93,7 @@ export function TaskForm({
   onPermanentClose,
   isEdit = false,
   submitting = false,
+  descriptionLockReason,
 }: TaskFormProps) {
   const [title, setTitle] = useState(initialData?.title ?? '')
   const [description, setDescription] = useState(initialData?.description ?? '')
@@ -221,12 +224,15 @@ export function TaskForm({
               placeholder="详细描述你的任务..."
               attachments={attachments}
               onAttachmentsChange={setAttachments}
-              disabled={submitting}
+              disabled={submitting || descriptionLockReason !== undefined}
               allowedCategories={['credential', 'repo']}
               repoId={repoId ?? undefined}
               onUploadingChange={handleUploadingChange}
               blockOnFailedUpload
             />
+            {descriptionLockReason && (
+              <p className="mt-1.5 text-[12px] leading-5 text-amber-600">{descriptionLockReason}</p>
+            )}
           </div>
 
           <div className="h-px bg-border mx-4" />

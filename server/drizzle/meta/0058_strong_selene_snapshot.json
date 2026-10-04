@@ -1,6 +1,6 @@
 {
-  "id": "d71162cf-2013-4f4f-9919-ce6a1e28ad25",
-  "prevId": "b48adcfc-e9bb-41df-a1e9-3798a3c07ffe",
+  "id": "e6618a1d-aab7-45cf-9d4f-0bffeae9677a",
+  "prevId": "d71162cf-2013-4f4f-9919-ce6a1e28ad25",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3254,6 +3254,12 @@
         },
         "parentTaskId": {
           "name": "parentTaskId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sourceEventId": {
+          "name": "sourceEventId",
           "type": "integer",
           "primaryKey": false,
           "notNull": false

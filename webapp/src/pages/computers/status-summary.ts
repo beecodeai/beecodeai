@@ -21,6 +21,8 @@ export interface ComputerStatusSummary {
 }
 
 const ISSUE_PHRASES: Record<HealthIssueKey, string> = {
+  'host-memory-tight': '内存占用偏高',
+  'host-memory-high': '内存占用过高',
   'disk-unreadable': '磁盘信息不可读取',
   'disk-full': '磁盘空间不足',
   'disk-tight': '磁盘空间紧张',
@@ -53,6 +55,9 @@ export function summarizeStatus(entry: ComputerHealthEntry | undefined): Compute
   }
   if (!entry.health) {
     return { headline: '在线，但资源信息不可用', tone: 'attention', issues: [] }
+  }
+  if (entry.health.level === 'unmonitored') {
+    return { headline: '会话未监控', tone: 'muted', issues: [] }
   }
 
   const issues = entry.health.issueKeys.map((key) => ISSUE_PHRASES[key])

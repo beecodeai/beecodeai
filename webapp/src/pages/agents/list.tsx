@@ -33,14 +33,14 @@ export function AgentsList() {
   return (
     <PageLayout>
       <PageHeader
-        title="Agent"
+        title="智能体"
         backButton="/home?tab=profile"
         rightAction={
           <Button
             variant="primary"
             size="icon"
             className="rounded-full"
-            aria-label="创建 Agent"
+            aria-label="创建智能体"
             onClick={() => navigate('/agents/create')}
           >
             <Plus size={20} />
@@ -70,14 +70,14 @@ export function AgentsList() {
             <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center">
               <Bot size={32} />
             </div>
-            <p className="text-sm">还没有 Agent，点击右上角创建</p>
+            <p className="text-sm">还没有智能体，点击右上角创建</p>
           </div>
         ) : (
           <div className="divide-y divide-border animate-page-enter">
             {orderedAgents.map((agent) => (
               <div
                 role="button"
-                aria-label={`打开 Agent ${agent.name}`}
+                aria-label={`打开智能体 ${agent.name}`}
                 tabIndex={0}
                 key={agent.id}
                 onClick={() => navigate(`/agents/${agent.id}`)}

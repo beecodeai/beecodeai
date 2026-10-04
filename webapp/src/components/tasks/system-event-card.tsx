@@ -65,11 +65,11 @@ function formatEventText(
       const parts: string[] = []
       for (const change of event.changes) {
         if (change.action === 'assign_agent')
-          parts.push(`分配了 Agent: ${getAgentName(change.agentId)}`)
+          parts.push(`分配了智能体：${getAgentName(change.agentId)}`)
         if (change.action === 'pause_agent') parts.push(`${getAgentName(change.agentId)} 已停用`)
         if (change.action === 'resume_agent') parts.push(`${getAgentName(change.agentId)} 恢复`)
         if (change.action === 'remove_agent')
-          parts.push(`移除了 Agent: ${getAgentName(change.agentId)}`)
+          parts.push(`移除了智能体：${getAgentName(change.agentId)}`)
         if (change.action === 'assign_role') {
           const target = change.toAgentId === null ? '未设置' : getAgentName(change.toAgentId)
           parts.push(`${change.role === 'executor' ? '执行者' : '审查者'} → ${target}`)
@@ -82,7 +82,7 @@ function formatEventText(
     case 'task_reopened':
       return '重新打开了任务'
     case 'tasks_linked':
-      return `关联了 Task ${getTaskReference(event.relatedTaskId)}`
+      return `关联了任务 ${getTaskReference(event.relatedTaskId)}`
     case 'task_triggered':
       return '触发了任务'
     case 'pull_request_merged':

@@ -301,7 +301,7 @@ export function TaskDetailSheet({
                 onCheckedChange={(enabled) => void handleAutoFollowUpChange(enabled)}
               />
             </div>
-            <p className="text-[12px] text-slate-500">开启后：15 分钟无 Agent 回复时自动跟进</p>
+            <p className="text-[12px] text-slate-500">开启后：15 分钟无智能体回复时自动跟进</p>
             <p className="text-[12px] text-slate-400">{autoFollowUpStatus}</p>
           </div>
 
@@ -362,7 +362,7 @@ export function TaskDetailSheet({
                       {task.recurringAgentIds
                         .map(
                           (agentId) =>
-                            agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
+                            agents.find((agent) => agent.id === agentId)?.name ?? '已删除智能体',
                         )
                         .join(', ')}
                     </span>
@@ -403,6 +403,7 @@ export function TaskDetailSheet({
         owner={task.ownerUserId != null ? (getUser(task.ownerUserId) ?? null) : null}
         candidates={ownerCandidates}
         currentUserId={currentUserId}
+        canClear={task.agentIds.length === 0 && task.pausedAgentIds.length === 0}
         submitting={pendingOwner}
         onSelect={(userId) => void handleSetOwner(userId)}
         onClear={() => void handleSetOwner(null)}

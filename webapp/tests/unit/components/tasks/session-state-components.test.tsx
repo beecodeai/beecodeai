@@ -155,6 +155,48 @@ describe('Session state components', () => {
     expect(container.querySelector('[data-testid="task-unread-dot"]')).not.toBeInTheDocument()
   })
 
+  it('keeps the paused target state on an offline Computer before Runtime absence is observed', () => {
+    useSessionStore.setState({
+      sessionById: {
+        1: {
+          ...session,
+          desiredState: 'ended',
+          desiredReason: 'agent_paused',
+          lastStatus: 'idle',
+          desiredEndedAt: 101,
+        },
+      },
+      latestSessionIdByTaskAgent: { '1:1': 1 },
+      latestSummaryLoadedTaskIds: { 1: true },
+    })
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 1,
+          name: 'Computer A',
+          reachability: 'offline',
+          lastSeenAt: 100,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+
+    const { container } = render(
+      <TaskCard
+        task={{ ...task, agentIds: [], pausedAgentIds: [1] }}
+        isUnread={false}
+        onClick={vi.fn()}
+      />,
+    )
+
+    const badge = container.querySelector('[data-state="closed"]')
+    expect(badge).toHaveTextContent('Agent A')
+    expect(badge).toHaveAttribute('data-reachability', 'offline')
+    expect(badge).toHaveAttribute('data-motion', 'none')
+  })
+
   it('omits Session synchronization state before the projection is known', () => {
     useSessionStore.setState({
       sessionById: {},
@@ -193,7 +235,7 @@ describe('Session state components', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
 
-    expect(screen.getByText('Session 加载失败')).toBeInTheDocument()
+    expect(screen.getByText('对话加载失败')).toBeInTheDocument()
     expect(onRetry).toHaveBeenCalledOnce()
   })
 
@@ -323,7 +365,7 @@ describe('Session state components', () => {
       loadingTaskIds: { 1: true },
     })
     const { rerender } = render(<AgentButtonRow taskId={1} onAgentClick={vi.fn()} />)
-    expect(screen.getByText('Session 加载中')).toBeInTheDocument()
+    expect(screen.getByText('对话加载中')).toBeInTheDocument()
 
     useSessionStore.setState({
       sessionById: {},
@@ -333,7 +375,7 @@ describe('Session state components', () => {
       loadingTaskIds: { 1: false },
     })
     rerender(<AgentButtonRow taskId={1} onAgentClick={vi.fn()} />)
-    expect(screen.queryByText('Session 加载中')).not.toBeInTheDocument()
+    expect(screen.queryByText('对话加载中')).not.toBeInTheDocument()
   })
 
   it('marks a Session ended by Computer deletion even when deleted Computers are absent from list', () => {
@@ -352,7 +394,7 @@ describe('Session state components', () => {
     useComputerStore.setState({ computers: [] })
 
     const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
-    const badge = container.querySelector('[data-state="unknown"]')
+    const badge = container.querySelector('[data-state="ended"]')
     expect(badge).toHaveTextContent('Agent A')
     expect(badge).not.toHaveTextContent('状态未知')
     expect(badge).toHaveAttribute('data-reachability', 'deleted')

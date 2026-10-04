@@ -13,6 +13,7 @@ const computer = {
 const resource = {
   isolation: 'cgroup' as const,
   fallbackReason: null,
+  systemMemory: { totalBytes: 1000, availableBytes: 380, usedPercent: 62 },
   guard: {
     psi: { memory: 'ok' as const, io: 'ok' as const },
     limits: { cpuCores: 4, memoryHighBytes: 1024, memoryMaxBytes: 2048 },

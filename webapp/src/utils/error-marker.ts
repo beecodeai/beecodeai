@@ -20,8 +20,9 @@ export interface ErrorMarkerResult {
   offerRefresh: boolean
 }
 
-/** 需要展示「刷新会话」CTA 的关键词前缀 */
-const REFRESH_KEYWORDS = ['会话已失效', '会话已关闭']
+/** 需要展示「刷新对话」CTA 的关键词前缀 */
+// 兼容新旧两种运行时错误文案：运行时的文案不在本仓库，改词期间两者都要匹配
+const REFRESH_KEYWORDS = ['对话已失效', '对话已关闭', '会话已失效', '会话已关闭']
 
 /**
  * 解析文本 block 内容，判断是否为错误标记。

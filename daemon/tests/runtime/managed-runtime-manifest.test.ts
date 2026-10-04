@@ -245,7 +245,7 @@ describe('managed runtime manifest', () => {
       deepseekharness: 'steer',
       goose: 'queue',
       kimicode: 'queue',
-      mimocode: 'queue',
+      mimocode: 'steer',
       qwencode: 'queue',
     })
   })

@@ -89,10 +89,10 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   const initialListResponse = await initialListPromise
   expect(initialListResponse.status()).toBe(200)
   expect(await initialListResponse.json()).toEqual({ items: [] })
-  await expect(page.getByText('还没有 Agent，点击右上角创建')).toBeVisible()
+  await expect(page.getByText('还没有智能体，点击右上角创建')).toBeVisible()
 
-  await page.getByRole('button', { name: '创建 Agent' }).click()
-  await page.getByRole('button', { name: '选择 Computer' }).click()
+  await page.getByRole('button', { name: '创建智能体' }).click()
+  await page.getByRole('button', { name: '选择电脑' }).click()
   const runtimeInfoPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/computer/runtimeInfo`,
   )
@@ -105,8 +105,8 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   )
 
   await page.getByPlaceholder('例如：代码助手').fill(name)
-  await page.getByPlaceholder('可选，Agent 的描述信息').fill(initialDescription)
-  await page.getByRole('button', { name: '选择 Runtime' }).click()
+  await page.getByPlaceholder('可选，智能体的描述信息').fill(initialDescription)
+  await page.getByRole('button', { name: '选择编程引擎' }).click()
   const modelOptionsPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/agent/modelOptions`,
   )
@@ -178,7 +178,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   expect(createdListResponse.status()).toBe(200)
   const createdListBody = await createdListResponse.json()
   expect(createdListBody).toEqual({ items: [createBody] })
-  await expect(page.getByRole('button', { name: `打开 Agent ${name}` })).toBeVisible()
+  await expect(page.getByRole('button', { name: `打开智能体 ${name}` })).toBeVisible()
 
   const getResponse = await postRpc(request, 'agent/get', { id })
   const getBody = await expectAgentResponse(getResponse, {
@@ -194,9 +194,9 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   const detailModelOptionsPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/agent/modelOptions`,
   )
-  await page.getByRole('button', { name: `打开 Agent ${name}` }).click()
+  await page.getByRole('button', { name: `打开智能体 ${name}` }).click()
   await detailModelOptionsPromise
-  await page.getByPlaceholder('可选，Agent 的描述信息').fill(updatedDescription)
+  await page.getByPlaceholder('可选，智能体的描述信息').fill(updatedDescription)
   const updateResponse = await expectMutation(page, 'agent/update', async () => {
     await page.getByRole('button', { name: '保存', exact: true }).click()
   })
@@ -253,7 +253,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   expect(persistedListBody).toEqual({ items: [updateBody] })
   // 保存后留在详情页，需显式回列表页再断言列表行
   await page.goto('/agents')
-  await expect(page.getByRole('button', { name: `打开 Agent ${name}` })).toBeVisible()
+  await expect(page.getByRole('button', { name: `打开智能体 ${name}` })).toBeVisible()
 
   const persistedGetResponse = await postRpc(request, 'agent/get', { id })
   const persistedGetBody = await expectAgentResponse(persistedGetResponse, {
@@ -269,9 +269,9 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   const persistedDetailModelOptionsPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/agent/modelOptions`,
   )
-  await page.getByRole('button', { name: `打开 Agent ${name}` }).click()
+  await page.getByRole('button', { name: `打开智能体 ${name}` }).click()
   await persistedDetailModelOptionsPromise
-  await expect(page.getByRole('button', { name: '复制 Agent' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '复制智能体' })).toBeVisible()
   await expect(page.getByText(`Agent ID：${id}`, { exact: true })).toBeVisible()
   await testInfo.attach('agent-edit-layout', {
     body: await page.screenshot(),
@@ -281,7 +281,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   const copiedModelOptionsPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/agent/modelOptions`,
   )
-  await page.getByRole('button', { name: '复制 Agent' }).click()
+  await page.getByRole('button', { name: '复制智能体' }).click()
   await expect(page).toHaveURL(/\/agents\/create$/)
   const copiedModelOptionsResponse = await copiedModelOptionsPromise
   expect(copiedModelOptionsResponse.status()).toBe(200)
@@ -294,7 +294,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   const copiedNameInput = page.getByPlaceholder('例如：代码助手')
   await expect(copiedNameInput).toBeFocused()
   await expect(copiedNameInput).toHaveValue('')
-  await expect(page.getByPlaceholder('可选，Agent 的描述信息')).toHaveValue(updatedDescription)
+  await expect(page.getByPlaceholder('可选，智能体的描述信息')).toHaveValue(updatedDescription)
   await expect(page.getByRole('spinbutton', { name: '排序' })).toHaveValue('')
   await expect(page.getByRole('button', { name: computer.name, exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Claude Code', exact: true })).toBeVisible()
@@ -334,8 +334,8 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   expect(await copyDeleteResponse.json()).toEqual({ deleted: true })
 
   await expect(page).toHaveURL(/\/agents$/)
-  await expect(page.getByRole('button', { name: `打开 Agent ${name}` })).toBeVisible()
-  await page.getByRole('button', { name: `打开 Agent ${name}` }).click()
+  await expect(page.getByRole('button', { name: `打开智能体 ${name}` })).toBeVisible()
+  await page.getByRole('button', { name: `打开智能体 ${name}` }).click()
   await page.getByRole('button', { name: '删除', exact: true }).click()
   const deleteResponse = await expectMutation(page, 'agent/delete', async () => {
     await page.getByRole('dialog').getByRole('button', { name: '删除', exact: true }).click()
@@ -374,7 +374,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   const deletedListResponse = await deletedListPromise
   expect(deletedListResponse.status).toBe(200)
   expect(deletedListResponse.body).toEqual({ items: [] })
-  await expect(page.getByText('还没有 Agent，点击右上角创建')).toBeVisible()
+  await expect(page.getByText('还没有智能体，点击右上角创建')).toBeVisible()
 
   await rpc(request, 'modelProvider/delete', { id: providerId })
 

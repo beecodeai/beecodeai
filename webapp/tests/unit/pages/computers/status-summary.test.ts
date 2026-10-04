@@ -91,6 +91,20 @@ describe('summarizeStatus', () => {
     })
   })
 
+  it('unmonitored → 灰色「会话未监控」', () => {
+    expect(
+      summarizeStatus(makeEntry({ health: { level: 'unmonitored', text: '', issueKeys: [] } })),
+    ).toEqual({ headline: '会话未监控', tone: 'muted', issues: [] })
+  })
+
+  it('host-memory-high → 「需要处理」+「内存占用过高」', () => {
+    expect(
+      summarizeStatus(
+        makeEntry({ health: { level: 'critical', text: '', issueKeys: ['host-memory-high'] } }),
+      ),
+    ).toEqual({ headline: '需要处理', tone: 'danger', issues: ['内存占用过高'] })
+  })
+
   it('健康 → 「运行正常」', () => {
     expect(summarizeStatus(makeEntry())).toEqual({
       headline: '运行正常',

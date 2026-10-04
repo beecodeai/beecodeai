@@ -1,0 +1,314 @@
+import type { OpencodeClient } from '@opencode-ai/sdk'
+import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
+import { convertPart } from '../shared/opencode-v1-converter'
+import { TurnOrientedSession } from '../shared/turn-oriented-session'
+import { toSDKMessage } from '../types'
+
+/**
+ * MiMo Code Runtime Session — MiMo 自持的 V1 turn-oriented 实现。
+ *
+ * 与 OpenCode 的 session 实现互不引用：MiMo 走自己的 V1 事件泵与 turn 状态机，
+ * 复用通用基类 TurnOrientedSession（codex/kimicode/opencode/codebuddy 等共用的
+ * 运行时框架）与 shared 的 V1 Part 转换。
+ *
+ * steer：MiMo 服务端 V1 prompt_async 在 busy 时立即受理，把新输入在下一步以
+ * system-reminder 注入当前 run；因此 turn-running 时直接 promptAsync 即为真 steer，
+ * 不排队、不起新 turn。
+ */
+
+interface MimoModel {
+  providerID: string
+  modelID: string
+}
+
+export interface MimoRuntimeSessionInit {
+  sessionId: number
+  opencodeSessionId: string
+  client: OpencodeClient
+  model?: MimoModel
+  agentContext?: AgentContext
+  systemPrompt?: string
+  serverInstance?: {
+    close(): void
+    onExit?(listener: (code: number | null, signal: NodeJS.Signals | null) => void): () => void
+  } | null
+}
+
+export class MimoRuntimeSession extends TurnOrientedSession {
+  readonly sessionId: number
+  readonly runtimeSessionId: string
+  readonly opencodeSessionId: string
+
+  get opencodeClient(): OpencodeClient {
+    return this.client
+  }
+
+  private readonly client: OpencodeClient
+  private readonly model?: MimoModel
+  private readonly systemPrompt?: string
+  private readonly serverInstance?: MimoRuntimeSessionInit['serverInstance']
+  private readonly sseAborter = new AbortController()
+  private readonly subscription: Promise<AsyncGenerator<unknown>>
+  private readonly ssePump: Promise<void>
+  private removeServerExitListener: (() => void) | null = null
+  private serverExitedUnexpectedly = false
+  private interruptRequested = false
+  private messageError: string | null = null
+  private receivedPart = false
+
+  constructor(init: MimoRuntimeSessionInit) {
+    super()
+    this.sessionId = init.sessionId
+    this.runtimeSessionId = init.opencodeSessionId
+    this.opencodeSessionId = init.opencodeSessionId
+    this.client = init.client
+    this.model = init.model
+    this.systemPrompt = init.systemPrompt ?? (init.agentContext ? buildSystemPrompt() : undefined)
+    this.serverInstance = init.serverInstance
+    this.removeServerExitListener =
+      this.serverInstance?.onExit?.((code, signal) =>
+        this.handleUnexpectedServerExit(code, signal),
+      ) ?? null
+
+    this.subscription = this.client.event
+      .subscribe({ signal: this.sseAborter.signal })
+      .then(({ stream }) => stream as AsyncGenerator<unknown>)
+    this.ssePump = this.subscription
+      .then((stream) => this.consumeEvents(stream))
+      .catch((error) => this.handleSseFailure(error))
+  }
+
+  async ready(): Promise<void> {
+    await this.subscription
+  }
+
+  protected async launchTurn(text: string): Promise<void> {
+    this.resetTurnState()
+    await this.sendPrompt(text)
+  }
+
+  protected async steer(text: string): Promise<boolean> {
+    await this.sendPrompt(text)
+    return true
+  }
+
+  protected async doInterrupt(): Promise<void> {
+    this.interruptRequested = true
+    try {
+      await this.client.session.abort({
+        path: { id: this.opencodeSessionId },
+        throwOnError: true,
+      })
+    } catch (error) {
+      this.interruptRequested = false
+      throw error
+    }
+  }
+
+  protected override propagateCloseErrors(): boolean {
+    return true
+  }
+
+  protected async doClose(): Promise<void> {
+    const errors: unknown[] = []
+    this.removeServerExitListener?.()
+    this.removeServerExitListener = null
+    this.sseAborter.abort()
+
+    try {
+      this.serverInstance?.close()
+    } catch (error) {
+      errors.push(error)
+    }
+
+    if (!this.serverExitedUnexpectedly) {
+      try {
+        await waitForPump(this.ssePump)
+      } catch (error) {
+        errors.push(error)
+      }
+    }
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) throw new AggregateError(errors, 'MiMo V1 close cleanup failed')
+  }
+
+  private async sendPrompt(text: string): Promise<void> {
+    await this.client.session.promptAsync({
+      path: { id: this.opencodeSessionId },
+      body: {
+        ...(this.model ? { model: this.model } : {}),
+        ...(this.systemPrompt ? { system: this.systemPrompt } : {}),
+        parts: [{ type: 'text', text }],
+      },
+      throwOnError: true,
+    })
+  }
+
+  private resetTurnState(): void {
+    this.messageError = null
+    this.receivedPart = false
+  }
+
+  private async consumeEvents(stream: AsyncGenerator<unknown>): Promise<void> {
+    for await (const raw of stream) {
+      if (this.sseAborter.signal.aborted) return
+      const event = asEvent(raw)
+      if (!event) continue
+      const sessionID = event.properties?.sessionID
+      if (sessionID !== this.opencodeSessionId) continue
+      this.consumeSessionEvent(event)
+      if (this.status === 'dead') return
+    }
+    if (!this.sseAborter.signal.aborted && this.status !== 'dead') {
+      throw new Error('MiMo V1 event stream closed unexpectedly')
+    }
+  }
+
+  private consumeSessionEvent(event: MimoEvent): void {
+    if (event.type === 'message.part.updated') {
+      this.receivedPart = true
+      const messages = convertPart(event.properties?.part).map((message) => toSDKMessage(message))
+      this.pushOutput({ raw: event, normalized: messages, rawContentType: 'durable_event' })
+      return
+    }
+    if (event.type === 'message.updated') {
+      this.messageError = extractMessageError(event.properties?.info) ?? this.messageError
+      this.pushRaw(event)
+      return
+    }
+    if (event.type === 'session.idle') {
+      this.finishTurn(event)
+      return
+    }
+    if (event.type === 'session.error') {
+      this.finishError(event)
+      return
+    }
+    this.pushRaw(event)
+  }
+
+  private finishTurn(event: MimoEvent): void {
+    if (this.status !== 'turn-running') {
+      this.pushRaw(event)
+      return
+    }
+    if (this.interruptRequested) {
+      this.pushInterrupt(event)
+      return
+    }
+    const result =
+      this.messageError && !this.receivedPart
+        ? { type: 'result' as const, status: 'error' as const, text: this.messageError }
+        : { type: 'result' as const, status: 'success' as const, text: 'Turn completed' }
+    this.pushOutput({
+      raw: event,
+      normalized: [toSDKMessage(result)],
+      rawContentType: 'durable_event',
+    })
+    this.markTurnEnded()
+  }
+
+  private finishError(event: MimoEvent): void {
+    if (this.interruptRequested) {
+      this.pushInterrupt(event)
+      return
+    }
+    const message = this.messageError || event.properties?.error?.message || 'MiMo session error'
+    this.pushOutput({
+      raw: event,
+      normalized: [toSDKMessage({ type: 'result', status: 'error', text: message })],
+      rawContentType: 'durable_event',
+    })
+    this.markDead(new Error(message))
+  }
+
+  private pushInterrupt(event: MimoEvent): void {
+    this.interruptRequested = false
+    this.pushOutput({
+      raw: event,
+      normalized: [toSDKMessage({ type: 'interrupted' })],
+      rawContentType: 'durable_event',
+    })
+    this.markTurnEnded()
+  }
+
+  private pushRaw(event: MimoEvent): void {
+    this.pushOutput({ raw: event, normalized: [], rawContentType: 'durable_event' })
+  }
+
+  private handleUnexpectedServerExit(code: number | null, signal: NodeJS.Signals | null): void {
+    if (this.status === 'closing' || this.status === 'dead') return
+    const detail = signal ? `signal ${signal}` : `code ${code ?? 'unknown'}`
+    const error = new Error(`MiMo server exited unexpectedly (${detail})`)
+    this.serverExitedUnexpectedly = true
+    this.pushOutput({
+      raw: { error: error.message, code, signal },
+      normalized: [toSDKMessage({ type: 'result', status: 'error', text: error.message })],
+      rawContentType: 'error',
+    })
+    this.markDead(error)
+  }
+
+  private handleSseFailure(error: unknown): void {
+    if (this.sseAborter.signal.aborted || this.status === 'dead') return
+    const message = error instanceof Error ? error.message : String(error)
+    this.pushOutput({
+      raw: { error: message },
+      normalized: [
+        toSDKMessage({ type: 'result', status: 'error', text: `SSE connection error: ${message}` }),
+      ],
+      rawContentType: 'error',
+    })
+    this.markDead(new Error(`SSE connection error: ${message}`))
+  }
+}
+
+interface MimoEvent {
+  type: string
+  properties?: {
+    sessionID?: string
+    part?: unknown
+    info?: unknown
+    error?: { message?: string }
+  }
+}
+
+function asEvent(raw: unknown): MimoEvent | null {
+  if (!raw || typeof raw !== 'object' || typeof (raw as { type?: unknown }).type !== 'string') {
+    return null
+  }
+  return raw as MimoEvent
+}
+
+function extractMessageError(info: unknown): string | null {
+  if (!info || typeof info !== 'object') return null
+  const error = (info as { error?: unknown }).error
+  if (!error || typeof error !== 'object') return null
+  const data = (error as { data?: unknown }).data
+  const message =
+    data && typeof data === 'object' && typeof (data as { message?: unknown }).message === 'string'
+      ? (data as { message: string }).message
+      : typeof (error as { name?: unknown }).name === 'string'
+        ? (error as { name: string }).name
+        : null
+  if (!message) return null
+  const metadata =
+    data && typeof data === 'object' ? (data as { metadata?: unknown }).metadata : undefined
+  const url =
+    metadata && typeof metadata === 'object' ? (metadata as { url?: unknown }).url : undefined
+  return typeof url === 'string' ? `${message} (${url})` : message
+}
+
+async function waitForPump(pump: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      pump,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('MiMo V1 SSE pump close timed out')), 5_000)
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}

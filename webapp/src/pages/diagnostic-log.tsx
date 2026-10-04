@@ -137,7 +137,7 @@ export function DiagnosticLogPage() {
           <InfoRow
             label="占用大小"
             value={sizeText}
-            note={native ? undefined : '仅本次会话，上限 2 MB'}
+            note={native ? undefined : '仅本次对话，上限 2 MB'}
           />
         </ul>
         <p className="px-1 text-xs text-muted-foreground">{native ? DEVICE_NOTE : WEB_NOTE}</p>

@@ -5,8 +5,10 @@
  * 用于将百分比配置换算为 cgroup 绝对值。
  */
 
+import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
-import { cpus, totalmem } from 'node:os'
+import { cpus, freemem, totalmem } from 'node:os'
+import { promisify } from 'node:util'
 
 /** 系统资源信息缓存（启动时读取一次即可） */
 let cachedSystemInfo: SystemInfo | null = null
@@ -54,6 +56,123 @@ async function readMemTotal(): Promise<number> {
     // /proc/meminfo 不可用（非 Linux）
   }
   return totalmem()
+}
+
+const execFileAsync = promisify(execFile)
+
+/** 整机内存占用（跨平台）；读不到时由调用方缺省该字段。 */
+export interface SystemMemory {
+  totalBytes: number
+  availableBytes: number
+  usedPercent: number
+}
+
+/** 可注入依赖，便于在非目标平台单测 Linux/macOS 分支。 */
+export interface SystemMemoryDeps {
+  platform?: NodeJS.Platform
+  totalmem?: () => number
+  freemem?: () => number
+  readProcMemInfo?: () => Promise<string | null>
+  runVmStat?: () => Promise<string | null>
+}
+
+/**
+ * 读取整机内存占用。
+ *
+ * - Linux：/proc/meminfo 的 MemTotal / MemAvailable
+ * - macOS：vm_stat 的「活动内存」= (Anonymous pages − Pages purgeable + Pages wired down
+ *   + Pages occupied by compressor) × pageSize，available = total − active
+ * - 其他（含 Windows）：os.totalmem() / os.freemem()（Windows 为可用物理内存）
+ *
+ * 读不到（total ≤ 0、available 非有限、或 macOS vm_stat 失败）返回 null，
+ * 由调用方缺省字段，绝不产出 0/0 或 NaN。
+ */
+export async function readSystemMemory(deps: SystemMemoryDeps = {}): Promise<SystemMemory | null> {
+  const platform = deps.platform ?? process.platform
+  const getTotal = deps.totalmem ?? totalmem
+
+  if (platform === 'darwin') {
+    const stdout = await (deps.runVmStat ?? runVmStat)()
+    if (stdout === null) return null
+    const activeBytes = parseDarwinActiveBytes(stdout)
+    if (activeBytes === null) return null
+    const totalBytes = getTotal()
+    return finalizeSystemMemory(totalBytes, totalBytes - activeBytes)
+  }
+
+  if (platform === 'linux') {
+    const content = await (deps.readProcMemInfo ?? readProcMemInfo)()
+    if (content !== null) {
+      const totalKb = parseMemInfoKb(content, 'MemTotal')
+      const availableKb = parseMemInfoKb(content, 'MemAvailable')
+      if (totalKb !== null && availableKb !== null) {
+        return finalizeSystemMemory(totalKb * 1024, availableKb * 1024)
+      }
+    }
+    return finalizeSystemMemory(getTotal(), (deps.freemem ?? freemem)())
+  }
+
+  return finalizeSystemMemory(getTotal(), (deps.freemem ?? freemem)())
+}
+
+/** 由 total/available 归一化；无效输入返回 null，available clamp 到 [0, total]。 */
+export function finalizeSystemMemory(
+  totalBytes: number,
+  availableBytes: number,
+): SystemMemory | null {
+  if (!Number.isFinite(totalBytes) || totalBytes <= 0) return null
+  if (!Number.isFinite(availableBytes)) return null
+  const available = Math.min(totalBytes, Math.max(0, availableBytes))
+  const usedPercent = Math.round(((totalBytes - available) / totalBytes) * 10000) / 100
+  return {
+    totalBytes: Math.floor(totalBytes),
+    availableBytes: Math.floor(available),
+    usedPercent,
+  }
+}
+
+/** 解析 macOS vm_stat 的「活动内存」字节数；缺关键计数返回 null。 */
+export function parseDarwinActiveBytes(stdout: string): number | null {
+  const pageSizeMatch = stdout.match(/page size of (\d+) bytes/)
+  const pageSize = pageSizeMatch ? Number(pageSizeMatch[1]) : 4096
+  if (!Number.isFinite(pageSize) || pageSize <= 0) return null
+  const page = (label: string): number | undefined => {
+    const line = stdout.split('\n').find((entry) => entry.trimStart().startsWith(label + ':'))
+    if (!line) return undefined
+    const match = line.match(/:\s*(\d+)/)
+    return match ? Number(match[1]) : undefined
+  }
+  const anonymous = page('Anonymous pages')
+  const purgeable = page('Pages purgeable') ?? 0
+  const wired = page('Pages wired down')
+  const compressed = page('Pages occupied by compressor')
+  if (anonymous === undefined || wired === undefined || compressed === undefined) return null
+  const activePages = Math.max(0, anonymous - purgeable) + wired + compressed
+  return activePages * pageSize
+}
+
+function parseMemInfoKb(content: string, key: string): number | null {
+  const match = content.match(new RegExp('^' + key + ':\\s+(\\d+)\\s+kB', 'm'))
+  if (!match) return null
+  const value = Number(match[1])
+  return Number.isFinite(value) ? value : null
+}
+
+async function readProcMemInfo(): Promise<string | null> {
+  try {
+    return await readFile('/proc/meminfo', 'utf-8')
+  } catch {
+    return null
+  }
+}
+
+async function runVmStat(): Promise<string | null> {
+  try {
+    const { stdout } = await execFileAsync('/usr/bin/vm_stat', [])
+    return stdout
+  } catch {
+    return null
+  }
 }
 
 /**

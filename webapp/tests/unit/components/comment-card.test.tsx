@@ -143,7 +143,7 @@ describe('CommentCard', () => {
       </MemoryRouter>,
     )
 
-    const summary = screen.getByText('Agent 1 已停用')
+    const summary = screen.getByText('智能体 1 已停用')
     expect(summary).toHaveClass('text-slate-400')
     expect(screen.queryByText('Boss')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '复制' })).not.toBeInTheDocument()
@@ -168,7 +168,7 @@ describe('CommentCard', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('执行者 → Agent 2')).toHaveClass('text-slate-400')
+    expect(screen.getByText('执行者 → 智能体 2')).toHaveClass('text-slate-400')
     const bubble = findAncestorWithClass(screen.getByText('用户消息内容'), 'bg-primary/10')
     expect(bubble).not.toBeNull()
     expect(document.querySelector('.bg-blue-50')).toBeNull()

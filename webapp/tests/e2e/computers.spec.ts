@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 
 test('Computer create, install guidance, rename, monitor page and delete stay on Server', async ({
@@ -52,12 +53,12 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   const card = page.getByRole('button', { name: '查看详情 Renamed' }).locator('..').locator('..')
   await expect(card.getByText('20260816051456-6a335a4155d9')).toBeVisible()
   await expect(card.getByText('40% 已用')).toBeVisible()
-  await expect(card.getByText('内存正常 · IO正常')).toBeVisible()
+  await expect(card.getByText('62% 已用')).toBeVisible()
   await page.getByRole('button', { name: '资源监控 Renamed' }).click()
   // 监控页：刷新按钮在标题栏右上角，关键指标与结论横幅齐备
   await expect(page.getByRole('button', { name: '刷新实时资源' })).toBeVisible()
   await expect(page.getByText('系统压力')).toBeVisible()
-  await expect(page.getByText('活跃会话 0')).toBeVisible()
+  await expect(page.getByText('进行中对话 0')).toBeVisible()
 
   // 离线后手动刷新仍保留在监控页，结论横幅人话化
   await page.request.post(`${serverUrl}/__test/offline`)
@@ -114,4 +115,66 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
       ),
     ),
   ).toBe(true)
+})
+
+const noopResource = (systemMemory?: {
+  totalBytes: number
+  availableBytes: number
+  usedPercent: number
+}) => ({
+  isolation: 'noop',
+  fallbackReason: null,
+  ...(systemMemory ? { systemMemory } : {}),
+  guard: {
+    psi: { memory: 'unavailable', io: 'unavailable' },
+    limits: { cpuCores: 0, memoryHighBytes: 0, memoryMaxBytes: 0 },
+  },
+  disk: {
+    status: 'ok',
+    path: '/',
+    totalBytes: 100_000,
+    availableBytes: 43_000,
+    usedBytes: 57_000,
+    warningPercent: 80,
+    blockPercent: 95,
+    usedPercent: 57,
+  },
+  btrfs: { health: { status: 'not_btrfs', path: '/' } },
+  thermal: { sensors: [] },
+  activeSessionCount: 0,
+  sessions: [],
+  heavyWorkloads: [],
+})
+
+async function openNoopComputerList(page: Page, serverUrl: string, resource: unknown) {
+  await page.request.post(serverUrl + '/__test/reset')
+  await page.request.post(serverUrl + '/api/computer/create', {
+    headers: { Authorization: 'Bearer fake-session' },
+    data: { name: 'Noop Mac' },
+  })
+  await page.route('**/api/computer/resource', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(resource) }),
+  )
+  await page.goto('/computers')
+  return page.getByRole('button', { name: '查看详情 Noop Mac' }).locator('..').locator('..')
+}
+
+test('noop 平台 + 有 systemMemory：展示内存值并显示中性「会话未监控」', async ({ page }) => {
+  const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
+  const card = await openNoopComputerList(
+    page,
+    serverUrl,
+    noopResource({ totalBytes: 8_000_000_000, availableBytes: 2_160_000_000, usedPercent: 73 }),
+  )
+  await expect(card.getByText('会话未监控')).toBeVisible()
+  await expect(card.getByText('73% 已用')).toBeVisible()
+  await expect(card.getByText('暂不可获取')).toHaveCount(0)
+})
+
+test('noop 平台 + 旧 daemon 缺 systemMemory：「暂不可获取」，不出现裸 —', async ({ page }) => {
+  const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
+  const card = await openNoopComputerList(page, serverUrl, noopResource())
+  await expect(card.getByText('会话未监控')).toBeVisible()
+  await expect(card.getByText('暂不可获取')).toBeVisible()
+  await expect(card.getByText('—', { exact: true })).toHaveCount(0)
 })

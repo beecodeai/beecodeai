@@ -446,6 +446,12 @@ const thermalSensor = strict({
 export const resourceResponse = strict({
   isolation,
   fallbackReason: z.string().nullable(),
+  // 老 Daemon 不返回该字段：缺省表示整机内存不可用，不能整体判失败。
+  systemMemory: strict({
+    totalBytes: z.number().int().nonnegative(),
+    availableBytes: z.number().int().nonnegative(),
+    usedPercent: z.number().min(0).max(100),
+  }).optional(),
   guard: strict({
     psi: strict({
       memory: z.enum(['ok', 'warning', 'critical', 'unavailable']),

@@ -6,59 +6,69 @@
 
 ### server（PostgreSQL 17）
 
-- 测试环境凭据来自 credential `BeeCodeAI 本地 PostgreSQL 17`（PG17_DATABASE_URL 管理 / PG17_APP_DATABASE_URL 宿主 app / PG17_SHARED_APP_DATABASE_URL 容器 app）。
-- env 文件变量不带 export，导入须 `set -a; source <env>; set +a`；缺 PG17_DATABASE_URL 时 server 测试整批挂且报错藏在 fixture 里，勿误判为代码回归。
+- 测试凭据来自 credential `BeeCodeAI 本地 PostgreSQL 17`（PG17_DATABASE_URL 管理 / PG17_APP_DATABASE_URL 宿主 app / PG17_SHARED_APP_DATABASE_URL 容器 app）；env 文件变量不带 export，须 `set -a; source <env>; set +a`。缺 PG17_DATABASE_URL 时 server 测试整批挂且报错藏在 fixture 里，勿误判为代码回归。
 - 建/删库：`npm run db:provision -- create|drop run <id>`（库名白名单 `^beecodeai_[a-z0-9_]{1,51}$`）。
 - `tests/business/*` 的 `rpc()` 是真实集成（随机端口 listen + fetch + 每用例隔离 PG 库），复核真实链路可直接跑 focused business 测试，不必另起完整 Server。
-- webapp 真实 acceptance：`npm run acceptance:webapp-e2e -- --acceptance-env-file=<绝对路径>`，Key 复用 llm-apikey.env（0600）。
-- 企业部署脚本回归：`node --test deploy/enterprise/deploy.test.mjs`（从仓库根运行，用 fake docker，不碰真实 Docker）。
+- webapp 真实 acceptance：`npm run acceptance:webapp-e2e -- --acceptance-env-file=<绝对路径>`，Key 复用 llm-apikey.env（0600）；企业部署脚本回归 `node --test deploy/enterprise/deploy.test.mjs`（仓库根运行，用 fake docker，不碰真实 Docker）。
 
 ### daemon
 
-- 测试三层归属见 `daemon/vitest.test-files.ts` 清单（unit 默认 / node-compat / bun-integration）；单跑指定文件先确认属于哪层再选 config，传错报 "No test files found"。
-- unit 清单内文件也可能 import bun:sqlite，须用 package.json 的 npm script（bun runtime）跑，不自己拼 npx。
+- 测试三层归属见 `daemon/vitest.test-files.ts` 清单（unit 默认 / node-compat / bun-integration）；单跑指定文件先确认属于哪层再选 config，传错报 "No test files found"。unit 清单内文件也可能 import bun:sqlite，须用 package.json 的 npm script（bun runtime）跑，不自己拼 npx。
 - node-compat 层 worker-bootstrap 测试先 `npm run build` 产出 dist/，否则环境性失败易误判为代码问题。
-- 测试若通过真实 production CLI（仅 dist）启动，dist 须在 Vitest root globalSetup 串行构建一次；不得为测试把生产 bin 回退到 tsx/source；build 的 error/signal/非零退出均 fail-closed。
-- bun:sqlite 相关生产语义——checkpoint、Message Store 的 WAL/事务/lease/refSeq/分页/只读锁——必须用真实 Bun 测试验证，不得 alias 回 better-sqlite3 作为默认门禁。
-- 性能微基准前后必须同 cwd、同 config、同命令（从 daemon/ 跑会触发 global-setup 全量 build，与仓库根直跑不可比）；同时记录 Vitest Duration 与 `/usr/bin/time -v`（wall/CPU/RSS）；必要时 `strace -f -e execve` 精确确认目标 login-shell/which/executable 未启动。
+- 测试通过真实 production CLI（仅 dist）启动：dist 必须先在测试 setup 构建；不得为测试把生产 bin 回退到 tsx/source；build 出现 error / signal / 非零退出一律 fail-closed。
+- bun:sqlite 相关生产语义（checkpoint、WAL、事务、分页、只读锁等）必须用真实 Bun 测试验证，不得 alias 回 better-sqlite3 作为默认门禁。
 
 ### webapp
 
-- 两个 e2e 是独立命令且常被漏跑：`npm run test:e2e`（Playwright，已 build 的 dist）与 `npm run acceptance:webapp-e2e`（环境见上节）。
-- 三模块本地验收：webapp/ 目录下 `npm run acceptance:local`，PG17 等凭据同样 set-a source 导入；就绪行 LOCAL_ACCEPTANCE_READY 为 JSON（含 serverUrl/webappUrl）；环境预置一台真实 daemon 电脑，离线态可经 UI 创建第二台；runtime-section 终态文本为 v{version} 形式，截图等待条件勿用加载态文案。
+- 两个 e2e 是独立命令且常被漏跑：`npm run test:e2e`（Playwright，已 build 的 dist）与 `npm run acceptance:webapp-e2e`；三模块本地验收 `npm run acceptance:local` 预置一台真实 daemon 电脑，离线态可经 UI 创建第二台。命令与数据播种见 `webapp/README.md`。就绪行 `LOCAL_ACCEPTANCE_READY` 是 JSON、`runtime-section` 终态文案 `v{version}`，截图等待条件勿用加载态文案。
 
 ### 通用
 
 - 断言端口关闭用 node:net 直连断言 ECONNREFUSED——本机 HTTP 代理会把 loopback 连接拒绝转成 502 响应，fetch().rejects 断言在本机失效。
-- 三模块测试套件并发跑会 CPU 争用产生超时类 flake，复核以串行为准；既有坏测试用 main 基线差分判恶化。
-- 全量测试出现单个超时或 hook（如 `afterEach`）失败时，先隔离重跑该用例定性：通过记为并发/资源争用类 flake，不作为 blocking 误报；仍失败再按回归处理。
+- 三模块并发跑会 CPU 争用出超时类 flake；复核以串行为准，单个超时 / hook（如 `afterEach`）失败先隔离重跑（通过记并发 / 资源争用类 flake、不作 blocking），仍失败再按回归，既有坏测试用 main 基线差分判恶化。
 
 ## 数据库迁移（server）
 
-- 已应用迁移（`server/drizzle/*.sql` 与 `_journal.json` 的既有条目）**不可修改**。migrator 按 `created_at` 跳过已应用迁移、**不校验文件 hash**：改已应用迁移对线上库是 no-op，只会让全新库与已部署库结构分叉；`0000` canonical 尤不可变。
-- 结构变更只改 `server/src/db/schema.ts`，再在 `server/` 下执行 `npx drizzle-kit generate`，它产出新迁移 SQL 并写入链尾快照 `drizzle/meta/<tag>_snapshot.json`。
-- `drizzle-kit generate` 只读 `meta/` 下文件名排序最后一个快照作为基线（缺中间号不影响）；链尾快照必须与 `schema.ts` 一致，否则会生成伪迁移。
-- **`meta/` 只保留链尾一份快照**：generate 产出新的 `<新tag>_snapshot.json` 后，删除上一版 `<旧tag>_snapshot.json`。保留历史快照会让每次迁移提交多出约 3k 行全量文件；只留链尾时 git 以 rename 识别，diff 只显示相对上一版的变化。`npm run db:check` 会校验 `meta/` 恰好只有链尾一份。
-- 仅"对账/数据迁移"允许手写 SQL，且必须 `npm run db:check` 全绿并经 review 明确认可。
-- `npm run db:check`（属于 `npm run check`）：从 `0000` 顺序迁移到最新，与 `schema.ts` 直接建库的结果做 `pg_catalog` **结构级比对**；同时校验链尾快照唯一且新鲜，并内置阳性对照（注入一处差异必须报错）。有差异即失败并打印 `only-migrations` / `only-schema` 行。
-- 命令（env 变量不带 export）：`set -a; source <PG17 env>; set +a; npm run db:check`。
-- **破坏性迁移（DROP TABLE / DROP COLUMN）的回滚评估要实测 ORM 生成的 SQL**：回退旧 binary 依赖部署前 DB 备份——旧 binary 用 table 对象 select（如 `select({ agent: agents })`）时，drizzle 会展开成显式列清单（含被删列），未恢复备份前该查询直接 `42703 column does not exist`（删表为 `42P01`）。回滚口径写成「恢复 DB 备份 + 回退镜像」绑定，不能只回退镜像；判据用目标 ORM 实际生成的 SQL 实测（drizzle 用 `.toSQL()` 打印），不凭印象。
-- **「清理残留」类验收的 grep 口径**：同时覆盖英文标识符、语义等价的本地语言词（如「记忆池」）与大小写变体，例 `rg -ni 'memoryPool|记忆池' server/src daemon/src webapp/src`（或等价 `grep -rniE`）；豁免范围（不可改的历史迁移、docs 历史文本、必需的负向断言/fixture）写死在提案里，不只在实施时口头说明。
+- 已应用迁移（`server/drizzle/*.sql` 与 `_journal.json` 既有条目）**不可修改**：migrator 按 `created_at` 跳过、**不校验文件 hash**，改了只让全新库与已部署库分叉；`0000` canonical 尤其不可变。结构变更只改 `server/src/db/schema.ts`，在 `server/` 执行 `npx drizzle-kit generate`。
+- `generate` 以 `meta/` 下文件名排序最后一个快照为基线（缺中间号不影响）；链尾快照必须与 `schema.ts` 一致，否则生成伪迁移。**`meta/` 只保留链尾一份快照**：generate 后删掉上一版，避免每次迁移多出约 3k 行全量 diff。
+- 仅「对账 / 数据迁移」允许手写 SQL，且必须 `npm run db:check` 全绿并经 review 认可；`npm run db:check`（属于 `npm run check`；命令 `set -a; source <PG17 env>; set +a; npm run db:check`）从 `0000` 迁移到最新，与 `schema.ts` 直接建库结果做 `pg_catalog` **结构级比对**，校验链尾快照唯一且新鲜，并内置阳性对照（注入差异必须报错）；有差异打印 `only-migrations` / `only-schema`。
+- **破坏性迁移（DROP TABLE / DROP COLUMN）回滚要实测 ORM 生成的 SQL**：旧 binary 回退依赖部署前 DB 备份——drizzle 会把 `select({ agent: agents })` 展开成含被删列的显式清单，未恢复备份即 `42703`（删表 `42P01`）；回滚口径写成「恢复 DB 备份 + 回退镜像」绑定，判据用 `.toSQL()` 实测，不凭印象。
+- **「清理残留」类验收的 grep 口径**：覆盖英文标识符、语义等价的本地词与大小写变体（例 `rg -ni 'memoryPool|记忆池' server/src daemon/src webapp/src`）；豁免范围（不可改的历史迁移、docs 历史文本、必需的负向断言 / fixture）写死在提案里。
 
 ## 送审门禁
 
 `request-review` 前，除各模块聚合门禁（server `npm run check`、daemon `bun run check`、webapp `npm run check`）外，还必须逐条满足以下自查项：
 
-- **合并态全量门禁**：PR 落后 main，或 main 已含迁移 / 数据模型 / 密文字段变更时，必须在「本分支 + 最新 main」的合并态跑全量门禁，不能只看 GitHub 的 `mergeable` / 文件无重叠——`mergeable` 只证明文本可合，不证明合并后的 schema 与代码自洽。
-  - 测试夹具不得硬编码可能被迁移删除或加密的列 / 字段，改用与迁移同步的 helper（如 SEC-01 的 `encryptSeededSecrets`）。
-  - 反例（AUTH-02）：main `0052_drop-legacy-memory.sql` 删除 `agents.memoryPoolId`、SEC-01 加密 `computers.computerToken`，测试夹具仍硬编码旧列 / 明文，分支上单测全绿，合并后才红。
+- **合并态全量门禁**：PR 落后 main，或 main 已含迁移 / 数据模型 / 密文字段变更时，必须在「本分支 + 最新 main」的合并态跑全量门禁，不能只看 GitHub 的 `mergeable` / 文件无重叠——`mergeable` 只证明文本可合，不证明合并后的 schema 与代码自洽。测试夹具不得硬编码可能被迁移删除或加密的列 / 字段，改用与迁移同步的 helper。
+  - 反例：main 删列 / 加密字段后，测试夹具仍硬编码旧列 / 明文，分支单测全绿、合并后才红。
 - **门禁退出码不得被管道吞掉**：门禁命令不得用管道尾部取退出码，必须以真实退出码为准（合法管道仍可用）；显式核对退出码，或用 `set -o pipefail`。
-  - 反例（AUTH-02）：`npm run lint 2>&1 | tail` 的退出码取自 `tail`（恒 0），掩盖 lint 失败，被 reviewer `request-changes`。
-- **实现前逐条对照已批准合同**：动手前逐条对照已批准提案的逐字约定（CLI 参数名 / 默认值 / 错误行为，接口字段与错误码，数据模型等）；发现必须偏离，先在任务评论显式提出变更与理由并取得确认，再改代码，不得自行发挥或夹带。送审评论须写明对照结论（逐条一致，或列出已确认的偏离项）。
-  - 反例（REVEAL-01）：v3.1 §7 定稿 `--env-text ''` 忽略并提示用 `--clear-env`，送审版把空串映射成清空，被 reviewer `request-changes`。
-- **用户可见改动的真实 E2E 送审前逐条跑完**：改动含用户可见效果时，逐条跑与本改动相关的真实 E2E（webapp `npm run test:e2e`、`npm run acceptance:webapp-e2e`，用法见「测试 / webapp」），并在送审评论贴出逐条结果；确实跑不了的，必须在送审评论显式列出「未跑项 + 原因」交 Boss 接受为缺口，不得默认不计。
-  - 反例（REVEAL-01）：只跑 `02-credential-crud`，`03-provider-crud` 未跑且未在评论列缺口，被 reviewer `request-changes`。
-- **用户可见交互改动要真机实测**：涉及 WebView 上的滚动 / 输入 / 弹层 / 选择器 / 日期选择时，`request-review` 前在真机上走一遍，并附 adb 截图或录屏（见 `webapp/README.md`「真机调试」）；桌面 Chromium / WebView e2e 与静态截图不能单独作数；真机跑不了的，在送审评论列明。e2e 只有绕过真实交互路径（元素在可访问性树里点不到）才能通过时，先查为什么点不到，不继续适配测试。
+  - 反例：`npm run lint 2>&1 | tail` 的退出码取自 `tail`（恒 0），掩盖 lint 失败。
+- **实现前逐条对照已批准合同**：动手前逐条对照已批准提案的逐字约定（CLI 参数名 / 默认值 / 错误行为，接口字段与错误码，数据模型等）；必须偏离时，先在任务评论提出变更与理由并取得确认，再改代码，不得自行发挥或夹带。送审评论须写明对照结论（逐条一致，或列出已确认的偏离项）。
+  - 反例：定稿 `--env-text ''` 忽略并提示用 `--clear-env`，送审版把空串映射成清空，被 reviewer `request-changes`。
+- **用户可见改动要真跑真看**：含用户可见效果时，逐条跑相关真实 E2E（`npm run test:e2e`、`npm run acceptance:webapp-e2e`，见「测试 / webapp」）并在送审评论贴结果；涉及 WebView 滚动 / 输入 / 弹层 / 选择器 / 日期选择时，`request-review` 前真机走一遍并附 adb 截图或录屏（见 `webapp/README.md`「真机调试」），桌面 Chromium / 静态截图不能单独作数；e2e 只有绕过真实交互路径（元素在可访问性树里点不到）才能通过时，先查为什么点不到，不继续适配测试；确实跑不了的，在送审评论列明「未跑项 + 原因」交 Boss 接受为缺口。
+  - 反例：只跑 `02-credential-crud`，`03-provider-crud` 未跑且未在评论列缺口。
+
+## Review
+
+reviewer 审查与 executor 设计自查共用；review 的默认立场是**做减法**，不主动补全。
+
+- **不主动加约束**：reviewer 不得主动要求增加枚举 / 白名单 / 校验这类约束；要加即扩大范围，须先经 Boss 决策。
+- **人类原话信息项对照**：人类评论里明确列出的字段 / 数值 / 范围 / 展示维度，executor 在提案或送审评论里逐字抄成 checklist（数值连维度，写明出处与实现字段）；reviewer 不看 executor 的字段列，回到人类原话重新抄一遍回扫，漏项即 blocking。锚定人类原话，不是已批准合同。
+
+## 交付物与素材门禁
+
+涉及视频、版式、对外材料或跨人交付时，除上面的送审门禁外还要逐条自查：
+
+- **视频 / 动效交付要抽「首帧 + 末帧 + 转场」并量化亮度与内容**：只有「0 黑帧」不算通过——`blackdetect` 会放过 near-black；断言要写成「末帧 = 指定画面，mean ≈ X」。
+  - 反例（SALES-01）：成片末尾 0.8s 淡出，末帧亮度只剩 58/255，`blackdetect` 仍报 0 黑帧，被 Boss 退回。
+- **版式规格必须附验证视口**：给或收比例 / 间距 / 字号类规格时同时写明验证视口（至少 1366×768 与 1920×1080），两端都过才算数；只在一个视口签字等于用同一前提复核。
+  - 反例（SALES-01）：卡片比例规格「≤1.4×」没附视口、实施只在 1600×900 验过，1366×768 下超限；事后三方都拿不出留痕数据，只能按未验证处理。
+- **交付给人的文件不要封装**：一律单文件 Markdown 链接（对方手机上能直接点开），压缩包只作内部归档。
+  - 反例（SALES-01）：把 12 个文件打成一个 zip 当交付物，被 Boss 退回「不要发压缩包给我，压缩包我看不了」。
+- **事实性断言必须回到源文本或真实界面抽查**：写「某文件 / 页面包含 X」之前先 `grep` 源文本或看真实界面；只看低分辨率缩略图不算验证。
+  - 反例（SALES-01）：三人从同一张 42dpi 全页缩略图得出「客户版页内有来源声明」的同一错误结论，实际只有代码注释。
+- **签字必须写明覆盖范围**：「通过 / 已复核」要写成「已看：封面 / 内页 / 末页」，范围之外的不能算签。
+  - 反例（SALES-01）：只看了 deck 首页 + 宣传册封面 + 单页，却写了「物料视觉通过」，被 Boss 追问后才发现 11 页内页与宣传册内页没看。
 
 ## 提交
 

@@ -274,7 +274,7 @@ export function ModelSelectField({
           <DrawerHeader>
             <DrawerTitle>{codeBuddyView === 'sites' ? '登录 CodeBuddy' : '选择模型'}</DrawerTitle>
             <DrawerDescription className="sr-only">
-              选择自配模型或当前 Runtime 的内置模型
+              选择自配模型或当前编程引擎的内置模型
             </DrawerDescription>
           </DrawerHeader>
           {codeBuddyView === 'models' && showBuiltin && (

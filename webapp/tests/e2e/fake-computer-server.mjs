@@ -150,6 +150,7 @@ function canonicalFilePath(ref) {
 const resource = {
   isolation: 'cgroup',
   fallbackReason: null,
+  systemMemory: { totalBytes: 8_000_000_000, availableBytes: 3_040_000_000, usedPercent: 62 },
   guard: {
     psi: { memory: 'ok', io: 'ok' },
     limits: { cpuCores: 4, memoryHighBytes: 4_294_967_296, memoryMaxBytes: 8_589_934_592 },
@@ -260,7 +261,11 @@ const pausedVisualSession = {
   id: 286,
   taskId: 86,
   agentId: 108,
+  computerId: 2,
+  desiredState: 'ended',
   desiredReason: 'agent_paused',
+  lastStatus: 'idle',
+  desiredEndedAt: 2000,
 }
 
 const gooseMessageEvents = [

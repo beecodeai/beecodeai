@@ -7,7 +7,7 @@ const {
   mockCreateClient,
   mockCreateSession,
   mockGetSession,
-  mockBridge,
+  mockMimoSession,
   mockResolveExternalProduct,
 } = vi.hoisted(() => ({
   mockBuildProvider: vi.fn(),
@@ -15,7 +15,7 @@ const {
   mockCreateClient: vi.fn(),
   mockCreateSession: vi.fn(),
   mockGetSession: vi.fn(),
-  mockBridge: vi.fn(),
+  mockMimoSession: vi.fn(),
   mockResolveExternalProduct: vi.fn(),
 }))
 
@@ -34,8 +34,8 @@ vi.mock('@opencode-ai/sdk', () => ({
 vi.mock('../../../src/services/model-utils.js', () => ({
   resolveProviderModelInfo: vi.fn(() => ({ modelID: 'model-a' })),
 }))
-vi.mock('../../../src/runtime/opencode/OpenCodeRuntimeSession.bridge.js', () => ({
-  OpenCodeRuntimeSession: mockBridge,
+vi.mock('../../../src/runtime/mimo/MimoRuntimeSession.js', () => ({
+  MimoRuntimeSession: mockMimoSession,
 }))
 
 import { createMimoWorkerSession } from '../../../src/runtime/mimo/worker-adapter'
@@ -53,7 +53,6 @@ const config: WorkerStartConfig = {
     OPENAI_API_KEY: 'key-a',
     OPENAI_BASE_URL: 'https://provider-a.example/v1',
     OPENAI_MODEL: 'model-a',
-    OPENCODE_AGENT: 'agent-mode',
   },
   systemPrompt: 'system-a',
 }
@@ -81,14 +80,13 @@ describe('createMimoWorkerSession', () => {
     })
     mockCreateSession.mockResolvedValue({ data: { id: 'mimo-new' } })
     mockGetSession.mockResolvedValue({ data: { id: 'mimo-old' } })
-    mockBridge.mockImplementation(
-      class {
-        readonly runtimeSessionId: string
-        constructor(init: { opencodeSessionId: string }) {
-          this.runtimeSessionId = init.opencodeSessionId
-        }
-      },
-    )
+    mockMimoSession.mockImplementation(function (
+      this: { runtimeSessionId: string; ready: ReturnType<typeof vi.fn> },
+      init: { opencodeSessionId: string },
+    ) {
+      this.runtimeSessionId = init.opencodeSessionId
+      this.ready = vi.fn().mockResolvedValue(undefined)
+    })
   })
 
   it('fails before startup when bootstrap modelProviderId is missing', async () => {
@@ -125,9 +123,10 @@ describe('createMimoWorkerSession', () => {
       body: { title: 'BeeCodeAI Session 585616' },
       throwOnError: true,
     })
-    expect(mockBridge).toHaveBeenCalledWith(
+    expect(mockMimoSession).toHaveBeenCalledWith(
       expect.objectContaining({
         opencodeSessionId: 'mimo-new',
+        model: { providerID: 'provider-a', modelID: 'model-a' },
         systemPrompt: 'system-a',
         serverInstance: expect.any(Object),
       }),

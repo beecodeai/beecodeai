@@ -7,7 +7,7 @@ import { triggerRecurringOccurrence } from './recurring-task.js'
 import { recordTaskEvent } from './task-events.js'
 
 export const AUTO_FOLLOW_UP_PROMPT =
-  '[@{executorName}](mention://agent/{executorId}) 请回顾任务目标、最近进展和未完成事项，继续推进任务。先自己检查、检验：交付不合格、不完整、留下尾巴就是没完成，不要交给 Boss 明显有问题的结果；反思自己的交付，找事情做，把没做好的做好，不要干等，不要每次都回复没用的废话。决策、交付、代码要研究清楚、考虑充分再定，把依据讲明白——理由、研究证据、设计依据，从用户角度，以用户需求和体验为标准做判断；给推荐决策写到提案，提案要附设计原型、交互效果，让 Boss 能直接看清楚、看明白。若在等待外部结果，请立即检查并持续跟进；若是协调任务，请检查并推动相关任务。有新的进展或问题就评论汇报，不要只汇报现状后结束，有阻塞请处理或明确上报；若确认已无任何 Agent 可执行的事项、只剩 Boss 处理且交付已自查合格，直接说明「已完成并自查合格」，由 reviewer 核验后关闭自动跟进。'
+  '[@{executorName}](mention://agent/{executorId}) 请按系统提示词的要求继续推进任务，不要只回复没用的废话。若已无任何 Agent 可执行的事项、只剩 Boss 处理且交付已自查合格，请说明「已完成并自查合格」，由 reviewer 核验后关闭自动跟进。'
 
 export interface SchedulerOptions {
   now?: () => number
@@ -152,7 +152,7 @@ export class Scheduler {
             .from(agents)
             .where(eq(agents.id, task.executorAgentId))
             .limit(1)
-          const executorName = executor?.name ?? `未知 Agent（ID: ${task.executorAgentId}）`
+          const executorName = executor?.name ?? `未知智能体（ID: ${task.executorAgentId}）`
           if (!executor) {
             console.warn(
               JSON.stringify({

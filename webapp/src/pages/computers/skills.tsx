@@ -85,7 +85,7 @@ export function ComputerSkillsPage() {
           <div className="flex flex-col items-center justify-center gap-2 px-6 pt-20 text-center">
             <p className="text-sm text-foreground">这台电脑还没有 Skills</p>
             <p className="text-xs leading-5 text-muted-foreground">
-              Agent 可在 <code className="font-mono">~/.agents/skills</code> 创建
+              智能体可在 <code className="font-mono">~/.agents/skills</code> 创建
               SKILL.md，保存后即刻出现在这里
             </p>
           </div>

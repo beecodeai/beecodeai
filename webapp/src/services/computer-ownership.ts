@@ -25,7 +25,7 @@ export function sortAgentsByOrderAndName<T extends Pick<ComputerOwnedAgent, 'nam
 
 export function getComputerLabel(computerId: number, computers: Computer[]): string {
   const computer = computers.find((item) => item.id === computerId)
-  if (!computer) return '未知 Computer'
+  if (!computer) return '未知电脑'
   return computer.deletedAt === null ? computer.name : `${computer.name}（已删除）`
 }
 
