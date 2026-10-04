@@ -212,5 +212,6 @@ export const handleRuntimeInstall: RpcHandler<
   if (!isInstallableRuntimeType(params.runtimeType)) {
     throw new RpcError('InvalidParams', '内嵌 Runtime 无需单独安装')
   }
-  return getToolInstaller().install(params.runtimeType)
+  // 线上合同只回 installing；阶段与失败详情由 runtimeInfo 轮询下发。
+  return { installing: getToolInstaller().install(params.runtimeType).installing }
 }
