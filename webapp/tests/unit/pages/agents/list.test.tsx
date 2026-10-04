@@ -101,7 +101,7 @@ describe('AgentsList', () => {
   it('exposes a stable named entry and navigates to Agent detail', async () => {
     renderList()
 
-    fireEvent.click(screen.getByRole('button', { name: '打开 Agent QA Agent' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开智能体 QA Agent' }))
     expect(await screen.findByText('Agent 详情')).toBeInTheDocument()
   })
 

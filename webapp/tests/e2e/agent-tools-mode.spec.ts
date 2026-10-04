@@ -34,7 +34,7 @@ test('Agent tools mode defaults to PTC and keeps both subtitles on one line', as
 
   const picker = page.getByRole('dialog', { name: '选择模式' })
   await expect(picker).toBeVisible()
-  const standardSubtitle = picker.getByText('功能完整的编码 Agent', { exact: true })
+  const standardSubtitle = picker.getByText('功能完整的编码智能体', { exact: true })
   const ptcSubtitle = picker.getByText('能力和标准模式相同，更高效更省Token', {
     exact: true,
   })

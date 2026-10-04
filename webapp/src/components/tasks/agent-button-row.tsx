@@ -65,7 +65,7 @@ export const AgentButtonRow = memo(function AgentButtonRow({
             <SessionStateIndicator
               key={session.id}
               state={presentation.state}
-              name={agents.find((agent) => agent.id === session.agentId)?.name ?? '已删除 Agent'}
+              name={agents.find((agent) => agent.id === session.agentId)?.name ?? '已删除智能体'}
               detail={presentation.detail}
               reachability={presentation.reachability}
               onClick={onAgentClick ? () => onAgentClick(session.id) : undefined}

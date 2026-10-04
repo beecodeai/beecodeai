@@ -118,7 +118,7 @@ describe('Agent copy through create page', () => {
       </MemoryRouter>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '复制 Agent' }))
+    fireEvent.click(screen.getByRole('button', { name: '复制智能体' }))
 
     const nameInput = await screen.findByPlaceholderText('例如：代码助手')
     expect(nameInput).toHaveValue('')
@@ -126,7 +126,7 @@ describe('Agent copy through create page', () => {
     expect(screen.getByRole('spinbutton', { name: '排序' })).toHaveValue(4)
     expect(screen.getAllByRole('button', { name: /QA Computer/ }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('button', { name: /codebuddy/i }).length).toBeGreaterThan(0)
-    expect(screen.getByPlaceholderText('可选，Agent 的描述信息')).toHaveValue('Copied description')
+    expect(screen.getByPlaceholderText('可选，智能体的描述信息')).toHaveValue('Copied description')
     expect(await screen.findByText('Provider QA · provider-model')).toBeInTheDocument()
 
     fireEvent.change(nameInput, { target: { value: 'New Agent' } })
@@ -324,7 +324,7 @@ describe('Agent copy through create page', () => {
       </MemoryRouter>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '复制 Agent' }))
+    fireEvent.click(screen.getByRole('button', { name: '复制智能体' }))
 
     // 复制源已是 DSH 且 toolsMode=native：默认显示「标准模式」。
     fireEvent.click(await screen.findByRole('button', { name: '标准模式' }))

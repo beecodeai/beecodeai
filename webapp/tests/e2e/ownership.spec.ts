@@ -9,8 +9,8 @@ test('two Computers preserve Agent and localPath ownership without Daemon routin
 
   await page.goto('/agents')
   await expect(page.getByRole('heading', { name: 'Agent' })).toBeVisible()
-  await page.getByRole('button', { name: '创建 Agent' }).click()
-  await expect(page.getByRole('heading', { name: '创建 Agent' })).toBeVisible()
+  await page.getByRole('button', { name: '创建智能体' }).click()
+  await expect(page.getByRole('heading', { name: '创建智能体' })).toBeVisible()
   await page.getByRole('button', { name: '选择 Computer' }).click()
   await expect(page.getByRole('button', { name: 'Alpha' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Beta Offline' })).toBeVisible()
@@ -54,7 +54,7 @@ test('Agent Runtime models stay scoped to the selected Computer', async ({ page 
   await page.request.post(`${serverUrl}/__test/ownership`)
 
   await page.goto('/agents')
-  await page.getByRole('button', { name: '创建 Agent' }).click()
+  await page.getByRole('button', { name: '创建智能体' }).click()
   await page.getByRole('button', { name: '选择 Computer' }).click()
   await page.getByRole('button', { name: 'Alpha' }).click()
   await page.getByRole('button', { name: 'Alpha' }).click()
@@ -90,7 +90,7 @@ test('CodeBuddy login offers two sites and refreshes official model IDs', async 
   await page.request.post(`${serverUrl}/__test/ownership`)
 
   await page.goto('/agents')
-  await page.getByRole('button', { name: '创建 Agent' }).click()
+  await page.getByRole('button', { name: '创建智能体' }).click()
   await page.getByRole('button', { name: '选择 Computer' }).click()
   await page.getByRole('button', { name: 'Alpha' }).click()
   await page.getByRole('button', { name: '选择 Runtime' }).click()

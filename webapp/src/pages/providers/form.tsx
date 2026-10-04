@@ -357,7 +357,7 @@ export function ProviderForm() {
             <DrawerHeader className="text-left">
               <DrawerTitle className="break-words leading-snug">删除「{detail?.name}」</DrawerTitle>
               <DrawerDescription className="mt-2 leading-6">
-                删除后，此模型配置不再显示，API Key 会被清空；引用它的 Agent
+                删除后，此模型配置不再显示，API Key 会被清空；引用它的智能体
                 会保留原配置，并在下次启动时失败。
               </DrawerDescription>
             </DrawerHeader>
@@ -367,7 +367,7 @@ export function ProviderForm() {
                 error={impactError}
                 sections={[
                   {
-                    title: '引用此模型的 Agent',
+                    title: '引用此模型的智能体',
                     items: id ? agentsAffectedByProvider(id, agents) : [],
                   },
                 ]}
@@ -394,14 +394,14 @@ export function ProviderForm() {
               保存模型配置「{detail?.name}」
             </DrawerTitle>
             <DrawerDescription className="mt-2 leading-6">
-              保存后以下 Agent 的模型配置会失效（显示配置不可用），需要重新选择模型。
+              保存后以下智能体的模型配置会失效（显示配置不可用），需要重新选择模型。
             </DrawerDescription>
           </DrawerHeader>
           <div className="px-4">
             <DeletionImpactList
               loading={false}
               error=""
-              sections={[{ title: '引用被移除模型的 Agent', items: saveImpactAgents }]}
+              sections={[{ title: '引用被移除模型的智能体', items: saveImpactAgents }]}
             />
           </div>
           <DrawerFooter>

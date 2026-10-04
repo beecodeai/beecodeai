@@ -42,7 +42,7 @@ describe('SystemEventCard', () => {
         type: 'agents_updated' as const,
         changes: [{ action: 'assign_agent' as const, agentId: 'agent-1' }],
       },
-      '分配了 Agent: agent-1',
+      '分配了智能体：agent-1',
     ],
     [
       {
@@ -202,7 +202,7 @@ describe('SystemEventCard', () => {
   })
 
   it.each([
-    [{ action: 'assign_agent' as const, agentId: 'alpha' }, '分配了 Agent: alpha'],
+    [{ action: 'assign_agent' as const, agentId: 'alpha' }, '分配了智能体：alpha'],
     [
       {
         action: 'pause_agent' as const,
@@ -223,7 +223,7 @@ describe('SystemEventCard', () => {
     ],
     [
       { action: 'remove_agent' as const, agentId: 'alpha', fromStatus: 'active' as const },
-      '移除了 Agent: alpha',
+      '移除了智能体：alpha',
     ],
     [
       {

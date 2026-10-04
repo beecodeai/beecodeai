@@ -105,7 +105,7 @@ export function Models() {
             <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center">
               <Brain size={32} className="opacity-40" />
             </div>
-            <p className="text-sm">还没有自己的模型，Agent 会用内置模型</p>
+            <p className="text-sm">还没有自己的模型，智能体会用内置模型</p>
             <Button variant="ghost" size="sm" onClick={() => navigate('/models/create')}>
               创建模型配置
             </Button>

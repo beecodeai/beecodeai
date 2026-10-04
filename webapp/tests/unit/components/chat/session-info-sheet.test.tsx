@@ -95,7 +95,7 @@ describe('SessionInfoSheet', () => {
       [
         '任务：[会话信息](mention://task/43156)（beecodeai#43156）',
         'Session ID：3344',
-        'Agent：example（ID：53）',
+        '智能体：example（ID：53）',
         'Computer：example（ID：1）',
       ].join('\n'),
     )

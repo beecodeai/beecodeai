@@ -23,7 +23,7 @@ describe('validateRecurringState', () => {
       isRecurring: true,
       recurringAgentId: null,
     }
-    expect(validateRecurringState(state)).toBe('请选择默认执行 Agent')
+    expect(validateRecurringState(state)).toBe('请选择默认执行智能体')
   })
 
   it('手动触发 + 已选 Agent → 无错误', () => {

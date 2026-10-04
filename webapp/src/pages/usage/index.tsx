@@ -177,7 +177,7 @@ export const UsagePage: FC = () => {
                 <>
                   <p className="font-medium">尚未安装用量提取工具</p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    安装 ccusage 后即可读取这台电脑的 Agent Runtime 用量
+                    安装 ccusage 后即可读取这台电脑的智能体 Runtime 用量
                   </p>
                   <Button className="mt-4" onClick={() => void installCcusage()}>
                     安装 ccusage
