@@ -105,7 +105,7 @@ export const useModelPerformanceStore = create<ModelPerformanceState>()((set, ge
       set({ loading: true, error: null })
       try {
         const client = getClient()
-        if (!client) throw new Error('未连接 Server')
+        if (!client) throw new Error('未连接服务器')
         const until = Date.now()
         const since = until - targetDays * 24 * 60 * 60 * 1000
         const bucket = targetDays === 1 ? 'hour' : 'day'

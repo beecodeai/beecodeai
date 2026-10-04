@@ -38,7 +38,7 @@ export type CodexServerRequestEvent =
 
 const UNSUPPORTED_REQUEST_ERROR: CodexServerRequestError = {
   code: -32001,
-  message: 'BeeCodeAI daemon does not support interactive app-server requests',
+  message: '艺爪编程守护进程不支持交互式 app-server 请求',
 }
 
 function rejectionFor(method: string): unknown | undefined {

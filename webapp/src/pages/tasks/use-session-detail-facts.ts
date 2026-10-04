@@ -41,13 +41,44 @@ export function useSessionDetailFacts(
     fact: ResourceFact
   } | null>(null)
   const generation = useRef(0)
+  const runtimeGeneration = useRef(0)
 
+  const loadRuntimeInfo = useCallback(() => {
+    if (!sessionId) return
+    const client = getClient()
+    if (!client) return
+    const requestGeneration = ++runtimeGeneration.current
+    const isCurrent = () => runtimeGeneration.current === requestGeneration
+    void (async () => {
+      try {
+        const result = await client.session.runtimeInfo({ sessionId })
+        if (!isCurrent()) return
+        setRuntimeInfo(result)
+      } catch (error) {
+        if (!isCurrent()) return
+        console.error('[SessionDetail] Failed to load runtime info:', error)
+      }
+    })()
+  }, [sessionId])
+
+  // 进入会话详情页时读取一次 Runtime 上下文，供标题栏环形用量展示
+  useEffect(() => {
+    if (!session?.computerId) return
+    loadRuntimeInfo()
+    return () => {
+      runtimeGeneration.current += 1
+    }
+  }, [loadRuntimeInfo, session?.computerId])
+
+  // 打开会话详情 Sheet 时刷新运行事实；关闭期间不请求
   useEffect(() => {
     if (!open || !sessionId || !session?.computerId) return
     const client = getClient()
     if (!client) return
     const requestGeneration = ++generation.current
     const isCurrent = () => generation.current === requestGeneration
+
+    loadRuntimeInfo()
 
     void (async () => {
       try {
@@ -70,23 +101,19 @@ export function useSessionDetailFacts(
       }
     })()
 
-    void (async () => {
-      try {
-        const result = await client.session.runtimeInfo({ sessionId })
-        if (!isCurrent()) return
-        setRuntimeInfo(result)
-      } catch (error) {
-        if (!isCurrent()) return
-        console.error('[SessionDetail] Failed to load runtime info:', error)
-      }
-    })()
-
     void refreshSessionStatus(sessionId)
     void refreshComputerHealth(session.computerId)
     return () => {
       generation.current += 1
     }
-  }, [open, refreshComputerHealth, refreshSessionStatus, session?.computerId, sessionId])
+  }, [
+    open,
+    loadRuntimeInfo,
+    refreshComputerHealth,
+    refreshSessionStatus,
+    session?.computerId,
+    sessionId,
+  ])
 
   const currentWorkdirFact = useMemo(
     () => deriveWorkdirFact(sessionStatusEntry),

@@ -122,7 +122,8 @@ test('renders eight icon-only Session states and keeps long names inside narrow 
   ).toBe(true)
   await expect(page.getByLabel('返回')).toBeVisible()
   await expect(page.getByText('feature/session-state-visual-layout')).toHaveCount(0)
-  await expect(page.getByLabel(/上下文用量/)).toHaveCount(0)
+  // 进入会话详情页即自动加载上下文用量；Git 分支仍等打开详情 Sheet 后才读取
+  await expect(page.getByLabel(/上下文用量/)).toBeVisible()
 
   await page.getByLabel('返回').click()
   await page.getByRole('button', { name: /Visual Agent 2：空闲/ }).click()

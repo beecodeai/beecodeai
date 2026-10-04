@@ -8,7 +8,7 @@ export function canDownloadPreviewUrl(contentRef: string): boolean {
 export async function downloadPreviewFile(contentRef: string, filename?: string): Promise<void> {
   if (!fileResourceKind(contentRef)) throw new Error('不支持下载此文件地址')
   const url = await getFileResourceUrl(contentRef, { filename, download: true })
-  if (isFileResourceUrl(url)) throw new Error('无法连接 Server，请稍后重试')
+  if (isFileResourceUrl(url)) throw new Error('无法连接服务器，请稍后重试')
   try {
     await enqueueDownload({
       url,

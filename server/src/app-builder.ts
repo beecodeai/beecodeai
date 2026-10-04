@@ -430,7 +430,7 @@ export function buildApp({
   // daemon 安装引导：/install.sh 与 /install.ps1 由 Server 按最新制品与部署代号现场生成，
   // 不带 /dl 前缀（制品仍走 /dl/<buildId>）。显式路由先于静态/SPA 回落注册，带扩展名也不会命中 SPA 回退。
   const installBootstrap = (format: 'posix' | 'windows'): Response => {
-    const noArtifact = 'BeeCodeAI install bootstrap unavailable: no daemon artifact'
+    const noArtifact = '艺爪编程 install bootstrap unavailable: no daemon artifact'
     const unavailable = (status: number, body: string) =>
       new Response(body, {
         status,
@@ -445,7 +445,7 @@ export function buildApp({
     if (!DEPLOYMENT_CODE_PATTERN.test(normalizedDeployment))
       return unavailable(
         503,
-        'BeeCodeAI install bootstrap unavailable: deployment is not configured',
+        '艺爪编程 install bootstrap unavailable: deployment is not configured',
       )
     const serverUrl = new URL(deps.internalUrl).origin
     const script =

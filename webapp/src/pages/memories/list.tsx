@@ -53,7 +53,7 @@ function MemoryList({
   const load = useCallback(async () => {
     const client = getClient()
     if (!client) {
-      setError('未连接 Server')
+      setError('未连接服务器')
       setLoading(false)
       return
     }

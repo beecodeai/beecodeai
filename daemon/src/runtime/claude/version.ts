@@ -1,4 +1,5 @@
 import { execFileAsync } from '../../services/exec-utils'
+import { extractSemver } from '../version-utils'
 import { findClaudeCodePath } from './path'
 
 /** Return the installed external Claude Code product version. */
@@ -7,8 +8,7 @@ export async function getClaudeVersion(): Promise<string | undefined> {
   if (!executable) return undefined
   try {
     const { stdout } = await execFileAsync(executable, ['--version'])
-    const version = stdout.trim()
-    return version || undefined
+    return extractSemver(stdout)
   } catch {
     return undefined
   }

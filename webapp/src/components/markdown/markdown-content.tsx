@@ -464,5 +464,5 @@ function PullRequestState({ state }: { state: NonNullable<PullRequestLink['state
   if (state === 'closed') {
     return <span className="shrink-0 text-xs font-medium text-muted-foreground">已关闭</span>
   }
-  return <span className="shrink-0 text-xs font-medium text-emerald-600">Open</span>
+  return <span className="shrink-0 text-xs font-medium text-emerald-600">进行中</span>
 }

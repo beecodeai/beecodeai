@@ -273,7 +273,7 @@ export function TaskList() {
   const handleCopyError = useCallback(async () => {
     const now = new Date()
     const timeStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
-    const text = `BeeCodeAI 错误报告
+    const text = `艺爪编程错误报告
 时间: ${timeStr}
 错误: ${error || '未知错误'}
 详情:
@@ -415,8 +415,8 @@ ${errorDetail || '无详细信息'}`
             <AlertCircle size={32} className="text-destructive" />
           </div>
           <div className="text-center">
-            <p className="text-foreground font-medium mb-1">无法连接到 Server 服务</p>
-            <p className="text-muted-foreground text-sm">请检查 Server 是否正在运行</p>
+            <p className="text-foreground font-medium mb-1">无法连接到服务器</p>
+            <p className="text-muted-foreground text-sm">请检查服务器是否正在运行</p>
           </div>
 
           {/* 详细错误信息 */}

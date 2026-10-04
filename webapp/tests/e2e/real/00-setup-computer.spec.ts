@@ -32,7 +32,7 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
     search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
   })
   await expect(page.getByRole('heading', { name: '创建首位账号' })).toBeVisible()
-  await page.getByPlaceholder('8位 Bootstrap Code').fill(bootstrapCode)
+  await page.getByPlaceholder('8位部署引导码').fill(bootstrapCode)
   await page.getByPlaceholder('邮箱').fill(humanEmail)
   await page.getByPlaceholder('显示名称').fill('ST5 Admin')
   await page.getByPlaceholder('新密码', { exact: true }).fill(humanPassword)
@@ -50,12 +50,12 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
 
   await page.evaluate((key) => localStorage.setItem(key, 'invalid'), STORAGE_KEYS.SERVER_URL)
   await page.reload()
-  await expect(page.getByRole('heading', { name: '连接 BeeCodeAI Server' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '连接艺爪编程服务器' })).toBeVisible()
 
   const healthResponsePromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/server/health`,
   )
-  await page.getByLabel('Server 地址').fill(`${serverUrl}/`)
+  await page.getByLabel('服务器地址').fill(`${serverUrl}/`)
   await page.getByRole('button', { name: '连接' }).click()
   const healthResponse = await healthResponsePromise
   expect(healthResponse.status()).toBe(200)
@@ -66,10 +66,10 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
     deployment: null,
     search: { state: 'unavailable', pendingDocuments: 0, oldestPendingAt: null },
   })
-  await expect(page.getByRole('heading', { name: '登录 BeeCodeAI' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '登录艺爪编程' })).toBeVisible()
   await page.getByPlaceholder('邮箱').fill(humanEmail)
   await page.getByPlaceholder('密码').fill(humanPassword)
-  await page.getByRole('button', { name: '登录 BeeCodeAI' }).click()
+  await page.getByRole('button', { name: '登录艺爪编程' }).click()
   await expect(page.getByRole('heading', { name: /全部任务|我的任务/ })).toBeVisible()
   expect(await page.evaluate((key) => localStorage.getItem(key), STORAGE_KEYS.SERVER_URL)).toBe(
     serverUrl,

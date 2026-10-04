@@ -31,6 +31,14 @@ describe('runtimeAvailabilityText', () => {
     expect(runtimeAvailabilityText(makeRuntimeInfo())).toBe('可用')
   })
 
+  it('有新版本时同时显示当前与目标版本', () => {
+    expect(
+      runtimeAvailabilityText(
+        makeRuntimeInfo({ version: '1.0.0', latestVersion: '2.0.0', updateAvailable: true }),
+      ),
+    ).toBe('当前 v1.0.0 · 最新 v2.0.0')
+  })
+
   it('daemon 报告未安装 → 「未安装」', () => {
     expect(
       runtimeAvailabilityText(
@@ -154,11 +162,40 @@ describe('RuntimeSection 渲染状态机', () => {
 
     expect(screen.getByText('正在安装…')).toBeInTheDocument()
     expect(screen.getByText('此平台暂不支持')).toBeInTheDocument()
-    expect(screen.getByText('随 Daemon 提供')).toBeInTheDocument()
+    expect(screen.getByText('随守护进程提供')).toBeInTheDocument()
     for (const button of screen.getAllByRole('button', { name: /安装中|安装/ })) {
       expect(button).toBeDisabled()
       fireEvent.click(button)
     }
     expect(onInstall).not.toHaveBeenCalled()
+  })
+
+  it('按钮：可更新显示升级、已装无更新显示重装、未装显示安装', async () => {
+    const { render, screen } = await import('@testing-library/react')
+    const { RuntimeSection } = await import('@/pages/computers/runtime-section')
+
+    render(
+      <RuntimeSection
+        runtimeInfos={[
+          makeRuntimeInfo({
+            type: 'claude',
+            version: '1.0.0',
+            latestVersion: '2.0.0',
+            updateAvailable: true,
+          }),
+          makeRuntimeInfo({ type: 'codex', version: '0.1.0' }),
+          makeRuntimeInfo({ type: 'opencode', availability: 'unavailable', registered: false }),
+        ]}
+        loading={false}
+        error={null}
+        onRetry={() => {}}
+        onInstall={() => {}}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: '升级' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '重装' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '安装' })).toBeInTheDocument()
+    expect(screen.getByText('当前 v1.0.0 · 最新 v2.0.0')).toBeInTheDocument()
   })
 })

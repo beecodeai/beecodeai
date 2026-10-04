@@ -158,7 +158,7 @@ export const useAuditStore = create<AuditState>()((set, get) => {
       })
       try {
         const client = getClient()
-        if (!client) throw new Error('未连接 Server')
+        if (!client) throw new Error('未连接服务器')
         const result = await client.audit.list(buildListParams(get().filters))
         if (rid !== requestId) return
         set({
@@ -190,7 +190,7 @@ export const useAuditStore = create<AuditState>()((set, get) => {
       set({ loadingMore: true, loadMoreError: null })
       try {
         const client = getClient()
-        if (!client) throw new Error('未连接 Server')
+        if (!client) throw new Error('未连接服务器')
         const result = await client.audit.list(buildListParams(get().filters, nextCursor))
         if (rid !== requestId) return
         set((state) => ({
@@ -210,7 +210,7 @@ export const useAuditStore = create<AuditState>()((set, get) => {
       set({ catalogStatus: 'loading', catalogError: null })
       try {
         const client = getClient()
-        if (!client) throw new Error('未连接 Server')
+        if (!client) throw new Error('未连接服务器')
         const result = await client.audit.methods()
         set({ catalog: result, catalogStatus: 'ready', catalogError: null })
       } catch (error) {

@@ -34,7 +34,8 @@ $deploymentMarkerPresent = Join-Path $previous 'deployment-marker-present.txt'
 $daemon = Join-Path $Root 'beecodeai.exe'
 $desktop = Join-Path $Root 'beecodeai-desktop.exe'
 $uninstaller = Join-Path $Root 'uninstall.exe'
-$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "BeeCodeAI $Deployment.lnk"
+$shortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "艺爪编程 $Deployment.lnk"
+$legacyShortcut = Join-Path ([Environment]::GetFolderPath('Programs')) "BeeCodeAI $Deployment.lnk"
 $runPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $arpPath = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI $Deployment'
 $computerConfig = Join-Path $dataRoot 'daemon-config.json'
@@ -175,6 +176,7 @@ function Restore-InstallationState {
   else { Remove-Item -LiteralPath (Join-Path $Root 'installer-transaction.ps1') -Force -ErrorAction SilentlyContinue }
   if (Test-Path -LiteralPath $shortcutState -PathType Leaf) { Copy-Item -LiteralPath $shortcutState -Destination $shortcut -Force }
   else { Remove-Item -LiteralPath $shortcut -Force -ErrorAction SilentlyContinue }
+  Remove-Item -LiteralPath $legacyShortcut -Force -ErrorAction SilentlyContinue
   if ((Get-Content -Raw -LiteralPath $computerConfigPresent -ErrorAction SilentlyContinue).Trim() -eq 'True') {
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $computerConfig) | Out-Null
     Copy-Item -LiteralPath $computerConfigState -Destination $computerConfig -Force
@@ -239,6 +241,7 @@ switch ($Phase) {
     if (Test-Path -LiteralPath $desktop -PathType Leaf) { Copy-Item -LiteralPath $desktop -Destination (Join-Path $staging 'beecodeai-desktop.exe') -Force }
     if (Test-Path -LiteralPath $uninstaller -PathType Leaf) { Copy-Item -LiteralPath $uninstaller -Destination (Join-Path $staging 'uninstall.exe') -Force }
     if (Test-Path -LiteralPath $shortcut -PathType Leaf) { Copy-Item -LiteralPath $shortcut -Destination (Join-Path $staging 'shortcut.lnk') -Force }
+    elseif (Test-Path -LiteralPath $legacyShortcut -PathType Leaf) { Copy-Item -LiteralPath $legacyShortcut -Destination (Join-Path $staging 'shortcut.lnk') -Force }
     if (Test-Path -LiteralPath (Join-Path $Root 'installer-transaction.ps1') -PathType Leaf) { Copy-Item -LiteralPath (Join-Path $Root 'installer-transaction.ps1') -Destination (Join-Path $staging 'installer-transaction.ps1') -Force }
     $hadComputerConfig = Test-Path -LiteralPath $computerConfig -PathType Leaf
     [string]$hadComputerConfig | Set-Content -LiteralPath (Join-Path $staging 'daemon-config-present.txt') -Encoding ASCII

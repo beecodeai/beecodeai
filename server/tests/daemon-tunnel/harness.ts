@@ -60,6 +60,12 @@ export interface DaemonSeamHarness {
   readonly serverUrl: string
   readonly daemonLines: string[]
   readonly daemonPid: number | undefined
+  /** 可达性变更事件（含发布瞬间的隧道可达态），供接缝测试断言 online/offline 发布。 */
+  readonly reachabilityEvents: {
+    type: 'computer.updated'
+    computerId: number
+    tunnelReachable: boolean
+  }[]
   waitForReachable(timeoutMs?: number): Promise<void>
   waitForDaemonLine(prefix: string, timeoutMs?: number): Promise<string>
   /** 等待当前 fixture daemon 进程退出（例如注册被拒后 fixture 自行退出）。 */
@@ -117,11 +123,23 @@ export async function startDaemonSeamHarness(
   await encryptSeededSecrets(db.orm)
   const globalEvents = new GlobalEventPublisher()
   const committedChanges = new CommittedChangePublisher(globalEvents, new TaskEventPublisher())
-  const computerReachability = new ComputerReachabilityService(db.orm, { publish: () => {} })
+  const reachabilityEvents: {
+    type: 'computer.updated'
+    computerId: number
+    tunnelReachable: boolean
+  }[] = []
+  let tunnelReachable: (computerId: number) => boolean = () => false
+  const computerReachability = new ComputerReachabilityService(db.orm, {
+    publish: (event) => {
+      reachabilityEvents.push({ ...event, tunnelReachable: tunnelReachable(event.computerId) })
+    },
+    isTunnelReachable: (computerId) => tunnelReachable(computerId),
+  })
   const registry = new DaemonTunnelRegistry(
     { db, secretBox, committedChanges, computerReachability },
     options.registryOptions ?? {},
   )
+  tunnelReachable = (computerId) => registry.isReachable(computerId)
   const server = createServer()
   attachUpgradeDispatcher(server, {
     [DAEMON_TUNNEL_PATH]: (req, socket, head) => registry.handleUpgrade(req, socket, head),
@@ -242,6 +260,7 @@ export async function startDaemonSeamHarness(
     serverUrl,
     daemonLines,
     daemonPid: child?.pid,
+    reachabilityEvents,
     waitForReachable,
     waitForDaemonLine,
     waitForDaemonExit,

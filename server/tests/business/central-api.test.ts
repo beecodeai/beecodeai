@@ -510,23 +510,22 @@ describe('central business HTTP API', () => {
     })
   })
 
-  it('derives Computer reachability from the latest Server observation', async () => {
+  it('derives Computer reachability from the execution transport, not heartbeat freshness', async () => {
     const computerId = (await rpc('computer/create', { name: 'Reachability' })).body
       .computerId as number
+    // 执行通道可达：即使 lastSeenAt 很旧也仍是 online（不再按心跳新鲜度算）。
     await target.client.query('UPDATE "computers" SET "lastSeenAt"=$1 WHERE id=$2', [
-      Date.now(),
+      Date.now() - 999_999,
       computerId,
     ])
     expect((await rpc('computer/get', { id: computerId })).body).toMatchObject({
       reachability: 'online',
     })
 
-    await target.client.query('UPDATE "computers" SET "lastSeenAt"=$1 WHERE id=$2', [
-      Date.now() - 90_001,
-      computerId,
-    ])
+    // 从未见过：unknown（offline 的判定由 computer-reachability 单测覆盖）。
+    await target.client.query('UPDATE "computers" SET "lastSeenAt"=NULL WHERE id=$1', [computerId])
     expect((await rpc('computer/get', { id: computerId })).body).toMatchObject({
-      reachability: 'offline',
+      reachability: 'unknown',
     })
   })
 

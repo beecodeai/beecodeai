@@ -8,16 +8,16 @@ export function normalizeServerUrl(input: string): string {
   try {
     url = new URL(input.trim())
   } catch {
-    throw new Error('Server 地址必须是完整的 http(s) URL')
+    throw new Error('服务器地址必须是完整的 http(s) URL')
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error('Server 地址只支持 http 或 https')
+    throw new Error('服务器地址只支持 http 或 https')
   }
   if (!url.hostname) {
-    throw new Error('Server 地址必须包含主机名')
+    throw new Error('服务器地址必须包含主机名')
   }
   if ((url.pathname && url.pathname !== '/') || url.search || url.hash) {
-    throw new Error('Server 地址不能包含路径、查询参数或片段')
+    throw new Error('服务器地址不能包含路径、查询参数或片段')
   }
   return url.origin
 }

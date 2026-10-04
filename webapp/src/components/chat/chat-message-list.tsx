@@ -73,6 +73,29 @@ export function ChatMessageList({
     )
   }
 
+  // ── 新建会话等待编程引擎启动（message store 尚未创建）──
+  if (relayState?.kind === 'starting' && blocks.length === 0) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center text-muted-foreground text-sm gap-2 px-6">
+        <Loader2 size={20} className="animate-spin" />
+        <div className="text-center">
+          <p className="text-base font-medium text-foreground/60">编程引擎启动中</p>
+          <p className="text-xs text-muted-foreground mt-1">启动完成后会自动显示对话</p>
+        </div>
+        {onRetryLoad && (
+          <button
+            type="button"
+            onClick={onRetryLoad}
+            className="inline-flex items-center gap-1 text-xs text-primary hover:text-primary/80 active:scale-95 transition-all"
+          >
+            <RefreshCw size={12} />
+            重试
+          </button>
+        )}
+      </div>
+    )
+  }
+
   // ── relay 不可用 ──
   if (relayState?.kind === 'unavailable' && blocks.length === 0) {
     const title =

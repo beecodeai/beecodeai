@@ -407,7 +407,7 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
         insertMentionNode(editor, String(agentId), 'agent', label || `已删除智能体`)
       },
       insertCredentialMention: (credentialId: number, label?: string) => {
-        insertMentionNode(editor, String(credentialId), 'credential', label || '未知 Credential')
+        insertMentionNode(editor, String(credentialId), 'credential', label || '未知凭证')
       },
       insertRepoMention: (repoId: number, label?: string) => {
         insertMentionNode(editor, String(repoId), 'repo', label || '未知代码库')

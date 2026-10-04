@@ -528,13 +528,7 @@ describe('AgentDetail', () => {
     fireEvent.click(await screen.findByRole('button', { name: '自检' }))
 
     expect(await screen.findByText('自检结果')).toBeInTheDocument()
-    for (const label of [
-      '评论已观察',
-      'Turn 已完成',
-      'Terminal 已关闭',
-      '状态已确认',
-      'Relay 已释放',
-    ]) {
+    for (const label of ['评论已观察', '本轮已完成', '终端已关闭', '状态已确认', '中继已释放']) {
       expect(screen.getByText(label)).toBeInTheDocument()
     }
     expect(toast.error).not.toHaveBeenCalled()

@@ -328,7 +328,7 @@ test('two Humans see canonical display names and per-Session file URLs in the re
     await expect(timeline.getByText('ST5 Admin', { exact: true })).toBeVisible()
     await expect(timeline.getByText('ST5 Member', { exact: true })).toBeVisible()
     await expect(timeline.getByText(memberContent, { exact: true })).toBeVisible()
-    await expect(timeline.getByText('Boss', { exact: true })).toBeVisible()
+    await expect(timeline.getByText('未知用户', { exact: true })).toBeVisible()
     await expect(timeline.getByText('Legacy Boss comment', { exact: true })).toBeVisible()
     await expect(timeline.getByRole('img', { name: 'shared' })).toBeVisible()
   }

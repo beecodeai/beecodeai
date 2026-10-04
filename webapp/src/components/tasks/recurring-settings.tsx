@@ -15,7 +15,7 @@ import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { RRuleBuilder } from '@/components/tasks/rrule-builder'
 import { createDefaultDraft, draftToPreview, type RRuleDraft } from '@/lib/rrule-draft'
 import { cn } from '@/lib/utils'
-import { type AgentConfig, useAgentStore } from '@/services/agent-store'
+import { type AgentConfig, isEligibleAgent } from '@/services/agent-store'
 import { getComputerOwnedAgentLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
@@ -79,7 +79,10 @@ export function RecurringSettings({
   const runtime = useOptionalAppRuntime()
   const currentUserId = runtime?.user?.id
   const repo = useRepoStore((store) => (repoId == null ? undefined : store.getRepo(repoId)))
-  const eligibleAgents = useAgentStore((state) => state.eligibleAgents)
+  const eligibleAgents = useMemo(() => {
+    const liveComputerIds = new Set(computers.map((computer) => computer.id))
+    return agents.filter((agent) => isEligibleAgent(agent, liveComputerIds))
+  }, [agents, computers])
   const fetchRepo = useRepoStore((store) => store.fetchRepo)
   // 代码库智能体只在 repo/get 详情里；进入表单时按需拉取（与 @ 成员选择器同做法）。
   useEffect(() => {

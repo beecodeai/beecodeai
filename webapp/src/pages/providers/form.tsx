@@ -95,7 +95,7 @@ export function ProviderForm() {
     }
     const client = getClient()
     if (!client) {
-      setError('未连接 Server')
+      setError('未连接服务器')
       return setLoading(false)
     }
     void client.modelProvider
@@ -267,7 +267,7 @@ export function ProviderForm() {
       <PageLayout>
         <PageHeader title="编辑模型" backButton />
         <div className="flex flex-1 items-center justify-center px-6 text-center text-muted-foreground">
-          {error || 'Provider ID 无效'}
+          {error || '模型配置 ID 无效'}
         </div>
       </PageLayout>
     )

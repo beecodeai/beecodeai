@@ -36,7 +36,7 @@ export function AgentTestResultDrawer({ open, onOpenChange, result }: AgentTestR
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-xs">
-              {['评论已观察', 'Turn 已完成', 'Terminal 已关闭', '状态已确认', 'Relay 已释放'].map(
+              {['评论已观察', '本轮已完成', '终端已关闭', '状态已确认', '中继已释放'].map(
                 (label) => (
                   <div
                     key={label}

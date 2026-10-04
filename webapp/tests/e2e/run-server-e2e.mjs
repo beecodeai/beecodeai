@@ -63,7 +63,7 @@ try {
 
   if (health.initialized === false) {
     await page.getByRole('heading', { name: '创建首位账号' }).waitFor()
-    await page.getByPlaceholder('8位 Bootstrap Code').fill(bootstrapCode)
+    await page.getByPlaceholder('8位部署引导码').fill(bootstrapCode)
     await page.getByPlaceholder('邮箱').fill(humanEmail)
     await page.getByPlaceholder('显示名称').fill('Server Admin')
     await page.getByPlaceholder('新密码', { exact: true }).fill(humanPassword)
@@ -71,10 +71,10 @@ try {
     await page.getByRole('button', { name: '创建首位账号' }).click()
   } else {
     assert.equal(health.initialized, true)
-    await page.getByRole('heading', { name: '登录 BeeCodeAI' }).waitFor()
+    await page.getByRole('heading', { name: '登录艺爪编程' }).waitFor()
     await page.getByPlaceholder('邮箱').fill(humanEmail)
     await page.getByPlaceholder('密码').fill(humanPassword)
-    await page.getByRole('button', { name: '登录 BeeCodeAI' }).click()
+    await page.getByRole('button', { name: '登录艺爪编程' }).click()
   }
 
   await page.waitForURL(`${base}/home`)

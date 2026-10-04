@@ -173,8 +173,7 @@ export function ProviderFormFields({
           <span className="min-w-0">
             使用本机模型网关
             <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-              开启后该 Provider
-              的模型请求先经本机网关转发（当前用于性能/流量观测，后续能力复用同一网关）。默认关闭。
+              开启后该模型配置的请求先经本机网关转发（当前用于性能/流量观测，后续能力复用同一网关）。默认关闭。
             </span>
           </span>
           <Switch

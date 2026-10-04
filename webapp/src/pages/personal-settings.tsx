@@ -42,7 +42,7 @@ export function PersonalSettings() {
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <h2 id="current-server-label" className="text-sm text-muted-foreground">
-                当前 Server
+                当前服务器
               </h2>
               <output className="mt-2 block break-all font-mono text-sm leading-6 text-foreground">
                 {serverUrl ?? '未设置'}
@@ -62,7 +62,7 @@ export function PersonalSettings() {
         </section>
 
         <div className="mt-4 bg-background">
-          <ActionRow icon={RefreshCw} label="更换 Server" onClick={() => runtime.switchServer()} />
+          <ActionRow icon={RefreshCw} label="更换服务器" onClick={() => runtime.switchServer()} />
         </div>
       </main>
     </PageLayout>

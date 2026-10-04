@@ -114,7 +114,7 @@ describe('createOpenCodeWorkerSession', () => {
       directory: workdir,
     })
     expect(mockCreateSession).toHaveBeenCalledWith({
-      body: { title: 'BeeCodeAI Session 585616' },
+      body: { title: '艺爪编程会话 585616' },
       throwOnError: true,
     })
     expect(mockRuntimeSession).toHaveBeenCalledWith(

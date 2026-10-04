@@ -17,7 +17,7 @@ export interface AgentResponse {
   order: number | null
   createdAt: number
   updatedAt: number
-  /** owner 账号状态（additive）：disabled = 展示“已停用”，候选接口 availableOnly 会过滤掉。 */
+  /** owner 账号状态（additive）：disabled = 展示“已停用”，客户端据此过滤候选。 */
   ownerStatus?: 'active' | 'disabled'
   /** 模型展示信息：agent/list 返回；create/update 响应不带（可选）。 */
   modelProviderName?: string | null
@@ -87,5 +87,5 @@ export type GitStatusResult =
 
 export function getGitBranchLabel(branch: GitBranch): string {
   if (branch.kind === 'detached') return `HEAD (${branch.oid.slice(0, 7)})`
-  return branch.kind === 'unborn' ? `${branch.name} (initial)` : branch.name
+  return branch.kind === 'unborn' ? `${branch.name}（初始）` : branch.name
 }

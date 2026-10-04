@@ -11,7 +11,7 @@ export function readServerDeployment(
   return deployment ? deployment : null
 }
 
-/** 显示名规则：prod 无后缀；其余为 艺爪编程<代号大写>；未设置回落 艺爪编程。 */
+/** 显示名规则：prod 无后缀；其余为艺爪编程<代号大写>；未设置回落艺爪编程。 */
 export function deploymentDisplayTitle(deployment: string | null): string {
   return deployment === null || deployment === 'prod'
     ? '艺爪编程'

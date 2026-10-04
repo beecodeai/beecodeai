@@ -6,7 +6,7 @@ import {
   type IncomingHttpHeaders,
 } from 'node:http2'
 import { Hono } from 'hono'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DaemonTunnelClient,
   type DaemonTunnelClientOptions,
@@ -19,8 +19,15 @@ class FakeTunnelSocket implements TunnelSocket {
   binaryType = 'arraybuffer'
   readyState = 0
   bufferedAmount = 0
+  isPaused = false
   closeCount = 0
+  terminateCount = 0
+  pingCount = 0
   closedCode: number | undefined
+  private readonly listeners: Record<'ping' | 'pong', Set<() => void>> = {
+    ping: new Set(),
+    pong: new Set(),
+  }
   onopen: (() => void) | null = null
   onmessage: ((event: { data: unknown }) => void) | null = null
   onclose: ((event: { code: number; reason: string; wasClean?: boolean }) => void) | null = null
@@ -36,8 +43,32 @@ class FakeTunnelSocket implements TunnelSocket {
     this.closeCount += 1
     this.closedCode = code
   }
-  pause(): void {}
-  resume(): void {}
+  terminate(): void {
+    this.terminateCount += 1
+    if (this.readyState !== 3) this.emitClose(1006)
+  }
+  ping(): void {
+    this.pingCount += 1
+  }
+  pause(): void {
+    this.isPaused = true
+  }
+  resume(): void {
+    this.isPaused = false
+  }
+  addEventListener(type: 'ping' | 'pong', listener: () => void): void {
+    this.listeners[type].add(listener)
+  }
+  removeEventListener(type: 'ping' | 'pong', listener: () => void): void {
+    this.listeners[type].delete(listener)
+  }
+  emitPong(): void {
+    for (const listener of this.listeners.pong) listener()
+  }
+  emitOpen(): void {
+    this.readyState = 1
+    this.onopen?.()
+  }
   emitClose(code: number, reason = ''): void {
     this.readyState = 3
     this.onclose?.({ code, reason })
@@ -130,6 +161,61 @@ describe('DaemonTunnelClient.connect', () => {
     controller.abort()
     await expect(pending).rejects.toMatchObject({ kind: 'transient' })
     expect(captured[0]!.closeCount).toBeGreaterThan(0)
+  })
+})
+
+describe('DaemonTunnelClient keepalive', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function connected(overrides: Partial<DaemonTunnelClientOptions> = {}): FakeTunnelSocket {
+    const captured: FakeTunnelSocket[] = []
+    const pending = clientWith(captured, overrides).connect()
+    // 保活触发 terminate 时 ready 会 reject；这里显式吞掉，避免未处理拒绝干扰用例。
+    void pending.catch(() => undefined)
+    const socket = captured[0]!
+    socket.emitOpen()
+    return socket
+  }
+
+  it('pings on the interval and stays open while pongs arrive', async () => {
+    const socket = connected()
+    for (let i = 0; i < 5; i += 1) {
+      await vi.advanceTimersByTimeAsync(10_000)
+      if (socket.terminateCount > 0) break
+      socket.emitPong()
+    }
+    expect(socket.pingCount).toBeGreaterThanOrEqual(5)
+    expect(socket.terminateCount).toBe(0)
+  })
+
+  it('terminates when the pong deadline passes', async () => {
+    const socket = connected()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(socket.terminateCount).toBe(0)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(socket.terminateCount).toBe(1)
+  })
+
+  it('freezes the deadline while paused and does not false-kill after resume', async () => {
+    const socket = connected()
+    socket.pause()
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(socket.terminateCount).toBe(0)
+    socket.resume()
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(socket.terminateCount).toBe(0)
+  })
+
+  it('terminates when a pause lasts longer than maxPauseMs', async () => {
+    const socket = connected()
+    socket.pause()
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect(socket.terminateCount).toBe(1)
   })
 })
 

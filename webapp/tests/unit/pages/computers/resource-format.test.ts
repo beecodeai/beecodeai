@@ -34,7 +34,7 @@ describe('BTRFS 展示摘要', () => {
           criticalChunks: 4,
         },
       }),
-    ).toBe('预警 · 7.6 chunks · 当前 5.6 + 可扩 2')
+    ).toBe('预警 · 7.6 块 · 当前 5.6 + 可扩 2')
   })
 
   it('非 BTRFS 和采集失败显示明确的灰态文本（不透出原始错误）', () => {
@@ -222,7 +222,7 @@ describe('deriveHealth', () => {
     )
     expect(h).toEqual({
       level: 'critical',
-      text: 'BTRFS 元数据安全余量不足（3.6 chunks）',
+      text: 'BTRFS 元数据安全余量不足（3.6 块）',
       issueKeys: ['btrfs-metadata'],
     })
   })
@@ -250,7 +250,7 @@ describe('deriveHealth', () => {
     )
     expect(h).toEqual({
       level: 'busy',
-      text: 'BTRFS 元数据安全余量偏低（7.5 chunks）',
+      text: 'BTRFS 元数据安全余量偏低（7.5 块）',
       issueKeys: ['btrfs-metadata'],
     })
   })

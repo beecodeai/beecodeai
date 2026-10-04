@@ -16,8 +16,8 @@ test('connects to the configured Server health endpoint', async ({ page }) => {
     { key: STORAGE_KEYS.SERVER_URL, host: serverUrl },
   )
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: '连接 BeeCodeAI Server' })).toBeVisible()
-  await page.getByLabel('Server 地址').fill(serverUrl)
+  await expect(page.getByRole('heading', { name: '连接艺爪编程服务器' })).toBeVisible()
+  await page.getByLabel('服务器地址').fill(serverUrl)
   await page.getByRole('button', { name: '连接' }).click()
   await expect(page.getByRole('heading', { name: '我的任务' })).toBeVisible()
   for (const path of [

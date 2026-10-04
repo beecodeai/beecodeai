@@ -104,7 +104,7 @@ export function btrfsHealthSummary(health: BtrfsHealth): string {
   if (health.status === 'unavailable') return '不可读取'
   const status = health.status === 'ok' ? '正常' : health.status === 'warning' ? '预警' : '危险'
   const runway = health.metadataRunway
-  return `${status} · ${runway.chunks.toFixed(1)} chunks · 当前 ${runway.currentChunks.toFixed(1)} + 可扩 ${runway.expandableChunks}`
+  return `${status} · ${runway.chunks.toFixed(1)} 块 · 当前 ${runway.currentChunks.toFixed(1)} + 可扩 ${runway.expandableChunks}`
 }
 
 // ── 健康分档 ─────────────────────────────────────────────────────────
@@ -166,7 +166,7 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
   if (r.btrfs.health.status === 'critical') {
     return {
       level: 'critical',
-      text: `BTRFS 元数据安全余量不足（${r.btrfs.health.metadataRunway.chunks.toFixed(1)} chunks）`,
+      text: `BTRFS 元数据安全余量不足（${r.btrfs.health.metadataRunway.chunks.toFixed(1)} 块）`,
       issueKeys: ['btrfs-metadata'],
     }
   }
@@ -216,7 +216,7 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
   if (r.btrfs.health.status === 'warning') {
     return {
       level: 'busy',
-      text: `BTRFS 元数据安全余量偏低（${r.btrfs.health.metadataRunway.chunks.toFixed(1)} chunks）`,
+      text: `BTRFS 元数据安全余量偏低（${r.btrfs.health.metadataRunway.chunks.toFixed(1)} 块）`,
       issueKeys: ['btrfs-metadata'],
     }
   }

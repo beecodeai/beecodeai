@@ -127,14 +127,14 @@ describe('daemon upgrade UI', () => {
     expect(screen.getByText(OLD)).toBeInTheDocument()
     expect(screen.getByText(NEW)).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: '升级 daemon' }))
+    fireEvent.click(screen.getByRole('button', { name: '升级守护进程' }))
     expect(await screen.findByRole('button', { name: '升级' })).toBeInTheDocument()
   })
 
   it('sends the selected target buildId to upgradeDaemon', async () => {
     renderDetail()
 
-    fireEvent.click(await screen.findByRole('button', { name: '升级 daemon' }))
+    fireEvent.click(await screen.findByRole('button', { name: '升级守护进程' }))
     fireEvent.click(await screen.findByRole('button', { name: '升级' }))
 
     await waitFor(() => expect(api.upgradeDaemon).toHaveBeenCalledWith({ id: 1, buildId: NEW }))
@@ -154,7 +154,7 @@ describe('daemon upgrade UI', () => {
     renderDetail()
 
     expect(await screen.findByText('当前版本')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '升级 daemon' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '升级守护进程' })).not.toBeInTheDocument()
   })
 
   it('does not offer an upgrade for a computer that was never installed', async () => {
@@ -169,7 +169,7 @@ describe('daemon upgrade UI', () => {
     renderDetail()
 
     expect(await screen.findByText('未安装')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '升级 daemon' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '升级守护进程' })).not.toBeInTheDocument()
   })
 
   it('shows the installing state from the server sync status', async () => {

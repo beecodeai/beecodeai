@@ -386,7 +386,7 @@ test('installs PostgreSQL, Meilisearch and the Server from bundled images', (t) 
   assert.doesNotMatch(log, /compose -p/)
   assert.doesNotMatch(log, / pull /)
   assert.doesNotMatch(log, / down/)
-  assert.match(result.stdout, /BeeCodeAI Server is ready\./)
+  assert.match(result.stdout, /艺爪编程服务器已就绪/)
   assert.match(result.stdout, /Bootstrap code: [A-Za-z0-9]{8}/)
 })
 

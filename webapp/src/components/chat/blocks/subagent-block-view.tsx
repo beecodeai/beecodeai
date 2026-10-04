@@ -40,7 +40,7 @@ export function SubagentBlockView({ block, expanded, onToggle }: SubagentBlockVi
       expanded={expanded}
       onToggle={onToggle}
       icon={<Bot size={14} className="text-muted-foreground shrink-0" />}
-      title={`${block.description || 'Subagent'}${block.progress ? ` · ${block.progress.description}` : ''} · ${statusLabel}`}
+      title={`${block.description || '子代理'}${block.progress ? ` · ${block.progress.description}` : ''} · ${statusLabel}`}
       badge={badge}
       showDivider
       className={cn('border', statusConfig.bg, statusConfig.border)}

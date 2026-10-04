@@ -38,12 +38,12 @@ export function handleResultMessage(
   }
 
   const duration = msg.durationMs ? ` · ${Math.round((msg.durationMs as number) / 1000)}s` : ''
-  const turns = msg.num_turns ? ` · ${msg.num_turns} turns` : ''
+  const turns = msg.num_turns ? ` · ${msg.num_turns} 轮` : ''
   const headline = resultText
     ? resultText.length > 200
       ? `${resultText.slice(0, 200)}...`
       : resultText
-    : `Turn 完成${duration}${turns}`
+    : `本轮完成${duration}${turns}`
 
   session.blocks.push({
     type: 'system',

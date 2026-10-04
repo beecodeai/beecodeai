@@ -25,12 +25,12 @@ describe('getToolSummary', () => {
         '{"file_path": "/src/app.ts", "content": "line1\\nline2\\nline3"}',
       )
       expect(summary).toContain('app.ts')
-      expect(summary).toContain('write 3')
+      expect(summary).toContain('写入 3 行')
     })
 
     it('shows single line correctly', () => {
       const summary = getToolSummary('Write', '{"file_path": "/src/app.ts", "content": "single"}')
-      expect(summary).toContain('write 1')
+      expect(summary).toContain('写入 1 行')
     })
   })
 
@@ -38,12 +38,12 @@ describe('getToolSummary', () => {
     it('shows path with edit line count', () => {
       const summary = getToolSummary('Edit', '{"file_path": "/src/app.ts", "old_string": "a\\nb"}')
       expect(summary).toContain('app.ts')
-      expect(summary).toContain('edit 2')
+      expect(summary).toContain('编辑 2 行')
     })
 
     it('shows single line edit correctly', () => {
       const summary = getToolSummary('Edit', '{"file_path": "/src/app.ts", "old_string": "a"}')
-      expect(summary).toContain('edit 1')
+      expect(summary).toContain('编辑 1 行')
     })
   })
 

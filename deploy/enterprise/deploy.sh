@@ -863,7 +863,7 @@ finalize_attachment_migration() {
 print_summary() {
   local show_bootstrap="$1"
   log ""
-  log "BeeCodeAI Server is ready."
+  log "艺爪编程服务器已就绪。"
   log "  Access URL:     $PUBLIC_URL"
   if [[ "$show_bootstrap" == "1" ]]; then
     log "  Bootstrap code: $BOOTSTRAP_CODE"

@@ -82,9 +82,8 @@ export function ChangeRepoDialog({ open, onClose, taskId, currentRepoId }: Chang
         <DialogHeader>
           <DialogTitle>需要清理执行数据</DialogTitle>
           <DialogDescription>
-            更换代码库前将停止并移除智能体、关闭自动跟进和重复调度，并将现有对话
-            标记为废弃。消息、managed workdir
-            及其中未提交的改动会随本地执行数据一起清理；任务状态仍保持 Open 或 Closed。
+            更换代码库前将停止并移除智能体、关闭自动跟进和重复调度，并将现有对话重置。消息、managed
+            workdir 及其中未提交的改动会随本地执行数据一起清理；任务状态仍保持开放中或已关闭。
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -96,7 +95,7 @@ export function ChangeRepoDialog({ open, onClose, taskId, currentRepoId }: Chang
             onClick={() => pendingRepoId !== null && void submit(pendingRepoId, true)}
             disabled={submitting || pendingRepoId === null}
           >
-            {submitting ? '清理中…' : '废弃对话并更换'}
+            {submitting ? '清理中…' : '重置对话并更换'}
           </Button>
         </DialogFooter>
       </DialogContent>

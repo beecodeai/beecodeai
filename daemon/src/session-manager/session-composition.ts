@@ -143,7 +143,8 @@ export async function prepareExecutionWorkdir(
     await rm(`${preparedRoot}.tmp`, { recursive: true, force: true })
     return {
       path: preparedRoot,
-      warning: '代码库本次没有准备好，当前工作目录可能是已有旧内容或空白目录。',
+      warning:
+        '代码库克隆失败，当前工作目录可能是空白或旧内容；常见原因是目标机缺少访问该仓库的 Git 凭据（SSH key / credential helper / .netrc），具体错误见 daemon 日志。',
     }
   }
   return { path: preparedRoot }

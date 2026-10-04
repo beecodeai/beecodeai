@@ -154,7 +154,7 @@ test("publishes Windows as a raw daemon exe plus Setup and validates the desktop
 	const desktopAudit = join(rawDir, "beecodeai-desktop-windows-x64.audit.json");
 	writeFileSync(binary, "windows daemon\n");
 	writeFileSync(desktop, "windows desktop\n");
-	writeFileSync(join(releaseDir, "BeeCodeAI-Setup.exe"), "setup\n");
+	writeFileSync(join(releaseDir, "艺爪编程安装程序.exe"), "setup\n");
 	writeFileSync(metafile, '{"inputs":{}}\n');
 	writeFileSync(
 		audit,
@@ -185,9 +185,9 @@ test("publishes Windows as a raw daemon exe plus Setup and validates the desktop
 				fileSize: statSync(desktop).size,
 			},
 			setup: {
-				file: "BeeCodeAI-Setup.exe",
-				sha256: sha256(join(releaseDir, "BeeCodeAI-Setup.exe")),
-				fileSize: statSync(join(releaseDir, "BeeCodeAI-Setup.exe")).size,
+				file: "艺爪编程安装程序.exe",
+				sha256: sha256(join(releaseDir, "艺爪编程安装程序.exe")),
+				fileSize: statSync(join(releaseDir, "艺爪编程安装程序.exe")).size,
 			},
 		})}\n`,
 	);
@@ -204,9 +204,9 @@ test("publishes Windows as a raw daemon exe plus Setup and validates the desktop
 	});
 	assert.equal(existsSync(join(outputDir, "windows-x64.zip")), false);
 	assert.deepEqual(readdirSync(outputDir).sort(), [
-		"BeeCodeAI-Setup.exe",
 		"beecodeai-windows-x64.exe",
 		"metadata.json",
+		"艺爪编程安装程序.exe",
 	]);
 	// The daemon entry comes first so downstream consumers get a stable order;
 	// hostSync resolves it by target name, never by array position.
@@ -224,10 +224,10 @@ test("publishes Windows as a raw daemon exe plus Setup and validates the desktop
 			target: "windows-x64-setup",
 			platform: "windows",
 			arch: "x64",
-			file: "BeeCodeAI-Setup.exe",
+			file: "艺爪编程安装程序.exe",
 			format: "exe",
-			sha256: sha256(join(releaseDir, "BeeCodeAI-Setup.exe")),
-			size: statSync(join(releaseDir, "BeeCodeAI-Setup.exe")).size,
+			sha256: sha256(join(releaseDir, "艺爪编程安装程序.exe")),
+			size: statSync(join(releaseDir, "艺爪编程安装程序.exe")).size,
 		},
 	]);
 });
@@ -332,7 +332,7 @@ test("publishes Windows raw-only when no Setup artifact exists", () => {
 		createdAt: 1789000000000,
 	});
 	assert.deepEqual(metadata.targets.map((entry) => entry.target), ["windows-x64"]);
-	assert.equal(existsSync(join(outputDir, "BeeCodeAI-Setup.exe")), false);
+	assert.equal(existsSync(join(outputDir, "艺爪编程安装程序.exe")), false);
 });
 
 function makeImageArchive(archivePath, { manifest, blobs }) {

@@ -131,7 +131,7 @@ export function buildWindowsDesktop(context, deployment, rawDir) {
 			`Desktop deployment mismatch: expected ${deployment}, got ${audit.deployment}`,
 		);
 	return {
-		windowsSetupPath: join(windowsOutput, "BeeCodeAI-Setup.exe"),
+		windowsSetupPath: join(windowsOutput, "艺爪编程安装程序.exe"),
 		windowsDesktopPath: join(
 			repoRoot,
 			"daemon",

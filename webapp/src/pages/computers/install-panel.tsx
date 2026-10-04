@@ -45,7 +45,7 @@ export function InstallPanel({ computerId }: { computerId: number }) {
     const client = getClient()
     if (!client) {
       if (generation === requestGeneration.current) {
-        setState({ phase: 'error', message: '未连接 Server' })
+        setState({ phase: 'error', message: '未连接服务器' })
       }
       return
     }
@@ -146,7 +146,7 @@ export function InstallPanel({ computerId }: { computerId: number }) {
   const posixCommand = result.installCommand.posix
   const windowsCommand = result.installCommand.windows
   const configCode = result.daemonInstallConfig
-  const setupExeUrl = `${downloadBase}/dl/${buildId}/BeeCodeAI-Setup.exe`
+  const setupExeUrl = `${downloadBase}/dl/${buildId}/艺爪编程安装程序.exe`
 
   return (
     <div className="space-y-5 px-4 py-3">
@@ -176,10 +176,10 @@ export function InstallPanel({ computerId }: { computerId: number }) {
           <div>
             <p className="text-sm font-medium">目标电脑是 Windows：</p>
             <p className="mt-1 mb-2 text-sm text-muted-foreground">
-              下载 BeeCodeAI-Setup.exe，双击安装；安装完成后打开 BeeCodeAI，粘贴配置码。
+              下载艺爪编程安装程序.exe，双击安装；安装完成后打开艺爪编程，粘贴配置码。
             </p>
             <Button variant="outline" size="sm" asChild>
-              <a href={setupExeUrl}>下载 BeeCodeAI-Setup.exe</a>
+              <a href={setupExeUrl}>下载艺爪编程安装程序.exe</a>
             </Button>
           </div>
           <div>
@@ -238,7 +238,7 @@ export function InstallPanel({ computerId }: { computerId: number }) {
           )}
           {!online && waitTimedOut && (
             <p className="text-sm text-destructive">
-              长时间未上线：请确认目标电脑与 Server 在同一网络（VPN），并检查命令是否报错。
+              长时间未上线：请确认目标电脑与服务器在同一网络（VPN），并检查命令是否报错。
             </p>
           )}
         </li>

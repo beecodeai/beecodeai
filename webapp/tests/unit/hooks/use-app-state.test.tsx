@@ -392,14 +392,14 @@ describe('useAppState Server bootstrap', () => {
     await screen.findByText('ready')
 
     await act(async () => currentRuntime?.logout())
-    await screen.findByRole('heading', { name: '登录 BeeCodeAI' })
+    await screen.findByRole('heading', { name: '登录艺爪编程' })
     fireEvent.change(screen.getByPlaceholderText('邮箱'), {
       target: { value: 'next@example.test' },
     })
     fireEvent.change(screen.getByPlaceholderText('密码'), {
       target: { value: 'password1' },
     })
-    fireEvent.click(screen.getByRole('button', { name: '登录 BeeCodeAI' }))
+    fireEvent.click(screen.getByRole('button', { name: '登录艺爪编程' }))
 
     await screen.findByText('ready')
     expect(mocks.authLogin).toHaveBeenCalledWith({

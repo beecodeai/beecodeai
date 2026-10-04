@@ -76,7 +76,7 @@ export const useUsageStore = create<UsageState>()((set, get) => {
       }
       try {
         const client = getClient()
-        if (!client) throw new Error('未连接 Server')
+        if (!client) throw new Error('未连接服务器')
         const report = await client.usage.generate({ computerId: computerId, days: targetDays })
         if (get().computerId !== computerId || requestId !== latestRequestId) return
         const pendingDays = get().pendingDays
@@ -103,7 +103,7 @@ export const useUsageStore = create<UsageState>()((set, get) => {
       set({ ccusageLoading: true, ccusageError: null })
       try {
         const client = getClient()
-        if (!client) throw new Error('未连接 Server')
+        if (!client) throw new Error('未连接服务器')
         const status = await client.usage.ccusageStatus({ computerId })
         if (get().computerId !== computerId) return
         set({ ccusageStatus: status, ccusageLoading: false })
@@ -130,7 +130,7 @@ export const useUsageStore = create<UsageState>()((set, get) => {
       })
       try {
         const client = getClient()
-        if (!client) throw new Error('未连接 Server')
+        if (!client) throw new Error('未连接服务器')
         await client.usage.ccusageInstall({ computerId })
       } catch (error) {
         if (get().computerId !== computerId) return

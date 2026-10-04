@@ -9,6 +9,11 @@ export default {
         changeOrigin: true,
         ws: true,
       },
+      // 与生产同源一致：/dl 制品下载由 Server 提供，验收环境也代理到 Server。
+      '/dl': {
+        target,
+        changeOrigin: true,
+      },
     },
   },
 }

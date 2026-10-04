@@ -13,7 +13,7 @@ export function SnapshotView({ snapshot }: { snapshot: PullRequestSnapshot }) {
           </h2>
           <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
             <StateBadge snapshot={snapshot} />
-            {snapshot.isDraft && <span className="text-xs text-muted-foreground">Draft</span>}
+            {snapshot.isDraft && <span className="text-xs text-muted-foreground">草稿</span>}
           </div>
         </div>
         <BranchSummary snapshot={snapshot} />

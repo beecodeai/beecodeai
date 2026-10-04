@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -17,6 +17,7 @@ import {
   buildLoginSeed,
   buildLoginShellInvocation,
   LoginShellCommandError,
+  mergeProductPath,
   runLoginShellCommand,
   runLoginShellProcess,
   SYSTEM_LOGIN_PATH,
@@ -605,5 +606,35 @@ describe('runLoginShellProcess structured diagnostic capture', () => {
     } finally {
       await rm(home, { recursive: true, force: true })
     }
+  })
+})
+
+describe('mergeProductPath', () => {
+  it('puts the product bin first without reordering user toolchain entries', () => {
+    const dirs = mergeProductPath(
+      { PATH: '/Users/user/.local/share/mise/shims:/opt/homebrew/bin:/usr/bin:/bin' },
+      'darwin',
+    ).PATH.split(':')
+
+    expect(dirs[0]).toBe(join(homedir(), '.local', 'bin'))
+    expect(dirs.indexOf('/Users/user/.local/share/mise/shims')).toBeLessThan(dirs.indexOf('/usr/bin'))
+    expect(dirs.indexOf('/opt/homebrew/bin')).toBeLessThan(dirs.indexOf('/usr/bin'))
+    expect(new Set(dirs).size).toBe(dirs.length)
+  })
+
+  it('appends system directories only when the captured PATH lost them', () => {
+    const dirs = mergeProductPath({ PATH: '/custom/bin' }, 'linux').PATH.split(':')
+
+    expect(dirs).toEqual([
+      join(homedir(), '.local', 'bin'),
+      '/custom/bin',
+      ...SYSTEM_LOGIN_PATH.split(':'),
+    ])
+  })
+
+  it('prepends the Windows product root and keeps the semicolon separator', () => {
+    expect(mergeProductPath({ PATH: 'C:\\Windows;C:\\Tools' }, 'win32').PATH).toBe(
+      `${join(homedir(), '.local')};C:\\Windows;C:\\Tools`,
+    )
   })
 })

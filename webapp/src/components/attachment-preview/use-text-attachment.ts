@@ -72,7 +72,7 @@ export function useTextAttachment(contentRef: string, onClose: () => void): Text
     async function load() {
       try {
         const client = getClient()
-        if (!client) throw new Error('无法连接 Server，请稍后重试')
+        if (!client) throw new Error('无法连接服务器，请稍后重试')
         if (!fileResourceKind(contentRef)) throw new Error('不支持的文件引用')
 
         // 单次签名 URL 获取；正文 GET 与后续外部打开复用同一 URL

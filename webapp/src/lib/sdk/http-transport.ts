@@ -46,11 +46,11 @@ export class HttpClient {
 
   resolveAccessPath(accessPath: string): string {
     if (!accessPath.startsWith('/api/attachment/') && !accessPath.startsWith('/api/workfile/')) {
-      throw new SdkError('Invalid Server file access path', 0, 'InvalidFileAccessPath')
+      throw new SdkError('服务器文件访问路径无效', 0, 'InvalidFileAccessPath')
     }
     const resolved = new URL(accessPath, `${this.#baseUrl}/`)
     if (resolved.origin !== new URL(this.#baseUrl).origin) {
-      throw new SdkError('Cross-origin file access path rejected', 0, 'InvalidFileAccessPath')
+      throw new SdkError('跨源文件访问路径被拒绝', 0, 'InvalidFileAccessPath')
     }
     return resolved.toString()
   }

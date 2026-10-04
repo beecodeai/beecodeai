@@ -71,5 +71,6 @@ function normalizeGooseOpenAiHost(baseURL: string): string {
 
 export async function getGooseVersion(): Promise<string | undefined> {
   const { resolveExternalProduct } = await import('../external-product')
-  return (await resolveExternalProduct('goose'))?.version
+  const { extractSemver } = await import('../version-utils')
+  return extractSemver((await resolveExternalProduct('goose'))?.version)
 }

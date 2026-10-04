@@ -152,7 +152,7 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
   // session abandon
   session
     .command('abandon')
-    .description('废弃 Session（永久关闭，不可 reopen）')
+    .description('重置 Session（永久关闭，不可 reopen）')
     .requiredOption('--id <id>', 'Session ID', parsePositiveId)
     .action(
       withErrorHandling(async (opts: { id: number }) => {

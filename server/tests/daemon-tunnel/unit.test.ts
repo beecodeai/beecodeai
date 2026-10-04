@@ -4,8 +4,11 @@ import type { Duplex } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 import { logHttpIn, logHttpOut } from '../../../daemon/src/request-logger.js'
 import {
+  DaemonTunnelRegistry,
   daemonBusyResponse,
   isSubscriptionPath,
+  TUNNEL_PING_INTERVAL_MS,
+  TUNNEL_PING_MISS_LIMIT,
   TunnelConcurrency,
 } from '../../src/daemon-tunnel.js'
 import { errorCodeToHttpStatus } from '../../src/errors.js'
@@ -159,5 +162,64 @@ describe('daemon access log filter', () => {
       'STDERR [WARN] rid=2 http=out method=POST path=/x status=404 durationMs=1 respBytes=10',
     ])
       expect(isAccessLogLine(line)).toBe(false)
+  })
+})
+
+describe('tunnel heartbeat dead detection', () => {
+  it('terminates the tunnel after pingMissLimit missed pongs and reports offline', async () => {
+    const notePersistedEvidence = vi.fn()
+    const registry = new DaemonTunnelRegistry(
+      { computerReachability: { notePersistedEvidence } } as never,
+      { pingIntervalMs: 5, pingMissLimit: 2 },
+    )
+    const ws = new EventEmitter() as EventEmitter & {
+      readyState: number
+      ping(): void
+      terminate(): void
+    }
+    ws.readyState = 1
+    ws.ping = vi.fn()
+    ws.terminate = vi.fn(() => {
+      ws.readyState = 3
+      ws.emit('close')
+    })
+    const entry = {
+      computerId: 1,
+      instanceId: 'i',
+      computerToken: 't',
+      ws,
+      session: {},
+      fetch: {},
+      concurrency: {},
+      connectedAt: 0,
+      lastSeenAt: 123,
+      ready: true,
+      missedPongs: 0,
+      pingTimer: null,
+    }
+    const internals = registry as unknown as {
+      entries: Map<number, unknown>
+      startHeartbeat(entry: unknown): void
+      removeEntry(computerId: number, entry: unknown): void
+    }
+    internals.entries.set(1, entry)
+    ws.on('close', () => internals.removeEntry(1, entry))
+    // 用假时钟确定性触发 3 个 5ms tick（2 次 miss 后 terminate），避免并发跑测时计时抖动。
+    vi.useFakeTimers()
+    try {
+      internals.startHeartbeat(entry)
+      await vi.advanceTimersByTimeAsync(20)
+    } finally {
+      vi.useRealTimers()
+    }
+    expect(ws.terminate).toHaveBeenCalled()
+    expect(registry.isReachable(1)).toBe(false)
+    expect(notePersistedEvidence).toHaveBeenCalled()
+  })
+
+  it('keeps the default dead-tunnel budget within 30s', () => {
+    expect(TUNNEL_PING_INTERVAL_MS).toBe(10_000)
+    expect(TUNNEL_PING_MISS_LIMIT).toBe(2)
+    expect((TUNNEL_PING_MISS_LIMIT + 1) * TUNNEL_PING_INTERVAL_MS).toBeLessThanOrEqual(30_000)
   })
 })

@@ -163,7 +163,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
   fetchCollections: async (options) => {
     const client = getClient()
     if (!client) {
-      if (options?.throwOnError) throw new Error('未连接 Server')
+      if (options?.throwOnError) throw new Error('未连接服务器')
       return
     }
     if (options?.shouldCommit?.() !== false) set({ loading: true, error: null })
@@ -205,7 +205,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
 
   addCollection: async (data) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const res = await client.collection.create({
       name: data.name,
       repoIds: data.repoIds,
@@ -230,7 +230,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
     }
 
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const res = await client.collection.update({
       id,
       name: updates.name,
@@ -250,7 +250,7 @@ export const useCollectionStore = create<CollectionState & CollectionActions>((s
     }
 
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     await client.collection.delete({ id })
     set((s) => ({
       collections: s.collections.filter((c) => c.id !== id),

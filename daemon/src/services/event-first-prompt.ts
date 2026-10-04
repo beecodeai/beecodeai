@@ -146,14 +146,19 @@ export function buildRepoContext(repo: FirstPromptRepo, preparationWarning?: str
     lines.push('- **代码来源**: Git 仓库')
     lines.push(`- **Git URL**: ${repo.gitUrl || '(未配置)'}`)
     lines.push(`- **默认分支**: ${repo.branch}`)
-    lines.push('- **工作方式**: 代码已准备在当前 Task/Agent 工作目录，Runtime 从仓库根目录启动。')
+    if (!preparationWarning) {
+      lines.push('- **工作方式**: 代码已准备在当前 Task/Agent 工作目录，Runtime 从仓库根目录启动。')
+    }
   }
   if (repo.description) lines.push(`- **描述**: ${repo.description}`)
   if (repo.subdirectory) {
     lines.push(`- **建议工作子目录**: ${repo.subdirectory}`)
     lines.push('- **进入方式**: 如本次任务涉及该子目录，请自行进入。')
   }
-  if (preparationWarning) lines.push(`- **准备状态**: ${preparationWarning}`)
+  if (preparationWarning) {
+    lines.push(`- **准备状态**: ${preparationWarning}`)
+    lines.push('- **工作方式**: 代码库未就绪，当前工作目录可能是空目录或旧内容；请先确认再操作。')
+  }
   return lines.join('\n')
 }
 

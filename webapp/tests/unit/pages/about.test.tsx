@@ -53,7 +53,7 @@ describe('About page', () => {
     )
 
     expect(screen.getByText('Web/APP')).toBeInTheDocument()
-    expect(screen.getByText('Server')).toBeInTheDocument()
+    expect(screen.getByText('服务器')).toBeInTheDocument()
     expect(screen.getByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
     expect(screen.getByText('20260816051456-server')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: '关于' })).toBeInTheDocument()
@@ -107,17 +107,17 @@ describe('About page', () => {
 
     expect(screen.getByRole('link', { name: '安卓 App' })).toHaveAttribute(
       'href',
-      'http://browser.test:9630/dl/20260816051456-server/BeeCodeAI-prod-20260816051456-server.apk',
+      'http://browser.test:9630/dl/20260816051456-server/艺爪编程-正式版-20260816051456-server.apk',
     )
-    expect(screen.getByText('当前为 debug 签名')).toBeInTheDocument()
+    expect(screen.getByText('当前为调试签名')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Windows 安装程序' })).toHaveAttribute(
       'href',
-      'http://browser.test:9630/dl/20260816051456-server/BeeCodeAI-Setup.exe',
+      'http://browser.test:9630/dl/20260816051456-server/艺爪编程安装程序.exe',
     )
 
     fireEvent.click(screen.getByRole('button', { name: '复制安卓 App下载链接' }))
     expect(mocks.copy).toHaveBeenCalledWith(
-      'http://browser.test:9630/dl/20260816051456-server/BeeCodeAI-prod-20260816051456-server.apk',
+      'http://browser.test:9630/dl/20260816051456-server/艺爪编程-正式版-20260816051456-server.apk',
     )
   })
 

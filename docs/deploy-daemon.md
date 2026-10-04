@@ -58,7 +58,7 @@ Linux/macOS 解压发布包后执行：
 Windows 图形安装先运行 Setup，再在安装后的 Desktop 主界面粘贴同一个配置码。自动化安装直接执行：
 
 ```powershell
-.\BeeCodeAI-Setup.exe /S --config 'beecodeai_<Server 生成的配置码>'
+.\艺爪编程安装程序.exe /S --config 'beecodeai_<Server 生成的配置码>'
 ```
 
 仅 `/S` 是 Windows 的保配置重装/升级入口：已有有效配置时不改写配置并重启 Daemon；全新无配置安装后 Daemon Scheduled Task 保持禁用，Desktop 的托盘、开始菜单和手动启动配置入口仍可用。Windows 安装/卸载的 daemon 侧动作统一委托 `beecodeai.exe daemon install|uninstall`；安装器不再创建任何程序级入站防火墙规则（Daemon 只绑 loopback，局域网不可达，无需放行）。之后可在 Desktop 粘贴配置码，或用上述带 `--config` 的静默安装命令完成配置并启动。仓库内 `deploy-wrapper.ps1` 和 `release-acceptance-controller.ps1` 只用于正式制品验收，不是普通部署入口。
@@ -72,6 +72,26 @@ macOS 安装必须由目标普通用户启动并授权 sudo。安装器把二进
 `beecodeai daemon start|restart` 会等待 system job、本机 health 和 Server register 收敛后才成功；`stop` 只停止当前启动周期。长期停用使用 `beecodeai daemon uninstall`，它移除本部署的 system definition 与二进制，保留配置、DB 与 tasks。每个部署独立安装/卸载，互不影响。
 
 system LaunchDaemon 能在安装用户未图形登录时启动 Daemon；它不保证登录钥匙串、GUI session、登录后 ssh-agent、网络盘或 VPN 可用。相关 Runtime 必须以实际 `runtimeInfo`、self-test 或启动错误为准，不得因 Daemon 在线而宣称可执行。
+
+## 目标机 Git 凭据与 PR CLI（代码库/PR 能力前置）
+
+Daemon 在目标机 clone 任务代码库时，Git 认证使用 **Daemon 运行用户的 OS 登录环境**
+（SSH key、`.netrc` 或 git credential helper）；平台下发的 repo credential 只物化到
+Runtime 进程供 Agent 会话使用，不参与 daemon 的 clone。
+
+- 私有仓库：目标机必须先配置能访问该仓库的凭据，否则任务工作目录会是空的，Agent 读不到源码。
+  - SSH（`git@host:owner/repo.git`）：为该仓库添加目标机用户公钥的**只读 Deploy Key**；
+    并预先写入 `known_hosts`（`ssh-keyscan <host> >> ~/.ssh/known_hosts`）——daemon 的 clone 没有 TTY，无法交互确认 host key。
+  - HTTPS：配置 credential helper（如 `gh auth login`、GCM）或 `~/.netrc`。
+- 克隆失败的具体原因见 `beecodeai daemon logs`；会话详情页的首条提示词「准备状态」也会给出提示。
+
+`beecodeai pr view/merge` 复用 daemon 主机上对应平台 CLI 的登录态：
+
+- GitHub → `gh`（预装并 `gh auth login`）；
+- GitLab → `glab`；
+- Gitea → `tea`（见 [Gitea 接入](gitea-integration.md)）。
+
+未安装或未登录时命令以明确错误失败（`not_installed` / `not_authenticated`），不会静默。
 
 ## 监听地址与端口
 

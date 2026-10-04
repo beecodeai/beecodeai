@@ -6,7 +6,7 @@
  */
 
 import { AlertCircle, Bot, Plus, Trash2, UserCog, Users } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
@@ -25,7 +25,7 @@ import { useUserCardStore } from '@/components/user-card/user-card-store'
 import type { RepoAgent, RepoAgentStatus, RepoMember, RepoOwner } from '@/lib/schemas/repos-api'
 import { errorText, isSdkError } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
-import { useAgentStore } from '@/services/agent-store'
+import { isEligibleAgent, useAgentStore } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useUserStore } from '@/services/user-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
@@ -53,7 +53,16 @@ export function RepoMembers() {
   const controller = useRepoMembers(repoId)
   const users = useUserStore((state) => state.users)
   const computers = useComputerStore((state) => state.computers)
-  const eligibleAgents = useAgentStore((state) => state.eligibleAgents)
+  const agents = useAgentStore((state) => state.agents)
+  const fetchAgents = useAgentStore((state) => state.fetchAgents)
+  const eligibleAgents = useMemo(() => {
+    const liveComputerIds = new Set(computers.map((computer) => computer.id))
+    return agents.filter((agent) => isEligibleAgent(agent, liveComputerIds))
+  }, [agents, computers])
+  // 与任务详情/任务表单一致：进入页面拉一次，避免依赖启动缓存。
+  useEffect(() => {
+    void fetchAgents()
+  }, [fetchAgents])
   const appRuntime = useOptionalAppRuntime()
   const myUserId = appRuntime?.user?.id ?? null
   const isSuperAdmin = appRuntime?.user?.isSuperAdmin === true
