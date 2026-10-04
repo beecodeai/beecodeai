@@ -49,7 +49,7 @@ export function TemporaryCredentialForm({
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="或输入/粘贴内容"
+        placeholder="或输入/粘贴内容..."
         aria-label="粘贴内容"
         rows={4}
         className="w-full resize-none rounded-xl border border-input bg-background px-3 py-2.5 text-[15px] leading-[22px] text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary"
