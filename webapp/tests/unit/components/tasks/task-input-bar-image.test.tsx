@@ -13,6 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskInputBar } from '@/components/tasks/task-input-bar.js'
 import { useAgentStore } from '@/services/agent-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
+import { useRepoStore } from '@/services/repo-store.js'
 import { useTaskDraftStore } from '@/services/task-draft-store.js'
 
 // ── Mock toast (must use vi.fn() directly inside factory due to hoisting) ──
@@ -1124,6 +1125,19 @@ function agentResponse(
   }
 }
 
+function liveComputer(ownerUserId: number) {
+  return {
+    id: 1,
+    ownerUserId,
+    name: '本地电脑',
+    reachability: 'online' as const,
+    lastSeenAt: 1,
+    deletedAt: null,
+    createdAt: 1,
+    updatedAt: 1,
+  }
+}
+
 const NO_MEMBER_TASK = {
   ...TASK,
   agentIds: [],
@@ -1139,6 +1153,7 @@ function AgentHarness({ task = TASK }: { task?: typeof TASK }) {
 describe('TaskInputBar — @ 候选（新建 / 停用 / 电脑删除）', () => {
   beforeEach(() => {
     useTaskDraftStore.setState({ drafts: {} })
+    useRepoStore.setState({ repos: [] })
     mockAgentCreate.mockReset()
   })
 
@@ -1173,5 +1188,48 @@ describe('TaskInputBar — @ 候选（新建 / 停用 / 电脑删除）', () => 
     render(<AgentHarness />)
     fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
     expect(screen.getByRole('button', { name: '引用 Alpha' })).toBeInTheDocument()
+  })
+
+  it('已是任务成员、但其 Computer 已删的智能体仍可见（存量豁免）', () => {
+    useComputerStore.setState({ computers: [] })
+    useAgentStore.setState({ agents: [agentResponse(1, 'Alpha', 99)] as never })
+    render(<AgentHarness />)
+    fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
+    expect(screen.getByRole('button', { name: '引用 Alpha' })).toBeInTheDocument()
+  })
+
+  it('代码库共享的智能体（owner active、Computer 未删）可 @', () => {
+    // Computer 属于别人，只能走「代码库共享」分支
+    useComputerStore.setState({ computers: [liveComputer(99)] })
+    useAgentStore.setState({ agents: [agentResponse(2, 'Gamma', 1)] as never })
+    useRepoStore.setState({
+      repos: [
+        {
+          id: 1,
+          name: '共享代码库',
+          agents: [{ agentId: 2, name: 'Gamma', computerId: 1, status: 'active' }],
+        },
+      ],
+    } as never)
+    render(<AgentHarness task={NO_MEMBER_TASK} />)
+    fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
+    expect(screen.getByRole('button', { name: '引用 Gamma' })).toBeInTheDocument()
+  })
+
+  it('代码库共享智能体其 Computer 已删 → 不可 @', () => {
+    useComputerStore.setState({ computers: [] })
+    useAgentStore.setState({ agents: [agentResponse(2, 'Gamma', 1)] as never })
+    useRepoStore.setState({
+      repos: [
+        {
+          id: 1,
+          name: '共享代码库',
+          agents: [{ agentId: 2, name: 'Gamma', computerId: 1, status: 'unavailable' }],
+        },
+      ],
+    } as never)
+    render(<AgentHarness task={NO_MEMBER_TASK} />)
+    fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
+    expect(screen.queryByRole('button', { name: '引用 Gamma' })).not.toBeInTheDocument()
   })
 })
