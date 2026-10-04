@@ -271,7 +271,7 @@ export async function buildExportHeader(): Promise<string> {
     '===== BeeCodeAI 诊断日志 =====',
     `APP      buildId=${buildId ?? 'unknown'} version=${fallback(appInfo.version)} build=${fallback(appInfo.build)} platform=${platform}`,
     `SERVER   ${server}`,
-    `DEVICE   ua=${userAgent} screen=${width}x${height}${dpr} lang=${language} tz=${resolveTimeZone()}`,
+    `DEVICE   ua=${userAgent} screen=${width}x${height}@${dpr} lang=${language} tz=${resolveTimeZone()}`,
     `EXPORTED ${new Date().toISOString()}`,
     '==============================',
     '',

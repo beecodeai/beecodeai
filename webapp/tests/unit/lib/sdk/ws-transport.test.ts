@@ -200,6 +200,18 @@ describe('WsTransport — 连接生命周期', () => {
     expect(states).toContain('connected')
   })
 
+  it('WS URL 带 requestId，且连接日志 ctx 带同一 requestId', async () => {
+    const { ws, logger } = await connected({ logger: makeLogger() })
+    const url = new (globalThis.URL)(ws.url)
+    const requestId = url.searchParams.get('requestId')
+    expect(url.pathname).toBe('/ws')
+    expect(requestId).toMatch(/^app-/)
+    const started = vi
+      .mocked(logger.info)
+      .mock.calls.find(([message]) => message === 'WS attempt started')
+    expect(started?.[1]).toMatchObject({ requestId })
+  })
+
   it('disconnect() 后 status 变为 disconnected 并调用 ws.close', async () => {
     const { t, ws } = await connected()
     await t.disconnect()
