@@ -284,7 +284,7 @@ describe('ToolInstaller', () => {
     await waitForInstall(installer, 'deepseekharness')
 
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install -g --prefix "%USERPROFILE%\\.local" --registry=https://registry.npmmirror.com --force @deepseek-ai/dsh@latest',
+      'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --force @deepseek-ai/dsh@latest',
       expect.any(Object),
       'deepseekharness install',
     )

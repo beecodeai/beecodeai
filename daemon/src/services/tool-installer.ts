@@ -34,7 +34,7 @@ const GOOSE_REGISTRY = 'https://registry.npmjs.org'
 export const NODE_VERSION = '24.21.0'
 const NODE_DIST_BASE = `https://registry.npmmirror.com/-/binary/node/v${NODE_VERSION}`
 /** Windows npm global prefix root; the same directory holds node.exe and the shims. */
-const WINDOWS_PREFIX = '%USERPROFILE%\\.local'
+const WINDOWS_PREFIX = '$env:USERPROFILE\\.local'
 const LATEST_VERSION_TTL_MS = 6 * 60 * 60 * 1000
 const KIMI_LATEST_URL = 'https://code.kimi.com/kimi-code/latest'
 const MIMO_INSTALLER_URL = 'https://mimo.xiaomi.com/install'
