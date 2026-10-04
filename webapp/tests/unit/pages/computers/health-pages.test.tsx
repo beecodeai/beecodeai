@@ -267,7 +267,7 @@ describe('Computer health pages', () => {
     expect(screen.getByText('Builder Agent')).toBeInTheDocument()
     expect(screen.getByText('1.0/2.0 核')).toBeInTheDocument()
     expect(screen.getByText(/IO 读 100 B\/s/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '打开会话 Resource task' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开对话 Resource task' }))
     expect(await screen.findByText('Session destination')).toBeInTheDocument()
   })
 
@@ -386,7 +386,7 @@ describe('Computer health pages', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true)
     renderComputerPage('/resources/1')
     await screen.findByText('运行中 · 3 秒')
-    fireEvent.click(screen.getByTitle('关闭会话并释放资源'))
+    fireEvent.click(screen.getByTitle('关闭对话并释放资源'))
     await waitFor(() => expect(close).toHaveBeenCalledWith({ sessionId: 101 }))
     await waitFor(() => expect(api.resource).toHaveBeenCalledTimes(2))
   })

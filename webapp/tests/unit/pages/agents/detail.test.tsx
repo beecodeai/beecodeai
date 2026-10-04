@@ -424,7 +424,7 @@ describe('AgentDetail', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('Runtime 信息加载中')).toBeInTheDocument()
+    expect(screen.getByText('编程引擎信息加载中')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '自检' })).toBeDisabled()
   })
 

@@ -12,8 +12,8 @@ const LAST_STATUS_LABELS: Record<NonNullable<SessionLastStatus>, string> = {
   idle: '空闲',
   turn_running: '执行中',
   turn_error: '上一轮失败',
-  ended: 'Runtime 已结束',
-  failed: 'Runtime 故障',
+  ended: '编程引擎已结束',
+  failed: '编程引擎故障',
 }
 
 const PRESENTATION_LABELS = {
@@ -85,10 +85,10 @@ function reachabilityDetail(
 ): string {
   const label =
     reachability === 'offline'
-      ? 'Computer 离线'
+      ? '电脑离线'
       : reachability === 'deleted'
-        ? 'Computer 已删除'
-        : 'Computer 可达性未知'
+        ? '电脑已删除'
+        : '电脑可达性未知'
   return `${label} · 最后观测：${lastKnownText}`
 }
 
@@ -101,15 +101,15 @@ function stateDetail(
   if (state === 'unknown' && desiredReason === null)
     return `结束原因缺失 · 最后观测：${lastKnownText}`
   if (state === 'failed' && lastStatus === 'turn_error')
-    return `上一轮失败，Runtime 仍可继续 · ${lastKnownText}`
+    return `上一轮失败，编程引擎仍可继续 · ${lastKnownText}`
   if (state === 'failed' && lastStatus === 'failed')
-    return `Runtime 故障，下一条消息会重新启动 · ${lastKnownText}`
+    return `编程引擎故障，下一条消息会重新启动 · ${lastKnownText}`
   if (state === 'ended' && lastStatus === 'not_running')
-    return `Runtime 当前未运行，下一条消息会重新启动 · ${lastKnownText}`
+    return `编程引擎当前未运行，下一条消息会重新启动 · ${lastKnownText}`
   if (state === 'closed' && lastStatus === 'ended')
-    return `Runtime 已结束，后续消息可重新启动 · ${lastKnownText}`
+    return `编程引擎已结束，后续消息可重新启动 · ${lastKnownText}`
   if (state === 'starting' && lastStatus === 'preparing')
-    return `Runtime 当前未运行，下一条消息会重新启动 · ${lastKnownText}`
+    return `编程引擎当前未运行，下一条消息会重新启动 · ${lastKnownText}`
   return lastKnownText
 }
 

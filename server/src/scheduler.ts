@@ -152,7 +152,7 @@ export class Scheduler {
             .from(agents)
             .where(eq(agents.id, task.executorAgentId))
             .limit(1)
-          const executorName = executor?.name ?? `未知 Agent（ID: ${task.executorAgentId}）`
+          const executorName = executor?.name ?? `未知智能体（ID: ${task.executorAgentId}）`
           if (!executor) {
             console.warn(
               JSON.stringify({

@@ -98,7 +98,7 @@ export function SessionResourceRow({
       <div className="flex items-start justify-between gap-2">
         <button
           type="button"
-          aria-label={`打开会话 ${title}`}
+          aria-label={`打开对话 ${title}`}
           onClick={onClick}
           className="min-w-0 flex-1 text-left"
         >
@@ -149,7 +149,7 @@ export function SessionResourceRow({
           }}
           disabled={closing}
           className="shrink-0 rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-          title="关闭会话并释放资源"
+          title="关闭对话并释放资源"
         >
           {closing ? <Loader2 size={14} className="animate-spin" /> : <X size={14} />}
         </button>
@@ -157,7 +157,7 @@ export function SessionResourceRow({
 
       {/* 资源指标 */}
       {noop ? (
-        <p className="mt-2 text-xs text-muted-foreground">资源未隔离，无法统计/限制该会话</p>
+        <p className="mt-2 text-xs text-muted-foreground">资源未隔离，无法统计/限制该对话</p>
       ) : (
         <div className="mt-2 space-y-1.5">
           <MetricBar

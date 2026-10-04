@@ -54,7 +54,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   await page.getByRole('button', { name: '本地路径' }).click()
   await page.getByPlaceholder('例如：官方网站').fill(repoName)
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} central repository`)
-  await page.getByRole('button', { name: '选择 Computer' }).click()
+  await page.getByRole('button', { name: '选择电脑' }).click()
   await page.getByRole('button', { name: computer.name, exact: true }).click()
   await page.getByPlaceholder(String.raw`例如 C:\\work\\project 或 ~/my-project`).fill(repoPath)
   const repoCreateResponse = await expectMutation(page, 'repo/create', async () => {

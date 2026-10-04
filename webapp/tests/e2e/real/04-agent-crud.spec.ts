@@ -92,7 +92,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   await expect(page.getByText('还没有智能体，点击右上角创建')).toBeVisible()
 
   await page.getByRole('button', { name: '创建智能体' }).click()
-  await page.getByRole('button', { name: '选择 Computer' }).click()
+  await page.getByRole('button', { name: '选择电脑' }).click()
   const runtimeInfoPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/computer/runtimeInfo`,
   )
@@ -106,7 +106,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
 
   await page.getByPlaceholder('例如：代码助手').fill(name)
   await page.getByPlaceholder('可选，智能体的描述信息').fill(initialDescription)
-  await page.getByRole('button', { name: '选择 Runtime' }).click()
+  await page.getByRole('button', { name: '选择编程引擎' }).click()
   const modelOptionsPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/agent/modelOptions`,
   )

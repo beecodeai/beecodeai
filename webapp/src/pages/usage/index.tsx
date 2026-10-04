@@ -177,7 +177,7 @@ export const UsagePage: FC = () => {
                 <>
                   <p className="font-medium">尚未安装用量提取工具</p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    安装 ccusage 后即可读取这台电脑的智能体 Runtime 用量
+                    安装 ccusage 后即可读取这台电脑的智能体编程引擎用量
                   </p>
                   <Button className="mt-4" onClick={() => void installCcusage()}>
                     安装 ccusage
@@ -202,7 +202,7 @@ export const UsagePage: FC = () => {
                 </div>
               )}
 
-              {/* 各 Runtime 独立小卡片，不加分区标题 */}
+              {/* 各编程引擎独立小卡片，不加分区标题 */}
               <SourceOverview sources={sources} />
 
               <section>
@@ -218,7 +218,7 @@ export const UsagePage: FC = () => {
               <section>
                 <SectionLabel
                   title="任务用量明细"
-                  subtitle={`按会话统计 · 覆盖 ${formatPercent(report.attribution.sessionTokenCoverage)}`}
+                  subtitle={`按对话统计 · 覆盖 ${formatPercent(report.attribution.sessionTokenCoverage)}`}
                 />
                 <TaskUsage taskUsage={report.taskUsage} attribution={report.attribution} />
               </section>

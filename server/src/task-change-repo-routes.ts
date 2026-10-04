@@ -56,7 +56,7 @@ const changeRepo: RpcHandler = async (ctx, raw) => {
     .where(eq(sessions.taskId, input.id))
     .limit(1)
   if (current.executorAgentId !== null || existingSession !== undefined)
-    throw new RpcError('InvalidParams', '任务一旦分配执行者或拥有会话，就不能更换代码库')
+    throw new RpcError('InvalidParams', '任务一旦分配执行者或拥有对话，就不能更换代码库')
 
   const updated = await ctx.deps.committedChanges.transaction(orm, async (tx, changes) => {
     const [targetRepo] = await tx

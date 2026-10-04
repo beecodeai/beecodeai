@@ -138,7 +138,7 @@ describe('canonical Session presentation', () => {
     expect(turnError.state).toBe('failed')
     expect(runtimeFailure.state).toBe('failed')
     expect(turnError.detail).toContain('上一轮失败')
-    expect(runtimeFailure.detail).toContain('Runtime 故障')
+    expect(runtimeFailure.detail).toContain('编程引擎故障')
   })
 
   it('derives controls from the canonical state and keeps abandon available after close', () => {

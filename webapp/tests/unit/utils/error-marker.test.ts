@@ -115,8 +115,8 @@ describe('parseErrorMarker', () => {
       expect(result.offerRefresh).toBe(false)
     })
 
-    it('查询活跃会话失败 → offerRefresh=false', () => {
-      const result = parseErrorMarker('*[查询活跃会话失败，请检查目标电脑是否在线]*')
+    it('查询进行中对话失败 → offerRefresh=false', () => {
+      const result = parseErrorMarker('*[查询进行中对话失败，请检查目标电脑是否在线]*')
       expect(result.isError).toBe(true)
       expect(result.offerRefresh).toBe(false)
     })

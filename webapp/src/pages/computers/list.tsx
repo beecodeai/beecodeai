@@ -224,7 +224,7 @@ export function ComputersList() {
                         </p>
                       </div>
                       <div className="min-w-0 pl-3">
-                        <p className="text-xs text-muted-foreground">活跃会话</p>
+                        <p className="text-xs text-muted-foreground">进行中对话</p>
                         <p className="mt-1 text-sm font-semibold">
                           {resource.activeSessionCount} 个
                         </p>

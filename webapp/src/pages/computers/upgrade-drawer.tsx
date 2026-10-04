@@ -83,7 +83,7 @@ export function UpgradeDrawer({
         ? '升级超时，请稍后刷新查看'
         : failed
           ? '升级失败，请重试'
-          : '升级只替换这台电脑上的 daemon，正在运行的会话不受影响。'
+          : '升级只替换这台电脑上的 daemon，正在运行的对话不受影响。'
 
   function close(): void {
     if (finished || failed) onReset()

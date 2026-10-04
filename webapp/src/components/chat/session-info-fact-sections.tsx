@@ -34,8 +34,8 @@ export function ResourceFactSection({
   return (
     <FactBlock>
       <div className="grid grid-cols-2 gap-3">
-        <LabeledValue label="当前会话内存" value={values.memory} />
-        <LabeledValue label="当前会话进程" value={values.processes} />
+        <LabeledValue label="当前对话内存" value={values.memory} />
+        <LabeledValue label="当前对话进程" value={values.processes} />
       </div>
       {values.message && <FactMessage>{values.message}</FactMessage>}
       {fact.status !== 'loading' &&
@@ -205,10 +205,10 @@ function RetryButton({ onClick }: { onClick: () => void }) {
 function workdirUnavailableMessage(
   reason: Extract<WorkdirFact, { status: 'unavailable' }>['reason'],
 ) {
-  if (reason === 'preparing') return 'Runtime 正在准备，暂无工作目录'
-  if (reason === 'ended') return '当前 Runtime 已结束，工作目录不可用'
-  if (reason === 'failed') return 'Runtime 启动或运行失败，工作目录不可用'
-  return '无当前运行中的 Runtime，工作目录不可用'
+  if (reason === 'preparing') return '编程引擎正在准备，暂无工作目录'
+  if (reason === 'ended') return '当前编程引擎已结束，工作目录不可用'
+  if (reason === 'failed') return '编程引擎启动或运行失败，工作目录不可用'
+  return '无当前运行中的编程引擎，工作目录不可用'
 }
 
 function resourceValues(fact: ResourceFact): {

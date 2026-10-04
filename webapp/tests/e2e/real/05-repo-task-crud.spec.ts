@@ -51,7 +51,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   await page.getByRole('button', { name: '本地路径' }).click()
   await page.getByPlaceholder('例如：官方网站').fill(repoName)
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} repository`)
-  const chooseComputer = page.getByRole('button', { name: '选择 Computer' })
+  const chooseComputer = page.getByRole('button', { name: '选择电脑' })
   await chooseComputer.click()
   await page.getByRole('button', { name: computer.name, exact: true }).click()
   await page.getByPlaceholder(String.raw`例如 C:\\work\\project 或 ~/my-project`).fill(repoPath)
@@ -126,7 +126,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   await page.getByRole('button', { name: '本地路径' }).click()
   await page.getByPlaceholder('例如：官方网站').fill(taskRepoName)
   await page.getByPlaceholder('代码库描述（可选）').fill(`${runPrefix} task repository`)
-  await page.getByRole('button', { name: '选择 Computer' }).click()
+  await page.getByRole('button', { name: '选择电脑' }).click()
   await page.getByRole('button', { name: computer.name, exact: true }).click()
   await page.getByPlaceholder(String.raw`例如 C:\\work\\project 或 ~/my-project`).fill(taskRepoPath)
   const taskRepoCreateResponse = await expectMutation(page, 'repo/create', async () => {

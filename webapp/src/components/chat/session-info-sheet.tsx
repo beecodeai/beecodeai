@@ -89,7 +89,7 @@ export function SessionInfoSheet({
     <Drawer open={open} onOpenChange={(value) => !value && onClose()}>
       <DrawerContent>
         <DrawerHeader className="pb-3 text-left">
-          <DrawerTitle>{taskTitle ?? '会话详情'}</DrawerTitle>
+          <DrawerTitle>{taskTitle ?? '对话详情'}</DrawerTitle>
           <DrawerDescription className="mt-1 flex flex-wrap gap-x-2 gap-y-1 break-words text-xs">
             <span className="min-w-0">{computerName ?? '未知电脑'}</span>
             <span>·</span>
@@ -97,7 +97,7 @@ export function SessionInfoSheet({
             {sessionId && (
               <>
                 <span>·</span>
-                <span>Session {sessionId}</span>
+                <span>对话 {sessionId}</span>
               </>
             )}
           </DrawerDescription>
@@ -108,7 +108,7 @@ export function SessionInfoSheet({
               className="mt-2 inline-flex items-center gap-1 self-start text-xs text-primary"
             >
               {copied ? <Check size={12} /> : <Copy size={12} />}
-              {copied ? '已复制' : '复制会话引用'}
+              {copied ? '已复制' : '复制对话引用'}
             </button>
           )}
         </DrawerHeader>
@@ -121,7 +121,7 @@ export function SessionInfoSheet({
           </div>
 
           <div className="grid grid-cols-3 gap-3 border-t border-border px-4 py-4">
-            <LabeledValue label="Runtime" value={runtimeInfo?.runtime ?? '暂无'} />
+            <LabeledValue label="编程引擎" value={runtimeInfo?.runtime ?? '暂无'} />
             <LabeledValue label="实际模型" value={factValue(runtimeInfo?.model)} />
             <LabeledValue label="实际推理强度" value={factValue(runtimeInfo?.reasoningEffort)} />
           </div>
@@ -197,9 +197,9 @@ function formatSessionReference({
   const taskLabel = taskTitle?.trim() || '未知任务'
   return [
     `任务：[${taskLabel}](mention://task/${taskId})（${formatTaskReference(taskId, repoName)}）`,
-    `Session ID：${sessionId}`,
+    `对话 ID：${sessionId}`,
     `智能体：${formatIdentity(agentName ?? '已删除智能体', agentId)}`,
-    `Computer：${formatIdentity(computerName ?? '未知 Computer', computerId)}`,
+    `电脑：${formatIdentity(computerName ?? '未知电脑', computerId)}`,
   ].join('\n')
 }
 

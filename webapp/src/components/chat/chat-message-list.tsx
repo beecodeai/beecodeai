@@ -136,7 +136,7 @@ export function ChatMessageList({
         <div className="flex-1 flex flex-col items-center justify-center text-center px-6 gap-3">
           <AlertCircle size={40} className="text-amber-500" />
           <div>
-            <p className="text-base font-medium text-foreground">Session 已失效</p>
+            <p className="text-base font-medium text-foreground">对话已失效</p>
             <p className="text-xs text-muted-foreground mt-1">
               智能体启动失败或 SDK 已退出，请重新分配智能体
             </p>
@@ -149,7 +149,7 @@ export function ChatMessageList({
         <MessageSquare size={40} className="text-muted/50" />
         <div className="text-center">
           <p className="text-base font-medium text-foreground/40 mb-1">暂无消息</p>
-          <p className="text-xs text-muted-foreground">等待 Session 产生消息</p>
+          <p className="text-xs text-muted-foreground">等待对话产生消息</p>
         </div>
       </div>
     )

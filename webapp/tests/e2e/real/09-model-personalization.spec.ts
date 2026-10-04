@@ -207,9 +207,9 @@ test('Model personalization stays owner-scoped in list, edit and the Agent selec
   const computer = await anchorComputer(request)
   const openSelector = async (targetPage: typeof page, label: string, expectedText: string) => {
     await targetPage.goto('/agents/create')
-    await targetPage.getByRole('button', { name: '选择 Computer' }).click()
+    await targetPage.getByRole('button', { name: '选择电脑' }).click()
     await targetPage.getByRole('button', { name: computer.name, exact: true }).click()
-    await targetPage.getByRole('button', { name: '选择 Runtime' }).click()
+    await targetPage.getByRole('button', { name: '选择编程引擎' }).click()
     const modelOptions = targetPage.waitForResponse(
       (response) => response.url() === serverUrl + '/api/agent/modelOptions',
     )

@@ -28,7 +28,7 @@ export function RuntimeSection({
   return (
     <section>
       <div className="flex items-center justify-between px-4 py-3">
-        <h2 className="text-sm font-medium text-muted-foreground">运行环境</h2>
+        <h2 className="text-sm font-medium text-muted-foreground">编程引擎</h2>
         <Button
           variant="ghost"
           size="sm"

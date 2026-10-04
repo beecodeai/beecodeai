@@ -247,7 +247,7 @@ async function recomputeParentStatus(db: MemoryDb, parentId: number): Promise<vo
 
 function assertAuthorCanWrite(author: MemoryAuthor): { agentId: number; taskId: number } {
   if (author.type !== 'agent' || author.id === null || author.taskId === null)
-    throw new RpcError('AuthenticationRequired', '仅 Agent 可以写入记忆')
+    throw new RpcError('AuthenticationRequired', '仅智能体可以写入记忆')
   return { agentId: author.id, taskId: author.taskId }
 }
 
@@ -864,7 +864,7 @@ async function assertCanDelete(
       if (await isPrivilegedExecutor(db, { type: 'agent', id: author.id, taskId: author.taskId }))
         return
     }
-    permissionDenied('普通 Agent 不能删除记忆，请改用遗忘')
+    permissionDenied('普通智能体不能删除记忆，请改用遗忘')
   }
   const source = entry.kind === 'quote' ? entry : parent
   if (!source) permissionDenied('没有权限删除这条记忆')
