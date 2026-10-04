@@ -1,6 +1,6 @@
 import { resolveExternalProduct } from '../external-product'
+import { extractSemver } from '../version-utils'
 
 export async function getCodexVersion(): Promise<string | undefined> {
-  const version = (await resolveExternalProduct('codex'))?.version
-  return version?.match(/(\d+\.\d+\.\d+)/)?.[1] ?? version
+  return extractSemver((await resolveExternalProduct('codex'))?.version)
 }

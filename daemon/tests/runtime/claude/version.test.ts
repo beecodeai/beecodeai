@@ -14,6 +14,6 @@ describe('getClaudeVersion', () => {
       callback(null, { stdout: '2.1.0 (Claude Code)\n', stderr: '' })
     })
 
-    await expect(getClaudeVersion()).resolves.toBe('2.1.0 (Claude Code)')
+    await expect(getClaudeVersion()).resolves.toBe('2.1.0')
   })
 })

@@ -1,10 +1,37 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { createLoginEnvironmentFingerprint, LoginEnvironmentManager } from './login-environment'
 
 export const SYSTEM_LOGIN_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 export const BASH_LOGIN_EXEC_SCRIPT =
   'case "$1" in --stdout-stderr-fd3-fd4) shift; exec "$@" >&3 2>&4 ;; --stdout-fd3) shift; exec "$@" >&3 ;; --stdout-marker) marker=$2; shift 2; printf "%s" "$marker"; exec "$@" ;; --) shift; exec "$@" ;; *) exit 64 ;; esac'
+
+/** Product-owned bin directory that must lead PATH, before user/rc entries. */
+function productBinDir(platform: NodeJS.Platform): string {
+  return platform === 'win32' ? join(homedir(), '.local') : join(homedir(), '.local', 'bin')
+}
+
+/**
+ * Put the product bin directory first and keep the captured PATH order intact.
+ * System directories are only appended when the captured PATH lost them, so a
+ * user toolchain (mise/Homebrew/conda/nvm) is never shadowed by /usr/bin.
+ *
+ * Applied after the login environment capture (not in the build seed) because the
+ * Windows registry PATH would overwrite the seed, and every consumer (install,
+ * probe, worker) must read the same merged PATH.
+ */
+export function mergeProductPath(
+  env: Record<string, string>,
+  platform: NodeJS.Platform,
+): Record<string, string> {
+  const separator = platform === 'win32' ? ';' : ':'
+  const existing = (env.PATH ?? '').split(separator).filter(Boolean)
+  const fallback = platform === 'win32' ? [] : SYSTEM_LOGIN_PATH.split(':')
+  env.PATH = [...new Set([productBinDir(platform), ...existing, ...fallback])].join(separator)
+  return env
+}
 
 interface BuildLoginSeedOptions {
   sourceEnv?: NodeJS.ProcessEnv
@@ -236,7 +263,8 @@ async function collectLoginEnvironment(
     )
     const path = await readWindowsRegisteredPath(cwd, result)
     if (path) result.PATH = path
-    return readWindowsProfileEnvironment(cwd, result)
+    const profileEnv = await readWindowsProfileEnvironment(cwd, result)
+    return mergeProductPath(profileEnv, 'win32')
   }
   const marker = `beecodeai-env-${randomUUID()}\n`
   const invocation = buildLoginShellInvocation({
@@ -326,7 +354,7 @@ async function collectLoginEnvironment(
         const separator = entry.indexOf('=')
         if (separator > 0) result[entry.slice(0, separator)] = entry.slice(separator + 1)
       }
-      resolve(result)
+      resolve(mergeProductPath(result, process.platform))
     })
   })
 }

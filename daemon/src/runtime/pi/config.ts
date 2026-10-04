@@ -1,4 +1,5 @@
 import { parseModelWithContextWindow } from '../../services/model-utils'
+import { extractSemver } from '../version-utils'
 
 export interface ResolvedPiModel {
   provider: string
@@ -65,5 +66,5 @@ export function resolvePiModel(env: Record<string, string>): ResolvedPiModel {
 
 export async function getPiVersion(): Promise<string | undefined> {
   const { resolveExternalProduct } = await import('../external-product')
-  return (await resolveExternalProduct('pi'))?.version
+  return extractSemver((await resolveExternalProduct('pi'))?.version)
 }

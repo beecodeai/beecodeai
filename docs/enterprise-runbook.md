@@ -362,6 +362,24 @@ Scheduled Task：名称 BeeCodeAI Daemon <代号>；动作 beecodeai-desktop.exe
 - 升级全程不替换 beecodeai-desktop.exe、不跑 Setup、不需要管理员、不弹 UAC（安装用的 Setup 同样在当前用户态运行，不需要管理员）。
 - 开机自启任务归当前用户所有：任务被删或定义漂移时，会在下次升级自动重新注册修复。若删任务后又重启、没有进程触发升级，则用界面「保存并重启」或 `daemon install` 修复。
 
+### 3.7 编程引擎（Runtime）安装 / 升级的网络前提
+
+daemon 按用户在 APP「电脑」页触发的安装/升级，把编程引擎装到 daemon 用户的 ~/.local/bin（Windows 为 %USERPROFILE%\.local），不随企业离线包分发。daemon 主机需要能访问：
+
+| 引擎 | 来源 | 说明 |
+|---|---|---|
+| claude / codex / opencode / codebuddy / pi / deepseekharness / ccusage | https://registry.npmmirror.com | npm 包，安装命令内写死 --registry |
+| goose | https://registry.npmjs.org | npmmirror 缺其平台二进制 |
+| qwen | https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com | 阿里云 OSS 安装脚本 |
+| kimi | https://code.kimi.com | 官方安装脚本与版本接口 |
+| mimo | https://mimo.xiaomi.com + https://mimocode.cnbj1.mi-fds.com | 官方安装脚本与 FDS 版本接口 |
+| Node 24（缺失时自动安装） | https://registry.npmmirror.com/-/binary/node/v24.21.0/ | 写死版本；内网需放行该 host |
+
+- 内网放行建议：至少 registry.npmmirror.com；使用 goose 时加 registry.npmjs.org。
+- daemon 主机已预装 Node 24 时不会触发 Node 自动安装；自动安装会把 node/npm/npx 落到同一个 ~/.local/bin，不写 shell rc。
+- APP 显示每个引擎当前版本；有新版时显示「当前 → 目标」并提供【升级】，无新版显示【重装】。
+- 上述 host 均不可达的完全离线环境无法在线安装/升级引擎，需要预装引擎或自建可达的 npm 镜像。
+
 ## 4. 回滚与排障
 
 ### 4.1 升级失败的自动回滚

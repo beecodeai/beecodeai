@@ -78,7 +78,9 @@ export function RuntimeSection({
                       : info.error
                         ? '重试'
                         : info.availability === 'available'
-                          ? '升级'
+                          ? info.updateAvailable
+                            ? '升级'
+                            : '重装'
                           : '安装'}
                   </Button>
                 )}

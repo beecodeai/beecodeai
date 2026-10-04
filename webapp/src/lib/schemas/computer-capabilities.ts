@@ -13,6 +13,8 @@ export const RuntimeInfoSchema = z.object({
   error: z.string().optional(),
   unavailableReason: z.string().optional(),
   version: z.string().optional(),
+  latestVersion: z.string().optional(),
+  updateAvailable: z.boolean().optional(),
 })
 export type RuntimeInfo = z.infer<typeof RuntimeInfoSchema>
 
