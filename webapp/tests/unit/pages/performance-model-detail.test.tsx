@@ -77,7 +77,7 @@ describe('PerformanceModelDetail', () => {
     list.mockResolvedValue({ items: [], total: 0 })
     render(
       <MemoryRouter
-        initialEntries={['/performance/models/' + encodeURIComponent('4|deepseek-v4.1-flash')]}
+        initialEntries={[`/performance/models/${encodeURIComponent('4|deepseek-v4.1-flash')}`]}
       >
         <Routes>
           <Route path="/performance/models/:modelKey" element={<PerformanceModelDetail />} />
