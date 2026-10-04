@@ -608,7 +608,7 @@ describe('AgentDetail', () => {
     )
 
     // `toolsMode` 缺省与 `PTC` 同义：只改描述时不应带上该字段。
-    fireEvent.change(await screen.findByPlaceholderText('可选，Agent 的描述信息'), {
+    fireEvent.change(await screen.findByPlaceholderText('可选，智能体的描述信息'), {
       target: { value: 'changed' },
     })
     fireEvent.click(screen.getByRole('button', { name: '保存', exact: true }))
