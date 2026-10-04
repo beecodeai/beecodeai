@@ -223,6 +223,7 @@ export function TaskForm({
               onAttachmentsChange={setAttachments}
               disabled={submitting}
               allowedCategories={['credential', 'repo']}
+              repoId={repoId ?? undefined}
               onUploadingChange={handleUploadingChange}
               blockOnFailedUpload
             />

@@ -1,10 +1,10 @@
 /**
  * PickerModal — Reusable bottom-sheet modal for selecting an item.
- * 支持单选和多选模式。
+ * 支持单选和多选模式；可选双 tab（第一个 tab 是列表，第二个渲染自定义内容）。
  */
 
-import { Check, List, Upload } from 'lucide-react'
-import { type ReactNode, useEffect, useMemo } from 'react'
+import { Check, List, Search, X } from 'lucide-react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/index.js'
 import { cn } from '@/lib/utils'
@@ -14,12 +14,11 @@ export type PickerId = string | number
 export interface PickerItem {
   id: PickerId
   label: string
-  /** 名称后的可选小标签（如「推荐」）；不影响选中逻辑。 */
   badge?: string
+  /** 名称后的归属标签（个人 / 库名）。 */
+  tag?: string
   subtitle?: string
-  /** 置灰不可选（单选/多选均跳过） */
   disabled?: boolean
-  /** 禁用时的原因；未提供时保持既有默认提示。 */
   disabledDescription?: string
 }
 
@@ -27,22 +26,16 @@ interface PickerModalProps {
   visible: boolean
   title: string
   items: PickerItem[]
-  selectedId?: PickerId | null // 单选模式
-  onSelect?: (item: PickerItem) => void // 单选模式
-  mode?: 'single' | 'multi' // 多选模式，默认 'single'
-  selectedIds?: PickerId[] // 多选模式
-  onToggle?: (item: PickerItem) => void // 多选模式
-  /** 多选模式：底部按钮回调；提供后按钮不再自动关闭面板 */
+  selectedId?: PickerId | null
+  onSelect?: (item: PickerItem) => void
+  mode?: 'single' | 'multi'
+  selectedIds?: PickerId[]
+  onToggle?: (item: PickerItem) => void
   onConfirm?: () => void
-  /** 多选确认按钮文案；默认「完成 (N 个已选)」 */
   confirmLabel?: string
-  /** 多选确认按钮禁用 */
   confirmDisabled?: boolean
-  /** 单选模式选中项右侧文案；默认「已选」 */
   selectedLabel?: string
-  /** 单选项选中后是否自动关闭；默认 true */
   closeOnSelect?: boolean
-  /** 标题下方的说明文字 */
   description?: string
   onClose: () => void
   emptyText?: string
@@ -50,13 +43,16 @@ interface PickerModalProps {
     label: string
     onClick: () => void
   }
-  topAction?: {
-    label: string
-    description?: string
-    onClick: () => void
-  }
-  /** 标题下方的自定义内容（如「当前选中项 + 操作」） */
   header?: ReactNode
+  searchable?: boolean
+  searchPlaceholder?: string
+  searchEmptyText?: string
+  /** 双 tab：第一个 tab 是列表，第二个渲染 secondaryTab.content；提供后 tab 行取代标题行。 */
+  primaryTabLabel?: string
+  secondaryTab?: {
+    label: string
+    content: ReactNode
+  }
 }
 
 function RadioIndicator({ checked }: { checked: boolean }) {
@@ -68,6 +64,39 @@ function RadioIndicator({ checked }: { checked: boolean }) {
     )
   }
   return <div className="w-5 h-5 rounded-full border-2 border-muted-foreground shrink-0" />
+}
+
+function TabButton({
+  label,
+  active,
+  onClick,
+}: {
+  label: string
+  active: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className={cn(
+        'relative inline-flex h-11 items-center justify-center text-[16px] transition-colors',
+        active ? 'font-semibold text-foreground' : 'text-muted-foreground',
+      )}
+    >
+      <span className="relative inline-flex h-11 items-center">
+        {label}
+        {active && (
+          <span
+            aria-hidden
+            className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary"
+          />
+        )}
+      </span>
+    </button>
+  )
 }
 
 export function PickerModal({
@@ -88,12 +117,21 @@ export function PickerModal({
   onClose,
   emptyText = '没有可选项',
   emptyAction,
-  topAction,
   header,
+  searchable = false,
+  searchPlaceholder = '搜索',
+  searchEmptyText,
+  primaryTabLabel,
+  secondaryTab,
 }: PickerModalProps) {
+  const [query, setQuery] = useState('')
+  const [activeTab, setActiveTab] = useState<'primary' | 'secondary'>('primary')
+
   useEffect(() => {
     if (visible) {
       document.body.style.overflow = 'hidden'
+      setQuery('')
+      setActiveTab('primary')
     } else {
       document.body.style.overflow = ''
     }
@@ -102,12 +140,18 @@ export function PickerModal({
     }
   }, [visible])
 
+  const keyword = query.trim().toLowerCase()
+  const searchedItems = useMemo(() => {
+    if (!searchable || keyword === '') return items
+    return items.filter((item) => item.label.toLowerCase().includes(keyword))
+  }, [items, keyword, searchable])
+
   const sortedItems = useMemo(() => {
-    if (mode !== 'single' || !selectedId) return items
-    const selected = items.find((item) => item.id === selectedId)
-    const others = items.filter((item) => item.id !== selectedId)
-    return selected ? [selected, ...others] : items
-  }, [items, selectedId, mode])
+    if (mode !== 'single' || !selectedId) return searchedItems
+    const selected = searchedItems.find((item) => item.id === selectedId)
+    const others = searchedItems.filter((item) => item.id !== selectedId)
+    return selected ? [selected, ...others] : searchedItems
+  }, [searchedItems, selectedId, mode])
 
   const handleItemClick = (item: PickerItem) => {
     if (item.disabled) return
@@ -119,8 +163,9 @@ export function PickerModal({
     }
   }
 
-  const isSingleEmpty = mode === 'single' && items.length === 0
-  const isMultiEmpty = mode === 'multi' && items.length === 0
+  const isSingleEmpty = mode === 'single' && searchedItems.length === 0
+  const isMultiEmpty = mode === 'multi' && searchedItems.length === 0
+  const resolvedEmptyText = keyword !== '' && searchEmptyText ? searchEmptyText : emptyText
 
   return createPortal(
     <div
@@ -138,7 +183,7 @@ export function PickerModal({
     >
       <div
         className={cn(
-          'absolute bottom-0 left-0 right-0 bg-background rounded-t-2xl transition-transform duration-200 min-h-[50vh] max-h-[60vh] flex flex-col',
+          'absolute bottom-0 left-0 right-0 bg-background rounded-t-2xl transition-transform duration-200 min-h-[40vh] max-h-[60vh] flex flex-col',
           visible ? 'translate-y-0' : 'translate-y-full',
         )}
         onClick={(e) => e.stopPropagation()}
@@ -148,116 +193,166 @@ export function PickerModal({
           <div className="w-10 h-1 rounded-full bg-muted-foreground/30" />
         </div>
 
-        {/* 标题 */}
-        <div className="px-4 py-3 shrink-0">
-          <h3 className="text-[17px] font-semibold text-foreground text-center">{title}</h3>
-          {description && (
-            <p className="mt-1.5 text-center text-[13px] leading-[18px] text-muted-foreground">
-              {description}
-            </p>
-          )}
-        </div>
+        {secondaryTab ? (
+          <div
+            role="tablist"
+            aria-label={title}
+            className="grid grid-cols-2 shrink-0 border-b border-border px-4"
+          >
+            <TabButton
+              label={primaryTabLabel ?? title}
+              active={activeTab === 'primary'}
+              onClick={() => setActiveTab('primary')}
+            />
+            <TabButton
+              label={secondaryTab.label}
+              active={activeTab === 'secondary'}
+              onClick={() => setActiveTab('secondary')}
+            />
+          </div>
+        ) : (
+          <div className="shrink-0 px-4 py-3">
+            <h3 className="text-center text-[17px] font-semibold text-foreground">{title}</h3>
+            {description && (
+              <p className="mt-1.5 text-center text-[13px] leading-[18px] text-muted-foreground">
+                {description}
+              </p>
+            )}
+          </div>
+        )}
 
-        {/* 列表 */}
-        <div className="overflow-auto flex-1">
-          {header && <div className="px-4 pt-1">{header}</div>}
-          {topAction && (
-            <div className="px-4 pt-2 pb-1">
-              <button
-                type="button"
-                className="flex w-full items-center gap-3 rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-left active:scale-[0.99]"
-                onClick={topAction.onClick}
-              >
-                <Upload size={20} className="shrink-0" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[16px] font-medium text-foreground">
-                    {topAction.label}
-                  </span>
-                  {topAction.description && (
-                    <span className="mt-0.5 block text-[13px] leading-[18px] text-muted-foreground">
-                      {topAction.description}
-                    </span>
-                  )}
-                </span>
-              </button>
+        <div
+          className={cn(
+            'flex min-h-0 flex-1 flex-col',
+            secondaryTab && activeTab === 'secondary' && 'hidden',
+          )}
+        >
+          {header && <div className="shrink-0 px-4 pt-1">{header}</div>}
+          {searchable && (
+            <div className="shrink-0 px-4 pt-2 pb-2">
+              <div className="relative">
+                <Search
+                  size={16}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={searchPlaceholder}
+                  aria-label={searchPlaceholder}
+                  className="h-9 w-full rounded-lg bg-muted pl-9 pr-9 text-[15px] outline-none"
+                />
+                {query !== '' && (
+                  <button
+                    type="button"
+                    aria-label="清空搜索"
+                    onClick={() => setQuery('')}
+                    className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground active:bg-muted"
+                  >
+                    <X size={15} />
+                  </button>
+                )}
+              </div>
             </div>
           )}
-          {isSingleEmpty || isMultiEmpty ? (
-            <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
-              <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-3">
-                <List size={24} className="text-muted-foreground" />
+
+          <div className="overflow-auto flex-1">
+            {isSingleEmpty || isMultiEmpty ? (
+              <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
+                <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-3">
+                  <List size={24} className="text-muted-foreground" />
+                </div>
+                <p className="text-[15px] text-muted-foreground">{resolvedEmptyText}</p>
+                {emptyAction && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="mt-4"
+                    onClick={emptyAction.onClick}
+                  >
+                    {emptyAction.label}
+                  </Button>
+                )}
               </div>
-              <p className="text-[15px] text-muted-foreground">{emptyText}</p>
-              {emptyAction && (
-                <Button variant="outline" size="sm" className="mt-4" onClick={emptyAction.onClick}>
-                  {emptyAction.label}
-                </Button>
-              )}
-            </div>
-          ) : (
-            sortedItems.map((item) => {
-              const isSelected =
-                mode === 'single' ? item.id === selectedId : selectedIds.includes(item.id)
-              const isDisabled = item.disabled ?? false
-              return (
-                <button
-                  type="button"
-                  key={item.id}
-                  onClick={() => handleItemClick(item)}
-                  disabled={isDisabled}
-                  className={cn(
-                    'w-full text-left px-4 transition-colors',
-                    isDisabled
-                      ? 'opacity-40 cursor-not-allowed'
-                      : cn(
-                          'active:scale-[0.99]',
-                          mode === 'single' && item.id === selectedId
-                            ? 'bg-accent/50'
-                            : 'active:bg-muted',
-                        ),
-                  )}
-                >
-                  <div className="flex items-center gap-3 min-h-[56px] py-3 border-b border-border">
-                    {mode === 'single' && <RadioIndicator checked={isSelected} />}
-                    {mode === 'multi' && isSelected && (
-                      <div className="w-5 h-5 rounded-md bg-primary flex items-center justify-center shrink-0">
-                        <Check size={14} className="text-primary-foreground" />
-                      </div>
+            ) : (
+              sortedItems.map((item) => {
+                const isSelected =
+                  mode === 'single' ? item.id === selectedId : selectedIds.includes(item.id)
+                const isDisabled = item.disabled ?? false
+                return (
+                  <button
+                    type="button"
+                    key={item.id}
+                    onClick={() => handleItemClick(item)}
+                    disabled={isDisabled}
+                    className={cn(
+                      'w-full text-left px-4 transition-colors',
+                      isDisabled
+                        ? 'opacity-40 cursor-not-allowed'
+                        : cn(
+                            'active:scale-[0.99]',
+                            mode === 'single' && item.id === selectedId
+                              ? 'bg-accent/50'
+                              : 'active:bg-muted',
+                          ),
                     )}
-                    {mode === 'multi' && !isSelected && (
-                      <div className="w-5 h-5 rounded-md border-2 border-muted-foreground shrink-0" />
-                    )}
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center text-[17px] text-foreground">
-                        <span className="min-w-0 truncate">{item.label}</span>
-                        {item.badge && (
-                          <span className="ml-2 shrink-0 align-[2px] rounded-md bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700">
-                            {item.badge}
-                          </span>
-                        )}
-                      </div>
-                      {item.subtitle && (
-                        <div className="mt-0.5 truncate text-[13px] leading-[18px] text-muted-foreground">
-                          {item.subtitle}
+                  >
+                    <div className="flex items-center gap-3 min-h-[56px] py-3 border-b border-border">
+                      {mode === 'single' && <RadioIndicator checked={isSelected} />}
+                      {mode === 'multi' && isSelected && (
+                        <div className="w-5 h-5 rounded-md bg-primary flex items-center justify-center shrink-0">
+                          <Check size={14} className="text-primary-foreground" />
                         </div>
                       )}
+                      {mode === 'multi' && !isSelected && (
+                        <div className="w-5 h-5 rounded-md border-2 border-muted-foreground shrink-0" />
+                      )}
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center text-[17px] text-foreground">
+                          <span className="min-w-0 truncate">{item.label}</span>
+                          {item.badge && (
+                            <span className="ml-2 shrink-0 align-[2px] rounded-md bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700">
+                              {item.badge}
+                            </span>
+                          )}
+                          {item.tag && (
+                            <span className="ml-2 max-w-[40%] shrink-0 truncate rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                              {item.tag}
+                            </span>
+                          )}
+                        </div>
+                        {item.subtitle && (
+                          <div className="mt-0.5 truncate text-[13px] leading-[18px] text-muted-foreground">
+                            {item.subtitle}
+                          </div>
+                        )}
+                      </div>
+                      {isDisabled && (
+                        <span className="text-[12px] text-muted-foreground shrink-0 ml-2">
+                          {item.disabledDescription ?? '当前代码库'}
+                        </span>
+                      )}
+                      {mode === 'single' && isSelected && !isDisabled && (
+                        <span className="text-[13px] text-primary font-medium shrink-0 ml-2">
+                          {selectedLabel}
+                        </span>
+                      )}
                     </div>
-                    {isDisabled && (
-                      <span className="text-[12px] text-muted-foreground shrink-0 ml-2">
-                        {item.disabledDescription ?? '当前代码库'}
-                      </span>
-                    )}
-                    {mode === 'single' && isSelected && !isDisabled && (
-                      <span className="text-[13px] text-primary font-medium shrink-0 ml-2">
-                        {selectedLabel}
-                      </span>
-                    )}
-                  </div>
-                </button>
-              )
-            })
-          )}
+                  </button>
+                )
+              })
+            )}
+          </div>
         </div>
+
+        {secondaryTab && (
+          <div
+            className={cn('min-h-0 flex-1 overflow-auto', activeTab !== 'secondary' && 'hidden')}
+          >
+            {secondaryTab.content}
+          </div>
+        )}
 
         {/* 多选模式：底部确认按钮 */}
         {mode === 'multi' && (
@@ -270,7 +365,7 @@ export function PickerModal({
               disabled={confirmDisabled}
               onClick={onConfirm ?? onClose}
             >
-              {confirmLabel ?? `完成 (${selectedIds.length} 个已选)`}
+              {confirmLabel ?? '完成'}
             </Button>
           </div>
         )}

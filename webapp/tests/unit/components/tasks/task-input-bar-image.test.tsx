@@ -1075,9 +1075,10 @@ describe('TaskInputBar — 临时凭证关闭态', () => {
     expect(mockCredentialDelete).not.toHaveBeenCalled()
   })
 
-  it('任务关闭时不提供 🎫 添加临时凭证入口', () => {
+  it('任务关闭时不提供临时凭证入口', () => {
     render(<TaskInputBar {...PROPS} isClosed task={TASK} />)
     fireEvent.click(screen.getByTitle('引用凭证'))
-    expect(screen.queryByRole('button', { name: '🎫 添加临时凭证' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /选择文件/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '临时' })).not.toBeInTheDocument()
   })
 })

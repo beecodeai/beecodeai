@@ -13,16 +13,25 @@
  */
 
 import { ImagePlus, KeyRound, Library, Loader2, Paperclip, RefreshCw, X } from 'lucide-react'
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { toast } from 'sonner'
+import { useOptionalAppRuntime } from '@/app/app-controller.js'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { RepoPickerSheet } from '@/components/repo-picker-sheet.js'
 import { getFileIcon, truncateName } from '@/components/tasks/attachment-utils.js'
 import {
   PASTE_CREDENTIAL_NAME,
-  TemporaryCredentialSheet,
-} from '@/components/tasks/temporary-credential-sheet.js'
+  TemporaryCredentialForm,
+} from '@/components/tasks/temporary-credential-form.js'
 import type { RepoListResponse } from '@/lib/schemas/repos-api.js'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from '@/lib/sdk/modules/attachment.js'
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
@@ -148,24 +157,46 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       onUploadingChange?.(uploading || (blockOnFailedUpload && failedUploads.length > 0))
     }, [blockOnFailedUpload, failedUploads.length, onUploadingChange, uploading])
     const [credentialPickerOpen, setCredentialPickerOpen] = useState(false)
-    const [temporaryCredentialSheetOpen, setTemporaryCredentialSheetOpen] = useState(false)
     const [credentials, setCredentials] = useState<CredentialSummary[]>([])
 
     // ── Drag state ──
     const [isDragging, setIsDragging] = useState(false)
     const dragCounterRef = useRef(0)
 
-    // Fetch credentials
+    const appRuntime = useOptionalAppRuntime()
+    const currentUserId = appRuntime?.user?.id
+
+    // 候选 = 代码库凭证（本库负责 + 其它库共享进来的，未冻结）+ 个人凭证（本人、未冻结）。
+    // task 作用域临时凭证不进 picker，只从「临时」tab 添加。
     useEffect(() => {
       const client = getClient()
       if (!client) return
-      client.credential
-        .list()
-        .then(setCredentials)
-        .catch(() => {
+      let cancelled = false
+      const load = async () => {
+        try {
+          const [mine, repoCreds] = await Promise.all([
+            client.credential.list(),
+            repoId === undefined
+              ? Promise.resolve([] as CredentialSummary[])
+              : client.credential.list({ repoId }),
+          ])
+          const personal = mine.filter(
+            (ds) =>
+              ds.scope === 'personal' &&
+              (currentUserId === undefined || ds.ownerUserId === currentUserId) &&
+              !ds.frozen,
+          )
+          const repoUsable = repoCreds.filter((ds) => ds.scope === 'repo' && !ds.frozen)
+          if (!cancelled) setCredentials([...repoUsable, ...personal])
+        } catch {
           // Ignore errors
-        })
-    }, [])
+        }
+      }
+      void load()
+      return () => {
+        cancelled = true
+      }
+    }, [repoId, currentUserId])
 
     // ── Repo Picker ──
 
@@ -506,14 +537,24 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     // ── Credential Picker ──
 
-    // 临时凭证只从管理页 / 🎫 进入，不作为可引用凭证（跨任务引用会被服务端拒绝）。
-    const credentialPickerItems: PickerItem[] = credentials
-      .filter((ds) => ds.scope !== 'task')
-      .map((ds) => ({
-        id: ds.id,
-        label: ds.name,
-        subtitle: ds.description || undefined,
-      }))
+    // 代码库凭证在前（按归属库名、再按凭证名），个人凭证在后（按名称，再按 id）；
+    // 每行固定带归属标签：库凭证 → 归属库名，个人凭证 →「个人」。
+    const credentialPickerItems: PickerItem[] = useMemo(() => {
+      const repoItems = credentials
+        .filter((ds) => ds.scope === 'repo')
+        .sort(
+          (a, b) =>
+            (a.ownerRepoName ?? '').localeCompare(b.ownerRepoName ?? '') ||
+            a.name.localeCompare(b.name) ||
+            a.id - b.id,
+        )
+        .map((ds) => ({ id: ds.id, label: ds.name, tag: ds.ownerRepoName ?? '库' }))
+      const personalItems = credentials
+        .filter((ds) => ds.scope === 'personal')
+        .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id)
+        .map((ds) => ({ id: ds.id, label: ds.name, tag: '个人' }))
+      return [...repoItems, ...personalItems]
+    }, [credentials])
 
     const handleCredentialPick = useCallback((item: PickerItem) => {
       if (typeof item.id === 'number')
@@ -776,26 +817,38 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           {children}
         </div>
 
-        {/* Credential Picker */}
+        {/* Credential Picker: 凭证（代码库在前、个人在后）/ 临时（添加临时凭证表单） */}
         <PickerModal
           visible={credentialPickerOpen}
           title="引用凭证"
-          items={credentialPickerItems}
-          onSelect={handleCredentialPick}
-          topAction={
+          primaryTabLabel="凭证"
+          secondaryTab={
             taskId && allowTemporaryCredentials
               ? {
-                  label: '🎫 添加临时凭证',
-                  description: '仅本任务可用，任务关闭后自动删除',
-                  onClick: () => {
-                    setCredentialPickerOpen(false)
-                    setTemporaryCredentialSheetOpen(true)
-                  },
+                  label: '临时',
+                  content: (
+                    <TemporaryCredentialForm
+                      key={credentialPickerOpen ? 'picker-open' : 'picker-closed'}
+                      onPickFile={() => {
+                        setCredentialPickerOpen(false)
+                        temporaryCredentialInputRef.current?.click()
+                      }}
+                      onPasteConfirm={(content) => {
+                        handleTemporaryCredentialPaste(content)
+                        setCredentialPickerOpen(false)
+                      }}
+                    />
+                  ),
                 }
               : undefined
           }
+          items={credentialPickerItems}
+          onSelect={handleCredentialPick}
+          searchable
+          searchPlaceholder="搜索凭证"
+          searchEmptyText="没有找到匹配的凭证"
           onClose={() => setCredentialPickerOpen(false)}
-          emptyText="暂无凭证"
+          emptyText="暂无可用凭证"
         />
 
         {/* Repo Picker */}
@@ -807,17 +860,6 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           subtitle="description"
           onSelect={handleRepoPick}
           onClose={() => setRepoPickerOpen(false)}
-        />
-
-        {/* Temporary credential sheet: choose file / paste text */}
-        <TemporaryCredentialSheet
-          visible={temporaryCredentialSheetOpen}
-          onPickFile={() => {
-            setTemporaryCredentialSheetOpen(false)
-            temporaryCredentialInputRef.current?.click()
-          }}
-          onPasteConfirm={handleTemporaryCredentialPaste}
-          onClose={() => setTemporaryCredentialSheetOpen(false)}
         />
       </div>
     )
