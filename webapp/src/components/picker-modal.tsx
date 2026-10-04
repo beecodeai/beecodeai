@@ -183,7 +183,8 @@ export function PickerModal({
     >
       <div
         className={cn(
-          'absolute bottom-0 left-0 right-0 bg-background rounded-t-2xl transition-transform duration-200 min-h-[40vh] max-h-[60vh] flex flex-col',
+          'absolute bottom-0 left-0 right-0 bg-background rounded-t-2xl transition-transform duration-200 flex flex-col',
+          secondaryTab ? 'min-h-[40vh] max-h-[60vh]' : 'min-h-[50vh] max-h-[60vh]',
           visible ? 'translate-y-0' : 'translate-y-full',
         )}
         onClick={(e) => e.stopPropagation()}
@@ -227,7 +228,6 @@ export function PickerModal({
             secondaryTab && activeTab === 'secondary' && 'hidden',
           )}
         >
-          {header && <div className="shrink-0 px-4 pt-1">{header}</div>}
           {searchable && (
             <div className="shrink-0 px-4 pt-2 pb-2">
               <div className="relative">
@@ -258,6 +258,7 @@ export function PickerModal({
           )}
 
           <div className="overflow-auto flex-1">
+            {header && <div className="px-4 pt-1">{header}</div>}
             {isSingleEmpty || isMultiEmpty ? (
               <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
                 <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-3">
@@ -365,7 +366,7 @@ export function PickerModal({
               disabled={confirmDisabled}
               onClick={onConfirm ?? onClose}
             >
-              {confirmLabel ?? '完成'}
+              {confirmLabel ?? `完成 (${selectedIds.length} 个已选)`}
             </Button>
           </div>
         )}
