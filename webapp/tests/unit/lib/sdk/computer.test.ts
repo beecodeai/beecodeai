@@ -151,6 +151,7 @@ describe('Computer SDK HTTP contract', () => {
       {
         isolation: 'cgroup',
         fallbackReason: null,
+        systemMemory: { totalBytes: 1000, availableBytes: 380, usedPercent: 62 },
         guard: {
           psi: { memory: 'ok', io: 'ok' },
           limits: { cpuCores: 4, memoryHighBytes: 1024, memoryMaxBytes: 2048 },
@@ -195,6 +196,7 @@ describe('Computer SDK HTTP contract', () => {
     const response = {
       isolation: 'cgroup',
       fallbackReason: null,
+      systemMemory: { totalBytes: 1000, availableBytes: 380, usedPercent: 62 },
       guard: {
         psi: { memory: 'ok', io: 'ok' },
         limits: { cpuCores: 4, memoryHighBytes: 1024, memoryMaxBytes: 2048 },
