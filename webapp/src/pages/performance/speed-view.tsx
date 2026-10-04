@@ -1,3 +1,4 @@
+import { ChevronRight } from 'lucide-react'
 import { type FC, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import type { PerformanceGroup, PerformanceSummary } from '@/lib/sdk/modules/model-performance'
@@ -26,7 +27,7 @@ const ModelCard: FC<{ group: PerformanceGroup; providerName: string; onOpen: () 
     <button
       type="button"
       onClick={onOpen}
-      className="w-full rounded-2xl bg-background p-4 text-left shadow-sm active:bg-muted"
+      className="relative w-full rounded-2xl bg-background p-4 pr-7 text-left shadow-sm active:bg-muted"
     >
       <div className="flex items-baseline justify-between gap-2">
         <span className="min-w-0 truncate text-[15px] font-semibold text-foreground">
@@ -45,6 +46,11 @@ const ModelCard: FC<{ group: PerformanceGroup; providerName: string; onOpen: () 
         请求 {group.requests} · P50 {formatMs(group.firstModelEvent.p50)}
         {incomplete > 0 ? ` · 未完成 ${incomplete}` : ''}
       </p>
+      <ChevronRight
+        size={16}
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted-foreground"
+      />
     </button>
   )
 }
