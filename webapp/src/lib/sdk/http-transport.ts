@@ -10,8 +10,8 @@
  * - X-Request-Id 头支持
  */
 
-import { nanoid } from 'nanoid'
 import { isHumanSessionInvalidationCode, SdkError } from './errors.js'
+import { generateRequestId } from './request-id.js'
 import type { Logger } from './logger.js'
 
 export interface HttpClientConfig {
@@ -29,9 +29,6 @@ export interface RequestAuthOptions {
 
 const DEFAULT_TIMEOUT_MS = 30_000
 
-function generateRequestId(): string {
-  return `app-${nanoid()}`
-}
 
 export class HttpClient {
   readonly #baseUrl: string

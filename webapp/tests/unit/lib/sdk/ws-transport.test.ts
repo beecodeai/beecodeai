@@ -864,9 +864,11 @@ describe('WsTransport — 消息分发', () => {
     expect(cb).not.toHaveBeenCalled()
     expect(logger.warn).toHaveBeenCalledWith(
       'Invalid session relay event',
-      expect.objectContaining({
-        rawEvent: { type: 'SDKMessage', sessionId: 208, seq: -1, data: {} },
-      }),
+      expect.objectContaining({ issues: expect.any(Array) }),
+    )
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Invalid session relay event',
+      expect.not.objectContaining({ rawEvent: expect.anything() }),
     )
   })
 
@@ -885,7 +887,11 @@ describe('WsTransport — 消息分发', () => {
     expect(() => ws.message('this is not json{')).not.toThrow()
     expect(logger.warn).toHaveBeenCalledWith(
       'Failed to parse WS message',
-      expect.objectContaining({ raw: expect.any(String) }),
+      expect.objectContaining({ rawLen: 17 }),
+    )
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Failed to parse WS message',
+      expect.not.objectContaining({ raw: expect.anything() }),
     )
   })
 
