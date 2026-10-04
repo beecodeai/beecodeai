@@ -498,3 +498,52 @@ describe('MimoRuntimeSession - unknown raw durability', () => {
     ).toHaveLength(1)
   })
 })
+
+describe('MimoRuntimeSession - persistent V1 subscription', () => {
+  it('establishes one persistent V1 subscription before ready resolves', async () => {
+    const { session, subscribe } = createFixture()
+
+    await session.ready()
+
+    expect(subscribe).toHaveBeenCalledOnce()
+    expect(subscribe).toHaveBeenCalledWith(expect.objectContaining({ signal: expect.any(Object) }))
+    await session.close()
+  })
+
+  it('closes its server once when the initial V1 subscription fails', async () => {
+    const failure = new Error('SSE unavailable')
+    const server = { close: vi.fn(), onExit: vi.fn(() => vi.fn()) }
+    const client = {
+      session: { promptAsync: vi.fn(), abort: vi.fn() },
+      event: { subscribe: vi.fn().mockRejectedValue(failure) },
+    }
+    const session = new MimoRuntimeSession({
+      sessionId: 43792,
+      opencodeSessionId: 'ses-current',
+      client: client as never,
+      serverInstance: server,
+    })
+
+    await expect(session.ready()).rejects.toBe(failure)
+    await vi.waitFor(() => expect(server.close).toHaveBeenCalledOnce())
+  })
+
+  it('ignores foreign and unowned events, then completes the current session turn once', async () => {
+    const { session, stream } = createFixture()
+    await session.ready()
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+
+    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-foreign' } })
+    stream.push({ type: 'installation.updated', properties: { version: '0.1.15' } })
+    const currentIdle = { type: 'session.idle', properties: { sessionID: 'ses-current' } }
+    stream.push(currentIdle)
+
+    const output = await nextBusinessOutput(iterator)
+    expect(output.value).toMatchObject({
+      raw: currentIdle,
+      normalized: [expect.objectContaining({ type: 'result', subtype: 'success' })],
+    })
+    await session.close()
+  })
+})
