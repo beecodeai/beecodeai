@@ -309,7 +309,7 @@ describe('AgentClient — 网络恢复', () => {
     expect(info).toHaveBeenCalledWith('[connection] connected')
   })
 
-  it('网络可用/恢复写一行 [lifecycle] networkChange 诊断日志', async () => {
+  it('网络可用/恢复写一行 [lifecycle] networkStatusChange 诊断日志', async () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
     const { initClient } = await import('@/services/agent-client.js')
     initClient('localhost:9999')
@@ -318,7 +318,7 @@ describe('AgentClient — 网络恢复', () => {
     await callbacks.onNetworkAvailable()
     await callbacks.onNetworkRecovery()
 
-    expect(info).toHaveBeenCalledWith('[lifecycle] networkChange available')
-    expect(info).toHaveBeenCalledWith('[lifecycle] networkChange recovered')
+    expect(info).toHaveBeenCalledWith('[lifecycle] networkStatusChange available')
+    expect(info).toHaveBeenCalledWith('[lifecycle] networkStatusChange recovered')
   })
 })
