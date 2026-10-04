@@ -66,11 +66,14 @@ export async function cloneRepo(
       repo.workdirCacheJson,
     )
     if (warning)
-      console.warn(`[workdir] Repo ${repo.id} cache unavailable; using source-only workdir`)
+      console.warn(
+        `[workdir] Repo ${repo.id} cache unavailable; using source-only workdir: ${warning}`,
+      )
     return null
   } catch (error) {
-    console.error(`[workdir] Repo ${repo.id} clone failed`)
-    return error instanceof Error ? error.message : 'Clone failed'
+    const message = error instanceof Error ? error.message : 'Clone failed'
+    console.error(`[workdir] Repo ${repo.id} clone failed: ${message}`)
+    return message
   }
 }
 
