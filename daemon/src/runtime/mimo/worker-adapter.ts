@@ -5,16 +5,16 @@ import {
   type ServerInstance,
 } from '../../services/opencode-server'
 import { resolveExternalProduct } from '../external-product'
-import { OpenCodeRuntimeSession } from '../opencode/OpenCodeRuntimeSession.bridge'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
 } from '../worker/worker-protocol'
+import { MimoRuntimeSession } from './MimoRuntimeSession'
 
 /** Loaded only after the managed Worker is attached and has received its bootstrap config. */
 export async function createMimoWorkerSession(
   config: ResolvedWorkerConfig,
-): Promise<OpenCodeRuntimeSession> {
+): Promise<MimoRuntimeSession> {
   const providerEnv = config.providerEnv
   if (!providerEnv) throw new Error('MiMo Worker start config is missing providerEnv')
   const providerID = config.modelProviderId
@@ -68,15 +68,17 @@ export async function createMimoWorkerSession(
     }
 
     const info = resolveProviderModelInfo(providerEnv)
-    return new OpenCodeRuntimeSession({
+    const session = new MimoRuntimeSession({
       sessionId: config.sessionId,
       opencodeSessionId,
       client,
-      agentName: providerEnv.OPENCODE_AGENT,
-      modelConfig: info ? { providerID: String(providerID), modelID: info.modelID } : undefined,
+      model: info ? { providerID: String(providerID), modelID: info.modelID } : undefined,
       systemPrompt: config.systemPrompt,
       serverInstance: server,
     })
+    server = undefined
+    await session.ready()
+    return session
   } catch (error) {
     const errors: unknown[] = [error]
     try {

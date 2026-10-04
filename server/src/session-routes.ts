@@ -166,7 +166,7 @@ const list: RpcHandler = async (ctx, raw) => {
 const get: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ sessionId: IdSchema }), raw)
   const [row] = await ctx.deps.db.orm.select().from(sessions).where(eq(sessions.id, p.sessionId))
-  if (!row) throw new RpcError('SessionNotFound', '会话不存在', { sessionId: p.sessionId })
+  if (!row) throw new RpcError('SessionNotFound', '对话不存在', { sessionId: p.sessionId })
   return row
 }
 
@@ -180,7 +180,7 @@ const end =
         .from(sessions)
         .where(eq(sessions.id, p.sessionId))
         .for('update')
-      if (!row) throw new RpcError('SessionNotFound', '会话不存在', { sessionId: p.sessionId })
+      if (!row) throw new RpcError('SessionNotFound', '对话不存在', { sessionId: p.sessionId })
       const shouldUpdate =
         row.desiredState === 'active' ||
         (reason === 'abandon' &&

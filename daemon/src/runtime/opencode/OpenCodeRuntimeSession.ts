@@ -1,7 +1,7 @@
 import type { OpencodeClient } from '@opencode-ai/sdk'
+import { convertPart } from '../shared/opencode-v1-converter'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
-import { convertPart } from './converter'
 
 interface OpenCodeModel {
   providerID: string

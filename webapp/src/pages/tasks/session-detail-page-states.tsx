@@ -16,7 +16,7 @@ export function SessionLoadingPage({
   return (
     <PageLayout>
       <div className="flex-1 flex flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
-        <span>{error ? 'Session 加载失败' : 'Session 加载中'}</span>
+        <span>{error ? '对话加载失败' : '对话加载中'}</span>
         {error && (
           <Button variant="ghost" size="sm" disabled={loading} onClick={onRetry}>
             {loading ? '重试中...' : '重试'}
@@ -34,10 +34,10 @@ export function SessionNotFoundPage({ onBack }: { onBack: () => void }) {
         <Button variant="ghost" size="icon" onClick={onBack}>
           <span className="sr-only">返回</span>←
         </Button>
-        <span className="ml-2 font-semibold">会话</span>
+        <span className="ml-2 font-semibold">对话</span>
       </div>
       <div className="flex-1 flex flex-col items-center justify-center px-6 gap-3">
-        <p className="text-muted-foreground text-sm">会话不存在</p>
+        <p className="text-muted-foreground text-sm">对话不存在</p>
         <Button variant="ghost" size="sm" onClick={onBack}>
           返回任务
         </Button>
@@ -69,7 +69,7 @@ export function SessionActionBar({
             onClick={() => lifecycle.setShowInterruptDialog(true)}
             disabled={lifecycle.isInterrupting}
           >
-            {lifecycle.isInterrupting ? '中断中...' : '中断会话'}
+            {lifecycle.isInterrupting ? '中断中...' : '中断对话'}
           </Button>
         )}
         {presentation.canClose && (
@@ -79,7 +79,7 @@ export function SessionActionBar({
             onClick={() => lifecycle.setShowCloseDialog(true)}
             disabled={lifecycle.isClosing}
           >
-            {lifecycle.isClosing ? '关闭中...' : '关闭 Session'}
+            {lifecycle.isClosing ? '关闭中...' : '关闭对话'}
           </Button>
         )}
         <Button
@@ -88,7 +88,7 @@ export function SessionActionBar({
           onClick={() => lifecycle.setShowAbandonDialog(true)}
           disabled={lifecycle.isAbandoning || !presentation.canAbandon}
         >
-          {lifecycle.isAbandoning ? '废弃中...' : '废弃 Session'}
+          {lifecycle.isAbandoning ? '废弃中...' : '废弃对话'}
         </Button>
       </div>
     </div>

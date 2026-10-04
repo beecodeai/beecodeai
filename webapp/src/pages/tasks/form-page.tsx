@@ -12,7 +12,7 @@ import { PageHeader } from '@/components/page-header.js'
 import { PageLayout } from '@/components/page-layout.js'
 import { TaskForm } from '@/components/tasks/task-form.js'
 import { Button } from '@/components/ui/index.js'
-import { sortReposByPinned } from '@/lib/repo-source.js'
+import { type RepoSortable, sortReposByPinned } from '@/lib/repo-source.js'
 import { errorText } from '@/lib/sdk'
 import { taskDescriptionLockReason } from '@/lib/task-state.js'
 import { useAgentStore } from '@/services/agent-store.js'
@@ -21,6 +21,16 @@ import { isVirtualCollectionId, useCollectionStore } from '@/services/collection
 import { useRepoStore } from '@/services/repo-store.js'
 import { useTaskStore } from '@/services/task-store.js'
 import { parseTaskIdParam } from '@/utils/task-id'
+
+/** 候选库不超过这个数时直接平铺，超过才用「选择代码库」弹层。 */
+export const MAX_TILED_REPOS = 4
+
+/** 清单收窄为空且候选总数不多时，直接平铺全部候选库（按置顶排序）。 */
+export function resolveTiledRepos<T extends RepoSortable>(narrowed: T[], all: T[]): T[] {
+  if (narrowed.length > 0) return narrowed
+  if (all.length === 0 || all.length > MAX_TILED_REPOS) return narrowed
+  return sortReposByPinned(all)
+}
 
 interface TaskFormData {
   title: string
@@ -93,10 +103,13 @@ export function TaskFormPage() {
       const repo = repos.find((r) => r.id === task.repoId)
       return repo ? [repo] : []
     }
-    if (isVirtualCollectionId(activeCollectionId))
-      return sortReposByPinned(repos.filter((repo) => repo.pinnedAt != null))
-    if (!activeCollection || activeCollection.repoIds.length === 0) return []
-    return repos.filter((repo) => activeCollection.repoIds.includes(repo.id))
+    const narrowed = isVirtualCollectionId(activeCollectionId)
+      ? sortReposByPinned(repos.filter((repo) => repo.pinnedAt != null))
+      : !activeCollection || activeCollection.repoIds.length === 0
+        ? []
+        : repos.filter((repo) => activeCollection.repoIds.includes(repo.id))
+    // 清单没收窄出候选库时，候选总数少就直接平铺，避免为一个库还开一次弹层
+    return resolveTiledRepos(narrowed, repos)
   }, [isEdit, task, repos, activeCollectionId, activeCollection])
 
   async function handlePermanentClose() {

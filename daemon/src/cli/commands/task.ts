@@ -86,6 +86,7 @@ const TASK_DETAIL_FIELDS = [
   'pausedAgentIds',
   'executorAgentId',
   'reviewerAgentId',
+  'sourceEventId',
   'createdAt',
   'updatedAt',
   'closedAt',
@@ -128,6 +129,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     )
     .option('--description-file <path>', '从文件读取任务描述（长内容或含代码块时使用）')
     .option('--parent-task-id <id>', '父任务 ID', parsePositiveId)
+    .requiredOption('--source-event <id>', '触发本次创建的事件 ID', parsePositiveId)
     .action(
       withErrorHandling(
         async (opts: {
@@ -136,6 +138,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           description?: string
           descriptionFile?: string
           parentTaskId?: number
+          sourceEvent: number
         }) => {
           if (opts.description !== undefined && opts.descriptionFile !== undefined) {
             throw new Error('不能同时指定 --description 和 --description-file')
@@ -154,6 +157,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           if (opts.parentTaskId !== undefined) {
             params.parentTaskId = opts.parentTaskId
           }
+          params.sourceEventId = opts.sourceEvent
           const result = await serverApiCall('task/create', params)
           output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
         },

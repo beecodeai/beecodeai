@@ -97,16 +97,8 @@ export function TaskCard({ task, isUnread, isMentioned, isActive, onClick }: Tas
               </>
             ) : (
               <>
-                <UserRoundPen
-                  size={13}
-                  aria-hidden="true"
-                  aria-label={task.createdByUserId != null ? '创建人' : '未指派'}
-                />
-                <span className="max-w-[8rem] truncate">
-                  {task.createdByUserId != null
-                    ? (getUser(task.createdByUserId)?.displayName ?? '未知用户')
-                    : '未指派'}
-                </span>
+                <UserRoundPen size={13} aria-hidden="true" aria-label="未指派" />
+                <span className="max-w-[8rem] truncate">未指派</span>
               </>
             )}
           </span>

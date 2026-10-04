@@ -33,12 +33,12 @@ export const AgentButtonRow = memo(function AgentButtonRow({
       <div className="shrink-0 bg-white border-b border-slate-100 px-4 py-2">
         {sessionsError ? (
           <span className="text-xs font-medium text-red-600" title={sessionsError}>
-            Session 加载失败
+            对话加载失败
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 text-xs text-slate-400">
             <span className="size-3 rounded-full bg-slate-200 animate-pulse" />
-            Session 加载中
+            对话加载中
           </span>
         )}
       </div>
@@ -65,7 +65,7 @@ export const AgentButtonRow = memo(function AgentButtonRow({
             <SessionStateIndicator
               key={session.id}
               state={presentation.state}
-              name={agents.find((agent) => agent.id === session.agentId)?.name ?? '已删除 Agent'}
+              name={agents.find((agent) => agent.id === session.agentId)?.name ?? '已删除智能体'}
               detail={presentation.detail}
               reachability={presentation.reachability}
               onClick={onAgentClick ? () => onAgentClick(session.id) : undefined}
@@ -78,7 +78,7 @@ export const AgentButtonRow = memo(function AgentButtonRow({
             className="shrink-0 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-medium text-primary"
             onClick={() => void loadMoreSessions(taskId)}
           >
-            更多 Session
+            更多对话
           </button>
         )}
       </div>

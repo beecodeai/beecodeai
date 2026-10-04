@@ -193,7 +193,7 @@ describe('Session state components', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
 
-    expect(screen.getByText('Session 加载失败')).toBeInTheDocument()
+    expect(screen.getByText('对话加载失败')).toBeInTheDocument()
     expect(onRetry).toHaveBeenCalledOnce()
   })
 
@@ -323,7 +323,7 @@ describe('Session state components', () => {
       loadingTaskIds: { 1: true },
     })
     const { rerender } = render(<AgentButtonRow taskId={1} onAgentClick={vi.fn()} />)
-    expect(screen.getByText('Session 加载中')).toBeInTheDocument()
+    expect(screen.getByText('对话加载中')).toBeInTheDocument()
 
     useSessionStore.setState({
       sessionById: {},
@@ -333,7 +333,7 @@ describe('Session state components', () => {
       loadingTaskIds: { 1: false },
     })
     rerender(<AgentButtonRow taskId={1} onAgentClick={vi.fn()} />)
-    expect(screen.queryByText('Session 加载中')).not.toBeInTheDocument()
+    expect(screen.queryByText('对话加载中')).not.toBeInTheDocument()
   })
 
   it('marks a Session ended by Computer deletion even when deleted Computers are absent from list', () => {

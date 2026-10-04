@@ -51,7 +51,7 @@ import { parsePositiveIdParam } from '@/utils/task-id'
 function getRuntimeErrorMessage(cause: unknown): string {
   if (isSdkError(cause) && cause.code === 'ComputerOffline') return errorText(cause, '电脑离线')
   if (isSdkError(cause) && cause.code === 'RuntimeUnavailable') {
-    return errorText(cause, 'Runtime 信息当前不可用')
+    return errorText(cause, '编程引擎信息当前不可用')
   }
   return errorText(cause)
 }
@@ -307,7 +307,7 @@ export function AgentForm() {
       if (!available) return
       const sourceRuntime = available.find((runtime) => runtime.type === copySource.runtimeType)
       if (!sourceRuntime || !isRuntimeSelectable(sourceRuntime)) {
-        setCreateRuntimeError('源 Agent 的 Runtime 当前不可用，请重新选择 Runtime')
+        setCreateRuntimeError('源智能体的编程引擎当前不可用，请重新选择编程引擎')
         return
       }
       void fetchCreateBuiltinModels(
@@ -497,7 +497,7 @@ export function AgentForm() {
         runtimeType: createRuntimeType,
         order: order.trim() ? Number(order) : null,
       })
-      toast.success('Agent 已创建')
+      toast.success('智能体已创建')
       navigate(`/agents/${created.id}`, { replace: true })
     } catch {
       throw new Error('创建失败')
@@ -512,7 +512,7 @@ export function AgentForm() {
     setError('')
     try {
       await removeAgent(agent.id)
-      toast.success('Agent 已删除')
+      toast.success('智能体已删除')
       navigate('/agents', { replace: true })
     } catch (e) {
       setError(errorText(e))
@@ -701,7 +701,7 @@ export function AgentForm() {
       <Textarea
         value={description}
         onChange={(e) => setDescription(e.target.value)}
-        placeholder="可选，Agent 的描述信息"
+        placeholder="可选，智能体的描述信息"
         className="min-h-[120px]"
         autoHeight
       />
@@ -733,7 +733,7 @@ export function AgentForm() {
           ) : modelValue.type === 'builtin' || availableModelApis.length <= 1 ? (
             <div className="flex h-11 items-center rounded-[var(--radius)] bg-muted/30 px-3 text-sm">
               {modelValue.type === 'builtin'
-                ? 'Runtime 内置'
+                ? '编程引擎内置'
                 : availableModelApis[0]
                   ? formatModelApi(availableModelApis[0])
                   : '无兼容接口协议'}
@@ -813,7 +813,8 @@ export function AgentForm() {
         items={(modelOptions?.toolsModes ?? []).map((mode) => ({
           id: mode,
           label: formatToolsMode(mode),
-          subtitle: mode === 'ptc' ? '能力和标准模式相同，更高效更省Token' : '功能完整的编码 Agent',
+          subtitle:
+            mode === 'ptc' ? '能力和标准模式相同，更高效更省Token' : '功能完整的编码智能体',
         }))}
         selectedId={toolsMode ?? 'ptc'}
         onSelect={(item) => setToolsMode(item.id as ToolsMode)}
@@ -826,9 +827,9 @@ export function AgentForm() {
     if (!agent) {
       return (
         <PageLayout>
-          <PageHeader title="Agent" backButton="/agents" />
+          <PageHeader title="智能体" backButton="/agents" />
           <div className="flex-1 flex flex-col items-center justify-center px-6 gap-3">
-            <p className="text-muted-foreground text-sm">Agent 不存在</p>
+            <p className="text-muted-foreground text-sm">智能体不存在</p>
             <Button variant="ghost" size="sm" onClick={() => navigate('/agents')}>
               返回列表
             </Button>
@@ -860,7 +861,7 @@ export function AgentForm() {
             <Button
               variant="outline"
               size="sm"
-              aria-label="复制 Agent"
+              aria-label="复制智能体"
               onClick={() => navigate('/agents/create', { state: { copyFrom: agent } })}
             >
               <Copy size={16} className="mr-1" />
@@ -874,7 +875,7 @@ export function AgentForm() {
 
             <div className="flex gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
-                <span className="mb-2 block text-xs text-muted-foreground">Computer</span>
+                <span className="mb-2 block text-xs text-muted-foreground">电脑</span>
                 <div className="flex h-11 items-center rounded-[var(--radius)] bg-muted/30 px-3 text-sm">
                   <span className="min-w-0 truncate">
                     {getComputerLabel(agent.computerId, computers)}
@@ -882,20 +883,20 @@ export function AgentForm() {
                 </div>
               </div>
               <div className="min-w-0 flex-1">
-                <span className="mb-2 block text-xs text-muted-foreground">Runtime</span>
+                <span className="mb-2 block text-xs text-muted-foreground">编程引擎</span>
                 <div className="flex h-11 items-center truncate rounded-[var(--radius)] bg-muted/30 px-3 text-sm">
                   {getRuntimeLabel(agent.runtimeType)}
                 </div>
                 {runtimeLoading && (
-                  <p className="mt-1 text-xs text-muted-foreground">Runtime 信息加载中</p>
+                  <p className="mt-1 text-xs text-muted-foreground">编程引擎信息加载中</p>
                 )}
                 {runtimeInfo?.registered === false &&
                   runtimeInfo.availability !== 'unavailable' && (
-                    <p className="mt-1 text-xs text-destructive">Runtime 未注册</p>
+                    <p className="mt-1 text-xs text-destructive">编程引擎未注册</p>
                   )}
                 {runtimeInfo?.availability === 'unavailable' && (
                   <p className="mt-1 text-xs text-destructive">
-                    {runtimeInfo.unavailableReason ?? 'Runtime 不可用'}
+                    {runtimeInfo.unavailableReason ?? '编程引擎不可用'}
                   </p>
                 )}
                 {runtimeError && (
@@ -939,7 +940,7 @@ export function AgentForm() {
             <DrawerHeader className="text-left">
               <DrawerTitle>删除「{agent.name}」</DrawerTitle>
               <DrawerDescription className="mt-2 leading-6">
-                删除后无法恢复；历史任务、事件和 Session 仍会保留。
+                删除后无法恢复；历史任务、事件和对话仍会保留。
               </DrawerDescription>
             </DrawerHeader>
             <div className="px-4">
@@ -978,7 +979,7 @@ export function AgentForm() {
 
   return (
     <PageLayout>
-      <PageHeader title="创建 Agent" backButton />
+      <PageHeader title="创建智能体" backButton />
 
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">
@@ -996,7 +997,7 @@ export function AgentForm() {
               >
                 <span className="truncate">
                   {availableComputers.find((computer) => computer.id === createComputerId)?.name ||
-                    '选择 Computer'}
+                    '选择电脑'}
                 </span>
                 <span aria-hidden="true">›</span>
               </button>
@@ -1016,7 +1017,7 @@ export function AgentForm() {
                     ? '加载中...'
                     : createRuntimeType
                       ? getRuntimeLabel(createRuntimeType)
-                      : '选择 Runtime'}
+                      : '选择编程引擎'}
                 </span>
                 <span aria-hidden="true">›</span>
               </button>
@@ -1049,7 +1050,7 @@ export function AgentForm() {
 
       <PickerModal
         visible={showComputerPicker}
-        title="选择 Computer"
+        title="选择电脑"
         items={availableComputers.map((computer) => ({
           id: computer.id,
           label: computer.name,
@@ -1064,7 +1065,7 @@ export function AgentForm() {
 
       <PickerModal
         visible={showRuntimePicker}
-        title="选择 Runtime"
+        title="选择编程引擎"
         items={createRuntimeItems}
         selectedId={createRuntimeType}
         onSelect={(item) => {

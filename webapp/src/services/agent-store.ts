@@ -33,6 +33,10 @@ export interface AgentConfig {
   updatedAt: number
   /** owner 账号状态；缺省视为 active（create/update 响应不带该字段）。 */
   ownerStatus?: 'active' | 'disabled'
+  /** 模型展示信息；agent/list 返回，create/update 响应可能缺省。 */
+  modelProviderName?: string | null
+  modelKind?: 'provider' | 'builtin'
+  modelName?: string | null
 }
 
 /** 列表页专用投影（agent/list { view: 'overview' }） */
@@ -121,6 +125,9 @@ export function fromApi(api: AgentResponse): AgentConfig {
     createdAt: api.createdAt,
     updatedAt: api.updatedAt,
     ownerStatus: api.ownerStatus ?? 'active',
+    modelProviderName: api.modelProviderName,
+    modelKind: api.modelKind,
+    modelName: api.modelName,
   }
 }
 
@@ -292,8 +299,8 @@ export function getAgentStatus(
 ): string {
   const runtimeInfo = runtimeInfos?.find((runtime) => runtime.type === agent.runtimeType)
   if (runtimeInfo?.availability === 'unavailable')
-    return runtimeInfo.unavailableReason ?? 'Runtime 不可用'
-  if (runtimeInfo?.registered === false) return 'Runtime 未注册'
+    return runtimeInfo.unavailableReason ?? '编程引擎不可用'
+  if (runtimeInfo?.registered === false) return '编程引擎未注册'
   const isBuiltinRuntime = runtimeInfo?.supportsBuiltinModels ?? false
   // 内置模型路径：providerId 为空 + runtime 支持内置模型
   if (!agent.providerId && isBuiltinRuntime) {

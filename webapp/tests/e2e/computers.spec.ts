@@ -57,7 +57,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   // 监控页：刷新按钮在标题栏右上角，关键指标与结论横幅齐备
   await expect(page.getByRole('button', { name: '刷新实时资源' })).toBeVisible()
   await expect(page.getByText('系统压力')).toBeVisible()
-  await expect(page.getByText('活跃会话 0')).toBeVisible()
+  await expect(page.getByText('进行中对话 0')).toBeVisible()
 
   // 离线后手动刷新仍保留在监控页，结论横幅人话化
   await page.request.post(`${serverUrl}/__test/offline`)

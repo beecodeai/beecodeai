@@ -94,7 +94,7 @@ export function handleSystemMessage(
       type: 'system',
       id: `sys:${seq!}`,
       variant: 'info',
-      headline: `会话初始化 · ${model} · ${cwd}`,
+      headline: `对话初始化 · ${model} · ${cwd}`,
       detail: JSON.stringify(msg, null, 2),
     })
     return

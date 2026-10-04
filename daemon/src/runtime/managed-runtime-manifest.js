@@ -149,7 +149,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
   },
   mimocode: {
     deliveryLevel: 'required',
-    midTurnInput: 'queue',
+    midTurnInput: 'steer',
     included: true,
     execution: 'externalProduct',
     command: 'mimo',

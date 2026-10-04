@@ -47,9 +47,9 @@ export function SessionConfirmDialogs({
       <Dialog open={showInterruptDialog} onOpenChange={setShowInterruptDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>中断会话</DialogTitle>
+            <DialogTitle>中断对话</DialogTitle>
             <DialogDescription>
-              确定要中断当前会话吗？中断后 Agent 将停止工作，但 Session 仍保持打开状态。
+              确定要中断当前对话吗？中断后智能体将停止工作，但对话仍保持打开状态。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="flex flex-col-reverse sm:flex-row gap-3 mt-4">
@@ -75,9 +75,9 @@ export function SessionConfirmDialogs({
       <Dialog open={showCloseDialog} onOpenChange={setShowCloseDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>关闭 Session</DialogTitle>
+            <DialogTitle>关闭对话</DialogTitle>
             <DialogDescription>
-              确定要关闭当前 Session 吗？关闭后 Session 将结束，无法再发送消息。
+              确定要关闭当前对话吗？关闭后对话将结束，无法再发送消息。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="flex flex-col-reverse sm:flex-row gap-3 mt-4">
@@ -103,10 +103,10 @@ export function SessionConfirmDialogs({
       <Dialog open={showAbandonDialog} onOpenChange={setShowAbandonDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>废弃 Session</DialogTitle>
+            <DialogTitle>废弃对话</DialogTitle>
             <DialogDescription>
-              确定要废弃此 Session
-              吗？废弃后此会话将被永久丢弃，后续投递消息时将自动创建新会话。此操作不可撤销。
+              确定要废弃此对话
+              吗？废弃后此对话将被永久丢弃，后续投递消息时将自动创建新对话。此操作不可撤销。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="flex flex-col-reverse sm:flex-row gap-3 mt-4">

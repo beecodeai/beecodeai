@@ -42,7 +42,7 @@ describe('SystemEventCard', () => {
         type: 'agents_updated' as const,
         changes: [{ action: 'assign_agent' as const, agentId: 'agent-1' }],
       },
-      '分配了 Agent: agent-1',
+      '分配了智能体：agent-1',
     ],
     [
       {
@@ -59,7 +59,7 @@ describe('SystemEventCard', () => {
     [{ ...baseEvent, type: 'task_reopened' as const }, '重新打开了任务'],
     [
       { ...baseEvent, type: 'tasks_linked' as const, relatedTaskId: 'repo_2' },
-      '关联了 Task 未知代码库#repo_2',
+      '关联了任务 未知代码库#repo_2',
     ],
     [{ ...baseEvent, type: 'task_triggered' as const }, '触发了任务'],
   ])('renders %s events in the task timeline', (event, text) => {
@@ -202,7 +202,7 @@ describe('SystemEventCard', () => {
   })
 
   it.each([
-    [{ action: 'assign_agent' as const, agentId: 'alpha' }, '分配了 Agent: alpha'],
+    [{ action: 'assign_agent' as const, agentId: 'alpha' }, '分配了智能体：alpha'],
     [
       {
         action: 'pause_agent' as const,
@@ -223,7 +223,7 @@ describe('SystemEventCard', () => {
     ],
     [
       { action: 'remove_agent' as const, agentId: 'alpha', fromStatus: 'active' as const },
-      '移除了 Agent: alpha',
+      '移除了智能体：alpha',
     ],
     [
       {

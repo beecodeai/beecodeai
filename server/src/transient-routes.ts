@@ -72,7 +72,7 @@ async function sessionTarget(ctx: Parameters<RpcHandler>[0], sessionId: number):
     .from(sessions)
     .innerJoin(computers, eq(computers.id, sessions.computerId))
     .where(eq(sessions.id, sessionId))
-  if (!row) throw new RpcError('SessionNotFound', '会话不存在', { sessionId })
+  if (!row) throw new RpcError('SessionNotFound', '对话不存在', { sessionId })
   if (row.deletedAt !== null)
     throw new RpcError('ComputerDeleted', '电脑已删除', {
       computerId: row.computerId,
@@ -276,7 +276,7 @@ const sessionStatus: RpcHandler = async (ctx, raw) => {
     sessionStatusResponse,
   )
   if (result.sessions.length !== 1 || result.sessions[0]?.sessionId !== p.sessionId)
-    throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的会话状态')
+    throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的对话状态')
   return result.sessions[0]
 }
 const sessionMessages: RpcHandler = async (ctx, raw) => {

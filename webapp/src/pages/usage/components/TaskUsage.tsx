@@ -18,7 +18,7 @@ const TaskRow: FC<{ task: UsageTaskRow; onClick: () => void }> = ({ task, onClic
     <div className="min-w-0 flex-1">
       <div className="truncate text-sm font-medium text-foreground">{task.taskTitle}</div>
       <div className="mt-0.5 truncate text-xs text-muted-foreground">
-        {task.agentName} · {task.sessionCount} 个会话 · 命中 {formatPercent(task.cacheHitRate)}
+        {task.agentName} · {task.sessionCount} 个对话 · 命中 {formatPercent(task.cacheHitRate)}
       </div>
     </div>
     <span className="text-sm tabular-nums text-foreground">{formatTokens(task.totalTokens)}</span>
@@ -33,7 +33,7 @@ export const TaskUsage: FC<TaskUsageProps> = ({ taskUsage, attribution }) => {
     <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
       {taskUsage.length === 0 ? (
         <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-          没有匹配到 BeeCodeAI 管理的会话
+          没有匹配到 BeeCodeAI 管理的对话
         </p>
       ) : (
         taskUsage.map((task) => (
@@ -46,7 +46,7 @@ export const TaskUsage: FC<TaskUsageProps> = ({ taskUsage, attribution }) => {
       )}
       <p className="px-4 py-3 text-xs leading-5 text-muted-foreground">
         已归因 {attribution.matchedSessions}/{attribution.totalSessions}{' '}
-        个会话。按会话统计，可能与每日总览的去重口径不同。
+        个对话。按对话统计，可能与每日总览的去重口径不同。
       </p>
     </div>
   )

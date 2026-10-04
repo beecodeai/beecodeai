@@ -12,12 +12,12 @@ test('Agent Runtime picker shows an unavailable Runtime as disabled with its ins
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/agents/create')
-  await page.getByRole('button', { name: '选择 Computer' }).click()
+  await page.getByRole('button', { name: '选择电脑' }).click()
   await page.getByRole('button', { name: 'Runtime QA Computer', exact: true }).click()
-  await expect(page.getByRole('button', { name: '选择 Runtime' })).toBeEnabled()
-  await page.getByRole('button', { name: '选择 Runtime' }).click()
+  await expect(page.getByRole('button', { name: '选择编程引擎' })).toBeEnabled()
+  await page.getByRole('button', { name: '选择编程引擎' }).click()
 
-  const picker = page.getByRole('dialog', { name: '选择 Runtime' })
+  const picker = page.getByRole('dialog', { name: '选择编程引擎' })
   await expect(picker).toBeVisible()
   await expect(picker.getByRole('button', { name: /Claude.*vtest/ })).toBeEnabled()
   const unavailable = picker.getByRole('button', { name: /Codex.*未安装/ })

@@ -740,7 +740,7 @@ async function loadConverters(): Promise<void> {
 
   // 动态导入 TypeScript 源文件
   const codexMapper = await import('../../src/runtime/codex/message-mapper')
-  const opencodeConverter = await import('../../src/runtime/opencode/converter')
+  const opencodeConverter = await import('../../src/runtime/shared/opencode-v1-converter')
   const runtimeTypes = await import('../../src/runtime/types')
 
   _convertThreadItem = codexMapper.convertThreadItem

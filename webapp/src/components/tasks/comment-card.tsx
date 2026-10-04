@@ -47,10 +47,10 @@ function describeAgentChange(
     return `${role} → ${getAgentName(change.toAgentId)}`
   }
   const name = getAgentName(change.agentId)
-  if (change.action === 'assign_agent') return `分配了 Agent: ${name}`
+  if (change.action === 'assign_agent') return `分配了智能体：${name}`
   if (change.action === 'pause_agent') return `${name} 已停用`
   if (change.action === 'resume_agent') return `${name} 恢复`
-  return `移除了 Agent: ${name}`
+  return `移除了智能体：${name}`
 }
 
 interface CommentCardProps {
@@ -97,14 +97,14 @@ export const CommentCard = memo(function CommentCard({
     ? (comment.authorDisplayName ?? 'Boss')
     : isSystem
       ? '系统'
-      : (agentName ?? comment.authorId ?? 'Agent')
+      : (agentName ?? comment.authorId ?? '智能体')
   const isPending = comment.optimisticStatus === 'pending'
   const isFailed = comment.optimisticStatus === 'failed'
   const displayedChanges = comment.pendingAgentChanges ?? comment.agentChanges ?? []
   const changesPending = comment.pendingAgentChanges !== undefined
   const getAgentName = (id: number | null) => {
     if (id === null) return '未分配'
-    return agents.find((agent) => agent.id === id)?.name ?? `Agent ${id}`
+    return agents.find((agent) => agent.id === id)?.name ?? `智能体 ${id}`
   }
   const agentChangesText = displayedChanges
     .map((change) => describeAgentChange(change, getAgentName))

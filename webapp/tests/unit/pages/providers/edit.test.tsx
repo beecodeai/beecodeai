@@ -87,7 +87,7 @@ describe('ProviderEdit model removal impact', () => {
     fireEvent.change(await screen.findByLabelText(/模型 ID/), { target: { value: 'm2' } })
     fireEvent.click(screen.getByRole('button', { name: '保存', exact: true }))
 
-    expect(await screen.findByText('引用被移除模型的 Agent（1）')).toBeInTheDocument()
+    expect(await screen.findByText('引用被移除模型的智能体（1）')).toBeInTheDocument()
     expect(screen.getByText('QA Agent')).toBeInTheDocument()
     expect(updateProvider).not.toHaveBeenCalled()
   })
@@ -143,7 +143,7 @@ describe('ProviderEdit model removal impact', () => {
         expect.objectContaining({ models: [{ id: 'm1' }] }),
       ),
     )
-    expect(screen.queryByText(/引用被移除模型的 Agent/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/引用被移除模型的智能体/)).not.toBeInTheDocument()
   })
 
   it('does not save when the impact scope cannot be loaded', async () => {

@@ -86,7 +86,7 @@ function ErrorMarkerView({ message, offerRefresh, onRefresh }: ErrorMarkerViewPr
             onClick={onRefresh}
           >
             <RefreshCw size={11} className="mr-1.5" />
-            刷新会话
+            刷新对话
           </Button>
         </div>
       )}

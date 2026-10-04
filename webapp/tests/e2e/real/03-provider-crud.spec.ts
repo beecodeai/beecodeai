@@ -150,7 +150,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   expect(initialListResponse.status()).toBe(200)
   const initialListBody = await initialListResponse.json()
   expect(initialListBody).toEqual({ items: [] })
-  await expect(page.getByText('还没有自己的模型，Agent 会用内置模型')).toBeVisible()
+  await expect(page.getByText('还没有自己的模型，智能体会用内置模型')).toBeVisible()
   await page.getByRole('button', { name: '创建模型配置' }).click()
 
   await page.getByRole('textbox', { name: '名称*', exact: true }).fill(name)
@@ -446,7 +446,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   })
   expect(deleteResponse.request().postDataJSON()).toEqual({ id })
   await expect(page).toHaveURL(/\/models$/)
-  await expect(page.getByText('还没有自己的模型，Agent 会用内置模型')).toBeVisible()
+  await expect(page.getByText('还没有自己的模型，智能体会用内置模型')).toBeVisible()
 
   const brokenAgentListPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/agent/list`,
@@ -456,7 +456,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   await expect(
     page.getByText(`自配模型配置不可用 · Provider #${id} · ${models[0]!.id}`),
   ).toBeVisible()
-  const descriptionInput = page.getByPlaceholder('可选，Agent 的描述信息')
+  const descriptionInput = page.getByPlaceholder('可选，智能体的描述信息')
   const saveButton = page.getByRole('button', { name: '保存', exact: true })
   let brokenAgentUpdate: APIResponse | undefined
   // Page load fetches Computer, which re-triggers agent/list and re-syncs the
@@ -483,7 +483,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   await expect(
     page.getByText(`自配模型配置不可用 · Provider #${id} · ${models[0]!.id}`),
   ).toBeVisible()
-  await expect(page.getByPlaceholder('可选，Agent 的描述信息')).toHaveValue(
+  await expect(page.getByPlaceholder('可选，智能体的描述信息')).toHaveValue(
     '坏引用仍可编辑非模型字段',
   )
   await page

@@ -12,11 +12,11 @@ test('Agent tools mode defaults to PTC and keeps both subtitles on one line', as
 
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/agents/create')
-  await page.getByRole('button', { name: '选择 Computer' }).click()
+  await page.getByRole('button', { name: '选择电脑' }).click()
   await page.getByRole('button', { name: 'Tools Mode QA Computer', exact: true }).click()
-  await expect(page.getByRole('button', { name: '选择 Runtime' })).toBeEnabled()
-  await page.getByRole('button', { name: '选择 Runtime' }).click()
-  const runtimePicker = page.getByRole('dialog', { name: '选择 Runtime' })
+  await expect(page.getByRole('button', { name: '选择编程引擎' })).toBeEnabled()
+  await page.getByRole('button', { name: '选择编程引擎' }).click()
+  const runtimePicker = page.getByRole('dialog', { name: '选择编程引擎' })
   await runtimePicker.getByRole('button', { name: /DeepSeek Harness/ }).click()
 
   // 候选顺序 ['ptc','native']：新 Agent 未选过工具模式时默认 PTC。
@@ -34,7 +34,7 @@ test('Agent tools mode defaults to PTC and keeps both subtitles on one line', as
 
   const picker = page.getByRole('dialog', { name: '选择模式' })
   await expect(picker).toBeVisible()
-  const standardSubtitle = picker.getByText('功能完整的编码 Agent', { exact: true })
+  const standardSubtitle = picker.getByText('功能完整的编码智能体', { exact: true })
   const ptcSubtitle = picker.getByText('能力和标准模式相同，更高效更省Token', {
     exact: true,
   })

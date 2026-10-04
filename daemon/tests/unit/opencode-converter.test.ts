@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { convertPart } from '../../src/runtime/opencode/converter'
+import { convertPart } from '../../src/runtime/shared/opencode-v1-converter'
 
 describe('convertPart', () => {
   // ─── TextPart ───────────────────────────────────────────────────────

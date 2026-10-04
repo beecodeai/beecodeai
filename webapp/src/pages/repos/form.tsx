@@ -232,7 +232,7 @@ export function RepoForm() {
       }
       if (repoType === 'local_path') {
         if (!computerId) {
-          setError('请选择 Computer')
+          setError('请选择电脑')
           return
         }
         const pathErr = validateLocalPathFormat(localPath)
@@ -289,7 +289,7 @@ export function RepoForm() {
     if (!repo) return
     // localPath 类型必须校验路径非空
     if (isLocalPath && !computerId) {
-      setError('请选择 Computer')
+      setError('请选择电脑')
       return
     }
     if (isLocalPath && !localPath.trim()) {
@@ -452,14 +452,14 @@ export function RepoForm() {
             </FormField>
 
             {repoType === 'local_path' && (
-              <FormField label="Computer" required>
+              <FormField label="电脑" required>
                 <button
                   type="button"
                   className="w-full truncate rounded-md border border-input px-3 py-2 text-left text-sm"
                   onClick={() => setShowComputerPicker(true)}
                 >
                   {availableComputers.find((computer) => computer.id === computerId)?.name ||
-                    '选择 Computer'}
+                    '选择电脑'}
                 </button>
               </FormField>
             )}
@@ -497,7 +497,7 @@ export function RepoForm() {
                       placeholder="留空表示仓库根目录"
                     />
                     <p className="text-xs text-muted-foreground">
-                      作为 Agent 的建议工作范围；Runtime 仍从仓库根目录启动。
+                      作为智能体的建议工作范围；编程引擎仍从仓库根目录启动。
                     </p>
                   </div>
                 </FormField>
@@ -572,22 +572,23 @@ export function RepoForm() {
 
           {repoType === 'git' ? (
             <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-              Agent 会把代码克隆到固定工作目录，并从仓库根目录启动。
+              智能体会把代码克隆到固定工作目录，并从仓库根目录启动。
             </p>
           ) : repoType === 'local_path' ? (
             <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-              Agent 从固定任务目录启动，需要操作代码时自行进入该路径。BeeCodeAI 不创建或清理该路径。
+              智能体从固定任务目录启动，需要操作代码时自行进入该路径。BeeCodeAI
+              不创建或清理该路径。
             </p>
           ) : (
             <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-              不准备代码库，Agent 直接在当前任务的临时工作目录中工作。
+              不准备代码库，智能体直接在当前任务的临时工作目录中工作。
             </p>
           )}
         </div>
 
         <PickerModal
           visible={showComputerPicker}
-          title="选择 Computer"
+          title="选择电脑"
           items={availableComputers.map(
             (computer) =>
               ({
@@ -711,13 +712,13 @@ export function RepoForm() {
           </FormField>
 
           {isLocalPath && (
-            <FormField label="Computer" required>
+            <FormField label="电脑" required>
               <button
                 type="button"
                 className="w-full truncate rounded-md border border-input px-3 py-2 text-left text-sm"
                 onClick={() => setShowComputerPicker(true)}
               >
-                {computerId ? getComputerLabel(computerId, computers) : '选择 Computer'}
+                {computerId ? getComputerLabel(computerId, computers) : '选择电脑'}
               </button>
             </FormField>
           )}
@@ -798,7 +799,7 @@ export function RepoForm() {
                     placeholder="留空表示仓库根目录"
                   />
                   <p className="text-xs text-muted-foreground">
-                    作为 Agent 的建议工作范围；Runtime 仍从仓库根目录启动。
+                    作为智能体的建议工作范围；编程引擎仍从仓库根目录启动。
                   </p>
                 </div>
               </FormField>
@@ -888,15 +889,15 @@ export function RepoForm() {
 
         {isLocalPath ? (
           <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-            Agent 从固定任务目录启动，需要操作代码时自行进入该路径。BeeCodeAI 不创建或清理该路径。
+            智能体从固定任务目录启动，需要操作代码时自行进入该路径。BeeCodeAI 不创建或清理该路径。
           </p>
         ) : isGit ? (
           <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-            Agent 会把代码克隆到固定工作目录，并从仓库根目录启动。
+            智能体会把代码克隆到固定工作目录，并从仓库根目录启动。
           </p>
         ) : (
           <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-            不准备代码库，Agent 直接在当前任务的临时工作目录中工作。
+            不准备代码库，智能体直接在当前任务的临时工作目录中工作。
           </p>
         )}
 
@@ -905,7 +906,7 @@ export function RepoForm() {
 
       <PickerModal
         visible={isLocalPath && showComputerPicker}
-        title="选择 Computer"
+        title="选择电脑"
         items={computers
           .filter((computer) => computer.deletedAt === null)
           .map((computer) => ({ id: computer.id, label: computer.name }) satisfies PickerItem)}

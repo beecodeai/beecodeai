@@ -49,7 +49,7 @@ describe('SessionInfoSheet', () => {
     expect(screen.getByRole('heading', { name: '会话信息' })).toBeInTheDocument()
     expect(screen.getByText('example')).toBeInTheDocument()
     expect(screen.getByText('example')).toBeInTheDocument()
-    expect(screen.getByText('Session 3344')).toBeInTheDocument()
+    expect(screen.getByText('对话 3344')).toBeInTheDocument()
     expect(screen.getByText('电脑状态')).toBeInTheDocument()
     expect(screen.getByText('期望状态')).toBeInTheDocument()
     expect(screen.getByText('活跃')).toBeInTheDocument()
@@ -90,13 +90,13 @@ describe('SessionInfoSheet', () => {
     expect(screen.queryByText('暂无上下文')).not.toBeInTheDocument()
     expect(screen.queryByText('暂无模型')).not.toBeInTheDocument()
     expect(screen.queryByText('暂无强度')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '复制会话引用' }))
+    fireEvent.click(screen.getByRole('button', { name: '复制对话引用' }))
     expect(copy).toHaveBeenCalledWith(
       [
         '任务：[会话信息](mention://task/43156)（beecodeai#43156）',
-        'Session ID：3344',
-        'Agent：example（ID：53）',
-        'Computer：example（ID：1）',
+        '对话 ID：3344',
+        '智能体：example（ID：53）',
+        '电脑：example（ID：1）',
       ].join('\n'),
     )
   })
@@ -112,9 +112,9 @@ describe('SessionInfoSheet', () => {
       />,
     )
 
-    expect(screen.getByText('当前会话内存')).toBeInTheDocument()
+    expect(screen.getByText('当前对话内存')).toBeInTheDocument()
     expect(screen.getByText('1.0 MB')).toBeInTheDocument()
-    expect(screen.getByText('当前会话进程')).toBeInTheDocument()
+    expect(screen.getByText('当前对话进程')).toBeInTheDocument()
     expect(screen.getByText('2 个')).toBeInTheDocument()
     const workdir = screen.getByText('/tmp/精确 path', { exact: true })
     expect(workdir.textContent).toBe('/tmp/精确 path ')
