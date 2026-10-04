@@ -155,6 +155,48 @@ describe('Session state components', () => {
     expect(container.querySelector('[data-testid="task-unread-dot"]')).not.toBeInTheDocument()
   })
 
+  it('keeps the paused target state on an offline Computer before Runtime absence is observed', () => {
+    useSessionStore.setState({
+      sessionById: {
+        1: {
+          ...session,
+          desiredState: 'ended',
+          desiredReason: 'agent_paused',
+          lastStatus: 'idle',
+          desiredEndedAt: 101,
+        },
+      },
+      latestSessionIdByTaskAgent: { '1:1': 1 },
+      latestSummaryLoadedTaskIds: { 1: true },
+    })
+    useComputerStore.setState({
+      computers: [
+        {
+          id: 1,
+          name: 'Computer A',
+          reachability: 'offline',
+          lastSeenAt: 100,
+          deletedAt: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+
+    const { container } = render(
+      <TaskCard
+        task={{ ...task, agentIds: [], pausedAgentIds: [1] }}
+        isUnread={false}
+        onClick={vi.fn()}
+      />,
+    )
+
+    const badge = container.querySelector('[data-state="closed"]')
+    expect(badge).toHaveTextContent('Agent A')
+    expect(badge).toHaveAttribute('data-reachability', 'offline')
+    expect(badge).toHaveAttribute('data-motion', 'none')
+  })
+
   it('omits Session synchronization state before the projection is known', () => {
     useSessionStore.setState({
       sessionById: {},
@@ -352,7 +394,7 @@ describe('Session state components', () => {
     useComputerStore.setState({ computers: [] })
 
     const { container } = render(<TaskCard task={task} isUnread={false} onClick={vi.fn()} />)
-    const badge = container.querySelector('[data-state="unknown"]')
+    const badge = container.querySelector('[data-state="ended"]')
     expect(badge).toHaveTextContent('Agent A')
     expect(badge).not.toHaveTextContent('状态未知')
     expect(badge).toHaveAttribute('data-reachability', 'deleted')
