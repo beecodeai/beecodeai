@@ -444,12 +444,12 @@ test('real LLM Session lifecycle keeps reusable identity and exposes failures', 
         .toBe('offline')
       await page.reload()
       await expect(
-        page.locator('[data-state="unknown"]').filter({ hasText: agentName }).last(),
+        page.locator('[data-state="closed"]').filter({ hasText: agentName }).last(),
       ).toBeVisible()
-      const unknownScreenshot = testInfo.outputPath('session-computer-offline.png')
-      await page.screenshot({ path: unknownScreenshot, fullPage: true })
+      const closedScreenshot = testInfo.outputPath('session-computer-offline.png')
+      await page.screenshot({ path: closedScreenshot, fullPage: true })
       await testInfo.attach('session-computer-offline', {
-        path: unknownScreenshot,
+        path: closedScreenshot,
         contentType: 'image/png',
       })
     } finally {

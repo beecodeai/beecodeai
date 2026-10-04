@@ -132,7 +132,7 @@ export function deriveSessionPresentation(input: {
     state = endedState(input.desiredReason)
     detail = stateDetail(state, input.lastStatus, lastKnownText, input.desiredReason)
   } else if (input.reachability !== 'online') {
-    state = 'unknown'
+    state = input.desiredState === 'ended' ? endedState(input.desiredReason) : 'unknown'
     detail = reachabilityDetail(input.reachability, lastKnownText)
   } else if (input.desiredState === 'ended') {
     state = 'stopping'

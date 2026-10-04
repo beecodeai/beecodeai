@@ -97,16 +97,31 @@ describe('canonical Session presentation', () => {
         reachability: 'online',
       }).state,
     ).toBe('stopping')
-    expect(
-      deriveSessionPresentation({
-        desiredState: 'ended',
-        desiredReason: 'close',
-        lastStatus: 'idle',
-        lastStatusAt: 100,
-        reachability: 'offline',
-      }).state,
-    ).toBe('unknown')
   })
+
+  it.each([
+    ['agent_paused', 'closed', '已关闭'],
+    ['close', 'closed', '已关闭'],
+    ['task_lifecycle', 'closed', '已关闭'],
+    ['abandon', 'ended', '已结束'],
+    ['computer_deleted', 'ended', '已结束'],
+  ] as const)(
+    'keeps the ended target state for %s on an offline Computer before Runtime absence is observed',
+    (reason, state, label) => {
+      for (const lastStatus of ['idle', 'turn_running'] as const) {
+        const presentation = deriveSessionPresentation({
+          desiredState: 'ended',
+          desiredReason: reason,
+          lastStatus,
+          lastStatusAt: 100,
+          reachability: 'offline',
+        })
+        expect(presentation.state).toBe(state)
+        expect(presentation.label).toBe(label)
+        expect(presentation.detail).toContain('电脑离线')
+      }
+    },
+  )
 
   it('does not guess an ended Session state when its reason is missing', () => {
     const presentation = deriveSessionPresentation({
