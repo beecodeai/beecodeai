@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { repoCredentialIdsMap } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
-import { credentialFiles, credentialRepos, credentials, users } from './db/schema.js'
+import { credentialFiles, credentialRepos, credentials, repos, users } from './db/schema.js'
 import type { SecretBox } from './secret-box.js'
 import { SECRET_AAD } from './secret-fields.js'
 
@@ -93,6 +93,20 @@ export async function buildCredentialCatalog(
     if (list) list.push(String(file.name))
     else filesBy.set(key, [String(file.name)])
   }
+  const ownerRepoIds = [
+    ...new Set(
+      rows
+        .map((row) => (row.repoId === null || row.repoId === undefined ? null : Number(row.repoId)))
+        .filter((repoId): repoId is number => repoId !== null),
+    ),
+  ]
+  const liveRepoRows = ownerRepoIds.length
+    ? await db
+        .select({ id: repos.id })
+        .from(repos)
+        .where(and(inArray(repos.id, ownerRepoIds), isNull(repos.deletedAt)))
+    : []
+  const liveRepos = new Set(liveRepoRows.map((row) => Number(row.id)))
   const entries: CredentialCatalogEntry[] = []
   for (const row of rows) {
     const id = Number(row.id)
@@ -110,6 +124,8 @@ export async function buildCredentialCatalog(
       scope = 'personal'
       source = 'personal'
     } else {
+      // 与 repoCredentialIdsMap 一致：owner 库已删的库凭证视为冻结，不进 catalog。
+      if (!liveRepos.has(ownerRepoId)) continue
       if (ownerRepoId !== taskRepoId && !shared.has(id)) continue
       scope = 'repo'
       source = autoSet.has(id) ? 'auto' : 'declared'

@@ -15,6 +15,7 @@ import { getGitStatus } from '../handlers/git-status'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
 import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-factory'
+import { selectCredentialIdsToRefresh } from '../services/delivery-refresh'
 import {
   formatCredentialAvailableContext,
   formatReferencedRepoContext,
@@ -32,7 +33,7 @@ import {
 } from '../services/task-paths'
 import { cloneRepo, prepareWorkdir, prepareWorkdirForAgent } from '../services/workdir'
 import type { SessionRegistry } from '../session/registry'
-import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
+import { extractMentionedRepoIds } from '../utils/markdown-mentions'
 import { SessionAttachmentMaterializer } from './attachment-materializer'
 import { EventAdmissionCoordinator } from './event-admission-coordinator'
 import { openManagedRuntime } from './managed-runtime-adapter'
@@ -282,17 +283,11 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       const repoIds = new Set(contents.flatMap(extractMentionedRepoIds))
       // metadata-only：只对 human 作者事件新提到、catalog 里还没有的凭证触发一次刷新；
       // Agent 的 @ 不触发；查过的 id 记入 checkedCredentialIds，避免被逼反复刷新。
-      const humanContents = events
-        .filter((event) => event.authorType === 'human')
-        .map((event) =>
-          'content' in event && typeof event.content === 'string' ? event.content : '',
-        )
-      const humanCredentialIds = new Set(humanContents.flatMap(extractMentionedCredentialIds))
-      const pendingCredentialIds = [...humanCredentialIds].filter(
-        (credentialId) =>
-          !active.context.credentials.has(credentialId) &&
-          !active.checkedCredentialIds.has(credentialId),
-      )
+      const pendingCredentialIds = selectCredentialIdsToRefresh({
+        events,
+        knownCredentialIds: active.context.credentials,
+        checkedCredentialIds: active.checkedCredentialIds,
+      })
       const missingRepoIds = [...repoIds].filter(
         (repoId) =>
           !active.resolvedRepoMentions.has(repoId) ||
