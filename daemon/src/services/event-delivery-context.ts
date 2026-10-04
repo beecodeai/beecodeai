@@ -96,6 +96,48 @@ export function formatCredentialContext(input: {
     .join('\n')
 }
 
+export interface CredentialCatalogMeta {
+  credentialId: number
+  scope: 'repo' | 'personal' | 'task'
+  source: 'auto' | 'declared' | 'personal' | 'task-scoped'
+  name: string
+  description: string
+  instructions: string
+  envKeys: string[]
+  files: string[]
+}
+
+/**
+ * 目标 C 的提示词凭证节点：只有元数据（名称/说明/环境变量名/文件名），没有密钥与落盘路径；
+ * 需要使用时由 Agent 执行 credential use，路径在该命令输出里给。
+ */
+export function formatCredentialAvailableContext(credential: CredentialCatalogMeta): string {
+  const fileNodes = credential.files
+    .map((name) => '<file name="' + escapeXml(name) + '"/>')
+    .join('\n')
+  return [
+    '<credential id="' +
+      credential.credentialId +
+      '" name="' +
+      escapeXml(credential.name) +
+      '" scope="' +
+      credential.scope +
+      '" source="' +
+      credential.source +
+      '">',
+    credential.description
+      ? '<description>' + cdata(credential.description) + '</description>'
+      : '',
+    '<instructions>' + cdata(credential.instructions) + '</instructions>',
+    '<env-vars>' + escapeXml(credential.envKeys.join(', ') || '(空)') + '</env-vars>',
+    credential.files.length > 0 ? '<files>\n' + fileNodes + '\n</files>' : '',
+    cdata('需要时执行: beecodeai credential use --id ' + credential.credentialId),
+    '</credential>',
+  ]
+    .filter(Boolean)
+    .join('\n')
+}
+
 export function formatCredentialError(credentialId: number, error: string): string {
   return `<credential id="${credentialId}">\n<error>${cdata(error)}</error>\n</credential>`
 }

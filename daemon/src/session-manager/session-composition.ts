@@ -16,8 +16,7 @@ import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
 import { createRuntimeWorkerSession } from '../runtime/worker/runtime-worker-factory'
 import {
-  formatCredentialContext,
-  formatCredentialError,
+  formatCredentialAvailableContext,
   formatReferencedRepoContext,
   formatReferencedRepoError,
 } from '../services/event-delivery-context'
@@ -50,7 +49,12 @@ import {
   resourceFailureMessage,
 } from './resource-materialization'
 import { ServerRequestError, SessionServerClient } from './server-client'
-import { type EnsureSessionRequest, SessionManager, type SessionUnread } from './session-manager'
+import {
+  type CredentialUseResult,
+  type EnsureSessionRequest,
+  SessionManager,
+  type SessionUnread,
+} from './session-manager'
 import { createSessionPrepare } from './session-prepare'
 
 // 撤权/停用后 Server 对数据 RPC 回 401/403；事件消费对这类终态错误不再重试。
@@ -240,7 +244,8 @@ interface MutableDeliveryContext {
 interface ActiveDeliveryContext {
   request: EnsureSessionRequest
   context: MutableDeliveryContext
-  credentialFailures: Map<number, ResourceFailureReason>
+  /** 本会话「已查过且 catalog 中仍不存在」的凭证 id：避免 Agent @ 任意 id 逼 Server 反复刷新。 */
+  checkedCredentialIds: Set<number>
   repoFailures: Map<number, ResourceFailureReason>
   resolvedRepoMentions: Set<number>
   signal: AbortSignal
@@ -274,19 +279,27 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       const contents = events.map((event) =>
         'content' in event && typeof event.content === 'string' ? event.content : '',
       )
-      const credentialIds = new Set(contents.flatMap(extractMentionedCredentialIds))
       const repoIds = new Set(contents.flatMap(extractMentionedRepoIds))
-      const missingCredentialIds = [...credentialIds].filter(
+      // metadata-only：只对 human 作者事件新提到、catalog 里还没有的凭证触发一次刷新；
+      // Agent 的 @ 不触发；查过的 id 记入 checkedCredentialIds，避免被逼反复刷新。
+      const humanContents = events
+        .filter((event) => event.authorType === 'human')
+        .map((event) =>
+          'content' in event && typeof event.content === 'string' ? event.content : '',
+        )
+      const humanCredentialIds = new Set(humanContents.flatMap(extractMentionedCredentialIds))
+      const pendingCredentialIds = [...humanCredentialIds].filter(
         (credentialId) =>
-          !active.context.credentials.has(credentialId) ||
-          isRetryableFailure(active.credentialFailures.get(credentialId) ?? 'invalid_config'),
+          !active.context.credentials.has(credentialId) &&
+          !active.checkedCredentialIds.has(credentialId),
       )
       const missingRepoIds = [...repoIds].filter(
         (repoId) =>
           !active.resolvedRepoMentions.has(repoId) ||
           isRetryableFailure(active.repoFailures.get(repoId) ?? 'invalid_config'),
       )
-      if (missingCredentialIds.length === 0 && missingRepoIds.length === 0) return
+      if (pendingCredentialIds.length === 0 && missingRepoIds.length === 0) return
+      for (const credentialId of pendingCredentialIds) active.checkedCredentialIds.add(credentialId)
 
       const refreshed = await materializeResource(
         async () => {
@@ -299,13 +312,6 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         { signal: active.signal },
       )
       if (refreshed.status === 'failed') {
-        for (const credentialId of missingCredentialIds) {
-          active.context.credentials.set(
-            credentialId,
-            formatCredentialError(credentialId, resourceFailureMessage(refreshed.reason)),
-          )
-          active.credentialFailures.set(credentialId, refreshed.reason)
-        }
         for (const repoId of missingRepoIds) {
           active.context.referencedRepos.set(
             repoId,
@@ -318,69 +324,9 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       }
       const context = refreshed.value
       if (active.signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
-      const knownCredentialIds = new Set([
-        ...context.task.credentialIds,
-        ...context.repo.credentialIds,
-        ...context.referencedRepos.flatMap((repo) => repo.credentialIds),
-      ])
-      const materializeCredential = async (credentialId: number) => {
-        if (!knownCredentialIds.has(credentialId)) {
-          active.context.credentials.set(
-            credentialId,
-            formatCredentialError(credentialId, resourceFailureMessage('not_found')),
-          )
-          active.credentialFailures.set(credentialId, 'not_found')
-          return
-        }
-        const fetched = await materializeResource(
-          async () => {
-            try {
-              return await configuredClient(options).materializeCredential(
-                request.sessionId,
-                credentialId,
-              )
-            } catch (error) {
-              throw classifyServerResourceError(error)
-            }
-          },
-          { signal: active.signal },
-        )
-        if (fetched.status === 'failed') {
-          active.context.credentials.set(
-            credentialId,
-            formatCredentialError(credentialId, resourceFailureMessage(fetched.reason)),
-          )
-          active.credentialFailures.set(credentialId, fetched.reason)
-          return
-        }
-        try {
-          await options.materialize(request, fetched.value, active.signal)
-        } catch (error) {
-          if (error instanceof DOMException && error.name === 'AbortError') throw error
-          await options.cleanupCredential?.(request.sessionId, credentialId)
-          active.context.credentials.set(
-            credentialId,
-            formatCredentialError(credentialId, resourceFailureMessage('local_write_failed')),
-          )
-          active.credentialFailures.set(credentialId, 'local_write_failed')
-          return
-        }
-        active.context.credentials.set(
-          credentialId,
-          formatCredentialContext({
-            credential: {
-              credentialId: fetched.value.credentialId,
-              name: fetched.value.name,
-              instructions: fetched.value.instructions,
-              envKeys: fetched.value.envKeys,
-              files: fetched.value.files.map((file) => ({ name: file.name })),
-            },
-            root: options.credentialRoot,
-            sessionId: request.sessionId,
-          }),
-        )
-        active.credentialFailures.delete(credentialId)
-      }
+      // metadata-only：把最新 catalog 的凭证元数据节点补进上下文，绝不拉密钥/写盘。
+      for (const entry of context.credentialCatalog ?? [])
+        active.context.credentials.set(entry.credentialId, formatCredentialAvailableContext(entry))
       for (const repoId of missingRepoIds) {
         const repo = context.referencedRepos.find((candidate) => candidate.id === repoId)
         if (!repo) {
@@ -393,20 +339,11 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           continue
         }
         active.context.repoCredentials.set(repoId, repo.credentialIds)
-        for (const credentialId of repo.credentialIds) credentialIds.add(credentialId)
         const materialized = await materializeReferencedRepo(context, repo, active.signal)
         active.context.referencedRepos.set(repoId, materialized.node)
         if (materialized.failure) active.repoFailures.set(repoId, materialized.failure)
         else active.repoFailures.delete(repoId)
         active.resolvedRepoMentions.add(repoId)
-      }
-      for (const credentialId of credentialIds) {
-        const failure = active.credentialFailures.get(credentialId)
-        if (
-          !active.context.credentials.has(credentialId) ||
-          (failure && isRetryableFailure(failure))
-        )
-          await materializeCredential(credentialId)
       }
     },
     materialize: (taskId, refs, signal) => attachmentMaterializer.materialize(taskId, refs, signal),
@@ -489,6 +426,28 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     }
   }
 
+  const credentialUse = async (
+    sessionId: number,
+    credentialId: number,
+  ): Promise<CredentialUseResult> => {
+    const active = deliveryContexts.get(sessionId)
+    if (!active) throw new RpcError('SessionNotFound', `会话 ${sessionId} 未运行，无法取用凭证`)
+    const fetched = await configuredClient(options).materializeCredential(sessionId, credentialId)
+    await options.materialize(active.request, fetched, active.signal)
+    const credentialRoot = join(options.credentialRoot, String(sessionId), String(credentialId))
+    return {
+      credentialId: fetched.credentialId,
+      name: fetched.name,
+      instructions: fetched.instructions,
+      envKeys: fetched.envKeys,
+      envFile: fetched.envText.length > 0 ? join(credentialRoot, 'credential.env') : null,
+      files: fetched.files.map((file) => ({
+        name: file.name,
+        path: join(credentialRoot, 'files', file.name),
+      })),
+    }
+  }
+
   manager = new SessionManager({
     prepare: createSessionPrepare({
       server,
@@ -526,20 +485,10 @@ export function createSessionComposition(options: SessionCompositionOptions): {
             const context = materialization.context
             const deliveryContext = {
               agentNames: new Map([[context.agent.id, context.agent.name]]),
-              credentials: new Map(
-                materialization.credentials.map((credential) => [
-                  credential.credentialId,
-                  formatCredentialContext({
-                    credential: {
-                      credentialId: credential.credentialId,
-                      name: credential.name,
-                      instructions: credential.instructions,
-                      envKeys: credential.envKeys,
-                      files: credential.files.map((file) => ({ name: file.name })),
-                    },
-                    root: options.credentialRoot,
-                    sessionId,
-                  }),
+              credentials: new Map<number, string>(
+                (context.credentialCatalog ?? []).map((entry) => [
+                  entry.credentialId,
+                  formatCredentialAvailableContext(entry),
                 ]),
               ),
               referencedRepos: referencedRepos.nodes,
@@ -547,16 +496,10 @@ export function createSessionComposition(options: SessionCompositionOptions): {
                 context.referencedRepos.map((repo) => [repo.id, repo.credentialIds]),
               ),
             }
-            for (const [credentialId, reason] of materialization.credentialFailures) {
-              deliveryContext.credentials.set(
-                credentialId,
-                formatCredentialError(credentialId, resourceFailureMessage(reason)),
-              )
-            }
             deliveryContexts.set(sessionId, {
               request,
               context: deliveryContext,
-              credentialFailures: new Map(materialization.credentialFailures),
+              checkedCredentialIds: new Set<number>(),
               repoFailures: referencedRepos.failures,
               resolvedRepoMentions: new Set(
                 [...referencedRepos.failures]
@@ -595,8 +538,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
               agentMemory: context.agentMemory,
               repoPreparationWarning: materialization.repoPreparationWarning,
               isResume: runtimeSessionId !== null,
-              taskCredentialIds: context.task.credentialIds,
-              repoCredentialIds: context.repo.credentialIds,
+              credentialIds: (context.credentialCatalog ?? []).map((entry) => entry.credentialId),
               referencedRepoIds: context.task.referencedRepoIds,
               deliveryContext,
             }
@@ -626,8 +568,14 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     onStatusChanged: (sessionId) => options.onStatusChanged?.(sessionId),
     onEventsAvailable: (request) => coordinator.wake(request),
     readUnread,
+    credentialUse,
     onSessionClosing: (sessionId) => {
       deliveryContexts.delete(sessionId)
+      // 会话终态清理物化目录；resume 后需重新 credential use。
+      void rm(join(options.credentialRoot, String(sessionId)), {
+        recursive: true,
+        force: true,
+      }).catch(() => undefined)
       void coordinator.close(sessionId)
     },
     resolveLiveBuffer: (sessionId) => options.registry.getStreamBuffer(sessionId),

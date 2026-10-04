@@ -140,7 +140,7 @@ describe('event delivery context', () => {
     )
   })
 
-  it('keeps Task and main Repo credentials in their distinct initial-prompt sections', () => {
+  it('renders all session credentials in one initial-prompt block', () => {
     const taskCredential = formatCredentialContext({
       credential: {
         credentialId: 14,
@@ -197,8 +197,7 @@ describe('event delivery context', () => {
       },
     })
 
-    expect(prompt).toContain(`<task-credentials>\n${taskCredential}\n</task-credentials>`)
-    expect(prompt).toContain(`<repo-credentials>\n${repoCredential}\n</repo-credentials>`)
+    expect(prompt).toContain(`<credentials>\n${taskCredential}\n${repoCredential}\n</credentials>`)
     expect(prompt).not.toContain('TOKEN=')
   })
 })

@@ -60,6 +60,8 @@ export interface FirstPromptContext {
   /** 是否为恢复 session（SDK resume 已恢复完整对话历史）。true 时 consumeEvents 跳过 buildFirstPrompt */
   isResume?: boolean
   deliveryContext?: EventDeliveryContext
+  /** 目标 C：本会话可用凭证（catalog 顺序）；渲染为单个 <credentials> 块。 */
+  credentialIds?: number[]
   taskCredentialIds?: number[]
   repoCredentialIds?: number[]
   referencedRepoIds?: number[]
@@ -219,8 +221,9 @@ export function buildFirstPrompt(
       .map((credentialId) => ctx.deliveryContext?.credentials.get(credentialId))
       .filter((node): node is string => Boolean(node))
       .join('\n')
-  const taskCredentials = formatCredentials(ctx.taskCredentialIds ?? [])
-  const repoCredentials = formatCredentials(ctx.repoCredentialIds ?? [])
+  const credentials = formatCredentials(
+    ctx.credentialIds ?? [...(ctx.taskCredentialIds ?? []), ...(ctx.repoCredentialIds ?? [])],
+  )
   const referencedRepos = (ctx.referencedRepoIds ?? [])
     .map((repoId) => ctx.deliveryContext?.referencedRepos.get(repoId))
     .filter((node): node is string => Boolean(node))
@@ -234,8 +237,7 @@ export function buildFirstPrompt(
     openingHistoryOmissions,
   )
   const sections = [
-    taskCredentials ? `<task-credentials>\n${taskCredentials}\n</task-credentials>` : '',
-    repoCredentials ? `<repo-credentials>\n${repoCredentials}\n</repo-credentials>` : '',
+    credentials ? `<credentials>\n${credentials}\n</credentials>` : '',
     referencedRepos ? `<referenced-repos>\n${referencedRepos}\n</referenced-repos>` : '',
   ].filter(Boolean)
   return Mustache.render(firstPromptTemplate, {

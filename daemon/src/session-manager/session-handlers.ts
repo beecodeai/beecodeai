@@ -21,6 +21,7 @@ const messagesStreamSchema = z.object({
   afterSeq: z.number().int().nonnegative().default(0),
 })
 const localOperationSchema = z.object({ sessionId: id }).strict()
+const credentialUseSchema = z.object({ sessionId: id, credentialId: id }).strict()
 const eventsAvailableSchema = z.object({ sessionId: id }).strict()
 const stopSchema = z.object({ sessionId: id, reason: z.string().min(1).max(256) }).strict()
 const statusSchema = z
@@ -45,6 +46,7 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
   contextUsage: RpcHandler
   runtimeInfo: RpcHandler
   readUnread: RpcHandler
+  credentialUse: RpcHandler
 } {
   return {
     ensure: async (_ctx, raw) =>
@@ -90,6 +92,10 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
       manager.readUnread(
         parseInbound('daemon/session/readUnread', localOperationSchema, raw).sessionId,
       ),
+    credentialUse: async (_ctx, raw) => {
+      const params = parseInbound('daemon/session/credentialUse', credentialUseSchema, raw)
+      return manager.credentialUse(params.sessionId, params.credentialId)
+    },
     eventsAvailable: async (_ctx, raw) =>
       manager.eventsAvailable(
         parseInbound('daemon/session/eventsAvailable', eventsAvailableSchema, raw).sessionId,

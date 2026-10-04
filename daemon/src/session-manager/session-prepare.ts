@@ -67,7 +67,6 @@ export function createSessionPrepare<TPreflight = void>(
   options: SessionPrepareOptions<TPreflight>,
 ): (request: EnsureSessionRequest, signal: AbortSignal) => Promise<PreparedRuntime> {
   return async (request, signal) => {
-    let materializationStarted = false
     try {
       throwIfAborted(signal)
       const preflight = options.preflight ? await options.preflight(request, signal) : undefined
@@ -78,40 +77,10 @@ export function createSessionPrepare<TPreflight = void>(
       )
       throwIfAborted(signal)
 
-      // 只有任务所属库的自动带上凭证 + 任务显式引用；被引用库不再隐式带入凭证。
-      const credentialIds = [...context.task.credentialIds, ...context.repo.credentialIds].filter(
-        (credentialId, index, all) => all.indexOf(credentialId) === index,
-      )
+      // 目标 C：会话启动不预载任何凭证（库级/任务级都不预载）。
+      // 凭证只在 Agent 执行 credential use 时按需物化；未使用不落盘。
       const credentials: CredentialMaterialization[] = []
       const credentialFailures = new Map<number, ResourceFailureReason>()
-      for (const credentialId of credentialIds) {
-        const fetched = await materializeResource(
-          async () => {
-            try {
-              return await options.server.materializeCredential(request.sessionId, credentialId)
-            } catch (error) {
-              throw classifyServerResourceError(error)
-            }
-          },
-          { signal },
-        )
-        throwIfAborted(signal)
-        if (fetched.status === 'failed') {
-          credentialFailures.set(credentialId, fetched.reason)
-          continue
-        }
-        try {
-          materializationStarted = true
-          await options.materialize(request, fetched.value, signal)
-        } catch (error) {
-          if (error instanceof DOMException && error.name === 'AbortError') throw error
-          await options.cleanupCredential?.(request.sessionId, credentialId)
-          credentialFailures.set(credentialId, 'local_write_failed')
-          continue
-        }
-        throwIfAborted(signal)
-        credentials.push(fetched.value)
-      }
 
       const providerId = context.agent.providerId
       const provider = providerId
@@ -128,7 +97,7 @@ export function createSessionPrepare<TPreflight = void>(
         preflight as TPreflight,
       )
     } catch (error) {
-      if (!materializationStarted) throw error
+      // 目标 C 无凭证预载，但 openRuntime 可能已准备 workdir；prepare 失败一律回滚会话产物。
       try {
         await options.rollback(request.sessionId)
       } catch (rollbackError) {

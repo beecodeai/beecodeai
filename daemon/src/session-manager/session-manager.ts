@@ -73,12 +73,22 @@ export interface SessionUnread {
   throughEventId: number
 }
 
+export interface CredentialUseResult {
+  credentialId: number
+  name: string
+  instructions: string
+  envKeys: string[]
+  envFile: string | null
+  files: Array<{ name: string; path: string }>
+}
+
 export interface SessionManagerOptions {
   prepare(request: EnsureSessionRequest, signal: AbortSignal): Promise<PreparedRuntime>
   now?: () => number
   onStatusChanged?(sessionId: number, status: PublicSessionStatus): void
   onEventsAvailable?(request: EnsureSessionRequest): void
   readUnread?(sessionId: number): Promise<SessionUnread>
+  credentialUse?(sessionId: number, credentialId: number): Promise<CredentialUseResult>
   onSessionClosing?(sessionId: number): void
   resolveMessageStorePath?(sessionId: number, relationship?: EnsureSessionRequest): Promise<string>
   resolveLiveBuffer?(sessionId: number): SessionStreamBuffer | undefined
@@ -105,6 +115,7 @@ export class SessionManager {
   private readonly onStatusChanged: NonNullable<SessionManagerOptions['onStatusChanged']>
   private readonly onEventsAvailable: NonNullable<SessionManagerOptions['onEventsAvailable']>
   private readonly readUnreadImpl?: SessionManagerOptions['readUnread']
+  private readonly credentialUseImpl?: SessionManagerOptions['credentialUse']
   private readonly onSessionClosing: NonNullable<SessionManagerOptions['onSessionClosing']>
   private readonly resolveMessageStorePath?: SessionManagerOptions['resolveMessageStorePath']
   private readonly resolveLiveBuffer?: SessionManagerOptions['resolveLiveBuffer']
@@ -120,6 +131,7 @@ export class SessionManager {
     this.onStatusChanged = options.onStatusChanged ?? (() => undefined)
     this.onEventsAvailable = options.onEventsAvailable ?? (() => undefined)
     this.readUnreadImpl = options.readUnread
+    this.credentialUseImpl = options.credentialUse
     this.onSessionClosing = options.onSessionClosing ?? (() => undefined)
     this.resolveMessageStorePath = options.resolveMessageStorePath
     this.resolveLiveBuffer = options.resolveLiveBuffer
@@ -614,6 +626,14 @@ export class SessionManager {
     if (!this.readUnreadImpl)
       throw new RpcError('Unavailable', 'Session unread read is unavailable')
     return await this.readUnreadImpl(sessionId)
+  }
+
+  async credentialUse(sessionId: number, credentialId: number): Promise<CredentialUseResult> {
+    if (!this.credentialUseImpl)
+      throw new RpcError('SessionUnavailable', 'Session credential use is unavailable')
+    return await this.runInOperationLane(sessionId, () =>
+      this.credentialUseImpl!(sessionId, credentialId),
+    )
   }
 
   stop(request: StopSessionRequest): Promise<{ status: 'stopped' | 'already_stopped' }> {
