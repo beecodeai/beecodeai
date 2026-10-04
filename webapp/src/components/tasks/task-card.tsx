@@ -86,18 +86,23 @@ export function TaskCard({ task, isUnread, isMentioned, isActive, onClick }: Tas
           <TaskCardWorkflowStatus task={task} timeDisplay={timeDisplay} />
         </div>
 
-        <div className="task-card-responsible-row flex min-h-[18px] min-w-0 items-center gap-2 text-[12px] text-slate-400">
+        <div className="task-card-responsible-row flex min-h-[18px] min-w-0 items-center gap-2 text-[13px] font-medium leading-[14px] text-slate-400">
           <span className="flex shrink-0 items-center gap-1">
             {task.ownerUserId != null ? (
               <>
-                <UserRoundCheck size={13} aria-hidden="true" aria-label="负责人" />
+                <UserRoundCheck
+                  size={14}
+                  strokeWidth={1.8}
+                  aria-hidden="true"
+                  aria-label="负责人"
+                />
                 <span className="max-w-[8rem] truncate">
                   {getUser(task.ownerUserId)?.displayName ?? '未知用户'}
                 </span>
               </>
             ) : (
               <>
-                <UserRoundPen size={13} aria-hidden="true" aria-label="未指派" />
+                <UserRoundPen size={14} strokeWidth={1.8} aria-hidden="true" aria-label="未指派" />
                 <span className="max-w-[8rem] truncate">未指派</span>
               </>
             )}
