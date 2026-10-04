@@ -4,6 +4,7 @@ import { and, asc, eq, gt, min } from 'drizzle-orm'
 import { WebSocket, WebSocketServer } from 'ws'
 import { z } from 'zod'
 import { IdSchema } from './business-shared.js'
+import { CLIENT_IP_HEADER, normalizeIp } from './client-ip.js'
 import { sessions, taskEvents } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { type HumanFileSigner, humanFileSigner } from './human-file-access.js'
@@ -12,6 +13,14 @@ import { resolveRepoReadActorForUser } from './repo-visibility.js'
 import { assertSessionAccess, assertTaskAccess } from './resource-access.js'
 import { RpcError } from './rpc.js'
 import { taskEventRow } from './task-events.js'
+import {
+  logWsAuthOut,
+  logWsClose,
+  logWsHandshakeOut,
+  logWsRpc,
+  logWsUpgradeIn,
+  logWsUpgradeRejected,
+} from './ws-logger.js'
 import { logRelayError, openRelay, RelayTransportError } from './ws-relay.js'
 import { attachUpgradeDispatcher, type UpgradeHandler } from './ws-upgrade.js'
 
@@ -121,6 +130,9 @@ export function createStreamUpgradeHandler(
     {
       principal: Awaited<ReturnType<typeof deps.humanAuth.authenticateHumanToken>>
       signer: HumanFileSigner
+      requestId: string | null
+      clientIp: string | null
+      connectedAt: number
     }
   >()
   let revocationGeneration = 0
@@ -162,6 +174,22 @@ export function createStreamUpgradeHandler(
     }
   })
   function handleUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
+    const startedAt = Date.now()
+    let path = '/api/ws/stream'
+    let requestId: string | null = null
+    try {
+      const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
+      path = url.pathname
+      requestId = url.searchParams.get('requestId')
+    } catch {
+      // 保持默认值，日志不因 URL 解析失败而中断
+    }
+    const rawClientIpHeader = req.headers[CLIENT_IP_HEADER]
+    const clientIp =
+      normalizeIp(Array.isArray(rawClientIpHeader) ? rawClientIpHeader[0] : rawClientIpHeader) ??
+      normalizeIp(req.socket.remoteAddress) ??
+      null
+    logWsUpgradeIn(requestId, clientIp, path)
     const protocols = String(req.headers['sec-websocket-protocol'] ?? '')
       .split(',')
       .map((value) => value.trim())
@@ -173,6 +201,7 @@ export function createStreamUpgradeHandler(
       !protocols.includes(SESSION_PROTOCOL) ||
       tokenProtocols.length !== 1
     ) {
+      logWsUpgradeRejected(requestId, clientIp, 'protocol')
       socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
       socket.destroy()
       return
@@ -191,6 +220,10 @@ export function createStreamUpgradeHandler(
     void deps.humanAuth
       .authenticateHumanToken(rawToken)
       .then((principal) => {
+        logWsAuthOut(requestId, 'ok', Date.now() - startedAt, {
+          userId: principal.userId,
+          authSessionId: principal.authSessionId,
+        })
         pending.authSessionId = principal.authSessionId
         pending.revoked ||= revocations.some(
           (event) =>
@@ -204,7 +237,8 @@ export function createStreamUpgradeHandler(
         }
         const signer = humanFileSigner(principal, rawToken)
         wss.handleUpgrade(req, socket, head, (ws) => {
-          connections.set(ws, { principal, signer })
+          connections.set(ws, { principal, signer, requestId, clientIp, connectedAt: Date.now() })
+          logWsHandshakeOut(requestId, 101, Date.now() - startedAt)
           if (pending.revoked) {
             finishPendingUpgrade()
             ws.terminate()
@@ -215,6 +249,8 @@ export function createStreamUpgradeHandler(
         })
       })
       .catch(() => {
+        logWsAuthOut(requestId, 'fail', Date.now() - startedAt)
+        logWsHandshakeOut(requestId, 401, Date.now() - startedAt)
         finishPendingUpgrade()
         socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
         socket.destroy()
@@ -262,11 +298,20 @@ export function createStreamUpgradeHandler(
         const parsed = inbound.safeParse(value)
         if (!parsed.success) return
         const msg = parsed.data
+        const rpcStart = Date.now()
         if (msg.type === 'ping') {
           void lane.send({ type: 'pong' })
           return
         }
         if (msg.type === 'unsubscribe') {
+          logWsRpc(
+            msg.requestId,
+            connection.requestId,
+            'unsubscribe',
+            msg.sessionId,
+            'ok',
+            Date.now() - rpcStart,
+          )
           const old = subscriptions.get(msg.sessionId)
           old?.controller.abort()
           subscriptions.delete(msg.sessionId)
@@ -279,6 +324,14 @@ export function createStreamUpgradeHandler(
         }
         if (msg.type === 'subscribe') {
           const decision = await authorizeSubscription('session', msg.sessionId)
+          logWsRpc(
+            msg.requestId,
+            connection.requestId,
+            'subscribe',
+            msg.sessionId,
+            decision.ok ? 'ok' : decision.code,
+            Date.now() - rpcStart,
+          )
           const previous = subscriptions.get(msg.sessionId)
           if (!decision.ok) {
             previous?.controller.abort()
@@ -352,12 +405,28 @@ export function createStreamUpgradeHandler(
           return
         }
         if (msg.type === 'unsubscribe-task') {
+          logWsRpc(
+            msg.requestId,
+            connection.requestId,
+            'unsubscribe-task',
+            msg.taskId,
+            'ok',
+            Date.now() - rpcStart,
+          )
           tasks.get(msg.taskId)?.cancel()
           tasks.delete(msg.taskId)
           void lane.send({ type: 'unsubscribe-task-response', requestId: msg.requestId, ok: true })
           return
         }
         const decision = await authorizeSubscription('task', msg.taskId)
+        logWsRpc(
+          msg.requestId,
+          connection.requestId,
+          'subscribe-task',
+          msg.taskId,
+          decision.ok ? 'ok' : decision.code,
+          Date.now() - rpcStart,
+        )
         if (!decision.ok) {
           tasks.get(msg.taskId)?.cancel()
           tasks.delete(msg.taskId)
@@ -426,7 +495,14 @@ export function createStreamUpgradeHandler(
         })().catch(() => ws.terminate())
       })().catch(() => ws.terminate())
     })
-    ws.on('close', () => {
+    ws.on('close', (code, reason) => {
+      logWsClose(
+        connection.requestId,
+        code,
+        reason.toString(),
+        Date.now() - connection.connectedAt,
+        connection.principal.userId,
+      )
       cancelGlobal()
       for (const x of subscriptions.values()) x.controller.abort()
       for (const x of tasks.values()) x.cancel()
