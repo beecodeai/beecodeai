@@ -127,6 +127,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       title: z.string().trim().min(1),
       description: z.string().optional(),
       parentTaskId: z.number().int().positive().nullable().optional(),
+      sourceEventId: IdSchema.optional(),
       isRecurring: z.boolean().optional(),
       recurrenceRule: z.string().nullable().optional(),
       dtstart: z.number().int().nullable().optional(),
@@ -146,6 +147,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   const isRecurring = input.isRecurring ?? false
   const recurrenceRule = isRecurring ? (input.recurrenceRule ?? null) : null
   const dtstart = isRecurring ? (input.dtstart ?? null) : null
+  const sourceEventId = input.sourceEventId ?? null
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
     const [repo] = await tx
       .select()
@@ -158,6 +160,39 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')
     if (!(await canUseRepo(tx, actor, input.repoId)))
       throw new RpcError('PermissionDenied', '你没有权限在该代码库创建任务')
+    // Agent 建任务必须锚定触发它的事件；负责人 = 事件 @ 的在岗成员，没 @ 则当前在岗 executor。
+    if (author.type === 'agent') {
+      if (sourceEventId === null)
+        throw new RpcError('InvalidParams', 'Agent 创建任务必须锚定触发事件（--source-event）')
+      const [sourceEvent] = await tx
+        .select()
+        .from(taskEventsTable)
+        .where(eq(taskEventsTable.id, sourceEventId))
+        .limit(1)
+      if (!sourceEvent || Number(sourceEvent.taskId) !== author.taskId)
+        throw new RpcError('TASK_SOURCE_EVENT_INVALID', '锚定事件不存在或不属于当前任务', {
+          sourceEventId,
+        })
+      const [authorTask] = await lockTaskRows(tx, [author.taskId])
+      if (!authorTask) objectNotFound('task', author.taskId)
+      const mentioned = extractMentions(sourceEvent.content ?? '').agentIds
+      const eligible =
+        mentioned.length > 0
+          ? mentioned.filter((agentId) => authorTask.agentIds.includes(agentId))
+          : authorTask.executorAgentId !== null &&
+              authorTask.agentIds.includes(authorTask.executorAgentId)
+            ? [authorTask.executorAgentId]
+            : []
+      if (!eligible.includes(author.id))
+        throw new RpcError(
+          'TASK_CREATE_NOT_ALLOWED',
+          '你不是该锚定事件指定的负责人，不能创建任务',
+          {
+            sourceEventId,
+            eligible,
+          },
+        )
+    }
     if (isRecurring) {
       await assertActiveAgentIds(tx, input.recurringAgentIds ?? [])
       await assertAllowedTaskAgentIds(tx, {
@@ -202,6 +237,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         title: input.title,
         description,
         parentTaskId: input.parentTaskId ?? null,
+        sourceEventId: author.type === 'agent' ? sourceEventId : null,
         status: 'open',
         createdAt: at,
         updatedAt: at,

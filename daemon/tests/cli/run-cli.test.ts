@@ -18,7 +18,7 @@ describe('runCli', () => {
     }
 
     const result = await runCli({
-      argv: ['task', 'create', '--repo-id', '1', '--title', 'title'],
+      argv: ['task', 'create', '--repo-id', '1', '--title', 'title', '--source-event', '42'],
       env: {},
       fetch,
     })

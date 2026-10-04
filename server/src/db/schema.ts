@@ -444,6 +444,8 @@ export const tasks = pgTable(
     lastEventId: integer('lastEventId'),
     relatedIds: jsonb('relatedIds').$type<number[]>().notNull().default([]),
     parentTaskId: integer('parentTaskId'),
+    // Agent 建任务锚定的触发事件（评论等）；人类/系统创建为 null。
+    sourceEventId: integer('sourceEventId'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
     closedAt: timestamp('closedAt'),
