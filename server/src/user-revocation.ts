@@ -14,7 +14,7 @@ export interface UserRevocationResult {
  *
  * - repoIds === undefined：全部库；显式数组：限定这些库（空数组 = 无需处理）。
  * - 只处理 status='open' 的任务；inTask/历史任务不动。
- * - ownerUserId 与 recurringAgentIds 直接更新并记 task.updated；Agent 成员/角色变化
+ * - 负责人不因停用而改变；recurringAgentIds 直接更新并记 task.updated；Agent 成员/角色变化
  *   走 recordTaskEvent(agents_updated)，由 planner 把 Session 置 ended / agent_paused。
  */
 export async function revokeUserFromOpenTasks(
@@ -67,8 +67,6 @@ export async function revokeUserFromOpenTasks(
         ? null
         : task.reviewerAgentId
     const nextRecurring = task.recurringAgentIds.filter((id) => !ownedIds.has(id))
-    const nextOwner =
-      task.ownerUserId !== null && Number(task.ownerUserId) === userId ? null : task.ownerUserId
 
     const applied: AppliedTaskAgentChange[] = []
     if (nextExecutor !== task.executorAgentId)
@@ -93,21 +91,15 @@ export async function revokeUserFromOpenTasks(
         applied.push({ action: 'remove_agent', agentId, fromStatus: 'paused' })
 
     const recurringChanged = nextRecurring.length !== task.recurringAgentIds.length
-    const ownerChanged = nextOwner !== task.ownerUserId
-    if (!recurringChanged && !ownerChanged && applied.length === 0) continue
+    if (!recurringChanged && applied.length === 0) continue
 
-    if (recurringChanged || ownerChanged) {
+    if (recurringChanged) {
       const [updated] = await tx
         .update(tasks)
         .set({
-          ...(ownerChanged ? { ownerUserId: nextOwner } : {}),
-          ...(recurringChanged
-            ? {
-                recurringAgentIds: nextRecurring,
-                ...(task.isRecurring && nextRecurring.length === 0
-                  ? { isRecurring: false, nextRunAt: null }
-                  : {}),
-              }
+          recurringAgentIds: nextRecurring,
+          ...(task.isRecurring && nextRecurring.length === 0
+            ? { isRecurring: false, nextRunAt: null }
             : {}),
           updatedAt: at,
         })

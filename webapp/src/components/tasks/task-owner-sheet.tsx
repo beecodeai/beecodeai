@@ -1,7 +1,7 @@
 /**
  * TaskOwnerSheet — 任务负责人选择器（独立 bottom sheet）
  *
- * 一个完整选择器：查看当前负责人、转交给其他人、移除负责人。
+ * 一个完整选择器：查看当前负责人、转交给其他人、移除负责人（进行中任务不可移除）。
  * 不写解释性文案；负责人是可空字段，可有 Agent 也可以没有负责人。
  */
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
@@ -34,6 +34,8 @@ interface TaskOwnerSheetProps {
   candidates: HumanUser[]
   /** 当前登录用户；用于在列表/当前负责人上标「（我）」 */
   currentUserId?: number
+  /** 是否允许移除负责人；进行中（有 Agent）的任务为 false，只能转交。 */
+  canClear?: boolean
   submitting: boolean
   onSelect: (userId: number) => void
   onClear: () => void
@@ -45,6 +47,7 @@ export function TaskOwnerSheet({
   owner,
   candidates,
   currentUserId,
+  canClear = true,
   submitting,
   onSelect,
   onClear,
@@ -71,14 +74,16 @@ export function TaskOwnerSheet({
                 <span className="truncate text-[16px] text-foreground">
                   {owner.id === currentUserId ? `${owner.displayName}（我）` : owner.displayName}
                 </span>
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={onClear}
-                  className="shrink-0 pl-3 text-[13px] font-medium text-primary disabled:opacity-50"
-                >
-                  移除
-                </button>
+                {canClear && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={onClear}
+                    className="shrink-0 pl-3 text-[13px] font-medium text-primary disabled:opacity-50"
+                  >
+                    移除
+                  </button>
+                )}
               </div>
             </div>
           )}

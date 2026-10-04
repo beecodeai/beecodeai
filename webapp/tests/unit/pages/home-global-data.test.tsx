@@ -510,9 +510,7 @@ describe('Home pages consume App-owned global data', () => {
       </MemoryRouter>,
     )
 
-    expect(
-      screen.getByText('你还没有可用的代码库和自己电脑上的智能体，添加后才能创建任务'),
-    ).toBeInTheDocument()
+    expect(screen.getByText('你还没有可用的代码库和智能体，添加后才能创建任务')).toBeInTheDocument()
     expect(screen.queryByText('还没有任务')).not.toBeInTheDocument()
   })
 
@@ -534,8 +532,8 @@ describe('Home pages consume App-owned global data', () => {
       loading: false,
       error: null,
     }
-    useRepoStore.setState({ repos: [{ id: 1, name: 'Repo' }], loading: false, error: null })
-    // 公司里有 Agent（另一台电脑），但我自己没有 → 个人准备未完成
+    // 没有代码库、也没有任务 → 不能创建任务，只由 SetupGuide 承担空态
+    useRepoStore.setState({ repos: [], loading: false, error: null })
     useAgentStore.setState({
       agents: [{ id: 11, computerId: 99 }],
       loaded: true,
