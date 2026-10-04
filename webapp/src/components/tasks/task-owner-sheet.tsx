@@ -2,7 +2,7 @@
  * TaskOwnerSheet — 任务负责人选择器（独立 bottom sheet）
  *
  * 一个完整选择器：查看当前负责人、转交给其他人、移除负责人（进行中任务不可移除）。
- * 不写解释性文案；负责人是可空字段，可有 Agent 也可以没有负责人。
+ * 不写解释性文案；进行中的任务必有负责人，待办任务可为空。
  */
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import type { HumanUser } from '@/lib/sdk/modules/auth'

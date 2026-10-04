@@ -197,8 +197,8 @@ export async function recordTaskEvent(
     updates.executorAgentId = agentTask.executorAgentId
     updates.reviewerAgentId = agentTask.reviewerAgentId
     // 「有 Agent 必有负责人」：owner 为空且本次有新 assign/resume 时，
-    // 优先取发起操作的人类，其次取第一个新入组 Agent 的 Computer owner
-    //（不覆盖已有的 human 负责人）。
+    // 按顺序取第一个库候选：人类操作人 → Agent 跨任务继承来源任务负责人
+    // → 入组 Agent 的电脑 owner（不覆盖已有的负责人）。
     if (task.ownerUserId === null) {
       const appliedChanges =
         input.type === 'agents_updated'
