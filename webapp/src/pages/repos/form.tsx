@@ -576,8 +576,7 @@ export function RepoForm() {
             </p>
           ) : repoType === 'local_path' ? (
             <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-              智能体从固定任务目录启动，需要操作代码时自行进入该路径。BeeCodeAI
-              不创建或清理该路径。
+              智能体从固定任务目录启动，需要操作代码时自行进入该路径。BeeCodeAI 不创建或清理该路径。
             </p>
           ) : (
             <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">

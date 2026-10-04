@@ -813,8 +813,7 @@ export function AgentForm() {
         items={(modelOptions?.toolsModes ?? []).map((mode) => ({
           id: mode,
           label: formatToolsMode(mode),
-          subtitle:
-            mode === 'ptc' ? '能力和标准模式相同，更高效更省Token' : '功能完整的编码智能体',
+          subtitle: mode === 'ptc' ? '能力和标准模式相同，更高效更省Token' : '功能完整的编码智能体',
         }))}
         selectedId={toolsMode ?? 'ptc'}
         onSelect={(item) => setToolsMode(item.id as ToolsMode)}
