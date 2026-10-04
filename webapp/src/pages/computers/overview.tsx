@@ -10,6 +10,7 @@ import type { ComputerStatusSummary, StatusTone } from './status-summary'
 
 const HEALTH_STYLE: Record<HealthLevel, { bg: string; text: string; icon: React.ElementType }> = {
   ok: { bg: 'bg-emerald-500/10', text: 'text-emerald-600', icon: CheckCircle2 },
+  unmonitored: { bg: 'bg-muted', text: 'text-muted-foreground', icon: Info },
   busy: { bg: 'bg-yellow-500/10', text: 'text-yellow-600', icon: AlertTriangle },
   critical: { bg: 'bg-destructive/10', text: 'text-destructive', icon: AlertTriangle },
   degraded: { bg: 'bg-destructive/10', text: 'text-destructive', icon: ShieldAlert },

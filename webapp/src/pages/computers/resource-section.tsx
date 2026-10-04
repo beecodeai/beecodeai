@@ -38,15 +38,28 @@ export function ResourceSection({
         <div className="flex items-center gap-3 px-4 py-3">
           <Gauge size={18} className="text-muted-foreground" />
           <span className="text-[15px] text-foreground/70">系统压力</span>
-          <div className="ml-auto flex gap-3">
-            <PsiPill label="内存" level={resource.guard.psi.memory} />
-            <PsiPill label="IO" level={resource.guard.psi.io} />
-          </div>
+          {resource.isolation === 'cgroup' ? (
+            <div className="ml-auto flex gap-3">
+              <PsiPill label="内存" level={resource.guard.psi.memory} />
+              <PsiPill label="IO" level={resource.guard.psi.io} />
+            </div>
+          ) : (
+            <span className="ml-auto text-sm text-muted-foreground">
+              未启用资源隔离，无法统计会话资源压力
+            </span>
+          )}
         </div>
         <InfoRow
           icon={Cpu}
           label="限额"
-          value={`CPU ${formatCores(resource.guard.limits.cpuCores)} 核 · 内存上限 ${formatBytes(resource.guard.limits.memoryHighBytes)}`}
+          value={
+            resource.isolation === 'cgroup'
+              ? 'CPU ' +
+                formatCores(resource.guard.limits.cpuCores) +
+                ' 核 · 内存上限 ' +
+                formatBytes(resource.guard.limits.memoryHighBytes)
+              : '未启用资源隔离，无强制限额'
+          }
         />
         <InfoRow
           icon={Server}

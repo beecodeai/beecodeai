@@ -62,6 +62,21 @@ export function barColor(pct: number): string {
   return 'bg-primary'
 }
 
+/** 整机内存阈值：与列表进度条、deriveHealth 共用同一口径 */
+export const MEMORY_USED_WARNING_PERCENT = 80
+export const MEMORY_USED_CRITICAL_PERCENT = 90
+
+/** 按各自健康阈值给进度条着色；barColor 仍用于会话/重负载的相对配额条。 */
+export function statusBarColor(
+  percent: number,
+  warningPercent: number,
+  criticalPercent: number,
+): string {
+  if (percent >= criticalPercent) return 'bg-destructive'
+  if (percent >= warningPercent) return 'bg-yellow-500'
+  return 'bg-primary'
+}
+
 /** PSI 分档 → 圆点颜色；unavailable 用灰点表示不适用 */
 export function psiDotColor(level: PsiLevel): string {
   if (level === 'critical') return 'bg-destructive'
@@ -73,7 +88,7 @@ export function psiDotColor(level: PsiLevel): string {
 export function psiLabel(level: PsiLevel): string {
   if (level === 'critical') return '高压'
   if (level === 'warning') return '紧张'
-  if (level === 'unavailable') return '—'
+  if (level === 'unavailable') return '暂不可获取'
   return '正常'
 }
 
@@ -94,7 +109,7 @@ export function btrfsHealthSummary(health: BtrfsHealth): string {
 
 // ── 健康分档 ─────────────────────────────────────────────────────────
 
-export type HealthLevel = 'ok' | 'busy' | 'critical' | 'degraded'
+export type HealthLevel = 'ok' | 'busy' | 'critical' | 'degraded' | 'unmonitored'
 
 /** 结构化问题键：deriveHealth 的判定结果，供人话摘要层（status-summary）消费 */
 export type HealthIssueKey =
@@ -108,6 +123,8 @@ export type HealthIssueKey =
   | 'cpu-overheat-critical'
   | 'cpu-overheat-warning'
   | 'near-cpu-limit'
+  | 'host-memory-tight'
+  | 'host-memory-high'
 
 export interface HealthStatus {
   level: HealthLevel
@@ -156,7 +173,10 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
   const interrupted = r.sessions.filter((s) => s.breaker.state === 'interrupted').length
   const memCritical = r.guard.psi.memory === 'critical'
   const ioCritical = r.guard.psi.io === 'critical'
-  if (interrupted > 0 || memCritical || ioCritical) {
+  const memUsed = r.systemMemory?.usedPercent ?? null
+  const memHigh = memUsed !== null && memUsed >= MEMORY_USED_CRITICAL_PERCENT
+  const memTight = memUsed !== null && memUsed >= MEMORY_USED_WARNING_PERCENT
+  if (interrupted > 0 || memCritical || ioCritical || memHigh) {
     const parts: string[] = []
     const issueKeys: HealthIssueKey[] = []
     if (interrupted > 0) {
@@ -170,6 +190,10 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
     if (ioCritical) {
       parts.push('IO 高压')
       issueKeys.push('io-pressure')
+    }
+    if (memHigh) {
+      parts.push('内存占用过高（' + Math.round(memUsed ?? 0) + '%）')
+      issueKeys.push('host-memory-high')
     }
     return { level: 'critical', text: parts.join(' · '), issueKeys }
   }
@@ -207,17 +231,19 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
   if (
     psiIssueLevel(r.guard.psi.memory) ||
     psiIssueLevel(r.guard.psi.io) ||
-    r.sessions.some(nearCpuLimit)
+    r.sessions.some(nearCpuLimit) ||
+    memTight
   ) {
     const issueKeys: HealthIssueKey[] = []
     if (psiIssueLevel(r.guard.psi.memory)) issueKeys.push('memory-pressure')
     if (psiIssueLevel(r.guard.psi.io)) issueKeys.push('io-pressure')
     if (r.sessions.some(nearCpuLimit)) issueKeys.push('near-cpu-limit')
+    if (memTight) issueKeys.push('host-memory-tight')
     return { level: 'busy', text: '资源紧张', issueKeys }
   }
 
   if (r.isolation === 'noop') {
-    return { level: 'ok', text: '运行正常 · 未启用 cgroup 隔离', issueKeys: [] }
+    return { level: 'unmonitored', text: '会话未监控 · 未启用资源隔离', issueKeys: [] }
   }
 
   return {
