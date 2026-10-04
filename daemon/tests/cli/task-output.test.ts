@@ -71,7 +71,7 @@ describe('task human output', () => {
       { task: { id: 9, repoId: 1 }, resetRequired: true },
     )
 
-    expect(result.stdout).toContain('将现有 Session 标记为废弃')
+    expect(result.stdout).toContain('将现有 Session 重置')
     expect(result.stdout).toContain('删除消息及 managed workdir')
     expect(result.stdout).not.toContain('删除 Session')
   })

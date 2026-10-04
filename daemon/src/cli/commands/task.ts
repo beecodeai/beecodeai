@@ -366,7 +366,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
             }
             if (response.resetRequired) {
               write(
-                '更换代码库需要清理执行数据。确认后将停止并移除 Agent、关闭自动跟进和重复调度，将现有 Session 标记为废弃，并删除消息及 managed workdir。',
+                '更换代码库需要清理执行数据。确认后将停止并移除 Agent、关闭自动跟进和重复调度，将现有 Session 重置，并删除消息及 managed workdir。',
               )
               write('确认继续请重新执行并添加 --confirm-reset。')
               return
