@@ -33,7 +33,7 @@ export function AgentsList() {
   return (
     <PageLayout>
       <PageHeader
-        title="Agent"
+        title="智能体"
         backButton="/home?tab=profile"
         rightAction={
           <Button
