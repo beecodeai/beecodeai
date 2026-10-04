@@ -217,6 +217,8 @@ describe('PerformanceStore', () => {
     expect(summary.traffic.requestHeaderBytes).toBe(200)
     expect(summary.byModel).toHaveLength(1)
     expect(summary.byModel[0].requests).toBe(2)
+    expect(summary.byModel[0].inputTokens).toBe(200)
+    expect(summary.problemBreakdown).toEqual([{ outcome: 'httpError', errorClass: null, count: 1 }])
     expect(summary.totals.otherRequests).toBe(1)
 
     const listed = store.list({ since: 0, until: 10_000, limit: 10 })
@@ -226,6 +228,54 @@ describe('PerformanceStore', () => {
     // 数据生命周期与 Task 无关：删除 Task 不清理记录；只按保留期清理。
     expect(store.deleteOlderThan(2_000)).toBe(3)
     expect(store.list({ since: 0, until: 30_000, limit: 10 }).total).toBe(1)
+    store.close()
+  })
+
+  it('buckets the trend by local day instead of by milliseconds', () => {
+    const store = new PerformanceStore({ dbPath: join(dir, 'trend.db'), now: () => 2_000 })
+    const base = 1_700_000_000_000
+    store.enqueue(record({ startedAt: base }))
+    store.enqueue(record({ startedAt: base + 135 }))
+    store.enqueue(record({ startedAt: base + 900 }))
+    const summary = store.summary({ since: 0, until: 9_999_999_999_999, bucket: 'day' }, 0, 0)
+    expect(summary.trend).toHaveLength(1)
+    expect(summary.trend[0].requests).toBe(3)
+    store.close()
+  })
+
+  it('aggregates input tokens and problem breakdown including cancelled', () => {
+    const store = new PerformanceStore({ dbPath: join(dir, 'breakdown.db'), now: () => 2_000 })
+    store.enqueue(record({ inputTokens: 100, outputTokens: 10, outcome: 'completed' }))
+    store.enqueue(
+      record({
+        inputTokens: 200,
+        outcome: 'httpError',
+        httpStatus: 500,
+        errorClass: 'overloaded_error',
+      }),
+    )
+    store.enqueue(record({ inputTokens: 300, outcome: 'cancelled', errorClass: null }))
+    store.enqueue(record({ inputTokens: 400, outcome: 'networkError', errorClass: 'AbortError' }))
+
+    const summary = store.summary({ since: 0, until: 10_000 }, 0, 0)
+    expect(summary.byModel).toHaveLength(1)
+    expect(summary.byModel[0].inputTokens).toBe(1000)
+    expect(summary.problemBreakdown).toHaveLength(3)
+    expect(summary.problemBreakdown).toContainEqual({
+      outcome: 'httpError',
+      errorClass: 'overloaded_error',
+      count: 1,
+    })
+    expect(summary.problemBreakdown).toContainEqual({
+      outcome: 'cancelled',
+      errorClass: null,
+      count: 1,
+    })
+    expect(summary.problemBreakdown).toContainEqual({
+      outcome: 'networkError',
+      errorClass: 'AbortError',
+      count: 1,
+    })
     store.close()
   })
 

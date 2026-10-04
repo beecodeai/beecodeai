@@ -298,6 +298,7 @@ const performanceGroup = strict({
   tokensPerSecond: z.number().nullable(),
   requestBytes: z.number(),
   responseBytes: z.number(),
+  inputTokens: z.number().default(0),
   cacheReadTokens: z.number(),
   outputTokens: z.number(),
 })
@@ -331,6 +332,22 @@ export const performanceSummaryResponse = strict({
   byModel: z.array(performanceGroup),
   byRuntime: z.array(performanceGroup),
   byProxy: z.array(performanceGroup),
+  problemBreakdown: z
+    .array(
+      strict({
+        outcome: z.enum([
+          'completed',
+          'httpError',
+          'networkError',
+          'timeout',
+          'cancelled',
+          'streamError',
+        ]),
+        errorClass: z.string().nullable(),
+        count: z.number().int().nonnegative(),
+      }),
+    )
+    .default([]),
   trend: z.array(
     strict({
       bucketStart: z.number(),

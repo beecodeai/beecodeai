@@ -1,134 +1,100 @@
-import type { FC } from 'react'
+import { type FC, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
-import type { PerformanceSummary } from '@/lib/sdk/modules/model-performance'
+import type { PerformanceGroup, PerformanceSummary } from '@/lib/sdk/modules/model-performance'
 import { SectionLabel } from '@/pages/usage/components/SectionLabel'
 import { useProviderStore } from '@/services/provider-store'
-import { formatClock, formatMs, formatPercent, formatSpeed, formatTokens } from './format'
+import { DataCompletenessNotice } from './data-completeness'
+import { formatMs, formatPercent, formatSpeed } from './format'
 
-export function buildSpeedBanner(summary: PerformanceSummary): string {
-  const { totals, firstModelEvent } = summary
-  const failures = Math.max(0, totals.requests - totals.completed - totals.cancelled)
-  const failureRate = totals.requests > 0 ? failures / totals.requests : 0
-  if (failureRate > 0.02) return `失败率 ${formatPercent(failureRate)} 偏高（${failures} 次失败）`
-  if (firstModelEvent.p95 !== null && firstModelEvent.p95 > 3000)
-    return `首字延迟 P95 ${formatMs(firstModelEvent.p95)}，偏慢`
-  return '整体正常'
+/** 概览默认只展示用量最高的这几个；超出部分可展开。 */
+const DEFAULT_VISIBLE = 5
+
+const Metric: FC<{ label: string; value: string }> = ({ label, value }) => (
+  <div className="min-w-0">
+    <p className="truncate text-[11px] text-muted-foreground">{label}</p>
+    <p className="mt-0.5 text-[15px] font-semibold tabular-nums text-foreground">{value}</p>
+  </div>
+)
+
+const ModelCard: FC<{ group: PerformanceGroup; providerName: string; onOpen: () => void }> = ({
+  group,
+  providerName,
+  onOpen,
+}) => {
+  const incomplete = Math.max(0, group.requests - group.completed)
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="w-full rounded-2xl bg-background p-4 text-left shadow-sm active:bg-muted"
+    >
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="min-w-0 truncate text-[15px] font-semibold text-foreground">
+          {group.requestedModel ?? '未知模型'}
+        </span>
+        <span className="max-w-[45%] shrink-0 truncate rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+          {providerName}
+        </span>
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        <Metric label="首字延迟 P95" value={formatMs(group.firstModelEvent.p95)} />
+        <Metric label="输出速度" value={formatSpeed(group.tokensPerSecond)} />
+        <Metric label="成功率" value={formatPercent(group.successRate)} />
+      </div>
+      <p className="mt-3 text-[11.5px] text-muted-foreground">
+        请求 {group.requests} · P50 {formatMs(group.firstModelEvent.p50)}
+        {incomplete > 0 ? ` · 未完成 ${incomplete}` : ''}
+      </p>
+    </button>
+  )
 }
 
 export const SpeedView: FC<{ summary: PerformanceSummary }> = ({ summary }) => {
   const navigate = useNavigate()
   const providers = useProviderStore((state) => state.providers)
+  const [expanded, setExpanded] = useState(false)
+  const models = useMemo(
+    () => [...summary.byModel].sort((a, b) => b.requests - a.requests),
+    [summary.byModel],
+  )
   const providerName = (id: number | null) =>
     id === null ? '—' : (providers.find((provider) => provider.id === id)?.name ?? `#${id}`)
 
-  const { totals, firstModelEvent, outputSpeed, trend, byModel } = summary
-  const models = [...byModel].sort(
-    (a, b) => (b.firstModelEvent.p95 ?? -1) - (a.firstModelEvent.p95 ?? -1),
-  )
-  const trendMax = Math.max(1, ...trend.map((bucket) => bucket.firstModelEventP95 ?? 0))
-  const outputTotal = byModel.reduce((sum, model) => sum + model.outputTokens, 0)
-
+  const visible = expanded ? models : models.slice(0, DEFAULT_VISIBLE)
   return (
     <div className="animate-page-enter space-y-5">
-      <div className="rounded-2xl bg-background p-4 shadow-sm">
-        <p className="text-sm font-medium text-foreground">{buildSpeedBanner(summary)}</p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          统计 {totals.requests} 次请求 · 本次启动以来丢弃 {totals.dropped} 条
-          {totals.observeFailures > 0 ? ` · 无法观测 ${totals.observeFailures} 条` : ''}
+      {models.length === 0 ? (
+        <p className="rounded-2xl bg-background px-4 py-10 text-center text-sm text-muted-foreground shadow-sm">
+          窗口内没有模型请求
         </p>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-2xl bg-background p-4 shadow-sm">
-          <p className="text-xs text-muted-foreground">首字延迟</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
-            {formatMs(firstModelEvent.p95)}
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            P95 · P50 {formatMs(firstModelEvent.p50)} · 样本 {firstModelEvent.sampleCount}
-          </p>
-        </div>
-        <div className="rounded-2xl bg-background p-4 shadow-sm">
-          <p className="text-xs text-muted-foreground">输出速度</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
-            {formatSpeed(outputSpeed.tokensPerSecond)}
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">样本 {outputSpeed.sampleCount}</p>
-        </div>
-      </div>
-
-      <div className="flex items-center justify-between rounded-2xl bg-background px-4 py-2.5 text-xs text-muted-foreground shadow-sm">
-        <span>请求 {totals.requests}</span>
-        <span>成功率 {formatPercent(totals.successRate)}</span>
-        <span>输出 {formatTokens(outputTotal)}</span>
-      </div>
-
-      <section>
-        <SectionLabel title="按时间" subtitle="首字延迟 P95" />
-        <div className="rounded-2xl bg-background px-4 py-3 shadow-sm">
-          {trend.length === 0 ? (
-            <p className="py-4 text-center text-sm text-muted-foreground">没有可用的趋势数据</p>
-          ) : (
-            trend.map((bucket) => (
-              <div key={bucket.bucketStart} className="flex items-center gap-2.5 py-1.5">
-                <span className="w-16 shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                  {formatClock(bucket.bucketStart)}
-                </span>
-                <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full bg-primary"
-                    style={{
-                      width: `${((bucket.firstModelEventP95 ?? 0) / trendMax) * 100}%`,
-                      minWidth: bucket.firstModelEventP95 ? 3 : 0,
-                    }}
-                  />
-                </div>
-                <span className="w-14 shrink-0 text-right text-[12px] font-semibold tabular-nums text-foreground">
-                  {formatMs(bucket.firstModelEventP95)}
-                </span>
-              </div>
-            ))
-          )}
-        </div>
-      </section>
-
-      <section>
-        <SectionLabel title="按模型" subtitle={`${models.length} 个`} />
-        <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
-          {models.length === 0 ? (
-            <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-              没有可用的模型数据
-            </p>
-          ) : (
-            models.map((model) => (
+      ) : (
+        <section>
+          <SectionLabel
+            title="概览"
+            subtitle={`按请求数排序 · 前 ${Math.min(DEFAULT_VISIBLE, models.length)}（共 ${models.length}）`}
+          />
+          <div className="space-y-3">
+            {visible.map((group) => (
+              <ModelCard
+                key={group.key}
+                group={group}
+                providerName={providerName(group.providerId)}
+                onOpen={() => navigate(`/performance/models/${encodeURIComponent(group.key)}`)}
+              />
+            ))}
+            {!expanded && models.length > DEFAULT_VISIBLE && (
               <button
-                key={model.key}
                 type="button"
-                onClick={() => navigate(`/performance/models/${encodeURIComponent(model.key)}`)}
-                className="flex w-full items-center justify-between border-b border-border px-4 py-3 text-left last:border-b-0 active:bg-muted"
+                onClick={() => setExpanded(true)}
+                className="w-full rounded-2xl bg-background py-3 text-center text-sm font-medium text-primary shadow-sm active:bg-muted"
               >
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-foreground">
-                    {model.requestedModel ?? '未知模型'}
-                  </p>
-                  <p className="mt-0.5 flex items-center text-[11px] text-muted-foreground">
-                    <span className="min-w-0 truncate">{providerName(model.providerId)}</span>
-                    <span className="ml-1 shrink-0">
-                      · {model.requests} 次 · 成功 {formatPercent(model.successRate)}
-                    </span>
-                  </p>
-                </div>
-                <div className="ml-3 shrink-0 text-right">
-                  <p className="text-sm font-semibold tabular-nums text-foreground">
-                    {formatMs(model.firstModelEvent.p95)}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">P95 首字</p>
-                </div>
+                查看全部 {models.length} 个模型
               </button>
-            ))
-          )}
-        </div>
-      </section>
+            )}
+          </div>
+        </section>
+      )}
+      <DataCompletenessNotice totals={summary.totals} />
     </div>
   )
 }

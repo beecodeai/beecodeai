@@ -2,78 +2,41 @@ import { type FC, useEffect, useState } from 'react'
 import { useParams } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
+import { getRuntimeLabel } from '@/lib/runtime-labels'
 import { errorText } from '@/lib/sdk'
 import type { PerformanceRecord, PerformanceSummary } from '@/lib/sdk/modules/model-performance'
 import { SectionLabel } from '@/pages/usage/components/SectionLabel'
 import { getClient } from '@/services/agent-client'
 import { useModelPerformanceStore } from '@/services/model-performance-store'
 import { useProviderStore } from '@/services/provider-store'
+import { DataCompletenessNotice } from './data-completeness'
 import {
+  cacheHitRate,
   errorClassLabel,
+  formatBytes,
+  formatClock,
   formatMs,
   formatPercent,
   formatSpeed,
   formatTokens,
   OUTCOME_LABELS,
-  PROXY_LABELS,
 } from './format'
+import { RequestDetailDrawer } from './request-detail'
 
-function StageBreakdown({ record }: { record: PerformanceRecord }) {
-  const stages: Array<{ label: string; value: number | null; from: number }> = [
-    { label: '响应头', value: record.upstreamHeadersMs, from: 0 },
-    {
-      label: '首字节',
-      value:
-        record.firstBodyByteMs !== null && record.upstreamHeadersMs !== null
-          ? record.firstBodyByteMs - record.upstreamHeadersMs
-          : null,
-      from: record.upstreamHeadersMs ?? 0,
-    },
-    {
-      label: '首字',
-      value:
-        record.firstModelEventMs !== null && record.firstBodyByteMs !== null
-          ? record.firstModelEventMs - record.firstBodyByteMs
-          : null,
-      from: record.firstBodyByteMs ?? 0,
-    },
-    {
-      label: '生成',
-      value:
-        record.totalMs !== null && record.firstModelEventMs !== null
-          ? record.totalMs - record.firstModelEventMs
-          : null,
-      from: record.firstModelEventMs ?? 0,
-    },
-  ]
-  const total = record.totalMs ?? 0
-  return (
-    <div className="rounded-2xl bg-background p-4 shadow-sm">
-      <div className="flex h-3 overflow-hidden rounded-full bg-muted">
-        {stages.map((stage) => (
-          <div
-            key={stage.label}
-            className="h-full bg-primary/70"
-            style={{ width: total > 0 && stage.value ? `${(stage.value / total) * 100}%` : 0 }}
-          />
-        ))}
-      </div>
-      <div className="mt-2 grid grid-cols-4 gap-1">
-        {stages.map((stage) => (
-          <div key={stage.label}>
-            <p className="text-[10.5px] text-muted-foreground">{stage.label}</p>
-            <p className="text-[11.5px] font-medium tabular-nums text-foreground">
-              {formatMs(stage.value)}
-            </p>
-          </div>
-        ))}
-      </div>
-      <p className="mt-2 text-[10.5px] leading-4 text-muted-foreground">
-        首字延迟 = 首个有效模型输出（含思考/工具调用）；非流式以首字节近似。
-      </p>
-    </div>
-  )
-}
+const Stat: FC<{ label: string; value: string; sub: string }> = ({ label, value, sub }) => (
+  <div className="rounded-2xl bg-background p-4 shadow-sm">
+    <p className="text-xs text-muted-foreground">{label}</p>
+    <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">{value}</p>
+    <p className="mt-1 text-[11px] text-muted-foreground">{sub}</p>
+  </div>
+)
+
+const BreakdownRow: FC<{ label: string; value: string }> = ({ label, value }) => (
+  <div className="flex items-center justify-between border-b border-border px-4 py-2.5 last:border-b-0">
+    <span className="text-sm text-foreground">{label}</span>
+    <span className="text-sm tabular-nums text-muted-foreground">{value}</span>
+  </div>
+)
 
 export const PerformanceModelDetail: FC = () => {
   const params = useParams()
@@ -83,6 +46,7 @@ export const PerformanceModelDetail: FC = () => {
   const providers = useProviderStore((state) => state.providers)
   const [summary, setSummary] = useState<PerformanceSummary | null>(null)
   const [problems, setProblems] = useState<PerformanceRecord[]>([])
+  const [selected, setSelected] = useState<PerformanceRecord | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -102,7 +66,7 @@ export const PerformanceModelDetail: FC = () => {
         if (!client) throw new Error('未连接 Server')
         const until = Date.now()
         const since = until - days * 24 * 60 * 60 * 1000
-        const [nextSummary, nextList] = await Promise.all([
+        const [nextSummary, nextProblems] = await Promise.all([
           client.modelPerformance.summary({
             computerId,
             since,
@@ -117,11 +81,12 @@ export const PerformanceModelDetail: FC = () => {
             modelKey: decoded,
             order: 'impact',
             limit: 5,
+            modelOnly: true,
           }),
         ])
         if (cancelled) return
         setSummary(nextSummary)
-        setProblems(nextList.items)
+        setProblems(nextProblems.items)
       } catch (caught) {
         if (!cancelled) setError(errorText(caught))
       } finally {
@@ -134,7 +99,13 @@ export const PerformanceModelDetail: FC = () => {
     }
   }, [computerId, days, decoded])
 
-  const sample = problems.find((record) => record.outcome === 'completed') ?? problems[0]
+  const inputTokens = summary?.byModel.reduce((sum, model) => sum + model.inputTokens, 0) ?? 0
+  const outputTokens = summary?.byModel.reduce((sum, model) => sum + model.outputTokens, 0) ?? 0
+  const cacheReadTokens =
+    summary?.byModel.reduce((sum, model) => sum + model.cacheReadTokens, 0) ?? 0
+  const hitRate = cacheHitRate(cacheReadTokens, inputTokens)
+  const trend = summary?.trend ?? []
+  const trendMax = Math.max(1, ...trend.map((bucket) => bucket.firstModelEventP95 ?? 0))
 
   return (
     <PageLayout className="bg-muted/30">
@@ -163,60 +134,63 @@ export const PerformanceModelDetail: FC = () => {
           {summary && (
             <>
               <div className="grid grid-cols-2 gap-3">
-                <div className="rounded-2xl bg-background p-4 shadow-sm">
-                  <p className="text-xs text-muted-foreground">成功率</p>
-                  <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-                    {formatPercent(summary.totals.successRate)}
-                  </p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    {summary.totals.completed}/{summary.totals.requests} · 中断{' '}
-                    {summary.totals.cancelled}
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-background p-4 shadow-sm">
-                  <p className="text-xs text-muted-foreground">首字延迟 P95</p>
-                  <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-                    {formatMs(summary.firstModelEvent.p95)}
-                  </p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    P50 {formatMs(summary.firstModelEvent.p50)} · 样本{' '}
-                    {summary.firstModelEvent.sampleCount}
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-background p-4 shadow-sm">
-                  <p className="text-xs text-muted-foreground">输出速度</p>
-                  <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-                    {formatSpeed(summary.outputSpeed.tokensPerSecond)}
-                  </p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    样本 {summary.outputSpeed.sampleCount}
-                  </p>
-                </div>
-                <div className="rounded-2xl bg-background p-4 shadow-sm">
-                  <p className="text-xs text-muted-foreground">输出 tokens</p>
-                  <p className="mt-1 text-xl font-semibold tabular-nums text-foreground">
-                    {formatTokens(
-                      summary.byModel.reduce((sum, model) => sum + model.outputTokens, 0),
-                    )}
-                  </p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">
-                    缓存读{' '}
-                    {formatTokens(
-                      summary.byModel.reduce((sum, model) => sum + model.cacheReadTokens, 0),
-                    )}
-                  </p>
-                </div>
+                <Stat
+                  label="首字延迟 P95"
+                  value={formatMs(summary.firstModelEvent.p95)}
+                  sub={`P50 ${formatMs(summary.firstModelEvent.p50)} · P99 ${formatMs(summary.firstModelEvent.p99)} · 样本 ${summary.firstModelEvent.sampleCount}`}
+                />
+                <Stat
+                  label="输出速度"
+                  value={formatSpeed(summary.outputSpeed.tokensPerSecond)}
+                  sub={`样本 ${summary.outputSpeed.sampleCount}`}
+                />
+                <Stat
+                  label="成功率"
+                  value={formatPercent(summary.totals.successRate)}
+                  sub={
+                    summary.totals.cancelled > 0
+                      ? `完成 ${summary.totals.completed} · 客户端中断 ${summary.totals.cancelled}（不计入成功率）`
+                      : `完成 ${summary.totals.completed} / ${summary.totals.requests}`
+                  }
+                />
+                <Stat
+                  label="请求数"
+                  value={String(summary.totals.requests)}
+                  sub={`未完成 ${Math.max(0, summary.totals.requests - summary.totals.completed)}`}
+                />
               </div>
 
               <section>
-                <SectionLabel title="阶段拆分" subtitle={sample ? '一条真实请求样本' : undefined} />
-                {sample ? (
-                  <StageBreakdown record={sample} />
-                ) : (
-                  <p className="rounded-2xl bg-background px-4 py-8 text-center text-sm text-muted-foreground shadow-sm">
-                    没有可用的请求样本
-                  </p>
-                )}
+                <SectionLabel
+                  title="首字延迟趋势"
+                  subtitle={days === 1 ? 'P95 · 按小时' : 'P95 · 按天'}
+                />
+                <div className="rounded-2xl bg-background px-4 py-4 shadow-sm">
+                  {trend.length === 0 ? (
+                    <p className="py-6 text-center text-sm text-muted-foreground">
+                      没有可用的趋势数据
+                    </p>
+                  ) : (
+                    <>
+                      <div className="flex h-24 items-end gap-[3px]">
+                        {trend.map((bucket) => (
+                          <div
+                            key={bucket.bucketStart}
+                            className="min-w-0 flex-1 rounded-t bg-primary"
+                            style={{
+                              height: `${((bucket.firstModelEventP95 ?? 0) / trendMax) * 100}%`,
+                              minHeight: bucket.firstModelEventP95 ? 2 : 0,
+                            }}
+                          />
+                        ))}
+                      </div>
+                      <div className="mt-2 flex justify-between text-[10.5px] text-muted-foreground">
+                        <span>{formatClock(trend[0].bucketStart)}</span>
+                        <span>{formatClock(trend[trend.length - 1].bucketStart)}</span>
+                      </div>
+                    </>
+                  )}
+                </div>
               </section>
 
               <section>
@@ -226,79 +200,95 @@ export const PerformanceModelDetail: FC = () => {
                     <p className="px-4 py-6 text-center text-sm text-muted-foreground">没有数据</p>
                   ) : (
                     summary.byRuntime.map((group) => (
-                      <div
+                      <BreakdownRow
                         key={group.key}
-                        className="flex items-center justify-between border-b border-border px-4 py-2.5 last:border-b-0"
-                      >
-                        <span className="text-sm text-foreground">
-                          {group.runtimeType ?? group.key}
-                        </span>
-                        <span className="text-sm tabular-nums text-muted-foreground">
-                          {formatMs(group.firstModelEvent.p95)} · {group.requests} 次
-                        </span>
-                      </div>
+                        label={getRuntimeLabel(group.runtimeType ?? group.key)}
+                        value={`${formatMs(group.firstModelEvent.p95)} · ${group.requests} 次`}
+                      />
                     ))
                   )}
                 </div>
               </section>
 
               <section>
-                <SectionLabel title="按代理" subtitle="按系统 HTTP 代理设置" />
+                <SectionLabel
+                  title="非完成结果分布"
+                  subtitle={`共 ${summary.problemBreakdown.reduce((sum, item) => sum + item.count, 0)} 次`}
+                />
                 <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
-                  {summary.byProxy.length === 0 ? (
-                    <p className="px-4 py-6 text-center text-sm text-muted-foreground">没有数据</p>
+                  {summary.problemBreakdown.length === 0 ? (
+                    <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                      没有非完成请求
+                    </p>
                   ) : (
-                    summary.byProxy.map((group) => (
-                      <div
-                        key={group.key}
-                        className="flex items-center justify-between border-b border-border px-4 py-2.5 last:border-b-0"
-                      >
-                        <span className="text-sm text-foreground">
-                          {group.proxyMode ? PROXY_LABELS[group.proxyMode] : '—'}
-                        </span>
-                        <span className="text-sm tabular-nums text-muted-foreground">
-                          {formatMs(group.firstModelEvent.p95)} · {group.requests} 次
-                        </span>
-                      </div>
+                    summary.problemBreakdown.map((item) => (
+                      <BreakdownRow
+                        key={`${item.outcome}|${item.errorClass ?? ''}`}
+                        label={`${OUTCOME_LABELS[item.outcome]}${errorClassLabel(item.errorClass) ? ` · ${errorClassLabel(item.errorClass)}` : ''}`}
+                        value={String(item.count)}
+                      />
                     ))
                   )}
                 </div>
               </section>
 
               <section>
-                <SectionLabel title="问题请求" subtitle="按影响排序" />
+                <SectionLabel title="Token 与流量" />
+                <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
+                  <BreakdownRow label="输入 tokens" value={formatTokens(inputTokens)} />
+                  <BreakdownRow label="输出 tokens" value={formatTokens(outputTokens)} />
+                  <BreakdownRow
+                    label="缓存读 tokens"
+                    value={`${formatTokens(cacheReadTokens)}${hitRate !== null ? ` · 命中 ${formatPercent(hitRate)}` : ''}`}
+                  />
+                  <BreakdownRow
+                    label="上行 / 下行"
+                    value={`${formatBytes(summary.traffic.requestBytes + summary.traffic.requestHeaderBytes)} / ${formatBytes(summary.traffic.responseBytes + summary.traffic.responseHeaderBytes)}`}
+                  />
+                </div>
+              </section>
+
+              <section>
+                <SectionLabel
+                  title="异常样本"
+                  subtitle={problems.length > 0 ? '按影响排序 · 最多 5 条' : undefined}
+                />
                 <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
                   {problems.length === 0 ? (
                     <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-                      没有失败请求
+                      没有异常请求
                     </p>
                   ) : (
                     problems.map((record) => (
-                      <div
+                      <button
                         key={record.id}
-                        className="border-b border-border px-4 py-2.5 last:border-b-0"
+                        type="button"
+                        onClick={() => setSelected(record)}
+                        className="flex w-full items-center justify-between border-b border-border px-4 py-2.5 text-left last:border-b-0 active:bg-muted"
                       >
-                        <div className="flex items-center justify-between">
-                          <span className="text-sm text-foreground">
-                            {OUTCOME_LABELS[record.outcome]}
-                            {errorClassLabel(record.errorClass)
-                              ? ` · ${errorClassLabel(record.errorClass)}`
-                              : ''}
-                            {record.httpStatus ? ` · HTTP ${record.httpStatus}` : ''}
-                          </span>
-                          <span className="text-sm tabular-nums text-muted-foreground">
-                            {formatMs(record.totalMs)}
-                          </span>
-                        </div>
-                      </div>
+                        <span className="min-w-0 truncate text-sm text-foreground">
+                          {formatClock(record.startedAt)} · {OUTCOME_LABELS[record.outcome]}
+                          {errorClassLabel(record.errorClass)
+                            ? ` · ${errorClassLabel(record.errorClass)}`
+                            : ''}
+                          {record.httpStatus ? ` · HTTP ${record.httpStatus}` : ''}
+                        </span>
+                        <span className="ml-3 shrink-0 text-sm tabular-nums text-muted-foreground">
+                          {formatMs(record.totalMs)}
+                        </span>
+                      </button>
                     ))
                   )}
                 </div>
               </section>
+
+              <DataCompletenessNotice totals={summary.totals} />
             </>
           )}
         </div>
       </div>
+
+      <RequestDetailDrawer record={selected} onClose={() => setSelected(null)} />
     </PageLayout>
   )
 }

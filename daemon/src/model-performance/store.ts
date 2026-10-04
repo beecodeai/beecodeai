@@ -10,7 +10,13 @@ import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { getBeecodeaiDir, getEnvSuffix } from '../env-config'
 import { PERFORMANCE_INDEXES_DDL, PERFORMANCE_TABLE_DDL, PERFORMANCE_WAL_PRAGMAS } from './schema'
-import type { PerformanceListQuery, PerformanceQuery, PerformanceRecord, ProxyMode } from './types'
+import type {
+  PerformanceListQuery,
+  PerformanceOutcome,
+  PerformanceQuery,
+  PerformanceRecord,
+  ProxyMode,
+} from './types'
 
 export function resolvePerformanceDbPath(): string {
   return join(getBeecodeaiDir(), `model-performance${getEnvSuffix()}.db`)
@@ -52,6 +58,7 @@ export interface PerformanceGroup {
   tokensPerSecond: number | null
   requestBytes: number
   responseBytes: number
+  inputTokens: number
   cacheReadTokens: number
   outputTokens: number
 }
@@ -93,6 +100,12 @@ export interface PerformanceSummary {
   byModel: PerformanceGroup[]
   byRuntime: PerformanceGroup[]
   byProxy: PerformanceGroup[]
+  /** 窗口内非完成结果分布（outcome + errorClass），按次数降序；含 cancelled（客户端中断）。 */
+  problemBreakdown: Array<{
+    outcome: PerformanceOutcome
+    errorClass: string | null
+    count: number
+  }>
   trend: PerformanceTrendBucket[]
 }
 
@@ -183,7 +196,9 @@ function tzOffsetMs(timeZone: string, epochMs: number): number {
     get('minute'),
     get('second'),
   )
-  return asUtc - epochMs
+  // asUtc 是「当地墙上时间当作 UTC」，与真实时刻（截到秒）之差即东区偏移。
+  // 必须截到秒再相减，否则偏移会带上这一行的毫秒，导致同一时刻的每条记录都落进不同桶。
+  return asUtc - Math.floor(epochMs / 1000) * 1000
 }
 
 /** 观测库完整性检查失败；归入 SQLITE_CORRUPT 分类，便于统一隔离重建。 */
@@ -419,6 +434,7 @@ export class PerformanceStore {
           tokensPerSecond: null,
           requestBytes: 0,
           responseBytes: 0,
+          inputTokens: 0,
           cacheReadTokens: 0,
           outputTokens: 0,
           _firstEventValues: [],
@@ -434,6 +450,7 @@ export class PerformanceStore {
       if (row.outcome === 'cancelled') group._cancelled += 1
       group.requestBytes += row.requestBytes + row.requestHeaderBytes
       group.responseBytes += row.responseBytes + row.responseHeaderBytes
+      group.inputTokens += row.inputTokens ?? 0
       group.cacheReadTokens += row.cacheReadTokens ?? 0
       group.outputTokens += row.outputTokens ?? 0
       if (row.outcome === 'completed' && row.firstModelEventMs !== null)
@@ -490,12 +507,31 @@ export class PerformanceStore {
       responseHeaderBytes += row.responseHeaderBytes
     }
 
+    const problemMap = new Map<
+      string,
+      { outcome: PerformanceOutcome; errorClass: string | null; count: number }
+    >()
+    for (const row of rows) {
+      if (row.outcome === 'completed') continue
+      const key = `${row.outcome}|${row.errorClass ?? ''}`
+      const existing = problemMap.get(key)
+      if (existing) existing.count += 1
+      else
+        problemMap.set(key, {
+          outcome: row.outcome as PerformanceOutcome,
+          errorClass: row.errorClass,
+          count: 1,
+        })
+    }
+    const problemBreakdown = [...problemMap.values()].sort((a, b) => b.count - a.count)
+
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
     const bucketMs = query.bucket === 'day' ? 86_400_000 : 3_600_000
     const trendMap = new Map<number, { requests: number; failures: number; values: number[] }>()
     for (const row of rows) {
       const offset = tzOffsetMs(tz, row.startedAt)
-      const bucketStart = Math.floor((row.startedAt - offset) / bucketMs) * bucketMs + offset
+      // 先换算到当地时刻取整，再换回 UTC：边界落在当地 00:00。
+      const bucketStart = Math.floor((row.startedAt + offset) / bucketMs) * bucketMs - offset
       let bucket = trendMap.get(bucketStart)
       if (!bucket) {
         bucket = { requests: 0, failures: 0, values: [] }
@@ -555,6 +591,7 @@ export class PerformanceStore {
         (row) => row.proxyMode,
         (row) => ({ proxyMode: row.proxyMode as ProxyMode }),
       ),
+      problemBreakdown,
       trend: [...trendMap.entries()]
         .sort((a, b) => a[0] - b[0])
         .map(([bucketStart, bucket]) => ({
@@ -716,6 +753,7 @@ export function emptyPerformanceSummary(
     byModel: [],
     byRuntime: [],
     byProxy: [],
+    problemBreakdown: [],
     trend: [],
   }
 }

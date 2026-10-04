@@ -20,7 +20,8 @@ const KB = 1024
 export function formatBytes(bytes: number): string {
   if (bytes >= GB) return `${(bytes / GB).toFixed(1)} GB`
   if (bytes >= MB) return `${Math.round(bytes / MB)} MB`
-  return `${Math.round(bytes / KB)} KB`
+  if (bytes >= KB) return `${Math.round(bytes / KB)} KB`
+  return `${Math.round(bytes)} B`
 }
 
 /** 字节/秒 → 人类可读速率 */
