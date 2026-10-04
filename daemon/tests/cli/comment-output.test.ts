@@ -73,6 +73,40 @@ describe('comment create CLI output', () => {
     expect(requests[0]?.body).toMatchObject({ reactionToEventId: 203580, content: '👍' })
   })
 
+  it('省略 --task-id 时 reaction 默认当前任务', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['comment', 'create', '--reaction-to', '203580', '--content', '👍'],
+      { id: 14, taskId: 1019, authorType: 'agent', reactionToEventId: 203580 },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.body).toMatchObject({ taskId: 1019, reactionToEventId: 203580 })
+  })
+
+  it('省略 --task-id 的普通回复仍进回复屏障', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'comment-barrier-'))
+    try {
+      const text = '<agent-comment id="12" author="75">peer</agent-comment>'
+      const { result, requests } = await runWithRoutedResponses(
+        ['comment', 'create', '--content', '我的回复'],
+        (request) => {
+          if (request.url.includes('/api/daemon/session/readUnread'))
+            return { text, count: 1, injectedCount: 0, throughEventId: 12 }
+          return { id: 99 }
+        },
+        { cwd },
+      )
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toContain('你的评论未发布')
+      expect(readFileSync(join(cwd, 'tmp', 'held-reply-1019.md'), 'utf8')).toBe('我的回复')
+      expect(requests.some((item) => item.request.url.includes('/api/comment/create'))).toBe(false)
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
   it('--reaction-to 与流程动作或成员指令互斥', async () => {
     const { result } = await runWithJsonResponse(
       [
