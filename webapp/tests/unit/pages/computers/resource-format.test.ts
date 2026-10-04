@@ -103,10 +103,42 @@ function makeResource(over: Partial<DaemonResource> = {}): DaemonResource {
 }
 
 describe('deriveHealth', () => {
-  it('全局 noop 且磁盘正常 → ok，不视为系统异常', () => {
+  it('全局 noop 且磁盘/内存正常 → unmonitored，不视为系统异常', () => {
     const h = deriveHealth(makeResource({ isolation: 'noop', fallbackReason: 'not-delegated' }))
-    expect(h.level).toBe('ok')
-    expect(h.text).toContain('未启用 cgroup')
+    expect(h.level).toBe('unmonitored')
+    expect(h.text).toContain('未启用资源隔离')
+  })
+
+  it('整机内存 ≥90% → critical + host-memory-high', () => {
+    const h = deriveHealth(
+      makeResource({
+        systemMemory: { totalBytes: 100, availableBytes: 5, usedPercent: 95 },
+      }),
+    )
+    expect(h.level).toBe('critical')
+    expect(h.issueKeys).toContain('host-memory-high')
+  })
+
+  it('整机内存 80–90% → busy + host-memory-tight', () => {
+    const h = deriveHealth(
+      makeResource({
+        systemMemory: { totalBytes: 100, availableBytes: 15, usedPercent: 85 },
+      }),
+    )
+    expect(h.level).toBe('busy')
+    expect(h.issueKeys).toContain('host-memory-tight')
+  })
+
+  it('noop 平台但整机内存过高 → 仍报 critical，不是 unmonitored', () => {
+    const h = deriveHealth(
+      makeResource({
+        isolation: 'noop',
+        fallbackReason: 'non-linux',
+        systemMemory: { totalBytes: 100, availableBytes: 2, usedPercent: 98 },
+      }),
+    )
+    expect(h.level).toBe('critical')
+    expect(h.issueKeys).toContain('host-memory-high')
   })
 
   it('有会话被压制 → critical', () => {
@@ -237,8 +269,8 @@ describe('deriveHealth', () => {
     expect(h.issueKeys).toEqual([])
   })
 
-  it('PSI label：unavailable 显示灰态“—”，不伪造成正常或故障', () => {
-    expect(psiLabel('unavailable')).toBe('—')
+  it('PSI label：unavailable 显示「暂不可获取」，不伪造成正常或故障', () => {
+    expect(psiLabel('unavailable')).toBe('暂不可获取')
     expect(psiLabel('ok')).toBe('正常')
     expect(psiLabel('warning')).toBe('紧张')
     expect(psiLabel('critical')).toBe('高压')

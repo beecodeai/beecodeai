@@ -52,7 +52,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   const card = page.getByRole('button', { name: '查看详情 Renamed' }).locator('..').locator('..')
   await expect(card.getByText('20260816051456-6a335a4155d9')).toBeVisible()
   await expect(card.getByText('40% 已用')).toBeVisible()
-  await expect(card.getByText('内存正常 · IO正常')).toBeVisible()
+  await expect(card.getByText('62% 已用')).toBeVisible()
   await page.getByRole('button', { name: '资源监控 Renamed' }).click()
   // 监控页：刷新按钮在标题栏右上角，关键指标与结论横幅齐备
   await expect(page.getByRole('button', { name: '刷新实时资源' })).toBeVisible()

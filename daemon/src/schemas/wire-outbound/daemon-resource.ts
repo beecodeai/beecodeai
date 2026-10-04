@@ -134,9 +134,17 @@ const ThermalSensorSchema = z.object({
   error: z.string().nullable(),
 })
 
+const SystemMemorySchema = z.object({
+  totalBytes: z.number().int().nonnegative(),
+  availableBytes: z.number().int().nonnegative(),
+  usedPercent: z.number().min(0).max(100),
+})
+
 export const DaemonResourceSchema = z.object({
   isolation: z.enum(['cgroup', 'noop']),
   fallbackReason: z.string().nullable(),
+  /** 整机内存；读不到时缺省该字段（不产出 0/0 或 NaN，也不整体报错） */
+  systemMemory: SystemMemorySchema.optional(),
   guard: z.object({
     psi: z.object({
       memory: z.enum(['ok', 'warning', 'critical', 'unavailable']),

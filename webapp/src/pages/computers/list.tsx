@@ -4,13 +4,17 @@ import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Badge, Button } from '@/components/ui'
-import type { PsiLevel } from '@/lib/schemas/computer-capabilities'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
 import { onStatus } from '@/services/agent-client'
 import { type ComputerStatusEntry, useComputerStore } from '@/services/computer-store'
 import { canUpgrade } from './daemon-version'
-import { barColor, formatAgo } from './resource-format'
+import {
+  formatAgo,
+  MEMORY_USED_CRITICAL_PERCENT,
+  MEMORY_USED_WARNING_PERCENT,
+  statusBarColor,
+} from './resource-format'
 import {
   listHealthPillText,
   listOnlineState,
@@ -23,13 +27,6 @@ const STATUS_PILL_CLASS: Record<StatusTone, string> = {
   attention: 'bg-yellow-500/15 text-yellow-700',
   danger: 'bg-destructive/10 text-destructive',
   muted: 'bg-muted text-muted-foreground',
-}
-
-function pressureText(level: PsiLevel): string {
-  if (level === 'critical') return '高压'
-  if (level === 'warning') return '紧张'
-  if (level === 'unavailable') return '—'
-  return '正常'
 }
 
 function buildText(entry: ComputerStatusEntry | undefined, connected: boolean): string {
@@ -207,7 +204,11 @@ export function ComputersList() {
                             <div
                               className={cn(
                                 'h-full rounded-full',
-                                barColor(resource.disk.usedPercent / 100),
+                                statusBarColor(
+                                  resource.disk.usedPercent,
+                                  resource.disk.warningPercent,
+                                  resource.disk.blockPercent,
+                                ),
                               )}
                               style={{
                                 width: `${Math.min(100, Math.max(0, resource.disk.usedPercent))}%`,
@@ -217,11 +218,35 @@ export function ComputersList() {
                         )}
                       </div>
                       <div className="min-w-0 px-3">
-                        <p className="text-xs text-muted-foreground">系统压力</p>
-                        <p className="mt-1 text-sm font-semibold leading-5">
-                          内存{pressureText(resource.guard.psi.memory)} · IO
-                          {pressureText(resource.guard.psi.io)}
-                        </p>
+                        <p className="text-xs text-muted-foreground">内存</p>
+                        {resource.systemMemory ? (
+                          <>
+                            <p className="mt-1 truncate text-sm font-semibold">
+                              {Math.round(resource.systemMemory.usedPercent)}% 已用
+                            </p>
+                            <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
+                              <div
+                                className={cn(
+                                  'h-full rounded-full',
+                                  statusBarColor(
+                                    resource.systemMemory.usedPercent,
+                                    MEMORY_USED_WARNING_PERCENT,
+                                    MEMORY_USED_CRITICAL_PERCENT,
+                                  ),
+                                )}
+                                style={{
+                                  width:
+                                    Math.min(100, Math.max(0, resource.systemMemory.usedPercent)) +
+                                    '%',
+                                }}
+                              />
+                            </div>
+                          </>
+                        ) : (
+                          <p className="mt-1 truncate text-sm font-semibold text-muted-foreground">
+                            暂不可获取
+                          </p>
+                        )}
                       </div>
                       <div className="min-w-0 pl-3">
                         <p className="text-xs text-muted-foreground">进行中对话</p>

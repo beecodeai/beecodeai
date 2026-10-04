@@ -46,4 +46,14 @@ describe('daemon/runtime/resource inbound contract', () => {
     const result = await handleDaemonResource(ctx, {})
     expect(result.guard.psi).toEqual({ memory: 'unavailable', io: 'unavailable' })
   })
+
+  it('includes systemMemory with valid ranges on linux', async () => {
+    const result = await handleDaemonResource(ctx, {})
+    if (process.platform === 'linux') {
+      expect(result.systemMemory).toBeDefined()
+      expect(result.systemMemory?.totalBytes).toBeGreaterThan(0)
+      expect(result.systemMemory?.usedPercent).toBeGreaterThanOrEqual(0)
+      expect(result.systemMemory?.usedPercent).toBeLessThanOrEqual(100)
+    }
+  })
 })

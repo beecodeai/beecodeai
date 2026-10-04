@@ -68,6 +68,7 @@ const session = {
 const resource = {
   isolation: 'cgroup' as const,
   fallbackReason: null,
+  systemMemory: { totalBytes: 1000, availableBytes: 380, usedPercent: 62 },
   guard: {
     psi: { memory: 'ok' as const, io: 'ok' as const },
     limits: { cpuCores: 4, memoryHighBytes: 1024, memoryMaxBytes: 2048 },
@@ -238,7 +239,7 @@ describe('Computer health pages', () => {
     expect(card).toHaveTextContent('运行正常')
     expect(card).toHaveTextContent('版本 20260816051456-6a335a4155d9')
     expect(card).toHaveTextContent('40% 已用')
-    expect(card).toHaveTextContent('内存正常 · IO正常')
+    expect(card).toHaveTextContent('62% 已用')
     expect(card).toHaveTextContent('1 个')
     expect(screen.getByRole('button', { name: '资源监控 Workstation' })).toBeInTheDocument()
     expect(api.resource).toHaveBeenCalledWith({ id: 1 })
