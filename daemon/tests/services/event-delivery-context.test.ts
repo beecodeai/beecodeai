@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  formatCredentialAvailableContext,
   formatCredentialContext,
   formatReferencedRepoContext,
 } from '../../src/services/event-delivery-context'
@@ -199,5 +200,26 @@ describe('event delivery context', () => {
 
     expect(prompt).toContain(`<credentials>\n${taskCredential}\n${repoCredential}\n</credentials>`)
     expect(prompt).not.toContain('TOKEN=')
+  })
+
+  it('renders available catalog credentials with escaped metadata and no secrets or paths', () => {
+    const node = formatCredentialAvailableContext({
+      credentialId: 14,
+      scope: 'repo',
+      source: 'declared',
+      name: 'a&"b<demo>',
+      description: '预发库',
+      instructions: '连接串在 env',
+      envKeys: ['DATABASE_URL', 'PGUSER'],
+      files: ['ca.pem'],
+    })
+    expect(node).toContain('id="14"')
+    expect(node).toContain('name="a&amp;&quot;b&lt;demo&gt;"')
+    expect(node).toContain('<description><![CDATA[预发库]]></description>')
+    expect(node).toContain('<env-vars>DATABASE_URL, PGUSER</env-vars>')
+    expect(node).toContain('<file name="ca.pem"/>')
+    expect(node).toContain('credential use --id 14')
+    expect(node).not.toContain('<env-file>')
+    expect(node).not.toContain('credential.env')
   })
 })
