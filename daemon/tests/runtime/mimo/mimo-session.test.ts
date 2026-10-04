@@ -1,0 +1,500 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { RuntimeOutput } from '../../../src/runtime/interface'
+import { MimoRuntimeSession } from '../../../src/runtime/mimo/MimoRuntimeSession'
+import { WorkerSession } from '../../../src/runtime/worker/worker-session'
+import type { AgentContext } from '../../../src/services/system-prompt'
+import { buildSystemPrompt } from '../../../src/services/system-prompt'
+import {
+  SessionMessageReader,
+  SessionMessageWriter,
+} from '../../../src/session/message-store/sqlite-store'
+import { nextBusinessOutput } from '../../helpers/runtime-signals'
+
+/** 可控 V1 事件流：支持 push/next 阻塞，return 能唤醒挂起的 next。 */
+class MockEventStream implements AsyncGenerator<unknown> {
+  private readonly queued: unknown[] = []
+  private waiter: ((value: IteratorResult<unknown>) => void) | null = null
+  private closed = false
+
+  push(event: unknown): void {
+    if (this.waiter) {
+      const resolve = this.waiter
+      this.waiter = null
+      resolve({ value: event, done: false })
+      return
+    }
+    this.queued.push(event)
+  }
+
+  async next(): Promise<IteratorResult<unknown>> {
+    if (this.queued.length > 0) return { value: this.queued.shift(), done: false }
+    if (this.closed) return { value: undefined, done: true }
+    return new Promise((resolve) => {
+      this.waiter = resolve
+    })
+  }
+
+  async return(): Promise<IteratorResult<unknown>> {
+    this.closed = true
+    this.waiter?.({ value: undefined, done: true })
+    this.waiter = null
+    return { value: undefined, done: true }
+  }
+
+  async throw(error: unknown): Promise<IteratorResult<unknown>> {
+    this.closed = true
+    throw error
+  }
+
+  [Symbol.asyncIterator](): AsyncGenerator<unknown> {
+    return this
+  }
+}
+
+const dummyContext: AgentContext = {
+  agent: { id: 'test-agent', displayName: 'Test Agent', description: 'for testing' },
+  repo: {
+    id: 'test-repo',
+    repoType: 'local_path',
+    gitUrl: null,
+    branch: 'main',
+    description: null,
+    subdirectory: null,
+    localPath: '/tmp/test',
+  },
+  taskId: 1026,
+  agentMemory: '<memory_scope><memory id="7">stable</memory></memory_scope>',
+}
+
+function createFixture(options?: {
+  model?: { providerID: string; modelID: string }
+  systemPrompt?: string
+  agentContext?: AgentContext
+  server?: {
+    close: () => void
+    onExit?: (listener: (code: number | null, signal: NodeJS.Signals | null) => void) => () => void
+  }
+  stream?: MockEventStream
+}) {
+  const stream = options?.stream ?? new MockEventStream()
+  const promptAsync = vi.fn().mockResolvedValue(undefined)
+  const abort = vi.fn().mockResolvedValue(undefined)
+  const subscribe = vi.fn((subscribeOptions?: { signal?: AbortSignal }) => {
+    subscribeOptions?.signal?.addEventListener('abort', () => void stream.return(), { once: true })
+    return Promise.resolve({ stream })
+  })
+  const client = { session: { promptAsync, abort }, event: { subscribe } }
+  const session = new MimoRuntimeSession({
+    sessionId: 43792,
+    opencodeSessionId: 'ses-current',
+    client: client as never,
+    model: options?.model,
+    systemPrompt: options?.systemPrompt,
+    agentContext: options?.agentContext,
+    serverInstance: options?.server,
+  })
+  return { abort, promptAsync, session, stream, subscribe }
+}
+
+async function nextResultOutput(iterator: AsyncIterator<RuntimeOutput>): Promise<RuntimeOutput> {
+  for (;;) {
+    const result = await nextBusinessOutput(iterator)
+    if (result.done) throw new Error('message stream ended before result')
+    const hasResult = result.value.normalized.some((message) => message.type === 'result')
+    if (hasResult) return result.value
+  }
+}
+
+describe('MimoRuntimeSession - system prompt injection', () => {
+  it('首轮 promptAsync 携带 system 字段', async () => {
+    const { promptAsync, session } = createFixture({ agentContext: dummyContext })
+
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'hello' })
+
+    expect(promptAsync).toHaveBeenCalledTimes(1)
+    const body = promptAsync.mock.calls[0][0].body
+    expect(body.system).toBeDefined()
+    expect(body.system).toBe(buildSystemPrompt())
+    expect(body.system).toContain('beecodeai comment create')
+    expect(body.system).not.toContain('<memory id="7"')
+    await session.close()
+  })
+
+  it('第二轮 promptAsync 仍然携带 system 字段（不复用历史）', async () => {
+    const { promptAsync, session } = createFixture({ agentContext: dummyContext })
+
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'turn 1' })
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'turn 2' })
+
+    expect(promptAsync).toHaveBeenCalledTimes(2)
+    expect(promptAsync.mock.calls[0][0].body.system).toContain('beecodeai comment create')
+    expect(promptAsync.mock.calls[1][0].body.system).toContain('beecodeai comment create')
+    await session.close()
+  })
+
+  it('无 agentContext 时不注入 system 字段', async () => {
+    const { promptAsync, session } = createFixture()
+
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'hello' })
+
+    expect(promptAsync).toHaveBeenCalledTimes(1)
+    expect(promptAsync.mock.calls[0][0].body.system).toBeUndefined()
+    await session.close()
+  })
+})
+
+describe('MiMo V1 native event L1 fixture', () => {
+  it('maps completed text and tool parts plus idle to one canonical turn', async () => {
+    const { session, stream } = createFixture()
+    await session.ready()
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'inspect the fixture' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+
+    stream.push({
+      type: 'message.part.updated',
+      properties: {
+        sessionID: 'ses-current',
+        part: { id: 'part-text', type: 'text', text: 'fixture answer', time: { start: 1, end: 2 } },
+      },
+    })
+    stream.push({
+      type: 'message.part.updated',
+      properties: {
+        sessionID: 'ses-current',
+        part: {
+          id: 'part-tool',
+          type: 'tool',
+          callID: 'call-mimo-1',
+          tool: 'Read file',
+          state: { status: 'completed', input: { path: 'README.md' }, output: 'contents' },
+        },
+      },
+    })
+    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
+
+    const text = await nextBusinessOutput(iterator)
+    const tool = await nextBusinessOutput(iterator)
+    const terminal = await nextBusinessOutput(iterator)
+
+    expect(text.value.normalized).toEqual([
+      {
+        type: 'assistant',
+        message: { role: 'assistant', content: [{ type: 'text', text: 'fixture answer' }] },
+        parent_tool_use_id: null,
+      },
+    ])
+    expect(tool.value.normalized).toEqual([
+      {
+        type: 'assistant',
+        message: {
+          role: 'assistant',
+          content: [
+            {
+              type: 'tool_use',
+              id: 'call-mimo-1',
+              name: 'Read file',
+              input: { path: 'README.md' },
+            },
+          ],
+        },
+        parent_tool_use_id: null,
+      },
+      {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            {
+              type: 'tool_result',
+              tool_use_id: 'call-mimo-1',
+              content: 'contents',
+              is_error: undefined,
+            },
+          ],
+        },
+        parent_tool_use_id: null,
+      },
+    ])
+    expect(terminal.value.normalized).toEqual([
+      expect.objectContaining({ type: 'result', subtype: 'success', is_error: false }),
+    ])
+    await session.close()
+  })
+})
+
+describe('MimoRuntimeSession - SSE error handling', () => {
+  it('message.updated with error, no parts -> session.idle 产 error result', async () => {
+    const { session, stream } = createFixture()
+    await session.ready()
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'hi' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+
+    stream.push({
+      type: 'message.updated',
+      properties: {
+        sessionID: 'ses-current',
+        info: {
+          role: 'assistant',
+          error: {
+            name: 'APIError',
+            data: { message: 'Not Found', metadata: { url: 'https://example.com/messages' } },
+          },
+        },
+      },
+    })
+    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
+
+    const result = await nextResultOutput(iterator)
+    const normalized = result.normalized[0] as Record<string, unknown>
+    expect(normalized.subtype).toBe('error_during_execution')
+    expect(normalized.is_error).toBe(true)
+    expect(normalized.result).toContain('Not Found')
+    expect(normalized.result).toContain('https://example.com/messages')
+    await session.close()
+  })
+
+  it('session.idle without prior error -> 正常 success result', async () => {
+    const { session, stream } = createFixture()
+    await session.ready()
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'hi' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+
+    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
+
+    const result = await nextResultOutput(iterator)
+    expect((result.normalized[0] as Record<string, unknown>).subtype).toBe('success')
+    await session.close()
+  })
+
+  it('message.updated with error but parts received -> success', async () => {
+    const { session, stream } = createFixture()
+    await session.ready()
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'hi' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+
+    stream.push({
+      type: 'message.part.updated',
+      properties: {
+        sessionID: 'ses-current',
+        part: { id: 'p1', type: 'text', text: 'partial', time: { start: 1, end: 2 } },
+      },
+    })
+    stream.push({
+      type: 'message.updated',
+      properties: {
+        sessionID: 'ses-current',
+        info: { role: 'assistant', error: { name: 'WarningError', data: { message: 'warning' } } },
+      },
+    })
+    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
+
+    const result = await nextResultOutput(iterator)
+    expect((result.normalized[0] as Record<string, unknown>).subtype).toBe('success')
+    await session.close()
+  })
+})
+
+describe('MimoRuntimeSession - managed server lifecycle', () => {
+  it('turns an idle mimo server exit into a durable error output and a fatal message stream', async () => {
+    let onExit: ((code: number | null, signal: NodeJS.Signals | null) => void) | undefined
+    const server = {
+      close: vi.fn(),
+      onExit: vi.fn((listener) => {
+        onExit = listener
+        return vi.fn()
+      }),
+    }
+    const { session } = createFixture({ server })
+    await session.ready()
+
+    onExit?.(null, 'SIGKILL')
+
+    const first = await nextBusinessOutput(session.messages()[Symbol.asyncIterator]())
+    expect(first.done).toBe(false)
+    expect(first.value).toMatchObject({
+      raw: { code: null, signal: 'SIGKILL' },
+      rawContentType: 'error',
+    })
+    expect(first.value.normalized[0]).toMatchObject({ type: 'result', is_error: true })
+    await expect(nextBusinessOutput(session.messages()[Symbol.asyncIterator]())).rejects.toThrow(
+      /MiMo server exited unexpectedly.*SIGKILL/,
+    )
+    await expect(
+      session.prompt({ inputId: crypto.randomUUID(), text: 'after death' }),
+    ).resolves.toEqual({ disposition: 'dropped', reason: 'session-dead' })
+  })
+
+  it('does not wait for a hung V1 SSE next after the mimo server exits', async () => {
+    let onExit: ((code: number | null, signal: NodeJS.Signals | null) => void) | undefined
+    const server = {
+      close: vi.fn(),
+      onExit: vi.fn((listener) => {
+        onExit = listener
+        return vi.fn()
+      }),
+    }
+    const { session } = createFixture({ server })
+    await session.ready()
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+    const first = nextBusinessOutput(iterator)
+
+    onExit?.(1, null)
+
+    await expect(first).resolves.toMatchObject({
+      value: { raw: { code: 1, signal: null }, rawContentType: 'error' },
+    })
+    await expect(nextBusinessOutput(iterator)).rejects.toThrow(
+      /MiMo server exited unexpectedly.*code 1/,
+    )
+  })
+
+  it('unsubscribes the server exit listener before normal close and exposes cleanup errors', async () => {
+    const order: string[] = []
+    const closeError = new Error('server close failed')
+    const server = {
+      onExit: vi.fn(() => () => order.push('unsubscribe')),
+      close: vi.fn(() => {
+        order.push('server-close')
+        throw closeError
+      }),
+    }
+    const { session } = createFixture({ server })
+    await session.ready()
+
+    await expect(session.close()).rejects.toBe(closeError)
+    expect(order[0]).toBe('unsubscribe')
+    expect(order).toContain('server-close')
+  })
+
+  it('ends an active message stream cleanly when normal close cancels a hung SSE read', async () => {
+    const { session } = createFixture()
+    await session.ready()
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+    const next = nextBusinessOutput(iterator)
+
+    await session.close()
+
+    await expect(next).resolves.toEqual({ done: true, value: undefined })
+  })
+
+  it('makes a V1 session.error fatal after preserving its error result', async () => {
+    const { session, stream } = createFixture()
+    await session.ready()
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+
+    stream.push({
+      type: 'session.error',
+      properties: { sessionID: 'ses-current', error: { message: 'provider exploded' } },
+    })
+
+    const first = await nextBusinessOutput(iterator)
+    expect(first.value.normalized).toEqual([
+      expect.objectContaining({ type: 'result', is_error: true }),
+    ])
+    await expect(nextBusinessOutput(iterator)).rejects.toThrow('provider exploded')
+  })
+
+  it('treats the session.error emitted by abort as an interrupt and keeps the session reusable', async () => {
+    const { abort, session, stream } = createFixture()
+    await session.ready()
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+
+    await session.interrupt()
+    expect(abort).toHaveBeenCalledWith({ path: { id: 'ses-current' }, throwOnError: true })
+    stream.push({
+      type: 'session.error',
+      properties: { sessionID: 'ses-current', error: { message: 'Request aborted' } },
+    })
+
+    const first = await nextBusinessOutput(iterator)
+    expect(first.value.normalized).toEqual([
+      expect.objectContaining({ terminal_reason: 'aborted_streaming' }),
+    ])
+    await expect(
+      session.prompt({ inputId: crypto.randomUUID(), text: 'next turn' }),
+    ).resolves.toEqual({ disposition: 'accepted' })
+    await session.close()
+  })
+})
+
+describe('MimoRuntimeSession - unknown raw durability', () => {
+  const tempDirs: string[] = []
+
+  afterEach(() => {
+    for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('persists unknown typed and malformed known V1 events without extra turn terminals', async () => {
+    const unknownEvent = {
+      type: 'mimo.future.event',
+      properties: { sessionID: 'ses-current', payload: { future: true } },
+    }
+    const malformedKnownEvent = {
+      type: 'message.part.updated',
+      properties: { sessionID: 'ses-current', unexpected: { preserved: true } },
+    }
+    const { session, stream } = createFixture()
+    await session.ready()
+    const dir = mkdtempSync(join(tmpdir(), 'mimo-unknown-raw-'))
+    tempDirs.push(dir)
+    const storePath = join(dir, 'messages.sqlite')
+    const notifyCommitted = vi.fn().mockResolvedValue(undefined)
+    const worker = new WorkerSession({
+      session,
+      runtimeType: 'mimocode',
+      writer: new SessionMessageWriter('s_unknown_raw', storePath),
+      notifyCommitted,
+    })
+    worker.startOutputConsumer()
+
+    await worker.input({ inputId: 'mimo:unknown-raw', text: 'exercise unknown raw preservation' })
+    stream.push(unknownEvent)
+    stream.push(malformedKnownEvent)
+    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
+    await vi.waitFor(() => expect(notifyCommitted).toHaveBeenCalledTimes(7))
+    await worker.close()
+
+    const reader = new SessionMessageReader('s_unknown_raw', storePath)
+    const messages = reader.listAfter(0, reader.maxSeq())
+    reader.close()
+    const durableEvents = messages.filter(
+      (message) => message.kind === 'raw' && message.contentType === 'durable_event',
+    )
+    expect(durableEvents.map((message) => message.content)).toEqual([
+      unknownEvent,
+      malformedKnownEvent,
+      { type: 'session.idle', properties: { sessionID: 'ses-current' } },
+    ])
+    expect(
+      messages.filter(
+        (message) =>
+          message.kind === 'normalized' &&
+          message.contentType === 'sdk_message' &&
+          (message.content as { type?: unknown }).type === 'result',
+      ),
+    ).toHaveLength(1)
+    expect(
+      messages.filter(
+        (message) =>
+          message.kind === 'raw' &&
+          message.contentType === 'control_fact' &&
+          (message.content as { type?: unknown }).type === 'TurnEnded',
+      ),
+    ).toHaveLength(1)
+    expect(
+      messages.filter(
+        (message) =>
+          message.kind === 'raw' &&
+          message.contentType === 'control_fact' &&
+          (message.content as { type?: unknown }).type === 'TurnStarted',
+      ),
+    ).toHaveLength(1)
+  })
+})
