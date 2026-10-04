@@ -90,6 +90,7 @@ const serverConfigFields = {
   BEECODEAI_SERVER_MEILISEARCH_INDEX: 'indexName',
 }
 let sessionVisuals = false
+let messageStoreMissing = false
 let prComputerVisuals = false
 let prMergeUnknown = false
 // 43293 Skills 页面验收开关：FAKE_SKILL_VISUALS=1 提供列表/正文数据
@@ -843,6 +844,7 @@ const server = http
       searchConfig = null
       searchConfigEnv = {}
       sessionVisuals = false
+      messageStoreMissing = false
       prComputerVisuals = false
       prMergeUnknown = false
       pinnedVisualTaskIds = new Set([81, 82, 85])
@@ -1028,6 +1030,10 @@ const server = http
       // 复用 goose 事件流，只把终态替换成资源熔断 notice（Task 43445 界面验收）
       gooseMessages = true
       circuitBreakerNotice = true
+      return send(res, 200, { ok: true })
+    }
+    if (req.url === '/__test/message-store-missing') {
+      messageStoreMissing = true
       return send(res, 200, { ok: true })
     }
     if (req.url === '/__test/session-visuals') {
@@ -2431,6 +2437,20 @@ wsServer.on('connection', (socket, request) => {
       return
     }
     if (frame.type === 'subscribe') {
+      if (messageStoreMissing && (frame.sessionId === 201 || frame.sessionId === 202)) {
+        socket.send(
+          JSON.stringify({
+            type: 'subscribe-response',
+            requestId: frame.requestId,
+            ok: false,
+            error: {
+              code: 'MessageStoreNotFound',
+              message: `会话 ${frame.sessionId} 的消息记录不存在`,
+            },
+          }),
+        )
+        return
+      }
       socket.send(
         JSON.stringify({
           type: 'subscribe-response',

@@ -25,6 +25,13 @@ describe('ChatMessageList relay presentation', () => {
     expect(screen.queryByText('消息加载失败')).not.toBeInTheDocument()
   })
 
+  it('shows a new session runtime as a neutral starting state, not an error', () => {
+    renderList({ kind: 'starting' })
+    expect(screen.getByText('编程引擎启动中')).toBeInTheDocument()
+    expect(screen.getByText('启动完成后会自动显示对话')).toBeInTheDocument()
+    expect(screen.queryByText('本地消息记录已不存在')).not.toBeInTheDocument()
+  })
+
   it.each([
     ['store-not-found', '本地消息记录已不存在'],
     ['computer-offline', '电脑离线，暂时无法读取消息'],

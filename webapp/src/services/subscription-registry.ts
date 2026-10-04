@@ -9,6 +9,7 @@ export type RelayUnavailableReason =
 
 export type SessionRelayState =
   | { kind: 'subscribing' }
+  | { kind: 'starting' }
   | { kind: 'live' }
   | { kind: 'interrupted' }
   | { kind: 'unavailable'; reason: RelayUnavailableReason; diagnostic: string }
