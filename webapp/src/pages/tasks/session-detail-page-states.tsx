@@ -88,7 +88,7 @@ export function SessionActionBar({
           onClick={() => lifecycle.setShowAbandonDialog(true)}
           disabled={lifecycle.isAbandoning || !presentation.canAbandon}
         >
-          {lifecycle.isAbandoning ? '废弃中...' : '废弃对话'}
+          {lifecycle.isAbandoning ? '重置中...' : '重置对话'}
         </Button>
       </div>
     </div>

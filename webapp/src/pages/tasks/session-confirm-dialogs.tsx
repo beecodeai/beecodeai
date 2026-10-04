@@ -103,10 +103,9 @@ export function SessionConfirmDialogs({
       <Dialog open={showAbandonDialog} onOpenChange={setShowAbandonDialog}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>废弃对话</DialogTitle>
+            <DialogTitle>重置对话</DialogTitle>
             <DialogDescription>
-              确定要废弃此对话
-              吗？废弃后此对话将被永久丢弃，后续投递消息时将自动创建新对话。此操作不可撤销。
+              确定要重置此对话吗？重置将清除当前对话记录，后续投递消息时会自动创建新对话。此操作不可撤销。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="flex flex-col-reverse sm:flex-row gap-3 mt-4">
@@ -123,7 +122,7 @@ export function SessionConfirmDialogs({
               onClick={handleAbandon}
               disabled={isAbandoning}
             >
-              {isAbandoning ? '废弃中...' : '确认废弃'}
+              {isAbandoning ? '重置中...' : '确认重置'}
             </Button>
           </DialogFooter>
         </DialogContent>
