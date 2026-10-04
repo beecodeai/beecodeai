@@ -85,7 +85,7 @@ describe('session context codec', () => {
 describe('CLI session context environment', () => {
   it('rejects write commands without context even when legacy identity env is set', async () => {
     const result = await runCli({
-      argv: ['task', 'create', '--repo-id', '323794', '--title', 'title'],
+      argv: ['task', 'create', '--repo-id', '323794', '--title', 'title', '--source-event', '42'],
       env: {
         BEECODEAI_AGENT_ID: 'legacy-env-agent',
         BEECODEAI_TASK_ID: 'legacy-env-task',
@@ -119,7 +119,7 @@ describe('CLI session context environment', () => {
 
   it('rejects malformed canonical context without falling back to legacy env', async () => {
     const result = await runCli({
-      argv: ['task', 'create', '--repo-id', '323794', '--title', 'title'],
+      argv: ['task', 'create', '--repo-id', '323794', '--title', 'title', '--source-event', '42'],
       env: {
         BEECODEAI_SESSION_CONTEXT: 'invalid+context',
         BEECODEAI_AGENT_ID: 'legacy-env-agent',

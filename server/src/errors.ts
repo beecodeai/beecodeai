@@ -92,6 +92,8 @@ export const ErrorCode = {
   MemoryReinforceLimit: 'MEMORY_REINFORCE_LIMIT',
   MemoryTargetGone: 'MEMORY_TARGET_GONE',
   MemoryNotDeletable: 'MEMORY_NOT_DELETABLE',
+  TaskSourceEventInvalid: 'TASK_SOURCE_EVENT_INVALID',
+  TaskCreateNotAllowed: 'TASK_CREATE_NOT_ALLOWED',
   SecretDecryptFailed: 'SecretDecryptFailed',
 } as const
 type ServerErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
@@ -201,6 +203,8 @@ export function errorCodeToHttpStatus(code: string): number {
     MEMORY_REINFORCE_LIMIT: 409,
     MEMORY_TARGET_GONE: 409,
     MEMORY_NOT_DELETABLE: 400,
+    TASK_SOURCE_EVENT_INVALID: 400,
+    TASK_CREATE_NOT_ALLOWED: 403,
     SecretDecryptFailed: 500,
   }
   return status[code as ServerErrorCodeValue] ?? 500
