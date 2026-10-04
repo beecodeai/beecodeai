@@ -82,6 +82,7 @@ export const PerformanceModelDetail: FC = () => {
             order: 'impact',
             limit: 5,
             modelOnly: true,
+            problemOnly: true,
           }),
         ])
         if (cancelled) return
@@ -248,18 +249,11 @@ export const PerformanceModelDetail: FC = () => {
                 </div>
               </section>
 
-              <section>
-                <SectionLabel
-                  title="异常样本"
-                  subtitle={problems.length > 0 ? '按影响排序 · 最多 5 条' : undefined}
-                />
-                <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
-                  {problems.length === 0 ? (
-                    <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-                      没有异常请求
-                    </p>
-                  ) : (
-                    problems.map((record) => (
+              {problems.length > 0 && (
+                <section>
+                  <SectionLabel title="异常样本" subtitle="按影响排序 · 最多 5 条" />
+                  <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
+                    {problems.map((record) => (
                       <button
                         key={record.id}
                         type="button"
@@ -277,10 +271,10 @@ export const PerformanceModelDetail: FC = () => {
                           {formatMs(record.totalMs)}
                         </span>
                       </button>
-                    ))
-                  )}
-                </div>
-              </section>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               <DataCompletenessNotice totals={summary.totals} />
             </>

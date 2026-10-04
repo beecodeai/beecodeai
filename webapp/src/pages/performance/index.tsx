@@ -9,14 +9,22 @@ import { SelectComputerState } from '@/components/select-computer-state'
 import { Button } from '@/components/ui'
 import { useMyComputers } from '@/hooks/use-my-computers'
 import { useComputerStore } from '@/services/computer-store'
-import { useModelPerformanceStore } from '@/services/model-performance-store'
+import { type PerformanceView, useModelPerformanceStore } from '@/services/model-performance-store'
 import { useProviderStore } from '@/services/provider-store'
+import { RequestDetailDrawer } from './request-detail'
+import { RequestList } from './request-list'
 import { SpeedView } from './speed-view'
+import { TrafficView } from './traffic-view'
 
 const DAY_OPTIONS: ReadonlyArray<{ value: 1 | 7 | 30; label: string }> = [
   { value: 1, label: '近 24 小时' },
   { value: 7, label: '近 7 天' },
   { value: 30, label: '近 30 天' },
+]
+
+const VIEW_OPTIONS: ReadonlyArray<{ value: PerformanceView; label: string }> = [
+  { value: 'speed', label: '响应速度' },
+  { value: 'traffic', label: '流量' },
 ]
 
 /** 两种空态：未开启任何 Provider（引导开启）与已开启但暂无数据（引导发起对话）。 */
@@ -53,10 +61,14 @@ export const PerformancePage: FC = () => {
   const selectComputer = useModelPerformanceStore((state) => state.selectComputer)
   const days = useModelPerformanceStore((state) => state.days)
   const setDays = useModelPerformanceStore((state) => state.setDays)
+  const view = useModelPerformanceStore((state) => state.view)
+  const setView = useModelPerformanceStore((state) => state.setView)
   const summary = useModelPerformanceStore((state) => state.summary)
   const loading = useModelPerformanceStore((state) => state.loading)
   const error = useModelPerformanceStore((state) => state.error)
   const refresh = useModelPerformanceStore((state) => state.refresh)
+  const selected = useModelPerformanceStore((state) => state.selected)
+  const closeRecord = useModelPerformanceStore((state) => state.closeRecord)
   const providers = useProviderStore((state) => state.providers)
   const fetchProviders = useProviderStore((state) => state.fetchProviders)
   const hasEnabledGateway = providers.some((provider) => provider.localGatewayEnabled)
@@ -157,23 +169,41 @@ export const PerformancePage: FC = () => {
           </Button>
 
           {computerId !== 0 && (
-            <div className="grid grid-cols-3 rounded-lg bg-muted p-1">
-              {DAY_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  disabled={loading}
-                  onClick={() => handleDaySelect(option.value)}
-                  className={`rounded-md py-1.5 text-sm font-medium transition-colors ${
-                    days === option.value
-                      ? 'bg-background text-foreground shadow-sm'
-                      : 'text-muted-foreground'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
+            <>
+              <div className="grid grid-cols-3 rounded-lg bg-muted p-1">
+                {DAY_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => handleDaySelect(option.value)}
+                    className={`rounded-md py-1.5 text-sm font-medium transition-colors ${
+                      days === option.value
+                        ? 'bg-background text-foreground shadow-sm'
+                        : 'text-muted-foreground'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 rounded-lg bg-muted p-1">
+                {VIEW_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => setView(option.value)}
+                    className={`rounded-md py-1.5 text-sm font-medium transition-colors ${
+                      view === option.value
+                        ? 'bg-background text-foreground shadow-sm'
+                        : 'text-muted-foreground'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
         </div>
 
@@ -219,10 +249,16 @@ export const PerformancePage: FC = () => {
           {summary && summary.totals.requests === 0 && summary.totals.otherRequests === 0 ? (
             <EmptyGatewayState hasEnabledGateway={hasEnabledGateway} />
           ) : (
-            summary && <SpeedView summary={summary} />
+            <>
+              {summary && view === 'speed' && <SpeedView summary={summary} />}
+              {summary && view === 'traffic' && <TrafficView summary={summary} />}
+              {summary && <RequestList />}
+            </>
           )}
         </div>
       </div>
+
+      <RequestDetailDrawer record={selected} onClose={closeRecord} />
 
       <PickerModal
         visible={pickerOpen}
