@@ -36,7 +36,7 @@ export function TemporaryCredentialForm({
 
   return (
     <div className="flex flex-col gap-3 px-4 pt-3 pb-4">
-      <p className="text-center text-[13px] text-muted-foreground">仅本任务可用，任务关闭后自动清除</p>
+      <p className="text-center text-[13px] text-muted-foreground">仅本任务可用，任务关闭后自动删除</p>
       <button
         type="button"
         onClick={onPickFile}
