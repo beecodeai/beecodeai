@@ -36,7 +36,7 @@ export function TemporaryCredentialForm({
 
   return (
     <div className="flex flex-col gap-3 px-4 pt-3 pb-4">
-      <p className="text-center text-[13px] text-muted-foreground">仅本任务可用</p>
+      <p className="text-center text-[13px] text-muted-foreground">仅本任务可用，任务关闭后自动清除</p>
       <button
         type="button"
         onClick={onPickFile}
@@ -49,7 +49,7 @@ export function TemporaryCredentialForm({
       <textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="或粘贴内容..."
+        placeholder="或输入/粘贴内容"
         aria-label="粘贴内容"
         rows={4}
         className="w-full resize-none rounded-xl border border-input bg-background px-3 py-2.5 text-[15px] leading-[22px] text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary"
