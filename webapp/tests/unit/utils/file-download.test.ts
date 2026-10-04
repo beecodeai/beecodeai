@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   registerPlugin: vi.fn(),
   readdir: vi.fn(),
   getUri: vi.fn(),
+  writeFile: vi.fn(),
   downloadFile: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
@@ -17,7 +18,8 @@ vi.mock('@capacitor/core', () => ({
 
 vi.mock('@capacitor/filesystem', () => ({
   Directory: { Documents: 'DOCUMENTS' },
-  Filesystem: { readdir: mocks.readdir, getUri: mocks.getUri },
+  Encoding: { UTF8: 'utf8' },
+  Filesystem: { readdir: mocks.readdir, getUri: mocks.getUri, writeFile: mocks.writeFile },
 }))
 
 vi.mock('@capacitor/file-transfer', () => ({
@@ -29,7 +31,12 @@ vi.mock('sonner', () => ({
 }))
 
 import { APP_ENV, deploymentDisplayName } from '@/constants/env'
-import { enqueueDownload, extractFilename, sanitizeFilename } from '@/plugins/file-download'
+import {
+  enqueueDownload,
+  extractFilename,
+  sanitizeFilename,
+  saveLocalText,
+} from '@/plugins/file-download'
 
 describe('extractFilename', () => {
   it('从 ?name= 提取展示名（优先）', () => {
@@ -228,5 +235,91 @@ describe('enqueueDownload', () => {
     expect(mocks.toastError).toHaveBeenCalledWith('下载失败', { description: 'file.zip' })
     expect(consoleError).toHaveBeenCalledWith(failure, '[file-download] iOS download failed')
     expect(open).not.toHaveBeenCalled()
+  })
+})
+
+describe('saveLocalText', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.platform = 'web'
+    delete (window as unknown as { Capacitor?: unknown }).Capacitor
+    mocks.writeFile.mockResolvedValue(undefined)
+    if (typeof URL.createObjectURL !== 'function') {
+      Object.defineProperty(URL, 'createObjectURL', {
+        value: () => 'blob:test',
+        configurable: true,
+      })
+    }
+    if (typeof URL.revokeObjectURL !== 'function') {
+      Object.defineProperty(URL, 'revokeObjectURL', {
+        value: () => undefined,
+        configurable: true,
+      })
+    }
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('web：Blob + 隐藏 <a download>，并提示已导出', async () => {
+    const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test')
+    const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const append = vi.spyOn(document.body, 'appendChild')
+
+    await saveLocalText('hello world', 'diagnostics.log')
+
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+    const anchor = append.mock.calls[0]?.[0] as HTMLAnchorElement
+    expect(anchor.tagName).toBe('A')
+    expect(anchor.getAttribute('href')).toBe('blob:test')
+    expect(anchor.download).toBe('diagnostics.log')
+    expect(click).toHaveBeenCalledTimes(1)
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:test')
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已导出', { description: 'diagnostics.log' })
+  })
+
+  it('Android：调用原生 saveLocalFile（public 下载目录由原生 Toast 提示）', async () => {
+    mocks.platform = 'android'
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true })
+    const saveLocalFile = vi.fn().mockResolvedValue({ status: 'saved' })
+    mocks.registerPlugin.mockReturnValue({ saveLocalFile })
+
+    await saveLocalText('hello', 'diagnostics.log')
+
+    expect(saveLocalFile).toHaveBeenCalledWith({ text: 'hello', filename: 'diagnostics.log' })
+    expect(mocks.writeFile).not.toHaveBeenCalled()
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
+  })
+
+  it('iOS：Filesystem.writeFile 到 Documents，并复用现有 toast 文案', async () => {
+    mocks.platform = 'ios'
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true })
+
+    await saveLocalText('hello', 'diagnostics.log')
+
+    expect(mocks.writeFile).toHaveBeenCalledWith({
+      directory: 'DOCUMENTS',
+      path: 'diagnostics.log',
+      data: 'hello',
+      encoding: 'utf8',
+      recursive: true,
+    })
+    expect(mocks.toastSuccess).toHaveBeenCalledWith(
+      `已保存到 文件 > 在我的 iPhone/iPad 上 > ${deploymentDisplayName(APP_ENV)}`,
+      { description: 'diagnostics.log' },
+    )
+  })
+
+  it('对文件名做 sanitize，避免路径穿越', async () => {
+    mocks.platform = 'android'
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true })
+    const saveLocalFile = vi.fn().mockResolvedValue({ status: 'saved' })
+    mocks.registerPlugin.mockReturnValue({ saveLocalFile })
+
+    await saveLocalText('hello', '../bad:name.log')
+
+    expect(saveLocalFile).toHaveBeenCalledWith({ text: 'hello', filename: '_bad_name.log' })
   })
 })

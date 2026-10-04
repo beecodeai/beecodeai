@@ -19,6 +19,7 @@ import { ComputerResourcesPage } from './pages/computers/resources'
 import { ComputerSkillDetailPage, ComputerSkillsPage } from './pages/computers/skills'
 import { CredentialForm } from './pages/credentials/create'
 import { CredentialsList } from './pages/credentials/list'
+import { DiagnosticLogPage } from './pages/diagnostic-log'
 import { MemoryDetailPage } from './pages/memories/detail'
 import { RepoMemories, UserMemories } from './pages/memories/list'
 import { Models } from './pages/models'
@@ -94,6 +95,7 @@ export function ProductRoutes() {
         <Route path="/resources/:computerId" element={<ComputerResourcesPage />} />
         <Route path="/search-service" element={<SearchManagementPage />} />
         <Route path="/audit" element={<AuditLogPage />} />
+        <Route path="/diagnostics" element={<DiagnosticLogPage />} />
         <Route path="/account" element={<AccountManagement />} />
         <Route path="/account/change-password" element={<ChangePassword />} />
         <Route path="/settings" element={<PersonalSettings />} />

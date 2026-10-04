@@ -48,6 +48,9 @@ vi.mock('@/pages/collections/detail', () => ({
   CollectionDetail: () => <h1>Collection detail route</h1>,
 }))
 vi.mock('@/pages/usage', () => ({ UsagePage: () => <h1>Usage route</h1> }))
+vi.mock('@/pages/diagnostic-log', () => ({
+  DiagnosticLogPage: () => <h1>Diagnostic log route</h1>,
+}))
 vi.mock('@/pages/performance', () => ({ PerformancePage: () => <h1>Performance route</h1> }))
 vi.mock('@/pages/performance/model-detail', () => ({
   PerformanceModelDetail: () => <h1>Performance model detail route</h1>,
@@ -106,6 +109,7 @@ describe('central product route reachability', () => {
     ['/collections', 'Collection list route'],
     ['/collections/create', 'Collection create route'],
     ['/collections/2', 'Collection detail route'],
+    ['/diagnostics', 'Diagnostic log route'],
     ['/usage', 'Usage route'],
     ['/performance', 'Performance route'],
     ['/performance/models/4%7Cgpt-x', 'Performance model detail route'],

@@ -296,4 +296,29 @@ describe('AgentClient — 网络恢复', () => {
       credential: 'old-session-token',
     })
   })
+
+  it('连接状态变化写一行 [connection] 诊断日志', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const { initClient } = await import('@/services/agent-client.js')
+    initClient('localhost:9999')
+
+    statusCapture.cb?.('connecting')
+    statusCapture.cb?.('connected')
+
+    expect(info).toHaveBeenCalledWith('[connection] connecting')
+    expect(info).toHaveBeenCalledWith('[connection] connected')
+  })
+
+  it('网络可用/恢复写一行 [lifecycle] networkChange 诊断日志', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const { initClient } = await import('@/services/agent-client.js')
+    initClient('localhost:9999')
+    const callbacks = mockInitAppLifecycle.mock.calls[0][0]
+
+    await callbacks.onNetworkAvailable()
+    await callbacks.onNetworkRecovery()
+
+    expect(info).toHaveBeenCalledWith('[lifecycle] networkChange available')
+    expect(info).toHaveBeenCalledWith('[lifecycle] networkChange recovered')
+  })
 })

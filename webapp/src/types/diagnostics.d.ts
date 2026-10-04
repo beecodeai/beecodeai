@@ -28,6 +28,8 @@ export interface AppDiagnostics {
   getErrors(): ErrorReport[]
   /** 获取全部 Event Log（桥接到 refs.eventLog） */
   getEventLog(): SDKMessage[]
+  /** 开启/关闭 console.debug 落盘（默认关闭） */
+  setCaptureDebug(enabled: boolean): void
   /** 清空错误缓冲 */
   clear(): void
 }

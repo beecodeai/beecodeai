@@ -50,6 +50,7 @@ export function getClient(): SdkClient | null {
 function _forwarder(status: ConnectionStatus): void {
   if (status === 'connected') _everConnected = true
   else if (status === 'disconnected') _everConnected = false
+  console.info(`[connection] ${status}`)
   for (const cb of _globalListeners) {
     try {
       cb(status)
@@ -91,8 +92,14 @@ function ensureLifecycleInitialized(): void {
         console.warn('[AgentClient] foreground reconnect failed:', e)
       })
     },
-    onNetworkAvailable: () => reconnectForNetworkEvent(false),
-    onNetworkRecovery: () => reconnectForNetworkEvent(true),
+    onNetworkAvailable: () => {
+      console.info('[lifecycle] networkChange available')
+      reconnectForNetworkEvent(false)
+    },
+    onNetworkRecovery: () => {
+      console.info('[lifecycle] networkChange recovered')
+      reconnectForNetworkEvent(true)
+    },
   }).catch((err) => {
     _lifecycleInitialized = false
     console.warn('[AgentClient] initAppLifecycle failed:', err)

@@ -1,5 +1,6 @@
-import { Copy } from 'lucide-react'
+import { ChevronRight, Copy } from 'lucide-react'
 import { useEffect } from 'react'
+import { Link } from 'react-router'
 import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
@@ -46,6 +47,15 @@ export function AboutPage() {
             value={serverText}
             state={serverBuild.state === 'ready' ? 'neutral' : serverBuild.state}
           />
+        </ul>
+
+        <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
+          <li>
+            <Link to="/diagnostics" className="flex items-center justify-between gap-4 px-4 py-4">
+              <span className="text-[17px] text-foreground">诊断日志</span>
+              <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
+            </Link>
+          </li>
         </ul>
 
         <div className="space-y-2">

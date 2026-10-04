@@ -62,6 +62,16 @@ describe('About page', () => {
     expect(mocks.refreshServerInfo).toHaveBeenCalledOnce()
   })
 
+  it('links to the diagnostics log page', () => {
+    render(
+      <MemoryRouter>
+        <AboutPage />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('link', { name: /诊断日志/ })).toHaveAttribute('href', '/diagnostics')
+  })
+
   it.each([
     [{ state: 'loading' }, '正在读取…'],
     [{ state: 'unavailable' }, '不可用'],

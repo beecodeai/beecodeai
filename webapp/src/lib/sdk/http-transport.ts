@@ -11,8 +11,8 @@
  */
 
 import { isHumanSessionInvalidationCode, SdkError } from './errors.js'
-import { generateRequestId } from './request-id.js'
 import type { Logger } from './logger.js'
+import { generateRequestId } from './request-id.js'
 
 export interface HttpClientConfig {
   baseUrl: string
@@ -28,7 +28,6 @@ export interface RequestAuthOptions {
 }
 
 const DEFAULT_TIMEOUT_MS = 30_000
-
 
 export class HttpClient {
   readonly #baseUrl: string

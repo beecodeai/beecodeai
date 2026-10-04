@@ -2,12 +2,15 @@ package com.beecodeai.app;
 
 import android.app.DownloadManager;
 import android.content.BroadcastReceiver;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Environment;
+import android.provider.MediaStore;
 import android.widget.Toast;
 
 import com.getcapacitor.JSObject;
@@ -16,6 +19,11 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -116,6 +124,83 @@ public class FileDownloadPlugin extends Plugin {
         } catch (Exception e) {
             call.reject("Download failed: " + e.getMessage());
         }
+    }
+
+    /**
+     * 保存调用方直接提供的文本（诊断日志导出）到用户可达位置。
+     *
+     * API 29+：MediaStore.Downloads 写入公共「下载」目录（Download/），
+     * 先以 IS_PENDING=1 占位、写完置 0，避免半成品被其它 App 看到。
+     * API <29：回退到 App 专属外部 Documents 目录（无需存储权限）。
+     */
+    @PluginMethod
+    public void saveLocalFile(PluginCall call) {
+        String text = call.getString("text");
+        if (text == null) {
+            call.reject("text is required");
+            return;
+        }
+        String filename = call.getString("filename");
+        if (filename == null || filename.isEmpty()) {
+            filename = "diagnostics.log";
+        }
+
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                saveToPublicDownloads(call, text, filename);
+            } else {
+                saveToAppDocuments(call, text, filename);
+            }
+        } catch (Exception e) {
+            call.reject("Save failed: " + e.getMessage());
+        }
+    }
+
+    private void saveToPublicDownloads(PluginCall call, String text, String filename) throws IOException {
+        ContentValues values = new ContentValues();
+        values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
+        values.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+        values.put(MediaStore.Downloads.IS_PENDING, 1);
+
+        Uri collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        Uri item = getContext().getContentResolver().insert(collection, values);
+        if (item == null) {
+            throw new IOException("Failed to create download entry");
+        }
+
+        try (OutputStream output = getContext().getContentResolver().openOutputStream(item)) {
+            if (output == null) {
+                throw new IOException("Failed to open output stream");
+            }
+            output.write(text.getBytes(StandardCharsets.UTF_8));
+        }
+
+        ContentValues done = new ContentValues();
+        done.put(MediaStore.Downloads.IS_PENDING, 0);
+        getContext().getContentResolver().update(item, done, null, null);
+
+        Toast.makeText(getContext(), "已保存到 下载/" + filename, Toast.LENGTH_LONG).show();
+        JSObject result = new JSObject();
+        result.put("status", "saved");
+        result.put("uri", item.toString());
+        call.resolve(result);
+    }
+
+    private void saveToAppDocuments(PluginCall call, String text, String filename) throws IOException {
+        File dir = getContext().getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
+        if (dir == null) {
+            throw new IOException("External storage unavailable");
+        }
+        File target = new File(dir, filename);
+        try (FileOutputStream output = new FileOutputStream(target)) {
+            output.write(text.getBytes(StandardCharsets.UTF_8));
+        }
+        Toast.makeText(getContext(), "已保存到 " + target.getAbsolutePath(), Toast.LENGTH_LONG).show();
+        JSObject result = new JSObject();
+        result.put("status", "saved");
+        result.put("uri", Uri.fromFile(target).toString());
+        call.resolve(result);
     }
 
     @Override
