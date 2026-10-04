@@ -52,7 +52,7 @@ vi.mock('@/components/markdown/markdown-renderer.js', async (importOriginal) => 
               props.onPreviewRequest?.({
                 kind: 'text',
                 attachmentSrc:
-                  'mention://attachment/20260911/33333333-3333-4333-8333-333333333333.md',
+                  'mention://attachment/1.md',
                 filename: '父文档.md',
                 typeFilename: 'parent.md',
               })
@@ -133,7 +133,7 @@ vi.mock('@/services/agent-client', () => ({
     file: {
       createAccessUrl: vi.fn().mockResolvedValue({
         accessPath:
-          'https://server.test/api/attachment/20260911/33333333-3333-4333-8333-333333333333.md',
+          'https://server.test/api/attachment/1.md',
       }),
       readAccess: vi.fn().mockResolvedValue(
         new Response('# 父文档\n\n![子图](https://example.com/nested.png)', {
@@ -323,7 +323,7 @@ describe('TaskDetail initial scroll', () => {
     taskStore.taskById = {
       101: createTask(
         101,
-        '[文档](mention://attachment/20260911/33333333-3333-4333-8333-333333333333.md)',
+        '[文档](mention://attachment/1.md)',
       ),
     }
     taskStore.eventLogs = { 101: [] }
@@ -355,7 +355,7 @@ describe('TaskDetail initial scroll', () => {
     taskStore.taskById = {
       101: createTask(
         101,
-        '[文档](mention://attachment/20260911/33333333-3333-4333-8333-333333333333.md)',
+        '[文档](mention://attachment/1.md)',
       ),
     }
     taskStore.eventLogs = { 101: [] }

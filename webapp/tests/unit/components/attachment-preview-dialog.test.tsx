@@ -7,11 +7,11 @@ import { usePreviewHistory } from '@/components/attachment-preview/use-preview-h
 import { openAttachment } from '@/utils/open-link'
 
 const readAttachment = vi.fn()
-const textAttachmentRef = 'mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt'
+const textAttachmentRef = 'mention://attachment/1.txt'
 const markdownAttachmentRef =
-  'mention://attachment/20260815/0c3947c7-51c8-43a7-a943-a22df6e3235b.md'
+  'mention://attachment/2.md'
 const downloadUrl = vi.fn(
-  () => 'https://server.test/api/attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt',
+  () => 'https://server.test/api/attachment/1.txt',
 )
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({

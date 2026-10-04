@@ -1,17 +1,11 @@
 import { open } from 'node:fs/promises'
 import { Readable } from 'node:stream'
-import { eq } from 'drizzle-orm'
 import { assertAttachmentReadable } from './attachment-access.js'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from './attachment-limits.js'
-import {
-  attachmentDate,
-  attachmentFilePath,
-  attachmentLocationMatches,
-  parseAttachmentRef,
-} from './attachment-ref.js'
+import { attachmentFilePath, parseAttachmentRef } from './attachment-ref.js'
+import { assertAttachmentRefMatches, loadAttachmentById } from './attachment-resolve.js'
 import { type BinaryResult, emptyBinaryStream } from './binary-result.js'
 import { parseByteRange } from './byte-range.js'
-import { attachments } from './db/schema.js'
 import { resolveFileContentType } from './mime-resolver.js'
 import type { RepoReadActor } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -45,32 +39,26 @@ export async function readAttachmentBinary(
   options: ReadAttachmentOptions = {},
 ): Promise<BinaryResult> {
   const requested = parseAttachmentRef(value)
-  const [row] = await ctx.deps.db.orm
-    .select()
-    .from(attachments)
-    .where(eq(attachments.id, requested.id))
+  const row = await loadAttachmentById(ctx.deps.db.orm, requested.id)
   if (!row)
     throw new RpcError('ObjectNotFound', '附件不存在', {
       objectType: 'attachment',
-      objectId: requested.id,
+      objectId: String(requested.id),
     })
-  // 附件身份是全局唯一 id；date/extension 属于 canonical 元数据。
-  // 请求 ref 与 DB 行不一致 ⇒ 该 ref 不指向任何附件，按 4xx 拒绝，不用请求值拼路径。
-  const canonical = { date: attachmentDate(row.createdAt), id: row.id, extension: row.extension }
-  if (!attachmentLocationMatches(row, requested)) {
-    console.warn('[attachment] reference does not match metadata', { ref: value })
-    throw new RpcError('ObjectNotFound', '附件不存在', {
-      objectType: 'attachment',
-      objectId: requested.id,
-    })
-  }
+  // 附件身份是全局唯一 id；扩展名属 canonical 元数据，不符即 ref 与行不一致（409），
+  // 不用请求值拼路径。
+  assertAttachmentRefMatches(row, {
+    ref: value,
+    id: requested.id,
+    extension: requested.extension,
+  })
   if (row.sizeBytes > ATTACHMENT_MAX_BYTES)
     throw new RpcError('PayloadTooLarge', attachmentTooLargeMessage(), {
       maxBytes: ATTACHMENT_MAX_BYTES,
     })
   // B1：归属判定（孤儿 + 已挂）放在 413 之后、开文件之前，保持既有资源上限语义。
   await assertAttachmentReadable(ctx.deps.db.orm, row, actor)
-  const filePath = attachmentFilePath(ctx.deps.attachmentDir, canonical)
+  const filePath = attachmentFilePath(ctx.deps.attachmentDir, row)
   let handle: Awaited<ReturnType<typeof open>> | undefined
   try {
     handle = await open(filePath, 'r')

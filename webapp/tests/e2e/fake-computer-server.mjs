@@ -1239,7 +1239,7 @@ const server = http
       const { ref } = access
       if (
         acceptance &&
-        ref === 'mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt'
+        ref === 'mention://attachment/1.txt'
       ) {
         return sendAttachment(res)
       }
@@ -1307,7 +1307,7 @@ const server = http
     if (req.url === '/api/file/createAccessUrl') {
       const ref = String(params.ref)
       if (
-        !/^mention:\/\/(workfile\/\d+\/\d+\.[A-Za-z0-9]+|attachment\/\d{8}\/[0-9a-f-]+\.[A-Za-z0-9]+)$/u.test(
+        !/^mention:\/\/(workfile\/\d+\/\d+\.[A-Za-z0-9]+|attachment\/\d+\.[A-Za-z0-9]+)$/u.test(
           ref,
         )
       )
@@ -1744,7 +1744,7 @@ const server = http
               repoId: 701,
               title: 'BPR 5 APK 验收',
               description:
-                '[acceptance.txt](mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt)',
+                '[acceptance.txt](mention://attachment/1.txt)',
               status: 'open',
               agentIds: [801],
               pausedAgentIds: [],
@@ -1892,7 +1892,7 @@ const server = http
         createdByUserId: 1,
         title: 'BPR 5 APK 验收',
         description:
-          '[acceptance.txt](mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt)',
+          '[acceptance.txt](mention://attachment/1.txt)',
         status: 'open',
         agentIds: [801],
         pausedAgentIds: [],

@@ -41,6 +41,12 @@ function rawAttachmentRef(value: unknown): string {
   expect(ref).toMatch(/^mention:\/\/attachment\/[A-Za-z0-9][A-Za-z0-9._/-]*$/)
   return ref.slice('mention://attachment/'.length)
 }
+
+function storedAttachmentPath(attachment: { attachmentRef: string; createdAt: number }): string {
+  const relative = rawAttachmentRef(attachment.attachmentRef)
+  const date = new Date(attachment.createdAt).toISOString().slice(0, 10).replaceAll('-', '')
+  return `${date}/${relative}`
+}
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'central-api-'))
   target = await openTestDatabase('central_api')
@@ -1924,32 +1930,36 @@ describe('center secrets, workflow, context, and attachments', () => {
     }
     expect(attachments).toEqual([
       {
-        id: expect.stringMatching(/^[0-9a-f-]{36}$/),
-        attachmentRef: expect.stringMatching(/^mention:\/\/attachment\/\d{8}\/[0-9a-f-]{36}\.png$/),
+        id: expect.stringMatching(/^\d+$/),
+        attachmentRef: expect.stringMatching(/^mention:\/\/attachment\/\d+\.png$/),
         filename: '设计稿.png',
         mediaType: 'image/png',
         sizeBytes: sources[0]?.bytes.length,
+        createdAt: expect.any(Number),
       },
       {
-        id: expect.stringMatching(/^[0-9a-f-]{36}$/),
-        attachmentRef: expect.stringMatching(/^mention:\/\/attachment\/\d{8}\/[0-9a-f-]{36}\.txt$/),
+        id: expect.stringMatching(/^\d+$/),
+        attachmentRef: expect.stringMatching(/^mention:\/\/attachment\/\d+\.txt$/),
         filename: '说明.txt',
         mediaType: 'text/plain; charset=utf-8',
         sizeBytes: sources[1]?.bytes.length,
+        createdAt: expect.any(Number),
       },
       {
-        id: expect.stringMatching(/^[0-9a-f-]{36}$/),
-        attachmentRef: expect.stringMatching(/^mention:\/\/attachment\/\d{8}\/[0-9a-f-]{36}\.tsv$/),
+        id: expect.stringMatching(/^\d+$/),
+        attachmentRef: expect.stringMatching(/^mention:\/\/attachment\/\d+\.tsv$/),
         filename: '数据.tsv',
         mediaType: 'text/tab-separated-values; charset=utf-8',
         sizeBytes: sources[2]?.bytes.length,
+        createdAt: expect.any(Number),
       },
       {
-        id: expect.stringMatching(/^[0-9a-f-]{36}$/),
-        attachmentRef: expect.stringMatching(/^mention:\/\/attachment\/\d{8}\/[0-9a-f-]{36}\.bin$/),
+        id: expect.stringMatching(/^\d+$/),
+        attachmentRef: expect.stringMatching(/^mention:\/\/attachment\/\d+\.bin$/),
         filename: '无扩展名',
         mediaType: 'text/plain',
         sizeBytes: sources[3]?.bytes.length,
+        createdAt: expect.any(Number),
       },
     ])
     for (const attachment of attachments) {
@@ -2105,7 +2115,7 @@ describe('center secrets, workflow, context, and attachments', () => {
       repoType: 'git',
       gitUrl: 'git@example/repo.git',
     })
-    const missing = 'mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt'
+    const missing = 'mention://attachment/999999999.txt'
     const created = await rpc('task/create', {
       repoId: 1,
       title: 'Task',
@@ -2196,9 +2206,10 @@ describe('center secrets, workflow, context, and attachments', () => {
     form.set('file', new File([new Uint8Array([1, 2, 3])], 'missing.bin'))
     const attachment = (await (await uploadAttachment(form)).json()) as {
       attachmentRef: string
+      createdAt: number
     }
     const path = rawAttachmentRef(attachment.attachmentRef)
-    rmSync(join(root, 'attachments', path))
+    rmSync(join(root, 'attachments', storedAttachmentPath(attachment)))
 
     const response = await getAttachment(path)
 
@@ -2209,27 +2220,21 @@ describe('center secrets, workflow, context, and attachments', () => {
     })
   })
 
-  it('rejects a reference whose date or extension does not match metadata', async () => {
+  it('rejects a reference whose extension does not match metadata', async () => {
     const form = new FormData()
     form.set('file', new File([new Uint8Array([1, 2, 3])], 'canonical.bin'))
     const attachment = (await (await uploadAttachment(form)).json()) as {
       attachmentRef: string
     }
     const path = rawAttachmentRef(attachment.attachmentRef)
-    const slash = path.indexOf('/')
-    const date = path.slice(0, slash)
-    const file = path.slice(slash + 1)
-    const id = file.slice(0, file.indexOf('.'))
+    const id = path.slice(0, path.indexOf('.'))
 
-    const wrongDate = await getAttachment(`20200101/${file}`)
-    expect(wrongDate.status).toBe(404)
-    expect(await wrongDate.json()).toMatchObject({
-      code: 'ObjectNotFound',
-      message: '附件不存在',
+    const wrongExtension = await getAttachment(`${id}.png`)
+    expect(wrongExtension.status).toBe(409)
+    expect(await wrongExtension.json()).toMatchObject({
+      code: 'AttachmentReferenceMismatch',
+      message: '附件引用与元数据不一致',
     })
-
-    const wrongExtension = await getAttachment(`${date}/${id}.png`)
-    expect(wrongExtension.status).toBe(404)
 
     const canonical = await getAttachment(path)
     expect(canonical.status).toBe(200)
@@ -2242,8 +2247,9 @@ describe('center secrets, workflow, context, and attachments', () => {
     const attachment = (await (await uploadAttachment(form)).json()) as {
       id: string
       attachmentRef: string
+      createdAt: number
     }
-    rmSync(join(root, 'attachments', rawAttachmentRef(attachment.attachmentRef)))
+    rmSync(join(root, 'attachments', storedAttachmentPath(attachment)))
 
     const missing = await rpc('attachment/get', { id: attachment.id })
     expect(missing.response.status).toBe(404)
@@ -2257,8 +2263,9 @@ describe('center secrets, workflow, context, and attachments', () => {
       id: string
       attachmentRef: string
       mediaType: string
+      createdAt: number
     }
-    rmSync(join(root, 'attachments', rawAttachmentRef(attachment.attachmentRef)))
+    rmSync(join(root, 'attachments', storedAttachmentPath(attachment)))
 
     const metadata = await rpc('attachment/get', { id: attachment.id })
     expect(metadata.response.status).toBe(200)
@@ -2273,9 +2280,10 @@ describe('center secrets, workflow, context, and attachments', () => {
     form.set('file', new File([new Uint8Array([1, 2, 3])], 'broken.xyzzy'))
     const attachment = (await (await uploadAttachment(form)).json()) as {
       attachmentRef: string
+      createdAt: number
     }
     const path = rawAttachmentRef(attachment.attachmentRef)
-    const stored = join(root, 'attachments', path)
+    const stored = join(root, 'attachments', storedAttachmentPath(attachment))
     rmSync(stored)
     mkdirSync(stored)
 
@@ -2290,13 +2298,13 @@ describe('center secrets, workflow, context, and attachments', () => {
   })
 
   it('rejects an oversized stored attachment before opening its file', async () => {
-    const id = '0198a123-4567-7890-abcd-ef0123456789'
-    await target.client.query(
-      `INSERT INTO "attachments" ("id","taskId","filename","extension","sizeBytes","createdAt") VALUES ($1,NULL,'oversized.bin','bin',$2,$3)`,
-      [id, 25 * 1024 * 1024 + 1, Date.UTC(2026, 7, 15)],
+    const inserted = await target.one<{ id: number }>(
+      `INSERT INTO "attachments" ("taskId","filename","extension","sizeBytes","createdAt") VALUES (NULL,'oversized.bin','bin',$1,$2) RETURNING "id"`,
+      [25 * 1024 * 1024 + 1, Date.UTC(2026, 7, 15)],
     )
+    const id = String(inserted!.id)
 
-    const response = await getAttachment(`20260815/${id}.bin`)
+    const response = await getAttachment(`${id}.bin`)
 
     expect(response.status).toBe(413)
     expect(await response.json()).toEqual({
@@ -2311,9 +2319,13 @@ describe('center secrets, workflow, context, and attachments', () => {
     form.set('file', new File([new Uint8Array([1, 2, 3])], 'mismatch.bin'))
     const attachment = (await (await uploadAttachment(form)).json()) as {
       attachmentRef: string
+      createdAt: number
     }
     const path = rawAttachmentRef(attachment.attachmentRef)
-    writeFileSync(join(root, 'attachments', path), new Uint8Array([1, 2]))
+    writeFileSync(
+      join(root, 'attachments', storedAttachmentPath(attachment)),
+      new Uint8Array([1, 2]),
+    )
 
     const response = await getAttachment(path)
 

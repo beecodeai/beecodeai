@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { z } from 'zod'
 import { parseAttachmentRef } from './attachment-ref.js'
+import { assertAttachmentRefMatches } from './attachment-resolve.js'
 import { objectNotFound, parse, type Register } from './business-shared.js'
 import { agents, attachments, computers, repos, taskEvents, tasks } from './db/schema.js'
 import { extractAttachmentRefs } from './markdown-attachments.js'
@@ -108,7 +109,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     throw new RpcError('InvalidParams', '流程动作必须填写评论内容')
 
   const refs = isReaction ? new Set<string>() : extractAttachmentRefs(input.content)
-  const attachmentIds = [...refs].map((ref) => parseAttachmentRef(ref).id)
+  const attachmentRefs = [...refs].map((ref) => ({ ref, ...parseAttachmentRef(ref) }))
   const mentions = isReaction ? extractMentions('') : extractMentions(input.content)
   const requestedTaskIds = [
     ...new Set([
@@ -143,17 +144,24 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         if (!target) throw new RpcError('InvalidParams', '表情回应的目标事件不存在')
       }
 
-      if (attachmentIds.length > 0) {
+      if (attachmentRefs.length > 0) {
         const ready = await tx
-          .select({ id: attachments.id })
+          .select({ id: attachments.id, extension: attachments.extension })
           .from(attachments)
-          .where(inArray(attachments.id, attachmentIds))
-        const readyIds = new Set(ready.map((attachment) => attachment.id))
-        for (const ref of refs) {
-          if (!readyIds.has(parseAttachmentRef(ref).id))
+          .where(
+            inArray(
+              attachments.id,
+              attachmentRefs.map((item) => item.id),
+            ),
+          )
+        const readyById = new Map(ready.map((attachment) => [attachment.id, attachment]))
+        for (const item of attachmentRefs) {
+          const row = readyById.get(item.id)
+          if (!row)
             throw new RpcError('AttachmentNotReady', '附件尚未就绪', {
-              attachmentRef: ref,
+              attachmentRef: item.ref,
             })
+          assertAttachmentRefMatches(row, item)
         }
       }
 

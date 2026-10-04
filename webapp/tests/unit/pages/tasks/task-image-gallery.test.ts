@@ -5,7 +5,7 @@ import { buildTaskImageGallery } from '@/pages/tasks/task-image-gallery'
 
 describe('buildTaskImageGallery', () => {
   it('collects task images in timeline and Markdown order', () => {
-    const attachment = 'mention://attachment/20260909/11111111-1111-4111-8111-111111111111.png'
+    const attachment = 'mention://attachment/1.png'
     const events: TaskEvent[] = [
       {
         id: 2,

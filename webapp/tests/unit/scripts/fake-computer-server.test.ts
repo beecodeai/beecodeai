@@ -93,13 +93,13 @@ describe('production acceptance fake Server', () => {
     expect(await post('task/get', { id: 601 })).toEqual(
       expect.objectContaining({
         description: expect.stringContaining(
-          'mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt',
+          'mention://attachment/1.txt',
         ),
       }),
     )
 
-    const attachmentRef = 'mention://attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt'
-    const canonicalAttachmentUrl = `${base}/api/attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt`
+    const attachmentRef = 'mention://attachment/1.txt'
+    const canonicalAttachmentUrl = `${base}/api/attachment/1.txt`
     const canonicalAttachment = await fetch(canonicalAttachmentUrl, {
       headers: { authorization: 'Bearer fake-session' },
     })
@@ -108,7 +108,7 @@ describe('production acceptance fake Server', () => {
     const { accessPath } = await post('file/createAccessUrl', { ref: attachmentRef })
     const attachment = await fetch(new URL(accessPath, base))
     expect(new URL(accessPath, base).pathname).toBe(
-      '/api/attachment/20260815/0198a123-4567-7890-abcd-ef0123456789.txt',
+      '/api/attachment/1.txt',
     )
     expect(attachment.status).toBe(200)
     expect(attachment.headers.get('content-type')).toBe('text/plain')
