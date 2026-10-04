@@ -49,7 +49,7 @@ describe('SessionInfoSheet', () => {
     expect(screen.getByRole('heading', { name: '会话信息' })).toBeInTheDocument()
     expect(screen.getByText('example')).toBeInTheDocument()
     expect(screen.getByText('example')).toBeInTheDocument()
-    expect(screen.getByText('Session 3344')).toBeInTheDocument()
+    expect(screen.getByText('对话 3344')).toBeInTheDocument()
     expect(screen.getByText('电脑状态')).toBeInTheDocument()
     expect(screen.getByText('期望状态')).toBeInTheDocument()
     expect(screen.getByText('活跃')).toBeInTheDocument()

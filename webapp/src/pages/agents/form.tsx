@@ -875,7 +875,7 @@ export function AgentForm() {
 
             <div className="flex gap-3 px-4 py-3">
               <div className="min-w-0 flex-1">
-                <span className="mb-2 block text-xs text-muted-foreground">Computer</span>
+                <span className="mb-2 block text-xs text-muted-foreground">电脑</span>
                 <div className="flex h-11 items-center rounded-[var(--radius)] bg-muted/30 px-3 text-sm">
                   <span className="min-w-0 truncate">
                     {getComputerLabel(agent.computerId, computers)}
@@ -883,7 +883,7 @@ export function AgentForm() {
                 </div>
               </div>
               <div className="min-w-0 flex-1">
-                <span className="mb-2 block text-xs text-muted-foreground">Runtime</span>
+                <span className="mb-2 block text-xs text-muted-foreground">编程引擎</span>
                 <div className="flex h-11 items-center truncate rounded-[var(--radius)] bg-muted/30 px-3 text-sm">
                   {getRuntimeLabel(agent.runtimeType)}
                 </div>

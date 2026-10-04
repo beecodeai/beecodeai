@@ -712,7 +712,7 @@ export function RepoForm() {
           </FormField>
 
           {isLocalPath && (
-            <FormField label="Computer" required>
+            <FormField label="电脑" required>
               <button
                 type="button"
                 className="w-full truncate rounded-md border border-input px-3 py-2 text-left text-sm"

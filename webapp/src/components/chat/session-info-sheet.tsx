@@ -97,7 +97,7 @@ export function SessionInfoSheet({
             {sessionId && (
               <>
                 <span>·</span>
-                <span>Session {sessionId}</span>
+                <span>对话 {sessionId}</span>
               </>
             )}
           </DrawerDescription>
