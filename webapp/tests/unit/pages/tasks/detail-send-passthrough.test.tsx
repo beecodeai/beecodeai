@@ -95,15 +95,11 @@ vi.mock('@/services/agent-store', () => ({
         { id: 1, computerId: 1, name: 'Agent 1', providerId: null, builtinModel: '' },
         { id: 2, computerId: 1, name: 'Agent 2', providerId: null, builtinModel: '' },
       ],
-      eligibleAgents: [
-        { id: 1, computerId: 1, name: 'Agent 1', providerId: null, builtinModel: '' },
-        { id: 2, computerId: 1, name: 'Agent 2', providerId: null, builtinModel: '' },
-      ],
-      eligibleLoaded: true,
       fetchAgents: vi.fn(),
     }
     return selector ? selector(state) : state
   },
+  isEligibleAgent: () => true,
 }))
 vi.mock('@/services/computer-store', () => ({
   useComputerStore: (selector: (state: unknown) => unknown) => selector({ computers: [] }),

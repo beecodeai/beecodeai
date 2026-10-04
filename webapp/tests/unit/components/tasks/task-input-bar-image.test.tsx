@@ -103,6 +103,7 @@ const mockCreateTemporary = vi.fn()
 const mockCredentialDelete = vi.fn()
 const mockCredentialList = vi.fn().mockResolvedValue([])
 const mockRepoList = vi.fn().mockResolvedValue([])
+const mockAgentCreate = vi.fn()
 vi.mock('@/services/agent-client.js', () => ({
   getClient: () => ({
     attachment: { upload: mockUpload },
@@ -112,6 +113,7 @@ vi.mock('@/services/agent-client.js', () => ({
       delete: mockCredentialDelete,
     },
     repo: { list: mockRepoList },
+    agent: { create: mockAgentCreate },
   }),
 }))
 function uploaded(file: File, id = 'att-1') {
@@ -190,9 +192,22 @@ const AGENT_PROPS = {
   agents: AGENTS,
   currentUserId: 1,
 }
-// 候选投影（agent/list { availableOnly: true }）在生产由启动刷新载入；单测直接注入。
+// 候选判据依赖 computers store（未删电脑全集）：单测注入 Alpha/Gamma 所在的电脑。
 beforeEach(() => {
-  useAgentStore.setState({ eligibleAgents: AGENTS as never, eligibleLoaded: true })
+  useComputerStore.setState({
+    computers: [
+      {
+        id: 1,
+        ownerUserId: 1,
+        name: '本地电脑',
+        reachability: 'online',
+        lastSeenAt: 1,
+        deletedAt: null,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ],
+  })
 })
 const EDITOR = '[data-testid="task-message-editor-container"]'
 const SEND_TITLE = '发送（Ctrl/⌘Enter）'
@@ -1079,5 +1094,84 @@ describe('TaskInputBar — 临时凭证关闭态', () => {
     render(<TaskInputBar {...PROPS} isClosed task={TASK} />)
     fireEvent.click(screen.getByTitle('引用凭证'))
     expect(screen.queryByRole('button', { name: '🎫 添加临时凭证' })).not.toBeInTheDocument()
+  })
+})
+
+// ═══ 回归：任务 @ 候选与新建智能体同步（原 agents / eligibleAgents 两份状态漂移）═══
+
+function agentResponse(
+  id: number,
+  name: string,
+  computerId: number,
+  ownerStatus: 'active' | 'disabled' = 'active',
+) {
+  return {
+    id,
+    computerId,
+    name,
+    providerId: null,
+    builtinModel: '',
+    modelId: null,
+    modelApi: null,
+    reasoningEffort: null,
+    toolsMode: null,
+    description: '',
+    runtimeType: 'claude',
+    order: null,
+    createdAt: 1,
+    updatedAt: 1,
+    ownerStatus,
+  }
+}
+
+const NO_MEMBER_TASK = {
+  ...TASK,
+  agentIds: [],
+  executorAgentId: null,
+  reviewerAgentId: null,
+}
+
+function AgentHarness({ task = TASK }: { task?: typeof TASK }) {
+  const agents = useAgentStore((s) => s.agents)
+  return <TaskInputBar {...PROPS} task={task} agents={agents} currentUserId={1} />
+}
+
+describe('TaskInputBar — @ 候选（新建 / 停用 / 电脑删除）', () => {
+  beforeEach(() => {
+    useTaskDraftStore.setState({ drafts: {} })
+    mockAgentCreate.mockReset()
+  })
+
+  it('同一会话新建智能体后，任务 @ 候选立即可见', async () => {
+    useAgentStore.setState({ agents: [] })
+    mockAgentCreate.mockResolvedValue(agentResponse(2, '新智能体', 1))
+    render(<AgentHarness />)
+    await act(async () => {
+      await useAgentStore.getState().addAgent({ name: '新智能体', computerId: 1 })
+    })
+    fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
+    expect(screen.getByRole('button', { name: '引用 新智能体' })).toBeInTheDocument()
+  })
+
+  it('owner 已停用的智能体不在 @ 候选', () => {
+    useAgentStore.setState({ agents: [agentResponse(2, '停用智能体', 1, 'disabled')] as never })
+    render(<AgentHarness task={NO_MEMBER_TASK} />)
+    fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
+    expect(screen.queryByRole('button', { name: '引用 停用智能体' })).not.toBeInTheDocument()
+  })
+
+  it('Computer 已删（不在未删电脑集合）的智能体不在 @ 候选', () => {
+    useComputerStore.setState({ computers: [] })
+    useAgentStore.setState({ agents: [agentResponse(3, '失联智能体', 99)] as never })
+    render(<AgentHarness task={NO_MEMBER_TASK} />)
+    fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
+    expect(screen.queryByRole('button', { name: '引用 失联智能体' })).not.toBeInTheDocument()
+  })
+
+  it('已是任务成员的智能体即使 owner 停用仍可见', () => {
+    useAgentStore.setState({ agents: [agentResponse(1, 'Alpha', 1, 'disabled')] as never })
+    render(<AgentHarness />)
+    fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
+    expect(screen.getByRole('button', { name: '引用 Alpha' })).toBeInTheDocument()
   })
 })

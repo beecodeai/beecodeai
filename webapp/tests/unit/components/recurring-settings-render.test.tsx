@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type RecurringFormState, RecurringSettings } from '@/components/tasks/recurring-settings'
-import { type AgentConfig, useAgentStore } from '@/services/agent-store'
+import type { AgentConfig } from '@/services/agent-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
 
@@ -38,10 +38,6 @@ const agents: AgentConfig[] = [
     updatedAt: 0,
   },
 ]
-
-beforeEach(() => {
-  useAgentStore.setState({ eligibleAgents: agents, eligibleLoaded: true })
-})
 
 afterEach(() => {
   useComputerStore.getState().reset()
