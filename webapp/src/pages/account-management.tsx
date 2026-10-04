@@ -42,7 +42,7 @@ function confirmationTitle(action: ConfirmationAction): string {
 
 function confirmationDescription(action: ConfirmationAction, isSelf: boolean): string {
   if (action === 'disable')
-    return '停用后，该账号会立即退出所有 Web 和 App；Computer、智能体、Task 和运行中的 智能体 Session 不受影响。'
+    return '停用后，该账号会立即退出所有 Web 和 App；Computer、智能体、Task 和运行中的智能体 Session 不受影响。'
   if (action === 'restore') return '恢复后，该账号可以重新登录。'
   if (action === 'promote') return '设为超级管理员后，该账号拥有全部系统权限。'
   if (action === 'demote') return '取消后，该账号只保留普通用户权限。'

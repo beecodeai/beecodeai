@@ -404,7 +404,7 @@ export const MentionEditor = forwardRef<MentionEditorRef, MentionEditorProps>(
     // Expose editor methods
     useImperativeHandle(ref, () => ({
       insertMention: (agentId: number, label?: string) => {
-        insertMentionNode(editor, String(agentId), 'agent', label || `已删除 智能体`)
+        insertMentionNode(editor, String(agentId), 'agent', label || `已删除智能体`)
       },
       insertCredentialMention: (credentialId: number, label?: string) => {
         insertMentionNode(editor, String(credentialId), 'credential', label || '未知 Credential')

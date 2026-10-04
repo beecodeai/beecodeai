@@ -67,11 +67,11 @@ export function ActionPanel({
 }) {
   if (!mergeAction && !agentAction && !computerSlot) return null
   const labels: Record<Exclude<PullRequestAction, 'merge'>, string> = {
-    update: `让 智能体 更新 ${kind}`,
-    fix_ci: '让 智能体 修复 CI',
-    resolve_conflict: '让 智能体 解决冲突',
-    handle: '让 智能体 处理问题',
-    investigate: '让 智能体 排查问题',
+    update: `让智能体更新 ${kind}`,
+    fix_ci: '让智能体修复 CI',
+    resolve_conflict: '让智能体解决冲突',
+    handle: '让智能体处理问题',
+    investigate: '让智能体排查问题',
   }
   return (
     <section className="shrink-0 space-y-2 bg-background px-4 py-3">
@@ -97,7 +97,7 @@ export function ActionPanel({
           disabled={agentSubmitting}
           onClick={() => onAgentAction(agentAction)}
         >
-          {agentAction === 'investigate' ? '让 智能体 排查修复' : labels[agentAction]}
+          {agentAction === 'investigate' ? '让智能体排查修复' : labels[agentAction]}
         </Button>
       )}
     </section>

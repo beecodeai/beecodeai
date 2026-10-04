@@ -103,7 +103,7 @@ export function useTaskDetailActions(taskId: number | undefined) {
       if (!taskId) return
       const allIds = [...allAgentIds, ...allPausedAgentIds]
       if (allIds.length === 0) {
-        toast.info('没有需要移除的 智能体')
+        toast.info('没有需要移除的智能体')
         return
       }
       const result = await addComment({

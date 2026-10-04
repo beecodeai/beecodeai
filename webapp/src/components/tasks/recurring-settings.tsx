@@ -48,7 +48,7 @@ interface RecurringSettingsProps {
 /** 校验表单状态，返回错误消息或 null */
 export function validateRecurringState(state: RecurringFormState): string | null {
   if (!state.isRecurring) return null
-  if (!state.recurringAgentId) return '请选择默认执行 智能体'
+  if (!state.recurringAgentId) return '请选择默认执行智能体'
   return null
 }
 
@@ -195,7 +195,7 @@ export function RecurringSettings({
           {/* 默认执行 Agent */}
           <div>
             <div className="text-[12px] text-muted-foreground mb-1.5">
-              默认执行 智能体 <span className="text-destructive">*</span>
+              默认执行智能体 <span className="text-destructive">*</span>
             </div>
             <button
               type="button"
@@ -217,7 +217,7 @@ export function RecurringSettings({
               >
                 {selectedAgent
                   ? getComputerOwnedAgentLabel(selectedAgent, computers)
-                  : '选择 智能体'}
+                  : '选择智能体'}
               </span>
             </button>
           </div>
@@ -227,7 +227,7 @@ export function RecurringSettings({
       {/* Agent 选择 Modal（单选） */}
       <PickerModal
         visible={agentSheetOpen}
-        title="选择默认执行 智能体"
+        title="选择默认执行智能体"
         items={executableAgents.map(
           (a): PickerItem => ({
             id: a.id,
@@ -240,7 +240,7 @@ export function RecurringSettings({
           if (typeof item.id === 'number') update({ recurringAgentId: item.id })
         }}
         onClose={() => setAgentSheetOpen(false)}
-        emptyText="还没有 智能体"
+        emptyText="还没有智能体"
       />
 
       {/* RRuleBuilder Drawer */}

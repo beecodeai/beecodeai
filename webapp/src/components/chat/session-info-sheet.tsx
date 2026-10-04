@@ -93,7 +93,7 @@ export function SessionInfoSheet({
           <DrawerDescription className="mt-1 flex flex-wrap gap-x-2 gap-y-1 break-words text-xs">
             <span className="min-w-0">{computerName ?? '未知电脑'}</span>
             <span>·</span>
-            <span className="min-w-0">{agentName ?? '已删除 智能体'}</span>
+            <span className="min-w-0">{agentName ?? '已删除智能体'}</span>
             {sessionId && (
               <>
                 <span>·</span>
@@ -198,7 +198,7 @@ function formatSessionReference({
   return [
     `任务：[${taskLabel}](mention://task/${taskId})（${formatTaskReference(taskId, repoName)}）`,
     `Session ID：${sessionId}`,
-    `智能体：${formatIdentity(agentName ?? '已删除 智能体', agentId)}`,
+    `智能体：${formatIdentity(agentName ?? '已删除智能体', agentId)}`,
     `Computer：${formatIdentity(computerName ?? '未知 Computer', computerId)}`,
   ].join('\n')
 }

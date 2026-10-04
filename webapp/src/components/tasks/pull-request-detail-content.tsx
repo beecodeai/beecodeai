@@ -125,7 +125,7 @@ function mergeStateText(state: PullRequestSnapshot['mergeState']): string {
   if (state === 'blocked') return '暂不可合并'
   if (state === 'conflict') return '存在合并冲突'
   if (state === 'terminal') return '已结束'
-  return '平台未返回可识别的合并状态，可让 智能体 排查或手动刷新'
+  return '平台未返回可识别的合并状态，可让智能体排查或手动刷新'
 }
 
 function MergeStateIcon({ state }: { state: PullRequestSnapshot['mergeState'] }) {

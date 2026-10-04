@@ -65,11 +65,11 @@ function formatEventText(
       const parts: string[] = []
       for (const change of event.changes) {
         if (change.action === 'assign_agent')
-          parts.push(`分配了 智能体: ${getAgentName(change.agentId)}`)
+          parts.push(`分配了智能体：${getAgentName(change.agentId)}`)
         if (change.action === 'pause_agent') parts.push(`${getAgentName(change.agentId)} 已停用`)
         if (change.action === 'resume_agent') parts.push(`${getAgentName(change.agentId)} 恢复`)
         if (change.action === 'remove_agent')
-          parts.push(`移除了 智能体: ${getAgentName(change.agentId)}`)
+          parts.push(`移除了智能体：${getAgentName(change.agentId)}`)
         if (change.action === 'assign_role') {
           const target = change.toAgentId === null ? '未设置' : getAgentName(change.toAgentId)
           parts.push(`${change.role === 'executor' ? '执行者' : '审查者'} → ${target}`)
