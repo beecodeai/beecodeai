@@ -11,6 +11,7 @@ import { useModelPerformanceStore } from '@/services/model-performance-store'
 import { useProviderStore } from '@/services/provider-store'
 import { DataCompletenessNotice } from './data-completeness'
 import {
+  COMPRESSION_LABELS,
   cacheHitRate,
   errorClassLabel,
   formatBytes,
@@ -82,6 +83,7 @@ export const PerformanceModelDetail: FC = () => {
             order: 'impact',
             limit: 5,
             modelOnly: true,
+            problemOnly: true,
           }),
         ])
         if (cancelled) return
@@ -104,6 +106,10 @@ export const PerformanceModelDetail: FC = () => {
   const cacheReadTokens =
     summary?.byModel.reduce((sum, model) => sum + model.cacheReadTokens, 0) ?? 0
   const hitRate = cacheHitRate(cacheReadTokens, inputTokens)
+  const compressionText = Object.entries(summary?.compression ?? {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([kind, count]) => `${COMPRESSION_LABELS[kind] ?? kind} ${count}`)
+    .join(' · ')
   const trend = summary?.trend ?? []
   const trendMax = Math.max(1, ...trend.map((bucket) => bucket.firstModelEventP95 ?? 0))
 
@@ -245,21 +251,15 @@ export const PerformanceModelDetail: FC = () => {
                     label="上行 / 下行"
                     value={`${formatBytes(summary.traffic.requestBytes + summary.traffic.requestHeaderBytes)} / ${formatBytes(summary.traffic.responseBytes + summary.traffic.responseHeaderBytes)}`}
                   />
+                  <BreakdownRow label="压缩" value={compressionText || '—'} />
                 </div>
               </section>
 
-              <section>
-                <SectionLabel
-                  title="异常样本"
-                  subtitle={problems.length > 0 ? '按影响排序 · 最多 5 条' : undefined}
-                />
-                <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
-                  {problems.length === 0 ? (
-                    <p className="px-4 py-6 text-center text-sm text-muted-foreground">
-                      没有异常请求
-                    </p>
-                  ) : (
-                    problems.map((record) => (
+              {problems.length > 0 && (
+                <section>
+                  <SectionLabel title="异常样本" subtitle="按影响排序 · 最多 5 条" />
+                  <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
+                    {problems.map((record) => (
                       <button
                         key={record.id}
                         type="button"
@@ -277,10 +277,10 @@ export const PerformanceModelDetail: FC = () => {
                           {formatMs(record.totalMs)}
                         </span>
                       </button>
-                    ))
-                  )}
-                </div>
-              </section>
+                    ))}
+                  </div>
+                </section>
+              )}
 
               <DataCompletenessNotice totals={summary.totals} />
             </>
