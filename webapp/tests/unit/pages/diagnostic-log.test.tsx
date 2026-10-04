@@ -85,7 +85,7 @@ describe('formatDiagnosticBytes', () => {
 describe('diagnosticExportFilename', () => {
   it('生成可读且带时间戳的 .log 文件名', () => {
     expect(diagnosticExportFilename(new Date('2026-10-04T08:18:01.000Z'))).toBe(
-      'beecodeai-diagnostics-2026-10-04T08-18-01-000Z.log',
+      'beecodeai-diagnostics-2026-10-04T08-18-01-000Z.txt',
     )
   })
 })
@@ -125,7 +125,7 @@ describe('DiagnosticLogPage', () => {
     await waitFor(() => expect(mocks.saveLocalText).toHaveBeenCalledTimes(1))
     expect(mocks.saveLocalText).toHaveBeenCalledWith(
       expect.stringContaining('log line'),
-      expect.stringMatching(/^beecodeai-diagnostics-.*\.log$/),
+      expect.stringMatching(/^beecodeai-diagnostics-.*\.txt$/),
     )
     await waitFor(() => expect(mocks.getSummary).toHaveBeenCalledTimes(2))
     expect(mocks.toastError).not.toHaveBeenCalled()

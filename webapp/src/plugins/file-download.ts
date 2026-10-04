@@ -177,7 +177,8 @@ function saveWebText(text: string, filename: string): void {
   document.body.appendChild(anchor)
   anchor.click()
   anchor.remove()
-  URL.revokeObjectURL(url)
+  // 延迟释放，避免部分浏览器还没开始下载就失效
+  setTimeout(() => URL.revokeObjectURL(url), 0)
   toast.success('已导出', { description: filename })
 }
 

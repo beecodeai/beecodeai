@@ -170,10 +170,15 @@ class CapacitorStorage implements DiagnosticStorage {
 
   async list(): Promise<DiagnosticFileInfo[]> {
     const { Directory, Filesystem } = await this.fs()
-    const result = await Filesystem.readdir({ directory: Directory.Data, path: LOG_DIR })
-    return result.files
-      .filter((file) => file.type !== 'directory')
-      .map((file) => ({ name: file.name, size: file.size ?? 0 }))
+    try {
+      const result = await Filesystem.readdir({ directory: Directory.Data, path: LOG_DIR })
+      return result.files
+        .filter((file) => file.type !== 'directory')
+        .map((file) => ({ name: file.name, size: file.size ?? 0 }))
+    } catch {
+      // 目录尚未创建时视为空列表，避免首屏无谓错误日志。
+      return []
+    }
   }
 
   async read(name: string): Promise<string> {

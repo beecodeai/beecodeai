@@ -30,7 +30,7 @@ function timePart(date: Date): string {
 
 /** 首次导出文件名携带导出时刻，避免多次导出互相覆盖。 */
 export function diagnosticExportFilename(now: Date = new Date()): string {
-  return `beecodeai-diagnostics-${now.toISOString().replace(/[:.]/g, '-')}.log`
+  return `beecodeai-diagnostics-${now.toISOString().replace(/[:.]/g, '-')}.txt`
 }
 
 export function formatDiagnosticBytes(bytes: number): string {

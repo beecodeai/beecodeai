@@ -269,6 +269,8 @@ describe('saveLocalText', () => {
     const append = vi.spyOn(document.body, 'appendChild')
 
     await saveLocalText('hello world', 'diagnostics.log')
+    // revokeObjectURL 延迟到下一 tick，避免下载尚未开始就失效
+    await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(createObjectURL).toHaveBeenCalledTimes(1)
     const anchor = append.mock.calls[0]?.[0] as HTMLAnchorElement

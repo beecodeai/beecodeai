@@ -93,11 +93,11 @@ function ensureLifecycleInitialized(): void {
       })
     },
     onNetworkAvailable: () => {
-      console.info('[lifecycle] networkChange available')
+      console.info('[lifecycle] networkStatusChange available')
       reconnectForNetworkEvent(false)
     },
     onNetworkRecovery: () => {
-      console.info('[lifecycle] networkChange recovered')
+      console.info('[lifecycle] networkStatusChange recovered')
       reconnectForNetworkEvent(true)
     },
   }).catch((err) => {
