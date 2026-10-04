@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './fixtures'
 
 /** 「已关闭」独立按需：展开后才拉取 closed；pinned+closed 任务随 closed 一起出现。 */
@@ -126,6 +126,41 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   expect(recurringTitleBox!.x).toBe(regularMetadataBox!.x)
   expect(recurringMetadataBox!.x).toBe(regularMetadataBox!.x)
   expect(recurringTriggerBox!.x).toBe(regularMetadataBox!.x)
+
+  // 负责人/未指派与 Agent 同排视觉对齐：字号、字重、行高一致，图标同尺寸同线重，负责人保持灰色。
+  const responsibleName = regularCard.locator(
+    '.task-card-responsible-row > span:first-child > span',
+  )
+  const responsibleIcon = regularCard.locator('.task-card-responsible-row > span:first-child svg')
+  const agentName = regularCard.locator('.task-card-agent-row .agent-status-name').first()
+  const agentIcon = regularCard.locator('.task-card-agent-row .agent-status-icon').first()
+  const textMetrics = (locator: Locator) =>
+    locator.evaluate((el) => {
+      const style = getComputedStyle(el)
+      return {
+        fontSize: style.fontSize,
+        fontWeight: style.fontWeight,
+        lineHeight: style.lineHeight,
+      }
+    })
+  const [responsibleNameMetrics, agentNameMetrics] = await Promise.all([
+    textMetrics(responsibleName),
+    textMetrics(agentName),
+  ])
+  expect(responsibleNameMetrics).toEqual(agentNameMetrics)
+  const [responsibleNameColor, metadataColor] = await Promise.all([
+    responsibleName.evaluate((el) => getComputedStyle(el).color),
+    regularMetadata.evaluate((el) => getComputedStyle(el).color),
+  ])
+  expect(responsibleNameColor).toBe(metadataColor)
+  const [responsibleIconBox, agentIconBox] = await Promise.all([
+    responsibleIcon.boundingBox(),
+    agentIcon.boundingBox(),
+  ])
+  expect(responsibleIconBox?.width).toBe(14)
+  expect(responsibleIconBox?.height).toBe(14)
+  expect(agentIconBox?.width).toBe(14)
+  await expect(responsibleIcon).toHaveCSS('stroke-width', '1.8px')
 
   const noAgentCard = page.getByRole('button', { name: '打开任务 暂无 Agent 的待办任务' })
   await expect(noAgentCard).toBeVisible()
