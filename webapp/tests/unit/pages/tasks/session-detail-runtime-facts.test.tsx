@@ -217,20 +217,26 @@ function MissingSessionSubject() {
 describe('SessionDetail runtime facts', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('refreshes runtime facts only when opened and retries only the routed Session', async () => {
+  it('loads runtime facts on entry, refreshes only when opened, and retries only the routed Session', async () => {
     render(<Subject />)
 
+    // 进入会话详情页即读取一次 Runtime 上下文（标题栏环形用量）
+    await waitFor(() => {
+      expect(mocks.runtimeInfo).toHaveBeenCalledWith({ sessionId: 1 })
+    })
+    expect(mocks.runtimeInfo).toHaveBeenCalledTimes(1)
+    // 其余运行事实仍只在详情 Sheet 打开时读取
+    expect(mocks.gitStatus).not.toHaveBeenCalled()
     expect(mocks.refreshSessionStatus).not.toHaveBeenCalled()
     expect(mocks.refreshComputerHealth).not.toHaveBeenCalled()
-    expect(mocks.runtimeInfo).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByText('打开详情'))
     await waitFor(() => {
       expect(mocks.refreshSessionStatus).toHaveBeenCalledWith(1)
       expect(mocks.refreshComputerHealth).toHaveBeenCalledWith(11)
-      expect(mocks.runtimeInfo).toHaveBeenCalledWith({ sessionId: 1 })
       expect(mocks.gitStatus).toHaveBeenCalledWith({ sessionId: 1, computerId: 11 })
     })
+    expect(mocks.runtimeInfo).toHaveBeenCalledTimes(2)
     expect(screen.getByTestId('workdir-fact')).toHaveTextContent(
       JSON.stringify({ status: 'available', value: '/runtime/a ' }),
     )
@@ -238,12 +244,14 @@ describe('SessionDetail runtime facts', () => {
       JSON.stringify({ status: 'available', currentBytes: 123, processCount: 4 }),
     )
 
+    // 关闭 Sheet 不产生新请求
     fireEvent.click(screen.getByText('关闭详情'))
-    expect(mocks.runtimeInfo).toHaveBeenCalledTimes(1)
+    expect(mocks.runtimeInfo).toHaveBeenCalledTimes(2)
     expect(mocks.gitStatus).toHaveBeenCalledTimes(1)
+
     fireEvent.click(screen.getByText('打开详情'))
     await waitFor(() => {
-      expect(mocks.runtimeInfo).toHaveBeenCalledTimes(2)
+      expect(mocks.runtimeInfo).toHaveBeenCalledTimes(3)
       expect(mocks.gitStatus).toHaveBeenCalledTimes(2)
     })
 
@@ -253,6 +261,7 @@ describe('SessionDetail runtime facts', () => {
       expect(mocks.refreshSessionStatus).toHaveBeenCalledWith(2)
       expect(mocks.refreshComputerHealth).toHaveBeenCalledWith(12)
       expect(mocks.runtimeInfo).toHaveBeenCalledWith({ sessionId: 2 })
+      expect(mocks.gitStatus).toHaveBeenCalledWith({ sessionId: 2, computerId: 12 })
     })
     expect(screen.getByTestId('workdir-fact')).toHaveTextContent(
       JSON.stringify({ status: 'unavailable', reason: 'ended' }),
