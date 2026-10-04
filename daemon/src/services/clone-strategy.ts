@@ -179,25 +179,38 @@ export async function cloneRepoOptimized(
 
   return withRepoLock(repoId, async () => {
     const warnings: string[] = []
-    const { cachePath, warning } = await ensureRepoCached(repoId, gitUrl, branch)
-    if (warning) warnings.push(warning)
-
-    let preparedCache: Awaited<ReturnType<typeof prepareWorkdirCache>> = null
     try {
-      preparedCache = await prepareWorkdirCache(repoId, cachePath, allowRepoSetup, workdirCacheJson)
-    } catch (error) {
-      warnings.push(formatWorkdirCacheWarning(error))
-    }
+      const { cachePath, warning } = await ensureRepoCached(repoId, gitUrl, branch)
+      if (warning) warnings.push(warning)
 
-    const hydrateWarning = await cloneToWorkdir(
-      workdir,
-      repoId,
-      cachePath,
-      gitUrl,
-      branch,
-      preparedCache,
-    )
-    if (hydrateWarning) warnings.push(hydrateWarning)
-    return warnings.length > 0 ? warnings.join('\n') : undefined
+      let preparedCache: Awaited<ReturnType<typeof prepareWorkdirCache>> = null
+      try {
+        preparedCache = await prepareWorkdirCache(
+          repoId,
+          cachePath,
+          allowRepoSetup,
+          workdirCacheJson,
+        )
+      } catch (error) {
+        warnings.push(formatWorkdirCacheWarning(error))
+      }
+
+      const hydrateWarning = await cloneToWorkdir(
+        workdir,
+        repoId,
+        cachePath,
+        gitUrl,
+        branch,
+        preparedCache,
+      )
+      if (hydrateWarning) warnings.push(hydrateWarning)
+      return warnings.length > 0 ? warnings.join('\n') : undefined
+    } catch (error) {
+      // 克隆中途失败时，已累积的 warning（如 cache 失败）不能随异常一起丢弃。
+      if (warnings.length > 0) {
+        console.warn(`[workdir] Repo ${repoId} warnings before failure: ${warnings.join(' | ')}`)
+      }
+      throw error
+    }
   })
 }
