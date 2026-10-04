@@ -247,8 +247,8 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .description('更新任务')
     .requiredOption('--id <id>', '任务 ID', parseTaskId)
     .option('--title <title>', '新标题')
-    .option('--description <desc>', '任务描述')
-    .option('--description-file <path>', '从文件读取任务描述（长内容或含代码块时使用）')
+    .option('--description <desc>', '任务描述（仅待办任务可修改）')
+    .option('--description-file <path>', '从文件读取任务描述（仅待办任务可修改）')
     .action(
       withErrorHandling(
         async (opts: {
