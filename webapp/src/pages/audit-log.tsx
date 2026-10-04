@@ -731,7 +731,7 @@ function FilterDrawer({
                   />
                   <Input
                     value={query}
-                    placeholder={view === 'action' ? '搜索 method' : '搜索用户 / 智能体'}
+                    placeholder={view === 'action' ? '搜索方法名' : '搜索用户 / 智能体'}
                     className="pl-9"
                     onChange={(event) => setQuery(event.target.value)}
                   />

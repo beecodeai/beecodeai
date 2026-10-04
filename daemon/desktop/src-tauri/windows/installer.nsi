@@ -12,7 +12,7 @@
   !error "WEBVIEW2_LOADER_DLL is required"
 !endif
 !ifndef OUTFILE
-  !define OUTFILE "BeeCodeAI-Setup.exe"
+  !define OUTFILE "艺爪编程安装程序.exe"
 !endif
 !ifndef BUILD_ID
   !error "BUILD_ID is required"
@@ -21,7 +21,7 @@
   !error "DEPLOYMENT is required"
 !endif
 
-Name "BeeCodeAI ${DEPLOYMENT}"
+Name "艺爪编程 ${DEPLOYMENT}"
 OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\BeeCodeAI-${DEPLOYMENT}"
 ; Daemon 只监听 loopback 并经反向隧道出站，安装器不需要任何入站防火墙规则；
@@ -36,11 +36,11 @@ Var installConfig
 Var installConfigProvided
 VIProductVersion "0.1.0.0"
 VIFileVersion "0.1.0.0"
-VIAddVersionKey "ProductName" "BeeCodeAI ${DEPLOYMENT}"
-VIAddVersionKey "FileDescription" "BeeCodeAI ${DEPLOYMENT} Desktop"
+VIAddVersionKey "ProductName" "艺爪编程 ${DEPLOYMENT}"
+VIAddVersionKey "FileDescription" "艺爪编程 ${DEPLOYMENT} Desktop"
 VIAddVersionKey "FileVersion" "0.1.0.0"
 VIAddVersionKey "ProductVersion" "0.1.0.0"
-VIAddVersionKey "LegalCopyright" "BeeCodeAI"
+VIAddVersionKey "LegalCopyright" "艺爪编程"
 
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
@@ -143,12 +143,12 @@ Function CheckWebView2
     ReadRegStr $0 HKLM "Software\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
   ${EndIf}
   ${If} $0 == ""
-    MessageBox MB_ICONSTOP "BeeCodeAI 需要 Microsoft Edge WebView2 Runtime。请先安装 WebView2 后重试。" /SD IDOK
+    MessageBox MB_ICONSTOP "艺爪编程 需要 Microsoft Edge WebView2 Runtime。请先安装 WebView2 后重试。" /SD IDOK
     Abort
   ${EndIf}
 FunctionEnd
 
-Section "BeeCodeAI"
+Section "艺爪编程"
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   File "installer-transaction.ps1"
@@ -184,7 +184,7 @@ uninstaller_written:
     Abort
 run_registered:
   ClearErrors
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI ${DEPLOYMENT}" "DisplayName" "BeeCodeAI ${DEPLOYMENT}"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI ${DEPLOYMENT}" "DisplayName" "艺爪编程 ${DEPLOYMENT}"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI ${DEPLOYMENT}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI ${DEPLOYMENT}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI ${DEPLOYMENT}" "BuildId" "${BUILD_ID}"
@@ -195,7 +195,8 @@ arp_registered:
   Push "validate"
   Call RunTransaction
   ClearErrors
-  CreateShortCut "$SMPROGRAMS\BeeCodeAI ${DEPLOYMENT}.lnk" "$INSTDIR\beecodeai-desktop.exe"
+  Delete "$SMPROGRAMS\BeeCodeAI ${DEPLOYMENT}.lnk"
+  CreateShortCut "$SMPROGRAMS\艺爪编程 ${DEPLOYMENT}.lnk" "$INSTDIR\beecodeai-desktop.exe"
   IfErrors 0 shortcut_written
     StrCpy $installFailure "CreateShortCut failed"
     Abort
@@ -212,9 +213,10 @@ Section "Uninstall"
   nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\installer-transaction.ps1" -Phase uninstall -Root "$INSTDIR" -Deployment "${DEPLOYMENT}"'
   Pop $0
   ${If} $0 != 0
-    MessageBox MB_ICONSTOP "BeeCodeAI 仍在运行，卸载已取消。请先关闭 BeeCodeAI 后重试。" /SD IDOK
+    MessageBox MB_ICONSTOP "艺爪编程 仍在运行，卸载已取消。请先关闭 艺爪编程 后重试。" /SD IDOK
     Abort
   ${EndIf}
+  Delete "$SMPROGRAMS\艺爪编程 ${DEPLOYMENT}.lnk"
   Delete "$SMPROGRAMS\BeeCodeAI ${DEPLOYMENT}.lnk"
   Delete "$INSTDIR\beecodeai.exe"
   Delete "$INSTDIR\beecodeai-desktop.exe"
@@ -224,7 +226,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\.previous.staging"
   RMDir /r "$INSTDIR\.previous.old"
   IfErrors 0 files_deleted
-    MessageBox MB_ICONSTOP "BeeCodeAI 文件仍被占用，卸载失败。请关闭相关进程后重试。" /SD IDOK
+    MessageBox MB_ICONSTOP "艺爪编程 文件仍被占用，卸载失败。请关闭相关进程后重试。" /SD IDOK
     Abort
 files_deleted:
   Delete "$INSTDIR\installer-transaction.ps1"
@@ -234,7 +236,7 @@ files_deleted:
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   IfErrors 0 uninstall_complete
-    MessageBox MB_ICONSTOP "BeeCodeAI 安装目录仍有文件，卸载失败。请关闭相关进程后重试。" /SD IDOK
+    MessageBox MB_ICONSTOP "艺爪编程 安装目录仍有文件，卸载失败。请关闭相关进程后重试。" /SD IDOK
     Abort
 uninstall_complete:
 SectionEnd

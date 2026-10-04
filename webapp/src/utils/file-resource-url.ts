@@ -69,7 +69,7 @@ export async function getFileResourceUrl(
   const mapped = buildFileResourceUrl(ref, options, fileAccessPaths)
   if (!isFileResourceUrl(mapped)) return mapped
   const client = getClient()
-  if (!client) throw new Error('无法连接 Server，请稍后重试')
+  if (!client) throw new Error('无法连接服务器，请稍后重试')
   const { accessPath } = await client.file.createAccessUrl(ref)
   return buildFileResourceUrl(accessPath, options)
 }

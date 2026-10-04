@@ -1,6 +1,6 @@
 # 运维拆线：切到反向 WebSocket 隧道（Server↔Daemon）
 
-本文是把一套已在运行的 BeeCodeAI 从「Server 直连 Daemon（HTTP）」切到「Daemon 反向 WebSocket 隧道」的一次性运维步骤。
+本文是把一套已在运行的 艺爪编程 从「Server 直连 Daemon（HTTP）」切到「Daemon 反向 WebSocket 隧道」的一次性运维步骤。
 
 **核心约束**：本次切换**无 DB 迁移、无灰度、无双模兼容**。Server 与 Daemon 必须一次性升到**同一版本**，不能只升一端；**回滚也是整栈同版本回退**。
 
@@ -63,7 +63,7 @@ sudo ./deploy.sh
 - 界面：电脑详情 → 有新版本时点「升级」，选到目标 buildId；
 - 静默/离线：解压同版本安装包后重跑安装入口（保留现有配置）：
   - Linux/macOS：`bash install.sh --config '<配置码>' --deployment <代号>`（已有有效配置时可省略 `--config`）；
-  - Windows：`BeeCodeAI-Setup.exe /S --config '<配置码>'`，或界面升级。
+  - Windows：`艺爪编程安装程序.exe /S --config '<配置码>'`，或界面升级。
 
 - 新 Daemon 启动后主动连接 Server 的 `/api/ws/daemon`，连接成功即完成注册；不再向 Server 自报地址。
 - 升级/卸载**不再创建或删除任何入站防火墙规则**；Windows hostSync 原地升级也不碰防火墙。

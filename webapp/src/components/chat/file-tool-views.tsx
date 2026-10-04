@@ -63,9 +63,9 @@ export function ShikiCodeBlock({ code, lang, filename, className }: ShikiCodeBlo
     <div className={cn('rounded-lg overflow-hidden border border-border', className)}>
       <div className="flex items-center justify-between bg-muted/70 px-3 py-1.5 text-xs">
         <span className="text-muted-foreground font-medium truncate">
-          {filename || lang || 'code'}
+          {filename || lang || '代码'}
           {lineCount > 0 && (
-            <span className="ml-2 text-muted-foreground/50 font-normal">{lineCount} ln</span>
+            <span className="ml-2 text-muted-foreground/50 font-normal">{lineCount} 行</span>
           )}
         </span>
         <button
@@ -168,7 +168,7 @@ export function ReadToolView({ input, result, imageUrls }: ReadToolViewProps) {
 
     return (
       <div>
-        <FilePathHeader icon={FileText} filePath={parsed.filePath} badge="Read" />
+        <FilePathHeader icon={FileText} filePath={parsed.filePath} badge="读取" />
         <div className="rounded-lg overflow-hidden border border-border">
           <button
             type="button"
@@ -198,7 +198,7 @@ export function ReadToolView({ input, result, imageUrls }: ReadToolViewProps) {
 
   return (
     <div>
-      <FilePathHeader icon={FileText} filePath={parsed.filePath} badge="Read" />
+      <FilePathHeader icon={FileText} filePath={parsed.filePath} badge="读取" />
       <ShikiCodeBlock code={content} lang={lang} filename={parsed.filePath} />
     </div>
   )
@@ -219,7 +219,7 @@ export function WriteToolView({ input }: WriteToolViewProps) {
 
   return (
     <div>
-      <FilePathHeader icon={FilePlus} filePath={parsed.filePath} badge="Write" />
+      <FilePathHeader icon={FilePlus} filePath={parsed.filePath} badge="写入" />
       <ShikiCodeBlock code={parsed.content} lang={lang} filename={parsed.filePath} />
     </div>
   )
@@ -240,7 +240,7 @@ export function EditToolView({ input }: EditToolViewProps) {
 
   return (
     <div>
-      <FilePathHeader icon={FilePen} filePath={parsed.filePath} badge="Edit" />
+      <FilePathHeader icon={FilePen} filePath={parsed.filePath} badge="编辑" />
       <ShikiCodeBlock code={diff} lang="diff" filename={parsed.filePath} />
     </div>
   )

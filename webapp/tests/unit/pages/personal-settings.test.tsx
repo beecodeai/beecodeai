@@ -56,9 +56,9 @@ describe('Personal settings', () => {
     const actions = Array.from(container.querySelectorAll('[role="button"]')).map((node) =>
       node.getAttribute('aria-label'),
     )
-    expect(actions.at(-1)).toBe('更换 Server')
+    expect(actions.at(-1)).toBe('更换服务器')
 
-    fireEvent.click(screen.getByRole('button', { name: '更换 Server' }))
+    fireEvent.click(screen.getByRole('button', { name: '更换服务器' }))
     expect(confirm).not.toHaveBeenCalled()
     expect(mocks.switchServer).toHaveBeenCalledOnce()
   })

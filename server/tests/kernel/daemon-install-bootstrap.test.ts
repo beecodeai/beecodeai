@@ -47,7 +47,7 @@ function metadata(overrides: Partial<DaemonArtifactMetadata> = {}): DaemonArtifa
         target: 'windows-x64-setup',
         platform: 'windows',
         arch: 'x64',
-        file: 'BeeCodeAI-Setup.exe',
+        file: '艺爪编程安装程序.exe',
         format: 'exe',
         sha256: 'c'.repeat(64),
         size: 100,
@@ -123,7 +123,7 @@ describe('install bootstrap script generation', () => {
       metadata: metadata(),
     })
     expect(script).not.toBeNull()
-    expect(script).toContain(`${serverUrl}/dl/${buildId}/BeeCodeAI-Setup.exe`)
+    expect(script).toContain(`${serverUrl}/dl/${buildId}/艺爪编程安装程序.exe`)
     expect(script).toContain(`'${'c'.repeat(64)}'`)
     expect(script).toContain('Invoke-WebRequest')
     expect(script).toContain('-UseBasicParsing')
@@ -219,7 +219,7 @@ describe('install bootstrap routes', () => {
 
     const ps1 = await app.request('/install.ps1')
     expect(ps1.status).toBe(200)
-    expect(await ps1.text()).toContain('BeeCodeAI-Setup.exe')
+    expect(await ps1.text()).toContain('艺爪编程安装程序.exe')
   })
 
   it('fails closed when there is no artifact', async () => {

@@ -505,9 +505,9 @@ export function RepoForm() {
                 <FormField label="初始化脚本">
                   <div className="flex items-center justify-between">
                     <div>
-                      <p className="text-sm">允许执行 Repo setup（init/cache）</p>
+                      <p className="text-sm">允许执行代码库初始化（init/cache）</p>
                       <p className="text-xs text-muted-foreground">
-                        开启后会执行所选来源的初始化脚本和 Workdir Cache 命令
+                        开启后会执行所选来源的初始化脚本和工作目录缓存命令
                       </p>
                     </div>
                     <button
@@ -538,7 +538,7 @@ export function RepoForm() {
                 />
                 <RepoSetupField
                   kind="workdir-cache"
-                  label="Workdir Cache 来源"
+                  label="工作目录缓存来源"
                   filePath=".beecodeai/workdir-cache.json"
                   source={workdirCacheSource}
                   value={workdirCacheJson}
@@ -576,7 +576,7 @@ export function RepoForm() {
             </p>
           ) : repoType === 'local_path' ? (
             <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-              智能体从固定任务目录启动，需要操作代码时自行进入该路径。BeeCodeAI 不创建或清理该路径。
+              智能体从固定任务目录启动，需要操作代码时自行进入该路径。艺爪编程不创建或清理该路径。
             </p>
           ) : (
             <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
@@ -806,9 +806,9 @@ export function RepoForm() {
               <FormField label="初始化脚本">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-sm">允许执行 Repo setup（init/cache）</p>
+                    <p className="text-sm">允许执行代码库初始化（init/cache）</p>
                     <p className="text-xs text-muted-foreground">
-                      开启后会执行所选来源的初始化脚本和 Workdir Cache 命令
+                      开启后会执行所选来源的初始化脚本和工作目录缓存命令
                     </p>
                   </div>
                   <button
@@ -839,7 +839,7 @@ export function RepoForm() {
               />
               <RepoSetupField
                 kind="workdir-cache"
-                label="Workdir Cache 来源"
+                label="工作目录缓存来源"
                 filePath=".beecodeai/workdir-cache.json"
                 source={workdirCacheSource}
                 value={workdirCacheJson}
@@ -888,7 +888,7 @@ export function RepoForm() {
 
         {isLocalPath ? (
           <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-            智能体从固定任务目录启动，需要操作代码时自行进入该路径。BeeCodeAI 不创建或清理该路径。
+            智能体从固定任务目录启动，需要操作代码时自行进入该路径。艺爪编程不创建或清理该路径。
           </p>
         ) : isGit ? (
           <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">

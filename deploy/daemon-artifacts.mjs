@@ -120,7 +120,7 @@ function packageTarget({
 	mkdirSync(packageDir, { recursive: true });
 	const binaryName =
 		definition.platform === "windows" ? "beecodeai.exe" : "beecodeai";
-	const setupName = "BeeCodeAI-Setup.exe";
+	const setupName = "艺爪编程安装程序.exe";
 	copyFileSync(rawBinary, join(packageDir, binaryName));
 	const setupPath =
 		definition.platform === "windows" ? windowsSetupPath ?? join(releaseDir, setupName) : null;
@@ -145,7 +145,7 @@ function packageTarget({
 				desktopAudit.desktop?.file !== "beecodeai-desktop.exe" ||
 				desktopAudit.desktop?.sha256 !== sha256(windowsDesktopPath) ||
 				desktopAudit.desktop?.fileSize !== statSync(windowsDesktopPath).size ||
-				desktopAudit.setup?.file !== "BeeCodeAI-Setup.exe" ||
+				desktopAudit.setup?.file !== "艺爪编程安装程序.exe" ||
 				desktopAudit.setup?.sha256 !== sha256(setupPath) ||
 				desktopAudit.setup?.fileSize !== setupStats.size
 			) {

@@ -40,7 +40,7 @@ function targetFixtures() {
 		{ target: "macos-x64", platform: "macos", arch: "x64", file: "beecodeai-macos-x64.zip", format: "zip" },
 		{ target: "macos-arm64", platform: "macos", arch: "arm64", file: "beecodeai-macos-arm64.zip", format: "zip" },
 		{ target: "windows-x64", platform: "windows", arch: "x64", file: "beecodeai-windows-x64.exe", format: "raw" },
-		{ target: "windows-x64-setup", platform: "windows", arch: "x64", file: "BeeCodeAI-Setup.exe", format: "exe" },
+		{ target: "windows-x64-setup", platform: "windows", arch: "x64", file: "艺爪编程安装程序.exe", format: "exe" },
 	];
 }
 
@@ -152,9 +152,6 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 
 	const artifacts = join(bundle, "server-artifacts", buildId);
 	assert.deepEqual(readdirSync(artifacts).sort(), [
-		"BeeCodeAI-Setup.exe",
-		"BeeCodeAI-dev-" + buildId + ".apk",
-		"BeeCodeAI-prod-" + buildId + ".apk",
 		"beecodeai-linux-arm64.tar.gz",
 		"beecodeai-linux-x64.tar.gz",
 		"beecodeai-macos-arm64.zip",
@@ -163,6 +160,9 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 		"install.ps1",
 		"install.sh",
 		"metadata.json",
+		"艺爪编程-开发版-" + buildId + ".apk",
+		"艺爪编程-正式版-" + buildId + ".apk",
+		"艺爪编程安装程序.exe",
 	]);
 	const metadata = JSON.parse(readFileSync(join(artifacts, "metadata.json"), "utf8"));
 	assert.equal(metadata.schemaVersion, 1);
@@ -176,13 +176,13 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 	assert.deepEqual(metadata.apps, [
 		{
 			name: "prod",
-			file: "BeeCodeAI-prod-" + buildId + ".apk",
+			file: "艺爪编程-正式版-" + buildId + ".apk",
 			sha256: sha256(join(distDir, "app", "prod.apk")),
 			size: statSync(join(distDir, "app", "prod.apk")).size,
 		},
 		{
 			name: "dev",
-			file: "BeeCodeAI-dev-" + buildId + ".apk",
+			file: "艺爪编程-开发版-" + buildId + ".apk",
 			sha256: sha256(join(distDir, "app", "dev.apk")),
 			size: statSync(join(distDir, "app", "dev.apk")).size,
 		},

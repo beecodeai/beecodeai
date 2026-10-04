@@ -120,7 +120,7 @@ describe('createMimoWorkerSession', () => {
       directory: '/workspace/a',
     })
     expect(mockCreateSession).toHaveBeenCalledWith({
-      body: { title: 'BeeCodeAI Session 585616' },
+      body: { title: '艺爪编程会话 585616' },
       throwOnError: true,
     })
     expect(mockMimoSession).toHaveBeenCalledWith(

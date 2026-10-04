@@ -349,7 +349,7 @@ export function useComputerDetailData(computerId: number | undefined) {
       if (computerId === undefined || upgradeInFlight.current) return
       const client = getClient()
       if (!client) {
-        setUpgrade({ phase: 'failed', target: buildId, message: '未连接 Server' })
+        setUpgrade({ phase: 'failed', target: buildId, message: '未连接服务器' })
         return
       }
       upgradeInFlight.current = true

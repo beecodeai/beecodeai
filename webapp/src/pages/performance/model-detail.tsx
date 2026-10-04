@@ -64,7 +64,7 @@ export const PerformanceModelDetail: FC = () => {
       setError(null)
       try {
         const client = getClient()
-        if (!client) throw new Error('未连接 Server')
+        if (!client) throw new Error('未连接服务器')
         const until = Date.now()
         const since = until - days * 24 * 60 * 60 * 1000
         const [nextSummary, nextProblems] = await Promise.all([

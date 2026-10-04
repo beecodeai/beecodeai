@@ -53,7 +53,7 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
         errorByComputerId: { ...state.errorByComputerId, [computerId]: null },
       }))
       try {
-        if (!client) throw new Error('未连接 Server')
+        if (!client) throw new Error('未连接服务器')
         const response = await client.computer.runtimeInfo({ id: computerId })
         if (requestGeneration !== connectionGeneration) return
         set((state) => ({

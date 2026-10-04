@@ -1,4 +1,4 @@
-import { cp, mkdir, rm, stat, writeFile } from 'node:fs/promises'
+import { cp, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { globSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
@@ -132,7 +132,9 @@ if (!desktopBytes.includes(Buffer.from(`com.beecodeai.desktop.${deployment}`))) 
 }
 const desktopDigest = createHash('sha256').update(desktopBytes).digest('hex')
 const desktopAudit = join(output, 'beecodeai-desktop-windows-x64.audit.json')
-const setup = join(output, 'BeeCodeAI-Setup.exe')
+const setup = join(output, '艺爪编程安装程序.exe')
+// NSIS 经 wine 的命令行不保留非 ASCII：先输出 ASCII 临时名，宿主机再重命名。
+const setupTemp = join(output, 'setup-output.exe')
 const repoRoot = resolve(root, '../..')
 const winePath = (path) => `Z:\\workspace${path.slice(repoRoot.length).replaceAll('/', '\\')}`
 await mkdir(output, { recursive: true })
@@ -142,14 +144,17 @@ await run('docker', [
   '-w', '/workspace',
   nsisImage,
   'makensis',
+  '/INPUTCHARSET',
+  'UTF8',
   `/DBUILD_ID=${buildId}`,
   `/DDEPLOYMENT=${deployment}`,
   `/DDAEMON_EXE=${winePath(daemon)}`,
   `/DDESKTOP_EXE=${winePath(desktopExe)}`,
   `/DWEBVIEW2_LOADER_DLL=${winePath(webView2Loader)}`,
-  `/DOUTFILE=${winePath(setup)}`,
+  `/DOUTFILE=${winePath(setupTemp)}`,
   'daemon/desktop/src-tauri/windows/installer.nsi',
 ], process.env)
+await rename(setupTemp, setup)
 const setupStats = await stat(setup)
 const setupDigest = createHash('sha256').update(await readFile(setup)).digest('hex')
 await writeFile(
@@ -160,7 +165,7 @@ await writeFile(
     daemon: { file: 'beecodeai.exe', sha256: createHash('sha256').update(await readFile(daemon)).digest('hex'), fileSize: (await stat(daemon)).size },
     desktop: { file: 'beecodeai-desktop.exe', sha256: desktopDigest, fileSize: (await stat(desktopExe)).size },
     webView2Loader: { file: 'WebView2Loader.dll', sha256: createHash('sha256').update(await readFile(webView2Loader)).digest('hex'), fileSize: (await stat(webView2Loader)).size },
-    setup: { file: 'BeeCodeAI-Setup.exe', sha256: setupDigest, fileSize: setupStats.size },
+    setup: { file: '艺爪编程安装程序.exe', sha256: setupDigest, fileSize: setupStats.size },
     toolchain,
   }, null, 2)}\n`,
 )

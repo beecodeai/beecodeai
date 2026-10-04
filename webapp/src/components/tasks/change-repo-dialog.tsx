@@ -84,7 +84,7 @@ export function ChangeRepoDialog({ open, onClose, taskId, currentRepoId }: Chang
           <DialogDescription>
             更换代码库前将停止并移除智能体、关闭自动跟进和重复调度，并将现有对话
             标记为废弃。消息、managed workdir
-            及其中未提交的改动会随本地执行数据一起清理；任务状态仍保持 Open 或 Closed。
+            及其中未提交的改动会随本地执行数据一起清理；任务状态仍保持开放中或已关闭。
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

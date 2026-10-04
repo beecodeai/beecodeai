@@ -27,10 +27,10 @@ export function AboutPage() {
   const downloadBase = (getServerUrl() ?? '').replace(/\/+$/, '')
   const artifactBuildId = serverBuild.state === 'ready' ? serverBuild.buildId : undefined
   const apkUrl = artifactBuildId
-    ? `${downloadBase}/dl/${artifactBuildId}/BeeCodeAI-prod-${artifactBuildId}.apk`
+    ? `${downloadBase}/dl/${artifactBuildId}/艺爪编程-正式版-${artifactBuildId}.apk`
     : null
   const setupExeUrl = artifactBuildId
-    ? `${downloadBase}/dl/${artifactBuildId}/BeeCodeAI-Setup.exe`
+    ? `${downloadBase}/dl/${artifactBuildId}/艺爪编程安装程序.exe`
     : null
 
   return (
@@ -43,7 +43,7 @@ export function AboutPage() {
         <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
           <BuildRow label="Web/APP" value={buildId ?? '开发构建'} />
           <BuildRow
-            label="Server"
+            label="服务器"
             value={serverText}
             state={serverBuild.state === 'ready' ? 'neutral' : serverBuild.state}
           />
@@ -64,7 +64,7 @@ export function AboutPage() {
             <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
               <DownloadRow
                 label="安卓 App"
-                note="当前为 debug 签名"
+                note="当前为调试签名"
                 url={apkUrl}
                 onCopy={() => void copy(apkUrl)}
               />

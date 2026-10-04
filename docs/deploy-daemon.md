@@ -58,7 +58,7 @@ Linux/macOS 解压发布包后执行：
 Windows 图形安装先运行 Setup，再在安装后的 Desktop 主界面粘贴同一个配置码。自动化安装直接执行：
 
 ```powershell
-.\BeeCodeAI-Setup.exe /S --config 'beecodeai_<Server 生成的配置码>'
+.\艺爪编程安装程序.exe /S --config 'beecodeai_<Server 生成的配置码>'
 ```
 
 仅 `/S` 是 Windows 的保配置重装/升级入口：已有有效配置时不改写配置并重启 Daemon；全新无配置安装后 Daemon Scheduled Task 保持禁用，Desktop 的托盘、开始菜单和手动启动配置入口仍可用。Windows 安装/卸载的 daemon 侧动作统一委托 `beecodeai.exe daemon install|uninstall`；安装器不再创建任何程序级入站防火墙规则（Daemon 只绑 loopback，局域网不可达，无需放行）。之后可在 Desktop 粘贴配置码，或用上述带 `--config` 的静默安装命令完成配置并启动。仓库内 `deploy-wrapper.ps1` 和 `release-acceptance-controller.ps1` 只用于正式制品验收，不是普通部署入口。

@@ -154,7 +154,7 @@ describe('RuntimeSection 渲染状态机', () => {
 
     expect(screen.getByText('正在安装…')).toBeInTheDocument()
     expect(screen.getByText('此平台暂不支持')).toBeInTheDocument()
-    expect(screen.getByText('随 Daemon 提供')).toBeInTheDocument()
+    expect(screen.getByText('随守护进程提供')).toBeInTheDocument()
     for (const button of screen.getAllByRole('button', { name: /安装中|安装/ })) {
       expect(button).toBeDisabled()
       fireEvent.click(button)

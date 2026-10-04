@@ -128,7 +128,7 @@ export function ModelSelectField({
       : provider && value.modelId && provider.models.some((model) => model.id === value.modelId)
         ? `${provider.name} · ${value.modelId}`
         : value.providerId
-          ? `自配模型配置不可用 · Provider #${value.providerId} · ${value.modelId ?? '未指定模型 ID'}`
+          ? `自配模型配置不可用 · 配置 #${value.providerId} · ${value.modelId ?? '未指定模型 ID'}`
           : ''
 
   useEffect(() => {
@@ -162,7 +162,7 @@ export function ModelSelectField({
       }
       try {
         const client = getClient()
-        if (!client) throw new Error('未连接 Server')
+        if (!client) throw new Error('未连接服务器')
         const result = await client.codebuddy.authStatus({
           computerId,
           attemptId: authAttemptId,
@@ -207,7 +207,7 @@ export function ModelSelectField({
     setAuthLoading(true)
     try {
       const client = getClient()
-      if (!client) throw new Error('未连接 Server')
+      if (!client) throw new Error('未连接服务器')
       const result = await client.codebuddy.authStart({
         computerId,
         attemptId,

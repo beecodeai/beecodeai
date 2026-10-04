@@ -26,7 +26,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   await expect(page.getByText('配置码（24 小时内有效）：')).toBeVisible()
   await expect(page.getByRole('button', { name: '复制命令' })).toBeVisible()
   await expect(page.getByRole('button', { name: '复制配置码' })).toBeVisible()
-  await expect(page.getByRole('link', { name: '下载 BeeCodeAI-Setup.exe' })).toBeVisible()
+  await expect(page.getByRole('link', { name: '下载艺爪编程安装程序.exe' })).toBeVisible()
 
   // 收起安装面板，回到列表再进入详情
   await page.getByRole('button', { name: '安装 / 重新安装' }).click()

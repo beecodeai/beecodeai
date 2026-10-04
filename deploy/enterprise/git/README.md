@@ -63,7 +63,7 @@ rm -f ~/.local/bin/tea
 ~~~
 
 - token 经环境变量 GITEA_SERVER_TOKEN 传给 tea，避免进 argv；临时文件用完即删。
-- 客户不需要 CLI 时可跳过本节；BeeCodeAI 接入 Gitea 的说明见 docs/gitea-integration.md。
+- 客户不需要 CLI 时可跳过本节；艺爪编程接入 Gitea 的说明见 docs/gitea-integration.md。
 
 ## 运行期网络前提
 

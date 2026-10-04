@@ -102,9 +102,9 @@ describe('InstallPanel', () => {
     await screen.findByText(posixCommand)
 
     expect(screen.getByText(daemonInstallConfig)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '下载 BeeCodeAI-Setup.exe' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: '下载艺爪编程安装程序.exe' })).toHaveAttribute(
       'href',
-      `http://browser.test:9630/dl/${BUILD}/BeeCodeAI-Setup.exe`,
+      `http://browser.test:9630/dl/${BUILD}/艺爪编程安装程序.exe`,
     )
   })
 

@@ -22,6 +22,7 @@ interface TaskDescriptionItem {
   description: string
   createdAt: number
   fileAccessPaths?: Record<string, string>
+  createdByUserId?: number | null
 }
 
 /** 展示项：任务描述或事件，可附带挂在它下面的轻回复 chip。 */
@@ -102,7 +103,9 @@ function singleReactionChip(reaction: ReactionEvent): ReactionChip | null {
 }
 
 export function buildTaskDisplayItems(
-  task: Pick<TaskConfig, 'id' | 'description' | 'createdAt' | 'fileAccessPaths'> | undefined,
+  task:
+    | Pick<TaskConfig, 'id' | 'description' | 'createdAt' | 'fileAccessPaths' | 'createdByUserId'>
+    | undefined,
   events: TaskEvent[],
 ): TaskDisplayItem[] {
   const visibleEvents = events.filter((event) => event.type !== 'task_created')
@@ -136,6 +139,7 @@ export function buildTaskDisplayItems(
       description: task.description,
       createdAt: task.createdAt,
       fileAccessPaths: task.fileAccessPaths,
+      createdByUserId: task.createdByUserId,
     },
     ...items,
   ]
@@ -161,6 +165,8 @@ interface TaskDisplayItemContentProps {
   item: TaskDisplayItem
   taskId: number
   getAgentName: (agentId: number) => string
+  getUserName: (userId: number) => string
+  currentUserId: number | undefined
   onMentionClick: ComponentProps<typeof CommentCard>['onMentionClick']
   onRetry: ComponentProps<typeof CommentCard>['onRetry']
   expanded: boolean
@@ -174,6 +180,8 @@ export function TaskDisplayItemContent({
   item,
   taskId,
   getAgentName,
+  getUserName,
+  currentUserId,
   onMentionClick,
   onRetry,
   expanded,
@@ -192,10 +200,16 @@ export function TaskDisplayItemContent({
       : undefined
 
   if (item.type === 'task_description') {
+    const authorName =
+      item.createdByUserId == null
+        ? '未知用户'
+        : item.createdByUserId === currentUserId
+          ? '我'
+          : getUserName(item.createdByUserId)
     return (
       <div className="px-3 py-2 lg:px-4 flex flex-col items-end">
         <div className="flex items-center gap-2 mb-1 flex-row-reverse">
-          <span className="text-[16px] font-medium text-slate-600">Boss</span>
+          <span className="text-[16px] font-medium text-slate-600">{authorName}</span>
           <span className="text-[12px] text-slate-400">{formatDateTime(item.createdAt)}</span>
         </div>
         <div className="w-full rounded-2xl bg-primary/10 text-foreground rounded-tr-md px-4 py-2.5 break-words">

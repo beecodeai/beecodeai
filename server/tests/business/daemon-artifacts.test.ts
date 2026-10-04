@@ -50,7 +50,7 @@ describe('resolveDaemonInstallPlan', () => {
       // selection must not depend on metadata.targets order.
       metadataTarget({
         target: 'windows-x64-setup',
-        file: 'BeeCodeAI-Setup.exe',
+        file: '艺爪编程安装程序.exe',
         format: 'exe',
         sha256: 'b'.repeat(64),
       }),
@@ -95,14 +95,14 @@ describe('resolveDaemonInstallPlan', () => {
 
   it('rejects a pre-T8 Windows target that is not a raw daemon artifact', () => {
     writeMetadata(BUILD_ID, [
-      metadataTarget({ target: 'windows-x64', file: 'BeeCodeAI-Setup.exe', format: 'exe' }),
+      metadataTarget({ target: 'windows-x64', file: '艺爪编程安装程序.exe', format: 'exe' }),
     ])
     expect(resolveDaemonInstallPlan(root, BUILD_ID, 'windows', 'x64')).toBeNull()
   })
 
   it('returns null when the exact target name is absent', () => {
     writeMetadata(BUILD_ID, [
-      metadataTarget({ target: 'windows-x64-setup', file: 'BeeCodeAI-Setup.exe', format: 'exe' }),
+      metadataTarget({ target: 'windows-x64-setup', file: '艺爪编程安装程序.exe', format: 'exe' }),
       metadataTarget({
         target: 'linux-x64',
         platform: 'linux',

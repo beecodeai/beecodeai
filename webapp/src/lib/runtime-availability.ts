@@ -2,7 +2,7 @@ import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 
 /** 将 Daemon 的 Runtime 状态转换为面向用户的短文案。 */
 export function runtimeAvailabilityText(info: RuntimeInfo): string {
-  if (info.execution === 'embedded') return '随 Daemon 提供'
+  if (info.execution === 'embedded') return '随守护进程提供'
   if (!info.installable) return '此平台暂不支持'
   if (info.installing) return '正在安装…'
   if (info.error) return info.error

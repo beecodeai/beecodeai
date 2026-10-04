@@ -33,9 +33,9 @@ describe('SetupScreen', () => {
   it('keeps first connection as a forward-only root page', () => {
     render(<SetupScreen onComplete={vi.fn()} />)
 
-    expect(screen.getByRole('heading', { name: '连接 BeeCodeAI Server' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: '连接艺爪编程服务器' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '返回' })).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Server 地址')).toHaveValue('http://localhost:9630')
+    expect(screen.getByLabelText('服务器地址')).toHaveValue('http://localhost:9630')
   })
 
   it('prefills the current address and exposes one return action while switching', () => {
@@ -43,8 +43,8 @@ describe('SetupScreen', () => {
     const onCancel = vi.fn()
     render(<SetupScreen onComplete={vi.fn()} onCancel={onCancel} />)
 
-    expect(screen.getByRole('heading', { name: '更换 Server' })).toBeInTheDocument()
-    expect(screen.getByLabelText('Server 地址')).toHaveValue('https://server.example.test')
+    expect(screen.getByRole('heading', { name: '更换服务器' })).toBeInTheDocument()
+    expect(screen.getByLabelText('服务器地址')).toHaveValue('https://server.example.test')
     fireEvent.click(screen.getByRole('button', { name: '返回' }))
     expect(onCancel).toHaveBeenCalledOnce()
   })
@@ -52,7 +52,7 @@ describe('SetupScreen', () => {
   it('submits the normalized address only after a successful health check', async () => {
     const onComplete = vi.fn()
     render(<SetupScreen onComplete={onComplete} onCancel={vi.fn()} />)
-    fireEvent.change(screen.getByLabelText('Server 地址'), {
+    fireEvent.change(screen.getByLabelText('服务器地址'), {
       target: { value: ' https://next.example.test/ ' },
     })
 

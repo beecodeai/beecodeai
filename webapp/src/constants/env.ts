@@ -11,5 +11,7 @@ export const APP_ENV: string =
 
 /** 启动器/文件位置显示名：prod 无后缀；其余为 艺爪编程<代号大写>。 */
 export function deploymentDisplayName(deployment: string): string {
-  return deployment === 'prod' ? '艺爪编程' : `艺爪编程${deployment.toUpperCase()}`
+  if (deployment === 'prod') return '艺爪编程'
+  if (deployment === 'dev') return '艺爪编程开发版'
+  return `艺爪编程${deployment.toUpperCase()}`
 }

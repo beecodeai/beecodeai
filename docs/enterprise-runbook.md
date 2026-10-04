@@ -41,8 +41,8 @@
         beecodeai-linux-x64.tar.gz / beecodeai-linux-arm64.tar.gz
         beecodeai-macos-x64.zip / beecodeai-macos-arm64.zip
         beecodeai-windows-x64.exe  裸 daemon 制品（host 升级原地替换）
-        BeeCodeAI-Setup.exe        Windows 首次安装程序
-        BeeCodeAI-prod-<buildId>.apk / BeeCodeAI-dev-<buildId>.apk
+        艺爪编程安装程序.exe        Windows 首次安装程序
+        艺爪编程-正式版-<buildId>.apk / 艺爪编程-开发版-<buildId>.apk
       SHA256SUMS
       RUNBOOK.md                   即本文件
 
@@ -234,7 +234,7 @@ webapp → 电脑列表 → 新建 → 详情页安装面板给出一行命令�
     curl -fsSL '<serverUrl>/install.sh' -o /tmp/bcai-install.sh
     bash /tmp/bcai-install.sh --config '<配置码>'
 
-Windows 用户主路径：详情页下载 `BeeCodeAI-Setup.exe`，双击安装，打开 BeeCodeAI 粘贴配置码。Windows 安装不需要管理员（安装器 `RequestExecutionLevel user`）、不触发 UAC；开机自启 Scheduled Task 归当前用户所有。
+Windows 用户主路径：详情页下载 `艺爪编程安装程序.exe`，双击安装，打开 艺爪编程 粘贴配置码。Windows 安装不需要管理员（安装器 `RequestExecutionLevel user`）、不触发 UAC；开机自启 Scheduled Task 归当前用户所有。
 Windows 自动化（PowerShell，保留）：
 
     iwr '<serverUrl>/install.ps1' -OutFile $env:TEMP\bcai-install.ps1 -UseBasicParsing; if ($?) { powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\bcai-install.ps1 -Config '<配置码>' }
@@ -257,7 +257,7 @@ Windows 自动化（PowerShell，保留）：
 机制：Server 置目标态 → root host 每 10s POST /api/daemon/hostSync 领取目标 → 下载校验 / 前检查 / 替换二进制 / 写服务定义 / reload / 重启 / 健康门禁 → 成功二次 sync 报 ok；失败自动回滚并报 failed。
 
 - Server 按 metadata 中 target=<platform>-<arch> 显式挑选**裸 daemon 制品**：Linux tar.gz、macOS zip、Windows beecodeai-windows-x64.exe。
-- Windows 用 beecodeai-windows-x64.exe 原地替换；只有首次安装用 install.ps1 按 target=windows-x64-setup 挑 BeeCodeAI-Setup.exe。
+- Windows 用 beecodeai-windows-x64.exe 原地替换；只有首次安装用 install.ps1 按 target=windows-x64-setup 挑 艺爪编程安装程序.exe。
 - Windows 自助升级只支持发布物含裸 daemon 制品（beecodeai-windows-x64.exe）的构建；不含裸 daemon 制品（无 hostSync）的早期构建不支持自助升级/降级。Server 对 Windows 目标要求 format=raw，非裸 daemon 按「制品缺失」置 failed，界面显示「升级失败，请重试」，不会执行 Setup。
 - macOS 分支：reload = launchctl bootout + bootstrap，重启 = launchctl kickstart -k；候选二进制在 --version 之前以安装用户身份做 ad-hoc codesign（arm64 未签名二进制无法执行）。
 
@@ -479,7 +479,7 @@ Windows 客户端：
 
 默认保留镜像；要连镜像一起删除，加 GIT_REMOVE_IMAGES=1。
 
-BeeCodeAI 接入 Gitea（PR 卡片 / view / merge）见 docs/gitea-integration.md。
+艺爪编程 接入 Gitea（PR 卡片 / view / merge）见 docs/gitea-integration.md。
 
 ### 6.7 客户端安装 / 配置 tea CLI（可选）
 

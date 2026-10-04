@@ -58,7 +58,7 @@ describe('Agent Runtime status', () => {
 
   it('shows Provider and model IDs for a broken self-configured reference', () => {
     expect(getAgentStatus({ ...agent, providerId: 42, modelId: 'gone' }, [])).toBe(
-      '自配模型配置不可用 · Provider #42 · gone',
+      '自配模型配置不可用 · 配置 #42 · gone',
     )
   })
 })

@@ -17,6 +17,7 @@
 import { Check, ChevronDown, ChevronUp, CircleAlert, Copy, Loader2 } from 'lucide-react'
 import { memo, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { useOptionalAppRuntime } from '@/app/app-controller'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer.js'
 import type { ReactionAlign } from '@/components/tasks/reaction-chips'
@@ -87,6 +88,7 @@ export const CommentCard = memo(function CommentCard({
   reactions,
 }: CommentCardProps) {
   const navigate = useNavigate()
+  const currentUserId = useOptionalAppRuntime()?.user?.id
   const agents = useAgentStore((state) => state.agents)
   const tasks = useTaskStore((state) => state.taskById)
   const repos = useRepoStore((state) => state.repos)
@@ -94,7 +96,9 @@ export const CommentCard = memo(function CommentCard({
   const isAgent = comment.authorType === 'agent'
   const isSystem = comment.authorType === 'system'
   const authorName = isHuman
-    ? (comment.authorDisplayName ?? 'Boss')
+    ? comment.authorId === currentUserId
+      ? '我'
+      : (comment.authorDisplayName ?? '未知用户')
     : isSystem
       ? '系统'
       : (agentName ?? comment.authorId ?? '智能体')

@@ -44,7 +44,7 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
       params: CreateCommentParams,
     ): Promise<{ ok: true } | { ok: false; error: string }> => {
       const client = getClient()
-      if (!client) return { ok: false as const, error: '未连接 Server' }
+      if (!client) return { ok: false as const, error: '未连接服务器' }
 
       // 1. 插入乐观事件
       const counter = decrementOptimisticId()

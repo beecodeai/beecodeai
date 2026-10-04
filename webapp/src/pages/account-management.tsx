@@ -286,7 +286,7 @@ export function AccountManagement() {
             <DrawerDescription className="mt-2">
               {result?.email}
               <br />
-              关闭后不再显示 Code，只能重新生成。
+              关闭后不再显示，只能重新生成。
             </DrawerDescription>
           </DrawerHeader>
           {result && (
@@ -308,11 +308,13 @@ export function AccountManagement() {
                   onClick={() =>
                     void navigator.clipboard
                       .writeText(result.code)
-                      .then(() => toast.success('Code 已复制'))
+                      .then(() =>
+                        toast.success(result?.kind === 'invite' ? '邀请码已复制' : '重置码已复制'),
+                      )
                   }
                 >
                   <Copy size={16} className="mr-2" />
-                  复制 Code
+                  {result?.kind === 'invite' ? '复制邀请码' : '复制重置码'}
                 </Button>
                 <Button
                   variant="outline"
@@ -367,7 +369,7 @@ function friendlyError(cause: unknown): string {
   if (code === 'AccountDisabled') return errorText(cause, '该账号已停用，请先恢复后再操作')
   if (code === 'CannotDisableSelf') return errorText(cause, '不能停用当前登录账号')
   if (code === 'LastSuperAdmin') return errorText(cause, '至少需要保留一名启用的超级管理员')
-  if (code === 'ActionAlreadyUsed') return errorText(cause, '该 Code 已使用，不能撤销')
+  if (code === 'ActionAlreadyUsed') return errorText(cause, '该邀请码或重置码已使用，不能撤销')
   return errorText(cause)
 }
 

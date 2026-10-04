@@ -87,5 +87,5 @@ export type GitStatusResult =
 
 export function getGitBranchLabel(branch: GitBranch): string {
   if (branch.kind === 'detached') return `HEAD (${branch.oid.slice(0, 7)})`
-  return branch.kind === 'unborn' ? `${branch.name} (initial)` : branch.name
+  return branch.kind === 'unborn' ? `${branch.name}（初始）` : branch.name
 }

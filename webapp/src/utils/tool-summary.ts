@@ -81,7 +81,7 @@ export function getToolSummary(toolName: string, input: string): string {
       const content = typeof parsed.content === 'string' ? parsed.content : ''
       const displayPath = truncatePath(filePath || '')
       const lines = countLines(content)
-      return `${displayPath} (write ${lines})`
+      return `${displayPath}（写入 ${lines} 行）`
     }
 
     case 'Edit': {
@@ -93,20 +93,20 @@ export function getToolSummary(toolName: string, input: string): string {
       const added = countLines(newString)
       // new_string 缺失时（测试或异常场景），按 old_string 行数展示为 edit
       if (added === 0 && removed > 0) {
-        return `${displayPath} (edit ${removed})`
+        return `${displayPath}（编辑 ${removed} 行）`
       }
       if (removed === added && removed === 1) {
-        return `${displayPath} (edit 1)`
+        return `${displayPath}（编辑 1 行）`
       }
       if (removed === added && removed > 1) {
-        return `${displayPath} (edit ${removed})`
+        return `${displayPath}（编辑 ${removed} 行）`
       }
       if (removed === 0 || added === 0) {
-        const action = removed === 0 ? 'add' : 'remove'
+        const action = removed === 0 ? '新增' : '删除'
         const count = Math.max(removed, added)
-        return `${displayPath} (${action} ${count})`
+        return `${displayPath}（${action} ${count} 行）`
       }
-      return `${displayPath} (edit -${removed}/+${added})`
+      return `${displayPath}（编辑 -${removed}/+${added}）`
     }
 
     case 'Glob': {
