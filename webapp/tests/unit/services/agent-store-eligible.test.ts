@@ -1,11 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-
-const mocks = vi.hoisted(() => ({ list: vi.fn() }))
-vi.mock('@/services/agent-client.js', () => ({
-  getClient: () => ({ agent: { list: mocks.list } }),
-}))
-
-import { fromApi, useAgentStore } from '@/services/agent-store'
+import { describe, expect, it } from 'vitest'
+import { type AgentConfig, fromApi, isEligibleAgent } from '@/services/agent-store'
 
 const base = {
   id: 2,
@@ -24,22 +18,24 @@ const base = {
   updatedAt: 1,
 }
 
-beforeEach(() => {
-  mocks.list.mockReset()
-  useAgentStore.setState(useAgentStore.getInitialState(), true)
-})
-
-describe('agent-store eligible projection', () => {
-  it('fetchEligibleAgents 只请求 availableOnly 候选并映射 ownerStatus', async () => {
-    mocks.list.mockResolvedValue([{ ...base, id: 1, ownerStatus: 'active' }])
-    await useAgentStore.getState().fetchEligibleAgents()
-    expect(mocks.list).toHaveBeenCalledWith({ availableOnly: true })
-    expect(useAgentStore.getState().eligibleAgents.map((agent) => agent.id)).toEqual([1])
-    expect(useAgentStore.getState().eligibleLoaded).toBe(true)
-  })
-
+describe('agent eligibility', () => {
   it('fromApi 缺省 ownerStatus 视为 active，disabled 保留', () => {
     expect(fromApi({ ...base, ownerStatus: 'disabled' } as never).ownerStatus).toBe('disabled')
     expect(fromApi(base as never).ownerStatus).toBe('active')
+  })
+
+  it('owner active 且 Computer 未删 → 可用', () => {
+    const agent = { ...base, ownerStatus: 'active' } as AgentConfig
+    expect(isEligibleAgent(agent, new Set([1]))).toBe(true)
+  })
+
+  it('owner disabled → 不可用（即使 Computer 未删）', () => {
+    const agent = { ...base, ownerStatus: 'disabled' } as AgentConfig
+    expect(isEligibleAgent(agent, new Set([1]))).toBe(false)
+  })
+
+  it('Computer 已删（不在未删电脑集合）→ 不可用', () => {
+    const agent = { ...base, ownerStatus: 'active' } as AgentConfig
+    expect(isEligibleAgent(agent, new Set([99]))).toBe(false)
   })
 })

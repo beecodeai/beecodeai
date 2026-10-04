@@ -5,6 +5,7 @@
  * 使用临时目录 + fs.rename 原子替换，避免降级时 workdir 污染。
  */
 
+import { existsSync } from 'node:fs'
 import { mkdir, rename, rm } from 'node:fs/promises'
 import { detectCoWSupport } from './cow-support'
 import { execFileAsync, validateGitUrl, WORKDIR_CLONE_TIMEOUT_MS } from './exec-utils'
@@ -18,16 +19,20 @@ function isErrnoException(e: unknown): e is NodeJS.ErrnoException {
   return e instanceof Error && 'code' in e
 }
 
-export async function replaceWorkdir(src: string, dst: string): Promise<void> {
+export async function replaceWorkdir(
+  src: string,
+  dst: string,
+  ops: { rename?: typeof rename } = {},
+): Promise<void> {
+  const doRename = ops.rename ?? rename
   try {
-    await rename(src, dst)
+    await doRename(src, dst)
   } catch (e: unknown) {
-    if (isErrnoException(e) && e.code === 'ENOTEMPTY') {
-      await rm(dst, { recursive: true, force: true })
-      await rename(src, dst)
-    } else {
-      throw e
-    }
+    // POSIX 覆盖非空目录是 ENOTEMPTY；Windows 的 MoveFileEx(MOVEFILE_REPLACE_EXISTING)
+    // 不允许覆盖已存在目录，返回 EPERM。两者都先移除目标再重试。
+    if (!isErrnoException(e) || !existsSync(dst)) throw e
+    await rm(dst, { recursive: true, force: true })
+    await doRename(src, dst)
   }
 }
 
@@ -174,25 +179,38 @@ export async function cloneRepoOptimized(
 
   return withRepoLock(repoId, async () => {
     const warnings: string[] = []
-    const { cachePath, warning } = await ensureRepoCached(repoId, gitUrl, branch)
-    if (warning) warnings.push(warning)
-
-    let preparedCache: Awaited<ReturnType<typeof prepareWorkdirCache>> = null
     try {
-      preparedCache = await prepareWorkdirCache(repoId, cachePath, allowRepoSetup, workdirCacheJson)
-    } catch (error) {
-      warnings.push(formatWorkdirCacheWarning(error))
-    }
+      const { cachePath, warning } = await ensureRepoCached(repoId, gitUrl, branch)
+      if (warning) warnings.push(warning)
 
-    const hydrateWarning = await cloneToWorkdir(
-      workdir,
-      repoId,
-      cachePath,
-      gitUrl,
-      branch,
-      preparedCache,
-    )
-    if (hydrateWarning) warnings.push(hydrateWarning)
-    return warnings.length > 0 ? warnings.join('\n') : undefined
+      let preparedCache: Awaited<ReturnType<typeof prepareWorkdirCache>> = null
+      try {
+        preparedCache = await prepareWorkdirCache(
+          repoId,
+          cachePath,
+          allowRepoSetup,
+          workdirCacheJson,
+        )
+      } catch (error) {
+        warnings.push(formatWorkdirCacheWarning(error))
+      }
+
+      const hydrateWarning = await cloneToWorkdir(
+        workdir,
+        repoId,
+        cachePath,
+        gitUrl,
+        branch,
+        preparedCache,
+      )
+      if (hydrateWarning) warnings.push(hydrateWarning)
+      return warnings.length > 0 ? warnings.join('\n') : undefined
+    } catch (error) {
+      // 克隆中途失败时，已累积的 warning（如 cache 失败）不能随异常一起丢弃。
+      if (warnings.length > 0) {
+        console.warn(`[workdir] Repo ${repoId} warnings before failure: ${warnings.join(' | ')}`)
+      }
+      throw error
+    }
   })
 }

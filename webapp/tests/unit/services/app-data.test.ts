@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   fetchComputers: vi.fn(),
   fetchAgents: vi.fn(),
-  fetchEligibleAgents: vi.fn(),
   fetchRepos: vi.fn(),
   fetchCollections: vi.fn(),
   fetchProviders: vi.fn(),
@@ -30,7 +29,6 @@ vi.mock('@/services/agent-store.js', () => ({
   useAgentStore: {
     getState: () => ({
       fetchAgents: mocks.fetchAgents,
-      fetchEligibleAgents: mocks.fetchEligibleAgents,
     }),
     getInitialState: () => ({ store: 'agent' }),
     setState: mocks.resetStore,

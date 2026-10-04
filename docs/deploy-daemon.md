@@ -73,6 +73,26 @@ macOS 安装必须由目标普通用户启动并授权 sudo。安装器把二进
 
 system LaunchDaemon 能在安装用户未图形登录时启动 Daemon；它不保证登录钥匙串、GUI session、登录后 ssh-agent、网络盘或 VPN 可用。相关 Runtime 必须以实际 `runtimeInfo`、self-test 或启动错误为准，不得因 Daemon 在线而宣称可执行。
 
+## 目标机 Git 凭据与 PR CLI（代码库/PR 能力前置）
+
+Daemon 在目标机 clone 任务代码库时，Git 认证使用 **Daemon 运行用户的 OS 登录环境**
+（SSH key、`.netrc` 或 git credential helper）；平台下发的 repo credential 只物化到
+Runtime 进程供 Agent 会话使用，不参与 daemon 的 clone。
+
+- 私有仓库：目标机必须先配置能访问该仓库的凭据，否则任务工作目录会是空的，Agent 读不到源码。
+  - SSH（`git@host:owner/repo.git`）：为该仓库添加目标机用户公钥的**只读 Deploy Key**；
+    并预先写入 `known_hosts`（`ssh-keyscan <host> >> ~/.ssh/known_hosts`）——daemon 的 clone 没有 TTY，无法交互确认 host key。
+  - HTTPS：配置 credential helper（如 `gh auth login`、GCM）或 `~/.netrc`。
+- 克隆失败的具体原因见 `beecodeai daemon logs`；会话详情页的首条提示词「准备状态」也会给出提示。
+
+`beecodeai pr view/merge` 复用 daemon 主机上对应平台 CLI 的登录态：
+
+- GitHub → `gh`（预装并 `gh auth login`）；
+- GitLab → `glab`；
+- Gitea → `tea`（见 [Gitea 接入](gitea-integration.md)）。
+
+未安装或未登录时命令以明确错误失败（`not_installed` / `not_authenticated`），不会静默。
+
 ## 监听地址与端口
 
 Daemon listener **缺省只绑 `127.0.0.1`（IPv4 loopback）**，不监听任何非 loopback 地址：

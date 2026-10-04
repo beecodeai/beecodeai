@@ -49,6 +49,24 @@ describe('buildRepoContext', () => {
     expect(result).toContain('- **准备状态**: 代码库准备失败，当前目录可能不是最新内容。')
   })
 
+  it('preparation failure does not claim the code is ready', () => {
+    const result = buildRepoContext(baseRepo, '代码库克隆失败。')
+
+    expect(result).not.toContain('代码已准备在当前 Task/Agent 工作目录')
+    expect(result).toContain(
+      '- **工作方式**: 代码库未就绪，当前工作目录可能是空目录或旧内容；请先确认再操作。',
+    )
+  })
+
+  it('successful preparation still claims the code is ready', () => {
+    const result = buildRepoContext(baseRepo)
+
+    expect(result).toContain(
+      '- **工作方式**: 代码已准备在当前 Task/Agent 工作目录，Runtime 从仓库根目录启动。',
+    )
+    expect(result).not.toContain('准备状态')
+  })
+
   it('keeps local path as an instruction while Runtime starts from the Task/Agent workdir', () => {
     const result = buildRepoContext({
       ...baseRepo,

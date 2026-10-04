@@ -11,19 +11,15 @@ vi.mock('@/components/mention-editor.js', () => ({
   MentionEditor: () => <div />,
 }))
 vi.mock('@/components/picker-modal.js', () => ({
-  PickerModal: ({ visible, items, onSelect, topAction }: any) =>
+  PickerModal: ({ visible, items, onSelect, secondaryTab }: any) =>
     visible ? (
       <div>
-        {topAction && (
-          <button type="button" onClick={topAction.onClick}>
-            {topAction.label}
-          </button>
-        )}
         {items.map((item: any) => (
           <button key={item.id} type="button" onClick={() => onSelect(item)}>
             {item.label}
           </button>
         ))}
+        {secondaryTab?.content}
       </div>
     ) : null,
 }))
@@ -116,14 +112,11 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     })
   })
 
-  it('renders temporary credential upload as a separate action from credential rows', async () => {
+  it('renders the temporary credential form inside the credential picker', () => {
     renderEditor('task-1', undefined, false, true)
     fireEvent.click(screen.getByTitle('引用凭证'))
-    const uploadAction = screen.getByRole('button', { name: '🎫 添加临时凭证' })
-    expect(uploadAction).toBeInTheDocument()
-    expect(uploadAction.closest('button')).toBe(uploadAction)
-    fireEvent.click(uploadAction)
-    expect(screen.queryByRole('button', { name: '🎫 添加临时凭证' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /选择文件/ })).toBeInTheDocument()
+    expect(screen.getByLabelText('粘贴内容')).toBeInTheDocument()
   })
 
   it('sends the real taskId and stores only the Server id/contentRef', async () => {
@@ -233,7 +226,6 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     renderEditor('task-1', undefined, false, true)
 
     fireEvent.click(screen.getByTitle('引用凭证'))
-    fireEvent.click(screen.getByRole('button', { name: '🎫 添加临时凭证' }))
     fireEvent.click(screen.getByRole('button', { name: /选择文件/ }))
     const input = document.querySelector<HTMLInputElement>(
       'input[data-testid="temporary-credential-input"]',
@@ -261,8 +253,6 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     renderEditor('task-1', undefined, false, true)
 
     fireEvent.click(screen.getByTitle('引用凭证'))
-    fireEvent.click(screen.getByRole('button', { name: '🎫 添加临时凭证' }))
-    fireEvent.click(screen.getByRole('button', { name: /粘贴文本/ }))
     fireEvent.change(screen.getByLabelText('粘贴内容'), {
       target: { value: '  ghp_xxx\n' },
     })
@@ -284,8 +274,6 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     renderEditor('task-1', undefined, false, true)
 
     fireEvent.click(screen.getByTitle('引用凭证'))
-    fireEvent.click(screen.getByRole('button', { name: '🎫 添加临时凭证' }))
-    fireEvent.click(screen.getByRole('button', { name: /粘贴文本/ }))
 
     expect(screen.getByRole('button', { name: '添加' })).toBeDisabled()
     fireEvent.change(screen.getByLabelText('粘贴内容'), { target: { value: '   \n' } })
@@ -297,8 +285,6 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     renderEditor('task-1', undefined, false, true)
 
     fireEvent.click(screen.getByTitle('引用凭证'))
-    fireEvent.click(screen.getByRole('button', { name: '🎫 添加临时凭证' }))
-    fireEvent.click(screen.getByRole('button', { name: /粘贴文本/ }))
 
     const oversized = 'x'.repeat(MAX_CREDENTIAL_FILE_BYTES + 1)
     fireEvent.change(screen.getByLabelText('粘贴内容'), { target: { value: oversized } })
@@ -314,7 +300,7 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
 
     fireEvent.click(screen.getByTitle('引用凭证'))
 
-    expect(screen.queryByRole('button', { name: '🎫 添加临时凭证' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /选择文件/ })).not.toBeInTheDocument()
   })
 
   it('does not offer temporary credentials outside the Task detail composer', () => {
@@ -322,6 +308,6 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
 
     fireEvent.click(screen.getByTitle('引用凭证'))
 
-    expect(screen.queryByRole('button', { name: '🎫 添加临时凭证' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /选择文件/ })).not.toBeInTheDocument()
   })
 })

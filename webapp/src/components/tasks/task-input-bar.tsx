@@ -47,7 +47,7 @@ import {
   type WorkflowStage,
 } from '@/lib/task-workflow.js'
 import { getClient } from '@/services/agent-client.js'
-import { type AgentConfig, useAgentStore } from '@/services/agent-store.js'
+import { type AgentConfig, isEligibleAgent } from '@/services/agent-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
 import { type TaskDraftAttachment, useTaskDraftStore } from '@/services/task-draft-store.js'
@@ -158,15 +158,14 @@ export function TaskInputBar({
   const users = useUserStore((s) => s.users)
   const getUser = useUserStore((s) => s.getUser)
   const repo = useRepoStore((s) => (task ? s.getRepo(task.repoId) : undefined))
-  const eligibleAgents = useAgentStore((s) => s.eligibleAgents)
-  // 可 @ 智能体 = 本任务已有 ∪ {候选投影（owner active）里：代码库的 ∪ 我自己拥有的}。
+  // 可 @ 智能体 = 本任务已有 ∪ {owner 账号有效且 Computer 未删的：代码库的 ∪ 我自己拥有的}。
   const candidateAgents = useMemo(() => {
     if (!task) return agents
     const memberIds = new Set([...task.agentIds, ...task.pausedAgentIds])
     const repoAgentIds = new Set(repo?.agents.map((agent) => agent.agentId) ?? [])
-    const eligibleIds = new Set(eligibleAgents.map((agent) => agent.id))
-    const ownedEligibleIds = new Set(
-      eligibleAgents
+    const liveComputerIds = new Set(computers.map((computer) => computer.id))
+    const ownedIds = new Set(
+      agents
         .filter((agent) =>
           computers.some(
             (computer) =>
@@ -178,10 +177,10 @@ export function TaskInputBar({
     return agents.filter(
       (agent) =>
         memberIds.has(agent.id) ||
-        (eligibleIds.has(agent.id) &&
-          (repoAgentIds.has(agent.id) || ownedEligibleIds.has(agent.id))),
+        (isEligibleAgent(agent, liveComputerIds) &&
+          (repoAgentIds.has(agent.id) || ownedIds.has(agent.id))),
     )
-  }, [agents, eligibleAgents, task, repo, computers, currentUserId])
+  }, [agents, task, repo, computers, currentUserId])
   const humanCandidates = useMemo(
     () => users.filter((user) => isRepoVisibleHuman(user, repo)),
     [users, repo],

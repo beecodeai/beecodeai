@@ -52,9 +52,6 @@ export interface AgentOverview extends AgentConfig {
 
 interface AgentState {
   agents: AgentConfig[]
-  /** 候选投影（agent/list { availableOnly: true }）：只含 owner active 且 Computer 未删的 Agent。 */
-  eligibleAgents: AgentConfig[]
-  eligibleLoaded: boolean
   /** 是否已至少取回一次列表（成功或失败）；用于区分「未加载」与「确实没有 Agent」。 */
   loaded: boolean
   loading: boolean
@@ -67,7 +64,6 @@ interface AgentState {
 
 interface AgentActions {
   fetchAgents: (options?: StoreRefreshOptions) => Promise<void>
-  fetchEligibleAgents: (options?: StoreRefreshOptions) => Promise<void>
   fetchAgentOverviews: (options?: StoreRefreshOptions) => Promise<void>
   addAgent: (data: {
     name: string
@@ -145,14 +141,22 @@ export function fromOverviewApi(api: AgentOverviewResponse): AgentOverview {
   }
 }
 
+/**
+ * 可用候选：owner 账号 active，且其 Computer 未删。
+ *
+ * liveComputerIds 来自 computers store：computer/list 无 scope 且只过滤 deletedAt，
+ * 因此该 store 始终是「全部未删电脑」。
+ */
+export function isEligibleAgent(agent: AgentConfig, liveComputerIds: ReadonlySet<number>): boolean {
+  return agent.ownerStatus !== 'disabled' && liveComputerIds.has(agent.computerId)
+}
+
 // ---------------------------------------------------------------------------
 // Store
 // ---------------------------------------------------------------------------
 
 export const useAgentStore = create<AgentStore>()((set, get) => ({
   agents: [],
-  eligibleAgents: [],
-  eligibleLoaded: false,
   loaded: false,
   loading: false,
   error: null,
@@ -179,22 +183,6 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
           loaded: true,
           error: errorText(e),
         })
-      if (options?.throwOnError) throw e
-    }
-  },
-
-  fetchEligibleAgents: async (options) => {
-    const client = getClient()
-    if (!client) {
-      if (options?.throwOnError) throw new Error('未连接服务器')
-      return
-    }
-    try {
-      const list = await client.agent.list({ availableOnly: true })
-      if (options?.shouldCommit?.() !== false)
-        set({ eligibleAgents: list.map((api) => fromApi(api)), eligibleLoaded: true })
-    } catch (e) {
-      if (options?.shouldCommit?.() !== false) set({ eligibleLoaded: true, error: null })
       if (options?.throwOnError) throw e
     }
   },
@@ -263,7 +251,10 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
     })
     const config = fromApi(result)
     set((state) => ({
-      agents: state.agents.map((a) => (a.id === id ? config : a)),
+      // agent/update 不改变所属 Computer/owner，且响应不带 ownerStatus；保留本地已有值。
+      agents: state.agents.map((a) =>
+        a.id === id ? { ...config, ownerStatus: a.ownerStatus } : a,
+      ),
     }))
   },
 

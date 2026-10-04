@@ -2,7 +2,7 @@
  * comment 子命令组 — 评论管理
  *
  * beecodeai comment list --task-id <id>
- * beecodeai comment create --task-id <id> --content <text>
+ * beecodeai comment create [--task-id <id>] --content <text>
  *
  * authorId / authorTaskId 通过 requireAgentId/requireTaskId 注入
  * （优先环境变量，未设置时从 CWD workdir 路径推断）。
@@ -140,7 +140,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
   comment
     .command('create')
     .description('创建评论；可在同一条评论里提交成员/职责指令')
-    .requiredOption('--task-id <id>', 'Task ID', parseTaskId)
+    .option('--task-id <id>', 'Task ID（默认当前任务）', parseTaskId)
     .option('--content <content>', '评论内容（短内容）')
     .option('--content-file <path>', '从文件读取评论内容（长内容或含代码块时使用）')
     .option(
@@ -169,7 +169,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     .action(
       withErrorHandling(
         async (opts: {
-          taskId: number
+          taskId?: number
           content?: string
           contentFile?: string
           workflowAction?: string
@@ -180,6 +180,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
           remove?: string
           reactionTo?: string
         }) => {
+          const taskId = opts.taskId ?? requireTaskId()
           if (opts.content !== undefined && opts.contentFile !== undefined) {
             throw new Error('不能同时指定 --content 和 --content-file')
           }
@@ -218,7 +219,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
               ? (opts.content ?? '')
               : readFileSync(opts.contentFile, 'utf8')
           const params: Record<string, unknown> = {
-            taskId: opts.taskId,
+            taskId,
             content,
             authorId: requireAgentId(),
             authorType: 'agent' as const,
@@ -247,7 +248,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
             !isReaction &&
             !hasPublishSideEffect &&
             content.trim().length > 0 &&
-            opts.taskId === requireTaskId()
+            taskId === requireTaskId()
           ) {
             const sessionId = requireSessionId()
             const unread = (await daemonApiCall('daemon/session/readUnread', { sessionId })) as {
@@ -263,10 +264,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
                 typeof unread.injectedCount === 'number' ? unread.injectedCount : 0
               const throughEventId =
                 typeof unread.throughEventId === 'number' ? unread.throughEventId : 0
-              const draftPath = heldReplyDraftPath(
-                services.runtime.cwd || process.cwd(),
-                opts.taskId,
-              )
+              const draftPath = heldReplyDraftPath(services.runtime.cwd || process.cwd(), taskId)
               mkdirSync(dirname(draftPath), { recursive: true })
               writeFileSync(draftPath, content, 'utf8')
               const detail =
@@ -295,7 +293,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
             pickFields(data as Record<string, unknown>, COMMENT_CREATE_FIELDS),
           )
           if (opts.contentFile) {
-            const draftPath = heldReplyDraftPath(services.runtime.cwd || process.cwd(), opts.taskId)
+            const draftPath = heldReplyDraftPath(services.runtime.cwd || process.cwd(), taskId)
             if (resolve(opts.contentFile) === resolve(draftPath)) {
               try {
                 rmSync(draftPath, { force: true })

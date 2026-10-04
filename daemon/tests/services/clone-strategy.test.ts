@@ -3,6 +3,7 @@
  */
 
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
@@ -67,6 +68,30 @@ describe('replaceWorkdir', () => {
 
     expect(existsSync(join(dst, 'new.txt'))).toBe(true)
     expect(existsSync(join(dst, 'old.txt'))).toBe(false)
+    expect(existsSync(src)).toBe(false)
+  })
+
+  it('rename 覆盖已存在目录抛 EPERM（Windows）时先移除目标再重试', async () => {
+    const src = join(tempBase, 'src3')
+    const dst = join(tempBase, 'dst3')
+
+    mkdirSync(src, { recursive: true })
+    writeFileSync(join(src, 'win.txt'), 'win')
+    mkdirSync(dst, { recursive: true })
+
+    let calls = 0
+    const flakyRename: typeof rename = async (a, b) => {
+      calls += 1
+      if (calls === 1) {
+        throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+      }
+      return rename(a, b)
+    }
+
+    await replaceWorkdir(src, dst, { rename: flakyRename })
+
+    expect(calls).toBe(2)
+    expect(existsSync(join(dst, 'win.txt'))).toBe(true)
     expect(existsSync(src)).toBe(false)
   })
 })
