@@ -63,7 +63,10 @@ function InitScriptHelp() {
     <details className="rounded border border-border px-3 py-2 text-xs text-muted-foreground">
       <summary className="cursor-pointer text-foreground">如何写 init.sh</summary>
       <div className="mt-2 space-y-2 leading-relaxed">
-        <p>开启「允许执行代码库初始化」后，脚本在仓库克隆根目录以登录 shell（Linux bash / macOS zsh）执行，限时 120 秒。Linux/macOS 执行；Windows 只拉取源码，不执行。</p>
+        <p>
+          开启「允许执行代码库初始化」后，脚本在仓库克隆根目录以登录 shell（Linux bash / macOS
+          zsh）执行，限时 120 秒。Linux/macOS 执行；Windows 只拉取源码，不执行。
+        </p>
         <p>
           脚本继承工作进程的用户登录环境，但不注入艺爪编程部署配置或任务身份；建议以{' '}
           <code>set -euo pipefail</code> 开头。
@@ -89,7 +92,8 @@ function WorkdirCacheHelp() {
       <div className="mt-2 space-y-2 leading-relaxed">
         <p>
           每个条目缓存一组可复用输出：cwd 相对仓库根；command 和 inputCommands 在 cwd 执行；inputs
-          和 outputs 相对 cwd，命中后复制 outputs 到新工作目录。Linux 与 macOS 正常支持；Windows 不启用工作目录缓存。
+          和 outputs 相对 cwd，命中后复制 outputs 到新工作目录。Linux 与 macOS 正常支持；Windows
+          不启用工作目录缓存。
         </p>
         <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px] text-foreground">
           <code>{`{
