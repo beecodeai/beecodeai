@@ -324,12 +324,15 @@ export async function recordTaskEvent(
 
   if ((input.type === 'comment' || input.type === 'workflow_action') && input.content) {
     const mentions = extractMentions(input.content)
-    const resolvedCredentialIds = await resolveTaskCredentialIds(
-      tx,
-      input.taskId,
-      mentions.credentialIds,
-    )
-    updates.credentialIds = mergeCredentialIds(task.credentialIds, resolvedCredentialIds)
+    // 仅 human 作者的评论/流程动作声明凭证（D3）：Agent 作者的 mention 不并入声明集。
+    if (input.author.type === 'human') {
+      const resolvedCredentialIds = await resolveTaskCredentialIds(
+        tx,
+        input.taskId,
+        mentions.credentialIds,
+      )
+      updates.credentialIds = mergeCredentialIds(task.credentialIds, resolvedCredentialIds)
+    }
     updates.referencedRepoIds = [...new Set([...task.referencedRepoIds, ...mentions.repoIds])]
   }
 
