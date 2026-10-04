@@ -497,7 +497,7 @@ export function RepoForm() {
                       placeholder="留空表示仓库根目录"
                     />
                     <p className="text-xs text-muted-foreground">
-                      作为 Agent 的建议工作范围；Runtime 仍从仓库根目录启动。
+                      作为 智能体 的建议工作范围；Runtime 仍从仓库根目录启动。
                     </p>
                   </div>
                 </FormField>
@@ -572,15 +572,16 @@ export function RepoForm() {
 
           {repoType === 'git' ? (
             <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-              Agent 会把代码克隆到固定工作目录，并从仓库根目录启动。
+              智能体 会把代码克隆到固定工作目录，并从仓库根目录启动。
             </p>
           ) : repoType === 'local_path' ? (
             <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-              Agent 从固定任务目录启动，需要操作代码时自行进入该路径。BeeCodeAI 不创建或清理该路径。
+              智能体 从固定任务目录启动，需要操作代码时自行进入该路径。BeeCodeAI
+              不创建或清理该路径。
             </p>
           ) : (
             <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-              不准备代码库，Agent 直接在当前任务的临时工作目录中工作。
+              不准备代码库，智能体 直接在当前任务的临时工作目录中工作。
             </p>
           )}
         </div>
@@ -798,7 +799,7 @@ export function RepoForm() {
                     placeholder="留空表示仓库根目录"
                   />
                   <p className="text-xs text-muted-foreground">
-                    作为 Agent 的建议工作范围；Runtime 仍从仓库根目录启动。
+                    作为 智能体 的建议工作范围；Runtime 仍从仓库根目录启动。
                   </p>
                 </div>
               </FormField>
@@ -888,15 +889,15 @@ export function RepoForm() {
 
         {isLocalPath ? (
           <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-            Agent 从固定任务目录启动，需要操作代码时自行进入该路径。BeeCodeAI 不创建或清理该路径。
+            智能体 从固定任务目录启动，需要操作代码时自行进入该路径。BeeCodeAI 不创建或清理该路径。
           </p>
         ) : isGit ? (
           <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-            Agent 会把代码克隆到固定工作目录，并从仓库根目录启动。
+            智能体 会把代码克隆到固定工作目录，并从仓库根目录启动。
           </p>
         ) : (
           <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-            不准备代码库，Agent 直接在当前任务的临时工作目录中工作。
+            不准备代码库，智能体 直接在当前任务的临时工作目录中工作。
           </p>
         )}
 

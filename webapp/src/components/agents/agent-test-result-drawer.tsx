@@ -22,7 +22,7 @@ export function AgentTestResultDrawer({ open, onOpenChange, result }: AgentTestR
         <DrawerHeader>
           <DrawerTitle>自检结果</DrawerTitle>
           <DrawerDescription className="sr-only">
-            Managed Agent 自检的完整完成证据
+            Managed 智能体 自检的完整完成证据
           </DrawerDescription>
         </DrawerHeader>
         {result && (

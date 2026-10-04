@@ -47,10 +47,10 @@ function describeAgentChange(
     return `${role} → ${getAgentName(change.toAgentId)}`
   }
   const name = getAgentName(change.agentId)
-  if (change.action === 'assign_agent') return `分配了 Agent: ${name}`
+  if (change.action === 'assign_agent') return `分配了 智能体: ${name}`
   if (change.action === 'pause_agent') return `${name} 已停用`
   if (change.action === 'resume_agent') return `${name} 恢复`
-  return `移除了 Agent: ${name}`
+  return `移除了 智能体: ${name}`
 }
 
 interface CommentCardProps {

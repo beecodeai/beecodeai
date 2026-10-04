@@ -351,7 +351,7 @@ export function TaskInputBar({
     (agentId: number) => {
       editorRef.current?.insertMention(
         agentId,
-        agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
+        agents.find((agent) => agent.id === agentId)?.name ?? '已删除 智能体',
       )
       requestAnimationFrame(restoreEditorFocus)
     },
@@ -384,7 +384,7 @@ export function TaskInputBar({
   }, [handleSend])
 
   const getAgentName = useCallback(
-    (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
+    (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除 智能体',
     [agents],
   )
   // 占位文案保持简单直接，不随流程动作变化。

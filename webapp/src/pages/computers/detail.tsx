@@ -366,7 +366,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
               删除「{data.computer.name}」
             </DrawerTitle>
             <DrawerDescription className="mt-2 leading-6">
-              删除后无法恢复，这台电脑上的 Agent 会一并删除；历史任务和 Session
+              删除后无法恢复，这台电脑上的 智能体 会一并删除；历史任务和 Session
               保留，关联代码库仍保留原 Computer 配置。
             </DrawerDescription>
           </DrawerHeader>
@@ -375,7 +375,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
               loading={impactLoading}
               error={impactError}
               sections={[
-                { title: '将删除的 Agent', items: impact.agents },
+                { title: '将删除的 智能体', items: impact.agents },
                 { title: '保留原绑定的代码库', items: impact.repos },
                 { title: '受影响的开放任务', items: impact.tasks },
               ]}

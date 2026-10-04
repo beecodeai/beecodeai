@@ -36,7 +36,7 @@ export function ChatHeader({
   onOpenHistory,
   historyLoading,
 }: ChatHeaderProps) {
-  const displayName = agent?.name ?? '已删除 Agent'
+  const displayName = agent?.name ?? '已删除 智能体'
 
   const subtitleParts: string[] = []
   if (gitInfo) subtitleParts.push(getGitBranchLabel(gitInfo.branch))

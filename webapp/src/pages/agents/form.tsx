@@ -307,7 +307,7 @@ export function AgentForm() {
       if (!available) return
       const sourceRuntime = available.find((runtime) => runtime.type === copySource.runtimeType)
       if (!sourceRuntime || !isRuntimeSelectable(sourceRuntime)) {
-        setCreateRuntimeError('源 Agent 的 Runtime 当前不可用，请重新选择 Runtime')
+        setCreateRuntimeError('源 智能体 的 Runtime 当前不可用，请重新选择 Runtime')
         return
       }
       void fetchCreateBuiltinModels(
@@ -497,7 +497,7 @@ export function AgentForm() {
         runtimeType: createRuntimeType,
         order: order.trim() ? Number(order) : null,
       })
-      toast.success('Agent 已创建')
+      toast.success('智能体 已创建')
       navigate(`/agents/${created.id}`, { replace: true })
     } catch {
       throw new Error('创建失败')
@@ -512,7 +512,7 @@ export function AgentForm() {
     setError('')
     try {
       await removeAgent(agent.id)
-      toast.success('Agent 已删除')
+      toast.success('智能体 已删除')
       navigate('/agents', { replace: true })
     } catch (e) {
       setError(errorText(e))
@@ -701,7 +701,7 @@ export function AgentForm() {
       <Textarea
         value={description}
         onChange={(e) => setDescription(e.target.value)}
-        placeholder="可选，Agent 的描述信息"
+        placeholder="可选，智能体 的描述信息"
         className="min-h-[120px]"
         autoHeight
       />
@@ -813,7 +813,8 @@ export function AgentForm() {
         items={(modelOptions?.toolsModes ?? []).map((mode) => ({
           id: mode,
           label: formatToolsMode(mode),
-          subtitle: mode === 'ptc' ? '能力和标准模式相同，更高效更省Token' : '功能完整的编码 Agent',
+          subtitle:
+            mode === 'ptc' ? '能力和标准模式相同，更高效更省Token' : '功能完整的编码 智能体',
         }))}
         selectedId={toolsMode ?? 'ptc'}
         onSelect={(item) => setToolsMode(item.id as ToolsMode)}
@@ -826,9 +827,9 @@ export function AgentForm() {
     if (!agent) {
       return (
         <PageLayout>
-          <PageHeader title="Agent" backButton="/agents" />
+          <PageHeader title="智能体" backButton="/agents" />
           <div className="flex-1 flex flex-col items-center justify-center px-6 gap-3">
-            <p className="text-muted-foreground text-sm">Agent 不存在</p>
+            <p className="text-muted-foreground text-sm">智能体 不存在</p>
             <Button variant="ghost" size="sm" onClick={() => navigate('/agents')}>
               返回列表
             </Button>
@@ -860,7 +861,7 @@ export function AgentForm() {
             <Button
               variant="outline"
               size="sm"
-              aria-label="复制 Agent"
+              aria-label="复制 智能体"
               onClick={() => navigate('/agents/create', { state: { copyFrom: agent } })}
             >
               <Copy size={16} className="mr-1" />
@@ -978,7 +979,7 @@ export function AgentForm() {
 
   return (
     <PageLayout>
-      <PageHeader title="创建 Agent" backButton />
+      <PageHeader title="创建 智能体" backButton />
 
       <div className="flex-1 overflow-auto">
         <div className="mt-2 divide-y divide-border">

@@ -32,7 +32,7 @@ export function useTaskAgentPresentations(
         const session = latestId ? sessionById[latestId] : undefined
         return {
           id: agentId,
-          name: configuredAgents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
+          name: configuredAgents.find((agent) => agent.id === agentId)?.name ?? '已删除 智能体',
           presentation: session
             ? deriveSessionPresentation({
                 desiredState: session.desiredState,

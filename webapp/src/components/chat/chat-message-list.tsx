@@ -138,7 +138,7 @@ export function ChatMessageList({
           <div>
             <p className="text-base font-medium text-foreground">Session 已失效</p>
             <p className="text-xs text-muted-foreground mt-1">
-              Agent 启动失败或 SDK 已退出，请重新分配 Agent
+              智能体 启动失败或 SDK 已退出，请重新分配 智能体
             </p>
           </div>
         </div>

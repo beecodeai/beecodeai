@@ -21,7 +21,7 @@ export function AgentDetailActions(props: AgentDetailActionsProps) {
   if (!canManage)
     return (
       <PageFooter>
-        <p className="text-center text-sm text-muted-foreground">仅负责人可修改该 Agent</p>
+        <p className="text-center text-sm text-muted-foreground">仅负责人可修改该 智能体</p>
       </PageFooter>
     )
   return (

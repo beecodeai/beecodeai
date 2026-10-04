@@ -49,7 +49,7 @@ export function SessionConfirmDialogs({
           <DialogHeader>
             <DialogTitle>中断会话</DialogTitle>
             <DialogDescription>
-              确定要中断当前会话吗？中断后 Agent 将停止工作，但 Session 仍保持打开状态。
+              确定要中断当前会话吗？中断后 智能体 将停止工作，但 Session 仍保持打开状态。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="flex flex-col-reverse sm:flex-row gap-3 mt-4">

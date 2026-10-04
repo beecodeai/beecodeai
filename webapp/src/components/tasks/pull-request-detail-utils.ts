@@ -137,7 +137,7 @@ export function formatPullRequestError(error: unknown): PullRequestErrorPresenta
     return {
       title: `${platform} 返回了无法识别的结果`,
       guidance:
-        data.platform === 'gitea' ? '请稍后重试或让 Agent 排查。' : '请升级平台工具后重试。',
+        data.platform === 'gitea' ? '请稍后重试或让 智能体 排查。' : '请升级平台工具后重试。',
       diagnostic,
       computerName,
     }

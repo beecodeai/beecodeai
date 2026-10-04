@@ -79,7 +79,7 @@ export function SessionResourceRow({
   const noop = session.isolation === 'noop'
   const resolvedTaskReference = taskReference || formatTaskReference(session.taskId, null)
   const title = taskTitle?.trim() || session.taskTitle?.trim() || resolvedTaskReference
-  const agentLabel = agentName?.trim() || session.agentName?.trim() || '已删除 Agent'
+  const agentLabel = agentName?.trim() || session.agentName?.trim() || '已删除 智能体'
   const cpuPct =
     session.cpu.quotaCores > 0 ? Math.min(1, session.cpu.cores / session.cpu.quotaCores) : 0
   const memPct =

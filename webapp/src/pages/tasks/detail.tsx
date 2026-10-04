@@ -152,7 +152,7 @@ export function TaskDetail() {
   const allEvents = useMemo(() => eventsForTask ?? [], [eventsForTask])
   const displayItems = useMemo(() => buildTaskDisplayItems(task, allEvents), [allEvents, task])
   const getAgentName = useCallback(
-    (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除 Agent',
+    (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除 智能体',
     [agents],
   )
   const heightEstimates = useMemo(

@@ -48,7 +48,7 @@ export function ChangeRepoDialog({ open, onClose, taskId, currentRepoId }: Chang
           setStep('confirmReset')
           return
         }
-        toast.success('代码库已更换，请重新分配 Agent')
+        toast.success('代码库已更换，请重新分配 智能体')
         onClose()
       } catch (error) {
         await loadTask(taskId)
@@ -82,7 +82,7 @@ export function ChangeRepoDialog({ open, onClose, taskId, currentRepoId }: Chang
         <DialogHeader>
           <DialogTitle>需要清理执行数据</DialogTitle>
           <DialogDescription>
-            更换代码库前将停止并移除 Agent、关闭自动跟进和重复调度，并将现有 Session
+            更换代码库前将停止并移除 智能体、关闭自动跟进和重复调度，并将现有 Session
             标记为废弃。消息、managed workdir
             及其中未提交的改动会随本地执行数据一起清理；任务状态仍保持 Open 或 Closed。
           </DialogDescription>
