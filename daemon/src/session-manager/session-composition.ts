@@ -32,6 +32,7 @@ import {
   taskWorkdir,
 } from '../services/task-paths'
 import { cloneRepo, prepareWorkdir, prepareWorkdirForAgent } from '../services/workdir'
+import { buildWorkerInitialization } from '../services/worker-initialization'
 import type { SessionRegistry } from '../session/registry'
 import { extractMentionedCredentialIds, extractMentionedRepoIds } from '../utils/markdown-mentions'
 import { SessionAttachmentMaterializer } from './attachment-materializer'
@@ -518,6 +519,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           serverUrl: computerConfig.serverUrl,
           computerToken: computerConfig.computerToken,
           createWorker: options.createWorker ?? createRuntimeWorkerSession,
+          initialization: buildWorkerInitialization(materialization.context.repo, workdir),
           createScope: (sessionId) => guard.createScope(sessionId),
           unregisterScope: (sessionId) => guard.unregisterScope(sessionId),
           bindSessionCheckpoint: (binding) => bindSessionCheckpoint(options.db, binding),

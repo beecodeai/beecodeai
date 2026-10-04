@@ -39,10 +39,20 @@ async function gitCloneToDir(repoId: number, args: string[], cwd: string): Promi
   await runGitCommand(args, { cwd, repoId, timeoutMs: WORKDIR_CLONE_TIMEOUT_MS })
 }
 
+/** macOS APFS 用 clonefile（cp -c）；Linux 用 GNU reflink。 */
+export function cowCloneArgs(
+  platform: NodeJS.Platform,
+  cachePath: string,
+  tmpWorkdir: string,
+): string[] {
+  if (platform === 'darwin') return ['-c', '-a', '--', `${cachePath}/.`, tmpWorkdir]
+  return ['--reflink=always', '-r', `${cachePath}/.`, tmpWorkdir]
+}
+
 async function cloneWithCoW(cachePath: string, tmpWorkdir: string): Promise<boolean> {
   try {
     await cleanupDir(tmpWorkdir)
-    await execFileAsync('cp', ['--reflink=always', '-r', `${cachePath}/.`, tmpWorkdir])
+    await execFileAsync('cp', cowCloneArgs(process.platform, cachePath, tmpWorkdir))
     return true
   } catch {
     console.error('[clone-strategy] CoW clone failed')

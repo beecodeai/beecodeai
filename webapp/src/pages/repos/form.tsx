@@ -507,7 +507,8 @@ export function RepoForm() {
                     <div>
                       <p className="text-sm">允许执行 Repo setup（init/cache）</p>
                       <p className="text-xs text-muted-foreground">
-                        开启后会执行所选来源的初始化脚本和 Workdir Cache 命令
+                        开启后：Linux 与 macOS 执行初始化脚本并启用 Workdir Cache；Windows
+                        只拉取源码
                       </p>
                     </div>
                     <button
@@ -808,7 +809,7 @@ export function RepoForm() {
                   <div>
                     <p className="text-sm">允许执行 Repo setup（init/cache）</p>
                     <p className="text-xs text-muted-foreground">
-                      开启后会执行所选来源的初始化脚本和 Workdir Cache 命令
+                      开启后：Linux 与 macOS 执行初始化脚本并启用 Workdir Cache；Windows 只拉取源码
                     </p>
                   </div>
                   <button

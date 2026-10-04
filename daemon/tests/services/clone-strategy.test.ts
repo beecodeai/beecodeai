@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
-import { detectCoWSupport, replaceWorkdir } from '../../src/services/clone-strategy'
+import { cowCloneArgs, detectCoWSupport, replaceWorkdir } from '../../src/services/clone-strategy'
 
 vi.hoisted(() => {
   process.env.BEECODEAI_ENV = 'dev'
@@ -15,6 +15,24 @@ vi.hoisted(() => {
 // cleanup isolated BEECODEAI_DIR
 afterAll(() => {
   rmSync(process.env.BEECODEAI_DIR ?? '', { recursive: true, force: true })
+})
+
+describe('cowCloneArgs', () => {
+  it('uses APFS clonefile on darwin and GNU reflink on linux', () => {
+    expect(cowCloneArgs('darwin', '/cache', '/tmp/w')).toEqual([
+      '-c',
+      '-a',
+      '--',
+      '/cache/.',
+      '/tmp/w',
+    ])
+    expect(cowCloneArgs('linux', '/cache', '/tmp/w')).toEqual([
+      '--reflink=always',
+      '-r',
+      '/cache/.',
+      '/tmp/w',
+    ])
+  })
 })
 
 describe('detectCoWSupport', () => {

@@ -55,7 +55,7 @@ export interface CreateRuntimeWorkerSessionOptions {
 
 const WORKER_RUNTIME_STARTUP_TIMEOUT_MS = 45_000
 
-/** Covers Runtime readiness plus the optional first-start repository initialization. */
+/** Covers Runtime readiness plus the optional repository initialization on every Worker start. */
 export function resolveWorkerStartupTimeoutMs(hasInitialization: boolean): number {
   return (
     WORKER_RUNTIME_STARTUP_TIMEOUT_MS + (hasInitialization ? WORKER_INITIALIZATION_TIMEOUT_MS : 0)

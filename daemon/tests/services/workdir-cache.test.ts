@@ -8,7 +8,9 @@ import { CACHE_DIR } from '../../src/services/exec-utils'
 import {
   assertWorkdirCacheCopyCapacity,
   copyTree,
+  copyTreeArgs,
   hydrateWorkdirCache,
+  parseAllocatedBytes,
 } from '../../src/services/workdir-cache'
 
 vi.hoisted(() => {
@@ -27,6 +29,29 @@ function git(cmd: string, cwd: string): void {
 function writeJson(path: string, value: unknown): void {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`)
 }
+
+describe('copyTreeArgs', () => {
+  it('uses GNU reflink auto on linux and APFS clonefile on darwin', () => {
+    expect(copyTreeArgs('linux', '/src', '/dst')).toEqual([
+      '--reflink=auto',
+      '-a',
+      '--',
+      '/src',
+      '/dst',
+    ])
+    expect(copyTreeArgs('darwin', '/src', '/dst')).toEqual(['-c', '-a', '--', '/src', '/dst'])
+  })
+})
+
+describe('parseAllocatedBytes', () => {
+  it('converts du -s -k 1024-byte blocks to bytes', () => {
+    expect(parseAllocatedBytes('4\t/a\n8\t/b\n')).toBe((4 + 8) * 1024)
+  })
+
+  it('rejects invalid sizes', () => {
+    expect(() => parseAllocatedBytes('x\t/a\n')).toThrow('invalid allocated size')
+  })
+})
 
 describe('Workdir Cache copy policy', () => {
   it('uses one reflink-auto command and propagates copy errors', async () => {

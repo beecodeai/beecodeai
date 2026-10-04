@@ -15,12 +15,13 @@ import { type CliCommandServices, parsePositiveId } from '../runtime-services'
 
 export const REPO_SETUP_HELP = `
 Repo setup（init.sh / Workdir Cache）：
+  平台：Linux 与 macOS 正常支持；Windows 只拉取源码，不执行 init.sh、不尝试 Workdir Cache。
   两项可分别使用仓库文件，或用 --init-sh-file / --workdir-cache-json-file 写入 Repo 配置。
   Repo 配置会完全覆盖对应仓库文件；update 的 --clear-init-sh / --clear-workdir-cache-json 可切回文件来源。
   必须同时设置 --allow-init-script，才会执行 init.sh 和 Cache command。
 
 init.sh：
-  Repo 配置内容以 Bash 在 workdir 根目录执行，继承 Worker 用户登录环境但不注入 daemon 部署配置或任务身份；限时 120 秒。
+  Repo 配置内容以登录 shell（Linux bash / macOS zsh）在 workdir 根目录执行，继承 Worker 用户登录环境但不注入 daemon 部署配置或任务身份；限时 120 秒。仅 Linux/macOS；Windows 不执行。
   建议以 set -euo pipefail 开头。保存时仅拒绝空白内容；语法与实际执行会在创建新 workdir 时验证。
 
 Workdir Cache JSON（v1）：
@@ -32,6 +33,7 @@ Workdir Cache JSON（v1）：
   id 是安全 slug；路径不能是绝对路径、.. 或 glob；同类路径和 id 不可重复。
   inputs 文件内容和 inputCommands 的命令原文与 stdout 都参与 digest，决定 cache 是否重建；漏写会复用过期输出。
   保存时校验 JSON 和以上结构。cwd、inputs、command 与 output 是否可用只能在创建新 workdir 时验证；失败会报告 warning 并使用无 Cache 的 workdir。
+  Linux 与 macOS 正常支持；Windows 不尝试。
 `
 
 const REPO_LIST_FIELDS = [
@@ -96,7 +98,10 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
     .option('--branch <branch>', '默认分支', 'main')
     .option('--description <desc>', '项目描述')
     .option('--subdirectory <path>', '工作子目录（Monorepo 支持）')
-    .option('--allow-init-script', '允许执行 .beecodeai/init.sh 初始化脚本（默认关闭）')
+    .option(
+      '--allow-init-script',
+      '允许执行 Repo setup（init.sh / Workdir Cache；仅 Linux/macOS，默认关闭）',
+    )
     .option('--init-sh-file <path>', '使用文件内容作为 Repo init.sh 配置')
     .option('--workdir-cache-json-file <path>', '使用文件内容作为 Repo Workdir Cache 配置')
     .action(
@@ -170,7 +175,10 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
     .option('--branch <branch>', '分支')
     .option('--description <desc>', '项目描述')
     .option('--subdirectory <path>', '工作子目录（Monorepo 支持）')
-    .option('--allow-init-script', '允许执行 .beecodeai/init.sh 初始化脚本（默认关闭）')
+    .option(
+      '--allow-init-script',
+      '允许执行 Repo setup（init.sh / Workdir Cache；仅 Linux/macOS，默认关闭）',
+    )
     .option('--init-sh-file <path>', '使用文件内容作为 Repo init.sh 配置')
     .option('--workdir-cache-json-file <path>', '使用文件内容作为 Repo Workdir Cache 配置')
     .option('--owner-user-id <id>', '负责人用户 ID', parsePositiveId)
