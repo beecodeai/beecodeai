@@ -148,6 +148,8 @@ describe('ToolInstaller', () => {
       installing: false,
       error: '安装完成，但未发现命令',
     })
+    // 无输出时详情给一句明确说明，不能留空的「最近输出:」。
+    expect(installer.getState('claude').errorDetail).toContain('没有捕获到输出')
   })
 
   it('derives a human reason and a copyable detail tail from install output', async () => {
