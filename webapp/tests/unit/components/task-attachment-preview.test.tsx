@@ -26,8 +26,7 @@ vi.mock('@/services/agent-client', () => ({
   }),
 }))
 
-const SERVER_URL =
-  'https://server.test/api/attachment/1.bin'
+const SERVER_URL = 'https://server.test/api/attachment/1.bin'
 
 function response(content: string, length = content.length): Response {
   return new Response(content, {
@@ -115,8 +114,7 @@ describe('TaskAttachmentPreview', () => {
       }),
     )
 
-    const imageUrl =
-      'https://server.test/api/attachment/3.bin'
+    const imageUrl = 'https://server.test/api/attachment/3.bin'
     rerender(
       <TaskAttachmentPreview
         target={{
@@ -154,8 +152,7 @@ describe('TaskAttachmentPreview', () => {
 
   it('hands an oversized text attachment to the external flow instead of an inline error', async () => {
     createAccessUrl.mockResolvedValue({
-      accessPath:
-        'https://server.test/api/attachment/4.bin?name=large.txt',
+      accessPath: 'https://server.test/api/attachment/4.bin?name=large.txt',
     })
     headAccess.mockResolvedValue(
       new Response(null, {

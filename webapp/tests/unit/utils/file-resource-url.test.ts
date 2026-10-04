@@ -56,12 +56,7 @@ describe('file resource URLs', () => {
   })
 
   it('uses the Markdown label with the canonical ref extension and leaves empty names to Server fallback', () => {
-    expect(
-      withExtensionFallback(
-        '报告',
-        'mention://attachment/2.bin',
-      ),
-    ).toBe('报告.bin')
+    expect(withExtensionFallback('报告', 'mention://attachment/2.bin')).toBe('报告.bin')
     expect(withExtensionFallback('报告.txt', 'mention://workfile/12/345.md')).toBe('报告.md')
     expect(withExtensionFallback('archive.tar.gz', 'mention://workfile/12/345.gz')).toBe(
       'archive.tar.gz',

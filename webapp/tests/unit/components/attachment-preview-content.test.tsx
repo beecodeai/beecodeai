@@ -141,8 +141,7 @@ describe('MarkdownContent central Attachment links', () => {
         content={`[构建产物](${ref})`}
         onPreviewRequest={onPreviewRequest}
         fileAccessPaths={{
-          [ref]:
-            'https://server.test/api/attachment/1.bin',
+          [ref]: 'https://server.test/api/attachment/1.bin',
         }}
       />,
     )

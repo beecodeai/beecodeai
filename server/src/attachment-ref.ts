@@ -26,13 +26,6 @@ export function attachmentExtension(filename: string): string {
   return /^[A-Za-z0-9]{1,10}$/.test(extension) ? extension.toLowerCase() : 'bin'
 }
 
-export function attachmentLocationMatches(
-  row: { id: number; extension: string },
-  location: AttachmentLocation,
-): boolean {
-  return row.id === location.id && row.extension === location.extension
-}
-
 /** ref 里 `mention://attachment/` 之后的相对路径（无日期）。 */
 export function attachmentWirePath(location: AttachmentLocation): string {
   return `${location.id}.${location.extension}`

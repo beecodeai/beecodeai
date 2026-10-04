@@ -17,29 +17,39 @@
 ## 执行（v6 / v7 各跑一次）
 `compose` 服务名为 `server`，compose 文件为 `$DATA_DIR/docker-compose.yaml`；环境沿用部署的 `BEECODEAI_SERVER_DATABASE_URL` 与 `BEECODEAI_SERVER_ATTACHMENT_DIR`。
 
+**映射文件必须落在持久位置**：`compose run --rm` 容器用完即删，脚本默认写在容器 `/app`（无卷）会丢。把宿主机目录 bind-mount 到容器 `/migration`，apply 与 revert 用同一路径；该目录必须在附件目录之外。
+
 ```bash
+MAPPING_DIR="$DATA_DIR/attachment-id-migration"   # 在附件目录之外
+mkdir -p "$MAPPING_DIR"
+COMPOSE=(docker compose -f "$DATA_DIR/docker-compose.yaml")
+MAPPING=/migration/attachment-id-migration-map.json
+
 # 1. 只读演练：打印 state / 计数 / 计划，不写库、不移动文件
-docker compose -f "$DATA_DIR/docker-compose.yaml" run --rm --entrypoint node server dist/migrate-attachment-ids.js
+"${COMPOSE[@]}" run --rm -v "$MAPPING_DIR:/migration" \
+  --entrypoint node server dist/migrate-attachment-ids.js --mapping "$MAPPING"
 
 # 2. 审阅后再写入：DDL-A → 改名文件 + 改写正文 + 搜索重刷 → 写映射 → DDL-B
-docker compose -f "$DATA_DIR/docker-compose.yaml" run --rm --entrypoint node server dist/migrate-attachment-ids.js --apply
+"${COMPOSE[@]}" run --rm -v "$MAPPING_DIR:/migration" \
+  --entrypoint node server dist/migrate-attachment-ids.js --apply --mapping "$MAPPING"
 
 # 3. 起新版（条件迁移 0059 记为 no-op）
 deploy.sh upgrade
 ```
 
-- 默认在 CWD 写 `attachment-id-migration-map.json`；用 `--mapping <path>` 指定，该文件用于窗口内 `--revert`。
-- 脚本幂等：半途中断可重跑；已是终态则 no-op。
+- `attachment-id-migration-map.json` 是窗口内 `--revert` 的唯一依据，**不要删除**，直到维护窗口关闭。
+- 脚本幂等：半途中断（`state=half-applied`）可重跑；已是终态则 no-op。
 
 ## 校验
 - `--apply` 报告里的 `danglingOldRefs` 与预期一致（这些是迁移前就点不开的旧链接）；
-- `movedFiles + skippedFiles == attachments 行数`；
+- `movedFiles + skippedFiles == attachments 行数`（脚本只统计 `<yyyymmdd>/` 下的文件）；
 - 抽查：`attachment/get` 返回整数串 `id` 且带 `createdAt`；含附件的任务搜索命中新 ref。
 
 ## 回滚
-窗口内（尚未起新版）：
+窗口内（尚未起新版），用同一 mapping：
 ```bash
-docker compose -f "$DATA_DIR/docker-compose.yaml" run --rm --entrypoint node server dist/migrate-attachment-ids.js --revert --mapping <path>
+"${COMPOSE[@]}" run --rm -v "$MAPPING_DIR:/migration" \
+  --entrypoint node server dist/migrate-attachment-ids.js --revert --mapping "$MAPPING"
 ```
 窗口结束后：恢复 **DB + 附件目录备份** 并回旧版本。
 

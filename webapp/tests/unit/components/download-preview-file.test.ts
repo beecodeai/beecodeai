@@ -17,11 +17,7 @@ const mockEnqueueDownload = vi.mocked(enqueueDownload)
 describe('downloadPreviewFile', () => {
   beforeEach(() => {
     mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
-    downloadUrl
-      .mockReset()
-      .mockReturnValue(
-        'https://server.test/api/attachment/1.bin',
-      )
+    downloadUrl.mockReset().mockReturnValue('https://server.test/api/attachment/1.bin')
   })
 
   it('rejects arbitrary HTTP URLs before DownloadManager', async () => {
@@ -33,13 +29,8 @@ describe('downloadPreviewFile', () => {
   })
 
   it('uses the Attachment SDK generated Server URL for DownloadManager', async () => {
-    await downloadPreviewFile(
-      'mention://attachment/1.bin',
-      'report.txt',
-    )
-    expect(downloadUrl).toHaveBeenCalledWith(
-      'mention://attachment/1.bin',
-    )
+    await downloadPreviewFile('mention://attachment/1.bin', 'report.txt')
+    expect(downloadUrl).toHaveBeenCalledWith('mention://attachment/1.bin')
     expect(mockEnqueueDownload).toHaveBeenCalledWith({
       url: 'https://server.test/api/attachment/1.bin?name=report.txt&download=1',
       filename: 'report.txt',

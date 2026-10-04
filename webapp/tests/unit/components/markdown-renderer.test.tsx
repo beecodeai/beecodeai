@@ -67,9 +67,7 @@ describe('MarkdownRenderer', () => {
 
   describe('基本渲染', () => {
     it('临时凭证链接使用普通附件渲染，不推断删除状态', () => {
-      render(
-        <MarkdownRenderer content="[🎫 account.env](mention://attachment/1.env)" />,
-      )
+      render(<MarkdownRenderer content="[🎫 account.env](mention://attachment/1.env)" />)
 
       expect(screen.getByRole('link', { name: '🎫 account.env' })).toBeInTheDocument()
       expect(screen.queryByText('已随任务删除')).not.toBeInTheDocument()
@@ -432,14 +430,11 @@ describe('MarkdownRenderer', () => {
 
   describe('mention://attachment/ 协议', () => {
     it('缺少批量映射时为图片按需换取 access URL', async () => {
-      const content =
-        '![图片](mention://attachment/5.png)'
+      const content = '![图片](mention://attachment/5.png)'
       render(<MarkdownRenderer content={content} />)
       const img = await screen.findByRole('img', { name: '图片' })
       expect(img).toHaveAttribute('src', expect.stringContaining('/api/file/access/'))
-      expect(mockCreateAccessUrl).toHaveBeenCalledWith(
-        'mention://attachment/5.png',
-      )
+      expect(mockCreateAccessUrl).toHaveBeenCalledWith('mention://attachment/5.png')
     })
 
     it('已有批量映射时图片直接消费映射且不逐图请求', () => {
@@ -471,9 +466,7 @@ describe('MarkdownRenderer', () => {
       const { rerender } = render(
         <MarkdownRenderer content="![图片](mention://attachment/6.png)" />,
       )
-      rerender(
-        <MarkdownRenderer content="![图片](mention://attachment/7.png)" />,
-      )
+      rerender(<MarkdownRenderer content="![图片](mention://attachment/7.png)" />)
       await waitFor(() => expect(mockCreateAccessUrl).toHaveBeenCalledTimes(2))
 
       resolveB?.({ accessPath: '/api/file/access/b' })
@@ -493,20 +486,14 @@ describe('MarkdownRenderer', () => {
     })
 
     it('解析文件 mention://attachment/ 链接', () => {
-      const content =
-        '[查看结果](mention://attachment/8.json)'
+      const content = '[查看结果](mention://attachment/8.json)'
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('查看结果')
-      expect(link).toHaveAttribute(
-        'href',
-        expect.stringContaining('attachment/8.json'),
-      )
+      expect(link).toHaveAttribute('href', expect.stringContaining('attachment/8.json'))
     })
 
     it('无宿主时预览类附件点击转交操作 Sheet，不直接取出外部 URL', () => {
-      render(
-        <MarkdownRenderer content="[下载文件](mention://attachment/9.bin)" />,
-      )
+      render(<MarkdownRenderer content="[下载文件](mention://attachment/9.bin)" />)
 
       fireEvent.click(screen.getByText('下载文件'))
 
@@ -521,23 +508,18 @@ describe('MarkdownRenderer', () => {
     })
 
     it('同时处理图片和文件链接', async () => {
-      const content =
-        '![截图](mention://attachment/10.png)  [报告](mention://attachment/11.md)'
+      const content = '![截图](mention://attachment/10.png)  [报告](mention://attachment/11.md)'
       render(<MarkdownRenderer content={content} />)
       const img = await screen.findByAltText('截图')
       expect(img).toHaveAttribute('src', expect.stringContaining('/api/file/access/'))
       const link = screen.getByText('报告')
-      expect(link).toHaveAttribute(
-        'href',
-        expect.stringContaining('attachment/11.md'),
-      )
+      expect(link).toHaveAttribute('href', expect.stringContaining('attachment/11.md'))
     })
 
     it('存储 .md 附件点击发出预览请求（链接文字扩展名不影响）', () => {
       // 链接文字 ".txt"，但存储文件是 .md → 点击不判定，MIME 由面板内响应决定
       const onPreviewRequest = vi.fn()
-      const content =
-        '[笔记.txt](mention://attachment/12.md)'
+      const content = '[笔记.txt](mention://attachment/12.md)'
       render(<MarkdownRenderer content={content} onPreviewRequest={onPreviewRequest} />)
       const link = screen.getByText('笔记.txt')
       fireEvent.click(link)
@@ -552,8 +534,7 @@ describe('MarkdownRenderer', () => {
 
     it('存储 .pdf 附件点击弹「预览 / 下载」选择 Sheet，不进预览面板', () => {
       const onPreviewRequest = vi.fn()
-      const content =
-        '[报告.pdf](mention://attachment/13.pdf)'
+      const content = '[报告.pdf](mention://attachment/13.pdf)'
       render(<MarkdownRenderer content={content} onPreviewRequest={onPreviewRequest} />)
       fireEvent.click(screen.getByText('报告.pdf'))
       expect(useActionSheetStore.getState().target).toEqual({

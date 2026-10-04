@@ -81,7 +81,7 @@ async function loadTextStateRows(
   }))
 }
 
-async function applyDdlA(orm: ServerOrm): Promise<void> {
+export async function applyDdlA(orm: ServerOrm): Promise<void> {
   await orm.transaction(async (tx) => {
     await tx.execute(sql`ALTER TABLE "attachments" DROP CONSTRAINT "attachments_pkey"`)
     await tx.execute(sql`ALTER TABLE "attachments" RENAME COLUMN "id" TO "legacyId"`)
@@ -299,9 +299,16 @@ async function countMissingLegacyFiles(orm: ServerOrm, attachmentDir: string): P
   return missing
 }
 
+/** 只统计 <yyyymmdd>/ 目录下的文件：mapping、.uploading、根目录残留都不参与 1:1 断言。 */
 async function countAttachmentFiles(dir: string): Promise<number> {
-  const entries = await readdir(dir, { recursive: true, withFileTypes: true })
-  return entries.filter((entry) => entry.isFile()).length
+  const dateDirectories = await readdir(dir, { withFileTypes: true })
+  let files = 0
+  for (const entry of dateDirectories) {
+    if (!entry.isDirectory() || !/^\d{8}$/.test(entry.name)) continue
+    const children = await readdir(join(dir, entry.name), { withFileTypes: true })
+    files += children.filter((child) => child.isFile()).length
+  }
+  return files
 }
 
 async function enqueueSearch(

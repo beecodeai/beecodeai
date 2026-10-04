@@ -8,6 +8,7 @@ import { Client } from 'pg'
 import { afterEach, expect, it } from 'vitest'
 import { openDatabase } from '../../src/db/database.js'
 import {
+  applyDdlA,
   readAttachmentIdState,
   runAttachmentIdMigration,
   runAttachmentIdRevert,
@@ -163,6 +164,70 @@ it('migrates attachment ids and refs, then reverts from the mapping', async () =
     expect(revertedTask.rows[0]?.description).toBe(
       '![a](mention://attachment/20260101/' + OLD_A + '.png)',
     )
+  } finally {
+    await database.close()
+  }
+})
+
+it('resumes a half-applied migration and is idempotent once terminal', async () => {
+  const target = await createTestDatabase('beecodeai_attachment_id_resume')
+  databases.push(target)
+  const baseline = new Client({ connectionString: target.appUrl })
+  await baseline.connect()
+  try {
+    await migrate(drizzle(baseline), {
+      migrationsFolder: await preAttachmentIdMigrationsDirectory(),
+      migrationsSchema: 'public',
+      migrationsTable: '__drizzle_migrations',
+    })
+    await baseline.query(
+      'INSERT INTO "attachments" ("id","taskId","createdByUserId","filename","extension","sizeBytes","createdAt") VALUES ($1,NULL,NULL,$2,$3,$4,$5)',
+      [OLD_A, 'a.png', 'png', 3, Date.UTC(2026, 0, 1)],
+    )
+    await baseline.query(
+      'INSERT INTO "taskEvents" ("taskId","type","authorType","createdAt","content") VALUES (1,$1,$2,1,$3)',
+      ['comment', 'human', '![a](mention://attachment/20260101/' + OLD_A + '.png)'],
+    )
+  } finally {
+    await baseline.end()
+  }
+
+  const attachmentDir = await mkdtemp(join(tmpdir(), 'beecodeai-attachment-id-resume-'))
+  temporaryDirectories.push(attachmentDir)
+  await mkdir(join(attachmentDir, '20260101'), { recursive: true })
+  await writeFile(join(attachmentDir, '20260101', OLD_A + '.png'), 'png')
+
+  const mappingPath = join(attachmentDir, 'mapping.json')
+  const database = await openDatabase(target.appUrl, { migrate: false })
+  try {
+    // 模拟 DDL-A 已执行但数据/DDL-B 未跑（legacyId 仍在）。
+    await applyDdlA(database.orm)
+    expect(await readAttachmentIdState(database.orm)).toBe('half-applied')
+
+    await runAttachmentIdMigration({
+      orm: database.orm,
+      attachmentDir,
+      mappingPath,
+      apply: true,
+      write: () => undefined,
+    })
+    expect(await readAttachmentIdState(database.orm)).toBe('terminal')
+    expect(await readdir(join(attachmentDir, '20260101'))).toEqual(['1.png'])
+    const event = await database.orm.execute<{ content: string }>(
+      sql.raw('SELECT "content" FROM "taskEvents" WHERE "id"=1'),
+    )
+    expect(event.rows[0]?.content).toBe('![a](mention://attachment/1.png)')
+
+    // 终态重复 --apply：no-op。
+    const repeated: string[] = []
+    await runAttachmentIdMigration({
+      orm: database.orm,
+      attachmentDir,
+      mappingPath,
+      apply: true,
+      write: (value) => repeated.push(value),
+    })
+    expect(repeated.join('\n')).toContain('无需迁移')
   } finally {
     await database.close()
   }

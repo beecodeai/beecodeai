@@ -8,11 +8,8 @@ import { openAttachment } from '@/utils/open-link'
 
 const readAttachment = vi.fn()
 const textAttachmentRef = 'mention://attachment/1.txt'
-const markdownAttachmentRef =
-  'mention://attachment/2.md'
-const downloadUrl = vi.fn(
-  () => 'https://server.test/api/attachment/1.txt',
-)
+const markdownAttachmentRef = 'mention://attachment/2.md'
+const downloadUrl = vi.fn(() => 'https://server.test/api/attachment/1.txt')
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     file: {

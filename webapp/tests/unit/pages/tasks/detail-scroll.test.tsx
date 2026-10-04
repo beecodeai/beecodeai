@@ -51,8 +51,7 @@ vi.mock('@/components/markdown/markdown-renderer.js', async (importOriginal) => 
             if (props.content.includes('[文档]')) {
               props.onPreviewRequest?.({
                 kind: 'text',
-                attachmentSrc:
-                  'mention://attachment/1.md',
+                attachmentSrc: 'mention://attachment/1.md',
                 filename: '父文档.md',
                 typeFilename: 'parent.md',
               })
@@ -132,8 +131,7 @@ vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     file: {
       createAccessUrl: vi.fn().mockResolvedValue({
-        accessPath:
-          'https://server.test/api/attachment/1.md',
+        accessPath: 'https://server.test/api/attachment/1.md',
       }),
       readAccess: vi.fn().mockResolvedValue(
         new Response('# 父文档\n\n![子图](https://example.com/nested.png)', {
@@ -321,10 +319,7 @@ describe('TaskDetail initial scroll', () => {
 
   it('keeps the parent attachment mounted when a nested resource opens and returns one layer', async () => {
     taskStore.taskById = {
-      101: createTask(
-        101,
-        '[文档](mention://attachment/1.md)',
-      ),
+      101: createTask(101, '[文档](mention://attachment/1.md)'),
     }
     taskStore.eventLogs = { 101: [] }
 
@@ -353,10 +348,7 @@ describe('TaskDetail initial scroll', () => {
 
   it('uses Escape to return from a nested resource to its parent attachment', async () => {
     taskStore.taskById = {
-      101: createTask(
-        101,
-        '[文档](mention://attachment/1.md)',
-      ),
+      101: createTask(101, '[文档](mention://attachment/1.md)'),
     }
     taskStore.eventLogs = { 101: [] }
 
