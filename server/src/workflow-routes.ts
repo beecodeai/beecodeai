@@ -206,6 +206,11 @@ async function requiredTask(tx: TaskTransaction, taskId: number): Promise<Locked
   return task
 }
 
+/** 描述只在「待办」时可改：任务开放且没有任何 Agent（含已暂停）。 */
+function isDescriptionEditable(task: LockedTask): boolean {
+  return task.status === 'open' && task.agentIds.length === 0 && task.pausedAgentIds.length === 0
+}
+
 const taskUpdate: RpcHandler = async (ctx, raw) => {
   const input = parse(
     z.object({
@@ -224,6 +229,19 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
     ctx.deps.db.orm,
     async (tx, changes) => {
       const current = await requiredTask(tx, input.id)
+      // 描述确有变化且任务不是「待办」时拒绝：运行中（有 Agent）或已关闭都锁定。
+      if (
+        input.description !== undefined &&
+        input.description !== current.description &&
+        !isDescriptionEditable(current)
+      ) {
+        throw new RpcError(
+          'InvalidParams',
+          current.status === 'open'
+            ? '任务已开始运行，描述不可修改；如需变更请在任务评论中说明'
+            : '任务已关闭，描述不可修改',
+        )
+      }
       const mentions = input.description === undefined ? null : extractMentions(input.description)
       const resolvedCredentialIds =
         mentions === null

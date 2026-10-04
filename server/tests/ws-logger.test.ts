@@ -68,9 +68,7 @@ describe('ws logger', () => {
   })
 
   it('logs rpc with the connection requestId', () => {
-    expect(
-      capture(() => logWsRpc('rpc-1', 'app-1', 'subscribe', 335153, 'ok', 3)),
-    ).toMatchObject({
+    expect(capture(() => logWsRpc('rpc-1', 'app-1', 'subscribe', 335153, 'ok', 3))).toMatchObject({
       ws: 'rpc',
       requestId: 'rpc-1',
       connectionRequestId: 'app-1',

@@ -4,6 +4,7 @@
  * 从 task-store.ts 拆分，保持主文件低于 300 行。
  */
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
+import { isTaskRunning } from '@/lib/task-state.js'
 import { getClient } from '@/services/agent-client.js'
 import type { CollectionConfig } from '@/services/collection-store.js'
 import {
@@ -113,7 +114,7 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
           pinned.push(task)
         } else if (task.status === 'closed') {
           closed.push(task)
-        } else if (task.agentIds.length > 0 || task.pausedAgentIds.length > 0) {
+        } else if (isTaskRunning(task)) {
           inProgress.push(task)
         } else {
           backlog.push(task)

@@ -1,9 +1,9 @@
 import { createServer } from 'node:http'
-import { WebSocket } from 'ws'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { attachUpgradeDispatcher } from '../src/ws-upgrade'
-import { createStreamUpgradeHandler } from '../src/ws-stream'
+import { WebSocket } from 'ws'
 import type { ServerDependencies } from '../src/dependencies'
+import { createStreamUpgradeHandler } from '../src/ws-stream'
+import { attachUpgradeDispatcher } from '../src/ws-upgrade'
 
 function makeDeps(): ServerDependencies {
   return {
@@ -37,10 +37,10 @@ describe('ws stream logging integration', () => {
     await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
     const address = server.address()
     const port = typeof address === 'object' && address ? address.port : 0
-    const client = new WebSocket(
-      `ws://127.0.0.1:${port}/api/ws/stream?requestId=app-test`, 
-      ['beecodeai.session', 'beecodeai.token.test-token'],
-    )
+    const client = new WebSocket(`ws://127.0.0.1:${port}/api/ws/stream?requestId=app-test`, [
+      'beecodeai.session',
+      'beecodeai.token.test-token',
+    ])
     await new Promise<void>((resolve, reject) => {
       client.once('open', () => resolve())
       client.once('error', reject)

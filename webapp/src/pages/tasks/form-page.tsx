@@ -14,6 +14,7 @@ import { TaskForm } from '@/components/tasks/task-form.js'
 import { Button } from '@/components/ui/index.js'
 import { type RepoSortable, sortReposByPinned } from '@/lib/repo-source.js'
 import { errorText } from '@/lib/sdk'
+import { taskDescriptionLockReason } from '@/lib/task-state.js'
 import { useAgentStore } from '@/services/agent-store.js'
 import { isOutcomeUnknown } from '@/services/central-mutation.js'
 import { isVirtualCollectionId, useCollectionStore } from '@/services/collection-store.js'
@@ -90,6 +91,10 @@ export function TaskFormPage() {
     () => collections.find((c) => c.id === activeCollectionId),
     [collections, activeCollectionId],
   )
+
+  // 描述锁定原因：进行中/已关闭都锁定，仅供编辑页禁用展示；服务端仍是唯一强制点。
+  const descriptionLockReason =
+    isEdit && task ? (taskDescriptionLockReason(task) ?? undefined) : undefined
 
   // 创建：按当前清单类型收窄可选库；编辑：只含当前任务的库
   const availableRepos = useMemo(() => {
@@ -236,6 +241,7 @@ export function TaskFormPage() {
         onPermanentClose={isEdit && task?.isRecurring ? handlePermanentClose : undefined}
         isEdit={isEdit}
         submitting={submitting}
+        descriptionLockReason={descriptionLockReason}
       />
     </PageLayout>
   )

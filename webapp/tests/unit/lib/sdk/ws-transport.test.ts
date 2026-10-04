@@ -202,7 +202,7 @@ describe('WsTransport — 连接生命周期', () => {
 
   it('WS URL 带 requestId，且连接日志 ctx 带同一 requestId', async () => {
     const { ws, logger } = await connected({ logger: makeLogger() })
-    const url = new (globalThis.URL)(ws.url)
+    const url = new globalThis.URL(ws.url)
     const requestId = url.searchParams.get('requestId')
     expect(url.pathname).toBe('/ws')
     expect(requestId).toMatch(/^app-/)
