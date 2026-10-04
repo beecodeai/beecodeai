@@ -360,4 +360,24 @@ describe('ToolInstaller', () => {
       'https://mimocode.cnbj1.mi-fds.com/mimocode/mimocode/releases/latest',
     )
   })
+
+  it('retries a failed latest lookup after the short failure TTL', async () => {
+    vi.useFakeTimers()
+    try {
+      const runCapture = vi.fn(async () => {
+        throw new Error('offline')
+      })
+      const installer = new ToolInstaller(createDependencies({ runCapture }))
+
+      expect(await installer.latestVersion('claude')).toBeUndefined()
+      expect(await installer.latestVersion('claude')).toBeUndefined()
+      expect(runCapture).toHaveBeenCalledTimes(1)
+
+      vi.advanceTimersByTime(10 * 60 * 1000 + 1)
+      await expect(installer.latestVersion('claude')).resolves.toBeUndefined()
+      expect(runCapture).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

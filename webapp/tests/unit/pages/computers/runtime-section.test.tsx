@@ -36,7 +36,7 @@ describe('runtimeAvailabilityText', () => {
       runtimeAvailabilityText(
         makeRuntimeInfo({ version: '1.0.0', latestVersion: '2.0.0', updateAvailable: true }),
       ),
-    ).toBe('v1.0.0 → v2.0.0')
+    ).toBe('当前 v1.0.0 · 最新 v2.0.0')
   })
 
   it('daemon 报告未安装 → 「未安装」', () => {
@@ -196,6 +196,6 @@ describe('RuntimeSection 渲染状态机', () => {
     expect(screen.getByRole('button', { name: '升级' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '重装' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '安装' })).toBeInTheDocument()
-    expect(screen.getByText('v1.0.0 → v2.0.0')).toBeInTheDocument()
+    expect(screen.getByText('当前 v1.0.0 · 最新 v2.0.0')).toBeInTheDocument()
   })
 })

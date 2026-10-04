@@ -36,6 +36,8 @@ const NODE_DIST_BASE = `https://registry.npmmirror.com/-/binary/node/v${NODE_VER
 /** Windows npm global prefix root; the same directory holds node.exe and the shims. */
 const WINDOWS_PREFIX = '$env:USERPROFILE\\.local'
 const LATEST_VERSION_TTL_MS = 6 * 60 * 60 * 1000
+/** Failed lookups retry sooner than successful ones, so a network blip hides an update briefly. */
+const LATEST_VERSION_FAILURE_TTL_MS = 10 * 60 * 1000
 const KIMI_LATEST_URL = 'https://code.kimi.com/kimi-code/latest'
 const MIMO_INSTALLER_URL = 'https://mimo.xiaomi.com/install'
 
@@ -193,7 +195,10 @@ export class ToolInstaller {
   /** Best-effort latest published version, cached for a few hours. */
   async latestVersion(toolId: InstallableToolId): Promise<string | undefined> {
     const cached = this.latestVersions.get(toolId)
-    if (cached && Date.now() - cached.at < LATEST_VERSION_TTL_MS) return cached.version
+    if (cached) {
+      const ttl = cached.version ? LATEST_VERSION_TTL_MS : LATEST_VERSION_FAILURE_TTL_MS
+      if (Date.now() - cached.at < ttl) return cached.version
+    }
     let version: string | undefined
     try {
       version = await this.resolveLatestVersion(toolId)
@@ -394,7 +399,7 @@ function createDefaultToolInstaller(): ToolInstaller {
           cwd,
           executable: 'powershell.exe',
           args: ['-NoLogo', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command],
-          timeoutMs: 60_000,
+          timeoutMs: 5_000,
           maxOutputBytes: 256 * 1024,
           captureStdout: true,
           resolvedEnv: env,
@@ -405,7 +410,7 @@ function createDefaultToolInstaller(): ToolInstaller {
       const output = await runLoginShellCommand({
         cwd,
         command,
-        timeoutMs: 60_000,
+        timeoutMs: 5_000,
         maxOutputBytes: 256 * 1024,
         captureStdout: true,
         resolvedEnv: env,
@@ -414,7 +419,7 @@ function createDefaultToolInstaller(): ToolInstaller {
       return output.toString('utf8')
     },
     fetchText: async (url) => {
-      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+      const response = await fetch(url, { signal: AbortSignal.timeout(5_000) })
       if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`)
       return await response.text()
     },

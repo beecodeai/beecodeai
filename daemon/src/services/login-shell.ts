@@ -8,25 +8,28 @@ export const SYSTEM_LOGIN_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/
 export const BASH_LOGIN_EXEC_SCRIPT =
   'case "$1" in --stdout-stderr-fd3-fd4) shift; exec "$@" >&3 2>&4 ;; --stdout-fd3) shift; exec "$@" >&3 ;; --stdout-marker) marker=$2; shift 2; printf "%s" "$marker"; exec "$@" ;; --) shift; exec "$@" ;; *) exit 64 ;; esac'
 
-/** Product-owned directories that must always lead PATH, before user/rc entries. */
-function productPathDirs(platform: NodeJS.Platform): string[] {
-  if (platform === 'win32') return [join(homedir(), '.local')]
-  return [join(homedir(), '.local', 'bin'), ...SYSTEM_LOGIN_PATH.split(':')]
+/** Product-owned bin directory that must lead PATH, before user/rc entries. */
+function productBinDir(platform: NodeJS.Platform): string {
+  return platform === 'win32' ? join(homedir(), '.local') : join(homedir(), '.local', 'bin')
 }
 
 /**
- * Merge the product-owned directories into PATH after the login environment has
- * been captured. Doing it here (not in the build seed) means shell rc files and
- * the Windows registry PATH cannot drop them, and install, probe and worker all
- * consume the same captured environment.
+ * Put the product bin directory first and keep the captured PATH order intact.
+ * System directories are only appended when the captured PATH lost them, so a
+ * user toolchain (mise/Homebrew/conda/nvm) is never shadowed by /usr/bin.
+ *
+ * Applied after the login environment capture (not in the build seed) because the
+ * Windows registry PATH would overwrite the seed, and every consumer (install,
+ * probe, worker) must read the same merged PATH.
  */
-function mergeProductPath(
+export function mergeProductPath(
   env: Record<string, string>,
   platform: NodeJS.Platform,
 ): Record<string, string> {
   const separator = platform === 'win32' ? ';' : ':'
   const existing = (env.PATH ?? '').split(separator).filter(Boolean)
-  env.PATH = [...new Set([...productPathDirs(platform), ...existing])].join(separator)
+  const fallback = platform === 'win32' ? [] : SYSTEM_LOGIN_PATH.split(':')
+  env.PATH = [...new Set([productBinDir(platform), ...existing, ...fallback])].join(separator)
   return env
 }
 
