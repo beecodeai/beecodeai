@@ -1,4 +1,5 @@
 import { type ExternalProduct, resolveExternalProduct } from '../external-product'
+import { extractSemver } from '../version-utils'
 import {
   isDeepSeekHarnessNodeVersionSupported,
   isDeepSeekHarnessVersionSupported,
@@ -38,5 +39,5 @@ export async function resolveDeepSeekHarnessProduct(
 }
 
 export async function getDeepSeekHarnessVersion(): Promise<string | undefined> {
-  return (await resolveDeepSeekHarnessProduct())?.version
+  return extractSemver((await resolveDeepSeekHarnessProduct())?.version)
 }

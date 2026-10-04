@@ -3,6 +3,7 @@ import { isDeepSeekHarnessNodeVersionSupported } from '../runtime/deepseekharnes
 import { resolveExternalProduct } from '../runtime/external-product'
 import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
 import { isPiNodeVersionSupported } from '../runtime/pi/compatibility'
+import { extractSemver } from '../runtime/version-utils'
 import {
   clearLoginEnvironmentCache,
   getLoginEnvironment,
@@ -27,6 +28,35 @@ export const INSTALLABLE_RUNTIME_TYPES = [
 export type InstallableRuntimeType = (typeof INSTALLABLE_RUNTIME_TYPES)[number]
 export type InstallableToolId = InstallableRuntimeType | 'ccusage'
 
+const NPM_REGISTRY = 'https://registry.npmmirror.com'
+const GOOSE_REGISTRY = 'https://registry.npmjs.org'
+/** Pinned Node 24 patch shipped for runtime installs; bump with the daemon release. */
+export const NODE_VERSION = '24.21.0'
+const NODE_DIST_BASE = `https://registry.npmmirror.com/-/binary/node/v${NODE_VERSION}`
+/** Windows npm global prefix root; the same directory holds node.exe and the shims. */
+const WINDOWS_PREFIX = '%USERPROFILE%\\.local'
+const LATEST_VERSION_TTL_MS = 6 * 60 * 60 * 1000
+const KIMI_LATEST_URL = 'https://code.kimi.com/kimi-code/latest'
+const MIMO_INSTALLER_URL = 'https://mimo.xiaomi.com/install'
+
+interface NpmLatestSource {
+  pkg: string
+  registry: string
+}
+
+/** Latest-version source for every runtime whose release is published to npm. */
+const NPM_LATEST_SOURCES: Partial<Record<InstallableToolId, NpmLatestSource>> = {
+  claude: { pkg: '@anthropic-ai/claude-code', registry: NPM_REGISTRY },
+  codex: { pkg: '@openai/codex', registry: NPM_REGISTRY },
+  opencode: { pkg: 'opencode-ai', registry: NPM_REGISTRY },
+  codebuddy: { pkg: '@tencent-ai/codebuddy-code', registry: NPM_REGISTRY },
+  goose: { pkg: '@aaif/goose-acp', registry: GOOSE_REGISTRY },
+  pi: { pkg: '@earendil-works/pi-coding-agent', registry: NPM_REGISTRY },
+  deepseekharness: { pkg: '@deepseek-ai/dsh', registry: NPM_REGISTRY },
+  ccusage: { pkg: 'ccusage', registry: NPM_REGISTRY },
+  qwencode: { pkg: '@qwen-code/qwen-code', registry: NPM_REGISTRY },
+}
+
 export interface ToolInstallState {
   installing: boolean
   error?: string
@@ -36,6 +66,8 @@ export interface ToolInstallerDependencies {
   platform: NodeJS.Platform
   arch: string
   run(command: string, env: Readonly<Record<string, string>>, label: string): Promise<void>
+  runCapture(command: string, env: Readonly<Record<string, string>>, label: string): Promise<string>
+  fetchText(url: string): Promise<string>
   getEnvironment(): Promise<Readonly<Record<string, string>>>
   clearEnvironment(): void
   resolveVersion(
@@ -45,49 +77,103 @@ export interface ToolInstallerDependencies {
 }
 
 const POSIX_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
-  claude: 'curl -fsSL https://claude.ai/install.sh | bash -s -- stable',
-  codex: 'CODEX_NON_INTERACTIVE=true curl -fsSL https://chatgpt.com/codex/install.sh | sh',
-  opencode: 'curl -fsSL https://opencode.ai/install | bash',
-  codebuddy: 'npm install --global --prefix "$HOME/.local" @tencent-ai/codebuddy-code@latest',
-  goose:
-    'curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | CONFIGURE=false bash',
+  claude: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force @anthropic-ai/claude-code@latest`,
+  codex: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force @openai/codex@latest`,
+  opencode: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force opencode-ai@latest`,
+  codebuddy: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force @tencent-ai/codebuddy-code@latest`,
+  goose: `npm install --global --prefix "$HOME/.local" --registry=${GOOSE_REGISTRY} --force @aaif/goose-acp@latest`,
   mimocode: 'curl -fsSL https://mimo.xiaomi.com/install | bash',
   qwencode:
     'curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash -s -- --method standalone --version latest',
-  pi: 'npm install --global --prefix "$HOME/.local" --ignore-scripts --min-release-age=0 --no-fund --no-audit --progress=false @earendil-works/pi-coding-agent@latest',
+  pi: `npm install --global --prefix "$HOME/.local" --ignore-scripts --min-release-age=0 --no-fund --no-audit --progress=false --registry=${NPM_REGISTRY} --force @earendil-works/pi-coding-agent@latest`,
   kimicode: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
-  deepseekharness: 'npm install --global --prefix "$HOME/.local" @deepseek-ai/dsh@latest',
-  ccusage: 'npm install --global --prefix "$HOME/.local" ccusage@latest',
+  deepseekharness: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force @deepseek-ai/dsh@latest`,
+  ccusage: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force ccusage@latest`,
 }
 
 const WINDOWS_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
-  claude:
-    "$script=Join-Path $env:TEMP 'claude-install.ps1'; Invoke-WebRequest https://claude.ai/install.ps1 -OutFile $script; & $script stable; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
-  codex:
-    "$env:CODEX_NON_INTERACTIVE='true'; $script=Join-Path $env:TEMP 'codex-install.ps1'; Invoke-WebRequest https://chatgpt.com/codex/install.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
-  opencode:
-    "$release=Invoke-RestMethod https://api.github.com/repos/anomalyco/opencode/releases/latest; $asset=$release.assets | Where-Object name -eq 'opencode-windows-x64.zip' | Select-Object -First 1; if (-not $asset) { throw 'OpenCode Windows x64 release asset not found' }; $zip=Join-Path $env:TEMP 'opencode-windows-x64.zip'; $dest=Join-Path $env:USERPROFILE '.opencode\\bin'; Invoke-WebRequest $asset.browser_download_url -OutFile $zip; New-Item -ItemType Directory -Force $dest | Out-Null; Expand-Archive -Force $zip $dest; $userPath=[Environment]::GetEnvironmentVariable('Path','User'); if (($userPath -split ';') -notcontains $dest) { [Environment]::SetEnvironmentVariable('Path', ((@($userPath,$dest) | Where-Object { $_ }) -join ';'), 'User') }",
-  codebuddy: 'npm install -g @tencent-ai/codebuddy-code@latest',
-  goose:
-    "$env:CONFIGURE='false'; $script=Join-Path $env:TEMP 'goose-download-cli.ps1'; Invoke-WebRequest https://raw.githubusercontent.com/aaif-goose/goose/main/download_cli.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }; $bin=Join-Path $env:USERPROFILE '.local\\bin'; $userPath=[Environment]::GetEnvironmentVariable('Path','User'); if (($userPath -split ';') -notcontains $bin) { [Environment]::SetEnvironmentVariable('Path', ((@($userPath,$bin) | Where-Object { $_ }) -join ';'), 'User') }",
+  claude: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @anthropic-ai/claude-code@latest`,
+  codex: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @openai/codex@latest`,
+  opencode: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force opencode-ai@latest`,
+  codebuddy: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @tencent-ai/codebuddy-code@latest`,
+  goose: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${GOOSE_REGISTRY} --force @aaif/goose-acp@latest`,
   mimocode:
     "$script=Join-Path $env:TEMP 'mimo-install.ps1'; Invoke-WebRequest https://mimo.xiaomi.com/install.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
   qwencode:
     "$script=Join-Path $env:TEMP 'qwen-install.ps1'; Invoke-WebRequest https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
-  pi: 'npm install -g @earendil-works/pi-coding-agent@latest',
+  pi: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @earendil-works/pi-coding-agent@latest`,
   kimicode:
     "$script=Join-Path $env:TEMP 'kimi-code-install.ps1'; Invoke-WebRequest https://code.kimi.com/kimi-code/install.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
-  deepseekharness: 'npm install -g @deepseek-ai/dsh@latest',
-  ccusage: 'npm install -g ccusage@latest',
+  deepseekharness: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @deepseek-ai/dsh@latest`,
+  ccusage: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force ccusage@latest`,
 }
 
-const NODE_INSTALL_POSIX =
-  'curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.7/install.sh | bash && export NVM_DIR="$HOME/.nvm" && test -s "$NVM_DIR/nvm.sh" && . "$NVM_DIR/nvm.sh" && nvm install 24 && nvm alias default 24'
-const NODE_INSTALL_WINDOWS =
-  'winget install --id Schniz.fnm -e --accept-source-agreements --accept-package-agreements; if ($LASTEXITCODE) { exit $LASTEXITCODE }'
+/**
+ * Install the pinned Node 24 into the single product bin directory.
+ *
+ * POSIX extracts to ~/.local/lib/node and links node/npm/npx into ~/.local/bin.
+ * Windows extracts the zip into the npm prefix root %USERPROFILE%\.local so
+ * node.exe, npm.cmd and the globally installed shims share one PATH entry.
+ */
+export function nodeInstallCommand(platform: NodeJS.Platform, arch: string): string {
+  if (platform === 'win32') {
+    const target = arch === 'arm64' ? 'win-arm64' : 'win-x64'
+    const file = `node-v${NODE_VERSION}-${target}.zip`
+    return [
+      "$ErrorActionPreference='Stop'",
+      `$file='${file}'`,
+      `$base='${NODE_DIST_BASE}'`,
+      "$tmp=Join-Path $env:TEMP ('beecodeai-node-' + [guid]::NewGuid().ToString('N'))",
+      'New-Item -ItemType Directory -Force -Path $tmp | Out-Null',
+      'Invoke-WebRequest -UseBasicParsing "$base/$file" -OutFile (Join-Path $tmp $file)',
+      'Invoke-WebRequest -UseBasicParsing "$base/SHASUMS256.txt" -OutFile (Join-Path $tmp \'SHASUMS256.txt\')',
+      "$line=Get-Content (Join-Path $tmp 'SHASUMS256.txt') | Where-Object { $_ -match [regex]::Escape($file) } | Select-Object -First 1",
+      "if (-not $line) { throw 'Node checksum entry not found' }",
+      "$expected=(($line -split '\\s+')[0]).ToLower()",
+      '$actual=(Get-FileHash (Join-Path $tmp $file) -Algorithm SHA256).Hash.ToLower()',
+      "if ($expected -ne $actual) { throw 'Node checksum mismatch' }",
+      "$prefix=Join-Path $env:USERPROFILE '.local'",
+      'New-Item -ItemType Directory -Force -Path $prefix | Out-Null',
+      "$extract=Join-Path $tmp 'extract'",
+      'Expand-Archive -Force -Path (Join-Path $tmp $file) -DestinationPath $extract',
+      '$inner=Get-ChildItem -Path $extract -Directory | Select-Object -First 1',
+      'Copy-Item -Recurse -Force (Join-Path $inner.FullName "*") $prefix',
+      'Remove-Item -Recurse -Force $tmp',
+    ].join('; ')
+  }
+  const os = platform === 'darwin' ? 'darwin' : 'linux'
+  const target = arch === 'arm64' ? `${os}-arm64` : `${os}-x64`
+  const file = `node-v${NODE_VERSION}-${target}.tar.gz`
+  const extracted = `node-v${NODE_VERSION}-${target}`
+  return [
+    'set -e',
+    `file='${file}'`,
+    `base='${NODE_DIST_BASE}'`,
+    'tmp="$(mktemp -d)"',
+    'trap \'rm -rf "$tmp"\' EXIT',
+    'curl -fsSL "$base/$file" -o "$tmp/$file"',
+    'curl -fsSL "$base/SHASUMS256.txt" -o "$tmp/SHASUMS256.txt"',
+    '( cd "$tmp" && expected=$(grep -E "[[:space:]]$file$" SHASUMS256.txt | awk \'{print $1}\') && actual=$({ sha256sum "$file" 2>/dev/null || shasum -a 256 "$file"; } | awk \'{print $1}\') && [ -n "$expected" ] && [ "$expected" = "$actual" ] )',
+    'rm -rf "$HOME/.local/lib/node"',
+    'mkdir -p "$HOME/.local/lib" "$HOME/.local/bin"',
+    'tar -xzf "$tmp/$file" -C "$HOME/.local/lib"',
+    `mv "$HOME/.local/lib/${extracted}" "$HOME/.local/lib/node"`,
+    'for b in node npm npx; do ln -sf "$HOME/.local/lib/node/bin/$b" "$HOME/.local/bin/$b"; done',
+  ].join('; ')
+}
+
+function installCommand(platform: NodeJS.Platform, toolId: InstallableToolId): string {
+  return platform === 'win32' ? WINDOWS_INSTALL_COMMANDS[toolId] : POSIX_INSTALL_COMMANDS[toolId]
+}
+
+/** Whether the install command needs Node/npm available first. */
+function isNpmInstallCommand(command: string): boolean {
+  return command.startsWith('npm install')
+}
 
 export class ToolInstaller {
   private readonly states = new Map<InstallableToolId, ToolInstallState>()
+  private readonly latestVersions = new Map<InstallableToolId, { at: number; version?: string }>()
   private activeToolId: InstallableToolId | undefined
 
   constructor(private readonly dependencies: ToolInstallerDependencies) {}
@@ -102,6 +188,20 @@ export class ToolInstaller {
       this.dependencies.arch === 'arm64' &&
       ['opencode', 'goose', 'qwencode'].includes(toolId)
     )
+  }
+
+  /** Best-effort latest published version, cached for a few hours. */
+  async latestVersion(toolId: InstallableToolId): Promise<string | undefined> {
+    const cached = this.latestVersions.get(toolId)
+    if (cached && Date.now() - cached.at < LATEST_VERSION_TTL_MS) return cached.version
+    let version: string | undefined
+    try {
+      version = await this.resolveLatestVersion(toolId)
+    } catch {
+      version = undefined
+    }
+    this.latestVersions.set(toolId, { at: Date.now(), version })
+    return version
   }
 
   install(toolId: InstallableToolId): ToolInstallState {
@@ -144,14 +244,35 @@ export class ToolInstaller {
     }
   }
 
+  private async resolveLatestVersion(toolId: InstallableToolId): Promise<string | undefined> {
+    const source = NPM_LATEST_SOURCES[toolId]
+    if (source) {
+      const env = await this.dependencies.getEnvironment()
+      const output = await this.dependencies.runCapture(
+        `npm view ${source.pkg} version --registry=${source.registry}`,
+        env,
+        `${toolId} latest version`,
+      )
+      return extractSemver(output)
+    }
+    if (toolId === 'kimicode') {
+      return extractSemver(await this.dependencies.fetchText(KIMI_LATEST_URL))
+    }
+    if (toolId === 'mimocode') {
+      const installer = await this.dependencies.fetchText(MIMO_INSTALLER_URL)
+      const base = installer.match(/MIMO_FDS_BASE:-([^}"'\s]+)/)?.[1]
+      if (!base) return undefined
+      return extractSemver(
+        await this.dependencies.fetchText(`${base.replace(/\/$/, '')}/releases/latest`),
+      )
+    }
+    return undefined
+  }
+
   private async performInstall(toolId: InstallableToolId): Promise<void> {
     let env = await this.dependencies.getEnvironment()
-    if (
-      toolId === 'codebuddy' ||
-      toolId === 'ccusage' ||
-      toolId === 'deepseekharness' ||
-      toolId === 'pi'
-    ) {
+    const command = installCommand(this.dependencies.platform, toolId)
+    if (isNpmInstallCommand(command)) {
       env = await this.ensureNode(env)
     }
     if (toolId === 'deepseekharness') {
@@ -166,10 +287,6 @@ export class ToolInstaller {
         throw new UnsupportedPiNodeError(nodeVersion)
       }
     }
-    const command =
-      this.dependencies.platform === 'win32'
-        ? WINDOWS_INSTALL_COMMANDS[toolId]
-        : POSIX_INSTALL_COMMANDS[toolId]
     await this.dependencies.run(command, env, `${toolId} install`)
     this.dependencies.clearEnvironment()
     env = await this.dependencies.getEnvironment()
@@ -187,21 +304,12 @@ export class ToolInstaller {
     if (node && npm) return initialEnv
 
     await this.dependencies.run(
-      this.dependencies.platform === 'win32' ? NODE_INSTALL_WINDOWS : NODE_INSTALL_POSIX,
+      nodeInstallCommand(this.dependencies.platform, this.dependencies.arch),
       initialEnv,
       'Node.js install',
     )
     this.dependencies.clearEnvironment()
-    let env = await this.dependencies.getEnvironment()
-    if (this.dependencies.platform === 'win32') {
-      await this.dependencies.run(
-        "$init='fnm env --use-on-cd --shell powershell | Out-String | Invoke-Expression'; if (!(Test-Path $PROFILE)) { New-Item -ItemType File -Force $PROFILE | Out-Null }; if (-not (Select-String -Path $PROFILE -SimpleMatch $init -Quiet)) { Add-Content -Path $PROFILE -Value $init }; Invoke-Expression $init; fnm install 24; if ($LASTEXITCODE) { exit $LASTEXITCODE }; fnm default 24; fnm use 24",
-        env,
-        'Node.js 24 setup',
-      )
-      this.dependencies.clearEnvironment()
-      env = await this.dependencies.getEnvironment()
-    }
+    const env = await this.dependencies.getEnvironment()
     const [installedNode, installedNpm] = await Promise.all([
       this.dependencies.resolveVersion('node', env),
       this.dependencies.resolveVersion('npm', env),
@@ -279,6 +387,36 @@ function createDefaultToolInstaller(): ToolInstaller {
         resolvedEnv: env,
         label,
       })
+    },
+    runCapture: async (command, env, label) => {
+      if (process.platform === 'win32') {
+        const output = await runLoginShellProcess({
+          cwd,
+          executable: 'powershell.exe',
+          args: ['-NoLogo', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command],
+          timeoutMs: 60_000,
+          maxOutputBytes: 256 * 1024,
+          captureStdout: true,
+          resolvedEnv: env,
+          label,
+        })
+        return output.toString('utf8')
+      }
+      const output = await runLoginShellCommand({
+        cwd,
+        command,
+        timeoutMs: 60_000,
+        maxOutputBytes: 256 * 1024,
+        captureStdout: true,
+        resolvedEnv: env,
+        label,
+      })
+      return output.toString('utf8')
+    },
+    fetchText: async (url) => {
+      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+      if (!response.ok) throw new Error(`HTTP ${response.status} for ${url}`)
+      return await response.text()
     },
     getEnvironment: () => getLoginEnvironment(cwd),
     clearEnvironment: clearLoginEnvironmentCache,

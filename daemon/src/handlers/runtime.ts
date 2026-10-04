@@ -13,6 +13,7 @@ import { RpcError } from '../rpc'
 import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from '../runtime/codebuddy/context'
 import { resolveRecommendedModelApi } from '../runtime/deepseekharness/config'
 import { BUILTIN_MODEL_RUNTIME_TYPES, getRuntimeManager } from '../runtime/manager'
+import { isNewerVersion } from '../runtime/version-utils'
 import {
   AgentModelOptionsParamsSchema,
   RuntimeInfoParamsSchema,
@@ -183,11 +184,17 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
         return { ...info, installable: false, installing: false }
       }
       const status = installer.getState(info.type)
+      const latestVersion =
+        info.availability === 'available' ? await installer.latestVersion(info.type) : undefined
       return {
         ...info,
         installable: installer.isSupported(info.type),
         installing: status.installing,
         ...(status.error ? { error: status.error } : {}),
+        ...(latestVersion ? { latestVersion } : {}),
+        ...(latestVersion && info.version && isNewerVersion(latestVersion, info.version)
+          ? { updateAvailable: true }
+          : {}),
       }
     }),
   )

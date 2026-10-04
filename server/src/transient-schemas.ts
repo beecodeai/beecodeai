@@ -247,6 +247,8 @@ export const runtimeInfoResponse = strict({
       error: z.string().optional(),
       unavailableReason: z.string().optional(),
       version: z.string().optional(),
+      latestVersion: z.string().optional(),
+      updateAvailable: z.boolean().optional(),
     }),
   ),
 })
@@ -267,6 +269,8 @@ export const runtimeInfoClientResponse = strict({
       error: z.string().optional(),
       unavailableReason: z.string().optional(),
       version: z.string().optional(),
+      latestVersion: z.string().optional(),
+      updateAvailable: z.boolean().optional(),
     }),
   ),
 })

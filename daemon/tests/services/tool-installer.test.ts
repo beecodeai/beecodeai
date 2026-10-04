@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ToolInstaller, type ToolInstallerDependencies } from '../../src/services/tool-installer'
+import {
+  NODE_VERSION,
+  nodeInstallCommand,
+  ToolInstaller,
+  type ToolInstallerDependencies,
+} from '../../src/services/tool-installer'
 
 function createDependencies(
   overrides: Partial<ToolInstallerDependencies> = {},
@@ -12,17 +17,22 @@ function createDependencies(
     platform: 'linux',
     arch: 'x64',
     run: vi.fn(async (command: string) => {
-      if (command.includes('codebuddy')) versions.set('codebuddy', '2.1.0')
-      if (command.includes('ccusage')) versions.set('ccusage', '20.0.0')
-      if (command.includes('claude.ai')) versions.set('claude', '2.1.0')
-      if (command.includes('code.kimi.com')) versions.set('kimi', '0.39.1')
-      if (command.includes('@deepseek-ai/dsh')) versions.set('dsh', '0.1.2-rc.1')
-      if (command.includes('@earendil-works/pi-coding-agent')) versions.set('pi', '0.85.1')
-      if (command.includes('nvm install 24')) {
-        versions.set('node', 'v24.0.0')
+      if (command.includes('@tencent-ai/codebuddy-code')) versions.set('codebuddy', '2.1.0')
+      if (command.includes('ccusage@latest')) versions.set('ccusage', '20.0.0')
+      if (command.includes('@anthropic-ai/claude-code')) versions.set('claude', '2.1.0')
+      if (command.includes('@openai/codex')) versions.set('codex', '0.160.0')
+      if (command.includes('opencode-ai')) versions.set('opencode', '1.18.34')
+      if (command.includes('@aaif/goose-acp')) versions.set('goose', '1.53.0')
+      if (command.includes('@deepseek-ai/dsh')) versions.set('dsh', '0.2.0')
+      if (command.includes('@earendil-works/pi-coding-agent')) versions.set('pi', '1.0.2')
+      if (command.includes('code.kimi.com')) versions.set('kimi', '2.1.1')
+      if (command.includes('/-/binary/node/')) {
+        versions.set('node', 'v24.21.0')
         versions.set('npm', '11.0.0')
       }
     }),
+    runCapture: vi.fn(async () => '1.0.0'),
+    fetchText: vi.fn(async () => ''),
     getEnvironment: vi.fn(async () => ({ PATH: '/usr/bin' })),
     clearEnvironment: vi.fn(),
     resolveVersion: vi.fn(async (command: string) => versions.get(command)),
@@ -73,25 +83,15 @@ describe('ToolInstaller', () => {
     await waitForInstall(installer, 'claude')
   })
 
-  it('installs Node before an npm tool only when node or npm is missing', async () => {
-    const resolveVersion = vi
-      .fn<NonNullable<ToolInstallerDependencies['resolveVersion']>>()
-      .mockImplementation(async (command) =>
-        command === 'node' || command === 'npm'
-          ? undefined
-          : command === 'codebuddy'
-            ? '2.1.0'
-            : undefined,
-      )
+  it('installs Node from the pinned npmmirror dist before an npm tool when Node is missing', async () => {
     let nodeInstalled = false
-    resolveVersion.mockImplementation(async (command) => {
-      if (command === 'node' || command === 'npm') return nodeInstalled ? 'installed' : undefined
-      return command === 'codebuddy' ? '2.1.0' : undefined
-    })
     const dependencies = createDependencies({
-      resolveVersion,
+      resolveVersion: vi.fn(async (command) => {
+        if (command === 'node' || command === 'npm') return nodeInstalled ? 'installed' : undefined
+        return command === 'codebuddy' ? '2.1.0' : undefined
+      }),
       run: vi.fn(async (command) => {
-        if (command.includes('nvm install 24')) nodeInstalled = true
+        if (command.includes('/-/binary/node/')) nodeInstalled = true
       }),
     })
     const installer = new ToolInstaller(dependencies)
@@ -102,15 +102,14 @@ describe('ToolInstaller', () => {
     expect(dependencies.run).toHaveBeenCalledTimes(2)
     expect(dependencies.run).toHaveBeenNthCalledWith(
       1,
-      expect.stringContaining('nvm install 24'),
+      expect.stringContaining(`registry.npmmirror.com/-/binary/node/v${NODE_VERSION}`),
       expect.any(Object),
       'Node.js install',
     )
-    expect(vi.mocked(dependencies.run).mock.calls[0]?.[0]).toContain('. "$NVM_DIR/nvm.sh"')
-    expect(vi.mocked(dependencies.run).mock.calls[0]?.[0]).not.toContain('PROFILE=')
+    expect(vi.mocked(dependencies.run).mock.calls[0]?.[0]).toContain('"$HOME/.local/bin"')
     expect(dependencies.run).toHaveBeenNthCalledWith(
       2,
-      'npm install --global --prefix "$HOME/.local" @tencent-ai/codebuddy-code@latest',
+      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force @tencent-ai/codebuddy-code@latest',
       expect.any(Object),
       'codebuddy install',
     )
@@ -125,7 +124,7 @@ describe('ToolInstaller', () => {
 
     expect(dependencies.run).toHaveBeenCalledTimes(1)
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install --global --prefix "$HOME/.local" @tencent-ai/codebuddy-code@latest',
+      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force @tencent-ai/codebuddy-code@latest',
       expect.any(Object),
       'codebuddy install',
     )
@@ -185,7 +184,7 @@ describe('ToolInstaller', () => {
 
     expect(installer.getState('deepseekharness')).toEqual({ installing: false })
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install --global --prefix "$HOME/.local" @deepseek-ai/dsh@latest',
+      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force @deepseek-ai/dsh@latest',
       expect.any(Object),
       'deepseekharness install',
     )
@@ -201,7 +200,7 @@ describe('ToolInstaller', () => {
 
     expect(installer.getState('ccusage')).toEqual({ installing: false })
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install --global --prefix "$HOME/.local" ccusage@latest',
+      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force ccusage@latest',
       expect.any(Object),
       'ccusage install',
     )
@@ -217,7 +216,7 @@ describe('ToolInstaller', () => {
 
     expect(installer.getState('pi')).toEqual({ installing: false })
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install --global --prefix "$HOME/.local" --ignore-scripts --min-release-age=0 --no-fund --no-audit --progress=false @earendil-works/pi-coding-agent@latest',
+      'npm install --global --prefix "$HOME/.local" --ignore-scripts --min-release-age=0 --no-fund --no-audit --progress=false --registry=https://registry.npmmirror.com --force @earendil-works/pi-coding-agent@latest',
       expect.any(Object),
       'pi install',
     )
@@ -234,7 +233,7 @@ describe('ToolInstaller', () => {
         return undefined
       }),
       run: vi.fn(async (command) => {
-        if (command.includes('nvm install 24')) nodeInstalled = true
+        if (command.includes('/-/binary/node/')) nodeInstalled = true
       }),
     })
     const installer = new ToolInstaller(dependencies)
@@ -245,7 +244,7 @@ describe('ToolInstaller', () => {
     expect(dependencies.run).toHaveBeenCalledTimes(2)
     expect(dependencies.run).toHaveBeenNthCalledWith(
       1,
-      expect.stringContaining('nvm install 24'),
+      expect.stringContaining('/-/binary/node/'),
       expect.any(Object),
       'Node.js install',
     )
@@ -277,7 +276,7 @@ describe('ToolInstaller', () => {
     })
   })
 
-  it('keeps npm tool installation on the existing Windows user-global contract', async () => {
+  it('keeps npm tool installation on the Windows product prefix', async () => {
     const dependencies = createDependencies({ platform: 'win32' })
     const installer = new ToolInstaller(dependencies)
 
@@ -285,7 +284,7 @@ describe('ToolInstaller', () => {
     await waitForInstall(installer, 'deepseekharness')
 
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install -g @deepseek-ai/dsh@latest',
+      'npm install -g --prefix "%USERPROFILE%\\.local" --registry=https://registry.npmmirror.com --force @deepseek-ai/dsh@latest',
       expect.any(Object),
       'deepseekharness install',
     )
@@ -309,5 +308,56 @@ describe('ToolInstaller', () => {
       installing: false,
       error: 'DeepSeek Harness 需要 Node.js ^22.19 或 >=24，当前版本为 v22.18.0，请先升级 Node.js',
     })
+  })
+
+  it('pins Node and links node/npm/npx into the single POSIX bin directory', () => {
+    const command = nodeInstallCommand('linux', 'x64')
+    expect(command).toContain(`/-/binary/node/v${NODE_VERSION}`)
+    expect(command).toContain(`node-v${NODE_VERSION}-linux-x64.tar.gz`)
+    expect(command).toContain('SHASUMS256.txt')
+    expect(command).toContain('sha256sum')
+    expect(command).toContain('"$HOME/.local/bin"')
+    expect(command).toContain('"$HOME/.local/lib/node"')
+  })
+
+  it('extracts the Windows Node zip into the npm prefix root', () => {
+    const command = nodeInstallCommand('win32', 'x64')
+    expect(command).toContain(`node-v${NODE_VERSION}-win-x64.zip`)
+    expect(command).toContain('Expand-Archive')
+    expect(command).toContain("Join-Path $env:USERPROFILE '.local'")
+  })
+
+  it('reads the latest npm version once and caches it', async () => {
+    const runCapture = vi.fn(async () => '2.1.300')
+    const dependencies = createDependencies({ runCapture })
+    const installer = new ToolInstaller(dependencies)
+
+    await expect(installer.latestVersion('claude')).resolves.toBe('2.1.300')
+    await expect(installer.latestVersion('claude')).resolves.toBe('2.1.300')
+    expect(runCapture).toHaveBeenCalledTimes(1)
+    expect(runCapture).toHaveBeenCalledWith(
+      'npm view @anthropic-ai/claude-code version --registry=https://registry.npmmirror.com',
+      expect.any(Object),
+      'claude latest version',
+    )
+  })
+
+  it('resolves kimi and mimo latest versions from their official endpoints', async () => {
+    const installerText = `fds_base="\${MIMO_FDS_BASE:-https://mimocode.cnbj1.mi-fds.com/mimocode/mimocode}"`
+    const fetchText = vi.fn(async (url: string) => {
+      if (url === 'https://code.kimi.com/kimi-code/latest') return '2.1.1'
+      if (url === 'https://mimo.xiaomi.com/install') return installerText
+      if (url === 'https://mimocode.cnbj1.mi-fds.com/mimocode/mimocode/releases/latest')
+        return '0.1.15'
+      throw new Error(`unexpected url ${url}`)
+    })
+    const installer = new ToolInstaller(createDependencies({ fetchText }))
+
+    await expect(installer.latestVersion('kimicode')).resolves.toBe('2.1.1')
+    await expect(installer.latestVersion('mimocode')).resolves.toBe('0.1.15')
+    expect(fetchText).toHaveBeenCalledWith('https://mimo.xiaomi.com/install')
+    expect(fetchText).toHaveBeenCalledWith(
+      'https://mimocode.cnbj1.mi-fds.com/mimocode/mimocode/releases/latest',
+    )
   })
 })
