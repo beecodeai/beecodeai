@@ -75,7 +75,6 @@
 - **签字必须写明覆盖范围**：「通过 / 已复核」要写成「已看：封面 / 内页 / 末页」，范围之外的不能算签。
   - 反例（SALES-01）：只看了 deck 首页 + 宣传册封面 + 单页，却写了「物料视觉通过」，被 Boss 追问后才发现 11 页内页与宣传册内页没看。
 
-
 ## 提交
 
 - commit-msg hook 要求提交信息含独立一行 `ALL_TESTS_PASSED`；纯 docs 提交用 `SKIP_TEST_CHECK=1` 并在 message 注明 docs-only。hook 禁止直接提交 main、要求无未暂存/未跟踪文件。
