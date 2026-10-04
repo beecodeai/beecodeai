@@ -11,8 +11,8 @@ import { useModelPerformanceStore } from '@/services/model-performance-store'
 import { useProviderStore } from '@/services/provider-store'
 import { DataCompletenessNotice } from './data-completeness'
 import {
-  cacheHitRate,
   COMPRESSION_LABELS,
+  cacheHitRate,
   errorClassLabel,
   formatBytes,
   formatClock,
