@@ -23,8 +23,15 @@ import type { ConnectionStatus, GlobalStreamEvent, StreamEvent } from '../schema
 import { SessionRelayEventSchema } from '../schemas/index.js'
 import { SdkError } from './errors.js'
 import type { Logger } from './logger.js'
+import { generateRequestId } from './request-id.js'
 import type { WsCallOptions } from './ws-rpc.js'
 import { WsRpc } from './ws-rpc.js'
+
+function withRequestId(url: string, requestId: string): string {
+  const parsed = new URL(url)
+  parsed.searchParams.set('requestId', requestId)
+  return parsed.toString()
+}
 
 export interface WsTransportConfig {
   url: string
@@ -68,6 +75,7 @@ class ConnectionSupersededError extends Error {
 
 interface ConnectionGeneration {
   id: number
+  requestId: string
   origin: ConnectionOrigin
   phase: 'connecting' | 'connected'
   ws: WebSocket
@@ -81,6 +89,7 @@ interface ConnectionGeneration {
 
 interface CredentialLookup {
   id: number
+  requestId: string
   origin: ConnectionOrigin
   promise: Promise<void>
   resolve: () => void
@@ -278,9 +287,16 @@ export class WsTransport {
     return Promise.resolve()
   }
 
-  private startGeneration(origin: ConnectionOrigin, token: string): ConnectionGeneration {
+  private startGeneration(
+    origin: ConnectionOrigin,
+    token: string,
+    requestId: string,
+  ): ConnectionGeneration {
     const id = ++this.nextGenerationId
-    const ws = new WebSocket(this.url, ['beecodeai.session', `beecodeai.token.${token}`])
+    const ws = new WebSocket(withRequestId(this.url, requestId), [
+      'beecodeai.session',
+      `beecodeai.token.${token}`,
+    ])
     let resolvePromise!: () => void
     let rejectPromise!: (error: Error) => void
     const promise = new Promise<void>((resolve, reject) => {
@@ -289,6 +305,7 @@ export class WsTransport {
     })
     const generation: ConnectionGeneration = {
       id,
+      requestId,
       origin,
       phase: 'connecting',
       ws,
@@ -301,7 +318,7 @@ export class WsTransport {
     }
     this.activeGeneration = generation
     this.setStatus(origin === 'initial' ? 'connecting' : 'reconnecting')
-    this.logger.info('WS attempt started', { attemptId: id, origin, url: this.url })
+    this.logger.info('WS attempt started', { attemptId: id, origin, requestId })
 
     generation.connectTimer = setTimeout(() => {
       if (!this.isActiveGeneration(id)) return
@@ -314,6 +331,7 @@ export class WsTransport {
         attemptId: id,
         origin,
         timeoutMs: this.connectTimeoutMs,
+        requestId,
       })
       this.terminateGeneration(id, error, {
         retry: true,
@@ -340,7 +358,7 @@ export class WsTransport {
         attemptId: id,
         origin,
         durationMs: Date.now() - generation.startedAt,
-        url: this.url,
+        requestId,
       })
       this.startHeartbeat(id)
       this.rpc.drainPendingCalls()
@@ -354,7 +372,7 @@ export class WsTransport {
 
     ws.onerror = () => {
       if (!this.isActiveGeneration(id)) return
-      this.logger.debug('WS error', { attemptId: id, origin, url: this.url })
+      this.logger.debug('WS error', { attemptId: id, origin, requestId })
     }
 
     ws.onclose = (ev: CloseEvent) => {
@@ -370,6 +388,7 @@ export class WsTransport {
         origin,
         code: ev.code,
         reason: ev.reason,
+        requestId,
       })
       this.terminateGeneration(id, error, { retry: true, closeSocket: false })
       if (handshakeRejected) this.onHandshakeRejected?.()
@@ -380,6 +399,7 @@ export class WsTransport {
 
   private startGenerationSafely(origin: ConnectionOrigin): Promise<void> {
     const id = ++this.nextCredentialLookupId
+    const requestId = generateRequestId()
     let resolvePromise!: () => void
     let rejectPromise!: (error: Error) => void
     const promise = new Promise<void>((resolve, reject) => {
@@ -388,6 +408,7 @@ export class WsTransport {
     })
     const lookup: CredentialLookup = {
       id,
+      requestId,
       origin,
       promise,
       resolve: resolvePromise,
@@ -412,7 +433,7 @@ export class WsTransport {
         cause instanceof SdkError
           ? cause
           : new SdkError('网络连接失败，请检查网络后重试', 0, 'NetworkError')
-      this.logger.warn('WS attempt creation failed', { origin, error: error.message })
+      this.logger.warn('WS attempt creation failed', { origin, error: error.message, requestId })
       if (this.credentialLookup?.id === id) this.credentialLookup = null
       if (!lookup.settled) {
         lookup.settled = true
@@ -440,7 +461,7 @@ export class WsTransport {
         return
       }
       try {
-        const generation = this.startGeneration(origin, token)
+        const generation = this.startGeneration(origin, token, requestId)
         this.credentialLookup = null
         void generation.promise.then(
           () => {
@@ -496,6 +517,7 @@ export class WsTransport {
       this.logger.warn('WS close failed', {
         attemptId: generationId,
         error: closeError instanceof Error ? closeError.message : String(closeError),
+        requestId: generation.requestId,
       })
     } finally {
       if (!generation.settled) {
@@ -510,6 +532,7 @@ export class WsTransport {
         origin: generation.origin,
         reason: error.message,
         retry: options.retry && this.reconnectCfg.enabled,
+        requestId: generation.requestId,
       })
 
       if (options.retry && this.reconnectCfg.enabled) {
@@ -561,7 +584,7 @@ export class WsTransport {
     try {
       msg = JSON.parse(raw)
     } catch {
-      this.logger.warn('Failed to parse WS message', { raw: raw.slice(0, 200) })
+      this.logger.warn('Failed to parse WS message', { rawLen: raw.length })
       return
     }
     const type = msg.type as string
@@ -600,8 +623,7 @@ export class WsTransport {
     const parsed = SessionRelayEventSchema.safeParse(msg.event)
     if (!parsed.success) {
       this.logger.warn('Invalid session relay event', {
-        issues: parsed.error.issues,
-        rawEvent: msg.event,
+        issues: parsed.error.issues.map((issue) => issue.path.join('.')),
       })
       return
     }
@@ -701,6 +723,7 @@ export class WsTransport {
       this.logger.warn('Pong timeout, closing connection', {
         attemptId: generationId,
         pongTimeoutMs: this.pongTimeoutMs,
+        requestId: generation.requestId,
       })
       this.terminateGeneration(generationId, new SdkError('Pong timeout', 0, 'NetworkError'), {
         retry: true,

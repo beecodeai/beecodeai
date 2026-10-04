@@ -10,6 +10,12 @@
  */
 
 import type { SDKMessage } from '@/lib/schemas/messages.js'
+import {
+  type ConsoleLevel,
+  formatErrorLine,
+  formatLogLine,
+  recordLine,
+} from '@/services/diagnostic-log.js'
 import type { AppDiagnostics, ErrorReport } from '@/types/diagnostics.js'
 
 // ─── 常量 ────────────────────────────────────────────────────────────────
@@ -31,6 +37,22 @@ let _reporting = false
  * 延迟绑定避免循环依赖（chat-refs → chat-dispatch → ...）。
  */
 let _eventLogProvider: (() => SDKMessage[]) | null = null
+
+/** console hook 只安装一次；重复 installAppDiagnostics 不重复包裹。 */
+let _consoleHooked = false
+
+/** console hook 递归保护：hook 内部同步调用 console 时直接跳过。 */
+let _inHook = false
+
+/** console.debug 默认不落盘，仅在显式开启时记录。 */
+let _captureDebug = false
+
+/** 开启/关闭 console.debug 落盘（默认关闭）。 */
+export function setCaptureDebug(enabled: boolean): void {
+  _captureDebug = enabled
+}
+
+const CAPTURED_LEVELS: ConsoleLevel[] = ['debug', 'info', 'warn', 'error']
 
 // ─── Event Log 注册 ──────────────────────────────────────────────────────
 
@@ -73,6 +95,10 @@ export function reportError(
     if (errors.length > ERRORS_CAP) {
       errors.splice(0, errors.length - ERRORS_CAP)
     }
+    // console.error 已由 console hook 记录原始行，避免重复；其余来源补一行诊断日志。
+    if (type !== 'console.error') {
+      recordLine(formatErrorLine(type, err))
+    }
   } catch {
     // 防御性：序列化失败时静默吞掉，不影响应用运行
   } finally {
@@ -85,6 +111,59 @@ function getEventLog(): SDKMessage[] {
   return _eventLogProvider?.() ?? []
 }
 
+/** 把 console.error 的参数提取为 ErrorReport（保持既有行为）。 */
+function reportConsoleError(args: unknown[]): void {
+  const first = args[0]
+  if (first instanceof Error) {
+    reportError('console.error', first)
+    return
+  }
+  const msg = args
+    .map((a) => {
+      if (typeof a === 'string') return a
+      try {
+        return JSON.stringify(a)
+      } catch {
+        return String(a)
+      }
+    })
+    .join(' ')
+  if (msg) reportError('console.error', new Error(msg))
+}
+
+/** console hook 的统一入口：写诊断行；error 额外进入错误缓冲。 */
+function handleConsole(level: ConsoleLevel, args: unknown[]): void {
+  if (_inHook) return
+  _inHook = true
+  try {
+    if (level === 'debug' && !_captureDebug) return
+    recordLine(formatLogLine(level, args))
+    if (level === 'error') reportConsoleError(args)
+  } finally {
+    _inHook = false
+  }
+}
+
+/**
+ * 包裹 console.debug/info/warn/error。
+ * 使用捕获的原始方法转发，保证控制台输出行为不变；
+ * sink 内部使用模块加载时捕获的原始方法，不会再次进入 hook。
+ */
+function installConsoleHooks(): void {
+  const originals: Record<ConsoleLevel, (...args: unknown[]) => void> = {
+    debug: console.debug.bind(console),
+    info: console.info.bind(console),
+    warn: console.warn.bind(console),
+    error: console.error.bind(console),
+  }
+  for (const level of CAPTURED_LEVELS) {
+    console[level] = (...args: unknown[]) => {
+      originals[level](...args)
+      handleConsole(level, args)
+    }
+  }
+}
+
 // ─── 安装函数 ─────────────────────────────────────────────────────────────
 
 /**
@@ -95,29 +174,10 @@ export function installAppDiagnostics(): void {
   if (typeof window === 'undefined') return
   if (window.__APP_DIAGNOSTICS__) return // 防止重复安装
 
-  // 1. 拦截 console.error — 捕获 React 19 内部 console.error、第三方库错误
-  const origConsoleError = console.error.bind(console)
-  console.error = (...args: unknown[]) => {
-    origConsoleError(...args)
-    if (_reporting) return
-    // 尝试从第一个参数提取 Error 对象
-    const first = args[0]
-    if (first instanceof Error) {
-      reportError('console.error', first)
-    } else {
-      // 将参数拼接为字符串
-      const msg = args
-        .map((a) => {
-          if (typeof a === 'string') return a
-          try {
-            return JSON.stringify(a)
-          } catch {
-            return String(a)
-          }
-        })
-        .join(' ')
-      if (msg) reportError('console.error', new Error(msg))
-    }
+  // 1. 拦截 console.debug/info/warn/error — 捕获 React 19 内部 console.error、第三方库错误
+  if (!_consoleHooked) {
+    _consoleHooked = true
+    installConsoleHooks()
   }
 
   // 2. window.onerror — 捕获事件处理器、setTimeout、第三方脚本等非 React 错误
@@ -137,6 +197,7 @@ export function installAppDiagnostics(): void {
     errors,
     getErrors: () => [...errors],
     getEventLog,
+    setCaptureDebug,
     clear: () => {
       errors.length = 0
     },

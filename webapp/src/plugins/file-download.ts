@@ -30,9 +30,15 @@ export interface DownloadResult {
   reason?: number
 }
 
+export interface SaveLocalFileResult {
+  status: string
+  uri?: string
+}
+
 /** Plugin method signatures matching the Android implementation */
 export interface FileDownloadPlugin {
   enqueueDownload(opts: EnqueueDownloadOptions): Promise<DownloadResult>
+  saveLocalFile(opts: { text: string; filename: string }): Promise<SaveLocalFileResult>
 }
 
 const IOS_DOWNLOAD_LOCATION = `文件 > 在我的 iPhone/iPad 上 > ${deploymentDisplayName(APP_ENV)}`
@@ -157,6 +163,55 @@ export async function enqueueDownload(opts: EnqueueDownloadOptions): Promise<Dow
   anchor.click()
   anchor.remove()
   return { downloadId: -1, status: 'enqueued' }
+}
+
+/** Web：Blob + 隐藏 <a download> 导出文本。 */
+function saveWebText(text: string, filename: string): void {
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.rel = 'noopener'
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  // 延迟释放，避免部分浏览器还没开始下载就失效
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+  toast.success('已导出', { description: filename })
+}
+
+/**
+ * Save in-memory text (e.g. diagnostics export) to a user-reachable file.
+ *
+ * - Android: native saveLocalFile via MediaStore Downloads (public「下载」目录)。
+ * - iOS: Capacitor Filesystem writeFile 到 App Documents（Files 可见）。
+ * - Web: Blob + 隐藏 <a download>。
+ *
+ * 与 enqueueDownload 不同：这里不经过 URL，内容由调用方直接提供。
+ */
+export async function saveLocalText(text: string, filename: string): Promise<void> {
+  const safeName = sanitizeFilename(filename)
+  if (!isCapacitor()) {
+    saveWebText(text, safeName)
+    return
+  }
+  const { Capacitor, registerPlugin } = await import('@capacitor/core')
+  if (Capacitor.getPlatform() === 'ios') {
+    const { Directory, Encoding, Filesystem } = await import('@capacitor/filesystem')
+    await Filesystem.writeFile({
+      directory: Directory.Documents,
+      path: safeName,
+      data: text,
+      encoding: Encoding.UTF8,
+      recursive: true,
+    })
+    toast.success(`已保存到 ${IOS_DOWNLOAD_LOCATION}`, { description: safeName })
+    return
+  }
+  const FileDownloadNative = registerPlugin<FileDownloadPlugin>('FileDownload')
+  await FileDownloadNative.saveLocalFile({ text, filename: safeName })
 }
 
 /**

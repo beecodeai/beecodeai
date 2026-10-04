@@ -5,6 +5,7 @@
  */
 
 import { beforeEach, describe, expect, it } from 'vitest'
+import { exportText } from '@/services/diagnostic-log'
 import {
   installAppDiagnostics,
   registerEventLogProvider,
@@ -157,5 +158,44 @@ describe('console.error 拦截', () => {
     }
     const errors = window.__APP_DIAGNOSTICS__!.getErrors()
     expect(errors.length).toBeGreaterThanOrEqual(100)
+  })
+})
+
+describe('console hook → 诊断日志 sink', () => {
+  it('SDK 行原样透传', async () => {
+    installAppDiagnostics()
+    const sdkLine = `[${new Date().toISOString()}] [sdk:warn] WS attempt timed out {"requestId":"app-1"}`
+    console.warn(sdkLine)
+    const text = await exportText()
+    expect(text).toContain(sdkLine)
+  })
+
+  it('非 SDK 调用包成 [app:<level>]', async () => {
+    installAppDiagnostics()
+    console.info('[connection]', 'connected')
+    const text = await exportText()
+    expect(text).toContain('[app:info] [connection] connected')
+  })
+
+  it('换行转义为字面 \\n', async () => {
+    installAppDiagnostics()
+    console.warn('line1\nline2')
+    const text = await exportText()
+    expect(text).toContain('line1\\nline2')
+  })
+
+  it('console.debug 默认不落盘', async () => {
+    installAppDiagnostics()
+    const marker = 'debug-marker-should-not-land'
+    console.debug(marker)
+    const text = await exportText()
+    expect(text).not.toContain(marker)
+  })
+
+  it('reportError 也会写一行（非 console 来源）', async () => {
+    installAppDiagnostics()
+    reportError('uncaught', new Error('line-from-reportError'))
+    const text = await exportText()
+    expect(text).toContain('uncaught line-from-reportError')
   })
 })
