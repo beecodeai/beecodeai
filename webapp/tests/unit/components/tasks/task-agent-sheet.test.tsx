@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskAgentSheet } from '@/components/tasks/task-agent-sheet'
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import { useComputerStore } from '@/services/computer-store'
-import { useProviderStore } from '@/services/provider-store'
 
 const task = {
   id: 7,
@@ -84,7 +83,6 @@ function renderSheet(overrides: Partial<SheetProps> = {}) {
 describe('TaskAgentSheet', () => {
   beforeEach(() => {
     useComputerStore.setState({ computers: [] })
-    useProviderStore.setState({ providers: [] })
   })
 
   it('shows the computer, Model Provider name, and configured model below each Agent name', () => {
@@ -101,40 +99,49 @@ describe('TaskAgentSheet', () => {
         },
       ],
     })
-    useProviderStore.setState({
-      providers: [
+
+    renderSheet({
+      agents: [
         {
-          id: 21,
-          name: 'team-models',
-          modelApis: ['anthropic.messages'],
-          models: [{ id: 'claude-sonnet-4[1m]' }],
-          order: null,
-          createdAt: 1,
-          updatedAt: 1,
+          ...agents[2],
+          modelProviderName: 'team-models',
+          modelKind: 'provider',
+          modelName: 'claude-sonnet-4[1m]',
         },
       ],
     })
 
-    renderSheet()
-
     expect(screen.getByText('工作电脑 · team-models · claude-sonnet-4')).toBeInTheDocument()
   })
 
-  it('keeps built-in and missing model configuration states explicit', () => {
+  it('shows built-in and server-provided model info without a local Provider list', () => {
     const builtinAgent = {
       ...agents[0],
       id: 4,
       name: 'Builtin',
       providerId: null,
       builtinModel: 'sonnet',
+      modelKind: 'builtin',
+      modelName: 'sonnet',
     }
-    const missingProviderAgent = { ...agents[1], id: 5, name: 'Missing Provider', providerId: 999 }
+    const sharedProviderAgent = {
+      ...agents[1],
+      id: 5,
+      name: 'Shared Provider',
+      providerId: 999,
+      modelKind: 'provider',
+      modelProviderName: null,
+      modelName: 'deepseek-chat',
+    }
     const defaultModelAgent = {
       ...agents[2],
       id: 6,
       name: 'Default Model',
       providerId: 23,
       modelId: null,
+      modelKind: 'provider',
+      modelProviderName: 'empty-models',
+      modelName: null,
     }
     useComputerStore.setState({
       computers: [
@@ -149,23 +156,10 @@ describe('TaskAgentSheet', () => {
         },
       ],
     })
-    useProviderStore.setState({
-      providers: [
-        {
-          id: 23,
-          name: 'empty-models',
-          modelApis: ['anthropic.messages'],
-          models: [],
-          order: null,
-          createdAt: 1,
-          updatedAt: 1,
-        },
-      ],
-    })
-    renderSheet({ agents: [builtinAgent, missingProviderAgent, defaultModelAgent] })
+    renderSheet({ agents: [builtinAgent, sharedProviderAgent, defaultModelAgent] })
 
     expect(screen.getByText('工作电脑 · 内置模型 · sonnet')).toBeInTheDocument()
-    expect(screen.getByText('工作电脑 · 模型配置不存在')).toBeInTheDocument()
+    expect(screen.getByText('工作电脑 · deepseek-chat')).toBeInTheDocument()
     expect(screen.getByText('工作电脑 · empty-models · 默认')).toBeInTheDocument()
   })
 
@@ -185,7 +179,7 @@ describe('TaskAgentSheet', () => {
 
     const name = screen.getByText('Alpha')
     expect(name).toHaveClass('text-[17px]', 'leading-5')
-    expect(screen.getAllByText(/未知电脑 · 模型配置不存在/)[0]).toHaveClass(
+    expect(screen.getAllByText(/未知电脑 · /)[0]).toHaveClass(
       'text-[13px]',
       'leading-4',
       'text-slate-400',

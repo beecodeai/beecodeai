@@ -272,13 +272,16 @@ describe('task collaboration (S1)', () => {
       content: '',
       agentChanges: [{ action: 'assign_agent', agentId: 1 }],
     })
-    // 负责人是普通可空字段：有 Agent 时也可清空（Boss 207327）
+    // 进行中（有 Agent）禁止移除负责人：只能转交
     const clearedWithAgent = await rpcAs(userA.token, 'task/setOwner', {
       id: task.id,
       userId: null,
     })
-    expect(clearedWithAgent.response.status).toBe(200)
-    expect(clearedWithAgent.body.ownerUserId).toBeNull()
+    expect(clearedWithAgent.response.status).toBe(400)
+    expect(clearedWithAgent.body.code).toBe('InvalidParams')
+    expect(Number((await rpcAs(userA.token, 'task/get', { id: task.id })).body.ownerUserId)).toBe(
+      userA.id,
+    )
 
     const notFound = await rpcAs(userA.token, 'task/setOwner', { id: 999999, userId: userB.id })
     expect(notFound.response.status).toBe(404)
@@ -616,6 +619,50 @@ describe('task collaboration (S1)', () => {
     const view = await rpcAs(userB.token, 'task/get', { id: task.id })
     expect(view.body.agentIds).toContain(1)
   })
+
+  it('Agent 跨任务为子任务加入 Agent 时继承来源任务负责人', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-inherit')
+    await shareRepoWithB(repoId)
+    const addAgentRes = await rpcAs(userB.token, 'repo/addAgent', { repoId, agentId: 2 })
+    expect(addAgentRes.response.status).toBe(200)
+
+    // 父任务：负责人 userA；agent 1（电脑 A）为执行者
+    const parent = await createTaskAs(userA.token, repoId, 'Parent')
+    await rpcAs(userA.token, 'task/setOwner', { id: parent.id, userId: userA.id })
+    await rpcAs(userA.token, 'comment/create', {
+      taskId: parent.id,
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 1 }],
+    })
+    await rpcAs(userA.token, 'comment/create', {
+      taskId: parent.id,
+      content: '',
+      agentChanges: [{ action: 'assign_role', role: 'executor', toAgentId: 1 }],
+    })
+    const session = await target.one<{ id: number }>(
+      'SELECT "id" FROM "sessions" WHERE "taskId"=$1 AND "agentId"=1 AND "desiredState"=$2',
+      [parent.id, 'active'],
+    )
+    if (!session) throw new Error('expected an active session for agent 1')
+
+    // 子任务：userA 创建，负责人为空
+    const child = await rpcAs(userA.token, 'task/create', {
+      repoId,
+      title: 'Child',
+      parentTaskId: parent.id,
+    })
+    expect(child.body.ownerUserId).toBeNull()
+
+    // agent 1 在子任务加入 agent 2（电脑 B owner userB）：应继承来源任务负责人 userA
+    const added = await agentRpc(computerTokenA, session.id, 'comment/create', {
+      taskId: Number(child.body.id),
+      content: '',
+      agentChanges: [{ action: 'assign_agent', agentId: 2 }],
+    })
+    expect(added.response.status).toBe(200)
+    const childView = await rpcAs(userA.token, 'task/get', { id: Number(child.body.id) })
+    expect(Number(childView.body.ownerUserId)).toBe(userA.id)
+  })
 })
 
 describe('AUTH-04 owner repo visibility', () => {
@@ -674,10 +721,11 @@ describe('AUTH-04 owner repo visibility', () => {
     expect(row?.ownerUserId).toBeNull()
   })
 
-  it('comment/create Agent owner 不可见时不写负责人，Agent 仍入组', async () => {
+  it('comment/create 不写不可见的 Agent 电脑 owner，负责人=操作人，Agent 仍入组', async () => {
     const repoId = await createRepoAs(userA.token, 'auth04-agent-reject')
     const task = await createTaskAs(userA.token, repoId, 'T')
     const superToken = await seedHumanSession(db, 'auth04-super-agent', { isSuperAdmin: true })
+    const superUserId = await userIdByLabel('auth04-super-agent')
     const res = await rpcAs(superToken, 'comment/create', {
       taskId: task.id,
       content: mentionAgent(2, 'Agent B1'),
@@ -685,7 +733,8 @@ describe('AUTH-04 owner repo visibility', () => {
     expect(res.response.status).toBe(200)
     const view = await rpcAs(userA.token, 'task/get', { id: task.id })
     expect(view.body.agentIds).toContain(2)
-    expect(view.body.ownerUserId).toBeNull()
+    // 操作人（超管）成为负责人；不可见的 Agent 电脑 owner（userB）未被写入
+    expect(Number(view.body.ownerUserId)).toBe(superUserId)
   })
 
   it('comment/create Agent owner 可见时写负责人', async () => {
@@ -781,7 +830,7 @@ describe('AUTH-04 owner repo visibility', () => {
     expect(Number(reopened.body.ownerUserId)).toBe(userB.id)
   })
 
-  it('reopen 关闭期间移除成员后清空负责人', async () => {
+  it('reopen 不因负责人被移出成员而清空', async () => {
     const repoId = await createRepoAs(userA.token, 'auth04-ro-clear')
     await shareRepoWithB(repoId)
     const task = await createTaskAs(userA.token, repoId, 'T', mentionUser(userB.id, 'B'))
@@ -795,10 +844,10 @@ describe('AUTH-04 owner repo visibility', () => {
     expect(Number(before?.ownerUserId)).toBe(userB.id)
     const reopened = await rpcAs(userA.token, 'task/reopen', { id: task.id })
     expect(reopened.response.status).toBe(200)
-    expect(reopened.body.ownerUserId).toBeNull()
+    expect(Number(reopened.body.ownerUserId)).toBe(userB.id)
   })
 
-  it('reopen 负责人已停用时清空负责人', async () => {
+  it('reopen 不因负责人已停用而清空', async () => {
     const repoId = await createRepoAs(userA.token, 'auth04-ro-disabled')
     await shareRepoWithB(repoId)
     const task = await createTaskAs(userA.token, repoId, 'T', mentionUser(userB.id, 'B'))
@@ -807,6 +856,6 @@ describe('AUTH-04 owner repo visibility', () => {
     await target.query('UPDATE "tasks" SET "ownerUserId"=$1 WHERE "id"=$2', [d, task.id])
     const reopened = await rpcAs(userA.token, 'task/reopen', { id: task.id })
     expect(reopened.response.status).toBe(200)
-    expect(reopened.body.ownerUserId).toBeNull()
+    expect(Number(reopened.body.ownerUserId)).toBe(d)
   })
 })

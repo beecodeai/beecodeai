@@ -19,6 +19,10 @@ export interface AgentResponse {
   updatedAt: number
   /** owner 账号状态（additive）：disabled = 展示“已停用”，候选接口 availableOnly 会过滤掉。 */
   ownerStatus?: 'active' | 'disabled'
+  /** 模型展示信息：agent/list 返回；create/update 响应不带（可选）。 */
+  modelProviderName?: string | null
+  modelKind?: 'provider' | 'builtin'
+  modelName?: string | null
 }
 
 /** Agent 列表页专用投影（agent/list { view: 'overview' }） */

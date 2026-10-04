@@ -186,13 +186,19 @@ export async function recordTaskEvent(
       : input.type === 'comment' || input.type === 'workflow_action'
         ? input.agentUpdate?.task
         : undefined
+  // 这三类事件都带 author；单独取出来做类型收窄（agentTask 为真无法收窄 input）。
+  const agentChangeAuthor =
+    input.type === 'agents_updated' || input.type === 'comment' || input.type === 'workflow_action'
+      ? input.author
+      : null
   if (agentTask) {
     updates.agentIds = agentTask.agentIds
     updates.pausedAgentIds = agentTask.pausedAgentIds
     updates.executorAgentId = agentTask.executorAgentId
     updates.reviewerAgentId = agentTask.reviewerAgentId
     // 「有 Agent 必有负责人」：owner 为空且本次有新 assign/resume 时，
-    // 取第一个新入组 Agent 的 Computer owner 作为负责人（不覆盖已有的 human 负责人）。
+    // 按顺序取第一个库候选：人类操作人 → Agent 跨任务继承来源任务负责人
+    // → 入组 Agent 的电脑 owner（不覆盖已有的负责人）。
     if (task.ownerUserId === null) {
       const appliedChanges =
         input.type === 'agents_updated'
@@ -207,16 +213,44 @@ export async function recordTaskEvent(
           change.action === 'assign_agent' || change.action === 'resume_agent',
       )
       if (firstAssigned) {
-        const [owner] = await tx
-          .select({ ownerUserId: computers.ownerUserId })
-          .from(agents)
-          .innerJoin(computers, eq(computers.id, agents.computerId))
-          .where(eq(agents.id, firstAssigned.agentId))
-          .limit(1)
-        if (owner?.ownerUserId != null) {
-          const agentOwnerUserId = Number(owner.ownerUserId)
-          if (await isRepoOwnerCandidate(tx, Number(task.repoId), agentOwnerUserId))
-            updates.ownerUserId = agentOwnerUserId
+        const repoId = Number(task.repoId)
+        // 负责人按顺序取第一个库候选：人类操作人 → Agent 跨任务继承来源任务负责人
+        // → 入组 Agent 的电脑 owner。
+        const operatorUserId =
+          agentChangeAuthor !== null && agentChangeAuthor.type === 'human'
+            ? agentChangeAuthor.id
+            : null
+        if (operatorUserId !== null && (await isRepoOwnerCandidate(tx, repoId, operatorUserId))) {
+          updates.ownerUserId = operatorUserId
+        } else {
+          let inheritedUserId: number | null = null
+          if (agentChangeAuthor !== null && agentChangeAuthor.type === 'agent') {
+            const [sourceTask] = await tx
+              .select({ ownerUserId: tasks.ownerUserId })
+              .from(tasks)
+              .where(eq(tasks.id, agentChangeAuthor.taskId))
+              .limit(1)
+            if (sourceTask?.ownerUserId != null) inheritedUserId = Number(sourceTask.ownerUserId)
+          }
+          if (
+            inheritedUserId !== null &&
+            (await isRepoOwnerCandidate(tx, repoId, inheritedUserId))
+          ) {
+            updates.ownerUserId = inheritedUserId
+          } else {
+            const [owner] = await tx
+              .select({ ownerUserId: computers.ownerUserId })
+              .from(agents)
+              .innerJoin(computers, eq(computers.id, agents.computerId))
+              .where(eq(agents.id, firstAssigned.agentId))
+              .limit(1)
+            const agentOwnerUserId = owner?.ownerUserId == null ? null : Number(owner.ownerUserId)
+            if (
+              agentOwnerUserId !== null &&
+              (await isRepoOwnerCandidate(tx, repoId, agentOwnerUserId))
+            )
+              updates.ownerUserId = agentOwnerUserId
+          }
         }
       }
     }
@@ -270,12 +304,7 @@ export async function recordTaskEvent(
         ? task.reviewerAgentId
         : null
     updates.recurringAgentIds = recurringAgentIds
-    if (
-      task.ownerUserId !== null &&
-      !(await isRepoOwnerCandidate(tx, Number(task.repoId), Number(task.ownerUserId)))
-    ) {
-      updates.ownerUserId = null
-    }
+
     if (task.isRecurring && recurringAgentIds.length === 0) {
       updates.isRecurring = false
       updates.nextRunAt = null

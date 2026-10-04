@@ -33,6 +33,10 @@ export interface AgentConfig {
   updatedAt: number
   /** owner 账号状态；缺省视为 active（create/update 响应不带该字段）。 */
   ownerStatus?: 'active' | 'disabled'
+  /** 模型展示信息；agent/list 返回，create/update 响应可能缺省。 */
+  modelProviderName?: string | null
+  modelKind?: 'provider' | 'builtin'
+  modelName?: string | null
 }
 
 /** 列表页专用投影（agent/list { view: 'overview' }） */
@@ -121,6 +125,9 @@ export function fromApi(api: AgentResponse): AgentConfig {
     createdAt: api.createdAt,
     updatedAt: api.updatedAt,
     ownerStatus: api.ownerStatus ?? 'active',
+    modelProviderName: api.modelProviderName,
+    modelKind: api.modelKind,
+    modelName: api.modelName,
   }
 }
 

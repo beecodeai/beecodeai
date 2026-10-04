@@ -9,7 +9,6 @@ import type { AgentConfig } from '@/services/agent-store.js'
 import { getComputerLabel, sortAgentsByOrderAndName } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 import { cleanModelName } from '@/services/provider-manager.js'
-import { type ProviderConfig, useProviderStore } from '@/services/provider-store.js'
 
 interface TaskAgentSheetProps {
   open: boolean
@@ -82,11 +81,12 @@ function taskAgentSheetPropsEqual(previous: TaskAgentSheetProps, next: TaskAgent
   )
 }
 
-function getAgentModelLabel(agent: AgentConfig, providers: ProviderConfig[]): string {
-  if (agent.providerId === null) return `内置模型 · ${agent.builtinModel || '默认'}`
-  const provider = providers.find((item) => item.id === agent.providerId)
-  if (!provider) return '模型配置不存在'
-  return `${provider.name} · ${cleanModelName(agent.modelId ?? undefined) ?? '默认'}`
+/** Provider · 模型名；展示信息由服务端提供，看不到他人 Provider 的普通用户也能看到模型。 */
+function getAgentModelLabel(agent: AgentConfig): string {
+  if (agent.modelKind === 'builtin' || agent.providerId === null)
+    return `内置模型 · ${agent.modelName || agent.builtinModel || '默认'}`
+  const model = cleanModelName(agent.modelName ?? agent.modelId ?? undefined) ?? '默认'
+  return agent.modelProviderName ? `${agent.modelProviderName} · ${model}` : model
 }
 
 /** 列表无结果时的居中提示 */
@@ -122,7 +122,6 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
   onToggleMentionedRole,
 }: TaskAgentSheetProps) {
   const computers = useComputerStore((state) => state.computers)
-  const providers = useProviderStore((state) => state.providers)
   const [tab, setTab] = useState<'agent' | 'human'>('agent')
   const [query, setQuery] = useState('')
   useEffect(() => {
@@ -312,7 +311,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                       </p>
                       <p className="truncate text-[13px] leading-4 text-slate-400">
                         {getComputerLabel(agent.computerId, computers)} ·{' '}
-                        {getAgentModelLabel(agent, providers)}
+                        {getAgentModelLabel(agent)}
                       </p>
                     </button>
                     {canAssignRole && (

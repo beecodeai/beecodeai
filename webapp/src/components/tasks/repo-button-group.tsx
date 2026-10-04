@@ -95,13 +95,15 @@ export function RepoButtonGroup({
               {selectedOutsideList.name}
             </button>
           )}
-          <button
-            type="button"
-            onClick={openPicker}
-            className="shrink-0 rounded-full border border-border px-3.5 py-1.5 text-[14px] text-foreground active:bg-muted/50"
-          >
-            更多…
-          </button>
+          {allRepos.length > repos.length && (
+            <button
+              type="button"
+              onClick={openPicker}
+              className="shrink-0 rounded-full border border-border px-3.5 py-1.5 text-[14px] text-foreground active:bg-muted/50"
+            >
+              更多…
+            </button>
+          )}
         </div>
       )}
 

@@ -8,6 +8,7 @@ import {
   agents,
   authSessions,
   computers,
+  modelProviders,
   repoMembers,
   repos,
   sessions,
@@ -170,6 +171,32 @@ async function insertAgentForUser(label: string, ownerUserId: number): Promise<n
     .returning({ id: agents.id })
   if (!agent) throw new Error('agent insert failed')
   return agent.id
+}
+
+/** 为指定 owner 插一个 Provider（anthropic.messages 可用），返回 id。 */
+async function insertProviderForUser(label: string, ownerUserId: number, modelId: string) {
+  const [provider] = await database.orm
+    .insert(modelProviders)
+    .values({
+      ownerUserId,
+      name: `P-${label}`,
+      apiKey: '',
+      anthropicUrl: 'https://example.test/anthropic',
+      models: [{ id: modelId }],
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    .returning({ id: modelProviders.id })
+  if (!provider) throw new Error('provider insert failed')
+  return provider.id
+}
+
+/** 把 Agent 指向某 Provider 的某个模型。 */
+async function setAgentModel(agentId: number, providerId: number, modelId: string) {
+  await database.orm
+    .update(agents)
+    .set({ providerId, modelId, modelApi: 'anthropic.messages', builtinModel: '' })
+    .where(eq(agents.id, agentId))
 }
 
 beforeAll(async () => {
@@ -496,7 +523,8 @@ describe('AUTH-01 撤权/停用/降级', () => {
     expect(after?.reviewerAgentId).toBeNull()
     expect(after?.recurringAgentIds).toEqual([])
     expect(after?.isRecurring).toBe(false)
-    expect(after?.ownerUserId).toBeNull()
+    // 负责人不因成员被移除而改变
+    expect(Number(after?.ownerUserId)).toBe(userB)
     const [afterSession] = await database.orm
       .select()
       .from(sessions)
@@ -577,6 +605,35 @@ describe('AUTH-01 撤权/停用/降级', () => {
     expect(eligibleIds).not.toContain(disabledAgent)
     expect(eligibleIds).toContain(activeAgent)
   })
+
+  it('agent/list 默认与 overview 都展示他人电脑 Agent 的 Provider 与模型', async () => {
+    const providerId = await insertProviderForUser('Shared', userB, 'shared-model-v1')
+    const sharedAgent = await insertAgentForUser('SharedModel', userB)
+    await setAgentModel(sharedAgent, providerId, 'shared-model-v1')
+    const builtinAgent = await insertAgentForUser('BuiltinOnly', userB)
+
+    const providerFields = {
+      modelProviderName: 'P-Shared',
+      modelKind: 'provider',
+      modelName: 'shared-model-v1',
+    }
+    const builtinFields = {
+      modelProviderName: null,
+      modelKind: 'builtin',
+      modelName: null,
+    }
+
+    // actor 是普通用户 userA，看 userB 电脑上的 Agent 也应拿到可展示的模型信息。
+    const list = await rpc('agent/list', {}, userA)
+    const listItems = list.items as Array<Record<string, unknown>>
+    expect(listItems.find((item) => item.id === sharedAgent)).toMatchObject(providerFields)
+    expect(listItems.find((item) => item.id === builtinAgent)).toMatchObject(builtinFields)
+
+    const overview = await rpc('agent/list', { view: 'overview' }, userA)
+    const overviewItems = overview.items as Array<Record<string, unknown>>
+    expect(overviewItems.find((item) => item.id === sharedAgent)).toMatchObject(providerFields)
+    expect(overviewItems.find((item) => item.id === builtinAgent)).toMatchObject(builtinFields)
+  })
 })
 
 describe('AUTH-01 停用/降级级联', () => {
@@ -633,7 +690,8 @@ describe('AUTH-01 停用/降级级联', () => {
     const [after] = await database.orm.select().from(tasks).where(eq(tasks.id, task.id))
     expect(after?.agentIds).toEqual([])
     expect(after?.executorAgentId).toBeNull()
-    expect(after?.ownerUserId).toBeNull()
+    // 负责人不因用户被停用而改变
+    expect(Number(after?.ownerUserId)).toBe(disabledUser)
     const [afterSession] = await database.orm
       .select()
       .from(sessions)
