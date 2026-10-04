@@ -190,7 +190,10 @@ export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = a
         ...info,
         installable: installer.isSupported(info.type),
         installing: status.installing,
+        ...(status.phase ? { installPhase: status.phase } : {}),
+        ...(status.elapsedMs !== undefined ? { installElapsedMs: status.elapsedMs } : {}),
         ...(status.error ? { error: status.error } : {}),
+        ...(status.errorDetail ? { errorDetail: status.errorDetail } : {}),
         ...(latestVersion ? { latestVersion } : {}),
         ...(latestVersion && info.version && isNewerVersion(latestVersion, info.version)
           ? { updateAvailable: true }

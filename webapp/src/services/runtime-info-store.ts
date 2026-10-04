@@ -100,7 +100,16 @@ export const useRuntimeInfoStore = create<RuntimeInfoState>()((set, get) => ({
       itemsByComputerId: {
         ...state.itemsByComputerId,
         [computerId]: (state.itemsByComputerId[computerId] ?? []).map((item) =>
-          item.type === runtimeType ? { ...item, installing: true, error: undefined } : item,
+          item.type === runtimeType
+            ? {
+                ...item,
+                installing: true,
+                installPhase: undefined,
+                installElapsedMs: undefined,
+                error: undefined,
+                errorDetail: undefined,
+              }
+            : item,
         ),
       },
     }))

@@ -6,8 +6,13 @@
 
 import { cleanup, fireEvent } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { runtimeAvailabilityText } from '@/lib/runtime-availability'
+import { installPhaseText, runtimeAvailabilityText } from '@/lib/runtime-availability'
 import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
+
+const clipboardCopy = vi.hoisted(() => vi.fn())
+vi.mock('@/hooks/use-clipboard', () => ({
+  useClipboard: () => ({ copy: clipboardCopy, copied: false }),
+}))
 
 function makeRuntimeInfo(over: Partial<RuntimeInfo> = {}): RuntimeInfo {
   return {
@@ -74,6 +79,19 @@ describe('runtimeAvailabilityText', () => {
       ),
     ).toBe('暂不可用')
   })
+
+  it('安装阶段文案不含时长（时长只在会轮询的详情页拼接）', () => {
+    expect(installPhaseText('queued')).toBe('排队中')
+    expect(installPhaseText('preparing')).toBe('正在准备运行环境')
+    expect(installPhaseText('installing')).toBe('正在安装')
+    expect(installPhaseText('verifying')).toBe('正在确认安装结果')
+    expect(installPhaseText(undefined)).toBe('正在安装')
+    expect(
+      runtimeAvailabilityText(
+        makeRuntimeInfo({ installing: true, installPhase: 'queued', installElapsedMs: 42_000 }),
+      ),
+    ).toBe('排队中…')
+  })
 })
 
 describe('RuntimeSection 渲染状态机', () => {
@@ -136,7 +154,7 @@ describe('RuntimeSection 渲染状态机', () => {
     expect(screen.queryByText('暂无可用的编程工具')).not.toBeInTheDocument()
   })
 
-  it('安装中时禁用所有安装按钮，并正确显示内嵌与不支持状态', async () => {
+  it('安装中的行只禁用本行，其他行仍可触发；排队行显示静态文案', async () => {
     const { render, screen } = await import('@testing-library/react')
     const { RuntimeSection } = await import('@/pages/computers/runtime-section')
     const onInstall = vi.fn()
@@ -144,13 +162,14 @@ describe('RuntimeSection 渲染状态机', () => {
     render(
       <RuntimeSection
         runtimeInfos={[
-          makeRuntimeInfo({ type: 'claude', installing: true }),
-          makeRuntimeInfo({ type: 'codex', availability: 'unavailable' }),
           makeRuntimeInfo({
-            type: 'goose',
-            availability: 'unavailable',
-            installable: false,
+            type: 'claude',
+            installing: true,
+            installPhase: 'installing',
+            installElapsedMs: 42_000,
           }),
+          makeRuntimeInfo({ type: 'codex', installing: true, installPhase: 'queued' }),
+          makeRuntimeInfo({ type: 'goose', availability: 'unavailable' }),
           makeRuntimeInfo({ type: 'pi', execution: 'embedded', installable: false }),
         ]}
         loading={false}
@@ -160,14 +179,56 @@ describe('RuntimeSection 渲染状态机', () => {
       />,
     )
 
-    expect(screen.getByText('正在安装…')).toBeInTheDocument()
-    expect(screen.getByText('此平台暂不支持')).toBeInTheDocument()
+    expect(screen.getByText('正在安装…（已 42 秒）')).toBeInTheDocument()
+    expect(screen.getByText('排队中…')).toBeInTheDocument()
     expect(screen.getByText('随守护进程提供')).toBeInTheDocument()
-    for (const button of screen.getAllByRole('button', { name: /安装中|安装/ })) {
-      expect(button).toBeDisabled()
-      fireEvent.click(button)
-    }
-    expect(onInstall).not.toHaveBeenCalled()
+
+    // 安装中与排队的行只禁用本行按钮
+    expect(screen.getByRole('button', { name: '安装中' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '排队中' })).toBeDisabled()
+    // 其他可安装的行仍可触发
+    fireEvent.click(screen.getByRole('button', { name: '安装' }))
+    expect(onInstall).toHaveBeenCalledWith('goose')
+  })
+
+  it('失败行可打开详情抽屉并复制带完整上下文的文本', async () => {
+    const { render, screen, fireEvent, within, waitFor } = await import('@testing-library/react')
+    const { RuntimeSection } = await import('@/pages/computers/runtime-section')
+    clipboardCopy.mockClear()
+
+    render(
+      <RuntimeSection
+        runtimeInfos={[
+          makeRuntimeInfo({
+            type: 'claude',
+            availability: 'unavailable',
+            error: '网络不可达，请检查电脑网络后重试',
+            errorDetail:
+              '失败阶段: 正在安装\n错误类型: 命令退出码 1\n最近输出:\nnpm ERR! code ENOTFOUND',
+          }),
+        ]}
+        loading={false}
+        error={null}
+        onRetry={() => {}}
+        onInstall={() => {}}
+      />,
+    )
+
+    expect(screen.getByText(/网络不可达/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '查看详情' }))
+
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).getByText('安装失败详情')).toBeInTheDocument()
+    expect(within(sheet).getByText(/npm ERR! code ENOTFOUND/)).toBeInTheDocument()
+
+    fireEvent.click(within(sheet).getByRole('button', { name: '复制详情' }))
+    await waitFor(() => expect(clipboardCopy).toHaveBeenCalledTimes(1))
+    const copied = clipboardCopy.mock.calls[0]?.[0] as string
+    expect(copied).toContain('Runtime: Claude Code (claude)')
+    expect(copied).toContain('当前版本: 未安装')
+    expect(copied).toContain('目标版本: 最新版本')
+    expect(copied).toContain('原因: 网络不可达，请检查电脑网络后重试')
+    expect(copied).toContain('npm ERR! code ENOTFOUND')
   })
 
   it('按钮：可更新显示升级、已装无更新显示重装、未装显示安装', async () => {
