@@ -232,7 +232,7 @@ export async function runAgentSelfTest(
       observedStatus === 'preparing' ||
       observedStatus === 'not_running'
     )
-      throw new RpcError('OutcomeUnknown', '智能体自检的运行环境准备结果未知')
+      throw new RpcError('OutcomeUnknown', '智能体自检的编程引擎准备结果未知')
     relayDone = relay(ctx.deps, sessionId, 0, ctx.requestId, relayController, async (frame) => {
       if (!frame || typeof frame !== 'object')
         throw new RpcError('OutcomeUnknown', '智能体自检的中继结果未知')

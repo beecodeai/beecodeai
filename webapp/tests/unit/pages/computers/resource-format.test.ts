@@ -335,7 +335,7 @@ describe('deriveHealth', () => {
 
     expect(h).toEqual({
       level: 'critical',
-      text: '1 个会话正被系统压制',
+      text: '1 个对话正被系统压制',
       issueKeys: ['sessions-throttled'],
     })
   })
@@ -432,7 +432,7 @@ describe('deriveHealth', () => {
 
     expect(h).toEqual({
       level: 'critical',
-      text: '1 个会话正被系统压制',
+      text: '1 个对话正被系统压制',
       issueKeys: ['sessions-throttled'],
     })
   })

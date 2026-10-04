@@ -83,7 +83,7 @@ export function ChatHeader({
           className="h-8 w-8 shrink-0"
           onClick={onOpenHistory}
           disabled={historyLoading}
-          title="历史会话"
+          title="历史对话"
         >
           {historyLoading ? <Loader2 size={16} className="animate-spin" /> : <Clock size={16} />}
         </Button>

@@ -25,7 +25,7 @@ describe('Agent Runtime status', () => {
         [],
         [{ type: 'claude', registered: false, supportsBuiltinModels: true }],
       ),
-    ).toBe('Runtime 未注册')
+    ).toBe('编程引擎未注册')
   })
 
   it('shows the concrete unavailable reason when adapter registration fails', () => {

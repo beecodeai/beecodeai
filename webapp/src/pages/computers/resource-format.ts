@@ -160,7 +160,7 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
     const parts: string[] = []
     const issueKeys: HealthIssueKey[] = []
     if (interrupted > 0) {
-      parts.push(`${interrupted} 个会话正被系统压制`)
+      parts.push(`${interrupted} 个对话正被系统压制`)
       issueKeys.push('sessions-throttled')
     }
     if (memCritical) {
@@ -222,7 +222,7 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
 
   return {
     level: 'ok',
-    text: `运行正常 · 隔离生效 · ${r.activeSessionCount} 个会话`,
+    text: `运行正常 · 隔离生效 · ${r.activeSessionCount} 个对话`,
     issueKeys: [],
   }
 }

@@ -185,7 +185,7 @@ describe('TaskAgentSheet', () => {
 
     const name = screen.getByText('Alpha')
     expect(name).toHaveClass('text-[17px]', 'leading-5')
-    expect(screen.getAllByText(/未知 Computer · 模型配置不存在/)[0]).toHaveClass(
+    expect(screen.getAllByText(/未知电脑 · 模型配置不存在/)[0]).toHaveClass(
       'text-[13px]',
       'leading-4',
       'text-slate-400',

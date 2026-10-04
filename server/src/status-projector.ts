@@ -66,7 +66,7 @@ export class StatusProjector {
         .from(sessions)
         .where(eq(sessions.computerId, report.computerId))
       if (report.sessions.some((item) => !center.some((row) => row.id === item.sessionId)))
-        throw new RpcError('InvalidDaemonResponse', 'Daemon 上报的状态清单包含不属于该电脑的会话')
+        throw new RpcError('InvalidDaemonResponse', 'Daemon 上报的状态清单包含不属于该电脑的对话')
 
       const nextStatus = new Map(report.sessions.map((item) => [item.sessionId, item.lastStatus]))
       for (const row of center) {

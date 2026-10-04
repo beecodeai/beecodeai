@@ -82,7 +82,7 @@ function formatEventText(
     case 'task_reopened':
       return '重新打开了任务'
     case 'tasks_linked':
-      return `关联了 Task ${getTaskReference(event.relatedTaskId)}`
+      return `关联了任务 ${getTaskReference(event.relatedTaskId)}`
     case 'task_triggered':
       return '触发了任务'
     case 'pull_request_merged':

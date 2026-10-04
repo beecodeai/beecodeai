@@ -97,14 +97,14 @@ export const CommentCard = memo(function CommentCard({
     ? (comment.authorDisplayName ?? 'Boss')
     : isSystem
       ? '系统'
-      : (agentName ?? comment.authorId ?? 'Agent')
+      : (agentName ?? comment.authorId ?? '智能体')
   const isPending = comment.optimisticStatus === 'pending'
   const isFailed = comment.optimisticStatus === 'failed'
   const displayedChanges = comment.pendingAgentChanges ?? comment.agentChanges ?? []
   const changesPending = comment.pendingAgentChanges !== undefined
   const getAgentName = (id: number | null) => {
     if (id === null) return '未分配'
-    return agents.find((agent) => agent.id === id)?.name ?? `Agent ${id}`
+    return agents.find((agent) => agent.id === id)?.name ?? `智能体 ${id}`
   }
   const agentChangesText = displayedChanges
     .map((change) => describeAgentChange(change, getAgentName))

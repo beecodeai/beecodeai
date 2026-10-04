@@ -194,7 +194,7 @@ export const PerformanceModelDetail: FC = () => {
               </section>
 
               <section>
-                <SectionLabel title="按 Runtime" />
+                <SectionLabel title="按编程引擎" />
                 <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
                   {summary.byRuntime.length === 0 ? (
                     <p className="px-4 py-6 text-center text-sm text-muted-foreground">没有数据</p>

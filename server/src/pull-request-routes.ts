@@ -81,7 +81,7 @@ async function callerTarget(
     .innerJoin(computers, eq(computers.id, sessions.computerId))
     .where(eq(sessions.id, ctx.agentPrincipal.sessionId))
   if (row?.desiredState !== 'active')
-    throw new RpcError('SessionNotFound', '会话不存在', {
+    throw new RpcError('SessionNotFound', '对话不存在', {
       sessionId: ctx.agentPrincipal.sessionId,
     })
   if (row.deletedAt !== null) throw new RpcError('ComputerDeleted', '电脑已删除')
@@ -94,7 +94,7 @@ async function callerTarget(
       .where(eq(tasks.id, ctx.agentPrincipal.taskId))
       .limit(1)
     if (!isParentExecutorOf(author, authorTask, current.task))
-      throw new RpcError('SessionNotFound', '会话不存在', {
+      throw new RpcError('SessionNotFound', '对话不存在', {
         sessionId: ctx.agentPrincipal.sessionId,
       })
   }

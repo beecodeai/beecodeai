@@ -214,10 +214,10 @@ describe('Agent copy through create page', () => {
       </MemoryRouter>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: /选择 Computer/ }))
+    fireEvent.click(screen.getByRole('button', { name: /选择电脑/ }))
     fireEvent.click(screen.getByRole('button', { name: 'QA Computer' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: /选择 Runtime/ })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: /选择 Runtime/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /选择编程引擎/ })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: /选择编程引擎/ }))
 
     expect(screen.getByRole('button', { name: /Codex.*v1\.2\.3/ })).toBeEnabled()
     const unavailable = screen.getByRole('button', { name: /Claude Code.*未安装/ })
@@ -414,10 +414,10 @@ describe('Agent copy through create page', () => {
       </MemoryRouter>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: /选择 Computer/ }))
+    fireEvent.click(screen.getByRole('button', { name: /选择电脑/ }))
     fireEvent.click(screen.getByRole('button', { name: 'QA Computer' }))
-    await waitFor(() => expect(screen.getByRole('button', { name: /选择 Runtime/ })).toBeEnabled())
-    fireEvent.click(screen.getByRole('button', { name: /选择 Runtime/ }))
+    await waitFor(() => expect(screen.getByRole('button', { name: /选择编程引擎/ })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: /选择编程引擎/ }))
     fireEvent.click(screen.getByRole('button', { name: /DeepSeek Harness/ }))
 
     // 候选顺序 ['ptc','native']：从未选过工具模式的新 Agent 默认 PTC。

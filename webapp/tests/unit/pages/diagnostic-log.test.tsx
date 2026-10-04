@@ -96,7 +96,7 @@ describe('DiagnosticLogPage', () => {
     expect(await screen.findByText('2 条')).toBeInTheDocument()
     expect(screen.getByText('1.5 KB / 10 MB')).toBeInTheDocument()
     expect(screen.getByText(/日志只保存在本机/)).toBeInTheDocument()
-    expect(screen.queryByText('仅本次会话，上限 2 MB')).not.toBeInTheDocument()
+    expect(screen.queryByText('仅本次对话，上限 2 MB')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '导出日志' })).toBeEnabled()
   })
 
@@ -107,12 +107,12 @@ describe('DiagnosticLogPage', () => {
     expect(screen.getByRole('button', { name: '导出日志' })).toBeDisabled()
   })
 
-  it('web：大小显示 —，提示仅本次会话且不保存历史', async () => {
+  it('web：大小显示 —，提示仅本次对话且不保存历史', async () => {
     mocks.native = false
     mocks.getSummary.mockResolvedValue({ ...SUMMARY, bytes: 128 })
     renderPage()
     expect(await screen.findByText('2 条')).toBeInTheDocument()
-    expect(screen.getByText('仅本次会话，上限 2 MB')).toBeInTheDocument()
+    expect(screen.getByText('仅本次对话，上限 2 MB')).toBeInTheDocument()
     expect(screen.getByText(/Web 不保存历史/)).toBeInTheDocument()
     expect(screen.queryByText(/10 MB/)).not.toBeInTheDocument()
   })

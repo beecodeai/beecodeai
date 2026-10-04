@@ -59,7 +59,7 @@ describe('SystemEventCard', () => {
     [{ ...baseEvent, type: 'task_reopened' as const }, '重新打开了任务'],
     [
       { ...baseEvent, type: 'tasks_linked' as const, relatedTaskId: 'repo_2' },
-      '关联了 Task 未知代码库#repo_2',
+      '关联了任务 未知代码库#repo_2',
     ],
     [{ ...baseEvent, type: 'task_triggered' as const }, '触发了任务'],
   ])('renders %s events in the task timeline', (event, text) => {

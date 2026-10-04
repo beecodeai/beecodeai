@@ -232,7 +232,7 @@ export function RepoForm() {
       }
       if (repoType === 'local_path') {
         if (!computerId) {
-          setError('请选择 Computer')
+          setError('请选择电脑')
           return
         }
         const pathErr = validateLocalPathFormat(localPath)
@@ -289,7 +289,7 @@ export function RepoForm() {
     if (!repo) return
     // localPath 类型必须校验路径非空
     if (isLocalPath && !computerId) {
-      setError('请选择 Computer')
+      setError('请选择电脑')
       return
     }
     if (isLocalPath && !localPath.trim()) {
@@ -452,14 +452,14 @@ export function RepoForm() {
             </FormField>
 
             {repoType === 'local_path' && (
-              <FormField label="Computer" required>
+              <FormField label="电脑" required>
                 <button
                   type="button"
                   className="w-full truncate rounded-md border border-input px-3 py-2 text-left text-sm"
                   onClick={() => setShowComputerPicker(true)}
                 >
                   {availableComputers.find((computer) => computer.id === computerId)?.name ||
-                    '选择 Computer'}
+                    '选择电脑'}
                 </button>
               </FormField>
             )}
@@ -497,7 +497,7 @@ export function RepoForm() {
                       placeholder="留空表示仓库根目录"
                     />
                     <p className="text-xs text-muted-foreground">
-                      作为智能体的建议工作范围；Runtime 仍从仓库根目录启动。
+                      作为智能体的建议工作范围；编程引擎仍从仓库根目录启动。
                     </p>
                   </div>
                 </FormField>
@@ -588,7 +588,7 @@ export function RepoForm() {
 
         <PickerModal
           visible={showComputerPicker}
-          title="选择 Computer"
+          title="选择电脑"
           items={availableComputers.map(
             (computer) =>
               ({
@@ -718,7 +718,7 @@ export function RepoForm() {
                 className="w-full truncate rounded-md border border-input px-3 py-2 text-left text-sm"
                 onClick={() => setShowComputerPicker(true)}
               >
-                {computerId ? getComputerLabel(computerId, computers) : '选择 Computer'}
+                {computerId ? getComputerLabel(computerId, computers) : '选择电脑'}
               </button>
             </FormField>
           )}
@@ -799,7 +799,7 @@ export function RepoForm() {
                     placeholder="留空表示仓库根目录"
                   />
                   <p className="text-xs text-muted-foreground">
-                    作为智能体的建议工作范围；Runtime 仍从仓库根目录启动。
+                    作为智能体的建议工作范围；编程引擎仍从仓库根目录启动。
                   </p>
                 </div>
               </FormField>
@@ -906,7 +906,7 @@ export function RepoForm() {
 
       <PickerModal
         visible={isLocalPath && showComputerPicker}
-        title="选择 Computer"
+        title="选择电脑"
         items={computers
           .filter((computer) => computer.deletedAt === null)
           .map((computer) => ({ id: computer.id, label: computer.name }) satisfies PickerItem)}
