@@ -192,7 +192,7 @@ export function MemoryDetailPage() {
     const client = getClient()
     if (!client) {
       setResult(null)
-      setError('未连接 Server')
+      setError('未连接服务器')
       setLoading(false)
       return
     }

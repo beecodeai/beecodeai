@@ -34,7 +34,7 @@ describe('Server URL identity', () => {
     'https://server.example.com?daemon=x',
     'https://server.example.com/#fragment',
   ])('rejects invalid server URL %s', (input) => {
-    expect(() => normalizeServerUrl(input)).toThrow('Server 地址')
+    expect(() => normalizeServerUrl(input)).toThrow('服务器地址')
   })
 
   it('defaults an unconfigured production Web browser to its own origin', () => {

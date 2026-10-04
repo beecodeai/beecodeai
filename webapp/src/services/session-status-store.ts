@@ -52,7 +52,7 @@ export const useSessionStatusStore = create<SessionStatusState>()((set) => ({
         },
       }))
       try {
-        if (!client) throw new Error('未连接 Server')
+        if (!client) throw new Error('未连接服务器')
         const value = await client.session.status({ sessionId })
         if (requestGeneration !== clientGeneration || requestTokens.get(sessionId) !== requestToken)
           return

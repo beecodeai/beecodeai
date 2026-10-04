@@ -117,8 +117,8 @@ export function PullRequestDetailSheet({
       const client = getClient()
       if (!client) {
         setError({
-          title: '未连接 Server',
-          guidance: '请先恢复 Server 连接。',
+          title: '未连接服务器',
+          guidance: '请先恢复服务器连接。',
           diagnostic: null,
           computerName: null,
         })
@@ -201,7 +201,7 @@ export function PullRequestDetailSheet({
     if (!link || mergingRef.current || pendingConfirmation || stale) return
     const client = getClient()
     if (!client) {
-      setMergeError('未连接 Server')
+      setMergeError('未连接服务器')
       return
     }
     mergingRef.current = true

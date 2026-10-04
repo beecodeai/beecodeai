@@ -52,7 +52,7 @@ export const useSearchManagementStore = create<SearchManagementState>()((set) =>
     set({ loading: true, error: null })
     try {
       const client = getClient()
-      if (!client) throw new Error('未连接 Server')
+      if (!client) throw new Error('未连接服务器')
       const status = await client.search.status()
       if (requestId !== statusRequestId) return
       set({ status, loading: false })
@@ -67,7 +67,7 @@ export const useSearchManagementStore = create<SearchManagementState>()((set) =>
     set({ configLoading: true, configError: null })
     try {
       const client = getClient()
-      if (!client) throw new Error('未连接 Server')
+      if (!client) throw new Error('未连接服务器')
       const config = await client.search.config()
       if (requestId !== configRequestId) return
       set({ config, configLoading: false })
@@ -85,7 +85,7 @@ export const useSearchManagementStore = create<SearchManagementState>()((set) =>
       set({ savingConfig: true, saveConfigError: null, saveNotice: null })
       try {
         const client = getClient()
-        if (!client) throw new Error('未连接 Server')
+        if (!client) throw new Error('未连接服务器')
         // 串行：先提交，再回读配置与状态，确保界面显示的是"这次保存之后"的事实。
         const receipts = await client.search.updateConfig(entries)
         const config = await client.search.config()
@@ -109,7 +109,7 @@ export const useSearchManagementStore = create<SearchManagementState>()((set) =>
       set({ rebuilding: true, rebuildError: null })
       try {
         const client = getClient()
-        if (!client) throw new Error('未连接 Server')
+        if (!client) throw new Error('未连接服务器')
         await client.search.rebuild()
         await refresh()
         set({ rebuilding: false })

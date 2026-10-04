@@ -119,7 +119,7 @@ test('generates a formal target from dist artifact facts', async () => {
           target: 'windows-x64-setup',
           platform: 'windows',
           arch: 'x64',
-          file: 'BeeCodeAI-Setup.exe',
+          file: '艺爪编程安装程序.exe',
           format: 'exe',
           sha256: 'e'.repeat(64),
           size: 1,

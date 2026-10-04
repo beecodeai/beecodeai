@@ -108,7 +108,7 @@ export const RequestDetailDrawer: FC<{
             <Row label="upstreamRequestId" value={formatTextField(record.upstreamRequestId)} />
             <Row label="timezone" value={formatTextField(record.timezone)} />
           </Group>
-          <Group title="流量（wire bytes，压缩后；头只记长度）">
+          <Group title="流量（传输字节，压缩后；头只记长度）">
             <Row label="requestBytes" value={formatBytes(record.requestBytes)} />
             <Row label="responseBytes" value={formatBytes(record.responseBytes)} />
             <Row label="requestHeaderBytes" value={formatBytes(record.requestHeaderBytes)} />

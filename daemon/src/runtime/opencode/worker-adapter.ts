@@ -58,7 +58,7 @@ export async function createOpenCodeWorkerSession(
       }
     } else {
       const created = await client.session.create({
-        body: { title: `BeeCodeAI Session ${config.sessionId}` },
+        body: { title: `艺爪编程会话 ${config.sessionId}` },
         throwOnError: true,
       })
       opencodeSessionId = requireSessionId(created.data, 'session.create')

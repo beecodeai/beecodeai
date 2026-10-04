@@ -137,7 +137,7 @@ describe('Human auth forms', () => {
     render(<HumanAuthScreen runtime={app} />)
     fireEvent.change(screen.getByPlaceholderText('邮箱'), { target: { value: 'a@example.test' } })
     fireEvent.change(screen.getByPlaceholderText('显示名称'), { target: { value: 'Human' } })
-    fireEvent.change(screen.getByPlaceholderText('8位 Bootstrap Code'), {
+    fireEvent.change(screen.getByPlaceholderText('8位部署引导码'), {
       target: { value: 'ABCDEFGH' },
     })
     fireEvent.change(screen.getByPlaceholderText('新密码'), { target: { value: 'password1' } })
@@ -163,7 +163,7 @@ describe('Human auth forms', () => {
     const app = runtime(status)
     render(<HumanAuthScreen runtime={app} />)
 
-    expect(screen.getByText('当前 Server')).toBeInTheDocument()
+    expect(screen.getByText('当前服务器')).toBeInTheDocument()
     expect(screen.getByText('https://server.example.com:9630/full')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '更换' }))
 
@@ -206,7 +206,7 @@ describe('Human auth forms', () => {
       target: { value: 'owner@example.test' },
     })
     fireEvent.change(screen.getByPlaceholderText('密码'), { target: { value: 'password' } })
-    fireEvent.click(screen.getByRole('button', { name: '登录 BeeCodeAI' }))
+    fireEvent.click(screen.getByRole('button', { name: '登录艺爪编程' }))
 
     await waitFor(() => {
       const alert = screen.getByRole('alert')

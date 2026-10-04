@@ -142,9 +142,12 @@ test('installer declares non-elevated (user) execution level', () => {
 
 test('installer carries the deployment code through identity, paths and uninstall', () => {
   assert.match(installer, /!ifndef DEPLOYMENT/)
-  assert.match(installer, /Name "BeeCodeAI \$\{DEPLOYMENT\}"/)
+  assert.match(installer, /Name "艺爪编程 \$\{DEPLOYMENT\}"/)
   assert.match(installer, /InstallDir "\$LOCALAPPDATA\\BeeCodeAI-\$\{DEPLOYMENT\}"/)
-  assert.match(installer, /BeeCodeAI \$\{DEPLOYMENT\}\.lnk/)
+  assert.match(installer, /艺爪编程 \$\{DEPLOYMENT\}\.lnk/)
+  assert.match(installer, /Delete "\$SMPROGRAMS\\BeeCodeAI \$\{DEPLOYMENT\}\.lnk"/)
+  assert.match(script, /"艺爪编程 \$Deployment\.lnk"/)
+  assert.match(script, /"BeeCodeAI \$Deployment\.lnk"/)
   assert.match(installer, /Uninstall\\BeeCodeAI \$\{DEPLOYMENT\}/)
   assert.match(installer, /Delete "\$INSTDIR\\deployment"/)
   assert.match(installer, /-Deployment "\$\{DEPLOYMENT\}"/)

@@ -88,7 +88,7 @@ export function useAppState(): AppState {
         }
         if (!getClient()) initClient(url)
         const client = getClient()
-        if (!client) throw new Error('Server client 初始化失败')
+        if (!client) throw new Error('服务器客户端初始化失败')
         if (generationRef.current === expectedGeneration) setServerBuild({ state: 'loading' })
         try {
           const health = await client.server.health()
@@ -139,7 +139,7 @@ export function useAppState(): AppState {
       const health = await probeServerInfo(generation)
       if (generationRef.current !== generation || !health) return
       const client = getClient()
-      if (!client) throw new Error('Server client 初始化失败')
+      if (!client) throw new Error('服务器客户端初始化失败')
       if (!health.initialized) {
         setStatus('bootstrap')
         return
@@ -204,7 +204,7 @@ export function useAppState(): AppState {
   const establishSession = useCallback(
     async (result: HumanSessionResult) => {
       const url = getServerUrl()
-      if (!url) throw new Error('Server 地址不存在')
+      if (!url) throw new Error('服务器地址不存在')
       if (!getClient()) initClient(url)
       await humanSessionStore.set(url, result.token)
       tokenRef.current = result.token

@@ -71,15 +71,13 @@ export function SetupScreen({ onComplete, onCancel }: SetupScreenProps) {
           <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary/10">
             <Server className="text-primary" size={32} />
           </div>
-          <h1 className="text-2xl font-bold">
-            {onCancel ? '更换 Server' : '连接 BeeCodeAI Server'}
-          </h1>
+          <h1 className="text-2xl font-bold">{onCancel ? '更换服务器' : '连接艺爪编程服务器'}</h1>
           <p className="mt-2 text-sm text-muted-foreground">
-            所有电脑和业务数据都通过这个 Server 管理
+            所有电脑和业务数据都通过这个服务器管理
           </p>
         </div>
         <label className="mb-2 block text-sm font-medium" htmlFor="server-url">
-          Server 地址
+          服务器地址
         </label>
         <Input
           id="server-url"

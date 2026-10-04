@@ -53,7 +53,7 @@ const statePresentation: Record<
   },
   unavailable: {
     label: '不可用',
-    description: '搜索服务当前不可用，任务和 Event 仍可正常使用。',
+    description: '搜索服务当前不可用，任务和事件仍可正常使用。',
     icon: SearchX,
     className: 'bg-rose-50 text-rose-700',
   },
@@ -185,7 +185,7 @@ export function SearchManagementPage() {
                 }
               />
               <DetailRow
-                label="Active index"
+                label="活跃索引"
                 value={status.meilisearch.activeIndex ? '已就绪' : '不存在'}
               />
               <DetailRow label="索引文档" value={`${count(status.meilisearch.documentCount)} 篇`} />
@@ -345,7 +345,7 @@ function RebuildDetails({
           <ProgressBar
             label="任务进度"
             percentage={taskProgress}
-            detail={`${count(rebuild.processedTasks)} / ${count(rebuild.totalTasks)} Tasks · ${count(rebuild.indexedDocuments)} 篇文档`}
+            detail={`${count(rebuild.processedTasks)} / ${count(rebuild.totalTasks)} 个任务 · ${count(rebuild.indexedDocuments)} 篇文档`}
           />
         )
       )}

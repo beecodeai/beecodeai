@@ -33,9 +33,9 @@ export function ComputerSkillsPage() {
         errorText(
           cause,
           code === 'ComputerOffline'
-            ? '电脑离线，无法查看 Skills'
+            ? '电脑离线，无法查看技能'
             : code === 'PermissionDenied'
-              ? '仅负责人可查看该电脑的 Skills'
+              ? '仅负责人可查看该电脑的技能'
               : undefined,
         ),
       )
@@ -49,7 +49,7 @@ export function ComputerSkillsPage() {
 
   return (
     <PageLayout className="bg-muted/70">
-      <PageHeader title="Skills" backButton />
+      <PageHeader title="技能" backButton />
       <div className="flex items-center justify-between gap-3 px-4 pb-3 pt-3.5">
         <p className="text-[13px] text-muted-foreground">这台电脑上的共享技能</p>
         <code className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
@@ -83,7 +83,7 @@ export function ComputerSkillsPage() {
         )}
         {!loading && !error && items.length === 0 && (
           <div className="flex flex-col items-center justify-center gap-2 px-6 pt-20 text-center">
-            <p className="text-sm text-foreground">这台电脑还没有 Skills</p>
+            <p className="text-sm text-foreground">这台电脑还没有技能</p>
             <p className="text-xs leading-5 text-muted-foreground">
               智能体可在 <code className="font-mono">~/.agents/skills</code> 创建
               SKILL.md，保存后即刻出现在这里
@@ -167,10 +167,7 @@ export function ComputerSkillDetailPage() {
       if (generation === requestGeneration.current) {
         setErrorCode(code)
         setError(
-          errorText(
-            cause,
-            code === 'PermissionDenied' ? '仅负责人可查看该电脑的 Skills' : undefined,
-          ),
+          errorText(cause, code === 'PermissionDenied' ? '仅负责人可查看该电脑的技能' : undefined),
         )
       }
     } finally {

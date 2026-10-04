@@ -70,7 +70,7 @@ export function ProviderSelfTestSheet({
       setSelectedModelId(modelId)
       if (missing) return setError(missing)
       const client = getClient()
-      if (!client) return setError('未连接 Server')
+      if (!client) return setError('未连接服务器')
       setTesting(true)
       setError('')
       setResults([])

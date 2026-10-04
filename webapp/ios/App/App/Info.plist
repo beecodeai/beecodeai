@@ -32,7 +32,7 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>用于连接您自行部署在电脑、局域网或专用网络中的 BeeCodeAI Server。</string>
+	<string>用于连接您自行部署在电脑、局域网或专用网络中的艺爪编程服务器。</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

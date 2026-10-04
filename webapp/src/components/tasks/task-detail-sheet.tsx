@@ -177,7 +177,7 @@ export function TaskDetailSheet({
               type="button"
               onClick={handleCopyTaskId}
               className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[12px] font-medium text-slate-600 hover:bg-slate-100 active:scale-95 transition-all shrink-0"
-              title="复制任务引用（mention markdown）"
+              title="复制任务引用（Markdown 链接）"
             >
               {copied ? <Check size={12} className="text-green-500" /> : <Copy size={12} />}
               {copied ? '已复制' : '复制'}
@@ -219,7 +219,7 @@ export function TaskDetailSheet({
               </svg>
             )}
             <span className={cn('text-[14px]', isClosed ? 'text-purple-600' : 'text-green-600')}>
-              {isClosed ? 'closed' : 'open'}
+              {isClosed ? '已关闭' : '开放中'}
             </span>
           </div>
 

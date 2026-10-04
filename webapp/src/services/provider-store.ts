@@ -95,7 +95,7 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
   fetchProviders: async (options) => {
     const client = getClient()
     if (!client) {
-      if (options?.throwOnError) throw new Error('未连接 Server')
+      if (options?.throwOnError) throw new Error('未连接服务器')
       return
     }
     if (options?.shouldCommit?.() !== false) set({ loading: true, error: null })
@@ -115,7 +115,7 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
 
   addProvider: async (data) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const provider = await client.modelProvider.create({
       name: data.name,
       apiKey: data.apiKey,
@@ -133,7 +133,7 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
 
   updateProvider: async (id, updates) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const result = await client.modelProvider.update({
       id,
       ...updates,
@@ -147,7 +147,7 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
 
   removeProvider: async (id) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     await client.modelProvider.delete({ id })
     set((state) => ({ providers: state.providers.filter((p) => p.id !== id) }))
   },

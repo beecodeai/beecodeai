@@ -154,7 +154,7 @@ describe('Computer store', () => {
 
     expect(useComputerStore.getState().healthByComputerId[31]).toMatchObject({
       reachability: 'unknown',
-      error: '未连接 Server',
+      error: '未连接服务器',
       loading: false,
     })
   })

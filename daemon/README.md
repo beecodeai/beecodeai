@@ -1,6 +1,6 @@
-# BeeCodeAI Daemon
+# 艺爪编程 Daemon
 
-BeeCodeAI Daemon 是单台 Computer 上的执行 owner。它持有本机 workdir、Runtime Worker、资源隔离、Message Store，以及 Session 与 Runtime 原生会话的不可变 continuation checkpoint；Computer、Agent、Repo、Task、Event、Session 产品状态及权限关系由 Server 持有。
+艺爪编程 Daemon 是单台 Computer 上的执行 owner。它持有本机 workdir、Runtime Worker、资源隔离、Message Store，以及 Session 与 Runtime 原生会话的不可变 continuation checkpoint；Computer、Agent、Repo、Task、Event、Session 产品状态及权限关系由 Server 持有。
 
 Daemon 不提供 APP/中心 CRUD、APP 事件长连接、附件代理或 legacy fallback。Agent CLI 的 Task/Comment/Memory/Collection/中心附件等业务命令直连 Server；本机 Runtime、Session 进程、Git 状态、资源与 heavy 命令直连 Daemon。
 
@@ -81,7 +81,7 @@ fresh install 运行 checkpoint-only migration。升级时只有与冻结旧 Dae
 ./beecodeai daemon install --deployment <代号> --config 'beecodeai_<Server 生成的配置码>'
 ```
 
-配置码由 Server `computer/installConfig` 返回，Linux、macOS、Windows GUI 和 Windows 静默安装使用同一个值。Linux 安装 systemd 服务；macOS 通过 root-owned system LaunchDaemon 以安装用户身份运行；Windows 每个部署使用该代号构建的 `BeeCodeAI-Setup.exe` 图形安装包（安装到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`，Scheduled Task `BeeCodeAI Daemon <代号>`），安装完成后在主界面粘贴配置码，也可用 `BeeCodeAI-Setup.exe /S --config <配置码>` 自动完成安装和配置。Windows 登录后由当前用户 Scheduled Task 启动 Desktop native host，Daemon、Worker 和 Runtime 子进程由 Job Object 统一回收。
+配置码由 Server `computer/installConfig` 返回，Linux、macOS、Windows GUI 和 Windows 静默安装使用同一个值。Linux 安装 systemd 服务；macOS 通过 root-owned system LaunchDaemon 以安装用户身份运行；Windows 每个部署使用该代号构建的 `艺爪编程安装程序.exe` 图形安装包（安装到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`，Scheduled Task `BeeCodeAI Daemon <代号>`），安装完成后在主界面粘贴配置码，也可用 `艺爪编程安装程序.exe /S --config <配置码>` 自动完成安装和配置。Windows 登录后由当前用户 Scheduled Task 启动 Desktop native host，Daemon、Worker 和 Runtime 子进程由 Job Object 统一回收。
 
 已有有效配置时，Linux/macOS 重跑 `./beecodeai daemon install --deployment <代号>`（非 root 时会自行 sudo/su 提权，安装用户取自 SUDO_USER），Windows 无配置参数重跑 Setup，即可在不 enrollment、不改写配置的情况下升级完整程序。macOS 全新无配置安装只把二进制放进部署目录、不写 `/Library/LaunchDaemons` 定义，避免重启后无配置 crash loop；之后再次运行 `./beecodeai daemon install --deployment <代号> --config <配置码>` 完成配置、安装定义并启动。现有配置内容无效时，不带 `--config` 的安装明确失败。不支持手工覆盖单个 Daemon 二进制进行升级。
 

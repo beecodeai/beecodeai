@@ -41,7 +41,7 @@ const EmptyGatewayState: FC<{ hasEnabledGateway: boolean }> = ({ hasEnabledGatew
       <p className="mt-2 max-w-xs text-sm leading-6 text-muted-foreground">
         {hasEnabledGateway
           ? '用智能体发起一次对话后，这里会自动出现各模型的表现统计。'
-          : '到 模型 → 编辑 Provider → 打开「使用本机模型网关」，该 Provider 的请求就会被观测。'}
+          : '到 模型 → 编辑模型配置 → 打开「使用本机模型网关」，该模型配置的请求就会被观测。'}
       </p>
       {!hasEnabledGateway && (
         <Button size="sm" className="mt-5" onClick={() => navigate('/models')}>

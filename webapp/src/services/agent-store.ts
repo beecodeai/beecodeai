@@ -168,7 +168,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
   fetchAgents: async (options) => {
     const client = getClient()
     if (!client) {
-      if (options?.throwOnError) throw new Error('未连接 Server')
+      if (options?.throwOnError) throw new Error('未连接服务器')
       return
     }
     if (options?.shouldCommit?.() !== false) set({ loading: true, error: null })
@@ -190,7 +190,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
   fetchAgentOverviews: async (options) => {
     const client = getClient()
     if (!client) {
-      if (options?.throwOnError) throw new Error('未连接 Server')
+      if (options?.throwOnError) throw new Error('未连接服务器')
       return
     }
     if (options?.shouldCommit?.() !== false) set({ overviewLoading: true, overviewError: null })
@@ -215,7 +215,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 
   addAgent: async (data) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const agent = await client.agent.create({
       name: data.name,
       computerId: data.computerId,
@@ -236,7 +236,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 
   updateAgent: async (id, updates) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const result = await client.agent.update({
       id,
       name: updates.name,
@@ -260,7 +260,7 @@ export const useAgentStore = create<AgentStore>()((set, get) => ({
 
   removeAgent: async (id) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     await client.agent.delete({ id })
     set((state) => ({ agents: state.agents.filter((a) => a.id !== id) }))
   },
@@ -302,7 +302,7 @@ export function getAgentStatus(
   if (!providers) return '未连接'
   const provider = providers.find((item) => item.id === agent.providerId)
   if (!provider)
-    return `自配模型配置不可用 · Provider #${agent.providerId} · ${agent.modelId ?? '未指定模型 ID'}`
+    return `自配模型配置不可用 · 配置 #${agent.providerId} · ${agent.modelId ?? '未指定模型 ID'}`
   return agent.modelId !== null && provider.models.some((model) => model.id === agent.modelId)
     ? '可用'
     : `自配模型配置不可用 · ${provider.name} · ${agent.modelId ?? '未指定模型 ID'}`

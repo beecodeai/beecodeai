@@ -60,7 +60,7 @@ export async function createMimoWorkerSession(
 
     if (!opencodeSessionId) {
       const created = await client.session.create({
-        body: { title: `BeeCodeAI Session ${config.sessionId}` },
+        body: { title: `艺爪编程会话 ${config.sessionId}` },
         throwOnError: true,
       })
       opencodeSessionId = created.data?.id

@@ -157,7 +157,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
   fetchRepos: async (options) => {
     const client = getClient()
     if (!client) {
-      if (options?.throwOnError) throw new Error('未连接 Server')
+      if (options?.throwOnError) throw new Error('未连接服务器')
       return
     }
     if (options?.shouldCommit?.() !== false) set({ loading: true, error: null })
@@ -187,7 +187,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
 
   addRepo: async (data) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const res = await client.repo.create({
       name: data.name,
       repoType: data.repoType,
@@ -208,7 +208,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
 
   updateRepo: async (id, updates) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const res = await client.repo.update({
       id,
       computerId: updates.computerId,
@@ -233,7 +233,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
 
   fetchRepo: async (id, options) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const config = fromApi(await client.repo.get({ id }))
     if (options?.shouldCommit?.() !== false)
       set((s) => ({
@@ -248,7 +248,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
 
   setPinned: async (id, pinned) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const result = await client.repo.setPinned({ id, pinned })
     set((s) => ({
       repos: s.repos.map((repo) =>
@@ -260,7 +260,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
 
   removeRepo: async (id) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     await client.repo.delete({ id })
     set((s) => ({ repos: s.repos.filter((r) => r.id !== id) }))
   },

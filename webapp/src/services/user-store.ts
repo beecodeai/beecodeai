@@ -32,7 +32,7 @@ export const useUserStore = create<UserStore>()((set, get) => ({
   fetchUsers: async (options) => {
     const client = getClient()
     if (!client) {
-      if (options?.throwOnError) throw new Error('未连接 Server')
+      if (options?.throwOnError) throw new Error('未连接服务器')
       return
     }
     if (options?.shouldCommit?.() !== false) set({ loading: true, error: null })

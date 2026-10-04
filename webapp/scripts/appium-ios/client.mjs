@@ -82,7 +82,7 @@ try {
       await client.$('input[type="password"]').waitForDisplayed({ timeout: 10_000 })
     }
   } else if (action === 'precheck') {
-    await exactVisible('button', '登录 BeeCodeAI')
+    await exactVisible('button', '登录艺爪编程')
     const email = await client.$('input[type="email"]')
     const password = await client.$('input[type="password"]')
     if (
@@ -104,7 +104,7 @@ try {
       throw new Error('Password length mismatch')
     }
   } else if (action === 'login') {
-    await (await exactVisible('button', '登录 BeeCodeAI')).click()
+    await (await exactVisible('button', '登录艺爪编程')).click()
     await client.waitUntil(
       async () => {
         try {
@@ -143,9 +143,9 @@ try {
     const logout = await client.$('[role="button"][aria-label="退出登录"]')
     if (!(await logout.isDisplayed())) throw new Error('Visible logout control not found')
     await logout.click()
-    await exactVisible('button', '登录 BeeCodeAI')
+    await exactVisible('button', '登录艺爪编程')
   } else if (action === 'login-state') {
-    await waitForExactVisible('button', '登录 BeeCodeAI')
+    await waitForExactVisible('button', '登录艺爪编程')
   } else {
     throw new Error(`Unsupported action: ${action}`)
   }

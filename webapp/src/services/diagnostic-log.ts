@@ -273,7 +273,7 @@ export async function buildExportHeader(): Promise<string> {
   const userAgent = typeof navigator === 'undefined' ? 'unknown' : navigator.userAgent
   const language = typeof navigator === 'undefined' ? 'unknown' : navigator.language
   return [
-    '===== BeeCodeAI 诊断日志 =====',
+    '===== 艺爪编程诊断日志 =====',
     `APP      buildId=${buildId ?? 'unknown'} version=${fallback(appInfo.version)} build=${fallback(appInfo.build)} platform=${platform}`,
     `SERVER   ${server}`,
     `DEVICE   ua=${userAgent} screen=${width}x${height}@${dpr} lang=${language} tz=${resolveTimeZone()}`,

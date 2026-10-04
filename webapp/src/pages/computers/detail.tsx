@@ -285,7 +285,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
                     variant="outline"
                     size="sm"
                     aria-label={
-                      installing ? '查看升级进度' : upgradeFailed ? '重试升级' : '升级 daemon'
+                      installing ? '查看升级进度' : upgradeFailed ? '重试升级' : '升级守护进程'
                     }
                     onClick={() => setUpgradeOpen(true)}
                   >
@@ -304,8 +304,8 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
                 onClick={() => navigate(`/computers/${data.computerId}/skills`)}
               >
                 <Sparkles size={18} className="shrink-0 text-indigo-500" />
-                <span className="flex-1 text-[15px]">Skills</span>
-                <span className="text-sm text-muted-foreground">查看这台电脑上的 Skill</span>
+                <span className="flex-1 text-[15px]">技能</span>
+                <span className="text-sm text-muted-foreground">查看这台电脑上的技能</span>
                 <ChevronDown size={16} className="-rotate-90 text-muted-foreground" />
               </button>
             </section>

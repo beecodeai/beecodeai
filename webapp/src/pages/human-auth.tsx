@@ -10,7 +10,7 @@ const COMMON_ERROR_MESSAGES: Record<string, string> = {
   AccountNotFound: '账号不存在',
   PasswordIncorrect: '密码错误',
   AccountDisabled: '账号已停用，请联系其他用户恢复',
-  BootstrapCodeInvalid: 'Bootstrap Code 不正确',
+  BootstrapCodeInvalid: '部署引导码不正确',
   AccountAlreadyExists: '该邮箱已有账号，请直接登录',
 }
 
@@ -88,7 +88,7 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
       if (codePointLength(code.trim()) !== expected) {
         setError(
           mode === 'bootstrap'
-            ? '请输入完整的8位 Bootstrap Code'
+            ? '请输入完整的8位部署引导码'
             : mode === 'invite'
               ? '请输入完整的12位邀请码'
               : '请输入完整的12位重置码',
@@ -108,7 +108,7 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
       return
     }
     const client = getClient()
-    if (!client) return setError('Server client 未就绪')
+    if (!client) return setError('服务器客户端未就绪')
     setSubmitting(true)
     try {
       const result =
@@ -141,7 +141,7 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
 
   const titles: Record<AuthScreenMode, string> = {
     bootstrap: '创建首位账号',
-    login: '登录 BeeCodeAI',
+    login: '登录艺爪编程',
     invite: '注册账号',
     reset: '重置密码',
   }
@@ -183,8 +183,8 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
           )}
           {mode === 'bootstrap' && (
             <p className="mt-3 text-left text-sm leading-6 text-muted-foreground">
-              请输入部署时配置的 Bootstrap Code；若部署时未配置，请在 Server 启动日志中查找{' '}
-              <code>BEECODEAI_SERVER_BOOTSTRAP_CODE=XXXXXXXX</code>。Code 区分大小写。
+              请输入部署时配置的部署引导码；若部署时未配置，请在服务器启动日志中查找{' '}
+              <code>BEECODEAI_SERVER_BOOTSTRAP_CODE=XXXXXXXX</code>。部署引导码区分大小写。
             </p>
           )}
         </div>
@@ -209,7 +209,7 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
               onChange={(event) => setCode(event.target.value)}
               placeholder={
                 mode === 'bootstrap'
-                  ? '8位 Bootstrap Code'
+                  ? '8位部署引导码'
                   : mode === 'invite'
                     ? '12位邀请码'
                     : '12位重置码'
@@ -298,7 +298,7 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
             <Server className="mt-0.5 shrink-0 text-muted-foreground" size={18} />
             <div className="min-w-0 flex-1">
               <h2 id="auth-current-server" className="text-xs text-muted-foreground">
-                当前 Server
+                当前服务器
               </h2>
               <p className="mt-1 break-all text-sm leading-5 text-foreground">
                 {serverUrl ?? '未设置'}

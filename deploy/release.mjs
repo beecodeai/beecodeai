@@ -208,7 +208,7 @@ export function releaseEnterprise({
 		assertFile(source, `dist/app/${name}.apk`);
 		apps.push({
 			name,
-			file: `BeeCodeAI-${name}-${buildId}.apk`,
+			file: `艺爪编程-${name === "prod" ? "正式版" : "开发版"}-${buildId}.apk`,
 			sha256: sha256(source),
 			size: statSync(source).size,
 		});

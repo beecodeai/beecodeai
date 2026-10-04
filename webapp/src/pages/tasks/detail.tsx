@@ -20,6 +20,7 @@ import { useAgentStore } from '@/services/agent-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
+import { useUserStore } from '@/services/user-store'
 import { parseTaskIdParam } from '@/utils/task-id'
 import { buildTaskDisplayItems, estimateTaskDisplayItems } from './task-display-items'
 import { TaskEventList } from './task-event-list'
@@ -155,6 +156,12 @@ export function TaskDetail() {
     (agentId: number) => agents.find((agent) => agent.id === agentId)?.name ?? '已删除智能体',
     [agents],
   )
+  const getUser = useUserStore((state) => state.getUser)
+  const getUserName = useCallback(
+    (userId: number) => getUser(userId)?.displayName ?? '未知用户',
+    [getUser],
+  )
+  const currentUserId = useOptionalAppRuntime()?.user?.id
   const heightEstimates = useMemo(
     () => estimateTaskDisplayItems(displayItems, getAgentName),
     [displayItems, getAgentName],
@@ -304,6 +311,8 @@ export function TaskDetail() {
               heightEstimates={heightEstimates}
               taskId={id!}
               getAgentName={getAgentName}
+              getUserName={getUserName}
+              currentUserId={currentUserId}
               onMentionClick={handleMentionClick}
               onRetry={handleRetry}
               expandedComments={expandedComments}

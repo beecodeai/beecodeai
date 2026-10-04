@@ -182,7 +182,7 @@ export function SessionDetail() {
         <div className="px-4 py-2 text-xs border-b border-slate-100 bg-white">
           同步操作：
           {lifecycle.operationResult.kind === 'accepted'
-            ? 'Server 已接受；以下状态来自刷新后的中心快照'
+            ? '服务器已接受；以下状态来自刷新后的中心快照'
             : lifecycle.operationResult.kind === 'unknown'
               ? '结果未知；已刷新中心快照，未自动重试'
               : errorText(lifecycle.operationResult)}

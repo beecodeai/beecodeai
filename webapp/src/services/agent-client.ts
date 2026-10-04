@@ -161,7 +161,7 @@ export function initClient(url: string): void {
  * 在发送 query 前调用。
  */
 export async function ensureConnected(): Promise<void> {
-  if (!_client) throw new Error('未初始化，请先连接 Server')
+  if (!_client) throw new Error('未初始化，请先连接服务器')
   if (_client.status === 'connected') return
   await _client.connect()
 }

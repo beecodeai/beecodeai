@@ -732,7 +732,7 @@ describe('MarkdownRenderer', () => {
     })
 
     it.each([
-      ['open', 'Open', 'text-emerald-600'],
+      ['open', '进行中', 'text-emerald-600'],
       ['merged', '已合并', 'text-violet-600'],
       ['closed', '已关闭', 'text-muted-foreground'],
     ] as const)(

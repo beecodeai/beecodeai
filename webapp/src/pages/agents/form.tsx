@@ -219,7 +219,7 @@ export function AgentForm() {
       setLoadingRuntimes(true)
       try {
         const client = getClient()
-        if (!client) throw new Error('未连接 Server')
+        if (!client) throw new Error('未连接服务器')
         const info = await client.computer.runtimeInfo({ id: targetComputerId })
         if (generation !== runtimeRequestGeneration.current) return null
         setCreateRuntimeInfos(info.items)
@@ -248,7 +248,7 @@ export function AgentForm() {
       setLoadingBuiltinModels(true)
       try {
         const client = getClient()
-        if (!client) throw new Error('未连接 Server')
+        if (!client) throw new Error('未连接服务器')
         const info = await client.agent.modelOptions({
           computerId: targetComputerId,
           runtimeType: rt,
@@ -377,7 +377,7 @@ export function AgentForm() {
     setLoadingBuiltinModels(true)
     try {
       const client = getClient()
-      if (!client) throw new Error('未连接 Server')
+      if (!client) throw new Error('未连接服务器')
       const info = await client.agent.modelOptions({
         computerId: targetComputerId,
         runtimeType: targetRuntimeType,
@@ -542,7 +542,7 @@ export function AgentForm() {
     try {
       const client = getClient()
       if (!client) {
-        setError('未连接 Server')
+        setError('未连接服务器')
         return
       }
       const result = await client.agent.selfTest({ id: agent.id })
@@ -656,7 +656,7 @@ export function AgentForm() {
           autoFocus={!isEdit && Boolean(copySource)}
           error={!isEdit && nameDuplicate ? '该名称已存在' : undefined}
         />
-        {isEdit && <p className="mt-1 text-xs text-muted-foreground">Agent ID：{agent?.id}</p>}
+        {isEdit && <p className="mt-1 text-xs text-muted-foreground">智能体 ID：{agent?.id}</p>}
       </label>
       <div className="w-32 shrink-0">
         <label htmlFor="agent-order" className="mb-2 block text-xs text-muted-foreground">
@@ -987,7 +987,7 @@ export function AgentForm() {
           <div className="flex gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">
               <span className="mb-2 block text-xs text-muted-foreground">
-                Computer<span className="ml-0.5 text-destructive">*</span>
+                电脑<span className="ml-0.5 text-destructive">*</span>
               </span>
               <button
                 type="button"
@@ -1003,7 +1003,7 @@ export function AgentForm() {
             </div>
             <div className="min-w-0 flex-1">
               <span className="mb-2 block text-xs text-muted-foreground">
-                Runtime<span className="ml-0.5 text-destructive">*</span>
+                编程引擎<span className="ml-0.5 text-destructive">*</span>
               </span>
               <button
                 type="button"

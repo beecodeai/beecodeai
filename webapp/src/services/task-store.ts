@@ -164,7 +164,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   refreshTaskLists: async (options) => {
     const client = getClient()
     if (!client) {
-      if (options?.throwOnError) throw new Error('未连接 Server')
+      if (options?.throwOnError) throw new Error('未连接服务器')
       return
     }
     if (options?.shouldCommit?.() !== false) set({ loading: true, error: null, errorDetail: null })
@@ -337,7 +337,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   refreshTaskMetadata: async (taskId, options) => {
     const client = getClient()
     if (!client) {
-      if (options?.throwOnError) throw new Error('未连接 Server')
+      if (options?.throwOnError) throw new Error('未连接服务器')
       return
     }
     try {
@@ -367,7 +367,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   loadTask: async (taskId, options) => {
     const client = getClient()
     if (!client) {
-      if (options?.throwOnError) throw new Error('未连接 Server')
+      if (options?.throwOnError) throw new Error('未连接服务器')
       return
     }
 
@@ -476,7 +476,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
 
   addTask: async (data) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const params: CreateTaskParams = {
       repoId: data.repoId,
       title: data.title,
@@ -527,7 +527,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
 
   updateTask: async (id, updates) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const res = await executeCentralMutation({
       mutate: () =>
         client.task.update({
@@ -546,7 +546,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
 
   updateAutoFollowUp: async (id, enabled) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const res = await executeCentralMutation({
       mutate: () =>
         client.task.updateAutoFollowUp({
@@ -560,7 +560,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
 
   setPinned: async (id, pinned) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const res = await executeCentralMutation({
       mutate: () => client.task.setPinned({ id, pinned }),
       reconcile: () => get().loadTask(id),
@@ -570,7 +570,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
 
   setWatching: async (id, watching) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const res = await executeCentralMutation({
       mutate: () => client.task.setWatching({ id, watching }),
       reconcile: () => get().loadTask(id),
@@ -580,7 +580,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
 
   setOwner: async (id, userId) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const res = await executeCentralMutation({
       mutate: () => client.task.setOwner({ id, userId }),
       reconcile: () => get().loadTask(id),
@@ -590,7 +590,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
 
   triggerTask: async (taskId) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const res = await executeCentralMutation({
       mutate: () => client.task.trigger({ id: taskId }),
       reconcile: () => get().loadTask(taskId),
@@ -602,7 +602,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
 
   changeRepo: async (id, targetRepoId, confirmReset) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const res = await executeCentralMutation({
       mutate: () =>
         client.task.changeRepo({
@@ -621,7 +621,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
 
   closeTask: async (id, permanent) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const res = await executeCentralMutation({
       mutate: () => client.task.close({ id, permanent }),
       reconcile: () => get().loadTask(id),
@@ -631,7 +631,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
 
   reopenTask: async (id) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const res = await executeCentralMutation({
       mutate: () => client.task.reopen({ id }),
       reconcile: () => get().loadTask(id),
@@ -641,7 +641,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
 
   setParent: async (id, parentTaskId) => {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     await executeCentralMutation({
       mutate: () => client.task.setParent({ id, parentTaskId }),
       reconcile: () => get().loadTask(id),

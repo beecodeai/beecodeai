@@ -54,7 +54,7 @@ Markdown	react-markdown + remark-gfm	latest
 | Flavor | 包名 (applicationId) | 应用名 |
 |--------|----------------------|--------|
 | **prod** | `com.beecodeai.app.<代号>` | 艺爪编程<代号大写> |
-| **dev** | `com.beecodeai.app.dev` | 艺爪编程DEV |
+| **dev** | `com.beecodeai.app.dev` | 艺爪编程开发版 |
 
 包名和应用名由打包参数 `--deployment <代号>` 注入：`src/constants/env.ts` 的 APP_ENV 与 Gradle `beecodeaiDeployment` 同源；`dev` 固定为本地开发 flavor。
 

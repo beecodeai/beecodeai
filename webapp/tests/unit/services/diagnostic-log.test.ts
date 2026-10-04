@@ -155,7 +155,7 @@ describe('Web 内存 sink', () => {
     log.recordLine(`[${ISO}] [app:warn] something`)
 
     const text = await log.exportText()
-    expect(text).toContain('===== BeeCodeAI 诊断日志 =====')
+    expect(text).toContain('===== 艺爪编程诊断日志 =====')
     expect(text).toContain('buildId=20260816051456-testbuild')
     expect(text).toContain('version=1.2.3 build=456 platform=android')
     expect(text).toContain('SERVER   https://server.test')

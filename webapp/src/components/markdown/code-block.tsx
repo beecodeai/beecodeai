@@ -56,7 +56,7 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
       {/* Header */}
       <div className="flex items-center justify-between bg-muted px-3 py-1.5 text-xs">
         <span className="text-muted-foreground font-medium">
-          {lang || 'code'}
+          {lang || '代码'}
           {lineCount > 0 && (
             <span className="ml-2 text-muted-foreground/50 font-normal">{lineCount} 行</span>
           )}

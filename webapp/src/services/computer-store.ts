@@ -85,7 +85,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
   ...initialState,
   async fetchComputers(options) {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     if (options?.shouldCommit?.() !== false) set({ loading: true, error: null })
     try {
       const computers = await client.computer.list()
@@ -102,7 +102,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
   },
   async refreshComputer(computerId) {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     const refreshed = await client.computer.get({ id: computerId })
     set((state) => {
       const remaining = state.computers.filter((computer) => computer.id !== computerId)
@@ -116,7 +116,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
   },
   async createComputer(name) {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     try {
       const result = await client.computer.create({ name: name.trim() })
       const created = await client.computer.get({ id: result.computerId })
@@ -131,7 +131,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
   },
   async renameComputer(id, name) {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     try {
       const updated = await client.computer.rename({ id, name: name.trim() })
       set((state) => ({
@@ -149,7 +149,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
   },
   async deleteComputer(id) {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     try {
       await client.computer.delete({ id })
       invalidateComputerHealth(id)
@@ -248,7 +248,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
             [computerId]: {
               ...state.healthByComputerId[computerId],
               errorCode: null,
-              error: '未连接 Server',
+              error: '未连接服务器',
               loading: false,
             },
           },
@@ -364,7 +364,7 @@ export const useComputerStore = create<ComputerState>()((set) => ({
           set((state) => ({
             statusByComputerId: {
               ...state.statusByComputerId,
-              [computerId]: { status: null, loading: false, error: '未连接 Server' },
+              [computerId]: { status: null, loading: false, error: '未连接服务器' },
             },
           }))
         return null

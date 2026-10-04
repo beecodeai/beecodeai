@@ -19,7 +19,7 @@ usage() {
 USAGE
 }
 
-fail() { echo "BeeCodeAI install failed: $*" >&2; exit 1; }
+fail() { echo "艺爪编程 install failed: $*" >&2; exit 1; }
 
 SERVER=""
 BUILD=""

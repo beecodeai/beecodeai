@@ -61,7 +61,7 @@ export const useSearchStore = create<SearchState>()((set, get) => {
 
   async function request(params: TaskSearchRequest) {
     const client = getClient()
-    if (!client) throw new Error('未连接 Server')
+    if (!client) throw new Error('未连接服务器')
     return client.task.search(params)
   }
 
