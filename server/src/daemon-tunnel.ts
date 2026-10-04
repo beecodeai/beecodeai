@@ -669,6 +669,8 @@ export class DaemonTunnelRegistry {
   private removeEntry(computerId: number, entry: TunnelEntry): void {
     if (this.entries.get(computerId) !== entry) return
     this.entries.delete(computerId)
+    // entry 已移除，isTunnelReachable 现在为 false；立即把可达性收口为 offline 并发布事件。
+    this.deps.computerReachability.notePersistedEvidence(computerId, entry.lastSeenAt)
     if (entry.pingTimer) clearInterval(entry.pingTimer)
     entry.pingTimer = null
     entry.ready = false

@@ -102,8 +102,11 @@ export function createServerDependencies(
       : { bootstrapCode: process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE }),
     sessionRevocations: humanSessionRevocations,
   })
+  // 可达性以执行隧道为唯一权威；惰性 oracle 避免 service 与 registry 的构造循环。
+  let tunnelReachable: (computerId: number) => boolean = () => false
   const computerReachability = new ComputerReachabilityService(db.orm, {
     publish: (event) => globalEvents.publish(event),
+    isTunnelReachable: (computerId) => tunnelReachable(computerId),
   })
   const taskEvents = new TaskEventPublisher()
   const committedChanges = new CommittedChangePublisher(globalEvents, taskEvents)
@@ -115,6 +118,7 @@ export function createServerDependencies(
     enqueueComputer: (computerId) => coordinator.enqueueComputer(computerId),
   })
   const daemonTransport: DaemonTransport = options.daemonTransport ?? daemonTunnel
+  tunnelReachable = (computerId) => daemonTransport.isReachable(computerId)
   const daemonClient = new DaemonClient({
     ...(options.daemonTimeoutMs === undefined ? {} : { timeoutMs: options.daemonTimeoutMs }),
     transport: daemonTransport,

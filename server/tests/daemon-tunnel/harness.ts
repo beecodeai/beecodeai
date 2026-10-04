@@ -117,11 +117,16 @@ export async function startDaemonSeamHarness(
   await encryptSeededSecrets(db.orm)
   const globalEvents = new GlobalEventPublisher()
   const committedChanges = new CommittedChangePublisher(globalEvents, new TaskEventPublisher())
-  const computerReachability = new ComputerReachabilityService(db.orm, { publish: () => {} })
+  let tunnelReachable: (computerId: number) => boolean = () => false
+  const computerReachability = new ComputerReachabilityService(db.orm, {
+    publish: () => {},
+    isTunnelReachable: (computerId) => tunnelReachable(computerId),
+  })
   const registry = new DaemonTunnelRegistry(
     { db, secretBox, committedChanges, computerReachability },
     options.registryOptions ?? {},
   )
+  tunnelReachable = (computerId) => registry.isReachable(computerId)
   const server = createServer()
   attachUpgradeDispatcher(server, {
     [DAEMON_TUNNEL_PATH]: (req, socket, head) => registry.handleUpgrade(req, socket, head),

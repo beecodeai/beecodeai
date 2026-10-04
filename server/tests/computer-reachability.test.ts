@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   ComputerReachabilityService,
@@ -25,24 +26,32 @@ afterEach(async () => {
 })
 
 describe('Computer reachability', () => {
-  it('derives unknown, online, and offline only from Server observation time', () => {
-    expect(deriveComputerReachability(null, 100_000)).toBe('unknown')
-    expect(deriveComputerReachability(10_000, 100_000)).toBe('online')
-    expect(deriveComputerReachability(9_999, 100_000)).toBe('offline')
+  it('is unknown until seen, then follows the execution tunnel only', () => {
+    expect(deriveComputerReachability(null, false)).toBe('unknown')
+    expect(deriveComputerReachability(null, true)).toBe('unknown')
+    expect(deriveComputerReachability(10_000, true)).toBe('online')
+    // 心跳新鲜但隧道不在：必须 offline（心跳方向不证明 Server 能驱动它）。
+    expect(deriveComputerReachability(10_000, false)).toBe('offline')
   })
 
   it('publishes only real reachability transitions', async () => {
-    let at = 1_000
+    const at = 1_000
+    // 让 tick 读到的 lastSeenAt 非空，避免 offline→unknown 的额外转换干扰断言。
+    await target.database.orm.update(computers).set({ lastSeenAt: at }).where(eq(computers.id, 1))
+    let tunnelReachable = false
     const published: unknown[] = []
     const service = new ComputerReachabilityService(target.database.orm, {
       now: () => at,
       publish: (event) => published.push(event),
+      isTunnelReachable: () => tunnelReachable,
     })
     await service.start()
 
+    tunnelReachable = true
     service.notePersistedEvidence(1, at)
     service.notePersistedEvidence(1, at)
-    at += 90_001
+    tunnelReachable = false
+    service.notePersistedEvidence(1, at)
     await service.tick()
 
     expect(published).toEqual([
@@ -57,6 +66,7 @@ describe('Computer reachability', () => {
     const service = new ComputerReachabilityService(target.database.orm, {
       now: () => 50_000,
       publish: (event) => published.push(event),
+      isTunnelReachable: (computerId) => computerId === 2,
     })
     await service.start()
     await target.database.orm.insert(computers).values({

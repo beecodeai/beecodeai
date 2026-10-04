@@ -12,10 +12,18 @@ export interface TunnelSocket {
   readonly readyState: number
   /** 已排队但尚未写入 socket 的字节数；Bun 原生 WS 在慢消费者下会真实增长。 */
   readonly bufferedAmount: number
+  /** 入站背压时 TunnelDuplex 会 pause；pause 期间收不到任何 ping/pong/close 事件。 */
+  readonly isPaused: boolean
   send(data: Uint8Array): void
   close(code?: number, reason?: string): void
+  /** 本地立即拆连接并派发 close，不依赖对端 FIN（半开场景）。 */
+  terminate(): void
+  /** 发送 WS ping 控制帧。 */
+  ping(data?: string | ArrayBufferLike | ArrayBufferView): void
   pause(): void
   resume(): void
+  addEventListener(type: 'ping' | 'pong', listener: () => void): void
+  removeEventListener(type: 'ping' | 'pong', listener: () => void): void
   onopen: (() => void) | null
   onmessage: ((event: { data: unknown }) => void) | null
   onclose: ((event: { code: number; reason: string; wasClean?: boolean }) => void) | null

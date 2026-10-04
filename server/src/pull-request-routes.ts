@@ -113,8 +113,8 @@ async function callerTarget(
   }
 }
 
-function isOnline(lastSeenAt: number | null): boolean {
-  return deriveComputerReachability(lastSeenAt) === 'online'
+function isOnline(lastSeenAt: number | null, tunnelReachable: boolean): boolean {
+  return deriveComputerReachability(lastSeenAt, tunnelReachable) === 'online'
 }
 
 function isEnrolled(row: { computerToken: string | null }): row is { computerToken: string } {
@@ -170,7 +170,7 @@ async function humanTarget(
       throw new RpcError('PullRequestComputerUnavailable', '电脑不可用', {
         reason: 'not_enrolled',
       })
-    if (!isOnline(computer.lastSeenAt))
+    if (!isOnline(computer.lastSeenAt, ctx.deps.daemonTransport.isReachable(computer.id)))
       throw new RpcError('PullRequestComputerUnavailable', '电脑不可用', {
         reason: 'offline',
       })
@@ -216,7 +216,7 @@ async function humanTarget(
       session.ownerUserId === userId &&
       session.deletedAt === null &&
       isEnrolled(session) &&
-      isOnline(session.lastSeenAt)
+      isOnline(session.lastSeenAt, ctx.deps.daemonTransport.isReachable(session.computerId))
     )
       return {
         task: current.task,
@@ -239,7 +239,11 @@ async function humanTarget(
     .from(computers)
     .where(and(eq(computers.ownerUserId, userId), isNull(computers.deletedAt)))
     .orderBy(asc(computers.id))
-  const online = owned.filter((computer) => isEnrolled(computer) && isOnline(computer.lastSeenAt))
+  const online = owned.filter(
+    (computer) =>
+      isEnrolled(computer) &&
+      isOnline(computer.lastSeenAt, ctx.deps.daemonTransport.isReachable(computer.id)),
+  )
   const recent = online.find((computer) => computer.id === preferenceComputerId)
   const selected = recent ?? (online.length === 1 ? online[0] : undefined)
   if (selected && isEnrolled(selected))
@@ -750,7 +754,10 @@ const listComputers: RpcHandler = async (ctx, raw) => {
       computerId: row.id,
       name: row.name,
       platform: row.platform,
-      reachability: deriveComputerReachability(row.lastSeenAt),
+      reachability: deriveComputerReachability(
+        row.lastSeenAt,
+        ctx.deps.daemonTransport.isReachable(row.id),
+      ),
       lastSeenAt: row.lastSeenAt,
       enrolled: isEnrolled(row),
       recent: row.id === recentComputerId,
