@@ -33,6 +33,7 @@ const ENROLLMENT_TTL_MS = 24 * 60 * 60 * 1000
 
 function computerResponse(
   row: typeof computers.$inferSelect,
+  tunnelReachable: boolean,
   ownerDisplayName: string | null = null,
   daemonLatestBuildId: string | null = null,
 ) {
@@ -41,7 +42,7 @@ function computerResponse(
     name: row.name,
     platform: canonicalComputerPlatform(row.platform),
     arch: row.arch,
-    reachability: deriveComputerReachability(row.lastSeenAt),
+    reachability: deriveComputerReachability(row.lastSeenAt, tunnelReachable),
     lastSeenAt: row.lastSeenAt,
     daemonInstalledBuildId: row.daemonInstalledBuildId,
     daemonSyncStatus: row.daemonSyncStatus,
@@ -97,7 +98,12 @@ const computerList: RpcHandler = async (ctx, raw) => {
   const daemonLatestBuildId = listDaemonBuildIds(resolveServerArtifactsDir())[0] ?? null
   return {
     items: rows.map((row) =>
-      computerResponse(row.computer, row.ownerDisplayName, daemonLatestBuildId),
+      computerResponse(
+        row.computer,
+        ctx.deps.daemonTransport.isReachable(row.computer.id),
+        row.ownerDisplayName,
+        daemonLatestBuildId,
+      ),
     ),
   }
 }
@@ -111,7 +117,12 @@ const computerGet: RpcHandler = async (ctx, raw) => {
     .where(eq(computers.id, p.id))
   if (!row) throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: p.id })
   const daemonLatestBuildId = listDaemonBuildIds(resolveServerArtifactsDir())[0] ?? null
-  return computerResponse(row.computer, row.ownerDisplayName, daemonLatestBuildId)
+  return computerResponse(
+    row.computer,
+    ctx.deps.daemonTransport.isReachable(row.computer.id),
+    row.ownerDisplayName,
+    daemonLatestBuildId,
+  )
 }
 
 const computerRename: RpcHandler = async (ctx, raw) => {
@@ -126,7 +137,12 @@ const computerRename: RpcHandler = async (ctx, raw) => {
       .returning()
     if (!updated) throw new RpcError('ComputerNotFound', '电脑不存在', { computerId: p.id })
     const daemonLatestBuildId = listDaemonBuildIds(resolveServerArtifactsDir())[0] ?? null
-    return computerResponse(updated, null, daemonLatestBuildId)
+    return computerResponse(
+      updated,
+      ctx.deps.daemonTransport.isReachable(updated.id),
+      null,
+      daemonLatestBuildId,
+    )
   } catch (error) {
     throw mapPostgresError(error)
   }

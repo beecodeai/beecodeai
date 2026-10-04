@@ -9,6 +9,17 @@ import { TunnelDuplex, type TunnelDuplexLimits, type TunnelSocket } from './tunn
 export const DAEMON_TUNNEL_PATH = '/api/ws/daemon'
 /** 就绪 probe 复用既有 wire 路由，不新增路由。 */
 export const DAEMON_READINESS_PROBE_PATH = '/api/daemon/computer/verify'
+/**
+ * 隧道保活：daemon 主动发 WS ping。TCP 半开时不会触发 onclose，必须由本地 deadline 判定。
+ * 10s 一轮 ping、20s 收不到 pong 即判死 → 最坏 <30s 检测到并重连。
+ */
+export const DEFAULT_TUNNEL_KEEPALIVE_INTERVAL_MS = 10_000
+export const DEFAULT_TUNNEL_PONG_DEADLINE_MS = 20_000
+/**
+ * 入站背压 pause 期间读端被停：收不到 ping/pong，甚至收不到 close/error。
+ * 期间冻结判定，但连续暂停超过该上限即主动重连。
+ */
+export const DEFAULT_TUNNEL_MAX_PAUSE_MS = 20_000
 
 /** 与 Server 侧 DAEMON_TUNNEL_CLOSE 一一对应；Daemon 按此映射重连/终态。 */
 export const DAEMON_TUNNEL_CLOSE = {
@@ -52,6 +63,10 @@ export interface DaemonTunnelClientOptions {
   /** 就绪 probe 成功服务后触发一次；PR3 由 RegisterController 消费。 */
   readonly onRegistered?: () => void
   readonly limits?: Partial<TunnelDuplexLimits>
+  /** 保活节奏（毫秒）；测试可调小。 */
+  readonly keepaliveIntervalMs?: number
+  readonly pongDeadlineMs?: number
+  readonly maxPauseMs?: number
   /** 可注入的 WebSocket 工厂；默认使用运行时全局 WebSocket（Bun 原生）。 */
   readonly createWebSocket?: (url: string, headers: Record<string, string>) => TunnelSocket
 }
@@ -113,7 +128,59 @@ export class DaemonTunnelClient {
       fail('transient', 'Daemon tunnel connection aborted', null)
     }
 
+    const keepaliveIntervalMs = options.keepaliveIntervalMs ?? DEFAULT_TUNNEL_KEEPALIVE_INTERVAL_MS
+    const pongDeadlineMs = options.pongDeadlineMs ?? DEFAULT_TUNNEL_PONG_DEADLINE_MS
+    const maxPauseMs = options.maxPauseMs ?? DEFAULT_TUNNEL_MAX_PAUSE_MS
+    let keepaliveTimer: ReturnType<typeof setInterval> | null = null
+    let lastPongAt = 0
+    let pausedSince: number | null = null
+    const onPong = () => {
+      lastPongAt = Date.now()
+    }
+    const stopKeepalive = () => {
+      if (keepaliveTimer) clearInterval(keepaliveTimer)
+      keepaliveTimer = null
+      socket.removeEventListener('pong', onPong)
+    }
+    const startKeepalive = () => {
+      lastPongAt = Date.now()
+      pausedSince = null
+      socket.addEventListener('pong', onPong)
+      keepaliveTimer = setInterval(() => {
+        const now = Date.now()
+        if (socket.isPaused) {
+          // pause 期间读端被停：收不到 ping/pong，也收不到 close/error。
+          // 冻结判定，只用连续暂停上限兜底，避免盲点无限期盖住断链。
+          if (pausedSince === null) pausedSince = now
+          else if (now - pausedSince >= maxPauseMs) {
+            stopKeepalive()
+            socket.terminate()
+          }
+          return
+        }
+        if (pausedSince !== null) {
+          // 刚 resume：重新计时，避免用暂停前的 lastPongAt 误杀。
+          pausedSince = null
+          lastPongAt = now
+        }
+        if (now - lastPongAt >= pongDeadlineMs) {
+          stopKeepalive()
+          socket.terminate()
+          return
+        }
+        if (socket.readyState === 1) {
+          try {
+            socket.ping()
+          } catch {
+            /* terminate/close will surface */
+          }
+        }
+      }, keepaliveIntervalMs)
+      keepaliveTimer.unref?.()
+    }
+
     const cleanup = () => {
+      stopKeepalive()
       signal?.removeEventListener('abort', abortListener)
       try {
         h2.close()
@@ -186,7 +253,9 @@ export class DaemonTunnelClient {
         )
       } catch (error) {
         fail('transient', error instanceof Error ? error.message : String(error), null)
+        return
       }
+      startKeepalive()
     }
 
     if (signal) {

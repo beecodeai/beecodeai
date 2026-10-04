@@ -287,3 +287,23 @@ describe('registration guard: concurrent takeover during probe is not clobbered'
     }
   }, 30000)
 })
+
+describe('reconnect publishes online reachability', () => {
+  it('publishes an online computer.updated after a restarted daemon re-registers', async () => {
+    const harness = await startDaemonSeamHarness({ computerId: 4281 })
+    try {
+      await harness.waitForReachable(20000)
+      harness.reachabilityEvents.length = 0
+      await harness.restartDaemon('inst-next')
+      await harness.waitForReachable(20000)
+      expect(harness.registry.isReachable(harness.computerId)).toBe(true)
+      expect(harness.reachabilityEvents).toContainEqual({
+        type: 'computer.updated',
+        computerId: harness.computerId,
+        tunnelReachable: true,
+      })
+    } finally {
+      await harness.stop()
+    }
+  }, 30000)
+})

@@ -33,7 +33,11 @@ export const MAX_INFLIGHT_RPC_STREAMS = 256
 export const MAX_QUEUED_RPC_STREAMS = 512
 /** 长连订阅不占 RPC 槽，单独保护上限，避免数据面饿死控制面。 */
 export const MAX_SUBSCRIPTION_STREAMS = 1024
-export const TUNNEL_PING_INTERVAL_MS = 30_000
+/**
+ * Server 侧 dead-tunnel 判死节奏：10s 一轮 ping，连续 2 次 miss 即移除 entry（约 20–30s 收口
+ * offline）。不能只靠 daemon 自愈——被挂起/休眠时 daemon 无法自救，必须由 Server 侧兜底。
+ */
+export const TUNNEL_PING_INTERVAL_MS = 10_000
 export const TUNNEL_PING_MISS_LIMIT = 2
 export const TUNNEL_AUTH_TIMEOUT_MS = 10_000
 
@@ -621,6 +625,10 @@ export class DaemonTunnelRegistry {
       pingTimer: null,
     }
     this.entries.set(auth.computerId, entry)
+    // entry 已就位，此刻 isTunnelReachable=true；立即把可达性刷成 online 并在变更时 publish。
+    // 否则 persistRegistration/removeEntry 先发的 offline 会停在内网态，订阅方要等下一次
+    // 心跳/tick（≤30s）才看到恢复——正是休眠→唤醒重连最需要即时反馈的场景。
+    this.deps.computerReachability.notePersistedEvidence(auth.computerId, this.now())
     this.startHeartbeat(entry)
     ws.on('close', () => this.removeEntry(auth.computerId, entry))
     ws.on('error', () => this.removeEntry(auth.computerId, entry))
@@ -669,6 +677,8 @@ export class DaemonTunnelRegistry {
   private removeEntry(computerId: number, entry: TunnelEntry): void {
     if (this.entries.get(computerId) !== entry) return
     this.entries.delete(computerId)
+    // entry 已移除，isTunnelReachable 现在为 false；立即把可达性收口为 offline 并发布事件。
+    this.deps.computerReachability.notePersistedEvidence(computerId, entry.lastSeenAt)
     if (entry.pingTimer) clearInterval(entry.pingTimer)
     entry.pingTimer = null
     entry.ready = false
