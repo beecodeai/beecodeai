@@ -403,6 +403,7 @@ export function TaskDetailSheet({
         owner={task.ownerUserId != null ? (getUser(task.ownerUserId) ?? null) : null}
         candidates={ownerCandidates}
         currentUserId={currentUserId}
+        canClear={task.agentIds.length === 0 && task.pausedAgentIds.length === 0}
         submitting={pendingOwner}
         onSelect={(userId) => void handleSetOwner(userId)}
         onClear={() => void handleSetOwner(null)}

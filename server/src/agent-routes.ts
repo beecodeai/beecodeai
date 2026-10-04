@@ -174,6 +174,21 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
 
 const agentCreate: RpcHandler = (ctx, raw) => createAgent(ctx, raw)
 
+/**
+ * Agent 的模型展示信息。Provider 名与模型名不是密钥，可对所有人展示；
+ * 解析收拢在服务端一处，前端不再依赖「自己可见的 Provider」列表。
+ */
+function modelDisplayFields(
+  agent: { providerId: number | null; builtinModel: string | null; modelId: string | null },
+  providerName: string | null,
+) {
+  return {
+    modelProviderName: agent.providerId === null ? null : providerName,
+    modelKind: agent.providerId === null ? ('builtin' as const) : ('provider' as const),
+    modelName: agent.providerId === null ? agent.builtinModel || null : (agent.modelId ?? null),
+  }
+}
+
 const agentList: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z
@@ -187,10 +202,11 @@ const agentList: RpcHandler = async (ctx, raw) => {
   const orderBy = [isNull(agents.order), asc(agents.order), asc(agents.name), asc(agents.id)]
   if (p.view !== 'overview') {
     const rows = await orm
-      .select({ agent: agents, ownerStatus: users.status })
+      .select({ agent: agents, ownerStatus: users.status, providerName: modelProviders.name })
       .from(agents)
       .innerJoin(computers, eq(computers.id, agents.computerId))
       .leftJoin(users, eq(users.id, computers.ownerUserId))
+      .leftJoin(modelProviders, eq(modelProviders.id, agents.providerId))
       .where(
         and(
           isNull(agents.deletedAt),
@@ -203,6 +219,7 @@ const agentList: RpcHandler = async (ctx, raw) => {
       items: rows.map((row) => ({
         ...row.agent,
         ownerStatus: row.ownerStatus === 'active' ? ('active' as const) : ('disabled' as const),
+        ...modelDisplayFields(row.agent, row.providerName),
       })),
     }
   }
@@ -235,12 +252,7 @@ const agentList: RpcHandler = async (ctx, raw) => {
       ownerUserId: row.ownerUserId === null ? null : Number(row.ownerUserId),
       ownerStatus: row.ownerStatus === 'active' ? ('active' as const) : ('disabled' as const),
       ownerDisplayName: row.ownerDisplayName ?? null,
-      modelProviderName: row.agent.providerId === null ? null : row.providerName,
-      modelKind: row.agent.providerId === null ? ('builtin' as const) : ('provider' as const),
-      modelName:
-        row.agent.providerId === null
-          ? row.agent.builtinModel || null
-          : (row.agent.modelId ?? null),
+      ...modelDisplayFields(row.agent, row.providerName),
       canManage:
         actor.isSuperAdmin ||
         (row.ownerUserId !== null && Number(row.ownerUserId) === actor.userId),

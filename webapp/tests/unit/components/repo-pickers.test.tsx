@@ -157,4 +157,13 @@ describe('RepoButtonGroup', () => {
     ])
     expect(group.getByRole('button', { name: 'beta' })).toHaveClass('bg-foreground')
   })
+
+  it('平铺已覆盖全部候选库时不显示「更多…」', () => {
+    const { container } = render(
+      <RepoButtonGroup repos={repos} allRepos={repos} selectedId={1} onSelect={vi.fn()} />,
+    )
+    const group = within(container)
+    expect(group.queryByRole('button', { name: '更多…' })).not.toBeInTheDocument()
+    expect(group.getByRole('button', { name: 'beta' })).toBeInTheDocument()
+  })
 })

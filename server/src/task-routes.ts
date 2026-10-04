@@ -185,6 +185,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
     for (const attachment of claimed) assertOrphanAttachmentReadable(attachment, actor)
     const mentionedUserIds = await activeUserIdsInOrder(tx, mentions.userIds)
     const firstMentionUserId = mentionedUserIds[0]
+    // 负责人创建时留空：描述 @ 了本库成员才写该成员，否则等首次引入 Agent 时推断。
     const ownerUserId =
       firstMentionUserId !== undefined &&
       (await isRepoOwnerCandidate(tx, input.repoId, firstMentionUserId))
@@ -522,6 +523,8 @@ const taskSetOwner: RpcHandler = async (ctx, raw) => {
   const ownerUserId = input.userId
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
     const current = await requiredTask(tx, input.id)
+    if (ownerUserId === null && (current.agentIds.length > 0 || current.pausedAgentIds.length > 0))
+      throw new RpcError('InvalidParams', '进行中任务不能移除负责人，只能转交')
     if (ownerUserId !== null) {
       const [user] = await tx
         .select({ id: users.id, status: users.status })

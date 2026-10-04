@@ -20,6 +20,26 @@ describe('TaskCard parent marker', () => {
     rerender(<TaskCard task={task()} isUnread={false} onClick={vi.fn()} />)
     expect(container.querySelector('.lucide-corner-down-right')).toBeNull()
   })
+
+  it('owner 为空时显示「未指派」，不用创建人顶替', () => {
+    const { rerender } = render(
+      <TaskCard
+        task={task({ ownerUserId: null, createdByUserId: 7 })}
+        isUnread={false}
+        onClick={vi.fn()}
+      />,
+    )
+    expect(screen.getByText('未指派')).toBeInTheDocument()
+
+    rerender(
+      <TaskCard
+        task={task({ ownerUserId: 7, createdByUserId: 7 })}
+        isUnread={false}
+        onClick={vi.fn()}
+      />,
+    )
+    expect(screen.queryByText('未指派')).not.toBeInTheDocument()
+  })
 })
 
 describe('TaskDetailHeader parent marker', () => {
