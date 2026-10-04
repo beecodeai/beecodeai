@@ -70,14 +70,20 @@ beforeEach(() => {
 })
 
 describe('TrafficView 流量视角', () => {
-  it('按模型展示上下行与总流量，并按用量展示', () => {
+  it('排序、右侧数字与条长都以总流量为准', () => {
     render(
       <TrafficView
         summary={summary({ models: [group('model-a', 100, 50, 3), group('model-b', 300, 10, 5)] })}
       />,
     )
-    expect(screen.getByText('model-a')).toBeInTheDocument()
-    expect(screen.getByText('model-b')).toBeInTheDocument()
+    // 总量：a = 150 B，b = 310 B
+    expect(screen.getByText('条长 = 占总流量比例')).toBeInTheDocument()
+    expect(screen.getByText('310 B')).toBeInTheDocument()
+    expect(screen.getByText('150 B')).toBeInTheDocument()
+    expect(screen.getAllByText(/^model-/).map((el) => el.textContent)).toEqual([
+      'model-b',
+      'model-a',
+    ])
     expect(screen.getByText('上行 300 B · 下行 10 B · 5 次')).toBeInTheDocument()
     expect(screen.getByText('上行 100 B · 下行 50 B · 3 次')).toBeInTheDocument()
     expect(screen.getByText('压缩 无 5 · br 1')).toBeInTheDocument()

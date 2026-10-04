@@ -11,6 +11,7 @@ interface ModelTraffic {
   model: string
   up: number
   down: number
+  total: number
   requests: number
 }
 
@@ -23,9 +24,10 @@ function groupByModel(summary: PerformanceSummary): ModelTraffic[] {
       model: group.requestedModel ?? '未知模型',
       up: group.requestBytes,
       down: group.responseBytes,
+      total: group.requestBytes + group.responseBytes,
       requests: group.requests,
     }))
-    .sort((a, b) => b.up - a.up)
+    .sort((a, b) => b.total - a.total)
 }
 
 export const TrafficView: FC<{ summary: PerformanceSummary }> = ({ summary }) => {
@@ -36,6 +38,7 @@ export const TrafficView: FC<{ summary: PerformanceSummary }> = ({ summary }) =>
   const groups = groupByModel(summary)
   const totalUp = summary.traffic.requestBytes + summary.traffic.requestHeaderBytes
   const totalDown = summary.traffic.responseBytes + summary.traffic.responseHeaderBytes
+  const totalTraffic = totalUp + totalDown
   const trendMax = Math.max(1, ...summary.trend.map((bucket) => bucket.requests))
   const compression = Object.entries(summary.compression)
     .sort((a, b) => b[1] - a[1])
@@ -66,7 +69,7 @@ export const TrafficView: FC<{ summary: PerformanceSummary }> = ({ summary }) =>
       </div>
 
       <section>
-        <SectionLabel title="按模型" subtitle="条长 = 占上行比例" />
+        <SectionLabel title="按模型" subtitle="条长 = 占总流量比例" />
         <div className="overflow-hidden rounded-2xl bg-background shadow-sm">
           {groups.length === 0 ? (
             <p className="px-4 py-8 text-center text-sm text-muted-foreground">
@@ -80,7 +83,7 @@ export const TrafficView: FC<{ summary: PerformanceSummary }> = ({ summary }) =>
                     {group.model}
                   </span>
                   <span className="ml-3 shrink-0 text-sm font-semibold tabular-nums text-foreground">
-                    {formatBytes(group.up + group.down)}
+                    {formatBytes(group.total)}
                   </span>
                 </div>
                 <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
@@ -90,8 +93,8 @@ export const TrafficView: FC<{ summary: PerformanceSummary }> = ({ summary }) =>
                   <div
                     className="h-full rounded-full bg-primary"
                     style={{
-                      width: `${totalUp > 0 ? (group.up / totalUp) * 100 : 0}%`,
-                      minWidth: group.up > 0 ? 3 : 0,
+                      width: `${totalTraffic > 0 ? (group.total / totalTraffic) * 100 : 0}%`,
+                      minWidth: group.total > 0 ? 3 : 0,
                     }}
                   />
                 </div>

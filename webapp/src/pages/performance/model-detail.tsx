@@ -12,6 +12,7 @@ import { useProviderStore } from '@/services/provider-store'
 import { DataCompletenessNotice } from './data-completeness'
 import {
   cacheHitRate,
+  COMPRESSION_LABELS,
   errorClassLabel,
   formatBytes,
   formatClock,
@@ -105,6 +106,10 @@ export const PerformanceModelDetail: FC = () => {
   const cacheReadTokens =
     summary?.byModel.reduce((sum, model) => sum + model.cacheReadTokens, 0) ?? 0
   const hitRate = cacheHitRate(cacheReadTokens, inputTokens)
+  const compressionText = Object.entries(summary?.compression ?? {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([kind, count]) => `${COMPRESSION_LABELS[kind] ?? kind} ${count}`)
+    .join(' · ')
   const trend = summary?.trend ?? []
   const trendMax = Math.max(1, ...trend.map((bucket) => bucket.firstModelEventP95 ?? 0))
 
@@ -246,6 +251,7 @@ export const PerformanceModelDetail: FC = () => {
                     label="上行 / 下行"
                     value={`${formatBytes(summary.traffic.requestBytes + summary.traffic.requestHeaderBytes)} / ${formatBytes(summary.traffic.responseBytes + summary.traffic.responseHeaderBytes)}`}
                   />
+                  <BreakdownRow label="压缩" value={compressionText || '—'} />
                 </div>
               </section>
 
