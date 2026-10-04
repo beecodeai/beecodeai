@@ -1,7 +1,7 @@
 /**
  * ErrorScreen — APP 错误界面
  *
- * 显示错误信息，提供重试和更换服务器 按钮。
+ * 显示错误信息，提供重试和更换服务器按钮。
  */
 
 import { AlertCircle, RefreshCw, Wifi } from 'lucide-react'

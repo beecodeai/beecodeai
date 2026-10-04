@@ -92,7 +92,7 @@ Linux/macOS 由 `daemon install` 自行 sudo/su 提权安装部署（安装用�
 
 macOS 安装仅支持全新部署：system binary、CLI、plist 均写入固定路径并由 LaunchDaemon 开机自启；检测到旧 LaunchAgent、旧入口或既有安装时明确失败，由运维先卸载处理。已有 system 安装的同版/新版可重跑安装包升级。`stop` 只停止当前启动周期；`uninstall` 是长期停用入口并保留安装用户数据。
 
-Windows 图形安装：双击 `艺爪编程安装程序.exe`，安装完成后在 艺爪编程 主界面粘贴同一个 `beecodeai_...` 配置码并保存。
+Windows 图形安装：双击 `艺爪编程安装程序.exe`，安装完成后在艺爪编程主界面粘贴同一个 `beecodeai_...` 配置码并保存。
 
 Windows 无人值守安装：
 

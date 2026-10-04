@@ -234,7 +234,7 @@ webapp → 电脑列表 → 新建 → 详情页安装面板给出一行命令�
     curl -fsSL '<serverUrl>/install.sh' -o /tmp/bcai-install.sh
     bash /tmp/bcai-install.sh --config '<配置码>'
 
-Windows 用户主路径：详情页下载 `艺爪编程安装程序.exe`，双击安装，打开 艺爪编程 粘贴配置码。Windows 安装不需要管理员（安装器 `RequestExecutionLevel user`）、不触发 UAC；开机自启 Scheduled Task 归当前用户所有。
+Windows 用户主路径：详情页下载 `艺爪编程安装程序.exe`，双击安装，打开艺爪编程粘贴配置码。Windows 安装不需要管理员（安装器 `RequestExecutionLevel user`）、不触发 UAC；开机自启 Scheduled Task 归当前用户所有。
 Windows 自动化（PowerShell，保留）：
 
     iwr '<serverUrl>/install.ps1' -OutFile $env:TEMP\bcai-install.ps1 -UseBasicParsing; if ($?) { powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\bcai-install.ps1 -Config '<配置码>' }
@@ -479,7 +479,7 @@ Windows 客户端：
 
 默认保留镜像；要连镜像一起删除，加 GIT_REMOVE_IMAGES=1。
 
-艺爪编程 接入 Gitea（PR 卡片 / view / merge）见 docs/gitea-integration.md。
+艺爪编程接入 Gitea（PR 卡片 / view / merge）见 docs/gitea-integration.md。
 
 ### 6.7 客户端安装 / 配置 tea CLI（可选）
 

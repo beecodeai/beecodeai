@@ -8,7 +8,7 @@ export function NoComputersState() {
     <div className="rounded-2xl bg-background px-6 py-10 text-center shadow-sm">
       <p className="text-sm font-medium text-foreground">你还没有电脑</p>
       <p className="mt-1 text-xs leading-5 text-muted-foreground">
-        添加电脑并安装守护进程 后，这里会显示你的数据
+        添加电脑并安装守护进程后，这里会显示你的数据
       </p>
       <Button className="mt-4" onClick={() => navigate('/computers')}>
         去添加电脑

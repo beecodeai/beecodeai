@@ -143,7 +143,7 @@ Function CheckWebView2
     ReadRegStr $0 HKLM "Software\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
   ${EndIf}
   ${If} $0 == ""
-    MessageBox MB_ICONSTOP "艺爪编程 需要 Microsoft Edge WebView2 Runtime。请先安装 WebView2 后重试。" /SD IDOK
+    MessageBox MB_ICONSTOP "艺爪编程需要 Microsoft Edge WebView2 Runtime。请先安装 WebView2 后重试。" /SD IDOK
     Abort
   ${EndIf}
 FunctionEnd
@@ -213,7 +213,7 @@ Section "Uninstall"
   nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\installer-transaction.ps1" -Phase uninstall -Root "$INSTDIR" -Deployment "${DEPLOYMENT}"'
   Pop $0
   ${If} $0 != 0
-    MessageBox MB_ICONSTOP "艺爪编程 仍在运行，卸载已取消。请先关闭 艺爪编程 后重试。" /SD IDOK
+    MessageBox MB_ICONSTOP "艺爪编程仍在运行，卸载已取消。请先关闭艺爪编程后重试。" /SD IDOK
     Abort
   ${EndIf}
   Delete "$SMPROGRAMS\艺爪编程 ${DEPLOYMENT}.lnk"
@@ -226,7 +226,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\.previous.staging"
   RMDir /r "$INSTDIR\.previous.old"
   IfErrors 0 files_deleted
-    MessageBox MB_ICONSTOP "艺爪编程 文件仍被占用，卸载失败。请关闭相关进程后重试。" /SD IDOK
+    MessageBox MB_ICONSTOP "艺爪编程文件仍被占用，卸载失败。请关闭相关进程后重试。" /SD IDOK
     Abort
 files_deleted:
   Delete "$INSTDIR\installer-transaction.ps1"
@@ -236,7 +236,7 @@ files_deleted:
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   IfErrors 0 uninstall_complete
-    MessageBox MB_ICONSTOP "艺爪编程 安装目录仍有文件，卸载失败。请关闭相关进程后重试。" /SD IDOK
+    MessageBox MB_ICONSTOP "艺爪编程安装目录仍有文件，卸载失败。请关闭相关进程后重试。" /SD IDOK
     Abort
 uninstall_complete:
 SectionEnd

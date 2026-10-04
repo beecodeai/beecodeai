@@ -1,6 +1,6 @@
 # 运维拆线：切到反向 WebSocket 隧道（Server↔Daemon）
 
-本文是把一套已在运行的 艺爪编程 从「Server 直连 Daemon（HTTP）」切到「Daemon 反向 WebSocket 隧道」的一次性运维步骤。
+本文是把一套已在运行的艺爪编程从「Server 直连 Daemon（HTTP）」切到「Daemon 反向 WebSocket 隧道」的一次性运维步骤。
 
 **核心约束**：本次切换**无 DB 迁移、无灰度、无双模兼容**。Server 与 Daemon 必须一次性升到**同一版本**，不能只升一端；**回滚也是整栈同版本回退**。
 

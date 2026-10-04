@@ -5,7 +5,7 @@ if (!project.hasProperty('beecodeaiDeployment')) {
     throw new GradleException('缺少 -PbeecodeaiDeployment=<代号>；请用 node deploy/build-app.mjs --deployment <代号>')
 }
 def appEnv = project.property('beecodeaiDeployment')
-// prod 是企业交付代号：显示名固定「艺爪编程」，不加后缀；其余代号显示 艺爪编程<代号大写>。
+// prod 是企业交付代号：显示名固定「艺爪编程」，不加后缀；其余代号显示艺爪编程<代号大写>。
 def displayName = appEnv == 'prod' ? '艺爪编程' : "艺爪编程${appEnv.toUpperCase()}"
 
 android {

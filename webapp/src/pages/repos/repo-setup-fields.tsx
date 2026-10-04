@@ -65,7 +65,7 @@ function InitScriptHelp() {
       <div className="mt-2 space-y-2 leading-relaxed">
         <p>开启「允许执行代码库初始化」后，脚本在仓库克隆根目录以 Bash 执行，限时 120 秒。</p>
         <p>
-          脚本继承 工作进程的用户登录环境，但不注入艺爪编程部署配置或任务身份；建议以{' '}
+          脚本继承工作进程的用户登录环境，但不注入艺爪编程部署配置或任务身份；建议以{' '}
           <code>set -euo pipefail</code> 开头。
         </p>
         <pre className="overflow-x-auto rounded bg-muted p-2 font-mono text-[11px] text-foreground">
@@ -75,7 +75,7 @@ npm ci`}</code>
         </pre>
         <p>
           代码库配置保存时只检查非空；Bash 语法和实际命令会在创建新工作目录
-          时才执行并报告结果。仓库文件由 Bash 读取，不要求 可执行位。
+          时才执行并报告结果。仓库文件由 Bash 读取，不要求可执行位。
         </p>
       </div>
     </details>
@@ -113,7 +113,7 @@ function WorkdirCacheHelp() {
         <p>
           保存时校验 JSON、版本、字段类型、重复
           id/路径和路径安全性。cwd、输入文件、命令和输出目录是否真实可用，要在创建新工作目录
-          时才验证；失败会提示警告 并使用未填充缓存的工作目录。
+          时才验证；失败会提示警告并使用未填充缓存的工作目录。
         </p>
       </div>
     </details>
