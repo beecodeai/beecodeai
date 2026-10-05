@@ -127,8 +127,9 @@ export function RepoCredentialList() {
       <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
         {repo && <p className="px-4 pt-3 text-xs text-muted-foreground">代码库：{repo.name}</p>}
         <p className="px-4 pt-1 text-xs leading-5 text-muted-foreground">
-          开启后，本库任务的智能体自动获得使用授权，可直接取用，无需额外审批；不会预先下发到设备。关闭则不进上下文，需要时由人工评论
-          @ 或 🎫 补充授权。
+          开启后，新建任务会自动加入该凭证；已有任务不受影响。Agent
+          需要时才取用，不会预先下发到设备。需要给已有任务补授权时，在任务对话里引用凭证或 🎫
+          添加临时凭证。
         </p>
 
         {loading && items.length === 0 ? (

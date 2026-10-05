@@ -19,11 +19,15 @@ const mocks = vi.hoisted(() => {
     reopenTask: vi.fn().mockResolvedValue(undefined),
     addComment: vi.fn().mockResolvedValue({ ok: true }),
     fetchSessions: vi.fn().mockResolvedValue(undefined),
+    getCredentials: vi.fn().mockResolvedValue({ items: [] }),
     toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }),
   }
 })
 
 vi.mock('sonner', () => ({ toast: mocks.toast }))
+vi.mock('@/services/agent-client.js', () => ({
+  getClient: () => ({ task: { getCredentials: mocks.getCredentials } }),
+}))
 vi.mock('@/app/app-controller', () => ({
   useOptionalAppRuntime: () => ({ user: { id: 1 } }),
 }))
@@ -133,6 +137,8 @@ function renderSettings(
 describe('TaskDetailSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.getCredentials.mockReset()
+    mocks.getCredentials.mockResolvedValue({ items: [] })
   })
 
   it('待办：换库随卡内保存提交 repoId', async () => {
@@ -146,6 +152,24 @@ describe('TaskDetailSettings', () => {
     expect(mocks.updateTask).toHaveBeenCalledWith(
       5,
       expect.objectContaining({ repoId: 2, title: '任务标题' }),
+    )
+  })
+
+  it('待办：任务凭证随卡内保存提交（本地草稿）', async () => {
+    mocks.getCredentials.mockResolvedValue({
+      items: [{ id: 11, name: '凭证A', source: 'personal', ownerRepoName: null, available: true }],
+    })
+    renderSettings()
+    expect(await screen.findByText('凭证A')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '移除' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() =>
+      expect(mocks.updateTask).toHaveBeenCalledWith(
+        5,
+        expect.objectContaining({ credentialIds: [] }),
+      ),
     )
   })
 

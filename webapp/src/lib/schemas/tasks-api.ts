@@ -50,6 +50,8 @@ export interface CreateTaskParams {
   repoId: number
   title: string
   description?: string
+  /** 仅重复任务创建时显式传入；普通任务不传，由服务端播种本库自动授权。 */
+  credentialIds?: number[]
   isRecurring?: boolean
   recurrenceRule?: string | null
   dtstart?: number | null
@@ -61,6 +63,8 @@ export interface UpdateTaskParams {
   repoId?: number
   title?: string
   description?: string
+  /** 传即覆盖整集；未传不动（换库时服务端重置为新库自动授权）。 */
+  credentialIds?: number[]
   /** 以下 recurring 字段由 Server task/update 接口持久化 */
   isRecurring?: boolean
   recurrenceRule?: string | null

@@ -483,6 +483,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
       title: data.title,
       description: data.description,
     }
+    if (data.credentialIds !== undefined) params.credentialIds = data.credentialIds
     if (data.isRecurring) {
       params.isRecurring = true
       params.recurrenceRule = data.recurrenceRule ?? null
@@ -597,6 +598,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           dtstart: updates.dtstart,
           recurringAgentIds: updates.recurringAgentIds,
           repoId: updates.repoId,
+          credentialIds: updates.credentialIds,
         }),
       reconcile: () => get().loadTask(id),
     })

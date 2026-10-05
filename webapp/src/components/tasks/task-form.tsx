@@ -8,8 +8,10 @@
  * - 重复任务配置
  */
 
+import { X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { PageFooter } from '@/components/page-footer'
+import { PickerModal } from '@/components/picker-modal.js'
 import { getAttachmentMarkdown } from '@/components/tasks/attachment-utils.js'
 import {
   DEFAULT_RECURRING_STATE,
@@ -20,6 +22,7 @@ import {
 import { RepoButtonGroup } from '@/components/tasks/repo-button-group.js'
 import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
 import { TitleField } from '@/components/tasks/title-field.js'
+import { useCredentialCandidates } from '@/components/tasks/use-credential-candidates.js'
 import { Button } from '@/components/ui'
 import { FormCard } from '@/components/ui/form-card.js'
 import { draftToRrule } from '@/lib/rrule-draft'
@@ -39,6 +42,8 @@ interface TaskFormProps {
     title: string
     description?: string
     repoId: number
+    /** 仅重复任务携带；普通任务不传，由服务端播种本库自动授权。 */
+    credentialIds?: number[]
     isRecurring?: boolean
     recurrenceRule?: string | null
     dtstart?: number | null
@@ -61,6 +66,9 @@ export function TaskForm({
   const [repoId, setRepoId] = useState<number | null>(null)
   const [recurringState, setRecurringState] = useState<RecurringFormState>(DEFAULT_RECURRING_STATE)
   const [isUploading, setIsUploading] = useState(false)
+  const [credentialIds, setCredentialIds] = useState<number[]>([])
+  const [credentialTouched, setCredentialTouched] = useState(false)
+  const [credentialPickerOpen, setCredentialPickerOpen] = useState(false)
   const isUploadingRef = useRef(false)
   const submitInFlightRef = useRef(false)
 
@@ -76,8 +84,25 @@ export function TaskForm({
     }
   }, [availableRepos, repoId])
 
+  const credentialCandidates = useCredentialCandidates(repoId, recurringState.isRecurring)
+  const credentialAutoIds = credentialCandidates.autoIds
+  // 重复任务打开时，默认选中本库「自动授权」集合；切换代码库时重置为新库的集合。
+  useEffect(() => {
+    if (!recurringState.isRecurring || !credentialCandidates.loaded) return
+    setCredentialIds(credentialAutoIds)
+    setCredentialTouched(false)
+  }, [recurringState.isRecurring, credentialCandidates.loaded, credentialAutoIds])
+
   const recurringError = validateRecurringState(recurringState)
   const canSubmit = title.trim() && repoId !== null && !recurringError
+  const credentialChips = credentialIds.map((id) => {
+    const item = credentialCandidates.items.find((candidate) => candidate.id === id)
+    return { id, label: item?.label ?? `#${id}`, tag: item?.tag ?? '' }
+  })
+
+  // 只有用户真的改过选择才显式传 credentialIds；未改则交给服务端按本库自动授权播种，
+  // 避免候选未加载/失败时把空集当成“显式空集”。
+  const explicitCredentialIds = credentialTouched ? { credentialIds } : {}
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -112,6 +137,7 @@ export function TaskForm({
       if (recurringState.triggerMode === 'manual') {
         await onSubmit({
           ...base,
+          ...explicitCredentialIds,
           isRecurring: true,
           recurrenceRule: null,
           dtstart: null,
@@ -126,6 +152,7 @@ export function TaskForm({
       const { recurrenceRule, dtstart } = draftToRrule(recurringState.draft)
       await onSubmit({
         ...base,
+        ...explicitCredentialIds,
         isRecurring: true,
         recurrenceRule,
         dtstart,
@@ -181,6 +208,48 @@ export function TaskForm({
             agents={agents}
             repoId={repoId}
           />
+
+          {recurringState.isRecurring && (
+            <>
+              <div className="h-px bg-border mx-4" />
+              <div className="px-4 py-3.5">
+                <div className="mb-2 text-[13px] text-muted-foreground">任务凭证</div>
+                {credentialChips.length > 0 && (
+                  <div className="mb-2 flex flex-wrap gap-2">
+                    {credentialChips.map((chip) => (
+                      <span
+                        key={chip.id}
+                        className="inline-flex items-center gap-1 rounded-md bg-muted px-2 py-1 text-[13px] text-foreground"
+                      >
+                        <span className="max-w-[160px] truncate">{chip.label}</span>
+                        {chip.tag && (
+                          <span className="text-[11px] text-muted-foreground">{chip.tag}</span>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={`移除 ${chip.label}`}
+                          onClick={() => {
+                            setCredentialIds((prev) => prev.filter((id) => id !== chip.id))
+                            setCredentialTouched(true)
+                          }}
+                        >
+                          <X size={13} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setCredentialPickerOpen(true)}
+                  className="flex h-9 w-full items-center justify-center rounded-lg border border-dashed border-border text-[14px] text-muted-foreground active:bg-muted/40"
+                >
+                  + 添加凭证
+                </button>
+                <p className="mt-2 text-[12px] text-muted-foreground">凭证随重复实例沿用。</p>
+              </div>
+            </>
+          )}
         </FormCard>
       </div>
 
@@ -203,6 +272,28 @@ export function TaskForm({
           {submitting ? '提交中...' : '创建任务'}
         </Button>
       </PageFooter>
+
+      <PickerModal
+        visible={credentialPickerOpen}
+        title="选择任务凭证"
+        mode="multi"
+        items={credentialCandidates.items}
+        selectedIds={credentialIds}
+        onToggle={(item) => {
+          if (typeof item.id !== 'number') return
+          const id = item.id
+          setCredentialIds((prev) =>
+            prev.includes(id) ? prev.filter((row) => row !== id) : [...prev, id],
+          )
+          setCredentialTouched(true)
+        }}
+        onConfirm={() => setCredentialPickerOpen(false)}
+        onClose={() => setCredentialPickerOpen(false)}
+        searchable
+        searchPlaceholder="搜索凭证"
+        searchEmptyText="没有找到匹配的凭证"
+        emptyText="暂无可用凭证"
+      />
     </form>
   )
 }

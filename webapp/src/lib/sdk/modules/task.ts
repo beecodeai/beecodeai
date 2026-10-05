@@ -34,6 +34,17 @@ export interface TaskEventPage {
   hasMore: boolean
 }
 
+export type TaskCredentialSource = 'auto' | 'repo' | 'personal' | 'task'
+
+/** 任务详情「任务凭证」的展示项（task/getCredentials）。 */
+export interface TaskCredentialSummary {
+  id: number
+  name: string
+  source: TaskCredentialSource
+  ownerRepoName: string | null
+  available: boolean
+}
+
 export class TaskModule {
   readonly #http: HttpClient
 
@@ -72,6 +83,10 @@ export class TaskModule {
 
   search(params: TaskSearchRequest): Promise<TaskSearchResponse> {
     return this.#http.post('task/search', { ...params })
+  }
+
+  getCredentials(params: { id: number }): Promise<{ items: TaskCredentialSummary[] }> {
+    return this.#http.post('task/getCredentials', { ...params })
   }
 
   create(params: CreateTaskParams): Promise<TaskResponse> {

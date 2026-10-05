@@ -106,8 +106,11 @@ export function repoRow(row: Record<string, unknown>, credentialIds: number[]) {
   }
 }
 
+/** 事务内外都能用的查询句柄（union 上的 select 可编译，见 repo-visibility.ts 同款）。 */
+type CredentialQueryDb = ServerOrm | Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
+
 export async function repoCredentialIdsMap(
-  db: ServerOrm,
+  db: CredentialQueryDb,
   repoIds: number[],
 ): Promise<Map<number, number[]>> {
   const result = new Map<number, number[]>()

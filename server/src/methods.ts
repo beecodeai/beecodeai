@@ -107,6 +107,7 @@ export const SERVER_METHODS = [
   'task/close',
   'task/create',
   'task/get',
+  'task/getCredentials',
   'task/getEvents',
   'task/link',
   'task/list',

@@ -59,25 +59,17 @@ async function seed() {
 }
 
 describe('buildCredentialCatalog', () => {
-  it('includes only credentials usable by the session and excludes frozen/other-owned ones', async () => {
+  it('includes only credentials declared in the task and usable; excludes undeclared/frozen/other-owned ones', async () => {
     await seed()
+    // 10 是本库自动授权但未在 credentialIds → 不进目录（C1 语义）；
+    // 14 owner 库已删、16 owner 停用、17 他人个人、19 其他任务、20 已删 → 都不进。
     const catalog = await buildCredentialCatalog(database.orm, deps.secretBox, {
       taskId: 1,
       taskRepoId: 1,
       computerOwnerId: 1,
-      declaredIds: [11, 12, 14, 15, 16, 17, 19, 20],
+      declaredIds: [11, 12, 14, 15, 16, 17, 18, 19, 20],
     })
     expect(catalog).toEqual([
-      {
-        credentialId: 10,
-        scope: 'repo',
-        source: 'auto',
-        name: 'auto',
-        description: 'auto desc',
-        instructions: '',
-        envKeys: ['A'],
-        files: ['key'],
-      },
       {
         credentialId: 11,
         scope: 'repo',
