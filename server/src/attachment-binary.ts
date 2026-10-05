@@ -9,7 +9,8 @@ import {
   attachmentLocationMatches,
   parseAttachmentRef,
 } from './attachment-ref.js'
-import type { BinaryResult } from './binary-result.js'
+import { type BinaryResult, emptyBinaryStream } from './binary-result.js'
+import { parseByteRange } from './byte-range.js'
 import { attachments } from './db/schema.js'
 import { resolveFileContentType } from './mime-resolver.js'
 import type { RepoReadActor } from './repo-visibility.js'
@@ -30,38 +31,18 @@ export function attachmentReadError(error: unknown): RpcError {
   return new RpcError('InternalError', '附件存储读取失败')
 }
 
-/**
- * 解析单段 Range（bytes=start-end / bytes=start- / bytes=-suffix）。
- * 语法非法或不可满足时返回 null，由调用方退化为整段 200，避免多段复杂度。
- */
-export function parseByteRange(
-  header: string | undefined,
-  total: number,
-): { start: number; end: number } | null {
-  if (!header) return null
-  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
-  if (!match) return null
-  const startRaw = match[1] ?? ''
-  const endRaw = match[2] ?? ''
-  if (startRaw === '' && endRaw === '') return null
-  if (total <= 0) return null
-  if (startRaw === '') {
-    const suffix = Number(endRaw)
-    if (!Number.isSafeInteger(suffix) || suffix <= 0) return null
-    return { start: Math.max(0, total - suffix), end: total - 1 }
-  }
-  const start = Number(startRaw)
-  if (!Number.isSafeInteger(start) || start >= total) return null
-  const end = endRaw === '' ? total - 1 : Math.min(Number(endRaw), total - 1)
-  if (!Number.isSafeInteger(end) || end < start) return null
-  return { start, end }
+export interface ReadAttachmentOptions {
+  /** 单段 Range 请求头；HEAD 不处理 Range。 */
+  rangeHeader?: string | undefined
+  /** HEAD 只取元数据，不开正文流。 */
+  head?: boolean
 }
 
 export async function readAttachmentBinary(
   ctx: Parameters<RpcHandler>[0],
   value: string,
   actor: RepoReadActor,
-  rangeHeader?: string,
+  options: ReadAttachmentOptions = {},
 ): Promise<BinaryResult> {
   const requested = parseAttachmentRef(value)
   const [row] = await ctx.deps.db.orm
@@ -98,17 +79,40 @@ export async function readAttachmentBinary(
     if (!stat.isFile() || stat.size !== row.sizeBytes) {
       throw new Error('Attachment size mismatch')
     }
-    const range = parseByteRange(rangeHeader, stat.size)
-    if (range) {
+    if (options.head) {
+      await handle.close()
+      return {
+        kind: 'binary',
+        stream: emptyBinaryStream(),
+        sizeBytes: stat.size,
+        filename: row.filename,
+        mediaType,
+        acceptRanges: true,
+      }
+    }
+    const parsed = parseByteRange(options.rangeHeader, stat.size)
+    if (parsed?.kind === 'unsatisfiable') {
+      await handle.close()
+      return {
+        kind: 'binary',
+        stream: emptyBinaryStream(),
+        sizeBytes: 0,
+        filename: row.filename,
+        mediaType,
+        acceptRanges: true,
+        rangeNotSatisfiable: { total: stat.size },
+      }
+    }
+    if (parsed?.kind === 'range') {
       return {
         kind: 'binary',
         stream: Readable.toWeb(
-          handle.createReadStream({ start: range.start, end: range.end }),
+          handle.createReadStream({ start: parsed.start, end: parsed.end }),
         ) as ReadableStream<Uint8Array>,
-        sizeBytes: range.end - range.start + 1,
+        sizeBytes: parsed.end - parsed.start + 1,
         filename: row.filename,
         mediaType,
-        range: { ...range, total: stat.size },
+        range: { start: parsed.start, end: parsed.end, total: stat.size },
         acceptRanges: true,
       }
     }

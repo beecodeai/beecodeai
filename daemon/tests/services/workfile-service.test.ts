@@ -80,4 +80,51 @@ describe('WorkfileService', () => {
       code: 'WorkfileUnavailable',
     })
   })
+
+  it('reads a byte window with a true size and clamps end to the current size', async () => {
+    const workdir = join(root, 'workdir')
+    const path = join(workdir, 'clip.bin')
+    mkdirSync(workdir, { recursive: true })
+    const bytes = new Uint8Array(Array.from({ length: 1000 }, (_, index) => index % 256))
+    writeFileSync(path, bytes)
+    const workfiles = service(workdir)
+
+    const windowed = await workfiles.open(path, { start: 100, end: 199 })
+    expect(windowed).toMatchObject({
+      sizeBytes: 100,
+      range: { start: 100, end: 199, total: 1000 },
+      acceptRanges: true,
+    })
+    expect(new Uint8Array(await new Response(windowed.stream).arrayBuffer())).toEqual(
+      bytes.subarray(100, 200),
+    )
+
+    // end 超过 EOF：clamp 到 size-1，sizeBytes 与真实字节一致（守住 Bun Blob .size 陷阱）
+    const clamped = await workfiles.open(path, { start: 900, end: 5000 })
+    expect(clamped).toMatchObject({
+      sizeBytes: 100,
+      range: { start: 900, end: 999, total: 1000 },
+    })
+    expect(new Uint8Array(await new Response(clamped.stream).arrayBuffer())).toEqual(
+      bytes.subarray(900, 1000),
+    )
+
+    // start 已超出当前 size：窗口不可满足 -> 整段 200，不带 range
+    const unsatisfiable = await workfiles.open(path, { start: 1000, end: 2000 })
+    expect(unsatisfiable.range).toBeUndefined()
+    expect(unsatisfiable.sizeBytes).toBe(1000)
+    expect(unsatisfiable.acceptRanges).toBe(true)
+    expect(new Uint8Array(await new Response(unsatisfiable.stream).arrayBuffer())).toEqual(bytes)
+  })
+
+  it('treats an empty file window as an unsatisfiable whole-file read', async () => {
+    const workdir = join(root, 'workdir')
+    const path = join(workdir, 'empty.bin')
+    mkdirSync(workdir, { recursive: true })
+    writeFileSync(path, '')
+    const opened = await service(workdir).open(path, { start: 0, end: 0 })
+    expect(opened.range).toBeUndefined()
+    expect(opened.sizeBytes).toBe(0)
+    expect(opened.acceptRanges).toBe(true)
+  })
 })

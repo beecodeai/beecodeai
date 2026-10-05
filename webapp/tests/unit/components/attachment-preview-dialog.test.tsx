@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { StrictMode, useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AttachmentPreviewDialog } from '@/components/attachment-preview/attachment-preview-dialog'
@@ -17,6 +17,7 @@ vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     file: {
       readAccess: readAttachment,
+      headAccess: readAttachment,
       createAccessUrl: async (ref: string) => ({ accessPath: downloadUrl(ref) }),
     },
   }),
@@ -151,7 +152,7 @@ describe('AttachmentPreviewDialog history', () => {
     expect(windowOpen).not.toHaveBeenCalled()
   })
 
-  it('renders an oversized text attachment as an error with the shared action menu', async () => {
+  it('hands an oversized text attachment to the external flow instead of an inline error', async () => {
     readAttachment.mockResolvedValue({
       headers: new Headers({
         'Content-Length': String(2 * 1024 * 1024 + 1),
@@ -168,13 +169,9 @@ describe('AttachmentPreviewDialog history', () => {
 
     render(<AttachmentPreviewDialog target={target} onClose={onClosed} />)
 
-    expect(await screen.findByText('附件读取失败')).toBeInTheDocument()
-    expect(screen.getByText('文件超过 2 MiB 文本预览上限')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
-    expect(screen.getByText('用浏览器打开')).toBeInTheDocument()
-    expect(screen.getByText('下载文件')).toBeInTheDocument()
-    expect(screen.queryByText('复制全文')).not.toBeInTheDocument()
-    expect(onClosed).not.toHaveBeenCalled()
+    await waitFor(() => expect(onClosed).toHaveBeenCalled())
+    expect(screen.queryByText('文件超过 2 MiB 文本预览上限')).not.toBeInTheDocument()
+    expect(screen.queryByText('附件读取失败')).not.toBeInTheDocument()
     expect(openAttachment).not.toHaveBeenCalled()
   })
 

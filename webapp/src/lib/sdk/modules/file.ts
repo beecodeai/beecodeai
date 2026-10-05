@@ -21,4 +21,9 @@ export class FileModule {
   async readAccess(accessPath: string, signal?: AbortSignal): Promise<Response> {
     return this.http.requestAbsolute(accessPath, signal)
   }
+
+  /** HEAD 取元数据（Content-Type/Length/Accept-Ranges），不产生正文。 */
+  async headAccess(accessPath: string, signal?: AbortSignal): Promise<Response> {
+    return this.http.requestAbsolute(accessPath, signal, 'HEAD')
+  }
 }

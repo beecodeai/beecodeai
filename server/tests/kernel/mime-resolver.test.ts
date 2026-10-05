@@ -10,6 +10,12 @@ import {
 
 const tempDirs: string[] = []
 
+/** 1x1 透明 PNG（magic number 可被 file-type 识别）。 */
+const PNG_SAMPLE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+  'base64',
+)
+
 async function fixture(bytes: string | Uint8Array): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), 'beecodeai-mime-'))
   tempDirs.push(dir)
@@ -72,6 +78,11 @@ describe('resolveFileContentType', () => {
     const path = await fixture('tiny')
     await expect(resolveFileContentType('file.unknown', path)).resolves.toBe('text/plain')
   })
+
+  it('recognises an extensionless PNG by its magic number', async () => {
+    const path = await fixture(PNG_SAMPLE)
+    await expect(resolveFileContentType('file.unknown', path)).resolves.toBe('image/png')
+  })
 })
 
 describe('resolveKnownContentType', () => {
@@ -87,15 +98,27 @@ describe('resolveKnownContentType', () => {
 })
 
 describe('resolveSampleContentType', () => {
-  it('derives from the sample without touching the filesystem', () => {
-    expect(resolveSampleContentType('file.unknown', new Uint8Array([1, 2, 3]))).toBe('text/plain')
-    expect(resolveSampleContentType('file.unknown', new Uint8Array([1, 0, 3]))).toBe(
+  it('derives from the sample without touching the filesystem', async () => {
+    await expect(resolveSampleContentType('file.unknown', new Uint8Array([1, 2, 3]))).resolves.toBe(
+      'text/plain',
+    )
+    await expect(resolveSampleContentType('file.unknown', new Uint8Array([1, 0, 3]))).resolves.toBe(
       'application/octet-stream',
     )
   })
 
-  it('still prefers the extension layers over the sample', () => {
-    expect(resolveSampleContentType('file.tsv', new Uint8Array(0))).toBe(
+  it('recognises magic-number media types for extensionless content', async () => {
+    await expect(resolveSampleContentType('file.unknown', PNG_SAMPLE)).resolves.toBe('image/png')
+  })
+
+  it('treats an empty unknown sample as binary', async () => {
+    await expect(resolveSampleContentType('file.unknown', new Uint8Array(0))).resolves.toBe(
+      'application/octet-stream',
+    )
+  })
+
+  it('still prefers the extension layers over the sample', async () => {
+    await expect(resolveSampleContentType('file.tsv', new Uint8Array(0))).resolves.toBe(
       'text/tab-separated-values; charset=utf-8',
     )
   })

@@ -79,7 +79,79 @@ describe('Daemon Workfile HTTP API', () => {
     expect(response.headers.get('x-request-id')).toBe('workfile-r1')
     await response.body?.cancel('caller stopped')
     expect(cancel).toHaveBeenCalled()
-    expect(open).toHaveBeenCalledWith('/private/work/report.md')
+    expect(open).toHaveBeenCalledWith('/private/work/report.md', undefined)
+  })
+
+  it('returns 206 with Content-Range and Accept-Ranges for a byte window', async () => {
+    const open = vi.fn(async () => ({
+      stream: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(10))
+          controller.close()
+        },
+      }),
+      sizeBytes: 10,
+      range: { start: 5, end: 14, total: 100 },
+      acceptRanges: true,
+    }))
+    const app = createApp({ validate: vi.fn(), open })
+
+    const response = await app.request('/api/daemon/workfile/read', {
+      method: 'POST',
+      headers: { authorization, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        canonicalPath: '/private/work/report.bin',
+        range: { start: 5, end: 14 },
+      }),
+    })
+
+    expect(response.status).toBe(206)
+    expect(response.headers.get('content-range')).toBe('bytes 5-14/100')
+    expect(response.headers.get('accept-ranges')).toBe('bytes')
+    expect(response.headers.get('content-length')).toBe('10')
+    expect(open).toHaveBeenCalledWith('/private/work/report.bin', { start: 5, end: 14 })
+  })
+
+  it('declares Accept-Ranges on a whole-file read', async () => {
+    const open = vi.fn(async () => ({
+      stream: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('current'))
+          controller.close()
+        },
+      }),
+      sizeBytes: 7,
+      acceptRanges: true,
+    }))
+    const app = createApp({ validate: vi.fn(), open })
+
+    const response = await app.request('/api/daemon/workfile/read', {
+      method: 'POST',
+      headers: { authorization, 'content-type': 'application/json' },
+      body: JSON.stringify({ canonicalPath: '/private/work/report.md' }),
+    })
+
+    expect(response.status).toBe(200)
+    expect(response.headers.get('accept-ranges')).toBe('bytes')
+    expect(response.headers.get('content-range')).toBeNull()
+  })
+
+  it('rejects an invalid byte window as InvalidParams', async () => {
+    const open = vi.fn()
+    const app = createApp({ validate: vi.fn(), open })
+
+    const response = await app.request('/api/daemon/workfile/read', {
+      method: 'POST',
+      headers: { authorization, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        canonicalPath: '/private/work/report.bin',
+        range: { start: 50, end: 10 },
+      }),
+    })
+
+    expect(response.status).toBe(400)
+    expect(await response.json()).toMatchObject({ code: 'InvalidParams' })
+    expect(open).not.toHaveBeenCalled()
   })
 
   it('preserves Content-Length for a large binary response over real Bun HTTP', async () => {
