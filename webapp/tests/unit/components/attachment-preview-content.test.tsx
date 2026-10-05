@@ -5,6 +5,8 @@ import { ImagePreviewContent } from '@/components/attachment-preview/image-previ
 import { TextAttachmentPreviewContent } from '@/components/attachment-preview/text-attachment-preview-content'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { enqueueDownload } from '@/plugins/file-download'
+import { pullRequestProjectionKey } from '@/services/pull-request-projection'
+import { useTaskStore } from '@/services/task-store'
 import { openLinkInBrowser } from '@/utils/open-link'
 
 vi.mock('@/plugins/file-download', () => ({ enqueueDownload: vi.fn() }))
@@ -18,9 +20,10 @@ vi.mock('@/lib/shiki', () => ({
   guessLangFromPath: () => 'text',
   resolveLang: (lang: string) => lang,
 }))
-const { mockCopy, mockRenderMermaid } = vi.hoisted(() => ({
+const { mockCopy, mockRenderMermaid, resolveLinks } = vi.hoisted(() => ({
   mockCopy: vi.fn(),
   mockRenderMermaid: vi.fn(),
+  resolveLinks: vi.fn(),
 }))
 vi.mock('@/lib/mermaid', () => ({
   renderMermaid: (...args: unknown[]) => mockRenderMermaid(...args),
@@ -52,6 +55,7 @@ vi.mock('@/services/agent-client', () => ({
     },
     attachment: { read, downloadUrl },
     workfile: { read: readWorkfile, downloadUrl: downloadWorkfileUrl },
+    pullRequest: { resolveLinks },
   }),
 }))
 
@@ -244,6 +248,8 @@ describe('TextAttachmentPreviewContent central actions', () => {
     mockOpenLinkInBrowser.mockClear()
     mockCopy.mockClear()
     mockRenderMermaid.mockReset().mockResolvedValue('<svg data-testid="mermaid-diagram"></svg>')
+    resolveLinks.mockReset().mockResolvedValue({ items: [] })
+    useTaskStore.setState({ pullRequestStates: {} })
   })
 
   async function renderAndLoad(filename = 'test.txt') {
@@ -350,6 +356,41 @@ describe('TextAttachmentPreviewContent central actions', () => {
     expect(await screen.findByTestId('mermaid-diagram')).toBeInTheDocument()
     expect(mockRenderMermaid).toHaveBeenCalledOnce()
     expect(document.querySelector('.markdown-body')).toHaveClass('markdown-body-document')
+  })
+
+  it('shows the global PR merging state for a Markdown attachment PR link', async () => {
+    const link = {
+      href: 'https://github.com/acme/app/pull/42',
+      canonicalUrl: 'https://github.com/acme/app/pull/42',
+      platform: 'github',
+      host: 'github.com',
+      repositoryPath: 'acme/app',
+      number: 42,
+    }
+    resolveLinks.mockResolvedValue({ items: [link] })
+    useTaskStore.setState({
+      pullRequestStates: {
+        [pullRequestProjectionKey(link)]: { state: 'open', lastRefreshedAt: 1, merging: true },
+      },
+    })
+    mockFetch.mockResolvedValue(
+      new Response('[PR #42](https://github.com/acme/app/pull/42)', {
+        headers: { 'content-type': 'text/markdown; charset=utf-8' },
+      }),
+    )
+    render(
+      <TextAttachmentPreviewContent
+        target={{
+          kind: 'text',
+          filename: 'report.md',
+          typeFilename: 'report.md',
+          attachmentSrc: 'mention://attachment/20260815/f844b8a0-aa28-483a-ac3d-c6e81c71e054.md',
+        }}
+        onClose={vi.fn()}
+        onPullRequestClick={vi.fn()}
+      />,
+    )
+    expect(await screen.findByText('合并中')).toBeInTheDocument()
   })
 
   it('keeps Markdown attachment resources inside the task preview flow', async () => {

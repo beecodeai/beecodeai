@@ -93,6 +93,11 @@ let sessionVisuals = false
 let messageStoreMissing = false
 let prComputerVisuals = false
 let prMergeUnknown = false
+let prMergeDelayMs = 0
+let prMergeFail = false
+let prSkipComputerSelection = false
+let prTwoLinks = false
+let prMergedUrls = new Set()
 // 43293 Skills 页面验收开关：FAKE_SKILL_VISUALS=1 提供列表/正文数据
 const skillVisuals = process.env.FAKE_SKILL_VISUALS === '1'
 let pinnedVisualTaskIds = new Set([81, 82, 85])
@@ -847,6 +852,11 @@ const server = http
       messageStoreMissing = false
       prComputerVisuals = false
       prMergeUnknown = false
+      prMergeDelayMs = 0
+      prMergeFail = false
+      prSkipComputerSelection = false
+      prTwoLinks = false
+      prMergedUrls = new Set()
       pinnedVisualTaskIds = new Set([81, 82, 85])
       gooseMessages = false
       dshMessages = false
@@ -1099,6 +1109,11 @@ const server = http
     if (req.url === '/__test/pr-computer-visuals') {
       prComputerVisuals = true
       prMergeUnknown = params.mergeUnknown === true
+      prMergeDelayMs = Number(params.mergeDelayMs ?? 0)
+      prMergeFail = params.mergeFail === true
+      prSkipComputerSelection = params.skipComputerSelection === true
+      prTwoLinks = params.twoLinks === true
+      prMergedUrls = new Set()
       computers = []
       agents = [
         {
@@ -1911,6 +1926,32 @@ const server = http
       return send(res, 200, taskEventPage([], params))
     }
     if (prComputerVisuals && req.url === '/api/task/getEvents') {
+      const links = [
+        {
+          href: 'https://github.com/acme/app/pull/42',
+          canonicalUrl: 'https://github.com/acme/app/pull/42',
+          platform: 'github',
+          host: 'github.com',
+          repositoryPath: 'acme/app',
+          number: 42,
+          state: 'open',
+          lastRefreshedAt: 1,
+        },
+        ...(prTwoLinks
+          ? [
+              {
+                href: 'https://github.com/acme/app/pull/43',
+                canonicalUrl: 'https://github.com/acme/app/pull/43',
+                platform: 'github',
+                host: 'github.com',
+                repositoryPath: 'acme/app',
+                number: 43,
+                state: 'open',
+                lastRefreshedAt: 1,
+              },
+            ]
+          : []),
+      ]
       return send(
         res,
         200,
@@ -1923,19 +1964,8 @@ const server = http
               authorId: null,
               authorType: 'human',
               createdAt: 1,
-              content: '[PR #42](https://github.com/acme/app/pull/42)',
-              pullRequestLinks: [
-                {
-                  href: 'https://github.com/acme/app/pull/42',
-                  canonicalUrl: 'https://github.com/acme/app/pull/42',
-                  platform: 'github',
-                  host: 'github.com',
-                  repositoryPath: 'acme/app',
-                  number: 42,
-                  state: 'open',
-                  lastRefreshedAt: 1,
-                },
-              ],
+              content: links.map((link) => `[PR #${link.number}](${link.href})`).join('\n\n'),
+              pullRequestLinks: links,
             },
           ],
           params,
@@ -2145,21 +2175,37 @@ const server = http
       })
     }
     if (prComputerVisuals && req.url === '/api/pullRequest/view') {
-      if (params.computerId !== 92)
+      if (!prSkipComputerSelection && params.computerId !== 92)
         return send(res, 409, {
           code: 'PullRequestComputerRequired',
           message: 'Select a Computer',
           data: { reason: 'multiple_online' },
         })
-      return send(res, 200, prComputerSnapshot())
+      const merged = prMergedUrls.has(params.url)
+      return send(res, 200, {
+        ...prComputerSnapshot(),
+        ...(merged ? { state: 'merged', mergeable: false } : {}),
+      })
     }
     if (prComputerVisuals && req.url === '/api/pullRequest/merge') {
+      if (prMergeFail)
+        return send(res, 400, {
+          code: 'PullRequestMergeFailed',
+          message: '平台拒绝了本次合并',
+          data: {
+            platform: 'github',
+            reason: 'rejected',
+            executionComputer: prExecutionComputer(),
+          },
+        })
       if (prMergeUnknown)
         return send(res, 504, {
           code: 'OutcomeUnknown',
           message: '合并结果仍待平台确认',
           data: { executionComputer: prExecutionComputer() },
         })
+      if (prMergeDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, prMergeDelayMs))
+      prMergedUrls.add(params.url)
       return send(res, 200, {
         outcome: 'merged',
         cliSucceeded: true,

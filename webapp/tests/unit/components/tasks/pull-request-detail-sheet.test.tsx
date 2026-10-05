@@ -8,6 +8,7 @@ import {
 } from '@/components/tasks/pull-request-detail-sheet'
 import type { PullRequestSnapshot } from '@/lib/schemas/pull-request'
 import { SdkError } from '@/lib/sdk/errors'
+import { useTaskStore } from '@/services/task-store'
 
 const client = vi.hoisted(() => ({
   current: null as null | {
@@ -23,6 +24,7 @@ vi.mock('@/services/agent-client', () => ({ getClient: () => client.current }))
 
 afterEach(async () => {
   cleanup()
+  useTaskStore.setState({ pullRequestStates: {} })
   await sleep(0)
 })
 
@@ -975,8 +977,8 @@ describe('PullRequestDetailSheet', () => {
     await waitFor(() => expect(view).toHaveBeenCalledTimes(3))
     expect(await screen.findByText(/由 Office PC 执行/)).toBeInTheDocument()
     expect(merge).toHaveBeenCalledTimes(mergeCallsAfterFailure)
-    // 上一轮合并失败信息不挂在新电脑快照下
-    expect(screen.queryByText('合并未完成')).not.toBeInTheDocument()
+    // 失败原因按 PR 保留：换电脑只是刷新，PR 仍进行中，不覆盖上次失败原因
+    expect(screen.getByText('合并未完成')).toBeInTheDocument()
     expect(screen.queryByText('选择执行电脑')).not.toBeInTheDocument()
   })
 
@@ -1038,6 +1040,41 @@ describe('PullRequestDetailSheet', () => {
     expect(await screen.findByText(/由 Work Mac 执行/)).toBeInTheDocument()
     expect(screen.queryByText('选择执行电脑')).not.toBeInTheDocument()
   })
+
+  it('keeps the merge failure across closing and reopening the drawer', async () => {
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(snapshot()),
+        merge: vi.fn().mockRejectedValue(
+          new SdkError('平台拒绝了本次合并', 400, 'PullRequestMergeFailed', {
+            platform: 'github',
+            reason: 'rejected',
+          }),
+        ),
+      },
+    }
+    const link = pullRequestLink()
+    const sheet = (open: boolean, currentLink: typeof link | null) => (
+      <PullRequestDetailSheet
+        taskId="repo_1"
+        onAgentAction={vi.fn()}
+        onSnapshotLoaded={(l, s) =>
+          useTaskStore.getState().recordPullRequestState(l, s.state, s.lastRefreshedAt)
+        }
+        link={currentLink}
+        open={open}
+        onOpenChange={vi.fn()}
+      />
+    )
+    const { rerender } = render(sheet(true, link))
+
+    fireEvent.click(await screen.findByRole('button', { name: '合并 PR' }))
+    expect(await screen.findByText('合并未完成')).toBeInTheDocument()
+
+    rerender(sheet(false, null))
+    rerender(sheet(true, link))
+    expect(await screen.findByText('合并未完成')).toBeInTheDocument()
+  })
 })
 
 function renderSheet(
@@ -1055,6 +1092,11 @@ function renderSheet(
       taskId="repo_1"
       executorAgentId="example"
       onAgentAction={vi.fn()}
+      onSnapshotLoaded={(link, snapshot) =>
+        useTaskStore
+          .getState()
+          .recordPullRequestState(link, snapshot.state, snapshot.lastRefreshedAt)
+      }
       link={link}
       open
       onOpenChange={vi.fn()}

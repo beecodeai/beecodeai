@@ -19,7 +19,6 @@ interface TaskEventListProps
     | 'onMentionClick'
     | 'onRetry'
     | 'onPullRequestClick'
-    | 'pullRequestStates'
     | 'onPreviewRequest'
   > {
   virtuosoRef: RefObject<VirtuosoHandle | null>
@@ -42,7 +41,6 @@ export function TaskEventList({
   expandedComments,
   onToggleCommentExpand,
   onPullRequestClick,
-  pullRequestStates,
   onPreviewRequest,
 }: TaskEventListProps) {
   return (
@@ -70,7 +68,6 @@ export function TaskEventList({
             if (item.type === 'comment') onToggleCommentExpand(item.id)
           }}
           onPullRequestClick={onPullRequestClick}
-          pullRequestStates={pullRequestStates}
           onPreviewRequest={onPreviewRequest}
         />
       )}

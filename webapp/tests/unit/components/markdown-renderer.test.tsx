@@ -847,6 +847,35 @@ describe('MarkdownRenderer', () => {
       expect(link).not.toHaveProperty('state')
     })
 
+    it('shows a merging spinner and label ahead of the persistent state', () => {
+      const href = 'https://github.com/acme/app/pull/42'
+      const link = {
+        href,
+        canonicalUrl: href,
+        platform: 'github',
+        host: 'github.com',
+        repositoryPath: 'acme/app',
+        number: 42,
+      } as const
+      render(
+        <MarkdownRenderer
+          content={`[PR](${href})`}
+          pullRequestLinks={[link]}
+          pullRequestStates={{
+            [pullRequestProjectionKey(link)]: {
+              state: 'open',
+              lastRefreshedAt: 1_700_000_000_000,
+              merging: true,
+            },
+          }}
+          onPullRequestClick={vi.fn()}
+        />,
+      )
+
+      expect(screen.getByText('合并中')).toBeInTheDocument()
+      expect(screen.queryByText('进行中')).not.toBeInTheDocument()
+    })
+
     it('keeps an unmatched PR-shaped link as an ordinary link', () => {
       render(
         <MarkdownRenderer

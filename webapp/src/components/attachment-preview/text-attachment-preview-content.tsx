@@ -2,12 +2,13 @@ import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { Check, Copy, Download, ExternalLink, FileWarning, MoreHorizontal } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { MarkdownContent, type MentionInfo } from '@/components/markdown/markdown-content'
+import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer'
 import { useClipboard } from '@/hooks/use-clipboard'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { errorText } from '@/lib/sdk'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
 import { getClient } from '@/services/agent-client'
+import { useTaskStore } from '@/services/task-store'
 import { fileResourceKind, getFileResourceUrl } from '@/utils/file-resource-url'
 import { openLinkInBrowser } from '@/utils/open-link'
 import { useActionSheetStore } from './action-sheet-store'
@@ -232,6 +233,8 @@ export function TextAttachmentPreviewContent({
   const { content, fileSize, status, disposition, imageUrl } = attachment
   const [mode, setMode] = useState<PreviewMode>('reading')
   const [resolvedPullRequestLinks, setResolvedPullRequestLinks] = useState<PullRequestLink[]>([])
+  const pullRequestStates = useTaskStore((state) => state.pullRequestStates)
+  const recordPullRequestStates = useTaskStore((state) => state.recordPullRequestStates)
   // 渲染模式：Server MIME 已判定可预览；扩展名仅决定 Markdown 专用渲染与代码高亮语言
   const isMarkdown = disposition === 'markdown'
   const highlightLang = isMarkdown ? null : guessLangFromPath(target.typeFilename)
@@ -239,7 +242,7 @@ export function TextAttachmentPreviewContent({
 
   useEffect(() => {
     if (pullRequestLinks || !isMarkdown || content === null) {
-      setResolvedPullRequestLinks([])
+      setResolvedPullRequestLinks((current) => (current.length === 0 ? current : []))
       return
     }
     let active = true
@@ -248,7 +251,13 @@ export function TextAttachmentPreviewContent({
     void client.pullRequest
       .resolveLinks({ content })
       .then(({ items }) => {
-        if (active) setResolvedPullRequestLinks(items)
+        if (!active) return
+        // 空结果不制造新数组，避免 markdown 附件无 PR 链接时多一次重渲染。
+        setResolvedPullRequestLinks((current) =>
+          current.length === 0 && items.length === 0 ? current : items,
+        )
+        // 把 Server 即时读到的 PR 状态写进全局单调投影，供所有 PR chip 消费。
+        recordPullRequestStates(items)
       })
       .catch(() => {
         if (active) setResolvedPullRequestLinks([])
@@ -256,7 +265,7 @@ export function TextAttachmentPreviewContent({
     return () => {
       active = false
     }
-  }, [content, isMarkdown, pullRequestLinks])
+  }, [content, isMarkdown, pullRequestLinks, recordPullRequestStates])
 
   if (status === 'ready' && disposition === 'image' && imageUrl) {
     return (
@@ -318,7 +327,7 @@ export function TextAttachmentPreviewContent({
     } else {
       body = (
         <div className="flex-1 overflow-auto">
-          <MarkdownContent
+          <MarkdownRenderer
             content={content}
             className="p-4"
             variant="document"
@@ -326,6 +335,7 @@ export function TextAttachmentPreviewContent({
             onPreviewRequest={onPreviewRequest}
             onMentionClick={onMentionClick}
             pullRequestLinks={pullRequestLinks ?? resolvedPullRequestLinks}
+            pullRequestStates={pullRequestStates}
             onPullRequestClick={onPullRequestClick}
           />
         </div>

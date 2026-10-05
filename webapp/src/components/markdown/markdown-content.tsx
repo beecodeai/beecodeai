@@ -5,7 +5,7 @@
  * task comments, chat messages and Markdown attachments cannot drift apart.
  */
 
-import { GitPullRequest } from 'lucide-react'
+import { GitPullRequest, Loader2 } from 'lucide-react'
 import { isValidElement, memo, useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
@@ -21,6 +21,7 @@ import type {
 } from '@/components/attachment-preview/types'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
+import type { ProjectedPullRequestLink } from '@/services/pull-request-projection'
 import { fileActionKind } from '@/utils/file-action'
 import {
   buildFileResourceUrl,
@@ -65,7 +66,7 @@ interface MarkdownContentProps {
   enableImagePreview?: boolean
   onMentionClick?: (mention: MentionInfo) => void
   onPreviewRequest?: AttachmentPreviewRequestHandler
-  pullRequestLinks?: PullRequestLink[]
+  pullRequestLinks?: ProjectedPullRequestLink[]
   onPullRequestClick?: (link: PullRequestLink) => void
   fileAccessPaths?: Record<string, string>
   imagePreviewKeyPrefix?: string
@@ -373,7 +374,14 @@ export const MarkdownContent = memo(function MarkdownContent({
             <GitPullRequest className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
               <span className="shrink-0 font-semibold">{pullRequest.number}</span>
-              {pullRequest.state && <PullRequestState state={pullRequest.state} />}
+              {pullRequest.merging ? (
+                <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
+                  <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                  合并中
+                </span>
+              ) : pullRequest.state ? (
+                <PullRequestState state={pullRequest.state} />
+              ) : null}
               <span aria-hidden="true">·</span>
               <span className="min-w-0 break-all" title={pullRequest.repositoryPath}>
                 {pullRequest.repositoryPath}

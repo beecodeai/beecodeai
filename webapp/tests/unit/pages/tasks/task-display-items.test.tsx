@@ -1,9 +1,15 @@
 import { render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskDisplayItemContent } from '@/pages/tasks/task-display-items'
+import { pullRequestProjectionKey } from '@/services/pull-request-projection'
+import { useTaskStore } from '@/services/task-store'
 
 describe('TaskDisplayItemContent', () => {
+  beforeEach(() => {
+    useTaskStore.setState({ pullRequestStates: {} })
+  })
+
   it('renders auto follow-up as one system comment without an event heading', () => {
     render(
       <MemoryRouter>
@@ -25,7 +31,6 @@ describe('TaskDisplayItemContent', () => {
           expanded={false}
           onToggleExpand={vi.fn()}
           onPullRequestClick={vi.fn()}
-          pullRequestStates={{}}
           onPreviewRequest={vi.fn()}
         />
       </MemoryRouter>,
@@ -61,7 +66,6 @@ describe('TaskDisplayItemContent', () => {
           expanded={false}
           onToggleExpand={vi.fn()}
           onPullRequestClick={vi.fn()}
-          pullRequestStates={{}}
           onPreviewRequest={vi.fn()}
         />
       </MemoryRouter>,
@@ -94,7 +98,6 @@ describe('TaskDisplayItemContent', () => {
             expanded={false}
             onToggleExpand={vi.fn()}
             onPullRequestClick={vi.fn()}
-            pullRequestStates={{}}
             onPreviewRequest={vi.fn()}
           />
         </MemoryRouter>,
@@ -107,5 +110,51 @@ describe('TaskDisplayItemContent', () => {
     renderComment(300)
     expect(screen.getByRole('link', { name: '🎫 account.env' })).toBeInTheDocument()
     expect(screen.queryByText('已随任务删除')).not.toBeInTheDocument()
+  })
+
+  it('reads the PR projection from the global store for comment links', () => {
+    const href = 'https://github.com/acme/app/pull/42'
+    const link = {
+      href,
+      canonicalUrl: href,
+      platform: 'github',
+      host: 'github.com',
+      repositoryPath: 'acme/app',
+      number: 42,
+    }
+    useTaskStore.setState({
+      pullRequestStates: {
+        [pullRequestProjectionKey(link)]: {
+          state: 'open',
+          lastRefreshedAt: 1,
+          merging: true,
+        },
+      },
+    })
+    render(
+      <MemoryRouter>
+        <TaskDisplayItemContent
+          item={{
+            id: 9,
+            taskId: 42,
+            type: 'comment',
+            authorId: 1,
+            authorType: 'agent',
+            createdAt: 1,
+            content: `[PR](${href})`,
+            pullRequestLinks: [link],
+          }}
+          taskId={42}
+          getAgentName={(agentId) => String(agentId)}
+          onMentionClick={vi.fn()}
+          onRetry={vi.fn()}
+          expanded={false}
+          onToggleExpand={vi.fn()}
+          onPullRequestClick={vi.fn()}
+          onPreviewRequest={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('合并中')).toBeInTheDocument()
   })
 })

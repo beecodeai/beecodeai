@@ -52,7 +52,6 @@ function renderItem(item: TaskDisplayItem) {
         expanded={false}
         onToggleExpand={vi.fn()}
         onPullRequestClick={vi.fn()}
-        pullRequestStates={{}}
         onPreviewRequest={vi.fn()}
       />
     </MemoryRouter>,

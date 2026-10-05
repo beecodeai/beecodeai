@@ -47,7 +47,6 @@ export function TaskDetail() {
   const {
     taskById,
     eventLogs,
-    pullRequestStates,
     sending,
     loadTask,
     markAsRead,
@@ -318,7 +317,6 @@ export function TaskDetail() {
               expandedComments={expandedComments}
               onToggleCommentExpand={handleToggleCommentExpand}
               onPullRequestClick={setPullRequestLink}
-              pullRequestStates={pullRequestStates}
               onPreviewRequest={handlePreviewRequest}
             />
           </div>
@@ -373,6 +371,7 @@ export function TaskDetail() {
           onAutoFollowUpChange={handleAutoFollowUpChange}
         />
         <PullRequestDetailSheet
+          key={pullRequestLink?.canonicalUrl ?? 'closed'}
           taskId={id!}
           link={pullRequestLink}
           open={pullRequestLink !== null}

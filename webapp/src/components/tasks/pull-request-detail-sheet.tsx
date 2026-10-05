@@ -17,6 +17,11 @@ import type {
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { errorText, isSdkError } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
+import {
+  type PullRequestMergeFailure,
+  pullRequestProjectionKey,
+} from '@/services/pull-request-projection'
+import { useTaskStore } from '@/services/task-store'
 import { openLink } from '@/utils/open-link'
 import {
   ActionPanel,
@@ -68,9 +73,7 @@ export function PullRequestDetailSheet({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<PullRequestErrorPresentation | null>(null)
   const [stale, setStale] = useState(false)
-  const [merging, setMerging] = useState(false)
   const [mergeResult, setMergeResult] = useState<PullRequestMergeResult | null>(null)
-  const [mergeError, setMergeError] = useState<string | null>(null)
   const [pendingConfirmation, setPendingConfirmation] = useState(false)
   const [agentSubmitting, setAgentSubmitting] = useState(false)
   const [agentMessage, setAgentMessage] = useState<string | null>(null)
@@ -87,6 +90,16 @@ export function PullRequestDetailSheet({
   const loadingRef = useRef(false)
   const hasSnapshotRef = useRef(false)
   const onSnapshotLoadedRef = useRef(onSnapshotLoaded)
+
+  const beginPullRequestMerge = useTaskStore((state) => state.beginPullRequestMerge)
+  const endPullRequestMerge = useTaskStore((state) => state.endPullRequestMerge)
+  const recordPullRequestMergeFailure = useTaskStore((state) => state.recordPullRequestMergeFailure)
+  // 合并中 / 上次失败原因按 PR 存在全局状态：关闭再打开、刷新都保留。
+  const projection = useTaskStore((state) =>
+    link ? state.pullRequestStates[pullRequestProjectionKey(link)] : undefined,
+  )
+  const merging = projection?.merging === true
+  const mergeFailure = projection?.mergeFailure
 
   useEffect(() => {
     onSnapshotLoadedRef.current = onSnapshotLoaded
@@ -137,8 +150,8 @@ export function PullRequestDetailSheet({
         setSnapshot(next)
         onSnapshotLoadedRef.current?.(link, next)
         setStale(false)
+        // 拉最新信息不清掉上次合并失败原因；applyPullRequestState 仅在 merged/closed 时清。
         setPendingConfirmation(false)
-        setMergeError(null)
         setMergeResult(null)
         setExecutionComputer(next.executionComputer ?? null)
         setComputerOptions(null)
@@ -172,7 +185,6 @@ export function PullRequestDetailSheet({
       setSnapshot(null)
       setStale(false)
       setMergeResult(null)
-      setMergeError(null)
       setPendingConfirmation(false)
       setExecutionComputer(null)
       setComputerOptions(null)
@@ -187,7 +199,6 @@ export function PullRequestDetailSheet({
       setError(null)
       setStale(false)
       setMergeResult(null)
-      setMergeError(null)
       setPendingConfirmation(false)
       setAgentMessage(null)
       setExecutionComputer(null)
@@ -197,16 +208,30 @@ export function PullRequestDetailSheet({
     }
   }, [open, link, load])
 
+  // 投影比本地 snapshot 新（后台合并完成 / 别处更新）时重拉一次，保证抽屉与链接一致；
+  // 每个投影版本只对账一次，避免平台最终一致性返回旧 view 时循环。
+  const lastReconciledRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!open || !link || !snapshot || !projection) return
+    if (projection.lastRefreshedAt <= snapshot.lastRefreshedAt) return
+    if (lastReconciledRef.current === projection.lastRefreshedAt) return
+    lastReconciledRef.current = projection.lastRefreshedAt
+    void load()
+  }, [open, link, snapshot, projection, load])
+
   const submitMerge = useCallback(async () => {
     if (!link || mergingRef.current || pendingConfirmation || stale) return
     const client = getClient()
     if (!client) {
-      setMergeError('未连接服务器')
+      recordPullRequestMergeFailure(link, {
+        message: '未连接服务器',
+        uncertain: false,
+        computerName: null,
+      })
       return
     }
     mergingRef.current = true
-    setMerging(true)
-    setMergeError(null)
+    beginPullRequestMerge(link)
     try {
       const result = await client.pullRequest.merge({
         taskId: taskId,
@@ -226,12 +251,28 @@ export function PullRequestDetailSheet({
         await showComputerSelection('view')
         return
       }
-      handleMergeError(caught, setPendingConfirmation, setMergeError)
+      handleMergeError(caught, (failure, pending) => {
+        setPendingConfirmation(pending)
+        recordPullRequestMergeFailure(link, {
+          ...failure,
+          computerName: failure.computerName ?? failedComputer?.name ?? null,
+        })
+      })
     } finally {
       mergingRef.current = false
-      setMerging(false)
+      endPullRequestMerge(link)
     }
-  }, [chosenComputerId, link, pendingConfirmation, showComputerSelection, stale, taskId])
+  }, [
+    beginPullRequestMerge,
+    chosenComputerId,
+    endPullRequestMerge,
+    link,
+    pendingConfirmation,
+    recordPullRequestMergeFailure,
+    showComputerSelection,
+    stale,
+    taskId,
+  ])
 
   const selectComputer = useCallback(
     async (computerId: number) => {
@@ -244,8 +285,7 @@ export function PullRequestDetailSheet({
         const client = getClient()
         if (!client || !link) return
         mergingRef.current = true
-        setMerging(true)
-        setMergeError(null)
+        beginPullRequestMerge(link)
         try {
           const result = await client.pullRequest.merge({
             taskId,
@@ -264,14 +304,29 @@ export function PullRequestDetailSheet({
             await showComputerSelection('merge')
             return
           }
-          handleMergeError(caught, setPendingConfirmation, setMergeError)
+          handleMergeError(caught, (failure, pending) => {
+            setPendingConfirmation(pending)
+            recordPullRequestMergeFailure(link, {
+              ...failure,
+              computerName: failure.computerName ?? failedComputer?.name ?? null,
+            })
+          })
         } finally {
           mergingRef.current = false
-          setMerging(false)
+          endPullRequestMerge(link)
         }
       }
     },
-    [link, load, pendingComputerAction, showComputerSelection, taskId],
+    [
+      beginPullRequestMerge,
+      endPullRequestMerge,
+      link,
+      load,
+      pendingComputerAction,
+      recordPullRequestMergeFailure,
+      showComputerSelection,
+      taskId,
+    ],
   )
 
   const requestAgentAction = useCallback(
@@ -438,18 +493,18 @@ export function PullRequestDetailSheet({
               </>
             )}
             {mergeResult && <MergeResultNotice result={mergeResult} />}
-            {mergeError &&
-              (pendingConfirmation ? (
+            {mergeFailure &&
+              (mergeFailure.uncertain ? (
                 <div className="mt-4 rounded-xl bg-amber-500/10 px-3 py-2.5 text-sm text-amber-800 dark:text-amber-300">
                   <p className="font-medium">合并结果未知</p>
-                  <p className="mt-1">{mergeError}</p>
+                  <p className="mt-1">{mergeFailure.message}</p>
                 </div>
               ) : (
                 <div className="mt-4 border-t border-destructive/25 pt-3 text-sm text-destructive">
                   <p className="font-medium">合并未完成</p>
-                  <p className="mt-1">{mergeError}</p>
-                  {executionComputer && (
-                    <p className="mt-1 text-xs opacity-80">由 {executionComputer.name} 执行</p>
+                  <p className="mt-1">{mergeFailure.message}</p>
+                  {mergeFailure.computerName && (
+                    <p className="mt-1 text-xs opacity-80">由 {mergeFailure.computerName} 执行</p>
                   )}
                 </div>
               ))}
@@ -484,12 +539,10 @@ export function PullRequestDetailSheet({
 
 function handleMergeError(
   caught: unknown,
-  setPendingConfirmation: (value: boolean) => void,
-  setMergeError: (value: string) => void,
+  apply: (failure: PullRequestMergeFailure, pending: boolean) => void,
 ): void {
   if (isSdkError(caught) && caught.code === 'OutcomeUnknown') {
-    setPendingConfirmation(true)
-    setMergeError('可能已成功合并，请刷新确认。')
+    apply({ message: '可能已成功合并，请刷新确认。', uncertain: true, computerName: null }, true)
     return
   }
   if (
@@ -502,16 +555,26 @@ function handleMergeError(
     const cliSucceeded = extractCliSucceeded(caught.data)
     const diagnostic = extractMergeDiagnostic(caught.data) ?? errorText(caught)
     const cliDiagnostic = extractCliDiagnostic(caught.data)
-    if (cliSucceeded) setPendingConfirmation(true)
-    setMergeError(
-      `CLI ${cliSucceeded === true ? '已执行成功' : cliSucceeded === false ? `执行失败${cliDiagnostic ? `（${cliDiagnostic}）` : ''}` : '结果未知'}，但平台状态刷新失败：${diagnostic}`,
+    const uncertain = cliSucceeded === true
+    apply(
+      {
+        message: `CLI ${cliSucceeded === true ? '已执行成功' : cliSucceeded === false ? `执行失败${cliDiagnostic ? `（${cliDiagnostic}）` : ''}` : '结果未知'}，但平台状态刷新失败：${diagnostic}`,
+        uncertain,
+        computerName: null,
+      },
+      uncertain,
     )
     return
   }
-  setMergeError(
-    isSdkError(caught)
-      ? (extractMergeDiagnostic(caught.data) ?? errorText(caught))
-      : errorText(caught),
+  apply(
+    {
+      message: isSdkError(caught)
+        ? (extractMergeDiagnostic(caught.data) ?? errorText(caught))
+        : errorText(caught),
+      uncertain: false,
+      computerName: null,
+    },
+    false,
   )
 }
 
