@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { TaskForm } from '@/components/tasks/task-form.js'
 import type { RepoConfig } from '@/services/repo-store.js'
@@ -25,10 +25,17 @@ vi.mock('@/components/tasks/recurring-settings.js', async (importOriginal) => {
       state: Record<string, unknown>
       onChange: (next: Record<string, unknown>) => void
     }) => (
-      <button type="button" onClick={() => onChange({ ...state, isRecurring: true })}>
+      <button
+        type="button"
+        onClick={() =>
+          onChange({ ...state, isRecurring: true, triggerMode: 'manual', recurringAgentId: 1 })
+        }
+      >
         重复任务开关
       </button>
     ),
+    // 提交路径不关心重复配置校验细节
+    validateRecurringState: () => null,
   }
 })
 
@@ -45,5 +52,27 @@ describe('TaskForm credential row', () => {
     expect(screen.getAllByText('库一').length).toBeGreaterThan(0)
     expect(screen.getByText('+ 添加凭证')).toBeInTheDocument()
     expect(screen.getByText('凭证随重复实例沿用。')).toBeInTheDocument()
+  })
+
+  it('omits credentialIds unless the user changes the selection, otherwise sends the changed set', async () => {
+    const onSubmit = vi.fn().mockResolvedValue(undefined)
+    const first = render(<TaskForm availableRepos={REPOS} agents={[]} onSubmit={onSubmit} />)
+    fireEvent.change(screen.getByPlaceholderText('输入任务标题...'), { target: { value: 'T1' } })
+    fireEvent.click(screen.getByText('重复任务开关'))
+    await screen.findByText('auto10')
+    fireEvent.click(screen.getByRole('button', { name: '创建任务' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit.mock.calls[0]?.[0]?.credentialIds).toBeUndefined()
+    first.unmount()
+
+    onSubmit.mockClear()
+    render(<TaskForm availableRepos={REPOS} agents={[]} onSubmit={onSubmit} />)
+    fireEvent.change(screen.getByPlaceholderText('输入任务标题...'), { target: { value: 'T2' } })
+    fireEvent.click(screen.getByText('重复任务开关'))
+    await screen.findByText('auto10')
+    fireEvent.click(screen.getByRole('button', { name: '移除 auto10' }))
+    fireEvent.click(screen.getByRole('button', { name: '创建任务' }))
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1))
+    expect(onSubmit.mock.calls[0]?.[0]?.credentialIds).toEqual([])
   })
 })

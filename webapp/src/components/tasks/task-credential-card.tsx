@@ -46,7 +46,9 @@ export function TaskCredentialCard({
   const [busy, setBusy] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [draftIds, setDraftIds] = useState<number[]>([])
-  const canAdd = canEdit && isRecurring && isPending
+  const [reloadKey, setReloadKey] = useState(0)
+  // 加载中/失败时不提供「添加」：items 不完整时会用整集覆盖，可能丢原有凭证。
+  const canAdd = canEdit && isRecurring && isPending && loaded && !failed
   const candidates = useCredentialCandidates(repoId, canAdd)
   const credentialKey = credentialIds.join(',')
 
@@ -59,6 +61,7 @@ export function TaskCredentialCard({
     }
     let cancelled = false
     setFailed(false)
+    setLoaded(false)
     void client.task
       .getCredentials({ id: taskId })
       .then((res) => {
@@ -76,7 +79,7 @@ export function TaskCredentialCard({
     return () => {
       cancelled = true
     }
-  }, [taskId, credentialKey])
+  }, [taskId, credentialKey, reloadKey])
 
   const save = async (ids: number[]) => {
     if (busy) return
@@ -113,7 +116,13 @@ export function TaskCredentialCard({
         {!loaded ? (
           <div className="mt-2 text-[15px] text-muted-foreground">加载中…</div>
         ) : failed ? (
-          <div className="mt-2 text-[15px] text-destructive">凭证加载失败，请重试</div>
+          <button
+            type="button"
+            onClick={() => setReloadKey((value) => value + 1)}
+            className="mt-2 text-[15px] text-destructive underline"
+          >
+            凭证加载失败，点此重试
+          </button>
         ) : items.length === 0 ? (
           <div className="mt-2 text-[15px] text-muted-foreground">暂无生效凭证</div>
         ) : (

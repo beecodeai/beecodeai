@@ -67,6 +67,7 @@ export function TaskForm({
   const [recurringState, setRecurringState] = useState<RecurringFormState>(DEFAULT_RECURRING_STATE)
   const [isUploading, setIsUploading] = useState(false)
   const [credentialIds, setCredentialIds] = useState<number[]>([])
+  const [credentialTouched, setCredentialTouched] = useState(false)
   const [credentialPickerOpen, setCredentialPickerOpen] = useState(false)
   const isUploadingRef = useRef(false)
   const submitInFlightRef = useRef(false)
@@ -89,6 +90,7 @@ export function TaskForm({
   useEffect(() => {
     if (!recurringState.isRecurring || !credentialCandidates.loaded) return
     setCredentialIds(credentialAutoIds)
+    setCredentialTouched(false)
   }, [recurringState.isRecurring, credentialCandidates.loaded, credentialAutoIds])
 
   const recurringError = validateRecurringState(recurringState)
@@ -97,6 +99,10 @@ export function TaskForm({
     const item = credentialCandidates.items.find((candidate) => candidate.id === id)
     return { id, label: item?.label ?? `#${id}`, tag: item?.tag ?? '' }
   })
+
+  // 只有用户真的改过选择才显式传 credentialIds；未改则交给服务端按本库自动授权播种，
+  // 避免候选未加载/失败时把空集当成“显式空集”。
+  const explicitCredentialIds = credentialTouched ? { credentialIds } : {}
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -131,7 +137,7 @@ export function TaskForm({
       if (recurringState.triggerMode === 'manual') {
         await onSubmit({
           ...base,
-          credentialIds,
+          ...explicitCredentialIds,
           isRecurring: true,
           recurrenceRule: null,
           dtstart: null,
@@ -146,7 +152,7 @@ export function TaskForm({
       const { recurrenceRule, dtstart } = draftToRrule(recurringState.draft)
       await onSubmit({
         ...base,
-        credentialIds,
+        ...explicitCredentialIds,
         isRecurring: true,
         recurrenceRule,
         dtstart,
@@ -222,9 +228,10 @@ export function TaskForm({
                         <button
                           type="button"
                           aria-label={`移除 ${chip.label}`}
-                          onClick={() =>
+                          onClick={() => {
                             setCredentialIds((prev) => prev.filter((id) => id !== chip.id))
-                          }
+                            setCredentialTouched(true)
+                          }}
                         >
                           <X size={13} />
                         </button>
@@ -278,6 +285,7 @@ export function TaskForm({
           setCredentialIds((prev) =>
             prev.includes(id) ? prev.filter((row) => row !== id) : [...prev, id],
           )
+          setCredentialTouched(true)
         }}
         onConfirm={() => setCredentialPickerOpen(false)}
         onClose={() => setCredentialPickerOpen(false)}

@@ -105,4 +105,29 @@ describe('TaskCredentialCard', () => {
     await screen.findByText('部署上传凭证')
     expect(screen.getByText('+ 添加凭证')).toBeTruthy()
   })
+
+  it('does not offer add while loading and retries after a load failure', async () => {
+    let resolveLoad!: (value: { items: typeof ITEMS }) => void
+    mocks.getCredentials.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveLoad = resolve
+      }),
+    )
+    const view = renderCard()
+    expect(screen.getByText('加载中…')).toBeInTheDocument()
+    expect(screen.queryByText('+ 添加凭证')).toBeNull()
+    resolveLoad({ items: ITEMS })
+    await screen.findByText('部署上传凭证')
+    view.unmount()
+
+    mocks.getCredentials.mockRejectedValueOnce(new Error('boom'))
+    renderCard()
+    expect(await screen.findByText('凭证加载失败，点此重试')).toBeInTheDocument()
+    expect(screen.queryByText('+ 添加凭证')).toBeNull()
+
+    mocks.getCredentials.mockResolvedValue({ items: ITEMS })
+    fireEvent.click(screen.getByText('凭证加载失败，点此重试'))
+    await screen.findByText('部署上传凭证')
+    await waitFor(() => expect(screen.getByText('+ 添加凭证')).toBeTruthy())
+  })
 })
