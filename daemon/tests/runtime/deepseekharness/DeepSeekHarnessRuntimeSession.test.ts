@@ -172,15 +172,20 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     expect(serialized).toContain('answer')
     expect(serialized).toContain('c1')
     expect(serialized).toContain('ok')
-    expect(serialized).toContain('dsh_step_started')
-    expect(serialized).toContain('dsh_step_ended')
-    expect(serialized).toContain('dsh_turn_started')
-    expect(serialized).toContain('dsh_turn_ended')
+    // step/turn 边界只落 raw 诊断事实，不再产 normalized 系统消息
+    expect(serialized).not.toContain('dsh_step_started')
+    expect(serialized).not.toContain('dsh_step_ended')
+    expect(serialized).not.toContain('dsh_turn_started')
+    expect(serialized).not.toContain('dsh_turn_ended')
     const raw = outputs.map((output) => output.raw) as Array<Record<string, any>>
     expect(raw).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ type: 'TurnStarted' }),
         expect.objectContaining({ type: 'InputConsumed', inputId: 'evt:1' }),
+        expect.objectContaining({ type: 'step/start' }),
+        expect.objectContaining({ type: 'step/end' }),
+        expect.objectContaining({ type: 'turn/start' }),
+        expect.objectContaining({ type: 'turn/end' }),
       ]),
     )
     await f.session.close()

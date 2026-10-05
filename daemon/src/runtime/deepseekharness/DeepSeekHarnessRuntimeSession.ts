@@ -52,8 +52,9 @@ interface DshSessionEvent {
  *   - turn/end becomes the terminal result that the framework materializes as
  *     TurnEnded.
  *   - assistant/message and tool/call|result become normalized RuntimeMessages.
- *   - step/turn boundaries also land as best-effort system messages so they are
- *     visible in the session detail page; a mapping failure never blocks a turn.
+ *   - step/turn boundaries are kept as raw-only diagnostic facts; they are
+ *     internal bookkeeping, not user-facing conversation content, so they are
+ *     not normalized into the app timeline.
  */
 export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   readonly sessionId: number
@@ -198,7 +199,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     const reason = { kind: 'aborted', reason: { kind: 'user' } }
     const raw = { type: 'turn/end', data: { turn: active.turn, reason } }
     this.push(turnTerminalOutput('aborted', reason, raw))
-    this.pushSystem('dsh_turn_ended', { turn: active.turn, reason: 'aborted' }, raw)
+    this.pushRawOnly(raw)
   }
 
   async close(): Promise<void> {
@@ -266,10 +267,8 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
           this.endTurn(data, raw)
           return
         case 'step/start':
-          this.pushSystem('dsh_step_started', { turn: data.turn, step: data.step }, raw)
-          return
         case 'step/end':
-          this.pushSystem('dsh_step_ended', { turn: data.turn, step: data.step }, raw)
+          this.pushRawOnly(raw)
           return
         case 'assistant/message':
           this.pushAssistantMessage(data, raw)
@@ -306,7 +305,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     })
     this.activeTurn = { turn: turn ?? 0, ended, resolveEnded }
     this.push(turnStartedOutput())
-    this.pushSystem('dsh_turn_started', { turn: turn ?? null }, raw)
+    this.pushRawOnly(raw)
   }
 
   private endTurn(data: Record<string, unknown>, raw: unknown): void {
@@ -321,9 +320,8 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
       typeof (reason as { kind?: unknown }).kind === 'string'
         ? ((reason as { kind: string }).kind as string)
         : 'completed'
-    const turn = typeof data.turn === 'number' ? data.turn : undefined
     if (active) this.push(turnTerminalOutput(kind, reason, raw))
-    this.pushSystem('dsh_turn_ended', { turn: turn ?? null, reason: kind }, raw)
+    this.pushRawOnly(raw)
   }
 
   private onInputConsumed(params: Record<string, unknown>): void {
@@ -449,9 +447,9 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     this.usage = { used: total, size: this.contextWindow }
   }
 
-  private pushSystem(subtype: string, data: Record<string, unknown>, raw: unknown): void {
-    const message = toSDKMessage({ type: 'system', subtype, data })
-    this.push({ raw, normalized: [message], rawContentType: 'durable_event' })
+  /** 内部 step/turn 边界只作为 raw 诊断事实留存，不进入用户消息流。 */
+  private pushRawOnly(raw: unknown): void {
+    this.push({ raw, normalized: [], rawContentType: 'durable_event' })
   }
 
   private push(output: RuntimeOutput): void {
