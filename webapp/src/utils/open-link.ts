@@ -2,7 +2,7 @@
  * 统一的链接打开工具
  *
  * - openLink()：在 APP 内 WebView 打开链接（带导航栏）
- * - openAttachment()：按文件类型路由——PDF/网页走 WebView，Office/zip 直接下载
+ * - openAttachment()：按文件类型路由——非下载类附件走 WebView（HTML 已改走内置预览），Office/zip 等直接下载
  * - openLinkInBrowser()：使用系统浏览器（Chrome Custom Tabs），作为"用浏览器打开"备用
  * - Web 环境：降级使用 window.open()
  */
@@ -84,7 +84,7 @@ export async function openLink(url: string): Promise<void> {
 /**
  * 打开附件链接——按文件类型自动路由：
  * - Office/zip/二进制 → Android DownloadManager 直接下载
- * - PDF/网页/图片 → openInWebView（内置 PDF.js，带导航栏）
+ * - PDF/图片 → openInWebView（内置 PDF.js，带导航栏）
  */
 export async function openAttachment(url: string): Promise<void> {
   if (!url) return
