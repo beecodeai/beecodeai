@@ -29,47 +29,52 @@ vi.mock('react-virtuoso', async () => {
   return { Virtuoso: MockVirtuoso }
 })
 
-vi.mock('@/components/markdown/markdown-renderer.js', () => ({
-  MarkdownRenderer: ({
-    content,
-    onPreviewRequest,
-    imagePreviewKeyPrefix,
-  }: {
-    content: string
-    onPreviewRequest?: (
-      target:
-        | { kind: 'image'; url: string; alt: string; galleryKey?: string }
-        | { kind: 'text'; attachmentSrc: string; filename: string; typeFilename: string },
-    ) => void
-    imagePreviewKeyPrefix?: string
-  }) => (
-    <button
-      type="button"
-      onClick={() => {
-        if (content.includes('[文档]')) {
-          onPreviewRequest?.({
-            kind: 'text',
-            attachmentSrc: 'mention://attachment/20260911/33333333-3333-4333-8333-333333333333.md',
-            filename: '父文档.md',
-            typeFilename: 'parent.md',
-          })
-          return
-        }
-        const match = /!\[([^\]]*)\]\(([^)]+)\)/.exec(content)
-        onPreviewRequest?.({
-          kind: 'image',
-          url: match?.[2] ?? 'http://example.com/preview.png',
-          alt: match?.[1] ?? '预览图',
-          ...(imagePreviewKeyPrefix
-            ? { galleryKey: `${imagePreviewKeyPrefix}:${content.indexOf('![')}` }
-            : {}),
-        })
-      }}
-    >
-      打开预览
-    </button>
-  ),
-}))
+vi.mock('@/components/markdown/markdown-renderer.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/markdown/markdown-renderer.js')>()
+  return {
+    ...actual,
+    MarkdownRenderer: (props: {
+      content: string
+      onPreviewRequest?: (
+        target:
+          | { kind: 'image'; url: string; alt: string; galleryKey?: string }
+          | { kind: 'text'; attachmentSrc: string; filename: string; typeFilename: string },
+      ) => void
+      imagePreviewKeyPrefix?: string
+    }) => {
+      // 附件预览里的父文档要用真实 markdown 渲染（测试要找到 heading）；其余场景用按钮模拟触发预览。
+      if (props.content.includes('父文档')) return <actual.MarkdownRenderer {...props} />
+      return (
+        <button
+          type="button"
+          onClick={() => {
+            if (props.content.includes('[文档]')) {
+              props.onPreviewRequest?.({
+                kind: 'text',
+                attachmentSrc:
+                  'mention://attachment/20260911/33333333-3333-4333-8333-333333333333.md',
+                filename: '父文档.md',
+                typeFilename: 'parent.md',
+              })
+              return
+            }
+            const match = /!\[([^\]]*)\]\(([^)]+)\)/.exec(props.content)
+            props.onPreviewRequest?.({
+              kind: 'image',
+              url: match?.[2] ?? 'http://example.com/preview.png',
+              alt: match?.[1] ?? '预览图',
+              ...(props.imagePreviewKeyPrefix
+                ? { galleryKey: `${props.imagePreviewKeyPrefix}:${props.content.indexOf('![')}` }
+                : {}),
+            })
+          }}
+        >
+          打开预览
+        </button>
+      )
+    },
+  }
+})
 vi.mock('@/components/page-layout', () => ({
   PageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }))
@@ -105,13 +110,17 @@ vi.mock('@/pages/tasks/use-task-detail-actions', () => ({
 const taskStore = {
   taskById: {} as Record<string, TaskConfig>,
   eventLogs: {} as Record<string, TaskEvent[]>,
+  pullRequestStates: {},
   sending: false,
   loadTask: vi.fn(),
   markAsRead: vi.fn(),
   setOpenDetailTaskId: vi.fn(),
 }
 
-vi.mock('@/services/task-store', () => ({ useTaskStore: () => taskStore }))
+vi.mock('@/services/task-store', () => ({
+  useTaskStore: (selector?: (state: typeof taskStore) => unknown) =>
+    selector ? selector(taskStore) : taskStore,
+}))
 vi.mock('@/services/session-store', () => ({
   useSessionStore: (selector: (state: unknown) => unknown) =>
     selector({ fetchSessions: vi.fn(), sessionIdsByTask: {}, loadedTaskIds: {} }),

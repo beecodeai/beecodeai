@@ -20,7 +20,6 @@ import {
   WORKFLOW_STAGE_LABELS,
   type WorkflowAction,
 } from '@/lib/task-workflow.js'
-import type { PullRequestProjectionState } from '@/services/pull-request-projection.js'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
 import { hasTaskEventContent } from '@/utils/task-event-content.js'
@@ -35,7 +34,6 @@ interface SystemEventCardProps {
   currentTaskId?: number
   onMentionClick?: (mention: MentionInfo) => void
   onPullRequestClick?: (link: PullRequestLink) => void
-  pullRequestStates?: PullRequestProjectionState
   onRetry?: (comment: CommentEvent, workflowAction?: WorkflowAction) => void
   onPreviewRequest?: AttachmentPreviewRequestHandler
   imagePreviewKeyPrefix?: string
@@ -109,7 +107,6 @@ export const SystemEventCard = memo(function SystemEventCard({
   currentTaskId,
   onMentionClick,
   onPullRequestClick,
-  pullRequestStates,
   onRetry,
   onPreviewRequest,
   imagePreviewKeyPrefix,
@@ -172,7 +169,6 @@ export const SystemEventCard = memo(function SystemEventCard({
             currentTaskId={currentTaskId}
             onMentionClick={onMentionClick}
             onPullRequestClick={onPullRequestClick}
-            pullRequestStates={pullRequestStates}
             onPreviewRequest={onPreviewRequest}
             imagePreviewKeyPrefix={imagePreviewKeyPrefix}
             reactions={reactions}

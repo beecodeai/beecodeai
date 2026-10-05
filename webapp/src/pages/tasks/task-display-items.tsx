@@ -172,7 +172,6 @@ interface TaskDisplayItemContentProps {
   expanded: boolean
   onToggleExpand: () => void
   onPullRequestClick: (link: PullRequestLink) => void
-  pullRequestStates: ComponentProps<typeof CommentCard>['pullRequestStates']
   onPreviewRequest: ComponentProps<typeof CommentCard>['onPreviewRequest']
 }
 
@@ -187,7 +186,6 @@ export function TaskDisplayItemContent({
   expanded,
   onToggleExpand,
   onPullRequestClick,
-  pullRequestStates,
   onPreviewRequest,
 }: TaskDisplayItemContentProps) {
   const imagePreviewKeyPrefix = taskDisplayItemKey(item)
@@ -253,7 +251,6 @@ export function TaskDisplayItemContent({
           onToggleExpand={onToggleExpand}
           currentTaskId={taskId}
           onPullRequestClick={onPullRequestClick}
-          pullRequestStates={pullRequestStates}
           onPreviewRequest={onPreviewRequest}
           imagePreviewKeyPrefix={imagePreviewKeyPrefix}
           reactions={renderReactions}
@@ -270,7 +267,6 @@ export function TaskDisplayItemContent({
         currentTaskId={taskId}
         onMentionClick={onMentionClick}
         onPullRequestClick={onPullRequestClick}
-        pullRequestStates={pullRequestStates}
         onRetry={onRetry}
         onPreviewRequest={onPreviewRequest}
         imagePreviewKeyPrefix={imagePreviewKeyPrefix}

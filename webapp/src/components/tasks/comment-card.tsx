@@ -31,7 +31,6 @@ import type {
 import type { TaskAgentChange } from '@/lib/sdk/modules/task.js'
 import { cn } from '@/lib/utils'
 import { useAgentStore } from '@/services/agent-store.js'
-import type { PullRequestProjectionState } from '@/services/pull-request-projection.js'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
 import { formatDateTime } from '@/utils/time-format.js'
@@ -66,7 +65,6 @@ interface CommentCardProps {
   /** 当前查看的任务 ID，用于判断是否显示跨任务标签 */
   currentTaskId?: number
   onPullRequestClick?: (link: PullRequestLink) => void
-  pullRequestStates?: PullRequestProjectionState
   onPreviewRequest?: AttachmentPreviewRequestHandler
   imagePreviewKeyPrefix?: string
   /** 轻回复 chip，渲染在气泡与复制按钮之间；按消息侧对齐 */
@@ -82,7 +80,6 @@ export const CommentCard = memo(function CommentCard({
   onToggleExpand,
   currentTaskId,
   onPullRequestClick,
-  pullRequestStates,
   onPreviewRequest,
   imagePreviewKeyPrefix,
   reactions,
@@ -91,6 +88,7 @@ export const CommentCard = memo(function CommentCard({
   const currentUserId = useOptionalAppRuntime()?.user?.id
   const agents = useAgentStore((state) => state.agents)
   const tasks = useTaskStore((state) => state.taskById)
+  const pullRequestStates = useTaskStore((state) => state.pullRequestStates)
   const repos = useRepoStore((state) => state.repos)
   const isHuman = comment.authorType === 'human'
   const isAgent = comment.authorType === 'agent'

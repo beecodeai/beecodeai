@@ -5,7 +5,10 @@
  */
 import type { PullRequestLink, TaskConfig, TaskEvent } from '@/lib/schemas/task-events.js'
 import type { TaskResponse } from '@/lib/schemas/tasks-api.js'
-import type { PullRequestProjectionState } from '@/services/pull-request-projection.js'
+import type {
+  PullRequestMergeFailure,
+  PullRequestProjectionState,
+} from '@/services/pull-request-projection.js'
 import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 
 // ---------------------------------------------------------------------------
@@ -108,6 +111,17 @@ export interface TaskActions {
     identity: PullRequestLink,
     state: NonNullable<PullRequestLink['state']>,
     lastRefreshedAt: number,
+  ) => void
+  /** 该 PR 开始合并（客户端瞬时状态，按 canonicalUrl 隔离）。幂等；会清掉上一次的 mergeFailure。 */
+  beginPullRequestMerge: (identity: PullRequestLink) => void
+  /** 该 PR 合并结束（成功/失败/结果未知都调用），清除 merging；保留 mergeFailure。幂等。 */
+  endPullRequestMerge: (identity: PullRequestLink) => void
+  /** 批量记录观察到的 PR 状态（如附件 resolveLinks 结果），按 canonicalUrl 单调更新。 */
+  recordPullRequestStates: (links: PullRequestLink[]) => void
+  /** 记录该 PR 本次合并失败 / 结果未知的原因（按 canonicalUrl 隔离）。 */
+  recordPullRequestMergeFailure: (
+    identity: PullRequestLink,
+    failure: PullRequestMergeFailure,
   ) => void
   /**
    * 发送评论（乐观更新）：

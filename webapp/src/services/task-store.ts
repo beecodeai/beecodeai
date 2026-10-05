@@ -22,6 +22,7 @@ import {
   useCollectionStore,
 } from '@/services/collection-store.js'
 import {
+  applyPullRequestState,
   collectPullRequestProjections,
   pullRequestProjectionKey,
 } from '@/services/pull-request-projection.js'
@@ -515,11 +516,68 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   recordPullRequestState: (identity, state, lastRefreshedAt) => {
     set((current) => {
       const key = pullRequestProjectionKey(identity)
-      if (current.pullRequestStates[key]?.lastRefreshedAt > lastRefreshedAt) return current
+      const existing = current.pullRequestStates[key]
+      if (existing?.lastRefreshedAt > lastRefreshedAt) return current
       return {
         pullRequestStates: {
           ...current.pullRequestStates,
-          [key]: { state, lastRefreshedAt: lastRefreshedAt },
+          [key]: applyPullRequestState(existing, state, lastRefreshedAt),
+        },
+      }
+    })
+  },
+
+  beginPullRequestMerge: (identity) => {
+    set((current) => {
+      const key = pullRequestProjectionKey(identity)
+      const existing = current.pullRequestStates[key]
+      if (!existing) return current
+      if (existing.merging && !existing.mergeFailure) return current
+      const next = { ...existing, merging: true }
+      delete next.mergeFailure
+      return { pullRequestStates: { ...current.pullRequestStates, [key]: next } }
+    })
+  },
+
+  endPullRequestMerge: (identity) => {
+    set((current) => {
+      const key = pullRequestProjectionKey(identity)
+      const existing = current.pullRequestStates[key]
+      if (!existing?.merging) return current
+      const next = { ...existing }
+      delete next.merging
+      return { pullRequestStates: { ...current.pullRequestStates, [key]: next } }
+    })
+  },
+
+  recordPullRequestStates: (links) => {
+    if (links.length === 0) return
+    set((current) => {
+      let next = current.pullRequestStates
+      let changed = false
+      for (const link of links) {
+        if (link.state === undefined || link.lastRefreshedAt === undefined) continue
+        const key = pullRequestProjectionKey(link)
+        if ((next[key]?.lastRefreshedAt ?? -1) > link.lastRefreshedAt) continue
+        if (!changed) {
+          next = { ...next }
+          changed = true
+        }
+        next[key] = applyPullRequestState(next[key], link.state, link.lastRefreshedAt)
+      }
+      return changed ? { pullRequestStates: next } : current
+    })
+  },
+
+  recordPullRequestMergeFailure: (identity, failure) => {
+    set((current) => {
+      const key = pullRequestProjectionKey(identity)
+      const existing = current.pullRequestStates[key]
+      if (!existing) return current
+      return {
+        pullRequestStates: {
+          ...current.pullRequestStates,
+          [key]: { ...existing, mergeFailure: failure },
         },
       }
     })
