@@ -12,6 +12,7 @@ import {
   taskRow,
 } from './business-shared.js'
 import { assertSessionComputer } from './computer-principal.js'
+import { buildCredentialCatalog, parseEnvKeys } from './credential-catalog.js'
 import { type SessionAuthority, sessionAuthority } from './daemon-authority.js'
 import {
   agents,
@@ -198,6 +199,15 @@ const context: RpcHandler = async (ctx, raw) => {
     repo: repoRow(authority.repo, credentialIdsByRepo.get(Number(authority.repo.id)) ?? []),
     referencedRepos,
     agentMemory,
+    credentialCatalog: await buildCredentialCatalog(db, ctx.deps.secretBox, {
+      taskId: Number(authority.task.id),
+      taskRepoId: Number(authority.repo.id),
+      computerOwnerId:
+        authority.computer.ownerUserId === null || authority.computer.ownerUserId === undefined
+          ? null
+          : Number(authority.computer.ownerUserId),
+      declaredIds: numberArray(authority.task.credentialIds),
+    }),
   }
 }
 
@@ -315,10 +325,7 @@ const credential: RpcHandler = async (ctx, raw) => {
     credentialId: credential.id,
     name: credential.name,
     instructions: credential.instructions,
-    envKeys: envText
-      .split('\n')
-      .map((line) => line.trim().match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=/)?.[1])
-      .filter((key): key is string => Boolean(key)),
+    envKeys: parseEnvKeys(envText),
     envText,
     files,
   }

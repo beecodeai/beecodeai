@@ -361,7 +361,7 @@ describe('task-scoped credentials', () => {
     expect(revealed.body.files).toHaveLength(1)
   })
 
-  it('validates credential mentions on comment/create and task create/update', async () => {
+  it('ignores description credential mentions while human comments declare them', async () => {
     const repoId = await createRepo(tokenA)
     const taskA = await createTask(tokenA, repoId, 'A')
     const taskB = await createTask(tokenA, repoId, 'B')
@@ -398,34 +398,43 @@ describe('task-scoped credentials', () => {
     expect(missing.response.status).toBe(400)
     expect(missing.body.code).toBe('InvalidParams')
 
-    // task/create description 引用 task 凭证 → 拒绝
+    // task/create description 引用其他任务凭证 → 描述不声明，任务仍可创建
     const taskCreate = await rpc(
       'task/create',
       { repoId, title: 'C', description: `[other](mention://credential/${otherId})` },
       tokenA,
     )
-    expect(taskCreate.response.status).toBe(400)
-    expect(taskCreate.body.code).toBe('InvalidParams')
+    expect(taskCreate.response.status).toBe(200)
+    const createdRow = await target.one<{ credentialIds: number[] }>(
+      'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
+      [taskCreate.body.id as number],
+    )
+    expect(createdRow?.credentialIds).toEqual([])
 
-    // task/update 新增本任务凭证 mention → credentialIds 并集；评论引用成功
-    const own = await createTemporary(tokenA, taskA, 'own.env', 'A=1')
-    const ownId = own.body.credentialId as number
+    // 描述引用凭证 → 不声明；human 评论 @ 才声明
+    const mentionTarget = await rpc('credential/create', { name: 'Descriptor target' }, tokenA)
+    const mentionTargetId = mentionTarget.body.id as number
     const updated = await rpc(
       'task/update',
-      { id: taskA, description: `[own](mention://credential/${ownId})` },
+      { id: taskA, description: `[t](mention://credential/${mentionTargetId})` },
       tokenA,
     )
     expect(updated.response.status).toBe(200)
-    const taskRow = await target.one<{ credentialIds: number[] }>(
+    const afterUpdate = await target.one<{ credentialIds: number[] }>(
       'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
       [taskA],
     )
-    expect(taskRow?.credentialIds).toContain(ownId)
+    expect(afterUpdate?.credentialIds).not.toContain(mentionTargetId)
     const ok = await rpc(
       'comment/create',
-      { taskId: taskA, content: `[own](mention://credential/${ownId})` },
+      { taskId: taskA, content: `[t](mention://credential/${mentionTargetId})` },
       tokenA,
     )
     expect(ok.response.status).toBe(200)
+    const afterComment = await target.one<{ credentialIds: number[] }>(
+      'SELECT "credentialIds" FROM "tasks" WHERE "id"=$1',
+      [taskA],
+    )
+    expect(afterComment?.credentialIds).toContain(mentionTargetId)
   })
 })

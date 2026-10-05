@@ -37,6 +37,7 @@ daemon/runtimeWorker/startupResult
 daemon/session/abandon
 daemon/session/close
 daemon/session/contextUsage
+daemon/session/credentialUse
 daemon/session/ensure
 daemon/session/eventsAvailable
 daemon/session/gitStatus

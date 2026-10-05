@@ -87,6 +87,19 @@ const repoSchema = z.object({
   createdAt: timestamp,
   updatedAt: timestamp,
 })
+export const credentialCatalogEntrySchema = z.object({
+  credentialId: id,
+  scope: z.enum(['repo', 'personal', 'task']),
+  source: z.enum(['auto', 'declared', 'personal', 'task-scoped']),
+  name: z.string().max(10_000),
+  description: z.string().max(1_000_000),
+  instructions: z.string().max(1_000_000),
+  envKeys: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/)).max(128),
+  files: z
+    .array(z.string().refine(isSafeFileName, { message: 'unsafe credential file name' }))
+    .max(32),
+})
+export type CredentialCatalogEntry = z.infer<typeof credentialCatalogEntrySchema>
 export const executionContextSchema = z.object({
   session: sessionSchema,
   agent: agentSchema,
@@ -94,6 +107,8 @@ export const executionContextSchema = z.object({
   repo: repoSchema,
   referencedRepos: z.array(repoSchema),
   agentMemory: z.string().max(2_000_000),
+  /** 本会话可用凭证的元数据目录（无 envText/文件正文）；缺省时按旧版预载行为回退。 */
+  credentialCatalog: z.array(credentialCatalogEntrySchema).optional(),
 })
 
 /**

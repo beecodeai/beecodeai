@@ -875,4 +875,65 @@ describe('Session composition accepted checkpoint boundary', () => {
     expect(prompts.filter((prompt) => prompt.includes('event-2'))).toHaveLength(1)
     database.closeDatabase()
   })
+
+  it('materializes a credential on demand and returns its paths on repeat', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'session-composition-use-'))
+    dirs.push(dir)
+    vi.stubEnv('BEECODEAI_ENV', 'test')
+    vi.stubEnv('BEECODEAI_DB_PATH', join(dir, 'daemon.db'))
+    vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
+    const database = await import('../../src/db/database')
+    const { createSessionComposition } = await import(
+      '../../src/session-manager/session-composition'
+    )
+    const db = database.getDatabase()
+    vi.stubGlobal('fetch', strictCompositionFetch(validContext(dir)))
+    const materialize = vi.fn(async () => undefined)
+    const createWorker = vi.fn(async () => {
+      const storePath = join(dir, 'store.sqlite')
+      const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
+      new SessionMessageWriter(335153, storePath).close()
+      return {
+        handle: { runtimeSessionId: 'runtime-use', close: vi.fn(async () => undefined) },
+        messageStorePath: storePath,
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      }
+    })
+    const built = createSessionComposition({
+      db,
+      registry: new SessionRegistry({ idleTimeoutMs: 0 }),
+      getComputerConfig: configuredComputer,
+      materialize,
+      rollback: vi.fn(),
+      credentialRoot: join(dir, 'credentials'),
+      createWorker: createWorker as never,
+      prepareWorkdir: vi.fn(async () => dir),
+    })
+    await built.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await built.manager.waitForBackground(335153)
+
+    const first = await built.manager.credentialUse(335153, 138918)
+    expect(first).toEqual({
+      credentialId: 138918,
+      name: 'Fixture credential',
+      instructions: '',
+      envKeys: ['TOKEN'],
+      envFile: join(dir, 'credentials', '335153', '138918', 'credential.env'),
+      files: [],
+    })
+    expect(materialize).toHaveBeenCalledTimes(1)
+
+    // 重复 use：仍向 Server 取最新并原子重写，返回同一路径。
+    const second = await built.manager.credentialUse(335153, 138918)
+    expect(second).toEqual(first)
+    expect(materialize).toHaveBeenCalledTimes(2)
+
+    // 会话未运行 → SessionNotFound。
+    await expect(built.manager.credentialUse(999, 138918)).rejects.toMatchObject({
+      code: 'SessionNotFound',
+    })
+    database.closeDatabase()
+  })
 })

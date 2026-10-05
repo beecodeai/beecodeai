@@ -1,10 +1,22 @@
 import { describe, expect, it } from 'vitest'
 import {
-  formatCredentialContext,
+  formatCredentialAvailableContext,
   formatReferencedRepoContext,
 } from '../../src/services/event-delivery-context'
 import { buildFirstPrompt } from '../../src/services/event-first-prompt'
 import { formatBatch } from '../../src/services/event-formatter'
+
+const availableCredential = (credentialId: number, name: string): string =>
+  formatCredentialAvailableContext({
+    credentialId,
+    scope: 'repo',
+    source: 'auto',
+    name,
+    description: '',
+    instructions: '',
+    envKeys: [],
+    files: [],
+  })
 
 describe('event delivery context', () => {
   it('describes an empty referenced repository without inventing a readable path', () => {
@@ -17,31 +29,6 @@ describe('event delivery context', () => {
     expect(prompt).toContain('<description><![CDATA[Temporary workspace]]></description>')
     expect(prompt).toContain('没有可物化的代码来源')
     expect(prompt).not.toContain('使用 Read 工具')
-  })
-
-  it('renders public credential metadata with its session materialization paths', () => {
-    const prompt = formatCredentialContext({
-      credential: {
-        credentialId: 14,
-        name: 'staging database',
-        instructions: 'Use only for local verification.',
-        envKeys: ['DATABASE_URL'],
-        files: [{ name: 'ca.pem' }],
-      },
-      root: '/daemon/session-materializations',
-      sessionId: 77,
-    })
-
-    expect(prompt).toContain('<credential id="14" name="staging database">')
-    expect(prompt).toContain('Use only for local verification.')
-    expect(prompt).toContain('<env-vars>DATABASE_URL</env-vars>')
-    expect(prompt).toContain(
-      '<env-file>/daemon/session-materializations/77/14/credential.env</env-file>',
-    )
-    expect(prompt).toContain(
-      'name="ca.pem" path="/daemon/session-materializations/77/14/files/ca.pem"',
-    )
-    expect(prompt).not.toContain('postgres://')
   })
 
   it('renders a materialized referenced repository as a read-only path', () => {
@@ -63,11 +50,7 @@ describe('event delivery context', () => {
   })
 
   it('adds explicitly mentioned context after its event', () => {
-    const credential = formatCredentialContext({
-      credential: { credentialId: 14, name: 'staging', instructions: '', envKeys: [], files: [] },
-      root: '/materializations',
-      sessionId: 77,
-    })
+    const credential = availableCredential(14, 'staging')
     const repo = formatReferencedRepoContext({
       repo: { id: 23, gitUrl: null, branch: null, description: null },
       path: '/references/23',
@@ -96,17 +79,7 @@ describe('event delivery context', () => {
   })
 
   it('adds a mentioned repository associated credentials after the same event', () => {
-    const credential = formatCredentialContext({
-      credential: {
-        credentialId: 15,
-        name: 'repo token',
-        instructions: '',
-        envKeys: [],
-        files: [],
-      },
-      root: '/materializations',
-      sessionId: 77,
-    })
+    const credential = availableCredential(15, 'repo token')
     const repo = formatReferencedRepoContext({
       repo: { id: 23, gitUrl: null, branch: null, description: null },
       path: '/references/23',
@@ -140,29 +113,9 @@ describe('event delivery context', () => {
     )
   })
 
-  it('keeps Task and main Repo credentials in their distinct initial-prompt sections', () => {
-    const taskCredential = formatCredentialContext({
-      credential: {
-        credentialId: 14,
-        name: 'task credential',
-        instructions: '',
-        envKeys: [],
-        files: [],
-      },
-      root: '/materializations',
-      sessionId: 77,
-    })
-    const repoCredential = formatCredentialContext({
-      credential: {
-        credentialId: 15,
-        name: 'repo credential',
-        instructions: '',
-        envKeys: [],
-        files: [],
-      },
-      root: '/materializations',
-      sessionId: 77,
-    })
+  it('renders all session credentials in one initial-prompt block', () => {
+    const taskCredential = availableCredential(14, 'task credential')
+    const repoCredential = availableCredential(15, 'repo credential')
 
     const prompt = buildFirstPrompt([], 7, {
       task: {
@@ -186,8 +139,7 @@ describe('event delivery context', () => {
         subdirectory: null,
         localPath: null,
       },
-      taskCredentialIds: [14],
-      repoCredentialIds: [15],
+      credentialIds: [14, 15],
       deliveryContext: {
         credentials: new Map([
           [14, taskCredential],
@@ -197,8 +149,30 @@ describe('event delivery context', () => {
       },
     })
 
-    expect(prompt).toContain(`<task-credentials>\n${taskCredential}\n</task-credentials>`)
-    expect(prompt).toContain(`<repo-credentials>\n${repoCredential}\n</repo-credentials>`)
+    expect(prompt).toContain(
+      '<credentials>\n' + taskCredential + '\n' + repoCredential + '\n</credentials>',
+    )
     expect(prompt).not.toContain('TOKEN=')
+  })
+
+  it('renders available catalog credentials with escaped metadata and no secrets or paths', () => {
+    const node = formatCredentialAvailableContext({
+      credentialId: 14,
+      scope: 'repo',
+      source: 'declared',
+      name: 'a&"b<demo>',
+      description: '预发库',
+      instructions: '连接串在 env',
+      envKeys: ['DATABASE_URL', 'PGUSER'],
+      files: ['ca.pem'],
+    })
+    expect(node).toContain('id="14"')
+    expect(node).toContain('name="a&amp;&quot;b&lt;demo&gt;"')
+    expect(node).toContain('<description><![CDATA[预发库]]></description>')
+    expect(node).toContain('<env-vars>DATABASE_URL, PGUSER</env-vars>')
+    expect(node).toContain('<file name="ca.pem"/>')
+    expect(node).toContain('credential use --id 14')
+    expect(node).not.toContain('<env-file>')
+    expect(node).not.toContain('credential.env')
   })
 })

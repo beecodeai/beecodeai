@@ -10,7 +10,6 @@ import {
 } from './business-shared.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { repos, tasks } from './db/schema.js'
-import { extractMentions } from './markdown-mentions.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringOccurrence } from './recurring-task.js'
 import { canUseRepo, repoMemberUserIds, resolveRepoReadActor } from './repo-visibility.js'
@@ -24,11 +23,7 @@ import { RpcError, type RpcHandler } from './rpc.js'
 import { enqueueSearchRefresh } from './search/search-outbox.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
 import { assertAllowedTaskAgentIds, taskUserSnapshot } from './task-collaboration.js'
-import {
-  deleteTaskCredentials,
-  mergeCredentialIds,
-  resolveTaskCredentialIds,
-} from './task-credentials.js'
+import { deleteTaskCredentials } from './task-credentials.js'
 import {
   type Author,
   type LockedTask,
@@ -242,11 +237,6 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
             : '任务已关闭，描述不可修改',
         )
       }
-      const mentions = input.description === undefined ? null : extractMentions(input.description)
-      const resolvedCredentialIds =
-        mentions === null
-          ? undefined
-          : await resolveTaskCredentialIds(tx, input.id, mentions.credentialIds)
       const recurringChanged =
         input.isRecurring !== undefined ||
         input.recurrenceRule !== undefined ||
@@ -291,9 +281,6 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         .set({
           ...(input.title === undefined ? {} : { title: input.title }),
           ...(input.description === undefined ? {} : { description: input.description }),
-          ...(resolvedCredentialIds === undefined
-            ? {}
-            : { credentialIds: mergeCredentialIds(current.credentialIds, resolvedCredentialIds) }),
           ...(recurring ?? {}),
           updatedAt: Date.now(),
         })

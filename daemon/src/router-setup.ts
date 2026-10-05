@@ -106,6 +106,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
         contextUsage: unavailable('session context usage'),
         runtimeInfo: unavailable('session runtime info'),
         readUnread: unavailable('session read unread'),
+        credentialUse: unavailable('session credential use'),
       }
   router.register(Methods.session.ensure, session.ensure)
   router.register(Methods.session.stop, session.stop)
@@ -120,6 +121,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.session.contextUsage, session.contextUsage)
   router.register(Methods.session.runtimeInfo, session.runtimeInfo)
   router.register(Methods.session.readUnread, session.readUnread)
+  router.register(Methods.session.credentialUse, session.credentialUse)
 
   const pullRequest = options.pullRequestOperations
     ? createPullRequestExecutionHandlers(options.pullRequestOperations)

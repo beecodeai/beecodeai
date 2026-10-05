@@ -141,6 +141,23 @@ export function registerCredentialCommands(program: Command, services: CliComman
       }),
     )
 
+  // credential use：按需把凭证物化到当前会话（目标 C 唯一物化入口）
+  ds.command('use')
+    .description('按需取用凭证到当前会话（落盘 env/文件并返回路径；可重复执行取最新）')
+    .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
+    .action(
+      withErrorHandling(async (opts: { id: number }) => {
+        const result = await services.daemonApiCall('daemon/session/credentialUse', {
+          sessionId: services.requireSessionId(),
+          credentialId: opts.id,
+        })
+        output(result, (data) => ({
+          ...(data as Record<string, unknown>),
+          hint: '直接读取上面的 env 文件/文件路径；已取用且未更新时无需重复执行；凭证更新后再执行一次即可。',
+        }))
+      }),
+    )
+
   // credential create
   ds.command('create')
     .description('创建 Credential；不传 --repo-id 为个人凭证，传则为库内凭证')
