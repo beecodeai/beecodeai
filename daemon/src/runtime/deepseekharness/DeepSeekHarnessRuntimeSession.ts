@@ -95,7 +95,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   async prompt(input: RuntimeInput): Promise<PromptResult> {
     if (this.status === 'closing') return { disposition: 'dropped', reason: 'session-closing' }
     if (this.status === 'dead') return { disposition: 'dropped', reason: 'session-dead' }
-    const delivery = this.decideDelivery(input.inputId)
+    const delivery = this.decideDelivery()
     try {
       const result = await withDeepSeekHarnessTimeout(
         this.client.request('session/prompt', {
@@ -230,11 +230,8 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     }
   }
 
-  private decideDelivery(inputId: string): 'queue' | 'steer' {
-    if (inputId.startsWith('syn:')) return 'queue'
-    if (inputId.startsWith('evt:') && (this.activeTurn !== null || this.agentRunning))
-      return 'steer'
-    return 'queue'
+  private decideDelivery(): 'queue' | 'steer' {
+    return this.activeTurn !== null || this.agentRunning ? 'steer' : 'queue'
   }
 
   private onNotification(notification: DeepSeekHarnessNotification): void {
