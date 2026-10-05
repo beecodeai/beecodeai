@@ -11,8 +11,9 @@ describe('APK core route parent contracts', () => {
     const contracts = new Map([
       ['src/pages/collections/list.tsx', 'backButton="/home?tab=profile"'],
       ['src/pages/collections/form.tsx', 'backButton="/collections"'],
-      ['src/pages/usage/components/UsageHeader.tsx', 'backButton="/home?tab=profile"'],
       ['src/pages/performance/index.tsx', 'backButton="/home?tab=profile"'],
+      ['src/pages/admin.tsx', 'backButton="/home?tab=profile"'],
+      ['src/pages/account-detail.tsx', 'backButton="/account"'],
       ['src/pages/performance/model-detail.tsx', 'backButton="/performance"'],
       ['src/pages/agents/list.tsx', 'backButton="/home?tab=profile"'],
       ['src/pages/agents/form.tsx', 'backButton="/agents"'],

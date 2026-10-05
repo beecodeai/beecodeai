@@ -6,7 +6,6 @@ import { getClient } from '@/services/agent-client'
 type UsageDays = 7 | 14 | 30
 
 interface UsageState {
-  computerId: number
   report: UsageReport | null
   days: UsageDays
   pendingDays: UsageDays | null
@@ -15,59 +14,64 @@ interface UsageState {
   ccusageStatus: CcusageStatus | null
   ccusageLoading: boolean
   ccusageError: string | null
-  selectComputer: (computerId: number) => void
   setDays: (days: UsageDays) => void
-  refresh: (days?: UsageDays) => Promise<void>
-  refreshCcusage: () => Promise<void>
-  installCcusage: () => Promise<void>
+  refresh: (computerId: number, days?: UsageDays) => Promise<void>
+  refreshCcusage: (computerId: number) => Promise<void>
+  installCcusage: (computerId: number) => Promise<void>
   reset: () => void
 }
 
 const initialState = {
-  computerId: 0,
   report: null,
   days: 7 as UsageDays,
   pendingDays: null as UsageDays | null,
   loading: false,
-  error: null,
+  error: null as string | null,
   ccusageStatus: null as CcusageStatus | null,
   ccusageLoading: false,
   ccusageError: null as string | null,
 }
 
+/**
+ * 用量数据 store。
+ *
+ * 选中的电脑由 model-performance-store 统一持有，这里的方法都接收 computerId；
+ * 内部只记「当前缓存属于哪台电脑」用于丢弃跨电脑的过期响应，不对外暴露选择。
+ */
 export const useUsageStore = create<UsageState>()((set, get) => {
   let latestRequestId = 0
+  let activeComputerId = 0
+
+  function syncComputer(computerId: number): void {
+    if (activeComputerId === computerId) return
+    activeComputerId = computerId
+    // 换电脑：清掉上一台的报告与 ccusage 状态，避免短暂显示别人的数据
+    set({
+      report: null,
+      pendingDays: null,
+      loading: false,
+      error: null,
+      ccusageStatus: null,
+      ccusageLoading: false,
+      ccusageError: null,
+    })
+  }
 
   return {
     ...initialState,
-    selectComputer: (computerId) => {
-      if (get().computerId === computerId) return
-      latestRequestId += 1
-      set({
-        computerId,
-        report: null,
-        pendingDays: null,
-        loading: false,
-        error: null,
-        ccusageStatus: null,
-        ccusageLoading: false,
-        ccusageError: null,
-      })
-    },
     setDays: (days) =>
       set((state) => {
         if (state.days === days) return state
         return { pendingDays: days, error: null }
       }),
-    refresh: async (days?: UsageDays) => {
+    refresh: async (computerId, days) => {
+      syncComputer(computerId)
       const requestId = ++latestRequestId
       const targetDays = days ?? get().pendingDays ?? get().days
-      const computerId = get().computerId
       if (!computerId) {
         set({ days: targetDays, error: '请选择电脑' })
         return
       }
-      // If called directly (not via setDays), set pendingDays
       const currentPending = get().pendingDays
       if (!currentPending) {
         set({ pendingDays: targetDays, loading: true, error: null })
@@ -77,8 +81,8 @@ export const useUsageStore = create<UsageState>()((set, get) => {
       try {
         const client = getClient()
         if (!client) throw new Error('未连接服务器')
-        const report = await client.usage.generate({ computerId: computerId, days: targetDays })
-        if (get().computerId !== computerId || requestId !== latestRequestId) return
+        const report = await client.usage.generate({ computerId, days: targetDays })
+        if (activeComputerId !== computerId || requestId !== latestRequestId) return
         const pendingDays = get().pendingDays
         set({
           report,
@@ -87,7 +91,7 @@ export const useUsageStore = create<UsageState>()((set, get) => {
           loading: false,
         })
       } catch (error) {
-        if (get().computerId !== computerId || requestId !== latestRequestId) return
+        if (activeComputerId !== computerId || requestId !== latestRequestId) return
         set({
           loading: false,
           pendingDays: null,
@@ -95,28 +99,27 @@ export const useUsageStore = create<UsageState>()((set, get) => {
         })
       }
     },
-    refreshCcusage: async () => {
-      // ccusage 状态与报告是两条独立请求：报告刷新不能取消它，否则并发首屏会把状态吞掉。
-      // 过期判断只按 computerId，切换电脑时旧响应自然被丢弃。
-      const computerId = get().computerId
+    refreshCcusage: async (computerId) => {
+      syncComputer(computerId)
       if (!computerId) return
+      // ccusage 状态与报告是两条独立请求：报告刷新不能取消它，否则并发首屏会把状态吞掉。
       set({ ccusageLoading: true, ccusageError: null })
       try {
         const client = getClient()
         if (!client) throw new Error('未连接服务器')
         const status = await client.usage.ccusageStatus({ computerId })
-        if (get().computerId !== computerId) return
+        if (activeComputerId !== computerId) return
         set({ ccusageStatus: status, ccusageLoading: false })
       } catch (error) {
-        if (get().computerId !== computerId) return
+        if (activeComputerId !== computerId) return
         set({
           ccusageLoading: false,
           ccusageError: errorText(error),
         })
       }
     },
-    installCcusage: async () => {
-      const computerId = get().computerId
+    installCcusage: async (computerId) => {
+      syncComputer(computerId)
       if (!computerId) return
       const current = get().ccusageStatus
       set({
@@ -133,7 +136,7 @@ export const useUsageStore = create<UsageState>()((set, get) => {
         if (!client) throw new Error('未连接服务器')
         await client.usage.ccusageInstall({ computerId })
       } catch (error) {
-        if (get().computerId !== computerId) return
+        if (activeComputerId !== computerId) return
         set({
           ccusageStatus: current,
           ccusageError: errorText(error),
@@ -142,6 +145,7 @@ export const useUsageStore = create<UsageState>()((set, get) => {
     },
     reset: () => {
       latestRequestId += 1
+      activeComputerId = 0
       set(initialState)
     },
   }

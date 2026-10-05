@@ -3,7 +3,9 @@ import { AppController, useAppRuntime } from './app/app-controller'
 import { BootstrapGate } from './app/bootstrap-gate'
 import { PlatformShell } from './app/platform-shell'
 import { AboutPage } from './pages/about'
+import { AccountDetail } from './pages/account-detail'
 import { AccountManagement } from './pages/account-management'
+import { AdminPage } from './pages/admin'
 import { AgentCreate } from './pages/agents/create'
 import { AgentDetail } from './pages/agents/detail'
 import { AgentsList } from './pages/agents/list'
@@ -40,7 +42,6 @@ import { TaskDetail } from './pages/tasks/detail'
 import { TaskEdit } from './pages/tasks/edit'
 import { TaskSearch } from './pages/tasks/search'
 import { SessionDetail } from './pages/tasks/session-detail'
-import { UsagePage } from './pages/usage'
 
 export function ProductRoutes() {
   return (
@@ -80,7 +81,7 @@ export function ProductRoutes() {
         <Route path="/collections" element={<CollectionsList />} />
         <Route path="/collections/create" element={<CollectionCreate />} />
         <Route path="/collections/:id" element={<CollectionDetail />} />
-        <Route path="/usage" element={<UsagePage />} />
+        <Route path="/usage" element={<Navigate to="/performance" replace />} />
         <Route path="/performance" element={<PerformancePage />} />
         <Route path="/performance/models/:modelKey" element={<PerformanceModelDetail />} />
         <Route path="/computers" element={<ComputersList />} />
@@ -93,10 +94,12 @@ export function ProductRoutes() {
         />
         <Route path="/resources" element={<Navigate to="/computers" replace />} />
         <Route path="/resources/:computerId" element={<ComputerResourcesPage />} />
+        <Route path="/admin" element={<AdminPage />} />
         <Route path="/search-service" element={<SearchManagementPage />} />
         <Route path="/audit" element={<AuditLogPage />} />
         <Route path="/diagnostics" element={<DiagnosticLogPage />} />
         <Route path="/account" element={<AccountManagement />} />
+        <Route path="/account/:userId" element={<AccountDetail />} />
         <Route path="/account/change-password" element={<ChangePassword />} />
         <Route path="/settings" element={<PersonalSettings />} />
       </Route>

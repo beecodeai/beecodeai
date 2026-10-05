@@ -16,6 +16,7 @@ import { useEffect, useState } from 'react'
 import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
+import { PermissionDeniedPage } from '@/components/permission-denied-page'
 import { Button, Input } from '@/components/ui'
 import type {
   SearchRebuildOperation,
@@ -97,9 +98,9 @@ export function SearchManagementPage() {
   const saveConfig = useSearchManagementStore((state) => state.saveConfig)
 
   useEffect(() => {
+    if (!isSuperAdmin) return
     void refresh()
-    // 远程配置（含 Meilisearch 密钥）仅超管可读；成员只看状态与重建。
-    if (isSuperAdmin) void loadConfig()
+    void loadConfig()
   }, [isSuperAdmin, loadConfig, refresh])
 
   useEffect(() => {
@@ -107,6 +108,9 @@ export function SearchManagementPage() {
     const timer = window.setInterval(() => void refresh(), 2_000)
     return () => window.clearInterval(timer)
   }, [refresh, status?.state])
+
+  if (!isSuperAdmin)
+    return <PermissionDeniedPage title="搜索服务" hint="搜索服务仅超级管理员可查看" />
 
   const activeRebuild =
     status?.rebuild?.status === 'queued' || status?.rebuild?.status === 'running'

@@ -65,11 +65,12 @@ function renderPage() {
 }
 
 describe('Search management role gating', () => {
-  it('shows members the status but neither reads nor renders the remote config', async () => {
+  it('denies members access to the whole search service page', () => {
     runtime.user = MEMBER
     renderPage()
 
-    await waitFor(() => expect(status).toHaveBeenCalled())
+    expect(screen.getByText('你没有权限查看搜索服务')).toBeInTheDocument()
+    expect(status).not.toHaveBeenCalled()
     expect(config).not.toHaveBeenCalled()
     expect(screen.queryByText('搜索配置')).not.toBeInTheDocument()
   })

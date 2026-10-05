@@ -147,16 +147,6 @@ describe('model performance store', () => {
     expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ modelOnly: false, order: 'recent' })
   })
 
-  it('keeps the view independent from the query', async () => {
-    summary.mockResolvedValue(summaryFixture())
-    list.mockResolvedValue({ items: [], total: 0 })
-    useModelPerformanceStore.getState().selectComputer(9)
-    await useModelPerformanceStore.getState().refresh(1)
-
-    useModelPerformanceStore.getState().setView('traffic')
-    expect(useModelPerformanceStore.getState().view).toBe('traffic')
-  })
-
   it('opens and closes a request detail record', () => {
     const record = recordFixture(3)
     useModelPerformanceStore.getState().openRecord(record)

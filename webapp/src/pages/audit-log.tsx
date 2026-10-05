@@ -4,7 +4,6 @@ import {
   ChevronDown,
   ChevronLeft,
   Loader2,
-  Lock,
   RefreshCw,
   Search,
 } from 'lucide-react'
@@ -14,6 +13,7 @@ import { zhCN } from 'react-day-picker/locale'
 import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
+import { PermissionDeniedBody, PermissionDeniedPage } from '@/components/permission-denied-page'
 import { Badge, Button, Drawer, DrawerContent, DrawerTitle, Input } from '@/components/ui'
 import type {
   AuditEvent,
@@ -205,7 +205,8 @@ export function AuditLogPage() {
     if (isSuperAdmin) void load()
   }, [isSuperAdmin, load])
 
-  if (!isSuperAdmin) return <PermissionDeniedPage />
+  if (!isSuperAdmin)
+    return <PermissionDeniedPage title="审计日志" hint="审计日志仅超级管理员可查看" />
 
   const denied = errorCode === 'PermissionDenied'
   const showInitialLoading = status === 'loading' && items.length === 0
@@ -221,7 +222,7 @@ export function AuditLogPage() {
         style={{ paddingBottom: 'var(--safe-area-bottom)' }}
       >
         {denied ? (
-          <PermissionDeniedBody />
+          <PermissionDeniedBody title="审计日志" hint="审计日志仅超级管理员可查看" />
         ) : showInitialLoading ? (
           <CenteredState
             icon={<Loader2 size={20} className="animate-spin" />}
@@ -327,27 +328,6 @@ function AuditEmptyIcon() {
   return (
     <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-muted">
       <span className="text-xl text-muted-foreground">☐</span>
-    </div>
-  )
-}
-
-function PermissionDeniedPage() {
-  return (
-    <PageLayout>
-      <PageHeader title="审计日志" backButton="/home?tab=profile" />
-      <PermissionDeniedBody />
-    </PageLayout>
-  )
-}
-
-function PermissionDeniedBody() {
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-      <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
-        <Lock size={28} />
-      </div>
-      <p className="text-sm font-semibold text-foreground">你没有权限查看审计日志</p>
-      <p className="text-xs text-muted-foreground">审计日志仅超级管理员可查看</p>
     </div>
   )
 }

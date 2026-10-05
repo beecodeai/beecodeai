@@ -5,19 +5,17 @@
  */
 
 import {
-  ArrowRight,
   BarChart3,
   Bot,
   Brain,
+  ChevronRight,
   Cpu,
   FolderOpen,
-  Gauge,
   GitBranch,
   Info,
   KeyRound,
-  ScrollText,
-  SearchCheck,
   Server,
+  Shield,
   User,
   Users,
 } from 'lucide-react'
@@ -32,6 +30,7 @@ import { getClient, getServerUrl, onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { useCollectionStore } from '@/services/collection-store'
 import { useComputerStore } from '@/services/computer-store'
+import { useCredentialStore } from '@/services/credential-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useUserStore } from '@/services/user-store'
@@ -42,13 +41,12 @@ export type ProfileKey =
   | 'computers'
   | 'models'
   | 'repos'
+  | 'credentials'
   | 'memory'
   | 'collections'
   | 'account'
-  | 'usage'
   | 'performance'
-  | 'search-service'
-  | 'audit'
+  | 'admin'
   | 'about'
 
 interface ProfileProps {
@@ -70,6 +68,7 @@ export function Profile({ active, activeKey }: ProfileProps) {
   const providers = useProviderStore((s) => s.providers)
   const computers = useComputerStore((s) => s.computers)
   const users = useUserStore((s) => s.users)
+  const credentials = useCredentialStore((s) => s.credentials)
 
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [serverUrl] = useState(() => getServerUrl())
@@ -131,30 +130,30 @@ export function Profile({ active, activeKey }: ProfileProps) {
           <User size={26} className="text-muted-foreground/50" />
         </div>
         <div className="flex-1 min-w-0">
-          <div className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
-            <span className="shrink-0 text-base font-semibold text-foreground">
+          <div className="flex min-w-0 items-baseline gap-1.5">
+            <span className="min-w-0 truncate text-base font-semibold text-foreground">
               {runtime.user?.displayName ?? '我的'}
             </span>
             {runtime.user && (
-              <span className="text-xs text-muted-foreground">{runtime.user.email}</span>
+              <span className="min-w-0 truncate text-xs text-muted-foreground">
+                {runtime.user.email}
+              </span>
             )}
           </div>
-          <div className="flex items-center gap-1.5 mt-1 overflow-x-auto">
+          <div className="flex items-center gap-1.5 mt-1 min-w-0">
             <ConnectionDot status={connectionStatus} />
-            <span className="text-sm text-muted-foreground shrink-0">
+            <span className="shrink-0 text-sm text-muted-foreground">
               {connectionStatus === 'connected' && '已连接'}
               {connectionStatus === 'connecting' && '连接中'}
               {connectionStatus === 'reconnecting' && '重连中'}
               {connectionStatus === 'disconnected' && '未连接'}
             </span>
             {serverUrl && (
-              <span className="text-xs text-muted-foreground/50 whitespace-nowrap">
-                {serverUrl}
-              </span>
+              <span className="min-w-0 truncate text-xs text-muted-foreground/50">{serverUrl}</span>
             )}
           </div>
         </div>
-        <ArrowRight size={18} className="shrink-0 text-muted-foreground/50" />
+        <ChevronRight size={18} className="shrink-0 text-muted-foreground/50" />
       </div>
 
       {/* 分隔间隙 */}
@@ -177,7 +176,7 @@ export function Profile({ active, activeKey }: ProfileProps) {
         />
         <ListItem
           icon={Cpu}
-          label="我的模型"
+          label="模型"
           count={modelCount}
           active={activeKey === 'models'}
           onClick={() => go('/models')}
@@ -189,7 +188,13 @@ export function Profile({ active, activeKey }: ProfileProps) {
           active={activeKey === 'repos'}
           onClick={() => go('/repos')}
         />
-        <ListItem icon={KeyRound} label="凭证" active={false} onClick={() => go('/credentials')} />
+        <ListItem
+          icon={KeyRound}
+          label="凭证"
+          count={credentials.length}
+          active={activeKey === 'credentials'}
+          onClick={() => go('/credentials')}
+        />
         <ListItem
           icon={Brain}
           label="记忆"
@@ -215,28 +220,16 @@ export function Profile({ active, activeKey }: ProfileProps) {
         />
         <ListItem
           icon={BarChart3}
-          label="用量分析"
-          active={activeKey === 'usage'}
-          onClick={() => go('/usage')}
-        />
-        <ListItem
-          icon={Gauge}
-          label="模型性能"
+          label="用量统计"
           active={activeKey === 'performance'}
           onClick={() => go('/performance')}
         />
-        <ListItem
-          icon={SearchCheck}
-          label="搜索服务"
-          active={activeKey === 'search-service'}
-          onClick={() => go('/search-service')}
-        />
         {isSuperAdmin && (
           <ListItem
-            icon={ScrollText}
-            label="审计日志"
-            active={activeKey === 'audit'}
-            onClick={() => go('/audit')}
+            icon={Shield}
+            label="系统管理"
+            active={activeKey === 'admin'}
+            onClick={() => go('/admin')}
           />
         )}
         <ListItem
@@ -293,7 +286,7 @@ function ListItem({
         {count !== undefined && (
           <span className="text-sm text-muted-foreground/50 tabular-nums">{count}</span>
         )}
-        <ArrowRight size={18} className="text-muted-foreground/50" />
+        <ChevronRight size={18} className="text-muted-foreground/50" />
       </div>
     </div>
   )

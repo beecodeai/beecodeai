@@ -1,6 +1,7 @@
 import { useAgentStore } from '@/services/agent-store.js'
 import { useCollectionStore } from '@/services/collection-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
+import { useCredentialStore } from '@/services/credential-store.js'
 import { useModelPerformanceStore } from '@/services/model-performance-store.js'
 import { useProviderStore } from '@/services/provider-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
@@ -18,6 +19,7 @@ function resetStores(): void {
   useAgentStore.setState(useAgentStore.getInitialState(), true)
   useRepoStore.setState(useRepoStore.getInitialState(), true)
   useCollectionStore.setState(useCollectionStore.getInitialState(), true)
+  useCredentialStore.setState(useCredentialStore.getInitialState(), true)
   useProviderStore.setState(useProviderStore.getInitialState(), true)
   useTaskStore.setState(useTaskStore.getInitialState(), true)
   useSessionStore.setState(useSessionStore.getInitialState(), true)
@@ -40,6 +42,11 @@ async function refresh(generation: number): Promise<void> {
     throwOnError: true,
     shouldCommit: () => dataGeneration === generation,
   }
+  // 凭证是次要信息：与其它集合并行加载，但失败不阻塞 App 启动，只记录 error（数量暂不显示）。
+  void useCredentialStore
+    .getState()
+    .fetchCredentials(options)
+    .catch(() => undefined)
   await settleAll([
     useComputerStore.getState().fetchComputers(options),
     useAgentStore.getState().fetchAgents(options),
