@@ -119,7 +119,7 @@ function resolveStageHint(task: FirstPromptContext['task']): StageHint {
 
   const stageRuleText =
     workflowStage === 'discussing'
-      ? '按系统提示词的讨论阶段规则执行。'
+      ? '按系统提示词的讨论阶段规则执行；未获 Boss 批准（approve-proposal）前不得实施，任务描述和普通评论都不代表批准。'
       : workflowStage === 'developing'
         ? '按系统提示词的实施阶段规则执行。'
         : null
