@@ -37,8 +37,3 @@ export const useActionSheetStore = create<ActionSheetState>((set) => ({
   request: (target) => set({ target }),
   close: () => set({ target: null }),
 }))
-
-/** 只读 Markdown 里所有链接统一走「复制链接」形态。 */
-export function requestReadonlyLinkSheet(href: string): void {
-  useActionSheetStore.getState().request({ kind: 'link', href, actions: ['copy-link'] })
-}
