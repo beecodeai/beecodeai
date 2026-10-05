@@ -16,7 +16,8 @@ vi.mock('@/components/mention-editor.js', () => ({
 
 vi.mock('@/components/picker-modal.js', () => ({
   PickerModal: (props: Record<string, unknown>) => {
-    mocks.pickerProps = props as typeof mocks.pickerProps
+    // RepoPicker 也基于 PickerModal，这里只捕获凭证 picker，避免被覆盖
+    if (props.title === '引用凭证') mocks.pickerProps = props as typeof mocks.pickerProps
     return props.visible ? <div data-testid="picker" /> : null
   },
 }))

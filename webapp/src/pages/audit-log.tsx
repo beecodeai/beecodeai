@@ -597,7 +597,7 @@ function FilterDrawer({
 
   return (
     <Drawer open={open} onOpenChange={(next) => !next && onClose()}>
-      <DrawerContent className="max-h-[88vh]">
+      <DrawerContent className="max-h-[85vh]">
         {view === null ? (
           <>
             <DrawerTitle className="px-4 pt-3 text-center">筛选</DrawerTitle>
@@ -934,7 +934,7 @@ function DetailDrawer({ row, onClose }: { row: AuditEvent | null; onClose: () =>
 
   return (
     <Drawer open={row !== null} onOpenChange={(next) => !next && onClose()}>
-      <DrawerContent className="max-h-[88vh]">
+      <DrawerContent className="max-h-[85vh]">
         <DrawerTitle className="px-4 pt-3 text-center">审计详情</DrawerTitle>
         {row && (
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">

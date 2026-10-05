@@ -148,7 +148,7 @@ export function TaskDetailSheet({
 
   return (
     <Drawer open={open} onOpenChange={(v) => !v && onClose()}>
-      <DrawerContent>
+      <DrawerContent className="max-h-[85vh]">
         <DrawerHeader className="pb-2 relative">
           <DrawerTitle className="text-center">任务详情</DrawerTitle>
           <DrawerDescription className="sr-only">任务状态、自动跟进和其他配置</DrawerDescription>

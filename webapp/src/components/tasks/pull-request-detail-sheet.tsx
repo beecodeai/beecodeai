@@ -386,7 +386,7 @@ export function PullRequestDetailSheet({
     ) : null
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent>
+      <DrawerContent className="max-h-[85vh]">
         <DrawerHeader className="space-y-1 text-left">
           <div className="flex items-center gap-2">
             <DrawerTitle className="min-w-0 flex-1">

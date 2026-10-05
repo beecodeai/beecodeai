@@ -18,7 +18,7 @@ interface AgentTestResultDrawerProps {
 export function AgentTestResultDrawer({ open, onOpenChange, result }: AgentTestResultDrawerProps) {
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent>
+      <DrawerContent className="max-h-[85vh]">
         <DrawerHeader>
           <DrawerTitle>自检结果</DrawerTitle>
           <DrawerDescription className="sr-only">

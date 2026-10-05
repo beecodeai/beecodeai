@@ -49,7 +49,7 @@ export const RequestDetailDrawer: FC<{
       if (!next) onClose()
     }}
   >
-    <DrawerContent className="min-h-0">
+    <DrawerContent>
       <DrawerHeader className="space-y-1 text-left">
         <DrawerTitle>请求详情</DrawerTitle>
         <DrawerDescription className="break-words text-xs">

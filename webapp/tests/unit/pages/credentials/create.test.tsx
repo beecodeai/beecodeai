@@ -4,7 +4,7 @@
  * 覆盖：编辑页一次 credential/save（内容 + 可选归属/共享），未改动时保存禁用；
  * 创建页归属 Tab + 代码库选择。
  */
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useRepoStore } from '@/services/repo-store'
@@ -136,7 +136,9 @@ describe('CredentialForm', () => {
     await screen.findByDisplayValue('旧描述')
 
     fireEvent.click(screen.getByRole('button', { name: '更换归属' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Repo 8' }))
+    // RepoPicker 并入 PickerModal 后行无 aria-label，无障碍名含副行与「当前」；限定在弹层内定位，避免命中页面其它「Repo 8」
+    const repoDialog = await screen.findByRole('dialog', { name: '选择归属代码库' })
+    fireEvent.click(within(repoDialog).getByText('Repo 8').closest('button') as HTMLButtonElement)
     // 还没有任何请求发出
     expect(saveMock).not.toHaveBeenCalled()
 

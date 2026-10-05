@@ -35,7 +35,7 @@ export function DownloadConfirmSheet() {
   const Icon = getFileIcon(target?.filename ?? '')
   return (
     <Drawer open={target !== null} onOpenChange={(open) => !open && close()}>
-      <DrawerContent aria-describedby={undefined} className="min-h-0">
+      <DrawerContent aria-describedby={undefined}>
         <DrawerHeader className="pb-2">
           <DrawerTitle className="text-center">下载文件</DrawerTitle>
         </DrawerHeader>
