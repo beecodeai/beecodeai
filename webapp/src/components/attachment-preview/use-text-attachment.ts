@@ -35,6 +35,14 @@ export type TextAttachmentState =
       fileSize: number
     }
   | {
+      status: 'ready'
+      disposition: 'html'
+      content: null
+      imageUrl: null
+      htmlUrl: string
+      fileSize: number
+    }
+  | {
       status: 'error'
       disposition: null
       content: null
@@ -107,6 +115,20 @@ export function useTextAttachment(
             mediaUrl: url,
             mediaType: head.headers.get('content-type') ?? '',
             fileSize: Number.isFinite(mediaSize) ? mediaSize : 0,
+          })
+          return
+        }
+        if (disposition === 'html') {
+          // 网页交给 App 内 iframe 流式渲染，不读正文、不受 2 MiB 文本上限约束。
+          window.clearTimeout(timeoutId)
+          const htmlSize = Number.parseInt(head.headers.get('Content-Length') || '0', 10)
+          setState({
+            status: 'ready',
+            disposition: 'html',
+            content: null,
+            imageUrl: null,
+            htmlUrl: url,
+            fileSize: Number.isFinite(htmlSize) ? htmlSize : 0,
           })
           return
         }

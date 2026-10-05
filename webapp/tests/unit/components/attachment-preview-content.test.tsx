@@ -440,6 +440,35 @@ describe('TextAttachmentPreviewContent central actions', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
+  it('renders an HTML attachment in an iframe without reading the body', async () => {
+    mockFetch.mockResolvedValue(
+      new Response(null, {
+        headers: { 'Content-Length': '2048', 'content-type': 'text/html; charset=utf-8' },
+      }),
+    )
+    const { container } = render(
+      <TextAttachmentPreviewContent
+        target={{
+          kind: 'text',
+          filename: 'prototype.html',
+          typeFilename: 'prototype.html',
+          attachmentSrc: testAttachmentSrc,
+        }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    await waitFor(() => expect(container.querySelector('iframe')).not.toBeNull())
+    expect(container.querySelector('iframe')).toHaveAttribute(
+      'src',
+      'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
+    )
+    // HEAD 一次即可：HTML 不读正文
+    expect(mockFetch).toHaveBeenCalledOnce()
+    expect(screen.queryByText('原文模式')).not.toBeInTheDocument()
+    expect(screen.queryByText('复制全文')).not.toBeInTheDocument()
+  })
+
   it('downloads a Workfile through its live Server relay', async () => {
     mockFetch.mockResolvedValue(
       new Response('live', {
