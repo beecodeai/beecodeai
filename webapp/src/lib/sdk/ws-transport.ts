@@ -39,6 +39,8 @@ export interface WsTransportConfig {
   credentialProvider?: () => Promise<string | null>
   onHandshakeRejected?: () => void
   connectTimeoutMs?: number
+  /** 非 initial（retry/foreground/online）建连超时；initial 仍用 connectTimeoutMs */
+  attemptTimeoutMs?: number
   reconnect?: { enabled?: boolean; baseDelayMs?: number; maxDelayMs?: number }
   heartbeat?: { intervalMs?: number; pongTimeoutMs?: number }
 }
@@ -109,6 +111,7 @@ interface TerminateOptions {
 const DEFAULT_BASE_DELAY_MS = 1000
 const DEFAULT_MAX_DELAY_MS = 30_000
 const DEFAULT_CONNECT_TIMEOUT_MS = 8_000
+const DEFAULT_ATTEMPT_TIMEOUT_MS = 3_000
 const DEFAULT_HEARTBEAT_INTERVAL_MS = 30_000
 const DEFAULT_PONG_TIMEOUT_MS = 10_000
 
@@ -130,6 +133,7 @@ export class WsTransport {
   private readonly rpc: WsRpc
   private readonly reconnectCfg: { enabled: boolean; baseDelayMs: number; maxDelayMs: number }
   private readonly connectTimeoutMs: number
+  private readonly attemptTimeoutMs: number
   private readonly heartbeatMs: number
   private readonly pongTimeoutMs: number
   private readonly url: string
@@ -148,6 +152,7 @@ export class WsTransport {
       maxDelayMs: config.reconnect?.maxDelayMs ?? DEFAULT_MAX_DELAY_MS,
     }
     this.connectTimeoutMs = config.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS
+    this.attemptTimeoutMs = config.attemptTimeoutMs ?? DEFAULT_ATTEMPT_TIMEOUT_MS
     this.heartbeatMs = config.heartbeat?.intervalMs ?? DEFAULT_HEARTBEAT_INTERVAL_MS
     this.pongTimeoutMs = config.heartbeat?.pongTimeoutMs ?? DEFAULT_PONG_TIMEOUT_MS
 
@@ -297,6 +302,7 @@ export class WsTransport {
       'beecodeai.session',
       `beecodeai.token.${token}`,
     ])
+    const timeoutMs = origin === 'initial' ? this.connectTimeoutMs : this.attemptTimeoutMs
     let resolvePromise!: () => void
     let rejectPromise!: (error: Error) => void
     const promise = new Promise<void>((resolve, reject) => {
@@ -322,15 +328,11 @@ export class WsTransport {
 
     generation.connectTimer = setTimeout(() => {
       if (!this.isActiveGeneration(id)) return
-      const error = new SdkError(
-        `WS connect timed out after ${this.connectTimeoutMs}ms`,
-        0,
-        'Timeout',
-      )
+      const error = new SdkError(`WS connect timed out after ${timeoutMs}ms`, 0, 'Timeout')
       this.logger.warn('WS attempt timed out', {
         attemptId: id,
         origin,
-        timeoutMs: this.connectTimeoutMs,
+        timeoutMs,
         requestId,
       })
       this.terminateGeneration(id, error, {
@@ -338,7 +340,7 @@ export class WsTransport {
         closeCode: 4000,
         closeReason: 'Connect timeout',
       })
-    }, this.connectTimeoutMs)
+    }, timeoutMs)
 
     ws.onopen = () => {
       if (

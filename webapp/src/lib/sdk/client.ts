@@ -47,6 +47,7 @@ export interface SdkClientConfig {
   reconnect?: { enabled?: boolean; baseDelayMs?: number; maxDelayMs?: number }
   heartbeat?: { intervalMs?: number }
   connectTimeoutMs?: number
+  attemptTimeoutMs?: number
   requestTimeoutMs?: number
 }
 
@@ -115,6 +116,7 @@ export class SdkClient {
       reconnect: config.reconnect,
       heartbeat: config.heartbeat,
       connectTimeoutMs: config.connectTimeoutMs,
+      attemptTimeoutMs: config.attemptTimeoutMs,
       credentialProvider: config.credentialProvider,
       onHandshakeRejected: config.onWsHandshakeRejected,
     })
