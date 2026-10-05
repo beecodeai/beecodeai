@@ -289,6 +289,85 @@ describe('WsTransport — 连接生命周期', () => {
     expect(MockWebSocket.instances).toHaveLength(2)
   })
 
+  it('非 initial（retry）握手超过 attemptTimeoutMs 后结束并进入退避重连', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    const logger = makeLogger()
+    const { t, ws } = await connected({
+      logger,
+      reconnect: { enabled: true, baseDelayMs: 100 },
+      connectTimeoutMs: 8000,
+      attemptTimeoutMs: 3000,
+    })
+
+    ws.closeEvent(1006, 'lost')
+    expect(t.status).toBe('reconnecting')
+
+    await vi.advanceTimersByTimeAsync(100)
+    expect(MockWebSocket.instances).toHaveLength(2)
+    const retry = MockWebSocket.instances[1]
+
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(retry.closeCalls).toHaveLength(0)
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(logger.warn).toHaveBeenCalledWith(
+      'WS attempt timed out',
+      expect.objectContaining({ origin: 'retry', timeoutMs: 3000 }),
+    )
+  })
+
+  it('foreground attempt 同样走 attemptTimeoutMs', async () => {
+    vi.useFakeTimers()
+    const logger = makeLogger()
+    const { t } = await connected({
+      logger,
+      reconnect: { enabled: false },
+      connectTimeoutMs: 8000,
+      attemptTimeoutMs: 3000,
+    })
+
+    const recovery = t.reconnectNow('foreground')
+    recovery.catch(() => undefined)
+    expect(t.status).toBe('reconnecting')
+    const foreground = MockWebSocket.instances[1]
+
+    await vi.advanceTimersByTimeAsync(2999)
+    expect(foreground.closeCalls).toHaveLength(0)
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(logger.warn).toHaveBeenCalledWith(
+      'WS attempt timed out',
+      expect.objectContaining({ origin: 'foreground', timeoutMs: 3000 }),
+    )
+    expect(t.status).toBe('disconnected')
+  })
+
+  it('initial attempt 仍使用 connectTimeoutMs，不受 attemptTimeoutMs 影响', async () => {
+    vi.useFakeTimers()
+    const logger = makeLogger()
+    const t = new WsTransport({
+      url: URL,
+      logger,
+      reconnect: { enabled: false },
+      connectTimeoutMs: 8000,
+      attemptTimeoutMs: 3000,
+    })
+    const p = t.connect()
+    const rejection = expect(p).rejects.toMatchObject({ code: 'Timeout' })
+
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(t.status).toBe('connecting')
+
+    await vi.advanceTimersByTimeAsync(5000)
+    await rejection
+    expect(logger.warn).toHaveBeenCalledWith(
+      'WS attempt timed out',
+      expect.objectContaining({ origin: 'initial', timeoutMs: 8000 }),
+    )
+    expect(t.status).toBe('disconnected')
+  })
+
   it('握手阶段 onclose 失败后进入退避重连，而不是停在 disconnected', async () => {
     vi.useFakeTimers()
     vi.spyOn(Math, 'random').mockReturnValue(0.5)
