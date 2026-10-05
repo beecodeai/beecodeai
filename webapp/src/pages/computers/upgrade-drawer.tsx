@@ -71,8 +71,8 @@ export function UpgradeDrawer({
         ? '升级超时'
         : failed
           ? '升级失败'
-          : selected
-            ? `${downgrade ? '降级到' : '升级到'} ${selected}`
+          : downgrade
+            ? '降级守护进程'
             : '升级守护进程'
 
   const description = processing
@@ -83,7 +83,7 @@ export function UpgradeDrawer({
         ? '升级超时，请稍后刷新查看'
         : failed
           ? '升级失败，请重试'
-          : '升级只替换这台电脑上的守护进程，正在运行的对话不受影响。'
+          : '升级会重启守护进程，正在运行的对话会中断。'
 
   function close(): void {
     if (finished || failed) onReset()
@@ -93,7 +93,7 @@ export function UpgradeDrawer({
   return (
     <Drawer open={open} onOpenChange={(value) => (value ? onOpenChange(true) : close())}>
       <DrawerContent>
-        <DrawerHeader className="text-left">
+        <DrawerHeader>
           <DrawerTitle>{title}</DrawerTitle>
           <DrawerDescription className="mt-2 leading-6">{description}</DrawerDescription>
         </DrawerHeader>

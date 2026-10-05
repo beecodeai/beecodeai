@@ -9,10 +9,6 @@ import { Button, FormField, Input } from '@/components/ui'
 import { isSdkError } from '@/lib/sdk'
 import { useComputerStore } from '@/services/computer-store'
 
-export interface ComputerCreateState {
-  justCreated: boolean
-}
-
 /** 创建电脑：成功后直接落到详情页，由详情页承接安装指引 */
 export function ComputerCreate() {
   const navigate = useNavigate()
@@ -26,11 +22,8 @@ export function ComputerCreate() {
     setSaving(true)
     try {
       const created = await createComputer(trimmed)
-      toast.success('电脑已创建，按指引在电脑上完成安装')
-      navigate(`/computers/${created.id}`, {
-        replace: true,
-        state: { justCreated: true } satisfies ComputerCreateState,
-      })
+      // 详情页的未安装态本来就常驻展开安装指引，不需要跨页标记
+      navigate(`/computers/${created.id}`, { replace: true })
     } catch (error) {
       // 重名是预期业务状态，不作为异常噪音上报；其余错误可能含英文/内部术语，
       // 不上界面，以 Error 实体作为首参记录，让全局诊断拦截器完整保留 message 与调用栈
@@ -60,9 +53,6 @@ export function ComputerCreate() {
             />
           </FormField>
         </div>
-        <p className="px-4 py-3 text-xs text-muted-foreground">
-          创建后会进入电脑详情页，那里有安装指引；之后可随时回来重新安装。
-        </p>
       </div>
       <PageFooter>
         <Button

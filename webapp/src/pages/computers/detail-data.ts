@@ -97,7 +97,8 @@ export interface ComputerDetailData {
   lastKnown: boolean
   closingSessionId: number | null
   refreshAll(): Promise<void>
-  rename(name: string): Promise<void>
+  /** 重命名；成功返回 null，失败返回可就地展示的人话错误 */
+  rename(name: string): Promise<string | null>
   /** Server 确认删除提交后返回 true（含未知结果回读确认）；失败返回 false */
   remove(): Promise<boolean>
   closeSession(sessionId: number): Promise<void>
@@ -253,18 +254,23 @@ export function useComputerDetailData(computerId: number | undefined) {
   }
 
   const rename = useCallback(
-    async (name: string) => {
-      if (computerId === undefined || !name.trim()) return
-      setMutationError(null)
+    async (name: string): Promise<string | null> => {
+      if (computerId === undefined || !name.trim()) return '请输入名称'
       try {
         await useComputerStore.getState().renameComputer(computerId, name)
         const actual = await loadCentral()
         if (actual) toast.success('名称已更新')
+        return null
       } catch (error) {
-        setMutationError(errorMessage(error))
+        // 重名是预期业务状态，重命名对话框内就地提示
+        if (isSdkError(error) && error.code === 'ObjectAlreadyExists') {
+          return '已存在同名的电脑，换一个名称再试'
+        }
+        const message = errorMessage(error)
         if (isSdkError(error) && (error.code === 'OutcomeUnknown' || error.code === 'Timeout')) {
           await loadCentral()
         }
+        return message
       }
     },
     [computerId, loadCentral],

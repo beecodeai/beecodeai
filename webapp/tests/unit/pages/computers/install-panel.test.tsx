@@ -68,26 +68,41 @@ describe('InstallPanel', () => {
     status.mockResolvedValue(statusBody())
   })
 
-  it('renders the Server-supplied POSIX command and hides Windows automation behind the advanced fold', async () => {
+  it('defaults to macOS/Linux and keeps Windows content behind the tab', async () => {
     installConfig.mockResolvedValue(result)
     render(<InstallPanel computerId={7} />)
 
     expect(await screen.findByText(posixCommand)).toBeInTheDocument()
-    expect(screen.getByText('1. 在目标电脑上安装（安装最新版本）')).toBeInTheDocument()
-    expect(screen.getByText('安装配置 24 小时内有效；重新打开页面会自动续期。')).toBeInTheDocument()
+    expect(screen.getByText('按下面步骤操作即可。')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'macOS / Linux' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    )
+    expect(screen.getByRole('tab', { name: 'Windows' })).toHaveAttribute('aria-selected', 'false')
+    // Windows 的下载/配置码/PowerShell 只在 Windows tab 出现
+    expect(screen.queryByText(windowsCommand)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '下载艺爪编程安装程序.exe' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Windows' }))
+    expect(screen.getByText('第 1 步：下载安装程序')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '下载艺爪编程安装程序.exe' })).toBeInTheDocument()
+    expect(screen.getByText(daemonInstallConfig)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制配置码' })).toBeInTheDocument()
     expect(screen.queryByText(windowsCommand)).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /高级：自动化部署命令/ }))
     expect(screen.getByText(windowsCommand)).toBeInTheDocument()
   })
 
-  it('copies the POSIX command, config code and automation command verbatim', async () => {
+  it('copies the POSIX command, then the Windows config code and automation command', async () => {
     installConfig.mockResolvedValue(result)
     render(<InstallPanel computerId={7} />)
     await screen.findByText(posixCommand)
 
     fireEvent.click(screen.getByRole('button', { name: '复制命令' }))
     expect(copy).toHaveBeenCalledWith(posixCommand)
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Windows' }))
     fireEvent.click(screen.getByRole('button', { name: '复制配置码' }))
     expect(copy).toHaveBeenCalledWith(daemonInstallConfig)
 
@@ -96,11 +111,12 @@ describe('InstallPanel', () => {
     expect(copy).toHaveBeenCalledWith(windowsCommand)
   })
 
-  it('shows the config code and links the Windows installer from the browser-reachable Server base', async () => {
+  it('shows the config code and links the Windows installer from the Windows tab', async () => {
     installConfig.mockResolvedValue(result)
     render(<InstallPanel computerId={7} />)
     await screen.findByText(posixCommand)
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Windows' }))
     expect(screen.getByText(daemonInstallConfig)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: '下载艺爪编程安装程序.exe' })).toHaveAttribute(
       'href',
