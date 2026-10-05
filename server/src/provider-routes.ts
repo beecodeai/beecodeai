@@ -10,6 +10,7 @@ import {
 import {
   IdSchema,
   NameSchema,
+  NullableHttpUrlSchema,
   objectNotFound as nf,
   parse,
   type Register,
@@ -24,14 +25,6 @@ import { RpcError, type RpcHandler } from './rpc.js'
 import type { SecretBox } from './secret-box.js'
 import { SECRET_AAD } from './secret-fields.js'
 
-const UrlSchema = z
-  .string()
-  .trim()
-  .url()
-  .refine((value) => ['http:', 'https:'].includes(new URL(value).protocol))
-
-const NullableUrlSchema = z.union([UrlSchema, z.literal('').transform(() => null), z.null()])
-
 const ModelsSchema = z
   .array(z.object({ id: z.string().trim().min(1) }).strict())
   .min(1)
@@ -42,8 +35,8 @@ const ModelsSchema = z
 const ProviderFieldsBaseSchema = z.object({
   name: NameSchema,
   apiKey: z.string().trim().min(1),
-  anthropicUrl: NullableUrlSchema.optional(),
-  openaiUrl: NullableUrlSchema.optional(),
+  anthropicUrl: NullableHttpUrlSchema.optional(),
+  openaiUrl: NullableHttpUrlSchema.optional(),
   isSupportResponsesApi: z.boolean().optional(),
   /** 该 Provider 是否经本机模型网关；默认 false。 */
   localGatewayEnabled: z.boolean().optional(),

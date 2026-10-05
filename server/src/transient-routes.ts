@@ -3,7 +3,14 @@ import { z } from 'zod'
 import { runAgentSelfTest } from './agent-self-test.js'
 import { recordAuditStandalone, requireAuditActor } from './audit.js'
 import { isCanonicalBuildId } from './build-id-format.js'
-import { assertComputer, IdSchema, parse, type Register, sql } from './business-shared.js'
+import {
+  assertComputer,
+  IdSchema,
+  NullableHttpUrlSchema,
+  parse,
+  type Register,
+  sql,
+} from './business-shared.js'
 import { canonicalComputerPlatform } from './computer-platform.js'
 import { listDaemonBuildIds, resolveServerArtifactsDir } from './daemon-artifacts.js'
 import { DaemonClientError } from './daemon-client.js'
@@ -471,18 +478,9 @@ async function storedProviderApiKey(
 }
 
 const providerSelfTest: RpcHandler = async (ctx, raw) => {
-  const nullableUrl = z.union([
-    z
-      .string()
-      .trim()
-      .url()
-      .refine((value) => ['http:', 'https:'].includes(new URL(value).protocol)),
-    z.literal('').transform(() => null),
-    z.null(),
-  ])
   const common = {
-    anthropicUrl: nullableUrl,
-    openaiUrl: nullableUrl,
+    anthropicUrl: NullableHttpUrlSchema,
+    openaiUrl: NullableHttpUrlSchema,
     isSupportResponsesApi: z.boolean(),
     modelId: z.string().trim().min(1),
   }
