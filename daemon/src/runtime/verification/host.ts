@@ -144,6 +144,11 @@ export class RuntimeVerificationHost {
     return this.options.providerConfig.localGatewayEnabled === true
   }
 
+  /** 本次考卷针对的 managed Runtime 类型。 */
+  get runtimeType(): ManagedRuntimeType {
+    return this.options.runtimeType
+  }
+
   /** 该 session 的 providerEnv 是否被改写为指向本机网关。 */
   localGatewayAttached(sessionId: number): boolean {
     return this.gatewaySessions.has(sessionId)

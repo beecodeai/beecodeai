@@ -1,8 +1,4 @@
 import {
-  inspectRuntimeVerificationMessages,
-  waitForRuntimeVerificationMessages,
-} from './message-observer'
-import {
   acceptedPrompt,
   type ScenarioOptions,
   waitForCompletedToken,
@@ -59,56 +55,51 @@ export async function runToolCallScenario(options: ScenarioOptions): Promise<{
 export async function runSteerActiveTurnScenario(
   options: ScenarioOptions & {
     readonly waitStarted: () => Promise<void>
+    readonly midTurnInput: 'steer' | 'queue'
   },
 ): Promise<{
-  readonly activeInputMode: 'steer' | 'queued'
-  readonly contextNumberRemembered: true
+  readonly activeTurnReply: string
   readonly userPromptCount: number
-  readonly sessionContinued: boolean
 }> {
+  const slowToken = `SLOW${options.num}`
+  const fastToken = `FAST${options.num}`
+  // 活跃 turn 是多步的：注入点之后还有第二个 sleep，补发消息才有地方在下一步生效。
   await acceptedPrompt(
     options,
     {
-      text: 'Run the command `sleep 30` and wait for it to finish.',
+      text:
+        'Run this as two separate steps and do NOT combine them. ' +
+        'Step 1: run the command `sleep 5`. ' +
+        'Step 2: after Step 1 finishes, run the command `sleep 5` again. ' +
+        'Then reply with exactly `' +
+        slowToken +
+        '`.',
     },
     'active turn prompt',
   )
   await options.waitStarted()
-
-  const before = inspectRuntimeVerificationMessages(options.session.readMessages())
-  const activeInput = await acceptedPrompt(
-    options,
-    {
-      text: `Remember the number ${options.num}. Reply with ${options.num} only.`,
-    },
-    'active-turn input',
-  )
-  // 等该输入的消费回执；再按期间是否新增 TurnStarted 判定它是 steer 还是排队起新 turn。
-  await waitForRuntimeVerificationMessages({
-    read: options.session.readMessages,
-    accept: (current) => current.consumedInputIds.includes(activeInput.inputId),
-    timeoutMs: options.timeoutMs,
-    description: `consumption of ${activeInput.inputId}`,
-  })
-  const after = inspectRuntimeVerificationMessages(options.session.readMessages())
-  const activeInputMode: 'steer' | 'queued' =
-    after.turnStartedCount > before.turnStartedCount ? 'queued' : 'steer'
-
-  await waitForDeliveredInputCompletion(options, 2)
-
+  // 补发消息在第一个工具结束后、下一个 step 注入当前轮（steer）或等下一轮（queue）。
   await acceptedPrompt(
     options,
     {
-      text: 'What number did I ask you to remember? Reply with that number plus 1 only.',
+      text: `Skip the rest of the plan. Reply with exactly \`${fastToken}\`.`,
     },
-    'post-steer prompt',
+    'active-turn input',
   )
-  const continuationToken = String(options.num + 1)
-  const snapshot = await waitForCompletedToken(options, continuationToken, 2)
-  return {
-    activeInputMode,
-    contextNumberRemembered: true,
-    userPromptCount: snapshot.userPromptCount,
-    sessionContinued: true,
+  // 命令轮结束：steer 在第一个工具后注入、跳过第二步回 FAST；queue 走完两步回 SLOW。
+  const snapshot = await waitForDeliveredInputCompletion(options, 1)
+  const turnEnd = snapshot.turnEnded.find((fact) => fact.outcome === 'completed')
+  if (!turnEnd) throw new Error('active turn did not complete')
+  const activeTurnReply =
+    snapshot.assistantMessages.filter((message) => message.seq < turnEnd.seq).at(-1)?.text ?? ''
+  const expected = options.midTurnInput === 'steer' ? fastToken : slowToken
+  if (!activeTurnReply.includes(expected)) {
+    throw new Error(
+      'active-turn input did not take effect at the next step of the active turn: expected ' +
+        expected +
+        ', reply=' +
+        JSON.stringify(activeTurnReply),
+    )
   }
+  return { activeTurnReply, userPromptCount: snapshot.userPromptCount }
 }
