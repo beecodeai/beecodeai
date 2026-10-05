@@ -111,7 +111,7 @@ function uploadAttachment(form: FormData) {
     body: form,
   })
 }
-async function getAttachment(path: string) {
+async function getAttachment(path: string, range?: string) {
   await target.client.query(
     `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt")
      VALUES (2147483000,1,'Attachment reader',$1,1,1)
@@ -120,7 +120,10 @@ async function getAttachment(path: string) {
   )
   await encryptSeededSecrets(target.database.orm)
   return fetch(`${base}/api/attachment/${path}`, {
-    headers: { authorization: `Computer ${attachmentComputerToken}` },
+    headers: {
+      authorization: `Computer ${attachmentComputerToken}`,
+      ...(range ? { range } : {}),
+    },
   })
 }
 
@@ -1933,8 +1936,9 @@ describe('center secrets, workflow, context, and attachments', () => {
         `inline; filename*=UTF-8''${encodeURIComponent(source!.filename)}`,
       )
       expect(downloaded.headers.get('access-control-expose-headers')).toBe(
-        'Content-Length,Content-Disposition',
+        'Content-Length,Content-Disposition,Content-Range,Accept-Ranges',
       )
+      expect(downloaded.headers.get('accept-ranges')).toBe('bytes')
       expect(downloaded.status).toBe(200)
       expect(downloaded.headers.get('content-type')).toBe(source?.expectedMediaType)
       expect(downloaded.headers.get('content-length')).toBe(String(source?.bytes.length))
@@ -1948,6 +1952,34 @@ describe('center secrets, workflow, context, and attachments', () => {
       )
       expect(new Uint8Array(await namedDownload.arrayBuffer())).toEqual(source?.bytes)
     }
+  })
+
+  it('serves attachment byte ranges for media playback', async () => {
+    const body = new Uint8Array(1000)
+    for (let index = 0; index < body.length; index += 1) body[index] = index % 256
+    const form = new FormData()
+    form.set('file', new File([body], 'clip.mp4', { type: 'video/mp4' }))
+    const uploaded = await uploadAttachment(form)
+    expect(uploaded.status).toBe(200)
+    const attachment = (await uploaded.json()) as { attachmentRef: string }
+    const path = String(attachment.attachmentRef).slice('mention://attachment/'.length)
+
+    const partial = await getAttachment(path, 'bytes=100-199')
+    expect(partial.status).toBe(206)
+    expect(partial.headers.get('accept-ranges')).toBe('bytes')
+    expect(partial.headers.get('content-range')).toBe('bytes 100-199/1000')
+    expect(partial.headers.get('content-length')).toBe('100')
+    expect(new Uint8Array(await partial.arrayBuffer())).toEqual(body.slice(100, 200))
+
+    const openEnded = await getAttachment(path, 'bytes=900-')
+    expect(openEnded.status).toBe(206)
+    expect(openEnded.headers.get('content-range')).toBe('bytes 900-999/1000')
+    expect(new Uint8Array(await openEnded.arrayBuffer())).toEqual(body.slice(900))
+
+    const suffix = await getAttachment(path, 'bytes=-100')
+    expect(suffix.status).toBe(206)
+    expect(suffix.headers.get('content-range')).toBe('bytes 900-999/1000')
+    expect(new Uint8Array(await suffix.arrayBuffer())).toEqual(body.slice(900))
   })
 
   it('sandboxes document attachments while keeping scripts available', async () => {

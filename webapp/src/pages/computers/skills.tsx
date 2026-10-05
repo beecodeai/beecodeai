@@ -247,7 +247,7 @@ export function ComputerSkillDetailPage() {
                 {description}
               </p>
             )}
-            <MarkdownContent content={body} className="p-4" variant="document" />
+            <MarkdownContent content={body} className="p-4" variant="document" readonly />
           </>
         )}
       </div>

@@ -370,6 +370,7 @@ describe('Workfile routes', () => {
 
     expect(response.status).toBe(200)
     expect(response.headers.get('content-disposition')).toBe("inline; filename*=UTF-8''report.md")
+    expect(response.headers.get('accept-ranges')).toBeNull()
     expect(await response.text()).toBe('current')
   })
 

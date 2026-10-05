@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { NativeBackCoordinator } from '@/app/native-back-coordinator'
-import { DownloadConfirmSheet } from '@/components/attachment-preview/download-confirm-sheet'
+import { ActionSheet } from '@/components/attachment-preview/action-sheet'
 import { ErrorBoundary } from '@/components/error-boundary'
 import { Toaster } from '@/components/ui/sonner'
 import { UserCardSheet } from '@/components/user-card/user-card-sheet'
@@ -19,7 +19,7 @@ export function PlatformShell({ children }: PlatformShellProps) {
       style={{ paddingTop: 'var(--safe-area-top)' }}
     >
       <NativeBackCoordinator />
-      <DownloadConfirmSheet />
+      <ActionSheet />
       <UserCardSheet />
       <Toaster
         position="top-center"

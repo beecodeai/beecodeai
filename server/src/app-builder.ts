@@ -93,7 +93,7 @@ export function buildApp({
         'X-Request-Id',
         'X-BeeCodeAI-Caller-Session-Id',
       ],
-      exposeHeaders: ['Content-Length', 'Content-Disposition'],
+      exposeHeaders: ['Content-Length', 'Content-Disposition', 'Content-Range', 'Accept-Ranges'],
     }),
   )
   const binaryResponse = (
@@ -104,8 +104,13 @@ export function buildApp({
     const headers: Record<string, string> = {
       'content-type': result.mediaType,
       'x-request-id': requestId,
+      ...(result.acceptRanges ? { 'accept-ranges': 'bytes' } : {}),
       'content-length': String(result.sizeBytes),
       ...fileResponseSecurityHeaders,
+    }
+    if (result.range) {
+      headers['content-range'] =
+        `bytes ${result.range.start}-${result.range.end}/${result.range.total}`
     }
     const csp = contentSecurityPolicyForMediaType(result.mediaType)
     if (csp) headers['content-security-policy'] = csp
@@ -114,7 +119,7 @@ export function buildApp({
       headers['content-disposition'] = contentDisposition(filename, disposition.download)
     }
     return new Response(result.stream, {
-      status: 200,
+      status: result.range ? 206 : 200,
       headers,
     })
   }
@@ -156,8 +161,16 @@ export function buildApp({
         ),
         value,
         actor,
+        ctx.req.header('range'),
       )
-      logHttpOut(requestId, ctx.req.method, ctx.req.path, 200, Date.now() - start, result.sizeBytes)
+      logHttpOut(
+        requestId,
+        ctx.req.method,
+        ctx.req.path,
+        result.range ? 206 : 200,
+        Date.now() - start,
+        result.sizeBytes,
+      )
       return binaryResponse(result, requestId, {
         requestedFilename: ctx.req.query('name'),
         download: ctx.req.query('download') === '1',

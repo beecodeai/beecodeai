@@ -11,14 +11,17 @@ import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import remarkBreaks from 'remark-breaks'
 import remarkMath from 'remark-math'
-import { toast } from 'sonner'
-import { useDownloadConfirmStore } from '@/components/attachment-preview/download-confirm-store'
+import {
+  type ActionSheetAction,
+  useActionSheetStore,
+} from '@/components/attachment-preview/action-sheet-store'
 import type {
   AttachmentPreviewRequestHandler,
   TextAttachmentInfo,
 } from '@/components/attachment-preview/types'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
+import { fileActionKind } from '@/utils/file-action'
 import {
   buildFileResourceUrl,
   extractStoredFilename,
@@ -27,7 +30,6 @@ import {
   isFileResourceUrl,
   withExtensionFallback,
 } from '@/utils/file-resource-url'
-import { needsDownloadFilename } from '@/utils/open-link'
 import { CodeBlock } from './code-block'
 import { InlineCode } from './inline-code'
 import { MermaidBlock } from './mermaid-block'
@@ -63,12 +65,14 @@ interface MarkdownContentProps {
   enableImagePreview?: boolean
   onMentionClick?: (mention: MentionInfo) => void
   onPreviewRequest?: AttachmentPreviewRequestHandler
-  onAttachmentClick?: (url: string) => void
-  onLinkClick?: (url: string) => void
   pullRequestLinks?: PullRequestLink[]
   onPullRequestClick?: (link: PullRequestLink) => void
   fileAccessPaths?: Record<string, string>
   imagePreviewKeyPrefix?: string
+  /** 轻量只读：所有链接点击只弹「复制链接」Sheet，mermaid/svg 按普通代码块。 */
+  readonly?: boolean
+  /** 是否把 svg 代码块渲染为内联 SVG；只读模式关闭。 */
+  enableSvg?: boolean
 }
 
 function MarkdownImage({
@@ -157,6 +161,12 @@ function markdownLinkText(node: React.ReactNode): string {
   return ''
 }
 
+/** 链接 Sheet 标题用的锚文本；空白或只有图标时返回 undefined。 */
+function markdownLinkLabel(node: React.ReactNode): string | undefined {
+  const label = markdownLinkText(node).replace(/\s+/g, ' ').trim()
+  return label.length > 0 ? label : undefined
+}
+
 /** Repair an unfinished fenced block while assistant content is streaming. */
 function repairMarkdown(markdown: string): string {
   const fenceCount = (markdown.match(/^```/gm) || []).length
@@ -170,6 +180,13 @@ export function transformMarkdownUrl(url: string): string {
   return ''
 }
 
+/** 普通外链按协议给出 Sheet 动作。 */
+function linkActions(href: string): ActionSheetAction[] {
+  if (/^mailto:/i.test(href)) return ['copy-email']
+  if (/^tel:/i.test(href)) return ['copy-phone']
+  return ['copy-link', 'open-in-browser']
+}
+
 export const MarkdownContent = memo(function MarkdownContent({
   content,
   className,
@@ -179,14 +196,14 @@ export const MarkdownContent = memo(function MarkdownContent({
   enableImagePreview = false,
   onMentionClick,
   onPreviewRequest,
-  onAttachmentClick,
-  onLinkClick,
   pullRequestLinks = [],
   onPullRequestClick,
   fileAccessPaths,
   imagePreviewKeyPrefix,
+  readonly = false,
+  enableSvg = true,
 }: MarkdownContentProps) {
-  const requestDownloadConfirmation = useDownloadConfirmStore((state) => state.request)
+  const requestActionSheet = useActionSheetStore((state) => state.request)
   const displayContent = isStreaming ? repairMarkdown(content) : content
 
   const components = {
@@ -198,7 +215,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       const isBlock = /language-/.test(codeClassName || '') || String(children).includes('\n')
 
       if (isBlock) {
-        if (enableMermaid && lang.toLowerCase() === 'mermaid') {
+        if (!readonly && enableMermaid && lang.toLowerCase() === 'mermaid') {
           return (
             <MermaidBlock
               definition={rawCode}
@@ -207,7 +224,7 @@ export const MarkdownContent = memo(function MarkdownContent({
             />
           )
         }
-        if (lang.toLowerCase() === 'svg') {
+        if (!readonly && enableSvg && lang.toLowerCase() === 'svg') {
           return (
             <SvgBlock
               source={rawCode}
@@ -230,6 +247,27 @@ export const MarkdownContent = memo(function MarkdownContent({
     a(props: React.HTMLAttributes<HTMLAnchorElement> & { href?: string }) {
       const { href, ...anchorProps } = props
       if (!href) return <a {...anchorProps}>{props.children}</a>
+
+      // 只读：所有链接点击只弹「复制链接」小 Sheet，不跳转、不预览。
+      if (readonly) {
+        return (
+          <a
+            href={href}
+            onClick={(event) => {
+              event.preventDefault()
+              requestActionSheet({
+                kind: 'link',
+                href,
+                label: markdownLinkLabel(props.children),
+                actions: ['copy-link'],
+              })
+            }}
+            className="text-primary underline hover:opacity-80 cursor-pointer"
+          >
+            {props.children}
+          </a>
+        )
+      }
 
       const mentionMatch = href.match(
         /^mention:\/\/(agent|user|task|credential|repo|memory|taskevent)\/(.+)$/i,
@@ -272,17 +310,26 @@ export const MarkdownContent = memo(function MarkdownContent({
         const url = buildFileResourceUrl(href, { filename }, fileAccessPaths)
         const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
           event.preventDefault()
-          // 下载类扩展名统一先弹「下载确认」（零请求）；其余打开预览面板，
-          // 由面板内的探测按 Server 响应 Content-Type 分流（markdown/text/external）
-          if (needsDownloadFilename(typeFilename)) {
-            requestDownloadConfirmation({ attachmentSrc: href, filename, typeFilename })
+          const kind = fileActionKind(typeFilename)
+          // 下载类 → 只下载；选择类（pdf/html）→ 预览 / 下载；其余 → App 内预览面板
+          if (kind !== 'preview') {
+            requestActionSheet({
+              kind: 'file',
+              attachmentSrc: href,
+              filename,
+              typeFilename,
+              actions: kind === 'choice' ? ['preview', 'download'] : ['download'],
+            })
             return
           }
           if (!onPreviewRequest) {
-            void getFileResourceUrl(href, { filename }, fileAccessPaths).then(
-              (resolvedUrl) => onAttachmentClick?.(resolvedUrl),
-              () => toast.error('文件链接获取失败，请稍后重试'),
-            )
+            requestActionSheet({
+              kind: 'file',
+              attachmentSrc: href,
+              filename,
+              typeFilename,
+              actions: ['preview', 'download'],
+            })
             return
           }
           onPreviewRequest({
@@ -341,7 +388,12 @@ export const MarkdownContent = memo(function MarkdownContent({
           href={href}
           onClick={(event) => {
             event.preventDefault()
-            onLinkClick?.(href)
+            requestActionSheet({
+              kind: 'link',
+              href,
+              label: markdownLinkLabel(props.children),
+              actions: linkActions(href),
+            })
           }}
           className="text-primary underline hover:opacity-80 cursor-pointer"
         >

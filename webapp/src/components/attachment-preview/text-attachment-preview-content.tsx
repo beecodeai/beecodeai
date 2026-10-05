@@ -9,7 +9,8 @@ import { errorText } from '@/lib/sdk'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
 import { getClient } from '@/services/agent-client'
 import { fileResourceKind, getFileResourceUrl } from '@/utils/file-resource-url'
-import { openAttachment, openLink, openLinkInBrowser } from '@/utils/open-link'
+import { openLinkInBrowser } from '@/utils/open-link'
+import { useActionSheetStore } from './action-sheet-store'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
 import { downloadPreviewFile } from './download-preview-file'
 import { ImagePreviewContent } from './image-preview-content'
@@ -191,7 +192,16 @@ export function TextAttachmentPreviewContent({
   pullRequestLinks,
   onPullRequestClick,
 }: TextAttachmentPreviewContentProps) {
-  const attachment = useTextAttachment(target.attachmentSrc, onClose)
+  const requestActionSheet = useActionSheetStore((state) => state.request)
+  const attachment = useTextAttachment(target.attachmentSrc, onClose, () => {
+    requestActionSheet({
+      kind: 'file',
+      attachmentSrc: target.attachmentSrc,
+      filename: target.filename,
+      typeFilename: target.typeFilename,
+      actions: ['preview', 'download'],
+    })
+  })
   const { content, fileSize, status, disposition, imageUrl } = attachment
   const [mode, setMode] = useState<PreviewMode>('reading')
   const [resolvedPullRequestLinks, setResolvedPullRequestLinks] = useState<PullRequestLink[]>([])
@@ -249,6 +259,20 @@ export function TextAttachmentPreviewContent({
         <p className="text-sm text-muted-foreground break-all">{attachment.error}</p>
       </div>
     )
+  } else if (attachment.status === 'ready' && attachment.disposition === 'media') {
+    const mediaUrl = attachment.mediaUrl
+    const mediaType = attachment.mediaType
+    body = (
+      <div className="flex min-h-0 flex-1 items-center justify-center bg-black">
+        {mediaType.startsWith('audio/') ? (
+          // biome-ignore lint/a11y/useMediaCaption: 用户上传的媒体没有字幕轨
+          <audio src={mediaUrl} controls className="w-full px-4" />
+        ) : (
+          // biome-ignore lint/a11y/useMediaCaption: 用户上传的媒体没有字幕轨
+          <video src={mediaUrl} controls playsInline className="max-h-full max-w-full" />
+        )}
+      </div>
+    )
   } else if (content !== null) {
     if (!isMarkdown || mode === 'raw') {
       if (highlightLang && mode !== 'raw') {
@@ -272,8 +296,6 @@ export function TextAttachmentPreviewContent({
             onMentionClick={onMentionClick}
             pullRequestLinks={pullRequestLinks ?? resolvedPullRequestLinks}
             onPullRequestClick={onPullRequestClick}
-            onAttachmentClick={(url) => void openAttachment(url)}
-            onLinkClick={(url) => void openLink(url)}
           />
         </div>
       )

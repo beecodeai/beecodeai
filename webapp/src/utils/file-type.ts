@@ -5,7 +5,7 @@
  * 文件扩展名只用于代码高亮语言提示与下载文件名，不再决定预览准入。
  */
 
-export type PreviewDisposition = 'markdown' | 'text' | 'image' | 'external'
+export type PreviewDisposition = 'markdown' | 'text' | 'image' | 'media' | 'external'
 
 /** 文本型 application MIME 封闭集合：标准库返回 application/* 但内容是文本的类型。 */
 const TEXT_APPLICATION_MIMES = new Set([
@@ -38,6 +38,7 @@ function isTextualApplicationMime(main: string): boolean {
  * - markdown：Markdown 专用渲染
  * - text：文本/代码预览（其余全部 text/* 与封闭文本型 application/*）
  * - image：App 内图片预览（image/*，含 image/svg+xml）
+ * - media：App 内视频/音频播放（video/*、audio/*）
  * - external：交现有 WebView/浏览器/下载分流（含 text/html 保持渲染网页）
  */
 export function dispositionForMediaType(mediaType: string | null | undefined): PreviewDisposition {
@@ -46,6 +47,7 @@ export function dispositionForMediaType(mediaType: string | null | undefined): P
   if (main === 'text/markdown') return 'markdown'
   if (main === 'text/html') return 'external'
   if (main.startsWith('image/')) return 'image'
+  if (main.startsWith('video/') || main.startsWith('audio/')) return 'media'
   if (main.startsWith('text/')) return 'text'
   if (isTextualApplicationMime(main)) return 'text'
   return 'external'
