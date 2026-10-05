@@ -602,6 +602,57 @@ describe('task collaboration (S1)', () => {
     expect(newNonCandidate.body.code).toBe('AgentNotAvailable')
   })
 
+  it('rejects adding a repo member Agent whose Computer was deleted', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-computer-deleted')
+    await target.client.query('UPDATE "repos" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
+      '[1]',
+      repoId,
+    ])
+    clearRepoVisibilityCache()
+
+    // positive control：Computer 未删时，repo 成员 Agent 可配为周期 Agent。
+    const allowed = await rpcAs(userA.token, 'task/create', {
+      repoId,
+      title: 'Recurring allowed',
+      isRecurring: true,
+      recurrenceRule: 'FREQ=DAILY',
+      dtstart: Date.now(),
+      recurringAgentIds: [1],
+    })
+    expect(allowed.response.status).toBe(200)
+
+    // 只软删 Computer，Agent 行保持未删：库读侧把这类 Agent 视为 unavailable。
+    await target.client.query('UPDATE "computers" SET "deletedAt"=1 WHERE "id"=1')
+    const [agent] = await target.query<{ deletedAt: number | null }>(
+      'SELECT "deletedAt" FROM "agents" WHERE "id"=1',
+    )
+    expect(agent?.deletedAt).toBeNull()
+
+    const created = await rpcAs(userA.token, 'task/create', {
+      repoId,
+      title: 'Recurring rejected',
+      isRecurring: true,
+      recurrenceRule: 'FREQ=DAILY',
+      dtstart: Date.now(),
+      recurringAgentIds: [1],
+    })
+    expect(created.response.status).toBe(409)
+    expect(created.body.code).toBe('ComputerDeleted')
+    expect(created.body.data).toMatchObject({ agentId: 1, computerId: 1 })
+
+    const plain = await createTaskAs(userA.token, repoId, 'Recurring update rejected')
+    const updated = await rpcAs(userA.token, 'task/update', {
+      id: plain.id,
+      isRecurring: true,
+      recurrenceRule: 'FREQ=DAILY',
+      dtstart: Date.now(),
+      recurringAgentIds: [1],
+    })
+    expect(updated.response.status).toBe(409)
+    expect(updated.body.code).toBe('ComputerDeleted')
+    expect(updated.body.data).toMatchObject({ agentId: 1, computerId: 1 })
+  })
+
   it('members can use another member repo agent (shared)', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-shared-agent')
     await shareRepoWithB(repoId)
