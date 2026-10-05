@@ -159,6 +159,45 @@ describe('Human auth forms', () => {
     expect(screen.getByText('使用管理员提供的邀请码创建账号')).toBeInTheDocument()
   })
 
+  it('prefills email and password from the acceptance login link', () => {
+    window.location.hash =
+      '#/login?acceptance_email=acceptance-admin%40example.test&acceptance_password=acceptance-password'
+    render(<HumanAuthScreen runtime={runtime()} />)
+
+    expect(screen.getByRole('heading', { name: '登录艺爪编程' })).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('邮箱')).toHaveValue('acceptance-admin@example.test')
+    expect(screen.getByPlaceholderText('密码')).toHaveValue('acceptance-password')
+  })
+
+  it('does not prefill acceptance login params without the login link', () => {
+    render(<HumanAuthScreen runtime={runtime()} />)
+
+    expect(screen.getByPlaceholderText('邮箱')).toHaveValue('')
+    expect(screen.getByPlaceholderText('密码')).toHaveValue('')
+  })
+
+  it('ignores acceptance login params when the screen starts in bootstrap mode', () => {
+    window.location.hash =
+      '#/login?acceptance_email=acceptance-admin%40example.test&acceptance_password=acceptance-password'
+    render(<HumanAuthScreen runtime={runtime('bootstrap')} />)
+
+    expect(screen.getByRole('heading', { name: '创建首位账号' })).toBeInTheDocument()
+    expect(screen.getByPlaceholderText('邮箱')).toHaveValue('')
+    expect(screen.getByPlaceholderText('新密码')).toHaveValue('')
+  })
+
+  it('clears the acceptance login hash after a successful login', async () => {
+    mocks.login.mockResolvedValue({ token: 'acceptance-token' })
+    window.location.hash =
+      '#/login?acceptance_email=acceptance-admin%40example.test&acceptance_password=acceptance-password'
+    const app = runtime()
+    render(<HumanAuthScreen runtime={app} />)
+    fireEvent.click(screen.getByRole('button', { name: '登录艺爪编程' }))
+
+    await waitFor(() => expect(app.establishSession).toHaveBeenCalledOnce())
+    expect(window.location.hash).toBe('')
+  })
+
   it.each(['login', 'bootstrap'] as const)('shows the current Server card in %s mode', (status) => {
     const app = runtime(status)
     render(<HumanAuthScreen runtime={app} />)

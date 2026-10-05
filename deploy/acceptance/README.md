@@ -75,7 +75,7 @@ node deploy/acceptance/bin/beecodeai-runtime-test.mjs run --local \
 node deploy/acceptance/bin/beecodeai-runtime-test.mjs environment start
 ```
 
-readiness 完成后会输出 Webapp、Server、Daemon 和 manifest 路径；`Ctrl-C` 触发 teardown。该入口与 `webapp npm run acceptance:local` 一样默认播种示例数据（Provider / Agent / 代码库 / 凭证 / 清单 / 多状态任务），可用 `--no-seed` 关闭、用 `--acceptance-env-file` 传入真实密钥。
+readiness 完成后会输出 Webapp、Server、Daemon、manifest 路径，以及一条带验收自动填充参数的 `Login:` 登录链接（打开即预填账号，点一次即可登录）；`Ctrl-C` 触发 teardown。该入口与 `webapp npm run acceptance:local` 一样默认播种示例数据（Provider / Agent / 代码库 / 凭证 / 清单 / 多状态任务），可用 `--no-seed` 关闭、用 `--acceptance-env-file` 传入真实密钥。机器驱动的 `--defer-computer` 模式（`run-real-environment-e2e.mjs` 使用）不输出 `Login:` 行，避免口令进入 `environment.log`。
 
 需要真实密钥并额外输出 Claude Runtime availability 的人工验收入口（与上面共享同一播种实现）：
 
@@ -122,7 +122,9 @@ fixture Repo 路径，以及同一轮 Server、Daemon、Verifier 的制品 SHA�
 控制机；Human 登录凭据由部署控制器为本轮已 Bootstrap 的验收账号写入独立 0600 `human.env`，
 只包含 `BEECODEAI_ACCEPTANCE_HUMAN_EMAIL/PASSWORD`，doctor/verify 完成后删除。两个凭据文件不得
 合并或复制，Session token 只保留在 Verifier 进程内存；日志、manifest、evidence 和报告不得包含
-password、token、Provider key、Base URL 或 Model 值。
+password、token、Provider key、Base URL 或 Model 值。本地交互入口 `acceptance:local` / `environment start`
+的 `Login:` 输出会包含验收账号口令，只到操作者终端；`--defer-computer` 模式不输出该行，因此
+`environment.log` 等持久化输出不含口令。
 
 manifest 由同一次 `build-all` 的 dist 事实自动生成，不手写 buildId 或 SHA：
 
