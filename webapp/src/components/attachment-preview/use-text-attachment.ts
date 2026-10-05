@@ -54,9 +54,11 @@ export type TextAttachmentState =
 /**
  * 预览面板内的元数据优先探测：一次签名 URL 获取 + 一次 HEAD 取 Content-Type/Length。
  * 响应头到达后按 Server Content-Type 分流——markdown/text 再发一次 GET 消费正文，
- * image/media 直接用签名 URL 渲染（零 body），external 转交 onExternal（缺省时退回外部打开）并关闭预览。
- * 文本/Markdown 超过 2 MiB 预览上限时同样转交 onExternal（文件 Sheet 的预览/下载），不进入错误态。
- * 超时或读取失败停留在面板错误态，不做 fallback。
+ * image/media 直接用签名 URL 渲染（零 body）。
+ *
+ * external、以及「文本/Markdown 超过 2 MiB 预览上限」，都转交调用方 onExternal
+ * （由调用方决定操作，通常是文件 Sheet 的预览/下载），随后关闭预览；调用方未提供 onExternal 时仅关闭。
+ * 超限不再进入错误态。超时或读取失败停留在面板错误态，不做 fallback。
  */
 export function useTextAttachment(
   contentRef: string,
