@@ -15,6 +15,7 @@
 
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
@@ -49,6 +50,7 @@ vi.mock('@/lib/mermaid', () => ({
 
 describe('MarkdownRenderer', () => {
   beforeEach(() => {
+    useActionSheetStore.getState().close()
     mockOpenLink.mockClear()
     mockOpenAttachment.mockClear()
     mockCreateAccessUrl.mockReset()
@@ -270,16 +272,44 @@ describe('MarkdownRenderer', () => {
   })
 
   describe('默认全屏预览宿主', () => {
-    it('为图片预览提供可访问的全屏对话框并可关闭', () => {
+    it('没有宿主 onPreviewRequest 时图片不打开本地弹窗', () => {
       render(
         <MarkdownRenderer content="![图片](http://example.com/image.png)" enableImagePreview />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: '图片' }))
-      expect(screen.getByRole('dialog', { name: '图片' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '图片' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+  })
 
-      fireEvent.click(screen.getByRole('button', { name: '关闭预览' }))
-      expect(screen.queryByRole('dialog', { name: '图片' })).not.toBeInTheDocument()
+  describe('轻量只读模式', () => {
+    it.each([
+      ['外链', 'https://example.com'],
+      ['附件', 'mention://attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.pdf'],
+      ['提及', 'mention://agent/1'],
+    ])('只读下 %s 链接点击只弹复制链接 Sheet', (text, href) => {
+      render(<MarkdownRenderer content={`[${text}](${href})`} readonly />)
+
+      fireEvent.click(screen.getByText(text))
+
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'link',
+        href,
+        actions: ['copy-link'],
+      })
+    })
+
+    it('只读下 mermaid / svg 按普通代码块渲染，不渲染图表', () => {
+      render(
+        <MarkdownRenderer
+          content={'```mermaid\ngraph TD\n  A-->B\n```\n\n```svg\n<svg></svg>\n```'}
+          readonly
+        />,
+      )
+
+      expect(screen.getByText('mermaid')).toBeInTheDocument()
+      expect(screen.getByText('svg')).toBeInTheDocument()
+      expect(mockRenderMermaid).not.toHaveBeenCalled()
     })
   })
 
@@ -342,7 +372,7 @@ describe('MarkdownRenderer', () => {
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
-    it('标题后缀不能影响 canonical PDF ref 的点击分流（统一进预览面板由 MIME 判定）', () => {
+    it('存储扩展名决定 PDF 走选择 Sheet，链接文字后缀不影响', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
@@ -353,12 +383,14 @@ describe('MarkdownRenderer', () => {
 
       fireEvent.click(screen.getByText('笔记.md'))
 
-      expect(onPreviewRequest).toHaveBeenCalledWith({
-        kind: 'text',
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'file',
         attachmentSrc: 'mention://attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.pdf',
         filename: '笔记.pdf',
         typeFilename: '20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.pdf',
+        actions: ['preview', 'download'],
       })
+      expect(onPreviewRequest).not.toHaveBeenCalled()
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
@@ -456,16 +488,20 @@ describe('MarkdownRenderer', () => {
       )
     })
 
-    it('文件 access URL 获取失败时在内部预览面板错误态显示明确错误', async () => {
-      mockCreateAccessUrl.mockRejectedValue(new Error('offline'))
+    it('无宿主时预览类附件点击转交操作 Sheet，不直接取出外部 URL', () => {
       render(
         <MarkdownRenderer content="[下载文件](mention://attachment/20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.bin)" />,
       )
 
       fireEvent.click(screen.getByText('下载文件'))
 
-      // 点击进入内部预览面板；签名 URL 获取失败停留在面板错误态，不 fallback 到外部打开
-      expect(await screen.findByText('文件读取失败')).toBeInTheDocument()
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'file',
+        attachmentSrc: 'mention://attachment/20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.bin',
+        filename: '下载文件.bin',
+        typeFilename: '20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.bin',
+        actions: ['preview', 'download'],
+      })
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
@@ -499,19 +535,20 @@ describe('MarkdownRenderer', () => {
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
-    it('存储 .pdf 附件点击同样发出预览请求，由面板内 MIME 判定外部打开', () => {
+    it('存储 .pdf 附件点击弹「预览 / 下载」选择 Sheet，不进预览面板', () => {
       const onPreviewRequest = vi.fn()
       const content =
         '[报告.pdf](mention://attachment/20260815/379fb9cd-8876-4c28-ae67-3c9302decbab.pdf)'
       render(<MarkdownRenderer content={content} onPreviewRequest={onPreviewRequest} />)
-      const link = screen.getByText('报告.pdf')
-      fireEvent.click(link)
-      expect(onPreviewRequest).toHaveBeenCalledWith({
-        kind: 'text',
+      fireEvent.click(screen.getByText('报告.pdf'))
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'file',
         attachmentSrc: 'mention://attachment/20260815/379fb9cd-8876-4c28-ae67-3c9302decbab.pdf',
         filename: '报告.pdf',
         typeFilename: '20260815/379fb9cd-8876-4c28-ae67-3c9302decbab.pdf',
+        actions: ['preview', 'download'],
       })
+      expect(onPreviewRequest).not.toHaveBeenCalled()
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
   })
@@ -814,19 +851,22 @@ describe('MarkdownRenderer', () => {
       expect(link).toHaveAttribute('href', 'https://example.com')
     })
 
-    it('链接阻止默认导航行为并调用 openLink', () => {
+    it('链接阻止默认导航并转交操作 Sheet', () => {
       render(<MarkdownRenderer content="[链接](https://example.com)" />)
       const link = screen.getByText('链接')
 
-      // 模拟点击事件
       const clickEvent = new MouseEvent('click', {
         bubbles: true,
         cancelable: true,
       })
       link.dispatchEvent(clickEvent)
 
-      // openLink 应该被调用
-      expect(mockOpenLink).toHaveBeenCalledWith('https://example.com')
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'link',
+        href: 'https://example.com',
+        actions: ['copy-link', 'open-in-browser'],
+      })
+      expect(mockOpenLink).not.toHaveBeenCalled()
     })
 
     it('不处理 javascript: 协议链接', () => {
@@ -851,7 +891,7 @@ describe('MarkdownRenderer', () => {
       },
     )
 
-    it('处理 mailto: 协议链接', () => {
+    it('mailto: 链接弹「复制链接 / 复制邮箱」Sheet', () => {
       render(<MarkdownRenderer content="[邮件](mailto:test@example.com)" />)
       const link = screen.getByText('邮件')
 
@@ -861,7 +901,12 @@ describe('MarkdownRenderer', () => {
       })
       link.dispatchEvent(clickEvent)
 
-      expect(mockOpenLink).toHaveBeenCalledWith('mailto:test@example.com')
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'link',
+        href: 'mailto:test@example.com',
+        actions: ['copy-link', 'copy-email'],
+      })
+      expect(mockOpenLink).not.toHaveBeenCalled()
     })
   })
 

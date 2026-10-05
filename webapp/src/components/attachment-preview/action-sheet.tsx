@@ -1,0 +1,191 @@
+import type { LucideIcon } from 'lucide-react'
+import { Check, Copy, Download, ExternalLink, Eye, Mail, Phone } from 'lucide-react'
+import { useEffect } from 'react'
+import { toast } from 'sonner'
+import { getFileIcon } from '@/components/tasks/attachment-utils'
+import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
+import { useClipboard } from '@/hooks/use-clipboard'
+import { errorText } from '@/lib/sdk'
+import { pushOverlayBackHandler } from '@/navigation/overlay-back'
+import { getFileResourceUrl } from '@/utils/file-resource-url'
+import { openAttachment, openLink } from '@/utils/open-link'
+import {
+  type ActionSheetAction,
+  type ActionSheetTarget,
+  useActionSheetStore,
+} from './action-sheet-store'
+import { downloadPreviewFile } from './download-preview-file'
+
+const ACTION_META: Record<ActionSheetAction, { label: string; Icon: LucideIcon }> = {
+  preview: { label: '预览', Icon: Eye },
+  download: { label: '下载', Icon: Download },
+  'open-in-browser': { label: '用浏览器打开', Icon: ExternalLink },
+  'copy-link': { label: '复制链接', Icon: Copy },
+  'copy-email': { label: '复制邮箱', Icon: Mail },
+  'copy-phone': { label: '复制号码', Icon: Phone },
+}
+
+const COPY_ACTIONS = new Set<ActionSheetAction>(['copy-link', 'copy-email', 'copy-phone'])
+
+function copyTextFor(target: ActionSheetTarget, action: ActionSheetAction): string {
+  if (action === 'copy-email')
+    return target.kind === 'link' ? target.href.replace(/^mailto:/i, '').split('?')[0] : ''
+  if (action === 'copy-phone')
+    return target.kind === 'link' ? target.href.replace(/^tel:/i, '').split('?')[0] : ''
+  return target.kind === 'link' ? target.href : target.attachmentSrc
+}
+
+/** App 级单例操作 Sheet：链接分流、文件预览/下载、只读复制。 */
+export function ActionSheet() {
+  const target = useActionSheetStore((state) => state.target)
+  const close = useActionSheetStore((state) => state.close)
+  const { copy, copied } = useClipboard()
+
+  useEffect(() => {
+    if (!target) return
+    return pushOverlayBackHandler(close)
+  }, [target, close])
+
+  const runAction = (action: ActionSheetAction) => {
+    if (!target) return
+    if (COPY_ACTIONS.has(action)) {
+      void copy(copyTextFor(target, action))
+      return
+    }
+    close()
+    if (action === 'preview' && target.kind === 'file') {
+      void getFileResourceUrl(target.attachmentSrc, { filename: target.filename })
+        .then((url) => openAttachment(url))
+        .catch((cause) => toast.error(errorText(cause, '文件链接不可用')))
+      return
+    }
+    if (action === 'download' && target.kind === 'file') {
+      void downloadPreviewFile(target.attachmentSrc, target.filename).catch((cause) => {
+        toast.error(errorText(cause))
+      })
+      return
+    }
+    if (action === 'open-in-browser' && target.kind === 'link') {
+      void openLink(target.href)
+    }
+  }
+
+  return (
+    <Drawer open={target !== null} onOpenChange={(open) => !open && close()}>
+      <DrawerContent aria-describedby={undefined} className="min-h-0">
+        {target?.kind === 'link' && (
+          <LinkSheetBody target={target} runAction={runAction} copied={copied} />
+        )}
+        {target?.kind === 'file' && (
+          <FileSheetBody target={target} runAction={runAction} copied={copied} />
+        )}
+      </DrawerContent>
+    </Drawer>
+  )
+}
+
+function LinkSheetBody({
+  target,
+  runAction,
+  copied,
+}: {
+  target: Extract<ActionSheetTarget, { kind: 'link' }>
+  runAction: (action: ActionSheetAction) => void
+  copied: boolean
+}) {
+  if (target.actions.length === 1 && target.actions[0] === 'copy-link') {
+    return (
+      <>
+        <DrawerHeader className="pb-2">
+          <DrawerTitle className="text-center">链接</DrawerTitle>
+        </DrawerHeader>
+        <div className="flex items-center gap-3 px-4 pb-4">
+          <span className="min-w-0 flex-1 break-all text-sm text-muted-foreground">
+            {target.href}
+          </span>
+          <button
+            type="button"
+            aria-label={copied ? '已复制' : '复制链接'}
+            onClick={() => runAction('copy-link')}
+            className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary transition-all active:scale-95"
+          >
+            {copied ? <Check size={18} /> : <Copy size={18} />}
+          </button>
+        </div>
+      </>
+    )
+  }
+
+  return (
+    <>
+      <DrawerHeader className="pb-2">
+        <DrawerTitle className="text-center">链接</DrawerTitle>
+      </DrawerHeader>
+      <div className="mx-4 mb-3 rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-[13px] break-all text-muted-foreground">
+        {target.href}
+      </div>
+      <ActionList actions={target.actions} runAction={runAction} copied={copied} />
+    </>
+  )
+}
+
+function FileSheetBody({
+  target,
+  runAction,
+  copied,
+}: {
+  target: Extract<ActionSheetTarget, { kind: 'file' }>
+  runAction: (action: ActionSheetAction) => void
+  copied: boolean
+}) {
+  const Icon = getFileIcon(target.filename)
+  const title = target.actions.includes('preview') ? '文件操作' : '下载文件'
+  return (
+    <>
+      <DrawerHeader className="pb-2">
+        <DrawerTitle className="text-center">{title}</DrawerTitle>
+      </DrawerHeader>
+      <div className="flex items-center gap-3 px-4 py-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
+          <Icon className="size-5 text-primary" aria-hidden="true" />
+        </span>
+        <span className="min-w-0 flex-1 break-all text-[15px]">{target.filename}</span>
+      </div>
+      <ActionList actions={target.actions} runAction={runAction} copied={copied} />
+    </>
+  )
+}
+
+function ActionList({
+  actions,
+  runAction,
+  copied,
+}: {
+  actions: ActionSheetAction[]
+  runAction: (action: ActionSheetAction) => void
+  copied: boolean
+}) {
+  return (
+    <div className="mx-4 mb-4 overflow-hidden rounded-xl border border-border">
+      {actions.map((action) => {
+        const { label, Icon } = ACTION_META[action]
+        const isCopy = COPY_ACTIONS.has(action)
+        return (
+          <button
+            key={action}
+            type="button"
+            onClick={() => runAction(action)}
+            className="flex w-full items-center gap-3 border-b border-border bg-background px-4 py-3.5 text-left text-[16px] transition-colors last:border-b-0 hover:bg-muted/50 active:bg-muted"
+          >
+            {isCopy && copied ? (
+              <Check size={18} className="text-primary" />
+            ) : (
+              <Icon size={18} className="text-muted-foreground" />
+            )}
+            <span>{isCopy && copied ? '已复制' : label}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}

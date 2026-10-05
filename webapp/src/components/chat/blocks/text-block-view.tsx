@@ -54,7 +54,7 @@ export function TextBlockView({ block, isStreaming, expanded, onToggle }: TextBl
       expandedTitle={<span className="text-muted-foreground">消息内容</span>}
     >
       <div className="px-1 py-1 text-[16px] leading-[24px]">
-        <MarkdownRenderer content={content} isStreaming={isStreaming} enableMermaid={true} />
+        <MarkdownRenderer content={content} isStreaming={isStreaming} readonly />
       </div>
     </CollapsibleCard>
   )

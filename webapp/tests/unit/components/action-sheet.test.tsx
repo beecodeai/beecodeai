@@ -1,0 +1,115 @@
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ActionSheet } from '@/components/attachment-preview/action-sheet'
+import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
+import { downloadPreviewFile } from '@/components/attachment-preview/download-preview-file'
+import { consumeOverlayBack } from '@/navigation/overlay-back'
+
+vi.mock('@/components/attachment-preview/download-preview-file', () => ({
+  downloadPreviewFile: vi.fn(),
+}))
+
+const mockDownloadPreviewFile = vi.mocked(downloadPreviewFile)
+
+const fileTarget = {
+  kind: 'file' as const,
+  attachmentSrc: 'mention://attachment/20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.zip',
+  filename: '构建产物.zip',
+  typeFilename: '20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.zip',
+}
+
+describe('ActionSheet', () => {
+  beforeEach(() => {
+    useActionSheetStore.getState().close()
+    mockDownloadPreviewFile.mockReset().mockResolvedValue(undefined)
+  })
+
+  it('下载类文件只给下载，点击后调用 downloadPreviewFile 并关闭', async () => {
+    render(<ActionSheet />)
+    act(() => {
+      useActionSheetStore.getState().request({ ...fileTarget, actions: ['download'] })
+    })
+    expect(await screen.findByText('构建产物.zip')).toBeInTheDocument()
+    expect(screen.queryByText('预览')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /下载/ }))
+    await waitFor(() =>
+      expect(mockDownloadPreviewFile).toHaveBeenCalledWith(
+        fileTarget.attachmentSrc,
+        fileTarget.filename,
+      ),
+    )
+    await waitFor(() => expect(useActionSheetStore.getState().target).toBeNull())
+  })
+
+  it('选择类文件显示「文件操作」与预览 / 下载两个动作', async () => {
+    render(<ActionSheet />)
+    act(() => {
+      useActionSheetStore
+        .getState()
+        .request({ ...fileTarget, filename: '宣传册.pdf', actions: ['preview', 'download'] })
+    })
+    expect(await screen.findByText('文件操作')).toBeInTheDocument()
+    expect(screen.getByText('宣传册.pdf')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /预览/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /下载/ })).toBeInTheDocument()
+  })
+
+  it('普通外链显示复制链接与用浏览器打开', async () => {
+    render(<ActionSheet />)
+    act(() => {
+      useActionSheetStore.getState().request({
+        kind: 'link',
+        href: 'https://docs.example.com/guide',
+        actions: ['copy-link', 'open-in-browser'],
+      })
+    })
+    expect(await screen.findByText('https://docs.example.com/guide')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /复制链接/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /用浏览器打开/ })).toBeInTheDocument()
+  })
+
+  it('mailto / tel 只给复制类动作', async () => {
+    render(<ActionSheet />)
+    act(() => {
+      useActionSheetStore.getState().request({
+        kind: 'link',
+        href: 'mailto:foo@bar.com?subject=x',
+        actions: ['copy-link', 'copy-email'],
+      })
+    })
+    expect(await screen.findByText('复制邮箱')).toBeInTheDocument()
+    expect(screen.queryByText('用浏览器打开')).not.toBeInTheDocument()
+  })
+
+  it('只读链接只显示完整链接 + 小复制按钮', async () => {
+    render(<ActionSheet />)
+    act(() => {
+      useActionSheetStore.getState().request({
+        kind: 'link',
+        href: 'mention://workfile/12/345.png',
+        actions: ['copy-link'],
+      })
+    })
+    expect(await screen.findByText('mention://workfile/12/345.png')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制链接' })).toBeInTheDocument()
+    expect(screen.queryByText('用浏览器打开')).not.toBeInTheDocument()
+  })
+
+  it('overlay back 关闭面板且不触发下载', async () => {
+    render(<ActionSheet />)
+    act(() => {
+      useActionSheetStore.getState().request({ ...fileTarget, actions: ['download'] })
+    })
+    await screen.findByText('构建产物.zip')
+
+    let consumed = false
+    act(() => {
+      consumed = consumeOverlayBack()
+    })
+    expect(consumed).toBe(true)
+    await waitFor(() => expect(useActionSheetStore.getState().target).toBeNull())
+    expect(mockDownloadPreviewFile).not.toHaveBeenCalled()
+    expect(consumeOverlayBack()).toBe(false)
+  })
+})
