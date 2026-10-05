@@ -9,7 +9,6 @@ import { PageLayout } from '@/components/page-layout'
 import { AgentButtonRow } from '@/components/tasks/agent-button-row'
 import { PullRequestDetailSheet } from '@/components/tasks/pull-request-detail-sheet'
 import { TaskDetailHeader } from '@/components/tasks/task-detail-header'
-import { TaskDetailSheet } from '@/components/tasks/task-detail-sheet'
 import { TaskInputBar } from '@/components/tasks/task-input-bar'
 import { Button } from '@/components/ui'
 import { PerformanceProfiler } from '@/lib/performance-profiler'
@@ -62,7 +61,6 @@ export function TaskDetail() {
   )
   const { agents, fetchAgents } = useAgentStore()
 
-  const [detailSheetOpen, setDetailSheetOpen] = useState(false)
   const [pullRequestLink, setPullRequestLink] = useState<PullRequestLink | null>(null)
   const [expandedComments, setExpandedComments] = useState<Set<number>>(new Set())
   const [preview, setPreview] = useState<{
@@ -109,16 +107,14 @@ export function TaskDetail() {
     handleRetry,
     handleClose,
     handleReopen,
-    handleMoveToPending,
     handleAgentClick,
     handleMentionClick,
     handleTrigger,
     handleAutoFollowUpChange,
-    handlePinnedChange,
+    autoFollowUpPending,
     triggering,
     closing,
     reopening,
-    pinning,
   } = useTaskDetailActions(id)
   const runtime = useOptionalAppRuntime()
 
@@ -298,9 +294,7 @@ export function TaskDetail() {
               task={task}
               repoName={repoName}
               backTarget={backTarget}
-              onClick={() => setDetailSheetOpen(true)}
-              onTogglePinned={() => void handlePinnedChange(task.pinnedAt == null)}
-              pinning={pinning}
+              onClick={() => navigate(`/home/tasks/${task.id}/edit`)}
             />
             <AgentButtonRow taskId={id ?? 0} onAgentClick={handleAgentClick} />
 
@@ -358,18 +352,12 @@ export function TaskDetail() {
           privilegedMode={task.privilegedMode}
           repoId={task?.repoId}
           task={task}
+          autoFollowUpEnabled={task.autoFollowUpEnabled}
+          autoFollowUpPending={autoFollowUpPending}
+          onToggleAutoFollowUp={handleAutoFollowUpChange}
           currentUserId={runtime?.user?.id}
         />
 
-        <TaskDetailSheet
-          task={task}
-          repoName={repoName}
-          eventLogs={allEvents}
-          open={detailSheetOpen}
-          onClose={() => setDetailSheetOpen(false)}
-          onMoveToPending={() => handleMoveToPending(task.agentIds, task.pausedAgentIds)}
-          onAutoFollowUpChange={handleAutoFollowUpChange}
-        />
         <PullRequestDetailSheet
           key={pullRequestLink?.canonicalUrl ?? 'closed'}
           taskId={id!}

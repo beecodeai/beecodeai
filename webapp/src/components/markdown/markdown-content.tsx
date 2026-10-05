@@ -363,17 +363,16 @@ export const MarkdownContent = memo(function MarkdownContent({
                 : pullRequest.platform === 'gitea'
                   ? 'Gitea'
                   : pullRequest.platform
-        const kind = pullRequest.platform === 'gitlab' ? 'MR' : 'PR'
         return (
           <button
             type="button"
             onClick={() => onPullRequestClick?.(pullRequest)}
-            aria-label={`${platform} ${kind} ${pullRequest.repositoryPath} ${pullRequest.number}`}
+            aria-label={`${platform} 变更 ${pullRequest.repositoryPath} ${pullRequest.number}`}
             className="not-prose inline-flex max-w-full items-start gap-1.5 text-left text-sm font-medium text-primary hover:underline active:opacity-75"
           >
             <GitPullRequest className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-              <span className="shrink-0 font-semibold">{pullRequest.number}</span>
+              <span className="shrink-0 font-semibold">变更 #{pullRequest.number}</span>
               {pullRequest.merging ? (
                 <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-primary">
                   <Loader2 className="size-3 animate-spin" aria-hidden="true" />

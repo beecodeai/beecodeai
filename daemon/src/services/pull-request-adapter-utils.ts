@@ -238,7 +238,7 @@ export function extractCreatedPullRequestUrl(
   )
   const found = matches.filter((url) => shape.test(url)).at(-1)
   if (!found)
-    throw new PullRequestCommandError(`${label} 创建成功但未返回 PR/MR URL`, 'invalid_output')
+    throw new PullRequestCommandError(`${label} 创建成功但未返回变更 URL`, 'invalid_output')
   return found
 }
 

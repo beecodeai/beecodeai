@@ -707,13 +707,15 @@ describe('MarkdownRenderer', () => {
       )
 
       const button = screen.getByRole('button', {
-        name: 'GitHub PR acme/app 42',
+        name: 'GitHub 变更 acme/app 42',
       })
       expect(button).toHaveClass('text-primary', 'font-medium')
-      expect(button).not.toHaveTextContent('#')
-      expect(button).not.toHaveTextContent('GitHub PR')
-      expect(screen.getByText('42')).toHaveClass('shrink-0', 'font-semibold')
-      expect(screen.getByText('42').parentElement?.firstElementChild).toBe(screen.getByText('42'))
+      expect(button).toHaveTextContent('变更 #42')
+      expect(button).not.toHaveTextContent('GitHub 变更')
+      expect(screen.getByText('变更 #42')).toHaveClass('shrink-0', 'font-semibold')
+      expect(screen.getByText('变更 #42').parentElement?.firstElementChild).toBe(
+        screen.getByText('变更 #42'),
+      )
       expect(button).not.toHaveClass('bg-muted/55', 'rounded-md')
       expect(button.querySelector('svg')).toBeInTheDocument()
       expect(button).not.toHaveTextContent('›')
@@ -742,17 +744,19 @@ describe('MarkdownRenderer', () => {
       )
 
       const button = screen.getByRole('button', {
-        name: 'Gitee PR acme/a-very-long-mobile-repository-name 987',
+        name: 'Gitee 变更 acme/a-very-long-mobile-repository-name 987',
       })
       expect(button).toHaveClass('max-w-full', 'items-start')
-      expect(button).not.toHaveTextContent('Gitee PR')
-      expect(screen.getByText('987').parentElement?.firstElementChild).toBe(screen.getByText('987'))
+      expect(button).not.toHaveTextContent('Gitee 变更')
+      expect(screen.getByText('变更 #987').parentElement?.firstElementChild).toBe(
+        screen.getByText('变更 #987'),
+      )
       const repository = screen.getByText('acme/a-very-long-mobile-repository-name')
       expect(repository.parentElement).toHaveClass('flex-wrap')
       expect(repository).toHaveClass('min-w-0', 'break-all')
       expect(repository).not.toHaveClass('truncate')
-      expect(screen.getByText('987')).toHaveClass('shrink-0', 'font-semibold')
-      expect(button).not.toHaveTextContent('#')
+      expect(screen.getByText('变更 #987')).toHaveClass('shrink-0', 'font-semibold')
+      expect(button).toHaveTextContent('变更 #987')
     })
 
     it('shows a GitLab MR number without its platform marker', () => {
@@ -775,12 +779,14 @@ describe('MarkdownRenderer', () => {
       )
 
       const button = screen.getByRole('button', {
-        name: 'GitLab MR acme/app 17',
+        name: 'GitLab 变更 acme/app 17',
       })
-      expect(button).toHaveTextContent('17')
+      expect(button).toHaveTextContent('变更 #17')
       expect(button).not.toHaveTextContent('!')
-      expect(button).not.toHaveTextContent('GitLab MR')
-      expect(screen.getByText('17').parentElement?.firstElementChild).toBe(screen.getByText('17'))
+      expect(button).not.toHaveTextContent('GitLab 变更')
+      expect(screen.getByText('变更 #17').parentElement?.firstElementChild).toBe(
+        screen.getByText('变更 #17'),
+      )
     })
 
     it.each([
@@ -810,7 +816,7 @@ describe('MarkdownRenderer', () => {
           />,
         )
 
-        const number = screen.getByText('42')
+        const number = screen.getByText('变更 #42')
         const status = screen.getByText(label)
         expect(status).toHaveClass(color)
         expect(number.nextElementSibling).toBe(status)

@@ -1,0 +1,227 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { TaskDetailSettings } from '@/components/tasks/task-detail-settings.js'
+import type { TaskConfig } from '@/lib/schemas/task-events.js'
+import type { RepoConfig } from '@/services/repo-store.js'
+
+const mocks = vi.hoisted(() => {
+  const repo = {
+    getRepo: () => ({ id: 1, name: '库一' }),
+    fetchRepo: vi.fn().mockResolvedValue(undefined),
+  }
+  return {
+    repo,
+    updateTask: vi.fn().mockResolvedValue(undefined),
+    setOwner: vi.fn().mockResolvedValue(undefined),
+    setWatching: vi.fn().mockResolvedValue(undefined),
+    setPinned: vi.fn().mockResolvedValue(undefined),
+    closeTask: vi.fn().mockResolvedValue(undefined),
+    reopenTask: vi.fn().mockResolvedValue(undefined),
+    addComment: vi.fn().mockResolvedValue({ ok: true }),
+    fetchSessions: vi.fn().mockResolvedValue(undefined),
+    toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }),
+  }
+})
+
+vi.mock('sonner', () => ({ toast: mocks.toast }))
+vi.mock('@/app/app-controller', () => ({
+  useOptionalAppRuntime: () => ({ user: { id: 1 } }),
+}))
+vi.mock('@/services/task-store', () => ({
+  useTaskStore: (selector: (state: unknown) => unknown) =>
+    selector({
+      setOwner: mocks.setOwner,
+      setWatching: mocks.setWatching,
+      setPinned: mocks.setPinned,
+      updateTask: mocks.updateTask,
+      closeTask: mocks.closeTask,
+      reopenTask: mocks.reopenTask,
+      addComment: mocks.addComment,
+    }),
+}))
+vi.mock('@/services/session-store', () => ({
+  useSessionStore: (selector: (state: unknown) => unknown) =>
+    selector({ fetchSessions: mocks.fetchSessions }),
+}))
+vi.mock('@/services/repo-store', () => ({
+  useRepoStore: Object.assign((selector: (state: unknown) => unknown) => selector(mocks.repo), {
+    getState: () => mocks.repo,
+  }),
+}))
+vi.mock('@/services/user-store', () => ({
+  useUserStore: (selector: (state: unknown) => unknown) =>
+    selector({ users: [], getUser: () => undefined }),
+}))
+vi.mock('@/components/tasks/task-message-editor.js', () => ({
+  TaskMessageEditor: () => <div data-testid="editor" />,
+}))
+vi.mock('@/components/repo-picker.js', () => ({
+  RepoPicker: ({ visible, onSelect }: { visible: boolean; onSelect: (id: number) => void }) =>
+    visible ? (
+      <button type="button" onClick={() => onSelect(2)}>
+        选择库二
+      </button>
+    ) : null,
+}))
+vi.mock('@/components/tasks/set-parent-picker.js', () => ({ SetParentPicker: () => null }))
+vi.mock('@/components/tasks/task-owner-sheet.js', () => ({
+  TaskOwnerSheet: () => null,
+  selectOwnerCandidates: () => [],
+}))
+vi.mock('@/components/tasks/recurring-settings.js', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/components/tasks/recurring-settings.js')>()
+  return { ...original, RecurringSettings: () => <div data-testid="recurring" /> }
+})
+
+const REPOS = [
+  { id: 1, name: '库一' },
+  { id: 2, name: '库二' },
+] as unknown as RepoConfig[]
+
+function task(overrides: Partial<TaskConfig> = {}): TaskConfig {
+  return {
+    id: 5,
+    repoId: 1,
+    title: '任务标题',
+    description: '任务描述',
+    status: 'open',
+    agentIds: [],
+    pausedAgentIds: [],
+    executorAgentId: null,
+    reviewerAgentId: null,
+    workflowStage: 'discussing',
+    privilegedMode: false,
+    lastEventId: 1,
+    parentTaskId: null,
+    parentTitle: null,
+    relatedIds: [],
+    createdAt: 1,
+    updatedAt: 1,
+    closedAt: null,
+    isRecurring: false,
+    isPinned: false,
+    pinnedAt: null,
+    ownerUserId: 1,
+    watching: false,
+    recurrenceRule: null,
+    dtstart: null,
+    nextRunAt: null,
+    lastTriggeredAt: null,
+    recurringAgentIds: [],
+    ...overrides,
+  }
+}
+
+function renderSettings(
+  overrides: Partial<TaskConfig> = {},
+  props: { repoEditable?: boolean; repoLoading?: boolean; repoLockReason?: string } = {},
+) {
+  return render(
+    <TaskDetailSettings
+      task={task(overrides)}
+      repoName="库一"
+      repos={REPOS}
+      agents={[]}
+      repoEditable={props.repoEditable ?? true}
+      repoLoading={props.repoLoading ?? false}
+      {...(props.repoLockReason ? { repoLockReason: props.repoLockReason } : {})}
+      activity={{ comments: 12, events: 48 }}
+    />,
+  )
+}
+
+describe('TaskDetailSettings', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('待办：换库随卡内保存提交 repoId', async () => {
+    renderSettings()
+
+    fireEvent.click(screen.getByText('代码库').closest('button')!)
+    fireEvent.click(screen.getByRole('button', { name: '选择库二' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(mocks.updateTask).toHaveBeenCalledTimes(1))
+    expect(mocks.updateTask).toHaveBeenCalledWith(
+      5,
+      expect.objectContaining({ repoId: 2, title: '任务标题' }),
+    )
+  })
+
+  it('代码库锁定：只读展示当前库，原因走 ⓘ toast 不铺开', () => {
+    const reason = '任务已开始，代码库不可更换；如需更换请新建任务'
+    renderSettings({}, { repoEditable: false, repoLockReason: reason })
+
+    expect(screen.getByText('库一')).toBeInTheDocument()
+    expect(screen.queryByText(reason)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '代码库不可更换说明' }))
+    expect(mocks.toast).toHaveBeenCalledWith(reason)
+  })
+
+  it('代码库会话加载中：展示加载态', () => {
+    renderSettings({}, { repoEditable: false, repoLoading: true })
+    expect(screen.getByText('加载中…')).toBeInTheDocument()
+  })
+
+  it('进行中：标题编辑态保存只提交标题，描述只读', async () => {
+    renderSettings({ agentIds: [1], executorAgentId: 1, workflowStage: 'developing' })
+
+    expect(screen.queryByTestId('editor')).toBeNull()
+    expect(screen.getByText('任务描述')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '新标题' } })
+    fireEvent.click(screen.getByRole('button', { name: '保存' }))
+
+    await waitFor(() => expect(mocks.updateTask).toHaveBeenCalledWith(5, { title: '新标题' }))
+  })
+
+  it('进行中：重复任务展示只读配置，非重复任务不展示', () => {
+    const { unmount } = renderSettings({
+      agentIds: [1],
+      isRecurring: true,
+      recurrenceRule: 'FREQ=DAILY',
+      dtstart: 1000,
+    })
+    expect(screen.getByText('重复任务配置')).toBeInTheDocument()
+    unmount()
+
+    renderSettings({ agentIds: [1], isRecurring: false })
+    expect(screen.queryByText('重复任务配置')).toBeNull()
+  })
+
+  it('已关闭：全只读，关注 / 置顶仍可操作，无重新打开按钮', () => {
+    renderSettings({ status: 'closed' })
+
+    expect(screen.queryByRole('button', { name: '重新打开' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '保存' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '编辑' })).toBeNull()
+    expect(screen.getByRole('button', { name: '关注动态' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '置顶' })).toBeInTheDocument()
+  })
+
+  it('置顶按钮即时生效', async () => {
+    renderSettings({ pinnedAt: null })
+    fireEvent.click(screen.getByRole('button', { name: '置顶' }))
+    await waitFor(() => expect(mocks.setPinned).toHaveBeenCalledWith(5, true))
+  })
+
+  it('进行中：移至待办需确认后提交移除全部 Agent', async () => {
+    renderSettings({ agentIds: [1], pausedAgentIds: [2], executorAgentId: 1 })
+
+    fireEvent.click(screen.getByRole('button', { name: '移至待办' }))
+    fireEvent.click(await screen.findByRole('button', { name: '确认移至待办' }))
+
+    await waitFor(() =>
+      expect(mocks.addComment).toHaveBeenCalledWith({
+        taskId: 5,
+        content: '',
+        agentChanges: [
+          { action: 'remove_agent', agentId: 1 },
+          { action: 'remove_agent', agentId: 2 },
+        ],
+      }),
+    )
+  })
+})

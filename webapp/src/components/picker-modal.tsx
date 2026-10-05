@@ -15,7 +15,7 @@
  * 门控，改默认值前先 grep 全部调用方（见 docs/development.md 送审门禁）。
  */
 
-import { Check, List, Search, X } from 'lucide-react'
+import { Check, List, Loader2, Search, X } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/index.js'
@@ -58,6 +58,8 @@ interface PickerModalProps {
     onClick: () => void
   }
   header?: ReactNode
+  /** 选项异步加载中；默认 false（不改变既有选择器行为）。 */
+  loading?: boolean
   searchable?: boolean
   searchPlaceholder?: string
   searchEmptyText?: string
@@ -132,6 +134,7 @@ export function PickerModal({
   emptyText = '没有可选项',
   emptyAction,
   header,
+  loading = false,
   searchable = false,
   searchPlaceholder = '搜索',
   searchEmptyText,
@@ -215,7 +218,11 @@ export function PickerModal({
   const listContent = (
     <div className="overflow-auto flex-1">
       {header && <div className="px-4 pt-1">{header}</div>}
-      {isSingleEmpty || isMultiEmpty ? (
+      {loading ? (
+        <div className="flex items-center justify-center py-12">
+          <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        </div>
+      ) : isSingleEmpty || isMultiEmpty ? (
         <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
           <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-3">
             <List size={24} className="text-muted-foreground" />

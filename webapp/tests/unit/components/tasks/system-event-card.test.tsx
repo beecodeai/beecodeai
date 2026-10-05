@@ -144,7 +144,7 @@ describe('SystemEventCard', () => {
       content: '[PR #42](https://github.com/acme/app/pull/42) 已合并',
     })
 
-    expect(screen.getByText('PR/MR 合并成功')).toBeInTheDocument()
+    expect(screen.getByText('变更已合并')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'PR #42' })).toHaveAttribute(
       'href',
       'https://github.com/acme/app/pull/42',

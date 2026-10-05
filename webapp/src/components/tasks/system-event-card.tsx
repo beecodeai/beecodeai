@@ -84,7 +84,7 @@ function formatEventText(
     case 'task_triggered':
       return '触发了任务'
     case 'pull_request_merged':
-      return 'PR/MR 合并成功'
+      return '变更已合并'
     case 'task_created':
     case 'comment':
     case 'auto_follow_up':

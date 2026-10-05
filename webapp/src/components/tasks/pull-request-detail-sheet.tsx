@@ -347,7 +347,6 @@ export function PullRequestDetailSheet({
   )
 
   const actions = snapshot && !pendingConfirmation ? getPullRequestAction(snapshot) : null
-  const kind = link?.platform === 'gitlab' ? 'MR' : 'PR'
   const selectingComputer =
     computerOptions !== null || computerOptionsLoading || computerOptionsError !== null
   const openComputers = () => {
@@ -454,7 +453,7 @@ export function PullRequestDetailSheet({
                 <GitPullRequest className="size-4 shrink-0" aria-hidden="true" />
                 {link && (
                   <span className="flex min-w-0 flex-1 items-baseline gap-x-1.5">
-                    <span className="shrink-0 font-semibold">{link.number}</span>
+                    <span className="shrink-0 font-semibold">变更 #{link.number}</span>
                     <span aria-hidden="true">·</span>
                     <span className="min-w-0 truncate" title={link.repositoryPath}>
                       {link.repositoryPath}
@@ -477,7 +476,7 @@ export function PullRequestDetailSheet({
               </Button>
             )}
           </div>
-          <DrawerDescription className="sr-only">PR/MR 实时状态与操作</DrawerDescription>
+          <DrawerDescription className="sr-only">变更实时状态与操作</DrawerDescription>
         </DrawerHeader>
 
         {selectingComputer ? (
@@ -516,7 +515,6 @@ export function PullRequestDetailSheet({
           <ActionPanel
             mergeAction={Boolean(actions?.merge)}
             agentAction={actions?.agent ?? null}
-            kind={kind}
             warningMerge={Boolean(
               snapshot?.mergeConditions.some(
                 (condition) =>

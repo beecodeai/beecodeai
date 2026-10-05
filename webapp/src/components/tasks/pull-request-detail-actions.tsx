@@ -39,13 +39,12 @@ export function buildPullRequestAgentPrompt(
     .map((condition) => condition.text)
     .join('；')
   const fallback = '平台未提供具体问题说明，请排查当前阻塞原因'
-  return `请处理 ${canonicalLinkUrl(link)}：${details || fallback}。请定位原因、完成处理并更新 PR/MR。`
+  return `请处理 ${canonicalLinkUrl(link)}：${details || fallback}。请定位原因、完成处理并更新变更。`
 }
 
 export function ActionPanel({
   mergeAction,
   agentAction,
-  kind,
   warningMerge,
   mergeDisabled,
   merging,
@@ -56,7 +55,6 @@ export function ActionPanel({
 }: {
   mergeAction: boolean
   agentAction: Exclude<PullRequestAction, 'merge'> | null
-  kind: 'PR' | 'MR'
   warningMerge: boolean
   mergeDisabled: boolean
   merging: boolean
@@ -67,7 +65,7 @@ export function ActionPanel({
 }) {
   if (!mergeAction && !agentAction && !computerSlot) return null
   const labels: Record<Exclude<PullRequestAction, 'merge'>, string> = {
-    update: `让智能体更新 ${kind}`,
+    update: '让智能体更新变更',
     fix_ci: '让智能体修复 CI',
     resolve_conflict: '让智能体解决冲突',
     handle: '让智能体处理问题',
@@ -87,7 +85,7 @@ export function ActionPanel({
           ) : warningMerge ? (
             <CircleAlert className="mr-2 size-4" />
           ) : null}
-          {merging ? '正在合并并确认平台状态…' : `合并 ${kind}`}
+          {merging ? '正在合并并确认平台状态…' : '合并变更'}
         </Button>
       )}
       {agentAction && (

@@ -22,8 +22,8 @@ test('keeps concurrent PR merges independent', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 360, height: 900 })
   await page.goto('/home/tasks/95')
 
-  const pr42 = page.getByRole('button', { name: 'GitHub PR acme/app 42' })
-  const pr43 = page.getByRole('button', { name: 'GitHub PR acme/app 43' })
+  const pr42 = page.getByRole('button', { name: 'GitHub 变更 acme/app 42' })
+  const pr43 = page.getByRole('button', { name: 'GitHub 变更 acme/app 43' })
   await expect(pr42).toBeVisible()
   await expect(pr43).toBeVisible()
   await expect(pr42).toContainText('进行中')
@@ -31,7 +31,7 @@ test('keeps concurrent PR merges independent', async ({ page }, testInfo) => {
 
   // PR42 发起合并（服务端延迟 3s）
   await pr42.click()
-  await page.getByRole('button', { name: '合并 PR' }).click()
+  await page.getByRole('button', { name: '合并变更' }).click()
   await page.keyboard.press('Escape')
 
   // 关掉弹层后，讨论流里的 PR42 链接继续显示「合并中」
@@ -42,7 +42,7 @@ test('keeps concurrent PR merges independent', async ({ page }, testInfo) => {
 
   // PR42 合并进行中：打开 PR43，按钮可用、可独立操作
   await pr43.click()
-  await expect(page.getByRole('button', { name: '合并 PR' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: '合并变更' })).toBeEnabled()
   await expect(page.getByText('Scope PR operations to the Human Computer')).toBeVisible()
   const independent = testInfo.outputPath('pr-merge-status-pr2-independent-360.png')
   await page.screenshot({ path: independent, fullPage: true })
@@ -67,9 +67,9 @@ test('keeps the merge failure reason after closing and reopening the drawer', as
   await page.setViewportSize({ width: 360, height: 900 })
   await page.goto('/home/tasks/95')
 
-  const pr42 = page.getByRole('button', { name: 'GitHub PR acme/app 42' })
+  const pr42 = page.getByRole('button', { name: 'GitHub 变更 acme/app 42' })
   await pr42.click()
-  await page.getByRole('button', { name: '合并 PR' }).click()
+  await page.getByRole('button', { name: '合并变更' }).click()
   await expect(page.getByText('合并未完成')).toBeVisible()
   await page.waitForTimeout(600)
   const failedOpen = testInfo.outputPath('pr-merge-status-failure-open-360.png')

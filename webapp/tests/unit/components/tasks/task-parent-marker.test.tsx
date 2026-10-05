@@ -46,14 +46,14 @@ describe('TaskDetailHeader parent marker', () => {
   it('shows an accessible arrow marker for a child Task only', () => {
     const { rerender } = render(
       <MemoryRouter>
-        <TaskDetailHeader task={task({ parentTaskId: 5 })} onTogglePinned={vi.fn()} />
+        <TaskDetailHeader task={task({ parentTaskId: 5 })} />
       </MemoryRouter>,
     )
     expect(screen.getByLabelText('子任务')).toBeInTheDocument()
 
     rerender(
       <MemoryRouter>
-        <TaskDetailHeader task={task()} onTogglePinned={vi.fn()} />
+        <TaskDetailHeader task={task()} />
       </MemoryRouter>,
     )
     expect(screen.queryByLabelText('子任务')).not.toBeInTheDocument()

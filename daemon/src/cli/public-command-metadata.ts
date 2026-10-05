@@ -5,7 +5,7 @@ export const PUBLIC_COMMAND_DEFINITIONS = [
   { name: 'repo', description: '项目管理' },
   { name: 'task', description: '任务管理' },
   { name: 'comment', description: '评论管理' },
-  { name: 'pr', description: 'Pull Request 管理' },
+  { name: 'pr', description: '变更管理' },
   { name: 'agent', description: 'Agent 管理' },
   { name: 'session', description: 'Session 管理' },
   { name: 'attachment', description: '附件管理' },

@@ -13,7 +13,12 @@ import { useEffect, useMemo, useState } from 'react'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { RRuleBuilder } from '@/components/tasks/rrule-builder'
-import { createDefaultDraft, draftToPreview, type RRuleDraft } from '@/lib/rrule-draft'
+import {
+  createDefaultDraft,
+  draftToPreview,
+  type RRuleDraft,
+  rruleToDraft,
+} from '@/lib/rrule-draft'
 import { cn } from '@/lib/utils'
 import { type AgentConfig, isEligibleAgent } from '@/services/agent-store'
 import { getComputerOwnedAgentLabel } from '@/services/computer-ownership'
@@ -57,6 +62,22 @@ export const DEFAULT_RECURRING_STATE: RecurringFormState = {
   triggerMode: 'manual',
   draft: { kind: 'manual' },
   recurringAgentId: null,
+}
+
+/** 从任务字段还原 RecurringFormState（正确反向解析 RRULE）。 */
+export function recurringStateFromData(data: {
+  isRecurring?: boolean
+  recurrenceRule?: string | null
+  dtstart?: number | null
+  recurringAgentIds?: number[]
+}): RecurringFormState {
+  if (!data.isRecurring) return DEFAULT_RECURRING_STATE
+  return {
+    isRecurring: true,
+    triggerMode: data.recurrenceRule ? 'scheduled' : 'manual',
+    draft: rruleToDraft(data.recurrenceRule ?? null, data.dtstart ?? null),
+    recurringAgentId: data.recurringAgentIds?.[0] ?? null,
+  }
 }
 
 export function getExecutableAgents(agents: AgentConfig[]): AgentConfig[] {

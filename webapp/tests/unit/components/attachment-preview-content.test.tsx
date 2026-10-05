@@ -446,7 +446,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     fireEvent.click(screen.getByText('任务'))
     expect(onMentionClick).toHaveBeenCalledWith({ type: 'task', id: '7' })
 
-    fireEvent.click(screen.getByRole('button', { name: 'GitHub PR acme/repo 42' }))
+    fireEvent.click(screen.getByRole('button', { name: 'GitHub 变更 acme/repo 42' }))
     expect(onPullRequestClick).toHaveBeenCalledWith(pullRequest)
   })
 

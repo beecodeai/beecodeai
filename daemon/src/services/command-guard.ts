@@ -50,10 +50,10 @@ export interface CheckDeps {
 
 /** merge 类拦截原因文案 */
 export const GUARD_REASONS = {
-  mergeGh: '直接通过 gh 合并 PR 属于特权操作。',
-  mergeGlab: '直接通过 glab 合并 MR 属于特权操作。',
-  mergeGitee: '直接通过 gitee 合并 PR 属于特权操作。',
-  mergeTea: '直接通过 tea 合并 PR 属于特权操作。',
+  mergeGh: '直接通过 gh 合并变更属于特权操作。',
+  mergeGlab: '直接通过 glab 合并变更属于特权操作。',
+  mergeGitee: '直接通过 gitee 合并变更属于特权操作。',
+  mergeTea: '直接通过 tea 合并变更属于特权操作。',
 } as const
 
 function safe(): DangerResult {

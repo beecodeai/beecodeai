@@ -49,12 +49,12 @@ describe('PullRequestDetailSheet', () => {
     )
 
     const link = screen.getByRole('button', {
-      name: /GitHub · acme\/a-very-long-repository-name · PR 42/,
+      name: /GitHub · acme\/a-very-long-repository-name · 变更 #42/,
     })
     expect(link).toBeInTheDocument()
-    expect(link).not.toHaveTextContent('#')
+    expect(link).toHaveTextContent('变更 #42')
     expect(link).not.toHaveTextContent('GitHub')
-    const number = within(link).getByText('42')
+    const number = within(link).getByText('变更 #42')
     const repository = within(link).getByText('acme/a-very-long-repository-name')
     expect(number).toHaveClass('shrink-0', 'font-semibold')
     expect(number.parentElement?.firstElementChild).toBe(number)
@@ -87,7 +87,7 @@ describe('PullRequestDetailSheet', () => {
 
     expect(await screen.findByText('Gitee 尚未登录')).toBeInTheDocument()
     expect(screen.getByText(/请在目标电脑完成 Gitee MCP 登录/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Gitee · acme\/app · PR 42/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Gitee · acme\/app · 变更 #42/ })).toBeInTheDocument()
   })
 
   it('guides a Gitea login through tea and never shows other CLI names', async () => {
@@ -114,7 +114,7 @@ describe('PullRequestDetailSheet', () => {
 
     expect(await screen.findByText('Gitea 尚未登录')).toBeInTheDocument()
     expect(screen.getByText(/请在目标电脑完成 Gitea CLI（tea）登录/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Gitea · acme\/app · PR 42/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Gitea · acme\/app · 变更 #42/ })).toBeInTheDocument()
     expect(screen.queryByText(/glab/)).not.toBeInTheDocument()
     expect(screen.queryByText(/mcporter/)).not.toBeInTheDocument()
   })
@@ -395,7 +395,7 @@ describe('PullRequestDetailSheet', () => {
     }
     renderSheet()
 
-    expect(await screen.findByRole('button', { name: '合并 PR' })).toHaveClass('bg-amber-500')
+    expect(await screen.findByRole('button', { name: '合并变更' })).toHaveClass('bg-amber-500')
   })
 
   it('uses whitespace instead of default black divider lines', async () => {
@@ -409,7 +409,7 @@ describe('PullRequestDetailSheet', () => {
 
     const mergeState = await screen.findByText('可以合并')
     expect(mergeState.closest('section')).not.toHaveClass('border-t')
-    expect(screen.getByRole('button', { name: '合并 PR' }).closest('section')).not.toHaveClass(
+    expect(screen.getByRole('button', { name: '合并变更' }).closest('section')).not.toHaveClass(
       'border-t',
     )
   })
@@ -429,8 +429,8 @@ describe('PullRequestDetailSheet', () => {
     }
     renderSheet()
 
-    expect(await screen.findByRole('button', { name: '合并 PR' })).not.toHaveClass('bg-amber-500')
-    expect(screen.getByRole('button', { name: '让智能体更新 PR' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: '合并变更' })).not.toHaveClass('bg-amber-500')
+    expect(screen.getByRole('button', { name: '让智能体更新变更' })).toBeInTheDocument()
     expect(screen.getByText('源分支落后 main 3 个提交').previousElementSibling).toHaveClass(
       'text-muted-foreground',
     )
@@ -454,7 +454,7 @@ describe('PullRequestDetailSheet', () => {
     const status = await screen.findByText('平台正在检查合并状态，请稍后手动刷新')
     expect(status.previousElementSibling).not.toHaveClass('animate-spin')
     expect(screen.getByRole('button', { name: '刷新平台状态' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /合并 PR/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /合并变更/ })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '让智能体排查修复' })).toBeInTheDocument()
   })
 
@@ -530,7 +530,7 @@ describe('PullRequestDetailSheet', () => {
       />,
     )
 
-    const mergeButton = await screen.findByRole('button', { name: '合并 PR' })
+    const mergeButton = await screen.findByRole('button', { name: '合并变更' })
     fireEvent.click(mergeButton)
     fireEvent.click(mergeButton)
 
@@ -542,7 +542,7 @@ describe('PullRequestDetailSheet', () => {
     const mergeResult = await screen.findByText('平台已确认合并')
     expect(mergeResult).toBeInTheDocument()
     expect(mergeResult.parentElement).not.toHaveClass('border-t')
-    expect(screen.queryByRole('dialog', { name: '确认合并 PR/MR' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: '确认合并变更' })).not.toBeInTheDocument()
   })
 
   it('renders a structured not_merged result and its CLI diagnostic', async () => {
@@ -561,7 +561,7 @@ describe('PullRequestDetailSheet', () => {
     }
     renderSheet()
 
-    fireEvent.click(await screen.findByRole('button', { name: '合并 PR' }))
+    fireEvent.click(await screen.findByRole('button', { name: '合并变更' }))
 
     expect(await screen.findByText('平台未确认合并')).toBeInTheDocument()
     expect(screen.getByText('平台拒绝了本次合并')).toBeInTheDocument()
@@ -585,12 +585,12 @@ describe('PullRequestDetailSheet', () => {
     }
     renderSheet()
 
-    fireEvent.click(await screen.findByRole('button', { name: '合并 PR' }))
+    fireEvent.click(await screen.findByRole('button', { name: '合并变更' }))
 
     expect(await screen.findByText(/CLI 已执行成功，但平台状态刷新失败/)).toBeInTheDocument()
     expect(screen.getByText(/platform unavailable/)).toBeInTheDocument()
     expect(screen.getByText('合并结果未知')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '合并 PR' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '合并变更' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '刷新平台状态' })).toBeInTheDocument()
   })
 
@@ -612,7 +612,7 @@ describe('PullRequestDetailSheet', () => {
 
     expect(await screen.findByText('已合并')).toBeInTheDocument()
     expect(screen.queryByText('状态未知')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '合并 PR' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '合并变更' })).not.toBeInTheDocument()
   })
 
   it('refreshes manually, prevents duplicate refreshes, and keeps a stale snapshot on failure', async () => {
@@ -675,7 +675,7 @@ describe('PullRequestDetailSheet', () => {
       />,
     )
 
-    fireEvent.click(await screen.findByRole('button', { name: '让智能体更新 PR' }))
+    fireEvent.click(await screen.findByRole('button', { name: '让智能体更新变更' }))
     await waitFor(() => expect(onAgentAction).toHaveBeenCalledTimes(1))
     expect(onAgentAction.mock.calls[0][0]).toContain('源分支落后 main 2 个提交')
     expect(onAgentAction.mock.calls[0][0]).not.toContain('mention://')
@@ -966,7 +966,7 @@ describe('PullRequestDetailSheet', () => {
     expect(await screen.findByText(/由 Work Mac 执行/)).toBeInTheDocument()
 
     // 第一次合并失败：错误可见，且不算换机
-    fireEvent.click(screen.getByRole('button', { name: '合并 PR' }))
+    fireEvent.click(screen.getByRole('button', { name: '合并变更' }))
     expect(await screen.findByText('合并未完成')).toBeInTheDocument()
     const mergeCallsAfterFailure = merge.mock.calls.length
 
@@ -1068,7 +1068,7 @@ describe('PullRequestDetailSheet', () => {
     )
     const { rerender } = render(sheet(true, link))
 
-    fireEvent.click(await screen.findByRole('button', { name: '合并 PR' }))
+    fireEvent.click(await screen.findByRole('button', { name: '合并变更' }))
     expect(await screen.findByText('合并未完成')).toBeInTheDocument()
 
     rerender(sheet(false, null))
