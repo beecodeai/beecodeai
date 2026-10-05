@@ -113,6 +113,8 @@ export interface TaskConfig {
   isPinned: boolean
   /** 负责人（Human，单人可空） */
   ownerUserId?: number | null
+  /** 负责人已失权（服务端读时派生） */
+  ownerAccessDenied?: boolean
   createdByUserId?: number | null
   /** 本用户置顶时间；null=未置顶 */
   pinnedAt?: number | null

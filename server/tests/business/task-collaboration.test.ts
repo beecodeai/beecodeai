@@ -968,3 +968,128 @@ describe('AUTH-04 owner repo visibility', () => {
     expect(Number(reopened.body.ownerUserId)).toBe(d)
   })
 })
+
+describe('D1 owner access revoked', () => {
+  async function ownerFlag(token: string, taskId: number): Promise<boolean> {
+    const res = await rpcAs(token, 'task/get', { id: taskId })
+    expect(res.response.status).toBe(200)
+    return res.body.ownerAccessDenied === true
+  }
+
+  async function listFlag(token: string, taskId: number, paginated: boolean): Promise<boolean> {
+    const res = await rpcAs(token, 'task/list', paginated ? { limit: 50 } : {})
+    expect(res.response.status).toBe(200)
+    const items = res.body.items as Array<Record<string, unknown>>
+    const row = items.find((item) => Number(item.id) === taskId)
+    expect(row, `task ${taskId} must be listed`).toBeTruthy()
+    return row?.ownerAccessDenied === true
+  }
+
+  it('停用/恢复翻转失权，task/list 两条路径都带字段', async () => {
+    const repoId = await createRepoAs(userA.token, 'd1-disable')
+    await shareRepoWithB(repoId)
+    const task = await createTaskAs(userA.token, repoId, 'D1 disable', mentionUser(userB.id, 'B'))
+    const taskId = Number(task.id)
+    const superToken = await seedHumanSession(db, 'd1-super-disable', { isSuperAdmin: true })
+
+    expect(await ownerFlag(userA.token, taskId)).toBe(false)
+    expect(await listFlag(userA.token, taskId, false)).toBe(false)
+    expect(await listFlag(userA.token, taskId, true)).toBe(false)
+
+    const disabled = await rpcAs(superToken, 'user/disable', { id: userB.id, disabled: true })
+    expect(disabled.response.status).toBe(200)
+    expect(await ownerFlag(userA.token, taskId)).toBe(true)
+    expect(await listFlag(userA.token, taskId, false)).toBe(true)
+    expect(await listFlag(userA.token, taskId, true)).toBe(true)
+
+    const restored = await rpcAs(superToken, 'user/disable', { id: userB.id, disabled: false })
+    expect(restored.response.status).toBe(200)
+    expect(await ownerFlag(userA.token, taskId)).toBe(false)
+  })
+
+  it('移出库/重新加入翻转失权，并为纯 owner 任务补发 task.updated', async () => {
+    const repoId = await createRepoAs(userA.token, 'd1-remove')
+    await shareRepoWithB(repoId)
+    const task = await createTaskAs(userA.token, repoId, 'D1 remove', mentionUser(userB.id, 'B'))
+    const taskId = Number(task.id)
+    expect(await ownerFlag(userA.token, taskId)).toBe(false)
+
+    const refreshed: number[] = []
+    const unsubscribe = deps.globalEvents.subscribe((event) => {
+      if (event.type === 'task.updated') refreshed.push(event.taskId)
+    })
+    try {
+      const removed = await rpcAs(userA.token, 'repo/removeMember', { repoId, userId: userB.id })
+      expect(removed.response.status).toBe(200)
+    } finally {
+      unsubscribe()
+    }
+    // 纯 owner 任务没有 Agent 变化，撤权路径必须自己补发刷新
+    expect(refreshed).toContain(taskId)
+    expect(await ownerFlag(userA.token, taskId)).toBe(true)
+
+    const reAdded = await rpcAs(userA.token, 'repo/addMember', { repoId, userId: userB.id })
+    expect(reAdded.response.status).toBe(200)
+    expect(await ownerFlag(userA.token, taskId)).toBe(false)
+  })
+
+  it('超管降级后对其非成员库的任务失权，升回恢复', async () => {
+    const repoId = await createRepoAs(userA.token, 'd1-downgrade')
+    await shareRepoWithB(repoId)
+    const downgradedToken = await seedHumanSession(db, 'd1-super-2', { isSuperAdmin: true })
+    const downgradedId = await userIdByLabel('d1-super-2')
+    const otherSuperToken = await seedHumanSession(db, 'd1-super-1', { isSuperAdmin: true })
+    const task = await createTaskAs(
+      userA.token,
+      repoId,
+      'D1 downgrade',
+      mentionUser(downgradedId, 'S2'),
+    )
+    const taskId = Number(task.id)
+    expect(Number(task.ownerUserId)).toBe(downgradedId)
+    expect(await ownerFlag(userA.token, taskId)).toBe(false)
+
+    const down = await rpcAs(otherSuperToken, 'user/setSuperAdmin', {
+      id: downgradedId,
+      isSuperAdmin: false,
+    })
+    expect(down.response.status).toBe(200)
+    expect(await ownerFlag(userA.token, taskId)).toBe(true)
+
+    const up = await rpcAs(otherSuperToken, 'user/setSuperAdmin', {
+      id: downgradedId,
+      isSuperAdmin: true,
+    })
+    expect(up.response.status).toBe(200)
+    expect(await ownerFlag(userA.token, taskId)).toBe(false)
+    expect(downgradedToken).toBeTruthy()
+  })
+
+  it('转交后失权消失并写审计；无负责人恒 false', async () => {
+    const repoId = await createRepoAs(userA.token, 'd1-transfer')
+    await shareRepoWithB(repoId)
+    const task = await createTaskAs(userA.token, repoId, 'D1 transfer', mentionUser(userB.id, 'B'))
+    const taskId = Number(task.id)
+    const noOwner = await createTaskAs(userA.token, repoId, 'D1 no owner')
+    const noOwnerGet = await rpcAs(userA.token, 'task/get', { id: Number(noOwner.id) })
+    expect(noOwnerGet.body.ownerAccessDenied).toBe(false)
+
+    await rpcAs(userA.token, 'repo/removeMember', { repoId, userId: userB.id })
+    expect(await ownerFlag(userA.token, taskId)).toBe(true)
+
+    const transferred = await rpcAs(userA.token, 'task/setOwner', { id: taskId, userId: userA.id })
+    expect(transferred.response.status).toBe(200)
+    expect(transferred.body.ownerAccessDenied).toBe(false)
+
+    const rows = await target.query<{
+      before: Record<string, unknown>
+      after: Record<string, unknown>
+    }>(
+      'SELECT "before","after" FROM "auditEvents" WHERE "action"=$1 AND "targetId"=$2 ORDER BY "id" DESC LIMIT 1',
+      ['task/setOwner', String(taskId)],
+    )
+    expect(rows.length).toBe(1)
+    expect(Number(rows[0]?.before.ownerUserId)).toBe(userB.id)
+    expect(Number(rows[0]?.after.ownerUserId)).toBe(userA.id)
+  })
+})

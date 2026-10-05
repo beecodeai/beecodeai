@@ -1,4 +1,4 @@
-import { and, eq, exists, isNull, or } from 'drizzle-orm'
+import { and, eq, exists, inArray, isNull, or } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
 import { computers, repoMembers, repos, tasks, users } from './db/schema.js'
 import { type HandlerCtx, RpcError } from './rpc.js'
@@ -178,19 +178,111 @@ export async function canUseRepo(
   return member !== undefined
 }
 
+/** 用户对某库的访问事实（AUTH-04 判定输入）。 */
+export interface RepoUserAccessFacts {
+  userActive: boolean
+  isSuperAdmin: boolean
+  isRepoOwner: boolean
+  isMember: boolean
+}
+
+/**
+ * 纯判定：active ∧（超管 ∨ 库负责人 ∨ 库成员）。
+ * 「负责人资格」与「任务负责人失权投影」共用这一份规则，避免两套口径漂移。
+ */
+export function isRepoAccessAllowed(facts: RepoUserAccessFacts): boolean {
+  return facts.userActive && (facts.isSuperAdmin || facts.isRepoOwner || facts.isMember)
+}
+
+/** 单点加载 (repoId, userId) 的访问事实；库不存在/软删返回 null。 */
+async function loadRepoUserAccessFacts(
+  db: RepoPermissionDb,
+  repoId: number,
+  userId: number,
+): Promise<RepoUserAccessFacts | null> {
+  const [user, repoRows, memberRows] = await Promise.all([
+    loadUserAuthState(db, userId),
+    db
+      .select({ ownerUserId: repos.ownerUserId })
+      .from(repos)
+      .where(and(eq(repos.id, repoId), isNull(repos.deletedAt)))
+      .limit(1),
+    db
+      .select({ id: repoMembers.id })
+      .from(repoMembers)
+      .where(and(eq(repoMembers.repoId, repoId), eq(repoMembers.userId, userId)))
+      .limit(1),
+  ])
+  const repo = repoRows[0]
+  if (!repo) return null
+  return {
+    userActive: user?.status === 'active',
+    isSuperAdmin: user?.isSuperAdmin === true,
+    isRepoOwner: repo.ownerUserId !== null && Number(repo.ownerUserId) === userId,
+    isMember: memberRows.length > 0,
+  }
+}
+
 /**
  * Task 负责人资格（AUTH-04）：目标用户存在 ∧ active ∧ 可见该 Repo（owner ∪ 成员 ∪ 超管）。
- * 与 canUseRepo 一样直查，不读可见集 1s 缓存——写入必须即时反映刚加入/刚移除的成员关系。
- * 与 resolveRepoReadActorForUser 共用 loadUserAuthState，active 判定只有一处来源。
+ * 直查不读可见集 1s 缓存——写入必须即时反映刚加入/刚移除的成员关系。
  */
 export async function isRepoOwnerCandidate(
   db: RepoPermissionDb,
   repoId: number,
   userId: number,
 ): Promise<boolean> {
-  const row = await loadUserAuthState(db, userId)
-  if (row?.status !== 'active') return false
-  return canUseRepo(db, { userId, isSuperAdmin: row.isSuperAdmin === true }, repoId)
+  const facts = await loadRepoUserAccessFacts(db, repoId, userId)
+  return facts !== null && isRepoAccessAllowed(facts)
+}
+
+/**
+ * 批量投影：这些任务行里，负责人已失去该库访问权的任务 id。
+ * 读时派生、不落库；判定与 isRepoOwnerCandidate 同源（isRepoAccessAllowed）。
+ * 库缺失/软删与 canUseRepo 一致地视为不可用。
+ */
+export async function ownerAccessDeniedTaskIds(
+  db: RepoPermissionDb,
+  rows: ReadonlyArray<{ id: number; repoId: number; ownerUserId: number | null }>,
+): Promise<Set<number>> {
+  const denied = new Set<number>()
+  const scoped = rows.filter((row) => row.ownerUserId !== null)
+  if (scoped.length === 0) return denied
+  const userIds = [...new Set(scoped.map((row) => Number(row.ownerUserId)))]
+  const repoIds = [...new Set(scoped.map((row) => Number(row.repoId)))]
+  const [userRows, repoRows, memberRows] = await Promise.all([
+    db
+      .select({ id: users.id, status: users.status, isSuperAdmin: users.isSuperAdmin })
+      .from(users)
+      .where(inArray(users.id, userIds)),
+    db
+      .select({ id: repos.id, ownerUserId: repos.ownerUserId })
+      .from(repos)
+      .where(and(inArray(repos.id, repoIds), isNull(repos.deletedAt))),
+    db
+      .select({ repoId: repoMembers.repoId, userId: repoMembers.userId })
+      .from(repoMembers)
+      .where(and(inArray(repoMembers.repoId, repoIds), inArray(repoMembers.userId, userIds))),
+  ])
+  const userById = new Map(userRows.map((row) => [Number(row.id), row]))
+  const repoById = new Map(repoRows.map((row) => [Number(row.id), row]))
+  const memberKeys = new Set(memberRows.map((row) => `${Number(row.repoId)}:${Number(row.userId)}`))
+  for (const row of scoped) {
+    const userId = Number(row.ownerUserId)
+    const repoId = Number(row.repoId)
+    const repo = repoById.get(repoId)
+    const user = userById.get(userId)
+    const facts: RepoUserAccessFacts | null = repo
+      ? {
+          userActive: user?.status === 'active',
+          isSuperAdmin: user?.isSuperAdmin === true,
+          isRepoOwner: repo.ownerUserId !== null && Number(repo.ownerUserId) === userId,
+          isMember: memberKeys.has(`${repoId}:${userId}`),
+        }
+      : null
+    if (facts === null || !isRepoAccessAllowed(facts)) denied.add(Number(row.id))
+  }
+  return denied
 }
 
 /**
