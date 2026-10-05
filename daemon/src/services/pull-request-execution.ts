@@ -76,14 +76,12 @@ export function createPullRequestExecutionOperations(
   const resolve = async (sessionId: number, ref: ResolvedPullRequestUrl) => {
     const workdir = await dependencies.resolveWorkdir(sessionId)
     const resolved = buildRegistry(workdir).resolve(ref)
-    if (!resolved)
-      throw new RpcError('UnsupportedPullRequestPlatform', '不支持的 Pull Request 链接')
+    if (!resolved) throw new RpcError('UnsupportedPullRequestPlatform', '不支持的变更链接')
     return resolved
   }
   const resolveGlobal = async (ref: ResolvedPullRequestUrl) => {
     const resolved = buildRegistry().resolve(ref)
-    if (!resolved)
-      throw new RpcError('UnsupportedPullRequestPlatform', '不支持的 Pull Request 链接')
+    if (!resolved) throw new RpcError('UnsupportedPullRequestPlatform', '不支持的变更链接')
     return resolved
   }
   const createTarget = dependencies.createTarget ?? resolveCreateTarget
@@ -142,8 +140,7 @@ export function createPullRequestExecutionOperations(
         throw executionError('PullRequestCreateFailed', error)
       }
       const adapter = buildRegistry(workdir).resolvePlatform(target.platform)
-      if (!adapter)
-        throw new RpcError('UnsupportedPullRequestPlatform', '不支持的 Pull Request 平台')
+      if (!adapter) throw new RpcError('UnsupportedPullRequestPlatform', '不支持的变更平台')
       try {
         const result = await adapter.create({
           host: target.host,
@@ -169,8 +166,7 @@ export function createPullRequestExecutionOperations(
         throw executionError('PullRequestListFailed', error)
       }
       const adapter = buildRegistry(workdir).resolvePlatform(target.platform)
-      if (!adapter)
-        throw new RpcError('UnsupportedPullRequestPlatform', '不支持的 Pull Request 平台')
+      if (!adapter) throw new RpcError('UnsupportedPullRequestPlatform', '不支持的变更平台')
       try {
         return await adapter.list({ ...input, host: target.host })
       } catch (error) {
@@ -249,7 +245,7 @@ function executionError(
       diagnostic: error.message,
     })
   const detail = error instanceof Error ? error.message : String(error)
-  return new RpcError(code, 'Pull Request 操作失败', {
+  return new RpcError(code, '变更操作失败', {
     ...platformData,
     reason: 'unknown',
     diagnostic: detail,

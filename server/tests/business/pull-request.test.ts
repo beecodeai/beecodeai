@@ -631,7 +631,7 @@ it('writes exactly one system success comment for concurrent confirmed merges', 
   )
   expect(events).toHaveLength(1)
   expect(events[0]?.authorType).toBe('system')
-  expect(events[0]?.content).toBe('PR/MR 合并成功：[#42](https://github.com/acme/repo/pull/42)')
+  expect(events[0]?.content).toBe('变更已合并：[#42](https://github.com/acme/repo/pull/42)')
   expect(published).toHaveLength(1)
   expect(published[0]).toMatchObject({ type: 'pull_request_merged', taskId: 1 })
   expect(projections.filter((event) => event.type === 'task.updated')).toEqual([
@@ -641,7 +641,7 @@ it('writes exactly one system success comment for concurrent confirmed merges', 
   expect(timeline.body.items).toMatchObject([
     {
       type: 'pull_request_merged',
-      content: 'PR/MR 合并成功：[#42](https://github.com/acme/repo/pull/42)',
+      content: '变更已合并：[#42](https://github.com/acme/repo/pull/42)',
       pullRequestLinks: [{ canonicalUrl: 'https://github.com/acme/repo/pull/42', state: 'merged' }],
     },
   ])

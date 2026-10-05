@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { SetParentDialog } from '@/components/tasks/set-parent-dialog'
+import { SetParentPicker } from '@/components/tasks/set-parent-picker'
 import type { TaskConfig } from '@/lib/schemas/task-events'
 import { useAgentStore } from '@/services/agent-store'
 import { useTaskStore } from '@/services/task-store'
@@ -37,12 +37,12 @@ function task(overrides: Partial<TaskConfig> = {}): TaskConfig {
   }
 }
 
-describe('SetParentDialog', () => {
+describe('SetParentPicker', () => {
   beforeEach(() => {
     useAgentStore.setState({ agents: [], loading: false, error: null })
   })
 
-  it('lists related tasks, greys out closed ones and checks the current parent', () => {
+  it('lists related tasks, greys out closed ones and marks the current parent', () => {
     const child = task({ relatedIds: [1, 2], parentTaskId: 1, parentTitle: 'Parent A' })
     useTaskStore.setState({
       taskById: {
@@ -53,13 +53,12 @@ describe('SetParentDialog', () => {
       refreshTaskMetadata: vi.fn(),
     })
 
-    render(<SetParentDialog open onClose={vi.fn()} task={child} />)
+    render(<SetParentPicker open onClose={vi.fn()} task={child} />)
 
     expect(screen.getByText('无')).toBeInTheDocument()
-    const parentRow = screen.getByText('Parent A').closest('button')
-    expect(parentRow?.querySelector('.lucide-check')).not.toBeNull()
-    const closedRow = screen.getByText('Closed B').closest('button')
-    expect(closedRow).toBeDisabled()
+    expect(screen.getByText('已选')).toBeInTheDocument()
+    expect(screen.getByText('Parent A').closest('button')).not.toBeDisabled()
+    expect(screen.getByText('Closed B').closest('button')).toBeDisabled()
   })
 
   it('calls the store with null to detach the parent', async () => {
@@ -72,21 +71,21 @@ describe('SetParentDialog', () => {
       refreshTaskMetadata: vi.fn(),
     })
 
-    render(<SetParentDialog open onClose={onClose} task={child} />)
+    render(<SetParentPicker open onClose={onClose} task={child} />)
     fireEvent.click(screen.getByText('无'))
 
     await waitFor(() => expect(setParent).toHaveBeenCalledWith(3, null))
-    expect(onClose).toHaveBeenCalled()
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
   })
 
-  it('shows the empty state when the task has no related tasks', () => {
+  it('shows the empty guidance when the task has no related tasks', () => {
     useTaskStore.setState({
       taskById: {},
       setParent: vi.fn(),
       refreshTaskMetadata: vi.fn(),
     })
 
-    render(<SetParentDialog open onClose={vi.fn()} task={task()} />)
+    render(<SetParentPicker open onClose={vi.fn()} task={task()} />)
 
     expect(screen.getByText(/还没有关联任务/)).toBeInTheDocument()
   })

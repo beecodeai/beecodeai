@@ -28,7 +28,6 @@ const LONG_CONTENT_SHEETS = [
   'src/components/tasks/search-scope-drawer.tsx',
   'src/pages/providers/provider-self-test-sheet.tsx',
   'src/components/tasks/pull-request-detail-sheet.tsx',
-  'src/components/tasks/task-detail-sheet.tsx',
   'src/components/chat/session-info-sheet.tsx',
   'src/components/agents/agent-test-result-drawer.tsx',
 ]

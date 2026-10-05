@@ -389,6 +389,6 @@ function giteeMergeConditions(input: {
       action: 'resolve_conflict',
     })
   if (input.isDraft)
-    conditions.push({ level: 'blocking', text: '该 PR 仍是草稿', action: 'handle' })
+    conditions.push({ level: 'blocking', text: '该变更仍是草稿', action: 'handle' })
   return sortMergeConditions(conditions)
 }

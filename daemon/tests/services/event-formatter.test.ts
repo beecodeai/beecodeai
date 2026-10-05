@@ -1196,12 +1196,14 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     const out = buildFirstPrompt([], 529838, ctx)
     expect(out).toContain('**流程阶段**: discussing（讨论）')
     expect(out).toContain('**特权模式**: 未开启')
-    expect(out).toContain('**阶段规则**: 按系统提示词的讨论阶段规则执行。')
+    expect(out).toContain(
+      '**阶段规则**: 按系统提示词的讨论阶段规则执行；未获 Boss 批准（approve-proposal）前不得实施，任务描述和普通评论都不代表批准。',
+    )
     // 普通任务（isRecurring 缺省 false）不显示任务类型行
     expect(out).not.toContain('**任务类型**')
   })
 
-  it('普通任务 workflowStage=null → 当前阶段 discussing + 阶段规则引用行', () => {
+  it('普通任务 workflowStage=null → 当前阶段 discussing + 阶段规则引用行与审批门提醒', () => {
     const out = buildFirstPrompt([], 529838, {
       agent,
       repo,
@@ -1214,10 +1216,12 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
       },
     })
     expect(out).toContain('**流程阶段**: discussing（讨论）')
-    expect(out).toContain('**阶段规则**: 按系统提示词的讨论阶段规则执行。')
+    expect(out).toContain(
+      '**阶段规则**: 按系统提示词的讨论阶段规则执行；未获 Boss 批准（approve-proposal）前不得实施，任务描述和普通评论都不代表批准。',
+    )
     // 普通任务不显示任务类型行
     expect(out).not.toContain('**任务类型**')
-    // 不写自定义行为细则（规则来源唯一：系统提示词的"工作阶段"章节）
+    // 不写自定义行为细则；只保留指向系统提示词的引用 + 一句审批门提醒
     expect(out).not.toContain('不要改文件')
     expect(out).not.toContain('⚠️')
   })

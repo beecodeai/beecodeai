@@ -32,7 +32,6 @@ vi.mock('@/components/tasks/agent-button-row', () => ({
 vi.mock('@/components/tasks/task-detail-header', () => ({
   TaskDetailHeader: () => <div />,
 }))
-vi.mock('@/components/tasks/task-detail-sheet', () => ({ TaskDetailSheet: () => null }))
 vi.mock('@/components/tasks/pull-request-detail-sheet', () => ({
   PullRequestDetailSheet: () => null,
 }))
