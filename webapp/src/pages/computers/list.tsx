@@ -1,4 +1,4 @@
-import { Activity, ArrowUpCircle, Monitor, Plus, Settings2 } from 'lucide-react'
+import { Activity, ArrowUpCircle, ChevronRight, Monitor, Plus } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
@@ -11,23 +11,12 @@ import { type ComputerStatusEntry, useComputerStore } from '@/services/computer-
 import { canUpgrade } from './daemon-version'
 import {
   formatAgo,
+  formatBytes,
   MEMORY_USED_CRITICAL_PERCENT,
   MEMORY_USED_WARNING_PERCENT,
-  statusBarColor,
+  usageTextColor,
 } from './resource-format'
-import {
-  listHealthPillText,
-  listOnlineState,
-  type StatusTone,
-  summarizeStatus,
-} from './status-summary'
-
-const STATUS_PILL_CLASS: Record<StatusTone, string> = {
-  ok: 'bg-emerald-500/10 text-emerald-700',
-  attention: 'bg-yellow-500/15 text-yellow-700',
-  danger: 'bg-destructive/10 text-destructive',
-  muted: 'bg-muted text-muted-foreground',
-}
+import { listComputerStatus, STATUS_TONE_STYLE, summarizeStatus } from './status-summary'
 
 function buildText(entry: ComputerStatusEntry | undefined, connected: boolean): string {
   if (!connected) return '暂不可获取'
@@ -108,40 +97,49 @@ export function ComputersList() {
               const entry = healthByComputerId[computer.id]
               const resource = entry?.resource ?? null
               const summary = summarizeStatus(entry)
-              const pill = listHealthPillText(computer, entry)
+              const status = listComputerStatus(computer, entry)
               const lastKnown = Boolean(
                 resource && (entry?.loading || entry?.error || connectionStatus !== 'connected'),
               )
-              // 双独立标识：在线状态 = 圆点+文字；资源健康 = 右侧 pill
-              const onlineState = listOnlineState(computer, entry)
               const issueText = summary.issues.join(' · ')
               const statusEntry = statusByComputerId[computer.id]
+              const daemonStatus = statusEntry?.status
               const version = buildText(statusEntry, connectionStatus === 'connected')
+              // 离线无法升级，不显示「可升级」
               const upgradeAvailable =
                 connectionStatus === 'connected' &&
-                statusEntry?.status != null &&
-                canUpgrade(statusEntry.status.installedBuildId, statusEntry.status.latestBuildId)
+                daemonStatus != null &&
+                daemonStatus.online &&
+                canUpgrade(daemonStatus.installedBuildId, daemonStatus.latestBuildId)
+              const openDetail = () => navigate(`/computers/${computer.id}`)
 
               return (
-                <article key={computer.id} className="rounded-2xl bg-background p-4 shadow-sm">
+                <div
+                  key={computer.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`打开电脑 ${computer.name}`}
+                  onClick={openDetail}
+                  onKeyDown={(event) => {
+                    // 只处理卡片自身聚焦；内部「资源监控」按钮的按键不冒泡成整卡跳转
+                    if (event.target !== event.currentTarget) return
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault()
+                      openDetail()
+                    }
+                  }}
+                  className="cursor-pointer rounded-2xl bg-background p-4 text-left shadow-sm transition-colors active:bg-muted/40"
+                >
                   <div className="flex items-start gap-2.5">
                     <div className="min-w-0 flex-1">
-                      <h2 className="truncate text-lg font-semibold">{computer.name}</h2>
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                        归属：{computer.ownerDisplayName ?? '未设置'}
-                      </p>
-                      <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <span
-                          className={cn(
-                            'h-1.5 w-1.5 shrink-0 rounded-full',
-                            onlineState === '在线' ? 'bg-emerald-500' : 'bg-muted-foreground/40',
-                          )}
-                        />
-                        <span className={onlineState === '在线' ? 'text-emerald-600' : undefined}>
-                          {onlineState}
+                      <div className="flex min-w-0 items-center gap-2">
+                        <h2 className="min-w-0 truncate text-lg font-semibold">{computer.name}</h2>
+                        <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                          归属 {computer.ownerDisplayName ?? '未设置'}
                         </span>
-                        <span aria-hidden>·</span>
-                        <span className="truncate" title={version}>
+                      </div>
+                      <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                        <span className="min-w-0 flex-1 truncate" title={version}>
                           {`版本 ${version}`}
                         </span>
                         {upgradeAvailable && (
@@ -155,14 +153,20 @@ export function ComputersList() {
                         )}
                       </div>
                     </div>
-                    <span
-                      className={cn(
-                        'shrink-0 rounded-full px-2 py-1 text-xs font-medium',
-                        STATUS_PILL_CLASS[pill.tone],
+                    <div className="flex shrink-0 items-center gap-1">
+                      {status && (
+                        <span
+                          className={cn(
+                            'rounded-full px-2 py-1 text-xs font-medium',
+                            STATUS_TONE_STYLE[status.tone].bg,
+                            STATUS_TONE_STYLE[status.tone].text,
+                          )}
+                        >
+                          {status.text}
+                        </span>
                       )}
-                    >
-                      {lastKnown && pill.text !== '无数据' ? `上次${pill.text}` : pill.text}
-                    </span>
+                      <ChevronRight size={16} className="text-muted-foreground" aria-hidden />
+                    </div>
                   </div>
 
                   {issueText && (
@@ -185,107 +189,77 @@ export function ComputersList() {
                     </p>
                   )}
 
-                  {resource ? (
-                    <div
-                      className={cn(
-                        'mt-4 grid grid-cols-[1fr_1.25fr_.7fr] divide-x divide-border',
-                        lastKnown && 'opacity-60',
-                      )}
-                    >
-                      <div className="min-w-0 pr-3">
-                        <p className="text-xs text-muted-foreground">磁盘</p>
-                        <p className="mt-1 truncate text-sm font-semibold">
-                          {resource.disk.status === 'unavailable'
-                            ? '不可读取'
-                            : `${Math.round(resource.disk.usedPercent)}% 已用`}
-                        </p>
-                        {resource.disk.status !== 'unavailable' && (
-                          <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
-                            <div
-                              className={cn(
-                                'h-full rounded-full',
-                                statusBarColor(
-                                  resource.disk.usedPercent,
-                                  resource.disk.warningPercent,
-                                  resource.disk.blockPercent,
-                                ),
-                              )}
-                              style={{
-                                width: `${Math.min(100, Math.max(0, resource.disk.usedPercent))}%`,
-                              }}
-                            />
-                          </div>
-                        )}
-                      </div>
-                      <div className="min-w-0 px-3">
-                        <p className="text-xs text-muted-foreground">内存</p>
-                        {resource.systemMemory ? (
-                          <>
-                            <p className="mt-1 truncate text-sm font-semibold">
-                              {Math.round(resource.systemMemory.usedPercent)}% 已用
-                            </p>
-                            <div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
-                              <div
-                                className={cn(
-                                  'h-full rounded-full',
-                                  statusBarColor(
+                  {resource && (
+                    <>
+                      <div className={cn('mt-3 space-y-2.5', lastKnown && 'opacity-60')}>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="shrink-0 text-xs text-muted-foreground">磁盘</span>
+                          <span className="min-w-0 truncate text-sm text-muted-foreground">
+                            {resource.disk.status === 'unavailable' ? (
+                              '暂不可获取'
+                            ) : (
+                              <>
+                                可用{' '}
+                                <span
+                                  className={usageTextColor(
+                                    resource.disk.usedPercent,
+                                    resource.disk.warningPercent,
+                                    resource.disk.blockPercent,
+                                  )}
+                                >
+                                  {formatBytes(resource.disk.availableBytes)}
+                                </span>{' '}
+                                / 共 {formatBytes(resource.disk.totalBytes)}
+                              </>
+                            )}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="shrink-0 text-xs text-muted-foreground">内存</span>
+                          <span className="min-w-0 truncate text-sm text-muted-foreground">
+                            {resource.systemMemory ? (
+                              <>
+                                可用{' '}
+                                <span
+                                  className={usageTextColor(
                                     resource.systemMemory.usedPercent,
                                     MEMORY_USED_WARNING_PERCENT,
                                     MEMORY_USED_CRITICAL_PERCENT,
-                                  ),
-                                )}
-                                style={{
-                                  width:
-                                    Math.min(100, Math.max(0, resource.systemMemory.usedPercent)) +
-                                    '%',
-                                }}
-                              />
-                            </div>
-                          </>
-                        ) : (
-                          <p className="mt-1 truncate text-sm font-semibold text-muted-foreground">
-                            暂不可获取
-                          </p>
-                        )}
+                                  )}
+                                >
+                                  {formatBytes(resource.systemMemory.availableBytes)}
+                                </span>{' '}
+                                / 共 {formatBytes(resource.systemMemory.totalBytes)}
+                              </>
+                            ) : (
+                              '暂不可获取'
+                            )}
+                          </span>
+                        </div>
                       </div>
-                      <div className="min-w-0 pl-3">
-                        <p className="text-xs text-muted-foreground">进行中对话</p>
-                        <p className="mt-1 text-sm font-semibold">
-                          {resource.activeSessionCount} 个
-                        </p>
+                      <div className="mt-3 flex items-center justify-between gap-3 border-t border-border pt-3">
+                        <span className="text-sm text-muted-foreground">
+                          {resource.activeSessionCount} 个对话进行中
+                        </span>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="rounded-lg border-primary/25 bg-primary/[0.04] text-primary hover:border-primary/40 hover:bg-primary/[0.08] hover:text-primary active:bg-primary/[0.12]"
+                          aria-label={`资源监控 ${computer.name}`}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            navigate(`/resources/${computer.id}`, {
+                              state: { returnTo: '/computers' },
+                            })
+                          }}
+                        >
+                          <Activity size={15} className="mr-1.5" />
+                          资源监控
+                        </Button>
                       </div>
-                    </div>
-                  ) : (
-                    <p className="mt-4 rounded-lg bg-muted px-3 py-4 text-center text-sm text-muted-foreground">
-                      {entry?.loading ? '正在获取资源数据…' : '暂无资源数据'}
-                    </p>
+                    </>
                   )}
-
-                  <div className="mt-4 grid grid-cols-2 gap-2 border-t border-border pt-3">
-                    <Button
-                      variant="outline"
-                      size="default"
-                      className="h-10 w-full rounded-lg px-3 text-sm font-medium"
-                      aria-label={`查看详情 ${computer.name}`}
-                      onClick={() => navigate(`/computers/${computer.id}`)}
-                    >
-                      <Settings2 size={15} className="mr-1.5 text-muted-foreground" />
-                      查看详情
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="default"
-                      className="h-10 w-full rounded-lg border-primary/25 bg-primary/[0.04] px-3 text-sm font-medium text-primary hover:border-primary/40 hover:bg-primary/[0.08] hover:text-primary active:bg-primary/[0.12]"
-                      aria-label={`资源监控 ${computer.name}`}
-                      onClick={() =>
-                        navigate(`/resources/${computer.id}`, { state: { returnTo: '/computers' } })
-                      }
-                    >
-                      <Activity size={15} className="mr-1.5" />
-                      资源监控
-                    </Button>
-                  </div>
-                </article>
+                </div>
               )
             })}
           </div>
