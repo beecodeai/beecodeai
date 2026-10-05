@@ -150,6 +150,19 @@ function renderComputerPage(initialEntry: string) {
   )
 }
 
+/** 电脑列表在 /computers，卡片可跳详情、内层按钮可跳资源监控 */
+function renderComputerList() {
+  return render(
+    <MemoryRouter initialEntries={['/computers']}>
+      <Routes>
+        <Route path="/computers" element={<ComputersList />} />
+        <Route path="/computers/:computerId" element={<div>Detail destination</div>} />
+        <Route path="/resources/:computerId" element={<div>Resources destination</div>} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
 describe('Computer health pages', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -257,6 +270,98 @@ describe('Computer health pages', () => {
 
     expect(screen.getByText(/上次数据/)).toBeInTheDocument()
     expect(screen.getByText('版本 暂不可获取')).toBeInTheDocument()
+  })
+
+  it('opens the detail page when the whole card is clicked', async () => {
+    renderComputerList()
+    fireEvent.click(await screen.findByRole('button', { name: '打开电脑 Workstation' }))
+    expect(await screen.findByText('Detail destination')).toBeInTheDocument()
+  })
+
+  it('opens the detail page with Enter on the card', async () => {
+    renderComputerList()
+    fireEvent.keyDown(await screen.findByRole('button', { name: '打开电脑 Workstation' }), {
+      key: 'Enter',
+    })
+    expect(await screen.findByText('Detail destination')).toBeInTheDocument()
+  })
+
+  it('opens the detail page with Space on the card', async () => {
+    renderComputerList()
+    fireEvent.keyDown(await screen.findByRole('button', { name: '打开电脑 Workstation' }), {
+      key: ' ',
+    })
+    expect(await screen.findByText('Detail destination')).toBeInTheDocument()
+  })
+
+  it('keeps Enter/Space on the resource button from opening the card detail', async () => {
+    renderComputerList()
+    const resourceButton = await screen.findByRole('button', { name: '资源监控 Workstation' })
+    fireEvent.keyDown(resourceButton, { key: 'Enter' })
+    fireEvent.keyDown(resourceButton, { key: ' ' })
+    expect(screen.queryByText('Detail destination')).not.toBeInTheDocument()
+    fireEvent.click(resourceButton)
+    expect(await screen.findByText('Resources destination')).toBeInTheDocument()
+  })
+
+  it('hides the upgrade badge while the daemon is offline', async () => {
+    useComputerStore.setState({ computers: [{ ...computer, reachability: 'offline' }] })
+    api.status.mockResolvedValue({
+      ...status,
+      online: false,
+      installedBuildId: 'old-build',
+      latestBuildId: 'new-build',
+    })
+    renderComputerList()
+    const card = await screen.findByRole('button', { name: '打开电脑 Workstation' })
+    expect(card).toHaveTextContent('离线')
+    expect(card).not.toHaveTextContent('可升级')
+  })
+
+  it('shows the upgrade badge when an online daemon has a newer build', async () => {
+    api.status.mockResolvedValue({
+      ...status,
+      installedBuildId: 'old-build',
+      latestBuildId: 'new-build',
+    })
+    renderComputerList()
+    const card = await screen.findByRole('button', { name: '打开电脑 Workstation' })
+    expect(card).toHaveTextContent('可升级')
+  })
+
+  it('does not render the resource action when no resource data is available', async () => {
+    api.resource.mockRejectedValue(new SdkError('资源详情仅负责人可见', 403, 'PermissionDenied'))
+    renderComputerList()
+    const card = await screen.findByRole('button', { name: '打开电脑 Workstation' })
+    expect(card).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '资源监控 Workstation' })).not.toBeInTheDocument()
+  })
+
+  it('renders the detail status chip from the shared tone palette', async () => {
+    render(
+      <MemoryRouter initialEntries={['/computers/1']}>
+        <Routes>
+          <Route path="/computers/:computerId" element={<ComputerDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    const chip = (await screen.findByText('在线', { exact: true })).closest('span')
+    expect(chip).toHaveClass('bg-emerald-500/10')
+    expect(chip).toHaveClass('text-emerald-700')
+  })
+
+  it('renders the offline detail chip in purple', async () => {
+    api.get.mockResolvedValue({ ...computer, reachability: 'offline' })
+    render(
+      <MemoryRouter initialEntries={['/computers/1']}>
+        <Routes>
+          <Route path="/computers/:computerId" element={<ComputerDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    const chip = (await screen.findByText('离线', { exact: true })).closest('span')
+    expect(chip).toHaveClass('bg-purple-500/10')
+    expect(chip).toHaveClass('text-purple-700')
   })
 
   it('renders the complete Session resource row and navigates to the Session', async () => {

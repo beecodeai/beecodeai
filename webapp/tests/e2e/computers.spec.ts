@@ -178,3 +178,26 @@ test('noop 平台 + 旧 daemon 缺 systemMemory：「暂不可获取」，不出
   await expect(card.getByText('暂不可获取')).toBeVisible()
   await expect(card.getByText('—', { exact: true })).toHaveCount(0)
 })
+
+test('键盘可达：整卡 Enter 进详情，卡片内「资源监控」Enter 进监控页', async ({ page }) => {
+  const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
+  await page.request.post(serverUrl + '/__test/reset')
+  await page.request.post(serverUrl + '/api/computer/create', {
+    headers: { Authorization: 'Bearer fake-session' },
+    data: { name: 'Keyboard Mac' },
+  })
+  await page.goto('/computers')
+
+  // 卡片自身聚焦：Enter 进详情
+  const card = page.getByRole('button', { name: '打开电脑 Keyboard Mac' })
+  await card.focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/computers\/1$/)
+  await page.getByRole('button', { name: '返回' }).click()
+
+  // 内层「资源监控」聚焦：Enter 进监控页，不冒泡成整卡详情
+  const resource = page.getByRole('button', { name: '资源监控 Keyboard Mac' })
+  await resource.focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/resources\/1$/)
+})

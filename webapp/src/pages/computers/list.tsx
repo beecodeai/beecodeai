@@ -121,6 +121,8 @@ export function ComputersList() {
                   aria-label={`打开电脑 ${computer.name}`}
                   onClick={openDetail}
                   onKeyDown={(event) => {
+                    // 只处理卡片自身聚焦；内部「资源监控」按钮的按键不冒泡成整卡跳转
+                    if (event.target !== event.currentTarget) return
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault()
                       openDetail()
