@@ -155,7 +155,7 @@ describe('message relay', () => {
       type: 'subscribe-response',
       requestId: 'x',
       ok: false,
-      error: { code: 'SessionNotFound', message: '会话不存在' },
+      error: { code: 'SessionNotFound', message: '对话不存在' },
     })
   })
   it('announces turn-error without downgrading it to idle', async () => {
