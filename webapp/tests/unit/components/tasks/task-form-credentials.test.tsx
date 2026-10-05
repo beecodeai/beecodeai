@@ -44,5 +44,6 @@ describe('TaskForm credential row', () => {
     expect(screen.getByText('auto10')).toBeInTheDocument()
     expect(screen.getAllByText('库一').length).toBeGreaterThan(0)
     expect(screen.getByText('+ 添加凭证')).toBeInTheDocument()
+    expect(screen.getByText('凭证随重复实例沿用。')).toBeInTheDocument()
   })
 })

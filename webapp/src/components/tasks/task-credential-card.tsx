@@ -147,6 +147,11 @@ export function TaskCredentialCard({
             ))}
           </div>
         )}
+        {canEdit && !isPending && (
+          <p className="mt-2 text-[12px] text-muted-foreground">
+            运行中添加凭证，请在任务对话里引用。
+          </p>
+        )}
         {canAdd && (
           <button
             type="button"

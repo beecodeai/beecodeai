@@ -239,6 +239,7 @@ export function TaskForm({
                 >
                   + 添加凭证
                 </button>
+                <p className="mt-2 text-[12px] text-muted-foreground">凭证随重复实例沿用。</p>
               </div>
             </>
           )}

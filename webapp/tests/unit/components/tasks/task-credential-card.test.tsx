@@ -71,6 +71,8 @@ describe('TaskCredentialCard', () => {
     expect(screen.getByText('beecodeai')).toBeTruthy()
     expect(screen.getByText('已失效')).toBeTruthy()
     expect(screen.getAllByText('移除')).toHaveLength(4)
+    // 待办不显示“运行中”提示
+    expect(screen.queryByText('运行中添加凭证，请在任务对话里引用。')).toBeNull()
   })
 
   it('removes a credential by sending the remaining set', async () => {
@@ -96,6 +98,7 @@ describe('TaskCredentialCard', () => {
     const third = renderCard({ isPending: false })
     await screen.findByText('部署上传凭证')
     expect(screen.queryByText('+ 添加凭证')).toBeNull()
+    expect(screen.getByText('运行中添加凭证，请在任务对话里引用。')).toBeInTheDocument()
     third.unmount()
 
     renderCard()
