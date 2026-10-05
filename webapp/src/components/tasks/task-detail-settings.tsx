@@ -4,7 +4,7 @@
  * 按任务状态自适应：
  * - 待办（开放且无 Agent）：定义可编辑（标题 / 描述 / 代码库 / 重复任务），卡内「保存」。
  * - 进行中（开放且有 Agent）：标题可在编辑态修改；其余定义只读。
- * - 已关闭：全部只读，可重新打开。
+ * - 已关闭：全部只读（重新打开在任务对话输入栏）。
  * 操作区（负责人 / 关注 / 置顶 / 父任务）与危险区在定义卡之外；任务记录在页脚。
  */
 import { Check, ChevronRight, Copy, Info, Pencil } from 'lucide-react'
@@ -102,7 +102,6 @@ export function TaskDetailSettings({
   const [pendingPinned, setPendingPinned] = useState(false)
   const [pendingMoving, setPendingMoving] = useState(false)
   const [pendingClose, setPendingClose] = useState(false)
-  const [pendingReopen, setPendingReopen] = useState(false)
 
   const users = useUserStore((state) => state.users)
   const getUser = useUserStore((state) => state.getUser)
@@ -116,7 +115,6 @@ export function TaskDetailSettings({
   const setPinned = useTaskStore((state) => state.setPinned)
   const updateTask = useTaskStore((state) => state.updateTask)
   const closeTask = useTaskStore((state) => state.closeTask)
-  const reopenTask = useTaskStore((state) => state.reopenTask)
   const addComment = useTaskStore((state) => state.addComment)
   const fetchSessions = useSessionStore((state) => state.fetchSessions)
 
@@ -207,17 +205,6 @@ export function TaskDetailSettings({
       toast.error(errorText(error))
     } finally {
       setPendingClose(false)
-    }
-  }
-
-  const handleReopen = async () => {
-    setPendingReopen(true)
-    try {
-      await reopenTask(task.id)
-    } catch (error) {
-      toast.error(errorText(error))
-    } finally {
-      setPendingReopen(false)
     }
   }
 
@@ -499,21 +486,6 @@ export function TaskDetailSettings({
             </>
           )}
         </FormCard>
-
-        {isClosed && (
-          <div className="mt-5 px-3">
-            <Button
-              type="button"
-              variant="primary"
-              size="lg"
-              className="w-full"
-              onClick={() => void handleReopen()}
-              disabled={pendingReopen}
-            >
-              {pendingReopen ? '重新打开中...' : '重新打开'}
-            </Button>
-          </div>
-        )}
 
         {/* 任务记录 */}
         <FormCard className="mt-5">

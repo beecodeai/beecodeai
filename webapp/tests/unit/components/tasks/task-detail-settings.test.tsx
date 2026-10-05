@@ -191,10 +191,10 @@ describe('TaskDetailSettings', () => {
     expect(screen.queryByText('重复任务配置')).toBeNull()
   })
 
-  it('已关闭：全只读 + 重新打开，关注 / 置顶仍可操作', () => {
+  it('已关闭：全只读，关注 / 置顶仍可操作，无重新打开按钮', () => {
     renderSettings({ status: 'closed' })
 
-    expect(screen.getByRole('button', { name: '重新打开' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重新打开' })).toBeNull()
     expect(screen.queryByRole('button', { name: '保存' })).toBeNull()
     expect(screen.queryByRole('button', { name: '编辑' })).toBeNull()
     expect(screen.getByRole('button', { name: '关注动态' })).toBeInTheDocument()
