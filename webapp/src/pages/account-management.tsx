@@ -136,32 +136,34 @@ export function AccountManagement() {
           )
         })}
       </section>
-      <section className="mt-2 bg-background p-4">
-        <h2 className="font-medium">最近账号操作</h2>
-        {actions.slice(0, 10).map((action) => (
-          <div
-            key={action.id}
-            className="flex items-center justify-between border-b border-border py-2 text-sm last:border-0"
-          >
-            <span>
-              {action.actionType === 'invite' ? '邀请' : '密码重置'} · {action.email}
-            </span>
-            <div className="flex items-center gap-2">
-              <span className="text-muted-foreground">{statusLabel(action.status)}</span>
-              {action.status === 'pending' && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={revokingActionId !== null}
-                  onClick={() => void revokeAccountAction(action)}
-                >
-                  {revokingActionId === action.id ? '撤销中…' : '撤销'}
-                </Button>
-              )}
+      {actions.length > 0 && (
+        <section className="mt-2 bg-background p-4">
+          <h2 className="font-medium">最近账号操作</h2>
+          {actions.slice(0, 10).map((action) => (
+            <div
+              key={action.id}
+              className="flex items-center justify-between border-b border-border py-2 text-sm last:border-0"
+            >
+              <span>
+                {action.actionType === 'invite' ? '邀请' : '密码重置'} · {action.email}
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-muted-foreground">{statusLabel(action.status)}</span>
+                {action.status === 'pending' && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={revokingActionId !== null}
+                    onClick={() => void revokeAccountAction(action)}
+                  >
+                    {revokingActionId === action.id ? '撤销中…' : '撤销'}
+                  </Button>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
-      </section>
+          ))}
+        </section>
+      )}
 
       <AccountActionResultDrawer result={result} onClose={() => setResult(null)} />
     </main>

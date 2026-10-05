@@ -82,6 +82,8 @@ describe('用户详情', () => {
     expect(screen.queryByText('生成重置码')).not.toBeInTheDocument()
     expect(screen.queryByText('撤销全部登录')).not.toBeInTheDocument()
     expect(screen.queryByText('设为超级管理员')).not.toBeInTheDocument()
+    expect(screen.queryByText('管理操作')).not.toBeInTheDocument()
+    expect(screen.queryByText('账号操作')).not.toBeInTheDocument()
   })
 
   it('lets an ordinary member revoke their own sessions', async () => {
@@ -90,6 +92,8 @@ describe('用户详情', () => {
     renderDetail(PLAIN.id)
 
     expect(await screen.findByText('本人', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText('账号操作')).toBeInTheDocument()
+    expect(screen.queryByText('管理操作')).not.toBeInTheDocument()
     expect(screen.getByText('撤销全部登录')).toBeInTheDocument()
     expect(screen.queryByText('生成重置码')).not.toBeInTheDocument()
   })
@@ -98,6 +102,7 @@ describe('用户详情', () => {
     renderDetail(MEMBER.id)
 
     expect(await screen.findByText('Member')).toBeInTheDocument()
+    expect(screen.getByText('管理操作')).toBeInTheDocument()
     expect(screen.getByText('生成重置码')).toBeInTheDocument()
     expect(screen.getByText('停用')).toBeInTheDocument()
     expect(screen.getByText('撤销全部登录')).toBeInTheDocument()

@@ -203,7 +203,9 @@ export function AccountDetail() {
 
         {(isSuperAdmin || self) && (
           <section className="mt-2 bg-background px-4 py-4">
-            <h2 className="text-sm text-muted-foreground">管理操作</h2>
+            <h2 className="text-sm text-muted-foreground">
+              {isSuperAdmin ? '管理操作' : '账号操作'}
+            </h2>
             <div className="mt-3 flex flex-wrap gap-2">
               {isSuperAdmin && user.status === 'active' && (
                 <Button size="sm" variant="outline" onClick={() => void createReset()}>

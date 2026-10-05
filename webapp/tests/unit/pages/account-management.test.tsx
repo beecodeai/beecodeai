@@ -79,6 +79,8 @@ describe('用户列表', () => {
     expect(screen.queryByText('生成重置码')).not.toBeInTheDocument()
     expect(screen.queryByText('停用')).not.toBeInTheDocument()
     expect(screen.queryByText('设为超级管理员')).not.toBeInTheDocument()
+    // 没有账号操作时不渲染「最近账号操作」区块，避免空标题。
+    expect(screen.queryByText('最近账号操作')).not.toBeInTheDocument()
   })
 
   it('navigates to the user detail page', async () => {
@@ -107,6 +109,7 @@ describe('用户列表', () => {
 
     renderPage()
 
+    expect(await screen.findByText('最近账号操作')).toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: '撤销' }))
     await waitFor(() => expect(mocks.revokeAccountAction).toHaveBeenCalledWith(9))
   })
