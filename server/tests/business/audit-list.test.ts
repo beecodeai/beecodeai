@@ -280,23 +280,25 @@ describe('audit/list', () => {
     expect(await rowsByAction('audit/list')).toHaveLength(1)
   })
 
-  it('denies non-superadmin humans without writing a failure row', async () => {
-    const res = await rpc('audit/list', {}, memberToken)
-    expect(res.response.status).toBe(403)
-    expect(res.body.code).toBe('PermissionDenied')
+  // 授权不变量：审计超管判定对两条凭证路径都生效（超管授权单一真源在 handler）。
+  // 变异：删除/取反 audit-routes.ts 的超管判定，本用例转红。
+  it('enforces superadmin on both credential paths (human/agent × superadmin/member)', async () => {
+    // 非超管：Human 与 Agent 都必须 403，且不落失败审计行。
+    const memberHuman = await rpc('audit/list', {}, memberToken)
+    expect(memberHuman.response.status).toBe(403)
+    expect(memberHuman.body.code).toBe('PermissionDenied')
+    const memberAgent = await agentRpc(MEMBER_COMPUTER_TOKEN, 2, 'audit/list', {})
+    expect(memberAgent.response.status).toBe(403)
     expect(await rowsByAction('audit/list')).toHaveLength(0)
-  })
 
-  it('denies non-superadmin agents and allows superadmin agents', async () => {
-    const denied = await agentRpc(MEMBER_COMPUTER_TOKEN, 2, 'audit/list', {})
-    expect(denied.response.status).toBe(403)
-    expect(await rowsByAction('audit/list')).toHaveLength(0)
-
-    const allowed = await agentRpc(SUPER_COMPUTER_TOKEN, 1, 'audit/list', {})
-    expect(allowed.response.status).toBe(200)
+    // 超管：Human 与 owner 为超管的 Agent 都必须 200，各留一条成功审计行。
+    const superHuman = await rpc('audit/list', {})
+    expect(superHuman.response.status).toBe(200)
+    const superAgent = await agentRpc(SUPER_COMPUTER_TOKEN, 1, 'audit/list', {})
+    expect(superAgent.response.status).toBe(200)
     const rows = await rowsByAction('audit/list')
-    expect(rows).toHaveLength(1)
-    expect(rows[0]?.after).toEqual({})
+    expect(rows).toHaveLength(2)
+    expect(rows.map((row) => row.after)).toEqual([{}, {}])
   })
 })
 
@@ -325,19 +327,20 @@ describe('audit/methods', () => {
     expect(actions.some((entry) => entry.method === 'audit/methods')).toBe(false)
   })
 
-  it('rejects non-superadmin humans and agents without writing an audit row', async () => {
-    const denied = await rpc('audit/methods', {}, memberToken)
-    expect(denied.response.status).toBe(403)
-    expect(denied.body.code).toBe('PermissionDenied')
-    const agentDenied = await agentRpc(MEMBER_COMPUTER_TOKEN, 2, 'audit/methods', {})
-    expect(agentDenied.response.status).toBe(403)
-    // excluded：目录查询不落审计
-    expect(await rowsByAction('audit/methods')).toHaveLength(0)
-  })
+  // 授权不变量：audit/methods 与 audit/list 同一超管判据；目录查询 excluded，不落审计。
+  // 变异：删除/取反 audit-routes.ts 的超管判定，本用例转红。
+  it('enforces superadmin on both credential paths (human/agent × superadmin/member)', async () => {
+    const memberHuman = await rpc('audit/methods', {}, memberToken)
+    expect(memberHuman.response.status).toBe(403)
+    expect(memberHuman.body.code).toBe('PermissionDenied')
+    const memberAgent = await agentRpc(MEMBER_COMPUTER_TOKEN, 2, 'audit/methods', {})
+    expect(memberAgent.response.status).toBe(403)
 
-  it('allows a superadmin-owned agent without writing an audit row', async () => {
-    const allowed = await agentRpc(SUPER_COMPUTER_TOKEN, 1, 'audit/methods', {})
-    expect(allowed.response.status).toBe(200)
+    const superHuman = await rpc('audit/methods', {})
+    expect(superHuman.response.status).toBe(200)
+    const superAgent = await agentRpc(SUPER_COMPUTER_TOKEN, 1, 'audit/methods', {})
+    expect(superAgent.response.status).toBe(200)
+
     expect(await rowsByAction('audit/methods')).toHaveLength(0)
   })
 })
