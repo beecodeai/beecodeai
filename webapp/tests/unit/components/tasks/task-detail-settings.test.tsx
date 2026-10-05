@@ -20,13 +20,15 @@ const mocks = vi.hoisted(() => {
     addComment: vi.fn().mockResolvedValue({ ok: true }),
     fetchSessions: vi.fn().mockResolvedValue(undefined),
     getCredentials: vi.fn().mockResolvedValue({ items: [] }),
+    // 默认不返回 client：凭证卡 effect 同步短路，测试无需为无关用例 await 异步加载。
+    getClientResult: null as unknown,
     toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }),
   }
 })
 
 vi.mock('sonner', () => ({ toast: mocks.toast }))
 vi.mock('@/services/agent-client.js', () => ({
-  getClient: () => ({ task: { getCredentials: mocks.getCredentials } }),
+  getClient: () => mocks.getClientResult,
 }))
 vi.mock('@/app/app-controller', () => ({
   useOptionalAppRuntime: () => ({ user: { id: 1 } }),
@@ -137,6 +139,7 @@ function renderSettings(
 describe('TaskDetailSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.getClientResult = null
     mocks.getCredentials.mockReset()
     mocks.getCredentials.mockResolvedValue({ items: [] })
   })
@@ -156,6 +159,7 @@ describe('TaskDetailSettings', () => {
   })
 
   it('待办：任务凭证随卡内保存提交（本地草稿）', async () => {
+    mocks.getClientResult = { task: { getCredentials: mocks.getCredentials } }
     mocks.getCredentials.mockResolvedValue({
       items: [{ id: 11, name: '凭证A', source: 'personal', ownerRepoName: null, available: true }],
     })
