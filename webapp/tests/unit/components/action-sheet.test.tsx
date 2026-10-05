@@ -69,17 +69,25 @@ describe('ActionSheet', () => {
     expect(screen.getByRole('button', { name: /用浏览器打开/ })).toBeInTheDocument()
   })
 
-  it('mailto / tel 只给复制类动作', async () => {
+  it('mailto 只给复制邮箱，tel 只给复制号码', async () => {
     render(<ActionSheet />)
     act(() => {
       useActionSheetStore.getState().request({
         kind: 'link',
         href: 'mailto:foo@bar.com?subject=x',
-        actions: ['copy-link', 'copy-email'],
+        actions: ['copy-email'],
       })
     })
     expect(await screen.findByText('复制邮箱')).toBeInTheDocument()
+    expect(screen.queryByText('复制链接')).not.toBeInTheDocument()
     expect(screen.queryByText('用浏览器打开')).not.toBeInTheDocument()
+
+    act(() => useActionSheetStore.getState().close())
+    act(() => {
+      useActionSheetStore.getState().request({ kind: 'link', href: 'tel:10086', actions: ['copy-phone'] })
+    })
+    expect(await screen.findByText('复制号码')).toBeInTheDocument()
+    expect(screen.queryByText('复制链接')).not.toBeInTheDocument()
   })
 
   it('只读链接只显示完整链接 + 小复制按钮', async () => {

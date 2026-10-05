@@ -176,8 +176,8 @@ export function transformMarkdownUrl(url: string): string {
 
 /** 普通外链按协议给出 Sheet 动作。 */
 function linkActions(href: string): ActionSheetAction[] {
-  if (/^mailto:/i.test(href)) return ['copy-link', 'copy-email']
-  if (/^tel:/i.test(href)) return ['copy-link', 'copy-phone']
+  if (/^mailto:/i.test(href)) return ['copy-email']
+  if (/^tel:/i.test(href)) return ['copy-phone']
   return ['copy-link', 'open-in-browser']
 }
 
@@ -209,7 +209,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       const isBlock = /language-/.test(codeClassName || '') || String(children).includes('\n')
 
       if (isBlock) {
-        if (enableMermaid && lang.toLowerCase() === 'mermaid') {
+        if (!readonly && enableMermaid && lang.toLowerCase() === 'mermaid') {
           return (
             <MermaidBlock
               definition={rawCode}
@@ -218,7 +218,7 @@ export const MarkdownContent = memo(function MarkdownContent({
             />
           )
         }
-        if (enableSvg && lang.toLowerCase() === 'svg') {
+        if (!readonly && enableSvg && lang.toLowerCase() === 'svg') {
           return (
             <SvgBlock
               source={rawCode}

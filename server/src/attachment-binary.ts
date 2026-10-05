@@ -109,6 +109,7 @@ export async function readAttachmentBinary(
         filename: row.filename,
         mediaType,
         range: { ...range, total: stat.size },
+        acceptRanges: true,
       }
     }
     return {
@@ -117,6 +118,7 @@ export async function readAttachmentBinary(
       sizeBytes: row.sizeBytes,
       filename: row.filename,
       mediaType,
+      acceptRanges: true,
     }
   } catch (error) {
     await handle?.close().catch(() => undefined)

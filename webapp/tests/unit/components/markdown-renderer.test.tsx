@@ -16,6 +16,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
+import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 
@@ -302,6 +303,19 @@ describe('MarkdownRenderer', () => {
     it('只读下 mermaid / svg 按普通代码块渲染，不渲染图表', () => {
       render(
         <MarkdownRenderer
+          content={'```mermaid\ngraph TD\n  A-->B\n```\n\n```svg\n<svg></svg>\n```'}
+          readonly
+        />,
+      )
+
+      expect(screen.getByText('mermaid')).toBeInTheDocument()
+      expect(screen.getByText('svg')).toBeInTheDocument()
+      expect(mockRenderMermaid).not.toHaveBeenCalled()
+    })
+
+    it('MarkdownContent readonly 直接使用时 mermaid / svg 也按普通代码块渲染（技能说明页路径）', () => {
+      render(
+        <MarkdownContent
           content={'```mermaid\ngraph TD\n  A-->B\n```\n\n```svg\n<svg></svg>\n```'}
           readonly
         />,
@@ -904,7 +918,7 @@ describe('MarkdownRenderer', () => {
       expect(useActionSheetStore.getState().target).toEqual({
         kind: 'link',
         href: 'mailto:test@example.com',
-        actions: ['copy-link', 'copy-email'],
+        actions: ['copy-email'],
       })
       expect(mockOpenLink).not.toHaveBeenCalled()
     })

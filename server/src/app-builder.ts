@@ -104,7 +104,7 @@ export function buildApp({
     const headers: Record<string, string> = {
       'content-type': result.mediaType,
       'x-request-id': requestId,
-      'accept-ranges': 'bytes',
+      ...(result.acceptRanges ? { 'accept-ranges': 'bytes' } : {}),
       'content-length': String(result.sizeBytes),
       ...fileResponseSecurityHeaders,
     }
