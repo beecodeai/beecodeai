@@ -45,6 +45,24 @@ import {
   waitForWebSocketReady,
 } from './readiness.mjs'
 
+/** 本地验收登录链接：hash 携带仅验收使用的自动填充参数。 */
+export function buildAcceptanceLoginUrl(webappUrl, { email, password }) {
+  const params = new URLSearchParams({
+    acceptance_email: email,
+    acceptance_password: password,
+  })
+  return `${webappUrl}/#/login?${params.toString()}`
+}
+
+/**
+ * 交互验收环境才输出登录链接；`--defer-computer` 是 e2e 机器流程，
+ * stdout 会被 run-real-environment-e2e.mjs 写进 environment.log，返回 null 避免口令落盘。
+ */
+export function acceptanceLoginLine({ deferComputer }, webappUrl, credentials) {
+  if (deferComputer) return null
+  return `Login:   ${buildAcceptanceLoginUrl(webappUrl, credentials)}`
+}
+
 function createEnvironmentId() {
   return `run-${Date.now()}-${process.pid}-${randomInt(1000, 10_000)}`
 }
@@ -136,11 +154,14 @@ export async function startLocalAcceptanceEnvironment(
     await onWebSetupReady?.({ network, root: layout.environmentRoot })
 
     let humanToken
+    let humanCredentials
     const ensureHumanSession = async () => {
       if (!humanToken) {
-        const email =
-          process.env.BEECODEAI_ACCEPTANCE_HUMAN_EMAIL ?? 'acceptance-admin@example.test'
-        const password = process.env.BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD ?? 'acceptance-password'
+        humanCredentials = {
+          email: process.env.BEECODEAI_ACCEPTANCE_HUMAN_EMAIL ?? 'acceptance-admin@example.test',
+          password: process.env.BEECODEAI_ACCEPTANCE_HUMAN_PASSWORD ?? 'acceptance-password',
+        }
+        const { email, password } = humanCredentials
         const health = await postRpc(network.daemonServerUrl, 'server/health', {})
         if (!health.initialized) {
           await postRpc(network.daemonServerUrl, 'auth/bootstrap', {
@@ -220,6 +241,7 @@ export async function startLocalAcceptanceEnvironment(
       network,
       computerId,
       humanToken,
+      humanCredentials,
       root: layout.environmentRoot,
       reportRoot: layout.reportRoot,
       fixtureRepoRoot: layout.fixtureRepoRoot,
@@ -282,6 +304,12 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
       console.log('Seeded:  验收示例数据（Provider / Agent / 代码库 / 凭证 / 清单 / 多状态任务）')
     }
     console.log(`Webapp:  ${environment.network.webappUrl}`)
+    const loginLine = acceptanceLoginLine(
+      options,
+      environment.network.webappUrl,
+      environment.humanCredentials,
+    )
+    if (loginLine) console.log(loginLine)
     console.log(`Server:  ${environment.network.serverUrl}`)
     console.log(`Daemon:  ${environment.network.daemonUrl}`)
     console.log(`Manifest: ${environment.manifestPath}`)

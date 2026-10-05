@@ -3,8 +3,10 @@ import { createServer as createHttpServer } from 'node:http'
 import { afterEach, test } from 'node:test'
 import { WebSocketServer } from 'ws'
 import {
+  acceptanceLoginLine,
   assertDaemonStatus,
   assertServerHealth,
+  buildAcceptanceLoginUrl,
   buildDaemonRuntimeConfiguration,
   buildNetworkMarker,
   buildReadyMarker,
@@ -131,6 +133,24 @@ test('runtime configuration and ready marker use one network value set', () => {
   assert.equal(
     buildReadyMarker(network, '/tmp/acceptance'),
     'LOCAL_ACCEPTANCE_READY {"serverUrl":"http://127.0.0.1:20001","daemonUrl":"http://127.0.0.1:20002","webappUrl":"http://127.0.0.1:20003","serverPort":20001,"daemonPort":20002,"webappPort":20003,"dataRoot":"/tmp/acceptance"}',
+  )
+})
+
+test('acceptanceLoginLine builds the prefilled login link only for interactive runs', () => {
+  const credentials = {
+    email: 'acceptance-admin@example.test',
+    password: 'acceptance-password',
+  }
+  const expected =
+    'http://127.0.0.1:20003/#/login?acceptance_email=acceptance-admin%40example.test&acceptance_password=acceptance-password'
+  assert.equal(buildAcceptanceLoginUrl('http://127.0.0.1:20003', credentials), expected)
+  assert.equal(
+    acceptanceLoginLine({ deferComputer: true }, 'http://127.0.0.1:20003', credentials),
+    null,
+  )
+  assert.equal(
+    acceptanceLoginLine({ deferComputer: false }, 'http://127.0.0.1:20003', credentials),
+    `Login:   ${expected}`,
   )
 })
 

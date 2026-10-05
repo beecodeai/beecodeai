@@ -8,6 +8,7 @@ export {
   readDeferredComputerId,
 } from './computer-identity.mjs'
 export { startLocalAcceptanceEnvironment } from './local-environment.mjs'
+export { acceptanceLoginLine, buildAcceptanceLoginUrl } from './local-environment.mjs'
 export {
   assertPortAvailable,
   parseEnvironmentArguments as parseArguments,
