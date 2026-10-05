@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { useDownloadConfirmStore } from '@/components/attachment-preview/download-confirm-store'
+import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
 import { ImagePreviewContent } from '@/components/attachment-preview/image-preview-content'
 import { TextAttachmentPreviewContent } from '@/components/attachment-preview/text-attachment-preview-content'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
@@ -65,7 +65,7 @@ function response(content: string): Response {
 
 describe('MarkdownContent central Attachment links', () => {
   beforeEach(() => {
-    useDownloadConfirmStore.getState().close()
+    useActionSheetStore.getState().close()
     downloadUrl.mockClear()
     mockEnqueueDownload.mockClear()
   })
@@ -144,24 +144,31 @@ describe('MarkdownContent central Attachment links', () => {
 
     fireEvent.click(screen.getByText('构建产物'))
 
-    expect(useDownloadConfirmStore.getState().target).toEqual({
+    expect(useActionSheetStore.getState().target).toEqual({
+      kind: 'file',
       attachmentSrc: ref,
       filename: '构建产物.zip',
       typeFilename: '20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.zip',
+      actions: ['download'],
     })
     expect(onPreviewRequest).not.toHaveBeenCalled()
     expect(downloadUrl).not.toHaveBeenCalled()
     expect(mockEnqueueDownload).not.toHaveBeenCalled()
   })
 
-  it('keeps previewable refs on the direct-open fallback when no host provides onPreviewRequest', async () => {
+  it('asks for a file action sheet when no host provides onPreviewRequest', () => {
     const ref = 'mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt'
     render(<MarkdownContent content={`[笔记](${ref})`} />)
 
     fireEvent.click(screen.getByText('笔记'))
 
-    expect(useDownloadConfirmStore.getState().target).toBeNull()
-    await waitFor(() => expect(downloadUrl).toHaveBeenCalledWith(ref))
+    expect(useActionSheetStore.getState().target).toEqual({
+      kind: 'file',
+      attachmentSrc: ref,
+      filename: '笔记.txt',
+      typeFilename: '20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
+      actions: ['preview', 'download'],
+    })
   })
 
   it('uses the live Workfile relay for text and image references', () => {

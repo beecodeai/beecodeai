@@ -55,6 +55,13 @@ describe('dispositionForMediaType', () => {
     expect(dispositionForMediaType('image/gif')).toBe('image')
   })
 
+  it('视频 / 音频进入 App 内媒体播放', () => {
+    expect(dispositionForMediaType('video/mp4')).toBe('media')
+    expect(dispositionForMediaType('video/webm')).toBe('media')
+    expect(dispositionForMediaType('audio/mpeg')).toBe('media')
+    expect(dispositionForMediaType('audio/mp4')).toBe('media')
+  })
+
   it('非文本且非图片类型走外部打开/下载', () => {
     expect(dispositionForMediaType('application/octet-stream')).toBe('external')
     expect(dispositionForMediaType('application/pdf')).toBe('external')

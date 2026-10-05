@@ -9,6 +9,7 @@
 
 import type { SystemBrowserOptions, WebViewOptions } from '@capacitor/inappbrowser'
 import { enqueueDownload, extractFilename } from '@/plugins/file-download'
+import { fileActionKind } from './file-action'
 import { isCapacitor } from './platform'
 
 /** 缓存一次构造的 WebViewOptions（openInWebView 用） */
@@ -43,29 +44,9 @@ async function getSystemBrowserOptions(): Promise<SystemBrowserOptions> {
   return _cachedSystemOptions
 }
 
-/** 需要直接下载（走 DownloadManager）的文件扩展名 */
-const DOWNLOAD_EXTENSIONS = [
-  '.doc',
-  '.docx',
-  '.xls',
-  '.xlsx',
-  '.ppt',
-  '.pptx',
-  '.zip',
-  '.rar',
-  '.7z',
-  '.tar',
-  '.gz',
-  '.apk',
-  '.dmg',
-  '.exe',
-  '.msi',
-]
-
-/** 根据文件名判断是否需要走下载通道（下载直通分流，保持现状行为） */
+/** 需要直接下载的文件名判定；扩展名清单收拢在 file-action.ts（唯一判据）。 */
 export function needsDownloadFilename(filename: string): boolean {
-  const lower = filename.toLowerCase()
-  return DOWNLOAD_EXTENSIONS.some((ext) => lower.endsWith(ext))
+  return fileActionKind(filename) === 'download'
 }
 
 /** 根据 URL 扩展名判断是否需要走下载通道 */

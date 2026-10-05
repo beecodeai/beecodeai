@@ -1,5 +1,4 @@
 import { CheckCircle } from 'lucide-react'
-import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import {
   Drawer,
   DrawerContent,
@@ -50,7 +49,7 @@ export function AgentTestResultDrawer({ open, onOpenChange, result }: AgentTestR
             </div>
 
             <div className="rounded-lg border border-border bg-muted/30 p-3 max-h-80 overflow-auto">
-              <MarkdownRenderer content={result.agentComment} />
+              <p className="whitespace-pre-wrap break-words text-sm">{result.agentComment}</p>
             </div>
           </div>
         )}

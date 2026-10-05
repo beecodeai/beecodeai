@@ -1,4 +1,5 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
@@ -7,6 +8,19 @@ import { describe, expect, it } from 'vitest'
  */
 function read(rel: string) {
   return readFileSync(new URL('../../../' + rel, import.meta.url), 'utf8')
+}
+
+// Vitest 以 webapp 为 cwd 运行；直接按相对路径扫描，避免 import.meta.url 在测试环境的差异
+const srcRoot = 'src'
+
+function readSrc(rel: string) {
+  return readFileSync(join(srcRoot, rel), 'utf8')
+}
+
+function allSrcTsx(): string[] {
+  return (readdirSync(srcRoot, { recursive: true }) as string[]).filter((rel) =>
+    rel.endsWith('.tsx'),
+  )
 }
 
 const LONG_CONTENT_SHEETS = [
@@ -30,14 +44,9 @@ describe('底部弹层高度规则（源级契约）', () => {
     expect(src).not.toMatch(/min-h-\[(40|50)vh\]/)
   })
 
-  it('没有弹层用 min-h-0 去掉下限', () => {
-    for (const rel of [
-      'src/pages/performance/request-detail.tsx',
-      'src/components/user-card/user-card-sheet.tsx',
-      'src/components/attachment-preview/download-confirm-sheet.tsx',
-    ]) {
-      expect(read(rel)).not.toMatch(/<DrawerContent[^>]*min-h-0/)
-    }
+  it('没有弹层用 min-h-0 去掉下限（全量扫描 src）', () => {
+    const offenders = allSrcTsx().filter((rel) => /<DrawerContent[^>]*min-h-0/.test(readSrc(rel)))
+    expect(offenders).toEqual([])
   })
 
   it('内容很长的抽屉上限统一 85vh，不再有 88vh', () => {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { fileResourceKind } from '@/utils/file-resource-url'
@@ -26,6 +26,15 @@ export type TextAttachmentState =
       fileSize: number
     }
   | {
+      status: 'ready'
+      disposition: 'media'
+      content: null
+      imageUrl: null
+      mediaUrl: string
+      mediaType: string
+      fileSize: number
+    }
+  | {
       status: 'error'
       disposition: null
       content: null
@@ -38,10 +47,16 @@ export type TextAttachmentState =
  * 预览面板内的统一探测与读取：一次签名 URL 获取 + 一次正文 GET。
  * 响应头到达后按 Server Content-Type 分流——markdown/text 消费同一响应渲染，
  * image 直接返回签名 URL 交给图片预览（不读 body），
- * external（含 text/html）取消 body 并转交现有外部打开，随后关闭预览面板。
+ * external（含 text/html）取消 body 并转交 onExternal（缺省时退回外部打开），随后关闭预览面板。
  * 超时或读取失败停留在面板错误态，不做 fallback。
  */
-export function useTextAttachment(contentRef: string, onClose: () => void): TextAttachmentState {
+export function useTextAttachment(
+  contentRef: string,
+  onClose: () => void,
+  onExternal?: (url: string) => void,
+): TextAttachmentState {
+  const onExternalRef = useRef(onExternal)
+  onExternalRef.current = onExternal
   const [state, setState] = useState<TextAttachmentState>({
     status: 'loading',
     disposition: null,
@@ -87,8 +102,24 @@ export function useTextAttachment(contentRef: string, onClose: () => void): Text
         if (disposition === 'external') {
           await response.body?.cancel().catch(() => undefined)
           if (!cancelled) {
-            void import('@/utils/open-link').then(({ openAttachment }) => openAttachment(url))
+            onExternalRef.current?.(url)
             onClose()
+          }
+          return
+        }
+        if (disposition === 'media') {
+          await response.body?.cancel().catch(() => undefined)
+          const mediaSize = Number.parseInt(response.headers.get('Content-Length') || '0', 10)
+          if (!cancelled) {
+            setState({
+              status: 'ready',
+              disposition: 'media',
+              content: null,
+              imageUrl: null,
+              mediaUrl: url,
+              mediaType: response.headers.get('content-type') ?? '',
+              fileSize: Number.isFinite(mediaSize) ? mediaSize : 0,
+            })
           }
           return
         }

@@ -55,7 +55,7 @@ describe('useTextAttachment', () => {
     expect(result.current).toMatchObject({ status: 'ready', disposition: 'markdown' })
   })
 
-  it('hands external MIME responses to the existing opener and closes the preview', async () => {
+  it('closes the preview for external MIME responses without an onExternal handler', async () => {
     mockReadAccess.mockResolvedValue(
       new Response('%PDF-1.4', {
         headers: { 'content-length': '8', 'content-type': 'application/pdf' },
@@ -66,6 +66,40 @@ describe('useTextAttachment', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(result.current.status).toBe('loading')
     expect(mockReadAccess).toHaveBeenCalledOnce()
+  })
+
+  it('hands external MIME responses to onExternal when provided', async () => {
+    mockReadAccess.mockResolvedValue(
+      new Response('%PDF-1.4', {
+        headers: { 'content-length': '8', 'content-type': 'application/pdf' },
+      }),
+    )
+    const onExternal = vi.fn()
+    const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose, onExternal))
+
+    await waitFor(() => expect(onExternal).toHaveBeenCalledWith(accessUrl))
+    expect(onClose).toHaveBeenCalled()
+    expect(result.current.status).toBe('loading')
+  })
+
+  it('returns the access URL for media MIME without reading the body', async () => {
+    const cancel = vi.fn().mockResolvedValue(undefined)
+    mockReadAccess.mockResolvedValue({
+      headers: new Headers({ 'content-type': 'video/mp4', 'content-length': '2048' }),
+      body: { cancel },
+    })
+    const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
+
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(result.current).toMatchObject({
+      status: 'ready',
+      disposition: 'media',
+      mediaUrl: accessUrl,
+      mediaType: 'video/mp4',
+      fileSize: 2048,
+    })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(cancel).toHaveBeenCalledOnce()
   })
 
   it('returns the access URL for image MIME without reading the body', async () => {
