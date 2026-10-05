@@ -470,6 +470,8 @@ function visualTask() {
     repoId: 91,
     // 单用户测试宿主：默认「我的任务」客户端筛选要求归属字段。
     createdByUserId: 1,
+    // 负责人分支（UserRoundCheck）需要一张有归属的卡片；未指派分支由 regularNoAgentTask 成对覆盖。
+    ownerUserId: 1,
     title: 'Session 状态视觉验收',
     status: 'open',
     agentIds: visualSessions.map((session) => session.agentId),
@@ -596,6 +598,7 @@ function recurringRunningTask() {
 function regularNoAgentTask() {
   return {
     ...visualTask(),
+    ownerUserId: null,
     id: 84,
     title: '暂无 Agent 的待办任务',
     agentIds: [],
