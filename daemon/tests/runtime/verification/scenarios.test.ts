@@ -101,22 +101,15 @@ describe('runtime verification scenarios', () => {
     expect(evidence.pairs).toEqual([{ toolUseId: 'tool-1', resultSeq: 3 }])
   })
 
-  it('accepts and consumes active-turn input, then keeps the session usable', async () => {
+  it('passes a steer runtime when the injected message changes the active turn at the next step', async () => {
     const messages: SessionMessage[] = []
-    let promptIndex = 0
-    const prompt = vi.fn(async ({ text, inputId }: { text: string; inputId: string }) => {
-      promptIndex++
+    const prompt = vi.fn(async ({ text }: { text: string }) => {
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
-      if (promptIndex === 1) {
-        messages.push(completed(messages.length + 1))
+      if (text.startsWith('Run this as two separate steps')) {
         return { disposition: 'accepted' as const }
       }
-      if (promptIndex === 2) {
-        messages.push(row(messages.length + 1, 'control_fact', { type: 'InputConsumed', inputId }))
-        setTimeout(() => messages.push(completed(messages.length + 1)), 1)
-      }
-      const token = promptIndex === 2 ? '1003' : '1004'
-      messages.push(assistant(messages.length + 1, token))
+      // 第一个 sleep 结束后、下一个 step 注入 prompt2：跳过第二步、回 FAST。
+      messages.push(assistant(messages.length + 1, 'FAST1003'))
       messages.push(completed(messages.length + 1))
       return { disposition: 'accepted' as const }
     })
@@ -127,39 +120,78 @@ describe('runtime verification scenarios', () => {
       num: 1003,
       timeoutMs: 100,
       waitStarted,
+      midTurnInput: 'steer',
     })
 
     expect(waitStarted).toHaveBeenCalledOnce()
-    expect(evidence.activeInputMode).toBe('steer')
-    expect(prompt.mock.calls[0][0].text).toBe(
-      'Run the command `sleep 30` and wait for it to finish.',
+    expect(prompt.mock.calls[0][0].text).toContain('two separate steps')
+    expect(prompt.mock.calls[0][0].text).toContain('SLOW1003')
+    expect(prompt.mock.calls[1][0].text).toBe(
+      'Skip the rest of the plan. Reply with exactly `FAST1003`.',
     )
-    expect(prompt.mock.calls[1][0].text).toBe('Remember the number 1003. Reply with 1003 only.')
-    expect(prompt.mock.calls[2][0].text).toBe(
-      'What number did I ask you to remember? Reply with that number plus 1 only.',
-    )
-    expect(evidence.contextNumberRemembered).toBe(true)
-    expect(evidence.userPromptCount).toBe(3)
-    expect(evidence.sessionContinued).toBe(true)
+    expect(evidence.activeTurnReply).toContain('FAST1003')
+    expect(evidence.userPromptCount).toBe(2)
   })
 
-  it('fails steer when the model does not answer with the incremented number', async () => {
+  it('passes a queue runtime when the injected message only takes effect in the next turn', async () => {
     const messages: SessionMessage[] = []
-    let promptIndex = 0
-    const prompt = vi.fn(async ({ text, inputId }: { text: string; inputId: string }) => {
-      promptIndex++
+    const prompt = vi.fn(async ({ text }: { text: string }) => {
       messages.push(row(messages.length + 1, 'user_prompt', { text }))
-      if (promptIndex === 1) {
-        messages.push(completed(messages.length + 1))
+      if (text.startsWith('Run this as two separate steps')) {
         return { disposition: 'accepted' as const }
       }
-      if (promptIndex === 2) {
-        messages.push(row(messages.length + 1, 'control_fact', { type: 'InputConsumed', inputId }))
-        messages.push(assistant(messages.length + 1, 'active command finished'))
-        messages.push(completed(messages.length + 1))
+      // 命令轮走完两步回 SLOW；补发的 FAST 在下一轮。
+      messages.push(assistant(messages.length + 1, 'SLOW1003'))
+      messages.push(completed(messages.length + 1))
+      messages.push(assistant(messages.length + 1, 'FAST1003'))
+      messages.push(completed(messages.length + 1))
+      return { disposition: 'accepted' as const }
+    })
+
+    const evidence = await runSteerActiveTurnScenario({
+      session: { handle: { prompt }, readMessages: () => messages } as never,
+      num: 1003,
+      timeoutMs: 100,
+      waitStarted: async () => undefined,
+      midTurnInput: 'queue',
+    })
+
+    expect(evidence.activeTurnReply).toContain('SLOW1003')
+  })
+
+  it('fails a steer runtime when the injected message is queued without a second turn', async () => {
+    const messages: SessionMessage[] = []
+    const prompt = vi.fn(async ({ text }: { text: string }) => {
+      messages.push(row(messages.length + 1, 'user_prompt', { text }))
+      if (text.startsWith('Run this as two separate steps')) {
         return { disposition: 'accepted' as const }
       }
-      messages.push(assistant(messages.length + 1, 'The session can continue.'))
+      // 标准适配器 + 服务端排队：命令轮回 SLOW 并结束；之后有 FAST，但不再有第二个 TurnEnded。
+      messages.push(assistant(messages.length + 1, 'SLOW1003'))
+      messages.push(completed(messages.length + 1))
+      messages.push(assistant(messages.length + 1, 'FAST1003'))
+      return { disposition: 'accepted' as const }
+    })
+
+    await expect(
+      runSteerActiveTurnScenario({
+        session: { handle: { prompt }, readMessages: () => messages } as never,
+        num: 1003,
+        timeoutMs: 100,
+        waitStarted: async () => undefined,
+        midTurnInput: 'steer',
+      }),
+    ).rejects.toThrow('did not take effect at the next step')
+  })
+
+  it('fails a queue runtime when the injected message takes effect in the same turn', async () => {
+    const messages: SessionMessage[] = []
+    const prompt = vi.fn(async ({ text }: { text: string }) => {
+      messages.push(row(messages.length + 1, 'user_prompt', { text }))
+      if (text.startsWith('Run this as two separate steps')) {
+        return { disposition: 'accepted' as const }
+      }
+      messages.push(assistant(messages.length + 1, 'FAST1003'))
       messages.push(completed(messages.length + 1))
       return { disposition: 'accepted' as const }
     })
@@ -168,10 +200,11 @@ describe('runtime verification scenarios', () => {
       runSteerActiveTurnScenario({
         session: { handle: { prompt }, readMessages: () => messages } as never,
         num: 1003,
-        timeoutMs: 10,
+        timeoutMs: 100,
         waitStarted: async () => undefined,
+        midTurnInput: 'queue',
       }),
-    ).rejects.toThrow('completed turn containing 1004')
+    ).rejects.toThrow('did not take effect at the next step')
   })
 
   it('interrupts the command processes and proves the Worker still handles a turn', async () => {

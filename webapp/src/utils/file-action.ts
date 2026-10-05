@@ -23,8 +23,8 @@ export const DOWNLOAD_EXTENSIONS = [
   '.msi',
 ]
 
-/** 需要在「预览 / 下载」之间选择的文件扩展名。 */
-export const CHOICE_EXTENSIONS = ['.pdf', '.html', '.htm']
+/** 需要在「预览 / 下载」之间选择的文件扩展名（当前仅 PDF：由内置 PDF 查看器承载）。 */
+export const CHOICE_EXTENSIONS = ['.pdf']
 
 export type FileActionKind = 'download' | 'choice' | 'preview'
 

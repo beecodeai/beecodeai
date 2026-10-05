@@ -18,8 +18,9 @@ describe('dispositionForMediaType', () => {
     expect(dispositionForMediaType('text/markdown; charset=utf-8')).toBe('markdown')
   })
 
-  it('text/html 保持外部打开（WebView 渲染网页）', () => {
-    expect(dispositionForMediaType('text/html; charset=utf-8')).toBe('external')
+  it('text/html 进入 App 内 iframe 文档预览', () => {
+    expect(dispositionForMediaType('text/html; charset=utf-8')).toBe('html')
+    expect(dispositionForMediaType('text/HTML')).toBe('html')
   })
 
   it('其余 text/* 统一文本预览', () => {

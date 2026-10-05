@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs'
+import { MANAGED_RUNTIME_MANIFEST } from '../managed-runtime-manifest'
 import type {
   RuntimeVerificationScenarioExecution,
   RuntimeVerificationScenarioExecutor,
@@ -52,6 +53,7 @@ export const executeRuntimeVerificationScenario: RuntimeVerificationScenarioExec
         waitStarted: async () => {
           await processObserver.waitForNewDescendants(options.timeoutMs)
         },
+        midTurnInput: MANAGED_RUNTIME_MANIFEST[options.host.runtimeType].midTurnInput,
       })
     } else if (options.name === 'interrupt-contract') {
       const processObserver = createRuntimeVerificationProcessObserver({

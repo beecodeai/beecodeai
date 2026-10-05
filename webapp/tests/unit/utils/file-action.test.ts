@@ -8,10 +8,13 @@ describe('fileActionKind', () => {
     expect(fileActionKind('installer.apk')).toBe('download')
   })
 
-  it('选择类扩展名 → choice', () => {
+  it('选择类扩展名 → choice（当前仅 PDF）', () => {
     expect(fileActionKind('宣传册.pdf')).toBe('choice')
-    expect(fileActionKind('page.html')).toBe('choice')
-    expect(fileActionKind('page.HTM')).toBe('choice')
+  })
+
+  it('HTML 直接进入 App 内预览 → preview', () => {
+    expect(fileActionKind('page.html')).toBe('preview')
+    expect(fileActionKind('page.HTM')).toBe('preview')
   })
 
   it('其余扩展名与无后缀 → preview', () => {

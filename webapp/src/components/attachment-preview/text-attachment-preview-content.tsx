@@ -183,6 +183,33 @@ function PreviewActions({
   )
 }
 
+/**
+ * HTML 附件的 iframe 内容区。
+ *
+ * 安全边界不在这里：Server 对 /api/attachment 与 /api/workfile 的 HTML 响应统一下发
+ * `Content-Security-Policy: sandbox ...`（无 allow-same-origin），文档处于不透明源，
+ * 脚本可运行但读不到 App 的 localStorage/DOM。客户端不重复加 sandbox，保证规则单一真源。
+ * 只支持自包含单文件网页：相对路径的子资源没有目录可解析，需要完整能力时用「用浏览器打开」。
+ */
+function HtmlPreviewFrame({ url, title }: { url: string; title: string }) {
+  const [loaded, setLoaded] = useState(false)
+  return (
+    <div className="relative flex min-h-0 flex-1 bg-white">
+      <iframe
+        src={url}
+        title={title}
+        className="h-full w-full border-0"
+        onLoad={() => setLoaded(true)}
+      />
+      {!loaded && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white text-sm text-muted-foreground">
+          加载中...
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function TextAttachmentPreviewContent({
   target,
   onClose,
@@ -208,7 +235,7 @@ export function TextAttachmentPreviewContent({
   // 渲染模式：Server MIME 已判定可预览；扩展名仅决定 Markdown 专用渲染与代码高亮语言
   const isMarkdown = disposition === 'markdown'
   const highlightLang = isMarkdown ? null : guessLangFromPath(target.typeFilename)
-  const supportsModeSwitch = isMarkdown || highlightLang !== null
+  const supportsModeSwitch = disposition !== 'html' && (isMarkdown || highlightLang !== null)
 
   useEffect(() => {
     if (pullRequestLinks || !isMarkdown || content === null) {
@@ -272,6 +299,10 @@ export function TextAttachmentPreviewContent({
           <video src={mediaUrl} controls playsInline className="max-h-full max-w-full" />
         )}
       </div>
+    )
+  } else if (attachment.status === 'ready' && attachment.disposition === 'html') {
+    body = (
+      <HtmlPreviewFrame key={attachment.htmlUrl} url={attachment.htmlUrl} title={target.filename} />
     )
   } else if (content !== null) {
     if (!isMarkdown || mode === 'raw') {

@@ -91,7 +91,7 @@ function normalized(outputs: RuntimeOutput[]) {
 }
 
 describe('DeepSeekHarnessRuntimeSession', () => {
-  it('chooses delivery from the input namespace and the in-flight turn', async () => {
+  it('steers an input while the turn is in flight and queues it otherwise', async () => {
     const f = makeSession()
     await f.session.prompt({ inputId: 'syn:1', text: 'synthetic' })
     expect(f.request).toHaveBeenLastCalledWith(
@@ -104,6 +104,11 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       expect.objectContaining({ delivery: 'queue' }),
     )
     f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
+    await f.session.prompt({ inputId: 'syn:2', text: 'synthetic mid-turn' })
+    expect(f.request).toHaveBeenLastCalledWith(
+      'session/prompt',
+      expect.objectContaining({ delivery: 'steer' }),
+    )
     await f.session.prompt({ inputId: 'evt:2', text: 'comment' })
     expect(f.request).toHaveBeenLastCalledWith(
       'session/prompt',
