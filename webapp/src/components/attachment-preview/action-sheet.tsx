@@ -3,6 +3,7 @@ import { Check, Copy, Download, ExternalLink, Eye, Mail, Phone } from 'lucide-re
 import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { getFileIcon } from '@/components/tasks/attachment-utils'
+import { Button } from '@/components/ui'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
@@ -121,7 +122,7 @@ function LinkSheetBody({
       <DrawerHeader className="pb-2">
         <DrawerTitle className="text-center">链接</DrawerTitle>
       </DrawerHeader>
-      <div className="mx-4 mb-3 rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-[13px] break-all text-muted-foreground">
+      <div className="mx-4 mb-3 rounded-lg bg-muted/30 px-3 py-2.5 text-[13px] break-all text-muted-foreground">
         {target.href}
       </div>
       <ActionList actions={target.actions} runAction={runAction} copied={copied} />
@@ -156,6 +157,16 @@ function FileSheetBody({
   )
 }
 
+/** 每个 Sheet 的主动作：预览 / 打开优先，其次下载、复制。 */
+function primaryAction(actions: ActionSheetAction[]): ActionSheetAction {
+  if (actions.includes('preview')) return 'preview'
+  if (actions.includes('open-in-browser')) return 'open-in-browser'
+  if (actions.includes('download')) return 'download'
+  if (actions.includes('copy-email')) return 'copy-email'
+  if (actions.includes('copy-phone')) return 'copy-phone'
+  return actions[0] ?? 'copy-link'
+}
+
 function ActionList({
   actions,
   runAction,
@@ -165,25 +176,24 @@ function ActionList({
   runAction: (action: ActionSheetAction) => void
   copied: boolean
 }) {
+  const primary = primaryAction(actions)
   return (
-    <div className="mx-4 mb-4 overflow-hidden rounded-xl border border-border">
+    <div className="flex flex-col gap-2 px-4 pb-4">
       {actions.map((action) => {
         const { label, Icon } = ACTION_META[action]
         const isCopy = COPY_ACTIONS.has(action)
         return (
-          <button
+          <Button
             key={action}
             type="button"
+            size="lg"
+            variant={action === primary ? 'primary' : 'secondary'}
             onClick={() => runAction(action)}
-            className="flex w-full items-center gap-3 border-b border-border bg-background px-4 py-3.5 text-left text-[16px] transition-colors last:border-b-0 hover:bg-muted/50 active:bg-muted"
+            className="w-full gap-2"
           >
-            {isCopy && copied ? (
-              <Check size={18} className="text-primary" />
-            ) : (
-              <Icon size={18} className="text-muted-foreground" />
-            )}
+            {isCopy && copied ? <Check size={18} /> : <Icon size={18} />}
             <span>{isCopy && copied ? '已复制' : label}</span>
-          </button>
+          </Button>
         )
       })}
     </div>

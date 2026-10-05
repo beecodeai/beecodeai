@@ -84,7 +84,9 @@ describe('ActionSheet', () => {
 
     act(() => useActionSheetStore.getState().close())
     act(() => {
-      useActionSheetStore.getState().request({ kind: 'link', href: 'tel:10086', actions: ['copy-phone'] })
+      useActionSheetStore
+        .getState()
+        .request({ kind: 'link', href: 'tel:10086', actions: ['copy-phone'] })
     })
     expect(await screen.findByText('复制号码')).toBeInTheDocument()
     expect(screen.queryByText('复制链接')).not.toBeInTheDocument()
