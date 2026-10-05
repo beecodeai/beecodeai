@@ -2,7 +2,9 @@ export const runtimeProviderProfiles = Object.freeze({
   claude: 'anthropic',
   codex: 'openaiResponses',
   opencode: 'openai',
-  codebuddy: 'openai',
+  // 小米 MiMo Chat endpoint 会把 CodeBuddy 的请求判为高风险并返回 content_filter，
+  // CodeBuddy 随即用固定拒答文案顶替整轮；改用 DeepSeek 的 OpenAI 格式 endpoint。
+  codebuddy: 'deepseek',
   goose: 'openai',
   mimocode: 'deepseek',
   qwencode: 'anthropic',

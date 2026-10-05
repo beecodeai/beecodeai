@@ -145,6 +145,62 @@ describe('QwenCodeRuntimeSession', () => {
 
       expect(results).toHaveLength(0)
     })
+
+    it('主动 close 后 SDK transport 终止错误按预期结束，不上抛', async () => {
+      let rejectNext: ((error: Error) => void) | null = null
+      const query = {
+        interrupt: vi.fn(),
+        close: vi.fn().mockResolvedValue(undefined),
+        getContextUsage: vi.fn(),
+        [Symbol.asyncIterator]: () => ({
+          next: () =>
+            new Promise<IteratorResult<never>>((_resolve, reject) => {
+              rejectNext = reject
+            }),
+        }),
+      }
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 191205,
+        runtimeSessionId: 'qwen-native-001',
+        query: query as never,
+      })
+
+      const done = (async () => {
+        for await (const _output of session.messages()) {
+          // drain
+        }
+      })()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      await session.close()
+      rejectNext!(new Error('CLI process terminated by signal SIGTERM'))
+
+      await expect(done).resolves.toBeUndefined()
+    })
+
+    it('未 close 时 query 迭代器抛错，messages() 继续上抛', async () => {
+      const query = {
+        interrupt: vi.fn(),
+        close: vi.fn(),
+        getContextUsage: vi.fn(),
+        [Symbol.asyncIterator]: () => ({
+          next: () => Promise.reject(new Error('CLI crashed unexpectedly')),
+        }),
+      }
+      const session = new QwenCodeRuntimeSession({
+        sessionId: 191205,
+        runtimeSessionId: 'qwen-native-001',
+        query: query as never,
+      })
+
+      const iterate = (async () => {
+        for await (const _output of session.messages()) {
+          // drain
+        }
+      })()
+
+      await expect(iterate).rejects.toThrow('CLI crashed unexpectedly')
+    })
   })
 
   describe('input signals', () => {

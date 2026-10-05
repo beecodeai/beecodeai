@@ -20,7 +20,7 @@ let verificationInputCounter = 0
 
 export function nextVerificationInputId(): string {
   verificationInputCounter += 1
-  return `verification:${verificationInputCounter}`
+  return `syn:${verificationInputCounter}`
 }
 
 export async function acceptedPrompt(
