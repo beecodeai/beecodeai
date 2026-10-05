@@ -201,6 +201,12 @@ describe('TaskDetailSettings', () => {
     expect(screen.getByRole('button', { name: '置顶' })).toBeInTheDocument()
   })
 
+  it('置顶按钮即时生效', async () => {
+    renderSettings({ pinnedAt: null })
+    fireEvent.click(screen.getByRole('button', { name: '置顶' }))
+    await waitFor(() => expect(mocks.setPinned).toHaveBeenCalledWith(5, true))
+  })
+
   it('进行中：移至待办需确认后提交移除全部 Agent', async () => {
     renderSettings({ agentIds: [1], pausedAgentIds: [2], executorAgentId: 1 })
 

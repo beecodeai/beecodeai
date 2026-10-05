@@ -25,13 +25,11 @@ export function useTaskDetailActions(taskId: number | undefined) {
     loadTask,
     triggerTask,
     updateAutoFollowUp,
-    setPinned,
   } = useTaskStore()
   const { fetchSessions } = useSessionStore()
   const [triggering, setTriggering] = useState(false)
   const [closing, setClosing] = useState(false)
   const [reopening, setReopening] = useState(false)
-  const [pinning, setPinning] = useState(false)
   const [autoFollowUpPending, setAutoFollowUpPending] = useState(false)
 
   const handleSend = useCallback(
@@ -99,28 +97,6 @@ export function useTaskDetailActions(taskId: number | undefined) {
     }
   }, [taskId, reopening, reopenTask])
 
-  const handleMoveToPending = useCallback(
-    async (allAgentIds: number[], allPausedAgentIds: number[]) => {
-      if (!taskId) return
-      const allIds = [...allAgentIds, ...allPausedAgentIds]
-      if (allIds.length === 0) {
-        toast.info('没有需要移除的智能体')
-        return
-      }
-      const result = await addComment({
-        taskId,
-        content: '',
-        agentChanges: allIds.map((agentId) => ({ action: 'remove_agent' as const, agentId })),
-      })
-      if (!result.ok) {
-        toast.error(result.error)
-        return
-      }
-      await fetchSessions(taskId)
-    },
-    [taskId, addComment, fetchSessions],
-  )
-
   const handleAgentClick = useCallback(
     (sessionId: number) => {
       navigate(`/home/tasks/${taskId}/sessions/${sessionId}`)
@@ -183,36 +159,18 @@ export function useTaskDetailActions(taskId: number | undefined) {
     [taskId, autoFollowUpPending, updateAutoFollowUp],
   )
 
-  const handlePinnedChange = useCallback(
-    async (pinned: boolean) => {
-      if (!taskId || pinning) return
-      setPinning(true)
-      try {
-        await setPinned(taskId, pinned)
-      } catch (e) {
-        toast.error(errorText(e))
-      } finally {
-        setPinning(false)
-      }
-    },
-    [taskId, pinning, setPinned],
-  )
-
   return {
     handleSend,
     handleRetry,
     handleClose,
     handleReopen,
-    handleMoveToPending,
     handleAgentClick,
     handleMentionClick,
     handleTrigger,
     handleAutoFollowUpChange,
     autoFollowUpPending,
-    handlePinnedChange,
     triggering,
     closing,
     reopening,
-    pinning,
   }
 }
