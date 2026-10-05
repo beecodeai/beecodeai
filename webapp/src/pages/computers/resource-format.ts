@@ -62,19 +62,19 @@ export function barColor(pct: number): string {
   return 'bg-primary'
 }
 
-/** 整机内存阈值：与列表进度条、deriveHealth 共用同一口径 */
+/** 整机内存阈值：deriveHealth 与列表容量告警共用同一口径 */
 export const MEMORY_USED_WARNING_PERCENT = 80
 export const MEMORY_USED_CRITICAL_PERCENT = 90
 
-/** 按各自健康阈值给进度条着色；barColor 仍用于会话/重负载的相对配额条。 */
-export function statusBarColor(
+/** 按阈值给「可用容量」数字着色；正常返回空串，沿用默认灰。 */
+export function usageTextColor(
   percent: number,
   warningPercent: number,
   criticalPercent: number,
 ): string {
-  if (percent >= criticalPercent) return 'bg-destructive'
-  if (percent >= warningPercent) return 'bg-yellow-500'
-  return 'bg-primary'
+  if (percent >= criticalPercent) return 'text-destructive'
+  if (percent >= warningPercent) return 'text-yellow-600'
+  return ''
 }
 
 /** PSI 分档 → 圆点颜色；unavailable 用灰点表示不适用 */
@@ -109,7 +109,7 @@ export function btrfsHealthSummary(health: BtrfsHealth): string {
 
 // ── 健康分档 ─────────────────────────────────────────────────────────
 
-export type HealthLevel = 'ok' | 'busy' | 'critical' | 'degraded' | 'unmonitored'
+export type HealthLevel = 'ok' | 'busy' | 'critical'
 
 /** 结构化问题键：deriveHealth 的判定结果，供人话摘要层（status-summary）消费 */
 export type HealthIssueKey =
@@ -146,7 +146,7 @@ function nearCpuLimit(s: DaemonResourceSession): boolean {
 /**
  * 从资源快照派生整体健康状态（顶部横幅用）。
  *
- * 优先级：全局降级 > 熔断/高压 > 紧张 > 正常。
+ * 优先级：熔断/高压 > 紧张 > 正常。
  */
 export function deriveHealth(r: DaemonResource): HealthStatus {
   if (r.disk.status === 'unavailable') {
@@ -242,13 +242,12 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
     return { level: 'busy', text: '资源紧张', issueKeys }
   }
 
-  if (r.isolation === 'noop') {
-    return { level: 'unmonitored', text: '会话未监控 · 未启用资源隔离', issueKeys: [] }
-  }
-
   return {
     level: 'ok',
-    text: `运行正常 · 隔离生效 · ${r.activeSessionCount} 个对话`,
+    text:
+      r.isolation === 'noop'
+        ? `运行正常 · 未启用资源隔离 · ${r.activeSessionCount} 个对话`
+        : `运行正常 · 隔离生效 · ${r.activeSessionCount} 个对话`,
     issueKeys: [],
   }
 }

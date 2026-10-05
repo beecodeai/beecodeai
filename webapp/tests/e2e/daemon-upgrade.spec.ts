@@ -23,7 +23,7 @@ test('daemon upgrade: list tag, version picker and completed result', async ({ p
   await page.goto('/computers')
   await expect(page.getByText('可升级')).toBeVisible()
 
-  await page.getByRole('button', { name: '查看详情 Upgrade Workstation' }).click()
+  await page.getByRole('button', { name: '打开电脑 Upgrade Workstation' }).click()
   await expect(page.getByText('当前版本')).toBeVisible()
   await expect(page.getByText('最新版本')).toBeVisible()
 

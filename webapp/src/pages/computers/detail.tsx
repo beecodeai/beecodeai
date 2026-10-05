@@ -34,6 +34,7 @@ import type { ComputerPageState } from './detail-navigation'
 import { ComputerPageGate, type ComputerReadyView } from './detail-state'
 import { InstallPanel } from './install-panel'
 import { RuntimeSection } from './runtime-section'
+import { STATUS_TONE_STYLE, type StatusTone } from './status-summary'
 import { UpgradeDrawer } from './upgrade-drawer'
 
 export function ComputerDetail() {
@@ -181,6 +182,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
   const online =
     reachability === 'online' ||
     (reachability !== 'offline' && data.connectionStatus === 'connected')
+  const statusTone: StatusTone = reachability === 'offline' ? 'offline' : online ? 'ok' : 'muted'
 
   if (data.deleted) {
     // 删除通知已由加载门展示，不再渲染管理操作
@@ -230,15 +232,11 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
               <span
                 className={cn(
                   'mt-2 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium',
-                  online ? 'bg-emerald-500/10 text-emerald-600' : 'bg-muted text-muted-foreground',
+                  STATUS_TONE_STYLE[statusTone].bg,
+                  STATUS_TONE_STYLE[statusTone].text,
                 )}
               >
-                <span
-                  className={cn(
-                    'h-1.5 w-1.5 rounded-full',
-                    online ? 'bg-emerald-500' : 'bg-muted-foreground/40',
-                  )}
-                />
+                <span className="h-1.5 w-1.5 rounded-full bg-current" />
                 {data.computer.reachability === 'offline' ? '离线' : online ? '在线' : '状态未知'}
               </span>
             </div>

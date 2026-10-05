@@ -31,7 +31,7 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   // 收起安装面板，回到列表再进入详情
   await page.getByRole('button', { name: '安装 / 重新安装' }).click()
   await page.getByRole('button', { name: '返回' }).click()
-  await page.getByRole('button', { name: '查看详情 Workstation' }).click()
+  await page.getByRole('button', { name: '打开电脑 Workstation' }).click()
   // 详情页只承载身份：在线标识 + 状态卡，资源健康（运行正常）只在资源监控页
   await expect(page.getByText('在线', { exact: true })).toBeVisible()
   await expect(page.getByText('Claude Code', { exact: true })).toBeVisible()
@@ -48,12 +48,12 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   await page.getByRole('button', { name: '确认名称' }).click()
   await expect(page.getByRole('heading', { name: 'Renamed' }).first()).toBeVisible()
 
-  // 电脑列表卡片同时提供版本、资源摘要和两个明确操作
+  // 电脑列表卡片提供版本、资源摘要与资源监控入口，整卡可点进详情
   await page.getByRole('button', { name: '返回' }).click()
-  const card = page.getByRole('button', { name: '查看详情 Renamed' }).locator('..').locator('..')
+  const card = page.getByRole('button', { name: '打开电脑 Renamed' })
   await expect(card.getByText('20260816051456-6a335a4155d9')).toBeVisible()
-  await expect(card.getByText('40% 已用')).toBeVisible()
-  await expect(card.getByText('62% 已用')).toBeVisible()
+  await expect(card.getByText('可用 59 KB')).toBeVisible()
+  await expect(card.getByText('可用 2.8 GB')).toBeVisible()
   await page.getByRole('button', { name: '资源监控 Renamed' }).click()
   // 监控页：刷新按钮在标题栏右上角，关键指标与结论横幅齐备
   await expect(page.getByRole('button', { name: '刷新实时资源' })).toBeVisible()
@@ -63,11 +63,11 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   // 离线后手动刷新仍保留在监控页，结论横幅人话化
   await page.request.post(`${serverUrl}/__test/offline`)
   await page.getByRole('button', { name: '刷新实时资源' }).click()
-  await expect(page.getByText('电脑离线').first()).toBeVisible()
+  await expect(page.getByText('离线').first()).toBeVisible()
 
   // 回到详情页执行删除
   await page.getByRole('button', { name: '返回' }).click()
-  await page.getByRole('button', { name: '查看详情 Renamed' }).click()
+  await page.getByRole('button', { name: '打开电脑 Renamed' }).click()
   await page.request.post(`${serverUrl}/api/agent/create`, {
     headers: { Authorization: 'Bearer fake-session' },
     data: { name: 'Delete impact Agent', computerId: 1, runtimeType: 'claude' },
@@ -156,25 +156,25 @@ async function openNoopComputerList(page: Page, serverUrl: string, resource: unk
     route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(resource) }),
   )
   await page.goto('/computers')
-  return page.getByRole('button', { name: '查看详情 Noop Mac' }).locator('..').locator('..')
+  return page.getByRole('button', { name: '打开电脑 Noop Mac' })
 }
 
-test('noop 平台 + 有 systemMemory：展示内存值并显示中性「会话未监控」', async ({ page }) => {
+test('noop 平台 + 有 systemMemory：展示内存值并显示「运行正常」', async ({ page }) => {
   const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
   const card = await openNoopComputerList(
     page,
     serverUrl,
     noopResource({ totalBytes: 8_000_000_000, availableBytes: 2_160_000_000, usedPercent: 73 }),
   )
-  await expect(card.getByText('会话未监控')).toBeVisible()
-  await expect(card.getByText('73% 已用')).toBeVisible()
+  await expect(card.getByText('运行正常')).toBeVisible()
+  await expect(card.getByText('可用 2.0 GB')).toBeVisible()
   await expect(card.getByText('暂不可获取')).toHaveCount(0)
 })
 
 test('noop 平台 + 旧 daemon 缺 systemMemory：「暂不可获取」，不出现裸 —', async ({ page }) => {
   const serverUrl = process.env.PLAYWRIGHT_SERVER_URL!
   const card = await openNoopComputerList(page, serverUrl, noopResource())
-  await expect(card.getByText('会话未监控')).toBeVisible()
+  await expect(card.getByText('运行正常')).toBeVisible()
   await expect(card.getByText('暂不可获取')).toBeVisible()
   await expect(card.getByText('—', { exact: true })).toHaveCount(0)
 })

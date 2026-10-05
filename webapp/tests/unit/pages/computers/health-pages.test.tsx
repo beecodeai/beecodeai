@@ -227,20 +227,19 @@ describe('Computer health pages', () => {
     close.mockResolvedValue({ closed: true })
   })
 
-  it('shows status, version, key resources, and the two explicit Computer actions', async () => {
+  it('shows status, version, key resources, and the resource action', async () => {
     render(
       <MemoryRouter>
         <ComputersList />
       </MemoryRouter>,
     )
 
-    const detail = await screen.findByRole('button', { name: '查看详情 Workstation' })
-    const card = detail.closest('article')
+    const card = await screen.findByRole('button', { name: '打开电脑 Workstation' })
     expect(card).toHaveTextContent('运行正常')
     expect(card).toHaveTextContent('版本 20260816051456-6a335a4155d9')
-    expect(card).toHaveTextContent('40% 已用')
-    expect(card).toHaveTextContent('62% 已用')
-    expect(card).toHaveTextContent('1 个')
+    expect(card).toHaveTextContent('可用 600 B')
+    expect(card).toHaveTextContent('可用 380 B')
+    expect(card).toHaveTextContent('1 个对话进行中')
     expect(screen.getByRole('button', { name: '资源监控 Workstation' })).toBeInTheDocument()
     expect(api.resource).toHaveBeenCalledWith({ id: 1 })
     expect(api.status).toHaveBeenCalledWith({ id: 1 })
@@ -252,7 +251,7 @@ describe('Computer health pages', () => {
         <ComputersList />
       </MemoryRouter>,
     )
-    await screen.findByRole('button', { name: '查看详情 Workstation' })
+    await screen.findByRole('button', { name: '打开电脑 Workstation' })
 
     act(() => statusCallback?.('disconnected'))
 

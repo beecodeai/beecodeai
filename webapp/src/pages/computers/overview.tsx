@@ -1,37 +1,20 @@
 /**
- * 系统页概览区展示组件 — 健康横幅 / 人话结论横幅 / PSI 圆点 / 信息行
+ * 系统页概览区展示组件 — 人话结论横幅 / PSI 圆点 / 信息行
  */
 
-import { AlertTriangle, CheckCircle2, Info, ShieldAlert } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Info, WifiOff } from 'lucide-react'
 import type { PsiLevel } from '@/lib/schemas/computer-capabilities'
 import { cn } from '@/lib/utils'
-import { type HealthLevel, psiDotColor, psiLabel } from './resource-format'
-import type { ComputerStatusSummary, StatusTone } from './status-summary'
+import { psiDotColor, psiLabel } from './resource-format'
+import { type ComputerStatusSummary, STATUS_TONE_STYLE, type StatusTone } from './status-summary'
 
-const HEALTH_STYLE: Record<HealthLevel, { bg: string; text: string; icon: React.ElementType }> = {
-  ok: { bg: 'bg-emerald-500/10', text: 'text-emerald-600', icon: CheckCircle2 },
-  unmonitored: { bg: 'bg-muted', text: 'text-muted-foreground', icon: Info },
-  busy: { bg: 'bg-yellow-500/10', text: 'text-yellow-600', icon: AlertTriangle },
-  critical: { bg: 'bg-destructive/10', text: 'text-destructive', icon: AlertTriangle },
-  degraded: { bg: 'bg-destructive/10', text: 'text-destructive', icon: ShieldAlert },
-}
-
-export function HealthBanner({ level, text }: { level: HealthLevel; text: string }) {
-  const style = HEALTH_STYLE[level]
-  const Icon = style.icon
-  return (
-    <div className={cn('flex items-center gap-2 px-4 py-3', style.bg)}>
-      <Icon size={18} className={cn('shrink-0', style.text)} />
-      <span className={cn('text-sm font-medium', style.text)}>{text}</span>
-    </div>
-  )
-}
-
-const TONE_STYLE: Record<StatusTone, { bg: string; text: string; icon: React.ElementType }> = {
-  ok: { bg: 'bg-emerald-500/10', text: 'text-emerald-600', icon: CheckCircle2 },
-  attention: { bg: 'bg-yellow-500/10', text: 'text-yellow-600', icon: AlertTriangle },
-  danger: { bg: 'bg-destructive/10', text: 'text-destructive', icon: AlertTriangle },
-  muted: { bg: 'bg-muted', text: 'text-muted-foreground', icon: Info },
+/** 详情横幅图标（颜色共用 STATUS_TONE_STYLE） */
+const TONE_ICON: Record<StatusTone, React.ElementType> = {
+  ok: CheckCircle2,
+  attention: AlertTriangle,
+  danger: AlertTriangle,
+  offline: WifiOff,
+  muted: Info,
 }
 
 /** 详情页结论横幅：一句话结论 + 人话问题列表 */
@@ -42,8 +25,8 @@ export function StatusBanner({
   summary: ComputerStatusSummary
   lastKnown?: boolean
 }) {
-  const style = TONE_STYLE[summary.tone]
-  const Icon = style.icon
+  const style = STATUS_TONE_STYLE[summary.tone]
+  const Icon = TONE_ICON[summary.tone]
   return (
     <div className={cn('flex items-start gap-2 px-4 py-3', style.bg)}>
       <Icon size={18} className={cn('mt-0.5 shrink-0', style.text)} />
@@ -59,14 +42,6 @@ export function StatusBanner({
       </div>
     </div>
   )
-}
-
-/** 状态色点：列表行与详情信息页共用同一套色调 */
-export const STATUS_DOT_CLASS: Record<StatusTone, string> = {
-  ok: 'bg-emerald-500',
-  attention: 'bg-yellow-500',
-  danger: 'bg-destructive',
-  muted: 'bg-muted-foreground/40',
 }
 
 export function PsiPill({ label, level }: { label: string; level: PsiLevel }) {

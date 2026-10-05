@@ -17,6 +17,7 @@ import {
   formatTemperature,
   psiLabel,
   sortSessions,
+  usageTextColor,
 } from '@/pages/computers/resource-format'
 
 describe('BTRFS 展示摘要', () => {
@@ -103,10 +104,9 @@ function makeResource(over: Partial<DaemonResource> = {}): DaemonResource {
 }
 
 describe('deriveHealth', () => {
-  it('全局 noop 且磁盘/内存正常 → unmonitored，不视为系统异常', () => {
+  it('全局 noop 且磁盘/内存正常 → ok，不视为系统异常', () => {
     const h = deriveHealth(makeResource({ isolation: 'noop', fallbackReason: 'not-delegated' }))
-    expect(h.level).toBe('unmonitored')
-    expect(h.text).toContain('未启用资源隔离')
+    expect(h.level).toBe('ok')
   })
 
   it('整机内存 ≥90% → critical + host-memory-high', () => {
@@ -129,7 +129,7 @@ describe('deriveHealth', () => {
     expect(h.issueKeys).toContain('host-memory-tight')
   })
 
-  it('noop 平台但整机内存过高 → 仍报 critical，不是 unmonitored', () => {
+  it('noop 平台但整机内存过高 → 仍报 critical', () => {
     const h = deriveHealth(
       makeResource({
         isolation: 'noop',
@@ -545,6 +545,15 @@ describe('deriveHealth 结构化问题标记', () => {
     )
     expect(h.level).toBe('busy')
     expect(h.issueKeys).toEqual(['io-pressure', 'near-cpu-limit'])
+  })
+})
+
+describe('usageTextColor', () => {
+  it('正常返回空串沿用默认灰，到预警/危险线才染黄/红', () => {
+    expect(usageTextColor(50, 80, 95)).toBe('')
+    expect(usageTextColor(80, 80, 95)).toBe('text-yellow-600')
+    expect(usageTextColor(94, 80, 95)).toBe('text-yellow-600')
+    expect(usageTextColor(95, 80, 95)).toBe('text-destructive')
   })
 })
 
