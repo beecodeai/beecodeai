@@ -67,7 +67,7 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
         response,
         500,
         invalid ? 'InvalidParams' : 'InternalError',
-        invalid ? 'Invalid worker request' : 'Internal error',
+        invalid ? 'Invalid worker request' : describeWorkerError(error),
       )
     })
   })
@@ -143,10 +143,10 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
       try {
         const result = await active.session.close(closeOptions)
         await sendJsonAndWait(response, 200, result)
-      } catch {
+      } catch (error) {
         await sendJsonAndWait(response, 500, {
           code: 'InternalError',
-          message: 'Internal error',
+          message: describeWorkerError(error),
         })
       } finally {
         server.close()
@@ -346,6 +346,15 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
       }
     },
   }
+}
+
+/** Worker 控制面的失败原因必须原样可见；AggregateError 拍平内部原因，避免只剩泛化文案。 */
+export function describeWorkerError(error: unknown): string {
+  if (error instanceof AggregateError) {
+    const inner = error.errors.map((item) => describeWorkerError(item)).filter(Boolean)
+    if (inner.length > 0) return inner.join('; ')
+  }
+  return error instanceof Error ? error.message : String(error)
 }
 
 function isResumeInvalidError(

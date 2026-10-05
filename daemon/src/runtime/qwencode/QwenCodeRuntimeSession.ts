@@ -112,10 +112,19 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
       // 时不能丢弃尚未解析的 next 结果。
       if (pendingNext === null) pendingNext = iterator.next()
       const next = pendingNext
-      const raced = await Promise.race([
-        next.then((result) => ({ kind: 'message' as const, result })),
-        this.nextLifecycle().then(() => ({ kind: 'lifecycle' as const })),
-      ])
+      let raced: { kind: 'message'; result: IteratorResult<QwenSDKMessage> } | { kind: 'lifecycle' }
+      try {
+        raced = await Promise.race([
+          next.then((result) => ({ kind: 'message' as const, result })),
+          this.nextLifecycle().then(() => ({ kind: 'lifecycle' as const })),
+        ])
+      } catch (error) {
+        // 主动 close 会向 CLI 发 SIGTERM，SDK 的 transport 收尾会把这次正常终止当异常抛出。
+        // Worker 进程边界才是最终清理 owner：只在主动关闭时结束迭代；非关闭期的 CLI
+        // 崩溃继续上抛，不掩盖真实故障。
+        if (this._closing) return
+        throw error
+      }
       if (raced.kind === 'lifecycle') continue
       pendingNext = null
       if (raced.result.done) break

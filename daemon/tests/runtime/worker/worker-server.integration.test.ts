@@ -735,7 +735,7 @@ describe('managed Runtime Worker HTTP server', () => {
     registry.get(335153)!.buffer.addListener((event) => projected.push(event.event))
     deliverCommitNotification = false
 
-    await expect(registry.close(335153)).rejects.toThrow('Internal error')
+    await expect(registry.close(335153)).rejects.toThrow('mimo close exploded')
     await worker.closed
 
     const reader = new SessionMessageReader(335153, storePath)
