@@ -21,8 +21,13 @@ vi.mock('@tencent-ai/agent-sdk', () => ({
   unstable_v2_createSession: (...args: unknown[]) => mocks.createSession(...args),
 }))
 
-import { handleAgentModelOptions, handleRuntimeInfo } from '../../src/handlers/runtime'
+import {
+  handleAgentModelOptions,
+  handleRuntimeInfo,
+  handleRuntimeInstall,
+} from '../../src/handlers/runtime'
 import type { HandlerCtx } from '../../src/rpc'
+import { setToolInstaller, type ToolInstaller } from '../../src/services/tool-installer'
 import type { SessionRegistry } from '../../src/session/registry'
 
 function makeCtx(): HandlerCtx {
@@ -267,5 +272,20 @@ describe('handleRuntimeInfo — strict wire contract', () => {
         }),
       ]),
     })
+  })
+})
+
+describe('handleRuntimeInstall — wire contract', () => {
+  it('returns only installing and drops phase / elapsed / detail fields', async () => {
+    setToolInstaller({
+      install: () => ({ installing: true, phase: 'preparing', elapsedMs: 3 }),
+    } as unknown as ToolInstaller)
+    try {
+      await expect(handleRuntimeInstall(makeCtx(), { runtimeType: 'claude' })).resolves.toEqual({
+        installing: true,
+      })
+    } finally {
+      setToolInstaller(undefined)
+    }
   })
 })

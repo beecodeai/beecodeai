@@ -440,6 +440,29 @@ describe('runLoginShellCommand', () => {
       await rm(home, { recursive: true, force: true })
     }
   })
+
+  it('streams stdout via onStdout without applying the capture overflow limit', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'login-shell-home-'))
+    writeFileSync(join(home, '.bash_profile'), '')
+    const chunks: string[] = []
+    try {
+      await expect(
+        runLoginShellCommand({
+          cwd: home,
+          command: 'printf 1234567890',
+          timeoutMs: 1_000,
+          // maxOutputBytes 只在 captureStdout 时生效；流式回调不因输出超过它而失败。
+          maxOutputBytes: 4,
+          onStdout: (chunk) => chunks.push(chunk.toString('utf8')),
+          env: isolatedLoginEnv(home),
+          label: 'stream-test',
+        }),
+      ).resolves.toEqual(Buffer.alloc(0))
+      expect(chunks.join('')).toBe('1234567890')
+    } finally {
+      await rm(home, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('runLoginShellProcess', () => {
