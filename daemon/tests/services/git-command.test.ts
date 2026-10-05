@@ -37,9 +37,24 @@ describe('runGitCommand', () => {
     expect(stdout).toBe('git:remote get-url origin\n')
   })
 
-  it('reports clearly when git is missing from the user login PATH', async () => {
+  it('falls back to system git when the login PATH loses system directories', async () => {
     writeFileSync(join(home, '.bash_profile'), 'export PATH="$HOME/empty-bin"\n')
     mkdirSync(join(home, 'empty-bin'))
+
+    const stdout = await readGitCommand(['--version'], {
+      cwd: home,
+      timeoutMs: 1_000,
+      env: buildLoginSeed({
+        sourceEnv: { HOME: home, USER: 'tester', LOGNAME: 'tester', LANG: 'C.UTF-8' },
+      }),
+    })
+
+    expect(stdout).toMatch(/^git version /)
+  })
+
+  it('reports clearly when the login shell cannot run git', async () => {
+    writeFileSync(join(home, 'bin', 'git'), '#!/bin/bash\nexit 127\n')
+    chmodSync(join(home, 'bin', 'git'), 0o755)
 
     await expect(
       runGitCommand(['clone', '/source', '/target'], {
