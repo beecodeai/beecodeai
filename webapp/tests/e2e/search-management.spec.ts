@@ -37,7 +37,7 @@ test('shows normal, delayed, rebuilding and unavailable search states', async ({
   await setState(request, 'unavailable')
   await page.reload()
   await expect(page.getByRole('heading', { name: '不可用' })).toBeVisible()
-  await expect(page.getByText('Task 和 Event 仍可正常使用。')).toBeVisible()
+  await expect(page.getByText('任务和事件仍可正常使用。')).toBeVisible()
 })
 
 test('shows live bulk progress and the completed rebuild state', async ({ page, request }) => {

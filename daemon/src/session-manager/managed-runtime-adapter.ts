@@ -8,6 +8,7 @@ import type { ManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import { runtimeInfoFromContextUsage } from '../runtime/runtime-info'
 import { getAgentWorkdirLoginEnvironment } from '../services/login-shell'
 import type { AgentContext } from '../services/system-prompt'
+import type { WorkerInitialization } from '../services/worker-initialization'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { resolveRuntimeModelConfig } from './resolved-model-config'
@@ -80,6 +81,7 @@ export interface OpenManagedRuntimeOptions {
     toolsMode?: 'native' | 'ptc'
     runtimeSessionId: string | undefined
     runtimeType: ManagedRuntimeType
+    initialization?: WorkerInitialization
     onScopeCleanup(sessionId: number): void
   }): Promise<ManagedWorker>
   createScope(sessionId: number): Promise<RuntimeResourceScope>
@@ -95,6 +97,7 @@ export interface OpenManagedRuntimeOptions {
   computerToken: string
   materialization: SessionMaterialization
   workdir: string
+  initialization?: WorkerInitialization
   runtimeSessionId: string | null
   signal: AbortSignal
 }
@@ -205,6 +208,7 @@ export async function openManagedRuntime(
       toolsMode: modelConfig.toolsMode,
       runtimeSessionId: options.runtimeSessionId ?? undefined,
       runtimeType: options.materialization.context.agent.runtimeType,
+      initialization: options.initialization,
       onScopeCleanup: unregisterScope,
     })
     throwIfAborted(options.signal)

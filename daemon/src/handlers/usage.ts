@@ -94,5 +94,5 @@ export const handleCcusageInstall: RpcHandler<
   ToolInstallResponse
 > = async (_ctx, rawParams) => {
   parseInbound('daemon/usage/ccusageInstall', CcusageInstallParamsSchema, rawParams)
-  return getToolInstaller().install('ccusage')
+  return { installing: getToolInstaller().install('ccusage').installing }
 }

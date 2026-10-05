@@ -132,7 +132,9 @@ Daemon 不需要配置存储后端。它从 `BEECODEAI_DIR/tasks` 向上检查�
 
 Btrfs Task 生命周期只使用当前用户可执行的 `subvolume create`、`inspect-internal rootid` 和 `subvolume delete --commit-after`。删除顶层 Task 子卷遇到内部嵌套子卷时，Daemon 会在该 Task 根内识别子卷根并按最深优先顺序删除，再重试顶层删除；不依赖普通用户可能无权执行的 `subvolume list`。删除命令成功表示删除事务已经提交；数据块由文件系统后台回收，容量页展示实时可用空间，不承诺路径删除后物理空间立即全部回升。普通用户无法执行 `subvolume list` 时，资源页会把子卷 inventory 明确显示为 `unavailable`，不会影响 Daemon、Session 或其他资源数据。
 
-Workdir Cache 始终保存为目录，Linux 统一使用 `cp --reflink=auto -a` hydrate。Btrfs 等支持 reflink 的文件系统共享数据 extent；ext4 会执行普通复制，因此每个 workdir 的 cache outputs 会线性占用磁盘空间。无 CoW 时 Daemon 会在复制前按 outputs 的实际分配量检查磁盘阈值，容量不足则保留 source-only workdir，不发布半成品。
+Workdir Cache 始终保存为目录，Linux 统一使用 `cp --reflink=auto -a` hydrate，macOS 使用 APFS clonefile（`cp -c`，不支持克隆时自动回退普通复制）。Btrfs 等支持 reflink 的文件系统共享数据 extent；ext4 会执行普通复制，因此每个 workdir 的 cache outputs 会线性占用磁盘空间。无 CoW 时 Daemon 会在复制前按 outputs 的实际分配量检查磁盘阈值，容量不足则保留 source-only workdir，不发布半成品。
+
+init.sh 与 Workdir Cache 依赖 POSIX shell（Linux bash / macOS zsh）；Windows 不执行 init.sh、不尝试 Workdir Cache，只拉取源码，Agent 需要自行安装依赖。这是明确预期，不是失败。
 
 真实文件系统验证需要传入隔离数据目录：
 

@@ -59,15 +59,35 @@ const NPM_LATEST_SOURCES: Partial<Record<InstallableToolId, NpmLatestSource>> = 
   qwencode: { pkg: '@qwen-code/qwen-code', registry: NPM_REGISTRY },
 }
 
+export type ToolInstallPhase = 'queued' | 'preparing' | 'installing' | 'verifying'
+
 export interface ToolInstallState {
   installing: boolean
+  phase?: ToolInstallPhase
+  elapsedMs?: number
   error?: string
+  errorDetail?: string
+}
+
+export type ToolInstallOutputHandler = (stream: 'stdout' | 'stderr', text: string) => void
+
+interface InternalToolInstallState {
+  installing: boolean
+  phase?: ToolInstallPhase
+  startedAt?: number
+  error?: string
+  errorDetail?: string
 }
 
 export interface ToolInstallerDependencies {
   platform: NodeJS.Platform
   arch: string
-  run(command: string, env: Readonly<Record<string, string>>, label: string): Promise<void>
+  run(
+    command: string,
+    env: Readonly<Record<string, string>>,
+    label: string,
+    onOutput?: ToolInstallOutputHandler,
+  ): Promise<void>
   runCapture(command: string, env: Readonly<Record<string, string>>, label: string): Promise<string>
   fetchText(url: string): Promise<string>
   getEnvironment(): Promise<Readonly<Record<string, string>>>
@@ -174,14 +194,25 @@ function isNpmInstallCommand(command: string): boolean {
 }
 
 export class ToolInstaller {
-  private readonly states = new Map<InstallableToolId, ToolInstallState>()
+  private readonly states = new Map<InstallableToolId, InternalToolInstallState>()
   private readonly latestVersions = new Map<InstallableToolId, { at: number; version?: string }>()
-  private activeToolId: InstallableToolId | undefined
+  private readonly queue: InstallableToolId[] = []
+  private running: InstallableToolId | undefined
 
   constructor(private readonly dependencies: ToolInstallerDependencies) {}
 
   getState(toolId: InstallableToolId): ToolInstallState {
-    return { installing: false, ...this.states.get(toolId) }
+    const state = this.states.get(toolId)
+    if (!state) return { installing: false }
+    return {
+      installing: state.installing,
+      ...(state.phase ? { phase: state.phase } : {}),
+      ...(state.error ? { error: state.error } : {}),
+      ...(state.errorDetail ? { errorDetail: state.errorDetail } : {}),
+      ...(state.installing && state.startedAt !== undefined
+        ? { elapsedMs: Date.now() - state.startedAt }
+        : {}),
+    }
   }
 
   isSupported(toolId: InstallableToolId): boolean {
@@ -213,22 +244,49 @@ export class ToolInstaller {
     if (!this.isSupported(toolId)) {
       throw new RpcError('ToolUnsupported', '此平台暂不支持安装该工具')
     }
-    if (this.activeToolId === toolId) return this.getState(toolId)
-    if (this.activeToolId) {
-      throw new RpcError('ToolBusy', '另一项工具正在安装，请稍后重试')
-    }
-
-    this.activeToolId = toolId
-    this.states.set(toolId, { installing: true })
-    void this.performInstall(toolId)
-      .then(() => this.states.set(toolId, { installing: false }))
-      .catch((error) =>
-        this.states.set(toolId, { installing: false, error: installErrorText(error) }),
-      )
-      .finally(() => {
-        if (this.activeToolId === toolId) this.activeToolId = undefined
-      })
+    // 同一工具已排队或执行中：幂等返回当前状态，不重复入队。
+    if (this.states.get(toolId)?.installing) return this.getState(toolId)
+    this.states.set(toolId, { installing: true, phase: 'queued' })
+    this.queue.push(toolId)
+    this.pump()
     return this.getState(toolId)
+  }
+
+  /**
+   * 单队列：同一时刻只执行一个安装，结束后自动取下一个。
+   * 共享资源（Node 自安装 / npm 前缀 / shell rc）天然不并发；一个失败只结束当前项。
+   */
+  private pump(): void {
+    if (this.running !== undefined) return
+    const toolId = this.queue.shift()
+    if (toolId === undefined) return
+    this.running = toolId
+    let phase: ToolInstallPhase = 'preparing'
+    const tail = new InstallOutputTail()
+    this.states.set(toolId, { installing: true, phase, startedAt: Date.now() })
+    void this.performInstall(
+      toolId,
+      (next) => {
+        phase = next
+        const current = this.states.get(toolId)
+        if (current?.installing) this.states.set(toolId, { ...current, phase: next })
+      },
+      (stream, text) => tail.append(stream, text),
+    )
+      .then(() => {
+        this.states.set(toolId, { installing: false })
+      })
+      .catch((error) => {
+        this.states.set(toolId, {
+          installing: false,
+          error: installErrorText(error, tail),
+          errorDetail: formatInstallErrorDetail(error, tail, phase),
+        })
+      })
+      .finally(() => {
+        this.running = undefined
+        this.pump()
+      })
   }
 
   async status(toolId: InstallableToolId): Promise<{
@@ -245,7 +303,8 @@ export class ToolInstaller {
       installable: this.isSupported(toolId),
       available: version !== undefined,
       ...(version ? { version } : {}),
-      ...state,
+      installing: state.installing,
+      ...(state.error ? { error: state.error } : {}),
     }
   }
 
@@ -274,11 +333,15 @@ export class ToolInstaller {
     return undefined
   }
 
-  private async performInstall(toolId: InstallableToolId): Promise<void> {
+  private async performInstall(
+    toolId: InstallableToolId,
+    onPhase: (phase: ToolInstallPhase) => void,
+    onOutput: ToolInstallOutputHandler,
+  ): Promise<void> {
     let env = await this.dependencies.getEnvironment()
     const command = installCommand(this.dependencies.platform, toolId)
     if (isNpmInstallCommand(command)) {
-      env = await this.ensureNode(env)
+      env = await this.ensureNode(env, onOutput)
     }
     if (toolId === 'deepseekharness') {
       const nodeVersion = await this.dependencies.resolveVersion('node', env)
@@ -292,15 +355,18 @@ export class ToolInstaller {
         throw new UnsupportedPiNodeError(nodeVersion)
       }
     }
-    await this.dependencies.run(command, env, `${toolId} install`)
+    onPhase('installing')
+    await this.dependencies.run(command, env, `${toolId} install`, onOutput)
     this.dependencies.clearEnvironment()
     env = await this.dependencies.getEnvironment()
+    onPhase('verifying')
     const version = await this.dependencies.resolveVersion(toolCommand(toolId), env)
     if (!version) throw new Error('installed tool was not found')
   }
 
   private async ensureNode(
     initialEnv: Readonly<Record<string, string>>,
+    onOutput: ToolInstallOutputHandler,
   ): Promise<Readonly<Record<string, string>>> {
     const [node, npm] = await Promise.all([
       this.dependencies.resolveVersion('node', initialEnv),
@@ -312,6 +378,7 @@ export class ToolInstaller {
       nodeInstallCommand(this.dependencies.platform, this.dependencies.arch),
       initialEnv,
       'Node.js install',
+      onOutput,
     )
     this.dependencies.clearEnvironment()
     const env = await this.dependencies.getEnvironment()
@@ -329,12 +396,85 @@ function toolCommand(toolId: InstallableToolId): string {
   return MANAGED_RUNTIME_MANIFEST[toolId].command
 }
 
-function installErrorText(error: unknown): string {
+const INSTALL_TAIL_MAX_BYTES = 16 * 1024
+const INSTALL_TAIL_MAX_LINES = 50
+
+const PHASE_LABELS: Record<ToolInstallPhase, string> = {
+  queued: '排队中',
+  preparing: '正在准备运行环境',
+  installing: '正在安装',
+  verifying: '正在确认安装结果',
+}
+
+/** 有界安装输出尾缓冲：只保留最近输出，不落盘，不因输出量过大而失败。 */
+class InstallOutputTail {
+  private buffer = ''
+
+  append(_stream: 'stdout' | 'stderr', text: string): void {
+    const normalized = stripAnsi(text).replace(/\r/g, '\n')
+    if (!normalized) return
+    this.buffer += normalized
+    if (this.buffer.length > INSTALL_TAIL_MAX_BYTES) {
+      this.buffer = this.buffer.slice(-INSTALL_TAIL_MAX_BYTES)
+    }
+  }
+
+  text(): string {
+    return this.buffer
+  }
+
+  lines(): string[] {
+    return this.buffer
+      .split('\n')
+      .map((line) => line.trimEnd())
+      .filter((line) => line.trim().length > 0)
+      .slice(-INSTALL_TAIL_MAX_LINES)
+  }
+}
+
+function stripAnsi(text: string): string {
+  // 用字符码构造 ESC，避免正则里出现控制字符。
+  const pattern = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]*[A-Za-z]`, 'g')
+  return text.replace(pattern, '')
+}
+
+function errorKindText(error: unknown): string {
+  if (error instanceof LoginShellCommandError) {
+    if (error.kind === 'timeout') return '命令超时'
+    if (error.kind === 'spawn') return '命令无法启动'
+    if (error.kind === 'output_overflow') return '输出超出上限'
+    if (error.kind === 'cleanup') return '进程清理失败'
+    return `命令退出码 ${error.exitCode ?? '未知'}`
+  }
+  return error instanceof Error ? error.message : String(error)
+}
+
+function formatInstallErrorDetail(
+  error: unknown,
+  tail: InstallOutputTail,
+  phase: ToolInstallPhase,
+): string {
+  const lines = [`失败阶段: ${PHASE_LABELS[phase]}`, `错误类型: ${errorKindText(error)}`]
+  const output = tail.lines()
+  // 无输出时给一句明确说明，避免抽屉里出现空的「最近输出:」区块。
+  if (output.length > 0) lines.push('最近输出:', ...output)
+  else lines.push('没有捕获到输出')
+  return lines.join('\n')
+}
+
+function installErrorText(error: unknown, tail: InstallOutputTail): string {
   if (error instanceof UnsupportedDeepSeekHarnessNodeError) return error.message
   if (error instanceof UnsupportedPiNodeError) return error.message
   if (error instanceof LoginShellCommandError) {
     if (error.kind === 'timeout') return '安装超时'
     if (error.kind === 'spawn') return '缺少系统依赖'
+    const output = tail.text()
+    if (/ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNREFUSED|Could not resolve|network/i.test(output)) {
+      return '网络不可达，请检查电脑网络后重试'
+    }
+    if (/EACCES|EPERM|permission denied/i.test(output)) return '没有安装权限'
+    if (/ENOSPC|no space left/i.test(output)) return '磁盘空间不足'
+    if (/404|ETARGET|No matching version/i.test(output)) return '安装包不存在或版本不可用'
     return '安装命令失败'
   }
   const message = error instanceof Error ? error.message : String(error)
@@ -371,7 +511,13 @@ function createDefaultToolInstaller(): ToolInstaller {
   return new ToolInstaller({
     platform: process.platform,
     arch: process.arch,
-    run: async (command, env, label) => {
+    run: async (command, env, label, onOutput) => {
+      const onStdout = onOutput
+        ? (chunk: Buffer) => onOutput('stdout', chunk.toString('utf8'))
+        : undefined
+      const onStderr = onOutput
+        ? (chunk: Buffer) => onOutput('stderr', chunk.toString('utf8'))
+        : undefined
       if (process.platform === 'win32') {
         await runLoginShellProcess({
           cwd,
@@ -379,6 +525,8 @@ function createDefaultToolInstaller(): ToolInstaller {
           args: ['-NoLogo', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', command],
           timeoutMs: 10 * 60 * 1000,
           maxOutputBytes: 1024 * 1024,
+          onStdout,
+          onStderr,
           resolvedEnv: env,
           label,
         })
@@ -389,6 +537,8 @@ function createDefaultToolInstaller(): ToolInstaller {
         command,
         timeoutMs: 10 * 60 * 1000,
         maxOutputBytes: 1024 * 1024,
+        onStdout,
+        onStderr,
         resolvedEnv: env,
         label,
       })

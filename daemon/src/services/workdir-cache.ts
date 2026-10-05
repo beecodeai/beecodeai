@@ -74,6 +74,12 @@ export function assertWorkdirCacheCopyCapacity(
   }
 }
 
+/** Linux 用 GNU cp --reflink=auto；macOS APFS 用 clonefile（cp -c，不支持克隆时自动回退 copyfile）。 */
+export function copyTreeArgs(platform: NodeJS.Platform, src: string, dst: string): string[] {
+  if (platform === 'darwin') return ['-c', '-a', '--', src, dst]
+  return ['--reflink=auto', '-a', '--', src, dst]
+}
+
 export async function copyTree(
   src: string,
   dst: string,
@@ -81,23 +87,29 @@ export async function copyTree(
 ): Promise<void> {
   await rm(dst, { recursive: true, force: true })
   await mkdir(dirname(dst), { recursive: true })
-  await execute('cp', ['--reflink=auto', '-a', '--', src, dst])
+  await execute('cp', copyTreeArgs(process.platform, src, dst))
 }
 
-async function allocatedBytes(paths: string[]): Promise<number> {
-  if (paths.length === 0) return 0
-  const { stdout } = await execFileAsync('du', ['-s', '-B1', '--', ...paths])
+/** 解析 du -s -k 的输出：GNU 与 BSD 的 -k 都是 1024-byte blocks，×1024 得字节。 */
+export function parseAllocatedBytes(stdout: string): number {
   return stdout
     .trim()
     .split('\n')
     .filter(Boolean)
     .reduce((total, line) => {
-      const value = Number(line.split('\t', 1)[0])
-      if (!Number.isSafeInteger(value) || value < 0) {
+      const blocks = Number(line.split('\t', 1)[0])
+      if (!Number.isSafeInteger(blocks) || blocks < 0) {
         throw new Error(`invalid allocated size from du: ${line}`)
       }
-      return total + value
+      return total + blocks * 1024
     }, 0)
+}
+
+async function allocatedBytes(paths: string[]): Promise<number> {
+  if (paths.length === 0) return 0
+  // -B1 是 GNU 专有语义；BSD du 会接受 -B 但静默按 512-byte blocks 输出。
+  const { stdout } = await execFileAsync('du', ['-s', '-k', ...paths])
+  return parseAllocatedBytes(stdout)
 }
 
 async function assertDefaultCopyCapacity(paths: string[]): Promise<void> {
@@ -222,6 +234,8 @@ export async function prepareWorkdirCache(
   allowRepoSetup: boolean,
   workdirCacheJson?: string | null,
 ): Promise<PreparedWorkdirCache | null> {
+  // Workdir Cache 依赖 POSIX shell 与 cp/du；Windows 明确不支持（文案见 README/CLI）。
+  if (process.platform === 'win32') return null
   if (!isWorkdirCacheEnabled() || !allowRepoSetup) return null
   const config = loadWorkdirCacheConfigFromSource(sourcePath, workdirCacheJson)
   if (!config) return null

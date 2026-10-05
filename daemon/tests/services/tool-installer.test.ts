@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { LoginShellCommandError } from '../../src/services/login-shell'
 import {
   NODE_VERSION,
   nodeInstallCommand,
@@ -52,7 +53,7 @@ describe('ToolInstaller', () => {
     const dependencies = createDependencies()
     const installer = new ToolInstaller(dependencies)
 
-    expect(installer.install('claude')).toEqual({ installing: true })
+    expect(installer.install('claude')).toMatchObject({ installing: true })
     await waitForInstall(installer, 'claude')
 
     expect(installer.getState('claude')).toEqual({ installing: false })
@@ -60,27 +61,30 @@ describe('ToolInstaller', () => {
     expect(dependencies.resolveVersion).toHaveBeenCalledWith('claude', { PATH: '/usr/bin' })
   })
 
-  it('keeps one global install and makes the same tool idempotent', async () => {
-    let finish: (() => void) | undefined
+  it('accepts multiple tools into one serial queue and runs them in order', async () => {
+    const started: string[] = []
+    const resolvers: Array<() => void> = []
     const dependencies = createDependencies({
-      run: vi.fn(
-        () =>
-          new Promise<void>((resolve) => {
-            finish = resolve
-          }),
-      ),
+      run: vi.fn((_command: string, _env: Readonly<Record<string, string>>, label: string) => {
+        started.push(label)
+        return new Promise<void>((resolve) => resolvers.push(resolve))
+      }),
     })
     const installer = new ToolInstaller(dependencies)
 
-    expect(installer.install('claude')).toEqual({ installing: true })
-    expect(installer.install('claude')).toEqual({ installing: true })
-    expect(() => installer.install('codebuddy')).toThrowError(
-      expect.objectContaining({ code: 'ToolBusy' }),
-    )
+    // 同一工具重复触发幂等；第二个工具进入队列而不是被 ToolBusy 拒绝。
+    expect(installer.install('claude')).toMatchObject({ installing: true })
+    expect(installer.install('claude')).toMatchObject({ installing: true })
+    expect(installer.install('codebuddy')).toMatchObject({ installing: true, phase: 'queued' })
 
-    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
-    finish?.()
+    await vi.waitFor(() => expect(started).toEqual(['claude install']))
+    expect(installer.getState('codebuddy').phase).toBe('queued')
+
+    resolvers.shift()?.()
+    await vi.waitFor(() => expect(started).toEqual(['claude install', 'codebuddy install']))
+    resolvers.shift()?.()
     await waitForInstall(installer, 'claude')
+    await waitForInstall(installer, 'codebuddy')
   })
 
   it('installs Node from the pinned npmmirror dist before an npm tool when Node is missing', async () => {
@@ -105,6 +109,7 @@ describe('ToolInstaller', () => {
       expect.stringContaining(`registry.npmmirror.com/-/binary/node/v${NODE_VERSION}`),
       expect.any(Object),
       'Node.js install',
+      expect.any(Function),
     )
     expect(vi.mocked(dependencies.run).mock.calls[0]?.[0]).toContain('"$HOME/.local/bin"')
     expect(dependencies.run).toHaveBeenNthCalledWith(
@@ -112,6 +117,7 @@ describe('ToolInstaller', () => {
       'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force @tencent-ai/codebuddy-code@latest',
       expect.any(Object),
       'codebuddy install',
+      expect.any(Function),
     )
   })
 
@@ -127,6 +133,7 @@ describe('ToolInstaller', () => {
       'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force @tencent-ai/codebuddy-code@latest',
       expect.any(Object),
       'codebuddy install',
+      expect.any(Function),
     )
   })
 
@@ -137,10 +144,79 @@ describe('ToolInstaller', () => {
     installer.install('claude')
     await waitForInstall(installer, 'claude')
 
-    expect(installer.getState('claude')).toEqual({
+    expect(installer.getState('claude')).toMatchObject({
       installing: false,
       error: '安装完成，但未发现命令',
     })
+    // 无输出时详情给一句明确说明，不能留空的「最近输出:」。
+    expect(installer.getState('claude').errorDetail).toContain('没有捕获到输出')
+  })
+
+  it('derives a human reason and a copyable detail tail from install output', async () => {
+    const dependencies = createDependencies({
+      run: vi.fn(
+        async (
+          _command: string,
+          _env: Readonly<Record<string, string>>,
+          _label: string,
+          onOutput?: (stream: 'stdout' | 'stderr', text: string) => void,
+        ) => {
+          onOutput?.('stderr', 'npm ERR! code ENOTFOUND\n')
+          onOutput?.('stderr', 'npm ERR! network request failed\n')
+          throw new LoginShellCommandError('nonzero_exit', 'claude install failed', { exitCode: 1 })
+        },
+      ),
+    })
+    const installer = new ToolInstaller(dependencies)
+
+    installer.install('claude')
+    await waitForInstall(installer, 'claude')
+
+    const state = installer.getState('claude')
+    expect(state.error).toBe('网络不可达，请检查电脑网络后重试')
+    expect(state.errorDetail).toContain('失败阶段: 正在安装')
+    expect(state.errorDetail).toContain('错误类型: 命令退出码 1')
+    expect(state.errorDetail).toContain('npm ERR! code ENOTFOUND')
+  })
+
+  it('bounds the detail tail for large output without failing on output volume', async () => {
+    const dependencies = createDependencies({
+      run: vi.fn(
+        async (
+          _command: string,
+          _env: Readonly<Record<string, string>>,
+          _label: string,
+          onOutput?: (stream: 'stdout' | 'stderr', text: string) => void,
+        ) => {
+          for (let index = 0; index < 2_000; index += 1) {
+            onOutput?.('stdout', `line-${index}\n`)
+          }
+          throw new LoginShellCommandError('nonzero_exit', 'boom', { exitCode: 1 })
+        },
+      ),
+    })
+    const installer = new ToolInstaller(dependencies)
+
+    installer.install('claude')
+    await waitForInstall(installer, 'claude')
+
+    const detail = installer.getState('claude').errorDetail ?? ''
+    expect(detail.length).toBeLessThanOrEqual(17 * 1024)
+    expect(detail).toContain('line-1999')
+  })
+
+  it('clears the previous failure detail when retrying', async () => {
+    const dependencies = createDependencies({ resolveVersion: vi.fn(async () => undefined) })
+    const installer = new ToolInstaller(dependencies)
+
+    installer.install('claude')
+    await waitForInstall(installer, 'claude')
+    expect(installer.getState('claude').errorDetail).toBeTruthy()
+
+    installer.install('claude')
+    expect(installer.getState('claude').error).toBeUndefined()
+    expect(installer.getState('claude').errorDetail).toBeUndefined()
+    await waitForInstall(installer, 'claude')
   })
 
   it('marks the unsupported Windows ARM64 tools as non-installable', async () => {
@@ -161,6 +237,7 @@ describe('ToolInstaller', () => {
       'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
       expect.any(Object),
       'kimicode install',
+      expect.any(Function),
     )
     expect(posix.resolveVersion).toHaveBeenCalledWith('kimi', { PATH: '/usr/bin' })
 
@@ -172,6 +249,7 @@ describe('ToolInstaller', () => {
       expect.stringContaining('https://code.kimi.com/kimi-code/install.ps1'),
       expect.any(Object),
       'kimicode install',
+      expect.any(Function),
     )
   })
 
@@ -187,6 +265,7 @@ describe('ToolInstaller', () => {
       'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force @deepseek-ai/dsh@latest',
       expect.any(Object),
       'deepseekharness install',
+      expect.any(Function),
     )
     expect(dependencies.resolveVersion).toHaveBeenCalledWith('dsh', { PATH: '/usr/bin' })
   })
@@ -203,6 +282,7 @@ describe('ToolInstaller', () => {
       'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force ccusage@latest',
       expect.any(Object),
       'ccusage install',
+      expect.any(Function),
     )
     expect(dependencies.resolveVersion).toHaveBeenCalledWith('ccusage', { PATH: '/usr/bin' })
   })
@@ -219,6 +299,7 @@ describe('ToolInstaller', () => {
       'npm install --global --prefix "$HOME/.local" --ignore-scripts --min-release-age=0 --no-fund --no-audit --progress=false --registry=https://registry.npmmirror.com --force @earendil-works/pi-coding-agent@latest',
       expect.any(Object),
       'pi install',
+      expect.any(Function),
     )
     expect(dependencies.resolveVersion).toHaveBeenCalledWith('pi', { PATH: '/usr/bin' })
   })
@@ -247,12 +328,14 @@ describe('ToolInstaller', () => {
       expect.stringContaining('/-/binary/node/'),
       expect.any(Object),
       'Node.js install',
+      expect.any(Function),
     )
     expect(dependencies.run).toHaveBeenNthCalledWith(
       2,
       expect.stringContaining('@earendil-works/pi-coding-agent@latest'),
       expect.any(Object),
       'pi install',
+      expect.any(Function),
     )
   })
 
@@ -270,7 +353,7 @@ describe('ToolInstaller', () => {
     await waitForInstall(installer, 'pi')
 
     expect(dependencies.run).not.toHaveBeenCalled()
-    expect(installer.getState('pi')).toEqual({
+    expect(installer.getState('pi')).toMatchObject({
       installing: false,
       error: 'Pi 需要 Node.js 22.19.0 或更高版本，当前版本为 v22.18.0，请先升级 Node.js',
     })
@@ -287,6 +370,7 @@ describe('ToolInstaller', () => {
       'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --force @deepseek-ai/dsh@latest',
       expect.any(Object),
       'deepseekharness install',
+      expect.any(Function),
     )
   })
 
@@ -304,7 +388,7 @@ describe('ToolInstaller', () => {
     await waitForInstall(installer, 'deepseekharness')
 
     expect(dependencies.run).not.toHaveBeenCalled()
-    expect(installer.getState('deepseekharness')).toEqual({
+    expect(installer.getState('deepseekharness')).toMatchObject({
       installing: false,
       error: 'DeepSeek Harness 需要 Node.js ^22.19 或 >=24，当前版本为 v22.18.0，请先升级 Node.js',
     })

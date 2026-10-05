@@ -35,6 +35,11 @@ describe('openManagedRuntime', () => {
     const bindCheckpoint = vi.fn()
     const startEventDriver = vi.fn()
     const createWorker = vi.fn(async () => worker as never)
+    const initialization = {
+      cloneRoot: '/tmp/workdir',
+      allowInitScript: true,
+      dbCommand: 'echo init',
+    }
     const runtime = await openManagedRuntime({
       registry: reg as never,
       createWorker,
@@ -85,6 +90,7 @@ describe('openManagedRuntime', () => {
         },
       } as never,
       workdir: '/tmp/workdir',
+      initialization,
       runtimeSessionId: 'runtime-1',
       signal: new AbortController().signal,
     })
@@ -116,6 +122,7 @@ describe('openManagedRuntime', () => {
         }),
       }),
     )
+    expect(createWorker).toHaveBeenCalledWith(expect.objectContaining({ initialization }))
     expect(worker.activate).toHaveBeenCalledOnce()
     expect(worker.activate.mock.invocationCallOrder[0]).toBeLessThan(
       reg.openWorkerSession.mock.invocationCallOrder[0]!,

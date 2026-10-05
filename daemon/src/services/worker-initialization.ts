@@ -13,10 +13,24 @@ export interface WorkerInitialization {
   dbCommand?: string
 }
 
-/** Runs first-start repository initialization inside the finalized Worker environment. */
+/** 由 Repo 配置构造 Worker 初始化参数；非 git 或未开启 Repo setup 时返回 undefined。 */
+export function buildWorkerInitialization(
+  repo: { repoType: string; allowInitScript: boolean; initSh: string | null },
+  cloneRoot: string,
+): WorkerInitialization | undefined {
+  if (repo.repoType !== 'git' || !repo.allowInitScript) return undefined
+  return {
+    cloneRoot,
+    allowInitScript: true,
+    ...(repo.initSh ? { dbCommand: repo.initSh } : {}),
+  }
+}
+
+/** Runs repository initialization on every Worker start inside the finalized Worker environment. */
 export async function runWorkerInitialization(
   initialization: WorkerInitialization,
 ): Promise<string | null> {
+  if (process.platform === 'win32') return null
   if (!initialization.allowInitScript) return null
 
   const initFile = join(initialization.cloneRoot, '.beecodeai', 'init.sh')

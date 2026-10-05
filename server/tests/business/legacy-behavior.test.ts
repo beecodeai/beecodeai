@@ -525,8 +525,9 @@ describe('legacy center API behavior', () => {
       `INSERT INTO "tasks" ("id","repoId","title","description","status","createdAt","updatedAt","isRecurring","recurringAgentIds","credentialIds","referencedRepoIds") VALUES (999,2,'Hidden','','open',1,1,false,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb)`,
     )
 
+    // 描述里的凭证 mention 不再声明（忽略、当普通文本）；repo mention 仍投影 referencedRepoIds。
     expect(normal.body).toMatchObject({
-      credentialIds: [2],
+      credentialIds: [],
       referencedRepoIds: [2],
     })
     expect(

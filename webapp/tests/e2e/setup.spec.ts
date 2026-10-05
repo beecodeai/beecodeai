@@ -63,6 +63,6 @@ test('shows local and connected Server build information on a direct visit', asy
 
   await expect(page.getByRole('heading', { name: '关于' })).toBeVisible()
   await expect(page.getByRole('listitem').filter({ hasText: 'Web/APP' })).toBeVisible()
-  await expect(page.getByRole('listitem').filter({ hasText: 'Server' })).toBeVisible()
+  await expect(page.getByRole('listitem').filter({ hasText: '服务器' })).toBeVisible()
   await expect(page.getByText('开发构建')).toHaveCount(2)
 })

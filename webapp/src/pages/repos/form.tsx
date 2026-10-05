@@ -507,7 +507,8 @@ export function RepoForm() {
                     <div>
                       <p className="text-sm">允许执行代码库初始化（init/cache）</p>
                       <p className="text-xs text-muted-foreground">
-                        开启后会执行所选来源的初始化脚本和工作目录缓存命令
+                        开启后会执行所选来源的初始化脚本和工作目录缓存命令：Linux 与 macOS
+                        执行，Windows 只拉取源码
                       </p>
                     </div>
                     <button
@@ -808,7 +809,8 @@ export function RepoForm() {
                   <div>
                     <p className="text-sm">允许执行代码库初始化（init/cache）</p>
                     <p className="text-xs text-muted-foreground">
-                      开启后会执行所选来源的初始化脚本和工作目录缓存命令
+                      开启后会执行所选来源的初始化脚本和工作目录缓存命令：Linux 与 macOS
+                      执行，Windows 只拉取源码
                     </p>
                   </div>
                   <button
@@ -875,7 +877,7 @@ export function RepoForm() {
                   ? '加载中…'
                   : `${ownedCredentials.owned.length} 个可用凭证` +
                     (ownedCredentials.autoCount > 0
-                      ? ` · ${ownedCredentials.autoCount} 个自动带上`
+                      ? ` · ${ownedCredentials.autoCount} 个已自动授权`
                       : '')}
               </span>
               <ChevronRight size={16} className="shrink-0 text-muted-foreground" />

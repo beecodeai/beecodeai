@@ -80,26 +80,23 @@ describe('createSessionPrepare', () => {
     expect(openRuntime).toHaveBeenCalledOnce()
   })
 
-  it('materializes Task and current Repo credentials once in canonical order', async () => {
+  it('does not preload credentials at session start (target C)', async () => {
     const calls: string[] = []
     const runtime = { close: vi.fn(), status: () => 'idle' as const }
+    const materializeCredential = vi.fn()
+    const openRuntime = vi.fn(async (_request, materialization) => {
+      expect(materialization.credentials).toEqual([])
+      expect(materialization.credentialFailures).toEqual(new Map())
+      calls.push('runtime')
+      return runtime
+    })
     const prepare = createSessionPrepare({
       server: {
         getExecutionContext: vi.fn(async () => {
           calls.push('context')
           return context
         }),
-        materializeCredential: vi.fn(async (_sessionId, credentialId) => {
-          calls.push(`credential:${credentialId}`)
-          return {
-            credentialId,
-            name: 'Fixture credential',
-            instructions: '',
-            envKeys: [],
-            envText: '',
-            files: [],
-          }
-        }),
+        materializeCredential,
         materializeProvider: vi.fn(async () => {
           calls.push('provider')
           return {
@@ -116,60 +113,14 @@ describe('createSessionPrepare', () => {
       materialize: vi.fn(async () => {
         calls.push('local-materialize')
       }),
-      openRuntime: vi.fn(async () => {
-        calls.push('runtime')
-        return runtime
-      }),
-    })
-    await expect(
-      prepare({ sessionId: 335153, taskId: 1013, agentId: 603396 }, new AbortController().signal),
-    ).resolves.toBe(runtime)
-    // 被引用库不再隐式带入凭证：只物化任务显式引用 + 当前库自动带上的。
-    expect(calls).toEqual([
-      'context',
-      'credential:150227',
-      'local-materialize',
-      'credential:125972',
-      'local-materialize',
-      'credential:488764',
-      'local-materialize',
-      'provider',
-      'runtime',
-    ])
-  })
-
-  it('continues with an independent failure when an optional credential is unavailable', async () => {
-    const runtime = { close: vi.fn(), status: () => 'idle' as const }
-    const openRuntime = vi.fn(async (_request, materialization) => {
-      expect(materialization.credentials).toEqual([])
-      expect(materialization.credentialFailures).toEqual(new Map([[150227, 'not_found']]))
-      return runtime
-    })
-    const prepare = createSessionPrepare({
-      server: {
-        getExecutionContext: async () =>
-          ({
-            ...context,
-            task: { credentialIds: [150227] },
-            repo: { ...context.repo, credentialIds: [] },
-            referencedRepos: [],
-          }) as never,
-        materializeCredential: async () => {
-          const { ResourceMaterializationError } = await import(
-            '../../src/session-manager/resource-materialization'
-          )
-          throw new ResourceMaterializationError('not_found', false)
-        },
-        materializeProvider: vi.fn(),
-      },
-      rollback: vi.fn(async () => undefined),
-      materialize: vi.fn(),
       openRuntime,
     })
     await expect(
       prepare({ sessionId: 335153, taskId: 1013, agentId: 603396 }, new AbortController().signal),
     ).resolves.toBe(runtime)
-    expect(openRuntime).toHaveBeenCalledOnce()
+    // 会话启动不预载任何凭证：不调用 materializeCredential，也不本地写盘。
+    expect(materializeCredential).not.toHaveBeenCalled()
+    expect(calls).toEqual(['context', 'provider', 'runtime'])
   })
 
   it('checks abort after every await boundary', async () => {
@@ -194,71 +145,13 @@ describe('createSessionPrepare', () => {
     expect(openRuntime).not.toHaveBeenCalled()
   })
 
-  it('keeps successful credentials when a later credential fails', async () => {
-    const rollback = vi.fn(async () => undefined)
-    const openRuntime = vi.fn(async (_request, materialization) => {
-      expect(materialization.credentials.map((item) => item.credentialId)).toEqual([859458])
-      expect(materialization.credentialFailures).toEqual(new Map([[140408, 'not_found']]))
-    })
-    const twoCredentials = {
-      ...context,
-      task: { credentialIds: [859458] },
-      repo: { ...context.repo, credentialIds: [140408] },
-      referencedRepos: [],
-    } as never
-    const prepare = createSessionPrepare({
-      server: {
-        getExecutionContext: async () => twoCredentials,
-        materializeCredential: vi.fn(async (_sessionId, credentialId) => {
-          if (credentialId === 140408) {
-            const { ResourceMaterializationError } = await import(
-              '../../src/session-manager/resource-materialization'
-            )
-            throw new ResourceMaterializationError('not_found', false)
-          }
-          return {
-            credentialId: 859458,
-            name: 'Fixture credential',
-            instructions: '',
-            envKeys: [],
-            envText: 'CANARY',
-            files: [],
-          }
-        }),
-        materializeProvider: vi.fn(),
-      },
-      materialize: vi.fn(async () => undefined),
-      rollback,
-      openRuntime,
-    })
-    await expect(
-      prepare({ sessionId: 335153, taskId: 1013, agentId: 603396 }, new AbortController().signal),
-    ).resolves.toBeUndefined()
-    expect(rollback).not.toHaveBeenCalled()
-    expect(openRuntime).toHaveBeenCalledOnce()
-  })
-
-  it('rolls back materialized assets when provider or Runtime opening fails', async () => {
+  it('rolls back when Runtime opening fails', async () => {
     const rollback = vi.fn(async () => undefined)
     const prepare = createSessionPrepare({
       server: {
         getExecutionContext: async () => context,
-        materializeCredential: async () => ({
-          credentialId: 859458,
-          name: 'Fixture credential',
-          instructions: '',
-          envKeys: [],
-          envText: 'CANARY',
-          files: [],
-        }),
-        materializeProvider: async () => ({
-          providerId: 462068,
-          apiKey: 'key',
-          baseUrl: 'https://provider.test',
-          modelId: null,
-          modelApi: 'anthropic.messages',
-          reasoningEffort: null,
-        }),
+        materializeCredential: vi.fn(),
+        materializeProvider: vi.fn(),
       },
       materialize: vi.fn(async () => undefined),
       rollback,

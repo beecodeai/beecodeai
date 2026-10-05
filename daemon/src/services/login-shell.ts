@@ -135,12 +135,17 @@ export function buildLoginShellInvocation(options: {
   }
 }
 
+export type LoginShellOutputHandler = (chunk: Buffer) => void
+
 export async function runLoginShellCommand(options: {
   cwd: string
   command: string
   timeoutMs: number
   maxOutputBytes?: number
   captureStdout?: boolean
+  captureStderr?: boolean
+  onStdout?: LoginShellOutputHandler
+  onStderr?: LoginShellOutputHandler
   env?: NodeJS.ProcessEnv
   resolvedEnv?: Readonly<Record<string, string>>
   label: string
@@ -153,6 +158,9 @@ export async function runLoginShellCommand(options: {
     timeoutMs: options.timeoutMs,
     maxOutputBytes: options.maxOutputBytes,
     captureStdout: options.captureStdout,
+    captureStderr: options.captureStderr,
+    onStdout: options.onStdout,
+    onStderr: options.onStderr,
     env: options.env,
     resolvedEnv: options.resolvedEnv,
     label: options.label,
@@ -502,6 +510,9 @@ interface LoginShellProcessOptions {
   maxStderrBytes?: number
   captureStdout?: boolean
   captureStderr?: boolean
+  /** 流式回调：即使不捕获，也能在数据到达时消费输出（用于有界尾缓冲）。 */
+  onStdout?: LoginShellOutputHandler
+  onStderr?: LoginShellOutputHandler
   env?: NodeJS.ProcessEnv
   resolvedEnv?: Readonly<Record<string, string>>
   label: string
@@ -521,13 +532,15 @@ export function runLoginShellProcess(
       : getLoginEnvironment(options.cwd)
   const captureStdout = options.captureStdout ?? false
   const captureStderr = options.captureStderr ?? false
+  const pipeStdout = captureStdout || options.onStdout !== undefined
+  const pipeStderr = captureStderr || options.onStderr !== undefined
   return environment.then(
     (runtimeEnv) =>
       new Promise<Buffer | LoginShellCommandOutput>((resolve, reject) => {
         const child = spawn(options.executable, options.args ?? [], {
           cwd: options.cwd,
           env: runtimeEnv,
-          stdio: ['ignore', captureStdout ? 'pipe' : 'ignore', captureStderr ? 'pipe' : 'inherit'],
+          stdio: ['ignore', pipeStdout ? 'pipe' : 'ignore', pipeStderr ? 'pipe' : 'inherit'],
           detached: process.platform !== 'win32',
         })
         const stdoutChunks: Buffer[] = []
@@ -538,11 +551,13 @@ export function runLoginShellProcess(
         let outputError: LoginShellCommandError | undefined
         let cleanup: Promise<void> = Promise.resolve()
         let cleanupFailure: Error | undefined
-        const stdout = captureStdout ? child.stdout : undefined
-        const stderr = captureStderr ? child.stderr : undefined
+        const stdout = pipeStdout ? child.stdout : undefined
+        const stderr = pipeStderr ? child.stderr : undefined
 
         stdout?.on('data', (chunk: Buffer | string) => {
           const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+          options.onStdout?.(buffer)
+          if (!captureStdout) return
           stdoutBytes += buffer.length
           if (stdoutBytes > (options.maxOutputBytes ?? Number.POSITIVE_INFINITY)) {
             failCommand(
@@ -558,6 +573,8 @@ export function runLoginShellProcess(
         })
         stderr?.on('data', (chunk: Buffer | string) => {
           const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+          options.onStderr?.(buffer)
+          if (!captureStderr) return
           stderrBytes += buffer.length
           if (stderrBytes > (options.maxStderrBytes ?? Number.POSITIVE_INFINITY)) {
             failCommand(

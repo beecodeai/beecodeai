@@ -29,7 +29,8 @@ export async function activeUserIdsInOrder(
 /**
  * 可 @ / 可设为成员的智能体（Boss 211022：Agent 是个人资源，入任务=临时共享）：
  * 本任务已有 ∪ {库共享 agentIds 中 owner 仍是成员的} ∪ {owner == actor 的 Agent} ∪ 超管任意。
- * 违规抛 AgentNotAvailable(409)；只读校验，不改数据。
+ * 违规抛 AgentNotAvailable(409)：owner 停用或不在候选范围；Agent 的 Computer 已软删抛
+ * ComputerDeleted(409)（复用既有错误码）。只读校验，不改数据。
  */
 export async function assertAllowedTaskAgentIds(
   db: TaskTransaction,
@@ -45,7 +46,13 @@ export async function assertAllowedTaskAgentIds(
   const actor = params.actor
   const inTask = new Set<number>(params.memberIds.map((id) => Number(id)))
   const owners = await db
-    .select({ id: agents.id, ownerUserId: computers.ownerUserId, ownerStatus: users.status })
+    .select({
+      id: agents.id,
+      computerId: computers.id,
+      computerDeletedAt: computers.deletedAt,
+      ownerUserId: computers.ownerUserId,
+      ownerStatus: users.status,
+    })
     .from(agents)
     .innerJoin(computers, eq(computers.id, agents.computerId))
     .leftJoin(users, eq(users.id, computers.ownerUserId))
@@ -57,11 +64,24 @@ export async function assertAllowedTaskAgentIds(
     ]),
   )
   const ownerStatusById = new Map(owners.map((row) => [Number(row.id), row.ownerStatus]))
-  // owner 停用只拦“新增”：inTask 存量豁免必须在前（workflow-routes.ts 周期编辑全量传 recurringAgentIds）。
+  const computerById = new Map(
+    owners.map((row) => [
+      Number(row.id),
+      { id: Number(row.computerId), deletedAt: row.computerDeletedAt },
+    ]),
+  )
+  // owner 停用 / Computer 已删只拦“新增”：inTask 存量豁免必须在前
+  // （workflow-routes.ts 周期编辑全量传 recurringAgentIds）。
   for (const id of requested) {
     if (inTask.has(id)) continue
     if (ownerStatusById.get(id) !== 'active')
       throw new RpcError('AgentNotAvailable', '该智能体的所有者已停用', { agentId: id })
+    const computer = computerById.get(id)
+    if (computer && computer.deletedAt !== null)
+      throw new RpcError('ComputerDeleted', '电脑已删除', {
+        agentId: id,
+        computerId: computer.id,
+      })
   }
   if (actor?.isSuperAdmin) return
   const [repo] = await db

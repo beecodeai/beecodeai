@@ -1,7 +1,7 @@
 /**
  * RepoCredentialList — 代码库可用凭证
  *
- * 列出本库拥有的 + 其他库共享进来的凭证；每行一个「自动带上」开关（本库管理者可拨），
+ * 列出本库拥有的 + 其他库共享进来的凭证；每行一个「自动授权」开关（本库管理者可拨），
  * 共享进来的可移除（self-exit）。凭证内容/归属在详情页管理。
  */
 import { ChevronRight, Key, Loader2, Plus } from 'lucide-react'
@@ -126,6 +126,10 @@ export function RepoCredentialList() {
       />
       <div className="flex-1 overflow-auto" style={{ paddingBottom: 'var(--safe-area-bottom)' }}>
         {repo && <p className="px-4 pt-3 text-xs text-muted-foreground">代码库：{repo.name}</p>}
+        <p className="px-4 pt-1 text-xs leading-5 text-muted-foreground">
+          开启后，本库任务的智能体自动获得使用授权，可直接取用，无需额外审批；不会预先下发到设备。关闭则不进上下文，需要时由人工评论
+          @ 或 🎫 补充授权。
+        </p>
 
         {loading && items.length === 0 ? (
           <div className="flex min-h-[50vh] items-center justify-center text-muted-foreground">
@@ -180,7 +184,7 @@ export function RepoCredentialList() {
                   </div>
                 </button>
                 <div className="flex shrink-0 items-center gap-2">
-                  <span className="text-xs text-muted-foreground">自动带上</span>
+                  <span className="text-xs text-muted-foreground">自动授权</span>
                   <Switch
                     checked={credential.autoMaterialize}
                     disabled={

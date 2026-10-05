@@ -48,21 +48,36 @@ function fragmentMode(): { mode: AuthScreenMode | null; code: string } {
   }
 }
 
+/**
+ * 验收环境登录链接参数（hash：#/login?acceptance_email=...&acceptance_password=...）。
+ * 参数名带 acceptance_ 前缀，仅供本地验收环境预填，不是正式用户参数。
+ */
+function acceptanceLoginPrefill(): { email: string; password: string } | null {
+  const match = /^#\/login(?:\?(.*))?$/.exec(window.location.hash)
+  if (!match) return null
+  const params = new URLSearchParams(match[1] ?? '')
+  const email = params.get('acceptance_email') ?? ''
+  const password = params.get('acceptance_password') ?? ''
+  return email || password ? { email, password } : null
+}
+
 function codePointLength(value: string): number {
   return Array.from(value).length
 }
 
 export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
   const fragment = useMemo(fragmentMode, [])
+  const acceptancePrefill = useMemo(acceptanceLoginPrefill, [])
   const restoredDraft = runtime.authDraft
-  const [mode, setMode] = useState<AuthScreenMode>(
+  const initialMode =
     restoredDraft?.mode ??
-      (runtime.status === 'bootstrap' ? 'bootstrap' : (fragment.mode ?? 'login')),
-  )
-  const [email, setEmail] = useState(restoredDraft?.email ?? '')
+    (runtime.status === 'bootstrap' ? 'bootstrap' : (fragment.mode ?? 'login'))
+  const [mode, setMode] = useState<AuthScreenMode>(initialMode)
+  const loginPrefill = initialMode === 'login' ? acceptancePrefill : null
+  const [email, setEmail] = useState(loginPrefill?.email ?? restoredDraft?.email ?? '')
   const [displayName, setDisplayName] = useState(restoredDraft?.displayName ?? '')
   const [code, setCode] = useState(restoredDraft?.code ?? fragment.code)
-  const [password, setPassword] = useState(restoredDraft?.password ?? '')
+  const [password, setPassword] = useState(loginPrefill?.password ?? restoredDraft?.password ?? '')
   const [confirmPassword, setConfirmPassword] = useState(restoredDraft?.confirmPassword ?? '')
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)

@@ -42,7 +42,6 @@ import {
   upsertTaskUserState,
   userStateFields,
 } from './task-collaboration.js'
-import { resolveTaskCredentialIds } from './task-credentials.js'
 import { lockTaskRows, recordTaskEvent, type TaskTransaction, taskEventRow } from './task-events.js'
 
 type ServerDb = Parameters<RpcHandler>[0]['deps']['db']['orm']
@@ -227,8 +226,8 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         ? firstMentionUserId
         : null
     const createdByUserId = author.type === 'human' ? author.id : actorUserId
-    // 新任务不可能已有 task 凭证；跨任务引用在写入源头拒绝（tokenId=null）。
-    const credentialIds = await resolveTaskCredentialIds(tx, null, mentions.credentialIds)
+    // 描述不声明凭证（Boss 218140/218141）：描述里出现的凭证 mention 一律忽略，当普通文本。
+    const credentialIds: number[] = []
     const [created] = await tx
       .insert(tasks)
       .values({
