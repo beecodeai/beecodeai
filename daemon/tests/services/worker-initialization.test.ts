@@ -1,8 +1,11 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { runWorkerInitialization } from '../../src/services/worker-initialization'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  buildWorkerInitialization,
+  runWorkerInitialization,
+} from '../../src/services/worker-initialization'
 
 describe('runWorkerInitialization', () => {
   let cloneRoot: string
@@ -72,5 +75,45 @@ describe('runWorkerInitialization', () => {
     expect(warning).toContain('初始化脚本执行失败')
     expect(warning).toContain('init-stderr')
     expect(warning).toContain('23')
+  })
+
+  it('skips initialization on Windows', async () => {
+    const platform = vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
+    try {
+      await expect(
+        runWorkerInitialization({
+          cloneRoot,
+          allowInitScript: true,
+          dbCommand: 'touch win-should-not-run',
+        }),
+      ).resolves.toBeNull()
+      expect(() => readFileSync(join(cloneRoot, 'win-should-not-run'))).toThrow()
+    } finally {
+      platform.mockRestore()
+    }
+  })
+})
+
+describe('buildWorkerInitialization', () => {
+  const base = { repoType: 'git', allowInitScript: true, initSh: 'echo hi' }
+
+  it('builds initialization for an opted-in git repo and passes initSh as dbCommand', () => {
+    expect(buildWorkerInitialization(base, '/w')).toEqual({
+      cloneRoot: '/w',
+      allowInitScript: true,
+      dbCommand: 'echo hi',
+    })
+  })
+
+  it('falls back to the repository init.sh when initSh is null', () => {
+    expect(buildWorkerInitialization({ ...base, initSh: null }, '/w')).toEqual({
+      cloneRoot: '/w',
+      allowInitScript: true,
+    })
+  })
+
+  it('returns undefined for non-git or not-allowed repos', () => {
+    expect(buildWorkerInitialization({ ...base, repoType: 'local_path' }, '/w')).toBeUndefined()
+    expect(buildWorkerInitialization({ ...base, allowInitScript: false }, '/w')).toBeUndefined()
   })
 })

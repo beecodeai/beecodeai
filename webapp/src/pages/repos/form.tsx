@@ -507,7 +507,8 @@ export function RepoForm() {
                     <div>
                       <p className="text-sm">允许执行代码库初始化（init/cache）</p>
                       <p className="text-xs text-muted-foreground">
-                        开启后会执行所选来源的初始化脚本和工作目录缓存命令
+                        开启后会执行所选来源的初始化脚本和工作目录缓存命令：Linux 与 macOS
+                        执行，Windows 只拉取源码
                       </p>
                     </div>
                     <button
@@ -808,7 +809,8 @@ export function RepoForm() {
                   <div>
                     <p className="text-sm">允许执行代码库初始化（init/cache）</p>
                     <p className="text-xs text-muted-foreground">
-                      开启后会执行所选来源的初始化脚本和工作目录缓存命令
+                      开启后会执行所选来源的初始化脚本和工作目录缓存命令：Linux 与 macOS
+                      执行，Windows 只拉取源码
                     </p>
                   </div>
                   <button
