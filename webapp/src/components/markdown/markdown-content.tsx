@@ -161,6 +161,12 @@ function markdownLinkText(node: React.ReactNode): string {
   return ''
 }
 
+/** 链接 Sheet 标题用的锚文本；空白或只有图标时返回 undefined。 */
+function markdownLinkLabel(node: React.ReactNode): string | undefined {
+  const label = markdownLinkText(node).replace(/\s+/g, ' ').trim()
+  return label.length > 0 ? label : undefined
+}
+
 /** Repair an unfinished fenced block while assistant content is streaming. */
 function repairMarkdown(markdown: string): string {
   const fenceCount = (markdown.match(/^```/gm) || []).length
@@ -249,7 +255,12 @@ export const MarkdownContent = memo(function MarkdownContent({
             href={href}
             onClick={(event) => {
               event.preventDefault()
-              requestActionSheet({ kind: 'link', href, actions: ['copy-link'] })
+              requestActionSheet({
+                kind: 'link',
+                href,
+                label: markdownLinkLabel(props.children),
+                actions: ['copy-link'],
+              })
             }}
             className="text-primary underline hover:opacity-80 cursor-pointer"
           >
@@ -377,7 +388,12 @@ export const MarkdownContent = memo(function MarkdownContent({
           href={href}
           onClick={(event) => {
             event.preventDefault()
-            requestActionSheet({ kind: 'link', href, actions: linkActions(href) })
+            requestActionSheet({
+              kind: 'link',
+              href,
+              label: markdownLinkLabel(props.children),
+              actions: linkActions(href),
+            })
           }}
           className="text-primary underline hover:opacity-80 cursor-pointer"
         >

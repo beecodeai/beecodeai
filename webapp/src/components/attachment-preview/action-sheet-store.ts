@@ -20,6 +20,8 @@ export interface FileActionSheetTarget {
 export interface LinkActionSheetTarget {
   kind: 'link'
   href: string
+  /** Markdown 锚文本，用作 Sheet 标题；为空时回退「链接」。 */
+  label?: string
   actions: ActionSheetAction[]
 }
 

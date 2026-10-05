@@ -92,6 +92,29 @@ describe('ActionSheet', () => {
     expect(screen.queryByText('复制链接')).not.toBeInTheDocument()
   })
 
+  it('链接 Sheet 标题优先显示锚文本，缺失时回退「链接」', async () => {
+    render(<ActionSheet />)
+    act(() => {
+      useActionSheetStore.getState().request({
+        kind: 'link',
+        href: 'https://docs.example.com/guide',
+        label: '示例站点',
+        actions: ['copy-link', 'open-in-browser'],
+      })
+    })
+    expect(await screen.findByText('示例站点')).toBeInTheDocument()
+
+    act(() => useActionSheetStore.getState().close())
+    act(() => {
+      useActionSheetStore.getState().request({
+        kind: 'link',
+        href: 'https://docs.example.com/guide',
+        actions: ['copy-link', 'open-in-browser'],
+      })
+    })
+    expect(await screen.findByText('链接')).toBeInTheDocument()
+  })
+
   it('只读链接只显示完整链接 + 小复制按钮', async () => {
     render(<ActionSheet />)
     act(() => {

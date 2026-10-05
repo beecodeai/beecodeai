@@ -296,6 +296,7 @@ describe('MarkdownRenderer', () => {
       expect(useActionSheetStore.getState().target).toEqual({
         kind: 'link',
         href,
+        label: text,
         actions: ['copy-link'],
       })
     })
@@ -878,6 +879,7 @@ describe('MarkdownRenderer', () => {
       expect(useActionSheetStore.getState().target).toEqual({
         kind: 'link',
         href: 'https://example.com',
+        label: '链接',
         actions: ['copy-link', 'open-in-browser'],
       })
       expect(mockOpenLink).not.toHaveBeenCalled()
@@ -918,6 +920,7 @@ describe('MarkdownRenderer', () => {
       expect(useActionSheetStore.getState().target).toEqual({
         kind: 'link',
         href: 'mailto:test@example.com',
+        label: '邮件',
         actions: ['copy-email'],
       })
       expect(mockOpenLink).not.toHaveBeenCalled()

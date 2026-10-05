@@ -94,11 +94,12 @@ function LinkSheetBody({
   runAction: (action: ActionSheetAction) => void
   copied: boolean
 }) {
+  const title = target.label?.trim() || '链接'
   if (target.actions.length === 1 && target.actions[0] === 'copy-link') {
     return (
       <>
         <DrawerHeader className="pb-2">
-          <DrawerTitle className="text-center">链接</DrawerTitle>
+          <DrawerTitle className="truncate text-center">{title}</DrawerTitle>
         </DrawerHeader>
         <div className="flex items-center gap-3 px-4 pb-4">
           <span className="min-w-0 flex-1 break-all text-sm text-muted-foreground">
@@ -120,7 +121,7 @@ function LinkSheetBody({
   return (
     <>
       <DrawerHeader className="pb-2">
-        <DrawerTitle className="text-center">链接</DrawerTitle>
+        <DrawerTitle className="truncate text-center">{title}</DrawerTitle>
       </DrawerHeader>
       <div className="mx-4 mb-3 rounded-lg bg-muted/30 px-3 py-2.5 text-[13px] break-all text-muted-foreground">
         {target.href}
