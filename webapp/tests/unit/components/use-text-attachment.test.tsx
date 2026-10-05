@@ -144,6 +144,23 @@ describe('useTextAttachment', () => {
     expect(mockReadAccess).not.toHaveBeenCalled()
   })
 
+  it('returns the access URL for HTML without a body request', async () => {
+    mockHeadAccess.mockResolvedValue(
+      headResponse({ 'content-type': 'text/html; charset=utf-8', 'content-length': '2048' }),
+    )
+    const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
+
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(result.current).toMatchObject({
+      status: 'ready',
+      disposition: 'html',
+      htmlUrl: accessUrl,
+      fileSize: 2048,
+    })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(mockReadAccess).not.toHaveBeenCalled()
+  })
+
   it('hands a known oversized text file to external without issuing a GET', async () => {
     mockHeadAccess.mockResolvedValue(
       headResponse({
