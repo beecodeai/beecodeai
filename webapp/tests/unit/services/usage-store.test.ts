@@ -48,53 +48,61 @@ afterEach(() => {
 
 describe('usage store', () => {
   it('keeps the previous report visible while a manual refresh is running', async () => {
-    useUsageStore.getState().selectComputer(1)
-    useUsageStore.setState({ report: initialReport })
+    generate.mockResolvedValueOnce(report('first'))
+    await useUsageStore.getState().refresh(1, 7)
+    const previous = useUsageStore.getState().report
+
     let resolve!: (value: UsageReport) => void
-    generate.mockReturnValue(
+    generate.mockReturnValueOnce(
       new Promise<UsageReport>((done) => {
         resolve = done
       }),
     )
 
-    const refresh = useUsageStore.getState().refresh(14)
+    const refresh = useUsageStore.getState().refresh(1, 14)
     expect(useUsageStore.getState()).toMatchObject({
-      report: initialReport,
+      report: previous,
       loading: true,
       error: null,
     })
 
-    const next = { ...initialReport, generatedAt: 2 }
+    const next = report('next')
     resolve(next)
     await refresh
-    expect(generate).toHaveBeenCalledWith({ computerId: 1, days: 14 })
+    expect(generate).toHaveBeenLastCalledWith({ computerId: 1, days: 14 })
     expect(useUsageStore.getState()).toMatchObject({ report: next, loading: false, days: 14 })
   })
 
   it('keeps the previous report and exposes the error when refresh fails', async () => {
-    useUsageStore.getState().selectComputer(1)
-    useUsageStore.setState({ report: initialReport })
-    generate.mockRejectedValue(new Error('统计超时'))
+    generate.mockResolvedValueOnce(report('first'))
+    await useUsageStore.getState().refresh(1, 7)
 
-    await useUsageStore.getState().refresh(7)
+    generate.mockRejectedValueOnce(new Error('统计超时'))
+    await useUsageStore.getState().refresh(1, 7)
 
     expect(useUsageStore.getState()).toMatchObject({
-      report: initialReport,
       loading: false,
       error: '统计超时',
     })
+    expect(useUsageStore.getState().report?.since).toBe('first')
   })
 })
 
-it('does not request usage without an explicit Computer and isolates reports when selection changes', async () => {
+it('does not request usage without an explicit Computer', async () => {
   useUsageStore.setState({ report: initialReport })
-  await useUsageStore.getState().refresh(7)
+  await useUsageStore.getState().refresh(0)
   expect(generate).not.toHaveBeenCalled()
   expect(useUsageStore.getState().error).toBe('请选择电脑')
+})
 
-  useUsageStore.getState().selectComputer(2)
+it('clears the cached report when the Computer changes', async () => {
+  generate.mockResolvedValueOnce(report('c1'))
+  await useUsageStore.getState().refresh(1, 7)
+  expect(useUsageStore.getState().report?.since).toBe('c1')
+
+  generate.mockReturnValueOnce(new Promise(() => {}))
+  void useUsageStore.getState().refresh(2, 7)
   expect(useUsageStore.getState()).toMatchObject({
-    computerId: 2,
     report: null,
     error: null,
   })
@@ -103,27 +111,22 @@ it('does not request usage without an explicit Computer and isolates reports whe
 describe('useUsageStore request ordering', () => {
   function setupRace() {
     const oldReport = deferred<UsageReport>()
-    const computerBReport = deferred<UsageReport>()
     const currentReport = deferred<UsageReport>()
     generate.mockImplementation(({ computerId, days }: { computerId: number; days: number }) => {
       if (computerId === 1 && days === 30) return oldReport.promise
-      if (computerId === 2) return computerBReport.promise
       return currentReport.promise
     })
     return { oldReport, currentReport }
   }
 
   async function startSwitchBack() {
-    useUsageStore.getState().selectComputer(1)
-    void useUsageStore.getState().refresh(30)
+    void useUsageStore.getState().refresh(1, 30)
     await vi.waitFor(() => expect(generate).toHaveBeenCalledWith({ computerId: 1, days: 30 }))
 
-    useUsageStore.getState().selectComputer(2)
-    void useUsageStore.getState().refresh(7)
+    void useUsageStore.getState().refresh(2, 7)
     await vi.waitFor(() => expect(generate).toHaveBeenCalledWith({ computerId: 2, days: 7 }))
 
-    useUsageStore.getState().selectComputer(1)
-    void useUsageStore.getState().refresh(7)
+    void useUsageStore.getState().refresh(1, 7)
     await vi.waitFor(() => expect(generate).toHaveBeenCalledWith({ computerId: 1, days: 7 }))
   }
 
@@ -165,9 +168,8 @@ describe('useUsageStore concurrent first load', () => {
     generate.mockReturnValue(pendingReport.promise)
     ccusageStatus.mockReturnValue(pendingStatus.promise)
 
-    useUsageStore.getState().selectComputer(1)
-    const reportPromise = useUsageStore.getState().refresh(7)
-    const statusPromise = useUsageStore.getState().refreshCcusage()
+    const reportPromise = useUsageStore.getState().refresh(1, 7)
+    const statusPromise = useUsageStore.getState().refreshCcusage(1)
 
     pendingReport.resolve(report('fresh'))
     pendingStatus.resolve({ installable: true, available: false, installing: false })
@@ -192,9 +194,8 @@ describe('useUsageStore concurrent first load', () => {
     generate.mockReturnValue(pendingReport.promise)
     ccusageStatus.mockReturnValue(pendingStatus.promise)
 
-    useUsageStore.getState().selectComputer(1)
-    const statusPromise = useUsageStore.getState().refreshCcusage()
-    const reportPromise = useUsageStore.getState().refresh(7)
+    const statusPromise = useUsageStore.getState().refreshCcusage(1)
+    const reportPromise = useUsageStore.getState().refresh(1, 7)
 
     pendingStatus.resolve({ installable: true, available: true, installing: false })
     pendingReport.resolve(report('later'))

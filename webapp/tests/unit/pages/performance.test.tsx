@@ -1,11 +1,15 @@
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { PerformanceSummary } from '@/lib/sdk/modules/model-performance'
 
 const summary = vi.fn()
 const list = vi.fn()
 const listComputers = vi.fn()
 const listProviders = vi.fn()
+const generate = vi.fn()
+const ccusageStatus = vi.fn()
+const ccusageInstall = vi.fn()
 
 vi.mock('@/app/app-controller', () => ({
   useAppRuntime: () => ({ user: { id: 7 } }),
@@ -16,6 +20,7 @@ vi.mock('@/services/agent-client', () => ({
     computer: { list: listComputers },
     modelPerformance: { summary, list },
     modelProvider: { list: listProviders },
+    usage: { generate, ccusageStatus, ccusageInstall },
   }),
 }))
 
@@ -23,6 +28,7 @@ import { PerformancePage } from '@/pages/performance'
 import { useComputerStore } from '@/services/computer-store'
 import { useModelPerformanceStore } from '@/services/model-performance-store'
 import { useProviderStore } from '@/services/provider-store'
+import { useUsageStore } from '@/services/usage-store'
 
 function computer(id: number, name: string, ownerUserId: number, lastSeenAt: number) {
   return {
@@ -30,10 +36,42 @@ function computer(id: number, name: string, ownerUserId: number, lastSeenAt: num
     name,
     ownerUserId,
     lastSeenAt,
-    reachability: 'online',
+    reachability: 'online' as const,
     deletedAt: null,
     createdAt: id,
     updatedAt: id,
+  }
+}
+
+function summaryFixture(): PerformanceSummary {
+  return {
+    since: 0,
+    until: 1,
+    timezone: 'UTC',
+    totals: {
+      requests: 0,
+      completed: 0,
+      successRate: null,
+      cancelled: 0,
+      dropped: 0,
+      observeFailures: 0,
+      otherRequests: 0,
+    },
+    firstModelEvent: { p50: null, p95: null, p99: null, sampleCount: 0 },
+    outputSpeed: { tokensPerSecond: null, sampleCount: 0 },
+    traffic: {
+      requestBytes: 0,
+      responseBytes: 0,
+      requestHeaderBytes: 0,
+      responseHeaderBytes: 0,
+      averageRequestBytes: null,
+    },
+    compression: {},
+    byModel: [],
+    byRuntime: [],
+    byProxy: [],
+    problemBreakdown: [],
+    trend: [],
   }
 }
 
@@ -46,14 +84,23 @@ beforeEach(() => {
   list.mockReset()
   listComputers.mockReset().mockResolvedValue([])
   listProviders.mockReset().mockResolvedValue([])
+  generate.mockReset().mockReturnValue(new Promise(() => {}))
+  ccusageStatus.mockReset().mockResolvedValue({
+    installable: true,
+    available: true,
+    installing: false,
+  })
+  ccusageInstall.mockReset().mockResolvedValue({ installing: true })
   useComputerStore.getState().reset()
   useModelPerformanceStore.getState().reset()
+  useUsageStore.getState().reset()
   useProviderStore.setState({ providers: [], loading: false, error: null })
 })
 
 afterEach(() => {
   useComputerStore.getState().reset()
   useModelPerformanceStore.getState().reset()
+  useUsageStore.getState().reset()
   useProviderStore.setState({ providers: [], loading: false, error: null })
 })
 
@@ -65,10 +112,15 @@ function renderPage() {
   )
 }
 
+async function openSpeedTab() {
+  await waitFor(() => expect(screen.getByRole('button', { name: '模型速度' })).toBeInTheDocument())
+  await act(async () => {
+    screen.getByRole('button', { name: '模型速度' }).click()
+  })
+}
+
 describe('PerformancePage 个人视角', () => {
   it('does not auto-select when I have multiple Computers and only lists my Computers', async () => {
-    summary.mockReturnValue(new Promise(() => {}))
-    list.mockResolvedValue({ items: [], total: 0 })
     useComputerStore.setState({
       computers: [mineOld, mineNew, teammate],
       loaded: true,
@@ -88,7 +140,7 @@ describe('PerformancePage 个人视角', () => {
     expect(screen.queryByText('Teammate')).not.toBeInTheDocument()
   })
 
-  it('auto-selects when I have exactly one Computer', async () => {
+  it('auto-selects when I have exactly one Computer and loads the speed tab on demand', async () => {
     summary.mockReturnValue(new Promise(() => {}))
     list.mockResolvedValue({ items: [], total: 0 })
     useComputerStore.setState({
@@ -100,10 +152,11 @@ describe('PerformancePage 个人视角', () => {
 
     renderPage()
 
+    await waitFor(() => expect(useModelPerformanceStore.getState().computerId).toBe(1))
+    await openSpeedTab()
     await waitFor(() =>
       expect(summary).toHaveBeenCalledWith(expect.objectContaining({ computerId: 1 })),
     )
-    expect(useModelPerformanceStore.getState().computerId).toBe(1)
   })
 
   it('shows the add-Computer empty state when I have none', async () => {
@@ -153,16 +206,15 @@ describe('PerformancePage 个人视角', () => {
 
     renderPage()
 
+    await waitFor(() => expect(useModelPerformanceStore.getState().computerId).toBe(1))
+    await openSpeedTab()
     await waitFor(() =>
       expect(summary).toHaveBeenCalledWith(expect.objectContaining({ computerId: 1 })),
     )
     expect(summary).not.toHaveBeenCalledWith(expect.objectContaining({ computerId: 99 }))
-    expect(useModelPerformanceStore.getState().computerId).toBe(1)
   })
 
   it('clears a stale Computer id that is not mine when I have multiple Computers', async () => {
-    summary.mockReturnValue(new Promise(() => {}))
-    list.mockResolvedValue({ items: [], total: 0 })
     useComputerStore.setState({
       computers: [mineOld, mineNew, teammate],
       loaded: true,
@@ -191,6 +243,8 @@ describe('PerformancePage 个人视角', () => {
     })
 
     renderPage()
+    await waitFor(() => expect(useModelPerformanceStore.getState().computerId).toBe(1))
+    await openSpeedTab()
 
     await waitFor(() => expect(summary).toHaveBeenCalledTimes(1))
     await new Promise((resolve) => setTimeout(resolve, 60))

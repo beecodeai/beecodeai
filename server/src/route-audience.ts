@@ -37,6 +37,8 @@ export const SUPERADMIN = new Set<string>([
   'user/setSuperAdmin',
   'serverConfig/list',
   'serverConfig/update',
+  'search/rebuild',
+  'search/status',
 ])
 
 const HUMAN_OR_AGENT = new Set<string>([

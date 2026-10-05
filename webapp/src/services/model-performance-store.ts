@@ -7,15 +7,12 @@ import type {
 } from '@/lib/sdk/modules/model-performance'
 import { getClient } from '@/services/agent-client'
 
-export type PerformanceView = 'speed' | 'traffic'
-
 /** 请求列表固定展示条数；它是抽查样本，不提供「加载更多」。 */
 export const REQUEST_PAGE_SIZE = 20
 
 interface ModelPerformanceState {
   computerId: number
   days: PerformanceDays
-  view: PerformanceView
   /** 只看问题（服务端 outcome <> 'completed'，含客户端中断）；默认关。 */
   problemOnly: boolean
   /** 是否只保留模型调用（服务端过滤）；默认只看模型。 */
@@ -29,7 +26,6 @@ interface ModelPerformanceState {
   error: string | null
   selectComputer: (computerId: number) => void
   setDays: (days: PerformanceDays) => void
-  setView: (view: PerformanceView) => void
   setProblemOnly: (problemOnly: boolean) => void
   setModelOnly: (modelOnly: boolean) => void
   openRecord: (record: PerformanceRecord) => void
@@ -41,7 +37,6 @@ interface ModelPerformanceState {
 const initialState = {
   computerId: 0,
   days: 1 as PerformanceDays,
-  view: 'speed' as PerformanceView,
   problemOnly: false,
   modelOnly: true,
   summary: null as PerformanceSummary | null,
@@ -76,7 +71,6 @@ export const useModelPerformanceStore = create<ModelPerformanceState>()((set, ge
       generation += 1
       set({ days, error: null })
     },
-    setView: (view) => set({ view }),
     setProblemOnly: (problemOnly) => {
       if (get().problemOnly === problemOnly) return
       generation += 1

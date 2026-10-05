@@ -9,7 +9,7 @@ import { formatDuration } from '../usage-format'
  * 报告信息：ccusage 版本/升级 + 报告时间范围。
  * 放在滚动区首部，随内容一起滚动；更新时间使用静态绝对时间，不做每秒动态计时。
  */
-export const UsageMeta: FC = () => {
+export const UsageMeta: FC<{ computerId: number }> = ({ computerId }) => {
   const ccusageStatus = useUsageStore((state) => state.ccusageStatus)
   const ccusageLoading = useUsageStore((state) => state.ccusageLoading)
   const installCcusage = useUsageStore((state) => state.installCcusage)
@@ -33,7 +33,7 @@ export const UsageMeta: FC = () => {
             size="sm"
             variant="ghost"
             disabled={ccusageStatus.installing || ccusageLoading}
-            onClick={() => void installCcusage()}
+            onClick={() => void installCcusage(computerId)}
           >
             {ccusageStatus.installing ? (
               <Loader2 size={14} className="animate-spin" />
