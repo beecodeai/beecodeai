@@ -1,4 +1,5 @@
 import { open } from 'node:fs/promises'
+import { fileTypeFromBuffer } from 'file-type'
 import { charset as mimeCharset, lookup as mimeLookup } from 'mime-types'
 
 /**
@@ -36,12 +37,23 @@ export function resolveKnownContentType(filename: string): string | undefined {
   return mime ? addCharset(mime) : undefined
 }
 
-/** Layer 3：未知扩展名按样本判定——含 null byte 为二进制，否则为文本。 */
-export function resolveSampleContentType(filename: string, sample: Uint8Array): string {
-  return (
-    resolveKnownContentType(filename) ??
-    (sample.includes(0) ? 'application/octet-stream' : 'text/plain')
-  )
+/**
+ * Layer 3：未知扩展名按样本判定。先用 file-type（magic number）识别真实内容，
+ * 命中即可内联预览无扩展名的图片/音频/视频/PDF；未命中退回 null-byte 的文本/二进制判定。
+ *
+ * file-type 的 `fileTypeFromBuffer` 是异步 API，因此本函数必须 await。
+ * 空样本（0 字节文件）取 application/octet-stream，比 text/plain 更安全。
+ */
+export async function resolveSampleContentType(
+  filename: string,
+  sample: Uint8Array,
+): Promise<string> {
+  const known = resolveKnownContentType(filename)
+  if (known) return known
+  if (sample.length === 0) return 'application/octet-stream'
+  const detected = await fileTypeFromBuffer(sample)
+  if (detected) return detected.mime
+  return sample.includes(0) ? 'application/octet-stream' : 'text/plain'
 }
 
 /** 面向本地磁盘文件的入口：已知扩展名零读取，未知扩展名探测前 8000 bytes。 */
@@ -53,7 +65,7 @@ export async function resolveFileContentType(filename: string, filePath: string)
   try {
     const buffer = Buffer.allocUnsafe(PROBE_LIMIT_BYTES)
     const { bytesRead } = await handle.read(buffer, 0, PROBE_LIMIT_BYTES, 0)
-    return buffer.subarray(0, bytesRead).includes(0) ? 'application/octet-stream' : 'text/plain'
+    return await resolveSampleContentType(filename, buffer.subarray(0, bytesRead))
   } finally {
     await handle.close()
   }

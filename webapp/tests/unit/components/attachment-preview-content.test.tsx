@@ -48,6 +48,7 @@ vi.mock('@/services/agent-client', () => ({
           : downloadUrl(ref),
       }),
       readAccess: mockFetch,
+      headAccess: mockFetch,
     },
     attachment: { read, downloadUrl },
     workfile: { read: readWorkfile, downloadUrl: downloadWorkfileUrl },

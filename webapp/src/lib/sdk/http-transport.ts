@@ -61,12 +61,16 @@ export class HttpClient {
     )
   }
 
-  async requestAbsolute(url: string, signal?: AbortSignal): Promise<Response> {
+  async requestAbsolute(
+    url: string,
+    signal?: AbortSignal,
+    method: 'GET' | 'HEAD' = 'GET',
+  ): Promise<Response> {
     const resolved = new URL(url)
     if (resolved.origin !== new URL(this.#baseUrl).origin) {
       throw new SdkError('Cross-origin file URL rejected', 0, 'InvalidFileAccessPath')
     }
-    const response = await fetch(resolved, { method: 'GET', signal })
+    const response = await fetch(resolved, { method, signal })
     if (!response.ok) {
       throw await this.#errorFromResponse(response)
     }

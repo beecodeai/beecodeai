@@ -1980,6 +1980,31 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(suffix.status).toBe(206)
     expect(suffix.headers.get('content-range')).toBe('bytes 900-999/1000')
     expect(new Uint8Array(await suffix.arrayBuffer())).toEqual(body.slice(900))
+
+    // 后缀超长 -> 整个 representation 206-whole（range-parser@1.3.0 会误判 -1，故自己处理后缀）
+    const wholeSuffix = await getAttachment(path, 'bytes=-5000')
+    expect(wholeSuffix.status).toBe(206)
+    expect(wholeSuffix.headers.get('content-range')).toBe('bytes 0-999/1000')
+    expect(new Uint8Array(await wholeSuffix.arrayBuffer())).toEqual(body)
+
+    // 有效但不可满足 -> 416 + bytes */total
+    const unsatisfiable = await getAttachment(path, 'bytes=1000-')
+    expect(unsatisfiable.status).toBe(416)
+    expect(unsatisfiable.headers.get('content-range')).toBe('bytes */1000')
+    expect(unsatisfiable.headers.get('accept-ranges')).toBe('bytes')
+    expect(unsatisfiable.headers.get('content-length')).toBe('0')
+    expect(await unsatisfiable.text()).toBe('')
+
+    // HEAD：本地 stat + MIME，无正文
+    const head = await fetch(`${base}/api/attachment/${path}`, {
+      method: 'HEAD',
+      headers: { authorization: `Computer ${attachmentComputerToken}` },
+    })
+    expect(head.status).toBe(200)
+    expect(head.headers.get('content-length')).toBe('1000')
+    expect(head.headers.get('accept-ranges')).toBe('bytes')
+    expect(head.headers.get('content-type')).toBe('video/mp4')
+    expect(await head.text()).toBe('')
   })
 
   it('sandboxes document attachments while keeping scripts available', async () => {

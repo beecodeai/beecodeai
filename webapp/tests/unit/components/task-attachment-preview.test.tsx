@@ -19,9 +19,10 @@ const mockEnqueueDownload = vi.mocked(enqueueDownload)
 const mockOpenLinkInBrowser = vi.mocked(openLinkInBrowser)
 const createAccessUrl = vi.fn()
 const mockFetch = vi.fn()
+const headAccess = vi.fn()
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
-    file: { createAccessUrl, readAccess: mockFetch },
+    file: { createAccessUrl, readAccess: mockFetch, headAccess },
   }),
 }))
 
@@ -52,6 +53,9 @@ describe('TaskAttachmentPreview', () => {
       accessPath: `https://server.test/api/attachment/${ref.slice('mention://attachment/'.length)}`,
     }))
     mockFetch.mockReset().mockResolvedValue(response('hello preview'))
+    headAccess
+      .mockReset()
+      .mockResolvedValue(new Response(null, { headers: { 'content-type': 'text/plain' } }))
     mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
     mockOpenLinkInBrowser.mockClear()
   })
@@ -69,6 +73,9 @@ describe('TaskAttachmentPreview', () => {
   })
 
   it('renders Markdown in reading mode and switches to raw source', async () => {
+    headAccess.mockResolvedValue(
+      new Response(null, { headers: { 'content-type': 'text/markdown; charset=utf-8' } }),
+    )
     mockFetch.mockResolvedValue(
       new Response('# Preview title', {
         headers: {
@@ -145,12 +152,12 @@ describe('TaskAttachmentPreview', () => {
     expect(screen.queryByLabelText('更多操作')).not.toBeInTheDocument()
   })
 
-  it('keeps oversized errors inline and uses the shared menu for explicit open', async () => {
+  it('hands an oversized text attachment to the external flow instead of an inline error', async () => {
     createAccessUrl.mockResolvedValue({
       accessPath:
         'https://server.test/api/attachment/20260815/a6a4bd57-2c98-4a55-ab58-5fc4d9487cde.bin?name=large.txt',
     })
-    mockFetch.mockResolvedValue(
+    headAccess.mockResolvedValue(
       new Response(null, {
         headers: {
           'content-length': String(2 * 1024 * 1024 + 1),
@@ -170,16 +177,10 @@ describe('TaskAttachmentPreview', () => {
       />,
     )
 
-    expect(await screen.findByText('附件读取失败')).toBeInTheDocument()
-    expect(screen.getByText('文件超过 2 MiB 文本预览上限')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: '更多操作' }))
-    fireEvent.click(screen.getByRole('button', { name: '用浏览器打开' }))
-    expect(onClose).toHaveBeenCalledOnce()
-    await waitFor(() =>
-      expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(
-        'https://server.test/api/attachment/20260815/a6a4bd57-2c98-4a55-ab58-5fc4d9487cde.bin?name=large.txt',
-      ),
-    )
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(screen.queryByText('文件超过 2 MiB 文本预览上限')).not.toBeInTheDocument()
+    expect(mockOpenLinkInBrowser).not.toHaveBeenCalled()
+    expect(mockFetch).not.toHaveBeenCalled()
   })
 
   it('clears stale text while a replacement probed response is loading', async () => {

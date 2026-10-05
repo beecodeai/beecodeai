@@ -149,7 +149,7 @@ describe('minimal HTTP kernel', () => {
     })
     expect(preflight.status).toBe(204)
     expect(preflight.headers.get('access-control-allow-origin')).toBe('*')
-    expect(preflight.headers.get('access-control-allow-methods')).toBe('GET,POST,OPTIONS')
+    expect(preflight.headers.get('access-control-allow-methods')).toBe('GET,POST,OPTIONS,HEAD')
     expect(preflight.headers.get('access-control-allow-headers')).toBe(
       'Authorization,Content-Type,X-Request-Id,X-BeeCodeAI-Caller-Session-Id',
     )

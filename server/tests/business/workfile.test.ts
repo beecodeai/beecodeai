@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { DaemonClientError } from '../../src/daemon-client.js'
 import {
@@ -109,6 +109,11 @@ beforeAll(async () => {
   Object.assign(ctx, { sessionId: session!.id })
 })
 
+afterEach(() => {
+  stream.mockReset()
+  stream.mockImplementation(async () => daemonResponse)
+})
+
 afterAll(async () => target.cleanup())
 
 describe('Workfile routes', () => {
@@ -194,7 +199,7 @@ describe('Workfile routes', () => {
       ctx,
       `${row!.computerId}/${row!.id}.${row!.extension}`,
       ownerActor,
-      new AbortController().signal,
+      { signal: new AbortController().signal },
     )
     expect(await new Response(result.stream).text()).toBe('current')
     expect(result).toMatchObject({
@@ -247,7 +252,7 @@ describe('Workfile routes', () => {
       ctx,
       `${row!.computerId}/${row!.id}.${row!.extension}`,
       ownerActor,
-      new AbortController().signal,
+      { signal: new AbortController().signal },
     )
     expect(text.mediaType).toBe('text/plain')
     expect(new Uint8Array(await new Response(text.stream).arrayBuffer())).toEqual(bytes)
@@ -267,7 +272,7 @@ describe('Workfile routes', () => {
       ctx,
       `${row!.computerId}/${row!.id}.${row!.extension}`,
       ownerActor,
-      new AbortController().signal,
+      { signal: new AbortController().signal },
     )
     expect(binary.mediaType).toBe('application/octet-stream')
     expect(new Uint8Array(await new Response(binary.stream).arrayBuffer())).toEqual(withNull)
@@ -290,7 +295,7 @@ describe('Workfile routes', () => {
       ctx,
       `${row!.computerId}/${row!.id}.${row!.extension}`,
       ownerActor,
-      new AbortController().signal,
+      { signal: new AbortController().signal },
     )
     expect(beyondWindow.mediaType).toBe('text/plain')
     expect(beyondWindow.sizeBytes).toBe(large.length)
@@ -346,7 +351,7 @@ describe('Workfile routes', () => {
       ctx,
       `${row!.computerId}/${row!.id}.${row!.extension}`,
       ownerActor,
-      new AbortController().signal,
+      { signal: new AbortController().signal },
     )
     // 样本内（前 8000 bytes）无 null → text/plain，尽管第 9001 字节存在 null
     expect(result.mediaType).toBe('text/plain')
@@ -496,5 +501,323 @@ describe('Workfile routes', () => {
         `mention://workfile/${row!.computerId}/999999.${row!.extension}`,
       ),
     ).rejects.toMatchObject({ code: 'ObjectNotFound' })
+  })
+})
+
+describe('Workfile byte ranges', () => {
+  async function reportRow() {
+    const rows = await target.database.orm.select().from(workfiles)
+    return rows.find((item) => item.filename === 'report.md')!
+  }
+  function probeWindow(total: number, sample: Uint8Array): Response {
+    return new Response(sample, {
+      status: 206,
+      headers: {
+        'content-length': String(sample.length),
+        'content-range': `bytes 0-${sample.length - 1}/${total}`,
+        'accept-ranges': 'bytes',
+      },
+    })
+  }
+  function windowResponse(total: number, start: number, end: number): Response {
+    const body = new Uint8Array(end - start + 1)
+    return new Response(body, {
+      status: 206,
+      headers: {
+        'content-length': String(body.length),
+        'content-range': `bytes ${start}-${end}/${total}`,
+        'accept-ranges': 'bytes',
+      },
+    })
+  }
+  function fullResponse(total: number): Response {
+    return new Response(new Uint8Array(total), {
+      headers: { 'content-length': String(total), 'accept-ranges': 'bytes' },
+    })
+  }
+  const oneByteProbe = () => probeWindow(1000, new Uint8Array([0x78]))
+
+  it('reads a satisfiable Range through the daemon window and relays Content-Range', async () => {
+    const row = await reportRow()
+    const ref = `${row.computerId}/${row.id}.${row.extension}`
+    const signal = new AbortController().signal
+    stream
+      .mockResolvedValueOnce(oneByteProbe())
+      .mockResolvedValueOnce(windowResponse(1000, 100, 199))
+
+    const result = await readWorkfileBinary(ctx, ref, ownerActor, {
+      rangeHeader: 'bytes=100-199',
+      signal,
+    })
+
+    expect(result).toMatchObject({
+      sizeBytes: 100,
+      contentRange: 'bytes 100-199/1000',
+      acceptRanges: true,
+      mediaType: 'text/markdown; charset=utf-8',
+    })
+    expect(new Uint8Array(await new Response(result.stream).arrayBuffer())).toHaveLength(100)
+    expect(stream).toHaveBeenNthCalledWith(
+      1,
+      row.computerId,
+      'workfile/read',
+      { canonicalPath: '/work/task/report.md', range: { start: 0, end: 0 } },
+      'workfile-test',
+      expect.any(AbortSignal),
+    )
+    expect(stream).toHaveBeenNthCalledWith(
+      2,
+      row.computerId,
+      'workfile/read',
+      { canonicalPath: '/work/task/report.md', range: { start: 100, end: 199 } },
+      'workfile-test',
+      expect.any(AbortSignal),
+    )
+  })
+
+  it('treats an over-long suffix as the whole representation', async () => {
+    const row = await reportRow()
+    const ref = `${row.computerId}/${row.id}.${row.extension}`
+    stream.mockResolvedValueOnce(oneByteProbe()).mockResolvedValueOnce(windowResponse(1000, 0, 999))
+
+    const result = await readWorkfileBinary(ctx, ref, ownerActor, {
+      rangeHeader: 'bytes=-5000',
+      signal: new AbortController().signal,
+    })
+
+    expect(result).toMatchObject({ sizeBytes: 1000, contentRange: 'bytes 0-999/1000' })
+    expect(stream).toHaveBeenNthCalledWith(
+      2,
+      row.computerId,
+      'workfile/read',
+      { canonicalPath: '/work/task/report.md', range: { start: 0, end: 999 } },
+      'workfile-test',
+      expect.any(AbortSignal),
+    )
+  })
+
+  it.each(['Bytes=0-1', 'bytes =0-1', 'bytes= 0-1', 'bytes=0 - 1'])(
+    'accepts a case/OWS tolerant range %s',
+    async (header) => {
+      const row = await reportRow()
+      const ref = `${row.computerId}/${row.id}.${row.extension}`
+      stream.mockResolvedValueOnce(oneByteProbe()).mockResolvedValueOnce(windowResponse(1000, 0, 1))
+      const result = await readWorkfileBinary(ctx, ref, ownerActor, {
+        rangeHeader: header,
+        signal: new AbortController().signal,
+      })
+      expect(result.contentRange).toBe('bytes 0-1/1000')
+    },
+  )
+
+  it.each(['BYTES=-5000', 'bytes= -5000', 'bytes=- 5000'])(
+    'accepts a case/OWS tolerant suffix %s as the whole representation',
+    async (header) => {
+      const row = await reportRow()
+      const ref = `${row.computerId}/${row.id}.${row.extension}`
+      stream
+        .mockResolvedValueOnce(oneByteProbe())
+        .mockResolvedValueOnce(windowResponse(1000, 0, 999))
+      const result = await readWorkfileBinary(ctx, ref, ownerActor, {
+        rangeHeader: header,
+        signal: new AbortController().signal,
+      })
+      expect(result.contentRange).toBe('bytes 0-999/1000')
+    },
+  )
+
+  it.each(['bytes=1000-', 'bytes=200-100', 'bytes=-0'])(
+    'rejects unsatisfiable %s with 416 and does not open a window',
+    async (header) => {
+      const row = await reportRow()
+      const ref = `${row.computerId}/${row.id}.${row.extension}`
+      stream.mockResolvedValueOnce(oneByteProbe())
+      const result = await readWorkfileBinary(ctx, ref, ownerActor, {
+        rangeHeader: header,
+        signal: new AbortController().signal,
+      })
+      expect(result.rangeNotSatisfiable).toEqual({ total: 1000 })
+      expect(result.sizeBytes).toBe(0)
+      expect(stream).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it.each(['bytes=abc', 'bytes=0-1,2-3', 'items=0-1', 'bytes='])(
+    'ignores %s and serves the whole file',
+    async (header) => {
+      const row = await reportRow()
+      const ref = `${row.computerId}/${row.id}.${row.extension}`
+      stream.mockResolvedValueOnce(oneByteProbe()).mockResolvedValueOnce(fullResponse(1000))
+      const result = await readWorkfileBinary(ctx, ref, ownerActor, {
+        rangeHeader: header,
+        signal: new AbortController().signal,
+      })
+      expect(result.contentRange).toBeUndefined()
+      expect(result.rangeNotSatisfiable).toBeUndefined()
+      expect(result.sizeBytes).toBe(1000)
+      expect(stream).toHaveBeenNthCalledWith(
+        2,
+        row.computerId,
+        'workfile/read',
+        { canonicalPath: '/work/task/report.md' },
+        'workfile-test',
+        expect.any(AbortSignal),
+      )
+    },
+  )
+
+  it('maps a shrunken window to 416 with the current size', async () => {
+    const row = await reportRow()
+    const ref = `${row.computerId}/${row.id}.${row.extension}`
+    stream.mockResolvedValueOnce(oneByteProbe()).mockResolvedValueOnce(
+      new Response(new Uint8Array(300), {
+        headers: { 'content-length': '300', 'accept-ranges': 'bytes' },
+      }),
+    )
+    const result = await readWorkfileBinary(ctx, ref, ownerActor, {
+      rangeHeader: 'bytes=400-',
+      signal: new AbortController().signal,
+    })
+    expect(result.rangeNotSatisfiable).toEqual({ total: 300 })
+  })
+
+  it('relays a clamped Content-Range without re-parsing it', async () => {
+    const row = await reportRow()
+    const ref = `${row.computerId}/${row.id}.${row.extension}`
+    stream.mockResolvedValueOnce(oneByteProbe()).mockResolvedValueOnce(
+      new Response(new Uint8Array(50), {
+        status: 206,
+        headers: {
+          'content-length': '50',
+          'content-range': 'bytes 400-449/450',
+          'accept-ranges': 'bytes',
+        },
+      }),
+    )
+    const result = await readWorkfileBinary(ctx, ref, ownerActor, {
+      rangeHeader: 'bytes=400-',
+      signal: new AbortController().signal,
+    })
+    expect(result).toMatchObject({ contentRange: 'bytes 400-449/450', sizeBytes: 50 })
+  })
+
+  it('cancels a probe body larger than the bounded window', async () => {
+    const row = await reportRow()
+    const ref = `${row.computerId}/${row.id}.${row.extension}`
+    let cancelled = false
+    stream.mockResolvedValueOnce(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array(16000))
+          },
+          cancel() {
+            cancelled = true
+          },
+        }),
+        {
+          status: 206,
+          headers: {
+            'content-length': '16000',
+            'content-range': 'bytes 0-15999/100000',
+            'accept-ranges': 'bytes',
+          },
+        },
+      ),
+    )
+    // sampleBytes 由扩展名决定：report.md 已知，故 16000 > 1 即被拒绝。
+    await expect(
+      readWorkfileBinary(ctx, ref, ownerActor, {
+        rangeHeader: 'bytes=0-1',
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toMatchObject({ code: 'InvalidDaemonResponse' })
+    expect(cancelled).toBe(true)
+  })
+
+  it('rejects a probe response whose Content-Length disagrees with Content-Range', async () => {
+    const row = await reportRow()
+    const ref = `${row.computerId}/${row.id}.${row.extension}`
+    stream.mockResolvedValueOnce(
+      new Response(new Uint8Array(1), {
+        status: 206,
+        headers: {
+          'content-length': '5',
+          'content-range': 'bytes 0-0/1000',
+          'accept-ranges': 'bytes',
+        },
+      }),
+    )
+    await expect(
+      readWorkfileBinary(ctx, ref, ownerActor, {
+        rangeHeader: 'bytes=0-1',
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toMatchObject({ code: 'InvalidDaemonResponse' })
+  })
+
+  it('serves a 206 Range response at the HTTP route', async () => {
+    const row = await reportRow()
+    const app = buildApp({ deps: ctx.deps, router: {} as Router })
+    stream
+      .mockResolvedValueOnce(oneByteProbe())
+      .mockResolvedValueOnce(windowResponse(1000, 100, 199))
+    const response = await app.request(
+      `/api/workfile/${row.computerId}/${row.id}.${row.extension}`,
+      { headers: { authorization: `Computer ${computerToken}`, Range: 'bytes=100-199' } },
+    )
+    expect(response.status).toBe(206)
+    expect(response.headers.get('content-range')).toBe('bytes 100-199/1000')
+    expect(response.headers.get('accept-ranges')).toBe('bytes')
+    expect(response.headers.get('content-length')).toBe('100')
+    expect((await response.arrayBuffer()).byteLength).toBe(100)
+  })
+
+  it('serves 416 for an unsatisfiable Range at the HTTP route', async () => {
+    const row = await reportRow()
+    const app = buildApp({ deps: ctx.deps, router: {} as Router })
+    stream.mockResolvedValueOnce(oneByteProbe())
+    const response = await app.request(
+      `/api/workfile/${row.computerId}/${row.id}.${row.extension}`,
+      { headers: { authorization: `Computer ${computerToken}`, Range: 'bytes=1000-' } },
+    )
+    expect(response.status).toBe(416)
+    expect(response.headers.get('content-range')).toBe('bytes */1000')
+    expect(response.headers.get('content-length')).toBe('0')
+    expect(response.headers.get('accept-ranges')).toBe('bytes')
+    expect(await response.text()).toBe('')
+    expect(stream).toHaveBeenCalledTimes(1)
+  })
+
+  it('serves Workfile metadata over HEAD without a body', async () => {
+    const row = await reportRow()
+    const app = buildApp({ deps: ctx.deps, router: {} as Router })
+    stream.mockResolvedValueOnce(oneByteProbe())
+    const response = await app.request(
+      `/api/workfile/${row.computerId}/${row.id}.${row.extension}`,
+      { method: 'HEAD', headers: { authorization: `Computer ${computerToken}` } },
+    )
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-length')).toBe('1000')
+    expect(response.headers.get('accept-ranges')).toBe('bytes')
+    expect(response.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
+    expect(await response.text()).toBe('')
+    expect(stream).toHaveBeenCalledTimes(1)
+    expect(stream).toHaveBeenCalledWith(
+      row.computerId,
+      'workfile/read',
+      { canonicalPath: '/work/task/report.md', range: { start: 0, end: 0 } },
+      expect.any(String),
+      expect.any(AbortSignal),
+    )
+  })
+
+  it('relays Accept-Ranges from a full read without a probe when no Range is sent', async () => {
+    const row = await reportRow()
+    const ref = `${row.computerId}/${row.id}.${row.extension}`
+    daemonResponse = fullResponse(7)
+    const result = await readWorkfileBinary(ctx, ref, ownerActor)
+    expect(result.acceptRanges).toBe(true)
+    expect(stream).toHaveBeenCalledTimes(1)
   })
 })

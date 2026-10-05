@@ -86,7 +86,7 @@ export function buildApp({
     '/api/*',
     cors({
       origin: '*',
-      allowMethods: ['GET', 'POST', 'OPTIONS'],
+      allowMethods: ['GET', 'POST', 'OPTIONS', 'HEAD'],
       allowHeaders: [
         'Authorization',
         'Content-Type',
@@ -96,19 +96,29 @@ export function buildApp({
       exposeHeaders: ['Content-Length', 'Content-Disposition', 'Content-Range', 'Accept-Ranges'],
     }),
   )
+  const binaryStatus = (result: BinaryResult): number => {
+    if (result.rangeNotSatisfiable) return 416
+    return result.range || result.contentRange ? 206 : 200
+  }
   const binaryResponse = (
     result: BinaryResult,
     requestId: string,
     disposition?: { requestedFilename: string | undefined; download: boolean },
+    head = false,
   ): Response => {
     const headers: Record<string, string> = {
       'content-type': result.mediaType,
       'x-request-id': requestId,
       ...(result.acceptRanges ? { 'accept-ranges': 'bytes' } : {}),
-      'content-length': String(result.sizeBytes),
+      'content-length': String(result.rangeNotSatisfiable ? 0 : result.sizeBytes),
       ...fileResponseSecurityHeaders,
     }
-    if (result.range) {
+    if (result.rangeNotSatisfiable) {
+      headers['content-range'] = `bytes */${result.rangeNotSatisfiable.total}`
+    } else if (result.contentRange) {
+      // workfile：daemon 是真实服务窗口的唯一生产者，Server 原样 relay、不再解析范围字符串。
+      headers['content-range'] = result.contentRange
+    } else if (result.range) {
       headers['content-range'] =
         `bytes ${result.range.start}-${result.range.end}/${result.range.total}`
     }
@@ -118,12 +128,13 @@ export function buildApp({
       const filename = safeDownloadFilename(disposition.requestedFilename ?? '') || result.filename
       headers['content-disposition'] = contentDisposition(filename, disposition.download)
     }
-    return new Response(result.stream, {
-      status: result.range ? 206 : 200,
+    const body = head || result.rangeNotSatisfiable ? null : result.stream
+    return new Response(body, {
+      status: binaryStatus(result),
       headers,
     })
   }
-  app.get('/api/attachment/:date/:file', async (ctx) => {
+  app.on(['GET', 'HEAD'], '/api/attachment/:date/:file', async (ctx) => {
     const start = Date.now()
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
     const value = `${ctx.req.param('date')}/${ctx.req.param('file')}`
@@ -152,6 +163,7 @@ export function buildApp({
       }
       if (!actor)
         throw new RpcError('AuthenticationRequired', 'Authentication is required', undefined, 401)
+      const head = ctx.req.method === 'HEAD'
       const result = await readAttachmentBinary(
         makeHandlerCtx(
           deps,
@@ -161,20 +173,28 @@ export function buildApp({
         ),
         value,
         actor,
-        ctx.req.header('range'),
+        {
+          rangeHeader: head ? undefined : ctx.req.header('range'),
+          head,
+        },
       )
       logHttpOut(
         requestId,
         ctx.req.method,
         ctx.req.path,
-        result.range ? 206 : 200,
+        binaryStatus(result),
         Date.now() - start,
-        result.sizeBytes,
+        head ? 0 : result.sizeBytes,
       )
-      return binaryResponse(result, requestId, {
-        requestedFilename: ctx.req.query('name'),
-        download: ctx.req.query('download') === '1',
-      })
+      return binaryResponse(
+        result,
+        requestId,
+        {
+          requestedFilename: ctx.req.query('name'),
+          download: ctx.req.query('download') === '1',
+        },
+        head,
+      )
     } catch (error) {
       const rpcError = publicRpcError(error, requestId, ctx.req.path)
       const body =
@@ -195,7 +215,7 @@ export function buildApp({
       return result.response
     }
   })
-  app.get('/api/workfile/:computerId/:file', async (ctx) => {
+  app.on(['GET', 'HEAD'], '/api/workfile/:computerId/:file', async (ctx) => {
     const start = Date.now()
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
     const value = `${ctx.req.param('computerId')}/${ctx.req.param('file')}`
@@ -224,6 +244,7 @@ export function buildApp({
       }
       if (!actor)
         throw new RpcError('AuthenticationRequired', 'Authentication is required', undefined, 401)
+      const head = ctx.req.method === 'HEAD'
       const result = await readWorkfileBinary(
         makeHandlerCtx(
           deps,
@@ -233,13 +254,29 @@ export function buildApp({
         ),
         value,
         actor,
-        ctx.req.raw.signal,
+        {
+          signal: ctx.req.raw.signal,
+          rangeHeader: head ? undefined : ctx.req.header('range'),
+          head,
+        },
       )
-      logHttpOut(requestId, ctx.req.method, ctx.req.path, 200, Date.now() - start, result.sizeBytes)
-      return binaryResponse(result, requestId, {
-        requestedFilename: ctx.req.query('name'),
-        download: ctx.req.query('download') === '1',
-      })
+      logHttpOut(
+        requestId,
+        ctx.req.method,
+        ctx.req.path,
+        binaryStatus(result),
+        Date.now() - start,
+        head ? 0 : result.sizeBytes,
+      )
+      return binaryResponse(
+        result,
+        requestId,
+        {
+          requestedFilename: ctx.req.query('name'),
+          download: ctx.req.query('download') === '1',
+        },
+        head,
+      )
     } catch (error) {
       const rpcError = publicRpcError(error, requestId, ctx.req.path)
       const body =

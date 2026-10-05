@@ -97,16 +97,19 @@ export async function dispatchRpc(
   try {
     const result = await router.dispatch(ctx, rpcMethod, (body ?? {}) as Record<string, unknown>)
     if (isBinaryResult(result)) {
-      logHttpOut(requestId, httpMethod, path, 200, Date.now() - start, result.sizeBytes)
+      const status = result.range ? 206 : 200
+      logHttpOut(requestId, httpMethod, path, status, Date.now() - start, result.sizeBytes)
       // Uint8Array 运行时是合法 BodyInit（Bun/undici 均接受且保留 Content-Length），类型收窄仅为通过 TS
       const responseBody = (result.body as BodyInit | undefined) ?? result.stream
-      return new Response(responseBody, {
-        status: 200,
-        headers: {
-          'Content-Length': String(result.sizeBytes),
-          'X-Request-Id': requestId,
-        },
-      })
+      const headers: Record<string, string> = {
+        'Content-Length': String(result.sizeBytes),
+        'X-Request-Id': requestId,
+      }
+      if (result.range)
+        headers['Content-Range'] =
+          `bytes ${result.range.start}-${result.range.end}/${result.range.total}`
+      if (result.acceptRanges) headers['Accept-Ranges'] = 'bytes'
+      return new Response(responseBody, { status, headers })
     }
     const serialized = serializeJson(result ?? null)
     logHttpOut(requestId, httpMethod, path, 200, Date.now() - start, serialized.bytes)

@@ -133,6 +133,11 @@ vi.mock('@/services/agent-client', () => ({
           headers: { 'content-type': 'text/markdown; charset=utf-8' },
         }),
       ),
+      headAccess: vi
+        .fn()
+        .mockResolvedValue(
+          new Response(null, { headers: { 'content-type': 'text/markdown; charset=utf-8' } }),
+        ),
     },
     pullRequest: { resolveLinks: vi.fn().mockResolvedValue({ items: [] }) },
   }),
