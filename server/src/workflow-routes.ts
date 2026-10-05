@@ -202,7 +202,7 @@ async function requiredTask(tx: TaskTransaction, taskId: number): Promise<Locked
   return task
 }
 
-/** 描述只在「待办」时可改：任务开放且没有任何 Agent（含已暂停）。 */
+/** 描述与重复设置只在「待办」时可改：任务开放且没有任何 Agent（含已暂停）。 */
 function isDescriptionEditable(task: LockedTask): boolean {
   return task.status === 'open' && task.agentIds.length === 0 && task.pausedAgentIds.length === 0
 }
@@ -251,11 +251,24 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
             : '任务已关闭，描述不可修改',
         )
       }
+      // 标题只在任务关闭后锁定；开放任务（含进行中）保持可改。
+      if (input.title !== undefined && input.title !== current.title && current.status !== 'open') {
+        throw new RpcError('InvalidParams', '任务已关闭，标题不可修改')
+      }
       const recurringChanged =
         input.isRecurring !== undefined ||
         input.recurrenceRule !== undefined ||
         input.dtstart !== undefined ||
         input.recurringAgentIds !== undefined
+      // 重复设置只在「待办」时可改：运行中（有 Agent）或已关闭都锁定。
+      if (recurringChanged && !isDescriptionEditable(current)) {
+        throw new RpcError(
+          'InvalidParams',
+          current.status === 'open'
+            ? '任务已开始运行，重复任务设置不可修改'
+            : '任务已关闭，重复任务设置不可修改',
+        )
+      }
       const isRecurring = input.isRecurring ?? current.isRecurring
       const recurrenceRule = isRecurring
         ? input.recurrenceRule === undefined

@@ -32,6 +32,7 @@ export function useTaskDetailActions(taskId: number | undefined) {
   const [closing, setClosing] = useState(false)
   const [reopening, setReopening] = useState(false)
   const [pinning, setPinning] = useState(false)
+  const [autoFollowUpPending, setAutoFollowUpPending] = useState(false)
 
   const handleSend = useCallback(
     async (content: string, workflowAction?: WorkflowAction, agentChanges?: TaskAgentChange[]) => {
@@ -169,14 +170,17 @@ export function useTaskDetailActions(taskId: number | undefined) {
 
   const handleAutoFollowUpChange = useCallback(
     async (enabled: boolean) => {
-      if (!taskId) return
+      if (!taskId || autoFollowUpPending) return
+      setAutoFollowUpPending(true)
       try {
         await updateAutoFollowUp(taskId, enabled)
       } catch (e) {
         toast.error(errorText(e))
+      } finally {
+        setAutoFollowUpPending(false)
       }
     },
-    [taskId, updateAutoFollowUp],
+    [taskId, autoFollowUpPending, updateAutoFollowUp],
   )
 
   const handlePinnedChange = useCallback(
@@ -204,6 +208,7 @@ export function useTaskDetailActions(taskId: number | undefined) {
     handleMentionClick,
     handleTrigger,
     handleAutoFollowUpChange,
+    autoFollowUpPending,
     handlePinnedChange,
     triggering,
     closing,
