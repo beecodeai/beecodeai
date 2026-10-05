@@ -102,15 +102,14 @@ describe('CommentCard', () => {
         <CommentCard
           comment={{
             ...systemComment,
-            content:
-              '### PR/MR 合并成功\n\n[PR #42](https://gitee.com/acme/mobile/pulls/42) 已合并',
+            content: '### 变更已合并\n\n[#42](https://gitee.com/acme/mobile/pulls/42) 已合并',
           }}
         />
       </MemoryRouter>,
     )
 
-    expect(screen.getByRole('heading', { name: 'PR/MR 合并成功' })).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'PR #42' })).toHaveAttribute(
+    expect(screen.getByRole('heading', { name: '变更已合并' })).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: '#42' })).toHaveAttribute(
       'href',
       'https://gitee.com/acme/mobile/pulls/42',
     )

@@ -363,7 +363,7 @@ function githubMergeConditions(input: {
       action: 'resolve_conflict',
     })
   else if (input.isDraft)
-    conditions.push({ level: 'blocking', text: '该 PR 仍是草稿', action: 'handle' })
+    conditions.push({ level: 'blocking', text: '该变更仍是草稿', action: 'handle' })
   else if (input.mergeState === 'blocked') addBlockedCondition(conditions, input)
 
   if (!input.comparisonAvailable)
@@ -400,7 +400,7 @@ function addBlockedCondition(
   if (rawState === 'behind' && !input.behind)
     conditions.push({ level: 'blocking', text: '源分支需要更新', action: 'update' })
   else if (rawState === 'draft')
-    conditions.push({ level: 'blocking', text: '该 PR 仍是草稿', action: 'handle' })
+    conditions.push({ level: 'blocking', text: '该变更仍是草稿', action: 'handle' })
   else if (rawState !== 'behind')
     conditions.push({ level: 'blocking', text: '仓库规则阻止合并', action: 'handle' })
 }

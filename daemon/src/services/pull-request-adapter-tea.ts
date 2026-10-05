@@ -389,7 +389,7 @@ function giteaMergeConditions(input: {
   if (input.mergeState === 'checking') {
     conditions.push({ level: 'pending', text: '平台正在检查是否可合并' })
   } else if (input.isDraft) {
-    conditions.push({ level: 'blocking', text: '该 PR 仍是草稿', action: 'handle' })
+    conditions.push({ level: 'blocking', text: '该变更仍是草稿', action: 'handle' })
   } else if (input.mergeState === 'blocked') {
     conditions.push({ level: 'blocking', text: '平台判定暂不可合并', action: 'handle' })
   }

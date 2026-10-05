@@ -1141,7 +1141,7 @@ describe('pull request adapter registry', () => {
     await expect(resolved?.adapter.view(resolved.ref)).resolves.toMatchObject({
       mergeable: false,
       mergeState: 'blocked',
-      mergeConditions: [{ level: 'blocking', text: '该 PR 仍是草稿', action: 'handle' }],
+      mergeConditions: [{ level: 'blocking', text: '该变更仍是草稿', action: 'handle' }],
     })
   })
 
