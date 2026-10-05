@@ -97,7 +97,8 @@ let prMergeDelayMs = 0
 let prMergeFail = false
 let prSkipComputerSelection = false
 let prTwoLinks = false
-let prMergedUrls = new Set()
+/** 测试可控的 PR 平台状态：url -> 'merged' | 'closed'。 */
+let prStates = new Map()
 // 43293 Skills 页面验收开关：FAKE_SKILL_VISUALS=1 提供列表/正文数据
 const skillVisuals = process.env.FAKE_SKILL_VISUALS === '1'
 let pinnedVisualTaskIds = new Set([81, 82, 85])
@@ -503,12 +504,16 @@ function prComputerVisualTask() {
     isPinned: false,
     pinnedAt: null,
     autoFollowUpEnabled: false,
-    lastEventId: 951,
+    lastEventId: 952,
     createdAt: 1,
     updatedAt: 1,
     closedAt: null,
   }
 }
+
+const prAttachmentRef = 'mention://attachment/20261005/abcdabcd-1111-4111-8111-abcdabcdabcd.md'
+const prAttachmentMarkdown =
+  '# 合并报告\n\n[PR #42](https://github.com/acme/app/pull/42)\n\n等待平台确认。\n'
 
 function prExecutionComputer() {
   return {
@@ -856,7 +861,7 @@ const server = http
       prMergeFail = false
       prSkipComputerSelection = false
       prTwoLinks = false
-      prMergedUrls = new Set()
+      prStates = new Map()
       pinnedVisualTaskIds = new Set([81, 82, 85])
       gooseMessages = false
       dshMessages = false
@@ -1113,7 +1118,7 @@ const server = http
       prMergeFail = params.mergeFail === true
       prSkipComputerSelection = params.skipComputerSelection === true
       prTwoLinks = params.twoLinks === true
-      prMergedUrls = new Set()
+      prStates = new Map()
       computers = []
       agents = [
         {
@@ -1173,6 +1178,13 @@ const server = http
         computer = { ...computer, daemonInstalledBuildId: daemonUpgrade.latest }
       return send(res, 200, { ok: true })
     }
+    if (req.url === '/__test/pr-merge-state') {
+      const url = String(params.url)
+      const state = String(params.state ?? 'merged')
+      if (state === 'open') prStates.delete(url)
+      else prStates.set(url, state)
+      return send(res, 200, { ok: true })
+    }
     if (req.url === '/__test/reset-requests') {
       requests.length = 0
       return send(res, 200, { ok: true })
@@ -1180,7 +1192,7 @@ const server = http
     if (req.url === '/__test/requests') return send(res, 200, requests)
     if (req.url === '/__test/ws') return send(res, 200, { connections: wsConnections })
     const accessToken = requestUrl.searchParams.get('accessToken')
-    if (req.method === 'GET' && accessToken) {
+    if ((req.method === 'GET' || req.method === 'HEAD') && accessToken) {
       const access = fileAccessRefs.get(accessToken)
       if (
         !access ||
@@ -1214,6 +1226,19 @@ const server = http
             'base64',
           ),
         )
+      }
+      if (prComputerVisuals && ref === prAttachmentRef) {
+        if (req.method === 'HEAD') {
+          res.writeHead(200, {
+            'content-type': 'text/markdown; charset=utf-8',
+            'content-length': Buffer.byteLength(prAttachmentMarkdown),
+            'access-control-allow-origin': '*',
+            'access-control-expose-headers': 'Content-Length',
+          })
+          res.end()
+          return
+        }
+        return sendBinary(res, 'text/markdown; charset=utf-8', Buffer.from(prAttachmentMarkdown))
       }
       return send(res, 404, { code: 'WorkfileUnavailable', message: 'Workfile is unavailable' })
     }
@@ -1967,6 +1992,15 @@ const server = http
               content: links.map((link) => `[PR #${link.number}](${link.href})`).join('\n\n'),
               pullRequestLinks: links,
             },
+            {
+              id: 952,
+              taskId: 95,
+              type: 'comment',
+              authorId: null,
+              authorType: 'human',
+              createdAt: 2,
+              content: `[合并报告](${prAttachmentRef})`,
+            },
           ],
           params,
         ),
@@ -2174,6 +2208,20 @@ const server = http
         ],
       })
     }
+    if (prComputerVisuals && req.url === '/api/pullRequest/resolveLinks') {
+      const content = String(params.content ?? '')
+      const items = []
+      if (content.includes('https://github.com/acme/app/pull/42'))
+        items.push({
+          href: 'https://github.com/acme/app/pull/42',
+          canonicalUrl: 'https://github.com/acme/app/pull/42',
+          platform: 'github',
+          host: 'github.com',
+          repositoryPath: 'acme/app',
+          number: 42,
+        })
+      return send(res, 200, { items })
+    }
     if (prComputerVisuals && req.url === '/api/pullRequest/view') {
       if (!prSkipComputerSelection && params.computerId !== 92)
         return send(res, 409, {
@@ -2181,10 +2229,10 @@ const server = http
           message: 'Select a Computer',
           data: { reason: 'multiple_online' },
         })
-      const merged = prMergedUrls.has(params.url)
+      const terminal = prStates.get(params.url)
       return send(res, 200, {
         ...prComputerSnapshot(),
-        ...(merged ? { state: 'merged', mergeable: false } : {}),
+        ...(terminal ? { state: terminal, mergeable: false, mergeState: 'terminal' } : {}),
       })
     }
     if (prComputerVisuals && req.url === '/api/pullRequest/merge') {
@@ -2205,7 +2253,7 @@ const server = http
           data: { executionComputer: prExecutionComputer() },
         })
       if (prMergeDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, prMergeDelayMs))
-      prMergedUrls.add(params.url)
+      prStates.set(params.url, 'merged')
       return send(res, 200, {
         outcome: 'merged',
         cliSucceeded: true,
