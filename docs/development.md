@@ -39,7 +39,7 @@
 
 `request-review` 前，除各模块聚合门禁（server `npm run check`、daemon `bun run check`、webapp `npm run check`）外，还必须逐条满足以下自查项：
 
-- **合并态全量门禁**：PR 落后 main，或 main 已含迁移 / 数据模型 / 密文字段变更时，必须在「本分支 + 最新 main」的合并态跑全量门禁，不能只看 GitHub 的 `mergeable` / 文件无重叠——`mergeable` 只证明文本可合，不证明合并后的 schema 与代码自洽。测试夹具不得硬编码可能被迁移删除或加密的列 / 字段，改用与迁移同步的 helper。
+- **合并态全量门禁**：PR 落后 main，或 main 已含迁移 / 数据模型 / 密文字段变更时，必须在「本分支 + 最新 main」的合并态跑全量门禁，不能只看 GitHub 的 `mergeable` / 文件无重叠——`mergeable` 只证明文本可合，不证明合并后的 schema 与代码自洽。测试夹具不得硬编码可能被迁移删除或加密的列 / 字段，改用与迁移同步的 helper。合并态门禁结果（跑了哪些模块、是否全绿）写进送审评论。
   - 反例：main 删列 / 加密字段后，测试夹具仍硬编码旧列 / 明文，分支单测全绿、合并后才红。
 - **门禁退出码不得被管道吞掉**：门禁命令不得用管道尾部取退出码，必须以真实退出码为准（合法管道仍可用）；显式核对退出码，或用 `set -o pipefail`。
   - 反例：`npm run lint 2>&1 | tail` 的退出码取自 `tail`（恒 0），掩盖 lint 失败。
@@ -47,6 +47,9 @@
   - 反例：定稿 `--env-text ''` 忽略并提示用 `--clear-env`，送审版把空串映射成清空，被 reviewer `request-changes`。
 - **用户可见改动要真跑真看**：含用户可见效果时，逐条跑相关真实 E2E（`npm run test:e2e`、`npm run acceptance:webapp-e2e`，见「测试 / webapp」）并在送审评论贴结果；涉及 WebView 滚动 / 输入 / 弹层 / 选择器 / 日期选择时，`request-review` 前真机走一遍并附 adb 截图或录屏（见 `webapp/README.md`「真机调试」），桌面 Chromium / 静态截图不能单独作数；e2e 只有绕过真实交互路径（元素在可访问性树里点不到）才能通过时，先查为什么点不到，不继续适配测试；确实跑不了的，在送审评论列明「未跑项 + 原因」交 Boss 接受为缺口。
   - 反例：只跑 `02-credential-crud`，`03-provider-crud` 未跑且未在评论列缺口。
+- **断言「某状态不可达 / 两口径等价」前先回查读侧与反例测试**：只查写入口不算验证——同时 `grep` 该字段的全部读点，确认读侧还有谁会按该状态过滤；并搜索测试里是否有人**直接构造**该状态（SQL / fixture）。任一处存在即断言不成立。
+  - 反例：据「全仓只有 `computer/delete` 一处写 `computers.deletedAt` 且级联软删 Agent」推断「Agent 未删 + Computer 已删」不可达，进而断言 `availableOnly` 等价于默认列表的 `ownerStatus === 'active'`；实际 `central-api.test.ts` 用 SQL 直接构造该状态并断言 `task/reopen` 过滤，读侧 `business-shared.ts`、`resource-access.ts` 也按 Computer 未删处理。
+- **引用他人结论当设计前提也要回查**：把 reviewer / 其他 Agent / 历史评论的「不可达 / 等价 / 无需处理」当设计前提前，按上一条回查读侧与反例测试；引用不替代验证。
 
 ## Review
 
@@ -54,6 +57,7 @@ reviewer 审查与 executor 设计自查共用；review 的默认立场是**做�
 
 - **不主动加约束**：reviewer 不得主动要求增加枚举 / 白名单 / 校验这类约束；要加即扩大范围，须先经 Boss 决策。
 - **人类原话信息项对照**：人类评论里明确列出的字段 / 数值 / 范围 / 展示维度，executor 在提案或送审评论里逐字抄成 checklist（数值连维度，写明出处与实现字段）；reviewer 不看 executor 的字段列，回到人类原话重新抄一遍回扫，漏项即 blocking。锚定人类原话，不是已批准合同。
+- **客户端同一资源的第二份副本先追问能否删**：同一资源在客户端出现第二个 store 字段 / 投影（第二个真源）时，先追问能否删掉其中一份、回到单一源；答不出「为什么必须留两份」即 blocking。
 
 ## 交付物与素材门禁
 
