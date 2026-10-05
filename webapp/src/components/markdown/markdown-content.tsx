@@ -311,7 +311,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
           event.preventDefault()
           const kind = fileActionKind(typeFilename)
-          // 下载类 → 只下载；选择类（pdf/html）→ 预览 / 下载；其余 → App 内预览面板
+          // 下载类 → 只下载；选择类（pdf）→ 预览 / 下载；其余 → App 内预览面板
           if (kind !== 'preview') {
             requestActionSheet({
               kind: 'file',
