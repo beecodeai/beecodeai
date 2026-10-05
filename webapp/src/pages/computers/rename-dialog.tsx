@@ -66,7 +66,7 @@ export function RenameDialog({
       }}
     >
       {/* 文本表单锚在界面上部：软键盘弹起时输入框不被遮挡 */}
-      <DialogContent className="top-[12%] translate-y-0">
+      <DialogContent className="top-[12%] translate-y-0" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>重命名电脑</DialogTitle>
         </DialogHeader>
