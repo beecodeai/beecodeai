@@ -12,7 +12,7 @@ import { type CommittedChangeSet, recordTaskChange } from './committed-changes.j
 import { repos, tasks } from './db/schema.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringOccurrence } from './recurring-task.js'
-import { canUseRepo, repoMemberUserIds, resolveRepoReadActor } from './repo-visibility.js'
+import { canUseRepo, repoMemberUserIds } from './repo-visibility.js'
 import {
   isParentExecutorOf,
   isPrivilegedExecutor as isPrivilegedExecutorByOrm,
@@ -31,6 +31,7 @@ import {
   recordTaskEvent,
   type TaskTransaction,
 } from './task-events.js'
+import { applyRepoChange } from './task-repo-change.js'
 import { workflowActionLabel, workflowStageLabel } from './workflow-labels.js'
 
 const workflow: Record<
@@ -210,6 +211,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
   const input = parse(
     z.object({
       id: z.number().int().positive(),
+      repoId: IdSchema.optional(),
       title: z.string().min(1).optional(),
       description: z.string().optional(),
       isRecurring: z.boolean().optional(),
@@ -219,11 +221,23 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
     }),
     raw,
   )
-  await assertTaskAccess(ctx.deps.db.orm, await requireResourceActor(ctx), input.id)
+  const actor = await requireResourceActor(ctx)
+  await assertTaskAccess(ctx.deps.db.orm, actor, input.id)
   const updated = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,
     async (tx, changes) => {
+      // 目标库先于任务行加锁，与 task/create 的锁序一致，避免并发换库 / 建任务死锁。
+      if (input.repoId !== undefined)
+        await tx
+          .select({ id: repos.id })
+          .from(repos)
+          .where(eq(repos.id, input.repoId))
+          .limit(1)
+          .for('update')
       const current = await requiredTask(tx, input.id)
+      // 换库与标题/描述/重复设置同事务：任一失败一起回滚。仅「从未开始」的任务可换库。
+      if (input.repoId !== undefined && input.repoId !== current.repoId)
+        await applyRepoChange(tx, actor, current, input.repoId)
       // 描述确有变化且任务不是「待办」时拒绝：运行中（有 Agent）或已关闭都锁定。
       if (
         input.description !== undefined &&
@@ -266,10 +280,10 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         : null
       if (recurring) {
         await assertActiveAgentIds(tx, recurring.recurringAgentIds)
-        const actor = await resolveRepoReadActor(ctx)
         await assertAllowedTaskAgentIds(tx, {
           actor,
-          repoId: current.repoId,
+          // repo 在同一次保存内变更时，候选按变更后的库判定（v2 §6）。
+          repoId: input.repoId ?? current.repoId,
           // 存量 recurringAgentIds 允许保留（不因历史值不再属于候选而挡住周期编辑），
           // 新增值仍受候选集限制。
           memberIds: [...current.agentIds, ...current.pausedAgentIds, ...current.recurringAgentIds],

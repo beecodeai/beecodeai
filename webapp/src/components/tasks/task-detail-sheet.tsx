@@ -17,7 +17,6 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
-import { ChangeRepoDialog } from '@/components/tasks/change-repo-dialog'
 import { SetParentDialog } from '@/components/tasks/set-parent-dialog'
 import { selectOwnerCandidates, TaskOwnerSheet } from '@/components/tasks/task-owner-sheet'
 import {
@@ -64,7 +63,6 @@ export function TaskDetailSheet({
   const agents = useAgentStore((state) => state.agents)
   const isClosed = task.status === 'closed'
   const isTerminal = isClosed || task.workflowStage === 'done'
-  const [changeRepoDialogOpen, setChangeRepoDialogOpen] = useState(false)
   const [setParentDialogOpen, setSetParentDialogOpen] = useState(false)
   const [pendingMoving, setPendingMoving] = useState(false)
   const [pendingAutoFollowUp, setPendingAutoFollowUp] = useState(false)
@@ -326,15 +324,6 @@ export function TaskDetailSheet({
 
           <button
             type="button"
-            onClick={() => setChangeRepoDialogOpen(true)}
-            className="flex items-center gap-2 w-full px-3 py-2.5 rounded-lg text-[14px] text-slate-600 hover:bg-slate-50 active:scale-[0.98] transition-all"
-          >
-            <Copy size={16} className="text-slate-400" />
-            更换代码库...
-          </button>
-
-          <button
-            type="button"
             onClick={() => setSetParentDialogOpen(true)}
             className="flex items-center gap-2 w-full px-3 py-2.5 rounded-lg text-[14px] text-slate-600 hover:bg-slate-50 active:scale-[0.98] transition-all"
           >
@@ -381,14 +370,6 @@ export function TaskDetailSheet({
           )}
         </div>
       </DrawerContent>
-
-      {/* 更换代码库对话框 */}
-      <ChangeRepoDialog
-        open={changeRepoDialogOpen}
-        onClose={() => setChangeRepoDialogOpen(false)}
-        taskId={task.id}
-        currentRepoId={task.repoId}
-      />
 
       {/* 父任务选择器 */}
       <SetParentDialog

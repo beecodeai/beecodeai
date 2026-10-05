@@ -65,6 +65,12 @@ interface TaskFormProps {
   submitting?: boolean
   /** 描述锁定原因；非空时禁用描述编辑并展示原因 */
   descriptionLockReason?: string
+  /** 代码库是否可选（编辑页「从未开始」时为 true）；默认 true */
+  repoEditable?: boolean
+  /** 代码库只读原因；非空时只读并展示原因 */
+  repoLockReason?: string
+  /** 代码库状态加载中；加载完成前不可选 */
+  repoLoading?: boolean
 }
 
 /** 从编辑模式的初始数据还原 RecurringFormState（正确反向解析 RRULE） */
@@ -94,6 +100,9 @@ export function TaskForm({
   isEdit = false,
   submitting = false,
   descriptionLockReason,
+  repoEditable = true,
+  repoLockReason,
+  repoLoading = false,
 }: TaskFormProps) {
   const [title, setTitle] = useState(initialData?.title ?? '')
   const [description, setDescription] = useState(initialData?.description ?? '')
@@ -204,7 +213,9 @@ export function TaskForm({
             allRepos={allRepos}
             selectedId={repoId}
             onSelect={setRepoId}
-            disabled={isEdit}
+            disabled={!repoEditable}
+            {...(repoLockReason ? { disabledReason: repoLockReason } : {})}
+            loading={repoLoading}
           />
 
           <div className="h-px bg-border mx-4" />

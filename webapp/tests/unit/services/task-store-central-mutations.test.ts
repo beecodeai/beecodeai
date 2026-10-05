@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const createTask = vi.fn()
-const changeRepo = vi.fn()
+const updateTaskApi = vi.fn()
 const getTask = vi.fn()
 const setPinned = vi.fn()
 const getEventsPage = vi.fn()
@@ -12,7 +12,7 @@ vi.mock('@/services/agent-client.js', () => ({
   getClient: () => ({
     task: {
       create: createTask,
-      changeRepo,
+      update: updateTaskApi,
       get: getTask,
       setPinned,
       getEventsPage,
@@ -46,7 +46,7 @@ const taskResponse = (id: number, repoId = 201) => ({
 
 afterEach(() => {
   createTask.mockReset()
-  changeRepo.mockReset()
+  updateTaskApi.mockReset()
   getTask.mockReset()
   setPinned.mockReset()
   getEventsPage.mockReset().mockResolvedValue({ items: [], nextAfterEventId: 0, hasMore: false })
@@ -160,60 +160,24 @@ describe('Task central mutation wiring', () => {
     expect(useTaskStore.getState().taskById[101]).toBeDefined()
   })
 
-  it('returns resetRequired without changing the current Task snapshot', async () => {
-    const current = taskResponse(101)
-    useTaskStore.setState({ taskById: { 101: current } })
-    changeRepo.mockResolvedValue({ task: current, resetRequired: true })
+  it('forwards repoId when updating a Task and stores the returned snapshot', async () => {
+    updateTaskApi.mockResolvedValue({ ...taskResponse(101, 202), title: 'next' })
 
-    await expect(useTaskStore.getState().changeRepo(101, 202)).resolves.toMatchObject({
-      resetRequired: true,
-    })
-    expect(changeRepo).toHaveBeenCalledWith({
-      id: 101,
-      repoId: 202,
-    })
-    expect(useTaskStore.getState().taskById[101]?.repoId).toBe(201)
-  })
+    await useTaskStore.getState().updateTask(101, { title: 'next', repoId: 202 })
 
-  it('sends confirmReset, stores the changed Repo, and keeps abandoned Session caches', async () => {
-    const changed = taskResponse(101, 202)
-    changeRepo.mockResolvedValue({ task: changed, resetRequired: false })
-    useSessionStore.setState({
-      sessionById: {
-        301: { id: 301, taskId: 101, agentId: 1, createdAt: 1, updatedAt: 1 } as never,
-      },
-      sessionIdsByTask: { 101: [301] },
-      messages: { 301: [{ type: 'message' }] },
-      lastSeq: { 301: 3 },
-      blocks: { 301: [] },
-      smContexts: { 301: {} as never },
-    })
-
-    await expect(useTaskStore.getState().changeRepo(101, 202, true)).resolves.toMatchObject({
-      resetRequired: false,
-    })
-    expect(changeRepo).toHaveBeenCalledWith({
-      id: 101,
-      repoId: 202,
-      confirmReset: true,
-    })
+    expect(updateTaskApi).toHaveBeenCalledWith(expect.objectContaining({ id: 101, repoId: 202 }))
     expect(useTaskStore.getState().taskById[101]?.repoId).toBe(202)
-    expect(useSessionStore.getState().sessionIdsByTask[101]).toEqual([301])
-    expect(useSessionStore.getState().messages[301]).toEqual([{ type: 'message' }])
-    expect(useSessionStore.getState().lastSeq[301]).toBe(3)
-    expect(useSessionStore.getState().blocks[301]).toEqual([])
-    expect(useSessionStore.getState().smContexts[301]).toEqual({})
   })
 
-  it('reloads the original Task after an unknown change outcome without replaying', async () => {
-    changeRepo.mockRejectedValue(unknown())
-    getTask.mockResolvedValue(taskResponse(101))
+  it('reloads the original Task after an unknown update outcome without replaying', async () => {
+    updateTaskApi.mockRejectedValue(unknown())
+    getTask.mockResolvedValue(taskResponse(101, 202))
 
-    await expect(useTaskStore.getState().changeRepo(101, 202)).rejects.toMatchObject({
+    await expect(useTaskStore.getState().updateTask(101, { repoId: 202 })).rejects.toMatchObject({
       code: 'OutcomeUnknown',
     })
 
-    expect(changeRepo).toHaveBeenCalledTimes(1)
+    expect(updateTaskApi).toHaveBeenCalledTimes(1)
     expect(getTask).toHaveBeenCalledWith({ id: 101 })
   })
 })

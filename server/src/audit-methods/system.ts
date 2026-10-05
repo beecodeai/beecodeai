@@ -62,7 +62,6 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'session/status', reason: '纯读：不改变状态' },
   { method: 'task/close', reason: '任务内容/协作：由 taskEvents 承接，不重复记录' },
   { method: 'task/create', reason: '任务内容/协作：由 taskEvents 承接，不重复记录' },
-  { method: 'task/changeRepo', reason: '任务内容/协作：由 taskEvents 承接，不重复记录' },
   { method: 'task/get', reason: '纯读：不改变状态' },
   { method: 'task/getEvents', reason: '纯读：不改变状态' },
   { method: 'task/link', reason: '任务内容/协作：由 taskEvents 承接，不重复记录' },

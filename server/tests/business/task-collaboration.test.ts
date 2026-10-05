@@ -434,7 +434,7 @@ describe('task collaboration (S1)', () => {
     expect(kept.body).toMatchObject({ status: 'open', workflowStage: 'developing' })
   })
 
-  it('task/trigger and task/changeRepo keep watching in their responses', async () => {
+  it('task/trigger and task/update keep watching in their responses', async () => {
     const repoId = await createRepoAs(userA.token, 'trigger-snapshot')
     const targetRepoId = await createRepoAs(userA.token, 'change-target')
     await shareRepoWithB(repoId)
@@ -451,18 +451,12 @@ describe('task collaboration (S1)', () => {
     expect(triggered.body).toMatchObject({ watching: true })
 
     const plain = await createTaskAs(userB.token, repoId, 'Change Repo Snapshot')
-    // 同库 early return 也要拼 per-user 快照
-    const same = await rpcAs(userB.token, 'task/changeRepo', { id: plain.id, repoId })
-    expect(same.body).toMatchObject({ resetRequired: false, task: { watching: true } })
+    // 同库 no-op 也要拼 per-user 快照
+    const same = await rpcAs(userB.token, 'task/update', { id: plain.id, repoId })
+    expect(same.body).toMatchObject({ watching: true })
 
-    const moved = await rpcAs(userB.token, 'task/changeRepo', {
-      id: plain.id,
-      repoId: targetRepoId,
-    })
-    expect(moved.body).toMatchObject({
-      resetRequired: false,
-      task: { repoId: targetRepoId, watching: true },
-    })
+    const moved = await rpcAs(userB.token, 'task/update', { id: plain.id, repoId: targetRepoId })
+    expect(moved.body).toMatchObject({ repoId: targetRepoId, watching: true })
   })
 
   it('rejects task/close from an ordinary Agent principal', async () => {
@@ -825,24 +819,24 @@ describe('AUTH-04 owner repo visibility', () => {
     expect(Number(allowS.body.ownerUserId)).toBe(s)
   })
 
-  it('changeRepo 负责人可见两库时允许且负责人不变', async () => {
+  it('task/update 换库：负责人可见两库时允许且负责人不变', async () => {
     const repoA = await createRepoAs(userA.token, 'auth04-cr-a')
     const repoB = await createRepoAs(userA.token, 'auth04-cr-b')
     await shareRepoWithB(repoA)
     await shareRepoWithB(repoB)
     const task = await createTaskAs(userA.token, repoA, 'T', mentionUser(userB.id, 'B'))
     expect(Number(task.ownerUserId)).toBe(userB.id)
-    const moved = await rpcAs(userA.token, 'task/changeRepo', { id: task.id, repoId: repoB })
+    const moved = await rpcAs(userA.token, 'task/update', { id: task.id, repoId: repoB })
     expect(moved.response.status).toBe(200)
-    expect(moved.body.task).toMatchObject({ repoId: repoB, ownerUserId: userB.id })
+    expect(moved.body).toMatchObject({ repoId: repoB, ownerUserId: userB.id })
   })
 
-  it('changeRepo 负责人不可见目标库时拒绝且任务不变', async () => {
+  it('task/update 换库：负责人不可见目标库时拒绝且任务不变', async () => {
     const repoA = await createRepoAs(userA.token, 'auth04-cr2-a')
     const repoC = await createRepoAs(userA.token, 'auth04-cr2-c')
     await shareRepoWithB(repoA)
     const task = await createTaskAs(userA.token, repoA, 'T', mentionUser(userB.id, 'B'))
-    const denied = await rpcAs(userA.token, 'task/changeRepo', { id: task.id, repoId: repoC })
+    const denied = await rpcAs(userA.token, 'task/update', { id: task.id, repoId: repoC })
     expect(denied.response.status).toBe(400)
     expect(denied.body.code).toBe('InvalidParams')
     const view = await rpcAs(userA.token, 'task/get', { id: task.id })
@@ -850,25 +844,35 @@ describe('AUTH-04 owner repo visibility', () => {
     expect(Number(view.body.ownerUserId)).toBe(userB.id)
   })
 
-  it('changeRepo 负责人不可见源库时拒绝', async () => {
+  it('task/update 换库：负责人不可见源库时拒绝', async () => {
     const repoA = await createRepoAs(userA.token, 'auth04-cr3-a')
     const repoB = await createRepoAs(userA.token, 'auth04-cr3-b')
     await shareRepoWithB(repoB)
     const task = await createTaskAs(userA.token, repoA, 'T')
     const c = await insertUser('auth04-cr3-c')
     await target.query('UPDATE "tasks" SET "ownerUserId"=$1 WHERE "id"=$2', [c, task.id])
-    const denied = await rpcAs(userA.token, 'task/changeRepo', { id: task.id, repoId: repoB })
+    const denied = await rpcAs(userA.token, 'task/update', { id: task.id, repoId: repoB })
     expect(denied.response.status).toBe(400)
     expect(denied.body.code).toBe('InvalidParams')
   })
 
-  it('changeRepo 负责人为空时不约束', async () => {
+  it('task/update 换库：负责人为空时不约束', async () => {
     const repoA = await createRepoAs(userA.token, 'auth04-cr4-a')
     const repoC = await createRepoAs(userA.token, 'auth04-cr4-c')
     const task = await createTaskAs(userA.token, repoA, 'T')
-    const moved = await rpcAs(userA.token, 'task/changeRepo', { id: task.id, repoId: repoC })
+    const moved = await rpcAs(userA.token, 'task/update', { id: task.id, repoId: repoC })
     expect(moved.response.status).toBe(200)
-    expect(moved.body.task).toMatchObject({ repoId: repoC, ownerUserId: null })
+    expect(moved.body).toMatchObject({ repoId: repoC, ownerUserId: null })
+  })
+
+  it('task/update 换库：调用者不满足目标库准入时 403', async () => {
+    const repoA = await createRepoAs(userA.token, 'auth04-cr5-a')
+    const repoB = await createRepoAs(userA.token, 'auth04-cr5-b')
+    await shareRepoWithB(repoA)
+    const task = await createTaskAs(userA.token, repoA, 'T')
+    const denied = await rpcAs(userB.token, 'task/update', { id: task.id, repoId: repoB })
+    expect(denied.response.status).toBe(403)
+    expect(denied.body.code).toBe('PermissionDenied')
   })
 
   it('reopen 负责人仍可见时保留', async () => {

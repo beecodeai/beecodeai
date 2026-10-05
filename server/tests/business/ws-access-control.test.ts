@@ -521,7 +521,7 @@ describe('WS subscription access control', () => {
     const got = frames(ws)
     subscribeTask(ws, 'first')
     await waitFor(() => got.some((frame) => frame.requestId === 'first' && frame.ok === true))
-    // Simulate an uncovered revocation path (residual: task/changeRepo): delete the member row
+    // Simulate an uncovered revocation path (residual: task/update): delete the member row
     // without publish or close, then re-subscribe. The stale listener must be torn down.
     await target.query('DELETE FROM "repoMembers" WHERE "repoId"=1 AND "userId"=$1', [
       member.userId,

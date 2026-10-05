@@ -1,8 +1,9 @@
 /**
- * RepoButtonGroup — 建任务选库
+ * RepoButtonGroup — 建任务 / 编辑任务选库
  *
  * 平铺当前上下文的代码库胶囊（默认选中第一个、不设上限）；末尾「更多…」打开全量
- * 单选弹层，可从全部代码库中选。没有胶囊时给正常的「选择代码库」按钮。
+ * 单选弹层，可从全部代码库中选。没有胶囊时给正常的「选择代码库」按钮；
+ * 只读态展示当前库与原因，加载态展示加载中（避免误判可改）。
  */
 
 import { ChevronDown } from 'lucide-react'
@@ -20,8 +21,12 @@ interface RepoButtonGroupProps {
   selectedId?: number | null
   /** 选中回调 */
   onSelect: (id: number) => void
-  /** 是否禁用（编辑模式） */
+  /** 是否只读（编辑模式且不可更换） */
   disabled?: boolean
+  /** 只读原因；仅只读时展示 */
+  disabledReason?: string
+  /** 会话状态加载中；加载完成前不可选 */
+  loading?: boolean
 }
 
 export function RepoButtonGroup({
@@ -30,16 +35,21 @@ export function RepoButtonGroup({
   selectedId,
   onSelect,
   disabled = false,
+  disabledReason,
+  loading = false,
 }: RepoButtonGroupProps) {
   const [pickerOpen, setPickerOpen] = useState(false)
 
-  if (disabled) {
+  if (disabled || loading) {
     return (
       <div className="px-4 py-3.5">
         <div className="mb-2 text-[13px] text-muted-foreground">代码库</div>
         <div className="text-[15px] text-foreground">
-          {allRepos.find((repo) => repo.id === selectedId)?.name ?? '—'}
+          {loading ? '加载中…' : (allRepos.find((repo) => repo.id === selectedId)?.name ?? '—')}
         </div>
+        {!loading && disabledReason && (
+          <p className="mt-1.5 text-[12px] leading-5 text-amber-600">{disabledReason}</p>
+        )}
       </div>
     )
   }

@@ -2875,7 +2875,7 @@ describe('CRUD completeness and Task copy protection', () => {
       `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (2,$1,1,$2,'active',1,1)`,
       [task.id, computer],
     )
-    const result = await rpc('task/changeRepo', { id: task.id, repoId: 2 })
+    const result = await rpc('task/update', { id: task.id, repoId: 2 })
     expect(result.response.status).toBe(400)
     expect(result.body.code).toBe('InvalidParams')
     expect((await rpc('task/get', { id: task.id })).body).toMatchObject({ repoId: 1 })
@@ -2941,11 +2941,7 @@ describe('CRUD completeness and Task copy protection', () => {
         [task.id, computer],
       )
 
-      const result = await rpc('task/changeRepo', {
-        id: task.id,
-        repoId: 2,
-        confirmReset: true,
-      })
+      const result = await rpc('task/update', { id: task.id, repoId: 2 })
       expect(result.response.status).toBe(400)
       expect(result.body.code).toBe('InvalidParams')
       expect(calls).toEqual([])
@@ -3000,15 +2996,13 @@ describe('CRUD completeness and Task copy protection', () => {
         [task.id],
       )
 
-      const result = await rpc('task/changeRepo', {
-        id: task.id,
-        repoId: 2,
-        confirmReset: true,
-      })
+      const result = await rpc('task/update', { id: task.id, repoId: 2, title: 'Renamed' })
       expect(result.response.status).toBe(400)
       expect(result.body.code).toBe('InvalidParams')
+      // 换库被拒时，同一次保存的标题也不落库（整事务回滚）
       expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
         repoId: 1,
+        title: 'T',
         agentIds: [1],
         executorAgentId: 1,
       })
@@ -3031,21 +3025,33 @@ describe('CRUD completeness and Task copy protection', () => {
       gitUrl: 'git@example/r2.git',
     })
     const task = (await rpc('task/create', { repoId: 1, title: 'T' })).body
-    const changed = await rpc('task/changeRepo', { id: task.id, repoId: 2 })
-    expect(changed.body).toMatchObject({
-      resetRequired: false,
-      task: { id: task.id, repoId: 2 },
-    })
-    const same = await rpc('task/changeRepo', {
-      id: task.id,
-      repoId: 2,
-      confirmReset: true,
-    })
-    expect(same.body).toMatchObject({
-      resetRequired: false,
-      task: { id: task.id, repoId: 2 },
-    })
+    const changed = await rpc('task/update', { id: task.id, repoId: 2 })
+    expect(changed.body).toMatchObject({ id: task.id, repoId: 2 })
+    const same = await rpc('task/update', { id: task.id, repoId: 2 })
+    expect(same.body).toMatchObject({ id: task.id, repoId: 2 })
     expect((await rpc('task/copy', { id: task.id, targetRepoId: 1 })).response.status).toBe(404)
+  })
+
+  it('applies a Repo change and title in one atomic update', async () => {
+    await rpc('repo/create', {
+      name: 'Fixture repo r1',
+
+      repoType: 'git',
+      gitUrl: 'git@example/r1.git',
+    })
+    await rpc('repo/create', {
+      name: 'Fixture repo r2',
+
+      repoType: 'git',
+      gitUrl: 'git@example/r2.git',
+    })
+    const task = (await rpc('task/create', { repoId: 1, title: 'Old' })).body
+    const updated = await rpc('task/update', { id: task.id, repoId: 2, title: 'New' })
+    expect(updated.body).toMatchObject({ id: task.id, repoId: 2, title: 'New' })
+    expect((await rpc('task/get', { id: task.id })).body).toMatchObject({
+      repoId: 2,
+      title: 'New',
+    })
   })
 
   it('Repo change clears execution ownership while preserving recurring configuration and Workflow', async () => {
@@ -3066,28 +3072,21 @@ describe('CRUD completeness and Task copy protection', () => {
       `UPDATE "tasks" SET "status"='closed',"closedAt"=1,"workflowStage"='acceptance',"agentIds"='[]'::jsonb,"pausedAgentIds"='[]'::jsonb,"executorAgentId"=NULL,"reviewerAgentId"=NULL,"privilegedMode"=true,"isRecurring"=true,"recurrenceRule"='FREQ=DAILY',"dtstart"=1,"lastTriggeredAt"=2,"recurringAgentIds"='[]'::jsonb,"nextRunAt"=3,"autoFollowUpEnabled"=true,"autoFollowUpLastActivityAt"=4 WHERE "id"=$1`,
       [task.id],
     )
-    const result = await rpc('task/changeRepo', {
+    const result = await rpc('task/update', { id: task.id, repoId: 2 })
+    expect(result.body).toMatchObject({
       id: task.id,
       repoId: 2,
-      confirmReset: true,
-    })
-    expect(result.body).toMatchObject({
-      resetRequired: false,
-      task: {
-        id: task.id,
-        repoId: 2,
-        status: 'closed',
-        workflowStage: 'acceptance',
-        agentIds: [],
-        pausedAgentIds: [],
-        executorAgentId: null,
-        reviewerAgentId: null,
-        privilegedMode: false,
-        isRecurring: true,
-        recurrenceRule: 'FREQ=DAILY',
-        recurringAgentIds: [],
-        autoFollowUpEnabled: false,
-      },
+      status: 'closed',
+      workflowStage: 'acceptance',
+      agentIds: [],
+      pausedAgentIds: [],
+      executorAgentId: null,
+      reviewerAgentId: null,
+      privilegedMode: false,
+      isRecurring: true,
+      recurrenceRule: 'FREQ=DAILY',
+      recurringAgentIds: [],
+      autoFollowUpEnabled: false,
     })
   })
 })

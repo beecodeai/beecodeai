@@ -65,15 +65,14 @@ describe('task human output', () => {
     expect(parsed.items[0]?.createdAt).toBe(1756512345678)
   })
 
-  it('explains that Repo reset abandons Sessions but deletes local execution data', async () => {
-    const { result } = await runWithJsonResponse(
-      ['task', 'change-repo', '--id', '9', '--target-repo-id', '2'],
-      { task: { id: 9, repoId: 1 }, resetRequired: true },
+  it('task update --repo-id 携带换库参数', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['task', 'update', '--id', '9', '--repo-id', '2'],
+      { id: 9, repoId: 2, title: 'T' },
     )
 
-    expect(result.stdout).toContain('将现有 Session 重置')
-    expect(result.stdout).toContain('删除消息及 managed workdir')
-    expect(result.stdout).not.toContain('删除 Session')
+    expect(result.exitCode).toBe(0)
+    expect(requests[0]?.body).toMatchObject({ id: 9, repoId: 2 })
   })
 
   it('requests an inclusive event ID range without the legacy cursor option', async () => {

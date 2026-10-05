@@ -151,14 +151,6 @@ export class TaskModule {
     return this.#http.post('task/trigger', { ...params })
   }
 
-  changeRepo(params: {
-    id: number
-    repoId: number
-    confirmReset?: boolean
-  }): Promise<{ task: TaskResponse; resetRequired: boolean }> {
-    return this.#http.post('task/changeRepo', { ...params })
-  }
-
   private resolveTask(task: TaskResponse): TaskResponse {
     return { ...task, fileAccessPaths: this.#http.resolveFileAccessPaths(task.fileAccessPaths) }
   }

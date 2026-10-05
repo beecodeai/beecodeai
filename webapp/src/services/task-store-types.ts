@@ -132,6 +132,7 @@ export interface TaskActions {
       recurrenceRule?: string | null
       dtstart?: number | null
       recurringAgentIds?: number[]
+      repoId?: number
     },
   ) => Promise<void>
   updateAutoFollowUp: (id: number, enabled: boolean) => Promise<void>
@@ -140,11 +141,6 @@ export interface TaskActions {
   setOwner: (id: number, userId: number | null) => Promise<void>
   setParent: (id: number, parentTaskId: number | null) => Promise<void>
   triggerTask: (taskId: number) => Promise<TaskConfig>
-  changeRepo: (
-    id: number,
-    targetRepoId: number,
-    confirmReset?: boolean,
-  ) => Promise<{ task: TaskConfig; resetRequired: boolean }>
   closeTask: (id: number, permanent?: boolean) => Promise<void>
   reopenTask: (id: number) => Promise<void>
   markReadThrough: (taskId: number, eventId: number) => void

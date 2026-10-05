@@ -14,11 +14,12 @@ import { TaskForm } from '@/components/tasks/task-form.js'
 import { Button } from '@/components/ui/index.js'
 import { type RepoSortable, sortReposByPinned } from '@/lib/repo-source.js'
 import { errorText } from '@/lib/sdk'
-import { taskDescriptionLockReason } from '@/lib/task-state.js'
+import { isTaskRunning, taskDescriptionLockReason, taskRepoLockReason } from '@/lib/task-state.js'
 import { useAgentStore } from '@/services/agent-store.js'
 import { isOutcomeUnknown } from '@/services/central-mutation.js'
 import { isVirtualCollectionId, useCollectionStore } from '@/services/collection-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
+import { useSessionStore } from '@/services/session-store.js'
 import { useTaskStore } from '@/services/task-store.js'
 import { parseTaskIdParam } from '@/utils/task-id'
 
@@ -50,6 +51,16 @@ export function TaskFormPage() {
   const { repos, fetchRepos } = useRepoStore()
   const { agents, fetchAgents } = useAgentStore()
   const { taskById, refreshTaskMetadata, addTask, updateTask, closeTask } = useTaskStore()
+  const fetchSessions = useSessionStore((s) => s.fetchSessions)
+  const sessionsLoaded = useSessionStore((s) =>
+    isEdit && taskId ? s.loadedTaskIds[taskId] === true : false,
+  )
+  const sessionsError = useSessionStore((s) =>
+    isEdit && taskId ? s.taskErrors[taskId] : undefined,
+  )
+  const sessionCount = useSessionStore((s) =>
+    isEdit && taskId ? (s.sessionIdsByTask[taskId]?.length ?? 0) : 0,
+  )
   const activeCollectionId = useCollectionStore((s) => s.activeCollectionId)
   const collections = useCollectionStore((s) => s.collections)
   const [submitting, setSubmitting] = useState(false)
@@ -87,6 +98,13 @@ export function TaskFormPage() {
     }
   }, [isEdit, taskId, taskById, refreshTaskMetadata])
 
+  // 换库判定需要「是否从未有过会话」：编辑页单独拉一次会话列表，加载完成前不放开代码库。
+  useEffect(() => {
+    if (!isEdit || !taskId) return
+    if (useSessionStore.getState().loadedTaskIds[taskId]) return
+    void fetchSessions(taskId)
+  }, [isEdit, taskId, fetchSessions])
+
   const activeCollection = useMemo(
     () => collections.find((c) => c.id === activeCollectionId),
     [collections, activeCollectionId],
@@ -96,10 +114,26 @@ export function TaskFormPage() {
   const descriptionLockReason =
     isEdit && task ? (taskDescriptionLockReason(task) ?? undefined) : undefined
 
+  // 代码库：只有「从未开始」（开放、无 Agent、从未有过会话）可改；加载完成前不放开。
+  const needsSessions = isEdit && !!task && task.status === 'open' && !isTaskRunning(task)
+  const hasSessions = sessionsLoaded && sessionCount > 0
+  const repoLoading = needsSessions && !sessionsLoaded && !sessionsError
+  const repoEditable = !isEdit
+    ? true
+    : !!task && needsSessions && sessionsLoaded && !sessionsError && !hasSessions
+  const repoLockReason = useMemo(() => {
+    if (!isEdit || !task || repoEditable) return undefined
+    if (needsSessions && !sessionsLoaded && sessionsError)
+      return '对话状态加载失败，代码库暂不可更换'
+    return taskRepoLockReason(task, hasSessions) ?? undefined
+  }, [isEdit, task, repoEditable, needsSessions, sessionsLoaded, sessionsError, hasSessions])
+
   // 创建：按当前清单类型收窄可选库；编辑：只含当前任务的库
   const availableRepos = useMemo(() => {
     if (isEdit) {
       if (!task) return []
+      // 可换库时按候选总数决定平铺（与创建页一致）；只读时仅保留当前库用于展示。
+      if (repoEditable) return resolveTiledRepos([], repos)
       const repo = repos.find((r) => r.id === task.repoId)
       return repo ? [repo] : []
     }
@@ -110,7 +144,7 @@ export function TaskFormPage() {
         : repos.filter((repo) => activeCollection.repoIds.includes(repo.id))
     // 清单没收窄出候选库时，候选总数少就直接平铺，避免为一个库还开一次弹层
     return resolveTiledRepos(narrowed, repos)
-  }, [isEdit, task, repos, activeCollectionId, activeCollection])
+  }, [isEdit, task, repos, repoEditable, activeCollectionId, activeCollection])
 
   async function handlePermanentClose() {
     if (!taskId) return
@@ -135,6 +169,8 @@ export function TaskFormPage() {
           recurrenceRule: data.recurrenceRule,
           dtstart: data.dtstart,
           recurringAgentIds: data.recurringAgentIds,
+          // 仅当代码库确实变化才带 repoId；同库编辑不碰。
+          ...(task && data.repoId !== task.repoId ? { repoId: data.repoId } : {}),
         })
         // 保存后留在编辑页
         toast.success('保存成功')
@@ -242,6 +278,9 @@ export function TaskFormPage() {
         isEdit={isEdit}
         submitting={submitting}
         descriptionLockReason={descriptionLockReason}
+        repoEditable={repoEditable}
+        repoLockReason={repoLockReason}
+        repoLoading={repoLoading}
       />
     </PageLayout>
   )

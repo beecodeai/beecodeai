@@ -97,7 +97,7 @@ describe('search outbox route integration', () => {
     const indexedEvent = before.find((row) => row.kind === 'event')
     expect(indexedEvent).toBeDefined()
 
-    const changed = await rpc('task/changeRepo', { id: taskId, repoId: targetRepoId })
+    const changed = await rpc('task/update', { id: taskId, repoId: targetRepoId })
     expect(changed.response.status).toBe(200)
 
     const rows = await target.database.orm.select().from(searchOutbox)

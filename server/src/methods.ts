@@ -106,7 +106,6 @@ export const SERVER_METHODS = [
   'session/status',
   'task/close',
   'task/create',
-  'task/changeRepo',
   'task/get',
   'task/getEvents',
   'task/link',
