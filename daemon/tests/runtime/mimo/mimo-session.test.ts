@@ -583,3 +583,29 @@ describe('MimoRuntimeSession - interrupt keeps the persistent subscription', () 
     await session.close()
   })
 })
+
+describe('MimoRuntimeSession - busy input steer', () => {
+  it('treats a second prompt during the turn as steer (one TurnStarted, two InputConsumed)', async () => {
+    const { session } = createFixture()
+    await session.ready()
+    const iterator = session.messages()[Symbol.asyncIterator]()
+
+    await session.prompt({ inputId: 'evt:1', text: 'first' })
+    await session.prompt({ inputId: 'evt:2', text: 'second' })
+
+    const facts: string[] = []
+    while (facts.length < 3) {
+      const result = await iterator.next()
+      if (result.done) throw new Error('message stream ended before the control facts')
+      const output = result.value
+      if (output.rawContentType !== 'control_fact') continue
+      const raw = output.raw as { type?: unknown; inputId?: unknown }
+      facts.push(
+        raw.type === 'InputConsumed' ? `InputConsumed:${String(raw.inputId)}` : String(raw.type),
+      )
+    }
+    expect(facts).toEqual(['TurnStarted', 'InputConsumed:evt:1', 'InputConsumed:evt:2'])
+
+    await session.close()
+  })
+})
