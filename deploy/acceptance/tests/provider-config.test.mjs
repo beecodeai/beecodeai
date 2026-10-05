@@ -183,11 +183,11 @@ dsmodel=deepseek-model
   })
   assert.deepEqual(JSON.parse(await readFile(paths.codebuddy, 'utf8')), {
     label: 'acceptance-codebuddy',
-    model: 'openai-model',
+    model: 'deepseek-model',
     env: {
-      OPENAI_API_KEY: 'openai-secret',
-      OPENAI_BASE_URL: 'https://openai.invalid',
-      OPENAI_MODEL: 'openai-model',
+      OPENAI_API_KEY: 'deepseek-secret',
+      OPENAI_BASE_URL: 'https://deepseek.invalid',
+      OPENAI_MODEL: 'deepseek-model',
     },
   })
   assert.deepEqual(JSON.parse(await readFile(paths.goose, 'utf8')), {
