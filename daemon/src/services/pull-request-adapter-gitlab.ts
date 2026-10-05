@@ -431,7 +431,7 @@ function gitlabMergeConditions(input: {
   }
 
   if (input.isDraft) {
-    conditions.push({ level: 'blocking', text: '该 MR 仍是草稿', action: 'handle' })
+    conditions.push({ level: 'blocking', text: '该变更仍是草稿', action: 'handle' })
   } else if (input.mergeState === 'blocked') {
     conditions.push(gitlabBlockingCondition(input.status))
   } else if (input.mergeState === 'unknown') {
@@ -487,7 +487,7 @@ function addChildPipelineConditions(
     const sha = stringValue(child.sha)
     const stale = sha !== null && typeof sourceSha === 'string' && sha !== sourceSha
     const prefix = optional ? '可选 CI ' : 'CI '
-    const suffix = stale ? '（非当前 MR HEAD）' : ''
+    const suffix = stale ? '（非当前变更 HEAD）' : ''
     const text =
       status === 'failed'
         ? `${prefix}${name}：失败${suffix}`
@@ -563,7 +563,7 @@ function gitlabBlockingCondition(status: string | null): PullRequestMergeConditi
     case 'jira_association_missing':
       return { level: 'blocking', text: '缺少必要的 Jira 关联', action: 'handle' }
     case 'not_open':
-      return { level: 'blocking', text: '该 MR 当前不可合并', action: 'handle' }
+      return { level: 'blocking', text: '该变更当前不可合并', action: 'handle' }
     default:
       return { level: 'blocking', text: '仓库规则阻止合并', action: 'handle' }
   }

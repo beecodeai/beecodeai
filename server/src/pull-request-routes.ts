@@ -314,7 +314,7 @@ async function daemonCall<T>(
           target.executionComputer,
         )
       throw withExecutionComputer(
-        new RpcError('OutcomeUnknown', 'PR 操作结果未知'),
+        new RpcError('OutcomeUnknown', '变更操作结果未知'),
         target.executionComputer,
       )
     }
@@ -427,7 +427,7 @@ async function assertTaskMergeAccess(
   const author = await resolveRequestAuthor(ctx)
   const member = await canUseRepo(ctx.deps.db.orm, actor, Number(task.repoId))
   if (author.type !== 'agent') {
-    if (!member) throw new RpcError('PermissionDenied', '你没有权限合并该 PR')
+    if (!member) throw new RpcError('PermissionDenied', '你没有权限合并该变更')
     return
   }
   let authorTask: typeof tasks.$inferSelect | undefined
@@ -440,7 +440,7 @@ async function assertTaskMergeAccess(
     authorTask = row
   }
   if (!member && !isParentExecutorOf(author, authorTask, task))
-    throw new RpcError('PermissionDenied', '你没有权限合并该 PR')
+    throw new RpcError('PermissionDenied', '你没有权限合并该变更')
 }
 
 async function mayMerge(ctx: Parameters<RpcHandler>[0], baseLabel: string, actor: ResourceActor) {
@@ -463,7 +463,7 @@ async function mayMerge(ctx: Parameters<RpcHandler>[0], baseLabel: string, actor
 
 function requirePullRequestUrl(raw: string): Ref {
   const ref = resolvePullRequestUrl(raw)
-  if (!ref) throw new RpcError('InvalidParams', '不支持的 PR 链接')
+  if (!ref) throw new RpcError('InvalidParams', '不支持的变更链接')
   return ref
 }
 
@@ -473,7 +473,7 @@ function listTarget(
   gitUrl: string | null,
 ): { host: string; path: string } {
   const identity = gitUrl ? repoIdentity(gitUrl) : null
-  if (!identity) throw new RpcError('InvalidParams', '该代码库不是 Git 仓库，无法查询 PR')
+  if (!identity) throw new RpcError('InvalidParams', '该代码库不是 Git 仓库，无法查询变更')
   if (override === undefined) return { host: identity.host, path: identity.path }
   const path = override.replace(/^\/+|\/+$/g, '').replace(/\.git$/i, '')
   if (!/^[^/\s]+\/[^/\s]+(?:\/[^/\s]+)*$/.test(path))
@@ -603,7 +603,7 @@ const list: RpcHandler = async (ctx, raw) => {
   const items = result.items.map((item) => {
     const ref = resolvePullRequestUrl(item.canonicalUrl)
     if (!ref)
-      throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的 PR 链接', {
+      throw new RpcError('InvalidDaemonResponse', 'Daemon 返回了无效的变更链接', {
         canonicalUrl: item.canonicalUrl,
       })
     return { ...item, canonicalUrl: ref.canonicalUrl }
@@ -682,7 +682,7 @@ const merge: RpcHandler = async (ctx, raw) => {
     isDefiniteMergeFailure(executed.cliFailureReason)
   )
     throw withExecutionComputer(
-      new RpcError('PullRequestMergeFailed', 'PR 合并命令执行失败', {
+      new RpcError('PullRequestMergeFailed', '变更合并命令执行失败', {
         cliSucceeded: false,
         cliFailureReason: executed.cliFailureReason,
         diagnostic: executed.diagnostic,
@@ -699,7 +699,7 @@ const merge: RpcHandler = async (ctx, raw) => {
       current.executionComputer,
     )
 
-  const content = `PR/MR 合并成功：[#${ref.number}](${ref.canonicalUrl})`
+  const content = `变更已合并：[#${ref.number}](${ref.canonicalUrl})`
   const emitted = await ctx.deps.committedChanges.transaction(
     ctx.deps.db.orm,
     async (tx, changes) => {

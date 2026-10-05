@@ -157,7 +157,7 @@ describe('TeaPullRequestAdapter', () => {
     expect(snapshot.mergeable).toBe(false)
     expect(snapshot.mergeConditions).toContainEqual({
       level: 'blocking',
-      text: '该 PR 仍是草稿',
+      text: '该变更仍是草稿',
       action: 'handle',
     })
   })
