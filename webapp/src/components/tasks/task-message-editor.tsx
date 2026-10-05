@@ -26,7 +26,7 @@ import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller.js'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
-import { RepoPickerSheet } from '@/components/repo-picker-sheet.js'
+import { RepoPicker } from '@/components/repo-picker.js'
 import { getFileIcon, truncateName } from '@/components/tasks/attachment-utils.js'
 import {
   PASTE_CREDENTIAL_NAME,
@@ -852,7 +852,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         />
 
         {/* Repo Picker */}
-        <RepoPickerSheet
+        <RepoPicker
           visible={repoPickerOpen}
           title="引用代码库"
           repos={repos}

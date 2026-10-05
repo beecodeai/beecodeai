@@ -87,7 +87,7 @@ export function SessionInfoSheet({
 
   return (
     <Drawer open={open} onOpenChange={(value) => !value && onClose()}>
-      <DrawerContent>
+      <DrawerContent className="max-h-[85vh]">
         <DrawerHeader className="pb-3 text-left">
           <DrawerTitle>{taskTitle ?? '对话详情'}</DrawerTitle>
           <DrawerDescription className="mt-1 flex flex-wrap gap-x-2 gap-y-1 break-words text-xs">

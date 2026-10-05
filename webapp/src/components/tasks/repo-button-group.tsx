@@ -7,7 +7,7 @@
 
 import { ChevronDown } from 'lucide-react'
 import { useState } from 'react'
-import { RepoPickerSheet } from '@/components/repo-picker-sheet.js'
+import { RepoPicker } from '@/components/repo-picker.js'
 import { cn } from '@/lib/utils'
 import type { RepoConfig } from '@/services/repo-store.js'
 
@@ -107,7 +107,7 @@ export function RepoButtonGroup({
         </div>
       )}
 
-      <RepoPickerSheet
+      <RepoPicker
         visible={pickerOpen}
         title="选择代码库"
         repos={allRepos}

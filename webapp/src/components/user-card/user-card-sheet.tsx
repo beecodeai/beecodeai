@@ -72,7 +72,7 @@ export function UserCardSheet() {
 
   return (
     <Drawer open={userId !== null} onOpenChange={(open) => !open && close()}>
-      <DrawerContent aria-describedby={undefined} className="min-h-0">
+      <DrawerContent aria-describedby={undefined}>
         {user ? (
           <>
             <DrawerHeader className="pb-2">

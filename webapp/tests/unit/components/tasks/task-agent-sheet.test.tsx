@@ -163,15 +163,28 @@ describe('TaskAgentSheet', () => {
     expect(screen.getByText('工作电脑 · empty-models · 默认')).toBeInTheDocument()
   })
 
-  it('limits the sheet to a 30–70vh viewport and scrolls only the agent list', () => {
+  it('底部弹层维持 30–70vh，两个 tab panel 同格叠放、非激活 invisible', () => {
     renderSheet()
 
     const sheet = screen.getByRole('dialog')
     expect(sheet).toHaveClass('min-h-[30vh]', 'max-h-[70vh]')
 
+    const grid = document.querySelector('.grid.grid-cols-1') as HTMLElement
+    const panels = Array.from(grid.children) as HTMLElement[]
+    expect(panels).toHaveLength(2)
+    for (const panel of panels) {
+      expect(panel).toHaveClass('col-start-1', 'row-start-1', 'min-h-0', 'overflow-y-auto')
+    }
+    // 默认「智能体」tab：用户 panel 隐藏、智能体 panel 可见
+    expect(panels[0]).toHaveClass('invisible')
+    expect(panels[1]).not.toHaveClass('invisible')
     const agentList = screen.getByRole('button', { name: '引用 Alpha' }).parentElement
       ?.parentElement
-    expect(agentList).toHaveClass('min-h-0', 'flex-1', 'overflow-y-auto')
+    expect(agentList).toHaveClass('min-h-0', 'overflow-y-auto')
+
+    fireEvent.click(screen.getByRole('tab', { name: '用户' }))
+    expect(panels[0]).not.toHaveClass('invisible')
+    expect(panels[1]).toHaveClass('invisible')
   })
 
   it('uses the app body scale for an agent name and keeps its metadata secondary', () => {

@@ -133,7 +133,7 @@ export function SearchScopeDrawer({
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
-      <DrawerContent className="max-h-[88vh]">
+      <DrawerContent className="max-h-[85vh]">
         <DrawerHeader className="pb-3 text-left">
           <DrawerTitle>筛选搜索</DrawerTitle>
           <DrawerDescription className="sr-only">选择搜索范围和内容时间</DrawerDescription>

@@ -14,7 +14,7 @@ import { PageFooter } from '@/components/page-footer'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { RepoCheckList } from '@/components/repo-check-list'
-import { RepoPickerSheet } from '@/components/repo-picker-sheet'
+import { RepoPicker } from '@/components/repo-picker'
 import {
   Button,
   Drawer,
@@ -624,7 +624,7 @@ export function CredentialForm() {
         )}
       </PageFooter>
 
-      <RepoPickerSheet
+      <RepoPicker
         visible={repoPickerOpen}
         title="选择归属代码库"
         repos={manageableRepos}

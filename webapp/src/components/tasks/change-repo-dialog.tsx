@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { RepoPickerSheet } from '@/components/repo-picker-sheet'
+import { RepoPicker } from '@/components/repo-picker'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -64,7 +64,7 @@ export function ChangeRepoDialog({ open, onClose, taskId, currentRepoId }: Chang
 
   if (step === 'select') {
     return (
-      <RepoPickerSheet
+      <RepoPicker
         visible
         title="更换代码库"
         repos={repos}

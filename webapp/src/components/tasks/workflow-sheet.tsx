@@ -48,7 +48,6 @@ export function WorkflowSheet({
   return (
     <Drawer open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
       <DrawerContent
-        className="min-h-[30vh]"
         onCloseAutoFocus={(event) => {
           // 默认会把焦点还给打开前的元素，导致输入框收不到 Ctrl/⌘+Enter；
           // 这里改由调用方把焦点交还编辑器。

@@ -23,7 +23,80 @@ describe('PickerModal 长名称截断', () => {
   })
 })
 
-describe('PickerModal 双 tab / 归属标签 / 搜索空态', () => {
+describe('PickerModal 默认高度与内容区', () => {
+  const baseProps = {
+    visible: true,
+    title: '引用凭证',
+    items: [{ id: 1, label: 'A' }],
+    onSelect: vi.fn(),
+    onClose: vi.fn(),
+  }
+
+  function sheetElement() {
+    return screen.getByRole('dialog').firstElementChild as HTMLElement
+  }
+
+  it('容器用共享高度区间 30/70，不写死高度（单 tab / 双 tab）', () => {
+    const { unmount } = render(<PickerModal {...baseProps} selectedId={null} />)
+    expect(sheetElement()).toHaveClass('min-h-[30vh]', 'max-h-[70vh]')
+    expect(Array.from(sheetElement().classList).some((c) => /^h-\[/.test(c))).toBe(false)
+    unmount()
+
+    render(
+      <PickerModal
+        {...baseProps}
+        selectedId={null}
+        secondaryTab={{ label: '临时', content: <div>临时表单内容</div> }}
+      />,
+    )
+    expect(sheetElement()).toHaveClass('min-h-[30vh]', 'max-h-[70vh]')
+    expect(Array.from(sheetElement().classList).some((c) => /^h-\[/.test(c))).toBe(false)
+  })
+
+  it('双 tab：两个 panel 同格叠放、非激活 invisible，切 tab 不卸载内容', () => {
+    render(
+      <PickerModal
+        {...baseProps}
+        selectedId={null}
+        searchable
+        primaryTabLabel="凭证"
+        secondaryTab={{ label: '临时', content: <div>临时表单内容</div> }}
+      />,
+    )
+    const grid = document.querySelector('.grid.grid-cols-1') as HTMLElement
+    const panels = Array.from(grid.children) as HTMLElement[]
+    expect(panels).toHaveLength(2)
+    for (const panel of panels) expect(panel).toHaveClass('col-start-1', 'row-start-1')
+    // 默认主 tab：次 panel 隐藏但保留在 DOM
+    expect(panels[0]).not.toHaveClass('invisible')
+    expect(panels[1]).toHaveClass('invisible')
+    expect(screen.getByText('临时表单内容')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: '临时' }))
+    expect(panels[0]).toHaveClass('invisible')
+    expect(panels[1]).not.toHaveClass('invisible')
+  })
+
+  it('header 渲染在列表滚动区内', () => {
+    render(<PickerModal {...baseProps} selectedId={null} header={<div>列表头</div>} />)
+    expect(screen.getByText('列表头').closest('.overflow-auto')).not.toBeNull()
+  })
+
+  it('多选不传 confirmLabel 时默认「完成 (N 个已选)」', () => {
+    render(
+      <PickerModal
+        {...baseProps}
+        items={[{ id: 1, label: 'A' }]}
+        mode="multi"
+        selectedIds={[1, 2]}
+        onToggle={vi.fn()}
+      />,
+    )
+    expect(screen.getByRole('button', { name: '完成 (2 个已选)' })).toBeInTheDocument()
+  })
+})
+
+describe('PickerModal 归属标签 / 搜索空态', () => {
   it('渲染每行归属标签', () => {
     render(
       <PickerModal
@@ -36,30 +109,6 @@ describe('PickerModal 双 tab / 归属标签 / 搜索空态', () => {
       />,
     )
     expect(screen.getByText('个人')).toBeInTheDocument()
-  })
-
-  it('双 tab：默认列表，切「临时」显示自定义内容', () => {
-    render(
-      <PickerModal
-        visible
-        title="引用凭证"
-        items={[{ id: 1, label: 'A' }]}
-        selectedId={null}
-        onSelect={vi.fn()}
-        onClose={vi.fn()}
-        primaryTabLabel="凭证"
-        secondaryTab={{ label: '临时', content: <div>临时表单内容</div> }}
-        searchable
-      />,
-    )
-    expect(screen.getByRole('tab', { name: '凭证' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByText('A')).toBeInTheDocument()
-    // 双面板常驻、用 hidden 切换（切走再切回不丢表单输入）
-    expect(screen.getByText('临时表单内容').parentElement).toHaveClass('hidden')
-
-    fireEvent.click(screen.getByRole('tab', { name: '临时' }))
-    expect(screen.getByRole('tab', { name: '临时' })).toHaveAttribute('aria-selected', 'true')
-    expect(screen.getByText('临时表单内容').parentElement).not.toHaveClass('hidden')
   })
 
   it('搜索无结果用 searchEmptyText，无查询用 emptyText', () => {
@@ -96,5 +145,27 @@ describe('PickerModal 双 tab / 归属标签 / 搜索空态', () => {
     )
     fireEvent.change(screen.getByLabelText('搜索凭证'), { target: { value: '' } })
     expect(screen.getByText('暂无可用凭证')).toBeInTheDocument()
+  })
+
+  it('搜索匹配 keywords（如 Git 地址 / 本地路径）', () => {
+    render(
+      <PickerModal
+        visible
+        title="引用代码库"
+        items={[{ id: 1, label: 'alpha', keywords: ['github.com/g/alpha'] }]}
+        selectedId={null}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+        searchable
+        searchPlaceholder="搜索代码库"
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('搜索代码库'), {
+      target: { value: 'github.com/g/alpha' },
+    })
+    expect(screen.getByText('alpha')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('搜索代码库'), { target: { value: 'zzz' } })
+    expect(screen.queryByText('alpha')).not.toBeInTheDocument()
   })
 })

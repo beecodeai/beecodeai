@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { RepoCheckList } from '@/components/repo-check-list'
-import { RepoPickerSheet } from '@/components/repo-picker-sheet'
+import { RepoPicker } from '@/components/repo-picker'
 import { RepoButtonGroup } from '@/components/tasks/repo-button-group'
 
 const repo = (id: number, name: string, overrides: Record<string, unknown> = {}) => ({
@@ -60,12 +60,12 @@ describe('RepoCheckList', () => {
   })
 })
 
-describe('RepoPickerSheet', () => {
+describe('RepoPicker', () => {
   it('点行即选并关闭；当前项置灰标「当前」；搜索过滤', () => {
     const onSelect = vi.fn()
     const onClose = vi.fn()
     render(
-      <RepoPickerSheet
+      <RepoPicker
         visible
         title="选择代码库"
         repos={repos}
@@ -75,27 +75,36 @@ describe('RepoPickerSheet', () => {
         onClose={onClose}
       />,
     )
-    expect(screen.getByRole('button', { name: 'alpha' })).toBeDisabled()
+    // PickerModal 行没有 aria-label，无障碍名包含副行与「当前」，用文本定位行
+    expect(screen.getByText('alpha').closest('button')).toBeDisabled()
     expect(screen.getByText('当前')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'beta' }))
+    fireEvent.click(screen.getByText('beta').closest('button') as HTMLButtonElement)
     expect(onSelect).toHaveBeenCalledWith(2)
     expect(onClose).toHaveBeenCalled()
 
     fireEvent.change(screen.getByLabelText('搜索代码库'), { target: { value: 'gamma' } })
-    expect(screen.getByRole('button', { name: 'gamma' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'beta' })).not.toBeInTheDocument()
+    expect(screen.getByText('gamma')).toBeInTheDocument()
+    expect(screen.queryByText('beta')).not.toBeInTheDocument()
+  })
+
+  it('搜索命中 Git 地址 / 本地路径', () => {
+    render(
+      <RepoPicker visible title="选择代码库" repos={repos} onSelect={vi.fn()} onClose={vi.fn()} />,
+    )
+    const input = screen.getByLabelText('搜索代码库')
+    fireEvent.change(input, { target: { value: 'github.com/g/beta' } })
+    expect(screen.getByText('beta')).toBeInTheDocument()
+    expect(screen.queryByText('alpha')).not.toBeInTheDocument()
+
+    fireEvent.change(input, { target: { value: '~/dev/gamma' } })
+    expect(screen.getByText('gamma')).toBeInTheDocument()
+    expect(screen.queryByText('beta')).not.toBeInTheDocument()
   })
 
   it('空候选：无查询显示 emptyText，有查询显示未匹配', () => {
     render(
-      <RepoPickerSheet
-        visible
-        title="引用代码库"
-        repos={[]}
-        onSelect={vi.fn()}
-        onClose={vi.fn()}
-      />,
+      <RepoPicker visible title="引用代码库" repos={[]} onSelect={vi.fn()} onClose={vi.fn()} />,
     )
     expect(screen.getByText('暂无代码库')).toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('搜索代码库'), { target: { value: 'x' } })
@@ -104,7 +113,7 @@ describe('RepoPickerSheet', () => {
 
   it('description 模式显示描述且不标「当前」', () => {
     render(
-      <RepoPickerSheet
+      <RepoPicker
         visible
         title="引用代码库"
         repos={[repo(1, 'alpha', { description: '描述 A' })]}

@@ -73,7 +73,7 @@ export function ActionSheet() {
 
   return (
     <Drawer open={target !== null} onOpenChange={(open) => !open && close()}>
-      <DrawerContent aria-describedby={undefined} className="min-h-0">
+      <DrawerContent aria-describedby={undefined}>
         {target?.kind === 'link' && (
           <LinkSheetBody target={target} runAction={runAction} copied={copied} />
         )}

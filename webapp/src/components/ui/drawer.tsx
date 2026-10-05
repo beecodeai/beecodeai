@@ -29,6 +29,12 @@ const DrawerContent = React.forwardRef<
       ref={ref}
       className={cn(
         'fixed inset-x-0 bottom-0 z-50 mt-24 flex flex-col rounded-t-xl border border-border bg-background',
+        // 底部弹层统一高度规则：
+        // - 所有弹层必须有下限，统一 min-h-[30vh]，保证短内容也有一致体量与可点区域；禁止 min-h-0。
+        // - 常规弹层上限 max-h-[70vh]（选择器 / 列表 / 表单），超出由内容区内部滚动。
+        // - 内容很长的抽屉（详情 / 日志 / 筛选等，内容随数据增长）上限 max-h-[85vh]；具体清单以各组件处的覆盖为准。
+        // - 若 85vh 仍不够，说明它不该是弹层，应改成独立页面。
+        // 调用方不要随手改高度；共享组件默认行为是契约，改动前先 grep 全部调用方。
         'min-h-[30vh] max-h-[70vh]',
         className,
       )}
