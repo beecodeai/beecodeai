@@ -3,6 +3,7 @@ import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
+import { errorText } from '@/lib/sdk'
 import { saveLocalText } from '@/plugins/file-download'
 import { type DiagnosticSummary, exportText, getSummary } from '@/services/diagnostic-log'
 import { isCapacitor } from '@/utils/platform'
@@ -115,9 +116,8 @@ export function DiagnosticLogPage() {
       await saveLocalText(text, diagnosticExportFilename())
       await refresh()
     } catch (error) {
-      console.error('[DiagnosticLogPage] export failed:', error)
       toast.error('导出失败', {
-        description: error instanceof Error ? error.message : undefined,
+        description: errorText(error),
       })
     } finally {
       setExporting(false)

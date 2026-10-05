@@ -8,7 +8,7 @@ test('two Computers preserve Agent and localPath ownership without Daemon routin
   await page.request.post(`${serverUrl}/__test/ownership`)
 
   await page.goto('/agents')
-  await expect(page.getByRole('heading', { name: 'Agent' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '智能体' })).toBeVisible()
   await page.getByRole('button', { name: '创建智能体' }).click()
   await expect(page.getByRole('heading', { name: '创建智能体' })).toBeVisible()
   await page.getByRole('button', { name: '选择电脑' }).click()
@@ -59,7 +59,7 @@ test('Agent Runtime models stay scoped to the selected Computer', async ({ page 
   await page.getByRole('button', { name: 'Alpha' }).click()
   await page.getByRole('button', { name: 'Alpha' }).click()
   await page.getByRole('button', { name: 'Beta Offline' }).click()
-  await expect(page.getByText('电脑离线', { exact: true })).toBeVisible()
+  await expect(page.getByText('电脑离线（错误码：ComputerOffline）', { exact: true })).toBeVisible()
   await page.waitForTimeout(300)
   await expect(page.getByRole('button', { name: '选择编程引擎' })).toBeVisible()
 

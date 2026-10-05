@@ -23,6 +23,7 @@ const R3_CONCAT = /\.code\s*\+\s*['"]\s*:\s*['"]\s*\+\s*[^;]*\.message/
 const EXEMPT_FILES = [
   'src/lib/sdk/',
   'src/utils/app-diagnostics.ts',
+  'src/services/diagnostic-log.ts',
   'src/lib/mermaid.ts',
   'src/plugins/file-download.ts',
 ]
