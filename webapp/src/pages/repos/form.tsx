@@ -877,7 +877,7 @@ export function RepoForm() {
                   ? '加载中…'
                   : `${ownedCredentials.owned.length} 个可用凭证` +
                     (ownedCredentials.autoCount > 0
-                      ? ` · ${ownedCredentials.autoCount} 个已自动授权`
+                      ? ` · ${ownedCredentials.autoCount} 个自动授权（新任务）`
                       : '')}
               </span>
               <ChevronRight size={16} className="shrink-0 text-muted-foreground" />

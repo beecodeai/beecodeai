@@ -37,6 +37,7 @@ interface TaskFormData {
   title: string
   description?: string
   repoId: number
+  credentialIds?: number[]
   isRecurring?: boolean
   recurrenceRule?: string | null
   dtstart?: number | null
@@ -150,6 +151,7 @@ export function TaskFormPage() {
         repoId: data.repoId,
         title: data.title,
         description: data.description,
+        credentialIds: data.credentialIds,
         isRecurring: data.isRecurring,
         recurrenceRule: data.recurrenceRule,
         dtstart: data.dtstart,

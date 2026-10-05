@@ -12,6 +12,7 @@ import {
   taskRow,
 } from './business-shared.js'
 import { assertSessionComputer } from './computer-principal.js'
+import { type CredentialAccessReason, judgeCredentialAccess } from './credential-access.js'
 import { buildCredentialCatalog, parseEnvKeys } from './credential-catalog.js'
 import { type SessionAuthority, sessionAuthority } from './daemon-authority.js'
 import {
@@ -242,65 +243,99 @@ const sessionBinding: RpcHandler = async (ctx, raw) => {
   }
 }
 
+function credentialAccessMessage(reason: CredentialAccessReason | null, ownerName: string): string {
+  switch (reason) {
+    case 'not_declared':
+      return '该凭证未授权给本任务'
+    case 'task_mismatch':
+      return '该凭证属于其他任务，不能在本任务使用'
+    case 'owner_repo_frozen':
+    case 'personal_owner_disabled':
+      return '该凭证已冻结'
+    case 'not_shared':
+      return '该凭证没有共享给本库；请让负责方共享或新建'
+    case 'personal_owner_mismatch':
+      return `这是 ${ownerName} 的个人凭证，仅 ${ownerName} 的智能体可使用`
+    default:
+      return '该凭证不可用于本任务'
+  }
+}
+
 const credential: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ sessionId: IdSchema, credentialId: IdSchema }), raw)
   const db = sql(ctx)
   await assertSessionComputer(ctx, p.sessionId)
   const authority = await sessionAuthority(db, p.sessionId)
+  const taskId = Number(authority.task.id)
   const taskRepoId = Number(authority.repo.id)
+  const declaredIds = numberArray(authority.task.credentialIds)
   const [credential] = await db
     .select()
     .from(credentials)
     .where(and(eq(credentials.id, p.credentialId), isNull(credentials.deletedAt)))
   if (!credential) throw new RpcError('ObjectNotFound', '该凭证已被删除')
-  const isTaskCredential = credential.taskId !== null && credential.taskId !== undefined
-  if (isTaskCredential) {
-    // task 分支必须在个人分支之前：task 凭证 owner/repo 皆空，否则会误入个人分支。
-    if (Number(credential.taskId) !== Number(authority.task.id))
-      throw new RpcError('PermissionDenied', '该凭证属于其他任务，不能在本任务使用')
-  } else if (credential.repoId === null) {
-    const ownerUserId = credential.ownerUserId === null ? null : Number(credential.ownerUserId)
-    const [ownerUser] =
-      ownerUserId === null
-        ? []
-        : await db
-            .select({ displayName: users.displayName, status: users.status })
-            .from(users)
-            .where(eq(users.id, ownerUserId))
-            .limit(1)
-    const ownerName = ownerUser?.displayName ?? '该用户'
-    const [agentComputer] = await db
-      .select({ ownerUserId: computers.ownerUserId })
-      .from(computers)
-      .where(eq(computers.id, Number(authority.agent.computerId)))
-      .limit(1)
-    if (ownerUserId === null || !agentComputer || Number(agentComputer.ownerUserId) !== ownerUserId)
-      throw new RpcError(
-        'PermissionDenied',
-        `这是 ${ownerName} 的个人凭证，仅 ${ownerName} 的智能体可使用`,
-      )
-    if (ownerUser?.status !== 'active') throw new RpcError('PermissionDenied', '该凭证已冻结')
-  } else {
-    const [access] = await db
-      .select({ id: credentialRepos.id })
-      .from(credentialRepos)
-      .where(
-        and(
-          eq(credentialRepos.credentialId, p.credentialId),
-          eq(credentialRepos.repoId, taskRepoId),
-        ),
-      )
-      .limit(1)
-    if (!access)
-      throw new RpcError('PermissionDenied', '该凭证没有共享给本库；请让负责方共享或新建')
-    const [ownerRepo] = await db
-      .select({ deletedAt: repos.deletedAt })
-      .from(repos)
-      .where(eq(repos.id, Number(credential.repoId)))
-      .limit(1)
-    if (!ownerRepo || ownerRepo.deletedAt !== null)
-      throw new RpcError('PermissionDenied', '该凭证已冻结')
-  }
+  const ownerTaskId =
+    credential.taskId === null || credential.taskId === undefined ? null : Number(credential.taskId)
+  const ownerRepoId =
+    credential.repoId === null || credential.repoId === undefined ? null : Number(credential.repoId)
+  // task 凭证 owner/repo 皆空：先判 task，再判个人，顺序不能反。
+  const isTaskCredential = ownerTaskId !== null
+  const isPersonalCredential = ownerTaskId === null && ownerRepoId === null
+  const ownerUserId = credential.ownerUserId === null ? null : Number(credential.ownerUserId)
+  const [ownerUser] =
+    isPersonalCredential && ownerUserId !== null
+      ? await db
+          .select({ displayName: users.displayName, status: users.status })
+          .from(users)
+          .where(eq(users.id, ownerUserId))
+          .limit(1)
+      : []
+  const [agentComputer] = isPersonalCredential
+    ? await db
+        .select({ ownerUserId: computers.ownerUserId })
+        .from(computers)
+        .where(eq(computers.id, Number(authority.agent.computerId)))
+        .limit(1)
+    : []
+  const [shared] =
+    ownerTaskId === null && ownerRepoId !== null
+      ? await db
+          .select({ id: credentialRepos.id })
+          .from(credentialRepos)
+          .where(
+            and(
+              eq(credentialRepos.credentialId, p.credentialId),
+              eq(credentialRepos.repoId, taskRepoId),
+            ),
+          )
+          .limit(1)
+      : []
+  const [ownerRepo] =
+    ownerTaskId === null && ownerRepoId !== null
+      ? await db
+          .select({ deletedAt: repos.deletedAt })
+          .from(repos)
+          .where(eq(repos.id, ownerRepoId))
+          .limit(1)
+      : []
+  const computerOwnerId =
+    agentComputer?.ownerUserId === null || agentComputer?.ownerUserId === undefined
+      ? null
+      : Number(agentComputer.ownerUserId)
+  const verdict = judgeCredentialAccess(credential, {
+    declared: declaredIds.includes(p.credentialId),
+    taskId,
+    taskRepoId,
+    personalOwner: { kind: 'session', computerOwnerId },
+    ownerRepoLive: ownerRepo !== undefined && ownerRepo.deletedAt === null,
+    sharedToTaskRepo: shared !== undefined,
+    ownerUserActive: ownerUser?.status === 'active',
+  })
+  if (!verdict.usable)
+    throw new RpcError(
+      'PermissionDenied',
+      credentialAccessMessage(verdict.reason, ownerUser?.displayName ?? '该用户'),
+    )
   const box = ctx.deps.secretBox
   const envText = box.open(SECRET_AAD.credentialsEnvText, credential.envText)
   const files = (

@@ -94,6 +94,7 @@ export interface TaskActions {
     repoId: number
     title: string
     description?: string
+    credentialIds?: number[]
     isRecurring?: boolean
     recurrenceRule?: string | null
     dtstart?: number | null
@@ -133,6 +134,7 @@ export interface TaskActions {
       dtstart?: number | null
       recurringAgentIds?: number[]
       repoId?: number
+      credentialIds?: number[]
     },
   ) => Promise<void>
   updateAutoFollowUp: (id: number, enabled: boolean) => Promise<void>

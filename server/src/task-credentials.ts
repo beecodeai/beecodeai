@@ -44,6 +44,54 @@ export async function resolveTaskCredentialIds(
   return result
 }
 
+/** 纯清正文 + 软删给定行；调用方保证 id 已按需过滤（本任务 / 未删）。 */
+async function clearCredentialSecrets(
+  tx: CredentialTx,
+  ids: number[],
+  at: number,
+): Promise<number[]> {
+  const unique = [...new Set(ids.map((id) => Number(id)))]
+  if (unique.length === 0) return []
+  await tx
+    .update(credentials)
+    .set({ envText: '', deletedAt: at, updatedAt: at })
+    .where(inArray(credentials.id, unique))
+  await tx
+    .update(credentialFiles)
+    .set({ content: '', sizeBytes: 0, updatedAt: at })
+    .where(inArray(credentialFiles.credentialId, unique))
+  return unique
+}
+
+/**
+ * task/update 移除凭证时用：只处理 candidateIds 里属于本任务（credentials.taskId == taskId）
+ * 且未删的行。候选里即使混入库 / 个人凭证 id 也不会命中，绝不误删。
+ */
+export async function clearRemovedTaskScopedCredentials(
+  tx: CredentialTx,
+  taskId: number,
+  candidateIds: number[],
+  at: number,
+): Promise<number[]> {
+  const unique = [...new Set(candidateIds.map((id) => Number(id)))]
+  if (unique.length === 0) return []
+  const rows = await tx
+    .select({ id: credentials.id })
+    .from(credentials)
+    .where(
+      and(
+        inArray(credentials.id, unique),
+        eq(credentials.taskId, taskId),
+        isNull(credentials.deletedAt),
+      ),
+    )
+  return clearCredentialSecrets(
+    tx,
+    rows.map((row) => Number(row.id)),
+    at,
+  )
+}
+
 /**
  * 任务关闭 / 仓库删除时清空任务作用域凭证：清 envText、文件 content、sizeBytes=0、软删，
  * 并从 tasks.credentialIds 摘除这批 id。无文件 IO（替换旧的附件字节删除）。
@@ -59,14 +107,7 @@ export async function deleteTaskCredentials(
     .where(and(eq(credentials.taskId, taskId), isNull(credentials.deletedAt)))
   const ids = rows.map((row) => Number(row.id))
   if (ids.length === 0) return
-  await tx
-    .update(credentials)
-    .set({ envText: '', deletedAt: at, updatedAt: at })
-    .where(inArray(credentials.id, ids))
-  await tx
-    .update(credentialFiles)
-    .set({ content: '', sizeBytes: 0, updatedAt: at })
-    .where(inArray(credentialFiles.credentialId, ids))
+  const cleared = await clearCredentialSecrets(tx, ids, at)
   const [task] = await tx
     .select({ credentialIds: tasks.credentialIds })
     .from(tasks)
@@ -76,7 +117,7 @@ export async function deleteTaskCredentials(
   await tx
     .update(tasks)
     .set({
-      credentialIds: numberArray(task.credentialIds).filter((id) => !ids.includes(Number(id))),
+      credentialIds: numberArray(task.credentialIds).filter((id) => !cleared.includes(Number(id))),
       updatedAt: at,
     })
     .where(eq(tasks.id, taskId))

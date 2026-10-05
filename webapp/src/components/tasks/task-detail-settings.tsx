@@ -20,6 +20,7 @@ import {
   validateRecurringState,
 } from '@/components/tasks/recurring-settings.js'
 import { SetParentPicker } from '@/components/tasks/set-parent-picker.js'
+import { TaskCredentialCard } from '@/components/tasks/task-credential-card.js'
 import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
 import { selectOwnerCandidates, TaskOwnerSheet } from '@/components/tasks/task-owner-sheet.js'
 import { TitleField } from '@/components/tasks/title-field.js'
@@ -423,6 +424,16 @@ export function TaskDetailSettings({
             </>
           )}
         </FormCard>
+
+        {/* 任务凭证：能力不是定义，独立卡；open（待办/进行中）可移除，添加仅重复任务待办 */}
+        <TaskCredentialCard
+          taskId={task.id}
+          repoId={task.repoId}
+          credentialIds={task.credentialIds ?? []}
+          isRecurring={task.isRecurring === true}
+          isPending={isPending}
+          canEdit={!isClosed}
+        />
 
         {/* 操作卡：负责人 → 关注动态 → 置顶 → 父任务 */}
         <FormCard className="mt-5">

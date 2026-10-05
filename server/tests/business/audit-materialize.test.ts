@@ -109,7 +109,7 @@ describe.sequential('audit daemon materialize', () => {
       'INSERT INTO "repoMembers" ("repoId","userId","role","createdAt","updatedAt") VALUES (1,1,$$member$$,1,1)',
     )
     await target.query(
-      'INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","pausedAgentIds","executorAgentId","reviewerAgentId","lastEventId","relatedIds","createdAt","updatedAt","closedAt","isRecurring","recurrenceRule","dtstart","lastTriggeredAt","recurringAgentIds","nextRunAt","workflowStage","privilegedMode","credentialIds","referencedRepoIds","autoFollowUpEnabled","autoFollowUpLastActivityAt") VALUES (1,1,$$Task$$,$$Description$$,$$open$$,$$[1]$$::jsonb,$$[]$$::jsonb,NULL,NULL,3,$$[]$$::jsonb,1,1,NULL,false,NULL,NULL,NULL,$$[]$$::jsonb,NULL,$$discussing$$,false,$$[]$$::jsonb,$$[2]$$::jsonb,false,NULL)',
+      'INSERT INTO "tasks" ("id","repoId","title","description","status","agentIds","pausedAgentIds","executorAgentId","reviewerAgentId","lastEventId","relatedIds","createdAt","updatedAt","closedAt","isRecurring","recurrenceRule","dtstart","lastTriggeredAt","recurringAgentIds","nextRunAt","workflowStage","privilegedMode","credentialIds","referencedRepoIds","autoFollowUpEnabled","autoFollowUpLastActivityAt") VALUES (1,1,$$Task$$,$$Description$$,$$open$$,$$[1]$$::jsonb,$$[]$$::jsonb,NULL,NULL,3,$$[]$$::jsonb,1,1,NULL,false,NULL,NULL,NULL,$$[]$$::jsonb,NULL,$$discussing$$,false,$$[1,10]$$::jsonb,$$[2]$$::jsonb,false,NULL)',
     )
     await target.query(
       'INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","lastStatus","lastStatusAt","createdAt","updatedAt","desiredEndedAt") VALUES (1,1,1,1,$$active$$,NULL,NULL,NULL,1,1,NULL)',

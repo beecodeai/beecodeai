@@ -21,6 +21,7 @@ const EXPECTED_NON_NONE = new Set([
   'session/runtimeInfo',
   'session/status',
   'task/get',
+  'task/getCredentials',
   'task/getEvents',
   'task/list',
   'task/search',

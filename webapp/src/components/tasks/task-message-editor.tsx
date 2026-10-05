@@ -171,6 +171,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     useEffect(() => {
       const client = getClient()
       if (!client) return
+      // undefined = 全允许；显式不含 credential（创建/详情描述）时连候选都不拉。
+      if (allowedCategories !== undefined && !allowedCategories.includes('credential')) return
       let cancelled = false
       const load = async () => {
         try {
@@ -196,7 +198,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       return () => {
         cancelled = true
       }
-    }, [repoId, currentUserId])
+    }, [repoId, currentUserId, allowedCategories])
 
     // ── Repo Picker ──
 
@@ -795,15 +797,17 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             >
               {uploading ? <Loader2 size={20} className="animate-spin" /> : <Paperclip size={20} />}
             </button>
-            <button
-              type="button"
-              onClick={() => setCredentialPickerOpen(true)}
-              disabled={actionDisabled}
-              className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
-              title="引用凭证"
-            >
-              <KeyRound size={20} />
-            </button>
+            {(!allowedCategories || allowedCategories.includes('credential')) && (
+              <button
+                type="button"
+                onClick={() => setCredentialPickerOpen(true)}
+                disabled={actionDisabled}
+                className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
+                title="引用凭证"
+              >
+                <KeyRound size={20} />
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setRepoPickerOpen(true)}
