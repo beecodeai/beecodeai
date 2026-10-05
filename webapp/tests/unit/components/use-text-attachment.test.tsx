@@ -161,6 +161,24 @@ describe('useTextAttachment', () => {
     expect(mockReadAccess).not.toHaveBeenCalled()
   })
 
+  it('returns the Workfile relay URL for HTML without a body request', async () => {
+    mockHeadAccess.mockResolvedValue(
+      headResponse({ 'content-type': 'text/html; charset=utf-8', 'content-length': '512' }),
+    )
+    const { result } = renderHook(() =>
+      useTextAttachment('mention://workfile/12/345.html', onClose),
+    )
+
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(result.current).toMatchObject({
+      status: 'ready',
+      disposition: 'html',
+      htmlUrl: accessUrl,
+      fileSize: 512,
+    })
+    expect(mockReadAccess).not.toHaveBeenCalled()
+  })
+
   it('hands a known oversized text file to external without issuing a GET', async () => {
     mockHeadAccess.mockResolvedValue(
       headResponse({
