@@ -538,6 +538,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           recurrenceRule: updates.recurrenceRule,
           dtstart: updates.dtstart,
           recurringAgentIds: updates.recurringAgentIds,
+          repoId: updates.repoId,
         }),
       reconcile: () => get().loadTask(id),
     })
@@ -598,25 +599,6 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
     const config = fromApi(res)
     set((state) => mergeTaskState(state, config))
     return config
-  },
-
-  changeRepo: async (id, targetRepoId, confirmReset) => {
-    const client = getClient()
-    if (!client) throw new Error('未连接服务器')
-    const res = await executeCentralMutation({
-      mutate: () =>
-        client.task.changeRepo({
-          id,
-          repoId: targetRepoId,
-          ...(confirmReset ? { confirmReset: true } : {}),
-        }),
-      reconcile: () => get().loadTask(id),
-    })
-    const task = fromApi(res.task)
-    if (!res.resetRequired) {
-      set((state) => mergeTaskState(state, task))
-    }
-    return { task, resetRequired: res.resetRequired }
   },
 
   closeTask: async (id, permanent) => {

@@ -30,3 +30,6 @@ data/
 
 /artifacts/p2-acceptance-*.json
 proposals/
+
+# Playwright CLI session
+.playwright-cli/

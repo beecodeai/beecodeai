@@ -176,12 +176,12 @@ describe('repo soft delete = physical delete (read entries)', () => {
     }
   })
 
-  it('已删库：canUseRepo false、task/close 403、task/changeRepo 404', async () => {
+  it('已删库：canUseRepo false、task/close 403、task/update 404', async () => {
     await rpc('repo/delete', { id: 1 }, A.token)
     clearRepoVisibilityCache()
     expect(await canUseRepo(db.orm, { userId: A.id, isSuperAdmin: false }, 1)).toBe(false)
     expect((await rpc('task/close', { id: 1 }, A.token)).response.status).toBe(403)
-    expect((await rpc('task/changeRepo', { id: 1, repoId: 2 }, A.token)).response.status).toBe(404)
+    expect((await rpc('task/update', { id: 1, repoId: 2 }, A.token)).response.status).toBe(404)
     expect(
       (await rpc('task/setParent', { id: 1, parentTaskId: null }, A.token)).response.status,
     ).toBe(404)

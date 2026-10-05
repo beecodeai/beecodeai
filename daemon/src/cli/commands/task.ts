@@ -5,7 +5,7 @@
  * beecodeai task list [--status open|closed|all] [--repo-id <repo>] [--limit <n>] [--cursor <cursor>]
  * beecodeai task get --id <id>
  * beecodeai task search <query> [--repo-id <ids>] [--offset <n>]
- * beecodeai task update --id <id> [--title <title>]
+ * beecodeai task update --id <id> [--repo-id <repo>] [--title <title>]
  * beecodeai task close --id <id> [--permanent]
  * beecodeai task reopen --id <id>
  * beecodeai task auto-follow-up --id <id> --disable
@@ -113,7 +113,7 @@ function parseOffset(value: string): number {
 }
 
 export function registerTaskCommands(program: Command, services: CliCommandServices): void {
-  const { output, serverApiCall, withErrorHandling, write } = services
+  const { output, serverApiCall, withErrorHandling } = services
   const currentAuthor = () => author(services)
   const task = addPublicCommand(program, 'task')
 
@@ -251,12 +251,14 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .description('更新任务')
     .requiredOption('--id <id>', '任务 ID', parseTaskId)
     .option('--title <title>', '新标题')
+    .option('--repo-id <repo>', '更换任务代码库（仅未开始的任务）', parsePositiveId)
     .option('--description <desc>', '任务描述（仅待办任务可修改）')
     .option('--description-file <path>', '从文件读取任务描述（仅待办任务可修改）')
     .action(
       withErrorHandling(
         async (opts: {
           id: number
+          repoId?: number
           title?: string
           description?: string
           descriptionFile?: string
@@ -269,6 +271,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
             : opts.description
           const params: Record<string, unknown> = { id: opts.id, ...currentAuthor() }
           if (opts.title) params.title = opts.title
+          if (opts.repoId !== undefined) params.repoId = opts.repoId
           if (description !== undefined) params.description = description
           const result = await serverApiCall('task/update', params)
           output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
@@ -341,40 +344,6 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
         })
         output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
       }),
-    )
-
-  // task change-repo
-  task
-    .command('change-repo')
-    .description('更换任务代码库；存在执行数据时需使用 --confirm-reset 确认清理')
-    .requiredOption('--id <id>', '任务 ID', parseTaskId)
-    .requiredOption('--target-repo-id <repo>', '目标项目 ID', parsePositiveId)
-    .option('--confirm-reset', '确认清理执行数据后更换代码库')
-    .action(
-      withErrorHandling(
-        async (opts: { id: number; targetRepoId: number; confirmReset?: boolean }) => {
-          const params: Record<string, unknown> = {
-            id: opts.id,
-            repoId: opts.targetRepoId,
-          }
-          if (opts.confirmReset) params.confirmReset = true
-          const result = await serverApiCall('task/changeRepo', params)
-          output(result, (data) => {
-            const response = data as {
-              task: Record<string, unknown>
-              resetRequired: boolean
-            }
-            if (response.resetRequired) {
-              write(
-                '更换代码库需要清理执行数据。确认后将停止并移除 Agent、关闭自动跟进和重复调度，将现有 Session 重置，并删除消息及 managed workdir。',
-              )
-              write('确认继续请重新执行并添加 --confirm-reset。')
-              return
-            }
-            return pickFields(response.task, TASK_DETAIL_FIELDS)
-          })
-        },
-      ),
     )
 
   // task events

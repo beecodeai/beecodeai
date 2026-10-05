@@ -1,0 +1,76 @@
+import { eq } from 'drizzle-orm'
+import { objectNotFound } from './business-shared.js'
+import { repos, sessions, taskEvents, tasks } from './db/schema.js'
+import { canUseRepo, isRepoOwnerCandidate, type RepoReadActor } from './repo-visibility.js'
+import { RpcError } from './rpc.js'
+import { enqueueSearchRefreshes } from './search/search-outbox.js'
+import { type LockedTask, type TaskTransaction } from './task-events.js'
+
+/**
+ * 任务换库的唯一实现（task/update 在事务内调用）。
+ *
+ * 只允许「未分配执行者且从未有过会话」的任务换库：一旦分配执行者或拥有过会话，
+ * 执行环境（workdir/会话/凭证物化）已建立，禁止换库，要换只能新建任务。
+ * 写入 repoId 时清掉执行态字段（特权 / 自动跟进），并对任务与全部事件重建搜索索引。
+ * 调用方保证 targetRepoId 与 task.repoId 不同。
+ */
+export async function applyRepoChange(
+  tx: TaskTransaction,
+  actor: RepoReadActor,
+  task: LockedTask,
+  targetRepoId: number,
+): Promise<void> {
+  const [targetRepo] = await tx
+    .select({ id: repos.id, repoType: repos.repoType, deletedAt: repos.deletedAt })
+    .from(repos)
+    .where(eq(repos.id, targetRepoId))
+    .limit(1)
+    .for('update')
+  if (!targetRepo || targetRepo.repoType === 'systemTest' || targetRepo.deletedAt !== null)
+    objectNotFound('repo', targetRepoId)
+  if (!(await canUseRepo(tx, actor, Number(task.repoId))))
+    throw new RpcError('PermissionDenied', '你没有权限更换该任务的代码库')
+  if (!(await canUseRepo(tx, actor, targetRepoId)))
+    throw new RpcError('PermissionDenied', '你没有权限将任务移入该代码库')
+  const currentSessions = await tx
+    .select({ id: sessions.id })
+    .from(sessions)
+    .where(eq(sessions.taskId, task.id))
+  if (task.executorAgentId !== null || currentSessions.length > 0)
+    throw new RpcError('InvalidParams', '任务一旦分配执行者或拥有对话，就不能更换代码库')
+  const ownerUserId = task.ownerUserId === null ? null : Number(task.ownerUserId)
+  if (
+    ownerUserId !== null &&
+    (!(await isRepoOwnerCandidate(tx, Number(task.repoId), ownerUserId)) ||
+      !(await isRepoOwnerCandidate(tx, targetRepoId, ownerUserId)))
+  )
+    throw new RpcError('InvalidParams', '任务负责人必须同时能访问变更前后的两个代码库')
+  const [changed] = await tx
+    .update(tasks)
+    .set({
+      repoId: targetRepoId,
+      privilegedMode: false,
+      autoFollowUpEnabled: false,
+      autoFollowUpLastActivityAt: null,
+      updatedAt: Date.now(),
+    })
+    .where(eq(tasks.id, task.id))
+    .returning()
+  if (!changed) objectNotFound('task', task.id)
+  const eligibleEvents = await tx
+    .select({ id: taskEvents.id, content: taskEvents.content })
+    .from(taskEvents)
+    .where(eq(taskEvents.taskId, task.id))
+    .orderBy(taskEvents.id)
+    .limit(1_000)
+  await enqueueSearchRefreshes(
+    tx,
+    [
+      { kind: 'task', sourceId: task.id },
+      ...eligibleEvents
+        .filter((event) => event.content?.trim())
+        .map((event) => ({ kind: 'event' as const, sourceId: event.id })),
+    ],
+    changed.updatedAt,
+  )
+}

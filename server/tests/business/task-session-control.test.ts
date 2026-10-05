@@ -157,10 +157,10 @@ describe('S4 task & session control', () => {
     expect((await rpc(tokenB, 'task/close', { id: 2 })).response.status).toBe(200)
   })
 
-  it('changeRepo requires membership on both current and target repo', async () => {
-    expect((await rpc(tokenC, 'task/changeRepo', { id: 2, repoId: 2 })).response.status).toBe(403)
-    expect((await rpc(tokenB, 'task/changeRepo', { id: 2, repoId: 2 })).response.status).toBe(403)
-    expect((await rpc(tokenA, 'task/changeRepo', { id: 2, repoId: 2 })).response.status).toBe(200)
+  it('task/update requires membership on the current repo', async () => {
+    expect((await rpc(tokenC, 'task/update', { id: 2, repoId: 2 })).response.status).toBe(403)
+    expect((await rpc(tokenB, 'task/update', { id: 2, repoId: 2 })).response.status).toBe(403)
+    expect((await rpc(tokenA, 'task/update', { id: 2, repoId: 2 })).response.status).toBe(200)
   })
 
   it('repo/addAgent: only own Agent (members and owner); superadmin any', async () => {

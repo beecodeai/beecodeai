@@ -143,7 +143,6 @@ export const REPO_READ_SCOPE = {
   'session/status': { kind: 'session', param: 'sessionId' },
   'task/close': { kind: 'none' },
   'task/create': { kind: 'none' },
-  'task/changeRepo': { kind: 'none' },
   'task/get': { kind: 'task', param: 'id' },
   'task/getEvents': { kind: 'task', param: 'taskId' },
   'task/link': { kind: 'none' },

@@ -58,6 +58,7 @@ export interface CreateTaskParams {
 
 export interface UpdateTaskParams {
   id: number
+  repoId?: number
   title?: string
   description?: string
   /** 以下 recurring 字段由 Server task/update 接口持久化 */

@@ -93,7 +93,6 @@ const HUMAN_OR_AGENT = new Set<string>([
   'session/interrupt',
   'session/list',
   'session/messages',
-  'task/changeRepo',
   'task/close',
   'task/create',
   'task/get',
