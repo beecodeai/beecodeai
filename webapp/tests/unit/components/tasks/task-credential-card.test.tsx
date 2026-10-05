@@ -4,22 +4,15 @@ import { TaskCredentialCard } from '@/components/tasks/task-credential-card.js'
 
 const mocks = vi.hoisted(() => ({
   getCredentials: vi.fn(),
-  updateTask: vi.fn(),
-  toastError: vi.fn(),
 }))
 
 vi.mock('@/services/agent-client.js', () => ({
   getClient: () => ({ task: { getCredentials: mocks.getCredentials } }),
 }))
-vi.mock('@/services/task-store.js', () => ({
-  useTaskStore: (selector: (state: { updateTask: unknown }) => unknown) =>
-    selector({ updateTask: mocks.updateTask }),
-}))
 vi.mock('@/components/tasks/use-credential-candidates.js', () => ({
   useCredentialCandidates: () => ({ items: [], autoIds: [], loaded: true }),
 }))
 vi.mock('@/components/picker-modal.js', () => ({ PickerModal: () => null }))
-vi.mock('sonner', () => ({ toast: { error: mocks.toastError } }))
 
 const ITEMS = [
   { id: 1, name: '部署上传凭证', source: 'personal', ownerRepoName: null, available: true },
@@ -42,14 +35,12 @@ const ITEMS = [
 
 beforeEach(() => {
   mocks.getCredentials.mockReset()
-  mocks.updateTask.mockReset()
-  mocks.toastError.mockReset()
   mocks.getCredentials.mockResolvedValue({ items: ITEMS })
-  mocks.updateTask.mockResolvedValue(undefined)
 })
 
 function renderCard(patch: Record<string, unknown> = {}) {
-  return render(
+  const onDraftChange = vi.fn()
+  const view = render(
     <TaskCredentialCard
       taskId={1}
       repoId={1}
@@ -57,9 +48,11 @@ function renderCard(patch: Record<string, unknown> = {}) {
       isRecurring={true}
       isPending={true}
       canEdit={true}
+      onDraftChange={onDraftChange}
       {...patch}
     />,
   )
+  return { ...view, onDraftChange }
 }
 
 describe('TaskCredentialCard', () => {
@@ -71,39 +64,40 @@ describe('TaskCredentialCard', () => {
     expect(screen.getByText('beecodeai')).toBeTruthy()
     expect(screen.getByText('已失效')).toBeTruthy()
     expect(screen.getAllByText('移除')).toHaveLength(4)
-    // 待办不显示“运行中”提示
-    expect(screen.queryByText('运行中添加凭证，请在任务对话里引用。')).toBeNull()
   })
 
-  it('removes a credential by sending the remaining set', async () => {
-    renderCard()
-    await screen.findByText('部署上传凭证')
-    fireEvent.click(screen.getAllByText('移除')[0] as HTMLElement)
-    await waitFor(() =>
-      expect(mocks.updateTask).toHaveBeenCalledWith(1, { credentialIds: [2, 3, 4] }),
-    )
-  })
-
-  it('hides remove when not editable and add unless recurring pending', async () => {
-    const first = renderCard({ canEdit: false })
+  it('lays out add/remove per task state', async () => {
+    const closed = renderCard({ canEdit: false })
     await screen.findByText('部署上传凭证')
     expect(screen.queryAllByText('移除')).toHaveLength(0)
-    first.unmount()
-
-    const second = renderCard({ isRecurring: false })
-    await screen.findByText('部署上传凭证')
+    expect(screen.getByText('已关闭任务只读。')).toBeInTheDocument()
     expect(screen.queryByText('+ 添加凭证')).toBeNull()
-    second.unmount()
+    closed.unmount()
 
-    const third = renderCard({ isPending: false })
+    const running = renderCard({ isPending: false })
     await screen.findByText('部署上传凭证')
-    expect(screen.queryByText('+ 添加凭证')).toBeNull()
+    expect(screen.queryAllByText('移除')).toHaveLength(0)
     expect(screen.getByText('运行中添加凭证，请在任务对话里引用。')).toBeInTheDocument()
-    third.unmount()
+    expect(screen.queryByText('+ 添加凭证')).toBeNull()
+    running.unmount()
+
+    const nonRecurring = renderCard({ isRecurring: false })
+    await screen.findByText('部署上传凭证')
+    expect(screen.queryByText('+ 添加凭证')).toBeNull()
+    expect(screen.getAllByText('移除')).toHaveLength(4)
+    nonRecurring.unmount()
 
     renderCard()
     await screen.findByText('部署上传凭证')
-    expect(screen.getByText('+ 添加凭证')).toBeTruthy()
+    expect(screen.getByText('+ 添加凭证')).toBeInTheDocument()
+  })
+
+  it('edits a local draft and reports it upward on remove', async () => {
+    const view = renderCard()
+    await screen.findByText('部署上传凭证')
+    fireEvent.click(screen.getAllByText('移除')[0] as HTMLElement)
+    expect(view.onDraftChange).toHaveBeenLastCalledWith([2, 3, 4])
+    expect(screen.queryByText('部署上传凭证')).toBeNull()
   })
 
   it('does not offer add while loading and retries after a load failure', async () => {
@@ -114,7 +108,7 @@ describe('TaskCredentialCard', () => {
       }),
     )
     const view = renderCard()
-    expect(screen.getByText('加载中…')).toBeInTheDocument()
+    expect(screen.getByText('凭证加载中…')).toBeInTheDocument()
     expect(screen.queryByText('+ 添加凭证')).toBeNull()
     resolveLoad({ items: ITEMS })
     await screen.findByText('部署上传凭证')
