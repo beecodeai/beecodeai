@@ -7,7 +7,6 @@ const removeOptimisticComment = vi.fn()
 const loadTask = vi.fn()
 const fetchSessions = vi.fn()
 const updateAutoFollowUp = vi.fn()
-const setPinned = vi.fn()
 const closeTask = vi.fn()
 
 const { mockNavigate, mockToastInfo } = vi.hoisted(() => ({
@@ -30,7 +29,6 @@ vi.mock('@/services/task-store', () => ({
     loadTask,
     triggerTask: vi.fn(),
     updateAutoFollowUp,
-    setPinned,
   }),
 }))
 
@@ -56,7 +54,6 @@ describe('useTaskDetailActions comment payloads', () => {
     loadTask.mockReset().mockResolvedValue(undefined)
     fetchSessions.mockReset().mockResolvedValue(undefined)
     updateAutoFollowUp.mockReset().mockResolvedValue(undefined)
-    setPinned.mockReset().mockResolvedValue(undefined)
     closeTask.mockReset().mockResolvedValue(undefined)
     useUserCardStore.getState().close()
   })
@@ -162,14 +159,6 @@ describe('useTaskDetailActions comment payloads', () => {
     expect(updateAutoFollowUp).toHaveBeenCalledWith(1, true)
   })
 
-  it('updates pinning through the Task action', async () => {
-    const { result } = renderHook(() => useTaskDetailActions(1))
-
-    await act(() => result.current.handlePinnedChange(true))
-
-    expect(setPinned).toHaveBeenCalledWith(1, true)
-  })
-
   it('exposes a close failure to the confirmation sheet', async () => {
     closeTask.mockRejectedValueOnce(new Error('关闭任务失败'))
     const { result } = renderHook(() => useTaskDetailActions(1))
@@ -237,22 +226,5 @@ describe('useTaskDetailActions comment payloads', () => {
     })
 
     expect(mockNavigate).toHaveBeenCalledWith('/memories/88')
-  })
-
-  it('moves all agents to pending via a comment with remove_agent changes', async () => {
-    const { result } = renderHook(() => useTaskDetailActions(1))
-
-    await act(() => result.current.handleMoveToPending([2, 3], [4]))
-
-    expect(addComment).toHaveBeenCalledWith({
-      taskId: 1,
-      content: '',
-      agentChanges: [
-        { action: 'remove_agent', agentId: 2 },
-        { action: 'remove_agent', agentId: 3 },
-        { action: 'remove_agent', agentId: 4 },
-      ],
-    })
-    expect(fetchSessions).toHaveBeenCalledWith(1)
   })
 })

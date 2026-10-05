@@ -596,6 +596,60 @@ describe('task collaboration (S1)', () => {
     expect(newNonCandidate.body.code).toBe('AgentNotAvailable')
   })
 
+  it('locks recurring settings once running, keeps the open title editable, and locks both when closed', async () => {
+    const repoId = await createRepoAs(userA.token, 'collab-state-locks')
+    await target.client.query('UPDATE "repos" SET "agentIds"=$1::jsonb WHERE "id"=$2', [
+      '[1]',
+      repoId,
+    ])
+    clearRepoVisibilityCache()
+    const task = await createTaskAs(userA.token, repoId, 'Lock me')
+
+    // 待办：重复设置可改
+    const backlogRecurring = await rpcAs(userA.token, 'task/update', {
+      id: task.id,
+      isRecurring: true,
+      recurrenceRule: 'FREQ=DAILY',
+      dtstart: Date.now(),
+      recurringAgentIds: [1],
+    })
+    expect(backlogRecurring.response.status).toBe(200)
+
+    // 加入 Agent → 进行中
+    const joined = await rpcAs(userA.token, 'comment/create', {
+      taskId: task.id,
+      content: mentionAgent(1, 'Agent A'),
+    })
+    expect(joined.response.status).toBe(200)
+
+    // 进行中：重复设置锁定，标题仍可改
+    const recurringLocked = await rpcAs(userA.token, 'task/update', {
+      id: task.id,
+      recurrenceRule: 'FREQ=WEEKLY',
+    })
+    expect(recurringLocked.response.status).toBe(400)
+    expect(String(recurringLocked.body.message)).toContain('重复任务设置不可修改')
+
+    const renamed = await rpcAs(userA.token, 'task/update', { id: task.id, title: 'Renamed' })
+    expect(renamed.response.status).toBe(200)
+    expect(renamed.body.title).toBe('Renamed')
+
+    // 关闭后：标题与重复设置都锁定
+    const closed = await rpcAs(userA.token, 'task/close', { id: task.id })
+    expect(closed.response.status).toBe(200)
+
+    const titleLocked = await rpcAs(userA.token, 'task/update', { id: task.id, title: 'Nope' })
+    expect(titleLocked.response.status).toBe(400)
+    expect(String(titleLocked.body.message)).toContain('任务已关闭，标题不可修改')
+
+    const recurringClosed = await rpcAs(userA.token, 'task/update', {
+      id: task.id,
+      isRecurring: false,
+    })
+    expect(recurringClosed.response.status).toBe(400)
+    expect(String(recurringClosed.body.message)).toContain('任务已关闭')
+  })
+
   it('rejects adding a repo member Agent whose Computer was deleted', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-computer-deleted')
     await target.client.query('UPDATE "repos" SET "agentIds"=$1::jsonb WHERE "id"=$2', [

@@ -1,4 +1,4 @@
-import { AtSign, CircleCheck, GitBranch, Loader2, Play, RotateCcw } from 'lucide-react'
+import { AtSign, CircleCheck, GitBranch, Loader2, Play, RotateCcw, TimerReset } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Button,
@@ -24,6 +24,11 @@ interface TaskInputQuickActionsProps {
   closing: boolean
   reopening: boolean
   selectedWorkflowAction: WorkflowAction | null
+  /** 运行中任务显示「自动跟进」开关；待办 / 已关闭不显示。 */
+  showAutoFollowUp?: boolean
+  autoFollowUpEnabled?: boolean
+  autoFollowUpPending?: boolean
+  onToggleAutoFollowUp?: (enabled: boolean) => void
   onTrigger?: () => void
   onOpenAgents: () => void
   onOpenWorkflow: () => void
@@ -41,6 +46,10 @@ export function TaskInputQuickActions({
   closing,
   reopening,
   selectedWorkflowAction,
+  showAutoFollowUp = false,
+  autoFollowUpEnabled = false,
+  autoFollowUpPending = false,
+  onToggleAutoFollowUp,
   onTrigger,
   onOpenAgents,
   onOpenWorkflow,
@@ -175,6 +184,25 @@ export function TaskInputQuickActions({
           <GitBranch size={13} />
           {selectedWorkflowAction ? WORKFLOW_ACTION_LABELS[selectedWorkflowAction] : '流程'}
         </button>
+
+        {showAutoFollowUp && (
+          <button
+            type="button"
+            aria-label="自动跟进"
+            aria-pressed={autoFollowUpEnabled}
+            onClick={() => onToggleAutoFollowUp?.(!autoFollowUpEnabled)}
+            disabled={autoFollowUpPending || sending}
+            className={cn(
+              'inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[14px] font-medium transition-all active:scale-95 disabled:opacity-50',
+              autoFollowUpEnabled
+                ? 'bg-primary/10 text-primary'
+                : 'bg-[#F5F5F5] text-[#333] hover:bg-[#EDEDED]',
+            )}
+          >
+            <TimerReset size={13} />
+            自动跟进
+          </button>
+        )}
 
         {isClosed ? (
           <button

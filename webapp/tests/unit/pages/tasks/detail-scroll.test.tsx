@@ -79,7 +79,6 @@ vi.mock('@/components/tasks/agent-button-row', () => ({
 vi.mock('@/components/tasks/task-detail-header', () => ({
   TaskDetailHeader: () => <div data-testid="task-header">header</div>,
 }))
-vi.mock('@/components/tasks/task-detail-sheet', () => ({ TaskDetailSheet: () => null }))
 vi.mock('@/components/tasks/task-input-bar', () => ({
   TaskInputBar: () => <input data-testid="task-input" aria-label="评论输入" />,
 }))

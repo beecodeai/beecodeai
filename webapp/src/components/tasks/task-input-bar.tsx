@@ -41,6 +41,7 @@ import {
   agentChangesEqual,
   toggleMentionedAgentRole,
 } from '@/lib/task-agent-changes.js'
+import { isTaskRunning } from '@/lib/task-state.js'
 import {
   isHumanWorkflowContentOptional,
   type WorkflowAction,
@@ -81,6 +82,10 @@ interface TaskInputBarProps {
   /** 任务所属代码库 ID（用于置灰当前代码库） */
   repoId?: number
   task?: TaskConfig
+  /** 自动跟进即时开关（运行中任务由快捷区展示） */
+  autoFollowUpEnabled?: boolean
+  autoFollowUpPending?: boolean
+  onToggleAutoFollowUp?: (enabled: boolean) => void
   /** 当前用户 id（人类候选排除自己用；测试环境可不传） */
   currentUserId?: number
 }
@@ -129,6 +134,9 @@ export function TaskInputBar({
   privilegedMode = false,
   repoId,
   task,
+  autoFollowUpEnabled = false,
+  autoFollowUpPending = false,
+  onToggleAutoFollowUp,
   currentUserId,
 }: TaskInputBarProps) {
   const editorRef = useRef<TaskMessageEditorRef>(null)
@@ -388,6 +396,8 @@ export function TaskInputBar({
   )
   // 占位文案保持简单直接，不随流程动作变化。
   const placeholder = '输入评论...'
+  // 自动跟进是运行态开关：待办（无 Agent）与已关闭都不显示。
+  const showAutoFollowUp = task !== undefined && !isClosed && isTaskRunning(task)
 
   return (
     <div className="shrink-0" style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}>
@@ -408,6 +418,10 @@ export function TaskInputBar({
           closing={closing}
           reopening={reopening}
           selectedWorkflowAction={selectedWorkflowAction}
+          showAutoFollowUp={showAutoFollowUp}
+          autoFollowUpEnabled={autoFollowUpEnabled}
+          autoFollowUpPending={autoFollowUpPending}
+          onToggleAutoFollowUp={onToggleAutoFollowUp}
           onTrigger={onTrigger}
           onOpenAgents={openMentionPicker}
           onOpenWorkflow={() => setWorkflowSheetOpen(true)}

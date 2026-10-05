@@ -17,6 +17,16 @@ import {
 } from '@/lib/task-workflow.js'
 import { cn } from '@/lib/utils.js'
 
+const DANGER_ACTIONS: readonly WorkflowAction[] = ['reject', 'rediscuss', 'end']
+const SECONDARY_ACTIONS: readonly WorkflowAction[] = ['enter-privileged', 'exit-privileged']
+
+/** 流程动作的按钮规格：主（实心）/ 危险（浅红）/ 次要（描边）。 */
+function workflowActionVariant(action: WorkflowAction): 'primary' | 'danger' | 'secondary' {
+  if (DANGER_ACTIONS.includes(action)) return 'danger'
+  if (SECONDARY_ACTIONS.includes(action)) return 'secondary'
+  return 'primary'
+}
+
 interface WorkflowSheetProps {
   open: boolean
   currentStage: WorkflowStage
@@ -104,9 +114,9 @@ export function WorkflowSheet({
             })}
           </div>
 
-          <div className="mt-4 space-y-2">
+          <div className="mt-4 space-y-2.5">
             {actions.map((action) => {
-              const destructive = ['reject', 'rediscuss', 'end'].includes(action)
+              const variant = workflowActionVariant(action)
               const active = selectedAction === action
               return (
                 <button
@@ -114,10 +124,10 @@ export function WorkflowSheet({
                   type="button"
                   onClick={() => select(action)}
                   className={cn(
-                    'w-full rounded-xl border px-4 py-3 text-[15px] font-semibold transition active:scale-[0.99]',
-                    destructive
-                      ? 'border-red-200 bg-red-50 text-red-600'
-                      : 'border-primary bg-primary text-primary-foreground',
+                    'h-[46px] w-full rounded-xl text-[15px] font-semibold transition active:scale-[0.99]',
+                    variant === 'danger' && 'border border-red-200 bg-red-50 text-red-600',
+                    variant === 'secondary' && 'border border-border bg-background text-foreground',
+                    variant === 'primary' && 'bg-primary text-primary-foreground',
                     active && 'ring-2 ring-primary/25 ring-offset-1',
                   )}
                 >
