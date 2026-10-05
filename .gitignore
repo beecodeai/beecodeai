@@ -33,3 +33,4 @@ proposals/
 
 # Playwright CLI session
 .playwright-cli/
+output/

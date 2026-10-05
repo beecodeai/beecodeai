@@ -28,6 +28,7 @@
     "auth:recover": "node dist/auth-recovery.js",
     "backfill:task-collaboration": "node dist/backfill-task-collaboration.js",
     "backfill:attachment-created-by": "node dist/backfill-attachment-created-by.js",
+    "backfill:repo-membership": "node dist/backfill-repo-membership.js",
     "backfill:secret-encryption": "node dist/backfill-secret-encryption.js",
     "import:memory-canon": "node dist/import-memory-canon.js"
   },

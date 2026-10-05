@@ -40,6 +40,3 @@ JOIN repos r ON r.id = req.repo_id
 LEFT JOIN actual ac ON ac.repo_id = req.repo_id AND ac.uid = req.uid
 WHERE ac.uid IS NULL
 ORDER BY req.repo_id, req.src, req.uid;
-
--- 可见性档位分布：确认 0048 删列不会丢失 private 值（应全为 internal）。
-SELECT visibility, count(*) FROM repos GROUP BY visibility ORDER BY visibility;

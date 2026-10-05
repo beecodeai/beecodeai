@@ -65,16 +65,20 @@ Workfile 使用 `mention://workfile/<computerId>/<fileId>.<ext>` 引用 Agent ex
 
 BASE-02 的迁移不回填存量 Repo 的 owner/成员/Agent 归属；存量必须由显式 map artifact 补齐，不能自动按 Computer owner 推导。
 
-`scripts/backfill-repo-membership-map.json` 是当前生产映射（每 Repo 的 Human = userId 1 maintainer；Agent = 其任务用过的代理，含已删除 Agent 作坏引用）。默认 dry-run：
+回填脚本在 `src/backfill-repo-membership.ts`，编译进生产镜像 `dist/backfill-repo-membership.js`；由运维在 Server 容器内手工执行。map 每库可声明 `ownerUserId`（写 `repos.ownerUserId`，仅当为空）、`users`（写 `repoMembers`）、`agentIds`（并入 `repos.agentIds`）。默认 dry-run，先审阅再写入：
 
 ```bash
-set -a; source <PG17 env>; set +a
-npx tsx scripts/backfill-repo-membership.ts --map scripts/backfill-repo-membership-map.json
+docker compose -f <data-dir>/docker-compose.yaml exec -T server \
+  node dist/backfill-repo-membership.js --map - < repo-membership-map.json
+docker compose -f <data-dir>/docker-compose.yaml exec -T server \
+  node dist/backfill-repo-membership.js --map - --apply < repo-membership-map.json
 ```
 
-`--apply` 才在单事务内写入；未列出的 Repo 不动，默认跳过软删 Repo，可重复执行（幂等）。写入前先审阅 dry-run 计划。
+`--apply` 才在单事务内写入；未列出的 Repo 不动，默认跳过软删 Repo，只填空不覆盖已有 owner/成员，冲突只报告，可重复执行（幂等）。dry-run 摘要给出 ownerSets/memberAdds/agentAdds 与冲突（含 repoName 缺失/不一致），审阅后再 apply。
 
-`npx tsx` 经 `openDatabase()` 连接，默认会在连接时应用当前 checkout 的迁移。**发布前**对生产库做回填时加 `--no-migrate`：只写 `repoMembers`/`repos.agentIds`，不触发尚未发布的迁移（前提：库已在上一迁移 tip）；新 Server 启动时再应用迁移。
+`scripts/backfill-repo-membership-map.json` 是当前生产映射（每库 ownerUserId=1，Human=userId 1 maintainer；Agent = 其任务用过的代理，含已删除 Agent 作坏引用）。`scripts/repo-membership-coverage.sql` 是只读覆盖核对 SQL，用于准备/核对 map（升级后 schema 到 tip 才能跑）。
+
+本地源码直跑（开发）：`npx tsx src/backfill-repo-membership.ts --map scripts/backfill-repo-membership-map.json --no-migrate`。
 
 ## Container
 
