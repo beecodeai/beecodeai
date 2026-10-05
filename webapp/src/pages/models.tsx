@@ -34,7 +34,7 @@ export function Models() {
   if (!connected) {
     return (
       <PageLayout>
-        <PageHeader title="我的模型" backButton />
+        <PageHeader title="模型" backButton />
         <div className="flex flex-col items-center justify-center flex-1 text-muted-foreground gap-4 px-6">
           <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center">
             <CloudOff size={32} className="opacity-40" />
@@ -58,7 +58,7 @@ export function Models() {
   return (
     <PageLayout>
       <PageHeader
-        title="我的模型"
+        title="模型"
         backButton
         rightAction={
           <Button
@@ -151,21 +151,6 @@ export function Models() {
             </div>
           </div>
         )}
-
-        {/* 访问外部系统所需的凭证在各代码库的「凭证」页配置 */}
-        <div className="px-4 py-4">
-          <p className="text-xs text-muted-foreground text-center">
-            访问外部系统所需的凭证在{' '}
-            <button
-              type="button"
-              className="text-primary underline"
-              onClick={() => navigate('/repos')}
-            >
-              代码库
-            </button>{' '}
-            的「凭证」页配置。
-          </p>
-        </div>
       </div>
     </PageLayout>
   )

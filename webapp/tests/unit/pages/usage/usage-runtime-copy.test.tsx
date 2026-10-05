@@ -56,22 +56,20 @@ describe('用量页 Runtime 文案', () => {
   })
 
   it('uses generic page copy and static update time instead of limiting reports to Claude and Codex', () => {
-    const header = readUsageSource('src/pages/usage/components/UsageHeader.tsx')
     const meta = readUsageSource('src/pages/usage/components/UsageMeta.tsx')
-    const page = readUsageSource('src/pages/usage/index.tsx')
+    const page = readUsageSource('src/pages/performance/index.tsx')
 
-    expect(header).not.toContain('读取所选电脑的 Runtime 用量日志')
-    expect(header).not.toContain('北京时间')
-    expect(header).not.toContain('用量提取')
+    expect(page).not.toContain('读取所选电脑的 Runtime 用量日志')
+    expect(page).not.toContain('北京时间')
     // 刷新时间改为静态绝对时间，不再每秒重算
-    expect(`${header}\n${meta}`).not.toContain('formatRelativeTime')
-    expect(header).not.toContain('setInterval')
+    expect(meta).not.toContain('formatRelativeTime')
+    expect(meta).not.toContain('setInterval')
     expect(meta).toContain('formatTime(report.generatedAt)')
     // Runtime 卡片不再有分区标题，并且模型用量走全局排序
     expect(page).not.toContain('各 Runtime 用量')
     expect(page).toContain('sortUsageSources')
     expect(page).toContain('combineUsageModels')
-    expect(`${header}\n${meta}\n${page}`).not.toContain('Claude 与 Codex')
+    expect(`${meta}\n${page}`).not.toContain('Claude 与 Codex')
     expect(page).not.toContain('Claude + Codex')
   })
 })

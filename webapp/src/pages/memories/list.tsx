@@ -36,7 +36,7 @@ function MemoryList({
   scope: MemoryListScope
   ownerId: number
   title: string
-  backButton?: string
+  backButton?: string | boolean
   canDelete: boolean
 }) {
   const navigate = useNavigate()
@@ -208,7 +208,7 @@ export function UserMemories() {
       scope="user"
       ownerId={userId}
       title={title}
-      backButton="/home?tab=profile"
+      backButton
       canDelete={isSelf || runtime?.user?.isSuperAdmin === true}
     />
   )
