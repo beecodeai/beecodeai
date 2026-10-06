@@ -7,8 +7,8 @@ const mocks = vi.hoisted(() => ({
   serverBuild: {
     state: 'ready' as 'loading' | 'unavailable' | 'ready',
     buildId: '20260816051456-server',
+    deployment: 'prod' as string | null | undefined,
   },
-  refreshServerInfo: vi.fn(),
   enqueueDownload: vi.fn(),
 }))
 
@@ -20,7 +20,6 @@ vi.mock('@/lib/build-id', () => ({
 vi.mock('@/app/app-controller', () => ({
   useAppRuntime: () => ({
     serverBuild: mocks.serverBuild,
-    refreshServerInfo: mocks.refreshServerInfo,
   }),
 }))
 vi.mock('@/services/agent-client', () => ({
@@ -59,7 +58,31 @@ describe('About page', () => {
     expect(screen.getByRole('heading', { name: '关于' })).toBeInTheDocument()
     // 第一份列表是版本行；下载区是另一份列表
     expect(screen.getAllByRole('list')[0]?.children).toHaveLength(2)
-    expect(mocks.refreshServerInfo).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['prod', '艺爪编程'],
+    ['v6', '艺爪编程V6'],
+    ['dev', '艺爪编程开发版'],
+    [null, '艺爪编程'],
+  ] as const)('shows the product name for Server deployment %s', (deployment, name) => {
+    mocks.serverBuild = { state: 'ready', buildId: '20260816051456-server', deployment }
+    render(
+      <MemoryRouter>
+        <AboutPage />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText(name)).toBeInTheDocument()
+  })
+
+  it('falls back to the plain product name while the Server is unavailable', () => {
+    mocks.serverBuild = { state: 'unavailable' }
+    render(
+      <MemoryRouter>
+        <AboutPage />
+      </MemoryRouter>,
+    )
+    expect(screen.getByText('艺爪编程')).toBeInTheDocument()
   })
 
   it('links to the diagnostics log page', () => {

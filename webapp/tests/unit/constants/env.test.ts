@@ -20,6 +20,10 @@ describe('application environment', () => {
     expect(deploymentDisplayName('prod')).toBe('艺爪编程')
   })
 
+  it('falls back to the plain product name when the deployment is unknown', () => {
+    expect(deploymentDisplayName(null)).toBe('艺爪编程')
+  })
+
   it('packages prod with the fixed enterprise name', async () => {
     vi.resetModules()
     vi.stubEnv('BEECODEAI_APP_ENV', 'prod')

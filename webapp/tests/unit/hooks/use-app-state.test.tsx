@@ -187,44 +187,28 @@ describe('useAppState Server bootstrap', () => {
     expect(mocks.fetchLatestSessionSummaries).toHaveBeenCalledWith([101], { throwOnError: true })
     expect(mocks.loadTask).not.toHaveBeenCalled()
     expect(mocks.ensureConnected).toHaveBeenCalledOnce()
-    expect(result.current.serverBuild).toEqual({ state: 'ready', buildId: 'server-build-1' })
+    expect(result.current.serverBuild).toEqual({
+      state: 'ready',
+      buildId: 'server-build-1',
+      deployment: null,
+    })
   })
 
-  it('refreshes Server build information without rerunning product bootstrap', async () => {
+  it('carries the Server deployment into the global app state', async () => {
+    mocks.health.mockResolvedValue({
+      ok: true,
+      initialized: true,
+      buildId: 'server-build-1',
+      deployment: 'prod',
+    })
     const { result } = renderHook(() => useAppState())
+
     await waitFor(() => expect(result.current.status).toBe('ready'))
-    vi.clearAllMocks()
-    mocks.health.mockResolvedValue({ ok: true, initialized: true, buildId: 'server-build-2' })
-
-    await act(async () => result.current.refreshServerInfo())
-
-    expect(result.current.serverBuild).toEqual({ state: 'ready', buildId: 'server-build-2' })
-    expect(mocks.health).toHaveBeenCalledOnce()
-    expect(mocks.ensureConnected).not.toHaveBeenCalled()
-    expect(mocks.refreshTaskLists).not.toHaveBeenCalled()
-    expect(mocks.fetchLatestSessionSummaries).not.toHaveBeenCalled()
-  })
-
-  it('keeps the public Server refresh action stable across state updates', async () => {
-    const { result } = renderHook(() => useAppState())
-    await waitFor(() => expect(result.current.status).toBe('ready'))
-    const refreshServerInfo = result.current.refreshServerInfo
-    mocks.health.mockResolvedValue({ ok: true, initialized: true, buildId: 'server-build-2' })
-
-    await act(async () => result.current.refreshServerInfo())
-
-    expect(result.current.refreshServerInfo).toBe(refreshServerInfo)
-  })
-
-  it('keeps a ready product usable when a later Server build refresh fails', async () => {
-    const { result } = renderHook(() => useAppState())
-    await waitFor(() => expect(result.current.status).toBe('ready'))
-    mocks.health.mockRejectedValueOnce(new Error('offline'))
-
-    await act(async () => result.current.refreshServerInfo())
-
-    expect(result.current.status).toBe('ready')
-    expect(result.current.serverBuild).toEqual({ state: 'unavailable' })
+    expect(result.current.serverBuild).toEqual({
+      state: 'ready',
+      buildId: 'server-build-1',
+      deployment: 'prod',
+    })
   })
 
   it('does not leave initialization loading or clear the saved session on a non-session 401', async () => {
@@ -238,34 +222,6 @@ describe('useAppState Server bootstrap', () => {
     expect(result.current.error).toBe('Computer token is invalid（错误码：ComputerTokenInvalid）')
     expect(mocks.removeSession).not.toHaveBeenCalled()
     expect(mocks.clearAppData).not.toHaveBeenCalled()
-  })
-
-  it('shares one in-flight Server health request between bootstrap and version refresh', async () => {
-    let finishHealth: (value: { ok: true; initialized: true; buildId: string }) => void = () =>
-      undefined
-    mocks.health.mockReturnValue(
-      new Promise<{ ok: true; initialized: true; buildId: string }>((resolve) => {
-        finishHealth = resolve
-      }),
-    )
-    const { result } = renderHook(() => useAppState())
-    await waitFor(() => expect(mocks.health).toHaveBeenCalledOnce())
-
-    let refreshPromise: Promise<void> | undefined
-    act(() => {
-      refreshPromise = result.current.refreshServerInfo()
-    })
-
-    expect(mocks.health).toHaveBeenCalledOnce()
-    await act(async () =>
-      finishHealth({ ok: true, initialized: true, buildId: 'server-build-shared' }),
-    )
-    await refreshPromise
-    await waitFor(() => expect(result.current.status).toBe('ready'))
-    expect(result.current.serverBuild).toEqual({
-      state: 'ready',
-      buildId: 'server-build-shared',
-    })
   })
 
   it('becomes ready without loading open Task event history', async () => {
