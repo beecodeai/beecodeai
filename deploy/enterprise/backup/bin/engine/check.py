@@ -20,12 +20,11 @@ from .core import (
 
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="beecodeai-backup check", add_help=True)
-    parser.add_argument("--full", action="store_true")
     return parser
 
 
 def run(argv):
-    args = _build_arg_parser().parse_args(argv)
+    _build_arg_parser().parse_args(argv)
     cfg = Config.load(strict=False)
     record = Run("check", cfg)
     usb = Usb(cfg)
@@ -51,17 +50,13 @@ def run(argv):
                 RESTIC_REPOSITORY=cfg.need(repo_key),
                 RESTIC_PASSWORD_FILE=cfg.need(password_key),
             )
-            if args.full:
-                command = ["restic", "check", "--read-data"]
-                label = f"{name} repo full check failed"
-            else:
-                command = ["restic", "check", f"--read-data-subset={cfg.get('BEECODEAI_BACKUP_CHECK_SUBSET', '5%')}"]
-                label = f"{name} repo check failed"
-            if subprocess.run(command, env=env, stdout=subprocess.DEVNULL).returncode != 0:
-                die("check_failed", label)
+            if subprocess.run(
+                ["restic", "check", "--read-data"], env=env, stdout=subprocess.DEVNULL
+            ).returncode != 0:
+                die("check_failed", f"{name} repo full check failed")
         record.result = RESULT_SUCCESS
         record.error_code = ""
-        log(f"restic check ok (full={args.full})")
+        log("restic check ok (full)")
         return 0
     except EngineError as exc:
         record.result = "failure"

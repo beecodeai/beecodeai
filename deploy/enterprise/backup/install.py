@@ -37,13 +37,10 @@ UNITS = [
     "beecodeai-backup.timer",
     "beecodeai-restore-drill.service",
     "beecodeai-restore-drill.timer",
-    "beecodeai-restic-check.service",
-    "beecodeai-restic-check.timer",
 ]
 TIMERS = [
     "beecodeai-backup.timer",
     "beecodeai-restore-drill.timer",
-    "beecodeai-restic-check.timer",
 ]
 # Files replaced by the Python implementation; removed on upgrade.
 LEGACY_BIN = [
@@ -155,7 +152,7 @@ def do_enable(prefix: str, deployment: str) -> int:
     enable_timers()
     log(f"backup engine enabled (prefix={prefix}, deployment={deployment})")
     log(f"edit {CONF_FILE}, mount the USB disk, then run: install.py --init-repos")
-    log(f"drill credentials (0600): put BEECODEAI_BACKUP_DRILL_TOKEN in /etc/beecodeai/drill.env, not in {CONF_FILE}")
+    log("restore drill needs no credentials; it verifies data + isolated Server health")
     return 0
 
 

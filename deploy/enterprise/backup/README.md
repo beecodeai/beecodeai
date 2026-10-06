@@ -37,6 +37,20 @@
 - **恢复需两仓齐**：数据仓 + 密钥仓；主密钥丢失则密文不可恢复。
 - 仓库用 restic 加密：**AES-256-CTR + Poly1305-AES**（口令经 scrypt 派生）。
 
+## 备份密钥管理与合规边界
+
+恢复需要**四样东西**：数据仓密文、数据仓口令、密钥仓密文、密钥仓口令（密钥仓里是 `deploy.env`，含主密钥 `SECRET_KEY` 等）。口令文件 0600 在宿主机。
+
+| 场景 | 后果 | 对策 |
+|---|---|---|
+| **备份介质丢失 / 被盗**（主机未失守） | 只拿到密文、没有口令；restic 加密（AES-256-CTR + Poly1305-AES，口令 scrypt 派生）→ **不泄密** | 口令**离线托管**、与介质分开；介质不必长期在线；口令不进任何 restic 仓 |
+| **主机失守**（能读 `/etc/beecodeai/` 与部署目录） | 密文 + 口令**同时在手** → 历史数据可解密；密钥仓的 `deploy.env` 也失守 | 属主机安全，超出本组件边界：整盘加密（防离线/冷启动物理拿盘）、最小权限与及时补丁、口令改用 `RESTIC_PASSWORD_COMMAND` 从 KMS / 外部密钥服务取（口令不落盘）、监控异常访问。**FDE 挡不住正在运行的被入侵主机** |
+| **口令丢失** | 两个仓库永久打不开 → 备份**不可恢复**（比泄密更致命） | `install.py` 生成口令时就要求另做**离线副本**（异地/保险柜）；用 KMS 托管；把「口令恢复」写进 runbook |
+
+合规边界一句话：**备份防的是介质损坏/误删/介质丢失；它不承诺防主机被入侵。** 介质丢失不泄密，主机失守则密文与口令一起失守，口令丢失则数据不可恢复——三者的责任与对策在部署文档里写清。
+
+> 「整盘加密 / KMS / 最小权限」属宿主机部署层面，本组件不实现、只说明边界。
+
 ## 状态目录契约（供 Server / APP 只读消费）
 
 宿主目录 `/var/lib/beecodeai-backup/status`：
@@ -67,8 +81,7 @@ sudo ./install.py --uninstall
 
 安装后：程序在 `/opt/beecodeai/backup/bin/`（Python3 实现，仅标准库；宿主需 `python3` ≥ 3.8），配置 `/etc/beecodeai/backup.env`，systemd 单元：
 - `beecodeai-backup.timer`（每日 02:00）
-- `beecodeai-restore-drill.timer`（每周日 04:00：先 `restic check --read-data-subset=5%`，再恢复演练）
-- `beecodeai-restic-check.timer`（每月 1 日：`restic check --read-data`）
+- `beecodeai-restore-drill.timer`（每周日 04:00：先 `restic check --read-data` 全量校验两个仓库，再恢复演练）
 
 ## 首次使用（一次性）
 
@@ -89,7 +102,7 @@ sudo systemctl start beecodeai-backup.service
 
 > `/etc/beecodeai/restic-password`、`/etc/beecodeai/restic-key-password` 由 `install.py` 生成（0600），**必须另做离线副本**；丢失则仓库打不开。
 >
-> **演练凭据（0600）**：新建 `/etc/beecodeai/drill.env` 写 `BEECODEAI_BACKUP_DRILL_TOKEN=...`（或 `BEECODEAI_BACKUP_DRILL_EMAIL`/`PASSWORD`），`beecodeai-restore-drill.service` 以 `EnvironmentFile=-/etc/beecodeai/drill.env` 读取；**不要放进 0644 的 `backup.env`**。恢复出的数据非空而无凭据时，演练以 `smoke_credentials_missing` 失败（不静默跳过）。
+> **演练不需要凭据**：`beecodeai-restore-drill.service` 只读 `backup.env`，不读取任何演练账号/令牌；恢复验证靠数据核对 + 隔离 Server 的公开健康检查。旧环境遗留的 `/etc/beecodeai/drill.env` 由运维在部署时手工删除。
 
 ## U 盘初始化（一次性）
 
@@ -124,7 +137,7 @@ sudo /opt/beecodeai/backup/bin/beecodeai-backup check
 sudo /opt/beecodeai/backup/bin/beecodeai-backup restore-drill [--keep]
 ```
 
-> `check` / `restore-drill` 只接受 `--full` / `--keep`，多余参数会报错并以退出码 2 结束（不写状态）；`backup` 参数错误会写 `failure/config` 并以 1 退出。
+> `check` 不接受参数、`restore-drill` 只接受 `--keep`，多余参数会报错并以退出码 2 结束（不写状态）；`backup` 参数错误会写 `failure/config` 并以 1 退出。
 
 ## 恢复手册
 
@@ -147,13 +160,13 @@ sudo /opt/beecodeai/backup/bin/beecodeai-backup restore --deployment drill \
 
 1. 从数据仓 + 密钥仓恢复 latest 到隔离代号（独立容器/卷/网络/端口，绝不沿用 `prod`）。
 2. `beecodeai-backup audit` 校验：dump sha256 ↔ MANIFEST、附件文件数/字节 ↔ MANIFEST、**逐表行数（恢复 ↔ MANIFEST）**；与 live 库无关。
-3. 起隔离 Server → `POST /api/server/health` → 带鉴权只读 RPC（`auth/me`、`repo/list`、`task/list`、`task/get`、`task/getEvents`）。
+3. 起隔离 Server → `POST /api/server/health`（公开健康检查；演练不依赖任何账号）。
 4. 把实际恢复耗时写为状态字段 `rtoMs`；`--keep` 保留隔离资源用于排查。
 
 ## 失败与告警边界
 
 - 备份/校验/演练失败时：命令**非 0 退出**、状态文件写 `result=failure` + `errorCode`、systemd 单元 failed；统一退出清理覆盖所有退出路径（含失败与信号），并保证卸载 U 盘、删除暂存、不残留挂载。
-- **定时器重叠**（每日备份 / 每周演练 / 每月校验）由 flock 串行化，后到者写 `result=skipped` + `errorCode=locked` 并成功退出——跳过不是失败，不触发告警。
+- **定时器重叠**（每日备份 / 每周校验+演练）由 flock 串行化，后到者写 `result=skipped` + `errorCode=locked` 并成功退出——跳过不是失败，不触发告警。
 - **失败可见性靠 App 界面**：本组件只写状态目录，由 Server/APP 只读消费展示；宿主**不主动外发**通知（无 Webhook / 邮件 / dead-man 外发）。
 - 排查：`journalctl -u beecodeai-backup.service`、`mountpoint -q /mnt/beecodeai-backup`、状态目录最近一条。
 
@@ -166,6 +179,6 @@ deploy/enterprise/backup/
   bin/beecodeai-backup
   bin/engine/{core,backup,restore,drill,check,audit,cli}.py
   config/backup.env.example
-  systemd/{beecodeai-backup,beecodeai-restore-drill,beecodeai-restic-check}.{service,timer}
+  systemd/{beecodeai-backup,beecodeai-restore-drill}.{service,timer}
   tests/backup-contract.test.mjs
 ```
