@@ -53,6 +53,14 @@ describe('RepoCheckList', () => {
     expect(screen.getByText('beta')).toBeInTheDocument()
   })
 
+  it('未选/未锁定的项内置顶优先', () => {
+    render(<RepoCheckList repos={repos} selectedIds={[]} onToggle={vi.fn()} />)
+    const rows = screen.getAllByRole('button')
+    expect(rows[0]).toHaveTextContent('beta')
+    expect(rows[1]).toHaveTextContent('alpha')
+    expect(rows[2]).toHaveTextContent('gamma')
+  })
+
   it('搜索无命中给空态', () => {
     render(<RepoCheckList repos={repos} selectedIds={[]} onToggle={vi.fn()} />)
     fireEvent.change(screen.getByLabelText('搜索代码库'), { target: { value: 'zzz' } })

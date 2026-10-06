@@ -26,9 +26,9 @@ import { parseTaskIdParam } from '@/utils/task-id'
 /** 候选库不超过这个数时直接平铺，超过才用「选择代码库」弹层。 */
 export const MAX_TILED_REPOS = 4
 
-/** 清单收窄为空且候选总数不多时，直接平铺全部候选库（按置顶排序）。 */
+/** 平铺的代码库统一置顶优先：清单已收窄出候选时对候选排序；收窄为空且候选不多时平铺全部候选库。 */
 export function resolveTiledRepos<T extends RepoSortable>(narrowed: T[], all: T[]): T[] {
-  if (narrowed.length > 0) return narrowed
+  if (narrowed.length > 0) return sortReposByPinned(narrowed)
   if (all.length === 0 || all.length > MAX_TILED_REPOS) return narrowed
   return sortReposByPinned(all)
 }
@@ -132,11 +132,11 @@ export function TaskFormPage() {
   // 创建：按当前清单类型收窄可选库。
   const availableRepos = useMemo(() => {
     const narrowed = isVirtualCollectionId(activeCollectionId)
-      ? sortReposByPinned(repos.filter((repo) => repo.pinnedAt != null))
+      ? repos.filter((repo) => repo.pinnedAt != null)
       : !activeCollection || activeCollection.repoIds.length === 0
         ? []
         : repos.filter((repo) => activeCollection.repoIds.includes(repo.id))
-    // 清单没收窄出候选库时，候选总数少就直接平铺，避免为一个库还开一次弹层
+    // 平铺的库统一置顶优先；清单没收窄出候选库时，候选总数少就直接平铺
     return resolveTiledRepos(narrowed, repos)
   }, [repos, activeCollectionId, activeCollection])
 

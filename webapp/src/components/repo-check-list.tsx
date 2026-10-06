@@ -1,13 +1,18 @@
 /**
  * RepoCheckList — 代码库内联多选列表（清单关联库 / 凭证可用库共用）。
  *
- * 规则：全量候选 → 搜索框常显（清空 ✕、不自动聚焦）；已选排在列表顶部；
+ * 规则：全量候选 → 搜索框常显（清空 ✕、不自动聚焦）；置顶优先，已选排在列表顶部；
  * 不弹模态、不显示「已选 N」；lockedIds 固定勾选且不可取消（凭证归属库）。
  */
 
 import { Check, Search, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { type RepoSortable, repoMatchesQuery, repoSourceLabel } from '@/lib/repo-source.js'
+import {
+  type RepoSortable,
+  repoMatchesQuery,
+  repoSourceLabel,
+  sortReposByPinned,
+} from '@/lib/repo-source.js'
 import { cn } from '@/lib/utils'
 
 interface RepoCheckListProps {
@@ -22,8 +27,6 @@ interface RepoCheckListProps {
   emptyText?: string
 }
 
-const nameCollator = new Intl.Collator(undefined, { sensitivity: 'base' })
-
 export function RepoCheckList({
   repos,
   selectedIds,
@@ -36,13 +39,12 @@ export function RepoCheckList({
   const [query, setQuery] = useState('')
 
   const items = useMemo(() => {
-    const matched = repos.filter((repo) => repoMatchesQuery(repo, query))
-    const byName = [...matched].sort((a, b) => nameCollator.compare(a.name, b.name) || a.id - b.id)
+    const matched = sortReposByPinned(repos.filter((repo) => repoMatchesQuery(repo, query)))
     const locked = new Set(lockedIds)
     const selected = new Set(selectedIds)
-    const lockedItems = byName.filter((repo) => locked.has(repo.id))
-    const selectedItems = byName.filter((repo) => !locked.has(repo.id) && selected.has(repo.id))
-    const rest = byName.filter((repo) => !locked.has(repo.id) && !selected.has(repo.id))
+    const lockedItems = matched.filter((repo) => locked.has(repo.id))
+    const selectedItems = matched.filter((repo) => !locked.has(repo.id) && selected.has(repo.id))
+    const rest = matched.filter((repo) => !locked.has(repo.id) && !selected.has(repo.id))
     return [...lockedItems, ...selectedItems, ...rest]
   }, [repos, query, lockedIds, selectedIds])
 
