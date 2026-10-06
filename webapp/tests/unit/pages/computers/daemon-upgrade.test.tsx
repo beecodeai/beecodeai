@@ -57,6 +57,7 @@ const api = {
   status: vi.fn(),
   runtimeInfo: vi.fn(),
   upgradeDaemon: vi.fn(),
+  installConfig: vi.fn(),
   rename: vi.fn(),
   delete: vi.fn(),
 }
@@ -118,17 +119,27 @@ describe('daemon upgrade UI', () => {
     })
     api.runtimeInfo.mockResolvedValue({ items: [] })
     api.upgradeDaemon.mockResolvedValue({ accepted: true, buildId: NEW })
+    api.installConfig.mockResolvedValue({
+      computerId: 1,
+      serverUrl: 'http://browser.test:9630',
+      daemonInstallConfig: 'beecodeai_x',
+      expiresAt: Date.now() + 86_400_000,
+      buildId: '20260816051456-6a335a4155d9',
+      installCommand: { posix: 'posix-command', windows: 'windows-command' },
+    })
   })
 
   it('shows current/latest versions and opens the upgrade drawer', async () => {
     renderDetail()
 
-    expect(await screen.findByText('当前版本')).toBeInTheDocument()
+    expect(await screen.findByText('版本')).toBeInTheDocument()
     expect(screen.getByText(OLD)).toBeInTheDocument()
-    expect(screen.getByText(NEW)).toBeInTheDocument()
+    // 详情页不再显示「最新版本」，最新版本在升级抽屉内
+    expect(screen.queryByText(NEW)).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '升级守护进程' }))
     expect(await screen.findByRole('button', { name: '升级' })).toBeInTheDocument()
+    expect(screen.getByText(NEW)).toBeInTheDocument()
   })
 
   it('sends the selected target buildId to upgradeDaemon', async () => {
@@ -153,13 +164,15 @@ describe('daemon upgrade UI', () => {
     })
     renderDetail()
 
-    expect(await screen.findByText('当前版本')).toBeInTheDocument()
+    expect(await screen.findByText('版本')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '升级守护进程' })).not.toBeInTheDocument()
   })
 
   it('does not offer an upgrade for a computer that was never installed', async () => {
-    useComputerStore.setState({ computers: [{ ...computer, daemonInstalledBuildId: null }] })
-    api.get.mockResolvedValue({ ...computer, daemonInstalledBuildId: null })
+    useComputerStore.setState({
+      computers: [{ ...computer, reachability: 'unknown', lastSeenAt: null }],
+    })
+    api.get.mockResolvedValue({ ...computer, reachability: 'unknown', lastSeenAt: null })
     api.status.mockResolvedValue({
       ...status,
       online: false,

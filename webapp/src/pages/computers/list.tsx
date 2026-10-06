@@ -8,6 +8,7 @@ import type { ConnectionStatus } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
 import { onStatus } from '@/services/agent-client'
 import { type ComputerStatusEntry, useComputerStore } from '@/services/computer-store'
+import { computerPresence } from './computer-presence'
 import { canUpgrade } from './daemon-version'
 import {
   formatAgo,
@@ -97,14 +98,23 @@ export function ComputersList() {
               const entry = healthByComputerId[computer.id]
               const resource = entry?.resource ?? null
               const summary = summarizeStatus(entry)
-              const status = listComputerStatus(computer, entry)
               const lastKnown = Boolean(
                 resource && (entry?.loading || entry?.error || connectionStatus !== 'connected'),
               )
               const issueText = summary.issues.join(' · ')
               const statusEntry = statusByComputerId[computer.id]
               const daemonStatus = statusEntry?.status
-              const version = buildText(statusEntry, connectionStatus === 'connected')
+              const presence = computerPresence(computer, daemonStatus ?? null)
+              // 未安装没有版本可言，不渲染版本段
+              const version =
+                presence === 'uninstalled'
+                  ? null
+                  : buildText(statusEntry, connectionStatus === 'connected')
+              // 未安装是独立状态，优先于资源/离线 pill
+              const status =
+                presence === 'uninstalled'
+                  ? { tone: 'attention' as const, text: '未安装' }
+                  : listComputerStatus(computer, entry)
               // 离线无法升级，不显示「可升级」
               const upgradeAvailable =
                 connectionStatus === 'connected' &&
@@ -138,20 +148,24 @@ export function ComputersList() {
                           归属 {computer.ownerDisplayName ?? '未设置'}
                         </span>
                       </div>
-                      <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-                        <span className="min-w-0 flex-1 truncate" title={version}>
-                          {`版本 ${version}`}
-                        </span>
-                        {upgradeAvailable && (
-                          <Badge
-                            variant="outline"
-                            className="shrink-0 gap-1 border-primary/30 px-1.5 text-[10px] font-medium text-primary"
-                          >
-                            <ArrowUpCircle size={11} />
-                            可升级
-                          </Badge>
-                        )}
-                      </div>
+                      {(version !== null || upgradeAvailable) && (
+                        <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+                          {version !== null && (
+                            <span className="min-w-0 flex-1 truncate" title={version}>
+                              {`版本 ${version}`}
+                            </span>
+                          )}
+                          {upgradeAvailable && (
+                            <Badge
+                              variant="outline"
+                              className="shrink-0 gap-1 border-primary/30 px-1.5 text-[10px] font-medium text-primary"
+                            >
+                              <ArrowUpCircle size={11} />
+                              可升级
+                            </Badge>
+                          )}
+                        </div>
+                      )}
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       {status && (
