@@ -3,12 +3,25 @@ import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
+import { useCredentialStore } from '@/services/credential-store.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 
-const mocks = vi.hoisted(() => ({
-  list: vi.fn(),
-  pickerProps: null as { items?: { label: string; tag?: string }[]; [key: string]: unknown } | null,
-}))
+const mocks = vi.hoisted(() => {
+  const list = vi.fn()
+  return {
+    list,
+    // getClient 必须返回稳定对象：store 以 client 身份变化判断是否重置缓存。
+    client: {
+      credential: { list },
+      repo: { list: () => Promise.resolve([]) },
+      attachment: { upload: vi.fn() },
+    },
+    pickerProps: null as {
+      items?: { label: string; tag?: string }[]
+      [key: string]: unknown
+    } | null,
+  }
+})
 
 vi.mock('@/components/mention-editor.js', () => ({
   MentionEditor: () => <div />,
@@ -27,11 +40,7 @@ vi.mock('@/app/app-controller.js', () => ({
 }))
 
 vi.mock('@/services/agent-client.js', () => ({
-  getClient: () => ({
-    credential: { list: mocks.list },
-    repo: { list: () => Promise.resolve([]) },
-    attachment: { upload: vi.fn() },
-  }),
+  getClient: () => mocks.client,
 }))
 
 function credential(patch: {
@@ -107,6 +116,8 @@ describe('TaskMessageEditor credential picker candidates', () => {
     mocks.list.mockImplementation((params?: { repoId?: number }) =>
       Promise.resolve(params?.repoId === undefined ? MINE : REPO),
     )
+    // 每个用例从空 store 开始，避免用例间共享缓存。
+    useCredentialStore.getState().reset()
   })
 
   it('代码库凭证在前（按库名→凭证名），个人在后（按名称）', async () => {

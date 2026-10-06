@@ -5,7 +5,7 @@
  * 秘密默认掩码：只有主动点「查看密钥」才调 credential/reveal；未查看且未修改的秘密字段保存时省略。
  * 有改动才可保存；未保存离开（返回 / 手势 / 路由）统一确认；删除独立确认。
  */
-import { ChevronDown, Loader2, Trash2 } from 'lucide-react'
+import { ChevronDown, Key, Loader2, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
@@ -28,9 +28,11 @@ import {
   Textarea,
 } from '@/components/ui'
 import { errorText } from '@/lib/sdk'
-import type { CredentialDetail } from '@/lib/sdk/modules/credential.js'
+import { isSdkError } from '@/lib/sdk/errors'
+import type { CredentialDetail, SaveCredentialParams } from '@/lib/sdk/modules/credential.js'
 import { useUnsavedChanges } from '@/navigation/unsaved-guard'
 import { getClient } from '@/services/agent-client'
+import { useCredentialStore } from '@/services/credential-store'
 import { useRepoStore } from '@/services/repo-store'
 import { buildFilesPayload } from '@/utils/credential-files'
 import { parsePositiveIdParam } from '@/utils/task-id'
@@ -88,6 +90,7 @@ export function CredentialForm() {
   const [filesBaseline, setFilesBaseline] = useState(EMPTY_FILES_KEY)
   const [deleting, setDeleting] = useState(false)
   const [error, setError] = useState('')
+  const [loadFailure, setLoadFailure] = useState<'notFound' | 'forbidden' | null>(null)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [repoPickerOpen, setRepoPickerOpen] = useState(false)
   const {
@@ -171,8 +174,15 @@ export function CredentialForm() {
     setLoading(true)
     client.credential
       .get({ id })
-      .then((data) => applyDetail(data))
-      .catch((e: unknown) => setError(errorText(e)))
+      .then((data) => {
+        setLoadFailure(null)
+        applyDetail(data)
+      })
+      .catch((e: unknown) => {
+        setError(errorText(e))
+        if (isSdkError(e) && e.code === 'ObjectNotFound') setLoadFailure('notFound')
+        else if (isSdkError(e) && e.code === 'PermissionDenied') setLoadFailure('forbidden')
+      })
       .finally(() => setLoading(false))
   }, [isDetail, id, applyDetail])
 
@@ -239,8 +249,7 @@ export function CredentialForm() {
   }
 
   async function handleSave() {
-    const client = getClient()
-    if (!client) return
+    if (!getClient()) return
     const problem = validateForm()
     if (problem) {
       setError(problem)
@@ -250,7 +259,7 @@ export function CredentialForm() {
     setSaving(true)
     try {
       if (isDetail && id && detail) {
-        const payload: Parameters<typeof client.credential.save>[0] = {
+        const payload: SaveCredentialParams = {
           id,
           name: name.trim(),
           description: description.trim(),
@@ -267,7 +276,7 @@ export function CredentialForm() {
           payload.upsertFiles = ops.upsertFiles
           payload.removeFiles = ops.removeFiles
         }
-        applySaved(await client.credential.save(payload))
+        applySaved(await useCredentialStore.getState().saveCredential(payload))
         toast.success('已保存')
         return
       }
@@ -280,8 +289,8 @@ export function CredentialForm() {
       }
       const created =
         scope === 'repo' && repoId !== null
-          ? await client.credential.create({ ...base, repoId })
-          : await client.credential.create(base)
+          ? await useCredentialStore.getState().createCredential({ ...base, repoId })
+          : await useCredentialStore.getState().createCredential(base)
       toast.success('凭证已创建')
       navigate(`/credentials/${created.id}/detail`, { replace: true })
     } catch (e) {
@@ -299,11 +308,10 @@ export function CredentialForm() {
 
   async function handleDelete() {
     if (!id) return
-    const client = getClient()
-    if (!client) return
+    if (!getClient()) return
     setDeleting(true)
     try {
-      await client.credential.delete({ id })
+      await useCredentialStore.getState().deleteCredential(id)
       toast.success('凭证已删除')
       // 任务凭证不在凭证列表；删除后回到所属任务。
       if (detail?.scope === 'task' && detail.taskId) {
@@ -335,6 +343,27 @@ export function CredentialForm() {
   const canSave = isDetail
     ? dirty && !saving && !!name.trim() && editable && !frozen
     : !!name.trim() && !saving && (scope === 'personal' || repoId !== null)
+
+  if (isDetail && !loading && detail === null && loadFailure !== null) {
+    return (
+      <PageLayout>
+        <PageHeader title="凭证" backButton />
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 px-6 text-muted-foreground">
+          <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted">
+            <Key size={32} />
+          </div>
+          <p className="text-sm">
+            {loadFailure === 'notFound' ? '该凭证不存在或已被删除' : '你没有权限查看该凭证'}
+          </p>
+        </div>
+        <PageFooter>
+          <Button variant="outline" size="lg" className="w-full" onClick={backToList}>
+            返回凭证列表
+          </Button>
+        </PageFooter>
+      </PageLayout>
+    )
+  }
 
   if (loading) {
     return (

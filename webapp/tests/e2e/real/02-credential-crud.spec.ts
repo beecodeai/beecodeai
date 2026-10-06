@@ -116,6 +116,8 @@ test('Credential two-scope management reads back from the real Server', async ({
   })
   expect(deleteResponse.request().postDataJSON()).toEqual({ id })
   await expect(page).toHaveURL(/\/credentials$/)
+  // SSOT：删除写回 store，列表立即不含该项（无需等待重连刷新）。
+  await expect(page.getByText(updatedName, { exact: true })).toHaveCount(0)
 
   // 个人凭证：不传 repoId
   await page.goto('/credentials/create')

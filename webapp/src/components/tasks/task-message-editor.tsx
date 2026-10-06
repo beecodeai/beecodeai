@@ -13,17 +13,8 @@
  */
 
 import { ImagePlus, KeyRound, Library, Loader2, Paperclip, RefreshCw, X } from 'lucide-react'
-import {
-  forwardRef,
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useMemo,
-  useRef,
-  useState,
-} from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { useOptionalAppRuntime } from '@/app/app-controller.js'
 import { MentionEditor, type MentionEditorRef } from '@/components/mention-editor.js'
 import { type PickerItem, PickerModal } from '@/components/picker-modal.js'
 import { RepoPicker } from '@/components/repo-picker.js'
@@ -34,10 +25,10 @@ import {
 } from '@/components/tasks/temporary-credential-form.js'
 import type { RepoListResponse } from '@/lib/schemas/repos-api.js'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from '@/lib/sdk/modules/attachment.js'
-import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
 import { getClient } from '@/services/agent-client.js'
 import type { TaskDraftAttachment } from '@/services/task-draft-store.js'
 import { MAX_CREDENTIAL_FILE_BYTES } from '@/utils/credential-files'
+import { useCredentialCandidates } from './use-credential-candidates.js'
 
 export interface TaskMessageEditorRef {
   /** Insert an agent mention chip at the current cursor position */
@@ -157,48 +148,18 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
       onUploadingChange?.(uploading || (blockOnFailedUpload && failedUploads.length > 0))
     }, [blockOnFailedUpload, failedUploads.length, onUploadingChange, uploading])
     const [credentialPickerOpen, setCredentialPickerOpen] = useState(false)
-    const [credentials, setCredentials] = useState<CredentialSummary[]>([])
 
     // ── Drag state ──
     const [isDragging, setIsDragging] = useState(false)
     const dragCounterRef = useRef(0)
 
-    const appRuntime = useOptionalAppRuntime()
-    const currentUserId = appRuntime?.user?.id
-
     // 候选 = 代码库凭证（本库负责 + 其它库共享进来的，未冻结）+ 个人凭证（本人、未冻结）。
     // task 作用域临时凭证不进 picker，只从「临时」tab 添加。
-    useEffect(() => {
-      const client = getClient()
-      if (!client) return
-      // undefined = 全允许；显式不含 credential（创建/详情描述）时连候选都不拉。
-      if (allowedCategories !== undefined && !allowedCategories.includes('credential')) return
-      let cancelled = false
-      const load = async () => {
-        try {
-          const [mine, repoCreds] = await Promise.all([
-            client.credential.list(),
-            repoId === undefined
-              ? Promise.resolve([] as CredentialSummary[])
-              : client.credential.list({ repoId }),
-          ])
-          const personal = mine.filter(
-            (ds) =>
-              ds.scope === 'personal' &&
-              (currentUserId === undefined || ds.ownerUserId === currentUserId) &&
-              !ds.frozen,
-          )
-          const repoUsable = repoCreds.filter((ds) => ds.scope === 'repo' && !ds.frozen)
-          if (!cancelled) setCredentials([...repoUsable, ...personal])
-        } catch {
-          // Ignore errors
-        }
-      }
-      void load()
-      return () => {
-        cancelled = true
-      }
-    }, [repoId, currentUserId, allowedCategories])
+    // 过滤/排序与取数统一在 useCredentialCandidates + credential-store（唯一实现）。
+    const credentialCandidates = useCredentialCandidates(
+      repoId ?? null,
+      allowedCategories === undefined || allowedCategories.includes('credential'),
+    )
 
     // ── Repo Picker ──
 
@@ -538,25 +499,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     )
 
     // ── Credential Picker ──
-
-    // 代码库凭证在前（按归属库名、再按凭证名），个人凭证在后（按名称，再按 id）；
-    // 每行固定带归属标签：库凭证 → 归属库名，个人凭证 →「个人」。
-    const credentialPickerItems: PickerItem[] = useMemo(() => {
-      const repoItems = credentials
-        .filter((ds) => ds.scope === 'repo')
-        .sort(
-          (a, b) =>
-            (a.ownerRepoName ?? '').localeCompare(b.ownerRepoName ?? '') ||
-            a.name.localeCompare(b.name) ||
-            a.id - b.id,
-        )
-        .map((ds) => ({ id: ds.id, label: ds.name, tag: ds.ownerRepoName ?? '库' }))
-      const personalItems = credentials
-        .filter((ds) => ds.scope === 'personal')
-        .sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id)
-        .map((ds) => ({ id: ds.id, label: ds.name, tag: '个人' }))
-      return [...repoItems, ...personalItems]
-    }, [credentials])
+    // 候选（库凭证在前、个人在后，带归属标签）统一由 useCredentialCandidates 从 store 派生。
 
     const handleCredentialPick = useCallback((item: PickerItem) => {
       if (typeof item.id === 'number')
@@ -846,7 +789,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 }
               : undefined
           }
-          items={credentialPickerItems}
+          items={credentialCandidates.items}
           onSelect={handleCredentialPick}
           searchable
           searchPlaceholder="搜索凭证"

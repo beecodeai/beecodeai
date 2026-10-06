@@ -19,7 +19,7 @@ function resetStores(): void {
   useAgentStore.setState(useAgentStore.getInitialState(), true)
   useRepoStore.setState(useRepoStore.getInitialState(), true)
   useCollectionStore.setState(useCollectionStore.getInitialState(), true)
-  useCredentialStore.setState(useCredentialStore.getInitialState(), true)
+  useCredentialStore.getState().reset()
   useProviderStore.setState(useProviderStore.getInitialState(), true)
   useTaskStore.setState(useTaskStore.getInitialState(), true)
   useSessionStore.setState(useSessionStore.getInitialState(), true)
@@ -41,6 +41,8 @@ async function refresh(generation: number): Promise<void> {
   const options = {
     throwOnError: true,
     shouldCommit: () => dataGeneration === generation,
+    // 凭证投影需要绕过 cache hit：启动/重连是外部变更的唯一入口；其它 store 忽略 force。
+    force: true,
   }
   // 凭证是次要信息：与其它集合并行加载，但失败不阻塞 App 启动，只记录 error（数量暂不显示）。
   void useCredentialStore

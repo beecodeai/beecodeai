@@ -1,43 +1,32 @@
 /**
- * 代码库可用凭证——与代码库凭证列表（credentials/list.tsx）同源。
+ * 代码库可用凭证——从 credential-store 的库维度投影读取（与代码库凭证列表同源）。
  *
  * 服务端 credential/list({ repoId }) 返回「本库拥有的 + 其他库共享进来的」凭证；
- * 凭证内容/归属在凭证详情页维护。这里只读取计数与列表。
+ * 取数/失效契约见任务 43894 提案 §6.1.1。
  */
 
-import { useCallback, useEffect, useState } from 'react'
-import { errorText } from '@/lib/sdk'
-import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
-import { getClient } from '@/services/agent-client'
+import { useEffect } from 'react'
+import { useCredentialStore } from '@/services/credential-store'
 
 export function useRepoOwnedCredentials(repoId: number | undefined) {
-  const [credentials, setCredentials] = useState<CredentialSummary[]>([])
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-
-  const reload = useCallback(async () => {
-    const client = getClient()
-    if (!client || repoId === undefined) return
-    setLoading(true)
-    setError('')
-    try {
-      setCredentials(await client.credential.list({ repoId }))
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setLoading(false)
-    }
-  }, [repoId])
+  const entry = useCredentialStore((state) =>
+    repoId === undefined ? undefined : state.repoCredentials[repoId],
+  )
+  const fetchRepoCredentials = useCredentialStore((state) => state.fetchRepoCredentials)
 
   useEffect(() => {
-    void reload()
-  }, [reload])
+    if (repoId === undefined) return
+    void fetchRepoCredentials(repoId)
+  }, [repoId, fetchRepoCredentials])
 
+  const owned = entry?.items ?? []
   return {
-    owned: credentials,
-    autoCount: credentials.filter((credential) => credential.autoMaterialize).length,
-    loading,
-    error,
-    reload,
+    owned,
+    autoCount: owned.filter((credential) => credential.autoMaterialize).length,
+    // 首次挂载 entry 尚未建立：按 loading 处理，避免库表单先闪「0 个可用凭证」。
+    loading: entry ? entry.loading : repoId !== undefined,
+    error: entry?.error ?? '',
+    reload: () =>
+      repoId === undefined ? Promise.resolve() : fetchRepoCredentials(repoId, { force: true }),
   }
 }

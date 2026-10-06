@@ -3,21 +3,21 @@
  *
  * 列出本库拥有的 + 其他库共享进来的凭证；每行一个「自动授权」开关（本库管理者可拨），
  * 共享进来的可移除（self-exit）。凭证内容/归属在详情页管理。
+ *
+ * 数据从 credential-store 的库维度投影读取，写操作经 store 更新；不再本地缓存。
  */
 import { ChevronRight, Key, Loader2, Plus } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, Switch } from '@/components/ui'
 import { errorText } from '@/lib/sdk'
-import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
-import { getClient } from '@/services/agent-client'
+import type { RepoCredentialSummary } from '@/lib/sdk/modules/credential.js'
+import { useCredentialStore } from '@/services/credential-store'
 import { useRepoStore } from '@/services/repo-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
-
-type RepoCredential = CredentialSummary & { shared?: boolean }
 
 export function RepoCredentialList() {
   const { repoId: repoIdParam } = useParams<{ repoId?: string }>()
@@ -27,50 +27,35 @@ export function RepoCredentialList() {
   const fetchRepos = useRepoStore((state) => state.fetchRepos)
   const repo = repos.find((item) => item.id === repoId)
 
-  const [items, setItems] = useState<RepoCredential[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const entry = useCredentialStore((state) =>
+    repoId === undefined ? undefined : state.repoCredentials[repoId],
+  )
+  const fetchRepoCredentials = useCredentialStore((state) => state.fetchRepoCredentials)
+  const setCredentialAutoMaterialize = useCredentialStore(
+    (state) => state.setCredentialAutoMaterialize,
+  )
+  const removeCredentialShare = useCredentialStore((state) => state.removeCredentialShare)
+
   const [busyId, setBusyId] = useState<number | null>(null)
 
-  const reload = useCallback(async () => {
-    const client = getClient()
-    if (!client || repoId === undefined) {
-      setLoading(false)
-      return
-    }
-    setLoading(true)
-    setError('')
-    try {
-      setItems((await client.credential.list({ repoId })) as RepoCredential[])
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setLoading(false)
-    }
-  }, [repoId])
+  const items = entry?.items ?? []
+  // 首次挂载 entry 尚未建立：按 loading 处理，避免先闪「还没有可用凭证」。
+  const loading = entry ? entry.loading : repoId !== undefined
+  const error = entry?.error ?? ''
 
   useEffect(() => {
     void fetchRepos()
   }, [fetchRepos])
   useEffect(() => {
-    void reload()
-  }, [reload])
+    if (repoId === undefined) return
+    void fetchRepoCredentials(repoId)
+  }, [repoId, fetchRepoCredentials])
 
-  async function toggleAuto(credential: RepoCredential, enabled: boolean) {
-    const client = getClient()
-    if (!client || repoId === undefined) return
+  async function toggleAuto(credential: RepoCredentialSummary, enabled: boolean) {
+    if (repoId === undefined) return
     setBusyId(credential.id)
     try {
-      await client.repo.setCredentialAutoMaterialize({
-        repoId,
-        credentialId: credential.id,
-        enabled,
-      })
-      setItems((prev) =>
-        prev.map((item) =>
-          item.id === credential.id ? { ...item, autoMaterialize: enabled } : item,
-        ),
-      )
+      await setCredentialAutoMaterialize({ repoId, credentialId: credential.id, enabled })
     } catch (e) {
       toast.error(errorText(e))
     } finally {
@@ -78,13 +63,11 @@ export function RepoCredentialList() {
     }
   }
 
-  async function removeShare(credential: RepoCredential) {
-    const client = getClient()
-    if (!client || repoId === undefined) return
+  async function removeShare(credential: RepoCredentialSummary) {
+    if (repoId === undefined) return
     setBusyId(credential.id)
     try {
-      await client.repo.removeCredentialShare({ repoId, credentialId: credential.id })
-      setItems((prev) => prev.filter((item) => item.id !== credential.id))
+      await removeCredentialShare({ repoId, credentialId: credential.id })
       toast.success('已移除')
     } catch (e) {
       toast.error(errorText(e))
@@ -139,7 +122,11 @@ export function RepoCredentialList() {
         ) : error ? (
           <div className="flex min-h-[60vh] flex-col items-center justify-center gap-4 px-6 text-muted-foreground">
             <p className="text-sm">{error}</p>
-            <Button variant="ghost" size="sm" onClick={() => void reload()}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => void fetchRepoCredentials(repoId, { force: true })}
+            >
               重试
             </Button>
           </div>
