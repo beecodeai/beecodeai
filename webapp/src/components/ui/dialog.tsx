@@ -26,9 +26,8 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 /**
  * 对话框内容容器。
  *
- * 关闭方式只有对话框内的动作按钮（每个对话框都必须提供「取消」）：
- * - 不渲染右上角关闭按钮；
- * - 点遮罩 / 点击外部不关闭（阻止 Radix 的 outside 交互）。
+ * 关闭方式：不提供右上角关闭按钮，点遮罩 / 点击外部不关闭（阻止 Radix 的 outside 交互）；
+ * Escape 仍由 Radix 默认关闭。每个对话框都必须提供「取消」。
  * 改用其它关闭方式前先 grep 全部调用方，默认行为是契约。
  */
 const DialogContent = React.forwardRef<

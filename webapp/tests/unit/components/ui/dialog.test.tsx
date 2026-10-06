@@ -20,7 +20,7 @@ describe('DialogContent 默认关闭行为', () => {
     expect(screen.queryByRole('button', { name: '关闭' })).toBeNull()
   })
 
-  it('点遮罩 / 点击外部不关闭，只能通过对话框内按钮离开', () => {
+  it('点遮罩 / 点击外部不关闭', () => {
     const onOpenChange = renderDialog()
     fireEvent.pointerDown(document.body)
     fireEvent.mouseDown(document.body)
