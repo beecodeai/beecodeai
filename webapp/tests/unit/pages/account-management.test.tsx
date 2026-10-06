@@ -52,6 +52,11 @@ beforeEach(() => {
   mocks.runtime.user = { ...USERS[0] }
   mocks.list.mockResolvedValue(USERS)
   mocks.listAccountActions.mockResolvedValue({ items: [] })
+  mocks.createInvite.mockResolvedValue({
+    inviteCode: 'INVITE-123',
+    inviteUrl: 'https://app.example.test/invite?code=INVITE-123',
+    expiresAt: Date.now() + 3_600_000,
+  })
   useUserStore.setState({ users: USERS, loading: false, error: null })
 })
 
@@ -81,6 +86,23 @@ describe('用户列表', () => {
     expect(screen.queryByText('设为超级管理员')).not.toBeInTheDocument()
     // 没有账号操作时不渲染「最近账号操作」区块，避免空标题。
     expect(screen.queryByText('最近账号操作')).not.toBeInTheDocument()
+  })
+
+  it('disables the invite button until a non-blank email is entered', async () => {
+    renderPage()
+
+    const inviteButton = await screen.findByRole('button', { name: '邀请' })
+    expect(inviteButton).toBeDisabled()
+
+    const input = screen.getByPlaceholderText('用户邮箱')
+    fireEvent.change(input, { target: { value: '   ' } })
+    expect(inviteButton).toBeDisabled()
+
+    fireEvent.change(input, { target: { value: 'new@example.test' } })
+    expect(inviteButton).toBeEnabled()
+
+    fireEvent.click(inviteButton)
+    await waitFor(() => expect(mocks.createInvite).toHaveBeenCalledWith('new@example.test'))
   })
 
   it('navigates to the user detail page', async () => {

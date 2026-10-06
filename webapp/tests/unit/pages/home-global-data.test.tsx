@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -55,6 +55,11 @@ vi.mock('@/services/agent-client', () => ({
   },
 }))
 vi.mock('@/services/app-data', () => ({ refreshAppData: mocks.refreshAppData }))
+// 走真实 useClipboard（Web 分支降级到 copy-to-clipboard），验证「复制错误信息」收口。
+const mockCopyToClipboard = vi.hoisted(() => vi.fn())
+vi.mock('copy-to-clipboard', () => ({
+  default: (text: string) => mockCopyToClipboard(text),
+}))
 vi.mock('@/services/computer-store', () => ({
   useComputerStore: (selector: (state: unknown) => unknown) =>
     selector({
@@ -82,6 +87,7 @@ beforeEach(() => {
   mocks.listTasks.mockResolvedValue([])
   mocks.refreshAppData.mockResolvedValue(undefined)
   mocks.refreshComputerHealthList.mockResolvedValue(undefined)
+  mockCopyToClipboard.mockResolvedValue(true)
   mocks.computerState = {
     computers: [
       {
@@ -273,6 +279,24 @@ describe('Home pages consume App-owned global data', () => {
 
     expect(mocks.refreshAppData).toHaveBeenCalledOnce()
     expect(mocks.listTasks).not.toHaveBeenCalled()
+  })
+
+  it('copies the TaskList error report through the unified clipboard', async () => {
+    useTaskStore.setState({ error: 'snapshot unavailable', errorDetail: 'details' })
+    render(
+      <MemoryRouter>
+        <TaskList />
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '复制错误信息' }))
+
+    await waitFor(() => expect(mockCopyToClipboard).toHaveBeenCalledOnce())
+    const copied = mockCopyToClipboard.mock.calls[0][0] as string
+    expect(copied).toContain('艺爪编程错误报告')
+    expect(copied).toContain('snapshot unavailable')
+    expect(copied).toContain('details')
+    expect(await screen.findByRole('button', { name: '已复制' })).toBeInTheDocument()
   })
 
   it('refreshes Computer health on connection and every 60 seconds, then opens the abnormal Computer resources page', async () => {

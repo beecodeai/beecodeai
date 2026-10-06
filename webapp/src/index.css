@@ -115,6 +115,17 @@
   }
 }
 
+/*
+ * Vaul 底部抽屉会注入无 layer 的 `[data-vaul-drawer]{ user-select:none }`（命中
+ * `(hover:hover) and (pointer:fine)`，即鼠标/触控板），它会压过 Tailwind layer 里的
+ * `select-text`，导致抽屉内展示的邀请码/链接无法手动选中复制。这里用无 layer 且更高优先级
+ * 的选择器在元素上显式恢复选择（继承来的 none 会被元素自身声明覆盖），鼠标拖选与触屏长按都能用。
+ */
+[data-vaul-drawer] .selectable-text {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 /* Shared Markdown typography theme. Keep product colors independent of prose defaults. */
 .markdown-body.prose {
   --tw-prose-body: var(--foreground);

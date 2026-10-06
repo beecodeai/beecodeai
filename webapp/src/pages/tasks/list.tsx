@@ -38,6 +38,7 @@ import {
   DrawerTitle,
   DrawerTrigger,
 } from '@/components/ui/drawer'
+import { useClipboard } from '@/hooks/use-clipboard'
 import { useMyComputers } from '@/hooks/use-my-computers'
 import type { Computer } from '@/lib/schemas/computers-api'
 import type { ConnectionStatus } from '@/lib/sdk'
@@ -177,6 +178,7 @@ export function TaskList() {
   const getCollectionTaskCount = useCollectionStore((s) => s.getCollectionTaskCount)
   const runtime = useAppRuntime()
   const currentUserId = runtime.user?.id
+  const { copy, copied } = useClipboard()
 
   useEffect(() => {
     const unsub = onStatus((status: ConnectionStatus) => {
@@ -270,7 +272,7 @@ export function TaskList() {
     })
   }, [])
 
-  const handleCopyError = useCallback(async () => {
+  const handleCopyError = useCallback(() => {
     const now = new Date()
     const timeStr = `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
     const text = `艺爪编程错误报告
@@ -278,13 +280,8 @@ export function TaskList() {
 错误: ${error || '未知错误'}
 详情:
 ${errorDetail || '无详细信息'}`
-    try {
-      await navigator.clipboard.writeText(text)
-      toast.success('错误信息已复制')
-    } catch {
-      toast.error('复制失败，请手动复制')
-    }
-  }, [error, errorDetail])
+    void copy(text)
+  }, [error, errorDetail, copy])
 
   return (
     <div className="flex-1 overflow-auto bg-[#f2f3f5]">
@@ -450,7 +447,7 @@ ${errorDetail || '无详细信息'}`
             <div className="flex gap-2">
               <Button variant="outline" size="lg" className="flex-1" onClick={handleCopyError}>
                 <Clipboard size={16} className="mr-2" />
-                复制错误信息
+                {copied ? '已复制' : '复制错误信息'}
               </Button>
               <Button
                 variant="outline"

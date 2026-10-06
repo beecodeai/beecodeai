@@ -1,5 +1,4 @@
 import { Copy } from 'lucide-react'
-import { toast } from 'sonner'
 import {
   Button,
   Drawer,
@@ -9,6 +8,7 @@ import {
   DrawerHeader,
   DrawerTitle,
 } from '@/components/ui'
+import { useClipboard } from '@/hooks/use-clipboard'
 
 export interface AccountActionResult {
   email: string
@@ -26,6 +26,10 @@ export function AccountActionResultDrawer({
   result: AccountActionResult | null
   onClose: () => void
 }) {
+  // 两个按钮各用一个实例，复制反馈互不干扰。
+  const codeClipboard = useClipboard()
+  const urlClipboard = useClipboard()
+
   return (
     <Drawer open={result !== null} onOpenChange={(open) => !open && onClose()}>
       <DrawerContent>
@@ -39,10 +43,18 @@ export function AccountActionResultDrawer({
         </DrawerHeader>
         {result && (
           <div className="space-y-3 px-4 py-4">
-            <div className="rounded-lg bg-muted p-4 text-center font-mono text-xl tracking-wider">
+            <div
+              data-vaul-no-drag
+              className="selectable-text rounded-lg bg-muted p-4 text-center font-mono text-xl tracking-wider"
+            >
               {result.code}
             </div>
-            <div className="break-all rounded-lg bg-muted p-3 text-sm">{result.url}</div>
+            <div
+              data-vaul-no-drag
+              className="selectable-text break-all rounded-lg bg-muted p-3 text-sm"
+            >
+              {result.url}
+            </div>
             <div className="text-sm text-muted-foreground">
               有效期至 {new Date(result.expiresAt).toLocaleString()}
             </div>
@@ -51,29 +63,17 @@ export function AccountActionResultDrawer({
         <DrawerFooter>
           {result && (
             <>
-              <Button
-                variant="outline"
-                onClick={() =>
-                  void navigator.clipboard
-                    .writeText(result.code)
-                    .then(() =>
-                      toast.success(result.kind === 'invite' ? '邀请码已复制' : '重置码已复制'),
-                    )
-                }
-              >
+              <Button variant="outline" onClick={() => void codeClipboard.copy(result.code)}>
                 <Copy size={16} className="mr-2" />
-                {result.kind === 'invite' ? '复制邀请码' : '复制重置码'}
+                {codeClipboard.copied
+                  ? '已复制'
+                  : result.kind === 'invite'
+                    ? '复制邀请码'
+                    : '复制重置码'}
               </Button>
-              <Button
-                variant="outline"
-                onClick={() =>
-                  void navigator.clipboard
-                    .writeText(result.url)
-                    .then(() => toast.success('Web 链接已复制'))
-                }
-              >
+              <Button variant="outline" onClick={() => void urlClipboard.copy(result.url)}>
                 <Copy size={16} className="mr-2" />
-                复制 Web 链接
+                {urlClipboard.copied ? '已复制' : '复制 Web 链接'}
               </Button>
             </>
           )}
