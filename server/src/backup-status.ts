@@ -38,6 +38,7 @@ const HUMAN_ERROR_TEXT: Record<string, string> = {
   restore_failed: '数据恢复失败',
   audit_failed: '恢复数据与备份清单不一致',
   smoke_failed: '恢复后服务验证失败',
+  // 保留用于历史状态记录展示：演练已不再产生该码，但旧记录里可能有，删除会让旧记录降级为“未知错误”。
   smoke_credentials_missing: '缺少演练凭据，无法完成恢复验证',
 }
 
