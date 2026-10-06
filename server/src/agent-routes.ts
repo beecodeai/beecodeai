@@ -60,8 +60,13 @@ async function validateModelSelection(
   ctx: Parameters<RpcHandler>[0],
   selection: ModelSelection,
   computerOwnerUserId: number,
+  runtimeType: string,
 ): Promise<void> {
   if (selection.providerId === null) {
+    // Builtin default model only. CodeBuddy is the single runtime that exposes a
+    // concrete builtin model list; every other engine only has the default entry.
+    if (runtimeType !== 'codebuddy' && selection.builtinModel !== '')
+      throw new RpcError('InvalidParams', '该编程引擎只支持默认模型')
     if (selection.modelId !== null || selection.modelApi !== null)
       throw new RpcError('InvalidParams', '填写模型字段时必须选择模型')
     return
@@ -128,7 +133,7 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
         modelApi: p.providerId ? (p.modelApi ?? null) : null,
         reasoningEffort: p.reasoningEffort ?? null,
       }
-      await validateModelSelection(ctx, selection, computerOwnerUserId)
+      await validateModelSelection(ctx, selection, computerOwnerUserId, p.runtimeType)
       const [created] = await tx
         .insert(agents)
         .values({
@@ -140,7 +145,8 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
           builtinModel: selection.builtinModel,
           modelId: selection.modelId,
           modelApi: selection.modelApi,
-          reasoningEffort: selection.reasoningEffort,
+          // Builtin mode never stores reasoning effort (no per-agent knob there).
+          reasoningEffort: selection.providerId === null ? null : selection.reasoningEffort,
           toolsMode: p.toolsMode ?? null,
           order: p.order ?? null,
           createdAt: time,
@@ -326,10 +332,19 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
       modelApi:
         providerId === null ? null : p.modelApi === undefined ? currentModelApi : p.modelApi,
       reasoningEffort:
-        p.reasoningEffort === undefined ? current.reasoningEffort : p.reasoningEffort,
+        providerId === null
+          ? null
+          : p.reasoningEffort === undefined
+            ? current.reasoningEffort
+            : p.reasoningEffort,
     }
     const computer = await assertComputer(orm, current.computerId)
-    await validateModelSelection(ctx, modelSelection, Number(computer.ownerUserId))
+    await validateModelSelection(
+      ctx,
+      modelSelection,
+      Number(computer.ownerUserId),
+      current.runtimeType,
+    )
   }
   try {
     return await orm.transaction(async (tx) => {

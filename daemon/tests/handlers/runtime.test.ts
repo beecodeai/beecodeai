@@ -152,8 +152,8 @@ describe('handleAgentModelOptions — CodeBuddy', () => {
   })
 })
 
-describe('handleAgentModelOptions — unsupported builtin models', () => {
-  it('returns the shared unsupported response without starting CodeBuddy', async () => {
+describe('handleAgentModelOptions — default builtin model', () => {
+  it('returns a single default entry for non-CodeBuddy engines without starting CodeBuddy', async () => {
     const result = await handleAgentModelOptions(makeCtx(), { runtimeType: 'claude' })
 
     expect(result).toEqual({
@@ -162,13 +162,24 @@ describe('handleAgentModelOptions — unsupported builtin models', () => {
       reasoningEfforts: [null, 'low', 'medium', 'high', 'xhigh', 'max'],
       toolsModes: [],
       builtinModels: {
-        supported: false,
+        supported: true,
         loggedIn: false,
         account: null,
-        items: [],
-        emptyMessage: '当前 Runtime 不支持内置模型，请使用自配模型',
+        items: [
+          { value: '', displayName: '默认模型', description: '使用该编程引擎自身登录与默认模型' },
+        ],
+        emptyMessage: '',
       },
     })
+    expect(mocks.createSession).not.toHaveBeenCalled()
+  })
+
+  it('returns the default entry for DeepSeek Harness as well', async () => {
+    const result = await handleAgentModelOptions(makeCtx(), { runtimeType: 'deepseekharness' })
+    expect(result.builtinModels.supported).toBe(true)
+    expect(result.builtinModels.items).toEqual([
+      { value: '', displayName: '默认模型', description: '使用该编程引擎自身登录与默认模型' },
+    ])
     expect(mocks.createSession).not.toHaveBeenCalled()
   })
 })

@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import { resolveRuntimeModelConfig } from '../../src/session-manager/resolved-model-config'
 
-function materialization(overrides: { toolsMode?: 'native' | 'ptc' | null; provider?: unknown }) {
+function materialization(overrides: {
+  toolsMode?: 'native' | 'ptc' | null
+  provider?: unknown
+  runtimeType?: string
+  builtinModel?: string
+  reasoningEffort?: string | null
+}) {
   return {
     provider: overrides.provider ?? null,
     context: {
       agent: {
-        builtinModel: '',
-        reasoningEffort: null,
+        runtimeType: overrides.runtimeType ?? 'claude',
+        builtinModel: overrides.builtinModel ?? '',
+        reasoningEffort: overrides.reasoningEffort ?? null,
         ...(overrides.toolsMode === undefined ? {} : { toolsMode: overrides.toolsMode }),
       },
     },
@@ -24,6 +31,27 @@ describe('resolveRuntimeModelConfig — tools mode', () => {
       resolveRuntimeModelConfig(materialization({ toolsMode: null })).toolsMode,
     ).toBeUndefined()
     expect(resolveRuntimeModelConfig(materialization({})).toolsMode).toBeUndefined()
+  })
+
+  it('builtin mode omits reasoningEffort but keeps toolsMode', () => {
+    const config = resolveRuntimeModelConfig(
+      materialization({ toolsMode: 'ptc', reasoningEffort: 'high' }),
+    )
+    expect(config.providerEnv).toEqual({})
+    expect(config.reasoningEffort).toBeUndefined()
+    expect(config.toolsMode).toBe('ptc')
+  })
+
+  it('injects CODEBUDDY_MODEL only for a CodeBuddy builtin model', () => {
+    expect(
+      resolveRuntimeModelConfig(
+        materialization({ runtimeType: 'codebuddy', builtinModel: 'model-a' }),
+      ).providerEnv,
+    ).toEqual({ CODEBUDDY_MODEL: 'model-a' })
+    expect(
+      resolveRuntimeModelConfig(materialization({ runtimeType: 'claude', builtinModel: 'model-a' }))
+        .providerEnv,
+    ).toEqual({})
   })
 
   it('passes toolsMode through the provider branch as well', () => {

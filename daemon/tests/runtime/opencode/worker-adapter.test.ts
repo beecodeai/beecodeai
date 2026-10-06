@@ -91,11 +91,14 @@ describe('createOpenCodeWorkerSession', () => {
     )
   })
 
-  it('fails before startup when bootstrap modelProviderId is missing', async () => {
-    await expect(
-      createOpenCodeWorkerSession({ ...config, modelProviderId: undefined }),
-    ).rejects.toThrow('OpenCode Worker start config is missing modelProviderId')
-    expect(mockCreateServer).not.toHaveBeenCalled()
+  it('starts in builtin mode when bootstrap modelProviderId is missing', async () => {
+    const session = await createOpenCodeWorkerSession({ ...config, modelProviderId: undefined })
+    expect(session).toBeDefined()
+    expect(mockCreateServer).toHaveBeenCalledWith(
+      'opencode',
+      [],
+      expect.objectContaining({ cwd: workdir, baseEnv: expect.any(Object) }),
+    )
   })
 
   it('creates a standard V1 session and waits for its event stream before returning', async () => {

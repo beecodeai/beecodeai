@@ -50,8 +50,8 @@ describe('mapGooseProviderEnv', () => {
     ).toThrow('OPENAI_BASE_URL is required')
   })
 
-  it('无有效 provider 时抛错', () => {
-    expect(() => mapGooseProviderEnv({})).toThrow('no valid provider config found')
+  it('无有效 provider 时返回内置模式（不抛错）', () => {
+    expect(mapGooseProviderEnv({})).toEqual({ env: {} })
   })
 
   it('解析带 context window 的 model 字符串', () => {

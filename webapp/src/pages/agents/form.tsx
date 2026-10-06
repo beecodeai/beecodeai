@@ -400,7 +400,13 @@ export function AgentForm() {
     setProviderId(v.providerId)
     setBuiltinModel(v.builtinModel)
     setModelId(v.modelId)
-    if (v.type === 'builtin' || v.providerId === null) {
+    if (v.type === 'builtin') {
+      // Builtin mode configures neither model API nor reasoning effort.
+      setModelApi(null)
+      setReasoningEffort(null)
+      return
+    }
+    if (v.providerId === null) {
       setModelApi(null)
       return
     }
@@ -458,7 +464,7 @@ export function AgentForm() {
                 builtinModel: modelValue.type === 'builtin' ? modelValue.builtinModel : '',
                 modelId: modelValue.type === 'provider' ? modelValue.modelId : null,
                 modelApi: modelValue.type === 'provider' ? modelApi : null,
-                reasoningEffort,
+                reasoningEffort: modelValue.type === 'builtin' ? null : reasoningEffort,
               }
             : {}),
           // 工具模式独立于模型选择：null 与 ptc 行为一致，归一化后比较，避免多发字段。
@@ -492,7 +498,7 @@ export function AgentForm() {
         builtinModel: modelValue.type === 'builtin' ? modelValue.builtinModel : '',
         modelId: modelValue.type === 'provider' ? modelValue.modelId : null,
         modelApi: modelValue.type === 'provider' ? modelApi : null,
-        reasoningEffort,
+        reasoningEffort: modelValue.type === 'builtin' ? null : reasoningEffort,
         toolsMode,
         runtimeType: createRuntimeType,
         order: order.trim() ? Number(order) : null,
@@ -722,48 +728,46 @@ export function AgentForm() {
           loading={loadingBuiltinModels}
         />
       </FormField>
-      <div className="flex gap-3 px-4 py-3">
-        <div className="min-w-0 flex-1">
-          <span className="mb-2 block text-xs text-muted-foreground">接口协议</span>
-          {protocolStale ? (
-            <div className="rounded-[var(--radius)] border border-input px-3 py-2 text-sm">
-              <div className="truncate">{modelApi ? formatModelApi(modelApi) : ''}</div>
-              <div className="mt-1 text-xs text-amber-600">当前协议已不适用，请重新选择</div>
-            </div>
-          ) : modelValue.type === 'builtin' || availableModelApis.length <= 1 ? (
-            <div className="flex h-11 items-center rounded-[var(--radius)] bg-muted/30 px-3 text-sm">
-              {modelValue.type === 'builtin'
-                ? '编程引擎内置'
-                : availableModelApis[0]
-                  ? formatModelApi(availableModelApis[0])
-                  : '无兼容接口协议'}
-            </div>
-          ) : (
+      {modelValue.type === 'provider' && (
+        <div className="flex gap-3 px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <span className="mb-2 block text-xs text-muted-foreground">接口协议</span>
+            {protocolStale ? (
+              <div className="rounded-[var(--radius)] border border-input px-3 py-2 text-sm">
+                <div className="truncate">{modelApi ? formatModelApi(modelApi) : ''}</div>
+                <div className="mt-1 text-xs text-amber-600">当前协议已不适用，请重新选择</div>
+              </div>
+            ) : availableModelApis.length <= 1 ? (
+              <div className="flex h-11 items-center rounded-[var(--radius)] bg-muted/30 px-3 text-sm">
+                {availableModelApis[0] ? formatModelApi(availableModelApis[0]) : '无兼容接口协议'}
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-sm"
+                onClick={() => setModelApiPickerOpen(true)}
+              >
+                <span className="truncate">
+                  {modelApi ? formatModelApi(modelApi) : '选择接口协议'}
+                </span>
+                <span aria-hidden="true">›</span>
+              </button>
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <span className="mb-2 block text-xs text-muted-foreground">推理强度</span>
             <button
               type="button"
-              className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-sm"
-              onClick={() => setModelApiPickerOpen(true)}
+              className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-sm disabled:opacity-50"
+              disabled={!modelOptions}
+              onClick={() => setReasoningPickerOpen(true)}
             >
-              <span className="truncate">
-                {modelApi ? formatModelApi(modelApi) : '选择接口协议'}
-              </span>
+              <span className="truncate">{reasoningEffort ?? '默认'}</span>
               <span aria-hidden="true">›</span>
             </button>
-          )}
+          </div>
         </div>
-        <div className="min-w-0 flex-1">
-          <span className="mb-2 block text-xs text-muted-foreground">推理强度</span>
-          <button
-            type="button"
-            className="flex h-11 w-full items-center justify-between rounded-[var(--radius)] border border-input px-3 text-sm disabled:opacity-50"
-            disabled={!modelOptions}
-            onClick={() => setReasoningPickerOpen(true)}
-          >
-            <span className="truncate">{reasoningEffort ?? '默认'}</span>
-            <span aria-hidden="true">›</span>
-          </button>
-        </div>
-      </div>
+      )}
       {(modelOptions?.toolsModes?.length ?? 0) > 0 && (
         <div className="px-4 pb-3">
           <span className="mb-2 block text-xs text-muted-foreground">模式</span>

@@ -142,8 +142,8 @@ describe('mapProviderEnv', () => {
 
   // ─── Edge cases ─────────────────────────────────────────────────────
 
-  it('throws when no provider credentials are present', () => {
-    expect(() => mapProviderEnv({})).toThrow('no valid provider config')
+  it('returns an empty config (builtin mode) when no provider credentials are present', () => {
+    expect(mapProviderEnv({})).toEqual({ env: {} })
   })
 
   it('Anthropic path takes priority over OpenAI', () => {

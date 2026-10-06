@@ -22,6 +22,8 @@ function gooseLimitEnv(parsed: ParsedModelName): Record<string, string> {
 
 /** Maps the daemon provider envelope to Goose's provider-specific environment. */
 export function mapGooseProviderEnv(providerEnv: Record<string, string>): GooseConfig {
+  // Builtin mode: no product provider env; goose reads its own configured provider.
+  if (Object.keys(providerEnv).length === 0) return { env: {} }
   const anthropicKey = providerEnv.ANTHROPIC_AUTH_TOKEN?.trim()
   if (anthropicKey) {
     const modelRaw = providerEnv.ANTHROPIC_MODEL

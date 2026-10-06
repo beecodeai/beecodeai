@@ -1,5 +1,6 @@
 import { parseModelWithContextWindow } from '../../services/model-utils'
 import { resolveExternalProduct } from '../external-product'
+import { stripRuntimeProviderEnv } from '../provider-env'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
@@ -23,7 +24,7 @@ export async function createKimiWorkerSession(
     throw new Error('Kimi Code is unavailable: kimi is not installed or could not be started')
   }
   const connection = await createKimiConnection(
-    { ...config.runtimeEnv, ...mapKimiProviderEnv(config.providerEnv) },
+    { ...stripRuntimeProviderEnv(config.runtimeEnv), ...mapKimiProviderEnv(config.providerEnv) },
     config.workdir,
     product.executable,
   )
@@ -56,6 +57,8 @@ export async function createKimiWorkerSession(
 }
 
 export function mapKimiProviderEnv(env: Record<string, string>): Record<string, string> {
+  // Builtin mode: no product provider env; kimi reads its own config/login.
+  if (Object.keys(env).length === 0) return {}
   if (env.ANTHROPIC_AUTH_TOKEN) {
     if (!env.ANTHROPIC_BASE_URL?.trim()) {
       throw new Error('Kimi Code: ANTHROPIC_BASE_URL is required in provider env')

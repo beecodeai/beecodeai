@@ -12,7 +12,8 @@ export interface OpenCodeSessionInit {
   sessionId: number
   opencodeSessionId: string
   client: OpencodeClient
-  model: OpenCodeModel
+  /** Builtin mode omits it so opencode uses its own configured default model. */
+  model?: OpenCodeModel
   systemPrompt?: string
   serverInstance?: {
     close(): void
@@ -30,7 +31,7 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
   }
 
   private readonly client: OpencodeClient
-  private readonly model: OpenCodeModel
+  private readonly model?: OpenCodeModel
   private readonly systemPrompt?: string
   private readonly serverInstance?: OpenCodeSessionInit['serverInstance']
   private readonly sseAborter = new AbortController()
@@ -122,7 +123,7 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
     await this.client.session.promptAsync({
       path: { id: this.opencodeSessionId },
       body: {
-        model: this.model,
+        ...(this.model ? { model: this.model } : {}),
         ...(this.systemPrompt ? { system: this.systemPrompt } : {}),
         parts: [{ type: 'text', text }],
       },

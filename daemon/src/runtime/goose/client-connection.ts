@@ -13,10 +13,10 @@ import { terminateGooseProcess, withGooseTimeout } from './process-cleanup'
 
 /** Goose provider 配置 */
 export interface GooseConfig {
-  /** GOOSE_PROVIDER 值 */
-  provider: string
-  /** GOOSE_MODEL 值 */
-  model: string
+  /** GOOSE_PROVIDER 值；内置模式下不设置，由 goose 自身配置决定。 */
+  provider?: string
+  /** GOOSE_MODEL 值；内置模式下不设置，由 goose 自身配置决定。 */
+  model?: string
   /** 额外环境变量（API key 等） */
   env: Record<string, string>
 }
@@ -51,8 +51,8 @@ export async function createGooseConnection(
     stdio: ['pipe', 'pipe', 'inherit'],
     env: {
       ...process.env,
-      GOOSE_PROVIDER: config.provider,
-      GOOSE_MODEL: config.model,
+      ...(config.provider ? { GOOSE_PROVIDER: config.provider } : {}),
+      ...(config.model ? { GOOSE_MODEL: config.model } : {}),
       GOOSE_MODE: 'auto',
       GOOSE_DISABLE_SESSION_NAMING: 'true',
       ...config.env,

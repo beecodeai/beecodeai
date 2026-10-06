@@ -9,12 +9,14 @@ export interface CodexConfig {
   baseUrl?: string
   model?: string
   catalogWindow?: number
-  effort: CodexReasoningEffort
+  /** Builtin mode leaves effort to the engine's own config (undefined). */
+  effort?: CodexReasoningEffort
 }
 
 export function parseCodexConfig(env: Record<string, string>): CodexConfig {
   const apiKey = (env.OPENAI_API_KEY ?? '').trim()
-  if (!apiKey) throw new Error('CodexRuntime: OPENAI_API_KEY is required in provider env')
+  // Builtin mode: no product provider config; codex uses its own login/config.
+  const builtin = apiKey === ''
 
   const parsedModel = parseModelWithContextWindow(env.OPENAI_MODEL)
   const explicitWindow = (env.OPENAI_MODEL_CONTEXT_WINDOW ?? '').trim()
@@ -24,8 +26,12 @@ export function parseCodexConfig(env: Record<string, string>): CodexConfig {
   }
 
   const rawEffort = (env.OPENAI_MODEL_REASONING_EFFORT ?? '').trim()
-  const effort = rawEffort || 'medium'
-  if (!REASONING_EFFORTS.has(effort)) {
+  // In builtin mode do not force 'medium': that would override the reasoning
+  // effort configured in the user's own ~/.codex/config.toml.
+  const effort: CodexReasoningEffort | undefined = builtin
+    ? undefined
+    : ((rawEffort || 'medium') as CodexReasoningEffort)
+  if (effort !== undefined && !REASONING_EFFORTS.has(effort)) {
     throw new Error(
       'CodexRuntime: OPENAI_MODEL_REASONING_EFFORT must be one of minimal, low, medium, high, xhigh',
     )
@@ -36,7 +42,7 @@ export function parseCodexConfig(env: Record<string, string>): CodexConfig {
     baseUrl: (env.OPENAI_BASE_URL ?? '').trim() || undefined,
     model: parsedModel?.clean || undefined,
     catalogWindow,
-    effort: effort as CodexReasoningEffort,
+    effort,
   }
 }
 
@@ -52,6 +58,7 @@ export function buildCodexArgs({
   catalogPath,
   modelContextWindow,
   modelAutoCompactTokenLimit,
+  useCustomProvider,
 }: {
   appServerProviderId: string
   trustedProjectPath: string
@@ -60,20 +67,14 @@ export function buildCodexArgs({
   catalogPath?: string
   modelContextWindow?: number
   modelAutoCompactTokenLimit?: number
+  /** false = builtin mode: keep codex's own model_provider/auth from config.toml. */
+  useCustomProvider: boolean
 }): string[] {
   const provider = `model_providers.${appServerProviderId}`
   const args = [
     'app-server',
     '--listen',
     'stdio://',
-    '--config',
-    `${provider}.name=${tomlString(appServerProviderId)}`,
-    '--config',
-    `${provider}.requires_openai_auth=true`,
-    '--config',
-    `${provider}.env_key=${tomlString('CODEX_API_KEY')}`,
-    '--config',
-    `model_provider=${tomlString(appServerProviderId)}`,
     '--config',
     `sandbox_mode=${tomlString('danger-full-access')}`,
     '--config',
@@ -85,7 +86,19 @@ export function buildCodexArgs({
     '--config',
     `projects={ ${tomlString(trustedProjectPath)} = { trust_level = ${tomlString('trusted')} } }`,
   ]
-  if (baseUrl) {
+  if (useCustomProvider) {
+    args.push(
+      '--config',
+      `${provider}.name=${tomlString(appServerProviderId)}`,
+      '--config',
+      `${provider}.requires_openai_auth=true`,
+      '--config',
+      `${provider}.env_key=${tomlString('CODEX_API_KEY')}`,
+      '--config',
+      `model_provider=${tomlString(appServerProviderId)}`,
+    )
+  }
+  if (useCustomProvider && baseUrl) {
     args.push('--config', `${provider}.base_url=${tomlString(baseUrl)}`)
     args.push('--config', `${provider}.wire_api=${tomlString('responses')}`)
   }

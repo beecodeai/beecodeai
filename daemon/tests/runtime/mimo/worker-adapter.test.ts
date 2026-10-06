@@ -89,11 +89,14 @@ describe('createMimoWorkerSession', () => {
     })
   })
 
-  it('fails before startup when bootstrap modelProviderId is missing', async () => {
-    await expect(
-      createMimoWorkerSession({ ...config, modelProviderId: undefined }),
-    ).rejects.toThrow('MiMo Worker start config is missing modelProviderId')
-    expect(mockCreateServer).not.toHaveBeenCalled()
+  it('starts in builtin mode when bootstrap modelProviderId is missing', async () => {
+    const session = await createMimoWorkerSession({ ...config, modelProviderId: undefined })
+    expect(session).toBeDefined()
+    expect(mockCreateServer).toHaveBeenCalledWith(
+      'mimo',
+      [],
+      expect.objectContaining({ cwd: '/workspace/a', baseEnv: expect.any(Object) }),
+    )
   })
 
   it('starts mimo serve inside the Worker and returns the real created V1 session ID', async () => {
