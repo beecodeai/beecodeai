@@ -1,5 +1,7 @@
 # 正式制品构建与安装
 
+> 客户运行手册见 [enterprise-runbook.md](./enterprise-runbook.md)（随企业离线包交付为包根 `RUNBOOK.md`）；本文件是**内部**构建、打包与发布说明，不进客户离线包。
+
 ## 构建入口
 
 全新 checkout 先按 lock file hydrate 三个独立依赖目录；构建过程不会代替安装依赖：
@@ -64,12 +66,22 @@ Linux/macOS 输出只含 `beecodeai` 的压缩包；Windows 输出两个产物�
 node deploy/release.mjs
 ```
 
-产出 `dist/enterprise/beecodeai-enterprise-<buildId>/`（包内文件清单与交付步骤见 RUNBOOK §1.2；本文件只列构建/发布约束）：
+产出 `dist/enterprise/beecodeai-enterprise-<buildId>/`（包内文件清单见 [enterprise-runbook.md](./enterprise-runbook.md) §1.1；本文件只列构建/发布约束）：
 
 - 消费已构建 `dist/`，不重复构建；依赖镜像统一用 `docker buildx build --output type=docker` 导出为带原 tag 的完整归档，再校验归档确实包含 `manifest.json` 引用的全部 blob，残缺即失败。不用 `docker image save`：本机 content store 只剩索引/清单时它会静默产出只有元数据的归档。
 - `server-artifacts/<buildId>/` 与客户 Server 托管目录同构、扁平；发布时逐 target/APK 校验 SHA-256 与 metadata 一致。
 - `deploy.sh` 由 Server 部署任务提供；缺失即失败。
 - 只打印 `sha256sum -c SHA256SUMS` 与 U 盘/预装拷贝说明，不做任何上传。
+
+**交付**：把整个 `beecodeai-enterprise-<buildId>/` 目录拷到 U 盘 / 预装物理机，现场解压；交付前 `sha256sum -c SHA256SUMS` 必须全部 OK。没有 CDN / 对象存储 / 自定义下载 API。
+
+## 个人版 → 企业版迁移（内部准备）
+
+客户版升级与回填命令见 [enterprise-runbook.md](./enterprise-runbook.md) §2.3.1；**归属表的准备属内部步骤**，需要仓库 checkout + 生产只读库，不进客户包：
+
+1. 按 map 的 rule（任务 Agent ∪ paused/recurring/executor/reviewer/session Agent 的 Computer owner）逐库梳理 `ownerUserId` / `users` / `agentIds`，人工确认每库 `ownerUserId`。
+2. `server/scripts/repo-membership-coverage.sql` 是只读覆盖核对 SQL（在仓库内手工跑，企业离线包不包含它）；期望返回空集，非空说明还有 required uid 未覆盖，补 map 后重跑回填。
+3. map 经 stdin 送入客户 Server 容器执行回填（命令见客户手册 §2.3.1）。
 
 ## Daemon 安装
 

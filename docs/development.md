@@ -21,6 +21,13 @@
 ### webapp
 
 - 两个 e2e 是独立命令且常被漏跑：`npm run test:e2e`（Playwright，已 build 的 dist）与 `npm run acceptance:webapp-e2e`；三模块本地验收 `npm run acceptance:local` 预置一台真实 daemon 电脑，离线态可经 UI 创建第二台。命令与数据播种见 `webapp/README.md`。就绪行 `LOCAL_ACCEPTANCE_READY` 是 JSON、`runtime-section` 终态文案 `v{version}`，截图等待条件勿用加载态文案。
+- 真实 Server 容器浏览器 E2E（企业部署验证）：
+
+      BEECODEAI_SERVER_URL=http://<host>:9630 \
+      BEECODEAI_SERVER_DEPLOYMENT=<代号> \
+      npm --prefix webapp run test:e2e:server -- \
+        --human-env-file=/secure/human.env \
+        --server-env-file=/secure/beecodeai-server.env
 
 ### 通用
 
