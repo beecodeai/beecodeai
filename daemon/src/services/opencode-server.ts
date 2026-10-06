@@ -142,6 +142,8 @@ export interface CreatePerSessionServerOptions {
   contextEnv?: Record<string, string>
   /** V1 server 的访问根目录；MiMo 会拒绝根目录之外的 session directory。 */
   cwd?: string
+  /** 子进程基础环境；内置模式传入已清理 provider 残留的 session 环境。 */
+  baseEnv?: Record<string, string>
 }
 
 export async function createPerSessionServer(
@@ -149,10 +151,9 @@ export async function createPerSessionServer(
   providers: OpencodeProviderConfig[],
   options: CreatePerSessionServerOptions,
 ): Promise<ServerInstance> {
-  if (providers.length === 0) {
-    throw new Error(`Cannot start "${serveCommand}" server with 0 providers`)
-  }
-
+  // 0 providers = builtin mode: the server keeps the session config (tools /
+  // permissions) but omits the provider block, so the engine reads its own
+  // configured providers/auth instead.
   const config = buildConfig(providers, serveCommand === 'opencode')
 
   // opencode → SDK 内联改写（保留 SDK 原版语义 + 增加 pid 返回）
@@ -160,7 +161,7 @@ export async function createPerSessionServer(
     console.log(`[opencode-server] Starting "${serveCommand}" per-session via inline spawn...`)
 
     const envVars: Record<string, string> = {
-      ...(process.env as Record<string, string>),
+      ...(options.baseEnv ?? (process.env as Record<string, string>)),
       ...options.contextEnv,
       OPENCODE_CONFIG_CONTENT: JSON.stringify(config),
     }
@@ -330,7 +331,12 @@ export async function createPerSessionServer(
   // ─── mimo / 其他：自定义 spawn ───────────────────────────────────
   const cfg = getCommandConfig(serveCommand)
 
-  const env = buildOpencodeSpawnEnv(process.env, cfg.configEnvVar, config, options.contextEnv)
+  const env = buildOpencodeSpawnEnv(
+    options.baseEnv ?? process.env,
+    cfg.configEnvVar,
+    config,
+    options.contextEnv,
+  )
 
   const args = ['serve', '--port=0', '--hostname=127.0.0.1']
 
@@ -613,7 +619,7 @@ function buildConfig(
   // 禁用交互式工具：daemon 无人值守场景下，question 会让模型绕过
   // beecodeai comment create 与 Boss 通信，Boss 看不到原生工具的输出。
   return {
-    provider,
+    ...(providers.length > 0 ? { provider } : {}),
     tools: { question: false },
     ...(unattendedPermissions ? { permission: { '*': 'allow', question: 'deny' } } : {}),
   }

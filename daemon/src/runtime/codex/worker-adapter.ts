@@ -36,7 +36,11 @@ export async function createCodexWorkerSession(
   const catalogDir = workerConfig.codexCatalogDir
   if (!catalogDir) throw new Error('Codex Worker start config is missing codexCatalogDir')
   const config = parseCodexConfig(providerEnv)
-  const env = { ...stripCodexProviderEnv(workerConfig.runtimeEnv), CODEX_API_KEY: config.apiKey }
+  const builtin = config.apiKey === ''
+  const env = {
+    ...stripCodexProviderEnv(workerConfig.runtimeEnv),
+    ...(builtin ? {} : { CODEX_API_KEY: config.apiKey }),
+  }
   const product = await resolveExternalProduct('codex')
   if (!product)
     throw new Error('Codex is unavailable: codex is not installed or could not be started')
@@ -114,6 +118,7 @@ export async function createCodexWorkerSession(
       explicitContextWindow: config.catalogWindow,
       bundledModel,
     }),
+    useCustomProvider: !builtin,
   })
 
   const pendingStderr: string[] = []
@@ -220,7 +225,7 @@ export async function createCodexWorkerSession(
     sessionId: workerConfig.sessionId,
     client,
     threadId,
-    model: config.model ?? 'codex',
+    ...(config.model ? { model: config.model } : {}),
     effort: config.effort,
     pendingNotifications,
     pendingServerRequestEvents,

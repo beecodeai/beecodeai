@@ -164,4 +164,8 @@ describe('mapKimiProviderEnv', () => {
       KIMI_MODEL_NAME: 'kimi-for-coding',
     })
   })
+
+  it('returns no overrides in builtin mode (empty provider env)', () => {
+    expect(mapKimiProviderEnv({})).toEqual({})
+  })
 })

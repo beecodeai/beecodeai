@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { stripRuntimeProviderEnv } from '../provider-env'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
@@ -25,25 +26,26 @@ export async function createDeepSeekHarnessWorkerSession(
   if (!config.deepseekHarnessPatch) {
     throw new Error('DeepSeek Harness Worker 配置缺少 launch patch')
   }
-  const provider = resolveDeepSeekHarnessProvider(
-    config.modelApi,
-    config.providerEnv,
-    config.originalBaseUrl,
-  )
+  // Builtin mode (no modelApi): keep DSH's own LLM adapters and credentials.
+  const provider =
+    config.modelApi === undefined
+      ? undefined
+      : resolveDeepSeekHarnessProvider(config.modelApi, config.providerEnv, config.originalBaseUrl)
   const product = await resolveDeepSeekHarnessProduct(config.runtimeEnv)
   if (!product) {
     throw new Error('DeepSeek Harness 不可用：dsh 未安装或无法启动')
   }
   const connection = await createDeepSeekHarnessConnection({
-    env: config.runtimeEnv,
+    env: provider ? config.runtimeEnv : stripRuntimeProviderEnv(config.runtimeEnv),
     workdir: config.workdir,
     executable: product.executable,
     nodeExecutable: product.nodeExecutable,
     patchPath: config.deepseekHarnessPatch,
-    apiKey: provider.apiKey,
+    ...(provider ? { apiKey: provider.apiKey } : {}),
     initialize: {
-      provider: resolveDeepSeekHarnessProviderId(provider),
-      model: provider.model,
+      ...(provider
+        ? { provider: resolveDeepSeekHarnessProviderId(provider), model: provider.model }
+        : {}),
       cwd: config.workdir,
     },
   })
@@ -54,7 +56,7 @@ export async function createDeepSeekHarnessWorkerSession(
       runtimeSessionId,
       client: connection.client,
       proc: connection.proc,
-      ...(provider.contextWindow === undefined ? {} : { contextWindow: provider.contextWindow }),
+      ...(provider?.contextWindow === undefined ? {} : { contextWindow: provider.contextWindow }),
     })
   } catch (error) {
     try {

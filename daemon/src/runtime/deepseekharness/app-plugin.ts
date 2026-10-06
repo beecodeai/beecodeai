@@ -18,7 +18,7 @@ export const DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE = `
 // It only uses public DSH plugin API (ctx.agents.*, ctx.on(...), ctx.sessions.*)
 // plus node: builtins. It never imports or copies official DSH source.
 export const name = 'beecodeai-dsh'
-export const inject = ['agents', 'sessions']
+export const inject = ['agents', 'sessions', 'agentDefaultModel']
 
 const NL = String.fromCharCode(10)
 
@@ -103,6 +103,60 @@ export function apply(ctx, config) {
     return options
   }
 
+  const routedAgents = new WeakSet()
+
+  const hasExplicitRoute = () => {
+    const hasProvider = provider !== undefined && provider !== null && provider !== ''
+    const hasModel = model !== undefined && model !== null && model !== ''
+    return hasProvider && hasModel
+  }
+
+  // Builtin mode: the daemon creates agents without an explicit provider/model,
+  // but DSH's ACP surface does not apply the profile's agent-default-model on
+  // its own. Bridge that default into prompt assembly and the model request so
+  // a user who only configured DSH's own credentials still gets a usable agent.
+  const installDefaultModelRoute = (handle) => {
+    if (hasExplicitRoute()) return
+    const agent = handle && handle.agent
+    if (!agent || !agent.ctx || routedAgents.has(agent)) return
+    const service = ctx.agentDefaultModel
+    let selection
+    try {
+      selection =
+        service && typeof service.currentSelection === 'function'
+          ? service.currentSelection()
+          : undefined
+    } catch (_selectionError) {
+      selection = undefined
+    }
+    if (!selection || !selection.provider || !selection.model) return
+    routedAgents.add(agent)
+    agent.ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
+      const assembled = await next()
+      return {
+        ...assembled,
+        variables: {
+          ...assembled.variables,
+          provider: selection.provider,
+          model: selection.model,
+        },
+      }
+    })
+    agent.ctx.on('agent/request', async (_payload, next) => {
+      const resolved = await next()
+      const rest = { ...resolved }
+      delete rest.reasoningEffort
+      return {
+        ...rest,
+        provider: selection.provider,
+        model: selection.model,
+        ...(selection.reasoningEffort === undefined
+          ? {}
+          : { reasoningEffort: selection.reasoningEffort }),
+      }
+    })
+  }
+
   const assertAgent = (handle) => {
     const agent = handle && handle.agent
     if (
@@ -116,6 +170,7 @@ export function apply(ctx, config) {
         'beecodeai-dsh capability self-check failed: agent.followup/steer/cancel unavailable',
       )
     }
+    installDefaultModelRoute(handle)
     return handle
   }
 

@@ -3,6 +3,7 @@ import type { Query, SDKUserMessage as QwenSDKUserMessage } from '@qwen-code/sdk
 import { v4 } from 'uuid'
 import { resolveProviderModelInfo } from '../../services/model-utils'
 import { resolveExternalProduct } from '../external-product'
+import { stripRuntimeProviderEnv } from '../provider-env'
 import { InputInbox } from '../shared/input-inbox'
 import {
   type ResolvedWorkerConfig,
@@ -50,9 +51,15 @@ export async function createQwenWorkerSession(
   if (!product) {
     throw new Error('Qwen Code is unavailable: qwen is not installed or could not be started')
   }
-  const authType = providerEnv.ANTHROPIC_AUTH_TOKEN ? 'anthropic' : 'openai'
+  // Builtin mode (no provider) must not force --auth-type: the CLI flag wins over
+  // the engine's own ~/.qwen/settings.json, so Qwen has to read its own auth config.
+  const authType = providerEnv.ANTHROPIC_AUTH_TOKEN
+    ? 'anthropic'
+    : providerEnv.OPENAI_API_KEY
+      ? 'openai'
+      : undefined
   const env = {
-    ...config.runtimeEnv,
+    ...stripRuntimeProviderEnv(config.runtimeEnv),
     ...providerEnv,
   }
   if (authType === 'anthropic' && env.ANTHROPIC_AUTH_TOKEN && !env.ANTHROPIC_API_KEY) {
@@ -86,7 +93,7 @@ export async function createQwenWorkerSession(
         cwd: config.workdir,
         pathToQwenExecutable: resolveQwenSdkExecutable(product.executable),
         model: info?.modelID,
-        authType,
+        ...(authType ? { authType } : {}),
         env,
         systemPrompt: config.systemPrompt
           ? { type: 'preset', preset: 'qwen_code', append: config.systemPrompt }

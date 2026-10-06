@@ -75,6 +75,21 @@ describe('createKimiConnection', () => {
     expect(Object.keys(acp.handlers ?? {}).sort()).toEqual(['requestPermission', 'sessionUpdate'])
   })
 
+  it('builtin mode does not inherit host product provider variables', async () => {
+    process.env.KIMI_API_KEY = 'leaked-key'
+    process.env.ANTHROPIC_API_KEY = 'leaked-key'
+    try {
+      await createKimiConnection({}, '/workspace/kimi', '/bin/kimi')
+      const call = mockSpawn.mock.calls.at(-1)
+      const env = (call?.[2] as { env: Record<string, string> } | undefined)?.env ?? {}
+      expect(env).not.toHaveProperty('KIMI_API_KEY')
+      expect(env).not.toHaveProperty('ANTHROPIC_API_KEY')
+    } finally {
+      delete process.env.KIMI_API_KEY
+      delete process.env.ANTHROPIC_API_KEY
+    }
+  })
+
   it('forwards updates and auto-selects the strongest allow option', async () => {
     const connection = await createKimiConnection({}, '/workspace/kimi', '/bin/kimi')
     const updates: unknown[] = []

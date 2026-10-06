@@ -1,4 +1,5 @@
 import { resolveExternalProduct } from '../external-product'
+import { stripRuntimeProviderEnv } from '../provider-env'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
@@ -29,7 +30,7 @@ export async function createGooseWorkerSession(
   const connection = await createGooseConnection(
     {
       ...provider,
-      env: { ...config.runtimeEnv, ...provider.env },
+      env: { ...stripRuntimeProviderEnv(config.runtimeEnv), ...provider.env },
     },
     config.workdir,
     product.executable,

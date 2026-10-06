@@ -5,6 +5,7 @@ import {
   type ServerInstance,
 } from '../../services/opencode-server'
 import { resolveExternalProduct } from '../external-product'
+import { stripRuntimeProviderEnv } from '../provider-env'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
@@ -17,11 +18,14 @@ export async function createMimoWorkerSession(
 ): Promise<MimoRuntimeSession> {
   const providerEnv = config.providerEnv
   if (!providerEnv) throw new Error('MiMo Worker start config is missing providerEnv')
+  // Builtin mode: no product provider attached; MiMo uses its own auth and
+  // configured default model.
   const providerID = config.modelProviderId
-  if (!providerID) throw new Error('MiMo Worker start config is missing modelProviderId')
-
-  const providerConfig = buildOpencodeProviderFromEnv(providerID, providerEnv)
-  if (!providerConfig) throw new Error(`Failed to build provider config for "${providerID}"`)
+  const providerConfig = providerID
+    ? buildOpencodeProviderFromEnv(providerID, providerEnv)
+    : undefined
+  if (providerID !== undefined && !providerConfig)
+    throw new Error(`Failed to build provider config for "${providerID}"`)
 
   const product = await resolveExternalProduct('mimo')
   if (!product)
@@ -29,9 +33,10 @@ export async function createMimoWorkerSession(
 
   let server: ServerInstance | undefined
   try {
-    server = await createPerSessionServer('mimo', [providerConfig], {
+    server = await createPerSessionServer('mimo', providerConfig ? [providerConfig] : [], {
       cwd: config.workdir,
       executable: product.executable,
+      ...(providerConfig ? {} : { baseEnv: stripRuntimeProviderEnv(config.runtimeEnv) }),
     })
     await enableUnattendedMimoPermissions(server.url, config.workdir)
     const { createOpencodeClient } = await import('@opencode-ai/sdk')
@@ -67,12 +72,14 @@ export async function createMimoWorkerSession(
       if (!opencodeSessionId) throw new Error('MiMo V1 session.create returned no session ID')
     }
 
-    const info = resolveProviderModelInfo(providerEnv)
+    const info = providerID ? resolveProviderModelInfo(providerEnv) : undefined
     const session = new MimoRuntimeSession({
       sessionId: config.sessionId,
       opencodeSessionId,
       client,
-      model: info ? { providerID: String(providerID), modelID: info.modelID } : undefined,
+      ...(info && providerID !== undefined
+        ? { model: { providerID: String(providerID), modelID: info.modelID } }
+        : {}),
       systemPrompt: config.systemPrompt,
       serverInstance: server,
     })

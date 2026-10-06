@@ -105,6 +105,9 @@ export async function createClaudeWorkerSession(
 }
 
 function assertCompleteProtocolConfig(env: Record<string, string>): void {
+  // Builtin mode: no product provider config; Claude Code uses its own login
+  // (~/.claude) through settingSources. Only a configured provider is validated.
+  if (Object.keys(env).length === 0) return
   if (Object.keys(env).some((key) => key.startsWith('OPENAI_'))) {
     throw new Error('Claude Runtime does not support OpenAI-compatible provider config')
   }

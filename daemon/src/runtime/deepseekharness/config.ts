@@ -188,26 +188,57 @@ export function buildDeepSeekHarnessPatch(options: {
   appPluginUrl: string
   systemPrompt: string
   workdir: string
-  provider: Omit<DeepSeekHarnessProviderConfig, 'apiKey'>
+  /** 缺省 = 内置模式：不覆写 DSH 自己的 LLM 插件，由引擎自身配置/凭证决定模型。 */
+  provider?: Omit<DeepSeekHarnessProviderConfig, 'apiKey'>
   toolsMode?: DeepSeekHarnessToolsMode
   reasoningEffort?: string
 }): unknown[] {
-  const providerId = resolveDeepSeekHarnessProviderId(options.provider)
-  const official = providerId === 'deepseek-official'
   const toolsMode = options.toolsMode ?? 'ptc'
-  const reasoningEffort = parseReasoningEffort(options.reasoningEffort)
-  const model = {
-    id: options.provider.model,
-    ...(options.provider.contextWindow === undefined
-      ? {}
-      : { contextWindow: options.provider.contextWindow }),
+  const provider = options.provider
+  let providerId: string | undefined
+  const llmEntries: unknown[] = []
+  if (provider) {
+    providerId = resolveDeepSeekHarnessProviderId(provider)
+    const official = providerId === 'deepseek-official'
+    const reasoningEffort = parseReasoningEffort(options.reasoningEffort)
+    const model = {
+      id: provider.model,
+      ...(provider.contextWindow === undefined ? {} : { contextWindow: provider.contextWindow }),
+    }
+    const imageCapableModel = { ...model, inputModalities: ['text', 'image'] }
+    // 只有选中档位时才声明 pi-ai 的 reasoning 能力，保证「默认」的 patch 与现状逐字节一致。
+    const piAiModel =
+      reasoningEffort === undefined
+        ? imageCapableModel
+        : { ...imageCapableModel, reasoningEfforts: PI_AI_REASONING_EFFORTS }
+    llmEntries.push(
+      official
+        ? {
+            id: 'llm-deepseek',
+            config: {
+              apiKeyEnv: 'DSH_BEECODEAI_API_KEY',
+              baseURL: provider.baseURL,
+              models: [imageCapableModel],
+              ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+            },
+          }
+        : {
+            id: 'llm-pi-ai',
+            config: {
+              providers: {
+                'beecodeai-runtime': {
+                  apiKeyEnv: 'DSH_BEECODEAI_API_KEY',
+                  api: provider.api,
+                  baseURL: provider.baseURL,
+                  defaultInput: ['text', 'image'],
+                  models: [piAiModel],
+                  ...(reasoningEffort === undefined ? {} : { reasoning: reasoningEffort }),
+                },
+              },
+            },
+          },
+    )
   }
-  const imageCapableModel = { ...model, inputModalities: ['text', 'image'] }
-  // 只有选中档位时才声明 pi-ai 的 reasoning 能力，保证「默认」的 patch 与现状逐字节一致。
-  const piAiModel =
-    reasoningEffort === undefined
-      ? imageCapableModel
-      : { ...imageCapableModel, reasoningEfforts: PI_AI_REASONING_EFFORTS }
   return [
     // 官方 ACP app 行整体停用：单条 stdio 由我们自己的 app 插件持有。
     { id: 'acp-app-startup', disabled: true },
@@ -222,7 +253,11 @@ export function buildDeepSeekHarnessPatch(options: {
         {
           id: 'beecodeai-dsh',
           name: options.appPluginUrl,
-          config: { provider: providerId, model: options.provider.model, cwd: options.workdir },
+          config: {
+            ...(provider && providerId ? { provider: providerId } : {}),
+            ...(provider ? { model: provider.model } : {}),
+            cwd: options.workdir,
+          },
         },
         // PTC runtime 由 acp 默认 profile 提供（id `ptc-runtime` = @deepseek-ai/dsh-ptc-runtime-node）；
         // 0.2.0 起旧的 worker-thread 包已删除，插入只会触发 "1 entry did not activate"。
@@ -235,31 +270,7 @@ export function buildDeepSeekHarnessPatch(options: {
     },
     { id: 'approval', config: { policy: 'never' } },
     { id: 'permission', disabled: true },
-    official
-      ? {
-          id: 'llm-deepseek',
-          config: {
-            apiKeyEnv: 'DSH_BEECODEAI_API_KEY',
-            baseURL: options.provider.baseURL,
-            models: [imageCapableModel],
-            ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
-          },
-        }
-      : {
-          id: 'llm-pi-ai',
-          config: {
-            providers: {
-              'beecodeai-runtime': {
-                apiKeyEnv: 'DSH_BEECODEAI_API_KEY',
-                api: options.provider.api,
-                baseURL: options.provider.baseURL,
-                defaultInput: ['text', 'image'],
-                models: [piAiModel],
-                ...(reasoningEffort === undefined ? {} : { reasoning: reasoningEffort }),
-              },
-            },
-          },
-        },
+    ...llmEntries,
   ]
 }
 
@@ -275,11 +286,16 @@ export async function materializeDeepSeekHarnessLaunch(options: {
   toolsMode?: DeepSeekHarnessToolsMode
   reasoningEffort?: string
 }): Promise<DeepSeekHarnessLaunch> {
-  const provider = resolveDeepSeekHarnessProvider(
-    options.modelApi,
-    options.providerEnv,
-    options.originalBaseUrl,
-  )
+  // Builtin mode (no modelApi) skips the product provider and lets DSH use its
+  // own profile adapters / credentials / default model.
+  const provider =
+    options.modelApi === undefined
+      ? undefined
+      : resolveDeepSeekHarnessProvider(
+          options.modelApi,
+          options.providerEnv,
+          options.originalBaseUrl,
+        )
   const directory = join(
     taskSessionsDir(options.taskId),
     `deepseekharness-${options.sessionId}-${options.workerInstanceId}`,
@@ -299,13 +315,19 @@ export async function materializeDeepSeekHarnessLaunch(options: {
       appPluginUrl: pathToFileURL(appPluginPath).href,
       systemPrompt: options.systemPrompt,
       workdir: options.workdir,
-      provider: {
-        api: provider.api,
-        baseURL: provider.baseURL,
-        ...(provider.originalBaseURL ? { originalBaseURL: provider.originalBaseURL } : {}),
-        model: provider.model,
-        ...(provider.contextWindow === undefined ? {} : { contextWindow: provider.contextWindow }),
-      },
+      ...(provider
+        ? {
+            provider: {
+              api: provider.api,
+              baseURL: provider.baseURL,
+              ...(provider.originalBaseURL ? { originalBaseURL: provider.originalBaseURL } : {}),
+              model: provider.model,
+              ...(provider.contextWindow === undefined
+                ? {}
+                : { contextWindow: provider.contextWindow }),
+            },
+          }
+        : {}),
       ...(options.toolsMode === undefined ? {} : { toolsMode: options.toolsMode }),
       ...(options.reasoningEffort === undefined
         ? {}

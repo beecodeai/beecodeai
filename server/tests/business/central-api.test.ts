@@ -659,6 +659,49 @@ describe('central business HTTP API', () => {
     })
   })
 
+  it('restricts builtin models to default and normalizes reasoning effort for no-provider Agents', async () => {
+    const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
+
+    const rejected = await rpc('agent/create', {
+      name: 'Fixture agent builtin claude',
+      computerId: computer,
+      runtimeType: 'claude',
+      providerId: null,
+      builtinModel: 'some-model',
+      reasoningEffort: 'high',
+    })
+    expect(rejected.response.status).toBe(400)
+    expect(rejected.body.code).toBe('InvalidParams')
+
+    const created = await rpc('agent/create', {
+      name: 'Fixture agent builtin default',
+      computerId: computer,
+      runtimeType: 'claude',
+      providerId: null,
+      builtinModel: '',
+      reasoningEffort: 'high',
+    })
+    expect(created.response.status).toBe(200)
+    expect(created.body.reasoningEffort).toBeNull()
+
+    const codebuddy = await rpc('agent/create', {
+      name: 'Fixture agent builtin codebuddy',
+      computerId: computer,
+      runtimeType: 'codebuddy',
+      providerId: null,
+      builtinModel: 'model-a',
+    })
+    expect(codebuddy.response.status).toBe(200)
+    expect(codebuddy.body.builtinModel).toBe('model-a')
+
+    const updated = await rpc('agent/update', {
+      id: created.body.id,
+      reasoningEffort: 'low',
+    })
+    expect(updated.response.status).toBe(200)
+    expect(updated.body.reasoningEffort).toBeNull()
+  })
+
   it('enforces immutable Agent and canonical Repo identities', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     expect(

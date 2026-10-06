@@ -16,10 +16,13 @@ export function resolveRuntimeModelConfig(
   const provider = materialization.provider
   const toolsMode = materialization.context.agent.toolsMode ?? undefined
   if (!provider) {
+    // Builtin mode: the engine uses its own login/default model. Provider overrides
+    // stay empty, reasoning effort is not configured (builtin only exposes the
+    // engine default), but toolsMode still applies (DeepSeek Harness ptc/native).
     const builtinModel = materialization.context.agent.builtinModel
+    const isCodeBuddy = materialization.context.agent.runtimeType === 'codebuddy'
     return {
-      providerEnv: builtinModel ? { CODEBUDDY_MODEL: builtinModel } : {},
-      reasoningEffort: materialization.context.agent.reasoningEffort ?? undefined,
+      providerEnv: isCodeBuddy && builtinModel ? { CODEBUDDY_MODEL: builtinModel } : {},
       ...(toolsMode === undefined ? {} : { toolsMode }),
     }
   }

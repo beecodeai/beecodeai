@@ -9,14 +9,15 @@ import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
+import { stripRuntimeProviderEnv } from '../provider-env'
 import { terminateGooseProcess, withGooseTimeout } from './process-cleanup'
 
 /** Goose provider 配置 */
 export interface GooseConfig {
-  /** GOOSE_PROVIDER 值 */
-  provider: string
-  /** GOOSE_MODEL 值 */
-  model: string
+  /** GOOSE_PROVIDER 值；内置模式下不设置，由 goose 自身配置决定。 */
+  provider?: string
+  /** GOOSE_MODEL 值；内置模式下不设置，由 goose 自身配置决定。 */
+  model?: string
   /** 额外环境变量（API key 等） */
   env: Record<string, string>
 }
@@ -50,9 +51,11 @@ export async function createGooseConnection(
   const proc = spawn(executable, ['acp', '--with-builtin', 'developer'], {
     stdio: ['pipe', 'pipe', 'inherit'],
     env: {
-      ...process.env,
-      GOOSE_PROVIDER: config.provider,
-      GOOSE_MODEL: config.model,
+      // Base on the product-provider-stripped environment so builtin mode cannot
+      // inherit host-level provider variables that the merge alone would keep.
+      ...stripRuntimeProviderEnv(process.env as Record<string, string>),
+      ...(config.provider ? { GOOSE_PROVIDER: config.provider } : {}),
+      ...(config.model ? { GOOSE_MODEL: config.model } : {}),
       GOOSE_MODE: 'auto',
       GOOSE_DISABLE_SESSION_NAMING: 'true',
       ...config.env,

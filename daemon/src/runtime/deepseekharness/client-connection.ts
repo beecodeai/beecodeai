@@ -143,7 +143,8 @@ export function buildDeepSeekHarnessSpawnOptions(options: {
   executable: string
   nodeExecutable: string
   patchPath: string
-  apiKey: string
+  /** Builtin mode omits it; DSH uses its own profile credentials. */
+  apiKey?: string
 }): {
   executable: string
   args: string[]
@@ -171,7 +172,7 @@ export function buildDeepSeekHarnessSpawnOptions(options: {
     cwd: options.workdir,
     env: {
       ...options.env,
-      DSH_BEECODEAI_API_KEY: options.apiKey,
+      ...(options.apiKey ? { DSH_BEECODEAI_API_KEY: options.apiKey } : {}),
       DSH_TELEMETRY_DISABLED: '1',
     },
   }
@@ -192,7 +193,7 @@ export async function createDeepSeekHarnessConnection(options: {
   executable: string
   nodeExecutable: string
   patchPath: string
-  apiKey: string
+  apiKey?: string
   initialize?: Record<string, unknown>
 }): Promise<DeepSeekHarnessConnection> {
   const spawnOptions = buildDeepSeekHarnessSpawnOptions(options)

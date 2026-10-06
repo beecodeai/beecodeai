@@ -127,14 +127,22 @@ function buildPi(
   messageStorePath: string,
   context: WorkerDefinitionContext,
 ): WorkerStartConfig {
-  const model = resolvePiModel(options.providerEnv)
+  // pi 会话文件与会话 message store 同区（task root 内），生命周期由 task 清理统一收口，
+  // 不做 scope cleanup 删除，保证 pause→resume 与 daemon 重启后可续。
+  const piAgentDir = join(taskSessionsDir(options.taskId), `pi-agent-${options.sessionId}`)
+  const providerEnv = options.providerEnv ?? {}
+  const hasProvider = Boolean(providerEnv.ANTHROPIC_AUTH_TOKEN || providerEnv.OPENAI_API_KEY)
+  if (!hasProvider) {
+    // Builtin: pi reads its own config/login from the user's default agent dir and
+    // stores this session under the task-private dir (--session-dir).
+    return baseConfig('pi', options, messageStorePath, context, { piAgentDir })
+  }
+  const model = resolvePiModel(providerEnv)
   return baseConfig('pi', options, messageStorePath, context, {
     provider: model.provider,
     modelId: model.modelId,
     providerEnv: model.extraEnv,
-    // pi 会话文件与会话 message store 同区（task root 内），生命周期由 task 清理统一收口，
-    // 不做 scope cleanup 删除，保证 pause→resume 与 daemon 重启后可续。
-    piAgentDir: join(taskSessionsDir(options.taskId), `pi-agent-${options.sessionId}`),
+    piAgentDir,
   })
 }
 

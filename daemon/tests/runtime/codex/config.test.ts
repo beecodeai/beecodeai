@@ -15,6 +15,20 @@ describe('Codex runtime configuration', () => {
     ).toBe('medium')
   })
 
+  it('leaves effort undefined in builtin mode so codex keeps its own config default', () => {
+    expect(parseCodexConfig({})).toMatchObject({ apiKey: '', effort: undefined })
+  })
+
+  it('builds builtin args without forcing a product model provider', () => {
+    const args = buildCodexArgs({
+      appServerProviderId: 'beecodeai',
+      trustedProjectPath: '/work',
+      useCustomProvider: false,
+    })
+    expect(args.some((arg) => arg.includes('model_provider'))).toBe(false)
+    expect(args.some((arg) => arg.includes('model_providers'))).toBe(false)
+  })
+
   it('trims and validates an explicit reasoning effort', () => {
     expect(
       parseCodexConfig({ OPENAI_API_KEY: 'key', OPENAI_MODEL_REASONING_EFFORT: ' high ' }).effort,
@@ -40,6 +54,7 @@ describe('Codex runtime configuration', () => {
       trustedProjectPath: '/workspace/a',
       baseUrl: 'https://example.test/a"\\b',
       model: 'model"name',
+      useCustomProvider: true,
     })
 
     expect(args).toEqual(
@@ -63,6 +78,7 @@ describe('Codex runtime configuration', () => {
     const args = buildCodexArgs({
       appServerProviderId: 'beecodeai',
       trustedProjectPath: '/opt/beecodeai/tasks/43436/workdirs/53',
+      useCustomProvider: false,
     })
 
     expect(args).toEqual(

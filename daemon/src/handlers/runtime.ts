@@ -23,6 +23,7 @@ import { RuntimeInfoSchema } from '../schemas/wire-outbound/daemon'
 import type {
   AgentModelOptionsResponse,
   BuiltinModels,
+  RuntimeModelInfo,
   ToolInstallResponse,
 } from '../schemas/wire-outbound/runtime'
 import { getToolInstaller, isInstallableRuntimeType } from '../services/tool-installer'
@@ -34,6 +35,16 @@ const NOT_SUPPORTED: BuiltinModels = {
   account: null,
   items: [],
   emptyMessage: '当前 Runtime 不支持内置模型，请使用自配模型',
+}
+
+/**
+ * 无官方模型列表的引擎只暴露「默认模型」：value 为空串表示让引擎使用自身
+ * 登录与默认模型（与出站 schema 的 value="" 默认模型语义一致）。
+ */
+const DEFAULT_BUILTIN_MODEL: RuntimeModelInfo = {
+  value: '',
+  displayName: '默认模型',
+  description: '使用该编程引擎自身登录与默认模型',
 }
 
 // 数组顺序即 Agent 创建页「接口协议」候选顺序与默认选中优先级：
@@ -97,6 +108,20 @@ export const handleAgentModelOptions: RpcHandler<
   // 不支持的 runtime → 直接返回
   if (!BUILTIN_MODEL_RUNTIME_TYPES.has(params.runtimeType)) {
     return { ...base, builtinModels: NOT_SUPPORTED }
+  }
+
+  // 除 CodeBuddy 外的引擎没有官方模型列表查询，只暴露单项「默认模型」。
+  if (params.runtimeType !== 'codebuddy') {
+    return {
+      ...base,
+      builtinModels: {
+        supported: true,
+        loggedIn: false,
+        account: null,
+        items: [DEFAULT_BUILTIN_MODEL],
+        emptyMessage: '',
+      },
+    }
   }
 
   // ── CodeBuddy 路径 ──────────────────────────────────────────

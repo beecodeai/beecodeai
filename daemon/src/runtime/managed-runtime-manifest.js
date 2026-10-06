@@ -16,7 +16,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'dsh',
-    supportsBuiltinModels: false,
+    supportsBuiltinModels: true,
     acceptance: {
       probe: {
         kind: 'executable',
@@ -33,7 +33,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'pi',
-    supportsBuiltinModels: false,
+    supportsBuiltinModels: true,
     acceptance: {
       probe: {
         kind: 'executable',
@@ -50,7 +50,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'claude',
-    supportsBuiltinModels: false,
+    supportsBuiltinModels: true,
     acceptance: {
       probe: {
         kind: 'executable',
@@ -67,7 +67,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'codex',
-    supportsBuiltinModels: false,
+    supportsBuiltinModels: true,
     acceptance: {
       probe: {
         kind: 'executable',
@@ -101,7 +101,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'opencode',
-    supportsBuiltinModels: false,
+    supportsBuiltinModels: true,
     acceptance: {
       probe: {
         kind: 'executable',
@@ -118,7 +118,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'goose',
-    supportsBuiltinModels: false,
+    supportsBuiltinModels: true,
     acceptance: {
       probe: {
         kind: 'executable',
@@ -136,7 +136,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'kimi',
-    supportsBuiltinModels: false,
+    supportsBuiltinModels: true,
     acceptance: {
       probe: {
         kind: 'executable',
@@ -153,7 +153,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'mimo',
-    supportsBuiltinModels: false,
+    supportsBuiltinModels: true,
     acceptance: {
       probe: {
         kind: 'executable',
@@ -170,7 +170,7 @@ export const MANAGED_RUNTIME_MANIFEST = /** @type {const} */ ({
     included: true,
     execution: 'externalProduct',
     command: 'qwen',
-    supportsBuiltinModels: false,
+    supportsBuiltinModels: true,
     acceptance: {
       probe: {
         kind: 'executable',

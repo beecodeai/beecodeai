@@ -2,6 +2,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { v7 } from 'uuid'
 import { resolveExternalProduct } from '../external-product'
+import { stripRuntimeProviderEnv } from '../provider-env'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
@@ -26,13 +27,12 @@ interface PiProviderMaterial {
 export async function createPiWorkerSession(
   config: ResolvedWorkerConfig,
 ): Promise<PiRuntimeSession> {
-  if (!config.provider || !config.modelId) {
-    throw new Error('Pi Worker start config is missing provider or modelId')
-  }
   if (!config.piAgentDir) {
     throw new Error('Pi Worker start config is missing piAgentDir')
   }
 
+  const provider = config.provider
+  const modelId = config.modelId
   const runtimeSessionId = config.runtimeSessionId ?? v7()
   try {
     const product = await resolveExternalProduct('pi')
@@ -40,7 +40,6 @@ export async function createPiWorkerSession(
       throw new Error('Pi is unavailable: pi is not installed or could not be started')
     }
 
-    const material = resolveProviderMaterial(config.provider, config.providerEnv ?? {})
     const sessionFilePath = config.runtimeSessionId
       ? findSessionFileById(config.piAgentDir, config.runtimeSessionId)
       : undefined
@@ -51,18 +50,20 @@ export async function createPiWorkerSession(
       )
     }
 
-    writePiModelsJson(config.piAgentDir, config.provider, config.modelId, material.baseUrl)
-    const args = [
-      '--mode',
-      'rpc',
-      '--no-extensions',
-      '--no-prompt-templates',
-      '--no-themes',
-      '--provider',
-      config.provider,
-      '--model',
-      config.modelId,
-    ]
+    let env: Record<string, string>
+    const args = ['--mode', 'rpc', '--no-extensions', '--no-prompt-templates', '--no-themes']
+    if (provider && modelId) {
+      const material = resolveProviderMaterial(provider, config.providerEnv ?? {})
+      writePiModelsJson(config.piAgentDir, provider, modelId, material.baseUrl)
+      args.push('--provider', provider, '--model', modelId)
+      env = { ...config.runtimeEnv, ...config.providerEnv, PI_CODING_AGENT_DIR: config.piAgentDir }
+    } else {
+      // Builtin mode: reuse the user's own pi config/login (default agent dir),
+      // keep this session's files in the task-private session dir, and let pi
+      // pick its configured default model.
+      args.push('--session-dir', config.piAgentDir)
+      env = { ...stripRuntimeProviderEnv(config.runtimeEnv) }
+    }
     if (config.systemPrompt) args.push('--append-system-prompt', config.systemPrompt)
     if (sessionFilePath) args.push('--session', sessionFilePath)
     else args.push('--session-id', runtimeSessionId)
@@ -72,11 +73,7 @@ export async function createPiWorkerSession(
       executable: product.executable,
       args,
       cwd: config.workdir,
-      env: {
-        ...config.runtimeEnv,
-        ...config.providerEnv,
-        PI_CODING_AGENT_DIR: config.piAgentDir,
-      },
+      env,
       label: 'pi',
       onEvent: (event) => sessionRef.current?.handleRpcEvent(event as PiEvent),
       onExit: (info) => sessionRef.current?.handleRpcExit(info),
@@ -180,7 +177,11 @@ export function findSessionFileById(
   piAgentDir: string,
   runtimeSessionId: string,
 ): string | undefined {
-  const scanRoots = [join(piAgentDir, 'sessions')]
+  // Provider mode stores sessions under <agentDir>/sessions; builtin mode passes
+  // the task-private dir as --session-dir, whose layout is owned by pi. Scan the
+  // agent dir recursively (plus sibling task dirs for cross-session resume) so
+  // both layouts are found by the JSONL header id.
+  const scanRoots = [piAgentDir]
   const siblingRoot = dirname(piAgentDir)
   let siblings: string[] = []
   try {
@@ -188,7 +189,7 @@ export function findSessionFileById(
       .filter((entry) => entry.isDirectory() && entry.name.startsWith('pi-agent-'))
       .map((entry) => entry.name)
       .filter((name) => join(siblingRoot, name) !== piAgentDir)
-      .map((name) => join(siblingRoot, name, 'sessions'))
+      .map((name) => join(siblingRoot, name))
   } catch {
     // 父目录不可读时只扫描本会话目录
   }

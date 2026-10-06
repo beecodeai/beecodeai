@@ -121,9 +121,9 @@ export function ModelSelectField({
   const displayText =
     value.type === 'builtin'
       ? builtin
-        ? builtin.displayName === builtin.value
-          ? builtin.value
-          : `${builtin.displayName} · ${builtin.value}`
+        ? builtin.value !== '' && builtin.displayName !== builtin.value
+          ? `${builtin.displayName} · ${builtin.value}`
+          : builtin.displayName
         : value.builtinModel
       : provider && value.modelId && provider.models.some((model) => model.id === value.modelId)
         ? `${provider.name} · ${value.modelId}`
