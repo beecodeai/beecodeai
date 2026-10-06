@@ -5,7 +5,7 @@ import {
   useTextAttachment,
 } from '@/components/attachment-preview/use-text-attachment'
 
-const attachmentRef = 'mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt'
+const attachmentRef = 'mention://attachment/1.txt'
 const workfileRef = 'mention://workfile/12/345.md'
 const accessUrl = 'https://server.test/api/file/access/abc?accessToken=1.sig'
 

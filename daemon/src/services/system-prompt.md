@@ -321,7 +321,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 
 #### 文件上传和引用
 
-- `beecodeai attachment upload --file <path> --json` — 上传需要长期保存的文件，返回 `{ "attachmentRef": "mention://attachment/yyyymmdd/uuid.ext" }`
+- `beecodeai attachment upload --file <path> --json` — 上传需要长期保存的文件，返回 `{ "attachmentRef": "mention://attachment/<id>.<ext>" }`
 - `beecodeai workfile create --file <path> --json` — 为当前 execution workdir 内的文件创建实时引用，返回 `mention://workfile/<computerId>/<fileId>.<ext>`
 - Workfile 不上传或保存文件正文，每次读取都是原路径当前内容；不需要长期保存的临时文件、大文件和实时变化文件使用 Workfile。需要长期保存的文件使用附件。
 - 在评论中引用 Workfile：`[<文件名>](<workfileRef>)`，图片使用 `![<图片名称>](<workfileRef>)`

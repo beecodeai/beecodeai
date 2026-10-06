@@ -10,18 +10,18 @@ import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
 describe('backfill-attachment-created-by plan（纯函数）', () => {
   it('已挂任务按任务创建者/负责人回填，孤儿与无法确定的行进清单', () => {
     const plan = planAttachmentCreatedByBackfill([
-      { id: 'a1', taskId: 1, taskOwnerUserId: 2 },
-      { id: 'a2', taskId: 2, taskOwnerUserId: 3 },
-      { id: 'a3', taskId: 3, taskOwnerUserId: null },
-      { id: 'a4', taskId: null, taskOwnerUserId: null },
-      { id: 'a5', taskId: 999, taskOwnerUserId: null },
+      { id: 1, taskId: 1, taskOwnerUserId: 2 },
+      { id: 2, taskId: 2, taskOwnerUserId: 3 },
+      { id: 3, taskId: 3, taskOwnerUserId: null },
+      { id: 4, taskId: null, taskOwnerUserId: null },
+      { id: 5, taskId: 999, taskOwnerUserId: null },
     ])
     expect(plan.changes).toEqual([
-      { attachmentId: 'a1', taskId: 1, toUserId: 2 },
-      { attachmentId: 'a2', taskId: 2, toUserId: 3 },
+      { attachmentId: 1, taskId: 1, toUserId: 2 },
+      { attachmentId: 2, taskId: 2, toUserId: 3 },
     ])
-    expect(plan.orphanIds).toEqual(['a4'])
-    expect(plan.unresolvedIds).toEqual(['a3', 'a5'])
+    expect(plan.orphanIds).toEqual([4])
+    expect(plan.unresolvedIds).toEqual([3, 5])
     expect(plan.summary).toEqual({ pending: 5, backfillable: 2, orphans: 1, unresolved: 2 })
   })
 })
@@ -100,7 +100,6 @@ describe('backfill-attachment-created-by DB（dry-run / apply / 幂等）', () =
     ])
     await orm.insert(attachments).values([
       {
-        id: 'a1',
         taskId: 1,
         createdByUserId: null,
         filename: 'a1.png',
@@ -109,7 +108,6 @@ describe('backfill-attachment-created-by DB（dry-run / apply / 幂等）', () =
         createdAt: 1,
       },
       {
-        id: 'a2',
         taskId: 2,
         createdByUserId: null,
         filename: 'a2.png',
@@ -118,7 +116,6 @@ describe('backfill-attachment-created-by DB（dry-run / apply / 幂等）', () =
         createdAt: 1,
       },
       {
-        id: 'a3',
         taskId: 3,
         createdByUserId: null,
         filename: 'a3.png',
@@ -127,7 +124,6 @@ describe('backfill-attachment-created-by DB（dry-run / apply / 幂等）', () =
         createdAt: 1,
       },
       {
-        id: 'a4',
         taskId: null,
         createdByUserId: null,
         filename: 'a4.png',
@@ -136,7 +132,6 @@ describe('backfill-attachment-created-by DB（dry-run / apply / 幂等）', () =
         createdAt: 1,
       },
       {
-        id: 'a5',
         taskId: 999,
         createdByUserId: null,
         filename: 'a5.png',
@@ -167,11 +162,11 @@ describe('backfill-attachment-created-by DB（dry-run / apply / 幂等）', () =
     })
     expect(dry.summary).toEqual({ pending: 5, backfillable: 2, orphans: 1, unresolved: 2 })
     expect((await rows()).map((row) => [row.id, row.createdByUserId])).toEqual([
-      ['a1', null],
-      ['a2', null],
-      ['a3', null],
-      ['a4', null],
-      ['a5', null],
+      [1, null],
+      [2, null],
+      [3, null],
+      [4, null],
+      [5, null],
     ])
 
     const applied = await runAttachmentCreatedByBackfill({
@@ -181,11 +176,11 @@ describe('backfill-attachment-created-by DB（dry-run / apply / 幂等）', () =
     })
     expect(applied.summary.backfillable).toBe(2)
     expect((await rows()).map((row) => [row.id, row.createdByUserId])).toEqual([
-      ['a1', 2],
-      ['a2', 3],
-      ['a3', null],
-      ['a4', null],
-      ['a5', null],
+      [1, 2],
+      [2, 3],
+      [3, null],
+      [4, null],
+      [5, null],
     ])
 
     const again = await runAttachmentCreatedByBackfill({

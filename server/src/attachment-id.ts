@@ -1,6 +1,6 @@
 import { v7 } from 'uuid'
 
-/** Generates opaque Attachment and upload-temporary identities. */
-export function createAttachmentId(): string {
+/** Generates opaque upload-temporary identities for in-flight uploads. */
+export function createUploadTempId(): string {
   return v7()
 }

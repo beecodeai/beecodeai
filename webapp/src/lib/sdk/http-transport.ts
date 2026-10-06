@@ -3,7 +3,7 @@
  *
  * Wire protocol v4:
  * - JSON RPC: POST /api/{module}/{action}
- * - Attachment binary: GET /api/attachment/<date>/<uuid>.<ext>
+ * - Attachment binary: GET /api/attachment/<id>.<ext>
  * - 请求体 = 参数对象（无信封）
  * - 成功: 200 + JSON body（无信封）
  * - 错误: 非 2xx + {code, message, data?}

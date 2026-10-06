@@ -602,7 +602,7 @@ export const sessions = pgTable(
 )
 
 export const attachments = pgTable('attachments', {
-  id: text('id').primaryKey(),
+  id: id(),
   taskId: integer('taskId'),
   // 上传者（Human=userId；Agent=其 Computer owner）；行级审计字段与 tasks.createdByUserId 同款。
   createdByUserId: integer('createdByUserId'),

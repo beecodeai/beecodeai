@@ -1,13 +1,14 @@
 import { describe, expect, it, vi } from 'vitest'
 import { AttachmentModule, parseAttachmentRef } from '@/lib/sdk/modules/attachment.js'
 
-const ID = '0198a123-4567-7890-abcd-ef0123456789'
+const ID = '8123'
 const READY = {
   id: ID,
-  attachmentRef: `mention://attachment/20260814/${ID}.txt`,
+  attachmentRef: 'mention://attachment/8123.txt',
   filename: 'x.txt',
   mediaType: 'text/plain',
   sizeBytes: 1,
+  createdAt: 1,
 }
 
 describe('central Attachment module', () => {
@@ -50,7 +51,7 @@ describe('central Attachment module', () => {
   })
 
   it('rejects a non-canonical contentRef from Server', async () => {
-    const postForm = vi.fn().mockResolvedValue({ ...READY, attachmentRef: `20260814/${ID}.txt` })
+    const postForm = vi.fn().mockResolvedValue({ ...READY, attachmentRef: '20260814/8123.txt' })
     const attachment = new AttachmentModule({ postForm } as never)
     await expect(attachment.upload({ file: new File(['x'], 'x.txt') })).rejects.toThrow(
       'Invalid canonical Attachment contentRef',
@@ -63,28 +64,24 @@ describe('central Attachment module', () => {
     const request = vi.fn().mockResolvedValue(response)
     const url = vi.fn(
       (method: string, query?: URLSearchParams) =>
-        `https://server.test/api/${method}${query?.size ? `?${query}` : ''}`,
+        'https://server.test/api/' + method + (query?.size ? '?' + String(query) : ''),
     )
     const attachment = new AttachmentModule({ post, request, url } as never)
 
     await expect(attachment.get(ID)).resolves.toEqual(READY)
     expect(attachment.downloadUrl(READY.attachmentRef)).toBe(
-      `https://server.test/api/attachment/20260814/${ID}.txt`,
+      'https://server.test/api/attachment/8123.txt',
     )
     await expect(attachment.read(READY.attachmentRef)).resolves.toBe(response)
     expect(post).toHaveBeenCalledWith('attachment/get', { id: ID })
-    expect(request).toHaveBeenCalledWith(
-      `attachment/20260814/${ID}.txt`,
-      new URLSearchParams(),
-      undefined,
-    )
+    expect(request).toHaveBeenCalledWith('attachment/8123.txt', new URLSearchParams(), undefined)
   })
 
   it.each([
     'mention://attachment/',
-    `mention://attachment/20260814/${ID}.txt?download=1`,
-    'mention://attachment/20260814/not-a-uuid.txt',
-    `https://files.example.test/20260814/${ID}.txt`,
+    'mention://attachment/8123.txt?download=1',
+    'mention://attachment/abc.txt',
+    'https://files.example.test/8123.txt',
   ])('rejects non-canonical ref %s', (value) => {
     expect(() => parseAttachmentRef(value)).toThrow('Invalid canonical Attachment contentRef')
   })

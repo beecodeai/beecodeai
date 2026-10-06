@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -164,7 +163,7 @@ describe('attachment ownership', () => {
     expect(denied.response.status).toBe(403)
     expect(denied.body.code).toBe('PermissionDenied')
 
-    const missing = await rpc('attachment/get', { id: randomUUID() }, tokenB)
+    const missing = await rpc('attachment/get', { id: '999999999' }, tokenB)
     expect(missing.response.status).toBe(404)
     expect(missing.body.code).toBe('ObjectNotFound')
   })
@@ -262,16 +261,16 @@ describe('attachment ownership', () => {
   })
 
   it('treats a legacy orphan with NULL creator as superadmin-only', async () => {
-    const id = randomUUID()
-    await target.client.query(
-      'INSERT INTO "attachments" ("id","taskId","createdByUserId","filename","extension","sizeBytes","createdAt") VALUES ($1,NULL,NULL,$2,$3,$4,$5)',
-      [id, 'legacy.bin', 'bin', 10, Date.now()],
+    const legacy = await target.one<{ id: number }>(
+      'INSERT INTO "attachments" ("taskId","createdByUserId","filename","extension","sizeBytes","createdAt") VALUES (NULL,NULL,$1,$2,$3,$4) RETURNING "id"',
+      ['legacy.bin', 'bin', 10, Date.now()],
     )
+    const id = String(legacy!.id)
     expect((await rpc('attachment/get', { id }, tokenA)).response.status).toBe(403)
     expect((await rpc('attachment/get', { id }, superToken)).response.status).toBe(200)
 
     const repoId = await ensureRepo(tokenA)
-    const legacyRef = `mention://attachment/20260101/${id}.bin`
+    const legacyRef = `mention://attachment/${id}.bin`
     const denied = await rpc(
       'task/create',
       { repoId, title: 'Legacy', description: `[legacy](${legacyRef})` },
@@ -287,13 +286,13 @@ describe('attachment ownership', () => {
   })
 
   it('runs the size limit (413) before the orphan ownership check', async () => {
-    const id = randomUUID()
-    await target.client.query(
-      'INSERT INTO "attachments" ("id","taskId","createdByUserId","filename","extension","sizeBytes","createdAt") VALUES ($1,NULL,$2,$3,$4,$5,$6)',
-      [id, userA, 'big.bin', 'bin', ATTACHMENT_MAX + 1, Date.UTC(2026, 0, 1)],
+    const inserted = await target.one<{ id: number }>(
+      'INSERT INTO "attachments" ("taskId","createdByUserId","filename","extension","sizeBytes","createdAt") VALUES (NULL,$1,$2,$3,$4,$5) RETURNING "id"',
+      [userA, 'big.bin', 'bin', ATTACHMENT_MAX + 1, Date.UTC(2026, 0, 1)],
     )
+    const id = String(inserted!.id)
     const other = await insertComputer(userB, 0x51)
-    const denied = await getBin(`20260101/${id}.bin`, {
+    const denied = await getBin(`${id}.bin`, {
       authorization: `Computer ${other.token}`,
     })
     expect(denied.status).toBe(413)
@@ -401,12 +400,12 @@ describe('attachment ownership', () => {
   })
 
   it('fails closed for an attachment whose task row is missing', async () => {
-    const id = randomUUID()
     const createdAt = Date.UTC(2026, 0, 1)
-    await target.client.query(
-      'INSERT INTO "attachments" ("id","taskId","createdByUserId","filename","extension","sizeBytes","createdAt") VALUES ($1,$2,$3,$4,$5,$6,$7)',
-      [id, 999999, userA, 'dangling.bin', 'bin', 3, createdAt],
+    const inserted = await target.one<{ id: number }>(
+      'INSERT INTO "attachments" ("taskId","createdByUserId","filename","extension","sizeBytes","createdAt") VALUES ($1,$2,$3,$4,$5,$6) RETURNING "id"',
+      [999999, userA, 'dangling.bin', 'bin', 3, createdAt],
     )
+    const id = String(inserted!.id)
     mkdirSync(join(root, 'attachments', '20260101'), { recursive: true })
     writeFileSync(join(root, 'attachments', '20260101', `${id}.bin`), Buffer.from([1, 2, 3]))
 
@@ -450,7 +449,7 @@ describe('attachment ownership', () => {
   it('rejects createAccessUrl for missing or metadata-mismatched attachments', async () => {
     const missing = await rpc(
       'file/createAccessUrl',
-      { ref: 'mention://attachment/20260101/0198a123-4567-7890-abcd-ef0123456789.txt' },
+      { ref: 'mention://attachment/999999999.txt' },
       tokenA,
     )
     expect(missing.response.status).toBe(404)
@@ -462,8 +461,33 @@ describe('attachment ownership', () => {
       { ref: orphan.attachmentRef.replace(/\.png$/, '.bin') },
       tokenA,
     )
-    expect(mismatched.response.status).toBe(404)
-    expect(mismatched.body.code).toBe('ObjectNotFound')
+    expect(mismatched.response.status).toBe(409)
+    expect(mismatched.body.code).toBe('AttachmentReferenceMismatch')
+  })
+
+  it('rejects comment and task refs whose extension mismatches the row', async () => {
+    const repoId = await ensureRepo(tokenA)
+    const task = (await rpc('task/create', { repoId, title: 'Mismatch refs' }, tokenA)).body as {
+      id: number
+    }
+    const orphan = await uploadOrphan(tokenA)
+    const wrong = orphan.attachmentRef.replace(/\.png$/, '.bin')
+
+    const deniedComment = await rpc(
+      'comment/create',
+      { taskId: task.id, content: `[x](${wrong})` },
+      tokenA,
+    )
+    expect(deniedComment.response.status).toBe(409)
+    expect(deniedComment.body.code).toBe('AttachmentReferenceMismatch')
+
+    const deniedTask = await rpc(
+      'task/create',
+      { repoId, title: 'Mismatch task', description: `[x](${wrong})` },
+      tokenA,
+    )
+    expect(deniedTask.response.status).toBe(409)
+    expect(deniedTask.body.code).toBe('AttachmentReferenceMismatch')
   })
 
   it('gates task upload by the task repo membership', async () => {

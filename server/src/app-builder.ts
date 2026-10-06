@@ -134,10 +134,10 @@ export function buildApp({
       headers,
     })
   }
-  app.on(['GET', 'HEAD'], '/api/attachment/:date/:file', async (ctx) => {
+  app.on(['GET', 'HEAD'], '/api/attachment/:file', async (ctx) => {
     const start = Date.now()
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
-    const value = `${ctx.req.param('date')}/${ctx.req.param('file')}`
+    const value = ctx.req.param('file')
     logHttpIn(requestId, ctx.req.method, ctx.req.path, requestBytes(ctx.req.raw))
     try {
       const tokens = new URL(ctx.req.url).searchParams.getAll('accessToken')

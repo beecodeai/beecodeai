@@ -1,6 +1,6 @@
 {
-  "id": "e6618a1d-aab7-45cf-9d4f-0bffeae9677a",
-  "prevId": "d71162cf-2013-4f4f-9919-ce6a1e28ad25",
+  "id": "16ed030a-7559-4cff-9802-10480bad5316",
+  "prevId": "e6618a1d-aab7-45cf-9d4f-0bffeae9677a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -347,9 +347,20 @@
       "columns": {
         "id": {
           "name": "id",
-          "type": "text",
+          "type": "integer",
           "primaryKey": true,
-          "notNull": true
+          "notNull": true,
+          "identity": {
+            "type": "byDefault",
+            "name": "attachments_id_seq",
+            "schema": "public",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "2147483647",
+            "cache": "1",
+            "cycle": false
+          }
         },
         "taskId": {
           "name": "taskId",

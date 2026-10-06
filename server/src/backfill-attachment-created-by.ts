@@ -16,13 +16,13 @@ import { openDatabase, type ServerOrm } from './db/database.js'
 import { attachments, tasks } from './db/schema.js'
 
 export interface AttachmentCreatedByStateRow {
-  id: string
+  id: number
   taskId: number | null
   taskOwnerUserId: number | null
 }
 
 export interface AttachmentCreatedByChange {
-  attachmentId: string
+  attachmentId: number
   taskId: number
   toUserId: number
 }
@@ -35,8 +35,8 @@ export interface AttachmentCreatedByPlan {
     unresolved: number
   }
   changes: AttachmentCreatedByChange[]
-  orphanIds: string[]
-  unresolvedIds: string[]
+  orphanIds: number[]
+  unresolvedIds: number[]
 }
 
 /** 纯计划函数：输入当前待处理行，输出确定性回填计划；不触库、不写库。 */
@@ -44,8 +44,8 @@ export function planAttachmentCreatedByBackfill(
   rows: readonly AttachmentCreatedByStateRow[],
 ): AttachmentCreatedByPlan {
   const changes: AttachmentCreatedByChange[] = []
-  const orphanIds: string[] = []
-  const unresolvedIds: string[] = []
+  const orphanIds: number[] = []
+  const unresolvedIds: number[] = []
   for (const row of rows) {
     if (row.taskId === null) {
       orphanIds.push(row.id)
@@ -61,9 +61,9 @@ export function planAttachmentCreatedByBackfill(
       toUserId: Number(row.taskOwnerUserId),
     })
   }
-  changes.sort((a, b) => a.attachmentId.localeCompare(b.attachmentId))
-  orphanIds.sort()
-  unresolvedIds.sort()
+  changes.sort((a, b) => a.attachmentId - b.attachmentId)
+  orphanIds.sort((a, b) => a - b)
+  unresolvedIds.sort((a, b) => a - b)
   return {
     summary: {
       pending: rows.length,

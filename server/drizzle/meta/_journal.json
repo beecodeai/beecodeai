@@ -414,6 +414,13 @@
       "when": 1791094396053,
       "tag": "0058_strong_selene",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1791121604119,
+      "tag": "0059_petite_rocket_racer",
+      "breakpoints": true
     }
   ]
 }

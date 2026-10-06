@@ -76,8 +76,8 @@ describe('MarkdownContent central Attachment links', () => {
   })
 
   it('uses the SDK Server URL for canonical file and image refs', () => {
-    const fileRef = 'mention://attachment/20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.bin'
-    const imageRef = 'mention://attachment/20260815/c578bc9c-85b7-4218-a303-0c8e83496f1c.bin'
+    const fileRef = 'mention://attachment/1.bin'
+    const imageRef = 'mention://attachment/2.bin'
     render(
       <MarkdownContent
         content={`[报告.pdf](${fileRef}) ![图片.png](${imageRef})`}
@@ -89,11 +89,11 @@ describe('MarkdownContent central Attachment links', () => {
     )
     expect(screen.getByText('报告.pdf')).toHaveAttribute(
       'href',
-      'https://server.test/api/attachment/20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.bin?name=%E6%8A%A5%E5%91%8A.bin',
+      'https://server.test/api/attachment/1.bin?name=%E6%8A%A5%E5%91%8A.bin',
     )
     expect(screen.getByAltText('图片.png')).toHaveAttribute(
       'src',
-      'https://server.test/api/attachment/20260815/c578bc9c-85b7-4218-a303-0c8e83496f1c.bin?name=%E5%9B%BE%E7%89%87.bin',
+      'https://server.test/api/attachment/2.bin?name=%E5%9B%BE%E7%89%87.bin',
     )
   })
 
@@ -120,7 +120,7 @@ describe('MarkdownContent central Attachment links', () => {
     const onPreviewRequest = vi.fn()
     render(
       <MarkdownContent
-        content="[笔记.txt](mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt)"
+        content="[笔记.txt](mention://attachment/3.txt)"
         onPreviewRequest={onPreviewRequest}
       />,
     )
@@ -128,21 +128,20 @@ describe('MarkdownContent central Attachment links', () => {
     expect(onPreviewRequest).toHaveBeenCalledWith({
       kind: 'text',
       filename: '笔记.txt',
-      typeFilename: '20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
-      attachmentSrc: 'mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
+      typeFilename: '3.txt',
+      attachmentSrc: 'mention://attachment/3.txt',
     })
   })
 
   it('opens the download confirmation for download-class refs without requesting a URL', () => {
-    const ref = 'mention://attachment/20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.zip'
+    const ref = 'mention://attachment/4.zip'
     const onPreviewRequest = vi.fn()
     render(
       <MarkdownContent
         content={`[构建产物](${ref})`}
         onPreviewRequest={onPreviewRequest}
         fileAccessPaths={{
-          [ref]:
-            'https://server.test/api/attachment/20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.bin',
+          [ref]: 'https://server.test/api/attachment/1.bin',
         }}
       />,
     )
@@ -153,7 +152,7 @@ describe('MarkdownContent central Attachment links', () => {
       kind: 'file',
       attachmentSrc: ref,
       filename: '构建产物.zip',
-      typeFilename: '20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.zip',
+      typeFilename: '4.zip',
       actions: ['download'],
     })
     expect(onPreviewRequest).not.toHaveBeenCalled()
@@ -162,7 +161,7 @@ describe('MarkdownContent central Attachment links', () => {
   })
 
   it('asks for a file action sheet when no host provides onPreviewRequest', () => {
-    const ref = 'mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt'
+    const ref = 'mention://attachment/3.txt'
     render(<MarkdownContent content={`[笔记](${ref})`} />)
 
     fireEvent.click(screen.getByText('笔记'))
@@ -171,7 +170,7 @@ describe('MarkdownContent central Attachment links', () => {
       kind: 'file',
       attachmentSrc: ref,
       filename: '笔记.txt',
-      typeFilename: '20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
+      typeFilename: '3.txt',
       actions: ['preview', 'download'],
     })
   })
@@ -235,7 +234,7 @@ describe('MarkdownContent central Attachment links', () => {
 })
 
 describe('TextAttachmentPreviewContent central actions', () => {
-  const testAttachmentSrc = 'mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt'
+  const testAttachmentSrc = 'mention://attachment/3.txt'
 
   beforeEach(() => {
     read.mockReset().mockResolvedValue(response('hello'))
@@ -275,7 +274,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
     await waitFor(() =>
       expect(mockOpenLink).toHaveBeenCalledWith(
-        'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt?name=test.txt',
+        'https://server.test/api/attachment/3.txt?name=test.txt',
       ),
     )
   })
@@ -286,7 +285,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
     await waitFor(() =>
       expect(mockCopy).toHaveBeenCalledWith(
-        'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt?name=test.txt',
+        'https://server.test/api/attachment/3.txt?name=test.txt',
       ),
     )
   })
@@ -297,7 +296,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
     await waitFor(() =>
       expect(mockEnqueueDownload).toHaveBeenCalledWith({
-        url: 'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt?name=test.txt&download=1',
+        url: 'https://server.test/api/attachment/3.txt?name=test.txt&download=1',
         filename: 'test.txt',
       }),
     )
@@ -307,7 +306,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     await renderAndLoad('release [candidate].txt')
     fireEvent.click(screen.getByText('复制引用'))
     expect(mockCopy).toHaveBeenCalledWith(
-      '[release \\[candidate\\].txt](mention://attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt)',
+      '[release \\[candidate\\].txt](mention://attachment/3.txt)',
     )
   })
 
@@ -348,7 +347,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
           kind: 'text',
           filename: 'diagram.md',
           typeFilename: 'diagram.md',
-          attachmentSrc: 'mention://attachment/20260815/f844b8a0-aa28-483a-ac3d-c6e81c71e054.md',
+          attachmentSrc: 'mention://attachment/5.md',
         }}
         onClose={vi.fn()}
       />,
@@ -384,7 +383,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
           kind: 'text',
           filename: 'report.md',
           typeFilename: 'report.md',
-          attachmentSrc: 'mention://attachment/20260815/f844b8a0-aa28-483a-ac3d-c6e81c71e054.md',
+          attachmentSrc: 'mention://attachment/5.md',
         }}
         onClose={vi.fn()}
         onPullRequestClick={vi.fn()}
@@ -397,8 +396,8 @@ describe('TextAttachmentPreviewContent central actions', () => {
     const onPreviewRequest = vi.fn()
     const onMentionClick = vi.fn()
     const onPullRequestClick = vi.fn()
-    const nestedRef = 'mention://attachment/20260815/11111111-1111-4111-8111-111111111111.md'
-    const imageRef = 'mention://attachment/20260815/22222222-2222-4222-8222-222222222222.png'
+    const nestedRef = 'mention://attachment/6.md'
+    const imageRef = 'mention://attachment/7.png'
     const pullRequest = {
       href: 'https://github.com/acme/repo/pull/42',
       canonicalUrl: 'https://github.com/acme/repo/pull/42',
@@ -435,7 +434,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
       kind: 'text',
       attachmentSrc: nestedRef,
       filename: '子文档.md',
-      typeFilename: '20260815/11111111-1111-4111-8111-111111111111.md',
+      typeFilename: '6.md',
     })
 
     fireEvent.click(imageButton)
@@ -512,7 +511,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     await waitFor(() => expect(container.querySelector('iframe')).not.toBeNull())
     expect(container.querySelector('iframe')).toHaveAttribute(
       'src',
-      'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt',
+      'https://server.test/api/attachment/3.txt',
     )
     // HEAD 一次即可：HTML 不读正文
     expect(mockFetch).toHaveBeenCalledOnce()

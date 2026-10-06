@@ -13,7 +13,7 @@ vi.mock('@/services/agent-client', () => ({
       createAccessUrl: (ref: string) => ({
         accessPath: ref.startsWith('mention://workfile/')
           ? 'https://server.test/api/workfile/12/345.png?accessToken=session.signature'
-          : 'https://server.test/api/attachment/20260815/file.bin?accessToken=session.signature',
+          : 'https://server.test/api/attachment/1.bin?accessToken=session.signature',
       }),
     },
   }),
@@ -40,7 +40,7 @@ describe('file resource URLs', () => {
   })
 
   it('keeps canonical refs unresolved and leaves ordinary URLs unchanged', () => {
-    const attachment = 'mention://attachment/20260815/737c191a-ed52-450b-ac65-5083c9971bdd.bin'
+    const attachment = 'mention://attachment/2.bin'
     expect(buildFileResourceUrl(attachment)).toBe(attachment)
     expect(isFileResourceUrl('https://files.example.test/a')).toBe(false)
     expect(buildFileResourceUrl('https://files.example.test/a')).toBe(
@@ -56,12 +56,7 @@ describe('file resource URLs', () => {
   })
 
   it('uses the Markdown label with the canonical ref extension and leaves empty names to Server fallback', () => {
-    expect(
-      withExtensionFallback(
-        '报告',
-        'mention://attachment/20260815/737c191a-ed52-450b-ac65-5083c9971bdd.bin',
-      ),
-    ).toBe('报告.bin')
+    expect(withExtensionFallback('报告', 'mention://attachment/2.bin')).toBe('报告.bin')
     expect(withExtensionFallback('报告.txt', 'mention://workfile/12/345.md')).toBe('报告.md')
     expect(withExtensionFallback('archive.tar.gz', 'mention://workfile/12/345.gz')).toBe(
       'archive.tar.gz',
