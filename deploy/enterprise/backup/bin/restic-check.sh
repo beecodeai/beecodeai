@@ -16,6 +16,7 @@ STARTED_AT="$(iso_now)"
 START_EPOCH="$(date +%s)"
 RESULT="failure"
 ERROR_CODE="unknown"
+STATUS_KIND="check"
 
 cleanup() {
   local rc=$?
@@ -28,7 +29,7 @@ trap cleanup EXIT
 
 load_config
 require_cmd restic
-usb_lock || { RESULT="failure"; ERROR_CODE="locked"; exit 3; }
+usb_lock || { RESULT="skipped"; ERROR_CODE="locked"; exit 0; }
 usb_mount || die mount_error "USB mount failed or sentinel missing"
 
 check_repo() {

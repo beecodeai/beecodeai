@@ -2,7 +2,7 @@
 # shellcheck disable=SC2034  # status globals are read by lib.sh write_status (sourced)
 # Automated restore drill: restore the latest snapshot into throwaway resources,
 # audit row counts + attachments, smoke the API, record RTO, then clean up.
-# Optional authenticated smoke: BEECODEAI_BACKUP_DRILL_EMAIL / BEECODEAI_BACKUP_DRILL_PASSWORD.
+# Authenticated smoke uses BEECODEAI_BACKUP_DRILL_TOKEN, or EMAIL + PASSWORD.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
@@ -41,11 +41,12 @@ require_cmd restic
 require_cmd curl
 require_cmd node
 [[ "$DRILL_CODE" == "$BEECODEAI_BACKUP_DEPLOYMENT" ]] && die config "drill code collides with live deployment: $DRILL_CODE"
-usb_lock || { RESULT="failure"; ERROR_CODE="locked"; exit 3; }
+usb_lock || { RESULT="skipped"; ERROR_CODE="locked"; exit 0; }
 usb_mount || die mount_error "USB mount failed or sentinel missing"
 iso_down "$DRILL_CODE" || true
 
 RESTORE_START="$(date +%s)"
+RESTORE_FORCE=1
 restore_data "$DRILL_CODE" "$DRILL_DIR" "latest" "latest"
 
 node "$HERE/audit.mjs" --dump "$RESTORED_DUMP" --attachments "$RESTORED_ATT" \
@@ -56,12 +57,15 @@ node "$HERE/audit.mjs" --dump "$RESTORED_DUMP" --attachments "$RESTORED_ATT" \
 restore_server "$DRILL_CODE" "$DRILL_PORT"
 iso_wait_health "$DRILL_PORT" || die smoke_failed "isolated server did not become healthy"
 
-if [[ -n "${BEECODEAI_BACKUP_DRILL_EMAIL:-}" && -n "${BEECODEAI_BACKUP_DRILL_PASSWORD:-}" ]]; then
-  API="http://127.0.0.1:${DRILL_PORT}/api"
+TOKEN="${BEECODEAI_BACKUP_DRILL_TOKEN:-}"
+API="http://127.0.0.1:${DRILL_PORT}/api"
+if [[ -z "$TOKEN" && -n "${BEECODEAI_BACKUP_DRILL_EMAIL:-}" && -n "${BEECODEAI_BACKUP_DRILL_PASSWORD:-}" ]]; then
   TOKEN="$(curl -fsS -X POST "$API/auth/login" -H 'content-type: application/json' \
     -d "{\"email\":\"${BEECODEAI_BACKUP_DRILL_EMAIL}\",\"password\":\"${BEECODEAI_BACKUP_DRILL_PASSWORD}\"}" \
     | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
   [[ -n "$TOKEN" ]] || die smoke_failed "auth/login returned no token"
+fi
+if [[ -n "$TOKEN" ]]; then
   for m in auth/me repo/list task/list; do
     curl -fsS -X POST "$API/$m" -H "Authorization: Bearer $TOKEN" -H 'content-type: application/json' -d '{}' >/dev/null \
       || die smoke_failed "RPC $m failed"
@@ -75,7 +79,7 @@ if [[ -n "${BEECODEAI_BACKUP_DRILL_EMAIL:-}" && -n "${BEECODEAI_BACKUP_DRILL_PAS
       || die smoke_failed "task/getEvents failed"
   fi
 else
-  log "drill: BEECODEAI_BACKUP_DRILL_EMAIL/PASSWORD not set; skipping authenticated RPC smoke"
+  log "drill: no drill token/credentials; skipping authenticated RPC smoke"
 fi
 
 RTO_MS=$(( ($(date +%s) - RESTORE_START) * 1000 ))

@@ -4,7 +4,7 @@
 #   restore_server : start an isolated Server against the restored data
 # Sourceable (functions) or runnable:
 #   restore.sh --data-snapshot latest --key-snapshot latest \
-#              --deployment drill --data-dir <path> --target-port <n> [--no-server]
+#              --deployment drill --data-dir <path> --target-port <n> [--force] [--no-server]
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
@@ -14,6 +14,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 RESTORE_PG_IMAGE="${RESTORE_PG_IMAGE:-postgres:17.11-bookworm}"
 SERVER_INTERNAL_PORT=9630
+RESTORE_FORCE="${RESTORE_FORCE:-0}"
+VALIDATED_DATA_DIR=""
 
 iso_down() {
   local code="$1"
@@ -45,12 +47,35 @@ iso_wait_health() {
   return 1
 }
 
+# validate_data_dir <dir> -> sets VALIDATED_DATA_DIR; returns 1 if not under the
+# dedicated backup tree. Refuses to delete an existing non-empty dir without --force.
+validate_data_dir() {
+  local d="$1" real
+  case "$d" in
+    /var/lib/beecodeai-backup/*) ;;
+    *) return 1 ;;
+  esac
+  real="$(realpath -m -- "$d")" || return 1
+  case "$real" in
+    /var/lib/beecodeai-backup/*) ;;
+    *) return 1 ;;
+  esac
+  if [[ -e "$real" && -n "$(ls -A -- "$real" 2>/dev/null)" && "$RESTORE_FORCE" != "1" ]]; then
+    log "data-dir exists and is not empty: $real (pass --force to overwrite)"
+    return 1
+  fi
+  VALIDATED_DATA_DIR="$real"
+  return 0
+}
+
 # restore_data <code> <data-dir> <data-snapshot> <key-snapshot>
 restore_data() {
   local code="$1" data_dir="$2" data_snap="$3" key_snap="$4"
   local stage_rel="${BEECODEAI_BACKUP_STAGE_DIR#/}"
   local deploy_rel="$BEECODEAI_BACKUP_DEPLOY_ENV"
 
+  validate_data_dir "$data_dir" || die config "invalid or non-empty restore data-dir: $data_dir"
+  data_dir="$VALIDATED_DATA_DIR"
   rm -rf "$data_dir"
   mkdir -p "$data_dir/data" "$data_dir/key"
 
@@ -134,15 +159,22 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
       --data-dir) RDATA_DIR="$2"; shift 2 ;;
       --target-port) RPORT="$2"; shift 2 ;;
       --no-server) RNO_SERVER=1; shift ;;
+      --force) RESTORE_FORCE=1; shift ;;
       *) echo "unknown arg: $1" >&2; exit 2 ;;
     esac
   done
-  [[ -n "$RCODE" && -n "$RDATA_DIR" && -n "$RPORT" ]] || { echo "usage: restore.sh --deployment <code> --data-dir <path> --target-port <n>" >&2; exit 2; }
+  [[ -n "$RCODE" && -n "$RDATA_DIR" && -n "$RPORT" ]] || { echo "usage: restore.sh --deployment <code> --data-dir <path> --target-port <n> [--force]" >&2; exit 2; }
+  cleanup_restore() {
+    local rc=$?
+    usb_umount || true
+    exit "$rc"
+  }
+  trap cleanup_restore EXIT
   load_config
   [[ "$RCODE" == "$BEECODEAI_BACKUP_DEPLOYMENT" ]] && { echo "refusing live deployment code: $RCODE" >&2; exit 2; }
   require_cmd docker
   require_cmd restic
-  usb_lock || exit 3
+  usb_lock || { echo "another backup job is running" >&2; exit 3; }
   usb_mount || die mount_error "USB mount failed or sentinel missing"
   restore_data "$RCODE" "$RDATA_DIR" "$RDATA_SNAP" "$RKEY_SNAP"
   if [[ "$RNO_SERVER" == "0" ]]; then

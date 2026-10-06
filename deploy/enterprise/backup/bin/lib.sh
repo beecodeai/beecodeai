@@ -56,7 +56,7 @@ write_status() {
     printf '{\n'
     printf '  "schema": 1,\n'
     printf '  "kind": %s,\n' "$(json_str "${STATUS_KIND:-backup}")"
-    printf '  "runId": %s,\n' "$(json_str "${RUN_ID:-$}")"
+    printf '  "runId": %s,\n' "$(json_str "${RUN_ID:-$$}")"
     printf '  "startedAt": %s,\n' "$(json_str "${STARTED_AT:-}")"
     printf '  "finishedAt": %s,\n' "$(json_str "$(iso_now)")"
     printf '  "durationMs": %s,\n' "${DURATION_MS:-0}"

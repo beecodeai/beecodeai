@@ -3,7 +3,7 @@
 # BeeCodeAI enterprise backup:
 #   database (pg_dump -Fc) + attachments -> restic "data" repo (no secrets);
 #   deploy.env (master key etc.)       -> restic "key"  repo (separate passphrase).
-# Window-mounts the USB disk; ALL exit paths write a status record (EXIT trap).
+# Window-mounts the USB disk; ALL exit paths write a status record + unmount.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
@@ -48,7 +48,8 @@ esac
 mkdir -p "$STAGE" "$STATUS_DIR"
 chmod 0700 "$STAGE"
 
-usb_lock || { RESULT="failure"; ERROR_CODE="locked"; exit 3; }
+# contention is a skip, not a failure (avoids false alerts from overlapping timers)
+usb_lock || { RESULT="skipped"; ERROR_CODE="locked"; exit 0; }
 
 # 1) preflight + window mount
 docker inspect -f '{{.State.Health.Status}}' "$BEECODEAI_BACKUP_PG_CONTAINER" 2>/dev/null | grep -qx healthy \
@@ -69,11 +70,26 @@ fi
 mv "$STAGE/db.dump.tmp" "$STAGE/db.dump"
 DB_DUMP_BYTES="$(stat -c %s "$STAGE/db.dump")"
 
-# 3) attachments snapshot
+# 3) attachments: snapshot the source list FIRST, then copy, then fail-closed verify
+ATT_SRC_LIST="$(dirname "$STAGE")/attachments.source.list"
 mkdir -p "$STAGE/attachments"
+if ! docker exec "$BEECODEAI_BACKUP_SERVER_CONTAINER" \
+      sh -c 'cd /var/lib/beecodeai-server/attachments 2>/dev/null && find . -type f -printf "%P\t%s\n"; exit 0' >"$ATT_SRC_LIST"; then
+  die attachments_failed "cannot list source attachments"
+fi
 if ! docker cp "$BEECODEAI_BACKUP_SERVER_CONTAINER:/var/lib/beecodeai-server/attachments/." "$STAGE/attachments/" 2>/dev/null; then
   die attachments_failed "attachments copy failed"
 fi
+if [[ -s "$ATT_SRC_LIST" ]]; then
+  while IFS=$'\t' read -r rel size; do
+    [[ -n "$rel" ]] || continue
+    dst="$STAGE/attachments/$rel"
+    if [[ ! -f "$dst" ]] || [[ "$(stat -c %s "$dst" 2>/dev/null)" != "$size" ]]; then
+      die attachments_failed "attachment missing or size mismatch in backup: $rel"
+    fi
+  done <"$ATT_SRC_LIST"
+fi
+rm -f "$ATT_SRC_LIST"
 ATTACHMENTS_BYTES="$(du -sb "$STAGE/attachments" | awk '{print $1}')"
 ATTACHMENT_FILES="$(find "$STAGE/attachments" -type f | wc -l | tr -d ' ')"
 
