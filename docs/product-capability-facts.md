@@ -1,7 +1,7 @@
 # 产品能力事实表（对外可写 / 对外不写）· v2.8
 
 > ⚠️ **内部文档，不得对外发布**：含内部报价、零成交案例、「对外不写」原因。开源 / 给源码时必须排除本文件（§3-12）。
-> **基线**：beecodeai origin/main = `4a62038a`（2026-10-06，拉最新后复核）
+> **基线**：beecodeai origin/main = `fcb3870a`（2026-10-06，拉最新后复核）
 > **用途**：官网 / 文档 / 长网页 PPT / 客户现场 deck / 宣传册 / 视频 / 销售材料的唯一事实源。对外内容只引用 **§1**。
 > **规则**：能力行出处一律回到产品仓库；官网/文档是派生物，只作「已发布口径」旁证。写不出出处的进 §2。
 > **面向**：§1 每行标「客户 = 讲给客户听」「技术 = 内部技术背书，销售不主动讲」。
@@ -42,7 +42,7 @@
 | AI 编程引擎与模型调用需要网络 | 技术 | docs/enterprise-runbook.md:428-444、:551 | 完全离线需预装引擎或自建镜像 + 内网模型 |
 | 反向 WS 隧道：daemon 只出站，无需开放入站端口 | 技术 | docs/architecture-decisions.md:48（ADR-002） | Tailscale 可选 |
 | 关键凭据静态加密落库（AES 信封 + 列级 AAD） | 技术 | server/CLAUDE.md「Secret 静态加密」:55 | 主密钥丢失不可恢复；**Server 自身备份是密文、不含主密钥；可选企业备份组件另有独立密钥仓备份主密钥（恢复需两仓齐）**；**应用内不做防篡改** |
-| **可选企业自动备份与恢复**（宿主组件）：每日 02:00 备份 DB + 附件 + 配置 + 主密钥，restic 加密；**RPO ≤24h、RTO 目标 ≤30min**，每周恢复演练 | 客户 | deploy/enterprise/backup/README.md（task 29542）；deploy/enterprise/backup/install.sh | 宿主侧组件，需 `install.sh` 安装，**默认不开启**；数据仓不含密钥（密钥单独仓）；主密钥丢失仍不可恢复 |
+| **可选企业自动备份与恢复**（宿主组件 + 只读状态页）：每日 02:00 备份 DB + 附件 + 配置 + 主密钥，restic 加密；**RPO ≤24h、RTO 目标 ≤30min**，每周恢复演练；Server/APP **只读**展示备份状态与失败角标（**仅超管**） | 客户 | deploy/enterprise/backup/README.md（task 29542）；webapp/src/pages/backup-status.tsx；server/src/backup-status-routes.ts | 宿主侧组件，需 `install.sh` 安装，**默认不开启**；数据仓不含密钥（密钥单独仓）；主密钥丢失仍不可恢复 |
 | 浏览器即客户端：打开 Server 地址就能用 | 客户 | server/Dockerfile:39 | 不必装 APK |
 | 手机 APP（Android）；安卓包随离线包分发、也可在 Server 网页端下载 | 客户 | webapp/README.md；docs/enterprise-runbook.md:45 | — |
 | iOS 支持：客户端已开发跑通，正式上架推进中 | 客户 | webapp/README.md:130-180 | 不承诺上线日期；上架后优先给客户（§3-2） |
@@ -102,12 +102,13 @@
 | 应用内诊断日志：采集 + 导出 | 技术 | webapp/src/pages/diagnostic-log.tsx | — |
 | 搜索服务管理：状态/重建/配置 | 技术 | webapp/src/pages/search-management.tsx | **仅超管**；离线包默认随包启动 Meilisearch，可 --skip-meilisearch 或接外部 |
 | 审计日志：关键操作留痕，按域筛选与下钻 | 客户 | webapp/src/pages/audit-log.tsx；server/src/audit-routes.ts | **仅超管**；覆盖 5 域；**保留 365 天**（server/src/audit.ts:15）；**不宣称防篡改** |
+| 备份状态：备份 / 校验 / 演练状态 + 失败 / 未执行告警 | 客户 | webapp/src/pages/backup-status.tsx；webapp/src/components/backup-alert-badge.tsx；server/src/backup-status-routes.ts（server/backup/status） | **仅超管**；只读；未开启时提示「自动备份未开启」 |
 
 ### 1.6 企业管控
 
 | 能力 | 面向 | 出处 | 边界 |
 |---|---|---|---|
-| 两级权限：超级管理员 / 成员 | 客户 | server/src/route-audience.ts | 超管专属：user/disable、user/createPasswordReset、user/setSuperAdmin、serverConfig/list、serverConfig/update、search/rebuild、search/status |
+| 两级权限：超级管理员 / 成员 | 客户 | server/src/route-audience.ts | 超管专属：user/disable、user/createPasswordReset、user/setSuperAdmin、serverConfig/list、serverConfig/update、search/rebuild、search/status、**server/backup/status** |
 | 账号管理：邀请、重置码、停用/恢复、设/取消超管，系统至少保留一名超管 | 客户 | webapp/src/pages/account-management.tsx、account-detail.tsx | — |
 | 企业离线包 + 一键部署（内网私有化部署的核心卖点） | 客户 | docs/enterprise-runbook.md；deploy/enterprise/deploy.sh | — |
 | 可选预配置迷你主机：开箱即用（**硬件单独计价**） | 客户 | Boss 2026-10-06；docs/enterprise-runbook.md 阶段 0.1 | 无服务器 / 机房的客户优先推；**试点期借用、正式使用可单独计价**；硬件不混服务费 |
@@ -293,5 +294,6 @@
 | v2.7.1 | 2026-10-06 | 452ad7eb | 默认引擎拆分为「**产品无自动默认** / **交付态默认 DSH+DeepSeek**」；补兜底与销售保险话术；独立交付任务要求（§1.3/§3-3/§3-10） | 销冠 |
 | v2.7.2 | 2026-10-06 | 452ad7eb | 新增硬件交付选项（预配置迷你主机、硬件单独计价；试点借用/正式可单独计价）与 Windows daemon 已知限制（§1.2/§1.6/§3-5） | 销冠 |
 | **v2.8** | 2026-10-06 | **4a62038a** | **拉最新代码复核**（452ad7eb→4a62038a，196 文件）：新增**企业自动备份/恢复**（§1.1，task 29542）、**10 种引擎均支持内置默认模型**（task 43860）、附件**图片图库**（task 43877）；修正 §2 备份口径；更新受影响行号（agent-routes:129、provider-routes:38-58、manifest:13-186、package.json:44,52,87、PR:17） | 销冠 |
+| **v2.8.1** | 2026-10-06 | **fcb3870a** | 再次拉最新（4a62038a→fcb3870a，66 文件）：备份状态**进入产品**（`/backup-status` 只读页、首页失败角标、`server/backup/status` 超管路由），补 §1.1/§1.5/§1.6 | 待销冠复核 |
 
 > 说明：v2.0–v2.6 为讨论过程版本，不另列；本表以 **v2.8** 为准。
