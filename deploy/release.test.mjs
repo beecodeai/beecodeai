@@ -86,6 +86,8 @@ function createEnterpriseSources(root) {
 	write(join(root, "docs", "enterprise-runbook.md"), "# RUNBOOK\n");
 	write(join(root, "deploy", "enterprise", "git", "install-git.sh"), "#!/usr/bin/env bash\necho git-install\n");
 	write(join(root, "deploy", "enterprise", "git", "README.md"), "# GIT README\n");
+	write(join(root, "deploy", "enterprise", "backup", "install.sh"), "#!/usr/bin/env bash\necho backup-install\n");
+	write(join(root, "deploy", "enterprise", "backup", "bin", "backup.sh"), "#!/usr/bin/env bash\necho backup\n");
 }
 
 function fakeWriteImage(image, output) {
@@ -111,6 +113,7 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 	assert.deepEqual(readdirSync(bundle).sort(), [
 		"RUNBOOK.md",
 		"SHA256SUMS",
+		"backup",
 		"deploy.sh",
 		"git",
 		"images",

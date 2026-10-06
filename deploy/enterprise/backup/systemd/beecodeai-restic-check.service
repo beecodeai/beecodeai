@@ -1,0 +1,9 @@
+[Unit]
+Description=BeeCodeAI monthly full restic check
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/beecodeai/backup.env
+ExecStart=/opt/beecodeai/backup/bin/restic-check.sh --full
+OnFailure=beecodeai-backup-alert@%n.service

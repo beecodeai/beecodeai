@@ -1,0 +1,112 @@
+# BeeCodeAI 企业版自动备份与恢复（宿主运维组件）
+
+面向单机企业版部署（`beecodeai-<代号>`）的**数据库 + 附件 + 主密钥 + 配置**自动备份、完整性校验与恢复演练。
+本组件只做**宿主机**上的备份/恢复/演练，不改 Server 代码；Server 只读消费状态目录（见下）。
+
+## RPO / RTO（人话）
+
+| 指标 | 含义 | 本方案 |
+|---|---|---|
+| **RPO** | 最多可能丢多久的数据 | 每日一次 → **最多丢 1 天** |
+| **RTO** | 出事到系统恢复可用要多久 | **目标 ≤ 30 分钟**；实际耗时以恢复演练记录为准 |
+
+- 备份越勤，RPO 越小，但占空间、耗时间越多。默认每日一次（凌晨低峰）。
+- **RTO ≤ 30 分钟是目标值**；每次演练由 `restore-drill.sh` 记录实际 `rtoMs`。
+
+## 为什么用逻辑备份（pg_dump），不用物理备份（pg_basebackup/WAL + PITR）
+
+| 方案 | 能力 | 成本 |
+|---|---|---|
+| `pg_dump -Fc`（本方案） | 单库逻辑一致快照；跨版本恢复友好；单文件、易校验 | 恢复需 `pg_restore`；RPO 受备份频率限制 |
+| `pg_basebackup` + WAL 归档 + PITR | 秒级 RPO、任意时间点恢复 | 需持续归档 WAL、额外磁盘与运维；恢复步骤复杂 |
+
+- 本方案承诺 **RPO ≤ 24h**，`pg_dump` 足够且明显更简单（无 WAL 归档、无 PITR 维护）。
+- 若未来要求 RPO < 1h 或 PITR，再评估物理备份；届时 WAL 归档与本组件并行。
+
+## 备份内容与两个仓库
+
+| 仓库 | 内容 | 口令文件 |
+|---|---|---|
+| **数据仓** `restic` | ① DB dump ② 附件卷快照 ③ `MANIFEST.json` | `/etc/beecodeai/restic-password`（0600） |
+| **密钥仓** `restic-key` | `deploy.env`（含主密钥 `SECRET_KEY`、`DB_PASSWORD`、`MEILI_MASTER_KEY`、`BOOTSTRAP_CODE`） | `/etc/beecodeai/restic-key-password`（0600） |
+
+- **数据仓不含任何密钥**；备份时用 `deploy.env` 的秘密值扫描暂存目录，命中即整轮失败。
+- **`docker-compose.yaml` 不进任何仓**：它由 `deploy.sh` 从 `deploy.env` 重生成且内联密钥。
+- **恢复需两仓齐**：数据仓 + 密钥仓；主密钥丢失则密文不可恢复。
+- 仓库用 restic 加密：**AES-256-CTR + Poly1305-AES**（口令经 scrypt 派生）。
+
+## 状态目录契约（供 Server / APP 只读消费）
+
+宿主目录 `/var/lib/beecodeai-backup/status`：
+
+```text
+status/
+  enabled.json                    # 启用标记（install.sh 写；备份脚本不改）
+  2026-10/
+    20261006T120000Z-12345.json   # 一次运行一个文件（按文件名即时间排序）
+```
+
+- 状态文件字段（`schema=1`）：`kind`（backup/check/drill）、`runId`、`startedAt`、`finishedAt`、`durationMs`、`result`、`errorCode`、`deployment`、`dbDumpBytes`、`attachmentsBytes`、`repoTotalBytes`、`snapshotId`、`serverBuildId`；**不含任何密钥**。目录 0755 / 文件 0644。
+- `enabled.json`（**顶层，不进月目录**）：`{"schema":1,"enabled":true,"deployment":"prod","since":"..."}`。**install.sh 安装并 enable timer 时写入，`--disable`/`--uninstall` 删除；备份脚本不生成、不改写它**。
+- 三态：① 无 `enabled.json` → 未配置自动备份；② 有标记、无历史 → 已开启但未跑过；③ 有标记 + 最近记录 → 按 `result` 判断健康。
+- 下游（Server RPC / Web / APP）只读该目录；枚举历史只读月目录，**不得把 `enabled.json` 当记录**。
+
+## 安装 / 启停
+
+```bash
+# 需要 root
+sudo ./install.sh --prefix /opt/beecodeai/backup --deployment prod
+
+# 停用（保留脚本与单元，删除启用标记）
+sudo ./install.sh --disable
+# 卸载（删除脚本与单元，保留配置与状态）
+sudo ./install.sh --uninstall
+```
+
+安装后：脚本在 `/opt/beecodeai/backup/bin/`，配置 `/etc/beecodeai/backup.env`，systemd 单元：
+- `beecodeai-backup.timer`（每日 02:00）
+- `beecodeai-restore-drill.timer`（每周日 04:00：先 `restic check --read-data-subset=5%`，再恢复演练）
+- `beecodeai-restic-check.timer`（每月 1 日：`restic check --read-data`）
+
+## 手动运行
+
+```bash
+sudo systemctl start beecodeai-backup.service
+sudo /opt/beecodeai/backup/bin/backup.sh --dry-run      # 预检 + 密钥扫描，不入库
+sudo /opt/beecodeai/backup/bin/restic-check.sh
+sudo /opt/beecodeai/backup/bin/restore-drill.sh [--keep]
+```
+
+## 恢复手册
+
+灾难恢复（新机/异地）前提：**同 buildId 的离线包**（镜像是 `docker load` 自包内 `server.docker`，备份不含镜像）、**数据仓 + 密钥仓**。
+
+```bash
+# 1) 准备配置与口令文件（restic-password / restic-key-password / backup.env）
+# 2) 挂载 U 盘并确认哨兵 .beecodeai-backup-volume
+# 3) 隔离恢复到独立代号（不得沿用 prod）
+sudo restore.sh --deployment drill --data-dir /var/lib/beecodeai-backup/restore-drill \
+                --target-port 19630 --data-snapshot latest --key-snapshot latest
+```
+
+- 必须用**独立部署代号 / data-dir**（容器/卷/网络名固定 `beecodeai-<代号>-*`，沿用 `prod` 会冲突）。
+- 启动前把密钥仓恢复出的**原始 `deploy.env`** 放进目标 `$DATA_DIR/deploy.env`，恢复脚本据此复用原 `SECRET_KEY`；否则新密钥会让 `computerToken` 等 canary 深解失败、Server 不 healthy。
+- 恢复 Server **不回滚 migration**；需要数据回退按本备份恢复。
+
+## 失败与告警边界
+
+- 备份/校验/演练失败时：脚本**非 0 退出**、状态文件写 `result=failure` + `errorCode`、systemd 单元 failed；EXIT trap 覆盖所有退出路径，并保证卸载 U 盘、不残留挂载。
+- **外发告警（dead-man / 通知渠道）由单独的「备份告警」任务承接**，本组件不接外部端点。
+- 排查：`journalctl -u beecodeai-backup.service`、`mountpoint -q /mnt/beecodeai-backup`、状态目录最近一条。
+
+## 目录结构
+
+```text
+deploy/enterprise/backup/
+  README.md
+  install.sh
+  bin/{lib.sh,usb.sh,backup.sh,restic-check.sh,restore.sh,restore-drill.sh,audit.mjs}
+  config/backup.env.example
+  systemd/{beecodeai-backup,beecodeai-restore-drill,beecodeai-restic-check}.{service,timer}
+  tests/backup-contract.test.mjs
+```

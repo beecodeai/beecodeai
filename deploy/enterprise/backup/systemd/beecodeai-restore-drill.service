@@ -1,0 +1,10 @@
+[Unit]
+Description=BeeCodeAI weekly restic check + restore drill
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/beecodeai/backup.env
+ExecStart=/opt/beecodeai/backup/bin/restic-check.sh
+ExecStart=/opt/beecodeai/backup/bin/restore-drill.sh
+OnFailure=beecodeai-backup-alert@%n.service
