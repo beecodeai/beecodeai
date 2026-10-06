@@ -3,20 +3,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TaskAttachmentPreview } from '@/components/attachment-preview/task-attachment-preview'
 import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
 import { enqueueDownload } from '@/plugins/file-download'
-import { openLinkInBrowser } from '@/utils/open-link'
+import { openLink } from '@/utils/open-link'
 
 vi.mock('@/lib/shiki', () => ({
   getHighlighter: () => Promise.resolve(null),
   guessLangFromPath: () => 'text',
 }))
 vi.mock('@/plugins/file-download', () => ({ enqueueDownload: vi.fn() }))
-vi.mock('@/utils/open-link', () => ({ openLinkInBrowser: vi.fn() }))
+vi.mock('@/utils/open-link', () => ({ openLink: vi.fn() }))
 vi.mock('@/hooks/use-clipboard', () => ({
   useClipboard: () => ({ copy: vi.fn(), copied: false }),
 }))
 
 const mockEnqueueDownload = vi.mocked(enqueueDownload)
-const mockOpenLinkInBrowser = vi.mocked(openLinkInBrowser)
+const mockOpenLink = vi.mocked(openLink)
 const createAccessUrl = vi.fn()
 const mockFetch = vi.fn()
 const headAccess = vi.fn()
@@ -57,7 +57,7 @@ describe('TaskAttachmentPreview', () => {
       .mockReset()
       .mockResolvedValue(new Response(null, { headers: { 'content-type': 'text/plain' } }))
     mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
-    mockOpenLinkInBrowser.mockClear()
+    mockOpenLink.mockClear()
   })
 
   it('renders a canonical text attachment inside the task region', async () => {
@@ -179,7 +179,7 @@ describe('TaskAttachmentPreview', () => {
 
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
     expect(screen.queryByText('文件超过 2 MiB 文本预览上限')).not.toBeInTheDocument()
-    expect(mockOpenLinkInBrowser).not.toHaveBeenCalled()
+    expect(mockOpenLink).not.toHaveBeenCalled()
     expect(mockFetch).not.toHaveBeenCalled()
   })
 

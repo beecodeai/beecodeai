@@ -26,7 +26,7 @@ vi.mock('@/services/agent-client', () => ({
 vi.mock('@/utils/platform', () => ({ isCapacitor: () => true }))
 vi.mock('@/utils/open-link', () => ({
   openAttachment: vi.fn(),
-  openLinkInBrowser: vi.fn(),
+  openLink: vi.fn(),
 }))
 
 function DialogHarness({ onClosed }: { onClosed: () => void }) {

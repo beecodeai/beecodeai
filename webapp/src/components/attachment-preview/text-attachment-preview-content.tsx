@@ -10,7 +10,7 @@ import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
 import { getClient } from '@/services/agent-client'
 import { useTaskStore } from '@/services/task-store'
 import { fileResourceKind, getFileResourceUrl } from '@/utils/file-resource-url'
-import { openLinkInBrowser } from '@/utils/open-link'
+import { openLink } from '@/utils/open-link'
 import { useActionSheetStore } from './action-sheet-store'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
 import { downloadPreviewFile } from './download-preview-file'
@@ -157,11 +157,11 @@ function PreviewActions({
         <MenuButton
           onClick={() => {
             onClose()
-            void withAccessUrl(openLinkInBrowser)
+            void withAccessUrl(openLink)
           }}
         >
           <ExternalLink size={16} className="shrink-0 text-slate-400" />
-          <span>用浏览器打开</span>
+          <span>访问网页</span>
         </MenuButton>
         <MenuButton onClick={() => void downloadPreviewFile(target.attachmentSrc, target.filename)}>
           <Download size={16} className="shrink-0 text-slate-400" />
@@ -190,7 +190,7 @@ function PreviewActions({
  * 安全边界不在这里：Server 对 /api/attachment 与 /api/workfile 的 HTML 响应统一下发
  * `Content-Security-Policy: sandbox ...`（无 allow-same-origin），文档处于不透明源，
  * 脚本可运行但读不到 App 的 localStorage/DOM。客户端不重复加 sandbox，保证规则单一真源。
- * 只支持自包含单文件网页：相对路径的子资源没有目录可解析，需要完整能力时用「用浏览器打开」。
+ * 只支持自包含单文件网页：相对路径的子资源没有目录可解析，需要完整能力时用「访问网页」。
  */
 function HtmlPreviewFrame({ url, title }: { url: string; title: string }) {
   const [loaded, setLoaded] = useState(false)

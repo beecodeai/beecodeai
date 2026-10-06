@@ -3,11 +3,12 @@
  *
  * - openLink()：在 APP 内 WebView 打开链接（带导航栏）
  * - openAttachment()：按文件类型路由——非下载类附件走 WebView（HTML 已改走内置预览），Office/zip 等直接下载
- * - openLinkInBrowser()：使用系统浏览器（Chrome Custom Tabs），作为"用浏览器打开"备用
+ * - openLinkInBrowser()：使用系统浏览器（Chrome Custom Tabs），仅用于必须系统浏览器的场景（如 OAuth）
  * - Web 环境：降级使用 window.open()
  */
 
 import type { SystemBrowserOptions, WebViewOptions } from '@capacitor/inappbrowser'
+import { toast } from 'sonner'
 import { enqueueDownload, extractFilename } from '@/plugins/file-download'
 import { fileActionKind } from './file-action'
 import { isCapacitor } from './platform'
@@ -74,7 +75,7 @@ export async function openLink(url: string): Promise<void> {
       })
     } catch (err) {
       console.error('[openLink] Error:', err)
-      window.open(url, '_blank', 'noopener,noreferrer')
+      toast.error('无法打开网页，请稍后重试')
     }
   } else {
     window.open(url, '_blank', 'noopener,noreferrer')
@@ -108,7 +109,7 @@ export async function openAttachment(url: string): Promise<void> {
       }
     } catch (err) {
       console.error('[openAttachment] Error:', err)
-      window.open(url, '_blank', 'noopener,noreferrer')
+      toast.error('无法打开文件，请稍后重试')
     }
   } else {
     if (needsDownload(url)) {
@@ -123,7 +124,7 @@ export async function openAttachment(url: string): Promise<void> {
 
 /**
  * 在系统浏览器（Chrome Custom Tabs）中打开链接
- * 用于"用浏览器打开"菜单项
+ * 仅用于必须走系统浏览器的场景（如 CodeBuddy OAuth）
  */
 export async function openLinkInBrowser(url: string): Promise<void> {
   if (!url) return

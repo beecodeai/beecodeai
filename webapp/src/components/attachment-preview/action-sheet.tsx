@@ -20,7 +20,7 @@ import { downloadPreviewFile } from './download-preview-file'
 const ACTION_META: Record<ActionSheetAction, { label: string; Icon: LucideIcon }> = {
   preview: { label: '预览', Icon: Eye },
   download: { label: '下载', Icon: Download },
-  'open-in-browser': { label: '用浏览器打开', Icon: ExternalLink },
+  'open-in-browser': { label: '访问网页', Icon: ExternalLink },
   'copy-link': { label: '复制链接', Icon: Copy },
   'copy-email': { label: '复制邮箱', Icon: Mail },
   'copy-phone': { label: '复制号码', Icon: Phone },
@@ -178,9 +178,11 @@ function ActionList({
   copied: boolean
 }) {
   const primary = primaryAction(actions)
+  // 主按钮在前、次要按钮在后（同一判据 primaryAction 只留一处）
+  const ordered = [primary, ...actions.filter((action) => action !== primary)]
   return (
     <div className="flex flex-col gap-2 px-4 pb-4">
-      {actions.map((action) => {
+      {ordered.map((action) => {
         const { label, Icon } = ACTION_META[action]
         const isCopy = COPY_ACTIONS.has(action)
         return (
