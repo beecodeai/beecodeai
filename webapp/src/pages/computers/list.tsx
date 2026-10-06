@@ -213,7 +213,7 @@ export function ComputersList() {
                               '暂不可获取'
                             ) : (
                               <>
-                                可用{' '}
+                                已用{' '}
                                 <span
                                   className={usageTextColor(
                                     resource.disk.usedPercent,
@@ -221,7 +221,7 @@ export function ComputersList() {
                                     resource.disk.blockPercent,
                                   )}
                                 >
-                                  {formatBytes(resource.disk.availableBytes)}
+                                  {formatBytes(resource.disk.usedBytes)}
                                 </span>{' '}
                                 / 共 {formatBytes(resource.disk.totalBytes)}
                               </>
@@ -233,7 +233,7 @@ export function ComputersList() {
                           <span className="min-w-0 truncate text-sm text-muted-foreground">
                             {resource.systemMemory ? (
                               <>
-                                可用{' '}
+                                已用{' '}
                                 <span
                                   className={usageTextColor(
                                     resource.systemMemory.usedPercent,
@@ -241,7 +241,10 @@ export function ComputersList() {
                                     MEMORY_USED_CRITICAL_PERCENT,
                                   )}
                                 >
-                                  {formatBytes(resource.systemMemory.availableBytes)}
+                                  {formatBytes(
+                                    resource.systemMemory.totalBytes -
+                                      resource.systemMemory.availableBytes,
+                                  )}
                                 </span>{' '}
                                 / 共 {formatBytes(resource.systemMemory.totalBytes)}
                               </>

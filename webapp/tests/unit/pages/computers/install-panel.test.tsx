@@ -3,19 +3,29 @@
  * 安装命令与配置码由 Server 返回，前端只渲染，不再本地拼接。
  */
 
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SdkError } from '@/lib/sdk/errors'
 import { installAppDiagnostics } from '@/utils/app-diagnostics'
 
-const { copy, installConfig, status } = vi.hoisted(() => ({
+const { copy, installConfig, status, enqueue } = vi.hoisted(() => ({
   copy: vi.fn(),
   installConfig: vi.fn(),
   status: vi.fn(),
+  enqueue: vi.fn(async () => ({ downloadId: 1, status: 'enqueued' })),
 }))
 
-vi.mock('@/hooks/use-clipboard', () => ({
-  useClipboard: () => ({ copy, copied: false }),
+vi.mock('@/utils/platform', () => ({
+  isCapacitor: () => false,
+}))
+vi.mock('copy-to-clipboard', () => ({
+  default: async (text: string) => {
+    copy(text)
+    return true
+  },
+}))
+vi.mock('@/plugins/file-download', () => ({
+  enqueueDownload: enqueue,
 }))
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({ computer: { installConfig, status } }),
@@ -73,7 +83,6 @@ describe('InstallPanel', () => {
     render(<InstallPanel computerId={7} />)
 
     expect(await screen.findByText(posixCommand)).toBeInTheDocument()
-    expect(screen.getByText('按下面步骤操作即可。')).toBeInTheDocument()
     expect(screen.getByRole('tab', { name: 'macOS / Linux' })).toHaveAttribute(
       'aria-selected',
       'true',
@@ -81,11 +90,13 @@ describe('InstallPanel', () => {
     expect(screen.getByRole('tab', { name: 'Windows' })).toHaveAttribute('aria-selected', 'false')
     // Windows 的下载/配置码/PowerShell 只在 Windows tab 出现
     expect(screen.queryByText(windowsCommand)).not.toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: '下载艺爪编程安装程序.exe' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: '下载艺爪编程安装程序.exe' }),
+    ).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('tab', { name: 'Windows' }))
     expect(screen.getByText('第 1 步：下载安装程序')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '下载艺爪编程安装程序.exe' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '下载艺爪编程安装程序.exe' })).toBeInTheDocument()
     expect(screen.getByText(daemonInstallConfig)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制配置码' })).toBeInTheDocument()
     expect(screen.queryByText(windowsCommand)).not.toBeInTheDocument()
@@ -100,28 +111,34 @@ describe('InstallPanel', () => {
     await screen.findByText(posixCommand)
 
     fireEvent.click(screen.getByRole('button', { name: '复制命令' }))
+    expect(await screen.findByRole('button', { name: '已复制' })).toBeInTheDocument()
     expect(copy).toHaveBeenCalledWith(posixCommand)
 
     fireEvent.click(screen.getByRole('tab', { name: 'Windows' }))
     fireEvent.click(screen.getByRole('button', { name: '复制配置码' }))
-    expect(copy).toHaveBeenCalledWith(daemonInstallConfig)
+    await waitFor(() => expect(copy).toHaveBeenCalledWith(daemonInstallConfig))
 
     fireEvent.click(screen.getByRole('button', { name: /高级：自动化部署命令/ }))
+    // 同屏的高级命令按钮各自独立状态：复制配置码成功不影响它
+    expect(screen.getByRole('button', { name: '已复制' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制自动化命令' })).toBeInTheDocument()
+
     fireEvent.click(screen.getByRole('button', { name: '复制自动化命令' }))
-    expect(copy).toHaveBeenCalledWith(windowsCommand)
+    await waitFor(() => expect(copy).toHaveBeenCalledWith(windowsCommand))
   })
 
-  it('shows the config code and links the Windows installer from the Windows tab', async () => {
+  it('shows the config code and downloads the Windows installer from the Windows tab', async () => {
     installConfig.mockResolvedValue(result)
     render(<InstallPanel computerId={7} />)
     await screen.findByText(posixCommand)
 
     fireEvent.click(screen.getByRole('tab', { name: 'Windows' }))
     expect(screen.getByText(daemonInstallConfig)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '下载艺爪编程安装程序.exe' })).toHaveAttribute(
-      'href',
-      `http://browser.test:9630/dl/${BUILD}/艺爪编程安装程序.exe`,
-    )
+    fireEvent.click(screen.getByRole('button', { name: '下载艺爪编程安装程序.exe' }))
+    expect(enqueue).toHaveBeenCalledWith({
+      url: `http://browser.test:9630/dl/${BUILD}/艺爪编程安装程序.exe`,
+      filename: '艺爪编程安装程序.exe',
+    })
   })
 
   it('does not render the removed offline package links', async () => {
