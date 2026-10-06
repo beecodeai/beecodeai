@@ -103,6 +103,54 @@ test('all engine modules import cleanly', () => {
 	assert.match(r.stdout, /imports-ok/)
 })
 
+test('data repo snapshot id comes from the backup summary, not a snapshots --latest query', () => {
+	const r = runPython(
+		[
+			"import sys, json",
+			"sys.path.insert(0, sys.argv[1])",
+			"from engine import backup, core",
+			"captured = {}",
+			"class FakeResult:",
+			"    def __init__(self, stdout):",
+			"        self.returncode = 0",
+			"        self.stdout = stdout",
+			"def fake_run(cmd, **kwargs):",
+			"    captured['cmd'] = cmd",
+			"    summary = json.dumps({'message_type': 'summary', 'snapshot_id': '3e47cc6f' + 'd' * 56})",
+			"    return FakeResult((json.dumps({'message_type': 'status'}) + chr(10) + summary + chr(10)).encode())",
+			"backup.subprocess.run = fake_run",
+			"cfg = core.Config('/nonexistent', {'BEECODEAI_BACKUP_RESTIC_REPOSITORY': '/tmp/repo', 'BEECODEAI_BACKUP_RESTIC_PASSWORD_FILE': '/tmp/pass'})",
+			"print(json.dumps({'id': backup.restic_backup_data(cfg, '/stage/prod', 'prod'), 'cmd': captured['cmd']}))",
+		],
+		[bin],
+	)
+	assert.equal(r.status, 0, r.stderr)
+	const out = JSON.parse(r.stdout.trim())
+	assert.equal(out.id, '3e47cc6f')
+	assert.ok(out.cmd.includes('--json'), 'restic backup must run with --json')
+	assert.equal(out.cmd.includes('--latest'), false)
+	assert.equal(out.cmd.includes('snapshots'), false)
+	const source = readFileSync(join(bin, 'engine', 'backup.py'), 'utf8')
+	assert.doesNotMatch(source, /restic_last_snapshot_id|"snapshots", "--latest"/)
+})
+
+test('parse_backup_snapshot_id reads the last summary and truncates to the short id', () => {
+	const r = runPython(
+		[
+			"import sys, json",
+			"sys.path.insert(0, sys.argv[1])",
+			"from engine import backup",
+			"out = (json.dumps({'message_type': 'status'}) + chr(10) + json.dumps({'message_type': 'summary', 'snapshot_id': '3e47cc6f' + 'd' * 56}) + chr(10)).encode()",
+			"print(json.dumps({'id': backup.parse_backup_snapshot_id(out), 'empty': backup.parse_backup_snapshot_id(b'')}))",
+		],
+		[bin],
+	)
+	assert.equal(r.status, 0, r.stderr)
+	const out = JSON.parse(r.stdout.trim())
+	assert.equal(out.id, '3e47cc6f')
+	assert.equal(out.empty, '')
+})
+
 test('status JSONL keeps the event contract, heartbeat and single-timestamp file name', () => {
 	const statusDir = tempDir('bcai-status-')
 	const r = runPython(

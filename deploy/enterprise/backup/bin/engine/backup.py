@@ -63,23 +63,45 @@ def count_tables(cfg: Config) -> str:
     return (result.stdout or b"").decode("utf-8", "replace").strip()
 
 
-def restic_last_snapshot_id(cfg: Config) -> str:
+def parse_backup_snapshot_id(output: bytes) -> str:
+    """Short id of the snapshot this run just created.
+
+    restic backup --json prints a final summary object carrying the full
+    snapshot_id. Reading it from that object avoids restic snapshots --latest,
+    whose "latest N" is per host+path group: an upgraded deployment has both the
+    old and the new stage path, so [0] could be a stale snapshot.
+    """
+    snapshot_id = ""
+    for raw in (output or b"").decode("utf-8", "replace").splitlines():
+        line = raw.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            parsed = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(parsed, dict) and isinstance(parsed.get("snapshot_id"), str):
+            snapshot_id = parsed["snapshot_id"]
+    return snapshot_id[:8]
+
+
+def restic_backup_data(cfg: Config, stage: str, deployment: str) -> str:
+    """Back up the stage dir to the data repo; return this run's short snapshot id."""
     env = dict(
         os.environ,
         RESTIC_REPOSITORY=cfg.need("BEECODEAI_BACKUP_RESTIC_REPOSITORY"),
         RESTIC_PASSWORD_FILE=cfg.need("BEECODEAI_BACKUP_RESTIC_PASSWORD_FILE"),
     )
     result = subprocess.run(
-        ["restic", "snapshots", "--latest", "1", "--json"],
+        ["restic", "backup", stage, "--tag", f"deployment={deployment}", "--json"],
         env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     )
-    try:
-        snapshots = json.loads((result.stdout or b"").decode("utf-8"))
-        if snapshots:
-            return snapshots[0].get("short_id", "") or ""
-    except (ValueError, UnicodeDecodeError):
-        pass
-    return ""
+    if result.returncode != 0:
+        die("restic_failed", "写入数据仓失败")
+    snapshot_id = parse_backup_snapshot_id(result.stdout)
+    if not snapshot_id:
+        log("warning: cannot read snapshot id from restic backup output")
+    return snapshot_id
 
 
 def scan_secrets(cfg: Config, stage: str) -> None:
@@ -270,12 +292,7 @@ def run(argv):
             RESTIC_REPOSITORY=cfg.need("BEECODEAI_BACKUP_RESTIC_REPOSITORY"),
             RESTIC_PASSWORD_FILE=cfg.need("BEECODEAI_BACKUP_RESTIC_PASSWORD_FILE"),
         )
-        if subprocess.run(
-            ["restic", "backup", stage, "--tag", f"deployment={record.deployment}"],
-            env=data_env, stdout=subprocess.DEVNULL,
-        ).returncode != 0:
-            die("restic_failed", "写入数据仓失败")
-        record.data_snapshot_id = restic_last_snapshot_id(cfg)
+        record.data_snapshot_id = restic_backup_data(cfg, stage, record.deployment)
         forget = [
             "restic", "forget",
             "--keep-daily", cfg.get("BEECODEAI_BACKUP_KEEP_DAILY", "14"),
