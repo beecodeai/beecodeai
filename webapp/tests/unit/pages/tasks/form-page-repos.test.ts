@@ -27,6 +27,12 @@ describe('resolveTiledRepos', () => {
     expect(resolveTiledRepos(narrowed, all)).toEqual(narrowed)
   })
 
+  it('清单收窄出的候选库也置顶优先', () => {
+    const narrowed = [repo(1, 'beta'), repo(2, 'alpha', 2)]
+    const all = [...narrowed, repo(3, 'gamma')]
+    expect(resolveTiledRepos(narrowed, all).map((item) => item.name)).toEqual(['alpha', 'beta'])
+  })
+
   it('没有任何候选库时返回空', () => {
     expect(resolveTiledRepos([], [])).toEqual([])
   })
