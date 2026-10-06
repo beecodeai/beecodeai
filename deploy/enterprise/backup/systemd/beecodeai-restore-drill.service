@@ -6,6 +6,5 @@ After=docker.service
 Type=oneshot
 Environment=HOME=/root
 EnvironmentFile=/etc/beecodeai/backup.env
-EnvironmentFile=-/etc/beecodeai/drill.env
 ExecStart=/opt/beecodeai/backup/bin/beecodeai-backup check
 ExecStart=/opt/beecodeai/backup/bin/beecodeai-backup restore-drill

@@ -1,10 +1,8 @@
-"""Automated restore drill: restore latest, audit, smoke the API, record rtoMs."""
+"""Automated restore drill: restore latest, audit, check isolated server health, record rtoMs."""
 from __future__ import annotations
 
 import argparse
-import os
 import shutil
-import subprocess
 import time
 
 from . import audit, restore
@@ -16,7 +14,6 @@ from .core import (
     Run,
     Usb,
     die,
-    http_post_json,
     log,
     require_cmd,
 )
@@ -26,29 +23,6 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="beecodeai-backup restore-drill", add_help=True)
     parser.add_argument("--keep", action="store_true")
     return parser
-
-
-def _restored_users(pg: str) -> int:
-    result = subprocess.run(
-        ["docker", "exec", pg, "psql", "-U", "beecodeai", "-d", "beecodeai", "-Atqc", "select count(*) from users"],
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-    )
-    if result.returncode != 0:
-        return 0
-    try:
-        return int((result.stdout or b"").decode().strip() or "0")
-    except ValueError:
-        return 0
-
-
-def _login(api: str, email: str, password: str):
-    try:
-        response = http_post_json(f"{api}/auth/login", {"email": email, "password": password})
-    except Exception:
-        return None
-    if isinstance(response, dict):
-        return response.get("token")
-    return None
 
 
 def run(argv):
@@ -91,44 +65,7 @@ def run(argv):
         restore.restore_server(cfg, state, drill_code, drill_port)
         if not restore.iso_wait_health(drill_port):
             die("smoke_failed", "isolated server did not become healthy")
-
-        restored_users = _restored_users(state.pg)
-        token = os.environ.get("BEECODEAI_BACKUP_DRILL_TOKEN", "")
-        api = f"http://127.0.0.1:{drill_port}/api"
-        if not token:
-            email = os.environ.get("BEECODEAI_BACKUP_DRILL_EMAIL", "")
-            password = os.environ.get("BEECODEAI_BACKUP_DRILL_PASSWORD", "")
-            if email and password:
-                token = _login(api, email, password) or ""
-                if not token:
-                    die("smoke_failed", "auth/login returned no token")
-        if not token and restored_users != 0:
-            die("smoke_credentials_missing", f"restored data is non-empty (users={restored_users}) but no drill credentials are configured")
-        if token:
-            headers = {"Authorization": f"Bearer {token}"}
-            for method in ("auth/me", "repo/list", "task/list"):
-                try:
-                    http_post_json(f"{api}/{method}", {}, headers)
-                except Exception as exc:
-                    die("smoke_failed", f"RPC {method} failed: {exc}")
-            try:
-                listing = http_post_json(f"{api}/task/list", {}, headers)
-            except Exception as exc:
-                die("smoke_failed", f"RPC task/list failed: {exc}")
-            task_id = None
-            if isinstance(listing, dict) and listing.get("items"):
-                task_id = listing["items"][0].get("id")
-            if task_id is not None:
-                try:
-                    http_post_json(f"{api}/task/get", {"id": task_id}, headers)
-                except Exception as exc:
-                    die("smoke_failed", f"task/get failed: {exc}")
-                try:
-                    http_post_json(f"{api}/task/getEvents", {"taskId": task_id}, headers)
-                except Exception as exc:
-                    die("smoke_failed", f"task/getEvents failed: {exc}")
-        else:
-            log("drill: database is empty; skipping authenticated RPC smoke")
+        log("drill: isolated server healthy (data audit + public health check)")
 
         rto_ms = int((time.monotonic() - restore_start) * 1000)
         record.extra = {"rtoMs": rto_ms}

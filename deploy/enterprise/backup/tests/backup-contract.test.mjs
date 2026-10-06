@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {
 	chmodSync,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -53,14 +54,27 @@ test('python engine files exist and the entry points are executable', () => {
 	for (const name of readdirSync(bin)) {
 		assert.equal(name.endsWith('.sh'), false, 'legacy shell script still present: ' + name)
 	}
-	for (const unit of [
-		'beecodeai-backup.service',
-		'beecodeai-restore-drill.service',
-		'beecodeai-restic-check.service',
-	]) {
+	for (const unit of ['beecodeai-backup.service', 'beecodeai-restore-drill.service']) {
 		const text = readFileSync(join(root, 'systemd', unit), 'utf8')
 		assert.match(text, /ExecStart=\/opt\/beecodeai\/backup\/bin\/beecodeai-backup /)
 	}
+	assert.equal(existsSync(join(root, 'systemd', 'beecodeai-restic-check.service')), false)
+	assert.equal(existsSync(join(root, 'systemd', 'beecodeai-restic-check.timer')), false)
+})
+
+test('drill uses no credentials and check always reads full data (task 43870)', () => {
+	const drill = readFileSync(join(bin, 'engine', 'drill.py'), 'utf8')
+	assert.doesNotMatch(drill, /DRILL_TOKEN|DRILL_EMAIL|DRILL_PASSWORD|smoke_credentials_missing|auth\/login/)
+	const check = readFileSync(join(bin, 'engine', 'check.py'), 'utf8')
+	assert.doesNotMatch(check, /--full|CHECK_SUBSET|read-data-subset/)
+	assert.match(check, /\["restic", "check", "--read-data"\]/)
+	const service = readFileSync(join(root, 'systemd', 'beecodeai-restore-drill.service'), 'utf8')
+	assert.doesNotMatch(service, /drill\.env/)
+	const install = readFileSync(join(root, 'install.py'), 'utf8')
+	assert.doesNotMatch(install, /DRILL_TOKEN|drill\.env/)
+	assert.doesNotMatch(install, /beecodeai-restic-check/)
+	const envExample = readFileSync(join(root, 'config', 'backup.env.example'), 'utf8')
+	assert.doesNotMatch(envExample, /CHECK_SUBSET/)
 })
 
 test('all engine modules import cleanly', () => {

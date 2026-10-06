@@ -1,9 +1,0 @@
-[Unit]
-Description=Monthly BeeCodeAI full repository check
-
-[Timer]
-OnCalendar=monthly
-Persistent=true
-
-[Install]
-WantedBy=timers.target
