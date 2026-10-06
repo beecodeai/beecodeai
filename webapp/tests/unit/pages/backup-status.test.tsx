@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HumanUser } from '@/lib/sdk/modules/auth'
@@ -98,6 +98,18 @@ describe('BackupStatusPage', () => {
     renderPage()
     expect(screen.getByText('你没有权限查看备份状态')).toBeInTheDocument()
     expect(backupStatus).not.toHaveBeenCalled()
+  })
+
+  it('fetches when enabled flips true after mount (cold-start timing)', async () => {
+    useBackupStatusStore.getState().reset()
+    backupStatus.mockResolvedValue(status())
+    renderPage()
+    expect(backupStatus).not.toHaveBeenCalled()
+    act(() => {
+      useBackupStatusStore.getState().setEnabled(true)
+    })
+    await waitFor(() => expect(backupStatus).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText('备份正常')).toBeInTheDocument()
   })
 
   it('renders the unavailable state when the status dir is not mounted', async () => {
