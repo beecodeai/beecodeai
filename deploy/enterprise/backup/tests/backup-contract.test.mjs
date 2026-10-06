@@ -19,7 +19,7 @@ test('expected files exist and are executable', () => {
     assert.equal(statSync(p).isFile(), true, name + ' missing')
     assert.notEqual(statSync(p).mode & 0o111, 0, name + ' not executable')
   }
-  assert.equal(statSync(join(bin, 'audit.mjs')).isFile(), true)
+  assert.equal(statSync(join(bin, 'audit.sh')).isFile(), true)
   assert.equal(statSync(join(root, 'install.sh')).isFile(), true)
   for (const u of readdirSync(join(root, 'systemd'))) assert.match(u, /\.(service|timer)$/)
 })
@@ -27,11 +27,6 @@ test('expected files exist and are executable', () => {
 test('all shell scripts pass bash -n', () => {
   for (const name of readdirSync(bin)) if (name.endsWith('.sh')) shellCheck(join(bin, name))
   shellCheck(join(root, 'install.sh'))
-})
-
-test('audit.mjs passes node --check', () => {
-  const r = spawnSync('node', ['--check', join(bin, 'audit.mjs')], { encoding: 'utf8' })
-  assert.equal(r.status, 0, r.stderr)
 })
 
 test('write_status emits the frozen status contract', () => {

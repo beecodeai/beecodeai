@@ -125,7 +125,7 @@ sudo restore.sh --deployment drill --data-dir /var/lib/beecodeai-backup/restore-
 deploy/enterprise/backup/
   README.md
   install.sh
-  bin/{lib.sh,usb.sh,backup.sh,restic-check.sh,restore.sh,restore-drill.sh,audit.mjs}
+  bin/{lib.sh,usb.sh,backup.sh,restic-check.sh,restore.sh,restore-drill.sh,audit.sh}
   config/backup.env.example
   systemd/{beecodeai-backup,beecodeai-restore-drill,beecodeai-restic-check}.{service,timer}
   tests/backup-contract.test.mjs

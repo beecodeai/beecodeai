@@ -39,7 +39,6 @@ load_config
 require_cmd docker
 require_cmd restic
 require_cmd curl
-require_cmd node
 [[ "$DRILL_CODE" == "$BEECODEAI_BACKUP_DEPLOYMENT" ]] && die config "drill code collides with live deployment: $DRILL_CODE"
 usb_lock || { RESULT="skipped"; ERROR_CODE="locked"; exit 0; }
 usb_mount || die mount_error "USB mount failed or sentinel missing"
@@ -49,7 +48,7 @@ RESTORE_START="$(date +%s)"
 RESTORE_FORCE=1
 restore_data "$DRILL_CODE" "$DRILL_DIR" "latest" "latest"
 
-node "$HERE/audit.mjs" --dump "$RESTORED_DUMP" --attachments "$RESTORED_ATT" \
+"$HERE/audit.sh" --dump "$RESTORED_DUMP" --attachments "$RESTORED_ATT" \
   --manifest "$RESTORED_STAGE/MANIFEST.json" \
   --source-pg "$BEECODEAI_BACKUP_PG_CONTAINER" --target-pg "$ISO_PG" \
   || die audit_failed "audit failed"

@@ -54,7 +54,7 @@ case "$MODE" in
   enable)
     install -d -m 0755 "$PREFIX/bin" "$CONF_DIR" "$STATE_DIR" "$STATUS_DIR"
     install -m 0755 "$HERE/bin/"*.sh "$PREFIX/bin/"
-    install -m 0755 "$HERE/bin/audit.mjs" "$PREFIX/bin/audit.mjs"
+    install -m 0755 "$HERE/bin/audit.sh" "$PREFIX/bin/audit.sh"
     install -m 0644 "$HERE/systemd/"*.service "$HERE/systemd/"*.timer /etc/systemd/system/
     if [[ ! -f "$CONF_FILE" ]]; then
       install -m 0644 "$HERE/config/backup.env.example" "$CONF_FILE"
