@@ -98,7 +98,7 @@ export function AccountManagement() {
             type="email"
             placeholder="用户邮箱"
           />
-          <Button onClick={() => void createInvite()}>
+          <Button onClick={() => void createInvite()} disabled={inviteEmail.trim().length === 0}>
             <UserPlus size={16} className="mr-1" />
             邀请
           </Button>
