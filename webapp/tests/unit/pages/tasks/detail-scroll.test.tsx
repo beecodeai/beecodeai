@@ -8,6 +8,10 @@ const virtuoso = vi.hoisted(() => ({
   mountCount: 0,
 }))
 
+const attachmentContent = vi.hoisted(() => ({
+  markdown: '# 父文档\n\n![子图](https://example.com/nested.png)',
+}))
+
 vi.mock('react-virtuoso', async () => {
   const { forwardRef, useEffect, useImperativeHandle } = await import('react')
   const MockVirtuoso = forwardRef<
@@ -135,10 +139,12 @@ vi.mock('@/services/agent-client', () => ({
         accessPath:
           'https://server.test/api/attachment/20260911/33333333-3333-4333-8333-333333333333.md',
       }),
-      readAccess: vi.fn().mockResolvedValue(
-        new Response('# 父文档\n\n![子图](https://example.com/nested.png)', {
-          headers: { 'content-type': 'text/markdown; charset=utf-8' },
-        }),
+      readAccess: vi.fn(() =>
+        Promise.resolve(
+          new Response(attachmentContent.markdown, {
+            headers: { 'content-type': 'text/markdown; charset=utf-8' },
+          }),
+        ),
       ),
       headAccess: vi
         .fn()
@@ -237,6 +243,7 @@ describe('TaskDetail initial scroll', () => {
   beforeEach(() => {
     virtuoso.scrollToIndex.mockReset()
     virtuoso.mountCount = 0
+    attachmentContent.markdown = '# 父文档\n\n![子图](https://example.com/nested.png)'
     taskStore.taskById = {}
     taskStore.eventLogs = {}
     taskStore.loadTask.mockReset()
@@ -349,6 +356,55 @@ describe('TaskDetail initial scroll', () => {
     expect(parentHeading.closest('section')).not.toHaveAttribute('aria-hidden')
     expect(parentScroller).toHaveProperty('scrollTop', 87)
     expect(screen.getByRole('button', { name: '关闭预览' })).toBeInTheDocument()
+  })
+
+  it('navigates images inside a Markdown attachment within the attachment gallery', async () => {
+    attachmentContent.markdown =
+      '# 父文档\n\n![第一张](https://example.com/first.png)\n\n![第二张](https://example.com/second.png)'
+    taskStore.taskById = {
+      101: createTask(
+        101,
+        '[文档](mention://attachment/20260911/33333333-3333-4333-8333-333333333333.md)',
+      ),
+    }
+    taskStore.eventLogs = { 101: [] }
+
+    render(<TaskDetailRoute />)
+    fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
+    await screen.findByRole('heading', { name: '父文档' })
+
+    fireEvent.click(screen.getByRole('button', { name: '第一张' }))
+    expect(screen.getByRole('img', { name: '第一张' })).toBeInTheDocument()
+    expect(screen.getByText('1/2')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '下一张图片' }))
+    expect(screen.getByRole('img', { name: '第二张' })).toBeInTheDocument()
+    expect(screen.getByText('2/2')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '下一张图片' })).toBeDisabled()
+
+    fireEvent.click(screen.getByRole('button', { name: '返回上一层' }))
+    expect(screen.getByRole('heading', { name: '父文档' })).toBeInTheDocument()
+  })
+
+  it('does not show image navigation for a single image inside a Markdown attachment', async () => {
+    attachmentContent.markdown = '# 父文档\n\n![唯一图](https://example.com/only.png)'
+    taskStore.taskById = {
+      101: createTask(
+        101,
+        '[文档](mention://attachment/20260911/33333333-3333-4333-8333-333333333333.md)',
+      ),
+    }
+    taskStore.eventLogs = { 101: [] }
+
+    render(<TaskDetailRoute />)
+    fireEvent.click(await screen.findByRole('button', { name: '打开预览' }))
+    await screen.findByRole('heading', { name: '父文档' })
+
+    fireEvent.click(screen.getByRole('button', { name: '唯一图' }))
+    expect(screen.getByRole('img', { name: '唯一图' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '上一张图片' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '下一张图片' })).not.toBeInTheDocument()
+    expect(screen.queryByText('1/1')).not.toBeInTheDocument()
   })
 
   it('uses Escape to return from a nested resource to its parent attachment', async () => {
