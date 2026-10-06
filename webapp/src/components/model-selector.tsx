@@ -271,7 +271,7 @@ export function ModelSelectField({
       </button>
       <Drawer open={open} onOpenChange={handleOpenChange}>
         <DrawerContent>
-          <DrawerHeader>
+          <DrawerHeader className="pb-3">
             <DrawerTitle>{codeBuddyView === 'sites' ? '登录 CodeBuddy' : '选择模型'}</DrawerTitle>
             <DrawerDescription className="sr-only">
               选择自配模型或当前编程引擎的内置模型
