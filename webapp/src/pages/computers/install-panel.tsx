@@ -10,11 +10,13 @@
 
 import { ChevronDown, Loader2, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
 import type { InstallConfigResult } from '@/lib/schemas/computers-api'
 import { errorText } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
+import { enqueueDownload } from '@/plugins/file-download'
 import { getClient, getServerUrl } from '@/services/agent-client'
 
 /** 等待电脑上线的轮询间隔与放弃提示时限。 */
@@ -74,7 +76,9 @@ export function InstallPanel({
   /** 电脑上线时通知父级刷新状态（只在首次上线触发） */
   onOnline?(): void
 }) {
-  const { copy } = useClipboard()
+  const posixClipboard = useClipboard()
+  const configClipboard = useClipboard()
+  const advancedClipboard = useClipboard()
   const [state, setState] = useState<InstallConfigState>({ phase: 'loading' })
   const [platform, setPlatform] = useState<Platform>('posix')
   const [advancedOpen, setAdvancedOpen] = useState(false)
@@ -198,8 +202,6 @@ export function InstallPanel({
 
   return (
     <div className="space-y-4 px-4 pb-4 pt-1">
-      <p className="text-sm text-muted-foreground">按下面步骤操作即可。</p>
-
       <div
         role="tablist"
         aria-label="目标电脑系统"
@@ -229,17 +231,27 @@ export function InstallPanel({
             variant="primary"
             size="lg"
             className="w-full"
-            onClick={() => void copy(posixCommand)}
+            onClick={() => void posixClipboard.copy(posixCommand)}
           >
-            复制命令
+            {posixClipboard.copied ? '已复制' : '复制命令'}
           </Button>
         </div>
       ) : (
         <div className="space-y-4">
           <div className="space-y-2">
             <p className="text-sm font-medium">第 1 步：下载安装程序</p>
-            <Button variant="primary" size="lg" className="w-full" asChild>
-              <a href={setupExeUrl}>下载艺爪编程安装程序.exe</a>
+            <Button
+              variant="primary"
+              size="lg"
+              className="w-full"
+              onClick={() =>
+                void enqueueDownload({
+                  url: setupExeUrl,
+                  filename: '艺爪编程安装程序.exe',
+                }).catch(() => toast.error('下载失败'))
+              }
+            >
+              下载艺爪编程安装程序.exe
             </Button>
             <p className="text-sm text-muted-foreground">双击安装；安装完成后打开「艺爪编程」。</p>
           </div>
@@ -255,9 +267,9 @@ export function InstallPanel({
               variant="primary"
               size="lg"
               className="w-full"
-              onClick={() => void copy(configCode)}
+              onClick={() => void configClipboard.copy(configCode)}
             >
-              复制配置码
+              {configClipboard.copied ? '已复制' : '复制配置码'}
             </Button>
           </div>
         </div>
@@ -307,11 +319,11 @@ export function InstallPanel({
               </pre>
               <Button
                 variant="outline"
-                size="sm"
-                className="mt-2"
-                onClick={() => void copy(windowsCommand)}
+                size="lg"
+                className="mt-2 w-full"
+                onClick={() => void advancedClipboard.copy(windowsCommand)}
               >
-                复制自动化命令
+                {advancedClipboard.copied ? '已复制' : '复制自动化命令'}
               </Button>
             </div>
           )}

@@ -50,7 +50,7 @@ export function ResourceDetails({ entry }: { entry: ComputerHealthEntry | undefi
           value={
             resource.disk.status === 'unavailable'
               ? '—'
-              : `${formatBytes(resource.disk.usedBytes)} / ${formatBytes(resource.disk.totalBytes)}`
+              : `已用 ${formatBytes(resource.disk.usedBytes)} / 共 ${formatBytes(resource.disk.totalBytes)}`
           }
         />
         <DetailRow label="BTRFS 健康" value={btrfsHealthSummary(resource.btrfs.health)} />

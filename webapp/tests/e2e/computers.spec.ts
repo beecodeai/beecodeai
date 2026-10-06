@@ -24,12 +24,11 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   const posixCommand = `curl -fsSL '${serverUrl}/install.sh' -o /tmp/beecodeai.sh && bash /tmp/beecodeai.sh --config '${daemonInstallConfig}'`
   await expect(page.getByText('未安装', { exact: true })).toBeVisible()
   await expect(page.getByText(posixCommand)).toBeVisible()
-  await expect(page.getByText('按下面步骤操作即可。')).toBeVisible()
   await expect(page.getByRole('button', { name: '复制命令' })).toBeVisible()
 
   // Windows 的下载与配置码在自己的 tab，默认 macOS/Linux 不显示
   await page.getByRole('tab', { name: 'Windows' }).click()
-  await expect(page.getByRole('link', { name: '下载艺爪编程安装程序.exe' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '下载艺爪编程安装程序.exe' })).toBeVisible()
   await expect(page.getByRole('button', { name: '复制配置码' })).toBeVisible()
   await page.getByRole('tab', { name: 'macOS / Linux' }).click()
 
@@ -56,8 +55,8 @@ test('Computer create, install guidance, rename, monitor page and delete stay on
   await page.getByRole('button', { name: '返回' }).click()
   const card = page.getByRole('button', { name: '打开电脑 Renamed' })
   await expect(card.getByText('20260816051456-6a335a4155d9')).toBeVisible()
-  await expect(card.getByText('可用 59 KB')).toBeVisible()
-  await expect(card.getByText('可用 2.8 GB')).toBeVisible()
+  await expect(card.getByText('已用 39 KB')).toBeVisible()
+  await expect(card.getByText('已用 4.6 GB')).toBeVisible()
   await page.getByRole('button', { name: '资源监控 Renamed' }).click()
   // 监控页：刷新按钮在标题栏右上角，关键指标与结论横幅齐备
   await expect(page.getByRole('button', { name: '刷新实时资源' })).toBeVisible()
@@ -174,7 +173,7 @@ test('noop 平台 + 有 systemMemory：展示内存值并显示「运行正常�
     noopResource({ totalBytes: 8_000_000_000, availableBytes: 2_160_000_000, usedPercent: 73 }),
   )
   await expect(card.getByText('运行正常')).toBeVisible()
-  await expect(card.getByText('可用 2.0 GB')).toBeVisible()
+  await expect(card.getByText('已用 5.4 GB')).toBeVisible()
   await expect(card.getByText('暂不可获取')).toHaveCount(0)
 })
 

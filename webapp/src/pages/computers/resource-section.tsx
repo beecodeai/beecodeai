@@ -67,7 +67,7 @@ export function ResourceSection({
           value={
             resource.disk.status === 'unavailable'
               ? '不可读取'
-              : `${Math.round(resource.disk.usedPercent)}% 已用 · 可用 ${formatBytes(resource.disk.availableBytes)}`
+              : `已用 ${formatBytes(resource.disk.usedBytes)} / 共 ${formatBytes(resource.disk.totalBytes)}`
           }
         />
         <InfoRow icon={Layers} label="文件系统" value={btrfsHealthSummary(resource.btrfs.health)} />
