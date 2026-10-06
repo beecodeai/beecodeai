@@ -51,12 +51,13 @@ export async function createQwenWorkerSession(
   if (!product) {
     throw new Error('Qwen Code is unavailable: qwen is not installed or could not be started')
   }
-  // Builtin mode (no provider): Qwen uses its own OAuth login.
+  // Builtin mode (no provider) must not force --auth-type: the CLI flag wins over
+  // the engine's own ~/.qwen/settings.json, so Qwen has to read its own auth config.
   const authType = providerEnv.ANTHROPIC_AUTH_TOKEN
     ? 'anthropic'
     : providerEnv.OPENAI_API_KEY
       ? 'openai'
-      : 'qwen-oauth'
+      : undefined
   const env = {
     ...stripRuntimeProviderEnv(config.runtimeEnv),
     ...providerEnv,
@@ -92,7 +93,7 @@ export async function createQwenWorkerSession(
         cwd: config.workdir,
         pathToQwenExecutable: resolveQwenSdkExecutable(product.executable),
         model: info?.modelID,
-        authType,
+        ...(authType ? { authType } : {}),
         env,
         systemPrompt: config.systemPrompt
           ? { type: 'preset', preset: 'qwen_code', append: config.systemPrompt }

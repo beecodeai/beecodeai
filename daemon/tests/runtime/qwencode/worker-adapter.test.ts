@@ -166,6 +166,16 @@ describe('createQwenWorkerSession', () => {
     expect(mockQuery).not.toHaveBeenCalled()
   })
 
+  it('does not force an auth type in builtin mode so Qwen reads its own settings', async () => {
+    mockQuery.mockReturnValue(queryStub())
+
+    await createQwenWorkerSession({ ...config, providerEnv: {} })
+
+    const call = mockQuery.mock.calls.at(-1)?.[0] as { options: Record<string, unknown> }
+    expect(call.options).not.toHaveProperty('authType')
+    expect(call.options).toMatchObject({ model: undefined })
+  })
+
   it.each([
     ['openai', { OPENAI_BASE_URL: 'https://provider.test/v1', OPENAI_API_KEY: 'key' }],
     ['anthropic', { ANTHROPIC_BASE_URL: 'https://provider.test', ANTHROPIC_AUTH_TOKEN: 'token' }],
