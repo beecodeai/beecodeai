@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
     buildId: '20260816051456-server',
   },
   refreshServerInfo: vi.fn(),
-  copy: vi.fn(),
+  enqueueDownload: vi.fn(),
 }))
 
 vi.mock('@/lib/build-id', () => ({
@@ -26,8 +26,8 @@ vi.mock('@/app/app-controller', () => ({
 vi.mock('@/services/agent-client', () => ({
   getServerUrl: () => 'http://browser.test:9630',
 }))
-vi.mock('@/hooks/use-clipboard', () => ({
-  useClipboard: () => ({ copy: mocks.copy, copied: false }),
+vi.mock('@/plugins/file-download', () => ({
+  enqueueDownload: mocks.enqueueDownload,
 }))
 
 import { AboutPage } from '@/pages/about'
@@ -52,7 +52,7 @@ describe('About page', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByText('Web/APP')).toBeInTheDocument()
+    expect(screen.getByText('客户端')).toBeInTheDocument()
     expect(screen.getByText('服务器')).toBeInTheDocument()
     expect(screen.getByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
     expect(screen.getByText('20260816051456-server')).toBeInTheDocument()
@@ -98,27 +98,27 @@ describe('About page', () => {
     expect(screen.getByText('不可用')).toBeInTheDocument()
   })
 
-  it('offers the Android and Windows downloads with an explicit debug signature note', () => {
+  it('offers the Android and Windows downloads through the app download channel', () => {
     render(
       <MemoryRouter>
         <AboutPage />
       </MemoryRouter>,
     )
 
-    expect(screen.getByRole('link', { name: '安卓 App' })).toHaveAttribute(
-      'href',
-      'http://browser.test:9630/dl/20260816051456-server/艺爪编程-正式版-20260816051456-server.apk',
-    )
-    expect(screen.getByText('当前为调试签名')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Windows 安装程序' })).toHaveAttribute(
-      'href',
-      'http://browser.test:9630/dl/20260816051456-server/艺爪编程安装程序.exe',
-    )
+    fireEvent.click(screen.getByRole('button', { name: /安卓 App/ }))
+    expect(mocks.enqueueDownload).toHaveBeenCalledWith({
+      url: 'http://browser.test:9630/dl/20260816051456-server/艺爪编程-正式版-20260816051456-server.apk',
+      filename: '艺爪编程-正式版-20260816051456-server.apk',
+    })
 
-    fireEvent.click(screen.getByRole('button', { name: '复制安卓 App下载链接' }))
-    expect(mocks.copy).toHaveBeenCalledWith(
-      'http://browser.test:9630/dl/20260816051456-server/艺爪编程-正式版-20260816051456-server.apk',
-    )
+    fireEvent.click(screen.getByRole('button', { name: /Windows 安装程序/ }))
+    expect(mocks.enqueueDownload).toHaveBeenCalledWith({
+      url: 'http://browser.test:9630/dl/20260816051456-server/艺爪编程安装程序.exe',
+      filename: '艺爪编程安装程序.exe',
+    })
+
+    expect(screen.getByText('艺爪编程-正式版.apk')).toBeInTheDocument()
+    expect(screen.getByText('艺爪编程安装程序.exe')).toBeInTheDocument()
   })
 
   it('shows an explicit empty state when the Server build is unknown', () => {
