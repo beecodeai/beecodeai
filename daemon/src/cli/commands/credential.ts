@@ -160,9 +160,9 @@ export function registerCredentialCommands(program: Command, services: CliComman
 
   // credential create
   ds.command('create')
-    .description('创建 Credential；不传 --repo-id 为个人凭证，传则为库内凭证')
+    .description('创建 Credential；省略 --repo-id 归入当前任务，指定则为库内凭证')
     .requiredOption('--name <name>', '名称')
-    .option('--repo-id <id>', '归属代码库 ID（省略=个人凭证）', parsePositiveId)
+    .option('--repo-id <id>', '归属代码库 ID（须为当前任务所属库）', parsePositiveId)
     .option('--description <desc>', '描述')
     .option('--instructions <text>', '使用说明（AI 可见）')
     .option('--env-file <path>', '从文件读取环境变量文本（.env 格式，内容不进 argv）')

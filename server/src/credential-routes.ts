@@ -30,7 +30,7 @@ import {
   manageableRepoIds,
   resolveRepoReadActor,
 } from './repo-visibility.js'
-import { assertHumanOrPrivileged } from './resource-access.js'
+import { assertHumanOrPrivileged, assertHumanOrPrivilegedOrDeclared } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { SecretBox } from './secret-box.js'
 import { SECRET_AAD } from './secret-fields.js'
@@ -642,7 +642,6 @@ async function accessList(orm: ServerOrm, credentialId: number, responsibleRepoI
 }
 
 const credentialCreate: RpcHandler = async (ctx, raw) => {
-  await assertHumanOrPrivileged(ctx)
   const p = parse(
     z.object({
       ...credentialSchema,
@@ -659,16 +658,36 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
   const box = ctx.deps.secretBox
   const auditActor = await requireAuditActor(ctx)
   const creatorUserId = await actorUserId(ctx, orm)
+  // 创建不需要特权（Boss 221526）。Agent 不带 repoId 时创建「任务作用域凭证」并自动并入当前任务，
+  // 只能建当前任务 / 当前任务所属代码库的凭证，跨库拒绝（Boss 221536）。
+  const agentTaskId = ctx.agentPrincipal?.taskId ?? null
+  let agentTaskRepoId: number | null = null
+  if (agentTaskId !== null) {
+    const [task] = await orm
+      .select({ repoId: tasks.repoId })
+      .from(tasks)
+      .where(eq(tasks.id, agentTaskId))
+      .limit(1)
+    if (!task) objectNotFound('task', agentTaskId)
+    agentTaskRepoId = Number(task.repoId)
+  }
   let ownerUserId: number | null = null
   let repoId: number | null = null
+  let taskId: number | null = null
   // 自动带上唯一入口在代码库凭证区：创建时不接受开启。
   if (p.autoMaterialize === true)
     throw new RpcError('InvalidParams', '自动带上已移到代码库凭证区设置')
   if (p.repoId === undefined) {
-    if (creatorUserId === null) throw new RpcError('AuthenticationRequired', '需要登录')
-    ownerUserId = creatorUserId
+    if (agentTaskId !== null) {
+      taskId = agentTaskId
+    } else {
+      if (creatorUserId === null) throw new RpcError('AuthenticationRequired', '需要登录')
+      ownerUserId = creatorUserId
+    }
   } else {
     await assertRepo(orm, p.repoId)
+    if (agentTaskId !== null && p.repoId !== agentTaskRepoId)
+      throw new RpcError('PermissionDenied', '只能为当前任务所属代码库创建凭证')
     if (!(await canUseRepo(orm, actor, p.repoId)))
       throw new RpcError('PermissionDenied', '你没有管理该代码库凭证的权限')
     repoId = p.repoId
@@ -678,6 +697,18 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
   let credentialId: number
   try {
     credentialId = await orm.transaction(async (tx) => {
+      // 锁任务行，保证新凭证 id 原子并入 credentialIds（对齐 createTemporary）。
+      let lockedCredentialIds: number[] | null = null
+      if (agentTaskId !== null) {
+        const [locked] = await tx
+          .select({ credentialIds: tasks.credentialIds, status: tasks.status })
+          .from(tasks)
+          .where(eq(tasks.id, agentTaskId))
+          .for('update')
+        if (!locked) objectNotFound('task', agentTaskId)
+        if (locked.status !== 'open') throw new RpcError('ObjectInUse', '任务已关闭，无法创建凭证')
+        lockedCredentialIds = locked.credentialIds
+      }
       const [created] = await tx
         .insert(credentials)
         .values({
@@ -687,6 +718,7 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
           envText: box.seal(SECRET_AAD.credentialsEnvText, p.envText ?? ''),
           ownerUserId,
           repoId,
+          taskId,
           createdByUserId: creatorUserId,
           createdAt: time,
           updatedAt: time,
@@ -702,13 +734,22 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
           createdAt: time,
           updatedAt: time,
         })
+      if (agentTaskId !== null && lockedCredentialIds !== null) {
+        await tx
+          .update(tasks)
+          .set({
+            credentialIds: mergeCredentialIds(lockedCredentialIds, [created.id]),
+            updatedAt: time,
+          })
+          .where(eq(tasks.id, agentTaskId))
+      }
       await recordAudit(tx, {
         action: 'credential/create',
         targetType: 'credential',
         targetId: created.id,
         targetName: displayName,
         actor: auditActor,
-        after: { name: displayName, ownerUserId, repoId },
+        after: { name: displayName, ownerUserId, repoId, ...(taskId === null ? {} : { taskId }) },
         sourceIp: ctx.sourceIp ?? null,
         requestId: ctx.requestId,
       })
@@ -890,8 +931,8 @@ async function assertCanReadCredential(orm: ServerOrm, actor: RepoReadActor, row
 }
 
 const credentialGet: RpcHandler = async (ctx, raw) => {
-  await assertHumanOrPrivileged(ctx)
   const p = parse(z.object({ id: IdSchema }), raw)
+  await assertHumanOrPrivilegedOrDeclared(ctx, p.id)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
   const row = await activeCredential(orm, p.id)
@@ -901,8 +942,8 @@ const credentialGet: RpcHandler = async (ctx, raw) => {
 
 /** 唯一明文出口：envText + 文件正文；权限与 get 一致。 */
 const credentialReveal: RpcHandler = async (ctx, raw) => {
-  await assertHumanOrPrivileged(ctx)
   const p = parse(z.object({ id: IdSchema }), raw)
+  await assertHumanOrPrivilegedOrDeclared(ctx, p.id)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
   const box = ctx.deps.secretBox
@@ -1334,7 +1375,6 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
 }
 
 const credentialCreateTemporary: RpcHandler = async (ctx, raw) => {
-  await assertHumanOrPrivileged(ctx)
   const p = parse(
     z.object({
       taskId: IdSchema,
@@ -1344,6 +1384,8 @@ const credentialCreateTemporary: RpcHandler = async (ctx, raw) => {
     }),
     raw,
   )
+  if (ctx.agentPrincipal && p.taskId !== ctx.agentPrincipal.taskId)
+    throw new RpcError('PermissionDenied', '只能为当前任务创建临时凭证')
   const sizeBytes = validateFileContent(p.content, p.contentEncoding)
   if (sizeBytes === 0) throw new RpcError('InvalidParams', '凭证文件不能为空')
   const displayName = normalizeDisplayName(p.name)

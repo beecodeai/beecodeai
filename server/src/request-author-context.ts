@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm'
 import { numberArray } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
 import { tasks } from './db/schema.js'
+import { isPrivilegedExecutorByTask } from './privileged-executor.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { Author, LockedTask } from './task-events.js'
 
@@ -27,14 +28,7 @@ export async function resolveRequestAuthor(ctx: Parameters<RpcHandler>[0]): Prom
 
 export async function isPrivilegedExecutor(db: ServerOrm, author: Author): Promise<boolean> {
   if (author.type !== 'agent' || author.taskId === null) return false
-  const [task] = await db.select().from(tasks).where(eq(tasks.id, author.taskId)).limit(1)
-  if (!task) return false
-  return (
-    task.status === 'open' &&
-    task.privilegedMode &&
-    task.executorAgentId === author.id &&
-    numberArray(task.agentIds).includes(author.id)
-  )
+  return isPrivilegedExecutorByTask(db, author.id, author.taskId)
 }
 
 export async function isActiveTaskRole(

@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
 import { agents, computers, repos, sessions, tasks } from './db/schema.js'
 import { canUseRepo, type RepoReadActor, resolveRepoReadActor } from './repo-visibility.js'
-import { isPrivilegedExecutor, resolveRequestAuthor } from './request-author-context.js'
 import { type HandlerCtx, RpcError } from './rpc.js'
 
 /**
@@ -134,14 +133,34 @@ export async function assertSessionAccess(
 }
 
 /**
- * 受限操作的 Agent 门：Human 放行；Agent principal 仅「特权 executor」或超管放行，其余 403。
- * 用于凭证管理/共享、credential/get（明文 reveal）、库治理。
+ * 受限操作的 Agent 门：Human 放行；Agent principal 仅「特权执行者」放行，其余 403。
+ * Agent 的 actor.isSuperAdmin 已由 resolveRepoReadActor 定义为「是否特权执行者」，
+ * 这里不再单独查一次，保持单一真源。用于凭证管理/共享与库治理。
  */
 export async function assertHumanOrPrivileged(ctx: HandlerCtx): Promise<void> {
   if (!ctx.agentPrincipal) return
   const actor = await resolveResourceActor(ctx)
   if (actor?.isSuperAdmin) return
-  const author = await resolveRequestAuthor(ctx)
-  if (!(await isPrivilegedExecutor(ctx.deps.db.orm, author)))
-    throw new RpcError('PermissionDenied', '该操作需要人类成员或特权执行者')
+  throw new RpcError('PermissionDenied', '该操作需要人类成员或特权执行者')
+}
+
+/**
+ * credential/get、credential/reveal 的 Agent 门：特权执行者放行；此外，凭证已在
+ * 当前任务声明集（tasks.credentialIds）内时也放行——补齐「能创建 = 能查看」。
+ * 之后的业务判权（assertCanReadCredential）仍然生效。Human 直接放行。
+ */
+export async function assertHumanOrPrivilegedOrDeclared(
+  ctx: HandlerCtx,
+  credentialId: number,
+): Promise<void> {
+  if (!ctx.agentPrincipal) return
+  const actor = await resolveResourceActor(ctx)
+  if (actor?.isSuperAdmin) return
+  const [task] = await ctx.deps.db.orm
+    .select({ credentialIds: tasks.credentialIds })
+    .from(tasks)
+    .where(eq(tasks.id, ctx.agentPrincipal.taskId))
+    .limit(1)
+  if (task?.credentialIds.includes(credentialId)) return
+  throw new RpcError('PermissionDenied', '该操作需要人类成员或特权执行者')
 }
