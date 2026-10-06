@@ -24,7 +24,6 @@ import urllib.request
 
 DEFAULT_ENV_FILE = "/etc/beecodeai/backup.env"
 DEFAULT_STATE_DIR = "/var/lib/beecodeai-backup"
-DEFAULT_LOCK_FILE = "/run/beecodeai-backup.lock"
 DEFAULT_USB_LOCK_FILE = "/run/beecodeai-backup-usb.lock"
 
 # Status JSONL contract (see README section 状态目录契约).
@@ -88,10 +87,6 @@ def new_run_id() -> str:
 
 def default_status_dir(deployment: str) -> str:
     return os.path.join(DEFAULT_STATE_DIR, "status", deployment or "default")
-
-
-def default_stage_dir(deployment: str) -> str:
-    return os.path.join(DEFAULT_STATE_DIR, "stage", deployment or "default")
 
 
 def default_lock_file(deployment: str) -> str:
@@ -280,7 +275,6 @@ class Run:
         self.deployment = cfg.get("BEECODEAI_BACKUP_DEPLOYMENT") or ""
         self.status_dir = cfg.get("BEECODEAI_BACKUP_STATUS_DIR") or default_status_dir(self.deployment)
         self.run_id = new_run_id()
-        self.started_at = iso_now()
         self.start_monotonic = time.monotonic()
         self.result = RESULT_FAILURE
         self.error_code = "unknown"
@@ -449,14 +443,6 @@ class Usb:
 def require_cmd(name: str) -> None:
     if shutil.which(name) is None:
         die("config", f"缺少必需命令：{name}")
-
-
-def ensure_status_dir(path: str) -> None:
-    """Create the status directory; fail loud. Kept for callers that want an early check."""
-    try:
-        os.makedirs(path, exist_ok=True)
-    except OSError as exc:
-        die("unknown", f"无法创建状态目录：{path}（{exc}）")
 
 
 def sha256_file(path: str) -> str:

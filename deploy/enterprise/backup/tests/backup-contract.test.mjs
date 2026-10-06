@@ -355,28 +355,33 @@ test('table-count query failure maps to unknown', () => {
 	assert.match(r.stdout, /code=unknown/)
 })
 
-test('status dir creation is loud on failure', () => {
-	const dir = tempDir('bcai-statusdir-')
-	const target = join(dir, 'nested', 'status')
+test('unwritable status dir is fail-loud, not silent', () => {
+	const dir = tempDir('bcai-status-fail-')
 	const r = runPython(
 		[
-			'import sys',
+			'import sys, json',
 			'sys.path.insert(0, sys.argv[1])',
 			'from engine import core',
-			'core.ensure_status_dir(sys.argv[2])',
-			'import os',
-			'print("created=" + str(os.path.isdir(sys.argv[2])))',
-			'try:',
-			'    core.ensure_status_dir("/etc/hostname/bcai-nope")',
-			'    print("second-no-raise")',
-			'except core.EngineError as e:',
-			'    print("second-code=" + e.code)',
+			"bad = core.Config('/nonexistent', {'BEECODEAI_BACKUP_DEPLOYMENT': 'prod', 'BEECODEAI_BACKUP_STATUS_DIR': '/etc/hostname/bcai-nope'})",
+			"badrun = core.Run('backup', bad)",
+			'badrun.start_status()',
+			'badrun.finalize()',
+			"good = core.Config('/nonexistent', {'BEECODEAI_BACKUP_DEPLOYMENT': 'prod', 'BEECODEAI_BACKUP_STATUS_DIR': sys.argv[2]})",
+			"goodrun = core.Run('backup', good)",
+			'goodrun.start_status()',
+			"goodrun.result = 'success'; goodrun.error_code = ''",
+			'goodrun.finalize()',
+			"print(json.dumps({'bad': badrun.status_failed, 'badPath': str(badrun.status.path), 'good': goodrun.status_failed, 'goodPath': str(goodrun.status.path)}))",
 		],
-		[bin, target],
+		[bin, dir],
 	)
 	assert.equal(r.status, 0, r.stderr)
-	assert.match(r.stdout, /created=True/)
-	assert.match(r.stdout, /second-code=unknown/)
+	const out = JSON.parse(r.stdout.trim())
+	assert.equal(out.bad, true)
+	assert.equal(out.badPath, 'None')
+	assert.equal(out.good, false)
+	assert.match(out.goodPath, /\.jsonl$/)
+	assert.match(r.stderr, /cannot create status file/)
 })
 
 test('installer fails loud when systemctl enable/daemon-reload fails', () => {
