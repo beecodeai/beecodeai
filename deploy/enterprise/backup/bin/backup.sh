@@ -35,6 +35,7 @@ REPO_TOTAL_BYTES=0
 SNAPSHOT_ID=""
 SERVER_BUILD_ID=""
 STAGE=""
+LOCK_HELD=0
 
 # Per-table row counts, as one canonical JSON object. Stored in MANIFEST.json so the
 # restore drill can verify "restored <-> backup" instead of comparing to the live DB
@@ -43,10 +44,13 @@ TABLES_SQL="select coalesce(jsonb_object_agg(tablename, c), '{}'::jsonb)::text f
 
 cleanup() {
   local rc=$?
-  if [[ -n "$STAGE" && "$KEEP_STAGE" != "1" ]]; then
-    rm -rf "$STAGE" 2>/dev/null || true
+  # A run that did not get the lock must NOT touch resources the holder is using.
+  if [[ "$LOCK_HELD" == "1" ]]; then
+    if [[ -n "$STAGE" && "$KEEP_STAGE" != "1" ]]; then
+      rm -rf "$STAGE" 2>/dev/null || true
+    fi
+    usb_umount || true
   fi
-  usb_umount || true
   DURATION_MS=$(( ($(date +%s) - START_EPOCH) * 1000 ))
   write_status "$RESULT" "$ERROR_CODE" "" || true
   exit "$rc"
@@ -64,16 +68,19 @@ case "$STAGE" in
   /var/lib/beecodeai-backup/*) ;;
   *) die config "refusing to use unexpected stage dir: $STAGE" ;;
 esac
-mkdir -p "$STAGE" "$STATUS_DIR"
-chmod 0700 "$STAGE" 2>/dev/null || true
+mkdir -p "$STATUS_DIR"
 
 count_tables() {
   docker exec "$BEECODEAI_BACKUP_PG_CONTAINER" \
     psql -U "$BEECODEAI_BACKUP_DB_USER" -d "$BEECODEAI_BACKUP_DB" -Atqc "$TABLES_SQL"
 }
 
-# contention is a skip, not a failure (avoids false alerts from overlapping timers)
+# contention is a skip, not a failure (avoids false alerts from overlapping timers);
+# a skipped run returns before creating the stage or mounting the USB.
 usb_lock || { RESULT="skipped"; ERROR_CODE="locked"; exit 0; }
+LOCK_HELD=1
+mkdir -p "$STAGE"
+chmod 0700 "$STAGE" 2>/dev/null || true
 
 # 1) preflight + window mount
 docker inspect -f '{{.State.Health.Status}}' "$BEECODEAI_BACKUP_PG_CONTAINER" 2>/dev/null | grep -qx healthy \

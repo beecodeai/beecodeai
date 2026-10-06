@@ -17,10 +17,11 @@ START_EPOCH="$(date +%s)"
 RESULT="failure"
 ERROR_CODE="unknown"
 STATUS_KIND="check"
+LOCK_HELD=0
 
 cleanup() {
   local rc=$?
-  usb_umount || true
+  [[ "$LOCK_HELD" == "1" ]] && usb_umount || true
   DURATION_MS=$(( ($(date +%s) - START_EPOCH) * 1000 ))
   write_status "$RESULT" "$ERROR_CODE" "" || true
   exit "$rc"
@@ -30,6 +31,7 @@ trap cleanup EXIT
 load_config
 require_cmd restic
 usb_lock || { RESULT="skipped"; ERROR_CODE="locked"; exit 0; }
+LOCK_HELD=1
 usb_mount || die mount_error "USB mount failed or sentinel missing"
 
 check_repo() {

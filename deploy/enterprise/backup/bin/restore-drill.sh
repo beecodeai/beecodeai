@@ -27,19 +27,22 @@ DRILL_CODE="drill"
 DRILL_DIR="/var/lib/beecodeai-backup/restore-drill"
 DRILL_PORT="19630"
 RTO_MS=0
+LOCK_HELD=0
 
 cleanup() {
   local rc=$?
   if [[ -n "${RESTORE_START:-}" ]]; then
     RTO_MS=$(( ($(date +%s) - RESTORE_START) * 1000 ))
   fi
-  if [[ "$KEEP" == "1" ]]; then
-    :
-  else
-    iso_down "$DRILL_CODE" || true
-    rm -rf "$DRILL_DIR" 2>/dev/null || true
+  if [[ "$LOCK_HELD" == "1" ]]; then
+    if [[ "$KEEP" == "1" ]]; then
+      :
+    else
+      iso_down "$DRILL_CODE" || true
+      rm -rf "$DRILL_DIR" 2>/dev/null || true
+    fi
+    usb_umount || true
   fi
-  usb_umount || true
   DURATION_MS=$(( ($(date +%s) - START_EPOCH) * 1000 ))
   write_status "$RESULT" "$ERROR_CODE" "\"rtoMs\": $RTO_MS" || true
   exit "$rc"
@@ -52,6 +55,7 @@ require_cmd restic
 require_cmd curl
 [[ "$DRILL_CODE" == "$BEECODEAI_BACKUP_DEPLOYMENT" ]] && die config "drill code collides with live deployment: $DRILL_CODE"
 usb_lock || { RESULT="skipped"; ERROR_CODE="locked"; exit 0; }
+LOCK_HELD=1
 usb_mount || die mount_error "USB mount failed or sentinel missing"
 iso_down "$DRILL_CODE" || true
 

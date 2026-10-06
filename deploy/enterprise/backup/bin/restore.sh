@@ -18,6 +18,7 @@ RESTORE_PG_IMAGE="${RESTORE_PG_IMAGE:-postgres:17.11-bookworm}"
 SERVER_INTERNAL_PORT=9630
 RESTORE_FORCE="${RESTORE_FORCE:-0}"
 VALIDATED_DATA_DIR=""
+LOCK_HELD=0
 
 iso_down() {
   local code="$1"
@@ -168,7 +169,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
   [[ -n "$RCODE" && -n "$RDATA_DIR" && -n "$RPORT" ]] || { echo "usage: restore.sh --deployment <code> --data-dir <path> --target-port <n> [--force]" >&2; exit 2; }
   cleanup_restore() {
     local rc=$?
-    usb_umount || true
+    [[ "$LOCK_HELD" == "1" ]] && usb_umount || true
     exit "$rc"
   }
   trap cleanup_restore EXIT
@@ -177,6 +178,7 @@ if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
   require_cmd docker
   require_cmd restic
   usb_lock || { echo "another backup job is running" >&2; exit 3; }
+  LOCK_HELD=1
   usb_mount || die mount_error "USB mount failed or sentinel missing"
   restore_data "$RCODE" "$RDATA_DIR" "$RDATA_SNAP" "$RKEY_SNAP"
   if [[ "$RNO_SERVER" == "0" ]]; then
