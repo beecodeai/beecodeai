@@ -71,7 +71,6 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'task/reopen', reason: '任务内容/协作：由 taskEvents 承接，不重复记录' },
   { method: 'task/search', reason: '纯读：不改变状态' },
   { method: 'task/setAutoFollowUp', reason: '任务内容/协作：由 taskEvents 承接，不重复记录' },
-  { method: 'task/setOwner', reason: '任务内容/协作：由 taskEvents 承接，不重复记录' },
   { method: 'task/setParent', reason: '任务内容/协作：由 taskEvents 承接，不重复记录' },
   { method: 'task/setPinned', reason: '个人偏好：不记' },
   { method: 'task/setWatching', reason: '归属个人且不敏感：不记' },

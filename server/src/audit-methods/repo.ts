@@ -11,6 +11,7 @@ const audited: readonly AuditMethod[] = [
     targetIdParam: 'repoId',
     failureAudited: true,
   },
+  { method: 'task/setOwner', targetType: 'task', failureAudited: true },
   { method: 'repo/addAgent', targetType: 'repo', targetIdParam: 'repoId', failureAudited: true },
   { method: 'repo/removeAgent', targetType: 'repo', targetIdParam: 'repoId', failureAudited: true },
   {

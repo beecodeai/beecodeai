@@ -17,6 +17,7 @@ import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
 import { assertOrphanAttachmentReadable } from './attachment-access.js'
 import { parseAttachmentRef } from './attachment-ref.js'
+import { recordAudit, requireAuditActor } from './audit.js'
 import {
   IdSchema,
   numberArray,
@@ -51,6 +52,7 @@ import { recurringCursor } from './recurrence.js'
 import {
   canUseRepo,
   isRepoOwnerCandidate,
+  ownerAccessDeniedTaskIds,
   requireRepoReadActor,
   resolveRepoReadActor,
   visibleRepoIds,
@@ -550,6 +552,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
       .where(and(...conditions))
       .orderBy(desc(tasks.createdAt))
     if (rows.length === 0) return { items: [] }
+    const deniedTaskIds = await ownerAccessDeniedTaskIds(ctx.deps.db.orm, rows)
     const stateByTask = await loadTaskUserStates(
       ctx.deps.db.orm,
       ctx.humanPrincipal?.userId ?? null,
@@ -557,7 +560,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
     )
     return {
       items: rows.map((row) => ({
-        ...taskListRow(row),
+        ...taskListRow(row, deniedTaskIds.has(Number(row.id))),
         ...userStateFields(stateByTask.get(Number(row.id))),
       })),
     }
@@ -592,6 +595,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
     .select({ value: count() })
     .from(tasks)
     .where(and(...totalConditions))
+  const deniedTaskIds = await ownerAccessDeniedTaskIds(ctx.deps.db.orm, pageRows)
   const stateByTask = await loadTaskUserStates(
     ctx.deps.db.orm,
     ctx.humanPrincipal?.userId ?? null,
@@ -599,7 +603,7 @@ const taskList: RpcHandler = async (ctx, raw) => {
   )
   return {
     items: pageRows.map((row) => ({
-      ...taskListRow(row),
+      ...taskListRow(row, deniedTaskIds.has(Number(row.id))),
       ...userStateFields(stateByTask.get(Number(row.id))),
     })),
     nextCursor:
@@ -713,6 +717,7 @@ const taskSetOwner: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const ownerUserId = input.userId
+  const auditActor = await requireAuditActor(ctx)
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx, changes) => {
     const current = await requiredTask(tx, input.id)
     if (ownerUserId === null && (current.agentIds.length > 0 || current.pausedAgentIds.length > 0))
@@ -728,6 +733,7 @@ const taskSetOwner: RpcHandler = async (ctx, raw) => {
       if (!(await isRepoOwnerCandidate(tx, Number(current.repoId), ownerUserId)))
         throw new RpcError('InvalidParams', '负责人必须是可见该代码库的 active 用户')
     }
+    const previousOwnerUserId = current.ownerUserId == null ? null : Number(current.ownerUserId)
     const [updated] = await tx
       .update(tasks)
       .set({ ownerUserId })
@@ -736,6 +742,18 @@ const taskSetOwner: RpcHandler = async (ctx, raw) => {
     if (!updated) objectNotFound('task', input.id)
     if (ownerUserId !== null)
       await upsertTaskUserState(tx, ownerUserId, input.id, { watching: true })
+    if (previousOwnerUserId !== ownerUserId)
+      await recordAudit(tx, {
+        action: 'task/setOwner',
+        targetType: 'task',
+        targetId: current.id,
+        targetName: current.title,
+        actor: auditActor,
+        before: { ownerUserId: previousOwnerUserId },
+        after: { ownerUserId },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
     recordTaskChange(changes, 'updated', updated)
     return updated
   })

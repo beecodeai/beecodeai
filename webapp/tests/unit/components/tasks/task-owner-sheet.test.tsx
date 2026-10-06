@@ -150,3 +150,19 @@ describe('TaskOwnerSheet', () => {
     expect(screen.queryByRole('button', { name: '移除' })).not.toBeInTheDocument()
   })
 })
+
+describe('TaskOwnerSheet 失权标记', () => {
+  it('当前负责人行保留「已失权」文字，且不新增说明行', () => {
+    renderSheet({ owner: alice, candidates: [bob], ownerAccessDenied: true })
+
+    expect(screen.getByText(/Alice · 已失权/)).toBeInTheDocument()
+    expect(screen.queryByText(/无法访问本任务/)).not.toBeInTheDocument()
+  })
+
+  it('未失权时不加标记', () => {
+    renderSheet({ owner: alice, candidates: [bob] })
+
+    expect(screen.getByText('Alice')).toBeInTheDocument()
+    expect(screen.queryByText(/已失权/)).not.toBeInTheDocument()
+  })
+})

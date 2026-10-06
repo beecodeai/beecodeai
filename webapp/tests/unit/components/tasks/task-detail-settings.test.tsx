@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => {
   }
   return {
     repo,
+    users: [] as Array<{ id: number; displayName: string }>,
     updateTask: vi.fn().mockResolvedValue(undefined),
     setOwner: vi.fn().mockResolvedValue(undefined),
     setWatching: vi.fn().mockResolvedValue(undefined),
@@ -54,7 +55,10 @@ vi.mock('@/services/repo-store', () => ({
 }))
 vi.mock('@/services/user-store', () => ({
   useUserStore: (selector: (state: unknown) => unknown) =>
-    selector({ users: [], getUser: () => undefined }),
+    selector({
+      users: mocks.users,
+      getUser: (id: number) => mocks.users.find((user) => user.id === id),
+    }),
 }))
 vi.mock('@/components/tasks/task-message-editor.js', () => ({
   TaskMessageEditor: () => <div data-testid="editor" />,
@@ -247,5 +251,22 @@ describe('TaskDetailSettings', () => {
         ],
       }),
     )
+  })
+})
+
+describe('TaskDetailSettings 负责人失权', () => {
+  it('负责人行显示「{名称} · 已失权」，且没有提示条之类的解释文案', () => {
+    mocks.users = [{ id: 1, displayName: '张三' }]
+    renderSettings({ ownerAccessDenied: true })
+
+    expect(screen.getByText('张三（我） · 已失权')).toHaveClass('text-amber-700')
+    expect(screen.queryByText(/请转交/)).not.toBeInTheDocument()
+  })
+
+  it('未失权时负责人行不标记', () => {
+    mocks.users = []
+    renderSettings()
+
+    expect(screen.queryByText(/已失权/)).not.toBeInTheDocument()
   })
 })
