@@ -365,6 +365,14 @@ def require_cmd(name: str) -> None:
         die("config", f"required command not found: {name}")
 
 
+def ensure_status_dir(path: str) -> None:
+    """Create the status directory (the old backup.sh did this); fail loud."""
+    try:
+        os.makedirs(path, exist_ok=True)
+    except OSError as exc:
+        die("unknown", f"cannot create status dir: {path} ({exc})")
+
+
 def sha256_file(path: str) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as handle:

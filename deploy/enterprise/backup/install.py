@@ -56,6 +56,10 @@ def log(message: str) -> None:
     print(message, flush=True)
 
 
+class InstallError(Exception):
+    """A failed install step; install.py exits non-zero (fail loud)."""
+
+
 def ensure_password(path: str) -> None:
     if not os.path.isfile(path):
         token = base64.b64encode(os.urandom(32)).decode("ascii")
@@ -87,11 +91,8 @@ def remove_enabled_marker() -> None:
         pass
 
 
-def _systemctl(*args: str, check: bool = False) -> int:
-    result = subprocess.run(["systemctl", *args])
-    if check and result.returncode != 0:
-        log(f"systemctl {' '.join(args)} failed ({result.returncode})")
-    return result.returncode
+def _systemctl(*args: str) -> int:
+    return subprocess.run(["systemctl", *args]).returncode
 
 
 def disable_timers() -> None:
@@ -102,11 +103,13 @@ def disable_timers() -> None:
 
 
 def enable_timers() -> None:
-    _systemctl("enable", "--now", *TIMERS, check=True)
+    if _systemctl("enable", "--now", *TIMERS) != 0:
+        raise InstallError("systemctl enable --now timers failed")
 
 
 def daemon_reload() -> None:
-    _systemctl("daemon-reload")
+    if _systemctl("daemon-reload") != 0:
+        raise InstallError("systemctl daemon-reload failed")
 
 
 def sync_bin(prefix: str) -> None:
@@ -235,13 +238,17 @@ def main(argv) -> int:
     if shutil.which("systemctl") is None:
         log("systemctl not found")
         return 1
-    if args.mode == "disable":
-        return do_disable()
-    if args.mode == "uninstall":
-        return do_uninstall(args.prefix)
-    if args.mode == "init":
-        return do_init_repos()
-    return do_enable(args.prefix, args.deployment)
+    try:
+        if args.mode == "disable":
+            return do_disable()
+        if args.mode == "uninstall":
+            return do_uninstall(args.prefix)
+        if args.mode == "init":
+            return do_init_repos()
+        return do_enable(args.prefix, args.deployment)
+    except InstallError as exc:
+        log(f"install failed: {exc}")
+        return 1
 
 
 if __name__ == "__main__":

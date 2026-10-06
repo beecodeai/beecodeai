@@ -16,6 +16,7 @@ from .core import (
     count_regular_files,
     die,
     du_sb,
+    ensure_status_dir,
     iso_now,
     log,
     parse_env_file,
@@ -57,7 +58,9 @@ def count_tables(cfg: Config) -> str:
         stdout=subprocess.PIPE,
     )
     if result.returncode != 0:
-        die("dump_failed", "cannot read table row counts")
+        # Shell parity: the old script relied on set -e here, which failed the
+        # run with errorCode=unknown rather than dump_failed.
+        die("unknown", "cannot read table row counts")
     return (result.stdout or b"").decode("utf-8", "replace").strip()
 
 
@@ -109,6 +112,8 @@ def run(argv):
         stage = cfg.need("BEECODEAI_BACKUP_STAGE_DIR")
         if not stage.startswith("/var/lib/beecodeai-backup/"):
             die("config", f"refusing to use unexpected stage dir: {stage}")
+        record.status_dir = cfg.need("BEECODEAI_BACKUP_STATUS_DIR")
+        ensure_status_dir(record.status_dir)
 
         # A skipped run must not touch resources the lock holder is using.
         if not record.lock.acquire():

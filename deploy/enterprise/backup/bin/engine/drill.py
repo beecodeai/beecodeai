@@ -53,7 +53,7 @@ def _login(api: str, email: str, password: str):
 
 def run(argv):
     args = _build_arg_parser().parse_args(argv)
-    cfg = Config.load()
+    cfg = Config.load(strict=False)
     record = Run("drill", cfg)
     usb = Usb(cfg)
     drill_code = restore.DEFAULT_DRILL_CODE
@@ -62,6 +62,8 @@ def run(argv):
     rto_ms = 0
     restore_start = None
     try:
+        if cfg.error:
+            die("config", cfg.error)
         require_cmd("docker")
         require_cmd("restic")
         record.deployment = cfg.need("BEECODEAI_BACKUP_DEPLOYMENT")
@@ -141,7 +143,7 @@ def run(argv):
     finally:
         if restore_start is not None:
             rto_ms = int((time.monotonic() - restore_start) * 1000)
-            record.extra = {"rtoMs": rto_ms}
+        record.extra = {"rtoMs": rto_ms}
         if record.lock.held:
             if not args.keep:
                 restore.iso_down(drill_code)

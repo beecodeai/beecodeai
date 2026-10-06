@@ -26,10 +26,12 @@ def _build_arg_parser() -> argparse.ArgumentParser:
 
 def run(argv):
     args = _build_arg_parser().parse_args(argv)
-    cfg = Config.load()
+    cfg = Config.load(strict=False)
     record = Run("check", cfg)
     usb = Usb(cfg)
     try:
+        if cfg.error:
+            die("config", cfg.error)
         require_cmd("restic")
         record.deployment = cfg.get("BEECODEAI_BACKUP_DEPLOYMENT") or ""
         if not record.lock.acquire():

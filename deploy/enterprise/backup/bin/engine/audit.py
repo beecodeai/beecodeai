@@ -84,7 +84,7 @@ def run(dump=None, attachments=None, manifest=None, target_pg=None, db="beecodea
     if target_pg:
         if not manifest:
             fail("--target-pg needs --manifest")
-        if not tables:
+        if tables is None:
             fail("manifest has no tables counts")
         result = subprocess.run(
             ["docker", "exec", target_pg, "psql", "-U", user, "-d", db, "-Atqc", TABLES_SQL],

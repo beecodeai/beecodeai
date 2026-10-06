@@ -34,8 +34,14 @@ function runEntry(args, opts = {}) {
 	return spawnSync(python, ['-B', entry, ...args], { encoding: 'utf8', ...opts })
 }
 
-function runPython(lines, args = []) {
-	return spawnSync(python, ['-B', '-c', lines.join('\n'), ...args], { encoding: 'utf8' })
+function runPython(lines, args = [], opts = {}) {
+	return spawnSync(python, ['-B', '-c', lines.join('\n'), ...args], { encoding: 'utf8', ...opts })
+}
+
+function statusRecord(statusDir) {
+	const months = readdirSync(statusDir)
+	const files = readdirSync(join(statusDir, months[0]))
+	return JSON.parse(readFileSync(join(statusDir, months[0], files[0]), 'utf8'))
 }
 
 test('python engine files exist and the entry points are executable', () => {
@@ -213,4 +219,111 @@ test('check/restore-drill usage errors exit 2 without a status record', () => {
 		const r = runEntry([command, '--bogus'])
 		assert.equal(r.status, 2, command + ' should exit 2, got ' + r.status)
 	}
+})
+
+test('check/restore-drill write failure/config when the config is unreadable', () => {
+	for (const command of ['check', 'restore-drill']) {
+		const statusDir = tempDir('bcai-nocfg-status-')
+		const r = runEntry([command], {
+			env: {
+				...process.env,
+				BEECODEAI_BACKUP_ENV_FILE: join(tempDir('bcai-nocfg-'), 'missing.env'),
+				BEECODEAI_BACKUP_STATUS_DIR: statusDir,
+			},
+		})
+		assert.equal(r.status, 1, command + ' stderr: ' + r.stderr)
+		const rec = statusRecord(statusDir)
+		assert.equal(rec.kind, command === 'check' ? 'check' : 'drill')
+		assert.equal(rec.result, 'failure')
+		assert.equal(rec.errorCode, 'config')
+		if (command === 'restore-drill') assert.equal(rec.rtoMs, 0)
+	}
+})
+
+test('audit accepts an empty tables map (empty database)', () => {
+	const dir = tempDir('bcai-audit-empty-')
+	const fakebin = join(dir, 'fakebin')
+	mkdirSync(fakebin, { recursive: true })
+	writeFileSync(join(fakebin, 'docker'), '#!/bin/bash\nif [ "$1" = "exec" ]; then echo "{}"; exit 0; fi\nexit 0\n', { mode: 0o755 })
+	const manifest = join(dir, 'MANIFEST.json')
+	writeFileSync(manifest, JSON.stringify({ schema: 1, tables: {} }))
+	const r = runEntry(['audit', '--manifest', manifest, '--target-pg', 'pg'], {
+		env: { ...process.env, PATH: fakebin + ':' + process.env.PATH },
+	})
+	assert.equal(r.status, 0, r.stderr)
+	assert.match(r.stdout, /AUDIT OK/)
+})
+
+test('table-count query failure maps to unknown (shell parity)', () => {
+	const dir = tempDir('bcai-count-')
+	const fakebin = join(dir, 'fakebin')
+	mkdirSync(fakebin, { recursive: true })
+	writeFileSync(join(fakebin, 'docker'), '#!/bin/bash\nexit 1\n', { mode: 0o755 })
+	const r = runPython(
+		[
+			'import sys',
+			'sys.path.insert(0, sys.argv[1])',
+			'from engine import backup, core',
+			'cfg = core.Config("/nonexistent", {"BEECODEAI_BACKUP_PG_CONTAINER": "pg", "BEECODEAI_BACKUP_DB_USER": "u", "BEECODEAI_BACKUP_DB": "d"})',
+			'try:',
+			'    backup.count_tables(cfg)',
+			'    print("no-raise")',
+			'except core.EngineError as e:',
+			'    print("code=" + e.code)',
+		],
+		[bin],
+		{ env: { ...process.env, PATH: fakebin + ':' + process.env.PATH } },
+	)
+	assert.equal(r.status, 0, r.stderr)
+	assert.match(r.stdout, /code=unknown/)
+})
+
+test('backup status directory is created (self-heal) and failure is loud', () => {
+	const dir = tempDir('bcai-statusdir-')
+	const target = join(dir, 'nested', 'status')
+	const r = runPython(
+		[
+			'import sys',
+			'sys.path.insert(0, sys.argv[1])',
+			'from engine import core',
+			'core.ensure_status_dir(sys.argv[2])',
+			'import os',
+			'print("created=" + str(os.path.isdir(sys.argv[2])))',
+			'try:',
+			'    core.ensure_status_dir("/etc/hostname/bcai-nope")',
+			'    print("second-no-raise")',
+			'except core.EngineError as e:',
+			'    print("second-code=" + e.code)',
+		],
+		[bin, target],
+	)
+	assert.equal(r.status, 0, r.stderr)
+	assert.match(r.stdout, /created=True/)
+	assert.match(r.stdout, /second-code=unknown/)
+})
+
+test('installer fails loud when systemctl enable/daemon-reload fails', () => {
+	const dir = tempDir('bcai-install-')
+	const fakebin = join(dir, 'fakebin')
+	mkdirSync(fakebin, { recursive: true })
+	writeFileSync(join(fakebin, 'systemctl'), '#!/bin/bash\nexit 1\n', { mode: 0o755 })
+	const r = runPython(
+		[
+			'import importlib.util, sys',
+			'spec = importlib.util.spec_from_file_location("installer", sys.argv[1])',
+			'mod = importlib.util.module_from_spec(spec)',
+			'spec.loader.exec_module(mod)',
+			'for name in ("enable_timers", "daemon_reload"):',
+			'    try:',
+			'        getattr(mod, name)()',
+			'        print(name + "=no-raise")',
+			'    except mod.InstallError:',
+			'        print(name + "=InstallError")',
+		],
+		[join(root, 'install.py')],
+		{ env: { ...process.env, PATH: fakebin + ':' + process.env.PATH } },
+	)
+	assert.equal(r.status, 0, r.stderr)
+	assert.match(r.stdout, /enable_timers=InstallError/)
+	assert.match(r.stdout, /daemon_reload=InstallError/)
 })
