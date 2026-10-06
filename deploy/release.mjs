@@ -176,8 +176,8 @@ export function releaseEnterprise({
 		[runbookPath, "docs/enterprise-runbook.md"],
 		[join(gitDir, "install-git.sh"), "deploy/enterprise/git/install-git.sh"],
 		[join(gitDir, "README.md"), "deploy/enterprise/git/README.md"],
-		[join(backupDir, "install.sh"), "deploy/enterprise/backup/install.sh"],
-		[join(backupDir, "bin", "backup.sh"), "deploy/enterprise/backup/bin/backup.sh"],
+		[join(backupDir, "install.py"), "deploy/enterprise/backup/install.py"],
+		[join(backupDir, "bin", "beecodeai-backup"), "deploy/enterprise/backup/bin/beecodeai-backup"],
 	]) {
 		assertFile(path, label);
 	}
