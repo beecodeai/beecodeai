@@ -14,19 +14,18 @@ from .core import (
     EngineError,
     JobLock,
     Usb,
+    default_lock_file,
     die,
     http_post_json,
     log,
     parse_env_file,
     require_cmd,
+    usb_lock_path,
 )
 
 DEFAULT_PG_IMAGE = "postgres:17.11-bookworm"
 SERVER_INTERNAL_PORT = 9630
 BACKUP_TREE = "/var/lib/beecodeai-backup/"
-DEFAULT_DRILL_CODE = "drill"
-DEFAULT_DRILL_DIR = "/var/lib/beecodeai-backup/restore-drill"
-DEFAULT_DRILL_PORT = "19630"
 
 
 @dataclass
@@ -112,13 +111,13 @@ def _restic_restore(cfg: Config, repository_key: str, password_key: str, snapsho
         env=env, stdout=subprocess.DEVNULL,
     )
     if result.returncode != 0:
-        die(code, "restic restore failed")
+        die(code, "restic 恢复失败")
 
 
 def restore_data(cfg: Config, code: str, data_dir: str, data_snap: str, key_snap: str, force: bool) -> RestoreState:
     real = validate_data_dir(data_dir, force)
     if real is None:
-        die("config", f"invalid or non-empty restore data-dir: {data_dir}")
+        die("config", f"恢复目录非法或非空：{data_dir}")
     data_dir = real
     shutil.rmtree(data_dir, ignore_errors=True)
     os.makedirs(os.path.join(data_dir, "data"), exist_ok=True)
@@ -134,7 +133,7 @@ def restore_data(cfg: Config, code: str, data_dir: str, data_snap: str, key_snap
     restored_stage = os.path.join(data_dir, "data", stage_rel)
     dump = os.path.join(restored_stage, "db.dump")
     if not os.path.isfile(dump):
-        die("restore_failed", f"restored dump missing: {dump}")
+        die("restore_failed", f"恢复结果缺少 dump：{dump}")
 
     _restic_restore(
         cfg, "BEECODEAI_BACKUP_KEY_REPOSITORY", "BEECODEAI_BACKUP_KEY_PASSWORD_FILE",
@@ -142,12 +141,12 @@ def restore_data(cfg: Config, code: str, data_dir: str, data_snap: str, key_snap
     )
     restored_env = os.path.join(data_dir, "key") + deploy_env
     if not os.path.isfile(restored_env) or not os.access(restored_env, os.R_OK):
-        die("restore_failed", f"restored deploy.env missing: {restored_env}")
+        die("restore_failed", f"恢复结果缺少 deploy.env：{restored_env}")
 
     env = parse_env_file(restored_env)
-    server_build_id = env.get("SERVER_BUILD_ID") or die("unknown", "restored deploy.env missing SERVER_BUILD_ID")
-    secret_key = env.get("SECRET_KEY") or die("unknown", "restored deploy.env missing SECRET_KEY")
-    db_password = env.get("DB_PASSWORD") or die("unknown", "restored deploy.env missing DB_PASSWORD")
+    server_build_id = env.get("SERVER_BUILD_ID") or die("unknown", "恢复出的 deploy.env 缺少 SERVER_BUILD_ID")
+    secret_key = env.get("SECRET_KEY") or die("unknown", "恢复出的 deploy.env 缺少 SECRET_KEY")
+    db_password = env.get("DB_PASSWORD") or die("unknown", "恢复出的 deploy.env 缺少 DB_PASSWORD")
 
     image = _pg_image(cfg)
     net = f"beecodeai-{code}-iso"
@@ -157,9 +156,9 @@ def restore_data(cfg: Config, code: str, data_dir: str, data_snap: str, key_snap
     pg_volume = f"beecodeai-{code}-pgdata"
 
     if subprocess.run(["docker", "network", "create", net], stdout=subprocess.DEVNULL).returncode != 0:
-        die("restore_failed", "cannot create isolated network")
+        die("restore_failed", "无法创建隔离网络")
     if subprocess.run(["docker", "volume", "create", pg_volume], stdout=subprocess.DEVNULL).returncode != 0:
-        die("restore_failed", "cannot create isolated pg volume")
+        die("restore_failed", "无法创建隔离数据库卷")
     if subprocess.run(
         [
             "docker", "run", "-d", "--name", pg, "--network", net,
@@ -171,9 +170,9 @@ def restore_data(cfg: Config, code: str, data_dir: str, data_snap: str, key_snap
         ],
         stdout=subprocess.DEVNULL,
     ).returncode != 0:
-        die("restore_failed", "cannot start isolated postgres")
+        die("restore_failed", "无法启动隔离 PostgreSQL")
     if not iso_wait_pg(pg):
-        die("restore_failed", "isolated postgres did not become ready")
+        die("restore_failed", "隔离 PostgreSQL 未就绪")
 
     with open(dump, "rb") as handle:
         result = subprocess.run(
@@ -182,10 +181,10 @@ def restore_data(cfg: Config, code: str, data_dir: str, data_snap: str, key_snap
             stdin=handle,
         )
     if result.returncode != 0:
-        die("restore_failed", "pg_restore failed")
+        die("restore_failed", "pg_restore 执行失败")
 
     if subprocess.run(["docker", "volume", "create", att_volume], stdout=subprocess.DEVNULL).returncode != 0:
-        die("restore_failed", "cannot create isolated attachments volume")
+        die("restore_failed", "无法创建隔离附件卷")
     restored_attachments = os.path.join(restored_stage, "attachments")
     if os.path.isdir(restored_attachments):
         if subprocess.run(
@@ -197,7 +196,7 @@ def restore_data(cfg: Config, code: str, data_dir: str, data_snap: str, key_snap
             ],
             stdout=subprocess.DEVNULL,
         ).returncode != 0:
-            die("restore_failed", "attachments restore failed")
+            die("restore_failed", "附件恢复失败")
 
     return RestoreState(
         code=code, data_dir=data_dir, stage=restored_stage, env_path=restored_env, env=env,
@@ -208,28 +207,44 @@ def restore_data(cfg: Config, code: str, data_dir: str, data_snap: str, key_snap
     )
 
 
+def _container_host_port(container: str) -> str:
+    """Read back the ephemeral host port Docker assigned to the container."""
+    result = subprocess.run(
+        ["docker", "port", container, f"{SERVER_INTERNAL_PORT}/tcp"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    )
+    if result.returncode != 0:
+        return ""
+    lines = (result.stdout or b"").decode().strip().splitlines()
+    if not lines:
+        return ""
+    return lines[0].rsplit(":", 1)[-1]
+
+
 def restore_server(cfg: Config, state: RestoreState, code: str, port: str) -> None:
     artifacts = cfg.get("BEECODEAI_BACKUP_SERVER_ARTIFACTS_DIR")
     if not artifacts:
         artifacts = os.path.join(cfg.need("BEECODEAI_BACKUP_DEPLOY_DIR"), "server-artifacts")
     if not os.path.isdir(artifacts):
-        die("restore_failed", f"server artifacts dir missing: {artifacts}")
+        die("restore_failed", f"离线制品目录缺失：{artifacts}")
     env = state.env
     db_password = env.get("DB_PASSWORD", "")
     secret_key = env.get("SECRET_KEY", "")
     bootstrap_code = env.get("BOOTSTRAP_CODE", "")
+    # Empty port -> let Docker pick a free host port (drill); explicit port for manual restore.
+    publish = f"127.0.0.1:{port}:{SERVER_INTERNAL_PORT}" if port else f"127.0.0.1::{SERVER_INTERNAL_PORT}"
     result = subprocess.run(
         [
             "docker", "run", "-d", "--name", state.server, "--network", state.net,
             "-e", f"BEECODEAI_SERVER_DATABASE_URL=postgresql://beecodeai:{db_password}@{state.pg}:5432/beecodeai",
-            "-e", f"BEECODEAI_SERVER_PUBLIC_URL=http://127.0.0.1:{port}",
-            "-e", f"BEECODEAI_SERVER_INTERNAL_URL=http://127.0.0.1:{port}",
+            "-e", f"BEECODEAI_SERVER_PUBLIC_URL=http://127.0.0.1:{port or SERVER_INTERNAL_PORT}",
+            "-e", f"BEECODEAI_SERVER_INTERNAL_URL=http://127.0.0.1:{port or SERVER_INTERNAL_PORT}",
             "-e", "BEECODEAI_SERVER_ATTACHMENT_DIR=/var/lib/beecodeai-server/attachments",
             "-e", "BEECODEAI_SERVER_ARTIFACTS_DIR=/var/lib/beecodeai-server/artifacts",
             "-e", f"BEECODEAI_SERVER_DEPLOYMENT={code}",
             "-e", f"BEECODEAI_SERVER_BOOTSTRAP_CODE={bootstrap_code}",
             "-e", f"BEECODEAI_SERVER_SECRET_KEY={secret_key}",
-            "-p", f"127.0.0.1:{port}:{SERVER_INTERNAL_PORT}",
+            "-p", publish,
             "-v", f"{state.attachments_volume}:/var/lib/beecodeai-server/attachments",
             "-v", f"{artifacts}:/var/lib/beecodeai-server/artifacts:ro",
             f"beecodeai-server:{state.server_build_id}",
@@ -237,7 +252,11 @@ def restore_server(cfg: Config, state: RestoreState, code: str, port: str) -> No
         stdout=subprocess.DEVNULL,
     )
     if result.returncode != 0:
-        die("restore_failed", "cannot start isolated server")
+        die("restore_failed", "无法启动隔离 Server")
+    if not port:
+        port = _container_host_port(state.server)
+        if not port:
+            die("restore_failed", "无法获取隔离 Server 的映射端口")
     state.port = port
 
 
@@ -261,19 +280,23 @@ def run(argv):
         return 2
     require_cmd("docker")
     require_cmd("restic")
-    lock = JobLock(cfg)
+    deployment = cfg.get("BEECODEAI_BACKUP_DEPLOYMENT") or ""
+    lock = JobLock(cfg.get("BEECODEAI_BACKUP_LOCK_FILE") or default_lock_file(deployment))
+    usb_lock = JobLock(usb_lock_path(cfg))
     if not lock.acquire():
         print("another backup job is running", file=sys.stderr)
         return 3
     usb = Usb(cfg)
     try:
+        if not usb_lock.acquire(blocking=True):
+            die("mount_error", f"无法获取备份盘锁：{usb_lock.path}")
         if not usb.mount():
-            die("mount_error", "USB mount failed or sentinel missing")
+            die("mount_error", "备份盘挂载失败或哨兵缺失")
         state = restore_data(cfg, args.deployment, args.data_dir, args.data_snapshot, args.key_snapshot, args.force)
         if not args.no_server:
             restore_server(cfg, state, args.deployment, args.target_port)
             if not iso_wait_health(args.target_port):
-                die("smoke_failed", "isolated server did not become healthy")
+                die("smoke_failed", "恢复后隔离 Server 未通过健康检查")
         log(f"restore ok: deployment={args.deployment} data-dir={args.data_dir} pg={state.pg} server={state.server} port={args.target_port}")
         return 0
     except EngineError as exc:
@@ -282,4 +305,7 @@ def run(argv):
     finally:
         if lock.held:
             usb.umount()
+        if usb_lock.held:
+            usb_lock.release()
+        if lock.held:
             lock.release()

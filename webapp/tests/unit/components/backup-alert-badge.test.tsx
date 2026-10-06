@@ -8,7 +8,7 @@ describe('BackupAlertBadge', () => {
     expect(container).toBeEmptyDOMElement()
     const inactive = render(
       <BackupAlertBadge
-        alert={{ active: false, reason: null, text: null, happenedAt: null, everSucceeded: true }}
+        alert={{ active: false, reason: null, text: null, happenedAt: null }}
         onClick={() => {}}
       />,
     )
@@ -24,7 +24,6 @@ describe('BackupAlertBadge', () => {
           reason: 'failure',
           text: '备份失败：数据库导出失败',
           happenedAt: null,
-          everSucceeded: false,
         }}
         onClick={onClick}
       />,
@@ -43,7 +42,6 @@ describe('BackupAlertBadge', () => {
           reason: 'not_run',
           text: '超过 24 小时没有成功备份',
           happenedAt: null,
-          everSucceeded: true,
         }}
         onClick={() => {}}
       />,
