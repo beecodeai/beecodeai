@@ -29,4 +29,10 @@ describe('DSH app plugin source', () => {
     expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('capability self-check failed')
     expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).not.toContain('require(')
   })
+
+  it('bridges the DSH default model for agents created without an explicit route', () => {
+    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('agentDefaultModel')
+    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('installDefaultModelRoute')
+    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('system-prompt/assemble')
+  })
 })
