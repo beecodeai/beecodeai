@@ -3,7 +3,8 @@
 # BeeCodeAI enterprise backup:
 #   database (pg_dump -Fc) + attachments -> restic "data" repo (no secrets);
 #   deploy.env (master key etc.)       -> restic "key"  repo (separate passphrase).
-# Window-mounts the USB disk; ALL exit paths write a status record + unmount.
+# Window-mounts the USB disk; ALL exit paths write a status record, unmount, and
+# remove the 0700 stage (which holds plaintext DB data) so nothing sensitive lingers.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
@@ -11,8 +12,17 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=usb.sh
 . "$HERE/usb.sh"
 
+umask 077
+
 DRY_RUN=0
-[[ "${1:-}" == "--dry-run" ]] && DRY_RUN=1
+KEEP_STAGE=0
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=1 ;;
+    --keep-stage) KEEP_STAGE=1 ;;
+    *) die config "unknown arg: $arg" ;;
+  esac
+done
 
 RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
 STARTED_AT="$(iso_now)"
@@ -24,9 +34,18 @@ ATTACHMENTS_BYTES=0
 REPO_TOTAL_BYTES=0
 SNAPSHOT_ID=""
 SERVER_BUILD_ID=""
+STAGE=""
+
+# Per-table row counts, as one canonical JSON object. Stored in MANIFEST.json so the
+# restore drill can verify "restored <-> backup" instead of comparing to the live DB
+# (which changes between the 02:00 backup and the Sunday 04:00 drill).
+TABLES_SQL="select coalesce(jsonb_object_agg(tablename, c), '{}'::jsonb)::text from (select tablename, (xpath('/row/c/text()', query_to_xml(format('select count(*)::int as c from %I.%I', schemaname, tablename), false, true, '')))[1]::text::int as c from pg_tables where schemaname='public') s"
 
 cleanup() {
   local rc=$?
+  if [[ -n "$STAGE" && "$KEEP_STAGE" != "1" ]]; then
+    rm -rf "$STAGE" 2>/dev/null || true
+  fi
   usb_umount || true
   DURATION_MS=$(( ($(date +%s) - START_EPOCH) * 1000 ))
   write_status "$RESULT" "$ERROR_CODE" "" || true
@@ -46,7 +65,12 @@ case "$STAGE" in
   *) die config "refusing to use unexpected stage dir: $STAGE" ;;
 esac
 mkdir -p "$STAGE" "$STATUS_DIR"
-chmod 0700 "$STAGE"
+chmod 0700 "$STAGE" 2>/dev/null || true
+
+count_tables() {
+  docker exec "$BEECODEAI_BACKUP_PG_CONTAINER" \
+    psql -U "$BEECODEAI_BACKUP_DB_USER" -d "$BEECODEAI_BACKUP_DB" -Atqc "$TABLES_SQL"
+}
 
 # contention is a skip, not a failure (avoids false alerts from overlapping timers)
 usb_lock || { RESULT="skipped"; ERROR_CODE="locked"; exit 0; }
@@ -59,37 +83,58 @@ usb_mount || die mount_error "USB mount failed or sentinel missing"
 SERVER_IMAGE="$(docker inspect -f '{{.Config.Image}}' "$BEECODEAI_BACKUP_SERVER_CONTAINER" 2>/dev/null || true)"
 SERVER_BUILD_ID="${SERVER_IMAGE##*:}"
 
-# 2) pg_dump (single-transaction consistent snapshot, no downtime)
+# 2) pg_dump (single-transaction consistent snapshot, no downtime).
+#    Row counts are captured around the dump; if they change (a write raced the dump),
+#    retry so the manifest counts describe the same snapshot as the dump.
 rm -rf "$STAGE"
 mkdir -p "$STAGE"
-if ! docker exec "$BEECODEAI_BACKUP_PG_CONTAINER" \
-      pg_dump -Fc --no-owner --no-acl -U "$BEECODEAI_BACKUP_DB_USER" -d "$BEECODEAI_BACKUP_DB" >"$STAGE/db.dump.tmp"; then
-  die dump_failed "pg_dump failed"
-fi
-[[ -s "$STAGE/db.dump.tmp" ]] || die dump_failed "pg_dump produced an empty file"
+chmod 0700 "$STAGE"
+TABLES_JSON=""
+attempt=0
+while :; do
+  attempt=$((attempt + 1))
+  before="$(count_tables)"
+  if ! docker exec "$BEECODEAI_BACKUP_PG_CONTAINER" \
+        pg_dump -Fc --no-owner --no-acl -U "$BEECODEAI_BACKUP_DB_USER" -d "$BEECODEAI_BACKUP_DB" >"$STAGE/db.dump.tmp"; then
+    die dump_failed "pg_dump failed"
+  fi
+  [[ -s "$STAGE/db.dump.tmp" ]] || die dump_failed "pg_dump produced an empty file"
+  after="$(count_tables)"
+  if [[ "$before" == "$after" ]]; then
+    TABLES_JSON="$after"
+    break
+  fi
+  if [[ "$attempt" -ge 3 ]]; then
+    log "row counts changed across 3 dump attempts; using latest counts"
+    TABLES_JSON="$after"
+    break
+  fi
+  log "row counts changed during dump (attempt $attempt); retrying"
+done
 mv "$STAGE/db.dump.tmp" "$STAGE/db.dump"
+chmod 0600 "$STAGE/db.dump" 2>/dev/null || true
 DB_DUMP_BYTES="$(stat -c %s "$STAGE/db.dump")"
 
 # 3) attachments: snapshot the source list FIRST, then copy, then fail-closed verify
-ATT_SRC_LIST="$(dirname "$STAGE")/attachments.source.list"
 mkdir -p "$STAGE/attachments"
 if ! docker exec "$BEECODEAI_BACKUP_SERVER_CONTAINER" \
-      sh -c 'cd /var/lib/beecodeai-server/attachments 2>/dev/null && find . -type f -printf "%P\t%s\n"; exit 0' >"$ATT_SRC_LIST"; then
+      sh -c 'cd /var/lib/beecodeai-server/attachments 2>/dev/null && find . -type f -printf "%P\t%s\n"; exit 0' >"$STAGE/attachments.source.list"; then
   die attachments_failed "cannot list source attachments"
 fi
 if ! docker cp "$BEECODEAI_BACKUP_SERVER_CONTAINER:/var/lib/beecodeai-server/attachments/." "$STAGE/attachments/" 2>/dev/null; then
   die attachments_failed "attachments copy failed"
 fi
-if [[ -s "$ATT_SRC_LIST" ]]; then
+if [[ -s "$STAGE/attachments.source.list" ]]; then
   while IFS=$'\t' read -r rel size; do
     [[ -n "$rel" ]] || continue
     dst="$STAGE/attachments/$rel"
     if [[ ! -f "$dst" ]] || [[ "$(stat -c %s "$dst" 2>/dev/null)" != "$size" ]]; then
       die attachments_failed "attachment missing or size mismatch in backup: $rel"
     fi
-  done <"$ATT_SRC_LIST"
+  done <"$STAGE/attachments.source.list"
 fi
-rm -f "$ATT_SRC_LIST"
+chmod 0700 "$STAGE/attachments" 2>/dev/null || true
+find "$STAGE/attachments" -type f -exec chmod 0600 {} + 2>/dev/null || true
 ATTACHMENTS_BYTES="$(du -sb "$STAGE/attachments" | awk '{print $1}')"
 ATTACHMENT_FILES="$(find "$STAGE/attachments" -type f | wc -l | tr -d ' ')"
 
@@ -102,9 +147,11 @@ cat >"$STAGE/MANIFEST.json" <<JSON
   "createdAt": "$(iso_now)",
   "serverBuildId": "$SERVER_BUILD_ID",
   "db": { "file": "db.dump", "bytes": $DB_DUMP_BYTES, "sha256": "$DB_SHA256" },
-  "attachments": { "files": $ATTACHMENT_FILES, "bytes": $ATTACHMENTS_BYTES }
+  "attachments": { "files": $ATTACHMENT_FILES, "bytes": $ATTACHMENTS_BYTES },
+  "tables": $TABLES_JSON
 }
 JSON
+chmod 0600 "$STAGE/MANIFEST.json" 2>/dev/null || true
 
 # 5) secret-leak self-check: no value from deploy.env may appear in the data repo
 scan_secrets() {

@@ -31,6 +31,8 @@
 | **密钥仓** `restic-key` | `deploy.env`（含主密钥 `SECRET_KEY`、`DB_PASSWORD`、`MEILI_MASTER_KEY`、`BOOTSTRAP_CODE`） | `/etc/beecodeai/restic-key-password`（0600） |
 
 - **数据仓不含任何密钥**；备份时用 `deploy.env` 的秘密值扫描暂存目录，命中即整轮失败。
+- **暂存目录 0700 / 产物 0600**（`umask 077` + 显式 chmod）；每次运行结束（无论成败）删除暂存与源附件清单，避免明文 DB 数据常驻。
+- **MANIFEST 记录每表行数**：演练用「恢复结果 ↔ MANIFEST」比对，**不与 live 库比对**（每日 02:00 备份到周日 04:00 演练最长隔 24h，期间任何写入都会让 live 比对误报 audit_failed）。备份时在 dump 前后各取一次行数，若变化则重试，保证 MANIFEST 与 dump 同一快照。
 - **`docker-compose.yaml` 不进任何仓**：它由 `deploy.sh` 从 `deploy.env` 重生成且内联密钥。
 - **恢复需两仓齐**：数据仓 + 密钥仓；主密钥丢失则密文不可恢复。
 - 仓库用 restic 加密：**AES-256-CTR + Poly1305-AES**（口令经 scrypt 派生）。
@@ -46,7 +48,7 @@ status/
     20261006T120000Z-12345.json   # 一次运行一个文件（按文件名即时间排序）
 ```
 
-- 状态文件字段（`schema=1`）：`kind`（backup/check/drill）、`runId`、`startedAt`、`finishedAt`、`durationMs`、`result`、`errorCode`、`deployment`、`dbDumpBytes`、`attachmentsBytes`、`repoTotalBytes`、`snapshotId`、`serverBuildId`；**不含任何密钥**。目录 0755 / 文件 0644。
+- 状态文件字段（`schema=1`）：`kind`（backup/check/drill）、`runId`、`startedAt`、`finishedAt`、`durationMs`、`result`、`errorCode`、`deployment`、`dbDumpBytes`、`attachmentsBytes`、`repoTotalBytes`、`snapshotId`、`serverBuildId`；演练额外写 `rtoMs`；**不含任何密钥**。目录 0755 / 文件 0644。
 - `enabled.json`（**顶层，不进月目录**）：`{"schema":1,"enabled":true,"deployment":"prod","since":"..."}`。**install.sh 安装并 enable timer 时写入，`--disable`/`--uninstall` 删除；备份脚本不生成、不改写它**。
 - 三态：① 无 `enabled.json` → 未配置自动备份；② 有标记、无历史 → 已开启但未跑过；③ 有标记 + 最近记录 → 按 `result` 判断健康。
 - 下游（Server RPC / Web / APP）只读该目录；枚举历史只读月目录，**不得把 `enabled.json` 当记录**。
@@ -86,6 +88,8 @@ sudo systemctl start beecodeai-backup.service
 ```
 
 > `/etc/beecodeai/restic-password`、`/etc/beecodeai/restic-key-password` 由 `install.sh` 生成（0600），**必须另做离线副本**；丢失则仓库打不开。
+>
+> **演练凭据（0600）**：新建 `/etc/beecodeai/drill.env` 写 `BEECODEAI_BACKUP_DRILL_TOKEN=...`（或 `BEECODEAI_BACKUP_DRILL_EMAIL`/`PASSWORD`），`beecodeai-restore-drill.service` 以 `EnvironmentFile=-/etc/beecodeai/drill.env` 读取；**不要放进 0644 的 `backup.env`**。恢复出的数据非空而无凭据时，演练以 `smoke_credentials_missing` 失败（不静默跳过）。
 
 ## 手动运行
 
@@ -112,9 +116,16 @@ sudo restore.sh --deployment drill --data-dir /var/lib/beecodeai-backup/restore-
 - 启动前把密钥仓恢复出的**原始 `deploy.env`** 放进目标 `$DATA_DIR/deploy.env`，恢复脚本据此复用原 `SECRET_KEY`；否则新密钥会让 `computerToken` 等 canary 深解失败、Server 不 healthy。
 - 恢复 Server **不回滚 migration**；需要数据回退按本备份恢复。
 
+## 恢复演练校验（每周日）
+
+1. 从数据仓 + 密钥仓恢复 latest 到隔离代号（独立容器/卷/网络/端口，绝不沿用 `prod`）。
+2. `audit.sh` 校验：dump sha256 ↔ MANIFEST、附件文件数/字节 ↔ MANIFEST、**逐表行数（恢复 ↔ MANIFEST）**；与 live 库无关。
+3. 起隔离 Server → `POST /api/server/health` → 带鉴权只读 RPC（`auth/me`、`repo/list`、`task/list`、`task/get`、`task/getEvents`）。
+4. 把实际恢复耗时写为状态字段 `rtoMs`；`--keep` 保留隔离资源用于排查。
+
 ## 失败与告警边界
 
-- 备份/校验/演练失败时：脚本**非 0 退出**、状态文件写 `result=failure` + `errorCode`、systemd 单元 failed；EXIT trap 覆盖所有退出路径，并保证卸载 U 盘、不残留挂载。
+- 备份/校验/演练失败时：脚本**非 0 退出**、状态文件写 `result=failure` + `errorCode`、systemd 单元 failed；EXIT trap 覆盖所有退出路径，并保证卸载 U 盘、删除暂存、不残留挂载。
 - **定时器重叠**（每日备份 / 每周演练 / 每月校验）由 flock 串行化，后到者写 `result=skipped` + `errorCode=locked` 并成功退出——跳过不是失败，不触发告警。
 - **外发告警（dead-man / 通知渠道）由单独的「备份告警」任务承接**，本组件不接外部端点。
 - 排查：`journalctl -u beecodeai-backup.service`、`mountpoint -q /mnt/beecodeai-backup`、状态目录最近一条。

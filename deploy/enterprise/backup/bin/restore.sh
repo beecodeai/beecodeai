@@ -12,6 +12,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=usb.sh
 . "$HERE/usb.sh"
 
+umask 077
+
 RESTORE_PG_IMAGE="${RESTORE_PG_IMAGE:-postgres:17.11-bookworm}"
 SERVER_INTERNAL_PORT=9630
 RESTORE_FORCE="${RESTORE_FORCE:-0}"

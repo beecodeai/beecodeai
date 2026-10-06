@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034  # status globals are read by lib.sh write_status (sourced)
 # Automated restore drill: restore the latest snapshot into throwaway resources,
-# audit row counts + attachments, smoke the API, record RTO, then clean up.
+# audit row counts + attachments against the backup MANIFEST, smoke the API,
+# record rtoMs, then clean up.
 # Authenticated smoke uses BEECODEAI_BACKUP_DRILL_TOKEN, or EMAIL + PASSWORD.
 set -euo pipefail
+umask 077
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
@@ -24,13 +26,22 @@ ERROR_CODE="unknown"
 DRILL_CODE="drill"
 DRILL_DIR="/var/lib/beecodeai-backup/restore-drill"
 DRILL_PORT="19630"
+RTO_MS=0
 
 cleanup() {
   local rc=$?
-  [[ "$KEEP" == "1" ]] || iso_down "$DRILL_CODE" || true
+  if [[ -n "${RESTORE_START:-}" ]]; then
+    RTO_MS=$(( ($(date +%s) - RESTORE_START) * 1000 ))
+  fi
+  if [[ "$KEEP" == "1" ]]; then
+    :
+  else
+    iso_down "$DRILL_CODE" || true
+    rm -rf "$DRILL_DIR" 2>/dev/null || true
+  fi
   usb_umount || true
   DURATION_MS=$(( ($(date +%s) - START_EPOCH) * 1000 ))
-  write_status "$RESULT" "$ERROR_CODE" "" || true
+  write_status "$RESULT" "$ERROR_CODE" "\"rtoMs\": $RTO_MS" || true
   exit "$rc"
 }
 trap cleanup EXIT
@@ -50,12 +61,13 @@ restore_data "$DRILL_CODE" "$DRILL_DIR" "latest" "latest"
 
 "$HERE/audit.sh" --dump "$RESTORED_DUMP" --attachments "$RESTORED_ATT" \
   --manifest "$RESTORED_STAGE/MANIFEST.json" \
-  --source-pg "$BEECODEAI_BACKUP_PG_CONTAINER" --target-pg "$ISO_PG" \
+  --target-pg "$ISO_PG" \
   || die audit_failed "audit failed"
 
 restore_server "$DRILL_CODE" "$DRILL_PORT"
 iso_wait_health "$DRILL_PORT" || die smoke_failed "isolated server did not become healthy"
 
+RESTORED_USERS="$(docker exec "$ISO_PG" psql -U beecodeai -d beecodeai -Atqc 'select count(*) from users' 2>/dev/null || echo 0)"
 TOKEN="${BEECODEAI_BACKUP_DRILL_TOKEN:-}"
 API="http://127.0.0.1:${DRILL_PORT}/api"
 if [[ -z "$TOKEN" && -n "${BEECODEAI_BACKUP_DRILL_EMAIL:-}" && -n "${BEECODEAI_BACKUP_DRILL_PASSWORD:-}" ]]; then
@@ -63,6 +75,9 @@ if [[ -z "$TOKEN" && -n "${BEECODEAI_BACKUP_DRILL_EMAIL:-}" && -n "${BEECODEAI_B
     -d "{\"email\":\"${BEECODEAI_BACKUP_DRILL_EMAIL}\",\"password\":\"${BEECODEAI_BACKUP_DRILL_PASSWORD}\"}" \
     | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')"
   [[ -n "$TOKEN" ]] || die smoke_failed "auth/login returned no token"
+fi
+if [[ -z "$TOKEN" && "$RESTORED_USERS" != "0" ]]; then
+  die smoke_credentials_missing "restored data is non-empty (users=$RESTORED_USERS) but no drill credentials are configured"
 fi
 if [[ -n "$TOKEN" ]]; then
   for m in auth/me repo/list task/list; do
@@ -78,7 +93,7 @@ if [[ -n "$TOKEN" ]]; then
       || die smoke_failed "task/getEvents failed"
   fi
 else
-  log "drill: no drill token/credentials; skipping authenticated RPC smoke"
+  log "drill: database is empty; skipping authenticated RPC smoke"
 fi
 
 RTO_MS=$(( ($(date +%s) - RESTORE_START) * 1000 ))

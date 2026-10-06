@@ -4,19 +4,21 @@
 #   --dump <file>            pg_restore TOC check (+ sha256 vs manifest)
 #   --attachments <dir>      file/byte count (+ vs manifest)
 #   --manifest <file>        MANIFEST.json captured by backup.sh
-#   --source-pg <container>  live PostgreSQL container
-#   --target-pg <container>  restored PostgreSQL container (row-count compare)
+#   --target-pg <container>  restored PostgreSQL container (per-table counts vs manifest)
+# Row counts are compared to MANIFEST (backup-time), never to the live DB: a daily
+# backup is up to 24h old by the weekly drill, so live counts would always differ.
 set -euo pipefail
+umask 077
 
-DUMP=""; ATT=""; MANIFEST=""; SOURCE_PG=""; TARGET_PG=""
+DUMP=""; ATT=""; MANIFEST=""; TARGET_PG=""
 DB=beecodeai; PG_USER=beecodeai; PG_IMAGE=postgres:17.11-bookworm
+TABLES_SQL="select coalesce(jsonb_object_agg(tablename, c), '{}'::jsonb)::text from (select tablename, (xpath('/row/c/text()', query_to_xml(format('select count(*)::int as c from %I.%I', schemaname, tablename), false, true, '')))[1]::text::int as c from pg_tables where schemaname='public') s"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dump) DUMP="$2"; shift 2 ;;
     --attachments) ATT="$2"; shift 2 ;;
     --manifest) MANIFEST="$2"; shift 2 ;;
-    --source-pg) SOURCE_PG="$2"; shift 2 ;;
     --target-pg) TARGET_PG="$2"; shift 2 ;;
     --db) DB="$2"; shift 2 ;;
     --user) PG_USER="$2"; shift 2 ;;
@@ -59,17 +61,18 @@ if [[ -n "$ATT" ]]; then
   [[ -z "$ATT_BYTES" || "$ATT_BYTES" == "$bytes" ]] || fail "attachments bytes differ from manifest"
 fi
 
-if [[ -n "$SOURCE_PG" && -n "$TARGET_PG" ]]; then
-  mapfile -t tables < <(docker exec "$SOURCE_PG" psql -U "$PG_USER" -d "$DB" -Atqc "select tablename from pg_tables where schemaname='public' order by 1")
-  mismatches=0
-  for t in "${tables[@]}"; do
-    [[ -n "$t" ]] || continue
-    a="$(docker exec "$SOURCE_PG" psql -U "$PG_USER" -d "$DB" -Atqc "select count(*) from \"$t\"")"
-    b="$(docker exec "$TARGET_PG" psql -U "$PG_USER" -d "$DB" -Atqc "select count(*) from \"$t\"")"
-    if [[ "$a" != "$b" ]]; then echo "MISMATCH $t: source=$a target=$b" >&2; mismatches=$((mismatches+1)); fi
-  done
-  note "tables compared: ${#tables[@]}, mismatches: $mismatches"
-  [[ "$mismatches" == "0" ]] || fail "row-count mismatch"
+if [[ -n "$TARGET_PG" ]]; then
+  [[ -n "$MANIFEST" ]] || fail "--target-pg needs --manifest"
+  want="$(grep -o '"tables": {[^}]*}' "$MANIFEST" | head -1 | sed 's/^"tables": //' || true)"
+  [[ -n "$want" ]] || fail "manifest has no tables counts"
+  got="$(docker exec "$TARGET_PG" psql -U "$PG_USER" -d "$DB" -Atqc "$TABLES_SQL")" \
+    || fail "cannot read restored table counts"
+  if [[ "$got" != "$want" ]]; then
+    echo "MISMATCH manifest=$want" >&2
+    echo "MISMATCH restored=$got" >&2
+    fail "restored per-table counts differ from manifest"
+  fi
+  note "restored per-table counts match manifest ($(printf '%s' "$want" | grep -o ':' | wc -l | tr -d ' ') tables)"
 fi
 
 echo "AUDIT OK"

@@ -49,6 +49,7 @@ write_status() {
   month="$(date -u +%Y-%m)"
   outdir="$dir/$month"
   mkdir -p "$outdir" 2>/dev/null || return 0
+  chmod 0755 "$dir" "$outdir" 2>/dev/null || true
   ts="$(date -u +%Y%m%dT%H%M%SZ)"
   file="$outdir/${ts}-${RUN_ID:-$$}.json"
   tmp="${file}.tmp"

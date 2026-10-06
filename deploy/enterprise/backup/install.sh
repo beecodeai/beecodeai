@@ -54,7 +54,7 @@ case "$MODE" in
   enable)
     install -d -m 0755 "$PREFIX/bin" "$CONF_DIR" "$STATE_DIR" "$STATUS_DIR"
     install -m 0755 "$HERE/bin/"*.sh "$PREFIX/bin/"
-    install -m 0755 "$HERE/bin/audit.sh" "$PREFIX/bin/audit.sh"
+    rm -f "$PREFIX/bin/audit.mjs"  # replaced by audit.sh (no host Node dependency)
     install -m 0644 "$HERE/systemd/"*.service "$HERE/systemd/"*.timer /etc/systemd/system/
     if [[ ! -f "$CONF_FILE" ]]; then
       install -m 0644 "$HERE/config/backup.env.example" "$CONF_FILE"
@@ -66,6 +66,7 @@ case "$MODE" in
     systemctl enable --now "${TIMERS[@]}"
     echo "backup engine enabled (prefix=$PREFIX, deployment=$DEPLOYMENT)"
     echo "edit $CONF_FILE, mount the USB disk, then run: install.sh --init-repos"
+    echo "drill credentials (0600): put BEECODEAI_BACKUP_DRILL_TOKEN in /etc/beecodeai/drill.env, not in $CONF_FILE"
     ;;
   init)
     command -v restic >/dev/null 2>&1 || { echo "restic not installed; install it first" >&2; exit 1; }
