@@ -278,6 +278,24 @@ describe('Agent 凭证权限（任务 43889）', () => {
     expect(created.body.code).toBe('ObjectInUse')
   })
 
+  it('owner 不可读任务所属库时，Agent 不能创建（任务作用域与库内两条路径）', async () => {
+    // 去掉 user1 对 repo1 的 owner 身份（无成员行）：任务所属库不可读。
+    await target.client.query('UPDATE "repos" SET "ownerUserId"=NULL WHERE "id"=1')
+
+    const taskScoped = await agentRpc('credential/create', { name: 'no-access' }, computerToken1, 3)
+    expect(taskScoped.response.status).toBe(403)
+    expect(taskScoped.body.code).toBe('PermissionDenied')
+
+    const repoTarget = await agentRpc(
+      'credential/create',
+      { name: 'no-access-repo', repoId: 1 },
+      computerToken1,
+      3,
+    )
+    expect(repoTarget.response.status).toBe(403)
+    expect(repoTarget.body.code).toBe('PermissionDenied')
+  })
+
   it('Human 创建/查看行为不变（默认个人，带 repoId 为库级）', async () => {
     const personal = await humanRpc('credential/create', { name: 'human-personal' }, tokenU1)
     expect(personal.response.status).toBe(200)

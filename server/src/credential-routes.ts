@@ -701,12 +701,20 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
       let lockedCredentialIds: number[] | null = null
       if (agentTaskId !== null) {
         const [locked] = await tx
-          .select({ credentialIds: tasks.credentialIds, status: tasks.status })
+          .select({
+            credentialIds: tasks.credentialIds,
+            status: tasks.status,
+            repoId: tasks.repoId,
+          })
           .from(tasks)
           .where(eq(tasks.id, agentTaskId))
           .for('update')
         if (!locked) objectNotFound('task', agentTaskId)
         if (locked.status !== 'open') throw new RpcError('ObjectInUse', '任务已关闭，无法创建凭证')
+        // 创建即并入任务声明集，读侧 assertCanReadCredential 也要求 canReadRepo；
+        // 这里同判，保证「能创建 = 能查看」，且 Owner 失权后不能再写入凭证。
+        if (!(await canReadRepo(tx, actor, Number(locked.repoId))))
+          throw new RpcError('PermissionDenied', '你没有访问该任务所属代码库的权限')
         lockedCredentialIds = locked.credentialIds
       }
       const [created] = await tx
