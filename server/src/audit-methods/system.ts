@@ -48,6 +48,7 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'pullRequest/resolveLinks', reason: '纯读：不改变状态' },
   { method: 'pullRequest/view', reason: '纯读：不改变状态' },
   { method: 'search/status', reason: '纯读：不改变状态' },
+  { method: 'server/backup/status', reason: '纯读：不改变状态' },
   { method: 'server/health', reason: '纯读：不改变状态' },
   { method: 'serverConfig/list', reason: '纯读：不改变状态' },
   { method: 'session/abandon', reason: '会话日常操作：不敏感' },

@@ -91,6 +91,7 @@ export const SERVER_METHODS = [
   'repo/update',
   'search/rebuild',
   'search/status',
+  'server/backup/status',
   'server/health',
   'serverConfig/list',
   'serverConfig/update',

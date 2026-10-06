@@ -39,6 +39,7 @@ export const SUPERADMIN = new Set<string>([
   'serverConfig/update',
   'search/rebuild',
   'search/status',
+  'server/backup/status',
 ])
 
 // 本表只表达「凭证面」：这条 RPC 接受 Human Bearer 还是 Agent(Computer) 凭证。

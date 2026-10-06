@@ -13,6 +13,10 @@ export function buildServerRuntimeConfiguration(network, layout, databaseUrl) {
       BEECODEAI_SERVER_DATABASE_URL: databaseUrl,
       BEECODEAI_SERVER_DATABASE_POOL_MAX: '2',
       BEECODEAI_SERVER_ATTACHMENT_DIR: attachmentRoot,
+      // 仅当显式提供时透传宿主备份状态目录，供备份状态页面在验收环境读取 fixture。
+      ...(process.env.BEECODEAI_SERVER_BACKUP_STATUS_DIR
+        ? { BEECODEAI_SERVER_BACKUP_STATUS_DIR: process.env.BEECODEAI_SERVER_BACKUP_STATUS_DIR }
+        : {}),
       BEECODEAI_SERVER_BOOTSTRAP_CODE:
         process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE ?? 'accept01',
     },
