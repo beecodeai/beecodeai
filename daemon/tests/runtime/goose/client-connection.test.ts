@@ -155,6 +155,21 @@ describe('createGooseConnection', () => {
     expect(response).toEqual({ outcome: { outcome: 'selected', optionId: 'always' } })
   })
 
+  it('builtin mode does not inherit host product provider variables', async () => {
+    process.env.GOOSE_PROVIDER = 'leaked-provider'
+    process.env.ANTHROPIC_API_KEY = 'leaked-key'
+    try {
+      await createGooseConnection({ env: {} }, '/tmp/test', '/opt/goose/bin/goose')
+      const call = vi.mocked(spawn).mock.calls.at(-1)
+      const env = (call?.[2] as { env: Record<string, string> } | undefined)?.env ?? {}
+      expect(env).not.toHaveProperty('GOOSE_PROVIDER')
+      expect(env).not.toHaveProperty('ANTHROPIC_API_KEY')
+    } finally {
+      delete process.env.GOOSE_PROVIDER
+      delete process.env.ANTHROPIC_API_KEY
+    }
+  })
+
   it('initialize 失败时终止进程并抛错', async () => {
     mockInitialize.mockRejectedValueOnce(new Error('init failed'))
     await expect(

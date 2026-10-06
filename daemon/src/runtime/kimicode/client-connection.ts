@@ -2,6 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
+import { stripRuntimeProviderEnv } from '../provider-env'
 import { terminateKimiProcess, withKimiTimeout } from './process-cleanup'
 
 export type KimiSessionUpdate = Record<string, unknown>
@@ -20,7 +21,9 @@ export async function createKimiConnection(
 ): Promise<KimiConnection> {
   const proc = spawn(executable, ['acp'], {
     stdio: ['pipe', 'pipe', 'inherit'],
-    env: { ...process.env, ...env },
+    // Base on the product-provider-stripped environment so builtin mode cannot
+    // inherit host-level provider variables that the merge alone would keep.
+    env: { ...stripRuntimeProviderEnv(process.env as Record<string, string>), ...env },
     cwd: workdir,
   })
 

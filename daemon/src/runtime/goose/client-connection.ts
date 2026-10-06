@@ -9,6 +9,7 @@ import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
+import { stripRuntimeProviderEnv } from '../provider-env'
 import { terminateGooseProcess, withGooseTimeout } from './process-cleanup'
 
 /** Goose provider 配置 */
@@ -50,7 +51,9 @@ export async function createGooseConnection(
   const proc = spawn(executable, ['acp', '--with-builtin', 'developer'], {
     stdio: ['pipe', 'pipe', 'inherit'],
     env: {
-      ...process.env,
+      // Base on the product-provider-stripped environment so builtin mode cannot
+      // inherit host-level provider variables that the merge alone would keep.
+      ...stripRuntimeProviderEnv(process.env as Record<string, string>),
       ...(config.provider ? { GOOSE_PROVIDER: config.provider } : {}),
       ...(config.model ? { GOOSE_MODEL: config.model } : {}),
       GOOSE_MODE: 'auto',
