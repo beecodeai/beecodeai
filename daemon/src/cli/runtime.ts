@@ -273,7 +273,13 @@ export class CliRuntime {
         )}\n`,
       )
     } else {
-      this.stderr.write(`错误: ${error instanceof Error ? error.message : String(error)}\n`)
+      const parts: string[] = []
+      if (typeof detail.code === 'string' && detail.code) parts.push(`code=${detail.code}`)
+      if (detail.data !== undefined) parts.push(`data=${JSON.stringify(detail.data)}`)
+      const suffix = parts.length > 0 ? ` ${parts.join(' ')}` : ''
+      this.stderr.write(
+        `错误: ${error instanceof Error ? error.message : String(error)}${suffix}\n`,
+      )
     }
     this.fail()
   }

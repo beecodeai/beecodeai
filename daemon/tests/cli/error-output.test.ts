@@ -35,4 +35,25 @@ describe('CLI 错误输出格式', () => {
     const text = captureError([], new Error('boom'))
     expect(text).toBe('错误: boom\n')
   })
+
+  it('非 --json 结构化错误在同一行追加 code 与 data', () => {
+    const error = Object.assign(new Error('Attachment is not ready'), {
+      code: 'AttachmentNotReady',
+      status: 409,
+      data: { attachmentRef: '20260925/01a0daa9-74cd-75ad-adcf-1814118e1f31.png' },
+    })
+    const text = captureError([], error)
+    expect(text).toBe(
+      '错误: Attachment is not ready code=AttachmentNotReady data={"attachmentRef":"20260925/01a0daa9-74cd-75ad-adcf-1814118e1f31.png"}\n',
+    )
+  })
+
+  it('非 --json 只有 code 时只追加 code', () => {
+    const error = Object.assign(new Error('task not found'), {
+      code: 'ObjectNotFound',
+      status: 404,
+    })
+    const text = captureError([], error)
+    expect(text).toBe('错误: task not found code=ObjectNotFound\n')
+  })
 })
