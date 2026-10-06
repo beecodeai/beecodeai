@@ -441,6 +441,16 @@ describe('TextAttachmentPreviewContent central actions', () => {
     fireEvent.click(imageButton)
     expect(onPreviewRequest).toHaveBeenLastCalledWith(
       expect.objectContaining({ kind: 'image', attachmentSrc: imageRef, filename: '架构图.png' }),
+      {
+        gallery: [
+          expect.objectContaining({
+            kind: 'image',
+            attachmentSrc: imageRef,
+            filename: '架构图.png',
+            galleryKey: expect.stringMatching(/:\d+$/),
+          }),
+        ],
+      },
     )
 
     fireEvent.click(screen.getByText('任务'))

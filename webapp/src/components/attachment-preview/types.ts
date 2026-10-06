@@ -26,4 +26,21 @@ export type AttachmentPreviewTarget =
       title: string
     }
 
-export type AttachmentPreviewRequestHandler = (target: AttachmentPreviewTarget) => void
+/**
+ * 图片预览目标 + 稳定图库 key。
+ *
+ * 图库项会被直接替换为某层预览的 target，因此必须保留 `kind: 'image'` 判别字段。
+ * 任务级图库与附件正文图库共用这一种类型。
+ */
+export type ImageGalleryItem = Extract<AttachmentPreviewTarget, { kind: 'image' }> & {
+  galleryKey: string
+}
+
+/**
+ * 请求上层预览宿主打开目标。图片目标可带上层自己的图库（如附件正文内的图片序列），
+ * 供宿主计算上一篇/下一篇的位置；省略时沿用宿主当前上下文（如任务级图库）。
+ */
+export type AttachmentPreviewRequestHandler = (
+  target: AttachmentPreviewTarget,
+  context?: { gallery?: ImageGalleryItem[] },
+) => void

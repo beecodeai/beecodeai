@@ -3,7 +3,10 @@ import { useLocation, useNavigate, useParams } from 'react-router'
 import type { VirtuosoHandle } from 'react-virtuoso'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { TaskAttachmentPreview } from '@/components/attachment-preview/task-attachment-preview'
-import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
+import type {
+  AttachmentPreviewTarget,
+  ImageGalleryItem,
+} from '@/components/attachment-preview/types'
 import { usePreviewHistory } from '@/components/attachment-preview/use-preview-history'
 import { PageLayout } from '@/components/page-layout'
 import { AgentButtonRow } from '@/components/tasks/agent-button-row'
@@ -31,6 +34,8 @@ const EMPTY_SESSION_IDS: number[] = []
 interface PreviewEntry {
   id: number
   target: AttachmentPreviewTarget
+  /** 该层自带的图片图库（Markdown 附件正文内图片），缺省时用任务级图库。 */
+  gallery?: ImageGalleryItem[]
 }
 
 export function TaskDetail() {
@@ -88,9 +93,9 @@ export function TaskDetail() {
     })
   }, [])
   const handlePreviewRequest = useCallback(
-    (target: AttachmentPreviewTarget) => {
+    (target: AttachmentPreviewTarget, context?: { gallery?: ImageGalleryItem[] }) => {
       if (!id) return
-      const entry = { id: nextPreviewIdRef.current, target }
+      const entry = { id: nextPreviewIdRef.current, target, gallery: context?.gallery }
       nextPreviewIdRef.current += 1
       setPreview((current) =>
         current?.taskId === id
@@ -162,9 +167,11 @@ export function TaskDetail() {
     [displayItems, getAgentName],
   )
   const imageGallery = useMemo(() => buildTaskImageGallery(displayItems), [displayItems])
+  // 预览层自带的图库（如 Markdown 附件正文内图片）优先于任务级图库。
+  const activePreviewGallery = previewEntries.at(-1)?.gallery ?? imageGallery
   const activeGalleryKey = activePreview?.kind === 'image' ? activePreview.galleryKey : undefined
   const activeImageIndex = activeGalleryKey
-    ? imageGallery.findIndex((image) => image.galleryKey === activeGalleryKey)
+    ? activePreviewGallery.findIndex((image) => image.galleryKey === activeGalleryKey)
     : -1
   const navigateImagePreview = useCallback(
     (offset: number) => {
@@ -172,11 +179,12 @@ export function TaskDetail() {
         const currentEntry = current?.entries.at(-1)
         if (!current || current.taskId !== id || currentEntry?.target.kind !== 'image')
           return current
+        const currentGallery = currentEntry.gallery ?? imageGallery
         const currentGalleryKey = currentEntry.target.galleryKey
         const currentIndex = currentGalleryKey
-          ? imageGallery.findIndex((image) => image.galleryKey === currentGalleryKey)
+          ? currentGallery.findIndex((image) => image.galleryKey === currentGalleryKey)
           : -1
-        const nextImage = imageGallery[currentIndex + offset]
+        const nextImage = currentGallery[currentIndex + offset]
         if (!nextImage) return current
         return {
           ...current,
@@ -187,10 +195,10 @@ export function TaskDetail() {
     [id, imageGallery],
   )
   const imageNavigation =
-    activeImageIndex >= 0 && imageGallery.length > 1
+    activeImageIndex >= 0 && activePreviewGallery.length > 1
       ? {
           index: activeImageIndex,
-          count: imageGallery.length,
+          count: activePreviewGallery.length,
           onPrevious: () => navigateImagePreview(-1),
           onNext: () => navigateImagePreview(1),
         }

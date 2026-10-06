@@ -1,6 +1,6 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { Check, Copy, Download, ExternalLink, FileWarning, MoreHorizontal } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer'
 import { useClipboard } from '@/hooks/use-clipboard'
@@ -14,6 +14,7 @@ import { openLink } from '@/utils/open-link'
 import { useActionSheetStore } from './action-sheet-store'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
 import { downloadPreviewFile } from './download-preview-file'
+import { buildMarkdownImageGallery } from './image-gallery'
 import { ImagePreviewContent } from './image-preview-content'
 import type { AttachmentPreviewRequestHandler, AttachmentPreviewTarget } from './types'
 import { useTextAttachment } from './use-text-attachment'
@@ -239,6 +240,25 @@ export function TextAttachmentPreviewContent({
   const isMarkdown = disposition === 'markdown'
   const highlightLang = isMarkdown ? null : guessLangFromPath(target.typeFilename)
   const supportsModeSwitch = disposition !== 'html' && (isMarkdown || highlightLang !== null)
+  // 附件正文内的图片序列：与下方 MarkdownRenderer 的 imagePreviewKeyPrefix 一致，
+  // 点击正文图片时随预览请求带给任务详情页，用于计算上一张/下一张。
+  const imageGallery = useMemo(
+    () =>
+      content !== null && isMarkdown
+        ? buildMarkdownImageGallery(content, target.attachmentSrc)
+        : [],
+    [content, isMarkdown, target.attachmentSrc],
+  )
+  const handlePreviewRequest = useCallback<AttachmentPreviewRequestHandler>(
+    (innerTarget) => {
+      if (innerTarget.kind === 'image') {
+        onPreviewRequest?.(innerTarget, { gallery: imageGallery })
+        return
+      }
+      onPreviewRequest?.(innerTarget)
+    },
+    [onPreviewRequest, imageGallery],
+  )
 
   useEffect(() => {
     if (pullRequestLinks || !isMarkdown || content === null) {
@@ -332,7 +352,8 @@ export function TextAttachmentPreviewContent({
             className="p-4"
             variant="document"
             enableImagePreview
-            onPreviewRequest={onPreviewRequest}
+            onPreviewRequest={handlePreviewRequest}
+            imagePreviewKeyPrefix={target.attachmentSrc}
             onMentionClick={onMentionClick}
             pullRequestLinks={pullRequestLinks ?? resolvedPullRequestLinks}
             pullRequestStates={pullRequestStates}
