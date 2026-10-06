@@ -9,9 +9,9 @@ declare const __BEECODEAI_APP_ENV__: string | undefined
 export const APP_ENV: string =
   typeof __BEECODEAI_APP_ENV__ !== 'undefined' ? __BEECODEAI_APP_ENV__ : 'dev'
 
-/** 启动器/文件位置显示名：prod 无后缀；其余为艺爪编程<代号大写>。 */
-export function deploymentDisplayName(deployment: string): string {
-  if (deployment === 'prod') return '艺爪编程'
+/** 产品显示名：null/prod 无后缀；dev 为开发版；其余为艺爪编程<代号大写>。 */
+export function deploymentDisplayName(deployment: string | null): string {
+  if (deployment === null || deployment === 'prod') return '艺爪编程'
   if (deployment === 'dev') return '艺爪编程开发版'
   return `艺爪编程${deployment.toUpperCase()}`
 }

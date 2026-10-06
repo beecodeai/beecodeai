@@ -34,7 +34,6 @@ function runtime(status: AppState['status'] = 'login'): AppState {
     refreshUser: vi.fn(),
     logout: vi.fn(),
     switchServer: vi.fn(),
-    refreshServerInfo: vi.fn(),
   }
 }
 

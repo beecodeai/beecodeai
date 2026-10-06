@@ -22,7 +22,6 @@ describe('AppController', () => {
       serverBuild: { state: 'ready', buildId: 'server-build' },
       retry: vi.fn(),
       handleSetupComplete: vi.fn(),
-      refreshServerInfo: vi.fn(),
     })
 
     render(

@@ -1,20 +1,15 @@
 import { ChevronRight, Download } from 'lucide-react'
-import { useEffect } from 'react'
 import { Link } from 'react-router'
 import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { APP_ENV, deploymentDisplayName } from '@/constants/env'
+import { deploymentDisplayName } from '@/constants/env'
 import { buildId } from '@/lib/build-id'
 import { enqueueDownload } from '@/plugins/file-download'
 import { getServerUrl } from '@/services/agent-client'
 
 export function AboutPage() {
-  const { serverBuild, refreshServerInfo } = useAppRuntime()
-
-  useEffect(() => {
-    void refreshServerInfo()
-  }, [refreshServerInfo])
+  const { serverBuild } = useAppRuntime()
 
   const serverText =
     serverBuild.state === 'loading'
@@ -41,7 +36,9 @@ export function AboutPage() {
         <div className="flex flex-col items-center pb-2 pt-6">
           <img src="/favicon.svg" alt="" className="h-[76px] w-[76px] rounded-[17px] shadow-sm" />
           <p className="mt-3.5 text-xl font-bold text-foreground">
-            {deploymentDisplayName(APP_ENV)}
+            {deploymentDisplayName(
+              serverBuild.state === 'ready' ? (serverBuild.deployment ?? null) : null,
+            )}
           </p>
           <p className="mt-1.5 text-sm text-muted-foreground">指挥你的 AI 编程团队</p>
         </div>

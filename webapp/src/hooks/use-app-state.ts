@@ -28,11 +28,12 @@ export interface AuthScreenDraft {
 export type ServerBuildState =
   | { state: 'loading' }
   | { state: 'unavailable' }
-  | { state: 'ready'; buildId?: string }
+  | { state: 'ready'; buildId?: string; deployment?: string | null }
 
 interface ServerHealth {
   initialized: boolean
   buildId?: string
+  deployment?: string | null
 }
 
 export interface AppState {
@@ -51,7 +52,6 @@ export interface AppState {
   refreshUser(): Promise<void>
   logout(): Promise<void>
   switchServer(authDraft?: AuthScreenDraft): void
-  refreshServerInfo(): Promise<void>
 }
 
 function invalidSessionMessage(code: string): string {
@@ -64,10 +64,6 @@ export function useAppState(): AppState {
   const [authMessage, setAuthMessage] = useState<string | null>(null)
   const [user, setUser] = useState<HumanUser | null>(null)
   const [serverBuild, setServerBuild] = useState<ServerBuildState>({ state: 'loading' })
-  const refreshInFlightRef = useRef<{
-    generation: number
-    promise: Promise<ServerHealth | null>
-  } | null>(null)
   const generationRef = useRef(0)
   const tokenRef = useRef<string | null>(null)
   const setupReturnStatusRef = useRef<AppStatus | null>(null)
@@ -82,10 +78,7 @@ export function useAppState(): AppState {
 
   const probeServerInfo = useCallback(
     (expectedGeneration: number): Promise<ServerHealth | null> => {
-      if (refreshInFlightRef.current?.generation === expectedGeneration) {
-        return refreshInFlightRef.current.promise
-      }
-      const operation = (async () => {
+      return (async () => {
         const url = getServerUrl()
         if (!url) {
           if (generationRef.current === expectedGeneration) {
@@ -100,9 +93,11 @@ export function useAppState(): AppState {
         try {
           const health = await client.server.health()
           if (generationRef.current === expectedGeneration) {
-            setServerBuild(
-              health.buildId ? { state: 'ready', buildId: health.buildId } : { state: 'ready' },
-            )
+            setServerBuild({
+              state: 'ready',
+              ...(health.buildId ? { buildId: health.buildId } : {}),
+              deployment: health.deployment ?? null,
+            })
           }
           return health
         } catch (cause) {
@@ -112,12 +107,6 @@ export function useAppState(): AppState {
           throw cause
         }
       })()
-      refreshInFlightRef.current = { generation: expectedGeneration, promise: operation }
-      const clear = () => {
-        if (refreshInFlightRef.current?.promise === operation) refreshInFlightRef.current = null
-      }
-      void operation.then(clear, clear)
-      return operation
     },
     [],
   )
@@ -298,14 +287,6 @@ export function useAppState(): AppState {
     authDraftRef.current = null
   }, [])
 
-  const refreshServerInfo = useCallback(async () => {
-    try {
-      await probeServerInfo(generationRef.current)
-    } catch {
-      // Version diagnostics must not downgrade an already-ready product.
-    }
-  }, [probeServerInfo])
-
   return {
     status,
     error,
@@ -322,6 +303,5 @@ export function useAppState(): AppState {
     refreshUser,
     logout,
     switchServer,
-    refreshServerInfo,
   }
 }
