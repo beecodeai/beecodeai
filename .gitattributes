@@ -1,6 +1,6 @@
 # git archive 导出排除：内部提案 / task 文档不进源码归档。
 # 注意：export-ignore 只对 git archive 生效；整库开源（公开仓库）时挡不住，
-# 开源清理是独立事项，见 docs/development.md。
+# 开源清理是独立事项，不属于本文件的职责。
 docs/proposals export-ignore
 docs/proposals/** export-ignore
 docs/task-*.md export-ignore
