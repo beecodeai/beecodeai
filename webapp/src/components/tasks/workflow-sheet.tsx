@@ -1,4 +1,4 @@
-import { Trash2 } from 'lucide-react'
+import { Check, Trash2 } from 'lucide-react'
 import { WorkflowStageIcon } from '@/components/tasks/workflow-stage-icon.js'
 import {
   Drawer,
@@ -36,6 +36,9 @@ interface WorkflowSheetProps {
   onSelect: (action: WorkflowAction | null) => void
   /** 面板关闭后回调（用于把焦点交还输入框，保证 Ctrl/⌘+Enter 仍可用）。 */
   onAfterClose?: () => void
+  /** 自动跟进开关；不传表示当前不可开启，整块不渲染。 */
+  autoFollowUp?: { enabled: boolean; pending?: boolean }
+  onToggleAutoFollowUp?: (enabled: boolean) => void
 }
 
 export function WorkflowSheet({
@@ -46,6 +49,8 @@ export function WorkflowSheet({
   onClose,
   onSelect,
   onAfterClose,
+  autoFollowUp,
+  onToggleAutoFollowUp,
 }: WorkflowSheetProps) {
   const currentIndex = WORKFLOW_STAGES.indexOf(currentStage)
   const actions = getBossWorkflowActions(currentStage, privilegedMode)
@@ -153,6 +158,35 @@ export function WorkflowSheet({
               </button>
             )}
           </div>
+
+          {autoFollowUp && (
+            <div className="mt-4 border-t border-border pt-4">
+              <div className="flex items-center gap-3">
+                <div className="min-w-0">
+                  <div className="text-[15px] text-[#344054]">自动跟进</div>
+                  <div className="mt-0.5 text-[12px] leading-5 text-muted-foreground">
+                    15 分钟无智能体回复时自动跟进
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  aria-label="自动跟进"
+                  aria-pressed={autoFollowUp.enabled}
+                  disabled={autoFollowUp.pending}
+                  onClick={() => onToggleAutoFollowUp?.(!autoFollowUp.enabled)}
+                  className={cn(
+                    'ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-3.5 py-1.5 text-[14px] font-semibold transition-colors disabled:opacity-50',
+                    autoFollowUp.enabled
+                      ? 'bg-primary/10 text-primary'
+                      : 'border border-border bg-background text-foreground',
+                  )}
+                >
+                  {autoFollowUp.enabled && <Check size={12} />}
+                  {autoFollowUp.enabled ? '已开启' : '开启'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </DrawerContent>
     </Drawer>

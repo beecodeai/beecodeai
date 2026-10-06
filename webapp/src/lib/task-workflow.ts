@@ -43,7 +43,7 @@ export const WORKFLOW_ACTION_LABELS: Record<WorkflowAction, string> = {
   reject: '退回实施',
   accept: '验收完成',
   rediscuss: '回到讨论',
-  end: '结束任务',
+  end: '结束流程',
   'enter-privileged': '开启特权',
   'exit-privileged': '关闭特权',
 }

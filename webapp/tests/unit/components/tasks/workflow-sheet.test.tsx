@@ -21,13 +21,13 @@ describe('WorkflowSheet', () => {
     expect(screen.queryByText('提案')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '回到讨论' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '批准实施' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '结束任务' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '结束流程' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '开启特权' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '验收完成' })).not.toBeInTheDocument()
     expect(screen.queryByText('等待你审批方案')).not.toBeInTheDocument()
   })
 
-  it('讨论阶段可选择结束任务', () => {
+  it('讨论阶段可选择结束流程', () => {
     const onSelect = vi.fn()
     const onClose = vi.fn()
     render(
@@ -41,7 +41,7 @@ describe('WorkflowSheet', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '结束任务' }))
+    fireEvent.click(screen.getByRole('button', { name: '结束流程' }))
 
     expect(onSelect).toHaveBeenCalledWith('end')
     expect(onClose).toHaveBeenCalled()
@@ -99,6 +99,82 @@ describe('WorkflowSheet', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '清除已选操作' }))
     expect(onSelect).toHaveBeenCalledWith(null)
+  })
+
+  it('传入自动跟进时展示说明与状态按钮，点击即时回调且不关闭 sheet', () => {
+    const onToggleAutoFollowUp = vi.fn()
+    const onClose = vi.fn()
+    render(
+      <WorkflowSheet
+        open
+        currentStage="discussing"
+        privilegedMode={false}
+        selectedAction={null}
+        onClose={onClose}
+        onSelect={vi.fn()}
+        autoFollowUp={{ enabled: false }}
+        onToggleAutoFollowUp={onToggleAutoFollowUp}
+      />,
+    )
+
+    expect(screen.getByText('15 分钟无智能体回复时自动跟进')).toBeInTheDocument()
+    const button = screen.getByRole('button', { name: '自动跟进' })
+    expect(button).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(button)
+    expect(onToggleAutoFollowUp).toHaveBeenCalledWith(true)
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('自动跟进已开启时按钮高亮', () => {
+    render(
+      <WorkflowSheet
+        open
+        currentStage="discussing"
+        privilegedMode={false}
+        selectedAction={null}
+        onClose={vi.fn()}
+        onSelect={vi.fn()}
+        autoFollowUp={{ enabled: true }}
+        onToggleAutoFollowUp={vi.fn()}
+      />,
+    )
+
+    const button = screen.getByRole('button', { name: '自动跟进' })
+    expect(button).toHaveAttribute('aria-pressed', 'true')
+    expect(button).toHaveTextContent('已开启')
+  })
+
+  it('自动跟进请求中禁用', () => {
+    render(
+      <WorkflowSheet
+        open
+        currentStage="discussing"
+        privilegedMode={false}
+        selectedAction={null}
+        onClose={vi.fn()}
+        onSelect={vi.fn()}
+        autoFollowUp={{ enabled: false, pending: true }}
+        onToggleAutoFollowUp={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('button', { name: '自动跟进' })).toBeDisabled()
+  })
+
+  it('不传自动跟进时整块不渲染', () => {
+    render(
+      <WorkflowSheet
+        open
+        currentStage="discussing"
+        privilegedMode={false}
+        selectedAction={null}
+        onClose={vi.fn()}
+        onSelect={vi.fn()}
+      />,
+    )
+
+    expect(screen.queryByRole('button', { name: '自动跟进' })).toBeNull()
+    expect(screen.queryByText('15 分钟无智能体回复时自动跟进')).toBeNull()
   })
 
   it('已开启时只提供关闭特权，且复用相同 action 选择交互', () => {

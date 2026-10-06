@@ -82,7 +82,7 @@ interface TaskInputBarProps {
   /** 任务所属代码库 ID（用于置灰当前代码库） */
   repoId?: number
   task?: TaskConfig
-  /** 自动跟进即时开关（运行中任务由快捷区展示） */
+  /** 自动跟进开关（运行中任务在流程 sheet 内展示） */
   autoFollowUpEnabled?: boolean
   autoFollowUpPending?: boolean
   onToggleAutoFollowUp?: (enabled: boolean) => void
@@ -396,8 +396,11 @@ export function TaskInputBar({
   )
   // 占位文案保持简单直接，不随流程动作变化。
   const placeholder = '输入评论...'
-  // 自动跟进是运行态开关：待办（无 Agent）与已关闭都不显示。
-  const showAutoFollowUp = task !== undefined && !isClosed && isTaskRunning(task)
+  // 自动跟进只在可开启时展示：运行中、未关闭、未完成；其余整块不渲染。
+  const autoFollowUp =
+    task !== undefined && !isClosed && task.workflowStage !== 'done' && isTaskRunning(task)
+      ? { enabled: autoFollowUpEnabled, pending: autoFollowUpPending }
+      : undefined
 
   return (
     <div className="shrink-0" style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}>
@@ -418,10 +421,6 @@ export function TaskInputBar({
           closing={closing}
           reopening={reopening}
           selectedWorkflowAction={selectedWorkflowAction}
-          showAutoFollowUp={showAutoFollowUp}
-          autoFollowUpEnabled={autoFollowUpEnabled}
-          autoFollowUpPending={autoFollowUpPending}
-          onToggleAutoFollowUp={onToggleAutoFollowUp}
           onTrigger={onTrigger}
           onOpenAgents={openMentionPicker}
           onOpenWorkflow={() => setWorkflowSheetOpen(true)}
@@ -526,6 +525,8 @@ export function TaskInputBar({
           setSelectedWorkflowAction(action)
         }}
         onAfterClose={restoreEditorFocus}
+        autoFollowUp={autoFollowUp}
+        onToggleAutoFollowUp={onToggleAutoFollowUp}
       />
     </div>
   )
