@@ -153,6 +153,7 @@ export function releaseEnterprise({
 	installPs1Path = join(root, "deploy", "enterprise", "install.ps1"),
 	runbookPath = join(root, "docs", "enterprise-runbook.md"),
 	gitDir = join(root, "deploy", "enterprise", "git"),
+	backupDir = join(root, "deploy", "enterprise", "backup"),
 	writeImage = defaultWriteImage,
 	assertImage = defaultAssertImage,
 } = {}) {
@@ -175,6 +176,8 @@ export function releaseEnterprise({
 		[runbookPath, "docs/enterprise-runbook.md"],
 		[join(gitDir, "install-git.sh"), "deploy/enterprise/git/install-git.sh"],
 		[join(gitDir, "README.md"), "deploy/enterprise/git/README.md"],
+		[join(backupDir, "install.sh"), "deploy/enterprise/backup/install.sh"],
+		[join(backupDir, "bin", "backup.sh"), "deploy/enterprise/backup/bin/backup.sh"],
 	]) {
 		assertFile(path, label);
 	}
@@ -293,6 +296,7 @@ export function releaseEnterprise({
 			);
 
 		cpSync(runbookPath, join(stagingDir, "RUNBOOK.md"));
+		cpSync(backupDir, join(stagingDir, "backup"), { recursive: true });
 
 		const sums = listFiles(stagingDir)
 			.map((file) => ({

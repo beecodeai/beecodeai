@@ -1,0 +1,10 @@
+[Unit]
+Description=BeeCodeAI enterprise PostgreSQL + attachments backup
+After=docker.service
+OnFailure=beecodeai-backup-alert@%n.service
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+EnvironmentFile=/etc/beecodeai/backup.env
+ExecStart=/opt/beecodeai/backup/bin/backup.sh
