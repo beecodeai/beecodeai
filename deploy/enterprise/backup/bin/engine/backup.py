@@ -5,18 +5,19 @@ import json
 import os
 import shutil
 import subprocess
+import traceback
 
 from .core import (
     RESULT_SUCCESS,
     RESULT_SKIPPED,
     Config,
     EngineError,
+    Interrupted,
     Run,
     Usb,
     count_regular_files,
     die,
     du_sb,
-    ensure_status_dir,
     iso_now,
     log,
     parse_env_file,
@@ -44,7 +45,7 @@ def parse_args(argv):
         elif arg == "--keep-stage":
             keep_stage = True
         else:
-            die("config", f"unknown arg: {arg}")
+            die("config", f"未知参数：{arg}")
     return dry_run, keep_stage
 
 
@@ -58,9 +59,7 @@ def count_tables(cfg: Config) -> str:
         stdout=subprocess.PIPE,
     )
     if result.returncode != 0:
-        # Shell parity: the old script relied on set -e here, which failed the
-        # run with errorCode=unknown rather than dump_failed.
-        die("unknown", "cannot read table row counts")
+        die("unknown", "无法读取数据库表行数")
     return (result.stdout or b"").decode("utf-8", "replace").strip()
 
 
@@ -86,14 +85,14 @@ def restic_last_snapshot_id(cfg: Config) -> str:
 def scan_secrets(cfg: Config, stage: str) -> None:
     env_file = cfg.need("BEECODEAI_BACKUP_DEPLOY_ENV")
     if not os.path.isfile(env_file) or not os.access(env_file, os.R_OK):
-        die("config", f"deploy.env not readable: {env_file}")
+        die("config", f"deploy.env 不可读：{env_file}")
     values = parse_env_file(env_file)
     for key in SECRET_SCAN_KEYS:
         value = values.get(key) or ""
         if not value:
             continue
         if scan_dir_for_secret(stage, value):
-            die("secret_scan_failed", "a secret value from deploy.env appears in staged backup data")
+            die("secret_scan_failed", "检测到 deploy.env 的密钥出现在待备份数据中")
 
 
 def run(argv):
@@ -102,25 +101,38 @@ def run(argv):
     usb = Usb(cfg)
     stage = None
     keep_stage = False
+
+    try:
+        dry_run, keep_stage = parse_args(argv)
+    except EngineError as exc:
+        # Argument errors cannot be trusted as dry-run; record the failure.
+        record.start_status(dry_run=False)
+        record.fail(exc.code, str(exc))
+        log(f"ERROR[{exc.code}]: {exc}")
+        record.finalize()
+        return 1
+    record.start_status(dry_run=dry_run)
+
+    exit_code = 0
     try:
         if cfg.error:
             die("config", cfg.error)
-        dry_run, keep_stage = parse_args(argv)
         require_cmd("docker")
         require_cmd("restic")
+        record.phase("preflight")
         record.deployment = cfg.need("BEECODEAI_BACKUP_DEPLOYMENT")
         stage = cfg.need("BEECODEAI_BACKUP_STAGE_DIR")
         if not stage.startswith("/var/lib/beecodeai-backup/"):
-            die("config", f"refusing to use unexpected stage dir: {stage}")
-        record.status_dir = cfg.need("BEECODEAI_BACKUP_STATUS_DIR")
-        ensure_status_dir(record.status_dir)
+            die("config", f"拒绝使用异常暂存目录：{stage}")
 
         # A skipped run must not touch resources the lock holder is using.
         if not record.lock.acquire():
             record.result = RESULT_SKIPPED
             record.error_code = "locked"
+            record.error_message = "已有其他备份任务在运行，本次跳过"
             return 0
-        record.lock.held = True
+        if not record.usb_lock.acquire(blocking=True):
+            die("mount_error", f"无法获取备份盘锁：{record.usb_lock.path}")
 
         pg_container = cfg.need("BEECODEAI_BACKUP_PG_CONTAINER")
         server_container = cfg.need("BEECODEAI_BACKUP_SERVER_CONTAINER")
@@ -131,9 +143,9 @@ def run(argv):
             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         )
         if result.returncode != 0 or (result.stdout or b"").decode().strip() != "healthy":
-            die("pg_unhealthy", f"postgres container not healthy: {pg_container}")
+            die("pg_unhealthy", f"数据库容器未就绪：{pg_container}")
         if not usb.mount():
-            die("mount_error", "USB mount failed or sentinel missing")
+            die("mount_error", "备份盘挂载失败或哨兵缺失")
 
         result = subprocess.run(
             ["docker", "inspect", "-f", "{{.Config.Image}}", server_container],
@@ -143,6 +155,7 @@ def run(argv):
         record.server_build_id = image.rsplit(":", 1)[1] if ":" in image else ""
 
         # 2) pg_dump with row-count consistency retry
+        record.phase("db_dump")
         shutil.rmtree(stage, ignore_errors=True)
         os.makedirs(stage, mode=0o700)
         os.chmod(stage, 0o700)
@@ -163,24 +176,25 @@ def run(argv):
                     stdout=handle,
                 )
             if dump.returncode != 0:
-                die("dump_failed", "pg_dump failed")
+                die("dump_failed", "pg_dump 执行失败")
             if os.path.getsize(tmp_dump) == 0:
-                die("dump_failed", "pg_dump produced an empty file")
+                die("dump_failed", "pg_dump 输出为空文件")
             after = count_tables(cfg)
             if before == after:
                 tables_json = after
                 break
             if attempt >= 3:
-                log("row counts changed across 3 dump attempts; using latest counts")
+                log("数据库行数在 3 次导出尝试中持续变化；采用最后一次结果")
                 tables_json = after
                 break
-            log(f"row counts changed during dump (attempt {attempt}); retrying")
+            log(f"导出期间数据库行数变化（第 {attempt} 次），重试")
         dump_path = os.path.join(stage, "db.dump")
         os.replace(tmp_dump, dump_path)
         os.chmod(dump_path, 0o600)
         record.db_dump_bytes = os.path.getsize(dump_path)
 
         # 3) attachments: snapshot the source list first, then copy, then verify
+        record.phase("attachments")
         attachments_dir = os.path.join(stage, "attachments")
         os.makedirs(attachments_dir, exist_ok=True)
         source_list = os.path.join(stage, "attachments.source.list")
@@ -189,7 +203,7 @@ def run(argv):
             stdout=subprocess.PIPE,
         )
         if listing.returncode != 0:
-            die("attachments_failed", "cannot list source attachments")
+            die("attachments_failed", "无法列出源附件")
         with open(source_list, "wb") as handle:
             handle.write(listing.stdout or b"")
         copy = subprocess.run(
@@ -197,7 +211,7 @@ def run(argv):
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         if copy.returncode != 0:
-            die("attachments_failed", "attachments copy failed")
+            die("attachments_failed", "附件复制失败")
         if os.path.getsize(source_list) > 0:
             with open(source_list, "r", encoding="utf-8", errors="replace") as handle:
                 for line in handle:
@@ -210,7 +224,7 @@ def run(argv):
                     except (OSError, ValueError):
                         ok = False
                     if not ok:
-                        die("attachments_failed", f"attachment missing or size mismatch in backup: {rel}")
+                        die("attachments_failed", f"备份中附件缺失或大小不符：{rel}")
         os.chmod(attachments_dir, 0o700)
         for dirpath, _dirnames, filenames in os.walk(attachments_dir):
             for name in filenames:
@@ -222,6 +236,7 @@ def run(argv):
         attachment_files = count_regular_files(attachments_dir)
 
         # 4) manifest
+        record.phase("manifest")
         db_sha = sha256_file(dump_path)
         manifest = {
             "schema": 1,
@@ -242,8 +257,6 @@ def run(argv):
         scan_secrets(cfg, stage)
 
         if dry_run:
-            record.result = RESULT_SUCCESS
-            record.error_code = "dry_run"
             log(
                 f"dry-run ok: db={record.db_dump_bytes} "
                 f"attachments={record.attachments_bytes} files={attachment_files}"
@@ -251,6 +264,7 @@ def run(argv):
             return 0
 
         # 6) data repo
+        record.phase("data_repo")
         data_env = dict(
             os.environ,
             RESTIC_REPOSITORY=cfg.need("BEECODEAI_BACKUP_RESTIC_REPOSITORY"),
@@ -260,8 +274,8 @@ def run(argv):
             ["restic", "backup", stage, "--tag", f"deployment={record.deployment}"],
             env=data_env, stdout=subprocess.DEVNULL,
         ).returncode != 0:
-            die("restic_failed", "data repo backup failed")
-        record.snapshot_id = restic_last_snapshot_id(cfg)
+            die("restic_failed", "写入数据仓失败")
+        record.data_snapshot_id = restic_last_snapshot_id(cfg)
         forget = [
             "restic", "forget",
             "--keep-daily", cfg.get("BEECODEAI_BACKUP_KEEP_DAILY", "14"),
@@ -272,9 +286,10 @@ def run(argv):
             forget += ["--keep-hourly", hourly]
         forget.append("--prune")
         if subprocess.run(forget, env=data_env, stdout=subprocess.DEVNULL).returncode != 0:
-            die("restic_failed", "restic forget/prune failed (data repo)")
+            die("restic_failed", "数据仓 forget/prune 失败")
 
         # 7) key repo
+        record.phase("key_repo")
         key_env = dict(
             os.environ,
             RESTIC_REPOSITORY=cfg.need("BEECODEAI_BACKUP_KEY_REPOSITORY"),
@@ -285,7 +300,7 @@ def run(argv):
              "--tag", f"deployment={record.deployment}"],
             env=key_env, stdout=subprocess.DEVNULL,
         ).returncode != 0:
-            die("restic_failed", "key repo backup failed")
+            die("restic_failed", "写入密钥仓失败")
         if subprocess.run(
             ["restic", "forget",
              "--keep-daily", cfg.get("BEECODEAI_BACKUP_KEEP_DAILY", "14"),
@@ -293,24 +308,39 @@ def run(argv):
              "--prune"],
             env=key_env, stdout=subprocess.DEVNULL,
         ).returncode != 0:
-            die("restic_failed", "restic forget/prune failed (key repo)")
+            die("restic_failed", "密钥仓 forget/prune 失败")
 
         record.repo_total_bytes = du_sb(cfg.need("BEECODEAI_BACKUP_USB_MOUNT")) or 0
         record.result = RESULT_SUCCESS
         record.error_code = ""
+        record.error_message = ""
         log(
-            f"backup ok: snapshot={record.snapshot_id} db={record.db_dump_bytes} "
+            f"backup ok: snapshot={record.data_snapshot_id} db={record.db_dump_bytes} "
             f"attachments={record.attachments_bytes} files={attachment_files}"
         )
-        return 0
     except EngineError as exc:
-        record.result = "failure"
-        record.error_code = exc.code
-        raise
+        record.fail(exc.code, str(exc))
+        exit_code = 1
+        log(f"ERROR[{exc.code}]: {exc}")
+    except Interrupted as exc:
+        record.fail("unknown", str(exc))
+        exit_code = 128 + exc.signum
+        log(str(exc))
+    except Exception as exc:
+        record.fail("unknown", str(exc))
+        exit_code = 1
+        log(f"ERROR[unknown]: {exc}")
+        traceback.print_exc()
     finally:
+        if record.lock.held and stage and not keep_stage:
+            shutil.rmtree(stage, ignore_errors=True)
         if record.lock.held:
-            if stage and not keep_stage:
-                shutil.rmtree(stage, ignore_errors=True)
             usb.umount()
+        if record.usb_lock.held:
+            record.usb_lock.release()
+        if record.lock.held:
             record.lock.release()
         record.finalize()
+    if record.status_failed:
+        exit_code = 1
+    return exit_code

@@ -31,26 +31,25 @@ const INACTIVE: BackupAlert = {
   reason: null,
   text: null,
   happenedAt: null,
-  everSucceeded: false,
 }
 
 function run(overrides: Partial<BackupRun> = {}): BackupRun {
   return {
-    runId: '20261006T020000Z-1',
+    runId: '20261006T020000Z-abc123',
     kind: 'backup',
     startedAt: '2026-10-06T02:00:00Z',
     finishedAt: '2026-10-06T02:12:00Z',
     durationMs: 720000,
+    phase: '',
     result: 'success',
     resultText: '成功',
-    tone: 'success',
     errorCode: '',
-    errorText: '',
+    errorMessage: '',
     deployment: 'prod',
     dbDumpBytes: 1000,
     attachmentsBytes: 2000,
     repoTotalBytes: 3000,
-    snapshotId: 'abc123',
+    dataSnapshotId: 'abc123',
     serverBuildId: 'build',
     ...overrides,
   }
@@ -60,8 +59,9 @@ function status(overrides: Partial<BackupStatus> = {}): BackupStatus {
   return {
     available: true,
     configured: true,
-    enabledSince: '2026-10-01T00:00:00Z',
-    notRunAfterMs: 93600000,
+    enabledAt: '2026-10-01T00:00:00Z',
+    running: null,
+    interrupted: null,
     latestBackup: run(),
     latestSuccess: run(),
     latestDrill: null,
@@ -117,7 +117,7 @@ describe('BackupStatusPage', () => {
       status({
         available: false,
         configured: false,
-        enabledSince: null,
+        enabledAt: null,
         latestBackup: null,
         latestSuccess: null,
         history: [],
@@ -150,13 +150,12 @@ describe('BackupStatusPage', () => {
     expect(screen.getByText('abc123')).toBeInTheDocument()
   })
 
-  it('renders failure with humanised reason and error code', async () => {
+  it('renders failure with the engine errorMessage and error code', async () => {
     const failed = run({
       result: 'failure',
       resultText: '失败',
-      tone: 'failure',
       errorCode: 'dump_failed',
-      errorText: '数据库导出失败',
+      errorMessage: '数据库导出失败：连接超时',
     })
     backupStatus.mockResolvedValue(
       status({
@@ -166,17 +165,48 @@ describe('BackupStatusPage', () => {
         alert: {
           active: true,
           reason: 'failure',
-          text: '备份失败：数据库导出失败',
+          text: '备份失败：数据库导出失败：连接超时',
           happenedAt: failed.finishedAt,
-          everSucceeded: false,
         },
       }),
     )
     renderPage()
     expect(await screen.findByText('备份失败')).toBeInTheDocument()
-    expect(screen.getAllByText('数据库导出失败').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('数据库导出失败：连接超时').length).toBeGreaterThan(0)
     expect(screen.getByText('dump_failed')).toBeInTheDocument()
     expect(screen.queryByText('启用时间')).not.toBeInTheDocument()
+  })
+
+  it('renders the running state with current phase', async () => {
+    const running = run({
+      result: '',
+      resultText: '进行中',
+      finishedAt: '',
+      durationMs: 192000,
+      phase: 'db_dump',
+    })
+    backupStatus.mockResolvedValue(
+      status({ running, latestBackup: null, latestSuccess: null, history: [] }),
+    )
+    renderPage()
+    expect(await screen.findByText('备份进行中')).toBeInTheDocument()
+    expect(screen.getByText(/当前：导出数据库/)).toBeInTheDocument()
+  })
+
+  it('renders the interrupted state per kind', async () => {
+    const interrupted = run({
+      kind: 'drill',
+      result: '',
+      resultText: '未完成',
+      finishedAt: '',
+      durationMs: 90000,
+      phase: 'restore',
+    })
+    backupStatus.mockResolvedValue(
+      status({ interrupted, latestBackup: null, latestSuccess: null, history: [] }),
+    )
+    renderPage()
+    expect(await screen.findByText('上次演练未完成')).toBeInTheDocument()
   })
 
   it('renders not_run and loads more history with the cursor', async () => {
@@ -186,7 +216,6 @@ describe('BackupStatusPage', () => {
       reason: 'not_run',
       text: '超过 24 小时没有成功备份',
       happenedAt: old.finishedAt,
-      everSucceeded: true,
     }
     backupStatus
       .mockResolvedValueOnce(
@@ -194,7 +223,7 @@ describe('BackupStatusPage', () => {
           latestBackup: old,
           latestSuccess: old,
           history: [old],
-          nextCursor: '2026-10/20261003T020000Z-1.json',
+          nextCursor: '2026-10/20261003T020000Z-abc123.jsonl',
           alert: notRunAlert,
         }),
       )
@@ -212,6 +241,6 @@ describe('BackupStatusPage', () => {
     expect(screen.queryByText('启用时间')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '加载更多' }))
     await waitFor(() => expect(backupStatus).toHaveBeenCalledTimes(2))
-    expect(backupStatus).toHaveBeenLastCalledWith('2026-10/20261003T020000Z-1.json')
+    expect(backupStatus).toHaveBeenLastCalledWith('2026-10/20261003T020000Z-abc123.jsonl')
   })
 })

@@ -39,10 +39,20 @@ function runPython(lines, args = [], opts = {}) {
 	return spawnSync(python, ['-B', '-c', lines.join('\n'), ...args], { encoding: 'utf8', ...opts })
 }
 
-function statusRecord(statusDir) {
-	const months = readdirSync(statusDir)
-	const files = readdirSync(join(statusDir, months[0]))
-	return JSON.parse(readFileSync(join(statusDir, months[0], files[0]), 'utf8'))
+function runLines(statusDir) {
+	const months = readdirSync(statusDir).filter((name) => /^\d{4}-\d{2}$/.test(name))
+	const dir = join(statusDir, months[0])
+	const files = readdirSync(dir)
+	const raw = readFileSync(join(dir, files[0]), 'utf8')
+	return raw
+		.trim()
+		.split('\n')
+		.filter((line) => line !== '')
+		.map((line) => JSON.parse(line))
+}
+
+function finishedRecord(statusDir) {
+	return runLines(statusDir).find((line) => line.event === 'run_finished')
 }
 
 test('python engine files exist and the entry points are executable', () => {
@@ -56,10 +66,14 @@ test('python engine files exist and the entry points are executable', () => {
 	}
 	for (const unit of ['beecodeai-backup.service', 'beecodeai-restore-drill.service']) {
 		const text = readFileSync(join(root, 'systemd', unit), 'utf8')
-		assert.match(text, /ExecStart=\/opt\/beecodeai\/backup\/bin\/beecodeai-backup /)
+		assert.match(text, /ExecStart=__PREFIX__\/bin\/beecodeai-backup /)
+		assert.match(text, /EnvironmentFile=\/etc\/beecodeai\/backup-__DEPLOYMENT__\.env/)
 	}
 	assert.equal(existsSync(join(root, 'systemd', 'beecodeai-restic-check.service')), false)
 	assert.equal(existsSync(join(root, 'systemd', 'beecodeai-restic-check.timer')), false)
+	const envExample = readFileSync(join(root, 'config', 'backup.env.example'), 'utf8')
+	assert.match(envExample, /BEECODEAI_BACKUP_STATUS_DIR=\/var\/lib\/beecodeai-backup\/status\/__DEPLOYMENT__/)
+	assert.doesNotMatch(envExample, /CHECK_SUBSET/)
 })
 
 test('drill uses no credentials and check always reads full data (task 43870)', () => {
@@ -73,8 +87,6 @@ test('drill uses no credentials and check always reads full data (task 43870)', 
 	const install = readFileSync(join(root, 'install.py'), 'utf8')
 	assert.doesNotMatch(install, /DRILL_TOKEN|drill\.env/)
 	assert.doesNotMatch(install, /beecodeai-restic-check/)
-	const envExample = readFileSync(join(root, 'config', 'backup.env.example'), 'utf8')
-	assert.doesNotMatch(envExample, /CHECK_SUBSET/)
 })
 
 test('all engine modules import cleanly', () => {
@@ -91,48 +103,101 @@ test('all engine modules import cleanly', () => {
 	assert.match(r.stdout, /imports-ok/)
 })
 
-test('status records keep the frozen contract and filename shapes', () => {
+test('status JSONL keeps the event contract, heartbeat and single-timestamp file name', () => {
 	const statusDir = tempDir('bcai-status-')
 	const r = runPython(
 		[
-			'import sys, json',
+			'import sys, json, time',
 			'sys.path.insert(0, sys.argv[1])',
 			'from engine import core',
-			'status_dir = sys.argv[2]',
-			"p1 = core.write_status_record(status_dir, kind='backup', run_id='20260101T000000Z-12345', started_at='2026-01-01T00:00:00Z', result='success', error_code='dry_run', deployment='prod', db_dump_bytes=42, attachments_bytes=7, repo_total_bytes=99, snapshot_id='abcdef12', server_build_id='20261005073121-905d766dcd48')",
-			"p2 = core.write_status_record(status_dir, kind='drill', run_id='', started_at='2026-01-01T00:00:00Z', result='failure', error_code='unknown', deployment='prod', extra={'rtoMs': 123})",
-			'print(json.dumps({"p1": p1, "p2": p2}))',
+			'core.STATUS_HEARTBEAT_SECONDS = 0.1',
+			"sl = core.StatusLog(sys.argv[2], 'prod', 'backup', core.new_run_id())",
+			'sl.start()',
+			"sl.phase('db_dump')",
+			'time.sleep(0.25)',
+			"sl.phase('data_repo')",
+			"sl.finish(result='success', errorCode='', errorMessage='', durationMs=1234, dbDumpBytes=10, attachmentsBytes=2, repoTotalBytes=99, dataSnapshotId='abcdef12', serverBuildId='b1')",
+			"print(json.dumps({'path': sl.path, 'failed': sl.failed}))",
 		],
 		[bin, statusDir],
 	)
 	assert.equal(r.status, 0, r.stderr)
-	const paths = JSON.parse(r.stdout.trim())
-	assert.match(basename(paths.p1), /^\d{8}T\d{6}Z-20260101T000000Z-12345\.json$/)
-	assert.match(basename(paths.p2), /^\d{8}T\d{6}Z-\d+\.json$/)
-
-	const rec = JSON.parse(readFileSync(paths.p1, 'utf8'))
-	assert.equal(rec.schema, 1)
-	assert.equal(rec.kind, 'backup')
-	assert.equal(rec.runId, '20260101T000000Z-12345')
-	assert.equal(rec.result, 'success')
-	assert.equal(rec.errorCode, 'dry_run')
-	assert.equal(rec.deployment, 'prod')
-	assert.equal(rec.dbDumpBytes, 42)
-	assert.equal(rec.attachmentsBytes, 7)
-	assert.equal(rec.repoTotalBytes, 99)
-	assert.equal(rec.snapshotId, 'abcdef12')
-	assert.equal(rec.serverBuildId, '20261005073121-905d766dcd48')
-
-	const rec2 = JSON.parse(readFileSync(paths.p2, 'utf8'))
-	assert.equal(rec2.kind, 'drill')
-	assert.equal(rec2.rtoMs, 123)
-
+	const out = JSON.parse(r.stdout.trim())
+	assert.equal(out.failed, false)
+	assert.match(basename(out.path), /^\d{8}T\d{6}Z-[0-9a-f]{6}\.jsonl$/)
+	const lines = runLines(statusDir)
+	assert.equal(lines[0].event, 'run_started')
+	assert.equal(lines[0].schema, 1)
+	assert.equal(lines[0].deployment, 'prod')
+	assert.equal(lines[0].kind, 'backup')
+	const phases = lines.filter((line) => line.event === 'run_phase').map((line) => line.phase)
+	assert.ok(phases.includes('db_dump'), 'phase event missing')
+	assert.ok(phases.filter((phase) => phase === 'db_dump').length >= 2, 'heartbeat should repeat a phase')
+	const last = lines[lines.length - 1]
+	assert.equal(last.event, 'run_finished')
+	assert.equal(last.result, 'success')
+	assert.equal(last.durationMs, 1234)
+	assert.equal(last.dataSnapshotId, 'abcdef12')
+	assert.equal(last.serverBuildId, 'b1')
 	const months = readdirSync(statusDir)
 	assert.equal(months.length, 1)
 	assert.match(months[0], /^\d{4}-\d{2}$/)
-	assert.equal(statSync(paths.p1).mode & 0o777, 0o644)
-	assert.equal(statSync(join(statusDir, months[0])).mode & 0o777, 0o755)
+	assert.equal(statSync(out.path).mode & 0o777, 0o644)
 	assert.equal(readdirSync(join(statusDir, months[0])).includes('enabled.json'), false)
+})
+
+test('drill run_finished carries recoveryDurationMs', () => {
+	const statusDir = tempDir('bcai-drill-')
+	const r = runPython(
+		[
+			'import sys',
+			'sys.path.insert(0, sys.argv[1])',
+			'from engine import core',
+			"run = core.Run('drill', core.Config('/nonexistent', {'BEECODEAI_BACKUP_DEPLOYMENT': 'prod', 'BEECODEAI_BACKUP_STATUS_DIR': sys.argv[2]}))",
+			'run.start_status()',
+			'run.recovery_duration_ms = 4200',
+			"run.result = 'success'; run.error_code = ''",
+			'run.finalize()',
+		],
+		[bin, statusDir],
+	)
+	assert.equal(r.status, 0, r.stderr)
+	const rec = finishedRecord(statusDir)
+	assert.equal(rec.kind, 'drill')
+	assert.equal(rec.recoveryDurationMs, 4200)
+})
+
+test('dry-run writes no status file', () => {
+	const dir = tempDir('bcai-dryrun-')
+	const statusDir = join(dir, 'status')
+	const cfg = join(dir, 'backup.env')
+	writeFileSync(cfg, 'BEECODEAI_BACKUP_DEPLOYMENT=prod\nBEECODEAI_BACKUP_STATUS_DIR=' + statusDir + '\n')
+	runEntry(['backup', '--dry-run'], { env: { ...process.env, BEECODEAI_BACKUP_ENV_FILE: cfg } })
+	assert.equal(existsSync(statusDir), false)
+})
+
+test('installer keeps enabledAt on repeated enable and renders templates', () => {
+	const dir = tempDir('bcai-enabled-')
+	const r = runPython(
+		[
+			'import importlib.util, sys, json, time',
+			'spec = importlib.util.spec_from_file_location("installer", sys.argv[1])',
+			'mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)',
+			"mod.write_enabled_marker('prod', sys.argv[2])",
+			"first = json.load(open(sys.argv[2] + '/enabled.json'))",
+			'time.sleep(1.1)',
+			"mod.write_enabled_marker('prod', sys.argv[2])",
+			"second = json.load(open(sys.argv[2] + '/enabled.json'))",
+			"rendered = mod.render('ExecStart=__PREFIX__/bin/x __DEPLOYMENT__', 'staging', '/opt/beecodeai/backup-staging')",
+			"print(json.dumps({'first': first['enabledAt'], 'second': second['enabledAt'], 'enabled': second['enabled'], 'rendered': rendered}))",
+		],
+		[join(root, 'install.py'), dir],
+	)
+	assert.equal(r.status, 0, r.stderr)
+	const out = JSON.parse(r.stdout.trim())
+	assert.equal(out.first, out.second)
+	assert.equal(out.enabled, true)
+	assert.equal(out.rendered, 'ExecStart=/opt/beecodeai/backup-staging/bin/x staging')
 })
 
 test('restore refuses the live deployment code', () => {
@@ -214,18 +279,15 @@ test('config parser follows the EnvironmentFile subset', () => {
 test('backup argument errors still write a failure/config status record', () => {
 	const dir = tempDir('bcai-argerr-')
 	const statusDir = join(dir, 'status')
-	mkdirSync(statusDir, { recursive: true })
 	const cfg = join(dir, 'backup.env')
 	writeFileSync(cfg, 'BEECODEAI_BACKUP_DEPLOYMENT=prod\nBEECODEAI_BACKUP_STATUS_DIR=' + statusDir + '\n')
 	const r = runEntry(['backup', '--bogus'], { env: { ...process.env, BEECODEAI_BACKUP_ENV_FILE: cfg } })
 	assert.equal(r.status, 1, r.stderr)
-	const months = readdirSync(statusDir)
-	const files = readdirSync(join(statusDir, months[0]))
-	assert.equal(files.length, 1)
-	const rec = JSON.parse(readFileSync(join(statusDir, months[0], files[0]), 'utf8'))
+	const rec = finishedRecord(statusDir)
 	assert.equal(rec.kind, 'backup')
 	assert.equal(rec.result, 'failure')
 	assert.equal(rec.errorCode, 'config')
+	assert.ok(rec.errorMessage.length > 0)
 })
 
 test('check/restore-drill usage errors exit 2 without a status record', () => {
@@ -246,11 +308,12 @@ test('check/restore-drill write failure/config when the config is unreadable', (
 			},
 		})
 		assert.equal(r.status, 1, command + ' stderr: ' + r.stderr)
-		const rec = statusRecord(statusDir)
+		const rec = finishedRecord(statusDir)
 		assert.equal(rec.kind, command === 'check' ? 'check' : 'drill')
 		assert.equal(rec.result, 'failure')
 		assert.equal(rec.errorCode, 'config')
-		if (command === 'restore-drill') assert.equal(rec.rtoMs, 0)
+		assert.ok(rec.errorMessage.length > 0)
+		if (command === 'restore-drill') assert.equal(rec.recoveryDurationMs, 0)
 	}
 })
 
@@ -268,7 +331,7 @@ test('audit accepts an empty tables map (empty database)', () => {
 	assert.match(r.stdout, /AUDIT OK/)
 })
 
-test('table-count query failure maps to unknown (shell parity)', () => {
+test('table-count query failure maps to unknown', () => {
 	const dir = tempDir('bcai-count-')
 	const fakebin = join(dir, 'fakebin')
 	mkdirSync(fakebin, { recursive: true })
@@ -292,28 +355,33 @@ test('table-count query failure maps to unknown (shell parity)', () => {
 	assert.match(r.stdout, /code=unknown/)
 })
 
-test('backup status directory is created (self-heal) and failure is loud', () => {
-	const dir = tempDir('bcai-statusdir-')
-	const target = join(dir, 'nested', 'status')
+test('unwritable status dir is fail-loud, not silent', () => {
+	const dir = tempDir('bcai-status-fail-')
 	const r = runPython(
 		[
-			'import sys',
+			'import sys, json',
 			'sys.path.insert(0, sys.argv[1])',
 			'from engine import core',
-			'core.ensure_status_dir(sys.argv[2])',
-			'import os',
-			'print("created=" + str(os.path.isdir(sys.argv[2])))',
-			'try:',
-			'    core.ensure_status_dir("/etc/hostname/bcai-nope")',
-			'    print("second-no-raise")',
-			'except core.EngineError as e:',
-			'    print("second-code=" + e.code)',
+			"bad = core.Config('/nonexistent', {'BEECODEAI_BACKUP_DEPLOYMENT': 'prod', 'BEECODEAI_BACKUP_STATUS_DIR': '/etc/hostname/bcai-nope'})",
+			"badrun = core.Run('backup', bad)",
+			'badrun.start_status()',
+			'badrun.finalize()',
+			"good = core.Config('/nonexistent', {'BEECODEAI_BACKUP_DEPLOYMENT': 'prod', 'BEECODEAI_BACKUP_STATUS_DIR': sys.argv[2]})",
+			"goodrun = core.Run('backup', good)",
+			'goodrun.start_status()',
+			"goodrun.result = 'success'; goodrun.error_code = ''",
+			'goodrun.finalize()',
+			"print(json.dumps({'bad': badrun.status_failed, 'badPath': str(badrun.status.path), 'good': goodrun.status_failed, 'goodPath': str(goodrun.status.path)}))",
 		],
-		[bin, target],
+		[bin, dir],
 	)
 	assert.equal(r.status, 0, r.stderr)
-	assert.match(r.stdout, /created=True/)
-	assert.match(r.stdout, /second-code=unknown/)
+	const out = JSON.parse(r.stdout.trim())
+	assert.equal(out.bad, true)
+	assert.equal(out.badPath, 'None')
+	assert.equal(out.good, false)
+	assert.match(out.goodPath, /\.jsonl$/)
+	assert.match(r.stderr, /cannot create status file/)
 })
 
 test('installer fails loud when systemctl enable/daemon-reload fails', () => {
@@ -327,9 +395,9 @@ test('installer fails loud when systemctl enable/daemon-reload fails', () => {
 			'spec = importlib.util.spec_from_file_location("installer", sys.argv[1])',
 			'mod = importlib.util.module_from_spec(spec)',
 			'spec.loader.exec_module(mod)',
-			'for name in ("enable_timers", "daemon_reload"):',
+			'for name, args in (("enable_timers", ("prod",)), ("daemon_reload", ())):',
 			'    try:',
-			'        getattr(mod, name)()',
+			'        getattr(mod, name)(*args)',
 			'        print(name + "=no-raise")',
 			'    except mod.InstallError:',
 			'        print(name + "=InstallError")',

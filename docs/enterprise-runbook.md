@@ -288,6 +288,15 @@ COPY (SELECT * FROM "auditEvents" WHERE "createdAt" >= $1 AND "createdAt" < $2 O
 - **回滚注意**：建表迁移 `0056_audit-events` 不是普通可回滚变更；回滚 = DROP 表 = 丢全部审计历史，上线后按运维变更流程处理。
 - **可用性耦合**：审计与业务同库；B 类动作（凭证 / 模型 reveal 与物化、`audit/list`、`computer/runtimeInstall`）审计写失败即 fail-closed 报错，不会返回成功。
 
+### 2.10 自动备份组件（宿主，按部署）
+
+宿主自动备份组件（`deploy/enterprise/backup/`）与 Server 分开安装，每个部署一套。Server 容器只读挂载该部署的状态目录：
+
+- 宿主状态目录：`/var/lib/beecodeai-backup/status/<部署>`；`deploy.sh` 按 `--deployment` 创建该目录（0755）并只读挂载到容器 `/var/lib/beecodeai-backup/status:ro`。
+- 备份组件安装：`cd deploy/enterprise/backup && sudo ./install.py --deployment <部署>`；一台宿主可装多个部署，互不影响。
+- 状态契约（JSONL 事件、字段、错误码、进行中判定、多部署共享 USB 盘的串行规则）见 `deploy/enterprise/backup/README.md §状态目录契约`。
+- 排障：`deploy/enterprise/deploy.sh status --deployment <部署>` 会打印备份状态目录、是否启用与最近一次运行文件。
+
 ## 3. daemon 安装与升级
 
 ### 3.1 新装（必须人工执行）

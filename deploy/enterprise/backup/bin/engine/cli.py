@@ -7,19 +7,11 @@ import sys
 import traceback
 
 from . import audit, backup, check, drill, restore
-from .core import EngineError, log
-
-
-class Termination(Exception):
-    """Raised from a signal handler so finally blocks run before exiting."""
-
-    def __init__(self, signum: int):
-        super().__init__(f"terminated by signal {signum}")
-        self.signum = signum
+from .core import EngineError, Interrupted, log
 
 
 def _handler(signum, _frame):
-    raise Termination(signum)
+    raise Interrupted(signum)
 
 
 def _install_signal_handlers() -> None:
@@ -54,7 +46,7 @@ def main(argv) -> int:
     except EngineError as exc:
         log(f"ERROR[{exc.code}]: {exc}")
         return 1
-    except Termination as exc:
+    except Interrupted as exc:
         log(str(exc))
         return 128 + exc.signum
     except SystemExit:

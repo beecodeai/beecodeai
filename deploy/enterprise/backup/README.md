@@ -11,7 +11,7 @@
 | **RTO** | 出事到系统恢复可用要多久 | **目标 ≤ 30 分钟**；实际耗时以恢复演练记录为准 |
 
 - 备份越勤，RPO 越小，但占空间、耗时间越多。默认每日一次（凌晨低峰）。
-- **RTO ≤ 30 分钟是目标值**；每次演练由 `beecodeai-backup restore-drill` 记录实际 `rtoMs`。
+- **RTO ≤ 30 分钟是目标值**；每次演练由 `beecodeai-backup restore-drill` 记录实际 `recoveryDurationMs`。
 
 ## 为什么用逻辑备份（pg_dump），不用物理备份（pg_basebackup/WAL + PITR）
 
@@ -53,56 +53,66 @@
 
 ## 状态目录契约（供 Server / APP 只读消费）
 
-宿主目录 `/var/lib/beecodeai-backup/status`：
+宿主目录按部署隔离：`/var/lib/beecodeai-backup/status/{部署}`。
 
-```text
-status/
-  enabled.json                    # 启用标记（install.py 写；备份命令不改）
-  2026-10/
-    20261006T120000Z-12345.json   # 一次运行一个文件（按文件名即时间排序）
-```
+~~~text
+status/{部署}/
+  enabled.json                         启用标记（install.py 写）
+  {YYYY-MM}/
+    {runId}.jsonl                      一次运行一个文件，runId = 启动时刻-6位随机
+~~~
 
-- 状态文件字段（`schema=1`）：`kind`（backup/check/drill）、`runId`、`startedAt`、`finishedAt`、`durationMs`、`result`、`errorCode`、`deployment`、`dbDumpBytes`、`attachmentsBytes`、`repoTotalBytes`、`snapshotId`、`serverBuildId`；演练额外写 `rtoMs`；**不含任何密钥**。目录 0755 / 文件 0644。
-- `enabled.json`（**顶层，不进月目录**）：`{"schema":1,"enabled":true,"deployment":"prod","since":"..."}`。**install.py 安装并 enable timer 时写入，`--disable`/`--uninstall` 删除；备份命令不生成、不改写它**。
+- 每个 JSONL 文件是一行一个 JSON 对象的事件行：
+  - `run_started`：`schema`、`event`、`deployment`、`kind`、`runId`、`occurredAt`。
+  - `run_phase`：上述字段 + `phase`（backup：preflight / db_dump / attachments / manifest / data_repo / key_repo；check：data_check / key_check；drill：restore / audit / smoke）。
+  - `run_finished`：上述字段 + `result`、`errorCode`、`errorMessage`（引擎写的中文错误说明，≤300 字符、不含密钥）、`durationMs`、`dbDumpBytes`、`attachmentsBytes`、`repoTotalBytes`、`dataSnapshotId`、`serverBuildId`；drill 另有 `recoveryDurationMs`。
+- 写入规则：文件首次 append 时创建；每条一次 write + fsync，只追加、不重写；状态目录 0755、文件与 `enabled.json` 0644。长阶段每 5 分钟追加一次同 `phase` 的心跳。
+- 进行中判定：最新一次运行没有 `run_finished`，且最后一条事件在 15 分钟内。超过即「上次未完成」。SIGTERM / SIGINT 会写 `run_finished`；只有 SIGKILL / OOM / 掉电留下没有结束行的文件。
+- `enabled.json`：`{"schema":1,"enabled":true,"deployment":"prod","enabledAt":"..."}`。**install.py 安装并 enable 时写入，`--disable`/`--uninstall` 删除；备份命令不生成、不改写**。重复 `--enable`（如升级重跑）保留原 `enabledAt`，避免重置「从未成功」的宽限。
 - 三态：① 无 `enabled.json` → 未配置自动备份；② 有标记、无历史 → 已开启但未跑过；③ 有标记 + 最近记录 → 按 `result` 判断健康。
-- 下游（Server RPC / Web / APP）只读该目录；枚举历史只读月目录，**不得把 `enabled.json` 当记录**。
+- 下游只读该目录；枚举 `{YYYY-MM}/*.jsonl`，坏行 / 半行 / 未知 event / `schema` 不等于 1 的行跳过，没有合法 `run_started` 的文件跳过。
 
-## 安装 / 启停
+## 安装 / 启停（每个部署一套）
 
-```bash
-# 需要 root
-sudo ./install.py --prefix /opt/beecodeai/backup --deployment prod
+~~~bash
+# 需要 root；默认前缀 /opt/beecodeai/backup-<部署>
+sudo ./install.py --deployment prod
 
 # 停用（保留脚本与单元，删除启用标记）
-sudo ./install.py --disable
-# 卸载（删除脚本与单元，保留配置与状态）
-sudo ./install.py --uninstall
-```
+sudo ./install.py --disable --deployment prod
+# 卸载（删除该部署的脚本与单元，保留配置与状态）
+sudo ./install.py --uninstall --deployment prod
+~~~
 
-安装后：程序在 `/opt/beecodeai/backup/bin/`（Python3 实现，仅标准库；宿主需 `python3` ≥ 3.8），配置 `/etc/beecodeai/backup.env`，systemd 单元：
-- `beecodeai-backup.timer`（每日 02:00）
-- `beecodeai-restore-drill.timer`（每周日 04:00：先 `restic check --read-data` 全量校验两个仓库，再恢复演练）
+安装后（以 prod 为例）：
+- 代码：`/opt/beecodeai/backup-prod/bin/`
+- 配置：`/etc/beecodeai/backup-prod.env`
+- 口令：`/etc/beecodeai/restic-prod-password`、`/etc/beecodeai/restic-prod-key-password`
+- 状态：`/var/lib/beecodeai-backup/status/prod`
+- 单元：`beecodeai-backup-prod.timer`（每日 02:00）、`beecodeai-restore-drill-prod.timer`（每周日 04:00：先 `restic check --read-data` 全量校验两个仓库，再恢复演练）
+
+同一台宿主机可以安装多个部署（各自代码、配置、口令、仓库、状态、单元），互不影响；共享一块 USB 盘时用按盘的 flock 串行，一个部署卸载不会撞上另一个部署。
 
 ## 首次使用（一次性）
 
-```bash
+~~~bash
 # 1) 装 restic（宿主机）
 sudo apt-get install -y restic
 # 2) 整盘重建 U 盘（ext4）+ 哨兵 + 固定挂载，见 §U 盘初始化
 # 3) 安装组件（创建口令文件、启用定时器、写 enabled.json）
 sudo ./install.py --enable --deployment prod
-# 4) 按实际部署编辑 /etc/beecodeai/backup.env
+# 4) 按实际部署编辑 /etc/beecodeai/backup-prod.env
 # 5) 挂载 U 盘后初始化两个 restic 仓库
 sudo mount /dev/disk/by-uuid/<uuid> /mnt/beecodeai-backup
-sudo ./install.py --init-repos
+sudo ./install.py --init-repos --deployment prod
 sudo umount /mnt/beecodeai-backup
 # 6) 首发备份
-sudo systemctl start beecodeai-backup.service
-```
+sudo systemctl start beecodeai-backup-prod.service
+~~~
 
-> `/etc/beecodeai/restic-password`、`/etc/beecodeai/restic-key-password` 由 `install.py` 生成（0600），**必须另做离线副本**；丢失则仓库打不开。
+> `/etc/beecodeai/restic-prod-password`、`/etc/beecodeai/restic-prod-key-password` 由 `install.py` 生成（0600），**必须另做离线副本**；丢失则仓库打不开。
 >
-> **演练不需要凭据**：`beecodeai-restore-drill.service` 只读 `backup.env`，不读取任何演练账号/令牌；恢复验证靠数据核对 + 隔离 Server 的公开健康检查。旧环境遗留的 `/etc/beecodeai/drill.env` 由运维在部署时手工删除。
+> **演练不需要凭据**：`beecodeai-restore-drill-prod.service` 只读 `backup-prod.env`，不读取任何演练账号/令牌；恢复验证靠数据核对 + 隔离 Server 的公开健康检查。
 
 ## U 盘初始化（一次性）
 
@@ -130,14 +140,14 @@ sudo umount /mnt/beecodeai-backup
 
 ## 手动运行
 
-```bash
-sudo systemctl start beecodeai-backup.service
-sudo /opt/beecodeai/backup/bin/beecodeai-backup backup --dry-run   # 预检 + 密钥扫描，不入库
-sudo /opt/beecodeai/backup/bin/beecodeai-backup check
-sudo /opt/beecodeai/backup/bin/beecodeai-backup restore-drill [--keep]
-```
+~~~bash
+sudo systemctl start beecodeai-backup-prod.service
+sudo BEECODEAI_BACKUP_ENV_FILE=/etc/beecodeai/backup-prod.env /opt/beecodeai/backup-prod/bin/beecodeai-backup backup --dry-run
+sudo BEECODEAI_BACKUP_ENV_FILE=/etc/beecodeai/backup-prod.env /opt/beecodeai/backup-prod/bin/beecodeai-backup check
+sudo BEECODEAI_BACKUP_ENV_FILE=/etc/beecodeai/backup-prod.env /opt/beecodeai/backup-prod/bin/beecodeai-backup restore-drill [--keep]
+~~~
 
-> `check` 不接受参数、`restore-drill` 只接受 `--keep`，多余参数会报错并以退出码 2 结束（不写状态）；`backup` 参数错误会写 `failure/config` 并以 1 退出。
+> `--dry-run` 不写状态文件；`check` 不接受参数、`restore-drill` 只接受 `--keep`，多余参数会报错并以退出码 2 结束（不写状态）；`backup` 参数错误会写 `failure/config` 并以 1 退出。
 
 ## 恢复手册
 
@@ -161,24 +171,24 @@ sudo /opt/beecodeai/backup/bin/beecodeai-backup restore --deployment drill \
 1. 从数据仓 + 密钥仓恢复 latest 到隔离代号（独立容器/卷/网络/端口，绝不沿用 `prod`）。
 2. `beecodeai-backup audit` 校验：dump sha256 ↔ MANIFEST、附件文件数/字节 ↔ MANIFEST、**逐表行数（恢复 ↔ MANIFEST）**；与 live 库无关。
 3. 起隔离 Server → `POST /api/server/health`（公开健康检查；演练不依赖任何账号）。
-4. 把实际恢复耗时写为状态字段 `rtoMs`；`--keep` 保留隔离资源用于排查。
+4. 把实际恢复耗时写为状态字段 `recoveryDurationMs`；`--keep` 保留隔离资源用于排查。
 
 ## 失败与告警边界
 
 - 备份/校验/演练失败时：命令**非 0 退出**、状态文件写 `result=failure` + `errorCode`、systemd 单元 failed；统一退出清理覆盖所有退出路径（含失败与信号），并保证卸载 U 盘、删除暂存、不残留挂载。
-- **定时器重叠**（每日备份 / 每周校验+演练）由 flock 串行化，后到者写 `result=skipped` + `errorCode=locked` 并成功退出——跳过不是失败，不触发告警。
+- **定时器重叠**：同一部署的任务由该部署的 flock 串行化，后到者写 `result=skipped` + `errorCode=locked` 并成功退出（跳过不是失败、不触发告警）；同一块 USB 盘由按盘的 flock 串行，避免一个部署卸载时撞上另一个部署。
 - **失败可见性靠 App 界面**：本组件只写状态目录，由 Server/APP 只读消费展示；宿主**不主动外发**通知（无 Webhook / 邮件 / dead-man 外发）。
 - 排查：`journalctl -u beecodeai-backup.service`、`mountpoint -q /mnt/beecodeai-backup`、状态目录最近一条。
 
 ## 目录结构
 
-```text
+~~~text
 deploy/enterprise/backup/
   README.md
   install.py
   bin/beecodeai-backup
   bin/engine/{core,backup,restore,drill,check,audit,cli}.py
-  config/backup.env.example
-  systemd/{beecodeai-backup,beecodeai-restore-drill}.{service,timer}
+  config/backup.env.example           含 __DEPLOYMENT__ / __PREFIX__ 占位符
+  systemd/{beecodeai-backup,beecodeai-restore-drill}.{service,timer}   安装时按部署渲染
   tests/backup-contract.test.mjs
-```
+~~~

@@ -32,9 +32,8 @@ readonly POSTGRES_IMAGE=postgres:17.11-bookworm
 readonly MEILISEARCH_IMAGE=getmeili/meilisearch:v1.53.1
 readonly SERVER_CONTAINER_PORT=9630
 readonly DEFAULT_PORT=9630
-# 宿主备份组件的状态目录（契约固定路径）；只读挂载进 Server 容器。
-# BEECODEAI_DEPLOY_BACKUP_STATUS_DIR 是内部覆盖点（部署测试/自定义备份配置），默认契约路径。
-readonly BACKUP_STATUS_DIR="${BEECODEAI_DEPLOY_BACKUP_STATUS_DIR:-/var/lib/beecodeai-backup/status}"
+# 宿主备份组件的状态目录（按部署隔离，见 deploy/enterprise/backup/README.md）。
+# 因为依赖 --deployment，赋值在参数解析完成之后（见下方 BACKUP_STATUS_DIR）。
 readonly PUBLIC_URL_PATTERN='^https?://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$'
 # Server env keys owned by deploy.sh. external.env may set any other
 # BEECODEAI_SERVER_* key, but these would break deployment identity, paths,
@@ -1000,6 +999,22 @@ do_status() {
   local status
   status=$(docker inspect --format '{{.State.Health.Status}}' "$SERVER_CONTAINER" 2>/dev/null || true)
   [[ -n "$status" ]] && log "Server health:  $status"
+  log "Backup status:  $BACKUP_STATUS_DIR"
+  local latest=""
+  if [[ -r "$BACKUP_STATUS_DIR" ]]; then
+    if [[ -f "$BACKUP_STATUS_DIR/enabled.json" ]]; then
+      latest=$(find "$BACKUP_STATUS_DIR" -mindepth 2 -maxdepth 2 -name '*.jsonl' -printf '%p\n' 2>/dev/null | sort | tail -1)
+      if [[ -n "$latest" ]]; then
+        log "Backup enabled:  yes; latest run: ${latest#"$BACKUP_STATUS_DIR"/}"
+      else
+        log "Backup enabled:  yes; no run file yet"
+      fi
+    else
+      log "Backup enabled:  no (enabled.json missing)"
+    fi
+  else
+    log "Backup enabled:  unknown (status dir not readable)"
+  fi
   return 0
 }
 
@@ -1038,6 +1053,8 @@ PROJECT="beecodeai-$DEPLOYMENT"
 POSTGRES_CONTAINER="beecodeai-postgres-$DEPLOYMENT"
 MEILISEARCH_CONTAINER="beecodeai-meilisearch-$DEPLOYMENT"
 SERVER_CONTAINER="beecodeai-server-$DEPLOYMENT"
+# 每个部署只挂载自己的备份状态目录；BEECODEAI_DEPLOY_BACKUP_STATUS_DIR 是内部覆盖点。
+BACKUP_STATUS_DIR="${BEECODEAI_DEPLOY_BACKUP_STATUS_DIR:-/var/lib/beecodeai-backup/status/$DEPLOYMENT}"
 
 if [[ -f "$STATE_FILE" ]]; then
   set -a

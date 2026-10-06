@@ -14,16 +14,16 @@ function run(overrides: Partial<BackupRun> = {}): BackupRun {
     startedAt: '2026-10-06T02:00:00Z',
     finishedAt: '2026-10-06T02:12:00Z',
     durationMs: 720000,
+    phase: '',
     result: 'success',
     resultText: '成功',
-    tone: 'success',
     errorCode: '',
-    errorText: '',
+    errorMessage: '',
     deployment: 'prod',
     dbDumpBytes: 0,
     attachmentsBytes: 0,
     repoTotalBytes: 0,
-    snapshotId: '',
+    dataSnapshotId: '',
     serverBuildId: '',
     ...overrides,
   }
@@ -33,12 +33,13 @@ function status(overrides: Partial<BackupStatus> = {}): BackupStatus {
   return {
     available: true,
     configured: true,
-    enabledSince: '2026-10-01T00:00:00Z',
-    notRunAfterMs: 93600000,
+    enabledAt: '2026-10-01T00:00:00Z',
+    running: null,
+    interrupted: null,
     latestBackup: null,
     latestSuccess: null,
     latestDrill: null,
-    alert: { active: false, reason: null, text: null, happenedAt: null, everSucceeded: false },
+    alert: { active: false, reason: null, text: null, happenedAt: null },
     history: [],
     nextCursor: null,
     ...overrides,
@@ -76,12 +77,14 @@ describe('backup status store', () => {
 
   it('merges history on load more and passes the cursor', async () => {
     backupStatus
-      .mockResolvedValueOnce(status({ history: [run()], nextCursor: '2026-10/x.json' }))
+      .mockResolvedValueOnce(
+        status({ history: [run()], nextCursor: '2026-10/20261003T020000Z-abc123.jsonl' }),
+      )
       .mockResolvedValueOnce(status({ history: [run({ runId: 'r2' })], nextCursor: null }))
     useBackupStatusStore.getState().setEnabled(true)
     await useBackupStatusStore.getState().refresh()
     await useBackupStatusStore.getState().loadMore()
-    expect(backupStatus).toHaveBeenLastCalledWith('2026-10/x.json')
+    expect(backupStatus).toHaveBeenLastCalledWith('2026-10/20261003T020000Z-abc123.jsonl')
     expect(useBackupStatusStore.getState().status?.history).toHaveLength(2)
     expect(useBackupStatusStore.getState().status?.nextCursor).toBeNull()
   })

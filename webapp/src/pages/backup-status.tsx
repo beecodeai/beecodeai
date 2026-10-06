@@ -28,24 +28,41 @@ const TONE_STYLE = {
   mute: 'bg-muted text-muted-foreground',
 } as const
 
-const DOT_STYLE = {
+const DOT_STYLE: Record<string, string> = {
   success: 'bg-emerald-500',
   failure: 'bg-rose-500',
   skipped: 'bg-amber-500',
-  neutral: 'bg-gray-400',
-} as const
+}
 
 const KIND_LABEL: Record<string, string> = { backup: '备份', check: '校验', drill: '演练' }
 
+const PHASE_LABEL: Record<string, string> = {
+  preflight: '预检',
+  db_dump: '导出数据库',
+  attachments: '备份附件',
+  manifest: '生成备份清单',
+  data_repo: '写入数据仓',
+  key_repo: '写入密钥仓',
+  data_check: '校验数据仓',
+  key_check: '校验密钥仓',
+  restore: '恢复数据',
+  audit: '数据审计',
+  smoke: '服务健康验证',
+}
+
+function kindLabel(kind: string): string {
+  return KIND_LABEL[kind] ?? '备份'
+}
+
 function formatDurationText(ms: number): string {
   const totalSeconds = Math.max(0, Math.round(ms / 1000))
-  if (totalSeconds < 60) return `${totalSeconds} 秒`
+  if (totalSeconds < 60) return totalSeconds + ' 秒'
   const minutes = Math.floor(totalSeconds / 60)
   const seconds = totalSeconds % 60
-  if (minutes < 60) return seconds === 0 ? `${minutes} 分` : `${minutes} 分 ${seconds} 秒`
+  if (minutes < 60) return seconds === 0 ? minutes + ' 分' : minutes + ' 分 ' + seconds + ' 秒'
   const hours = Math.floor(minutes / 60)
   const rest = minutes % 60
-  return rest === 0 ? `${hours} 小时` : `${hours} 小时 ${rest} 分`
+  return rest === 0 ? hours + ' 小时' : hours + ' 小时 ' + rest + ' 分'
 }
 
 interface CardPresentation {
@@ -72,12 +89,36 @@ function present(status: BackupStatus): CardPresentation {
       icon: DatabaseBackup,
     }
   }
+  if (status.running !== null) {
+    const run = status.running
+    const phase = PHASE_LABEL[run.phase] ?? ''
+    return {
+      tone: 'info',
+      label: kindLabel(run.kind) + '进行中',
+      description:
+        '开始于 ' +
+        formatTime(Date.parse(run.startedAt)) +
+        ' · 已运行 ' +
+        formatDurationText(run.durationMs) +
+        (phase === '' ? '' : ' · 当前：' + phase),
+      icon: Loader2,
+    }
+  }
+  if (status.interrupted !== null) {
+    const run = status.interrupted
+    return {
+      tone: 'warn',
+      label: '上次' + kindLabel(run.kind) + '未完成',
+      description: '开始于 ' + formatDateTime(Date.parse(run.startedAt)) + '，未正常结束。',
+      icon: AlertTriangle,
+    }
+  }
   if (status.alert.reason === 'failure') {
     return {
       tone: 'bad',
       label: '备份失败',
-      // 标题已经是「备份失败」，描述直接用具体原因，避免「备份失败 / 备份失败：…」重复。
-      description: status.latestBackup?.errorText || '最近一次备份失败，请查看服务器宿主日志。',
+      // 标题已经是「备份失败」，描述直接用具体原因，避免重复。
+      description: status.latestBackup?.errorMessage || '最近一次备份失败，请查看服务器宿主日志。',
       icon: AlertTriangle,
     }
   }
@@ -93,7 +134,7 @@ function present(status: BackupStatus): CardPresentation {
     return {
       tone: 'ok',
       label: '备份正常',
-      description: `最近一次备份成功 · ${formatTime(Date.parse(status.latestSuccess.finishedAt))}`,
+      description: '最近一次备份成功 · ' + formatTime(Date.parse(status.latestSuccess.finishedAt)),
       icon: CheckCircle2,
     }
   }
@@ -126,11 +167,11 @@ export function BackupStatusPage() {
     return <PermissionDeniedPage title="备份状态" hint="备份状态仅超级管理员可用" />
   }
 
-  const showEnabledSince =
+  const showEnabledAt =
     status?.configured &&
     status.latestSuccess === null &&
     status.alert.reason !== 'failure' &&
-    status.enabledSince !== null
+    status.enabledAt !== null
 
   return (
     <PageLayout className="bg-muted/30">
@@ -173,12 +214,12 @@ export function BackupStatusPage() {
               </div>
             )}
 
-            {showEnabledSince && (
+            {showEnabledAt && (
               <section className="overflow-hidden rounded-2xl bg-background shadow-sm">
                 <SectionTitle icon={Database} title="自动备份" />
                 <DetailRow
                   label="启用时间"
-                  value={formatDateTime(Date.parse(status.enabledSince as string))}
+                  value={formatDateTime(Date.parse(status.enabledAt as string))}
                 />
               </section>
             )}
@@ -208,12 +249,12 @@ export function BackupStatusPage() {
                       }
                     />
                   )}
-                {status.latestBackup.snapshotId !== '' && (
-                  <DetailRow label="快照" value={status.latestBackup.snapshotId} />
+                {status.latestBackup.dataSnapshotId !== '' && (
+                  <DetailRow label="快照" value={status.latestBackup.dataSnapshotId} />
                 )}
                 {status.latestBackup.result === 'failure' && (
                   <ErrorDetail
-                    title={status.latestBackup.errorText || '备份失败'}
+                    title={status.latestBackup.errorMessage || '备份失败'}
                     value={status.latestBackup.errorCode || 'unknown'}
                   />
                 )}
@@ -230,10 +271,10 @@ export function BackupStatusPage() {
                       label="时间"
                       value={formatDateTime(Date.parse(status.latestDrill.finishedAt))}
                     />
-                    {status.latestDrill.rtoMs !== undefined && (
+                    {status.latestDrill.recoveryDurationMs !== undefined && (
                       <DetailRow
                         label="恢复耗时 (RTO)"
-                        value={formatDurationText(status.latestDrill.rtoMs)}
+                        value={formatDurationText(status.latestDrill.recoveryDurationMs)}
                       />
                     )}
                   </>
@@ -247,7 +288,7 @@ export function BackupStatusPage() {
               <section className="overflow-hidden rounded-2xl bg-background shadow-sm">
                 <SectionTitle icon={Clock} title="最近记录" />
                 {status.history.map((run) => (
-                  <RunRow key={`${run.runId}:${run.finishedAt}`} run={run} />
+                  <RunRow key={run.runId + ':' + run.finishedAt} run={run} />
                 ))}
                 {loadMoreError && (
                   <p className="border-t border-border px-4 py-3 text-sm text-rose-600">
@@ -293,17 +334,22 @@ function StatusCard({ status }: { status: BackupStatus }) {
 function RunRow({ run }: { run: BackupRun }) {
   return (
     <div className="flex items-start gap-3 border-t border-border px-4 py-3 first:border-t-0">
-      <span className={cn('mt-1.5 h-2 w-2 shrink-0 rounded-full', DOT_STYLE[run.tone])} />
+      <span
+        className={cn(
+          'mt-1.5 h-2 w-2 shrink-0 rounded-full',
+          DOT_STYLE[run.result] ?? 'bg-gray-400',
+        )}
+      />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2 text-sm">
-          <span className="font-medium">{KIND_LABEL[run.kind] ?? run.kind}</span>
+          <span className="font-medium">{kindLabel(run.kind)}</span>
           <span className="text-muted-foreground">{run.resultText}</span>
         </div>
         <p className="mt-0.5 text-xs text-muted-foreground">
           {formatDateTime(Date.parse(run.finishedAt))} · {formatDurationText(run.durationMs)}
         </p>
-        {run.result === 'failure' && run.errorText !== '' && (
-          <p className="mt-1 text-xs text-rose-700">{run.errorText}</p>
+        {run.result === 'failure' && run.errorMessage !== '' && (
+          <p className="mt-1 text-xs text-rose-700">{run.errorMessage}</p>
         )}
       </div>
     </div>

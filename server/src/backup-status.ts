@@ -3,46 +3,33 @@ import { join } from 'node:path'
 import { RpcError } from './errors.js'
 
 /**
- * 宿主自动备份状态目录的只读消费者（任务 #43869）。
+ * 宿主自动备份状态目录的只读消费者（任务 #43881）。
  *
  * 数据源契约见 deploy/enterprise/backup/README.md §状态目录契约：
- *   <dir>/enabled.json                       启用标记（顶层，非记录）
- *   <dir>/<YYYY-MM>/<时间戳>-<RUN_ID>.json    每次运行一条记录
+ *   <dir>/enabled.json                         启用标记（顶层，非运行记录）
+ *   <dir>/<YYYY-MM>/<启动时刻>-<6位随机>.jsonl  一次运行一个文件，事件行
  *
- * 本模块只读目录；失败/未执行判定全部收在这里，Web/APP 只消费结果。
+ * 每个文件是 run_started / run_phase / run_finished 事件行。一个文件折叠成一个
+ * 运行：没有合法 run_started 的文件跳过；没有 run_finished 的即未完成。进行中
+ * 与未完成的判定只看最新一次运行，避免更早的悬空文件长期污染页面。
  */
 
-/** 未执行阈值：24h 判定周期 + 2h 执行缓冲（备份每日 02:00、单次约 10 分钟，且只在运行结束时写状态）。 */
+/** 未执行阈值：24h 判定周期 + 2h 执行缓冲。 */
 export const BACKUP_NOT_RUN_AFTER_MS = 26 * 60 * 60 * 1000
 /** 历史分页大小。 */
 export const BACKUP_HISTORY_PAGE_SIZE = 20
+/** 未完成阈值：引擎每 5 分钟写一次心跳，超过该时长没有新事件即判未完成。 */
+export const BACKUP_RUNNING_TIMEOUT_MS = 15 * 60 * 1000
 
 const MONTH_PATTERN = /^\d{4}-\d{2}$/
-// 真实文件名带两个时间戳（时间戳-RUN_ID.json）；README 示例是单时间戳。
-// 只要求以 UTC 时间戳开头、以 .json 结尾，不硬编码 RUN_ID 形状。
-const RECORD_FILE_PATTERN = /^\d{8}T\d{6}Z.*\.json$/
+const RUN_FILE_PATTERN = /^\d{8}T\d{6}Z-[0-9a-f]{6}\.jsonl$/
+const RUN_TIMESTAMP_PATTERN = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/
 const ISO_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/
+const SCHEMA = 1
 
-const HUMAN_ERROR_TEXT: Record<string, string> = {
-  unknown: '未知错误，请查看服务器宿主日志',
-  locked: '已有备份任务在运行，本次跳过',
-  dry_run: '预检完成（未写入仓库）',
-  config: '备份配置错误',
-  pg_unhealthy: '数据库容器未就绪',
-  mount_error: '备份盘挂载失败',
-  dump_failed: '数据库导出失败',
-  attachments_failed: '附件备份失败',
-  secret_scan_failed: '检测到密钥混入备份数据',
-  restic_failed: '备份仓库写入失败',
-  check_failed: '备份仓库校验失败',
-  restore_failed: '数据恢复失败',
-  audit_failed: '恢复数据与备份清单不一致',
-  smoke_failed: '恢复后服务验证失败',
-  // 保留用于历史状态记录展示：演练已不再产生该码，但旧记录里可能有，删除会让旧记录降级为“未知错误”。
-  smoke_credentials_missing: '缺少演练凭据，无法完成恢复验证',
-}
+const KIND_LABEL: Record<string, string> = { backup: '备份', check: '校验', drill: '演练' }
 
-export type BackupTone = 'success' | 'failure' | 'skipped' | 'neutral'
+export type BackupAlertReason = 'failure' | 'not_run' | 'interrupted'
 
 export interface BackupRun {
   runId: string
@@ -50,33 +37,33 @@ export interface BackupRun {
   startedAt: string
   finishedAt: string
   durationMs: number
+  phase: string
   result: string
   resultText: string
-  tone: BackupTone
   errorCode: string
-  errorText: string
+  errorMessage: string
   deployment: string
   dbDumpBytes: number
   attachmentsBytes: number
   repoTotalBytes: number
-  snapshotId: string
+  dataSnapshotId: string
   serverBuildId: string
-  rtoMs?: number
+  recoveryDurationMs?: number
 }
 
 export interface BackupAlert {
   active: boolean
-  reason: 'failure' | 'not_run' | null
+  reason: BackupAlertReason | null
   text: string | null
   happenedAt: string | null
-  everSucceeded: boolean
 }
 
 export interface BackupStatus {
   available: boolean
   configured: boolean
-  enabledSince: string | null
-  notRunAfterMs: number
+  enabledAt: string | null
+  running: BackupRun | null
+  interrupted: BackupRun | null
   latestBackup: BackupRun | null
   latestSuccess: BackupRun | null
   latestDrill: BackupRun | null
@@ -88,6 +75,15 @@ export interface BackupStatus {
 interface Entry {
   month: string
   file: string
+  key: string
+}
+
+interface FoldedRun {
+  entry: Entry
+  run: BackupRun
+  startedMs: number
+  lastMs: number
+  finished: boolean
 }
 
 /** 只读 env：未设置即视为「状态目录不可用」，不猜默认路径。 */
@@ -110,61 +106,130 @@ function toNumberValue(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
 
-export function humanizeErrorCode(errorCode: string): string {
-  if (errorCode === '') return ''
-  return HUMAN_ERROR_TEXT[errorCode] ?? '未知错误，请查看服务器宿主日志'
-}
-
-function resultText(result: string, errorCode: string): string {
-  if (result === 'success') return errorCode === 'dry_run' ? '预检' : '成功'
+function resultText(result: string): string {
+  if (result === 'success') return '成功'
   if (result === 'failure') return '失败'
   if (result === 'skipped') return '已跳过'
   return result
 }
 
-function resultTone(result: string, errorCode: string): BackupTone {
-  if (result === 'success') return errorCode === 'dry_run' ? 'neutral' : 'success'
-  if (result === 'failure') return 'failure'
-  if (result === 'skipped') return 'skipped'
-  return 'neutral'
+function entryStartMs(entry: Entry): number {
+  const match = RUN_TIMESTAMP_PATTERN.exec(entry.file)
+  if (match === null) return 0
+  const iso =
+    match[1] +
+    '-' +
+    match[2] +
+    '-' +
+    match[3] +
+    'T' +
+    match[4] +
+    ':' +
+    match[5] +
+    ':' +
+    match[6] +
+    'Z'
+  const ts = Date.parse(iso)
+  return Number.isFinite(ts) ? ts : 0
 }
 
-/** 结构校验：kind/result 必须是非空字符串；其余字段缺失按默认值容错。坏记录返回 null。 */
-function buildRun(json: Record<string, unknown>): BackupRun | null {
-  const kind = json.kind
-  const result = json.result
-  if (typeof kind !== 'string' || kind.length === 0) return null
-  if (typeof result !== 'string' || result.length === 0) return null
-  const errorCode = toStringValue(json.errorCode)
-  const run: BackupRun = {
-    runId: toStringValue(json.runId),
-    kind,
-    startedAt: toStringValue(json.startedAt),
-    finishedAt: toStringValue(json.finishedAt),
-    durationMs: toNumberValue(json.durationMs),
-    result,
-    resultText: resultText(result, errorCode),
-    tone: resultTone(result, errorCode),
-    errorCode,
-    errorText: humanizeErrorCode(errorCode),
-    deployment: toStringValue(json.deployment),
-    dbDumpBytes: toNumberValue(json.dbDumpBytes),
-    attachmentsBytes: toNumberValue(json.attachmentsBytes),
-    repoTotalBytes: toNumberValue(json.repoTotalBytes),
-    snapshotId: toStringValue(json.snapshotId),
-    serverBuildId: toStringValue(json.serverBuildId),
+/** 折叠单个 JSONL 文件；坏行 / 未知 event / schema 不符的行直接跳过。 */
+function foldEntry(entry: Entry, raw: string): FoldedRun | null {
+  let runId = ''
+  let kind = ''
+  let deployment = ''
+  let startedAt = ''
+  let startedMs = 0
+  let lastMs = 0
+  let phase = ''
+  let finished = false
+  let finishedAt = ''
+  let result = ''
+  let errorCode = ''
+  let errorMessage = ''
+  let durationMs = 0
+  let dbDumpBytes = 0
+  let attachmentsBytes = 0
+  let repoTotalBytes = 0
+  let dataSnapshotId = ''
+  let serverBuildId = ''
+  let recoveryDurationMs: number | undefined
+  let started = false
+
+  for (const line of raw.split('\n')) {
+    if (line.trim() === '') continue
+    let json: unknown
+    try {
+      json = JSON.parse(line)
+    } catch {
+      continue
+    }
+    if (json === null || typeof json !== 'object' || Array.isArray(json)) continue
+    const record = json as Record<string, unknown>
+    if (record.schema !== SCHEMA) continue
+    const occurredMs = parseIso(record.occurredAt)
+    const event = record.event
+    if (event === 'run_started') {
+      if (started) continue
+      started = true
+      runId = toStringValue(record.runId)
+      kind = toStringValue(record.kind)
+      deployment = toStringValue(record.deployment)
+      startedAt = toStringValue(record.occurredAt)
+      startedMs = occurredMs ?? entryStartMs(entry)
+      lastMs = startedMs
+    } else if (event === 'run_phase') {
+      if (!started) continue
+      const value = toStringValue(record.phase)
+      if (value !== '') phase = value
+      if (occurredMs !== null) lastMs = Math.max(lastMs, occurredMs)
+    } else if (event === 'run_finished') {
+      if (!started || finished) continue
+      finished = true
+      finishedAt = toStringValue(record.occurredAt)
+      result = toStringValue(record.result)
+      errorCode = toStringValue(record.errorCode)
+      errorMessage = toStringValue(record.errorMessage)
+      durationMs = toNumberValue(record.durationMs)
+      dbDumpBytes = toNumberValue(record.dbDumpBytes)
+      attachmentsBytes = toNumberValue(record.attachmentsBytes)
+      repoTotalBytes = toNumberValue(record.repoTotalBytes)
+      dataSnapshotId = toStringValue(record.dataSnapshotId)
+      serverBuildId = toStringValue(record.serverBuildId)
+      if (
+        typeof record.recoveryDurationMs === 'number' &&
+        Number.isFinite(record.recoveryDurationMs)
+      ) {
+        recoveryDurationMs = record.recoveryDurationMs
+      }
+      if (occurredMs !== null) lastMs = Math.max(lastMs, occurredMs)
+    }
   }
-  if (typeof json.rtoMs === 'number' && Number.isFinite(json.rtoMs)) run.rtoMs = json.rtoMs
-  return run
+
+  if (!started) return null
+  const run: BackupRun = {
+    runId,
+    kind,
+    startedAt,
+    finishedAt,
+    durationMs,
+    phase,
+    result,
+    resultText: finished ? resultText(result) : '',
+    errorCode,
+    errorMessage,
+    deployment,
+    dbDumpBytes,
+    attachmentsBytes,
+    repoTotalBytes,
+    dataSnapshotId,
+    serverBuildId,
+  }
+  if (recoveryDurationMs !== undefined) run.recoveryDurationMs = recoveryDurationMs
+  return { entry, run, startedMs, lastMs, finished }
 }
 
-function compareEntries(left: Entry, right: Entry): number {
-  if (left.month !== right.month) return left.month < right.month ? -1 : 1
-  if (left.file !== right.file) return left.file < right.file ? -1 : 1
-  return 0
-}
-
-/** 月目录白名单 + 月内记录文件白名单，新→旧。目录缺失/不可读返回空。 */
+/** 月目录白名单 + 月内运行文件白名单，新→旧。目录缺失/不可读返回空。 */
 function listEntries(dir: string): Entry[] {
   let months: string[]
   try {
@@ -179,12 +244,12 @@ function listEntries(dir: string): Entry[] {
   for (const month of months) {
     let files: string[]
     try {
-      files = readdirSync(join(dir, month)).filter((name) => RECORD_FILE_PATTERN.test(name))
+      files = readdirSync(join(dir, month)).filter((name) => RUN_FILE_PATTERN.test(name))
     } catch {
       continue
     }
     files.sort((left, right) => right.localeCompare(left))
-    for (const file of files) entries.push({ month, file })
+    for (const file of files) entries.push({ month, file, key: month + '/' + file })
   }
   return entries
 }
@@ -195,33 +260,34 @@ function parseCursor(cursor: string): Entry {
   if (index <= 0 || index === cursor.length - 1) throw new RpcError('InvalidParams', '游标无效')
   const month = cursor.slice(0, index)
   const file = cursor.slice(index + 1)
-  if (!MONTH_PATTERN.test(month) || !RECORD_FILE_PATTERN.test(file)) {
+  if (!MONTH_PATTERN.test(month) || !RUN_FILE_PATTERN.test(file)) {
     throw new RpcError('InvalidParams', '游标无效')
   }
   if (file.includes('/') || file.includes('..')) throw new RpcError('InvalidParams', '游标无效')
-  return { month, file }
+  return { month, file, key: cursor }
 }
 
 function emptyStatus(): BackupStatus {
   return {
     available: false,
     configured: false,
-    enabledSince: null,
-    notRunAfterMs: BACKUP_NOT_RUN_AFTER_MS,
+    enabledAt: null,
+    running: null,
+    interrupted: null,
     latestBackup: null,
     latestSuccess: null,
     latestDrill: null,
-    alert: { active: false, reason: null, text: null, happenedAt: null, everSucceeded: false },
+    alert: { active: false, reason: null, text: null, happenedAt: null },
     history: [],
     nextCursor: null,
   }
 }
 
 /**
- * 读取状态目录并给出失败/未执行判定。
+ * 读取状态目录并给出失败 / 进行中 / 未完成 / 未执行判定。
  * - 目录未挂载或不可读 → available=false。
- * - enabled.json 缺失/坏 JSON/结构不符 → configured=false。
- * - 记录文件坏 JSON/结构不符 → 跳过该文件（不抛 500）。
+ * - enabled.json 缺失 / 坏 JSON / 结构不符 → configured=false。
+ * - 运行文件坏 JSON、坏行、schema 不符 → 跳过，不抛 500。
  */
 export function readBackupStatus(
   dir: string | null,
@@ -231,7 +297,6 @@ export function readBackupStatus(
   if (dir === null) return emptyStatus()
   try {
     if (!statSync(dir).isDirectory()) return emptyStatus()
-    // 目录存在但当前进程不可读（EACCES）同样按「不可用」处理，不误报「自动备份未开启」。
     accessSync(dir, constants.R_OK)
   } catch {
     return emptyStatus()
@@ -240,15 +305,17 @@ export function readBackupStatus(
   const cursor = params.cursor === undefined ? null : parseCursor(params.cursor)
 
   let configured = false
-  let enabledSince: string | null = null
+  let enabledAt: string | null = null
   try {
     const json: unknown = JSON.parse(readFileSync(join(dir, 'enabled.json'), 'utf8'))
     if (json !== null && typeof json === 'object' && !Array.isArray(json)) {
       const record = json as Record<string, unknown>
       if (record.enabled === true) {
         configured = true
-        enabledSince =
-          typeof record.since === 'string' && parseIso(record.since) !== null ? record.since : null
+        enabledAt =
+          typeof record.enabledAt === 'string' && parseIso(record.enabledAt) !== null
+            ? record.enabledAt
+            : null
       }
     }
   } catch {
@@ -256,39 +323,56 @@ export function readBackupStatus(
   }
 
   const entries = listEntries(dir)
-
-  // 解析全部记录（最新的在前）。一天一条、长期保留，几百个小文件可接受。
-  const runs: Array<{ entry: Entry; run: BackupRun; index: number }> = []
-  for (let index = 0; index < entries.length; index += 1) {
-    const entry = entries[index] as Entry
-    let run: BackupRun | null = null
+  const parsed: FoldedRun[] = []
+  for (const entry of entries) {
+    let raw = ''
     try {
-      const json: unknown = JSON.parse(readFileSync(join(dir, entry.month, entry.file), 'utf8'))
-      if (json !== null && typeof json === 'object' && !Array.isArray(json)) {
-        run = buildRun(json as Record<string, unknown>)
-      }
+      raw = readFileSync(join(dir, entry.month, entry.file), 'utf8')
     } catch {
-      run = null
+      continue
     }
-    if (run !== null) runs.push({ entry, run, index })
+    const folded = foldEntry(entry, raw)
+    if (folded !== null) parsed.push(folded)
+  }
+  parsed.sort((left, right) => {
+    if (left.startedMs !== right.startedMs) return right.startedMs - left.startedMs
+    return right.run.runId.localeCompare(left.run.runId)
+  })
+
+  // 进行中 / 未完成只看最新一次运行；更早的悬空文件不再污染页面。
+  const newest = parsed[0]
+  let running: BackupRun | null = null
+  let interrupted: BackupRun | null = null
+  if (newest !== undefined && !newest.finished) {
+    const base: BackupRun = { ...newest.run, finishedAt: '', result: '', resultText: '' }
+    if (now - newest.lastMs <= BACKUP_RUNNING_TIMEOUT_MS) {
+      running = { ...base, durationMs: Math.max(0, now - newest.startedMs), resultText: '进行中' }
+    } else {
+      interrupted = {
+        ...base,
+        durationMs: Math.max(0, newest.lastMs - newest.startedMs),
+        resultText: '未完成',
+      }
+    }
   }
 
-  // latest* 永远是全局最新的记录，与请求的是第几页无关。
+  const finishedRuns = parsed.filter((item) => item.finished)
   let latestBackup: BackupRun | null = null
   let latestSuccess: BackupRun | null = null
   let latestDrill: BackupRun | null = null
-  for (const { run } of runs) {
+  for (const { run } of finishedRuns) {
     const isBackup = run.kind === 'backup'
-    const isExecutedBackup =
+    if (
+      latestBackup === null &&
       isBackup &&
-      (run.result === 'success' || run.result === 'failure') &&
-      run.errorCode !== 'dry_run'
-    if (latestBackup === null && isExecutedBackup) latestBackup = run
+      (run.result === 'success' || run.result === 'failure')
+    ) {
+      latestBackup = run
+    }
     if (
       latestSuccess === null &&
       isBackup &&
       run.result === 'success' &&
-      run.errorCode !== 'dry_run' &&
       parseIso(run.finishedAt) !== null
     ) {
       latestSuccess = run
@@ -297,35 +381,40 @@ export function readBackupStatus(
     if (latestBackup !== null && latestSuccess !== null && latestDrill !== null) break
   }
 
-  // 游标之后（更旧）的连续区间；entries 与 runs 都按新→旧。
+  // 位置键分页：cursor 指向上次返回的最后一条，之后（更旧）继续取。
   let start = 0
   if (cursor !== null) {
-    const found = entries.findIndex((entry) => compareEntries(entry, cursor) < 0)
-    start = found === -1 ? entries.length : found
+    const found = parsed.findIndex((item) => item.entry.key === cursor.key)
+    if (found >= 0) {
+      start = found + 1
+    } else {
+      const cursorMs = entryStartMs(cursor)
+      const older = parsed.findIndex((item) => item.startedMs < cursorMs)
+      start = older === -1 ? parsed.length : older
+    }
   }
-  const pageRuns = runs.filter((item) => item.index >= start)
-  const history = pageRuns.slice(0, BACKUP_HISTORY_PAGE_SIZE).map((item) => item.run)
-  const hasMore = pageRuns.length > BACKUP_HISTORY_PAGE_SIZE
-  const lastPage = pageRuns[BACKUP_HISTORY_PAGE_SIZE - 1]
-  const nextCursor = hasMore && lastPage ? `${lastPage.entry.month}/${lastPage.entry.file}` : null
+  const remaining = parsed.slice(start).filter((item) => item.finished)
+  const history = remaining.slice(0, BACKUP_HISTORY_PAGE_SIZE).map((item) => item.run)
+  const hasMore = remaining.length > BACKUP_HISTORY_PAGE_SIZE
+  const lastPage = remaining[BACKUP_HISTORY_PAGE_SIZE - 1]
+  const nextCursor = hasMore && lastPage !== undefined ? lastPage.entry.key : null
 
-  const alert: BackupAlert = {
-    active: false,
-    reason: null,
-    text: null,
-    happenedAt: null,
-    everSucceeded: false,
-  }
+  const alert: BackupAlert = { active: false, reason: null, text: null, happenedAt: null }
   if (configured) {
-    const successAt = latestSuccess !== null ? parseIso(latestSuccess.finishedAt) : null
-    alert.everSucceeded = successAt !== null
-    const since = parseIso(enabledSince)
-    if (latestBackup !== null && latestBackup.result === 'failure') {
+    if (interrupted !== null) {
+      alert.active = true
+      alert.reason = 'interrupted'
+      alert.text = '上次' + (KIND_LABEL[interrupted.kind] ?? '备份') + '未完成'
+      alert.happenedAt = interrupted.startedAt || null
+    } else if (latestBackup !== null && latestBackup.result === 'failure') {
       alert.active = true
       alert.reason = 'failure'
-      alert.text = `备份失败：${latestBackup.errorText || '未知原因'}`
+      alert.text =
+        '备份失败：' + (latestBackup.errorMessage || latestBackup.errorCode || '未知原因')
       alert.happenedAt = latestBackup.finishedAt || null
     } else {
+      const successAt = latestSuccess !== null ? parseIso(latestSuccess.finishedAt) : null
+      const since = parseIso(enabledAt)
       let stale: boolean
       if (successAt !== null) stale = now - successAt >= BACKUP_NOT_RUN_AFTER_MS
       else if (since !== null) stale = now - since >= BACKUP_NOT_RUN_AFTER_MS
@@ -339,7 +428,7 @@ export function readBackupStatus(
             : since !== null
               ? '已开启超过 24 小时，仍没有成功备份'
               : '自动备份已开启，但还没有成功备份记录'
-        alert.happenedAt = latestSuccess?.finishedAt ?? enabledSince
+        alert.happenedAt = latestSuccess?.finishedAt ?? enabledAt
       }
     }
   }
@@ -347,8 +436,9 @@ export function readBackupStatus(
   return {
     available: true,
     configured,
-    enabledSince,
-    notRunAfterMs: BACKUP_NOT_RUN_AFTER_MS,
+    enabledAt,
+    running,
+    interrupted,
     latestBackup,
     latestSuccess,
     latestDrill,
