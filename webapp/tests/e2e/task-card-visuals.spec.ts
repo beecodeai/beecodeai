@@ -224,7 +224,7 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   finishTrigger?.()
 })
 
-test('shows workflow, privilege and auto follow-up markers in the task detail title bar', async ({
+test('shows workflow and privilege markers in the task detail title bar', async ({
   page,
 }, testInfo) => {
   await page.setViewportSize({ width: 360, height: 900 })
@@ -235,7 +235,6 @@ test('shows workflow, privilege and auto follow-up markers in the task detail ti
 
   await expect(titleBar.getByText('审查', { exact: true })).toBeVisible()
   await expect(titleBar.getByLabel('特权模式已开启')).toBeVisible()
-  await expect(titleBar.getByLabel('自动跟进已开启')).toBeVisible()
 
   const screenshot = testInfo.outputPath('task-detail-title-workflow-markers-360.png')
   await page.screenshot({ path: screenshot, fullPage: true })
@@ -245,7 +244,7 @@ test('shows workflow, privilege and auto follow-up markers in the task detail ti
   })
 })
 
-test('pins and unpins from the task detail title bar', async ({ page }, testInfo) => {
+test('pins and unpins from the task detail settings', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 360, height: 900 })
   await page.goto('/')
   await expandClosedGroup(page)
@@ -254,9 +253,6 @@ test('pins and unpins from the task detail title bar', async ({ page }, testInfo
   await expect(pinnedGroup).toContainText('Session 状态视觉验收')
   await expect(pinnedGroup).toContainText('每日需求整理')
   await expect(pinnedGroup).toContainText('已完成的历史任务')
-  await expect(page.getByRole('button', { name: '置顶任务', exact: true })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: '取消置顶', exact: true })).toHaveCount(0)
-
   const homepageScreenshot = testInfo.outputPath('task-pinned-group-360.png')
   await page.screenshot({ path: homepageScreenshot, fullPage: true })
   await testInfo.attach('task-pinned-group-360', {
@@ -264,9 +260,10 @@ test('pins and unpins from the task detail title bar', async ({ page }, testInfo
     contentType: 'image/png',
   })
 
-  await page.getByRole('button', { name: '打开任务 暂无 Agent 的待办任务' }).click()
-  const pinButton = page.getByRole('button', { name: '置顶任务', exact: true })
+  await page.goto('/home/tasks/84/edit')
+  const pinButton = page.getByRole('button', { name: '置顶', exact: true })
   await expect(pinButton).toBeVisible()
+  await expect(pinButton).toHaveText('置顶')
 
   const unpinnedDetailScreenshot = testInfo.outputPath('task-detail-unpinned-360.png')
   await page.screenshot({ path: unpinnedDetailScreenshot, fullPage: true })
@@ -276,7 +273,7 @@ test('pins and unpins from the task detail title bar', async ({ page }, testInfo
   })
 
   await pinButton.click()
-  await expect(page.getByRole('button', { name: '取消置顶', exact: true })).toBeVisible()
+  await expect(pinButton).toHaveText('已置顶')
 
   const pinnedDetailScreenshot = testInfo.outputPath('task-detail-pinned-360.png')
   await page.screenshot({ path: pinnedDetailScreenshot, fullPage: true })
@@ -285,15 +282,17 @@ test('pins and unpins from the task detail title bar', async ({ page }, testInfo
     contentType: 'image/png',
   })
 
-  await page.getByRole('button', { name: '返回任务列表' }).click()
+  await page.goto('/')
+  await expandClosedGroup(page)
   await expect(page.getByText('置顶', { exact: true }).locator('../..')).toContainText(
     '暂无 Agent 的待办任务',
   )
 
-  await page.getByRole('button', { name: '打开任务 暂无 Agent 的待办任务' }).click()
-  await page.getByRole('button', { name: '取消置顶', exact: true }).click()
-  await expect(page.getByRole('button', { name: '置顶任务', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '返回任务列表' }).click()
+  await page.goto('/home/tasks/84/edit')
+  await page.getByRole('button', { name: '置顶', exact: true }).click()
+  await expect(page.getByRole('button', { name: '置顶', exact: true })).toHaveText('置顶')
+  await page.goto('/')
+  await expandClosedGroup(page)
   await expect(page.getByText('置顶', { exact: true }).locator('../..')).not.toContainText(
     '暂无 Agent 的待办任务',
   )

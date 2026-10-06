@@ -483,6 +483,7 @@ function visualTask() {
     repoId: 91,
     // 单用户测试宿主：默认「我的任务」客户端筛选要求归属字段。
     createdByUserId: 1,
+    description: '',
     title: 'Session 状态视觉验收',
     status: 'open',
     agentIds: visualSessions.map((session) => session.agentId),
