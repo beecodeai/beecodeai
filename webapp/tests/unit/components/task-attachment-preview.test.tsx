@@ -26,8 +26,7 @@ vi.mock('@/services/agent-client', () => ({
   }),
 }))
 
-const SERVER_URL =
-  'https://server.test/api/attachment/20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.bin'
+const SERVER_URL = 'https://server.test/api/attachment/1.bin'
 
 function response(content: string, length = content.length): Response {
   return new Response(content, {
@@ -40,7 +39,7 @@ function textTarget(
 ): Extract<AttachmentPreviewTarget, { kind: 'text' }> {
   return {
     kind: 'text',
-    attachmentSrc: 'mention://attachment/20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.bin',
+    attachmentSrc: 'mention://attachment/1.bin',
     filename: 'note.txt',
     typeFilename: 'note.txt',
     ...overrides,
@@ -87,7 +86,7 @@ describe('TaskAttachmentPreview', () => {
     render(
       <TaskAttachmentPreview
         target={textTarget({
-          attachmentSrc: 'mention://attachment/20260815/5e878c50-7541-4f2a-a3a7-3643058acba6.bin',
+          attachmentSrc: 'mention://attachment/2.bin',
           filename: 'README.md',
           typeFilename: 'readme.md',
         })}
@@ -115,13 +114,12 @@ describe('TaskAttachmentPreview', () => {
       }),
     )
 
-    const imageUrl =
-      'https://server.test/api/attachment/20260815/5a910a49-fe73-400f-ab03-8ad698a99726.bin'
+    const imageUrl = 'https://server.test/api/attachment/3.bin'
     rerender(
       <TaskAttachmentPreview
         target={{
           kind: 'image',
-          attachmentSrc: 'mention://attachment/20260815/5a910a49-fe73-400f-ab03-8ad698a99726.bin',
+          attachmentSrc: 'mention://attachment/3.bin',
           url: imageUrl,
           alt: 'photo.png',
         }}
@@ -132,7 +130,7 @@ describe('TaskAttachmentPreview', () => {
     fireEvent.click(await screen.findByRole('button', { name: '下载图片' }))
     await waitFor(() =>
       expect(mockEnqueueDownload).toHaveBeenLastCalledWith({
-        url: 'https://server.test/api/attachment/20260815/5a910a49-fe73-400f-ab03-8ad698a99726.bin?name=photo.bin&download=1',
+        url: 'https://server.test/api/attachment/3.bin?name=photo.bin&download=1',
         filename: 'photo.bin',
       }),
     )
@@ -154,8 +152,7 @@ describe('TaskAttachmentPreview', () => {
 
   it('hands an oversized text attachment to the external flow instead of an inline error', async () => {
     createAccessUrl.mockResolvedValue({
-      accessPath:
-        'https://server.test/api/attachment/20260815/a6a4bd57-2c98-4a55-ab58-5fc4d9487cde.bin?name=large.txt',
+      accessPath: 'https://server.test/api/attachment/4.bin?name=large.txt',
     })
     headAccess.mockResolvedValue(
       new Response(null, {
@@ -169,7 +166,7 @@ describe('TaskAttachmentPreview', () => {
     render(
       <TaskAttachmentPreview
         target={textTarget({
-          attachmentSrc: 'mention://attachment/20260815/a6a4bd57-2c98-4a55-ab58-5fc4d9487cde.bin',
+          attachmentSrc: 'mention://attachment/4.bin',
           filename: 'large.txt',
           typeFilename: 'large.txt',
         })}
@@ -189,7 +186,7 @@ describe('TaskAttachmentPreview', () => {
       resolveSecond = resolve
     })
     const first = textTarget({
-      attachmentSrc: 'mention://attachment/20260815/5292813b-6526-471d-a112-f0447e1b871d.bin',
+      attachmentSrc: 'mention://attachment/5.bin',
       filename: 'first.txt',
     })
     mockFetch.mockResolvedValueOnce(response('first content'))
@@ -201,7 +198,7 @@ describe('TaskAttachmentPreview', () => {
       <TaskAttachmentPreview
         target={{
           ...first,
-          attachmentSrc: 'mention://attachment/20260815/e2e2544c-5610-46e0-afc8-e8c50f7f3e4b.bin',
+          attachmentSrc: 'mention://attachment/6.bin',
           filename: 'second.txt',
         }}
         onClose={vi.fn()}

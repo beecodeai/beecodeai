@@ -94,8 +94,7 @@ describe('enqueueDownload', () => {
   })
 
   it('triggers a hidden anchor download on web without adding query parameters', async () => {
-    const url =
-      'https://server.test/api/attachment/20260814/0198a123-4567-7890-abcd-ef0123456789.bin'
+    const url = 'https://server.test/api/attachment/1.bin'
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     const append = vi.spyOn(document.body, 'appendChild')

@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { and, eq, isNull } from 'drizzle-orm'
-import { attachmentRelativePath, parseAttachmentRef } from './attachment-ref.js'
+import { attachmentWirePath, parseAttachmentRef } from './attachment-ref.js'
 import { authSessions, users } from './db/schema.js'
 import type { ServerDependencies } from './dependencies.js'
 import { sha256 } from './hash.js'
@@ -20,8 +20,7 @@ export function humanFileSigner(principal: HumanPrincipal, rawToken: string): Hu
 
 function canonicalResource(ref: string): { ref: string; accessPath: string } {
   if (ref.startsWith('mention://attachment/')) {
-    const location = parseAttachmentRef(ref)
-    const relative = attachmentRelativePath(location)
+    const relative = attachmentWirePath(parseAttachmentRef(ref))
     return { ref: `mention://attachment/${relative}`, accessPath: `/api/attachment/${relative}` }
   }
   if (ref.startsWith('mention://workfile/')) {

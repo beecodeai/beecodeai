@@ -2,7 +2,7 @@ import { createWriteStream, mkdirSync, rmSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { join } from 'node:path'
 import Busboy from 'busboy'
-import { createAttachmentId } from './attachment-id.js'
+import { createUploadTempId } from './attachment-id.js'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from './attachment-limits.js'
 import { AttachmentUploadMetadataSchema, commitAttachment } from './attachment-routes.js'
 import { parse } from './business-shared.js'
@@ -59,7 +59,7 @@ export async function handleAttachmentStreamUpload(
   }
 
   mkdirSync(deps.attachmentDir, { recursive: true })
-  const tempPath = join(deps.attachmentDir, `${createAttachmentId()}.uploading`)
+  const tempPath = join(deps.attachmentDir, `${createUploadTempId()}.uploading`)
   let taskId: number | undefined
   let fileFilename = ''
   let fileSeen = false

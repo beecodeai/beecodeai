@@ -67,9 +67,7 @@ describe('MarkdownRenderer', () => {
 
   describe('基本渲染', () => {
     it('临时凭证链接使用普通附件渲染，不推断删除状态', () => {
-      render(
-        <MarkdownRenderer content="[🎫 account.env](mention://attachment/20260911/11111111-1111-4111-8111-111111111111.env)" />,
-      )
+      render(<MarkdownRenderer content="[🎫 account.env](mention://attachment/1.env)" />)
 
       expect(screen.getByRole('link', { name: '🎫 account.env' })).toBeInTheDocument()
       expect(screen.queryByText('已随任务删除')).not.toBeInTheDocument()
@@ -286,7 +284,7 @@ describe('MarkdownRenderer', () => {
   describe('轻量只读模式', () => {
     it.each([
       ['外链', 'https://example.com'],
-      ['附件', 'mention://attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.pdf'],
+      ['附件', 'mention://attachment/2.pdf'],
       ['提及', 'mention://agent/1'],
     ])('只读下 %s 链接点击只弹复制链接 Sheet', (text, href) => {
       render(<MarkdownRenderer content={`[${text}](${href})`} readonly />)
@@ -371,7 +369,7 @@ describe('MarkdownRenderer', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
-          content="[笔记](mention://attachment/20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.md)"
+          content="[笔记](mention://attachment/3.md)"
           onPreviewRequest={onPreviewRequest}
         />,
       )
@@ -380,9 +378,9 @@ describe('MarkdownRenderer', () => {
 
       expect(onPreviewRequest).toHaveBeenCalledWith({
         kind: 'text',
-        attachmentSrc: 'mention://attachment/20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.md',
+        attachmentSrc: 'mention://attachment/3.md',
         filename: '笔记.md',
-        typeFilename: '20260815/4594e2bb-28a7-4a5d-a32c-172664141f04.md',
+        typeFilename: '3.md',
       })
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
@@ -391,7 +389,7 @@ describe('MarkdownRenderer', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
-          content="[笔记.md](mention://attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.pdf)"
+          content="[笔记.md](mention://attachment/2.pdf)"
           onPreviewRequest={onPreviewRequest}
         />,
       )
@@ -400,9 +398,9 @@ describe('MarkdownRenderer', () => {
 
       expect(useActionSheetStore.getState().target).toEqual({
         kind: 'file',
-        attachmentSrc: 'mention://attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.pdf',
+        attachmentSrc: 'mention://attachment/2.pdf',
         filename: '笔记.pdf',
-        typeFilename: '20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.pdf',
+        typeFilename: '2.pdf',
         actions: ['preview', 'download'],
       })
       expect(onPreviewRequest).not.toHaveBeenCalled()
@@ -413,7 +411,7 @@ describe('MarkdownRenderer', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
-          content="[二进制附件](mention://attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.bin)"
+          content="[二进制附件](mention://attachment/4.bin)"
           onPreviewRequest={onPreviewRequest}
         />,
       )
@@ -422,9 +420,9 @@ describe('MarkdownRenderer', () => {
 
       expect(onPreviewRequest).toHaveBeenCalledWith({
         kind: 'text',
-        attachmentSrc: 'mention://attachment/20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.bin',
+        attachmentSrc: 'mention://attachment/4.bin',
         filename: '二进制附件.bin',
-        typeFilename: '20260815/ba6adbec-c4ba-4849-a3d9-a12833ac18d6.bin',
+        typeFilename: '4.bin',
       })
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
@@ -432,18 +430,15 @@ describe('MarkdownRenderer', () => {
 
   describe('mention://attachment/ 协议', () => {
     it('缺少批量映射时为图片按需换取 access URL', async () => {
-      const content =
-        '![图片](mention://attachment/20260815/9c2e3eed-0bad-44b0-a99e-49f61987ce7b.png)'
+      const content = '![图片](mention://attachment/5.png)'
       render(<MarkdownRenderer content={content} />)
       const img = await screen.findByRole('img', { name: '图片' })
       expect(img).toHaveAttribute('src', expect.stringContaining('/api/file/access/'))
-      expect(mockCreateAccessUrl).toHaveBeenCalledWith(
-        'mention://attachment/20260815/9c2e3eed-0bad-44b0-a99e-49f61987ce7b.png',
-      )
+      expect(mockCreateAccessUrl).toHaveBeenCalledWith('mention://attachment/5.png')
     })
 
     it('已有批量映射时图片直接消费映射且不逐图请求', () => {
-      const ref = 'mention://attachment/20260815/9c2e3eed-0bad-44b0-a99e-49f61987ce7b.png'
+      const ref = 'mention://attachment/5.png'
       render(
         <MarkdownRenderer
           content={`![图片](${ref})`}
@@ -469,11 +464,9 @@ describe('MarkdownRenderer', () => {
           }),
       )
       const { rerender } = render(
-        <MarkdownRenderer content="![图片](mention://attachment/20260815/11111111-1111-4111-8111-111111111111.png)" />,
+        <MarkdownRenderer content="![图片](mention://attachment/6.png)" />,
       )
-      rerender(
-        <MarkdownRenderer content="![图片](mention://attachment/20260815/22222222-2222-4222-8222-222222222222.png)" />,
-      )
+      rerender(<MarkdownRenderer content="![图片](mention://attachment/7.png)" />)
       await waitFor(() => expect(mockCreateAccessUrl).toHaveBeenCalledTimes(2))
 
       resolveB?.({ accessPath: '/api/file/access/b' })
@@ -493,74 +486,62 @@ describe('MarkdownRenderer', () => {
     })
 
     it('解析文件 mention://attachment/ 链接', () => {
-      const content =
-        '[查看结果](mention://attachment/20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.json)'
+      const content = '[查看结果](mention://attachment/8.json)'
       render(<MarkdownRenderer content={content} />)
       const link = screen.getByText('查看结果')
-      expect(link).toHaveAttribute(
-        'href',
-        expect.stringContaining('attachment/20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.json'),
-      )
+      expect(link).toHaveAttribute('href', expect.stringContaining('attachment/8.json'))
     })
 
     it('无宿主时预览类附件点击转交操作 Sheet，不直接取出外部 URL', () => {
-      render(
-        <MarkdownRenderer content="[下载文件](mention://attachment/20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.bin)" />,
-      )
+      render(<MarkdownRenderer content="[下载文件](mention://attachment/9.bin)" />)
 
       fireEvent.click(screen.getByText('下载文件'))
 
       expect(useActionSheetStore.getState().target).toEqual({
         kind: 'file',
-        attachmentSrc: 'mention://attachment/20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.bin',
+        attachmentSrc: 'mention://attachment/9.bin',
         filename: '下载文件.bin',
-        typeFilename: '20260815/c9aac596-7825-4379-a883-0eee2cf49a7e.bin',
+        typeFilename: '9.bin',
         actions: ['preview', 'download'],
       })
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
     it('同时处理图片和文件链接', async () => {
-      const content =
-        '![截图](mention://attachment/20260815/c2b53482-7519-47f6-a59c-0c1d3f839b01.png)  [报告](mention://attachment/20260815/a8e13856-abe0-43f2-a190-a2a3aeb5a430.md)'
+      const content = '![截图](mention://attachment/10.png)  [报告](mention://attachment/11.md)'
       render(<MarkdownRenderer content={content} />)
       const img = await screen.findByAltText('截图')
       expect(img).toHaveAttribute('src', expect.stringContaining('/api/file/access/'))
       const link = screen.getByText('报告')
-      expect(link).toHaveAttribute(
-        'href',
-        expect.stringContaining('attachment/20260815/a8e13856-abe0-43f2-a190-a2a3aeb5a430.md'),
-      )
+      expect(link).toHaveAttribute('href', expect.stringContaining('attachment/11.md'))
     })
 
     it('存储 .md 附件点击发出预览请求（链接文字扩展名不影响）', () => {
       // 链接文字 ".txt"，但存储文件是 .md → 点击不判定，MIME 由面板内响应决定
       const onPreviewRequest = vi.fn()
-      const content =
-        '[笔记.txt](mention://attachment/20260815/5ad54746-ae45-4a49-a0b7-fa260afd7706.md)'
+      const content = '[笔记.txt](mention://attachment/12.md)'
       render(<MarkdownRenderer content={content} onPreviewRequest={onPreviewRequest} />)
       const link = screen.getByText('笔记.txt')
       fireEvent.click(link)
       expect(onPreviewRequest).toHaveBeenCalledWith({
         kind: 'text',
-        attachmentSrc: 'mention://attachment/20260815/5ad54746-ae45-4a49-a0b7-fa260afd7706.md',
+        attachmentSrc: 'mention://attachment/12.md',
         filename: '笔记.md',
-        typeFilename: '20260815/5ad54746-ae45-4a49-a0b7-fa260afd7706.md',
+        typeFilename: '12.md',
       })
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
     it('存储 .pdf 附件点击弹「预览 / 下载」选择 Sheet，不进预览面板', () => {
       const onPreviewRequest = vi.fn()
-      const content =
-        '[报告.pdf](mention://attachment/20260815/379fb9cd-8876-4c28-ae67-3c9302decbab.pdf)'
+      const content = '[报告.pdf](mention://attachment/13.pdf)'
       render(<MarkdownRenderer content={content} onPreviewRequest={onPreviewRequest} />)
       fireEvent.click(screen.getByText('报告.pdf'))
       expect(useActionSheetStore.getState().target).toEqual({
         kind: 'file',
-        attachmentSrc: 'mention://attachment/20260815/379fb9cd-8876-4c28-ae67-3c9302decbab.pdf',
+        attachmentSrc: 'mention://attachment/13.pdf',
         filename: '报告.pdf',
-        typeFilename: '20260815/379fb9cd-8876-4c28-ae67-3c9302decbab.pdf',
+        typeFilename: '13.pdf',
         actions: ['preview', 'download'],
       })
       expect(onPreviewRequest).not.toHaveBeenCalled()

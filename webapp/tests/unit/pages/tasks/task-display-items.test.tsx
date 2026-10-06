@@ -88,8 +88,7 @@ describe('TaskDisplayItemContent', () => {
               authorType: 'human',
               authorTaskId: null,
               createdAt,
-              content:
-                '[🎫 account.env](mention://attachment/20260911/11111111-1111-4111-8111-111111111111.env)',
+              content: '[🎫 account.env](mention://attachment/1.env)',
             }}
             taskId={42}
             getAgentName={(agentId) => String(agentId)}

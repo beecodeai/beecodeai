@@ -91,7 +91,7 @@ describe('TaskModule central event cursor', () => {
 
 describe('TaskModule Human file access paths', () => {
   it('resolves Task description mappings through the configured Server base URL', async () => {
-    const ref = 'mention://attachment/20260814/0198a123-4567-7890-abcd-ef0123456789.txt'
+    const ref = 'mention://attachment/1.txt'
     const post = vi.fn().mockResolvedValue({
       id: 1,
       description: `[附件](${ref})`,

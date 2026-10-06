@@ -17,6 +17,7 @@ import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
 import { assertOrphanAttachmentReadable } from './attachment-access.js'
 import { parseAttachmentRef } from './attachment-ref.js'
+import { assertAttachmentRefMatches } from './attachment-resolve.js'
 import { recordAudit, requireAuditActor } from './audit.js'
 import {
   IdSchema,
@@ -170,9 +171,10 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
   const at = Date.now()
   const description = input.description ?? ''
   const mentions = extractMentions(description)
-  const attachmentIds = [...extractAttachmentRefs(description)]
-    .map((ref) => parseAttachmentRef(ref).id)
-    .sort()
+  const attachmentRefs = [...extractAttachmentRefs(description)]
+    .map((ref) => ({ ref, ...parseAttachmentRef(ref) }))
+    .sort((a, b) => a.id - b.id)
+  const attachmentIds = attachmentRefs.map((item) => item.id)
   const isRecurring = input.isRecurring ?? false
   const recurrenceRule = isRecurring ? (input.recurrenceRule ?? null) : null
   const dtstart = isRecurring ? (input.dtstart ?? null) : null
@@ -241,8 +243,10 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
             .orderBy(attachments.id)
             .for('update')
     const byId = new Map(claimed.map((attachment) => [attachment.id, attachment]))
-    for (const attachmentId of attachmentIds) {
-      if (!byId.has(attachmentId)) objectNotFound('attachment', attachmentId)
+    for (const item of attachmentRefs) {
+      const attachment = byId.get(item.id)
+      if (!attachment) objectNotFound('attachment', item.id)
+      assertAttachmentRefMatches(attachment, item)
     }
     // 防冒领：孤儿附件首次认领必须是创建者或超管（已挂附件跳过，跨任务引用照旧）。
     if (!actor) throw new RpcError('AuthenticationRequired', '需要登录')

@@ -33,13 +33,17 @@ vi.mock('@/services/agent-client.js', () => ({
   }),
 }))
 
+let attachmentRefSequence = 0
+
 function attachment(file: File, id: string): Attachment {
+  attachmentRefSequence += 1
   return {
     id,
-    attachmentRef: `mention://attachment/20260815/${id}.txt`,
+    attachmentRef: `mention://attachment/${attachmentRefSequence}.txt`,
     filename: file.name,
     mediaType: file.type || 'application/octet-stream',
     sizeBytes: file.size,
+    createdAt: Date.now(),
   }
 }
 
@@ -137,7 +141,7 @@ describe('TaskMessageEditor canonical Attachment upload', () => {
     expect(attachmentsChanged).toHaveBeenLastCalledWith([
       expect.objectContaining({
         id: 'att-1',
-        contentRef: 'mention://attachment/20260815/att-1.txt',
+        contentRef: expect.stringMatching(/^mention:\/\/attachment\/\d+\.txt$/),
         name: 'report.txt',
         status: 'ready',
       }),

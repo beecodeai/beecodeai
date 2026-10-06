@@ -19,7 +19,7 @@ describe('Workfile module', () => {
     'mention://workfile/1/0.txt',
     'mention://workfile/1/2.MD',
     'mention://workfile/1/2.tar.gz',
-    'mention://attachment/20260822/file.txt',
+    'mention://attachment/1.txt',
   ])('rejects non-canonical ref %s', (value) => {
     expect(() => parseWorkfileRef(value)).toThrow('Invalid canonical Workfile contentRef')
   })

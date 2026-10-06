@@ -6,6 +6,7 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import { Client } from 'pg'
 import { afterEach, expect, it } from 'vitest'
 import { openDatabase } from '../../src/db/database.js'
+import { runAttachmentIdMigration } from '../../src/migrate-attachment-ids.js'
 import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
 
 const databases: TestDatabase[] = []
@@ -55,6 +56,26 @@ it('drops only the derived attachment MIME column when upgrading an existing dat
     await baseline.end()
   }
 
+  // 存量文本 id 必须由运维脚本先迁移；服务端启动的 0059 条件迁移只服务空库。
+  const attachmentDir = await mkdtemp(join(tmpdir(), 'beecodeai-attachment-ids-'))
+  temporaryDirectories.push(attachmentDir)
+  await mkdir(join(attachmentDir, '19700101'), { recursive: true })
+  await writeFile(
+    join(attachmentDir, '19700101', '0198a123-4567-7890-abcd-ef0123456789.tsv'),
+    'fixture',
+  )
+  const migration = await openDatabase(target.appUrl, { migrate: false })
+  try {
+    await runAttachmentIdMigration({
+      orm: migration.orm,
+      attachmentDir,
+      mappingPath: join(attachmentDir, 'mapping.json'),
+      apply: true,
+    })
+  } finally {
+    await migration.close()
+  }
+
   const upgraded = await openDatabase(target.appUrl)
   const client = new Client({ connectionString: target.appUrl })
   await client.connect()
@@ -72,7 +93,7 @@ it('drops only the derived attachment MIME column when upgrading an existing dat
     `)
     expect(rows.rows).toEqual([
       {
-        id: '0198a123-4567-7890-abcd-ef0123456789',
+        id: 1,
         filename: 'data.tsv',
         extension: 'tsv',
         sizeBytes: '12',
