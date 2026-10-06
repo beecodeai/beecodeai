@@ -10,7 +10,6 @@ vi.mock('@/services/agent-client.js', () => ({
     repo: { list: () => new Promise(() => {}) },
   }),
 }))
-vi.mock('@/components/tasks/workflow-sheet.js', () => ({ WorkflowSheet: () => null }))
 vi.mock('@/components/tasks/task-agent-sheet.js', () => ({ TaskAgentSheet: () => null }))
 
 function task(overrides: Partial<TaskConfig> = {}): TaskConfig {
@@ -63,33 +62,57 @@ function renderBar(overrides: Partial<TaskConfig> = {}, props: Record<string, un
   )
 }
 
-describe('TaskInputBar 自动跟进开关', () => {
+/** 自动跟进已移入流程 sheet：先打开 sheet 再断言。 */
+function openWorkflowSheet() {
+  fireEvent.click(screen.getByRole('button', { name: '流程' }))
+}
+
+describe('TaskInputBar 自动跟进（流程 sheet 内）', () => {
   beforeEach(() => {
     useTaskDraftStore.setState({ drafts: {} })
   })
 
-  it('运行中显示开关，点击即切换', () => {
+  it('运行中：打开流程 sheet 显示自动跟进，点击即切换', () => {
     const onToggleAutoFollowUp = vi.fn()
     renderBar({ agentIds: [1] }, { onToggleAutoFollowUp })
 
-    const chip = screen.getByRole('button', { name: '自动跟进' })
-    expect(chip).toHaveAttribute('aria-pressed', 'false')
-    fireEvent.click(chip)
+    openWorkflowSheet()
+
+    const button = screen.getByRole('button', { name: '自动跟进' })
+    expect(button).toHaveAttribute('aria-pressed', 'false')
+    fireEvent.click(button)
     expect(onToggleAutoFollowUp).toHaveBeenCalledWith(true)
   })
 
-  it('已开启时高亮', () => {
+  it('已开启时按钮高亮', () => {
     renderBar({ agentIds: [1] }, { autoFollowUpEnabled: true })
+
+    openWorkflowSheet()
+
     expect(screen.getByRole('button', { name: '自动跟进' })).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('待办（无 Agent）不显示开关', () => {
+  it('待办（无 Agent）不显示自动跟进', () => {
     renderBar({ agentIds: [] })
+
+    openWorkflowSheet()
+
     expect(screen.queryByRole('button', { name: '自动跟进' })).toBeNull()
   })
 
-  it('已关闭不显示开关', () => {
+  it('已关闭不显示自动跟进', () => {
     renderBar({ agentIds: [1] }, { isClosed: true })
+
+    openWorkflowSheet()
+
+    expect(screen.queryByRole('button', { name: '自动跟进' })).toBeNull()
+  })
+
+  it('流程已完成（任务未关闭）不显示自动跟进', () => {
+    renderBar({ agentIds: [1], workflowStage: 'done' })
+
+    openWorkflowSheet()
+
     expect(screen.queryByRole('button', { name: '自动跟进' })).toBeNull()
   })
 })

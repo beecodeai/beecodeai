@@ -134,7 +134,7 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
   await expect(page.getByText(comment, { exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: '流程' }).click()
-  await page.getByRole('button', { name: '结束任务' }).click()
+  await page.getByRole('button', { name: '结束流程' }).click()
   await page
     .locator('[contenteditable="true"][data-placeholder="输入评论..."]')
     .fill(workflowContent)
