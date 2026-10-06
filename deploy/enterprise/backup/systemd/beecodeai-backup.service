@@ -1,7 +1,6 @@
 [Unit]
 Description=BeeCodeAI enterprise PostgreSQL + attachments backup
 After=docker.service
-OnFailure=beecodeai-backup-alert@%n.service
 
 [Service]
 Type=oneshot
