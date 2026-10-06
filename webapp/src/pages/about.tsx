@@ -1,17 +1,16 @@
-import { ChevronRight, Copy } from 'lucide-react'
+import { ChevronRight, Download } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link } from 'react-router'
 import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
-import { Button } from '@/components/ui'
-import { useClipboard } from '@/hooks/use-clipboard'
+import { APP_ENV, deploymentDisplayName } from '@/constants/env'
 import { buildId } from '@/lib/build-id'
+import { enqueueDownload } from '@/plugins/file-download'
 import { getServerUrl } from '@/services/agent-client'
 
 export function AboutPage() {
   const { serverBuild, refreshServerInfo } = useAppRuntime()
-  const { copy } = useClipboard()
 
   useEffect(() => {
     void refreshServerInfo()
@@ -26,9 +25,8 @@ export function AboutPage() {
 
   const downloadBase = (getServerUrl() ?? '').replace(/\/+$/, '')
   const artifactBuildId = serverBuild.state === 'ready' ? serverBuild.buildId : undefined
-  const apkUrl = artifactBuildId
-    ? `${downloadBase}/dl/${artifactBuildId}/艺爪编程-正式版-${artifactBuildId}.apk`
-    : null
+  const apkFilename = artifactBuildId ? `艺爪编程-正式版-${artifactBuildId}.apk` : undefined
+  const apkUrl = artifactBuildId ? `${downloadBase}/dl/${artifactBuildId}/${apkFilename}` : null
   const setupExeUrl = artifactBuildId
     ? `${downloadBase}/dl/${artifactBuildId}/艺爪编程安装程序.exe`
     : null
@@ -40,8 +38,16 @@ export function AboutPage() {
         className="flex-1 overflow-auto space-y-4 px-4 py-4"
         style={{ paddingBottom: 'calc(1rem + var(--safe-area-bottom))' }}
       >
+        <div className="flex flex-col items-center pb-2 pt-6">
+          <img src="/favicon.svg" alt="" className="h-[76px] w-[76px] rounded-[17px] shadow-sm" />
+          <p className="mt-3.5 text-xl font-bold text-foreground">
+            {deploymentDisplayName(APP_ENV)}
+          </p>
+          <p className="mt-1.5 text-sm text-muted-foreground">指挥你的 AI 编程团队</p>
+        </div>
+
         <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
-          <BuildRow label="Web/APP" value={buildId ?? '开发构建'} />
+          <BuildRow label="客户端" value={buildId ?? '开发构建'} />
           <BuildRow
             label="服务器"
             value={serverText}
@@ -60,18 +66,19 @@ export function AboutPage() {
 
         <div className="space-y-2">
           <h2 className="px-1 text-sm text-muted-foreground">下载</h2>
-          {apkUrl && setupExeUrl ? (
+          {apkUrl && setupExeUrl && apkFilename ? (
             <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
               <DownloadRow
                 label="安卓 App"
-                note="当前为调试签名"
+                sublabel="艺爪编程-正式版.apk"
                 url={apkUrl}
-                onCopy={() => void copy(apkUrl)}
+                filename={apkFilename}
               />
               <DownloadRow
                 label="Windows 安装程序"
+                sublabel="艺爪编程安装程序.exe"
                 url={setupExeUrl}
-                onCopy={() => void copy(setupExeUrl)}
+                filename="艺爪编程安装程序.exe"
               />
             </ul>
           ) : (
@@ -109,29 +116,39 @@ function BuildRow({ label, value, state = 'neutral' }: BuildRowProps) {
   )
 }
 
+/**
+ * 下载入口行：整行可点，走 App 统一下载通道（Android 系统下载管理器 / iOS FileTransfer）。
+ * `sublabel` 是界面上的文件名说明，`filename` 是交给下载通道的实际文件名（含 buildId）。
+ */
 function DownloadRow({
   label,
-  note,
+  sublabel,
   url,
-  onCopy,
+  filename,
 }: {
   label: string
-  note?: string
+  sublabel: string
   url: string
-  onCopy(): void
+  filename: string
 }) {
   return (
-    <li className="flex items-center gap-3 px-4 py-3.5">
-      <div className="min-w-0 flex-1">
-        <a className="text-[17px] text-primary underline" href={url} download>
-          {label}
-        </a>
-        {note && <p className="mt-0.5 text-xs text-muted-foreground">{note}</p>}
-      </div>
-      <Button variant="ghost" size="sm" aria-label={`复制${label}下载链接`} onClick={onCopy}>
-        <Copy size={14} className="mr-1" />
-        复制
-      </Button>
+    <li>
+      <button
+        type="button"
+        className="flex w-full items-center gap-3 px-4 py-3.5 text-left active:bg-muted/50"
+        onClick={() => void enqueueDownload({ url, filename })}
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-[17px] text-foreground">{label}</span>
+          <span className="mt-0.5 block truncate text-xs text-muted-foreground">{sublabel}</span>
+        </span>
+        <span
+          aria-hidden
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"
+        >
+          <Download size={16} />
+        </span>
+      </button>
     </li>
   )
 }
