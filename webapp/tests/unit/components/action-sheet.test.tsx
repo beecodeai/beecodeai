@@ -4,12 +4,20 @@ import { ActionSheet } from '@/components/attachment-preview/action-sheet'
 import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
 import { downloadPreviewFile } from '@/components/attachment-preview/download-preview-file'
 import { consumeOverlayBack } from '@/navigation/overlay-back'
+import { openLink } from '@/utils/open-link'
 
 vi.mock('@/components/attachment-preview/download-preview-file', () => ({
   downloadPreviewFile: vi.fn(),
 }))
 
+vi.mock('@/utils/open-link', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/open-link')>()),
+  openLink: vi.fn(),
+  openAttachment: vi.fn(),
+}))
+
 const mockDownloadPreviewFile = vi.mocked(downloadPreviewFile)
+const mockOpenLink = vi.mocked(openLink)
 
 const fileTarget = {
   kind: 'file' as const,
@@ -55,7 +63,7 @@ describe('ActionSheet', () => {
     expect(screen.getByRole('button', { name: /下载/ })).toBeInTheDocument()
   })
 
-  it('普通外链显示复制链接与用浏览器打开', async () => {
+  it('普通外链显示复制链接与访问网页，且主按钮在前', async () => {
     render(<ActionSheet />)
     act(() => {
       useActionSheetStore.getState().request({
@@ -65,8 +73,29 @@ describe('ActionSheet', () => {
       })
     })
     expect(await screen.findByText('https://docs.example.com/guide')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /复制链接/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /用浏览器打开/ })).toBeInTheDocument()
+    const primary = screen.getByRole('button', { name: /访问网页/ })
+    const secondary = screen.getByRole('button', { name: /复制链接/ })
+    expect(primary).toBeInTheDocument()
+    expect(secondary).toBeInTheDocument()
+    // 主按钮在 DOM 中先于次要按钮
+    expect(
+      primary.compareDocumentPosition(secondary) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy()
+  })
+
+  it('点「访问网页」调用 openLink（APP 内 WebView）', async () => {
+    render(<ActionSheet />)
+    act(() => {
+      useActionSheetStore.getState().request({
+        kind: 'link',
+        href: 'https://docs.example.com/guide',
+        actions: ['copy-link', 'open-in-browser'],
+      })
+    })
+    await screen.findByText('https://docs.example.com/guide')
+
+    fireEvent.click(screen.getByRole('button', { name: /访问网页/ }))
+    await waitFor(() => expect(mockOpenLink).toHaveBeenCalledWith('https://docs.example.com/guide'))
   })
 
   it('mailto 只给复制邮箱，tel 只给复制号码', async () => {
@@ -80,7 +109,7 @@ describe('ActionSheet', () => {
     })
     expect(await screen.findByText('复制邮箱')).toBeInTheDocument()
     expect(screen.queryByText('复制链接')).not.toBeInTheDocument()
-    expect(screen.queryByText('用浏览器打开')).not.toBeInTheDocument()
+    expect(screen.queryByText('访问网页')).not.toBeInTheDocument()
 
     act(() => useActionSheetStore.getState().close())
     act(() => {
@@ -126,7 +155,7 @@ describe('ActionSheet', () => {
     })
     expect(await screen.findByText('mention://workfile/12/345.png')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制链接' })).toBeInTheDocument()
-    expect(screen.queryByText('用浏览器打开')).not.toBeInTheDocument()
+    expect(screen.queryByText('访问网页')).not.toBeInTheDocument()
   })
 
   it('overlay back 关闭面板且不触发下载', async () => {

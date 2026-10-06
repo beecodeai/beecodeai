@@ -447,7 +447,7 @@ export function PullRequestDetailSheet({
               <button
                 type="button"
                 onClick={() => link && void openLink(link.href)}
-                aria-label={link ? `${formatLinkIdentity(link)} 在浏览器打开` : undefined}
+                aria-label={link ? `${formatLinkIdentity(link)} 访问网页` : undefined}
                 className="flex w-full min-w-0 items-center gap-1.5 text-left text-primary hover:underline"
               >
                 <GitPullRequest className="size-4 shrink-0" aria-hidden="true" />

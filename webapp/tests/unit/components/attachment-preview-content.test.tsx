@@ -7,13 +7,13 @@ import { MarkdownContent } from '@/components/markdown/markdown-content'
 import { enqueueDownload } from '@/plugins/file-download'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 import { useTaskStore } from '@/services/task-store'
-import { openLinkInBrowser } from '@/utils/open-link'
+import { openLink } from '@/utils/open-link'
 
 vi.mock('@/plugins/file-download', () => ({ enqueueDownload: vi.fn() }))
 vi.mock('@/utils/open-link', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/utils/open-link')>()),
   openAttachment: vi.fn(),
-  openLinkInBrowser: vi.fn(),
+  openLink: vi.fn(),
 }))
 vi.mock('@/lib/shiki', () => ({
   getHighlighter: () => Promise.resolve(null),
@@ -60,7 +60,7 @@ vi.mock('@/services/agent-client', () => ({
 }))
 
 const mockEnqueueDownload = vi.mocked(enqueueDownload)
-const mockOpenLinkInBrowser = vi.mocked(openLinkInBrowser)
+const mockOpenLink = vi.mocked(openLink)
 
 function response(content: string): Response {
   return new Response(content, {
@@ -245,7 +245,7 @@ describe('TextAttachmentPreviewContent central actions', () => {
     downloadUrl.mockClear()
     downloadWorkfileUrl.mockClear()
     mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
-    mockOpenLinkInBrowser.mockClear()
+    mockOpenLink.mockClear()
     mockCopy.mockClear()
     mockRenderMermaid.mockReset().mockResolvedValue('<svg data-testid="mermaid-diagram"></svg>')
     resolveLinks.mockReset().mockResolvedValue({ items: [] })
@@ -266,15 +266,15 @@ describe('TextAttachmentPreviewContent central actions', () => {
     )
     await screen.findByText('hello')
     fireEvent.click(screen.getByLabelText('更多操作'))
-    await screen.findByText('用浏览器打开')
+    await screen.findByText('访问网页')
   }
 
   it('opens only the SDK-derived Server URL after explicit user action', async () => {
     await renderAndLoad()
-    fireEvent.click(screen.getByText('用浏览器打开'))
+    fireEvent.click(screen.getByText('访问网页'))
     expect(downloadUrl).toHaveBeenCalledWith(testAttachmentSrc)
     await waitFor(() =>
-      expect(mockOpenLinkInBrowser).toHaveBeenCalledWith(
+      expect(mockOpenLink).toHaveBeenCalledWith(
         'https://server.test/api/attachment/20260815/45dddb66-4d87-438b-abb2-02af9e4a0951.txt?name=test.txt',
       ),
     )
