@@ -1,0 +1,6 @@
+# 源码导出排除：内部文档 / 销售材料不进对外源码快照（git archive 生效）
+# 依据：docs/product-capability-facts.md §3-10 / §3-12
+docs/proposals export-ignore
+docs/proposals/** export-ignore
+docs/task-*.md export-ignore
+docs/product-capability-facts.md export-ignore
