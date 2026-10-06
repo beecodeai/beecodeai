@@ -7,7 +7,7 @@
  * - 已关闭：全部只读（重新打开在任务对话输入栏）。
  * 操作区（负责人 / 关注 / 置顶 / 父任务）与危险区在定义卡之外；任务记录在页脚。
  */
-import { Check, ChevronRight, Copy, Info, Pencil } from 'lucide-react'
+import { Check, ChevronRight, Info, Pencil } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
@@ -21,9 +21,11 @@ import {
 } from '@/components/tasks/recurring-settings.js'
 import { SetParentPicker } from '@/components/tasks/set-parent-picker.js'
 import { TaskCredentialCard } from '@/components/tasks/task-credential-card.js'
+import { TaskIdentifierLine } from '@/components/tasks/task-identifier-line.js'
 import { TaskMessageEditor } from '@/components/tasks/task-message-editor.js'
 import { selectOwnerCandidates, TaskOwnerSheet } from '@/components/tasks/task-owner-sheet.js'
 import { TitleField } from '@/components/tasks/title-field.js'
+import { TextEditDialog } from '@/components/text-edit-dialog.js'
 import {
   Button,
   Drawer,
@@ -91,9 +93,7 @@ export function TaskDetailSettings({
   // 待办下任务凭证的本地草稿；随「保存」一起提交。
   const [credentialDraft, setCredentialDraft] = useState<number[] | null>(null)
 
-  const [editingTitle, setEditingTitle] = useState(false)
-  const [titleDraft, setTitleDraft] = useState(task.title)
-  const [savingTitle, setSavingTitle] = useState(false)
+  const [titleDialogOpen, setTitleDialogOpen] = useState(false)
 
   const [repoPickerOpen, setRepoPickerOpen] = useState(false)
   const [ownerPickerOpen, setOwnerPickerOpen] = useState(false)
@@ -280,21 +280,15 @@ export function TaskDetailSettings({
     }
   }
 
-  const handleTitleSave = async () => {
-    const next = titleDraft.trim()
-    if (!next || next === task.title) {
-      setEditingTitle(false)
-      return
-    }
-    setSavingTitle(true)
+  const handleTitleSave = async (value: string): Promise<string | null> => {
+    const next = value.trim()
+    if (!next || next === task.title) return null
     try {
       await updateTask(task.id, { title: next })
-      setEditingTitle(false)
       toast.success('保存成功')
+      return null
     } catch (error) {
-      toast.error(errorText(error))
-    } finally {
-      setSavingTitle(false)
+      return errorText(error)
     }
   }
 
@@ -305,7 +299,18 @@ export function TaskDetailSettings({
         <FormCard className="mt-4">
           {isPending ? (
             <>
-              <TitleField value={title} onChange={setTitle} />
+              <TitleField
+                value={title}
+                onChange={setTitle}
+                below={
+                  <TaskIdentifierLine
+                    task={task}
+                    repoName={repoName}
+                    copied={copied}
+                    onCopy={handleCopy}
+                  />
+                }
+              />
               <Separator />
               <div className="px-4 py-3.5">
                 <div className="mb-1 text-[13px] text-muted-foreground">描述</div>
@@ -367,77 +372,36 @@ export function TaskDetailSettings({
             </>
           ) : (
             <>
-              {isClosed ? (
-                <LabelValue label="标题" value={task.title} />
-              ) : editingTitle ? (
-                <div className="px-4 py-3">
-                  <div className="mb-1 text-[13px] text-muted-foreground">标题</div>
-                  <input
-                    type="text"
-                    value={titleDraft}
-                    onChange={(event) => setTitleDraft(event.target.value)}
-                    className="w-full border-0 bg-transparent text-[17px] leading-6 text-foreground outline-none"
-                  />
-                  <div className="mt-2 flex justify-end gap-2">
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setTitleDraft(task.title)
-                        setEditingTitle(false)
-                      }}
-                      disabled={savingTitle}
-                    >
-                      取消
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="primary"
-                      size="sm"
-                      onClick={() => void handleTitleSave()}
-                      disabled={savingTitle}
-                    >
-                      {savingTitle ? '保存中...' : '保存'}
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <div className="px-4 py-3">
-                  <div className="mb-1 text-[13px] text-muted-foreground">标题</div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 flex-1 truncate text-[16px] text-[#101828]">
-                      {task.title}
-                    </span>
+              <div className="px-4 py-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <h2 className="line-clamp-2 min-w-0 text-[17px] font-semibold leading-6 text-[#101828]">
+                    {task.title}
+                  </h2>
+                  {!isClosed && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setTitleDraft(task.title)
-                        setEditingTitle(true)
-                      }}
-                      className="inline-flex shrink-0 items-center gap-1 text-[12px] font-semibold text-primary active:opacity-70"
+                      onClick={() => setTitleDialogOpen(true)}
+                      className="inline-flex shrink-0 items-center gap-1 pt-0.5 text-[12px] font-semibold text-primary active:opacity-70"
                     >
                       <Pencil size={13} />
                       编辑
                     </button>
-                  </div>
+                  )}
                 </div>
-              )}
+                <TaskIdentifierLine
+                  task={task}
+                  repoName={repoName}
+                  copied={copied}
+                  onCopy={handleCopy}
+                  className="mt-2"
+                />
+              </div>
               <Separator />
               <div className="px-4 py-3.5">
-                <div className="mb-1 text-[13px] text-muted-foreground">描述</div>
-                <div className="whitespace-pre-wrap text-[15px] leading-relaxed text-[#101828]">
+                <div className="max-h-[40vh] overflow-y-auto whitespace-pre-wrap break-words text-[15px] leading-relaxed text-[#101828]">
                   {task.description || '—'}
                 </div>
               </div>
-              <Separator />
-              <RepoField
-                value={repoValue}
-                loading={false}
-                editable={false}
-                lockReason={repoLockReason}
-                onOpen={() => undefined}
-              />
               {task.isRecurring && (
                 <>
                   <Separator />
@@ -525,23 +489,6 @@ export function TaskDetailSettings({
         <FormCard className="mt-5">
           <LabelValue label="评论 / 事件" value={activityText} />
           <Separator />
-          <div className="flex min-h-[52px] items-center gap-3 px-4 py-3">
-            <span className="shrink-0 text-[15px] text-[#344054]">任务引用</span>
-            <span className="ml-auto flex min-w-0 items-center gap-2">
-              <span className="truncate text-[15px] text-[#344054]">
-                {formatTaskReference(task.id, repoName)}
-              </span>
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="inline-flex shrink-0 items-center gap-1 rounded-md bg-muted px-2 py-1 text-[12px] font-semibold text-muted-foreground"
-              >
-                {copied ? <Check size={12} className="text-emerald-500" /> : <Copy size={12} />}
-                {copied ? '已复制' : '复制'}
-              </button>
-            </span>
-          </div>
-          <Separator />
           <LabelValue label="创建于" value={formatDateTime(task.createdAt)} />
           <Separator />
           <LabelValue label="更新于" value={formatDateTime(task.updatedAt)} />
@@ -579,6 +526,15 @@ export function TaskDetailSettings({
         onSelect={(userId) => void handleSetOwner(userId)}
         onClear={() => void handleSetOwner(null)}
         onClose={() => setOwnerPickerOpen(false)}
+      />
+
+      <TextEditDialog
+        open={titleDialogOpen}
+        onOpenChange={setTitleDialogOpen}
+        title="编辑任务标题"
+        label="标题"
+        value={task.title}
+        onSave={handleTitleSave}
       />
 
       <SetParentPicker

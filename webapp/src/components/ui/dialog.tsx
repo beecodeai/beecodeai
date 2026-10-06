@@ -1,5 +1,4 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog'
-import { XIcon } from 'lucide-react'
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 
@@ -24,10 +23,18 @@ const DialogOverlay = React.forwardRef<
 ))
 DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 
+/**
+ * 对话框内容容器。
+ *
+ * 关闭方式只有对话框内的动作按钮（每个对话框都必须提供「取消」）：
+ * - 不渲染右上角关闭按钮；
+ * - 点遮罩 / 点击外部不关闭（阻止 Radix 的 outside 交互）。
+ * 改用其它关闭方式前先 grep 全部调用方，默认行为是契约。
+ */
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+>(({ className, children, onPointerDownOutside, onInteractOutside, ...props }, ref) => (
   <DialogPortal>
     <DialogOverlay />
     <DialogPrimitive.Content
@@ -38,13 +45,17 @@ const DialogContent = React.forwardRef<
         'max-h-[85vh] overflow-y-auto',
         className,
       )}
+      onPointerDownOutside={(event) => {
+        event.preventDefault()
+        onPointerDownOutside?.(event)
+      }}
+      onInteractOutside={(event) => {
+        event.preventDefault()
+        onInteractOutside?.(event)
+      }}
       {...props}
     >
       {children}
-      <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-[var(--ring)] focus:ring-offset-2 disabled:pointer-events-none">
-        <XIcon className="h-4 w-4" />
-        <span className="sr-only">关闭</span>
-      </DialogPrimitive.Close>
     </DialogPrimitive.Content>
   </DialogPortal>
 ))

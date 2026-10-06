@@ -209,6 +209,45 @@ describe('TaskDetailSettings', () => {
     await waitFor(() => expect(mocks.updateTask).toHaveBeenCalledWith(5, { title: '新标题' }))
   })
 
+  it('进行中：标题编辑用弹窗，可取消且不提交', async () => {
+    renderSettings({ agentIds: [1], executorAgentId: 1 })
+
+    fireEvent.click(screen.getByRole('button', { name: '编辑' }))
+    expect(await screen.findByRole('dialog', { name: '编辑任务标题' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(mocks.updateTask).not.toHaveBeenCalled()
+  })
+
+  it('进行中：标题下标识行显示状态与编号，描述限高内滚', () => {
+    renderSettings({ agentIds: [1], executorAgentId: 1, workflowStage: 'developing' })
+
+    expect(screen.getByText('进行中')).toBeInTheDocument()
+    expect(screen.getByText('库一#5')).toBeInTheDocument()
+    expect(screen.queryByText('任务引用')).toBeNull()
+
+    const description = screen.getByText('任务描述')
+    expect(description).toHaveClass('max-h-[40vh]')
+    expect(description).toHaveClass('overflow-y-auto')
+  })
+
+  it('待办：标题输入框下标识行显示待办与编号，编号全页只一处', () => {
+    renderSettings()
+
+    expect(screen.getByText('待办')).toBeInTheDocument()
+    expect(screen.getByText('库一#5')).toBeInTheDocument()
+    expect(screen.queryByText('任务引用')).toBeNull()
+    expect(screen.getAllByText('库一#5')).toHaveLength(1)
+  })
+
+  it('已关闭：标识行显示已关闭，无编辑入口', () => {
+    renderSettings({ status: 'closed' })
+
+    expect(screen.getByText('已关闭')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '编辑' })).toBeNull()
+  })
+
   it('进行中：重复任务展示只读配置，非重复任务不展示', () => {
     const { unmount } = renderSettings({
       agentIds: [1],
