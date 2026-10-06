@@ -169,4 +169,41 @@ describe('REVEAL-01 provider reveal and selfTest by providerId', () => {
     )
     expect(error?.code).toBe('PermissionDenied')
   })
+
+  it('create 空串 URL 归一为 null', async () => {
+    const created = await rpc('modelProvider/create', {
+      name: 'EmptyUrl',
+      apiKey: 'k',
+      anthropicUrl: baseUrl,
+      openaiUrl: '',
+      models: [{ id: 'm' }],
+    })
+    expect(created.openaiUrl).toBeNull()
+    expect(created.anthropicUrl).toBe(baseUrl)
+  })
+
+  it('create 非法 URL 返回 InvalidParams 而不是抛异常', async () => {
+    const error = await failure(
+      rpc('modelProvider/create', {
+        name: 'BadUrl',
+        apiKey: 'k',
+        openaiUrl: 'not-a-url',
+        models: [{ id: 'm' }],
+      }),
+    )
+    expect(error?.code).toBe('InvalidParams')
+  })
+
+  it('selfTest 非法 URL 返回 InvalidParams', async () => {
+    const error = await failure(
+      rpc('modelProvider/selfTest', {
+        apiKey: 'k',
+        anthropicUrl: null,
+        openaiUrl: 'not-a-url',
+        isSupportResponsesApi: false,
+        modelId: 'o',
+      }),
+    )
+    expect(error?.code).toBe('InvalidParams')
+  })
 })

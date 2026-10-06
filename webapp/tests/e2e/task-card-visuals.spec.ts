@@ -170,6 +170,22 @@ test('shows task workflow metadata and keeps recurring states distinct', async (
   await expect(noAgentCard.getByTestId('task-unread-dot')).toHaveCount(0)
   await expect(noAgentCard.locator('.task-card-metadata-row')).toContainText(/\d{2}:\d{2}/)
 
+  // 未指派分支与负责人分支来自同一次改动，必须锁同一组计算样式。
+  const unassignedName = noAgentCard.locator('.task-card-responsible-row > span:first-child > span')
+  const unassignedIcon = noAgentCard.locator('.task-card-responsible-row > span:first-child svg')
+  await expect(unassignedName).toHaveText('未指派')
+  const unassignedNameMetrics = await textMetrics(unassignedName)
+  expect(unassignedNameMetrics).toEqual(responsibleNameMetrics)
+  expect(unassignedNameMetrics).toEqual(agentNameMetrics)
+  const [unassignedNameColor, unassignedIconBox] = await Promise.all([
+    unassignedName.evaluate((el) => getComputedStyle(el).color),
+    unassignedIcon.boundingBox(),
+  ])
+  expect(unassignedNameColor).toBe(metadataColor)
+  expect(unassignedIconBox?.width).toBe(14)
+  expect(unassignedIconBox?.height).toBe(14)
+  await expect(unassignedIcon).toHaveCSS('stroke-width', '1.8px')
+
   const pausedAgentCard = page.getByRole('button', { name: '打开任务 已停用 Agent 的任务' })
   const pausedAgentBadge = pausedAgentCard.locator('[data-state="closed"]')
   await expect(pausedAgentBadge).toContainText('Visual Agent 8')

@@ -21,6 +21,15 @@ import './zod-locale.js'
 
 export const IdSchema = z.number().int().positive().safe()
 export const NameSchema = z.string().trim().min(1)
+/** 可空 HTTP(S) URL：空串与 null 都归一为 null；非法 URL 走校验错误（不是抛异常）。 */
+export const NullableHttpUrlSchema = z.union([
+  z
+    .string()
+    .trim()
+    .url({ protocol: /^https?$/ }),
+  z.literal('').transform(() => null),
+  z.null(),
+])
 
 export function parse<T>(schema: z.ZodType<T>, raw: unknown): T {
   const result = schema.safeParse(raw)
