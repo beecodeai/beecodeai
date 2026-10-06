@@ -11,7 +11,7 @@
 | **RTO** | 出事到系统恢复可用要多久 | **目标 ≤ 30 分钟**；实际耗时以恢复演练记录为准 |
 
 - 备份越勤，RPO 越小，但占空间、耗时间越多。默认每日一次（凌晨低峰）。
-- **RTO ≤ 30 分钟是目标值**；每次演练由 `restore-drill.sh` 记录实际 `rtoMs`。
+- **RTO ≤ 30 分钟是目标值**；每次演练由 `beecodeai-backup restore-drill` 记录实际 `rtoMs`。
 
 ## 为什么用逻辑备份（pg_dump），不用物理备份（pg_basebackup/WAL + PITR）
 
@@ -43,13 +43,13 @@
 
 ```text
 status/
-  enabled.json                    # 启用标记（install.sh 写；备份脚本不改）
+  enabled.json                    # 启用标记（install.py 写；备份命令不改）
   2026-10/
     20261006T120000Z-12345.json   # 一次运行一个文件（按文件名即时间排序）
 ```
 
 - 状态文件字段（`schema=1`）：`kind`（backup/check/drill）、`runId`、`startedAt`、`finishedAt`、`durationMs`、`result`、`errorCode`、`deployment`、`dbDumpBytes`、`attachmentsBytes`、`repoTotalBytes`、`snapshotId`、`serverBuildId`；演练额外写 `rtoMs`；**不含任何密钥**。目录 0755 / 文件 0644。
-- `enabled.json`（**顶层，不进月目录**）：`{"schema":1,"enabled":true,"deployment":"prod","since":"..."}`。**install.sh 安装并 enable timer 时写入，`--disable`/`--uninstall` 删除；备份脚本不生成、不改写它**。
+- `enabled.json`（**顶层，不进月目录**）：`{"schema":1,"enabled":true,"deployment":"prod","since":"..."}`。**install.py 安装并 enable timer 时写入，`--disable`/`--uninstall` 删除；备份命令不生成、不改写它**。
 - 三态：① 无 `enabled.json` → 未配置自动备份；② 有标记、无历史 → 已开启但未跑过；③ 有标记 + 最近记录 → 按 `result` 判断健康。
 - 下游（Server RPC / Web / APP）只读该目录；枚举历史只读月目录，**不得把 `enabled.json` 当记录**。
 
@@ -57,15 +57,15 @@ status/
 
 ```bash
 # 需要 root
-sudo ./install.sh --prefix /opt/beecodeai/backup --deployment prod
+sudo ./install.py --prefix /opt/beecodeai/backup --deployment prod
 
 # 停用（保留脚本与单元，删除启用标记）
-sudo ./install.sh --disable
+sudo ./install.py --disable
 # 卸载（删除脚本与单元，保留配置与状态）
-sudo ./install.sh --uninstall
+sudo ./install.py --uninstall
 ```
 
-安装后：脚本在 `/opt/beecodeai/backup/bin/`，配置 `/etc/beecodeai/backup.env`，systemd 单元：
+安装后：程序在 `/opt/beecodeai/backup/bin/`（Python3 实现，仅标准库；宿主需 `python3` ≥ 3.8），配置 `/etc/beecodeai/backup.env`，systemd 单元：
 - `beecodeai-backup.timer`（每日 02:00）
 - `beecodeai-restore-drill.timer`（每周日 04:00：先 `restic check --read-data-subset=5%`，再恢复演练）
 - `beecodeai-restic-check.timer`（每月 1 日：`restic check --read-data`）
@@ -77,17 +77,17 @@ sudo ./install.sh --uninstall
 sudo apt-get install -y restic
 # 2) 整盘重建 U 盘（ext4）+ 哨兵 + 固定挂载，见 §U 盘初始化
 # 3) 安装组件（创建口令文件、启用定时器、写 enabled.json）
-sudo ./install.sh --enable --deployment prod
+sudo ./install.py --enable --deployment prod
 # 4) 按实际部署编辑 /etc/beecodeai/backup.env
 # 5) 挂载 U 盘后初始化两个 restic 仓库
 sudo mount /dev/disk/by-uuid/<uuid> /mnt/beecodeai-backup
-sudo ./install.sh --init-repos
+sudo ./install.py --init-repos
 sudo umount /mnt/beecodeai-backup
 # 6) 首发备份
 sudo systemctl start beecodeai-backup.service
 ```
 
-> `/etc/beecodeai/restic-password`、`/etc/beecodeai/restic-key-password` 由 `install.sh` 生成（0600），**必须另做离线副本**；丢失则仓库打不开。
+> `/etc/beecodeai/restic-password`、`/etc/beecodeai/restic-key-password` 由 `install.py` 生成（0600），**必须另做离线副本**；丢失则仓库打不开。
 >
 > **演练凭据（0600）**：新建 `/etc/beecodeai/drill.env` 写 `BEECODEAI_BACKUP_DRILL_TOKEN=...`（或 `BEECODEAI_BACKUP_DRILL_EMAIL`/`PASSWORD`），`beecodeai-restore-drill.service` 以 `EnvironmentFile=-/etc/beecodeai/drill.env` 读取；**不要放进 0644 的 `backup.env`**。恢复出的数据非空而无凭据时，演练以 `smoke_credentials_missing` 失败（不静默跳过）。
 
@@ -119,10 +119,12 @@ sudo umount /mnt/beecodeai-backup
 
 ```bash
 sudo systemctl start beecodeai-backup.service
-sudo /opt/beecodeai/backup/bin/backup.sh --dry-run      # 预检 + 密钥扫描，不入库
-sudo /opt/beecodeai/backup/bin/restic-check.sh
-sudo /opt/beecodeai/backup/bin/restore-drill.sh [--keep]
+sudo /opt/beecodeai/backup/bin/beecodeai-backup backup --dry-run   # 预检 + 密钥扫描，不入库
+sudo /opt/beecodeai/backup/bin/beecodeai-backup check
+sudo /opt/beecodeai/backup/bin/beecodeai-backup restore-drill [--keep]
 ```
+
+> `check` / `restore-drill` 只接受 `--full` / `--keep`，多余参数会报错并以退出码 2 结束（不写状态）；`backup` 参数错误会写 `failure/config` 并以 1 退出。
 
 ## 恢复手册
 
@@ -132,24 +134,25 @@ sudo /opt/beecodeai/backup/bin/restore-drill.sh [--keep]
 # 1) 准备配置与口令文件（restic-password / restic-key-password / backup.env）
 # 2) 挂载 U 盘并确认哨兵 .beecodeai-backup-volume
 # 3) 隔离恢复到独立代号（不得沿用 prod）
-sudo restore.sh --deployment drill --data-dir /var/lib/beecodeai-backup/restore-drill \
+sudo /opt/beecodeai/backup/bin/beecodeai-backup restore --deployment drill \
+                --data-dir /var/lib/beecodeai-backup/restore-drill \
                 --target-port 19630 --data-snapshot latest --key-snapshot latest
 ```
 
 - 必须用**独立部署代号 / data-dir**（容器/卷/网络名固定 `beecodeai-<代号>-*`，沿用 `prod` 会冲突）。
-- 启动前把密钥仓恢复出的**原始 `deploy.env`** 放进目标 `$DATA_DIR/deploy.env`，恢复脚本据此复用原 `SECRET_KEY`；否则新密钥会让 `computerToken` 等 canary 深解失败、Server 不 healthy。
+- 启动前把密钥仓恢复出的**原始 `deploy.env`** 放进目标 `$DATA_DIR/deploy.env`，恢复流程据此复用原 `SECRET_KEY`；否则新密钥会让 `computerToken` 等 canary 深解失败、Server 不 healthy。
 - 恢复 Server **不回滚 migration**；需要数据回退按本备份恢复。
 
 ## 恢复演练校验（每周日）
 
 1. 从数据仓 + 密钥仓恢复 latest 到隔离代号（独立容器/卷/网络/端口，绝不沿用 `prod`）。
-2. `audit.sh` 校验：dump sha256 ↔ MANIFEST、附件文件数/字节 ↔ MANIFEST、**逐表行数（恢复 ↔ MANIFEST）**；与 live 库无关。
+2. `beecodeai-backup audit` 校验：dump sha256 ↔ MANIFEST、附件文件数/字节 ↔ MANIFEST、**逐表行数（恢复 ↔ MANIFEST）**；与 live 库无关。
 3. 起隔离 Server → `POST /api/server/health` → 带鉴权只读 RPC（`auth/me`、`repo/list`、`task/list`、`task/get`、`task/getEvents`）。
 4. 把实际恢复耗时写为状态字段 `rtoMs`；`--keep` 保留隔离资源用于排查。
 
 ## 失败与告警边界
 
-- 备份/校验/演练失败时：脚本**非 0 退出**、状态文件写 `result=failure` + `errorCode`、systemd 单元 failed；EXIT trap 覆盖所有退出路径，并保证卸载 U 盘、删除暂存、不残留挂载。
+- 备份/校验/演练失败时：命令**非 0 退出**、状态文件写 `result=failure` + `errorCode`、systemd 单元 failed；统一退出清理覆盖所有退出路径（含失败与信号），并保证卸载 U 盘、删除暂存、不残留挂载。
 - **定时器重叠**（每日备份 / 每周演练 / 每月校验）由 flock 串行化，后到者写 `result=skipped` + `errorCode=locked` 并成功退出——跳过不是失败，不触发告警。
 - **失败可见性靠 App 界面**：本组件只写状态目录，由 Server/APP 只读消费展示；宿主**不主动外发**通知（无 Webhook / 邮件 / dead-man 外发）。
 - 排查：`journalctl -u beecodeai-backup.service`、`mountpoint -q /mnt/beecodeai-backup`、状态目录最近一条。
@@ -159,8 +162,9 @@ sudo restore.sh --deployment drill --data-dir /var/lib/beecodeai-backup/restore-
 ```text
 deploy/enterprise/backup/
   README.md
-  install.sh
-  bin/{lib.sh,usb.sh,backup.sh,restic-check.sh,restore.sh,restore-drill.sh,audit.sh}
+  install.py
+  bin/beecodeai-backup
+  bin/engine/{core,backup,restore,drill,check,audit,cli}.py
   config/backup.env.example
   systemd/{beecodeai-backup,beecodeai-restore-drill,beecodeai-restic-check}.{service,timer}
   tests/backup-contract.test.mjs

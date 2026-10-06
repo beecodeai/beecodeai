@@ -7,5 +7,5 @@ Type=oneshot
 Environment=HOME=/root
 EnvironmentFile=/etc/beecodeai/backup.env
 EnvironmentFile=-/etc/beecodeai/drill.env
-ExecStart=/opt/beecodeai/backup/bin/restic-check.sh
-ExecStart=/opt/beecodeai/backup/bin/restore-drill.sh
+ExecStart=/opt/beecodeai/backup/bin/beecodeai-backup check
+ExecStart=/opt/beecodeai/backup/bin/beecodeai-backup restore-drill

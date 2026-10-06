@@ -1,6 +1,8 @@
 # 依赖与缓存
 node_modules/
 .vite/
+__pycache__/
+*.pyc
 
 # 构建产物
 dist/

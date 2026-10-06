@@ -86,8 +86,8 @@ function createEnterpriseSources(root) {
 	write(join(root, "docs", "enterprise-runbook.md"), "# RUNBOOK\n");
 	write(join(root, "deploy", "enterprise", "git", "install-git.sh"), "#!/usr/bin/env bash\necho git-install\n");
 	write(join(root, "deploy", "enterprise", "git", "README.md"), "# GIT README\n");
-	write(join(root, "deploy", "enterprise", "backup", "install.sh"), "#!/usr/bin/env bash\necho backup-install\n");
-	write(join(root, "deploy", "enterprise", "backup", "bin", "backup.sh"), "#!/usr/bin/env bash\necho backup\n");
+	write(join(root, "deploy", "enterprise", "backup", "install.py"), "#!/usr/bin/env python3\nprint(\"backup-install\")\n");
+	write(join(root, "deploy", "enterprise", "backup", "bin", "beecodeai-backup"), "#!/usr/bin/env python3\nprint(\"backup\")\n");
 }
 
 function fakeWriteImage(image, output) {
