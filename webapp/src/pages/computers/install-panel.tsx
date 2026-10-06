@@ -2,8 +2,10 @@
  * 电脑安装面板
  *
  * 安装命令与配置码都由 Server 的 computer/installConfig 单点返回，前端只渲染：
- * Linux/macOS 用一行命令，Windows 用 Setup + 配置码，自动化 PowerShell 命令放高级折叠；
- * 第 2 步轮询 computer/status 等待上线。
+ * 顶部 tab 切 macOS/Linux 与 Windows（默认 macOS/Linux）——
+ * POSIX 一行命令 + 主按钮「复制命令」；Windows 第 1 步下载安装程序、第 2 步粘贴配置码。
+ * 高级自动化 PowerShell 命令是 Windows 专属，只在该 tab 末尾折叠。
+ * 轮询 computer/status 等待上线；上线后回调父级刷新页面状态。
  */
 
 import { ChevronDown, Loader2, RefreshCw } from 'lucide-react'
@@ -12,6 +14,7 @@ import { Button } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
 import type { InstallConfigResult } from '@/lib/schemas/computers-api'
 import { errorText } from '@/lib/sdk'
+import { cn } from '@/lib/utils'
 import { getClient, getServerUrl } from '@/services/agent-client'
 
 /** 等待电脑上线的轮询间隔与放弃提示时限。 */
@@ -23,21 +26,63 @@ type InstallConfigState =
   | { phase: 'ready'; result: InstallConfigResult }
   | { phase: 'error'; message: string }
 
-function installConfigErrorMessage(error: unknown): string {
-  return errorText(error)
-}
+type Platform = 'posix' | 'windows'
 
 function trimTrailingSlash(url: string): string {
   return url.replace(/\/+$/, '')
 }
 
-export function InstallPanel({ computerId }: { computerId: number }) {
+/** 安装系统 tab：复用仓库既有 tab 视觉（选中项底部 2px primary 下划线）。 */
+function InstallTab({
+  label,
+  active,
+  onClick,
+}: {
+  label: string
+  active: boolean
+  onClick(): void
+}) {
+  return (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={active}
+      onClick={onClick}
+      className={cn(
+        'relative inline-flex h-11 items-center justify-center text-[16px] transition-colors',
+        active ? 'font-semibold text-foreground' : 'text-muted-foreground',
+      )}
+    >
+      <span className="relative inline-flex h-11 items-center">
+        {label}
+        {active && (
+          <span
+            aria-hidden
+            className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary"
+          />
+        )}
+      </span>
+    </button>
+  )
+}
+
+export function InstallPanel({
+  computerId,
+  onOnline,
+}: {
+  computerId: number
+  /** 电脑上线时通知父级刷新状态（只在首次上线触发） */
+  onOnline?(): void
+}) {
   const { copy } = useClipboard()
   const [state, setState] = useState<InstallConfigState>({ phase: 'loading' })
+  const [platform, setPlatform] = useState<Platform>('posix')
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [online, setOnline] = useState(false)
   const [waitTimedOut, setWaitTimedOut] = useState(false)
   const requestGeneration = useRef(0)
+  const onOnlineRef = useRef(onOnline)
+  onOnlineRef.current = onOnline
 
   const load = useCallback(async (targetComputerId: number) => {
     const generation = ++requestGeneration.current
@@ -54,7 +99,7 @@ export function InstallPanel({ computerId }: { computerId: number }) {
       if (generation === requestGeneration.current) setState({ phase: 'ready', result })
     } catch (error) {
       if (generation === requestGeneration.current) {
-        setState({ phase: 'error', message: installConfigErrorMessage(error) })
+        setState({ phase: 'error', message: errorText(error) })
       }
     }
   }, [])
@@ -63,9 +108,12 @@ export function InstallPanel({ computerId }: { computerId: number }) {
     void load(computerId)
   }, [computerId, load])
 
-  // 第 2 步：轮询 computer/status 直到这台电脑上线；上线后停止轮询
+  // 等待电脑上线：轮询 computer/status，上线后停止并通知父级刷新
   useEffect(() => {
-    if (online) return
+    if (online) {
+      onOnlineRef.current?.()
+      return
+    }
     let active = true
     const startedAt = Date.now()
     const tick = async () => {
@@ -149,100 +197,126 @@ export function InstallPanel({ computerId }: { computerId: number }) {
   const setupExeUrl = `${downloadBase}/dl/${buildId}/艺爪编程安装程序.exe`
 
   return (
-    <div className="space-y-5 px-4 py-3">
-      <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-        安装配置 24 小时内有效；重新打开页面会自动续期。
-      </p>
-      <ol className="space-y-5">
-        <li className="space-y-4">
-          <h3 className="text-sm font-medium">1. 在目标电脑上安装（安装最新版本）</h3>
-          <div>
-            <p className="text-sm font-medium">目标电脑是 Linux / macOS：</p>
-            <p className="mt-1 mb-2 text-sm text-muted-foreground">
-              复制下面的命令，在目标电脑的终端中执行。
-            </p>
-            <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
-              {posixCommand}
-            </pre>
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-2"
-              onClick={() => void copy(posixCommand)}
-            >
-              复制命令
-            </Button>
-          </div>
-          <div>
-            <p className="text-sm font-medium">目标电脑是 Windows：</p>
-            <p className="mt-1 mb-2 text-sm text-muted-foreground">
-              下载艺爪编程安装程序.exe，双击安装；安装完成后打开艺爪编程，粘贴配置码。
-            </p>
-            <Button variant="outline" size="sm" asChild>
+    <div className="space-y-4 px-4 pb-4 pt-1">
+      <p className="text-sm text-muted-foreground">按下面步骤操作即可。</p>
+
+      <div
+        role="tablist"
+        aria-label="目标电脑系统"
+        className="grid grid-cols-2 border-b border-border"
+      >
+        <InstallTab
+          label="macOS / Linux"
+          active={platform === 'posix'}
+          onClick={() => setPlatform('posix')}
+        />
+        <InstallTab
+          label="Windows"
+          active={platform === 'windows'}
+          onClick={() => setPlatform('windows')}
+        />
+      </div>
+
+      {platform === 'posix' ? (
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">
+            打开电脑的「终端」，粘贴下面的命令并回车：
+          </p>
+          <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
+            {posixCommand}
+          </pre>
+          <Button
+            variant="primary"
+            size="lg"
+            className="w-full"
+            onClick={() => void copy(posixCommand)}
+          >
+            复制命令
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <p className="text-sm font-medium">第 1 步：下载安装程序</p>
+            <Button variant="primary" size="lg" className="w-full" asChild>
               <a href={setupExeUrl}>下载艺爪编程安装程序.exe</a>
             </Button>
+            <p className="text-sm text-muted-foreground">双击安装；安装完成后打开「艺爪编程」。</p>
           </div>
-          <div>
-            <p className="text-sm font-medium">配置码（24 小时内有效）：</p>
-            <pre className="mt-1 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
+          <div className="space-y-2">
+            <p className="text-sm font-medium">第 2 步：粘贴配置码</p>
+            <p className="text-sm text-muted-foreground">
+              复制下面的配置码，粘贴到「艺爪编程」里：
+            </p>
+            <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
               {configCode}
             </pre>
             <Button
-              variant="outline"
-              size="sm"
-              className="mt-2"
+              variant="primary"
+              size="lg"
+              className="w-full"
               onClick={() => void copy(configCode)}
             >
               复制配置码
             </Button>
           </div>
-          <div className="rounded-lg border border-border">
-            <button
-              type="button"
-              aria-expanded={advancedOpen}
-              className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm"
-              onClick={() => setAdvancedOpen((value) => !value)}
-            >
-              <span>高级：自动化部署命令（PowerShell）</span>
-              <ChevronDown
-                size={16}
-                className={`text-muted-foreground transition-transform ${advancedOpen ? 'rotate-180' : ''}`}
-              />
-            </button>
-            {advancedOpen && (
-              <div className="border-t border-border px-3 py-2.5">
-                <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
-                  {windowsCommand}
-                </pre>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-2"
-                  onClick={() => void copy(windowsCommand)}
-                >
-                  复制自动化命令
-                </Button>
-              </div>
-            )}
-          </div>
-        </li>
-        <li className="space-y-1">
-          <h3 className="text-sm font-medium">2. 等待电脑上线</h3>
-          {online ? (
-            <p className="text-sm text-emerald-600">电脑已上线，可以开始使用。</p>
-          ) : (
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 size={14} className="animate-spin" />
-              正在等待电脑上线…
-            </p>
+        </div>
+      )}
+
+      <div>
+        {online ? (
+          <p className="text-sm text-emerald-600">电脑已上线，可以开始使用。</p>
+        ) : (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 size={14} className="animate-spin" />
+            正在等待电脑上线…
+          </p>
+        )}
+        {!online && waitTimedOut && (
+          <p className="mt-1 text-sm text-destructive">
+            长时间未上线：请确认目标电脑与服务器在同一网络（VPN），并检查命令是否报错。
+          </p>
+        )}
+      </div>
+
+      <p className="text-xs text-muted-foreground">
+        命令和配置码 24 小时内有效，重新打开页面会自动续期。
+      </p>
+
+      {platform === 'windows' && (
+        <div className="rounded-lg border border-border">
+          <button
+            type="button"
+            aria-expanded={advancedOpen}
+            className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm"
+            onClick={() => setAdvancedOpen((value) => !value)}
+          >
+            <span>高级：自动化部署命令（PowerShell）</span>
+            <ChevronDown
+              size={16}
+              className={cn(
+                'text-muted-foreground transition-transform',
+                advancedOpen && 'rotate-180',
+              )}
+            />
+          </button>
+          {advancedOpen && (
+            <div className="border-t border-border px-3 py-2.5">
+              <pre className="overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted p-3 text-xs">
+                {windowsCommand}
+              </pre>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={() => void copy(windowsCommand)}
+              >
+                复制自动化命令
+              </Button>
+            </div>
           )}
-          {!online && waitTimedOut && (
-            <p className="text-sm text-destructive">
-              长时间未上线：请确认目标电脑与服务器在同一网络（VPN），并检查命令是否报错。
-            </p>
-          )}
-        </li>
-      </ol>
+        </div>
+      )}
     </div>
   )
 }

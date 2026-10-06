@@ -91,7 +91,11 @@ export async function revokeUserFromOpenTasks(
         applied.push({ action: 'remove_agent', agentId, fromStatus: 'paused' })
 
     const recurringChanged = nextRecurring.length !== task.recurringAgentIds.length
-    if (!recurringChanged && applied.length === 0) continue
+    if (!recurringChanged && applied.length === 0) {
+      // owner 命中但无 Agent/重复引用变化：补发 task.updated，让在线成员刷新失权标识
+      if (Number(task.ownerUserId) === userId) recordTaskChange(changes, 'updated', task)
+      continue
+    }
 
     if (recurringChanged) {
       const [updated] = await tx

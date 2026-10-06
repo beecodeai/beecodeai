@@ -11,6 +11,8 @@ let computer = null
 /** daemon 升级场景：null=默认，否则由 /__test/daemon-upgrade 置位。 */
 let daemonUpgrade = null
 
+const FAKE_BUILD_ID = '20260816051456-6a335a4155d9'
+
 /** computer/list|get 的 item 现在带 daemon 升级字段（J3/J4 合同）。 */
 function withDaemonFields(item) {
   return {
@@ -19,6 +21,16 @@ function withDaemonFields(item) {
     daemonLatestBuildId: null,
     ...item,
   }
+}
+
+/**
+ * 按 id 解析电脑：computer 是 /api/computer/create 的单例，
+ * computers 是 enableTaskSessionFixtures() 与 acceptance 预置。
+ * status 是按任意 id 查询的接口，不能只看单例。
+ */
+function findComputer(id) {
+  if (computer && computer.id === Number(id)) return computer
+  return computers.find((item) => item.id === Number(id)) ?? null
 }
 let computers = acceptance
   ? [
@@ -29,6 +41,7 @@ let computers = acceptance
         ownerDisplayName: 'Human Tester',
         reachability: 'online',
         lastSeenAt: 1,
+        daemonInstalledBuildId: FAKE_BUILD_ID,
         deletedAt: null,
         createdAt: 1,
         updatedAt: 1,
@@ -472,6 +485,7 @@ function visualTask() {
     createdByUserId: 1,
     // 负责人分支（UserRoundCheck）需要一张有归属的卡片；未指派分支由 regularNoAgentTask 成对覆盖。
     ownerUserId: 1,
+    description: '',
     title: 'Session 状态视觉验收',
     status: 'open',
     agentIds: visualSessions.map((session) => session.agentId),
@@ -726,6 +740,7 @@ function enableTaskSessionFixtures() {
       ownerDisplayName: 'Human Tester',
       reachability: 'online',
       lastSeenAt: 1,
+      daemonInstalledBuildId: FAKE_BUILD_ID,
       deletedAt: null,
       createdAt: 1,
       updatedAt: 1,
@@ -737,6 +752,7 @@ function enableTaskSessionFixtures() {
       ownerDisplayName: 'Human Tester',
       reachability: 'online',
       lastSeenAt: 1,
+      daemonInstalledBuildId: FAKE_BUILD_ID,
       deletedAt: null,
       createdAt: 1,
       updatedAt: 1,
@@ -1152,7 +1168,21 @@ const server = http
       taskEventVersion = 2
       return send(res, 200, { ok: true })
     }
+    if (req.url === '/__test/computer-online') {
+      // 显式「安装完成 / 上线」：置安装记录 + 可达性；用于创建流程的后续步骤
+      const id = Number(params.id ?? computer?.id ?? computers[0]?.id ?? 1)
+      const patch = {
+        reachability: 'online',
+        lastSeenAt: Date.now(),
+        daemonInstalledBuildId: FAKE_BUILD_ID,
+      }
+      if (computer && computer.id === id) computer = { ...computer, ...patch }
+      computers = computers.map((item) => (item.id === id ? { ...item, ...patch } : item))
+      offline = false
+      return send(res, 200, { ok: true })
+    }
     if (req.url === '/__test/offline') {
+      // 只置离线：保留安装记录，已安装电脑应显示「离线」而不是「未安装」
       offline = true
       return send(res, 200, { ok: true })
     }
@@ -1171,6 +1201,8 @@ const server = http
           daemonInstalledBuildId: installed,
           daemonLatestBuildId: latest,
           daemonSyncStatus: null,
+          reachability: 'online',
+          lastSeenAt: Date.now(),
         }
       return send(res, 200, { ok: true })
     }
@@ -1530,13 +1562,14 @@ const server = http
         items: (computers.length ? computers : computer ? [computer] : []).map(withDaemonFields),
       })
     if (req.url === '/api/computer/create') {
+      // 新建电脑默认「未安装」：还没装 daemon，不可能在线
       computer = withDaemonFields({
         id: 1,
         name: params.name,
         ownerUserId: 1,
         ownerDisplayName: 'Human Tester',
-        reachability: 'online',
-        lastSeenAt: 1,
+        reachability: 'unknown',
+        lastSeenAt: null,
         deletedAt: null,
         createdAt: 1,
         updatedAt: 1,
@@ -2336,14 +2369,19 @@ const server = http
           lastSyncAt: null,
         })
       }
-      const online = !offline && !(taskSession && params.id === 2)
-      const buildId = '20260816051456-6a335a4155d9'
+      // 安装态由 findComputer 按 id 解析（持久、与 online 解耦）；online 以安装为门槛
+      const target = findComputer(params.id)
+      const installedBuildId = target?.daemonInstalledBuildId ?? null
+      // 在线看可达性（是否在线），与 installedBuildId 解耦：开发构建可为 null
+      const online =
+        target?.reachability === 'online' && !offline && !(taskSession && Number(params.id) === 2)
+      const buildId = FAKE_BUILD_ID
       return send(res, 200, {
         ok: true,
         computerId: params.id,
         online,
         ...(online ? { instanceId: '11111111-1111-4111-8111-111111111111', buildId } : {}),
-        installedBuildId: online ? buildId : null,
+        installedBuildId,
         latestBuildId: buildId,
         versions: [buildId],
         upToDate: online,

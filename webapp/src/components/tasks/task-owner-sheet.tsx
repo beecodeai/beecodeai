@@ -6,6 +6,7 @@
  */
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import type { HumanUser } from '@/lib/sdk/modules/auth'
+import { cn } from '@/lib/utils'
 import type { RepoConfig } from '@/services/repo-store'
 
 /** 与 server isRepoOwnerCandidate 同义：active ∧（超管 ∨ 库负责人 ∨ 库成员）。 */
@@ -36,6 +37,8 @@ interface TaskOwnerSheetProps {
   currentUserId?: number
   /** 是否允许移除负责人；进行中（有 Agent）的任务为 false，只能转交。 */
   canClear?: boolean
+  /** 当前负责人已失权：在既有负责人行上标记，不新增说明行。 */
+  ownerAccessDenied?: boolean
   submitting: boolean
   onSelect: (userId: number) => void
   onClear: () => void
@@ -48,6 +51,7 @@ export function TaskOwnerSheet({
   candidates,
   currentUserId,
   canClear = true,
+  ownerAccessDenied = false,
   submitting,
   onSelect,
   onClear,
@@ -71,8 +75,14 @@ export function TaskOwnerSheet({
             <div>
               <div className="mb-1 text-[12px] text-muted-foreground">当前负责人</div>
               <div className="flex items-center justify-between rounded-xl border border-border px-4 py-3">
-                <span className="truncate text-[16px] text-foreground">
+                <span
+                  className={cn(
+                    'truncate text-[16px]',
+                    ownerAccessDenied ? 'text-amber-700' : 'text-foreground',
+                  )}
+                >
                   {owner.id === currentUserId ? `${owner.displayName}（我）` : owner.displayName}
+                  {ownerAccessDenied ? ' · 已失权' : ''}
                 </span>
                 {canClear && (
                   <button

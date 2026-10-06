@@ -47,7 +47,10 @@ vi.mock('@/pages/collections/create', () => ({
 vi.mock('@/pages/collections/detail', () => ({
   CollectionDetail: () => <h1>Collection detail route</h1>,
 }))
-vi.mock('@/pages/usage', () => ({ UsagePage: () => <h1>Usage route</h1> }))
+vi.mock('@/pages/admin', () => ({ AdminPage: () => <h1>Admin route</h1> }))
+vi.mock('@/pages/account-detail', () => ({
+  AccountDetail: () => <h1>Account detail route</h1>,
+}))
 vi.mock('@/pages/diagnostic-log', () => ({
   DiagnosticLogPage: () => <h1>Diagnostic log route</h1>,
 }))
@@ -110,9 +113,11 @@ describe('central product route reachability', () => {
     ['/collections/create', 'Collection create route'],
     ['/collections/2', 'Collection detail route'],
     ['/diagnostics', 'Diagnostic log route'],
-    ['/usage', 'Usage route'],
+    ['/usage', 'Performance route'],
     ['/performance', 'Performance route'],
     ['/performance/models/4%7Cgpt-x', 'Performance model detail route'],
+    ['/account/2', 'Account detail route'],
+    ['/admin', 'Admin route'],
     ['/settings', 'Personal settings route'],
   ]) {
     it(`reaches ${path} instead of the wildcard redirect`, () => {

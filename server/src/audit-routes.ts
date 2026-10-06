@@ -76,6 +76,8 @@ function conditionSummary(input: AuditListInput): Record<string, AuditScalar> {
 const auditList: RpcHandler = async (ctx, raw) => {
   const input = parse(auditListParams, raw)
   const actor = await requireRepoReadActor(ctx)
+  // 审计超管的唯一授权判定：Human 直接判，Agent 取 Computer owner。凭证面在
+  // route-audience.ts 登记为 human-or-agent（本体系的显式例外），此处是授权真源。
   if (!actor.isSuperAdmin) throw new RpcError('PermissionDenied', '需要超级管理员权限')
 
   const limit = input.limit ?? AUDIT_LIST_DEFAULT_LIMIT
@@ -137,6 +139,7 @@ const auditList: RpcHandler = async (ctx, raw) => {
 const auditMethods: RpcHandler = async (ctx, raw) => {
   parse(z.object({}).strict(), raw)
   const actor = await requireRepoReadActor(ctx)
+  // 同 auditList：超管授权单一真源，两条凭证路径共用。
   if (!actor.isSuperAdmin) throw new RpcError('PermissionDenied', '需要超级管理员权限')
   return listAuditMethodCatalog()
 }

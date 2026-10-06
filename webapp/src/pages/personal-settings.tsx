@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Copy, LockKeyhole, LogOut, RefreshCw } from 'lucide-react'
+import { Check, ChevronRight, Copy, LockKeyhole, LogOut, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useAppRuntime } from '@/app/app-controller'
@@ -111,7 +111,7 @@ function ActionRow({
           {label}
         </span>
       </div>
-      {showArrow && <ArrowRight size={18} className="text-muted-foreground/50" />}
+      {showArrow && <ChevronRight size={18} className="text-muted-foreground/50" />}
     </div>
   )
 }

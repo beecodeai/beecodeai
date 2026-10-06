@@ -1,4 +1,4 @@
-import { AtSign, CornerDownRight, UserRoundCheck, UserRoundPen } from 'lucide-react'
+import { AlertTriangle, AtSign, CornerDownRight, UserRoundCheck, UserRoundPen } from 'lucide-react'
 import { TaskAgentSessionBadges } from '@/components/tasks/task-agent-session-badges'
 import { TaskCardWorkflowStatus } from '@/components/tasks/task-card-workflow-status'
 import { useTaskAgentPresentations } from '@/components/tasks/use-task-agent-presentations'
@@ -24,6 +24,7 @@ export function TaskCard({ task, isUnread, isMentioned, isActive, onClick }: Tas
   const getUser = useUserStore((state) => state.getUser)
   const { agents: agentStates } = useTaskAgentPresentations(task)
   const hasAgentSession = agentStates.some((agent) => agent.presentation !== null)
+  const ownerAccessDenied = task.ownerAccessDenied === true
 
   return (
     <div
@@ -86,16 +87,30 @@ export function TaskCard({ task, isUnread, isMentioned, isActive, onClick }: Tas
           <TaskCardWorkflowStatus task={task} timeDisplay={timeDisplay} />
         </div>
 
-        <div className="task-card-responsible-row flex min-h-[18px] min-w-0 items-center gap-2 text-[13px] font-medium leading-[14px] text-slate-400">
+        <div
+          className={cn(
+            'task-card-responsible-row flex min-h-[18px] min-w-0 items-center gap-2 text-[13px] font-medium leading-[14px]',
+            ownerAccessDenied ? 'text-amber-700' : 'text-slate-400',
+          )}
+        >
           <span className="flex shrink-0 items-center gap-1">
             {task.ownerUserId != null ? (
               <>
-                <UserRoundCheck
-                  size={14}
-                  strokeWidth={1.8}
-                  aria-hidden="true"
-                  aria-label="负责人"
-                />
+                {ownerAccessDenied ? (
+                  <AlertTriangle
+                    size={14}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                    aria-label="负责人已失权"
+                  />
+                ) : (
+                  <UserRoundCheck
+                    size={14}
+                    strokeWidth={1.8}
+                    aria-hidden="true"
+                    aria-label="负责人"
+                  />
+                )}
                 <span className="max-w-[8rem] truncate">
                   {getUser(task.ownerUserId)?.displayName ?? '未知用户'}
                 </span>

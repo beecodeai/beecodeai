@@ -206,6 +206,7 @@ export function fromApi(r: TaskResponse): TaskConfig {
     isRecurring: r.isRecurring ?? false,
     isPinned: r.isPinned ?? false,
     ownerUserId: r.ownerUserId ?? null,
+    ownerAccessDenied: r.ownerAccessDenied ?? false,
     createdByUserId: r.createdByUserId ?? null,
     pinnedAt: r.pinnedAt ?? null,
     watching: r.watching ?? false,

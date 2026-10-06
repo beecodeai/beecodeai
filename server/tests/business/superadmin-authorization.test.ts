@@ -63,9 +63,11 @@ const SUPERADMIN_METHODS = [
   'user/createPasswordReset',
   'user/disable',
   'user/setSuperAdmin',
+  'search/status',
+  'search/rebuild',
 ]
 
-it('classifies exactly the five superadmin methods and leaves the rest open', () => {
+it('classifies exactly the seven superadmin methods and leaves the rest open', () => {
   expect([...SUPERADMIN].sort()).toEqual([...SUPERADMIN_METHODS].sort())
   const entries = new Map(serverAudienceEntries())
   for (const method of SUPERADMIN_METHODS) expect(entries.get(method)).toBe('superadmin')
@@ -77,8 +79,6 @@ it('classifies exactly the five superadmin methods and leaves the rest open', ()
     'user/listAccountActions',
     'modelProvider/list',
     'modelProvider/update',
-    'search/status',
-    'search/rebuild',
   ])
     expect(entries.get(method), method).not.toBe('superadmin')
 })
@@ -165,7 +165,7 @@ describe.sequential('superadmin / member authorization', () => {
     rmSync(root, { recursive: true, force: true })
   })
 
-  it('blocks members from account governance and server config while superadmin passes', async () => {
+  it('blocks members from account governance, server config and search while superadmin passes', async () => {
     const forbidden: Array<[string, unknown]> = [
       ['user/disable', { id: thirdId, disabled: true }],
       ['user/createPasswordReset', { userId: thirdId }],
@@ -175,6 +175,8 @@ describe.sequential('superadmin / member authorization', () => {
         'serverConfig/update',
         { entries: [{ key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX', value: 'tasks_member_attempt' }] },
       ],
+      ['search/status', {}],
+      ['search/rebuild', {}],
     ]
     for (const [method, body] of forbidden) {
       const result = await rpc(method, body, memberToken)
@@ -207,15 +209,13 @@ describe.sequential('superadmin / member authorization', () => {
     ).toBe(200)
   })
 
-  it('keeps members productive for invites, directory, providers and search', async () => {
+  it('keeps members productive for invites, directory and providers', async () => {
     expect((await rpc('user/list', {}, memberToken)).response.status).toBe(200)
     expect(
       (await rpc('user/createInvite', { email: 'invited@example.test' }, memberToken)).response
         .status,
     ).toBe(200)
     expect((await rpc('modelProvider/list', {}, memberToken)).response.status).toBe(200)
-    expect((await rpc('search/status', {}, memberToken)).response.status).toBe(200)
-    expect((await rpc('search/rebuild', {}, memberToken)).response.status).toBe(200)
   })
 
   it('scopes self-service account actions by owner', async () => {

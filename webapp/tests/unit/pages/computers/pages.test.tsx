@@ -8,6 +8,7 @@ const computer = {
   name: 'Workstation',
   reachability: 'online' as const,
   lastSeenAt: 2,
+  daemonInstalledBuildId: '20260816051456-6a335a4155d9',
   deletedAt: null,
   createdAt: 1,
   updatedAt: 2,
@@ -153,7 +154,20 @@ describe('Computer pages', () => {
     useComputerStore.setState({ computers: [computer] })
     api.get.mockResolvedValue(computer)
     api.resource.mockResolvedValue(resource)
-    api.status.mockResolvedValue({ ok: true, computerId: computer.id })
+    api.status.mockResolvedValue({
+      ok: true,
+      computerId: computer.id,
+      online: true,
+      installedBuildId: '20260816051456-6a335a4155d9',
+      latestBuildId: '20260816051456-6a335a4155d9',
+      versions: ['20260816051456-6a335a4155d9'],
+      upToDate: true,
+      platform: 'linux',
+      arch: 'x64',
+      syncStatus: 'ok',
+      lastError: null,
+      lastSyncAt: null,
+    })
     api.runtimeInfo.mockResolvedValue({ items: [] })
     api.delete.mockResolvedValue({ deleted: true })
   })
@@ -182,7 +196,7 @@ describe('Computer pages', () => {
 
   it('shows management sections on the detail page and monitoring on the resources page', async () => {
     renderAt('/computers/1')
-    expect(await screen.findByText('安装 / 重新安装')).toBeInTheDocument()
+    expect(await screen.findByText('重新安装')).toBeInTheDocument()
 
     renderAt('/resources/1')
     expect(await screen.findByText('系统压力')).toBeInTheDocument()
@@ -197,7 +211,7 @@ describe('Computer pages', () => {
   it('keeps the detail page with an error when deletion fails, and returns to the list once the Server confirms it', async () => {
     api.delete.mockRejectedValueOnce(new SdkError('删除电脑失败，请稍后重试', 500, 'InternalError'))
     renderAt('/computers/1')
-    await screen.findByText('安装 / 重新安装')
+    await screen.findByText('重新安装')
     const { sheet, submit } = await openComputerDeleteSheet()
     expect(within(sheet).getByText('Agent A')).toBeInTheDocument()
     expect(within(sheet).getByText('Agent B')).toBeInTheDocument()
@@ -208,7 +222,7 @@ describe('Computer pages', () => {
     ).toBeInTheDocument()
     expect(screen.queryByText(/中心信息|中心事实|Runtime/)).not.toBeInTheDocument()
     // 失败必须留在详情页，不能跳走也不能出现已删除结论
-    expect(screen.getByText('安装 / 重新安装')).toBeInTheDocument()
+    expect(screen.getByText('重新安装')).toBeInTheDocument()
     expect(screen.queryByText('Computers list destination')).not.toBeInTheDocument()
 
     api.delete.mockResolvedValueOnce({ deleted: true })
@@ -224,7 +238,7 @@ describe('Computer pages', () => {
     api.get.mockResolvedValueOnce({ ...computer, deletedAt: 123 }) // store 层未知结果回读
     api.get.mockResolvedValueOnce({ ...computer, deletedAt: 123 }) // 数据层确认回读
     renderAt('/computers/1')
-    await screen.findByText('安装 / 重新安装')
+    await screen.findByText('重新安装')
     const { submit } = await openComputerDeleteSheet()
     fireEvent.click(submit)
     // 回读中心事实确认 deletedAt !== null 后走同一 committed 跳转
@@ -250,12 +264,12 @@ describe('Computer pages', () => {
       api.get.mockResolvedValueOnce(computer) // store 层未知结果回读：未删除
       api.get.mockImplementationOnce(thirdRead) // 数据层确认回读：无事实证明
       renderAt('/computers/1')
-      await screen.findByText('安装 / 重新安装')
+      await screen.findByText('重新安装')
       const { submit } = await openComputerDeleteSheet()
       fireEvent.click(submit)
       // 回读拿不到"已删除"的中心事实证明时，必须留在详情页并保留可读错误
       expect(await screen.findByText(expectedError)).toBeInTheDocument()
-      expect(screen.getByText('安装 / 重新安装')).toBeInTheDocument()
+      expect(screen.getByText('重新安装')).toBeInTheDocument()
       expect(screen.queryByText('Computers list destination')).not.toBeInTheDocument()
       expect(screen.queryByText('删除已提交')).not.toBeInTheDocument()
     },
@@ -267,7 +281,7 @@ describe('Computer pages', () => {
       throw new SdkError('电脑信息暂时不可用', 500, 'InternalError')
     })
     renderAt('/computers/1')
-    await screen.findByText('安装 / 重新安装')
+    await screen.findByText('重新安装')
     expect(screen.getByText('Workstation', { selector: 'h2' })).toBeInTheDocument()
 
     navigateRef?.('/computers/2')
@@ -278,9 +292,9 @@ describe('Computer pages', () => {
     ).toBeInTheDocument()
     expect(screen.queryByText(/中心信息|中心事实|Runtime/)).not.toBeInTheDocument()
     expect(screen.queryByText('Workstation', { selector: 'h2' })).not.toBeInTheDocument()
-    expect(screen.queryByText('安装 / 重新安装')).not.toBeInTheDocument()
+    expect(screen.queryByText('重新安装')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '删除电脑' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '安装 / 重新安装' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重新安装' })).not.toBeInTheDocument()
   })
 
   it('renders only the second computer with its own id after the route switches successfully', async () => {
@@ -295,7 +309,7 @@ describe('Computer pages', () => {
     )
     api.rename.mockResolvedValue(second)
     renderAt('/computers/1')
-    await screen.findByText('安装 / 重新安装')
+    await screen.findByText('重新安装')
 
     act(() => {
       navigateRef?.('/computers/2')
@@ -307,12 +321,13 @@ describe('Computer pages', () => {
     expect(await screen.findByText('Laptop', { selector: 'h2' })).toBeInTheDocument()
     expect(screen.queryByText('Workstation', { selector: 'h2' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '重命名' }))
-    expect(await screen.findByDisplayValue('Laptop')).toBeInTheDocument()
+    const dialog = await screen.findByRole('dialog')
+    const nameInput = within(dialog).getByLabelText('显示名称')
+    expect(nameInput).toHaveValue('Laptop')
 
     // 所有动作必须指向第二台：rename 收到 id=2
-    const nameInput = screen.getByDisplayValue('Laptop')
     fireEvent.change(nameInput, { target: { value: 'Laptop X' } })
-    fireEvent.click(screen.getByRole('button', { name: '确认名称' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: '保存' }))
     await waitFor(() =>
       expect(api.rename).toHaveBeenCalledWith(expect.objectContaining({ id: 2, name: 'Laptop X' })),
     )

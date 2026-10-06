@@ -7,8 +7,6 @@
  */
 
 export interface ComputerPageState {
-  /** 创建成功后落到详情页时展开安装指引 */
-  justCreated?: boolean
   /** 返回键的目标站内路径（如 /home） */
   returnTo?: string
 }

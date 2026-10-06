@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => {
   }
   return {
     repo,
+    users: [] as Array<{ id: number; displayName: string }>,
     updateTask: vi.fn().mockResolvedValue(undefined),
     setOwner: vi.fn().mockResolvedValue(undefined),
     setWatching: vi.fn().mockResolvedValue(undefined),
@@ -20,13 +21,15 @@ const mocks = vi.hoisted(() => {
     addComment: vi.fn().mockResolvedValue({ ok: true }),
     fetchSessions: vi.fn().mockResolvedValue(undefined),
     getCredentials: vi.fn().mockResolvedValue({ items: [] }),
+    // 默认不返回 client：凭证卡 effect 同步短路，测试无需为无关用例 await 异步加载。
+    getClientResult: null as unknown,
     toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn() }),
   }
 })
 
 vi.mock('sonner', () => ({ toast: mocks.toast }))
 vi.mock('@/services/agent-client.js', () => ({
-  getClient: () => ({ task: { getCredentials: mocks.getCredentials } }),
+  getClient: () => mocks.getClientResult,
 }))
 vi.mock('@/app/app-controller', () => ({
   useOptionalAppRuntime: () => ({ user: { id: 1 } }),
@@ -54,7 +57,10 @@ vi.mock('@/services/repo-store', () => ({
 }))
 vi.mock('@/services/user-store', () => ({
   useUserStore: (selector: (state: unknown) => unknown) =>
-    selector({ users: [], getUser: () => undefined }),
+    selector({
+      users: mocks.users,
+      getUser: (id: number) => mocks.users.find((user) => user.id === id),
+    }),
 }))
 vi.mock('@/components/tasks/task-message-editor.js', () => ({
   TaskMessageEditor: () => <div data-testid="editor" />,
@@ -137,6 +143,7 @@ function renderSettings(
 describe('TaskDetailSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mocks.getClientResult = null
     mocks.getCredentials.mockReset()
     mocks.getCredentials.mockResolvedValue({ items: [] })
   })
@@ -156,6 +163,7 @@ describe('TaskDetailSettings', () => {
   })
 
   it('待办：任务凭证随卡内保存提交（本地草稿）', async () => {
+    mocks.getClientResult = { task: { getCredentials: mocks.getCredentials } }
     mocks.getCredentials.mockResolvedValue({
       items: [{ id: 11, name: '凭证A', source: 'personal', ownerRepoName: null, available: true }],
     })
@@ -247,5 +255,22 @@ describe('TaskDetailSettings', () => {
         ],
       }),
     )
+  })
+})
+
+describe('TaskDetailSettings 负责人失权', () => {
+  it('负责人行显示「{名称} · 已失权」，且没有提示条之类的解释文案', () => {
+    mocks.users = [{ id: 1, displayName: '张三' }]
+    renderSettings({ ownerAccessDenied: true })
+
+    expect(screen.getByText('张三（我） · 已失权')).toHaveClass('text-amber-700')
+    expect(screen.queryByText(/请转交/)).not.toBeInTheDocument()
+  })
+
+  it('未失权时负责人行不标记', () => {
+    mocks.users = []
+    renderSettings()
+
+    expect(screen.queryByText(/已失权/)).not.toBeInTheDocument()
   })
 })

@@ -2,7 +2,11 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 import { taskRow } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
 import { agents, computers, repos, taskUserStates, users } from './db/schema.js'
-import { type RepoReadActor, repoMemberUserIds } from './repo-visibility.js'
+import {
+  ownerAccessDeniedTaskIds,
+  type RepoReadActor,
+  repoMemberUserIds,
+} from './repo-visibility.js'
 import { RpcError } from './rpc.js'
 import type { TaskTransaction } from './task-events.js'
 
@@ -177,8 +181,21 @@ export async function taskUserSnapshot(
   userId: number | null,
   task: { id: number } & Record<string, unknown>,
 ) {
-  const state = userId === null ? undefined : await loadTaskUserState(db, userId, task.id)
-  return { ...taskRow(task), ...userStateFields(state) }
+  const [state, denied] = await Promise.all([
+    userId === null ? Promise.resolve(undefined) : loadTaskUserState(db, userId, task.id),
+    ownerAccessDeniedTaskIds(db, [
+      {
+        id: Number(task.id),
+        repoId: Number(task.repoId),
+        ownerUserId: task.ownerUserId == null ? null : Number(task.ownerUserId),
+      },
+    ]),
+  ])
+  return {
+    ...taskRow(task),
+    ownerAccessDenied: denied.has(Number(task.id)),
+    ...userStateFields(state),
+  }
 }
 
 /** @ 水位只增不减：取 old 与 eventId 的较大者。 */

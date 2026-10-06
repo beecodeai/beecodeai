@@ -8,7 +8,7 @@
  * 操作区（负责人 / 关注 / 置顶 / 父任务）与危险区在定义卡之外；任务记录在页脚。
  */
 import { Check, ChevronRight, Copy, Info, Pencil } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { toast } from 'sonner'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import { RepoPicker } from '@/components/repo-picker.js'
@@ -128,6 +128,8 @@ export function TaskDetailSettings({
       ? `${owner.displayName}（我）`
       : owner.displayName
     : '未指派'
+  const ownerAccessDenied = task.ownerAccessDenied === true
+  const ownerDisplay = ownerAccessDenied ? `${ownerName} · 已失权` : ownerName
   const parentName =
     task.parentTaskId === null ? '未设置' : (task.parentTitle ?? `#${task.parentTaskId}`)
   const repoValue = repoName ?? repos.find((item) => item.id === task.repoId)?.name ?? '未知代码库'
@@ -459,7 +461,7 @@ export function TaskDetailSettings({
         <FormCard className="mt-5">
           {isClosed ? (
             <>
-              <LabelValue label="负责人" value={ownerName} />
+              <LabelValue label="负责人" value={ownerDisplay} warn={ownerAccessDenied} />
               <Separator />
               <ToggleRow label="关注动态">
                 <FollowButton
@@ -483,7 +485,8 @@ export function TaskDetailSettings({
             <>
               <ActionRow
                 label="负责人"
-                value={ownerName}
+                value={ownerDisplay}
+                warn={ownerAccessDenied}
                 onClick={() => {
                   void useRepoStore
                     .getState()
@@ -571,6 +574,7 @@ export function TaskDetailSettings({
         candidates={ownerCandidates}
         currentUserId={currentUserId}
         canClear={!isRunning}
+        ownerAccessDenied={ownerAccessDenied}
         submitting={pendingOwner}
         onSelect={(userId) => void handleSetOwner(userId)}
         onClear={() => void handleSetOwner(null)}
@@ -636,11 +640,18 @@ function Separator() {
   return <div className="h-px bg-border mx-4" />
 }
 
-function LabelValue({ label, value }: { label: string; value: string }) {
+function LabelValue({ label, value, warn }: { label: string; value: ReactNode; warn?: boolean }) {
   return (
     <div className="flex min-h-[52px] items-center gap-3 px-4 py-3">
       <span className="shrink-0 text-[15px] text-[#344054]">{label}</span>
-      <span className="ml-auto min-w-0 truncate text-[15px] text-[#344054]">{value}</span>
+      <span
+        className={cn(
+          'ml-auto min-w-0 truncate text-[15px]',
+          warn ? 'text-amber-700' : 'text-[#344054]',
+        )}
+      >
+        {value}
+      </span>
     </div>
   )
 }
@@ -650,11 +661,13 @@ function ActionRow({
   value,
   onClick,
   disabled,
+  warn,
 }: {
   label: string
-  value: string
+  value: ReactNode
   onClick: () => void
   disabled?: boolean
+  warn?: boolean
 }) {
   return (
     <button
@@ -665,7 +678,9 @@ function ActionRow({
     >
       <span className="shrink-0 text-[15px] text-[#344054]">{label}</span>
       <span className="ml-auto flex min-w-0 items-center gap-1">
-        <span className="truncate text-[15px] text-[#344054]">{value}</span>
+        <span className={cn('truncate text-[15px]', warn ? 'text-amber-700' : 'text-[#344054]')}>
+          {value}
+        </span>
         <ChevronRight size={16} className="shrink-0 text-muted-foreground" />
       </span>
     </button>

@@ -22,7 +22,7 @@ const computer = {
   updatedAt: 2,
   ownerUserId: 1,
   ownerDisplayName: 'Owner',
-  daemonInstalledBuildId: null as string | null,
+  daemonInstalledBuildId: '20260816051456-6a335a4155d9' as string | null,
   daemonSyncStatus: null as 'ok' | 'installing' | 'failed' | null,
   daemonLatestBuildId: null as string | null,
 }
@@ -33,7 +33,7 @@ const status = {
   online: true,
   instanceId: '11111111-1111-4111-8111-111111111111',
   buildId: '20260816051456-6a335a4155d9',
-  installedBuildId: null as string | null,
+  installedBuildId: '20260816051456-6a335a4155d9' as string | null,
   latestBuildId: null as string | null,
   versions: [] as string[],
   upToDate: false,
@@ -352,6 +352,8 @@ describe('Computer health pages', () => {
 
   it('renders the offline detail chip in purple', async () => {
     api.get.mockResolvedValue({ ...computer, reachability: 'offline' })
+    // 执行隧道不可达时 computer/status.online 也应为 false
+    api.status.mockResolvedValue({ ...status, online: false })
     render(
       <MemoryRouter initialEntries={['/computers/1']}>
         <Routes>
@@ -400,8 +402,8 @@ describe('Computer health pages', () => {
 
     expect(await screen.findByText('20260816051456-6a335a4155d9')).toBeInTheDocument()
     act(() => statusCallback?.('disconnected'))
-    // 当前版本与最新版本两行都统一显示「暂不可获取」
-    expect(screen.getAllByText('暂不可获取')).toHaveLength(2)
+    // 版本行统一显示「暂不可获取」，不再残留 build id
+    expect(screen.getAllByText('暂不可获取')).toHaveLength(1)
     expect(screen.queryByText('20260816051456-6a335a4155d9')).not.toBeInTheDocument()
   })
 
@@ -484,7 +486,7 @@ describe('Computer health pages', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findAllByText('暂不可获取')).toHaveLength(2)
+    expect(await screen.findAllByText('暂不可获取')).toHaveLength(1)
   })
 
   it('closes a Session by sessionId and refreshes the current Computer', async () => {

@@ -4,9 +4,8 @@ import { useNavigate } from 'react-router'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button, Input } from '@/components/ui'
-import { errorText } from '@/lib/sdk'
 import type { CredentialSummary } from '@/lib/sdk/modules/credential.js'
-import { getClient } from '@/services/agent-client'
+import { useCredentialStore } from '@/services/credential-store'
 
 type Group = { key: string; title: string; items: CredentialSummary[] }
 
@@ -43,33 +42,17 @@ function buildGroups(items: CredentialSummary[]): Group[] {
 
 export function CredentialsList() {
   const navigate = useNavigate()
-  const [items, setItems] = useState<CredentialSummary[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const items = useCredentialStore((state) => state.credentials)
+  const loading = useCredentialStore((state) => state.loading)
+  const error = useCredentialStore((state) => state.error)
+  const loaded = useCredentialStore((state) => state.loaded)
+  const fetchCredentials = useCredentialStore((state) => state.fetchCredentials)
   const [query, setQuery] = useState('')
 
   useEffect(() => {
-    const client = getClient()
-    if (!client) {
-      setLoading(false)
-      return
-    }
-    let cancelled = false
-    client.credential
-      .list()
-      .then((rows) => {
-        if (!cancelled) setItems(rows)
-      })
-      .catch((e: unknown) => {
-        if (!cancelled) setError(errorText(e))
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
+    // 启动时已全局加载；深链/刷新等 store 还没完成时补一次。
+    if (!loaded) void fetchCredentials()
+  }, [loaded, fetchCredentials])
 
   const groups = useMemo(() => {
     const keyword = query.trim().toLowerCase()
@@ -118,6 +101,9 @@ export function CredentialsList() {
         ) : error ? (
           <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 px-6 text-muted-foreground">
             <p className="text-sm">{error}</p>
+            <Button variant="outline" size="sm" onClick={() => void fetchCredentials()}>
+              重试
+            </Button>
           </div>
         ) : groups.length === 0 ? (
           <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4 px-6 text-muted-foreground">

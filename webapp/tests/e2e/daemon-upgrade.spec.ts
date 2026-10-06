@@ -24,13 +24,12 @@ test('daemon upgrade: list tag, version picker and completed result', async ({ p
   await expect(page.getByText('可升级')).toBeVisible()
 
   await page.getByRole('button', { name: '打开电脑 Upgrade Workstation' }).click()
-  await expect(page.getByText('当前版本')).toBeVisible()
-  await expect(page.getByText('最新版本')).toBeVisible()
+  await expect(page.getByText('版本', { exact: true })).toBeVisible()
 
   await page.getByRole('button', { name: '升级守护进程' }).click()
   const upgradeButton = page.getByRole('dialog').getByRole('button', { name: '升级', exact: true })
   await expect(upgradeButton).toBeVisible()
-  // 默认选中最新版本
+  // 默认选中最新版本（详情页不再显示「最新版本」，最新版本在抽屉内可见）
   await expect(page.getByRole('button', { name: '选择版本' })).toContainText(NEW)
 
   await page.getByRole('button', { name: '选择版本' }).click()

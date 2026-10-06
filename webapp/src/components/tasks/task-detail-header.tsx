@@ -76,7 +76,7 @@ export function TaskDetailHeader({
               {task.isRecurring && <RotateCw size={14} className="text-slate-400 shrink-0" />}
             </div>
 
-            {/* 第二行：RepoName#TaskID + Workflow Badge + 特权/自动跟进标识 */}
+            {/* 第二行：RepoName#TaskID + Workflow Badge + 特权标识 */}
             <div className="flex items-center justify-center gap-1.5 mt-0.5">
               <span className="text-[12px] text-slate-500 shrink-0">
                 {formatTaskReference(task.id, repoName)}
