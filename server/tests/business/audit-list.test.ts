@@ -293,9 +293,16 @@ describe('audit/list', () => {
     expect(memberAgent.response.status).toBe(403)
     expect(await rowsByAction('audit/list')).toHaveLength(0)
 
-    // 超管：Human 与 owner 为超管的 Agent 都必须 200，各留一条成功审计行。
+    // 超管 owner 的普通 Agent 不继承超管：同样 403（Boss 221514/221528）。
+    const unprivilegedSuperAgent = await agentRpc(SUPER_COMPUTER_TOKEN, 1, 'audit/list', {})
+    expect(unprivilegedSuperAgent.response.status).toBe(403)
+
+    // 超管 Human 与「特权执行者」Agent 才 200，各留一条成功审计行。
     const superHuman = await rpc('audit/list', {})
     expect(superHuman.response.status).toBe(200)
+    await target.client.query(
+      `UPDATE "tasks" SET "privilegedMode"=true,"executorAgentId"=1,"agentIds"='[1]'::jsonb WHERE "id"=1`,
+    )
     const superAgent = await agentRpc(SUPER_COMPUTER_TOKEN, 1, 'audit/list', {})
     expect(superAgent.response.status).toBe(200)
     const rows = await rowsByAction('audit/list')
@@ -337,9 +344,15 @@ describe('audit/methods', () => {
     expect(memberHuman.body.code).toBe('PermissionDenied')
     const memberAgent = await agentRpc(MEMBER_COMPUTER_TOKEN, 2, 'audit/methods', {})
     expect(memberAgent.response.status).toBe(403)
+    // 超管 owner 的普通 Agent 不继承超管（Boss 221514/221528）。
+    const unprivilegedSuperAgent = await agentRpc(SUPER_COMPUTER_TOKEN, 1, 'audit/methods', {})
+    expect(unprivilegedSuperAgent.response.status).toBe(403)
 
     const superHuman = await rpc('audit/methods', {})
     expect(superHuman.response.status).toBe(200)
+    await target.client.query(
+      `UPDATE "tasks" SET "privilegedMode"=true,"executorAgentId"=1,"agentIds"='[1]'::jsonb WHERE "id"=1`,
+    )
     const superAgent = await agentRpc(SUPER_COMPUTER_TOKEN, 1, 'audit/methods', {})
     expect(superAgent.response.status).toBe(200)
 

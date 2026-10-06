@@ -224,7 +224,7 @@ describe('S4 task & session control', () => {
     expect(humanIds).toContain(2) // Human 设备主人可见
   })
 
-  it('superadmin-owned Agent passes Agent gates (credential/get 200)', async () => {
+  it('superadmin-owned Agent does not inherit superadmin: Agent gate 403', async () => {
     const created = await rpc(tokenA, 'credential/create', {
       name: 'Deploy S',
       repoId: 1,
@@ -233,7 +233,8 @@ describe('S4 task & session control', () => {
     expect(created.response.status).toBe(200)
     const id = Number(created.body.id)
     const res = await agentRpc(computerSToken, 3, 'credential/get', { id })
-    expect(res.response.status).toBe(200)
+    expect(res.response.status).toBe(403)
+    expect(res.body.code).toBe('PermissionDenied')
   })
 
   it('credential management: ordinary Agent 403, human member 200, superadmin 200', async () => {

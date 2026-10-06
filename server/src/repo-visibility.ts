@@ -1,6 +1,7 @@
 import { and, eq, exists, inArray, isNull, or } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
 import { computers, repoMembers, repos, tasks, users } from './db/schema.js'
+import { isPrivilegedExecutorByTask } from './privileged-executor.js'
 import { type HandlerCtx, RpcError } from './rpc.js'
 
 /**
@@ -87,7 +88,25 @@ export async function resolveRepoReadActorForUser(
 export async function resolveRepoReadActor(ctx: HandlerCtx): Promise<RepoReadActor | null> {
   if (ctx.humanPrincipal)
     return repoReadActorForHuman(ctx.humanPrincipal.userId, ctx.humanPrincipal.isSuperAdmin)
-  const computerId = ctx.agentPrincipal?.computerId ?? ctx.computerPrincipal?.computerId
+  const agent = ctx.agentPrincipal
+  // Agent 的业务身份取电脑 owner，但「超管 = Boss 等价」只来自它自己是否为特权执行者，
+  // 不继承 owner 的 isSuperAdmin：否则超管机器上的普通 Agent 会被越权放行。
+  if (agent) {
+    const [row] = await ctx.deps.db.orm
+      .select({ ownerUserId: computers.ownerUserId })
+      .from(computers)
+      .where(eq(computers.id, agent.computerId))
+      .limit(1)
+    if (!row) return null
+    const owner = await resolveRepoReadActorForUser(ctx.deps.db.orm, Number(row.ownerUserId))
+    const privileged = await isPrivilegedExecutorByTask(
+      ctx.deps.db.orm,
+      agent.agentId,
+      agent.taskId,
+    )
+    return { userId: owner.userId, isSuperAdmin: privileged }
+  }
+  const computerId = ctx.computerPrincipal?.computerId
   if (computerId !== undefined) {
     const [row] = await ctx.deps.db.orm
       .select({ ownerUserId: computers.ownerUserId })
