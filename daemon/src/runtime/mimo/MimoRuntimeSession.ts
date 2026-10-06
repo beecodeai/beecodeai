@@ -1,6 +1,7 @@
 import type { OpencodeClient } from '@opencode-ai/sdk'
 import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
 import { convertPart } from '../shared/opencode-v1-converter'
+import { describeRuntimeError } from '../shared/runtime-error'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
 
@@ -213,7 +214,12 @@ export class MimoRuntimeSession extends TurnOrientedSession {
       this.pushInterrupt(event)
       return
     }
-    const message = this.messageError || event.properties?.error?.message || 'MiMo session error'
+    // 错误透传：优先 turn 内已捕获的 message，其次序列化 session.error 的 error
+    // 对象（实测可能只有 {name}），保证不产出无信息兜底文案。
+    const message =
+      this.messageError ??
+      describeRuntimeError(event.properties?.error) ??
+      `MiMo session error: ${JSON.stringify(event.properties ?? {})}`
     this.pushOutput({
       raw: event,
       normalized: [toSDKMessage({ type: 'result', status: 'error', text: message })],

@@ -41,7 +41,13 @@ export class DaemonRuntimeHost {
       console.error(`[daemon] session ${sessionId} Runtime died: ${error.message}`)
     }
     registryOpts.onTurnError = (sessionId, error) => {
-      console.error(`[daemon] session ${sessionId} turn error: ${error.message}`)
+      // 错误透传：带堆栈，否则只剩一行包装文案，定位不到真实原因（43867 排查教训）。
+      const stack =
+        error instanceof Error && error.stack
+          ? `
+${error.stack}`
+          : ''
+      console.error(`[daemon] session ${sessionId} turn error: ${error.message}${stack}`)
     }
     registryOpts.onSessionClosed = (sessionId, closeInfo) => {
       console.log(

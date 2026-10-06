@@ -366,6 +366,41 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     expect(outputs.length).toBeGreaterThan(0)
   })
 
+  it('surfaces the stable error code in the turn error result', async () => {
+    // 错误码透传：管理员靠 REQUEST_EXTENSION 等稳定错误码判断问题类别（43867）。
+    const f = makeSession()
+    const { outputs, done } = drain(f.session)
+    await f.session.prompt({ inputId: 'evt:1', text: 'hi' })
+    f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
+    f.emitEvent({ type: 'step/start', data: { turn: 1, step: 1 } })
+    f.emitEvent({
+      type: 'turn/end',
+      data: {
+        turn: 1,
+        reason: {
+          kind: 'error',
+          error: {
+            message: 'DeepSeek request extension preparation failed',
+            code: 'REQUEST_EXTENSION',
+          },
+        },
+      },
+    })
+    await vi.waitFor(() => {
+      const results = normalized(outputs).filter(
+        (message) => message.type === 'result' && message.is_error === true,
+      )
+      expect(
+        results.some(
+          (message) =>
+            message.result === 'DeepSeek request extension preparation failed (REQUEST_EXTENSION)',
+        ),
+      ).toBe(true)
+    })
+    await f.session.close()
+    await done
+  })
+
   it('collects an aborted terminal when cancel settles without turn/end', async () => {
     vi.useFakeTimers()
     try {

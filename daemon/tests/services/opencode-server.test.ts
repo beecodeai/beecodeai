@@ -40,6 +40,7 @@ function makeProviders() {
       baseURL: 'https://api.test.com',
       modelID: 'model',
       format: 'anthropic' as const,
+      modalities: { input: ['text', 'image'], output: ['text'] },
     },
   ]
 }
@@ -58,6 +59,7 @@ describe('buildOpencodeProviderFromEnv', () => {
       baseURL: 'https://api.anthropic.example.com',
       modelID: 'mimo-v2.5-pro',
       format: 'anthropic',
+      modalities: { input: ['text', 'image'], output: ['text'] },
     })
   })
 
@@ -83,6 +85,7 @@ describe('buildOpencodeProviderFromEnv', () => {
       baseURL: 'https://api.openai.example.com/v1',
       modelID: 'gpt-5.5',
       format: 'openai',
+      modalities: { input: ['text', 'image'], output: ['text'] },
     })
   })
 
@@ -481,6 +484,23 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       const configContent = JSON.parse(spawnEnv.MIMOCODE_CONFIG_CONTENT)
       expect(configContent.tools).toEqual({ question: false })
       expect(configContent.permission).toBeUndefined()
+    })
+
+    it('配置模型声明 modalities（视觉子 Agent 调度依赖能力位）', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      stdout.on = vi.fn()
+      mockSpawn.mockReturnValue(proc)
+
+      createPerSessionServer('mimo', makeProviders(), { executable: MIMO_EXECUTABLE })
+
+      const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
+      const configContent = JSON.parse(spawnEnv.MIMOCODE_CONFIG_CONTENT)
+      expect(configContent.provider[462068].models.model).toEqual({
+        id: 'model',
+        name: 'model',
+        modalities: { input: ['text', 'image'], output: ['text'] },
+      })
     })
   })
 
