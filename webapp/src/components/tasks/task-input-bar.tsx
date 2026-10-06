@@ -50,8 +50,10 @@ import {
 import { getClient } from '@/services/agent-client.js'
 import { type AgentConfig, isEligibleAgent } from '@/services/agent-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
+import { useCredentialStore } from '@/services/credential-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
 import { type TaskDraftAttachment, useTaskDraftStore } from '@/services/task-draft-store.js'
+import { useTaskStore } from '@/services/task-store.js'
 import { useUserStore } from '@/services/user-store.js'
 import { bytesToBase64 } from '@/utils/credential-files'
 
@@ -267,8 +269,7 @@ export function TaskInputBar({
     )
     const createdCredentials: Array<{ credentialId: number; name: string }> = []
     if (staged.length > 0) {
-      const client = getClient()
-      if (!client) {
+      if (!getClient()) {
         toast.error('服务未就绪，请稍后重试')
         return
       }
@@ -277,7 +278,7 @@ export function TaskInputBar({
         for (const attachment of staged) {
           const result =
             'text' in attachment
-              ? await client.credential.createTemporary({
+              ? await useCredentialStore.getState().createTemporaryCredential({
                   taskId,
                   name: 'Credential.txt',
                   content: attachment.text,
@@ -285,7 +286,7 @@ export function TaskInputBar({
                 })
               : await (async () => {
                   const bytes = new Uint8Array(await attachment.file.arrayBuffer())
-                  return client.credential.createTemporary({
+                  return useCredentialStore.getState().createTemporaryCredential({
                     taskId,
                     name: attachment.name,
                     content: bytesToBase64(bytes),
@@ -296,8 +297,11 @@ export function TaskInputBar({
         }
       } catch (error) {
         await Promise.allSettled(
-          createdCredentials.map((item) => client.credential.delete({ id: item.credentialId })),
+          createdCredentials.map((item) =>
+            useCredentialStore.getState().deleteCredential(item.credentialId),
+          ),
         )
+        if (createdCredentials.length > 0) void useTaskStore.getState().loadTask(taskId)
         setIsSendingTemporaryCredentials(false)
         const code = (error as { code?: string }).code
         toast.error(
@@ -330,13 +334,15 @@ export function TaskInputBar({
       clearDraft(taskId)
       setSelectedWorkflowAction(null)
     } else if (createdCredentials.length > 0) {
-      const client = getClient()
-      if (client)
-        await Promise.allSettled(
-          createdCredentials.map((item) => client.credential.delete({ id: item.credentialId })),
-        )
+      await Promise.allSettled(
+        createdCredentials.map((item) =>
+          useCredentialStore.getState().deleteCredential(item.credentialId),
+        ),
+      )
       setDraft(taskId, input, originalAttachments)
     }
+    // 临时凭证会改任务的 credentialIds；刷新任务行让「任务凭证」定义卡反映最新集合。
+    if (createdCredentials.length > 0) void useTaskStore.getState().loadTask(taskId)
     setIsSendingTemporaryCredentials(false)
   }, [
     taskId,

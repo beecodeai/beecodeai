@@ -73,6 +73,11 @@ export interface CredentialDetail extends CredentialSummary {
   access: CredentialAccessRow[]
 }
 
+/** list({ repoId }) 的库维度结果：额外含 shared（是否从其它代码库共享进来）。 */
+export interface RepoCredentialSummary extends CredentialSummary {
+  shared: boolean
+}
+
 export interface CredentialFileWrite {
   name: string
   content: string
@@ -152,10 +157,14 @@ export class CredentialModule {
     this.#http = http
   }
 
-  list(params: { repoId?: number } = {}): Promise<CredentialSummary[]> {
+  list(params: { repoId: number }): Promise<RepoCredentialSummary[]>
+  list(params?: { repoId?: number }): Promise<CredentialSummary[]>
+  list(params: { repoId?: number } = {}): Promise<CredentialSummary[] | RepoCredentialSummary[]> {
     return this.#http
       .post('credential/list', { ...params })
-      .then((response) => (response as { items: CredentialSummary[] }).items)
+      .then(
+        (response) => (response as { items: CredentialSummary[] | RepoCredentialSummary[] }).items,
+      )
   }
 
   get(params: { id: number }): Promise<CredentialDetail> {
