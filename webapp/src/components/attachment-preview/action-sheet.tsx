@@ -179,9 +179,7 @@ function ActionList({
 }) {
   const primary = primaryAction(actions)
   // 主按钮在前、次要按钮在后（同一判据 primaryAction 只留一处）
-  const ordered = actions.includes(primary)
-    ? [primary, ...actions.filter((action) => action !== primary)]
-    : actions
+  const ordered = [primary, ...actions.filter((action) => action !== primary)]
   return (
     <div className="flex flex-col gap-2 px-4 pb-4">
       {ordered.map((action) => {

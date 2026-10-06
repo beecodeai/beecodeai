@@ -127,6 +127,7 @@ describe('openLink', () => {
 describe('openAttachment', () => {
   beforeEach(() => {
     vi.resetModules()
+    mockToastError.mockClear()
     delete (window as Record<string, unknown>).Capacitor
   })
 
@@ -164,6 +165,34 @@ describe('openAttachment', () => {
       // PDF should NOT have download=1 appended
       const callArg = (openSpy.mock.calls[0] as string[])[0] as string
       expect(callArg).not.toContain('download=1')
+    })
+  })
+
+  describe('Capacitor 环境', () => {
+    it('InAppBrowser 失败时给出错误提示，不再走系统浏览器', async () => {
+      vi.stubGlobal('Capacitor', {
+        isNativePlatform: () => true,
+      })
+      const openSpy = vi.spyOn(window, 'open').mockReturnValue(null)
+
+      vi.doMock('@capacitor/inappbrowser', () => ({
+        InAppBrowser: {
+          openInWebView: vi.fn().mockRejectedValue(new Error('plugin error')),
+        },
+        DefaultWebViewOptions: {
+          showToolbar: true,
+          showURL: true,
+          showNavigationButtons: true,
+          android: {},
+          iOS: {},
+        },
+      }))
+
+      const { openAttachment } = await import('@/utils/open-link')
+      await openAttachment('https://files.example.test/download?id=a-3&name=note.txt')
+
+      expect(mockToastError).toHaveBeenCalledWith('无法打开文件，请稍后重试')
+      expect(openSpy).not.toHaveBeenCalled()
     })
   })
 })
