@@ -28,9 +28,9 @@ export const RUNTIME_LOGOS: Record<string, string> = {
   qwencode: qwenColor,
 }
 
-/** 方形图标统一 20px；MiMo 是横向字标，用 15px 高、宽度自适应。 */
+/** 方形图标统一 16px；MiMo 是横向字标，用 12px 高、宽度自适应。 */
 const RUNTIME_LOGO_SIZE: Record<string, string> = {
-  mimocode: 'h-[15px] w-auto',
+  mimocode: 'h-3 w-auto',
 }
 
 /**
@@ -56,7 +56,7 @@ export function RuntimeLogo({
       alt={label}
       title={label}
       aria-label={label}
-      className={cn('shrink-0', RUNTIME_LOGO_SIZE[runtimeType] ?? 'h-5 w-5', className)}
+      className={cn('shrink-0', RUNTIME_LOGO_SIZE[runtimeType] ?? 'h-4 w-4', className)}
     />
   )
 }
