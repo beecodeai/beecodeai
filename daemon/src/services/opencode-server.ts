@@ -24,6 +24,13 @@ export interface OpencodeProviderConfig {
   modelID: string
   /** Provider format: 'anthropic' or 'openai' — determines SDK package and baseURL handling */
   format: ProviderFormat
+  /**
+   * 模型输入/输出模态，向 runtime 声明模型能力（如识图）。
+   * 裸 {id,name} 条目没有任何能力位，mimocode 的视觉子 Agent 调度
+   * （actor models --vision，按 capabilities.input.image===true 过滤）会
+   * 跳过它，转而去挑内置公共目录里未配置、无凭证的模型（实测 401）。
+   */
+  modalities: { input: string[]; output: string[] }
 }
 
 export interface ServerInstance {
@@ -566,6 +573,11 @@ export function buildOpencodeProviderFromEnv(
     baseURL,
     modelID: info.modelID,
     format: info.format,
+    // 与 deepseekharness 的 imageCapableModel 同一假设：接入模型按具备图片输入
+    // 声明，使 mimocode 的视觉子 Agent 调度（actor models --vision，按
+    // capabilities.input.image===true 过滤）命中配置的模型，而不是内置公共
+    // 目录里未配置、无凭证的模型（实测目录模型 401）。
+    modalities: { input: ['text', 'image'], output: ['text'] },
   }
 }
 
@@ -612,6 +624,9 @@ function buildConfig(
         [p.modelID]: {
           id: p.modelID,
           name: p.modelID,
+          // models.dev 目录风格字段；实测只有它会被映射为
+          // capabilities.input.image 等能力位（input 数组/capabilities 对象均无效）。
+          modalities: p.modalities,
         },
       },
     }

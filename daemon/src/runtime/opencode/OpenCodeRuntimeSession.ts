@@ -1,5 +1,6 @@
 import type { OpencodeClient } from '@opencode-ai/sdk'
 import { convertPart } from '../shared/opencode-v1-converter'
+import { describeRuntimeError } from '../shared/runtime-error'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
 
@@ -200,8 +201,11 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
       this.pushInterrupt(event)
       return
     }
+    // 错误透传：同 MimoRuntimeSession，不产出无信息兜底文案。
     const message =
-      this.messageError || event.properties?.error?.message || 'OpenCode session error'
+      this.messageError ??
+      describeRuntimeError(event.properties?.error) ??
+      `OpenCode session error: ${JSON.stringify(event.properties ?? {})}`
     this.pushOutput({
       raw: event,
       normalized: [toSDKMessage({ type: 'result', status: 'error', text: message })],

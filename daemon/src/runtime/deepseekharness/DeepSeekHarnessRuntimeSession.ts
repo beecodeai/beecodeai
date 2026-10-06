@@ -532,8 +532,13 @@ function readTurnFailureMessage(reason: unknown): string | undefined {
   if (reason === null || typeof reason !== 'object') return undefined
   const error = (reason as { error?: unknown }).error
   if (error !== null && typeof error === 'object') {
+    // 错误码透传：管理员靠稳定错误码（如 REQUEST_EXTENSION/MISSING_CREDENTIAL）
+    // 判断问题类别（43867 排查教训），只有 message 时无法分类。
     const message = (error as { message?: unknown }).message
-    if (typeof message === 'string' && message.length > 0) return message
+    if (typeof message === 'string' && message.length > 0) {
+      const code = (error as { code?: unknown }).code
+      return typeof code === 'string' && code.length > 0 ? `${message} (${code})` : message
+    }
   }
   const message = (reason as { message?: unknown }).message
   return typeof message === 'string' && message.length > 0 ? message : undefined
