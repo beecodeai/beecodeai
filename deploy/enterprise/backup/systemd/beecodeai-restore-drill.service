@@ -1,7 +1,6 @@
 [Unit]
 Description=BeeCodeAI weekly restic check + restore drill
 After=docker.service
-OnFailure=beecodeai-backup-alert@%n.service
 
 [Service]
 Type=oneshot

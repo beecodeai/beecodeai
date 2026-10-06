@@ -151,7 +151,7 @@ sudo restore.sh --deployment drill --data-dir /var/lib/beecodeai-backup/restore-
 
 - 备份/校验/演练失败时：脚本**非 0 退出**、状态文件写 `result=failure` + `errorCode`、systemd 单元 failed；EXIT trap 覆盖所有退出路径，并保证卸载 U 盘、删除暂存、不残留挂载。
 - **定时器重叠**（每日备份 / 每周演练 / 每月校验）由 flock 串行化，后到者写 `result=skipped` + `errorCode=locked` 并成功退出——跳过不是失败，不触发告警。
-- **外发告警（dead-man / 通知渠道）由单独的「备份告警」任务承接**，本组件不接外部端点。
+- **失败可见性靠 App 界面**：本组件只写状态目录，由 Server/APP 只读消费展示；宿主**不主动外发**通知（无 Webhook / 邮件 / dead-man 外发）。
 - 排查：`journalctl -u beecodeai-backup.service`、`mountpoint -q /mnt/beecodeai-backup`、状态目录最近一条。
 
 ## 目录结构
