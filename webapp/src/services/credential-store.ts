@@ -97,6 +97,23 @@ function emptyEntry(): RepoCredentialEntry {
   return { items: [], loading: false, error: null, loaded: false }
 }
 
+/** 让在途的全局读失效：bump 序号并丢弃 in-flight，后续 fetch 会真实重拉。 */
+function invalidateGlobalReads(): void {
+  credentialsRequestSeq += 1
+  globalInFlight = null
+}
+
+/** 让在途的库读失效：bump 序号并丢弃 in-flight。repoId 省略时作用于所有已发起的库读。 */
+function invalidateRepoReads(repoId?: number): void {
+  if (repoId === undefined) {
+    for (const [key, value] of repoRequestSeq) repoRequestSeq.set(key, value + 1)
+    repoInFlight.clear()
+    return
+  }
+  repoRequestSeq.set(repoId, (repoRequestSeq.get(repoId) ?? 0) + 1)
+  repoInFlight.delete(repoId)
+}
+
 export const useCredentialStore = create<CredentialStore>()((set, get) => {
   /**
    * 换 client（换账号/换服务器）时清空数据、在途与序号，
@@ -233,6 +250,8 @@ export const useCredentialStore = create<CredentialStore>()((set, get) => {
     },
 
     invalidateRepoCredentials: (repoId) => {
+      // 失效在途库读，避免旧响应在条目被清后写回。
+      invalidateRepoReads(repoId)
       set((state) => {
         if (repoId === undefined) return { repoCredentials: {} }
         if (!(repoId in state.repoCredentials)) return {}
@@ -246,13 +265,15 @@ export const useCredentialStore = create<CredentialStore>()((set, get) => {
       const client = syncClient()
       if (!client) throw new Error('未连接服务器')
       const created = await client.credential.create(params)
-      set((state) =>
-        state.loaded
+      set((state) => ({
+        loading: false,
+        ...(state.loaded
           ? {
               credentials: [created, ...state.credentials.filter((item) => item.id !== created.id)],
             }
-          : {},
-      )
+          : {}),
+      }))
+      invalidateGlobalReads()
       if (params.repoId !== undefined && params.repoId !== null)
         get().invalidateRepoCredentials(params.repoId)
       return created
@@ -263,14 +284,16 @@ export const useCredentialStore = create<CredentialStore>()((set, get) => {
       if (!client) throw new Error('未连接服务器')
       const detail = await client.credential.save(params)
       set((state) => {
-        if (!state.loaded) return {}
+        if (!state.loaded) return { loading: false }
         const exists = state.credentials.some((item) => item.id === detail.id)
         return {
+          loading: false,
           credentials: exists
             ? state.credentials.map((item) => (item.id === detail.id ? detail : item))
             : [detail, ...state.credentials],
         }
       })
+      invalidateGlobalReads()
       // 归属/共享可能跨库变化，不猜测：清整张库投影，下次挂载重拉。
       get().invalidateRepoCredentials()
       return detail
@@ -280,17 +303,20 @@ export const useCredentialStore = create<CredentialStore>()((set, get) => {
       const client = syncClient()
       if (!client) throw new Error('未连接服务器')
       await client.credential.delete({ id })
-      // 使可能在途的全局刷新（如临时凭证写后刷新）失效，避免删掉的项被旧响应写回。
-      credentialsRequestSeq += 1
+      // 让在途的全局/库读失效，避免删掉的项被旧响应写回。
+      invalidateGlobalReads()
+      invalidateRepoReads()
       set((state) => {
         const repoCredentials: Record<number, RepoCredentialEntry> = {}
         for (const [key, entry] of Object.entries(state.repoCredentials)) {
           repoCredentials[Number(key)] = {
             ...entry,
+            loading: false,
             items: entry.items.filter((item) => item.id !== id),
           }
         }
         return {
+          loading: false,
           credentials: state.credentials.filter((item) => item.id !== id),
           repoCredentials,
         }
@@ -301,7 +327,8 @@ export const useCredentialStore = create<CredentialStore>()((set, get) => {
       const client = syncClient()
       if (!client) throw new Error('未连接服务器')
       const result = await client.credential.createTemporary(params)
-      // 返回值字段不足以合成完整 summary；触发一次强制刷新（在途去重 + 序号防竞态）。
+      // 返回值不足以合成完整 summary；先让在途全局读失效，再强制刷新（避免返回更早的在途结果）。
+      invalidateGlobalReads()
       void get()
         .fetchCredentials({ force: true })
         .catch(() => undefined)
@@ -312,6 +339,8 @@ export const useCredentialStore = create<CredentialStore>()((set, get) => {
       const client = syncClient()
       if (!client) throw new Error('未连接服务器')
       await client.repo.setCredentialAutoMaterialize(params)
+      // 丢弃写前发起的在途库读，避免旧数据覆盖本次 patch。
+      invalidateRepoReads(params.repoId)
       set((state) => {
         const entry = state.repoCredentials[params.repoId]
         if (!entry) return {}
@@ -320,6 +349,7 @@ export const useCredentialStore = create<CredentialStore>()((set, get) => {
             ...state.repoCredentials,
             [params.repoId]: {
               ...entry,
+              loading: false,
               items: entry.items.map((item) =>
                 item.id === params.credentialId
                   ? { ...item, autoMaterialize: params.enabled }
@@ -335,6 +365,8 @@ export const useCredentialStore = create<CredentialStore>()((set, get) => {
       const client = syncClient()
       if (!client) throw new Error('未连接服务器')
       await client.repo.removeCredentialShare(params)
+      // 丢弃写前发起的在途库读，避免旧数据覆盖本次移除。
+      invalidateRepoReads(params.repoId)
       set((state) => {
         const entry = state.repoCredentials[params.repoId]
         if (!entry) return {}
@@ -343,6 +375,7 @@ export const useCredentialStore = create<CredentialStore>()((set, get) => {
             ...state.repoCredentials,
             [params.repoId]: {
               ...entry,
+              loading: false,
               items: entry.items.filter((item) => item.id !== params.credentialId),
             },
           },

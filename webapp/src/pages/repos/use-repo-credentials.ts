@@ -23,7 +23,8 @@ export function useRepoOwnedCredentials(repoId: number | undefined) {
   return {
     owned,
     autoCount: owned.filter((credential) => credential.autoMaterialize).length,
-    loading: entry?.loading ?? false,
+    // 首次挂载 entry 尚未建立：按 loading 处理，避免库表单先闪「0 个可用凭证」。
+    loading: entry ? entry.loading : repoId !== undefined,
     error: entry?.error ?? '',
     reload: () =>
       repoId === undefined ? Promise.resolve() : fetchRepoCredentials(repoId, { force: true }),

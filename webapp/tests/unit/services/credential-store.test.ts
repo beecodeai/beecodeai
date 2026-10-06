@@ -247,3 +247,53 @@ describe('credential-store 库维度投影', () => {
     expect(state().repoCredentials).toEqual({})
   })
 })
+
+describe('credential-store 在途读失效', () => {
+  it('删除后，写前发起的在途库读返回旧数据不写回，下一次 fetch 真实重拉', async () => {
+    mocks.list.mockResolvedValueOnce([repoCred({ id: 5, name: 'A' })])
+    await state().fetchRepoCredentials(7)
+
+    let resolveStale: (value: RepoCredentialSummary[]) => void = () => undefined
+    mocks.list.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStale = resolve
+        }),
+    )
+    const stale = state().fetchRepoCredentials(7)
+
+    mocks.remove.mockResolvedValue({ deleted: true })
+    await state().deleteCredential(9)
+
+    mocks.list.mockResolvedValueOnce([repoCred({ id: 5, name: 'A' })])
+    const fresh = state().fetchRepoCredentials(7)
+    expect(mocks.list).toHaveBeenCalledTimes(3)
+
+    resolveStale([repoCred({ id: 5, name: 'A' }), repoCred({ id: 9, name: 'DELETED' })])
+    await Promise.all([stale, fresh])
+    expect(state().repoCredentials[7]?.items.some((item) => item.id === 9)).toBe(false)
+    expect(state().repoCredentials[7]?.items.map((item) => item.id)).toEqual([5])
+  })
+
+  it('createCredential 让在途全局读失效，不覆盖刚创建的项', async () => {
+    mocks.list.mockResolvedValueOnce([cred({ id: 1, name: 'A' })])
+    await state().fetchCredentials()
+
+    let resolveStale: (value: CredentialSummary[]) => void = () => undefined
+    mocks.list.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveStale = resolve
+        }),
+    )
+    const stale = state().fetchCredentials({ force: true })
+
+    mocks.create.mockResolvedValue(cred({ id: 2, name: 'new' }))
+    await state().createCredential({ name: 'new' })
+    expect(state().credentials.map((item) => item.id)).toEqual([2, 1])
+
+    resolveStale([cred({ id: 1, name: 'A' })])
+    await stale
+    expect(state().credentials.map((item) => item.id)).toEqual([2, 1])
+  })
+})

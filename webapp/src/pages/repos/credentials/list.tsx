@@ -39,7 +39,8 @@ export function RepoCredentialList() {
   const [busyId, setBusyId] = useState<number | null>(null)
 
   const items = entry?.items ?? []
-  const loading = entry?.loading ?? false
+  // 首次挂载 entry 尚未建立：按 loading 处理，避免先闪「还没有可用凭证」。
+  const loading = entry ? entry.loading : repoId !== undefined
   const error = entry?.error ?? ''
 
   useEffect(() => {
