@@ -21,7 +21,7 @@ describe('resolveTiledRepos', () => {
     expect(resolveTiledRepos([], all)).toEqual([])
   })
 
-  it('清单已收窄出候选时原样返回', () => {
+  it('清单已收窄出候选时返回该候选', () => {
     const narrowed = [repo(1, 'beta')]
     const all = [repo(1, 'beta'), repo(2, 'alpha')]
     expect(resolveTiledRepos(narrowed, all)).toEqual(narrowed)
