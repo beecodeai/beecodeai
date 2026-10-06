@@ -91,6 +91,30 @@ sudo systemctl start beecodeai-backup.service
 >
 > **演练凭据（0600）**：新建 `/etc/beecodeai/drill.env` 写 `BEECODEAI_BACKUP_DRILL_TOKEN=...`（或 `BEECODEAI_BACKUP_DRILL_EMAIL`/`PASSWORD`），`beecodeai-restore-drill.service` 以 `EnvironmentFile=-/etc/beecodeai/drill.env` 读取；**不要放进 0644 的 `backup.env`**。恢复出的数据非空而无凭据时，演练以 `smoke_credentials_missing` 失败（不静默跳过）。
 
+## U 盘初始化（一次性）
+
+一次性把 U 盘**整盘重建为 ext4** 并固定挂载；会清空该盘数据。
+
+```bash
+# 1) 确认设备（务必核对，写错会清空磁盘）
+lsblk -o NAME,SIZE,MODEL,MOUNTPOINT
+DEV=/dev/sdX
+# 2) 整盘重建 ext4 + 卷标
+sudo wipefs -a "$DEV"
+sudo mkfs.ext4 -L beecodeai-backup "$DEV"
+# 3) 取 UUID，写固定挂载（noauto,nofail：不插盘不影响开机）
+UUID=$(sudo blkid -s UUID -o value "$DEV")
+sudo mkdir -p /mnt/beecodeai-backup
+echo "UUID=$UUID /mnt/beecodeai-backup ext4 defaults,noauto,nofail 0 2" | sudo tee -a /etc/fstab
+sudo systemctl daemon-reload
+# 4) 挂载并放哨兵文件（备份脚本只认带哨兵的盘，防误挂）
+sudo mount /dev/disk/by-uuid/$UUID /mnt/beecodeai-backup
+sudo touch /mnt/beecodeai-backup/.beecodeai-backup-volume
+sudo umount /mnt/beecodeai-backup
+```
+
+> 备份脚本按 `BEECODEAI_BACKUP_USB_BY_UUID` + 哨兵文件挂载；哨兵缺失即拒绝，避免挂错盘。
+
 ## 手动运行
 
 ```bash
