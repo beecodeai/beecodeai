@@ -2,14 +2,23 @@ import { z } from 'zod'
 import { parseInbound } from '../api-helpers'
 import type { RpcHandler } from '../rpc'
 import {
+  EnsureSessionResponseSchema,
+  EventsAvailableResponseSchema,
+  GitStatusResponseSchema,
+  InterruptSessionResponseSchema,
   SessionContextUsageResponseSchema,
+  SessionCredentialUseResponseSchema,
+  SessionMessagesResponseSchema,
   SessionRuntimeInfoResponseSchema,
+  SessionStatusResponseSchema,
+  SessionUnreadResponseSchema,
+  StopSessionResponseSchema,
 } from '../schemas/wire-outbound/sessions'
 import type { SessionManager } from './session-manager'
 
 const id = z.number().int().positive().safe()
 const taskId = z.number().int().positive()
-const ensureSchema = z.object({ sessionId: id, taskId, agentId: id }).strict()
+const ensureSchema = z.object({ sessionId: id, taskId, agentId: id })
 const messagesSchema = z.object({
   sessionId: id,
   afterSeq: z.number().int().nonnegative().optional(),
@@ -20,13 +29,13 @@ const messagesStreamSchema = z.object({
   sessionId: id,
   afterSeq: z.number().int().nonnegative().default(0),
 })
-const localOperationSchema = z.object({ sessionId: id }).strict()
-const credentialUseSchema = z.object({ sessionId: id, credentialId: id }).strict()
-const eventsAvailableSchema = z.object({ sessionId: id }).strict()
-const stopSchema = z.object({ sessionId: id, reason: z.string().min(1).max(256) }).strict()
+const localOperationSchema = z.object({ sessionId: id })
+const credentialUseSchema = z.object({ sessionId: id, credentialId: id })
+const eventsAvailableSchema = z.object({ sessionId: id })
+const stopSchema = z.object({ sessionId: id, reason: z.string().min(1).max(256) })
 const statusSchema = z
   .object({ sessionIds: z.array(id).max(1_000).optional() })
-  .strict()
+
   .superRefine((value, ctx) => {
     if (value.sessionIds && new Set(value.sessionIds).size !== value.sessionIds.length)
       ctx.addIssue({ code: 'custom', path: ['sessionIds'], message: 'duplicate session ID' })
@@ -50,31 +59,46 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
 } {
   return {
     ensure: async (_ctx, raw) =>
-      manager.ensure(parseInbound('daemon/session/ensure', ensureSchema, raw)),
-    stop: async (_ctx, raw) => manager.stop(parseInbound('daemon/session/stop', stopSchema, raw)),
+      EnsureSessionResponseSchema.parse(
+        await manager.ensure(parseInbound('daemon/session/ensure', ensureSchema, raw)),
+      ),
+    stop: async (_ctx, raw) =>
+      StopSessionResponseSchema.parse(
+        await manager.stop(parseInbound('daemon/session/stop', stopSchema, raw)),
+      ),
     messages: async (_ctx, raw) =>
-      manager.messages(parseInbound('daemon/session/messages', messagesSchema, raw)),
+      SessionMessagesResponseSchema.parse(
+        await manager.messages(parseInbound('daemon/session/messages', messagesSchema, raw)),
+      ),
     messagesStream: async (_ctx, raw) =>
       manager.openMessageStream(
         parseInbound('daemon/session/messagesStream', messagesStreamSchema, raw),
       ),
     interrupt: async (_ctx, raw) =>
-      manager.interrupt(
-        parseInbound('daemon/session/interrupt', localOperationSchema, raw).sessionId,
+      InterruptSessionResponseSchema.parse(
+        await manager.interrupt(
+          parseInbound('daemon/session/interrupt', localOperationSchema, raw).sessionId,
+        ),
       ),
     close: async (_ctx, raw) =>
-      manager.closeLocal(
-        parseInbound('daemon/session/close', localOperationSchema, raw).sessionId,
-        'close',
+      StopSessionResponseSchema.parse(
+        await manager.closeLocal(
+          parseInbound('daemon/session/close', localOperationSchema, raw).sessionId,
+          'close',
+        ),
       ),
     abandon: async (_ctx, raw) =>
-      manager.closeLocal(
-        parseInbound('daemon/session/abandon', localOperationSchema, raw).sessionId,
-        'abandon',
+      StopSessionResponseSchema.parse(
+        await manager.closeLocal(
+          parseInbound('daemon/session/abandon', localOperationSchema, raw).sessionId,
+          'abandon',
+        ),
       ),
     gitStatus: async (_ctx, raw) =>
-      manager.gitStatus(
-        parseInbound('daemon/session/gitStatus', localOperationSchema, raw).sessionId,
+      GitStatusResponseSchema.parse(
+        await manager.gitStatus(
+          parseInbound('daemon/session/gitStatus', localOperationSchema, raw).sessionId,
+        ),
       ),
     contextUsage: async (_ctx, raw) =>
       SessionContextUsageResponseSchema.parse(
@@ -89,20 +113,28 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
         ),
       ),
     readUnread: async (_ctx, raw) =>
-      manager.readUnread(
-        parseInbound('daemon/session/readUnread', localOperationSchema, raw).sessionId,
+      SessionUnreadResponseSchema.parse(
+        await manager.readUnread(
+          parseInbound('daemon/session/readUnread', localOperationSchema, raw).sessionId,
+        ),
       ),
     credentialUse: async (_ctx, raw) => {
       const params = parseInbound('daemon/session/credentialUse', credentialUseSchema, raw)
-      return manager.credentialUse(params.sessionId, params.credentialId)
+      return SessionCredentialUseResponseSchema.parse(
+        await manager.credentialUse(params.sessionId, params.credentialId),
+      )
     },
     eventsAvailable: async (_ctx, raw) =>
-      manager.eventsAvailable(
-        parseInbound('daemon/session/eventsAvailable', eventsAvailableSchema, raw).sessionId,
+      EventsAvailableResponseSchema.parse(
+        manager.eventsAvailable(
+          parseInbound('daemon/session/eventsAvailable', eventsAvailableSchema, raw).sessionId,
+        ),
       ),
     status: async (_ctx, raw) => {
       const params = parseInbound('daemon/session/status', statusSchema, raw)
-      return manager.status(params.sessionIds ?? manager.listSessionIds())
+      return SessionStatusResponseSchema.parse(
+        manager.status(params.sessionIds ?? manager.listSessionIds()),
+      )
     },
   }
 }

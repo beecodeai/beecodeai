@@ -483,13 +483,11 @@ function listTarget(
 
 const view: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z
-      .object({
-        taskId: z.number().int().positive(),
-        url: z.url(),
-        computerId: z.number().int().positive().optional(),
-      })
-      .strict(),
+    z.object({
+      taskId: z.number().int().positive(),
+      url: z.url(),
+      computerId: z.number().int().positive().optional(),
+    }),
     raw,
   )
   const ref = requirePullRequestUrl(p.url)
@@ -509,15 +507,13 @@ const view: RpcHandler = async (ctx, raw) => {
 
 const create: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z
-      .object({
-        title: z.string().trim().min(1).max(2_000),
-        body: z.string().max(200_000).optional(),
-        base: z.string().trim().min(1).max(300).optional(),
-        head: z.string().trim().min(1).max(300).optional(),
-        draft: z.boolean(),
-      })
-      .strict(),
+    z.object({
+      title: z.string().trim().min(1).max(2_000),
+      body: z.string().max(200_000).optional(),
+      base: z.string().trim().min(1).max(300).optional(),
+      head: z.string().trim().min(1).max(300).optional(),
+      draft: z.boolean(),
+    }),
     raw,
   )
   if (!ctx.agentPrincipal) throw new RpcError('AuthenticationRequired', '需要智能体身份')
@@ -559,20 +555,18 @@ const create: RpcHandler = async (ctx, raw) => {
 
 const list: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z
-      .object({
-        repo: z.string().trim().min(1).max(300).optional(),
-        state: z.enum(['open', 'closed', 'merged', 'all']).default('open'),
-        author: z.string().trim().min(1).max(300).optional(),
-        base: z.string().trim().min(1).max(300).optional(),
-        labels: z.array(z.string().trim().min(1).max(300)).max(50).optional(),
-        createdAfter: z.string().trim().min(1).max(100).optional(),
-        createdBefore: z.string().trim().min(1).max(100).optional(),
-        updatedAfter: z.string().trim().min(1).max(100).optional(),
-        updatedBefore: z.string().trim().min(1).max(100).optional(),
-        limit: z.number().int().min(1).max(100).default(30),
-      })
-      .strict(),
+    z.object({
+      repo: z.string().trim().min(1).max(300).optional(),
+      state: z.enum(['open', 'closed', 'merged', 'all']).default('open'),
+      author: z.string().trim().min(1).max(300).optional(),
+      base: z.string().trim().min(1).max(300).optional(),
+      labels: z.array(z.string().trim().min(1).max(300)).max(50).optional(),
+      createdAfter: z.string().trim().min(1).max(100).optional(),
+      createdBefore: z.string().trim().min(1).max(100).optional(),
+      updatedAfter: z.string().trim().min(1).max(100).optional(),
+      updatedBefore: z.string().trim().min(1).max(100).optional(),
+      limit: z.number().int().min(1).max(100).default(30),
+    }),
     raw,
   )
   if (!ctx.agentPrincipal) throw new RpcError('AuthenticationRequired', '需要智能体身份')
@@ -612,20 +606,18 @@ const list: RpcHandler = async (ctx, raw) => {
 }
 
 const resolveLinks: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ content: z.string().max(2 * 1024 * 1024) }).strict(), raw)
+  const p = parse(z.object({ content: z.string().max(2 * 1024 * 1024) }), raw)
   const [row] = await enrichPullRequestLinks(ctx.deps.db.orm, [{ content: p.content }])
   return { items: row?.pullRequestLinks ?? [] }
 }
 
 const merge: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z
-      .object({
-        taskId: z.number().int().positive(),
-        url: z.url(),
-        computerId: z.number().int().positive().optional(),
-      })
-      .strict(),
+    z.object({
+      taskId: z.number().int().positive(),
+      url: z.url(),
+      computerId: z.number().int().positive().optional(),
+    }),
     raw,
   )
   const ref = requirePullRequestUrl(p.url)
@@ -736,7 +728,7 @@ function isDefiniteMergeFailure(reason: z.infer<typeof mergeResult>['cliFailureR
 }
 
 const listComputers: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ taskId: z.number().int().positive() }).strict(), raw)
+  const p = parse(z.object({ taskId: z.number().int().positive() }), raw)
   await taskContext(ctx, p.taskId)
   const userId = ctx.humanPrincipal?.userId
   if (!userId) throw new RpcError('AuthenticationRequired', '需要人类账号登录')

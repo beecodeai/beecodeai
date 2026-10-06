@@ -8,6 +8,7 @@ import { repoPermissionDenied, requireRepoReadActor, visibleRepoIds } from '../r
 import { resolveRequestAuthor } from '../request-author-context.js'
 import { RpcError, type RpcHandler } from '../rpc.js'
 import { selectSearchMatch } from './search-highlight.js'
+import { searchRebuildOperation } from './search-service.js'
 
 const taskSearch: RpcHandler = async (ctx, raw) => {
   const input = parse(
@@ -19,7 +20,7 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
         createdAtFrom: z.number().int().safe().min(0).optional(),
         createdAtTo: z.number().int().safe().min(0).optional(),
       })
-      .strict()
+
       .refine(
         (value) => (value.createdAtFrom === undefined) === (value.createdAtTo === undefined),
         {
@@ -119,14 +120,14 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
 }
 
 const searchStatus: RpcHandler = async (ctx, raw) => {
-  parse(z.object({}).strict(), raw)
+  parse(z.object({}), raw)
   const author = await resolveRequestAuthor(ctx)
   if (author.type !== 'human') throw new RpcError('PermissionDenied', '只有人类账号可以管理搜索')
   return ctx.deps.search.status()
 }
 
 const searchRebuild: RpcHandler = async (ctx, raw) => {
-  parse(z.object({}).strict(), raw)
+  parse(z.object({}), raw)
   const author = await resolveRequestAuthor(ctx)
   if (author.type !== 'human') throw new RpcError('PermissionDenied', '只有人类账号可以管理搜索')
   const rebuild = await ctx.deps.search.requestRebuild().catch((error: unknown) => {
@@ -144,7 +145,7 @@ const searchRebuild: RpcHandler = async (ctx, raw) => {
     requestId: ctx.requestId,
     after: { indexName: rebuild.indexName, status: rebuild.status },
   })
-  return rebuild
+  return searchRebuildOperation(rebuild)
 }
 
 export function registerSearchRoutes(register: Register): void {

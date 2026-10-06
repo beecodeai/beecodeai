@@ -355,13 +355,11 @@ const computerDelete: RpcHandler = async (ctx, raw) => {
   return { deleted: true }
 }
 
-const hostSyncRequestSchema = z
-  .object({
-    installedBuildId: z.string().min(1).nullable(),
-    status: z.enum(['ok', 'failed']),
-    lastError: z.string().nullable().optional(),
-  })
-  .strict()
+const hostSyncRequestSchema = z.object({
+  installedBuildId: z.string().min(1).nullable(),
+  status: z.enum(['ok', 'failed']),
+  lastError: z.string().nullable().optional(),
+})
 
 const DAEMON_ARTIFACT_MISSING_MESSAGE = 'Daemon artifact is missing for the target build'
 
@@ -434,7 +432,7 @@ const daemonHostSync: RpcHandler = async (ctx, raw) => {
 }
 
 const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema, buildId: z.string().min(1).optional() }).strict(), raw)
+  const p = parse(z.object({ id: IdSchema, buildId: z.string().min(1).optional() }), raw)
   const root = resolveServerArtifactsDir()
   const actor = await requireResourceActor(ctx)
   const auditActor = await requireAuditActor(ctx)

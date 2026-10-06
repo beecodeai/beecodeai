@@ -55,12 +55,10 @@ const unavailable =
     throw new RpcError('SessionUnavailable', `${name} is unavailable`)
   }
 
-const computerVerifySchema = z
-  .object({
-    computerId: z.number().int().positive().safe(),
-    instanceId: z.string().min(1).max(200),
-  })
-  .strict()
+const computerVerifySchema = z.object({
+  computerId: z.number().int().positive().safe(),
+  instanceId: z.string().min(1).max(200),
+})
 
 export function createRouter(options: RouterSetupOptions = {}): Router {
   const router = new Router()

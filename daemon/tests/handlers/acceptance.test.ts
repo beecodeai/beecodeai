@@ -26,7 +26,11 @@ describe('daemon acceptance handlers', () => {
     expect(terminateWorker).toHaveBeenCalledWith(335153)
     await expect(
       handlers.terminateWorker({} as never, { ...request, extra: true } as never),
-    ).rejects.toMatchObject({ code: 'InvalidParams' })
+    ).resolves.toEqual({
+      status: 'terminated',
+      ...request,
+      workerInstanceId: 'worker-instance-1',
+    })
   })
 
   it('schedules a non-zero abnormal Daemon exit after accepting an empty request', async () => {
@@ -56,15 +60,22 @@ describe('daemon acceptance handlers', () => {
     expect(scheduleAbnormalExit).not.toHaveBeenCalled()
     afterResponse?.()
     expect(scheduleAbnormalExit).toHaveBeenCalledOnce()
+    const secondAfterResponse = vi.fn()
     await expect(
       handlers.terminateSelf(
-        {} as never,
+        { deferAfterResponse: secondAfterResponse } as never,
         {
           computerId: 41,
           daemonInstanceId: 'daemon-instance-1',
           graceful: true,
         } as never,
       ),
-    ).rejects.toMatchObject({ code: 'InvalidParams' })
+    ).resolves.toEqual({
+      status: 'scheduled',
+      computerId: 41,
+      daemonInstanceId: 'daemon-instance-1',
+      exitCode: 1,
+    })
+    expect(secondAfterResponse).toHaveBeenCalledOnce()
   })
 })

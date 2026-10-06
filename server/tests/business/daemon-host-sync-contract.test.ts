@@ -212,7 +212,7 @@ describe('daemon/hostSync fixture conformance (real Server + real PG)', () => {
 })
 
 describe('daemon/hostSync error contract', () => {
-  it('rejects a non-ok status and an extra field with InvalidParams', async () => {
+  it('rejects a non-ok status and ignores an extra field', async () => {
     const invalidStatus = await rpcComputer(FIXTURE.endpoint, {
       installedBuildId: null,
       status: 'nope',
@@ -225,8 +225,8 @@ describe('daemon/hostSync error contract', () => {
       status: 'ok',
       unexpected: true,
     })
-    expect(extra.response.status).toBe(FIXTURE.errors.InvalidParams.httpStatus)
-    expect(extra.body.code).toBe(FIXTURE.errors.InvalidParams.code)
+    expect(extra.response.status).toBe(200)
+    expect(extra.body).toEqual({ action: 'none' })
   })
 
   it('rejects a human credential and an invalid Computer token', async () => {

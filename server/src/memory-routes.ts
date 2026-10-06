@@ -18,18 +18,16 @@ const kindSchema = z.enum(['quote', 'reinforce', 'forgot', 'all'])
 
 const memoryRecord: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z
-      .object({
-        eventId: IdSchema,
-        content: z.string(),
-        sourceText: z.string(),
-        background: z.string(),
-        exposition: z.string(),
-        scope: z.enum(['user', 'repo']).optional(),
-        reinforceId: IdSchema.optional(),
-        forgetId: IdSchema.optional(),
-      })
-      .strict(),
+    z.object({
+      eventId: IdSchema,
+      content: z.string(),
+      sourceText: z.string(),
+      background: z.string(),
+      exposition: z.string(),
+      scope: z.enum(['user', 'repo']).optional(),
+      reinforceId: IdSchema.optional(),
+      forgetId: IdSchema.optional(),
+    }),
     raw,
   )
   const author = await resolveRequestAuthor(ctx)
@@ -49,7 +47,7 @@ const memoryRecord: RpcHandler = async (ctx, raw) => {
 }
 
 const memoryReview: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema, action: z.enum(['accept', 'reject']) }).strict(), raw)
+  const p = parse(z.object({ id: IdSchema, action: z.enum(['accept', 'reject']) }), raw)
   const author = await resolveRequestAuthor(ctx)
   const actor = await requireRepoReadActor(ctx)
   return reviewMemoryEntry(sql(ctx), { author, actor, id: p.id, action: p.action })
@@ -57,16 +55,14 @@ const memoryReview: RpcHandler = async (ctx, raw) => {
 
 const memoryList: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z
-      .object({
-        userId: IdSchema.optional(),
-        repoId: IdSchema.optional(),
-        kind: kindSchema.optional(),
-        status: z.union([z.array(statusSchema).min(1), z.literal('all')]).optional(),
-        parentId: IdSchema.optional(),
-        includeDeleted: z.boolean().optional(),
-      })
-      .strict(),
+    z.object({
+      userId: IdSchema.optional(),
+      repoId: IdSchema.optional(),
+      kind: kindSchema.optional(),
+      status: z.union([z.array(statusSchema).min(1), z.literal('all')]).optional(),
+      parentId: IdSchema.optional(),
+      includeDeleted: z.boolean().optional(),
+    }),
     raw,
   )
   const author = await resolveRequestAuthor(ctx)
@@ -85,13 +81,13 @@ const memoryList: RpcHandler = async (ctx, raw) => {
 }
 
 const memoryGet: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema }).strict(), raw)
+  const p = parse(z.object({ id: IdSchema }), raw)
   const actor = await requireRepoReadActor(ctx)
   return getMemoryEntry(sql(ctx), { id: p.id, actor })
 }
 
 const memoryDelete: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema }).strict(), raw)
+  const p = parse(z.object({ id: IdSchema }), raw)
   const author = await resolveRequestAuthor(ctx)
   const actor = await requireRepoReadActor(ctx)
   return deleteMemoryEntry(sql(ctx), { author, actor, id: p.id })

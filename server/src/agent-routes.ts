@@ -99,6 +99,26 @@ async function ordinaryAgent(orm: ReturnType<typeof db>, id: number) {
   return row
 }
 
+/** agent/* 响应的显式投影：只暴露客户端契约字段，不随 DB 加列漂移。 */
+function agentResponse(row: typeof agents.$inferSelect) {
+  return {
+    id: Number(row.id),
+    computerId: Number(row.computerId),
+    name: row.name,
+    description: row.description,
+    providerId: row.providerId === null ? null : Number(row.providerId),
+    runtimeType: row.runtimeType,
+    builtinModel: row.builtinModel,
+    modelId: row.modelId,
+    modelApi: row.modelApi,
+    reasoningEffort: row.reasoningEffort,
+    toolsMode: row.toolsMode,
+    order: row.order,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  }
+}
+
 async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
   const p = parse(
     z.object({
@@ -171,7 +191,7 @@ async function createAgent(ctx: Parameters<RpcHandler>[0], raw: unknown) {
         sourceIp: ctx.sourceIp ?? null,
         requestId: ctx.requestId,
       })
-      return created
+      return agentResponse(created)
     })
   } catch (error) {
     throw mapPostgresError(error)
@@ -197,9 +217,7 @@ function modelDisplayFields(
 
 const agentList: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z
-      .object({ view: z.literal('overview').optional(), availableOnly: z.boolean().optional() })
-      .strict(),
+    z.object({ view: z.literal('overview').optional(), availableOnly: z.boolean().optional() }),
     raw,
   )
   // owner 非 active 的 Computer/Agent principal 一律拒绝（与全拒绝口径一致）。
@@ -223,7 +241,7 @@ const agentList: RpcHandler = async (ctx, raw) => {
       .orderBy(...orderBy)
     return {
       items: rows.map((row) => ({
-        ...row.agent,
+        ...agentResponse(row.agent),
         ownerStatus: row.ownerStatus === 'active' ? ('active' as const) : ('disabled' as const),
         ...modelDisplayFields(row.agent, row.providerName),
       })),
@@ -253,7 +271,7 @@ const agentList: RpcHandler = async (ctx, raw) => {
     .orderBy(...orderBy)
   return {
     items: rows.map((row) => ({
-      ...row.agent,
+      ...agentResponse(row.agent),
       computerName: row.computerName,
       ownerUserId: row.ownerUserId === null ? null : Number(row.ownerUserId),
       ownerStatus: row.ownerStatus === 'active' ? ('active' as const) : ('disabled' as const),
@@ -271,7 +289,7 @@ const agentGet: RpcHandler = async (ctx, raw) => {
   await requireResourceActor(ctx)
   const row = await ordinaryAgent(db(ctx), p.id)
   if (!row) objectNotFound('agent', p.id)
-  return row
+  return agentResponse(row)
 }
 
 const agentUpdate: RpcHandler = async (ctx, raw) => {
@@ -392,7 +410,7 @@ const agentUpdate: RpcHandler = async (ctx, raw) => {
           sourceIp: ctx.sourceIp ?? null,
           requestId: ctx.requestId,
         })
-      return updated
+      return agentResponse(updated)
     })
   } catch (error) {
     throw mapPostgresError(error)

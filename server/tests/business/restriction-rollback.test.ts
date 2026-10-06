@@ -201,7 +201,7 @@ describe('bounded Task and Session pagination', () => {
 })
 
 describe('legacy permissive inbound schemas', () => {
-  it('strips unknown top-level fields while preserving legacy strict list schemas', async () => {
+  it('strips unknown top-level fields from every inbound request', async () => {
     const created = await rpc('repo/create', {
       name: 'Fixture repo repo.with.dot',
 
@@ -211,12 +211,12 @@ describe('legacy permissive inbound schemas', () => {
     expect(created.response.status).toBe(200)
     expect(created.body).not.toHaveProperty('extensionField')
 
-    const strictList = await rpc('repo/list', { extensionField: true })
-    expect(strictList.response.status).toBe(400)
-    expect(strictList.body.code).toBe('InvalidParams')
+    const listed = await rpc('repo/list', { extensionField: true })
+    expect(listed.response.status).toBe(200)
+    expect(listed.body).not.toHaveProperty('extensionField')
   })
 
-  it('preserves every legacy strict list, memory, PR, and transient contract', async () => {
+  it('ignores unknown fields on list, memory, PR, and transient requests', async () => {
     const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
     await rpc('agent/create', {
       name: 'Fixture agent agent',
@@ -224,24 +224,30 @@ describe('legacy permissive inbound schemas', () => {
       runtimeType: 'claude',
     })
     const task = await createRepoAndTask()
-    const strictCalls: Array<[string, Record<string, unknown>]> = [
+    const listCalls: Array<[string, Record<string, unknown>]> = [
       ['agent/list', { extensionField: true }],
       ['collection/list', { extensionField: true }],
       ['credential/list', { extensionField: true }],
       ['modelProvider/list', { extensionField: true }],
       ['repo/list', { extensionField: true }],
       ['task/list', { extensionField: true }],
-      ['memory/list', { agentId: 1, extensionField: true }],
+      ['memory/list', { repoId: task.repoId, extensionField: true }],
+    ]
+    for (const [method, params] of listCalls) {
+      const result = await rpc(method, params)
+      expect(result.response.status, method).toBe(200)
+    }
+    // 这两条会触达 Daemon，测试环境无 endpoint；只断言未知字段不再被 schema 拒绝。
+    const daemonCalls: Array<[string, Record<string, unknown>]> = [
       [
         'pullRequest/view',
         { taskId: task.id, url: 'https://github.com/example/repo/pull/1', extensionField: true },
       ],
       ['agent/modelOptions', { computerId: computer, runtimeType: 'claude', extensionField: true }],
     ]
-    for (const [method, params] of strictCalls) {
+    for (const [method, params] of daemonCalls) {
       const result = await rpc(method, params)
-      expect(result.response.status, method).toBe(400)
-      expect(result.body.code, method).toBe('InvalidParams')
+      expect(result.body.code, method).not.toBe('InvalidParams')
     }
   })
 

@@ -551,25 +551,33 @@ it('accepts only the two product login sites and routes by the selected computer
   ])
 
   calls.length = 0
-  for (const params of [
-    {
-      computerId: 1,
-      attemptId: '22222222-2222-4222-8222-222222222222',
-      environment: 'enterprise',
-    },
-    {
-      computerId: 1,
-      attemptId: '22222222-2222-4222-8222-222222222222',
-      environment: 'internal',
-      endpoint: 'https://custom.example.test',
-    },
-  ]) {
-    const invalid = await rpc('codebuddy/authStart', params)
-    expect(invalid.response.status).toBe(400)
-    expect(invalid.body.code).toBe('InvalidParams')
-  }
+  const invalid = await rpc('codebuddy/authStart', {
+    computerId: 1,
+    attemptId: '22222222-2222-4222-8222-222222222222',
+    environment: 'enterprise',
+  })
+  expect(invalid.response.status).toBe(400)
+  expect(invalid.body.code).toBe('InvalidParams')
   expect(calls).toEqual([])
 
+  // 未知字段 endpoint 被丢弃，仍按 computerId 路由到 daemon。
+  const ignoredEndpoint = await rpc('codebuddy/authStart', {
+    computerId: 1,
+    attemptId: '22222222-2222-4222-8222-222222222222',
+    environment: 'internal',
+    endpoint: 'https://custom.example.test',
+  })
+  expect(ignoredEndpoint.response.status).toBe(200)
+  expect(calls).toHaveLength(1)
+  expect(calls[0]).toMatchObject({
+    path: '/api/daemon/codebuddy/authStart',
+    body: {
+      attemptId: '22222222-2222-4222-8222-222222222222',
+      environment: 'internal',
+    },
+  })
+
+  calls.length = 0
   const offline = await rpc('codebuddy/authStart', {
     computerId: 2,
     attemptId: '22222222-2222-4222-8222-222222222222',
@@ -602,9 +610,10 @@ it('returns exact active Session status and rejects caller-selected Computer rou
 
   calls.length = 0
   const forged = await rpc('session/status', { sessionId: 1, computerId: 2 })
-  expect(forged.response.status).toBe(400)
-  expect(forged.body.code).toBe('InvalidParams')
-  expect(calls).toEqual([])
+  expect(forged.response.status).toBe(200)
+  // 传入的 computerId 是未知字段被丢弃；仍按 Session 的权威 computer 路由。
+  expect(calls).toHaveLength(1)
+  expect(calls[0]).toMatchObject({ path: '/api/daemon/session/status' })
 })
 
 it('returns inactive status without workdir and exposes central routing failures', async () => {

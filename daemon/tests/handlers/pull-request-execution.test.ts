@@ -11,30 +11,56 @@ const ref: ResolvedPullRequestUrl = {
   canonicalUrl: 'https://github.com/acme/repo/pull/7',
 }
 
+function snapshot() {
+  return {
+    title: 'PR',
+    state: 'open' as const,
+    author: null,
+    isDraft: false,
+    head: { label: 'feature', sha: 'abc123' },
+    base: { label: 'main' },
+    updatedAt: 10,
+    mergeable: true,
+    mergeState: 'mergeable' as const,
+    mergeConditions: [],
+    changeSummary: { status: 'unavailable' as const, reason: 'not computed' },
+  }
+}
+
+function statusResult() {
+  return { state: 'open' as const, base: { label: 'main' } }
+}
+
+function mergeResult() {
+  return {
+    outcome: 'merged' as const,
+    cliSucceeded: true,
+    cliFailureReason: null,
+    diagnostic: null,
+    snapshot: snapshot(),
+  }
+}
+
 function operations() {
   return {
-    view: vi.fn(async () => ({ title: 'PR', state: 'open' })),
-    status: vi.fn(async () => ({ state: 'open', base: { label: 'main' } })),
-    merge: vi.fn(async () => ({ outcome: 'merged' as const })),
-    viewGlobal: vi.fn(async () => ({ title: 'PR', state: 'open' })),
-    statusGlobal: vi.fn(async () => ({ state: 'open', base: { label: 'main' } })),
-    mergeGlobal: vi.fn(async () => ({ outcome: 'merged' as const })),
+    view: vi.fn(async () => snapshot()),
+    status: vi.fn(async () => statusResult()),
+    merge: vi.fn(async () => mergeResult()),
+    viewGlobal: vi.fn(async () => snapshot()),
+    statusGlobal: vi.fn(async () => statusResult()),
+    mergeGlobal: vi.fn(async () => mergeResult()),
   }
 }
 
 describe('daemon pull request execution handlers', () => {
   it.each(['view', 'status', 'merge'] as const)(
-    'accepts only canonical sessionId and resolved ref for %s',
+    'accepts canonical sessionId and resolved ref for %s',
     async (name) => {
       const ops = operations()
       const handler = createPullRequestExecutionHandlers(ops)[name]
 
       const expected =
-        name === 'merge'
-          ? { outcome: 'merged' }
-          : name === 'status'
-            ? { state: 'open', base: { label: 'main' } }
-            : { title: 'PR', state: 'open' }
+        name === 'merge' ? mergeResult() : name === 'status' ? statusResult() : snapshot()
       await expect(handler(ctx, { sessionId: 434159, ref })).resolves.toEqual(expected)
       expect(ops[name]).toHaveBeenCalledWith(434159, ref)
 
@@ -44,7 +70,6 @@ describe('daemon pull request execution handlers', () => {
         { sessionId: 434159, ref: { ...ref, canonicalUrl: 'not-a-url' } },
         { sessionId: 434159, ref: { ...ref, platform: 'bitbucket' } },
         { sessionId: 434159, ref: { ...ref, number: 0 } },
-        { sessionId: 434159, ref, taskId: 1017 },
         { sessionId: 434159, url: 'https://github.com/acme/repo/pull/7' },
       ]) {
         await expect(handler(ctx, invalid)).rejects.toMatchObject({ code: 'InvalidParams' })
@@ -52,26 +77,18 @@ describe('daemon pull request execution handlers', () => {
     },
   )
 
-  it('routes requests without sessionId to global handlers', async () => {
+  it('ignores unknown inbound fields and routes requests without sessionId to global handlers', async () => {
     const ops = operations()
     const handlers = createPullRequestExecutionHandlers(ops)
-    await expect(handlers.view(ctx, { ref })).resolves.toEqual({
-      title: 'PR',
-      state: 'open',
-    })
-    await expect(handlers.status(ctx, { ref })).resolves.toEqual({
-      state: 'open',
-      base: { label: 'main' },
-    })
-    await expect(handlers.merge(ctx, { ref })).resolves.toEqual({
-      outcome: 'merged',
-    })
+    await expect(handlers.view(ctx, { ref, taskId: 1017 } as never)).resolves.toEqual(snapshot())
+    await expect(handlers.status(ctx, { ref })).resolves.toEqual(statusResult())
+    await expect(handlers.merge(ctx, { ref })).resolves.toEqual(mergeResult())
     expect(ops.viewGlobal).toHaveBeenCalledWith(ref)
     expect(ops.statusGlobal).toHaveBeenCalledWith(ref)
     expect(ops.mergeGlobal).toHaveBeenCalledWith(ref)
   })
 
-  it('accepts a strict list request and forwards the normalized input', async () => {
+  it('accepts a list request, ignores unknown fields, and forwards the normalized input', async () => {
     const ops = {
       ...operations(),
       list: vi.fn(async () => ({ items: [], hasMore: false })),
@@ -88,7 +105,8 @@ describe('daemon pull request execution handlers', () => {
         labels: ['bug'],
         createdAfter: '2026-09-01',
         limit: 30,
-      }),
+        taskId: 1,
+      } as never),
     ).resolves.toEqual({ items: [], hasMore: false })
     expect(ops.list).toHaveBeenCalledWith(434159, {
       host: 'github.com',
@@ -115,14 +133,6 @@ describe('daemon pull request execution handlers', () => {
         repositoryPath: 'acme/repo',
         state: 'open',
         limit: 101,
-      },
-      {
-        sessionId: 434159,
-        host: 'github.com',
-        repositoryPath: 'acme/repo',
-        state: 'open',
-        limit: 30,
-        taskId: 1,
       },
       { sessionId: 434159, host: 'github.com', repositoryPath: 'acme/repo', state: 'open' },
       {

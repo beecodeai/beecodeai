@@ -6,7 +6,7 @@ import { requireRepoReadActor } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 
 const createAccessUrl: RpcHandler = async (ctx, raw) => {
-  const input = parse(z.object({ ref: z.string().min(1) }).strict(), raw)
+  const input = parse(z.object({ ref: z.string().min(1) }), raw)
   if (!ctx.humanFileSigner)
     throw new RpcError('AuthenticationRequired', '需要人类账号登录', undefined, 401)
   const actor = await requireRepoReadActor(ctx)

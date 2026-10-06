@@ -721,7 +721,7 @@ const credentialCreate: RpcHandler = async (ctx, raw) => {
 }
 
 const credentialList: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ repoId: IdSchema.optional() }).strict(), raw)
+  const p = parse(z.object({ repoId: IdSchema.optional() }), raw)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
   const box = ctx.deps.secretBox
@@ -1336,14 +1336,12 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
 const credentialCreateTemporary: RpcHandler = async (ctx, raw) => {
   await assertHumanOrPrivileged(ctx)
   const p = parse(
-    z
-      .object({
-        taskId: IdSchema,
-        name: z.string().max(255),
-        content: z.string(),
-        contentEncoding: z.enum(['utf8', 'base64']),
-      })
-      .strict(),
+    z.object({
+      taskId: IdSchema,
+      name: z.string().max(255),
+      content: z.string(),
+      contentEncoding: z.enum(['utf8', 'base64']),
+    }),
     raw,
   )
   const sizeBytes = validateFileContent(p.content, p.contentEncoding)

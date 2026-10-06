@@ -7,7 +7,7 @@ function manager() {
 }
 
 describe('daemon session handlers', () => {
-  it('implements strict canonical ensure and stop responses', async () => {
+  it('accepts canonical ensure and stop responses and ignores unknown inbound fields', async () => {
     const sessionManager = manager()
     const handlers = createDaemonSessionHandlers(sessionManager)
     await expect(
@@ -16,9 +16,9 @@ describe('daemon session handlers', () => {
     await expect(
       handlers.ensure(
         {} as never,
-        { sessionId: 335153, taskId: 1013, agentId: 603396, extra: true } as never,
+        { sessionId: 335154, taskId: 1013, agentId: 603396, extra: true } as never,
       ),
-    ).rejects.toMatchObject({ code: 'InvalidParams' })
+    ).resolves.toEqual({ status: 'accepted', lastStatus: 'preparing' })
     await expect(
       handlers.stop({} as never, { sessionId: 549306, reason: 'close' }),
     ).resolves.toEqual({ status: 'already_stopped' })
@@ -87,7 +87,7 @@ describe('daemon session handlers', () => {
   })
 })
 
-it('strictly accepts eventsAvailable as a stateless wake', async () => {
+it('accepts eventsAvailable as a stateless wake and ignores unknown fields', async () => {
   const sessionManager = manager()
   const handlers = createDaemonSessionHandlers(sessionManager)
   await sessionManager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
@@ -96,7 +96,7 @@ it('strictly accepts eventsAvailable as a stateless wake', async () => {
   })
   await expect(
     handlers.eventsAvailable({} as never, { sessionId: 335153, event: {} } as never),
-  ).rejects.toMatchObject({ code: 'InvalidParams' })
+  ).resolves.toEqual({ status: 'accepted' })
   await expect(handlers.eventsAvailable({} as never, { sessionId: 549306 })).rejects.toMatchObject({
     code: 'SessionNotFound',
   })

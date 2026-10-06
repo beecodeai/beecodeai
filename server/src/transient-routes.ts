@@ -124,7 +124,7 @@ function rethrowDaemonError(error: unknown): never {
   throw new RpcError('OutcomeUnknown', 'Daemon 操作结果未知')
 }
 const computerStatus: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema }).strict(), raw)
+  const p = parse(z.object({ id: IdSchema }), raw)
   const row = await assertComputer(sql(ctx), p.id)
   const versions = listDaemonBuildIds(resolveServerArtifactsDir())
   const latestBuildId = versions[0] ?? null
@@ -176,28 +176,24 @@ const computerStatus: RpcHandler = async (ctx, raw) => {
   }
 }
 const computerSkillList: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema }).strict(), raw)
+  const p = parse(z.object({ id: IdSchema }), raw)
   return call(
     ctx,
     await controlComputerTarget(ctx, p.id),
     'skill/list',
     {},
-    z
-      .object({
-        items: z.array(
-          z
-            .object({
-              name: z.string(),
-              description: z.string().nullable(),
-            })
-            .strict(),
-        ),
-      })
-      .strict(),
+    z.object({
+      items: z.array(
+        z.object({
+          name: z.string(),
+          description: z.string().nullable(),
+        }),
+      ),
+    }),
   )
 }
 const computerSkillRead: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema, skillName: z.string().min(1).max(200) }).strict(), raw)
+  const p = parse(z.object({ id: IdSchema, skillName: z.string().min(1).max(200) }), raw)
   const target = await controlComputerTarget(ctx, p.id)
   try {
     const response = await ctx.deps.daemonClient.stream(
@@ -229,11 +225,11 @@ const computerSkillRead: RpcHandler = async (ctx, raw) => {
   }
 }
 const computerResource: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema }).strict(), raw)
+  const p = parse(z.object({ id: IdSchema }), raw)
   return call(ctx, await controlComputerTarget(ctx, p.id), 'runtime/resource', {}, resourceResponse)
 }
 const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema }).strict(), raw)
+  const p = parse(z.object({ id: IdSchema }), raw)
   const report = await call(
     ctx,
     await controlComputerTarget(ctx, p.id),
@@ -250,7 +246,7 @@ const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
   })
 }
 const computerRuntimeInstall: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ id: IdSchema, runtimeType: z.string().min(1) }).strict(), raw)
+  const p = parse(z.object({ id: IdSchema, runtimeType: z.string().min(1) }), raw)
   const actor = await requireAuditActor(ctx)
   const target = await controlComputerTarget(ctx, p.id)
   const result = await call(
@@ -274,7 +270,7 @@ const computerRuntimeInstall: RpcHandler = async (ctx, raw) => {
   return result
 }
 const sessionStatus: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ sessionId: IdSchema }).strict(), raw)
+  const p = parse(z.object({ sessionId: IdSchema }), raw)
   const result = await call(
     ctx,
     await sessionTarget(ctx, p.sessionId),
@@ -288,14 +284,12 @@ const sessionStatus: RpcHandler = async (ctx, raw) => {
 }
 const sessionMessages: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z
-      .object({
-        sessionId: IdSchema,
-        afterSeq: z.number().int().nonnegative().optional(),
-        beforeSeq: z.number().int().positive().optional(),
-        limit: z.number().int().positive().max(1_000).default(50),
-      })
-      .strict(),
+    z.object({
+      sessionId: IdSchema,
+      afterSeq: z.number().int().nonnegative().optional(),
+      beforeSeq: z.number().int().positive().optional(),
+      limit: z.number().int().positive().max(1_000).default(50),
+    }),
     raw,
   )
   return call(
@@ -303,13 +297,11 @@ const sessionMessages: RpcHandler = async (ctx, raw) => {
     await sessionTarget(ctx, p.sessionId),
     'session/messages',
     p,
-    z
-      .object({
-        events: z.array(z.unknown()),
-        nextCursor: z.number().int().nonnegative(),
-        hasMore: z.boolean(),
-      })
-      .strict(),
+    z.object({
+      events: z.array(z.unknown()),
+      nextCursor: z.number().int().nonnegative(),
+      hasMore: z.boolean(),
+    }),
   )
 }
 
@@ -327,13 +319,11 @@ function sessionRoute(action: string, schema: z.ZodType): RpcHandler {
 }
 export const agentModelOptions: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z
-      .object({
-        computerId: IdSchema,
-        runtimeType: z.string().min(1),
-        providerId: IdSchema.nullable().optional(),
-      })
-      .strict(),
+    z.object({
+      computerId: IdSchema,
+      runtimeType: z.string().min(1),
+      providerId: IdSchema.nullable().optional(),
+    }),
     raw,
   )
   const target = await controlComputerTarget(ctx, p.computerId)
@@ -361,13 +351,11 @@ export const agentModelOptions: RpcHandler = async (ctx, raw) => {
 }
 const codeBuddyAuthStart: RpcHandler = async (ctx, raw) => {
   const p = parse(
-    z
-      .object({
-        computerId: IdSchema,
-        attemptId: z.string().uuid(),
-        environment: z.enum(['internal', 'external']),
-      })
-      .strict(),
+    z.object({
+      computerId: IdSchema,
+      attemptId: z.string().uuid(),
+      environment: z.enum(['internal', 'external']),
+    }),
     raw,
   )
   return call(
@@ -380,7 +368,7 @@ const codeBuddyAuthStart: RpcHandler = async (ctx, raw) => {
   )
 }
 const codeBuddyAuthStatus: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ computerId: IdSchema, attemptId: z.string().uuid() }).strict(), raw)
+  const p = parse(z.object({ computerId: IdSchema, attemptId: z.string().uuid() }), raw)
   return call(
     ctx,
     await controlComputerTarget(ctx, p.computerId),
@@ -390,7 +378,7 @@ const codeBuddyAuthStatus: RpcHandler = async (ctx, raw) => {
   )
 }
 const codeBuddyAuthCancel: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ computerId: IdSchema, attemptId: z.string().uuid() }).strict(), raw)
+  const p = parse(z.object({ computerId: IdSchema, attemptId: z.string().uuid() }), raw)
   return call(
     ctx,
     await controlComputerTarget(ctx, p.computerId),
@@ -440,7 +428,7 @@ const usage: RpcHandler = async (ctx, raw) => {
   }
 }
 const ccusageStatus: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
+  const p = parse(z.object({ computerId: IdSchema }), raw)
   return call(
     ctx,
     await controlComputerTarget(ctx, p.computerId),
@@ -450,7 +438,7 @@ const ccusageStatus: RpcHandler = async (ctx, raw) => {
   )
 }
 const ccusageInstall: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ computerId: IdSchema }).strict(), raw)
+  const p = parse(z.object({ computerId: IdSchema }), raw)
   return call(
     ctx,
     await controlComputerTarget(ctx, p.computerId),
@@ -486,11 +474,14 @@ const providerSelfTest: RpcHandler = async (ctx, raw) => {
   }
   const p = parse(
     z
-      .union([
-        z.object({ apiKey: z.string().trim().min(1), ...common }).strict(),
-        z.object({ providerId: IdSchema, ...common }).strict(),
-      ])
+      .object({
+        apiKey: z.string().trim().min(1).optional(),
+        providerId: IdSchema.optional(),
+        ...common,
+      })
       .superRefine((value, issue) => {
+        if ((value.apiKey === undefined) === (value.providerId === undefined))
+          issue.addIssue({ code: 'custom', message: 'apiKey 与 providerId 必须恰好一个' })
         if (!value.anthropicUrl && !value.openaiUrl)
           issue.addIssue({
             code: 'custom',
@@ -506,7 +497,8 @@ const providerSelfTest: RpcHandler = async (ctx, raw) => {
       }),
     raw,
   )
-  const apiKey = 'apiKey' in p ? p.apiKey : await storedProviderApiKey(ctx, p.providerId)
+  const apiKey =
+    p.apiKey !== undefined ? p.apiKey : await storedProviderApiKey(ctx, p.providerId!)
   return providerSelfTestResponse.parse(
     await selfTestModelProvider({
       apiKey,
@@ -518,34 +510,32 @@ const providerSelfTest: RpcHandler = async (ctx, raw) => {
   )
 }
 const agentSelfTest: RpcHandler = async (ctx, raw) => {
-  const p = parse(z.object({ agentId: IdSchema }).strict(), raw)
+  const p = parse(z.object({ agentId: IdSchema }), raw)
   // 先判归属（软删=删除 -> 404；非 owner/超管 -> 403），再触达设备
   await assertAgentControl(sql(ctx), await requireResourceActor(ctx), p.agentId)
   return agentSelfTestResponse.parse(await runAgentSelfTest(ctx, p.agentId))
 }
-const performanceQuery = z
-  .object({
-    computerId: IdSchema,
-    since: z.number().int().nonnegative(),
-    until: z.number().int().positive(),
-    sessionId: IdSchema.optional(),
-    taskId: IdSchema.optional(),
-    providerId: IdSchema.optional(),
-    runtimeType: z.string().min(1).max(100).optional(),
-    modelKey: z.string().min(1).max(300).optional(),
-    proxyMode: z.enum(['direct', 'http', 'https', 'socks', 'unknown']).optional(),
-    bucket: z.enum(['hour', 'day']).optional(),
-  })
-  .strict()
-const performanceListQuery = performanceQuery
-  .extend({
-    limit: z.number().int().positive().max(500).optional(),
-    offset: z.number().int().nonnegative().optional(),
-    order: z.enum(['recent', 'impact']).optional(),
-    modelOnly: z.boolean().optional(),
-    problemOnly: z.boolean().optional(),
-  })
-  .strict()
+const performanceQuery = z.object({
+  computerId: IdSchema,
+  since: z.number().int().nonnegative(),
+  until: z.number().int().positive(),
+  sessionId: IdSchema.optional(),
+  taskId: IdSchema.optional(),
+  providerId: IdSchema.optional(),
+  runtimeType: z.string().min(1).max(100).optional(),
+  modelKey: z.string().min(1).max(300).optional(),
+  proxyMode: z.enum(['direct', 'http', 'https', 'socks', 'unknown']).optional(),
+  bucket: z.enum(['hour', 'day']).optional(),
+})
+
+const performanceListQuery = performanceQuery.extend({
+  limit: z.number().int().positive().max(500).optional(),
+  offset: z.number().int().nonnegative().optional(),
+  order: z.enum(['recent', 'impact']).optional(),
+  modelOnly: z.boolean().optional(),
+  problemOnly: z.boolean().optional(),
+})
+
 const modelPerformanceSummary: RpcHandler = async (ctx, raw) => {
   const p = parse(performanceQuery, raw)
   const { computerId, ...params } = p

@@ -247,8 +247,10 @@ describe('audit/list', () => {
     expect((await rpc('audit/list', { limit: 200 })).response.status).toBe(200)
   })
 
-  it('does not accept sourceIp as a filter', async () => {
-    expect((await rpc('audit/list', { sourceIp: '203.0.113.9' })).response.status).toBe(400)
+  it('ignores unknown filter fields like sourceIp', async () => {
+    const res = await rpc('audit/list', { sourceIp: '203.0.113.9' })
+    expect(res.response.status).toBe(200)
+    expect(Array.isArray(res.body.items)).toBe(true)
   })
 
   it('records a first-page query even when the result is empty', async () => {
