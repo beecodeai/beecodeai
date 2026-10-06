@@ -296,6 +296,14 @@ describe('Agent 凭证权限（任务 43889）', () => {
     expect(repoTarget.body.code).toBe('PermissionDenied')
   })
 
+  it('Agent 不允许删除凭证：credential/delete 只收 Human Bearer', async () => {
+    const created = await agentRpc('credential/create', { name: 'deletable' }, computerToken1, 3)
+    expect(created.response.status).toBe(200)
+    const denied = await agentRpc('credential/delete', { id: created.body.id }, computerToken1, 3)
+    expect(denied.response.status).toBe(401)
+    expect(denied.body.code).toBe('CredentialAudienceMismatch')
+  })
+
   it('Human 创建/查看行为不变（默认个人，带 repoId 为库级）', async () => {
     const personal = await humanRpc('credential/create', { name: 'human-personal' }, tokenU1)
     expect(personal.response.status).toBe(200)

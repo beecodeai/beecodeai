@@ -185,9 +185,10 @@ describe('Computer/Agent 控制类鉴权（owner + 超管）', () => {
       installing: false,
     }
     expect(runtimeInfoResponse.parse({ items: [item] }).items[0].name).toBeUndefined()
+    // 入站宽进：老 daemon 的 name 不报错，但 strip 丢弃（Server 不读取，展示名由出站显式给）。
     expect(
       runtimeInfoResponse.parse({ items: [{ ...item, name: 'Claude Code' }] }).items[0].name,
-    ).toBe('Claude Code')
+    ).toBeUndefined()
     expect(() => runtimeInfoClientResponse.parse({ items: [item] })).toThrow()
     expect(
       runtimeInfoClientResponse.parse({ items: [{ ...item, name: 'Claude Code' }] }).items[0].name,
