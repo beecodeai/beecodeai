@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { accessSync, constants, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { RpcError } from './errors.js'
 
@@ -230,6 +230,8 @@ export function readBackupStatus(
   if (dir === null) return emptyStatus()
   try {
     if (!statSync(dir).isDirectory()) return emptyStatus()
+    // 目录存在但当前进程不可读（EACCES）同样按「不可用」处理，不误报「自动备份未开启」。
+    accessSync(dir, constants.R_OK)
   } catch {
     return emptyStatus()
   }

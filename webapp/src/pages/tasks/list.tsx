@@ -243,9 +243,10 @@ export function TaskList() {
 
   // 激活清单变化即失效 closed 缓存：覆盖 handleSelectCollection，也覆盖 collection-store
   // 自身自动切换 activeCollectionId（删除/重拉清单）而不经过本函数的情况。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: activeCollectionId 只作失效触发器，effect 内不直接消费；删掉会丢「切换清单后已关闭任务仍是旧缓存」的失效路径。
   useEffect(() => {
     resetClosedTasks()
-  }, [resetClosedTasks])
+  }, [activeCollectionId, resetClosedTasks])
 
   const handleSelectCollection = useCallback(
     (id: number) => {

@@ -136,9 +136,7 @@ describe('BackupStatusPage', () => {
   })
 
   it('renders the pending state with the 启用时间 row', async () => {
-    backupStatus.mockResolvedValue(
-      status({ latestBackup: null, latestSuccess: null, history: [] }),
-    )
+    backupStatus.mockResolvedValue(status({ latestBackup: null, latestSuccess: null, history: [] }))
     renderPage()
     expect(await screen.findByText('已开启')).toBeInTheDocument()
     expect(screen.getByText('启用时间')).toBeInTheDocument()

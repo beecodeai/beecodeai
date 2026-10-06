@@ -48,8 +48,6 @@ describe('BackupAlertBadge', () => {
         onClick={() => {}}
       />,
     )
-    expect(
-      screen.getByRole('button', { name: '超过 24 小时没有成功备份' }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '超过 24 小时没有成功备份' })).toBeInTheDocument()
   })
 })

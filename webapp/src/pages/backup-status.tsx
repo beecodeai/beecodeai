@@ -76,7 +76,8 @@ function present(status: BackupStatus): CardPresentation {
     return {
       tone: 'bad',
       label: '备份失败',
-      description: status.alert.text ?? '最近一次备份失败。',
+      // 标题已经是「备份失败」，描述直接用具体原因，避免「备份失败 / 备份失败：…」重复。
+      description: status.latestBackup?.errorText || '最近一次备份失败，请查看服务器宿主日志。',
       icon: AlertTriangle,
     }
   }

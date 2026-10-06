@@ -77,9 +77,7 @@ describe('backup status store', () => {
   it('merges history on load more and passes the cursor', async () => {
     backupStatus
       .mockResolvedValueOnce(status({ history: [run()], nextCursor: '2026-10/x.json' }))
-      .mockResolvedValueOnce(
-        status({ history: [run({ runId: 'r2' })], nextCursor: null }),
-      )
+      .mockResolvedValueOnce(status({ history: [run({ runId: 'r2' })], nextCursor: null }))
     useBackupStatusStore.getState().setEnabled(true)
     await useBackupStatusStore.getState().refresh()
     await useBackupStatusStore.getState().loadMore()

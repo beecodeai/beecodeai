@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -71,6 +71,22 @@ describe('readBackupStatus', () => {
       false,
     )
   })
+
+  it.skipIf(typeof process.getuid === 'function' && process.getuid() === 0)(
+    'reports unavailable when the status dir exists but is not readable',
+    () => {
+      const dir = makeDir()
+      writeEnabled(dir, '2026-09-01T00:00:00Z')
+      chmodSync(dir, 0o000)
+      try {
+        const status = readBackupStatus(dir, {}, NOW)
+        expect(status.available).toBe(false)
+        expect(status.configured).toBe(false)
+      } finally {
+        chmodSync(dir, 0o755)
+      }
+    },
+  )
 
   it('reports unconfigured for an empty dir', () => {
     const status = readBackupStatus(makeDir(), {}, NOW)
