@@ -12,7 +12,7 @@ beecodeai 是一个 monorepo，包含两个独立包：
 | 包 | 定位 | 通信方式 |
 |----|------|----------|
 | `daemon` | 电脑端守护进程 | HTTP + WebSocket API |
-| `webapp` | 手机 APP (APK) | 通过局域网连接 daemon |
+| `webapp` | 手机 APP (APK) | 只连接 Server；不直连 daemon（Server 经反向隧道访问 daemon） |
 
 两个包各自维护了自己的类型定义（`daemon/src/schemas/` 和 `webapp/src/lib/schemas/`），存在表面重复。讨论是否建立 `packages/shared/` 统一管理共享类型。
 
