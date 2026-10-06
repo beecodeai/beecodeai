@@ -28,8 +28,8 @@ const EXEMPT_FILES = [
   'src/plugins/file-download.ts',
 ]
 const EXEMPT_LINES = new Set([
-  'src/services/task-store.ts:207',
-  'src/services/task-store.ts:432',
+  'src/services/task-store.ts:208',
+  'src/services/task-store.ts:433',
   'src/services/session-lifecycle.ts:16',
   'src/components/error-boundary.tsx:36',
   'src/components/markdown/mermaid-block.tsx:40',
