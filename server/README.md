@@ -37,6 +37,7 @@ All duration values are integer milliseconds, except `BEECODEAI_SERVER_TASK_TTL`
 | `BEECODEAI_SERVER_SEARCH_SYNC_INTERVAL_MS` | `500` | outbox worker polling interval |
 | `BEECODEAI_SERVER_SEARCH_REQUEST_TIMEOUT_MS` | `5000` | one Meilisearch HTTP request deadline |
 | `BEECODEAI_SERVER_ATTACHMENT_DIR` | `data/attachments` | center attachment bytes |
+| `BEECODEAI_SERVER_BACKUP_STATUS_DIR` | none | read-only host backup status dir (bind-mounted by `deploy/enterprise/deploy.sh`); when unset the backup status is reported unavailable |
 | `BEECODEAI_SERVER_DAEMON_TIMEOUT_MS` | `30000` | single direct Daemon request deadline |
 | `BEECODEAI_SERVER_SCHEDULER_INTERVAL_MS` | `30000` | recurring/follow-up scan |
 | `BEECODEAI_SERVER_AUTO_FOLLOW_UP_MS` | `900000` | inactivity window |

@@ -201,6 +201,7 @@ function dockerEnv(docker, extra) {
     ...process.env,
     PATH: docker.bin + ':' + process.env.PATH,
     BEECODEAI_DEPLOY_SKIP_ELEVATION: '1',
+    BEECODEAI_DEPLOY_BACKUP_STATUS_DIR: join(tmpdir(), 'beecodeai-deploy-test-backup-status'),
     DOCKER_TEST_LOG: docker.log,
     DOCKER_TEST_STATE: docker.state,
     ...extra,
@@ -365,6 +366,11 @@ test('installs PostgreSQL, Meilisearch and the Server from bundled images', (t) 
   assert.match(compose, /BEECODEAI_SERVER_ARTIFACTS_DIR: \/var\/lib\/beecodeai-server\/artifacts/)
   assert.match(compose, /BEECODEAI_SERVER_DEPLOYMENT: "test"/)
   assert.match(compose, /:\/var\/lib\/beecodeai-server\/artifacts:ro/)
+  assert.match(
+    compose,
+    /BEECODEAI_SERVER_BACKUP_STATUS_DIR: \/var\/lib\/beecodeai-backup\/status/,
+  )
+  assert.match(compose, /:\/var\/lib\/beecodeai-backup\/status:ro/)
   assert.match(compose, /container_name: beecodeai-server-test/)
   assert.match(compose, /container_name: beecodeai-postgres-test/)
   assert.match(compose, /^name: beecodeai-test$/m)

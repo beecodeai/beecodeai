@@ -1,4 +1,4 @@
-import { ChevronRight, ScrollText, SearchCheck } from 'lucide-react'
+import { ChevronRight, DatabaseBackup, ScrollText, SearchCheck } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
@@ -26,6 +26,11 @@ export function AdminPage() {
             icon={SearchCheck}
             label="搜索服务"
             onClick={() => navigate('/search-service')}
+          />
+          <AdminRow
+            icon={DatabaseBackup}
+            label="备份状态"
+            onClick={() => navigate('/backup-status')}
           />
           <AdminRow icon={ScrollText} label="审计日志" onClick={() => navigate('/audit')} />
         </div>

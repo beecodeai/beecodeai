@@ -10,6 +10,7 @@ import {
   onHumanSessionInvalid,
 } from '@/services/agent-client'
 import { clearAppData, refreshAppData } from '@/services/app-data'
+import { useBackupStatusStore } from '@/services/backup-status-store'
 import { humanSessionStore } from '@/services/human-session'
 import { getServerUrl, setServerUrl } from '@/services/server-url'
 
@@ -72,6 +73,12 @@ export function useAppState(): AppState {
   const setupReturnStatusRef = useRef<AppStatus | null>(null)
   const authDraftRef = useRef<AuthScreenDraft | null>(null)
   const [setupCanGoBack, setSetupCanGoBack] = useState(false)
+
+  // 备份状态 RPC 仅超管：按当前登录人同步 store 门禁，非超管不请求。
+  useEffect(() => {
+    if (user?.isSuperAdmin === true) useBackupStatusStore.getState().setEnabled(true)
+    else useBackupStatusStore.getState().reset()
+  }, [user?.isSuperAdmin])
 
   const probeServerInfo = useCallback(
     (expectedGeneration: number): Promise<ServerHealth | null> => {

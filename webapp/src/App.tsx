@@ -10,6 +10,7 @@ import { AgentCreate } from './pages/agents/create'
 import { AgentDetail } from './pages/agents/detail'
 import { AgentsList } from './pages/agents/list'
 import { AuditLogPage } from './pages/audit-log'
+import { BackupStatusPage } from './pages/backup-status'
 import { ChangePassword } from './pages/change-password'
 import { CollectionCreate } from './pages/collections/create'
 import { CollectionDetail } from './pages/collections/detail'
@@ -96,6 +97,7 @@ export function ProductRoutes() {
         <Route path="/resources/:computerId" element={<ComputerResourcesPage />} />
         <Route path="/admin" element={<AdminPage />} />
         <Route path="/search-service" element={<SearchManagementPage />} />
+        <Route path="/backup-status" element={<BackupStatusPage />} />
         <Route path="/audit" element={<AuditLogPage />} />
         <Route path="/diagnostics" element={<DiagnosticLogPage />} />
         <Route path="/account" element={<AccountManagement />} />

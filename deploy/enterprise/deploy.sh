@@ -32,6 +32,9 @@ readonly POSTGRES_IMAGE=postgres:17.11-bookworm
 readonly MEILISEARCH_IMAGE=getmeili/meilisearch:v1.53.1
 readonly SERVER_CONTAINER_PORT=9630
 readonly DEFAULT_PORT=9630
+# 宿主备份组件的状态目录（契约固定路径）；只读挂载进 Server 容器。
+# BEECODEAI_DEPLOY_BACKUP_STATUS_DIR 是内部覆盖点（部署测试/自定义备份配置），默认契约路径。
+readonly BACKUP_STATUS_DIR="${BEECODEAI_DEPLOY_BACKUP_STATUS_DIR:-/var/lib/beecodeai-backup/status}"
 readonly PUBLIC_URL_PATTERN='^https?://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$'
 # Server env keys owned by deploy.sh. external.env may set any other
 # BEECODEAI_SERVER_* key, but these would break deployment identity, paths,
@@ -47,6 +50,7 @@ readonly PROTECTED_SERVER_ENV_KEYS=(
   BEECODEAI_SERVER_PORT
   BEECODEAI_SERVER_ATTACHMENT_DIR
   BEECODEAI_SERVER_ARTIFACTS_DIR
+  BEECODEAI_SERVER_BACKUP_STATUS_DIR
   BEECODEAI_SERVER_DEPLOYMENT
   BEECODEAI_SERVER_BOOTSTRAP_CODE
   BEECODEAI_SERVER_SECRET_KEY
@@ -58,6 +62,11 @@ log() { printf '%s\n' "$*"; }
 fail() {
   printf 'deploy.sh: %s\n' "$*" >&2
   exit 1
+}
+
+# 保证只读挂载源存在。显式 0755：脚本多处 umask 077，用 mkdir 会建出 0700，容器内 node 用户读不到。
+ensure_backup_status_dir() {
+  install -d -m 0755 "$BACKUP_STATUS_DIR"
 }
 usage() { sed -n '2,21p' "$0" | sed 's/^# *//'; }
 
@@ -591,6 +600,7 @@ write_compose_external() {
     printf '      BEECODEAI_SERVER_INTERNAL_URL: %s\n' "$(compose_quote "$PUBLIC_URL")"
     printf '      BEECODEAI_SERVER_ATTACHMENT_DIR: /var/lib/beecodeai-server/attachments\n'
     printf '      BEECODEAI_SERVER_ARTIFACTS_DIR: /var/lib/beecodeai-server/artifacts\n'
+    printf '      BEECODEAI_SERVER_BACKUP_STATUS_DIR: /var/lib/beecodeai-backup/status\n'
     printf '      BEECODEAI_SERVER_DEPLOYMENT: %s\n' "$(compose_quote "$DEPLOYMENT")"
     printf '      BEECODEAI_SERVER_BOOTSTRAP_CODE: %s\n' "$(compose_quote "$BOOTSTRAP_CODE")"
     printf '      BEECODEAI_SERVER_SECRET_KEY: %s\n' "$(compose_quote "$SECRET_KEY")"
@@ -603,6 +613,7 @@ write_compose_external() {
     printf '    volumes:\n'
     printf '      - server-attachments:/var/lib/beecodeai-server/attachments\n'
     printf '      - %s:/var/lib/beecodeai-server/artifacts:ro\n' "$ARTIFACTS_DIR"
+    printf '      - %s:/var/lib/beecodeai-backup/status:ro\n' "$BACKUP_STATUS_DIR"
     if [[ -n "$EXTERNAL_NETWORK" ]]; then
       printf 'networks:\n'
       printf '  external-deps:\n'
@@ -678,6 +689,7 @@ write_compose() {
     printf '      BEECODEAI_SERVER_INTERNAL_URL: "%s"\n' "$PUBLIC_URL"
     printf '      BEECODEAI_SERVER_ATTACHMENT_DIR: /var/lib/beecodeai-server/attachments\n'
     printf '      BEECODEAI_SERVER_ARTIFACTS_DIR: /var/lib/beecodeai-server/artifacts\n'
+    printf '      BEECODEAI_SERVER_BACKUP_STATUS_DIR: /var/lib/beecodeai-backup/status\n'
     printf '      BEECODEAI_SERVER_DEPLOYMENT: "%s"\n' "$DEPLOYMENT"
     printf '      BEECODEAI_SERVER_BOOTSTRAP_CODE: "%s"\n' "$BOOTSTRAP_CODE"
     printf '      BEECODEAI_SERVER_SECRET_KEY: "%s"\n' "$SECRET_KEY"
@@ -689,6 +701,7 @@ write_compose() {
     printf '    volumes:\n'
     printf '      - server-attachments:/var/lib/beecodeai-server/attachments\n'
     printf '      - %s:/var/lib/beecodeai-server/artifacts:ro\n' "$ARTIFACTS_DIR"
+    printf '      - %s:/var/lib/beecodeai-backup/status:ro\n' "$BACKUP_STATUS_DIR"
     printf 'networks:\n'
     printf '  default:\n'
     printf '    name: %s\n' "${PROJECT}_default"
@@ -911,6 +924,7 @@ do_install() {
   write_state
   write_compose
   ensure_attachment_volume
+  ensure_backup_status_dir
   if [[ "$EXTERNAL_DEPS" == "1" ]]; then
     log "Starting Server with external PostgreSQL/Meilisearch"
   else
@@ -946,6 +960,7 @@ do_upgrade() {
   write_state
   write_compose
   ensure_attachment_volume
+  ensure_backup_status_dir
   log "Upgrading Server to $SERVER_BUILD_ID (data volumes are kept)"
   compose up -d || fail "docker compose up failed"
   wait_for_health 240 || fail "Server did not become healthy after upgrade"

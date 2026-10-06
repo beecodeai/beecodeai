@@ -27,6 +27,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useMatch, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { useAppRuntime } from '@/app/app-controller'
+import { BackupAlertBadge } from '@/components/backup-alert-badge'
 import { ConnectionStatusText } from '@/components/connection-status-text'
 import { TaskGroup } from '@/components/tasks/task-group'
 import { Button } from '@/components/ui'
@@ -45,6 +46,7 @@ import type { ConnectionStatus } from '@/lib/sdk'
 import { onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { refreshAppData } from '@/services/app-data'
+import { useBackupStatusStore } from '@/services/backup-status-store'
 import {
   DEFAULT_COLLECTION_ID,
   MINE_COLLECTION_ID,
@@ -196,6 +198,20 @@ export function TaskList() {
     return () => window.clearInterval(timer)
   }, [activeComputerIds, connectionStatus, refreshComputerHealthList])
 
+  // 备份角标：仅超管；只在失败/未执行时显示。与电脑健康角标并列、互不聚合。
+  const isSuperAdmin = runtime.user?.isSuperAdmin === true
+  const backupAlert = useBackupStatusStore((state) => state.status?.alert ?? null)
+  const backupEnabled = useBackupStatusStore((state) => state.enabled)
+  useEffect(() => {
+    if (!isSuperAdmin || !backupEnabled) return
+    void useBackupStatusStore.getState().refresh()
+    // 备份状态一天最多变一次：15 分钟兜底，不照搬电脑健康的 60 秒轮询。
+    const timer = window.setInterval(() => {
+      void useBackupStatusStore.getState().refresh()
+    }, 15 * 60_000)
+    return () => window.clearInterval(timer)
+  }, [isSuperAdmin, backupEnabled])
+
   const taskById = useTaskStore((s) => s.taskById)
   // 共享的 error 也可能来自单条任务的详情/事件加载失败；只有列表本身没有任何数据时才整页报错，
   // 否则保留列表（连接状态另有指示），避免打开任务详情时把中列列表整块替换成错误页。
@@ -229,6 +245,7 @@ export function TaskList() {
 
   // 激活清单变化即失效 closed 缓存：覆盖 handleSelectCollection，也覆盖 collection-store
   // 自身自动切换 activeCollectionId（删除/重拉清单）而不经过本函数的情况。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: activeCollectionId 只作失效触发器，effect 内不直接消费；删掉会丢「切换清单后已关闭任务仍是旧缓存」的失效路径。
   useEffect(() => {
     resetClosedTasks()
   }, [activeCollectionId, resetClosedTasks])
@@ -373,6 +390,10 @@ ${errorDetail || '无详细信息'}`
                 <AlertTriangle size={14} />
               </button>
             )}
+            <BackupAlertBadge
+              alert={isSuperAdmin ? backupAlert : null}
+              onClick={() => navigate('/backup-status')}
+            />
           </div>
           <div className="flex items-center gap-1">
             {repos.length > 0 && (
