@@ -267,6 +267,26 @@ describe('Home pages consume App-owned global data', () => {
     expect(mocks.listTasks).not.toHaveBeenCalled()
   })
 
+  // 回归 #43869 B1：closed 缓存必须在 activeCollectionId 变化时失效，
+  // 覆盖 collection-store 自身切换（不经 handleSelectCollection）的路径。
+  it('invalidates the closed-task cache when the active collection changes', () => {
+    render(
+      <MemoryRouter>
+        <TaskList />
+      </MemoryRouter>,
+    )
+    act(() => {
+      useTaskStore.setState({ closedPageIds: [1, 2], closedTotal: 2, closedLoaded: true })
+    })
+    act(() => {
+      useCollectionStore.getState().setActiveCollection(424242)
+    })
+
+    expect(useTaskStore.getState().closedPageIds).toEqual([])
+    expect(useTaskStore.getState().closedTotal).toBe(0)
+    expect(useTaskStore.getState().closedLoaded).toBe(false)
+  })
+
   it('retries a TaskList load error through the unified App refresh', () => {
     useTaskStore.setState({ error: 'snapshot unavailable', errorDetail: 'details' })
     render(

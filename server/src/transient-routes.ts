@@ -497,8 +497,7 @@ const providerSelfTest: RpcHandler = async (ctx, raw) => {
       }),
     raw,
   )
-  const apiKey =
-    p.apiKey !== undefined ? p.apiKey : await storedProviderApiKey(ctx, p.providerId!)
+  const apiKey = p.apiKey !== undefined ? p.apiKey : await storedProviderApiKey(ctx, p.providerId!)
   return providerSelfTestResponse.parse(
     await selfTestModelProvider({
       apiKey,
