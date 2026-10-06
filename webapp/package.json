@@ -25,6 +25,7 @@
     "check:error-messages": "node scripts/check-error-messages.mjs",
     "check:zustand": "node scripts/check-zustand-selectors.mjs",
     "check:server-only": "node scripts/check-server-only.mjs",
+    "check:clipboard": "node scripts/check-clipboard.mjs",
     "test:st9-real-device-ui": "npm run build && node --test scripts/playwright-android/st9-real-device-ui.test.mjs",
     "test:appium-ios": "node --test scripts/appium-ios/*.test.mjs",
     "acceptance:ios": "node scripts/appium-ios/run.mjs",
@@ -35,7 +36,7 @@
     "test:acceptance:local:concurrent": "node --test tests/e2e/system/local-environment.concurrent.test.mjs",
     "acceptance:webapp-e2e": "node tests/e2e/run-real-environment-e2e.mjs",
     "format:check": "biome format .",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm run check:server-only && npm run check:zustand && npm run check:error-messages && npm test",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run check:server-only && npm run check:zustand && npm run check:error-messages && npm run check:clipboard && npm test",
     "test:e2e:server": "node tests/e2e/run-server-e2e.mjs"
   },
   "dependencies": {
