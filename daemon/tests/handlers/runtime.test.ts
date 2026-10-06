@@ -262,10 +262,10 @@ describe('handleAgentModelOptions — model API order', () => {
   })
 })
 
-describe('handleRuntimeInfo — strict wire contract', () => {
-  it('rejects unknown inbound fields before reading the Runtime manager', async () => {
-    await expect(handleRuntimeInfo(makeCtx(), { unexpected: true })).rejects.toMatchObject({
-      code: 'InvalidParams',
+describe('handleRuntimeInfo — wire contract', () => {
+  it('ignores unknown inbound fields', async () => {
+    await expect(handleRuntimeInfo(makeCtx(), { unexpected: true })).resolves.toMatchObject({
+      items: expect.any(Array),
     })
   })
 

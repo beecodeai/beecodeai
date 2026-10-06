@@ -26,7 +26,7 @@ import type { SecretBox } from './secret-box.js'
 import { SECRET_AAD } from './secret-fields.js'
 
 const ModelsSchema = z
-  .array(z.object({ id: z.string().trim().min(1) }).strict())
+  .array(z.object({ id: z.string().trim().min(1) }))
   .min(1)
   .transform((models) =>
     models.filter((model, index) => models.findIndex((m) => m.id === model.id) === index),
@@ -160,7 +160,7 @@ const providerCreate: RpcHandler = async (ctx, raw) => {
 }
 
 const providerList: RpcHandler = async (ctx, raw) => {
-  parse(z.object({}).strict(), raw)
+  parse(z.object({}), raw)
   const actor = await requireRepoReadActor(ctx)
   const rows = await sql(ctx)
     .select({ provider: modelProviders, ownerName: users.displayName })

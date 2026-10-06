@@ -28,6 +28,23 @@ import { requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { EndReason } from './session-planner.js'
 
+/** session/* 响应的显式投影：只暴露客户端契约字段，不随 DB 加列漂移。 */
+function sessionResponse(row: typeof sessions.$inferSelect) {
+  return {
+    id: Number(row.id),
+    taskId: Number(row.taskId),
+    agentId: Number(row.agentId),
+    computerId: Number(row.computerId),
+    desiredState: row.desiredState,
+    desiredReason: row.desiredReason,
+    lastStatus: row.lastStatus,
+    lastStatusAt: row.lastStatusAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    desiredEndedAt: row.desiredEndedAt,
+  }
+}
+
 const list: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z.object({
@@ -105,11 +122,13 @@ const list: RpcHandler = async (ctx, raw) => {
     p.latestPerTaskAgent
   if (!paginated)
     return {
-      items: await ctx.deps.db.orm
-        .select()
-        .from(sessions)
-        .where(filters.length ? and(...filters) : undefined)
-        .orderBy(asc(sessions.createdAt), asc(sessions.id)),
+      items: (
+        await ctx.deps.db.orm
+          .select()
+          .from(sessions)
+          .where(filters.length ? and(...filters) : undefined)
+          .orderBy(asc(sessions.createdAt), asc(sessions.id))
+      ).map(sessionResponse),
     }
   const limit = p.limit ?? DEFAULT_PAGE_SIZE
   const filter = JSON.stringify({
@@ -153,7 +172,7 @@ const list: RpcHandler = async (ctx, raw) => {
   const last = pageRows.at(-1)
   const [totalRow] = await ctx.deps.db.orm.select({ value: count() }).from(base)
   return {
-    items: pageRows,
+    items: pageRows.map(sessionResponse),
     nextCursor:
       hasMore && last
         ? encodePageCursor({ kind: 'session-list', filter, value: last.createdAt, id: last.id })
@@ -167,7 +186,7 @@ const get: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ sessionId: IdSchema }), raw)
   const [row] = await ctx.deps.db.orm.select().from(sessions).where(eq(sessions.id, p.sessionId))
   if (!row) throw new RpcError('SessionNotFound', '对话不存在', { sessionId: p.sessionId })
-  return row
+  return sessionResponse(row)
 }
 
 const end =

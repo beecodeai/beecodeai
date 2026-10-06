@@ -318,10 +318,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
 }
 
 const taskMarkReadThrough: RpcHandler = async (ctx, raw) => {
-  const input = parse(
-    z.object({ taskId: IdSchema, eventId: z.number().int().positive() }).strict(),
-    raw,
-  )
+  const input = parse(z.object({ taskId: IdSchema, eventId: z.number().int().positive() }), raw)
   const userId = ctx.humanPrincipal?.userId
   if (!userId) throw new RpcError('AuthenticationRequired', '需要人类账号登录')
   const [task] = await ctx.deps.db.orm
@@ -488,19 +485,17 @@ const taskGetCredentials: RpcHandler = async (ctx, raw) => {
 
 const taskList: RpcHandler = async (ctx, raw) => {
   const input = parse(
-    z
-      .object({
-        repoId: IdSchema.optional(),
-        repoIds: z.array(IdSchema).max(1000).optional(),
-        status: z.enum(['open', 'closed']).optional(),
-        isRecurring: z.boolean().optional(),
-        // 我的任务 = 我创建 ∪ 我负责 ∪ 我关注（Human 语义）。
-        // webapp 的 open 列表改用客户端筛选；closed 是懒加载分页，仍用它保证 mine 语义。
-        filter: z.literal('mine').optional(),
-        limit: z.number().int().min(1).max(MAX_PAGE_SIZE).optional(),
-        cursor: z.string().min(1).optional(),
-      })
-      .strict(),
+    z.object({
+      repoId: IdSchema.optional(),
+      repoIds: z.array(IdSchema).max(1000).optional(),
+      status: z.enum(['open', 'closed']).optional(),
+      isRecurring: z.boolean().optional(),
+      // 我的任务 = 我创建 ∪ 我负责 ∪ 我关注（Human 语义）。
+      // webapp 的 open 列表改用客户端筛选；closed 是懒加载分页，仍用它保证 mine 语义。
+      filter: z.literal('mine').optional(),
+      limit: z.number().int().min(1).max(MAX_PAGE_SIZE).optional(),
+      cursor: z.string().min(1).optional(),
+    }),
     raw,
   )
   const actor = await requireRepoReadActor(ctx)

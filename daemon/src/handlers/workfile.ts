@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { parseInbound } from '../api-helpers'
 import type { BinaryResult } from '../binary-result'
 import type { RpcHandler } from '../rpc'
+import { ValidatedWorkfileSchema } from '../schemas/wire-outbound/workfile'
 import type { OpenedWorkfile, ValidatedWorkfile, WorkfileRange } from '../services/workfile-service'
 
 const sessionId = z.number().int().positive().safe()
@@ -11,7 +12,7 @@ const range = z
     start: z.number().int().nonnegative().safe(),
     end: z.number().int().nonnegative().safe(),
   })
-  .strict()
+
   .refine((value) => value.end >= value.start)
 
 export interface WorkfileOperations {
@@ -27,15 +28,17 @@ export function createWorkfileHandlers(operations: WorkfileOperations): {
     validate: async (_ctx, raw) => {
       const params = parseInbound(
         'daemon/workfile/validate',
-        z.object({ sessionId, candidatePath: path }).strict(),
+        z.object({ sessionId, candidatePath: path }),
         raw,
       )
-      return operations.validate(params.sessionId, params.candidatePath)
+      return ValidatedWorkfileSchema.parse(
+        await operations.validate(params.sessionId, params.candidatePath),
+      )
     },
     read: async (_ctx, raw) => {
       const params = parseInbound(
         'daemon/workfile/read',
-        z.object({ canonicalPath: path, range: range.optional() }).strict(),
+        z.object({ canonicalPath: path, range: range.optional() }),
         raw,
       )
       return { kind: 'binary', ...(await operations.open(params.canonicalPath, params.range)) }

@@ -26,6 +26,7 @@ import type {
   RuntimeModelInfo,
   ToolInstallResponse,
 } from '../schemas/wire-outbound/runtime'
+import { AgentModelOptionsResponseSchema } from '../schemas/wire-outbound/runtime'
 import { getToolInstaller, isInstallableRuntimeType } from '../services/tool-installer'
 
 /** 不支持内置模型时的统一响应 */
@@ -90,7 +91,7 @@ const TOOLS_MODES = {
   pi: [],
 } as const
 
-export const handleAgentModelOptions: RpcHandler<
+const buildAgentModelOptions: RpcHandler<
   Record<string, unknown>,
   AgentModelOptionsResponse
 > = async (_ctx, rawParams) => {
@@ -196,6 +197,13 @@ export const handleAgentModelOptions: RpcHandler<
     }
   }
 }
+
+/** agent/modelOptions 出站投影：产出方自校验，未知字段在此被拦截。 */
+export const handleAgentModelOptions: RpcHandler<
+  Record<string, unknown>,
+  AgentModelOptionsResponse
+> = async (ctx, rawParams) =>
+  AgentModelOptionsResponseSchema.parse(await buildAgentModelOptions(ctx, rawParams))
 
 export const handleRuntimeInfo: RpcHandler<Record<string, unknown>, unknown> = async (
   _ctx,

@@ -7,9 +7,10 @@ import { workfiles } from './db/schema.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { createWorkfileRef, workfileExtension } from './workfile-ref.js'
 
-const validatedWorkfile = z
-  .object({ canonicalPath: z.string().min(1), filename: z.string().min(1) })
-  .strict()
+const validatedWorkfile = z.object({
+  canonicalPath: z.string().min(1),
+  filename: z.string().min(1),
+})
 
 function publicWorkfile(row: typeof workfiles.$inferSelect) {
   return {
@@ -26,7 +27,7 @@ function publicWorkfile(row: typeof workfiles.$inferSelect) {
 
 const workfileCreate: RpcHandler = async (ctx, raw) => {
   const input = parse(
-    z.object({ sessionId: z.number().int().positive(), candidatePath: z.string().min(1) }).strict(),
+    z.object({ sessionId: z.number().int().positive(), candidatePath: z.string().min(1) }),
     raw,
   )
   const authority = await sessionAuthority(ctx.deps.db.orm, input.sessionId)

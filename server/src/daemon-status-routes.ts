@@ -18,19 +18,17 @@ const observedStatus = z.enum([
  * 由反向隧道的就绪握手完成。applyReport 会校验 instanceId：被 supersede 的旧实例
  * 在此收到 DaemonInstanceSuperseded，从而停止心跳。
  */
-const heartbeatSchema = z
-  .object({
-    computerId: IdSchema,
-    instanceId: z.string().min(1).max(200),
-    reportSeq: z.number().int().positive().safe(),
-    sessions: z.array(
-      z.object({
-        sessionId: IdSchema,
-        lastStatus: observedStatus,
-      }),
-    ),
-  })
-  .strict()
+const heartbeatSchema = z.object({
+  computerId: IdSchema,
+  instanceId: z.string().min(1).max(200),
+  reportSeq: z.number().int().positive().safe(),
+  sessions: z.array(
+    z.object({
+      sessionId: IdSchema,
+      lastStatus: observedStatus,
+    }),
+  ),
+})
 
 const heartbeat: RpcHandler = async (ctx, raw) => {
   const p = parse(heartbeatSchema, raw)

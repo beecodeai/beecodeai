@@ -37,25 +37,25 @@ describe('human-side computer/* RPC input contract', () => {
     const byMethod = new Map(deriveServerContract().methods.map((entry) => [entry.method, entry]))
     expect(byMethod.get('computer/status')).toEqual({
       method: 'computer/status',
-      strict: true,
+      strict: false,
       required: ['id'],
       optional: [],
     })
     expect(byMethod.get('computer/runtimeInfo')).toEqual({
       method: 'computer/runtimeInfo',
-      strict: true,
+      strict: false,
       required: ['id'],
       optional: [],
     })
     expect(byMethod.get('computer/runtimeInstall')).toEqual({
       method: 'computer/runtimeInstall',
-      strict: true,
+      strict: false,
       required: ['id', 'runtimeType'],
       optional: [],
     })
     expect(byMethod.get('computer/upgradeDaemon')).toEqual({
       method: 'computer/upgradeDaemon',
-      strict: true,
+      strict: false,
       required: ['id'],
       optional: ['buildId'],
     })

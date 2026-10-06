@@ -10,9 +10,9 @@ export const DEFAULT_TASK_TTL_SECONDS = 3 * 24 * 60 * 60
 /** 单次候选查询的 taskId 上限。 */
 export const MAX_CLEANUP_CANDIDATES = 500
 
-const cleanupCandidatesSchema = z
-  .object({ taskIds: z.array(IdSchema).min(1).max(MAX_CLEANUP_CANDIDATES) })
-  .strict()
+const cleanupCandidatesSchema = z.object({
+  taskIds: z.array(IdSchema).min(1).max(MAX_CLEANUP_CANDIDATES),
+})
 
 /**
  * Daemon 扫描本机 tasks/* 后询问中心：这些 taskId 现在能否清理。

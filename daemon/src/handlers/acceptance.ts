@@ -4,8 +4,8 @@ import { RpcError, type RpcHandler } from '../rpc'
 
 const id = z.number().int().positive().safe()
 const daemonInstanceId = z.string().min(1)
-const identitySchema = z.object({ computerId: id, daemonInstanceId }).strict()
-const terminateWorkerSchema = identitySchema.extend({ sessionId: id }).strict()
+const identitySchema = z.object({ computerId: id, daemonInstanceId })
+const terminateWorkerSchema = identitySchema.extend({ sessionId: id })
 const terminateSelfSchema = identitySchema
 
 export interface AcceptanceOperations {

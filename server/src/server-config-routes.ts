@@ -21,15 +21,24 @@ import {
  * 空串既不是"清除"也不是合法值。不做额外防御（Boss 决定）。
  */
 
-const entrySchema = z.union([
-  z.object({ key: z.string().min(1).max(120), value: z.string() }).strict(),
-  z.object({ key: z.string().min(1).max(120), clear: z.literal(true) }).strict(),
-])
+const entrySchema = z
+  .object({
+    key: z.string().min(1).max(120),
+    value: z.string().optional(),
+    clear: z.literal(true).optional(),
+  })
+  .superRefine((entry, ctx) => {
+    if ((entry.value === undefined) === (entry.clear === undefined))
+      ctx.addIssue({
+        code: 'custom',
+        message: '每个条目必须是 {key,value} 或 {key,clear:true} 之一',
+      })
+  })
 
-const updateSchema = z.object({ entries: z.array(entrySchema).min(1).max(32) }).strict()
+const updateSchema = z.object({ entries: z.array(entrySchema).min(1).max(32) })
 
 const listConfig: RpcHandler = async (ctx, raw) => {
-  parse(z.object({}).strict(), raw)
+  parse(z.object({}), raw)
   const author = await resolveRequestAuthor(ctx)
   if (author.type !== 'human')
     throw new RpcError('PermissionDenied', '仅人类账号可以读取服务端配置')

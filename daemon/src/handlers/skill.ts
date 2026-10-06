@@ -6,11 +6,11 @@ import { listSkills, readSkill, SKILLS_ROOT } from '../services/skill-service'
 
 const name = z.string().min(1).max(200)
 export async function handleSkillList(_ctx: unknown, raw: unknown) {
-  parseInbound('daemon/skill/list', z.object({}).strict(), raw)
+  parseInbound('daemon/skill/list', z.object({}), raw)
   return { items: await listSkills() }
 }
 export async function handleSkillRead(_ctx: unknown, raw: unknown): Promise<BinaryResult> {
-  const params = parseInbound('daemon/skill/read', z.object({ skillName: name }).strict(), raw)
+  const params = parseInbound('daemon/skill/read', z.object({ skillName: name }), raw)
   try {
     return { kind: 'binary', ...(await readSkill(SKILLS_ROOT, params.skillName)) }
   } catch (error) {

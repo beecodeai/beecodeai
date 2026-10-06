@@ -15,7 +15,7 @@ import { clearRepoVisibilityCache, manageableRepoIds } from './repo-visibility.j
 import { type HandlerCtx, type HumanPrincipal, RpcError, type RpcHandler } from './rpc.js'
 import { revokeUserFromOpenTasks } from './user-revocation.js'
 
-const EmptySchema = z.object({}).strict()
+const EmptySchema = z.object({})
 const PageSchema = {
   limit: z.number().int().positive().max(MAX_PAGE_SIZE).optional(),
   cursor: z.string().min(1).optional(),

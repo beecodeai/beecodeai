@@ -86,7 +86,7 @@ const collectionCreate: RpcHandler = async (ctx, raw) => {
 }
 
 const collectionList: RpcHandler = async (ctx, raw) => {
-  parse(z.object({}).strict(), raw)
+  parse(z.object({}), raw)
   const actor = await requireRepoReadActor(ctx)
   const db = sql(ctx)
   const rows = await db

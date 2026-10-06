@@ -16,6 +16,39 @@ export type SearchState = 'normal' | 'degraded' | 'rebuilding' | 'unavailable'
 /** 配置错误的可区分原因：`missing` = 未提供 URL/KEY，`invalid` = 索引名非法。 */
 export type SearchConfigError = 'invalid' | 'missing'
 
+export type SearchRebuildOperation = {
+  id: number
+  status: string
+  phase: string | null
+  totalTasks: number
+  processedTasks: number
+  indexedDocuments: number
+  createdAt: number
+  updatedAt: number
+  startedAt: number | null
+  finishedAt: number | null
+  lastError: string | null
+}
+
+/** searchRebuilds 行的显式投影：不下发内部 indexName。 */
+export function searchRebuildOperation(
+  row: typeof searchRebuilds.$inferSelect,
+): SearchRebuildOperation {
+  return {
+    id: Number(row.id),
+    status: row.status,
+    phase: row.phase,
+    totalTasks: row.totalTasks,
+    processedTasks: row.processedTasks,
+    indexedDocuments: row.indexedDocuments,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    startedAt: row.startedAt,
+    finishedAt: row.finishedAt,
+    lastError: row.lastError,
+  }
+}
+
 export type SearchStatus = {
   state: SearchState
   meilisearch: {
@@ -34,7 +67,7 @@ export type SearchStatus = {
     failedDocuments: number
     lastError: string | null
   }
-  rebuild: typeof searchRebuilds.$inferSelect | null
+  rebuild: SearchRebuildOperation | null
   /** bulk 阶段的实时索引进度；非 bulk 阶段或读取失败时为 null。 */
   rebuildProgress: MeilisearchBulkProgress | null
 }
@@ -275,7 +308,7 @@ export class SearchService implements SearchSystem {
           configError: this.configError,
         },
         outbox,
-        rebuild: rebuild ?? null,
+        rebuild: rebuild ? searchRebuildOperation(rebuild) : null,
         rebuildProgress,
       }
     try {
@@ -298,7 +331,7 @@ export class SearchService implements SearchSystem {
           configError: this.configError,
         },
         outbox,
-        rebuild: rebuild ?? null,
+        rebuild: rebuild ? searchRebuildOperation(rebuild) : null,
         rebuildProgress,
       }
     } catch {
@@ -313,7 +346,7 @@ export class SearchService implements SearchSystem {
           configError: this.configError,
         },
         outbox,
-        rebuild: rebuild ?? null,
+        rebuild: rebuild ? searchRebuildOperation(rebuild) : null,
         rebuildProgress,
       }
     }

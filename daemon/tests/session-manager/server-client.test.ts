@@ -106,19 +106,34 @@ describe('SessionServerClient', () => {
     expect(JSON.parse(request.mock.calls[0]?.[1]?.body as string)).toEqual({ sessionId: 335153 })
   })
 
-  it.each([
-    ['session mismatch', { sessionId: 335154, taskId: 1013, agentId: 603396, computerId: 859458 }],
-    ['computer mismatch', { sessionId: 335153, taskId: 1013, agentId: 603396, computerId: 1 }],
-    [
-      'unexpected field',
-      {
+  it('drops unexpected fields from the Session binding before it crosses the boundary', async () => {
+    const request = vi.fn(async () =>
+      json({
         sessionId: 335153,
         taskId: 1013,
         agentId: 603396,
         computerId: 859458,
         memory: 'must-not-cross-the-boundary',
-      },
-    ],
+      }),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+      fetch: request,
+    })
+
+    await expect(client.getSessionBinding(335153)).resolves.toEqual({
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      computerId: 859458,
+    })
+  })
+
+  it.each([
+    ['session mismatch', { sessionId: 335154, taskId: 1013, agentId: 603396, computerId: 859458 }],
+    ['computer mismatch', { sessionId: 335153, taskId: 1013, agentId: 603396, computerId: 1 }],
   ])('rejects an invalid Session binding: %s', async (_name, response) => {
     const client = new SessionServerClient({
       serverUrl: 'https://server.example',

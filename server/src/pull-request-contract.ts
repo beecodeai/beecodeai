@@ -1,8 +1,8 @@
 import { z } from 'zod'
 
-const strict = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict()
+const inbound = <T extends z.ZodRawShape>(shape: T) => z.object(shape)
 
-const mergeCondition = strict({
+const mergeCondition = inbound({
   level: z.enum(['success', 'pending', 'warning', 'blocking']),
   text: z.string().min(1),
   url: z.url().optional(),
@@ -16,7 +16,7 @@ const changeSummaryField = z.enum([
   'deletedLineCount',
 ])
 const changeSummary = z.discriminatedUnion('status', [
-  strict({
+  inbound({
     status: z.literal('available'),
     commitCount: z.number().int().nonnegative(),
     changedFileCount: z.number().int().nonnegative(),
@@ -25,15 +25,15 @@ const changeSummary = z.discriminatedUnion('status', [
     deletedLineCount: z.number().int().nonnegative(),
     lowerBoundFields: z.array(changeSummaryField),
   }),
-  strict({ status: z.literal('unavailable'), reason: z.string().trim().min(1) }),
+  inbound({ status: z.literal('unavailable'), reason: z.string().trim().min(1) }),
 ])
-const snapshotBase = strict({
+const snapshotBase = inbound({
   title: z.string().min(1),
   state: z.enum(['open', 'closed', 'merged']),
   author: z.string().nullable(),
   isDraft: z.boolean(),
-  head: strict({ label: z.string().min(1), sha: z.string().min(1) }),
-  base: strict({ label: z.string().min(1) }),
+  head: inbound({ label: z.string().min(1), sha: z.string().min(1) }),
+  base: inbound({ label: z.string().min(1) }),
   updatedAt: z.number().int(),
   mergeable: z.boolean(),
   mergeState: z.enum(['mergeable', 'checking', 'blocked', 'conflict', 'unknown', 'terminal']),
@@ -54,15 +54,15 @@ export const pullRequestSnapshot = snapshotBase.superRefine((s, ctx) => {
     ctx.addIssue({ code: 'custom', path: ['mergeConditions'], message: 'inconsistent snapshot' })
 })
 /** Minimal lifecycle facts the merge path needs before executing: one platform call. */
-export const pullRequestStatus = strict({
+export const pullRequestStatus = inbound({
   state: z.enum(['open', 'closed', 'merged']),
-  base: strict({ label: z.string().min(1) }),
+  base: inbound({ label: z.string().min(1) }),
 })
 /** Daemon create response: the created PR's canonical URL, before the view refresh. */
-export const createdPullRequest = strict({
+export const createdPullRequest = inbound({
   canonicalUrl: z.url(),
 })
-const pullRequestListItem = strict({
+const pullRequestListItem = inbound({
   number: z.number().int().positive(),
   canonicalUrl: z.url(),
   title: z.string().min(1),
@@ -74,12 +74,12 @@ const pullRequestListItem = strict({
   updatedAt: z.number().int(),
 })
 /** Daemon list response: one platform query, no stored snapshot. */
-export const pullRequestList = strict({
+export const pullRequestList = inbound({
   items: z.array(pullRequestListItem),
   hasMore: z.boolean(),
 })
 export type PullRequestListItem = z.infer<typeof pullRequestListItem>
-export const mergeResult = strict({
+export const mergeResult = inbound({
   outcome: z.enum(['merged', 'not_merged']),
   cliSucceeded: z.boolean(),
   cliFailureReason: z

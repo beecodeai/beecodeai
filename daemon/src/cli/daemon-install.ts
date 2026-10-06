@@ -30,13 +30,12 @@ export function mergeInstallRollbackError(
   )
 }
 
-const enrollSuccess = z
-  .object({
-    computerId: z.number().int().positive().safe(),
-    serverUrl: z.string().url(),
-    computerToken: z.string().regex(/^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$/),
-  })
-  .strict()
+const enrollSuccess = z.object({
+  computerId: z.number().int().positive().safe(),
+  serverUrl: z.string().url(),
+  computerToken: z.string().regex(/^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$/),
+})
+
 const enrollError = z.object({
   code: z.string(),
   message: z.string(),

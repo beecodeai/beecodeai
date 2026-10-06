@@ -29,29 +29,24 @@ export interface DaemonTransport {
 function daemonUrl(action: string): string {
   return `http://${DAEMON_TUNNEL_AUTHORITY}/api/daemon/${action}`
 }
-const skillListResponse = z
-  .object({
-    items: z.array(
-      z
-        .object({
-          name: z.string(),
-          description: z.string().nullable(),
-        })
-        .strict(),
-    ),
-  })
-  .strict()
+const skillListResponse = z.object({
+  items: z.array(
+    z.object({
+      name: z.string(),
+      description: z.string().nullable(),
+    }),
+  ),
+})
+
 const ensureResponse = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('accepted'), lastStatus: z.literal('preparing') }).strict(),
-  z
-    .object({
-      status: z.literal('already_exists'),
-      lastStatus: z.enum(['idle', 'turn_running', 'turn_error']),
-    })
-    .strict(),
+  z.object({ status: z.literal('accepted'), lastStatus: z.literal('preparing') }),
+  z.object({
+    status: z.literal('already_exists'),
+    lastStatus: z.enum(['idle', 'turn_running', 'turn_error']),
+  }),
 ])
-const stopResponse = z.object({ status: z.enum(['stopped', 'already_stopped']) }).strict(),
-  acceptedResponse = z.object({ status: z.literal('accepted') }).strict(),
+const stopResponse = z.object({ status: z.enum(['stopped', 'already_stopped']) }),
+  acceptedResponse = z.object({ status: z.literal('accepted') }),
   objectResponse = z.record(z.string(), z.unknown()),
   errorResponse = z.object({
     code: z.string().min(1),
@@ -121,7 +116,7 @@ export class DaemonClient {
       computerId,
       'computer/verify',
       body,
-      z.object({ success: z.literal(true) }).strict(),
+      z.object({ success: z.literal(true) }),
       requestId,
       signal,
       this.timeoutMs,

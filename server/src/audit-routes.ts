@@ -16,20 +16,18 @@ import { RpcError, type RpcHandler } from './rpc.js'
 const AUDIT_LIST_DEFAULT_LIMIT = 50
 const AUDIT_LIST_MAX_LIMIT = 200
 
-const auditListParams = z
-  .object({
-    actorUserId: z.number().int().positive().optional(),
-    actorAgentId: z.number().int().positive().optional(),
-    action: z.string().trim().min(1).max(200).optional(),
-    targetType: z.string().trim().min(1).max(120).optional(),
-    targetId: z.string().trim().min(1).max(200).optional(),
-    outcome: z.enum(['success', 'failure']).optional(),
-    from: z.number().int().safe().min(0).optional(),
-    to: z.number().int().safe().min(0).optional(),
-    cursor: z.string().min(1).optional(),
-    limit: z.number().int().min(1).max(AUDIT_LIST_MAX_LIMIT).optional(),
-  })
-  .strict()
+const auditListParams = z.object({
+  actorUserId: z.number().int().positive().optional(),
+  actorAgentId: z.number().int().positive().optional(),
+  action: z.string().trim().min(1).max(200).optional(),
+  targetType: z.string().trim().min(1).max(120).optional(),
+  targetId: z.string().trim().min(1).max(200).optional(),
+  outcome: z.enum(['success', 'failure']).optional(),
+  from: z.number().int().safe().min(0).optional(),
+  to: z.number().int().safe().min(0).optional(),
+  cursor: z.string().min(1).optional(),
+  limit: z.number().int().min(1).max(AUDIT_LIST_MAX_LIMIT).optional(),
+})
 
 type AuditListInput = z.infer<typeof auditListParams>
 
@@ -73,6 +71,30 @@ function conditionSummary(input: AuditListInput): Record<string, AuditScalar> {
   return summary
 }
 
+/** audit/list 响应的显式投影：只暴露客户端契约字段，不随 DB 加列漂移。 */
+function auditEventResponse(row: typeof auditEvents.$inferSelect) {
+  return {
+    id: Number(row.id),
+    createdAt: row.createdAt,
+    actorType: row.actorType,
+    actorUserId: row.actorUserId === null ? null : Number(row.actorUserId),
+    actorAgentId: row.actorAgentId === null ? null : Number(row.actorAgentId),
+    actorTaskId: row.actorTaskId === null ? null : Number(row.actorTaskId),
+    actorName: row.actorName,
+    action: row.action,
+    targetType: row.targetType,
+    targetId: row.targetId,
+    targetName: row.targetName,
+    outcome: row.outcome,
+    errorCode: row.errorCode,
+    errorMessage: row.errorMessage,
+    sourceIp: row.sourceIp,
+    before: row.before,
+    after: row.after,
+    requestId: row.requestId,
+  }
+}
+
 const auditList: RpcHandler = async (ctx, raw) => {
   const input = parse(auditListParams, raw)
   const actor = await requireRepoReadActor(ctx)
@@ -96,7 +118,7 @@ const auditList: RpcHandler = async (ctx, raw) => {
     .where(and(where, keyset))
     .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
     .limit(limit + 1)
-  const items = rows.slice(0, limit)
+  const items = rows.slice(0, limit).map(auditEventResponse)
   const hasMore = rows.length > limit
   const last = items.at(-1)
   const nextCursor =
@@ -137,7 +159,7 @@ const auditList: RpcHandler = async (ctx, raw) => {
 
 /** 只读筛选目录：动作/对象类型来自服务端 AUDITED_METHODS 唯一真源。 */
 const auditMethods: RpcHandler = async (ctx, raw) => {
-  parse(z.object({}).strict(), raw)
+  parse(z.object({}), raw)
   const actor = await requireRepoReadActor(ctx)
   // 同 auditList：超管授权单一真源，两条凭证路径共用。
   if (!actor.isSuperAdmin) throw new RpcError('PermissionDenied', '需要超级管理员权限')

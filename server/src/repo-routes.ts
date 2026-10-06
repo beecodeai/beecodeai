@@ -245,7 +245,7 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
 }
 
 const repoList: RpcHandler = async (ctx, raw) => {
-  parse(z.object({}).strict(), raw)
+  parse(z.object({}), raw)
   const orm = db(ctx)
   const actor = await requireRepoReadActor(ctx)
   const visible = [...(await visibleRepoIds(orm, actor))]

@@ -74,3 +74,72 @@ export const SessionContextUsageResponseSchema = z.discriminatedUnion('status', 
     runtime: z.string(),
   }),
 ])
+const SessionCheckpointOutSchema = z
+  .object({
+    taskId: z.number().int().positive().nullable(),
+    agentId: z.number().int().positive().nullable(),
+    runtimeType: z.string().nullable(),
+    runtimeSessionId: z.string().nullable(),
+    lastConsumedEventId: z.number().int().nonnegative(),
+  })
+  .nullable()
+
+export const EnsureSessionResponseSchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('accepted'), lastStatus: z.literal('preparing') }),
+  z.object({
+    status: z.literal('already_exists'),
+    lastStatus: z.enum(['idle', 'turn_running', 'turn_error']),
+  }),
+])
+
+export const StopSessionResponseSchema = z.object({
+  status: z.enum(['stopped', 'already_stopped']),
+})
+
+export const InterruptSessionResponseSchema = z.object({ interrupted: z.literal(true) })
+
+export const EventsAvailableResponseSchema = z.object({ status: z.literal('accepted') })
+
+export const SessionMessagesResponseSchema = z.object({
+  events: z.array(z.unknown()),
+  nextCursor: z.number().int().nonnegative(),
+  hasMore: z.boolean(),
+})
+
+export const SessionStatusResponseSchema = z.object({
+  sessions: z.array(
+    z.discriminatedUnion('runtimePresent', [
+      z.object({
+        sessionId: z.number().int().positive().safe(),
+        runtimePresent: z.literal(true),
+        lastStatus: z.enum(['idle', 'turn_running', 'turn_error']),
+        workdir: z.string().min(1),
+        checkpoint: SessionCheckpointOutSchema,
+      }),
+      z.object({
+        sessionId: z.number().int().positive().safe(),
+        runtimePresent: z.literal(false),
+        lastStatus: z.enum(['not_running', 'preparing', 'ended', 'failed']),
+        endedAt: z.number().optional(),
+        endedReason: z.string().optional(),
+        checkpoint: SessionCheckpointOutSchema,
+      }),
+    ]),
+  ),
+})
+
+export const SessionUnreadResponseSchema = z.object({
+  text: z.string(),
+  count: z.number().int().nonnegative(),
+  injectedCount: z.number().int().nonnegative(),
+  throughEventId: z.number().int().nonnegative(),
+})
+
+export const SessionCredentialUseResponseSchema = z.object({
+  credentialId: z.number().int().positive(),
+  name: z.string(),
+  instructions: z.string(),
+  envKeys: z.array(z.string()),
+  envFile: z.string().nullable(),
+  files: z.array(z.object({ name: z.string(), path: z.string() })),
+})

@@ -110,3 +110,30 @@ export const PullRequestMergeResponseSchema = z.object({
 
 export type PullRequestSnapshotOut = z.infer<typeof PullRequestSnapshotSchema>
 export type PullRequestMergeResultOut = z.infer<typeof PullRequestMergeResultSchema>
+
+/** pullRequest/status 响应：合并路径所需的最小生命周期事实。 */
+export const PullRequestStatusSchema = z.object({
+  state: z.enum(['open', 'closed', 'merged']),
+  base: z.object({ label: z.string().min(1) }),
+})
+
+/** pullRequest/create 响应：仅创建后的 canonical URL。 */
+export const CreatedPullRequestSchema = z.object({ canonicalUrl: z.string().url() })
+
+const PullRequestListItemSchema = z.object({
+  number: z.number().int().positive(),
+  canonicalUrl: z.string().url(),
+  title: z.string().min(1),
+  state: z.enum(['open', 'closed', 'merged']),
+  isDraft: z.boolean(),
+  author: z.string().nullable(),
+  headLabel: z.string().min(1),
+  baseLabel: z.string().min(1),
+  updatedAt: z.number().int(),
+})
+
+/** pullRequest/list 响应：一次平台查询，不落库。 */
+export const PullRequestListResultSchema = z.object({
+  items: z.array(PullRequestListItemSchema),
+  hasMore: z.boolean(),
+})

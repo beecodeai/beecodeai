@@ -366,7 +366,7 @@ it('exposes daemon version fields on computer/list and computer/get', async () =
   })
 })
 
-it('requires Computer auth and strict params for hostSync', async () => {
+it('requires Computer auth for hostSync and ignores unknown params', async () => {
   const human = await rpcHuman('daemon/hostSync', { installedBuildId: null, status: 'ok' })
   expect(human.response.status).toBe(401)
   expect(human.body.code).toBe('CredentialAudienceMismatch')
@@ -383,8 +383,8 @@ it('requires Computer auth and strict params for hostSync', async () => {
     status: 'ok',
     unexpected: true,
   })
-  expect(extra.response.status).toBe(400)
-  expect(extra.body.code).toBe('InvalidParams')
+  expect(extra.response.status).toBe(200)
+  expect(extra.body).toEqual({ action: 'none' })
 
   const badToken = await rpcComputer(
     'daemon/hostSync',

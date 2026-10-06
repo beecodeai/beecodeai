@@ -2,16 +2,20 @@ import { z } from 'zod'
 import { MANAGED_RUNTIME_TYPES } from './schemas/runtime-types.js'
 
 const strict = <T extends z.ZodRawShape>(shape: T) => z.object(shape).strict()
+const inbound = <T extends z.ZodRawShape>(shape: T) => z.object(shape)
 const nonnegative = z.number().nonnegative()
 
-const builtinModelsResponse = strict({
+const builtinModelsResponse = inbound({
   supported: z.boolean(),
   loggedIn: z.boolean(),
-  account: strict({ email: z.string().optional(), organization: z.string().optional() }).nullable(),
-  items: z.array(strict({ value: z.string(), displayName: z.string(), description: z.string() })),
+  account: inbound({
+    email: z.string().optional(),
+    organization: z.string().optional(),
+  }).nullable(),
+  items: z.array(inbound({ value: z.string(), displayName: z.string(), description: z.string() })),
   emptyMessage: z.string(),
 })
-export const agentModelOptionsResponse = strict({
+export const agentModelOptionsResponse = inbound({
   modelApis: z.array(z.enum(['anthropic.messages', 'openai.chat', 'openai.responses'])),
   // 老 Daemon 不返回该字段：缺省即无推荐（不是失败）。
   recommendedModelApi: z
@@ -23,19 +27,19 @@ export const agentModelOptionsResponse = strict({
   // 老 Daemon 不返回该字段：缺省即「该 runtime 没有工具模式候选」，不能整体判失败。
   toolsModes: z.array(z.enum(['native', 'ptc'])).optional(),
 })
-export const codeBuddyAuthStartResponse = strict({
+export const codeBuddyAuthStartResponse = inbound({
   attemptId: z.string().uuid(),
   authUrl: z.url(),
   expiresAt: z.number().int().positive(),
 })
-export const codeBuddyAuthStatusResponse = strict({
+export const codeBuddyAuthStatusResponse = inbound({
   status: z.enum(['pending', 'succeeded', 'failed', 'expired']),
   error: z.string().optional(),
 })
-export const codeBuddyAuthCancelResponse = strict({ cancelled: z.boolean() })
-export const interruptResponse = strict({ interrupted: z.literal(true) })
+export const codeBuddyAuthCancelResponse = inbound({ cancelled: z.boolean() })
+export const interruptResponse = inbound({ interrupted: z.literal(true) })
 
-const sessionCheckpointResponse = strict({
+const sessionCheckpointResponse = inbound({
   runtimeType: z.enum(MANAGED_RUNTIME_TYPES).nullable(),
   runtimeSessionId: z.string().nullable(),
   lastConsumedEventId: z.number().int().nonnegative(),
@@ -44,14 +48,14 @@ const sessionCheckpointResponse = strict({
 }).nullable()
 
 export const sessionStatusItemResponse = z.discriminatedUnion('runtimePresent', [
-  strict({
+  inbound({
     sessionId: z.number().int().positive(),
     runtimePresent: z.literal(true),
     lastStatus: z.enum(['idle', 'turn_running', 'turn_error']),
     workdir: z.string().min(1),
     checkpoint: sessionCheckpointResponse,
   }),
-  strict({
+  inbound({
     sessionId: z.number().int().positive(),
     runtimePresent: z.literal(false),
     lastStatus: z.enum(['not_running', 'preparing', 'ended', 'failed']),
@@ -60,28 +64,28 @@ export const sessionStatusItemResponse = z.discriminatedUnion('runtimePresent', 
     checkpoint: sessionCheckpointResponse,
   }),
 ])
-export const sessionStatusResponse = strict({ sessions: z.array(sessionStatusItemResponse) })
+export const sessionStatusResponse = inbound({ sessions: z.array(sessionStatusItemResponse) })
 export const gitStatusResponse = z.discriminatedUnion('status', [
-  strict({
+  inbound({
     status: z.literal('git'),
     branch: z.discriminatedUnion('kind', [
-      strict({ kind: z.literal('branch'), name: z.string() }),
-      strict({ kind: z.literal('detached'), oid: z.string() }),
-      strict({ kind: z.literal('unborn'), name: z.string() }),
+      inbound({ kind: z.literal('branch'), name: z.string() }),
+      inbound({ kind: z.literal('detached'), oid: z.string() }),
+      inbound({ kind: z.literal('unborn'), name: z.string() }),
     ]),
     isClean: z.boolean(),
     changes: z.array(
-      strict({ code: z.string(), path: z.string(), oldPath: z.string().optional() }),
+      inbound({ code: z.string(), path: z.string(), oldPath: z.string().optional() }),
     ),
   }),
-  strict({ status: z.literal('not_git') }),
-  strict({
+  inbound({ status: z.literal('not_git') }),
+  inbound({
     status: z.literal('error'),
     reason: z.enum(['timeout', 'output_limit', 'git_not_found', 'command_failed']),
     message: z.string(),
   }),
 ])
-const contextPayload = strict({
+const contextPayload = inbound({
   contextWindow: nonnegative,
   tokensUsed: nonnegative,
   usagePercent: nonnegative,
@@ -91,22 +95,22 @@ const contextPayload = strict({
 })
 const runtimeFact = <T extends z.ZodType>(value: T) =>
   z.discriminatedUnion('status', [
-    strict({
+    inbound({
       status: z.literal('available'),
       value,
       source: z.string(),
       observedAt: z.number(),
     }),
-    strict({
+    inbound({
       status: z.literal('unavailable'),
       reason: z.enum(['sdk_not_supported', 'no_data']),
       message: z.string(),
     }),
   ])
-export const sessionRuntimeInfoResponse = strict({
+export const sessionRuntimeInfoResponse = inbound({
   runtime: z.string(),
   context: runtimeFact(
-    strict({
+    inbound({
       contextWindow: nonnegative,
       tokensUsed: nonnegative,
       usagePercent: z.number().min(0).max(100),
@@ -117,13 +121,13 @@ export const sessionRuntimeInfoResponse = strict({
   reasoningEffort: runtimeFact(z.string()),
 })
 export const contextUsageResponse = z.discriminatedUnion('status', [
-  strict({
+  inbound({
     status: z.literal('available'),
     level: z.enum(['full', 'basic']),
     usage: contextPayload,
     runtime: z.string(),
   }),
-  strict({
+  inbound({
     status: z.literal('unavailable'),
     reason: z.enum(['sdk_not_supported', 'no_data']),
     message: z.string(),
@@ -173,7 +177,7 @@ const usageSource = z
   .union([canonicalUsageSource, z.enum(['qwen', 'kimi'])])
   .transform((value) => (value === 'qwen' ? 'qwencode' : value === 'kimi' ? 'kimicode' : value))
   .pipe(canonicalUsageSource)
-export const usageResponse = strict({
+export const usageResponse = inbound({
   generatedAt: z.number().int().nonnegative(),
   durationMs: z.number().int().nonnegative(),
   since: z.string(),
@@ -182,25 +186,25 @@ export const usageResponse = strict({
   ccusageVersion: z.string(),
   sources: z.array(
     z.discriminatedUnion('status', [
-      strict({
+      inbound({
         source: usageSource,
         status: z.literal('ok'),
-        totals: strict(tokenUsage),
+        totals: inbound(tokenUsage),
         daily: z.array(
-          strict({
+          inbound({
             ...tokenUsage,
             date: z.string(),
             callCount: z.number().int().nonnegative().optional(),
           }),
         ),
-        models: z.array(strict({ ...tokenUsage, model: z.string() })),
+        models: z.array(inbound({ ...tokenUsage, model: z.string() })),
         callCount: z.number().int().nonnegative().optional(),
       }),
-      strict({
+      inbound({
         source: usageSource,
         status: z.literal('unavailable'),
       }),
-      strict({
+      inbound({
         source: usageSource,
         status: z.literal('error'),
         error: z.string(),
@@ -208,7 +212,7 @@ export const usageResponse = strict({
     ]),
   ),
   taskUsage: z.array(
-    strict({
+    inbound({
       ...tokenUsage,
       taskId: z.number().int().positive(),
       taskTitle: z.string(),
@@ -218,7 +222,7 @@ export const usageResponse = strict({
       sessionCount: z.number().int().nonnegative(),
     }),
   ),
-  attribution: strict({
+  attribution: inbound({
     matchedSessions: z.number().int().nonnegative(),
     totalSessions: z.number().int().nonnegative(),
     matchedTokens: nonnegative,
@@ -228,14 +232,13 @@ export const usageResponse = strict({
   warnings: z.array(z.string()).optional(),
 })
 /**
- * daemon 入站（宽进）：Server 不再使用展示名，但老 daemon 仍可能带 name，
- * 保留为可选字段以通过 strict 校验，出站时丢弃。
+ * daemon 入站（宽进）：老 daemon 可能带展示名 name，strip 直接丢弃（Server 不读取）；
+ * 客户端展示名由 Server 在 runtimeInfoClientResponse 中显式提供。
  */
-export const runtimeInfoResponse = strict({
+export const runtimeInfoResponse = inbound({
   items: z.array(
-    strict({
+    inbound({
       type: z.string(),
-      name: z.string().optional(),
       supportsBuiltinModels: z.boolean(),
       included: z.boolean(),
       deliveryLevel: z.enum(['required', 'bestEffort']),
@@ -280,8 +283,8 @@ export const runtimeInfoClientResponse = strict({
     }),
   ),
 })
-export const toolInstallResponse = strict({ installing: z.boolean() })
-export const ccusageStatusResponse = strict({
+export const toolInstallResponse = inbound({ installing: z.boolean() })
+export const ccusageStatusResponse = inbound({
   installable: z.boolean(),
   available: z.boolean(),
   version: z.string().optional(),
@@ -289,13 +292,13 @@ export const ccusageStatusResponse = strict({
   error: z.string().optional(),
 })
 
-const performanceQuantiles = strict({
+const performanceQuantiles = inbound({
   p50: z.number().nullable(),
   p95: z.number().nullable(),
   p99: z.number().nullable(),
   sampleCount: z.number().int().nonnegative(),
 })
-const performanceGroup = strict({
+const performanceGroup = inbound({
   key: z.string(),
   providerId: z.number().nullable(),
   requestedModel: z.string().nullable(),
@@ -312,11 +315,11 @@ const performanceGroup = strict({
   cacheReadTokens: z.number(),
   outputTokens: z.number(),
 })
-export const performanceSummaryResponse = strict({
+export const performanceSummaryResponse = inbound({
   since: z.number(),
   until: z.number(),
   timezone: z.string(),
-  totals: strict({
+  totals: inbound({
     requests: z.number().int().nonnegative(),
     completed: z.number().int().nonnegative(),
     successRate: z.number().nullable(),
@@ -327,11 +330,11 @@ export const performanceSummaryResponse = strict({
     otherRequests: z.number().int().nonnegative(),
   }),
   firstModelEvent: performanceQuantiles,
-  outputSpeed: strict({
+  outputSpeed: inbound({
     tokensPerSecond: z.number().nullable(),
     sampleCount: z.number().int().nonnegative(),
   }),
-  traffic: strict({
+  traffic: inbound({
     requestBytes: z.number(),
     responseBytes: z.number(),
     requestHeaderBytes: z.number(),
@@ -344,7 +347,7 @@ export const performanceSummaryResponse = strict({
   byProxy: z.array(performanceGroup),
   problemBreakdown: z
     .array(
-      strict({
+      inbound({
         outcome: z.enum([
           'completed',
           'httpError',
@@ -359,7 +362,7 @@ export const performanceSummaryResponse = strict({
     )
     .default([]),
   trend: z.array(
-    strict({
+    inbound({
       bucketStart: z.number(),
       requests: z.number().int().nonnegative(),
       failures: z.number().int().nonnegative(),
@@ -367,7 +370,7 @@ export const performanceSummaryResponse = strict({
     }),
   ),
 })
-const performanceRecord = strict({
+const performanceRecord = inbound({
   id: z.number().int(),
   startedAt: z.number(),
   sessionId: z.number(),
@@ -412,21 +415,21 @@ const performanceRecord = strict({
   upstreamRequestId: z.string().nullable(),
   timezone: z.string(),
 })
-export const performanceListResponse = strict({
+export const performanceListResponse = inbound({
   items: z.array(performanceRecord),
   total: z.number().int().nonnegative(),
 })
 
 const isolation = z.enum(['cgroup', 'noop'])
-const cpu = strict({ cores: z.number(), throttleRatio: z.number() })
-const io = strict({ readBps: z.number(), writeBps: z.number() })
-const memory = strict({
+const cpu = inbound({ cores: z.number(), throttleRatio: z.number() })
+const io = inbound({ readBps: z.number(), writeBps: z.number() })
+const memory = inbound({
   currentBytes: z.number(),
   peakBytes: z.number(),
   maxBytes: z.number(),
   oomKilled: z.boolean(),
 })
-const thermalSensor = strict({
+const thermalSensor = inbound({
   id: z.string(),
   category: z.enum([
     'cpu',
@@ -446,35 +449,35 @@ const thermalSensor = strict({
   warningMillicelsius: z.number().int().positive(),
   criticalMillicelsius: z.number().int().positive(),
   status: z.enum(['normal', 'warning', 'critical', 'unknown']),
-  hardware: strict({
+  hardware: inbound({
     maxMillicelsius: z.number().int().nullable(),
     criticalMillicelsius: z.number().int().nullable(),
     alarm: z.boolean().nullable(),
   }),
   error: z.string().nullable(),
 })
-export const resourceResponse = strict({
+export const resourceResponse = inbound({
   isolation,
   fallbackReason: z.string().nullable(),
   // 老 Daemon 不返回该字段：缺省表示整机内存不可用，不能整体判失败。
-  systemMemory: strict({
+  systemMemory: inbound({
     totalBytes: z.number().int().nonnegative(),
     availableBytes: z.number().int().nonnegative(),
     usedPercent: z.number().min(0).max(100),
   }).optional(),
-  guard: strict({
-    psi: strict({
+  guard: inbound({
+    psi: inbound({
       memory: z.enum(['ok', 'warning', 'critical', 'unavailable']),
       io: z.enum(['ok', 'warning', 'critical', 'unavailable']),
     }),
-    limits: strict({
+    limits: inbound({
       cpuCores: z.number(),
       memoryHighBytes: z.number(),
       memoryMaxBytes: z.number(),
     }),
   }),
   disk: z.discriminatedUnion('status', [
-    strict({
+    inbound({
       status: z.enum(['ok', 'warning', 'critical']),
       path: z.string(),
       totalBytes: z.number(),
@@ -484,14 +487,14 @@ export const resourceResponse = strict({
       blockPercent: z.number(),
       usedPercent: z.number(),
     }),
-    strict({ status: z.literal('unavailable'), path: z.string(), error: z.string() }),
+    inbound({ status: z.literal('unavailable'), path: z.string(), error: z.string() }),
   ]),
-  btrfs: strict({
+  btrfs: inbound({
     health: z.discriminatedUnion('status', [
-      strict({
+      inbound({
         status: z.enum(['ok', 'warning', 'critical']),
         path: z.string(),
-        metadataRunway: strict({
+        metadataRunway: inbound({
           chunks: nonnegative,
           currentChunks: nonnegative,
           expandableChunks: z.number().int().nonnegative(),
@@ -500,14 +503,14 @@ export const resourceResponse = strict({
           criticalChunks: z.number().positive(),
         }),
       }),
-      strict({ status: z.literal('not_btrfs'), path: z.string() }),
-      strict({ status: z.literal('unavailable'), path: z.string(), error: z.string() }),
+      inbound({ status: z.literal('not_btrfs'), path: z.string() }),
+      inbound({ status: z.literal('unavailable'), path: z.string(), error: z.string() }),
     ]),
   }),
-  thermal: strict({ sensors: z.array(thermalSensor) }),
+  thermal: inbound({ sensors: z.array(thermalSensor) }),
   activeSessionCount: z.number(),
   sessions: z.array(
-    strict({
+    inbound({
       sessionId: z.number().int().positive(),
       taskId: z.number().int().positive(),
       agentId: z.number().int().positive(),
@@ -515,16 +518,16 @@ export const resourceResponse = strict({
       taskTitle: z.string().nullable(),
       agentName: z.string().nullable(),
       isolation,
-      cpu: strict({ cores: z.number(), quotaCores: z.number(), throttleRatio: z.number() }),
+      cpu: inbound({ cores: z.number(), quotaCores: z.number(), throttleRatio: z.number() }),
       memory,
       io,
-      pids: strict({ current: z.number(), max: z.number() }),
-      breaker: strict({
+      pids: inbound({ current: z.number(), max: z.number() }),
+      breaker: inbound({
         state: z.enum(['normal', 'interrupted']),
         dimension: z.string().nullable(),
         since: z.number().nullable(),
       }),
-      activity: strict({
+      activity: inbound({
         status: z
           .enum(['preparing', 'opening', 'idle', 'turn-running', 'turn-error', 'closing'])
           .nullable(),
@@ -535,7 +538,7 @@ export const resourceResponse = strict({
     }),
   ),
   heavyWorkloads: z.array(
-    strict({
+    inbound({
       name: z.string(),
       alive: z.boolean(),
       pidsCurrent: z.number(),

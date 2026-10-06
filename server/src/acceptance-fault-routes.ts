@@ -57,13 +57,11 @@ async function call<T>(
 
 const terminateWorker: RpcHandler = async (ctx, raw) => {
   const request = parse(
-    z
-      .object({
-        computerId: IdSchema,
-        daemonInstanceId: daemonInstanceIdSchema,
-        sessionId: IdSchema,
-      })
-      .strict(),
+    z.object({
+      computerId: IdSchema,
+      daemonInstanceId: daemonInstanceIdSchema,
+      sessionId: IdSchema,
+    }),
     raw,
   )
   const destination = await target(ctx, request.computerId, request.daemonInstanceId)
@@ -72,21 +70,19 @@ const terminateWorker: RpcHandler = async (ctx, raw) => {
     destination,
     'acceptance/terminateWorker',
     request,
-    z
-      .object({
-        status: z.literal('terminated'),
-        computerId: z.literal(request.computerId),
-        daemonInstanceId: z.literal(request.daemonInstanceId),
-        sessionId: z.literal(request.sessionId),
-        workerInstanceId: z.string().min(1),
-      })
-      .strict(),
+    z.object({
+      status: z.literal('terminated'),
+      computerId: z.literal(request.computerId),
+      daemonInstanceId: z.literal(request.daemonInstanceId),
+      sessionId: z.literal(request.sessionId),
+      workerInstanceId: z.string().min(1),
+    }),
   )
 }
 
 const terminateDaemon: RpcHandler = async (ctx, raw) => {
   const request = parse(
-    z.object({ computerId: IdSchema, daemonInstanceId: daemonInstanceIdSchema }).strict(),
+    z.object({ computerId: IdSchema, daemonInstanceId: daemonInstanceIdSchema }),
     raw,
   )
   const destination = await target(ctx, request.computerId, request.daemonInstanceId)
@@ -95,14 +91,12 @@ const terminateDaemon: RpcHandler = async (ctx, raw) => {
     destination,
     'acceptance/terminateSelf',
     request,
-    z
-      .object({
-        status: z.literal('scheduled'),
-        computerId: z.literal(request.computerId),
-        daemonInstanceId: z.literal(request.daemonInstanceId),
-        exitCode: z.literal(1),
-      })
-      .strict(),
+    z.object({
+      status: z.literal('scheduled'),
+      computerId: z.literal(request.computerId),
+      daemonInstanceId: z.literal(request.daemonInstanceId),
+      exitCode: z.literal(1),
+    }),
   )
 }
 

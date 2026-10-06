@@ -11,6 +11,10 @@ import type {
   CodeBuddyAuthStartResponse,
   CodeBuddyAuthStatusResponse,
 } from '../schemas/wire-outbound/runtime'
+import {
+  CodeBuddyAuthStartResponseSchema,
+  CodeBuddyAuthStatusResponseSchema,
+} from '../schemas/wire-outbound/runtime'
 
 export const handleCodeBuddyAuthStart: RpcHandler<
   Record<string, unknown>,
@@ -22,7 +26,9 @@ export const handleCodeBuddyAuthStart: RpcHandler<
     rawParams,
   )
   try {
-    return await getCodeBuddyAuthManager().start(params.attemptId, params.environment)
+    return CodeBuddyAuthStartResponseSchema.parse(
+      await getCodeBuddyAuthManager().start(params.attemptId, params.environment),
+    )
   } catch (error) {
     throw new RpcError('InvalidParams', error instanceof Error ? error.message : String(error))
   }
@@ -39,7 +45,7 @@ export const handleCodeBuddyAuthStatus: RpcHandler<
   )
   const status = getCodeBuddyAuthManager().status(params.attemptId)
   if (!status) throw new RpcError('InvalidParams', 'CodeBuddy 登录已结束或已过期')
-  return status
+  return CodeBuddyAuthStatusResponseSchema.parse(status)
 }
 
 export const handleCodeBuddyAuthCancel: RpcHandler<

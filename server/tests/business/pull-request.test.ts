@@ -868,7 +868,6 @@ it('rejects malformed pullRequest/list requests', async () => {
     { state: 'wat', limit: 30 },
     { state: 'open', limit: 0 },
     { state: 'open', limit: 101 },
-    { state: 'open', limit: 30, taskId: 1 },
     { state: 'open', limit: 30, repo: 'not-a-path' },
   ]) {
     const result = await rpc('pullRequest/list', params, true)

@@ -25,37 +25,29 @@ import { logRelayError, openRelay, RelayTransportError } from './ws-relay.js'
 import { attachUpgradeDispatcher, type UpgradeHandler } from './ws-upgrade.js'
 
 const inbound = z.discriminatedUnion('type', [
-  z
-    .object({
-      type: z.literal('subscribe'),
-      requestId: z.string().min(1),
-      sessionId: IdSchema,
-      lastSeq: z.number().int().safe().min(0).default(0),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('unsubscribe'),
-      requestId: z.string().min(1),
-      sessionId: IdSchema,
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('subscribe-task'),
-      requestId: z.string().min(1),
-      taskId: z.number().int().positive(),
-      lastEventId: z.number().int().safe().min(0).default(0),
-    })
-    .strict(),
-  z
-    .object({
-      type: z.literal('unsubscribe-task'),
-      requestId: z.string().min(1),
-      taskId: z.number().int().positive(),
-    })
-    .strict(),
-  z.object({ type: z.literal('ping') }).strict(),
+  z.object({
+    type: z.literal('subscribe'),
+    requestId: z.string().min(1),
+    sessionId: IdSchema,
+    lastSeq: z.number().int().safe().min(0).default(0),
+  }),
+  z.object({
+    type: z.literal('unsubscribe'),
+    requestId: z.string().min(1),
+    sessionId: IdSchema,
+  }),
+  z.object({
+    type: z.literal('subscribe-task'),
+    requestId: z.string().min(1),
+    taskId: z.number().int().positive(),
+    lastEventId: z.number().int().safe().min(0).default(0),
+  }),
+  z.object({
+    type: z.literal('unsubscribe-task'),
+    requestId: z.string().min(1),
+    taskId: z.number().int().positive(),
+  }),
+  z.object({ type: z.literal('ping') }),
 ])
 type Subscription = { controller: AbortController; done: Promise<void> }
 type TaskSubscription = { cancel: () => void; generation: object }
