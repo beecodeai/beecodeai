@@ -211,6 +211,22 @@ describe('Computer store', () => {
     expect(api.status).not.toHaveBeenCalled()
   })
 
+  it('does not log the expected offline health error at error level', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    api.resource.mockRejectedValue(
+      Object.assign(new Error('Daemon is unreachable'), { code: 'ComputerOffline' }),
+    )
+
+    await useComputerStore.getState().refreshComputerHealth(31)
+
+    expect(errorSpy).not.toHaveBeenCalled()
+    expect(useComputerStore.getState().healthByComputerId[31]).toMatchObject({
+      reachability: 'offline',
+      error: '电脑离线',
+    })
+    errorSpy.mockRestore()
+  })
+
   it('classifies a resource failure as degraded only after status confirms online', async () => {
     api.resource.mockRejectedValue(new Error('resource failed'))
     api.status.mockResolvedValue({ ok: true, computerId: 31 })
@@ -397,6 +413,22 @@ describe('Computer store', () => {
       loading: false,
       error: 'status failed',
     })
+  })
+
+  it('does not log the expected offline status error at error level', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    api.status.mockRejectedValue(
+      Object.assign(new Error('Daemon is unreachable'), { code: 'ComputerOffline' }),
+    )
+
+    await useComputerStore.getState().refreshComputerStatus(31)
+
+    expect(errorSpy).not.toHaveBeenCalled()
+    expect(useComputerStore.getState().statusByComputerId[31]).toMatchObject({
+      status: null,
+      error: '电脑离线',
+    })
+    errorSpy.mockRestore()
   })
 
   it('keeps the previous status visible while a background refresh is in flight', async () => {

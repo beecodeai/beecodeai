@@ -41,6 +41,9 @@ let _eventLogProvider: (() => SDKMessage[]) | null = null
 /** console hook 只安装一次；重复 installAppDiagnostics 不重复包裹。 */
 let _consoleHooked = false
 
+/** window 级错误监听只安装一次；重复 install（HMR / 测试）不重复挂载，避免同一事件被多次上报。 */
+let _windowListenersInstalled = false
+
 /** console hook 递归保护：hook 内部同步调用 console 时直接跳过。 */
 let _inHook = false
 
@@ -53,6 +56,20 @@ export function setCaptureDebug(enabled: boolean): void {
 }
 
 const CAPTURED_LEVELS: ConsoleLevel[] = ['debug', 'info', 'warn', 'error']
+
+/**
+ * 浏览器布局告警前缀：这类通知由 react-virtuoso 的 skipAnimationFrameInResizeObserver
+ * 等测量行为产生，浏览器明确约定为良性，不作为应用错误上报。
+ */
+const BENIGN_BROWSER_ERROR_PREFIXES = [
+  'ResizeObserver loop completed with undelivered notifications',
+  'ResizeObserver loop limit exceeded',
+]
+
+function isBenignBrowserError(message: string | undefined): boolean {
+  if (!message) return false
+  return BENIGN_BROWSER_ERROR_PREFIXES.some((prefix) => message.startsWith(prefix))
+}
 
 // ─── Event Log 注册 ──────────────────────────────────────────────────────
 
@@ -180,17 +197,24 @@ export function installAppDiagnostics(): void {
     installConsoleHooks()
   }
 
-  // 2. window.onerror — 捕获事件处理器、setTimeout、第三方脚本等非 React 错误
-  window.addEventListener('error', (event: ErrorEvent) => {
-    reportError('uncaught', event.error ?? new Error(event.message))
-    // 不阻止默认行为，让浏览器继续处理
-  })
+  // 2/3. window 级错误监听只安装一次，重复 install 不重复挂载。
+  if (!_windowListenersInstalled) {
+    _windowListenersInstalled = true
 
-  // 3. unhandledrejection — 捕获未处理的 Promise rejection
-  window.addEventListener('unhandledrejection', (event: PromiseRejectionEvent) => {
-    const reason = event.reason
-    reportError('uncaught', reason instanceof Error ? reason : new Error(String(reason)))
-  })
+    // window.onerror — 捕获事件处理器、setTimeout、第三方脚本等非 React 错误
+    window.addEventListener('error', (event: ErrorEvent) => {
+      // 良性浏览器布局告警不记录：不忽略会让高频告警顶掉 errors 缓冲里的真实错误。
+      if (isBenignBrowserError(event.message)) return
+      reportError('uncaught', event.error ?? new Error(event.message))
+      // 不阻止默认行为，让浏览器继续处理
+    })
+
+    // unhandledrejection — 捕获未处理的 Promise rejection
+    window.addEventListener('unhandledrejection', (event: PromiseRejectionEvent) => {
+      const reason = event.reason
+      reportError('uncaught', reason instanceof Error ? reason : new Error(String(reason)))
+    })
+  }
 
   // 4. 暴露诊断接口到 window
   const diagnostics: AppDiagnostics = {

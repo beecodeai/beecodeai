@@ -199,3 +199,55 @@ describe('console hook → 诊断日志 sink', () => {
     expect(text).toContain('uncaught line-from-reportError')
   })
 })
+
+describe('浏览器良性告警过滤与监听器守卫', () => {
+  function dispatchError(message: string): void {
+    window.dispatchEvent(new ErrorEvent('error', { message, error: new Error(message) }))
+  }
+
+  it('ResizeObserver 良性告警不进 errors、不落日志', async () => {
+    installAppDiagnostics()
+    dispatchError('ResizeObserver loop completed with undelivered notifications.')
+
+    const errors = window.__APP_DIAGNOSTICS__!.getErrors()
+    expect(errors.some((e) => e.message.includes('ResizeObserver loop'))).toBe(false)
+    const text = await exportText()
+    expect(text).not.toContain('ResizeObserver loop')
+  })
+
+  it('ResizeObserver limit exceeded 同样忽略', () => {
+    installAppDiagnostics()
+    dispatchError('ResizeObserver loop limit exceeded')
+
+    expect(
+      window
+        .__APP_DIAGNOSTICS__!.getErrors()
+        .some((e) => e.message.includes('ResizeObserver loop')),
+    ).toBe(false)
+  })
+
+  it('普通未捕获错误仍上报并落日志', async () => {
+    installAppDiagnostics()
+    dispatchError('real-boom-marker')
+
+    expect(
+      window.__APP_DIAGNOSTICS__!.getErrors().some((e) => e.message === 'real-boom-marker'),
+    ).toBe(true)
+    const text = await exportText()
+    expect(text).toContain('real-boom-marker')
+  })
+
+  it('重复 install 不重复挂 window 监听（同一事件只上报一次）', () => {
+    installAppDiagnostics()
+    // 模拟 HMR / 测试里全局被清掉后再次 install
+    delete (window as { __APP_DIAGNOSTICS__?: unknown }).__APP_DIAGNOSTICS__
+    installAppDiagnostics()
+
+    dispatchError('once-marker')
+
+    const count = window
+      .__APP_DIAGNOSTICS__!.getErrors()
+      .filter((e) => e.message === 'once-marker').length
+    expect(count).toBe(1)
+  })
+})
