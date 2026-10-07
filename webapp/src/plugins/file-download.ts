@@ -10,6 +10,7 @@
  * - Web: browser download via a hidden <a download>.
  */
 
+import { Capacitor, registerPlugin } from '@capacitor/core'
 import { toast } from 'sonner'
 import { APP_ENV, deploymentDisplayName } from '@/constants/env'
 import { isCapacitor } from '@/utils/platform'
@@ -142,21 +143,24 @@ async function enqueueIosDownload(opts: EnqueueDownloadOptions): Promise<Downloa
   }
 }
 
-let fileDownloadPluginPromise: Promise<FileDownloadPlugin> | null = null
+let fileDownloadPlugin: FileDownloadPlugin | null = null
 
-/** 懒加载并缓存 FileDownload 原生插件；registerPlugin 只能调用一次，重复调用会触发 Capacitor 告警。 */
-function getFileDownloadPlugin(): Promise<FileDownloadPlugin> {
-  if (!fileDownloadPluginPromise) {
-    fileDownloadPluginPromise = import('@capacitor/core').then(({ registerPlugin }) =>
-      registerPlugin<FileDownloadPlugin>('FileDownload'),
-    )
+/**
+ * 懒加载并缓存 FileDownload 原生插件。
+ * registerPlugin 只能调用一次，重复调用会触发 Capacitor 告警；同时不能把插件 proxy
+ * 作为 Promise 的 resolve 值返回——它的 `then` 会被 Promise 误判为 thenable 并抛
+ * “FileDownload.then() is not implemented”。
+ */
+function getFileDownloadPlugin(): FileDownloadPlugin {
+  if (!fileDownloadPlugin) {
+    fileDownloadPlugin = registerPlugin<FileDownloadPlugin>('FileDownload')
   }
-  return fileDownloadPluginPromise
+  return fileDownloadPlugin
 }
 
 /** 清空插件缓存；测试隔离模块单例状态用。 */
 export function resetFileDownloadPluginForTests(): void {
-  fileDownloadPluginPromise = null
+  fileDownloadPlugin = null
 }
 
 /**
@@ -164,10 +168,8 @@ export function resetFileDownloadPluginForTests(): void {
  */
 export async function enqueueDownload(opts: EnqueueDownloadOptions): Promise<DownloadResult> {
   if (isCapacitor()) {
-    const { Capacitor } = await import('@capacitor/core')
     if (Capacitor.getPlatform() === 'ios') return enqueueIosDownload(opts)
-    const plugin = await getFileDownloadPlugin()
-    return await plugin.enqueueDownload(opts)
+    return await getFileDownloadPlugin().enqueueDownload(opts)
   }
   // Web：用隐藏 <a download> 触发下载。确认按钮点击后隔着一次异步签名请求，
   // window.open 会被部分浏览器弹窗拦截；同源 <a download> 不受影响。
@@ -214,7 +216,6 @@ export async function saveLocalText(text: string, filename: string): Promise<voi
     saveWebText(text, safeName)
     return
   }
-  const { Capacitor } = await import('@capacitor/core')
   if (Capacitor.getPlatform() === 'ios') {
     const { Directory, Encoding, Filesystem } = await import('@capacitor/filesystem')
     await Filesystem.writeFile({
@@ -227,8 +228,7 @@ export async function saveLocalText(text: string, filename: string): Promise<voi
     toast.success(`已保存到 ${IOS_DOWNLOAD_LOCATION}`, { description: safeName })
     return
   }
-  const plugin = await getFileDownloadPlugin()
-  await plugin.saveLocalFile({ text, filename: safeName })
+  await getFileDownloadPlugin().saveLocalFile({ text, filename: safeName })
 }
 
 /**
