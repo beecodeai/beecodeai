@@ -3,7 +3,7 @@ import { buildMarkdownImageGallery } from '@/components/attachment-preview/image
 
 describe('buildMarkdownImageGallery', () => {
   it('collects images in document order with prefix keys', () => {
-    const attachment = 'mention://attachment/20260909/11111111-1111-4111-8111-111111111111.png'
+    const attachment = 'mention://attachment/123.png'
     const markdown = `![第一张](https://example.com/first.png)\n\n![第二张](${attachment})`
 
     expect(buildMarkdownImageGallery(markdown, 'doc')).toEqual([
@@ -24,7 +24,7 @@ describe('buildMarkdownImageGallery', () => {
   })
 
   it('carries the access-path map used to resolve file resources', () => {
-    const attachment = 'mention://attachment/20260909/11111111-1111-4111-8111-111111111111.png'
+    const attachment = 'mention://attachment/123.png'
     const fileAccessPaths = { [attachment]: 'https://server.test/second.png' }
 
     expect(buildMarkdownImageGallery(`![图](${attachment})`, 'doc', fileAccessPaths)[0]).toEqual(
