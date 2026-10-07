@@ -1,13 +1,11 @@
 import type { LucideIcon } from 'lucide-react'
 import { Check, Copy, Download, ExternalLink, Eye, Mail, Phone } from 'lucide-react'
-import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { getFileIcon } from '@/components/tasks/attachment-utils'
 import { Button } from '@/components/ui'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
-import { pushOverlayBackHandler } from '@/navigation/overlay-back'
 import { getFileResourceUrl } from '@/utils/file-resource-url'
 import { openAttachment, openLink } from '@/utils/open-link'
 import {
@@ -41,11 +39,6 @@ export function ActionSheet() {
   const target = useActionSheetStore((state) => state.target)
   const close = useActionSheetStore((state) => state.close)
   const { copy, copied } = useClipboard()
-
-  useEffect(() => {
-    if (!target) return
-    return pushOverlayBackHandler(close)
-  }, [target, close])
 
   const runAction = (action: ActionSheetAction) => {
     if (!target) return
