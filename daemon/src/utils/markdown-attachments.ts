@@ -14,8 +14,8 @@ const ATTACHMENT_PREFIX = 'mention://attachment/'
  * 从 markdown content 提取所有 mention://attachment/ 链接的相对路径（去重）。
  *
  * 只识别 markdown 链接/图片语法里的 mention://attachment/，例如：
- *   ![](mention://attachment/yyyymmdd/uuid.png)
- *   [文件名](mention://attachment/yyyymmdd/uuid.ext)
+ *   ![](mention://attachment/8123.png)
+ *   [文件名](mention://attachment/8124.ext)
  * 代码块、行内代码、裸文本里的 mention://attachment/ 不被识别。
  */
 export function extractAttachmentRelpaths(content: string): string[] {
