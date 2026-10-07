@@ -37,10 +37,13 @@ test('@phase1 Same-origin fallback and Setup create the Computer install identit
   await page.getByPlaceholder('显示名称').fill('ST5 Admin')
   await page.getByPlaceholder('新密码', { exact: true }).fill(humanPassword)
   await page.getByPlaceholder('再次输入新密码', { exact: true }).fill(humanPassword)
-  const sameOriginWebSocketPromise = page.waitForEvent(
-    'websocket',
-    (socket) => socket.url() === sameOriginWebSocketUrl.href,
-  )
+  const sameOriginWebSocketPromise = page.waitForEvent('websocket', (socket) => {
+    const socketUrl = new URL(socket.url())
+    return (
+      socketUrl.origin === sameOriginWebSocketUrl.origin &&
+      socketUrl.pathname === sameOriginWebSocketUrl.pathname
+    )
+  })
   await page.getByRole('button', { name: '创建首位账号' }).click()
   await sameOriginWebSocketPromise
   await expect(page.getByRole('heading', { name: /全部任务|我的任务/ })).toBeVisible()

@@ -146,10 +146,14 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
 
   await page.goto('/home/tasks/create')
   const taskRepoPill = page.getByRole('button', { name: taskRepoName, exact: true })
+  const repoPickerEntry = page.getByRole('button', { name: /^(选择代码库|更多…)$/ })
+  // 仓库区数据加载完成前胶囊和入口都可能还没出现；先等其中一个可见再决定走哪条路，
+  // 避免在列表未就绪时误判「没有胶囊」，卡在永远不会出现的入口上。
+  await expect(taskRepoPill.or(repoPickerEntry).first()).toBeVisible()
   if ((await taskRepoPill.count()) === 0) {
     // 虚拟清单只平铺置顶库：目标库不在平铺区。有平铺胶囊时入口是「更多…」，
     // 没有时是「选择代码库」；两者都打开同一个全量选择弹层。
-    await page.getByRole('button', { name: /^(选择代码库|更多…)$/ }).click()
+    await repoPickerEntry.click()
   }
   await taskRepoPill.click()
   await page.getByPlaceholder('输入任务标题...').fill(taskTitle)
@@ -196,6 +200,7 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
     title: updatedTitle,
     description: updatedDescription,
     isRecurring: false,
+    credentialIds: [],
   })
   // 编辑保存后留在编辑页
   await expect(page).toHaveURL(new RegExp(`/home/tasks/${task.id}/edit$`))

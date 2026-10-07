@@ -167,3 +167,124 @@ describe('RepoForm 清空与空白归一', () => {
     expect(save()).toBeDisabled()
   })
 })
+
+describe('RepoForm Git 双 Tab 保存边界', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    listMemMock.mockResolvedValue([])
+    listCompMock.mockResolvedValue([])
+    useRepoStore.setState({ repos: [], loading: false, error: null })
+  })
+
+  const saveButton = () => screen.getByRole('button', { name: '保存' })
+  const saveButtons = () => screen.getAllByRole('button', { name: '保存' })
+  const basicTab = () => screen.getByRole('tab', { name: '基本信息' })
+  const workspaceTab = () => screen.getByRole('tab', { name: '工作区' })
+
+  async function openGitRepo() {
+    getMock.mockResolvedValue(gitRepo())
+    renderForm('/repos/1', '/repos/:id')
+    await screen.findByDisplayValue('旧描述')
+  }
+
+  function wireBody(call: unknown) {
+    return JSON.parse(JSON.stringify(call))
+  }
+
+  it('基本信息保存只提交本卡字段', async () => {
+    updateMock.mockResolvedValue(gitRepo({ description: '新描述' }))
+    await openGitRepo()
+
+    fireEvent.change(desc(), { target: { value: '新描述' } })
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    fireEvent.click(saveButton())
+
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    expect(wireBody(updateMock.mock.calls[0][0])).toEqual({
+      id: 1,
+      name: 'Repo 1',
+      gitUrl: 'https://github.com/example/repo.git',
+      branch: 'develop',
+      description: '新描述',
+    })
+  })
+
+  it('工作区保存只提交本卡字段', async () => {
+    updateMock.mockResolvedValue(
+      gitRepo({
+        subdirectory: 'packages/app',
+        allowInitScript: true,
+        initSh: 'npm ci',
+        workdirCacheJson: '{"version":1,"entries":[]}',
+      }),
+    )
+    await openGitRepo()
+
+    fireEvent.click(workspaceTab())
+    fireEvent.change(screen.getByPlaceholderText('留空表示仓库根目录'), {
+      target: { value: 'packages/app' },
+    })
+    fireEvent.click(screen.getByRole('switch'))
+    fireEvent.click(screen.getAllByRole('radio', { name: '使用代码库配置' })[0])
+    fireEvent.change(screen.getByPlaceholderText('.beecodeai/init.sh 内容'), {
+      target: { value: 'npm ci' },
+    })
+    fireEvent.click(screen.getAllByRole('radio', { name: '使用代码库配置' })[1])
+    fireEvent.change(screen.getByPlaceholderText('.beecodeai/workdir-cache.json 内容'), {
+      target: { value: '{"version":1,"entries":[]}' },
+    })
+
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    fireEvent.click(saveButton())
+
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    expect(wireBody(updateMock.mock.calls[0][0])).toEqual({
+      id: 1,
+      subdirectory: 'packages/app',
+      allowInitScript: true,
+      initSh: 'npm ci',
+      workdirCacheJson: '{"version":1,"entries":[]}',
+    })
+  })
+
+  it('工作区未保存的编辑在基本信息保存后不丢', async () => {
+    updateMock.mockResolvedValue(gitRepo({ description: '新描述' }))
+    await openGitRepo()
+
+    fireEvent.click(workspaceTab())
+    fireEvent.change(screen.getByPlaceholderText('留空表示仓库根目录'), {
+      target: { value: 'packages/app' },
+    })
+    fireEvent.click(basicTab())
+    fireEvent.change(desc(), { target: { value: '新描述' } })
+    await waitFor(() => expect(saveButton()).toBeEnabled())
+    fireEvent.click(saveButton())
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+
+    fireEvent.click(workspaceTab())
+    expect(screen.getByPlaceholderText('留空表示仓库根目录')).toHaveValue('packages/app')
+    expect(saveButton()).toBeEnabled()
+  })
+
+  it('同一时刻只有一个保存按钮', async () => {
+    await openGitRepo()
+    expect(saveButtons()).toHaveLength(1)
+    fireEvent.click(workspaceTab())
+    expect(saveButtons()).toHaveLength(1)
+  })
+
+  it('本地路径与临时目录不渲染 Tab 栏', async () => {
+    getMock.mockResolvedValue(
+      gitRepo({ repoType: 'local_path', gitUrl: null, computerId: 1, localPath: '/tmp/x' }),
+    )
+    const local = renderForm('/repos/1', '/repos/:id')
+    await screen.findByDisplayValue('/tmp/x')
+    expect(screen.queryAllByRole('tab')).toHaveLength(0)
+    local.unmount()
+
+    getMock.mockResolvedValue(gitRepo({ repoType: 'empty', gitUrl: null }))
+    renderForm('/repos/1', '/repos/:id')
+    await screen.findByDisplayValue('旧描述')
+    expect(screen.queryAllByRole('tab')).toHaveLength(0)
+  })
+})
