@@ -1,6 +1,6 @@
 {
-  "id": "16ed030a-7559-4cff-9802-10480bad5316",
-  "prevId": "e6618a1d-aab7-45cf-9d4f-0bffeae9677a",
+  "id": "d8eb23be-d39e-4e05-a002-6c318a2db6fd",
+  "prevId": "16ed030a-7559-4cff-9802-10480bad5316",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1901,13 +1901,6 @@
         },
         "isSupportResponsesApi": {
           "name": "isSupportResponsesApi",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "localGatewayEnabled": {
-          "name": "localGatewayEnabled",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

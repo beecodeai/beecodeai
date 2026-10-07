@@ -177,8 +177,8 @@ export class Daemon {
     const resolved = { ...DEFAULT_CONFIG, ...config }
     const instanceId = randomUUID()
     const runtimeHost = new RuntimeHost(resolved.idleTimeoutMs)
-    // 观测是旁路：网关惰性启动（首个开启 localGatewayEnabled 的 Provider 会话）；
-    // 未开启任何 Provider 时零足迹。这里只注册 service，不建库、不监听。
+    // 观测是旁路：网关惰性启动（首个自配 Provider 会话）；没有任何自配 Provider
+    // 会话时零足迹。这里只注册 service，不建库、不监听。
     const performanceService: LocalModelGatewayService = createLocalModelGatewayService()
     setActiveLocalModelGatewayService(performanceService)
     let sessionManager!: SessionManager

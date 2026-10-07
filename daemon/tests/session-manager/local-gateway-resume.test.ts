@@ -21,7 +21,7 @@ function registry() {
   }
 }
 
-function materialization(localGatewayEnabled: boolean) {
+function materialization(hasProvider: boolean) {
   return {
     context: {
       agent: {
@@ -45,19 +45,20 @@ function materialization(localGatewayEnabled: boolean) {
       session: {},
     },
     credentials: [],
-    provider: {
-      providerId: 462068,
-      apiKey: 'key',
-      baseUrl: 'https://provider.test',
-      modelId: null,
-      modelApi: 'anthropic.messages',
-      reasoningEffort: null,
-      ...(localGatewayEnabled ? { localGatewayEnabled: true } : {}),
-    },
+    provider: hasProvider
+      ? {
+          providerId: 462068,
+          apiKey: 'key',
+          baseUrl: 'https://provider.test',
+          modelId: null,
+          modelApi: 'anthropic.messages',
+          reasoningEffort: null,
+        }
+      : null,
   }
 }
 
-function open(sessionId: number, localGatewayEnabled: boolean) {
+function open(sessionId: number, hasProvider: boolean) {
   const worker = {
     handle: { runtimeSessionId: 'runtime-1' },
     messageStorePath: '/tmp/store',
@@ -73,7 +74,7 @@ function open(sessionId: number, localGatewayEnabled: boolean) {
     bindSessionCheckpoint: vi.fn(),
     startEventDriver: vi.fn(),
     request: { sessionId, taskId: 1013, agentId: 603396 },
-    materialization: materialization(localGatewayEnabled) as never,
+    materialization: materialization(hasProvider) as never,
     workdir: '/tmp/workdir',
     runtimeSessionId: 'runtime-1',
     signal: new AbortController().signal,
@@ -92,7 +93,6 @@ describe('local gateway materialization (resume re-registration)', () => {
     expect(attachSessionToLocalModelGateway).toHaveBeenCalledTimes(2)
     expect(attachSessionToLocalModelGateway).toHaveBeenCalledWith(
       expect.objectContaining({
-        gatewayEnabled: true,
         sessionId: 1,
         taskId: 1013,
         agentId: 603396,
@@ -101,7 +101,7 @@ describe('local gateway materialization (resume re-registration)', () => {
     )
   })
 
-  it('does not attach the gateway when the provider flag is off', async () => {
+  it('does not attach the gateway for builtin sessions without a provider', async () => {
     vi.mocked(attachSessionToLocalModelGateway).mockClear()
     await open(2, false)
     expect(attachSessionToLocalModelGateway).not.toHaveBeenCalled()

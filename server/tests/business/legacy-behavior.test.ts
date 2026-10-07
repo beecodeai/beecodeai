@@ -126,7 +126,6 @@ describe('legacy center API behavior', () => {
           ownerUserId: expect.any(Number),
           ownerName: expect.any(String),
           modelApis: ['openai.chat', 'openai.responses'],
-          localGatewayEnabled: false,
           models: [{ id: 'model-a[1m]' }],
           order: 2,
           createdAt: expect.any(Number),

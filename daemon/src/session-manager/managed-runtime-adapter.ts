@@ -158,9 +158,8 @@ export async function openManagedRuntime(
     const modelConfig = resolveRuntimeModelConfig(options.materialization)
     const originalBaseUrl = modelConfig.originalBaseUrl ?? null
     let providerEnv = modelConfig.providerEnv
-    // 只有显式开启 localGatewayEnabled 的 Provider 才走网关；惰性启动。
-    const localGatewayEnabled = options.materialization.provider?.localGatewayEnabled === true
-    if (localGatewayEnabled && originalBaseUrl) {
+    // 自配 Provider 恒定经本机网关；网关惰性启动。
+    if (originalBaseUrl) {
       try {
         const loginEnv = await getAgentWorkdirLoginEnvironment(
           options.request.taskId,
@@ -170,7 +169,6 @@ export async function openManagedRuntime(
         const attached = await attachSessionToLocalModelGateway({
           providerEnv,
           originalBaseUrl,
-          gatewayEnabled: true,
           sessionId,
           taskId: options.request.taskId,
           agentId: options.request.agentId,

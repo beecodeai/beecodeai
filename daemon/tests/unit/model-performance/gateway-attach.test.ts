@@ -28,17 +28,17 @@ const base = {
 }
 
 describe('attachSessionToLocalModelGateway', () => {
-  it('returns the provider env unchanged when the gateway is disabled', async () => {
+  it('returns the provider env unchanged when there is no original base URL', async () => {
     const result = await attachSessionToLocalModelGateway({
       ...base,
-      providerEnv: { ANTHROPIC_BASE_URL: 'https://upstream.example/anthropic' },
-      gatewayEnabled: false,
+      originalBaseUrl: null,
+      providerEnv: {},
     })
     expect(result.token).toBeNull()
-    expect(result.providerEnv.ANTHROPIC_BASE_URL).toBe('https://upstream.example/anthropic')
+    expect(result.providerEnv).toEqual({})
   })
 
-  it('rewrites the base URL to the gateway and returns a token when enabled', async () => {
+  it('rewrites the base URL to the gateway and returns a token', async () => {
     const previous = process.env.BEECODEAI_DIR
     process.env.BEECODEAI_DIR = dir
     try {
@@ -49,7 +49,6 @@ describe('attachSessionToLocalModelGateway', () => {
         ...base,
         providerEnv: { ANTHROPIC_BASE_URL: 'https://upstream.example/anthropic' },
         loginEnv: { NO_PROXY: 'env.local' },
-        gatewayEnabled: true,
       })
       expect(result.token).not.toBeNull()
       expect(result.providerEnv.ANTHROPIC_BASE_URL).toContain('127.0.0.1')
@@ -68,7 +67,6 @@ describe('attachSessionToLocalModelGateway', () => {
     const result = await attachSessionToLocalModelGateway({
       ...base,
       providerEnv: { ANTHROPIC_BASE_URL: 'https://upstream.example/anthropic' },
-      gatewayEnabled: true,
     })
     expect(result.token).toBeNull()
     expect(result.providerEnv.ANTHROPIC_BASE_URL).toBe('https://upstream.example/anthropic')

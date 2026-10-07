@@ -17,9 +17,9 @@ interface ResumeScenarioResult {
     readonly remembered: true
   }
   readonly invalid: { readonly reason: 'not_found'; readonly residueClean: true }
-  /** 开启本机网关时：恢复前后各观察到多少条网关请求记录。 */
+  /** 有 Base URL 的考卷：恢复前后各观察到多少条网关请求记录。 */
   readonly gateway: {
-    readonly enabled: boolean
+    readonly applicable: boolean
     readonly beforeResume: number
     readonly afterResume: number
   }
@@ -42,7 +42,7 @@ export async function runResumeScenario(options: {
     | 'openSession'
     | 'restartSession'
     | 'openSessionAttempt'
-    | 'localGatewayEnabled'
+    | 'localGatewayApplicable'
     | 'localGatewayAttached'
     | 'localGatewayRecordCount'
   >
@@ -81,10 +81,13 @@ export async function runResumeScenario(options: {
       storedNumber,
       1,
     )
-    if (options.host.localGatewayEnabled && !options.host.localGatewayAttached(first.sessionId)) {
+    if (
+      options.host.localGatewayApplicable &&
+      !options.host.localGatewayAttached(first.sessionId)
+    ) {
       throw new Error('local gateway was not attached to the first session')
     }
-    const gatewayBeforeResume = options.host.localGatewayEnabled
+    const gatewayBeforeResume = options.host.localGatewayApplicable
       ? await waitForGatewayRecords(first.sessionId, 1)
       : 0
     const runtimeSessionId = first.runtimeSessionId
@@ -125,10 +128,13 @@ export async function runResumeScenario(options: {
       rememberedNumber,
       1,
     )
-    if (options.host.localGatewayEnabled && !options.host.localGatewayAttached(resumed.sessionId)) {
+    if (
+      options.host.localGatewayApplicable &&
+      !options.host.localGatewayAttached(resumed.sessionId)
+    ) {
       throw new Error('local gateway was not re-attached after resume')
     }
-    const gatewayAfterResume = options.host.localGatewayEnabled
+    const gatewayAfterResume = options.host.localGatewayApplicable
       ? await waitForGatewayRecords(resumed.sessionId, gatewayBeforeResume + 1)
       : 0
 
@@ -157,7 +163,7 @@ export async function runResumeScenario(options: {
       },
       invalid: { reason: 'not_found', residueClean: true },
       gateway: {
-        enabled: options.host.localGatewayEnabled,
+        applicable: options.host.localGatewayApplicable,
         beforeResume: gatewayBeforeResume,
         afterResume: gatewayAfterResume,
       },

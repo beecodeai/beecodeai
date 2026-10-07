@@ -26,8 +26,6 @@ export interface ProviderConfig {
   ownerUserId?: number
   ownerName?: string | null
   modelApis: ModelApi[]
-  /** 该 Provider 是否经本机模型网关；旧 Server 缺省 false。 */
-  localGatewayEnabled: boolean
   models: Array<{ id: string }>
   order: number | null
   createdAt: number
@@ -48,7 +46,6 @@ interface ProviderActions {
     anthropicUrl?: CreateProviderParams['anthropicUrl']
     openaiUrl?: CreateProviderParams['openaiUrl']
     isSupportResponsesApi?: CreateProviderParams['isSupportResponsesApi']
-    localGatewayEnabled?: CreateProviderParams['localGatewayEnabled']
     models: CreateProviderParams['models']
     order?: CreateProviderParams['order']
   }) => Promise<ProviderConfig>
@@ -75,7 +72,6 @@ function fromApi(api: ProviderResponse): ProviderConfig {
     ownerUserId: api.ownerUserId,
     ownerName: api.ownerName ?? null,
     modelApis: api.modelApis,
-    localGatewayEnabled: api.localGatewayEnabled ?? false,
     models: api.models,
     order: api.order,
     createdAt: api.createdAt,
@@ -122,7 +118,6 @@ export const useProviderStore = create<ProviderStore>()((set, get) => ({
       anthropicUrl: data.anthropicUrl,
       openaiUrl: data.openaiUrl,
       isSupportResponsesApi: data.isSupportResponsesApi,
-      localGatewayEnabled: data.localGatewayEnabled,
       models: data.models,
       order: data.order,
     })

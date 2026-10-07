@@ -1,8 +1,8 @@
 /**
  * local-model-gateway/service — 网关的进程内单例与集成辅助。
  *
- * 惰性启动：仅当某个开启 localGatewayEnabled 的 Provider 会话物化时才创建独立
- * SQLite + 回环 Gateway；未开启任何 Provider 时零足迹（不建库、不监听、不改写）。
+ * 惰性启动：首个自配 Provider 会话物化时才创建独立 SQLite + 回环 Gateway；
+ * 没有任何自配 Provider 会话时零足迹（不建库、不监听、不改写）。
  */
 
 import {
@@ -269,14 +269,13 @@ export interface LocalModelGatewayAttachment {
 
 /**
  * 为一次 session materialization 附加本机网关（session-manager 与 runtime 验收 host 共用）。
- * 未开启 / 网关未运行 / 无原始 Base URL / 注册失败 → 原样返回 providerEnv（fail-open）。
+ * 无原始 Base URL / 网关未运行 / 注册失败 → 原样返回 providerEnv（fail-open）。
  * 成功 → 返回改写后的 providerEnv 与 token；close 时用
  * `getActiveLocalModelGateway()?.unregisterSession(token)` 注销。
  */
 export async function attachSessionToLocalModelGateway(options: {
   providerEnv: Record<string, string>
   originalBaseUrl: string | null
-  gatewayEnabled: boolean
   sessionId: number
   taskId: number
   agentId: number
@@ -285,7 +284,7 @@ export async function attachSessionToLocalModelGateway(options: {
   modelApi: string | null
   loginEnv: Readonly<Record<string, string | undefined>>
 }): Promise<LocalModelGatewayAttachment> {
-  if (!options.gatewayEnabled || !options.originalBaseUrl) {
+  if (!options.originalBaseUrl) {
     return { providerEnv: options.providerEnv, token: null }
   }
   try {

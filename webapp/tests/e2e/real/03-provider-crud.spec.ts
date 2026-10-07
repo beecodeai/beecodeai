@@ -89,7 +89,6 @@ interface ProviderDetailRow extends ProviderListRow {
   anthropicUrl: string | null
   openaiUrl: string | null
   isSupportResponsesApi: boolean
-  localGatewayEnabled: boolean
   hasApiKey: boolean
 }
 
@@ -245,7 +244,6 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
-    localGatewayEnabled: false,
     models,
     order: 11,
   })
@@ -263,7 +261,6 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
-    localGatewayEnabled: false,
     hasApiKey: true,
     createdAt: expect.any(Number),
     updatedAt: expect.any(Number),
@@ -281,7 +278,6 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
-    localGatewayEnabled: false,
     hasApiKey: true,
   })
   const revealResponse = await postRpc(request, 'modelProvider/reveal', { id })
@@ -321,7 +317,6 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
         modelApis,
         models,
         order: 11,
-        localGatewayEnabled: false,
         createdAt: expect.any(Number),
         updatedAt: expect.any(Number),
       },
@@ -342,7 +337,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   const profileListResponse = await profileListPromise
   expect(await profileListResponse.json()).toEqual(createdListBody)
   const profileModelsButton = page.getByRole('button', {
-    name: '我的模型',
+    name: '模型',
     exact: true,
   })
   await expect(profileModelsButton.getByText('1', { exact: true })).toBeVisible()
@@ -371,7 +366,6 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
-    localGatewayEnabled: false,
     models: [models[0]],
     order: 7,
   })
@@ -394,7 +388,6 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     anthropicUrl,
     openaiUrl,
     isSupportResponsesApi: true,
-    localGatewayEnabled: false,
     hasApiKey: true,
   })
 
@@ -415,7 +408,6 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
         modelApis,
         models: [models[0]],
         order: 7,
-        localGatewayEnabled: false,
         createdAt: expect.any(Number),
         updatedAt: expect.any(Number),
       },
@@ -454,7 +446,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   await page.goto(`/agents/${brokenAgent.id}`)
   expect((await brokenAgentListPromise).status()).toBe(200)
   await expect(
-    page.getByText(`自配模型配置不可用 · Provider #${id} · ${models[0]!.id}`),
+    page.getByText(`自配模型配置不可用 · 配置 #${id} · ${models[0]!.id}`),
   ).toBeVisible()
   const descriptionInput = page.getByPlaceholder('可选，智能体的描述信息')
   const saveButton = page.getByRole('button', { name: '保存', exact: true })
@@ -481,13 +473,13 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   await expect(page).toHaveURL(new RegExp('/agents/' + brokenAgent.id + '$'))
   await page.goto(`/agents/${brokenAgent.id}`)
   await expect(
-    page.getByText(`自配模型配置不可用 · Provider #${id} · ${models[0]!.id}`),
+    page.getByText(`自配模型配置不可用 · 配置 #${id} · ${models[0]!.id}`),
   ).toBeVisible()
   await expect(page.getByPlaceholder('可选，智能体的描述信息')).toHaveValue(
     '坏引用仍可编辑非模型字段',
   )
   await page
-    .getByText(`自配模型配置不可用 · Provider #${id} · ${models[0]!.id}`)
+    .getByText(`自配模型配置不可用 · 配置 #${id} · ${models[0]!.id}`)
     .scrollIntoViewIfNeeded()
   await testInfo.attach('broken-provider-agent', {
     body: await page.screenshot(),

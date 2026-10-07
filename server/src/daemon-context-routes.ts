@@ -411,7 +411,6 @@ const provider: RpcHandler = async (ctx, raw) => {
     baseUrl,
     modelId: authority.agent.modelId,
     modelApi,
-    localGatewayEnabled: provider.localGatewayEnabled,
     reasoningEffort: authority.agent.reasoningEffort,
   }
   await recordAuditStandalone(
