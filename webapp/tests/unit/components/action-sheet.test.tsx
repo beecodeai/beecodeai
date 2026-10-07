@@ -21,9 +21,9 @@ const mockOpenLink = vi.mocked(openLink)
 
 const fileTarget = {
   kind: 'file' as const,
-  attachmentSrc: 'mention://attachment/20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.zip',
+  attachmentSrc: 'mention://attachment/1.zip',
   filename: '构建产物.zip',
-  typeFilename: '20260815/8b402b2c-5355-48d9-ab93-d3c3820c45d1.zip',
+  typeFilename: '1.zip',
 }
 
 describe('ActionSheet', () => {

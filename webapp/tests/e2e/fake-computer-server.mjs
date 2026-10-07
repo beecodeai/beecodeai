@@ -527,7 +527,7 @@ function prComputerVisualTask() {
   }
 }
 
-const prAttachmentRef = 'mention://attachment/20261005/abcdabcd-1111-4111-8111-abcdabcdabcd.md'
+const prAttachmentRef = 'mention://attachment/1.md'
 const prAttachmentMarkdown =
   '# 合并报告\n\n[PR #42](https://github.com/acme/app/pull/42)\n\n等待平台确认。\n'
 
