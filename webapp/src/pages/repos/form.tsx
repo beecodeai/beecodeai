@@ -256,7 +256,7 @@ export function RepoForm() {
       const base = {
         name: normalizedName,
         repoType,
-        description: description || undefined,
+        description: description.trim() || undefined,
       }
 
       addRepo(
@@ -264,7 +264,7 @@ export function RepoForm() {
           ? {
               ...base,
               gitUrl: gitUrl || undefined,
-              branch: branch || undefined,
+              branch: branch.trim() || undefined,
               subdirectory: subdirectory || null,
               allowInitScript,
               initSh: initSource === 'database' ? initSh : null,
@@ -293,7 +293,7 @@ export function RepoForm() {
   }
 
   // 保存成功后只回写本 Tab 的字段，不做整表重灌：
-  // 既让 dirty 收敛（可空字段清空后 server 保持原值，本地也要回到该值），
+  // 既让 dirty 收敛（空值由 server 归一/回落默认值，本地回到 server 返回的值），
   // 又避免冲掉另一个 Tab 未保存的编辑。
   function syncBasicFrom(next: RepoConfig | undefined) {
     if (!next) return
@@ -338,13 +338,14 @@ export function RepoForm() {
     }
     setSaving(true)
     setError('')
-    const base = { name: name.trim(), description: description || undefined }
+    // 清空 → null（描述落 NULL，分支回落 main）；首尾空白归一
+    const base = { name: name.trim(), description: description.trim() || null }
     updateRepo(
       repo.id,
       isLocalPath
         ? { ...base, computerId: computerId as number, localPath: localPath || null }
         : isGit
-          ? { ...base, gitUrl: gitUrl || undefined, branch: branch || undefined }
+          ? { ...base, gitUrl: gitUrl || undefined, branch: branch.trim() || null }
           : base,
     )
       .then(() => {

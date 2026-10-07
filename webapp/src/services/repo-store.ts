@@ -81,8 +81,8 @@ interface RepoActions {
       computerId?: number | null
       name?: string
       gitUrl?: string
-      branch?: string
-      description?: string
+      branch?: string | null
+      description?: string | null
       subdirectory?: string | null
       localPath?: string | null
       allowInitScript?: boolean

@@ -1,0 +1,169 @@
+/**
+ * RepoForm 清空 / 首尾空白归一保存测试
+ *
+ * 覆盖提案 v4 §五：
+ * 1) 编辑清空描述+默认分支 → 提交 null，按钮收敛，字段回填为空/main；
+ * 2) 编辑纯空白 → 同样落 null；
+ * 3) 编辑非空带首尾空白分支 → trim 后提交；
+ * 4) 创建纯空白描述+分支 → 提交 undefined（后端落 NULL / 默认 main）；
+ * 5) 编辑未改动 → 保存禁用。
+ */
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { RepoForm } from '@/pages/repos/form'
+import { useRepoStore } from '@/services/repo-store'
+
+const { getMock, updateMock, createMock, listMemMock, listCompMock } = vi.hoisted(() => ({
+  getMock: vi.fn(),
+  updateMock: vi.fn(),
+  createMock: vi.fn(),
+  listMemMock: vi.fn(),
+  listCompMock: vi.fn(),
+}))
+
+vi.mock('@/services/agent-client', () => ({
+  getClient: () => ({
+    repo: { get: getMock, update: updateMock, create: createMock, list: vi.fn() },
+    credential: { list: vi.fn().mockResolvedValue([]) },
+    memory: { list: listMemMock },
+    computer: { list: listCompMock },
+  }),
+}))
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+
+function gitRepo(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 1,
+    ownerUserId: 1,
+    name: 'Repo 1',
+    repoType: 'git',
+    computerId: null,
+    gitUrl: 'https://github.com/example/repo.git',
+    branch: 'develop',
+    description: '旧描述',
+    subdirectory: null,
+    localPath: null,
+    allowInitScript: false,
+    initSh: null,
+    workdirCacheJson: null,
+    initSource: 'repo_file',
+    workdirCacheSource: 'repo_file',
+    credentialIds: [],
+    canManage: true,
+    canGovern: true,
+    pinnedAt: null,
+    agents: [],
+    members: [],
+    createdAt: 1,
+    updatedAt: 1,
+    deletedAt: null,
+    ...overrides,
+  }
+}
+
+function renderForm(path: string, routePath: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path={routePath} element={<RepoForm />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+const desc = () => screen.getByPlaceholderText('代码库描述（可选）')
+const branch = () => screen.getByPlaceholderText('main')
+const save = () => screen.getByRole('button', { name: '保存' })
+
+describe('RepoForm 清空与空白归一', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    listMemMock.mockResolvedValue([])
+    listCompMock.mockResolvedValue([])
+    useRepoStore.setState({ repos: [], loading: false, error: null })
+  })
+
+  it('编辑清空描述与默认分支：提交 null，按钮收敛，回填为空与 main', async () => {
+    getMock.mockResolvedValue(gitRepo())
+    updateMock.mockResolvedValue(gitRepo({ branch: 'main', description: null }))
+
+    renderForm('/repos/1', '/repos/:id')
+    await screen.findByDisplayValue('旧描述')
+
+    fireEvent.change(desc(), { target: { value: '' } })
+    fireEvent.change(branch(), { target: { value: '' } })
+    await waitFor(() => expect(save()).toBeEnabled())
+    fireEvent.click(save())
+
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    const params = updateMock.mock.calls[0][0] as Record<string, unknown>
+    expect(params).toMatchObject({ id: 1, branch: null, description: null })
+    await waitFor(() => expect(save()).toBeDisabled())
+    expect(desc()).toHaveValue('')
+    expect(branch()).toHaveValue('main')
+  })
+
+  it('编辑描述与分支仅输入空白：提交 null', async () => {
+    getMock.mockResolvedValue(gitRepo())
+    updateMock.mockResolvedValue(gitRepo({ branch: 'main', description: null }))
+
+    renderForm('/repos/1', '/repos/:id')
+    await screen.findByDisplayValue('旧描述')
+
+    fireEvent.change(desc(), { target: { value: '   ' } })
+    fireEvent.change(branch(), { target: { value: '  ' } })
+    await waitFor(() => expect(save()).toBeEnabled())
+    fireEvent.click(save())
+
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    const params = updateMock.mock.calls[0][0] as Record<string, unknown>
+    expect(params.description).toBeNull()
+    expect(params.branch).toBeNull()
+  })
+
+  it('编辑非空带首尾空白的分支：trim 后提交', async () => {
+    getMock.mockResolvedValue(gitRepo())
+    updateMock.mockResolvedValue(gitRepo({ branch: 'develop' }))
+
+    renderForm('/repos/1', '/repos/:id')
+    await screen.findByDisplayValue('旧描述')
+
+    fireEvent.change(branch(), { target: { value: '  develop  ' } })
+    await waitFor(() => expect(save()).toBeEnabled())
+    fireEvent.click(save())
+
+    await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1))
+    expect((updateMock.mock.calls[0][0] as Record<string, unknown>).branch).toBe('develop')
+  })
+
+  it('创建纯空白描述与分支：提交 undefined（后端落 NULL / 默认 main）', async () => {
+    createMock.mockResolvedValue(gitRepo({ id: 2 }))
+
+    renderForm('/repos/create', '/repos/create')
+
+    fireEvent.change(screen.getByPlaceholderText('例如：官方网站'), {
+      target: { value: 'New Repo' },
+    })
+    fireEvent.change(screen.getByPlaceholderText('https://github.com/user/repo.git'), {
+      target: { value: 'https://github.com/example/new.git' },
+    })
+    fireEvent.change(desc(), { target: { value: '   ' } })
+    fireEvent.change(branch(), { target: { value: '   ' } })
+    fireEvent.click(screen.getByRole('button', { name: '创建', exact: true }))
+
+    await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
+    const params = createMock.mock.calls[0][0] as Record<string, unknown>
+    expect(params.description).toBeUndefined()
+    expect(params.branch).toBeUndefined()
+  })
+
+  it('编辑未改动：保存禁用', async () => {
+    getMock.mockResolvedValue(gitRepo())
+
+    renderForm('/repos/1', '/repos/:id')
+    await screen.findByDisplayValue('旧描述')
+    expect(save()).toBeDisabled()
+  })
+})

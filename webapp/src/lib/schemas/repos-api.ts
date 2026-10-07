@@ -92,8 +92,8 @@ export interface UpdateRepoParams {
   computerId?: number | null
   name?: string
   gitUrl?: string
-  branch?: string
-  description?: string
+  branch?: string | null
+  description?: string | null
   ownerUserId?: number | null
   subdirectory?: string | null
   localPath?: string | null
