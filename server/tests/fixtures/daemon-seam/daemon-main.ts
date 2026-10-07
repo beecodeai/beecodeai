@@ -133,7 +133,7 @@ async function handleStream(
 
 let openConnections = 0
 
-/** 打开一条独立的 Daemon 连接（自己的 app/h2/WS）；同一进程可开多条用于并发注册测试。 */
+/** 打开一条独立的 Daemon 连接（自己的 app/h2/WS）。并发注册用例由 harness 另起一个 daemon 进程。 */
 function openConnection(connectionInstanceId: string): void {
   const seam = buildSeamApp({
     computerId,
@@ -174,10 +174,5 @@ function openConnection(connectionInstanceId: string): void {
 }
 
 openConnection(instanceId)
-const secondInstanceId = process.env.SEAM_SECOND_INSTANCE_ID
-if (secondInstanceId) {
-  const delayMs = Number(process.env.SEAM_SECOND_DELAY_MS ?? '50')
-  setTimeout(() => openConnection(secondInstanceId), delayMs)
-}
 process.on('SIGTERM', () => process.exit(0))
 process.on('SIGINT', () => process.exit(0))

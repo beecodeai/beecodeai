@@ -72,6 +72,8 @@ export interface DaemonSeamHarness {
   waitForDaemonExit(timeoutMs?: number): Promise<void>
   /** 用新的 instanceId 重启 fixture daemon，模拟 Daemon 实例切换。 */
   restartDaemon(instanceId: string): Promise<void>
+  /** 额外启动一个同 computerId、不同 instanceId 的 daemon 子进程（并发注册用例）。 */
+  startConcurrentDaemon(instanceId: string): void
   stop(): Promise<void>
 }
 
@@ -180,9 +182,15 @@ export async function startDaemonSeamHarness(
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
+  const children: ChildProcess[] = []
+  const startDaemon = (nextInstanceId: string): ChildProcess => {
+    const proc = spawnDaemon(nextInstanceId)
+    attachLogs(proc)
+    children.push(proc)
+    return proc
+  }
   let child: ChildProcess | undefined =
-    options.spawnDaemon === false ? undefined : spawnDaemon(instanceId)
-  if (child) attachLogs(child)
+    options.spawnDaemon === false ? undefined : startDaemon(instanceId)
 
   const waitForDaemonLine = async (prefix: string, timeoutMs = 15000): Promise<string> => {
     const deadline = Date.now() + timeoutMs
@@ -245,8 +253,7 @@ export async function startDaemonSeamHarness(
     const deadline = Date.now() + 10_000
     while (registry.isReachable(computerId) && Date.now() < deadline)
       await new Promise((resolve) => setTimeout(resolve, 10))
-    child = spawnDaemon(nextInstanceId)
-    attachLogs(child)
+    child = startDaemon(nextInstanceId)
   }
 
   return {
@@ -265,18 +272,26 @@ export async function startDaemonSeamHarness(
     waitForDaemonLine,
     waitForDaemonExit,
     restartDaemon,
+    startConcurrentDaemon: (nextInstanceId: string) => {
+      startDaemon(nextInstanceId)
+    },
     async stop() {
       await registry.close().catch(() => {})
       await new Promise<void>((r) => server.close(() => r()))
-      if (child && child.exitCode === null) child.kill('SIGTERM')
-      await new Promise<void>((r) => {
-        if (!child || child.exitCode !== null) return r()
-        child.once('exit', () => r())
-        setTimeout(() => {
-          if (child.exitCode === null) child.kill('SIGKILL')
-          r()
-        }, 2000)
-      })
+      for (const proc of children) if (proc.exitCode === null) proc.kill('SIGTERM')
+      await Promise.all(
+        children.map(
+          (proc) =>
+            new Promise<void>((resolve) => {
+              if (proc.exitCode !== null) return resolve()
+              proc.once('exit', () => resolve())
+              setTimeout(() => {
+                if (proc.exitCode === null) proc.kill('SIGKILL')
+                resolve()
+              }, 2000)
+            }),
+        ),
+      )
       await target.cleanup()
     },
   }

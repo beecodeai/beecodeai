@@ -261,25 +261,42 @@ describe('registration rollback: rejected readiness probe restores the previous 
 
 describe('registration guard: concurrent takeover during probe is not clobbered', () => {
   it('keeps the later instance entry when another instance registers during the probe', async () => {
+    let signalFirstPersisted!: () => void
+    const firstPersisted = new Promise<void>((resolve) => {
+      signalFirstPersisted = resolve
+    })
+    let releaseFirstProbe!: () => void
+    const holdFirstProbe = new Promise<void>((resolve) => {
+      releaseFirstProbe = resolve
+    })
+    // inst-first 落库后挂起它的 probe；测试据此再启动 inst-second，注册顺序由信号保证，
+    // 不再依赖固定延时（负载下会让 CAS 结果翻转，见任务 43923）。
     const harness = await startDaemonSeamHarness({
       computerId: 4253,
       instanceId: 'inst-first',
-      // 第二个实例在第一条连接还在 probe 窗口内时完成注册。
-      extraEnv: { SEAM_SECOND_INSTANCE_ID: 'inst-second' },
       registryOptions: {
         beforeProbe: async ({ instanceId }) => {
-          if (instanceId === 'inst-first') await sleep(600)
+          if (instanceId !== 'inst-first') return
+          signalFirstPersisted()
+          await holdFirstProbe
         },
       },
     })
     try {
-      await sleep(1200)
+      await firstPersisted
+      harness.startConcurrentDaemon('inst-second')
+      const readyDeadline = Date.now() + 20000
+      while (!harness.registry.isReachable(harness.computerId) && Date.now() < readyDeadline)
+        await sleep(10)
+      expect(harness.registry.isReachable(harness.computerId)).toBe(true)
+      releaseFirstProbe()
+      // inst-first 的注册在 probe 后必须放弃并断开；等它退出再断言，避免读到中间态。
+      await harness.waitForDaemonExit(10000)
       const response = await harness.registry.fetcherFor(harness.computerId)(
-        'http://daemon.tunnel/api/daemon/status',
+        tunnelUrl('/api/daemon/status'),
       )
       expect(response.status).toBe(200)
       const body = (await response.json()) as { instanceId?: string }
-      // 若第一条连接在 probe 后覆盖了第二条的 entry，这里会读到 inst-first。
       expect(body.instanceId).toBe('inst-second')
       expect(harness.registry.isReachable(harness.computerId)).toBe(true)
     } finally {
