@@ -164,26 +164,11 @@ function parseTimestamp(line: string | undefined): string | null {
 // ─── Capacitor Filesystem 存储实现 ────────────────────────────────────────
 
 class CapacitorStorage implements DiagnosticStorage {
-  /** 首次访问前确保诊断目录存在：目录不存在时 readdir 会报 OS-PLUG-FILE-0008 并落一条 [app:error]。 */
-  private dirReady = false
-
   private async fs() {
     return await import('@capacitor/filesystem')
   }
 
-  private async ensureDir(): Promise<void> {
-    if (this.dirReady) return
-    const { Directory, Filesystem } = await this.fs()
-    try {
-      await Filesystem.mkdir({ directory: Directory.Data, path: LOG_DIR, recursive: true })
-    } catch {
-      // 目录已存在等情况下忽略；后续操作会按正常错误路径处理。
-    }
-    this.dirReady = true
-  }
-
   async list(): Promise<DiagnosticFileInfo[]> {
-    await this.ensureDir()
     const { Directory, Filesystem } = await this.fs()
     try {
       const result = await Filesystem.readdir({ directory: Directory.Data, path: LOG_DIR })
@@ -191,7 +176,7 @@ class CapacitorStorage implements DiagnosticStorage {
         .filter((file) => file.type !== 'directory')
         .map((file) => ({ name: file.name, size: file.size ?? 0 }))
     } catch {
-      // 目录被外部删除等情况下视为空列表。
+      // 目录尚未创建时视为空列表，避免首屏无谓错误日志。
       return []
     }
   }
