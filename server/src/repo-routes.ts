@@ -76,6 +76,66 @@ function validateGitUrl(url: string): string | null {
   return null
 }
 
+/**
+ * repo create/update 的文本入参归一：去掉首尾空白；空串归 null；
+ * undefined（未提供）保持 undefined——update 用它区分“保持原值”。
+ */
+function normalizeRepoText(value: string | null | undefined): string | null | undefined {
+  if (value === undefined) return undefined
+  if (value === null) return null
+  const trimmed = value.trim()
+  return trimmed === '' ? null : trimmed
+}
+
+const INVALID_BRANCH_CHARS = '~^:?*[\\'
+
+/**
+ * 分支名按 `git check-ref-format --branch` 规则校验（man git-check-ref-format）。
+ * undefined 保持 undefined；null / 空 / 纯空白回落 'main'；非法抛 InvalidParams。
+ */
+function normalizeBranch(value: string | null | undefined): string | null | undefined {
+  if (value === undefined) return undefined
+  const branch = (value ?? '').trim()
+  if (branch === '') return 'main'
+  const error = validateBranchName(branch)
+  if (error) throw new RpcError('InvalidParams', error)
+  return branch
+}
+
+/** 合法返回 null，非法返回可展示文案；规则逐例对齐 git check-ref-format --branch。 */
+function validateBranchName(branch: string): string | null {
+  if (branch.startsWith('-')) return `分支名不能以 "-" 开头：${branch}`
+  if (branch === 'HEAD') return `分支名不能是 HEAD：${branch}`
+  for (const char of branch) {
+    const code = char.codePointAt(0) ?? 0
+    if (code <= 0x20 || code === 0x7f || INVALID_BRANCH_CHARS.includes(char))
+      return `分支名不能包含空格、控制字符或 ~ ^ : ? * [ \\ 之一：${branch}`
+  }
+  if (branch.includes('..')) return `分支名不能包含 ".."：${branch}`
+  if (branch.includes('@{')) return `分支名不能包含 "@{"：${branch}`
+  if (branch.startsWith('/') || branch.endsWith('/') || branch.includes('//'))
+    return `分支名不能以 "/" 开头或结尾，也不能包含 "//"：${branch}`
+  if (branch.endsWith('.')) return `分支名不能以 "." 结尾：${branch}`
+  for (const part of branch.split('/')) {
+    if (part.startsWith('.')) return `分支名的每一段不能以 "." 开头：${branch}`
+    if (part.endsWith('.lock')) return `分支名的每一段不能以 ".lock" 结尾：${branch}`
+  }
+  return null
+}
+
+/** create/update 共用：一次归一 gitUrl / localPath / branch。 */
+function normalizeRepoInput(p: {
+  gitUrl?: string | null | undefined
+  localPath?: string | null | undefined
+  branch?: string | null | undefined
+}) {
+  return {
+    gitUrl: normalizeRepoText(p.gitUrl),
+    localPath: normalizeRepoText(p.localPath),
+    branch: normalizeBranch(p.branch),
+  }
+}
+
 const REPO_UPDATE_VALUE_FIELDS = [
   'name',
   'computerId',
@@ -157,16 +217,17 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
   )
   const orm = db(ctx)
   const actor = await resolveRepoReadActor(ctx)
+  const input = normalizeRepoInput(p)
   if (p.repoType === 'git') {
-    if (!p.gitUrl || p.localPath)
+    if (!input.gitUrl || input.localPath)
       throw new RpcError('InvalidParams', 'Git 代码库需要填写 gitUrl，且不能填写 localPath')
-    const urlError = validateGitUrl(p.gitUrl)
+    const urlError = validateGitUrl(input.gitUrl)
     if (urlError) throw new RpcError('InvalidParams', urlError)
   } else if (p.repoType === 'local_path') {
     if (
       !p.computerId ||
-      !p.localPath?.trim() ||
-      p.gitUrl ||
+      !input.localPath ||
+      input.gitUrl ||
       p.subdirectory ||
       p.allowInitScript ||
       p.initSh ||
@@ -179,8 +240,8 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
     await assertComputer(orm, p.computerId)
   } else {
     if (
-      p.gitUrl ||
-      p.localPath ||
+      input.gitUrl ||
+      input.localPath ||
       p.subdirectory ||
       p.allowInitScript ||
       p.initSh ||
@@ -204,9 +265,9 @@ const repoCreate: RpcHandler = async (ctx, raw) => {
           name: p.name,
           repoType: p.repoType,
           computerId: p.repoType === 'git' ? null : (p.computerId ?? null),
-          gitUrl: p.gitUrl ?? null,
-          branch: p.branch ?? 'main',
-          localPath: p.localPath ?? null,
+          gitUrl: input.gitUrl ?? null,
+          branch: input.branch ?? 'main',
+          localPath: input.localPath ?? null,
           description: p.description ?? null,
           subdirectory: p.subdirectory ?? null,
           allowInitScript: p.allowInitScript ?? false,
@@ -389,9 +450,10 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   if (p.repoType !== undefined && p.repoType !== current.repoType)
     throw new RpcError('ImmutableField', '代码库类型不能修改')
   const targetType = String(current.repoType)
+  const input = normalizeRepoInput(p)
   const targetLocalPath =
-    p.localPath === undefined ? (current.localPath as string | null) : p.localPath
-  const targetGitUrl = p.gitUrl === undefined ? (current.gitUrl as string | null) : p.gitUrl
+    input.localPath === undefined ? (current.localPath as string | null) : input.localPath
+  const targetGitUrl = input.gitUrl === undefined ? (current.gitUrl as string | null) : input.gitUrl
   const targetComputerId =
     targetType === 'git'
       ? null
@@ -410,7 +472,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
   if (targetType === 'local_path') {
     if (
       !targetComputerId ||
-      !targetLocalPath?.trim() ||
+      !targetLocalPath ||
       targetGitUrl ||
       targetSubdirectory ||
       targetAllowInitScript ||
@@ -443,8 +505,8 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       .update(repos)
       .set({
         ...(p.name !== undefined ? { name: p.name } : {}),
-        ...(p.localPath !== undefined ? { localPath: p.localPath } : {}),
-        ...(p.gitUrl !== undefined ? { gitUrl: p.gitUrl } : {}),
+        ...(input.localPath !== undefined ? { localPath: input.localPath } : {}),
+        ...(input.gitUrl !== undefined ? { gitUrl: input.gitUrl } : {}),
         ...(targetType === 'git'
           ? current.computerId === null && p.computerId === undefined
             ? {}
@@ -452,7 +514,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
           : p.computerId !== undefined
             ? { computerId: p.computerId }
             : {}),
-        ...(p.branch !== undefined ? { branch: p.branch ?? 'main' } : {}),
+        ...(input.branch !== undefined ? { branch: input.branch } : {}),
         ...(p.description !== undefined ? { description: p.description } : {}),
         ...(p.ownerUserId !== undefined ? { ownerUserId: p.ownerUserId } : {}),
         ...(p.subdirectory !== undefined ? { subdirectory: p.subdirectory } : {}),
