@@ -356,20 +356,28 @@ export function PullRequestDetailSheet({
     [agentSubmitting, link, onAgentAction, snapshot],
   )
 
-  /** 抽屉开关的唯一天记录入口：openComputers 等内部关闭也必须走它。 */
-  const handleOpenChange = useCallback(
-    (next: boolean) => {
-      console.info(`[pull-request] sheet ${next ? 'open' : 'close'}`)
-      onOpenChange(next)
-    },
-    [onOpenChange],
-  )
+  // 抽屉 open 由父组件受控：vaul 的 onOpenChange 只在内部关闭（Esc/遮罩）时触发，
+  // 外部把 open 改成 true 不会回调。因此 open/close 打点以 open prop 变化为准；
+  // openComputers 这类立即跳转的关闭在跳转前显式记一次（ref 去重，避免重复）。
+  const loggedOpenRef = useRef<boolean | null>(null)
+  const logSheetOpen = useCallback((next: boolean) => {
+    if (loggedOpenRef.current === next) return
+    const first = loggedOpenRef.current === null
+    loggedOpenRef.current = next
+    // 挂载时本就未打开：不记一条无意义的 close。
+    if (first && !next) return
+    console.info(`[pull-request] sheet ${next ? 'open' : 'close'}`)
+  }, [])
+  useEffect(() => {
+    logSheetOpen(open)
+  }, [logSheetOpen, open])
 
   const actions = snapshot && !pendingConfirmation ? getPullRequestAction(snapshot) : null
   const selectingComputer =
     computerOptions !== null || computerOptionsLoading || computerOptionsError !== null
   const openComputers = () => {
-    handleOpenChange(false)
+    logSheetOpen(false)
+    onOpenChange(false)
     window.location.assign('/computers')
   }
   const computerSelectionView = (
@@ -458,7 +466,7 @@ export function PullRequestDetailSheet({
       </div>
     ) : null
   return (
-    <Drawer open={open} onOpenChange={handleOpenChange}>
+    <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent className="max-h-[85vh]">
         <DrawerHeader className="space-y-1 text-left">
           <div className="flex items-center gap-2">

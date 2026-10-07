@@ -1170,6 +1170,32 @@ describe('PullRequestDetailSheet', () => {
       info.mockRestore()
     }
   })
+
+  it('records sheet open/close from the controlled open prop', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    client.current = {
+      pullRequest: { view: vi.fn().mockResolvedValue(snapshot()), merge: vi.fn() },
+    }
+    const link = pullRequestLink()
+    const sheet = (open: boolean) => (
+      <PullRequestDetailSheet
+        taskId="repo_1"
+        onAgentAction={vi.fn()}
+        link={link}
+        open={open}
+        onOpenChange={vi.fn()}
+      />
+    )
+    const { rerender } = render(sheet(false))
+    expect(info).not.toHaveBeenCalledWith('[pull-request] sheet open')
+
+    rerender(sheet(true))
+    await waitFor(() => expect(info).toHaveBeenCalledWith('[pull-request] sheet open'))
+
+    rerender(sheet(false))
+    await waitFor(() => expect(info).toHaveBeenCalledWith('[pull-request] sheet close'))
+    info.mockRestore()
+  })
 })
 
 function renderSheet(
