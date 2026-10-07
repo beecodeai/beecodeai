@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   buildPullRequestAgentPrompt,
@@ -1171,7 +1172,7 @@ describe('PullRequestDetailSheet', () => {
     }
   })
 
-  it('records sheet open/close from the controlled open prop', async () => {
+  it('records sheet open when the controlled open prop becomes true', async () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
     client.current = {
       pullRequest: { view: vi.fn().mockResolvedValue(snapshot()), merge: vi.fn() },
@@ -1191,8 +1192,35 @@ describe('PullRequestDetailSheet', () => {
 
     rerender(sheet(true))
     await waitFor(() => expect(info).toHaveBeenCalledWith('[pull-request] sheet open'))
+    info.mockRestore()
+  })
 
-    rerender(sheet(false))
+  it('records sheet close on the real close path (parent remounts by key)', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    client.current = {
+      pullRequest: { view: vi.fn().mockResolvedValue(snapshot()), merge: vi.fn() },
+    }
+    const link = pullRequestLink()
+    function Harness() {
+      const [current, setCurrent] = useState<typeof link | null>(link)
+      return (
+        <PullRequestDetailSheet
+          key={current?.canonicalUrl ?? 'closed'}
+          taskId="repo_1"
+          onAgentAction={vi.fn()}
+          link={current}
+          open={current !== null}
+          onOpenChange={(open) => {
+            if (!open) setCurrent(null)
+          }}
+        />
+      )
+    }
+    render(<Harness />)
+
+    await waitFor(() => expect(info).toHaveBeenCalledWith('[pull-request] sheet open'))
+
+    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' })
     await waitFor(() => expect(info).toHaveBeenCalledWith('[pull-request] sheet close'))
     info.mockRestore()
   })
