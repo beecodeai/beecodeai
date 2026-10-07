@@ -226,3 +226,58 @@ test('Repo and Task UI mutations read back from the real Server', async ({ page,
   })
   await expect(page.getByRole('button', { name: '重新打开' })).toBeVisible()
 })
+
+test('Repo edit clears description and resets branch to main', async ({ page, request }) => {
+  const repoName = runPrefix + ' git repo'
+  const gitDescription = runPrefix + ' git description'
+  const createResponse = await postRpc(request, 'repo/create', {
+    name: repoName,
+    repoType: 'git',
+    gitUrl: 'https://github.com/example/repo.git',
+    description: gitDescription,
+    branch: 'develop',
+  })
+  expect(createResponse.status(), 'repo/create failed: ' + (await createResponse.text())).toBe(200)
+  const repoId = ((await createResponse.json()) as { id: number }).id
+  expect(Number.isSafeInteger(repoId) && repoId > 0).toBe(true)
+
+  await page.goto(`/repos/${repoId}`)
+  await expect(page.getByPlaceholder('代码库描述（可选）')).toHaveValue(gitDescription)
+  await expect(page.getByPlaceholder('main')).toHaveValue('develop')
+
+  // 清空描述与默认分支 → 提交 null
+  await page.getByPlaceholder('代码库描述（可选）').fill('')
+  await page.getByPlaceholder('main').fill('')
+  const cleared = await expectMutation(page, 'repo/update', async () => {
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+  })
+  expect(cleared.request().postDataJSON()).toEqual({
+    id: repoId,
+    name: repoName,
+    gitUrl: 'https://github.com/example/repo.git',
+    branch: null,
+    description: null,
+  })
+  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled()
+  await expect(page.getByPlaceholder('main')).toHaveValue('main')
+  await expect(page.getByPlaceholder('代码库描述（可选）')).toHaveValue('')
+
+  // 刷新后一致
+  await page.goto(`/repos/${repoId}`)
+  await expect(page.getByPlaceholder('main')).toHaveValue('main')
+  await expect(page.getByPlaceholder('代码库描述（可选）')).toHaveValue('')
+
+  // 纯空白也归一为 null（trim 后空值语义）
+  await page.getByPlaceholder('代码库描述（可选）').fill('   ')
+  await page.getByPlaceholder('main').fill('   ')
+  const blank = await expectMutation(page, 'repo/update', async () => {
+    await page.getByRole('button', { name: '保存', exact: true }).click()
+  })
+  expect(blank.request().postDataJSON()).toEqual({
+    id: repoId,
+    name: repoName,
+    gitUrl: 'https://github.com/example/repo.git',
+    branch: null,
+    description: null,
+  })
+})

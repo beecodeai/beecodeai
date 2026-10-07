@@ -256,7 +256,7 @@ export function RepoForm() {
       const base = {
         name: normalizedName,
         repoType,
-        description: description || undefined,
+        description: description.trim() || undefined,
       }
 
       addRepo(
@@ -264,7 +264,7 @@ export function RepoForm() {
           ? {
               ...base,
               gitUrl: gitUrl || undefined,
-              branch: branch || undefined,
+              branch: branch.trim() || undefined,
               subdirectory: subdirectory || null,
               allowInitScript,
               initSh: initSource === 'database' ? initSh : null,
@@ -335,13 +335,14 @@ export function RepoForm() {
     }
     setSaving(true)
     setError('')
-    const base = { name: name.trim(), description: description || undefined }
+    // 清空 → null（描述落 NULL，分支回落 main）；首尾空白归一
+    const base = { name: name.trim(), description: description.trim() || null }
     updateRepo(
       repo.id,
       isLocalPath
         ? { ...base, computerId: computerId as number, localPath: localPath || null }
         : isGit
-          ? { ...base, gitUrl: gitUrl || undefined, branch: branch || undefined }
+          ? { ...base, gitUrl: gitUrl || undefined, branch: branch.trim() || null }
           : base,
     )
       .then(() => {
