@@ -13,9 +13,10 @@
  *   - Capacitor 环境：优先监听原生 networkStatusChange，注册失败时保留 online 兜底
  *   - 纯 Web 环境：监听 online 事件
  *
- * 前台恢复监听（按环境区分）：
- *   - Capacitor 环境：监听 Activity resume（覆盖仅 pause/resume 的锁屏场景）
- *   - 纯 Web 环境：监听 visibilitychange 事件
+ * 前台恢复监听：
+ *   - Capacitor 环境：Activity resume 触发 onForeground（覆盖仅 pause/resume 的锁屏场景）
+ *   - 纯 Web 环境：visibilitychange 触发 onForeground
+ *   - Web 与 Capacitor 都注册 visibilitychange / pagehide / pageshow 打点，用于前后台时序排查
  */
 
 import type { PluginListenerHandle } from '@capacitor/core'
@@ -29,6 +30,8 @@ let _networkListenerPromise: Promise<PluginListenerHandle> | null = null
 
 /** 事件监听器引用，用于清理。 */
 let _visibilitychangeHandler: (() => void) | null = null
+let _pagehideHandler: (() => void) | null = null
+let _pageshowHandler: (() => void) | null = null
 let _onlineHandler: (() => void) | null = null
 
 // Android 的 ConnectivityManager.onCapabilitiesChanged 会在 WiFi 校验等场景对同一网络重复回调，
@@ -73,21 +76,26 @@ export async function initAppLifecycle(callbacks: AppLifecycleCallbacks): Promis
   }
   window.addEventListener('online', _onlineHandler)
 
-  // ── 前台恢复监听（按环境区分） ──
-  if (!isCapacitor()) {
-    // 纯 Web 环境：监听 visibilitychange
-    _visibilitychangeHandler = () => {
-      if (!document.hidden) {
-        try {
-          callbacks.onForeground?.()
-        } catch (err) {
-          console.warn('[AppLifecycle] onForeground callback error:', err)
-        }
+  // ── 可见性打点（Web / Capacitor 都注册，全局一次）──
+  // Web 的前台恢复仍由 visibilitychange 触发；Capacitor 的前台恢复走 resume，
+  // 这里只记录时序，避免同一次回前台重复重连。
+  _visibilitychangeHandler = () => {
+    console.info(`[lifecycle] visibilitychange hidden=${document.hidden}`)
+    if (!isCapacitor() && !document.hidden) {
+      try {
+        callbacks.onForeground?.()
+      } catch (err) {
+        console.warn('[AppLifecycle] onForeground callback error:', err)
       }
     }
-    window.addEventListener('visibilitychange', _visibilitychangeHandler)
-    return
   }
+  _pagehideHandler = () => console.info('[lifecycle] pagehide')
+  _pageshowHandler = () => console.info('[lifecycle] pageshow')
+  window.addEventListener('visibilitychange', _visibilitychangeHandler)
+  window.addEventListener('pagehide', _pagehideHandler)
+  window.addEventListener('pageshow', _pageshowHandler)
+
+  if (!isCapacitor()) return
 
   try {
     // Android 的 appStateChange(false) 绑定 onStop，锁屏可能只经历 onPause/onResume。
@@ -106,6 +114,19 @@ export async function initAppLifecycle(callbacks: AppLifecycleCallbacks): Promis
     if (_onlineHandler) {
       window.removeEventListener('online', _onlineHandler)
       _onlineHandler = null
+    }
+    // 可见性打点已注册：注册失败重试前必须摘掉，否则重试会重复挂载、旧 handler 泄漏。
+    if (_visibilitychangeHandler) {
+      window.removeEventListener('visibilitychange', _visibilitychangeHandler)
+      _visibilitychangeHandler = null
+    }
+    if (_pagehideHandler) {
+      window.removeEventListener('pagehide', _pagehideHandler)
+      _pagehideHandler = null
+    }
+    if (_pageshowHandler) {
+      window.removeEventListener('pageshow', _pageshowHandler)
+      _pageshowHandler = null
     }
     _listenerPromise = null
     _listenerHandle = null
@@ -198,6 +219,14 @@ export function disposeAppLifecycle(): void {
   if (_visibilitychangeHandler) {
     window.removeEventListener('visibilitychange', _visibilitychangeHandler)
     _visibilitychangeHandler = null
+  }
+  if (_pagehideHandler) {
+    window.removeEventListener('pagehide', _pagehideHandler)
+    _pagehideHandler = null
+  }
+  if (_pageshowHandler) {
+    window.removeEventListener('pageshow', _pageshowHandler)
+    _pageshowHandler = null
   }
   if (_onlineHandler) {
     window.removeEventListener('online', _onlineHandler)

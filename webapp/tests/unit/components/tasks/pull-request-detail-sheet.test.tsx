@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   buildPullRequestAgentPrompt,
@@ -1074,6 +1075,154 @@ describe('PullRequestDetailSheet', () => {
     rerender(sheet(false, null))
     rerender(sheet(true, link))
     expect(await screen.findByText('合并未完成')).toBeInTheDocument()
+  })
+
+  it('records merge begin/success diagnostic lines', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const current = snapshot()
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(current),
+        merge: vi.fn().mockResolvedValue({
+          outcome: 'merged',
+          cliSucceeded: true,
+          cliFailureReason: null,
+          snapshot: {
+            ...current,
+            state: 'merged',
+            mergeable: false,
+            mergeState: 'terminal',
+            mergeConditions: [],
+          },
+          diagnostic: null,
+        }),
+      },
+    }
+    renderSheet()
+
+    fireEvent.click(await screen.findByRole('button', { name: '合并变更' }))
+
+    await waitFor(() => expect(info).toHaveBeenCalledWith('[pull-request] merge begin'))
+    expect(info).toHaveBeenCalledWith('[pull-request] merge success')
+    info.mockRestore()
+  })
+
+  it('records merge failed when the merge fails', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(snapshot()),
+        merge: vi.fn().mockRejectedValue(
+          new SdkError('平台拒绝了本次合并', 400, 'PullRequestMergeFailed', {
+            platform: 'github',
+            reason: 'rejected',
+          }),
+        ),
+      },
+    }
+    renderSheet()
+
+    fireEvent.click(await screen.findByRole('button', { name: '合并变更' }))
+
+    await waitFor(() => expect(info).toHaveBeenCalledWith('[pull-request] merge failed'))
+    expect(info).toHaveBeenCalledWith('[pull-request] merge begin')
+    info.mockRestore()
+  })
+
+  it('records merge unknown when the outcome is unknown', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(snapshot()),
+        merge: vi.fn().mockRejectedValue(new SdkError('结果未知', 0, 'OutcomeUnknown')),
+      },
+    }
+    renderSheet()
+
+    fireEvent.click(await screen.findByRole('button', { name: '合并变更' }))
+
+    await waitFor(() => expect(info).toHaveBeenCalledWith('[pull-request] merge unknown'))
+    info.mockRestore()
+  })
+
+  it('records merge needs-computer and sheet close on the openComputers path', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(snapshot()),
+        merge: vi.fn().mockRejectedValue(
+          new SdkError('Select a Computer', 409, 'PullRequestComputerRequired', {
+            reason: 'multiple_online',
+          }),
+        ),
+        listComputers: vi.fn().mockResolvedValue({ recentComputerId: null, items: [] }),
+      },
+    }
+    try {
+      renderSheet()
+
+      fireEvent.click(await screen.findByRole('button', { name: '合并变更' }))
+      await waitFor(() => expect(info).toHaveBeenCalledWith('[pull-request] merge needs-computer'))
+
+      fireEvent.click(await screen.findByRole('button', { name: '去添加一台' }))
+
+      expect(info).toHaveBeenCalledWith('[pull-request] sheet close')
+    } finally {
+      info.mockRestore()
+    }
+  })
+
+  it('records sheet open when the controlled open prop becomes true', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    client.current = {
+      pullRequest: { view: vi.fn().mockResolvedValue(snapshot()), merge: vi.fn() },
+    }
+    const link = pullRequestLink()
+    const sheet = (open: boolean) => (
+      <PullRequestDetailSheet
+        taskId="repo_1"
+        onAgentAction={vi.fn()}
+        link={link}
+        open={open}
+        onOpenChange={vi.fn()}
+      />
+    )
+    const { rerender } = render(sheet(false))
+    expect(info).not.toHaveBeenCalledWith('[pull-request] sheet open')
+
+    rerender(sheet(true))
+    await waitFor(() => expect(info).toHaveBeenCalledWith('[pull-request] sheet open'))
+    info.mockRestore()
+  })
+
+  it('records sheet close on the real close path (parent remounts by key)', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    client.current = {
+      pullRequest: { view: vi.fn().mockResolvedValue(snapshot()), merge: vi.fn() },
+    }
+    const link = pullRequestLink()
+    function Harness() {
+      const [current, setCurrent] = useState<typeof link | null>(link)
+      return (
+        <PullRequestDetailSheet
+          key={current?.canonicalUrl ?? 'closed'}
+          taskId="repo_1"
+          onAgentAction={vi.fn()}
+          link={current}
+          open={current !== null}
+          onOpenChange={(open) => {
+            if (!open) setCurrent(null)
+          }}
+        />
+      )
+    }
+    render(<Harness />)
+
+    await waitFor(() => expect(info).toHaveBeenCalledWith('[pull-request] sheet open'))
+
+    fireEvent.keyDown(document, { key: 'Escape', code: 'Escape' })
+    await waitFor(() => expect(info).toHaveBeenCalledWith('[pull-request] sheet close'))
+    info.mockRestore()
   })
 })
 

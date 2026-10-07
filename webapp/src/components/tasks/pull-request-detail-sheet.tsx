@@ -223,6 +223,7 @@ export function PullRequestDetailSheet({
     if (!link || mergingRef.current || pendingConfirmation || stale) return
     const client = getClient()
     if (!client) {
+      logMerge('failed')
       recordPullRequestMergeFailure(link, {
         message: '未连接服务器',
         uncertain: false,
@@ -233,6 +234,7 @@ export function PullRequestDetailSheet({
     mergingRef.current = true
     beginPullRequestMerge(link)
     try {
+      logMerge('begin')
       const result = await client.pullRequest.merge({
         taskId: taskId,
         url: canonicalLinkUrl(link),
@@ -244,14 +246,18 @@ export function PullRequestDetailSheet({
       setStale(false)
       setMergeResult(result)
       setExecutionComputer(result.executionComputer)
+      logMerge('success')
     } catch (caught) {
       const failedComputer = extractExecutionComputer(caught)
       if (failedComputer) setExecutionComputer(failedComputer)
       if (isComputerSelectionError(caught)) {
+        // 需要用户先选执行电脑：本次 begin 的终态，不留下悬空 begin。
+        logMerge('needs-computer')
         await showComputerSelection('view')
         return
       }
       handleMergeError(caught, (failure, pending) => {
+        logMerge(failure.uncertain ? 'unknown' : 'failed')
         setPendingConfirmation(pending)
         recordPullRequestMergeFailure(link, {
           ...failure,
@@ -287,6 +293,7 @@ export function PullRequestDetailSheet({
         mergingRef.current = true
         beginPullRequestMerge(link)
         try {
+          logMerge('begin')
           const result = await client.pullRequest.merge({
             taskId,
             url: canonicalLinkUrl(link),
@@ -297,14 +304,17 @@ export function PullRequestDetailSheet({
           setStale(false)
           setMergeResult(result)
           setExecutionComputer(result.executionComputer)
+          logMerge('success')
         } catch (caught) {
           const failedComputer = extractExecutionComputer(caught)
           if (failedComputer) setExecutionComputer(failedComputer)
           if (isComputerSelectionError(caught)) {
+            logMerge('needs-computer')
             await showComputerSelection('merge')
             return
           }
           handleMergeError(caught, (failure, pending) => {
+            logMerge(failure.uncertain ? 'unknown' : 'failed')
             setPendingConfirmation(pending)
             recordPullRequestMergeFailure(link, {
               ...failure,
@@ -346,11 +356,31 @@ export function PullRequestDetailSheet({
     [agentSubmitting, link, onAgentAction, snapshot],
   )
 
+  // open 由父组件受控，外部打开不会触发 vaul 的 onOpenChange，只能用 open prop 观察。
+  // close 必须放回 onOpenChange：父组件关闭时会把 key 从 URL 改成 'closed'，组件随即
+  // 卸载重挂，旧实例的 [open] effect 不会再以 open=false 跑，记不到 close。
+  const loggedOpenRef = useRef(false)
+  useEffect(() => {
+    if (!open || loggedOpenRef.current) return
+    loggedOpenRef.current = true
+    console.info('[pull-request] sheet open')
+  }, [open])
+  const handleOpenChange = useCallback(
+    (next: boolean) => {
+      if (!next && loggedOpenRef.current) {
+        loggedOpenRef.current = false
+        console.info('[pull-request] sheet close')
+      }
+      onOpenChange(next)
+    },
+    [onOpenChange],
+  )
+
   const actions = snapshot && !pendingConfirmation ? getPullRequestAction(snapshot) : null
   const selectingComputer =
     computerOptions !== null || computerOptionsLoading || computerOptionsError !== null
   const openComputers = () => {
-    onOpenChange(false)
+    handleOpenChange(false)
     window.location.assign('/computers')
   }
   const computerSelectionView = (
@@ -439,7 +469,7 @@ export function PullRequestDetailSheet({
       </div>
     ) : null
   return (
-    <Drawer open={open} onOpenChange={onOpenChange}>
+    <Drawer open={open} onOpenChange={handleOpenChange}>
       <DrawerContent className="max-h-[85vh]">
         <DrawerHeader className="space-y-1 text-left">
           <div className="flex items-center gap-2">
@@ -533,6 +563,11 @@ export function PullRequestDetailSheet({
       </DrawerContent>
     </Drawer>
   )
+}
+
+/** 合并打点：每个 begin 都必须落到一个终态（success / failed / unknown / needs-computer）。 */
+function logMerge(stage: 'begin' | 'success' | 'failed' | 'unknown' | 'needs-computer'): void {
+  console.info(`[pull-request] merge ${stage}`)
 }
 
 function handleMergeError(
