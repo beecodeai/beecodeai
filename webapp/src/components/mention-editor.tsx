@@ -244,7 +244,8 @@ export function parseMarkdownToNodes(
     }
   }
 
-  return nodes.length > 0 ? nodes : [{ type: 'text', text: '' }]
+  // 空输入返回空段落内容；TipTap 不接受 text:'' 的空文本节点（RangeError）。
+  return nodes
 }
 
 // --- Component Helper ---

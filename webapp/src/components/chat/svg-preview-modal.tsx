@@ -115,6 +115,7 @@ export function SvgPreviewModal({ svgContent, onClose }: SvgPreviewModalProps) {
         <DialogPrimitive.Content
           className="fixed inset-0 z-50 flex items-center justify-center p-0 outline-none"
           onPointerDownOutside={(e) => e.preventDefault()}
+          aria-describedby={undefined}
         >
           <button
             type="button"

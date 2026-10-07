@@ -135,7 +135,7 @@ describe('parseMarkdownToNodes', () => {
 
   it('空字符串', () => {
     const nodes = parseMarkdownToNodes('')
-    expect(nodes).toEqual([{ type: 'text', text: '' }])
+    expect(nodes).toEqual([])
   })
 
   it('mention 节点 label 不含 @ 前缀', () => {

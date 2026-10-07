@@ -34,6 +34,7 @@ import { APP_ENV, deploymentDisplayName } from '@/constants/env'
 import {
   enqueueDownload,
   extractFilename,
+  resetFileDownloadPluginForTests,
   sanitizeFilename,
   saveLocalText,
 } from '@/plugins/file-download'
@@ -80,6 +81,7 @@ describe('sanitizeFilename', () => {
 describe('enqueueDownload', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    resetFileDownloadPluginForTests()
     mocks.platform = 'web'
     delete (window as unknown as { Capacitor?: unknown }).Capacitor
     mocks.readdir.mockResolvedValue({ files: [] })
@@ -240,6 +242,7 @@ describe('enqueueDownload', () => {
 describe('saveLocalText', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    resetFileDownloadPluginForTests()
     mocks.platform = 'web'
     delete (window as unknown as { Capacitor?: unknown }).Capacitor
     mocks.writeFile.mockResolvedValue(undefined)
@@ -322,5 +325,20 @@ describe('saveLocalText', () => {
     await saveLocalText('hello', '../bad:name.log')
 
     expect(saveLocalFile).toHaveBeenCalledWith({ text: 'hello', filename: '_bad_name.log' })
+  })
+
+  it('Android 下载与文本保存共用一次 FileDownload 注册', async () => {
+    mocks.platform = 'android'
+    vi.stubGlobal('Capacitor', { isNativePlatform: () => true })
+    const nativeEnqueue = vi.fn().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
+    const saveLocalFile = vi.fn().mockResolvedValue({ status: 'saved' })
+    mocks.registerPlugin.mockReturnValue({ enqueueDownload: nativeEnqueue, saveLocalFile })
+
+    await enqueueDownload({ url: 'http://server.test/file', filename: 'a.bin' })
+    await saveLocalText('hello', 'b.log')
+
+    expect(mocks.registerPlugin).toHaveBeenCalledTimes(1)
+    expect(mocks.registerPlugin).toHaveBeenCalledWith('FileDownload')
+    expect(saveLocalFile).toHaveBeenCalledWith({ text: 'hello', filename: 'b.log' })
   })
 })
