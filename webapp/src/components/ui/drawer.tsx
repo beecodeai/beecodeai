@@ -1,8 +1,33 @@
 import * as React from 'react'
 import { Drawer as VaulDrawer } from 'vaul'
 import { cn } from '@/lib/utils'
+import { pushOverlayBackHandler } from '@/navigation/overlay-back'
 
-const Drawer = VaulDrawer.Root
+type DrawerRootProps = React.ComponentPropsWithoutRef<typeof VaulDrawer.Root>
+
+/**
+ * 底部抽屉的统一入口（vaul Root 的包装）。
+ *
+ * Android 系统返回键在这里一处接管：抽屉打开且受控时注册覆盖层返回处理器，
+ * handler 走 onOpenChange(false)——与点遮罩、按 Esc 完全同一条关闭路径，
+ * 关闭或卸载时自动注销。调用方不要再各自 pushOverlayBackHandler：会重复注册，
+ * 且嵌套弹层重注册的顺序会错乱、返回时关错层。
+ *
+ * 只依赖 open 注册（回调用 ref 读）：调用方普遍传内联 onOpenChange，
+ * 若把它写进依赖，每次渲染都会注销后重注册，把父抽屉顶到覆盖层栈顶。
+ */
+function Drawer({ open, onOpenChange, ...props }: DrawerRootProps) {
+  const onOpenChangeRef = React.useRef(onOpenChange)
+  onOpenChangeRef.current = onOpenChange
+
+  React.useEffect(() => {
+    if (open !== true || !onOpenChangeRef.current) return
+    return pushOverlayBackHandler(() => onOpenChangeRef.current?.(false))
+  }, [open])
+
+  return <VaulDrawer.Root open={open} onOpenChange={onOpenChange} {...props} />
+}
+
 const DrawerTrigger = VaulDrawer.Trigger
 const DrawerClose = VaulDrawer.Close
 const DrawerPortal = VaulDrawer.Portal

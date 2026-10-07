@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
-import { pushOverlayBackHandler } from '@/navigation/overlay-back'
 import { getClient } from '@/services/agent-client'
 import { useUserStore } from '@/services/user-store'
 import { useUserCardStore } from './user-card-store'
@@ -26,12 +25,8 @@ export function UserCardSheet() {
   const fetchedRef = useRef<number | null>(null)
 
   useEffect(() => {
-    if (userId === null) {
-      fetchedRef.current = null
-      return
-    }
-    return pushOverlayBackHandler(close)
-  }, [userId, close])
+    if (userId === null) fetchedRef.current = null
+  }, [userId])
 
   useEffect(() => {
     if (userId === null) {
