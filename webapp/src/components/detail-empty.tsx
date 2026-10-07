@@ -9,9 +9,11 @@ interface EmptyStateProps {
   icon: typeof ListTodo
   title: string
   description: string
+  /** 可选的起步引导，一行小字 */
+  hint?: string
 }
 
-function EmptyState({ icon: Icon, title, description }: EmptyStateProps) {
+function EmptyState({ icon: Icon, title, description, hint }: EmptyStateProps) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
       <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-muted">
@@ -19,6 +21,7 @@ function EmptyState({ icon: Icon, title, description }: EmptyStateProps) {
       </div>
       <p className="text-[15px] font-medium text-foreground">{title}</p>
       <p className="text-sm text-muted-foreground">{description}</p>
+      {hint && <p className="text-xs text-muted-foreground/70">{hint}</p>}
     </div>
   )
 }
@@ -38,7 +41,8 @@ export function SettingsEmpty() {
     <EmptyState
       icon={Settings}
       title="从左侧选择一项设置"
-      description="智能体 / 电脑 / 模型 / 代码库 等"
+      description="在这里管理你的电脑、智能体、模型、代码库和凭证"
+      hint="第一次使用？先添加电脑，再创建智能体"
     />
   )
 }
