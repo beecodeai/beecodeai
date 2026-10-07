@@ -292,6 +292,9 @@ export function RepoForm() {
     }
   }
 
+  // 保存成功后只回写本 Tab 的字段，不做整表重灌：
+  // 既让 dirty 收敛（可空字段清空后 server 保持原值，本地也要回到该值），
+  // 又避免冲掉另一个 Tab 未保存的编辑。
   function syncBasicFrom(next: RepoConfig | undefined) {
     if (!next) return
     setName(next.name)
