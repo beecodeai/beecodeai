@@ -106,6 +106,10 @@ test('Credential two-scope management reads back from the real Server', async ({
   await page.reload()
   await expect(page.getByPlaceholder('例如 阿里云 OSS')).toHaveValue(updatedName)
 
+  // SSOT：改名写回 store，全局凭证列表立即显示新名。
+  await page.goto('/credentials')
+  await expect(page.getByText(updatedName, { exact: true })).toBeVisible()
+
   // 删除：回到全局凭证列表
   await page.goto('/credentials/' + id + '/detail')
   await page.getByRole('button', { name: '删除', exact: true }).click()
@@ -133,6 +137,10 @@ test('Credential two-scope management reads back from the real Server', async ({
     envText: '',
     files: [],
   })
+
+  // SSOT：新建写回 store，全局凭证列表立即显示该个人凭证。
+  await page.goto('/credentials')
+  await expect(page.getByText(runPrefix + ' Personal', { exact: true })).toBeVisible()
 
   await rpc(request, 'repo/delete', { id: repo.id })
 
