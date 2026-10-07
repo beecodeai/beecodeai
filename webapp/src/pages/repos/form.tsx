@@ -18,7 +18,7 @@ import {
   Trash2,
   Users,
 } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type ElementType, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { toast } from 'sonner'
 import { DeletionImpactList } from '@/components/deletion-impact-list'
@@ -34,17 +34,20 @@ import {
   DrawerFooter,
   DrawerHeader,
   DrawerTitle,
+  FormCard,
   FormField,
   Input,
+  Switch,
   Textarea,
 } from '@/components/ui'
 import type { RepoType } from '@/lib/schemas/repos-api'
 import { errorText, isSdkError } from '@/lib/sdk'
+import { cn } from '@/lib/utils'
 import { getClient } from '@/services/agent-client'
 import { getComputerLabel } from '@/services/computer-ownership'
 import { useComputerStore } from '@/services/computer-store'
 import { tasksAffectedByRepo } from '@/services/deletion-impact'
-import { useRepoStore } from '@/services/repo-store'
+import { type RepoConfig, useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { RepoSetupField } from './repo-setup-fields'
@@ -84,6 +87,7 @@ export function RepoForm() {
     () => repo?.workdirCacheSource ?? 'repo_file',
   )
   const [workdirCacheJson, setWorkdirCacheJson] = useState(() => repo?.workdirCacheJson ?? '')
+  const [activeTab, setActiveTab] = useState<'basic' | 'workspace'>('basic')
   const [saving, setSaving] = useState(false)
   const [pinning, setPinning] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -184,25 +188,26 @@ export function RepoForm() {
       (repoType === 'git' && Boolean(gitUrl.trim())) ||
       (computerId !== null && !validateLocalPathFormat(localPath)))
 
-  const hasChanges = repo
-    ? isLocalPath
-      ? name.trim() !== repo.name ||
-        computerId !== repo.computerId ||
-        localPath !== (repo.localPath ?? '') ||
-        description !== (repo.description ?? '')
-      : isGit
-        ? name.trim() !== repo.name ||
-          description !== (repo.description ?? '') ||
-          gitUrl !== (repo.gitUrl ?? '') ||
-          branch !== repo.branch ||
-          subdirectory !== (repo.subdirectory ?? '') ||
-          allowInitScript !== (repo.allowInitScript ?? false) ||
-          initSource !== repo.initSource ||
-          (initSource === 'database' && initSh !== (repo.initSh ?? '')) ||
-          workdirCacheSource !== repo.workdirCacheSource ||
-          (workdirCacheSource === 'database' && workdirCacheJson !== (repo.workdirCacheJson ?? ''))
-        : name.trim() !== repo.name || description !== (repo.description ?? '')
-    : false
+  const basicDirty =
+    repo === undefined
+      ? false
+      : name.trim() !== repo.name ||
+        description !== (repo.description ?? '') ||
+        (isLocalPath
+          ? computerId !== repo.computerId || localPath !== (repo.localPath ?? '')
+          : isGit
+            ? gitUrl !== (repo.gitUrl ?? '') || branch !== repo.branch
+            : false)
+
+  const workspaceDirty =
+    repo !== undefined &&
+    isGit &&
+    (subdirectory !== (repo.subdirectory ?? '') ||
+      allowInitScript !== (repo.allowInitScript ?? false) ||
+      initSource !== repo.initSource ||
+      (initSource === 'database' && initSh !== (repo.initSh ?? '')) ||
+      workdirCacheSource !== repo.workdirCacheSource ||
+      (workdirCacheSource === 'database' && workdirCacheJson !== (repo.workdirCacheJson ?? '')))
 
   function handleTypeChange(type: RepoType) {
     setError('')
@@ -219,7 +224,7 @@ export function RepoForm() {
     }
   }
 
-  function handleSave() {
+  function handleCreate() {
     if (!isEdit) {
       // 创建前置校验
       if (!normalizedName) {
@@ -285,50 +290,84 @@ export function RepoForm() {
         })
       return
     }
+  }
 
+  function syncBasicFrom(next: RepoConfig | undefined) {
+    if (!next) return
+    setName(next.name)
+    setDescription(next.description ?? '')
+    setGitUrl(next.gitUrl ?? '')
+    setBranch(next.branch)
+    setComputerId(next.computerId)
+    setLocalPath(next.localPath ?? '')
+  }
+
+  function syncWorkspaceFrom(next: RepoConfig | undefined) {
+    if (!next) return
+    setSubdirectory(next.subdirectory ?? '')
+    setAllowInitScript(next.allowInitScript ?? false)
+    setInitSource(next.initSource)
+    setInitSh(next.initSh ?? '')
+    setWorkdirCacheSource(next.workdirCacheSource)
+    setWorkdirCacheJson(next.workdirCacheJson ?? '')
+  }
+
+  function submitBasic() {
     if (!repo) return
-    // localPath 类型必须校验路径非空
-    if (isLocalPath && !computerId) {
-      setError('请选择电脑')
+    if (!normalizedName) {
+      setError('请输入名称')
       return
     }
-    if (isLocalPath && !localPath.trim()) {
-      setError('请输入本地路径')
-      return
+    if (isLocalPath) {
+      if (!computerId) {
+        setError('请选择电脑')
+        return
+      }
+      const pathErr = validateLocalPathFormat(localPath)
+      if (pathErr) {
+        setError(pathErr)
+        return
+      }
     }
     if (isGit && !gitUrl.trim()) {
       setError('请输入 Git 仓库地址')
       return
     }
-
     setSaving(true)
     setError('')
-
     const base = { name: name.trim(), description: description || undefined }
-
     updateRepo(
       repo.id,
       isLocalPath
-        ? {
-            ...base,
-            computerId: computerId as number,
-            localPath: localPath || null,
-          }
+        ? { ...base, computerId: computerId as number, localPath: localPath || null }
         : isGit
-          ? {
-              ...base,
-              gitUrl: gitUrl || undefined,
-              branch: branch || undefined,
-              subdirectory: subdirectory || null,
-              allowInitScript,
-              initSh: initSource === 'database' ? initSh : null,
-              workdirCacheJson: workdirCacheSource === 'database' ? workdirCacheJson : null,
-            }
+          ? { ...base, gitUrl: gitUrl || undefined, branch: branch || undefined }
           : base,
     )
       .then(() => {
-        // 保存后留在本页；清掉 hydration 守卫，用服务端实体重灌表单以清除 dirty
-        hydratedRepoId.current = null
+        syncBasicFrom(useRepoStore.getState().getRepo(repo.id))
+        toast.success('保存成功')
+      })
+      .catch((e) => {
+        setError(errorText(e))
+      })
+      .finally(() => {
+        setSaving(false)
+      })
+  }
+
+  function submitWorkspace() {
+    if (!repo) return
+    setSaving(true)
+    setError('')
+    updateRepo(repo.id, {
+      subdirectory: subdirectory || null,
+      allowInitScript,
+      initSh: initSource === 'database' ? initSh : null,
+      workdirCacheJson: workdirCacheSource === 'database' ? workdirCacheJson : null,
+    })
+      .then(() => {
+        syncWorkspaceFrom(useRepoStore.getState().getRepo(repo.id))
         toast.success('保存成功')
       })
       .catch((e) => {
@@ -570,20 +609,6 @@ export function RepoForm() {
               </FormField>
             ) : null}
           </div>
-
-          {repoType === 'git' ? (
-            <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-              智能体会把代码克隆到固定工作目录，并从仓库根目录启动。
-            </p>
-          ) : repoType === 'local_path' ? (
-            <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-              智能体从固定任务目录启动，需要操作代码时自行进入该路径。艺爪编程不创建或清理该路径。
-            </p>
-          ) : (
-            <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-              不准备代码库，智能体直接在当前任务的临时工作目录中工作。
-            </p>
-          )}
         </div>
 
         <PickerModal
@@ -615,7 +640,7 @@ export function RepoForm() {
             variant="primary"
             size="lg"
             className="w-full"
-            onClick={handleSave}
+            onClick={handleCreate}
             disabled={!canSave}
           >
             {saving && <Loader2 size={16} className="animate-spin mr-1.5" />}
@@ -704,205 +729,205 @@ export function RepoForm() {
         }
       />
 
-      {/* Form */}
-      <div className="flex-1 overflow-auto">
-        <div className="mt-2 divide-y divide-border">
-          <FormField label="名称" required>
-            <Input value={name} onChange={(event) => setName(event.target.value)} />
-          </FormField>
+      {isGit && <DetailTabBar active={activeTab} onChange={setActiveTab} />}
 
-          {isLocalPath && (
-            <FormField label="电脑" required>
-              <button
-                type="button"
-                className="w-full truncate rounded-md border border-input px-3 py-2 text-left text-sm"
-                onClick={() => setShowComputerPicker(true)}
-              >
-                {computerId ? getComputerLabel(computerId, computers) : '选择电脑'}
-              </button>
-            </FormField>
-          )}
-
-          <FormField label="类型">
-            <div className="flex items-center gap-2 text-sm text-muted-foreground">
-              {isLocalPath ? (
-                <>
-                  <FolderOpen size={16} />
-                  本地路径
-                </>
-              ) : isGit ? (
-                <>
-                  <GitBranch size={16} />
-                  Git 仓库
-                </>
-              ) : (
-                <>
-                  <FolderOpen size={16} />
-                  临时目录
-                </>
-              )}
-            </div>
-          </FormField>
-
-          <FormField label="描述">
-            <Textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="代码库描述（可选）"
-              autoHeight
-            />
-          </FormField>
-
-          {isLocalPath ? (
-            <FormField label="本地路径">
-              <div className="flex items-center gap-2">
-                <FolderOpen size={16} className="text-muted-foreground shrink-0" />
+      <div
+        className="flex-1 overflow-auto bg-muted/30"
+        style={{ paddingBottom: 'var(--safe-area-bottom)' }}
+      >
+        {isGit && activeTab === 'workspace' ? (
+          <FormCard className="mt-4">
+            <FormField label="工作子目录">
+              <div className="space-y-1">
                 <Input
                   type="text"
-                  value={localPath}
-                  onChange={(e) => setLocalPath(e.target.value)}
-                  placeholder="例如 C:\\work\\project 或 ~/my-project"
-                  className="flex-1"
+                  value={subdirectory}
+                  onChange={(e) => setSubdirectory(e.target.value)}
+                  placeholder="留空表示仓库根目录"
                 />
+                <p className="text-xs text-muted-foreground/60">智能体的建议工作范围。</p>
               </div>
             </FormField>
-          ) : isGit ? (
-            <>
-              <FormField label="Git 仓库地址">
-                <div className="flex items-center gap-2">
-                  <GitBranch size={16} className="text-muted-foreground shrink-0" />
-                  <Input
-                    type="text"
-                    value={gitUrl}
-                    onChange={(e) => setGitUrl(e.target.value)}
-                    placeholder="https://github.com/user/repo.git"
-                    className="flex-1"
-                  />
-                </div>
-              </FormField>
-
-              <FormField label="默认分支">
-                <Input
-                  type="text"
-                  value={branch}
-                  onChange={(e) => setBranch(e.target.value)}
-                  placeholder="main"
-                />
-              </FormField>
-
-              <FormField label="工作子目录">
-                <div className="space-y-1">
-                  <Input
-                    type="text"
-                    value={subdirectory}
-                    onChange={(e) => setSubdirectory(e.target.value)}
-                    placeholder="留空表示仓库根目录"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    作为智能体的建议工作范围；编程引擎仍从仓库根目录启动。
+            <CardDivider />
+            <FormField label="初始化脚本">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-sm">允许执行代码库初始化（init/cache）</p>
+                  <p className="mt-1 text-xs text-muted-foreground/60">
+                    开启后会执行所选来源的初始化脚本和工作目录缓存命令：Linux 与 macOS 执行，Windows
+                    只拉取源码
                   </p>
                 </div>
-              </FormField>
-
-              <FormField label="初始化脚本">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm">允许执行代码库初始化（init/cache）</p>
-                    <p className="text-xs text-muted-foreground">
-                      开启后会执行所选来源的初始化脚本和工作目录缓存命令：Linux 与 macOS
-                      执行，Windows 只拉取源码
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={allowInitScript}
-                    onClick={() => setAllowInitScript(!allowInitScript)}
-                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${
-                      allowInitScript ? 'bg-primary' : 'bg-input'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                        allowInitScript ? 'translate-x-6' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </div>
-              </FormField>
-              <RepoSetupField
-                kind="init"
-                label="init.sh 来源"
-                filePath=".beecodeai/init.sh"
-                source={initSource}
-                value={initSh}
-                onSourceChange={setInitSource}
-                onValueChange={setInitSh}
-              />
-              <RepoSetupField
-                kind="workdir-cache"
-                label="工作目录缓存来源"
-                filePath=".beecodeai/workdir-cache.json"
-                source={workdirCacheSource}
-                value={workdirCacheJson}
-                onSourceChange={setWorkdirCacheSource}
-                onValueChange={setWorkdirCacheJson}
-              />
-            </>
-          ) : null}
-
-          <FormField label="成员">
-            <button
-              type="button"
-              onClick={() => navigate(`/repos/${repo.id}/members`)}
-              className="flex w-full items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2.5 text-left active:bg-muted"
-            >
-              <span className="flex items-center gap-2 text-sm text-foreground">
-                <Users size={16} className="text-muted-foreground" />
-                {repo.members.length} 位用户 · {activeAgentCount} 个智能体
-              </span>
-              <ChevronRight size={16} className="shrink-0 text-muted-foreground" />
-            </button>
-          </FormField>
-
-          <FormField label="凭证">
-            <button
-              type="button"
-              onClick={() => navigate(`/repos/${repo.id}/credentials`)}
-              className="flex w-full items-center justify-between gap-2 rounded-lg bg-muted/40 px-3 py-2.5 text-left active:bg-muted"
-            >
-              <span className="flex items-center gap-2 text-sm text-foreground">
-                <Key size={16} className="text-muted-foreground" />
-                {ownedCredentials.loading
-                  ? '加载中…'
-                  : `${ownedCredentials.owned.length} 个可用凭证` +
-                    (ownedCredentials.autoCount > 0
-                      ? ` · ${ownedCredentials.autoCount} 个自动授权（新任务）`
-                      : '')}
-              </span>
-              <ChevronRight size={16} className="shrink-0 text-muted-foreground" />
-            </button>
-            {ownedCredentials.error && (
-              <p className="mt-1 text-xs text-destructive">{ownedCredentials.error}</p>
-            )}
-          </FormField>
-        </div>
-
-        {isLocalPath ? (
-          <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-            智能体从固定任务目录启动，需要操作代码时自行进入该路径。艺爪编程不创建或清理该路径。
-          </p>
-        ) : isGit ? (
-          <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-            智能体会把代码克隆到固定工作目录，并从仓库根目录启动。
-          </p>
+                <Switch checked={allowInitScript} onCheckedChange={setAllowInitScript} />
+              </div>
+            </FormField>
+            <CardDivider />
+            <RepoSetupField
+              kind="init"
+              label="init.sh 来源"
+              filePath=".beecodeai/init.sh"
+              source={initSource}
+              value={initSh}
+              onSourceChange={setInitSource}
+              onValueChange={setInitSh}
+            />
+            <CardDivider />
+            <RepoSetupField
+              kind="workdir-cache"
+              label="工作目录缓存来源"
+              filePath=".beecodeai/workdir-cache.json"
+              source={workdirCacheSource}
+              value={workdirCacheJson}
+              onSourceChange={setWorkdirCacheSource}
+              onValueChange={setWorkdirCacheJson}
+            />
+            <SaveBlock
+              error={error}
+              saving={saving}
+              disabled={!workspaceDirty || saving}
+              onClick={submitWorkspace}
+            />
+          </FormCard>
         ) : (
-          <p className="px-4 py-3 text-xs text-muted-foreground leading-relaxed">
-            不准备代码库，智能体直接在当前任务的临时工作目录中工作。
-          </p>
-        )}
+          <>
+            <FormCard className="mt-4">
+              <FormField label="名称" required>
+                <Input value={name} onChange={(event) => setName(event.target.value)} />
+              </FormField>
+              <CardDivider />
+              <FormField label="描述">
+                <Textarea
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="代码库描述（可选）"
+                  autoHeight
+                />
+              </FormField>
+              <CardDivider />
+              <InfoRow
+                label="类型"
+                value={isGit ? 'Git 仓库' : isLocalPath ? '本地路径' : '临时目录'}
+                valueIcon={isGit ? GitBranch : FolderOpen}
+              />
+              {isLocalPath && (
+                <>
+                  <CardDivider />
+                  <FormField label="电脑" required>
+                    <button
+                      type="button"
+                      className="w-full truncate rounded-md border border-input px-3 py-2 text-left text-sm"
+                      onClick={() => setShowComputerPicker(true)}
+                    >
+                      {computerId ? getComputerLabel(computerId, computers) : '选择电脑'}
+                    </button>
+                  </FormField>
+                  <CardDivider />
+                  <FormField label="本地路径" required>
+                    <div className="flex items-center gap-2">
+                      <FolderOpen size={16} className="shrink-0 text-muted-foreground" />
+                      <Input
+                        type="text"
+                        value={localPath}
+                        onChange={(e) => {
+                          setLocalPath(e.target.value)
+                          setError('')
+                        }}
+                        placeholder="例如 C:\\work\\project 或 ~/my-project"
+                        className="flex-1"
+                      />
+                    </div>
+                  </FormField>
+                </>
+              )}
+              {isGit && (
+                <>
+                  <CardDivider />
+                  <FormField label="Git 仓库地址">
+                    <div className="flex items-center gap-2">
+                      <GitBranch size={16} className="shrink-0 text-muted-foreground" />
+                      <Input
+                        type="text"
+                        value={gitUrl}
+                        onChange={(e) => setGitUrl(e.target.value)}
+                        placeholder="https://github.com/user/repo.git"
+                        className="flex-1"
+                      />
+                    </div>
+                  </FormField>
+                  <CardDivider />
+                  <FormField label="默认分支">
+                    <Input
+                      type="text"
+                      value={branch}
+                      onChange={(e) => setBranch(e.target.value)}
+                      placeholder="main"
+                    />
+                  </FormField>
+                </>
+              )}
+              <SaveBlock
+                error={error}
+                saving={saving}
+                disabled={!basicDirty || saving}
+                onClick={submitBasic}
+              />
+            </FormCard>
 
-        <p className="px-4 py-3 text-center text-[11px] text-muted-foreground">ID {repo.id}</p>
+            <SectionLabel>关联</SectionLabel>
+            <FormCard>
+              <EntryRow
+                icon={Users}
+                label="成员"
+                value={`${repo.members.length} 位用户 · ${activeAgentCount} 个智能体`}
+                onClick={() => navigate(`/repos/${repo.id}/members`)}
+              />
+              <CardDivider />
+              <EntryRow
+                icon={Key}
+                label="凭证"
+                value={
+                  ownedCredentials.loading
+                    ? '加载中…'
+                    : ownedCredentials.owned.length +
+                      ' 个可用凭证' +
+                      (ownedCredentials.autoCount > 0
+                        ? ` · ${ownedCredentials.autoCount} 个自动授权（新任务）`
+                        : '')
+                }
+                onClick={() => navigate(`/repos/${repo.id}/credentials`)}
+              />
+              <CardDivider />
+              <EntryRow
+                icon={Brain}
+                label="记忆"
+                value={memoryCount !== undefined ? String(memoryCount) : ''}
+                onClick={() => navigate(`/repos/${repo.id}/memories`)}
+              />
+            </FormCard>
+            {ownedCredentials.error && (
+              <p className="px-4 pt-2 text-xs text-destructive">{ownedCredentials.error}</p>
+            )}
+
+            <SectionLabel>危险操作</SectionLabel>
+            <div className="px-4 pb-6">
+              <Button
+                variant="outline"
+                size="lg"
+                className="w-full border-destructive/30 text-destructive"
+                onClick={() => void openDeleteSheet()}
+                disabled={deleting}
+              >
+                {deleting && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+                <Trash2 size={16} className="mr-1.5" />
+                删除代码库
+              </Button>
+            </div>
+
+            <p className="px-4 pb-6 pt-2 text-center text-[11px] text-muted-foreground">
+              ID {repo.id}
+            </p>
+          </>
+        )}
       </div>
 
       <PickerModal
@@ -917,49 +942,6 @@ export function RepoForm() {
         }}
         onClose={() => setShowComputerPicker(false)}
       />
-
-      <PageFooter className="space-y-2">
-        {error && (
-          <div className="flex items-start gap-2 px-3 py-2.5 rounded-lg bg-destructive/10 text-destructive text-sm">
-            <span className="shrink-0 mt-0.5">⚠</span>
-            <span>{error}</span>
-          </div>
-        )}
-        <Button
-          variant="outline"
-          size="lg"
-          className="w-full"
-          onClick={() => navigate(`/repos/${repo.id}/memories`)}
-        >
-          <Brain size={16} className="mr-1.5" />
-          记忆
-          {memoryCount !== undefined && (
-            <span className="ml-1.5 text-muted-foreground">{memoryCount}</span>
-          )}
-        </Button>
-        <Button
-          variant="primary"
-          size="lg"
-          className="w-full"
-          onClick={handleSave}
-          disabled={!hasChanges || saving}
-        >
-          {saving && <Loader2 size={16} className="animate-spin mr-1.5" />}
-          <Save size={16} className="mr-1.5" />
-          保存
-        </Button>
-        <Button
-          variant="outline"
-          size="lg"
-          className="w-full border-destructive/30 text-destructive"
-          onClick={() => void openDeleteSheet()}
-          disabled={deleting}
-        >
-          {deleting && <Loader2 size={16} className="animate-spin mr-1.5" />}
-          <Trash2 size={16} className="mr-1.5" />
-          删除代码库
-        </Button>
-      </PageFooter>
 
       <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
         <DrawerContent>
@@ -995,5 +977,135 @@ export function RepoForm() {
         </DrawerContent>
       </Drawer>
     </PageLayout>
+  )
+}
+
+function DetailTabBar({
+  active,
+  onChange,
+}: {
+  active: 'basic' | 'workspace'
+  onChange: (tab: 'basic' | 'workspace') => void
+}) {
+  const tabs: ReadonlyArray<{ key: 'basic' | 'workspace'; label: string }> = [
+    { key: 'basic', label: '基本信息' },
+    { key: 'workspace', label: '工作区' },
+  ]
+  return (
+    <div
+      role="tablist"
+      aria-label="代码库详情"
+      className="grid shrink-0 grid-cols-2 border-b border-border px-4"
+    >
+      {tabs.map((tab) => {
+        const isActive = active === tab.key
+        return (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => onChange(tab.key)}
+            className={cn(
+              'relative inline-flex h-11 items-center justify-center text-[16px] transition-colors',
+              isActive ? 'font-semibold text-foreground' : 'text-muted-foreground',
+            )}
+          >
+            <span className="relative inline-flex h-11 items-center">
+              {tab.label}
+              {isActive && (
+                <span
+                  aria-hidden
+                  className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary"
+                />
+              )}
+            </span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+function SectionLabel({ children }: { children: ReactNode }) {
+  return (
+    <div className="px-4 pt-5 pb-2 text-[13px] font-semibold text-muted-foreground">{children}</div>
+  )
+}
+
+function CardDivider() {
+  return <div className="mx-4 h-px bg-border" />
+}
+
+function EntryRow({
+  icon: Icon,
+  label,
+  value,
+  onClick,
+}: {
+  icon: ElementType
+  label: string
+  value: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="flex min-h-[52px] w-full items-center gap-3 px-4 py-3.5 text-left transition-colors active:bg-muted/40"
+    >
+      <Icon size={18} className="shrink-0 text-muted-foreground" />
+      <span className="flex-1 text-[15px] text-foreground">{label}</span>
+      {value && <span className="min-w-0 truncate text-sm text-muted-foreground">{value}</span>}
+      <ChevronRight size={16} className="shrink-0 text-muted-foreground/50" />
+    </button>
+  )
+}
+
+function InfoRow({
+  label,
+  value,
+  valueIcon: ValueIcon,
+}: {
+  label: string
+  value: string
+  valueIcon?: ElementType
+}) {
+  return (
+    <div className="flex min-h-[52px] items-center gap-3 px-4 py-3.5">
+      <span className="text-[15px] text-muted-foreground">{label}</span>
+      <span className="ml-auto flex min-w-0 items-center gap-1.5 text-[15px] text-foreground">
+        {ValueIcon && <ValueIcon size={16} className="shrink-0 text-muted-foreground" />}
+        {value}
+      </span>
+    </div>
+  )
+}
+
+function SaveBlock({
+  error,
+  disabled,
+  saving,
+  onClick,
+}: {
+  error: string
+  disabled: boolean
+  saving: boolean
+  onClick: () => void
+}) {
+  return (
+    <div className="px-4 pt-1 pb-4">
+      {error && (
+        <div className="mb-3 flex items-start gap-2 rounded-lg bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+          <span className="mt-0.5 shrink-0">⚠</span>
+          <span>{error}</span>
+        </div>
+      )}
+      <Button variant="primary" size="lg" className="w-full" onClick={onClick} disabled={disabled}>
+        {saving && <Loader2 size={16} className="mr-1.5 animate-spin" />}
+        <Save size={16} className="mr-1.5" />
+        保存
+      </Button>
+    </div>
   )
 }
