@@ -37,8 +37,8 @@ test('connects to the configured Server health endpoint', async ({ page }) => {
     url.endsWith('/api/modelProvider/list'),
   ).length
   await page.getByRole('button', { name: '我的', exact: true }).click()
-  await page.getByRole('button', { name: '我的模型', exact: true }).click()
-  await expect(page.getByRole('heading', { name: '我的模型' })).toBeVisible()
+  await page.getByRole('button', { name: '模型', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '模型' })).toBeVisible()
   await expect
     .poll(
       () =>
