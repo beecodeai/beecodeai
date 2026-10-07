@@ -445,9 +445,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   )
   await page.goto(`/agents/${brokenAgent.id}`)
   expect((await brokenAgentListPromise).status()).toBe(200)
-  await expect(
-    page.getByText(`自配模型配置不可用 · 配置 #${id} · ${models[0]!.id}`),
-  ).toBeVisible()
+  await expect(page.getByText(`自配模型配置不可用 · 配置 #${id} · ${models[0]!.id}`)).toBeVisible()
   const descriptionInput = page.getByPlaceholder('可选，智能体的描述信息')
   const saveButton = page.getByRole('button', { name: '保存', exact: true })
   let brokenAgentUpdate: APIResponse | undefined
@@ -472,9 +470,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   // 编辑保存后留在 Agent 详情页
   await expect(page).toHaveURL(new RegExp('/agents/' + brokenAgent.id + '$'))
   await page.goto(`/agents/${brokenAgent.id}`)
-  await expect(
-    page.getByText(`自配模型配置不可用 · 配置 #${id} · ${models[0]!.id}`),
-  ).toBeVisible()
+  await expect(page.getByText(`自配模型配置不可用 · 配置 #${id} · ${models[0]!.id}`)).toBeVisible()
   await expect(page.getByPlaceholder('可选，智能体的描述信息')).toHaveValue(
     '坏引用仍可编辑非模型字段',
   )

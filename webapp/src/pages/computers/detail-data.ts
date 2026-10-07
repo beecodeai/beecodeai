@@ -219,6 +219,7 @@ export function useComputerDetailData(computerId: number | undefined) {
     [],
   )
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: computerId 只作路由切换的失效触发器，effect 内不直接消费；删掉会丢「切换电脑后升级状态不重置」的路径。
   useEffect(() => {
     // 路由切到另一台电脑时，上一台的升级状态立即失效
     setUpgrade({ phase: 'idle', target: null, message: null })
