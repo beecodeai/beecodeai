@@ -96,7 +96,9 @@ function ensureLifecycleInitialized(): void {
       void useBackupStatusStore.getState().refresh()
     },
     onNetworkAvailable: () => {
-      console.info('[lifecycle] networkStatusChange available')
+      // Android 会对同一网络重复回调 connected:true；默认不落盘，真实恢复由
+      // onNetworkRecovery 记 info。
+      console.debug('[lifecycle] networkStatusChange available')
       reconnectForNetworkEvent(false)
     },
     onNetworkRecovery: () => {

@@ -279,20 +279,21 @@ export const useComputerStore = create<ComputerState>()((set) => ({
         }))
       } catch (resourceError) {
         let reachability: ComputerHealthEntry['reachability'] = 'error'
-        let message = errorText(resourceError)
+        let message: string
         if (isComputerOffline(resourceError)) {
           reachability = 'offline'
           message = '电脑离线'
         } else {
+          let statusOffline = false
           try {
             await client.computer.status({ id: computerId })
             reachability = 'online'
           } catch (statusError) {
-            if (isComputerOffline(statusError)) {
-              reachability = 'offline'
-              message = '电脑离线'
-            }
+            statusOffline = isComputerOffline(statusError)
+            if (statusOffline) reachability = 'offline'
           }
+          // 离线是预期状态，不调用 errorText（它无条件 console.error）；其余错误保留原始诊断。
+          message = statusOffline ? '电脑离线' : errorText(resourceError)
         }
         if (
           requestGeneration !== healthGeneration ||
@@ -396,7 +397,8 @@ export const useComputerStore = create<ComputerState>()((set) => ({
             [computerId]: {
               status: null,
               loading: false,
-              error: errorText(error),
+              // 与健康轮询同口径：离线是预期状态，不在 error 级记录。
+              error: isComputerOffline(error) ? '电脑离线' : errorText(error),
             },
           },
         }))

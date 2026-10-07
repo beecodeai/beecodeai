@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   platform: 'android',
   appVersion: '1.2.3',
   appBuild: '456',
+  fsWriteFile: vi.fn(),
+  fsReaddir: vi.fn(),
 }))
 
 vi.mock('@/services/server-url', () => ({ getServerUrl: mocks.getServerUrl }))
@@ -20,6 +22,18 @@ vi.mock('@capacitor/core', () => ({
 vi.mock('@capacitor/app', () => ({
   App: {
     getInfo: async () => ({ version: mocks.appVersion, build: mocks.appBuild }),
+  },
+}))
+vi.mock('@capacitor/filesystem', () => ({
+  Directory: { Data: 'DATA' },
+  Encoding: { UTF8: 'utf8' },
+  Filesystem: {
+    readdir: mocks.fsReaddir,
+    readFile: vi.fn(),
+    appendFile: vi.fn(),
+    writeFile: mocks.fsWriteFile,
+    rename: vi.fn(),
+    deleteFile: vi.fn(),
   },
 }))
 
@@ -81,6 +95,32 @@ beforeEach(() => {
   mocks.getServerUrl.mockReturnValue('https://server.test')
   mocks.buildId = '20260816051456-testbuild'
   mocks.platform = 'android'
+})
+
+describe('CapacitorStorage 首次访问', () => {
+  it('先确保目录存在再 readdir，避免目录不存在时多一条 [app:error]', async () => {
+    const order: string[] = []
+    mocks.fsWriteFile.mockImplementation(async () => {
+      order.push('write')
+    })
+    mocks.fsReaddir.mockImplementation(async () => {
+      order.push('readdir')
+      return { files: [] }
+    })
+
+    const log = new DiagnosticLog({ native: true })
+    await log.getSummary()
+    await log.getSummary()
+
+    expect(order).toEqual(['write', 'readdir', 'readdir'])
+    expect(mocks.fsWriteFile).toHaveBeenCalledWith({
+      directory: 'DATA',
+      path: 'diagnostics/.keep',
+      data: '',
+      encoding: 'utf8',
+      recursive: true,
+    })
+  })
 })
 
 describe('formatLogLine', () => {
