@@ -469,12 +469,12 @@ const UsageTabContent: FC<{
           {ccusageStatus.installing ? (
             <>
               <Loader2 className="mx-auto animate-spin text-primary" size={24} />
-              <p className="mt-3 font-medium">正在安装 ccusage…</p>
+              <p className="mt-3 font-medium">正在安装统计工具…</p>
               <p className="mt-1 text-sm text-muted-foreground">完成后会自动生成本页报告</p>
             </>
           ) : ccusageStatus.error ? (
             <>
-              <p className="font-medium">ccusage 安装失败</p>
+              <p className="font-medium">统计工具安装失败</p>
               <p className="mt-1 text-sm text-destructive">{ccusageStatus.error}</p>
               <Button className="mt-4" onClick={() => void installCcusage(computerId)}>
                 重试
@@ -482,12 +482,13 @@ const UsageTabContent: FC<{
             </>
           ) : (
             <>
-              <p className="font-medium">尚未安装用量提取工具</p>
+              <p className="font-medium">统计工具未安装</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                安装 ccusage 后即可读取这台电脑的智能体编程引擎用量
+                安装后即可统计这台电脑上 AI 的 token 用量
               </p>
+              <p className="mt-1 text-xs text-muted-foreground/70">统计工具：ccusage</p>
               <Button className="mt-4" onClick={() => void installCcusage(computerId)}>
-                安装 ccusage
+                安装统计工具
               </Button>
             </>
           )}

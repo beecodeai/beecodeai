@@ -130,14 +130,15 @@ describe('用量统计 · Token 用量 Tab', () => {
 
     renderPage()
 
-    const install = await screen.findByRole('button', { name: '安装 ccusage' })
+    const install = await screen.findByRole('button', { name: '安装统计工具' })
+    expect(screen.getByText('统计工具未安装')).toBeInTheDocument()
     await waitFor(() => expect(generate).toHaveBeenCalledWith({ computerId: 1, days: 7 }))
     expect(await screen.findByText('DeepSeek Harness')).toBeInTheDocument()
     expect(screen.getByText('用量统计有 1 条告警')).toBeInTheDocument()
     expect(screen.getByText('调用 3 次 · 思考 2')).toBeInTheDocument()
     await act(async () => install.click())
     expect(ccusageInstall).toHaveBeenCalledWith({ computerId: 1 })
-    expect(screen.getByText('正在安装 ccusage…')).toBeInTheDocument()
+    expect(screen.getByText('正在安装统计工具…')).toBeInTheDocument()
   })
 
   it('starts the first report automatically and shows a loading state', async () => {
