@@ -139,9 +139,17 @@ export class RuntimeVerificationHost {
     },
   ) {}
 
-  /** 考卷的 Provider 是否开启了本机网关。 */
-  get localGatewayEnabled(): boolean {
-    return this.options.providerConfig.localGatewayEnabled === true
+  /** 考卷 Provider 的原始 Base URL；open/resume 与实际接网关共用同一派生。 */
+  private providerBaseUrl(): string | null {
+    const config = this.options.providerConfig
+    return config.modelApi === 'anthropic.messages'
+      ? (config.env.ANTHROPIC_BASE_URL ?? null)
+      : (config.env.OPENAI_BASE_URL ?? null)
+  }
+
+  /** 有 Base URL 时，本考卷会话会经本机网关（派生事实，不是开关）。 */
+  get localGatewayApplicable(): boolean {
+    return this.providerBaseUrl() !== null
   }
 
   /** 本次考卷针对的 managed Runtime 类型。 */
@@ -154,7 +162,7 @@ export class RuntimeVerificationHost {
     return this.gatewaySessions.has(sessionId)
   }
 
-  /** 该 session 在本机网关观测库里的记录数（未启用/未启动返回 0）。 */
+  /** 该 session 在本机网关观测库里的记录数（未接网关/未启动返回 0）。 */
   localGatewayRecordCount(sessionId: number): number {
     const store = this.options.localGatewayStore?.()
     if (!store) return 0
@@ -242,14 +250,10 @@ export class RuntimeVerificationHost {
     try {
       scope = await this.options.createScope(sessionId)
       const providerConfig = this.options.providerConfig
-      const originalBaseUrl =
-        providerConfig.modelApi === 'anthropic.messages'
-          ? (providerConfig.env.ANTHROPIC_BASE_URL ?? null)
-          : (providerConfig.env.OPENAI_BASE_URL ?? null)
+      const originalBaseUrl = this.providerBaseUrl()
       const attached = await attachSessionToLocalModelGateway({
         providerEnv: providerConfig.env,
         originalBaseUrl,
-        gatewayEnabled: providerConfig.localGatewayEnabled === true,
         sessionId,
         taskId: workspace.taskId,
         agentId,
@@ -434,7 +438,7 @@ export async function startRuntimeVerificationHost(options: {
   const root = mkdtempSync(join(tmpdir(), 'beecodeai-runtime-verification-'))
   const previousDataDir = process.env.BEECODEAI_DIR
   process.env.BEECODEAI_DIR = root
-  // 考卷 host 也需要网关接缝：开启 localGatewayEnabled 时在 open/resume 注册会话。
+  // 考卷 host 也需要网关接缝：有 Base URL 的考卷在 open/resume 注册会话。
   const gatewayService = createLocalModelGatewayService()
   setActiveLocalModelGatewayService(gatewayService)
   const registry = new SessionRegistry({ idleTimeoutMs: 0 })

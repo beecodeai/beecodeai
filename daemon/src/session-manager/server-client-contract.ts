@@ -176,8 +176,6 @@ export const providerSchema = z.object({
   }),
   modelId: z.string().max(1_000).nullable(),
   modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']),
-  /** Provider 级开关：是否经本机模型网关；默认 false（缺失按 false）。 */
-  localGatewayEnabled: z.boolean().optional(),
   reasoningEffort: z.string().max(100).nullable(),
 })
 export const reportAcknowledgementSchema = z.object({

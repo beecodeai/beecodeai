@@ -151,7 +151,6 @@ export const modelProviders = pgTable(
     anthropicUrl: text('anthropicUrl'),
     openaiUrl: text('openaiUrl'),
     isSupportResponsesApi: boolean('isSupportResponsesApi').notNull().default(false),
-    localGatewayEnabled: boolean('localGatewayEnabled').notNull().default(false),
     models: jsonb('models').$type<Array<{ id: string }>>().notNull().default([]),
     order: integer('order'),
     deletedAt: timestamp('deletedAt'),

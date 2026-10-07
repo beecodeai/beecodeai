@@ -7,8 +7,6 @@ const RuntimeVerificationProviderConfigSchema = z
     model: z.string().min(1).nullable(),
     modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).optional(),
     modelProviderId: z.number().int().positive().safe().optional(),
-    /** 为考卷会话开启本机模型网关（与 Provider 的 localGatewayEnabled 同义）。 */
-    localGatewayEnabled: z.boolean().optional(),
     env: z.record(z.string(), z.string()),
   })
   .strict()

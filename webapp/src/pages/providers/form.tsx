@@ -41,7 +41,6 @@ const EMPTY_FORM: ProviderFormValues = {
   anthropicUrl: '',
   openaiUrl: '',
   isSupportResponsesApi: false,
-  localGatewayEnabled: false,
   modelsText: '',
   order: '',
 }
@@ -54,7 +53,6 @@ function formValues(provider: ProviderDetailResponse): ProviderFormValues {
     anthropicUrl: provider.anthropicUrl ?? '',
     openaiUrl: provider.openaiUrl ?? '',
     isSupportResponsesApi: provider.isSupportResponsesApi,
-    localGatewayEnabled: provider.localGatewayEnabled ?? false,
     modelsText: provider.models.map((model) => model.id).join('\n'),
     order: provider.order === null ? '' : String(provider.order),
   }
@@ -150,7 +148,6 @@ export function ProviderForm() {
           anthropicUrl: form.anthropicUrl.trim() || null,
           openaiUrl: form.openaiUrl.trim() || null,
           isSupportResponsesApi: form.openaiUrl.trim() ? form.isSupportResponsesApi : false,
-          localGatewayEnabled: form.localGatewayEnabled,
           models,
           order: form.order.trim() ? Number(form.order) : null,
         }
@@ -170,7 +167,6 @@ export function ProviderForm() {
           anthropicUrl: form.anthropicUrl.trim() || null,
           openaiUrl: form.openaiUrl.trim() || null,
           isSupportResponsesApi: form.openaiUrl.trim() ? form.isSupportResponsesApi : false,
-          localGatewayEnabled: form.localGatewayEnabled,
           models,
           order: form.order.trim() ? Number(form.order) : null,
         })

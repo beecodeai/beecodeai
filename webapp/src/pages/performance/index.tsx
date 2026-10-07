@@ -1,6 +1,5 @@
 import { AlertCircle, ChevronRight, Loader2, RefreshCw, Wifi, WifiOff } from 'lucide-react'
 import { type FC, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
 import { NoComputersState } from '@/components/no-computers-state'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
@@ -30,7 +29,6 @@ import {
 import { FirstLoadSkeleton } from '@/pages/usage/usage-skeleton'
 import { useComputerStore } from '@/services/computer-store'
 import { useModelPerformanceStore } from '@/services/model-performance-store'
-import { useProviderStore } from '@/services/provider-store'
 import { useUsageStore } from '@/services/usage-store'
 import { RequestDetailDrawer } from './request-detail'
 import { RequestList } from './request-list'
@@ -53,27 +51,17 @@ const PERF_DAY_OPTIONS: ReadonlyArray<{ value: 1 | 7 | 30; label: string }> = [
 ]
 const USAGE_DAY_OPTIONS = [7, 14, 30] as const
 
-/** 两种空态：未开启任何 Provider（引导开启）与已开启但暂无数据（引导发起对话）。 */
-const EmptyGatewayState: FC<{ hasEnabledGateway: boolean }> = ({ hasEnabledGateway }) => {
-  const navigate = useNavigate()
+/** 无观测数据时的空态：引导用自配模型发起对话。 */
+const EmptyGatewayState: FC = () => {
   return (
     <div className="flex flex-col items-center justify-center rounded-2xl bg-background px-6 py-14 text-center shadow-sm">
       <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-3xl bg-muted text-2xl">
-        {hasEnabledGateway ? '💬' : '📡'}
+        💬
       </div>
-      <p className="text-base font-medium text-foreground">
-        {hasEnabledGateway ? '已开启，还没有数据' : '还没有开启的模型网关'}
-      </p>
+      <p className="text-base font-medium text-foreground">还没有数据</p>
       <p className="mt-2 max-w-xs text-sm leading-6 text-muted-foreground">
-        {hasEnabledGateway
-          ? '用智能体发起一次对话后，这里会自动出现各模型的表现统计。'
-          : '到 模型 → 编辑模型配置 → 打开「使用本机模型网关」，该模型配置的请求就会被观测。'}
+        用自配模型发起一次对话后，这里会自动出现各模型的表现统计。
       </p>
-      {!hasEnabledGateway && (
-        <Button size="sm" className="mt-5" onClick={() => navigate('/models')}>
-          去开启
-        </Button>
-      )}
       <p className="mt-4 text-[11px] text-muted-foreground">数据仅存本机，不上传</p>
     </div>
   )
@@ -96,9 +84,6 @@ export const PerformancePage: FC = () => {
   const refreshPerformance = useModelPerformanceStore((state) => state.refresh)
   const selected = useModelPerformanceStore((state) => state.selected)
   const closeRecord = useModelPerformanceStore((state) => state.closeRecord)
-  const providers = useProviderStore((state) => state.providers)
-  const fetchProviders = useProviderStore((state) => state.fetchProviders)
-  const hasEnabledGateway = providers.some((provider) => provider.localGatewayEnabled)
   const myComputers = useMyComputers()
   const noMyComputers =
     myComputers.loaded && !myComputers.error && myComputers.computers.length === 0
@@ -131,10 +116,6 @@ export const PerformancePage: FC = () => {
     if (myComputers.computers.some((computer) => computer.id === computerId)) return
     selectComputer(myComputers.computers.length === 1 ? myComputers.computers[0].id : 0)
   }, [computerId, myComputers.loaded, myComputers.computers, selectComputer])
-
-  useEffect(() => {
-    if (providers.length === 0) void fetchProviders()
-  }, [providers.length, fetchProviders])
 
   // ccusage 状态只在 Token 用量 Tab 需要。
   useEffect(() => {
@@ -386,7 +367,7 @@ export const PerformancePage: FC = () => {
               )}
 
               {summary && summary.totals.requests === 0 && summary.totals.otherRequests === 0 ? (
-                <EmptyGatewayState hasEnabledGateway={hasEnabledGateway} />
+                <EmptyGatewayState />
               ) : (
                 <>
                   {summary && tab === 'speed' && <SpeedView summary={summary} />}

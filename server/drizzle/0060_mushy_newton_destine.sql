@@ -1,0 +1,1 @@
+ALTER TABLE "modelProviders" DROP COLUMN "localGatewayEnabled";

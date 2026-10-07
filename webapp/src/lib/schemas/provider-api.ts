@@ -9,8 +9,6 @@ export interface ProviderResponse {
   ownerUserId?: number
   ownerName?: string | null
   modelApis: ModelApi[]
-  /** 该 Provider 是否经本机模型网关；旧 Server 可能不返回，缺省按 false。 */
-  localGatewayEnabled?: boolean
   models: Array<{ id: string }>
   order: number | null
   createdAt: number
@@ -40,7 +38,6 @@ export interface CreateProviderParams {
   anthropicUrl?: string | null
   openaiUrl?: string | null
   isSupportResponsesApi?: boolean
-  localGatewayEnabled?: boolean
   models: Array<{ id: string }>
   order?: number | null
 }
@@ -52,7 +49,6 @@ export interface UpdateProviderParams {
   anthropicUrl?: string | null
   openaiUrl?: string | null
   isSupportResponsesApi?: boolean
-  localGatewayEnabled?: boolean
   models?: Array<{ id: string }>
   order?: number | null
 }
