@@ -357,10 +357,7 @@ describe('TaskDetail initial scroll', () => {
     attachmentContent.markdown =
       '# 父文档\n\n![第一张](https://example.com/first.png)\n\n![第二张](https://example.com/second.png)'
     taskStore.taskById = {
-      101: createTask(
-        101,
-        '[文档](mention://attachment/20260911/33333333-3333-4333-8333-333333333333.md)',
-      ),
+      101: createTask(101, '[文档](mention://attachment/1.md)'),
     }
     taskStore.eventLogs = { 101: [] }
 
@@ -384,10 +381,7 @@ describe('TaskDetail initial scroll', () => {
   it('does not show image navigation for a single image inside a Markdown attachment', async () => {
     attachmentContent.markdown = '# 父文档\n\n![唯一图](https://example.com/only.png)'
     taskStore.taskById = {
-      101: createTask(
-        101,
-        '[文档](mention://attachment/20260911/33333333-3333-4333-8333-333333333333.md)',
-      ),
+      101: createTask(101, '[文档](mention://attachment/1.md)'),
     }
     taskStore.eventLogs = { 101: [] }
 
