@@ -384,3 +384,25 @@ test("defaultWriteImage fails when the exported archive is incomplete", () => {
 		/is incomplete/,
 	);
 });
+
+test("customer runbook contains no internal markers", () => {
+	const content = readFileSync(resolve("docs/enterprise-runbook.md"), "utf8");
+	const forbidden = [
+		"发布团队",
+		"Boss",
+		"MacDS",
+		"SEC-01",
+		"release.mjs",
+		"build-all",
+		"repo-membership-coverage",
+		"test:e2e:server",
+		"docs/release-build.md",
+		"docs/deploy-daemon.md",
+		"docs/gitea-integration.md",
+		"server/scripts",
+		"ADR-002",
+	];
+	for (const marker of forbidden) {
+		assert.ok(!content.includes(marker), "customer runbook must not contain internal marker: " + marker);
+	}
+});

@@ -1,57 +1,43 @@
-# 企业版交付与运维 RUNBOOK（离线包 / Server / daemon 安装升级 / 回滚排障）
+# 艺爪编程企业版 · 部署与运维手册（RUNBOOK）
 
-> 本文件是交付运维文档的唯一权威版本；deploy/release.mjs 组装离线包时**直接复制本文件**为包根目录的 RUNBOOK.md，不再维护第二份。
+> 本手册随企业离线包交付，包根文件名为 `RUNBOOK.md`。按本手册可完成 Server 与 daemon 的部署、升级、回滚、排障与数据清理。
 > 版本口径：Build ID = YYYYMMDDHHMMSS-<12 位 git sha>，不引入 semver / Release Notes。
-> 一条链：发布机产离线包 → 客户 Server（Docker，静态托管 /dl）→ 客户端电脑一行命令装 daemon → 之后界面点「升级」（root host 每 10s sync，失败自动回滚）。
-> 命令均可直接复制；<...> 为占位符。仓库内更细的构建 / 容器说明见 docs/release-build.md、docs/deploy-daemon.md。
+> 一条链：交付离线包 → 客户 Server（Docker，静态托管 /dl）→ 客户端电脑一行命令装 daemon → 之后界面点「升级」（root host 每 10s sync，失败自动回滚）。
+> 命令均可直接复制；<...> 为占位符。遇到问题请联系交付对接人。
 
 ## 0. 前提与角色
 
-- 交付/运维（Boss / MacDS）：发布机产包、交付介质（U 盘/预装）、现场或 SSH 部署 Server、按需首装/排障 daemon。
+- 交付/运维工程师：部署 Server、升级与排障、按需首装 daemon。
 - 企业管理员：浏览器建 Computer、复制一行安装命令、在电脑详情点「升级」。
-- 网络前提：**客户端设备（浏览器/App）能访问 Server；Daemon 能出站访问 Server。** 不再要求 Server 能回连 Daemon（ADR-002 反向隧道，Daemon 只绑 loopback、无需任何入站放行）。**Tailscale 可选**：客户内网走局域网地址即可，Tailscale 只用于我们的远程运维。
+- 网络前提：**客户端设备（浏览器/App）能访问 Server；Daemon 能出站访问 Server。** Daemon 只绑 loopback、主动出站，无需在客户网络开放任何入站端口。**Tailscale 可选**：客户内网走局域网地址即可，Tailscale 只用于远程运维。
 - 分发通道：离线交付（U 盘 / 预装物理机）；无 CDN / 对象存储 / 制品鉴权 / 防下载。
 - Server 平台：仅 Linux + Docker（含 compose v2）；客户端：Linux / macOS / Windows。
 
-## 1. 发布与交付（内部）
+## 1. 离线包内容与校验
 
-### 1.1 构建
+### 1.1 包内文件清单
 
-在仓库根目录：
+交付的离线包目录 `beecodeai-enterprise-<buildId>/` 包含：
 
-    node deploy/build-all.mjs --deployment <代号>
+```text
+deploy.sh                    Server 部署脚本（install / upgrade / status / uninstall）
+server.docker                Server 镜像（gzip 归档，docker load 可加载）
+images/                      依赖镜像（PostgreSQL 17 / Meilisearch，版本随发布固定）
+server-artifacts/<buildId>/  客户端 daemon / APP 制品目录，Server 静态托管在 /dl
+git/                         可选内网 Gitea 组件（单独安装）
+backup/                      可选企业自动备份组件
+SHA256SUMS                   全包校验清单
+RUNBOOK.md                   本手册
+```
 
-产出 dist/：build-info.json、server.docker、daemon/（全平台制品 + metadata.json）、app/。
-要求工作树对应预期 commit：Build ID 末 12 位必须等于 HEAD 的 git sha 前缀，构建脚本会强校验。
+### 1.2 校验与拷贝
 
-### 1.2 组装企业离线包
+收到离线包后先校验完整性，全部 OK 再使用：
 
-    node deploy/release.mjs
+    cd beecodeai-enterprise-<buildId>
+    sha256sum -c SHA256SUMS
 
-产出（不重复构建，消费已构建 dist/；只写本地目录，不做任何上传）：
-
-    dist/enterprise/beecodeai-enterprise-<buildId>/
-      deploy.sh                    Server 部署脚本（install/upgrade/status/uninstall）
-      server.docker                Server 镜像（gzip 归档，docker load 可加载）
-      images/postgres17.docker     依赖镜像（版本随发布固定）
-      images/meilisearch.docker    依赖镜像（版本随发布固定）
-      server-artifacts/<buildId>/  与客户 Server 托管目录同构（扁平），静态前缀 /dl
-        metadata.json              唯一元数据
-        install.sh / install.ps1   引导安装脚本
-        beecodeai-linux-x64.tar.gz / beecodeai-linux-arm64.tar.gz
-        beecodeai-macos-x64.zip / beecodeai-macos-arm64.zip
-        beecodeai-windows-x64.exe  裸 daemon 制品（host 升级原地替换）
-        艺爪编程安装程序.exe        Windows 首次安装程序
-        艺爪编程-正式版-<buildId>.apk / 艺爪编程-开发版-<buildId>.apk
-      SHA256SUMS
-      RUNBOOK.md                   即本文件
-
-### 1.3 校验与交付
-
-    cd dist/enterprise/beecodeai-enterprise-<buildId>
-    sha256sum -c SHA256SUMS          # 全部 OK 才可交付
-
-把整个目录拷到 U 盘 / 预装物理机，现场解压。没有 CDN / 对象存储 / 自定义下载 API；断网可装（依赖镜像已内置）。
+把整个目录拷到 U 盘 / 预装物理机，现场解压。没有 CDN / 对象存储 / 自定义下载 API；断网可安装（依赖镜像已内置）。
 
 ## 2. Server 部署与升级
 
@@ -83,6 +69,16 @@
 
 浏览器打开 --public-url，用 bootstrap code 创建首位管理员。
 
+### 2.2.1 交付预置：DeepSeek Harness + DeepSeek + 智能体
+
+产品**没有自动默认引擎**：新建智能体时引擎初始为空，必须按该电脑已装引擎手选。因此对外说的「默认 DeepSeek Harness + 官方 DeepSeek」由**交付预置**保证。首装 Server、装好 daemon 后：
+
+1. 在「电脑」页给目标电脑安装 **DeepSeek Harness** 引擎。引擎装在 daemon 用户的 `~/.local/bin`，daemon 主机需要能访问镜像源（见 §3.7）。
+2. 在「模型」页新建供应商 **官方 DeepSeek**：填客户自备的 API Key；Anthropic 兼容地址填 `https://api.deepseek.com/anthropic`，OpenAI 兼容地址填 `https://api.deepseek.com/v1`；保存后**跑一次真实调用**确认可用。
+3. 在「智能体」页新建一个使用 **DeepSeek Harness + DeepSeek 模型**的智能体（例如「程序员」）。
+
+> 这是交付预置动作，不是产品自动默认。完全离线（装不上引擎、连不上模型 API）时，需先解决网络或预装引擎。
+
 ### 2.3 升级
 
 带新离线包到现场，解压后按部署代号重跑；未显式给出的参数从已存的 deploy.env / external.env 复用：
@@ -93,7 +89,7 @@
 - **附件卷自动迁移**：附件卷固定为 `beecodeai-<代号>-server-attachments`。若目标卷不存在、而旧卷 `beecodeai-<代号>_server-attachments`（或 Server 当前实际挂载的卷）存在，升级会复制数据、校验文件数与字节、新容器 healthy 后删除旧卷；任一步失败保留旧卷与迁移标记，重跑自动续传。可用 `--attachment-volume <name>` 指定并复用已有卷（写入状态文件，后续升级沿用）。
 - **存量数据自动回填**：Server healthy 后，deploy.sh 在容器内执行该版本自带的幂等回填脚本（先 dry-run 打印摘要，再 `--apply`）；任一步失败会中止升级并保留现场。**Repo owner/成员回填不在 deploy.sh 自动执行**，按 §2.3.1 手工单独执行。
 - **部分 NOT NULL 回填迁移的前置**：这类迁移在库内缺少必要账号时会 fail loud、整事务回滚（Server 起不来）；升级前确保库内存在一个 active 超管。
-- 迁移与回填的清单 / 语义随版本演进，以该版本 `server/drizzle/`、`deploy/enterprise/deploy.sh` 与各回填脚本 `--help` 为准；本 Runbook 不逐条列举。
+- 迁移与回填的清单 / 语义随版本演进，以该版本 Server 镜像内置的 migration、`deploy.sh` 与各回填脚本 `--help` 为准；本手册不逐条列举。
 - 新 daemon build 目录追加到 <data-dir>/server-artifacts/，旧 build 保留（支持降级/修复与旧客户端）。
 - 升级后各客户端 daemon 的「最新版本」随新 build 出现。
 
@@ -111,7 +107,7 @@
    ```
 
    无用户时先用旧版 bootstrap 创建首位管理员（0035 把最早 active 用户设为超管）；否则 0032 的 `SET NOT NULL`、0044/0045/0046 的 owner 回填会 fail loud、Server 起不来。
-3. 准备/审阅 Repo 归属 map（发布团队内部步骤，需仓库 checkout + 生产只读库）：按 map 的 rule（任务 Agent ∪ paused/recurring/executor/reviewer/session Agent 的 Computer owner）逐库梳理 `ownerUserId`/`users`/`agentIds`，人工确认每库 `ownerUserId`。`server/scripts/repo-membership-coverage.sql` 是只读覆盖核对 SQL（在仓库内手工跑；企业离线包不包含它）。
+3. 准备/审阅 Repo 归属 map（由交付方完成，需要仓库与只读库）：按 map 的 rule（任务 Agent ∪ paused/recurring/executor/reviewer/session Agent 的 Computer owner）逐库梳理 `ownerUserId`/`users`/`agentIds`，人工确认每库 `ownerUserId`。交付方负责覆盖核对，确保 required uid 全部覆盖。
 4. 重复库冲突：活跃库重名由 `idx_repos_active_name` 唯一索引挡住（有异常先修数据）；重复 gitUrl 允许，但每个库都要在 map 里单独定归属；软删库默认跳过。
 
 **执行升级**
@@ -154,7 +150,7 @@ docker compose -f <data-dir>/docker-compose.yaml exec -T server \
   ```
 
   期望末行 `secret-encryption verify: ok`、退出码 0（有残留明文/坏密文时退出码 1）。
-- Repo 覆盖核对（仓库内手工跑，升级后 schema 到 tip 才可跑）：`repo-membership-coverage.sql` 期望返回空集；非空说明还有 required uid 未覆盖，补 map 后重跑回填。
+- Repo 覆盖核对：由交付方按覆盖核对流程确认 required uid 已全部覆盖；非空说明还有 required uid 未覆盖，补 map 后重跑回填。
 
 **回滚边界**
 
@@ -205,21 +201,13 @@ Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境
 
 - upgrade 只重建 Server；status 增加 `Dependencies:` 行（external / bundled）；uninstall 只删除本部署 Server 容器与网络，保留附件卷、制品目录、状态文件和外部依赖数据。
 
-浏览器 E2E（真实 Server 容器）：
-
-    BEECODEAI_SERVER_URL=http://<host>:9630 \
-    BEECODEAI_SERVER_DEPLOYMENT=<代号> \
-    npm --prefix webapp run test:e2e:server -- \
-      --human-env-file=/secure/human.env \
-      --server-env-file=/secure/beecodeai-server.env
-
 ### 2.6 排障
 
 - 端口被占用：改用其他 --port，或先停冲突服务。
 - 磁盘不足：清理 <data-dir> 或数据卷后重试。
 - Server 不健康：docker ps 看 beecodeai-server-<deployment>，docker logs 看原因。
 - /dl 返回 404：确认 <data-dir>/server-artifacts/<buildId>/metadata.json 存在，且 metadata.buildId 等于目录名；非规范或不匹配的目录会被跳过。新增 daemon 版本后无需重启 Server（每次扫描制品目录）。
-- 索引重建报 `task_timeout`：该等待上限固定为 10 小时，正常重建不会触发；一旦触发说明 Meilisearch 索引任务真的卡住，需排查 Meilisearch（而不是调参）。
+- 索引重建报 `task_timeout`：该等待上限固定为 10 小时，正常重建不会触发；一旦触发说明 Meilisearch 索引任务卡住，需排查 Meilisearch（而不是调参）。
 
 ### 2.7 数据目录、迁移与安全边界
 
@@ -238,7 +226,7 @@ Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境
 - 安全边界：`/dl` 与根路径 `/install.sh`、`/install.ps1` 是公开只读静态文件，不做鉴权、签名链接、CDN 或防下载；`deploy.env`/`external.env` 含数据库与 Meilisearch 密钥，权限 0600，不得外传。
 - 来源 IP：默认 `BEECODEAI_SERVER_CLIENT_IP_MODE=direct`（只取 TCP 对端，`x-forwarded-for` 客户端可伪造、默认忽略）。若 Server 置于反向代理之后，设 `internal-proxy`（随外部环境变量文件传入，非保护键），并要求代理**覆盖**而非追加 `X-Forwarded-For`，否则最左值可被客户端伪造；直连部署保持 `direct`。
 
-**凭据静态加密与主密钥（SEC-01）**
+**凭据静态加密与主密钥**
 
 - `SECRET_KEY` 写在 `deploy.env`（0600），compose 以 `BEECODEAI_SERVER_SECRET_KEY` 注入 Server；`external.env` 里再放同名键会被忽略并告警，请统一改 `deploy.env`。应用（Server）全程只读该键，不写部署文件。
 - Server 启动时、开始监听前，把 `credentials.envText`、`credentialFiles.content`、`modelProviders.apiKey`、`serverConfigs.value`、`computers.computerToken`、`computers.enrollmentCode` 的存量明文一次性加密（keyset 分批、幂等、失败即启动失败、容器 unhealthy）。**升级前必须备份数据库**；该迁移破坏性、不可用 `git revert` 回退，回滚只能「旧镜像 + 升级前备份」。
@@ -494,7 +482,7 @@ Windows：
     Get-ChildItem "$env:LOCALAPPDATA\BeeCodeAI-<代号>" -Force | Where-Object { $_.Name -like '*.bak' -or $_.Name -like '.beecodeai-upgrade-*' }   # 应为空
     Get-ScheduledTask -TaskName 'BeeCodeAI Daemon <代号>' | Select-Object TaskName,State                                        # Task 存在
 
-## 5. 验收（可复算）
+## 5. 升级后验证（可复算）
 
 Server 侧（人类会话）：
 
@@ -569,7 +557,7 @@ Windows 客户端：
 
 默认保留镜像；要连镜像一起删除，加 GIT_REMOVE_IMAGES=1。
 
-艺爪编程接入 Gitea（PR 卡片 / view / merge）见 docs/gitea-integration.md。
+艺爪编程支持 GitHub / GitLab / Gitee / Gitea 的 PR/MR 查看与合并；使用内网 Gitea 时同样可用。
 
 ### 6.7 客户端安装 / 配置 tea CLI（可选）
 
