@@ -97,6 +97,53 @@ describe('AppLifecycle — Capacitor 环境', () => {
     expect(mockAppAddListener).toHaveBeenCalledTimes(2)
   })
 
+  it('注册可见性打点并在事件触发时记录时序（Capacitor 也注册）', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await initAppLifecycle(callbacks)
+
+    expect(addEventListenerSpy).toHaveBeenCalledWith('visibilitychange', expect.any(Function))
+    expect(addEventListenerSpy).toHaveBeenCalledWith('pagehide', expect.any(Function))
+    expect(addEventListenerSpy).toHaveBeenCalledWith('pageshow', expect.any(Function))
+
+    const handler = (type: string) =>
+      addEventListenerSpy.mock.calls.find((call) => call[0] === type)?.[1] as EventListener
+    Object.defineProperty(document, 'hidden', { value: true, writable: true, configurable: true })
+    handler('visibilitychange')(new Event('visibilitychange'))
+    handler('pagehide')(new Event('pagehide'))
+    handler('pageshow')(new Event('pageshow'))
+
+    expect(info).toHaveBeenCalledWith('[lifecycle] visibilitychange hidden=true')
+    expect(info).toHaveBeenCalledWith('[lifecycle] pagehide')
+    expect(info).toHaveBeenCalledWith('[lifecycle] pageshow')
+    // Capacitor 前台恢复仍走 resume，不由 visibilitychange 触发
+    expect(callbacks.onForeground).not.toHaveBeenCalled()
+    info.mockRestore()
+  })
+
+  it('resume 注册失败时摘掉已注册的可见性监听，重试后不重复挂载', async () => {
+    mockAppAddListener
+      .mockImplementationOnce(() => {
+        throw new Error('plugin unavailable')
+      })
+      .mockResolvedValueOnce(mockListenerHandle)
+    const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
+    const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }
+
+    await expect(initAppLifecycle(callbacks)).rejects.toThrow('plugin unavailable')
+    expect(removeEventListenerSpy).toHaveBeenCalledWith('visibilitychange', expect.any(Function))
+    expect(removeEventListenerSpy).toHaveBeenCalledWith('pagehide', expect.any(Function))
+    expect(removeEventListenerSpy).toHaveBeenCalledWith('pageshow', expect.any(Function))
+
+    addEventListenerSpy.mockClear()
+    await initAppLifecycle(callbacks)
+    expect(
+      addEventListenerSpy.mock.calls.filter((call) => call[0] === 'visibilitychange'),
+    ).toHaveLength(1)
+  })
+
   it('注册 online 事件监听器（Capacitor 环境也注册）', async () => {
     const { initAppLifecycle } = await import('@/services/app-lifecycle.js')
     const callbacks = { onForeground: vi.fn(), onNetworkRecovery: vi.fn() }

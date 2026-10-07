@@ -1075,6 +1075,101 @@ describe('PullRequestDetailSheet', () => {
     rerender(sheet(true, link))
     expect(await screen.findByText('合并未完成')).toBeInTheDocument()
   })
+
+  it('records merge begin/success diagnostic lines', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const current = snapshot()
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(current),
+        merge: vi.fn().mockResolvedValue({
+          outcome: 'merged',
+          cliSucceeded: true,
+          cliFailureReason: null,
+          snapshot: {
+            ...current,
+            state: 'merged',
+            mergeable: false,
+            mergeState: 'terminal',
+            mergeConditions: [],
+          },
+          diagnostic: null,
+        }),
+      },
+    }
+    renderSheet()
+
+    fireEvent.click(await screen.findByRole('button', { name: '合并变更' }))
+
+    await waitFor(() => expect(info).toHaveBeenCalledWith('[pull-request] merge begin'))
+    expect(info).toHaveBeenCalledWith('[pull-request] merge success')
+    info.mockRestore()
+  })
+
+  it('records merge failed when the merge fails', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(snapshot()),
+        merge: vi.fn().mockRejectedValue(
+          new SdkError('平台拒绝了本次合并', 400, 'PullRequestMergeFailed', {
+            platform: 'github',
+            reason: 'rejected',
+          }),
+        ),
+      },
+    }
+    renderSheet()
+
+    fireEvent.click(await screen.findByRole('button', { name: '合并变更' }))
+
+    await waitFor(() => expect(info).toHaveBeenCalledWith('[pull-request] merge failed'))
+    expect(info).toHaveBeenCalledWith('[pull-request] merge begin')
+    info.mockRestore()
+  })
+
+  it('records merge unknown when the outcome is unknown', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(snapshot()),
+        merge: vi.fn().mockRejectedValue(new SdkError('结果未知', 0, 'OutcomeUnknown')),
+      },
+    }
+    renderSheet()
+
+    fireEvent.click(await screen.findByRole('button', { name: '合并变更' }))
+
+    await waitFor(() => expect(info).toHaveBeenCalledWith('[pull-request] merge unknown'))
+    info.mockRestore()
+  })
+
+  it('records merge needs-computer and sheet close on the openComputers path', async () => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    client.current = {
+      pullRequest: {
+        view: vi.fn().mockResolvedValue(snapshot()),
+        merge: vi.fn().mockRejectedValue(
+          new SdkError('Select a Computer', 409, 'PullRequestComputerRequired', {
+            reason: 'multiple_online',
+          }),
+        ),
+        listComputers: vi.fn().mockResolvedValue({ recentComputerId: null, items: [] }),
+      },
+    }
+    try {
+      renderSheet()
+
+      fireEvent.click(await screen.findByRole('button', { name: '合并变更' }))
+      await waitFor(() => expect(info).toHaveBeenCalledWith('[pull-request] merge needs-computer'))
+
+      fireEvent.click(await screen.findByRole('button', { name: '去添加一台' }))
+
+      expect(info).toHaveBeenCalledWith('[pull-request] sheet close')
+    } finally {
+      info.mockRestore()
+    }
+  })
 })
 
 function renderSheet(
