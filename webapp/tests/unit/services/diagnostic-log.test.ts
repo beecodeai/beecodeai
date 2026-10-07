@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   platform: 'android',
   appVersion: '1.2.3',
   appBuild: '456',
-  fsMkdir: vi.fn(),
+  fsWriteFile: vi.fn(),
   fsReaddir: vi.fn(),
 }))
 
@@ -28,11 +28,10 @@ vi.mock('@capacitor/filesystem', () => ({
   Directory: { Data: 'DATA' },
   Encoding: { UTF8: 'utf8' },
   Filesystem: {
-    mkdir: mocks.fsMkdir,
     readdir: mocks.fsReaddir,
     readFile: vi.fn(),
     appendFile: vi.fn(),
-    writeFile: vi.fn(),
+    writeFile: mocks.fsWriteFile,
     rename: vi.fn(),
     deleteFile: vi.fn(),
   },
@@ -101,8 +100,8 @@ beforeEach(() => {
 describe('CapacitorStorage 首次访问', () => {
   it('先确保目录存在再 readdir，避免目录不存在时多一条 [app:error]', async () => {
     const order: string[] = []
-    mocks.fsMkdir.mockImplementation(async () => {
-      order.push('mkdir')
+    mocks.fsWriteFile.mockImplementation(async () => {
+      order.push('write')
     })
     mocks.fsReaddir.mockImplementation(async () => {
       order.push('readdir')
@@ -113,10 +112,12 @@ describe('CapacitorStorage 首次访问', () => {
     await log.getSummary()
     await log.getSummary()
 
-    expect(order).toEqual(['mkdir', 'readdir', 'readdir'])
-    expect(mocks.fsMkdir).toHaveBeenCalledWith({
+    expect(order).toEqual(['write', 'readdir', 'readdir'])
+    expect(mocks.fsWriteFile).toHaveBeenCalledWith({
       directory: 'DATA',
-      path: 'diagnostics',
+      path: 'diagnostics/.keep',
+      data: '',
+      encoding: 'utf8',
       recursive: true,
     })
   })
