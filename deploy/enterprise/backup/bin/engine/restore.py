@@ -126,6 +126,11 @@ def restore_data(cfg: Config, code: str, data_dir: str, data_snap: str, key_snap
     stage_rel = cfg.need("BEECODEAI_BACKUP_STAGE_DIR").lstrip("/")
     deploy_env = cfg.need("BEECODEAI_BACKUP_DEPLOY_ENV")
 
+    # data_snap / key_snap are normally the bare "latest" keyword. restic resolves
+    # bare latest to the globally newest snapshot (no --host/--path filter), so it is
+    # NOT affected by the per-host+path grouping of `snapshots --latest N` (see the
+    # dataSnapshotId fix). Do not add --host/--path here: with a filter, latest would
+    # pick the newest per host/path instead, which is a different snapshot.
     _restic_restore(
         cfg, "BEECODEAI_BACKUP_RESTIC_REPOSITORY", "BEECODEAI_BACKUP_RESTIC_PASSWORD_FILE",
         data_snap, os.path.join(data_dir, "data"), "restore_failed",
