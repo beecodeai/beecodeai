@@ -1021,6 +1021,8 @@ async function verifyOpenCodeSession(session: SessionRow): Promise<VerificationR
               `reasoning part 有 time.end 但被过滤（text="${String(p.text).substring(0, 50)}"）`,
             )
           }
+        } else if (p.type === 'step-start' || p.type === 'step-finish') {
+          // step 边界不投影 normalized（仅 raw 落库），预期行为
         } else if (p.type !== undefined) {
           warnings.push(`未知 part 类型 "${p.type}" — convertPart 返回空数组`)
         }

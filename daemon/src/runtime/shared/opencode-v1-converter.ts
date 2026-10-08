@@ -1,13 +1,14 @@
 /**
  * OpenCode Part → RuntimeMessage 转换
  *
- * OpenCode SDK 的 Part 类型（12 种）映射到 RuntimeMessage（8 种）。
+ * OpenCode SDK 的 Part 类型映射到 RuntimeMessage。
  *
  * 转换策略：
  * - TextPart: 只在 part.time?.end 存在时 yield（终态全量）
  * - ToolPart: 只在 completed/error 状态 yield（一次性产出 tool_use + tool_result）
  * - ReasoningPart: 只在 text 非空时 yield
- * - 其他 Part: 映射为 system 消息
+ * - StepStartPart/StepFinishPart: 不投影 normalized（仅 raw 落库，step 边界不是用户可见内容）
+ * - patch/agent/snapshot/retry/compaction/file: 映射为 system 消息
  *
  * 注意：SDK 的 Event 类型联合未完全声明所有 server 事件（如 message.part.delta），
  * 所以 Part 参数用 any 类型，运行时按 type 字段判断。
@@ -45,16 +46,11 @@ export function convertPart(part: unknown): RuntimeMessage[] {
       return convertReasoningPart(p)
     case 'tool':
       return convertToolPart(p)
+    // step 边界（step-start/step-finish）不是用户可见内容：normalized 不投影，
+    // raw 仍作为 durable_event 落库，避免对话流被大量 step 消息占满。
     case 'step-start':
-      return [{ type: 'system', subtype: 'step_start', data: {} }]
     case 'step-finish':
-      return [
-        {
-          type: 'system',
-          subtype: 'step_finish',
-          data: { reason: p.reason, cost: p.cost, tokens: p.tokens },
-        },
-      ]
+      return []
     case 'subtask':
       return convertSubtaskPart(p)
     case 'patch':
