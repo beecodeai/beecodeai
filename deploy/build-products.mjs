@@ -148,7 +148,12 @@ export function buildWindowsDesktop(context, deployment, rawDir) {
 
 export function packageBuiltDaemon(
 	context,
-	{ targets, rawDir = join(context.distDir, ".daemon-raw"), windowsDesktop } = {},
+	{
+		targets,
+		rawDir = join(context.distDir, ".daemon-raw"),
+		windowsDesktop,
+		skipWindowsSetup = false,
+	} = {},
 ) {
 	try {
 		return packageDaemonArtifacts({
@@ -157,6 +162,7 @@ export function packageBuiltDaemon(
 			outputDir: join(context.distDir, "daemon"),
 			releaseDir: join(repoRoot, "daemon", "release"),
 			targets,
+			skipWindowsSetup,
 			...windowsDesktop,
 		});
 	} finally {

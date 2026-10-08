@@ -79,6 +79,16 @@ function createDist(root) {
 	return distDir;
 }
 
+function dropWindowsSetup(distDir) {
+	const metadataPath = join(distDir, "daemon", "metadata.json");
+	const metadata = JSON.parse(readFileSync(metadataPath, "utf8"));
+	metadata.targets = metadata.targets.filter(
+		(entry) => entry.target !== "windows-x64-setup",
+	);
+	writeFileSync(metadataPath, JSON.stringify(metadata, null, 2) + "\n");
+	rmSync(join(distDir, "daemon", "艺爪编程安装程序.exe"), { force: true });
+}
+
 function createEnterpriseSources(root) {
 	write(join(root, "deploy", "enterprise", "deploy.sh"), "#!/usr/bin/env bash\necho deploy\n");
 	write(join(root, "deploy", "enterprise", "install.sh"), "#!/usr/bin/env bash\necho install\n");
@@ -233,6 +243,55 @@ test("fails when a required daemon target is missing", () => {
 	assert.throws(
 		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} }),
 		/missing target: linux-arm64/,
+	);
+});
+
+test("allows a missing windows-x64-setup when requireWindowsSetup is false", () => {
+	const distDir = prepare();
+	dropWindowsSetup(distDir);
+	const result = releaseEnterprise({
+		root: testRoot,
+		requireWindowsSetup: false,
+		writeImage: fakeWriteImage,
+		assertImage: () => {},
+	});
+	const artifacts = join(result.directory, "server-artifacts", buildId);
+	assert.equal(readdirSync(artifacts).includes("艺爪编程安装程序.exe"), false);
+	const metadata = JSON.parse(readFileSync(join(artifacts, "metadata.json"), "utf8"));
+	assert.deepEqual(
+		metadata.targets.map((entry) => entry.target),
+		["linux-x64", "linux-arm64", "macos-x64", "macos-arm64", "windows-x64"],
+	);
+});
+
+test("still requires windows-x64-setup by default", () => {
+	const distDir = prepare();
+	dropWindowsSetup(distDir);
+	assert.throws(
+		() =>
+			releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} }),
+		/missing target: windows-x64-setup/,
+	);
+});
+
+test("rejects an unknown daemon target in metadata", () => {
+	const distDir = prepare();
+	const metadataPath = join(distDir, "daemon", "metadata.json");
+	const metadata = JSON.parse(readFileSync(metadataPath, "utf8"));
+	metadata.targets.push({
+		target: "plan9-x64",
+		platform: "plan9",
+		arch: "x64",
+		file: "plan9.bin",
+		format: "raw",
+		sha256: "0",
+		size: 0,
+	});
+	writeFileSync(metadataPath, JSON.stringify(metadata, null, 2) + "\n");
+	assert.throws(
+		() =>
+			releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} }),
+		/unknown target: plan9-x64/,
 	);
 });
 

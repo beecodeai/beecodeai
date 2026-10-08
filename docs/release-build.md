@@ -18,6 +18,13 @@ npm --prefix deploy/acceptance ci
 node deploy/build-all.mjs --deployment <代号>
 ```
 
+演示等不需要 Windows 首次安装器的场景，构建与打包两步都加 `--skip-windows-desktop`：跳过 Windows 桌面安装器（NSIS Setup）与 `windows-x64-setup` target，保留 `windows-x64` 裸 daemon（已装 Windows 机器的 hostSync 就地升级不受影响）。不带参数时企业包行为不变。
+
+```bash
+node deploy/build-all.mjs --deployment demo --skip-windows-desktop
+node deploy/release.mjs --skip-windows-desktop
+```
+
 分别构建使用薄入口；它们与全量构建复用同一实现：
 
 ```bash
