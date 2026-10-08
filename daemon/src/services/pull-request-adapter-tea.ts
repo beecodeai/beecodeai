@@ -262,6 +262,10 @@ export class TeaPullRequestAdapter implements PullRequestPlatformAdapter {
     return parseCommandJsonArray(result)
   }
 
+  /**
+   * Gitea 的 `/pulls/{n}/files` 只返回文件名/状态/增删行数，不含 patch 正文；
+   * files 与 commits 都固定 limit=50 分页，响应远小于 CLI 的 1MB stdout 上限。
+   */
   private async changeSummary(
     ref: ResolvedPullRequestUrl,
     detail: Record<string, unknown>,
