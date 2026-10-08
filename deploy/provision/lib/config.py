@@ -104,6 +104,14 @@ def to_text(value):
     return str(value)
 
 
+def flatten_node(prefix, value, env):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            flatten_node(f"{prefix}_{key.upper()}", item, env)
+    else:
+        env[prefix] = to_text(value)
+
+
 def flatten(merged):
     env = {
         "PROVISION_HOSTNAME": to_text(merged.get("hostname", "")),
@@ -116,7 +124,7 @@ def flatten(merged):
         if not isinstance(data, dict):
             continue
         for key, value in data.items():
-            env[f"PROVISION_{prefix}_{key.upper()}"] = to_text(value)
+            flatten_node(f"PROVISION_{prefix}_{key.upper()}", value, env)
     return env
 
 
