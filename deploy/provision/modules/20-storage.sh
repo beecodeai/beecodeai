@@ -8,6 +8,7 @@ is_true "$(cfg STORAGE_BTRFS_HOME)" || { log "storage.btrfs_home=false，跳过"
 HOME_FSTYPE="$(findmnt -no FSTYPE /home 2>/dev/null || true)"
 HOME_SRC="$(findmnt -no SOURCE /home 2>/dev/null || true)"
 HOME_OPTS="$(findmnt -no OPTIONS /home 2>/dev/null || true)"
+HOME_FSROOT="$(findmnt -T /home -no FSROOT 2>/dev/null || true)"
 
 if [[ "$HOME_FSTYPE" != "btrfs" ]]; then
   warn "/home 不是 btrfs（当前 ${HOME_FSTYPE:-未知}），跳过 BTRFS 配置"
@@ -22,12 +23,12 @@ subvol_exists() {
   sudo btrfs subvolume list "$1" 2>/dev/null | awk -v p="$2" '$NF==p {found=1} END{exit found?0:1}'
 }
 
-current_subvol() {
-  findmnt -T /home -no OPTIONS 2>/dev/null | grep -o 'subvol=[^,]*' | head -1
+current_fsroot() {
+  findmnt -T /home -no FSROOT 2>/dev/null
 }
 
 CONVERTED=0
-case "$HOME_OPTS" in *"subvol=@home"*|*"subvol=/@home"*) CONVERTED=1 ;; esac
+case "$HOME_FSROOT" in /@home|@home) CONVERTED=1 ;; esac
 
 TOP_MNT="$(mktemp -d)"
 cleanup_top() {
