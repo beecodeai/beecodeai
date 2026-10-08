@@ -45,6 +45,7 @@ export interface MemoryEntryLite {
   kind: MemoryKind
   status: MemoryStatus | null
   parentId: number | null
+  scope: MemoryScope
   content: string
   reinforceCount: number
   createdAt: number
@@ -649,6 +650,7 @@ function liteFromRow(
     kind: entry.kind as MemoryKind,
     status: entry.status as MemoryStatus | null,
     parentId: entry.parentId === null ? null : Number(entry.parentId),
+    scope: entry.scope as MemoryScope,
     content: entry.content,
     reinforceCount,
     createdAt: Number(entry.createdAt),

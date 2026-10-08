@@ -15,6 +15,7 @@ export interface MemoryEntryLite {
   kind: MemoryKind
   status: MemoryStatus | null
   parentId: number | null
+  scope: MemoryScope
   content: string
   reinforceCount: number
   createdAt: number

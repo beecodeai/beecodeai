@@ -36,6 +36,7 @@ const MEMORY_LIST_FIELDS = [
   'kind',
   'status',
   'parentId',
+  'scope',
   'content',
   'reinforceCount',
   'sourceTaskId',
