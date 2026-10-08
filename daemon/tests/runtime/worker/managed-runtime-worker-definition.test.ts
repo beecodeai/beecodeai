@@ -7,6 +7,7 @@ import {
   managedRuntimeWorkerDefinitions,
 } from '../../../src/runtime/worker/runtime-worker-definition'
 import type { CreateRuntimeWorkerSessionOptions } from '../../../src/runtime/worker/runtime-worker-factory'
+import { buildSystemPrompt } from '../../../src/services/system-prompt'
 
 const buildOptions: CreateRuntimeWorkerSessionOptions = {
   registry: {} as never,
@@ -56,6 +57,28 @@ describe('ManagedRuntimeWorkerDefinition registry', () => {
     )
 
     expect(config).not.toHaveProperty('opencodeConfigDir')
+  })
+
+  it('materializes the MiMo system prompt file on the daemon side and gates on context', async () => {
+    const dataDir = `/tmp/beecodeai-mimo-definition-${process.pid}-${Date.now()}`
+    vi.stubEnv('BEECODEAI_DIR', dataDir)
+    const definition = managedRuntimeWorkerDefinitions.mimocode
+
+    const config = await definition.buildStartConfig(
+      { ...buildOptions, context: {} as never },
+      '/stores/session.sqlite',
+      definitionContext,
+    )
+    expect(config.systemPromptFile).toBe(`${dataDir}/runtime/system-prompt.md`)
+    expect(existsSync(config.systemPromptFile!)).toBe(true)
+    expect(await readFile(config.systemPromptFile!, 'utf8')).toBe(buildSystemPrompt())
+
+    const withoutContext = await definition.buildStartConfig(
+      { ...buildOptions, context: undefined },
+      '/stores/session.sqlite',
+      definitionContext,
+    )
+    expect(withoutContext.systemPromptFile).toBeUndefined()
   })
 
   it('materializes and cleans DeepSeek Harness Worker-private launch files', async () => {

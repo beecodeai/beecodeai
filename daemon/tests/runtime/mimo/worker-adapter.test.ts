@@ -1,7 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
 
 const {
@@ -59,20 +56,15 @@ const config: WorkerStartConfig = {
     OPENAI_MODEL: 'model-a',
   },
   systemPrompt: 'system-a',
+  systemPromptFile: '/var/lib/beecodeai-v6/runtime/system-prompt.md',
 }
 
 describe('createMimoWorkerSession', () => {
   const closeServer = vi.fn()
   const mockFetch = vi.fn()
 
-  let testDataDir: string
-  let previousBeecodeaiDir: string | undefined
-
   beforeEach(() => {
     vi.clearAllMocks()
-    previousBeecodeaiDir = process.env.BEECODEAI_DIR
-    testDataDir = mkdtempSync(join(tmpdir(), 'mimo-worker-adapter-test-'))
-    process.env.BEECODEAI_DIR = testDataDir
     mockFetch.mockResolvedValue({ ok: true, status: 200 })
     vi.stubGlobal('fetch', mockFetch)
     mockBuildProvider.mockReturnValue({
@@ -103,12 +95,6 @@ describe('createMimoWorkerSession', () => {
     })
   })
 
-  afterEach(() => {
-    if (previousBeecodeaiDir === undefined) delete process.env.BEECODEAI_DIR
-    else process.env.BEECODEAI_DIR = previousBeecodeaiDir
-    rmSync(testDataDir, { recursive: true, force: true })
-  })
-
   it('starts in builtin mode when bootstrap modelProviderId is missing', async () => {
     const session = await createMimoWorkerSession({ ...config, modelProviderId: undefined })
     expect(session).toBeDefined()
@@ -129,8 +115,7 @@ describe('createMimoWorkerSession', () => {
     )
     expect(mockCreateServer.mock.calls[0][2]).not.toHaveProperty('onSpawn')
     const serverOptions = mockCreateServer.mock.calls[0][2] as { instructions?: string[] }
-    expect(serverOptions.instructions).toHaveLength(1)
-    expect(readFileSync(serverOptions.instructions![0], 'utf8')).toBe('system-a')
+    expect(serverOptions.instructions).toEqual(['/var/lib/beecodeai-v6/runtime/system-prompt.md'])
     expect(mockFetch).toHaveBeenCalledTimes(1)
     const [permissionUrl, permissionInit] = mockFetch.mock.calls[0]
     expect(String(permissionUrl)).toBe(
@@ -159,8 +144,12 @@ describe('createMimoWorkerSession', () => {
     expect(session.runtimeSessionId).toBe('mimo-new')
   })
 
-  it('无系统提示词时不写 instructions（L2 验收 / verification host 无 context 会话）', async () => {
-    await createMimoWorkerSession({ ...config, systemPrompt: undefined })
+  it('无系统提示词文件时不加 instructions（L2 验收 / verification host 无 context 会话）', async () => {
+    await createMimoWorkerSession({
+      ...config,
+      systemPrompt: undefined,
+      systemPromptFile: undefined,
+    })
 
     const serverOptions = mockCreateServer.mock.calls[0][2] as { instructions?: string[] }
     expect(serverOptions.instructions).toBeUndefined()
