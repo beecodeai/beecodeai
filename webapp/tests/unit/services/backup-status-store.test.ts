@@ -39,6 +39,7 @@ function status(overrides: Partial<BackupStatus> = {}): BackupStatus {
     latestBackup: null,
     latestSuccess: null,
     latestDrill: null,
+    latestSuccessDrill: null,
     alert: { active: false, reason: null, text: null, happenedAt: null },
     history: [],
     nextCursor: null,

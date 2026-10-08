@@ -130,6 +130,21 @@ function present(status: BackupStatus): CardPresentation {
       icon: Clock,
     }
   }
+  if (status.alert.reason === 'drill_stale') {
+    const lastSuccess = status.latestSuccessDrill
+    return {
+      tone: 'warn',
+      label: '恢复演练陈旧',
+      description:
+        lastSuccess !== null
+          ? '上次成功演练：' +
+            formatDateTime(Date.parse(lastSuccess.finishedAt)) +
+            '。' +
+            (status.alert.text ?? '长时间没有成功恢复演练。')
+          : (status.alert.text ?? '长时间没有成功恢复演练。'),
+      icon: AlertTriangle,
+    }
+  }
   if (status.latestSuccess) {
     return {
       tone: 'ok',
@@ -266,6 +281,13 @@ export function BackupStatusPage() {
                 <SectionTitle icon={ShieldCheck} title="恢复演练" />
                 {status.latestDrill ? (
                   <>
+                    {status.latestDrill.result !== 'success' &&
+                      status.latestSuccessDrill !== null && (
+                        <DetailRow
+                          label="上次成功"
+                          value={formatDateTime(Date.parse(status.latestSuccessDrill.finishedAt))}
+                        />
+                      )}
                     <DetailRow label="结果" value={status.latestDrill.resultText} />
                     <DetailRow
                       label="时间"

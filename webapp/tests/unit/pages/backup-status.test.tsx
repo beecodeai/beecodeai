@@ -65,6 +65,7 @@ function status(overrides: Partial<BackupStatus> = {}): BackupStatus {
     latestBackup: run(),
     latestSuccess: run(),
     latestDrill: null,
+    latestSuccessDrill: null,
     alert: INACTIVE,
     history: [run()],
     nextCursor: null,
@@ -207,6 +208,36 @@ describe('BackupStatusPage', () => {
     )
     renderPage()
     expect(await screen.findByText('上次演练未完成')).toBeInTheDocument()
+  })
+
+  it('renders the drill-stale card and the last successful drill row', async () => {
+    const skippedDrill = run({
+      kind: 'drill',
+      result: 'skipped',
+      resultText: '已跳过',
+      finishedAt: '2026-10-04T04:00:00Z',
+    })
+    const lastSuccessDrill = run({
+      kind: 'drill',
+      finishedAt: '2026-09-28T04:12:00Z',
+    })
+    backupStatus.mockResolvedValue(
+      status({
+        latestDrill: skippedDrill,
+        latestSuccessDrill: lastSuccessDrill,
+        history: [skippedDrill],
+        alert: {
+          active: true,
+          reason: 'drill_stale',
+          text: '超过 8 天没有成功恢复演练',
+          happenedAt: lastSuccessDrill.finishedAt,
+        },
+      }),
+    )
+    renderPage()
+    expect(await screen.findByText('恢复演练陈旧')).toBeInTheDocument()
+    expect(screen.getByText('上次成功')).toBeInTheDocument()
+    expect(screen.getByText(/超过 8 天没有成功恢复演练/)).toBeInTheDocument()
   })
 
   it('renders not_run and loads more history with the cursor', async () => {

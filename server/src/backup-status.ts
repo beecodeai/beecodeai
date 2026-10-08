@@ -20,6 +20,8 @@ export const BACKUP_NOT_RUN_AFTER_MS = 26 * 60 * 60 * 1000
 export const BACKUP_HISTORY_PAGE_SIZE = 20
 /** 未完成阈值：引擎每 5 分钟写一次心跳，超过该时长没有新事件即判未完成。 */
 export const BACKUP_RUNNING_TIMEOUT_MS = 15 * 60 * 1000
+/** 恢复演练陈旧阈值：每周一次演练漏一次 + 1 天缓冲。 */
+export const BACKUP_DRILL_STALE_AFTER_MS = 8 * 24 * 60 * 60 * 1000
 
 const MONTH_PATTERN = /^\d{4}-\d{2}$/
 const RUN_FILE_PATTERN = /^\d{8}T\d{6}Z-[0-9a-f]{6}\.jsonl$/
@@ -29,7 +31,7 @@ const SCHEMA = 1
 
 const KIND_LABEL: Record<string, string> = { backup: '备份', check: '校验', drill: '演练' }
 
-export type BackupAlertReason = 'failure' | 'not_run' | 'interrupted'
+export type BackupAlertReason = 'failure' | 'not_run' | 'interrupted' | 'drill_stale'
 
 export interface BackupRun {
   runId: string
@@ -67,6 +69,7 @@ export interface BackupStatus {
   latestBackup: BackupRun | null
   latestSuccess: BackupRun | null
   latestDrill: BackupRun | null
+  latestSuccessDrill: BackupRun | null
   alert: BackupAlert
   history: BackupRun[]
   nextCursor: string | null
@@ -277,6 +280,7 @@ function emptyStatus(): BackupStatus {
     latestBackup: null,
     latestSuccess: null,
     latestDrill: null,
+    latestSuccessDrill: null,
     alert: { active: false, reason: null, text: null, happenedAt: null },
     history: [],
     nextCursor: null,
@@ -360,6 +364,7 @@ export function readBackupStatus(
   let latestBackup: BackupRun | null = null
   let latestSuccess: BackupRun | null = null
   let latestDrill: BackupRun | null = null
+  let latestSuccessDrill: BackupRun | null = null
   for (const { run } of finishedRuns) {
     const isBackup = run.kind === 'backup'
     if (
@@ -378,7 +383,22 @@ export function readBackupStatus(
       latestSuccess = run
     }
     if (latestDrill === null && run.kind === 'drill') latestDrill = run
-    if (latestBackup !== null && latestSuccess !== null && latestDrill !== null) break
+    if (
+      latestSuccessDrill === null &&
+      run.kind === 'drill' &&
+      run.result === 'success' &&
+      parseIso(run.finishedAt) !== null
+    ) {
+      latestSuccessDrill = run
+    }
+    if (
+      latestBackup !== null &&
+      latestSuccess !== null &&
+      latestDrill !== null &&
+      latestSuccessDrill !== null
+    ) {
+      break
+    }
   }
 
   // 位置键分页：cursor 指向上次返回的最后一条，之后（更旧）继续取。
@@ -415,11 +435,11 @@ export function readBackupStatus(
     } else {
       const successAt = latestSuccess !== null ? parseIso(latestSuccess.finishedAt) : null
       const since = parseIso(enabledAt)
-      let stale: boolean
-      if (successAt !== null) stale = now - successAt >= BACKUP_NOT_RUN_AFTER_MS
-      else if (since !== null) stale = now - since >= BACKUP_NOT_RUN_AFTER_MS
-      else stale = true
-      if (stale) {
+      let notRun: boolean
+      if (successAt !== null) notRun = now - successAt >= BACKUP_NOT_RUN_AFTER_MS
+      else if (since !== null) notRun = now - since >= BACKUP_NOT_RUN_AFTER_MS
+      else notRun = true
+      if (notRun) {
         alert.active = true
         alert.reason = 'not_run'
         alert.text =
@@ -429,6 +449,24 @@ export function readBackupStatus(
               ? '已开启超过 24 小时，仍没有成功备份'
               : '自动备份已开启，但还没有成功备份记录'
         alert.happenedAt = latestSuccess?.finishedAt ?? enabledAt
+      } else {
+        // 备份本身正常，才轮到恢复演练陈旧；从未成功演练时从 enabledAt 起算宽限。
+        const drillAt = latestSuccessDrill !== null ? parseIso(latestSuccessDrill.finishedAt) : null
+        let drillStale: boolean
+        if (drillAt !== null) drillStale = now - drillAt >= BACKUP_DRILL_STALE_AFTER_MS
+        else if (since !== null) drillStale = now - since >= BACKUP_DRILL_STALE_AFTER_MS
+        else drillStale = true
+        if (drillStale) {
+          alert.active = true
+          alert.reason = 'drill_stale'
+          alert.text =
+            drillAt !== null
+              ? '超过 8 天没有成功恢复演练'
+              : since !== null
+                ? '已开启超过 8 天，仍没有成功恢复演练'
+                : '自动备份已开启，但还没有成功恢复演练'
+          alert.happenedAt = latestSuccessDrill?.finishedAt ?? enabledAt
+        }
       }
     }
   }
@@ -442,6 +480,7 @@ export function readBackupStatus(
     latestBackup,
     latestSuccess,
     latestDrill,
+    latestSuccessDrill,
     alert,
     history,
     nextCursor,

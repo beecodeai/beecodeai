@@ -2,7 +2,11 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { BACKUP_NOT_RUN_AFTER_MS, readBackupStatus } from '../../src/backup-status.js'
+import {
+  BACKUP_DRILL_STALE_AFTER_MS,
+  BACKUP_NOT_RUN_AFTER_MS,
+  readBackupStatus,
+} from '../../src/backup-status.js'
 
 const roots: string[] = []
 function makeDir(): string {
@@ -299,6 +303,65 @@ describe('readBackupStatus', () => {
     const status = readBackupStatus(dir, {}, NOW)
     expect(status.latestDrill?.recoveryDurationMs).toBe(360000)
     expect(status.latestDrill?.resultText).toBe('成功')
+    expect(status.latestSuccessDrill?.finishedAt).toBe('2026-10-05T04:00:00Z')
+  })
+
+  it('alerts drill_stale when the last successful drill is older than the threshold', () => {
+    const dir = makeDir()
+    writeEnabled(dir, '2026-09-01T00:00:00Z')
+    writeRun(dir, '2026-10-06T02:00:00Z')
+    writeRun(dir, '2026-09-27T04:00:00Z', { kind: 'drill', recoveryDurationMs: 360000 })
+    const status = readBackupStatus(dir, {}, NOW)
+    expect(status.latestSuccessDrill?.finishedAt).toBe('2026-09-27T04:00:00Z')
+    expect(status.alert).toMatchObject({
+      active: true,
+      reason: 'drill_stale',
+      text: '超过 8 天没有成功恢复演练',
+      happenedAt: '2026-09-27T04:00:00Z',
+    })
+  })
+
+  it('alerts drill_stale from the enable time when no drill ever succeeded', () => {
+    const dir = makeDir()
+    writeEnabled(dir, '2026-09-01T00:00:00Z')
+    writeRun(dir, '2026-10-06T02:00:00Z')
+    writeRun(dir, '2026-10-04T04:00:00Z', {
+      kind: 'drill',
+      result: 'skipped',
+      errorCode: 'locked',
+    })
+    const status = readBackupStatus(dir, {}, NOW)
+    expect(status.latestDrill?.result).toBe('skipped')
+    expect(status.latestSuccessDrill).toBeNull()
+    expect(status.alert).toMatchObject({
+      active: true,
+      reason: 'drill_stale',
+      text: '已开启超过 8 天，仍没有成功恢复演练',
+      happenedAt: '2026-09-01T00:00:00Z',
+    })
+  })
+
+  it('does not alert drill_stale within the threshold', () => {
+    const dir = makeDir()
+    writeEnabled(dir, '2026-09-01T00:00:00Z')
+    writeRun(dir, '2026-10-06T02:00:00Z')
+    writeRun(dir, '2026-10-05T04:00:00Z', { kind: 'drill' })
+    const status = readBackupStatus(dir, {}, NOW)
+    expect(status.latestSuccessDrill?.finishedAt).toBe('2026-10-05T04:00:00Z')
+    expect(status.alert).toMatchObject({ active: false, reason: null })
+  })
+
+  it('keeps not_run ahead of drill_stale', () => {
+    const dir = makeDir()
+    writeEnabled(dir, '2026-09-01T00:00:00Z')
+    writeRun(dir, '2026-10-04T02:00:00Z')
+    writeRun(dir, '2026-09-27T04:00:00Z', { kind: 'drill' })
+    const status = readBackupStatus(dir, {}, NOW)
+    expect(status.alert).toMatchObject({ active: true, reason: 'not_run' })
+  })
+
+  it('exposes the drill-stale threshold', () => {
+    expect(BACKUP_DRILL_STALE_AFTER_MS).toBe(8 * 24 * 60 * 60 * 1000)
   })
 
   it('paginates history with a stable position cursor and rejects invalid cursors', () => {
