@@ -31,14 +31,11 @@ export function StatusBanner({
     <div className={cn('flex items-start gap-2 px-4 py-3', style.bg)}>
       <Icon size={18} className={cn('mt-0.5 shrink-0', style.text)} />
       <div className="min-w-0">
-        <p className={cn('overflow-x-auto text-sm font-medium whitespace-nowrap', style.text)}>
+        <p className={cn('text-scroll text-sm font-medium', style.text)}>
           {lastKnown ? `上次状态：${summary.headline}` : summary.headline}
         </p>
         {summary.issues.map((issue) => (
-          <p
-            key={issue}
-            className="mt-0.5 overflow-x-auto text-xs text-muted-foreground whitespace-nowrap"
-          >
+          <p key={issue} className="mt-0.5 text-scroll text-xs text-muted-foreground">
             {issue}
           </p>
         ))}
@@ -78,7 +75,7 @@ export function InfoRow({
       <span className="shrink-0 text-[15px] text-foreground/70">{label}</span>
       <span
         className={cn(
-          'min-w-0 flex-1 overflow-x-auto text-sm whitespace-nowrap text-foreground',
+          'min-w-0 flex-1 text-scroll text-sm text-foreground',
           mono && 'font-mono',
           align === 'right' ? 'text-right' : 'text-left',
           className,

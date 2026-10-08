@@ -81,9 +81,7 @@ function ComputerResourcesBody({ data }: { data: ComputerReadyView }) {
             </p>
           )}
           {data.health?.error && (
-            <p className="overflow-x-auto px-4 pb-2 text-sm text-destructive whitespace-nowrap">
-              {data.health.error}
-            </p>
+            <p className="text-scroll px-4 pb-2 text-sm text-destructive">{data.health.error}</p>
           )}
           <ResourceSection
             resource={resource}

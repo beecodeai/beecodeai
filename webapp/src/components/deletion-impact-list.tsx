@@ -37,7 +37,7 @@ export function DeletionImpactList({
           <ul className="mt-2 divide-y divide-border rounded-xl border border-border">
             {section.items.map((item) => (
               <li key={item.id} className="px-3 py-2.5">
-                <p className="truncate text-sm">{item.name}</p>
+                <p className="text-scroll text-sm">{item.name}</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   ID {item.id}
                   {item.note ? ` · ${item.note}` : ''}

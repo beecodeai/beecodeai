@@ -499,7 +499,7 @@ function Row({
       <div className="min-w-0 flex-1">
         <div
           className={cn(
-            'truncate text-[17px]',
+            'text-scroll text-[17px]',
             muted ? 'text-muted-foreground' : 'font-medium text-foreground',
           )}
         >
@@ -507,7 +507,7 @@ function Row({
             <button
               type="button"
               onClick={onNameClick}
-              className="block max-w-full truncate text-left active:opacity-70"
+              className="block max-w-full text-scroll text-left active:opacity-70"
             >
               {name}
             </button>

@@ -141,7 +141,9 @@ export function GitStatusSection({
       <div className="flex items-center gap-1.5 text-sm font-medium text-foreground">
         <GitBranch size={14} className="shrink-0" />
         <span className="shrink-0 text-xs font-normal text-muted-foreground">Git 分支</span>
-        <span className="min-w-0 truncate">{info ? getGitBranchLabel(info.branch) : '暂无'}</span>
+        <span className="min-w-0 text-scroll">
+          {info ? getGitBranchLabel(info.branch) : '暂无'}
+        </span>
         {info && <span className="shrink-0">· {info.changes.length} 个改动文件</span>}
       </div>
       {info && info.changes.length > 0 && (

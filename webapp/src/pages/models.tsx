@@ -128,7 +128,7 @@ export function Models() {
                     <Brain size={20} className="text-accent-foreground" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-[17px] font-medium text-foreground truncate">
+                    <div className="text-[17px] font-medium text-foreground text-scroll">
                       {provider.name}
                       {provider.order != null && (
                         <span className="ml-1.5 text-[11px] text-muted-foreground bg-muted px-1.5 py-0.5 rounded align-middle">

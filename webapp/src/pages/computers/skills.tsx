@@ -102,7 +102,9 @@ export function ComputerSkillsPage() {
                   navigate(`/computers/${computerId}/skills/${encodeURIComponent(item.name)}`)
                 }
               >
-                <div className="truncate text-[16px] font-medium text-foreground">{item.name}</div>
+                <div className="text-scroll text-[16px] font-medium text-foreground">
+                  {item.name}
+                </div>
                 {item.description && (
                   <div className="mt-1 line-clamp-2 text-[13px] leading-5 text-muted-foreground">
                     {item.description}

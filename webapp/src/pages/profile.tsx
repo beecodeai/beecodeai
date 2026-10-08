@@ -131,7 +131,7 @@ export function Profile({ active, activeKey }: ProfileProps) {
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex min-w-0 items-baseline gap-1.5">
-            <span className="min-w-0 truncate text-base font-semibold text-foreground">
+            <span className="min-w-0 text-scroll text-base font-semibold text-foreground">
               {runtime.user?.displayName ?? '我的'}
             </span>
             {runtime.user && (

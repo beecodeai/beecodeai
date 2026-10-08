@@ -254,7 +254,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                 className="flex min-h-11 w-full items-center gap-2 border-b border-slate-100 py-2 text-left last:border-0"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[17px] font-medium leading-5 text-slate-900">
+                  <span className="block text-scroll text-[17px] font-medium leading-5 text-slate-900">
                     {human.displayName}
                   </span>
                   <span className="block truncate text-[13px] leading-4 text-slate-400">
@@ -321,7 +321,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
                     }}
                     className="min-w-0 flex-1 min-h-11 text-left"
                   >
-                    <p className="truncate text-[17px] font-medium leading-5 text-slate-900">
+                    <p className="text-scroll text-[17px] font-medium leading-5 text-slate-900">
                       {agent.name}
                     </p>
                     <p className="truncate text-[13px] leading-4 text-slate-400">

@@ -278,7 +278,7 @@ export function CredentialFilesEditor({
             key={f.key}
             className="rounded-lg border border-dashed border-border p-2 flex items-center gap-2 text-muted-foreground"
           >
-            <span className="flex-1 truncate text-sm line-through">
+            <span className="flex-1 text-scroll text-sm line-through">
               {f.name || '未命名文件'}（保存后删除）
             </span>
             <Button

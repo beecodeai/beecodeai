@@ -26,7 +26,7 @@ export const ModelUsage: FC<ModelUsageProps> = ({ models }) => {
       {models.map((model) => (
         <div key={`${model.source}:${model.model}`} className="px-4 py-3">
           <div className="flex items-baseline gap-2">
-            <span className="min-w-0 truncate text-sm font-semibold text-foreground">
+            <span className="min-w-0 text-scroll text-sm font-semibold text-foreground">
               {model.model}
             </span>
             <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground">

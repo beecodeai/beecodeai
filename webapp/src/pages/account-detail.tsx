@@ -168,7 +168,7 @@ export function AccountDetail() {
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-muted text-muted-foreground">
             <User size={30} />
           </div>
-          <div className="mt-3 truncate text-[17px] font-semibold text-foreground">
+          <div className="mt-3 text-scroll text-[17px] font-semibold text-foreground">
             {user.displayName}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">

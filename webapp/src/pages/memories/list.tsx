@@ -141,7 +141,7 @@ function MemoryList({
                       open && 'border-b border-border',
                     )}
                   >
-                    <span className="min-w-0 flex-1 truncate">{group.label}</span>
+                    <span className="min-w-0 flex-1 text-scroll">{group.label}</span>
                     <span className="tabular-nums text-muted-foreground/70">{rows.length}</span>
                     {open ? <ChevronDown size={18} /> : <ChevronRight size={18} />}
                   </button>

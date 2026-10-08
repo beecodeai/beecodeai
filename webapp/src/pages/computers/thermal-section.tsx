@@ -88,9 +88,7 @@ export function ThermalSection({ sensors }: { sensors: ThermalSensor[] }) {
         return (
           <div className="flex items-center gap-3 px-4 py-3" key={group.key}>
             <Thermometer size={18} className={cn('shrink-0 text-muted-foreground', tone)} />
-            <span className="min-w-0 flex-1 overflow-x-auto text-[15px] whitespace-nowrap">
-              {group.name}
-            </span>
+            <span className="min-w-0 flex-1 text-scroll text-[15px]">{group.name}</span>
             <span className="shrink-0 text-right">
               <span className={cn('text-sm tabular-nums', tone)}>
                 {sensor.error ?? formatTemperature(sensor.inputMillicelsius)}

@@ -133,7 +133,7 @@ export function RecurringTaskCard({
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           <span
             className={cn(
-              'min-w-0 truncate text-[16px] leading-snug',
+              'min-w-0 text-scroll text-[16px] leading-snug',
               isUnread ? 'font-semibold text-slate-900' : 'font-medium text-slate-900',
             )}
           >

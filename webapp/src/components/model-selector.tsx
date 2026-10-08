@@ -76,7 +76,7 @@ function OptionRow({
       <div className="flex min-h-[56px] items-center gap-3 border-b border-border py-3">
         <RadioIndicator checked={selected} />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[17px] text-foreground">{title}</div>
+          <div className="text-scroll text-[17px] text-foreground">{title}</div>
           {subtitle && (
             <div className="mt-0.5 truncate text-[13px] text-muted-foreground">{subtitle}</div>
           )}

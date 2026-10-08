@@ -201,7 +201,9 @@ export function SearchScopeDrawer({
                         index === 0 ? '' : 'border-t border-border'
                       }`}
                     >
-                      <span className="min-w-0 flex-1 truncate text-[15px]">{collection.name}</span>
+                      <span className="min-w-0 flex-1 text-scroll text-[15px]">
+                        {collection.name}
+                      </span>
                       {selected && <Check size={18} className="shrink-0 text-primary" />}
                     </button>
                   )
@@ -232,7 +234,7 @@ export function SearchScopeDrawer({
                         {selected && <Check size={14} className="stroke-[3]" />}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[15px]">{repo.name}</span>
+                        <span className="block text-scroll text-[15px]">{repo.name}</span>
                         <span className="block truncate text-[13px] text-muted-foreground">
                           {repoSourceLabel(repo)}
                         </span>

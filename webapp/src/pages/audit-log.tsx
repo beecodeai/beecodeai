@@ -257,7 +257,7 @@ export function AuditLogPage() {
                 className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors active:bg-muted"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-[15px] font-semibold text-foreground">
+                  <div className="text-scroll text-[15px] font-semibold text-foreground">
                     {row.action}
                   </div>
                   <div className="mt-0.5 truncate text-[13px] text-muted-foreground">
@@ -749,7 +749,9 @@ function FilterDrawer({
                     >
                       <span className="min-w-0 flex-1">
                         <span className="flex items-center gap-2">
-                          <span className="truncate text-[15px] text-foreground">{item.label}</span>
+                          <span className="text-scroll text-[15px] text-foreground">
+                            {item.label}
+                          </span>
                           <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
                             {item.badge}
                           </span>
@@ -800,7 +802,7 @@ function FilterDrawer({
                               entry.method === draft.action && 'font-semibold text-primary',
                             )}
                           >
-                            <span className="min-w-0 flex-1 truncate text-[15px]">
+                            <span className="min-w-0 flex-1 text-scroll text-[15px]">
                               {entry.method}
                             </span>
                             {entry.method === draft.action && (
@@ -877,7 +879,7 @@ function PickerRow({
         selected && 'font-semibold text-primary',
       )}
     >
-      <span className="min-w-0 flex-1 truncate text-[15px]">{label}</span>
+      <span className="min-w-0 flex-1 text-scroll text-[15px]">{label}</span>
       {selected && <Check size={16} className="shrink-0 text-primary" />}
     </button>
   )

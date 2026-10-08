@@ -102,9 +102,7 @@ export function SessionResourceRow({
           onClick={onClick}
           className="min-w-0 flex-1 text-left"
         >
-          <p className="overflow-x-auto text-[15px] font-medium text-foreground whitespace-nowrap">
-            {title}
-          </p>
+          <p className="text-scroll text-[15px] font-medium text-foreground">{title}</p>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
             {title !== resolvedTaskReference && (
               <span className="text-xs text-muted-foreground">{resolvedTaskReference}</span>

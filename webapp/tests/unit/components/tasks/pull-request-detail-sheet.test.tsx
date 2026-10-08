@@ -60,7 +60,7 @@ describe('PullRequestDetailSheet', () => {
     expect(number).toHaveClass('shrink-0', 'font-semibold')
     expect(number.parentElement?.firstElementChild).toBe(number)
     expect(link).toHaveClass('items-center')
-    expect(repository).toHaveClass('min-w-0', 'truncate')
+    expect(repository).toHaveClass('min-w-0', 'text-scroll')
     expect(repository).not.toHaveClass('break-all')
   })
 

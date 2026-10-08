@@ -121,11 +121,11 @@ export function AccountManagement() {
               className="flex w-full items-center gap-3 border-b border-border px-4 py-3 text-left last:border-0 active:bg-muted/50"
             >
               <div className="min-w-0 flex-1">
-                <div className="truncate font-medium text-foreground">
+                <div className="text-scroll font-medium text-foreground">
                   {user.displayName}
                   {self && <span className="ml-2 text-xs text-primary">本人</span>}
                 </div>
-                <div className="truncate text-sm text-muted-foreground">{user.email}</div>
+                <div className="text-scroll text-sm text-muted-foreground">{user.email}</div>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-1 text-xs text-muted-foreground">
                 <span>{user.isSuperAdmin ? '超级管理员' : '普通用户'}</span>

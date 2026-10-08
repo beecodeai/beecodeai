@@ -159,7 +159,7 @@ export function UpgradeDrawer({
                           )}
                           onClick={() => setSelected(version)}
                         >
-                          <span className="min-w-0 flex-1 truncate font-mono">{version}</span>
+                          <span className="min-w-0 flex-1 text-scroll font-mono">{version}</span>
                           {current && (
                             <span className="shrink-0 text-xs text-muted-foreground">当前</span>
                           )}

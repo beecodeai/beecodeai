@@ -537,7 +537,7 @@ export function CredentialForm() {
                 <div className="space-y-1 rounded-lg border border-border p-2.5">
                   {(detail?.files ?? []).map((file) => (
                     <div key={file.id} className="flex items-center justify-between gap-2 text-sm">
-                      <span className="truncate font-mono">{file.name}</span>
+                      <span className="text-scroll font-mono">{file.name}</span>
                       <span className="shrink-0 text-muted-foreground">{file.sizeBytes} B</span>
                     </div>
                   ))}
