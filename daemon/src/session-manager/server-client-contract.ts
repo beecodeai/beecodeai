@@ -190,7 +190,7 @@ const taskEventBaseSchema = z.object({
   authorTaskId: taskId.nullable(),
   createdAt: timestamp,
 })
-const agentIdentitySchema = z.object({ id, name: z.string().min(1).max(10_000) })
+const identitySchema = z.object({ id, name: z.string().min(1).max(10_000) })
 const pullRequestLinkSchema = z
   .object({
     href: z.string(),
@@ -305,7 +305,11 @@ const taskEventSchema = z
   })
 export const catchUpPageSchema = z.object({
   agentIds: z.array(id),
-  agentIdentities: z.array(agentIdentitySchema).optional().default([]),
+  agentIdentities: z.array(identitySchema).optional().default([]),
+  // 新字段对旧 Server 可选：Server 先升级，daemon 缺席时按空处理
+  userIdentities: z.array(identitySchema).optional(),
+  ownerUserId: nullableId.optional(),
+  createdByUserId: nullableId.optional(),
   items: z.array(taskEventSchema),
   readThroughEventId: z.number().int().nonnegative().safe(),
   hasMore: z.boolean(),

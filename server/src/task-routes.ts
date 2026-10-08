@@ -40,6 +40,7 @@ import {
   taskUserStates,
   users,
 } from './db/schema.js'
+import { userDisplayNames } from './human-projection.js'
 import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
 import {
@@ -365,7 +366,15 @@ export const taskGet: RpcHandler = async (ctx, raw) => {
           .where(eq(tasks.id, task.parentTaskId))
           .limit(1)
   const snapshot = await taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task)
-  return { ...snapshot, parentTitle: parent?.title ?? null }
+  const names = await userDisplayNames(ctx.deps, [task.ownerUserId, task.createdByUserId])
+  return {
+    ...snapshot,
+    parentTitle: parent?.title ?? null,
+    ownerDisplayName:
+      task.ownerUserId === null ? null : (names.get(Number(task.ownerUserId)) ?? null),
+    creatorDisplayName:
+      task.createdByUserId === null ? null : (names.get(Number(task.createdByUserId)) ?? null),
+  }
 }
 
 type TaskCredentialSource = 'auto' | 'repo' | 'personal' | 'task'
@@ -648,8 +657,16 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
   const hasMore = limit !== undefined && rows.length > limit
   const pageRows = limit === undefined ? rows : rows.slice(0, limit)
   const nextAfterEventId = pageRows.at(-1)?.id ?? afterEventId
+  const items = await enrichPullRequestLinks(ctx.deps.db.orm, pageRows.map(taskEventRow))
+  const names = await userDisplayNames(
+    ctx.deps,
+    items.filter((item) => item.authorType === 'human').map((item) => Number(item.authorId)),
+  )
   return {
-    items: await enrichPullRequestLinks(ctx.deps.db.orm, pageRows.map(taskEventRow)),
+    items: items.map((item) => ({
+      ...item,
+      authorDisplayName: names.get(Number(item.authorId)) ?? null,
+    })),
     ...(limit === undefined ? {} : { nextAfterEventId, hasMore }),
   }
 }

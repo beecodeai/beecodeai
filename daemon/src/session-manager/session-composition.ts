@@ -238,6 +238,9 @@ async function materializeReferencedRepoNodes(
 
 interface MutableDeliveryContext {
   agentNames: Map<number, string>
+  userNames: Map<number, string>
+  ownerUserId: number | null
+  creatorUserId: number | null
   credentials: Map<number, string>
   referencedRepos: Map<number, string>
   repoCredentials: Map<number, readonly number[]>
@@ -353,6 +356,17 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       const active = deliveryContexts.get(sessionId)
       if (!active) return
       for (const identity of identities) active.context.agentNames.set(identity.id, identity.name)
+    },
+    onUserIdentities: (sessionId, identities) => {
+      const active = deliveryContexts.get(sessionId)
+      if (!active) return
+      for (const identity of identities) active.context.userNames.set(identity.id, identity.name)
+    },
+    onTaskUsers: (sessionId, users) => {
+      const active = deliveryContexts.get(sessionId)
+      if (!active) return
+      active.context.ownerUserId = users.ownerUserId
+      active.context.creatorUserId = users.createdByUserId
     },
     onAdmitted: (sessionId, events) => {
       const entry = options.registry.get(sessionId)
@@ -480,8 +494,11 @@ export function createSessionComposition(options: SessionCompositionOptions): {
           bindSessionCheckpoint: (binding) => bindSessionCheckpoint(options.db, binding),
           startEventDriver: (sessionId, turnQueue, session) => {
             const context = materialization.context
-            const deliveryContext = {
+            const deliveryContext: MutableDeliveryContext = {
               agentNames: new Map([[context.agent.id, context.agent.name]]),
+              userNames: new Map(),
+              ownerUserId: null,
+              creatorUserId: null,
               credentials: new Map<number, string>(
                 (context.credentialCatalog ?? []).map((entry) => [
                   entry.credentialId,

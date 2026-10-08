@@ -191,9 +191,13 @@ describe('task collaboration (S1)', () => {
       taskId: task.id,
       content: mentionUser(userB.id, 'B'),
     })
-    expect(Number((await rpcAs(userA.token, 'task/get', { id: task.id })).body.ownerUserId)).toBe(
-      userB.id,
-    )
+    const ownerView = await rpcAs(userA.token, 'task/get', { id: task.id })
+    expect(Number(ownerView.body.ownerUserId)).toBe(userB.id)
+    // task/get 平铺补名称：owner/creator 的 ID + displayName
+    expect(typeof ownerView.body.ownerDisplayName).toBe('string')
+    expect((ownerView.body.ownerDisplayName as string).length).toBeGreaterThan(0)
+    expect(typeof ownerView.body.creatorDisplayName).toBe('string')
+    expect((ownerView.body.creatorDisplayName as string).length).toBeGreaterThan(0)
 
     await rpcAs(userB.token, 'task/setWatching', { id: task.id, watching: false })
     expect((await rpcAs(userB.token, 'task/get', { id: task.id })).body.watching).toBe(false)

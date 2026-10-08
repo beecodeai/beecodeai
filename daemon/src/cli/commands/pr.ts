@@ -164,6 +164,6 @@ export function registerPullRequestCommands(program: Command, services: CliComma
     )
     .addHelpText(
       'after',
-      '\n说明：目标任务 executor 可合并非主干变更；父任务的 executor 可用 --task-id 指定直属子任务并合并其非主干变更（主干仍拒绝）；特权任务的当前在岗 executor 可跨任务合并，权限与 Boss 相同。',
+      '\n说明：目标任务 executor 可合并非主干变更；父任务的 executor 可用 --task-id 指定直属子任务并合并其非主干变更（主干仍拒绝）；特权任务的当前在岗 executor 可跨任务合并，权限与负责人相同。',
     )
 }

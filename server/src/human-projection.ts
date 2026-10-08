@@ -23,12 +23,20 @@ function contentRefs(content: unknown): string[] {
   return [...refs]
 }
 
-async function authorNames(deps: ServerDependencies, rows: readonly Record<string, unknown>[]) {
+/**
+ * 按 userId 批量取展示名；忽略 null / 非法 id。
+ *
+ * 同时服务两类调用：事件作者名（authorNames）与任务负责人/创建者名（task/get）。
+ */
+export async function userDisplayNames(
+  deps: ServerDependencies,
+  userIds: readonly (number | null)[],
+): Promise<Map<number, string>> {
   const ids = [
     ...new Set(
-      rows
-        .filter((row) => row.authorType === 'human' && Number.isInteger(row.authorId))
-        .map((row) => Number(row.authorId)),
+      userIds
+        .filter((id): id is number => Number.isInteger(id) && Number(id) > 0)
+        .map((id) => Number(id)),
     ),
   ]
   if (ids.length === 0) return new Map<number, string>()
@@ -37,6 +45,13 @@ async function authorNames(deps: ServerDependencies, rows: readonly Record<strin
     .from(users)
     .where(inArray(users.id, ids))
   return new Map(found.map((row) => [row.id, row.displayName]))
+}
+
+function authorNames(deps: ServerDependencies, rows: readonly Record<string, unknown>[]) {
+  return userDisplayNames(
+    deps,
+    rows.filter((row) => row.authorType === 'human').map((row) => Number(row.authorId)),
+  )
 }
 
 export async function projectHumanEvents(

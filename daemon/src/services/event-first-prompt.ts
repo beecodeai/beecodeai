@@ -86,7 +86,7 @@ function formatAgentIdentity(
   agentNames?: ReadonlyMap<number, string>,
 ): string {
   if (agentId === null || agentId === undefined) return '未分配'
-  return `${agentNames?.get(agentId) ?? '未知 Agent'}（ID: ${agentId}）`
+  return `[${agentNames?.get(agentId) ?? '未知 Agent'}](mention://agent/${agentId})`
 }
 
 interface StageHint {
@@ -119,7 +119,7 @@ function resolveStageHint(task: FirstPromptContext['task']): StageHint {
 
   const stageRuleText =
     workflowStage === 'discussing'
-      ? '按系统提示词的讨论阶段规则执行；未获 Boss 批准（approve-proposal）前不得实施，任务描述和普通评论都不代表批准。'
+      ? '按系统提示词的讨论阶段规则执行；未获负责人批准（approve-proposal）前不得实施，任务描述和普通评论都不代表批准。'
       : workflowStage === 'developing'
         ? '按系统提示词的实施阶段规则执行。'
         : null
@@ -185,7 +185,9 @@ export function buildFirstPrompt(
   const { task, agent, repo } = ctx
   const stageHint = resolveStageHint(task)
 
-  const identityLines = [`你的名字是 ${agent.name}（ID: ${agent.id}），当前任务里的 Agent 分身。`]
+  const identityLines = [
+    `你的名字是 [${agent.name}](mention://agent/${agent.id})，当前任务里的 Agent 分身。`,
+  ]
   if (agent.description) identityLines.push(agent.description)
   const agentIdentity = identityLines.join('\n')
 

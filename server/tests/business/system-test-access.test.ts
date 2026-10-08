@@ -113,7 +113,19 @@ describe('systemTest repo task access (no owner/member)', () => {
 
   it('lets the self-test Agent read its task and events', async () => {
     expect((await agentRpc('task/get', { id: 1 })).status).toBe(200)
-    expect((await agentRpc('task/getEvents', { taskId: 1 })).status).toBe(200)
+    // 先由人类写一条评论，验证 Agent 调 task/getEvents 也能拿到作者名
+    expect(
+      (await humanRpc(humanToken, 'comment/create', { taskId: 1, content: '来自人类' })).status,
+    ).toBe(200)
+    const events = await agentRpc('task/getEvents', { taskId: 1 })
+    expect(events.status).toBe(200)
+    const items = events.body.items as Array<{ authorType: string; authorDisplayName: unknown }>
+    const humanEvent = items.find((item) => item.authorType === 'human')
+    expect(humanEvent).toBeDefined()
+    expect(typeof humanEvent?.authorDisplayName).toBe('string')
+    for (const item of items) {
+      if (item.authorType !== 'human') expect(item.authorDisplayName).toBeNull()
+    }
   })
 
   it('opens the other entry that shares the same task write gate (task/setParent)', async () => {

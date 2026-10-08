@@ -90,6 +90,10 @@ const TASK_DETAIL_FIELDS = [
   'createdAt',
   'updatedAt',
   'closedAt',
+  'ownerUserId',
+  'ownerDisplayName',
+  'createdByUserId',
+  'creatorDisplayName',
 ] as const
 
 function collect(value: string, previous: string[] = []): string[] {

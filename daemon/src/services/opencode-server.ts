@@ -657,7 +657,7 @@ function buildConfig(
     }
   }
   // 禁用交互式工具：daemon 无人值守场景下，question 会让模型绕过
-  // beecodeai comment create 与 Boss 通信，Boss 看不到原生工具的输出。
+  // beecodeai comment create 与用户通信，用户看不到原生工具的输出。
   return {
     ...(providers.length > 0 ? { provider } : {}),
     tools: { question: false },

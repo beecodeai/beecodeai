@@ -71,9 +71,13 @@ function collectMentions(into: ReturnType<typeof emptyMentions>, content: string
     if (!id) return
     const numericId = parseMentionId(id)
     const host = url.hostname
-    if (host === 'agent' && numericId !== undefined) into.agentIds.add(numericId)
-    else if (host === 'user' && numericId !== undefined) into.userIds.add(numericId)
-    else if (host === 'task' && numericId !== undefined) into.taskIds.add(numericId)
+    // 只有链接文字以 @ 开头才算真正的 @；[名称](mention://agent|user/<id>) 是普通引用，不通知/不分配
+    const direct = (token.text ?? '').trimStart().startsWith('@')
+    if (host === 'agent' && numericId !== undefined) {
+      if (direct) into.agentIds.add(numericId)
+    } else if (host === 'user' && numericId !== undefined) {
+      if (direct) into.userIds.add(numericId)
+    } else if (host === 'task' && numericId !== undefined) into.taskIds.add(numericId)
     else if (host === 'credential' && numericId !== undefined) into.credentialIds.add(numericId)
     else if (host === 'repo' && numericId !== undefined) into.repoIds.add(numericId)
     else if (host === 'memory' && numericId !== undefined) into.memoryIds.add(numericId)

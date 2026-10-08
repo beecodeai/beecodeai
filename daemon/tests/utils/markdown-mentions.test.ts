@@ -3,7 +3,6 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  EXCLUDED_MENTION_AGENT_IDS,
   extractMentionedAgentIds,
   extractMentionedCredentialIds,
   extractMentionedRepoIds,
@@ -230,8 +229,14 @@ describe('extractMentionedRepoIds', () => {
   })
 })
 
-describe('EXCLUDED_MENTION_AGENT_IDS', () => {
-  it('contains boss', () => {
-    expect(EXCLUDED_MENTION_AGENT_IDS.has('boss')).toBe(true)
+describe('@ 才算 mention', () => {
+  it('带 @ 的 agent 引用被收录', () => {
+    const result = extractMentions('[@agent](mention://agent/1)')
+    expect(result.agentIds).toEqual([1])
+  })
+
+  it('不带 @ 的普通 agent 引用不分配', () => {
+    const result = extractMentions('[agent](mention://agent/1)')
+    expect(result.agentIds).toEqual([])
   })
 })

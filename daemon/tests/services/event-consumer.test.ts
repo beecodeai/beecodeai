@@ -629,7 +629,7 @@ describe('consumeEvents', () => {
     )
 
     expect(batches[0].text).toContain(
-      '<mention-targets>未知 Agent（ID: 529838）(你)</mention-targets>',
+      '<mention-targets>[@未知 Agent](mention://agent/529838)(你)</mention-targets>',
     )
   })
 
