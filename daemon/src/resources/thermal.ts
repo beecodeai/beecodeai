@@ -45,7 +45,7 @@ const HWMON_ROOT = '/sys/class/hwmon'
 const THERMAL_ROOT = '/sys/class/thermal'
 
 const thresholds: Record<ThermalCategory, { warning: number; critical: number }> = {
-  cpu: { warning: 80_000, critical: 90_000 },
+  cpu: { warning: 90_000, critical: 95_000 },
   'gpu-edge': { warning: 80_000, critical: 90_000 },
   'gpu-hotspot': { warning: 95_000, critical: 105_000 },
   nvme: { warning: 65_000, critical: 75_000 },
@@ -55,6 +55,21 @@ const thresholds: Record<ThermalCategory, { warning: number; critical: number }>
   board: { warning: 60_000, critical: 70_000 },
   peripheral: { warning: 60_000, critical: 70_000 },
 }
+
+/** 处理器温度驱动：Intel coretemp、AMD k10temp/zenpower、x86 包温 zone、平台 CPU thermal */
+const CPU_TEMP_DRIVERS = new Set([
+  'coretemp',
+  'k10temp',
+  'zenpower',
+  'x86_pkg_temp',
+  'cpu_thermal',
+  'cpu-thermal',
+])
+/** 处理器温度的通用通道名（跨驱动） */
+const CPU_TEMP_LABEL = /^(tctl|tdie|tccd\d*|package id \d+|physical id \d+|core \d+)$/i
+/** 常见有线网卡驱动 */
+const ETHERNET_TEMP_DRIVER =
+  /^(r8169|r8125|igb|igc|e1000|e1000e|atlantic|stmmac|tg3|bnx2|mlx4|mlx5|ax88179)/
 
 const fs: ThermalFileSystem = {
   readdir: (path) => nodeReaddir(path),
@@ -188,7 +203,7 @@ function classifySensor(
 ): { category: ThermalCategory; id: string } {
   const lowerDriver = driver.toLowerCase()
   const lowerLabel = label.toLowerCase()
-  if (lowerDriver === 'k10temp' || lowerLabel === 'tctl')
+  if (CPU_TEMP_DRIVERS.has(lowerDriver) || CPU_TEMP_LABEL.test(label))
     return { category: 'cpu', id: 'cpu.package' }
   if (lowerDriver === 'amdgpu') {
     return lowerLabel.includes('hotspot') || lowerLabel.includes('junction')
@@ -202,7 +217,11 @@ function classifySensor(
     return { category: 'wifi', id: `wifi.${idSuffix}` }
   }
   if (lowerDriver === 'acpitz') return { category: 'board', id: `board.${idSuffix}` }
-  if (lowerLabel.includes('phy') || lowerLabel.includes('mac')) {
+  if (
+    lowerLabel.includes('phy') ||
+    lowerLabel.includes('mac') ||
+    ETHERNET_TEMP_DRIVER.test(lowerDriver)
+  ) {
     return { category: 'ethernet', id: `ethernet.${idSuffix}` }
   }
   return { category: 'peripheral', id: `${sourceSafe(driver)}.${idSuffix}` }

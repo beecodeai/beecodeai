@@ -2,7 +2,7 @@
  * 资源监控页（/resources/:computerId）
  *
  * 独立于电脑详情的运行观察页：人话结论横幅 + 关键指标 /
- * 会话 / 重负载任务 / 温度 / 资源明细。刷新按钮在标题栏右上角。
+ * 会话 / 重负载任务 / 温度。刷新按钮在标题栏右上角。
  * 返回键按来源回任务首页或电脑列表，冷启动回退电脑列表。
  */
 
@@ -15,7 +15,6 @@ import { useComputerDetailData } from './detail-data'
 import { resolveBackTarget } from './detail-navigation'
 import { ComputerPageGate, type ComputerReadyView } from './detail-state'
 import { StatusBanner } from './overview'
-import { ResourceDetails } from './resource-details'
 import { formatAgo } from './resource-format'
 import { ResourceSection } from './resource-section'
 import { summarizeStatus } from './status-summary'
@@ -82,7 +81,9 @@ function ComputerResourcesBody({ data }: { data: ComputerReadyView }) {
             </p>
           )}
           {data.health?.error && (
-            <p className="px-4 pb-2 text-sm text-destructive">{data.health.error}</p>
+            <p className="overflow-x-auto px-4 pb-2 text-sm text-destructive whitespace-nowrap">
+              {data.health.error}
+            </p>
           )}
           <ResourceSection
             resource={resource}
@@ -108,8 +109,6 @@ function ComputerResourcesBody({ data }: { data: ComputerReadyView }) {
           <ThermalSection sensors={sensors} />
         </>
       )}
-
-      {!data.deleted && <ResourceDetails entry={data.health} />}
     </div>
   )
 }

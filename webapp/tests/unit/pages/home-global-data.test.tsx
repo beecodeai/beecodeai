@@ -104,7 +104,7 @@ beforeEach(() => {
       'computer-1': {
         reachability: 'online',
         resource: {},
-        health: { level: 'busy', text: '资源紧张' },
+        health: { level: 'busy', text: '资源紧张', issueKeys: ['disk-tight'] },
         error: null,
         fetchedAt: 1,
         loading: false,
@@ -330,13 +330,12 @@ describe('Home pages consume App-owned global data', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByRole('button', { name: '上次状态：资源紧张' })).toBeInTheDocument()
-
     await act(async () => {
       mocks.statusCallback?.('connected')
     })
     await vi.advanceTimersByTimeAsync(0)
     expect(mocks.refreshComputerHealthList).toHaveBeenCalledWith(['computer-1'])
+    expect(screen.getByRole('button', { name: '资源紧张' })).toBeInTheDocument()
     await vi.advanceTimersByTimeAsync(60_000)
     expect(mocks.refreshComputerHealthList).toHaveBeenCalledTimes(2)
     await act(async () => {
@@ -345,7 +344,10 @@ describe('Home pages consume App-owned global data', () => {
     await vi.advanceTimersByTimeAsync(60_000)
     expect(mocks.refreshComputerHealthList).toHaveBeenCalledTimes(2)
 
-    fireEvent.click(screen.getByRole('button', { name: '上次状态：资源紧张' }))
+    await act(async () => {
+      mocks.statusCallback?.('connected')
+    })
+    fireEvent.click(screen.getByRole('button', { name: '资源紧张' }))
     expect(screen.getByText('Computer resources')).toBeInTheDocument()
     vi.useRealTimers()
   })
@@ -376,7 +378,7 @@ describe('Home pages consume App-owned global data', () => {
         'computer-1': {
           reachability: 'online',
           resource: {},
-          health: { level: 'critical', text: '内存高压' },
+          health: { level: 'critical', text: '内存高压', issueKeys: ['host-memory-high'] },
           error: null,
           fetchedAt: 1,
           loading: false,
@@ -384,7 +386,7 @@ describe('Home pages consume App-owned global data', () => {
         'computer-2': {
           reachability: 'online',
           resource: {},
-          health: { level: 'critical', text: '磁盘不足' },
+          health: { level: 'critical', text: '磁盘不足', issueKeys: ['disk-full'] },
           error: null,
           fetchedAt: 1,
           loading: false,
@@ -403,7 +405,10 @@ describe('Home pages consume App-owned global data', () => {
       </MemoryRouter>,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '上次状态：2 台电脑严重' }))
+    act(() => {
+      mocks.statusCallback?.('connected')
+    })
+    fireEvent.click(screen.getByRole('button', { name: '2 台电脑严重' }))
     expect(screen.getByText('Computers list')).toBeInTheDocument()
   })
 
@@ -433,7 +438,7 @@ describe('Home pages consume App-owned global data', () => {
         mine: {
           reachability: 'online',
           resource: {},
-          health: { level: 'ok', text: '运行正常' },
+          health: { level: 'ok', text: '运行正常', issueKeys: [] },
           error: null,
           fetchedAt: 1,
           loading: false,
@@ -441,7 +446,7 @@ describe('Home pages consume App-owned global data', () => {
         theirs: {
           reachability: 'online',
           resource: {},
-          health: { level: 'critical', text: '内存高压' },
+          health: { level: 'critical', text: '内存高压', issueKeys: ['host-memory-high'] },
           error: null,
           fetchedAt: 1,
           loading: false,
@@ -459,8 +464,8 @@ describe('Home pages consume App-owned global data', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.queryByRole('button', { name: '上次状态：内存高压' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '上次状态：2 台电脑严重' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '内存高压' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '2 台电脑严重' })).not.toBeInTheDocument()
   })
 
   it('still surfaces my own abnormal Computer', () => {
@@ -480,7 +485,7 @@ describe('Home pages consume App-owned global data', () => {
         mine: {
           reachability: 'online',
           resource: {},
-          health: { level: 'critical', text: '内存高压' },
+          health: { level: 'critical', text: '内存高压', issueKeys: ['host-memory-high'] },
           error: null,
           fetchedAt: 1,
           loading: false,
@@ -498,7 +503,10 @@ describe('Home pages consume App-owned global data', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByRole('button', { name: '上次状态：内存高压' })).toBeInTheDocument()
+    act(() => {
+      mocks.statusCallback?.('connected')
+    })
+    expect(screen.getByRole('button', { name: '内存高压' })).toBeInTheDocument()
   })
 
   it('passes visible tasks to SetupGuide so it shows a preparation hint, not "还没有任务"', () => {

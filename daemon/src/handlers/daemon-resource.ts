@@ -17,7 +17,12 @@ import { DiskCapacityUnavailableError, getDiskCapacityService } from '../resourc
 import { readHeavyWorkloadStats } from '../resources/heavy-stats'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { getResourceMonitor } from '../resources/resource-monitor-singleton'
-import { computeCpuMax, getSystemInfo, readSystemMemory } from '../resources/system-info'
+import {
+  computeCpuMax,
+  getSystemInfo,
+  readSystemCpuUsedPercent,
+  readSystemMemory,
+} from '../resources/system-info'
 import { collectThermalSensors } from '../resources/thermal'
 import type { RpcHandler } from '../rpc'
 import { DaemonResourceParamsSchema } from '../schemas/wire-inbound/daemon'
@@ -69,6 +74,7 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
 
   const sysInfo = await getSystemInfo()
   const systemMemory = await readSystemMemory()
+  const systemCpu = { cores: sysInfo.cpuCores, usedPercent: await readSystemCpuUsedPercent() }
   const daemonCpuQuota = getDaemonCpuQuotaPercent()
   const daemonMemHigh = getDaemonMemoryHighPercent()
   const daemonMemMax = getDaemonMemoryMaxPercent()
@@ -186,6 +192,7 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
     isolation,
     fallbackReason: fallbackReason,
     ...(systemMemory ? { systemMemory } : {}),
+    systemCpu,
     guard: {
       psi: {
         memory: mapPsiLevel(psiHealth.memory),

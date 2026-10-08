@@ -1,41 +1,85 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import {
-  cpuTemperatureSummary,
-  ThermalSection,
-  thermalLabel,
-} from '@/pages/computers/thermal-section'
+import type { ThermalSensor } from '@/lib/schemas/computer-capabilities'
+import { ThermalSection } from '@/pages/computers/thermal-section'
 
-const unreadableCpu = {
-  id: 'cpu.package',
-  category: 'cpu' as const,
-  source: 'hwmon' as const,
-  driver: 'k10temp',
-  label: 'Tctl',
-  inputMillicelsius: null,
-  warningMillicelsius: 80000,
-  criticalMillicelsius: 90000,
-  status: 'unknown' as const,
-  hardware: { maxMillicelsius: null, criticalMillicelsius: null, alarm: null },
-  error: '无法读取当前温度',
+function sensor(over: Partial<ThermalSensor>): ThermalSensor {
+  return {
+    id: 'cpu.package',
+    category: 'cpu',
+    source: 'hwmon',
+    driver: 'k10temp',
+    label: 'Tctl',
+    inputMillicelsius: 50000,
+    warningMillicelsius: 90000,
+    criticalMillicelsius: 95000,
+    status: 'normal',
+    hardware: { maxMillicelsius: null, criticalMillicelsius: null, alarm: null },
+    error: null,
+    ...over,
+  }
 }
 
 describe('ThermalSection', () => {
-  it('renders an unreadable sensor as unavailable and exposes its error', () => {
-    render(<ThermalSection sensors={[unreadableCpu]} />)
+  it('把不可读传感器显示为不可读取并透出原因', () => {
+    render(
+      <ThermalSection
+        sensors={[
+          sensor({ inputMillicelsius: null, status: 'unknown', error: '无法读取当前温度' }),
+        ]}
+      />,
+    )
 
-    expect(screen.getByText('CPU · Tctl')).toBeInTheDocument()
+    expect(screen.getByText('CPU')).toBeInTheDocument()
     expect(screen.getByText('无法读取当前温度')).toBeInTheDocument()
     expect(screen.getByText('不可读取')).toBeInTheDocument()
   })
 
-  it('summarizes an unreadable CPU as a failed read', () => {
-    expect(cpuTemperatureSummary([unreadableCpu])).toBe('不可读取 · 读取失败')
+  it('CPU 只出一行，取整包而不是逐个核心', () => {
+    render(
+      <ThermalSection
+        sensors={[
+          sensor({
+            id: 'pkg',
+            label: 'Package id 0',
+            driver: 'coretemp',
+            inputMillicelsius: 52000,
+          }),
+          sensor({ id: 'core0', label: 'Core 0', driver: 'coretemp', inputMillicelsius: 88000 }),
+          sensor({ id: 'core1', label: 'Core 1', driver: 'coretemp', inputMillicelsius: 60000 }),
+        ]}
+      />,
+    )
+
+    expect(screen.getAllByText('CPU')).toHaveLength(1)
+    expect(screen.getByText('52.0°C')).toBeInTheDocument()
   })
 
-  it('does not repeat the driver for sensors whose label is the driver', () => {
-    expect(
-      thermalLabel({ ...unreadableCpu, category: 'board', driver: 'acpitz', label: 'acpitz' }),
-    ).toBe('主板')
+  it('异常时显示软件阈值', () => {
+    render(
+      <ThermalSection
+        sensors={[
+          sensor({
+            id: 'nvme.composite',
+            category: 'nvme',
+            driver: 'nvme',
+            label: 'Composite',
+            inputMillicelsius: 70000,
+            warningMillicelsius: 65000,
+            criticalMillicelsius: 75000,
+            status: 'warning',
+          }),
+        ]}
+      />,
+    )
+
+    expect(screen.getByText('硬盘')).toBeInTheDocument()
+    expect(screen.getByText('偏高')).toBeInTheDocument()
+    expect(screen.getByText('预警 65.0°C')).toBeInTheDocument()
+  })
+
+  it('没有传感器时显示空态', () => {
+    render(<ThermalSection sensors={[]} />)
+    expect(screen.getByText('设备未提供温度传感器')).toBeInTheDocument()
   })
 })

@@ -31,11 +31,14 @@ export function StatusBanner({
     <div className={cn('flex items-start gap-2 px-4 py-3', style.bg)}>
       <Icon size={18} className={cn('mt-0.5 shrink-0', style.text)} />
       <div className="min-w-0">
-        <p className={cn('text-sm font-medium', style.text)}>
+        <p className={cn('overflow-x-auto text-sm font-medium whitespace-nowrap', style.text)}>
           {lastKnown ? `上次状态：${summary.headline}` : summary.headline}
         </p>
         {summary.issues.map((issue) => (
-          <p key={issue} className="mt-0.5 text-xs text-muted-foreground">
+          <p
+            key={issue}
+            className="mt-0.5 overflow-x-auto text-xs text-muted-foreground whitespace-nowrap"
+          >
             {issue}
           </p>
         ))}
@@ -57,16 +60,32 @@ export function InfoRow({
   icon: Icon,
   label,
   value,
+  className,
+  align = 'right',
+  mono = true,
 }: {
   icon: React.ElementType
   label: string
-  value: string
+  value: React.ReactNode
+  /** 值颜色覆盖；不传用默认前景色 */
+  className?: string
+  align?: 'right' | 'left'
+  mono?: boolean
 }) {
   return (
     <div className="flex items-center gap-3 px-4 py-3">
       <Icon size={18} className="shrink-0 text-muted-foreground" />
       <span className="shrink-0 text-[15px] text-foreground/70">{label}</span>
-      <span className="flex-1 truncate text-right font-mono text-sm text-foreground">{value}</span>
+      <span
+        className={cn(
+          'min-w-0 flex-1 overflow-x-auto text-sm whitespace-nowrap text-foreground',
+          mono && 'font-mono',
+          align === 'right' ? 'text-right' : 'text-left',
+          className,
+        )}
+      >
+        {value}
+      </span>
     </div>
   )
 }

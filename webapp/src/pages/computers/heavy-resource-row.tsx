@@ -37,7 +37,9 @@ export function HeavyResourceRow({ workload }: { workload: DaemonResourceHeavy }
       {/* 标题行 + 状态 */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] font-medium text-foreground">{workload.name}</p>
+          <p className="overflow-x-auto text-[15px] font-medium text-foreground whitespace-nowrap">
+            {workload.name}
+          </p>
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
             {workload.alive ? (
               <span className="text-xs text-emerald-600">运行中</span>

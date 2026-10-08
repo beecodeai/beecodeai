@@ -43,7 +43,7 @@ export interface BtrfsMeasuredHealth {
 
 export type BtrfsHealth =
   | BtrfsMeasuredHealth
-  | { status: 'not_btrfs'; path: string }
+  | { status: 'not_btrfs'; path: string; filesystemType: string }
   | { status: 'unavailable'; path: string; error: string }
 
 export interface BtrfsHealthServiceOptions {
@@ -125,7 +125,8 @@ export function createBtrfsHealthService(options: BtrfsHealthServiceOptions): Bt
   async function read(): Promise<BtrfsHealth> {
     try {
       const filesystem = await options.resolveFilesystem(options.targetPath)
-      if (filesystem.type !== 'btrfs') return { status: 'not_btrfs', path: options.targetPath }
+      if (filesystem.type !== 'btrfs')
+        return { status: 'not_btrfs', path: options.targetPath, filesystemType: filesystem.type }
       if (!filesystem.uuid) {
         return { status: 'unavailable', path: options.targetPath, error: 'BTRFS UUID unavailable' }
       }

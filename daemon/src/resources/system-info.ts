@@ -8,6 +8,7 @@
 import { execFile } from 'node:child_process'
 import { readFile } from 'node:fs/promises'
 import { cpus, freemem, totalmem } from 'node:os'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 
 /** 系统资源信息缓存（启动时读取一次即可） */
@@ -156,6 +157,51 @@ function parseMemInfoKb(content: string, key: string): number | null {
   if (!match) return null
   const value = Number(match[1])
   return Number.isFinite(value) ? value : null
+}
+
+/** os.cpus() 各核累计时间的汇总（idle 与 total 均为累计值）。 */
+export interface CpuTimesSample {
+  idle: number
+  total: number
+}
+
+export interface SystemCpuDeps {
+  sample?: () => CpuTimesSample
+  sleep?: (ms: number) => Promise<void>
+}
+
+/** 汇总 os.cpus() 各核累计时间，用于按两次采样的差值计算使用率。 */
+export function sampleCpuTimes(snapshot = cpus()): CpuTimesSample {
+  let idle = 0
+  let total = 0
+  for (const cpu of snapshot) {
+    const times = cpu.times
+    idle += times.idle
+    total += times.user + times.nice + times.sys + times.idle + times.irq
+  }
+  return { idle, total }
+}
+
+/**
+ * 宿主 CPU 使用率：请求内读两次 os.cpus() 累计时间、间隔 windowMs 求差，范围 0-100。
+ *
+ * 无跨请求状态，每次调用都有结果；100ms 兼顾响应与稳定性，
+ * 同一资源请求里 statfs/findmnt/btrfs 超时本就 1s，100ms 可忽略。
+ */
+export async function readSystemCpuUsedPercent(
+  windowMs = 100,
+  deps: SystemCpuDeps = {},
+): Promise<number> {
+  const sample = deps.sample ?? (() => sampleCpuTimes())
+  const wait = deps.sleep ?? sleep
+  const before = sample()
+  await wait(windowMs)
+  const after = sample()
+  const totalDelta = after.total - before.total
+  if (!Number.isFinite(totalDelta) || totalDelta <= 0) return 0
+  const idleDelta = Math.max(0, after.idle - before.idle)
+  const used = ((totalDelta - idleDelta) / totalDelta) * 100
+  return Math.round(Math.min(100, Math.max(0, used)) * 100) / 100
 }
 
 async function readProcMemInfo(): Promise<string | null> {

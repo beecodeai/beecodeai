@@ -12,55 +12,130 @@ const computer = (id: string) => ({
 const entry = (overrides: Partial<ComputerHealthEntry>): ComputerHealthEntry => ({
   reachability: 'online',
   resource: {} as ComputerHealthEntry['resource'],
-  health: { level: 'ok', text: '运行正常' },
+  health: { level: 'ok', text: '运行正常', issueKeys: [] },
+  errorCode: null,
   error: null,
   fetchedAt: 1,
   loading: false,
   ...overrides,
 })
 
-describe('aggregateComputerHealth', () => {
-  it('uses critical, unavailable, busy priority and returns every Computer tied at the top', () => {
+describe('aggregateComputerHealth 首页告警范围', () => {
+  it('只合并命中严重键的在线电脑，取最高档并返回全部并列电脑', () => {
     const result = aggregateComputerHealth(
-      [computer('critical-a'), computer('critical-b'), computer('offline'), computer('busy')],
+      [computer('disk-a'), computer('disk-b'), computer('offline'), computer('tight')],
       {
-        'critical-a': entry({ health: { level: 'critical', text: '内存高压' } }),
-        'critical-b': entry({ health: { level: 'critical', text: '磁盘不足' } }),
+        'disk-a': entry({
+          health: { level: 'critical', text: '磁盘不足', issueKeys: ['disk-full'] },
+        }),
+        'disk-b': entry({
+          health: { level: 'critical', text: '磁盘不足', issueKeys: ['disk-full'] },
+        }),
         offline: entry({ reachability: 'offline', error: '电脑离线' }),
-        busy: entry({ health: { level: 'busy', text: '资源紧张' } }),
+        tight: entry({ health: { level: 'busy', text: '磁盘紧张', issueKeys: ['disk-tight'] } }),
       },
       true,
     )
 
-    expect(result).toMatchObject({
+    expect(result).toEqual({
       level: 'critical',
-      computerIds: ['critical-a', 'critical-b'],
-      lastKnown: false,
+      text: '2 台电脑严重',
+      computerIds: ['disk-a', 'disk-b'],
     })
   })
 
-  it('keeps offline distinct from resource critical and hides normal last-known data', () => {
+  it('离线 / 探测失败不再产生三角', () => {
     expect(
       aggregateComputerHealth(
-        [computer('offline'), computer('busy')],
+        [computer('offline'), computer('error')],
         {
           offline: entry({ reachability: 'offline', error: '电脑离线' }),
-          busy: entry({ health: { level: 'busy', text: '资源紧张' } }),
+          error: entry({ reachability: 'error', error: '状态异常' }),
         },
         true,
       ),
-    ).toMatchObject({ level: 'unavailable', computerIds: ['offline'], text: '电脑离线' })
-
-    expect(aggregateComputerHealth([computer('ok')], { ok: entry({}) }, false)).toBeNull()
+    ).toBeNull()
   })
 
-  it('marks an abnormal snapshot as last-known while Server is disconnected', () => {
+  it('非首页范围的 critical（会话被压制 / PSI 高压）不产生三角', () => {
     expect(
       aggregateComputerHealth(
-        [computer('busy')],
-        { busy: entry({ health: { level: 'busy', text: '资源紧张' } }) },
+        [computer('a'), computer('b')],
+        {
+          a: entry({
+            health: {
+              level: 'critical',
+              text: '1 个对话正被系统压制',
+              issueKeys: ['sessions-throttled'],
+            },
+          }),
+          b: entry({
+            health: { level: 'critical', text: '内存高压', issueKeys: ['memory-pressure'] },
+          }),
+        },
+        true,
+      ),
+    ).toBeNull()
+  })
+
+  it('服务器断开不显示三角（与线框状态 6 一致）', () => {
+    expect(
+      aggregateComputerHealth(
+        [computer('a')],
+        {
+          a: entry({ health: { level: 'critical', text: '磁盘不足', issueKeys: ['disk-full'] } }),
+        },
         false,
       ),
-    ).toMatchObject({ level: 'busy', computerIds: ['busy'], lastKnown: true })
+    ).toBeNull()
+  })
+
+  it('磁盘紧张为黄色档，多台合并为「N 台电脑紧张」', () => {
+    const result = aggregateComputerHealth(
+      [computer('a'), computer('b')],
+      {
+        a: entry({ health: { level: 'busy', text: '磁盘紧张', issueKeys: ['disk-tight'] } }),
+        b: entry({ health: { level: 'busy', text: '磁盘紧张', issueKeys: ['disk-tight'] } }),
+      },
+      true,
+    )
+
+    expect(result).toEqual({ level: 'busy', text: '2 台电脑紧张', computerIds: ['a', 'b'] })
+  })
+
+  it('BTRFS 元数据沿用 deriveHealth.level：busy 判黄、critical 判红', () => {
+    const busy = aggregateComputerHealth(
+      [computer('a')],
+      {
+        a: entry({
+          health: {
+            level: 'busy',
+            text: 'BTRFS 元数据安全余量偏低',
+            issueKeys: ['btrfs-metadata'],
+          },
+        }),
+      },
+      true,
+    )
+    expect(busy).toEqual({
+      level: 'busy',
+      text: 'BTRFS 元数据安全余量偏低',
+      computerIds: ['a'],
+    })
+
+    const critical = aggregateComputerHealth(
+      [computer('a')],
+      {
+        a: entry({
+          health: {
+            level: 'critical',
+            text: 'BTRFS 元数据安全余量不足',
+            issueKeys: ['btrfs-metadata'],
+          },
+        }),
+      },
+      true,
+    )
+    expect(critical?.level).toBe('critical')
   })
 })

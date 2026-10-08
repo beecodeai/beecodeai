@@ -177,7 +177,7 @@ export type BtrfsHealth =
         criticalChunks: number
       }
     }
-  | { status: 'not_btrfs'; path: string }
+  | { status: 'not_btrfs'; path: string; filesystemType?: string }
   | { status: 'unavailable'; path: string; error: string }
 
 export interface DaemonResource {
@@ -187,6 +187,8 @@ export interface DaemonResource {
   fallbackReason: string | null
   /** 整机内存占用（跨平台）；旧 Daemon / 采集失败时缺省 */
   systemMemory?: { totalBytes: number; availableBytes: number; usedPercent: number }
+  /** 宿主 CPU 使用率（cores 复用系统核数）；旧 Daemon 缺省 */
+  systemCpu?: { cores: number; usedPercent: number }
   guard: {
     /** daemon 子树压力 */
     psi: {
@@ -220,6 +222,12 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
     .object({
       totalBytes: z.number(),
       availableBytes: z.number(),
+      usedPercent: z.number(),
+    })
+    .optional(),
+  systemCpu: z
+    .object({
+      cores: z.number(),
       usedPercent: z.number(),
     })
     .optional(),
@@ -261,7 +269,11 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
           criticalChunks: z.number(),
         }),
       }),
-      z.object({ status: z.literal('not_btrfs'), path: z.string() }),
+      z.object({
+        status: z.literal('not_btrfs'),
+        path: z.string(),
+        filesystemType: z.string().optional(),
+      }),
       z.object({ status: z.literal('unavailable'), path: z.string(), error: z.string() }),
     ]),
   }),
