@@ -405,6 +405,24 @@ describe('attachment ownership', () => {
     expect(((await deniedComputer.json()) as Record<string, unknown>).code).toBe('PermissionDenied')
   })
 
+  it('reports ComputerOffline from file/getMetadata for an offline Workfile computer', async () => {
+    const repoB = await ensureRepo(tokenB, 'WF metadata B repo')
+    const sourceTask = (await rpc('task/create', { repoId: repoB, title: 'WF metadata' }, tokenB))
+      .body as { id: number }
+    const computerOffline = await insertComputer(userB, 0x83)
+    await target.client.query('UPDATE "computers" SET "computerToken"=NULL WHERE "id"=$1', [
+      computerOffline.id,
+    ])
+    const stored = await target.one<{ id: number }>(
+      'INSERT INTO "workfiles" ("computerId","sourceTaskId","sourceAgentId","canonicalPath","filename","extension","createdAt") VALUES ($1,$2,1,$3,$4,$5,$6) RETURNING "id"',
+      [computerOffline.id, sourceTask.id, '/work/offline.md', 'offline.md', 'md', Date.now()],
+    )
+    const ref = `mention://workfile/${computerOffline.id}/${stored!.id}.md`
+    const result = await rpc('file/getMetadata', { ref }, tokenB)
+    expect(result.response.status).toBe(503)
+    expect(result.body.code).toBe('ComputerOffline')
+  })
+
   it('rechecks attachment ownership when a ticket is used after the reader leaves the repo', async () => {
     const repoId = await ensureRepo(tokenA)
     await rpc('repo/addMember', { repoId, userId: userB }, tokenA)
