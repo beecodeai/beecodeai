@@ -42,6 +42,7 @@ const downloadWorkfileUrl = vi.fn(
   (ref: string) => `https://server.test/api/workfile/${ref.slice('mention://workfile/'.length)}`,
 )
 const mockFetch = vi.fn()
+const mockGetMetadata = vi.fn()
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     file: {
@@ -51,7 +52,7 @@ vi.mock('@/services/agent-client', () => ({
           : downloadUrl(ref),
       }),
       readAccess: mockFetch,
-      headAccess: mockFetch,
+      getMetadata: mockGetMetadata,
     },
     attachment: { read, downloadUrl },
     workfile: { read: readWorkfile, downloadUrl: downloadWorkfileUrl },
@@ -240,7 +241,9 @@ describe('TextAttachmentPreviewContent central actions', () => {
     read.mockReset().mockResolvedValue(response('hello'))
     readWorkfile.mockReset().mockResolvedValue(response('live'))
     mockFetch.mockReset().mockResolvedValue(response('hello'))
-    mockFetch.mockReset().mockResolvedValue(response('hello'))
+    mockGetMetadata
+      .mockReset()
+      .mockResolvedValue({ mediaType: 'text/plain', sizeBytes: 5, filename: 'test.txt' })
     downloadUrl.mockClear()
     downloadWorkfileUrl.mockClear()
     mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
@@ -333,6 +336,11 @@ describe('TextAttachmentPreviewContent central actions', () => {
   })
 
   it('renders Markdown from the SDK response for markdown MIME', async () => {
+    mockGetMetadata.mockResolvedValue({
+      mediaType: 'text/markdown; charset=utf-8',
+      sizeBytes: 21,
+      filename: 'diagram.md',
+    })
     mockFetch.mockResolvedValue(
       new Response('```mermaid\ngraph TD\nA-->B\n```', {
         headers: {
@@ -372,6 +380,11 @@ describe('TextAttachmentPreviewContent central actions', () => {
         [pullRequestProjectionKey(link)]: { state: 'open', lastRefreshedAt: 1, merging: true },
       },
     })
+    mockGetMetadata.mockResolvedValue({
+      mediaType: 'text/markdown; charset=utf-8',
+      sizeBytes: 46,
+      filename: 'report.md',
+    })
     mockFetch.mockResolvedValue(
       new Response('[PR #42](https://github.com/acme/app/pull/42)', {
         headers: { 'content-type': 'text/markdown; charset=utf-8' },
@@ -398,6 +411,11 @@ describe('TextAttachmentPreviewContent central actions', () => {
     const onPullRequestClick = vi.fn()
     const nestedRef = 'mention://attachment/6.md'
     const imageRef = 'mention://attachment/7.png'
+    mockGetMetadata.mockResolvedValue({
+      mediaType: 'text/markdown; charset=utf-8',
+      sizeBytes: 100,
+      filename: 'index.md',
+    })
     const pullRequest = {
       href: 'https://github.com/acme/repo/pull/42',
       canonicalUrl: 'https://github.com/acme/repo/pull/42',
@@ -461,6 +479,11 @@ describe('TextAttachmentPreviewContent central actions', () => {
 
   it('delegates Mermaid full-screen preview to the attachment preview owner', async () => {
     const onPreviewRequest = vi.fn()
+    mockGetMetadata.mockResolvedValue({
+      mediaType: 'text/markdown; charset=utf-8',
+      sizeBytes: 21,
+      filename: 'diagram.md',
+    })
     mockFetch.mockResolvedValue(
       new Response('```mermaid\ngraph TD\nA-->B\n```', {
         headers: { 'content-type': 'text/markdown; charset=utf-8' },
@@ -491,11 +514,11 @@ describe('TextAttachmentPreviewContent central actions', () => {
   })
 
   it('renders an HTML attachment in an iframe without reading the body', async () => {
-    mockFetch.mockResolvedValue(
-      new Response(null, {
-        headers: { 'Content-Length': '2048', 'content-type': 'text/html; charset=utf-8' },
-      }),
-    )
+    mockGetMetadata.mockResolvedValue({
+      mediaType: 'text/html; charset=utf-8',
+      sizeBytes: 2048,
+      filename: 'prototype.html',
+    })
     const { container } = render(
       <TextAttachmentPreviewContent
         target={{
@@ -513,13 +536,18 @@ describe('TextAttachmentPreviewContent central actions', () => {
       'src',
       'https://server.test/api/attachment/3.txt',
     )
-    // HEAD 一次即可：HTML 不读正文
-    expect(mockFetch).toHaveBeenCalledOnce()
+    // HTML 只用元数据分流，不读正文
+    expect(mockFetch).not.toHaveBeenCalled()
     expect(screen.queryByText('原文模式')).not.toBeInTheDocument()
     expect(screen.queryByText('复制全文')).not.toBeInTheDocument()
   })
 
   it('downloads a Workfile through its live Server relay', async () => {
+    mockGetMetadata.mockResolvedValue({
+      mediaType: 'text/markdown; charset=utf-8',
+      sizeBytes: 4,
+      filename: 'live.md',
+    })
     mockFetch.mockResolvedValue(
       new Response('live', {
         headers: { 'Content-Length': '4', 'content-type': 'text/markdown; charset=utf-8' },

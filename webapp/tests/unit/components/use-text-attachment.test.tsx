@@ -4,21 +4,22 @@ import {
   MAX_TEXT_PREVIEW_SIZE,
   useTextAttachment,
 } from '@/components/attachment-preview/use-text-attachment'
+import { SdkError } from '@/lib/sdk/errors.js'
 
 const attachmentRef = 'mention://attachment/1.txt'
 const workfileRef = 'mention://workfile/12/345.md'
 const accessUrl = 'https://server.test/api/file/access/abc?accessToken=1.sig'
 
-const { mockCreateAccessUrl, mockHeadAccess, mockReadAccess } = vi.hoisted(() => ({
+const { mockCreateAccessUrl, mockGetMetadata, mockReadAccess } = vi.hoisted(() => ({
   mockCreateAccessUrl: vi.fn(),
-  mockHeadAccess: vi.fn(),
+  mockGetMetadata: vi.fn(),
   mockReadAccess: vi.fn(),
 }))
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     file: {
       createAccessUrl: mockCreateAccessUrl,
-      headAccess: mockHeadAccess,
+      getMetadata: mockGetMetadata,
       readAccess: mockReadAccess,
     },
   }),
@@ -26,28 +27,26 @@ vi.mock('@/services/agent-client', () => ({
 
 const onClose = vi.fn()
 
-function headResponse(headers: Record<string, string>): Response {
-  return new Response(null, { headers })
+function metadata(mediaType: string, sizeBytes = 0, filename = 'file') {
+  return { mediaType, sizeBytes, filename }
 }
 
 describe('useTextAttachment', () => {
   beforeEach(() => {
     mockCreateAccessUrl.mockReset().mockResolvedValue({ accessPath: accessUrl })
-    mockHeadAccess.mockReset()
+    mockGetMetadata.mockReset()
     mockReadAccess.mockReset()
     onClose.mockClear()
   })
 
-  it('performs a HEAD metadata lookup then streams the text body over GET', async () => {
-    mockHeadAccess.mockResolvedValue(
-      headResponse({ 'content-type': 'text/plain', 'content-length': '13' }),
-    )
+  it('fetches metadata then streams the text body over GET', async () => {
+    mockGetMetadata.mockResolvedValue(metadata('text/plain', 13, 'note.txt'))
     mockReadAccess.mockResolvedValue(new Response('hello preview'))
     const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
     expect(mockCreateAccessUrl).toHaveBeenCalledExactlyOnceWith(attachmentRef)
-    expect(mockHeadAccess).toHaveBeenCalledWith(accessUrl, expect.anything())
+    expect(mockGetMetadata).toHaveBeenCalledExactlyOnceWith(attachmentRef)
     expect(mockReadAccess).toHaveBeenCalledWith(accessUrl, expect.anything())
     expect(result.current).toMatchObject({
       status: 'ready',
@@ -57,10 +56,8 @@ describe('useTextAttachment', () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it('derives markdown disposition from text/markdown responses', async () => {
-    mockHeadAccess.mockResolvedValue(
-      headResponse({ 'content-type': 'text/markdown; charset=utf-8' }),
-    )
+  it('derives markdown disposition from text/markdown metadata', async () => {
+    mockGetMetadata.mockResolvedValue(metadata('text/markdown; charset=utf-8', 6))
     mockReadAccess.mockResolvedValue(new Response('# Doc'))
     const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
 
@@ -69,9 +66,7 @@ describe('useTextAttachment', () => {
   })
 
   it('closes the preview for external MIME responses without reading a body', async () => {
-    mockHeadAccess.mockResolvedValue(
-      headResponse({ 'content-type': 'application/pdf', 'content-length': '8' }),
-    )
+    mockGetMetadata.mockResolvedValue(metadata('application/pdf', 8))
     const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
 
     await waitFor(() => expect(onClose).toHaveBeenCalled())
@@ -80,9 +75,7 @@ describe('useTextAttachment', () => {
   })
 
   it('hands external MIME responses to onExternal when provided', async () => {
-    mockHeadAccess.mockResolvedValue(
-      headResponse({ 'content-type': 'application/pdf', 'content-length': '8' }),
-    )
+    mockGetMetadata.mockResolvedValue(metadata('application/pdf', 8))
     const onExternal = vi.fn()
     const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose, onExternal))
 
@@ -93,9 +86,7 @@ describe('useTextAttachment', () => {
   })
 
   it('returns the access URL for media MIME without a body request', async () => {
-    mockHeadAccess.mockResolvedValue(
-      headResponse({ 'content-type': 'video/mp4', 'content-length': '2048' }),
-    )
+    mockGetMetadata.mockResolvedValue(metadata('video/mp4', 2048))
     const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
@@ -111,9 +102,7 @@ describe('useTextAttachment', () => {
   })
 
   it('treats audio MIME the same as video (media playback)', async () => {
-    mockHeadAccess.mockResolvedValue(
-      headResponse({ 'content-type': 'audio/mpeg', 'content-length': '4096' }),
-    )
+    mockGetMetadata.mockResolvedValue(metadata('audio/mpeg', 4096))
     const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
@@ -128,9 +117,7 @@ describe('useTextAttachment', () => {
   })
 
   it('returns the access URL for image MIME without a body request', async () => {
-    mockHeadAccess.mockResolvedValue(
-      headResponse({ 'content-type': 'image/svg+xml', 'content-length': '120' }),
-    )
+    mockGetMetadata.mockResolvedValue(metadata('image/svg+xml', 120))
     const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
@@ -145,9 +132,7 @@ describe('useTextAttachment', () => {
   })
 
   it('returns the access URL for HTML without a body request', async () => {
-    mockHeadAccess.mockResolvedValue(
-      headResponse({ 'content-type': 'text/html; charset=utf-8', 'content-length': '2048' }),
-    )
+    mockGetMetadata.mockResolvedValue(metadata('text/html; charset=utf-8', 2048))
     const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
@@ -162,9 +147,7 @@ describe('useTextAttachment', () => {
   })
 
   it('returns the Workfile relay URL for HTML without a body request', async () => {
-    mockHeadAccess.mockResolvedValue(
-      headResponse({ 'content-type': 'text/html; charset=utf-8', 'content-length': '512' }),
-    )
+    mockGetMetadata.mockResolvedValue(metadata('text/html; charset=utf-8', 512))
     const { result } = renderHook(() =>
       useTextAttachment('mention://workfile/12/345.html', onClose),
     )
@@ -180,12 +163,7 @@ describe('useTextAttachment', () => {
   })
 
   it('hands a known oversized text file to external without issuing a GET', async () => {
-    mockHeadAccess.mockResolvedValue(
-      headResponse({
-        'content-type': 'text/plain',
-        'content-length': String(MAX_TEXT_PREVIEW_SIZE + 1),
-      }),
-    )
+    mockGetMetadata.mockResolvedValue(metadata('text/plain', MAX_TEXT_PREVIEW_SIZE + 1))
     const onExternal = vi.fn()
     const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose, onExternal))
 
@@ -196,7 +174,7 @@ describe('useTextAttachment', () => {
   })
 
   it('cancels an oversized streamed body and hands it to external', async () => {
-    mockHeadAccess.mockResolvedValue(headResponse({ 'content-type': 'text/plain' }))
+    mockGetMetadata.mockResolvedValue(metadata('text/plain', 1))
     const cancel = vi.fn().mockResolvedValue(undefined)
     mockReadAccess.mockResolvedValue({
       headers: new Headers({ 'content-type': 'text/plain' }),
@@ -220,24 +198,52 @@ describe('useTextAttachment', () => {
     expect(cancel).toHaveBeenCalledOnce()
   })
 
-  it('hides Workfile transport errors behind the friendly message', async () => {
-    mockHeadAccess.mockRejectedValue(new Error('host /private/work/report.md refused'))
+  it('surfaces the server message instead of a generic HttpError', async () => {
+    mockGetMetadata.mockRejectedValue(new SdkError('附件不存在', 404, 'ObjectNotFound'))
+    const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
+
+    await waitFor(() => expect(result.current.status).toBe('error'))
+    expect(result.current).toMatchObject({
+      status: 'error',
+      error: '附件不存在（错误码：ObjectNotFound）',
+    })
+  })
+
+  it('surfaces the Workfile error code and message', async () => {
+    mockGetMetadata.mockRejectedValue(
+      new SdkError('工作区文件所在电脑离线', 503, 'ComputerOffline'),
+    )
     const { result } = renderHook(() => useTextAttachment(workfileRef, onClose))
 
     await waitFor(() => expect(result.current.status).toBe('error'))
     expect(result.current).toMatchObject({
       status: 'error',
-      error: '工作区文件当前不可用',
+      error: '工作区文件所在电脑离线（错误码：ComputerOffline）',
     })
   })
 
+  it('surfaces a metadata timeout with its error code', async () => {
+    mockGetMetadata.mockRejectedValue(new SdkError('请求超时，请稍后重试', 408, 'Timeout'))
+    const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
+
+    await waitFor(() => expect(result.current.status).toBe('error'))
+    expect(result.current).toMatchObject({
+      status: 'error',
+      error: '请求超时，请稍后重试（错误码：Timeout）',
+    })
+  })
+
+  it('reports an aborted body read as a timeout', async () => {
+    mockGetMetadata.mockResolvedValue(metadata('text/plain', 5))
+    mockReadAccess.mockRejectedValue(Object.assign(new Error('Aborted'), { name: 'AbortError' }))
+    const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
+
+    await waitFor(() => expect(result.current.status).toBe('error'))
+    expect(result.current).toMatchObject({ status: 'error', error: '文件读取超时，请稍后重试' })
+  })
+
   it('allows a text attachment exactly at the 2 MiB boundary', async () => {
-    mockHeadAccess.mockResolvedValue(
-      headResponse({
-        'content-type': 'text/plain',
-        'content-length': String(MAX_TEXT_PREVIEW_SIZE),
-      }),
-    )
+    mockGetMetadata.mockResolvedValue(metadata('text/plain', MAX_TEXT_PREVIEW_SIZE))
     const chunk = new Uint8Array(MAX_TEXT_PREVIEW_SIZE)
     mockReadAccess.mockResolvedValue(
       new Response(
@@ -259,28 +265,5 @@ describe('useTextAttachment', () => {
 
     await waitFor(() => expect(result.current.status).toBe('ready'))
     expect(result.current.fileSize).toBe(MAX_TEXT_PREVIEW_SIZE)
-  })
-
-  it('aborts metadata probes that exceed the 30s timeout and reports it in the error state', async () => {
-    vi.useFakeTimers()
-    try {
-      mockHeadAccess.mockImplementation(
-        (_url: string, signal?: AbortSignal) =>
-          new Promise<Response>((_resolve, reject) => {
-            signal?.addEventListener('abort', () =>
-              reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })),
-            )
-          }),
-      )
-      const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
-      await vi.advanceTimersByTimeAsync(30_000)
-      await vi.waitFor(() => expect(result.current.status).toBe('error'))
-      expect(result.current).toMatchObject({
-        status: 'error',
-        error: '文件读取超时，请稍后重试',
-      })
-    } finally {
-      vi.useRealTimers()
-    }
   })
 })

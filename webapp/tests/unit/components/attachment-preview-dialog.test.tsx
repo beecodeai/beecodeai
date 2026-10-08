@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AttachmentPreviewDialog } from '@/components/attachment-preview/attachment-preview-dialog'
 import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
 import { usePreviewHistory } from '@/components/attachment-preview/use-preview-history'
+import { SdkError } from '@/lib/sdk/errors.js'
 import { openAttachment } from '@/utils/open-link'
 
 const readAttachment = vi.fn()
+const readMetadata = vi.fn()
 const textAttachmentRef = 'mention://attachment/1.txt'
 const markdownAttachmentRef = 'mention://attachment/2.md'
 const downloadUrl = vi.fn(() => 'https://server.test/api/attachment/1.txt')
@@ -14,7 +16,7 @@ vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     file: {
       readAccess: readAttachment,
-      headAccess: readAttachment,
+      getMetadata: readMetadata,
       createAccessUrl: async (ref: string) => ({ accessPath: downloadUrl(ref) }),
     },
   }),
@@ -67,6 +69,9 @@ describe('AttachmentPreviewDialog history', () => {
     vi.restoreAllMocks()
     vi.mocked(openAttachment).mockClear()
     readAttachment.mockReset()
+    readMetadata
+      .mockReset()
+      .mockResolvedValue({ mediaType: 'text/plain', sizeBytes: 5, filename: 'note.txt' })
     vi.spyOn(window.history, 'pushState').mockImplementation(() => undefined)
     vi.spyOn(window.history, 'back').mockImplementation(() => undefined)
     vi.spyOn(window.history, 'go').mockImplementation(() => undefined)
@@ -129,7 +134,7 @@ describe('AttachmentPreviewDialog history', () => {
   })
 
   it('keeps the Dialog open and renders SDK read errors without URL fallback', async () => {
-    readAttachment.mockRejectedValue(new Error('Attachment unavailable'))
+    readAttachment.mockRejectedValue(new SdkError('附件不存在', 404, 'ObjectNotFound'))
     const onClosed = vi.fn()
     const target: AttachmentPreviewTarget = {
       kind: 'text',
@@ -142,7 +147,7 @@ describe('AttachmentPreviewDialog history', () => {
     render(<AttachmentPreviewDialog target={target} onClose={onClosed} />)
 
     expect(await screen.findByText('附件读取失败')).toBeInTheDocument()
-    expect(screen.getByText('文件读取失败')).toBeInTheDocument()
+    expect(screen.getByText('附件不存在（错误码：ObjectNotFound）')).toBeInTheDocument()
     expect(screen.getByRole('dialog', { name: 'note.txt' })).toBeInTheDocument()
     expect(onClosed).not.toHaveBeenCalled()
     expect(openAttachment).not.toHaveBeenCalled()
@@ -150,11 +155,10 @@ describe('AttachmentPreviewDialog history', () => {
   })
 
   it('hands an oversized text attachment to the external flow instead of an inline error', async () => {
-    readAttachment.mockResolvedValue({
-      headers: new Headers({
-        'Content-Length': String(2 * 1024 * 1024 + 1),
-        'content-type': 'text/plain',
-      }),
+    readMetadata.mockResolvedValue({
+      mediaType: 'text/plain',
+      sizeBytes: 2 * 1024 * 1024 + 1,
+      filename: 'large.md',
     })
     const onClosed = vi.fn()
     const target: AttachmentPreviewTarget = {

@@ -789,26 +789,25 @@ describe('Workfile byte ranges', () => {
     expect(stream).toHaveBeenCalledTimes(1)
   })
 
-  it('serves Workfile metadata over HEAD without a body', async () => {
+  it('probes Workfile metadata via the head path without a body', async () => {
     const row = await reportRow()
-    const app = buildApp({ deps: ctx.deps, router: {} as Router })
     stream.mockResolvedValueOnce(oneByteProbe())
-    const response = await app.request(
-      `/api/workfile/${row.computerId}/${row.id}.${row.extension}`,
-      { method: 'HEAD', headers: { authorization: `Computer ${computerToken}` } },
+    const result = await readWorkfileBinary(
+      ctx,
+      `${row.computerId}/${row.id}.${row.extension}`,
+      ownerActor,
+      { head: true },
     )
-    expect(response.status).toBe(200)
-    expect(response.headers.get('content-length')).toBe('1000')
-    expect(response.headers.get('accept-ranges')).toBe('bytes')
-    expect(response.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
-    expect(await response.text()).toBe('')
+    expect(result.sizeBytes).toBe(1000)
+    expect(result.mediaType).toBe('text/markdown; charset=utf-8')
+    expect(result.acceptRanges).toBe(true)
     expect(stream).toHaveBeenCalledTimes(1)
     expect(stream).toHaveBeenCalledWith(
       row.computerId,
       'workfile/read',
       { canonicalPath: '/work/task/report.md', range: { start: 0, end: 0 } },
       expect.any(String),
-      expect.any(AbortSignal),
+      undefined,
     )
   })
 

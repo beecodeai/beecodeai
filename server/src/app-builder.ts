@@ -86,7 +86,7 @@ export function buildApp({
     '/api/*',
     cors({
       origin: '*',
-      allowMethods: ['GET', 'POST', 'OPTIONS', 'HEAD'],
+      allowMethods: ['GET', 'POST', 'OPTIONS'],
       allowHeaders: [
         'Authorization',
         'Content-Type',
@@ -104,7 +104,6 @@ export function buildApp({
     result: BinaryResult,
     requestId: string,
     disposition?: { requestedFilename: string | undefined; download: boolean },
-    head = false,
   ): Response => {
     const headers: Record<string, string> = {
       'content-type': result.mediaType,
@@ -128,13 +127,13 @@ export function buildApp({
       const filename = safeDownloadFilename(disposition.requestedFilename ?? '') || result.filename
       headers['content-disposition'] = contentDisposition(filename, disposition.download)
     }
-    const body = head || result.rangeNotSatisfiable ? null : result.stream
+    const body = result.rangeNotSatisfiable ? null : result.stream
     return new Response(body, {
       status: binaryStatus(result),
       headers,
     })
   }
-  app.on(['GET', 'HEAD'], '/api/attachment/:file', async (ctx) => {
+  app.on('GET', '/api/attachment/:file', async (ctx) => {
     const start = Date.now()
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
     const value = ctx.req.param('file')
@@ -163,7 +162,6 @@ export function buildApp({
       }
       if (!actor)
         throw new RpcError('AuthenticationRequired', 'Authentication is required', undefined, 401)
-      const head = ctx.req.method === 'HEAD'
       const result = await readAttachmentBinary(
         makeHandlerCtx(
           deps,
@@ -173,10 +171,7 @@ export function buildApp({
         ),
         value,
         actor,
-        {
-          rangeHeader: head ? undefined : ctx.req.header('range'),
-          head,
-        },
+        { rangeHeader: ctx.req.header('range') },
       )
       logHttpOut(
         requestId,
@@ -184,17 +179,12 @@ export function buildApp({
         ctx.req.path,
         binaryStatus(result),
         Date.now() - start,
-        head ? 0 : result.sizeBytes,
+        result.sizeBytes,
       )
-      return binaryResponse(
-        result,
-        requestId,
-        {
-          requestedFilename: ctx.req.query('name'),
-          download: ctx.req.query('download') === '1',
-        },
-        head,
-      )
+      return binaryResponse(result, requestId, {
+        requestedFilename: ctx.req.query('name'),
+        download: ctx.req.query('download') === '1',
+      })
     } catch (error) {
       const rpcError = publicRpcError(error, requestId, ctx.req.path)
       const body =
@@ -215,7 +205,7 @@ export function buildApp({
       return result.response
     }
   })
-  app.on(['GET', 'HEAD'], '/api/workfile/:computerId/:file', async (ctx) => {
+  app.on('GET', '/api/workfile/:computerId/:file', async (ctx) => {
     const start = Date.now()
     const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
     const value = `${ctx.req.param('computerId')}/${ctx.req.param('file')}`
@@ -244,7 +234,6 @@ export function buildApp({
       }
       if (!actor)
         throw new RpcError('AuthenticationRequired', 'Authentication is required', undefined, 401)
-      const head = ctx.req.method === 'HEAD'
       const result = await readWorkfileBinary(
         makeHandlerCtx(
           deps,
@@ -256,8 +245,7 @@ export function buildApp({
         actor,
         {
           signal: ctx.req.raw.signal,
-          rangeHeader: head ? undefined : ctx.req.header('range'),
-          head,
+          rangeHeader: ctx.req.header('range'),
         },
       )
       logHttpOut(
@@ -266,17 +254,12 @@ export function buildApp({
         ctx.req.path,
         binaryStatus(result),
         Date.now() - start,
-        head ? 0 : result.sizeBytes,
+        result.sizeBytes,
       )
-      return binaryResponse(
-        result,
-        requestId,
-        {
-          requestedFilename: ctx.req.query('name'),
-          download: ctx.req.query('download') === '1',
-        },
-        head,
-      )
+      return binaryResponse(result, requestId, {
+        requestedFilename: ctx.req.query('name'),
+        download: ctx.req.query('download') === '1',
+      })
     } catch (error) {
       const rpcError = publicRpcError(error, requestId, ctx.req.path)
       const body =

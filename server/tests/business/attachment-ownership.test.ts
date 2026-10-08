@@ -121,6 +121,16 @@ function getBin(path: string, headers: Record<string, string> = {}) {
   return fetch(`${base}/api/attachment/${path}`, { headers })
 }
 
+function findAttachmentFile(attachmentId: string): string {
+  const dir = join(root, 'attachments')
+  for (const date of readdirSync(dir)) {
+    for (const name of readdirSync(join(dir, date))) {
+      if (name.startsWith(`${attachmentId}.`)) return join(dir, date, name)
+    }
+  }
+  throw new Error(`attachment file not found: ${attachmentId}`)
+}
+
 async function createdByUserId(attachmentId: string) {
   const row = await target.one<{ createdByUserId: number | string | null }>(
     'SELECT "createdByUserId" FROM "attachments" WHERE "id"=$1',
@@ -183,6 +193,26 @@ describe('attachment ownership', () => {
     const superPath = (await rpc('file/createAccessUrl', { ref }, superToken)).body
       .accessPath as string
     expect((await fetch(base + superPath)).status).toBe(200)
+  })
+
+  it('returns attachment metadata for preview and treats missing bytes as ObjectNotFound', async () => {
+    const orphan = await uploadOrphan(tokenA)
+    const ref = orphan.attachmentRef
+
+    const ok = await rpc('file/getMetadata', { ref }, tokenA)
+    expect(ok.response.status).toBe(200)
+    expect(ok.body).toMatchObject({ mediaType: 'image/png', sizeBytes: 3, filename: 'shot.png' })
+
+    const denied = await rpc('file/getMetadata', { ref }, tokenB)
+    expect(denied.response.status).toBe(403)
+    expect(denied.body.code).toBe('PermissionDenied')
+
+    // 文件不在盘：必须 404，而不是像只读 attachment/get 那样零读取返回 200
+    rmSync(findAttachmentFile(orphan.id))
+    const missing = await rpc('file/getMetadata', { ref }, tokenA)
+    expect(missing.response.status).toBe(404)
+    expect(missing.body.code).toBe('ObjectNotFound')
+    expect(missing.body.message).toBe('附件不存在')
   })
 
   it('re-checks orphan ownership for the Computer token download path', async () => {
