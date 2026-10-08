@@ -41,7 +41,7 @@ export type BackupRun = z.infer<typeof BackupRunSchema>
 
 const BackupAlertSchema = z.object({
   active: z.boolean(),
-  reason: z.enum(['failure', 'not_run', 'interrupted']).nullable(),
+  reason: z.enum(['failure', 'not_run', 'interrupted', 'drill_stale']).nullable(),
   text: z.string().nullable(),
   happenedAt: z.string().nullable(),
 })
@@ -56,6 +56,7 @@ const BackupStatusSchema = z.object({
   latestBackup: BackupRunSchema.nullable(),
   latestSuccess: BackupRunSchema.nullable(),
   latestDrill: BackupRunSchema.nullable(),
+  latestSuccessDrill: BackupRunSchema.nullable(),
   alert: BackupAlertSchema,
   history: z.array(BackupRunSchema),
   nextCursor: z.string().nullable(),
