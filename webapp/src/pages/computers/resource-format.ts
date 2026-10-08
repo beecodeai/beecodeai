@@ -39,6 +39,36 @@ export function formatCores(cores: number): string {
   return cores.toFixed(1)
 }
 
+/** 数值 + 单位；与锚点同单位时省略单位，避免冗余宽度。 */
+function amountWithUnit(bytes: number, anchorBytes: number): string {
+  const text = formatBytes(bytes)
+  const anchorUnit = formatBytes(anchorBytes).split(' ')[1]
+  if (anchorUnit && text.endsWith(' ' + anchorUnit)) return text.slice(0, -(anchorUnit.length + 1))
+  return text
+}
+
+/** CPU 行：当前 / 限额（系统核数）；未启用隔离时不显示限额段，缺失显示「—」。 */
+export function cpuLimitText(resource: DaemonResource): string {
+  const systemCpu = resource.systemCpu
+  const current = systemCpu ? formatCores((systemCpu.cores * systemCpu.usedPercent) / 100) : '—'
+  const system = systemCpu ? String(systemCpu.cores) : '—'
+  if (resource.isolation !== 'cgroup') return `${current} 核 · 系统 ${system} 核`
+  return `${current} / 限额 ${formatCores(resource.guard.limits.cpuCores)} 核（系统 ${system} 核）`
+}
+
+/** 内存行：当前 / 限额（系统总量）；未启用隔离时不显示限额段，缺失段显示「—」。 */
+export function memoryLimitText(resource: DaemonResource): string {
+  const memory = resource.systemMemory
+  const maxBytes = resource.guard.limits.memoryMaxBytes
+  const total = memory ? formatBytes(memory.totalBytes) : '—'
+  if (resource.isolation !== 'cgroup') {
+    const used = memory ? formatBytes(memory.totalBytes - memory.availableBytes) : '—'
+    return `${used} · 系统 ${total}`
+  }
+  const used = memory ? amountWithUnit(memory.totalBytes - memory.availableBytes, maxBytes) : '—'
+  return `${used} / 限额 ${formatBytes(maxBytes)}（系统 ${total}）`
+}
+
 /** uptime 秒 → 人类可读 */
 export function formatUptime(seconds: number): string {
   if (seconds < 60) return `${seconds}s`

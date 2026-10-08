@@ -12,6 +12,7 @@ import type {
   ThermalSensor,
 } from '@/lib/schemas/computer-capabilities'
 import {
+  cpuLimitText,
   deriveHealth,
   filesystemView,
   formatAgo,
@@ -20,6 +21,7 @@ import {
   formatCores,
   formatTemperature,
   isolationLabel,
+  memoryLimitText,
   psiLabel,
   representativeThermalSensor,
   sortSessions,
@@ -104,6 +106,37 @@ describe('isolationLabel', () => {
     expect(isolationLabel('cgroup', null)).toBe('cgroup（已启用）')
     expect(isolationLabel('noop', 'not-delegated')).toBe('noop（系统未授权资源隔离）')
     expect(isolationLabel('noop', null)).toBe('noop（未启用）')
+  })
+})
+
+describe('限额行展示', () => {
+  const GB = 1024 ** 3
+  const limits = { cpuCores: 12.8, memoryHighBytes: 1, memoryMaxBytes: 43.7 * GB }
+  const guard = { psi: { memory: 'ok' as const, io: 'ok' as const }, limits }
+  const systemCpu = { cores: 16, usedPercent: 20 }
+  const systemMemory = { totalBytes: 54.6 * GB, availableBytes: 36 * GB, usedPercent: 34 }
+
+  it('cgroup：内存当前值与限额同单位时省略单位', () => {
+    expect(cpuLimitText(makeResource({ systemCpu, guard }))).toBe(
+      '3.2 / 限额 12.8 核（系统 16 核）',
+    )
+    expect(memoryLimitText(makeResource({ systemCpu, systemMemory, guard }))).toBe(
+      '18.6 / 限额 43.7 GB（系统 54.6 GB）',
+    )
+  })
+
+  it('noop：不显示限额段', () => {
+    expect(cpuLimitText(makeResource({ systemCpu, isolation: 'noop', guard }))).toBe(
+      '3.2 核 · 系统 16 核',
+    )
+    expect(
+      memoryLimitText(makeResource({ systemCpu, systemMemory, isolation: 'noop', guard })),
+    ).toBe('18.6 GB · 系统 54.6 GB')
+  })
+
+  it('字段缺失显示「—」', () => {
+    expect(cpuLimitText(makeResource({ guard }))).toBe('— / 限额 12.8 核（系统 — 核）')
+    expect(memoryLimitText(makeResource({ guard }))).toBe('— / 限额 43.7 GB（系统 —）')
   })
 })
 

@@ -14,42 +14,15 @@ import { useTaskStore } from '@/services/task-store'
 import { HeavyResourceRow } from './heavy-resource-row'
 import { InfoRow, PsiPill } from './overview'
 import {
+  cpuLimitText,
   filesystemView,
   formatBytes,
-  formatCores,
   isolationLabel,
+  memoryLimitText,
   sortSessions,
   usageTextColor,
 } from './resource-format'
 import { SessionResourceRow } from './session-resource-row'
-
-/** CPU 行：当前 / 限额（系统核数）；未启用隔离时不显示限额段。 */
-function cpuLimitText(resource: ComputerResource): string {
-  const systemCpu = resource.systemCpu
-  const current = systemCpu ? formatCores((systemCpu.cores * systemCpu.usedPercent) / 100) : '—'
-  const system = systemCpu ? String(systemCpu.cores) : '—'
-  if (resource.isolation !== 'cgroup') return `${current} 核 · 系统 ${system} 核`
-  return `${current} / 限额 ${formatCores(resource.guard.limits.cpuCores)} 核（系统 ${system} 核）`
-}
-
-/** 数值 + 单位；与锚点同单位时省略单位，避免冗余宽度。 */
-function amountWithUnit(bytes: number, anchorBytes: number): string {
-  const text = formatBytes(bytes)
-  const anchorUnit = formatBytes(anchorBytes).split(' ')[1]
-  if (anchorUnit && text.endsWith(' ' + anchorUnit)) return text.slice(0, -(anchorUnit.length + 1))
-  return text
-}
-
-/** 内存行：当前 / 限额（系统总量）；未启用隔离时不显示限额段。 */
-function memoryLimitText(resource: ComputerResource): string {
-  const memory = resource.systemMemory
-  const total = memory ? formatBytes(memory.totalBytes) : '—'
-  if (!memory) return resource.isolation === 'cgroup' ? '— / 限额 —（系统 —）' : '— · 系统 —'
-  const usedBytes = memory.totalBytes - memory.availableBytes
-  if (resource.isolation !== 'cgroup') return `${formatBytes(usedBytes)} · 系统 ${total}`
-  const maxBytes = resource.guard.limits.memoryMaxBytes
-  return `${amountWithUnit(usedBytes, maxBytes)} / 限额 ${formatBytes(maxBytes)}（系统 ${total}）`
-}
 
 export function ResourceSection({
   resource,
