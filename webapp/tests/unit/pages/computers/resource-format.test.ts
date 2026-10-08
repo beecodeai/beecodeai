@@ -6,43 +6,104 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import type { DaemonResource, DaemonResourceSession } from '@/lib/schemas/computer-capabilities'
+import type {
+  DaemonResource,
+  DaemonResourceSession,
+  ThermalSensor,
+} from '@/lib/schemas/computer-capabilities'
 import {
-  btrfsHealthSummary,
   deriveHealth,
+  filesystemView,
   formatAgo,
   formatBps,
   formatBytes,
   formatCores,
   formatTemperature,
+  isolationLabel,
   psiLabel,
+  representativeThermalSensor,
   sortSessions,
   usageTextColor,
 } from '@/pages/computers/resource-format'
 
-describe('BTRFS 展示摘要', () => {
-  it('显示 metadata runway 及当前/可扩 chunk', () => {
-    expect(
-      btrfsHealthSummary({
-        status: 'warning',
-        path: '/data/tasks',
-        metadataRunway: {
-          chunks: 7.567,
-          currentChunks: 5.567,
-          expandableChunks: 2,
-          chunkSizeBytes: 1024 ** 3,
-          warningChunks: 8,
-          criticalChunks: 4,
-        },
-      }),
-    ).toBe('预警 · 7.6 块 · 当前 5.6 + 可扩 2')
+function thermalSensor(over: Partial<ThermalSensor>): ThermalSensor {
+  return {
+    id: 'cpu',
+    category: 'cpu',
+    source: 'hwmon',
+    driver: 'coretemp',
+    label: 'Core 0',
+    inputMillicelsius: 50000,
+    warningMillicelsius: 90000,
+    criticalMillicelsius: 95000,
+    status: 'normal',
+    hardware: { maxMillicelsius: null, criticalMillicelsius: null, alarm: null },
+    error: null,
+    ...over,
+  }
+}
+
+describe('representativeThermalSensor', () => {
+  it('CPU 优先取整包（Package id）而不是更热的单核', () => {
+    const sensors = [
+      thermalSensor({ id: 'pkg', label: 'Package id 0', inputMillicelsius: 60000 }),
+      thermalSensor({ id: 'core', label: 'Core 0', inputMillicelsius: 88000 }),
+    ]
+    expect(representativeThermalSensor(sensors, 'cpu')?.id).toBe('pkg')
   })
 
-  it('非 BTRFS 和采集失败显示明确的灰态文本（不透出原始错误）', () => {
-    expect(btrfsHealthSummary({ status: 'not_btrfs', path: '/data/tasks' })).toBe('非 BTRFS')
+  it('无整包时取最高读数的同类传感器', () => {
+    const sensors = [
+      thermalSensor({ id: 'a', category: 'nvme', label: 'Composite', inputMillicelsius: 40000 }),
+      thermalSensor({ id: 'b', category: 'nvme', label: 'Sensor 1', inputMillicelsius: 70000 }),
+    ]
+    expect(representativeThermalSensor(sensors, 'nvme')?.id).toBe('b')
+  })
+})
+
+describe('filesystemView', () => {
+  const runway = {
+    chunks: 7.567,
+    currentChunks: 5.567,
+    expandableChunks: 2,
+    chunkSizeBytes: 1024 ** 3,
+    warningChunks: 8,
+    criticalChunks: 4,
+  }
+
+  it('measured：文件系统显示 Btrfs，元数据行带余量', () => {
     expect(
-      btrfsHealthSummary({ status: 'unavailable', path: '/data/tasks', error: 'timeout' }),
-    ).toBe('不可读取')
+      filesystemView({ status: 'warning', path: '/data/tasks', metadataRunway: runway }),
+    ).toEqual({
+      filesystem: 'Btrfs',
+      metadata: '偏低 · 7.6 块 · 当前 5.6 + 可扩 2',
+      metadataLevel: 'warning',
+    })
+  })
+
+  it('not_btrfs：显示真实类型；类型缺失显示「—」', () => {
+    expect(
+      filesystemView({ status: 'not_btrfs', path: '/data/tasks', filesystemType: 'ext4' }),
+    ).toEqual({ filesystem: 'ext4', metadata: null, metadataLevel: null })
+    expect(filesystemView({ status: 'not_btrfs', path: '/data/tasks' })).toEqual({
+      filesystem: '—',
+      metadata: null,
+      metadataLevel: null,
+    })
+  })
+
+  it('unavailable：文件系统行透出错误原因，不显示元数据行', () => {
+    expect(
+      filesystemView({ status: 'unavailable', path: '/data/tasks', error: 'timeout' }),
+    ).toEqual({ filesystem: '不可读取 · timeout', metadata: null, metadataLevel: null })
+  })
+})
+
+describe('isolationLabel', () => {
+  it('cgroup 显示已启用，noop 显示人话原因', () => {
+    expect(isolationLabel('cgroup', null)).toBe('cgroup（已启用）')
+    expect(isolationLabel('noop', 'not-delegated')).toBe('noop（系统未授权资源隔离）')
+    expect(isolationLabel('noop', null)).toBe('noop（未启用）')
   })
 })
 
@@ -109,7 +170,7 @@ describe('deriveHealth', () => {
     expect(h.level).toBe('ok')
   })
 
-  it('整机内存 ≥90% → critical + host-memory-high', () => {
+  it('整机内存 ≥95% → critical + host-memory-high', () => {
     const h = deriveHealth(
       makeResource({
         systemMemory: { totalBytes: 100, availableBytes: 5, usedPercent: 95 },
@@ -119,10 +180,10 @@ describe('deriveHealth', () => {
     expect(h.issueKeys).toContain('host-memory-high')
   })
 
-  it('整机内存 80–90% → busy + host-memory-tight', () => {
+  it('整机内存 90–95% → busy + host-memory-tight', () => {
     const h = deriveHealth(
       makeResource({
-        systemMemory: { totalBytes: 100, availableBytes: 15, usedPercent: 85 },
+        systemMemory: { totalBytes: 100, availableBytes: 8, usedPercent: 92 },
       }),
     )
     expect(h.level).toBe('busy')

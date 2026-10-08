@@ -337,7 +337,7 @@ export function getHeavyQuotaOfDaemonPercent(): number {
 
 // ─── 磁盘容量保护 ─────────────────────────────────────────────────
 
-const DEFAULT_DISK_WARNING_PERCENT = 80
+const DEFAULT_DISK_WARNING_PERCENT = 85
 const DEFAULT_DISK_BLOCK_PERCENT = 95
 
 /** Task 存储磁盘使用率阈值。无效或顺序错误时回退安全默认值。 */

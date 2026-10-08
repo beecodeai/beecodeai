@@ -9,7 +9,10 @@ import type {
   BtrfsHealth,
   DaemonResource,
   DaemonResourceSession,
+  IsolationStatus,
   PsiLevel,
+  ThermalCategory,
+  ThermalSensor,
 } from '@/lib/schemas/computer-capabilities'
 
 const GB = 1024 * 1024 * 1024
@@ -63,8 +66,8 @@ export function barColor(pct: number): string {
 }
 
 /** 整机内存阈值：deriveHealth 与列表容量告警共用同一口径 */
-export const MEMORY_USED_WARNING_PERCENT = 80
-export const MEMORY_USED_CRITICAL_PERCENT = 90
+export const MEMORY_USED_WARNING_PERCENT = 90
+export const MEMORY_USED_CRITICAL_PERCENT = 95
 
 /** 按阈值给「可用容量」数字着色；正常返回空串，沿用默认灰。 */
 export function usageTextColor(
@@ -98,13 +101,79 @@ export function formatTemperature(value: number | null): string {
   return `${(value / 1000).toFixed(1)}°C`
 }
 
-export function btrfsHealthSummary(health: BtrfsHealth): string {
-  if (health.status === 'not_btrfs') return '非 BTRFS'
-  // 采集失败只显示灰态摘要；完整错误保留在资源明细折叠区
-  if (health.status === 'unavailable') return '不可读取'
-  const status = health.status === 'ok' ? '正常' : health.status === 'warning' ? '预警' : '危险'
+export interface FilesystemView {
+  /** 文件系统行的值；unavailable 时含具体错误原因 */
+  filesystem: string
+  /** 元数据行的值；仅 Btrfs measured 时非空 */
+  metadata: string | null
+  /** 元数据行的异常档；null 表示不显示元数据行 */
+  metadataLevel: 'ok' | 'warning' | 'critical' | null
+}
+
+/** 文件系统类型显示名；未知类型原样展示，缺失显示“—”。 */
+const FILESYSTEM_TYPE_LABELS: Record<string, string> = {
+  btrfs: 'Btrfs',
+  ext2: 'ext2',
+  ext3: 'ext3',
+  ext4: 'ext4',
+  xfs: 'XFS',
+  zfs: 'ZFS',
+  f2fs: 'F2FS',
+  apfs: 'APFS',
+  ntfs: 'NTFS',
+  vfat: 'FAT32',
+  exfat: 'exFAT',
+  tmpfs: 'tmpfs',
+  overlay: 'overlay',
+}
+
+function filesystemTypeLabel(type: string | undefined): string {
+  if (!type) return '—'
+  return FILESYSTEM_TYPE_LABELS[type.toLowerCase()] ?? type
+}
+
+/**
+ * 文件系统 / 元数据两行的展示值。
+ *
+ * measured：文件系统 Btrfs + 元数据余量；not_btrfs：只显示真实类型；
+ * unavailable：类型未知，文件系统行显示「不可读取 · 原因」，不显示元数据行。
+ */
+/** 隔离降级原因代码 → 人话 */
+const ISOLATION_REASON_LABELS: Record<string, string> = {
+  'non-linux': '本机系统不支持',
+  'cgroup-v1': '本机使用旧版资源隔离',
+  'not-delegated': '系统未授权资源隔离',
+  'controllers-unavailable': '资源隔离组件不可用',
+  'dev-explicit-disable': '已手动关闭',
+}
+
+/** 资源隔离行：cgroup 显示已启用，noop 显示原因。 */
+export function isolationLabel(isolation: IsolationStatus, fallbackReason: string | null): string {
+  if (isolation === 'cgroup') return 'cgroup（已启用）'
+  const reason = fallbackReason
+    ? (ISOLATION_REASON_LABELS[fallbackReason] ?? fallbackReason)
+    : '未启用'
+  return `noop（${reason}）`
+}
+
+export function filesystemView(health: BtrfsHealth): FilesystemView {
+  if (health.status === 'not_btrfs') {
+    return {
+      filesystem: filesystemTypeLabel(health.filesystemType),
+      metadata: null,
+      metadataLevel: null,
+    }
+  }
+  if (health.status === 'unavailable') {
+    return { filesystem: `不可读取 · ${health.error}`, metadata: null, metadataLevel: null }
+  }
   const runway = health.metadataRunway
-  return `${status} · ${runway.chunks.toFixed(1)} 块 · 当前 ${runway.currentChunks.toFixed(1)} + 可扩 ${runway.expandableChunks}`
+  const status = health.status === 'ok' ? '正常' : health.status === 'warning' ? '偏低' : '不足'
+  return {
+    filesystem: 'Btrfs',
+    metadata: `${status} · ${runway.chunks.toFixed(1)} 块 · 当前 ${runway.currentChunks.toFixed(1)} + 可扩 ${runway.expandableChunks}`,
+    metadataLevel: health.status,
+  }
 }
 
 // ── 健康分档 ─────────────────────────────────────────────────────────
@@ -131,6 +200,44 @@ export interface HealthStatus {
   text: string
   /** 本次判定命中的问题键；正常运行时为空数组 */
   issueKeys: HealthIssueKey[]
+}
+
+const CPU_PACKAGE_LABEL = /^package id \d+$/i
+const CPU_DIE_LABEL = /^(tctl|tdie|tccd\d*)$/i
+
+/**
+ * 取某类别的代表传感器：CPU 取整包（Package id / Tctl 等），其余类别取最高读数。
+ *
+ * deriveHealth 的 CPU 判定与温度行共用它，保证首页 CPU 高温告警与温度行同源。
+ */
+export function representativeThermalSensor(
+  sensors: ThermalSensor[],
+  category: ThermalCategory,
+): ThermalSensor | null {
+  const group = sensors.filter((sensor) => sensor.category === category)
+  if (group.length === 0) return null
+
+  if (category === 'cpu') {
+    const candidates = [
+      group.find((sensor) => CPU_PACKAGE_LABEL.test(sensor.label)),
+      group.find((sensor) => CPU_DIE_LABEL.test(sensor.label)),
+      group.find((sensor) => sensor.driver.toLowerCase() === 'x86_pkg_temp'),
+    ]
+    const preferred = candidates.find(
+      (sensor): sensor is ThermalSensor =>
+        sensor !== undefined && sensor.inputMillicelsius !== null,
+    )
+    if (preferred) return preferred
+  }
+
+  const readable = group.filter(
+    (sensor): sensor is ThermalSensor & { inputMillicelsius: number } =>
+      sensor.inputMillicelsius !== null,
+  )
+  if (readable.length === 0) return group[0] ?? null
+  return readable.reduce((hottest, sensor) =>
+    sensor.inputMillicelsius > hottest.inputMillicelsius ? sensor : hottest,
+  )
 }
 
 /** PSI 非正常档位是否构成压力问题；unavailable（平台不支持/读取失败/未采样）不算 */
@@ -198,7 +305,7 @@ export function deriveHealth(r: DaemonResource): HealthStatus {
     return { level: 'critical', text: parts.join(' · '), issueKeys }
   }
 
-  const cpu = r.thermal.sensors.find((sensor) => sensor.category === 'cpu')
+  const cpu = representativeThermalSensor(r.thermal.sensors, 'cpu')
   if (cpu?.status === 'critical') {
     return {
       level: 'critical',

@@ -1,60 +1,62 @@
 import type { Computer } from '@/lib/schemas/computers-api'
+import type { HealthIssueKey } from '@/pages/computers/resource-format'
 import type { ComputerHealthEntry } from '@/services/computer-store'
 
+/** 首页只提示用户难感知的严重隐患：存储容量 / CPU 严重高温 / 整机内存严重占用 */
+export const HOME_ALERT_ISSUE_KEYS: ReadonlySet<HealthIssueKey> = new Set([
+  'disk-tight',
+  'disk-full',
+  'btrfs-metadata',
+  'disk-unreadable',
+  'host-memory-high',
+  'cpu-overheat-critical',
+])
+
+const HOME_ALERT_CRITICAL_KEYS: ReadonlySet<HealthIssueKey> = new Set([
+  'disk-full',
+  'btrfs-metadata',
+  'disk-unreadable',
+  'host-memory-high',
+  'cpu-overheat-critical',
+])
+
 export interface AggregatedComputerHealth {
-  level: 'critical' | 'unavailable' | 'busy'
+  level: 'critical' | 'busy'
   text: string
   computerIds: number[]
-  lastKnown: boolean
 }
 
 type Candidate = AggregatedComputerHealth & { rank: number }
 
+/**
+ * 汇总首页三角告警：只提示在线且命中 HOME_ALERT_ISSUE_KEYS 的电脑。
+ *
+ * 离线 / 探测失败 / 服务器断开都不再产生三角；轻微档（磁盘紧张之外）不提示。
+ */
 export function aggregateComputerHealth(
   computers: Computer[],
   entries: Record<number, ComputerHealthEntry>,
   serverConnected: boolean,
 ): AggregatedComputerHealth | null {
-  const candidates: Candidate[] = []
+  if (!serverConnected) return null
 
+  const candidates: Candidate[] = []
   for (const computer of computers) {
     if (computer.deletedAt !== null) continue
     const entry = entries[computer.id]
     if (!entry) continue
+    if (entry.reachability === 'offline' || entry.reachability === 'error' || entry.error) continue
+    const health = entry.health
+    if (!health) continue
+    if (!health.issueKeys.some((key) => HOME_ALERT_ISSUE_KEYS.has(key))) continue
 
-    if (!serverConnected) {
-      if (entry.health?.level === 'critical' || entry.health?.level === 'busy') {
-        candidates.push({
-          level: entry.health.level,
-          text: entry.health.text,
-          computerIds: [computer.id],
-          lastKnown: true,
-          rank: entry.health.level === 'critical' ? 3 : 1,
-        })
-      }
-      continue
-    }
-
-    if (entry.reachability === 'offline' || entry.reachability === 'error' || entry.error) {
-      candidates.push({
-        level: 'unavailable',
-        text: entry.error ?? (entry.reachability === 'offline' ? '电脑离线' : '状态异常'),
-        computerIds: [computer.id],
-        lastKnown: false,
-        rank: 2,
-      })
-      continue
-    }
-
-    if (entry.health?.level === 'critical' || entry.health?.level === 'busy') {
-      candidates.push({
-        level: entry.health.level,
-        text: entry.health.text,
-        computerIds: [computer.id],
-        lastKnown: false,
-        rank: entry.health.level === 'critical' ? 3 : 1,
-      })
-    }
+    const critical = health.issueKeys.some((key) => HOME_ALERT_CRITICAL_KEYS.has(key))
+    candidates.push({
+      level: critical ? 'critical' : 'busy',
+      text: health.text,
+      computerIds: [computer.id],
+      rank: critical ? 3 : 1,
+    })
   }
 
   const highest = Math.max(0, ...candidates.map((candidate) => candidate.rank))
@@ -69,10 +71,7 @@ export function aggregateComputerHealth(
         ? first.text
         : first.level === 'critical'
           ? `${top.length} 台电脑严重`
-          : first.level === 'unavailable'
-            ? `${top.length} 台电脑不可用`
-            : `${top.length} 台电脑紧张`,
+          : `${top.length} 台电脑紧张`,
     computerIds: top.flatMap((candidate) => candidate.computerIds),
-    lastKnown: first.lastKnown,
   }
 }

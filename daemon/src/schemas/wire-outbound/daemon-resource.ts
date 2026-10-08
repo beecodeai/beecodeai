@@ -81,7 +81,7 @@ const BtrfsHealthSchema = z.discriminatedUnion('status', [
       criticalChunks: z.number().positive(),
     }),
   }),
-  z.object({ status: z.literal('not_btrfs'), path: z.string() }),
+  z.object({ status: z.literal('not_btrfs'), path: z.string(), filesystemType: z.string() }),
   z.object({ status: z.literal('unavailable'), path: z.string(), error: z.string() }),
 ])
 
@@ -140,11 +140,18 @@ const SystemMemorySchema = z.object({
   usedPercent: z.number().min(0).max(100),
 })
 
+const SystemCpuSchema = z.object({
+  cores: z.number().int().positive(),
+  usedPercent: z.number().min(0).max(100),
+})
+
 export const DaemonResourceSchema = z.object({
   isolation: z.enum(['cgroup', 'noop']),
   fallbackReason: z.string().nullable(),
   /** 整机内存；读不到时缺省该字段（不产出 0/0 或 NaN，也不整体报错） */
   systemMemory: SystemMemorySchema.optional(),
+  /** 宿主 CPU 使用率；cores 复用 getSystemInfo，仅补 usedPercent */
+  systemCpu: SystemCpuSchema.optional(),
   guard: z.object({
     psi: z.object({
       memory: z.enum(['ok', 'warning', 'critical', 'unavailable']),

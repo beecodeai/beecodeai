@@ -17,7 +17,7 @@ function thermalFs(
 }
 
 describe('collectThermalSensors', () => {
-  it('classifies a CPU Tctl reading with the conservative default thresholds', async () => {
+  it('classifies a CPU Tctl reading with the 90/95 application thresholds', async () => {
     const sensors = await collectThermalSensors(
       thermalFs(
         {
@@ -41,9 +41,9 @@ describe('collectThermalSensors', () => {
         driver: 'k10temp',
         label: 'Tctl',
         inputMillicelsius: 90500,
-        warningMillicelsius: 80000,
-        criticalMillicelsius: 90000,
-        status: 'critical',
+        warningMillicelsius: 90000,
+        criticalMillicelsius: 95000,
+        status: 'warning',
         hardware: {
           maxMillicelsius: null,
           criticalMillicelsius: null,
@@ -52,6 +52,54 @@ describe('collectThermalSensors', () => {
         error: null,
       },
     ])
+  })
+
+  it('classifies Intel coretemp package and cores as one CPU category', async () => {
+    const sensors = await collectThermalSensors(
+      thermalFs(
+        {
+          '/sys/class/hwmon/hwmon0/name': 'coretemp\n',
+          '/sys/class/hwmon/hwmon0/temp1_label': 'Package id 0\n',
+          '/sys/class/hwmon/hwmon0/temp1_input': '52000\n',
+          '/sys/class/hwmon/hwmon0/temp2_label': 'Core 0\n',
+          '/sys/class/hwmon/hwmon0/temp2_input': '50000\n',
+        },
+        {
+          '/sys/class/hwmon': ['hwmon0'],
+          '/sys/class/hwmon/hwmon0': [
+            'name',
+            'temp1_label',
+            'temp1_input',
+            'temp2_label',
+            'temp2_input',
+          ],
+          '/sys/class/thermal': [],
+        },
+      ),
+    )
+
+    expect(sensors).toMatchObject([
+      { category: 'cpu', driver: 'coretemp', label: 'Package id 0', status: 'normal' },
+      { category: 'cpu', driver: 'coretemp', label: 'Core 0', status: 'normal' },
+    ])
+  })
+
+  it('recognizes a wired NIC by driver even without a PHY label', async () => {
+    const sensors = await collectThermalSensors(
+      thermalFs(
+        {
+          '/sys/class/hwmon/hwmon0/name': 'r8169\n',
+          '/sys/class/hwmon/hwmon0/temp1_input': '48000\n',
+        },
+        {
+          '/sys/class/hwmon': ['hwmon0'],
+          '/sys/class/hwmon/hwmon0': ['name', 'temp1_input'],
+          '/sys/class/thermal': [],
+        },
+      ),
+    )
+
+    expect(sensors[0]).toMatchObject({ category: 'ethernet', driver: 'r8169' })
   })
 
   it('treats an asserted hardware alarm as critical even below the application threshold', async () => {

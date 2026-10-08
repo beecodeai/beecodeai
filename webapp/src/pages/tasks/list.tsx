@@ -379,13 +379,8 @@ ${errorDetail || '无详细信息'}`
                       : undefined,
                   )
                 }
-                className={[
-                  systemHealth.level === 'busy' ? 'text-yellow-500' : 'text-destructive',
-                  systemHealth.lastKnown ? 'opacity-50' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                aria-label={`${systemHealth.lastKnown ? '上次状态：' : ''}${systemHealth.text}`}
+                className={systemHealth.level === 'busy' ? 'text-yellow-500' : 'text-destructive'}
+                aria-label={systemHealth.text}
               >
                 <AlertTriangle size={14} />
               </button>

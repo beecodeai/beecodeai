@@ -872,13 +872,14 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
           isolation: 'noop',
           fallbackReason: 'not-delegated',
           systemMemory: { totalBytes: 1000, availableBytes: 250, usedPercent: 75 },
+          systemCpu: { cores: 16, usedPercent: 20.5 },
           guard: {
             psi: { memory: 'unavailable', io: 'unavailable' },
             limits: { cpuCores: 1, memoryHighBytes: 2, memoryMaxBytes: 3 },
           },
           disk: { status: 'unavailable', path: '', error: 'unavailable' },
           btrfs: {
-            health: { status: 'unavailable', path: '', error: 'unavailable' },
+            health: { status: 'not_btrfs', path: '/data/tasks', filesystemType: 'ext4' },
           },
           thermal: { sensors: [] },
           activeSessionCount: 0,
@@ -902,6 +903,8 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
   expect(resource.body).toMatchObject({
     fallbackReason: 'not-delegated',
     systemMemory: { totalBytes: 1000, availableBytes: 250, usedPercent: 75 },
+    systemCpu: { cores: 16, usedPercent: 20.5 },
+    btrfs: { health: { status: 'not_btrfs', filesystemType: 'ext4' } },
     guard: { limits: { memoryMaxBytes: 3 } },
   })
   expect(calls.find((call) => call.path.endsWith('/runtime/runtimeInfo'))?.body).toEqual({})

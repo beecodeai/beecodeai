@@ -465,6 +465,11 @@ export const resourceResponse = inbound({
     availableBytes: z.number().int().nonnegative(),
     usedPercent: z.number().min(0).max(100),
   }).optional(),
+  // 老 Daemon 不返回该字段：缺省表示宿主 CPU 使用率不可用，不能整体判失败。
+  systemCpu: inbound({
+    cores: z.number().int().positive(),
+    usedPercent: z.number().min(0).max(100),
+  }).optional(),
   guard: inbound({
     psi: inbound({
       memory: z.enum(['ok', 'warning', 'critical', 'unavailable']),
@@ -503,7 +508,11 @@ export const resourceResponse = inbound({
           criticalChunks: z.number().positive(),
         }),
       }),
-      inbound({ status: z.literal('not_btrfs'), path: z.string() }),
+      inbound({
+        status: z.literal('not_btrfs'),
+        path: z.string(),
+        filesystemType: z.string().optional(),
+      }),
       inbound({ status: z.literal('unavailable'), path: z.string(), error: z.string() }),
     ]),
   }),
