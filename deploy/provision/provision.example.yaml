@@ -55,8 +55,9 @@ enterprise:
   package_dir: /home/ubuntu/beecodeai-enterprise-20261008054445-ab728016a410
   deployment: default
   port: 9630
-  # IPv4 -> 绑定该 IP；域名 -> 绑定 0.0.0.0
-  public_url: http://beecodeai-ubuntu:9630
+  # auto -> 按默认路由探测本机局域网 IPv4（推荐：客户机上的 Daemon 用该地址访问）
+  # 也可显式写 http://<ip>:9630；IPv4 -> 绑定该 IP，域名 -> 绑定 0.0.0.0
+  public_url: auto
   admin_email: superadmin@beecodeai.com
   admin_display_name: 超级管理员
   # 可选：管理员初始密码文件；不填则自动生成并写入 <数据目录>/provision-admin-password.txt (0600)

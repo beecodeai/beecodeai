@@ -38,6 +38,8 @@ if [[ -n "$PROXY" && -f "$HOME/.bash_history" ]]; then
 fi
 rm -f /tmp/provision-sha.log 2>/dev/null || true
 
+warn "交付提醒：提醒客户首次登录后立即修改 ubuntu 账号密码"
+
 log "== 最终状态 =="
 {
   printf 'hostname: %s\n' "$(hostname)"

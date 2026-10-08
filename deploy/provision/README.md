@@ -16,12 +16,41 @@
 
     PROVISION_SUDO_PASSWORD_FILE=/path/to/pw ./provision.sh --config provision.yaml
 
+## 装机 U 盘（新机自动安装）
+
+`make-usb.sh` 把**官方 Ubuntu 24.04.4 Desktop ISO 原样写入** U 盘，再建一个卷标 `CIDATA` 的
+FAT32 分区，放入 `autoinstall/user-data` 与 `autoinstall/meta-data`；**不修改官方 ISO**。
+
+    sudo ./make-usb.sh --list                    # 列出候选 U 盘
+    sudo ./make-usb.sh \
+      --iso ~/ubuntu-24.04.4-desktop-amd64.iso \
+      --device /dev/sdX \
+      --expect-model "USB DISK" --expect-serial 0123456789 --expect-size 32 \
+      --password '<每台口令>'
+
+每台机器的手动步骤（尽量少）：
+
+1. BIOS 里选 U 盘启动（一次性设置）。
+2. 「回顾您的选择」确认页点一次「安装」。
+3. 装完重启，有线 SSH 登录 `ubuntu`，跑 `./provision.sh --config provision.yaml`。
+
+安装期由 `user-data` 的 `early-commands` 自动完成两件事：
+
+- **动态选盘**：探测唯一一块非 USB 整盘并写入 storage 配置；0 块或多块直接报错停止（不会误擦别的盘）。
+- **动态 hostname**：读 DMI 序列号（异常退到非 lo 网卡 MAC）取哈希，命名为 `beecodeai-xxxx`，首次启动即生效。
+
+口令：模板里只放占位 `__PASSWORD_HASH__`，`make-usb.sh --password`（默认 `ubuntu`）生成
+SHA-512 crypt 哈希后替换。默认口令偏弱：交付客户前建议用 `--password` 指定每台口令，
+并提醒客户首登改密。`--password-hash` 可直接给哈希；明文参数会留在 shell history。
+
+注意：写盘会完全清空目标设备；务必先 `--list`，再用 `--expect-model/serial/size` 锁定设备。
+
 ## 模块
 
 | 模块 | 内容 |
 | --- | --- |
 | 00-preflight | 检查用户/命令/网络/磁盘布局 |
-| 10-system | 主机名、时区、免密 sudo、SSH key、apt full-upgrade、HWE 内核、基础软件 |
+| 10-system | 主机名（`auto` 沿用安装期唯一名）、时区、免密 sudo、SSH key、apt full-upgrade、HWE 内核、基础软件 |
 | 20-storage | BTRFS：@home/@snapshots、缓存与数据子卷、fstab、btrbk 每日快照 |
 | 30-services | Docker（数据目录在 /home）、libvirt、multipass |
 | 40-remote | Tailscale、Mihomo（仅安装，不配置不启动） |
@@ -44,7 +73,7 @@
 ## 企业版预置
 
 - enterprise.package_dir 指向离线包（含 deploy.sh、SHA256SUMS）。
-- enterprise.public_url 为 IPv4 时绑定该 IP，为域名时绑定 0.0.0.0。
+- enterprise.public_url 推荐 `auto`：按默认路由探测本机局域网 IPv4，客户机上的 Daemon 用它访问；也可显式写 `http://<ip>:9630`（IPv4 绑定该 IP，域名绑定 0.0.0.0）。客户网络换 IP 后需重跑或改用固定 IP。
 - API Key 从 enterprise.provider.api_key_env 指定的环境变量读取，不落配置文件。
 - 管理员初始密码：优先用 enterprise.admin_password_file；否则自动生成并写入
   <数据目录>/provision-admin-password.txt（0600，root）。首次登录后请尽快修改。

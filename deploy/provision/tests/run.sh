@@ -31,6 +31,31 @@ if command -v python3 >/dev/null 2>&1; then
       fail=1
     fi
   done
+
+  # autoinstall 配置：YAML 可解析、early-command 可编译、口令为占位、storage 有 disk0
+  if ! python3 - "$ROOT/autoinstall/user-data" <<'PY'
+import re
+import sys
+
+import yaml
+
+root = yaml.safe_load(open(sys.argv[1], encoding="utf-8"))["autoinstall"]
+assert root["identity"]["password"] == "__PASSWORD_HASH__", "口令必须是占位符"
+match = re.search(r"<<'PY'\n(.*?)\nPY", "\n".join(root["early-commands"]), re.S)
+assert match, "early-commands 缺少内联 python"
+compile(match.group(1), "<early-command>", "exec")
+assert any(a.get("id") == "disk0" for a in root["storage"]["config"]), "storage 缺少 disk0"
+PY
+  then
+    echo "autoinstall/user-data 校验失败"
+    fail=1
+  fi
+  [[ -f "$ROOT/autoinstall/meta-data" ]] || { echo "缺少 autoinstall/meta-data"; fail=1; }
+fi
+
+if [[ ! -x "$ROOT/make-usb.sh" ]]; then
+  echo "make-usb.sh 不存在或不可执行"
+  fail=1
 fi
 
 if [[ "$fail" -ne 0 ]]; then

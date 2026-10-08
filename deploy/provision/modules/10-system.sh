@@ -4,10 +4,18 @@ set -Eeuo pipefail
 . "$PROVISION_SCRIPT_DIR/lib/common.sh"
 
 HOSTNAME_CFG="$(cfg HOSTNAME)"
-if [[ -n "$HOSTNAME_CFG" && "$(hostname)" != "$HOSTNAME_CFG" ]]; then
-  log "设置主机名: $HOSTNAME_CFG"
-  sudo_run hostnamectl set-hostname "$HOSTNAME_CFG"
-fi
+case "$HOSTNAME_CFG" in
+  ""|auto)
+    # auto：沿用安装期由 user-data 的 early-command 设好的唯一名
+    log "主机名沿用安装期设置: $(hostname)"
+    ;;
+  *)
+    if [[ "$(hostname)" != "$HOSTNAME_CFG" ]]; then
+      log "设置主机名: $HOSTNAME_CFG"
+      sudo_run hostnamectl set-hostname "$HOSTNAME_CFG"
+    fi
+    ;;
+esac
 
 TIMEZONE_CFG="$(cfg TIMEZONE)"
 if [[ -n "$TIMEZONE_CFG" ]]; then

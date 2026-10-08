@@ -9,6 +9,10 @@ PKG_DIR="$(cfg ENTERPRISE_PACKAGE_DIR)"
 DEPLOYMENT="$(cfg ENTERPRISE_DEPLOYMENT)"
 PORT="$(cfg ENTERPRISE_PORT)"
 PUBLIC_URL="$(cfg ENTERPRISE_PUBLIC_URL)"
+if [[ "$PUBLIC_URL" == "auto" ]]; then
+  PUBLIC_URL="http://$(detect_primary_ipv4):$PORT"
+  log "enterprise.public_url=auto，使用探测到的局域网地址: $PUBLIC_URL"
+fi
 ADMIN_EMAIL="$(cfg ENTERPRISE_ADMIN_EMAIL)"
 ADMIN_NAME="$(cfg ENTERPRISE_ADMIN_DISPLAY_NAME)"
 API_KEY_ENV="$(cfg ENTERPRISE_PROVIDER_API_KEY_ENV)"

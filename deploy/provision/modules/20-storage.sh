@@ -3,6 +3,9 @@ set -Eeuo pipefail
 # shellcheck source=lib/common.sh
 . "$PROVISION_SCRIPT_DIR/lib/common.sh"
 
+# 随后会把 @home bind 到 /home；先把 cwd 移出 /home，避免 getcwd() 失败
+cd /
+
 is_true "$(cfg STORAGE_BTRFS_HOME)" || { log "storage.btrfs_home=false，跳过"; exit 0; }
 
 HOME_FSTYPE="$(findmnt -no FSTYPE /home 2>/dev/null || true)"
