@@ -2,6 +2,7 @@ import { objectNotFound } from './business-shared.js'
 import type { SERVER_METHODS } from './methods.js'
 import {
   canReadRepo,
+  isSystemTestRepoType,
   repoExists,
   repoPermissionDenied,
   resolveRepoReadActor,
@@ -211,5 +212,7 @@ export async function assertRepoReadScope(
   const target = await taskReadTarget(ctx.deps.db.orm, taskId)
   if (!target) return
   if (target.repoDeleted) objectNotFound('task', taskId)
+  // systemTest 自检库没有 owner/成员（system-test-repo.ts），与会话 RPC 的 allowSystemTest 同一豁免。
+  if (isSystemTestRepoType(target.repoType)) return
   if (!(await canReadRepo(ctx.deps.db.orm, actor, target.repoId))) repoPermissionDenied()
 }
