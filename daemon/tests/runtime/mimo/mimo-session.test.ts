@@ -5,8 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeOutput } from '../../../src/runtime/interface'
 import { MimoRuntimeSession } from '../../../src/runtime/mimo/MimoRuntimeSession'
 import { WorkerSession } from '../../../src/runtime/worker/worker-session'
-import type { AgentContext } from '../../../src/services/system-prompt'
-import { buildSystemPrompt } from '../../../src/services/system-prompt'
 import {
   SessionMessageReader,
   SessionMessageWriter,
@@ -54,25 +52,8 @@ class MockEventStream implements AsyncGenerator<unknown> {
   }
 }
 
-const dummyContext: AgentContext = {
-  agent: { id: 'test-agent', displayName: 'Test Agent', description: 'for testing' },
-  repo: {
-    id: 'test-repo',
-    repoType: 'local_path',
-    gitUrl: null,
-    branch: 'main',
-    description: null,
-    subdirectory: null,
-    localPath: '/tmp/test',
-  },
-  taskId: 1026,
-  agentMemory: '<memory_scope><memory id="7">stable</memory></memory_scope>',
-}
-
 function createFixture(options?: {
   model?: { providerID: string; modelID: string }
-  systemPrompt?: string
-  agentContext?: AgentContext
   server?: {
     close: () => void
     onExit?: (listener: (code: number | null, signal: NodeJS.Signals | null) => void) => () => void
@@ -92,8 +73,6 @@ function createFixture(options?: {
     opencodeSessionId: 'ses-current',
     client: client as never,
     model: options?.model,
-    systemPrompt: options?.systemPrompt,
-    agentContext: options?.agentContext,
     serverInstance: options?.server,
   })
   return { abort, promptAsync, session, stream, subscribe }
@@ -108,40 +87,18 @@ async function nextResultOutput(iterator: AsyncIterator<RuntimeOutput>): Promise
   }
 }
 
-describe('MimoRuntimeSession - system prompt injection', () => {
-  it('首轮 promptAsync 携带 system 字段', async () => {
-    const { promptAsync, session } = createFixture({ agentContext: dummyContext })
-
-    await session.prompt({ inputId: crypto.randomUUID(), text: 'hello' })
-
-    expect(promptAsync).toHaveBeenCalledTimes(1)
-    const body = promptAsync.mock.calls[0][0].body
-    expect(body.system).toBeDefined()
-    expect(body.system).toBe(buildSystemPrompt())
-    expect(body.system).toContain('beecodeai comment create')
-    expect(body.system).not.toContain('<memory id="7"')
-    await session.close()
-  })
-
-  it('第二轮 promptAsync 仍然携带 system 字段（不复用历史）', async () => {
-    const { promptAsync, session } = createFixture({ agentContext: dummyContext })
+describe('MimoRuntimeSession - system prompt 交付', () => {
+  it('promptAsync 不携带 system 字段（规则改由 MiMo instructions 文件提供）', async () => {
+    const { promptAsync, session } = createFixture()
 
     await session.prompt({ inputId: crypto.randomUUID(), text: 'turn 1' })
     await session.prompt({ inputId: crypto.randomUUID(), text: 'turn 2' })
 
     expect(promptAsync).toHaveBeenCalledTimes(2)
-    expect(promptAsync.mock.calls[0][0].body.system).toContain('beecodeai comment create')
-    expect(promptAsync.mock.calls[1][0].body.system).toContain('beecodeai comment create')
-    await session.close()
-  })
-
-  it('无 agentContext 时不注入 system 字段', async () => {
-    const { promptAsync, session } = createFixture()
-
-    await session.prompt({ inputId: crypto.randomUUID(), text: 'hello' })
-
-    expect(promptAsync).toHaveBeenCalledTimes(1)
-    expect(promptAsync.mock.calls[0][0].body.system).toBeUndefined()
+    for (const call of promptAsync.mock.calls) {
+      expect(call[0].body.system).toBeUndefined()
+      expect(JSON.stringify(call[0].body)).not.toContain('beecodeai comment create')
+    }
     await session.close()
   })
 })

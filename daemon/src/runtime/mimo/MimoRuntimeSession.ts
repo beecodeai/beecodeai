@@ -1,5 +1,4 @@
 import type { OpencodeClient } from '@opencode-ai/sdk'
-import { type AgentContext, buildSystemPrompt } from '../../services/system-prompt'
 import { convertPart } from '../shared/opencode-v1-converter'
 import { describeRuntimeError } from '../shared/runtime-error'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
@@ -27,8 +26,6 @@ export interface MimoRuntimeSessionInit {
   opencodeSessionId: string
   client: OpencodeClient
   model?: MimoModel
-  agentContext?: AgentContext
-  systemPrompt?: string
   serverInstance?: {
     close(): void
     onExit?(listener: (code: number | null, signal: NodeJS.Signals | null) => void): () => void
@@ -46,7 +43,6 @@ export class MimoRuntimeSession extends TurnOrientedSession {
 
   private readonly client: OpencodeClient
   private readonly model?: MimoModel
-  private readonly systemPrompt?: string
   private readonly serverInstance?: MimoRuntimeSessionInit['serverInstance']
   private readonly sseAborter = new AbortController()
   private readonly subscription: Promise<AsyncGenerator<unknown>>
@@ -64,7 +60,6 @@ export class MimoRuntimeSession extends TurnOrientedSession {
     this.opencodeSessionId = init.opencodeSessionId
     this.client = init.client
     this.model = init.model
-    this.systemPrompt = init.systemPrompt ?? (init.agentContext ? buildSystemPrompt() : undefined)
     this.serverInstance = init.serverInstance
     this.removeServerExitListener =
       this.serverInstance?.onExit?.((code, signal) =>
@@ -138,7 +133,6 @@ export class MimoRuntimeSession extends TurnOrientedSession {
       path: { id: this.opencodeSessionId },
       body: {
         ...(this.model ? { model: this.model } : {}),
-        ...(this.systemPrompt ? { system: this.systemPrompt } : {}),
         parts: [{ type: 'text', text }],
       },
       throwOnError: true,

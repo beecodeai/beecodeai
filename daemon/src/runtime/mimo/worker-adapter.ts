@@ -1,3 +1,6 @@
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { getBeecodeaiDir } from '../../env-config'
 import { resolveProviderModelInfo } from '../../services/model-utils'
 import {
   buildOpencodeProviderFromEnv,
@@ -45,6 +48,9 @@ export async function createMimoWorkerSession(
       cwd: config.workdir,
       executable: product.executable,
       ...(providerConfig ? {} : { baseEnv: stripRuntimeProviderEnv(config.runtimeEnv) }),
+      ...(config.systemPrompt
+        ? { instructions: [materializeMimoSystemPromptFile(config.systemPrompt)] }
+        : {}),
     })
     await enableUnattendedMimoPermissions(server.url, config.workdir)
     const { createOpencodeClient } = await import('@opencode-ai/sdk')
@@ -88,7 +94,6 @@ export async function createMimoWorkerSession(
       ...(providerConfig && info
         ? { model: { providerID: providerConfig.providerKey, modelID: info.modelID } }
         : {}),
-      systemPrompt: config.systemPrompt,
       serverInstance: server,
     })
     server = undefined
@@ -138,4 +143,22 @@ export async function enableUnattendedMimoPermissions(
   if (!response.ok) {
     throw new Error(`MiMo permission/skip-all failed: HTTP ${response.status}`)
   }
+}
+
+/**
+ * MiMo 的 instructions 配置只接受 instruction 文件路径。
+ *
+ * 把本次会话的系统提示词落到部署数据根，让 MiMo 把它追加到自身基础 system prompt 之后；
+ * 不能改走 prompt 的 system 字段——MiMo 会把它当成每步一条用户 system-reminder 反复注入。
+ *
+ * 返回文件绝对路径：不受 session workdir 影响，也不污染客户代码库。
+ */
+function materializeMimoSystemPromptFile(content: string): string {
+  const dir = join(getBeecodeaiDir(), 'runtime')
+  mkdirSync(dir, { recursive: true })
+  const file = join(dir, 'system-prompt.md')
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
+  writeFileSync(tmp, content, 'utf8')
+  renameSync(tmp, file)
+  return file
 }
