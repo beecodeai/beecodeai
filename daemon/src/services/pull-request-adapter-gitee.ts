@@ -253,6 +253,10 @@ export class GiteePullRequestAdapter implements PullRequestPlatformAdapter {
     return 'mcporter'
   }
 
+  /**
+   * Gitee compare 接口自身封顶 files=200、commits=100 并截断 patch（`truncated`），
+   * MCP 工具没有字段/分页参数；响应量级约几百 KB，小于 CLI 的 1MB stdout 上限。
+   */
   private async changeSummary(
     binary: PullRequestCliTool,
     identity: { owner: string; repo: string },

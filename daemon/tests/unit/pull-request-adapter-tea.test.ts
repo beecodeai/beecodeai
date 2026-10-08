@@ -353,7 +353,7 @@ describe('TeaPullRequestAdapter', () => {
   })
 
   it('marks commit/file counts as lower bounds when the page is full', async () => {
-    const { adapter } = build({
+    const { adapter, calls } = build({
       [DETAIL]: ok(detail({ changed_files: 60 })),
       [COMMITS]: ok(Array.from({ length: 50 }, () => ({}))),
       [FILES]: ok(Array.from({ length: 50 }, () => ({ status: 'modified' }))),
@@ -366,5 +366,8 @@ describe('TeaPullRequestAdapter', () => {
       changedFileCount: 60,
       lowerBoundFields: ['commitCount', 'deletedFileCount'],
     })
+    // files/commits 固定 limit=50：该接口不含 patch，50 条元数据远小于 CLI 1MB 上限。
+    expect(calls).toContainEqual(['tea', 'api', '--include', '--login', 'example', FILES])
+    expect(calls).toContainEqual(['tea', 'api', '--include', '--login', 'example', COMMITS])
   })
 })

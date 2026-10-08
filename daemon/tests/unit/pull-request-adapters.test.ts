@@ -872,7 +872,13 @@ describe('pull request adapter registry', () => {
       },
     })
     expect(calls).toHaveLength(3)
-    expect(calls.filter((call) => call.args[1]?.includes('/diffs?'))).toHaveLength(1)
+    const diffCalls = calls.filter((call) => call.args[1]?.includes('/diffs?'))
+    expect(diffCalls).toHaveLength(1)
+    // per_page 固定 20：平台侧对整份 diff 的 patch 总量封顶，单页远小于 CLI 1MB 上限。
+    expect(diffCalls[0]?.args).toEqual([
+      'api',
+      'projects/acme%2Fapp/merge_requests/42/diffs?per_page=20&page=1',
+    ])
   })
 
   it('keeps GitLab core status when its statistics API fails', async () => {

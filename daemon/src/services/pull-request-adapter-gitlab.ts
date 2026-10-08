@@ -272,6 +272,11 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
     }
   }
 
+  /**
+   * GitLab 对整份 MR diff 的 patch 总字节封顶（diff_max_patch_bytes，默认 200KB、
+   * 管理员最大 500KB），超限 patch 不返回正文；这里只取第一页 20 个文件的
+   * `deleted_file` 标记，单页响应远小于 runPullRequestCommand 的 1MB stdout 上限。
+   */
   private async changeSummary(
     binary: PullRequestCliTool,
     ref: ResolvedPullRequestUrl,
