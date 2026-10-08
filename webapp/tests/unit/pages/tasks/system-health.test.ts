@@ -102,4 +102,40 @@ describe('aggregateComputerHealth 首页告警范围', () => {
 
     expect(result).toEqual({ level: 'busy', text: '2 台电脑紧张', computerIds: ['a', 'b'] })
   })
+
+  it('BTRFS 元数据沿用 deriveHealth.level：busy 判黄、critical 判红', () => {
+    const busy = aggregateComputerHealth(
+      [computer('a')],
+      {
+        a: entry({
+          health: {
+            level: 'busy',
+            text: 'BTRFS 元数据安全余量偏低',
+            issueKeys: ['btrfs-metadata'],
+          },
+        }),
+      },
+      true,
+    )
+    expect(busy).toEqual({
+      level: 'busy',
+      text: 'BTRFS 元数据安全余量偏低',
+      computerIds: ['a'],
+    })
+
+    const critical = aggregateComputerHealth(
+      [computer('a')],
+      {
+        a: entry({
+          health: {
+            level: 'critical',
+            text: 'BTRFS 元数据安全余量不足',
+            issueKeys: ['btrfs-metadata'],
+          },
+        }),
+      },
+      true,
+    )
+    expect(critical?.level).toBe('critical')
+  })
 })

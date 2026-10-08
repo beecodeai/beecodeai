@@ -12,14 +12,6 @@ export const HOME_ALERT_ISSUE_KEYS: ReadonlySet<HealthIssueKey> = new Set([
   'cpu-overheat-critical',
 ])
 
-const HOME_ALERT_CRITICAL_KEYS: ReadonlySet<HealthIssueKey> = new Set([
-  'disk-full',
-  'btrfs-metadata',
-  'disk-unreadable',
-  'host-memory-high',
-  'cpu-overheat-critical',
-])
-
 export interface AggregatedComputerHealth {
   level: 'critical' | 'busy'
   text: string
@@ -50,12 +42,13 @@ export function aggregateComputerHealth(
     if (!health) continue
     if (!health.issueKeys.some((key) => HOME_ALERT_ISSUE_KEYS.has(key))) continue
 
-    const critical = health.issueKeys.some((key) => HOME_ALERT_CRITICAL_KEYS.has(key))
+    // 严重度沿用 deriveHealth.level，保证与资源页横幅档位一致
+    const level = health.level === 'critical' ? 'critical' : 'busy'
     candidates.push({
-      level: critical ? 'critical' : 'busy',
+      level,
       text: health.text,
       computerIds: [computer.id],
-      rank: critical ? 3 : 1,
+      rank: level === 'critical' ? 3 : 1,
     })
   }
 
