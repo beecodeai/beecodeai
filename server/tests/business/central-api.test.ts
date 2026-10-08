@@ -2047,17 +2047,6 @@ describe('center secrets, workflow, context, and attachments', () => {
     expect(unsatisfiable.headers.get('accept-ranges')).toBe('bytes')
     expect(unsatisfiable.headers.get('content-length')).toBe('0')
     expect(await unsatisfiable.text()).toBe('')
-
-    // HEAD：本地 stat + MIME，无正文
-    const head = await fetch(`${base}/api/attachment/${path}`, {
-      method: 'HEAD',
-      headers: { authorization: `Computer ${attachmentComputerToken}` },
-    })
-    expect(head.status).toBe(200)
-    expect(head.headers.get('content-length')).toBe('1000')
-    expect(head.headers.get('accept-ranges')).toBe('bytes')
-    expect(head.headers.get('content-type')).toBe('video/mp4')
-    expect(await head.text()).toBe('')
   })
 
   it('sandboxes document attachments while keeping scripts available', async () => {

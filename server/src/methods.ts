@@ -48,6 +48,7 @@ export const SERVER_METHODS = [
   'credential/save',
   'credential/update',
   'file/createAccessUrl',
+  'file/getMetadata',
   'daemon/computer/enroll',
   'daemon/computer/heartbeat',
   'daemon/credential/materialize',

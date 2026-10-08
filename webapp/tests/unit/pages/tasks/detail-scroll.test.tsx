@@ -144,11 +144,11 @@ vi.mock('@/services/agent-client', () => ({
           }),
         ),
       ),
-      headAccess: vi
-        .fn()
-        .mockResolvedValue(
-          new Response(null, { headers: { 'content-type': 'text/markdown; charset=utf-8' } }),
-        ),
+      getMetadata: vi.fn().mockResolvedValue({
+        mediaType: 'text/markdown; charset=utf-8',
+        sizeBytes: attachmentContent.markdown.length,
+        filename: 'proposal.md',
+      }),
     },
     pullRequest: { resolveLinks: vi.fn().mockResolvedValue({ items: [] }) },
   }),

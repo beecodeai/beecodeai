@@ -167,6 +167,43 @@ function canonicalFilePath(ref) {
   return null
 }
 
+/** 假 Server 的附件/Workfile 内容唯一来源：二进制 GET 与 file/getMetadata 共用。 */
+function fileAccessPayload(ref) {
+  if (acceptance && ref === 'mention://attachment/1.txt') {
+    return {
+      mediaType: 'text/plain',
+      body: Buffer.from('central Attachment acceptance content\n'),
+      filename: 'note.txt',
+    }
+  }
+  if (taskSession && ref === 'mention://workfile/2/901.md') {
+    const body = taskEventVersion > 1 ? '# 实时报告\n\n第二版内容' : '# 实时报告\n\n第一版内容'
+    return {
+      mediaType: 'text/markdown; charset=utf-8',
+      body: Buffer.from(body),
+      filename: 'report.md',
+    }
+  }
+  if (taskSession && ref === 'mention://workfile/2/902.png') {
+    return {
+      mediaType: 'image/png',
+      body: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        'base64',
+      ),
+      filename: 'shot.png',
+    }
+  }
+  if (prComputerVisuals && ref === prAttachmentRef) {
+    return {
+      mediaType: 'text/markdown; charset=utf-8',
+      body: Buffer.from(prAttachmentMarkdown),
+      filename: 'proposal.md',
+    }
+  }
+  return null
+}
+
 const resource = {
   isolation: 'cgroup',
   fallbackReason: null,
@@ -672,17 +709,6 @@ function readBody(req) {
     })
     req.on('error', reject)
   })
-}
-
-function sendAttachment(res) {
-  const body = 'central Attachment acceptance content\n'
-  res.writeHead(200, {
-    'content-type': 'text/plain',
-    'content-length': Buffer.byteLength(body),
-    'access-control-allow-origin': '*',
-    'access-control-expose-headers': 'Content-Length',
-  })
-  res.end(body)
 }
 
 function sendBinary(res, contentType, body) {
@@ -1227,7 +1253,7 @@ const server = http
     if (req.url === '/__test/requests') return send(res, 200, requests)
     if (req.url === '/__test/ws') return send(res, 200, { connections: wsConnections })
     const accessToken = requestUrl.searchParams.get('accessToken')
-    if ((req.method === 'GET' || req.method === 'HEAD') && accessToken) {
+    if (req.method === 'GET' && accessToken) {
       const access = fileAccessRefs.get(accessToken)
       if (
         !access ||
@@ -1236,43 +1262,10 @@ const server = http
       ) {
         return send(res, 401, { code: 'Unauthorized', message: 'File access denied' })
       }
-      const { ref } = access
-      if (acceptance && ref === 'mention://attachment/1.txt') {
-        return sendAttachment(res)
-      }
-      if (taskSession && ref === 'mention://workfile/2/901.md') {
-        return sendBinary(
-          res,
-          'text/markdown; charset=utf-8',
-          Buffer.from(
-            taskEventVersion > 1 ? '# 实时报告\n\n第二版内容' : '# 实时报告\n\n第一版内容',
-          ),
-        )
-      }
-      if (taskSession && ref === 'mention://workfile/2/902.png') {
-        return sendBinary(
-          res,
-          'image/png',
-          Buffer.from(
-            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-            'base64',
-          ),
-        )
-      }
-      if (prComputerVisuals && ref === prAttachmentRef) {
-        if (req.method === 'HEAD') {
-          res.writeHead(200, {
-            'content-type': 'text/markdown; charset=utf-8',
-            'content-length': Buffer.byteLength(prAttachmentMarkdown),
-            'access-control-allow-origin': '*',
-            'access-control-expose-headers': 'Content-Length',
-          })
-          res.end()
-          return
-        }
-        return sendBinary(res, 'text/markdown; charset=utf-8', Buffer.from(prAttachmentMarkdown))
-      }
-      return send(res, 404, { code: 'WorkfileUnavailable', message: 'Workfile is unavailable' })
+      const payload = fileAccessPayload(access.ref)
+      if (!payload)
+        return send(res, 404, { code: 'WorkfileUnavailable', message: 'Workfile is unavailable' })
+      return sendBinary(res, payload.mediaType, payload.body)
     }
     if (req.method === 'GET' && requestUrl.pathname.startsWith('/api/')) {
       return send(res, 401, { code: 'Unauthorized', message: 'Canonical files are not readable' })
@@ -1312,6 +1305,15 @@ const server = http
       fileAccessRefs.set(accessToken, { ref, sessionToken: bearerToken })
       return send(res, 200, {
         accessPath: `${path}?accessToken=${encodeURIComponent(accessToken)}`,
+      })
+    }
+    if (req.url === '/api/file/getMetadata') {
+      const payload = fileAccessPayload(String(params.ref))
+      if (!payload) return send(res, 404, { code: 'ObjectNotFound', message: '附件不存在' })
+      return send(res, 200, {
+        mediaType: payload.mediaType,
+        sizeBytes: payload.body.length,
+        filename: payload.filename,
       })
     }
     if (req.url === '/api/auth/bootstrap') {

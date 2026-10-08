@@ -19,10 +19,10 @@ const mockEnqueueDownload = vi.mocked(enqueueDownload)
 const mockOpenLink = vi.mocked(openLink)
 const createAccessUrl = vi.fn()
 const mockFetch = vi.fn()
-const headAccess = vi.fn()
+const getMetadata = vi.fn()
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
-    file: { createAccessUrl, readAccess: mockFetch, headAccess },
+    file: { createAccessUrl, readAccess: mockFetch, getMetadata },
   }),
 }))
 
@@ -52,9 +52,9 @@ describe('TaskAttachmentPreview', () => {
       accessPath: `https://server.test/api/attachment/${ref.slice('mention://attachment/'.length)}`,
     }))
     mockFetch.mockReset().mockResolvedValue(response('hello preview'))
-    headAccess
+    getMetadata
       .mockReset()
-      .mockResolvedValue(new Response(null, { headers: { 'content-type': 'text/plain' } }))
+      .mockResolvedValue({ mediaType: 'text/plain', sizeBytes: 13, filename: 'note.txt' })
     mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
     mockOpenLink.mockClear()
   })
@@ -72,9 +72,11 @@ describe('TaskAttachmentPreview', () => {
   })
 
   it('renders Markdown in reading mode and switches to raw source', async () => {
-    headAccess.mockResolvedValue(
-      new Response(null, { headers: { 'content-type': 'text/markdown; charset=utf-8' } }),
-    )
+    getMetadata.mockResolvedValue({
+      mediaType: 'text/markdown; charset=utf-8',
+      sizeBytes: 15,
+      filename: 'README.md',
+    })
     mockFetch.mockResolvedValue(
       new Response('# Preview title', {
         headers: {
@@ -154,14 +156,11 @@ describe('TaskAttachmentPreview', () => {
     createAccessUrl.mockResolvedValue({
       accessPath: 'https://server.test/api/attachment/4.bin?name=large.txt',
     })
-    headAccess.mockResolvedValue(
-      new Response(null, {
-        headers: {
-          'content-length': String(2 * 1024 * 1024 + 1),
-          'content-type': 'text/plain',
-        },
-      }),
-    )
+    getMetadata.mockResolvedValue({
+      mediaType: 'text/plain',
+      sizeBytes: 2 * 1024 * 1024 + 1,
+      filename: 'large.txt',
+    })
     const onClose = vi.fn()
     render(
       <TaskAttachmentPreview

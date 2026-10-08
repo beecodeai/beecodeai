@@ -6,7 +6,7 @@ import { dispositionForMediaType, type PreviewDisposition } from '@/utils/file-t
 
 export const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024
 
-/** 元数据 HEAD / 正文 GET 的超时（Boss 定：30 秒，超时显示错误，无 fallback） */
+/** 正文 GET 的超时（Boss 定：30 秒，超时显示错误，无 fallback） */
 const FETCH_TIMEOUT_MS = 30_000
 
 export type TextAttachmentState =
@@ -52,9 +52,12 @@ export type TextAttachmentState =
     }
 
 /**
- * 预览面板内的元数据优先探测：一次签名 URL 获取 + 一次 HEAD 取 Content-Type/Length。
- * 响应头到达后按 Server Content-Type 分流——markdown/text 再发一次 GET 消费正文，
- * image/media 直接用签名 URL 渲染（零 body）。
+ * 预览面板内的元数据优先探测：一次签名 URL 获取（createAccessUrl）+ 一次元数据查询（getMetadata）。
+ *
+ * 元数据走普通 RPC，失败时带回服务端稳定 code 与文案；不再用二进制 HEAD——HEAD 没有响应体，
+ * 客户端读不到服务端的 {code,message}，只能兜底成无法区分的 HttpError。
+ * 按 Server 返回的 mediaType 分流：markdown/text 再发一次 GET 消费正文，
+ * image/media/html 直接用签名 URL 渲染（零 body）。
  *
  * external、以及「文本/Markdown 超过 2 MiB 预览上限」，都转交调用方 onExternal
  * （由调用方决定操作，通常是文件 Sheet 的预览/下载），随后关闭预览；调用方未提供 onExternal 时仅关闭。
@@ -93,14 +96,12 @@ export function useTextAttachment(
         if (!client) throw new Error('无法连接服务器，请稍后重试')
         if (!fileResourceKind(contentRef)) throw new Error('不支持的文件引用')
 
-        // 单次签名 URL 获取；元数据 HEAD 与后续正文 GET / 外部打开复用同一 URL
+        // 签名 URL 供正文 GET / 外部打开复用；元数据走普通 RPC，失败带稳定错误码
         const { accessPath: url } = await client.file.createAccessUrl(contentRef)
-        const head = await client.file.headAccess(url, controller.signal)
+        const metadata = await client.file.getMetadata(contentRef)
         if (cancelled) return
 
-        const disposition: PreviewDisposition = dispositionForMediaType(
-          head.headers.get('content-type'),
-        )
+        const disposition: PreviewDisposition = dispositionForMediaType(metadata.mediaType)
         if (disposition === 'external') {
           window.clearTimeout(timeoutId)
           handToExternal(url)
@@ -108,47 +109,43 @@ export function useTextAttachment(
         }
         if (disposition === 'media') {
           window.clearTimeout(timeoutId)
-          const mediaSize = Number.parseInt(head.headers.get('Content-Length') || '0', 10)
           setState({
             status: 'ready',
             disposition: 'media',
             content: null,
             imageUrl: null,
             mediaUrl: url,
-            mediaType: head.headers.get('content-type') ?? '',
-            fileSize: Number.isFinite(mediaSize) ? mediaSize : 0,
+            mediaType: metadata.mediaType,
+            fileSize: metadata.sizeBytes,
           })
           return
         }
         if (disposition === 'html') {
           // 网页交给 App 内 iframe 流式渲染，不读正文、不受 2 MiB 文本上限约束。
           window.clearTimeout(timeoutId)
-          const htmlSize = Number.parseInt(head.headers.get('Content-Length') || '0', 10)
           setState({
             status: 'ready',
             disposition: 'html',
             content: null,
             imageUrl: null,
             htmlUrl: url,
-            fileSize: Number.isFinite(htmlSize) ? htmlSize : 0,
+            fileSize: metadata.sizeBytes,
           })
           return
         }
         if (disposition === 'image') {
           window.clearTimeout(timeoutId)
-          const imageSize = Number.parseInt(head.headers.get('Content-Length') || '0', 10)
           setState({
             status: 'ready',
             disposition: 'image',
             content: null,
             imageUrl: url,
-            fileSize: Number.isFinite(imageSize) ? imageSize : 0,
+            fileSize: metadata.sizeBytes,
           })
           return
         }
 
-        const contentLength = Number.parseInt(head.headers.get('Content-Length') || '0', 10)
-        if (Number.isFinite(contentLength) && contentLength > MAX_TEXT_PREVIEW_SIZE) {
+        if (metadata.sizeBytes > MAX_TEXT_PREVIEW_SIZE) {
           window.clearTimeout(timeoutId)
           handToExternal(url)
           return
@@ -202,7 +199,6 @@ export function useTextAttachment(
       } catch (error) {
         window.clearTimeout(timeoutId)
         if (!cancelled) {
-          const isWorkfile = fileResourceKind(contentRef) === 'workfile'
           setState({
             status: 'error',
             disposition: null,
@@ -212,9 +208,7 @@ export function useTextAttachment(
             error:
               error instanceof Error && error.name === 'AbortError'
                 ? '文件读取超时，请稍后重试'
-                : isWorkfile
-                  ? '工作区文件当前不可用'
-                  : errorText(error, '文件读取失败'),
+                : errorText(error),
           })
         }
       }

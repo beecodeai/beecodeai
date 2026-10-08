@@ -1,3 +1,4 @@
+import { eq } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { DaemonClientError } from '../../src/daemon-client.js'
@@ -11,6 +12,7 @@ import {
   workfiles,
 } from '../../src/db/schema.js'
 import { assertFileRefReadable } from '../../src/file-access.js'
+import { registerFileRoutes } from '../../src/file-routes.js'
 import type { Router } from '../../src/router.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
 import { createSecretBox } from '../../src/secret-box.js'
@@ -22,6 +24,7 @@ import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 const handlers = new Map<string, RpcHandler>()
 registerWorkfileRoutes((method, handler) => handlers.set(method, handler))
+registerFileRoutes((method, handler) => handlers.set(method, handler))
 const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 
 let target: OpenTestDatabase
@@ -789,27 +792,69 @@ describe('Workfile byte ranges', () => {
     expect(stream).toHaveBeenCalledTimes(1)
   })
 
-  it('serves Workfile metadata over HEAD without a body', async () => {
+  it('probes Workfile metadata via the head path without a body', async () => {
     const row = await reportRow()
-    const app = buildApp({ deps: ctx.deps, router: {} as Router })
     stream.mockResolvedValueOnce(oneByteProbe())
-    const response = await app.request(
-      `/api/workfile/${row.computerId}/${row.id}.${row.extension}`,
-      { method: 'HEAD', headers: { authorization: `Computer ${computerToken}` } },
+    const result = await readWorkfileBinary(
+      ctx,
+      `${row.computerId}/${row.id}.${row.extension}`,
+      ownerActor,
+      { head: true },
     )
-    expect(response.status).toBe(200)
-    expect(response.headers.get('content-length')).toBe('1000')
-    expect(response.headers.get('accept-ranges')).toBe('bytes')
-    expect(response.headers.get('content-type')).toBe('text/markdown; charset=utf-8')
-    expect(await response.text()).toBe('')
+    expect(result.sizeBytes).toBe(1000)
+    expect(result.mediaType).toBe('text/markdown; charset=utf-8')
+    expect(result.acceptRanges).toBe(true)
     expect(stream).toHaveBeenCalledTimes(1)
     expect(stream).toHaveBeenCalledWith(
       row.computerId,
       'workfile/read',
       { canonicalPath: '/work/task/report.md', range: { start: 0, end: 0 } },
       expect.any(String),
-      expect.any(AbortSignal),
+      undefined,
     )
+  })
+
+  it('serves Workfile metadata over file/getMetadata with the full field set', async () => {
+    const row = await reportRow()
+    Object.assign(ctx, {
+      computerPrincipal: { audience: 'computer' as const, computerId: row.computerId },
+    })
+    stream.mockResolvedValueOnce(oneByteProbe())
+    const result = await rpc('file/getMetadata', {
+      ref: `mention://workfile/${row.computerId}/${row.id}.${row.extension}`,
+    })
+    expect(result).toEqual({
+      mediaType: 'text/markdown; charset=utf-8',
+      sizeBytes: 1000,
+      filename: 'report.md',
+    })
+  })
+
+  it('reports ComputerOffline over file/getMetadata when the Workfile computer is offline', async () => {
+    const row = await reportRow()
+    Object.assign(ctx, {
+      computerPrincipal: { audience: 'computer' as const, computerId: row.computerId },
+    })
+    const [before] = await target.database.orm
+      .select({ token: computers.computerToken })
+      .from(computers)
+      .where(eq(computers.id, row.computerId))
+    await target.database.orm
+      .update(computers)
+      .set({ computerToken: null })
+      .where(eq(computers.id, row.computerId))
+    try {
+      await expect(
+        rpc('file/getMetadata', {
+          ref: `mention://workfile/${row.computerId}/${row.id}.${row.extension}`,
+        }),
+      ).rejects.toMatchObject({ code: 'ComputerOffline' })
+    } finally {
+      await target.database.orm
+        .update(computers)
+        .set({ computerToken: before?.token ?? null })
+        .where(eq(computers.id, row.computerId))
+    }
   })
 
   it('relays Accept-Ranges from a full read without a probe when no Range is sent', async () => {
