@@ -107,6 +107,10 @@ describe('daemon ingress', () => {
       readThroughEventId: 1,
     })
     expect(first.body.agentIdentities).toEqual([{ id: 1, name: 'Agent' }])
+    // 新增：投递上下文需要的负责人/创建者与人类作者名
+    expect(first.body).toHaveProperty('userIdentities')
+    expect(first.body).toHaveProperty('ownerUserId')
+    expect(first.body).toHaveProperty('createdByUserId')
     expect(JSON.stringify(first.body)).not.toContain('SECRET OTHER')
     const events = first.body.items as Array<{ id: number; taskId: number }>
     expect(events).toHaveLength(1)
