@@ -51,6 +51,13 @@ PY
     fail=1
   fi
   [[ -f "$ROOT/autoinstall/meta-data" ]] || { echo "缺少 autoinstall/meta-data"; fail=1; }
+
+  # 示例配置的 hostname 必须是 auto 或空，否则会覆盖安装期唯一名
+  example_hostname="$(python3 "$ROOT/lib/config.py" --config "$ROOT/provision.example.yaml" --get PROVISION_HOSTNAME)"
+  case "$example_hostname" in
+    auto|"") : ;;
+    *) echo "provision.example.yaml 的 hostname 必须是 auto 或空，当前: [$example_hostname]"; fail=1 ;;
+  esac
 fi
 
 if [[ ! -x "$ROOT/make-usb.sh" ]]; then

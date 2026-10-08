@@ -59,7 +59,8 @@ autoinstall:
               if value.lower() not in BAD_SERIALS:
                   return value
           for name in sorted(os.listdir("/sys/class/net")):
-              if name == "lo":
+              # 只取物理网卡，避开 Docker 网桥 / veth 等虚拟接口
+              if name == "lo" or not os.path.exists(f"/sys/class/net/{name}/device"):
                   continue
               try:
                   with open(f"/sys/class/net/{name}/address", encoding="utf-8") as handle:

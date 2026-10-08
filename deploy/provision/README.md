@@ -16,6 +16,8 @@
 
     PROVISION_SUDO_PASSWORD_FILE=/path/to/pw ./provision.sh --config provision.yaml
 
+主机名：`hostname: auto` 表示沿用安装期由 U 盘 autoinstall 设好的唯一名（推荐，见下）；留空表示不改；也可写显式名字。
+
 ## 装机 U 盘（新机自动安装）
 
 `make-usb.sh` 把**官方 Ubuntu 24.04.4 Desktop ISO 原样写入** U 盘，再建一个卷标 `CIDATA` 的

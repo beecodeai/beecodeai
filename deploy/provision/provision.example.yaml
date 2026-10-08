@@ -3,8 +3,8 @@
 #       $EDITOR provision.yaml
 #       ./provision.sh --config provision.yaml
 
-# 不填则不改主机名
-hostname: beecodeai-ubuntu
+# auto=沿用安装期由装机 U 盘 autoinstall 设好的唯一名（推荐）；留空=不改；也可写显式主机名
+hostname: auto
 # 运行 provision.sh 的账号，也是工具链安装到的家目录账号
 admin_user: ubuntu
 timezone: Asia/Shanghai
