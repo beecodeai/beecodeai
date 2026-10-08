@@ -191,6 +191,62 @@ describe('pull request adapter registry', () => {
     })
   })
 
+  it('projects GitHub statistics through --jq so large PR responses stay under the CLI output cap', async () => {
+    const calls: Array<string[]> = []
+    const registry = createPullRequestAdapterRegistry({
+      resolveBinary: () => 'gh',
+      command: async (_binary, args) => {
+        calls.push(args)
+        if (args[1] === 'view') {
+          return {
+            ...success,
+            stdout: githubViewJson({
+              title: 'Large PR',
+              author: { login: 'code1' },
+              mergeable: 'MERGEABLE',
+              mergeStateStatus: 'CLEAN',
+              reviewDecision: 'APPROVED',
+              statusCheckRollup: [],
+            }),
+          }
+        }
+        if (args[0] === 'api' && args[1] === 'repos/acme/mobile/pulls/42') {
+          return {
+            ...success,
+            stdout: JSON.stringify({ commits: 1, changed_files: 300, additions: 10, deletions: 5 }),
+          }
+        }
+        if (args[0] === 'api' && args[1]?.endsWith('/files?per_page=100&page=1')) {
+          return { ...success, stdout: JSON.stringify([{ status: 'removed' }]) }
+        }
+        return { ...success, stdout: JSON.stringify({ behind_by: 0 }) }
+      },
+    })
+
+    const resolved = registry.resolve(refFromUrl('https://github.com/acme/mobile/pull/42'))
+    await resolved?.adapter.view(resolved.ref)
+
+    const apiCalls = calls.filter((args) => args[0] === 'api')
+    expect(apiCalls.find((args) => args[1] === 'repos/acme/mobile/pulls/42')).toEqual([
+      'api',
+      'repos/acme/mobile/pulls/42',
+      '--jq',
+      '{changed_files, commits, additions, deletions}',
+    ])
+    expect(apiCalls.find((args) => args[1]?.endsWith('/files?per_page=100&page=1'))).toEqual([
+      'api',
+      'repos/acme/mobile/pulls/42/files?per_page=100&page=1',
+      '--jq',
+      '[.[] | {status}]',
+    ])
+    expect(apiCalls.find((args) => args[1]?.includes('/compare/'))).toEqual([
+      'api',
+      'repos/acme/mobile/compare/main...feature',
+      '--jq',
+      '{behind_by}',
+    ])
+  })
+
   it('rejects a successful GitHub command that omits required snapshot fields', async () => {
     const registry = createPullRequestAdapterRegistry({
       resolveBinary: () => 'gh',

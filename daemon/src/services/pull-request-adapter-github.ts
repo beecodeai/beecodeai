@@ -130,6 +130,9 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
         await this.dependencies.command(binary, [
           'api',
           `repos/${ref.repositoryPath}/compare/${base}...${head}`,
+          // 只取 behind_by：compare 的 files[].patch 会随 PR 变大而撑爆 CLI stdout 上限。
+          '--jq',
+          '{behind_by}',
         ]),
       )
       behind = nonNegativeInteger(comparison.behind_by)
@@ -254,12 +257,21 @@ export class GithubPullRequestAdapter implements PullRequestPlatformAdapter {
     try {
       const [detail, files] = await Promise.all([
         this.dependencies
-          .command(binary, ['api', `repos/${ref.repositoryPath}/pulls/${ref.number}`])
+          .command(binary, [
+            'api',
+            `repos/${ref.repositoryPath}/pulls/${ref.number}`,
+            // 只取标量统计：pull detail 含巨大 diff/patch 字段。
+            '--jq',
+            '{changed_files, commits, additions, deletions}',
+          ])
           .then(parseCommandJson),
         this.dependencies
           .command(binary, [
             'api',
             `repos/${ref.repositoryPath}/pulls/${ref.number}/files?per_page=100&page=1`,
+            // 只取 status：files 每项都带 patch 正文。
+            '--jq',
+            '[.[] | {status}]',
           ])
           .then(parseCommandJsonArray),
       ])
