@@ -398,6 +398,7 @@ describe('memoryEntries list/get/delete', () => {
     })
     const list = await listMemoryEntries(orm(), { author: agent(10, 100), actor: ACTOR_OWNER })
     expect(list.map((item) => item.id)).toEqual([quote.id])
+    expect(list[0]?.scope).toBe('user')
     const all = await listMemoryEntries(orm(), {
       author: agent(10, 100),
       actor: ACTOR_OWNER,

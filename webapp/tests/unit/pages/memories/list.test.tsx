@@ -27,6 +27,7 @@ function entry(overrides: Partial<MemoryEntryLite>): MemoryEntryLite {
     kind: 'quote',
     status: 'unverified',
     parentId: null,
+    scope: 'user',
     content: '',
     reinforceCount: 0,
     createdAt: Date.now(),

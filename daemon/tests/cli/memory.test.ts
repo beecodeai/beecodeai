@@ -241,6 +241,7 @@ describe('memory CLI', () => {
           kind: 'quote',
           status: 'unverified',
           parentId: null,
+          scope: 'user',
           content: '规则',
           reinforceCount: 2,
           sourceTaskId: 1019,
@@ -251,10 +252,11 @@ describe('memory CLI', () => {
       ],
     })
     const decoded = decode(result.stdout.trim()) as {
-      items: Array<{ id: number; kind: string; content: string; createdAt: string }>
+      items: Array<{ id: number; kind: string; scope: string; content: string; createdAt: string }>
     }
     expect(decoded.items[0]?.id).toBe(1)
     expect(decoded.items[0]?.kind).toBe('quote')
+    expect(decoded.items[0]?.scope).toBe('user')
     expect(decoded.items[0]?.content).toBe('规则')
     expect(decoded.items[0]?.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
   })
