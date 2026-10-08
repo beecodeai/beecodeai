@@ -127,6 +127,43 @@ describe('shouldContinueFromFacts', () => {
       ]),
     ).toBe(false)
   })
+  it('listControlFacts returns only raw control facts', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'restart-continuation-'))
+    dirs.push(dir)
+    const path = join(dir, 'store.sqlite')
+    const writer = new SessionMessageWriter(1, path)
+    writer.append(
+      {
+        runtimeType: 'test',
+        kind: 'raw',
+        contentType: 'sdk_message',
+        refSeq: null,
+        content: JSON.stringify({ role: 'assistant', content: 'large' }),
+      },
+      [],
+    )
+    writer.append(
+      {
+        runtimeType: 'test',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'TurnStarted', turnId: 1 }),
+      },
+      [],
+    )
+    writer.close()
+    const reader = new SessionMessageReader(1, path)
+    try {
+      expect(reader.listAfterUnbounded(0)).toHaveLength(2)
+      const facts = reader.listControlFacts(0)
+      expect(facts).toHaveLength(1)
+      expect(facts[0]?.contentType).toBe('control_fact')
+    } finally {
+      reader.close()
+    }
+  })
+
   it('legacy fact names are normalized: completed legacy turn + legacy terminal -> no', async () => {
     expect(
       await decide([

@@ -174,7 +174,7 @@ function shouldContinueAfterRestart(sessionId: number, taskId: number): boolean 
   let reader: SessionMessageReader | undefined
   try {
     reader = new SessionMessageReader(sessionId, storePath)
-    return shouldContinueFromFacts(reader.listAfterUnbounded(0))
+    return shouldContinueFromFacts(reader.listControlFacts(0))
   } catch (error) {
     console.error(`[recovery] continuation classification failed for ${sessionId}:`, error)
     return true
@@ -609,7 +609,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
             if (
               runtimeSessionId !== null &&
               resumeReader &&
-              shouldContinueFromFacts(resumeReader.listAfterUnbounded(0))
+              shouldContinueFromFacts(resumeReader.listControlFacts(0))
             )
               options.registry.enqueueSessionNotice(sessionId, RESTART_CONTINUATION_PROMPT)
             startDriver(
