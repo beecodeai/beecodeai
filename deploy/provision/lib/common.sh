@@ -13,6 +13,18 @@ is_dry() { [[ "$PROVISION_DRY_RUN" == "1" ]]; }
 is_true() { case "${1:-}" in 1|true|TRUE|yes|on) return 0 ;; *) return 1 ;; esac; }
 cfg() { local name="PROVISION_$1"; printf '%s' "${!name:-}"; }
 
+# 按默认路由探测本机主用 IPv4，不依赖 hostname -I 的返回顺序
+detect_primary_ipv4() {
+  local ip=""
+  if command -v ip >/dev/null 2>&1; then
+    ip="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}')"
+  fi
+  if [[ -z "$ip" ]]; then
+    ip="$(hostname -I 2>/dev/null | awk '{print $1}')"
+  fi
+  printf '%s' "$ip"
+}
+
 run() {
   if is_dry; then printf 'DRY-RUN: %s\n' "$*" >&2; return 0; fi
   "$@"

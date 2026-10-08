@@ -1,0 +1,157 @@
+#cloud-config
+# BeeCodeAI 新机自动安装配置，放在装机 U 盘的 CIDATA 分区。
+# 官方 Ubuntu 24.04.4 Desktop ISO 原样不改；本文件与 ISO 无关。
+# early-commands 在安装前探测唯一目标盘并派生唯一 hostname，写回 /autoinstall.yaml，
+# 安装器会重读该文件，因此动态选盘与 hostname 在安装期生效。
+autoinstall:
+  version: 1
+  locale: zh_CN.UTF-8
+  keyboard:
+    layout: cn
+  identity:
+    hostname: beecodeai-xxxx
+    realname: ubuntu
+    username: ubuntu
+    # 占位：make-usb.sh 用 --password（默认 ubuntu）生成哈希后替换
+    password: "__PASSWORD_HASH__"
+  ssh:
+    install-server: true
+    allow-pw: true
+  timezone: Asia/Shanghai
+  updates: security
+  package_update: false
+  early-commands:
+    - |
+      python3 - <<'PY'
+      import hashlib
+      import json
+      import os
+      import subprocess
+
+      import yaml
+
+      BAD_SERIALS = {"", "0", "none", "default string", "to be filled by o.e.m.", "not specified", "system serial number"}
+
+
+      def eligible_disks():
+          out = subprocess.check_output(
+              ["lsblk", "--json", "--nodeps", "--output", "PATH,TYPE,RM,TRAN"],
+              text=True,
+          )
+          disks = []
+          for dev in json.loads(out).get("blockdevices", []):
+              if dev.get("type") != "disk":
+                  continue
+              if dev.get("rm") or dev.get("tran") == "usb":
+                  continue
+              if isinstance(dev.get("path"), str):
+                  disks.append(dev["path"])
+          return sorted(disks)
+
+
+      def hardware_serial():
+          for path in ("/sys/class/dmi/id/product_serial", "/sys/class/dmi/id/board_serial"):
+              try:
+                  with open(path, encoding="utf-8") as handle:
+                      value = handle.read().strip()
+              except OSError:
+                  continue
+              if value.lower() not in BAD_SERIALS:
+                  return value
+          for name in sorted(os.listdir("/sys/class/net")):
+              # 只取物理网卡，避开 Docker 网桥 / veth 等虚拟接口
+              if name == "lo" or not os.path.exists(f"/sys/class/net/{name}/device"):
+                  continue
+              try:
+                  with open(f"/sys/class/net/{name}/address", encoding="utf-8") as handle:
+                      value = handle.read().strip()
+              except OSError:
+                  continue
+              if value and value != "00:00:00:00:00:00":
+                  return value
+          return ""
+
+
+      def main(path):
+          disks = eligible_disks()
+          if len(disks) != 1:
+              raise SystemExit("需要恰好一块非 USB 目标盘，实际: " + (", ".join(disks) or "无"))
+          serial = hardware_serial() or disks[0]
+          hostname = "beecodeai-" + hashlib.sha256(serial.encode()).hexdigest()[:4]
+          with open(path, encoding="utf-8") as handle:
+              document = yaml.safe_load(handle)
+          wrapped = isinstance(document, dict) and "autoinstall" in document
+          root = document["autoinstall"] if wrapped else document
+          root.setdefault("identity", {})["hostname"] = hostname
+          for action in root.get("storage", {}).get("config", []):
+              if action.get("id") == "disk0":
+                  action["path"] = disks[0]
+          text = yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
+          if wrapped:
+              text = "#cloud-config\n" + text
+          with open(path, "w", encoding="utf-8") as handle:
+              handle.write(text)
+          print(f"early-command: target-disk={disks[0]} hostname={hostname} serial={serial}")
+
+
+      main("/autoinstall.yaml")
+      PY
+  storage:
+    config:
+      - type: disk
+        id: disk0
+        path: /dev/nvme0n1
+        ptable: gpt
+        wipe: superblock
+        preserve: false
+      - type: partition
+        id: efi
+        device: disk0
+        size: 1G
+        flag: boot
+        grub_device: true
+      - type: format
+        id: efi-fmt
+        volume: efi
+        fstype: fat32
+      - type: mount
+        id: efi-mnt
+        device: efi-fmt
+        path: /boot/efi
+      - type: partition
+        id: swap
+        device: disk0
+        size: 4G
+        flag: swap
+      - type: format
+        id: swap-fmt
+        volume: swap
+        fstype: swap
+      - type: mount
+        id: swap-mnt
+        device: swap-fmt
+        path: none
+      - type: partition
+        id: root
+        device: disk0
+        size: 100G
+      - type: format
+        id: root-fmt
+        volume: root
+        fstype: ext4
+      - type: mount
+        id: root-mnt
+        device: root-fmt
+        path: /
+      - type: partition
+        id: home
+        device: disk0
+        size: -1
+      - type: format
+        id: home-fmt
+        volume: home
+        fstype: btrfs
+      - type: mount
+        id: home-mnt
+        device: home-fmt
+        path: /home
