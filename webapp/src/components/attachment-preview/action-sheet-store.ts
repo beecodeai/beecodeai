@@ -6,8 +6,16 @@ export type ActionSheetAction =
   | 'download'
   | 'open-in-browser'
   | 'copy-link'
+  | 'copy-reference'
   | 'copy-email'
   | 'copy-phone'
+
+/** 文件操作 Sheet 的动作：下载类 = 下载 + 复制；可预览类 = 预览 + 下载 + 复制。 */
+export function fileActionSheetActions(options: { preview?: boolean } = {}): ActionSheetAction[] {
+  return options.preview
+    ? ['preview', 'download', 'copy-link', 'copy-reference']
+    : ['download', 'copy-link', 'copy-reference']
+}
 
 export interface FileActionSheetTarget {
   kind: 'file'

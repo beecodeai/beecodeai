@@ -1,7 +1,10 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover'
-import { ChevronLeft, ChevronRight, Download, MoreHorizontal } from 'lucide-react'
+import { Check, ChevronLeft, ChevronRight, Copy, Download, MoreHorizontal } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch'
+import { toast } from 'sonner'
+import { useClipboard } from '@/hooks/use-clipboard'
+import { errorText } from '@/lib/sdk'
 import {
   fileResourceKind,
   getFileResourceUrl,
@@ -10,6 +13,8 @@ import {
 } from '@/utils/file-resource-url'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
 import { canDownloadPreviewUrl, downloadPreviewFile } from './download-preview-file'
+import { MenuButton } from './preview-menu-button'
+import { buildFileReferenceMarkdown } from './reference-markdown'
 
 interface ImagePreviewContentProps {
   url: string
@@ -34,6 +39,8 @@ function ImagePreviewActions({
   attachmentSrc?: string
   filename?: string
 }) {
+  const { copy: copyLink, copied: copiedLink } = useClipboard()
+  const { copy: copyReference, copied: copiedReference } = useClipboard()
   if (!attachmentSrc || !canDownloadPreviewUrl(attachmentSrc)) return null
 
   return (
@@ -52,16 +59,40 @@ function ImagePreviewActions({
         sideOffset={8}
         className="z-[60] w-44 rounded-lg bg-white p-1.5 shadow-lg ring-1 ring-black/5"
       >
-        <PopoverPrimitive.Close asChild>
-          <button
-            type="button"
-            onClick={() => void downloadPreviewFile(attachmentSrc, filename)}
-            className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-sm text-slate-700 transition-all hover:bg-slate-50 active:scale-[0.98]"
-          >
-            <Download size={16} className="shrink-0 text-slate-400" />
-            <span>下载图片</span>
-          </button>
-        </PopoverPrimitive.Close>
+        <MenuButton onClick={() => void downloadPreviewFile(attachmentSrc, filename)}>
+          <Download size={16} className="shrink-0 text-slate-400" />
+          <span>下载图片</span>
+        </MenuButton>
+        <MenuButton
+          closeOnClick={false}
+          onClick={() =>
+            void getFileResourceUrl(attachmentSrc, { filename })
+              .then((url) => copyLink(url))
+              .catch((cause) => toast.error(errorText(cause, '文件链接不可用')))
+          }
+        >
+          {copiedLink ? (
+            <Check size={16} />
+          ) : (
+            <Copy size={16} className="shrink-0 text-slate-400" />
+          )}
+          <span>{copiedLink ? '已复制' : '复制链接'}</span>
+        </MenuButton>
+        <MenuButton
+          closeOnClick={false}
+          onClick={() =>
+            void copyReference(
+              buildFileReferenceMarkdown(filename || '图片', attachmentSrc, { image: true }),
+            )
+          }
+        >
+          {copiedReference ? (
+            <Check size={16} />
+          ) : (
+            <Copy size={16} className="shrink-0 text-slate-400" />
+          )}
+          <span>{copiedReference ? '已复制' : '复制引用'}</span>
+        </MenuButton>
       </PopoverPrimitive.Content>
     </PopoverPrimitive.Root>
   )

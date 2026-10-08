@@ -154,7 +154,7 @@ describe('MarkdownContent central Attachment links', () => {
       attachmentSrc: ref,
       filename: '构建产物.zip',
       typeFilename: '4.zip',
-      actions: ['download'],
+      actions: ['download', 'copy-link', 'copy-reference'],
     })
     expect(onPreviewRequest).not.toHaveBeenCalled()
     expect(downloadUrl).not.toHaveBeenCalled()
@@ -172,7 +172,7 @@ describe('MarkdownContent central Attachment links', () => {
       attachmentSrc: ref,
       filename: '笔记.txt',
       typeFilename: '3.txt',
-      actions: ['preview', 'download'],
+      actions: ['preview', 'download', 'copy-link', 'copy-reference'],
     })
   })
 
@@ -579,6 +579,10 @@ describe('TextAttachmentPreviewContent central actions', () => {
 })
 
 describe('ImagePreviewContent Workfile state', () => {
+  beforeEach(() => {
+    mockCopy.mockClear()
+  })
+
   it('replaces a failed live image with an unavailable message', () => {
     render(
       <ImagePreviewContent
@@ -651,5 +655,71 @@ describe('ImagePreviewContent Workfile state', () => {
     fireEvent.touchEnd(wrapper!, { changedTouches: [{ clientX: 180, clientY: 304 }] })
 
     expect(onNext).not.toHaveBeenCalled()
+  })
+
+  it('copies an image reference with escaped Markdown link text', () => {
+    render(
+      <ImagePreviewContent
+        url="https://example.com/photo.png"
+        attachmentSrc="mention://attachment/7.png"
+        filename="release [candidate].png"
+        onClose={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(screen.getByText('复制引用'))
+    expect(mockCopy).toHaveBeenCalledWith(
+      '![release \\[candidate\\].png](mention://attachment/7.png)',
+    )
+  })
+
+  it('copies the signed image link through the file SDK', async () => {
+    render(
+      <ImagePreviewContent
+        url="https://example.com/photo.png"
+        attachmentSrc="mention://attachment/7.png"
+        filename="架构图.png"
+        onClose={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(screen.getByText('复制链接'))
+    await waitFor(() =>
+      expect(mockCopy).toHaveBeenCalledWith(
+        'https://server.test/api/attachment/7.png?name=%E6%9E%B6%E6%9E%84%E5%9B%BE.png',
+      ),
+    )
+  })
+
+  it('copies a Workfile image reference', () => {
+    render(
+      <ImagePreviewContent
+        url="https://server.test/api/workfile/12/346.png"
+        attachmentSrc="mention://workfile/12/346.png"
+        filename="截图.png"
+        onClose={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(screen.getByText('复制引用'))
+    expect(mockCopy).toHaveBeenCalledWith('![截图.png](mention://workfile/12/346.png)')
+  })
+
+  it('falls back to 图片 when the image has no display name', () => {
+    render(
+      <ImagePreviewContent
+        url="https://example.com/photo.png"
+        attachmentSrc="mention://attachment/7.png"
+        onClose={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(screen.getByText('复制引用'))
+    expect(mockCopy).toHaveBeenCalledWith('![图片](mention://attachment/7.png)')
+  })
+
+  it('hides the image menu when there is no file reference', () => {
+    render(<ImagePreviewContent url="https://example.com/photo.png" onClose={vi.fn()} />)
+    expect(screen.queryByLabelText('更多操作')).not.toBeInTheDocument()
   })
 })
