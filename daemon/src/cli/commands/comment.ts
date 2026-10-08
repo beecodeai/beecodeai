@@ -155,7 +155,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     )
     .option(
       '--workflow-action <action>',
-      '提交 Workflow 动作（reviewing blocking 用 request-changes；方案或需求需重议才用 rediscuss；特权开关仅在客户端界面由人类用户操作）',
+      '提交 Workflow 动作（reviewing blocking 用 request-changes；方案或需求需重议才用 rediscuss；特权开关仅在客户端界面由负责人操作）',
     )
     .option('--executor <agentId>', '设执行者')
     .option('--reviewer <agentId>', '设审查者')
@@ -207,7 +207,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
             opts.workflowAction === 'enter-privileged' ||
             opts.workflowAction === 'exit-privileged'
           ) {
-            throw new Error('特权模式只能在客户端界面由人类用户操作')
+            throw new Error('特权模式只能在客户端界面由负责人操作')
           }
           if (
             opts.reactionTo !== undefined &&

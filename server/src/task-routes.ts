@@ -665,7 +665,11 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
   return {
     items: items.map((item) => ({
       ...item,
-      authorDisplayName: names.get(Number(item.authorId)) ?? null,
+      // 只有 human 作者取名；agent/user id 独立序列、会撞号，非 human 恒 null
+      authorDisplayName:
+        item.authorType === 'human' && Number.isInteger(item.authorId)
+          ? (names.get(Number(item.authorId)) ?? null)
+          : null,
     })),
     ...(limit === undefined ? {} : { nextAfterEventId, hasMore }),
   }
