@@ -18,6 +18,9 @@ export interface EventAdmissionCoordinatorOptions {
     CatchUpPage<TaskEvent> & {
       agentIds: number[]
       agentIdentities?: Array<{ id: number; name: string }>
+      userIdentities?: Array<{ id: number; name: string }>
+      ownerUserId?: number | null
+      createdByUserId?: number | null
     }
   >
   materializeDeliveryContext?(request: EnsureSessionRequest, events: TaskEvent[]): Promise<void>
@@ -35,6 +38,11 @@ export interface EventAdmissionCoordinatorOptions {
   onAdmitted?(sessionId: number, events: TaskEvent[]): void
   onAgentIds?(sessionId: number, agentIds: number[]): void
   onAgentIdentities?(sessionId: number, identities: Array<{ id: number; name: string }>): void
+  onUserIdentities?(sessionId: number, identities: Array<{ id: number; name: string }>): void
+  onTaskUsers?(
+    sessionId: number,
+    users: { ownerUserId: number | null; createdByUserId: number | null },
+  ): void
 }
 
 function attachmentRefs(events: TaskEvent[]): string[] {
@@ -184,24 +192,20 @@ export class EventAdmissionCoordinator {
         },
         sleep: this.options.sleep,
         onPage: (page) => {
-          this.options.onAgentIds?.(
-            request.sessionId,
-            (
-              page as CatchUpPage<TaskEvent> & {
-                agentIds: number[]
-                agentIdentities?: Array<{ id: number; name: string }>
-              }
-            ).agentIds,
-          )
-          this.options.onAgentIdentities?.(
-            request.sessionId,
-            (
-              page as CatchUpPage<TaskEvent> & {
-                agentIds: number[]
-                agentIdentities: Array<{ id: number; name: string }>
-              }
-            ).agentIdentities ?? [],
-          )
+          const typed = page as CatchUpPage<TaskEvent> & {
+            agentIds: number[]
+            agentIdentities: Array<{ id: number; name: string }>
+            userIdentities: Array<{ id: number; name: string }>
+            ownerUserId: number | null
+            createdByUserId: number | null
+          }
+          this.options.onAgentIds?.(request.sessionId, typed.agentIds)
+          this.options.onAgentIdentities?.(request.sessionId, typed.agentIdentities ?? [])
+          this.options.onUserIdentities?.(request.sessionId, typed.userIdentities ?? [])
+          this.options.onTaskUsers?.(request.sessionId, {
+            ownerUserId: typed.ownerUserId ?? null,
+            createdByUserId: typed.createdByUserId ?? null,
+          })
         },
         onError: (error) => this.options.onError?.(request.sessionId, error),
         isTerminalError: this.options.isTerminalError,

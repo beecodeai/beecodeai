@@ -64,30 +64,51 @@ export function escapeAttr(s: string): string {
 }
 
 /**
- * 格式化 author 属性值。
+ * 通用身份渲染。
  *
- * - Human 始终保持既有 "boss" 投影；authorId 是 User ID，不按 Agent 身份解析
- * - System 始终显示 "system"
- * - Agent 显示名称和真实 id；若等于 selfAgentId 则追加 "(你)" 后缀
+ * - 普通引用（默认）：`[名称](mention://<kind>/<id>)`，可点击但不通知/不分配
+ * - at=true：`[@名称](...)`，只用于 <mention-targets>（真正 @ 了你）
+ * - id === selfAgentId（仅 agent）时追加 `(你)`
+ * - 名称找不到：`未知 Agent` / `未知用户`
  */
-function formatAgentIdentity(
-  agentId: number,
+function formatIdentity(
+  kind: 'agent' | 'user',
+  id: number,
   selfAgentId: number,
-  agentNames?: ReadonlyMap<number, string>,
+  names?: ReadonlyMap<number, string>,
+  at = false,
 ): string {
-  const suffix = agentId === selfAgentId ? '(你)' : ''
-  return `${agentNames?.get(agentId) ?? '未知 Agent'}（ID: ${agentId}）${suffix}`
+  const suffix = kind === 'agent' && id === selfAgentId ? '(你)' : ''
+  const label = names?.get(id) ?? (kind === 'agent' ? '未知 Agent' : '未知用户')
+  return `[${at ? '@' : ''}${label}](mention://${kind}/${id})${suffix}`
 }
 
+/**
+ * 格式化 author 属性值。
+ *
+ * - Human：`[姓名](mention://user/<id>)`；是当前负责人/创建者时追加 `(负责人)`/`(创建者)`
+ * - System：`system`
+ * - Agent：`[名称](mention://agent/<id>)`；等于 selfAgentId 时追加 `(你)`
+ */
 function formatAuthor(
   event: TaskEvent,
   selfAgentId: number,
-  agentNames?: ReadonlyMap<number, string>,
+  ctx?: Pick<EventDeliveryContext, 'agentNames' | 'userNames' | 'ownerUserId' | 'creatorUserId'>,
 ): string {
-  if (event.authorType === 'human') return 'boss'
+  if (event.authorType === 'human') {
+    // human 的 authorId 类型可空（server Author）；无 id 时不给链接、不加标记
+    if (event.authorId === null) return '未知用户'
+    const marks = [
+      event.authorId === ctx?.ownerUserId ? '负责人' : '',
+      event.authorId === ctx?.creatorUserId ? '创建者' : '',
+    ].filter(Boolean)
+    const suffix = marks.length > 0 ? `(${marks.join('、')})` : ''
+    const name = ctx?.userNames?.get(event.authorId)
+    return escapeAttr(`[${name ?? '未知用户'}](mention://user/${event.authorId})${suffix}`)
+  }
   if (event.authorType === 'system') return 'system'
   if (event.authorId !== null)
-    return escapeAttr(formatAgentIdentity(event.authorId, selfAgentId, agentNames))
+    return escapeAttr(formatIdentity('agent', event.authorId, selfAgentId, ctx?.agentNames))
   return '未知 Agent'
 }
 
@@ -98,8 +119,11 @@ function formatAgentIds(
   ids: number[],
   selfAgentId: number,
   agentNames?: ReadonlyMap<number, string>,
+  at = false,
 ): string {
-  return escapeAttr(ids.map((id) => formatAgentIdentity(id, selfAgentId, agentNames)).join(', '))
+  return escapeAttr(
+    ids.map((id) => formatIdentity('agent', id, selfAgentId, agentNames, at)).join(', '),
+  )
 }
 
 function formatAgentChangeAttrs(
@@ -119,8 +143,8 @@ function formatAgentChangeAttrs(
     else if (change.action === 'remove_agent') removed.push(change.agentId)
     else {
       attrs.push(
-        `${change.role}-from="${change.fromAgentId === null ? '' : escapeAttr(formatAgentIdentity(change.fromAgentId, selfAgentId, agentNames))}"`,
-        `${change.role}-to="${change.toAgentId === null ? '' : escapeAttr(formatAgentIdentity(change.toAgentId, selfAgentId, agentNames))}"`,
+        `${change.role}-from="${change.fromAgentId === null ? '' : escapeAttr(formatIdentity('agent', change.fromAgentId, selfAgentId, agentNames))}"`,
+        `${change.role}-to="${change.toAgentId === null ? '' : escapeAttr(formatIdentity('agent', change.toAgentId, selfAgentId, agentNames))}"`,
       )
     }
   }
@@ -193,7 +217,7 @@ function buildAttachmentPathsNode(
  *    与 reply-reminder STRONG 分类一致，消除信号矛盾
  *  - 没 @ 任何 agent + 多 Agent 任务：`未 @ 任何人` → 按分工/上下文/SOFT 提醒判断
  *
- * 设计：只给事实（@ 了谁），但"单 Agent 时 Boss 没 @ 任何人是因为没必要"这个
+ * 设计：只给事实（@ 了谁），但"单 Agent 时用户没 @ 任何人是因为没必要"这个
  * 关系事实也需要正确传递——否则 Agent 看到"未 @ 任何人" + 提示词说"按上下文判断"
  * 会得出"可以不回复"的错误结论，与 reply-reminder 的 STRONG 提醒矛盾。
  */
@@ -206,11 +230,11 @@ function buildMentionTargetsNode(
   const ids = extractMentionedAgentIds(content)
   if (ids.length === 0) {
     if (isSoleAgent) {
-      return `\n<mention-targets>${escapeAttr(formatAgentIdentity(selfAgentId, selfAgentId, agentNames))}</mention-targets>`
+      return `\n<mention-targets>${escapeAttr(formatIdentity('agent', selfAgentId, selfAgentId, agentNames, true))}</mention-targets>`
     }
     return '\n<mention-targets>未 @ 任何人</mention-targets>'
   }
-  return `\n<mention-targets>${formatAgentIds(ids, selfAgentId, agentNames)}</mention-targets>`
+  return `\n<mention-targets>${formatAgentIds(ids, selfAgentId, agentNames, true)}</mention-targets>`
 }
 
 /**
@@ -230,16 +254,20 @@ function formatAuthorTaskAttr(event: TaskEvent): string {
  * @param event 业务事件
  * @param selfAgentId 当前 session 的 agentId；author 属性与 agent id 数组中
  *                    等于此值时追加 "(你)" 后缀以强化自身识别
+ * @param userContext 投递上下文；提供 agent/user 名称与当前负责人/创建者 id
  */
 export function formatTaskEvent(
   event: TaskEvent,
   selfAgentId: number,
   isSoleAgent = false,
   attachmentPaths?: Readonly<Record<string, AttachmentDelivery>>,
-  agentNames?: ReadonlyMap<number, string>,
+  userContext?: Pick<
+    EventDeliveryContext,
+    'agentNames' | 'userNames' | 'ownerUserId' | 'creatorUserId'
+  >,
 ): string {
   const time = formatTime(event.createdAt)
-  const author = formatAuthor(event, selfAgentId, agentNames)
+  const author = formatAuthor(event, selfAgentId, userContext)
   const id = escapeAttr(String(event.id))
 
   switch (event.type) {
@@ -251,7 +279,7 @@ export function formatTaskEvent(
       const attrs: string[] = [
         `id="${id}"`,
         `author="${author}"`,
-        ...formatAgentChangeAttrs(event.changes, selfAgentId, agentNames),
+        ...formatAgentChangeAttrs(event.changes, selfAgentId, userContext?.agentNames),
       ]
       attrs.push(`time="${escapeAttr(time)}"`)
       return `<agents-updated ${attrs.join(' ')} />`
@@ -270,14 +298,14 @@ export function formatTaskEvent(
         content,
         selfAgentId,
         isSoleAgent,
-        agentNames,
+        userContext?.agentNames,
       )
       const authorTaskAttr = formatAuthorTaskAttr(event)
       const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
-      const body = `<content>${cdata(content)}</content>${formatInlineAgentChanges(event.agentChanges, selfAgentId, agentNames)}`
+      const body = `<content>${cdata(content)}</content>${formatInlineAgentChanges(event.agentChanges, selfAgentId, userContext?.agentNames)}`
       const tag =
         event.authorType === 'human'
-          ? 'boss-comment'
+          ? 'user-comment'
           : event.authorType === 'system'
             ? 'system-notification'
             : 'agent-comment'
@@ -292,13 +320,13 @@ export function formatTaskEvent(
         content,
         selfAgentId,
         isSoleAgent,
-        agentNames,
+        userContext?.agentNames,
       )
       const authorTaskAttr = formatAuthorTaskAttr(event)
       // attr 由调用方显式拼空格，formatAuthorTaskAttr 返回纯属性不带前导空格
       const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
       if (event.authorType === 'human') {
-        return `<boss-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</boss-comment>${pathsNode}${mentionTargetsNode}`
+        return `<user-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</user-comment>${pathsNode}${mentionTargetsNode}`
       }
       if (event.authorType === 'system') {
         return `<system-notification id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</system-notification>${pathsNode}${mentionTargetsNode}`
@@ -321,10 +349,10 @@ export function formatTaskEvent(
         `time="${escapeAttr(time)}"`,
         ...(authorTaskAttr ? [authorTaskAttr] : []),
       ]
-      const body = `<content>${cdata(event.content)}</content>${formatInlineAgentChanges(event.agentChanges, selfAgentId, agentNames)}`
+      const body = `<content>${cdata(event.content)}</content>${formatInlineAgentChanges(event.agentChanges, selfAgentId, userContext?.agentNames)}`
       const formatted =
         event.content || event.agentChanges?.length
-          ? `<workflow-action ${attrs.join(' ')}>${body}</workflow-action>${buildAttachmentPathsNode(event.content, attachmentPaths)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent, agentNames)}`
+          ? `<workflow-action ${attrs.join(' ')}>${body}</workflow-action>${buildAttachmentPathsNode(event.content, attachmentPaths)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent, userContext?.agentNames)}`
           : `<workflow-action ${attrs.join(' ')} />`
       if (event.newStage !== 'done') return formatted
       return `${formatted}\n<memory-maintenance>${cdata(memoryMaintenancePrompt)}</memory-maintenance>`
@@ -384,7 +412,7 @@ export function formatBatch(
         selfAgentId,
         isSoleAgent,
         attachmentPaths,
-        deliveryContext?.agentNames,
+        deliveryContext,
       )
       const content = 'content' in event ? event.content : ''
       const extra = formatMentionedDeliveryContext(content, deliveryContext)

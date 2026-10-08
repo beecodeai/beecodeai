@@ -19,8 +19,6 @@ export interface ExtractedMentions {
   repoIds: number[]
 }
 
-export const EXCLUDED_MENTION_AGENT_IDS: ReadonlySet<string> = new Set(['boss'])
-
 function numericId(id: string): number | undefined {
   if (!/^[1-9]\d*$/.test(id)) return undefined
   const value = Number(id)
@@ -56,7 +54,9 @@ export function extractMentionLinks(content: string): MentionLink[] {
   walkTokens(lexer(content), (token) => {
     if (token.type !== 'link' || !token.href) return
     const parsed = parseMentionUrl(token.href)
-    if (parsed) mentions.push(parsed)
+    // 只有链接文字以 @ 开头才算真正的 @；[名称](mention://agent/<id>) 是普通引用，不分配/不通知
+    if (parsed && (parsed.kind !== 'agent' || (token.text ?? '').trimStart().startsWith('@')))
+      mentions.push(parsed)
   })
   return mentions
 }

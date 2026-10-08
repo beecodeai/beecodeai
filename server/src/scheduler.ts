@@ -7,7 +7,7 @@ import { triggerRecurringOccurrence } from './recurring-task.js'
 import { recordTaskEvent } from './task-events.js'
 
 export const AUTO_FOLLOW_UP_PROMPT =
-  '[@{executorName}](mention://agent/{executorId}) 请按系统提示词的要求汇报进展或阻塞，并继续推进任务。若已无任何 Agent 可执行的事项、只剩 Boss 处理且交付已自查合格，请说明「已完成并自查合格」，由 reviewer 核验后关闭自动跟进。'
+  '[@{executorName}](mention://agent/{executorId}) 请按系统提示词的要求汇报进展或阻塞，并继续推进任务。若已无任何 Agent 可执行的事项、只剩负责人处理且交付已自查合格，请说明「已完成并自查合格」，由 reviewer 核验后关闭自动跟进。'
 
 export interface SchedulerOptions {
   now?: () => number

@@ -77,6 +77,8 @@ const catchUp: RpcHandler = async (ctx, raw) => {
         pausedAgentIds: tasks.pausedAgentIds,
         executorAgentId: tasks.executorAgentId,
         reviewerAgentId: tasks.reviewerAgentId,
+        ownerUserId: tasks.ownerUserId,
+        createdByUserId: tasks.createdByUserId,
       })
       .from(tasks)
       .where(eq(tasks.id, taskId))
@@ -113,6 +115,19 @@ const catchUp: RpcHandler = async (ctx, raw) => {
             .select({ id: agents.id, name: agents.name })
             .from(agents)
             .where(inArray(agents.id, [...agentIds]))
+    // 本批 human 作者名：author 标记需要按 authorId 取名；owner/creator 只返回 ID 供标记判定
+    const humanAuthorIds = new Set(
+      items
+        .filter((item) => item.authorType === 'human' && typeof item.authorId === 'number')
+        .map((item) => Number(item.authorId)),
+    )
+    const userIdentities =
+      humanAuthorIds.size === 0
+        ? []
+        : await tx
+            .select({ id: users.id, name: users.displayName })
+            .from(users)
+            .where(inArray(users.id, [...humanAuthorIds]))
     const foundIds = new Set(identities.map((identity) => identity.id))
     const missingIds = [...agentIds].filter((agentId) => !foundIds.has(agentId))
     if (missingIds.length > 0) {
@@ -132,6 +147,9 @@ const catchUp: RpcHandler = async (ctx, raw) => {
       items,
       agentIds: task.agentIds,
       agentIdentities: identities,
+      userIdentities,
+      ownerUserId: task.ownerUserId == null ? null : Number(task.ownerUserId),
+      createdByUserId: task.createdByUserId == null ? null : Number(task.createdByUserId),
       // readThroughEventId = 本批实际末条：Daemon 翻页从这里继续。
       // 旧实现返回任务最终 watermark，hasMore 页会静默跳过中间页。
       readThroughEventId: items.at(-1)?.id ?? p.afterEventId,

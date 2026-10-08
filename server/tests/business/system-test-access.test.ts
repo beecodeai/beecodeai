@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -5,6 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import type { ServerDatabase } from '../../src/db/database.js'
+import { authSessions } from '../../src/db/schema.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
@@ -113,7 +115,48 @@ describe('systemTest repo task access (no owner/member)', () => {
 
   it('lets the self-test Agent read its task and events', async () => {
     expect((await agentRpc('task/get', { id: 1 })).status).toBe(200)
-    expect((await agentRpc('task/getEvents', { taskId: 1 })).status).toBe(200)
+    // 先由人类写一条评论，验证 Agent 调 task/getEvents 也能拿到作者名
+    expect(
+      (await humanRpc(humanToken, 'comment/create', { taskId: 1, content: '来自人类' })).status,
+    ).toBe(200)
+    const events = await agentRpc('task/getEvents', { taskId: 1 })
+    expect(events.status).toBe(200)
+    const items = events.body.items as Array<{ authorType: string; authorDisplayName: unknown }>
+    const humanEvent = items.find((item) => item.authorType === 'human')
+    expect(humanEvent).toBeDefined()
+    expect(typeof humanEvent?.authorDisplayName).toBe('string')
+    for (const item of items) {
+      if (item.authorType !== 'human') expect(item.authorDisplayName).toBeNull()
+    }
+  })
+
+  it('authorDisplayName 只按 human 作者取名，agent/user id 撞号不串名', async () => {
+    // user 1 与 agent 1 的 id 相同；给 user 1 建一个会话 token
+    const token = randomBytes(32).toString('base64url')
+    await db.orm.insert(authSessions).values({
+      userId: 1,
+      tokenHash: createHash('sha256').update(token, 'utf8').digest(),
+      createdAt: Date.now(),
+    })
+    expect(
+      (await humanRpc(token, 'comment/create', { taskId: 1, content: 'human-one' })).status,
+    ).toBe(200)
+    expect((await agentRpc('comment/create', { taskId: 1, content: 'agent-one' })).status).toBe(200)
+
+    const events = (await agentRpc('task/getEvents', { taskId: 1 })).body.items as Array<{
+      content?: string
+      authorId: number
+      authorType: string
+      authorDisplayName: unknown
+    }>
+    const humanEvent = events.find((event) => event.content === 'human-one')
+    const agentEvent = events.find((event) => event.content === 'agent-one')
+    expect(humanEvent).toMatchObject({
+      authorId: 1,
+      authorType: 'human',
+      authorDisplayName: 'Owner',
+    })
+    expect(agentEvent).toMatchObject({ authorId: 1, authorType: 'agent', authorDisplayName: null })
   })
 
   it('opens the other entry that shares the same task write gate (task/setParent)', async () => {

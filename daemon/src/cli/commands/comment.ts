@@ -17,7 +17,13 @@ import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, parseTaskId } from '../runtime-services'
 
-const COMMENT_LIST_FIELDS = ['id', 'authorId', 'authorType', 'createdAt'] as const
+const COMMENT_LIST_FIELDS = [
+  'id',
+  'authorId',
+  'authorType',
+  'authorDisplayName',
+  'createdAt',
+] as const
 
 /** comment list 客户端过滤：与已移除的 server comment/list 类型枚举一致。 */
 const COMMENT_LIST_TYPES = new Set([
@@ -149,7 +155,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     )
     .option(
       '--workflow-action <action>',
-      '提交 Workflow 动作（reviewing blocking 用 request-changes；方案或需求需重议才用 rediscuss；特权开关仅 Boss UI 可用）',
+      '提交 Workflow 动作（reviewing blocking 用 request-changes；方案或需求需重议才用 rediscuss；特权开关仅在客户端界面由负责人操作）',
     )
     .option('--executor <agentId>', '设执行者')
     .option('--reviewer <agentId>', '设审查者')
@@ -163,7 +169,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
         '说明：',
         '  - 成员/职责指令与评论在同一事务生效；纯成员操作可省略正文。',
         '  - 正文 @ Agent 加入新成员（@ 会立即分配执行）；加成员请在评论里 @。',
-        '  - 显式成员/职责指令（--executor/--reviewer/--pause/--resume/--remove）仅 Boss、特权任务在岗 executor、父任务 executor 对直属子任务可用；普通成员加新成员用正文 @。',
+        '  - 显式成员/职责指令（--executor/--reviewer/--pause/--resume/--remove）仅负责人、特权任务在岗 executor、父任务 executor 对直属子任务可用；普通成员加新成员用正文 @。',
       ].join('\n'),
     )
     .action(
@@ -201,7 +207,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
             opts.workflowAction === 'enter-privileged' ||
             opts.workflowAction === 'exit-privileged'
           ) {
-            throw new Error('特权模式只能由 Boss 在任务界面操作')
+            throw new Error('特权模式只能在客户端界面由负责人操作')
           }
           if (
             opts.reactionTo !== undefined &&
