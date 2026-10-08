@@ -22,6 +22,7 @@ const {
 vi.mock('../../../src/services/opencode-server.js', () => ({
   buildOpencodeProviderFromEnv: (...args: unknown[]) => mockBuildProvider(...args),
   createPerSessionServer: (...args: unknown[]) => mockCreateServer(...args),
+  MIMO_OFFICIAL_PROVIDER_KEY: 'xiaomi',
 }))
 
 vi.mock('../../../src/runtime/external-product.js', () => ({
@@ -65,7 +66,11 @@ describe('createMimoWorkerSession', () => {
     vi.clearAllMocks()
     mockFetch.mockResolvedValue({ ok: true, status: 200 })
     vi.stubGlobal('fetch', mockFetch)
-    mockBuildProvider.mockReturnValue({ providerId: 480203, modelID: 'model-a' })
+    mockBuildProvider.mockReturnValue({
+      providerId: 480203,
+      providerKey: 'provider-a',
+      modelID: 'model-a',
+    })
     mockResolveExternalProduct.mockResolvedValue({
       executable: '/home/user/.local/bin/mimo',
       version: 'mimo 0.1.5',
@@ -135,6 +140,14 @@ describe('createMimoWorkerSession', () => {
       }),
     )
     expect(session.runtimeSessionId).toBe('mimo-new')
+  })
+
+  it('passes the official provider key only for official MiMo base URLs', async () => {
+    await createMimoWorkerSession({ ...config, originalBaseUrl: 'https://api.xiaomimimo.com/v1' })
+    expect(mockBuildProvider.mock.calls.at(-1)?.[2]).toEqual({ officialProviderKey: 'xiaomi' })
+
+    await createMimoWorkerSession({ ...config, originalBaseUrl: 'https://proxy.example/v1' })
+    expect(mockBuildProvider.mock.calls.at(-1)?.[2]).toEqual({ officialProviderKey: undefined })
   })
 
   it('fails closed and closes the server when skip-all is rejected', async () => {

@@ -39,6 +39,7 @@ function makeProviders() {
       apiKey: 'sk-test',
       baseURL: 'https://api.test.com',
       modelID: 'model',
+      providerKey: '462068',
       format: 'anthropic' as const,
       modalities: { input: ['text', 'image'], output: ['text'] },
     },
@@ -55,6 +56,7 @@ describe('buildOpencodeProviderFromEnv', () => {
 
     expect(result).toEqual({
       providerId: 462068,
+      providerKey: '462068',
       apiKey: 'sk-anthro',
       baseURL: 'https://api.anthropic.example.com',
       modelID: 'mimo-v2.5-pro',
@@ -81,10 +83,55 @@ describe('buildOpencodeProviderFromEnv', () => {
 
     expect(result).toEqual({
       providerId: 879680,
+      providerKey: '879680',
       apiKey: 'sk-openai',
       baseURL: 'https://api.openai.example.com/v1',
       modelID: 'gpt-5.5',
       format: 'openai',
+      modalities: { input: ['text', 'image'], output: ['text'] },
+    })
+  })
+
+  it('officialProviderKey + OpenAI → 官方 provider key 且不写 modalities', () => {
+    const result = buildOpencodeProviderFromEnv(
+      20,
+      {
+        OPENAI_API_KEY: 'sk-openai',
+        OPENAI_BASE_URL: 'https://api.xiaomimimo.com/v1',
+        OPENAI_MODEL: 'mimo-v2.6-flash',
+      },
+      { officialProviderKey: 'xiaomi' },
+    )
+
+    expect(result).toEqual({
+      providerId: 20,
+      providerKey: 'xiaomi',
+      apiKey: 'sk-openai',
+      baseURL: 'https://api.xiaomimimo.com/v1',
+      modelID: 'mimo-v2.6-flash',
+      format: 'openai',
+    })
+    expect(result).not.toHaveProperty('modalities')
+  })
+
+  it('officialProviderKey + Anthropic → 仍是自配默认（音频只能走 OpenAI）', () => {
+    const result = buildOpencodeProviderFromEnv(
+      20,
+      {
+        ANTHROPIC_AUTH_TOKEN: 'sk-anthropic',
+        ANTHROPIC_BASE_URL: 'https://api.xiaomimimo.com/anthropic',
+        ANTHROPIC_MODEL: 'mimo-v2.6-flash',
+      },
+      { officialProviderKey: 'xiaomi' },
+    )
+
+    expect(result).toEqual({
+      providerId: 20,
+      providerKey: '20',
+      apiKey: 'sk-anthropic',
+      baseURL: 'https://api.xiaomimimo.com/anthropic',
+      modelID: 'mimo-v2.6-flash',
+      format: 'anthropic',
       modalities: { input: ['text', 'image'], output: ['text'] },
     })
   })
@@ -500,6 +547,36 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
         id: 'model',
         name: 'model',
         modalities: { input: ['text', 'image'], output: ['text'] },
+      })
+    })
+
+    it('官方 provider 输出 whitelist 且不写 modalities（能力交给官方目录）', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      stdout.on = vi.fn()
+      mockSpawn.mockReturnValue(proc)
+
+      createPerSessionServer(
+        'mimo',
+        [
+          {
+            providerId: 20,
+            providerKey: 'xiaomi',
+            apiKey: 'sk-test',
+            baseURL: 'http://127.0.0.1:1/v1',
+            modelID: 'mimo-v2.6-flash',
+            format: 'openai' as const,
+          },
+        ],
+        { executable: MIMO_EXECUTABLE },
+      )
+
+      const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
+      const configContent = JSON.parse(spawnEnv.MIMOCODE_CONFIG_CONTENT)
+      expect(configContent.provider.xiaomi.whitelist).toEqual(['mimo-v2.6-flash'])
+      expect(configContent.provider.xiaomi.models['mimo-v2.6-flash']).toEqual({
+        id: 'mimo-v2.6-flash',
+        name: 'mimo-v2.6-flash',
       })
     })
   })

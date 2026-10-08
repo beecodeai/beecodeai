@@ -71,8 +71,8 @@ export async function createOpenCodeWorkerSession(
       sessionId: config.sessionId,
       opencodeSessionId,
       client,
-      ...(providerConfig && modelInfo && providerID !== undefined
-        ? { model: { modelID: modelInfo.modelID, providerID: String(providerID) } }
+      ...(providerConfig && modelInfo
+        ? { model: { modelID: modelInfo.modelID, providerID: providerConfig.providerKey } }
         : {}),
       systemPrompt: config.systemPrompt,
       serverInstance: server,

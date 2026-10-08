@@ -2,6 +2,7 @@ import { resolveProviderModelInfo } from '../../services/model-utils'
 import {
   buildOpencodeProviderFromEnv,
   createPerSessionServer,
+  MIMO_OFFICIAL_PROVIDER_KEY,
   type ServerInstance,
 } from '../../services/opencode-server'
 import { resolveExternalProduct } from '../external-product'
@@ -11,6 +12,7 @@ import {
   RuntimeWorkerResumeInvalidError,
 } from '../worker/worker-protocol'
 import { MimoRuntimeSession } from './MimoRuntimeSession'
+import { isOfficialMimoBaseURL } from './official'
 
 /** Loaded only after the managed Worker is attached and has received its bootstrap config. */
 export async function createMimoWorkerSession(
@@ -22,7 +24,13 @@ export async function createMimoWorkerSession(
   // configured default model.
   const providerID = config.modelProviderId
   const providerConfig = providerID
-    ? buildOpencodeProviderFromEnv(providerID, providerEnv)
+    ? buildOpencodeProviderFromEnv(providerID, providerEnv, {
+        // 官方 MiMo 端点（原始 Base URL 命中 xiaomimimo.com）走官方 provider id，
+        // 让 MiMo Code 内置目录声明能力；其它 provider 保持自配默认声明。
+        officialProviderKey: isOfficialMimoBaseURL(config.originalBaseUrl)
+          ? MIMO_OFFICIAL_PROVIDER_KEY
+          : undefined,
+      })
     : undefined
   if (providerID !== undefined && !providerConfig)
     throw new Error(`Failed to build provider config for "${providerID}"`)
@@ -77,8 +85,8 @@ export async function createMimoWorkerSession(
       sessionId: config.sessionId,
       opencodeSessionId,
       client,
-      ...(info && providerID !== undefined
-        ? { model: { providerID: String(providerID), modelID: info.modelID } }
+      ...(providerConfig && info
+        ? { model: { providerID: providerConfig.providerKey, modelID: info.modelID } }
         : {}),
       systemPrompt: config.systemPrompt,
       serverInstance: server,

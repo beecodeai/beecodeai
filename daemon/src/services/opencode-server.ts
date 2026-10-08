@@ -17,8 +17,16 @@ import {
   resolveProviderModelInfo,
 } from './model-utils'
 
+/** 官方 MiMo Provider 在 MiMo Code 内置 models.dev 目录里的 provider id。 */
+export const MIMO_OFFICIAL_PROVIDER_KEY = 'xiaomi'
+
 export interface OpencodeProviderConfig {
   providerId: number
+  /**
+   * OpenCode/MiMo provider key。命中官方 MiMo 时用官方 id（继承官方目录能力），
+   * 否则用 providerId 字符串。
+   */
+  providerKey: string
   apiKey: string
   baseURL: string
   modelID: string
@@ -26,11 +34,15 @@ export interface OpencodeProviderConfig {
   format: ProviderFormat
   /**
    * 模型输入/输出模态，向 runtime 声明模型能力（如识图）。
-   * 裸 {id,name} 条目没有任何能力位，mimocode 的视觉子 Agent 调度
-   * （actor models --vision，按 capabilities.input.image===true 过滤）会
-   * 跳过它，转而去挑内置公共目录里未配置、无凭证的模型（实测 401）。
+   *
+   * 自配 provider 的裸 {id,name} 条目没有任何能力位，mimocode 的视觉子 Agent 调度
+   * （actor models --vision，按 capabilities.input.image===true 过滤）会跳过它，
+   * 转而去挑内置公共目录里未配置、无凭证的模型（实测 401），因此默认声明 text+image。
+   *
+   * 命中官方 MiMo 时不写该字段：让 MiMo Code 内置的 models.dev 官方目录按模型给出
+   * 真实能力（音频/图片/视频），避免我们手写能力位。
    */
-  modalities: { input: string[]; output: string[] }
+  modalities?: { input: string[]; output: string[] }
 }
 
 export interface ServerInstance {
@@ -550,6 +562,7 @@ export async function createPerSessionServer(
 export function buildOpencodeProviderFromEnv(
   providerId: number,
   providerEnv: Record<string, string>,
+  options: { officialProviderKey?: string } = {},
 ): OpencodeProviderConfig | undefined {
   const info: ResolvedModelInfo | undefined = resolveProviderModelInfo(providerEnv)
   if (!info) return undefined
@@ -567,17 +580,25 @@ export function buildOpencodeProviderFromEnv(
     isAnthropic ? providerEnv.ANTHROPIC_AUTH_TOKEN : providerEnv.OPENAI_API_KEY
   ).trim()
 
+  // 官方目录只在 provider key 为官方 id 时生效；且音频必须走 OpenAI 兼容 SDK，
+  // anthropic 协议即使命中官方也不走目录（@ai-sdk/anthropic 不支持音频）。
+  const official = options.officialProviderKey !== undefined && info.format === 'openai'
+
   return {
     providerId,
+    providerKey: official ? options.officialProviderKey! : String(providerId),
     apiKey,
     baseURL,
     modelID: info.modelID,
     format: info.format,
-    // 与 deepseekharness 的 imageCapableModel 同一假设：接入模型按具备图片输入
-    // 声明，使 mimocode 的视觉子 Agent 调度（actor models --vision，按
-    // capabilities.input.image===true 过滤）命中配置的模型，而不是内置公共
-    // 目录里未配置、无凭证的模型（实测目录模型 401）。
-    modalities: { input: ['text', 'image'], output: ['text'] },
+    ...(official
+      ? {}
+      : {
+          // 与 deepseekharness 的 imageCapableModel 同一假设：自配模型默认按具备
+          // 图片输入声明，使视觉子 Agent 调度命中配置的模型，而不是内置公共目录里
+          // 未配置、无凭证的模型（实测目录模型 401）。
+          modalities: { input: ['text', 'image'], output: ['text'] },
+        }),
   }
 }
 
@@ -614,7 +635,11 @@ function buildConfig(
   const provider: Record<string, unknown> = {}
   for (const p of providers) {
     const isAnthropic = p.format === 'anthropic'
-    provider[p.providerId] = {
+    const official = p.providerKey === MIMO_OFFICIAL_PROVIDER_KEY
+    provider[p.providerKey] = {
+      // 官方 provider 只放行配置的模型，避免整份官方目录挂到我们的网关上被子
+      // Agent 选中（无凭证目录模型 401）。
+      ...(official ? { whitelist: [p.modelID] } : {}),
       npm: isAnthropic ? '@ai-sdk/anthropic' : '@ai-sdk/openai-compatible',
       options: {
         apiKey: p.apiKey,
@@ -626,7 +651,7 @@ function buildConfig(
           name: p.modelID,
           // models.dev 目录风格字段；实测只有它会被映射为
           // capabilities.input.image 等能力位（input 数组/capabilities 对象均无效）。
-          modalities: p.modalities,
+          ...(p.modalities ? { modalities: p.modalities } : {}),
         },
       },
     }

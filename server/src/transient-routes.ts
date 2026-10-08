@@ -327,7 +327,7 @@ export const agentModelOptions: RpcHandler = async (ctx, raw) => {
     raw,
   )
   const target = await controlComputerTarget(ctx, p.computerId)
-  let provider: { anthropicUrl: string | null } | undefined
+  let provider: { anthropicUrl: string | null; openaiUrl: string | null } | undefined
   if (p.providerId != null) {
     const [row] = await sql(ctx)
       .select()
@@ -335,11 +335,11 @@ export const agentModelOptions: RpcHandler = async (ctx, raw) => {
       .where(and(eq(modelProviders.id, p.providerId), isNull(modelProviders.deletedAt)))
       .limit(1)
     if (!row) throw new RpcError('ObjectNotFound', '模型不存在')
-    // 推荐键只看 provider 的 anthropicUrl；归属与 daemon-context 同口径（provider 属 Computer owner）。
+    // 推荐键按 runtime 看 provider 的 anthropicUrl / openaiUrl；归属与 daemon-context 同口径（provider 属 Computer owner）。
     const computer = await assertComputer(sql(ctx), p.computerId)
     if (Number(row.ownerUserId) !== Number(computer.ownerUserId))
       throw new RpcError('PermissionDenied', '模型不属于该电脑的所有者')
-    provider = { anthropicUrl: row.anthropicUrl }
+    provider = { anthropicUrl: row.anthropicUrl, openaiUrl: row.openaiUrl }
   }
   return call(
     ctx,
