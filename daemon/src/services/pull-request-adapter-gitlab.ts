@@ -273,9 +273,12 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
   }
 
   /**
-   * GitLab 对整份 MR diff 的 patch 总字节封顶（diff_max_patch_bytes，默认 200KB、
-   * 管理员最大 500KB），超限 patch 不返回正文；这里只取第一页 20 个文件的
-   * `deleted_file` 标记，单页响应远小于 runPullRequestCommand 的 1MB stdout 上限。
+   * GitLab REST `diffs` 按文件分页，服务端会折叠大 patch，不会整份返回：
+   * `diff_max_patch_bytes` 是单个文件 patch 上限（默认 200KB），接口以 expanded=false 取数，
+   * 单文件达到其 10%（默认约 20KB）即折叠为空正文；实测 493 文件的 MR 中 420 条 diff 为空，
+   * 最大单文件 20343B，非空 patch 合计 218719B（已超过 200KB，可见不是整份 MR 封顶）。
+   * 因此默认设置下 per_page=20 的单页约几十 KB～400KB，小于 1MB stdout 上限；
+   * 该上限随 diff_max_patch_bytes 放大，调到最大 500KB 时单页可达约 1MB。
    */
   private async changeSummary(
     binary: PullRequestCliTool,

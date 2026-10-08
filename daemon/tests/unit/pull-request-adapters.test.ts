@@ -874,7 +874,7 @@ describe('pull request adapter registry', () => {
     expect(calls).toHaveLength(3)
     const diffCalls = calls.filter((call) => call.args[1]?.includes('/diffs?'))
     expect(diffCalls).toHaveLength(1)
-    // per_page 固定 20：平台侧对整份 diff 的 patch 总量封顶，单页远小于 CLI 1MB 上限。
+    // per_page 固定 20：GitLab 按文件折叠大 patch，单页响应有界，远小于 CLI 1MB 上限。
     expect(diffCalls[0]?.args).toEqual([
       'api',
       'projects/acme%2Fapp/merge_requests/42/diffs?per_page=20&page=1',
