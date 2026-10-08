@@ -7,7 +7,6 @@ is_true "$(cfg STORAGE_BTRFS_HOME)" || { log "storage.btrfs_home=false，跳过"
 
 HOME_FSTYPE="$(findmnt -no FSTYPE /home 2>/dev/null || true)"
 HOME_SRC="$(findmnt -no SOURCE /home 2>/dev/null || true)"
-HOME_OPTS="$(findmnt -no OPTIONS /home 2>/dev/null || true)"
 HOME_FSROOT="$(findmnt -T /home -no FSROOT 2>/dev/null || true)"
 
 if [[ "$HOME_FSTYPE" != "btrfs" ]]; then
@@ -100,10 +99,10 @@ else
   else
     log "将 /home 切换为 @home（bind 挂载）"
     sudo mount --bind "$TOP_MNT/@home" /home
-    if [[ "$(current_subvol)" == "subvol=@home" || "$(current_subvol)" == "subvol=/@home" ]]; then
+    if [[ "$(current_fsroot)" == "/@home" || "$(current_fsroot)" == "@home" ]]; then
       SWITCHED=1
     else
-      warn "bind 切换后 /home 子卷判定为 ${current_subvol:-未知}"
+      warn "bind 切换后 /home 子卷判定为 ${current_fsroot:-未知}"
     fi
   fi
 fi
