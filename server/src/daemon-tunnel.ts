@@ -377,6 +377,7 @@ export interface DaemonTunnelDependencies {
   readonly computerReachability: ComputerReachabilityService
   /** 注册成功后补发 desiredState=ended 会话的 stop（best-effort；未注入时不做）。 */
   readonly enqueueComputer?: (computerId: number) => void
+  readonly recoverComputer?: (computerId: number) => void
 }
 
 export interface DaemonTunnelOptions {
@@ -760,6 +761,7 @@ export class DaemonTunnelRegistry {
   }): Promise<boolean> {
     const at = this.now()
     let updated = 0
+    let instanceChanged = false
     await this.deps.committedChanges.transaction(this.deps.db.orm, async (tx, changes) => {
       const rows = await tx
         .update(computers)
@@ -783,7 +785,7 @@ export class DaemonTunnelRegistry {
         .returning({ id: computers.id })
       updated = rows.length
       if (updated === 0) return
-      const instanceChanged =
+      instanceChanged =
         input.currentInstanceId !== null && input.currentInstanceId !== input.instanceId
       if (!instanceChanged) return
       // 新 Daemon 实例接管：旧实例上的在途工作已中断，收口为 failed；
@@ -802,7 +804,12 @@ export class DaemonTunnelRegistry {
       for (const session of interrupted) recordSessionChange(changes, 'updated', session)
     })
     if (updated > 0) this.deps.computerReachability.notePersistedEvidence(input.computerId, at)
-    if (updated > 0) queueMicrotask(() => this.deps.enqueueComputer?.(input.computerId))
+    if (updated > 0)
+      queueMicrotask(() => {
+        this.deps.enqueueComputer?.(input.computerId)
+        // 只有真正发生了实例接管才按目标态恢复；同实例重连不重复 ensure。
+        if (instanceChanged) this.deps.recoverComputer?.(input.computerId)
+      })
     return updated > 0
   }
 

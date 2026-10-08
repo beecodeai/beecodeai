@@ -85,6 +85,29 @@ export class SessionCoordinator {
     })
   }
 
+  /**
+   * 新 Daemon 实例接管后按目标态恢复：对该 Computer 所有 active 会话重新 ensure。
+   * 是否真的物化 runtime 由 Daemon 用本机事实过滤（返回 disposition=noop 表示无工作）。
+   * 与 enqueueComputer 一样是 best-effort 的入队，不保证单次投递成功；失败会走 run 的重试退避。
+   */
+  recoverComputer(computerId: number) {
+    if (this.stopped) return
+    void this.trackQuery(async () => {
+      const rows = await this.db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .innerJoin(computers, eq(computers.id, sessions.computerId))
+        .where(
+          and(
+            eq(sessions.computerId, computerId),
+            eq(sessions.desiredState, 'active'),
+            isNull(computers.deletedAt),
+          ),
+        )
+      for (const row of rows) this.enqueueSession(row.id)
+    })
+  }
+
   startup(): Promise<void> {
     return this.trackQuery(async () => {
       const rows = await this.db
@@ -177,13 +200,16 @@ export class SessionCoordinator {
       const controller = new AbortController()
       job.controller = controller
       if (row.desiredState === 'active' && row.deletedAt === null) {
-        await this.client.ensure(
+        const ensured = await this.client.ensure(
           row.computerId,
           { sessionId: id, taskId: row.taskId, agentId: row.agentId },
           requestId,
           controller.signal,
         )
-        await this.client.eventsAvailable(row.computerId, id, requestId, controller.signal)
+        // Daemon 判定该会话当前没有工作时会返回 noop（未物化 runtime），此时不能再调
+        // eventsAvailable——没有 entry 会 SessionNotFound。缺省视为 started，兼容旧 Daemon。
+        if (ensured.disposition !== 'noop')
+          await this.client.eventsAvailable(row.computerId, id, requestId, controller.signal)
       } else {
         await this.client.stop(
           row.computerId,

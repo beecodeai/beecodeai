@@ -12,13 +12,21 @@ describe('daemon session handlers', () => {
     const handlers = createDaemonSessionHandlers(sessionManager)
     await expect(
       handlers.ensure({} as never, { sessionId: 335153, taskId: 1013, agentId: 603396 }),
-    ).resolves.toEqual({ status: 'accepted', lastStatus: 'preparing' })
+    ).resolves.toEqual({
+      status: 'accepted',
+      lastStatus: 'preparing',
+      disposition: 'started',
+    })
     await expect(
       handlers.ensure(
         {} as never,
         { sessionId: 335154, taskId: 1013, agentId: 603396, extra: true } as never,
       ),
-    ).resolves.toEqual({ status: 'accepted', lastStatus: 'preparing' })
+    ).resolves.toEqual({
+      status: 'accepted',
+      lastStatus: 'preparing',
+      disposition: 'started',
+    })
     await expect(
       handlers.stop({} as never, { sessionId: 549306, reason: 'close' }),
     ).resolves.toEqual({ status: 'already_stopped' })

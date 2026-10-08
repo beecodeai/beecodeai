@@ -407,6 +407,49 @@ describe('session coordinator reconciliation', () => {
     await coordinator.stop()
   })
 
+  it('recovers all active sessions on a new Daemon instance and leaves stopped work to enqueueComputer', async () => {
+    const { db, target, computerId } = await coordinatorFixture()
+    await target.client.query(
+      `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","desiredEndedAt","createdAt","updatedAt")
+       VALUES (2,1,1,1,'ended','close',2,1,1)`,
+    )
+    const paths: string[] = []
+    const client = new DaemonClient({
+      transport: transportFromFetch((async (input) => {
+        const path = new URL(String(input)).pathname
+        paths.push(path)
+        return Response.json(
+          path.endsWith('/ensure')
+            ? { status: 'accepted', lastStatus: 'preparing' }
+            : { status: 'accepted' },
+        )
+      }) as typeof fetch),
+    })
+    const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
+    coordinator.recoverComputer(computerId)
+    await until(() => paths.includes('/api/daemon/session/ensure'))
+    await until(() => (coordinator as unknown as { jobs: Map<string, unknown> }).jobs.size === 0)
+    expect(paths).toEqual(['/api/daemon/session/ensure', '/api/daemon/session/eventsAvailable'])
+    await coordinator.stop()
+  })
+
+  it('skips eventsAvailable when the Daemon reports no work (disposition=noop)', async () => {
+    const { db, computerId } = await coordinatorFixture()
+    const paths: string[] = []
+    const client = new DaemonClient({
+      transport: transportFromFetch((async (input) => {
+        paths.push(new URL(String(input)).pathname)
+        return Response.json({ status: 'accepted', lastStatus: 'idle', disposition: 'noop' })
+      }) as typeof fetch),
+    })
+    const coordinator = trackCoordinator(new SessionCoordinator(db, client, 5, 5))
+    coordinator.recoverComputer(computerId)
+    await until(() => paths.includes('/api/daemon/session/ensure'))
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(paths).toEqual(['/api/daemon/session/ensure'])
+    await coordinator.stop()
+  })
+
   it('reconciles desired-ended work on startup and Computer registration', async () => {
     const { db, target, computerId } = await coordinatorFixture()
     await target.client.query(

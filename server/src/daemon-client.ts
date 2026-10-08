@@ -38,11 +38,18 @@ const skillListResponse = z.object({
   ),
 })
 
+// disposition 是任务 43964 新增的可选字段：Daemon 判定当前无工作时返回 noop，Server 跳过
+// eventsAvailable。字段缺省表示 started，兼容 Server 先升级、旧 Daemon 后升级的窗口。
 const ensureResponse = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('accepted'), lastStatus: z.literal('preparing') }),
+  z.object({
+    status: z.literal('accepted'),
+    lastStatus: z.enum(['preparing', 'idle']),
+    disposition: z.enum(['started', 'noop']).optional(),
+  }),
   z.object({
     status: z.literal('already_exists'),
     lastStatus: z.enum(['idle', 'turn_running', 'turn_error']),
+    disposition: z.enum(['started', 'noop']).optional(),
   }),
 ])
 const stopResponse = z.object({ status: z.enum(['stopped', 'already_stopped']) }),

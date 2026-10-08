@@ -64,7 +64,11 @@ describe('SessionManager', () => {
       ),
     )
     expect(results).toEqual(
-      Array.from({ length: 100 }, () => ({ status: 'accepted', lastStatus: 'preparing' })),
+      Array.from({ length: 100 }, () => ({
+        status: 'accepted',
+        lastStatus: 'preparing',
+        disposition: 'started',
+      })),
     )
     expect(prepare).toHaveBeenCalledOnce()
     expect(manager.status([335153])).toEqual({
@@ -88,7 +92,7 @@ describe('SessionManager', () => {
     })
     await expect(
       manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 }),
-    ).resolves.toEqual({ status: 'already_exists', lastStatus: 'idle' })
+    ).resolves.toEqual({ status: 'already_exists', lastStatus: 'idle', disposition: 'started' })
   })
 
   it('does not resolve a workdir until Session preparation has completed', async () => {
@@ -324,7 +328,11 @@ describe('SessionManager runtime observations', () => {
     })
     await expect(
       manager.ensure({ sessionId: 788087, taskId: 1013, agentId: 603396 }),
-    ).resolves.toEqual({ status: 'already_exists', lastStatus: 'turn_error' })
+    ).resolves.toEqual({
+      status: 'already_exists',
+      lastStatus: 'turn_error',
+      disposition: 'started',
+    })
     expect(changes.at(-1)).toBe('turn_error')
     expect(close).not.toHaveBeenCalled()
   })

@@ -15,6 +15,7 @@ export const Methods = {
   acceptance: {
     terminateWorker: 'daemon/acceptance/terminateWorker',
     terminateSelf: 'daemon/acceptance/terminateSelf',
+    terminateSelfGracefully: 'daemon/acceptance/terminateSelfGracefully',
   },
   pullRequest: {
     view: 'daemon/pullRequest/view',

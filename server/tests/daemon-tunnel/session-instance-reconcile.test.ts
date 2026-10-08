@@ -1,15 +1,17 @@
 import { asc, eq } from 'drizzle-orm'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { sessions } from '../../src/db/schema.js'
 import { type DaemonSeamHarness, startDaemonSeamHarness } from './harness.js'
 
 let harness: DaemonSeamHarness
 let loseNextRegistrationCas = false
 let casRaceCounter = 0
+const recoverComputer = vi.fn()
 
 beforeAll(async () => {
   harness = await startDaemonSeamHarness({
     instanceId: 'inst-old',
+    recoverComputer,
     registryOptions: {
       beforeRegistration: async ({ computerId }) => {
         if (!loseNextRegistrationCas) return
@@ -51,8 +53,12 @@ describe('Daemon instance change reconciles in-flight Sessions', () => {
       [harness.computerId],
     )
 
+    recoverComputer.mockClear()
     await harness.restartDaemon('inst-new')
     await harness.waitForReachable(20000)
+
+    // 实例接管后按目标态恢复：对 active 会话触发 recoverComputer。
+    await vi.waitFor(() => expect(recoverComputer).toHaveBeenCalledWith(harness.computerId))
 
     const statuses = await harness.db.orm
       .select({ id: sessions.id, lastStatus: sessions.lastStatus })
@@ -71,14 +77,18 @@ describe('Daemon instance change reconciles in-flight Sessions', () => {
 
   it('does not fail Sessions when the same instance reconnects', async () => {
     await harness.target.query(`UPDATE "sessions" SET "lastStatus"='turn_running' WHERE "id"=103`)
+    recoverComputer.mockClear()
     await harness.restartDaemon('inst-new')
     await harness.waitForReachable(20000)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(recoverComputer).not.toHaveBeenCalled()
     expect(await statusOf(103)).toEqual({ id: 103, lastStatus: 'turn_running' })
   })
 
   it('does not reconcile in-flight Sessions when the registration CAS loses to a concurrent instance', async () => {
     await harness.target.query(`UPDATE "sessions" SET "lastStatus"='turn_running' WHERE "id"=102`)
     loseNextRegistrationCas = true
+    recoverComputer.mockClear()
     const racesBefore = casRaceCounter
     try {
       await harness.restartDaemon('inst-old')
@@ -92,6 +102,7 @@ describe('Daemon instance change reconciles in-flight Sessions', () => {
     expect(casRaceCounter).toBe(racesBefore + 1)
     // 注册未成功，不得产生任何收口（否则会给出假 session.updated 事件）。
     expect(harness.registry.isReachable(harness.computerId)).toBe(false)
+    expect(recoverComputer).not.toHaveBeenCalled()
     expect(await statusOf(102)).toEqual({ id: 102, lastStatus: 'turn_running' })
   })
 })

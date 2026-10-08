@@ -116,6 +116,7 @@ export function createServerDependencies(
     committedChanges,
     computerReachability,
     enqueueComputer: (computerId) => coordinator.enqueueComputer(computerId),
+    recoverComputer: (computerId) => coordinator.recoverComputer(computerId),
   })
   const daemonTransport: DaemonTransport = options.daemonTransport ?? daemonTunnel
   tunnelReachable = (computerId) => daemonTransport.isReachable(computerId)

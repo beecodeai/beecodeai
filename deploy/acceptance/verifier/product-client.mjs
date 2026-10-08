@@ -67,6 +67,10 @@ export class ProductClient {
     return this.rpc('acceptance/terminateDaemon', params, { dangerous: true })
   }
 
+  restartDaemonGracefully(params) {
+    return this.rpc('acceptance/restartDaemonGracefully', params, { dangerous: true })
+  }
+
   createProvider(params) {
     return this.rpc('modelProvider/create', params)
   }

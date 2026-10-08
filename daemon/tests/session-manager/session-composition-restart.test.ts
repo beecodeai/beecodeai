@@ -396,6 +396,84 @@ describe('Session composition restart boundary', () => {
     database.closeDatabase()
   })
 
+  it('injects the restart continuation prompt when the previous generation was interrupted in flight', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'session-composition-continuation-'))
+    dirs.push(dir)
+    vi.stubEnv('BEECODEAI_ENV', 'test')
+    vi.stubEnv('BEECODEAI_DB_PATH', join(dir, 'daemon.db'))
+    vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
+    const database = await import('../../src/db/database')
+    const checkpoints = await import('../../src/db/session-checkpoints')
+    const { taskSessionsDir } = await import('../../src/services/task-paths')
+    const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
+    const { RESTART_CONTINUATION_PROMPT } = await import('../../src/session/restart-continuation')
+    const { createSessionComposition } = await import(
+      '../../src/session-manager/session-composition'
+    )
+    const db = database.getDatabase()
+    checkpoints.bindSessionCheckpoint(db, {
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      runtimeType: 'claude',
+      runtimeSessionId: 'runtime-1',
+    })
+    checkpoints.advanceConsumedEventId(db, 335153, 12)
+    vi.stubGlobal('fetch', strictCompositionFetch(validContext(dir)))
+
+    // 上一代被 daemon 停机中断：TurnEnded(interrupted) + daemon_shutdown 且 closeInfo.status=turn-running。
+    const sessionsDir = taskSessionsDir(1013)
+    await mkdir(sessionsDir, { recursive: true })
+    const storePath = join(sessionsDir, '335153.sqlite')
+    const writer = new SessionMessageWriter(335153, storePath)
+    for (const fact of [
+      { type: 'TurnStarted', turnId: 1 },
+      { type: 'InputConsumed', inputId: 'evt:12' },
+      { type: 'TurnEnded', outcome: 'completed', turnId: 1, interrupted: true },
+      {
+        type: 'SessionTerminated',
+        reason: 'closed',
+        closeInfo: { closeCause: 'daemon_shutdown', status: 'turn-running' },
+      },
+    ])
+      writer.append(
+        {
+          runtimeType: 'claude',
+          kind: 'raw',
+          contentType: 'control_fact',
+          refSeq: null,
+          content: JSON.stringify(fact),
+        },
+        [],
+      )
+    writer.close()
+
+    const prompt = vi.fn(async () => ({ disposition: 'accepted' as const }))
+    const createWorker = vi.fn(async () => ({
+      handle: { runtimeSessionId: 'runtime-1', prompt, close: vi.fn(async () => undefined) },
+      messageStorePath: storePath,
+      activate: vi.fn(async () => undefined),
+      abort: vi.fn(async () => undefined),
+      warnings: [],
+    }))
+    const built = createSessionComposition({
+      db,
+      registry: new SessionRegistry({ idleTimeoutMs: 0 }),
+      getComputerConfig: configuredComputer,
+      materialize: vi.fn(),
+      rollback: vi.fn(),
+      credentialRoot: join(dir, 'credentials'),
+      createWorker: createWorker as never,
+      prepareWorkdir: vi.fn(async () => dir),
+    })
+
+    await built.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await built.manager.waitForBackground(335153)
+    await vi.waitFor(() => expect(prompt).toHaveBeenCalled())
+    expect(prompt.mock.calls[0][0].text).toContain(RESTART_CONTINUATION_PROMPT)
+    database.closeDatabase()
+  })
+
   it('fails before Worker creation when the immutable checkpoint ownership differs', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'session-composition-binding-conflict-'))
     dirs.push(dir)

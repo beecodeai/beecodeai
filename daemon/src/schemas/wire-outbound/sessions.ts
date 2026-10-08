@@ -85,10 +85,16 @@ const SessionCheckpointOutSchema = z
   .nullable()
 
 export const EnsureSessionResponseSchema = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('accepted'), lastStatus: z.literal('preparing') }),
+  z.object({
+    status: z.literal('accepted'),
+    lastStatus: z.enum(['preparing', 'idle']),
+    // started = 已开始 prepare；noop = 无工作，未物化 runtime（任务 43964）。
+    disposition: z.enum(['started', 'noop']).optional(),
+  }),
   z.object({
     status: z.literal('already_exists'),
     lastStatus: z.enum(['idle', 'turn_running', 'turn_error']),
+    disposition: z.enum(['started']).optional(),
   }),
 ])
 

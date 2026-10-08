@@ -86,6 +86,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
     const acceptance = createAcceptanceHandlers(options.acceptanceOperations)
     router.register(Methods.acceptance.terminateWorker, acceptance.terminateWorker)
     router.register(Methods.acceptance.terminateSelf, acceptance.terminateSelf)
+    router.register(Methods.acceptance.terminateSelfGracefully, acceptance.terminateSelfGracefully)
   }
 
   const session = options.sessionManager
