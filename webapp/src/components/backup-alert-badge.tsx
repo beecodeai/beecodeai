@@ -4,7 +4,7 @@ import type { BackupAlert } from '@/lib/sdk/modules/server'
 /**
  * 首页左上角备份角标。
  *
- * 只在 alert.active 时渲染（备份失败 / 备份未执行）；与电脑健康角标并列、各自独立点击，不聚合。
+ * 只在 alert.active 时渲染（如备份失败 / 备份未执行 / 上次未完成 / 恢复演练陈旧）；与电脑健康角标并列、各自独立点击，不聚合。
  * 可见性（仅超管）由调用方决定：非超管直接传 alert=null。
  */
 export function BackupAlertBadge({
