@@ -126,6 +126,21 @@
   user-select: text;
 }
 
+/*
+ * 单行展示文本：内容超过一行时横向滚动，不折行、不截断。
+ *
+ * 只用于用户需要在此处读全的主信息（标题 / 名称 / 关键值 / 列表选项主标签）；
+ * 次要信息、有界短值、选择器触发器、居中标题与固定宽度徽标保持 truncate。
+ * 规则来源：#43940 Boss 评论 224222 / 224135，任务 #43950。
+ * - min-width:0 让 flex/grid 子项可以收缩，溢出时才会真正滚动
+ * - 不改 text-align，短内容仍按元素原有的左/右/居中对齐
+ */
+.text-scroll {
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+
 /* Shared Markdown typography theme. Keep product colors independent of prose defaults. */
 .markdown-body.prose {
   --tw-prose-body: var(--foreground);

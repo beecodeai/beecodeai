@@ -30,7 +30,7 @@ const ModelCard: FC<{ group: PerformanceGroup; providerName: string; onOpen: () 
       className="relative w-full rounded-2xl bg-background p-4 pr-7 text-left shadow-sm active:bg-muted"
     >
       <div className="flex items-baseline justify-between gap-2">
-        <span className="min-w-0 truncate text-[15px] font-semibold text-foreground">
+        <span className="min-w-0 text-scroll text-[15px] font-semibold text-foreground">
           {group.requestedModel ?? '未知模型'}
         </span>
         <span className="max-w-[45%] shrink-0 truncate rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">

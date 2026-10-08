@@ -75,7 +75,7 @@ export const RequestList: FC = () => {
                 className="flex w-full items-center justify-between gap-3 border-b border-border px-4 py-3 text-left last:border-b-0 active:bg-muted"
               >
                 <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium text-foreground">
+                  <span className="block text-scroll text-sm font-medium text-foreground">
                     {record.requestedModel ?? record.requestPath ?? '未知请求'}
                   </span>
                   <span className="mt-0.5 block text-[11px] text-muted-foreground">{meta}</span>

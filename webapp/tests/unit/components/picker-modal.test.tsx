@@ -17,7 +17,7 @@ describe('PickerModal 长名称截断', () => {
       />,
     )
 
-    expect(screen.getByText(label)).toHaveClass('truncate', 'min-w-0')
+    expect(screen.getByText(label)).toHaveClass('text-scroll', 'min-w-0')
     expect(screen.getByText(subtitle)).toHaveClass('truncate')
     expect(screen.getByText('推荐')).toHaveClass('shrink-0')
   })

@@ -144,7 +144,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
           <section className="rounded-2xl bg-background shadow-sm">
             <div className="p-4 pb-3">
               <div className="flex items-center gap-2">
-                <h2 className="min-w-0 truncate text-xl font-semibold">{data.computer.name}</h2>
+                <h2 className="min-w-0 text-scroll text-xl font-semibold">{data.computer.name}</h2>
                 {canManage && (
                   <button
                     type="button"
@@ -170,7 +170,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
                 <span className="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
                   ID {data.computerId}
                 </span>
-                <span className="inline-flex max-w-full items-center truncate rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                <span className="inline-flex max-w-full items-center text-scroll rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">
                   归属 {data.computer.ownerDisplayName ?? '未设置'}
                 </span>
               </div>
@@ -180,7 +180,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
                 <div className="space-y-2 border-t border-border px-4 py-3 text-xs">
                   <div className="flex items-center justify-between gap-3">
                     <span className="shrink-0 text-muted-foreground">版本</span>
-                    <span className="truncate font-mono" title={currentBuildText}>
+                    <span className="text-scroll font-mono" title={currentBuildText}>
                       {currentBuildText}
                     </span>
                   </div>

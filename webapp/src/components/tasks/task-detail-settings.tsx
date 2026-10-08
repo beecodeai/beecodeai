@@ -602,7 +602,7 @@ function LabelValue({ label, value, warn }: { label: string; value: ReactNode; w
       <span className="shrink-0 text-[15px] text-[#344054]">{label}</span>
       <span
         className={cn(
-          'ml-auto min-w-0 truncate text-[15px]',
+          'ml-auto min-w-0 text-scroll text-[15px]',
           warn ? 'text-amber-700' : 'text-[#344054]',
         )}
       >
@@ -714,7 +714,7 @@ function RepoField({
     <div className="flex min-h-[52px] items-center gap-3 px-4 py-3">
       <span className="shrink-0 text-[15px] text-[#344054]">代码库</span>
       <span className="ml-auto flex min-w-0 items-center gap-1">
-        <span className="truncate text-[15px] text-[#344054]">{value}</span>
+        <span className="text-scroll text-[15px] text-[#344054]">{value}</span>
         {lockReason && <InfoButton text={lockReason} label="代码库不可更换说明" />}
       </span>
     </div>
@@ -805,7 +805,7 @@ function Kv({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between gap-3">
       <span className="shrink-0 text-muted-foreground">{label}</span>
-      <span className="min-w-0 truncate text-right text-[#344054]">{value}</span>
+      <span className="min-w-0 text-scroll text-right text-[#344054]">{value}</span>
     </div>
   )
 }

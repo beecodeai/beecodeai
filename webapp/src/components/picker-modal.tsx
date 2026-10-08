@@ -269,7 +269,7 @@ export function PickerModal({
                 )}
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center text-[17px] text-foreground">
-                    <span className="min-w-0 truncate">{item.label}</span>
+                    <span className="min-w-0 text-scroll">{item.label}</span>
                     {item.badge && (
                       <span className="ml-2 shrink-0 align-[2px] rounded-md bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-700">
                         {item.badge}

@@ -113,7 +113,7 @@ function NavCard({ label, onClick }: { label: string; onClick: () => void }) {
       onClick={onClick}
       className="flex w-full items-center gap-2 rounded-xl border border-border bg-background px-3.5 py-3 text-left active:bg-muted/50"
     >
-      <span className="min-w-0 flex-1 truncate text-[15px] font-medium text-foreground">
+      <span className="min-w-0 flex-1 text-scroll text-[15px] font-medium text-foreground">
         {label}
       </span>
       <ChevronRight size={18} className="shrink-0 text-muted-foreground/60" />

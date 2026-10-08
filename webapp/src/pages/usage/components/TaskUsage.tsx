@@ -16,7 +16,7 @@ const TaskRow: FC<{ task: UsageTaskRow; onClick: () => void }> = ({ task, onClic
     className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-muted/50"
   >
     <div className="min-w-0 flex-1">
-      <div className="truncate text-sm font-medium text-foreground">{task.taskTitle}</div>
+      <div className="text-scroll text-sm font-medium text-foreground">{task.taskTitle}</div>
       <div className="mt-0.5 truncate text-xs text-muted-foreground">
         {task.agentName} · {task.sessionCount} 个对话 · 命中 {formatPercent(task.cacheHitRate)}
       </div>

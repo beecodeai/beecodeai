@@ -77,7 +77,7 @@ export function TaskOwnerSheet({
               <div className="flex items-center justify-between rounded-xl border border-border px-4 py-3">
                 <span
                   className={cn(
-                    'truncate text-[16px]',
+                    'text-scroll text-[16px]',
                     ownerAccessDenied ? 'text-amber-700' : 'text-foreground',
                   )}
                 >

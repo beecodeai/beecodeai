@@ -147,7 +147,7 @@ export function TaskCredentialCard({
           <div className="mt-1">
             {rows.map((row) => (
               <div key={row.id} className="flex min-h-[44px] items-center gap-2">
-                <span className="min-w-0 flex-1 truncate text-[15px] text-[#101828]">
+                <span className="min-w-0 flex-1 text-scroll text-[15px] text-[#101828]">
                   {row.label}
                 </span>
                 <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">

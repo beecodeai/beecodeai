@@ -91,7 +91,7 @@ export function AgentsList() {
               >
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-[17px] leading-6 font-bold text-foreground min-w-0 truncate">
+                    <span className="text-[17px] leading-6 font-bold text-foreground min-w-0 text-scroll">
                       {agent.name}
                     </span>
                     <RuntimeLogo runtimeType={agent.runtimeType} />

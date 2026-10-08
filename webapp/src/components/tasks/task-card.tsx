@@ -54,7 +54,7 @@ export function TaskCard({ task, isUnread, isMentioned, isActive, onClick }: Tas
               <CornerDownRight size={14} className="shrink-0 text-slate-400" aria-hidden="true" />
             )}
             <span
-              className={`min-w-0 truncate text-[16px] leading-snug ${
+              className={`min-w-0 text-scroll text-[16px] leading-snug ${
                 isUnread ? 'font-semibold text-slate-900' : 'font-medium text-slate-900'
               }`}
             >

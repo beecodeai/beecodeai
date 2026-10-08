@@ -143,7 +143,9 @@ export function ComputersList() {
                   <div className="flex items-start gap-2.5">
                     <div className="min-w-0 flex-1">
                       <div className="flex min-w-0 items-center gap-2">
-                        <h2 className="min-w-0 truncate text-lg font-semibold">{computer.name}</h2>
+                        <h2 className="min-w-0 text-scroll text-lg font-semibold">
+                          {computer.name}
+                        </h2>
                         <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                           归属 {computer.ownerDisplayName ?? '未设置'}
                         </span>
@@ -151,7 +153,7 @@ export function ComputersList() {
                       {(version !== null || upgradeAvailable) && (
                         <div className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
                           {version !== null && (
-                            <span className="min-w-0 flex-1 truncate" title={version}>
+                            <span className="min-w-0 flex-1 text-scroll" title={version}>
                               {`版本 ${version}`}
                             </span>
                           )}
@@ -208,7 +210,7 @@ export function ComputersList() {
                       <div className={cn('mt-3 space-y-2.5', lastKnown && 'opacity-60')}>
                         <div className="flex items-center justify-between gap-3">
                           <span className="shrink-0 text-xs text-muted-foreground">磁盘</span>
-                          <span className="min-w-0 truncate text-sm text-muted-foreground">
+                          <span className="min-w-0 text-scroll text-sm text-muted-foreground">
                             {resource.disk.status === 'unavailable' ? (
                               '暂不可获取'
                             ) : (
@@ -230,7 +232,7 @@ export function ComputersList() {
                         </div>
                         <div className="flex items-center justify-between gap-3">
                           <span className="shrink-0 text-xs text-muted-foreground">内存</span>
-                          <span className="min-w-0 truncate text-sm text-muted-foreground">
+                          <span className="min-w-0 text-scroll text-sm text-muted-foreground">
                             {resource.systemMemory ? (
                               <>
                                 已用{' '}

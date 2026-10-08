@@ -73,7 +73,7 @@ function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-h-[52px] items-center justify-between gap-4 px-4 py-3">
       <span className="text-[17px] text-foreground">{label}</span>
-      <span className="min-w-0 truncate text-sm text-muted-foreground">{value}</span>
+      <span className="min-w-0 text-scroll text-sm text-muted-foreground">{value}</span>
     </div>
   )
 }

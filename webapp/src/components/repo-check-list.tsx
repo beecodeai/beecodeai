@@ -110,7 +110,7 @@ export function RepoCheckList({
                   {checked && <Check size={14} className="stroke-[3]" />}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] text-foreground">{repo.name}</span>
+                  <span className="block text-scroll text-[15px] text-foreground">{repo.name}</span>
                   <span className="block truncate text-[13px] text-muted-foreground">
                     {repoSourceLabel(repo)}
                   </span>

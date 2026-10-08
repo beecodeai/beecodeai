@@ -69,7 +69,7 @@ export function ResourceSection({
               <PsiPill label="IO" level={resource.guard.psi.io} />
             </div>
           ) : (
-            <span className="ml-auto min-w-0 overflow-x-auto text-right text-sm text-muted-foreground whitespace-nowrap">
+            <span className="ml-auto min-w-0 text-scroll text-right text-sm text-muted-foreground">
               未启用资源隔离，无法统计会话资源压力
             </span>
           )}

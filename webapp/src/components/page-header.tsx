@@ -44,7 +44,7 @@ export function PageHeader({
           <ArrowLeft size={20} />
         </Button>
       )}
-      <h1 className="min-w-0 truncate text-lg font-bold text-foreground">{title}</h1>
+      <h1 className="min-w-0 text-scroll text-lg font-bold text-foreground">{title}</h1>
       {rightAction && <div className="ml-auto">{rightAction}</div>}
     </header>
   )

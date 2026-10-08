@@ -139,7 +139,7 @@ export function CredentialsList() {
                       <Key size={18} className="text-accent-foreground" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="truncate text-[17px] font-medium text-foreground">
+                      <div className="text-scroll text-[17px] font-medium text-foreground">
                         {credential.name}
                       </div>
                       {credential.scope === 'task' && credential.taskTitle && (

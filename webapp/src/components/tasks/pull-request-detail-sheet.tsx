@@ -420,7 +420,7 @@ export function PullRequestDetailSheet({
                   >
                     <Laptop className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[17px] font-semibold leading-6">
+                      <span className="block text-scroll text-[17px] font-semibold leading-6">
                         {computer.name}
                       </span>
                       <span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
@@ -456,7 +456,7 @@ export function PullRequestDetailSheet({
     !selectingComputer && executionComputer ? (
       <div className="flex items-center gap-1.5 pb-1 text-xs text-muted-foreground">
         <Laptop className="size-3.5 shrink-0" aria-hidden="true" />
-        <span className="min-w-0 truncate">由 {executionComputer.name} 执行</span>
+        <span className="min-w-0 text-scroll">由 {executionComputer.name} 执行</span>
         {!merging && (
           <button
             type="button"
@@ -485,7 +485,7 @@ export function PullRequestDetailSheet({
                   <span className="flex min-w-0 flex-1 items-baseline gap-x-1.5">
                     <span className="shrink-0 font-semibold">变更 #{link.number}</span>
                     <span aria-hidden="true">·</span>
-                    <span className="min-w-0 truncate" title={link.repositoryPath}>
+                    <span className="min-w-0 text-scroll" title={link.repositoryPath}>
                       {link.repositoryPath}
                     </span>
                   </span>

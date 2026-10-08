@@ -79,7 +79,7 @@ export const TrafficView: FC<{ summary: PerformanceSummary }> = ({ summary }) =>
             groups.map((group) => (
               <div key={group.key} className="border-b border-border px-4 py-3 last:border-b-0">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="min-w-0 truncate text-sm font-medium text-foreground">
+                  <span className="min-w-0 text-scroll text-sm font-medium text-foreground">
                     {group.model}
                   </span>
                   <span className="ml-3 shrink-0 text-sm font-semibold tabular-nums text-foreground">

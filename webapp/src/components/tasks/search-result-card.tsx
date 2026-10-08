@@ -12,7 +12,7 @@ export function SearchResultCard({ item, onClick }: { item: TaskSearchItem; onCl
       className="block w-full px-4 py-3 text-left transition-colors active:bg-slate-50"
       aria-label={`打开任务 ${item.task.title}`}
     >
-      <div className="truncate text-[16px] font-semibold leading-6 text-slate-900">
+      <div className="text-scroll text-[16px] font-semibold leading-6 text-slate-900">
         {item.task.title}
       </div>
       <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[12px] leading-5 text-slate-400">

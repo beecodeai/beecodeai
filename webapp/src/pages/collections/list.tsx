@@ -84,7 +84,7 @@ export function CollectionsList() {
                     <Star size={22} className="text-yellow-600" />
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-[17px] font-medium text-foreground truncate">
+                    <div className="text-[17px] font-medium text-foreground text-scroll">
                       {defaultCollection.name}
                     </div>
                     <div className="text-xs text-muted-foreground mt-0.5">
@@ -123,7 +123,7 @@ export function CollectionsList() {
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <div className="text-[17px] font-medium text-foreground truncate">
+                        <div className="text-[17px] font-medium text-foreground text-scroll">
                           {collection.name}
                         </div>
                         <div className="flex items-center gap-1 text-xs text-muted-foreground mt-0.5 truncate">
