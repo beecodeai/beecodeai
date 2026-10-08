@@ -88,7 +88,7 @@ interface TaskInputBarProps {
   autoFollowUpEnabled?: boolean
   autoFollowUpPending?: boolean
   onToggleAutoFollowUp?: (enabled: boolean) => void
-  /** 当前用户 id（人类候选排除自己用；测试环境可不传） */
+  /** 当前用户 id（用户候选排除自己用；测试环境可不传） */
   currentUserId?: number
 }
 

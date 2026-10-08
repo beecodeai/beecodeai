@@ -18,7 +18,7 @@ function comment(id: number, content: string): TaskEvent {
     taskId: 1013,
     type: 'comment',
     authorId: null,
-    authorType: 'human',
+    authorType: 'user',
     authorTaskId: null,
     createdAt: id,
     content,

@@ -113,7 +113,7 @@ describe('PostgreSQL task event transaction', () => {
         linkTasks: typeof import('../../src/workflow-routes.js')['linkTasks']
       }
     ).linkTasks
-    const author = { type: 'human', id: null, taskId: null } as const
+    const author = { type: 'user', id: null, taskId: null } as const
 
     await Promise.all([
       publisher.transaction(orm, (tx, changes) => linkTasks(tx, changes, 1, 2, author)),
@@ -145,7 +145,7 @@ describe('PostgreSQL task event transaction', () => {
         {
           taskId: 1,
           type: 'comment',
-          author: { type: 'human', id: null, taskId: null },
+          author: { type: 'user', id: null, taskId: null },
           content: 'committed',
           at: 11,
         },
@@ -176,7 +176,7 @@ describe('PostgreSQL task event transaction', () => {
           {
             taskId: 1,
             type: 'comment',
-            author: { type: 'human', id: null, taskId: null },
+            author: { type: 'user', id: null, taskId: null },
             content: 'rolled back',
             at: 12,
           },
@@ -201,7 +201,7 @@ describe('PostgreSQL task event transaction', () => {
       recordTaskEvent(tx, {
         taskId: 1,
         type: 'comment',
-        author: { type: 'human', id: null, taskId: null },
+        author: { type: 'user', id: null, taskId: null },
         content: 'hello',
         at: 10,
       }),

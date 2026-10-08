@@ -17,7 +17,7 @@ function event(overrides: Partial<TaskEvent> & Pick<TaskEvent, 'type'>): TaskEve
     id: 1,
     taskId: 1017,
     authorId: null,
-    authorType: 'human',
+    authorType: 'user',
     authorTaskId: null,
     createdAt: 1,
     content: 'please respond',

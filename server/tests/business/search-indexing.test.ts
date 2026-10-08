@@ -105,7 +105,7 @@ describe('Event search outbox boundary', () => {
       Array.from({ length: 998 }, (_, index) => ({
         taskId: 1,
         type: 'comment',
-        authorType: 'human',
+        authorType: 'user',
         createdAt: index + 2,
         content: `existing-${index + 1}`,
       })),
@@ -115,7 +115,7 @@ describe('Event search outbox boundary', () => {
       recordTaskEvent(tx, {
         taskId: 1,
         type: 'comment',
-        author: { type: 'human', id: null, taskId: null },
+        author: { type: 'user', id: null, taskId: null },
         content: '   ',
         at: 2_000,
       }),
@@ -124,7 +124,7 @@ describe('Event search outbox boundary', () => {
       recordTaskEvent(tx, {
         taskId: 1,
         type: 'comment',
-        author: { type: 'human', id: null, taskId: null },
+        author: { type: 'user', id: null, taskId: null },
         content: 'indexed event',
         at: 2_001,
       }),
@@ -133,7 +133,7 @@ describe('Event search outbox boundary', () => {
       recordTaskEvent(tx, {
         taskId: 1,
         type: 'comment',
-        author: { type: 'human', id: null, taskId: null },
+        author: { type: 'user', id: null, taskId: null },
         content: 'not indexed',
         at: 2_002,
       }),
@@ -155,7 +155,7 @@ describe('Event search outbox boundary', () => {
         await recordTaskEvent(tx, {
           taskId: 1,
           type: 'comment',
-          author: { type: 'human', id: null, taskId: null },
+          author: { type: 'user', id: null, taskId: null },
           content: 'rolled back',
           at: 10,
         })
@@ -189,7 +189,7 @@ describe('Event search outbox boundary', () => {
       recordTaskEvent(tx, {
         taskId: 2,
         type: 'comment',
-        author: { type: 'human', id: null, taskId: null },
+        author: { type: 'user', id: null, taskId: null },
         content: 'must stay hidden',
         at: 10,
       }),

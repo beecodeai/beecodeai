@@ -194,7 +194,7 @@ describe.sequential('audit device & agent end-to-end', () => {
     const rows = await auditRows('computer/create')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       actorAgentId: null,
       actorName: ownerName,
@@ -215,7 +215,7 @@ describe.sequential('audit device & agent end-to-end', () => {
     const rows = await auditRows('computer/installConfig')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       targetType: 'computer',
       targetId: String(id),
@@ -239,7 +239,7 @@ describe.sequential('audit device & agent end-to-end', () => {
     const rows = await auditRows('daemon/computer/enroll')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       actorAgentId: null,
       actorName: ownerName,
@@ -386,7 +386,7 @@ describe.sequential('audit device & agent end-to-end', () => {
     const rows = await auditRows('agent/create')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       targetType: 'agent',
       targetId: String(id),
@@ -440,7 +440,7 @@ describe.sequential('audit device & agent end-to-end', () => {
     const rows = await auditRows('agent/delete')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       targetType: 'agent',
       targetId: String(id),
@@ -458,7 +458,7 @@ describe.sequential('audit device & agent end-to-end', () => {
     const rows = await auditRows('computer/delete')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       targetType: 'computer',
       targetId: String(id),

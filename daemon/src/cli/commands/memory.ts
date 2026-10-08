@@ -96,7 +96,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
   memory
     .command('record')
     .description('记录一条记忆草稿（新建 / 强化 / 遗忘）')
-    .requiredOption('--event <id>', '锚定的人类评论事件 ID', parsePositiveId)
+    .requiredOption('--event <id>', '锚定的用户评论事件 ID', parsePositiveId)
     .requiredOption('--source-text <text>', '该评论里的逐字原话，≤40t')
     .option('--scope <scope>', 'user 或 repo（仅新建时必填）', parseMemoryScope)
     .option('--reinforce <id>', '跨任务强化目标记忆 ID', parsePositiveId)
@@ -210,7 +210,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
   // memory delete
   memory
     .command('delete')
-    .description('删除一条记忆（human / 特权 Agent）')
+    .description('删除一条记忆（用户 / 特权 Agent）')
     .argument('<id>', '记忆条目 ID', parsePositiveId)
     .action(
       withErrorHandling(async (id: number) => {

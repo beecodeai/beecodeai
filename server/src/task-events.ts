@@ -12,7 +12,7 @@ import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-cha
 import { mergeCredentialIds, resolveTaskCredentialIds } from './task-credentials.js'
 
 export type Author =
-  | { type: 'human'; id: number | null; taskId: null }
+  | { type: 'user'; id: number | null; taskId: null }
   | { type: 'system'; id: null; taskId: null }
   | { type: 'agent'; id: number; taskId: number }
 
@@ -100,13 +100,13 @@ export function taskEventAuthor(row: Record<string, unknown>): Author {
       taskId: Number(row.authorTaskId),
     }
   }
-  if (authorType === 'human') {
+  if (authorType === 'user') {
     if (
       row.authorTaskId !== null ||
       (row.authorId !== null && (!Number.isInteger(row.authorId) || Number(row.authorId) <= 0))
     )
-      throw new Error('Invalid human event author')
-    return { type: 'human', id: row.authorId === null ? null : Number(row.authorId), taskId: null }
+      throw new Error('Invalid user event author')
+    return { type: 'user', id: row.authorId === null ? null : Number(row.authorId), taskId: null }
   }
   if (authorType === 'system') {
     if (row.authorId !== null || row.authorTaskId !== null)
@@ -197,7 +197,7 @@ export async function recordTaskEvent(
     updates.executorAgentId = agentTask.executorAgentId
     updates.reviewerAgentId = agentTask.reviewerAgentId
     // 「有 Agent 必有负责人」：owner 为空且本次有新 assign/resume 时，
-    // 按顺序取第一个库候选：人类操作人 → Agent 跨任务继承来源任务负责人
+    // 按顺序取第一个库候选：用户操作人 → Agent 跨任务继承来源任务负责人
     // → 入组 Agent 的电脑 owner（不覆盖已有的负责人）。
     if (task.ownerUserId === null) {
       const appliedChanges =
@@ -214,10 +214,10 @@ export async function recordTaskEvent(
       )
       if (firstAssigned) {
         const repoId = Number(task.repoId)
-        // 负责人按顺序取第一个库候选：人类操作人 → Agent 跨任务继承来源任务负责人
+        // 负责人按顺序取第一个库候选：用户操作人 → Agent 跨任务继承来源任务负责人
         // → 入组 Agent 的电脑 owner。
         const operatorUserId =
-          agentChangeAuthor !== null && agentChangeAuthor.type === 'human'
+          agentChangeAuthor !== null && agentChangeAuthor.type === 'user'
             ? agentChangeAuthor.id
             : null
         if (operatorUserId !== null && (await isRepoOwnerCandidate(tx, repoId, operatorUserId))) {
@@ -324,8 +324,8 @@ export async function recordTaskEvent(
 
   if ((input.type === 'comment' || input.type === 'workflow_action') && input.content) {
     const mentions = extractMentions(input.content)
-    // 仅 human 作者的评论/流程动作声明凭证（D3）：Agent 作者的 mention 不并入声明集。
-    if (input.author.type === 'human') {
+    // 仅 user 作者的评论/流程动作声明凭证（D3）：Agent 作者的 mention 不并入声明集。
+    if (input.author.type === 'user') {
       const resolvedCredentialIds = await resolveTaskCredentialIds(
         tx,
         input.taskId,

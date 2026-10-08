@@ -57,7 +57,7 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
             type: 'workflow_action',
             workflowAction: params.workflowAction,
             authorId: null,
-            authorType: 'human',
+            authorType: 'user',
             createdAt: Date.now(),
             oldStage: task?.workflowStage ?? 'discussing',
             newStage: getWorkflowActionTarget(
@@ -74,7 +74,7 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
             taskId: params.taskId,
             type: 'comment',
             authorId: null,
-            authorType: 'human',
+            authorType: 'user',
             createdAt: Date.now(),
             content: params.content,
             pendingAgentChanges: params.agentChanges,

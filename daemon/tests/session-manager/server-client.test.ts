@@ -506,7 +506,7 @@ describe('SessionServerClient task event catch-up', () => {
     taskId: 1013,
     type: 'comment',
     authorId: null,
-    authorType: 'human',
+    authorType: 'user',
     authorTaskId: null,
     createdAt: 3,
     content: 'hello',

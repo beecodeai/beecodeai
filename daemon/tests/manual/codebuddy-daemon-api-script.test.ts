@@ -76,7 +76,7 @@ describe('CodeBuddy daemon API e2e script helpers', () => {
     expect(buildTriggerCommentParams({ taskId: 1013, agentId: 603396, content: 'ping' })).toEqual({
       taskId: 1013,
       authorId: 613681,
-      authorType: 'human',
+      authorType: 'user',
       content: '[@603396](mention://agent/603396) ping',
     })
   })

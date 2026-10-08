@@ -58,7 +58,7 @@ interface RepoBase {
 
 export interface RepoListResponse extends RepoBase {
   /** 成员数 = repoMembers 全部行（与 repo/get.members 同口径） */
-  humanMemberCount: number
+  userMemberCount: number
   /** Agent 数 = status=active 的 Agent 数 */
   agentCount: number
   initSource: 'repo_file' | 'database'

@@ -172,7 +172,7 @@ it('reactivates the session in the same transaction that records an agent-visibl
       {
         taskId: 1,
         type: 'comment',
-        author: { type: 'human', id: null, taskId: null },
+        author: { type: 'user', id: null, taskId: null },
         content: 'continue',
         at: 20,
       },
@@ -203,7 +203,7 @@ it('reopens a task with every agent paused and no active session', async () => {
       {
         taskId: 1,
         type: 'task_reopened',
-        author: { type: 'human', id: null, taskId: null },
+        author: { type: 'user', id: null, taskId: null },
         at: 20,
       },
       createCommittedChangeSet(),

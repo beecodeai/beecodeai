@@ -216,7 +216,7 @@ export class HumanAuthService {
       .where(eq(users.id, userId))
       .limit(1)
     if (!row) throw new RpcError('InternalError', '服务器内部错误，请稍后重试', undefined, 500)
-    return { type: 'human', userId, name: row.displayName }
+    return { type: 'user', userId, name: row.displayName }
   }
 
   async bootstrap(
@@ -310,7 +310,7 @@ export class HumanAuthService {
         targetType: 'user',
         targetId: user.email,
         targetName: user.displayName,
-        actor: { type: 'human', userId: user.id, name: user.displayName },
+        actor: { type: 'user', userId: user.id, name: user.displayName },
         after: { sessionId: created.id },
         sourceIp: context.sourceIp ?? null,
         ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
@@ -388,7 +388,7 @@ export class HumanAuthService {
           targetType: 'user',
           targetId: String(row.userId),
           targetName: row.displayName,
-          actor: { type: 'human', userId: row.userId, name: row.displayName },
+          actor: { type: 'user', userId: row.userId, name: row.displayName },
           after: { authSessionId: row.sessionId },
           sourceIp: context.sourceIp ?? null,
           ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
@@ -433,7 +433,7 @@ export class HumanAuthService {
         targetType: 'user',
         targetId: user.id,
         targetName: user.displayName,
-        actor: { type: 'human', userId: user.id, name: user.displayName },
+        actor: { type: 'user', userId: user.id, name: user.displayName },
         after: {},
         sourceIp: context.sourceIp ?? null,
         ...(context.requestId === undefined ? {} : { requestId: context.requestId }),

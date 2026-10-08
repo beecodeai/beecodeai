@@ -352,7 +352,7 @@ describe('legacy workflow and event query behavior', () => {
     const task = await createRepoAndTask()
     for (let index = 0; index < 125; index += 1)
       await target.client.query(
-        `INSERT INTO "taskEvents" ("taskId","type","authorId","authorType","authorTaskId","createdAt","content") VALUES ($1,'comment',NULL,'human',NULL,$2,$3)`,
+        `INSERT INTO "taskEvents" ("taskId","type","authorId","authorType","authorTaskId","createdAt","content") VALUES ($1,'comment',NULL,'user',NULL,$2,$3)`,
         [task.id, index + 10, `event-${index}`],
       )
 

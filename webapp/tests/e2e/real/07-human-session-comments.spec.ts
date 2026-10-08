@@ -144,7 +144,7 @@ async function seedLegacyBossComment(taskId: number): Promise<void> {
       INSERT INTO "taskEvents"
         ("taskId", "type", "authorId", "authorType", "authorTaskId", "createdAt", "content")
       VALUES
-        (${taskId}, 'comment', NULL, 'human', NULL, ${createdAt}, 'Legacy Boss comment')
+        (${taskId}, 'comment', NULL, 'user', NULL, ${createdAt}, 'Legacy Boss comment')
       RETURNING "id"
     )
     UPDATE "tasks"

@@ -117,7 +117,7 @@ function auditRow(
 ): typeof auditEvents.$inferInsert {
   return {
     createdAt: 100,
-    actorType: 'human',
+    actorType: 'user',
     actorUserId: memberId,
     action: 'repo/update',
     targetType: 'repo',

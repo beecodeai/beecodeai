@@ -260,11 +260,11 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
       (await isRepoOwnerCandidate(tx, input.repoId, firstMentionUserId))
         ? firstMentionUserId
         : null
-    const createdByUserId = author.type === 'human' ? author.id : actorUserId
+    const createdByUserId = author.type === 'user' ? author.id : actorUserId
     // 描述不声明凭证（Boss 218140/218141）：描述里出现的凭证 mention 一律忽略，当普通文本。
-    // 显式集合仅 human 可设（与「评论声明凭证」同规则）；未传 → 播种本库自动授权。
-    if (input.credentialIds !== undefined && author.type !== 'human')
-      throw new RpcError('PermissionDenied', '只有人工可以设置任务凭证')
+    // 显式集合仅 user 可设（与「评论声明凭证」同规则）；未传 → 播种本库自动授权。
+    if (input.credentialIds !== undefined && author.type !== 'user')
+      throw new RpcError('PermissionDenied', '只有用户可以设置任务凭证')
     const explicitCredentialIds =
       input.credentialIds === undefined
         ? null
@@ -325,7 +325,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
 const taskMarkReadThrough: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ taskId: IdSchema, eventId: z.number().int().positive() }), raw)
   const userId = ctx.humanPrincipal?.userId
-  if (!userId) throw new RpcError('AuthenticationRequired', '需要人类账号登录')
+  if (!userId) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
   const [task] = await ctx.deps.db.orm
     .select({ lastEventId: tasks.lastEventId })
     .from(tasks)
@@ -660,14 +660,14 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
   const items = await enrichPullRequestLinks(ctx.deps.db.orm, pageRows.map(taskEventRow))
   const names = await userDisplayNames(
     ctx.deps,
-    items.filter((item) => item.authorType === 'human').map((item) => Number(item.authorId)),
+    items.filter((item) => item.authorType === 'user').map((item) => Number(item.authorId)),
   )
   return {
     items: items.map((item) => ({
       ...item,
-      // 只有 human 作者取名；agent/user id 独立序列、会撞号，非 human 恒 null
+      // 只有 user 作者取名；agent/user id 独立序列、会撞号，非 user 恒 null
       authorDisplayName:
-        item.authorType === 'human' && Number.isInteger(item.authorId)
+        item.authorType === 'user' && Number.isInteger(item.authorId)
           ? (names.get(Number(item.authorId)) ?? null)
           : null,
     })),
@@ -700,7 +700,7 @@ const taskSetParent: RpcHandler = async (ctx, raw) => {
 const taskPinned: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive(), pinned: z.boolean() }), raw)
   const userId = ctx.humanPrincipal?.userId
-  if (!userId) throw new RpcError('AuthenticationRequired', '需要人类账号登录')
+  if (!userId) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx) => {
     const current = await requiredTask(tx, input.id)
     const [existing] = await tx
@@ -722,7 +722,7 @@ const taskPinned: RpcHandler = async (ctx, raw) => {
 const taskWatching: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive(), watching: z.boolean() }), raw)
   const userId = ctx.humanPrincipal?.userId
-  if (!userId) throw new RpcError('AuthenticationRequired', '需要人类账号登录')
+  if (!userId) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
   const task = await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx) => {
     const current = await requiredTask(tx, input.id)
     await upsertTaskUserState(tx, userId, input.id, { watching: input.watching })

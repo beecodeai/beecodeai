@@ -39,7 +39,7 @@ describe('task store pull request projection', () => {
         type: 'workflow_action',
         workflowAction: 'request-review',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         createdAt: 2,
         oldStage: 'developing',
         newStage: 'reviewing',

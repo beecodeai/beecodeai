@@ -186,7 +186,7 @@ const taskEventBaseSchema = z.object({
   id: z.number().int().positive().safe(),
   taskId,
   authorId: nullableId,
-  authorType: z.enum(['human', 'agent', 'system']),
+  authorType: z.enum(['user', 'agent', 'system']),
   authorTaskId: taskId.nullable(),
   createdAt: timestamp,
 })
@@ -292,9 +292,9 @@ const taskEventSchema = z
         ctx.addIssue({ code: 'custom', message: 'agent author requires authorId and authorTaskId' })
       return
     }
-    if (value.authorType === 'human') {
+    if (value.authorType === 'user') {
       if (value.authorTaskId !== null)
-        ctx.addIssue({ code: 'custom', message: 'human author cannot identify an Agent Task' })
+        ctx.addIssue({ code: 'custom', message: 'user author cannot identify an Agent Task' })
       return
     }
     if (value.authorId !== null || value.authorTaskId !== null)

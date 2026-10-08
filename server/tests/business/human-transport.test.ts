@@ -438,7 +438,7 @@ describe('Human transport authentication and projections', () => {
       { token: ownerToken },
     )
     expect(comment.body).toMatchObject({
-      authorType: 'human',
+      authorType: 'user',
       authorDisplayName: 'Owner',
     })
     expect(comment.body.authorId).toBeGreaterThan(0)
@@ -524,7 +524,7 @@ describe('Human transport authentication and projections', () => {
     const historicalContent = `[historical link](${invalidAttachment})`
     await target.client.query(
       `INSERT INTO "taskEvents" ("taskId","type","authorId","authorType","authorTaskId","createdAt","content")
-       VALUES ($1,'comment',NULL,'human',NULL,$2,$3)`,
+       VALUES ($1,'comment',NULL,'user',NULL,$2,$3)`,
       [task.body.id, Date.now(), historicalContent],
     )
 
@@ -599,7 +599,7 @@ describe('Human transport authentication and projections', () => {
     )
     await target.client.query(
       `INSERT INTO "taskEvents" ("taskId","type","authorId","authorType","authorTaskId","createdAt","content")
-       VALUES ($1,'comment',NULL,'human',NULL,$2,'legacy')`,
+       VALUES ($1,'comment',NULL,'user',NULL,$2,'legacy')`,
       [task.body.id, Date.now() + 1],
     )
     const reader = await seedHuman('reader@example.test', 'Reader', 7)
@@ -620,12 +620,12 @@ describe('Human transport authentication and projections', () => {
       (event: Record<string, unknown>) => event.content === 'legacy',
     )
     expect(owned).toMatchObject({
-      authorType: 'human',
+      authorType: 'user',
       authorId: comment.body.authorId,
       authorDisplayName: 'Owner',
     })
     expect(legacy).toMatchObject({
-      authorType: 'human',
+      authorType: 'user',
       authorId: null,
       authorDisplayName: null,
     })

@@ -27,7 +27,7 @@ export type MemoryKind = 'quote' | 'reinforce' | 'forgot'
 export type MemoryScope = 'user' | 'repo'
 export type MemoryStatus = 'draft' | 'unverified' | 'verified' | 'forgotten' | 'active'
 export interface MemoryAuthor {
-  type: 'human' | 'agent' | 'system'
+  type: 'user' | 'agent' | 'system'
   id: number | null
   taskId: number | null
 }
@@ -284,9 +284,9 @@ export async function recordMemoryEntry(
     throw new RpcError('InvalidParams', '--reinforce 与 --forget 只能二选一')
   const event = await loadEventRow(db, input.eventId)
   if (!event || event.taskId !== taskId)
-    throw new RpcError('MEMORY_EVENT_NOT_HUMAN', '来源事件必须属于当前任务')
-  if (event.authorType !== 'human' || event.authorId === null || event.content === null)
-    throw new RpcError('MEMORY_EVENT_NOT_HUMAN', '来源事件必须是人类评论')
+    throw new RpcError('MEMORY_EVENT_NOT_USER', '来源事件必须属于当前任务')
+  if (event.authorType !== 'user' || event.authorId === null || event.content === null)
+    throw new RpcError('MEMORY_EVENT_NOT_USER', '来源事件必须是用户评论')
   const sourceUserId = event.authorId
   if (!event.content.includes(input.sourceText))
     throw new RpcError('MEMORY_SOURCE_NOT_VERBATIM', 'sourceText 必须是该评论的逐字子串')

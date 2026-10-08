@@ -42,7 +42,7 @@ async function humanAuth(
   authorization: string | undefined,
 ): Promise<RequestAuth> {
   const parsed = parseAuthorization(authorization)
-  if (!parsed) throw new RpcError('AuthenticationRequired', '需要人类账号登录', undefined, 401)
+  if (!parsed) throw new RpcError('AuthenticationRequired', '需要用户账号登录', undefined, 401)
   if (!isScheme(parsed, 'Bearer')) audienceMismatch('Bearer', parsed.scheme)
   const humanPrincipal = await deps.humanAuth.authenticateHumanToken(parsed.value)
   return {

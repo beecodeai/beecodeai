@@ -19,7 +19,7 @@ const ERROR_MESSAGE_MAX_LENGTH = 200
 export type AuditScalar = string | number | boolean | null
 export type AuditFields = Record<string, AuditScalar | AuditScalar[]>
 export type AuditActor =
-  | { type: 'human'; userId: number; name: string | null }
+  | { type: 'user'; userId: number; name: string | null }
   | {
       type: 'agent'
       agentId: number
@@ -138,7 +138,7 @@ function actorColumns(actor: AuditActor): {
   actorTaskId: number | null
   actorName: string | null
 } {
-  if (actor.type === 'human')
+  if (actor.type === 'user')
     return {
       actorUserId: actor.userId,
       actorAgentId: null,
@@ -226,7 +226,7 @@ export async function resolveAuditActor(ctx: HandlerCtx): Promise<AuditActor | n
       .from(users)
       .where(eq(users.id, ctx.humanPrincipal.userId))
       .limit(1)
-    return { type: 'human', userId: ctx.humanPrincipal.userId, name: row?.displayName ?? null }
+    return { type: 'user', userId: ctx.humanPrincipal.userId, name: row?.displayName ?? null }
   }
   if (ctx.agentPrincipal) {
     const [row] = await ctx.deps.db.orm

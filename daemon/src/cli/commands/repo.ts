@@ -46,7 +46,7 @@ const REPO_LIST_FIELDS = [
   'subdirectory',
   'description',
   'ownerUserId',
-  'humanMemberCount',
+  'userMemberCount',
   'agentCount',
   'updatedAt',
 ] as const
@@ -235,7 +235,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
 
   repo
     .command('add-member')
-    .description('添加 Human 成员')
+    .description('添加用户成员')
     .requiredOption('--repo-id <id>', '项目 ID', parsePositiveId)
     .requiredOption('--user-id <id>', '用户 ID', parsePositiveId)
     .option('--role <role>', '角色（maintainer | member）', 'member')
@@ -254,7 +254,7 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
 
   repo
     .command('remove-member')
-    .description('移除 Human 成员')
+    .description('移除用户成员')
     .requiredOption('--repo-id <id>', '项目 ID', parsePositiveId)
     .requiredOption('--user-id <id>', '用户 ID', parsePositiveId)
     .action(

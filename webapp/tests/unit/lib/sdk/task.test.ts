@@ -25,14 +25,14 @@ describe('TaskModule.updateAutoFollowUp', () => {
       id: 'repo_1',
       enabled: true,
       authorId: 'boss',
-      authorType: 'human',
+      authorType: 'user',
     })
 
     expect(post).toHaveBeenCalledWith('task/setAutoFollowUp', {
       id: 'repo_1',
       enabled: true,
       authorId: 'boss',
-      authorType: 'human',
+      authorType: 'user',
     })
   })
 })
@@ -69,7 +69,7 @@ describe('TaskModule central event cursor', () => {
           taskId: 1,
           type: 'comment',
           authorId: 7,
-          authorType: 'human',
+          authorType: 'user',
           authorDisplayName: '王芳',
           content: `[报告](${ref})`,
           createdAt: 10,

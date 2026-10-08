@@ -12,7 +12,7 @@ const fileRefSchema = z.object({ ref: z.string().min(1) })
 const createAccessUrl: RpcHandler = async (ctx, raw) => {
   const input = parse(fileRefSchema, raw)
   if (!ctx.humanFileSigner)
-    throw new RpcError('AuthenticationRequired', '需要人类账号登录', undefined, 401)
+    throw new RpcError('AuthenticationRequired', '需要用户账号登录', undefined, 401)
   const actor = await requireRepoReadActor(ctx)
   await assertFileRefReadable(ctx.deps.db.orm, actor, input.ref)
   const paths = createFileAccessPaths(ctx.humanFileSigner, [input.ref])

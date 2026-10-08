@@ -4,8 +4,8 @@ import { z } from 'zod'
 export const AuditOutcomeSchema = z.enum(['success', 'failure'])
 export type AuditOutcome = z.infer<typeof AuditOutcomeSchema>
 
-/** 操作人类型：human（本人）/ agent（继承其 Computer owner 身份）/ anonymous（未能解析身份）。 */
-export const AuditActorTypeSchema = z.enum(['human', 'agent', 'anonymous'])
+/** 操作人类型：user（本人）/ agent（继承其 Computer owner 身份）/ anonymous（未能解析身份）。 */
+export const AuditActorTypeSchema = z.enum(['user', 'agent', 'anonymous'])
 export type AuditActorType = z.infer<typeof AuditActorTypeSchema>
 
 /** 审计值：服务端源头白名单只允许原始值与一层原始值数组，不允许嵌套对象。 */

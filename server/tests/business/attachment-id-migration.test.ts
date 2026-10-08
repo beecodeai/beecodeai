@@ -83,7 +83,7 @@ it('migrates attachment ids and refs, then reverts from the mapping', async () =
       'INSERT INTO "taskEvents" ("taskId","type","authorType","createdAt","content") VALUES (1,$1,$2,1,$3)',
       [
         'comment',
-        'human',
+        'user',
         '[b](mention://attachment/20260101/' +
           OLD_B +
           '.txt) [dangling](mention://attachment/20260101/' +
@@ -186,7 +186,7 @@ it('resumes a half-applied migration and is idempotent once terminal', async () 
     )
     await baseline.query(
       'INSERT INTO "taskEvents" ("taskId","type","authorType","createdAt","content") VALUES (1,$1,$2,1,$3)',
-      ['comment', 'human', '![a](mention://attachment/20260101/' + OLD_A + '.png)'],
+      ['comment', 'user', '![a](mention://attachment/20260101/' + OLD_A + '.png)'],
     )
   } finally {
     await baseline.end()

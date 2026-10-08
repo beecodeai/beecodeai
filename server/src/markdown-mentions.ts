@@ -2,7 +2,7 @@ import { lexer, walkTokens } from 'marked'
 
 export interface ExtractedMentions {
   agentIds: number[]
-  // 直接 @ 的人类，按正文首次出现顺序、去重。
+  // 直接 @ 的用户，按正文首次出现顺序、去重。
   userIds: number[]
   taskIds: number[]
   credentialIds: number[]

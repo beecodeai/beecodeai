@@ -49,11 +49,11 @@ beforeEach(async () => {
   )
   await target.client.query(
     `INSERT INTO "taskEvents" ("id","taskId","type","authorId","authorType","createdAt","content") VALUES
-      (100,1,'comment',1,'human',1,'开个后续任务'),
-      (101,1,'comment',1,'human',1,'[@B](mention://agent/2) 你来开'),
-      (102,1,'comment',1,'human',1,'[@A](mention://agent/1) [@B](mention://agent/2) 都看看'),
+      (100,1,'comment',1,'user',1,'开个后续任务'),
+      (101,1,'comment',1,'user',1,'[@B](mention://agent/2) 你来开'),
+      (102,1,'comment',1,'user',1,'[@A](mention://agent/1) [@B](mention://agent/2) 都看看'),
       (103,1,'comment',3,'agent',1,'来自 Agent 的事件'),
-      (200,2,'comment',1,'human',1,'别的任务的事件')`,
+      (200,2,'comment',1,'user',1,'别的任务的事件')`,
   )
   await encryptSeededSecrets(target.database.orm)
   await target.syncIdentities()

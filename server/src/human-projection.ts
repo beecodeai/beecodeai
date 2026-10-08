@@ -50,7 +50,7 @@ export async function userDisplayNames(
 function authorNames(deps: ServerDependencies, rows: readonly Record<string, unknown>[]) {
   return userDisplayNames(
     deps,
-    rows.filter((row) => row.authorType === 'human').map((row) => Number(row.authorId)),
+    rows.filter((row) => row.authorType === 'user').map((row) => Number(row.authorId)),
   )
 }
 
@@ -64,7 +64,7 @@ export async function projectHumanEvents(
     rows.map(async (row) => ({
       ...row,
       authorDisplayName:
-        row.authorType === 'human' && Number.isInteger(row.authorId)
+        row.authorType === 'user' && Number.isInteger(row.authorId)
           ? (names.get(Number(row.authorId)) ?? null)
           : null,
       fileAccessPaths: createFileAccessPaths(signer, contentRefs(row.content)),

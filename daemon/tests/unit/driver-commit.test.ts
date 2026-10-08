@@ -39,7 +39,7 @@ function makeEvent(id: number, content: string): TaskEvent {
     id,
     taskId: 1005,
     authorId: 114423,
-    authorType: 'human',
+    authorType: 'user',
     authorTaskId: null,
     createdAt: NOW,
     type: 'comment',

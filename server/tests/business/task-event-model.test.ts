@@ -154,7 +154,7 @@ describe('transactional event projection', () => {
         recordTaskEvent(tx, {
           taskId: 1,
           type: 'comment',
-          author: { type: 'human', id: null, taskId: null },
+          author: { type: 'user', id: null, taskId: null },
           content: 'hello',
           at: 10,
         }),
@@ -183,7 +183,7 @@ describe('transactional event projection', () => {
         await recordTaskEvent(tx, {
           taskId: 2,
           type: 'task_created',
-          author: { type: 'human', id: null, taskId: null },
+          author: { type: 'user', id: null, taskId: null },
           at: 2,
         })
       }),
@@ -207,11 +207,11 @@ describe('transactional event projection', () => {
     expect(() =>
       taskEventRow({
         type: 'comment',
-        authorType: 'human',
+        authorType: 'user',
         authorId: 'spoofed',
         authorTaskId: null,
       }),
-    ).toThrow(/Invalid human event author/)
+    ).toThrow(/Invalid user event author/)
   })
 
   it('records a reaction bound to its target without search indexing or follow-up activity', async () => {
@@ -267,7 +267,7 @@ describe('transactional event projection', () => {
         oldStage: 'acceptance',
         newStage: 'done',
         content: '验收通过',
-        author: { type: 'human', id: null, taskId: null },
+        author: { type: 'user', id: null, taskId: null },
         at: 20,
       }),
     )
@@ -284,7 +284,7 @@ describe('transactional event projection', () => {
       recordTaskEvent(tx, {
         taskId: 1,
         type: 'task_closed',
-        author: { type: 'human', id: null, taskId: null },
+        author: { type: 'user', id: null, taskId: null },
         at: 21,
       }),
     )

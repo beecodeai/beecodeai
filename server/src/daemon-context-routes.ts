@@ -115,10 +115,10 @@ const catchUp: RpcHandler = async (ctx, raw) => {
             .select({ id: agents.id, name: agents.name })
             .from(agents)
             .where(inArray(agents.id, [...agentIds]))
-    // 本批 human 作者名：author 标记需要按 authorId 取名；owner/creator 只返回 ID 供标记判定
+    // 本批 user 作者名：author 标记需要按 authorId 取名；owner/creator 只返回 ID 供标记判定
     const humanAuthorIds = new Set(
       items
-        .filter((item) => item.authorType === 'human' && typeof item.authorId === 'number')
+        .filter((item) => item.authorType === 'user' && typeof item.authorId === 'number')
         .map((item) => Number(item.authorId)),
     )
     const userIdentities =

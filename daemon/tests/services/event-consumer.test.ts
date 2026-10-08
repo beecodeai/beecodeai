@@ -31,7 +31,7 @@ function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }):
     id: 1,
     taskId: 1005,
     authorId: null,
-    authorType: 'human',
+    authorType: 'user',
     authorTaskId: null,
     createdAt: NOW,
     ...overrides,

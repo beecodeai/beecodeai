@@ -126,7 +126,7 @@ describe('task-state-machine: task_reopened 事件', () => {
     id: 300,
     taskId: 'task-1',
     authorId: null,
-    authorType: 'human' as const,
+    authorType: 'user' as const,
     createdAt: 1700000000000,
     type: 'task_reopened' as const,
   }
@@ -171,7 +171,7 @@ describe('task-state-machine: workflow_action 事件', () => {
         type: 'workflow_action',
         workflowAction: 'accept',
         authorId: 'boss',
-        authorType: 'human',
+        authorType: 'user',
         createdAt: 2000,
         oldStage: 'acceptance',
         newStage: 'done',
@@ -195,7 +195,7 @@ describe('task-state-machine: buildTaskFromEvents 含 task_triggered', () => {
     id: 1,
     taskId: 'task-1',
     authorId: 'boss',
-    authorType: 'human' as const,
+    authorType: 'user' as const,
     createdAt: 1000,
   }
 

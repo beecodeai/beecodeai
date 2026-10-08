@@ -125,7 +125,7 @@ describe.sequential('audit credential & provider', () => {
     const rows = await auditRows('credential/create')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       actorName: 'Owner',
       targetType: 'credential',
@@ -338,7 +338,7 @@ describe.sequential('audit credential & provider', () => {
       outcome: 'failure',
       errorCode: 'ObjectNotFound',
       targetId: '999999',
-      actorType: 'human',
+      actorType: 'user',
     })
     expect(rows[0]?.after).toBeNull()
   })
@@ -377,7 +377,7 @@ describe.sequential('audit credential & provider', () => {
           isSuperAdmin: true,
         },
       }),
-    ).resolves.toEqual({ type: 'human', userId: ownerId, name: 'Owner' })
+    ).resolves.toEqual({ type: 'user', userId: ownerId, name: 'Owner' })
     await expect(
       requireAuditActor({
         ...base,

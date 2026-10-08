@@ -58,7 +58,7 @@ export interface MemoryChild {
   createdAt: number
 }
 
-/** 该条记录自己的来源事件与人类原话。 */
+/** 该条记录自己的来源事件与用户原话。 */
 export interface MemorySource {
   eventId: number
   taskId: number

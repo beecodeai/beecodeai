@@ -32,7 +32,7 @@ function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }):
     id: 1,
     taskId: 1005,
     authorId: null,
-    authorType: 'human',
+    authorType: 'user',
     createdAt: BASE_TIME,
     ...overrides,
   } as TaskEvent
@@ -44,7 +44,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       id: 123,
       type: 'comment',
       authorId: null,
-      authorType: 'human',
+      authorType: 'user',
       content: '带消息 ID 的评论',
     })
     expect(formatTaskEvent(event, 529838)).toContain('<user-comment id="123" author="未知用户"')
@@ -300,7 +300,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: '简单讲讲',
       })
       const out = formatTaskEvent(event, 529838)
@@ -313,7 +313,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: 4017,
-        authorType: 'human',
+        authorType: 'user',
         content: '多人账号评论',
       })
       const out = formatTaskEvent(event, 4017, false, undefined, {
@@ -335,7 +335,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         creatorUserId: 2,
       }
       const owner = formatTaskEvent(
-        makeEvent({ type: 'comment', authorId: 1, authorType: 'human', content: 'a' }),
+        makeEvent({ type: 'comment', authorId: 1, authorType: 'user', content: 'a' }),
         529838,
         false,
         undefined,
@@ -343,7 +343,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       )
       expect(owner).toContain('author="[张三](mention://user/1)(负责人)"')
       const creator = formatTaskEvent(
-        makeEvent({ type: 'comment', authorId: 2, authorType: 'human', content: 'b' }),
+        makeEvent({ type: 'comment', authorId: 2, authorType: 'user', content: 'b' }),
         529838,
         false,
         undefined,
@@ -354,7 +354,7 @@ describe('formatTaskEvent — XML 格式化', () => {
 
     it('同一人是负责人+创建者 → (负责人、创建者)', () => {
       const out = formatTaskEvent(
-        makeEvent({ type: 'comment', authorId: 1, authorType: 'human', content: 'a' }),
+        makeEvent({ type: 'comment', authorId: 1, authorType: 'user', content: 'a' }),
         529838,
         false,
         undefined,
@@ -365,7 +365,7 @@ describe('formatTaskEvent — XML 格式化', () => {
 
     it('human authorId 为 null → 未知用户，不拼 user 链接', () => {
       const out = formatTaskEvent(
-        makeEvent({ type: 'comment', authorId: null, authorType: 'human', content: 'a' }),
+        makeEvent({ type: 'comment', authorId: null, authorType: 'user', content: 'a' }),
         529838,
       )
       expect(out).toContain('author="未知用户"')
@@ -377,7 +377,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         type: 'comment',
         id: 5,
         authorId: 1,
-        authorType: 'human',
+        authorType: 'user',
         content: 'a',
       })
       const before = formatBatch([event], 529838, false, undefined, {
@@ -453,7 +453,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: '第一行\n第二行\n第三行',
       })
       const out = formatTaskEvent(event, 529838)
@@ -464,7 +464,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: 'a < b && c > "d"',
       })
       const out = formatTaskEvent(event, 529838)
@@ -479,7 +479,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: '前]]>后',
       })
       const out = formatTaskEvent(event, 529838)
@@ -491,7 +491,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: '',
       })
       const out = formatTaskEvent(event, 529838)
@@ -519,7 +519,7 @@ describe('formatTaskEvent — XML 格式化', () => {
     const event = makeEvent({
       type: 'agents_updated',
       authorId: null,
-      authorType: 'human',
+      authorType: 'user',
       changes: [
         { action: 'pause_agent', agentId: 263662, fromStatus: 'active', toStatus: 'paused' },
         { action: 'pause_agent', agentId: 96636, fromStatus: 'active', toStatus: 'paused' },
@@ -537,7 +537,7 @@ describe('formatTaskEvent — XML 格式化', () => {
     const event = makeEvent({
       type: 'agents_updated',
       authorId: null,
-      authorType: 'human',
+      authorType: 'user',
       changes: [{ action: 'assign_agent', agentId: 263662 }],
     })
     const out = formatTaskEvent(event, 529838)
@@ -549,7 +549,7 @@ describe('formatTaskEvent — XML 格式化', () => {
     const event = makeEvent({
       type: 'agents_updated',
       authorId: null,
-      authorType: 'human',
+      authorType: 'user',
       changes: [
         { action: 'pause_agent', agentId: 529838, fromStatus: 'active', toStatus: 'paused' },
       ],
@@ -562,7 +562,7 @@ describe('formatTaskEvent — XML 格式化', () => {
     const event = makeEvent({
       type: 'agents_updated',
       authorId: null,
-      authorType: 'human',
+      authorType: 'user',
       changes: [{ action: 'remove_agent', agentId: 529838, fromStatus: 'active' }],
     })
     const out = formatTaskEvent(event, 529838)
@@ -593,7 +593,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content:
           '看这个截图：\n\n![](mention://attachment/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png)',
       })
@@ -622,7 +622,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: `请看 [附件](${ref})`,
       })
       const out = formatTaskEvent(event, 529838, false, {
@@ -637,7 +637,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content:
           '图片1：![](mention://attachment/20260617/uuid1.png)\n图片2：![](mention://attachment/20260617/uuid2.jpg)',
       })
@@ -662,7 +662,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content:
           '见 ![](mention://attachment/20260617/uuid.png) 再见 ![](mention://attachment/20260617/uuid.png)',
       })
@@ -681,7 +681,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: `![shared](${ref})`,
       })
       const sharedPath = '/tasks/1013/uploads/20260617/shared.png'
@@ -695,7 +695,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: '![missing](mention://attachment/20260617/missing.png)',
       })
       expect(() => formatTaskEvent(event, '529838', false, {})).toThrow(
@@ -707,7 +707,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: '这是一条普通评论',
       })
       const out = formatTaskEvent(event, 529838)
@@ -719,7 +719,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: '这是 mention://attachment/ 链接但没有路径',
       })
       const out = formatTaskEvent(event, 529838)
@@ -730,7 +730,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content:
           '示例：\n```ts\nconst u = "mention://attachment/20260630/fake.png"\n```\n真实图：![](mention://attachment/20260630/real.png)',
       })
@@ -751,7 +751,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content:
           '行内 `mention://attachment/20260630/inline.png`，真实：![](mention://attachment/20260630/real.png)',
       })
@@ -772,7 +772,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: '[@529838](mention://agent/529838) [@346360](mention://agent/346360) 先分析',
       })
       const out = formatTaskEvent(event, 529838)
@@ -788,7 +788,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: '[@529838](mention://agent/529838) 你来做',
       })
       const out = formatTaskEvent(event, 346360)
@@ -802,7 +802,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: '大家看看这个方案',
       })
       const out = formatTaskEvent(event, 529838)
@@ -813,7 +813,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: '开始分析这个任务',
       })
       const out = formatTaskEvent(event, '529838', true)
@@ -827,7 +827,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: '[@346360](mention://agent/346360) 你来加入这个任务',
       })
       const out = formatTaskEvent(event, '529838', true)
@@ -857,7 +857,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content:
           '示例：\n```ts\nconst x = "[@346360](mention://agent/346360)"\n```\n真实：[@529838](mention://agent/529838)',
       })
@@ -901,7 +901,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content:
           '[@529838](mention://agent/529838) 看图：![](mention://attachment/20260617/uuid.png)',
       })
@@ -924,7 +924,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         type: 'workflow_action',
         workflowAction: 'approve-proposal',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         oldStage: 'discussing',
         newStage: 'developing',
         content: '',
@@ -971,7 +971,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         type: 'workflow_action',
         workflowAction: 'accept',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         oldStage: 'acceptance',
         newStage: 'done',
         content: '验收通过',
@@ -1002,7 +1002,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         type: 'workflow_action',
         workflowAction: 'end',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         oldStage: 'discussing',
         newStage: 'done',
         content: '',
@@ -1033,7 +1033,7 @@ describe('formatBatch', () => {
         taskId: 1013,
         type: 'comment' as const,
         authorId: null,
-        authorType: 'human' as const,
+        authorType: 'user' as const,
         authorTaskId: null,
         createdAt: 1,
         content: 'first',
@@ -1043,7 +1043,7 @@ describe('formatBatch', () => {
         taskId: 1013,
         type: 'comment' as const,
         authorId: null,
-        authorType: 'human' as const,
+        authorType: 'user' as const,
         authorTaskId: null,
         createdAt: 3,
         content: 'last',
@@ -1066,7 +1066,7 @@ describe('formatBatch', () => {
         id: 2,
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: 'C1',
       }),
     ]
@@ -1230,7 +1230,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
         id: 2,
         type: 'comment',
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         content: '简单讲讲',
       }),
       makeEvent({

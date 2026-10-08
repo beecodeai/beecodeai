@@ -285,7 +285,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         'content' in event && typeof event.content === 'string' ? event.content : '',
       )
       const repoIds = new Set(contents.flatMap(extractMentionedRepoIds))
-      // metadata-only：只对 human 作者事件新提到、catalog 里还没有的凭证触发一次刷新；
+      // metadata-only：只对 user 作者事件新提到、catalog 里还没有的凭证触发一次刷新；
       // Agent 的 @ 不触发；查过的 id 记入 checkedCredentialIds，避免被逼反复刷新。
       const pendingCredentialIds = selectCredentialIdsToRefresh({
         events,

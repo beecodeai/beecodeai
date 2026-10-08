@@ -191,7 +191,7 @@ describe('background command continuation queue', () => {
         id: 2,
         taskId: entry.taskId,
         authorId: null,
-        authorType: 'human',
+        authorType: 'user',
         authorTaskId: null,
         createdAt: 2,
         type: 'comment',

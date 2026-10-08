@@ -85,7 +85,7 @@ describe('TaskDisplayItemContent', () => {
               taskId: 42,
               type: 'comment',
               authorId: null,
-              authorType: 'human',
+              authorType: 'user',
               authorTaskId: null,
               createdAt,
               content: '[🎫 account.env](mention://attachment/1.env)',

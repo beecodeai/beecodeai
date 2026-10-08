@@ -57,7 +57,7 @@ describe('task workflow', () => {
         planWorkflowAction({
           action: 'end',
           current_stage: currentStage,
-          author: { authorType: 'human', authorId: null },
+          author: { authorType: 'user', authorId: null },
           executorAgentId: 34054,
           reviewerAgentId: 467271,
         }),
@@ -97,7 +97,7 @@ describe('task workflow', () => {
       planWorkflowAction({
         action: 'end',
         current_stage: 'done',
-        author: { authorType: 'human', authorId: null },
+        author: { authorType: 'user', authorId: null },
         executorAgentId: 34054,
         reviewerAgentId: 467271,
       }),
@@ -123,7 +123,7 @@ describe('task workflow', () => {
     (action, currentStage, expectedStage, actor) => {
       const author =
         actor === 'human'
-          ? { authorType: 'human' as const, authorId: null }
+          ? { authorType: 'user' as const, authorId: null }
           : {
               authorType: 'agent' as const,
               authorId: actor === 'executor' ? 34054 : 467271,
@@ -231,7 +231,7 @@ describe('task workflow', () => {
         planWorkflowAction({
           action: 'rediscuss',
           current_stage: currentStage,
-          author: { authorType: 'human', authorId: null },
+          author: { authorType: 'user', authorId: null },
           executorAgentId: 34054,
           reviewerAgentId: 467271,
         }),
@@ -330,7 +330,7 @@ describe('task workflow', () => {
         planWorkflowAction({
           action,
           current_stage: 'developing',
-          author: { authorType: 'human', authorId: null },
+          author: { authorType: 'user', authorId: null },
           executorAgentId: 34054,
           reviewerAgentId: 467271,
           privilegedMode: action === 'exit-privileged',

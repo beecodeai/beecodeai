@@ -439,7 +439,7 @@ describe('BASE-02 Repo owner 与成员', () => {
     expect(await readAgentIds(repo.id as number)).toEqual([])
   })
 
-  it('repo/list 计数：humanMemberCount = repoMembers 行数（owner 不排除）、agentCount = active', async () => {
+  it('repo/list 计数：userMemberCount = repoMembers 行数（owner 不排除）、agentCount = active', async () => {
     const repo = await createRepo('counts')
     await rpc('repo/addMember', { repoId: repo.id, userId: userA })
     await rpc('repo/addMember', { repoId: repo.id, userId: userB })
@@ -447,7 +447,7 @@ describe('BASE-02 Repo owner 与成员', () => {
     await rpc('repo/addAgent', { repoId: repo.id, agentId: agentId2 })
     const list = await rpc('repo/list')
     const item = (list.items as Record<string, unknown>[]).find((row) => row.id === repo.id)
-    expect(item?.humanMemberCount).toBe(2)
+    expect(item?.userMemberCount).toBe(2)
     expect(item?.agentCount).toBe(2)
     expectNoAgentIdsKey(list)
   })

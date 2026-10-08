@@ -9,7 +9,7 @@
  * - 展开态：去掉 max-height，内容自然展开，页面滚动查看完整内容 + "收起" 按钮
  * - 折叠状态由父组件管理，页面级保持
  *
- * 乐观更新状态（仅 human 消息）：
+ * 乐观更新状态（仅 user 消息）：
  * - pending：时间行左侧显示 loading spinner
  * - failed：时间行左侧显示红色圆圈感叹号，点击重试
  */
@@ -90,10 +90,10 @@ export const CommentCard = memo(function CommentCard({
   const tasks = useTaskStore((state) => state.taskById)
   const pullRequestStates = useTaskStore((state) => state.pullRequestStates)
   const repos = useRepoStore((state) => state.repos)
-  const isHuman = comment.authorType === 'human'
+  const isUser = comment.authorType === 'user'
   const isAgent = comment.authorType === 'agent'
   const isSystem = comment.authorType === 'system'
-  const authorName = isHuman
+  const authorName = isUser
     ? comment.authorId === currentUserId
       ? '我'
       : (comment.authorDisplayName ?? '未知用户')
@@ -179,9 +179,9 @@ export const CommentCard = memo(function CommentCard({
       )}
 
       {comment.content && (
-        <div className={cn('flex flex-col w-full min-w-0', isHuman ? 'items-end' : 'items-start')}>
+        <div className={cn('flex flex-col w-full min-w-0', isUser ? 'items-end' : 'items-start')}>
           {/* 发送者名称 + 时间 + 状态图标 */}
-          <div className={cn('flex items-center gap-2 mb-1', isHuman && 'flex-row-reverse')}>
+          <div className={cn('flex items-center gap-2 mb-1', isUser && 'flex-row-reverse')}>
             <span className="text-[16px] font-medium text-slate-600">{authorName}</span>
             {showCrossTaskTag && (
               <button
@@ -205,11 +205,11 @@ export const CommentCard = memo(function CommentCard({
               </button>
             )}
             <span className="text-[12px] text-slate-400">{formatDateTime(comment.createdAt)}</span>
-            {/* 发送状态图标（仅 human 评论，放在时间左边） */}
-            {isHuman && isPending && (
+            {/* 发送状态图标（仅 user 评论，放在时间左边） */}
+            {isUser && isPending && (
               <Loader2 size={16} className="animate-spin text-slate-400 shrink-0" />
             )}
-            {isHuman && isFailed && (
+            {isUser && isFailed && (
               <button
                 type="button"
                 onClick={() => onRetry?.(comment)}
@@ -225,7 +225,7 @@ export const CommentCard = memo(function CommentCard({
             <div
               className={cn(
                 'w-full rounded-2xl break-words overflow-hidden min-w-0',
-                isHuman
+                isUser
                   ? 'bg-primary/10 text-foreground rounded-tr-md px-4 py-2.5'
                   : isSystem
                     ? 'bg-slate-50 text-foreground border border-slate-200 px-4 py-2.5'
@@ -285,11 +285,11 @@ export const CommentCard = memo(function CommentCard({
 
             {/* 轻回复 chip — 紧贴气泡下方，按气泡侧对齐 */}
             {reactions && (
-              <div className="mt-1 w-full min-w-0">{reactions(isHuman ? 'end' : 'start')}</div>
+              <div className="mt-1 w-full min-w-0">{reactions(isUser ? 'end' : 'start')}</div>
             )}
 
             {/* 复制按钮 — 始终显示（手机无 hover），随消息侧对齐 */}
-            <div className={cn('mt-1.5 flex w-full min-w-0', isHuman && 'justify-end')}>
+            <div className={cn('mt-1.5 flex w-full min-w-0', isUser && 'justify-end')}>
               <button
                 type="button"
                 onClick={handleCopy}

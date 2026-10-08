@@ -17,7 +17,7 @@ const humanComment: CommentEvent = {
   id: 'c-1',
   taskId: 'i-1',
   authorId: 'Boss',
-  authorType: 'human',
+  authorType: 'user',
   content: '用户消息内容',
   createdAt: '2026-06-17T00:00:00Z',
 }
@@ -126,7 +126,7 @@ describe('CommentCard', () => {
             taskId: 1,
             type: 'comment',
             authorId: null,
-            authorType: 'human',
+            authorType: 'user',
             createdAt: Date.now(),
             content: '',
             agentChanges: [

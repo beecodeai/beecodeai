@@ -122,11 +122,11 @@ describe('systemTest repo task access (no owner/member)', () => {
     const events = await agentRpc('task/getEvents', { taskId: 1 })
     expect(events.status).toBe(200)
     const items = events.body.items as Array<{ authorType: string; authorDisplayName: unknown }>
-    const humanEvent = items.find((item) => item.authorType === 'human')
+    const humanEvent = items.find((item) => item.authorType === 'user')
     expect(humanEvent).toBeDefined()
     expect(typeof humanEvent?.authorDisplayName).toBe('string')
     for (const item of items) {
-      if (item.authorType !== 'human') expect(item.authorDisplayName).toBeNull()
+      if (item.authorType !== 'user') expect(item.authorDisplayName).toBeNull()
     }
   })
 
@@ -153,7 +153,7 @@ describe('systemTest repo task access (no owner/member)', () => {
     const agentEvent = events.find((event) => event.content === 'agent-one')
     expect(humanEvent).toMatchObject({
       authorId: 1,
-      authorType: 'human',
+      authorType: 'user',
       authorDisplayName: 'Owner',
     })
     expect(agentEvent).toMatchObject({ authorId: 1, authorType: 'agent', authorDisplayName: null })

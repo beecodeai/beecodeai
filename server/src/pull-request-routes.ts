@@ -146,7 +146,7 @@ async function humanTarget(
   explicitComputerId?: number,
 ): Promise<OperationTarget> {
   const userId = ctx.humanPrincipal?.userId
-  if (!userId) throw new RpcError('AuthenticationRequired', '需要人类账号登录')
+  if (!userId) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
 
   if (explicitComputerId !== undefined) {
     const [computer] = await ctx.deps.db.orm
@@ -731,7 +731,7 @@ const listComputers: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ taskId: z.number().int().positive() }), raw)
   await taskContext(ctx, p.taskId)
   const userId = ctx.humanPrincipal?.userId
-  if (!userId) throw new RpcError('AuthenticationRequired', '需要人类账号登录')
+  if (!userId) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
   const preferenceComputerId = await readPreference(ctx, userId)
   const rows = await ctx.deps.db.orm
     .select()

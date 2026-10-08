@@ -6,7 +6,7 @@
  * 两列全 NULL、watching 0 行 →「我的任务」（创建 ∪ 负责 ∪ 关注）恒为空。
  *
  * 规则（Boss 207135）：
- * - 创建人：从最早的 task_created 事件作者推导；human 取本人，agent 取其 Computer owner；
+ * - 创建人：从最早的 task_created 事件作者推导；user 取本人，agent 取其 Computer owner；
  *   否则单活跃用户实例归该唯一用户；仍无法归因则留空并报告。
  * - 负责人：单活跃用户实例把空的负责人置为该用户（Boss：「都只有一个用户」）。
  * - 关注：为刚归因的创建人 / 新负责人 upsert watching=true，保留既有 lastReadEventId 等列。
@@ -50,7 +50,7 @@ export interface TaskBackfillState {
   existingStates: BackfillExistingState[]
 }
 
-export type BackfillSource = 'human' | 'agent' | 'single-user' | 'existing' | 'unresolved'
+export type BackfillSource = 'user' | 'agent' | 'single-user' | 'existing' | 'unresolved'
 
 export interface BackfillTaskChange {
   taskId: number
@@ -117,9 +117,9 @@ export function planTaskCollaborationBackfill(state: TaskBackfillState): TaskBac
     let source: BackfillSource = task.createdByUserId !== null ? 'existing' : 'unresolved'
     if (resolvedCreator === null) {
       const event = eventByTask.get(task.id)
-      if (event?.authorType === 'human' && event.authorId !== null) {
+      if (event?.authorType === 'user' && event.authorId !== null) {
         resolvedCreator = event.authorId
-        source = 'human'
+        source = 'user'
       } else if (event?.authorType === 'agent' && event.authorId !== null) {
         const owner = state.agentOwnerUserIdById.get(event.authorId)
         if (owner !== undefined) {

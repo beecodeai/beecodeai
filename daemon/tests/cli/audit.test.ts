@@ -9,7 +9,7 @@ const envelope = {
     {
       id: 11,
       createdAt: 1700000000000,
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: 7,
       actorAgentId: null,
       actorTaskId: null,
