@@ -36,14 +36,16 @@ export const GIT_IMAGE_ARTIFACTS = Object.freeze([
 ]);
 
 // The enterprise bundle must ship every supported daemon target and both APKs.
+// Windows first-install ships an NSIS Setup (windows-x64-setup); `--skip-windows-desktop`
+// keeps only the raw windows-x64 daemon used by hostSync in-place upgrades.
 const REQUIRED_TARGETS = Object.freeze([
 	"linux-x64",
 	"linux-arm64",
 	"macos-x64",
 	"macos-arm64",
 	"windows-x64",
-	"windows-x64-setup",
 ]);
+const WINDOWS_SETUP_TARGET = "windows-x64-setup";
 const REQUIRED_APPS = Object.freeze(["prod", "dev"]);
 
 function sha256(path) {
@@ -154,6 +156,7 @@ export function releaseEnterprise({
 	runbookPath = join(root, "docs", "enterprise-runbook.md"),
 	gitDir = join(root, "deploy", "enterprise", "git"),
 	backupDir = join(root, "deploy", "enterprise", "backup"),
+	requireWindowsSetup = true,
 	writeImage = defaultWriteImage,
 	assertImage = defaultAssertImage,
 } = {}) {
@@ -190,7 +193,7 @@ export function releaseEnterprise({
 	const targetsByTarget = new Map(
 		(baseMetadata.targets ?? []).map((entry) => [entry.target, entry]),
 	);
-	for (const target of REQUIRED_TARGETS) {
+	const validateTarget = (target) => {
 		const entry = targetsByTarget.get(target);
 		if (!entry) throw new Error(`metadata.json is missing target: ${target}`);
 		const file = join(distDaemonDir, entry.file);
@@ -199,11 +202,17 @@ export function releaseEnterprise({
 			throw new Error(`daemon target sha256 mismatch: ${target}`);
 		if (entry.size !== statSync(file).size)
 			throw new Error(`daemon target size mismatch: ${target}`);
+	};
+	for (const target of REQUIRED_TARGETS) validateTarget(target);
+	// Windows Setup 默认必需；跳过桌面构建的演示包可以不带，但带了就要校验。
+	if (requireWindowsSetup || targetsByTarget.has(WINDOWS_SETUP_TARGET)) {
+		validateTarget(WINDOWS_SETUP_TARGET);
 	}
-	if (targetsByTarget.size !== REQUIRED_TARGETS.length)
-		throw new Error(
-			`metadata.json must contain exactly ${REQUIRED_TARGETS.length} targets`,
-		);
+	const allowedTargets = new Set([...REQUIRED_TARGETS, WINDOWS_SETUP_TARGET]);
+	for (const target of targetsByTarget.keys()) {
+		if (!allowedTargets.has(target))
+			throw new Error(`metadata.json contains unknown target: ${target}`);
+	}
 
 	const apps = [];
 	for (const name of REQUIRED_APPS) {
@@ -338,7 +347,12 @@ function printInstructions(result) {
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
-	if (process.argv.length !== 2)
-		throw new Error("deploy/release.mjs does not accept arguments");
-	printInstructions(releaseEnterprise());
+	const args = process.argv.slice(2);
+	const skipWindowsDesktop = args.includes("--skip-windows-desktop");
+	const unknown = args.filter((arg) => arg !== "--skip-windows-desktop");
+	if (unknown.length > 0)
+		throw new Error(
+			`deploy/release.mjs does not accept arguments: ${unknown.join(" ")}`,
+		);
+	printInstructions(releaseEnterprise({ requireWindowsSetup: !skipWindowsDesktop }));
 }

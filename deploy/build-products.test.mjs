@@ -335,6 +335,43 @@ test("publishes Windows raw-only when no Setup artifact exists", () => {
 	assert.equal(existsSync(join(outputDir, "艺爪编程安装程序.exe")), false);
 });
 
+test("skips Windows Setup even when a stale Setup exists in releaseDir", () => {
+	rmSync(testRoot, { recursive: true, force: true });
+	const rawDir = join(testRoot, "raw");
+	const outputDir = join(testRoot, "dist", "daemon");
+	const releaseDir = join(testRoot, "release");
+	mkdirSync(rawDir, { recursive: true });
+	mkdirSync(releaseDir, { recursive: true });
+	const binary = join(rawDir, "beecodeai-windows-x64.exe");
+	writeFileSync(binary, "windows daemon\n");
+	writeFileSync(join(releaseDir, "艺爪编程安装程序.exe"), "stale setup\n");
+	writeFileSync(
+		join(rawDir, "beecodeai-windows-x64.audit.json"),
+		JSON.stringify({
+			buildId: "20260818000000-123456789abc",
+			gitSha: "123456789abcdef0123456789abcdef012345678",
+			bunVersion: "1.4.2",
+			platform: "windows",
+			architecture: "x64",
+			file: "beecodeai-windows-x64.exe",
+			fileSize: statSync(binary).size,
+			sha256: sha256(binary),
+		}),
+	);
+	const metadata = packageDaemonArtifacts({
+		buildId: "20260818000000-123456789abc",
+		gitSha: "123456789abcdef0123456789abcdef012345678",
+		rawDir,
+		outputDir,
+		releaseDir,
+		targets: ["windows-x64"],
+		skipWindowsSetup: true,
+		createdAt: 1789000000000,
+	});
+	assert.deepEqual(metadata.targets.map((entry) => entry.target), ["windows-x64"]);
+	assert.equal(existsSync(join(outputDir, "艺爪编程安装程序.exe")), false);
+});
+
 function makeImageArchive(archivePath, { manifest, blobs }) {
 	const dir = join(testRoot, "image-src-" + Math.random().toString(36).slice(2));
 	mkdirSync(dir, { recursive: true });

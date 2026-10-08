@@ -105,6 +105,7 @@ function packageTarget({
 	windowsSetupPath,
 	windowsDesktopPath,
 	windowsDesktopAuditPath,
+	skipWindowsSetup,
 	packageRoot,
 }) {
 	const definition = targetDefinition(target);
@@ -123,9 +124,16 @@ function packageTarget({
 	const setupName = "艺爪编程安装程序.exe";
 	copyFileSync(rawBinary, join(packageDir, binaryName));
 	const setupPath =
-		definition.platform === "windows" ? windowsSetupPath ?? join(releaseDir, setupName) : null;
+		definition.platform === "windows" && !skipWindowsSetup
+			? windowsSetupPath ?? join(releaseDir, setupName)
+			: null;
 	const hasSetup = setupPath !== null && existsSync(setupPath);
-	if (definition.platform === "windows" && windowsSetupPath !== undefined && !hasSetup) {
+	if (
+		definition.platform === "windows" &&
+		!skipWindowsSetup &&
+		windowsSetupPath !== undefined &&
+		!hasSetup
+	) {
 		throw new Error(`Windows Setup artifact is required: ${setupPath}`);
 	}
 	let desktopAudit;
@@ -236,6 +244,7 @@ export function packageDaemonArtifacts({
 	windowsSetupPath,
 	windowsDesktopPath,
 	windowsDesktopAuditPath,
+	skipWindowsSetup = false,
 	createdAt = Date.now(),
 }) {
 	rmSync(outputDir, { recursive: true, force: true });
@@ -253,6 +262,7 @@ export function packageDaemonArtifacts({
 				windowsSetupPath,
 				windowsDesktopPath,
 				windowsDesktopAuditPath,
+				skipWindowsSetup,
 				packageRoot,
 			}),
 		);
