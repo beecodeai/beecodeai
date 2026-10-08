@@ -380,7 +380,7 @@ describe('convertPart', () => {
   // ─── StepStartPart / StepFinishPart ─────────────────────────────────
 
   describe('StepStartPart', () => {
-    it('should convert step-start part', () => {
+    it('should drop step-start part (step 边界不是用户可见内容)', () => {
       const part = {
         type: 'step-start',
         id: 'prt_7',
@@ -388,12 +388,12 @@ describe('convertPart', () => {
         messageID: 'msg_1',
       }
       const result = convertPart(part)
-      expect(result).toEqual([{ type: 'system', subtype: 'step_start', data: {} }])
+      expect(result).toEqual([])
     })
   })
 
   describe('StepFinishPart', () => {
-    it('should convert step-finish part', () => {
+    it('should drop step-finish part (step 边界不是用户可见内容)', () => {
       const part = {
         type: 'step-finish',
         id: 'prt_8',
@@ -404,17 +404,7 @@ describe('convertPart', () => {
         tokens: { input: 100, output: 50, reasoning: 0, cache: { read: 0, write: 0 } },
       }
       const result = convertPart(part)
-      expect(result).toEqual([
-        {
-          type: 'system',
-          subtype: 'step_finish',
-          data: {
-            reason: 'stop',
-            cost: 0.001,
-            tokens: { input: 100, output: 50, reasoning: 0, cache: { read: 0, write: 0 } },
-          },
-        },
-      ])
+      expect(result).toEqual([])
     })
   })
 
