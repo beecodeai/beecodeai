@@ -15,9 +15,12 @@ import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 /**
  * systemTest 自检库是 Server 启动时创建的全局隐藏库，没有 owner/成员（system-test-repo.ts）。
- * 它的 task 读（task/get、task/getEvents）与写（comment/create）必须与会话 RPC 一样豁免库成员判定，
- * 否则全新 Server 上的智能体自检发不出评论（task 43944）。这里用真实 HTTP RPC 锁住该行为，
- * 同时锁住豁免不外溢到普通库、也不影响列表隐藏口径。
+ * 它豁免库成员判定覆盖三类入口，各有真实 RPC 用例：
+ * - 会话 RPC（allowSystemTest）：tests/daemon-ingress/daemon-ingress.test.ts；
+ * - task 读（task/get、task/getEvents）：本文件；
+ * - task 写（comment/create、task/setParent 等共用 assertTaskAccess 的入口）：本文件。
+ * 否则全新 Server 上的智能体自检发不出评论（task 43944）。同时锁住豁免不外溢到普通库、
+ * 也不影响列表隐藏口径。
  */
 let root: string
 let target: OpenTestDatabase
