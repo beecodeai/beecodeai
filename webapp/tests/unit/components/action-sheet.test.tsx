@@ -16,6 +16,22 @@ vi.mock('@/utils/open-link', async (importOriginal) => ({
   openAttachment: vi.fn(),
 }))
 
+const { mockCopy } = vi.hoisted(() => ({ mockCopy: vi.fn() }))
+
+vi.mock('@/hooks/use-clipboard', () => ({
+  useClipboard: () => ({ copy: mockCopy, copied: false }),
+}))
+
+vi.mock('@/services/agent-client', () => ({
+  getClient: () => ({
+    file: {
+      createAccessUrl: async (ref: string) => ({
+        accessPath: `https://server.test/api/attachment/${ref.slice('mention://attachment/'.length)}`,
+      }),
+    },
+  }),
+}))
+
 const mockDownloadPreviewFile = vi.mocked(downloadPreviewFile)
 const mockOpenLink = vi.mocked(openLink)
 
@@ -30,6 +46,7 @@ describe('ActionSheet', () => {
   beforeEach(() => {
     useActionSheetStore.getState().close()
     mockDownloadPreviewFile.mockReset().mockResolvedValue(undefined)
+    mockCopy.mockClear()
   })
 
   it('下载类文件只给下载，点击后调用 downloadPreviewFile 并关闭', async () => {
@@ -173,5 +190,36 @@ describe('ActionSheet', () => {
     await waitFor(() => expect(useActionSheetStore.getState().target).toBeNull())
     expect(mockDownloadPreviewFile).not.toHaveBeenCalled()
     expect(consumeOverlayBack()).toBe(false)
+  })
+
+  it('文件操作 Sheet 显示复制引用，点击写 canonical ref', async () => {
+    render(<ActionSheet />)
+    act(() => {
+      useActionSheetStore
+        .getState()
+        .request({ ...fileTarget, actions: ['download', 'copy-link', 'copy-reference'] })
+    })
+    await screen.findByText('构建产物.zip')
+    expect(screen.getByText('文件操作')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /复制引用/ }))
+    expect(mockCopy).toHaveBeenCalledWith('[构建产物.zip](mention://attachment/1.zip)')
+  })
+
+  it('文件操作 Sheet 的复制链接走签名 URL', async () => {
+    render(<ActionSheet />)
+    act(() => {
+      useActionSheetStore
+        .getState()
+        .request({ ...fileTarget, actions: ['download', 'copy-link', 'copy-reference'] })
+    })
+    await screen.findByText('构建产物.zip')
+
+    fireEvent.click(screen.getByRole('button', { name: /复制链接/ }))
+    await waitFor(() =>
+      expect(mockCopy).toHaveBeenCalledWith(
+        'https://server.test/api/attachment/1.zip?name=%E6%9E%84%E5%BB%BA%E4%BA%A7%E7%89%A9.zip',
+      ),
+    )
   })
 })

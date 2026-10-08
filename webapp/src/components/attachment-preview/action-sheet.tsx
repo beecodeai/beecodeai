@@ -14,34 +14,56 @@ import {
   useActionSheetStore,
 } from './action-sheet-store'
 import { downloadPreviewFile } from './download-preview-file'
+import { buildFileReferenceMarkdown } from './reference-markdown'
 
 const ACTION_META: Record<ActionSheetAction, { label: string; Icon: LucideIcon }> = {
   preview: { label: '预览', Icon: Eye },
   download: { label: '下载', Icon: Download },
   'open-in-browser': { label: '访问网页', Icon: ExternalLink },
   'copy-link': { label: '复制链接', Icon: Copy },
+  'copy-reference': { label: '复制引用', Icon: Copy },
   'copy-email': { label: '复制邮箱', Icon: Mail },
   'copy-phone': { label: '复制号码', Icon: Phone },
 }
 
-const COPY_ACTIONS = new Set<ActionSheetAction>(['copy-link', 'copy-email', 'copy-phone'])
+const COPY_ACTIONS = new Set<ActionSheetAction>([
+  'copy-link',
+  'copy-reference',
+  'copy-email',
+  'copy-phone',
+])
 
 function copyTextFor(target: ActionSheetTarget, action: ActionSheetAction): string {
   if (action === 'copy-email')
     return target.kind === 'link' ? target.href.replace(/^mailto:/i, '').split('?')[0] : ''
   if (action === 'copy-phone')
     return target.kind === 'link' ? target.href.replace(/^tel:/i, '').split('?')[0] : ''
+  if (action === 'copy-reference')
+    return target.kind === 'file'
+      ? buildFileReferenceMarkdown(target.filename, target.attachmentSrc)
+      : ''
   return target.kind === 'link' ? target.href : target.attachmentSrc
 }
 
-/** App 级单例操作 Sheet：链接分流、文件预览/下载、只读复制。 */
+/** App 级单例操作 Sheet：链接分流、文件预览/下载/复制、只读复制。 */
 export function ActionSheet() {
   const target = useActionSheetStore((state) => state.target)
   const close = useActionSheetStore((state) => state.close)
+  // 文件的「复制链接」是签名 URL，与「复制引用 / 链接 href」分开维护「已复制」，避免互相点亮。
   const { copy, copied } = useClipboard()
+  const { copy: copyFileLink, copied: copiedFileLink } = useClipboard()
+
+  const isCopied = (action: ActionSheetAction) =>
+    action === 'copy-link' && target?.kind === 'file' ? copiedFileLink : copied
 
   const runAction = (action: ActionSheetAction) => {
     if (!target) return
+    if (action === 'copy-link' && target.kind === 'file') {
+      void getFileResourceUrl(target.attachmentSrc, { filename: target.filename })
+        .then((url) => copyFileLink(url))
+        .catch((cause) => toast.error(errorText(cause, '文件链接不可用')))
+      return
+    }
     if (COPY_ACTIONS.has(action)) {
       void copy(copyTextFor(target, action))
       return
@@ -68,10 +90,10 @@ export function ActionSheet() {
     <Drawer open={target !== null} onOpenChange={(open) => !open && close()}>
       <DrawerContent aria-describedby={undefined}>
         {target?.kind === 'link' && (
-          <LinkSheetBody target={target} runAction={runAction} copied={copied} />
+          <LinkSheetBody target={target} runAction={runAction} isCopied={isCopied} />
         )}
         {target?.kind === 'file' && (
-          <FileSheetBody target={target} runAction={runAction} copied={copied} />
+          <FileSheetBody target={target} runAction={runAction} isCopied={isCopied} />
         )}
       </DrawerContent>
     </Drawer>
@@ -81,13 +103,14 @@ export function ActionSheet() {
 function LinkSheetBody({
   target,
   runAction,
-  copied,
+  isCopied,
 }: {
   target: Extract<ActionSheetTarget, { kind: 'link' }>
   runAction: (action: ActionSheetAction) => void
-  copied: boolean
+  isCopied: (action: ActionSheetAction) => boolean
 }) {
   const title = target.label?.trim() || '链接'
+  const copied = isCopied('copy-link')
   if (target.actions.length === 1 && target.actions[0] === 'copy-link') {
     return (
       <>
@@ -119,7 +142,7 @@ function LinkSheetBody({
       <div className="mx-4 mb-3 rounded-lg bg-muted/30 px-3 py-2.5 text-[13px] break-all text-muted-foreground">
         {target.href}
       </div>
-      <ActionList actions={target.actions} runAction={runAction} copied={copied} />
+      <ActionList actions={target.actions} runAction={runAction} isCopied={isCopied} />
     </>
   )
 }
@@ -127,18 +150,17 @@ function LinkSheetBody({
 function FileSheetBody({
   target,
   runAction,
-  copied,
+  isCopied,
 }: {
   target: Extract<ActionSheetTarget, { kind: 'file' }>
   runAction: (action: ActionSheetAction) => void
-  copied: boolean
+  isCopied: (action: ActionSheetAction) => boolean
 }) {
   const Icon = getFileIcon(target.filename)
-  const title = target.actions.includes('preview') ? '文件操作' : '下载文件'
   return (
     <>
       <DrawerHeader className="pb-2">
-        <DrawerTitle className="text-center">{title}</DrawerTitle>
+        <DrawerTitle className="text-center">文件操作</DrawerTitle>
       </DrawerHeader>
       <div className="flex items-center gap-3 px-4 py-3">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-primary/10">
@@ -146,7 +168,7 @@ function FileSheetBody({
         </span>
         <span className="min-w-0 flex-1 break-all text-[15px]">{target.filename}</span>
       </div>
-      <ActionList actions={target.actions} runAction={runAction} copied={copied} />
+      <ActionList actions={target.actions} runAction={runAction} isCopied={isCopied} />
     </>
   )
 }
@@ -164,11 +186,11 @@ function primaryAction(actions: ActionSheetAction[]): ActionSheetAction {
 function ActionList({
   actions,
   runAction,
-  copied,
+  isCopied,
 }: {
   actions: ActionSheetAction[]
   runAction: (action: ActionSheetAction) => void
-  copied: boolean
+  isCopied: (action: ActionSheetAction) => boolean
 }) {
   const primary = primaryAction(actions)
   // 主按钮在前、次要按钮在后（同一判据 primaryAction 只留一处）
@@ -178,6 +200,7 @@ function ActionList({
       {ordered.map((action) => {
         const { label, Icon } = ACTION_META[action]
         const isCopy = COPY_ACTIONS.has(action)
+        const copied = isCopied(action)
         return (
           <Button
             key={action}

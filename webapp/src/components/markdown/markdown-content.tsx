@@ -13,6 +13,7 @@ import remarkBreaks from 'remark-breaks'
 import remarkMath from 'remark-math'
 import {
   type ActionSheetAction,
+  fileActionSheetActions,
   useActionSheetStore,
 } from '@/components/attachment-preview/action-sheet-store'
 import type {
@@ -319,7 +320,7 @@ export const MarkdownContent = memo(function MarkdownContent({
               attachmentSrc: href,
               filename,
               typeFilename,
-              actions: kind === 'choice' ? ['preview', 'download'] : ['download'],
+              actions: fileActionSheetActions({ preview: kind === 'choice' }),
             })
             return
           }
@@ -329,7 +330,7 @@ export const MarkdownContent = memo(function MarkdownContent({
               attachmentSrc: href,
               filename,
               typeFilename,
-              actions: ['preview', 'download'],
+              actions: fileActionSheetActions({ preview: true }),
             })
             return
           }

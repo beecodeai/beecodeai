@@ -401,7 +401,7 @@ describe('MarkdownRenderer', () => {
         attachmentSrc: 'mention://attachment/2.pdf',
         filename: '笔记.pdf',
         typeFilename: '2.pdf',
-        actions: ['preview', 'download'],
+        actions: ['preview', 'download', 'copy-link', 'copy-reference'],
       })
       expect(onPreviewRequest).not.toHaveBeenCalled()
       expect(mockOpenAttachment).not.toHaveBeenCalled()
@@ -502,7 +502,7 @@ describe('MarkdownRenderer', () => {
         attachmentSrc: 'mention://attachment/9.bin',
         filename: '下载文件.bin',
         typeFilename: '9.bin',
-        actions: ['preview', 'download'],
+        actions: ['preview', 'download', 'copy-link', 'copy-reference'],
       })
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
@@ -542,7 +542,7 @@ describe('MarkdownRenderer', () => {
         attachmentSrc: 'mention://attachment/13.pdf',
         filename: '报告.pdf',
         typeFilename: '13.pdf',
-        actions: ['preview', 'download'],
+        actions: ['preview', 'download', 'copy-link', 'copy-reference'],
       })
       expect(onPreviewRequest).not.toHaveBeenCalled()
       expect(mockOpenAttachment).not.toHaveBeenCalled()
