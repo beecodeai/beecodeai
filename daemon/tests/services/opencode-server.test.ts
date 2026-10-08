@@ -531,6 +531,23 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       const configContent = JSON.parse(spawnEnv.MIMOCODE_CONFIG_CONTENT)
       expect(configContent.tools).toEqual({ question: false })
       expect(configContent.permission).toBeUndefined()
+      expect(configContent.instructions).toBeUndefined()
+    })
+
+    it('instructions 配置透传到 MIMOCODE_CONFIG_CONTENT', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      stdout.on = vi.fn()
+      mockSpawn.mockReturnValue(proc)
+
+      createPerSessionServer('mimo', makeProviders(), {
+        executable: MIMO_EXECUTABLE,
+        instructions: ['/data/runtime/system-prompt.md'],
+      })
+
+      const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
+      const configContent = JSON.parse(spawnEnv.MIMOCODE_CONFIG_CONTENT)
+      expect(configContent.instructions).toEqual(['/data/runtime/system-prompt.md'])
     })
 
     it('配置模型声明 modalities（视觉子 Agent 调度依赖能力位）', async () => {
@@ -594,6 +611,19 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       const configContent = JSON.parse(spawnEnv.OPENCODE_CONFIG_CONTENT)
       expect(configContent.permission).toEqual({ '*': 'allow', question: 'deny' })
       expect(configContent.tools).toEqual({ question: false })
+    })
+
+    it('opencode 不写 instructions（system 字段由 prompt 交付）', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      stdout.on = vi.fn()
+      mockSpawn.mockReturnValue(proc)
+
+      createPerSessionServer('opencode', makeProviders(), { executable: OPENCODE_EXECUTABLE })
+
+      const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
+      const configContent = JSON.parse(spawnEnv.OPENCODE_CONFIG_CONTENT)
+      expect(configContent.instructions).toBeUndefined()
     })
   })
 })

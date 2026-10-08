@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { WorkerStartConfig } from '../../../src/runtime/worker/worker-protocol'
 
 const {
@@ -62,8 +65,14 @@ describe('createMimoWorkerSession', () => {
   const closeServer = vi.fn()
   const mockFetch = vi.fn()
 
+  let testDataDir: string
+  let previousBeecodeaiDir: string | undefined
+
   beforeEach(() => {
     vi.clearAllMocks()
+    previousBeecodeaiDir = process.env.BEECODEAI_DIR
+    testDataDir = mkdtempSync(join(tmpdir(), 'mimo-worker-adapter-test-'))
+    process.env.BEECODEAI_DIR = testDataDir
     mockFetch.mockResolvedValue({ ok: true, status: 200 })
     vi.stubGlobal('fetch', mockFetch)
     mockBuildProvider.mockReturnValue({
@@ -94,6 +103,12 @@ describe('createMimoWorkerSession', () => {
     })
   })
 
+  afterEach(() => {
+    if (previousBeecodeaiDir === undefined) delete process.env.BEECODEAI_DIR
+    else process.env.BEECODEAI_DIR = previousBeecodeaiDir
+    rmSync(testDataDir, { recursive: true, force: true })
+  })
+
   it('starts in builtin mode when bootstrap modelProviderId is missing', async () => {
     const session = await createMimoWorkerSession({ ...config, modelProviderId: undefined })
     expect(session).toBeDefined()
@@ -113,6 +128,9 @@ describe('createMimoWorkerSession', () => {
       expect.objectContaining({ cwd: '/workspace/a', executable: '/home/user/.local/bin/mimo' }),
     )
     expect(mockCreateServer.mock.calls[0][2]).not.toHaveProperty('onSpawn')
+    const serverOptions = mockCreateServer.mock.calls[0][2] as { instructions?: string[] }
+    expect(serverOptions.instructions).toHaveLength(1)
+    expect(readFileSync(serverOptions.instructions![0], 'utf8')).toBe('system-a')
     expect(mockFetch).toHaveBeenCalledTimes(1)
     const [permissionUrl, permissionInit] = mockFetch.mock.calls[0]
     expect(String(permissionUrl)).toBe(
@@ -135,11 +153,17 @@ describe('createMimoWorkerSession', () => {
       expect.objectContaining({
         opencodeSessionId: 'mimo-new',
         model: { providerID: 'provider-a', modelID: 'model-a' },
-        systemPrompt: 'system-a',
         serverInstance: expect.any(Object),
       }),
     )
     expect(session.runtimeSessionId).toBe('mimo-new')
+  })
+
+  it('无系统提示词时不写 instructions（L2 验收 / verification host 无 context 会话）', async () => {
+    await createMimoWorkerSession({ ...config, systemPrompt: undefined })
+
+    const serverOptions = mockCreateServer.mock.calls[0][2] as { instructions?: string[] }
+    expect(serverOptions.instructions).toBeUndefined()
   })
 
   it('passes the official provider key only for official MiMo base URLs', async () => {

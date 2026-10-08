@@ -163,6 +163,8 @@ export interface CreatePerSessionServerOptions {
   cwd?: string
   /** 子进程基础环境；内置模式传入已清理 provider 残留的 session 环境。 */
   baseEnv?: Record<string, string>
+  /** 追加到 server config 的 instruction 文件路径（MiMo 用它交付系统提示词）。 */
+  instructions?: string[]
 }
 
 export async function createPerSessionServer(
@@ -173,7 +175,7 @@ export async function createPerSessionServer(
   // 0 providers = builtin mode: the server keeps the session config (tools /
   // permissions) but omits the provider block, so the engine reads its own
   // configured providers/auth instead.
-  const config = buildConfig(providers, serveCommand === 'opencode')
+  const config = buildConfig(providers, serveCommand === 'opencode', options.instructions)
 
   // opencode → SDK 内联改写（保留 SDK 原版语义 + 增加 pid 返回）
   if (serveCommand === 'opencode') {
@@ -631,6 +633,7 @@ function killCustomServerProcessGroup(proc: ChildProcess, signal: NodeJS.Signals
 function buildConfig(
   providers: OpencodeProviderConfig[],
   unattendedPermissions: boolean,
+  instructions?: string[],
 ): Record<string, unknown> {
   const provider: Record<string, unknown> = {}
   for (const p of providers) {
@@ -660,6 +663,7 @@ function buildConfig(
   // beecodeai comment create 与用户通信，用户看不到原生工具的输出。
   return {
     ...(providers.length > 0 ? { provider } : {}),
+    ...(instructions ? { instructions } : {}),
     tools: { question: false },
     ...(unattendedPermissions ? { permission: { '*': 'allow', question: 'deny' } } : {}),
   }
