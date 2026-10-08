@@ -38,6 +38,7 @@ export const WorkerStartConfigSchema = z
     runtimeExecutable: z.string().min(1).refine(isAbsolute, 'must be an absolute path').optional(),
     codebuddyIdentityEnv: z.record(z.string(), z.string()).optional(),
     systemPrompt: z.string().optional(),
+    systemPromptFile: z.string().min(1).optional(),
     runtimeSessionId: z.string().min(1).optional(),
     initialization: z
       .object({

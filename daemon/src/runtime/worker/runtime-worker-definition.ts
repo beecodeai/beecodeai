@@ -1,3 +1,4 @@
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { getBeecodeaiDir } from '../../env-config'
@@ -244,14 +245,38 @@ function buildOpenCode(
   })
 }
 
+/**
+ * MiMo 的 instructions 配置只接受 instruction 文件路径。
+ *
+ * 落盘必须在 daemon 侧完成：Runtime Worker 用登录环境启动，进程里没有
+ * BEECODEAI_ENV / BEECODEAI_DIR，在 Worker 里调 getBeecodeaiDir() 会退化成
+ * /data 并以 EACCES 失败；Worker 只接收路径。
+ *
+ * 已知边界：修复前已产生的会话把 system 存在首条用户消息里，resume 时会继续按旧行为每步注入，
+ * 且 MiMo 无清除入口，因此不做旧会话迁移；新会话即为修复后行为。
+ *
+ * 返回文件绝对路径：不受 session workdir 影响，也不污染客户代码库。
+ */
+function materializeMimoSystemPromptFile(content: string): string {
+  const dir = join(getBeecodeaiDir(), 'runtime')
+  mkdirSync(dir, { recursive: true })
+  const file = join(dir, 'system-prompt.md')
+  const tmp = `${file}.${process.pid}.${Date.now()}.tmp`
+  writeFileSync(tmp, content, 'utf8')
+  renameSync(tmp, file)
+  return file
+}
+
 function buildMimo(
   options: CreateRuntimeWorkerSessionOptions,
   path: string,
   context: WorkerDefinitionContext,
 ) {
-  return baseConfig('mimocode', options, path, context, {
+  const config = baseConfig('mimocode', options, path, context, {
     ...(options.modelProviderId ? { modelProviderId: options.modelProviderId } : {}),
   })
+  if (!config.systemPrompt) return config
+  return { ...config, systemPromptFile: materializeMimoSystemPromptFile(config.systemPrompt) }
 }
 
 async function cleanDirectory(
