@@ -25,7 +25,7 @@ install_tailscale() {
     fi
   fi
   sudo_run systemctl disable --now tailscaled 2>/dev/null || true
-  log "tailscaled: $(systemctl is-enabled tailscaled 2>/dev/null || echo disabled)/$(systemctl is-active tailscaled 2>/dev/null || echo inactive)"
+  log "tailscaled: $(systemctl show -p UnitFileState --value tailscaled 2>/dev/null)/$(systemctl show -p ActiveState --value tailscaled 2>/dev/null)"
 }
 
 install_mihomo() {
@@ -75,7 +75,7 @@ WantedBy=multi-user.target
 UNIT
   sudo_run systemctl daemon-reload
   sudo_run systemctl disable --now mihomo 2>/dev/null || true
-  log "mihomo: $(systemctl is-enabled mihomo 2>/dev/null || echo disabled)/$(systemctl is-active mihomo 2>/dev/null || echo inactive)"
+  log "mihomo: $(systemctl show -p UnitFileState --value mihomo 2>/dev/null)/$(systemctl show -p ActiveState --value mihomo 2>/dev/null)"
 }
 
 case "$(cfg REMOTE_TAILSCALE)" in
