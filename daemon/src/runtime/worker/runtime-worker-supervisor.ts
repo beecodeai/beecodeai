@@ -93,7 +93,10 @@ export class RuntimeWorkerSupervisor {
     return this.cleanupOutcome
   }
 
-  /** Queue startup commits until the daemon has installed its readonly projector. */
+  /**
+   * Queue startup commits until the daemon has installed its readonly projector.
+   * `committedThrough` 是 Message Store 的 durable 提交游标，只能单调推进；同一 Session 的 writer 唯一。
+   */
   reportCommitted(committedThrough: number): void {
     if (!Number.isSafeInteger(committedThrough) || committedThrough < 0) {
       throw new Error(`invalid committed watermark: ${committedThrough}`)

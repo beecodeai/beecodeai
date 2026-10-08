@@ -1,3 +1,13 @@
+/**
+ * L2 正式考卷场景实现：open-first-turn / tool-call / steer-active-turn 在本文件；
+ * interrupt / resume / close 见 scenarios-control 与 scenarios-resume-close。
+ *
+ * 判分原则（task 619 / 603 L2 合同，随代码维护）：
+ * - 只断言公共 canonical 事实与用户可见输出，不做字段分类、不写 Runtime 工具名或分支；
+ * - 活跃 turn 输入按 manifest `midTurnInput`：`steer` 必须在当前工具结束后的下一个 step 生效，
+ *   `queue` 等当前 turn 结束后消费；`dropped | failed` 一律判合同违反；
+ * - 场景失败可独立复现，不因单题失败跳过其余场景。
+ */
 import {
   acceptedPrompt,
   type ScenarioOptions,

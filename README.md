@@ -78,6 +78,24 @@ cd webapp && npm install --include=dev && npm run dev
 
 详细流程见各组件 README。测试环境、提交惯例与开发约定见 [docs/development.md](./docs/development.md)；架构决策记录（ADR）见 [docs/architecture-decisions.md](./docs/architecture-decisions.md)。
 
+## 文档
+
+| 文档 | 内容 |
+|------|------|
+| [`docs/architecture-decisions.md`](./docs/architecture-decisions.md) | 架构决策记录（ADR） |
+| [`docs/development.md`](./docs/development.md) | 测试、提交与送审约定 |
+| [`docs/http-api.md`](./docs/http-api.md) | 第一方 HTTP API 规范 |
+| [`docs/release-build.md`](./docs/release-build.md) | 正式制品构建、打包与发布 |
+| [`docs/deploy-daemon.md`](./docs/deploy-daemon.md) | Daemon 部署手册 |
+| [`docs/enterprise-runbook.md`](./docs/enterprise-runbook.md) | 企业版部署与运维手册 |
+| [`docs/acceptance-runtime.md`](./docs/acceptance-runtime.md) | Runtime 验收 runbook |
+| [`docs/gitea-integration.md`](./docs/gitea-integration.md) | Gitea 接入 |
+| [`docs/ui-mockup.md`](./docs/ui-mockup.md) | UI 设计对比图工作流 |
+| [`docs/logo/README.md`](./docs/logo/README.md) | 品牌标志与资产 |
+| [`daemon/docs/`](./daemon/docs) | Session 生命周期、Message Store、资源管控、Runtime 接入 |
+
+各组件的安装、开发与构建见 [server](./server/README.md)、[daemon](./daemon/README.md)、[webapp](./webapp/README.md) 的 README。
+
 ## License
 
 [MIT](./LICENSE)

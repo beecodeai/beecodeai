@@ -166,8 +166,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       }
 
       let membershipChanged = false
-      // 显式成员/职责指令与正文 mention 的自动加入/恢复合并成同一次规划，
-      // 规范化后的 applied changes 内联进本条评论/流程动作事件。
+      // 成员/职责/停用/恢复/移除的唯一入口是 comment/create 的 agentChanges（仅在任务进行中允许，
+      // 纯成员指令可空正文）。显式成员/职责指令与正文 mention 的自动加入/恢复合并成同一次规划，
+      // 规范化后的 applied changes 内联进本条评论/流程动作事件；agents_updated 只作历史渲染。
       let memberChanges: AppliedTaskAgentChange[] | undefined
       let memberTask: TaskAgentSnapshot | undefined
       const requested: RequestedTaskAgentChange[] = []

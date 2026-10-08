@@ -82,6 +82,14 @@ node deploy/release.mjs
 
 **交付**：把整个 `beecodeai-enterprise-<buildId>/` 目录拷到 U 盘 / 预装物理机，现场解压；交付前 `sha256sum -c SHA256SUMS` 必须全部 OK。没有 CDN / 对象存储 / 自定义下载 API。
 
+## Webapp / APP 发布
+
+Android APP 是独立制品；Web 静态资源当前由 Server 镜像构建并随 Server 一起发布。构建使用 `node deploy/build-app.mjs --deployment <代号>` 或全量构建入口，产出 APK 以及供 Server 镜像使用的 Web 构建结果。
+
+APK 按 Build ID 生成版本化文件名，上传到部署环境配置的制品分发服务；手册不固定主机名、目录、私有 URL 或凭据。上传前后计算文件摘要并确认文件可下载，失败时保留本地制品并报告，不覆盖无版本信息的固定文件名。
+
+Server 镜像发布后检查入口 HTML、静态资源和 Server Public URL 配置；APP 发布后在受控设备下载对应 flavor，安装并确认版本信息。Web 回滚随 Server 镜像回滚；APK 回滚只替换对应版本文件，不修改 Server 数据库或 Daemon 配置。
+
 ## 个人版 → 企业版迁移（内部准备）
 
 客户版升级与回填命令见 [enterprise-runbook.md](./enterprise-runbook.md) §2.3.1；**归属表的准备属内部步骤**，需要仓库 checkout + 生产只读库，不进客户包：
@@ -123,7 +131,7 @@ Windows 无人值守安装：
 
 Linux/macOS 的官方保配置升级入口是重跑完整安装包；Windows 首次安装用 `艺爪编程安装程序.exe`，已装机器由 root host 通过 hostSync 下载 `beecodeai-windows-x64.exe` 原地替换 Daemon 二进制（不重跑 Setup、不弹 UAC）。不支持手工覆盖单个 Daemon 二进制，以免跳过服务定义、Desktop 和安装器的同步更新。Windows Setup 全程在当前用户态运行（`RequestExecutionLevel user`）、不触发 UAC；开机自启 Scheduled Task 归当前用户所有，因此 hostSync 升级在任务定义漂移或被删时，可在普通权限下自动重新注册，无需管理员。
 
-**Windows 安装器与 hostSync 升级都不管理防火墙**：Daemon 只绑 loopback、经反向隧道出站，不需要入站规则。`083d0f39` 之前的旧版 Setup 曾创建带 `LocalPort 9690` 的入站规则，属历史遗留，已不再由安装器创建或删除；有这些旧规则的机器由运维用管理员 PowerShell 清理（见 ops-cutover）。
+**Windows 安装器与 hostSync 升级都不管理防火墙**：Daemon 只绑 loopback、经反向隧道出站，不需要入站规则。`083d0f39` 之前的旧版 Setup 曾创建带 `LocalPort 9690` 的入站规则，属历史遗留，已不再由安装器创建或删除；有这些旧规则的机器由运维用管理员 PowerShell 清理。
 
 Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`，由当前用户 Scheduled Task `BeeCodeAI Daemon <代号>` 在登录后启动 native host；Daemon、Worker 和 Runtime 子进程由 Job Object 回收。卸载使用 Windows“应用和功能”中对应的 `艺爪编程 <代号>` 入口，停止并删除任务、Desktop 和日志，但保留 `%USERPROFILE%\.beecodeai-<代号>`。**同一个安装目录只属于一个部署代号**：Setup 在拷贝文件前读取目录内的 `deployment` 标记，若属于其他代号则弹窗明确拒绝（不静默覆盖）；同代号重装/升级不受影响。同机多部署安装到各自的 `BeeCodeAI-<代号>` 目录。安装与卸载的 daemon 侧动作（注册 Scheduled Task、部署标记、配置与健康门禁）统一委托 `beecodeai.exe daemon install|uninstall`；NSIS 只负责拷贝文件、Run/ARP/快捷方式，全程在当前用户态完成（`RequestExecutionLevel user`）、不触发 UAC。Desktop「保存并重启」与 hostSync 升级都不修改防火墙。
 

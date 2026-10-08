@@ -434,6 +434,10 @@ export const tasks = pgTable(
     status: text('status').notNull(),
     agentIds: jsonb('agentIds').$type<number[]>().notNull().default([]),
     pausedAgentIds: jsonb('pausedAgentIds').$type<number[]>().notNull().default([]),
+    // 任务职责：executor 实施 / reviewer 审查，指向 Agent，可同一 Agent；与成员运行状态解耦
+    // （Agent 即使处于 pausedAgentIds 仍可继续担任职责，恢复后无需重新分配）。
+    // 成员/职责变更统一经 comment/create 的 agentChanges 提交，这里只是当前职责快照，
+    // 不建全局 team / 成员关系表。
     executorAgentId: integer('executorAgentId'),
     reviewerAgentId: integer('reviewerAgentId'),
     // 负责人（单人、可空，Human）；修改写字段 + recordTaskChange('updated')，不写 Task Event。

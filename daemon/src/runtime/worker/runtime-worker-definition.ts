@@ -11,6 +11,18 @@ import { resolvePiModel } from '../pi/config'
 import type { CreateRuntimeWorkerSessionOptions } from './runtime-worker-factory'
 import type { ResolvedWorkerConfig, WorkerStartConfig } from './worker-protocol'
 
+/**
+ * Runtime 接缝：Runtime 特有行为收敛到各自的 definition，共享 Worker 层零 Runtime 分支。
+ *
+ * 合同（task 603 L2 定稿，随代码维护）：
+ * - `buildStartConfig` 只负责该 Runtime 的启动字段与私有临时文件清理；`load(config)` 在 Worker 侧
+ *   动态加载 adapter（SDK import 留在 load 边界内，host 读取 registry 不评估 Runtime SDK）。
+ * - 一 Session 一 Worker 进程：`close()` 完成、消息 flush 后 Worker 进程必须退出；adapter 无法自然
+ *   退出时由 host 在 close 后统一终止，不为单个 Runtime 开豁免。
+ * - Runtime/Worker 启动的全部进程必须处于通用 Worker host 的 ownership boundary 内，可由 host 统一
+ *   interrupt / kill / close / reap；cgroup / PGID / Job Object 是 host 平台实现细节，不是 adapter 合同。
+ * - `providerEnv`（opaque env 袋）与 `modelProviderId` 由调用方按 Runtime 需要提供，缺失时结构化失败。
+ */
 export interface ManagedRuntimeWorkerDefinition {
   readonly runtimeType: ManagedRuntimeType
   buildStartConfig(
