@@ -151,6 +151,9 @@ export async function enableUnattendedMimoPermissions(
  * 把本次会话的系统提示词落到部署数据根，让 MiMo 把它追加到自身基础 system prompt 之后；
  * 不能改走 prompt 的 system 字段——MiMo 会把它当成每步一条用户 system-reminder 反复注入。
  *
+ * 已知边界：修复前已产生的会话把 system 存在首条用户消息里，resume 时会继续按旧行为每步注入，
+ * 且 MiMo 无清除入口，因此不做旧会话迁移；新会话即为修复后行为。
+ *
  * 返回文件绝对路径：不受 session workdir 影响，也不污染客户代码库。
  */
 function materializeMimoSystemPromptFile(content: string): string {
