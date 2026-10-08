@@ -507,6 +507,86 @@ describe('Agent copy through create page', () => {
     expect(modelOptions).toHaveBeenCalledWith(expect.objectContaining({ providerId: 31 }))
   })
 
+  it('marks the recommended OpenAI protocol for an official MiMo provider', async () => {
+    const mimoAgent = {
+      ...source,
+      id: 9,
+      name: 'MiMo Agent',
+      runtimeType: 'mimocode',
+      providerId: 31,
+      modelId: 'provider-model',
+      modelApi: 'anthropic.messages' as const,
+      toolsMode: 'ptc' as const,
+    }
+    const mimoRuntime = {
+      type: 'mimocode',
+      registered: true,
+      included: true,
+      execution: 'externalProduct',
+      deliveryLevel: 'required',
+      availability: 'available',
+      installable: true,
+      installing: false,
+      supportsBuiltinModels: false,
+    }
+    const modelOptions = vi.fn(async (params: { providerId?: number | null }) => ({
+      modelApis: ['openai.chat', 'anthropic.messages', 'openai.responses'],
+      recommendedModelApi: params?.providerId === 31 ? ('openai.chat' as const) : null,
+      reasoningEfforts: [null],
+      toolsModes: ['ptc', 'native'],
+      builtinModels: {
+        supported: false,
+        loggedIn: false,
+        account: null,
+        items: [],
+        emptyMessage: '请使用自配模型',
+      },
+    }))
+    vi.mocked(getClient).mockReturnValue({
+      agent: { modelOptions },
+      computer: { runtimeInfo: vi.fn().mockResolvedValue({ items: [mimoRuntime] }) },
+    } as never)
+    useAgentStore.setState({
+      agents: [mimoAgent],
+      fetchAgents: vi.fn().mockResolvedValue(undefined),
+    })
+    useComputerStore.setState({
+      computers: [{ id: 11, name: 'QA Computer', deletedAt: null, createdAt: 1, updatedAt: 1 }],
+      fetchComputers: vi.fn().mockResolvedValue(undefined),
+    })
+    useProviderStore.setState({
+      providers: [
+        {
+          id: 31,
+          name: 'MiMo Official',
+          modelApis: ['openai.chat', 'anthropic.messages', 'openai.responses'],
+          models: [{ id: 'provider-model' }],
+          order: null,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+    })
+    useRuntimeInfoStore.setState({
+      itemsByComputerId: { 11: [mimoRuntime] },
+      loadingByComputerId: {},
+      errorByComputerId: {},
+      fetchRuntimeInfos: vi.fn().mockResolvedValue(undefined),
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/agents/9']}>
+        <Routes>
+          <Route path="/agents/:id" element={<AgentDetail />} />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    // 官方 MiMo 推荐 OpenAI 协议；编辑入口必须带 providerId 才会出现推荐标。
+    expect(await screen.findByText('推荐')).toBeInTheDocument()
+    expect(modelOptions).toHaveBeenCalledWith(expect.objectContaining({ providerId: 31 }))
+  })
+
   it('shows a stale protocol warning instead of silently saving it', async () => {
     const staleAgent = {
       ...source,

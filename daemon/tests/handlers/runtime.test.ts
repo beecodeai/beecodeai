@@ -194,24 +194,50 @@ describe('handleAgentModelOptions — model API order', () => {
   it('recommends Anthropic Messages only for an official DeepSeek provider on a supporting runtime', async () => {
     const official = await handleAgentModelOptions(makeCtx(), {
       runtimeType: 'deepseekharness',
-      provider: { anthropicUrl: 'https://api.deepseek.com/anthropic' },
+      provider: { anthropicUrl: 'https://api.deepseek.com/anthropic', openaiUrl: null },
     })
     expect(official.recommendedModelApi).toBe('anthropic.messages')
 
     const nonOfficial = await handleAgentModelOptions(makeCtx(), {
       runtimeType: 'deepseekharness',
-      provider: { anthropicUrl: 'https://example.example/v1' },
+      provider: { anthropicUrl: 'https://example.example/v1', openaiUrl: null },
     })
     expect(nonOfficial.recommendedModelApi).toBeNull()
 
     const unsupportedRuntime = await handleAgentModelOptions(makeCtx(), {
       runtimeType: 'codex',
-      provider: { anthropicUrl: 'https://api.deepseek.com/anthropic' },
+      provider: { anthropicUrl: 'https://api.deepseek.com/anthropic', openaiUrl: null },
     })
     expect(unsupportedRuntime.recommendedModelApi).toBeNull()
 
     const noProvider = await handleAgentModelOptions(makeCtx(), { runtimeType: 'deepseekharness' })
     expect(noProvider.recommendedModelApi).toBeNull()
+  })
+
+  it('recommends OpenAI compatible for an official MiMo provider and keeps DeepSeek recommendations', async () => {
+    const mimoOfficial = await handleAgentModelOptions(makeCtx(), {
+      runtimeType: 'mimocode',
+      provider: { anthropicUrl: null, openaiUrl: 'https://api.xiaomimimo.com/v1' },
+    })
+    expect(mimoOfficial.recommendedModelApi).toBe('openai.chat')
+
+    const mimoNonOfficial = await handleAgentModelOptions(makeCtx(), {
+      runtimeType: 'mimocode',
+      provider: { anthropicUrl: null, openaiUrl: 'https://proxy.example/v1' },
+    })
+    expect(mimoNonOfficial.recommendedModelApi).toBeNull()
+
+    const mimoDeepSeek = await handleAgentModelOptions(makeCtx(), {
+      runtimeType: 'mimocode',
+      provider: { anthropicUrl: 'https://api.deepseek.com/anthropic', openaiUrl: null },
+    })
+    expect(mimoDeepSeek.recommendedModelApi).toBe('anthropic.messages')
+
+    const otherRuntimeDeepSeek = await handleAgentModelOptions(makeCtx(), {
+      runtimeType: 'opencode',
+      provider: { anthropicUrl: 'https://api.deepseek.com/anthropic', openaiUrl: null },
+    })
+    expect(otherRuntimeDeepSeek.recommendedModelApi).toBe('anthropic.messages')
   })
 
   it.each(['opencode', 'goose', 'mimocode', 'qwencode', 'kimicode', 'pi'])(

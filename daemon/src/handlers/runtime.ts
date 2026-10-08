@@ -13,6 +13,7 @@ import { RpcError } from '../rpc'
 import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from '../runtime/codebuddy/context'
 import { resolveRecommendedModelApi } from '../runtime/deepseekharness/config'
 import { BUILTIN_MODEL_RUNTIME_TYPES, getRuntimeManager } from '../runtime/manager'
+import { resolveMimoRecommendedModelApi } from '../runtime/mimo/official'
 import { isNewerVersion } from '../runtime/version-utils'
 import {
   AgentModelOptionsParamsSchema,
@@ -91,6 +92,26 @@ const TOOLS_MODES = {
   pi: [],
 } as const
 
+/**
+ * 该 runtime 的推荐接口协议：
+ * - 官方 MiMo Provider（openaiUrl 命中 xiaomimimo.com）→ openai.chat（音频只走 OpenAI）；
+ * - 其余情况（其它 runtime、MiMo 配 DeepSeek 官方 Provider）原样沿用现有 DeepSeek 判定，
+ *   不移除已有徽标。
+ */
+function resolveRecommendedModelApiForRuntime(
+  runtimeType: string,
+  supportedModelApis: readonly string[],
+  provider: { anthropicUrl: string | null; openaiUrl: string | null },
+): 'anthropic.messages' | 'openai.chat' | null {
+  if (runtimeType === 'mimocode') {
+    return (
+      resolveMimoRecommendedModelApi(supportedModelApis, provider.openaiUrl) ??
+      resolveRecommendedModelApi(supportedModelApis, provider.anthropicUrl)
+    )
+  }
+  return resolveRecommendedModelApi(supportedModelApis, provider.anthropicUrl)
+}
+
 const buildAgentModelOptions: RpcHandler<
   Record<string, unknown>,
   AgentModelOptionsResponse
@@ -100,7 +121,11 @@ const buildAgentModelOptions: RpcHandler<
   const base = {
     modelApis: [...MODEL_APIS[params.runtimeType]],
     recommendedModelApi: params.provider
-      ? resolveRecommendedModelApi(MODEL_APIS[params.runtimeType], params.provider.anthropicUrl)
+      ? resolveRecommendedModelApiForRuntime(
+          params.runtimeType,
+          MODEL_APIS[params.runtimeType],
+          params.provider,
+        )
       : null,
     reasoningEfforts: [...REASONING_EFFORTS[params.runtimeType]],
     toolsModes: [...TOOLS_MODES[params.runtimeType]],

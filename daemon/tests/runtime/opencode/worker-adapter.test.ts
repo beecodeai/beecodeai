@@ -68,7 +68,11 @@ describe('createOpenCodeWorkerSession', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    mockBuildProvider.mockReturnValue({ providerId: 480203, modelID: 'model-a' })
+    mockBuildProvider.mockReturnValue({
+      providerId: 480203,
+      providerKey: 'provider-a',
+      modelID: 'model-a',
+    })
     mockResolveExternalProduct.mockResolvedValue({
       executable: '/home/user/.local/bin/opencode',
       version: 'opencode 1.18.23',

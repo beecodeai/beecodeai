@@ -38,7 +38,10 @@ export type BuiltinModels = z.infer<typeof BuiltinModelsSchema>
 
 export const AgentModelOptionsResponseSchema = z.object({
   modelApis: z.array(ModelApiSchema),
-  /** 命中官方 DeepSeek（且 Runtime 支持）时为 anthropic.messages，否则 null。 */
+  /**
+   * 命中官方 DeepSeek / MiMo（且 Runtime 支持对应协议）时的推荐协议，否则 null。
+   * DeepSeek Harness → anthropic.messages；mimocode → openai.chat。
+   */
   recommendedModelApi: ModelApiSchema.nullable(),
   builtinModels: BuiltinModelsSchema,
   reasoningEfforts: z.array(z.string().nullable()),

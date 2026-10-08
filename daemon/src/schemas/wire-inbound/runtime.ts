@@ -10,6 +10,7 @@ export const AgentModelOptionsParamsSchema = z.object({
   provider: z
     .object({
       anthropicUrl: z.string().nullable(),
+      openaiUrl: z.string().nullable(),
     })
 
     .optional(),
