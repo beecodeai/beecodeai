@@ -1,6 +1,6 @@
 # 开发指南
 
-测试环境、提交惯例与日常开发约定。部署与发布见 [release-build.md](./release-build.md)、[enterprise-runbook.md](./enterprise-runbook.md)、[deploy-daemon.md](./deploy-daemon.md)、[deploy-webapp.md](./deploy-webapp.md)。
+测试环境、提交惯例与日常开发约定。部署与发布见 [release-build.md](./release-build.md)、[enterprise-runbook.md](./enterprise-runbook.md)、[deploy-daemon.md](./deploy-daemon.md)。
 
 ## 测试
 
@@ -88,7 +88,7 @@ reviewer 审查与 executor 设计自查共用；review 的默认立场是**做�
 ## 提交
 
 - commit-msg hook 要求提交信息含独立一行 `ALL_TESTS_PASSED`；纯 docs 提交用 `SKIP_TEST_CHECK=1` 并在 message 注明 docs-only。hook 禁止直接提交 main、要求无未暂存/未跟踪文件。
-- 仓库根 .gitignore 忽略 proposals/，docs/proposals/ 文档要 `git add -f`。
+- 任务提案/审计走任务评论（附件），不落仓库；需要长期保留的架构决策写 `docs/architecture-decisions.md`。根 `.gitignore` 的 `proposals/` 规则保留，防止重新落库。
 - workdir 是单分支 clone（无 remote-tracking ref）：新分支 `git push -u origin <branch>`；更新已推分支用显式 lease：`git push --force-with-lease=refs/heads/<branch>:<远程SHA> origin HEAD:<branch>`。
 
 ## Runtime 验收

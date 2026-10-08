@@ -102,7 +102,7 @@ Daemon listener **缺省只绑 `127.0.0.1`（IPv4 loopback）**，不监听任�
 - 免鉴权的 `GET /api/daemon/status` 事实保留：绑 loopback 后仅本机可读，局域网不可达。
 - **端口由 OS 随机分配**（`listen(0)`，Linux 默认临时端口段 `32768–60999`），实际端口写入本部署数据根 `~/.beecodeai-<代号>/daemon.runtime.json`；`status` 缺省读该文件并核对 `instanceId`。
 - 显式 `--port` 与 `daemon.runtime.json` 端口发布**保留**，用于同机多实例/调试等需要固定端口的场景。
-- **Windows 安装器不再创建程序级入站防火墙规则**。历史机器上遗留的 `BeeCodeAI-<deployment>-Daemon-Inbound-TCP` 规则在绑 loopback 后不产生任何作用（惰性），不做兼容/清洗；由运维在拆线时删除，见 [运维拆线文档](ops-cutover.md)。
+- **Windows 安装器不再创建程序级入站防火墙规则**。历史机器上遗留的 `BeeCodeAI-<deployment>-Daemon-Inbound-TCP` 规则在绑 loopback 后不产生任何作用（惰性），不做兼容/清洗；由运维在拆线时删除。
 
 ## V 代号切代
 

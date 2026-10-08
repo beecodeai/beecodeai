@@ -78,6 +78,15 @@ export type ResolvedWorkerConfig = WorkerStartConfig & {
   readonly runtimeEnv: Readonly<Record<string, string>>
 }
 
+/**
+ * Worker 启动结果三态（adapter ↔ daemon 协议合同，task 603 L2 定稿，随代码维护）：
+ * - `started`：Runtime 会话就绪；`runtimeSessionId` 与 Session 首次绑定后用于 resume。
+ * - `resume-invalid`：仅当已绑定 Session 的 Runtime 原生会话确实 not_found / corrupt / incompatible 时返回。
+ *   adapter 必须结构化失败并零残留，不得把「会话不存在」抛成普通失败、挂死或泄漏 Worker。
+ * - `failed`：其他启动失败，按会话失败处理。
+ * sessionId ↔ runtimeSessionId 严格 1:1：resume 只能在旧 Worker 异常退出后换 instance 原地续用，
+ * 不得更换 Session 或覆盖 Runtime ID。
+ */
 export const WorkerStartupResultSchema = z.discriminatedUnion('status', [
   z
     .object({
@@ -129,7 +138,10 @@ export class RuntimeInterruptFailedError extends Error {
   }
 }
 
-/** Explicit history-invalid result from a Worker adapter; all other startup errors are fatal. */
+/**
+ * Explicit history-invalid result from a Worker adapter; all other startup errors are fatal.
+ * 仅用于 `resume-invalid` 三态之一；invalid resume 必须结构化失败且无 entry / Worker / lease / scope 残留。
+ */
 export class RuntimeWorkerResumeInvalidError extends Error {
   constructor(
     readonly reason: RuntimeWorkerResumeInvalidReason,

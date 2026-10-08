@@ -61,7 +61,7 @@ beecodeai 是一个 monorepo，包含两个独立包：
 - **传输**：Daemon→Server 的反向 WebSocket（`ws(s)://<server>/api/ws/daemon`）；WS 字节流承载标准 **HTTP/2** 双工（Server = h2 client，Daemon = h2 server）。选标准 HTTP/2 而非自研分帧：多路复用、per-stream 流控、`RST_STREAM` 取消都是协议能力，HTTP 头/状态语义保真，无自研端序/帧头。
 - **寻址**：Server 按 `computerId` 在内存索引里找到隧道；不持久化、不使用 Daemon 地址。`computers.daemonEndpoint` 停止读写并标注 deprecated（不迁移、不删列）。
 - **传输层与业务解耦**：Daemon 仍是 Hono HTTP app，Server 仍是 HTTP client 语义；传输失败映射到既有 `DaemonClientError`。业务协议零改动。
-- **监听绑定（D3=A）**：Daemon listener 只绑 loopback，去掉入站端口暴露；本地 CLI/worker 仍走 `127.0.0.1`。Windows 程序级入站防火墙链随之删除，旧机器遗留规则惰性、由运维拆线时删除（见 [运维拆线文档](ops-cutover.md)）。
+- **监听绑定（D3=A）**：Daemon listener 只绑 loopback，去掉入站端口暴露；本地 CLI/worker 仍走 `127.0.0.1`。Windows 程序级入站防火墙链随之删除，旧机器遗留规则惰性、由运维拆线时删除。
   - **在案偏差**：已批准的 D3=A 原文写「listener 绑 127.0.0.1（含 ::1）」，PR3 实际只绑 IPv4 loopback（`Bun.serve({hostname:'127.0.0.1'})` 不监听 `::1`，`localhost` 在本机也只解析到 IPv4；实测 `curl [::1]` 连不上、`ss` 只有 `127.0.0.1:<port>`）。当前所有本地消费者都硬编码 `http://127.0.0.1:<port>`，没有 `::1` 消费者；IPv4 loopback 已满足「不对外暴露 + 本地可用」。因此本改造按实现事实只写 IPv4 loopback，不为此加第二个 listener；如确需 IPv6 loopback 监听，另开功能任务。
 - **同步升级**：所有端一次性同版本升级，无版本偏斜、无双模兼容；回滚 = 整栈同版本。
 
@@ -80,4 +80,4 @@ beecodeai 是一个 monorepo，包含两个独立包：
 ### 参考
 
 - 任务 [daemon - server 改成 websocket 长连接的讨论](mention://task/43522)
-- [HTTP API 规范](http-api.md) §6、[Daemon 部署手册](deploy-daemon.md)「监听地址与端口」、[运维拆线文档](ops-cutover.md)
+- [HTTP API 规范](http-api.md) §6、[Daemon 部署手册](deploy-daemon.md)「监听地址与端口」
