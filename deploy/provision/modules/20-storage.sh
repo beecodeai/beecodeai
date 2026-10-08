@@ -7,7 +7,7 @@ is_true "$(cfg STORAGE_BTRFS_HOME)" || { log "storage.btrfs_home=false，跳过"
 
 HOME_FSTYPE="$(findmnt -no FSTYPE /home 2>/dev/null || true)"
 HOME_SRC="$(findmnt -no SOURCE /home 2>/dev/null || true)"
-HOME_FSROOT="$(findmnt -T /home -no FSROOT 2>/dev/null || true)"
+HOME_FSROOT="$(findmnt -T /home -no FSROOT 2>/dev/null | tail -1 || true)"
 
 if [[ "$HOME_FSTYPE" != "btrfs" ]]; then
   warn "/home 不是 btrfs（当前 ${HOME_FSTYPE:-未知}），跳过 BTRFS 配置"
@@ -22,8 +22,9 @@ subvol_exists() {
   sudo btrfs subvolume list "$1" 2>/dev/null | awk -v p="$2" '$NF==p {found=1} END{exit found?0:1}'
 }
 
+# 取挂在最上层的那个 /home（先顶层、后 @home bind），tail -1 拿 topmost
 current_fsroot() {
-  findmnt -T /home -no FSROOT 2>/dev/null
+  findmnt -T /home -no FSROOT 2>/dev/null | tail -1 || true
 }
 
 CONVERTED=0
@@ -99,10 +100,11 @@ else
   else
     log "将 /home 切换为 @home（bind 挂载）"
     sudo mount --bind "$TOP_MNT/@home" /home
-    if [[ "$(current_fsroot)" == "/@home" || "$(current_fsroot)" == "@home" ]]; then
+    fsroot_val="$(current_fsroot)"
+    if [[ "$fsroot_val" == "/@home" || "$fsroot_val" == "@home" ]]; then
       SWITCHED=1
     else
-      warn "bind 切换后 /home 子卷判定为 ${current_fsroot:-未知}"
+      warn "bind 切换后 /home 子卷判定为 ${fsroot_val:-未知}"
     fi
   fi
 fi
