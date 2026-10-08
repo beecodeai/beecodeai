@@ -1,0 +1,74 @@
+# 迷你主机交付预置配置示例。复制后按机器实际情况修改。
+# 用法: cp provision.example.yaml provision.yaml
+#       $EDITOR provision.yaml
+#       ./provision.sh --config provision.yaml
+
+# 不填则不改主机名
+hostname: beecodeai-ubuntu
+# 运行 provision.sh 的账号，也是工具链安装到的家目录账号
+admin_user: ubuntu
+timezone: Asia/Shanghai
+# 可选：追加到 admin_user 的 ~/.ssh/authorized_keys
+ssh_authorized_keys: []
+
+system:
+  apt_upgrade: true          # apt full-upgrade
+  hwe_kernel: true           # Ubuntu 24.04 安装 linux-generic-hwe-24.04
+  release_upgrades_prompt: never
+
+storage:
+  btrfs_home: true           # /home 为 btrfs 时建 @home/@snapshots + 嵌套子卷
+  btrbk_daily: true          # 每日快照，保留 2 天
+
+services:
+  docker: true
+  libvirt: true
+  multipass: true
+
+# BTRFS 顶层 @home 内的数据目录（NOCOW）
+paths:
+  docker_data: /home/ubuntu/docker-data
+  containerd_data: /home/ubuntu/containerd-data
+  libvirt_images: /home/ubuntu/libvirt-images
+  multipass_images: /home/ubuntu/multipass-images
+
+remote:
+  tailscale: install-only    # install-only | skip
+  mihomo: install-only       # install-only | skip
+
+toolchain:
+  node: "24.21.0"
+  mise: ["go@1.25.7", "python@3.12.13", "bun@1.3.10"]
+  runtimes: ["deepseekharness", "pi", "claude", "codex", "codebuddy", "opencode", "goose", "kimicode", "mimocode", "qwencode"]
+  ccusage: true
+  uv_tools: ["git-filter-repo", "mitmproxy", "mycli", "pgcli", "pre-commit", "tavily-cli", "tccli"]
+  android_flutter: false     # true 需要额外 13G+ 和较长时间
+  shell: true
+
+# 仅安装期使用的代理，例如 http://192.0.2.10:7897；装完会自动清理
+network:
+  proxy: ""
+
+enterprise:
+  enabled: true
+  # 离线包目录（含 deploy.sh 与 SHA256SUMS），由 node deploy/build-all.mjs + release.mjs 生成
+  package_dir: /home/ubuntu/beecodeai-enterprise-20261008054445-ab728016a410
+  deployment: default
+  port: 9630
+  # IPv4 -> 绑定该 IP；域名 -> 绑定 0.0.0.0
+  public_url: http://beecodeai-ubuntu:9630
+  admin_email: superadmin@beecodeai.com
+  admin_display_name: 超级管理员
+  # 可选：管理员初始密码文件；不填则自动生成并写入 <数据目录>/provision-admin-password.txt (0600)
+  admin_password_file: ""
+  provider:
+    name: 官方 DeepSeek
+    anthropic_url: https://api.deepseek.com/anthropic
+    openai_url: https://api.deepseek.com/v1
+    # 从该环境变量读取 API Key（不要写进配置文件）
+    api_key_env: BEECODEAI_LLM_API_KEY
+  agent:
+    name: 程序员
+    runtime: deepseekharness
+    model: deepseek-v4-flash
+    model_api: anthropic.messages

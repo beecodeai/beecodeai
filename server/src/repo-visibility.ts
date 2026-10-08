@@ -383,6 +383,15 @@ export function repoPermissionDenied(): never {
   throw new RpcError('PermissionDenied', '你没有访问该代码库的权限，请联系负责人')
 }
 
+/**
+ * systemTest 自检库是 Server 启动时创建的全局隐藏库，没有 owner/成员（system-test-repo.ts）。
+ * 它对库成员判定的豁免是同一个规则：会话 RPC（allowSystemTest）、task 读门、task 写判定
+ * 共用这一处定义，避免三处各写一份字符串判断而漂移。
+ */
+export function isSystemTestRepoType(repoType: string | null | undefined): boolean {
+  return repoType === 'systemTest'
+}
+
 /** 库存在且未软删；软删库按不存在交给原 handler 返回 404（不泄漏存在性）。 */
 export async function repoExists(db: ServerOrm, repoId: number): Promise<boolean> {
   const [row] = await db
@@ -396,6 +405,8 @@ export async function repoExists(db: ServerOrm, repoId: number): Promise<boolean
 export interface TaskReadTarget {
   id: number
   repoId: number
+  /** leftJoin 的库类型；仅在悬空 repoId 时为 null。 */
+  repoType: string | null
   repoDeleted: boolean
 }
 
@@ -404,11 +415,21 @@ export async function taskReadTarget(
   taskId: number,
 ): Promise<TaskReadTarget | undefined> {
   const [row] = await db
-    .select({ id: tasks.id, repoId: tasks.repoId, repoDeletedAt: repos.deletedAt })
+    .select({
+      id: tasks.id,
+      repoId: tasks.repoId,
+      repoType: repos.repoType,
+      repoDeletedAt: repos.deletedAt,
+    })
     .from(tasks)
     .leftJoin(repos, eq(repos.id, tasks.repoId))
     .where(eq(tasks.id, taskId))
     .limit(1)
   if (!row) return undefined
-  return { id: Number(row.id), repoId: Number(row.repoId), repoDeleted: row.repoDeletedAt !== null }
+  return {
+    id: Number(row.id),
+    repoId: Number(row.repoId),
+    repoType: row.repoType,
+    repoDeleted: row.repoDeletedAt !== null,
+  }
 }
