@@ -15,11 +15,7 @@ import {
 import { toNodeHandler } from './http-bridge.js'
 import { createRouter } from './router-setup.js'
 import { createSecretBox } from './secret-box.js'
-import {
-  assertNoPlaintextSecrets,
-  assertSecretCanaries,
-  encryptExistingSecrets,
-} from './secret-migration.js'
+import { assertSecretCanaries } from './secret-canary.js'
 import { readServerDeployment } from './server-deployment.js'
 import { ensureSystemTestRepo } from './system-test-repo.js'
 import { DEFAULT_TASK_TTL_SECONDS } from './task-cleanup-routes.js'
@@ -70,14 +66,8 @@ export class BeeCodeAIServer {
     this.database = await openDatabase(this.config.databaseUrl)
     try {
       await ensureSystemTestRepo(this.database.orm)
-      // 破坏性迁移：存量明文在 listen 之前一次性加密。失败即启动失败、容器 unhealthy。
-      // 迁移本身逐行 inspect 分类（未知 scheme/坏结构即抛），成功即复核为零；
-      // 仅当本次确有写入时才再跑一次只读复核，避免稳定态每次启动做两遍全表读。
-      const secretReport = await encryptExistingSecrets(this.database.orm, secretBox, {
-        apply: true,
-      })
-      if (secretReport.encryptedNow > 0)
-        await assertNoPlaintextSecrets(this.database.orm, secretBox)
+      // 密文健康检查：每张涉及表取一个密文深解，错钥/坏密文即启动失败、容器 unhealthy。
+      // 明文迁移不在启动路径：fresh / 转换后的库无明文，由一次性转换流程负责。
       await assertSecretCanaries(this.database.orm, secretBox)
     } catch (error) {
       await this.database.close()

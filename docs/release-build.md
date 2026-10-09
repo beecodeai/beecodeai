@@ -90,13 +90,15 @@ APK 按 Build ID 生成版本化文件名，上传到部署环境配置的制品
 
 Server 镜像发布后检查入口 HTML、静态资源和 Server Public URL 配置；APP 发布后在受控设备下载对应 flavor，安装并确认版本信息。Web 回滚随 Server 镜像回滚；APK 回滚只替换对应版本文件，不修改 Server 数据库或 Daemon 配置。
 
-## 个人版 → 企业版迁移（内部准备）
+## 存量库转换到干净基线（内部，一次性）
 
-客户版升级与回填命令见 [enterprise-runbook.md](./enterprise-runbook.md) §2.3.1；**归属表的准备属内部步骤**，需要仓库 checkout + 生产只读库，不进客户包：
+2026-10-09（任务 43993）起 Server 迁移链整合为**单条基线** `0000_canonical-postgresql.sql`，开发期 `0001`–`0061` 不再交付。已有库由运维按一次性流程转换，**不进客户包**：
 
-1. 按 map 的 rule（任务 Agent ∪ paused/recurring/executor/reviewer/session Agent 的 Computer owner）逐库梳理 `ownerUserId` / `users` / `agentIds`，人工确认每库 `ownerUserId`。
-2. `server/scripts/repo-membership-coverage.sql` 是只读覆盖核对 SQL（在仓库内手工跑，企业离线包不包含它）；期望返回空集，非空说明还有 required uid 未覆盖，补 map 后重跑回填。
-3. map 经 stdin 送入客户 Server 容器执行回填（命令见客户手册 §2.3.1）。
+1. 未到链尾 0061 的库，先用**squash 前的 build**（含完整旧链）升级到 0061；不能用干净基线 build 直接升（新 Server 不执行旧链，会重放基线撞表）。
+2. 转换前逐库只读核验：`__drizzle_migrations` 62 行且末条 `when=1791477352434`；附件无 `legacyId` 且 id 为 integer；密文字段无明文；`computers.daemonEndpoint` / `tasks.isPinned` 两列存在。
+3. 停旧 Server → 备份（DB + 附件卷 + 主密钥，分开保管）→ 用旧链镜像的一次性容器跑 `server/scripts/rebaseline-legacy.mjs --drizzle-dir <新基线>`（默认 dry-run，`--apply` 才写）：drop 两列 + 把 `__drizzle_migrations` 重置为新基线 hash/folderMillis；脚本对非 0061 指纹 fail-loud。
+4. 部署干净基线 build；Server 启动 migrator 见基线行即跳过。
+5. 回滚 = 恢复 DB 备份 + 回退旧镜像（DROP COLUMN 不可 revert）。
 
 ## Daemon 安装
 

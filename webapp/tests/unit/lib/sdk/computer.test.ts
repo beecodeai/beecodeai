@@ -21,7 +21,6 @@ const computer = {
   daemonInstalledBuildId: null,
   daemonSyncStatus: null,
   daemonLatestBuildId: null,
-  daemonEndpoint: 'http://must-not-leak:9628',
 }
 
 const statusBody = {
@@ -282,7 +281,7 @@ describe('Computer SDK HTTP contract', () => {
     )
   })
 
-  it('strips daemonEndpoint from the Computer product object', async () => {
+  it('returns the flat Computer product object without internal fields', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse(computer))
     const client = createClient({ url: 'http://server.test:9630' })
     await expect(client.computer.get({ id: 31 })).resolves.toEqual({

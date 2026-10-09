@@ -8,7 +8,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
-import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
@@ -70,9 +70,10 @@ beforeEach(async () => {
     'INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (1,$$u1@test$$,$$U1$$,$$active$$,$$x$$,false,1,1)',
   )
   await target.client.query(
-    'INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","createdAt","updatedAt") VALUES (1,1,$$C$$,$1,$2,1,1)',
-    [daemonBase, computerToken],
+    'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,1,$$C$$,$1,1,1)',
+    [computerToken],
   )
+  setTestDaemonEndpoint(1, daemonBase)
   await target.client.query(
     'INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,$$A$$,1,$$claude$$,1,1),(2,$$B$$,1,$$claude$$,1,1),(3,$$D$$,1,$$claude$$,1,1)',
   )

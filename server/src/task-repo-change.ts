@@ -4,7 +4,7 @@ import { repos, sessions, taskEvents, tasks } from './db/schema.js'
 import { canUseRepo, isRepoOwnerCandidate, type RepoReadActor } from './repo-visibility.js'
 import { RpcError } from './rpc.js'
 import { enqueueSearchRefreshes } from './search/search-outbox.js'
-import { type LockedTask, type TaskTransaction } from './task-events.js'
+import type { LockedTask, TaskTransaction } from './task-events.js'
 
 /**
  * 任务换库的唯一实现（task/update 在事务内调用）。

@@ -96,8 +96,6 @@ export const computers = pgTable(
     enrollmentCode: text('enrollmentCode'),
     enrollmentExpiresAt: timestamp('enrollmentExpiresAt'),
     computerToken: text('computerToken'),
-    /** @deprecated Daemon 经反向隧道按 computerId 寻址；列已停止读写，仅保留避免 DDL。 */
-    daemonEndpoint: text('daemonEndpoint'),
     instanceId: text('instanceId'),
     platform: text('platform'),
     arch: text('arch'),
@@ -453,7 +451,6 @@ export const tasks = pgTable(
     updatedAt: timestamp('updatedAt').notNull(),
     closedAt: timestamp('closedAt'),
     isRecurring: boolean('isRecurring').notNull().default(false),
-    isPinned: boolean('isPinned').notNull().default(false),
     recurrenceRule: text('recurrenceRule'),
     dtstart: timestamp('dtstart'),
     lastTriggeredAt: timestamp('lastTriggeredAt'),

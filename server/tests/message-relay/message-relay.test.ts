@@ -10,7 +10,7 @@ import { createServerDependencies, type ServerDependencies } from '../../src/dep
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
 import { attachStreamWebSocket } from '../../src/ws-stream.js'
-import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
@@ -95,9 +95,9 @@ async function waitFor(f: () => boolean) {
 }
 async function fixture(endpoint: string) {
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","createdAt","updatedAt") VALUES (1,1,'C',$1,'1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',1,1)`,
-    [endpoint],
+    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,1,'C','1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',1,1)`,
   )
+  setTestDaemonEndpoint(1, endpoint)
   await target.client.query(`
     INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (2,'Agent 2',1,'claude',1,1);
     INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES (1,'Repo 1','git','x',1,1,1);

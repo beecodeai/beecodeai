@@ -1,1 +1,0 @@
-ALTER TABLE IF EXISTS "attachments" DROP COLUMN IF EXISTS "mediaType";

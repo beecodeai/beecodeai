@@ -8,7 +8,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
-import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
@@ -79,9 +79,10 @@ async function rpc(method: string, params: unknown = {}, headers: Record<string,
     const token = computerToken(computerId)
     const at = Date.now()
     await target.client.query(
-      `UPDATE "computers" SET "daemonEndpoint"=$1,"computerToken"=COALESCE("computerToken",$2),"instanceId"=$3,"platform"=COALESCE($4,"platform"),"arch"=COALESCE($5,"arch"),"lastSeenAt"=$7,"updatedAt"=$7 WHERE "id"=$6`,
-      [p.daemonUrl, token, p.instanceId, p.platform ?? null, p.arch ?? null, computerId, at],
+      `UPDATE "computers" SET "computerToken"=COALESCE("computerToken",$1),"instanceId"=$2,"platform"=COALESCE($3,"platform"),"arch"=COALESCE($4,"arch"),"lastSeenAt"=$6,"updatedAt"=$6 WHERE "id"=$5`,
+      [token, p.instanceId, p.platform ?? null, p.arch ?? null, computerId, at],
     )
+    setTestDaemonEndpoint(computerId, p.daemonUrl)
     await encryptSeededSecrets(target.database.orm)
     return { response: new Response('{}', { status: 200 }), body: { ok: true, computerId } }
   }
@@ -340,7 +341,7 @@ describe('server session control', () => {
     const published: unknown[] = []
     const unsubscribe = deps.globalEvents.subscribe((event) => published.push(event))
     const diagnosticBeforeDelete = await target.one(
-      'SELECT "id","ownerUserId","name","daemonEndpoint","instanceId","platform","arch","lastReportSeq","createdAt" FROM "computers" WHERE "id"=$1',
+      'SELECT "id","ownerUserId","name","instanceId","platform","arch","lastReportSeq","createdAt" FROM "computers" WHERE "id"=$1',
       [c],
     )
     await rpc('computer/delete', { id: c })

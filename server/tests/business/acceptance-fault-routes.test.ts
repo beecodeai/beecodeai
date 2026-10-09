@@ -7,7 +7,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
-import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
@@ -70,7 +70,7 @@ describe('Server acceptance route surface', () => {
     const schema = readFileSync(join(sourceRoot, 'db/schema.ts'), 'utf8')
     expect(schema).not.toMatch(/acceptanceRuns|acceptanceCases|acceptanceRunId|formalEligible/)
     const migrationRoot = join(import.meta.dirname, '../../drizzle')
-    const migrationName = readdirSync(migrationRoot).find((name) => name.startsWith('0004_'))
+    const migrationName = readdirSync(migrationRoot).find((name) => name.endsWith('.sql'))
     expect(migrationName).toBeDefined()
     const migration = readFileSync(join(migrationRoot, migrationName as string), 'utf8')
     expect(migration).not.toMatch(/acceptanceRuns|acceptanceCases|acceptanceRunId|formalEligible/)
@@ -122,9 +122,10 @@ describe('Server acceptance fault forwarding', () => {
     database = target.database
     humanToken = await seedHumanSession(database, 'acceptance-fault-routes')
     await target.client.query(
-      `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","instanceId","createdAt","updatedAt") VALUES (1,1,'C1',$1,$2,1,1)`,
-      [daemonUrl, instanceId],
+      `INSERT INTO "computers" ("id","ownerUserId","name","instanceId","createdAt","updatedAt") VALUES (1,1,'C1',$1,1,1)`,
+      [instanceId],
     )
+    setTestDaemonEndpoint(1, daemonUrl)
     const deps = createServerDependencies(database, {
       daemonTransport: createTestDaemonTransport(database),
       publicUrl: 'https://center.test',

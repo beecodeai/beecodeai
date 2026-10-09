@@ -1,1 +1,0 @@
-ALTER TABLE "taskEvents" ADD COLUMN "reactionToEventId" integer;

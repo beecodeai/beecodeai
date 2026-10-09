@@ -186,7 +186,10 @@ export function taskRow(row: Record<string, unknown>) {
     updatedAt: Number(row.updatedAt),
     closedAt: row.closedAt === null ? null : Number(row.closedAt),
     isRecurring: row.isRecurring === true,
-    isPinned: row.isPinned === true,
+    // 运行时置顶语义是 per-user taskUserStates.pinnedAt（见 task-collaboration）。
+    // 这里保留过渡 wire 字段恒为 false：daemon 旧版 schema 仍必填该字段，
+    // 待「该部署无旧 daemon」后由独立任务删除（任务 #43993 D2-A）。
+    isPinned: false,
     recurrenceRule: row.recurrenceRule === null ? null : String(row.recurrenceRule),
     dtstart: row.dtstart === null ? null : Number(row.dtstart),
     lastTriggeredAt: row.lastTriggeredAt === null ? null : Number(row.lastTriggeredAt),

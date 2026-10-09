@@ -7,7 +7,7 @@ import { buildApp } from '../../src/app-builder.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
-import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
@@ -77,9 +77,10 @@ describe.sequential('audit daemon materialize', () => {
       'INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (1,$$device-owner@test$$,$$Device Owner$$,$$active$$,$$x$$,false,1,1),(2,$$repo-owner@test$$,$$Repo Owner$$,$$active$$,$$x$$,false,1,1)',
     )
     await target.query(
-      'INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","deletedAt","createdAt","updatedAt") VALUES (1,1,$$C$$,$$http://127.0.0.1:1$$,$1,NULL,1,1)',
+      'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","deletedAt","createdAt","updatedAt") VALUES (1,1,$$C$$,$1,NULL,1,1)',
       [computerToken],
     )
+    setTestDaemonEndpoint(1, 'http://127.0.0.1:1')
     await target.query(
       'INSERT INTO "modelProviders" ("id","ownerUserId","name","apiKey","anthropicUrl","models","order","createdAt","updatedAt") VALUES (1,1,$$Provider 1$$,$$provider-canary$$,$$https://provider-1.test$$,$$[]$$::jsonb,NULL,1,1)',
     )

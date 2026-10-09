@@ -6,8 +6,6 @@ import { buildApp } from '../../src/app-builder.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
-import { createSecretBox } from '../../src/secret-box.js'
-import { encryptExistingSecrets, verifyExistingSecrets } from '../../src/secret-migration.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
@@ -16,14 +14,12 @@ let server: Server
 let base: string
 let target: OpenTestDatabase
 let humanToken: string
-let secretBox: ReturnType<typeof createSecretBox>
 const attachmentDir = join(process.cwd(), '..', 'tmp', 'secret-encryption-attachments')
 
 beforeAll(async () => {
   mkdirSync(attachmentDir, { recursive: true })
   target = await openTestDatabase('secret_encryption')
   humanToken = await seedHumanSession(target.database, 'secret-encryption', { isSuperAdmin: true })
-  secretBox = createSecretBox()
   const deps = createServerDependencies(target.database, {
     daemonTransport: createTestDaemonTransport(target.database),
     publicUrl: 'https://center.example.test',
@@ -216,61 +212,6 @@ describe('SEC-01 secret encryption', () => {
     })
     expect(staleSave.response.status).toBe(409)
     expect(staleSave.body.code).toBe('ObjectModified')
-  })
-
-  it('migrates existing plaintext across both key shapes and batches, is idempotent, and verifies', async () => {
-    await target.query(
-      'INSERT INTO "credentials" ("name","ownerUserId","envText","createdAt","updatedAt") VALUES ($1,1,$2,1,1)',
-      ['sec01-legacy-cred', 'LEGACY=1'],
-    )
-    // varchar 主键（serverConfigs）路径：value 不是主键列，必须能正确 keyset/CAS。
-    await target.query(
-      'INSERT INTO "serverConfigs" ("key","value","updatedAt","updatedByUserId") VALUES ($1,$2,1,1)',
-      ['legacy.config', 'legacy-value'],
-    )
-    // 跨批（>500）覆盖 keyset 分页的批边界。
-    await target.query(
-      `INSERT INTO "credentials" ("name","ownerUserId","envText","createdAt","updatedAt")
-       SELECT 'sec01-batch-' || g, 1, 'BULK=' || g, 1, 1 FROM generate_series(1, 600) g`,
-    )
-    const first = await encryptExistingSecrets(target.database.orm, secretBox, { apply: true })
-    expect(first.plaintext).toBeGreaterThan(600)
-    const second = await encryptExistingSecrets(target.database.orm, secretBox, { apply: true })
-    expect(second.plaintext).toBe(0)
-    expect(second.encryptedNow).toBe(0)
-    await verifyExistingSecrets(target.database.orm, secretBox)
-
-    const stored = await target.one<{ envText: string }>(
-      'SELECT "envText" FROM "credentials" WHERE "name"=$1',
-      ['sec01-legacy-cred'],
-    )
-    expect(secretBox.open('credentials:envText', String(stored?.envText))).toBe('LEGACY=1')
-    const storedConfig = await target.one<{ value: string }>(
-      'SELECT "value" FROM "serverConfigs" WHERE "key"=$1',
-      ['legacy.config'],
-    )
-    expect(storedConfig?.value).toMatch(/^enc:aes:/)
-    expect(secretBox.open('serverConfigs:value', String(storedConfig?.value))).toBe('legacy-value')
-    const stillPlaintext = await target.one<{ count: number }>(
-      `SELECT count(*)::int AS count FROM "credentials" WHERE "envText" NOT LIKE 'enc:%' AND "envText" <> ''`,
-    )
-    expect(stillPlaintext?.count).toBe(0)
-  })
-
-  it('never re-seals an unknown scheme as plaintext', async () => {
-    await target.query(
-      'INSERT INTO "credentials" ("name","ownerUserId","envText","createdAt","updatedAt") VALUES ($1,1,$2,1,1)',
-      ['sec01-bad-scheme', 'enc:sm4:aaaa:bbbb:cccc'],
-    )
-    await expect(
-      encryptExistingSecrets(target.database.orm, secretBox, { apply: true }),
-    ).rejects.toThrow(/unknown scheme/)
-    const stored = await target.one<{ envText: string }>(
-      'SELECT "envText" FROM "credentials" WHERE "name"=$1',
-      ['sec01-bad-scheme'],
-    )
-    // 保持原样，绝不能被当成明文再加密（双重加密）。
-    expect(stored?.envText).toBe('enc:sm4:aaaa:bbbb:cccc')
   })
 
   it('fails loud when a non-envelope plaintext is read', async () => {

@@ -20,7 +20,7 @@ export const TaskRowSchema = z.object({
   updatedAt: z.number(),
   closedAt: z.number().nullable(),
   isRecurring: z.boolean(),
-  isPinned: z.boolean(),
+  isPinned: z.boolean().optional().default(false),
   recurrenceRule: z.string().nullable(),
   dtstart: z.number().nullable(),
   lastTriggeredAt: z.number().nullable(),

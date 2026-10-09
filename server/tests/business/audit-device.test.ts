@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { createRouter } from '../../src/router-setup.js'
-import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
 import { seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
@@ -126,9 +126,10 @@ describe.sequential('audit device & agent end-to-end', () => {
   async function createEnrolledComputer(name: string): Promise<number> {
     const id = await createComputer(name)
     await target.query(
-      'UPDATE "computers" SET "daemonEndpoint"=$1, "instanceId"=$2, "computerToken"=$3, "platform"=$4, "arch"=$5 WHERE id=$6',
-      [daemonBase, INSTANCE_ID, id + '.' + TOKEN_SUFFIX, 'linux', 'x64', id],
+      'UPDATE "computers" SET "instanceId"=$1, "computerToken"=$2, "platform"=$3, "arch"=$4 WHERE id=$5',
+      [INSTANCE_ID, id + '.' + TOKEN_SUFFIX, 'linux', 'x64', id],
     )
+    setTestDaemonEndpoint(id, daemonBase)
     await encryptSeededSecrets(target.database.orm)
     return id
   }

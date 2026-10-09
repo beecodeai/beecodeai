@@ -15,7 +15,6 @@ beforeEach(async () => {
     id: 1,
     ownerUserId: 1,
     name: 'Computer',
-    daemonEndpoint: 'http://daemon.test:9690',
     createdAt: 1,
     updatedAt: 1,
   })

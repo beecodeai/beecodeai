@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BeeCodeAIServer } from '../../src/server.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 const databases: OpenTestDatabase[] = []
 
@@ -10,40 +11,28 @@ afterEach(async () => {
 })
 
 /**
- * SEC-01 启动接线回归：Server 必须在 listen 之前完成存量明文迁移；错钥必须在启动时 fail loud。
+ * SEC-01 启动接线回归：Server 在 listen 前做密文 canary 深解，错钥必须 fail loud。
  *
- * 变异：去掉 server.ts 的 encryptExistingSecrets → 「加密」断言转红；去掉 assertSecretCanaries
+ * 启动路径不再做存量明文迁移（由一次性转换流程负责）；明文读取由读侧
+ * SecretDecryptFailed 兜底。变异：去掉 server.ts 的 assertSecretCanaries
  * → 「错钥 start() reject」断言转红。
  */
 describe('SEC-01 startup wiring', () => {
-  it('migrates legacy plaintext before serving and fails loud on a wrong key', async () => {
+  it('passes the canary with the right key and fails loud on a wrong key', async () => {
     const target = await openTestDatabase('sec01_startup')
     databases.push(target)
     await target.query(
       'INSERT INTO "credentials" ("name","ownerUserId","envText","createdAt","updatedAt") VALUES ($1,1,$2,1,1)',
-      ['startup-legacy', 'LEGACY=1'],
+      ['startup-secret', 'LEGACY=1'],
     )
-    expect(
-      (
-        await target.one<{ envText: string }>(
-          'SELECT "envText" FROM "credentials" WHERE "name"=$1',
-          ['startup-legacy'],
-        )
-      )?.envText,
-    ).toBe('LEGACY=1')
+    await encryptSeededSecrets(target.database.orm)
 
-    // 非 prod + 空主密钥 → 使用内置开发默认钥；start() 成功即表示已过迁移与 canary。
+    // 非 prod + 空主密钥 → 内置开发默认钥；start() 成功即 canary 通过。
     vi.stubEnv('BEECODEAI_SERVER_SECRET_KEY', '')
     const first = new BeeCodeAIServer({ databaseUrl: target.appUrl, host: '127.0.0.1', port: 0 })
     const { port } = await first.start()
     expect(port).toBeGreaterThan(0)
     await first.stop()
-
-    const migrated = await target.one<{ envText: string }>(
-      'SELECT "envText" FROM "credentials" WHERE "name"=$1',
-      ['startup-legacy'],
-    )
-    expect(String(migrated?.envText)).toMatch(/^enc:aes:/)
 
     // 错误主密钥：canary 深解失败，start() 必须 reject（不静默降级、不 healthy）。
     vi.stubEnv('BEECODEAI_SERVER_SECRET_KEY', 'wrong-key-for-startup-test')

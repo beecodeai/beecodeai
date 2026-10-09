@@ -12,7 +12,7 @@ import { createServerDependencies, type ServerDependencies } from '../../src/dep
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
 import { attachStreamWebSocket } from '../../src/ws-stream.js'
-import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
@@ -105,9 +105,10 @@ describe('WS subscription access control', () => {
 
   const seedWorld = async (endpoint: string, computerOwner: number, repoOwner: number) => {
     await target.query(
-      'INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","createdAt","updatedAt") VALUES (1,$1,$2,$3,$4,1,1)',
-      [computerOwner, 'C', endpoint, `1.${Buffer.alloc(32, 0x71).toString('base64url')}`],
+      'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1)',
+      [computerOwner, 'C', `1.${Buffer.alloc(32, 0x71).toString('base64url')}`],
     )
+    setTestDaemonEndpoint(1, endpoint)
     await target.query(
       'INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (2,$1,1,$2,1,1)',
       ['Agent 2', 'claude'],

@@ -6,21 +6,37 @@ import { createSecretBox } from '../../src/secret-box.js'
 import { SECRET_AAD } from '../../src/secret-fields.js'
 
 /**
- * 业务测试用的传输替身：按 computerId 从 DB 读取 daemonEndpoint/computerToken，
- * 转发到测试里起的 fake Daemon HTTP server。生产传输是反向隧道（DaemonTunnelRegistry）；
- * 隧道接缝本身由 tests/daemon-tunnel 的 seam 契约测试覆盖，业务测试不重复验证。
+ * 测试夹具：登记某 Computer 在测试里起的 fake Daemon base URL。
+ * 生产不再持久化 Daemon 地址（反向隧道按 computerId 寻址），测试用内存登记替代。
+ */
+const endpoints = new Map<number, string>()
+
+export function setTestDaemonEndpoint(computerId: number, endpoint: string): void {
+  endpoints.set(Number(computerId), endpoint.replace(/\/+$/, ''))
+}
+
+export function clearTestDaemonEndpoint(computerId: number): void {
+  endpoints.delete(Number(computerId))
+}
+
+/**
+ * 业务测试用的传输替身：按 computerId 取测试登记的 fake Daemon endpoint 与 DB 的
+ * computerToken，转发到测试里起的 fake Daemon HTTP server。生产传输是反向隧道
+ * （DaemonTunnelRegistry）；隧道接缝本身由 tests/daemon-tunnel 的 seam 契约测试覆盖，
+ * 业务测试不重复验证。
  */
 export function createTestDaemonTransport(db: ServerDatabase): DaemonTransport {
   const box = createSecretBox()
   const targetFor = async (computerId: number) => {
+    const endpoint = endpoints.get(Number(computerId))
+    if (!endpoint) return null
     const [row] = await db.orm
-      .select({ endpoint: computers.daemonEndpoint, token: computers.computerToken })
+      .select({ token: computers.computerToken })
       .from(computers)
       .where(eq(computers.id, computerId))
       .limit(1)
-    if (!row?.endpoint) return null
-    const token = row.token === null ? null : box.open(SECRET_AAD.computersComputerToken, row.token)
-    return { endpoint: row.endpoint.replace(/\/+$/, ''), token }
+    const token = row?.token == null ? null : box.open(SECRET_AAD.computersComputerToken, row.token)
+    return { endpoint, token }
   }
   return {
     fetcherFor(computerId: number): typeof fetch {

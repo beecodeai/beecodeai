@@ -53,7 +53,6 @@ beforeAll(async () => {
     .values({
       ownerUserId: 1,
       name: 'Workfile computer',
-      daemonEndpoint: 'http://daemon.test',
       computerToken,
       createdAt: now,
       updatedAt: now,
