@@ -43,11 +43,14 @@ export async function waitForNewDaemonGeneration(
           if (status?.computerId !== context.computerId) {
             throw new AcceptanceInvalidError('New Daemon registered an invalid Computer identity')
           }
-          // computer/status 在 Daemon 不可达时返回 online=false 且不带 instanceId，
-          // 这是重启窗口，不是非法身份；旧实现会在此直接判 invalid。
-          if (status.online !== true || !nonempty(status.instanceId)) {
+          // computer/status 在 Daemon 不可达时返回 online=false 且不带 instanceId，这是
+          // 重启窗口；online=true 时 instanceId 必为有效值，此时空身份才是非法。
+          if (status.online === false) {
             lastObservation = 'offline'
             return undefined
+          }
+          if (!nonempty(status.instanceId)) {
+            throw new AcceptanceInvalidError('New Daemon registered an invalid Computer identity')
           }
           return status.instanceId !== oldInstanceId ? status : undefined
         } catch (error) {

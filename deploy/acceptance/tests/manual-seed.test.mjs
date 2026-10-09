@@ -120,6 +120,8 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
       if (pathname.endsWith('/task/create')) return Response.json({ id: 12, ...body })
       if (pathname.endsWith('/task/setPinned'))
         return Response.json({ id: body.id, isPinned: body.pinned })
+      if (pathname.endsWith('/repo/setPinned'))
+        return Response.json({ id: body.id, isPinned: body.pinned })
       if (pathname.endsWith('/task/close')) return Response.json({ id: body.id, status: 'closed' })
       if (pathname.endsWith('/comment/create')) return Response.json({ id: 13, ...body })
       return Response.json({ code: 'InvalidParams', message: `unexpected ${pathname}` }, { status: 400 })
@@ -140,8 +142,10 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     executorAgentId: 1,
     reviewerAgentId: 2,
     repoId: 9,
+    repoIds: { main: 9, github: 9, gitee: 9, scp: 9, empty: 9 },
     credentialId: 20,
     collectionId: 21,
+    bigCollectionId: 21,
     taskId: 12,
     taskIds: { primary: 12, backlog: 12, pinned: 12, closed: 12 },
   })
@@ -153,7 +157,13 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     'agent/create', 'agent/create', 'agent/create', 'agent/create', 'agent/create',
     'agent/create',
     'repo/create',
+    'repo/setPinned',
+    'repo/create',
+    'repo/create',
+    'repo/create',
+    'repo/create',
     'credential/create',
+    'collection/create',
     'collection/create',
     'task/create',
     'comment/create',
@@ -223,6 +233,8 @@ test('seedManualAcceptance output never contains provider values', async () => {
       if (pathname.endsWith('/collection/create')) return Response.json({ id: 21, ...body })
       if (pathname.endsWith('/task/create')) return Response.json({ id: 12, ...body })
       if (pathname.endsWith('/task/setPinned'))
+        return Response.json({ id: body.id, isPinned: body.pinned })
+      if (pathname.endsWith('/repo/setPinned'))
         return Response.json({ id: body.id, isPinned: body.pinned })
       if (pathname.endsWith('/task/close')) return Response.json({ id: body.id, status: 'closed' })
       if (pathname.endsWith('/comment/create')) return Response.json({ id: 13, ...body })

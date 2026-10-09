@@ -180,8 +180,8 @@ test('derivation follows an injected Server schema rename (fail is impossible to
     }
     const transient = readFileSync(join(repoRoot, 'server', 'src', 'transient-routes.ts'), 'utf8')
     const injected = transient.replace(
-      'parse(z.object({ id: IdSchema }).strict(), raw)',
-      'parse(z.object({ computerId: IdSchema }).strict(), raw)',
+      'parse(z.object({ id: IdSchema }), raw)',
+      'parse(z.object({ computerId: IdSchema }), raw)',
     )
     assert.notEqual(injected, transient, 'injection must change the source')
     writeFileSync(join(temp, 'server', 'src', 'transient-routes.ts'), injected)
