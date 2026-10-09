@@ -9,6 +9,7 @@ const {
   mockCreateClient,
   mockRuntimeSession,
   mockResolveExternalProduct,
+  mockResolveProviderModelInfo,
   mockReady,
 } = vi.hoisted(() => ({
   mockBuildProvider: vi.fn(),
@@ -18,6 +19,7 @@ const {
   mockCreateClient: vi.fn(),
   mockRuntimeSession: vi.fn(),
   mockResolveExternalProduct: vi.fn(),
+  mockResolveProviderModelInfo: vi.fn(),
   mockReady: vi.fn(),
 }))
 
@@ -31,7 +33,7 @@ vi.mock('../../../src/runtime/external-product.js', () => ({
 }))
 
 vi.mock('../../../src/services/model-utils.js', () => ({
-  resolveProviderModelInfo: vi.fn(() => ({ modelID: 'model-a', format: 'openai' })),
+  resolveProviderModelInfo: (...args: unknown[]) => mockResolveProviderModelInfo(...args),
 }))
 
 vi.mock('@opencode-ai/sdk', () => ({
@@ -83,6 +85,11 @@ describe('createOpenCodeWorkerSession', () => {
     })
     mockCreateSession.mockResolvedValue({ data: { id: 'ses-new' } })
     mockGetSession.mockResolvedValue({ data: { id: 'ses-old' } })
+    mockResolveProviderModelInfo.mockReturnValue({
+      format: 'openai',
+      modelID: 'model-a',
+      parsed: { clean: 'model-a', contextWindow: 128000 },
+    })
     mockReady.mockResolvedValue(undefined)
     mockRuntimeSession.mockImplementation(
       class {
@@ -128,11 +135,24 @@ describe('createOpenCodeWorkerSession', () => {
       expect.objectContaining({
         opencodeSessionId: 'ses-new',
         model: { modelID: 'model-a', providerID: 'provider-a' },
+        contextWindow: 128000,
         systemPrompt: 'system-a',
       }),
     )
     expect(mockReady).toHaveBeenCalledOnce()
     expect(session.runtimeSessionId).toBe('ses-new')
+  })
+
+  it('omits contextWindow when the model name has no window suffix', async () => {
+    mockResolveProviderModelInfo.mockReturnValueOnce({
+      format: 'openai',
+      modelID: 'model-a',
+      parsed: { clean: 'model-a' },
+    })
+
+    await createOpenCodeWorkerSession(config)
+
+    expect(mockRuntimeSession.mock.calls.at(-1)?.[0]).not.toHaveProperty('contextWindow')
   })
 
   it('resumes through standard session.get without creating a replacement', async () => {

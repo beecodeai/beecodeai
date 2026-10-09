@@ -9,6 +9,7 @@ const {
   mockGetSession,
   mockMimoSession,
   mockResolveExternalProduct,
+  mockResolveProviderModelInfo,
 } = vi.hoisted(() => ({
   mockBuildProvider: vi.fn(),
   mockCreateServer: vi.fn(),
@@ -17,6 +18,7 @@ const {
   mockGetSession: vi.fn(),
   mockMimoSession: vi.fn(),
   mockResolveExternalProduct: vi.fn(),
+  mockResolveProviderModelInfo: vi.fn(),
 }))
 
 vi.mock('../../../src/services/opencode-server.js', () => ({
@@ -33,7 +35,7 @@ vi.mock('@opencode-ai/sdk', () => ({
   createOpencodeClient: (...args: unknown[]) => mockCreateClient(...args),
 }))
 vi.mock('../../../src/services/model-utils.js', () => ({
-  resolveProviderModelInfo: vi.fn(() => ({ modelID: 'model-a' })),
+  resolveProviderModelInfo: (...args: unknown[]) => mockResolveProviderModelInfo(...args),
 }))
 vi.mock('../../../src/runtime/mimo/MimoRuntimeSession.js', () => ({
   MimoRuntimeSession: mockMimoSession,
@@ -86,6 +88,11 @@ describe('createMimoWorkerSession', () => {
     })
     mockCreateSession.mockResolvedValue({ data: { id: 'mimo-new' } })
     mockGetSession.mockResolvedValue({ data: { id: 'mimo-old' } })
+    mockResolveProviderModelInfo.mockReturnValue({
+      format: 'openai',
+      modelID: 'model-a',
+      parsed: { clean: 'model-a', contextWindow: 128000 },
+    })
     mockMimoSession.mockImplementation(function (
       this: { runtimeSessionId: string; ready: ReturnType<typeof vi.fn> },
       init: { opencodeSessionId: string },
@@ -138,10 +145,23 @@ describe('createMimoWorkerSession', () => {
       expect.objectContaining({
         opencodeSessionId: 'mimo-new',
         model: { providerID: 'provider-a', modelID: 'model-a' },
+        contextWindow: 128000,
         serverInstance: expect.any(Object),
       }),
     )
     expect(session.runtimeSessionId).toBe('mimo-new')
+  })
+
+  it('omits contextWindow when the model name has no window suffix', async () => {
+    mockResolveProviderModelInfo.mockReturnValueOnce({
+      format: 'openai',
+      modelID: 'model-a',
+      parsed: { clean: 'model-a' },
+    })
+
+    await createMimoWorkerSession(config)
+
+    expect(mockMimoSession.mock.calls.at(-1)?.[0]).not.toHaveProperty('contextWindow')
   })
 
   it('无系统提示词文件时不加 instructions（L2 验收 / verification host 无 context 会话）', async () => {

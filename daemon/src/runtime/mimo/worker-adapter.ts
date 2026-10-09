@@ -82,6 +82,7 @@ export async function createMimoWorkerSession(
     }
 
     const info = providerID ? resolveProviderModelInfo(providerEnv) : undefined
+    const contextWindow = info?.parsed?.contextWindow
     const session = new MimoRuntimeSession({
       sessionId: config.sessionId,
       opencodeSessionId,
@@ -89,6 +90,7 @@ export async function createMimoWorkerSession(
       ...(providerConfig && info
         ? { model: { providerID: providerConfig.providerKey, modelID: info.modelID } }
         : {}),
+      ...(typeof contextWindow === 'number' && contextWindow > 0 ? { contextWindow } : {}),
       serverInstance: server,
     })
     server = undefined
