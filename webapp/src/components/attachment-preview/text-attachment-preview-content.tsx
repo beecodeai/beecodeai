@@ -326,6 +326,7 @@ export function TextAttachmentPreviewContent({
           mediaType={attachment.mediaType}
           immersive={mediaImmersive}
           onImmersiveChange={setMediaImmersive}
+          onDownload={() => void downloadPreviewFile(target.attachmentSrc, target.filename)}
         />
       </Suspense>
     )

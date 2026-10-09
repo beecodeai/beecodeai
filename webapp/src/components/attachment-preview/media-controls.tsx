@@ -1,6 +1,32 @@
 import { PlayButton, PlaybackRateButton, SeekButton, Time, TimeSlider } from '@videojs/react'
-import { Maximize2, Minimize2, Pause, Play, RotateCcw, RotateCw } from 'lucide-react'
+import { Maximize2, Minimize2, Pause, Play } from 'lucide-react'
 import { cn } from '@/lib/utils'
+
+/**
+ * 前后 10 秒图标：环形箭头内嵌「10」，让用户直接看出步长（设计规格 §三、§五）。
+ * back 为真时水平镜像成后退方向。
+ */
+function SeekIcon({ back }: { back: boolean }) {
+  return (
+    <svg
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={back ? { transform: 'scaleX(-1)' } : undefined}
+    >
+      <path d="M12 5V3L8 6l4 3V7a5 5 0 1 1-5 5" />
+      <text x="12" y="19" fontSize="7" fill="currentColor" stroke="none" textAnchor="middle">
+        10
+      </text>
+    </svg>
+  )
+}
 
 interface MediaControlsProps {
   /** 视频用 dark（黑底白字），音频用 light（浅色底深字）。 */
@@ -80,7 +106,7 @@ export function MediaControls({
           seconds={-10}
           render={(props) => (
             <button {...props} className={buttonClass} aria-label="后退 10 秒">
-              <RotateCcw size={22} />
+              <SeekIcon back />
             </button>
           )}
         />
@@ -88,7 +114,7 @@ export function MediaControls({
           seconds={10}
           render={(props) => (
             <button {...props} className={buttonClass} aria-label="前进 10 秒">
-              <RotateCw size={22} />
+              <SeekIcon back={false} />
             </button>
           )}
         />

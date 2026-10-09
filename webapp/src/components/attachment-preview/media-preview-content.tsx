@@ -1,9 +1,9 @@
 import { Capacitor, SystemBars, SystemBarType } from '@capacitor/core'
-import { Controls, Gesture } from '@videojs/react'
+import { Container, Controls, Gesture } from '@videojs/react'
 import { Audio, AudioPlayer } from '@videojs/react/audio'
 import { Video, VideoPlayer } from '@videojs/react/video'
-import { Minimize2 } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { Download, FileWarning, Minimize2 } from 'lucide-react'
+import { type RefObject, useEffect, useRef, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { MediaControls } from './media-controls'
 import { isLandscapeVideo } from './media-orientation'
@@ -14,18 +14,40 @@ interface MediaPreviewContentProps {
   /** 是否处于预览内的全屏（隐藏工具栏、播放器铺满）。 */
   immersive: boolean
   onImmersiveChange: (immersive: boolean) => void
+  /** 播放失败时下载原文件，复用附件的下载能力。 */
+  onDownload?: () => void
 }
 
-function ExitFullscreenButton({ onExit }: { onExit: () => void }) {
+/*
+ * 旋转全屏时用户逆时针转手机观看：竖屏的 top（刘海）落在用户左侧、
+ * bottom（home indicator）落在用户右侧，所以顶部安全区补左边、底部补右边。
+ * 非旋转时按竖屏常规方向补。
+ */
+const ROTATED_CONTROLS_PADDING = {
+  paddingLeft: 'calc(12px + var(--safe-area-top))',
+  paddingRight: 'calc(12px + var(--safe-area-bottom))',
+  paddingBottom: '12px',
+}
+const NORMAL_CONTROLS_PADDING = {
+  paddingLeft: '16px',
+  paddingRight: '16px',
+  paddingBottom: 'calc(12px + var(--safe-area-bottom))',
+}
+
+function ExitFullscreenButton({ rotated, onExit }: { rotated: boolean; onExit: () => void }) {
   return (
     <button
       type="button"
       onClick={onExit}
-      className="absolute z-10 flex items-center gap-1.5 rounded-full bg-black/55 px-4 py-2 text-[13px] font-semibold text-white shadow-lg ring-1 ring-white/25 backdrop-blur-sm transition-transform active:scale-95"
-      style={{
-        top: 'calc(10px + var(--safe-area-top))',
-        right: 'calc(10px + var(--safe-area-right))',
-      }}
+      className="absolute z-20 flex items-center gap-1.5 rounded-full bg-black/55 px-4 py-2 text-[13px] font-semibold text-white shadow-lg ring-1 ring-white/25 backdrop-blur-sm transition-transform active:scale-95"
+      style={
+        rotated
+          ? { top: '10px', right: 'calc(10px + var(--safe-area-bottom))' }
+          : {
+              top: 'calc(10px + var(--safe-area-top))',
+              right: 'calc(10px + var(--safe-area-right))',
+            }
+      }
     >
       <Minimize2 size={18} />
       退出全屏
@@ -33,13 +55,105 @@ function ExitFullscreenButton({ onExit }: { onExit: () => void }) {
   )
 }
 
+function BufferingIndicator({ tone, className }: { tone: 'dark' | 'light'; className?: string }) {
+  return (
+    <div
+      className={cn(
+        'pointer-events-none absolute z-10 flex items-center justify-center',
+        className ?? 'inset-0',
+      )}
+    >
+      <div
+        role="status"
+        aria-label="缓冲中"
+        className={cn(
+          'size-10 animate-spin rounded-full border-2',
+          tone === 'dark'
+            ? 'border-white/25 border-t-white'
+            : 'border-foreground/15 border-t-foreground',
+        )}
+      />
+    </div>
+  )
+}
+
+function MediaFailed({ tone, onDownload }: { tone: 'dark' | 'light'; onDownload?: () => void }) {
+  const dark = tone === 'dark'
+  return (
+    <div
+      className={cn(
+        'absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 px-6 text-center',
+        dark ? 'bg-black/85 text-white' : 'bg-background text-foreground',
+      )}
+    >
+      <FileWarning className="size-8 text-destructive" aria-hidden="true" />
+      <p className="font-medium">{dark ? '视频无法播放' : '音频无法播放'}</p>
+      <p className={cn('text-sm', dark ? 'text-white/70' : 'text-muted-foreground')}>
+        可能是编码不受支持，可下载后用其他播放器打开
+      </p>
+      {onDownload && (
+        <button
+          type="button"
+          onClick={onDownload}
+          className={cn(
+            'flex h-11 items-center gap-1.5 rounded-lg px-4 text-sm font-medium transition-colors',
+            dark
+              ? 'bg-white/15 text-white active:bg-white/25'
+              : 'bg-muted text-foreground active:bg-muted/70',
+          )}
+        >
+          <Download size={16} />
+          下载文件
+        </button>
+      )}
+    </div>
+  )
+}
+
+/** 监听媒体元素的缓冲与失败事件；失败优先。 */
+function useMediaState(mediaRef: RefObject<HTMLMediaElement | null>, mediaUrl: string) {
+  const [buffering, setBuffering] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  useEffect(() => {
+    const element = mediaRef.current
+    if (!element) return
+    setFailed(Boolean(element.error))
+    setBuffering(false)
+    const stopBuffering = () => setBuffering(false)
+    const onWaiting = () => setBuffering(true)
+    const onError = () => {
+      setFailed(true)
+      setBuffering(false)
+    }
+    element.addEventListener('waiting', onWaiting)
+    element.addEventListener('playing', stopBuffering)
+    element.addEventListener('seeked', stopBuffering)
+    element.addEventListener('canplay', stopBuffering)
+    element.addEventListener('loadeddata', stopBuffering)
+    element.addEventListener('error', onError)
+    return () => {
+      element.removeEventListener('waiting', onWaiting)
+      element.removeEventListener('playing', stopBuffering)
+      element.removeEventListener('seeked', stopBuffering)
+      element.removeEventListener('canplay', stopBuffering)
+      element.removeEventListener('loadeddata', stopBuffering)
+      element.removeEventListener('error', onError)
+    }
+  }, [mediaRef, mediaUrl])
+
+  return { buffering, failed }
+}
+
 function VideoMediaPreview({
   mediaUrl,
   immersive,
   onImmersiveChange,
+  onDownload,
 }: Omit<MediaPreviewContentProps, 'mediaType'>) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [isLandscape, setIsLandscape] = useState(false)
+  const { buffering, failed } = useMediaState(videoRef, mediaUrl)
 
   useEffect(() => {
     const element = videoRef.current
@@ -58,7 +172,7 @@ function VideoMediaPreview({
   return (
     <div className="relative flex min-h-0 flex-1 bg-black">
       <VideoPlayer>
-        <div
+        <Container
           className={cn(
             'relative h-full w-full',
             rotated ? 'media-immersive-landscape' : immersive && 'media-immersive',
@@ -72,13 +186,15 @@ function VideoMediaPreview({
             preload="metadata"
             className="h-full w-full object-contain"
           />
-          <Gesture type="tap" action="togglePaused" pointer="mouse" region="center" />
+          <Gesture type="tap" action="togglePaused" region="center" />
           <Gesture type="doubletap" action="seekStep" region="left" />
           <Gesture type="doubletap" action="seekStep" region="right" />
+          {buffering && !failed && <BufferingIndicator tone="dark" />}
+          {failed && <MediaFailed tone="dark" onDownload={onDownload} />}
           <Controls.Root visibility="always">
             <Controls.Content
-              className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent px-4 pt-6"
-              style={{ paddingBottom: 'calc(12px + var(--safe-area-bottom))' }}
+              className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent pt-6"
+              style={rotated ? ROTATED_CONTROLS_PADDING : NORMAL_CONTROLS_PADDING}
             >
               <MediaControls
                 tone="dark"
@@ -88,26 +204,41 @@ function VideoMediaPreview({
               />
             </Controls.Content>
           </Controls.Root>
-          {immersive && <ExitFullscreenButton onExit={() => onImmersiveChange(false)} />}
-        </div>
+          {immersive && (
+            <ExitFullscreenButton rotated={rotated} onExit={() => onImmersiveChange(false)} />
+          )}
+        </Container>
       </VideoPlayer>
     </div>
   )
 }
 
-function AudioMediaPreview({ mediaUrl }: { mediaUrl: string }) {
+function AudioMediaPreview({
+  mediaUrl,
+  onDownload,
+}: {
+  mediaUrl: string
+  onDownload?: () => void
+}) {
+  const audioRef = useRef<HTMLAudioElement>(null)
+  const { buffering, failed } = useMediaState(audioRef, mediaUrl)
+
   return (
     <div className="relative flex min-h-0 flex-1 bg-background">
       <AudioPlayer>
-        <div className="relative h-full w-full">
+        <Container className="relative h-full w-full">
           {/* biome-ignore lint/a11y/useMediaCaption: 用户上传的媒体没有字幕轨 */}
-          <Audio src={mediaUrl} preload="metadata" />
+          <Audio ref={audioRef} src={mediaUrl} preload="metadata" />
+          {buffering && !failed && (
+            <BufferingIndicator tone="light" className="inset-x-0 top-[28%]" />
+          )}
+          {failed && <MediaFailed tone="light" onDownload={onDownload} />}
           <Controls.Root visibility="always">
             <Controls.Content className="absolute inset-x-6 top-1/2 -translate-y-1/2">
               <MediaControls tone="light" />
             </Controls.Content>
           </Controls.Root>
-        </div>
+        </Container>
       </AudioPlayer>
     </div>
   )
@@ -122,6 +253,7 @@ export default function MediaPreviewContent({
   mediaType,
   immersive,
   onImmersiveChange,
+  onDownload,
 }: MediaPreviewContentProps) {
   // 任务详情的预览宿在 isolate 内容区里，底部评论条是它的后续兄弟节点，
   // 会盖住应用内全屏（fixed 也逃不出 isolate 栈）。全屏期间用 body 类隐藏评论条，
@@ -138,13 +270,14 @@ export default function MediaPreviewContent({
   }, [immersive])
 
   if (mediaType.startsWith('audio/')) {
-    return <AudioMediaPreview mediaUrl={mediaUrl} />
+    return <AudioMediaPreview mediaUrl={mediaUrl} onDownload={onDownload} />
   }
   return (
     <VideoMediaPreview
       mediaUrl={mediaUrl}
       immersive={immersive}
       onImmersiveChange={onImmersiveChange}
+      onDownload={onDownload}
     />
   )
 }
