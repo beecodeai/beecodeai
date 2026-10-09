@@ -6,9 +6,9 @@ describe('selectCredentialIdsToRefresh', () => {
     expect(
       selectCredentialIdsToRefresh({
         events: [
-          { authorType: 'human', content: '[a](mention://credential/14)' },
+          { authorType: 'user', content: '[a](mention://credential/14)' },
           {
-            authorType: 'human',
+            authorType: 'user',
             content: '[b](mention://credential/15) [a](mention://credential/14)',
           },
         ],
@@ -33,7 +33,7 @@ describe('selectCredentialIdsToRefresh', () => {
       selectCredentialIdsToRefresh({
         events: [
           {
-            authorType: 'human',
+            authorType: 'user',
             content:
               '[a](mention://credential/14) [b](mention://credential/15) [c](mention://credential/16)',
           },
@@ -47,7 +47,7 @@ describe('selectCredentialIdsToRefresh', () => {
   it('ignores events without string content', () => {
     expect(
       selectCredentialIdsToRefresh({
-        events: [{ authorType: 'human' }, { authorType: 'system', content: 'x' }],
+        events: [{ authorType: 'user' }, { authorType: 'system', content: 'x' }],
         knownCredentialIds: new Set(),
         checkedCredentialIds: new Set(),
       }),

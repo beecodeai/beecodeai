@@ -23,7 +23,7 @@ const PageSchema = {
 
 function principal(ctx: HandlerCtx): HumanPrincipal {
   if (!ctx.humanPrincipal)
-    throw new RpcError('AuthenticationRequired', '需要人类账号登录', undefined, 401)
+    throw new RpcError('AuthenticationRequired', '需要用户账号登录', undefined, 401)
   return ctx.humanPrincipal
 }
 

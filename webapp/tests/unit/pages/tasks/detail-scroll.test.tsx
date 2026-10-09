@@ -191,7 +191,7 @@ function createComment(taskId: number, id: number): TaskEvent {
     taskId: taskId,
     type: 'comment',
     authorId: 'boss',
-    authorType: 'human',
+    authorType: 'user',
     createdAt: id,
     content: `comment ${id}`,
   }

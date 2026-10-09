@@ -154,7 +154,7 @@ it('resolves request authors and creates the singleton system-test repo with Dri
     })
     .returning()
   await expect(resolveRequestAuthor({ ...ctx, agentPrincipal: undefined })).resolves.toEqual({
-    type: 'human',
+    type: 'user',
     id: 1,
     taskId: null,
   })

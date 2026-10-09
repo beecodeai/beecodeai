@@ -20,7 +20,7 @@ export interface ReactionChip {
 interface ReactionChipsProps {
   chips: ReactionChip[]
   getAgentName: (agentId: number) => string
-  /** 多行时按卡片轴对齐：Agent start / Human end / 居中系统卡片 center */
+  /** 多行时按卡片轴对齐：Agent start / User end / 居中系统卡片 center */
   align?: ReactionAlign
 }
 

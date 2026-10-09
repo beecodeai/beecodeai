@@ -207,7 +207,7 @@ describe('central business HTTP API', () => {
       type: 'reaction',
       content: '👍',
       reactionToEventId: comment.id,
-      authorType: 'human',
+      authorType: 'user',
     })
 
     // 长度校验只在 server：8 bytes 通过、9 bytes / 空白拒绝（批准矩阵）
@@ -972,7 +972,7 @@ describe('central business HTTP API', () => {
       'agents_updated',
     ])
     expect(events.at(-1)).toMatchObject({
-      authorType: 'human',
+      authorType: 'user',
       changes: expect.arrayContaining([
         { action: 'assign_agent', agentId: 1 },
         {
@@ -1112,7 +1112,7 @@ describe('central business HTTP API', () => {
       .items as Array<Record<string, unknown>>
     expect(events.map((event) => event.type)).toEqual(['task_created', 'comment'])
     expect(events[1]).toMatchObject({
-      authorType: 'human',
+      authorType: 'user',
       agentChanges: [
         { action: 'assign_agent', agentId: 1 },
         {
@@ -1396,7 +1396,7 @@ describe('central business HTTP API', () => {
       .body as unknown as { items: Array<Record<string, unknown>> }
     expect(events.items.at(-1)).toMatchObject({
       type: 'comment',
-      authorType: 'human',
+      authorType: 'user',
       agentChanges: [
         {
           action: 'assign_role',
@@ -1867,7 +1867,7 @@ describe('center secrets, workflow, context, and attachments', () => {
         taskId: task.id,
         content: 'accepted',
         attachmentRefs: [],
-        authorType: 'human',
+        authorType: 'user',
         authorId: 'spoofed',
         authorTaskId: task.id + 998,
       }),

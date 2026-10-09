@@ -121,7 +121,7 @@ export async function applyWorkflow(
   const task = taskSnapshot ?? (await lockTaskRows(tx, [taskId]))[0]
   if (!task) objectNotFound('task', taskId)
   const bossEquivalent =
-    author.type === 'human' || isPrivilegedExecutor(authorTaskSnapshot ?? task, author)
+    author.type === 'user' || isPrivilegedExecutor(authorTaskSnapshot ?? task, author)
   const parentDelegated = isParentExecutorOf(author, authorTaskSnapshot, task)
   if (action === 'enter-privileged' || action === 'exit-privileged') {
     if (!bossEquivalent) throw new RpcError('PermissionDenied', '没有执行该流程动作的权限')
@@ -243,10 +243,10 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
           .limit(1)
           .for('update')
       const current = await requiredTask(tx, input.id)
-      // 凭证是能力不是定义：开放任务（含进行中）可增删（仅 human），已关闭与其它定义一起锁。
+      // 凭证是能力不是定义：开放任务（含进行中）可增删（仅 user），已关闭与其它定义一起锁。
       if (input.credentialIds !== undefined) {
-        if (author.type !== 'human')
-          throw new RpcError('PermissionDenied', '只有人工可以修改任务凭证')
+        if (author.type !== 'user')
+          throw new RpcError('PermissionDenied', '只有用户可以修改任务凭证')
         if (current.status !== 'open')
           throw new RpcError('InvalidParams', '任务已关闭，任务凭证不可修改')
       }
@@ -405,14 +405,14 @@ const taskLifecycle =
             .limit(1)
           if (!repo || repo.deletedAt !== null) {
             const memberIds = await repoMemberUserIds(tx, current.repoId)
-            if (actor.isSuperAdmin || (author.type === 'human' && memberIds.has(actor.userId)))
+            if (actor.isSuperAdmin || (author.type === 'user' && memberIds.has(actor.userId)))
               throw new RpcError('RepoDeleted', '该代码库已删除，请先更换代码库后再重开')
           }
         }
-        // 关闭/重开：Human 成员 / 父 executor（不受成员限制）/ 特权 executor（受 owner 上限）/ 超管。
+        // 关闭/重开：用户成员 / 父 executor（不受成员限制）/ 特权 executor（受 owner 上限）/ 超管。
         if (!actor.isSuperAdmin) {
           let allowed = false
-          if (author.type === 'human') {
+          if (author.type === 'user') {
             allowed = await canUseRepo(tx, actor, Number(current.repoId))
           } else {
             const authorTask =

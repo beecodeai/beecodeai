@@ -122,14 +122,14 @@ const taskSearch: RpcHandler = async (ctx, raw) => {
 const searchStatus: RpcHandler = async (ctx, raw) => {
   parse(z.object({}), raw)
   const author = await resolveRequestAuthor(ctx)
-  if (author.type !== 'human') throw new RpcError('PermissionDenied', '只有人类账号可以管理搜索')
+  if (author.type !== 'user') throw new RpcError('PermissionDenied', '只有用户账号可以管理搜索')
   return ctx.deps.search.status()
 }
 
 const searchRebuild: RpcHandler = async (ctx, raw) => {
   parse(z.object({}), raw)
   const author = await resolveRequestAuthor(ctx)
-  if (author.type !== 'human') throw new RpcError('PermissionDenied', '只有人类账号可以管理搜索')
+  if (author.type !== 'user') throw new RpcError('PermissionDenied', '只有用户账号可以管理搜索')
   const rebuild = await ctx.deps.search.requestRebuild().catch((error: unknown) => {
     if (error instanceof RpcError) throw error
     // 普通 Error 失败钩子不记；统一成 RpcError 才产生 outcome=failure（SearchUnavailable → 503）

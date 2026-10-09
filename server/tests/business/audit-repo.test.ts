@@ -155,7 +155,7 @@ describe.sequential('audit repo governance end-to-end', () => {
     const rows = await successRows('repo/create')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: 1,
       targetType: 'repo',
       targetId: String(repoId),

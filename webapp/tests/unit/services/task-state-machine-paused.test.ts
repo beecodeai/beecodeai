@@ -20,7 +20,7 @@ describe('task-state-machine: agents_updated 互斥双写', () => {
     id: 100,
     taskId: 'task-1',
     authorId: 'boss',
-    authorType: 'human' as const,
+    authorType: 'user' as const,
     createdAt: 1700000000000,
   }
 
@@ -240,7 +240,7 @@ describe('task-state-machine: agents_updated 加固互斥（与 daemon 投影对
     id: 100,
     taskId: 'task-1',
     authorId: 'boss',
-    authorType: 'human' as const,
+    authorType: 'user' as const,
     createdAt: 1700000000000,
   }
 
@@ -271,7 +271,7 @@ describe('task-state-machine: canonical changes 完整性', () => {
     id: 200,
     taskId: 'task-1',
     authorId: 'boss',
-    authorType: 'human' as const,
+    authorType: 'user' as const,
     createdAt: 1700000000000,
   }
 

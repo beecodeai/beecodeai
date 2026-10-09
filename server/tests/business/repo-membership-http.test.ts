@@ -136,7 +136,7 @@ describe('BASE-02 repo membership over real HTTP', () => {
 
     const list = await rpc('repo/list')
     const item = (list.body.items as Record<string, unknown>[]).find((row) => row.id === repoId)
-    expect(item?.humanMemberCount).toBe(1)
+    expect(item?.userMemberCount).toBe(1)
     expect(item?.agentCount).toBe(1)
     expectNoAgentIdsKey(list.body)
   })

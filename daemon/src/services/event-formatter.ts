@@ -86,7 +86,7 @@ function formatIdentity(
 /**
  * 格式化 author 属性值。
  *
- * - Human：`[姓名](mention://user/<id>)`；是当前负责人/创建者时追加 `(负责人)`/`(创建者)`
+ * - 用户：`[姓名](mention://user/<id>)`；是当前负责人/创建者时追加 `(负责人)`/`(创建者)`
  * - System：`system`
  * - Agent：`[名称](mention://agent/<id>)`；等于 selfAgentId 时追加 `(你)`
  */
@@ -95,8 +95,8 @@ function formatAuthor(
   selfAgentId: number,
   ctx?: Pick<EventDeliveryContext, 'agentNames' | 'userNames' | 'ownerUserId' | 'creatorUserId'>,
 ): string {
-  if (event.authorType === 'human') {
-    // human 的 authorId 类型可空（server Author）；无 id 时不给链接、不加标记
+  if (event.authorType === 'user') {
+    // user 的 authorId 类型可空（server Author）；无 id 时不给链接、不加标记
     if (event.authorId === null) return '未知用户'
     const marks = [
       event.authorId === ctx?.ownerUserId ? '负责人' : '',
@@ -304,7 +304,7 @@ export function formatTaskEvent(
       const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
       const body = `<content>${cdata(content)}</content>${formatInlineAgentChanges(event.agentChanges, selfAgentId, userContext?.agentNames)}`
       const tag =
-        event.authorType === 'human'
+        event.authorType === 'user'
           ? 'user-comment'
           : event.authorType === 'system'
             ? 'system-notification'
@@ -325,7 +325,7 @@ export function formatTaskEvent(
       const authorTaskAttr = formatAuthorTaskAttr(event)
       // attr 由调用方显式拼空格，formatAuthorTaskAttr 返回纯属性不带前导空格
       const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
-      if (event.authorType === 'human') {
+      if (event.authorType === 'user') {
         return `<user-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</user-comment>${pathsNode}${mentionTargetsNode}`
       }
       if (event.authorType === 'system') {

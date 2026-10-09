@@ -565,10 +565,10 @@ describe('legacy center API behavior', () => {
     const taskId = Number((await rpc('task/create', { repoId: repo.id, title: 'Task' })).body.id)
     await target.client.query(
       `INSERT INTO "taskEvents" ("taskId","type","authorType","createdAt","content","workflowAction","oldStage","newStage") VALUES
-        ($1,'comment','human',10,'plain',NULL,NULL,NULL),
+        ($1,'comment','user',10,'plain',NULL,NULL,NULL),
         ($1,'auto_follow_up','system',11,'follow up',NULL,NULL,NULL),
         ($1,'pull_request_merged','system',12,'[PR](https://github.com/acme/repo/pull/42)',NULL,NULL,NULL),
-        ($1,'workflow_action','human',13,'visible','approve-proposal','discussing','developing')`,
+        ($1,'workflow_action','user',13,'visible','approve-proposal','discussing','developing')`,
       [taskId],
     )
 

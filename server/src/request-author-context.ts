@@ -8,7 +8,7 @@ import type { Author, LockedTask } from './task-events.js'
 
 export async function resolveRequestAuthor(ctx: Parameters<RpcHandler>[0]): Promise<Author> {
   if (!ctx.agentPrincipal)
-    return { type: 'human', id: ctx.humanPrincipal?.userId ?? null, taskId: null }
+    return { type: 'user', id: ctx.humanPrincipal?.userId ?? null, taskId: null }
   const [task] = await ctx.deps.db.orm
     .select({ id: tasks.id })
     .from(tasks)

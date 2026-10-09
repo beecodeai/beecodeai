@@ -57,7 +57,7 @@ function computerResponse(
 
 const computerCreate: RpcHandler = async (ctx, raw) => {
   if (!ctx.humanPrincipal)
-    throw new RpcError('AuthenticationRequired', '需要人类账号登录', undefined, 401)
+    throw new RpcError('AuthenticationRequired', '需要用户账号登录', undefined, 401)
   const p = parse(z.object({ name: NameSchema }), raw)
   const userId = ctx.humanPrincipal.userId
   const actor = await requireAuditActor(ctx)
@@ -150,7 +150,7 @@ const computerRename: RpcHandler = async (ctx, raw) => {
 
 const computerInstall: RpcHandler = async (ctx, raw) => {
   const human = ctx.humanPrincipal
-  if (!human) throw new RpcError('AuthenticationRequired', '需要人类账号登录', undefined, 401)
+  if (!human) throw new RpcError('AuthenticationRequired', '需要用户账号登录', undefined, 401)
   const p = parse(z.object({ id: IdSchema }), raw)
   const time = now()
   const expiresAt = time + ENROLLMENT_TTL_MS
@@ -269,7 +269,7 @@ const computerEnroll: RpcHandler = async (ctx, raw) => {
       targetType: 'computer',
       targetId: p.computerId,
       targetName: computer.name,
-      actor: { type: 'human', userId: ownerUserId, name: owner?.displayName ?? null },
+      actor: { type: 'user', userId: ownerUserId, name: owner?.displayName ?? null },
       after: {},
       sourceIp: ctx.sourceIp ?? null,
       requestId: ctx.requestId,

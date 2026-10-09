@@ -180,7 +180,7 @@ describe('CommentRowSchema', () => {
       repoId: 78946,
       taskId: 1005,
       authorId: null,
-      authorType: 'human',
+      authorType: 'user',
       content: 'Hello world',
       createdAt: 1700000000000,
       pullRequestLinks: [],
@@ -331,7 +331,7 @@ describe('CommentRowSchema', () => {
       repoId: 78946,
       taskId: 1005,
       authorId: null,
-      authorType: 'human',
+      authorType: 'user',
       createdAt: 1700000000000,
     })
     expect(result.success).toBe(false)

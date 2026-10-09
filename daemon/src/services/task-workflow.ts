@@ -118,7 +118,7 @@ export function encodeWorkflowStage(
 export function planWorkflowAction(input: {
   action: WorkflowAction
   current_stage: WorkflowStage
-  author: { authorType: 'human' | 'agent'; authorId: number | null }
+  author: { authorType: 'user' | 'agent'; authorId: number | null }
   executorAgentId: number | null
   reviewerAgentId: number | null
   privilegedMode?: boolean
@@ -126,7 +126,7 @@ export function planWorkflowAction(input: {
   active_agentIds?: number[]
 }): { oldStage: WorkflowStage; newStage: WorkflowStage } {
   if (input.action === 'enter-privileged' || input.action === 'exit-privileged') {
-    if (input.author.authorType !== 'human') {
+    if (input.author.authorType !== 'user') {
       throw new TaskWorkflowError(
         'WorkflowPermissionDenied',
         `无权执行 Workflow 动作: ${input.action}`,
@@ -186,7 +186,7 @@ export function planWorkflowAction(input: {
     (input.active_agentIds ?? []).includes(input.author.authorId)
   const allowed =
     privilegedExecutor ||
-    (input.author.authorType === 'human'
+    (input.author.authorType === 'user'
       ? rule.actors.includes('human')
       : agentActor !== null &&
         (agentActor !== 'reviewer' ||

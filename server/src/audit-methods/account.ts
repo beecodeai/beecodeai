@@ -4,7 +4,7 @@ import { accountActions, users } from '../db/schema.js'
 import { sha256 } from '../hash.js'
 import type { HandlerCtx } from '../rpc.js'
 
-/** 登录失败的 actor：email 命中用户则 human，否则 anonymous；查询异常降级 anonymous，绝不抛错。 */
+/** 登录失败的 actor：email 命中用户则 user，否则 anonymous；查询异常降级 anonymous，绝不抛错。 */
 async function resolveLoginFailure(
   ctx: HandlerCtx,
   params: Record<string, unknown>,
@@ -21,7 +21,7 @@ async function resolveLoginFailure(
       .limit(1)
     if (user)
       return {
-        actor: { type: 'human', userId: user.id, name: user.displayName },
+        actor: { type: 'user', userId: user.id, name: user.displayName },
         targetId: email,
         targetName: user.displayName,
       }

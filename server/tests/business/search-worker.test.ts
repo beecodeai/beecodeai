@@ -34,7 +34,7 @@ async function database() {
     id: 1,
     taskId: 1,
     type: 'comment',
-    authorType: 'human',
+    authorType: 'user',
     createdAt: 1,
     content: 'Event body',
   })

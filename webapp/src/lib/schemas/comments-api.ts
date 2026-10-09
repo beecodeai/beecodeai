@@ -7,7 +7,7 @@ export interface CommentResponse {
   repoId: number
   taskId: number
   authorId: number | null
-  authorType: 'agent' | 'human' | 'system'
+  authorType: 'agent' | 'user' | 'system'
   content: string
   createdAt: number
   authorDisplayName?: string | null

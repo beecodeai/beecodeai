@@ -12,10 +12,10 @@ describe('CommentModule attachment references', () => {
       resolveFileAccessPaths: (paths: unknown) => paths,
     } as never)
     const content = `[file](mention://attachment/${FILE}) ![image](mention://attachment/${IMAGE}) \`mention://attachment/3.txt\``
-    await comment.create({ taskId: 'task-1', authorType: 'human', content })
+    await comment.create({ taskId: 'task-1', authorType: 'user', content })
     expect(post).toHaveBeenCalledWith('comment/create', {
       taskId: 'task-1',
-      authorType: 'human',
+      authorType: 'user',
       content,
       attachmentRefs: [FILE, IMAGE],
     })

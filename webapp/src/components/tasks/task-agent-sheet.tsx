@@ -17,7 +17,7 @@ interface TaskAgentSheetProps {
     'id' | 'status' | 'agentIds' | 'pausedAgentIds' | 'executorAgentId' | 'reviewerAgentId'
   >
   agents: AgentConfig[]
-  /** 可 @ 的人类候选（active、已排除自己） */
+  /** 可 @ 的用户候选（active、已排除自己） */
   humans?: HumanUser[]
   currentUserId?: number
   ownerUserId?: number | null
@@ -122,7 +122,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
   onToggleMentionedRole,
 }: TaskAgentSheetProps) {
   const computers = useComputerStore((state) => state.computers)
-  const [tab, setTab] = useState<'agent' | 'human'>('agent')
+  const [tab, setTab] = useState<'agent' | 'user'>('agent')
   const [query, setQuery] = useState('')
   useEffect(() => {
     if (open) {
@@ -202,17 +202,17 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
           <button
             type="button"
             role="tab"
-            aria-selected={tab === 'human'}
-            onClick={() => setTab('human')}
+            aria-selected={tab === 'user'}
+            onClick={() => setTab('user')}
             className={cn(
               'relative inline-flex min-h-11 items-center justify-center text-[16px] transition-colors',
               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              tab === 'human' ? 'font-semibold text-foreground' : 'text-muted-foreground',
+              tab === 'user' ? 'font-semibold text-foreground' : 'text-muted-foreground',
             )}
           >
             <span className="relative inline-flex h-11 items-center">
               用户
-              {tab === 'human' && (
+              {tab === 'user' && (
                 <span
                   aria-hidden
                   className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary"
@@ -240,7 +240,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
           <div
             className={cn(
               'col-start-1 row-start-1 min-h-0 overflow-y-auto px-4 pb-4',
-              tab !== 'human' && 'invisible',
+              tab !== 'user' && 'invisible',
             )}
           >
             {orderedHumans.map((human) => (
@@ -270,7 +270,7 @@ export const TaskAgentSheet = memo(function TaskAgentSheet({
           <div
             className={cn(
               'col-start-1 row-start-1 min-h-0 overflow-y-auto px-4 pb-4',
-              tab === 'human' && 'invisible',
+              tab === 'user' && 'invisible',
             )}
           >
             {filteredAgents.map((agent) => {

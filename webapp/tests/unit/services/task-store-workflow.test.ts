@@ -51,7 +51,7 @@ describe('task-store workflow comments', () => {
       repoId: 'repo',
       taskId: 'task1',
       authorId: null,
-      authorType: 'human',
+      authorType: 'user',
       content: '方案清晰，同意实施',
       createdAt: 1000,
       workflowAction: 'approve-proposal',
@@ -61,7 +61,7 @@ describe('task-store workflow comments', () => {
 
     const result = await useTaskStore.getState().addComment({
       taskId: 'task1',
-      authorType: 'human',
+      authorType: 'user',
       content: '方案清晰，同意实施',
       workflowAction: 'approve-proposal',
     })
@@ -94,7 +94,7 @@ describe('task-store workflow comments', () => {
 
     const result = await useTaskStore.getState().addComment({
       taskId: 'task1',
-      authorType: 'human',
+      authorType: 'user',
       content: '验收通过',
       workflowAction: 'accept',
     })
@@ -136,7 +136,7 @@ it('OutcomeUnknown removes the optimistic body, reloads central facts, and never
         taskId: 'task1',
         type: 'comment',
         authorId: 'boss',
-        authorType: 'human',
+        authorType: 'user',
         createdAt: 2,
         content: 'committed',
       },
@@ -154,7 +154,7 @@ it('OutcomeUnknown removes the optimistic body, reloads central facts, and never
 
   const result = await useTaskStore
     .getState()
-    .addComment({ taskId: 'task1', authorType: 'human', content: 'committed' })
+    .addComment({ taskId: 'task1', authorType: 'user', content: 'committed' })
   expect(result).toEqual({ ok: false, error: '操作结果未知；已读取中心状态，未自动重试' })
   expect(createComment).toHaveBeenCalledTimes(1)
   expect(taskGet).toHaveBeenCalledTimes(1)

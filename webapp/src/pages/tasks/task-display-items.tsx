@@ -153,7 +153,7 @@ export function estimateTaskDisplayItems(
     const chipsExtra = estimateReactionExtra(item.reactions, getAgentName)
     if (item.type === 'task_description') {
       const base = estimateEventHeights([
-        { type: 'comment', content: item.description, authorType: 'human' },
+        { type: 'comment', content: item.description, authorType: 'user' },
       ])[0]
       return base + chipsExtra
     }

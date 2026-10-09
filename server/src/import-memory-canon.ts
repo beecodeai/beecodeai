@@ -100,8 +100,8 @@ export async function planCanonImport(
       skipped.push({ seq, reason: `event not found: ${eventId}` })
       continue
     }
-    if (event.authorType !== 'human' || event.authorId === null || event.content === null) {
-      skipped.push({ seq, reason: `event is not a human comment: ${eventId}` })
+    if (event.authorType !== 'user' || event.authorId === null || event.content === null) {
+      skipped.push({ seq, reason: `event is not a user comment: ${eventId}` })
       continue
     }
     if (!event.content.includes(sourceText)) {

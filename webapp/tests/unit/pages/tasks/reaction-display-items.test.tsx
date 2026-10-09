@@ -104,7 +104,7 @@ describe('buildTaskDisplayItems reactions', () => {
   it('right-aligns the chip row for Human messages', () => {
     renderItem({
       ...comment(1),
-      authorType: 'human',
+      authorType: 'user',
       authorId: 1,
       reactions: [{ content: '✅', agentIds: [8] }],
     })
@@ -130,7 +130,7 @@ describe('buildTaskDisplayItems reactions', () => {
       taskId: 42,
       type: 'tasks_linked',
       authorId: 1,
-      authorType: 'human',
+      authorType: 'user',
       authorTaskId: null,
       createdAt: 20,
       relatedTaskId: 43,

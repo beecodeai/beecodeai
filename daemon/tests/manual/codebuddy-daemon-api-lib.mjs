@@ -71,7 +71,7 @@ export function buildTriggerCommentParams({ taskId, agentId, content }) {
   return {
     taskId: taskId,
     authorId: 613681,
-    authorType: 'human',
+    authorType: 'user',
     content: `[@${agentId}](mention://agent/${agentId}) ${content}`,
   }
 }

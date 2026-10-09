@@ -323,14 +323,14 @@ const repoList: RpcHandler = async (ctx, raw) => {
     .orderBy(asc(sql`lower(${repos.name})`), asc(repos.id))
   const repoIds = rows.map((row) => Number(row.id))
   const credentialIdsByRepo = await repoCredentialIdsMap(orm, repoIds)
-  const humanMemberCounts = new Map<number, number>()
+  const userMemberCounts = new Map<number, number>()
   if (repoIds.length > 0) {
     const memberRows = await orm
       .select({ repoId: repoMembers.repoId, count: sql<number>`count(*)::int` })
       .from(repoMembers)
       .where(inArray(repoMembers.repoId, repoIds))
       .groupBy(repoMembers.repoId)
-    for (const row of memberRows) humanMemberCounts.set(Number(row.repoId), Number(row.count))
+    for (const row of memberRows) userMemberCounts.set(Number(row.repoId), Number(row.count))
   }
   const activeAgents = await activeAgentIdSet(orm)
   const managing = actor.isSuperAdmin ? null : await manageableRepoIds(orm, actor)
@@ -341,7 +341,7 @@ const repoList: RpcHandler = async (ctx, raw) => {
       ...repoRow(row, credentialIdsByRepo.get(Number(row.id)) ?? []),
       canManage: actor.isSuperAdmin || (managing?.has(Number(row.id)) ?? false),
       canGovern: isRepoGovernor(actor, row.ownerUserId),
-      humanMemberCount: humanMemberCounts.get(Number(row.id)) ?? 0,
+      userMemberCount: userMemberCounts.get(Number(row.id)) ?? 0,
       agentCount: numberArray(row.agentIds).filter((id) => activeAgents.has(id)).length,
       pinnedAt: pinnedByRepo.get(Number(row.id)) ?? null,
       initSource: row.initSh === null ? 'repo_file' : 'database',
@@ -377,7 +377,7 @@ const repoGet: RpcHandler = async (ctx, raw) => {
 const repoSetPinned: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, pinned: z.boolean() }), raw)
   const userId = ctx.humanPrincipal?.userId
-  if (!userId) throw new RpcError('AuthenticationRequired', '需要人类账号登录')
+  if (!userId) throw new RpcError('AuthenticationRequired', '需要用户账号登录')
   const orm = db(ctx)
   await assertRepo(orm, p.id)
   const at = now()

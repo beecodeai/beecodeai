@@ -651,7 +651,7 @@ describe('Session composition accepted checkpoint boundary', () => {
           taskId: 1013,
           type: 'comment',
           authorId: null,
-          authorType: 'human',
+          authorType: 'user',
           authorTaskId: null,
           createdAt: id,
           content: `event-${id}`,

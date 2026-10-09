@@ -184,7 +184,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     const rows = await auditRows('auth/changePassword')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       actorName: 'Owner',
       targetType: 'user',
@@ -212,7 +212,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     const inviteRows = await auditRows('user/createInvite')
     expect(inviteRows).toHaveLength(1)
     expect(inviteRows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       actorName: 'Owner',
       targetType: 'accountAction',
@@ -265,7 +265,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     const createRows = await auditRows('user/createPasswordReset')
     expect(createRows).toHaveLength(1)
     expect(createRows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       actorName: 'Owner',
       targetType: 'user',
@@ -307,7 +307,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     let rows = await auditRows('user/setSuperAdmin')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       actorName: 'Owner',
       targetType: 'user',
@@ -349,7 +349,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     let rows = await auditRows('user/disable')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       actorName: 'Owner',
       targetType: 'user',
@@ -383,7 +383,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     const rows = await auditRows('user/revokeSessions')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       actorName: 'Owner',
       targetType: 'user',
@@ -414,7 +414,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     const rows = await auditRows('user/revokeAccountAction')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       actorName: 'Owner',
       targetType: 'accountAction',
@@ -442,7 +442,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     const chpw = await auditRows('auth/changePassword')
     expect(chpw).toHaveLength(1)
     expect(chpw[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       targetType: 'user',
       targetId: String(ownerId),
@@ -479,7 +479,7 @@ describe.sequential('audit account/auth end-to-end', () => {
     const setAdmin = await auditRows('user/setSuperAdmin')
     expect(setAdmin).toHaveLength(1)
     expect(setAdmin[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       targetType: 'user',
       targetId: String(ownerId),

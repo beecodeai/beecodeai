@@ -70,7 +70,7 @@ async function seedDatabase(database: Awaited<ReturnType<typeof openDatabase>>):
     `)
     await database.orm.execute(sql`
       INSERT INTO "taskEvents" (id, "taskId", type, "authorType", "createdAt", content)
-      SELECT ((task_id - 1) * ${EVENTS_PER_TASK}) + event_no, task_id, 'comment', 'human',
+      SELECT ((task_id - 1) * ${EVENTS_PER_TASK}) + event_no, task_id, 'comment', 'user',
         ${now}, '中文搜索 人 Meilisearch capacity event ' || event_no || ' task ' || task_id
       FROM generate_series(1, ${CAPACITY_TASK_COUNT}) task_id
       CROSS JOIN generate_series(1, ${EVENTS_PER_TASK}) event_no

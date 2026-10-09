@@ -105,9 +105,7 @@ export function rankOpeningCandidates(
 ): Array<{ rank: number; event: TaskEvent }> {
   const firstTwenty = new Set(events.slice(0, 20).map((event) => event.id))
   const lastTwenty = new Set(events.slice(-20).map((event) => event.id))
-  const bossIndices = events.flatMap((event, index) =>
-    event.authorType === 'human' ? [index] : [],
-  )
+  const bossIndices = events.flatMap((event, index) => (event.authorType === 'user' ? [index] : []))
   const edgeIndices = [
     ...events.slice(0, 10).map((_, index) => index),
     ...events.slice(-10).map((_, index) => events.length - 10 + index),
@@ -163,7 +161,7 @@ export function selectOpeningHistory(
   const selected = new Set<number>()
   for (const event of events.filter(
     (event, index) =>
-      event.authorType === 'human' || index < 10 || index >= Math.max(0, events.length - 10),
+      event.authorType === 'user' || index < 10 || index >= Math.max(0, events.length - 10),
   ))
     selected.add(event.id)
   const p0Tokens = events.reduce(

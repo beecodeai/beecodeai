@@ -36,7 +36,7 @@ function event(overrides: Partial<AuditEvent> = {}): AuditEvent {
   return {
     id: 1,
     createdAt: new Date(2026, 9, 2, 12, 40).getTime(),
-    actorType: 'human',
+    actorType: 'user',
     actorUserId: 1,
     actorAgentId: null,
     actorTaskId: null,

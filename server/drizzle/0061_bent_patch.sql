@@ -1,0 +1,4 @@
+ALTER TABLE "auditEvents" DROP CONSTRAINT "auditEvents_actor";--> statement-breakpoint
+UPDATE "taskEvents" SET "authorType" = 'user' WHERE "authorType" = 'human';--> statement-breakpoint
+UPDATE "auditEvents" SET "actorType" = 'user' WHERE "actorType" = 'human';--> statement-breakpoint
+ALTER TABLE "auditEvents" ADD CONSTRAINT "auditEvents_actor" CHECK (("auditEvents"."actorType" = 'user' AND "auditEvents"."actorUserId" IS NOT NULL AND "auditEvents"."actorAgentId" IS NULL) OR ("auditEvents"."actorType" = 'agent' AND "auditEvents"."actorAgentId" IS NOT NULL AND "auditEvents"."actorUserId" IS NOT NULL) OR ("auditEvents"."actorType" = 'anonymous' AND "auditEvents"."actorUserId" IS NULL AND "auditEvents"."actorAgentId" IS NULL));

@@ -194,7 +194,7 @@ it('rejects a stale recurring Agent that has been soft deleted', async () => {
   await expect(
     committedChanges.transaction(db.orm, (tx, changes) =>
       triggerRecurringTask(tx, changes, 1, now, {
-        type: 'human',
+        type: 'user',
         id: null,
         taskId: null,
       }),
@@ -277,7 +277,7 @@ it('closing a recurring instance atomically creates and links an empty next inst
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
   const nextId = await committedChanges.transaction(db.orm, (tx, changes) =>
     closeTaskAndChainRecurring(tx, changes, 1, now, {
-      type: 'human',
+      type: 'user',
       id: null,
       taskId: null,
     }),
@@ -348,7 +348,7 @@ it('resets auto-follow-up activity from canonical activity Events and clears it 
         taskId: 1,
         type: 'comment',
         content: 'human activity',
-        author: { type: 'human', id: null, taskId: null },
+        author: { type: 'user', id: null, taskId: null },
         at: now,
       },
       changes,
@@ -361,7 +361,7 @@ it('resets auto-follow-up activity from canonical activity Events and clears it 
   ).toEqual({ autoFollowUpLastActivityAt: now })
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
   await committedChanges.transaction(db.orm, (tx, changes) =>
-    closeTaskAndChainRecurring(tx, changes, 1, now + 1, { type: 'human', id: null, taskId: null }),
+    closeTaskAndChainRecurring(tx, changes, 1, now + 1, { type: 'user', id: null, taskId: null }),
   )
   expect(
     await target.one(
@@ -387,14 +387,7 @@ it('permanently closes a recurring Task without chaining another instance', asyn
   )
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
   const nextId = await committedChanges.transaction(db.orm, (tx, changes) =>
-    closeTaskAndChainRecurring(
-      tx,
-      changes,
-      2,
-      now,
-      { type: 'human', id: null, taskId: null },
-      true,
-    ),
+    closeTaskAndChainRecurring(tx, changes, 2, now, { type: 'user', id: null, taskId: null }, true),
   )
 
   expect(nextId).toBeNull()
@@ -421,7 +414,7 @@ it('closing an ordinary Task clears per-user pinned state', async () => {
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
   await committedChanges.transaction(db.orm, (tx, changes) =>
     closeTaskAndChainRecurring(tx, changes, 3, now, {
-      type: 'human',
+      type: 'user',
       id: null,
       taskId: null,
     }),

@@ -40,8 +40,7 @@ const updateSchema = z.object({ entries: z.array(entrySchema).min(1).max(32) })
 const listConfig: RpcHandler = async (ctx, raw) => {
   parse(z.object({}), raw)
   const author = await resolveRequestAuthor(ctx)
-  if (author.type !== 'human')
-    throw new RpcError('PermissionDenied', '仅人类账号可以读取服务端配置')
+  if (author.type !== 'user') throw new RpcError('PermissionDenied', '仅用户账号可以读取服务端配置')
   const rows = await readServerConfigRows(ctx.deps.db.orm, ctx.deps.secretBox)
   return listServerConfigs(rows, process.env)
 }
@@ -49,8 +48,8 @@ const listConfig: RpcHandler = async (ctx, raw) => {
 const updateConfig: RpcHandler = async (ctx, raw) => {
   const input = parse(updateSchema, raw)
   const author = await resolveRequestAuthor(ctx)
-  if (author.type !== 'human' || author.id === null)
-    throw new RpcError('PermissionDenied', '仅人类账号可以更新服务端配置')
+  if (author.type !== 'user' || author.id === null)
+    throw new RpcError('PermissionDenied', '仅用户账号可以更新服务端配置')
   const byUserId = author.id
   const entries = input.entries as ServerConfigUpdateEntry[]
   const now = Date.now()

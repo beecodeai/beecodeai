@@ -1,6 +1,6 @@
 {
-  "id": "d8eb23be-d39e-4e05-a002-6c318a2db6fd",
-  "prevId": "16ed030a-7559-4cff-9802-10480bad5316",
+  "id": "33018b5a-e671-4c64-83b8-ddc9b992b7ff",
+  "prevId": "d8eb23be-d39e-4e05-a002-6c318a2db6fd",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -719,7 +719,7 @@
       "checkConstraints": {
         "auditEvents_actor": {
           "name": "auditEvents_actor",
-          "value": "(\"auditEvents\".\"actorType\" = 'human' AND \"auditEvents\".\"actorUserId\" IS NOT NULL AND \"auditEvents\".\"actorAgentId\" IS NULL) OR (\"auditEvents\".\"actorType\" = 'agent' AND \"auditEvents\".\"actorAgentId\" IS NOT NULL AND \"auditEvents\".\"actorUserId\" IS NOT NULL) OR (\"auditEvents\".\"actorType\" = 'anonymous' AND \"auditEvents\".\"actorUserId\" IS NULL AND \"auditEvents\".\"actorAgentId\" IS NULL)"
+          "value": "(\"auditEvents\".\"actorType\" = 'user' AND \"auditEvents\".\"actorUserId\" IS NOT NULL AND \"auditEvents\".\"actorAgentId\" IS NULL) OR (\"auditEvents\".\"actorType\" = 'agent' AND \"auditEvents\".\"actorAgentId\" IS NOT NULL AND \"auditEvents\".\"actorUserId\" IS NOT NULL) OR (\"auditEvents\".\"actorType\" = 'anonymous' AND \"auditEvents\".\"actorUserId\" IS NULL AND \"auditEvents\".\"actorAgentId\" IS NULL)"
         },
         "auditEvents_outcome": {
           "name": "auditEvents_outcome",

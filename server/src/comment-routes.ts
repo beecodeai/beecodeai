@@ -46,7 +46,7 @@ async function commentRow(
       taskId: event.taskId,
       authorId: event.authorId,
       authorType:
-        event.authorType === 'agent' || event.authorType === 'system' ? event.authorType : 'human',
+        event.authorType === 'agent' || event.authorType === 'system' ? event.authorType : 'user',
       content: event.content ?? '',
       createdAt: event.createdAt,
     },
@@ -100,8 +100,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     if (!input.content.trim() || Buffer.byteLength(input.content, 'utf8') > 8)
       throw new RpcError('InvalidParams', '表情回应内容必须为 1-8 个 UTF-8 字节')
   }
-  const humanMayOmitWorkflowContent = author.type === 'human' && input.workflowAction !== undefined
-  // 纯成员指令（agentChanges）允许空正文；Human 的 workflow 动作正文可选，Agent 仍必填。
+  const humanMayOmitWorkflowContent = author.type === 'user' && input.workflowAction !== undefined
+  // 纯成员指令（agentChanges）允许空正文；用户的 workflow 动作正文可选，Agent 仍必填。
   if (
     (!input.workflowAction && !hasAgentChanges && input.content.length === 0) ||
     (input.workflowAction && !input.content.trim() && !humanMayOmitWorkflowContent)
@@ -223,7 +223,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
               agentComputerId: agent.computerId,
             })
           if (current.pausedAgentIds.includes(agentId)) {
-            if (author.type === 'human') requested.push({ action: 'resume_agent', agentId })
+            if (author.type === 'user') requested.push({ action: 'resume_agent', agentId })
           } else requested.push({ action: 'assign_agent', agentId })
         }
       }

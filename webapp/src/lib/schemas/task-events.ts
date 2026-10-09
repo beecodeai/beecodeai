@@ -27,7 +27,7 @@ interface BaseEvent {
   id: number
   taskId: number
   authorId: number | null
-  authorType: 'human' | 'agent' | 'system'
+  authorType: 'user' | 'agent' | 'system'
   authorDisplayName?: string | null
   fileAccessPaths?: Record<string, string>
   authorTaskId?: number | null

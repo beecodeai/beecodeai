@@ -447,7 +447,7 @@ export const tasks = pgTable(
     lastEventId: integer('lastEventId'),
     relatedIds: jsonb('relatedIds').$type<number[]>().notNull().default([]),
     parentTaskId: integer('parentTaskId'),
-    // Agent 建任务锚定的触发事件（评论等）；人类/系统创建为 null。
+    // Agent 建任务锚定的触发事件（评论等）；用户/系统创建为 null。
     sourceEventId: integer('sourceEventId'),
     createdAt: timestamp('createdAt').notNull(),
     updatedAt: timestamp('updatedAt').notNull(),
@@ -684,7 +684,7 @@ export const auditEvents = pgTable(
   {
     id: id(),
     createdAt: timestamp('createdAt').notNull(),
-    // human: 本人；agent: 其 Computer owner；anonymous: 无法解析身份（如登录失败未命中用户）
+    // user: 本人；agent: 其 Computer owner；anonymous: 无法解析身份（如登录失败未命中用户）
     actorType: text('actorType').notNull(),
     actorUserId: integer('actorUserId'),
     actorAgentId: integer('actorAgentId'),
@@ -705,7 +705,7 @@ export const auditEvents = pgTable(
   (table) => [
     check(
       'auditEvents_actor',
-      sql`(${table.actorType} = 'human' AND ${table.actorUserId} IS NOT NULL AND ${table.actorAgentId} IS NULL) OR (${table.actorType} = 'agent' AND ${table.actorAgentId} IS NOT NULL AND ${table.actorUserId} IS NOT NULL) OR (${table.actorType} = 'anonymous' AND ${table.actorUserId} IS NULL AND ${table.actorAgentId} IS NULL)`,
+      sql`(${table.actorType} = 'user' AND ${table.actorUserId} IS NOT NULL AND ${table.actorAgentId} IS NULL) OR (${table.actorType} = 'agent' AND ${table.actorAgentId} IS NOT NULL AND ${table.actorUserId} IS NOT NULL) OR (${table.actorType} = 'anonymous' AND ${table.actorUserId} IS NULL AND ${table.actorAgentId} IS NULL)`,
     ),
     check('auditEvents_outcome', sql`${table.outcome} IN ('success', 'failure')`),
     index('idx_auditEvents_createdAt_id').on(table.createdAt, table.id),

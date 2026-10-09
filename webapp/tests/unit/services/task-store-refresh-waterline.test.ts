@@ -46,7 +46,7 @@ function commentEvent() {
     taskId: 101,
     type: 'comment' as const,
     authorId: null,
-    authorType: 'human' as const,
+    authorType: 'user' as const,
     createdAt: 10,
     content: 'x',
   }

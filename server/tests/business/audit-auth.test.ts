@@ -117,7 +117,7 @@ describe.sequential('audit auth end-to-end', () => {
     const rows = await auditRows('auth/login')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       actorAgentId: null,
       actorName: 'Owner',
@@ -169,7 +169,7 @@ describe.sequential('audit auth end-to-end', () => {
     const rows = await auditRows('auth/login')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       actorName: 'Owner',
       targetType: 'user',
@@ -245,7 +245,7 @@ describe.sequential('audit auth end-to-end', () => {
     const rows = await auditRows('auth/logout')
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
-      actorType: 'human',
+      actorType: 'user',
       actorUserId: ownerId,
       actorName: 'Owner',
       targetType: 'user',
@@ -273,7 +273,7 @@ describe.sequential('audit auth end-to-end', () => {
           isSuperAdmin: true,
         },
       }),
-    ).resolves.toEqual({ type: 'human', userId: ownerId, name: 'Owner' })
+    ).resolves.toEqual({ type: 'user', userId: ownerId, name: 'Owner' })
     await target.query(
       'INSERT INTO "computers" ("id","ownerUserId","name","createdAt","updatedAt") VALUES (9001,$1,$2,1,1)',
       [ownerId, 'C'],

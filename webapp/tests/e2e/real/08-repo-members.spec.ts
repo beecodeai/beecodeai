@@ -14,7 +14,7 @@ interface RepoWire {
 
 interface RepoListRow {
   id: number
-  humanMemberCount: number
+  userMemberCount: number
   agentCount: number
 }
 
@@ -140,7 +140,7 @@ for (const viewport of viewports) {
     // 计数与 repo/list 同口径
     const list = await rpc<{ items: RepoListRow[] }>(request, 'repo/list')
     expect(list.items.find((item) => item.id === repo.id)).toMatchObject({
-      humanMemberCount: 1,
+      userMemberCount: 1,
       agentCount: 1,
     })
 
@@ -215,7 +215,7 @@ for (const viewport of viewports) {
 
     const list = await rpc<{ items: RepoListRow[] }>(request, 'repo/list')
     expect(list.items.find((item) => item.id === repo.id)).toMatchObject({
-      humanMemberCount: 0,
+      userMemberCount: 0,
       agentCount: 0,
     })
 
@@ -237,7 +237,7 @@ for (const viewport of viewports) {
     await attach('duplicate-toast')
 
     const after = await rpc<{ items: RepoListRow[] }>(request, 'repo/list')
-    expect(after.items.find((item) => item.id === repo.id)?.humanMemberCount).toBe(1)
+    expect(after.items.find((item) => item.id === repo.id)?.userMemberCount).toBe(1)
 
     await rpc(request, 'repo/delete', { id: repo.id })
   })

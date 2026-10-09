@@ -148,7 +148,7 @@ export async function assertHumanOrPrivileged(ctx: HandlerCtx): Promise<void> {
   if (!ctx.agentPrincipal) return
   const actor = await resolveResourceActor(ctx)
   if (actor?.isSuperAdmin) return
-  throw new RpcError('PermissionDenied', '该操作需要人类成员或特权执行者')
+  throw new RpcError('PermissionDenied', '该操作需要用户成员或特权执行者')
 }
 
 /**
@@ -169,5 +169,5 @@ export async function assertHumanOrPrivilegedOrDeclared(
     .where(eq(tasks.id, ctx.agentPrincipal.taskId))
     .limit(1)
   if (task?.credentialIds.includes(credentialId)) return
-  throw new RpcError('PermissionDenied', '该操作需要人类成员或特权执行者')
+  throw new RpcError('PermissionDenied', '该操作需要用户成员或特权执行者')
 }

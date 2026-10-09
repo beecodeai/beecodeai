@@ -33,15 +33,15 @@ describe('backfill-task-collaboration plan（纯函数）', () => {
           { id: 3, createdByUserId: null, ownerUserId: null, isPinned: false, updatedAt: 3 },
         ],
         firstCreatedEvents: [
-          { taskId: 1, authorType: 'human', authorId: 1 },
+          { taskId: 1, authorType: 'user', authorId: 1 },
           { taskId: 2, authorType: 'agent', authorId: 5 },
           { taskId: 3, authorType: 'system', authorId: null },
         ],
       }),
     )
-    expect(plan.summary.bySource).toEqual({ human: 1, agent: 1, unresolved: 1 })
+    expect(plan.summary.bySource).toEqual({ user: 1, agent: 1, unresolved: 1 })
     expect(plan.changes).toEqual([
-      { taskId: 1, createdByUserId: 1, ownerUserId: null, source: 'human' },
+      { taskId: 1, createdByUserId: 1, ownerUserId: null, source: 'user' },
       { taskId: 2, createdByUserId: 2, ownerUserId: null, source: 'agent' },
     ])
     expect(plan.unresolvedTaskIds).toEqual([3])
@@ -74,7 +74,7 @@ describe('backfill-task-collaboration plan（纯函数）', () => {
       baseState({
         activeUserIds: [1],
         tasks: [{ id: 1, createdByUserId: null, ownerUserId: 1, isPinned: true, updatedAt: 99 }],
-        firstCreatedEvents: [{ taskId: 1, authorType: 'human', authorId: 1 }],
+        firstCreatedEvents: [{ taskId: 1, authorType: 'user', authorId: 1 }],
         existingStates: [{ taskId: 1, userId: 1, watching: true, pinnedAt: null }],
       }),
     )
@@ -147,7 +147,7 @@ describe('backfill-task-collaboration DB（dry-run / apply / 幂等）', () => {
     task4 = await insertTask('system author', false, 14)
     task5 = await insertTask('already created', false, 15)
     await database.orm.insert(taskEvents).values([
-      { taskId: task1, type: 'task_created', authorType: 'human', authorId: userId, createdAt: 1 },
+      { taskId: task1, type: 'task_created', authorType: 'user', authorId: userId, createdAt: 1 },
       { taskId: task2, type: 'task_created', authorType: 'agent', authorId: agentId, createdAt: 1 },
       { taskId: task4, type: 'task_created', authorType: 'system', authorId: null, createdAt: 1 },
     ])

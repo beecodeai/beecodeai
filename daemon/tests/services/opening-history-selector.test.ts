@@ -6,14 +6,14 @@ import {
   selectOpeningHistory,
 } from '../../src/services/opening-history-selector'
 
-function comment(id: number, content: string, authorType: 'human' | 'agent' = 'agent'): TaskEvent {
+function comment(id: number, content: string, authorType: 'user' | 'agent' = 'agent'): TaskEvent {
   return {
     id,
     taskId: 7,
     type: 'comment',
-    authorId: authorType === 'human' ? null : 99,
+    authorId: authorType === 'user' ? null : 99,
     authorType,
-    authorTaskId: authorType === 'human' ? null : 8,
+    authorTaskId: authorType === 'user' ? null : 8,
     createdAt: id,
     content,
   }
@@ -37,7 +37,7 @@ describe('selectOpeningHistory', () => {
     const events: TaskEvent[] = Array.from({ length: 25 }, (_, index) =>
       comment(index + 1, `event-${index + 1}`),
     )
-    events[11] = comment(12, 'boss decision', 'human')
+    events[11] = comment(12, 'boss decision', 'user')
     events[13] = comment(14, '[doc](mention://attachment/20260912/doc.md)')
     events[17] = {
       ...comment(18, 'stage'),
@@ -102,7 +102,7 @@ describe('selectOpeningHistory', () => {
     const events: TaskEvent[] = Array.from({ length: 80 }, (_, index) =>
       comment(index + 1, `event-${index + 1}`),
     )
-    events[19] = comment(20, 'boss decision', 'human')
+    events[19] = comment(20, 'boss decision', 'user')
     events[14] = {
       ...comment(15, 'stage'),
       type: 'workflow_action' as const,

@@ -135,7 +135,7 @@ describe('search runtime configuration reload', () => {
       id: 1,
       taskId: 1,
       type: 'comment',
-      authorType: 'human',
+      authorType: 'user',
       createdAt: 21,
       content: 'Event one',
     })

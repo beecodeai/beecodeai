@@ -89,7 +89,7 @@ beforeEach(async () => {
   )
   await target.client.query(
     `INSERT INTO "taskEvents" ("id","taskId","type","authorId","authorType","createdAt","content") VALUES (100,1,$1,$2,$3,1,$4)`,
-    ['comment', ownerId, 'human', '去开个任务'],
+    ['comment', ownerId, 'user', '去开个任务'],
   )
   await encryptSeededSecrets(target.database.orm)
   await target.syncIdentities()
@@ -115,7 +115,7 @@ afterEach(async () => {
 async function rpc(
   method: string,
   params: unknown,
-  options: { as?: 'human' | 'agent'; sessionId?: number } = {},
+  options: { as?: 'user' | 'agent'; sessionId?: number } = {},
 ) {
   const headers: Record<string, string> = { 'content-type': 'application/json' }
   if (options.as === 'agent') {

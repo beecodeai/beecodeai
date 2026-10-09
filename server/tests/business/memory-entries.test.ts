@@ -91,7 +91,7 @@ async function seed() {
       id: 1001 + index * 100,
       taskId,
       type: 'comment',
-      authorType: 'human',
+      authorType: 'user',
       authorId: 1,
       content: COMMENT_1,
       createdAt: 1,
@@ -100,7 +100,7 @@ async function seed() {
       id: 1002 + index * 100,
       taskId,
       type: 'comment',
-      authorType: 'human',
+      authorType: 'user',
       authorId: 1,
       content: COMMENT_2,
       createdAt: 1,
@@ -497,13 +497,13 @@ describe('memoryEntries list/get/delete', () => {
     const quote = await createQuote()
     await expect(
       deleteMemoryEntry(orm(), {
-        author: { type: 'human', id: 2, taskId: null },
+        author: { type: 'user', id: 2, taskId: null },
         actor: ACTOR_MEMBER,
         id: quote.id,
       }),
     ).rejects.toMatchObject({ code: 'PermissionDenied' })
     await deleteMemoryEntry(orm(), {
-      author: { type: 'human', id: 1, taskId: null },
+      author: { type: 'user', id: 1, taskId: null },
       actor: ACTOR_OWNER,
       id: quote.id,
     })
