@@ -4,7 +4,7 @@ import { createPlayer, features } from '@videojs/react'
 import { Audio, audioFeatures, NeutralAudioSkin } from '@videojs/react/audio'
 import { NeutralVideoSkin, Video, videoFeatures } from '@videojs/react/video'
 import { Minimize2 } from 'lucide-react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type SyntheticEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import '@videojs/react/audio/neutral-skin.css'
 import '@videojs/react/video/neutral-skin.css'
 
@@ -73,24 +73,17 @@ function VideoMediaPreview({
   onClose,
 }: Omit<MediaPreviewContentProps, 'mediaType'>) {
   const containerRef = useRef<HTMLDivElement>(null)
-  const videoRef = useRef<HTMLVideoElement>(null)
   const [aspectRatio, setAspectRatio] = useState(DEFAULT_ASPECT_RATIO)
   const [box, setBox] = useState<{ width: number; height: number } | null>(null)
 
-  useEffect(() => {
-    const element = videoRef.current
-    if (!element) return
-    const readDimensions = () => {
-      const { videoWidth, videoHeight } = element
-      if (!videoWidth || !videoHeight) return
-      setAspectRatio(videoWidth / videoHeight)
-      // 宽 > 高的视频在预览内进入横屏沉浸；竖屏视频保持竖屏面板。
-      onImmersiveChange(videoWidth > videoHeight)
-    }
-    element.addEventListener('loadedmetadata', readDimensions)
-    readDimensions()
-    return () => element.removeEventListener('loadedmetadata', readDimensions)
-  }, [onImmersiveChange])
+  // 由媒体事件拿真实宽高比：metadata 就绪前用 16:9 安全默认，避免盒子塌陷或跳动。
+  // 宽 > 高的视频在预览内进入横屏沉浸；竖屏视频保持竖屏面板。
+  const handleLoadedMetadata = (event: SyntheticEvent<HTMLVideoElement>) => {
+    const { videoWidth, videoHeight } = event.currentTarget
+    if (!videoWidth || !videoHeight) return
+    setAspectRatio(videoWidth / videoHeight)
+    onImmersiveChange(videoWidth > videoHeight)
+  }
 
   // 盒子按视频宽高比在可用区域内等比收口：控制条落在视频下缘，且不溢出面板。
   useLayoutEffect(() => {
@@ -124,7 +117,12 @@ function VideoMediaPreview({
         <div className="relative" style={{ width: box.width, height: box.height }}>
           <VideoPlayer>
             <NeutralVideoSkin>
-              <Video ref={videoRef} src={mediaUrl} playsInline preload="metadata" />
+              <Video
+                src={mediaUrl}
+                playsInline
+                preload="metadata"
+                onLoadedMetadata={handleLoadedMetadata}
+              />
             </NeutralVideoSkin>
           </VideoPlayer>
         </div>
