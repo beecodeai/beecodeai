@@ -1,6 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { isLandscapeVideo } from '@/components/attachment-preview/media-orientation'
 import { TextAttachmentPreviewContent } from '@/components/attachment-preview/text-attachment-preview-content'
 
 const { mockGetMetadata } = vi.hoisted(() => ({ mockGetMetadata: vi.fn() }))
@@ -24,16 +23,21 @@ vi.mock('@/components/attachment-preview/media-preview-content', () => ({
     mediaType,
     immersive,
     onImmersiveChange,
+    onClose,
   }: {
     mediaUrl: string
     mediaType: string
     immersive: boolean
     onImmersiveChange: (value: boolean) => void
+    onClose: () => void
   }) => (
     <div data-testid="media-player" data-url={mediaUrl} data-type={mediaType}>
       <span>{immersive ? '沉浸' : '普通'}</span>
       <button type="button" onClick={() => onImmersiveChange(true)}>
         进入全屏
+      </button>
+      <button type="button" onClick={onClose}>
+        退出全屏
       </button>
     </div>
   ),
@@ -88,19 +92,23 @@ describe('Media attachment preview', () => {
     expect(screen.queryByLabelText('关闭预览')).not.toBeInTheDocument()
     expect(screen.getByText('沉浸')).toBeInTheDocument()
   })
-})
 
-describe('isLandscapeVideo', () => {
-  it('treats wider-than-tall video as landscape', () => {
-    expect(isLandscapeVideo(1280, 720)).toBe(true)
-  })
-
-  it('keeps portrait and square video out of rotation', () => {
-    expect(isLandscapeVideo(720, 1280)).toBe(false)
-    expect(isLandscapeVideo(1080, 1080)).toBe(false)
-  })
-
-  it('ignores missing dimensions before metadata is ready', () => {
-    expect(isLandscapeVideo(0, 0)).toBe(false)
+  it('exits the preview from the immersive exit button', async () => {
+    const onClose = vi.fn()
+    render(
+      <TextAttachmentPreviewContent
+        target={{
+          kind: 'text',
+          filename: 'clip.mp4',
+          typeFilename: 'clip.mp4',
+          attachmentSrc: 'mention://attachment/9.mp4',
+        }}
+        onClose={onClose}
+      />,
+    )
+    await screen.findByTestId('media-player')
+    fireEvent.click(screen.getByText('进入全屏'))
+    fireEvent.click(screen.getByText('退出全屏'))
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

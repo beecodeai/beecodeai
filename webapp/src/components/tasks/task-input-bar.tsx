@@ -411,7 +411,7 @@ export function TaskInputBar({
   return (
     <div
       className="shrink-0"
-      data-task-input-bar
+      data-comment-bar
       style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}
     >
       {/* Floating card */}

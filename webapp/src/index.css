@@ -116,38 +116,12 @@
 }
 
 /*
- * 预览内的全屏：任务详情的预览宿只是内容区（底部评论条仍在），全屏要覆盖
- * 整个视口，所以用 fixed 铺满。非旋转与旋转是互斥的两种状态。
- *
- * 旋转只作用于播放器容器，不旋转系统与 App；dvh/dvw 避免移动端浏览器
- * 地址栏把 100vh 撑出可视区，旧内核回退 vh/vw。
+ * 横屏沉浸（任务详情页的视频预览）：播放器面板铺满视口时，底部评论条要一起让位。
+ * 由 media-preview-content.tsx 在 body 上挂 data-preview-immersive 驱动，退出即恢复。
+ * 只隐藏评论条；预览工具栏不参与这里的显隐。
  */
-.media-immersive {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-}
-
-/* 全屏期间隐藏任务详情底部评论条，避免它盖住播放器（见 media-preview-content.tsx）。 */
-.media-immersive-active [data-task-input-bar] {
-  visibility: hidden;
-}
-
-.media-immersive-landscape {
-  position: fixed;
-  top: 50%;
-  left: 50%;
-  width: 100vh;
-  height: 100vw;
-  z-index: 70;
-  transform: translate(-50%, -50%) rotate(90deg);
-}
-
-@supports (width: 100dvh) {
-  .media-immersive-landscape {
-    width: 100dvh;
-    height: 100dvw;
-  }
+[data-preview-immersive] [data-comment-bar] {
+  display: none;
 }
 
 /*

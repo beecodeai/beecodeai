@@ -54,7 +54,16 @@ export function TextBlockView({ block, isStreaming, expanded, onToggle }: TextBl
       expandedTitle={<span className="text-muted-foreground">消息内容</span>}
     >
       <div className="px-1 py-1 text-[16px] leading-[24px]">
-        <MarkdownRenderer content={content} isStreaming={isStreaming} readonly />
+        {/*
+          会话详情页一切从简：只特殊处理图片和文本，其余（视频 / 音频 / HTML / PDF / 文件）
+          一律按文件处理，不加播放器或专用查看器。不要在这里加回预览。
+        */}
+        <MarkdownRenderer
+          content={content}
+          isStreaming={isStreaming}
+          readonly
+          fileAttachmentMode="download"
+        />
       </div>
     </CollapsibleCard>
   )
