@@ -35,7 +35,7 @@ test('the phase 1 Computer is online through one explicit refresh after full rea
   expect(refreshedResource.status()).toBe(200)
   expect(refreshedRuntime.status()).toBe(200)
   await expect(page.getByText('运行正常', { exact: true })).toBeVisible()
-  await expect(page.getByText('资源明细', { exact: true })).toBeVisible()
+  await expect(page.getByText('磁盘路径', { exact: true })).toBeVisible()
 
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true })

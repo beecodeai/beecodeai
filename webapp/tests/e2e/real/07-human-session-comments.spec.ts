@@ -95,7 +95,12 @@ async function uploadPng(request: APIRequestContext, token: string) {
   )
 }
 
-async function createTask(request: APIRequestContext, token: string, suffix: string) {
+async function createTask(
+  request: APIRequestContext,
+  token: string,
+  suffix: string,
+  memberUserId?: number,
+) {
   const repo = await ok<{ id: number }>(
     await post(
       request,
@@ -109,6 +114,13 @@ async function createTask(request: APIRequestContext, token: string, suffix: str
     ),
     'repo/create',
   )
+  // 任务访问判定按代码库成员：让成员先入库，才能评论/订阅该任务。
+  if (memberUserId !== undefined) {
+    await ok(
+      await post(request, 'repo/addMember', { repoId: repo.id, userId: memberUserId }, token),
+      'repo/addMember',
+    )
+  }
   return ok<{ id: number }>(
     await post(request, 'task/create', { repoId: repo.id, title: `${runPrefix} ${suffix}` }, token),
     'task/create',
@@ -234,7 +246,7 @@ test('two Humans see canonical display names and per-Session file URLs in the re
   )
   expect(admin.token).not.toBe(member.token)
 
-  const task = await createTask(request, admin.token, 'human-comments')
+  const task = await createTask(request, admin.token, 'human-comments', member.user.id)
   const wsAdmin = await connect(admin.token)
   const wsMember = await connect(member.token)
   const adminFrames = frames(wsAdmin)
@@ -323,10 +335,14 @@ test('two Humans see canonical display names and per-Session file URLs in the re
     adminPage.goto(`/home/tasks/${task.id}`),
     memberPage.goto(`/home/tasks/${task.id}`),
   ])
-  for (const page of [adminPage, memberPage]) {
+  for (const [page, otherName] of [
+    [adminPage, 'ST5 Member'],
+    [memberPage, 'ST5 Admin'],
+  ] as const) {
     const timeline = page.getByTestId('virtuoso-item-list')
-    await expect(timeline.getByText('ST5 Admin', { exact: true })).toBeVisible()
-    await expect(timeline.getByText('ST5 Member', { exact: true })).toBeVisible()
+    // 本人评论显示「我」，对方显示规范 displayName。
+    await expect(timeline.getByText('我', { exact: true })).toBeVisible()
+    await expect(timeline.getByText(otherName, { exact: true })).toBeVisible()
     await expect(timeline.getByText(memberContent, { exact: true })).toBeVisible()
     await expect(timeline.getByText('未知用户', { exact: true })).toBeVisible()
     await expect(timeline.getByText('Legacy Boss comment', { exact: true })).toBeVisible()
