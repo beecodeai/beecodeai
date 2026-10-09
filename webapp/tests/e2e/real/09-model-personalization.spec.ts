@@ -228,11 +228,15 @@ test('Model personalization stays owner-scoped in list, edit and the Agent selec
     await testInfo.attach(label, { body: await targetPage.screenshot(), contentType: 'image/png' })
   }
 
-  // 非超管成员在管理员 Computer 上：provider 列表为空，只留内置模型
-  await openSelector(memberPage, 'agent-selector-member-on-admin-computer', '暂无兼容的自配模型')
-  await expect(memberPage.getByText('暂无兼容的自配模型', { exact: true })).toBeVisible()
-  await expect(memberPage.getByRole('button', { name: new RegExp(adminName) })).toHaveCount(0)
-  await expect(memberPage.getByRole('button', { name: new RegExp(memberName) })).toHaveCount(0)
+  // 非超管成员不能控制他人 Computer（owner+超管规则）：选择后直接失败态，不进模型选择。
+  await memberPage.goto('/agents/create')
+  await memberPage.getByRole('button', { name: '选择电脑' }).click()
+  await memberPage.getByRole('button', { name: computer.name, exact: true }).click()
+  await expect(memberPage.getByText(/你没有权限操作该电脑/)).toBeVisible()
+  await testInfo.attach('agent-selector-member-on-admin-computer', {
+    body: await memberPage.screenshot(),
+    contentType: 'image/png',
+  })
 
   // 超管在自己的 Computer 上：只出现自己的模型，不出现成员的
   await openSelector(page, 'agent-selector-admin-on-own-computer', adminName)

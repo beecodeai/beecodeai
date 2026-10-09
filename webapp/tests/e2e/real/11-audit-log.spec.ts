@@ -70,6 +70,9 @@ test('audit log: superadmin list/filter/detail, member denied', async ({
 
   // 1) 超管从「我的」进入，看到入口与列表
   await page.goto('/home?tab=profile')
+  await expect(page.getByText('系统管理', { exact: true })).toBeVisible()
+  await page.getByText('系统管理', { exact: true }).click()
+  await expect(page).toHaveURL(/\/admin$/)
   await expect(page.getByText('审计日志', { exact: true })).toBeVisible()
   await page.getByText('审计日志', { exact: true }).click()
   await expect(page).toHaveURL(/\/audit$/)
@@ -96,7 +99,7 @@ test('audit log: superadmin list/filter/detail, member denied', async ({
   // 3) 动作筛选（分组单选 + 可搜索）到一条没有记录的动作 → 筛选无结果
   await page.getByRole('button', { name: '筛选' }).click()
   await page.getByRole('button', { name: '全部动作' }).click()
-  const actionSearch = page.getByPlaceholder('搜索 method')
+  const actionSearch = page.getByPlaceholder('搜索方法名')
   await actionSearch.fill('search/rebuild')
   await expect(actionSearch).toHaveValue('search/rebuild')
   await expect(page.getByText('系统运维', { exact: true })).toBeVisible()

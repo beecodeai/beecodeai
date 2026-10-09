@@ -17,12 +17,21 @@ test('closing a watched Task keeps the watch toggle on without a refresh', async
 
   await page.goto('/home/tasks/create')
   const repoPill = page.getByRole('button', { name: repoName, exact: true })
+  const repoEntry = page.getByRole('button', { name: /^(选择代码库|更多…)$/ })
+  // 代码库列表异步加载：先等目标胶囊或「更多…/选择代码库」入口出现再分支，避免抢跑。
+  await expect(repoPill.or(repoEntry).first()).toBeVisible()
   if ((await repoPill.count()) === 0) {
     // 虚拟清单只平铺置顶库：目标库不在平铺区。有平铺胶囊时入口是「更多…」，
     // 没有时是「选择代码库」；两者都打开同一个全量选择弹层。
-    await page.getByRole('button', { name: /^(选择代码库|更多…)$/ }).click()
+    await repoEntry.click()
+    // 弹层行按钮的可访问名含副标题（地址/路径），按可见名称精确点标签文本。
+    await page
+      .getByRole('dialog', { name: '选择代码库' })
+      .getByText(repoName, { exact: true })
+      .click()
+  } else {
+    await repoPill.click()
   }
-  await repoPill.click()
   await page.getByPlaceholder('输入任务标题...').fill(taskTitle)
   const createResponse = await expectMutation(page, 'task/create', async () => {
     await page.locator('form').getByRole('button', { name: '创建任务', exact: true }).click()
@@ -32,13 +41,16 @@ test('closing a watched Task keeps the watch toggle on without a refresh', async
   expect(Number.isSafeInteger(taskId) && taskId > 0).toBe(true)
   await expect(page).toHaveURL(new RegExp(`/home/tasks/${taskId}$`))
 
-  // 创建者自动关注；详情弹层「关注动态」应为开
+  // 创建者自动关注；任务详情设置页「关注动态」应为开
   const titleSlot = page.locator('[data-task-title-slot="true"]')
   await titleSlot.click()
-  const sheet = page.getByRole('dialog')
-  await expect(sheet.getByRole('switch', { name: '关注动态' })).toBeChecked()
-  await page.keyboard.press('Escape')
-  await expect(sheet).toBeHidden()
+  await expect(page).toHaveURL(new RegExp(`/home/tasks/${taskId}/edit$`))
+  await expect(page.getByRole('button', { name: '关注动态' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await page.goBack()
+  await expect(page).toHaveURL(new RegExp(`/home/tasks/${taskId}$`))
 
   // 可见入口关闭任务
   const closeResponse = await expectMutation(page, 'task/close', async () => {
@@ -51,13 +63,13 @@ test('closing a watched Task keeps the watch toggle on without a refresh', async
     pinnedAt: null,
   })
 
-  // 不刷新页面，重新打开详情弹层：开关必须仍为开
+  // 不刷新页面，重新打开任务详情设置页：开关必须仍为开
   await titleSlot.click()
-  const reopenedSheet = page.getByRole('dialog')
-  const watchSwitchAfterClose = reopenedSheet.getByRole('switch', { name: '关注动态' })
-  await expect(reopenedSheet.getByText(taskTitle)).toBeVisible()
-  await expect(watchSwitchAfterClose).toBeChecked()
-  const watchRow = reopenedSheet.getByText('关注动态', { exact: true }).locator('..')
+  await expect(page).toHaveURL(new RegExp(`/home/tasks/${taskId}/edit$`))
+  const watchSwitchAfterClose = page.getByRole('button', { name: '关注动态' })
+  await expect(page.getByText(taskTitle)).toBeVisible()
+  await expect(watchSwitchAfterClose).toHaveAttribute('aria-pressed', 'true')
+  const watchRow = page.getByText('关注动态', { exact: true }).locator('..')
   await watchRow.scrollIntoViewIfNeeded()
   await watchRow.screenshot({ path: 'test-results/task-close-watching-switch.png' })
   await page.screenshot({ path: 'test-results/task-close-watching.png' })

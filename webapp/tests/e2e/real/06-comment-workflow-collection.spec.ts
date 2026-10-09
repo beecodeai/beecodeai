@@ -75,12 +75,21 @@ test('Comment, Workflow and Collection UI mutations read back from the real Serv
 
   await page.goto('/home/tasks/create')
   const repoPill = page.getByRole('button', { name: repoName, exact: true })
+  const repoEntry = page.getByRole('button', { name: /^(选择代码库|更多…)$/ })
+  // 代码库列表异步加载：先等目标胶囊或「更多…/选择代码库」入口出现再分支，避免抢跑。
+  await expect(repoPill.or(repoEntry).first()).toBeVisible()
   if ((await repoPill.count()) === 0) {
     // 虚拟清单只平铺置顶库：目标库不在平铺区。有平铺胶囊时入口是「更多…」，
     // 没有时是「选择代码库」；两者都打开同一个全量选择弹层。
-    await page.getByRole('button', { name: /^(选择代码库|更多…)$/ }).click()
+    await repoEntry.click()
+    // 弹层行按钮的可访问名含副标题（地址/路径），按可见名称精确点标签文本。
+    await page
+      .getByRole('dialog', { name: '选择代码库' })
+      .getByText(repoName, { exact: true })
+      .click()
+  } else {
+    await repoPill.click()
   }
-  await repoPill.click()
   await page.getByPlaceholder('输入任务标题...').fill(taskTitle)
   await page
     .locator('[contenteditable="true"][data-placeholder="详细描述你的任务..."]')

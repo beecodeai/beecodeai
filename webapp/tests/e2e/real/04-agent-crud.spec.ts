@@ -25,7 +25,6 @@ interface AgentWireBody {
   order: number | null
   createdAt: number
   updatedAt: number
-  deletedAt: number | null
 }
 
 async function expectAgentResponse(
@@ -52,7 +51,6 @@ async function expectAgentResponse(
     runtimeType: 'claude',
     createdAt: expect.any(Number),
     updatedAt: expect.any(Number),
-    deletedAt: null,
   })
   return body
 }
@@ -177,7 +175,18 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   const createdListResponse = await createdListPromise
   expect(createdListResponse.status()).toBe(200)
   const createdListBody = await createdListResponse.json()
-  expect(createdListBody).toEqual({ items: [createBody] })
+  // agent/list 在基础投影上追加 owner 状态与模型展示字段。
+  expect(createdListBody).toEqual({
+    items: [
+      {
+        ...createBody,
+        ownerStatus: 'active',
+        modelKind: 'provider',
+        modelName: providerConfig.modelId,
+        modelProviderName: `${runPrefix} Agent Provider`,
+      },
+    ],
+  })
   await expect(page.getByRole('button', { name: `打开智能体 ${name}` })).toBeVisible()
 
   const getResponse = await postRpc(request, 'agent/get', { id })
@@ -250,7 +259,18 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   const persistedListResponse = await persistedListPromise
   expect(persistedListResponse.status).toBe(200)
   const persistedListBody = persistedListResponse.body
-  expect(persistedListBody).toEqual({ items: [updateBody] })
+  // agent/list 在基础投影上追加 owner 状态与模型展示字段。
+  expect(persistedListBody).toEqual({
+    items: [
+      {
+        ...updateBody,
+        ownerStatus: 'active',
+        modelKind: 'provider',
+        modelName: providerConfig.modelId,
+        modelProviderName: `${runPrefix} Agent Provider`,
+      },
+    ],
+  })
   // 保存后留在详情页，需显式回列表页再断言列表行
   await page.goto('/agents')
   await expect(page.getByRole('button', { name: `打开智能体 ${name}` })).toBeVisible()
@@ -272,7 +292,7 @@ test('Agent create, list, get, update, persistence, and delete use the real Comp
   await page.getByRole('button', { name: `打开智能体 ${name}` }).click()
   await persistedDetailModelOptionsPromise
   await expect(page.getByRole('button', { name: '复制智能体' })).toBeVisible()
-  await expect(page.getByText(`Agent ID：${id}`, { exact: true })).toBeVisible()
+  await expect(page.getByText(`智能体 ID：${id}`, { exact: true })).toBeVisible()
   await testInfo.attach('agent-edit-layout', {
     body: await page.screenshot(),
     contentType: 'image/png',

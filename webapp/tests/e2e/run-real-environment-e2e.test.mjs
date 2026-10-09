@@ -216,7 +216,7 @@ else if (mode !== 'network-missing' && mode !== 'ready-first') console.log('LOCA
 if (mode === 'network-duplicate') console.log('LOCAL_ACCEPTANCE_NETWORK ' + JSON.stringify(network))
 if (mode === 'ready-first') console.log('LOCAL_ACCEPTANCE_READY ' + JSON.stringify(network))
 console.log('Local acceptance web setup is ready')
-if (mode === 'environment-early' || mode === 'network-missing' || mode === 'network-malformed' || mode === 'ready-first') setTimeout(() => void cleanup(3), 25)
+if (mode === 'network-missing' || mode === 'network-malformed' || mode === 'ready-first') setTimeout(() => void cleanup(3), 25)
 process.stdin.setEncoding('utf8')
 let input = ''
 process.stdin.on('data', (chunk) => { input += chunk })
@@ -226,6 +226,12 @@ process.stdin.on('end', () => {
     return
   }
   setTimeout(async () => {
+    // environment-early：等 phase1 的 ST5 交接后立刻退出，保证「setup 已启动」可复现，
+    // 不依赖 25ms 计时与进程启动速度赛跑。
+    if (mode === 'environment-early') {
+      await cleanup(3)
+      return
+    }
     await writeFile(readySentinel, 'ready')
     console.log('Local acceptance environment is ready')
     if (mode === 'ready-missing') {
