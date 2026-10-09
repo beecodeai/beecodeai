@@ -54,6 +54,7 @@ class MockEventStream implements AsyncGenerator<unknown> {
 
 function createFixture(options?: {
   model?: { providerID: string; modelID: string }
+  contextWindow?: number
   server?: {
     close: () => void
     onExit?: (listener: (code: number | null, signal: NodeJS.Signals | null) => void) => () => void
@@ -73,6 +74,7 @@ function createFixture(options?: {
     opencodeSessionId: 'ses-current',
     client: client as never,
     model: options?.model,
+    ...(options?.contextWindow !== undefined ? { contextWindow: options.contextWindow } : {}),
     serverInstance: options?.server,
   })
   return { abort, promptAsync, session, stream, subscribe }
@@ -537,6 +539,58 @@ describe('MimoRuntimeSession - interrupt keeps the persistent subscription', () 
     await expect(
       session.prompt({ inputId: crypto.randomUUID(), text: 'next turn' }),
     ).resolves.toEqual({ disposition: 'accepted' })
+    await session.close()
+  })
+})
+
+describe('MimoRuntimeSession - context usage', () => {
+  it('is unavailable before any completed assistant message', async () => {
+    const { session } = createFixture({ contextWindow: 1000000 })
+    await session.ready()
+
+    await expect(session.getContextUsage()).resolves.toMatchObject({
+      status: 'unavailable',
+      reason: 'no_data',
+    })
+    await session.close()
+  })
+
+  it('reports basic usage from the last finished assistant message', async () => {
+    const { session, stream } = createFixture({ contextWindow: 1000000 })
+    await session.ready()
+
+    stream.push({
+      type: 'message.updated',
+      properties: {
+        sessionID: 'ses-current',
+        info: {
+          role: 'assistant',
+          finish: 'stop',
+          providerID: 'xiaomi',
+          modelID: 'mimo-v2.6-pro',
+          tokens: {
+            total: 1127,
+            input: 100,
+            output: 20,
+            reasoning: 5,
+            cache: { read: 1000, write: 2 },
+          },
+        },
+      },
+    })
+
+    await vi.waitFor(async () => {
+      await expect(session.getContextUsage()).resolves.toMatchObject({
+        status: 'available',
+        level: 'basic',
+        usage: {
+          totalTokens: 1127,
+          maxTokens: 1000000,
+          source: 'mimocode.v1.assistant.tokens',
+          model: 'mimo-v2.6-pro',
+        },
+      })
+    })
     await session.close()
   })
 })

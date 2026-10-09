@@ -88,11 +88,18 @@ function subscribeToServerExit(
 interface CommandConfig {
   /** 配置注入环境变量名 */
   configEnvVar: string
+  /** 该 runtime 启动时强制注入的环境变量；在调用方 contextEnv 之后写入，不可被覆盖。 */
+  forceEnv?: Record<string, string>
 }
 
 const COMMAND_CONFIGS: Record<string, CommandConfig> = {
   opencode: { configEnvVar: 'OPENCODE_CONFIG_CONTENT' },
-  mimo: { configEnvVar: 'MIMOCODE_CONFIG_CONTENT' },
+  mimo: {
+    configEnvVar: 'MIMOCODE_CONFIG_CONTENT',
+    // 关闭 MiMo 自带的 checkpoint writer / prune / rebuild：不再蒸馏会话写
+    // checkpoint.md，也不在阈值处插 boundary 重建上下文。
+    forceEnv: { MIMOCODE_DISABLE_CHECKPOINT: '1' },
+  },
 }
 
 export function buildRuntimeSpawnInvocation(
@@ -358,6 +365,8 @@ export async function createPerSessionServer(
     config,
     options.contextEnv,
   )
+  // forceEnv 最后写入，保证 runtime 专属开关不被 contextEnv 覆盖。
+  Object.assign(env, cfg.forceEnv)
 
   const args = ['serve', '--port=0', '--hostname=127.0.0.1']
 
