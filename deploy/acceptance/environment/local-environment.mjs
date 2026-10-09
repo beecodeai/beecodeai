@@ -303,7 +303,10 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
         environmentRoot: environment.root,
         acceptanceEnvFile: options.acceptanceEnvFile,
       })
-      console.log('Seeded:  验收示例数据（Provider / Agent / 代码库 / 凭证 / 清单 / 多状态任务）')
+      const providerNote = options.acceptanceEnvFile
+        ? 'Provider=真实'
+        : 'Provider=占位，Agent 不能运行'
+      console.log(`Seeded:  验收示例数据（${providerNote} / Agent / 代码库 / 凭证 / 清单 / 多状态任务）`)
     }
     console.log(`Webapp:  ${environment.network.webappUrl}`)
     const loginLine = acceptanceLoginLine(
