@@ -3,7 +3,7 @@
  *
  * 两行标题：状态图标+标题 / RepoName#TaskID+阶段 pill
  * 水平居中，与返回箭头垂直居中
- * 点击主副标题区域进入任务详情页
+ * 点击主副标题区域进入任务详情设置页
  */
 import { ArrowLeft, CornerDownRight, RotateCw, ShieldAlert } from 'lucide-react'
 import { useMemo } from 'react'
@@ -48,7 +48,7 @@ export function TaskDetailHeader({
             <ArrowLeft size={20} className="text-foreground" />
           </button>
 
-          {/* 标题区域（水平居中，点击弹出 sheet） */}
+          {/* 标题区域（水平居中，点击进入任务详情设置页） */}
           <div
             data-task-title-slot="true"
             className="flex h-[42px] min-w-0 flex-1 cursor-pointer flex-col justify-center text-center transition-opacity active:opacity-70"
