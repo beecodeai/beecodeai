@@ -765,9 +765,30 @@ async function main() {
   }
 }
 
+/**
+ * `--print-fixture`：在真实 Server 上跑一遍驱动的 fixture 构造，输出一行
+ * `ST9_RPC_FIXTURE <json>`，供 Server 侧合同测试以子进程调用（跨模块只走 CLI，不 import）。
+ */
+async function printSt9RpcFixture() {
+  const serverUrl = process.env.ST9_SERVER_URL
+  const token = process.env.ST9_HUMAN_TOKEN
+  if (!serverUrl || !token) throw new Error('ST9_SERVER_URL and ST9_HUMAN_TOKEN are required')
+  const providerBaseUrl = process.env.ST9_PROVIDER_BASE_URL ?? 'http://127.0.0.1:1'
+  const rpc = new RpcClient(serverUrl, (input, init) =>
+    fetch(input, {
+      ...init,
+      headers: { ...(init?.headers ?? {}), authorization: `Bearer ${token}` },
+    }),
+  )
+  await rpc.call('computer/create', { name: 'Local acceptance computer' })
+  const fixture = await createFixture(rpc, { providerBaseUrl, attachmentBytes: ATTACHMENT_BYTES })
+  process.stdout.write(`ST9_RPC_FIXTURE ${JSON.stringify(fixture)}\n`)
+}
+
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
 if (isMain) {
-  main().then(
+  const task = process.argv.includes('--print-fixture') ? printSt9RpcFixture() : main()
+  task.then(
     () => process.exit(0),
     (error) => {
       console.error(error instanceof Error ? error.message : 'ST-9 driver failed')

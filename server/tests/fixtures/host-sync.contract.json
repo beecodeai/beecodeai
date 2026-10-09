@@ -8,18 +8,10 @@
     "valueFormat": "Computer <computerId>.<43 Base64URL chars>"
   },
   "request": {
-    "required": [
-      "installedBuildId",
-      "status"
-    ],
-    "optional": [
-      "lastError"
-    ],
+    "required": ["installedBuildId", "status"],
+    "optional": ["lastError"],
     "installedBuildId": "string | null",
-    "status": [
-      "ok",
-      "failed"
-    ],
+    "status": ["ok", "failed"],
     "lastError": "string | null"
   },
   "response": {
@@ -87,9 +79,7 @@
         "targetBuildId": null,
         "syncStatus": null,
         "lastError": null,
-        "artifacts": [
-          "20260917000001-aaaaaaaaaaaa"
-        ]
+        "artifacts": ["20260917000001-aaaaaaaaaaaa"]
       },
       "request": {
         "installedBuildId": "20260917000001-aaaaaaaaaaaa",
@@ -113,10 +103,7 @@
         "targetBuildId": "20260917000002-bbbbbbbbbbbb",
         "syncStatus": null,
         "lastError": null,
-        "artifacts": [
-          "20260917000001-aaaaaaaaaaaa",
-          "20260917000002-bbbbbbbbbbbb"
-        ]
+        "artifacts": ["20260917000001-aaaaaaaaaaaa", "20260917000002-bbbbbbbbbbbb"]
       },
       "request": {
         "installedBuildId": "20260917000001-aaaaaaaaaaaa",
@@ -143,9 +130,7 @@
         "targetBuildId": "20260917000003-cccccccccccc",
         "syncStatus": "installing",
         "lastError": null,
-        "artifacts": [
-          "20260917000001-aaaaaaaaaaaa"
-        ]
+        "artifacts": ["20260917000001-aaaaaaaaaaaa"]
       },
       "request": {
         "installedBuildId": "20260917000001-aaaaaaaaaaaa",
@@ -169,10 +154,7 @@
         "targetBuildId": "20260917000002-bbbbbbbbbbbb",
         "syncStatus": "installing",
         "lastError": null,
-        "artifacts": [
-          "20260917000001-aaaaaaaaaaaa",
-          "20260917000002-bbbbbbbbbbbb"
-        ]
+        "artifacts": ["20260917000001-aaaaaaaaaaaa", "20260917000002-bbbbbbbbbbbb"]
       },
       "request": {
         "installedBuildId": "20260917000001-aaaaaaaaaaaa",
@@ -197,10 +179,7 @@
         "targetBuildId": "20260917000002-bbbbbbbbbbbb",
         "syncStatus": "installing",
         "lastError": null,
-        "artifacts": [
-          "20260917000001-aaaaaaaaaaaa",
-          "20260917000002-bbbbbbbbbbbb"
-        ]
+        "artifacts": ["20260917000001-aaaaaaaaaaaa", "20260917000002-bbbbbbbbbbbb"]
       },
       "request": {
         "installedBuildId": "20260917000001-aaaaaaaaaaaa",
@@ -227,9 +206,7 @@
         "targetBuildId": "20260917000002-bbbbbbbbbbbb",
         "syncStatus": "installing",
         "lastError": "old failure",
-        "artifacts": [
-          "20260917000002-bbbbbbbbbbbb"
-        ]
+        "artifacts": ["20260917000002-bbbbbbbbbbbb"]
       },
       "request": {
         "installedBuildId": "20260917000002-bbbbbbbbbbbb",

@@ -5,7 +5,7 @@ import {
   parseArguments,
   prepareComputerIdentity,
   readDeferredComputerId,
-} from './local-environment.mjs'
+} from '../environment/public.mjs'
 
 test('parseArguments defaults every service port to random loopback', () => {
   assert.deepEqual(parseArguments([]), {

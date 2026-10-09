@@ -153,7 +153,7 @@ export async function startLocalAcceptanceEnvironment(
     })
     const webappFailure = childFailure('Webapp', webapp, () => stopping)
     await waitForWebapp(network)
-    await onWebSetupReady?.({ network, root: layout.environmentRoot })
+    await onWebSetupReady?.({ network, root: layout.environmentRoot, databaseName })
 
     let humanToken
     let humanCredentials
@@ -241,6 +241,7 @@ export async function startLocalAcceptanceEnvironment(
     return {
       environmentId,
       network,
+      databaseName,
       computerId,
       humanToken,
       humanCredentials,
@@ -290,7 +291,8 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
   try {
     environmentPromise = startLocalAcceptanceEnvironment(options, {
       onWebSetupReady: options.deferComputer
-        ? ({ network, root }) => console.log(buildMarker('LOCAL_ACCEPTANCE_NETWORK', network, root))
+        ? ({ network, root, databaseName }) =>
+            console.log(buildMarker('LOCAL_ACCEPTANCE_NETWORK', network, root, databaseName))
         : undefined,
     })
     environment = await environmentPromise
@@ -318,7 +320,9 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
     console.log(`Server:  ${environment.network.serverUrl}`)
     console.log(`Daemon:  ${environment.network.daemonUrl}`)
     console.log(`Manifest: ${environment.manifestPath}`)
-    console.log(buildMarker('LOCAL_ACCEPTANCE_READY', environment.network, environment.root))
+    console.log(
+      buildMarker('LOCAL_ACCEPTANCE_READY', environment.network, environment.root, environment.databaseName),
+    )
     await environment.unexpectedExit
   } catch (error) {
     await cleanup()

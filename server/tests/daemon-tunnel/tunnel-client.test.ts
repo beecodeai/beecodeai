@@ -1,7 +1,5 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DAEMON_TUNNEL_AUTHORITY } from '../../src/daemon-tunnel.js'
 import {
@@ -9,11 +7,10 @@ import {
   SEAM_LARGE_PATH,
   SEAM_SESSION_ID,
   seamLargeDigest,
-} from '../fixtures/daemon-seam/payload.js'
-import { type DaemonSeamHarness, startDaemonSeamHarness } from './harness.js'
+} from '../fixtures/seam-payload.js'
+import { type DaemonSeamHarness, daemonSeamFixture, startDaemonSeamHarness } from './harness.js'
 
-const here = dirname(fileURLToPath(import.meta.url))
-const clientFixture = join(here, '..', 'fixtures', 'daemon-seam', 'daemon-tunnel-client-main.ts')
+const clientFixture = daemonSeamFixture('daemon-tunnel-client-main.ts')
 const LARGE_BYTES = 256 * 1024 * 1024
 const RSS_BOUND_BYTES = 200 * 1024 * 1024
 

@@ -7,7 +7,6 @@ import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { test } from 'node:test'
 import {
-  databaseNameFromDataRoot,
   observeLines,
   parseComputerCreatedMarker,
   parseNetworkMarker,
@@ -15,13 +14,6 @@ import {
   runRealEnvironmentE2E,
   stopOwnedChild,
 } from './run-real-environment-e2e.mjs'
-
-test('databaseNameFromDataRoot uses the acceptance environment id', () => {
-  assert.equal(
-    databaseNameFromDataRoot('/tmp/runtime-test/environments/acceptance-1234-abcd5678'),
-    'beecodeai_test_rance1234abcd5678',
-  )
-})
 
 test('parseRunnerArguments requires one absolute acceptance env file', () => {
   assert.deepEqual(parseRunnerArguments(['--acceptance-env-file=/tmp/acceptance.env']), {
@@ -90,6 +82,7 @@ test('parseNetworkMarker validates the shared random network frame', () => {
       daemonPort: 21002,
       webappPort: 21003,
       dataRoot: '/tmp/acceptance',
+      databaseName: 'beecodeai_test_racceptance',
     })
   assert.deepEqual(parseNetworkMarker(frame, 'LOCAL_ACCEPTANCE_NETWORK '), {
     serverUrl: 'http://127.0.0.1:21001',
@@ -99,6 +92,7 @@ test('parseNetworkMarker validates the shared random network frame', () => {
     daemonPort: 21002,
     webappPort: 21003,
     dataRoot: '/tmp/acceptance',
+    databaseName: 'beecodeai_test_racceptance',
   })
   assert.equal(parseNetworkMarker('ordinary output', 'LOCAL_ACCEPTANCE_NETWORK '), null)
   assert.throws(
@@ -216,7 +210,7 @@ async function cleanup(code) {
 process.on('SIGTERM', () => void cleanup(143))
 const reportedRoot = mode === 'data-mismatch' ? root + '-wrong' : root
 console.log('Data:    ' + reportedRoot + (keep === 'true' ? ' (kept on stop)' : ' (removed on stop)'))
-const network = { serverUrl: 'http://127.0.0.1:' + ports[0], daemonUrl: 'http://127.0.0.1:' + ports[1], webappUrl: 'http://127.0.0.1:' + ports[2], serverPort: ports[0], daemonPort: ports[1], webappPort: ports[2], dataRoot: root }
+const network = { serverUrl: 'http://127.0.0.1:' + ports[0], daemonUrl: 'http://127.0.0.1:' + ports[1], webappUrl: 'http://127.0.0.1:' + ports[2], serverPort: ports[0], daemonPort: ports[1], webappPort: ports[2], dataRoot: root, databaseName: 'beecodeai_test_racceptance' }
 if (mode === 'network-malformed') console.log('LOCAL_ACCEPTANCE_NETWORK nope')
 else if (mode !== 'network-missing' && mode !== 'ready-first') console.log('LOCAL_ACCEPTANCE_NETWORK ' + JSON.stringify(network))
 if (mode === 'network-duplicate') console.log('LOCAL_ACCEPTANCE_NETWORK ' + JSON.stringify(network))

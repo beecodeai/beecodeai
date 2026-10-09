@@ -2,13 +2,13 @@ import { execFile } from 'node:child_process'
 import { mkdir, readdir, readFile, readlink, rm, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
-import { EventObserver } from '../../../../deploy/acceptance/verifier/event-observer.mjs'
+import { anchorComputer, currentHumanToken, expect, rpc, runPrefix, test } from './fixtures'
 import {
   completedTurn,
+  EventObserver,
   isUserPromptContaining,
   waitForSessionEvent,
-} from '../../../../deploy/acceptance/verifier/scenario-support.mjs'
-import { anchorComputer, currentHumanToken, expect, rpc, runPrefix, test } from './fixtures'
+} from './session-observer.mjs'
 
 const execFileAsync = promisify(execFile)
 

@@ -5,111 +5,80 @@
     {
       "method": "computer/create",
       "strict": false,
-      "required": [
-        "name"
-      ],
+      "required": ["name"],
       "optional": []
     },
     {
       "method": "computer/delete",
       "strict": false,
-      "required": [
-        "id"
-      ],
+      "required": ["id"],
       "optional": []
     },
     {
       "method": "computer/get",
       "strict": false,
-      "required": [
-        "id"
-      ],
+      "required": ["id"],
       "optional": []
     },
     {
       "method": "computer/installConfig",
       "strict": false,
-      "required": [
-        "id"
-      ],
+      "required": ["id"],
       "optional": []
     },
     {
       "method": "computer/list",
       "strict": false,
       "required": [],
-      "optional": [
-        "includeDeleted"
-      ]
+      "optional": ["includeDeleted"]
     },
     {
       "method": "computer/rename",
       "strict": false,
-      "required": [
-        "id",
-        "name"
-      ],
+      "required": ["id", "name"],
       "optional": []
     },
     {
       "method": "computer/resource",
       "strict": false,
-      "required": [
-        "id"
-      ],
+      "required": ["id"],
       "optional": []
     },
     {
       "method": "computer/runtimeInfo",
       "strict": false,
-      "required": [
-        "id"
-      ],
+      "required": ["id"],
       "optional": []
     },
     {
       "method": "computer/runtimeInstall",
       "strict": false,
-      "required": [
-        "id",
-        "runtimeType"
-      ],
+      "required": ["id", "runtimeType"],
       "optional": []
     },
     {
       "method": "computer/skillList",
       "strict": false,
-      "required": [
-        "id"
-      ],
+      "required": ["id"],
       "optional": []
     },
     {
       "method": "computer/skillRead",
       "strict": false,
-      "required": [
-        "id",
-        "skillName"
-      ],
+      "required": ["id", "skillName"],
       "optional": []
     },
     {
       "method": "computer/status",
       "strict": false,
-      "required": [
-        "id"
-      ],
+      "required": ["id"],
       "optional": []
     },
     {
       "method": "computer/upgradeDaemon",
       "strict": false,
-      "required": [
-        "id"
-      ],
-      "optional": [
-        "buildId"
-      ]
+      "required": ["id"],
+      "optional": ["buildId"]
     }
   ]
 }

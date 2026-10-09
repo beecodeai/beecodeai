@@ -2,7 +2,6 @@ import { EventEmitter } from 'node:events'
 import type { Server } from 'node:http'
 import type { Duplex } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
-import { logHttpIn, logHttpOut } from '../../../daemon/src/request-logger.js'
 import {
   DaemonTunnelRegistry,
   daemonBusyResponse,
@@ -13,23 +12,7 @@ import {
 } from '../../src/daemon-tunnel.js'
 import { errorCodeToHttpStatus } from '../../src/errors.js'
 import { attachUpgradeDispatcher, type UpgradeHandler } from '../../src/ws-upgrade.js'
-import { HOP_BY_HOP_HEADERS, stripHopByHopHeaders } from '../fixtures/daemon-seam/hop-by-hop.js'
 import { isAccessLogLine } from './harness.js'
-
-describe('hop-by-hop headers', () => {
-  it('strips hop-by-hop but keeps content-length and business headers', () => {
-    const headers = new Headers()
-    for (const name of HOP_BY_HOP_HEADERS) headers.set(name, 'x')
-    headers.set('content-length', '11')
-    headers.set('content-type', 'text/event-stream')
-    headers.set('x-request-id', 'r1')
-    const out = stripHopByHopHeaders(headers)
-    for (const name of HOP_BY_HOP_HEADERS) expect(out.has(name)).toBe(false)
-    expect(out.get('content-length')).toBe('11')
-    expect(out.get('content-type')).toBe('text/event-stream')
-    expect(out.get('x-request-id')).toBe('r1')
-  })
-})
 
 describe('TunnelConcurrency', () => {
   it('queues RPC, reports busy at capacity, and transfers a slot on release', async () => {
@@ -113,34 +96,6 @@ describe('upgrade dispatcher', () => {
 })
 
 describe('daemon access log filter', () => {
-  it('matches lines produced by the real daemon request logger (all levels)', () => {
-    const lines: string[] = []
-    const spies = [
-      vi.spyOn(console, 'log').mockImplementation((line: unknown) => {
-        lines.push(String(line))
-      }),
-      vi.spyOn(console, 'warn').mockImplementation((line: unknown) => {
-        lines.push(String(line))
-      }),
-      vi.spyOn(console, 'error').mockImplementation((line: unknown) => {
-        lines.push(String(line))
-      }),
-    ]
-    try {
-      logHttpIn('rid-1', 'POST', '/api/daemon/computer/verify', 46, '127.0.0.1')
-      logHttpOut('rid-1', 'POST', '/api/daemon/computer/verify', 200, 0, 20)
-      logHttpOut('rid-2', 'POST', '/api/daemon/computer/verify', 404, 1, 10, '{"code":"NotFound"}')
-      logHttpOut('rid-3', 'POST', '/api/daemon/computer/verify', 500, 1, 10)
-    } finally {
-      for (const spy of spies) spy.mockRestore()
-    }
-    expect(lines).toHaveLength(4)
-    expect(lines.filter((line) => line.startsWith('[INFO]'))).toHaveLength(2)
-    expect(lines.filter((line) => line.startsWith('[WARN]'))).toHaveLength(1)
-    expect(lines.filter((line) => line.startsWith('[ERROR]'))).toHaveLength(1)
-    for (const line of lines) expect(isAccessLogLine(line)).toBe(true)
-  })
-
   it('accepts explicit in/out forms and rejects look-alikes', () => {
     for (const line of [
       '[INFO] rid=1 http=in method=POST path=/x reqBytes=1 client=-',

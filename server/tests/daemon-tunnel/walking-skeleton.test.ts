@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { WebSocket } from 'ws'
 import { DAEMON_TUNNEL_AUTHORITY } from '../../src/daemon-tunnel.js'
-import { SEAM_BINARY_PAYLOAD, SEAM_SESSION_ID } from '../fixtures/daemon-seam/payload.js'
+import { SEAM_BINARY_PAYLOAD, SEAM_SESSION_ID } from '../fixtures/seam-payload.js'
 import { type DaemonSeamHarness, startDaemonSeamHarness } from './harness.js'
 
 const tunnelUrl = (path: string) => `http://${DAEMON_TUNNEL_AUTHORITY}${path}`

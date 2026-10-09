@@ -16,11 +16,19 @@ import { createSecretBox } from '../../src/secret-box.js'
 import { TaskEventPublisher } from '../../src/task-event-publisher.js'
 import { attachUpgradeDispatcher } from '../../src/ws-upgrade.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { SEAM_BINARY_PAYLOAD, SEAM_LARGE_PATH, SEAM_SESSION_ID } from '../fixtures/seam-payload.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(here, '..', '..', '..')
-const defaultFixturePath = join(here, '..', 'fixtures', 'daemon-seam', 'daemon-main.ts')
+const daemonRoot = join(repoRoot, 'daemon')
+
+/** daemon 侧 seam 夹具的规范路径；server 只以子进程路径消费，不 import。 */
+export function daemonSeamFixture(name: string): string {
+  return join(daemonRoot, 'tests', 'fixtures', 'daemon-seam', name)
+}
+
+const defaultFixturePath = daemonSeamFixture('daemon-main.ts')
 
 export function seamToken(computerId: number): string {
   return `${computerId}.${'A'.repeat(43)}`
@@ -192,6 +200,9 @@ export async function startDaemonSeamHarness(
         SEAM_COMPUTER_ID: String(computerId),
         SEAM_INSTANCE_ID: nextInstanceId,
         SEAM_COMPUTER_TOKEN: token,
+        SEAM_SESSION_ID: String(SEAM_SESSION_ID),
+        SEAM_BINARY_PAYLOAD,
+        SEAM_LARGE_PATH,
         ...options.extraEnv,
       },
       stdio: ['ignore', 'pipe', 'pipe'],

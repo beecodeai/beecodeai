@@ -1,8 +1,6 @@
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DAEMON_TUNNEL_AUTHORITY } from '../../src/daemon-tunnel.js'
-import { type DaemonSeamHarness, startDaemonSeamHarness } from './harness.js'
+import { type DaemonSeamHarness, daemonSeamFixture, startDaemonSeamHarness } from './harness.js'
 
 /**
  * 控制面量化闸门（opt-in）：`GATE_TUNNEL=1` 时运行；不进默认门禁。
@@ -16,7 +14,6 @@ import { type DaemonSeamHarness, startDaemonSeamHarness } from './harness.js'
  *     npx vitest run tests/daemon-tunnel/performance-control-plane-gate.test.ts
  * 长流含 gzip 压缩 SSE 大响应（网关需异步解压 + 逐事件 JSON 解析），覆盖 CPU 密集路径。
  */
-const here = dirname(fileURLToPath(import.meta.url))
 const LOAD_MS = Number(process.env.GATE_LOAD_MS ?? 120_000)
 const RPC_COUNT = Number(process.env.GATE_RPC_COUNT ?? 120)
 const P95_LIMIT_MS = 50
@@ -58,7 +55,7 @@ async function measureRpc(count: number): Promise<number[]> {
 describe.skipIf(process.env.GATE_TUNNEL !== '1')('gateway control-plane gate (real tunnel)', () => {
   beforeAll(async () => {
     harness = await startDaemonSeamHarness({
-      fixtureFile: join(here, '..', 'fixtures', 'daemon-seam', 'daemon-gateway-gate-main.ts'),
+      fixtureFile: daemonSeamFixture('daemon-gateway-gate-main.ts'),
       extraEnv: { SEAM_GATEWAY_LOAD_MS: String(LOAD_MS) },
     })
     await harness.waitForDaemonLine('SEAM_REGISTERED', 30000)

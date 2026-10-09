@@ -6,7 +6,7 @@ import {
   assertPortAvailable,
   buildProducts,
   startLocalAcceptanceEnvironment,
-} from './local-environment.mjs'
+} from '../../environment/public.mjs'
 
 const defaultOptions = {
   keepData: false,

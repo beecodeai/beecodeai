@@ -25,10 +25,10 @@ export {
   waitForWebSocketReady,
 } from './readiness.mjs'
 
-export function buildNetworkMarker(network, dataRoot) {
-  return buildMarker('LOCAL_ACCEPTANCE_NETWORK', network, dataRoot)
+export function buildNetworkMarker(network, dataRoot, databaseName) {
+  return buildMarker('LOCAL_ACCEPTANCE_NETWORK', network, dataRoot, databaseName)
 }
 
-export function buildReadyMarker(network, dataRoot) {
-  return buildMarker('LOCAL_ACCEPTANCE_READY', network, dataRoot)
+export function buildReadyMarker(network, dataRoot, databaseName) {
+  return buildMarker('LOCAL_ACCEPTANCE_READY', network, dataRoot, databaseName)
 }

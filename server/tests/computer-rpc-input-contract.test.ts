@@ -1,40 +1,65 @@
+import { spawnSync } from 'node:child_process'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
-import {
-  contractMapFrom,
-  deriveServerContract,
-  loadContractFixture,
-  parseHandlerInput,
-} from '../../fixtures/computer-rpc-inputs.contract.mjs'
 import { SERVER_METHODS } from '../src/methods.js'
 
 /**
  * Server 侧 lock：人侧 computer/* 入参契约必须等于 handler 内真实 schema。
  *
- * 消费端是否同步由仓库级扫描器负责：node deploy/check-rpc-contract.mjs
- * （本测试只读 server/src 与 fixtures/，不读 webapp/deploy）。
+ * 派生器与消费端 scanner 属 deploy 工具（deploy/rpc-contract-lib.mjs）；硬边界下 server 不 import，
+ * 以子进程调 `node deploy/check-rpc-contract.mjs --json` 读取派生结果并做断言。
+ * 消费端是否同步由仓库级扫描器负责；解析器的 fail-loud 单测随解析器留在 deploy。
  */
+const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
+const contractCli = join(repoRoot, 'deploy', 'check-rpc-contract.mjs')
+
+interface DerivedMethod {
+  method: string
+  strict: boolean
+  required: string[]
+  optional: string[]
+}
+
+interface ContractCheckResult {
+  fixtureMatchesDerived: boolean
+  contract: { schemaVersion: number; methods: DerivedMethod[] }
+}
+
+let cached: ContractCheckResult | undefined
+
+function runContractCheck(): ContractCheckResult {
+  if (cached) return cached
+  const result = spawnSync(process.execPath, [contractCli, '--json', '--repo-root', repoRoot], {
+    encoding: 'utf8',
+    maxBuffer: 32 * 1024 * 1024,
+  })
+  if (result.error) throw result.error
+  if (!result.stdout) throw new Error(`contract check produced no output: ${result.stderr}`)
+  cached = JSON.parse(result.stdout) as ContractCheckResult
+  return cached
+}
 
 const humanComputerMethods = SERVER_METHODS.filter((method) => method.startsWith('computer/'))
 
 describe('human-side computer/* RPC input contract', () => {
   it('locks the shared fixture to the real handler schemas', () => {
-    const derived = deriveServerContract()
-    const fixture = loadContractFixture()
-    expect(fixture.schemaVersion).toBe(1)
-    expect(fixture.methods).toEqual(derived.methods)
+    expect(runContractCheck().fixtureMatchesDerived).toBe(true)
   })
 
   it('enumerates every human-side computer/* method (13) with a non-empty key set', () => {
-    const derived = deriveServerContract()
+    const { contract } = runContractCheck()
     expect(humanComputerMethods).toHaveLength(13)
-    expect(derived.methods.map((entry) => entry.method)).toEqual([...humanComputerMethods].sort())
-    for (const entry of derived.methods) {
+    expect(contract.methods.map((entry) => entry.method)).toEqual([...humanComputerMethods].sort())
+    for (const entry of contract.methods) {
       expect(entry.required.length + entry.optional.length).toBeGreaterThan(0)
     }
   })
 
   it('pins the D20 anchor methods to { id }', () => {
-    const byMethod = new Map(deriveServerContract().methods.map((entry) => [entry.method, entry]))
+    const byMethod = new Map(
+      runContractCheck().contract.methods.map((entry) => [entry.method, entry]),
+    )
     expect(byMethod.get('computer/status')).toEqual({
       method: 'computer/status',
       strict: false,
@@ -59,79 +84,5 @@ describe('human-side computer/* RPC input contract', () => {
       required: ['id'],
       optional: ['buildId'],
     })
-  })
-
-  it('rejects a contract map with duplicate or malformed entries', () => {
-    const entry = { method: 'computer/status', strict: true, required: ['id'], optional: [] }
-    expect(() => contractMapFrom([entry, entry])).toThrow(/duplicate/)
-    expect(() => contractMapFrom([{ method: 'computer/status' }])).toThrow(/required\/optional/)
-    expect(() => contractMapFrom([])).toThrow(/non-empty/)
-  })
-})
-
-describe('computer/* schema derivation fails loud', () => {
-  it('parses a realistic inline strict schema', () => {
-    const source = [
-      'const computerStatus: RpcHandler = async (ctx, raw) => {',
-      '  const p = parse(z.object({ id: IdSchema }).strict(), raw)',
-      '  return p',
-      '}',
-    ].join('\n')
-    expect(parseHandlerInput(source, 'computerStatus')).toEqual({
-      strict: true,
-      required: ['id'],
-      optional: [],
-    })
-  })
-
-  it('parses optional keys and a non-strict schema', () => {
-    const source = [
-      'const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {',
-      '  const p = parse(z.object({ id: IdSchema, buildId: z.string().min(1).optional() }).strict(), raw)',
-      '}',
-      'const computerList: RpcHandler = async (ctx, raw) => {',
-      '  const p = parse(z.object({ includeDeleted: z.boolean().optional() }), raw)',
-      '}',
-    ].join('\n')
-    expect(parseHandlerInput(source, 'computerUpgradeDaemon')).toEqual({
-      strict: true,
-      required: ['id'],
-      optional: ['buildId'],
-    })
-    expect(parseHandlerInput(source, 'computerList')).toEqual({
-      strict: false,
-      required: [],
-      optional: ['includeDeleted'],
-    })
-  })
-
-  it('rejects a named schema instead of an inline z.object (unparseable shape)', () => {
-    const source = [
-      'const computerFoo: RpcHandler = async (ctx, raw) => {',
-      '  const p = parse(SomeNamedSchema, raw)',
-      '}',
-    ].join('\n')
-    expect(() => parseHandlerInput(source, 'computerFoo')).toThrow(/inline z\.object/)
-  })
-
-  it('rejects an empty or spread schema instead of silently returning no keys', () => {
-    const empty = [
-      'const computerBaz: RpcHandler = async (ctx, raw) => {',
-      '  const p = parse(z.object({}), raw)',
-      '}',
-    ].join('\n')
-    expect(() => parseHandlerInput(empty, 'computerBaz')).toThrow(/zero keys/)
-    const spread = [
-      'const computerBar: RpcHandler = async (ctx, raw) => {',
-      '  const p = parse(z.object({ ...baseSchema }), raw)',
-      '}',
-    ].join('\n')
-    expect(() => parseHandlerInput(spread, 'computerBar')).toThrow(/spread/)
-  })
-
-  it('rejects a missing handler', () => {
-    expect(() =>
-      parseHandlerInput('const other: RpcHandler = async () => {}', 'computerNope'),
-    ).toThrow(/not found/)
   })
 })

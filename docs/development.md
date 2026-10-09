@@ -34,6 +34,8 @@
 - 断言端口关闭用 node:net 直连断言 ECONNREFUSED——本机 HTTP 代理会把 loopback 连接拒绝转成 502 响应，fetch().rejects 断言在本机失效。
 - 三模块并发跑会 CPU 争用出超时类 flake；复核以串行为准，单个超时 / hook（如 `afterEach`）失败先隔离重跑（通过记并发 / 资源争用类 flake、不作 blocking），仍失败再按回归，既有坏测试用 main 基线差分判恶化。
 
+- 顶层模块只有 `daemon` / `server` / `webapp` / `deploy` 四个，彼此严格禁止 import（源码、测试、构建脚本都算）；跨模块只走子进程/CLI、HTTP/WS 或进程间文件（env/marker/JSON）。测试数据随属主模块存放，跨模块只按路径读取。断言与口径见 `webapp/tests/e2e/system-boundaries.test.mjs`，随 `webapp npm run test:acceptance:local` 执行。
+
 ## 数据库迁移（server）
 
 - 已应用迁移（`server/drizzle/*.sql` 与 `_journal.json` 既有条目）**不可修改**：migrator 按 `created_at` 跳过、**不校验文件 hash**，改了只让全新库与已部署库分叉；`0000` canonical 尤其不可变。结构变更只改 `server/src/db/schema.ts`，在 `server/` 执行 `npx drizzle-kit generate`。

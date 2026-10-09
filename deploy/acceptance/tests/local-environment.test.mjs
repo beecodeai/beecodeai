@@ -13,7 +13,8 @@ import {
   buildServerRuntimeConfiguration,
   resolveAcceptanceNetwork,
   waitForWebSocketReady,
-} from './local-environment.mjs'
+} from '../environment/public.mjs'
+import { buildDatabaseName } from '../environment/database.mjs'
 
 const servers = []
 afterEach(async () => {
@@ -126,13 +127,14 @@ test('runtime configuration and ready marker use one network value set', () => {
       BEECODEAI_PORT: '20002',
     },
   })
+  const databaseName = buildDatabaseName('acceptance')
   assert.equal(
-    buildNetworkMarker(network, '/tmp/acceptance'),
-    'LOCAL_ACCEPTANCE_NETWORK {"serverUrl":"http://127.0.0.1:20001","daemonUrl":"http://127.0.0.1:20002","webappUrl":"http://127.0.0.1:20003","serverPort":20001,"daemonPort":20002,"webappPort":20003,"dataRoot":"/tmp/acceptance"}',
+    buildNetworkMarker(network, '/tmp/acceptance', databaseName),
+    `LOCAL_ACCEPTANCE_NETWORK {"serverUrl":"http://127.0.0.1:20001","daemonUrl":"http://127.0.0.1:20002","webappUrl":"http://127.0.0.1:20003","serverPort":20001,"daemonPort":20002,"webappPort":20003,"dataRoot":"/tmp/acceptance","databaseName":"${databaseName}"}`,
   )
   assert.equal(
-    buildReadyMarker(network, '/tmp/acceptance'),
-    'LOCAL_ACCEPTANCE_READY {"serverUrl":"http://127.0.0.1:20001","daemonUrl":"http://127.0.0.1:20002","webappUrl":"http://127.0.0.1:20003","serverPort":20001,"daemonPort":20002,"webappPort":20003,"dataRoot":"/tmp/acceptance"}',
+    buildReadyMarker(network, '/tmp/acceptance', databaseName),
+    `LOCAL_ACCEPTANCE_READY {"serverUrl":"http://127.0.0.1:20001","daemonUrl":"http://127.0.0.1:20002","webappUrl":"http://127.0.0.1:20003","serverPort":20001,"daemonPort":20002,"webappPort":20003,"dataRoot":"/tmp/acceptance","databaseName":"${databaseName}"}`,
   )
 })
 
@@ -255,7 +257,7 @@ test('waitForWebSocketReady requires a Human Session and sends both subprotocols
 })
 
 test('buildProducts does not inject a Web-only asset base', async () => {
-  const { buildProductEnvironment } = await import('./local-environment.mjs')
+  const { buildProductEnvironment } = await import('../environment/product-config.mjs')
   assert.equal(buildProductEnvironment('server').BEECODEAI_WEB_BASE, undefined)
   assert.equal(buildProductEnvironment('daemon').BEECODEAI_WEB_BASE, undefined)
   assert.equal(buildProductEnvironment('webapp').BEECODEAI_WEB_BASE, undefined)

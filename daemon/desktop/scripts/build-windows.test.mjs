@@ -35,7 +35,8 @@ describe('Windows desktop build', () => {
   })
 })
 test('requires an explicit deployment code and rejects the reserved acceptance code', async () => {
-  assert.ok(script.includes('parseDeploymentArg(process.argv.slice(5))'))
+  assert.ok(script.includes('deploymentArg(process.argv.slice(5))'))
+  assert.ok(!script.includes('deploy/deployment-code'))
   assert.match(script, /deployment === 'acceptance'/)
   assert.ok(script.includes('--deployment <code>'))
 })

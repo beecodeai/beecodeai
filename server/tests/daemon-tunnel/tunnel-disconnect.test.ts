@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DAEMON_TUNNEL_AUTHORITY } from '../../src/daemon-tunnel.js'
-import { SEAM_SESSION_ID } from '../fixtures/daemon-seam/payload.js'
+import { SEAM_SESSION_ID } from '../fixtures/seam-payload.js'
 import { type DaemonSeamHarness, startDaemonSeamHarness } from './harness.js'
 
 /**

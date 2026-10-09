@@ -1,8 +1,12 @@
 /**
- * 隧道 soak fixture：真实 Daemon 隧道客户端 + 真实 Hono app，并在连接关闭后重连。
- * 仅用于 soak（短烟测与后续 4h 长跑）；不是生产启动路径。
+ * PR2 端到端 fixture：真实 Daemon 隧道客户端（daemon/src/transport/daemon-tunnel-client）
+ * + 真实 Hono app，由 server 的 vitest 用 Bun 子进程拉起。
+ *
+ * 与 daemon-main.ts 的 PR1 walking skeleton 区别：这里跑的是生产隧道客户端
+ * （Bun 原生 WebSocket + 自桥 Duplex + 完整背压），不是测试专用的 message/send 桥接。
  */
-import { DaemonTunnelClient } from '../../../../daemon/src/transport/daemon-tunnel-client'
+
+import { DaemonTunnelClient } from '../../../src/transport/daemon-tunnel-client'
 import { buildSeamApp } from './app'
 
 function required(name: string): string {
@@ -38,29 +42,18 @@ const client = new DaemonTunnelClient({
   computerToken,
   instanceId,
   app: seam.app,
+  onRegistered: () => log('SEAM_REGISTERED'),
 })
 
-let stopping = false
-async function loop(): Promise<void> {
-  while (!stopping) {
-    try {
-      const connection = await client.connect()
-      log('SEAM_REGISTERED')
-      const info = await connection.closed
-      log(`SEAM_CLOSED ${info.kind} ${info.code} ${JSON.stringify(info.reason ?? '')}`)
-      if (info.kind === 'deleted' || info.kind === 'superseded' || info.kind === 'token_invalid')
-        return
-    } catch (error) {
-      log(`SEAM_CONNECT_ERROR ${error instanceof Error ? error.message : String(error)}`)
-    }
-    if (!stopping) await new Promise((resolve) => setTimeout(resolve, 100))
-  }
-}
-void loop()
+const connection = await client.connect()
+log('SEAM_READY')
+void connection.closed.then((info) => {
+  log(`SEAM_CLOSED ${info.kind} ${info.code}`)
+})
 
 const shutdown = () => {
-  stopping = true
-  process.exit(0)
+  connection.close()
+  setTimeout(() => process.exit(0), 20)
 }
 process.on('SIGTERM', shutdown)
 process.on('SIGINT', shutdown)
