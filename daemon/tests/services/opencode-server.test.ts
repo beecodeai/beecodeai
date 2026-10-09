@@ -534,6 +534,18 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       expect(configContent.instructions).toBeUndefined()
     })
 
+    it('强制注入 MIMOCODE_DISABLE_CHECKPOINT=1', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      stdout.on = vi.fn()
+      mockSpawn.mockReturnValue(proc)
+
+      createPerSessionServer('mimo', makeProviders(), { executable: MIMO_EXECUTABLE })
+
+      const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
+      expect(spawnEnv.MIMOCODE_DISABLE_CHECKPOINT).toBe('1')
+    })
+
     it('instructions 配置透传到 MIMOCODE_CONFIG_CONTENT', async () => {
       const createPerSessionServer = await importCreatePerSessionServer()
       const { proc, stdout } = makeFakeProc(12345)
@@ -624,6 +636,18 @@ describe('createPerSessionServer — onSpawn (early attach)', () => {
       const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
       const configContent = JSON.parse(spawnEnv.OPENCODE_CONFIG_CONTENT)
       expect(configContent.instructions).toBeUndefined()
+    })
+
+    it('不注入 MiMo 的 checkpoint 开关', async () => {
+      const createPerSessionServer = await importCreatePerSessionServer()
+      const { proc, stdout } = makeFakeProc(12345)
+      stdout.on = vi.fn()
+      mockSpawn.mockReturnValue(proc)
+
+      createPerSessionServer('opencode', makeProviders(), { executable: OPENCODE_EXECUTABLE })
+
+      const spawnEnv = mockSpawn.mock.calls.at(-1)[2].env as Record<string, string>
+      expect(spawnEnv.MIMOCODE_DISABLE_CHECKPOINT).toBeUndefined()
     })
   })
 })

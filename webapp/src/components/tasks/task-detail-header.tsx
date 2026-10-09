@@ -5,7 +5,7 @@
  * 水平居中，与返回箭头垂直居中
  * 点击主副标题区域进入任务详情设置页
  */
-import { ArrowLeft, CornerDownRight, RotateCw, ShieldAlert } from 'lucide-react'
+import { ArrowLeft, CornerDownRight, RotateCw, ShieldAlert, TimerReset } from 'lucide-react'
 import { useMemo } from 'react'
 import { useNavigate } from 'react-router'
 import { TaskStatusIcon } from '@/components/tasks/task-status-icon.js'
@@ -76,7 +76,7 @@ export function TaskDetailHeader({
               {task.isRecurring && <RotateCw size={14} className="text-slate-400 shrink-0" />}
             </div>
 
-            {/* 第二行：RepoName#TaskID + Workflow Badge + 特权标识 */}
+            {/* 第二行：RepoName#TaskID + Workflow Badge + 特权/自动跟进标识 */}
             <div className="flex items-center justify-center gap-1.5 mt-0.5">
               <span className="text-[12px] text-slate-500 shrink-0">
                 {formatTaskReference(task.id, repoName)}
@@ -93,6 +93,16 @@ export function TaskDetailHeader({
                   title="特权模式已开启"
                 >
                   <ShieldAlert size={13} strokeWidth={2.25} aria-hidden="true" />
+                </span>
+              )}
+              {task.autoFollowUpEnabled && (
+                <span
+                  className="inline-flex shrink-0 text-blue-600"
+                  role="img"
+                  aria-label="自动跟进已开启"
+                  title="自动跟进已开启"
+                >
+                  <TimerReset size={14} strokeWidth={2.25} aria-hidden="true" />
                 </span>
               )}
             </div>

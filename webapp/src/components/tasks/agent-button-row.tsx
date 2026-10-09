@@ -29,8 +29,9 @@ export const AgentButtonRow = memo(function AgentButtonRow({
   )
 
   if (!sessionsLoaded) {
+    // 加载态占位与已加载态等高：chip 的 min-h-11 已提供 44px 触控目标，外层不再叠加纵向 padding
     return (
-      <div className="shrink-0 bg-white border-b border-slate-100 px-4 py-2">
+      <div className="shrink-0 flex min-h-11 items-center bg-white border-b border-slate-100 px-4">
         {sessionsError ? (
           <span className="text-xs font-medium text-red-600" title={sessionsError}>
             对话加载失败
@@ -48,7 +49,8 @@ export const AgentButtonRow = memo(function AgentButtonRow({
 
   return (
     <div className="shrink-0 bg-white border-b border-slate-100">
-      <div className="flex items-center gap-2 px-4 py-2 overflow-x-auto scrollbar-hide">
+      {/* 纵向不加 padding：chip 的 min-h-11 已是 44px 触控目标，外层再加会把这段高度重复计算一次 */}
+      <div className="flex min-h-11 items-center gap-2 px-4 overflow-x-auto scrollbar-hide">
         {sessions.map((session) => {
           const presentation = deriveSessionPresentation({
             desiredState: session.desiredState,

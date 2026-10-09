@@ -1,5 +1,7 @@
 import type { OpencodeClient } from '@opencode-ai/sdk'
+import type { RuntimeContextUsageResult } from '../interface'
 import { convertPart } from '../shared/opencode-v1-converter'
+import { OpencodeV1UsageTracker } from '../shared/opencode-v1-usage'
 import { describeRuntimeError } from '../shared/runtime-error'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
@@ -26,6 +28,8 @@ export interface MimoRuntimeSessionInit {
   opencodeSessionId: string
   client: OpencodeClient
   model?: MimoModel
+  /** 模型名 [1m]/[128k] 后缀解析出的窗口；未知时不传。 */
+  contextWindow?: number
   serverInstance?: {
     close(): void
     onExit?(listener: (code: number | null, signal: NodeJS.Signals | null) => void): () => void
@@ -43,6 +47,7 @@ export class MimoRuntimeSession extends TurnOrientedSession {
 
   private readonly client: OpencodeClient
   private readonly model?: MimoModel
+  private readonly usage: OpencodeV1UsageTracker
   private readonly serverInstance?: MimoRuntimeSessionInit['serverInstance']
   private readonly sseAborter = new AbortController()
   private readonly subscription: Promise<AsyncGenerator<unknown>>
@@ -60,6 +65,10 @@ export class MimoRuntimeSession extends TurnOrientedSession {
     this.opencodeSessionId = init.opencodeSessionId
     this.client = init.client
     this.model = init.model
+    this.usage = new OpencodeV1UsageTracker({
+      runtime: 'mimocode',
+      ...(init.contextWindow !== undefined ? { contextWindow: init.contextWindow } : {}),
+    })
     this.serverInstance = init.serverInstance
     this.removeServerExitListener =
       this.serverInstance?.onExit?.((code, signal) =>
@@ -76,6 +85,10 @@ export class MimoRuntimeSession extends TurnOrientedSession {
 
   async ready(): Promise<void> {
     await this.subscription
+  }
+
+  async getContextUsage(): Promise<RuntimeContextUsageResult> {
+    return this.usage.getContextUsage()
   }
 
   protected async launchTurn(text: string): Promise<void> {
@@ -168,6 +181,7 @@ export class MimoRuntimeSession extends TurnOrientedSession {
     }
     if (event.type === 'message.updated') {
       this.messageError = extractMessageError(event.properties?.info) ?? this.messageError
+      this.usage.observe(event.properties?.info)
       this.pushRaw(event)
       return
     }

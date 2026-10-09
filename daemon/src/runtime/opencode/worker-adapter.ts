@@ -24,6 +24,7 @@ export async function createOpenCodeWorkerSession(
     ? buildOpencodeProviderFromEnv(providerID, providerEnv)
     : undefined
   const modelInfo = providerID ? resolveProviderModelInfo(providerEnv) : undefined
+  const contextWindow = modelInfo?.parsed?.contextWindow
   if (providerID !== undefined && (!providerConfig || !modelInfo))
     throw new Error(`Failed to resolve OpenCode provider/model for "${providerID}"`)
 
@@ -74,6 +75,7 @@ export async function createOpenCodeWorkerSession(
       ...(providerConfig && modelInfo
         ? { model: { modelID: modelInfo.modelID, providerID: providerConfig.providerKey } }
         : {}),
+      ...(typeof contextWindow === 'number' && contextWindow > 0 ? { contextWindow } : {}),
       systemPrompt: config.systemPrompt,
       serverInstance: server,
     })

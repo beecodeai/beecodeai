@@ -1,5 +1,7 @@
 import type { OpencodeClient } from '@opencode-ai/sdk'
+import type { RuntimeContextUsageResult } from '../interface'
 import { convertPart } from '../shared/opencode-v1-converter'
+import { OpencodeV1UsageTracker } from '../shared/opencode-v1-usage'
 import { describeRuntimeError } from '../shared/runtime-error'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
@@ -15,6 +17,8 @@ export interface OpenCodeSessionInit {
   client: OpencodeClient
   /** Builtin mode omits it so opencode uses its own configured default model. */
   model?: OpenCodeModel
+  /** 模型名 [1m]/[128k] 后缀解析出的窗口；未知时不传。 */
+  contextWindow?: number
   systemPrompt?: string
   serverInstance?: {
     close(): void
@@ -33,6 +37,7 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
 
   private readonly client: OpencodeClient
   private readonly model?: OpenCodeModel
+  private readonly usage: OpencodeV1UsageTracker
   private readonly systemPrompt?: string
   private readonly serverInstance?: OpenCodeSessionInit['serverInstance']
   private readonly sseAborter = new AbortController()
@@ -51,6 +56,10 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
     this.opencodeSessionId = init.opencodeSessionId
     this.client = init.client
     this.model = init.model
+    this.usage = new OpencodeV1UsageTracker({
+      runtime: 'opencode',
+      ...(init.contextWindow !== undefined ? { contextWindow: init.contextWindow } : {}),
+    })
     this.systemPrompt = init.systemPrompt
     this.serverInstance = init.serverInstance
     this.removeServerExitListener =
@@ -68,6 +77,10 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
 
   async ready(): Promise<void> {
     await this.subscription
+  }
+
+  async getContextUsage(): Promise<RuntimeContextUsageResult> {
+    return this.usage.getContextUsage()
   }
 
   protected async launchTurn(text: string): Promise<void> {
@@ -161,6 +174,7 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
     }
     if (event.type === 'message.updated') {
       this.messageError = extractMessageError(event.properties?.info) ?? this.messageError
+      this.usage.observe(event.properties?.info)
       this.pushRaw(event)
       return
     }

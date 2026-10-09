@@ -46,6 +46,12 @@ test('renders eight icon-only Session states and keeps long names inside narrow 
   )
   expect(renderedStates).toEqual([...states].toSorted())
 
+  // 会话栏高度回归：chip 自带 44px 触控目标（min-h-11），外层滚动行不得再叠加纵向 padding
+  const sessionBarHeight = await indicators
+    .first()
+    .evaluate((element) => element.parentElement?.getBoundingClientRect().height ?? 0)
+  expect(sessionBarHeight).toBeLessThanOrEqual(45)
+
   // 8 个状态图标渲染互不相同（以 SVG 内容指纹判定，同时覆盖 lucide 组件与自绘 path 两种形态）
   const iconFingerprints = await indicators
     .locator('.agent-status-icon svg')
