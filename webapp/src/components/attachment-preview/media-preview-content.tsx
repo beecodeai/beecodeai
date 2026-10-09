@@ -191,19 +191,21 @@ function VideoMediaPreview({
           <Gesture type="doubletap" action="seekStep" region="right" />
           {buffering && !failed && <BufferingIndicator tone="dark" />}
           {failed && <MediaFailed tone="dark" onDownload={onDownload} />}
-          <Controls.Root visibility="always">
-            <Controls.Content
-              className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent pt-6"
-              style={rotated ? ROTATED_CONTROLS_PADDING : NORMAL_CONTROLS_PADDING}
-            >
-              <MediaControls
-                tone="dark"
-                immersive={immersive}
-                onToggleImmersive={() => onImmersiveChange(!immersive)}
-                showFullscreen
-              />
-            </Controls.Content>
-          </Controls.Root>
+          {!failed && (
+            <Controls.Root visibility="always">
+              <Controls.Content
+                className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 to-transparent pt-6"
+                style={rotated ? ROTATED_CONTROLS_PADDING : NORMAL_CONTROLS_PADDING}
+              >
+                <MediaControls
+                  tone="dark"
+                  immersive={immersive}
+                  onToggleImmersive={() => onImmersiveChange(!immersive)}
+                  showFullscreen
+                />
+              </Controls.Content>
+            </Controls.Root>
+          )}
           {immersive && (
             <ExitFullscreenButton rotated={rotated} onExit={() => onImmersiveChange(false)} />
           )}
@@ -233,11 +235,13 @@ function AudioMediaPreview({
             <BufferingIndicator tone="light" className="inset-x-0 top-[28%]" />
           )}
           {failed && <MediaFailed tone="light" onDownload={onDownload} />}
-          <Controls.Root visibility="always">
-            <Controls.Content className="absolute inset-x-6 top-1/2 -translate-y-1/2">
-              <MediaControls tone="light" />
-            </Controls.Content>
-          </Controls.Root>
+          {!failed && (
+            <Controls.Root visibility="always">
+              <Controls.Content className="absolute inset-x-6 top-1/2 -translate-y-1/2">
+                <MediaControls tone="light" />
+              </Controls.Content>
+            </Controls.Root>
+          )}
         </Container>
       </AudioPlayer>
     </div>

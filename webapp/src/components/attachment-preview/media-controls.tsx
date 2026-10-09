@@ -74,7 +74,7 @@ export function MediaControls({
               {...props}
               className={cn(buttonClass, 'rounded-full bg-primary text-primary-foreground')}
             >
-              {state.paused ? <Play size={22} /> : <Pause size={22} />}
+              {state.paused ? <Play size={24} /> : <Pause size={24} />}
             </button>
           )}
         />
@@ -96,7 +96,10 @@ export function MediaControls({
         />
         <PlaybackRateButton
           render={(props, state) => (
-            <button {...props} className={cn(buttonClass, 'min-w-11 px-2 text-[13px] font-bold')}>
+            <button
+              {...props}
+              className={cn(buttonClass, 'text-[16px] font-semibold tabular-nums')}
+            >
               {state.rate}×
             </button>
           )}
@@ -110,7 +113,7 @@ export function MediaControls({
               onClick={onToggleImmersive}
               aria-label={immersive ? '退出全屏' : '全屏'}
             >
-              {immersive ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
+              {immersive ? <Minimize2 size={24} /> : <Maximize2 size={24} />}
             </button>
           </>
         )}
