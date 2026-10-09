@@ -52,9 +52,7 @@ describe('TaskDetailHeader workflow badge', () => {
   it('在特权和自动跟进关闭时不显示对应标记', () => {
     render(
       <MemoryRouter>
-        <TaskDetailHeader
-          task={{ ...TASK, privilegedMode: false, autoFollowUpEnabled: false }}
-        />
+        <TaskDetailHeader task={{ ...TASK, privilegedMode: false, autoFollowUpEnabled: false }} />
       </MemoryRouter>,
     )
 
