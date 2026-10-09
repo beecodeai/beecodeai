@@ -82,13 +82,17 @@ export function createHeavyOperations(options: {
       let cleanupPromise: Promise<void> | undefined
       const cleanupOnce = () => {
         if (!cleanupPromise) {
-          cleanupPromise = cleanupWorkloadClaim(cgroupPath, waitForEmpty, removeWorkloadDir).then(
-            () => {
-              if (workloadCleanups.get(cgroupPath) === cleanupOnce) {
-                workloadCleanups.delete(cgroupPath)
-              }
-            },
-          )
+          // 只对进行中的 cleanup 去重；失败不缓存，stop 会在 cgroup.kill 后
+          // 基于当前 cgroup 状态重新清理（与 login-environment 的 in-flight 约定一致）。
+          cleanupPromise = cleanupWorkloadClaim(
+            cgroupPath,
+            waitForEmpty,
+            removeWorkloadDir,
+          ).finally(() => {
+            if (workloadCleanups.get(cgroupPath) === cleanupOnce) {
+              workloadCleanups.delete(cgroupPath)
+            }
+          })
         }
         return cleanupPromise
       }
@@ -178,15 +182,7 @@ export function createHeavyOperations(options: {
         await cleanup()
         return
       }
-      const cleared = await waitForEmpty(cgroupPath, POPULATED_TIMEOUT_MS)
-      if (!cleared) {
-        throw new Error(`heavy workload "${name}" 进程未在 ${POPULATED_TIMEOUT_MS}ms 内退出`)
-      }
-      try {
-        await removeWorkloadDir(cgroupPath)
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      }
+      await cleanupWorkloadClaim(cgroupPath, waitForEmpty, removeWorkloadDir)
     },
   }
 }
