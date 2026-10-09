@@ -35,7 +35,7 @@ const TASK: TaskConfig = {
 }
 
 describe('TaskDetailHeader workflow badge', () => {
-  it('在任务编号右侧显示阶段、特权标记，且不再有置顶按钮', () => {
+  it('在任务编号右侧显示阶段、特权、自动跟进标记，且不再有置顶按钮', () => {
     render(
       <MemoryRouter>
         <TaskDetailHeader task={TASK} repoName="BeeCodeAI" />
@@ -45,18 +45,21 @@ describe('TaskDetailHeader workflow badge', () => {
     expect(screen.getByText('BeeCodeAI#101')).toBeInTheDocument()
     expect(screen.getByText('验收')).toBeInTheDocument()
     expect(screen.getByLabelText('特权模式已开启')).toBeVisible()
+    expect(screen.getByLabelText('自动跟进已开启')).toBeVisible()
     expect(screen.queryByRole('button', { name: '置顶任务' })).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('自动跟进已开启')).not.toBeInTheDocument()
   })
 
-  it('在特权关闭时不显示对应标记', () => {
+  it('在特权和自动跟进关闭时不显示对应标记', () => {
     render(
       <MemoryRouter>
-        <TaskDetailHeader task={{ ...TASK, privilegedMode: false }} />
+        <TaskDetailHeader
+          task={{ ...TASK, privilegedMode: false, autoFollowUpEnabled: false }}
+        />
       </MemoryRouter>,
     )
 
     expect(screen.queryByLabelText('特权模式已开启')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('自动跟进已开启')).not.toBeInTheDocument()
   })
 })
 
