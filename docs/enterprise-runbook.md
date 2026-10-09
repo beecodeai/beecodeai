@@ -87,74 +87,11 @@ RUNBOOK.md                   本手册
 
 - 只重建 Server 容器，PostgreSQL / Meilisearch（external 模式为外部实例）与数据卷不动；Server 启动自动执行 database migration。external 模式如需刷新外部配置，重跑时加 `--external-env-file`。
 - **附件卷自动迁移**：附件卷固定为 `beecodeai-<代号>-server-attachments`。若目标卷不存在、而旧卷 `beecodeai-<代号>_server-attachments`（或 Server 当前实际挂载的卷）存在，升级会复制数据、校验文件数与字节、新容器 healthy 后删除旧卷；任一步失败保留旧卷与迁移标记，重跑自动续传。可用 `--attachment-volume <name>` 指定并复用已有卷（写入状态文件，后续升级沿用）。
-- **存量数据自动回填**：Server healthy 后，deploy.sh 在容器内执行该版本自带的幂等回填脚本（先 dry-run 打印摘要，再 `--apply`）；任一步失败会中止升级并保留现场。**Repo owner/成员回填不在 deploy.sh 自动执行**，按 §2.3.1 手工单独执行。
-- **部分 NOT NULL 回填迁移的前置**：这类迁移在库内缺少必要账号时会 fail loud、整事务回滚（Server 起不来）；升级前确保库内存在一个 active 超管。
-- 迁移与回填的清单 / 语义随版本演进，以该版本 Server 镜像内置的 migration、`deploy.sh` 与各回填脚本 `--help` 为准；本手册不逐条列举。
+- **部分 NOT NULL 迁移的前置**：这类迁移在库内缺少必要账号时会 fail loud、整事务回滚（Server 起不来）；升级前确保库内存在一个 active 超管。
+- 迁移清单 / 语义随版本演进，以该版本 Server 镜像内置的 migration 为准；本手册不逐条列举。
 - 新 daemon build 目录追加到 <data-dir>/server-artifacts/，旧 build 保留（支持降级/修复与旧客户端）。
 - 升级后各客户端 daemon 的「最新版本」随新 build 出现。
 
-### 2.3.1 个人版 → 企业版升级（存量单用户库）
-
-个人版是单用户实例，升级企业版后 `repos.ownerUserId` / `repoMembers` / `repos.agentIds` 为空，非超管看不到任何存量库。本节的 Repo 归属回填由运维在 Server 容器内手工执行（不改 deploy.sh）。
-
-**升级前**
-
-1. 备份数据库（`pg_dump`）；确认 `deploy.env` 的 `SECRET_KEY` 与备份分开保管。迁移 0032/0053 等破坏性、不可 `git revert`，回滚只能「旧镜像 + 升级前备份」。
-2. 确认库内有 active 用户：
-
-   ```bash
-   docker exec -i beecodeai-postgres-<代号> psql -U beecodeai -d beecodeai -c 'SELECT id,email,status FROM users ORDER BY id;'
-   ```
-
-   无用户时先用旧版 bootstrap 创建首位管理员（0035 把最早 active 用户设为超管）；否则 0032 的 `SET NOT NULL`、0044/0045/0046 的 owner 回填会 fail loud、Server 起不来。
-3. 准备/审阅 Repo 归属 map（由交付方完成，需要仓库与只读库）：按 map 的 rule（任务 Agent ∪ paused/recurring/executor/reviewer/session Agent 的 Computer owner）逐库梳理 `ownerUserId`/`users`/`agentIds`，人工确认每库 `ownerUserId`。交付方负责覆盖核对，确保 required uid 全部覆盖。
-4. 重复库冲突：活跃库重名由 `idx_repos_active_name` 唯一索引挡住（有异常先修数据）；重复 gitUrl 允许，但每个库都要在 map 里单独定归属；软删库默认跳过。
-
-**执行升级**
-
-```bash
-sudo ./deploy.sh --deployment <代号>
-```
-
-Server healthy 表示启动迁移已完成。
-
-**手工回填**
-
-在 Server 容器内先 dry-run 审阅、再 apply（map 经 stdin 送入，不落盘）：
-
-```bash
-docker compose -f <data-dir>/docker-compose.yaml exec -T server \
-  node dist/backfill-repo-membership.js --map - < repo-membership-map.json
-docker compose -f <data-dir>/docker-compose.yaml exec -T server \
-  node dist/backfill-repo-membership.js --map - --apply < repo-membership-map.json
-```
-
-**升级后校验**
-
-- owner NULL 计数（bundled 用容器内 psql；external 从 `external.env` 取 URL 用能访问外部库的客户端）：
-
-  ```bash
-  docker exec -i beecodeai-postgres-<代号> psql -U beecodeai -d beecodeai -c 'SELECT count(*) FROM repos WHERE "deletedAt" IS NULL AND "ownerUserId" IS NULL;'
-  ```
-
-  期望只剩未列入 map 的库。
-- 用非超管账号登录 App：`repo/list` 能看到回填库并打开 `repo/get`。
-- 幂等：同命令重跑，dry-run 摘要 0 变更、apply 不产生重复。
-- Computers 归属：`computers.ownerUserId` 无 NULL。
-- Credentials 归属：`credentials` 的 owner/repo/task 三选一约束成立、存量库内凭证有 `credentialRepos` 行。
-- Secret 明文加密校验：
-
-  ```bash
-  docker compose -f <data-dir>/docker-compose.yaml exec -T server \
-    node dist/backfill-secret-encryption.js --verify
-  ```
-
-  期望末行 `secret-encryption verify: ok`、退出码 0（有残留明文/坏密文时退出码 1）。
-- Repo 覆盖核对：由交付方按覆盖核对流程确认 required uid 已全部覆盖；非空说明还有 required uid 未覆盖，补 map 后重跑回填。
-
-**回滚边界**
-
-数据回填不可 revert；未列入 map 的库对非超管不可见（fail-closed）；需要数据回退按升级前备份恢复。
 
 ### 2.4 回滚 / 状态 / 卸载
 

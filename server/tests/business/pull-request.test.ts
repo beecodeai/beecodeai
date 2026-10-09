@@ -8,7 +8,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
-import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
@@ -118,9 +118,10 @@ beforeEach(async () => {
   db = target.database
   humanToken = await seedHumanSession(db, 'pull-request')
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","lastSeenAt","createdAt","updatedAt") VALUES (1,(SELECT "id" FROM "users" LIMIT 1),'C',$1,$2,$3,1,1)`,
-    [daemonBase, computerToken, Date.now()],
+    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","lastSeenAt","createdAt","updatedAt") VALUES (1,(SELECT "id" FROM "users" LIMIT 1),'C',$1,$2,1,1)`,
+    [computerToken, Date.now()],
   )
+  setTestDaemonEndpoint(1, daemonBase)
   await encryptSeededSecrets(target.database.orm)
   await target.client.query(`
     INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,'claude',1,1);
@@ -314,10 +315,11 @@ it('never uses another Human executor Session and falls back to the current Huma
     `UPDATE "computers" SET "ownerUserId"=(SELECT "id" FROM "users" WHERE "email"='other@example.test') WHERE "id"=1`,
   )
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","lastSeenAt","createdAt","updatedAt")
-     VALUES (2,(SELECT "userId" FROM "authSessions" LIMIT 1),'Mine',$1,'2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$2,1,1)`,
-    [daemonBase, Date.now()],
+    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","lastSeenAt","createdAt","updatedAt")
+     VALUES (2,(SELECT "userId" FROM "authSessions" LIMIT 1),'Mine','2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$1,1,1)`,
+    [Date.now()],
   )
+  setTestDaemonEndpoint(2, daemonBase)
   await encryptSeededSecrets(target.database.orm)
   const result = await rpc('pullRequest/view', { taskId: 1, url })
   expect(result.response.status).toBe(200)
@@ -335,10 +337,11 @@ it('requires a choice for multiple owned online Computers and persists the expli
     `UPDATE "sessions" SET "desiredState"='ended',"desiredReason"='close',"desiredEndedAt"=2 WHERE "id"=1`,
   )
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","lastSeenAt","createdAt","updatedAt")
-     VALUES (2,(SELECT "userId" FROM "authSessions" LIMIT 1),'Second',$1,'2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$2,1,1)`,
-    [daemonBase, Date.now()],
+    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","lastSeenAt","createdAt","updatedAt")
+     VALUES (2,(SELECT "userId" FROM "authSessions" LIMIT 1),'Second','2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$1,1,1)`,
+    [Date.now()],
   )
+  setTestDaemonEndpoint(2, daemonBase)
   await encryptSeededSecrets(target.database.orm)
 
   const required = await rpc('pullRequest/view', { taskId: 1, url })
@@ -404,10 +407,11 @@ it('shares the user preference across repos and only writes it on explicit selec
 
   // 第二台在线 → 多台歧义 → 显式选择：写入用户全局偏好并推进 updatedAt
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","lastSeenAt","createdAt","updatedAt")
-     VALUES (2,(SELECT "id" FROM "users" LIMIT 1),'Second',$1,'2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$2,1,1)`,
-    [daemonBase, Date.now()],
+    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","lastSeenAt","createdAt","updatedAt")
+     VALUES (2,(SELECT "id" FROM "users" LIMIT 1),'Second','2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$1,1,1)`,
+    [Date.now()],
   )
+  setTestDaemonEndpoint(2, daemonBase)
   await encryptSeededSecrets(target.database.orm)
   const required = await rpc('pullRequest/view', { taskId: 2, url })
   expect(required.response.status).toBe(409)
@@ -438,10 +442,11 @@ it('rejects cross-owner Human selection and Agent Computer override before Daemo
     `INSERT INTO "users" ("email","displayName","status","passwordHash","createdAt","updatedAt") VALUES ('other@example.test','Other','active','x',1,1)`,
   )
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","lastSeenAt","createdAt","updatedAt")
-     VALUES (2,(SELECT "id" FROM "users" WHERE "email"='other@example.test'),'Other',$1,'2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$2,1,1)`,
-    [daemonBase, Date.now()],
+    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","lastSeenAt","createdAt","updatedAt")
+     VALUES (2,(SELECT "id" FROM "users" WHERE "email"='other@example.test'),'Other','2.BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB',$1,1,1)`,
+    [Date.now()],
   )
+  setTestDaemonEndpoint(2, daemonBase)
   await encryptSeededSecrets(target.database.orm)
   const human = await rpc('pullRequest/view', { taskId: 1, url, computerId: 2 })
   expect(human.response.status).toBe(409)

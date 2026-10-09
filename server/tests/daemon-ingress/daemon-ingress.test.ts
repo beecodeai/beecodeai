@@ -9,7 +9,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
-import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
@@ -52,7 +52,7 @@ async function rpc(method: string, body: unknown) {
 async function fixture() {
   await target.client.query(`
     INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt") VALUES (1,'device-owner@test','Device Owner','active','x',false,1,1),(2,'repo-owner@test','Repo Owner','active','x',false,1,1);
-    INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","deletedAt","createdAt","updatedAt") VALUES (1,1,'C','http://127.0.0.1:1','${computerToken}',NULL,1,1);
+    INSERT INTO "computers" ("id","ownerUserId","name","computerToken","deletedAt","createdAt","updatedAt") VALUES (1,1,'C','${computerToken}',NULL,1,1);
     INSERT INTO "modelProviders" ("id","ownerUserId","name","apiKey","anthropicUrl","models","order","createdAt","updatedAt") VALUES (1,1,'Provider 1','provider-canary','https://provider-1.test','[]'::jsonb,NULL,1,1),(2,1,'Provider 2','other-provider-canary','https://provider-2.test','[]'::jsonb,NULL,1,1);
     INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","createdAt","updatedAt") VALUES (1,'Cred','','','TOKEN=credential-canary',1,1,1),(2,'Referenced','','','TOKEN=referenced-canary',2,1,1),(3,'Unreferenced','','','TOKEN=unreferenced-canary',2,1,1);
     INSERT INTO "credentialRepos" ("credentialId","repoId","autoMaterialize","createdAt","updatedAt") VALUES (1,1,true,1,1),(2,2,true,1,1),(3,2,false,1,1);
@@ -64,7 +64,8 @@ async function fixture() {
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","desiredReason","lastStatus","lastStatusAt","createdAt","updatedAt","desiredEndedAt") VALUES (1,1,1,1,'active',NULL,NULL,NULL,1,1,NULL);
     INSERT INTO "taskEvents" ("id","taskId","type","authorId","authorType","authorTaskId","createdAt","content") VALUES (1,1,'comment',NULL,'user',NULL,1,'one'),(2,2,'comment',NULL,'user',NULL,2,'SECRET OTHER'),(3,1,'comment',NULL,'user',NULL,3,'two');
   `)
-  // fixture 直插明文敏感列；转密文，等价 Server 启动迁移，否则读侧 SecretDecryptFailed。
+  setTestDaemonEndpoint(1, 'http://127.0.0.1:1')
+  // fixture 直插明文敏感列；转密文，否则读侧 SecretDecryptFailed。
   await encryptSeededSecrets(db.orm)
 }
 const DATA_RPCS: Array<[string, Record<string, unknown>]> = [
@@ -154,7 +155,6 @@ describe('daemon ingress', () => {
     expect(text).toContain('/canonical/path')
     expect(text).not.toContain('provider-canary')
     expect(text).not.toContain('credential-canary')
-    expect(text).not.toContain('daemonEndpoint')
     expect(text).not.toContain('messageDeliveryScript')
     expect(text).not.toContain('message_delivery_script')
     expect(context.body.agent).toMatchObject({ providerId: 1 })

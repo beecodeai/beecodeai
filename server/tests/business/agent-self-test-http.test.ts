@@ -8,7 +8,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
-import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
 import { seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
@@ -156,9 +156,10 @@ beforeEach(async () => {
   if (!daemonAddress || typeof daemonAddress === 'string') throw new Error('missing daemon address')
 
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","createdAt","updatedAt") VALUES (1,$1,'C',$2,$3,1,1)`,
-    [owner.id, `http://127.0.0.1:${daemonAddress.port}`, computerToken],
+    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,'C',$2,1,1)`,
+    [owner.id, computerToken],
   )
+  setTestDaemonEndpoint(1, `http://127.0.0.1:${daemonAddress.port}`)
   await target.client.query(
     `INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'Agent 1',1,'claude',1,1)`,
   )

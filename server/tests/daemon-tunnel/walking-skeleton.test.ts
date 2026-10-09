@@ -120,20 +120,17 @@ describe('walking skeleton: real Node h2 client over WS <-> real Bun Hono app.fe
     })
   })
 
-  it('CAS: persists instanceId/lastSeenAt without writing daemonEndpoint', async () => {
+  it('CAS: persists instanceId/lastSeenAt on tunnel registration', async () => {
     const [row] = await harness.target.query<{
       instanceId: string | null
       lastSeenAt: Date | null
       platform: string | null
-      daemonEndpoint: string | null
-    }>(
-      'SELECT "instanceId","lastSeenAt","platform","daemonEndpoint" FROM "computers" WHERE "id" = $1',
-      [harness.computerId],
-    )
+    }>('SELECT "instanceId","lastSeenAt","platform" FROM "computers" WHERE "id" = $1', [
+      harness.computerId,
+    ])
     expect(row?.instanceId).toBe(harness.instanceId)
     expect(row?.lastSeenAt).not.toBeNull()
     expect(row?.platform).toBe(process.platform)
-    expect(row?.daemonEndpoint).toBeNull()
   })
 
   it('supersedes a different live instanceId with close code 4409', async () => {

@@ -1,6 +1,6 @@
 {
-  "id": "33018b5a-e671-4c64-83b8-ddc9b992b7ff",
-  "prevId": "d8eb23be-d39e-4e05-a002-6c318a2db6fd",
+  "id": "670d7945-113c-4945-899b-363ab0b8353e",
+  "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -961,12 +961,6 @@
         },
         "computerToken": {
           "name": "computerToken",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "daemonEndpoint": {
-          "name": "daemonEndpoint",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -3288,13 +3282,6 @@
         },
         "isRecurring": {
           "name": "isRecurring",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "isPinned": {
-          "name": "isPinned",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

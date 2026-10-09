@@ -16,7 +16,7 @@ import { buildApp } from '../../src/app-builder.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
-import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
@@ -43,11 +43,13 @@ beforeEach(async () => {
   u1 = Number(users.rows[0]?.id)
   u2 = Number(users.rows[1]?.id)
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","createdAt","updatedAt") VALUES
-      (1,$1,'C1','http://127.0.0.1:1',$2,1,1),
-      (2,$3,'C2','http://127.0.0.1:1',$4,1,1)`,
+    `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES
+      (1,$1,'C1',$2,1,1),
+      (2,$3,'C2',$4,1,1)`,
     [u1, computerToken1, u2, computerToken2],
   )
+  setTestDaemonEndpoint(1, 'http://127.0.0.1:1')
+  setTestDaemonEndpoint(2, 'http://127.0.0.1:1')
   await target.client.query(`
     INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES
       (1,'Agent ex t1',1,'claude',1,1),

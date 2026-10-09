@@ -10,7 +10,7 @@ import { authSessions } from '../../src/db/schema.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
-import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
@@ -42,8 +42,8 @@ beforeEach(async () => {
     `
     INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt")
       VALUES (1,'owner@test','Owner','active','x',false,1,1);
-    INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","createdAt","updatedAt")
-      VALUES (1,1,'C','http://daemon','${computerToken}',1,1);
+    INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt")
+      VALUES (1,1,'C','${computerToken}',1,1);
     INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt")
       VALUES (1,'Agent 1',1,'claude',1,1);
     INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES
@@ -56,6 +56,7 @@ beforeEach(async () => {
       VALUES (1,1,1,1,'active',1,1);
   `,
   )
+  setTestDaemonEndpoint(1, 'http://daemon')
   await target.syncIdentities()
   humanToken = await seedHumanSession(db, 'system-test-human')
   superToken = await seedHumanSession(db, 'system-test-super', { isSuperAdmin: true })

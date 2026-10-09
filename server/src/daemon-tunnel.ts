@@ -407,7 +407,7 @@ export interface DaemonTunnelOptions {
  * Server 侧 Daemon 反向隧道注册表。
  *
  * 纯内存持有 computerId 到 instanceId/ws/h2session/双池；隧道 CAS 只更新
- * instanceId/platform/arch/lastSeenAt，不读写 daemonEndpoint，避免与旧直连注册打架。
+ * instanceId/platform/arch/lastSeenAt；Daemon 地址不落库，按 computerId 在内存寻址。
  */
 export class DaemonTunnelRegistry {
   private readonly wss = new WebSocketServer({ noServer: true })

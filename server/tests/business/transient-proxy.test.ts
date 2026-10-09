@@ -8,7 +8,11 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
-import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import {
+  clearTestDaemonEndpoint,
+  createTestDaemonTransport,
+  setTestDaemonEndpoint,
+} from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
@@ -237,9 +241,10 @@ beforeEach(async () => {
   db = target.database
   humanToken = await seedHumanSession(db, 'transient-proxy')
   await target.client.query(
-    `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","instanceId","computerToken","createdAt","updatedAt") VALUES (1,1,'C1',$1,$2,$3,1,1),(2,1,'C2',NULL,NULL,NULL,1,1)`,
-    [daemonBase, INSTANCE_ID, COMPUTER_TOKEN],
+    `INSERT INTO "computers" ("id","ownerUserId","name","instanceId","computerToken","createdAt","updatedAt") VALUES (1,1,'C1',$1,$2,1,1),(2,1,'C2',NULL,NULL,1,1)`,
+    [INSTANCE_ID, COMPUTER_TOKEN],
   )
+  setTestDaemonEndpoint(1, daemonBase)
   await target.client.query(
     `INSERT INTO "modelProviders" ("id","ownerUserId","name","apiKey","anthropicUrl","models","createdAt","updatedAt") VALUES (1,1,'Provider 1','key','https://provider.test','[]'::jsonb,1,1)`,
   )
@@ -281,7 +286,7 @@ async function snapshotDatabase() {
   for (const table of tables) {
     snapshot[table] = await target.query(
       table === 'computers'
-        ? 'SELECT "id","name","daemonEndpoint","instanceId","deletedAt","createdAt","updatedAt" FROM "computers" ORDER BY "id"'
+        ? 'SELECT "id","name","instanceId","deletedAt","createdAt","updatedAt" FROM "computers" ORDER BY "id"'
         : `SELECT * FROM "${table}" ORDER BY "id"`,
     )
   }
@@ -641,7 +646,7 @@ it('returns inactive status without workdir and exposes central routing failures
 
   calls.length = 0
   expect((await rpc('session/status', { sessionId: 999 })).body.code).toBe('SessionNotFound')
-  await target.client.query('UPDATE "computers" SET "daemonEndpoint"=NULL WHERE "id"=1')
+  clearTestDaemonEndpoint(1)
   expect((await rpc('session/status', { sessionId: 1 })).body.code).toBe('ComputerOffline')
   await target.client.query('UPDATE "computers" SET "deletedAt"=10 WHERE "id"=1')
   expect((await rpc('session/status', { sessionId: 1 })).body.code).toBe('ComputerDeleted')

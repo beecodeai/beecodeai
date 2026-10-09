@@ -1,2 +1,0 @@
-ALTER TABLE "agents" ADD COLUMN "toolsMode" text;--> statement-breakpoint
-ALTER TABLE "agents" ADD CONSTRAINT "agents_toolsMode" CHECK ("agents"."toolsMode" IS NULL OR "agents"."toolsMode" IN ('native', 'ptc'));

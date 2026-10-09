@@ -8,7 +8,7 @@ import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
-import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
@@ -2978,10 +2978,11 @@ describe('CRUD completeness and Task copy protection', () => {
       const endpoint = `http://127.0.0.1:${address.port}`
       const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
       const token = computerToken(computer, 0x31)
-      await target.client.query(
-        'UPDATE "computers" SET "daemonEndpoint"=$1,"computerToken"=$2 WHERE "id"=$3',
-        [endpoint, token, computer],
-      )
+      await target.client.query('UPDATE "computers" SET "computerToken"=$1 WHERE "id"=$2', [
+        token,
+        computer,
+      ])
+      setTestDaemonEndpoint(computer, endpoint)
       await rpc('agent/create', {
         name: 'Fixture agent a',
 
@@ -3033,10 +3034,11 @@ describe('CRUD completeness and Task copy protection', () => {
       const address = daemon.address()
       if (!address || typeof address === 'string') throw new Error('missing daemon address')
       const computer = (await rpc('computer/create', { name: 'C' })).body.computerId as number
-      await target.client.query(
-        'UPDATE "computers" SET "daemonEndpoint"=$1,"computerToken"=$2 WHERE "id"=$3',
-        [`http://127.0.0.1:${address.port}`, computerToken(computer, 0x32), computer],
-      )
+      await target.client.query('UPDATE "computers" SET "computerToken"=$1 WHERE "id"=$2', [
+        computerToken(computer, 0x32),
+        computer,
+      ])
+      setTestDaemonEndpoint(computer, `http://127.0.0.1:${address.port}`)
       await rpc('agent/create', {
         name: 'Fixture agent a',
 

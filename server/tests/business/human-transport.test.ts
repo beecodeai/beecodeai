@@ -13,7 +13,7 @@ import type { HumanFileSigner } from '../../src/human-file-access.js'
 import { projectHumanEvents, projectHumanRpcResult } from '../../src/human-projection.js'
 import { createRouter } from '../../src/router-setup.js'
 import { attachStreamWebSocket } from '../../src/ws-stream.js'
-import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
+import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
@@ -340,10 +340,11 @@ describe('Human transport authentication and projections', () => {
     if (!address || typeof address === 'string') throw new Error('missing daemon address')
     const computerToken = `91.${Buffer.alloc(32, 0x93).toString('base64url')}`
     await target.client.query(
-      `INSERT INTO "computers" ("id","ownerUserId","name","daemonEndpoint","computerToken","createdAt","updatedAt")
-       VALUES (91,1,'Workfile computer',$1,$2,1,1)`,
-      [`http://127.0.0.1:${address.port}`, computerToken],
+      `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt")
+       VALUES (91,1,'Workfile computer',$1,1,1)`,
+      [computerToken],
     )
+    setTestDaemonEndpoint(91, `http://127.0.0.1:${address.port}`)
     await encryptSeededSecrets(target.database.orm)
     await target.client.query(
       `INSERT INTO "workfiles" ("id","computerId","sourceTaskId","sourceAgentId","canonicalPath","filename","extension","createdAt")

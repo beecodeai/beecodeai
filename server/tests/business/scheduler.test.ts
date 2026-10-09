@@ -269,7 +269,7 @@ it('escapes the executor name in the auto-follow-up Markdown link', async () => 
 it('closing a recurring instance atomically creates and links an empty next instance', async () => {
   await target.client.query(`
     INSERT INTO "credentials" ("id","name","description","instructions","envText","ownerUserId","taskId","createdAt","updatedAt") VALUES (3,'persist','','','',1,NULL,1,1),(4,'taskcred','','','',NULL,1,1,1);
-    INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","isPinned","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (1,1,'T','D','open',true,true,'FREQ=DAILY',900000,1000000,'[1]'::jsonb,'[1]'::jsonb,'[2]'::jsonb,1,'[3,4]'::jsonb,'[1]'::jsonb,1,1);
+    INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","executorAgentId","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (1,1,'T','D','open',true,'FREQ=DAILY',900000,1000000,'[1]'::jsonb,'[1]'::jsonb,'[2]'::jsonb,1,'[3,4]'::jsonb,'[1]'::jsonb,1,1);
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,'active',1,1);
     INSERT INTO "taskUserStates" ("userId","taskId","lastReadEventId","pinnedAt","watching","updatedAt") VALUES (1,1,0,555,true,1);
   `)
@@ -382,7 +382,7 @@ it('loads the compiled production Scheduler under native Node ESM', async () => 
 
 it('permanently closes a recurring Task without chaining another instance', async () => {
   await target.client.query(
-    `INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","isPinned","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (2,1,'Permanent','D','open',true,true,'FREQ=DAILY',900000,1000000,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,1,1);
+    `INSERT INTO "tasks" ("id","repoId","title","description","status","isRecurring","recurrenceRule","dtstart","nextRunAt","recurringAgentIds","agentIds","pausedAgentIds","credentialIds","referencedRepoIds","createdAt","updatedAt") VALUES (2,1,'Permanent','D','open',true,'FREQ=DAILY',900000,1000000,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,'[]'::jsonb,1,1);
     INSERT INTO "taskUserStates" ("userId","taskId","lastReadEventId","pinnedAt","watching","updatedAt") VALUES (1,2,0,888,true,1)`,
   )
   const { closeTaskAndChainRecurring } = await import('../../src/recurring-task.js')
@@ -406,7 +406,7 @@ it('permanently closes a recurring Task without chaining another instance', asyn
 
 it('closing an ordinary Task clears per-user pinned state', async () => {
   await target.client.query(
-    `INSERT INTO "tasks" ("id","repoId","title","status","isPinned","createdAt","updatedAt") VALUES (3,1,'Pinned','open',true,1,1)`,
+    `INSERT INTO "tasks" ("id","repoId","title","status","createdAt","updatedAt") VALUES (3,1,'Pinned','open',1,1)`,
   )
   await target.client.query(
     `INSERT INTO "taskUserStates" ("userId","taskId","lastReadEventId","pinnedAt","watching","updatedAt") VALUES (1,3,0,777,true,1)`,
