@@ -116,6 +116,41 @@
 }
 
 /*
+ * 预览内的全屏：任务详情的预览宿只是内容区（底部评论条仍在），全屏要覆盖
+ * 整个视口，所以用 fixed 铺满。非旋转与旋转是互斥的两种状态。
+ *
+ * 旋转只作用于播放器容器，不旋转系统与 App；dvh/dvw 避免移动端浏览器
+ * 地址栏把 100vh 撑出可视区，旧内核回退 vh/vw。
+ */
+.media-immersive {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+}
+
+/* 全屏期间隐藏任务详情底部评论条，避免它盖住播放器（见 media-preview-content.tsx）。 */
+.media-immersive-active [data-task-input-bar] {
+  visibility: hidden;
+}
+
+.media-immersive-landscape {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 100vh;
+  height: 100vw;
+  z-index: 70;
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
+@supports (width: 100dvh) {
+  .media-immersive-landscape {
+    width: 100dvh;
+    height: 100dvw;
+  }
+}
+
+/*
  * Vaul 底部抽屉会注入无 layer 的 `[data-vaul-drawer]{ user-select:none }`（命中
  * `(hover:hover) and (pointer:fine)`，即鼠标/触控板），它会压过 Tailwind layer 里的
  * `select-text`，导致抽屉内展示的邀请码/链接无法手动选中复制。这里用无 layer 且更高优先级

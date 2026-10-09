@@ -1,6 +1,6 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover'
 import { Check, Copy, Download, ExternalLink, FileWarning, MoreHorizontal } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer'
 import { useClipboard } from '@/hooks/use-clipboard'
@@ -20,6 +20,9 @@ import { MenuButton } from './preview-menu-button'
 import { buildFileReferenceMarkdown } from './reference-markdown'
 import type { AttachmentPreviewRequestHandler, AttachmentPreviewTarget } from './types'
 import { useTextAttachment } from './use-text-attachment'
+
+// 播放器运行时（Video.js 视频/音频）单独懒加载，不进主包。
+const MediaPreviewContent = lazy(() => import('./media-preview-content'))
 
 interface TextAttachmentPreviewContentProps {
   target: Extract<AttachmentPreviewTarget, { kind: 'text' }>
@@ -218,6 +221,8 @@ export function TextAttachmentPreviewContent({
   })
   const { content, fileSize, status, disposition, imageUrl } = attachment
   const [mode, setMode] = useState<PreviewMode>('reading')
+  // 媒体预览内的全屏：隐藏工具栏、播放器铺满（横屏与否由播放器按视频宽高比决定）。
+  const [mediaImmersive, setMediaImmersive] = useState(false)
   const [resolvedPullRequestLinks, setResolvedPullRequestLinks] = useState<PullRequestLink[]>([])
   const pullRequestStates = useTaskStore((state) => state.pullRequestStates)
   const recordPullRequestStates = useTaskStore((state) => state.recordPullRequestStates)
@@ -301,18 +306,28 @@ export function TextAttachmentPreviewContent({
       </div>
     )
   } else if (attachment.status === 'ready' && attachment.disposition === 'media') {
-    const mediaUrl = attachment.mediaUrl
-    const mediaType = attachment.mediaType
+    const isAudio = attachment.mediaType.startsWith('audio/')
     body = (
-      <div className="flex min-h-0 flex-1 items-center justify-center bg-black">
-        {mediaType.startsWith('audio/') ? (
-          // biome-ignore lint/a11y/useMediaCaption: 用户上传的媒体没有字幕轨
-          <audio src={mediaUrl} controls className="w-full px-4" />
-        ) : (
-          // biome-ignore lint/a11y/useMediaCaption: 用户上传的媒体没有字幕轨
-          <video src={mediaUrl} controls playsInline className="max-h-full max-w-full" />
-        )}
-      </div>
+      <Suspense
+        fallback={
+          <div
+            className={
+              isAudio
+                ? 'flex min-h-0 flex-1 items-center justify-center bg-background text-sm text-muted-foreground'
+                : 'flex min-h-0 flex-1 items-center justify-center bg-black text-sm text-white/70'
+            }
+          >
+            加载中...
+          </div>
+        }
+      >
+        <MediaPreviewContent
+          mediaUrl={attachment.mediaUrl}
+          mediaType={attachment.mediaType}
+          immersive={mediaImmersive}
+          onImmersiveChange={setMediaImmersive}
+        />
+      </Suspense>
     )
   } else if (attachment.status === 'ready' && attachment.disposition === 'html') {
     body = (
@@ -351,22 +366,27 @@ export function TextAttachmentPreviewContent({
 
   const title = `${target.filename}${fileSize > 0 ? ` ${formatSize(fileSize)}` : ''}`
 
+  // 媒体全屏时隐藏工具栏，把整屏让给播放器；其余情况工具栏照常。
+  const mediaImmersiveActive = disposition === 'media' && mediaImmersive
+
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      <AttachmentPreviewToolbar
-        title={title}
-        onClose={onClose}
-        nested={nested}
-        actions={
-          <PreviewActions
-            target={target}
-            onClose={onClose}
-            mode={status === 'ready' && supportsModeSwitch ? mode : null}
-            content={status === 'ready' ? content : null}
-            onModeChange={setMode}
-          />
-        }
-      />
+      {!mediaImmersiveActive && (
+        <AttachmentPreviewToolbar
+          title={title}
+          onClose={onClose}
+          nested={nested}
+          actions={
+            <PreviewActions
+              target={target}
+              onClose={onClose}
+              mode={status === 'ready' && supportsModeSwitch ? mode : null}
+              content={status === 'ready' ? content : null}
+              onModeChange={setMode}
+            />
+          }
+        />
+      )}
       {body}
     </div>
   )
