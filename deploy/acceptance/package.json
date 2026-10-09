@@ -7,6 +7,7 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
+    "test:concurrent": "node --test tests/concurrent/*.test.mjs",
     "check:rpc-contract": "node ../check-rpc-contract.mjs",
     "generate-provider-configs": "node bin/generate-provider-configs.mjs",
     "generate-target-manifest": "node bin/generate-target-manifest.mjs"

@@ -1,10 +1,9 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { dirname } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DAEMON_TUNNEL_AUTHORITY } from '../../src/daemon-tunnel.js'
-import { SEAM_LARGE_PATH, SEAM_SESSION_ID } from '../fixtures/daemon-seam/payload.js'
-import { type DaemonSeamHarness, startDaemonSeamHarness } from './harness.js'
+import { SEAM_LARGE_PATH, SEAM_SESSION_ID } from '../fixtures/seam-payload.js'
+import { type DaemonSeamHarness, daemonSeamFixture, startDaemonSeamHarness } from './harness.js'
 
 /**
  * 归因诊断（默认跳过；SOAK_DIAGNOSTIC=1 时运行）。仅用于 4h soak 后定位
@@ -23,8 +22,7 @@ const INCLUDE_BINARY = process.env.DIAG_BINARY !== '0'
 const GC_BEFORE_SAMPLE = process.env.DIAG_GC_BEFORE_SAMPLE === '1'
 const LARGE_BYTES = 256 * 1024 * 1024
 const OUT = process.env.DIAG_REPORT_PATH
-const here = dirname(fileURLToPath(import.meta.url))
-const soakFixture = join(here, '..', 'fixtures', 'daemon-seam', 'daemon-tunnel-soak-main.ts')
+const soakFixture = daemonSeamFixture('daemon-tunnel-soak-main.ts')
 
 interface StreamLike {
   once(event: string, listener: () => void): void

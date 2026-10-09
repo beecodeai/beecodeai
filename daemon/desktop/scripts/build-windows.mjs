@@ -5,8 +5,6 @@ import { readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
 
-import { parseDeploymentArg } from '../../../deploy/deployment-code.mjs'
-
 const buildId = process.argv[4]
 if (!process.argv[2] || !process.argv[3] || !buildId) {
   throw new Error(
@@ -15,7 +13,15 @@ if (!process.argv[2] || !process.argv[3] || !buildId) {
 }
 const daemon = resolve(process.argv[2])
 const output = resolve(process.argv[3])
-const deployment = parseDeploymentArg(process.argv.slice(5))
+/** 消费 deploy 入口已校验的 `--deployment`；这里只做本模块的 acceptance 保留检查。 */
+function deploymentArg(argv) {
+  const index = argv.indexOf('--deployment')
+  const value = index >= 0 ? argv[index + 1] : undefined
+  if (!value || value.startsWith('--')) throw new Error('缺少 --deployment <代号>')
+  return value.trim().toLowerCase()
+}
+
+const deployment = deploymentArg(process.argv.slice(5))
 if (deployment === 'acceptance') {
   throw new Error(
     'deployment "acceptance" is reserved by daemon install and cannot be packaged for Windows',

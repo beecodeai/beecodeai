@@ -15,12 +15,19 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseDeploymentArg } from '../../deploy/deployment-code.mjs'
+
+/** 读取 deploy 入口已传下来的 `--deployment`；iOS 无 dev flavor 撞包，不做保留字校验。 */
+function deploymentArg(argv) {
+  const index = argv.indexOf('--deployment')
+  const value = index >= 0 ? argv[index + 1] : undefined
+  if (!value || value.startsWith('--')) throw new Error('缺少 --deployment <代号>')
+  return value.trim().toLowerCase()
+}
 
 const webappDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const argv = process.argv.slice(2)
 const deployment = argv.includes('--deployment')
-  ? parseDeploymentArg(argv)
+  ? deploymentArg(argv)
   : (process.env.BEECODEAI_APP_ENV ?? 'prod')
 const env = { ...process.env, BEECODEAI_APP_ENV: deployment }
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'

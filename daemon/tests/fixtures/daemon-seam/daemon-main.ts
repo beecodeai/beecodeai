@@ -8,8 +8,8 @@
 import { createServer as createHttp2Server } from 'node:http2'
 import { Duplex } from 'node:stream'
 import { WebSocket } from 'ws'
+import { stripHopByHopHeaders } from '../../../src/transport/hop-by-hop'
 import { buildSeamApp, type SeamApp } from './app'
-import { stripHopByHopHeaders } from './hop-by-hop'
 
 function required(name: string): string {
   const value = process.env[name]

@@ -54,7 +54,7 @@ export function buildProductEnvironment() {
   return { ...process.env }
 }
 
-export function buildMarker(label, network, dataRoot) {
+export function buildMarker(label, network, dataRoot, databaseName) {
   return `${label} ${JSON.stringify({
     serverUrl: network.serverUrl,
     daemonUrl: network.daemonUrl,
@@ -63,6 +63,7 @@ export function buildMarker(label, network, dataRoot) {
     daemonPort: network.daemonPort,
     webappPort: network.webappPort,
     dataRoot,
+    databaseName,
   })}`
 }
 

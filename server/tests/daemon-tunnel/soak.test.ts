@@ -1,10 +1,9 @@
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { dirname } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DAEMON_TUNNEL_AUTHORITY } from '../../src/daemon-tunnel.js'
-import { SEAM_LARGE_PATH, SEAM_SESSION_ID } from '../fixtures/daemon-seam/payload.js'
-import { type DaemonSeamHarness, startDaemonSeamHarness } from './harness.js'
+import { SEAM_LARGE_PATH, SEAM_SESSION_ID } from '../fixtures/seam-payload.js'
+import { type DaemonSeamHarness, daemonSeamFixture, startDaemonSeamHarness } from './harness.js'
 
 /**
  * 隧道 soak（默认跳过；SOAK_TUNNEL=1 时运行）。
@@ -46,8 +45,7 @@ const RECONNECT_AT_MS = Array.from({ length: RECONNECT_COUNT }, (_, index) =>
 const WARMUP_MS = Math.min(LAST_HOUR_MS, Math.floor(DURATION_MS / 4))
 const samplesPath = process.env.SOAK_SAMPLES_PATH
 const reportPath = process.env.SOAK_REPORT_PATH
-const here = dirname(fileURLToPath(import.meta.url))
-const soakFixture = join(here, '..', 'fixtures', 'daemon-seam', 'daemon-tunnel-soak-main.ts')
+const soakFixture = daemonSeamFixture('daemon-tunnel-soak-main.ts')
 
 interface SoakSample {
   tMs: number

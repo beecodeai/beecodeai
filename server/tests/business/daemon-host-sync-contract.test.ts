@@ -47,7 +47,7 @@ interface ContractFixture {
 
 function readFixture(): ContractFixture {
   return JSON.parse(
-    readFileSync(new URL('../../../fixtures/host-sync.contract.json', import.meta.url), 'utf8'),
+    readFileSync(new URL('../fixtures/host-sync.contract.json', import.meta.url), 'utf8'),
   ) as ContractFixture
 }
 

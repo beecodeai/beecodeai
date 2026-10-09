@@ -2,7 +2,23 @@ import { spawnSync } from 'node:child_process'
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseDeploymentArg } from '../../deploy/deployment-code.mjs'
+
+const DEPLOYMENT_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/
+
+/**
+ * Android 打包侧的 `--deployment` 输入守卫（独立于 deploy 的正式校验）。
+ * `dev` 必须拒绝：prod flavor 的 applicationId `com.beecodeai.app.dev` 会与 dev flavor 撞包。
+ * 正式打包由 deploy 统一校验；这里只保护 `build-apk.sh` 的模块内排查路径不产出撞包 APK。
+ */
+function deploymentArg(argv) {
+  const index = argv.indexOf('--deployment')
+  const value = index >= 0 ? argv[index + 1] : undefined
+  if (!value || value.startsWith('--')) throw new Error('缺少 --deployment <代号>')
+  const code = value.trim().toLowerCase()
+  if (code === 'dev') throw new Error('部署代号 "dev" 为保留字（dev 是 Android debug flavor）')
+  if (!DEPLOYMENT_PATTERN.test(code)) throw new Error(`非法部署代号 "${value}"`)
+  return code
+}
 
 const webappRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 const buildId = process.env.BEECODEAI_BUILD_ID
@@ -12,7 +28,7 @@ if (!buildId || !/^\d{14}-[0-9a-f]{12}$/.test(buildId)) {
   throw new Error('BEECODEAI_BUILD_ID must be YYYYMMDDHHMMSS-12hex')
 }
 if (!output) throw new Error('--output is required')
-const deployment = parseDeploymentArg(process.argv)
+const deployment = deploymentArg(process.argv)
 process.env.BEECODEAI_APP_ENV = deployment
 
 const outputPath = resolve(output)

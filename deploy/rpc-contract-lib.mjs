@@ -1,10 +1,9 @@
 /**
  * Shared, repo-level derivation for the human-side computer/* RPC input contract.
  *
- * 单一实现：Server 侧 lock 测试（server/tests/computer-rpc-input-contract.test.ts）与
- * 仓库级消费端扫描器（deploy/check-rpc-contract.mjs）都从这里取派生结果，避免两套解析器漂移。
- * 本文件放在仓库级共享的 fixtures/ 区域（与 host-sync.contract.json 同一区域），
- * 只读 server/src 与 fixtures/，不读 webapp/ 或 deploy/。
+ * 单一实现：仓库级消费端扫描器（deploy/check-rpc-contract.mjs）与 Server 侧 lock 测试
+ * （server/tests/computer-rpc-input-contract.test.ts，经 `--json` 子进程调用）都从这里取派生结果。
+ * 本文件属 deploy 工具，只读 server/src 与 server/tests/fixtures/computer-rpc-inputs.contract.json。
  *
  * 解析目标是 handler 内真实的内联 zod schema：parse(z.object({ ... })[.strict()], raw)。
  * 任何派生失败都 fail-loud（缺方法、找不到 schema、出现不支持的形态都抛错），不静默返回空。
@@ -14,7 +13,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const DEFAULT_REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-export const FIXTURE_RELATIVE = 'fixtures/computer-rpc-inputs.contract.json'
+export const FIXTURE_RELATIVE = 'server/tests/fixtures/computer-rpc-inputs.contract.json'
 const BACKTICK = '\x60'
 
 export function skipString(text, index) {

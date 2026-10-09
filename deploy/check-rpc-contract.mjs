@@ -2,9 +2,9 @@
 /**
  * 仓库级消费端扫描器：人侧 computer/* RPC 入参合同（D20）。
  *
- * 单一来源：fixtures/computer-rpc-inputs.contract.json（共享契约），由
- * fixtures/computer-rpc-inputs.contract.mjs 从 Server handler 真实 schema 机械派生并锁定；
- * server/tests/computer-rpc-input-contract.test.ts 在 Server 侧独立复核该一致性。
+ * 单一来源：server/tests/fixtures/computer-rpc-inputs.contract.json（Server 定义契约），由
+ * deploy/rpc-contract-lib.mjs 从 Server handler 真实 schema 机械派生并锁定；
+ * server/tests/computer-rpc-input-contract.test.ts 经 `--json` 子进程复核该一致性。
  *
  * 本文件扫描 webapp（src / tests / scripts）与 deploy 的请求体构造与 body 断言：
  *   - webapp SDK 模块 http.post('computer/x', params) 的 params 类型注解键集合
@@ -39,7 +39,7 @@ import {
   lineOf,
   loadContractFixture,
   skipString,
-} from '../fixtures/computer-rpc-inputs.contract.mjs'
+} from './rpc-contract-lib.mjs'
 
 const SCAN_ROOTS = ['webapp/src', 'webapp/tests', 'webapp/scripts', 'deploy']
 const IGNORE_DIRS = new Set([

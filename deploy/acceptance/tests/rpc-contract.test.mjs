@@ -9,7 +9,7 @@ import {
   deriveServerContract,
   loadContractFixture,
   parseHandlerInput,
-} from '../../../fixtures/computer-rpc-inputs.contract.mjs'
+} from '../../rpc-contract-lib.mjs'
 import { findCoverageGaps, findEmptyScanRoots, runCheck, scanSources } from '../../check-rpc-contract.mjs'
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url))
@@ -225,6 +225,46 @@ test('derivation enumerates 13 methods and fails loud on unparseable shapes', ()
   assert.throws(() => parseHandlerInput('const other: RpcHandler = async () => {}', 'computerNope'), /not found/)
 })
 
+test('derivation parses inline strict schemas and optional keys', () => {
+  const strict = [
+    'const computerStatus: RpcHandler = async (ctx, raw) => {',
+    '  const p = parse(z.object({ id: IdSchema }).strict(), raw)',
+    '  return p',
+    '}',
+  ].join('\n')
+  assert.deepEqual(parseHandlerInput(strict, 'computerStatus'), {
+    strict: true,
+    required: ['id'],
+    optional: [],
+  })
+
+  const optional = [
+    'const computerUpgradeDaemon: RpcHandler = async (ctx, raw) => {',
+    '  const p = parse(z.object({ id: IdSchema, buildId: z.string().min(1).optional() }).strict(), raw)',
+    '}',
+    'const computerList: RpcHandler = async (ctx, raw) => {',
+    '  const p = parse(z.object({ includeDeleted: z.boolean().optional() }), raw)',
+    '}',
+  ].join('\n')
+  assert.deepEqual(parseHandlerInput(optional, 'computerUpgradeDaemon'), {
+    strict: true,
+    required: ['id'],
+    optional: ['buildId'],
+  })
+  assert.deepEqual(parseHandlerInput(optional, 'computerList'), {
+    strict: false,
+    required: [],
+    optional: ['includeDeleted'],
+  })
+})
+
+test('contract map rejects duplicate or malformed entries', () => {
+  const entry = { method: 'computer/status', strict: true, required: ['id'], optional: [] }
+  assert.throws(() => contractMapFrom([entry, entry]), /duplicate/)
+  assert.throws(() => contractMapFrom([{ method: 'computer/status' }]), /required\/optional/)
+  assert.throws(() => contractMapFrom([]), /non-empty/)
+})
+
 // --- self-coverage assertion (D20 checker hardening, #43485) -----------------
 
 test('self-coverage: repo scan reports no uncovered literals and every scan root contributes', () => {
@@ -264,10 +304,10 @@ test('self-coverage: an undeclared consumer directory fails runCheck end to end'
     for (const file of ['methods.ts', 'computer-routes.ts', 'transient-routes.ts']) {
       copyFileSync(join(repoRoot, 'server', 'src', file), join(temp, 'server', 'src', file))
     }
-    mkdirSync(join(temp, 'fixtures'), { recursive: true })
+    mkdirSync(join(temp, 'server', 'tests', 'fixtures'), { recursive: true })
     copyFileSync(
-      join(repoRoot, 'fixtures', 'computer-rpc-inputs.contract.json'),
-      join(temp, 'fixtures', 'computer-rpc-inputs.contract.json'),
+      join(repoRoot, 'server', 'tests', 'fixtures', 'computer-rpc-inputs.contract.json'),
+      join(temp, 'server', 'tests', 'fixtures', 'computer-rpc-inputs.contract.json'),
     )
     mkdirSync(join(temp, 'tools'), { recursive: true })
     writeFileSync(join(temp, 'tools', 'undeclared-consumer.mjs'), "await rpc.call('computer/status', { id: 1 })\n")

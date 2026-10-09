@@ -1,7 +1,46 @@
 import { expect, test } from '@playwright/test'
 import { STORAGE_KEYS } from '@/constants/config'
 import { InstallConfigResultSchema } from '@/lib/schemas/computers-api'
-import { parseDaemonInstallConfig } from '../../../../deploy/acceptance/environment/computer-identity.mjs'
+
+/**
+ * 本地 `daemonInstallConfig` 解码校验（测试专用）。
+ * 与 deploy/acceptance/environment/computer-identity.mjs 的解析行为一致，但硬边界下不跨模块 import。
+ */
+function parseDaemonInstallConfig(value: string): {
+  computerId: number
+  serverUrl: string
+  enrollmentCode: string
+} {
+  if (typeof value !== 'string' || !value.startsWith('beecodeai_')) {
+    throw new Error('computer/installConfig returned an invalid daemonInstallConfig')
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(Buffer.from(value.slice('beecodeai_'.length), 'base64url').toString('utf8'))
+  } catch {
+    throw new Error('computer/installConfig returned an invalid daemonInstallConfig')
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('computer/installConfig returned an invalid daemonInstallConfig')
+  }
+  const record = parsed as Record<string, unknown>
+  if (
+    Object.keys(record).sort().join(',') !== 'computerId,enrollmentCode,serverUrl' ||
+    !Number.isSafeInteger(record.computerId) ||
+    (record.computerId as number) <= 0 ||
+    typeof record.serverUrl !== 'string' ||
+    new URL(record.serverUrl).origin !== record.serverUrl ||
+    typeof record.enrollmentCode !== 'string' ||
+    !/^[A-Za-z0-9_-]{12}$/.test(record.enrollmentCode)
+  ) {
+    throw new Error('computer/installConfig returned an invalid daemonInstallConfig')
+  }
+  return {
+    computerId: record.computerId as number,
+    serverUrl: record.serverUrl,
+    enrollmentCode: record.enrollmentCode,
+  }
+}
 
 const serverUrl = process.env.PLAYWRIGHT_SERVER_URL
 const webappUrl = process.env.PLAYWRIGHT_BASE_URL

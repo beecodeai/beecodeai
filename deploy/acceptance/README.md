@@ -6,7 +6,7 @@
 ## 跨端 RPC 入参合同检查（D20）
 
 人侧 `computer/*` RPC 的入参键由 Server handler 内联 zod schema 派生，共享单一来源为
-[`fixtures/computer-rpc-inputs.contract.json`](../../fixtures/computer-rpc-inputs.contract.json)。
+[`server/tests/fixtures/computer-rpc-inputs.contract.json`](../../server/tests/fixtures/computer-rpc-inputs.contract.json)。
 Server 侧 `npm test` 通过 `server/tests/computer-rpc-input-contract.test.ts` 锁定
 「schema ↔ fixture 一致」；消费端由下面的仓库级命令扫描 webapp（src / tests / scripts）与 deploy：
 

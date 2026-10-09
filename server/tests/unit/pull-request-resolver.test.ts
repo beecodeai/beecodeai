@@ -12,10 +12,7 @@ type Ref = {
 type CorpusCase = { input: string; expected: Ref | null }
 
 const corpus = JSON.parse(
-  readFileSync(
-    new URL('../../../fixtures/pull-request-links.corpus.json', import.meta.url),
-    'utf8',
-  ),
+  readFileSync(new URL('../fixtures/pull-request-links.corpus.json', import.meta.url), 'utf8'),
 ) as { cases: CorpusCase[] }
 
 describe('pull request URL corpus', () => {

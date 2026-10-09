@@ -7,9 +7,9 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createGzip } from 'node:zlib'
-import { LocalModelGateway } from '../../../../daemon/src/local-model-gateway/gateway'
-import { PerformanceStore } from '../../../../daemon/src/model-performance/store'
-import { DaemonTunnelClient } from '../../../../daemon/src/transport/daemon-tunnel-client'
+import { LocalModelGateway } from '../../../src/local-model-gateway/gateway'
+import { PerformanceStore } from '../../../src/model-performance/store'
+import { DaemonTunnelClient } from '../../../src/transport/daemon-tunnel-client'
 import { buildSeamApp } from './app'
 
 function required(name: string): string {

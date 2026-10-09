@@ -2,10 +2,9 @@ import { spawn } from 'node:child_process'
 import { createWriteStream } from 'node:fs'
 import { mkdir, rm, stat } from 'node:fs/promises'
 import { createServer } from 'node:net'
-import { basename, isAbsolute, join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { buildDatabaseName } from '../../../deploy/acceptance/environment/database.mjs'
 
 const COMPUTER_MARKER = 'ST5_COMPUTER_CREATED '
 const NETWORK_MARKER = 'LOCAL_ACCEPTANCE_NETWORK '
@@ -17,6 +16,7 @@ const NETWORK_FIELDS = [
   'daemonPort',
   'daemonUrl',
   'dataRoot',
+  'databaseName',
   'serverPort',
   'serverUrl',
   'webappPort',
@@ -35,7 +35,7 @@ export function parseNetworkMarker(line, prefix) {
     throw new Error(`${prefix.trim()} marker must contain an object`)
   if (Object.keys(value).sort().join(',') !== NETWORK_FIELDS.join(','))
     throw new Error(`${prefix.trim()} marker contains unexpected fields`)
-  for (const key of ['serverUrl', 'daemonUrl', 'webappUrl', 'dataRoot'])
+  for (const key of ['serverUrl', 'daemonUrl', 'webappUrl', 'dataRoot', 'databaseName'])
     if (typeof value[key] !== 'string' || value[key].length === 0)
       throw new Error(`${prefix.trim()} marker contains invalid ${key}`)
   for (const key of ['serverPort', 'daemonPort', 'webappPort'])
@@ -209,10 +209,6 @@ function runPrefix() {
   return `st5-${stamp}-${crypto.randomUUID().slice(0, 8)}`
 }
 
-export function databaseNameFromDataRoot(dataRoot) {
-  return buildDatabaseName(basename(dataRoot))
-}
-
 function exitFailure(exitPromise, name) {
   return exitPromise.then((result) => {
     throw new Error(`${name} exited (${result.code === null ? result.signal : result.code})`)
@@ -278,7 +274,9 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
     const environmentCommand = options.environmentCommand ?? {
       command: process.execPath,
       args: [
-        join(webappRoot, 'tests', 'e2e', 'system', 'local-environment.mjs'),
+        join(webappRoot, '..', 'deploy', 'acceptance', 'bin', 'beecodeai-runtime-test.mjs'),
+        'environment',
+        'start',
         '--defer-computer',
         ...(keepData ? ['--keep-data'] : []),
       ],
@@ -377,7 +375,7 @@ export async function runRealEnvironmentE2E(argv = process.argv.slice(2), option
           ST5_HUMAN_BOOTSTRAP_CODE: HUMAN_BOOTSTRAP_CODE,
           ST5_HUMAN_EMAIL: HUMAN_EMAIL,
           ST5_HUMAN_PASSWORD: HUMAN_PASSWORD,
-          ST5_DATABASE_NAME: databaseNameFromDataRoot(networkMarker.dataRoot),
+          ST5_DATABASE_NAME: networkMarker.databaseName,
           ST5_PHASE: phase,
           ...(phase === 'business' ? { ST5_COMPUTER_ID: markerId } : {}),
         },

@@ -2,13 +2,48 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Hono } from 'hono'
-import { buildApp } from '../../../../daemon/src/app-builder'
-import { createRouter } from '../../../../daemon/src/router-setup'
-import { SessionStreamBuffer } from '../../../../daemon/src/session/buffer'
-import { SessionMessageWriter } from '../../../../daemon/src/session/message-store/sqlite-store'
-import { SessionRegistry } from '../../../../daemon/src/session/registry'
-import { SessionManager } from '../../../../daemon/src/session-manager/session-manager'
-import { SEAM_BINARY_PAYLOAD, SEAM_LARGE_PATH, SEAM_SESSION_ID, seamLargeStream } from './payload'
+import { buildApp } from '../../../src/app-builder'
+import { createRouter } from '../../../src/router-setup'
+import { SessionStreamBuffer } from '../../../src/session/buffer'
+import { SessionMessageWriter } from '../../../src/session/message-store/sqlite-store'
+import { SessionRegistry } from '../../../src/session/registry'
+import { SessionManager } from '../../../src/session-manager/session-manager'
+
+/**
+ * Server 侧 seam 期望（server/tests/fixtures/seam-payload.ts）经 spawn env 传入；
+ * daemon 夹具不再 import server 模块。大流生成器与 server 的 digest oracle 是两个独立实现，
+ * 规则必须一致：第 i 字节 = i % 251。
+ */
+const SEAM_LARGE_CHUNK_BYTES = 64 * 1024
+const SEAM_SESSION_ID = Number(requiredEnv('SEAM_SESSION_ID'))
+const SEAM_BINARY_PAYLOAD = requiredEnv('SEAM_BINARY_PAYLOAD')
+const SEAM_LARGE_PATH = requiredEnv('SEAM_LARGE_PATH')
+
+function requiredEnv(name: string): string {
+  const value = process.env[name]
+  if (!value) throw new Error(`missing env ${name}`)
+  return value
+}
+
+function seamLargeStream(sizeBytes: number, onCancel?: () => void): ReadableStream<Uint8Array> {
+  let offset = 0
+  return new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (offset >= sizeBytes) {
+        controller.close()
+        return
+      }
+      const length = Math.min(SEAM_LARGE_CHUNK_BYTES, sizeBytes - offset)
+      const chunk = Buffer.allocUnsafe(length)
+      for (let index = 0; index < length; index += 1) chunk[index] = (offset + index) % 251
+      offset += length
+      controller.enqueue(chunk)
+    },
+    cancel() {
+      onCancel?.()
+    },
+  })
+}
 
 export interface SeamAppOptions {
   computerId: number
