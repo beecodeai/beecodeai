@@ -422,6 +422,7 @@ export class SessionMessageReader {
   private readonly listNormalizedAfterStmt: Statement<unknown, SQLQueryBindings[]>
   private readonly listAfterStmt: Statement<unknown, SQLQueryBindings[]>
   private readonly listAfterUnboundedStmt: Statement<unknown, SQLQueryBindings[]>
+  private readonly listControlFactsStmt: Statement<unknown, SQLQueryBindings[]>
   private readonly listNormalizedPageStmt: Statement<unknown, SQLQueryBindings[]>
   private readonly listNormalizedRangeStmt: Statement<unknown, SQLQueryBindings[]>
   private readonly maxSeqStmt: Statement<unknown, SQLQueryBindings[]>
@@ -441,6 +442,12 @@ export class SessionMessageReader {
     this.listAfterUnboundedStmt = this.db.prepare(/* sql */ `
       SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
       FROM messages WHERE seq > ? ORDER BY seq ASC
+    `)
+    // 恢复分类只需要 raw control_fact；直接收窄到索引（idx_messages_kind_seq）后
+    // 再筛 contentType，避免把整份会话（含大块 sdk_message）读进内存 JSON.parse。
+    this.listControlFactsStmt = this.db.prepare(/* sql */ `
+      SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
+      FROM messages WHERE kind = 'raw' AND contentType = 'control_fact' AND seq > ? ORDER BY seq ASC
     `)
     this.listNormalizedPageStmt = this.db.prepare(/* sql */ `
       SELECT seq, createdAt, runtimeType, kind, contentType, refSeq, content
@@ -467,6 +474,12 @@ export class SessionMessageReader {
 
   listAfterUnbounded(afterSeq: number): SessionMessage[] {
     const rows = this.listAfterUnboundedStmt.all(afterSeq) as MessageRow[]
+    return rows.map((row) => rowToSessionMessage(row, this.sessionId))
+  }
+
+  /** 只读 raw control_fact 行，供重启恢复分类使用。 */
+  listControlFacts(afterSeq: number): SessionMessage[] {
+    const rows = this.listControlFactsStmt.all(afterSeq) as MessageRow[]
     return rows.map((row) => rowToSessionMessage(row, this.sessionId))
   }
 
@@ -508,6 +521,7 @@ export class SessionMessageReader {
     this.listNormalizedAfterStmt.finalize()
     this.listAfterStmt.finalize()
     this.listAfterUnboundedStmt.finalize()
+    this.listControlFactsStmt.finalize()
     this.listNormalizedPageStmt.finalize()
     this.listNormalizedRangeStmt.finalize()
     this.maxSeqStmt.finalize()

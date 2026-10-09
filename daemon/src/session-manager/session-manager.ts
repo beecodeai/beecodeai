@@ -95,6 +95,11 @@ export interface SessionManagerOptions {
   resolveGitStatus?(sessionId: number, relationship?: EnsureSessionRequest): Promise<unknown>
   resolveWorkdir?(sessionId: number, relationship?: EnsureSessionRequest): Promise<string>
   resolveCheckpoint?(sessionId: number): SessionCheckpoint | undefined
+  /**
+   * 恢复前分类：返回 true 表示该会话有真实工作（未收口 turn 或未消费 Task Event），
+   * 需要物化 runtime；false 表示可以 no-op 直接确认。未注入时一律按 true（照常 prepare）。
+   */
+  classifyRecovery?(request: EnsureSessionRequest): Promise<boolean>
   operationDeadlineMs?: number
   messageStoreBusyTimeoutMs?: number
 }
@@ -122,6 +127,7 @@ export class SessionManager {
   private readonly resolveGitStatus?: SessionManagerOptions['resolveGitStatus']
   private readonly resolveWorkdir?: SessionManagerOptions['resolveWorkdir']
   private readonly resolveCheckpoint: NonNullable<SessionManagerOptions['resolveCheckpoint']>
+  private readonly classifyRecovery?: SessionManagerOptions['classifyRecovery']
   private readonly operationDeadlineMs: number
   private readonly messageStoreBusyTimeoutMs: number
 
@@ -138,29 +144,51 @@ export class SessionManager {
     this.resolveGitStatus = options.resolveGitStatus
     this.resolveWorkdir = options.resolveWorkdir
     this.resolveCheckpoint = options.resolveCheckpoint ?? (() => undefined)
+    this.classifyRecovery = options.classifyRecovery
     this.operationDeadlineMs = options.operationDeadlineMs ?? 5_000
     this.messageStoreBusyTimeoutMs = options.messageStoreBusyTimeoutMs ?? 250
   }
 
-  async ensure(
-    request: EnsureSessionRequest,
-  ): Promise<
-    | { status: 'accepted'; lastStatus: 'preparing' }
-    | { status: 'already_exists'; lastStatus: 'idle' | 'turn_running' | 'turn_error' }
+  async ensure(request: EnsureSessionRequest): Promise<
+    | {
+        status: 'accepted'
+        lastStatus: 'preparing' | 'idle'
+        disposition: 'started' | 'noop'
+      }
+    | {
+        status: 'already_exists'
+        lastStatus: 'idle' | 'turn_running' | 'turn_error'
+        disposition: 'started'
+      }
   > {
     if (!this.accepting)
       throw new RpcError('SessionUnavailable', '会话服务正在关闭，暂时无法创建会话')
     const existing = this.entries.get(request.sessionId)
     if (existing) {
       this.assertSameRelationship(existing, request)
-      if (existing.state === 'preparing') return { status: 'accepted', lastStatus: 'preparing' }
+      if (existing.state === 'preparing')
+        return { status: 'accepted', lastStatus: 'preparing', disposition: 'started' }
       if (existing.state === 'active' && existing.runtime)
         return {
           status: 'already_exists',
           lastStatus: existing.runtime.status(),
+          disposition: 'started',
         }
       throw new RpcError('SessionUnavailable', `会话 ${request.sessionId} 无法就绪`)
     }
+
+    // 没有 entry：可能只是 daemon 重启后的一次目标态恢复。只有确实有工作
+    // （未收口 turn 或未消费 Task Event）才物化 runtime，否则直接确认，保持 idle。
+    const hasWork = this.classifyRecovery
+      ? await this.classifyRecovery(request).catch((error) => {
+          console.error(
+            `[session-manager] recovery classification failed for ${request.sessionId}:`,
+            error,
+          )
+          return true
+        })
+      : true
+    if (!hasWork) return { status: 'accepted', lastStatus: 'idle', disposition: 'noop' }
 
     const abort = new AbortController()
     const entry: SessionEntry = {
@@ -177,7 +205,7 @@ export class SessionManager {
     entry.background = background
     this.entries.set(request.sessionId, entry)
     this.onStatusChanged(request.sessionId, 'preparing')
-    return { status: 'accepted', lastStatus: 'preparing' }
+    return { status: 'accepted', lastStatus: 'preparing', disposition: 'started' }
   }
 
   private acquireMessageUser(sessionId: number): () => void {

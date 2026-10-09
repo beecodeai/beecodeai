@@ -100,6 +100,9 @@ export async function startDaemonSeamHarness(
     initialInstanceId?: string
     /** 注册前 DB 里的旧 lastReportSeq（用于验证回退恢复该值）。 */
     initialLastReportSeq?: number
+    /** 注入隧道依赖：实例变更后的 desired-ended stop / active 恢复触发。 */
+    enqueueComputer?: (computerId: number) => void
+    recoverComputer?: (computerId: number) => void
   } = {},
 ): Promise<DaemonSeamHarness> {
   const computerId = options.computerId ?? 4242
@@ -138,7 +141,18 @@ export async function startDaemonSeamHarness(
     isTunnelReachable: (computerId) => tunnelReachable(computerId),
   })
   const registry = new DaemonTunnelRegistry(
-    { db, secretBox, committedChanges, computerReachability },
+    {
+      db,
+      secretBox,
+      committedChanges,
+      computerReachability,
+      ...(options.enqueueComputer === undefined
+        ? {}
+        : { enqueueComputer: options.enqueueComputer }),
+      ...(options.recoverComputer === undefined
+        ? {}
+        : { recoverComputer: options.recoverComputer }),
+    },
     options.registryOptions ?? {},
   )
   tunnelReachable = (computerId) => registry.isReachable(computerId)

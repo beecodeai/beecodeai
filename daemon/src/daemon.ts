@@ -317,6 +317,18 @@ export class Daemon {
           },
           terminateWorker: (sessionId) => runtimeWorkerRegistry.terminateForAcceptance(sessionId),
           scheduleAbnormalExit,
+          scheduleGracefulExit: () => {
+            // 只用于验收：走与 SIGTERM 相同的优雅停机（drainRuntimes -> 写 SessionTerminated），
+            // 再以非零码退出，让本地 supervisor 像 systemd 一样把 Daemon 拉起来。
+            // setImmediate 让当前 HTTP 响应先 flush，否则 close 传输会把响应一起带走，
+            // Server 侧误报 OutcomeUnknown。
+            setImmediate(() => {
+              void this.lifecycle
+                .stop()
+                .catch((error) => console.error('[acceptance] graceful stop failed:', error))
+                .finally(() => process.exit(1))
+            })
+          },
         },
         sessionManager,
         pullRequestOperations: createPullRequestExecutionOperations({

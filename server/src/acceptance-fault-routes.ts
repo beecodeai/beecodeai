@@ -100,7 +100,28 @@ const terminateDaemon: RpcHandler = async (ctx, raw) => {
   )
 }
 
+const restartDaemonGracefully: RpcHandler = async (ctx, raw) => {
+  const request = parse(
+    z.object({ computerId: IdSchema, daemonInstanceId: daemonInstanceIdSchema }),
+    raw,
+  )
+  const destination = await target(ctx, request.computerId, request.daemonInstanceId)
+  return call(
+    ctx,
+    destination,
+    'acceptance/terminateSelfGracefully',
+    request,
+    z.object({
+      status: z.literal('scheduled'),
+      computerId: z.literal(request.computerId),
+      daemonInstanceId: z.literal(request.daemonInstanceId),
+      exitCode: z.literal(1),
+    }),
+  )
+}
+
 export function registerAcceptanceFaultRoutes(register: Register): void {
   register('acceptance/terminateWorker', terminateWorker)
   register('acceptance/terminateDaemon', terminateDaemon)
+  register('acceptance/restartDaemonGracefully', restartDaemonGracefully)
 }

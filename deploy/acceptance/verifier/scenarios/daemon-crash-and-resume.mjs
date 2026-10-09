@@ -40,8 +40,14 @@ export async function waitForNewDaemonGeneration(
       async () => {
         try {
           const status = await context.client.computerStatus(context.computerId)
-          if (status?.computerId !== context.computerId || !nonempty(status.instanceId)) {
+          if (status?.computerId !== context.computerId) {
             throw new AcceptanceInvalidError('New Daemon registered an invalid Computer identity')
+          }
+          // computer/status 在 Daemon 不可达时返回 online=false 且不带 instanceId，
+          // 这是重启窗口，不是非法身份；旧实现会在此直接判 invalid。
+          if (status.online !== true || !nonempty(status.instanceId)) {
+            lastObservation = 'offline'
+            return undefined
           }
           return status.instanceId !== oldInstanceId ? status : undefined
         } catch (error) {

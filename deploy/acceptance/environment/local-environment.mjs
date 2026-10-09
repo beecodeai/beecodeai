@@ -79,7 +79,9 @@ function childFailure(name, child, isStopping) {
 
 export async function startLocalAcceptanceEnvironment(
   options,
-  { build = true, onWebSetupReady, maxDaemonRestarts = 2 } = {},
+  // full profile 有 3 个需要重启 Daemon 的用例（daemon-crash-and-resume、
+  // daemon-crash-continuation、daemon-graceful-continuation），预算取 4 留一次余量。
+  { build = true, onWebSetupReady, maxDaemonRestarts = 4 } = {},
 ) {
   let stopping = false
   let cleanupPromise

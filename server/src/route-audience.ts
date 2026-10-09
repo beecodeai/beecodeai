@@ -120,7 +120,11 @@ const HUMAN_OR_AGENT = new Set<string>([
 
 const routeAudience = new Map<string, RouteAudience>()
 for (const method of SERVER_METHODS) routeAudience.set(method, 'human')
-for (const method of ['acceptance/terminateWorker', 'acceptance/terminateDaemon'])
+for (const method of [
+  'acceptance/terminateWorker',
+  'acceptance/terminateDaemon',
+  'acceptance/restartDaemonGracefully',
+])
   routeAudience.set(method, 'human')
 for (const method of PUBLIC) routeAudience.set(method, 'public')
 for (const method of ENROLLMENT) routeAudience.set(method, 'enrollment')

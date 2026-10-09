@@ -1,0 +1,214 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  SessionMessageReader,
+  SessionMessageWriter,
+} from '../../src/session/message-store/sqlite-store'
+import { shouldContinueFromFacts } from '../../src/session/restart-continuation'
+
+const dirs: string[] = []
+afterEach(async () => {
+  for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true })
+})
+
+type Fact = Record<string, unknown>
+type RawEntry = { rawContentType: string; rawContent: unknown }
+type Entry = Fact | RawEntry
+
+async function decide(facts: Entry[]): Promise<boolean> {
+  const dir = await mkdtemp(join(tmpdir(), 'restart-continuation-'))
+  dirs.push(dir)
+  const path = join(dir, 'store.sqlite')
+  const writer = new SessionMessageWriter(1, path)
+  for (const fact of facts) {
+    const isRaw = 'rawContentType' in fact
+    writer.append(
+      {
+        runtimeType: 'test',
+        kind: 'raw',
+        contentType: isRaw ? fact.rawContentType : 'control_fact',
+        refSeq: null,
+        content: JSON.stringify(isRaw ? fact.rawContent : fact),
+      },
+      [],
+    )
+  }
+  writer.close()
+  const reader = new SessionMessageReader(1, path)
+  try {
+    return shouldContinueFromFacts(reader.listAfterUnbounded(0))
+  } finally {
+    reader.close()
+  }
+}
+
+const started = { type: 'TurnStarted', turnId: 1 }
+const consumed = { type: 'InputConsumed', inputId: 'evt:1' }
+const completed = { type: 'TurnEnded', outcome: 'completed', turnId: 1 }
+const interrupted = { type: 'TurnEnded', outcome: 'completed', turnId: 1, interrupted: true }
+function terminated(reason: string, closeCause?: string, status?: string): Fact {
+  return {
+    type: 'SessionTerminated',
+    reason,
+    ...(closeCause === undefined
+      ? {}
+      : { closeInfo: { closeCause, ...(status === undefined ? {} : { status }) } }),
+  }
+}
+
+describe('shouldContinueFromFacts', () => {
+  it('graceful-turn-running -> continue', async () => {
+    expect(
+      await decide([
+        started,
+        consumed,
+        interrupted,
+        terminated('closed', 'daemon_shutdown', 'turn-running'),
+      ]),
+    ).toBe(true)
+  })
+  it('graceful-preparing-input (qwencode window) -> continue', async () => {
+    expect(await decide([consumed, terminated('closed', 'daemon_shutdown', 'preparing')])).toBe(
+      true,
+    )
+  })
+  it('graceful-preparing-noinput -> no', async () => {
+    expect(await decide([terminated('closed', 'daemon_shutdown', 'preparing')])).toBe(false)
+  })
+  it('graceful-completed -> no', async () => {
+    expect(
+      await decide([started, consumed, completed, terminated('closed', 'daemon_shutdown', 'idle')]),
+    ).toBe(false)
+  })
+  it('user-interrupt-idle -> no', async () => {
+    expect(
+      await decide([started, consumed, interrupted, terminated('closed', 'manual', 'idle')]),
+    ).toBe(false)
+  })
+  it('hard-crash (no terminal) -> continue', async () => {
+    expect(await decide([started, consumed])).toBe(true)
+  })
+  it('worker-dead -> no', async () => {
+    expect(await decide([started, consumed, completed, terminated('dead')])).toBe(false)
+  })
+  it('user-close -> no', async () => {
+    expect(
+      await decide([started, interrupted, terminated('closed', 'manual', 'turn-running')]),
+    ).toBe(false)
+  })
+  it('idle-timeout -> no', async () => {
+    expect(await decide([terminated('closed', 'idle_timeout', 'idle')])).toBe(false)
+  })
+  it('prior-dead + new-open -> continue', async () => {
+    expect(await decide([terminated('dead'), started, consumed])).toBe(true)
+  })
+  it('shut-prior + new-open -> continue', async () => {
+    expect(await decide([terminated('closed', 'daemon_shutdown', 'idle'), started, consumed])).toBe(
+      true,
+    )
+  })
+  it('prior-completed + new completed -> no', async () => {
+    expect(
+      await decide([terminated('closed', 'manual', 'idle'), started, consumed, completed]),
+    ).toBe(false)
+  })
+  it('prior-shutdown + new generation completed -> no (v9 misjudged this as continue)', async () => {
+    expect(
+      await decide([
+        started,
+        consumed,
+        interrupted,
+        terminated('closed', 'daemon_shutdown', 'turn-running'),
+        started,
+        consumed,
+        completed,
+      ]),
+    ).toBe(false)
+  })
+  it('listControlFacts returns only raw control facts', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'restart-continuation-'))
+    dirs.push(dir)
+    const path = join(dir, 'store.sqlite')
+    const writer = new SessionMessageWriter(1, path)
+    writer.append(
+      {
+        runtimeType: 'test',
+        kind: 'raw',
+        contentType: 'sdk_message',
+        refSeq: null,
+        content: JSON.stringify({ role: 'assistant', content: 'large' }),
+      },
+      [],
+    )
+    writer.append(
+      {
+        runtimeType: 'test',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'TurnStarted', turnId: 1 }),
+      },
+      [],
+    )
+    writer.close()
+    const reader = new SessionMessageReader(1, path)
+    try {
+      expect(reader.listAfterUnbounded(0)).toHaveLength(2)
+      const facts = reader.listControlFacts(0)
+      expect(facts).toHaveLength(1)
+      expect(facts[0]?.contentType).toBe('control_fact')
+    } finally {
+      reader.close()
+    }
+  })
+
+  it('legacy fact names are normalized: completed legacy turn + legacy terminal -> no', async () => {
+    expect(
+      await decide([
+        { type: 'TurnStarted', turnId: 1 },
+        { type: 'InputConsumed', inputId: 'evt:1' },
+        { type: 'turn-ended', outcome: 'completed', turnId: 1 },
+        {
+          type: 'session-terminal',
+          reason: 'closed',
+          closeInfo: { closeCause: 'idle_timeout', status: 'idle' },
+        },
+      ]),
+    ).toBe(false)
+  })
+  it('double graceful shutdown masks the first interrupted turn -> continue', async () => {
+    expect(
+      await decide([
+        started,
+        consumed,
+        interrupted,
+        terminated('closed', 'daemon_shutdown', 'turn-running'),
+        terminated('closed', 'daemon_shutdown', 'idle'),
+      ]),
+    ).toBe(true)
+  })
+  it('dead terminal masks an earlier shutdown interruption -> continue', async () => {
+    expect(
+      await decide([
+        started,
+        consumed,
+        interrupted,
+        terminated('closed', 'daemon_shutdown', 'turn-running'),
+        terminated('dead'),
+      ]),
+    ).toBe(true)
+  })
+  it('shutdown interruption followed by a raw continuation prompt then crash -> continue', async () => {
+    expect(
+      await decide([
+        started,
+        consumed,
+        interrupted,
+        terminated('closed', 'daemon_shutdown', 'turn-running'),
+        { rawContentType: 'user_prompt', rawContent: { role: 'user', content: 'continue' } },
+      ]),
+    ).toBe(true)
+  })
+})

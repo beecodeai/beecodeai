@@ -12,6 +12,8 @@ import { readRuntimeInfoWithConvergence } from './runtime-info.mjs'
 import { closeActiveSuiteSessions } from './scenario-support.mjs'
 import * as closeResume from './scenarios/close-and-resume.mjs'
 import * as daemonCrash from './scenarios/daemon-crash-and-resume.mjs'
+import * as daemonCrashContinuation from './scenarios/daemon-crash-continuation.mjs'
+import * as daemonGracefulContinuation from './scenarios/daemon-graceful-continuation.mjs'
 import * as followUp from './scenarios/follow-up-and-tool.mjs'
 import * as interrupt from './scenarios/interrupt-and-continue.mjs'
 import * as kickoff from './scenarios/kickoff.mjs'
@@ -25,6 +27,8 @@ const scenarios = Object.freeze([
   closeResume,
   workerCrash,
   daemonCrash,
+  daemonCrashContinuation,
+  daemonGracefulContinuation,
 ])
 
 const promptKeysByScenario = Object.freeze({
@@ -34,6 +38,8 @@ const promptKeysByScenario = Object.freeze({
   'close-and-resume': ['closeBefore', 'closeAfter'],
   'worker-crash-recovery': ['workerRemember', 'workerActive', 'workerAfter'],
   'daemon-crash-and-resume': ['daemonRemember', 'daemonActive', 'daemonAfter'],
+  'daemon-crash-continuation': ['daemonRemember', 'interrupt'],
+  'daemon-graceful-continuation': ['daemonRemember', 'interrupt'],
 })
 
 export function selectScenarioNames(profile) {

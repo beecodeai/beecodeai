@@ -149,7 +149,12 @@ export async function runLocalCommand(options) {
           reportRoot: environment.reportRoot,
           fixtureRepoRoot: environment.fixtureRepoRoot,
           computerId: environment.computerId,
-          target: { mode: 'local-source', targetId: environment.environmentId },
+          target: {
+            mode: 'local-source',
+            targetId: environment.environmentId,
+            // 仅本地源码模式：verifier 与 daemon 同机，失败时可直接读 Message Store 采集事实。
+            daemonDataDir: join(environment.root, 'daemon'),
+          },
         },
         new ProductClient({
           serverUrl: environment.network.serverUrl,

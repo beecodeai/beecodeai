@@ -10,6 +10,7 @@ const SRC = join(HERE, '../src')
 
 const FINAL_ROUTE_MANIFEST = `
 daemon/acceptance/terminateSelf
+daemon/acceptance/terminateSelfGracefully
 daemon/acceptance/terminateWorker
 daemon/agent/modelOptions
 daemon/codebuddy/authCancel
@@ -91,6 +92,7 @@ describe('daemon ownership cutover', () => {
           getIdentity: () => ({ computerId: 1, daemonInstanceId: 'instance-1' }),
           terminateWorker: async (sessionId) => ({ sessionId, instanceId: 'worker-1' }),
           scheduleAbnormalExit: () => {},
+          scheduleGracefulExit: () => {},
         },
       }).list(),
     ).toEqual(FINAL_ROUTE_MANIFEST)

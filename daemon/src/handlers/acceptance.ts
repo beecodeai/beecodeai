@@ -12,6 +12,8 @@ export interface AcceptanceOperations {
   getIdentity(): { computerId: number; daemonInstanceId: string }
   terminateWorker(sessionId: number): Promise<{ sessionId: number; instanceId: string }>
   scheduleAbnormalExit(): void
+  /** 走与 SIGTERM 相同的优雅停机路径（drainRuntimes），随后以非零码退出让 supervisor 重启。 */
+  scheduleGracefulExit(): void
 }
 
 function assertCurrentIdentity(
@@ -29,6 +31,7 @@ function assertCurrentIdentity(
 export function createAcceptanceHandlers(operations: AcceptanceOperations): {
   terminateWorker: RpcHandler
   terminateSelf: RpcHandler
+  terminateSelfGracefully: RpcHandler
 } {
   return {
     terminateWorker: async (_ctx, raw) => {
@@ -55,6 +58,21 @@ export function createAcceptanceHandlers(operations: AcceptanceOperations): {
       )
       assertCurrentIdentity(operations, { computerId, daemonInstanceId })
       ctx.deferAfterResponse(operations.scheduleAbnormalExit)
+      return {
+        status: 'scheduled' as const,
+        computerId,
+        daemonInstanceId,
+        exitCode: 1 as const,
+      }
+    },
+    terminateSelfGracefully: async (ctx, raw) => {
+      const { computerId, daemonInstanceId } = parseInbound(
+        'daemon/acceptance/terminateSelfGracefully',
+        terminateSelfSchema,
+        raw,
+      )
+      assertCurrentIdentity(operations, { computerId, daemonInstanceId })
+      ctx.deferAfterResponse(operations.scheduleGracefulExit)
       return {
         status: 'scheduled' as const,
         computerId,

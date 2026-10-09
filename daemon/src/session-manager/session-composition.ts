@@ -33,7 +33,12 @@ import {
 } from '../services/task-paths'
 import { cloneRepo, prepareWorkdir, prepareWorkdirForAgent } from '../services/workdir'
 import { buildWorkerInitialization } from '../services/worker-initialization'
+import { SessionMessageReader } from '../session/message-store/sqlite-store'
 import type { SessionRegistry } from '../session/registry'
+import {
+  RESTART_CONTINUATION_PROMPT,
+  shouldContinueFromFacts,
+} from '../session/restart-continuation'
 import { extractMentionedRepoIds } from '../utils/markdown-mentions'
 import { SessionAttachmentMaterializer } from './attachment-materializer'
 import { EventAdmissionCoordinator } from './event-admission-coordinator'
@@ -157,6 +162,25 @@ export async function prepareExecutionWorkdir(
 
 function resumableRuntimeId(options: SessionCompositionOptions, sessionId: number) {
   return getSessionCheckpoint(options.db, sessionId)?.runtimeSessionId ?? null
+}
+
+/**
+ * 读本机 Message Store，判断该会话上一代是否被 daemon 重启中断、需要自动续跑。
+ * 读失败按需要续跑处理：宁可多拉起一次 runtime，也不要把已经受理的工作丢掉。
+ */
+function shouldContinueAfterRestart(sessionId: number, taskId: number): boolean {
+  const storePath = join(taskSessionsDir(taskId), `${sessionId}.sqlite`)
+  if (!existsSync(storePath)) return false
+  let reader: SessionMessageReader | undefined
+  try {
+    reader = new SessionMessageReader(sessionId, storePath)
+    return shouldContinueFromFacts(reader.listControlFacts(0))
+  } catch (error) {
+    console.error(`[recovery] continuation classification failed for ${sessionId}:`, error)
+    return true
+  } finally {
+    reader?.close()
+  }
 }
 
 type ExecutionContext = Awaited<ReturnType<SessionServerClient['getExecutionContext']>>
@@ -458,6 +482,27 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     }
   }
 
+  /**
+   * ensure 没有 entry 时的恢复分类：有未收口 turn（要续跑）或有未消费 Task Event（要投递）
+   * 才物化 runtime；两者都没有就 no-op，避免 daemon 重启时把所有 idle 会话一起拉起。
+   * 判定只读，不推进水位、不物化附件。
+   */
+  const classifyRecovery = async (request: EnsureSessionRequest): Promise<boolean> => {
+    if (shouldContinueAfterRestart(request.sessionId, request.taskId)) return true
+    try {
+      const checkpoint = getSessionCheckpoint(options.db, request.sessionId)
+      const page = await configuredClient(options).catchUpTaskEvents(
+        request.sessionId,
+        checkpoint?.lastConsumedEventId ?? 0,
+        1,
+      )
+      return page.items.length > 0
+    } catch (error) {
+      console.error(`[recovery] task event classification failed for ${request.sessionId}:`, error)
+      return true
+    }
+  }
+
   manager = new SessionManager({
     prepare: createSessionPrepare({
       server,
@@ -558,6 +603,15 @@ export function createSessionComposition(options: SessionCompositionOptions): {
             }
             const notice = options.registry.lastTerminalNotice(sessionId)
             if (notice) options.registry.enqueueSessionNotice(sessionId, notice)
+            // daemon 重启中断：resume 原生会话后，用本机 durable 事实判定上一代有未收口 turn，
+            // 排入合成续跑提示，让 Agent 自检后从中断处继续（任务 43964）。
+            const resumeReader = options.registry.get(sessionId)?.messageReader
+            if (
+              runtimeSessionId !== null &&
+              resumeReader &&
+              shouldContinueFromFacts(resumeReader.listControlFacts(0))
+            )
+              options.registry.enqueueSessionNotice(sessionId, RESTART_CONTINUATION_PROMPT)
             startDriver(
               options.registry,
               sessionId,
@@ -594,6 +648,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     },
     resolveLiveBuffer: (sessionId) => options.registry.getStreamBuffer(sessionId),
     resolveCheckpoint: (sessionId) => getSessionCheckpoint(options.db, sessionId),
+    classifyRecovery,
     operationDeadlineMs: options.operationDeadlineMs,
     messageStoreBusyTimeoutMs: options.messageStoreBusyTimeoutMs,
     resolveWorkdir: async (sessionId, activeRelationship) => {

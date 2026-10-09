@@ -11,7 +11,7 @@ import * as runtimeSuite from '../verifier/runtime-suite.mjs'
 
 const { selectScenarioNames } = runtimeSuite
 
-test('selects the four quick cases and adds both crash cases only for full', () => {
+test('selects the four quick cases and adds the restart cases only for full', () => {
   assert.deepEqual(selectScenarioNames('quick'), [
     'kickoff',
     'follow-up-and-tool',
@@ -25,6 +25,8 @@ test('selects the four quick cases and adds both crash cases only for full', () 
     'close-and-resume',
     'worker-crash-recovery',
     'daemon-crash-and-resume',
+    'daemon-crash-continuation',
+    'daemon-graceful-continuation',
   ])
   assert.throws(() => selectScenarioNames('unknown'), /profile/)
 })
