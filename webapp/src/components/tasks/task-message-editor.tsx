@@ -138,11 +138,11 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     // Keep ref in sync
     attachmentsRef.current = attachments
 
-    const [uploading, setUploading] = useState(false)
     const [uploadingAttachments, setUploadingAttachments] = useState<UploadingAttachment[]>([])
     const [failedUploads, setFailedUploads] = useState<FailedUploadAttachment[]>([])
 
-    const setUploadingState = useCallback((value: boolean) => setUploading(value), [])
+    // 在途上传 = 仍有占位附件；支持多个上传批次并行（随时追加）
+    const uploading = uploadingAttachments.length > 0
 
     useEffect(() => {
       onUploadingChange?.(uploading || (blockOnFailedUpload && failedUploads.length > 0))
@@ -214,8 +214,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         }))
         const failedNames: string[] = []
 
-        setUploadingAttachments(pendingAttachments)
-        setUploadingState(true)
+        setUploadingAttachments((current) => [...current, ...pendingAttachments])
 
         await Promise.all(
           files.map(async (file, index) => {
@@ -290,9 +289,8 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
               : `${failedNames.length} 个文件上传失败`,
           )
         }
-        setUploadingState(false)
       },
-      [onAttachmentsChange, setUploadingState, taskId],
+      [onAttachmentsChange, taskId],
     )
 
     const cancelUpload = useCallback((id: number) => {
@@ -334,7 +332,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
     const handleImageChange = useCallback(
       async (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = e.target.files
-        if (disabled || uploading || !files || files.length === 0) return
+        if (disabled || !files || files.length === 0) return
 
         try {
           await uploadFiles(Array.from(files))
@@ -344,13 +342,13 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           }
         }
       },
-      [disabled, uploading, uploadFiles],
+      [disabled, uploadFiles],
     )
 
     const handleFileChange = useCallback(
       async (e: React.ChangeEvent<HTMLInputElement>) => {
         const files = e.target.files
-        if (disabled || uploading || !files || files.length === 0) return
+        if (disabled || !files || files.length === 0) return
 
         try {
           await uploadFiles(Array.from(files))
@@ -360,7 +358,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
           }
         }
       },
-      [disabled, uploading, uploadFiles],
+      [disabled, uploadFiles],
     )
 
     const handleRemoveAttachment = useCallback(
@@ -431,7 +429,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     const handlePaste = useCallback(
       async (e: React.ClipboardEvent) => {
-        if (disabled || uploading) return
+        if (disabled) return
 
         const items = e.clipboardData?.items
         if (!items) return
@@ -449,7 +447,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         e.preventDefault()
         await uploadFiles(imageFiles)
       },
-      [disabled, uploading, uploadFiles],
+      [disabled, uploadFiles],
     )
 
     // ── Drag & Drop ──
@@ -488,14 +486,14 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
         setIsDragging(false)
         dragCounterRef.current = 0
 
-        if (disabled || uploading) return
+        if (disabled) return
 
         const files = e.dataTransfer?.files
         if (!files || files.length === 0) return
 
         await uploadFiles(Array.from(files))
       },
-      [disabled, uploading, uploadFiles],
+      [disabled, uploadFiles],
     )
 
     // ── Credential Picker ──
@@ -536,8 +534,6 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
 
     const hasAttachments =
       attachments.length > 0 || uploadingAttachments.length > 0 || failedUploads.length > 0
-    const actionDisabled = disabled || uploading
-    const attachmentUploadDisabled = actionDisabled
 
     return (
       <div
@@ -594,7 +590,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                   <button
                     type="button"
                     onClick={() => handleRemoveAttachment(att.id)}
-                    disabled={actionDisabled}
+                    disabled={disabled}
                     className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#333] text-white flex items-center justify-center shadow-sm disabled:opacity-50"
                   >
                     <X size={10} />
@@ -625,7 +621,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                   <button
                     type="button"
                     onClick={() => handleRemoveAttachment(att.id)}
-                    disabled={actionDisabled}
+                    disabled={disabled}
                     className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-[#333] text-white flex items-center justify-center shadow-sm disabled:opacity-50"
                   >
                     <X size={10} />
@@ -693,7 +689,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 key={failed.id}
                 type="button"
                 onClick={() => void retryUpload(failed)}
-                disabled={actionDisabled}
+                disabled={disabled}
                 className="relative shrink-0 w-16 h-16 rounded-xl border border-red-300 bg-red-50 text-[10px] text-red-700 flex flex-col items-center justify-center gap-1"
                 title={`重试 ${failed.file.name}`}
               >
@@ -713,7 +709,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             onChange={onTextChange}
             onTriggerMention={onTriggerMention}
             placeholder={placeholder}
-            disabled={actionDisabled}
+            disabled={disabled}
             allowedCategories={allowedCategories}
             onSubmitShortcut={onSubmitShortcut}
           />
@@ -725,26 +721,26 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             <button
               type="button"
               onClick={handlePickImage}
-              disabled={attachmentUploadDisabled}
+              disabled={disabled}
               className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
-              title={uploading ? '上传中...' : '添加图片'}
+              title="添加图片"
             >
-              {uploading ? <Loader2 size={20} className="animate-spin" /> : <ImagePlus size={20} />}
+              <ImagePlus size={20} />
             </button>
             <button
               type="button"
               onClick={handlePickFile}
-              disabled={attachmentUploadDisabled}
+              disabled={disabled}
               className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
-              title={uploading ? '上传中...' : '添加文件'}
+              title="添加文件"
             >
-              {uploading ? <Loader2 size={20} className="animate-spin" /> : <Paperclip size={20} />}
+              <Paperclip size={20} />
             </button>
             {(!allowedCategories || allowedCategories.includes('credential')) && (
               <button
                 type="button"
                 onClick={() => setCredentialPickerOpen(true)}
-                disabled={actionDisabled}
+                disabled={disabled}
                 className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
                 title="引用凭证"
               >
@@ -754,7 +750,7 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
             <button
               type="button"
               onClick={() => setRepoPickerOpen(true)}
-              disabled={actionDisabled}
+              disabled={disabled}
               className="inline-flex items-center justify-center w-9 h-9 rounded-full text-[#999] hover:text-[#333] hover:bg-[#F5F5F5] active:scale-95 transition-all disabled:opacity-50"
               title="引用代码库"
             >
