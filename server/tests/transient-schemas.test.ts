@@ -87,13 +87,10 @@ describe('runtime info transient schema', () => {
     expect(parsed.items[0]).toMatchObject({ latestVersion: '2.1.300', updateAvailable: true })
   })
 
-  it('forwards the update fields to the client and still requires name', () => {
+  it('forwards the update fields to the client without a display name', () => {
     const parsed = runtimeInfoClientResponse.parse({
-      items: [{ ...item, name: 'Claude Code', latestVersion: '2.1.300', updateAvailable: true }],
+      items: [{ ...item, latestVersion: '2.1.300', updateAvailable: true }],
     })
     expect(parsed.items[0]).toMatchObject({ latestVersion: '2.1.300', updateAvailable: true })
-    expect(() =>
-      runtimeInfoClientResponse.parse({ items: [{ ...item, latestVersion: '2.1.300' }] }),
-    ).toThrow()
   })
 })

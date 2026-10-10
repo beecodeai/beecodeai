@@ -13,8 +13,6 @@ export const SECRET_AAD = {
   computersEnrollmentCode: 'computers:enrollmentCode',
 } as const
 
-export type SecretAad = (typeof SECRET_AAD)[keyof typeof SECRET_AAD]
-
 export type SecretColumn = {
   /** 物理表名。 */
   readonly table: string

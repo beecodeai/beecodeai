@@ -69,7 +69,6 @@ export const REPO_READ_SCOPE = {
   'computer/skillRead': { kind: 'none' },
   'computer/status': { kind: 'none' },
   'computer/upgradeDaemon': { kind: 'none' },
-  'credential/copy': { kind: 'none' },
   'credential/create': { kind: 'none' },
   'credential/createTemporary': { kind: 'none' },
   'credential/delete': { kind: 'none' },

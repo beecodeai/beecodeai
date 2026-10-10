@@ -60,7 +60,6 @@ const HUMAN_OR_AGENT = new Set<string>([
   'collection/list',
   'collection/update',
   'comment/create',
-  'credential/copy',
   'credential/create',
   'credential/createTemporary',
   'credential/get',

@@ -31,19 +31,6 @@ export async function isPrivilegedExecutor(db: ServerOrm, author: Author): Promi
   return isPrivilegedExecutorByTask(db, author.id, author.taskId)
 }
 
-export async function isActiveTaskRole(
-  db: ServerOrm,
-  author: Author,
-  taskId: number,
-  role: 'executor' | 'reviewer',
-): Promise<boolean> {
-  if (author.type !== 'agent' || author.taskId !== taskId) return false
-  const [task] = await db.select().from(tasks).where(eq(tasks.id, taskId)).limit(1)
-  if (task?.status !== 'open') return false
-  const roleAgentId = role === 'executor' ? task.executorAgentId : task.reviewerAgentId
-  return roleAgentId === author.id && numberArray(task.agentIds).includes(author.id)
-}
-
 /**
  * 直属父 executor：authorTask 是 open 任务、author 是其 executor 且为在册成员，
  * 且 childTask 的 parentTaskId 指向 authorTask。仅限定直属一层，不含 Repo 校验。

@@ -133,7 +133,9 @@ async function daemon(computerId: number | string, seen: string[], instanceId = 
         )
       } else res.end(JSON.stringify({ success: true }))
     } else if (req.url?.endsWith('/session/ensure'))
-      res.end(JSON.stringify({ status: 'accepted', lastStatus: 'preparing' }))
+      res.end(
+        JSON.stringify({ status: 'accepted', lastStatus: 'preparing', disposition: 'started' }),
+      )
     else if (req.url?.endsWith('/session/eventsAvailable'))
       res.end(JSON.stringify({ status: 'accepted' }))
     else if (req.url?.endsWith('/session/stop')) res.end(JSON.stringify({ status: 'stopped' }))

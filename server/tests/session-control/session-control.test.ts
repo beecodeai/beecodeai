@@ -108,7 +108,9 @@ describe('typed daemon client', () => {
       for await (const chunk of req) chunks.push(chunk)
       seen.body = JSON.parse(Buffer.concat(chunks).toString())
       res.setHeader('content-type', 'application/json')
-      res.end(JSON.stringify({ status: 'accepted', lastStatus: 'preparing' }))
+      res.end(
+        JSON.stringify({ status: 'accepted', lastStatus: 'preparing', disposition: 'started' }),
+      )
     })
     const result = await clientAt(endpoint, { timeoutMs: 100 }).ensure(
       1,
@@ -182,7 +184,13 @@ describe('typed daemon client', () => {
       for await (const _ of req) void _
       res.setHeader('content-type', 'application/json')
       if (req.url?.endsWith('/session/ensure')) {
-        res.end(JSON.stringify({ status: 'already_exists', lastStatus: 'turn_error' }))
+        res.end(
+          JSON.stringify({
+            status: 'already_exists',
+            lastStatus: 'turn_error',
+            disposition: 'started',
+          }),
+        )
         return
       }
       res.end(
@@ -201,7 +209,7 @@ describe('typed daemon client', () => {
     })
     const client = clientAt(endpoint, { timeoutMs: 100 })
     await expect(client.ensure(1, { sessionId: 1, taskId: 1, agentId: 1 }, 'rid')).resolves.toEqual(
-      { status: 'already_exists', lastStatus: 'turn_error' },
+      { status: 'already_exists', lastStatus: 'turn_error', disposition: 'started' },
     )
     await expect(client.status(1, [1], 'rid')).resolves.toMatchObject({
       sessions: [{ sessionId: 1, lastStatus: 'turn_error' }],
@@ -390,7 +398,7 @@ describe('session coordinator reconciliation', () => {
         const path = new URL(String(input)).pathname
         return Response.json(
           path.endsWith('/ensure')
-            ? { status: 'accepted', lastStatus: 'preparing' }
+            ? { status: 'accepted', lastStatus: 'preparing', disposition: 'started' }
             : { status: 'accepted' },
         )
       }) as typeof fetch),
@@ -420,7 +428,7 @@ describe('session coordinator reconciliation', () => {
         paths.push(path)
         return Response.json(
           path.endsWith('/ensure')
-            ? { status: 'accepted', lastStatus: 'preparing' }
+            ? { status: 'accepted', lastStatus: 'preparing', disposition: 'started' }
             : { status: 'accepted' },
         )
       }) as typeof fetch),
@@ -485,7 +493,11 @@ describe('session coordinator reconciliation', () => {
         paths.push(path)
         if (path.endsWith('/ensure')) {
           await blocked
-          return Response.json({ status: 'accepted', lastStatus: 'preparing' })
+          return Response.json({
+            status: 'accepted',
+            lastStatus: 'preparing',
+            disposition: 'started',
+          })
         }
         return Response.json(
           path.endsWith('/stop') ? { status: 'stopped' } : { status: 'accepted' },
@@ -521,7 +533,7 @@ describe('session coordinator reconciliation', () => {
         if (path.endsWith('/ensure') && ++ensureCalls === 1) throw new Error('response lost')
         return Response.json(
           path.endsWith('/ensure')
-            ? { status: 'already_exists', lastStatus: 'idle' }
+            ? { status: 'already_exists', lastStatus: 'idle', disposition: 'started' }
             : { status: 'accepted' },
         )
       }) as typeof fetch),
@@ -551,7 +563,7 @@ describe('session coordinator reconciliation', () => {
         if (path.endsWith('/eventsAvailable')) await eventsBlocked
         return Response.json(
           path.endsWith('/ensure')
-            ? { status: 'accepted', lastStatus: 'preparing' }
+            ? { status: 'accepted', lastStatus: 'preparing', disposition: 'started' }
             : { status: 'accepted' },
         )
       }) as typeof fetch),

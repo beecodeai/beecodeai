@@ -1,7 +1,7 @@
 import { asc, count, desc, eq, gt, min, sql } from 'drizzle-orm'
 import type { ServerOrm } from '../db/database.js'
 import { searchOutbox, searchRebuilds } from '../db/schema.js'
-import { buildIndexName, LEGACY_INDEX_NAME, resolveIndexName } from './index-name.js'
+import { buildIndexName, resolveIndexName } from './index-name.js'
 import {
   type MeilisearchBulkProgress,
   MeilisearchClient,
@@ -393,8 +393,7 @@ export class SearchService implements SearchSystem {
         .limit(1)
       // 只有"该次重建写入的索引名 == 当前配置索引名"时才认为活跃索引可用，否则会把
       // 换名后"新索引不存在"误判为可用，搜索打到不存在的索引而不是干净的 SearchUnavailable。
-      // 迁移前的历史操作行没有 indexName，实际按 LEGACY_INDEX_NAME 构建，故一并回落。
-      const finishedIndex = finished?.indexName ?? LEGACY_INDEX_NAME
+      const finishedIndex = finished?.indexName
       if (finished?.status === 'succeeded' && finishedIndex === this.indexName)
         this.activeIndex = true
       await this.refreshHealth()
@@ -472,7 +471,7 @@ export class SearchService implements SearchSystem {
       this.lastBulkProgress = null
       return null
     }
-    const buildIndex = buildIndexName(rebuild.indexName ?? LEGACY_INDEX_NAME, rebuild.id)
+    const buildIndex = buildIndexName(rebuild.indexName, rebuild.id)
     let current: MeilisearchBulkProgress | null
     try {
       current = await this.client.bulkProgress(buildIndex)

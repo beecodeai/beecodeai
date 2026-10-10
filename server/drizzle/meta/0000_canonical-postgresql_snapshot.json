@@ -2610,7 +2610,7 @@
           "name": "indexName",
           "type": "varchar(120)",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "totalTasks": {
           "name": "totalTasks",

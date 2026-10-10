@@ -243,6 +243,7 @@ describe('search index rebuild', () => {
     const target = await database()
     await target.database.orm.insert(searchRebuilds).values({
       status: 'failed',
+      indexName: 'tasks',
       totalTasks: 2,
       processedTasks: 1,
       indexedDocuments: 1,

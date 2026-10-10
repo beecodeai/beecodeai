@@ -329,9 +329,6 @@ describe('central business HTTP API', () => {
     expect(pinned.response.status).toBe(200)
     expect(typeof pinned.body.pinnedAt).toBe('number')
     expect(pinned.body.updatedAt).toBe(created.updatedAt)
-    // 旧全局 isPinned 已停写。
-    expect(pinned.body.isPinned).toBe(false)
-
     const pinnedAt = pinned.body.pinnedAt
     const repeated = await rpc('task/setPinned', { id: created.id, pinned: true })
     expect(repeated.response.status).toBe(200)

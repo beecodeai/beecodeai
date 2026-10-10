@@ -23,7 +23,6 @@ import {
   requireResourceActor,
 } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
-import { MANAGED_RUNTIME_NAMES, type ManagedRuntimeType } from './schemas/runtime-types.js'
 import { SECRET_AAD } from './secret-fields.js'
 import {
   agentModelOptionsResponse,
@@ -237,13 +236,7 @@ const computerRuntimeInfo: RpcHandler = async (ctx, raw) => {
     {},
     runtimeInfoResponse,
   )
-  // 旧客户端兼容：出站仍需 name（新 Web 使用本地目录，不读该字段）。
-  return runtimeInfoClientResponse.parse({
-    items: report.items.map((item) => ({
-      ...item,
-      name: MANAGED_RUNTIME_NAMES[item.type as ManagedRuntimeType] ?? item.type,
-    })),
-  })
+  return runtimeInfoClientResponse.parse(report)
 }
 const computerRuntimeInstall: RpcHandler = async (ctx, raw) => {
   const p = parse(z.object({ id: IdSchema, runtimeType: z.string().min(1) }), raw)

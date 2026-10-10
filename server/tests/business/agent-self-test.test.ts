@@ -154,7 +154,11 @@ async function projectEnded(target: OpenTestDatabase, sessionId: number) {
 
 function daemonClient() {
   return {
-    ensure: vi.fn(async () => ({ status: 'accepted', lastStatus: 'preparing' })),
+    ensure: vi.fn(async () => ({
+      status: 'accepted',
+      lastStatus: 'preparing',
+      disposition: 'started',
+    })),
     eventsAvailable: vi.fn(async () => ({ status: 'accepted' })),
     status: vi.fn(async (_computerId: number, sessionIds: number[]) => ({
       sessions: [{ sessionId: sessionIds[0], lastStatus: 'idle' }],
