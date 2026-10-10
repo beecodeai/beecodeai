@@ -279,7 +279,7 @@ describe('Daemon heavy owner operations', () => {
       '/bin/bash',
       [
         '-c',
-        'if ! printf "%s" "$$" > "$1"; then exit 70; fi; if ! printf "BEECODEAI_HEAVY_READY\\n" >&3; then exit 71; fi; exec 3>&-; shift; exec "$@"',
+        'if ! printf "%s" "$$" > "$1"; then exit 70; fi; if ! printf "BEECODEAI_HEAVY_READY\\n" >&3; then exit 71; fi; exec 3>&-; shift; shopt -s execfail; if ! exec "$@"; then exit 72; fi',
         'beecodeai-heavy-launch',
         join(heavyRoot, 'build', 'cgroup.procs'),
         'node',
@@ -400,6 +400,26 @@ describe('Daemon heavy owner operations', () => {
 
     await expect(startHeavy(operations, 'build', [command])).rejects.toThrow('exec')
     expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
+  })
+
+  it('treats a command that exits immediately after readiness as started', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-fast-exit-ok-'))
+    await prepareHeavyRoot(heavyRoot)
+    const removeWorkloadDir = vi.fn(async (path: string) => rm(path, { recursive: true }))
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      waitPopulatedZero: vi.fn(async () => true),
+      removeWorkloadDir,
+    })
+
+    await expect(startHeavy(operations, 'build', ['/bin/true'])).resolves.toMatchObject({
+      name: 'build',
+      status: 'started',
+    })
+    await vi.waitFor(() => expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build')))
+    await expect(startHeavy(operations, 'build', ['/bin/true'])).resolves.toMatchObject({
+      status: 'started',
+    })
   })
 
   it('rejects a non-executable command before spawning or creating a claim', async () => {
