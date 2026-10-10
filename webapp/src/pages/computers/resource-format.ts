@@ -69,15 +69,6 @@ export function memoryLimitText(resource: DaemonResource): string {
   return `${used} / 限额 ${formatBytes(maxBytes)}（系统 ${total}）`
 }
 
-/** uptime 秒 → 人类可读 */
-export function formatUptime(seconds: number): string {
-  if (seconds < 60) return `${seconds}s`
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
-  const h = Math.floor(seconds / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  return `${h}h ${m}m`
-}
-
 /** 相对时间：数据快照的年龄（无网络轮询，仅提示时效） */
 export function formatAgo(ms: number): string {
   const sec = Math.max(0, Math.floor(ms / 1000))

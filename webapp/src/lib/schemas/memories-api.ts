@@ -89,7 +89,3 @@ export interface MemoryListParams {
   parentId?: number
   includeDeleted?: boolean
 }
-
-export interface MemoryListResult {
-  items: MemoryEntryLite[]
-}

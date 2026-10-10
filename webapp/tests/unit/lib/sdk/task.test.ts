@@ -38,16 +38,6 @@ describe('TaskModule.updateAutoFollowUp', () => {
 })
 
 describe('TaskModule central event cursor', () => {
-  it('reads Task Events with canonical afterEventId', async () => {
-    const post = vi.fn().mockResolvedValue({ items: [] })
-    const task = new TaskModule(http(post))
-    await task.getEvents({ taskId: 'task-1', afterEventId: 41 })
-    expect(post).toHaveBeenCalledWith('task/getEvents', {
-      taskId: 'task-1',
-      afterEventId: 41,
-    })
-  })
-
   it('uses bounded event pages with a frozen waterline', async () => {
     const post = vi.fn().mockResolvedValue({ items: [], nextAfterEventId: 41, hasMore: false })
     const task = new TaskModule(http(post))
@@ -82,7 +72,8 @@ describe('TaskModule central event cursor', () => {
     }))
     const task = new TaskModule({ post, resolveFileAccessPaths } as never)
 
-    const [event] = await task.getEvents({ taskId: 1 })
+    const { items } = await task.getEventsPage({ taskId: 1, throughEventId: 100 })
+    const [event] = items
 
     expect(event.authorDisplayName).toBe('王芳')
     expect(event.fileAccessPaths?.[ref]).toContain('https://server.test/api/workfile/')

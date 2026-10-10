@@ -69,9 +69,6 @@ describe('central Attachment module', () => {
     const attachment = new AttachmentModule({ post, request, url } as never)
 
     await expect(attachment.get(ID)).resolves.toEqual(READY)
-    expect(attachment.downloadUrl(READY.attachmentRef)).toBe(
-      'https://server.test/api/attachment/8123.txt',
-    )
     await expect(attachment.read(READY.attachmentRef)).resolves.toBe(response)
     expect(post).toHaveBeenCalledWith('attachment/get', { id: ID })
     expect(request).toHaveBeenCalledWith('attachment/8123.txt', new URLSearchParams(), undefined)

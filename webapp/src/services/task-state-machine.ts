@@ -79,7 +79,6 @@ export function createInitialTaskConfig(): TaskConfig {
     updatedAt: 0,
     closedAt: null,
     isRecurring: false,
-    isPinned: false,
     recurrenceRule: null,
     dtstart: null,
     nextRunAt: null,

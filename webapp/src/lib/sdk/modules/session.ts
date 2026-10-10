@@ -25,15 +25,6 @@ export interface ContextUsagePayload {
   source?: string
 }
 
-export interface ContextUsageResponse {
-  status: 'available' | 'unavailable'
-  runtime: string
-  level?: 'full' | 'basic'
-  usage?: ContextUsagePayload
-  reason?: string
-  message?: string
-}
-
 export type RuntimeFact<T> =
   | { status: 'available'; value: T; source: string; observedAt: number }
   | {
@@ -170,11 +161,6 @@ export class SessionModule {
 
   gitStatus(params: { sessionId: number; computerId: number }): Promise<GitStatusResult> {
     return this.#http.post('session/gitStatus', { ...params })
-  }
-
-  /** @deprecated Compatibility for older callers; new UI reads runtimeInfo().context. */
-  getContextUsage(params: { sessionId: number }): Promise<ContextUsageResponse> {
-    return this.#http.post('session/contextUsage', { ...params })
   }
 
   runtimeInfo(params: { sessionId: number }): Promise<SessionRuntimeInfoResponse> {

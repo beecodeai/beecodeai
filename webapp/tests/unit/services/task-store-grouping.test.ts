@@ -23,7 +23,6 @@ function makeTask(overrides: Partial<TaskConfig>): TaskConfig {
     updatedAt: 1000,
     closedAt: null,
     isRecurring: false,
-    isPinned: false,
     pinnedAt: null,
     recurrenceRule: null,
     dtstart: null,

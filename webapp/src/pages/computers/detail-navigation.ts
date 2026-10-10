@@ -6,11 +6,6 @@
  * 只接受站内绝对路径，防开放重定向。
  */
 
-export interface ComputerPageState {
-  /** 返回键的目标站内路径（如 /home） */
-  returnTo?: string
-}
-
 function safeReturnTo(state: unknown): string | undefined {
   if (typeof state !== 'object' || state === null) return undefined
   const value = (state as { returnTo?: unknown }).returnTo

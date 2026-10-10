@@ -9,7 +9,6 @@ describe('Workfile module', () => {
     const workfile = new WorkfileModule({ request, url } as never)
     const ref = 'mention://workfile/12/345.md'
 
-    expect(workfile.downloadUrl(ref)).toBe('https://server.test/api/workfile/12/345.md')
     await expect(workfile.read(ref)).resolves.toBe(response)
     expect(request).toHaveBeenCalledWith('workfile/12/345.md', new URLSearchParams(), undefined)
   })

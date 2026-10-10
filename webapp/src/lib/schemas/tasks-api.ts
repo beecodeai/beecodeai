@@ -25,7 +25,6 @@ export interface TaskResponse {
   updatedAt: number
   closedAt: number | null
   isRecurring?: boolean
-  isPinned?: boolean
   ownerUserId?: number | null
   /** 服务端读时派生：负责人已失去该任务库的访问权 */
   ownerAccessDenied?: boolean

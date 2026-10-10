@@ -633,5 +633,3 @@ export const BetaRawMessageStreamEventSchema = z.discriminatedUnion('type', [
   BetaRawContentBlockDeltaEventSchema,
   BetaRawContentBlockStopEventSchema,
 ])
-
-export type BetaRawMessageStreamEvent = z.infer<typeof BetaRawMessageStreamEventSchema>

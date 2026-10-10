@@ -8,12 +8,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import type { RuntimeInfo } from '@/lib/schemas/computer-capabilities'
 import type { Computer, ComputerStatus } from '@/lib/schemas/computers-api'
 import type { ConnectionStatus } from '@/lib/sdk'
 import { errorText, isSdkError } from '@/lib/sdk'
 import { getClient, onStatus } from '@/services/agent-client'
-import { type ComputerHealthEntry, useComputerStore } from '@/services/computer-store'
+import { useComputerStore } from '@/services/computer-store'
 import { useRuntimeInfoStore } from '@/services/runtime-info-store'
 
 /** 一次升级的推进间隔与总时限：host 每 10s sync，健康门禁约 30s。 */
@@ -77,35 +76,6 @@ interface CentralState {
   loading: boolean
   computer: Computer | null
   error: string | null
-}
-
-/** 详情/资源页共享的数据与动作；computer 判空由 ComputerPageGate 收口 */
-export interface ComputerDetailData {
-  computerId: number
-  computer: Computer
-  health: ComputerHealthEntry | undefined
-  runtimeInfos: RuntimeInfo[]
-  runtimeLoading: boolean
-  runtimeError: string | null
-  daemonStatus: ComputerStatus | null
-  daemonStatusLoading: boolean
-  daemonStatusUnavailable: boolean
-  daemonCurrentBuildId: string | null
-  upgrade: UpgradeState
-  deleted: boolean
-  mutationError: string | null
-  lastKnown: boolean
-  closingSessionId: number | null
-  refreshAll(): Promise<void>
-  /** 重命名；成功返回 null，失败返回可就地展示的人话错误 */
-  rename(name: string): Promise<string | null>
-  /** Server 确认删除提交后返回 true（含未知结果回读确认）；失败返回 false */
-  remove(): Promise<boolean>
-  closeSession(sessionId: number): Promise<void>
-  installRuntime(runtimeType: string): Promise<void>
-  /** 置目标并轮询到终态；buildId 为空时用最新版本 */
-  startUpgrade(buildId: string): Promise<void>
-  resetUpgrade(): void
 }
 
 export function useComputerDetailData(computerId: number | undefined) {

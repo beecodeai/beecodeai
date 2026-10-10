@@ -19,11 +19,9 @@ describe('multi-Computer transient routing contracts', () => {
     )
     const session = new SessionModule({ post } as never)
     await session.gitStatus({ sessionId: 1, computerId: 2 })
-    await session.getContextUsage({ sessionId: 1 })
     await session.runtimeInfo({ sessionId: 1 })
     expect(post.mock.calls).toEqual([
       ['session/gitStatus', { sessionId: 1, computerId: 2 }],
-      ['session/contextUsage', { sessionId: 1 }],
       ['session/runtimeInfo', { sessionId: 1 }],
     ])
   })

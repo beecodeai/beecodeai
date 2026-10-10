@@ -62,10 +62,6 @@ export class AttachmentModule {
     )
   }
 
-  downloadUrl(attachmentRef: string): string {
-    return this.#http.url(`attachment/${parseAttachmentRef(attachmentRef)}`)
-  }
-
   read(attachmentRef: string, signal?: AbortSignal): Promise<Response> {
     return this.#http.request(
       `attachment/${parseAttachmentRef(attachmentRef)}`,

@@ -40,8 +40,6 @@ export const ErrorCode = {
   InternalError: 'InternalError',
 } as const
 
-export type SdkErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode]
-
 // ─── 统一错误类 ────────────────────────────────────────────────────────
 
 export class SdkError extends Error {

@@ -187,17 +187,6 @@ export function PerformanceProfiler({ id, children, enabled = true }: Performanc
 }
 
 // ---------------------------------------------------------------------------
-// Hook: 获取组件性能统计
-// ---------------------------------------------------------------------------
-
-export function usePerformanceStats(componentId: string) {
-  const getStats = () => performanceCollector.getComponentStats(componentId)
-  const clearStats = () => performanceCollector.clear(componentId)
-
-  return { getStats, clearStats }
-}
-
-// ---------------------------------------------------------------------------
 // 性能对比工具
 // ---------------------------------------------------------------------------
 

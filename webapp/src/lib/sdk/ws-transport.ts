@@ -58,8 +58,6 @@ export interface SubscribeResult {
   status: SessionRelayStatus
 }
 
-export type { WsCallOptions } from './ws-rpc.js'
-
 type StatusCallback = (status: ConnectionStatus) => void
 type EventCallback = (event: StreamEvent) => void
 type GlobalEventCallback = (event: GlobalStreamEvent) => void

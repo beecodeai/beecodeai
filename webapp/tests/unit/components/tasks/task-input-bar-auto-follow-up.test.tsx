@@ -33,7 +33,6 @@ function task(overrides: Partial<TaskConfig> = {}): TaskConfig {
     updatedAt: 1,
     closedAt: null,
     isRecurring: false,
-    isPinned: false,
     pinnedAt: null,
     watching: false,
     recurrenceRule: null,

@@ -15,10 +15,6 @@ export class WorkfileModule {
     this.#http = http
   }
 
-  downloadUrl(workfileRef: string): string {
-    return this.#http.url(`workfile/${parseWorkfileRef(workfileRef)}`)
-  }
-
   read(workfileRef: string, signal?: AbortSignal): Promise<Response> {
     return this.#http.request(
       `workfile/${parseWorkfileRef(workfileRef)}`,

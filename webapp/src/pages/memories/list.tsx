@@ -233,8 +233,3 @@ export function RepoMemories() {
     />
   )
 }
-
-/** 页面外部使用：从 items 统计入口计数（quote 的 unverified + verified）。 */
-export function effectiveMemoryCount(items: MemoryEntryLite[]): number {
-  return items.filter((item) => item.status === 'unverified' || item.status === 'verified').length
-}

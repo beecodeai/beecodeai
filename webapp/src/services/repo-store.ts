@@ -98,8 +98,6 @@ interface RepoActions {
   clearError: () => void
 }
 
-export type RepoStore = RepoState & RepoActions
-
 const repoNameCollator = new Intl.Collator(undefined, { sensitivity: 'base' })
 
 /** 按名称稳定排序；比较相同时用 ID 保证结果与输入顺序无关。 */

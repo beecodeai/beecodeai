@@ -38,9 +38,6 @@ import {
   type TaskState,
 } from '@/services/task-store-types.js'
 
-// Re-export types so external consumers can import from task-store
-export type { GroupedTasks, TaskStore } from '@/services/task-store-types.js'
-
 // ---------------------------------------------------------------------------
 // Store 实现
 // ---------------------------------------------------------------------------
