@@ -2,10 +2,12 @@ import { Capacitor, SystemBars, SystemBarType } from '@capacitor/core'
 import { ScreenOrientation } from '@capacitor/screen-orientation'
 import { createPlayer, features } from '@videojs/react'
 import { Audio, audioFeatures, NeutralAudioSkin } from '@videojs/react/audio'
+import { I18nProvider } from '@videojs/react/i18n'
 import { NeutralVideoSkin, Video, videoFeatures } from '@videojs/react/video'
 import { Minimize2 } from 'lucide-react'
 import { type SyntheticEvent, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import '@videojs/react/audio/neutral-skin.css'
+import '@videojs/react/i18n/locales/zh-CN/register'
 import '@videojs/react/video/neutral-skin.css'
 
 /*
@@ -180,15 +182,22 @@ export default function MediaPreviewContent({
     }
   }, [immersive])
 
-  if (mediaType.startsWith('audio/')) {
-    return <AudioMediaPreview mediaUrl={mediaUrl} />
-  }
+  // 播放器文案固定中文：导入 zh-CN 语言包把它注册进 @videojs 自己的 i18n registry，
+  // 再用 I18nProvider 作用于整个播放器（aria-label / tooltip / 设置菜单都走它）。
+  // registry 以 Symbol.for('@videojs/i18n-registry') 挂在 globalThis，只被 @videojs 组件读取，
+  // 不影响 App 其它文案；这里显式传 locale，避免依赖 <html lang> 的被动探测。
   return (
-    <VideoMediaPreview
-      mediaUrl={mediaUrl}
-      immersive={immersive}
-      onImmersiveChange={onImmersiveChange}
-      onClose={onClose}
-    />
+    <I18nProvider locale="zh-CN">
+      {mediaType.startsWith('audio/') ? (
+        <AudioMediaPreview mediaUrl={mediaUrl} />
+      ) : (
+        <VideoMediaPreview
+          mediaUrl={mediaUrl}
+          immersive={immersive}
+          onImmersiveChange={onImmersiveChange}
+          onClose={onClose}
+        />
+      )}
+    </I18nProvider>
   )
 }
