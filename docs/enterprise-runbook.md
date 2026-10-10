@@ -103,9 +103,9 @@ RUNBOOK.md                   本手册
 
 回滚 Server 不回滚数据库 migration；需要数据回退时按备份恢复。
 
-升级会保留旧 Server 镜像供回滚使用，**不会自动删除**。升级并确认无需回滚后，在 Server 宿主机手工执行仓库中的清理脚本（仓库路径 `deploy/cleanup-server-images.sh`）：
+升级会保留旧 Server 镜像供回滚使用，**不会自动删除**。升级并确认无需回滚后，在 Server 宿主机手工执行包内的清理脚本：
 
-    sudo KEEP_IMAGES=3 deploy/cleanup-server-images.sh
+    sudo KEEP_IMAGES=3 ./cleanup-server-images.sh
 
 脚本按创建时间保留最近 `KEEP_IMAGES` 个 `beecodeai-server:*` 镜像（默认 3），删除其余未被容器引用的旧镜像；仍被容器引用的会跳过。该步骤是升级后的手工运维动作，`deploy.sh` 不会自动调用。
 

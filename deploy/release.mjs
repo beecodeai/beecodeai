@@ -152,6 +152,7 @@ export function releaseEnterprise({
 	distDir = join(root, "dist"),
 	deployScriptPath = join(root, "deploy", "enterprise", "deploy.sh"),
 	installScriptPath = join(root, "deploy", "enterprise", "install.sh"),
+	cleanupScriptPath = join(root, "deploy", "cleanup-server-images.sh"),
 	installPs1Path = join(root, "deploy", "enterprise", "install.ps1"),
 	runbookPath = join(root, "docs", "enterprise-runbook.md"),
 	gitDir = join(root, "deploy", "enterprise", "git"),
@@ -175,6 +176,7 @@ export function releaseEnterprise({
 	for (const [path, label] of [
 		[deployScriptPath, "deploy/enterprise/deploy.sh"],
 		[installScriptPath, "deploy/enterprise/install.sh"],
+		[cleanupScriptPath, "deploy/cleanup-server-images.sh"],
 		[installPs1Path, "deploy/enterprise/install.ps1"],
 		[runbookPath, "docs/enterprise-runbook.md"],
 		[join(gitDir, "install-git.sh"), "deploy/enterprise/git/install-git.sh"],
@@ -242,6 +244,8 @@ export function releaseEnterprise({
 	try {
 		cpSync(deployScriptPath, join(stagingDir, "deploy.sh"));
 		chmodSync(join(stagingDir, "deploy.sh"), 0o755);
+		cpSync(cleanupScriptPath, join(stagingDir, "cleanup-server-images.sh"));
+		chmodSync(join(stagingDir, "cleanup-server-images.sh"), 0o755);
 		cpSync(serverDockerPath, join(stagingDir, "server.docker"));
 		mkdirSync(join(stagingDir, "images"), { recursive: true });
 		for (const { file, image } of IMAGE_ARTIFACTS) {
