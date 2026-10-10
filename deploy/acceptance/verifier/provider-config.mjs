@@ -52,7 +52,7 @@ const profileFields = Object.freeze({
     }),
   },
   deepseek: {
-    source: ['dskey', 'dsurl', 'dsmodel'],
+    source: ['dskey', 'dsurl_anthropic', 'dsmodel'],
     modelKey: 'OPENAI_MODEL',
     build: (values) => ({
       OPENAI_API_KEY: values.dskey,
@@ -63,7 +63,7 @@ const profileFields = Object.freeze({
 })
 
 const claudeFields = Object.freeze({
-  source: ['dskey', 'dsurl', 'dsmodel'],
+  source: ['dskey', 'dsurl_anthropic', 'dsmodel'],
   modelKey: 'ANTHROPIC_MODEL',
   build: (values) => ({
     ANTHROPIC_AUTH_TOKEN: values.dskey,
@@ -78,7 +78,7 @@ const claudeFields = Object.freeze({
 const knownFields = new Set([
   ...Object.values(profileFields).flatMap(({ source }) => source),
   ...claudeFields.source,
-  // DeepSeek Provider 的显式协议 Base URL；旧模板只有 dsurl（Anthropic 形态）。
+  // DeepSeek Provider 的显式协议 Base URL。
   'dsurl_anthropic',
   'dsurl_openai',
 ])
@@ -97,10 +97,6 @@ function parseEnv(contents) {
     if (!value) throw new Error(`Acceptance env key is empty: ${name}`)
     values[name] = value
   }
-  // 兼容：新模板用 dsurl_anthropic 表达 dsurl 的同一值，旧代码路径仍按 dsurl 取。
-  if (!values.dsurl && (values.dsurl_anthropic || values.dsurl_openai)) {
-    values.dsurl = values.dsurl_anthropic ?? values.dsurl_openai
-  }
   return values
 }
 
@@ -110,12 +106,12 @@ function openAiBaseUrl(anthropicUrl) {
 
 /** DeepSeek Provider 的 Anthropic 形态 Base URL。 */
 function deepseekAnthropicUrl(values) {
-  return values.dsurl_anthropic ?? values.dsurl
+  return values.dsurl_anthropic
 }
 
 /** DeepSeek Provider 的 OpenAI 形态 Base URL：优先用模板显式值，否则从 Anthropic 形态推导。 */
 function deepseekOpenAiUrl(values) {
-  return values.dsurl_openai ?? openAiBaseUrl(values.dsurl)
+  return values.dsurl_openai ?? openAiBaseUrl(values.dsurl_anthropic)
 }
 
 export async function loadAcceptanceEnvValues(path) {

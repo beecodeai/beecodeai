@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """把 provision.yaml 展开成模块可用的 shell 环境变量。
 
-只输出脚本认识的键；配置里多写的键会被忽略，便于向后兼容。
+只输出脚本认识的键；配置里多写的键会被忽略。
 """
 
 from __future__ import annotations

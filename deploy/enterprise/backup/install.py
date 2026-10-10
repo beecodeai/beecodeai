@@ -38,11 +38,6 @@ STATE_DIR = "/var/lib/beecodeai-backup"
 DEPLOYMENT_TOKEN = "__DEPLOYMENT__"
 PREFIX_TOKEN = "__PREFIX__"
 
-LEGACY_BIN = [
-    "backup.sh", "restore.sh", "restore-drill.sh", "restic-check.sh",
-    "usb.sh", "lib.sh", "audit.sh", "audit.mjs",
-]
-
 
 def log(message: str) -> None:
     print(message, flush=True)
@@ -177,12 +172,6 @@ def sync_bin(prefix: str) -> None:
     entry_dst = os.path.join(destination, "beecodeai-backup")
     shutil.copy2(os.path.join(HERE, "bin", "beecodeai-backup"), entry_dst)
     os.chmod(entry_dst, 0o755)
-    for name in LEGACY_BIN:
-        path = os.path.join(destination, name)
-        if os.path.isdir(path):
-            shutil.rmtree(path, ignore_errors=True)
-        elif os.path.exists(path):
-            os.remove(path)
 
 
 def render_config(prefix: str, deployment: str) -> None:

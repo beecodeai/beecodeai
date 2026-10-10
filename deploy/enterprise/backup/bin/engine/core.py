@@ -389,9 +389,6 @@ class Usb:
     def __init__(self, cfg: Config):
         self.cfg = cfg
 
-    def is_mounted(self) -> bool:
-        return _is_mountpoint(self.cfg.get("BEECODEAI_BACKUP_USB_MOUNT"))
-
     def mount(self) -> bool:
         mnt = self.cfg.need("BEECODEAI_BACKUP_USB_MOUNT")
         dev = self.cfg.need("BEECODEAI_BACKUP_USB_BY_UUID")
@@ -523,8 +520,3 @@ def http_post_json(url: str, payload, headers=None, timeout: float = 2.0):
         return json.loads(raw.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         return None
-
-
-def run_quiet(cmd):
-    """Run a command, discarding stdout, returning the exit code."""
-    return subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode

@@ -90,16 +90,6 @@ APK 按 Build ID 生成版本化文件名，上传到部署环境配置的制品
 
 Server 镜像发布后检查入口 HTML、静态资源和 Server Public URL 配置；APP 发布后在受控设备下载对应 flavor，安装并确认版本信息。Web 回滚随 Server 镜像回滚；APK 回滚只替换对应版本文件，不修改 Server 数据库或 Daemon 配置。
 
-## 存量库转换到干净基线（内部，一次性）
-
-2026-10-09（任务 43993）起 Server 迁移链整合为**单条基线** `0000_canonical-postgresql.sql`，开发期 `0001`–`0061` 不再交付。已有库由运维按一次性流程转换，**不进客户包**：
-
-1. 未到链尾 0061 的库，先用**squash 前的 build**（含完整旧链）升级到 0061；不能用干净基线 build 直接升（新 Server 不执行旧链，会重放基线撞表）。
-2. 转换前逐库只读核验：`__drizzle_migrations` 62 行且末条 `when=1791477352434`；附件无 `legacyId` 且 id 为 integer；密文字段无明文；`computers.daemonEndpoint` / `tasks.isPinned` 两列存在。
-3. 停旧 Server → 备份（DB + 附件卷 + 主密钥，分开保管）→ 用旧链镜像的一次性容器跑 `server/scripts/rebaseline-legacy.mjs --drizzle-dir <新基线>`（默认 dry-run，`--apply` 才写）：drop 两列 + 把 `__drizzle_migrations` 重置为新基线 hash/folderMillis；脚本对非 0061 指纹 fail-loud。
-4. 部署干净基线 build；Server 启动 migrator 见基线行即跳过。
-5. 回滚 = 恢复 DB 备份 + 回退旧镜像（DROP COLUMN 不可 revert）。
-
 ## Daemon 安装
 
 Windows Setup 必须在固定工具链构建机上生成：cargo-xwin 镜像 `ghcr.io/rust-cross/cargo-xwin@sha256:9856b895265d4966f212228ba64802cf89337e2a2a537aa2533c1b8784cbc81b`（rustc/cargo 1.89.0、cargo-xwin 0.23.1、Clang 19.1.7）和 NSIS 3.10；构建脚本会拒绝版本漂移，并把工具链记录写入 Windows Desktop manifest。正式入口使用 `cargo-xwin` runner 交叉构建 MSVC target。验收机不安装这些开发工具，只运行生成的 Setup。
@@ -170,5 +160,5 @@ tar -xzf dist/acceptance/beecodeai-runtime-test.tar.gz -C /controller/runtime-te
 fixture Repo 路径，以及 Server、Daemon、Verifier 三个制品 SHA。Runtime 可用性只认目标 Computer
 的正式 `computer/runtimeInfo`；Provider credential 留在控制机，通过正式 `modelProvider/create`
 配置。每次运行只证明一个 target、一个 Runtime 和一个 profile，不能跨制品、Git SHA、考卷或
-独立 run 拼接发布声明。完整 CLI、manifest 和六道考卷见
+独立 run 拼接发布声明。完整 CLI、manifest 和八道考卷见
 [`deploy/acceptance/README.md`](../deploy/acceptance/README.md)。

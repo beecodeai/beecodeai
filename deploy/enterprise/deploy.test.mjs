@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
 
@@ -66,10 +66,6 @@ if [ "$arg1" = "volume" ]; then
   case "$cmd" in
     create)
       name="$1"
-      if [ -f "$STATE/fail-create-$name" ]; then
-        echo "Error response from daemon: simulated create failure" >&2
-        exit 1
-      fi
       mkdir -p "$VOLS/$name/_data"
       ;;
     inspect)
@@ -152,48 +148,8 @@ function fakeVolumes(root) {
   return join(root, 'fake-docker', 'volumes')
 }
 
-function volumeDir(root, name) {
-  return join(fakeVolumes(root), name, '_data')
-}
-
 function volumeExists(root, name) {
   return existsSync(join(fakeVolumes(root), name))
-}
-
-function seedVolume(root, name, files) {
-  const dir = volumeDir(root, name)
-  mkdirSync(dir, { recursive: true })
-  for (const [relative, content] of Object.entries(files)) {
-    const target = join(dir, relative)
-    mkdirSync(dirname(target), { recursive: true })
-    writeFileSync(target, content)
-  }
-}
-
-function removeVolume(root, name) {
-  rmSync(join(fakeVolumes(root), name), { recursive: true, force: true })
-}
-
-function removeServerContainer(root, name) {
-  rmSync(join(root, 'fake-docker', 'containers', name), { force: true })
-}
-
-function volumeStats(root, name) {
-  const dir = volumeDir(root, name)
-  let count = 0
-  let bytes = 0
-  const walk = (current) => {
-    for (const entry of readdirSync(current, { withFileTypes: true })) {
-      const full = join(current, entry.name)
-      if (entry.isDirectory()) walk(full)
-      else if (entry.isFile()) {
-        count += 1
-        bytes += statSync(full).size
-      }
-    }
-  }
-  if (existsSync(dir)) walk(dir)
-  return { count, bytes }
 }
 
 function dockerEnv(docker, extra) {
@@ -807,21 +763,6 @@ test('bundled and external Server services expose the same environment keys', (t
   assert.deepEqual(serverEnvKeySet(external), serverEnvKeySet(bundled))
 })
 
-test('rejects legacy deployment file naming instead of reinstalling', (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  const docker = fakeDocker(root)
-  const pkg = writePackage(root, [buildIdA])
-  const dataDir = join(root, 'data')
-  mkdirSync(dataDir, { recursive: true })
-  writeFileSync(join(dataDir, 'deploy.test.env'), `DEPLOYMENT=test${String.fromCharCode(10)}`)
-
-  const result = run(pkg, ['install', ...baseArgs(root)], dockerEnv(docker, {}))
-  assert.notEqual(result.status, 0)
-  assert.match(result.stderr, /legacy deployment file found/)
-  assert.equal(calls(docker), '')
-})
-
 test('external env forwards non-protected BEECODEAI_SERVER_* keys and keeps them on upgrade', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
@@ -912,73 +853,6 @@ test('install rejects a non-empty data directory before touching Docker', (t) =>
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /is not empty/)
   assert.equal(calls(docker), '')
-})
-
-test('install fails when only the generic legacy attachment volume exists', (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  const docker = fakeDocker(root)
-  const pkg = writePackage(root, [buildIdA])
-  seedVolume(root, 'beecodeai-server-attachments', { 'a.txt': 'hello' })
-
-  const result = run(pkg, ['install', ...baseArgs(root)], dockerEnv(docker, {}))
-  assert.notEqual(result.status, 0)
-  assert.match(result.stderr, /--attachment-volume beecodeai-server-attachments/)
-})
-
-test('upgrade migrates the legacy attachment volume to the fixed name', (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  const docker = fakeDocker(root)
-  const pkg = writePackage(root, [buildIdA])
-  assert.equal(run(pkg, ['install', ...baseArgs(root)], dockerEnv(docker, {})).status, 0)
-
-  const target = 'beecodeai-test-server-attachments'
-  const legacy = 'beecodeai-test_server-attachments'
-  removeVolume(root, target)
-  removeServerContainer(root, 'beecodeai-server-test')
-  seedVolume(root, legacy, { 'a.txt': 'hello', 'nested/b.bin': 'world!!' })
-  const before = volumeStats(root, legacy)
-
-  addBuild(pkg, buildIdB)
-  const upgrade = run(pkg, baseArgs(root), dockerEnv(docker, {}))
-  assert.equal(upgrade.status, 0, upgrade.stderr)
-  assert.match(upgrade.stdout, /Migrating attachment volume/)
-  assert.ok(volumeExists(root, target))
-  assert.ok(!volumeExists(root, legacy))
-  assert.deepEqual(volumeStats(root, target), before)
-  assert.ok(!existsSync(join(root, 'data', '.attachment-migration')))
-})
-
-test('a failed attachment migration keeps the legacy volume and can resume', (t) => {
-  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
-  t.after(() => rmSync(root, { recursive: true, force: true }))
-  const docker = fakeDocker(root)
-  const pkg = writePackage(root, [buildIdA])
-  assert.equal(run(pkg, ['install', ...baseArgs(root)], dockerEnv(docker, {})).status, 0)
-
-  const target = 'beecodeai-test-server-attachments'
-  const legacy = 'beecodeai-test_server-attachments'
-  removeVolume(root, target)
-  removeServerContainer(root, 'beecodeai-server-test')
-  seedVolume(root, legacy, { 'a.txt': 'hello', 'b.txt': 'world' })
-  const before = volumeStats(root, legacy)
-
-  writeFileSync(join(root, 'fake-docker', 'fail-create-' + target), '1')
-  addBuild(pkg, buildIdB)
-  const failed = run(pkg, baseArgs(root), dockerEnv(docker, {}))
-  assert.notEqual(failed.status, 0)
-  assert.ok(volumeExists(root, legacy))
-  assert.ok(!volumeExists(root, target))
-  assert.ok(existsSync(join(root, 'data', '.attachment-migration')))
-
-  rmSync(join(root, 'fake-docker', 'fail-create-' + target), { force: true })
-  const resumed = run(pkg, baseArgs(root), dockerEnv(docker, {}))
-  assert.equal(resumed.status, 0, resumed.stderr)
-  assert.ok(volumeExists(root, target))
-  assert.ok(!volumeExists(root, legacy))
-  assert.deepEqual(volumeStats(root, target), before)
-  assert.ok(!existsSync(join(root, 'data', '.attachment-migration')))
 })
 
 test('--attachment-volume persists the chosen volume across upgrades', (t) => {
