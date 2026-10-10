@@ -18,7 +18,12 @@ const selectedLink: PullRequestLink = {
 
 describe('task store pull request projection', () => {
   beforeEach(() => {
-    useTaskStore.setState({ taskById: {}, eventLogs: {}, pullRequestStates: {} })
+    useTaskStore.setState({
+      taskById: {},
+      eventLogs: {},
+      pullRequestStates: {},
+      lastSyncedEventId: {},
+    })
   })
 
   it('records live PR state separately without mutating immutable events', () => {

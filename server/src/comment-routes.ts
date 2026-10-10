@@ -96,9 +96,9 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       hasAgentChanges ||
       (input.attachmentRefs?.length ?? 0) > 0
     )
-      throw new RpcError('InvalidParams', '表情回应不能与流程动作、智能体变更或附件同时提交')
+      throw new RpcError('InvalidParams', '轻回复不能与流程动作、智能体变更或附件同时提交')
     if (!input.content.trim() || Buffer.byteLength(input.content, 'utf8') > 8)
-      throw new RpcError('InvalidParams', '表情回应内容必须为 1-8 个 UTF-8 字节')
+      throw new RpcError('InvalidParams', '轻回复内容必须为 1-8 个 UTF-8 字节')
   }
   const humanMayOmitWorkflowContent = author.type === 'user' && input.workflowAction !== undefined
   // 纯成员指令（agentChanges）允许空正文；用户的 workflow 动作正文可选，Agent 仍必填。
@@ -135,13 +135,16 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
 
       if (isReaction) {
         const [target] = await tx
-          .select({ id: taskEvents.id })
+          .select({ id: taskEvents.id, type: taskEvents.type })
           .from(taskEvents)
           .where(
             and(eq(taskEvents.id, input.reactionToEventId!), eq(taskEvents.taskId, input.taskId)),
           )
           .limit(1)
-        if (!target) throw new RpcError('InvalidParams', '表情回应的目标事件不存在')
+        if (!target) throw new RpcError('InvalidParams', '轻回复的目标事件不存在')
+        // 这两类事件在展示层没有卡片，作为目标只会产生无法挂靠的孤立项。
+        if (target.type === 'reaction' || target.type === 'task_created')
+          throw new RpcError('InvalidParams', '轻回复不能用于轻回复或任务创建事件')
       }
 
       if (attachmentRefs.length > 0) {

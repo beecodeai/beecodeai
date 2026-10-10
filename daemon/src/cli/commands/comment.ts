@@ -151,7 +151,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     .option('--content-file <path>', '从文件读取评论内容（长内容或含代码块时使用）')
     .option(
       '--reaction-to <eventId>',
-      '轻回复某条任务事件（推荐 emoji，最多 8 字节；长度由 server 校验）',
+      '轻回复某条任务事件（推荐 emoji，最多 8 字节；不能回复轻回复或任务创建事件；长度与目标类型由 server 校验）',
     )
     .option(
       '--workflow-action <action>',

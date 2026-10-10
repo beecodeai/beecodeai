@@ -65,7 +65,7 @@ afterEach(() => {
   getEventsPage.mockReset()
   listPage.mockReset()
   markReadThrough.mockReset()
-  useTaskStore.setState({ taskById: {}, eventLogs: {}, lastReadEventId: {} })
+  useTaskStore.setState({ taskById: {}, eventLogs: {}, lastReadEventId: {}, lastSyncedEventId: {} })
   repoState.repos = []
   agentState.agents = []
 })
@@ -105,6 +105,7 @@ describe('task store refresh waterline', () => {
           recurringAgentIds: [],
         },
       },
+      lastSyncedEventId: { 101: 11 },
     })
     let resolveTask: (value: TaskResponse) => void = () => undefined
     getTask.mockReturnValue(
@@ -158,6 +159,7 @@ describe('task store refresh waterline', () => {
           },
         ],
       },
+      lastSyncedEventId: { 101: 12 },
     })
     getTask.mockResolvedValue(taskResponse({ lastEventId: 12 }))
     getEventsPage.mockResolvedValue({ items: [], nextAfterEventId: 12, hasMore: false })
