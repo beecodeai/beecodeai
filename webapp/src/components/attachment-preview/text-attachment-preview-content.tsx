@@ -221,8 +221,6 @@ export function TextAttachmentPreviewContent({
   })
   const { content, fileSize, status, disposition, imageUrl } = attachment
   const [mode, setMode] = useState<PreviewMode>('reading')
-  // 媒体预览内的全屏：隐藏工具栏、播放器铺满（横屏与否由播放器按视频宽高比决定）。
-  const [mediaImmersive, setMediaImmersive] = useState(false)
   const [resolvedPullRequestLinks, setResolvedPullRequestLinks] = useState<PullRequestLink[]>([])
   const pullRequestStates = useTaskStore((state) => state.pullRequestStates)
   const recordPullRequestStates = useTaskStore((state) => state.recordPullRequestStates)
@@ -321,13 +319,7 @@ export function TextAttachmentPreviewContent({
           </div>
         }
       >
-        <MediaPreviewContent
-          mediaUrl={attachment.mediaUrl}
-          mediaType={attachment.mediaType}
-          immersive={mediaImmersive}
-          onImmersiveChange={setMediaImmersive}
-          onClose={onClose}
-        />
+        <MediaPreviewContent mediaUrl={attachment.mediaUrl} mediaType={attachment.mediaType} />
       </Suspense>
     )
   } else if (attachment.status === 'ready' && attachment.disposition === 'html') {
@@ -367,27 +359,22 @@ export function TextAttachmentPreviewContent({
 
   const title = `${target.filename}${fileSize > 0 ? ` ${formatSize(fileSize)}` : ''}`
 
-  // 媒体全屏时隐藏工具栏，把整屏让给播放器；其余情况工具栏照常。
-  const mediaImmersiveActive = disposition === 'media' && mediaImmersive
-
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
-      {!mediaImmersiveActive && (
-        <AttachmentPreviewToolbar
-          title={title}
-          onClose={onClose}
-          nested={nested}
-          actions={
-            <PreviewActions
-              target={target}
-              onClose={onClose}
-              mode={status === 'ready' && supportsModeSwitch ? mode : null}
-              content={status === 'ready' ? content : null}
-              onModeChange={setMode}
-            />
-          }
-        />
-      )}
+      <AttachmentPreviewToolbar
+        title={title}
+        onClose={onClose}
+        nested={nested}
+        actions={
+          <PreviewActions
+            target={target}
+            onClose={onClose}
+            mode={status === 'ready' && supportsModeSwitch ? mode : null}
+            content={status === 'ready' ? content : null}
+            onModeChange={setMode}
+          />
+        }
+      />
       {body}
     </div>
   )

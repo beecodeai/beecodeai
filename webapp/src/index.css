@@ -116,15 +116,6 @@
 }
 
 /*
- * 横屏沉浸（任务详情页的视频预览）：播放器面板铺满视口时，底部评论条要一起让位。
- * 由 media-preview-content.tsx 在 body 上挂 data-preview-immersive 驱动，退出即恢复。
- * 只隐藏评论条；预览工具栏不参与这里的显隐。
- */
-[data-preview-immersive] [data-comment-bar] {
-  display: none;
-}
-
-/*
  * Vaul 底部抽屉会注入无 layer 的 `[data-vaul-drawer]{ user-select:none }`（命中
  * `(hover:hover) and (pointer:fine)`，即鼠标/触控板），它会压过 Tailwind layer 里的
  * `select-text`，导致抽屉内展示的邀请码/链接无法手动选中复制。这里用无 layer 且更高优先级
