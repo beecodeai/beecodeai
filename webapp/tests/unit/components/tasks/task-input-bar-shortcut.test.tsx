@@ -7,7 +7,7 @@ const mockUpload = vi.fn()
 
 vi.mock('@/services/agent-client.js', () => ({
   getClient: () => ({
-    upload: { upload: mockUpload },
+    attachment: { upload: mockUpload },
     credential: { list: () => new Promise(() => {}) },
     repo: { list: () => new Promise(() => {}) },
   }),
@@ -115,6 +115,15 @@ describe('TaskInputBar — 真实 TipTap 发送快捷键', () => {
 
     expect(PROPS.onSend).not.toHaveBeenCalled()
     expect(editorElement().innerHTML).toBe('<p>hello</p>')
+  })
+
+  it('上传中编辑器保持可编辑', () => {
+    useTaskDraftStore.setState({ drafts: { 'shortcut-task': { text: '', attachments: [] } } })
+    mockUpload.mockReturnValue(new Promise(() => {}))
+    render(<TaskInputBar {...PROPS} />)
+    pasteImage()
+
+    expect(editorElement().getAttribute('contenteditable')).toBe('true')
   })
 
   it('IME 组合输入时 Ctrl+Enter 静默消费且不插入 HardBreak', () => {

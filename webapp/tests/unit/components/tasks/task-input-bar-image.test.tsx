@@ -790,6 +790,78 @@ describe('TaskInputBar — 回归测试', () => {
     expect(onSend).not.toHaveBeenCalled()
   })
 
+  it('上传中 → 编辑器与文内引用入口可用，仅发送禁用', async () => {
+    let resolveUpload: ((v: unknown) => void) | null = null
+    mockUpload.mockReturnValue(
+      new Promise((resolve) => {
+        resolveUpload = resolve
+      }),
+    )
+
+    render(<TaskInputBar {...PROPS} />)
+    const editor = document.querySelector(EDITOR)!
+
+    const f = fn('test.png', 'image/png')
+    await act(async () => {
+      selectFiles(editor, [f], 'image/*')
+    })
+
+    const textarea = document.querySelector(
+      '[data-testid="mock-editor-textarea"]',
+    ) as HTMLTextAreaElement
+    expect(textarea.disabled).toBe(false)
+    expect(screen.getByTitle('添加图片')).toBeEnabled()
+    expect(screen.getByTitle('添加文件')).toBeEnabled()
+    expect(screen.getByTitle('引用凭证')).toBeEnabled()
+    expect(screen.getByTitle('引用代码库')).toBeEnabled()
+    expect((document.querySelector(`[title="${SEND_TITLE}"]`) as HTMLButtonElement).disabled).toBe(
+      true,
+    )
+
+    resolveUpload!(uploaded(f))
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50))
+    })
+  })
+
+  it('上传中可追加第二批，两批完成前发送一直禁用', async () => {
+    const first = deferred<unknown>()
+    const second = deferred<unknown>()
+    mockUpload.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise)
+
+    render(<TaskInputBar {...PROPS} />)
+    const editor = document.querySelector(EDITOR)!
+    const sendBtn = () => document.querySelector(`[title="${SEND_TITLE}"]`) as HTMLButtonElement
+
+    await act(async () => {
+      selectFiles(editor, [fn('a.png', 'image/png')], 'image/*')
+    })
+    await act(async () => {
+      selectFiles(editor, [fn('b.png', 'image/png')], 'image/*')
+    })
+    expect(mockUpload).toHaveBeenCalledTimes(2)
+    expect(sendBtn().disabled).toBe(true)
+
+    // 第一批完成、第二批仍在途 → 发送仍禁用；已完成的附件进入草稿
+    await act(async () => {
+      first.resolve(uploaded(fn('a.png', 'image/png'), 'att-a'))
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    await waitFor(() =>
+      expect(useTaskDraftStore.getState().getDraft(1).attachments).toHaveLength(1),
+    )
+    expect(sendBtn().disabled).toBe(true)
+
+    await act(async () => {
+      second.resolve(uploaded(fn('b.png', 'image/png'), 'att-b'))
+      await new Promise((r) => setTimeout(r, 50))
+    })
+    await waitFor(() =>
+      expect(useTaskDraftStore.getState().getDraft(1).attachments).toHaveLength(2),
+    )
+    expect(sendBtn().disabled).toBe(false)
+  })
+
   // ═══ B3: 上传失败 → toast.error ═══
 
   it('上传失败 → toast.error 提示', async () => {
