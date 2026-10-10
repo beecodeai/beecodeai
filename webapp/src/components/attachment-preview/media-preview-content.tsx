@@ -14,14 +14,19 @@ import '@videojs/react/video/neutral-skin.css'
  * 按「减少功能、保证高质量实现」（负责人 #227133 / 提案 v13.1）裁掉平台做不好的能力：
  * - fullscreen / pip：Capacitor Android WebView 会立刻取消全屏请求
  *   （BridgeWebChromeClient.onShowCustomView 直接回调 onCustomViewHidden），按钮点了没反应；
- * - volume：本地单文件 + 手机硬件音量键，且 iOS WKWebView 里音量滑轨拖不动。
+ * - volume：本地单文件 + 手机硬件音量键，且 iOS WKWebView 里音量滑轨拖不动；
+ * - remotePlayback（投屏）：本地文件没有可用投屏目标，按钮会以 data-availability="unavailable"
+ *   常驻在齿轮旁、可看不可用。
  *
  * 视频 ±10 由皮肤自带双击手势承担；音频皮肤自带可见 ±10。
  */
 const VideoPlayer = createPlayer({
   features: videoFeatures.filter(
     (feature) =>
-      feature !== features.fullscreen && feature !== features.pip && feature !== features.volume,
+      feature !== features.fullscreen &&
+      feature !== features.pip &&
+      feature !== features.volume &&
+      feature !== features.remotePlayback,
   ),
 }).Player
 
