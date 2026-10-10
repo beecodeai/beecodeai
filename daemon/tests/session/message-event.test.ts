@@ -38,21 +38,6 @@ describe('session message event projection', () => {
     })
   })
 
-  it('reads legacy fact names but still emits the canonical event', () => {
-    expect(
-      bufferEventToSessionMessageEvent(
-        controlFactEvent({ type: 'turn-ended', outcome: 'turn-error' }),
-        1,
-        12,
-      ),
-    ).toEqual({
-      sessionId: 1,
-      seq: 12,
-      type: 'TurnEnded',
-      data: { type: 'TurnEnded', outcome: 'turn-error' },
-    })
-  })
-
   it('does not project the terminal fact as a second client terminal event', () => {
     expect(
       bufferEventToSessionMessageEvent(

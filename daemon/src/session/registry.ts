@@ -12,7 +12,7 @@ import type { ScopeCleanupOutcome } from '../resources/interface'
 import type { PromptDriverHandle } from '../services/runtime-session-factory'
 import { taskSessionsDir } from '../services/task-paths'
 import { SessionStreamBufferManager } from './buffer'
-import { canonicalControlFactContent, SESSION_TERMINATED } from './control-facts'
+import { SESSION_TERMINATED } from './control-facts'
 import { IdleTimerManager } from './idle-timer'
 import { ControlFactSchema } from './message-projector'
 import { serializeRawForStore } from './message-store/schema'
@@ -31,12 +31,7 @@ import type {
   SessionRegistryOptions,
 } from './types'
 
-export type {
-  ProjectedSessionLifecycleEvent,
-  SessionEntry,
-  SessionEntryStatus,
-  SessionRegistryOptions,
-} from './types'
+export type { SessionRegistryOptions } from './types'
 
 const SESSION_STATUS_LABELS: Record<SessionEntryStatus, string> = {
   preparing: '准备中',
@@ -532,7 +527,7 @@ export class SessionRegistry {
     const terminalCommitted =
       entry.messageReader?.listAfterUnbounded(entry.projector.observedThrough).some((row) => {
         if (row.kind !== 'raw' || row.contentType !== 'control_fact') return false
-        const fact = ControlFactSchema.safeParse(canonicalControlFactContent(row.content))
+        const fact = ControlFactSchema.safeParse(row.content)
         if (!fact.success) return false
         if (fact.data.type !== SESSION_TERMINATED) return false
         return (

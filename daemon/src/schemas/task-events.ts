@@ -52,23 +52,3 @@ export type TaskEvent =
       reactionToEventId: number
     })
   | (BaseEvent & { type: 'task_triggered' })
-
-export interface TaskConfig {
-  id: number
-  repoId: number
-  title: string
-  status: 'open' | 'closed'
-  agentIds: number[]
-  lastEventId: number | null
-  relatedIds: number[]
-  createdAt: number
-  updatedAt: number
-  closedAt: number | null
-  isRecurring: boolean
-  recurrenceRule: string | null
-  dtstart: number | null
-  lastTriggeredAt: number | null
-  recurringAgentIds: number[]
-  nextRunAt: number | null
-  workflowStage: WorkflowStage
-}

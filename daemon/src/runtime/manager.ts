@@ -185,11 +185,6 @@ export function getRuntimeManager(): RuntimeManager {
   return instance
 }
 
-/** 测试注入用 */
-export function setRuntimeManager(mgr: RuntimeManager): void {
-  instance = mgr
-}
-
 /** 测试清理用 */
 export function resetRuntimeManager(): void {
   instance = undefined

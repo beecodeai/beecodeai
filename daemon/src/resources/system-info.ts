@@ -36,11 +36,6 @@ export async function getSystemInfo(): Promise<SystemInfo> {
   return cachedSystemInfo
 }
 
-/** 重置缓存（测试用） */
-export function resetSystemInfoCache(): void {
-  cachedSystemInfo = null
-}
-
 /**
  * 从 /proc/meminfo 读取 MemTotal（字节）。
  *

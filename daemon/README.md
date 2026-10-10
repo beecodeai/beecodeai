@@ -31,7 +31,7 @@ BEECODEAI_ENV=dev bun run dev:configure -- \
   --server-url 'http://server.tailnet-name.ts.net:9630'
 ```
 
-listener ready 后 Daemon 调用 Server `POST /api/daemon/computer/register`，并从该连接的 socket 源地址与真实监听端口自动生成 Server 可回连的 `daemonUrl`。`serverUrl` 应使用 Server 的 Tailscale IPv4 或 MagicDNS 地址，不能在容器部署中使用 `127.0.0.1`。Daemon 不生成 Computer、Task 或 Session 产品 ID。
+安装时 Daemon 用配置码调用 Server `POST /api/daemon/computer/enroll` 完成一次性 enrollment；启动后 Daemon 主动出站连接 Server `/api/ws/daemon` 建立反向 WS 控制隧道，并以 `/api/daemon/computer/verify` 就绪探测与 `daemon/computer/heartbeat` 心跳维护注册态。Server 不回调本机地址，因此不需要固定的 `daemonUrl`。`serverUrl` 应使用 Server 的 Tailscale IPv4 或 MagicDNS 地址，不能在容器部署中使用 `127.0.0.1`。Daemon 不生成 Computer、Task 或 Session 产品 ID。
 
 ## API
 
@@ -71,7 +71,7 @@ sessionCheckpoints(sessionId, taskId, agentId, runtimeType, runtimeSessionId, la
 
 `taskId`/`agentId` 只是不随 Session 生命周期变化的归因维度；Daemon 不复制 Task membership、desired/last-status 投影或中心 Session 行。`runtimeType`/`runtimeSessionId` 首次 Runtime 启动成功后原子绑定，此后不可更改；事件游标只单调推进。Message Store 使用每 Session 既有独立 schema，仅用于内部观测，不决定 Runtime 原生会话能否恢复。Daemon 不保存附件正文副本。
 
-fresh install 运行 checkpoint-only migration。升级时只有与冻结旧 Daemon schema 完全一致、且所有旧中心表为空的数据库可在单事务内 reset；同名异构、未知对象、非空旧表或错误 checkpoint DDL 均 fail closed。
+fresh install 运行 checkpoint-only migration：数据库只允许存在 `__drizzle_migrations`、`sessionCheckpoints` 及其身份索引；同名异构、未知对象或错误 checkpoint DDL 均 fail closed。
 
 ## Production 安装
 

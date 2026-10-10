@@ -19,16 +19,6 @@ export function getResourceGuard(): ResourceGuard {
   return instance
 }
 
-/** 注入 ResourceGuard 实例（测试/启动时调用） */
-export function setResourceGuard(guard: ResourceGuard): void {
-  instance = guard
-}
-
-/** 测试清理 */
-export function resetResourceGuard(): void {
-  instance = null
-}
-
 /** 使用 /proc/self/cgroup 自动探测并创建默认 ResourceGuard */
 function createDefaultGuard(): ResourceGuard {
   try {

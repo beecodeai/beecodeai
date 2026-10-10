@@ -131,7 +131,3 @@ export function getDiskCapacityService(): DiskCapacityService {
   defaultService ??= createDefaultDiskCapacityService(tasksRoot(), getDiskCapacityThresholds())
   return defaultService
 }
-
-export function resetDiskCapacityServiceForTest(): void {
-  defaultService = undefined
-}

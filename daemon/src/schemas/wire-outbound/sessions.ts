@@ -89,12 +89,12 @@ export const EnsureSessionResponseSchema = z.discriminatedUnion('status', [
     status: z.literal('accepted'),
     lastStatus: z.enum(['preparing', 'idle']),
     // started = 已开始 prepare；noop = 无工作，未物化 runtime（任务 43964）。
-    disposition: z.enum(['started', 'noop']).optional(),
+    disposition: z.enum(['started', 'noop']),
   }),
   z.object({
     status: z.literal('already_exists'),
     lastStatus: z.enum(['idle', 'turn_running', 'turn_error']),
-    disposition: z.enum(['started']).optional(),
+    disposition: z.enum(['started']),
   }),
 ])
 

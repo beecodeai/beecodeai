@@ -231,7 +231,6 @@ const loginEnvironmentManager = new LoginEnvironmentManager({
   collect: ({ cwd, key }) => collectLoginEnvironment(cwd, buildLoginSeed(), key),
   fingerprint: ({ cwd }) => createLoginEnvironmentFingerprint(cwd),
 })
-const loginEnvironmentDiagnostics = new Map<string, Buffer>()
 
 export function getLoginEnvironment(cwd: string): Promise<Readonly<Record<string, string>>> {
   return loginEnvironmentManager.getGlobal(cwd)
@@ -250,10 +249,6 @@ export function getAgentWorkdirLoginEnvironment(
   cwd: string,
 ): Promise<Readonly<Record<string, string>>> {
   return loginEnvironmentManager.getAgentWorkdir(taskId, agentId, cwd)
-}
-
-export function getLoginEnvironmentDiagnostics(cwd: string): Buffer {
-  return loginEnvironmentDiagnostics.get(cwd) ?? Buffer.alloc(0)
 }
 
 export function clearLoginEnvironmentCache(): void {
@@ -333,10 +328,7 @@ async function collectLoginEnvironment(
       if (overflowed) return
       const diagnostics = filterLoginShellWarnings(Buffer.concat(stderr))
       if (diagnostics.length > 0) {
-        loginEnvironmentDiagnostics.set(cwd, diagnostics)
         console.warn(`[login-environment] ${owner}: ${diagnostics.toString('utf8').trimEnd()}`)
-      } else {
-        loginEnvironmentDiagnostics.delete(cwd)
       }
       if (code !== 0) {
         const diagnostic = diagnostics.toString('utf8').trim()

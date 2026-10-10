@@ -31,53 +31,6 @@ import { buildErrorBody, dispatchRpc, getClientIp, requestBodyBytes } from './rp
 import type { SessionRegistry } from './session/registry'
 import type { SessionManager } from './session-manager/session-manager'
 
-/**
- * 安全过滤下载/展示文件名。
- *
- * 规则：
- * - 移除路径分隔符 / \
- * - 移除 ASCII 控制字符（0x00-0x1f、0x7f）
- * - 移除 Unicode 格式控制字符（\p{Cf}，如 U+202E RLO），防视觉欺骗攻击
- * - 移除首尾空格和点号（防隐藏文件）
- * - 以 Unicode code point 限制 ≤ 64 字符，超出保留扩展名截断基名
- * - 过滤后为空返回空串（调用方回退 UUID 名）
- */
-export function sanitizeDownloadName(raw: string | undefined): string {
-  if (!raw) return ''
-  let name = raw.replace(/[/\\]/g, '')
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: 正则用于去除控制字符
-  name = name.replace(/[\x00-\x1f\x7f]/g, '')
-  name = name.replace(/\p{Cf}/gu, '')
-  name = name.replace(/^[\s.]+|[\s.]+$/g, '')
-  if (!name) return ''
-  const chars = [...name]
-  if (chars.length <= 64) return chars.join('')
-  const dotIdx = name.lastIndexOf('.')
-  if (dotIdx > 0) {
-    const ext = name.slice(dotIdx)
-    const extLen = [...ext].length
-    const maxBase = 64 - extLen
-    if (maxBase > 0) {
-      return [...name.slice(0, dotIdx)].slice(0, maxBase).join('') + ext
-    }
-    return chars.slice(0, 64).join('')
-  }
-  return chars.slice(0, 64).join('')
-}
-
-/**
- * RFC 5987 兼容编码 — 统一使用 filename*=UTF-8''... 格式。
- *
- * encodeURIComponent 不编码 ' ( ) *，但 RFC 5987 ext-value 的 attr-char 不包含这些字符，
- * 需要额外 percent-encode。
- */
-export function rfc5987Encode(name: string): string {
-  return encodeURIComponent(name).replace(
-    /['()*]/g,
-    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-  )
-}
-
 export interface AppDeps {
   registry: SessionRegistry
   router: Router

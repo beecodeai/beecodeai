@@ -23,13 +23,6 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { RuntimeCapabilities, ScopeCleanupOutcome } from '../resources/interface'
 import type { RawContentType } from '../session/message-store/types'
 
-/** 默认 Runtime 能力声明（P2 接入 ResourceScope 后更新为 'attach-pid'） */
-export const DEFAULT_RUNTIME_CAPABILITIES: RuntimeCapabilities = {
-  processIsolation: 'unsupported',
-  hardKill: false,
-  resourceStats: false,
-}
-
 export interface IRuntime {
   /** Runtime 标识符: 'claude' | 'codex' | 'opencode' | ... */
   readonly id: string

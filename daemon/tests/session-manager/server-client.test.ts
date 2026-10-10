@@ -34,7 +34,6 @@ const validContext = {
     updatedAt: 2,
     closedAt: null,
     isRecurring: false,
-    isPinned: false,
     recurrenceRule: null,
     dtstart: null,
     lastTriggeredAt: null,

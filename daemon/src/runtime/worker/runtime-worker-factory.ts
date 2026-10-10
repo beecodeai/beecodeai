@@ -24,8 +24,6 @@ import { WorkerRuntimeSessionHandle } from './worker-runtime-session-handle'
 
 let daemonCallbackBaseUrl: string | undefined
 
-export { RuntimeWorkerResumeInvalidError } from './worker-protocol'
-
 export function setRuntimeWorkerDaemonBaseUrl(baseUrl: string): void {
   daemonCallbackBaseUrl = baseUrl.replace(/\/$/, '')
 }

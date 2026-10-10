@@ -23,7 +23,6 @@ export type {
   CredentialMaterialization,
   ExecutionContext,
   ProviderMaterialization,
-  SessionBinding,
 } from './server-client-contract'
 
 export class ServerRequestError extends RpcError {

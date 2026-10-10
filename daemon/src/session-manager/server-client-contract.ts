@@ -54,7 +54,6 @@ const taskSchema = z.object({
   updatedAt: timestamp,
   closedAt: nullableTimestamp,
   isRecurring: z.boolean(),
-  isPinned: z.boolean().optional().default(false),
   recurrenceRule: z.string().nullable(),
   dtstart: nullableTimestamp,
   lastTriggeredAt: nullableTimestamp,
@@ -96,7 +95,6 @@ export const credentialCatalogEntrySchema = z.object({
     .array(z.string().refine(isSafeFileName, { message: 'unsafe credential file name' }))
     .max(32),
 })
-export type CredentialCatalogEntry = z.infer<typeof credentialCatalogEntrySchema>
 export const executionContextSchema = z.object({
   session: sessionSchema,
   agent: agentSchema,

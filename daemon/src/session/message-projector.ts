@@ -6,8 +6,6 @@
 
 import { z } from 'zod'
 import {
-  canonicalControlFactContent,
-  canonicalLifecycleName,
   INPUT_CONSUMED,
   LIFECYCLE_CONTENT_TYPE,
   SESSION_TERMINATED,
@@ -145,8 +143,8 @@ export class MessageProjector {
 
   private projectRow(row: SessionMessage): void {
     if (row.kind === 'normalized') {
-      // 历史 store 里的改名前行按当前名字投影；其余未知 normalized 类型仍然 fail-closed。
-      const contentType = canonicalLifecycleName(row.contentType)
+      // 未知 normalized 类型仍然 fail-closed。
+      const contentType = row.contentType
       if (
         contentType !== 'sdk_message' &&
         contentType !== 'user_prompt' &&
@@ -159,7 +157,7 @@ export class MessageProjector {
     }
 
     if (row.contentType === 'control_fact') {
-      const fact = ControlFactSchema.parse(canonicalControlFactContent(row.content))
+      const fact = ControlFactSchema.parse(row.content)
       if (fact.type === TURN_STARTED) {
         this.effects.onTurnStarted(fact)
       } else if (fact.type === TURN_ENDED) {

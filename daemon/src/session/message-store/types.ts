@@ -28,25 +28,6 @@ export type RawContentType =
 
 export type ContentType = NormalizedContentType | RawContentType
 
-export const CONTENT_TYPE = {
-  NORMALIZED: ['sdk_message', 'SessionTerminated', 'user_prompt'] as const,
-  RAW: [
-    'sdk_message',
-    'thread_item',
-    'durable_event',
-    'part',
-    'delta_chunk',
-    'system_prompt',
-    'user_prompt',
-    'aggregated_text',
-    'terminal',
-    'error',
-    'stderr',
-    'control_fact',
-    'unknown',
-  ] as const,
-} as const
-
 // ─── Kind ────────────────────────────────────────────────────────────
 
 export type MessageKind = 'raw' | 'normalized'
@@ -68,42 +49,4 @@ export interface SessionMessage {
 export interface NormalizedSessionMessage extends Omit<SessionMessage, 'kind' | 'contentType'> {
   kind: 'normalized'
   contentType: NormalizedContentType
-}
-
-// ─── RawFact ─────────────────────────────────────────────────────────
-
-/**
- * 上游原始事实。各 runtime 在 converter 就地捕获，
- * 经 serializeRawForStore() 序列化后写入 store。
- */
-export type RawFact = unknown
-
-// ─── RuntimeOutput ───────────────────────────────────────────────────
-
-/**
- * Runtime adapter 产出的 envelope。
- * raw: 单条原始事实（不为数组）；delta 逐帧 raw-only。
- * normalized: 0..N 条对外 SDKMessage。
- */
-export interface RuntimeOutput {
-  raw: RawFact
-  normalized: unknown[]
-}
-
-// ─── resolveParser ───────────────────────────────────────────────────
-
-export interface MessageParser {
-  contentType: ContentType
-}
-
-/**
- * 根据 runtimeType + kind + contentType 确定解析器。
- * 光靠一行即唯一确定如何处理 content。
- */
-export function resolveParser(
-  _runtimeType: string,
-  _kind: MessageKind,
-  contentType: ContentType,
-): MessageParser {
-  return { contentType }
 }
