@@ -52,7 +52,7 @@ afterEach(() => {
   getEventsPage.mockReset().mockResolvedValue({ items: [], nextAfterEventId: 0, hasMore: false })
   listTaskPage.mockReset()
   markReadThrough.mockReset()
-  useTaskStore.setState({ taskById: {}, eventLogs: {}, loading: false })
+  useTaskStore.setState({ taskById: {}, eventLogs: {}, loading: false, lastSyncedEventId: {} })
   useSessionStore.setState({
     sessionById: {},
     sessionIdsByTask: {},

@@ -32,7 +32,7 @@ const task = {
 beforeEach(() => {
   get.mockReset().mockResolvedValue(task)
   getEventsPage.mockReset()
-  useTaskStore.setState({ taskById: {}, eventLogs: {} })
+  useTaskStore.setState({ taskById: {}, eventLogs: {}, lastSyncedEventId: {} })
 })
 
 describe('Task HTTP snapshot cursor', () => {

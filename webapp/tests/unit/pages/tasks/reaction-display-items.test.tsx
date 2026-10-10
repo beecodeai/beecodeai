@@ -116,12 +116,10 @@ describe('buildTaskDisplayItems reactions', () => {
     expect(name?.parentElement?.parentElement?.className).toContain('justify-end')
   })
 
-  it('falls back to a standalone chip row when the target event is not displayed', () => {
+  it('drops a reaction whose target event is not displayed', () => {
     const items = buildTaskDisplayItems(undefined, [reaction(2, 999, '👍', 7)])
 
-    expect(items).toHaveLength(1)
-    expect(items[0]).toMatchObject({ type: 'reaction', reactionToEventId: 999 })
-    expect(items[0]?.reactions).toEqual([{ content: '👍', agentIds: [7] }])
+    expect(items).toHaveLength(0)
   })
 
   it('centers chips under a no-content system event regardless of author', () => {

@@ -97,11 +97,6 @@ function collectReactionChips(reactions: ReactionEvent[]): Map<number, ReactionC
   return byTarget
 }
 
-function singleReactionChip(reaction: ReactionEvent): ReactionChip | null {
-  if (reaction.authorType !== 'agent' || reaction.authorId === null) return null
-  return { content: reaction.content, agentIds: [reaction.authorId] }
-}
-
 export function buildTaskDisplayItems(
   task:
     | Pick<TaskConfig, 'id' | 'description' | 'createdAt' | 'fileAccessPaths' | 'createdByUserId'>
@@ -114,22 +109,11 @@ export function buildTaskDisplayItems(
   )
   const mainEvents = visibleEvents.filter((event) => event.type !== 'reaction')
   const chipsByTarget = collectReactionChips(reactions)
-  const mainIds = new Set(mainEvents.map((event) => event.id))
 
   const items: TaskDisplayItem[] = mainEvents.map((event) => {
     const chips = chipsByTarget.get(event.id)
     return chips ? { ...event, reactions: chips } : event
   })
-
-  // 被回复事件本身不展示（例如被过滤的 task_created）时，退化为带目标引用的独立 chip 行。
-  const orphanTargets = [...new Set(reactions.map((event) => event.reactionToEventId))].filter(
-    (target) => !mainIds.has(target),
-  )
-  for (const target of orphanTargets) {
-    const source = reactions.find((event) => event.reactionToEventId === target)
-    const chips = chipsByTarget.get(target)
-    if (source && chips) items.push({ ...source, reactions: chips })
-  }
 
   if (!task?.description) return items
   return [
@@ -222,18 +206,6 @@ export function TaskDisplayItemContent({
           />
         </div>
         {renderReactions && <div className="mt-1 w-full">{renderReactions('end')}</div>}
-      </div>
-    )
-  }
-
-  // 被回复事件没有可展示卡片时的独立 chip 行。
-  if (item.type === 'reaction') {
-    const standaloneChips =
-      item.reactions ?? [singleReactionChip(item)].filter((chip) => chip !== null)
-    return (
-      <div className="px-3 py-2 lg:px-4 flex flex-col items-start gap-1">
-        <span className="text-[12px] text-slate-400">回复 #{item.reactionToEventId}</span>
-        <ReactionChips chips={standaloneChips} getAgentName={getAgentName} />
       </div>
     )
   }

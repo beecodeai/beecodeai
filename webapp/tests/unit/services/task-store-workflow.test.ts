@@ -29,7 +29,13 @@ afterEach(() => {
   createComment.mockReset()
   taskGet.mockReset()
   getEventsPage.mockReset()
-  useTaskStore.setState({ taskById: {}, eventLogs: {}, sending: false, lastReadEventId: {} })
+  useTaskStore.setState({
+    taskById: {},
+    eventLogs: {},
+    sending: false,
+    lastReadEventId: {},
+    lastSyncedEventId: {},
+  })
 })
 
 describe('task-store workflow comments', () => {

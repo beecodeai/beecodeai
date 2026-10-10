@@ -35,7 +35,7 @@ function taskResponse(overrides: Partial<TaskResponse> = {}): TaskResponse {
 
 afterEach(() => {
   updateAutoFollowUp.mockReset()
-  useTaskStore.setState({ taskById: {}, eventLogs: {} })
+  useTaskStore.setState({ taskById: {}, eventLogs: {}, lastSyncedEventId: {} })
 })
 
 describe('task-store auto follow-up', () => {

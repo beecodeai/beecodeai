@@ -255,6 +255,25 @@ describe('central business HTTP API', () => {
     expect(missing.response.status).toBe(400)
     expect(missing.body.code).toBe('InvalidParams')
 
+    // 目标类型限制：不能回复轻回复或任务创建事件（这两类在展示层没有卡片）
+    const reactionToReaction = await rpc('comment/create', {
+      taskId: task.id,
+      content: '👍',
+      reactionToEventId: reaction.body.id,
+    })
+    expect(reactionToReaction.response.status).toBe(400)
+    expect(reactionToReaction.body.code).toBe('InvalidParams')
+    expect(String(reactionToReaction.body.message)).toContain('轻回复不能用于轻回复或任务创建事件')
+    const taskCreated = events.find((event) => event.type === 'task_created')
+    if (!taskCreated) throw new Error('task_created event missing')
+    const reactionToTaskCreated = await rpc('comment/create', {
+      taskId: task.id,
+      content: '👍',
+      reactionToEventId: taskCreated.id,
+    })
+    expect(reactionToTaskCreated.response.status).toBe(400)
+    expect(reactionToTaskCreated.body.code).toBe('InvalidParams')
+
     // 与流程动作 / 成员指令 / 附件互斥
     for (const extra of [
       { workflowAction: 'request-review' },

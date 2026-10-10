@@ -70,6 +70,12 @@ export interface TaskState {
   /** Mutable PR cache projection, kept separate from immutable task events. */
   pullRequestStates: PullRequestProjectionState
   lastReadEventId: Record<string, number>
+  /**
+   * 每个任务已从服务端「连续拉取」到的事件 ID 水位，仅 loadTask 推进。
+   * 不能用 eventLogs 的 max(id) 当增量游标：本地 applyEvent（自己的评论）
+   * 会插入高于水位的事件，取 max 会跳过中间尚未拉取的事件，永久缺事件。
+   */
+  lastSyncedEventId: Record<string, number>
   loading: boolean
   error: string | null
   /** 完整错误信息（含 stack），用于调试和复制 */

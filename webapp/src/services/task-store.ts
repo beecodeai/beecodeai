@@ -148,6 +148,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
   eventLogs: {},
   pullRequestStates: {},
   lastReadEventId: {},
+  lastSyncedEventId: {},
   loading: false,
   error: null,
   errorDetail: null,
@@ -380,10 +381,9 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         await useRepoStore.getState().fetchRepo(config.repoId, options)
       if (options?.shouldCommit?.() === false) return
       const events: TaskEvent[] = []
-      const currentEvents = get().eventLogs[taskId]
-      let afterEventId = currentEvents
-        ? Math.max(0, ...currentEvents.filter((event) => event.id > 0).map((event) => event.id))
-        : 0
+      // 游标只由 loadTask 推进：本地 applyEvent（自己的评论）会插入高于水位
+      // 的事件，若取 eventLogs 的 max(id) 会跳过中间尚未拉取的事件。
+      let afterEventId = get().lastSyncedEventId[taskId] ?? 0
       while (afterEventId < (config.lastEventId ?? 0)) {
         const page = await client.task.getEventsPage({
           taskId: taskId,
@@ -424,6 +424,12 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
           eventLogs: {
             ...state.eventLogs,
             [taskId]: mergedEvents,
+          },
+          // 本轮已把 (旧水位, lastEventId] 全部拉回，水位推到 lastEventId；
+          // 并发/迟到响应只允许单调，不允许把水位推低。
+          lastSyncedEventId: {
+            ...state.lastSyncedEventId,
+            [taskId]: Math.max(state.lastSyncedEventId[taskId] ?? 0, config.lastEventId ?? 0),
           },
           pullRequestStates: collectPullRequestProjections(mergedEvents, state.pullRequestStates),
         }
