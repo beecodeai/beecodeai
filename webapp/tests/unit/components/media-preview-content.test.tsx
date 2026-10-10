@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TextAttachmentPreviewContent } from '@/components/attachment-preview/text-attachment-preview-content'
 
@@ -16,30 +16,10 @@ vi.mock('@/services/agent-client', () => ({
   }),
 }))
 
-// 播放器运行时单独懒加载；单测里替换为轻量替身，只验证渲染分支与全屏联动。
+// 播放器运行时单独懒加载；单测里替换为轻量替身，只验证渲染分支。
 vi.mock('@/components/attachment-preview/media-preview-content', () => ({
-  default: ({
-    mediaUrl,
-    mediaType,
-    immersive,
-    onImmersiveChange,
-    onClose,
-  }: {
-    mediaUrl: string
-    mediaType: string
-    immersive: boolean
-    onImmersiveChange: (value: boolean) => void
-    onClose: () => void
-  }) => (
-    <div data-testid="media-player" data-url={mediaUrl} data-type={mediaType}>
-      <span>{immersive ? '沉浸' : '普通'}</span>
-      <button type="button" onClick={() => onImmersiveChange(true)}>
-        进入全屏
-      </button>
-      <button type="button" onClick={onClose}>
-        退出全屏
-      </button>
-    </div>
+  default: ({ mediaUrl, mediaType }: { mediaUrl: string; mediaType: string }) => (
+    <div data-testid="media-player" data-url={mediaUrl} data-type={mediaType} />
   ),
 }))
 
@@ -69,6 +49,7 @@ describe('Media attachment preview', () => {
     const player = await screen.findByTestId('media-player')
     expect(player).toHaveAttribute('data-url', 'https://server.test/api/file/access/abc')
     expect(player).toHaveAttribute('data-type', 'video/mp4')
+    // 视频预览始终是普通浮层：工具栏（含关闭）与评论条不随播放器状态隐藏。
     expect(screen.getByLabelText('关闭预览')).toBeInTheDocument()
   })
 
@@ -80,35 +61,5 @@ describe('Media attachment preview', () => {
     })
     renderMedia()
     expect(await screen.findByTestId('media-player')).toHaveAttribute('data-type', 'audio/mpeg')
-  })
-
-  it('hides the preview toolbar while the player is immersive', async () => {
-    renderMedia()
-    await screen.findByTestId('media-player')
-    expect(screen.getByLabelText('关闭预览')).toBeInTheDocument()
-
-    fireEvent.click(screen.getByText('进入全屏'))
-
-    expect(screen.queryByLabelText('关闭预览')).not.toBeInTheDocument()
-    expect(screen.getByText('沉浸')).toBeInTheDocument()
-  })
-
-  it('exits the preview from the immersive exit button', async () => {
-    const onClose = vi.fn()
-    render(
-      <TextAttachmentPreviewContent
-        target={{
-          kind: 'text',
-          filename: 'clip.mp4',
-          typeFilename: 'clip.mp4',
-          attachmentSrc: 'mention://attachment/9.mp4',
-        }}
-        onClose={onClose}
-      />,
-    )
-    await screen.findByTestId('media-player')
-    fireEvent.click(screen.getByText('进入全屏'))
-    fireEvent.click(screen.getByText('退出全屏'))
-    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })
