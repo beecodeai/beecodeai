@@ -12,10 +12,13 @@
  */
 import { FileWarning, Minus, Plus } from 'lucide-react'
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs'
-import PdfWorker from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?worker'
+import PdfWorkerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
 import { useEffect, useRef, useState } from 'react'
 
-pdfjsLib.GlobalWorkerOptions.workerPort = new PdfWorker()
+// 用 workerSrc 让 PDF.js 按文档生命周期自建、自毁 worker：每个 getDocument 一个独立 worker，
+// 由 loadingTask.destroy() 收尾。不能改成模块级 GlobalWorkerOptions.workerPort 单例——React
+// StrictMode 的 setup→cleanup→setup 会让第二次 fromPort 命中正在异步销毁的 worker 而抛错。
+pdfjsLib.GlobalWorkerOptions.workerSrc = PdfWorkerUrl
 
 const CMAP_URL = `${import.meta.env.BASE_URL}pdfjs/cmaps/`
 const STANDARD_FONT_URL = `${import.meta.env.BASE_URL}pdfjs/standard_fonts/`
@@ -95,7 +98,7 @@ export default function PdfPreviewContent({ pdfUrl, title }: PdfPreviewContentPr
       renderedKeyRef.current.clear()
       pageCacheRef.current.clear()
       docRef.current = null
-      void loadingTask.destroy()
+      void loadingTask.destroy().catch(() => undefined)
     }
   }, [pdfUrl])
 
