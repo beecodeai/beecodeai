@@ -20,11 +20,20 @@ export type CredentialCatalogEntry = {
   files: string[]
 }
 
+/** .env 行的单一规则：空行、# 注释，或 [export ]KEY=VALUE。变量名提取与写入校验共用。 */
+const ENV_TEXT_LINE = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=/
+
+/** 该行是否属于 .env：空行、注释行，或变量赋值行。 */
+export function isEnvTextLine(line: string): boolean {
+  const trimmed = line.trim()
+  return trimmed === '' || trimmed.startsWith('#') || ENV_TEXT_LINE.test(trimmed)
+}
+
 /** 从 envText 提取变量名（不返回值）；与 daemon/credential/materialize 同一规则。 */
 export function parseEnvKeys(envText: string): string[] {
   return envText
     .split('\n')
-    .map((line) => line.trim().match(/^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=/)?.[1])
+    .map((line) => line.trim().match(ENV_TEXT_LINE)?.[1])
     .filter((key): key is string => Boolean(key))
 }
 

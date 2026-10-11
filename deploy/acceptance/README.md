@@ -5,10 +5,11 @@
 
 ## 验收 env 文件（`--env-file` / `--acceptance-env-file`）
 
-验收命令的 env 文件只接受纯 `KEY=VALUE` 行（0600，键名须在 harness 的已知集合内）。用
-`beecodeai credential use` 取用含 `envText` 的 credential 时，落盘文件是 YAML 描述
-（`id`/`envText`/`files`），不能直接传入；先取出 `envText` 的键值写成纯 env 文件，再把该文件路径
-传给 `--env-file`。密钥值不进入日志与报告。
+验收命令的 env 文件只接受纯 `KEY=VALUE` 行（0600，键名须在 harness 的已知集合内）。`beecodeai
+credential use` 会把 credential 落成纯 `KEY=VALUE` 的 `credential.env`，可直接作为 env 文件传入
+（`environment start` / `acceptance:local` 用 `--acceptance-env-file`，`doctor` / `run` /
+`manual-acceptance` 用 `--env-file`）；文件型凭证的每个文件也各自落盘在 `files/` 下。密钥值不进入
+日志与报告。
 
 ## 跨端 RPC 入参合同检查（D20）
 

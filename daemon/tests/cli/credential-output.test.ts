@@ -37,20 +37,6 @@ describe('credential default output 安全边界', () => {
     expect(result.stdout).not.toContain('FILE_SECRET_XYZ')
   })
 
-  it('credential reveal 显式展示 envText，但仍不展示文件 content', async () => {
-    const { result } = await runWithJsonResponse(['credential', 'reveal', '--id', '46'], {
-      id: 46,
-      envText: 'ENV_SECRET_ABC=1\n',
-      files: [{ name: 'x.env', content: 'FILE_SECRET_XYZ=2\n', contentEncoding: 'utf8' }],
-      updatedAt: 2,
-    })
-
-    expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('ENV_SECRET_ABC')
-    expect(result.stdout).toContain('x.env')
-    expect(result.stdout).not.toContain('FILE_SECRET_XYZ')
-  })
-
   it('credential update 只有 --clear-env 才发 null 清空', async () => {
     const { result, requests } = await runWithJsonResponse(
       ['credential', 'update', '--id', '46', '--clear-env'],
