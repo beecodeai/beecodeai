@@ -54,6 +54,7 @@
     "@capacitor/ios": "^8.4.0",
     "@capacitor/network": "^8.0.1",
     "@capacitor/preferences": "^8.0.1",
+    "@capgo/capacitor-pdf-generator": "^8.0.43",
     "@radix-ui/react-avatar": "^1.1.11",
     "@radix-ui/react-checkbox": "^1.3.5",
     "@radix-ui/react-dialog": "^1.1.15",

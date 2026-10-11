@@ -1,0 +1,47 @@
+@page {
+  size: A4;
+  margin: 20mm;
+}
+
+html,
+body {
+  height: auto !important;
+  overflow: visible !important;
+  margin: 0;
+  padding: 0;
+}
+
+#root,
+.markdown-body {
+  height: auto !important;
+  overflow: visible !important;
+  max-height: none !important;
+}
+
+* {
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+button {
+  display: none !important;
+}
+
+pre {
+  white-space: pre-wrap !important;
+  overflow-wrap: anywhere;
+}
+
+table {
+  width: 100% !important;
+  table-layout: fixed;
+}
+
+tr {
+  break-inside: avoid;
+}
+
+img {
+  max-width: 100% !important;
+  height: auto !important;
+}

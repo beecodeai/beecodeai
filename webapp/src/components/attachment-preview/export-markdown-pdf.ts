@@ -1,0 +1,232 @@
+import printCss from './print-document.css?inline'
+
+/**
+ * Markdown 文档 → PDF 导出（第一期：单次导出，不做分片）。
+ *
+ * 预算链路（见任务 #44035 提案 v80）：
+ *   设备分类 → App 上限 M → 单次 HTML 上限 H = min(10MB, (M−192)/16.8)
+ *   → 图片预算 I = H − 正文 HTML
+ *   → 90/10：前 N 张 960px（N = floor(0.9×I / 254KB)），其余按剩余预算均分反推边长
+ *   → 单次调用原生插件；返回空白则预算减半重试（≤3 轮）。
+ *
+ * 绝不丢图：单图失败保留占位并计数。
+ */
+
+import { Capacitor } from '@capacitor/core'
+
+/** 高熵（噪声类）960px 图实测 base64 字节数，作为分档基准。 */
+const IMAGE_BYTES_AT_960 = 254 * 1024
+/** 单次 HTML 硬上限：实测 12.48MB 成功 / 14.97MB 静默空白，取 10MB 保守。 */
+const HTML_HARD_CAP_BYTES = 10 * 1024 * 1024
+/** 峰值斜率：实测每 1MB HTML 抬升约 16.8MB 峰值。 */
+const PEAK_MB_PER_HTML_MB = 16.8
+/** 地板：App 基线 + 预览 + 一次打印。 */
+const FLOOR_MB = 192
+/** 正文/样式的保守预留。 */
+const BODY_RESERVE_BYTES = 0.3 * 1024 * 1024
+const READABLE_EDGE = 960
+const MIN_EDGE = 80
+const MIN_VALID_PDF_BYTES = 2048
+
+/** 预览文件名派生 PDF 名：.md/.markdown 替换为 .pdf，其余追加 .pdf。 */
+export function derivePdfFilename(filename: string): string {
+  const trimmed = (filename ?? '').trim() || 'document'
+  if (/\.(md|markdown)$/i.test(trimmed)) return trimmed.replace(/\.(md|markdown)$/i, '.pdf')
+  return `${trimmed}.pdf`
+}
+
+export interface ImageBudget {
+  firstN: number
+  restEdge: number
+  total: number
+}
+
+function deviceMemoryGb(): number {
+  const value = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+  return typeof value === 'number' && value > 0 ? value : 4
+}
+
+function ramTierMb(): number {
+  const gb = deviceMemoryGb()
+  if (gb <= 3) return 300
+  if (gb <= 4) return 400
+  if (gb <= 6) return 600
+  return 800
+}
+
+/**
+ * Android ≤10 或 WebView ≤114 的打印能力明显更弱（实测华为 P20 Pro / WebView 114
+ * 在长文本×多图组合下渲染进程重启），因此按设备类别再压一档。
+ */
+function deviceClassCapMb(): number {
+  if (Capacitor.getPlatform() !== 'android') return Number.POSITIVE_INFINITY
+  const ua = navigator.userAgent
+  const androidMatch = /Android (\d+)/.exec(ua)
+  const webviewMatch = /Chrome\/(\d+)/.exec(ua)
+  const androidVersion = androidMatch ? Number(androidMatch[1]) : 99
+  const webviewVersion = webviewMatch ? Number(webviewMatch[1]) : 999
+  if (androidVersion <= 10 || webviewVersion <= 114) return 250
+  return Number.POSITIVE_INFINITY
+}
+
+/** 当前设备允许的 App 峰值上限（经验预算，非系统读数）。 */
+export function deviceBudgetMb(): number {
+  return Math.min(ramTierMb(), deviceClassCapMb())
+}
+
+/** 单次导出的 HTML 上限（字节）。 */
+export function htmlBudgetBytes(): number {
+  const mb = Math.min(10, Math.max(0.5, (deviceBudgetMb() - FLOOR_MB) / PEAK_MB_PER_HTML_MB))
+  return Math.min(HTML_HARD_CAP_BYTES, mb * 1024 * 1024)
+}
+
+/** 90/10 分配：前 N 张保 960px，其余按剩余预算均分反推边长。 */
+export function planImageBudget(count: number): ImageBudget {
+  if (count <= 0) return { firstN: 0, restEdge: READABLE_EDGE, total: 0 }
+  const imageBudget = Math.max(0, htmlBudgetBytes() - BODY_RESERVE_BYTES)
+  if (count * IMAGE_BYTES_AT_960 <= imageBudget) {
+    return { firstN: count, restEdge: READABLE_EDGE, total: count }
+  }
+  const firstN = Math.max(0, Math.floor((0.9 * imageBudget) / IMAGE_BYTES_AT_960))
+  const restCount = count - firstN
+  if (restCount <= 0) return { firstN: count, restEdge: READABLE_EDGE, total: count }
+  const restBytes = Math.max(0, imageBudget - firstN * IMAGE_BYTES_AT_960) / restCount
+  const restEdge = Math.max(
+    MIN_EDGE,
+    Math.floor(READABLE_EDGE * Math.sqrt(restBytes / IMAGE_BYTES_AT_960)),
+  )
+  return { firstN, restEdge, total: count }
+}
+
+/** 收集当前文档同源样式，供隐藏 WebView 使用（Tailwind/shadcn 的样式都在这里）。 */
+function collectAppCss(): string {
+  let css = ''
+  for (const sheet of Array.from(document.styleSheets)) {
+    try {
+      for (const rule of Array.from(sheet.cssRules)) css += `${rule.cssText}\n`
+    } catch {
+      // 跨源样式表读不到 rules，跳过。
+    }
+  }
+  return css
+}
+
+async function fetchBlob(src: string): Promise<Blob> {
+  if (src.startsWith('data:')) {
+    const response = await fetch(src)
+    return response.blob()
+  }
+  const response = await fetch(src, { credentials: 'include' })
+  if (!response.ok) throw new Error(`image fetch ${response.status}`)
+  return response.blob()
+}
+
+/** 把一张图降采样到 maxEdge 并编码为 JPEG data URL；失败返回 null。 */
+async function downsampleToDataUrl(src: string, maxEdge: number): Promise<string | null> {
+  try {
+    const blob = await fetchBlob(src)
+    const bitmap = await createImageBitmap(blob)
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height))
+    const width = Math.max(1, Math.round(bitmap.width * scale))
+    const height = Math.max(1, Math.round(bitmap.height * scale))
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d')
+    if (!context) return null
+    context.fillStyle = '#ffffff'
+    context.fillRect(0, 0, width, height)
+    context.drawImage(bitmap, 0, 0, width, height)
+    bitmap.close()
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.8)
+    canvas.width = 0
+    canvas.height = 0
+    return dataUrl
+  } catch (cause) {
+    console.warn('[export-pdf] image downsample failed:', cause)
+    return null
+  }
+}
+
+/**
+ * 克隆已渲染的文档 DOM，按预算处理图片，拼成自包含 HTML。
+ * 返回 HTML 与失败的图片数（失败图保留占位，绝不丢图）。
+ */
+export async function buildExportHtml(
+  container: HTMLElement,
+  budget: ImageBudget,
+  scale = 1,
+): Promise<{ html: string; failedImages: number }> {
+  const clone = container.cloneNode(true) as HTMLElement
+  const images = Array.from(clone.querySelectorAll('img'))
+  let failedImages = 0
+  for (let index = 0; index < images.length; index += 1) {
+    const image = images[index] as HTMLImageElement
+    const source = image.getAttribute('src')
+    if (!source) continue
+    const targetEdge = index < budget.firstN ? READABLE_EDGE : budget.restEdge
+    const dataUrl = await downsampleToDataUrl(
+      source,
+      Math.max(MIN_EDGE, Math.floor(targetEdge * scale)),
+    )
+    if (dataUrl) {
+      image.setAttribute('src', dataUrl)
+      image.removeAttribute('srcset')
+    } else {
+      failedImages += 1
+      image.replaceWith(placeholderFor(image))
+    }
+  }
+  const appCss = collectAppCss()
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>${appCss}\n${printCss}</style></head><body>${clone.outerHTML}</body></html>`
+  return { html, failedImages }
+}
+
+function placeholderFor(image: HTMLImageElement): HTMLElement {
+  const placeholder = document.createElement('p')
+  placeholder.textContent = image.getAttribute('alt') || '（图片加载失败）'
+  return placeholder
+}
+
+async function generateOnce(html: string, fileName: string): Promise<string | null> {
+  const { PdfGenerator } = await import('@capgo/capacitor-pdf-generator')
+  const result = await PdfGenerator.fromData({
+    data: html,
+    documentSize: 'A4',
+    orientation: 'portrait',
+    type: 'base64',
+    fileName,
+  })
+  if (result.type !== 'base64') return null
+  const base64 = result.base64
+  if (!base64 || base64.length < MIN_VALID_PDF_BYTES) return null
+  return base64
+}
+
+export interface ExportPdfResult {
+  base64: string | null
+  failedImages: number
+  attempts: number
+}
+
+/**
+ * 单次导出：按预算生成 HTML → 插件 → 空白则预算减半重试（≤3 轮）。
+ * 返回 base64 PDF 或 null（全部重试仍空白）。
+ */
+export async function generateMarkdownPdf(
+  container: HTMLElement,
+  fileName: string,
+): Promise<ExportPdfResult> {
+  const count = container.querySelectorAll('img').length
+  const budget = planImageBudget(count)
+  let scale = 1
+  let failedImages = 0
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    const built = await buildExportHtml(container, budget, scale)
+    failedImages = built.failedImages
+    const base64 = await generateOnce(built.html, fileName)
+    if (base64) return { base64, failedImages, attempts: attempt }
+    scale *= 0.5
+  }
+  return { base64: null, failedImages, attempts: 3 }
+}

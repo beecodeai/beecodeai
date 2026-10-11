@@ -25,7 +25,13 @@ describe('Android FileDownload plugin completion behavior', () => {
     expect(verifyFastDownload).toBeGreaterThan(registerDownload)
   })
 })
-describe('Android FileDownload plugin text export', () => {
+describe('Android FileDownload plugin binary/text export', () => {
+  it('supports base64 binary payloads with an explicit MIME type', () => {
+    expect(source).toContain('android.util.Base64.decode(base64, android.util.Base64.DEFAULT)')
+    expect(source).toContain('mimeType = "application/octet-stream"')
+    expect(source).toContain('call.getString("mimeType")')
+  })
+
   it('exposes saveLocalFile and writes to MediaStore Downloads on API 29+', () => {
     expect(source).toContain('public void saveLocalFile(PluginCall call)')
     expect(source).toContain('Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q')
@@ -33,7 +39,7 @@ describe('Android FileDownload plugin text export', () => {
       'MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)',
     )
     expect(source).toContain('values.put(MediaStore.Downloads.DISPLAY_NAME, filename)')
-    expect(source).toContain('values.put(MediaStore.Downloads.MIME_TYPE, "text/plain")')
+    expect(source).toContain('values.put(MediaStore.Downloads.MIME_TYPE, mimeType)')
     expect(source).toContain(
       'values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)',
     )
@@ -45,6 +51,6 @@ describe('Android FileDownload plugin text export', () => {
   it('falls back to app Documents on API < 29 with an explicit path message', () => {
     expect(source).toContain('getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)')
     expect(source).toContain('"已保存到 " + target.getAbsolutePath()')
-    expect(source).toContain('call.reject("text is required")')
+    expect(source).toContain('call.reject("base64 or text is required")')
   })
 })

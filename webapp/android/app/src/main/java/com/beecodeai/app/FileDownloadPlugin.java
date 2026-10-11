@@ -135,31 +135,55 @@ public class FileDownloadPlugin extends Plugin {
      */
     @PluginMethod
     public void saveLocalFile(PluginCall call) {
-        String text = call.getString("text");
-        if (text == null) {
-            call.reject("text is required");
-            return;
-        }
         String filename = call.getString("filename");
         if (filename == null || filename.isEmpty()) {
             filename = "diagnostics.log";
         }
 
+        // Two payload shapes share this method: base64 bytes (binary exports such as
+        // PDF) and plain text (diagnostics logs). base64 wins when both are present.
+        String base64 = call.getString("base64");
+        byte[] data;
+        String mimeType;
+        if (base64 != null) {
+            try {
+                data = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
+            } catch (IllegalArgumentException e) {
+                call.reject("base64 is invalid");
+                return;
+            }
+            mimeType = call.getString("mimeType");
+            if (mimeType == null || mimeType.isEmpty()) {
+                mimeType = "application/octet-stream";
+            }
+        } else {
+            String text = call.getString("text");
+            if (text == null) {
+                call.reject("base64 or text is required");
+                return;
+            }
+            data = text.getBytes(StandardCharsets.UTF_8);
+            mimeType = call.getString("mimeType");
+            if (mimeType == null || mimeType.isEmpty()) {
+                mimeType = "text/plain";
+            }
+        }
+
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                saveToPublicDownloads(call, text, filename);
+                saveToPublicDownloads(call, data, filename, mimeType);
             } else {
-                saveToAppDocuments(call, text, filename);
+                saveToAppDocuments(call, data, filename);
             }
         } catch (Exception e) {
             call.reject("Save failed: " + e.getMessage());
         }
     }
 
-    private void saveToPublicDownloads(PluginCall call, String text, String filename) throws IOException {
+    private void saveToPublicDownloads(PluginCall call, byte[] data, String filename, String mimeType) throws IOException {
         ContentValues values = new ContentValues();
         values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
-        values.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
+        values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
         values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
         values.put(MediaStore.Downloads.IS_PENDING, 1);
 
@@ -173,7 +197,7 @@ public class FileDownloadPlugin extends Plugin {
             if (output == null) {
                 throw new IOException("Failed to open output stream");
             }
-            output.write(text.getBytes(StandardCharsets.UTF_8));
+            output.write(data);
         }
 
         ContentValues done = new ContentValues();
@@ -187,14 +211,14 @@ public class FileDownloadPlugin extends Plugin {
         call.resolve(result);
     }
 
-    private void saveToAppDocuments(PluginCall call, String text, String filename) throws IOException {
+    private void saveToAppDocuments(PluginCall call, byte[] data, String filename) throws IOException {
         File dir = getContext().getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
         if (dir == null) {
             throw new IOException("External storage unavailable");
         }
         File target = new File(dir, filename);
         try (FileOutputStream output = new FileOutputStream(target)) {
-            output.write(text.getBytes(StandardCharsets.UTF_8));
+            output.write(data);
         }
         Toast.makeText(getContext(), "已保存到 " + target.getAbsolutePath(), Toast.LENGTH_LONG).show();
         JSObject result = new JSObject();

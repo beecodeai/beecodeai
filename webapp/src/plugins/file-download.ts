@@ -39,7 +39,12 @@ export interface SaveLocalFileResult {
 /** Plugin method signatures matching the Android implementation */
 export interface FileDownloadPlugin {
   enqueueDownload(opts: EnqueueDownloadOptions): Promise<DownloadResult>
-  saveLocalFile(opts: { text: string; filename: string }): Promise<SaveLocalFileResult>
+  saveLocalFile(opts: {
+    text?: string
+    base64?: string
+    filename: string
+    mimeType?: string
+  }): Promise<SaveLocalFileResult>
 }
 
 const IOS_DOWNLOAD_LOCATION = `文件 > 在我的 iPhone/iPad 上 > ${deploymentDisplayName(APP_ENV)}`
@@ -229,6 +234,58 @@ export async function saveLocalText(text: string, filename: string): Promise<voi
     return
   }
   await getFileDownloadPlugin().saveLocalFile({ text, filename: safeName })
+}
+
+/** Web：base64 → Blob → 隐藏 <a download>。 */
+function saveWebBinary(base64: string, filename: string, mimeType: string): void {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index)
+  }
+  const blob = new Blob([bytes], { type: mimeType })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.rel = 'noopener'
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+  toast.success('已导出', { description: filename })
+}
+
+/**
+ * Save in-memory binary (base64) to a user-reachable file.
+ *
+ * - Android: native saveLocalFile 的 base64 分支，经 MediaStore 写公共「下载」目录。
+ * - iOS: Capacitor Filesystem writeFile（base64）到 App Documents（Files 可见）。
+ * - Web: Blob + 隐藏 <a download>。
+ */
+export async function saveLocalBinary(
+  base64: string,
+  filename: string,
+  mimeType: string,
+): Promise<void> {
+  const safeName = sanitizeFilename(filename)
+  if (!isCapacitor()) {
+    saveWebBinary(base64, safeName, mimeType)
+    return
+  }
+  if (Capacitor.getPlatform() === 'ios') {
+    const { Directory, Filesystem } = await import('@capacitor/filesystem')
+    await Filesystem.writeFile({
+      directory: Directory.Documents,
+      path: safeName,
+      data: base64,
+      recursive: true,
+    })
+    toast.success(`已保存到 ${IOS_DOWNLOAD_LOCATION}`, { description: safeName })
+    return
+  }
+  await getFileDownloadPlugin().saveLocalFile({ base64, filename: safeName, mimeType })
 }
 
 /**
