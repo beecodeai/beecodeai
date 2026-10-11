@@ -129,6 +129,12 @@ describe('正文 HTML 预算（measureBodyBytes / flattenCodeBlocks / prepareCon
     expect(node.querySelector('img')).not.toBeNull()
   })
 
+  it('measureBodyBytes 按 UTF-8 字节计量中文正文（不是 UTF-16 码元数）', () => {
+    const node = containerWith('<p>中文正文内容</p>')
+    expect(measureBodyBytes(node)).toBe(new TextEncoder().encode(node.innerHTML).length)
+    expect(measureBodyBytes(node)).toBeGreaterThan(node.innerHTML.length)
+  })
+
   it('flattenCodeBlocks 把 Shiki 高亮 <pre> 压平成纯文本', () => {
     const node = containerWith(
       '<pre class="shiki"><code><span style="color:#ff0000">const</span> x = 1</code></pre>',

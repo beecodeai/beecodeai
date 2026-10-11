@@ -169,7 +169,9 @@ async function downsampleToDataUrl(src: string, maxEdge: number): Promise<string
 export function measureBodyBytes(clone: HTMLElement): number {
   const stripped = clone.cloneNode(true) as HTMLElement
   for (const image of Array.from(stripped.querySelectorAll('img'))) image.remove()
-  return stripped.innerHTML.length
+  // 必须按 UTF-8 字节数计：中文正文一个汉字 .length=1 但 UTF-8 是 3 字节，
+  // 而插件 loadDataWithBaseURL(..., "UTF-8") 按字节处理。用 .length 会严重低估正文。
+  return new TextEncoder().encode(stripped.innerHTML).length
 }
 
 /** 把 Shiki 高亮后的 <pre> 压平成纯文本，消除高亮膨胀。 */
@@ -265,14 +267,16 @@ export async function generateMarkdownPdf(
   container: HTMLElement,
   fileName: string,
 ): Promise<ExportPdfResult> {
-  const prepared = prepareContainerForExport(container)
-  const bodyBytes = measureBodyBytes(prepared)
-  const imageBudget = Math.max(0, htmlBudgetBytes() - bodyBytes)
-  const count = prepared.querySelectorAll('img').length
-  const budget = planImageBudget(count, imageBudget)
   let scale = 1
   let failedImages = 0
   for (let attempt = 1; attempt <= 3; attempt += 1) {
+    // 每轮都从原 container 重新准备：上一轮已把 src 换成 data URL、失败图换成占位、
+    // button 已解包，复用会二次编码损失且 failedImages 少计。
+    const prepared = prepareContainerForExport(container)
+    const bodyBytes = measureBodyBytes(prepared)
+    const imageBudget = Math.max(0, htmlBudgetBytes() - bodyBytes)
+    const count = prepared.querySelectorAll('img').length
+    const budget = planImageBudget(count, imageBudget)
     const built = await buildExportHtml(prepared, budget, scale)
     failedImages = built.failedImages
     const base64 = await generateOnce(built.html, fileName)
