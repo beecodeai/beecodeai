@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -5,7 +6,25 @@ import { generateDrizzleJson, generateMigration } from 'drizzle-kit/api'
 import { Client } from 'pg'
 import { openDatabase } from '../src/db/database.js'
 import * as schema from '../src/db/schema.js'
+import { findAppliedMigrationViolations } from './db/migration-immutability.js'
 import { createManagedDatabase, dropManagedDatabase } from './db/provisioning.js'
+
+// 已应用迁移不可变：纯仓库/git 校验，先于任何数据库连接执行。
+// 一次性「基线整合/重建」需要改动已发布迁移文件时，用
+// `npm run db:check -- --allow-rebaseline` 显式放行。
+if (process.argv.includes('--allow-rebaseline')) {
+  console.warn('db:check WARN: --allow-rebaseline 跳过已应用迁移不可变校验（需 review）')
+} else {
+  const repoRoot = execFileSync('git', ['rev-parse', '--show-toplevel'], {
+    cwd: import.meta.dirname,
+    encoding: 'utf8',
+  }).trim()
+  const violations = findAppliedMigrationViolations({ repoRoot, baseRef: 'origin/main' })
+  if (violations.length > 0) {
+    for (const violation of violations) console.error(`db:check FAIL: ${violation}`)
+    process.exit(1)
+  }
+}
 
 const adminUrl = process.env.PG17_DATABASE_URL
 const appUrl = process.env.PG17_APP_DATABASE_URL

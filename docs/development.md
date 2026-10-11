@@ -39,6 +39,7 @@
 ## 数据库迁移（server）
 
 - 迁移链在 2026-10-09（任务 43993）整合为**单条基线** `0000_canonical-postgresql.sql`：全新库从它一步建到终态；开发期 `0001`–`0061` 已删除、不再交付。**自本基线起**，已应用迁移（`server/drizzle/*.sql` 与 `_journal.json` 既有条目）不可修改：migrator 按 `created_at` 跳过、不校验文件 hash，改了只让全新库与已部署库分叉。结构变更只改 `server/src/db/schema.ts`，在 `server/` 执行 `npx drizzle-kit generate`。
+- 已应用迁移不可变由 `npm run db:check` 机械守护：以默认分支（`origin/main`）为「已应用」锚点，该分支上已存在的 `server/drizzle/*.sql` 逐字节比对、`_journal.json` 既有条目前缀比对，被改/删即 fail——纯仓库/git 校验，不读任何已部署数据库（需本地已有 `origin/main`）。新增迁移文件、追加 journal 条目、替换链尾快照正常放行；一次性「基线整合/重建」用 `npm run db:check -- --allow-rebaseline` 显式放行（需 review）。
 - `generate` 以 `meta/` 链尾快照为基线做增量 diff；例行结构变更直接 generate 即可。只有做「基线整合/重建」时才把 `server/drizzle/` 清空后再 generate 以得到全量基线（一次性动作，需 review）。`meta/` 只保留链尾一份快照：generate 后删掉上一版，避免每次迁移多出约 3k 行全量 diff。
 - 仅「对账 / 数据迁移」允许手写 SQL，且必须 `npm run db:check` 全绿并经 review 认可；`npm run db:check`（属于 `npm run check`；命令 `set -a; source <PG17 env>; set +a; npm run db:check`）从 `0000` 迁移到最新，与 `schema.ts` 直接建库结果做 `pg_catalog` **结构级比对**，校验链尾快照唯一且新鲜，并内置阳性对照（注入差异必须报错）；有差异打印 `only-migrations` / `only-schema`。
 - **破坏性迁移（DROP TABLE / DROP COLUMN）回滚要实测 ORM 生成的 SQL**：旧 binary 回退依赖部署前 DB 备份——drizzle 会把 `select({ agent: agents })` 展开成含被删列的显式清单，未恢复备份即 `42703`（删表 `42P01`）；回滚口径写成「恢复 DB 备份 + 回退镜像」绑定，判据用 `.toSQL()` 实测，不凭印象。
