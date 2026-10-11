@@ -277,7 +277,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
                 text.length > 0
                   ? `你的评论未发布：有 ${count} 条你还没读的更新（最新 #${throughEventId}），正文见下。`
                   : `你的评论未发布：有 ${count} 条更新已投递到你的会话（最新 #${throughEventId}），请先读后再决定是否还要发。`
-              const instruction = `内容已存为草稿 ${draftPath}；请先读完，再判断这条评论是否仍然成立——仍然成立再用 --content-file 发送，不成立则改完再发或删掉。`
+              const instruction = `内容已存为草稿 ${draftPath}；请先读完这些更新，再判断这条评论是否仍然成立、且有别人还没说过的增量信息——只有两者都满足，才删掉重复部分后用 --content-file 发送；不成立则改完再发或删掉，没有增量则用 --reaction-to 轻回复闭环。`
               if (services.runtime.json) {
                 write(
                   JSON.stringify(
