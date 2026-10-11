@@ -409,7 +409,10 @@ export function TaskInputBar({
       : undefined
 
   return (
-    <div className="shrink-0" style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}>
+    <div
+      className="shrink-0"
+      style={{ paddingBottom: 'max(var(--safe-area-bottom), 0px)' }}
+    >
       {/* Floating card */}
       <div
         className="relative mx-0 mb-0 bg-white rounded-t-2xl"

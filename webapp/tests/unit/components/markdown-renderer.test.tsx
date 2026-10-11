@@ -547,6 +547,24 @@ describe('MarkdownRenderer', () => {
       expect(onPreviewRequest).not.toHaveBeenCalled()
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
+
+    it('会话详情页 download 模式：媒体文件链接只给文件动作，不含预览', () => {
+      render(
+        <MarkdownRenderer
+          content="[演示视频](mention://attachment/20.mp4)"
+          fileAttachmentMode="download"
+        />,
+      )
+      fireEvent.click(screen.getByText('演示视频'))
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'file',
+        attachmentSrc: 'mention://attachment/20.mp4',
+        filename: '演示视频.mp4',
+        typeFilename: '20.mp4',
+        actions: ['download', 'copy-link', 'copy-reference'],
+      })
+      expect(mockOpenAttachment).not.toHaveBeenCalled()
+    })
   })
 
   describe('mention://taskevent/ 协议', () => {

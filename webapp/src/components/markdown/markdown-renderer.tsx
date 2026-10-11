@@ -27,6 +27,11 @@ interface MarkdownRendererProps {
   imagePreviewKeyPrefix?: string
   /** 轻量只读：链接只弹复制 Sheet，mermaid/svg 按普通代码块，图片不可点。 */
   readonly?: boolean
+  /**
+   * 文件链接动作。'preview'（默认，任务详情）可 App 内预览；'download'（会话详情）
+   * 只处理图片和文本，其余一律按文件下载 / 打开，不加播放器或专用查看器。
+   */
+  fileAttachmentMode?: 'preview' | 'download'
 }
 
 export const MarkdownRenderer = memo(function MarkdownRenderer({
@@ -44,6 +49,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
   fileAccessPaths,
   imagePreviewKeyPrefix,
   readonly = false,
+  fileAttachmentMode = 'preview',
 }: MarkdownRendererProps) {
   const projectedPullRequestLinks = useMemo(
     () =>
@@ -69,6 +75,7 @@ export const MarkdownRenderer = memo(function MarkdownRenderer({
       fileAccessPaths={fileAccessPaths}
       imagePreviewKeyPrefix={imagePreviewKeyPrefix}
       readonly={readonly}
+      fileAttachmentMode={fileAttachmentMode}
     />
   )
 })

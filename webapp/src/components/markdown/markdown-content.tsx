@@ -68,6 +68,11 @@ interface MarkdownContentProps {
   imagePreviewKeyPrefix?: string
   /** 轻量只读：所有链接点击只弹「复制链接」Sheet，mermaid/svg 按普通代码块。 */
   readonly?: boolean
+  /**
+   * 文件链接动作。'preview'（默认，任务详情）：按 fileActionKind 分流，可 App 内预览 / 专用查看器；
+   * 'download'（会话详情）：一切按文件处理，只下载 / 打开，不加播放器或专用查看器。
+   */
+  fileAttachmentMode?: 'preview' | 'download'
   /** 是否把 svg 代码块渲染为内联 SVG；只读模式关闭。 */
   enableSvg?: boolean
 }
@@ -198,6 +203,7 @@ export const MarkdownContent = memo(function MarkdownContent({
   fileAccessPaths,
   imagePreviewKeyPrefix,
   readonly = false,
+  fileAttachmentMode = 'preview',
   enableSvg = true,
 }: MarkdownContentProps) {
   const requestActionSheet = useActionSheetStore((state) => state.request)
@@ -307,8 +313,9 @@ export const MarkdownContent = memo(function MarkdownContent({
         const url = buildFileResourceUrl(href, { filename }, fileAccessPaths)
         const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
           event.preventDefault()
-          const kind = fileActionKind(typeFilename)
-          // 下载类 → 只下载；选择类（pdf）→ 预览 / 下载；其余 → App 内预览面板
+          // 会话详情页（fileAttachmentMode='download'）只按文件处理：不预览、不进专用查看器。
+          // 任务详情页保持分流：下载类 → 只下载；选择类（pdf）→ 预览 / 下载；其余 → App 内预览面板。
+          const kind = fileAttachmentMode === 'download' ? 'download' : fileActionKind(typeFilename)
           if (kind !== 'preview') {
             requestActionSheet({
               kind: 'file',
