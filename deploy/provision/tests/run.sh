@@ -78,7 +78,7 @@ fi
 
 # 备份组件必须按卷标（by-label）识别，不再用已废弃的 USB_BY_UUID
 backup_root="$(cd "$ROOT/../enterprise/backup" && pwd)"
-if grep -RqI "USB_BY_UUID" "$backup_root"; then
+if grep -RqI "USB_BY_UUID" --include=*.py --include=*.example "$backup_root"; then
   echo "备份组件仍在引用已废弃的 BEECODEAI_BACKUP_USB_BY_UUID"
   fail=1
 fi

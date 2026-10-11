@@ -124,6 +124,7 @@ sudo systemctl start beecodeai-backup-prod.service
 
 > 备份脚本按 `BEECODEAI_BACKUP_USB_DEVICE`（默认 `/dev/disk/by-label/beecodeai-backup`）+ 哨兵文件挂载；哨兵缺失即拒绝，避免挂错盘。
 > 两个 restic 口令文件（`/etc/beecodeai/restic-<代号>-password`、`restic-<代号>-key-password`，0600）仍必须**离线另存**，丢失则备份不可恢复。
+> 从旧版升级（曾按单盘 UUID 配置）：`install.py --enable` **不会覆盖已有配置**，需手动把 `BEECODEAI_BACKUP_USB_BY_UUID=<uuid>` 改为 `BEECODEAI_BACKUP_USB_DEVICE=/dev/disk/by-label/beecodeai-backup`。
 
 ## 手动运行
 
