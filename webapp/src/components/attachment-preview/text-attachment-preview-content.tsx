@@ -289,7 +289,8 @@ export function TextAttachmentPreviewContent({
         if (failedImages > 0) {
           toast.warning('已导出 PDF', { description: `${failedImages} 张图片未能加载，已用占位` })
         } else {
-          toast.success('已导出 PDF', { description: '已保存到「下载」' })
+          // 保存通道（iOS/Web/Android）不再各自 toast，这里统一提示，避免叠两个。
+          toast.success('已导出 PDF', { description: fileName })
         }
       } catch (cause) {
         toast.dismiss(toastId)

@@ -254,7 +254,6 @@ function saveWebBinary(base64: string, filename: string, mimeType: string): void
   anchor.click()
   anchor.remove()
   setTimeout(() => URL.revokeObjectURL(url), 0)
-  toast.success('已导出', { description: filename })
 }
 
 /**
@@ -282,7 +281,6 @@ export async function saveLocalBinary(
       data: base64,
       recursive: true,
     })
-    toast.success(`已保存到 ${IOS_DOWNLOAD_LOCATION}`, { description: safeName })
     return
   }
   await getFileDownloadPlugin().saveLocalFile({ base64, filename: safeName, mimeType })

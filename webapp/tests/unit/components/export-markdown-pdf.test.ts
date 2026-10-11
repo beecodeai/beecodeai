@@ -2,12 +2,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ platform: 'web' }))
 
+vi.mock('@capgo/capacitor-pdf-generator', () => ({
+  PdfGenerator: { fromData: () => new Promise(() => {}) },
+}))
+
 vi.mock('@capacitor/core', () => ({
   Capacitor: { getPlatform: () => mocks.platform },
 }))
 
 import {
+  PdfExportTimeoutError,
   derivePdfFilename,
+  generateMarkdownPdf,
   deviceBudgetMb,
   flattenCodeBlocks,
   htmlBudgetBytes,
@@ -156,5 +162,20 @@ describe('正文 HTML 预算（measureBodyBytes / flattenCodeBlocks / prepareCon
     expect(tiny.firstN).toBe(0)
     expect(tiny.restEdge).toBeGreaterThanOrEqual(1)
     expect(tiny.restEdge).toBeLessThan(80)
+  })
+})
+describe('导出超时（插件挂起不永久卡住）', () => {
+  it('插件一直不返回时，两次 60s 超时后抛 PdfExportTimeoutError', async () => {
+    vi.useFakeTimers()
+    try {
+      const node = document.createElement('div')
+      node.innerHTML = '<p>只有正文，没有图片</p>'
+      const pending = generateMarkdownPdf(node, 'a.pdf')
+      const assertion = expect(pending).rejects.toBeInstanceOf(PdfExportTimeoutError)
+      await vi.advanceTimersByTimeAsync(60_000 * 2 + 5_000)
+      await assertion
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

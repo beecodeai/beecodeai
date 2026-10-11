@@ -61,6 +61,8 @@ describe('saveLocalBinary', () => {
     expect(mocks.writeFile).toHaveBeenCalledWith(
       expect.objectContaining({ path: '报告.pdf', data: 'JVBERi0x', directory: 'DOCUMENTS' }),
     )
+    // 不重复 toast：成功提示由调用方统一给出
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
   })
 
   it('Web 用 Blob + 隐藏 <a download> 触发下载', async () => {
@@ -73,5 +75,7 @@ describe('saveLocalBinary', () => {
     expect(createObjectURL).toHaveBeenCalled()
     expect(click).toHaveBeenCalled()
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:fake')
+    // 不重复 toast：成功提示由调用方统一给出
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
   })
 })

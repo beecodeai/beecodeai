@@ -26,6 +26,35 @@ const FLOOR_MB = 192
 const BODY_RESERVE_BYTES = 0.3 * 1024 * 1024
 const READABLE_EDGE = 960
 const MIN_VALID_PDF_BYTES = 2048
+/** 单次原生插件调用超时；超时先自动重试一次，仍超时则失败（避免 exporting 永久为 true）。 */
+const EXPORT_CALL_TIMEOUT_MS = 60_000
+/** 单张图片抓取超时，避免网络挂起导致整个导出卡死。 */
+const IMAGE_FETCH_TIMEOUT_MS = 15_000
+
+/** 给任意 Promise 加超时；超时 reject。 */
+function raceTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label}超时（${ms / 1000}s）`)), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}
+
+/** 导出超时错误：调用方据此提示用户并复位状态。 */
+export class PdfExportTimeoutError extends Error {
+  constructor(ms: number) {
+    super(`导出超时（${ms / 1000}s）`)
+    this.name = 'PdfExportTimeoutError'
+  }
+}
 
 /** 预览文件名派生 PDF 名：.md/.markdown 替换为 .pdf，其余追加 .pdf。 */
 export function derivePdfFilename(filename: string): string {
@@ -129,9 +158,15 @@ async function fetchBlob(src: string): Promise<Blob> {
   // 'same-origin'（而非 'include'）：跨域图片通常只回 `Access-Control-Allow-Origin: *`，
   // 带 credentials 会被 CORS 拒绝。App 源是 http://localhost，Server 附件是跨域 URL，
   // 因此依赖"签名 URL 已带授权"而非 Cookie；若将来有需要 Cookie 的图，需换专门通道。
-  const response = await fetch(src, { credentials: 'same-origin' })
-  if (!response.ok) throw new Error(`image fetch ${response.status}`)
-  return response.blob()
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), IMAGE_FETCH_TIMEOUT_MS)
+  try {
+    const response = await fetch(src, { credentials: 'same-origin', signal: controller.signal })
+    if (!response.ok) throw new Error(`image fetch ${response.status}`)
+    return await response.blob()
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /** 把一张图降采样到 maxEdge 并编码为 JPEG data URL；失败返回 null。 */
@@ -283,8 +318,23 @@ export async function generateMarkdownPdf(
     const budget = planImageBudget(count, imageBudget)
     const built = await buildExportHtml(prepared, budget, scale, appCss)
     failedImages = built.failedImages
-    const base64 = await generateOnce(built.html, fileName)
+    // 超时先自动重试一次；两次都超时则直接失败，不再降级重试（避免长时间无响应）。
+    let base64: string | null = null
+    let timedOut = false
+    for (let retry = 0; retry < 2 && base64 === null; retry += 1) {
+      try {
+        base64 = await raceTimeout(
+          generateOnce(built.html, fileName),
+          EXPORT_CALL_TIMEOUT_MS,
+          '导出',
+        )
+      } catch (cause) {
+        if (!(cause instanceof Error) || !cause.message.includes('超时')) throw cause
+        timedOut = true
+      }
+    }
     if (base64) return { base64, failedImages, attempts: attempt }
+    if (timedOut) throw new PdfExportTimeoutError(EXPORT_CALL_TIMEOUT_MS)
     scale *= 0.5
   }
   return { base64: null, failedImages, attempts: 3 }
