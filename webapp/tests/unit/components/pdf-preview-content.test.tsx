@@ -32,6 +32,8 @@ function createViewerApp() {
       emit('pagesinit', {})
       emit('pagechanging', { pageNumber: 2 })
       emit('scalechanging', { scale: 1.2 })
+      // 模拟 open() resolve 时页数尚未就绪（小文档）：页码不能被 0 覆盖
+      app.pdfViewer.pagesCount = 0
     }),
     zoomIn: vi.fn(),
     zoomOut: vi.fn(),

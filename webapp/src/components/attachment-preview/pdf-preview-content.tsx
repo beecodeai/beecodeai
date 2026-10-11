@@ -101,6 +101,8 @@ export default function PdfPreviewContent({ pdfUrl, title }: PdfPreviewContentPr
     if (!viewerReady || !app) return
     const onPagesInit = () => {
       app.pdfViewer.currentScaleValue = 'page-width'
+      // 页数在 pagesinit 时就绪；open() resolve 时可能仍为 0（小文档），不能只用后者。
+      setNumPages(app.pdfViewer.pagesCount)
     }
     const onPageChanging = (event: ViewerEvent) => setCurrentPage(event.pageNumber)
     const onScaleChanging = (event: ViewerEvent) => {
@@ -125,7 +127,7 @@ export default function PdfPreviewContent({ pdfUrl, title }: PdfPreviewContentPr
         .then(() => {
           if (!aliveRef.current || appRef.current !== app || openedUrlRef.current !== pdfUrl) return
           app.pdfViewer.currentScaleValue = 'page-width'
-          setNumPages(app.pdfViewer.pagesCount)
+          if (app.pdfViewer.pagesCount > 0) setNumPages(app.pdfViewer.pagesCount)
           setScale(app.pdfViewer.currentScale)
           if (Number.isFinite(app.pdfViewer.minScale)) setMinScale(app.pdfViewer.minScale)
           if (Number.isFinite(app.pdfViewer.maxScale)) setMaxScale(app.pdfViewer.maxScale)
