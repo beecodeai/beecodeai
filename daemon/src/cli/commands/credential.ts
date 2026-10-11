@@ -13,8 +13,7 @@
  * 安全边界：
  * - 文件内容只从本地文件读取（--file），不经过 argv；CLI 不向终端输出文件内容
  * - update 文件操作为增量语义：--file 走 upsertFiles（按规范化名 upsert）、--delete-file 按文件 id 走 removeFiles
- * - list/create/update/get 只展示元数据；envText 只在显式 `credential reveal` 输出
- * - reveal 是唯一明文入口；仍不向终端打印文件正文
+ * - list/create/update/get 只展示元数据；CLI 不向终端输出 envText 明文与文件正文
  */
 import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
@@ -114,30 +113,12 @@ export function registerCredentialCommands(program: Command, services: CliComman
 
   // credential get
   ds.command('get')
-    .description('获取 Credential 元数据（envText 请用 credential reveal）')
+    .description('获取 Credential 元数据')
     .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
     .action(
       withErrorHandling(async (opts: { id: number }) => {
         const result = await serverApiCall('credential/get', { id: opts.id })
         output(result, (data) => projectCredentialDetail(data, CREDENTIAL_DETAIL_FIELDS))
-      }),
-    )
-
-  // credential reveal：唯一明文入口
-  ds.command('reveal')
-    .description('显式查看 Credential 的 envText（唯一明文入口；不打印文件正文）')
-    .requiredOption('--id <id>', 'Credential ID', parsePositiveId)
-    .action(
-      withErrorHandling(async (opts: { id: number }) => {
-        const result = await serverApiCall('credential/reveal', { id: opts.id })
-        output(result, (data) => {
-          const obj = data as Record<string, unknown>
-          const files = Array.isArray(obj.files) ? (obj.files as Record<string, unknown>[]) : []
-          return {
-            ...pickFields(obj, ['id', 'envText', 'updatedAt']),
-            files: pickList(files, ['id', 'name', 'contentEncoding']),
-          }
-        })
       }),
     )
 

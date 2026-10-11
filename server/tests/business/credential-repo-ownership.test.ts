@@ -461,4 +461,32 @@ describe('Credential 两态与库级共享（v50）', () => {
       { id: expect.any(Number), name: 'a.txt', content: '', contentEncoding: 'utf8' },
     ])
   })
+
+  it('envText 只接受 .env 文本：reveal 信封/YAML/JSON 等非 env 文本被拒', async () => {
+    const envelope =
+      'id: 1\nenvText: "A=B\\nC=D"\nupdatedAt: "2026-10-08T22:03:57+08:00"\nfiles: []'
+    const badCreate = await failure(
+      rpc('credential/create', { name: 'Bad env', envText: envelope }),
+    )
+    expect(badCreate?.code).toBe('InvalidParams')
+    expect(badCreate?.message).toContain('.env')
+
+    const valid = '# comment\r\nexport A=1\r\nB=x=y\r\n\r\nC='
+    const created = await rpc('credential/create', { name: 'Good env', envText: valid })
+    expect((await rpc('credential/reveal', { id: created.id })).envText).toBe(valid)
+
+    const badUpdate = await failure(
+      rpc('credential/update', { id: created.id, envText: '{"id":1,"envText":"A=B"}' }),
+    )
+    expect(badUpdate?.code).toBe('InvalidParams')
+
+    const badSave = await failure(
+      rpc('credential/save', { id: created.id, envText: 'not an env line' }),
+    )
+    expect(badSave?.code).toBe('InvalidParams')
+
+    // 清空（null）仍允许
+    await rpc('credential/save', { id: created.id, envText: null })
+    expect((await rpc('credential/get', { id: created.id })).envConfigured).toBe(false)
+  })
 })

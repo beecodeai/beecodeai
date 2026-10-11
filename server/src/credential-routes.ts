@@ -19,6 +19,7 @@ import {
   sql,
   stamp,
 } from './business-shared.js'
+import { isEnvTextLine } from './credential-catalog.js'
 import { normalizeDisplayName, normalizeFileName } from './credential-file-name.js'
 import type { ServerOrm } from './db/database.js'
 import { credentialFiles, credentialRepos, credentials, repos, tasks, users } from './db/schema.js'
@@ -119,8 +120,14 @@ const credentialWriteSchema = {
 }
 
 function validateEnvText(envText: string | null | undefined) {
-  if (typeof envText === 'string' && Buffer.byteLength(envText, 'utf8') > MAX_ENV_TEXT_BYTES)
+  if (typeof envText !== 'string') return
+  if (Buffer.byteLength(envText, 'utf8') > MAX_ENV_TEXT_BYTES)
     throw new RpcError('InvalidParams', 'envText 超过 100 KiB')
+  if (envText.split('\n').some((line) => !isEnvTextLine(line)))
+    throw new RpcError(
+      'InvalidParams',
+      'envText 必须是 .env 文本（每行 KEY=VALUE、# 注释或空行）；文件型内容请使用文件字段',
+    )
 }
 
 /** 归一化 envText 写入意图；返回 undefined 表示本次不写 envText。 */
