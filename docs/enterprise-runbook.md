@@ -173,7 +173,7 @@ Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境
 **凭据静态加密与主密钥**
 
 - `SECRET_KEY` 写在 `deploy.env`（0600），compose 以 `BEECODEAI_SERVER_SECRET_KEY` 注入 Server；`external.env` 里再放同名键会被忽略并告警，请统一改 `deploy.env`。应用（Server）全程只读该键，不写部署文件。
-- Server 启动时、开始监听前，把 `credentials.envText`、`credentialFiles.content`、`modelProviders.apiKey`、`serverConfigs.value`、`computers.computerToken`、`computers.enrollmentCode` 的存量明文一次性加密（keyset 分批、幂等、失败即启动失败、容器 unhealthy）。**升级前必须备份数据库**；该迁移破坏性、不可用 `git revert` 回退，回滚只能「旧镜像 + 升级前备份」。
+- `credentials.envText`、`credentialFiles.content`、`modelProviders.apiKey`、`serverConfigs.value`、`computers.computerToken`、`computers.enrollmentCode` 静态加密（`enc:aes:` 信封）。Server 启动时、开始监听前只做**只读 canary**（每张涉及表取一个密文深解，错钥/坏密文即启动失败、容器 unhealthy）；**不在启动路径迁移存量明文**（fresh / 转换后的库无明文，存量明文由一次性转换流程先行处理）。**升级前必须备份数据库**；存量转换破坏性、不可用 `git revert` 回退，回滚只能「旧镜像 + 升级前备份」。
 - 备份里是密文，主密钥不在备份内。**主密钥丢失 = 密文不可恢复**，请与数据库备份分开保管并做副本。
 - 无在线轮换：主密钥泄露时停服后对库做一次离线重加密（旧钥解密、新钥重写）再起服；已导出的旧备份仍可被旧钥解开，换钥不等于止血。
 - daemon materialize 会把明文凭据经 Server→Daemon 通道下发；生产必须使用 TLS 反代或 Tailscale/WireGuard，禁止裸 `http://` 局域网明文通道承载凭据。
@@ -217,7 +217,7 @@ COPY (SELECT * FROM "auditEvents" WHERE "createdAt" >= $1 AND "createdAt" < $2 O
 
 - 也可用 CLI（超管）：`beecodeai audit list --from <epoch-ms> --to <epoch-ms> --actor-user-id <n> --action <method> --outcome failure`；对应 RPC `audit/list`。
 - **防篡改 / 备份**：拥有数据库写权限者可改 / 删审计行；等保 8.1.4.3 c) 的「保护、定期备份、避免未预期删除 / 修改 / 覆盖」由运维侧的数据库备份与最小权限承接，应用内不做 hash 链 / WORM / 签名。
-- **回滚注意**：建表迁移 `0056_audit-events` 不是普通可回滚变更；回滚 = DROP 表 = 丢全部审计历史，上线后按运维变更流程处理。
+- **回滚注意**：审计表 `auditEvents` 不是普通可回滚变更；回滚 = DROP 表 = 丢全部审计历史，上线后按运维变更流程处理。
 - **可用性耦合**：审计与业务同库；B 类动作（凭证 / 模型 reveal 与物化、`audit/list`、`computer/runtimeInstall`）审计写失败即 fail-closed 报错，不会返回成功。
 
 ### 2.10 自动备份组件（宿主，按部署）
