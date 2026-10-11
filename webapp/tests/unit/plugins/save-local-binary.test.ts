@@ -34,7 +34,9 @@ describe('saveLocalBinary', () => {
       value: { isNativePlatform: () => mocks.platform !== 'web' },
       configurable: true,
     })
-    mocks.registerPlugin.mockReturnValue({ saveLocalFile: vi.fn().mockResolvedValue({ status: 'saved' }) })
+    mocks.registerPlugin.mockReturnValue({
+      saveLocalFile: vi.fn().mockResolvedValue({ status: 'saved' }),
+    })
   })
 
   afterEach(() => {
