@@ -279,7 +279,7 @@ describe('Daemon heavy owner operations', () => {
       '/bin/bash',
       [
         '-c',
-        'if ! printf "%s" "$$" > "$1"; then exit 70; fi; if ! printf "BEECODEAI_HEAVY_READY\\n" >&3; then exit 71; fi; exec 3>&-; shift; exec "$@"',
+        'if ! printf "%s" "$$" > "$1"; then exit 70; fi; if ! printf "BEECODEAI_HEAVY_READY\\n" >&3; then exit 71; fi; exec 3>&-; shift; shopt -s execfail; if ! exec "$@"; then exit 72; fi',
         'beecodeai-heavy-launch',
         join(heavyRoot, 'build', 'cgroup.procs'),
         'node',
@@ -400,6 +400,26 @@ describe('Daemon heavy owner operations', () => {
 
     await expect(startHeavy(operations, 'build', [command])).rejects.toThrow('exec')
     expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build'))
+  })
+
+  it('treats a command that exits immediately after readiness as started', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-fast-exit-ok-'))
+    await prepareHeavyRoot(heavyRoot)
+    const removeWorkloadDir = vi.fn(async (path: string) => rm(path, { recursive: true }))
+    const operations = createHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      waitPopulatedZero: vi.fn(async () => true),
+      removeWorkloadDir,
+    })
+
+    await expect(startHeavy(operations, 'build', ['/bin/true'])).resolves.toMatchObject({
+      name: 'build',
+      status: 'started',
+    })
+    await vi.waitFor(() => expect(removeWorkloadDir).toHaveBeenCalledWith(join(heavyRoot, 'build')))
+    await expect(startHeavy(operations, 'build', ['/bin/true'])).resolves.toMatchObject({
+      status: 'started',
+    })
   })
 
   it('rejects a non-executable command before spawning or creating a claim', async () => {
@@ -634,7 +654,7 @@ describe('Daemon heavy owner operations', () => {
     expect(await readFile(join(heavyRoot, 'build', 'cgroup.procs'), 'utf8')).toBe('4321')
   })
 
-  it('reports exit cleanup failure and lets stop observe the same single cleanup failure', async () => {
+  it('reports exit cleanup failure and retries it on stop', async () => {
     const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-exit-failure-'))
     await prepareHeavyRoot(heavyRoot)
     const cgroupPath = join(heavyRoot, 'build')
@@ -669,12 +689,12 @@ describe('Daemon heavy owner operations', () => {
       }),
     )
     await expect(operations.stop('build')).rejects.toBe(cleanupError)
-    expect(waitPopulatedZero).toHaveBeenCalledTimes(1)
-    expect(removeWorkloadDir).toHaveBeenCalledTimes(1)
+    expect(waitPopulatedZero).toHaveBeenCalledTimes(2)
+    expect(removeWorkloadDir).toHaveBeenCalledTimes(2)
     await expect(startHeavy(operations, 'build', ['node'])).rejects.toThrow('目录已存在但无活进程')
   })
 
-  it('reports an exit wait failure once without an unhandled rejection', async () => {
+  it('reports an exit wait failure without an unhandled rejection and retries it on stop', async () => {
     const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-exit-wait-failure-'))
     await prepareHeavyRoot(heavyRoot)
     const cgroupPath = join(heavyRoot, 'build')
@@ -711,7 +731,7 @@ describe('Daemon heavy owner operations', () => {
       }),
     )
     await expect(operations.stop('build')).rejects.toThrow('claim 未在')
-    expect(waitPopulatedZero).toHaveBeenCalledTimes(1)
+    expect(waitPopulatedZero).toHaveBeenCalledTimes(2)
     consoleError.mockRestore()
   })
 
@@ -732,5 +752,54 @@ describe('Daemon heavy owner operations', () => {
     })
 
     await expect(operations.stop('build')).resolves.toBeUndefined()
+  })
+
+  it('recovers a claim whose exit cleanup timed out on a detached child', async () => {
+    const heavyRoot = await mkdtemp(join(tmpdir(), 'heavy-operations-detached-'))
+    await prepareHeavyRoot(heavyRoot)
+    const cgroupPath = join(heavyRoot, 'build')
+    const child = Object.assign(new EventEmitter(), { pid: 4321, unref: vi.fn() })
+    const waitPopulatedZero = vi.fn(async (path: string) => {
+      // A detached child (e.g. Gradle daemon) keeps the cgroup populated until
+      // stop writes cgroup.kill; the exit cleanup therefore times out once.
+      try {
+        await readFile(join(path, 'cgroup.kill'), 'utf8')
+      } catch {
+        return false
+      }
+      await writeFile(join(path, 'cgroup.procs'), '')
+      return true
+    })
+    const removeWorkloadDir = vi.fn(async (path: string) => rm(path, { recursive: true }))
+    const reportBackgroundError = vi.fn()
+    const operations = createTestHeavyOperations({
+      heavyRoot: () => heavyRoot,
+      spawn: vi.fn(() => {
+        queueMicrotask(() => child.emit('spawn'))
+        return child as never
+      }),
+      waitPopulatedZero,
+      removeWorkloadDir,
+      reportBackgroundError,
+    })
+
+    await startHeavy(operations, 'build', ['node'])
+    child.emit('exit', 0, null)
+    await vi.waitFor(() =>
+      expect(reportBackgroundError).toHaveBeenCalledWith(expect.any(Error), {
+        name: 'build',
+        cgroupPath,
+        phase: 'exit-cleanup',
+      }),
+    )
+    expect(removeWorkloadDir).not.toHaveBeenCalled()
+
+    await expect(operations.stop('build')).resolves.toBeUndefined()
+    expect(waitPopulatedZero).toHaveBeenCalledTimes(2)
+    expect(removeWorkloadDir).toHaveBeenCalledWith(cgroupPath)
+    await expect(readFile(join(cgroupPath, 'cgroup.procs'), 'utf8')).rejects.toMatchObject({
+      code: 'ENOENT',
+    })
+    await expect(startHeavy(operations, 'build', ['node'])).resolves.toMatchObject({ pid: 4321 })
   })
 })
