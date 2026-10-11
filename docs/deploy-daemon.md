@@ -97,7 +97,7 @@ Runtime 进程供 Agent 会话使用，不参与 daemon 的 clone。
 
 Daemon listener **缺省只绑 `127.0.0.1`（IPv4 loopback）**，不监听任何非 loopback 地址：
 
-- **不需要任何入站端口放行**。Server→Daemon 不再直连：Daemon 主动向 Server 建立反向 WebSocket（`wss`）隧道，隧道内承载标准 HTTP/2 双工，Server 按 `computerId` 在内存中寻址（见 [ADR-002](architecture-decisions.md) 与 [HTTP API 规范](http-api.md)）。`computers.daemonEndpoint` 已废弃、可忽略。
+- **不需要任何入站端口放行**。Server→Daemon 不再直连：Daemon 主动向 Server 建立反向 WebSocket（`wss`）隧道，隧道内承载标准 HTTP/2 双工，Server 按 `computerId` 在内存中寻址（见 [ADR-002](architecture-decisions.md) 与 [HTTP API 规范](http-api.md)）。
 - **本机 CLI/worker** 仍经 `http://127.0.0.1:<端口>` 访问 Daemon，不受影响。
 - 免鉴权的 `GET /api/daemon/status` 事实保留：绑 loopback 后仅本机可读，局域网不可达。
 - **端口由 OS 随机分配**（`listen(0)`，Linux 默认临时端口段 `32768–60999`），实际端口写入本部署数据根 `~/.beecodeai-<代号>/daemon.runtime.json`；`status` 缺省读该文件并核对 `instanceId`。

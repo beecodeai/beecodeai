@@ -87,7 +87,6 @@ RUNBOOK.md                   本手册
 
 - 只重建 Server 容器，PostgreSQL / Meilisearch（external 模式为外部实例）与数据卷不动；Server 启动自动执行 database migration。external 模式如需刷新外部配置，重跑时加 `--external-env-file`。
 - **附件卷**：默认固定为 `beecodeai-<代号>-server-attachments`。升级时复用已存在的卷，不存在才创建；不做卷数据迁移。可用 `--attachment-volume <name>` 指定并复用已有卷（写入状态文件，后续升级沿用）。
-- **部分 NOT NULL 迁移的前置**：这类迁移在库内缺少必要账号时会 fail loud、整事务回滚（Server 起不来）；升级前确保库内存在一个 active 超管。
 - 迁移清单 / 语义随版本演进，以该版本 Server 镜像内置的 migration 为准；本手册不逐条列举。
 - 新 daemon build 目录追加到 <data-dir>/server-artifacts/，旧 build 保留（支持降级/修复与旧客户端）。
 - 升级后各客户端 daemon 的「最新版本」随新 build 出现。
@@ -164,7 +163,7 @@ Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境
 └── server-artifacts/<buildId>/
 ```
 
-- Docker 资源名固定：compose 顶层 `name: beecodeai-<代号>`（不再用 `-p`）；附件卷 `beecodeai-<代号>-server-attachments`（`--attachment-volume` 可覆盖）、PostgreSQL 卷 `beecodeai-<代号>_postgres-data`、Meilisearch 卷 `beecodeai-<代号>_meilisearch-data`（bundled）、默认网络 `beecodeai-<代号>_default`、容器 `beecodeai-server-<代号>` 等。附件卷不自动删除，`uninstall` 只列不删。
+- Docker 资源名固定：compose 顶层 `name: beecodeai-<代号>`；附件卷 `beecodeai-<代号>-server-attachments`（`--attachment-volume` 可覆盖）、PostgreSQL 卷 `beecodeai-<代号>_postgres-data`、Meilisearch 卷 `beecodeai-<代号>_meilisearch-data`（bundled）、默认网络 `beecodeai-<代号>_default`、容器 `beecodeai-server-<代号>` 等。附件卷不自动删除，`uninstall` 只列不删。
 - **跨机导入 / 恢复数据库时，附件卷必须一起迁移**：附件字节在附件卷里、不在数据库里，只恢复 DB 会出现"任务里能看到附件、打开却提示不存在"。迁移后核对「`attachments` 行数 ↔ 附件卷文件数」与「`sizeBytes` 合计 ↔ 附件卷总字节」一致，才算迁移完成。
 - 一个数据目录只放一个部署；脚本按当前命名读取部署文件，不猜测其它命名。
 - 安全边界：`/dl` 与根路径 `/install.sh`、`/install.ps1` 是公开只读静态文件，不做鉴权、签名链接、CDN 或防下载；`deploy.env`/`external.env` 含数据库与 Meilisearch 密钥，权限 0600，不得外传。
@@ -173,7 +172,7 @@ Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境
 **凭据静态加密与主密钥**
 
 - `SECRET_KEY` 写在 `deploy.env`（0600），compose 以 `BEECODEAI_SERVER_SECRET_KEY` 注入 Server；`external.env` 里再放同名键会被忽略并告警，请统一改 `deploy.env`。应用（Server）全程只读该键，不写部署文件。
-- `credentials.envText`、`credentialFiles.content`、`modelProviders.apiKey`、`serverConfigs.value`、`computers.computerToken`、`computers.enrollmentCode` 静态加密（`enc:aes:` 信封）。Server 启动时、开始监听前只做**只读 canary**（每张涉及表取一个密文深解，错钥/坏密文即启动失败、容器 unhealthy）；**不在启动路径迁移存量明文**（fresh / 转换后的库无明文，存量明文由一次性转换流程先行处理）。**升级前必须备份数据库**；存量转换破坏性、不可用 `git revert` 回退，回滚只能「旧镜像 + 升级前备份」。
+- `credentials.envText`、`credentialFiles.content`、`modelProviders.apiKey`、`serverConfigs.value`、`computers.computerToken`、`computers.enrollmentCode` 静态加密（`enc:aes:` 信封）。Server 启动、开始监听前做**只读 canary**（每张涉及表取一个密文深解，错钥/坏密文即启动失败、容器 unhealthy）；读取侧只接受密文，不做明文兼容。**恢复数据库备份时必须使用与该库对应的 `SECRET_KEY`**。
 - 备份里是密文，主密钥不在备份内。**主密钥丢失 = 密文不可恢复**，请与数据库备份分开保管并做副本。
 - 无在线轮换：主密钥泄露时停服后对库做一次离线重加密（旧钥解密、新钥重写）再起服；已导出的旧备份仍可被旧钥解开，换钥不等于止血。
 - daemon materialize 会把明文凭据经 Server→Daemon 通道下发；生产必须使用 TLS 反代或 Tailscale/WireGuard，禁止裸 `http://` 局域网明文通道承载凭据。
@@ -184,7 +183,7 @@ Daemon 周期枚举本机 `tasks/*`，把 taskId 批量交给 Server 的 `daemon
 
 - 清理延迟默认 3 天：`BEECODEAI_SERVER_TASK_TTL=259200`（秒），由 Server 判定。
 - `BEECODEAI_SERVER_TASK_TTL=0` 禁用清理：Server 对新 RPC 一律返回空集，不清理任何 closed Task。
-- 不再有中心水位 `tasks.cleanedAt`；Daemon 每轮重新枚举本机根，天然幂等，失败只重试不推进状态。
+- Daemon 每轮重新枚举本机根，天然幂等，失败只重试不推进状态。
 - Btrfs Task 工作区内存在嵌套子卷时，Daemon 会在首次顶层删除失败后按最深优先顺序删除内部子卷，再重试顶层删除。
 - 相关 Computer 离线不阻塞其它机器；该机恢复后自行扫描回收。
 - 配置入口：`BEECODEAI_SERVER_TASK_TTL` 随 Server 环境变量传入；扫描周期是 Daemon 内部常量（5 分钟），不是用户配置面。企业部署的配置方式见 §2.5。
@@ -244,7 +243,7 @@ Windows 自动化（PowerShell，保留）：
     iwr '<serverUrl>/install.ps1' -OutFile $env:TEMP\bcai-install.ps1 -UseBasicParsing; if ($?) { powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\bcai-install.ps1 -Config '<配置码>' }
 
 - --config 是 Server computer/installConfig 返回的 beecodeai_... 配置码（24h 有效），按敏感凭据处理：不写日志、不留长期 shell history，安装成功即清理。
-- 引导脚本只下载平台包、校验 SHA-256、解出 beecodeai；`daemon install` 在非 root 时自行 sudo/su 提权（安装用户取自 SUDO_USER），不再由脚本提权。
+- 引导脚本只下载平台包、校验 SHA-256、解出 beecodeai；`daemon install` 在非 root 时自行 sudo/su 提权（安装用户取自 SUDO_USER）。
 - 显式固定端口（严格防火墙/固定复现场景）：
 
       bash /tmp/bcai-install.sh --config '<配置码>' --port 9701

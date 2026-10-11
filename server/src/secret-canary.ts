@@ -11,7 +11,7 @@ function identifier(name: string): string {
  * 启动密文健康检查（SEC-01 canary）：每张涉及表取第一个 `enc:` 值深解，
  * 错钥/坏密文即启动失败、容器 unhealthy。
  *
- * 这里只做只读 canary，不做存量明文迁移：当前库不存在明文。
+ * 这里只做只读 canary：当前库不存在明文。
  */
 export async function assertSecretCanaries(orm: ServerOrm, box: SecretBox): Promise<void> {
   const seen = new Set<string>()
