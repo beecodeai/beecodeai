@@ -169,14 +169,24 @@ export async function buildExportHtml(
     )
     if (dataUrl) {
       image.setAttribute('src', dataUrl)
-      image.removeAttribute('srcset')
     } else {
       failedImages += 1
       image.replaceWith(placeholderFor(image))
+      continue
     }
+    // 预览图被包在「点击预览」的 <button> 里，而 print 样式会隐藏所有 button —— 必须先把图片
+    // 从 button 中解包，否则导出 PDF 里图片全被隐藏；顺带去掉预览用的 max-height 内联样式，
+    // 以及离屏打印视口下会让图片永不加载的 lazy/async 标记。
+    const wrapper = image.parentElement
+    if (wrapper && wrapper.tagName === 'BUTTON') {
+      wrapper.replaceWith(image)
+    }
+    image.removeAttribute('style')
+    image.removeAttribute('srcset')
+    image.removeAttribute('loading')
+    image.removeAttribute('decoding')
   }
-  const appCss = collectAppCss()
-  const html = `<!doctype html><html><head><meta charset="utf-8"><style>${appCss}\n${printCss}</style></head><body>${clone.outerHTML}</body></html>`
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>${collectAppCss()}\n${printCss}</style></head><body>${clone.outerHTML}</body></html>`
   return { html, failedImages }
 }
 
