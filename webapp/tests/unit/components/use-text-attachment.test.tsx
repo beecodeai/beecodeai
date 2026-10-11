@@ -66,7 +66,7 @@ describe('useTextAttachment', () => {
   })
 
   it('closes the preview for external MIME responses without reading a body', async () => {
-    mockGetMetadata.mockResolvedValue(metadata('application/pdf', 8))
+    mockGetMetadata.mockResolvedValue(metadata('application/zip', 8))
     const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
 
     await waitFor(() => expect(onClose).toHaveBeenCalled())
@@ -75,7 +75,7 @@ describe('useTextAttachment', () => {
   })
 
   it('hands external MIME responses to onExternal when provided', async () => {
-    mockGetMetadata.mockResolvedValue(metadata('application/pdf', 8))
+    mockGetMetadata.mockResolvedValue(metadata('application/zip', 8))
     const onExternal = vi.fn()
     const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose, onExternal))
 
@@ -141,6 +141,21 @@ describe('useTextAttachment', () => {
       disposition: 'html',
       htmlUrl: accessUrl,
       fileSize: 2048,
+    })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(mockReadAccess).not.toHaveBeenCalled()
+  })
+
+  it('returns the access URL for PDF without a body request', async () => {
+    mockGetMetadata.mockResolvedValue(metadata('application/pdf', 4096))
+    const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
+
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(result.current).toMatchObject({
+      status: 'ready',
+      disposition: 'pdf',
+      pdfUrl: accessUrl,
+      fileSize: 4096,
     })
     expect(onClose).not.toHaveBeenCalled()
     expect(mockReadAccess).not.toHaveBeenCalled()

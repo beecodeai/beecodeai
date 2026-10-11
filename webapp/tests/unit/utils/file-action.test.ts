@@ -8,11 +8,8 @@ describe('fileActionKind', () => {
     expect(fileActionKind('installer.apk')).toBe('download')
   })
 
-  it('选择类扩展名 → choice（当前仅 PDF）', () => {
-    expect(fileActionKind('宣传册.pdf')).toBe('choice')
-  })
-
-  it('HTML 直接进入 App 内预览 → preview', () => {
+  it('PDF / HTML 等非下载类直接进入 App 内预览 → preview', () => {
+    expect(fileActionKind('宣传册.pdf')).toBe('preview')
     expect(fileActionKind('page.html')).toBe('preview')
     expect(fileActionKind('page.HTM')).toBe('preview')
   })
@@ -24,7 +21,7 @@ describe('fileActionKind', () => {
   })
 
   it('大小写不敏感', () => {
-    expect(fileActionKind('REPORT.PDF')).toBe('choice')
+    expect(fileActionKind('REPORT.PDF')).toBe('preview')
     expect(fileActionKind('ARCHIVE.ZIP')).toBe('download')
   })
 })

@@ -31,6 +31,10 @@ vi.mock('@/lib/mermaid', () => ({
 vi.mock('@/hooks/use-clipboard', () => ({
   useClipboard: () => ({ copy: mockCopy, copied: false }),
 }))
+// PDF 渲染运行时（pdfjs-dist + worker）在单测里用替身，只验证预览分支与取数行为。
+vi.mock('@/components/attachment-preview/pdf-preview-content', () => ({
+  default: ({ pdfUrl }: { pdfUrl: string }) => <div data-testid="pdf-preview">{pdfUrl}</div>,
+}))
 
 const read = vi.fn()
 const downloadUrl = vi.fn(
@@ -540,6 +544,31 @@ describe('TextAttachmentPreviewContent central actions', () => {
     expect(mockFetch).not.toHaveBeenCalled()
     expect(screen.queryByText('原文模式')).not.toBeInTheDocument()
     expect(screen.queryByText('复制全文')).not.toBeInTheDocument()
+  })
+
+  it('renders a PDF attachment through the in-app viewer without reading the body', async () => {
+    mockGetMetadata.mockResolvedValue({
+      mediaType: 'application/pdf',
+      sizeBytes: 4096,
+      filename: 'report.pdf',
+    })
+    render(
+      <TextAttachmentPreviewContent
+        target={{
+          kind: 'text',
+          filename: 'report.pdf',
+          typeFilename: 'report.pdf',
+          attachmentSrc: testAttachmentSrc,
+        }}
+        onClose={vi.fn()}
+      />,
+    )
+
+    const pdf = await screen.findByTestId('pdf-preview')
+    expect(pdf).toHaveTextContent('https://server.test/api/attachment/3.txt')
+    // PDF 只用元数据分流，不读正文
+    expect(mockFetch).not.toHaveBeenCalled()
+    expect(screen.queryByText('原文模式')).not.toBeInTheDocument()
   })
 
   it('downloads a Workfile through its live Server relay', async () => {

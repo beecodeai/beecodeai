@@ -43,6 +43,14 @@ export type TextAttachmentState =
       fileSize: number
     }
   | {
+      status: 'ready'
+      disposition: 'pdf'
+      content: null
+      imageUrl: null
+      pdfUrl: string
+      fileSize: number
+    }
+  | {
       status: 'error'
       disposition: null
       content: null
@@ -57,7 +65,7 @@ export type TextAttachmentState =
  * 元数据走普通 RPC，失败时带回服务端稳定 code 与文案；不再用二进制 HEAD——HEAD 没有响应体，
  * 客户端读不到服务端的 {code,message}，只能兜底成无法区分的 HttpError。
  * 按 Server 返回的 mediaType 分流：markdown/text 再发一次 GET 消费正文，
- * image/media/html 直接用签名 URL 渲染（零 body）。
+ * image/media/html/pdf 直接用签名 URL 渲染（零 body）。
  *
  * external、以及「文本/Markdown 超过 2 MiB 预览上限」，都转交调用方 onExternal
  * （由调用方决定操作，通常是文件 Sheet 的预览/下载），随后关闭预览；调用方未提供 onExternal 时仅关闭。
@@ -129,6 +137,19 @@ export function useTextAttachment(
             content: null,
             imageUrl: null,
             htmlUrl: url,
+            fileSize: metadata.sizeBytes,
+          })
+          return
+        }
+        if (disposition === 'pdf') {
+          // PDF 交给内置 PDF.js：不读正文，PDF.js 按需从签名 URL 取数（Server 支持 Range / CORS）。
+          window.clearTimeout(timeoutId)
+          setState({
+            status: 'ready',
+            disposition: 'pdf',
+            content: null,
+            imageUrl: null,
+            pdfUrl: url,
             fileSize: metadata.sizeBytes,
           })
           return

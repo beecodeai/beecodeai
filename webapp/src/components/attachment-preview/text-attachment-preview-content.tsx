@@ -24,6 +24,9 @@ import { useTextAttachment } from './use-text-attachment'
 // 播放器运行时（Video.js 视频/音频）单独懒加载，不进主包。
 const MediaPreviewContent = lazy(() => import('./media-preview-content'))
 
+// PDF.js 运行时单独懒加载，不进主包。
+const PdfPreviewContent = lazy(() => import('./pdf-preview-content'))
+
 interface TextAttachmentPreviewContentProps {
   target: Extract<AttachmentPreviewTarget, { kind: 'text' }>
   onClose: () => void
@@ -227,7 +230,8 @@ export function TextAttachmentPreviewContent({
   // 渲染模式：Server MIME 已判定可预览；扩展名仅决定 Markdown 专用渲染与代码高亮语言
   const isMarkdown = disposition === 'markdown'
   const highlightLang = isMarkdown ? null : guessLangFromPath(target.typeFilename)
-  const supportsModeSwitch = disposition !== 'html' && (isMarkdown || highlightLang !== null)
+  const supportsModeSwitch =
+    disposition !== 'html' && disposition !== 'pdf' && (isMarkdown || highlightLang !== null)
   // 附件正文内的图片序列：与下方 MarkdownRenderer 的 imagePreviewKeyPrefix 一致，
   // 点击正文图片时随预览请求带给任务详情页，用于计算上一张/下一张。
   const imageGallery = useMemo(
@@ -325,6 +329,18 @@ export function TextAttachmentPreviewContent({
   } else if (attachment.status === 'ready' && attachment.disposition === 'html') {
     body = (
       <HtmlPreviewFrame key={attachment.htmlUrl} url={attachment.htmlUrl} title={target.filename} />
+    )
+  } else if (attachment.status === 'ready' && attachment.disposition === 'pdf') {
+    body = (
+      <Suspense
+        fallback={
+          <div className="flex min-h-0 flex-1 items-center justify-center bg-[#525659] text-sm text-white/80">
+            加载中...
+          </div>
+        }
+      >
+        <PdfPreviewContent pdfUrl={attachment.pdfUrl} title={target.filename} />
+      </Suspense>
     )
   } else if (content !== null) {
     if (!isMarkdown || mode === 'raw') {
