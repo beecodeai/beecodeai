@@ -112,11 +112,9 @@ function collectAppCss(): string {
 }
 
 async function fetchBlob(src: string): Promise<Blob> {
-  if (src.startsWith('data:')) {
-    const response = await fetch(src)
-    return response.blob()
-  }
-  const response = await fetch(src, { credentials: 'include' })
+  // 'same-origin'（而非 'include'）：跨域图片通常只回 `Access-Control-Allow-Origin: *`，
+  // 带 credentials 会被 CORS 拒绝；同源（Server 签名附件 URL）仍会带上 Cookie。
+  const response = await fetch(src, { credentials: 'same-origin' })
   if (!response.ok) throw new Error(`image fetch ${response.status}`)
   return response.blob()
 }
