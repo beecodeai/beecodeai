@@ -1,6 +1,6 @@
 #cloud-config
 # BeeCodeAI 新机自动安装配置，放在装机 U 盘的 CIDATA 分区。
-# 官方 Ubuntu 24.04.4 Desktop ISO 原样不改；本文件与 ISO 无关。
+# 官方 Ubuntu Desktop ISO（当前交付用 24.04.5）原样不改；本文件与 ISO 版本无关。
 # early-commands 在安装前探测唯一目标盘并派生唯一 hostname，写回 /autoinstall.yaml，
 # 安装器会重读该文件，因此动态选盘与 hostname 在安装期生效。
 autoinstall:

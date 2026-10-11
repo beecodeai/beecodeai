@@ -94,8 +94,8 @@ def default_lock_file(deployment: str) -> str:
 
 
 def usb_lock_path(cfg: "Config") -> str:
-    """One lock per physical USB disk (keyed by device UUID), shared by deployments."""
-    source = cfg.get("BEECODEAI_BACKUP_USB_BY_UUID") or cfg.get("BEECODEAI_BACKUP_USB_MOUNT") or ""
+    """One lock per physical USB disk (keyed by volume label), shared by deployments."""
+    source = cfg.get("BEECODEAI_BACKUP_USB_DEVICE") or cfg.get("BEECODEAI_BACKUP_USB_MOUNT") or ""
     key = re.sub(r"[^A-Za-z0-9._-]+", "_", os.path.basename(source)) if source else ""
     return f"/run/beecodeai-backup-usb-{key}.lock" if key else DEFAULT_USB_LOCK_FILE
 
@@ -391,7 +391,7 @@ class Usb:
 
     def mount(self) -> bool:
         mnt = self.cfg.need("BEECODEAI_BACKUP_USB_MOUNT")
-        dev = self.cfg.need("BEECODEAI_BACKUP_USB_BY_UUID")
+        dev = self.cfg.need("BEECODEAI_BACKUP_USB_DEVICE")
         sentinel = self.cfg.need("BEECODEAI_BACKUP_USB_SENTINEL")
         try:
             os.makedirs(mnt, exist_ok=True)

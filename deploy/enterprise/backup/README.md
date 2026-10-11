@@ -98,15 +98,12 @@ sudo ./install.py --uninstall --deployment prod
 ~~~bash
 # 1) 装 restic（宿主机）
 sudo apt-get install -y restic
-# 2) 整盘重建 U 盘（ext4）+ 哨兵 + 固定挂载，见 §U 盘初始化
-# 3) 安装组件（创建口令文件、启用定时器、写 enabled.json）
+# 2) 安装组件（创建口令文件、启用定时器、写 enabled.json）
 sudo ./install.py --enable --deployment prod
-# 4) 按实际部署编辑 /etc/beecodeai/backup-prod.env
-# 5) 挂载 U 盘后初始化两个 restic 仓库
-sudo mount /dev/disk/by-uuid/<uuid> /mnt/beecodeai-backup
+# 3) 按实际部署编辑 /etc/beecodeai/backup-prod.env
+# 4) 插上交付出厂 U 盘，一条命令初始化两个 restic 仓库（自动挂载/校验哨兵/卸载）
 sudo ./install.py --init-repos --deployment prod
-sudo umount /mnt/beecodeai-backup
-# 6) 首发备份
+# 5) 首发备份
 sudo systemctl start beecodeai-backup-prod.service
 ~~~
 
@@ -114,29 +111,19 @@ sudo systemctl start beecodeai-backup-prod.service
 >
 > **演练不需要凭据**：`beecodeai-restore-drill-prod.service` 只读 `backup-prod.env`，不读取任何演练账号/令牌；恢复验证靠数据核对 + 隔离 Server 的公开健康检查。
 
-## U 盘初始化（一次性）
+## 备份/数据卷（由装机 U 盘预置）
 
-一次性把 U 盘**整盘重建为 ext4** 并固定挂载；会清空该盘数据。
+交付出厂 U 盘由 `deploy/provision/make-usb.sh` 制作，备份/数据卷是其中的**分区 ③**：
+卷标固定 `beecodeai-backup`（ext4），根目录带哨兵 `.beecodeai-backup-volume`。
+插上盘即可被识别，**不需要现场分区、格式化、写 fstab 或查 UUID**。
 
-```bash
-# 1) 确认设备（务必核对，写错会清空磁盘）
-lsblk -o NAME,SIZE,MODEL,MOUNTPOINT
-DEV=/dev/sdX
-# 2) 整盘重建 ext4 + 卷标
-sudo wipefs -a "$DEV"
-sudo mkfs.ext4 -L beecodeai-backup "$DEV"
-# 3) 取 UUID，写固定挂载（noauto,nofail：不插盘不影响开机）
-UUID=$(sudo blkid -s UUID -o value "$DEV")
-sudo mkdir -p /mnt/beecodeai-backup
-echo "UUID=$UUID /mnt/beecodeai-backup ext4 defaults,noauto,nofail 0 2" | sudo tee -a /etc/fstab
-sudo systemctl daemon-reload
-# 4) 挂载并放哨兵文件（备份脚本只认带哨兵的盘，防误挂）
-sudo mount /dev/disk/by-uuid/$UUID /mnt/beecodeai-backup
-sudo touch /mnt/beecodeai-backup/.beecodeai-backup-volume
-sudo umount /mnt/beecodeai-backup
-```
+- 卷标固定，所有同款盘通用；备份配置用 `/dev/disk/by-label/beecodeai-backup`，不绑定单块盘的 UUID。
+- 哨兵是身份标记：只有带哨兵的卷才会被 `Usb.mount()` 挂载，避免误挂普通盘。
+- 两个 restic 仓建在该卷的 `<部署代号>/restic` 与 `<部署代号>/restic-key`（`install.py --init-repos` 创建，自动挂载/卸载）。
+- 卷上空间可自由存放数据；装机后也可删除 `packages/` 里的安装包释放空间。
 
-> 备份脚本按 `BEECODEAI_BACKUP_USB_BY_UUID` + 哨兵文件挂载；哨兵缺失即拒绝，避免挂错盘。
+> 备份脚本按 `BEECODEAI_BACKUP_USB_DEVICE`（默认 `/dev/disk/by-label/beecodeai-backup`）+ 哨兵文件挂载；哨兵缺失即拒绝，避免挂错盘。
+> 两个 restic 口令文件（`/etc/beecodeai/restic-<代号>-password`、`restic-<代号>-key-password`，0600）仍必须**离线另存**，丢失则备份不可恢复。
 
 ## 手动运行
 
