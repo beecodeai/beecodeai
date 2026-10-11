@@ -67,7 +67,7 @@ export class BeeCodeAIServer {
     try {
       await ensureSystemTestRepo(this.database.orm)
       // 密文健康检查：每张涉及表取一个密文深解，错钥/坏密文即启动失败、容器 unhealthy。
-      // 明文迁移不在启动路径：fresh / 转换后的库无明文，由一次性转换流程负责。
+      // 明文迁移不在启动路径。
       await assertSecretCanaries(this.database.orm, secretBox)
     } catch (error) {
       await this.database.close()

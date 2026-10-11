@@ -13,8 +13,8 @@ afterEach(async () => {
 /**
  * SEC-01 启动接线回归：Server 在 listen 前做密文 canary 深解，错钥必须 fail loud。
  *
- * 启动路径不再做存量明文迁移（由一次性转换流程负责）；明文读取由读侧
- * SecretDecryptFailed 兜底。变异：去掉 server.ts 的 assertSecretCanaries
+ * 启动路径不做明文迁移；明文读取由读侧 SecretDecryptFailed 兜底。
+ * 变异：去掉 server.ts 的 assertSecretCanaries
  * → 「错钥 start() reject」断言转红。
  */
 describe('SEC-01 startup wiring', () => {

@@ -51,7 +51,7 @@ The three `BEECODEAI_SERVER_MEILISEARCH_*` values can also be changed at runtime
 `credentials.envText`、`credentialFiles.content`、`modelProviders.apiKey`、`serverConfigs.value`、`computers.computerToken`、`computers.enrollmentCode` 静态加密落库，信封为 `enc:aes:<iv>:<tag>:<ct>`（列级 AAD `"<table>:<column>"`）。
 
 - 主密钥只从只读 `BEECODEAI_SERVER_SECRET_KEY` 读取；程序不生成、不写 `deploy.env`。
-- Server 启动、`listen` 之前做 wrong-key canary：每张涉及表取一个密文深解，错钥/坏密文即启动失败、容器 unhealthy。明文迁移不在启动路径（fresh / 转换后的库无明文，由一次性转换流程负责）。
+- Server 启动、`listen` 之前做 wrong-key canary：每张涉及表取一个密文深解，错钥/坏密文即启动失败、容器 unhealthy。启动路径不含明文迁移。
 - 读侧只接受 `enc:<已注册 scheme>:` 与 `''`；其余一律 `SecretDecryptFailed`(500)，不做明文兼容。
 - 不做在线轮换；密钥泄露只能停服后用旧钥解密、新钥重写。备份是密文，主密钥不随备份；主密钥丢失则密文不可恢复。
 
