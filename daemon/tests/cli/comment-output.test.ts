@@ -165,7 +165,9 @@ describe('comment create CLI output', () => {
       expect(result.stdout).toContain('你的评论未发布')
       expect(result.stdout).toContain('有 1 条你还没读的更新（最新 #12），正文见下。')
       expect(result.stdout).not.toContain('已在你当前上下文')
-      expect(result.stdout).toContain('请先读完，再判断这条评论是否仍然成立')
+      expect(result.stdout).toContain(
+        '请先读完这些更新，再判断这条评论是否仍然成立、且有别人还没说过的增量信息',
+      )
       expect(result.stdout).toContain(text)
       expect(result.stdout).toContain('held-reply-1019.md')
       expect(readFileSync(join(cwd, 'tmp', 'held-reply-1019.md'), 'utf8')).toBe('我的回复')
