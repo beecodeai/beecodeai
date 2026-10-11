@@ -31,10 +31,18 @@ const EXPORT_CALL_TIMEOUT_MS = 60_000
 /** 单张图片抓取超时，避免网络挂起导致整个导出卡死。 */
 const IMAGE_FETCH_TIMEOUT_MS = 15_000
 
-/** 给任意 Promise 加超时；超时 reject。 */
-function raceTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+/** 导出超时错误：调用方据此提示用户并复位状态。 */
+export class PdfExportTimeoutError extends Error {
+  constructor(ms: number) {
+    super(`导出超时（${ms / 1000}s）`)
+    this.name = 'PdfExportTimeoutError'
+  }
+}
+
+/** 给任意 Promise 加超时；超时抛 PdfExportTimeoutError。 */
+function raceTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`${label}超时（${ms / 1000}s）`)), ms)
+    const timer = setTimeout(() => reject(new PdfExportTimeoutError(ms)), ms)
     promise.then(
       (value) => {
         clearTimeout(timer)
@@ -46,14 +54,6 @@ function raceTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
       },
     )
   })
-}
-
-/** 导出超时错误：调用方据此提示用户并复位状态。 */
-export class PdfExportTimeoutError extends Error {
-  constructor(ms: number) {
-    super(`导出超时（${ms / 1000}s）`)
-    this.name = 'PdfExportTimeoutError'
-  }
 }
 
 /** 预览文件名派生 PDF 名：.md/.markdown 替换为 .pdf，其余追加 .pdf。 */
@@ -318,23 +318,18 @@ export async function generateMarkdownPdf(
     const budget = planImageBudget(count, imageBudget)
     const built = await buildExportHtml(prepared, budget, scale, appCss)
     failedImages = built.failedImages
-    // 超时先自动重试一次；两次都超时则直接失败，不再降级重试（避免长时间无响应）。
+    // 仅"超时"自动重试一次；空白（返回 null）直接交给外层降级重试，避免每轮白打两次插件。
     let base64: string | null = null
-    let timedOut = false
-    for (let retry = 0; retry < 2 && base64 === null; retry += 1) {
+    for (let retry = 0; retry < 2; retry += 1) {
       try {
-        base64 = await raceTimeout(
-          generateOnce(built.html, fileName),
-          EXPORT_CALL_TIMEOUT_MS,
-          '导出',
-        )
+        base64 = await raceTimeout(generateOnce(built.html, fileName), EXPORT_CALL_TIMEOUT_MS)
+        break
       } catch (cause) {
-        if (!(cause instanceof Error) || !cause.message.includes('超时')) throw cause
-        timedOut = true
+        if (!(cause instanceof PdfExportTimeoutError)) throw cause
+        if (retry === 1) throw cause
       }
     }
     if (base64) return { base64, failedImages, attempts: attempt }
-    if (timedOut) throw new PdfExportTimeoutError(EXPORT_CALL_TIMEOUT_MS)
     scale *= 0.5
   }
   return { base64: null, failedImages, attempts: 3 }

@@ -289,8 +289,11 @@ export function TextAttachmentPreviewContent({
         if (failedImages > 0) {
           toast.warning('已导出 PDF', { description: `${failedImages} 张图片未能加载，已用占位` })
         } else {
-          // 保存通道（iOS/Web/Android）不再各自 toast，这里统一提示，避免叠两个。
-          toast.success('已导出 PDF', { description: fileName })
+          // 保存通道（iOS/Web/Android）不再各自 toast，这里统一提示并带上位置，避免叠两个。
+          const { localBinaryLocationLabel } = await import('@/plugins/file-download')
+          toast.success('已导出 PDF', {
+            description: `${fileName} · 已保存到${localBinaryLocationLabel()}`,
+          })
         }
       } catch (cause) {
         toast.dismiss(toastId)

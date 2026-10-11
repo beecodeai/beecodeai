@@ -1,9 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const mocks = vi.hoisted(() => ({ platform: 'web' }))
+const mocks = vi.hoisted(() => ({
+  platform: 'web',
+  fromData: vi.fn(() => new Promise(() => {})),
+}))
 
 vi.mock('@capgo/capacitor-pdf-generator', () => ({
-  PdfGenerator: { fromData: () => new Promise(() => {}) },
+  PdfGenerator: { fromData: mocks.fromData },
 }))
 
 vi.mock('@capacitor/core', () => ({
@@ -177,5 +180,16 @@ describe('导出超时（插件挂起不永久卡住）', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+describe('空白 PDF 不重复调用插件', () => {
+  it('generateOnce 返回空白时每轮只调一次插件（3 轮共 3 次，而非 6 次）', async () => {
+    mocks.fromData.mockReset()
+    mocks.fromData.mockResolvedValue({ type: 'share', completed: true })
+    const node = document.createElement('div')
+    node.innerHTML = '<p>正文</p>'
+    const result = await generateMarkdownPdf(node, 'a.pdf')
+    expect(result.base64).toBeNull()
+    expect(mocks.fromData).toHaveBeenCalledTimes(3)
   })
 })

@@ -263,6 +263,13 @@ function saveWebBinary(base64: string, filename: string, mimeType: string): void
  * - iOS: Capacitor Filesystem writeFile（base64）到 App Documents（Files 可见）。
  * - Web: Blob + 隐藏 <a download>。
  */
+/** 保存位置的人话说明（供调用方统一 toast，各平台文案不同）。 */
+export function localBinaryLocationLabel(): string {
+  if (!isCapacitor()) return '浏览器下载'
+  if (Capacitor.getPlatform() === 'ios') return `文件 App → ${IOS_DOWNLOAD_LOCATION}`
+  return '「下载」'
+}
+
 export async function saveLocalBinary(
   base64: string,
   filename: string,
