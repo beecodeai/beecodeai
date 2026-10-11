@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS performance_records (
   generationMs           INTEGER,
   totalMs                INTEGER,
   streamGapMaxMs         INTEGER,
-  outcome                TEXT NOT NULL,         -- completed|httpError|networkError|timeout|cancelled|streamError
+  outcome                TEXT NOT NULL,         -- completed|httpError|networkError|timeout|cancelled|streamError|contentFilter
   httpStatus             INTEGER,
   errorClass             TEXT,
   inputTokens            INTEGER,
