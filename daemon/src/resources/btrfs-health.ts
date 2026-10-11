@@ -286,7 +286,3 @@ export function getBtrfsHealthService(): BtrfsHealthService {
   })
   return defaultService
 }
-
-export function resetBtrfsHealthServiceForTest(): void {
-  defaultService = undefined
-}

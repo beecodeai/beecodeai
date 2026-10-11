@@ -179,8 +179,6 @@ export interface TaskActions {
   clearError: () => void
 }
 
-export type TaskStore = TaskState & TaskActions
-
 // ---------------------------------------------------------------------------
 // 字段映射
 // ---------------------------------------------------------------------------
@@ -210,7 +208,6 @@ export function fromApi(r: TaskResponse): TaskConfig {
     updatedAt: r.updatedAt,
     closedAt: r.closedAt,
     isRecurring: r.isRecurring ?? false,
-    isPinned: r.isPinned ?? false,
     ownerUserId: r.ownerUserId ?? null,
     ownerAccessDenied: r.ownerAccessDenied ?? false,
     createdByUserId: r.createdByUserId ?? null,

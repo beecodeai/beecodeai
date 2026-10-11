@@ -125,22 +125,11 @@ function validateEnvText(envText: string | null | undefined) {
 
 /** 归一化 envText 写入意图；返回 undefined 表示本次不写 envText。 */
 function resolveEnvTextWrite(envText: string | null | undefined): string | undefined {
-  if (envText === undefined || envText === '') return undefined
+  if (envText === undefined) return undefined
+  if (envText === '')
+    throw new RpcError('InvalidParams', 'envText 不能为空字符串；如需清空请传 null')
   if (envText === null) return ''
   return envText
-}
-
-/** 升级窗口期旧端会误发空串 envText；忽略并留一条 info 日志，便于运维观察。 */
-function logIgnoredEmptyEnvText(credentialId: number, envText: string | null | undefined) {
-  if (envText !== '') return
-  console.info(
-    JSON.stringify({
-      level: 'info',
-      component: 'credential',
-      kind: 'envText.empty_ignored',
-      credentialId,
-    }),
-  )
 }
 
 /** 内容校验（base64 严格校验 + 100 KiB 上限）；返回解码后字节数。createTemporary 与 fileWrites 共用。 */
@@ -1006,7 +995,6 @@ const credentialUpdate: RpcHandler = async (ctx, raw) => {
   validateEnvText(p.envText)
   const nextEnvPlain = resolveEnvTextWrite(p.envText)
   const nextDisplayName = p.name === undefined ? undefined : normalizeDisplayName(p.name)
-  logIgnoredEmptyEnvText(p.id, p.envText)
   if (
     p.name === undefined &&
     p.description === undefined &&
@@ -1201,7 +1189,6 @@ const credentialSave: RpcHandler = async (ctx, raw) => {
   validateEnvText(p.envText)
   const nextEnvPlain = resolveEnvTextWrite(p.envText)
   const nextDisplayName = p.name === undefined ? undefined : normalizeDisplayName(p.name)
-  logIgnoredEmptyEnvText(p.id, p.envText)
   const files = fileWrites(p.files)
   const orm = sql(ctx)
   const actor = await requireActor(ctx)
@@ -1481,13 +1468,6 @@ export function registerCredentialRoutes(register: Register) {
     'credential/update': credentialUpdate,
     'credential/save': credentialSave,
     'credential/delete': credentialDelete,
-    'credential/copy': credentialCopyDeprecated,
   }))
     register(method, handler)
 }
-
-const credentialCopyDeprecated: RpcHandler = async () => {
-  throw new RpcError('InvalidParams', '凭证复制已下线；请改用共享或新建')
-}
-
-export { credentialCopyDeprecated }

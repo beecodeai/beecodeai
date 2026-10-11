@@ -4,7 +4,6 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { drizzle } from 'drizzle-orm/bun-sqlite'
 import { getBeecodeaiDir, getEnv, getEnvSuffix, isDevEnv, isProductionPath } from '../env-config'
-import { LEGACY_SCHEMA_SHA256 } from './legacy-schema-manifest'
 import * as schema from './schema'
 
 export type DrizzleDb = ReturnType<typeof drizzle<typeof schema>>
@@ -21,21 +20,6 @@ const CHECKPOINT_DDL = `CREATE TABLE sessionCheckpoints (
 const CHECKPOINT_INDEX_DDL = `CREATE UNIQUE INDEX sessionCheckpointsRuntimeIdentityUnique
   ON sessionCheckpoints (runtimeType, runtimeSessionId)
   WHERE runtimeType IS NOT NULL AND runtimeSessionId IS NOT NULL`
-const LEGACY_TABLES = [
-  'agent_memories',
-  'agents',
-  'collections',
-  'credential_files',
-  'credentials',
-  'model_providers',
-  'pull_requests',
-  'repos',
-  'sessions',
-  'stages',
-  'task_events',
-  'tasks',
-] as const
-const LEGACY_SCHEMA_TABLES = [...LEGACY_TABLES, 'session_checkpoints'] as const
 const ALLOWED_TABLES = new Set(['__drizzle_migrations', 'sessionCheckpoints'])
 const ALLOWED_INDEXES = new Set(['sessionCheckpointsRuntimeIdentityUnique'])
 const BASELINE_HASH = createHash('sha256')
@@ -105,34 +89,6 @@ function normalizedSql(sql: string | null): string {
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase()
-}
-
-function objectFingerprint(object: { type: string; name: string; sql?: string | null }): string {
-  return createHash('sha256')
-    .update(normalizedSql(object.sql ?? null))
-    .digest('hex')
-}
-
-function assertLegacySchema(objects: ReturnType<typeof userObjects>): void {
-  const actualLegacy = new Map(
-    objects
-      .filter((object) => LEGACY_SCHEMA_TABLES.includes(object.tbl_name as never))
-      .map((object) => [`${object.type}:${object.name}`, objectFingerprint(object)]),
-  )
-  const hasLegacy = actualLegacy.size > 0
-  if (!hasLegacy) return
-  const mismatches = [...new Set([...LEGACY_SCHEMA_SHA256.keys(), ...actualLegacy.keys()])]
-    .sort()
-    .filter((key) => actualLegacy.get(key) !== LEGACY_SCHEMA_SHA256.get(key))
-    .map((key) => ({
-      object: key,
-      expected_sha256: LEGACY_SCHEMA_SHA256.get(key) ?? null,
-      actual_sha256: actualLegacy.get(key) ?? null,
-    }))
-  if (mismatches.length > 0)
-    throw new Error(
-      `Legacy center schema does not match BPR 6: ${JSON.stringify({ mismatches, inventory: objects })}`,
-    )
 }
 
 function assertMigrationMetadata(sqlite: Database, objects: ReturnType<typeof userObjects>): void {
@@ -219,13 +175,8 @@ function initializeDatabase(sqlite: Database): DrizzleDb {
   sqlite.transaction(() => {
     const objects = userObjects(sqlite)
     const unknown = objects.filter((object) => {
-      if (object.type === 'index' && LEGACY_SCHEMA_TABLES.includes(object.tbl_name as never))
-        return false
       if (object.type === 'index' && ALLOWED_INDEXES.has(object.name)) return false
-      return (
-        object.type !== 'table' ||
-        (!ALLOWED_TABLES.has(object.name) && !LEGACY_SCHEMA_TABLES.includes(object.name as never))
-      )
+      return object.type !== 'table' || !ALLOWED_TABLES.has(object.name)
     })
     if (unknown.length > 0)
       throw new Error(
@@ -234,24 +185,7 @@ function initializeDatabase(sqlite: Database): DrizzleDb {
 
     assertMigrationMetadata(sqlite, objects)
     assertCheckpointDefinition(sqlite, objects)
-    assertLegacySchema(objects)
 
-    const nonEmpty = LEGACY_SCHEMA_TABLES.filter((table) => {
-      if (!objects.some((object) => object.type === 'table' && object.name === table)) return false
-      return (
-        sqlite
-          .prepare<{ present: number }, []>(
-            `SELECT EXISTS(SELECT 1 FROM "${table}" LIMIT 1) AS present`,
-          )
-          .get()?.present === 1
-      )
-    })
-    if (nonEmpty.length > 0)
-      throw new Error(
-        `Legacy center tables contain data: ${JSON.stringify({ nonEmpty, inventory: objects })}`,
-      )
-
-    for (const table of LEGACY_SCHEMA_TABLES) sqlite.exec(`DROP TABLE IF EXISTS "${table}"`)
     sqlite.exec(`
       CREATE TABLE IF NOT EXISTS __drizzle_migrations (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

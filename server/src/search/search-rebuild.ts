@@ -1,7 +1,7 @@
 import { and, asc, eq, gt, inArray, lte, ne, sql } from 'drizzle-orm'
 import type { ServerOrm } from '../db/database.js'
 import { repos, searchRebuilds, taskEvents, tasks } from '../db/schema.js'
-import { buildIndexName, LEGACY_INDEX_NAME } from './index-name.js'
+import { buildIndexName } from './index-name.js'
 import { MeilisearchError } from './meilisearch-client.js'
 import { eventSearchDocument, type SearchDocument, taskSearchDocument } from './search-documents.js'
 import type { SearchIndexClient } from './search-service.js'
@@ -14,7 +14,7 @@ export async function runSearchRebuild(
 ): Promise<void> {
   // 全程绑定**该次操作自己**的索引名（而不是当前配置）：队列里排队中的旧操作不能被
   // 换名后的新配置改道，否则会把旧索引的构建打到新索引上。
-  const activeIndex = operation.indexName ?? LEGACY_INDEX_NAME
+  const activeIndex = operation.indexName
   const buildIndex = buildIndexName(activeIndex, operation.id)
   let phase: 'bulk' | 'switch' = 'bulk'
   try {
@@ -24,7 +24,7 @@ export async function runSearchRebuild(
       .where(ne(searchRebuilds.id, operation.id))
     for (const historical of historicalOperations) {
       // 按各历史操作行"当时"的索引名清理，换配置后旧名下的构建索引也能被清掉。
-      const historicalIndex = historical.indexName ?? LEGACY_INDEX_NAME
+      const historicalIndex = historical.indexName
       const staleIndex = buildIndexName(historicalIndex, historical.id)
       try {
         if (await client.indexExists(staleIndex)) await client.deleteIndex(staleIndex)

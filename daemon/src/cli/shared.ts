@@ -1,6 +1,5 @@
 /** Pure/local CLI utilities retained outside the per-invocation runtime. */
 
-import { execSync } from 'node:child_process'
 import {
   type DaemonRuntimeState,
   daemonRuntimeStatePath,
@@ -65,7 +64,3 @@ export async function probeDaemonStatus(
 }
 
 export { daemonRuntimeStatePath }
-
-export function execSudo(cmd: string): void {
-  execSync(cmd, { stdio: 'inherit' })
-}

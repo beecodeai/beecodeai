@@ -903,8 +903,8 @@ it('proxies camelCase resource and runtimeInfo responses without schema rejectio
 
   const runtimeInfo = await rpc('computer/runtimeInfo', { id: 1 })
   expect(runtimeInfo.response.status).toBe(200)
-  // 新 daemon 不出 name，Server 出站仍补目录 name（旧客户端兼容）
-  expect(runtimeInfo.body.items).toMatchObject([{ type: 'claude', name: 'Claude Code' }])
+  // 新 daemon 不出 name，Server 出站也不再提供 name
+  expect(runtimeInfo.body.items).toMatchObject([{ type: 'claude' }])
 
   const resource = await rpc('computer/resource', { id: 1 })
   expect(resource.response.status).toBe(200)

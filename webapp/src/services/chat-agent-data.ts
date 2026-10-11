@@ -112,4 +112,3 @@ export function createInitialAgentCoreData(): AgentCoreData {
 
 // 兼容性导出（过渡期）
 export type AgentChatData = AgentCoreData
-export const createInitialAgentChatData = createInitialAgentCoreData

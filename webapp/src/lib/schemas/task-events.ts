@@ -110,7 +110,6 @@ export interface TaskConfig {
   updatedAt: number
   closedAt: number | null
   isRecurring: boolean
-  isPinned: boolean
   /** 负责人（Human，单人可空） */
   ownerUserId?: number | null
   /** 负责人已失权（服务端读时派生） */

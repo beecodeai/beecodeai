@@ -164,20 +164,6 @@ describe('shouldContinueFromFacts', () => {
     }
   })
 
-  it('legacy fact names are normalized: completed legacy turn + legacy terminal -> no', async () => {
-    expect(
-      await decide([
-        { type: 'TurnStarted', turnId: 1 },
-        { type: 'InputConsumed', inputId: 'evt:1' },
-        { type: 'turn-ended', outcome: 'completed', turnId: 1 },
-        {
-          type: 'session-terminal',
-          reason: 'closed',
-          closeInfo: { closeCause: 'idle_timeout', status: 'idle' },
-        },
-      ]),
-    ).toBe(false)
-  })
   it('double graceful shutdown masks the first interrupted turn -> continue', async () => {
     expect(
       await decide([

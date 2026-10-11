@@ -78,7 +78,6 @@ export const pullRequestList = inbound({
   items: z.array(pullRequestListItem),
   hasMore: z.boolean(),
 })
-export type PullRequestListItem = z.infer<typeof pullRequestListItem>
 export const mergeResult = inbound({
   outcome: z.enum(['merged', 'not_merged']),
   cliSucceeded: z.boolean(),

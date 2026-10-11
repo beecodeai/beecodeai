@@ -49,7 +49,6 @@ import {
 export {
   buildPullRequestAgentPrompt,
   getPullRequestAction,
-  type PullRequestAction,
 } from './pull-request-detail-actions'
 
 interface PullRequestDetailSheetProps {

@@ -8,7 +8,7 @@
  * - reveal 是唯一明文入口，返回 envText 与文件 content（编辑页主动查看时调用）
  * - 写接口 files 只传 name/content/contentEncoding，不传 id/sizeBytes
  * - 编辑时用 upsertFiles（有 id 改、无 id 按规范化名 upsert）+ removeFiles（按 id）做增量
- * - 编辑时 envText：省略=不改、null=清空、非空=覆盖、''=忽略（兼容旧端）
+ * - 编辑时 envText：省略=不改、null=清空、非空=覆盖、''=报错
  */
 
 import type { HttpClient } from '../http-transport.js'

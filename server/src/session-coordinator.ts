@@ -207,7 +207,7 @@ export class SessionCoordinator {
           controller.signal,
         )
         // Daemon 判定该会话当前没有工作时会返回 noop（未物化 runtime），此时不能再调
-        // eventsAvailable——没有 entry 会 SessionNotFound。缺省视为 started，兼容旧 Daemon。
+        // eventsAvailable——没有 entry 会 SessionNotFound。
         if (ensured.disposition !== 'noop')
           await this.client.eventsAvailable(row.computerId, id, requestId, controller.signal)
       } else {

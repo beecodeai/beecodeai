@@ -10,7 +10,6 @@ import type {
 import { contextUsageFromRuntimeUsage, runtimeInfoFromContextUsage } from '../runtime/runtime-info'
 import { cleanupTaskStorage } from '../services/task-cleanup'
 import type { SequencedEvent, SessionStreamBuffer } from '../session/buffer'
-import { canonicalControlFactContent } from '../session/control-facts'
 import type { SessionMessageEvent } from '../session/message-event'
 import { sequencedEventToSessionMessageEvent } from '../session/message-event'
 import { ControlFactSchema } from '../session/message-projector'
@@ -572,7 +571,7 @@ export class SessionManager {
             timestamp: message.createdAt,
             event: {
               kind: 'control_fact',
-              data: ControlFactSchema.parse(canonicalControlFactContent(message.content)),
+              data: ControlFactSchema.parse(message.content),
             },
           }
         }

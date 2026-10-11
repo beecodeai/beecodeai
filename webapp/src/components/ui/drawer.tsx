@@ -29,7 +29,6 @@ function Drawer({ open, onOpenChange, ...props }: DrawerRootProps) {
 }
 
 const DrawerTrigger = VaulDrawer.Trigger
-const DrawerClose = VaulDrawer.Close
 const DrawerPortal = VaulDrawer.Portal
 
 const DrawerOverlay = React.forwardRef<
@@ -121,7 +120,6 @@ DrawerDescription.displayName = 'DrawerDescription'
 
 export {
   Drawer,
-  DrawerClose,
   DrawerContent,
   DrawerDescription,
   DrawerFooter,

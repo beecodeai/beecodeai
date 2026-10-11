@@ -70,7 +70,6 @@ const task = (overrides: Partial<TaskConfig> = {}): TaskConfig => ({
   updatedAt: 1,
   closedAt: null,
   isRecurring: true,
-  isPinned: false,
   recurrenceRule: 'FREQ=DAILY',
   dtstart: 1,
   lastTriggeredAt: null,

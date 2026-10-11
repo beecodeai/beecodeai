@@ -195,7 +195,7 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     method: 'session/ensure',
     validRequest: { ...session, taskId: 't', agentId: 'a' },
     invalidRequest: session,
-    validResponse: { status: 'accepted', lastStatus: 'preparing' },
+    validResponse: { status: 'accepted', lastStatus: 'preparing', disposition: 'started' },
     invalidResponse: {},
   },
   {

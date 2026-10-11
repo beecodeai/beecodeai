@@ -86,7 +86,6 @@ EXTERNAL_DEPS=0
 EXTERNAL_ENV_FILE=""
 EXTERNAL_NETWORK=""
 ATTACHMENT_VOLUME=""
-MIGRATED_FROM=""
 EXTERNAL_DATABASE_URL=""
 EXTERNAL_MEILI_URL=""
 EXTERNAL_MEILI_KEY=""
@@ -742,123 +741,16 @@ volume_exists() {
   docker volume inspect "$1" >/dev/null 2>&1
 }
 
-volume_mountpoint() {
-  docker volume inspect --format '{{.Mountpoint}}' "$1" 2>/dev/null
-}
-
-volume_file_count() {
-  find "$1" -type f 2>/dev/null | wc -l | tr -d ' '
-}
-
-volume_byte_count() {
-  find "$1" -type f -printf '%s\n' 2>/dev/null | awk '{sum += $1} END {print sum + 0}'
-}
-
-attachment_volume_in_use() {
-  docker inspect --format \
-    '{{range .Mounts}}{{if eq .Destination "/var/lib/beecodeai-server/attachments"}}{{.Name}}{{end}}{{end}}' \
-    "$SERVER_CONTAINER" 2>/dev/null || true
-}
-
-write_migration_marker() {
-  local source="$1" target="$2" previous_umask
-  previous_umask=$(umask)
-  umask 077
-  printf 'SOURCE=%s\nTARGET=%s\n' "$source" "$target" >"$MIGRATION_MARKER"
-  umask "$previous_umask"
-}
-
-# Keep ATTACHMENT_VOLUME available before compose up. Docker has no volume
-# rename, so an obsolete compose-prefixed attachment volume is copied,
-# verified, and only removed after the new container is healthy. The pending
-# marker makes an interrupted migration resumable without ever mounting a
-# half-copied volume.
+# Keep ATTACHMENT_VOLUME available before compose up: reuse the deployment's
+# existing volume, otherwise create it.
 ensure_attachment_volume() {
-  local target="$ATTACHMENT_VOLUME" source="" mounted=""
-  local legacy="beecodeai-${DEPLOYMENT}_server-attachments"
-  local marker_source="" marker_target=""
-  local source_mp target_mp source_count target_count source_bytes target_bytes
-  MIGRATED_FROM=""
-
-  if [[ -f "$MIGRATION_MARKER" ]]; then
-    marker_source=$(parse_external_value "$MIGRATION_MARKER" SOURCE)
-    marker_target=$(parse_external_value "$MIGRATION_MARKER" TARGET)
-    [[ "$marker_target" == "$target" ]] ||
-      fail "pending attachment volume migration targets '$marker_target' but '$target' was requested; resolve $MIGRATION_MARKER first"
-    if [[ -n "$marker_source" && "$marker_source" != "$target" ]] && ! volume_exists "$marker_source"; then
-      if volume_exists "$target"; then
-        log "Attachment volume migration already finished; clearing $MIGRATION_MARKER"
-        rm -f "$MIGRATION_MARKER"
-        return 0
-      fi
-      fail "attachment migration source volume '$marker_source' no longer exists; resolve $MIGRATION_MARKER manually"
-    fi
-    log "Resuming interrupted attachment volume migration ($marker_source -> $target)"
-    docker rm -f "$SERVER_CONTAINER" >/dev/null 2>&1 || true
-    docker volume rm "$target" >/dev/null 2>&1 || true
-    source="$marker_source"
-  elif volume_exists "$target"; then
+  local target="$ATTACHMENT_VOLUME"
+  if volume_exists "$target"; then
     log "Using existing attachment volume $target"
-    if volume_exists "$legacy"; then
-      printf 'deploy.sh: warning: legacy attachment volume %s still exists; remove it manually after verifying %s\n' \
-        "$legacy" "$target" >&2
-    fi
-    return 0
-  else
-    mounted=$(attachment_volume_in_use)
-    if [[ -n "$mounted" && "$mounted" != "$target" ]]; then
-      source="$mounted"
-    elif volume_exists "$legacy"; then
-      source="$legacy"
-    fi
-  fi
-
-  if [[ -z "$source" ]]; then
-    if volume_exists "beecodeai-server-attachments"; then
-      fail "attachment volume '$target' does not exist, but legacy volume 'beecodeai-server-attachments' does; pass --attachment-volume beecodeai-server-attachments to reuse it, or migrate the data manually"
-    fi
-    docker volume create "$target" >/dev/null || fail "cannot create attachment volume $target"
-    log "Created attachment volume $target"
     return 0
   fi
-
-  [[ "$source" != "$target" ]] || return 0
-  volume_exists "$source" ||
-    fail "attachment migration source volume '$source' does not exist (target left untouched)"
-
-  write_migration_marker "$source" "$target"
-  docker volume create "$target" >/dev/null ||
-    fail "cannot create attachment volume $target (old volume kept: $source)"
-  if docker inspect "$SERVER_CONTAINER" >/dev/null 2>&1; then
-    docker stop "$SERVER_CONTAINER" >/dev/null ||
-      fail "cannot stop $SERVER_CONTAINER before attachment volume migration (old volume kept: $source)"
-  fi
-  source_mp=$(volume_mountpoint "$source")
-  target_mp=$(volume_mountpoint "$target")
-  [[ -n "$source_mp" && -n "$target_mp" ]] ||
-    fail "cannot resolve attachment volume mountpoints (old volume kept: $source)"
-  log "Migrating attachment volume $source -> $target"
-  cp -a "$source_mp/." "$target_mp/" ||
-    fail "cannot copy attachment volume data (old volume kept: $source)"
-  source_count=$(volume_file_count "$source_mp")
-  source_bytes=$(volume_byte_count "$source_mp")
-  target_count=$(volume_file_count "$target_mp")
-  target_bytes=$(volume_byte_count "$target_mp")
-  if [[ "$source_count" != "$target_count" || "$source_bytes" != "$target_bytes" ]]; then
-    fail "attachment volume migration verification failed (old volume kept: $source): source $source_count files/$source_bytes bytes, target $target_count files/$target_bytes bytes"
-  fi
-  log "Attachment volume copied and verified ($source_count files, $source_bytes bytes)"
-  docker rm -f "$SERVER_CONTAINER" >/dev/null 2>&1 || true
-  MIGRATED_FROM="$source"
-}
-
-finalize_attachment_migration() {
-  [[ -n "$MIGRATED_FROM" ]] || return 0
-  docker volume rm "$MIGRATED_FROM" >/dev/null ||
-    fail "cannot remove old attachment volume $MIGRATED_FROM after successful migration"
-  rm -f "$MIGRATION_MARKER"
-  log "Removed old attachment volume $MIGRATED_FROM"
-  MIGRATED_FROM=""
+  docker volume create "$target" >/dev/null || fail "cannot create attachment volume $target"
+  log "Created attachment volume $target"
 }
 
 print_summary() {
@@ -920,7 +812,6 @@ do_install() {
   fi
   compose up -d || fail "docker compose up failed"
   wait_for_health 240 || fail "Server did not become healthy"
-  finalize_attachment_migration
   print_summary 1
 }
 
@@ -951,7 +842,6 @@ do_upgrade() {
   log "Upgrading Server to $SERVER_BUILD_ID (data volumes are kept)"
   compose up -d || fail "docker compose up failed"
   wait_for_health 240 || fail "Server did not become healthy after upgrade"
-  finalize_attachment_migration
   log "Upgraded to $SERVER_BUILD_ID"
   if [[ "$port_changed" == "1" ]]; then
     log "Server now listens on port $PORT"
@@ -1034,7 +924,6 @@ fi
 STATE_FILE="$DATA_DIR/deploy.env"
 COMPOSE_FILE="$DATA_DIR/docker-compose.yaml"
 EXTERNAL_ENV_FILE="$DATA_DIR/external.env"
-MIGRATION_MARKER="$DATA_DIR/.attachment-migration"
 ARTIFACTS_DIR="$DATA_DIR/server-artifacts"
 PROJECT="beecodeai-$DEPLOYMENT"
 POSTGRES_CONTAINER="beecodeai-postgres-$DEPLOYMENT"
@@ -1049,10 +938,6 @@ if [[ -f "$STATE_FILE" ]]; then
   . "$STATE_FILE"
   set +a
   STORED_PORT="$PORT"
-fi
-# 不做旧版兼容：检测到旧命名直接报错，避免把已有部署当新装重写密钥/compose。
-if [[ ! -f "$STATE_FILE" && -f "$DATA_DIR/deploy.$DEPLOYMENT.env" ]]; then
-  fail "legacy deployment file found: $DATA_DIR/deploy.$DEPLOYMENT.env; migrate to deploy.env/external.env/docker-compose.yaml per RUNBOOK, then re-run"
 fi
 [[ -n "$PORT_ARG" ]] && PORT="$PORT_ARG"
 [[ -z "$PORT" ]] && PORT="$DEFAULT_PORT"

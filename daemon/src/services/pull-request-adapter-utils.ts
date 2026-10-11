@@ -145,14 +145,6 @@ export function assertListFiltersSupported(
     throw new PullRequestUnsupportedFilterError(adapter.platform, unsupported)
 }
 
-export function requiredNonNegativeIntegerString(value: unknown, field: string): number {
-  if (typeof value === 'string' && /^\d+$/.test(value)) {
-    const parsed = Number(value)
-    if (Number.isSafeInteger(parsed)) return parsed
-  }
-  return invalidRequiredField(field, value)
-}
-
 export function objectString(value: unknown, key: string): string | null {
   return value && typeof value === 'object'
     ? stringValue((value as Record<string, unknown>)[key])

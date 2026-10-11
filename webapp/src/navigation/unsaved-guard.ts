@@ -16,10 +16,6 @@ export function registerUnsavedGuard(guard: Guard, confirm: Confirm): () => void
   }
 }
 
-export function hasUnsavedChanges(): boolean {
-  return activeGuard?.isDirty() === true
-}
-
 /** 供 Tab / 菜单等路由跳转入口调用：无改动放行；有改动则弹确认，返回是否继续。 */
 export async function confirmLeaveIfDirty(): Promise<boolean> {
   if (!activeGuard?.isDirty()) return true

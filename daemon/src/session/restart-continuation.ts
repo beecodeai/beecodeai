@@ -12,13 +12,7 @@
  *   C. 完全没有终态（硬崩溃）：最后一代存在未收口 turn 则续跑。
  * 其它终态原因（dead / manual / idle_timeout 等）不单独触发续跑。
  */
-import {
-  canonicalControlFactContent,
-  INPUT_CONSUMED,
-  SESSION_TERMINATED,
-  TURN_ENDED,
-  TURN_STARTED,
-} from './control-facts'
+import { INPUT_CONSUMED, SESSION_TERMINATED, TURN_ENDED, TURN_STARTED } from './control-facts'
 import type { SessionMessage } from './message-store/types'
 
 /**
@@ -38,8 +32,7 @@ interface RawLifecycleFact {
 
 /**
  * 判定入参口径：只消费 raw `control_fact` 行（contentType === 'control_fact'），
- * 其它 raw 行（如 user_prompt）与 normalized 行一概不参与；匹配 type 前先做 legacy
- * 事实名归一化（canonicalControlFactContent），与 message-projector 保持一致。
+ * 其它 raw 行（如 user_prompt）与 normalized 行一概不参与。
  */
 function readRawLifecycleFacts(messages: readonly SessionMessage[]): RawLifecycleFact[] {
   const facts: RawLifecycleFact[] = []
@@ -47,9 +40,8 @@ function readRawLifecycleFacts(messages: readonly SessionMessage[]): RawLifecycl
     if (message.kind !== 'raw' || message.contentType !== 'control_fact') continue
     const content = message.content
     if (content === null || typeof content !== 'object' || Array.isArray(content)) continue
-    // 读路径不做 legacy 归一化（sqlite-store.rowToSessionMessage 只 JSON.parse）；
-    // 旧 store 的事实 type 可能是 turn-ended / session-terminal，先归一化再匹配。
-    const record = canonicalControlFactContent(content) as Record<string, unknown>
+    // sqlite-store.rowToSessionMessage 只 JSON.parse，不改变 content 结构。
+    const record = content as Record<string, unknown>
     const type = record.type
     if (
       type !== TURN_STARTED &&

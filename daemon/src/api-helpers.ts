@@ -1,14 +1,8 @@
 /**
  * Helpers — zod / 工位目录
  */
-import { join } from 'node:path'
 import type { z } from 'zod'
-import { getBeecodeaiDir } from './env-config'
 import { RpcError } from './rpc'
-
-export function beeDir(slug: string): string {
-  return join(getBeecodeaiDir(), 'bee', slug)
-}
 
 /**
  * Wire 入参统一校验：safeParse + 失败抛 RpcError('InvalidParams')。

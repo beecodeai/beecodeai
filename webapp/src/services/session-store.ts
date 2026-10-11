@@ -18,7 +18,7 @@ import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 import type { ContentBlock } from '@/types/chat.js'
 import { fromApi, type SessionConfig, type SessionRowResponse } from './session-store-types.js'
 
-export type { SessionConfig, SessionRowResponse } from './session-store-types.js'
+export type { SessionConfig } from './session-store-types.js'
 
 type SessionMessages = Record<number, unknown[]>
 type SessionBlocks = Record<number, ContentBlock[]>

@@ -53,25 +53,3 @@ export const SessionStatusSchema = z.discriminatedUnion('runtimePresent', [
   }),
 ])
 export type SessionStatus = z.infer<typeof SessionStatusSchema>
-
-export const SessionMessageSchema = z.object({
-  type: z.enum(['user', 'assistant', 'system']),
-  uuid: z.string(),
-  sessionId: z.number().int().positive().safe(),
-  message: z.unknown(),
-  parent_tool_use_id: z.null(),
-})
-export type SessionMessage = z.infer<typeof SessionMessageSchema>
-
-export const ElicitationRequestSchema = z.object({
-  serverName: z.string(),
-  message: z.string(),
-  mode: z.enum(['form', 'url']).optional(),
-  url: z.string().optional(),
-  elicitationId: z.string().optional(),
-  requestedSchema: z.record(z.string(), z.unknown()).optional(),
-  title: z.string().optional(),
-  displayName: z.string().optional(),
-  description: z.string().optional(),
-})
-export type ElicitationRequest = z.infer<typeof ElicitationRequestSchema>

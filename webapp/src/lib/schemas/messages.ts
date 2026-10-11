@@ -110,7 +110,6 @@ export const SDKAssistantMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKAssistantMessage = z.infer<typeof SDKAssistantMessageSchema>
 
 // 2. SDKUserMessage（合并原 SDKUserMessageReplay：isReplay=true 时为回放消息）
 export const SDKUserMessageSchema = z.object({
@@ -123,7 +122,6 @@ export const SDKUserMessageSchema = z.object({
   isReplay: z.literal(true).optional(),
   origin: SDKMessageOriginSchema.optional(),
 })
-export type SDKUserMessage = z.infer<typeof SDKUserMessageSchema>
 
 // 4. SDKResultSuccess
 export const SDKResultSuccessSchema = z.object({
@@ -148,7 +146,6 @@ export const SDKResultSuccessSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKResultSuccess = z.infer<typeof SDKResultSuccessSchema>
 
 // 5. SDKResultError
 export const SDKResultErrorSchema = z.object({
@@ -175,11 +172,9 @@ export const SDKResultErrorSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKResultError = z.infer<typeof SDKResultErrorSchema>
 
 // 6. SDKResultMessage = SDKResultSuccess | SDKResultError
 export const SDKResultMessageSchema = z.union([SDKResultSuccessSchema, SDKResultErrorSchema])
-export type SDKResultMessage = z.infer<typeof SDKResultMessageSchema>
 
 // 7. SDKSystemMessage
 export const SDKSystemMessageSchema = z
@@ -214,7 +209,6 @@ export const SDKSystemMessageSchema = z
     sessionId: z.string(),
   })
   .loose()
-export type SDKSystemMessage = z.infer<typeof SDKSystemMessageSchema>
 
 // 8. SDKPartialAssistantMessage
 export const SDKPartialAssistantMessageSchema = z.object({
@@ -225,7 +219,6 @@ export const SDKPartialAssistantMessageSchema = z.object({
   sessionId: z.string(),
   ttft_ms: z.number().optional(),
 })
-export type SDKPartialAssistantMessage = z.infer<typeof SDKPartialAssistantMessageSchema>
 
 // 9. SDKCompactBoundaryMessage
 export const SDKCompactBoundaryMessageSchema = z
@@ -236,7 +229,6 @@ export const SDKCompactBoundaryMessageSchema = z
     sessionId: z.string(),
   })
   .loose()
-export type SDKCompactBoundaryMessage = z.infer<typeof SDKCompactBoundaryMessageSchema>
 
 // 10. SDKStatusMessage
 export const SDKStatusMessageSchema = z.object({
@@ -249,7 +241,6 @@ export const SDKStatusMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKStatusMessage = z.infer<typeof SDKStatusMessageSchema>
 
 // 11. SDKAPIRetryMessage
 export const SDKAPIRetryMessageSchema = z.object({
@@ -263,7 +254,6 @@ export const SDKAPIRetryMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKAPIRetryMessage = z.infer<typeof SDKAPIRetryMessageSchema>
 
 // 12. SDKLocalCommandOutputMessage
 export const SDKLocalCommandOutputMessageSchema = z.object({
@@ -273,7 +263,6 @@ export const SDKLocalCommandOutputMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKLocalCommandOutputMessage = z.infer<typeof SDKLocalCommandOutputMessageSchema>
 
 // 13. SDKHookStartedMessage
 export const SDKHookStartedMessageSchema = z.object({
@@ -285,7 +274,6 @@ export const SDKHookStartedMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKHookStartedMessage = z.infer<typeof SDKHookStartedMessageSchema>
 
 // 14. SDKHookProgressMessage
 export const SDKHookProgressMessageSchema = z.object({
@@ -300,7 +288,6 @@ export const SDKHookProgressMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKHookProgressMessage = z.infer<typeof SDKHookProgressMessageSchema>
 
 // 15. SDKHookResponseMessage
 export const SDKHookResponseMessageSchema = z.object({
@@ -317,7 +304,6 @@ export const SDKHookResponseMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKHookResponseMessage = z.infer<typeof SDKHookResponseMessageSchema>
 
 // 16. SDKPluginInstallMessage
 export const SDKPluginInstallMessageSchema = z.object({
@@ -329,7 +315,6 @@ export const SDKPluginInstallMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKPluginInstallMessage = z.infer<typeof SDKPluginInstallMessageSchema>
 
 // 17. SDKToolProgressMessage
 export const SDKToolProgressMessageSchema = z.object({
@@ -342,7 +327,6 @@ export const SDKToolProgressMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKToolProgressMessage = z.infer<typeof SDKToolProgressMessageSchema>
 
 // 18. SDKAuthStatusMessage
 export const SDKAuthStatusMessageSchema = z
@@ -353,7 +337,6 @@ export const SDKAuthStatusMessageSchema = z
     sessionId: z.string(),
   })
   .loose()
-export type SDKAuthStatusMessage = z.infer<typeof SDKAuthStatusMessageSchema>
 
 // 19. SDKTaskNotificationMessage
 export const SDKTaskNotificationMessageSchema = z.object({
@@ -375,7 +358,6 @@ export const SDKTaskNotificationMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKTaskNotificationMessage = z.infer<typeof SDKTaskNotificationMessageSchema>
 
 // 20. SDKTaskStartedMessage
 export const SDKTaskStartedMessageSchema = z.object({
@@ -391,7 +373,6 @@ export const SDKTaskStartedMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKTaskStartedMessage = z.infer<typeof SDKTaskStartedMessageSchema>
 
 // 21. SDKTaskUpdatedMessage
 export const SDKTaskUpdatedMessageSchema = z.object({
@@ -409,7 +390,6 @@ export const SDKTaskUpdatedMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKTaskUpdatedMessage = z.infer<typeof SDKTaskUpdatedMessageSchema>
 
 // 22. SDKTaskProgressMessage
 export const SDKTaskProgressMessageSchema = z.object({
@@ -428,7 +408,6 @@ export const SDKTaskProgressMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKTaskProgressMessage = z.infer<typeof SDKTaskProgressMessageSchema>
 
 // 23. SDKSessionStateChangedMessage
 export const SDKSessionStateChangedMessageSchema = z.object({
@@ -438,7 +417,6 @@ export const SDKSessionStateChangedMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKSessionStateChangedMessage = z.infer<typeof SDKSessionStateChangedMessageSchema>
 
 // 24. SDKNotificationMessage
 export const SDKNotificationMessageSchema = z.object({
@@ -452,7 +430,6 @@ export const SDKNotificationMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKNotificationMessage = z.infer<typeof SDKNotificationMessageSchema>
 
 // 25. SDKFilesPersistedEvent
 export const SDKFilesPersistedEventSchema = z
@@ -463,7 +440,6 @@ export const SDKFilesPersistedEventSchema = z
     sessionId: z.string(),
   })
   .loose()
-export type SDKFilesPersistedEvent = z.infer<typeof SDKFilesPersistedEventSchema>
 
 // 26. SDKToolUseSummaryMessage
 export const SDKToolUseSummaryMessageSchema = z
@@ -475,7 +451,6 @@ export const SDKToolUseSummaryMessageSchema = z
     sessionId: z.string(),
   })
   .loose()
-export type SDKToolUseSummaryMessage = z.infer<typeof SDKToolUseSummaryMessageSchema>
 
 // 27. SDKMemoryRecallMessage
 export const SDKMemoryRecallMessageSchema = z.object({
@@ -492,7 +467,6 @@ export const SDKMemoryRecallMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKMemoryRecallMessage = z.infer<typeof SDKMemoryRecallMessageSchema>
 
 // 28. SDKRateLimitEvent
 export const SDKRateLimitEventSchema = z.object({
@@ -501,7 +475,6 @@ export const SDKRateLimitEventSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKRateLimitEvent = z.infer<typeof SDKRateLimitEventSchema>
 
 // 29. SDKElicitationCompleteMessage
 export const SDKElicitationCompleteMessageSchema = z
@@ -512,7 +485,6 @@ export const SDKElicitationCompleteMessageSchema = z
     sessionId: z.string(),
   })
   .loose()
-export type SDKElicitationCompleteMessage = z.infer<typeof SDKElicitationCompleteMessageSchema>
 
 // 30. SDKPermissionDeniedMessage
 export const SDKPermissionDeniedMessageSchema = z.object({
@@ -527,7 +499,6 @@ export const SDKPermissionDeniedMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKPermissionDeniedMessage = z.infer<typeof SDKPermissionDeniedMessageSchema>
 
 // 31. SDKPromptSuggestionMessage
 export const SDKPromptSuggestionMessageSchema = z.object({
@@ -536,7 +507,6 @@ export const SDKPromptSuggestionMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKPromptSuggestionMessage = z.infer<typeof SDKPromptSuggestionMessageSchema>
 
 // 32. SDKMirrorErrorMessage
 export const SDKMirrorErrorMessageSchema = z.object({
@@ -551,7 +521,6 @@ export const SDKMirrorErrorMessageSchema = z.object({
   uuid: UUIDSchema,
   sessionId: z.string(),
 })
-export type SDKMirrorErrorMessage = z.infer<typeof SDKMirrorErrorMessageSchema>
 
 // ─── SDKMessage 联合类型 ─────────────────────────────────────────────────
 

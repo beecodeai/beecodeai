@@ -207,37 +207,6 @@ describe('MessageProjector', () => {
     expect(onTurnStarted).toHaveBeenCalledWith({ type: 'TurnStarted', turnId: 1 })
   })
 
-  it('reads legacy lifecycle names from old stores without writing them back', () => {
-    const fixture = makeStore()
-    stores.push(fixture)
-    const legacyFact = fixture.store.append(
-      {
-        runtimeType: 'deepseekharness',
-        kind: 'raw',
-        contentType: 'control_fact',
-        refSeq: null,
-        // 改名前的历史事实名（无 turnId）
-        content: JSON.stringify({ type: 'turn-ended', outcome: 'completed' }),
-      },
-      [],
-    )
-    const onTurnEnded = vi.fn()
-    const projector = new MessageProjector({
-      store: fixture.store,
-      effects: {
-        broadcast: vi.fn(),
-        onRawActivity: vi.fn(),
-        onTurnStarted: vi.fn(),
-        onTurnEnded,
-        onTerminal: vi.fn(),
-      },
-    })
-
-    projector.projectThrough(legacyFact.committedThrough)
-
-    expect(onTurnEnded).toHaveBeenCalledWith({ type: 'TurnEnded', outcome: 'completed' })
-  })
-
   it('fails closed on an unknown control fact type', () => {
     const fixture = makeStore()
     stores.push(fixture)

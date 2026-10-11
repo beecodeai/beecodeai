@@ -4,11 +4,6 @@ export interface CommittedWatermarkNotifierOptions {
   onError?(error: unknown): void | Promise<void>
 }
 
-export interface CommittedWatermarkCallbackError extends Error {
-  readonly code?: string
-  readonly retryable?: boolean
-}
-
 /**
  * Fixed coalescing window for Worker → Daemon commit notifications. The watermark
  * is monotonic, so a burst may collapse into one send; a fixed value keeps dev and

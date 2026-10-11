@@ -22,7 +22,7 @@ const providerValues = {
     ACCEPTANCE_OPENAI_RESPONSE_BASE_URL: 'responses-url',
     ACCEPTANCE_OPENAI_RESPONSE_MODEL: 'responses-model',
     dskey: 'deepseek-key',
-    dsurl: 'deepseek-url',
+    dsurl_anthropic: 'deepseek-url',
     dsmodel: 'deepseek-model',
 }
 
@@ -61,14 +61,12 @@ test('writeProviderEnv writes a 0600 file with only accepted Provider keys', asy
   }
 })
 
-test('accepts the explicit DeepSeek URL template and normalizes dsurl', () => {
-  const { dsurl: _dsurl, ...rest } = providerValues
+test('accepts the explicit DeepSeek URL template', () => {
   const values = buildProviderEnvValues({
-    ...rest,
+    ...providerValues,
     dsurl_anthropic: 'deepseek-anthropic-url',
     dsurl_openai: 'deepseek-openai-url',
   })
-  assert.equal(values.dsurl, 'deepseek-anthropic-url')
   assert.equal(values.dsurl_anthropic, 'deepseek-anthropic-url')
   assert.equal(values.dsurl_openai, 'deepseek-openai-url')
 })
@@ -76,7 +74,7 @@ test('accepts the explicit DeepSeek URL template and normalizes dsurl', () => {
 test('writeProviderEnv + loadManualProviderConfigs carry explicit DeepSeek URLs', async () => {
   const root = mkdtempSync(join(tmpdir(), 'manual-seed-'))
   try {
-    const { dsurl: _dsurl, ...rest } = providerValues
+    const { dsurl_anthropic: _dsurl, ...rest } = providerValues
     const path = await writeProviderEnv(root, {
       ...rest,
       dsurl_anthropic: 'https://ds.invalid/anthropic',
@@ -119,9 +117,9 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
       if (pathname.endsWith('/collection/create')) return Response.json({ id: 21, ...body })
       if (pathname.endsWith('/task/create')) return Response.json({ id: 12, ...body })
       if (pathname.endsWith('/task/setPinned'))
-        return Response.json({ id: body.id, isPinned: body.pinned })
+        return Response.json({ id: body.id })
       if (pathname.endsWith('/repo/setPinned'))
-        return Response.json({ id: body.id, isPinned: body.pinned })
+        return Response.json({ id: body.id })
       if (pathname.endsWith('/task/close')) return Response.json({ id: body.id, status: 'closed' })
       if (pathname.endsWith('/comment/create')) return Response.json({ id: 13, ...body })
       return Response.json({ code: 'InvalidParams', message: `unexpected ${pathname}` }, { status: 400 })
@@ -233,9 +231,9 @@ test('seedManualAcceptance output never contains provider values', async () => {
       if (pathname.endsWith('/collection/create')) return Response.json({ id: 21, ...body })
       if (pathname.endsWith('/task/create')) return Response.json({ id: 12, ...body })
       if (pathname.endsWith('/task/setPinned'))
-        return Response.json({ id: body.id, isPinned: body.pinned })
+        return Response.json({ id: body.id })
       if (pathname.endsWith('/repo/setPinned'))
-        return Response.json({ id: body.id, isPinned: body.pinned })
+        return Response.json({ id: body.id })
       if (pathname.endsWith('/task/close')) return Response.json({ id: body.id, status: 'closed' })
       if (pathname.endsWith('/comment/create')) return Response.json({ id: 13, ...body })
       return Response.json({}, { status: 400 })

@@ -124,13 +124,6 @@ export type RuntimeWorkerResumeInvalidReason = 'not_found' | 'corrupt' | 'incomp
 export const RUNTIME_INTERRUPT_FAILED_MESSAGE =
   'Runtime 未能停止当前任务，该 Session 已终止。请重新启动 Session 后重试。'
 
-export const WorkerInterruptFailureSchema = z
-  .object({
-    code: z.literal('RuntimeInterruptFailed'),
-    message: z.literal(RUNTIME_INTERRUPT_FAILED_MESSAGE),
-  })
-  .strict()
-
 /** The Runtime could not settle an interrupt and has been terminated fail-closed. */
 export class RuntimeInterruptFailedError extends Error {
   constructor(cause: unknown) {

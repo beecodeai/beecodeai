@@ -6,7 +6,6 @@
  * 所以这里用一条机械检查兜住：旧名字只允许出现在集中 legacy 别名表里。
  *
  * 允许清单（每条都要有理由，不接受「顺手加」）：
- * - daemon/src/session/control-facts.ts：唯一的 legacy 别名表（只读旧 store）；
  * - webapp 的 chat 状态机内部词表用它自己的键名（与 wire 事件名是两套命名），
  *   session-events.ts 负责把 wire 名字映射过去。
  */
@@ -20,7 +19,6 @@ const repoRoot = join(import.meta.dirname, '..', '..', '..')
 const LEGACY_NAMES = ["'turn-ended'", "'session-terminal'"] as const
 
 const ALLOWED_FILES = new Set([
-  'daemon/src/session/control-facts.ts',
   'webapp/src/services/chat-state-machine/index.ts',
   'webapp/src/services/session-events.ts',
 ])

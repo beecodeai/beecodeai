@@ -131,12 +131,12 @@ describe('Task central mutation wiring', () => {
   })
 
   it('stores the pinned Task snapshot returned by the central mutation', async () => {
-    setPinned.mockResolvedValue({ ...taskResponse(101), isPinned: true })
+    setPinned.mockResolvedValue({ ...taskResponse(101), pinnedAt: 123 })
 
     await useTaskStore.getState().setPinned(101, true)
 
     expect(setPinned).toHaveBeenCalledWith({ id: 101, pinned: true })
-    expect(useTaskStore.getState().taskById[101]?.isPinned).toBe(true)
+    expect(useTaskStore.getState().taskById[101]?.pinnedAt).toBe(123)
   })
 
   it('creates once and reconciles the Task list without replaying an unknown outcome', async () => {

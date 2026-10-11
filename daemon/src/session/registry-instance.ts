@@ -24,16 +24,3 @@ export function initRegistry(opts: SessionRegistryOptions = {}): SessionRegistry
   _instance = new SessionRegistry(opts)
   return _instance
 }
-
-/** 任何地方都能调用获取单例 */
-export function getRegistry(): SessionRegistry {
-  if (!_instance) {
-    throw new Error('Registry not initialized. Call initRegistry() first.')
-  }
-  return _instance
-}
-
-/** 测试用：重置实例 */
-export function resetRegistry(): void {
-  _instance = null
-}

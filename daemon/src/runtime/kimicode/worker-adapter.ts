@@ -10,8 +10,6 @@ import { createKimiConnection, type KimiConnection } from './client-connection'
 import { KimiCodeRuntimeSession } from './KimiCodeRuntimeSession'
 import { terminateKimiProcess, withKimiTimeout } from './process-cleanup'
 
-export { RuntimeWorkerResumeInvalidError as KimiWorkerResumeInvalidError }
-
 export interface KimiWorkerStartConfig extends ResolvedWorkerConfig {
   providerEnv: Record<string, string>
 }

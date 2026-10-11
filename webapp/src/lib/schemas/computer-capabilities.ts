@@ -21,21 +21,6 @@ export const RuntimeInfoSchema = z.object({
 })
 export type RuntimeInfo = z.infer<typeof RuntimeInfoSchema>
 
-export interface DaemonInfo {
-  version: string
-  uptime: number
-  pid: number
-  nodeVersion: string
-  system: {
-    cpuCores: number
-    memoryTotalBytes: number
-    diskTotalBytes: number | null
-  }
-  runtimeInfos: RuntimeInfo[]
-  totalAgents: number
-  totalProviders: number
-}
-
 // ── daemon/resource ─────────────────────────────────────────────────
 // cgroup 资源管控快照：全局隔离状态 + daemon 级压力/配额 + 各活跃会话资源。
 // 派生速率（CPU 核数、IO 速率）由后端 ResourceMonitor 滚动采样算好，前端只展示。

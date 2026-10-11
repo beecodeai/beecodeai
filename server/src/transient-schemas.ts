@@ -232,8 +232,7 @@ export const usageResponse = inbound({
   warnings: z.array(z.string()).optional(),
 })
 /**
- * daemon 入站（宽进）：老 daemon 可能带展示名 name，strip 直接丢弃（Server 不读取）；
- * 客户端展示名由 Server 在 runtimeInfoClientResponse 中显式提供。
+ * daemon 入站（宽进）：老 daemon 可能带展示名 name，strip 直接丢弃（Server 不读取）。
  */
 export const runtimeInfoResponse = inbound({
   items: z.array(
@@ -258,12 +257,11 @@ export const runtimeInfoResponse = inbound({
     }),
   ),
 })
-/** 客户端出站（严出）：name 必填，仅为旧客户端兼容（新 Web 不读该字段）。 */
+/** 客户端出站（严出）。 */
 export const runtimeInfoClientResponse = strict({
   items: z.array(
     strict({
       type: z.string(),
-      name: z.string(),
       supportsBuiltinModels: z.boolean(),
       included: z.boolean(),
       deliveryLevel: z.enum(['required', 'bestEffort']),

@@ -9,5 +9,4 @@ export type {
   PermissionMode,
   SDKMessage,
 } from '@anthropic-ai/claude-agent-sdk'
-export type { MethodPath, ModuleName } from './wire/methods'
 export { Methods } from './wire/methods'

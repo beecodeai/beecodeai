@@ -31,7 +31,7 @@ ACCEPTANCE_OPENAI_RESPONSE_API_KEY=response-secret
 ACCEPTANCE_OPENAI_RESPONSE_BASE_URL=https://response.invalid
 ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model
 dskey=deepseek-secret
-dsurl=https://deepseek.invalid/anthropic
+dsurl_anthropic=https://deepseek.invalid/anthropic
 dsmodel=deepseek-model
 `)
 
@@ -142,7 +142,7 @@ ACCEPTANCE_OPENAI_RESPONSE_API_KEY=response-secret
 ACCEPTANCE_OPENAI_RESPONSE_BASE_URL=https://response.invalid
 ACCEPTANCE_OPENAI_RESPONSE_MODEL=response-model
 dskey=deepseek-secret
-dsurl=https://deepseek.invalid/anthropic
+dsurl_anthropic=https://deepseek.invalid/anthropic
 dsmodel=deepseek-model
 `)
   const outputDir = resolve(root, 'generated')

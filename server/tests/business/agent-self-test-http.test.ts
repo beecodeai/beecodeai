@@ -69,7 +69,7 @@ beforeEach(async () => {
       const path = req.url ?? ''
       if (path === '/api/daemon/session/ensure') {
         await readBody(req)
-        sendJson(res, { status: 'accepted', lastStatus: 'preparing' })
+        sendJson(res, { status: 'accepted', lastStatus: 'preparing', disposition: 'started' })
         return
       }
       if (path === '/api/daemon/session/status') {

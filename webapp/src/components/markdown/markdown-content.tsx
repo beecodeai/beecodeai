@@ -16,10 +16,7 @@ import {
   fileActionSheetActions,
   useActionSheetStore,
 } from '@/components/attachment-preview/action-sheet-store'
-import type {
-  AttachmentPreviewRequestHandler,
-  TextAttachmentInfo,
-} from '@/components/attachment-preview/types'
+import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { cn } from '@/lib/utils'
 import type { ProjectedPullRequestLink } from '@/services/pull-request-projection'
@@ -55,8 +52,6 @@ function parseTaskEventMention(
   if (!/^[1-9]\d*$/.test(taskSegment) || !/^[1-9]\d*$/.test(eventSegment)) return null
   return { type: 'taskevent', taskId: Number(taskSegment), eventId: Number(eventSegment) }
 }
-
-export type MarkdownAttachmentInfo = TextAttachmentInfo
 
 interface MarkdownContentProps {
   content: string

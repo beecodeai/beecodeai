@@ -542,7 +542,7 @@ export const searchRebuilds = pgTable(
     phase: text('phase'),
     // 该次重建"当时"的索引名：换配置后仍按各自操作行清理 ${indexName}_build_* 孤儿索引。
     // 索引名契约上限 120（见 server-config），列宽与契约同宽。
-    indexName: varchar('indexName', { length: 120 }),
+    indexName: varchar('indexName', { length: 120 }).notNull(),
     totalTasks: integer('totalTasks').notNull().default(0),
     processedTasks: integer('processedTasks').notNull().default(0),
     indexedDocuments: bigint('indexedDocuments', { mode: 'number' }).notNull().default(0),

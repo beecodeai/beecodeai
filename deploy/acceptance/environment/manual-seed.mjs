@@ -25,9 +25,6 @@ const acceptanceEnvKeys = Object.freeze([
   'dsmodel',
 ])
 
-/** DeepSeek Provider 的 Base URL 键：旧模板只有 dsurl（Anthropic 形态），新模板给出两种显式形态。 */
-const deepseekUrlKeys = Object.freeze(['dsurl', 'dsurl_anthropic', 'dsurl_openai'])
-
 /**
  * 无真实密钥时的占位 Provider 配置：保证 Provider/Agent/模型页面数据完整，
  * 但对应的 Agent 不能真实运行 Session。所有 Provider 共用不可用的占位地址。
@@ -71,11 +68,9 @@ export function buildProviderEnvValues(values) {
     if (!value) throw new Error(`Acceptance env is missing key: ${key}`)
     result[key] = value
   }
-  if (!deepseekUrlKeys.some((key) => values[key])) {
-    throw new Error('Acceptance env is missing key: dsurl')
+  if (!values.dsurl_anthropic) {
+    throw new Error('Acceptance env is missing key: dsurl_anthropic')
   }
-  // 兼容：旧加载器按 dsurl 取 Anthropic 形态；新模板用 dsurl_anthropic 表达同一值。
-  result.dsurl = values.dsurl ?? values.dsurl_anthropic ?? values.dsurl_openai
   for (const key of ['dsurl_anthropic', 'dsurl_openai']) {
     if (values[key]) result[key] = values[key]
   }

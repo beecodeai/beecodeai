@@ -34,7 +34,7 @@ beecodeai daemon verify-runtime \
 ```
 
 生成器自动为 Codex、OpenCode 和 MiMo 写入固定的非敏感验收 `modelProviderId`；MiMo 与
-DeepSeek Harness 使用 env 模板中的 `dsurl`、`dskey`、`dsmodel` DeepSeek 配置，其他
+DeepSeek Harness 使用 env 模板中的 `dsurl_anthropic`（可选 `dsurl_openai`）、`dskey`、`dsmodel` DeepSeek 配置，其他
 Runtime 使用各自的标准 Anthropic/OpenAI 配置。密钥值只写入 0600 配置文件，不输出到日志。
 
 ## 本地源码模式
@@ -148,8 +148,10 @@ manifest 由同一次 `build-all` 的 dist 事实自动生成，不手写 buildI
 - `close-and-resume`：Agent 记住数字；Session 确实关闭并重新激活后复用同一 Session，且能回忆关闭前的数字。
 - `worker-crash-recovery`：Agent 先在完成轮次中记住数字，再执行独立的 `sleep 30`；Verifier 后台终止 current Worker，恢复后同一 Session 能回忆该数字。
 - `daemon-crash-and-resume`：Agent 先在完成轮次中记住数字，再执行独立的 `sleep 30`；Verifier 后台终止 Daemon，Computer 换代恢复后同一 Session 能回忆该数字。
+- `daemon-crash-continuation`：Agent 先在完成轮次中记住数字，再发起 `sleep 30` 的活跃轮次；Verifier 以崩溃方式重启 Daemon，新实例恢复后不再投递新消息，被中断的 turn 自动续跑并回忆该数字。
+- `daemon-graceful-continuation`：同 `daemon-crash-continuation`，但以优雅停机方式重启 Daemon（与 SIGTERM/systemctl restart 相同的 drain 路径），验证被中断的 turn 自动续跑并回忆该数字。
 
-`quick` 运行前四题，`full` 运行全部六题。每题使用 `1000`–`9999` 的随机数字；需要回忆的后续
+`quick` 运行前四题，`full` 运行全部八题。每题使用 `1000`–`9999` 的随机数字；需要回忆的后续
 轮次不会再次给出答案。回复只检查是否包含正确数字，不要求固定业务前缀；文件题仍要求恰好一个
 canonical Workfile 引用。同一题对所有 Runtime 使用相同的 Runtime-neutral 题面。一次运行只允许
 一个 target、一个 Computer 和一个 profile，不跨 SHA、制品或考卷拼接结果。

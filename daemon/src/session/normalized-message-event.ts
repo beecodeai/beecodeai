@@ -6,7 +6,7 @@
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { SequencedEvent } from './buffer'
-import { canonicalLifecycleName, LIFECYCLE_CONTENT_TYPE } from './control-facts'
+import { LIFECYCLE_CONTENT_TYPE } from './control-facts'
 import type { NormalizedSessionMessage } from './message-store/types'
 
 function objectContent(content: unknown, contentType: string): Record<string, unknown> {
@@ -61,8 +61,7 @@ export function normalizedSessionMessageToSequencedEvent(
 ): SequencedEvent {
   let event: SequencedEvent['event']
 
-  // 历史 store 的改名前行按当前名字投影（读取容错只在这个入口）。
-  const contentType: string = canonicalLifecycleName(message.contentType) as string
+  const contentType: string = message.contentType
   switch (contentType) {
     case 'sdk_message':
       event = { kind: 'sdk', data: message.content as SDKMessage }

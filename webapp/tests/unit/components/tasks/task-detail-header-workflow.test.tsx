@@ -25,7 +25,6 @@ const TASK: TaskConfig = {
   updatedAt: 1,
   closedAt: null,
   isRecurring: false,
-  isPinned: false,
   pinnedAt: null,
   recurrenceRule: null,
   dtstart: null,

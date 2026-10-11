@@ -14,8 +14,6 @@ import { handleToolProgress } from './handlers/tool-handler.js'
 import { handleUserMessage } from './handlers/user-handler.js'
 import { handleUserPrompt } from './handlers/user-prompt-handler.js'
 
-export { createInitialSessionData, createInitialSMContext } from '@/services/chat-agent-data.js'
-
 type EventHandler = (
   msg: Record<string, unknown>,
   session: SessionData,

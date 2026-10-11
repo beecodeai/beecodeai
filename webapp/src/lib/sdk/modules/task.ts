@@ -139,18 +139,6 @@ export class TaskModule {
     return this.#http.post('task/reopen', { ...params })
   }
 
-  getEvents(params: {
-    taskId: number
-    afterEventId?: number
-    limit?: number
-  }): Promise<TaskEvent[]> {
-    return this.#http
-      .post('task/getEvents', { ...params })
-      .then((response) =>
-        (response as { items: TaskEvent[] }).items.map((event) => this.resolveEvent(event)),
-      )
-  }
-
   getEventsPage(params: {
     taskId: number
     afterEventId?: number

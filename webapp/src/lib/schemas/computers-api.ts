@@ -4,7 +4,6 @@ import { DaemonResourceSchema, RuntimeInfoSchema } from './computer-capabilities
 
 /** daemon 升级态：ok 最近一次成功；installing 已置目标等待 host；failed 最近一次失败。 */
 export const DaemonSyncStatusSchema = z.enum(['ok', 'installing', 'failed'])
-export type DaemonSyncStatus = z.infer<typeof DaemonSyncStatusSchema>
 
 export const ComputerSchema = z.object({
   id: z.number().int().positive().safe(),
@@ -45,7 +44,6 @@ export const InstallConfigResultSchema = z.object({
 export type InstallConfigResult = z.infer<typeof InstallConfigResultSchema>
 
 export const DeleteComputerResultSchema = z.object({ deleted: z.literal(true) })
-export type DeleteComputerResult = z.infer<typeof DeleteComputerResultSchema>
 
 /**
  * computer/status 是「这台电脑当前状态」的唯一读接口：

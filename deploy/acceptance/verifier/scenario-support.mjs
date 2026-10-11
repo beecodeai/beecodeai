@@ -105,18 +105,6 @@ export function hasMarkerLine(content, marker) {
   return content.split(/\r?\n/u).some((line) => line.trim() === marker)
 }
 
-export function sessionEvents(observer, sessionId, fromIndex = 0) {
-  return observer.frames
-    .slice(fromIndex)
-    .filter(
-      (frame) =>
-        frame.type === 'session-event' &&
-        isRecord(frame.event) &&
-        frame.event.sessionId === sessionId,
-    )
-    .map((frame) => frame.event)
-}
-
 export async function waitForSessionEvent(observer, sessionId, predicate, label, options = {}) {
   const frame = await observer.waitFor(
     (item) =>
@@ -226,12 +214,6 @@ export async function waitForEnded(context, sessionId) {
     },
     { label: 'Session ended state' },
   )
-}
-
-export async function closeFailedCase(context, state) {
-  if (!state.sessionId) return
-  await context.client.closeSession(state.sessionId)
-  await waitForEnded(context, state.sessionId)
 }
 
 export async function closeActiveSuiteSessions(context) {

@@ -24,7 +24,7 @@ import { initSessionEvents } from '@/services/session-events.js'
 // Server URL identity
 // ---------------------------------------------------------------------------
 
-export { clearServerUrl, getServerUrl, setServerUrl } from '@/services/server-url.js'
+export { getServerUrl } from '@/services/server-url.js'
 
 // ---------------------------------------------------------------------------
 // SDK client 全局状态
@@ -173,18 +173,6 @@ export async function ensureConnected(): Promise<void> {
 
 export async function disconnectRealtime(): Promise<void> {
   if (_client) await _client.close()
-}
-
-// ---------------------------------------------------------------------------
-// disconnect() — 完全断开
-// ---------------------------------------------------------------------------
-
-export async function disconnect(): Promise<void> {
-  if (_client) {
-    await _client.close()
-    _client = null
-  }
-  _currentUrl = null
 }
 
 // ---------------------------------------------------------------------------

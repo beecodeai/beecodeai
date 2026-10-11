@@ -59,7 +59,6 @@ const audited: readonly AuditMethod[] = [
 ]
 
 const excluded: readonly ExcludedMethod[] = [
-  { method: 'credential/copy', reason: '已下线桩（credential/copy）：无状态变更' },
   { method: 'credential/get', reason: '纯读元数据；明文读取走对应的 reveal 方法' },
   { method: 'credential/list', reason: '纯读：不改变状态' },
   { method: 'modelProvider/get', reason: '纯读元数据；明文读取走对应的 reveal 方法' },

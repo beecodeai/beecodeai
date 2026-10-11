@@ -86,7 +86,7 @@ RUNBOOK.md                   本手册
     sudo ./deploy.sh --deployment <代号>
 
 - 只重建 Server 容器，PostgreSQL / Meilisearch（external 模式为外部实例）与数据卷不动；Server 启动自动执行 database migration。external 模式如需刷新外部配置，重跑时加 `--external-env-file`。
-- **附件卷自动迁移**：附件卷固定为 `beecodeai-<代号>-server-attachments`。若目标卷不存在、而旧卷 `beecodeai-<代号>_server-attachments`（或 Server 当前实际挂载的卷）存在，升级会复制数据、校验文件数与字节、新容器 healthy 后删除旧卷；任一步失败保留旧卷与迁移标记，重跑自动续传。可用 `--attachment-volume <name>` 指定并复用已有卷（写入状态文件，后续升级沿用）。
+- **附件卷**：默认固定为 `beecodeai-<代号>-server-attachments`。升级时复用已存在的卷，不存在才创建；不做卷数据迁移。可用 `--attachment-volume <name>` 指定并复用已有卷（写入状态文件，后续升级沿用）。
 - **部分 NOT NULL 迁移的前置**：这类迁移在库内缺少必要账号时会 fail loud、整事务回滚（Server 起不来）；升级前确保库内存在一个 active 超管。
 - 迁移清单 / 语义随版本演进，以该版本 Server 镜像内置的 migration 为准；本手册不逐条列举。
 - 新 daemon build 目录追加到 <data-dir>/server-artifacts/，旧 build 保留（支持降级/修复与旧客户端）。
@@ -102,6 +102,12 @@ RUNBOOK.md                   本手册
     sudo ./deploy.sh uninstall        # 只删容器/网络，保留数据卷、制品目录、状态文件
 
 回滚 Server 不回滚数据库 migration；需要数据回退时按备份恢复。
+
+升级会保留旧 Server 镜像供回滚使用，**不会自动删除**。升级并确认无需回滚后，在 Server 宿主机手工执行包内的清理脚本：
+
+    sudo KEEP_IMAGES=3 ./cleanup-server-images.sh
+
+脚本按创建时间保留最近 `KEEP_IMAGES` 个 `beecodeai-server:*` 镜像（默认 3），删除其余未被容器引用的旧镜像；仍被容器引用的会跳过。该步骤是升级后的手工运维动作，`deploy.sh` 不会自动调用。
 
 ### 2.5 复用外部 PostgreSQL / Meilisearch（external 模式）
 

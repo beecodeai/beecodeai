@@ -66,14 +66,6 @@ export type ServerConfigEntry = {
 /** 已登记键的数据库行（只含数据库中真实存在的行）。 */
 export type ServerConfigRows = Map<string, { value: string; updatedAt: number }>
 
-export function isServerConfigKey(key: string): boolean {
-  return KEY_BY_NAME.has(key)
-}
-
-export function serverConfigDefinition(key: string): ServerConfigKeyDefinition | null {
-  return KEY_BY_NAME.get(key) ?? null
-}
-
 /** 环境变量提供的值；空串视为未提供（与其它 `BEECODEAI_SERVER_*` 读取一致）。 */
 export function serverConfigEnvValue(env: NodeJS.ProcessEnv, key: string): string | null {
   if (!KEY_BY_NAME.has(key)) return null

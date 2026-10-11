@@ -30,19 +30,9 @@ run() {
   "$@"
 }
 
-run_sh() {
-  if is_dry; then printf 'DRY-RUN(sh): %s\n' "$*" >&2; return 0; fi
-  bash -o pipefail -c "$*"
-}
-
 sudo_run() {
   if is_dry; then printf 'DRY-RUN(sudo): %s\n' "$*" >&2; return 0; fi
   sudo "$@"
-}
-
-sudo_sh() {
-  if is_dry; then printf 'DRY-RUN(sudo sh): %s\n' "$*" >&2; return 0; fi
-  sudo bash -o pipefail -c "$*"
 }
 
 write_root_file() {
@@ -75,25 +65,8 @@ apt_install() {
     -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold install "$@"
 }
 
-is_done() { [[ -f "$PROVISION_STATE_DIR/$1.done" ]]; }
 mark_done() {
   is_dry && return 0
   sudo mkdir -p "$PROVISION_STATE_DIR"
   sudo touch "$PROVISION_STATE_DIR/$1.done"
-}
-
-require_cfg() {
-  local value; value="$(cfg "$1")"
-  [[ -n "$value" ]] || die "配置缺少 $1"
-  printf '%s' "$value"
-}
-
-# 临时代理配置（只在安装期使用，用完即删）
-with_proxy_env() {
-  local proxy; proxy="$(cfg NETWORK_PROXY)"
-  if [[ -n "$proxy" ]]; then
-    HTTP_PROXY="$proxy" HTTPS_PROXY="$proxy" http_proxy="$proxy" https_proxy="$proxy" "$@"
-  else
-    "$@"
-  fi
 }

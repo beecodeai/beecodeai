@@ -8,14 +8,7 @@
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { BufferEvent, SequencedEvent } from './buffer'
-import {
-  canonicalControlFactContent,
-  canonicalLifecycleName,
-  INPUT_CONSUMED,
-  SESSION_TERMINATED,
-  TURN_ENDED,
-  TURN_STARTED,
-} from './control-facts'
+import { INPUT_CONSUMED, SESSION_TERMINATED, TURN_ENDED, TURN_STARTED } from './control-facts'
 
 export type SessionMessageEvent =
   | { sessionId: number; seq: number; timestamp?: number; type: 'SDKMessage'; data: SDKMessage }
@@ -79,8 +72,8 @@ export function bufferEventToSessionMessageEvent(
         },
       }
     case 'control_fact': {
-      const fact = canonicalControlFactContent(event.data) as { type?: unknown }
-      const contentType = canonicalLifecycleName(fact.type)
+      const fact = event.data as { type?: unknown }
+      const contentType = fact.type
       if (contentType === TURN_STARTED) return { ...base, type: TURN_STARTED, data: fact as never }
       if (contentType === TURN_ENDED) return { ...base, type: TURN_ENDED, data: fact as never }
       // 终态事实不单独投影：客户端终态事件只由 normalized 行派生（同一字符串、同一事件名）。

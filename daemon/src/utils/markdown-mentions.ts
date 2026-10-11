@@ -1,16 +1,9 @@
 import { lexer, walkTokens } from 'marked'
-
-export interface MentionedAgents {
-  agentIds: number[]
-}
 export type MentionKind = 'agent' | 'task' | 'credential' | 'repo'
 export interface MentionLink {
   kind: MentionKind
   id: string
   query: [string, string][]
-}
-export interface MentionedTasks {
-  task_ids: number[]
 }
 export interface ExtractedMentions {
   agentIds: number[]

@@ -412,11 +412,11 @@ describe('Credential 两态与库级共享（v50）', () => {
     expect(typeof revealed.updatedAt).toBe('number')
   })
 
-  it('REVEAL-01：envText 省略=不改、空串=忽略、null=清空', async () => {
+  it('REVEAL-01：envText 省略=不改、空串=报错、null=清空', async () => {
     const created = await rpc('credential/create', { name: 'Env three states', envText: 'A=B' })
     await rpc('credential/update', { id: created.id, description: 'changed' })
     expect((await rpc('credential/reveal', { id: created.id })).envText).toBe('A=B')
-    // 只发空串 = 没有有效改动 → 空请求；库内值不变
+    // 只发空串 = 显式报错；库内值不变
     const ignored = await failure(rpc('credential/update', { id: created.id, envText: '' }))
     expect(ignored?.code).toBe('InvalidParams')
     expect((await rpc('credential/reveal', { id: created.id })).envText).toBe('A=B')
@@ -425,7 +425,7 @@ describe('Credential 两态与库级共享（v50）', () => {
     expect((await rpc('credential/get', { id: created.id })).envConfigured).toBe(false)
   })
 
-  it('REVEAL-01：仅发 {id, envText:""} 视为空请求', async () => {
+  it('REVEAL-01：仅发 {id, envText:""} 报错', async () => {
     const created = await rpc('credential/create', { name: 'Empty body', envText: 'A=B' })
     const error = await failure(rpc('credential/update', { id: created.id, envText: '' }))
     expect(error?.code).toBe('InvalidParams')

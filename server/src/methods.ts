@@ -38,7 +38,6 @@ export const SERVER_METHODS = [
   'computer/skillRead',
   'computer/status',
   'computer/upgradeDaemon',
-  'credential/copy',
   'credential/create',
   'credential/createTemporary',
   'credential/delete',

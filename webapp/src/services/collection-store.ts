@@ -61,8 +61,6 @@ interface CollectionActions {
   clearError: () => void
 }
 
-export type CollectionStore = CollectionState & CollectionActions
-
 // ---------------------------------------------------------------------------
 // 虚拟默认清单
 // ---------------------------------------------------------------------------
