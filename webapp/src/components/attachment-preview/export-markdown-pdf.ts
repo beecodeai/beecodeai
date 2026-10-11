@@ -199,6 +199,7 @@ export async function buildExportHtml(
   prepared: HTMLElement,
   budget: ImageBudget,
   scale = 1,
+  appCss = collectAppCss(),
 ): Promise<{ html: string; failedImages: number }> {
   const clone = prepared
   const images = Array.from(clone.querySelectorAll('img'))
@@ -228,7 +229,7 @@ export async function buildExportHtml(
     image.removeAttribute('loading')
     image.removeAttribute('decoding')
   }
-  const html = `<!doctype html><html><head><meta charset="utf-8"><style>${collectAppCss()}\n${printCss}</style></head><body>${clone.outerHTML}</body></html>`
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>${appCss}\n${printCss}</style></head><body>${clone.outerHTML}</body></html>`
   return { html, failedImages }
 }
 
@@ -267,6 +268,9 @@ export async function generateMarkdownPdf(
   container: HTMLElement,
   fileName: string,
 ): Promise<ExportPdfResult> {
+  // 样式只收集一次：总 HTML = 样式 + 正文 + 图，图片预算必须把样式字节也扣掉。
+  const appCss = collectAppCss()
+  const cssBytes = new TextEncoder().encode(appCss).length
   let scale = 1
   let failedImages = 0
   for (let attempt = 1; attempt <= 3; attempt += 1) {
@@ -274,10 +278,10 @@ export async function generateMarkdownPdf(
     // button 已解包，复用会二次编码损失且 failedImages 少计。
     const prepared = prepareContainerForExport(container)
     const bodyBytes = measureBodyBytes(prepared)
-    const imageBudget = Math.max(0, htmlBudgetBytes() - bodyBytes)
+    const imageBudget = Math.max(0, htmlBudgetBytes() - bodyBytes - cssBytes)
     const count = prepared.querySelectorAll('img').length
     const budget = planImageBudget(count, imageBudget)
-    const built = await buildExportHtml(prepared, budget, scale)
+    const built = await buildExportHtml(prepared, budget, scale, appCss)
     failedImages = built.failedImages
     const base64 = await generateOnce(built.html, fileName)
     if (base64) return { base64, failedImages, attempts: attempt }
