@@ -106,7 +106,7 @@ const credentialSchema = {
 
 /**
  * 编辑（save/update）：envText 只表达「改 / 不改」。
- * 省略=不改；null=清空；非空=覆盖；''=忽略（升级窗口期旧端会误发，不覆盖不报错）。
+ * 省略=不改；null=清空；非空=覆盖；''=报错（如需清空请传 null）。
  */
 const credentialWriteSchema = {
   name: NameSchema.optional(),
