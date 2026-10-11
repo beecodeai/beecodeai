@@ -16,6 +16,7 @@ export type PerformanceOutcome =
   | 'timeout'
   | 'cancelled'
   | 'streamError'
+  | 'contentFilter'
 
 export type ProxyMode = 'direct' | 'http' | 'https' | 'socks' | 'unknown'
 

@@ -453,6 +453,44 @@ describe('LocalModelGateway outcome classification (proposal §2.3/§2.4)', () =
     }
   })
 
+  it('4b. openai.chat finish_reason=content_filter (streaming) => contentFilter/null', async () => {
+    const harness = await setup({
+      upstreamFetch: async () =>
+        new Response(
+          'data: {"choices":[{"delta":{"content":"blocked"},"finish_reason":"content_filter"}]}\n\ndata: [DONE]\n\n',
+          { status: 200, headers: { 'content-type': 'text/event-stream' } },
+        ),
+    })
+    try {
+      await readAll(harness.url)
+      const record = await harness.read()
+      expect(record.outcome).toBe('contentFilter')
+      expect(record.errorClass).toBeNull()
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
+  it('4c. openai.chat finish_reason=content_filter (non-stream) => contentFilter/null', async () => {
+    const harness = await setup({
+      upstreamFetch: async () =>
+        new Response(
+          JSON.stringify({
+            choices: [{ finish_reason: 'content_filter', message: { content: 'blocked' } }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        ),
+    })
+    try {
+      await readAll(harness.url)
+      const record = await harness.read()
+      expect(record.outcome).toBe('contentFilter')
+      expect(record.errorClass).toBeNull()
+    } finally {
+      await harness.cleanup()
+    }
+  })
+
   it('5. anthropic message_stop then client aborts => completed', async () => {
     const gate = gated({ initial: 'data: {"type":"message_stop"}\n\n' })
     const harness = await setup({

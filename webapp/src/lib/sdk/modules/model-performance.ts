@@ -16,6 +16,7 @@ export type PerformanceOutcome =
   | 'timeout'
   | 'cancelled'
   | 'streamError'
+  | 'contentFilter'
 export type ResponseCompression = 'none' | 'gzip' | 'br' | 'deflate' | 'zstd' | 'other'
 
 export interface PerformanceQuantiles {

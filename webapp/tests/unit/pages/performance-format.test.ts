@@ -5,6 +5,7 @@ import {
   formatPercent,
   formatTokens,
   OUTCOME_LABELS,
+  outcomeLabel,
 } from '@/pages/performance/format'
 
 describe('performance format', () => {
@@ -27,5 +28,10 @@ describe('performance format', () => {
   it('客户端中断有独立文案，且与成功率口径一致', () => {
     expect(OUTCOME_LABELS.cancelled).toBe('客户端中断')
     expect(formatPercent(0.997)).toBe('99.7%')
+  })
+
+  it('内容安全拦截有独立文案，未知 outcome 兜底显示原值', () => {
+    expect(outcomeLabel('contentFilter')).toBe('内容安全拦截')
+    expect(outcomeLabel('futureOutcome')).toBe('futureOutcome')
   })
 })

@@ -16,7 +16,7 @@ import {
   formatMs,
   formatTextField,
   formatTokens,
-  OUTCOME_LABELS,
+  outcomeLabel,
   PROXY_LABELS,
   PROXY_SOURCE_LABELS,
 } from './format'
@@ -53,9 +53,7 @@ export const RequestDetailDrawer: FC<{
       <DrawerHeader className="space-y-1 text-left">
         <DrawerTitle>请求详情</DrawerTitle>
         <DrawerDescription className="break-words text-xs">
-          {record
-            ? `${record.requestedModel ?? '未知模型'} · ${OUTCOME_LABELS[record.outcome]}`
-            : ''}
+          {record ? `${record.requestedModel ?? '未知模型'} · ${outcomeLabel(record.outcome)}` : ''}
         </DrawerDescription>
       </DrawerHeader>
       {record && (
@@ -82,7 +80,7 @@ export const RequestDetailDrawer: FC<{
             <Row label="streamGapMaxMs（最长停顿）" value={formatMs(record.streamGapMaxMs)} />
           </Group>
           <Group title="结果">
-            <Row label="outcome" value={OUTCOME_LABELS[record.outcome]} />
+            <Row label="outcome" value={outcomeLabel(record.outcome)} />
             <Row label="httpStatus" value={formatTextField(record.httpStatus)} />
             <Row label="errorClass" value={formatErrorClass(record.errorClass)} />
           </Group>
