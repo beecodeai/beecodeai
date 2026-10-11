@@ -19,7 +19,7 @@ const EXEC_CONFIRM_TIMEOUT_MS = 5_000
 const HEAVY_LAUNCH_READY = 'BEECODEAI_HEAVY_READY\n'
 const HEAVY_LAUNCHER = '/bin/bash'
 const HEAVY_LAUNCH_SCRIPT =
-  'if ! printf "%s" "$$" > "$1"; then exit 70; fi; if ! printf "BEECODEAI_HEAVY_READY\\n" >&3; then exit 71; fi; exec 3>&-; shift; exec "$@"'
+  'if ! printf "%s" "$$" > "$1"; then exit 70; fi; if ! printf "BEECODEAI_HEAVY_READY\\n" >&3; then exit 71; fi; exec 3>&-; shift; shopt -s execfail; if ! exec "$@"; then exit 72; fi'
 
 type Spawn = typeof nodeSpawn
 
@@ -82,13 +82,17 @@ export function createHeavyOperations(options: {
       let cleanupPromise: Promise<void> | undefined
       const cleanupOnce = () => {
         if (!cleanupPromise) {
-          cleanupPromise = cleanupWorkloadClaim(cgroupPath, waitForEmpty, removeWorkloadDir).then(
-            () => {
-              if (workloadCleanups.get(cgroupPath) === cleanupOnce) {
-                workloadCleanups.delete(cgroupPath)
-              }
-            },
-          )
+          // 只对进行中的 cleanup 去重；失败不缓存，stop 会在 cgroup.kill 后
+          // 基于当前 cgroup 状态重新清理（与 login-environment 的 in-flight 约定一致）。
+          cleanupPromise = cleanupWorkloadClaim(
+            cgroupPath,
+            waitForEmpty,
+            removeWorkloadDir,
+          ).finally(() => {
+            if (workloadCleanups.get(cgroupPath) === cleanupOnce) {
+              workloadCleanups.delete(cgroupPath)
+            }
+          })
         }
         return cleanupPromise
       }
@@ -178,15 +182,7 @@ export function createHeavyOperations(options: {
         await cleanup()
         return
       }
-      const cleared = await waitForEmpty(cgroupPath, POPULATED_TIMEOUT_MS)
-      if (!cleared) {
-        throw new Error(`heavy workload "${name}" 进程未在 ${POPULATED_TIMEOUT_MS}ms 内退出`)
-      }
-      try {
-        await removeWorkloadDir(cgroupPath)
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      }
+      await cleanupWorkloadClaim(cgroupPath, waitForEmpty, removeWorkloadDir)
     },
   }
 }
@@ -331,8 +327,15 @@ async function waitForLauncherExec(
       commandLine = await readFile(`/proc/${child.pid}/cmdline`)
       runningExecutable = await readlink(`/proc/${child.pid}/exe`)
     } catch (error) {
-      if (['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? ''))
-        throw new Error('heavy launcher exec 未成功：进程已退出')
+      if (['ENOENT', 'ESRCH'].includes((error as NodeJS.ErrnoException).code ?? '')) {
+        // 进程已退出：等退出码再判。无效程序也会秒退，不能只看进程消失就判成功。
+        // 72 是 HEAVY_LAUNCH_SCRIPT 的 exec 失败专用码；其它退出码表示命令已执行过。
+        await waitForProcessExit(child, EXEC_CONFIRM_TIMEOUT_MS)
+        if (child.exitCode === 72) {
+          throw new Error('heavy launcher exec 未成功：命令无法执行')
+        }
+        return
+      }
       throw error
     }
     const argv = commandLine.toString('utf8').split('\0')
@@ -347,6 +350,13 @@ async function waitForLauncherExec(
     await new Promise<void>((resolveTurn) => setImmediate(resolveTurn))
   }
   throw new Error(`heavy launcher exec 未在 ${EXEC_CONFIRM_TIMEOUT_MS}ms 内完成`)
+}
+
+async function waitForProcessExit(child: ChildProcess, timeoutMs: number): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (child.exitCode === null && child.signalCode === null && Date.now() < deadline) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 10))
+  }
 }
 
 async function waitForChildExit(child: ChildProcess, exitPromise: Promise<void>): Promise<void> {
