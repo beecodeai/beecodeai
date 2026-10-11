@@ -82,6 +82,7 @@
     "micromark-extension-gfm-table": "^2.1.1",
     "micromark-extension-gfm-task-list-item": "^2.1.0",
     "nanoid": "^5.1.11",
+    "pdfjs-dist": "^4.10.38",
     "react": "^19.2.7",
     "react-day-picker": "^10.0.1",
     "react-dom": "^19.2.7",

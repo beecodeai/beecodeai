@@ -314,7 +314,7 @@ export const MarkdownContent = memo(function MarkdownContent({
         const handleClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
           event.preventDefault()
           // 会话详情页（fileAttachmentMode='download'）只按文件处理：不预览、不进专用查看器。
-          // 任务详情页保持分流：下载类 → 只下载；选择类（pdf）→ 预览 / 下载；其余 → App 内预览面板。
+          // 任务详情页：下载类 → 操作面板只给下载；其余（文本/图片/媒体/HTML/PDF 等）→ App 内预览面板。
           const kind = fileAttachmentMode === 'download' ? 'download' : fileActionKind(typeFilename)
           if (kind !== 'preview') {
             requestActionSheet({
@@ -322,7 +322,7 @@ export const MarkdownContent = memo(function MarkdownContent({
               attachmentSrc: href,
               filename,
               typeFilename,
-              actions: fileActionSheetActions({ preview: kind === 'choice' }),
+              actions: fileActionSheetActions(),
             })
             return
           }

@@ -107,3 +107,6 @@ tests/e2e/screenshots/
 __pycache__/
 .claude-worktrees/
 node_modules/.vite
+
+# PDF.js 静态资源（vite.config.ts 从 node_modules 复制生成）
+public/pdfjs/

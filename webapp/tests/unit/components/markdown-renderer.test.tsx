@@ -385,7 +385,7 @@ describe('MarkdownRenderer', () => {
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
-    it('存储扩展名决定 PDF 走选择 Sheet，链接文字后缀不影响', () => {
+    it('存储 .pdf 附件点击直接发出内嵌预览请求，链接文字后缀不影响', () => {
       const onPreviewRequest = vi.fn()
       render(
         <MarkdownRenderer
@@ -396,14 +396,12 @@ describe('MarkdownRenderer', () => {
 
       fireEvent.click(screen.getByText('笔记.md'))
 
-      expect(useActionSheetStore.getState().target).toEqual({
-        kind: 'file',
+      expect(onPreviewRequest).toHaveBeenCalledWith({
+        kind: 'text',
         attachmentSrc: 'mention://attachment/2.pdf',
         filename: '笔记.pdf',
         typeFilename: '2.pdf',
-        actions: ['preview', 'download', 'copy-link', 'copy-reference'],
       })
-      expect(onPreviewRequest).not.toHaveBeenCalled()
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
@@ -532,19 +530,17 @@ describe('MarkdownRenderer', () => {
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 
-    it('存储 .pdf 附件点击弹「预览 / 下载」选择 Sheet，不进预览面板', () => {
+    it('存储 .pdf 附件点击进入内嵌预览面板', () => {
       const onPreviewRequest = vi.fn()
       const content = '[报告.pdf](mention://attachment/13.pdf)'
       render(<MarkdownRenderer content={content} onPreviewRequest={onPreviewRequest} />)
       fireEvent.click(screen.getByText('报告.pdf'))
-      expect(useActionSheetStore.getState().target).toEqual({
-        kind: 'file',
+      expect(onPreviewRequest).toHaveBeenCalledWith({
+        kind: 'text',
         attachmentSrc: 'mention://attachment/13.pdf',
         filename: '报告.pdf',
         typeFilename: '13.pdf',
-        actions: ['preview', 'download', 'copy-link', 'copy-reference'],
       })
-      expect(onPreviewRequest).not.toHaveBeenCalled()
       expect(mockOpenAttachment).not.toHaveBeenCalled()
     })
 

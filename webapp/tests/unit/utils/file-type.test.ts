@@ -63,9 +63,13 @@ describe('dispositionForMediaType', () => {
     expect(dispositionForMediaType('audio/mp4')).toBe('media')
   })
 
+  it('application/pdf 进入 App 内 PDF.js 预览', () => {
+    expect(dispositionForMediaType('application/pdf')).toBe('pdf')
+    expect(dispositionForMediaType('application/PDF')).toBe('pdf')
+  })
+
   it('非文本且非图片类型走外部打开/下载', () => {
     expect(dispositionForMediaType('application/octet-stream')).toBe('external')
-    expect(dispositionForMediaType('application/pdf')).toBe('external')
     expect(dispositionForMediaType('application/zip')).toBe('external')
     expect(
       dispositionForMediaType(
