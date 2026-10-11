@@ -9,8 +9,11 @@ vi.mock('@capacitor/core', () => ({
 import {
   derivePdfFilename,
   deviceBudgetMb,
+  flattenCodeBlocks,
   htmlBudgetBytes,
+  measureBodyBytes,
   planImageBudget,
+  prepareContainerForExport,
 } from '@/components/attachment-preview/export-markdown-pdf'
 
 const MB = 1024 * 1024
@@ -107,5 +110,45 @@ describe('planImageBudget', () => {
 
   it('无图片时返回空计划', () => {
     expect(planImageBudget(0)).toEqual({ firstN: 0, restEdge: 960, total: 0 })
+  })
+})
+describe('正文 HTML 预算（measureBodyBytes / flattenCodeBlocks / prepareContainerForExport）', () => {
+  function containerWith(html: string): HTMLElement {
+    const root = document.createElement('div')
+    root.className = 'flex-1 overflow-auto'
+    root.innerHTML = html
+    return root
+  }
+
+  it('measureBodyBytes 去掉图片后的字节数', () => {
+    const node = containerWith('<p>正文</p><img src="data:image/jpeg;base64,AAAA">')
+    const withImg = node.innerHTML.length
+    expect(measureBodyBytes(node)).toBeLessThan(withImg)
+    expect(measureBodyBytes(node)).toBeGreaterThan(0)
+    // 不修改原节点
+    expect(node.querySelector('img')).not.toBeNull()
+  })
+
+  it('flattenCodeBlocks 把 Shiki 高亮 <pre> 压平成纯文本', () => {
+    const node = containerWith(
+      '<pre class="shiki"><code><span style="color:#ff0000">const</span> x = 1</code></pre>',
+    )
+    expect(node.innerHTML).toContain('style="color:#ff0000"')
+    flattenCodeBlocks(node)
+    expect(node.innerHTML).not.toContain('color:#ff0000')
+    expect(node.textContent).toContain('const x = 1')
+  })
+
+  it('准备导出时正文超阈值才关 Shiki（压平代码块）', () => {
+    // 32KB 代码块在高亮后远小于 6MB 阈值：保留高亮
+    const small = containerWith('<pre class="shiki"><code>const x = 1</code></pre>')
+    expect(prepareContainerForExport(small).innerHTML).toContain('class="shiki"')
+  })
+
+  it('planImageBudget 支持传入实测图片预算，且不设硬性尺寸下限', () => {
+    const tiny = planImageBudget(100, 100 * 1024)
+    expect(tiny.firstN).toBe(0)
+    expect(tiny.restEdge).toBeGreaterThanOrEqual(1)
+    expect(tiny.restEdge).toBeLessThan(80)
   })
 })

@@ -22,10 +22,9 @@ const HTML_HARD_CAP_BYTES = 10 * 1024 * 1024
 const PEAK_MB_PER_HTML_MB = 16.8
 /** 地板：App 基线 + 预览 + 一次打印。 */
 const FLOOR_MB = 192
-/** 正文/样式的保守预留。 */
+/** 未实测正文时的兜底预留（仅 planImageBudget 直接调用时使用）。 */
 const BODY_RESERVE_BYTES = 0.3 * 1024 * 1024
 const READABLE_EDGE = 960
-const MIN_EDGE = 80
 const MIN_VALID_PDF_BYTES = 2048
 
 /** 预览文件名派生 PDF 名：.md/.markdown 替换为 .pdf，其余追加 .pdf。 */
@@ -43,7 +42,21 @@ export interface ImageBudget {
 
 function deviceMemoryGb(): number {
   const value = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
-  return typeof value === 'number' && value > 0 ? value : 4
+  // 取不到设备内存时按提案取 300MB 档（3GB），而不是中间档。
+  return typeof value === 'number' && value > 0 ? value : 3
+}
+
+/** 打印能力偏弱的设备（Android ≤10 / WebView ≤114）。 */
+function isWeakPrintDevice(): boolean {
+  return deviceClassCapMb() !== Number.POSITIVE_INFINITY
+}
+
+/**
+ * 正文 HTML 上限：弱设备（华为档）关 Shiki 后 ≤2MB，现代设备 ≤6MB。
+ * 超过则必须关掉 Shiki 高亮后再量，避免"长文本×多图"把总 HTML 顶爆。
+ */
+export function bodyHtmlLimitBytes(): number {
+  return (isWeakPrintDevice() ? 2 : 6) * 1024 * 1024
 }
 
 function ramTierMb(): number {
@@ -81,9 +94,9 @@ export function htmlBudgetBytes(): number {
 }
 
 /** 90/10 分配：前 N 张保 960px，其余按剩余预算均分反推边长。 */
-export function planImageBudget(count: number): ImageBudget {
+export function planImageBudget(count: number, measuredImageBudget?: number): ImageBudget {
   if (count <= 0) return { firstN: 0, restEdge: READABLE_EDGE, total: 0 }
-  const imageBudget = Math.max(0, htmlBudgetBytes() - BODY_RESERVE_BYTES)
+  const imageBudget = Math.max(0, measuredImageBudget ?? htmlBudgetBytes() - BODY_RESERVE_BYTES)
   if (count * IMAGE_BYTES_AT_960 <= imageBudget) {
     return { firstN: count, restEdge: READABLE_EDGE, total: count }
   }
@@ -91,9 +104,10 @@ export function planImageBudget(count: number): ImageBudget {
   const restCount = count - firstN
   if (restCount <= 0) return { firstN: count, restEdge: READABLE_EDGE, total: count }
   const restBytes = Math.max(0, imageBudget - firstN * IMAGE_BYTES_AT_960) / restCount
-  const restEdge = Math.max(
-    MIN_EDGE,
-    Math.floor(READABLE_EDGE * Math.sqrt(restBytes / IMAGE_BYTES_AT_960)),
+  // 不做硬性尺寸下限：其余图片按剩余预算均分反推边长（只防 0），与已批准方案一致。
+  const restEdge = Math.min(
+    READABLE_EDGE,
+    Math.max(1, Math.floor(READABLE_EDGE * Math.sqrt(restBytes / IMAGE_BYTES_AT_960))),
   )
   return { firstN, restEdge, total: count }
 }
@@ -113,7 +127,8 @@ function collectAppCss(): string {
 
 async function fetchBlob(src: string): Promise<Blob> {
   // 'same-origin'（而非 'include'）：跨域图片通常只回 `Access-Control-Allow-Origin: *`，
-  // 带 credentials 会被 CORS 拒绝；同源（Server 签名附件 URL）仍会带上 Cookie。
+  // 带 credentials 会被 CORS 拒绝。App 源是 http://localhost，Server 附件是跨域 URL，
+  // 因此依赖"签名 URL 已带授权"而非 Cookie；若将来有需要 Cookie 的图，需换专门通道。
   const response = await fetch(src, { credentials: 'same-origin' })
   if (!response.ok) throw new Error(`image fetch ${response.status}`)
   return response.blob()
@@ -150,12 +165,40 @@ async function downsampleToDataUrl(src: string, maxEdge: number): Promise<string
  * 克隆已渲染的文档 DOM，按预算处理图片，拼成自包含 HTML。
  * 返回 HTML 与失败的图片数（失败图保留占位，绝不丢图）。
  */
+/** 去掉图片后序列化正文 HTML 的字节数（正文含 Shiki 高亮膨胀）。 */
+export function measureBodyBytes(clone: HTMLElement): number {
+  const stripped = clone.cloneNode(true) as HTMLElement
+  for (const image of Array.from(stripped.querySelectorAll('img'))) image.remove()
+  return stripped.innerHTML.length
+}
+
+/** 把 Shiki 高亮后的 <pre> 压平成纯文本，消除高亮膨胀。 */
+export function flattenCodeBlocks(root: HTMLElement): void {
+  for (const pre of Array.from(root.querySelectorAll('pre'))) {
+    const text = pre.textContent ?? ''
+    const plainPre = document.createElement('pre')
+    const code = document.createElement('code')
+    code.textContent = text
+    plainPre.appendChild(code)
+    pre.replaceWith(plainPre)
+  }
+}
+
+/**
+ * 克隆导出容器；正文超阈值时先关 Shiki（压平代码块）再量，返回可直接内联的副本。
+ */
+export function prepareContainerForExport(container: HTMLElement): HTMLElement {
+  const clone = container.cloneNode(true) as HTMLElement
+  if (measureBodyBytes(clone) > bodyHtmlLimitBytes()) flattenCodeBlocks(clone)
+  return clone
+}
+
 export async function buildExportHtml(
-  container: HTMLElement,
+  prepared: HTMLElement,
   budget: ImageBudget,
   scale = 1,
 ): Promise<{ html: string; failedImages: number }> {
-  const clone = container.cloneNode(true) as HTMLElement
+  const clone = prepared
   const images = Array.from(clone.querySelectorAll('img'))
   let failedImages = 0
   for (let index = 0; index < images.length; index += 1) {
@@ -163,10 +206,7 @@ export async function buildExportHtml(
     const source = image.getAttribute('src')
     if (!source) continue
     const targetEdge = index < budget.firstN ? READABLE_EDGE : budget.restEdge
-    const dataUrl = await downsampleToDataUrl(
-      source,
-      Math.max(MIN_EDGE, Math.floor(targetEdge * scale)),
-    )
+    const dataUrl = await downsampleToDataUrl(source, Math.max(1, Math.floor(targetEdge * scale)))
     if (dataUrl) {
       image.setAttribute('src', dataUrl)
     } else {
@@ -225,12 +265,15 @@ export async function generateMarkdownPdf(
   container: HTMLElement,
   fileName: string,
 ): Promise<ExportPdfResult> {
-  const count = container.querySelectorAll('img').length
-  const budget = planImageBudget(count)
+  const prepared = prepareContainerForExport(container)
+  const bodyBytes = measureBodyBytes(prepared)
+  const imageBudget = Math.max(0, htmlBudgetBytes() - bodyBytes)
+  const count = prepared.querySelectorAll('img').length
+  const budget = planImageBudget(count, imageBudget)
   let scale = 1
   let failedImages = 0
   for (let attempt = 1; attempt <= 3; attempt += 1) {
-    const built = await buildExportHtml(container, budget, scale)
+    const built = await buildExportHtml(prepared, budget, scale)
     failedImages = built.failedImages
     const base64 = await generateOnce(built.html, fileName)
     if (base64) return { base64, failedImages, attempts: attempt }

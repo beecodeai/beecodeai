@@ -287,7 +287,9 @@ export function TextAttachmentPreviewContent({
         await saveLocalBinary(base64, fileName, 'application/pdf')
         toast.dismiss(toastId)
         if (failedImages > 0) {
-          toast.warning('已导出', { description: `${failedImages} 张图片加载失败，已用占位` })
+          toast.warning('已导出 PDF', { description: `${failedImages} 张图片未能加载，已用占位` })
+        } else {
+          toast.success('已导出 PDF', { description: '已保存到「下载」' })
         }
       } catch (cause) {
         toast.dismiss(toastId)
