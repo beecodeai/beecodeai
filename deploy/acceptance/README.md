@@ -3,6 +3,13 @@
 `beecodeai-runtime-test` 是位于被测系统外的标准测试入口。它只通过 Server 的正式 HTTP/WS
 协议操作产品；浏览器可以用于人工查看本轮临时 Webapp，但不参与执行或评分。
 
+## 验收 env 文件（`--env-file` / `--acceptance-env-file`）
+
+验收命令的 env 文件只接受纯 `KEY=VALUE` 行（0600，键名须在 harness 的已知集合内）。用
+`beecodeai credential use` 取用含 `envText` 的 credential 时，落盘文件是 YAML 描述
+（`id`/`envText`/`files`），不能直接传入；先取出 `envText` 的键值写成纯 env 文件，再把该文件路径
+传给 `--env-file`。密钥值不进入日志与报告。
+
 ## 跨端 RPC 入参合同检查（D20）
 
 人侧 `computer/*` RPC 的入参键由 Server handler 内联 zod schema 派生，共享单一来源为
