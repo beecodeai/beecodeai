@@ -1,21 +1,28 @@
-import { cpSync } from 'node:fs'
 import path from 'node:path'
 import babel from '@rolldown/plugin-babel'
 import tailwindcss from '@tailwindcss/vite'
 import react, { reactCompilerPreset } from '@vitejs/plugin-react'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
+import { assemblePdfjsViewer } from './scripts/assemble-pdfjs-viewer.mjs'
 
-// PDF.js 的 CMap 与标准字体是运行时按文件名拉取的静态资源，PDF.js 不会通过 JS import 打包它们。
-// 构建/开发时把它们放到 public/pdfjs（已 gitignore），由 Vite 作为静态资源发布。
-const pdfjsAssetDirs = ['cmaps', 'standard_fonts'] as const
-for (const dir of pdfjsAssetDirs) {
-  cpSync(path.resolve('node_modules/pdfjs-dist', dir), path.resolve('public/pdfjs', dir), {
-    recursive: true,
-  })
+// 内嵌官方 PDF.js viewer：开发/构建前把 vendored viewer 应用与 pdfjs-dist 核心组装到
+// public/pdfjs-viewer（已 gitignore）。predev/prebuild 也会调用（幂等），这里再挂 hook，
+// 覆盖直接跑 `vite` / `vite build` 的入口。
+function pdfjsViewerAssets(): Plugin {
+  return {
+    name: 'pdfjs-viewer-assets',
+    async buildStart() {
+      await assemblePdfjsViewer()
+    },
+    async configureServer() {
+      await assemblePdfjsViewer()
+    },
+  }
 }
 
 export default defineConfig({
   plugins: [
+    pdfjsViewerAssets(),
     babel({
       presets: [reactCompilerPreset()],
     }),

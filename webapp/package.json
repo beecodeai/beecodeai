@@ -6,7 +6,9 @@
     "node": ">=24 <25"
   },
   "scripts": {
+    "predev": "node scripts/assemble-pdfjs-viewer.mjs",
     "dev": "vite",
+    "prebuild": "node scripts/assemble-pdfjs-viewer.mjs",
     "build": "tsc -b && vite build",
     "build:production": "node scripts/build-production.mjs",
     "build:android": "./scripts/build-apk.sh",
@@ -127,6 +129,7 @@
     "playwright": "^1.61.0",
     "react-compiler-runtime": "^19.0.0-beta-af1b7da-20250417",
     "tailwindcss": "^4.1.7",
+    "tar": "^7.5.22",
     "typescript": "~6.0.2",
     "vite": "^8.0.12",
     "vitest": "^4.1.10",

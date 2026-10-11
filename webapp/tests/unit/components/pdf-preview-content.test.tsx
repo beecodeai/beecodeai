@@ -1,21 +1,87 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import PdfPreviewContent from '@/components/attachment-preview/pdf-preview-content'
 
-const { globalWorkerOptions } = vi.hoisted(() => ({
-  globalWorkerOptions: { workerSrc: '' as string, workerPort: null as null | object },
-}))
+type Listener = (event: { pageNumber?: number; scale?: number; message?: string }) => void
 
-vi.mock('pdfjs-dist/legacy/build/pdf.mjs', () => ({
-  GlobalWorkerOptions: globalWorkerOptions,
-  getDocument: vi.fn(),
-}))
+function createViewerApp() {
+  const listeners = new Map<string, Set<Listener>>()
+  const emit = (name: string, event: unknown) => {
+    for (const listener of listeners.get(name) ?? []) listener(event as never)
+  }
+  const on = vi.fn((name: string, listener: Listener) => {
+    const set = listeners.get(name) ?? new Set<Listener>()
+    set.add(listener)
+    listeners.set(name, set)
+  })
+  const off = vi.fn((name: string, listener: Listener) => {
+    listeners.get(name)?.delete(listener)
+  })
+  const app = {
+    initializedPromise: Promise.resolve(),
+    pagesCount: 3,
+    eventBus: { on, off, emit },
+    pdfViewer: {
+      currentScale: 1,
+      currentScaleValue: '',
+      pagesCount: 3,
+      minScale: 0.5,
+      maxScale: 4,
+    },
+    open: vi.fn(async () => {
+      emit('pagesinit', {})
+      emit('pagechanging', { pageNumber: 2 })
+      emit('scalechanging', { scale: 1.2 })
+      // 模拟 open() resolve 时页数尚未就绪（小文档）：页码不能被 0 覆盖
+      app.pdfViewer.pagesCount = 0
+    }),
+    zoomIn: vi.fn(),
+    zoomOut: vi.fn(),
+  }
+  return app
+}
 
-// 导入即执行模块顶层的 worker 配置；用真实模块锁住修复后的接线。
-import '@/components/attachment-preview/pdf-preview-content'
+async function renderWithViewer() {
+  const view = render(
+    <PdfPreviewContent pdfUrl="http://srv/api/attachment/tok" title="report.pdf" />,
+  )
+  const iframe = screen.getByTitle('report.pdf') as HTMLIFrameElement
+  const app = createViewerApp()
+  Object.defineProperty(iframe.contentWindow as Window, 'PDFViewerApplication', {
+    value: app,
+    configurable: true,
+  })
+  fireEvent.load(iframe)
+  await waitFor(() =>
+    expect(app.open).toHaveBeenCalledWith({ url: 'http://srv/api/attachment/tok' }),
+  )
+  return { view, iframe, app }
+}
 
-describe('pdf-preview-content worker 接线', () => {
-  it('用 workerSrc 让 PDF.js 每文档自建 worker，而不是 workerPort 共享单例', () => {
-    // 共享 workerPort 单例在 StrictMode 的 cleanup 后会被异步销毁，第二次 getDocument 会抛错。
-    expect(globalWorkerOptions.workerPort).toBeNull()
-    expect(globalWorkerOptions.workerSrc).toMatch(/pdf\.worker\.min.*\.mjs$/)
+describe('pdf-preview-content 官方 viewer 桥接', () => {
+  it('iframe 用空 file 参数加载官方 viewer，PDF 经 open({url}) 跨域取数', async () => {
+    const { iframe, app } = await renderWithViewer()
+    const src = iframe.getAttribute('src') ?? ''
+    expect(src).toContain('pdfjs-viewer/web/viewer.html?file=')
+    // PDF 地址不进 URL query（避免官方 viewer 的 validateFileURL 跨域拒绝）
+    expect(src).not.toContain('attachment/tok')
+    expect(app.open).toHaveBeenCalledWith({ url: 'http://srv/api/attachment/tok' })
+  })
+
+  it('页码来自官方 pagechanging，缩放按钮调官方 zoomIn/zoomOut', async () => {
+    const { app } = await renderWithViewer()
+    await waitFor(() => expect(screen.getByText('2 / 3')).toBeTruthy())
+    fireEvent.click(screen.getByLabelText('放大'))
+    fireEvent.click(screen.getByLabelText('缩小'))
+    expect(app.zoomIn).toHaveBeenCalledTimes(1)
+    expect(app.zoomOut).toHaveBeenCalledTimes(1)
+  })
+
+  it('卸载时移除全部 eventBus 监听', async () => {
+    const { view, app } = await renderWithViewer()
+    view.unmount()
+    for (const name of ['pagesinit', 'pagechanging', 'scalechanging', 'documenterror']) {
+      expect(app.eventBus.off).toHaveBeenCalledWith(name, expect.any(Function))
+    }
   })
 })
