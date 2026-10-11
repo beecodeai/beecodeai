@@ -17,6 +17,7 @@ dependencies {
     implementation project(':capacitor-inappbrowser')
     implementation project(':capacitor-network')
     implementation project(':capacitor-preferences')
+    implementation project(':capgo-capacitor-pdf-generator')
 
 }
 
