@@ -383,7 +383,7 @@ fresh_make() {
 }
 
 update_iso() {
-  local cid_start cid_end bkp_start bkp_end iso_bytes cid_guid new_cid_num new_bkp_num
+  local cid_start cid_end bkp_start bkp_end iso_bytes cid_guid bkp_guid new_cid_num new_bkp_num
   local cidpart bkppart
   cid_start="$(part_field "$CID_NUM" 2)"
   cid_end="$(part_field "$CID_NUM" 3)"
@@ -397,8 +397,11 @@ update_iso() {
 
   cidpart="$(part_node "$CID_NUM")"
   [[ -b "$cidpart" ]] || die "找不到现有 $CIDATA_LABEL 分区"
+  bkppart="$(part_node "$BKP_NUM")"
+  [[ -b "$bkppart" ]] || die "找不到现有 $BACKUP_LABEL 分区"
   EXISTING_HASH="$(extract_hash "$cidpart")"
   cid_guid="$(blkid -s PARTUUID -o value "$cidpart" 2>/dev/null || true)"
+  bkp_guid="$(blkid -s PARTUUID -o value "$bkppart" 2>/dev/null || true)"
 
   write_iso
   info "重定位 GPT 备份表到磁盘末尾"
@@ -411,6 +414,9 @@ update_iso() {
   fi
   sgdisk -n 0:"$bkp_start":"$bkp_end" -t 0:8300 -c 0:"$BACKUP_LABEL" "$DEV" >/dev/null
   new_bkp_num="$(find_partnum "$BACKUP_LABEL")"
+  if [[ -n "$new_bkp_num" && -n "$bkp_guid" ]]; then
+    sgdisk -u "$new_bkp_num:$bkp_guid" "$DEV" >/dev/null
+  fi
   partprobe "$DEV" 2>/dev/null || blockdev --rereadpt "$DEV" 2>/dev/null || true
   udevadm settle
 
