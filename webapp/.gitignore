@@ -108,5 +108,5 @@ __pycache__/
 .claude-worktrees/
 node_modules/.vite
 
-# PDF.js 静态资源（vite.config.ts 从 node_modules 复制生成）
-public/pdfjs/
+# PDF.js viewer 运行时资产（scripts/assemble-pdfjs-viewer.mjs 组装生成）
+public/pdfjs-viewer/
