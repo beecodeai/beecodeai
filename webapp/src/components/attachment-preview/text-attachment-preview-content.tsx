@@ -440,7 +440,7 @@ export function TextAttachmentPreviewContent({
         ) : (
           reading
         )
-    } else if (highlightLang) {
+    } else if (highlightLang && mode !== 'raw') {
       body = <HighlightedCode code={content} lang={highlightLang} />
     } else {
       body = (
