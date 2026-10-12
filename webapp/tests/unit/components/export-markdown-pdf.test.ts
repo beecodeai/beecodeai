@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   platform: 'web',
   fromData: vi.fn(() => new Promise(() => {})),
+  getInfo: vi.fn(),
 }))
 
 vi.mock('@capgo/capacitor-pdf-generator', () => ({
@@ -10,12 +11,18 @@ vi.mock('@capgo/capacitor-pdf-generator', () => ({
 }))
 
 vi.mock('@capacitor/core', () => ({
-  Capacitor: { getPlatform: () => mocks.platform },
+  Capacitor: {
+    getPlatform: () => mocks.platform,
+    isNativePlatform: () => mocks.platform !== 'web',
+  },
+}))
+
+vi.mock('@capgo/capacitor-device-info', () => ({
+  DeviceInfo: { getInfo: mocks.getInfo },
 }))
 
 import {
   derivePdfFilename,
-  deviceBudgetMb,
   exportPageBudget,
   exportTimeoutMs,
   flattenCodeBlocks,
@@ -27,6 +34,9 @@ import {
   PdfExportTimeoutError,
   planImageBudget,
   prepareContainerForExport,
+  resolveDeviceTier,
+  selectKeptBlocks,
+  setDeviceTierForTests,
 } from '@/components/attachment-preview/export-markdown-pdf'
 
 const MB = 1024 * 1024
@@ -52,52 +62,14 @@ describe('derivePdfFilename', () => {
   })
 })
 
-describe('deviceBudgetMb', () => {
-  beforeEach(() => {
-    mocks.platform = 'web'
-    setDeviceMemory(4)
-    setUserAgent('Mozilla/5.0 (Linux; Android 15; Pixel) Chrome/150.0.0.0')
+describe('htmlBudgetBytes（按缓存档位）', () => {
+  it('低档取弱设备实测安全点 3.5MB', () => {
+    setDeviceTierForTests('low')
+    expect(htmlBudgetBytes()).toBe(3.5 * MB)
   })
 
-  it('按总 RAM 分档', () => {
-    setDeviceMemory(2)
-    expect(deviceBudgetMb()).toBe(300)
-    setDeviceMemory(4)
-    expect(deviceBudgetMb()).toBe(400)
-    setDeviceMemory(6)
-    expect(deviceBudgetMb()).toBe(600)
-    setDeviceMemory(8)
-    expect(deviceBudgetMb()).toBe(800)
-  })
-
-  it('Android ≤10 或 WebView ≤114 时按设备类别压到 250MB', () => {
-    mocks.platform = 'android'
-    setDeviceMemory(6)
-    setUserAgent('Mozilla/5.0 (Linux; Android 10; CLT-AL01) Chrome/114.0.0.0')
-    expect(deviceBudgetMb()).toBe(250)
-  })
-
-  it('现代 Android 不受设备类别上限影响', () => {
-    mocks.platform = 'android'
-    setDeviceMemory(6)
-    setUserAgent('Mozilla/5.0 (Linux; Android 15; Pixel) Chrome/150.0.0.0')
-    expect(deviceBudgetMb()).toBe(600)
-  })
-})
-
-describe('htmlBudgetBytes', () => {
-  it('300MB 档受斜率约束约 6.4MB，且不超过 10MB 硬上限', () => {
-    mocks.platform = 'android'
-    setDeviceMemory(2)
-    setUserAgent('Mozilla/5.0 (Linux; Android 10) Chrome/114.0.0.0')
-    // 设备类别 250MB → (250−192)/16.8 ≈ 3.45MB
-    expect(htmlBudgetBytes()).toBeGreaterThan(3 * MB)
-    expect(htmlBudgetBytes()).toBeLessThan(4 * MB)
-  })
-
-  it('够内存时顶到 10MB 硬上限', () => {
-    mocks.platform = 'web'
-    setDeviceMemory(8)
+  it('高档顶到 10MB 硬上限', () => {
+    setDeviceTierForTests('high')
     expect(htmlBudgetBytes()).toBe(10 * MB)
   })
 })
@@ -221,12 +193,10 @@ describe('isValidPdfBase64（返回 PDF 校验：%PDF 头 + 页数 ≥1）', () 
 })
 
 describe('imagePixelBudget（图片解码像素主控约束）', () => {
-  it('弱打印设备取 10Mpx，现代设备取 40Mpx', () => {
-    mocks.platform = 'android'
-    setDeviceMemory(4)
-    setUserAgent('Mozilla/5.0 (Linux; Android 10; CLT-AL01) Chrome/114.0.0.0')
+  it('低档 10Mpx，高档 40Mpx', () => {
+    setDeviceTierForTests('low')
     expect(imagePixelBudget()).toBe(10_000_000)
-    setUserAgent('Mozilla/5.0 (Linux; Android 15; Pixel) Chrome/150.0.0.0')
+    setDeviceTierForTests('high')
     expect(imagePixelBudget()).toBe(40_000_000)
   })
 })
@@ -239,14 +209,82 @@ describe('exportTimeoutMs（超时按内容量放大，避免把慢误判为卡�
   })
 })
 
-describe('页数包线与硬截断（负责人：超包线硬截前 N 页，不报错）', () => {
-  it('弱设备页数包线小于等于现代设备', () => {
-    mocks.platform = 'android'
-    setDeviceMemory(4)
-    setUserAgent('Mozilla/5.0 (Linux; Android 10; CLT-AL01) Chrome/114.0.0.0')
-    const weak = exportPageBudget()
+describe('页数包线', () => {
+  it('低档 80，高档 200', () => {
+    setDeviceTierForTests('low')
+    expect(exportPageBudget()).toBe(80)
+    setDeviceTierForTests('high')
+    expect(exportPageBudget()).toBe(200)
+  })
+})
+
+describe('resolveDeviceTier（明确充足才高档，其余低档）', () => {
+  beforeEach(() => {
+    mocks.getInfo.mockReset()
+    setUserAgent('')
+  })
+
+  it('Web：deviceMemory >= 8 高档，否则/取不到低档', async () => {
+    mocks.platform = 'web'
     setDeviceMemory(8)
-    setUserAgent('Mozilla/5.0 (Linux; Android 15; Pixel) Chrome/150.0.0.0')
-    expect(weak).toBeLessThanOrEqual(exportPageBudget())
+    await expect(resolveDeviceTier()).resolves.toBe('high')
+    setDeviceMemory(4)
+    await expect(resolveDeviceTier()).resolves.toBe('low')
+    setDeviceMemory(undefined)
+    await expect(resolveDeviceTier()).resolves.toBe('low')
+  })
+
+  it('Android：内存 >= 8GB 且 WebView >= 115 且无压力才高档', async () => {
+    mocks.platform = 'android'
+    setUserAgent('Mozilla/5.0 (Linux; Android 13) Chrome/150.0.0.0')
+    mocks.getInfo.mockResolvedValue({
+      platform: 'android',
+      memory: { totalBytes: 12 * 1024 ** 3, lowMemory: false },
+    })
+    await expect(resolveDeviceTier()).resolves.toBe('high')
+    // 内存大但引擎旧 → 低
+    setUserAgent('Mozilla/5.0 (Linux; Android 10) Chrome/114.0.0.0')
+    await expect(resolveDeviceTier()).resolves.toBe('low')
+    // 内存大、引擎新，但有内存压力 → 低
+    setUserAgent('Mozilla/5.0 (Linux; Android 13) Chrome/150.0.0.0')
+    mocks.getInfo.mockResolvedValue({
+      platform: 'android',
+      memory: { totalBytes: 12 * 1024 ** 3, lowMemory: true },
+    })
+    await expect(resolveDeviceTier()).resolves.toBe('low')
+  })
+
+  it('iOS：内存 >= 8GB 且 iOS >= 16 才高档', async () => {
+    mocks.platform = 'ios'
+    mocks.getInfo.mockResolvedValue({ platform: 'ios', memory: { totalBytes: 8 * 1024 ** 3 } })
+    setUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)')
+    await expect(resolveDeviceTier()).resolves.toBe('high')
+    setUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 15_0 like Mac OS X)')
+    await expect(resolveDeviceTier()).resolves.toBe('low')
+  })
+
+  it('插件报错/字段缺失 → 低档', async () => {
+    mocks.platform = 'android'
+    mocks.getInfo.mockRejectedValue(new Error('boom'))
+    await expect(resolveDeviceTier()).resolves.toBe('low')
+    mocks.getInfo.mockResolvedValue({ platform: 'android', memory: {} })
+    setUserAgent('Mozilla/5.0 (Linux; Android 13) Chrome/150.0.0.0')
+    await expect(resolveDeviceTier()).resolves.toBe('low')
+  })
+})
+
+describe('selectKeptBlocks（累计位置取最大可行前缀）', () => {
+  it('取 bottom <= maxHeight 的最大前缀', () => {
+    expect(selectKeptBlocks([100, 200, 300], 250)).toBe(2)
+    expect(selectKeptBlocks([100, 200, 300], 300)).toBe(3)
+    expect(selectKeptBlocks([100, 200, 300], 1000)).toBe(3)
+  })
+
+  it('首块就超预算时至少保留 1 块（交给分页处理）', () => {
+    expect(selectKeptBlocks([500, 600], 300)).toBe(1)
+  })
+
+  it('空内容返回 0', () => {
+    expect(selectKeptBlocks([], 300)).toBe(0)
   })
 })

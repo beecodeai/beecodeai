@@ -89,64 +89,88 @@ function utf8Bytes(value: string): number {
   return new TextEncoder().encode(value).length
 }
 
-function deviceMemoryGb(): number {
-  const value = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
-  // 取不到设备内存时按 3GB 档兜底（弱档），而不是中间档。
-  return typeof value === 'number' && value > 0 ? value : 3
+/** 设备档位：明确性能充足才 high，其余（含任何信号取不到）一律 low。 */
+export type DeviceTier = 'high' | 'low'
+
+/** 高档门槛：精确总内存 >= 8GB（高于已知弱点华为 5.53GB，接近已证高点小米 10.9GB）。 */
+const HIGH_TIER_TOTAL_BYTES = 8 * 1024 * 1024 * 1024
+/** 高档还要求 WebView 主版本足够新，排除未验证的「大内存 + 老引擎」组合。 */
+const HIGH_TIER_MIN_WEBVIEW = 115
+/** iOS 高档要求 iOS 主版本 >= 16（App 最低 iOS 15）。 */
+const HIGH_TIER_MIN_IOS = 16
+
+let deviceTier: DeviceTier = 'low'
+
+function webViewMajor(): number {
+  const match = /Chrome\/(\d+)/.exec(navigator.userAgent)
+  return match ? Number(match[1]) : 0
 }
 
-/** 打印能力偏弱的设备（Android ≤10 / WebView ≤114）。 */
-export function isWeakPrintDevice(): boolean {
-  return deviceClassCapMb() !== Number.POSITIVE_INFINITY
-}
-
-function ramTierMb(): number {
-  const gb = deviceMemoryGb()
-  if (gb <= 3) return 300
-  if (gb <= 4) return 400
-  if (gb <= 6) return 600
-  return 800
+function iosMajorVersion(): number {
+  const match = /OS (\d+)_/.exec(navigator.userAgent)
+  return match ? Number(match[1]) : 0
 }
 
 /**
- * Android ≤10 或 WebView ≤114 的打印能力明显更弱（实测华为 P20 Pro / WebView 114
- * 在长文本×多图组合下渲染进程重启），因此单独压一档。
+ * 导出开始时调用一次，解析并缓存设备档位；任何异常/字段缺失 → low（保守）。
+ * Android: 总内存 >= 8GB 且 WebView >= 115 且无内存压力；
+ * iOS: 总内存 >= 8GB 且 iOS >= 16；Web: navigator.deviceMemory >= 8。
  */
-function deviceClassCapMb(): number {
-  if (Capacitor.getPlatform() !== 'android') return Number.POSITIVE_INFINITY
-  const ua = navigator.userAgent
-  const androidMatch = /Android (\d+)/.exec(ua)
-  const webviewMatch = /Chrome\/(\d+)/.exec(ua)
-  const androidVersion = androidMatch ? Number(androidMatch[1]) : 99
-  const webviewVersion = webviewMatch ? Number(webviewMatch[1]) : 999
-  if (androidVersion <= 10 || webviewVersion <= 114) return 250
-  return Number.POSITIVE_INFINITY
+export async function resolveDeviceTier(): Promise<DeviceTier> {
+  try {
+    if (Capacitor.isNativePlatform()) {
+      const { DeviceInfo } = await import('@capgo/capacitor-device-info')
+      const snapshot = await DeviceInfo.getInfo()
+      const totalBytes = snapshot.memory?.totalBytes ?? 0
+      if (snapshot.platform === 'android') {
+        const noPressure = snapshot.memory?.lowMemory !== true
+        deviceTier =
+          totalBytes >= HIGH_TIER_TOTAL_BYTES &&
+          webViewMajor() >= HIGH_TIER_MIN_WEBVIEW &&
+          noPressure
+            ? 'high'
+            : 'low'
+      } else if (snapshot.platform === 'ios') {
+        deviceTier =
+          totalBytes >= HIGH_TIER_TOTAL_BYTES && iosMajorVersion() >= HIGH_TIER_MIN_IOS
+            ? 'high'
+            : 'low'
+      } else {
+        deviceTier = 'low'
+      }
+    } else {
+      const gb = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+      deviceTier = typeof gb === 'number' && gb >= 8 ? 'high' : 'low'
+    }
+  } catch {
+    deviceTier = 'low'
+  }
+  return deviceTier
 }
 
-/** 当前设备的经验内存预算（仅用于分类与日志；真正的约束是 HTML/像素预算）。 */
-export function deviceBudgetMb(): number {
-  return Math.min(ramTierMb(), deviceClassCapMb())
+/** 测试用：直接设置缓存档位。 */
+export function setDeviceTierForTests(tier: DeviceTier): void {
+  deviceTier = tier
 }
 
 /** 正文（含 Shiki 高亮）的 HTML 上限：超了就关高亮再量。 */
 export function bodyHtmlLimitBytes(): number {
-  return (isWeakPrintDevice() ? 2 : 6) * 1024 * 1024
+  return deviceTier === 'high' ? 6 * 1024 * 1024 : 2 * 1024 * 1024
 }
 
-/** 单次导出的 HTML 上限（字节），按设备类别取实测安全点。 */
+/** 单次导出的 HTML 上限（字节）。 */
 export function htmlBudgetBytes(): number {
-  const cap = isWeakPrintDevice() ? WEAK_HTML_BUDGET_BYTES : HTML_HARD_CAP_BYTES
-  return Math.min(HTML_HARD_CAP_BYTES, cap)
+  return deviceTier === 'high' ? HTML_HARD_CAP_BYTES : WEAK_HTML_BUDGET_BYTES
 }
 
 /** 单次导出的图片解码像素上限（像素数）。 */
 export function imagePixelBudget(): number {
-  return isWeakPrintDevice() ? WEAK_IMAGE_PIXEL_BUDGET : MODERN_IMAGE_PIXEL_BUDGET
+  return deviceTier === 'high' ? MODERN_IMAGE_PIXEL_BUDGET : WEAK_IMAGE_PIXEL_BUDGET
 }
 
 /**
  * 单次导出的页数包线（业务口径：超过 ~100 页的纯文本属异常输入）。
- * 弱设备更保守；超出时硬截断到前 N 页并在界面告知，而不报错、不崩、不分片。
+ * 低档更保守；超出时硬截断到前 N 页并在界面告知，而不报错、不崩、不分片。
  */
 const WEAK_MAX_EXPORT_PAGES = 80
 const MODERN_MAX_EXPORT_PAGES = 200
@@ -155,12 +179,12 @@ const A4_CONTENT_WIDTH_PX = 643
 const A4_CONTENT_HEIGHT_PX = 971
 /**
  * 包线安全余量：643px 测量可能有少量低估（reviewer 实测小米 155 est vs 160 实际，约 -3%），
- * 且各设备字体度量不同，故按包线打折使用，避免贴线少截。
+ * 故按包线打折使用，避免贴线少截。
  */
 const PAGE_BUDGET_SAFETY = 0.9
 
 export function exportPageBudget(): number {
-  return isWeakPrintDevice() ? WEAK_MAX_EXPORT_PAGES : MODERN_MAX_EXPORT_PAGES
+  return deviceTier === 'high' ? MODERN_MAX_EXPORT_PAGES : WEAK_MAX_EXPORT_PAGES
 }
 
 /**
@@ -207,6 +231,20 @@ async function settleImages(root: HTMLElement): Promise<void> {
   if (pending.length > 0) await Promise.all(pending)
 }
 
+/**
+ * 取「累计底部不超过 maxHeight」的最大前缀块数（正常流下 bottoms 单调递增）；
+ * 至少保留 1 块（首块自身超预算时也保留，交给分页处理）。
+ */
+export function selectKeptBlocks(bottoms: number[], maxHeight: number): number {
+  if (bottoms.length === 0) return 0
+  let keep = 0
+  for (const bottom of bottoms) {
+    if (bottom > maxHeight) break
+    keep += 1
+  }
+  return Math.max(keep, 1)
+}
+
 export async function buildBoundedContent(
   preview: HTMLElement,
   maxPages: number,
@@ -246,16 +284,20 @@ export async function buildBoundedContent(
     }
     const pageBudget = Math.max(1, Math.floor(maxPages * PAGE_BUDGET_SAFETY))
     const maxHeight = pageBudget * A4_CONTENT_HEIGHT_PX
-    // 逐块删除会对整篇反复 reflow（O(n²)）；改为按比例分批删、有限轮收敛。
-    for (let round = 0; round < 8; round += 1) {
+    // 用「累计位置」取最大可行前缀（正常流下各块 bottom 单调递增）；
+    // 不用块高之和——那会漏掉相邻 margin 折叠后仍占位的高度。
+    const holderTop = holder.getBoundingClientRect().top
+    const bottoms = Array.from(holder.children).map(
+      (block) => block.getBoundingClientRect().bottom - holderTop,
+    )
+    const keep = selectKeptBlocks(bottoms, maxHeight)
+    for (let index = holder.children.length - 1; index >= keep; index -= 1) {
+      holder.children[index].remove()
+    }
+    // 分页/舍入兜底：有界 while，最多再丢 3 块。
+    for (let guard = 0; guard < 3; guard += 1) {
       if (holder.scrollHeight <= maxHeight || holder.children.length <= 1) break
-      const remaining = holder.children.length
-      const perBlock = holder.scrollHeight / remaining
-      const cut = Math.min(
-        remaining - 1,
-        Math.max(1, Math.ceil((holder.scrollHeight - maxHeight) / perBlock)),
-      )
-      for (let index = 0; index < cut; index += 1) holder.lastElementChild?.remove()
+      holder.lastElementChild?.remove()
     }
     const exportedPages = Math.max(1, Math.ceil(holder.scrollHeight / A4_CONTENT_HEIGHT_PX))
     return {
@@ -590,6 +632,8 @@ export async function generateMarkdownPdf(
   fileName: string,
 ): Promise<ExportPdfResult> {
   // 样式只收集一次：总 HTML = 样式 + 正文 + 图，图片预算必须把样式字节也扣掉。
+  // 解析一次设备档位并缓存；其余预算函数只读缓存（保持同步）。
+  await resolveDeviceTier()
   const appCss = collectAppCss()
   const cssBytes = utf8Bytes(appCss)
   // 先在 A4 版心宽度下量出保留部分（一次挂入 + 按预算截断），离屏 iframe 随即释放。
