@@ -243,7 +243,13 @@ export async function buildBoundedContent(
   for (const block of blocks) holder.appendChild(prepareBlock(block))
   try {
     await settleImages(holder)
-    if (frameDocument.fonts) await frameDocument.fonts.ready.catch(() => undefined)
+    // fonts.ready 在部分 WebView 上可能不 resolve，加超时兜底，避免挂住整次导出。
+    if (frameDocument.fonts) {
+      await Promise.race([
+        frameDocument.fonts.ready.catch(() => undefined),
+        new Promise((resolve) => setTimeout(resolve, 2_000)),
+      ])
+    }
     const pageBudget = Math.max(1, Math.floor(maxPages * PAGE_BUDGET_SAFETY))
     const maxHeight = pageBudget * A4_CONTENT_HEIGHT_PX
     if (holder.scrollHeight > maxHeight && holder.children.length > 1) {
@@ -536,7 +542,12 @@ async function printHtmlOnWeb(html: string): Promise<void> {
   frameDocument.close()
   // 等图片与字体就绪后再唤起打印对话框，避免少内容/版式未定。
   await settleImages(frameDocument.body)
-  if (frameDocument.fonts) await frameDocument.fonts.ready.catch(() => undefined)
+  if (frameDocument.fonts) {
+    await Promise.race([
+      frameDocument.fonts.ready.catch(() => undefined),
+      new Promise((resolve) => setTimeout(resolve, 2_000)),
+    ])
+  }
   await new Promise((resolve) => setTimeout(resolve, 200))
   const frameWindow = frame.contentWindow
   frameWindow?.focus()
