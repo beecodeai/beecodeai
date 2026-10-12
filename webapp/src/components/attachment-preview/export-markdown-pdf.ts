@@ -92,7 +92,11 @@ function utf8Bytes(value: string): number {
 /** 设备档位：明确性能充足才 high，其余（含任何信号取不到）一律 low。 */
 export type DeviceTier = 'high' | 'low'
 
-/** 高档门槛：精确总内存 >= 8GB（高于已知弱点华为 5.53GB，接近已证高点小米 10.9GB）。 */
+/**
+ * 高档门槛：精确总内存 >= 8GiB **可用**内存。
+ * Android 取 `MemoryInfo.totalMem`（标称 8GB 机通常只报 ~7.4GiB → 落低档，更保守）；
+ * iOS 取 `ProcessInfo.physicalMemory`（8GB 机为 8GiB 整）。两端语义不同，故意取保守。
+ */
 const HIGH_TIER_TOTAL_BYTES = 8 * 1024 * 1024 * 1024
 /** 高档还要求 WebView 主版本足够新，排除未验证的「大内存 + 老引擎」组合。 */
 const HIGH_TIER_MIN_WEBVIEW = 115
