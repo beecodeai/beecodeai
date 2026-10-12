@@ -30,7 +30,6 @@ InstallDir "$LOCALAPPDATA\BeeCodeAI-${DEPLOYMENT}"
 RequestExecutionLevel user
 Unicode True
 Var installFailure
-Var snapshotReady
 Var installParameters
 Var installConfig
 Var installConfigProvided
@@ -154,33 +153,42 @@ Section "艺爪编程"
   InitPluginsDir
   SetOutPath "$PLUGINSDIR"
   File "installer-transaction.ps1"
-  Push "snapshot"
-  Call RunTransaction
-  StrCpy $snapshotReady 1
+  ; 1) 停旧 daemon / 旧桌面端 UI；脚本从 PLUGINSDIR 运行，不碰安装目录。
   Push "stop"
   Call RunTransaction
 
   Call CheckWebView2
 
-  SetOutPath "$INSTDIR"
+  ; 2) 幂等清理并准备暂存目录。
+  Push "stage"
+  Call RunTransaction
+
+  ; 3) 解压新文件到同卷暂存目录，完全不动正在运行的旧安装。
+  SetOutPath "$INSTDIR.staging"
   ClearErrors
   File "installer-transaction.ps1"
   File "/oname=beecodeai.exe" "${DAEMON_EXE}"
   File "/oname=beecodeai-desktop.exe" "${DESKTOP_EXE}"
   File "/oname=WebView2Loader.dll" "${WEBVIEW2_LOADER_DLL}"
-  IfErrors 0 files_written
-    StrCpy $installFailure "File write failed"
+  IfErrors 0 staged
+    StrCpy $installFailure "File write to staging failed"
     Abort
-files_written:
+staged:
+  ; 4) swap 前先校验暂存二进制；校验不过就中止，旧目录根本不动。
+  Push "validate"
+  Call RunTransaction
+
+  ; 5) 整目录 rename 切换：旧目录 -> .old，暂存目录 -> 固定目录。
+  Push "swap"
+  Call RunTransaction
+
+  ; 6) 写卸载器并注册（安装阶段不启动服务）。
   ClearErrors
   WriteUninstaller "$INSTDIR\uninstall.exe"
   IfErrors 0 uninstaller_written
     StrCpy $installFailure "WriteUninstaller failed"
     Abort
 uninstaller_written:
-  ; 启动/注册之前先校验新二进制完整（防写入损坏或被安全软件拦截）。
-  Push "validate"
-  Call RunTransaction
   Call RunDaemonInstall
   ClearErrors
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BeeCodeAI ${DEPLOYMENT}" '"$INSTDIR\beecodeai-desktop.exe"'
@@ -225,9 +233,8 @@ Section "Uninstall"
   Delete "$INSTDIR\beecodeai-desktop.exe"
   Delete "$INSTDIR\WebView2Loader.dll"
   RMDir /r "$INSTDIR\logs"
-  RMDir /r "$INSTDIR\.previous"
-  RMDir /r "$INSTDIR\.previous.staging"
-  RMDir /r "$INSTDIR\.previous.old"
+  RMDir /r "$INSTDIR.staging"
+  RMDir /r "$INSTDIR.old"
   IfErrors 0 files_deleted
     MessageBox MB_ICONSTOP "艺爪编程文件仍被占用，卸载失败。请关闭相关进程后重试。" /SD IDOK
     Abort
@@ -245,9 +252,6 @@ uninstall_complete:
 SectionEnd
 
 Function .onInstFailed
-  ${If} $snapshotReady == 1
-    Call RunRollback
-  ${Else}
-    DetailPrint "snapshot was not committed; rollback skipped"
-  ${EndIf}
+  ; rollback 幂等：swap 已发生则恢复旧目录，未发生则只清暂存目录。
+  Call RunRollback
 FunctionEnd

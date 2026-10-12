@@ -18,9 +18,9 @@ test('stop phase force-stops the exact installed Desktop process tree', () => {
 test('transaction keeps only the slim phase set', () => {
   assert.match(
     script,
-    /ValidateSet\('snapshot', 'stop', 'validate', 'cleanup', 'rollback', 'uninstall'\)/,
+    /ValidateSet\('stage', 'stop', 'validate', 'swap', 'cleanup', 'rollback', 'uninstall'\)/,
   )
-  for (const removed of ['register', 'configure', 'launch', 'launch-silent']) {
+  for (const removed of ['register', 'configure', 'launch', 'launch-silent', 'snapshot']) {
     assert.doesNotMatch(script, new RegExp("'" + removed + "' \\{"))
   }
 })
@@ -102,13 +102,13 @@ test('daemon task definition stays single-sourced through the CLI', () => {
   assert.match(installer, /daemon install --deployment/)
 })
 
-test('rollback restores the daemon config file together with the installed binaries', () => {
-  assert.match(script, /\$dataRoot = Join-Path \$env:USERPROFILE "\.beecodeai-\$Deployment"/)
-  assert.match(script, /\$computerConfig = Join-Path \$dataRoot 'daemon-config\.json'/)
-  assert.doesNotMatch(script, /\.beecodeai-v6/)
-  assert.match(script, /daemon-config-present\.txt/)
-  assert.match(script, /Copy-Item -LiteralPath \$computerConfigState -Destination \$computerConfig -Force/)
-  assert.match(script, /Remove-Item -LiteralPath \$computerConfig -Force/)
+test('rollback swaps the previous installation directory back without keeping versions', () => {
+  assert.match(script, /\$staging = \$Root \+ '\.staging'/)
+  assert.match(script, /\$old = \$Root \+ '\.old'/)
+  assert.match(script, /Move-Item -LiteralPath \$Root -Destination \$old/)
+  assert.match(script, /Move-Item -LiteralPath \$staging -Destination \$Root/)
+  assert.doesNotMatch(script, /\.previous/)
+  assert.doesNotMatch(script, /\$computerConfigState/)
 })
 
 test('acceptance controller detects a missing task without localized error text', () => {
@@ -123,11 +123,10 @@ test('acceptance controller detects a missing task without localized error text'
 test('transaction derives deployment identity and rejects cross-deployment overwrite', () => {
   assert.match(script, /\[Parameter\(Mandatory = \$true\)\]\[string\]\$Deployment,/)
   assert.match(script, /\$TaskName = "BeeCodeAI Daemon \$Deployment"/)
-  assert.match(script, /\$dataRoot = Join-Path \$env:USERPROFILE "\.beecodeai-\$Deployment"/)
   assert.match(script, /\$env:BEECODEAI_ENV = \$Deployment/)
-  const snapshotStart = script.indexOf("'snapshot' {")
-  const guard = script.indexOf('if (Test-Path -LiteralPath $deploymentMarker', snapshotStart)
-  const stagingRemove = script.indexOf('Remove-Item -LiteralPath $staging', snapshotStart)
+  const stageStart = script.indexOf("'stage' {")
+  const guard = script.indexOf('if (Test-Path -LiteralPath $deploymentMarker', stageStart)
+  const stagingRemove = script.indexOf('Remove-Item -LiteralPath $staging', stageStart)
   assert.ok(guard >= 0 && stagingRemove > guard)
   assert.match(script, /\.deployment-conflict-/)
   assert.match(installer, /Function ShowDeploymentConflict/)
@@ -153,8 +152,8 @@ test('installer carries the deployment code through identity, paths and uninstal
   assert.match(installer, /InstallDir "\$LOCALAPPDATA\\BeeCodeAI-\$\{DEPLOYMENT\}"/)
   assert.match(installer, /艺爪编程 \$\{DEPLOYMENT\}\.lnk/)
   assert.match(installer, /Delete "\$SMPROGRAMS\\BeeCodeAI \$\{DEPLOYMENT\}\.lnk"/)
-  assert.match(script, /"艺爪编程 \$Deployment\.lnk"/)
-  assert.match(script, /"BeeCodeAI \$Deployment\.lnk"/)
+  assert.match(installer, /艺爪编程 \$\{DEPLOYMENT\}\.lnk/)
+  assert.match(installer, /BeeCodeAI \$\{DEPLOYMENT\}\.lnk/)
   assert.match(installer, /Uninstall\\BeeCodeAI \$\{DEPLOYMENT\}/)
   assert.match(installer, /Delete "\$INSTDIR\\deployment"/)
   assert.match(installer, /-Deployment "\$\{DEPLOYMENT\}"/)

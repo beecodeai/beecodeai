@@ -426,7 +426,7 @@ export class WindowsDaemonService {
   constructor(private readonly dependencies: WindowsDaemonServiceDependencies) {}
 
   async install(
-    options: { start?: boolean; waitForHealth?: boolean } = {},
+    options: { start?: boolean; waitForHealth?: boolean; enable?: boolean } = {},
   ): Promise<WindowsDaemonServiceResult> {
     await mkdir(this.dependencies.workingDirectory, { recursive: true })
     const taskOptions: WindowsTaskScriptOptions = {
@@ -450,6 +450,13 @@ export class WindowsDaemonService {
     }
     if (options.start === false) {
       await this.stopIfInstalled()
+      if (options.enable) {
+        // 安装不启动，但有有效配置时保持任务启用：下一次登录 / 桌面端 daemon start 会拉起。
+        await this.dependencies.runPowerShell(
+          `Enable-ScheduledTask -TaskName ${quotePowerShell(this.dependencies.taskName)} -ErrorAction Stop | Out-Null`,
+        )
+        return { service: this.dependencies.taskName, active: false, taskRegistered }
+      }
       return { ...(await this.disable()), taskRegistered }
     }
     const result = await this.restart()

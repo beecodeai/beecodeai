@@ -753,7 +753,11 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           }
         }
         let service: {
-          install(options?: { start?: boolean; waitForHealth?: boolean }): Promise<unknown>
+          install(options?: {
+            start?: boolean
+            waitForHealth?: boolean
+            enable?: boolean
+          }): Promise<unknown>
         }
         let configPath: string
         let writeConfig: (config: {
@@ -870,9 +874,10 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         }
         let result: unknown
         if (options.config !== undefined && noStart) {
-          // 安装与运行分离：先注册任务（禁用/停止态），再 enrollment + 写配置；整个安装阶段不启动服务。
+          // 安装与运行分离：先注册任务（停止态），再 enrollment + 写配置；整个安装阶段不启动服务。
+          // 有配置时保持任务启用，下一次登录 / 桌面端 daemon start 会拉起；无配置（另一分支）保持禁用。
           installBinary()
-          result = await service.install({ start: false })
+          result = await service.install({ start: false, enable: true })
           result = await attachHostInstallResult(result, installHost)
           const config = parseDaemonInstallConfig(options.config)
           await installDaemon(config, {
