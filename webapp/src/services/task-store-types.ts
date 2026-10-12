@@ -222,6 +222,7 @@ export function fromApi(r: TaskResponse): TaskConfig {
     credentialIds: r.credentialIds ?? [],
     autoFollowUpEnabled: r.autoFollowUpEnabled ?? false,
     autoFollowUpLastActivityAt: r.autoFollowUpLastActivityAt ?? null,
+    pullRequestLinks: r.pullRequestLinks,
   }
 }
 
@@ -248,7 +249,7 @@ export function preserveParentTitle(next: TaskConfig, prev: TaskConfig | undefin
 export function preserveDetailFields(next: TaskConfig, prev: TaskConfig | undefined): TaskConfig {
   const withParent = preserveParentTitle(next, prev)
   if (withParent.description === undefined && prev?.description !== undefined) {
-    return { ...withParent, description: prev.description }
+    return { ...withParent, description: prev.description, pullRequestLinks: prev.pullRequestLinks }
   }
   return withParent
 }

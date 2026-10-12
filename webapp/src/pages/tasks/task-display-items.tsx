@@ -1,5 +1,4 @@
 import type { ComponentProps } from 'react'
-import { MarkdownRenderer } from '@/components/markdown/markdown-renderer'
 import { CommentCard } from '@/components/tasks/comment-card'
 import {
   type ReactionAlign,
@@ -8,13 +7,13 @@ import {
 } from '@/components/tasks/reaction-chips'
 import { SystemEventCard } from '@/components/tasks/system-event-card'
 import type {
+  CommentEvent,
   PullRequestLink,
   ReactionEvent,
   TaskConfig,
   TaskEvent,
 } from '@/lib/schemas/task-events'
 import { estimateEventHeights } from '@/utils/comment-height-estimate'
-import { formatDateTime } from '@/utils/time-format'
 
 interface TaskDescriptionItem {
   type: 'task_description'
@@ -23,6 +22,7 @@ interface TaskDescriptionItem {
   createdAt: number
   fileAccessPaths?: Record<string, string>
   createdByUserId?: number | null
+  pullRequestLinks?: PullRequestLink[]
 }
 
 /** 展示项：任务描述或事件，可附带挂在它下面的轻回复 chip。 */
@@ -99,7 +99,15 @@ function collectReactionChips(reactions: ReactionEvent[]): Map<number, ReactionC
 
 export function buildTaskDisplayItems(
   task:
-    | Pick<TaskConfig, 'id' | 'description' | 'createdAt' | 'fileAccessPaths' | 'createdByUserId'>
+    | Pick<
+        TaskConfig,
+        | 'id'
+        | 'description'
+        | 'createdAt'
+        | 'fileAccessPaths'
+        | 'createdByUserId'
+        | 'pullRequestLinks'
+      >
     | undefined,
   events: TaskEvent[],
 ): TaskDisplayItem[] {
@@ -124,6 +132,7 @@ export function buildTaskDisplayItems(
       createdAt: task.createdAt,
       fileAccessPaths: task.fileAccessPaths,
       createdByUserId: task.createdByUserId,
+      pullRequestLinks: task.pullRequestLinks,
     },
     ...items,
   ]
@@ -150,7 +159,6 @@ interface TaskDisplayItemContentProps {
   taskId: number
   getAgentName: (agentId: number) => string
   getUserName: (userId: number) => string
-  currentUserId: number | undefined
   onMentionClick: ComponentProps<typeof CommentCard>['onMentionClick']
   onRetry: ComponentProps<typeof CommentCard>['onRetry']
   expanded: boolean
@@ -159,12 +167,40 @@ interface TaskDisplayItemContentProps {
   onPreviewRequest: ComponentProps<typeof CommentCard>['onPreviewRequest']
 }
 
+/** 归一进 CommentCard 的内容展示项：任务描述 + 三类内容事件。 */
+type CommentDisplayItem =
+  | Extract<TaskEvent, { type: 'comment' | 'auto_follow_up' | 'child_event' }>
+  | TaskDescriptionItem
+
+/** 展示项归一为 CommentCard 需要的 CommentEvent；任务描述用 createdByUserId 作为作者。 */
+function toCommentEvent(
+  item: CommentDisplayItem,
+  taskId: number,
+  getUserName: (userId: number) => string,
+): CommentEvent {
+  if (item.type === 'task_description') {
+    return {
+      id: 0,
+      taskId,
+      type: 'comment',
+      authorType: 'user',
+      authorId: item.createdByUserId ?? null,
+      authorDisplayName:
+        item.createdByUserId == null ? undefined : getUserName(item.createdByUserId),
+      createdAt: item.createdAt,
+      content: item.description,
+      fileAccessPaths: item.fileAccessPaths,
+      pullRequestLinks: item.pullRequestLinks,
+    }
+  }
+  return item.type === 'comment' ? item : { ...item, type: 'comment' }
+}
+
 export function TaskDisplayItemContent({
   item,
   taskId,
   getAgentName,
   getUserName,
-  currentUserId,
   onMentionClick,
   onRetry,
   expanded,
@@ -181,37 +217,13 @@ export function TaskDisplayItemContent({
         )
       : undefined
 
-  if (item.type === 'task_description') {
-    const authorName =
-      item.createdByUserId == null
-        ? '未知用户'
-        : item.createdByUserId === currentUserId
-          ? '我'
-          : getUserName(item.createdByUserId)
-    return (
-      <div className="px-3 py-2 lg:px-4 flex flex-col items-end">
-        <div className="flex items-center gap-2 mb-1 flex-row-reverse">
-          <span className="text-[16px] font-medium text-slate-600">{authorName}</span>
-          <span className="text-[12px] text-slate-400">{formatDateTime(item.createdAt)}</span>
-        </div>
-        <div className="w-full rounded-2xl bg-primary/10 text-foreground rounded-tr-md px-4 py-2.5 break-words">
-          <MarkdownRenderer
-            content={item.description}
-            className="text-[16px] leading-relaxed"
-            enableImagePreview
-            onMentionClick={onMentionClick}
-            onPreviewRequest={onPreviewRequest}
-            fileAccessPaths={item.fileAccessPaths}
-            imagePreviewKeyPrefix={imagePreviewKeyPrefix}
-          />
-        </div>
-        {renderReactions && <div className="mt-1 w-full">{renderReactions('end')}</div>}
-      </div>
-    )
-  }
-
-  if (item.type === 'comment' || item.type === 'auto_follow_up' || item.type === 'child_event') {
-    const comment = item.type === 'comment' ? item : { ...item, type: 'comment' as const }
+  if (
+    item.type === 'comment' ||
+    item.type === 'auto_follow_up' ||
+    item.type === 'child_event' ||
+    item.type === 'task_description'
+  ) {
+    const comment = toCommentEvent(item, taskId, getUserName)
     return (
       <div className="px-3 py-2 lg:px-4 comment-card-container">
         <CommentCard

@@ -15,7 +15,6 @@ interface TaskEventListProps
     | 'taskId'
     | 'getAgentName'
     | 'getUserName'
-    | 'currentUserId'
     | 'onMentionClick'
     | 'onRetry'
     | 'onPullRequestClick'
@@ -35,7 +34,6 @@ export function TaskEventList({
   taskId,
   getAgentName,
   getUserName,
-  currentUserId,
   onMentionClick,
   onRetry,
   expandedComments,
@@ -60,7 +58,6 @@ export function TaskEventList({
           taskId={taskId}
           getAgentName={getAgentName}
           getUserName={getUserName}
-          currentUserId={currentUserId}
           onMentionClick={onMentionClick}
           onRetry={onRetry}
           expanded={item.type === 'comment' && expandedComments.has(item.id)}
