@@ -34,6 +34,8 @@ export interface DownloadResult {
 export interface SaveLocalFileResult {
   status: string
   uri?: string
+  /** 实际落盘文件名（同名冲突时 MediaStore 会自动加 (n)）。 */
+  filename?: string
 }
 
 /** Plugin method signatures matching the Android implementation */
@@ -274,11 +276,11 @@ export async function saveLocalBinary(
   base64: string,
   filename: string,
   mimeType: string,
-): Promise<void> {
+): Promise<string> {
   const safeName = sanitizeFilename(filename)
   if (!isCapacitor()) {
     saveWebBinary(base64, safeName, mimeType)
-    return
+    return safeName
   }
   if (Capacitor.getPlatform() === 'ios') {
     const { Directory, Filesystem } = await import('@capacitor/filesystem')
@@ -288,9 +290,14 @@ export async function saveLocalBinary(
       data: base64,
       recursive: true,
     })
-    return
+    return safeName
   }
-  await getFileDownloadPlugin().saveLocalFile({ base64, filename: safeName, mimeType })
+  const result = await getFileDownloadPlugin().saveLocalFile({
+    base64,
+    filename: safeName,
+    mimeType,
+  })
+  return result.filename || safeName
 }
 
 /**

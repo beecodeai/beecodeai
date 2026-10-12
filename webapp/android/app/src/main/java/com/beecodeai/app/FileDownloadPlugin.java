@@ -216,10 +216,20 @@ public class FileDownloadPlugin extends Plugin {
         done.put(MediaStore.Downloads.IS_PENDING, 0);
         resolver.update(item, done, null, null);
 
-        Toast.makeText(getContext(), "已保存到 下载/" + savedName, Toast.LENGTH_LONG).show();
+        // 同名冲突时 MediaStore 会自动改名（name (1).pdf），查回实际落盘名返回给调用方。
+        String actualName = savedName;
+        try (Cursor cursor = resolver.query(item, new String[]{MediaStore.Downloads.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                String queried = cursor.getString(0);
+                if (queried != null && !queried.isEmpty()) {
+                    actualName = queried;
+                }
+            }
+        }
         JSObject result = new JSObject();
         result.put("status", "saved");
         result.put("uri", item.toString());
+        result.put("filename", actualName);
         call.resolve(result);
     }
 
@@ -241,10 +251,10 @@ public class FileDownloadPlugin extends Plugin {
         try (FileOutputStream output = new FileOutputStream(target)) {
             output.write(data);
         }
-        Toast.makeText(getContext(), "已保存到 " + target.getAbsolutePath(), Toast.LENGTH_LONG).show();
         JSObject result = new JSObject();
         result.put("status", "saved");
         result.put("uri", Uri.fromFile(target).toString());
+        result.put("filename", filename);
         call.resolve(result);
     }
 
