@@ -407,19 +407,14 @@ export function TextAttachmentPreviewContent({
       </Suspense>
     )
   } else if (content !== null) {
-    if (!isMarkdown || mode === 'raw') {
-      if (highlightLang && mode !== 'raw') {
-        body = <HighlightedCode code={content} lang={highlightLang} />
-      } else {
-        body = (
-          <pre className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm">
-            {content}
-          </pre>
-        )
-      }
-    } else {
-      body = (
-        <div ref={exportContainerRef} className="flex-1 overflow-auto">
+    if (isMarkdown) {
+      // 阅读态容器常挂：raw 模式下用 hidden 隐藏，保证「导出 PDF」在任意模式都可用。
+      // 导出只克隆 DOM、在离屏 iframe 内测量，不读源容器布局，故隐藏不影响导出。
+      const reading = (
+        <div
+          ref={exportContainerRef}
+          className={mode === 'raw' ? 'hidden' : 'flex-1 overflow-auto'}
+        >
           <MarkdownRenderer
             content={content}
             className="p-4"
@@ -433,6 +428,25 @@ export function TextAttachmentPreviewContent({
             onPullRequestClick={onPullRequestClick}
           />
         </div>
+      )
+      body =
+        mode === 'raw' ? (
+          <>
+            <pre className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm">
+              {content}
+            </pre>
+            {reading}
+          </>
+        ) : (
+          reading
+        )
+    } else if (highlightLang) {
+      body = <HighlightedCode code={content} lang={highlightLang} />
+    } else {
+      body = (
+        <pre className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm">
+          {content}
+        </pre>
       )
     }
   }
