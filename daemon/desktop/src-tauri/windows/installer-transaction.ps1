@@ -209,9 +209,12 @@ function Stop-DaemonViaCli {
   if (-not (Test-Path -LiteralPath $daemon -PathType Leaf)) { return }
   if (-not (Test-Path -LiteralPath $deploymentMarker -PathType Leaf)) { return }
   $previousEnvironment = $env:BEECODEAI_ENV
+  $previousAsciiOutput = $env:BEECODEAI_ASCII_OUTPUT
   $previousErrorActionPreference = $ErrorActionPreference
   try {
     $env:BEECODEAI_ENV = $Deployment
+    # CLI 的 UTF-8 中文错误在 nsExec/ANSI 下会乱码，停止阶段让前缀走 ASCII。
+    $env:BEECODEAI_ASCII_OUTPUT = '1'
     $ErrorActionPreference = 'Continue'
     & $daemon daemon stop
     $stopExitCode = $LASTEXITCODE
@@ -220,6 +223,8 @@ function Stop-DaemonViaCli {
     $ErrorActionPreference = $previousErrorActionPreference
     if ($null -eq $previousEnvironment) { Remove-Item Env:BEECODEAI_ENV -ErrorAction SilentlyContinue }
     else { $env:BEECODEAI_ENV = $previousEnvironment }
+    if ($null -eq $previousAsciiOutput) { Remove-Item Env:BEECODEAI_ASCII_OUTPUT -ErrorAction SilentlyContinue }
+    else { $env:BEECODEAI_ASCII_OUTPUT = $previousAsciiOutput }
   }
 }
 

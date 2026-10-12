@@ -121,11 +121,14 @@ Function RunDaemonInstall
   ; 安装与运行分离：只落文件、写配置、注册 Scheduled Task，不启动服务；
   ; 启动由桌面端（已配置时）或显式 daemon start 负责。
   ; 失败不 abort：文件与任务应尽量就位，错误可见可诊断，而不是回滚整个安装。
+  ; NSIS 的 nsExec 按 ANSI 解码子进程输出，让 CLI 用 ASCII 错误前缀避免乱码。
+  System::Call 'kernel32::SetEnvironmentVariable(t "BEECODEAI_ASCII_OUTPUT", t "1")'
   ${If} $installConfigProvided == 1
     nsExec::ExecToLog '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}" --no-start --config "$installConfig"'
   ${Else}
     nsExec::ExecToLog '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}" --no-start'
   ${EndIf}
+  System::Call 'kernel32::SetEnvironmentVariable(t "BEECODEAI_ASCII_OUTPUT", i 0)'
   Pop $0
   ${If} $0 != 0
     DetailPrint "daemon install failed with code $0（文件与计划任务已就位，请在桌面端重试配置）"
