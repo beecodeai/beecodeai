@@ -151,11 +151,14 @@ export function imagePixelBudget(): number {
 const WEAK_MAX_EXPORT_PAGES = 80
 const MODERN_MAX_EXPORT_PAGES = 200
 /**
- * 预览 CSS px / 打印页 的经验换算。实测校准：华为 WV114、预览宽约 390px 时，
- * 预览约 708 CSS px 对应 1 张 A4 页（长文本文档实测：保留 128080px → 181 页）。
- * 换设备/预览宽度需重标；取保守值，宁可多截。
+ * 预览 CSS px / 打印页 的经验换算，取「宁多截、不少截」的保守值。
+ * 实测（1MB 长文本，保留量 → 实际 PDF 页数）：
+ *   华为 WV114：141600px → 533 页的对照点为 128080px → 181 页；换算约 708 px/页。
+ *   小米 WV150：141600px → **533 页**；换算约 266 px/页。
+ * 两台设备的打印排版宽度不同导致 2.7× 差异，故取较小值 266（更保守）。
+ * 更稳的做法是给导出 HTML 固定 A4 版心宽度再据此测量（见任务评论），本轮先用保守值。
  */
-const PREVIEW_PX_PER_PAGE = 708
+const PREVIEW_PX_PER_PAGE = 266
 
 export function exportPageBudget(): number {
   return isWeakPrintDevice() ? WEAK_MAX_EXPORT_PAGES : MODERN_MAX_EXPORT_PAGES
