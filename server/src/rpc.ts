@@ -13,6 +13,8 @@ export interface HandlerCtx {
   readonly agentPrincipal?: AgentSessionPrincipal
   /** 本次 RPC 的来源 IP（HTTP 桥接层归一后注入）；非网络调用时缺省。 */
   readonly sourceIp?: string
+  /** 本次请求访问者实际使用的 Server origin（HTTP 桥接层归一后注入）；非网络调用时缺省。 */
+  readonly requestOrigin?: string
 }
 export interface HumanPrincipal {
   readonly audience: 'human'
@@ -45,11 +47,13 @@ export function makeHandlerCtx(
     agentPrincipal?: AgentSessionPrincipal
   },
   sourceIp?: string,
+  requestOrigin?: string,
 ): HandlerCtx {
   return {
     deps,
     requestId,
     ...(sourceIp ? { sourceIp } : {}),
+    ...(requestOrigin ? { requestOrigin } : {}),
     ...(auth?.humanPrincipal ? { humanPrincipal: auth.humanPrincipal } : {}),
     ...(auth?.humanFileSigner ? { humanFileSigner: auth.humanFileSigner } : {}),
     ...(auth?.rawHumanToken ? { rawHumanToken: auth.rawHumanToken } : {}),

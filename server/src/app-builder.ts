@@ -31,6 +31,7 @@ import { projectHumanRpcResult } from './human-projection.js'
 import { authenticateComputerToken, authenticateRpcRequest } from './human-request-auth.js'
 import { type RepoReadActor, resolveRepoReadActor } from './repo-visibility.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
+import { REQUEST_ORIGIN_HEADER } from './request-origin.js'
 import type { Router } from './router.js'
 import { type ComputerPrincipal, makeHandlerCtx } from './rpc.js'
 import {
@@ -157,6 +158,7 @@ export function buildApp({
               requestId,
               { computerPrincipal },
               ctx.req.header(CLIENT_IP_HEADER),
+              ctx.req.header(REQUEST_ORIGIN_HEADER),
             ),
           )) ?? undefined
       }
@@ -168,6 +170,7 @@ export function buildApp({
           requestId,
           computerPrincipal ? { computerPrincipal } : undefined,
           ctx.req.header(CLIENT_IP_HEADER),
+          ctx.req.header(REQUEST_ORIGIN_HEADER),
         ),
         value,
         actor,
@@ -229,6 +232,7 @@ export function buildApp({
               requestId,
               { computerPrincipal },
               ctx.req.header(CLIENT_IP_HEADER),
+              ctx.req.header(REQUEST_ORIGIN_HEADER),
             ),
           )) ?? undefined
       }
@@ -240,6 +244,7 @@ export function buildApp({
           requestId,
           computerPrincipal ? { computerPrincipal } : undefined,
           ctx.req.header(CLIENT_IP_HEADER),
+          ctx.req.header(REQUEST_ORIGIN_HEADER),
         ),
         value,
         actor,
@@ -370,6 +375,7 @@ export function buildApp({
       requestId,
       requestAuth,
       ctx.req.header(CLIENT_IP_HEADER),
+      ctx.req.header(REQUEST_ORIGIN_HEADER),
     )
     try {
       let result: unknown
@@ -462,7 +468,10 @@ export function buildApp({
   }
   // daemon 安装引导：/install.sh 与 /install.ps1 由 Server 按最新制品与部署代号现场生成，
   // 不带 /dl 前缀（制品仍走 /dl/<buildId>）。显式路由先于静态/SPA 回落注册，带扩展名也不会命中 SPA 回退。
-  const installBootstrap = (format: 'posix' | 'windows'): Response => {
+  const installBootstrap = (
+    format: 'posix' | 'windows',
+    requestOrigin: string | undefined,
+  ): Response => {
     const noArtifact = '艺爪编程 install bootstrap unavailable: no daemon artifact'
     const unavailable = (status: number, body: string) =>
       new Response(body, {
@@ -480,7 +489,7 @@ export function buildApp({
         503,
         '艺爪编程 install bootstrap unavailable: deployment is not configured',
       )
-    const serverUrl = new URL(deps.internalUrl).origin
+    const serverUrl = new URL(requestOrigin ?? deps.internalUrl).origin
     const script =
       format === 'posix'
         ? buildPosixInstallBootstrap({
@@ -497,8 +506,10 @@ export function buildApp({
           })
     return script === null ? unavailable(404, noArtifact) : unavailable(200, script)
   }
-  app.get('/install.sh', () => installBootstrap('posix'))
-  app.get('/install.ps1', () => installBootstrap('windows'))
+  app.get('/install.sh', (ctx) => installBootstrap('posix', ctx.req.header(REQUEST_ORIGIN_HEADER)))
+  app.get('/install.ps1', (ctx) =>
+    installBootstrap('windows', ctx.req.header(REQUEST_ORIGIN_HEADER)),
+  )
   if (webRoot) {
     const withStaticCache = (response: Response, path: string) => {
       const headers = new Headers(response.headers)

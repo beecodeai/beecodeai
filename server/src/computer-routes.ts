@@ -197,7 +197,7 @@ const computerInstall: RpcHandler = async (ctx, raw) => {
     return { enrollmentCode }
   })
   const encoded = encodeDaemonInstallConfig({
-    serverUrl: ctx.deps.internalUrl,
+    serverUrl: ctx.requestOrigin ?? ctx.deps.internalUrl,
     computerId: p.id,
     enrollmentCode: result.enrollmentCode,
   })
@@ -276,7 +276,7 @@ const computerEnroll: RpcHandler = async (ctx, raw) => {
     })
     return {
       computerId: p.computerId,
-      serverUrl: ctx.deps.internalUrl,
+      serverUrl: ctx.requestOrigin ?? ctx.deps.internalUrl,
       computerToken,
     }
   })
