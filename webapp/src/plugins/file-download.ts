@@ -47,6 +47,8 @@ export interface FileDownloadPlugin {
     filename: string
     mimeType?: string
   }): Promise<SaveLocalFileResult>
+  openSavedFile(opts: { uri: string; mimeType?: string }): Promise<void>
+  shareSavedFile(opts: { uri: string; mimeType?: string }): Promise<void>
 }
 
 const IOS_DOWNLOAD_LOCATION = `文件 > 在我的 iPhone/iPad 上 > ${deploymentDisplayName(APP_ENV)}`
@@ -305,6 +307,16 @@ export async function saveLocalBinary(
     mimeType,
   })
   return { filename: result.filename || safeName, uri: result.uri, bytes }
+}
+
+/** 用系统应用打开已保存的文件（仅原生端；Web 无文件句柄）。 */
+export async function openLocalBinary(uri: string, mimeType?: string): Promise<void> {
+  await getFileDownloadPlugin().openSavedFile({ uri, mimeType })
+}
+
+/** 把已保存的文件分享到其他应用（仅原生端）。 */
+export async function shareLocalBinary(uri: string, mimeType?: string): Promise<void> {
+  await getFileDownloadPlugin().shareSavedFile({ uri, mimeType })
 }
 
 /**

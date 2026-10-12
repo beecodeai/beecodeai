@@ -181,6 +181,51 @@ public class FileDownloadPlugin extends Plugin {
         }
     }
 
+    /** 用系统应用打开已保存的文件（content:// URI）。 */
+    @PluginMethod
+    public void openSavedFile(PluginCall call) {
+        Intent intent = buildFileIntent(Intent.ACTION_VIEW, call);
+        if (intent == null) return;
+        launchFileIntent(call, intent);
+    }
+
+    /** 把已保存的文件分享到其他应用（系统分享面板）。 */
+    @PluginMethod
+    public void shareSavedFile(PluginCall call) {
+        Intent intent = buildFileIntent(Intent.ACTION_SEND, call);
+        if (intent == null) return;
+        intent.putExtra(Intent.EXTRA_STREAM, Uri.parse(call.getString("uri")));
+        launchFileIntent(call, intent);
+    }
+
+    private Intent buildFileIntent(String action, PluginCall call) {
+        String uri = call.getString("uri");
+        if (uri == null || uri.isEmpty()) {
+            call.reject("uri is required");
+            return null;
+        }
+        String mimeType = call.getString("mimeType");
+        if (mimeType == null || mimeType.isEmpty()) {
+            mimeType = "application/octet-stream";
+        }
+        Intent intent = new Intent(action);
+        intent.setDataAndType(Uri.parse(uri), mimeType);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        return intent;
+    }
+
+    private void launchFileIntent(PluginCall call, Intent intent) {
+        try {
+            Intent chooser = Intent.createChooser(intent, null);
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(chooser);
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Open failed: " + e.getMessage());
+        }
+    }
+
     private void saveToPublicDownloads(PluginCall call, byte[] data, String filename, String mimeType) throws IOException {
         ContentResolver resolver = getContext().getContentResolver();
         Uri collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
