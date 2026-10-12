@@ -335,6 +335,7 @@ export function createWindowsDaemonService(
   installRoot: string,
   home: string,
   deployment: string,
+  fetchImpl: (input: string | URL | Request, init?: RequestInit) => Promise<Response> = fetch,
 ): WindowsDaemonService {
   const root = installRoot
   const executablePath = `${root}\\beecodeai.exe`
@@ -342,7 +343,7 @@ export function createWindowsDaemonService(
   const logPath = `${root}\\logs\\daemon.log`
   const taskName = windowsTaskName(deployment)
   const probePublishedStatus = async (): Promise<Record<string, unknown> | null> =>
-    (await probeDaemonStatus({ deployment, home, fetchImpl: fetch }))?.body ?? null
+    (await probeDaemonStatus({ deployment, home, fetchImpl }))?.body ?? null
   return new WindowsDaemonService({
     executablePath,
     hostExecutablePath,
@@ -381,7 +382,7 @@ export function createWindowsDaemonService(
         return { ...EMPTY_LOCAL_STATUS, portError: '运行端口未发布（daemon.runtime.json 不存在）' }
       }
       try {
-        const response = await fetch(`http://127.0.0.1:${port}/api/daemon/status`, {
+        const response = await fetchImpl(`http://127.0.0.1:${port}/api/daemon/status`, {
           signal: AbortSignal.timeout(1500),
         })
         if (!response.ok) {

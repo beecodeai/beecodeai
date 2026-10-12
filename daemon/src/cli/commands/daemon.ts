@@ -262,8 +262,12 @@ function windowsDeployment(
   )
 }
 
-function windowsDaemonService(deployment: string, installRoot = dirname(process.execPath)) {
-  return createWindowsDaemonService(installRoot, homedir(), deployment)
+function windowsDaemonService(
+  deployment: string,
+  installRoot = dirname(process.execPath),
+  fetchImpl: (input: string | URL | Request, init?: RequestInit) => Promise<Response> = fetch,
+) {
+  return createWindowsDaemonService(installRoot, homedir(), deployment, fetchImpl)
 }
 
 export function enrichWindowsDaemonStatus(
@@ -849,7 +853,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         }
       } else {
         const home = homedir()
-        service = windowsDaemonService(deployment)
+        service = windowsDaemonService(deployment, undefined, runtime.fetch)
         configPath = installConfigPath(home, runtime.env, deployment)
         writeConfig = (config) => writeCanonicalComputerConfig(configPath, config)
         installBinary = () => undefined
@@ -885,7 +889,11 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('卸载 daemon 系统服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService(windowsDeployment(runtime.env)).uninstall()
+        const result = await windowsDaemonService(
+          windowsDeployment(runtime.env),
+          undefined,
+          runtime.fetch,
+        ).uninstall()
         write(JSON.stringify(result, null, 2))
         return
       }
@@ -918,7 +926,11 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('启动 daemon 服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService(windowsDeployment(runtime.env)).start()
+        const result = await windowsDaemonService(
+          windowsDeployment(runtime.env),
+          undefined,
+          runtime.fetch,
+        ).start()
         write(JSON.stringify(result, null, 2))
         return
       }
@@ -943,7 +955,11 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('停止 daemon 服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService(windowsDeployment(runtime.env)).stop()
+        const result = await windowsDaemonService(
+          windowsDeployment(runtime.env),
+          undefined,
+          runtime.fetch,
+        ).stop()
         write(JSON.stringify(result, null, 2))
         return
       }
@@ -968,7 +984,11 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('重启 daemon 服务')
     .action(async () => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService(windowsDeployment(runtime.env)).restart()
+        const result = await windowsDaemonService(
+          windowsDeployment(runtime.env),
+          undefined,
+          runtime.fetch,
+        ).restart()
         write(JSON.stringify(result, null, 2))
         return
       }
@@ -997,7 +1017,9 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         runtime.platform === 'win32' ? windowsDeployment(runtime.env) : getDeployment()
       const explicitPort = parseDeploymentPort(opts.port)
       if (runtime.platform === 'win32') {
-        const statusData = await windowsDaemonService(deployment).status({ explicitPort })
+        const statusData = await windowsDaemonService(deployment, undefined, runtime.fetch).status({
+          explicitPort,
+        })
         const config = await readComputerConfig(
           installConfigPath(homedir(), runtime.env, deployment),
         )
@@ -1153,10 +1175,11 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .option('-f, --follow', '实时跟踪日志')
     .action(async (opts: { lines: string; follow?: boolean }) => {
       if (runtime.platform === 'win32') {
-        const result = await windowsDaemonService(windowsDeployment(runtime.env)).logs(
-          opts.lines,
-          opts.follow ?? false,
-        )
+        const result = await windowsDaemonService(
+          windowsDeployment(runtime.env),
+          undefined,
+          runtime.fetch,
+        ).logs(opts.lines, opts.follow ?? false)
         if (result) write(result)
         return
       }
