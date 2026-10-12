@@ -151,17 +151,21 @@ export function imagePixelBudget(): number {
 const WEAK_MAX_EXPORT_PAGES = 80
 const MODERN_MAX_EXPORT_PAGES = 200
 /**
- * 预览 CSS px / 打印页 的经验换算，取「宁多截、不少截」的保守值。
- * 实测（1MB 长文本，保留量 → 实际 PDF 页数）：
- *   华为 WV114：141600px → 533 页的对照点为 128080px → 181 页；换算约 708 px/页。
- *   小米 WV150：141600px → **533 页**；换算约 266 px/页。
- * 两台设备的打印排版宽度不同导致 2.7× 差异，故取较小值 266（更保守）。
- * 更稳的做法是给导出 HTML 固定 A4 版心宽度再据此测量（见任务评论），本轮先用保守值。
+ * 预览 CSS px / 打印页 的经验换算，按设备类别分别标定（实测 1MB 长文本）：
+ *   华为 WV114：约 708 px/页；小米 WV150：约 266 px/页（两机打印排版宽度不同）。
+ * 全局取 min（266）会把华为正常文档过度截断，故按类别取值。
+ * 根治方案：给导出 HTML 固定 A4 版心宽度后再测量（见任务评论），届时可去掉本常量。
  */
-const PREVIEW_PX_PER_PAGE = 266
+const WEAK_PREVIEW_PX_PER_PAGE = 708
+const MODERN_PREVIEW_PX_PER_PAGE = 266
 
 export function exportPageBudget(): number {
   return isWeakPrintDevice() ? WEAK_MAX_EXPORT_PAGES : MODERN_MAX_EXPORT_PAGES
+}
+
+/** 当前设备的「预览 px / 页」换算（按类别标定）。 */
+export function previewPxPerPage(): number {
+  return isWeakPrintDevice() ? WEAK_PREVIEW_PX_PER_PAGE : MODERN_PREVIEW_PX_PER_PAGE
 }
 
 /**
@@ -179,11 +183,12 @@ export function truncateForExport(
   const blocks = Array.from(previewContent.children) as HTMLElement[]
   const cloneBlocks = Array.from(cloneContent.children)
   const totalHeight = blocks.reduce((sum, block) => sum + block.offsetHeight, 0)
-  const estimatedPages = Math.max(1, Math.ceil(totalHeight / PREVIEW_PX_PER_PAGE))
+  const pxPerPage = previewPxPerPage()
+  const estimatedPages = Math.max(1, Math.ceil(totalHeight / pxPerPage))
   if (estimatedPages <= maxPages) {
     return { truncated: false, estimatedPages, exportedPages: estimatedPages }
   }
-  const safeHeight = maxPages * PREVIEW_PX_PER_PAGE
+  const safeHeight = maxPages * pxPerPage
   let accumulated = 0
   let limit = 0
   for (const block of blocks) {
