@@ -12,7 +12,7 @@
 		50379B232058CBB4000EE86E /* capacitor.config.json in Resources */ = {isa = PBXBuildFile; fileRef = 50379B222058CBB4000EE86E /* capacitor.config.json */; };
 		431270012026090200000001 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 431270022026090200000001 /* PrivacyInfo.xcprivacy */; };
 		504EC3081FED79650016851F /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 504EC3071FED79650016851F /* AppDelegate.swift */; };
-		F1D0A2B3C4E5678901234501 /* BridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1D0A2B3C4E5678901234502 /* BridgeViewController.swift */; };
+		431730032026090500000001 /* BridgeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 431730042026090500000001 /* BridgeViewController.swift */; };
 		431730012026090500000001 /* HumanSessionKeychainPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 431730022026090500000001 /* HumanSessionKeychainPlugin.swift */; };
 		F1D0A2B3C4E5678901234501 /* FileDownloadPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1D0A2B3C4E5678901234502 /* FileDownloadPlugin.swift */; };
 		504EC30D1FED79650016851F /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30B1FED79650016851F /* Main.storyboard */; };
@@ -27,7 +27,7 @@
 		431270022026090200000001 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		504EC3041FED79650016851F /* App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		504EC3071FED79650016851F /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
-		F1D0A2B3C4E5678901234502 /* BridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeViewController.swift; sourceTree = "<group>"; };
+		431730042026090500000001 /* BridgeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BridgeViewController.swift; sourceTree = "<group>"; };
 		431730022026090500000001 /* HumanSessionKeychainPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HumanSessionKeychainPlugin.swift; sourceTree = "<group>"; };
 		F1D0A2B3C4E5678901234502 /* FileDownloadPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileDownloadPlugin.swift; sourceTree = "<group>"; };
 		504EC30C1FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Main.storyboard; sourceTree = "<group>"; };
@@ -73,7 +73,7 @@
 			children = (
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
-				F1D0A2B3C4E5678901234502 /* BridgeViewController.swift */,
+				431730042026090500000001 /* BridgeViewController.swift */,
 				431730022026090500000001 /* HumanSessionKeychainPlugin.swift */,
 				F1D0A2B3C4E5678901234502 /* FileDownloadPlugin.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
@@ -169,7 +169,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
-				F1D0A2B3C4E5678901234501 /* BridgeViewController.swift in Sources */,
+				431730032026090500000001 /* BridgeViewController.swift in Sources */,
 				431730012026090500000001 /* HumanSessionKeychainPlugin.swift in Sources */,
 				F1D0A2B3C4E5678901234501 /* FileDownloadPlugin.swift in Sources */,
 			);
