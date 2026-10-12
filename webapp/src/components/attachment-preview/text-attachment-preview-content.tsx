@@ -432,7 +432,10 @@ export function TextAttachmentPreviewContent({
       body =
         mode === 'raw' ? (
           <>
-            <pre className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm">
+            <pre
+              data-testid="raw-source"
+              className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm"
+            >
               {content}
             </pre>
             {reading}
@@ -444,7 +447,10 @@ export function TextAttachmentPreviewContent({
       body = <HighlightedCode code={content} lang={highlightLang} />
     } else {
       body = (
-        <pre className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm">
+        <pre
+          data-testid="raw-source"
+          className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm"
+        >
           {content}
         </pre>
       )

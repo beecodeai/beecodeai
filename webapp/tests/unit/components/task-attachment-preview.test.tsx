@@ -102,6 +102,41 @@ describe('TaskAttachmentPreview', () => {
     expect(screen.getByText('# Preview title')).toBeInTheDocument()
   })
 
+  it('renders a non-Markdown code file as plain source text in raw mode', async () => {
+    const source = 'const value = 1'
+    getMetadata.mockResolvedValue({
+      mediaType: 'text/typescript; charset=utf-8',
+      sizeBytes: source.length,
+      filename: 'main.ts',
+    })
+    mockFetch.mockResolvedValue(
+      new Response(source, {
+        headers: {
+          'Content-Length': String(source.length),
+          'content-type': 'text/typescript; charset=utf-8',
+        },
+      }),
+    )
+    render(
+      <TaskAttachmentPreview
+        target={textTarget({
+          attachmentSrc: 'mention://attachment/4.bin',
+          filename: 'main.ts',
+          typeFilename: 'main.ts',
+        })}
+        onClose={vi.fn()}
+      />,
+    )
+
+    // 阅读模式：走高亮，没有纯文本源码块（回归点）
+    await screen.findByLabelText('更多操作')
+    expect(screen.queryByTestId('raw-source')).not.toBeInTheDocument()
+    // 原文模式：显示纯文本源码
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(await screen.findByRole('button', { name: '原文模式' }))
+    expect(screen.getByTestId('raw-source')).toHaveTextContent(source)
+  })
+
   it('downloads text and image attachments only through SDK-derived Server URLs', async () => {
     const text = textTarget()
     const { rerender } = render(<TaskAttachmentPreview target={text} onClose={vi.fn()} />)
