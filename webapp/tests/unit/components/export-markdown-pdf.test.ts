@@ -16,6 +16,7 @@ vi.mock('@capacitor/core', () => ({
 import {
   derivePdfFilename,
   deviceBudgetMb,
+  exportTimeoutMs,
   flattenCodeBlocks,
   generateMarkdownPdf,
   htmlBudgetBytes,
@@ -221,5 +222,13 @@ describe('imagePixelBudget（图片解码像素主控约束）', () => {
     expect(imagePixelBudget()).toBe(10_000_000)
     setUserAgent('Mozilla/5.0 (Linux; Android 15; Pixel) Chrome/150.0.0.0')
     expect(imagePixelBudget()).toBe(40_000_000)
+  })
+})
+
+describe('exportTimeoutMs（超时按内容量放大，避免把慢误判为卡死）', () => {
+  it('随 HTML 字节线性增长并有 5 分钟上限', () => {
+    expect(exportTimeoutMs(0)).toBe(60_000)
+    expect(exportTimeoutMs(2 * MB)).toBe(240_000)
+    expect(exportTimeoutMs(100 * MB)).toBe(300_000)
   })
 })

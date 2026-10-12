@@ -33,10 +33,19 @@ const MODERN_IMAGE_PIXEL_BUDGET = 40_000_000
 const MARKUP_RESERVE_BYTES = 64 * 1024
 const READABLE_EDGE = 960
 const MIN_VALID_PDF_BYTES = 2048
-/** 单次原生插件调用超时；超时先自动重试一次，仍超时则失败（避免 exporting 永久为 true）。 */
+/** 单次原生插件调用超时基线；实际超时按内容量放大（见 exportTimeoutMs）。 */
 const EXPORT_CALL_TIMEOUT_MS = 60_000
 /** 单张图片抓取超时，避免网络挂起导致整个导出卡死。 */
 const IMAGE_FETCH_TIMEOUT_MS = 15_000
+
+/**
+ * 单次打印耗时随内容量增长（实测华为 WV114 约 2MB HTML 文本 ≈89s）。
+ * 超时按 HTML 字节放大，避免把"慢"误判成"卡死"；上限 5 分钟。
+ */
+export function exportTimeoutMs(htmlBytes: number): number {
+  const mb = Math.max(0, htmlBytes) / (1024 * 1024)
+  return Math.min(300_000, EXPORT_CALL_TIMEOUT_MS + Math.round(mb * 90_000))
+}
 
 /** 导出超时错误：调用方据此提示用户并复位状态。 */
 export class PdfExportTimeoutError extends Error {
@@ -425,16 +434,17 @@ export async function generateMarkdownPdf(
     const imageBudget = Math.max(0, htmlBudgetBytes() - bodyBytes - cssBytes - MARKUP_RESERVE_BYTES)
     const built = await buildExportHtml(prepared, imageBudget, imagePixelBudget(), appCss, scale)
     failedImages = built.failedImages
-    // 仅"超时"自动重试一次；空白（返回 null）直接交给外层降级重试，避免每轮白打两次插件。
+    // 不能对超时做并发重试：raceTimeout 不会取消底层 fromData，重试会再起一个隐藏 WebView
+    // 与尚未结束的打印同时运行，内存翻倍、更容易 OOM。因此超时只按内容量放大，仍超时则明确失败。
     let base64: string | null = null
-    for (let retry = 0; retry < 2; retry += 1) {
-      try {
-        base64 = await raceTimeout(generateOnce(built.html, fileName), EXPORT_CALL_TIMEOUT_MS)
-        break
-      } catch (cause) {
-        if (!(cause instanceof PdfExportTimeoutError)) throw cause
-        if (retry === 1) throw cause
-      }
+    try {
+      base64 = await raceTimeout(
+        generateOnce(built.html, fileName),
+        exportTimeoutMs(utf8Bytes(built.html)),
+      )
+    } catch (cause) {
+      if (!(cause instanceof PdfExportTimeoutError)) throw cause
+      throw cause
     }
     if (base64) return { base64, failedImages, attempts: attempt }
     scale *= 0.5
