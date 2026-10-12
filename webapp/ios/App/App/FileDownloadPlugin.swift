@@ -3,7 +3,7 @@ import Foundation
 import UIKit
 
 @objc(FileDownloadPlugin)
-public class FileDownloadPlugin: CAPPlugin, CAPBridgedPlugin {
+public class FileDownloadPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentInteractionControllerDelegate {
     public let identifier = "FileDownloadPlugin"
     public let jsName = "FileDownload"
     public let pluginMethods: [CAPPluginMethod] = [
@@ -33,6 +33,7 @@ public class FileDownloadPlugin: CAPPlugin, CAPBridgedPlugin {
                 return
             }
             let controller = UIDocumentInteractionController(url: url)
+            controller.delegate = self
             self.documentController = controller
             if !controller.presentPreview(animated: true) {
                 // 没有可预览的应用时退回系统打开方式。
@@ -57,5 +58,12 @@ public class FileDownloadPlugin: CAPPlugin, CAPBridgedPlugin {
             self.bridge?.viewController?.present(activity, animated: true)
             call.resolve()
         }
+    }
+
+    // presentPreview 依赖 delegate 提供承载的 view controller，否则不会预览。
+    public func documentInteractionControllerViewControllerForPreview(
+        _ controller: UIDocumentInteractionController
+    ) -> UIViewController {
+        return self.bridge?.viewController ?? UIViewController()
     }
 }
