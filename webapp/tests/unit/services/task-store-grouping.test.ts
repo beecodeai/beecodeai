@@ -128,3 +128,75 @@ describe('getGroupedTasks: collection 过滤', () => {
     })
   })
 })
+
+describe('getGroupedTasks: 排序不依赖已读状态', () => {
+  it('被 @ 的任务标记已读前后位置不变（按更新时间倒序）', () => {
+    useTaskStore.setState({
+      lastReadEventId: {},
+      taskById: {
+        1: makeTask({ id: 1, updatedAt: 1000, lastEventId: 500, lastMentionEventId: 500 }),
+        2: makeTask({ id: 2, updatedAt: 2000, lastEventId: 400 }),
+      },
+    })
+
+    const before = useTaskStore
+      .getState()
+      .getGroupedTasks()
+      .backlog.map((task) => task.id)
+    // 打开任务 1 时详情页 markAsRead 会推进 lastReadEventId；排序不应因此变化。
+    useTaskStore.setState({ lastReadEventId: { 1: 500 } })
+    const after = useTaskStore
+      .getState()
+      .getGroupedTasks()
+      .backlog.map((task) => task.id)
+
+    expect(before).toEqual([2, 1])
+    expect(after).toEqual([2, 1])
+  })
+
+  it('置顶组按置顶时间倒序，未读 @ 不改变顺序', () => {
+    useTaskStore.setState({
+      lastReadEventId: {},
+      taskById: {
+        1: makeTask({
+          id: 1,
+          pinnedAt: 1000,
+          updatedAt: 1000,
+          lastEventId: 500,
+          lastMentionEventId: 500,
+        }),
+        2: makeTask({ id: 2, pinnedAt: 3000, updatedAt: 3000 }),
+      },
+    })
+
+    const before = useTaskStore
+      .getState()
+      .getGroupedTasks()
+      .pinned.map((task) => task.id)
+    useTaskStore.setState({ lastReadEventId: { 1: 500 } })
+    const after = useTaskStore
+      .getState()
+      .getGroupedTasks()
+      .pinned.map((task) => task.id)
+
+    expect(before).toEqual([2, 1])
+    expect(after).toEqual([2, 1])
+  })
+
+  it('相同更新时间用 id 倒序兜底', () => {
+    useTaskStore.setState({
+      lastReadEventId: {},
+      taskById: {
+        1: makeTask({ id: 1, updatedAt: 1000 }),
+        2: makeTask({ id: 2, updatedAt: 1000 }),
+      },
+    })
+
+    expect(
+      useTaskStore
+        .getState()
+        .getGroupedTasks()
+        .backlog.map((task) => task.id),
+    ).toEqual([2, 1])
+  })
+})
