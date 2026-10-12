@@ -150,9 +150,12 @@ export function imagePixelBudget(): number {
  */
 const WEAK_MAX_EXPORT_PAGES = 80
 const MODERN_MAX_EXPORT_PAGES = 200
-/** A4 版心（170mm × 257mm ≈ 643 × 971 CSS px）。 */
-const A4_CONTENT_WIDTH_PX = 643
-const A4_CONTENT_HEIGHT_PX = 971
+/**
+ * 预览 CSS px / 打印页 的经验换算。实测校准：华为 WV114、预览宽约 390px 时，
+ * 预览约 708 CSS px 对应 1 张 A4 页（长文本文档实测：保留 128080px → 181 页）。
+ * 换设备/预览宽度需重标；取保守值，宁可多截。
+ */
+const PREVIEW_PX_PER_PAGE = 708
 
 export function exportPageBudget(): number {
   return isWeakPrintDevice() ? WEAK_MAX_EXPORT_PAGES : MODERN_MAX_EXPORT_PAGES
@@ -172,14 +175,12 @@ export function truncateForExport(
   const cloneContent = prepared.querySelector('.markdown-body') ?? prepared
   const blocks = Array.from(previewContent.children) as HTMLElement[]
   const cloneBlocks = Array.from(cloneContent.children)
-  const width = preview.clientWidth || 390
   const totalHeight = blocks.reduce((sum, block) => sum + block.offsetHeight, 0)
-  const a4Area = A4_CONTENT_WIDTH_PX * A4_CONTENT_HEIGHT_PX
-  const estimatedPages = Math.max(1, Math.ceil((totalHeight * width) / a4Area))
+  const estimatedPages = Math.max(1, Math.ceil(totalHeight / PREVIEW_PX_PER_PAGE))
   if (estimatedPages <= maxPages) {
     return { truncated: false, estimatedPages, exportedPages: estimatedPages }
   }
-  const safeHeight = (maxPages * a4Area) / width
+  const safeHeight = maxPages * PREVIEW_PX_PER_PAGE
   let accumulated = 0
   let limit = 0
   for (const block of blocks) {
