@@ -63,6 +63,8 @@ export interface WindowsDaemonServiceDependencies {
   runPowerShellFollow?: (script: string) => Promise<void>
   readTaskState: () => Promise<WindowsTaskState>
   readTaskEnabled?: () => Promise<boolean>
+  /** 一次 PowerShell 同时取任务状态与启用位；提供时 status() 不再分别调用上面两个。 */
+  readTaskStatus?: () => Promise<{ state: WindowsTaskState; enabled: boolean }>
   readHealth: () => Promise<boolean>
   readRegistered?: () => Promise<boolean>
   /** 一次本地探测；提供时 status() 不再分别调用 readHealth/readRegistered。 */
@@ -357,13 +359,18 @@ export function createWindowsDaemonService(
         ? (state as WindowsTaskState)
         : 'Unknown'
     },
-    readTaskEnabled: async () => {
-      if (process.platform !== 'win32') return false
+    readTaskStatus: async () => {
+      if (process.platform !== 'win32')
+        return { state: 'Unknown' as WindowsTaskState, enabled: false }
       const output = await defaultPowerShell()(
-        `$task = Get-ScheduledTask -TaskName ${quotePowerShell(taskName)} -ErrorAction Stop\n` +
-          `$task.Settings.Enabled`,
+        `$task = Get-ScheduledTask -TaskName ${quotePowerShell(taskName)} -ErrorAction SilentlyContinue\n` +
+          `if ($null -eq $task) { 'Absent|False' } else { ([string]$task.State) + '|' + ([string][bool]$task.Settings.Enabled) }`,
       )
-      return output.trim() === 'True'
+      const [rawState, rawEnabled] = output.trim().split('|')
+      const state = ['Absent', 'Disabled', 'Queued', 'Ready', 'Running'].includes(rawState ?? '')
+        ? (rawState as WindowsTaskState)
+        : 'Unknown'
+      return { state, enabled: rawEnabled?.trim() === 'True' }
     },
     readHealth: async () => (await probePublishedStatus()) !== null,
     readLocalStatus: async (explicitPort?: number) => {
@@ -485,20 +492,18 @@ export class WindowsDaemonService {
   }
 
   async stop(): Promise<WindowsDaemonServiceResult> {
-    // 只在任务确实 Running 时停，并用 SilentlyContinue：任务 Absent/Disabled 等非运行态
-    // 不能让停止动作抛错，否则会阻断安装器的覆盖流程。
+    // 一个 PowerShell 进程内完成「Running 才停 + 等任务退出」，避免 Node 轮询反复冷启动 PowerShell。
     await this.dependencies.runPowerShell(
       `$task = Get-ScheduledTask -TaskName ${quotePowerShell(this.dependencies.taskName)} -ErrorAction SilentlyContinue\n` +
-        `if ($null -ne $task -and [string]$task.State -eq 'Running') { Stop-ScheduledTask -TaskName ${quotePowerShell(this.dependencies.taskName)} -ErrorAction SilentlyContinue }`,
+        `if ($null -ne $task -and [string]$task.State -eq 'Running') {\n` +
+        `  Stop-ScheduledTask -TaskName ${quotePowerShell(this.dependencies.taskName)} -ErrorAction SilentlyContinue\n` +
+        `  for ($i = 0; $i -lt 60; $i++) {\n` +
+        `    Start-Sleep -Milliseconds 250\n` +
+        `    $current = Get-ScheduledTask -TaskName ${quotePowerShell(this.dependencies.taskName)} -ErrorAction SilentlyContinue\n` +
+        `    if ($null -eq $current -or [string]$current.State -ne 'Running') { break }\n` +
+        `  }\n` +
+        `}`,
     )
-    for (let attempt = 0; attempt < 60; attempt += 1) {
-      const taskState = await this.dependencies.readTaskState()
-      const health = await this.dependencies.readHealth()
-      if (taskState !== 'Running' && !health) {
-        return { service: this.dependencies.taskName, active: false }
-      }
-      await new Promise((resolve) => setTimeout(resolve, 100))
-    }
     // 任务停了但进程还在：用安装目录进程树强杀兜底。
     const leftovers = (await this.dependencies.readInstallationProcessIds?.()) ?? []
     if (leftovers.length > 0) {
@@ -506,15 +511,14 @@ export class WindowsDaemonService {
         `Stop-Process -Id ${leftovers.join(',')} -Force -ErrorAction SilentlyContinue`,
       )
     }
+    // 之后只等本地 HTTP 健康（不再触发 PowerShell）。
     for (let attempt = 0; attempt < 20; attempt += 1) {
-      const taskState = await this.dependencies.readTaskState()
-      const health = await this.dependencies.readHealth()
-      if (taskState !== 'Running' && !health) {
+      if (!(await this.dependencies.readHealth())) {
         return { service: this.dependencies.taskName, active: false }
       }
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    throw new Error('Windows daemon task did not stop within 8 seconds')
+    throw new Error('Windows daemon did not stop within 10 seconds')
   }
 
   async disable(): Promise<WindowsDaemonServiceResult> {
@@ -554,7 +558,10 @@ export class WindowsDaemonService {
   }
 
   async status(options: { explicitPort?: number } = {}): Promise<WindowsDaemonServiceStatus> {
-    const taskState = await this.dependencies.readTaskState()
+    const taskStatus = this.dependencies.readTaskStatus
+      ? await this.dependencies.readTaskStatus()
+      : undefined
+    const taskState = taskStatus?.state ?? (await this.dependencies.readTaskState())
     const localStatus = this.dependencies.readLocalStatus
       ? await this.dependencies.readLocalStatus(options.explicitPort)
       : EMPTY_LOCAL_STATUS
@@ -570,11 +577,12 @@ export class WindowsDaemonService {
       service: this.dependencies.taskName,
       active: taskState === 'Running' && health && registered,
       mode: 'scheduled-task',
-      enabled:
-        taskState !== 'Unknown' &&
-        taskState !== 'Absent' &&
-        this.dependencies.readTaskEnabled &&
-        process.platform === 'win32'
+      enabled: taskStatus
+        ? taskStatus.enabled
+        : taskState !== 'Unknown' &&
+            taskState !== 'Absent' &&
+            this.dependencies.readTaskEnabled &&
+            process.platform === 'win32'
           ? await this.dependencies.readTaskEnabled()
           : taskState !== 'Disabled' && taskState !== 'Unknown',
       taskState,

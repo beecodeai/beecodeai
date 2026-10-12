@@ -4,6 +4,7 @@ use serde::Serialize;
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
+use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
@@ -145,7 +146,15 @@ struct UiStatus {
     startup_error: Option<String>,
 }
 
+const DAEMON_QUERY_TIMEOUT: Duration = Duration::from_secs(20);
+const DAEMON_ACTION_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// 查询类命令（status）用短超时；安装/重启/停止等动作类命令内部会等健康，需要更长的窗口。
 fn run_daemon_cli(arguments: &[&str]) -> Result<String, String> {
+    run_daemon_cli_with_timeout(arguments, DAEMON_QUERY_TIMEOUT)
+}
+
+fn run_daemon_cli_with_timeout(arguments: &[&str], timeout: Duration) -> Result<String, String> {
     let mut command = hidden_command(adjacent_daemon().as_os_str());
     command.args(arguments).current_dir(app_root());
     if let Ok(deployment) = deployment() {
@@ -153,29 +162,52 @@ fn run_daemon_cli(arguments: &[&str]) -> Result<String, String> {
     }
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|error| error.to_string())?;
-    let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
+    let mut stdout_handle = child
+        .stdout
+        .take()
+        .map(|out| std::thread::spawn(move || read_stream(out)));
+    let mut stderr_handle = child
+        .stderr
+        .take()
+        .map(|err| std::thread::spawn(move || read_stream(err)));
+    let deadline = Instant::now() + timeout;
+    let status = loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(50));
             }
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
+                if let Some(handle) = stdout_handle.take() {
+                    let _ = handle.join();
+                }
+                if let Some(handle) = stderr_handle.take() {
+                    let _ = handle.join();
+                }
                 return Err("daemon command timed out".to_owned());
             }
             Err(error) => return Err(error.to_string()),
         }
-    }
-    let output = child.wait_with_output().map_err(|error| error.to_string())?;
-    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    if output.status.success() {
+    };
+    let stdout = stdout_handle
+        .and_then(|handle| handle.join().ok())
+        .unwrap_or_default();
+    let stderr = stderr_handle
+        .and_then(|handle| handle.join().ok())
+        .unwrap_or_default();
+    if status.success() {
         Ok(stdout)
     } else {
         Err(if stderr.is_empty() { stdout } else { stderr })
     }
+}
+
+fn read_stream<R: Read>(mut reader: R) -> String {
+    let mut buffer = Vec::new();
+    let _ = reader.read_to_end(&mut buffer);
+    String::from_utf8_lossy(&buffer).into_owned()
 }
 
 #[tauri::command(async)]
@@ -213,7 +245,10 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
     if daemon_install_config.is_empty() {
         return Err("安装配置不能为空".to_owned());
     }
-    let result = run_daemon_cli(&["daemon", "install", "--config", daemon_install_config])?;
+    let result = run_daemon_cli_with_timeout(
+        &["daemon", "install", "--config", daemon_install_config],
+        DAEMON_ACTION_TIMEOUT,
+    )?;
     wait_for_health()?;
     if let Ok(mut error) = startup_error().lock() {
         *error = None;
@@ -226,7 +261,7 @@ fn restart_daemon() -> Result<String, String> {
     let _guard = lifecycle_lock()
         .lock()
         .map_err(|_| "lifecycle lock poisoned".to_owned())?;
-    let result = run_daemon_cli(&["daemon", "restart"])?;
+    let result = run_daemon_cli_with_timeout(&["daemon", "restart"], DAEMON_ACTION_TIMEOUT)?;
     wait_for_health()?;
     if let Ok(mut error) = startup_error().lock() {
         *error = None;
@@ -267,7 +302,7 @@ fn start_configured_daemon() -> Result<(), String> {
         .and_then(serde_json::Value::as_bool)
         == Some(true)
     {
-        run_daemon_cli(&["daemon", "start"])?;
+        run_daemon_cli_with_timeout(&["daemon", "start"], DAEMON_ACTION_TIMEOUT)?;
     }
     Ok(())
 }
@@ -295,7 +330,7 @@ fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
         .lock()
         .map_err(|_| "lifecycle lock poisoned".to_owned())?;
     fs::write(quit_marker_path(), b"quit\n").map_err(|error| error.to_string())?;
-    run_daemon_cli(&["daemon", "stop"])?;
+    run_daemon_cli_with_timeout(&["daemon", "stop"], DAEMON_ACTION_TIMEOUT)?;
     let run_name = format!("BeeCodeAI {}", deployment()?);
     let remove_run = format!(
         "Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name '{}' -ErrorAction SilentlyContinue",
