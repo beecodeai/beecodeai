@@ -91,27 +91,3 @@ export async function markTaskCleanupAttempted(
   const time = new Date(now)
   await utimes(taskCleanupMarkerPath(dataRoot, taskId), time, time)
 }
-
-/**
- * 对账标记：
- * - 目录已不存在（presentIds 不含）→ 确定的物理事实，任何一轮都清标记并计入 cleanedTaskIds；
- * - 目录在但不是候选（reopen）→ 只在 confirmNonCandidate（整轮成功拿到 Server 候选）时清。
- */
-export async function reconcileTaskCleanups(
-  dataRoot: string,
-  markers: readonly TaskCleanupMarker[],
-  presentIds: ReadonlySet<number>,
-  candidateIds: ReadonlySet<number>,
-  confirmNonCandidate: boolean,
-): Promise<{ cleanedTaskIds: number[] }> {
-  const cleanedTaskIds: number[] = []
-  for (const marker of markers) {
-    if (!presentIds.has(marker.taskId)) {
-      await removeTaskCleanup(dataRoot, marker.taskId)
-      cleanedTaskIds.push(marker.taskId)
-    } else if (confirmNonCandidate && !candidateIds.has(marker.taskId)) {
-      await removeTaskCleanup(dataRoot, marker.taskId)
-    }
-  }
-  return { cleanedTaskIds }
-}

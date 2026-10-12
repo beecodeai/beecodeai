@@ -24,6 +24,16 @@ describe('runRootTick', () => {
     await expect(runRootTick('/tmp/none', { getEuid: () => 1000 })).rejects.toThrow(/root/)
   })
 
+  it('fails closed when the platform cannot report euid', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(process, 'geteuid')
+    Object.defineProperty(process, 'geteuid', { value: undefined, configurable: true })
+    try {
+      await expect(runRootTick('/tmp/none')).rejects.toThrow(/must run as root/)
+    } finally {
+      if (descriptor) Object.defineProperty(process, 'geteuid', descriptor)
+    }
+  })
+
   it('cleans markers in attempt order and removes them on success', async () => {
     const root = await tempRoot()
     await enqueueTaskCleanup(root, 1, 1000)

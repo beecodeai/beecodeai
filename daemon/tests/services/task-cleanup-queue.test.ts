@@ -6,7 +6,6 @@ import {
   enqueueTaskCleanup,
   listTaskCleanups,
   markTaskCleanupAttempted,
-  reconcileTaskCleanups,
   removeTaskCleanup,
   taskCleanupDir,
 } from '../../src/services/task-cleanup-queue'
@@ -53,29 +52,5 @@ describe('task cleanup queue', () => {
     await enqueueTaskCleanup(root, 7, 1000)
     await writeFile(join(taskCleanupDir(root), 'junk'), 'x')
     expect((await listTaskCleanups(root)).map((marker) => marker.taskId)).toEqual([7])
-  })
-
-  it('reconciles: dir gone clears unconditionally, non-candidate only when confirmed', async () => {
-    const root = await tempRoot()
-    await enqueueTaskCleanup(root, 1, 1000) // 目录已不存在
-    await enqueueTaskCleanup(root, 2, 1000) // 目录在但已非候选
-    const notConfirmed = await reconcileTaskCleanups(
-      root,
-      await listTaskCleanups(root),
-      new Set([2]),
-      new Set([2]),
-      false,
-    )
-    expect(notConfirmed.cleanedTaskIds).toEqual([1])
-    expect((await listTaskCleanups(root)).map((marker) => marker.taskId)).toEqual([2])
-    const confirmed = await reconcileTaskCleanups(
-      root,
-      await listTaskCleanups(root),
-      new Set([2]),
-      new Set(),
-      true,
-    )
-    expect(confirmed.cleanedTaskIds).toEqual([])
-    expect(await listTaskCleanups(root)).toEqual([])
   })
 })

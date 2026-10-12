@@ -31,6 +31,13 @@ export interface RootTickReport {
   failed: number
 }
 
+function currentEuid(): number {
+  if (typeof process.geteuid !== 'function') {
+    throw new Error('daemon root-tick must run as root (geteuid unavailable)')
+  }
+  return process.geteuid()
+}
+
 function isEnoent(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
 }
@@ -39,7 +46,7 @@ export async function runRootTick(
   dataRoot: string,
   dependencies: RootTickDependencies = {},
 ): Promise<RootTickReport> {
-  const getEuid = dependencies.getEuid ?? (() => process.geteuid?.() ?? 0)
+  const getEuid = dependencies.getEuid ?? currentEuid
   if (getEuid() !== 0) throw new Error('daemon root-tick must run as root')
   const now = dependencies.now ?? Date.now
   // 懒加载：避免每个 daemon CLI 命令都拉入 task-cleanup/task-subvolume/btrfs-command。
