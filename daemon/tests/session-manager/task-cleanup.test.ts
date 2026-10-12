@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -103,6 +103,25 @@ describe('Task materialization cleanup', () => {
       message: expect.stringContaining('任务 1017 工作目录清理失败：'),
     })
   })
+
+  it.skipIf(process.getuid?.() === 0)(
+    'surfaces the classified cleanup reason in RpcError.data',
+    async () => {
+      const task = taskRoot(1017)
+      const blocked = join(task, 'workdirs', 'agent-a', 'blocked')
+      await mkdir(blocked, { recursive: true })
+      await writeFile(join(blocked, 'file.txt'), 'x')
+      await chmod(blocked, 0o000)
+      try {
+        await expect(manager().cleanupTask(1017)).rejects.toMatchObject({
+          code: 'TaskCleanupFailed',
+          data: { reasonCode: 'permission-denied' },
+        })
+      } finally {
+        await chmod(blocked, 0o700).catch(() => undefined)
+      }
+    },
+  )
 
   it('rejects invalid numeric Task IDs', async () => {
     await expect(manager().cleanupTask(0)).rejects.toThrow(/正整数/)

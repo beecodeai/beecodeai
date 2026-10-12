@@ -8,7 +8,7 @@ import type {
   SessionRuntimeInfo,
 } from '../runtime/interface'
 import { contextUsageFromRuntimeUsage, runtimeInfoFromContextUsage } from '../runtime/runtime-info'
-import { cleanupTaskStorage } from '../services/task-cleanup'
+import { cleanupTaskStorage, TaskCleanupError } from '../services/task-cleanup'
 import type { SequencedEvent, SessionStreamBuffer } from '../session/buffer'
 import type { SessionMessageEvent } from '../session/message-event'
 import { sequencedEventToSessionMessageEvent } from '../session/message-event'
@@ -378,7 +378,12 @@ export class SessionManager {
       return await cleanupTaskStorage(taskId)
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      throw new RpcError('TaskCleanupFailed', `任务 ${taskId} 工作目录清理失败：${message}`)
+      // 把稳定归类带进 RpcError.data：上层（TaskSweep）据此记录失败原因，不解析 message。
+      const data =
+        error instanceof TaskCleanupError
+          ? { reasonCode: error.reasonCode, reasonMessage: error.reasonMessage }
+          : { reasonCode: 'unknown', reasonMessage: message }
+      throw new RpcError('TaskCleanupFailed', `任务 ${taskId} 工作目录清理失败：${message}`, data)
     }
   }
 

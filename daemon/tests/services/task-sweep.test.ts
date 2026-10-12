@@ -106,4 +106,81 @@ describe('TaskSweep', () => {
     for (const resolve of release) resolve()
     await sleep(0)
   })
+
+  it('reports a blocked cleanup when a candidate keeps failing past the grace window', async () => {
+    const sweep = new TaskSweep({
+      intervalMs: 20,
+      firstDelayMs: 0,
+      itemTimeoutMs: 50,
+      roundTimeoutMs: 200,
+      listTaskIds: async () => [7],
+      requestCandidates: async () => [7],
+      cleanupTask: async () => {
+        throw Object.assign(new Error('权限不足'), {
+          data: {
+            reasonCode: 'permission-denied',
+            reasonMessage: '删除失败：目录内有 root 属主残留（权限不足）',
+          },
+        })
+      },
+      logger: () => undefined,
+    })
+    sweep.start()
+    await sleep(120)
+    const status = sweep.getStatus()
+    await sweep.stop(5)
+    expect(status).toMatchObject({
+      status: 'blocked',
+      pendingCount: 1,
+      reasonCode: 'permission-denied',
+    })
+    expect(status.oldestPendingAgeMs).toBeGreaterThanOrEqual(60)
+  })
+
+  it('clears a failure once the candidate disappears (directory removed externally)', async () => {
+    let candidates = [7]
+    const sweep = new TaskSweep({
+      intervalMs: 20,
+      firstDelayMs: 0,
+      itemTimeoutMs: 50,
+      roundTimeoutMs: 200,
+      listTaskIds: async () => candidates,
+      requestCandidates: async () => candidates,
+      cleanupTask: async () => {
+        throw new Error('still failing')
+      },
+      logger: () => undefined,
+    })
+    sweep.start()
+    await sleep(80)
+    expect(sweep.getStatus().pendingCount).toBeGreaterThan(0)
+    candidates = []
+    await sleep(80)
+    const status = sweep.getStatus()
+    await sweep.stop(5)
+    expect(status).toMatchObject({ status: 'ok', pendingCount: 0, reasonCode: null })
+  })
+
+  it('marks cleanup unavailable after two consecutive failed candidate requests', async () => {
+    let requests = 0
+    const sweep = new TaskSweep({
+      intervalMs: 20,
+      firstDelayMs: 0,
+      itemTimeoutMs: 50,
+      roundTimeoutMs: 200,
+      listTaskIds: async () => [1],
+      requestCandidates: async () => {
+        requests += 1
+        throw new Error('server offline')
+      },
+      cleanupTask: async () => undefined,
+      logger: () => undefined,
+    })
+    sweep.start()
+    await sleep(80)
+    const status = sweep.getStatus()
+    await sweep.stop(5)
+    expect(requests).toBeGreaterThanOrEqual(2)
+    expect(status).toMatchObject({ status: 'unavailable', reasonCode: 'server-unreachable' })
+  })
 })

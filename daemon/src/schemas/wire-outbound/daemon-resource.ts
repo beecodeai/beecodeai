@@ -145,6 +145,16 @@ const SystemCpuSchema = z.object({
   usedPercent: z.number().min(0).max(100),
 })
 
+const TaskCleanupSchema = z.object({
+  status: z.enum(['ok', 'blocked', 'unavailable']),
+  pendingCount: z.number().int().nonnegative(),
+  oldestPendingAgeMs: z.number().int().nonnegative().nullable(),
+  lastRunAt: z.number().int().nonnegative().nullable(),
+  lastSuccessAt: z.number().int().nonnegative().nullable(),
+  reasonCode: z.string().nullable(),
+  reasonMessage: z.string().nullable(),
+})
+
 export const DaemonResourceSchema = z.object({
   isolation: z.enum(['cgroup', 'noop']),
   fallbackReason: z.string().nullable(),
@@ -173,7 +183,10 @@ export const DaemonResourceSchema = z.object({
   activeSessionCount: z.number(),
   sessions: z.array(SessionResourceSchema),
   heavyWorkloads: z.array(HeavyWorkloadSchema),
+  /** 任务目录清理观测；老 Daemon 缺省该字段 */
+  taskCleanup: TaskCleanupSchema.optional(),
 })
 
 export type DaemonResourceOut = z.infer<typeof DaemonResourceSchema>
 export type HeavyWorkloadOut = z.infer<typeof HeavyWorkloadSchema>
+export type TaskCleanupOut = z.infer<typeof TaskCleanupSchema>

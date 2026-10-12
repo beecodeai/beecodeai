@@ -5,7 +5,7 @@
  * 技术明细默认展示、不折叠；超宽文字单行横向滚动，不折行、不截断。
  */
 
-import { Cpu, Gauge, HardDrive, Layers, MemoryStick, Shield, Users } from 'lucide-react'
+import { Cpu, Gauge, HardDrive, Layers, MemoryStick, Shield, Trash2, Users } from 'lucide-react'
 import { formatTaskReference } from '@/lib/display-labels'
 import type { ComputerResource } from '@/lib/schemas/computers-api'
 import { useAgentStore } from '@/services/agent-store'
@@ -20,6 +20,7 @@ import {
   isolationLabel,
   memoryLimitText,
   sortSessions,
+  taskCleanupView,
   usageTextColor,
 } from './resource-format'
 import { SessionResourceRow } from './session-resource-row'
@@ -49,6 +50,7 @@ export function ResourceSection({
     disk.status === 'unavailable'
       ? 'text-destructive'
       : usageTextColor(disk.usedPercent, disk.warningPercent, disk.blockPercent)
+  const cleanup = resource.taskCleanup ? taskCleanupView(resource.taskCleanup) : null
   const metadataTone =
     filesystem.metadataLevel === 'warning'
       ? 'text-yellow-600'
@@ -100,6 +102,16 @@ export function ResourceSection({
             value={filesystem.metadata}
             className={metadataTone}
             mono={false}
+          />
+        )}
+        {cleanup && (
+          <InfoRow
+            icon={Trash2}
+            label="任务目录清理"
+            value={cleanup.value}
+            className={cleanup.warning ? 'text-destructive' : undefined}
+            mono={false}
+            description={cleanup.reason}
           />
         )}
         <InfoRow icon={Users} label="进行中对话" value={String(resource.activeSessionCount)} />

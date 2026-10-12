@@ -37,7 +37,7 @@ describe('Task cleanup storage', () => {
     }
   })
 
-  it('keeps the original failure when no nested subvolume was found', async () => {
+  it('classifies the original failure when no nested subvolume was found', async () => {
     const { createTaskCleanupService } = await import('../../src/services/task-cleanup.js')
     const firstFailure = new Error('permission denied')
     const deleteTaskStorage = vi.fn().mockRejectedValue(firstFailure)
@@ -48,8 +48,33 @@ describe('Task cleanup storage', () => {
       deleteNestedTaskStorage: vi.fn().mockResolvedValue({ deleted: 0 }),
     })
 
-    await expect(service.cleanup(1001)).rejects.toBe(firstFailure)
+    await expect(service.cleanup(1001)).rejects.toMatchObject({
+      name: 'TaskCleanupError',
+      reasonCode: 'subvolume-delete-failed',
+      rawError: firstFailure,
+    })
     expect(deleteTaskStorage).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ['EPERM', 'permission-denied'],
+    ['EACCES', 'permission-denied'],
+    ['ENOTEMPTY', 'busy'],
+    ['EBUSY', 'busy'],
+  ])('classifies errno %s on a directory as %s', async (code, reasonCode) => {
+    const { createTaskCleanupService } = await import('../../src/services/task-cleanup.js')
+    const failure = Object.assign(new Error(code), { code })
+    const service = createTaskCleanupService({
+      taskRoot: () => '/data/tasks/1001',
+      inspect: vi.fn().mockResolvedValue({ kind: 'directory' }),
+      lstat: vi.fn().mockResolvedValue({}),
+      rm: vi.fn().mockRejectedValue(failure),
+    })
+
+    await expect(service.cleanup(1001)).rejects.toMatchObject({
+      reasonCode,
+      rawError: failure,
+    })
   })
 
   it('recursively removes a directory Task root', async () => {
@@ -138,7 +163,7 @@ describe('Task cleanup storage', () => {
     expect(deleteTaskStorage).not.toHaveBeenCalled()
   })
 
-  it('propagates directory and Btrfs deletion failures', async () => {
+  it('propagates directory and Btrfs deletion failures as classified errors', async () => {
     const { createTaskCleanupService } = await import('../../src/services/task-cleanup.js')
     const directoryFailure = new Error('directory delete failed')
     const directoryService = createTaskCleanupService({
@@ -156,7 +181,13 @@ describe('Task cleanup storage', () => {
       rm: vi.fn(),
     })
 
-    await expect(directoryService.cleanup(1001)).rejects.toThrow(directoryFailure)
-    await expect(btrfsService.cleanup(1001)).rejects.toThrow(btrfsFailure)
+    await expect(directoryService.cleanup(1001)).rejects.toMatchObject({
+      reasonCode: 'unknown',
+      rawError: directoryFailure,
+    })
+    await expect(btrfsService.cleanup(1001)).rejects.toMatchObject({
+      reasonCode: 'subvolume-delete-failed',
+      rawError: btrfsFailure,
+    })
   })
 })

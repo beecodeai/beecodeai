@@ -11,6 +11,7 @@ import type {
   DaemonResourceSession,
   IsolationStatus,
   PsiLevel,
+  TaskCleanup,
   ThermalCategory,
   ThermalSensor,
 } from '@/lib/schemas/computer-capabilities'
@@ -77,6 +78,15 @@ export function formatAgo(ms: number): string {
   const min = Math.floor(sec / 60)
   if (min < 60) return `${min} 分钟前`
   return `${Math.floor(min / 60)} 小时前`
+}
+
+/** 时长 → 人类可读（分钟 / 小时 / 天） */
+export function formatDuration(ms: number): string {
+  const min = Math.floor(ms / 60_000)
+  if (min < 60) return `${Math.max(1, min)} 分钟`
+  const hours = Math.floor(min / 60)
+  if (hours < 24) return `${hours} 小时`
+  return `${Math.floor(hours / 24)} 天`
 }
 
 /** 占用比例 → 进度条颜色（与旧内存视图阈值一致） */
@@ -195,6 +205,45 @@ export function filesystemView(health: BtrfsHealth): FilesystemView {
     metadata: `${status} · ${runway.chunks.toFixed(1)} 块 · 当前 ${runway.currentChunks.toFixed(1)} + 可扩 ${runway.expandableChunks}`,
     metadataLevel: health.status,
   }
+}
+
+export interface TaskCleanupView {
+  /** 主行文案 */
+  value: string
+  /** 异常时的第二行直接原因；正常为 null */
+  reason: string | null
+  /** 是否需要提示（决定颜色） */
+  warning: boolean
+}
+
+/**
+ * 任务目录清理行：正常显示上次成功清理时间，异常显示待清理数与滞留时长，
+ * 并在第二行给出直接原因。没有到期任务时"几天没清理"是正常的，不算异常。
+ */
+export function taskCleanupView(cleanup: TaskCleanup, now = Date.now()): TaskCleanupView {
+  if (cleanup.status === 'unavailable') {
+    return {
+      value: `状态不可用 · ${cleanup.reasonMessage ?? '原因未知'}`,
+      reason: null,
+      warning: true,
+    }
+  }
+  if (cleanup.status === 'blocked') {
+    const age =
+      cleanup.oldestPendingAgeMs !== null
+        ? ` · 已滞留 ${formatDuration(cleanup.oldestPendingAgeMs)}`
+        : ''
+    return {
+      value: `${cleanup.pendingCount} 个待清理${age}`,
+      reason: cleanup.reasonMessage,
+      warning: true,
+    }
+  }
+  const ago =
+    cleanup.lastSuccessAt === null
+      ? '暂无清理记录'
+      : `上次清理 ${formatAgo(now - cleanup.lastSuccessAt)}`
+  return { value: `正常 · ${ago}`, reason: null, warning: false }
 }
 
 // ── 健康分档 ─────────────────────────────────────────────────────────

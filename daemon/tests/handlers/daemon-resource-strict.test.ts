@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { handleDaemonResource } from '../../src/handlers/daemon-resource'
 import { setResourceMonitor } from '../../src/resources/resource-monitor-singleton'
+import { setTaskCleanupStatusProvider } from '../../src/resources/task-cleanup-singleton'
 import type { HandlerCtx } from '../../src/rpc'
 import type { SessionRegistry } from '../../src/session/registry'
 
@@ -45,6 +46,34 @@ describe('daemon/runtime/resource inbound contract', () => {
   it('reports PSI as unavailable when no monitor is initialized', async () => {
     const result = await handleDaemonResource(ctx, {})
     expect(result.guard.psi).toEqual({ memory: 'unavailable', io: 'unavailable' })
+  })
+
+  it('includes taskCleanup when a sweep snapshot is registered', async () => {
+    setTaskCleanupStatusProvider(() => ({
+      status: 'blocked',
+      pendingCount: 1,
+      oldestPendingAgeMs: 6 * 24 * 60 * 60 * 1000,
+      lastRunAt: 1,
+      lastSuccessAt: null,
+      reasonCode: 'permission-denied',
+      reasonMessage: '删除失败：目录内有 root 属主残留（权限不足）',
+    }))
+    try {
+      const result = await handleDaemonResource(ctx, {})
+      expect(result.taskCleanup).toMatchObject({
+        status: 'blocked',
+        pendingCount: 1,
+        reasonCode: 'permission-denied',
+      })
+    } finally {
+      setTaskCleanupStatusProvider(null)
+    }
+  })
+
+  it('omits taskCleanup when no sweep is registered', async () => {
+    setTaskCleanupStatusProvider(null)
+    const result = await handleDaemonResource(ctx, {})
+    expect(result.taskCleanup).toBeUndefined()
   })
 
   it('includes systemMemory with valid ranges on linux', async () => {

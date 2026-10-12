@@ -23,6 +23,7 @@ import {
   readSystemCpuUsedPercent,
   readSystemMemory,
 } from '../resources/system-info'
+import { getTaskCleanupStatus } from '../resources/task-cleanup-singleton'
 import { collectThermalSensors } from '../resources/thermal'
 import type { RpcHandler } from '../rpc'
 import { DaemonResourceParamsSchema } from '../schemas/wire-inbound/daemon'
@@ -66,6 +67,8 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
       error: error.message,
     }
   }
+
+  const taskCleanup = getTaskCleanupStatus()
 
   const thermal = { sensors: await collectThermalSensors() }
 
@@ -210,5 +213,6 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
     activeSessionCount: snapshots.activeSessionCount,
     sessions,
     heavyWorkloads: heavyWorkloads,
+    ...(taskCleanup ? { taskCleanup } : {}),
   })
 }
