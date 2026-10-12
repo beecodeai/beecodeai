@@ -93,19 +93,22 @@ export function ExportPdfDialog({
               </p>
             )}
             <DialogFooter>
+              {/* 按已批准线框图：关闭=次要（ghost）、打开=outline、分享=主按钮。 */}
+              <Button variant="ghost" onClick={onClose}>
+                关闭
+              </Button>
               {state.uri && (
                 <>
                   <Button variant="outline" onClick={() => onOpen(state.uri as string)}>
                     <ExternalLink />
                     打开
                   </Button>
-                  <Button variant="outline" onClick={() => onShare(state.uri as string)}>
+                  <Button onClick={() => onShare(state.uri as string)}>
                     <Share2 />
                     分享
                   </Button>
                 </>
               )}
-              <Button onClick={onClose}>关闭</Button>
             </DialogFooter>
           </>
         )}
@@ -117,10 +120,10 @@ export function ExportPdfDialog({
               <DialogDescription>{state.message}</DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button variant="outline" onClick={onRetry}>
-                重试
+              <Button variant="ghost" onClick={onClose}>
+                关闭
               </Button>
-              <Button onClick={onClose}>关闭</Button>
+              <Button onClick={onRetry}>重试</Button>
             </DialogFooter>
           </>
         )}
