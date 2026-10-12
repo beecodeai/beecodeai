@@ -150,12 +150,6 @@ export function imagePixelBudget(): number {
  */
 const WEAK_MAX_EXPORT_PAGES = 80
 const MODERN_MAX_EXPORT_PAGES = 200
-/**
- * 预览 CSS px / 打印页 的经验换算，按设备类别分别标定（实测 1MB 长文本）：
- *   华为 WV114：约 708 px/页；小米 WV150：约 266 px/页（两机打印排版宽度不同）。
- * 全局取 min（266）会把华为正常文档过度截断，故按类别取值。
- * 根治方案：给导出 HTML 固定 A4 版心宽度后再测量（见任务评论），届时可去掉本常量。
- */
 /** A4 版心尺寸（170mm × 257mm ≈ 643 × 971 CSS px）。 */
 const A4_CONTENT_WIDTH_PX = 643
 const A4_CONTENT_HEIGHT_PX = 971
