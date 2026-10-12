@@ -60,20 +60,27 @@ test('silent Setup accepts one opaque install config without opening Desktop', (
   assert.match(installer, /GetOptions[^\n]+" --config "/)
   assert.match(
     installer,
-    /daemon install --deployment "\$\{DEPLOYMENT\}" --config "\$installConfig"/,
+    /daemon install --deployment "\$\{DEPLOYMENT\}" --no-start --config "\$installConfig"/,
   )
   assert.match(installer, /IfSilent launch_complete interactive_launch/)
   assert.doesNotMatch(script, /launch-silent/)
 })
 
-test('RunDaemonInstall aborts on a non-zero daemon install exit code', () => {
+test('RunDaemonInstall is install-only and never aborts the whole Setup', () => {
   const start = installer.indexOf('Function RunDaemonInstall')
   const end = installer.indexOf('Function CheckWebView2')
   assert.ok(start >= 0 && end > start)
   const body = installer.slice(start, end)
   assert.match(body, /nsExec::ExecToLog[^\n]+daemon install/)
+  assert.match(body, /--no-start/)
   assert.match(body, /Pop \$0/)
-  assert.match(body, /\$\{If\} \$0 != 0[\s\S]*Abort/)
+  assert.doesNotMatch(body, /Abort/)
+})
+
+test('validate runs before any task registration or start', () => {
+  const validate = installer.indexOf('Push "validate"')
+  const daemonInstall = installer.indexOf('Call RunDaemonInstall')
+  assert.ok(validate >= 0 && daemonInstall > validate)
 })
 
 test('unconfigured Setup leaves the daemon task disabled while keeping Desktop separate', () => {

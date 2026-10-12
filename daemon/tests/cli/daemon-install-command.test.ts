@@ -90,7 +90,7 @@ describe('daemon install command', () => {
 
     expect(result.exitCode).toBe(0)
     expect(result.requests).toEqual([])
-    expect(mocks.install).toHaveBeenCalledWith({ start: false })
+    expect(mocks.install).toHaveBeenCalledWith({ start: false, waitForHealth: false })
     await expect(readFile(join(dataRoot, 'daemon-config.json'), 'utf8')).rejects.toMatchObject({
       code: 'ENOENT',
     })
@@ -118,7 +118,7 @@ describe('daemon install command', () => {
 
     expect(result.exitCode).toBe(0)
     expect(result.requests).toEqual([])
-    expect(mocks.install).toHaveBeenCalledWith({ start: true })
+    expect(mocks.install).toHaveBeenCalledWith({ start: true, waitForHealth: false })
     expect(await readFile(configPath, 'utf8')).toBe(`${JSON.stringify(existing)}\n`)
   })
 
@@ -164,7 +164,7 @@ describe('daemon install command', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(mocks.install).toHaveBeenCalledWith({ start: false })
+    expect(mocks.install).toHaveBeenCalledWith({ start: false, waitForHealth: false })
   })
 
   it('installs the Windows service with a config', async () => {
@@ -224,7 +224,7 @@ describe('daemon install command', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(mocks.install).toHaveBeenCalledWith({ start: false })
+    expect(mocks.install).toHaveBeenCalledWith({ start: false, waitForHealth: false })
   })
 
   it('requires an explicit deployment outside Windows', async () => {
@@ -268,6 +268,6 @@ describe('daemon install command', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(mocks.install).toHaveBeenCalledWith({ start: false })
+    expect(mocks.install).toHaveBeenCalledWith({ start: false, waitForHealth: false })
   })
 })

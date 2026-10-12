@@ -425,7 +425,9 @@ export function createWindowsDaemonService(
 export class WindowsDaemonService {
   constructor(private readonly dependencies: WindowsDaemonServiceDependencies) {}
 
-  async install(options: { start?: boolean } = {}): Promise<WindowsDaemonServiceResult> {
+  async install(
+    options: { start?: boolean; waitForHealth?: boolean } = {},
+  ): Promise<WindowsDaemonServiceResult> {
     await mkdir(this.dependencies.workingDirectory, { recursive: true })
     const taskOptions: WindowsTaskScriptOptions = {
       executablePath: this.dependencies.executablePath,
@@ -451,7 +453,7 @@ export class WindowsDaemonService {
       return { ...(await this.disable()), taskRegistered }
     }
     const result = await this.restart()
-    await this.waitForHealth()
+    if (options.waitForHealth !== false) await this.waitForHealth()
     return { ...result, taskRegistered }
   }
 

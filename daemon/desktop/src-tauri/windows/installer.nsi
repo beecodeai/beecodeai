@@ -118,18 +118,17 @@ Function RunCommittedCleanup
 FunctionEnd
 
 Function RunDaemonInstall
-  ; 安装/升级统一委托 daemon CLI：注册 Scheduled Task、写部署标记；
-  ; 有配置则 enrollment + 启动 + 健康门禁，无配置则保持任务禁用等待配置。
+  ; 安装与运行分离：只落文件、写配置、注册 Scheduled Task，不启动服务；
+  ; 启动由桌面端（已配置时）或显式 daemon start 负责。
+  ; 失败不 abort：文件与任务应尽量就位，错误可见可诊断，而不是回滚整个安装。
   ${If} $installConfigProvided == 1
-    nsExec::ExecToLog '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}" --config "$installConfig"'
+    nsExec::ExecToLog '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}" --no-start --config "$installConfig"'
   ${Else}
-    nsExec::ExecToLog '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}"'
+    nsExec::ExecToLog '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}" --no-start'
   ${EndIf}
   Pop $0
   ${If} $0 != 0
-    StrCpy $installFailure "daemon install failed with code $0"
-    DetailPrint "$installFailure"
-    Abort
+    DetailPrint "daemon install failed with code $0（文件与计划任务已就位，请在桌面端重试配置）"
   ${EndIf}
 FunctionEnd
 
@@ -176,6 +175,9 @@ files_written:
     StrCpy $installFailure "WriteUninstaller failed"
     Abort
 uninstaller_written:
+  ; 启动/注册之前先校验新二进制完整（防写入损坏或被安全软件拦截）。
+  Push "validate"
+  Call RunTransaction
   Call RunDaemonInstall
   ClearErrors
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "BeeCodeAI ${DEPLOYMENT}" '"$INSTDIR\beecodeai-desktop.exe"'
@@ -192,8 +194,6 @@ run_registered:
     StrCpy $installFailure "WriteRegStr failed for ARP entry"
     Abort
 arp_registered:
-  Push "validate"
-  Call RunTransaction
   ClearErrors
   Delete "$SMPROGRAMS\BeeCodeAI ${DEPLOYMENT}.lnk"
   CreateShortCut "$SMPROGRAMS\艺爪编程 ${DEPLOYMENT}.lnk" "$INSTDIR\beecodeai-desktop.exe"

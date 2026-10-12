@@ -277,8 +277,10 @@ export class CliRuntime {
       if (typeof detail.code === 'string' && detail.code) parts.push(`code=${detail.code}`)
       if (detail.data !== undefined) parts.push(`data=${JSON.stringify(detail.data)}`)
       const suffix = parts.length > 0 ? ` ${parts.join(' ')}` : ''
+      // 安装器/管道里 NSIS 按系统 ANSI 解码，中文前缀会变乱码；非交互终端用 ASCII 前缀。
+      const prefix = (this.stderr as { isTTY?: boolean }).isTTY ? '错误: ' : 'Error: '
       this.stderr.write(
-        `错误: ${error instanceof Error ? error.message : String(error)}${suffix}\n`,
+        `${prefix}${error instanceof Error ? error.message : String(error)}${suffix}\n`,
       )
     }
     this.fail()
