@@ -9,6 +9,9 @@ COPY webapp/tsconfig.json webapp/tsconfig.app.json webapp/tsconfig.node.json web
 COPY webapp/public ./public
 COPY webapp/src ./src
 COPY webapp/scripts/build-production.mjs ./scripts/build-production.mjs
+# vite.config.ts imports the PDF.js viewer assembly（#1292）；tsc 需要 .d.mts，构建期需要归档与共享配置。
+COPY webapp/scripts/assemble-pdfjs-viewer.mjs webapp/scripts/assemble-pdfjs-viewer.d.mts webapp/scripts/pdfjs-viewer-config.mjs ./scripts/
+COPY webapp/vendor/pdfjs-viewer ./vendor/pdfjs-viewer
 RUN npm run build:production -- --output /build/web
 
 FROM node:24-bookworm-slim AS server-build
