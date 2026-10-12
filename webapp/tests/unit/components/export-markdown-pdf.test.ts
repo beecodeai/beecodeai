@@ -16,6 +16,7 @@ vi.mock('@capacitor/core', () => ({
 import {
   derivePdfFilename,
   deviceBudgetMb,
+  exportPageBudget,
   exportTimeoutMs,
   flattenCodeBlocks,
   generateMarkdownPdf,
@@ -26,6 +27,7 @@ import {
   PdfExportTimeoutError,
   planImageBudget,
   prepareContainerForExport,
+  truncateForExport,
 } from '@/components/attachment-preview/export-markdown-pdf'
 
 const MB = 1024 * 1024
@@ -232,3 +234,52 @@ describe('exportTimeoutMs（超时按内容量放大，避免把慢误判为卡�
     expect(exportTimeoutMs(100 * MB)).toBe(300_000)
   })
 })
+
+describe('页数包线与硬截断（负责人：超包线硬截前 N 页，不报错）', () => {
+  it('弱设备页数包线小于等于现代设备', () => {
+    mocks.platform = 'android'
+    setDeviceMemory(4)
+    setUserAgent('Mozilla/5.0 (Linux; Android 10; CLT-AL01) Chrome/114.0.0.0')
+    const weak = exportPageBudget()
+    setDeviceMemory(8)
+    setUserAgent('Mozilla/5.0 (Linux; Android 15; Pixel) Chrome/150.0.0.0')
+    expect(weak).toBeLessThanOrEqual(exportPageBudget())
+  })
+
+  it('未超包线时不截断', () => {
+    const { preview, clone, previewContent } = makeBlockPair(3, 100)
+    const result = truncateForExport(preview, clone, 5)
+    expect(result.truncated).toBe(false)
+    expect(clone.querySelector('.markdown-body')?.children.length).toBe(3)
+    expect(previewContent.children.length).toBe(3)
+  })
+
+  it('超过包线时只截导出克隆体，不动预览', () => {
+    const { preview, clone, previewContent, cloneContent } = makeBlockPair(10, 1000)
+    const result = truncateForExport(preview, clone, 2)
+    expect(result.truncated).toBe(true)
+    expect(cloneContent.children.length).toBeGreaterThanOrEqual(1)
+    expect(cloneContent.children.length).toBeLessThan(10)
+    expect(previewContent.children.length).toBe(10)
+    expect(preview.querySelector('.markdown-body')?.children.length).toBe(10)
+  })
+})
+
+function makeBlockPair(count: number, blockHeight: number) {
+  const preview = document.createElement('div')
+  const previewContent = document.createElement('div')
+  previewContent.className = 'markdown-body'
+  const clone = document.createElement('div')
+  const cloneContent = document.createElement('div')
+  cloneContent.className = 'markdown-body'
+  for (let index = 0; index < count; index += 1) {
+    const block = document.createElement('p')
+    Object.defineProperty(block, 'offsetHeight', { value: blockHeight, configurable: true })
+    previewContent.appendChild(block)
+    cloneContent.appendChild(document.createElement('p'))
+  }
+  Object.defineProperty(preview, 'clientWidth', { value: 390, configurable: true })
+  preview.appendChild(previewContent)
+  clone.appendChild(cloneContent)
+  return { preview, clone, previewContent, cloneContent }
+}

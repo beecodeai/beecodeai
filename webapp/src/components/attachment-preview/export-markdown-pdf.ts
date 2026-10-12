@@ -145,6 +145,54 @@ export function imagePixelBudget(): number {
 }
 
 /**
+ * 单次导出的页数包线（业务口径：超过 ~100 页的纯文本属异常输入）。
+ * 弱设备更保守；超出时硬截断到前 N 页并在界面告知，而不报错、不崩、不分片。
+ */
+const WEAK_MAX_EXPORT_PAGES = 80
+const MODERN_MAX_EXPORT_PAGES = 200
+/** A4 版心（170mm × 257mm ≈ 643 × 971 CSS px）。 */
+const A4_CONTENT_WIDTH_PX = 643
+const A4_CONTENT_HEIGHT_PX = 971
+
+export function exportPageBudget(): number {
+  return isWeakPrintDevice() ? WEAK_MAX_EXPORT_PAGES : MODERN_MAX_EXPORT_PAGES
+}
+
+/**
+ * 硬截断（负责人确认「就硬截」）：用预览里顶层块的累计高度估算 A4 页数，
+ * 超过包线时只保留前 N 页对应的顶层块（不截行、不切坏表格）。
+ * 预览比 A4 窄，按面积换算偏保守；只在「导出用的克隆体」上截，不动预览界面。
+ */
+export function truncateForExport(
+  preview: HTMLElement,
+  prepared: HTMLElement,
+  maxPages: number,
+): { truncated: boolean; estimatedPages: number; exportedPages: number } {
+  const previewContent = preview.querySelector('.markdown-body') ?? preview
+  const cloneContent = prepared.querySelector('.markdown-body') ?? prepared
+  const blocks = Array.from(previewContent.children) as HTMLElement[]
+  const cloneBlocks = Array.from(cloneContent.children)
+  const width = preview.clientWidth || 390
+  const totalHeight = blocks.reduce((sum, block) => sum + block.offsetHeight, 0)
+  const a4Area = A4_CONTENT_WIDTH_PX * A4_CONTENT_HEIGHT_PX
+  const estimatedPages = Math.max(1, Math.ceil((totalHeight * width) / a4Area))
+  if (estimatedPages <= maxPages) {
+    return { truncated: false, estimatedPages, exportedPages: estimatedPages }
+  }
+  const safeHeight = (maxPages * a4Area) / width
+  let accumulated = 0
+  let limit = 0
+  for (const block of blocks) {
+    accumulated += block.offsetHeight
+    if (accumulated > safeHeight) break
+    limit += 1
+  }
+  limit = Math.max(1, limit)
+  for (let index = limit; index < cloneBlocks.length; index += 1) cloneBlocks[index].remove()
+  return { truncated: true, estimatedPages, exportedPages: Math.min(estimatedPages, maxPages) }
+}
+
+/**
  * 90/10 分配：前 N 张保 960px，其余按剩余预算均分反推边长。
  * bytesAtReadable 只作初始估计；实际字节在 buildExportHtml 中收敛。
  */
@@ -411,6 +459,10 @@ export interface ExportPdfResult {
   base64: string | null
   failedImages: number
   attempts: number
+  /** 是否因超出页数包线而截断（调用方据此提示用户）。 */
+  truncated: boolean
+  estimatedPages: number
+  exportedPages: number
 }
 
 /**
@@ -424,12 +476,20 @@ export async function generateMarkdownPdf(
   // 样式只收集一次：总 HTML = 样式 + 正文 + 图，图片预算必须把样式字节也扣掉。
   const appCss = collectAppCss()
   const cssBytes = utf8Bytes(appCss)
+  const maxPages = exportPageBudget()
   let scale = 1
   let failedImages = 0
+  let truncated = false
+  let estimatedPages = 1
+  let exportedPages = 1
   for (let attempt = 1; attempt <= 3; attempt += 1) {
     // 每轮都从原 container 重新准备：上一轮已把 src 换成 data URL、失败图换成占位、
     // button 已解包，复用会二次编码损失且 failedImages 少计。
     const prepared = prepareContainerForExport(container)
+    const bounded = truncateForExport(container, prepared, maxPages)
+    truncated = bounded.truncated
+    estimatedPages = bounded.estimatedPages
+    exportedPages = bounded.exportedPages
     const bodyBytes = measureBodyBytes(prepared)
     const imageBudget = Math.max(0, htmlBudgetBytes() - bodyBytes - cssBytes - MARKUP_RESERVE_BYTES)
     const built = await buildExportHtml(prepared, imageBudget, imagePixelBudget(), appCss, scale)
@@ -446,8 +506,9 @@ export async function generateMarkdownPdf(
       if (!(cause instanceof PdfExportTimeoutError)) throw cause
       throw cause
     }
-    if (base64) return { base64, failedImages, attempts: attempt }
+    if (base64)
+      return { base64, failedImages, attempts: attempt, truncated, estimatedPages, exportedPages }
     scale *= 0.5
   }
-  return { base64: null, failedImages, attempts: 3 }
+  return { base64: null, failedImages, attempts: 3, truncated, estimatedPages, exportedPages }
 }

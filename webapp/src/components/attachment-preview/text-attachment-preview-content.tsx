@@ -281,18 +281,24 @@ export function TextAttachmentPreviewContent({
       try {
         const { generateMarkdownPdf, derivePdfFilename } = await import('./export-markdown-pdf')
         const fileName = derivePdfFilename(target.filename)
-        const { base64, failedImages } = await generateMarkdownPdf(node, fileName)
+        const { base64, failedImages, truncated, exportedPages } = await generateMarkdownPdf(
+          node,
+          fileName,
+        )
         if (!base64) throw new Error('PDF 生成失败')
+        const truncationNotice = truncated ? `（文档较长，已导出前 ${exportedPages} 页）` : ''
         const { saveLocalBinary } = await import('@/plugins/file-download')
         await saveLocalBinary(base64, fileName, 'application/pdf')
         toast.dismiss(toastId)
         if (failedImages > 0) {
-          toast.warning('已导出 PDF', { description: `${failedImages} 张图片未能加载，已用占位` })
+          toast.warning('已导出 PDF', {
+            description: `${failedImages} 张图片未能加载，已用占位${truncationNotice}`,
+          })
         } else {
           // 保存通道（iOS/Web/Android）不再各自 toast，这里统一提示并带上位置，避免叠两个。
           const { localBinaryLocationLabel } = await import('@/plugins/file-download')
           toast.success('已导出 PDF', {
-            description: `${fileName} · 已保存到${localBinaryLocationLabel()}`,
+            description: `${fileName} · 已保存到${localBinaryLocationLabel()}${truncationNotice}`,
           })
         }
       } catch (cause) {
