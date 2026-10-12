@@ -162,6 +162,11 @@
   color: var(--foreground);
 }
 
+/* 长 URL / 无空格长串在版心内折行，避免撑宽布局（预览被裁、导出被整页缩放）。 */
+.markdown-body {
+  overflow-wrap: anywhere;
+}
+
 /* Typography ships h1-h4 defaults; complete the Markdown h1-h6 contract. */
 .markdown-body.prose :where(h5) {
   margin-top: 1rem;
