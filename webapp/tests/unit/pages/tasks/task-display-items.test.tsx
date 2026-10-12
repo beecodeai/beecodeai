@@ -206,4 +206,34 @@ describe('TaskDisplayItemContent', () => {
     screen.getByRole('button', { name: 'GitHub 变更 acme/app 42' }).click()
     expect(onPullRequestClick).toHaveBeenCalledTimes(1)
   })
+
+  it('renders a description link as a plain link when no PR links are provided', () => {
+    const href = 'https://github.com/acme/app/pull/42'
+    render(
+      <MemoryRouter>
+        <TaskDisplayItemContent
+          item={{
+            type: 'task_description',
+            id: '42__description',
+            description: `请合并这个变更：[PR](${href})`,
+            createdAt: 1,
+            createdByUserId: null,
+          }}
+          taskId={42}
+          getAgentName={(agentId) => String(agentId)}
+          getUserName={(userId) => `用户${userId}`}
+          onMentionClick={vi.fn()}
+          onRetry={vi.fn()}
+          expanded={false}
+          onToggleExpand={vi.fn()}
+          onPullRequestClick={vi.fn()}
+          onPreviewRequest={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+    expect(screen.getByRole('link', { name: 'PR' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'GitHub 变更 acme/app 42' }),
+    ).not.toBeInTheDocument()
+  })
 })

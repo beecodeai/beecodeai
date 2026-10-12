@@ -60,4 +60,41 @@ describe('preserveDetailFields', () => {
     const next = fromApi({ ...base, parentTaskId: 5 })
     expect(preserveDetailFields(next, prev).parentTitle).toBe('父任务')
   })
+
+  it('keeps loaded pullRequestLinks when a list snapshot omits description', () => {
+    const link = {
+      href: 'https://github.com/acme/app/pull/42',
+      canonicalUrl: 'https://github.com/acme/app/pull/42',
+      platform: 'github',
+      host: 'github.com',
+      repositoryPath: 'acme/app',
+      number: 42,
+    }
+    const prev = fromApi({
+      ...base,
+      description: '详情描述：[PR](https://github.com/acme/app/pull/42)',
+      pullRequestLinks: [link],
+    })
+    const next = fromApi(base) // task/list 不返回 description / pullRequestLinks
+    expect(preserveDetailFields(next, prev).pullRequestLinks).toEqual([link])
+  })
+
+  it('takes the new response pullRequestLinks when the snapshot returns description', () => {
+    const link = {
+      href: 'https://github.com/acme/app/pull/42',
+      canonicalUrl: 'https://github.com/acme/app/pull/42',
+      platform: 'github',
+      host: 'github.com',
+      repositoryPath: 'acme/app',
+      number: 42,
+    }
+    const prev = fromApi({
+      ...base,
+      description: '旧描述：[PR](https://github.com/acme/app/pull/42)',
+      pullRequestLinks: [link],
+    })
+    // 详情响应带新描述且不再含链接 → 以本次为准，清空旧 links
+    const next = fromApi({ ...base, description: '新描述，无链接' })
+    expect(preserveDetailFields(next, prev).pullRequestLinks).toBeUndefined()
+  })
 })
