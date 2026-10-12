@@ -1,7 +1,33 @@
 import { describe, expect, it } from 'vitest'
+import type { TaskCleanupMarker } from '../../src/services/task-cleanup-queue'
 import { TaskSweep } from '../../src/services/task-sweep'
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
+function permissionDenied(): Error {
+  return Object.assign(new Error('权限不足'), {
+    data: {
+      reasonCode: 'permission-denied',
+      reasonMessage: '删除失败：目录内有 root 属主残留（权限不足）',
+    },
+  })
+}
+
+function fakeQueue(initial: TaskCleanupMarker[] = []) {
+  const markers = new Map<number, TaskCleanupMarker>(
+    initial.map((marker) => [marker.taskId, marker]),
+  )
+  return {
+    markers,
+    list: async () => [...markers.values()],
+    enqueue: async (taskId: number, now: number) => {
+      if (!markers.has(taskId)) markers.set(taskId, { taskId, enqueuedAt: now, attemptedAt: now })
+    },
+    remove: async (taskId: number) => {
+      markers.delete(taskId)
+    },
+  }
+}
 
 describe('TaskSweep', () => {
   it('deletes only the ids the Server explicitly allows', async () => {
@@ -16,6 +42,7 @@ describe('TaskSweep', () => {
       cleanupTask: async (id) => {
         cleaned.push(id)
       },
+      taskCleanups: fakeQueue(),
     })
     sweep.start()
     await sleep(70)
@@ -41,6 +68,7 @@ describe('TaskSweep', () => {
       cleanupTask: async (id) => {
         cleaned.push(id)
       },
+      taskCleanups: fakeQueue(),
       logger: () => undefined,
     })
     sweep.start()
@@ -67,6 +95,7 @@ describe('TaskSweep', () => {
       },
       requestCandidates: async () => [],
       cleanupTask: async () => undefined,
+      taskCleanups: fakeQueue(),
       logger: () => undefined,
     })
     sweep.start()
@@ -95,6 +124,7 @@ describe('TaskSweep', () => {
         cleaned.push(id)
         return new Promise<void>((resolve) => release.push(resolve))
       },
+      taskCleanups: fakeQueue(),
       logger: () => undefined,
     })
     sweep.start()
@@ -107,6 +137,116 @@ describe('TaskSweep', () => {
     await sleep(0)
   })
 
+  it('enqueues a cleanup marker only for permission-denied failures', async () => {
+    const queue = fakeQueue()
+    const sweep = new TaskSweep({
+      intervalMs: 20,
+      firstDelayMs: 0,
+      itemTimeoutMs: 50,
+      roundTimeoutMs: 200,
+      listTaskIds: async () => [1, 2],
+      requestCandidates: async () => [1, 2],
+      cleanupTask: async (id) => {
+        if (id === 1) throw permissionDenied()
+        throw new Error('busy')
+      },
+      taskCleanups: queue,
+      logger: () => undefined,
+    })
+    sweep.start()
+    await sleep(60)
+    await sweep.stop(5)
+    expect(queue.markers.has(1)).toBe(true)
+    expect(queue.markers.has(2)).toBe(false)
+  })
+
+  it('skips a candidate that already has a cleanup marker', async () => {
+    const cleaned: number[] = []
+    const queue = fakeQueue([{ taskId: 9, enqueuedAt: 1, attemptedAt: 1 }])
+    const sweep = new TaskSweep({
+      intervalMs: 20,
+      firstDelayMs: 0,
+      itemTimeoutMs: 50,
+      roundTimeoutMs: 200,
+      listTaskIds: async () => [9],
+      requestCandidates: async () => [9],
+      cleanupTask: async (id) => {
+        cleaned.push(id)
+      },
+      taskCleanups: queue,
+      logger: () => undefined,
+    })
+    sweep.start()
+    await sleep(60)
+    await sweep.stop(5)
+    expect(cleaned).toEqual([])
+    expect(queue.markers.has(9)).toBe(true)
+  })
+
+  it('removes a marker whose task directory is gone and logs cleaned+1', async () => {
+    const queue = fakeQueue([{ taskId: 9, enqueuedAt: 1, attemptedAt: 1 }])
+    let ids: number[] = [9]
+    const logs: Record<string, unknown>[] = []
+    const sweep = new TaskSweep({
+      intervalMs: 20,
+      firstDelayMs: 0,
+      itemTimeoutMs: 50,
+      roundTimeoutMs: 200,
+      listTaskIds: async () => ids,
+      requestCandidates: async () => ids,
+      cleanupTask: async () => undefined,
+      taskCleanups: queue,
+      logger: (event) => logs.push(event),
+    })
+    sweep.start()
+    await sleep(30)
+    ids = [] // 目录被外部删掉
+    await sleep(70)
+    await sweep.stop(5)
+    expect(queue.markers.has(9)).toBe(false)
+    expect(logs.some((event) => event.phase === 'round' && event.cleaned === 1)).toBe(true)
+  })
+
+  it('fails closed: a failed candidate request does not clear a non-candidate marker', async () => {
+    const queue = fakeQueue([{ taskId: 9, enqueuedAt: 1, attemptedAt: 1 }])
+    const sweep = new TaskSweep({
+      intervalMs: 20,
+      firstDelayMs: 0,
+      itemTimeoutMs: 50,
+      roundTimeoutMs: 200,
+      listTaskIds: async () => [9],
+      requestCandidates: async () => {
+        throw new Error('server offline')
+      },
+      cleanupTask: async () => undefined,
+      taskCleanups: queue,
+      logger: () => undefined,
+    })
+    sweep.start()
+    await sleep(80)
+    await sweep.stop(5)
+    expect(queue.markers.has(9)).toBe(true)
+  })
+
+  it('clears a non-candidate marker after a successful candidate request', async () => {
+    const queue = fakeQueue([{ taskId: 9, enqueuedAt: 1, attemptedAt: 1 }])
+    const sweep = new TaskSweep({
+      intervalMs: 20,
+      firstDelayMs: 0,
+      itemTimeoutMs: 50,
+      roundTimeoutMs: 200,
+      listTaskIds: async () => [9],
+      requestCandidates: async () => [],
+      cleanupTask: async () => undefined,
+      taskCleanups: queue,
+      logger: () => undefined,
+    })
+    sweep.start()
+    await sleep(60)
+    await sweep.stop(5)
+    expect(queue.markers.has(9)).toBe(false)
+  })
+
   it('reports a blocked cleanup when a candidate keeps failing past the grace window', async () => {
     const sweep = new TaskSweep({
       intervalMs: 20,
@@ -116,13 +256,9 @@ describe('TaskSweep', () => {
       listTaskIds: async () => [7],
       requestCandidates: async () => [7],
       cleanupTask: async () => {
-        throw Object.assign(new Error('权限不足'), {
-          data: {
-            reasonCode: 'permission-denied',
-            reasonMessage: '删除失败：目录内有 root 属主残留（权限不足）',
-          },
-        })
+        throw permissionDenied()
       },
+      taskCleanups: fakeQueue(),
       logger: () => undefined,
     })
     sweep.start()
@@ -147,8 +283,9 @@ describe('TaskSweep', () => {
       listTaskIds: async () => candidates,
       requestCandidates: async () => candidates,
       cleanupTask: async () => {
-        throw new Error('still failing')
+        throw permissionDenied()
       },
+      taskCleanups: fakeQueue(),
       logger: () => undefined,
     })
     sweep.start()
@@ -174,6 +311,7 @@ describe('TaskSweep', () => {
         throw new Error('server offline')
       },
       cleanupTask: async () => undefined,
+      taskCleanups: fakeQueue(),
       logger: () => undefined,
     })
     sweep.start()

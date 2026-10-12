@@ -144,8 +144,15 @@ const setupTemp = join(output, 'setup-output.exe')
 const repoRoot = resolve(root, '../..')
 const winePath = (path) => `Z:\\workspace${path.slice(repoRoot.length).replaceAll('/', '\\')}`
 await mkdir(output, { recursive: true })
+// makensis 经 wine 运行；容器以当前用户身份写产物，避免 workdir 留下 root 属主文件。
+// wine 需要属于当前用户的 HOME（HOME=/tmp 会被拒绝），--tmpfs 挂一个不落缓存的用户 HOME。
+const uid = process.getuid()
+const gid = process.getgid()
 await run('docker', [
   'run', '--rm',
+  '--user', `${uid}:${gid}`,
+  '--tmpfs', `/winehome:uid=${uid},gid=${gid}`,
+  '-e', 'HOME=/winehome',
   '-v', `${repoRoot}:/workspace`,
   '-w', '/workspace',
   nsisImage,

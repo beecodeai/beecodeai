@@ -3,6 +3,9 @@
 import os
 import sys
 
+# systemd 以 root 运行该入口；不在源码树写 __pycache__（root 属主）。
+sys.dont_write_bytecode = True
+
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 
 from engine.cli import main  # noqa: E402

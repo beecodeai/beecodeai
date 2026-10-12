@@ -13,7 +13,7 @@
  * host 不读任何 BEECODEAI_* 环境变量：部署代号只从 data-root 目录名推导。
  */
 
-import { execFileSync } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { chownSync, existsSync, lstatSync, readFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import {
@@ -67,6 +67,8 @@ const DATA_ROOT_PREFIX = '.beecodeai'
 const DEPLOYMENT_CODE_PATTERN = /^[a-z0-9][a-z0-9-]{0,30}$/
 
 const HOST_BINARY_ROOT = '/usr/local/libexec'
+/** host 调 root-tick 的唯一硬超时：到点 SIGKILL，然后继续 hostSync。 */
+const ROOT_TICK_TIMEOUT_MS = 30_000
 const HOST_CONFIG_DIR = '/etc/beecodeai'
 const SYSTEMD_UNIT_DIR = '/etc/systemd/system'
 const MACOS_LAUNCH_DAEMON_DIR = '/Library/LaunchDaemons'
@@ -658,6 +660,8 @@ export interface HostRunDependencies {
   platform?: NodeJS.Platform
   /** 升级执行器；默认在 Linux/macOS 上按真实依赖构造（测试注入用）。 */
   upgrade?: HostUpgradeRunner
+  /** root-tick 调用；默认以 30s 硬超时执行 <dataRoot>/bin/beecodeai daemon root-tick（测试注入用）。 */
+  rootTick?: (dataRoot: string) => Promise<void>
 }
 
 export interface HostRunReport {
@@ -892,6 +896,23 @@ export function createHostUpgradeDependencies(
  * \`ok:false\` 报告返回，不抛未捕获异常；由调用方记日志并以非零退出码结束本次 run。
  * 每次 run 都是独立进程，由 systemd timer / launchd StartInterval 每 10s 再次调用。
  */
+/** 以 30s 硬超时执行一次 root-tick；子进程日志透传到 host 日志。 */
+function runRootTickChild(dataRoot: string): Promise<void> {
+  return new Promise<void>((resolvePromise, rejectPromise) => {
+    execFile(
+      join(dataRoot, 'bin', 'beecodeai'),
+      ['daemon', 'root-tick', '--data-root', dataRoot],
+      { timeout: ROOT_TICK_TIMEOUT_MS, killSignal: 'SIGKILL', encoding: 'utf8' },
+      (error, stdout, stderr) => {
+        if (stdout) process.stdout.write(stdout)
+        if (stderr) process.stderr.write(stderr)
+        if (error) rejectPromise(error)
+        else resolvePromise()
+      },
+    )
+  })
+}
+
 export async function runHostOnce(
   dataRoot: string,
   dependencies: HostRunDependencies = {},
@@ -904,6 +925,15 @@ export async function runHostOnce(
   const paths = resolveHostPaths(dataRoot)
   const report = emptyHostRunReport(paths)
   const log = (line: string): number => report.log.push(line)
+
+  // 先以 root 回收 daemon 删不掉的任务目录，再走 hostSync；最多推迟一个硬超时（30s），
+  // 失败不影响本 run 的升级职责。
+  try {
+    await (dependencies.rootTick ?? runRootTickChild)(paths.dataRoot)
+    log('root-tick completed')
+  } catch (error) {
+    log(`root-tick failed: ${messageOf(error)}`)
+  }
 
   let connection: ResolvedHostConnection
   try {

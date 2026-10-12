@@ -5,12 +5,20 @@
  * Server 明确返回的集合。fail-closed：Server 不可达/响应异常一律不删，下一轮重试；
  * 不做任何本地 TTL 兜底判定。
  *
- * 同时维护一份内存态的清理观测快照（getStatus）：记录失败任务、原因与最后一次成功，
- * 供资源页展示。不落盘，Daemon 重启后从头计时。
+ * 待 root 回收的任务用 `<dataRoot>/task-cleanup/<taskId>` 标记文件记录（单真源）；
+ * getStatus 的 pending 由标记推导（入队时间写在文件内容里，重启不丢），
+ * 内存只留 lastRunAt/lastSuccessAt 等观测秒表。
  */
 
 import type { Dirent } from 'node:fs'
 import { readdir } from 'node:fs/promises'
+import { getBeecodeaiDir } from '../env-config'
+import {
+  enqueueTaskCleanup,
+  listTaskCleanups,
+  removeTaskCleanup,
+  type TaskCleanupMarker,
+} from './task-cleanup-queue'
 import { tasksRoot } from './task-paths'
 
 export const DEFAULT_TASK_SWEEP_INTERVAL_MS = 5 * 60_000
@@ -19,6 +27,9 @@ export const TASK_SWEEP_ROUND_TIMEOUT_MS = 2 * 60_000
 /** 单个 root 删除的等待上限；超时只停止等待，底层操作仍留在 in-flight 集合内。 */
 export const TASK_SWEEP_ITEM_TIMEOUT_MS = 60_000
 export const TASK_SWEEP_BATCH_SIZE = 200
+
+/** 标记队列的 pending 原因固定为 root 属主残留。 */
+const PERMISSION_DENIED_MESSAGE = '删除失败：目录内有 root 属主残留（权限不足）'
 
 type SweepOutcome = 'cleaned' | 'failed'
 type SweepResult = SweepOutcome | 'pending'
@@ -106,8 +117,24 @@ export interface TaskSweepDependencies {
   /** Server 判定；signal 由本轮 deadline 触发。 */
   requestCandidates: (taskIds: number[], signal: AbortSignal) => Promise<number[]>
   cleanupTask: (taskId: number) => Promise<unknown>
+  taskCleanups?: TaskCleanupQueueDeps
   now?: () => number
   logger?: (event: Record<string, unknown>) => void
+}
+
+/** 标记队列依赖；默认指向当前部署的 `<dataRoot>/task-cleanup`。 */
+export interface TaskCleanupQueueDeps {
+  list(): Promise<TaskCleanupMarker[]>
+  enqueue(taskId: number, now: number): Promise<void>
+  remove(taskId: number): Promise<void>
+}
+
+function defaultTaskCleanups(): TaskCleanupQueueDeps {
+  return {
+    list: () => listTaskCleanups(getBeecodeaiDir()),
+    enqueue: (taskId, now) => enqueueTaskCleanup(getBeecodeaiDir(), taskId, now),
+    remove: (taskId) => removeTaskCleanup(getBeecodeaiDir(), taskId),
+  }
 }
 
 function isSafeTaskId(value: number): boolean {
@@ -141,12 +168,13 @@ export class TaskSweep {
   private readonly listTaskIds: () => Promise<number[]>
   private readonly requestCandidates: TaskSweepDependencies['requestCandidates']
   private readonly cleanupTask: TaskSweepDependencies['cleanupTask']
+  private readonly taskCleanups: TaskCleanupQueueDeps
   private readonly now: () => number
   private readonly logger: (event: Record<string, unknown>) => void
   /** 同 task 的删除操作只允许一个在途；超时后仍保留到真正 settle。 */
   private readonly inFlight = new Map<number, Promise<SweepOutcome>>()
-  /** 当前仍在本机、且被 Server 判为可清理的失败任务；目录消失/不再候选时移除。 */
-  private readonly failures = new Map<number, TaskCleanupFailure>()
+  /** 标记文件的内存镜像：每轮从磁盘刷新；pending 从它推导，重启后随首轮恢复。 */
+  private markers: TaskCleanupMarker[] = []
   private lastRunAt: number | null = null
   private lastSuccessAt: number | null = null
   private consecutiveRoundFailures = 0
@@ -170,6 +198,7 @@ export class TaskSweep {
     this.listTaskIds = deps.listTaskIds ?? listLocalTaskIds
     this.requestCandidates = deps.requestCandidates
     this.cleanupTask = deps.cleanupTask
+    this.taskCleanups = deps.taskCleanups ?? defaultTaskCleanups()
     this.now = deps.now ?? Date.now
     this.logger =
       deps.logger ??
@@ -202,13 +231,14 @@ export class TaskSweep {
     ])
   }
 
-  /** 清理观测快照；只读、无副作用。 */
+  /** 清理观测快照；只读、无副作用。pending 由标记队列的内存镜像推导。 */
   getStatus(): TaskCleanupStatus {
     const now = this.now()
-    const failures = [...this.failures.values()]
     const oldestPendingAgeMs =
-      failures.length > 0 ? now - Math.min(...failures.map((f) => f.firstSeenAt)) : null
-    const pending = failures.filter((f) => now - f.firstSeenAt >= this.stuckGraceMs)
+      this.markers.length > 0
+        ? now - Math.min(...this.markers.map((marker) => marker.enqueuedAt))
+        : null
+    const pending = this.markers.filter((marker) => now - marker.enqueuedAt >= this.stuckGraceMs)
 
     if (this.lastRunAt === null) {
       return {
@@ -222,15 +252,14 @@ export class TaskSweep {
       }
     }
     if (pending.length > 0) {
-      const oldest = pending.reduce((a, b) => (a.firstSeenAt <= b.firstSeenAt ? a : b))
       return {
         status: 'blocked',
         pendingCount: pending.length,
         oldestPendingAgeMs,
         lastRunAt: this.lastRunAt,
         lastSuccessAt: this.lastSuccessAt,
-        reasonCode: oldest.reasonCode,
-        reasonMessage: oldest.reasonMessage,
+        reasonCode: 'permission-denied',
+        reasonMessage: PERMISSION_DENIED_MESSAGE,
       }
     }
     if (now - this.lastRunAt > this.stuckGraceMs) {
@@ -273,21 +302,14 @@ export class TaskSweep {
     this.timer.unref?.()
   }
 
-  private recordCleanupSuccess(taskId: number, result: unknown): void {
-    this.failures.delete(taskId)
+  private recordCleanupSuccess(_taskId: number, result: unknown): void {
     if ((result as { status?: unknown } | null | undefined)?.status === 'cleaned') {
       this.lastSuccessAt = this.now()
     }
   }
 
-  private recordTaskFailure(taskId: number, error: unknown): void {
+  private async recordTaskFailure(taskId: number, error: unknown): Promise<void> {
     const failure = extractCleanupFailure(error)
-    const existing = this.failures.get(taskId)
-    this.failures.set(taskId, {
-      firstSeenAt: existing?.firstSeenAt ?? this.now(),
-      reasonCode: failure.reasonCode,
-      reasonMessage: failure.reasonMessage,
-    })
     this.logger({
       level: 'warn',
       component: 'daemon-task-sweep',
@@ -296,6 +318,14 @@ export class TaskSweep {
       reasonCode: failure.reasonCode,
       error: errorMessage(error),
     })
+    // 只有权限不足需要 root；写标记后由 host 的 root-tick 回收。
+    if (failure.reasonCode !== 'permission-denied') return
+    const now = this.now()
+    await this.taskCleanups.enqueue(taskId, now)
+    this.markers = [
+      ...this.markers.filter((marker) => marker.taskId !== taskId),
+      { taskId, enqueuedAt: now, attemptedAt: now },
+    ]
   }
 
   private recordRoundFailure(error: unknown): void {
@@ -323,6 +353,17 @@ export class TaskSweep {
     try {
       const ids = await this.listTaskIds()
       scanned = ids.length
+      const presentIds = new Set(ids)
+      this.markers = await this.taskCleanups.list()
+      // 目录已不存在：确定的物理事实，任何一轮都清标记并计 cleaned（不受 Server 抖动影响）。
+      for (const marker of [...this.markers]) {
+        if (!presentIds.has(marker.taskId)) {
+          await this.taskCleanups.remove(marker.taskId)
+          this.markers = this.markers.filter((item) => item.taskId !== marker.taskId)
+          cleaned += 1
+        }
+      }
+      const markerIds = new Set(this.markers.map((marker) => marker.taskId))
       for (let offset = 0; offset < ids.length; offset += this.batchSize) {
         if (this.stopped || roundAbort.signal.aborted) break
         const batch = ids.slice(offset, offset + this.batchSize)
@@ -337,6 +378,11 @@ export class TaskSweep {
         for (const id of batch) {
           if (this.stopped || roundAbort.signal.aborted) break
           if (!allowed.has(id)) continue
+          // 已有待 root 回收的标记：不抢（避免与 root-tick 并发删同一子卷）。
+          if (markerIds.has(id)) {
+            pending += 1
+            continue
+          }
           if (this.inFlight.has(id)) {
             pending += 1
             continue
@@ -346,9 +392,17 @@ export class TaskSweep {
               this.recordCleanupSuccess(id, result)
               return 'cleaned'
             },
-            (error) => {
-              this.recordTaskFailure(id, error)
-              return 'failed'
+            async (error) => {
+              await this.recordTaskFailure(id, error).catch((enqueueError) => {
+                this.logger({
+                  level: 'error',
+                  component: 'daemon-task-sweep',
+                  phase: 'task',
+                  taskId: id,
+                  error: `enqueue task cleanup marker failed: ${errorMessage(enqueueError)}`,
+                })
+              })
+              return 'failed' as const
             },
           )
           this.inFlight.set(id, outcome)
@@ -379,9 +433,12 @@ export class TaskSweep {
       })
     } finally {
       if (roundError === null && !this.stopped && !roundAbort.signal.aborted) {
-        // 只有整轮成功确认候选后，才移除"目录消失/不再候选"的失败记录。
-        for (const id of [...this.failures.keys()]) {
-          if (!allowedIds.has(id)) this.failures.delete(id)
+        // 只有整轮成功确认候选后，才清「已非候选」（reopen）标记；"目录已不存在"已在前面清。
+        for (const marker of [...this.markers]) {
+          if (!allowedIds.has(marker.taskId)) {
+            await this.taskCleanups.remove(marker.taskId)
+            this.markers = this.markers.filter((item) => item.taskId !== marker.taskId)
+          }
         }
         this.consecutiveRoundFailures = 0
         this.lastRoundFailure = null

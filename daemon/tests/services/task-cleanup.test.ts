@@ -3,6 +3,12 @@ import { describe, expect, it, vi } from 'vitest'
 function missingError() {
   return Object.assign(new Error('missing'), { code: 'ENOENT' })
 }
+function directoryStat() {
+  return { isDirectory: () => true }
+}
+function nonDirectoryStat() {
+  return { isDirectory: () => false }
+}
 
 describe('Task cleanup storage', () => {
   it.each([
@@ -22,7 +28,7 @@ describe('Task cleanup storage', () => {
       inspect: vi.fn().mockResolvedValue(storage),
       deleteTaskStorage,
       deleteNestedTaskStorage,
-      lstat: vi.fn().mockResolvedValue({}),
+      lstat: vi.fn().mockResolvedValue(directoryStat()),
       rm,
     })
 
@@ -46,6 +52,7 @@ describe('Task cleanup storage', () => {
       inspect: vi.fn().mockResolvedValue({ kind: 'subvolume', subvolumeId: 42 }),
       deleteTaskStorage,
       deleteNestedTaskStorage: vi.fn().mockResolvedValue({ deleted: 0 }),
+      lstat: vi.fn().mockResolvedValue(directoryStat()),
     })
 
     await expect(service.cleanup(1001)).rejects.toMatchObject({
@@ -67,7 +74,7 @@ describe('Task cleanup storage', () => {
     const service = createTaskCleanupService({
       taskRoot: () => '/data/tasks/1001',
       inspect: vi.fn().mockResolvedValue({ kind: 'directory' }),
-      lstat: vi.fn().mockResolvedValue({}),
+      lstat: vi.fn().mockResolvedValue(directoryStat()),
       rm: vi.fn().mockRejectedValue(failure),
     })
 
@@ -84,7 +91,7 @@ describe('Task cleanup storage', () => {
     const service = createTaskCleanupService({
       taskRoot: () => '/data/tasks/1001',
       inspect: vi.fn().mockResolvedValue({ kind: 'directory' }),
-      lstat: vi.fn().mockResolvedValue({}),
+      lstat: vi.fn().mockResolvedValue(directoryStat()),
       rm,
       deleteNestedTaskStorage,
     })
@@ -108,6 +115,28 @@ describe('Task cleanup storage', () => {
     expect(rm).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['symlink', nonDirectoryStat],
+    ['regular file', nonDirectoryStat],
+  ])('unlinks a %s Task root without following it or inspecting storage', async (_name, stat) => {
+    const { createTaskCleanupService } = await import('../../src/services/task-cleanup.js')
+    const inspect = vi.fn()
+    const rm = vi.fn()
+    const unlink = vi.fn().mockResolvedValue(undefined)
+    const service = createTaskCleanupService({
+      taskRoot: () => '/data/tasks/1001',
+      inspect,
+      lstat: vi.fn().mockResolvedValue(stat()),
+      rm,
+      unlink,
+    })
+
+    await expect(service.cleanup(1001)).resolves.toEqual({ status: 'cleaned' })
+    expect(unlink).toHaveBeenCalledWith('/data/tasks/1001')
+    expect(inspect).not.toHaveBeenCalled()
+    expect(rm).not.toHaveBeenCalled()
+  })
+
   it('deletes a Btrfs Task subvolume after its delete transaction commits', async () => {
     const { createTaskCleanupService } = await import('../../src/services/task-cleanup.js')
     const removeSubvolume = vi.fn().mockResolvedValue({
@@ -120,7 +149,7 @@ describe('Task cleanup storage', () => {
       taskRoot: () => '/data/tasks/1001',
       inspect: vi.fn().mockResolvedValue({ kind: 'subvolume', subvolumeId: 42 }),
       deleteTaskStorage: removeSubvolume,
-      lstat: vi.fn(),
+      lstat: vi.fn().mockResolvedValue(directoryStat()),
       rm: vi.fn(),
     })
 
@@ -136,30 +165,12 @@ describe('Task cleanup storage', () => {
       taskRoot: () => '/data/tasks/1001',
       inspect: vi.fn().mockResolvedValue({ kind: 'directory' }),
       deleteTaskStorage,
-      lstat: vi.fn(),
+      lstat: vi.fn().mockResolvedValue(directoryStat()),
       rm,
     })
 
     await expect(service.cleanup(1001)).resolves.toEqual({ status: 'cleaned' })
     expect(rm).toHaveBeenCalledWith('/data/tasks/1001', { recursive: true, force: false })
-    expect(deleteTaskStorage).not.toHaveBeenCalled()
-  })
-
-  it('does not delete when Btrfs inspection rejects a symlink Task root', async () => {
-    const { createTaskCleanupService } = await import('../../src/services/task-cleanup.js')
-    const symlinkError = new Error('task root is a symbolic link')
-    const rm = vi.fn()
-    const deleteTaskStorage = vi.fn()
-    const service = createTaskCleanupService({
-      taskRoot: () => '/data/tasks/1001',
-      inspect: vi.fn().mockRejectedValue(symlinkError),
-      deleteTaskStorage,
-      lstat: vi.fn(),
-      rm,
-    })
-
-    await expect(service.cleanup(1001)).rejects.toThrow(symlinkError)
-    expect(rm).not.toHaveBeenCalled()
     expect(deleteTaskStorage).not.toHaveBeenCalled()
   })
 
@@ -169,7 +180,7 @@ describe('Task cleanup storage', () => {
     const directoryService = createTaskCleanupService({
       taskRoot: () => '/data/tasks/1001',
       inspect: vi.fn().mockResolvedValue({ kind: 'directory' }),
-      lstat: vi.fn().mockResolvedValue({}),
+      lstat: vi.fn().mockResolvedValue(directoryStat()),
       rm: vi.fn().mockRejectedValue(directoryFailure),
     })
     const btrfsFailure = new Error('btrfs delete failed')
@@ -177,7 +188,7 @@ describe('Task cleanup storage', () => {
       taskRoot: () => '/data/tasks/1001',
       inspect: vi.fn().mockResolvedValue({ kind: 'subvolume', subvolumeId: 42 }),
       deleteTaskStorage: vi.fn().mockRejectedValue(btrfsFailure),
-      lstat: vi.fn(),
+      lstat: vi.fn().mockResolvedValue(directoryStat()),
       rm: vi.fn(),
     })
 
