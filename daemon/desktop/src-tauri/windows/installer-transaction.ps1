@@ -204,20 +204,26 @@ function Restore-InstallationState {
 }
 
 function Stop-DaemonViaCli {
-  # 停止/卸载统一委托已安装的 daemon CLI；仅在二进制与部署标记都在时执行，非 0 抛错。
+  # 停止/卸载统一委托已安装的 daemon CLI；仅在二进制与部署标记都在时执行。
+  # 停止失败不抛错：旧 daemon 停不掉不能阻止覆盖文件，后续由 Stop-Desktop / 进程树强杀兜底。
   if (-not (Test-Path -LiteralPath $daemon -PathType Leaf)) { return }
   if (-not (Test-Path -LiteralPath $deploymentMarker -PathType Leaf)) { return }
   $previousEnvironment = $env:BEECODEAI_ENV
+  $previousErrorActionPreference = $ErrorActionPreference
   try {
     $env:BEECODEAI_ENV = $Deployment
+    $ErrorActionPreference = 'Continue'
     & $daemon daemon stop
-    if ($LASTEXITCODE -ne 0) { throw "BeeCodeAI daemon stop exited with code $LASTEXITCODE" }
+    $stopExitCode = $LASTEXITCODE
+    if ($stopExitCode -ne 0) { Write-Warning "BeeCodeAI daemon stop exited with code $stopExitCode; 继续用进程树兜底" }
   } finally {
+    $ErrorActionPreference = $previousErrorActionPreference
     if ($null -eq $previousEnvironment) { Remove-Item Env:BEECODEAI_ENV -ErrorAction SilentlyContinue }
     else { $env:BEECODEAI_ENV = $previousEnvironment }
   }
 }
 
+try {
 switch ($Phase) {
   'snapshot' {
     # 一个安装目录只属于一个部署代号：在写任何 staging 之前拒绝跨代号覆盖。
@@ -237,7 +243,17 @@ switch ($Phase) {
       [string]$task.State | Set-Content -LiteralPath (Join-Path $staging 'daemon-state.txt') -Encoding UTF8
       [string][bool]$task.Settings.Enabled | Set-Content -LiteralPath (Join-Path $staging 'daemon-enabled.txt') -Encoding UTF8
     }
-    if (Test-Path -LiteralPath $daemon -PathType Leaf) { Copy-Item -LiteralPath $daemon -Destination (Join-Path $staging 'beecodeai.exe') -Force }
+    # 旧二进制本身不可用时，不作为回滚源，直接移除，避免 rollback 把坏文件又还原回来、卡死下一次安装。
+    $daemonValid = $false
+    if (Test-Path -LiteralPath $daemon -PathType Leaf) {
+      $previousErrorActionPreference = $ErrorActionPreference
+      $ErrorActionPreference = 'Continue'
+      & $daemon --version > $null 2>&1
+      $daemonValid = ($LASTEXITCODE -eq 0)
+      $ErrorActionPreference = $previousErrorActionPreference
+      if (-not $daemonValid) { Remove-Item -LiteralPath $daemon -Force -ErrorAction SilentlyContinue }
+    }
+    if ($daemonValid -and (Test-Path -LiteralPath $daemon -PathType Leaf)) { Copy-Item -LiteralPath $daemon -Destination (Join-Path $staging 'beecodeai.exe') -Force }
     if (Test-Path -LiteralPath $desktop -PathType Leaf) { Copy-Item -LiteralPath $desktop -Destination (Join-Path $staging 'beecodeai-desktop.exe') -Force }
     if (Test-Path -LiteralPath $uninstaller -PathType Leaf) { Copy-Item -LiteralPath $uninstaller -Destination (Join-Path $staging 'uninstall.exe') -Force }
     if (Test-Path -LiteralPath $shortcut -PathType Leaf) { Copy-Item -LiteralPath $shortcut -Destination (Join-Path $staging 'shortcut.lnk') -Force }
@@ -271,6 +287,12 @@ switch ($Phase) {
     Stop-DaemonViaCli
     Stop-Desktop
     Wait-DesktopStopped
+    # 兜底：确认安装目录进程树（daemon / desktop 及其子进程）已清空，保证后续能覆盖 beecodeai.exe。
+    for ($i = 0; $i -lt 60; $i++) {
+      if (@(Get-InstallationProcesses).Count -eq 0) { break }
+      Get-InstallationProcesses | ForEach-Object { Stop-Process -Id ([int]$_.ProcessId) -Force -ErrorAction SilentlyContinue }
+      Start-Sleep -Milliseconds 250
+    }
   }
   'validate' {
     if (-not (Test-Path -LiteralPath $daemon -PathType Leaf)) { throw 'Installed daemon executable is missing' }
@@ -292,6 +314,19 @@ switch ($Phase) {
   'rollback' {
     if (-not (Test-Path -LiteralPath $complete -PathType Leaf)) { throw 'BeeCodeAI rollback snapshot is incomplete' }
     Restore-InstallationState
+    # 回滚后校验二进制；仍不可用就移除坏文件，保证下一次安装是干净的。
+    if (Test-Path -LiteralPath $daemon -PathType Leaf) {
+      $previousErrorActionPreference = $ErrorActionPreference
+      $ErrorActionPreference = 'Continue'
+      & $daemon --version > $null 2>&1
+      $daemonValid = ($LASTEXITCODE -eq 0)
+      $ErrorActionPreference = $previousErrorActionPreference
+      if (-not $daemonValid) {
+        Remove-Item -LiteralPath $daemon -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $desktop -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $deploymentMarker -Force -ErrorAction SilentlyContinue
+      }
+    }
     if (Test-Path -LiteralPath $previous) { Remove-Item -LiteralPath $previous -Recurse -Force }
     if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
   }
@@ -319,4 +354,11 @@ switch ($Phase) {
       else { $env:BEECODEAI_ENV = $previousEnvironment }
     }
   }
+}
+} catch {
+  $logSuffix = if ([string]::IsNullOrWhiteSpace($BuildId)) { 'unknown' } else { $BuildId }
+  $logPath = Join-Path $env:TEMP ("beecodeai-install-$logSuffix.log")
+  ("[{0}] phase={1} error={2}" -f (Get-Date -Format o), $Phase, $_.Exception.Message) |
+    Add-Content -LiteralPath $logPath -Encoding UTF8
+  throw
 }

@@ -76,7 +76,10 @@ function showFeedback(message: string, kind: 'success' | 'info' = 'success') {
   feedback.hidden = false
 }
 
+let refreshing = false
 async function refresh() {
+  if (refreshing) return
+  refreshing = true
   try {
     const value = await invoke<UiStatus>('status')
     const daemon = value.output
@@ -98,6 +101,8 @@ async function refresh() {
     if (value.startup_error) showError(value.startup_error)
   } catch (error) {
     showError(error)
+  } finally {
+    refreshing = false
   }
 }
 
@@ -138,4 +143,4 @@ byId<HTMLButtonElement>('quit').onclick = () => {
 }
 
 void refresh()
-window.setInterval(() => { if (!busy) void refresh() }, 4000)
+window.setInterval(() => { if (!busy && !document.hidden) void refresh() }, 4000)

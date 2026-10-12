@@ -5,8 +5,9 @@ use std::env;
 use std::ffi::OsStr;
 use std::fs;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tauri::Manager;
 
 const BUILD_ID: &str = match option_env!("BEECODEAI_BUILD_ID") {
@@ -150,7 +151,24 @@ fn run_daemon_cli(arguments: &[&str]) -> Result<String, String> {
     if let Ok(deployment) = deployment() {
         command.env("BEECODEAI_ENV", deployment);
     }
-    let output = command.output().map_err(|error| error.to_string())?;
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(|error| error.to_string())?;
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("daemon command timed out".to_owned());
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    }
+    let output = child.wait_with_output().map_err(|error| error.to_string())?;
     let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
     let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
     if output.status.success() {
@@ -160,7 +178,7 @@ fn run_daemon_cli(arguments: &[&str]) -> Result<String, String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn status() -> Result<UiStatus, String> {
     let output = run_daemon_cli(&["daemon", "status", "--json"])?;
     let status: serde_json::Value = serde_json::from_str(&output)
@@ -186,7 +204,7 @@ fn status() -> Result<UiStatus, String> {
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_config(daemon_install_config: String) -> Result<String, String> {
     let _guard = lifecycle_lock()
         .lock()
@@ -203,7 +221,7 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
     Ok(result)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn restart_daemon() -> Result<String, String> {
     let _guard = lifecycle_lock()
         .lock()
@@ -262,7 +280,7 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn open_logs() -> Result<(), String> {
     hidden_command(OsStr::new("explorer.exe"))
         .arg(app_root().join("logs"))
@@ -271,7 +289,7 @@ fn open_logs() -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
     let _guard = lifecycle_lock()
         .lock()
@@ -305,15 +323,6 @@ fn run_gui(start_hidden: bool) {
     if manual_open_clears_quit_marker(start_hidden) {
         let _ = fs::remove_file(quit_marker_path());
     }
-    if let Err(error) = if start_hidden {
-        Ok(())
-    } else {
-        start_configured_daemon()
-    } {
-        if let Ok(mut startup) = startup_error().lock() {
-            *startup = Some(error);
-        }
-    }
     #[cfg(windows)]
     if let Ok(executable) = env::current_exe() {
         let value = format!("\"{}\" --autostart", executable.display());
@@ -346,6 +355,16 @@ fn run_gui(start_hidden: bool) {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.set_title(&format!("BeeCodeAI {deployment}"));
                 }
+            }
+            // 窗口先显示，再在后台线程启动已配置的 daemon，避免启动时阻塞界面。
+            if !start_hidden {
+                std::thread::spawn(|| {
+                    if let Err(error) = start_configured_daemon() {
+                        if let Ok(mut startup) = startup_error().lock() {
+                            *startup = Some(error);
+                        }
+                    }
+                });
             }
             let open = tauri::menu::MenuItem::with_id(app, "open", "打开", true, None::<&str>)?;
             let menu = tauri::menu::Menu::with_items(app, &[&open])?;

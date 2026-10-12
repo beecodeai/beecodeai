@@ -438,11 +438,13 @@ export class WindowsDaemonService {
   }
 
   async stop(): Promise<WindowsDaemonServiceResult> {
+    // 只在任务确实 Running 时停，并用 SilentlyContinue：任务 Absent/Disabled 等非运行态
+    // 不能让停止动作抛错，否则会阻断安装器的覆盖流程。
     await this.dependencies.runPowerShell(
       `$task = Get-ScheduledTask -TaskName ${quotePowerShell(this.dependencies.taskName)} -ErrorAction SilentlyContinue\n` +
-        `if ($null -ne $task) { Stop-ScheduledTask -TaskName ${quotePowerShell(this.dependencies.taskName)} -ErrorAction Stop }`,
+        `if ($null -ne $task -and [string]$task.State -eq 'Running') { Stop-ScheduledTask -TaskName ${quotePowerShell(this.dependencies.taskName)} -ErrorAction SilentlyContinue }`,
     )
-    for (let attempt = 0; attempt < 120; attempt += 1) {
+    for (let attempt = 0; attempt < 60; attempt += 1) {
       const taskState = await this.dependencies.readTaskState()
       const health = await this.dependencies.readHealth()
       if (taskState !== 'Running' && !health) {
@@ -450,7 +452,22 @@ export class WindowsDaemonService {
       }
       await new Promise((resolve) => setTimeout(resolve, 100))
     }
-    throw new Error('Windows daemon task did not stop within 12 seconds')
+    // 任务停了但进程还在：用安装目录进程树强杀兜底。
+    const leftovers = (await this.dependencies.readInstallationProcessIds?.()) ?? []
+    if (leftovers.length > 0) {
+      await this.dependencies.runPowerShell(
+        `Stop-Process -Id ${leftovers.join(',')} -Force -ErrorAction SilentlyContinue`,
+      )
+    }
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      const taskState = await this.dependencies.readTaskState()
+      const health = await this.dependencies.readHealth()
+      if (taskState !== 'Running' && !health) {
+        return { service: this.dependencies.taskName, active: false }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    throw new Error('Windows daemon task did not stop within 8 seconds')
   }
 
   async disable(): Promise<WindowsDaemonServiceResult> {
