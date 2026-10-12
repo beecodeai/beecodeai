@@ -159,6 +159,11 @@ const MODERN_MAX_EXPORT_PAGES = 200
 /** A4 版心尺寸（170mm × 257mm ≈ 643 × 971 CSS px）。 */
 const A4_CONTENT_WIDTH_PX = 643
 const A4_CONTENT_HEIGHT_PX = 971
+/**
+ * 包线安全余量：643px 测量可能有少量低估（reviewer 实测小米 155 est vs 160 实际，约 -3%），
+ * 且各设备字体度量不同，故按包线打折使用，避免贴线少截。
+ */
+const PAGE_BUDGET_SAFETY = 0.9
 
 export function exportPageBudget(): number {
   return isWeakPrintDevice() ? WEAK_MAX_EXPORT_PAGES : MODERN_MAX_EXPORT_PAGES
@@ -239,7 +244,8 @@ export async function buildBoundedContent(
   try {
     await settleImages(holder)
     if (frameDocument.fonts) await frameDocument.fonts.ready.catch(() => undefined)
-    const maxHeight = maxPages * A4_CONTENT_HEIGHT_PX
+    const pageBudget = Math.max(1, Math.floor(maxPages * PAGE_BUDGET_SAFETY))
+    const maxHeight = pageBudget * A4_CONTENT_HEIGHT_PX
     if (holder.scrollHeight > maxHeight && holder.children.length > 1) {
       // 按比例先砍一大刀，再收敛到边界（避免逐块测量）。
       const perBlock = holder.scrollHeight / holder.children.length
