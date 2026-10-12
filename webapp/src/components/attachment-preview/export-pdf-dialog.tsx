@@ -1,4 +1,4 @@
-import { ExternalLink, Loader2, Share2 } from 'lucide-react'
+import { ExternalLink, FileText, Loader2, Share2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -57,54 +57,84 @@ export function ExportPdfDialog({
     >
       <DialogContent
         data-testid="export-pdf-dialog"
+        className="gap-6 sm:max-w-md"
         onInteractOutside={(event) => {
           // 生成中不可关闭：底层插件调用无法取消，允许关闭会误导。
           if (exporting) event.preventDefault()
         }}
       >
         {state?.status === 'exporting' && (
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Loader2 className="size-4 animate-spin" />
-              正在生成 PDF…
-            </DialogTitle>
-            <DialogDescription>{state.filename}</DialogDescription>
-          </DialogHeader>
+          <div className="flex flex-col items-center gap-5 px-2 py-10">
+            <div className="flex size-14 items-center justify-center rounded-full bg-primary/10">
+              <Loader2 className="size-7 animate-spin text-primary" />
+            </div>
+            <div className="space-y-2 text-center">
+              <DialogTitle className="text-base">正在生成 PDF…</DialogTitle>
+              <DialogDescription className="line-clamp-2 break-all text-sm">
+                {state.filename}
+              </DialogDescription>
+            </div>
+          </div>
         )}
 
         {state?.status === 'done' && (
           <>
-            <DialogHeader>
+            <DialogHeader className="space-y-2">
               <DialogTitle>{state.webPrinted ? '已打开打印对话框' : '导出完成'}</DialogTitle>
               <DialogDescription>
                 {state.webPrinted
                   ? '请选择“另存为 PDF”保存'
-                  : `${state.filename} · ${formatBytes(state.sizeBytes)}${state.pages ? ` · ${state.pages} 页` : ''} · 已保存到${state.location}`}
+                  : '文件已保存到本机，可直接分享或打开。'}
               </DialogDescription>
             </DialogHeader>
-            {state.truncated && !state.webPrinted && (
-              <p className="text-sm text-muted-foreground">
-                文档较长，已导出约 {state.pages} 页内容
-              </p>
+
+            {!state.webPrinted && (
+              <div className="flex items-start gap-4 rounded-xl border border-border bg-muted/40 p-4">
+                <FileText className="mt-0.5 size-5 shrink-0 text-primary" />
+                <div className="min-w-0 space-y-1.5">
+                  <p className="break-all text-sm font-medium text-foreground">{state.filename}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {formatBytes(state.sizeBytes)}
+                    {state.pages ? ` · ${state.pages} 页` : ''} · 已保存到{state.location}
+                  </p>
+                  {state.truncated && (
+                    <p className="text-xs text-muted-foreground">
+                      文档较长，已导出约 {state.pages} 页内容
+                    </p>
+                  )}
+                  {state.failedImages > 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      {state.failedImages} 张图片未能加载，已用占位
+                    </p>
+                  )}
+                </div>
+              </div>
             )}
-            {state.failedImages > 0 && (
-              <p className="text-sm text-muted-foreground">
-                {state.failedImages} 张图片未能加载，已用占位
-              </p>
-            )}
-            <DialogFooter>
+
+            <DialogFooter className="gap-2 sm:gap-2">
               {/* 按已批准线框图：关闭=次要（ghost）、打开=outline、分享=主按钮。 */}
-              <Button variant="ghost" onClick={onClose}>
+              <Button
+                variant="ghost"
+                className="h-11 w-full text-muted-foreground sm:w-auto"
+                onClick={onClose}
+              >
                 关闭
               </Button>
               {state.uri && (
                 <>
-                  <Button variant="outline" onClick={() => onOpen(state.uri as string)}>
-                    <ExternalLink />
+                  <Button
+                    variant="outline"
+                    className="h-11 w-full sm:w-auto"
+                    onClick={() => onOpen(state.uri as string)}
+                  >
+                    <ExternalLink className="size-5" strokeWidth={2} />
                     打开
                   </Button>
-                  <Button onClick={() => onShare(state.uri as string)}>
-                    <Share2 />
+                  <Button
+                    className="h-11 w-full sm:w-auto"
+                    onClick={() => onShare(state.uri as string)}
+                  >
+                    <Share2 className="size-5" strokeWidth={2} />
                     分享
                   </Button>
                 </>
@@ -115,15 +145,21 @@ export function ExportPdfDialog({
 
         {state?.status === 'error' && (
           <>
-            <DialogHeader>
+            <DialogHeader className="space-y-2">
               <DialogTitle>导出失败</DialogTitle>
               <DialogDescription>{state.message}</DialogDescription>
             </DialogHeader>
-            <DialogFooter>
-              <Button variant="ghost" onClick={onClose}>
+            <DialogFooter className="gap-2 sm:gap-2">
+              <Button
+                variant="ghost"
+                className="h-11 w-full text-muted-foreground sm:w-auto"
+                onClick={onClose}
+              >
                 关闭
               </Button>
-              <Button onClick={onRetry}>重试</Button>
+              <Button className="h-11 w-full sm:w-auto" onClick={onRetry}>
+                重试
+              </Button>
             </DialogFooter>
           </>
         )}
