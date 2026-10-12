@@ -13,8 +13,11 @@ describe('Android FileDownload plugin completion behavior', () => {
       'request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)',
     )
     expect(source).toContain('"已保存到 下载/" + filename')
-    expect(source).not.toContain('Intent.ACTION_VIEW')
-    expect(source).not.toContain('startActivity(')
+    // 保存路径本身不打开文件；打开/分享是独立方法。
+    expect(source).toContain('public void openSavedFile(PluginCall call)')
+    expect(source).toContain('public void shareSavedFile(PluginCall call)')
+    expect(source).toContain('FileProvider.getUriForFile')
+    expect(source).toContain('Intent.ACTION_SEND')
 
     const registerDownload = source.indexOf('pendingDownloads.put(downloadId, filename)')
     const verifyFastDownload = source.indexOf(
