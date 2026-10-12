@@ -271,32 +271,40 @@ export function localBinaryLocationLabel(): string {
   return '「下载」'
 }
 
+export interface SavedLocalBinary {
+  filename: string
+  uri?: string
+  bytes: number
+}
+
 export async function saveLocalBinary(
   base64: string,
   filename: string,
   mimeType: string,
-): Promise<string> {
+): Promise<SavedLocalBinary> {
   const safeName = sanitizeFilename(filename)
+  // base64 → 字节数（精确），同时供导出对话框展示文件大小。
+  const bytes = Math.floor((base64.length * 3) / 4)
   if (!isCapacitor()) {
     saveWebBinary(base64, safeName, mimeType)
-    return safeName
+    return { filename: safeName, bytes }
   }
   if (Capacitor.getPlatform() === 'ios') {
     const { Directory, Filesystem } = await import('@capacitor/filesystem')
-    await Filesystem.writeFile({
+    const written = await Filesystem.writeFile({
       directory: Directory.Documents,
       path: safeName,
       data: base64,
       recursive: true,
     })
-    return safeName
+    return { filename: safeName, uri: written.uri, bytes }
   }
   const result = await getFileDownloadPlugin().saveLocalFile({
     base64,
     filename: safeName,
     mimeType,
   })
-  return result.filename || safeName
+  return { filename: result.filename || safeName, uri: result.uri, bytes }
 }
 
 /**

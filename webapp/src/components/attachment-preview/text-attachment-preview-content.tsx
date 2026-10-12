@@ -293,7 +293,7 @@ export function TextAttachmentPreviewContent({
         }
         if (!base64) throw new Error('PDF 生成失败')
         const { saveLocalBinary } = await import('@/plugins/file-download')
-        const savedName = await saveLocalBinary(base64, fileName, 'application/pdf')
+        const saved = await saveLocalBinary(base64, fileName, 'application/pdf')
         toast.dismiss(toastId)
         if (failedImages > 0) {
           toast.warning('已导出 PDF', {
@@ -303,7 +303,7 @@ export function TextAttachmentPreviewContent({
           // 保存通道（iOS/Web/Android）不再各自 toast，这里统一提示并带上位置，避免叠两个。
           const { localBinaryLocationLabel } = await import('@/plugins/file-download')
           toast.success('已导出 PDF', {
-            description: `${savedName} · 已保存到${localBinaryLocationLabel()}${truncationNotice}`,
+            description: `${saved.filename} · 已保存到${localBinaryLocationLabel()}${truncationNotice}`,
           })
         }
       } catch (cause) {
