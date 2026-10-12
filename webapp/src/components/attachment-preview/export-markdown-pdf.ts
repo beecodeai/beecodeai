@@ -165,9 +165,8 @@ export function exportPageBudget(): number {
 }
 
 /**
- * v2：在离屏容器里按 A4 版心宽度（643px）**从空开始批量组装**顶层块，边加边量高度，
- * 超过页数包线即停——整篇从不被离屏渲染，内存由保留量决定。
- * 返回保留部分的 HTML 串（此时离屏容器已释放）。
+ * 在离屏 iframe（注入 appCss + printCss、固定 A4 版心 643px）里**一次挂入全部顶层块**，
+ * 按页数包线从尾部按比例截断，返回保留部分的 HTML 串（此时离屏 iframe 已释放）。
  */
 export interface BoundedContent {
   html: string
@@ -196,8 +195,14 @@ async function settleImages(root: HTMLElement): Promise<void> {
     .map(
       (image) =>
         new Promise<void>((resolve) => {
-          image.addEventListener('load', () => resolve(), { once: true })
-          image.addEventListener('error', () => resolve(), { once: true })
+          const finish = () => {
+            clearTimeout(timer)
+            resolve()
+          }
+          // 坏图可能既不 load 也不 error，加超时兜底，避免挂住导出。
+          const timer = setTimeout(finish, 5_000)
+          image.addEventListener('load', finish, { once: true })
+          image.addEventListener('error', finish, { once: true })
         }),
     )
   if (pending.length > 0) await Promise.all(pending)
@@ -527,10 +532,16 @@ async function printHtmlOnWeb(html: string): Promise<void> {
   await settleImages(frameDocument.body)
   if (frameDocument.fonts) await frameDocument.fonts.ready.catch(() => undefined)
   await new Promise((resolve) => setTimeout(resolve, 200))
-  frame.contentWindow?.focus()
-  frame.contentWindow?.print()
-  // 打印对话框是异步的；延迟移除，避免打断打印。
-  setTimeout(() => frame.remove(), 60_000)
+  const frameWindow = frame.contentWindow
+  frameWindow?.focus()
+  // 用户可能在打印对话框停留任意久：等 afterprint 移除，超时兜底。
+  const cleanup = () => {
+    clearTimeout(timer)
+    frame.remove()
+  }
+  const timer = setTimeout(cleanup, 10 * 60_000)
+  frameWindow?.addEventListener('afterprint', cleanup, { once: true })
+  frameWindow?.print()
 }
 
 async function generateOnce(html: string, fileName: string): Promise<string | null> {
@@ -570,7 +581,7 @@ export async function generateMarkdownPdf(
   // 样式只收集一次：总 HTML = 样式 + 正文 + 图，图片预算必须把样式字节也扣掉。
   const appCss = collectAppCss()
   const cssBytes = utf8Bytes(appCss)
-  // v2：先在 A4 版心宽度下按块增量组装出「保留部分」，离屏容器随即释放。
+  // 先在 A4 版心宽度下量出保留部分（一次挂入 + 按预算截断），离屏 iframe 随即释放。
   const bounded = await buildBoundedContent(container, exportPageBudget(), appCss)
   let scale = 1
   let failedImages = 0
