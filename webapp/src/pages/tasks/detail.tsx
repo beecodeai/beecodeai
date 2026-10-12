@@ -161,7 +161,6 @@ export function TaskDetail() {
     (userId: number) => getUser(userId)?.displayName ?? '未知用户',
     [getUser],
   )
-  const currentUserId = useOptionalAppRuntime()?.user?.id
   const heightEstimates = useMemo(
     () => estimateTaskDisplayItems(displayItems, getAgentName),
     [displayItems, getAgentName],
@@ -313,7 +312,6 @@ export function TaskDetail() {
               taskId={id!}
               getAgentName={getAgentName}
               getUserName={getUserName}
-              currentUserId={currentUserId}
               onMentionClick={handleMentionClick}
               onRetry={handleRetry}
               expandedComments={expandedComments}

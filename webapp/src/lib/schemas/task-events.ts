@@ -130,4 +130,6 @@ export interface TaskConfig {
   autoFollowUpEnabled: boolean
   autoFollowUpLastActivityAt: number | null
   fileAccessPaths?: Record<string, string>
+  /** 描述里显式 Markdown 变更链接（仅详情返回） */
+  pullRequestLinks?: PullRequestLink[]
 }

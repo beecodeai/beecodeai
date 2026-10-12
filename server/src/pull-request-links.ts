@@ -28,11 +28,15 @@ export function extractPullRequestLinks(content: string): PullRequestLink[] {
 export async function enrichPullRequestLinks(
   db: ServerOrm,
   rows: Array<Record<string, unknown>>,
+  contentField = 'content',
 ): Promise<Array<Record<string, unknown>>> {
-  const extracted = rows.map((row) => ({
-    row,
-    links: typeof row.content === 'string' ? extractPullRequestLinks(row.content) : [],
-  }))
+  const extracted = rows.map((row) => {
+    const content = row[contentField]
+    return {
+      row,
+      links: typeof content === 'string' ? extractPullRequestLinks(content) : [],
+    }
+  })
   const urls = [
     ...new Set(extracted.flatMap((entry) => entry.links.map((link) => link.canonicalUrl))),
   ]

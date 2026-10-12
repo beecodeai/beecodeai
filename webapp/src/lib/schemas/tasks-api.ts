@@ -1,3 +1,5 @@
+import type { PullRequestLink } from './task-events.js'
+
 /**
  * Task 类型 — 任务驱动 APP 的 Task RPC API
  */
@@ -45,6 +47,8 @@ export interface TaskResponse {
   /** 任务引用的 repo ID 列表（从 markdown mention 解析投影，去重） */
   referencedRepoIds?: number[]
   fileAccessPaths?: Record<string, string>
+  /** 描述里显式 Markdown 变更链接（仅详情返回，带最新快照状态） */
+  pullRequestLinks?: PullRequestLink[]
 }
 
 export interface CreateTaskParams {

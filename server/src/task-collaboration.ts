@@ -2,6 +2,7 @@ import { and, eq, inArray, sql } from 'drizzle-orm'
 import { taskRow } from './business-shared.js'
 import type { ServerOrm } from './db/database.js'
 import { agents, computers, repos, taskUserStates, users } from './db/schema.js'
+import { enrichPullRequestLinks } from './pull-request-links.js'
 import {
   ownerAccessDeniedTaskIds,
   type RepoReadActor,
@@ -181,7 +182,7 @@ export async function taskUserSnapshot(
   userId: number | null,
   task: { id: number } & Record<string, unknown>,
 ) {
-  const [state, denied] = await Promise.all([
+  const [state, denied, [enriched]] = await Promise.all([
     userId === null ? Promise.resolve(undefined) : loadTaskUserState(db, userId, task.id),
     ownerAccessDeniedTaskIds(db, [
       {
@@ -190,9 +191,12 @@ export async function taskUserSnapshot(
         ownerUserId: task.ownerUserId == null ? null : Number(task.ownerUserId),
       },
     ]),
+    enrichPullRequestLinks(db, [task], 'description'),
   ])
   return {
     ...taskRow(task),
+    // 描述里的显式 Markdown 变更链接与评论同源：服务端抽取并带上最新快照状态。
+    ...(enriched?.pullRequestLinks ? { pullRequestLinks: enriched.pullRequestLinks } : {}),
     ownerAccessDenied: denied.has(Number(task.id)),
     ...userStateFields(state),
   }

@@ -156,4 +156,54 @@ describe('TaskDisplayItemContent', () => {
     )
     expect(screen.getByText('合并中')).toBeInTheDocument()
   })
+
+  it('normalizes the task description into CommentCard and renders its PR link as a card', () => {
+    const href = 'https://github.com/acme/app/pull/42'
+    const link = {
+      href,
+      canonicalUrl: href,
+      platform: 'github',
+      host: 'github.com',
+      repositoryPath: 'acme/app',
+      number: 42,
+    }
+    useTaskStore.setState({
+      pullRequestStates: {
+        [pullRequestProjectionKey(link)]: {
+          state: 'open',
+          lastRefreshedAt: 1,
+          merging: true,
+        },
+      },
+    })
+    const onPullRequestClick = vi.fn()
+    render(
+      <MemoryRouter>
+        <TaskDisplayItemContent
+          item={{
+            type: 'task_description',
+            id: '42__description',
+            description: `请合并这个变更：[PR](${href})`,
+            createdAt: 1,
+            createdByUserId: null,
+            pullRequestLinks: [link],
+          }}
+          taskId={42}
+          getAgentName={(agentId) => String(agentId)}
+          getUserName={(userId) => `用户${userId}`}
+          onMentionClick={vi.fn()}
+          onRetry={vi.fn()}
+          expanded={false}
+          onToggleExpand={vi.fn()}
+          onPullRequestClick={onPullRequestClick}
+          onPreviewRequest={vi.fn()}
+        />
+      </MemoryRouter>,
+    )
+    expect(document.querySelectorAll('.comment-card-container')).toHaveLength(1)
+    expect(screen.getByText('变更 #42')).toBeInTheDocument()
+    expect(screen.getByText('合并中')).toBeInTheDocument()
+    screen.getByRole('button', { name: 'GitHub 变更 acme/app 42' }).click()
+    expect(onPullRequestClick).toHaveBeenCalledTimes(1)
+  })
 })
