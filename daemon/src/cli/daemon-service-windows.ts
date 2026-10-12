@@ -535,22 +535,30 @@ export class WindowsDaemonService {
 
   async uninstall(): Promise<WindowsDaemonServiceResult> {
     await this.stopIfInstalled()
+    // Unregister-ScheduledTask 同步生效，进程已由 stop 清掉；这里只做一次兜底扫描与强杀，
+    // 不再逐轮冷启动 PowerShell。
     await this.dependencies.runPowerShell(
       `Unregister-ScheduledTask -TaskName ${quotePowerShell(this.dependencies.taskName)} -Confirm:$false -ErrorAction Stop`,
     )
-    let gone = false
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      const taskState = await this.dependencies.readTaskState()
-      const processIds = this.dependencies.readInstallationProcessIds
-        ? await this.dependencies.readInstallationProcessIds()
-        : []
-      if (taskState === 'Absent' && processIds.length === 0) {
-        gone = true
-        break
-      }
+    // Unregister 通常同步生效；任务态只在 Scheduler 滞后时才重试，进程扫描不再逐轮执行。
+    let taskState = await this.dependencies.readTaskState()
+    for (let attempt = 0; attempt < 20 && taskState !== 'Absent'; attempt += 1) {
       await new Promise((resolve) => setTimeout(resolve, 100))
+      taskState = await this.dependencies.readTaskState()
     }
-    if (!gone) throw new Error('Windows daemon task did not unregister within 2 seconds')
+    const leftovers = (await this.dependencies.readInstallationProcessIds?.()) ?? []
+    if (leftovers.length > 0) {
+      await this.dependencies.runPowerShell(
+        `Stop-Process -Id ${leftovers.join(',')} -Force -ErrorAction SilentlyContinue`,
+      )
+      const remaining = (await this.dependencies.readInstallationProcessIds?.()) ?? []
+      if (remaining.length > 0) {
+        throw new Error('Windows daemon task did not unregister within 2 seconds')
+      }
+    }
+    if (taskState !== 'Absent') {
+      throw new Error('Windows daemon task did not unregister within 2 seconds')
+    }
     if (this.dependencies.removeDeploymentMarker) {
       await this.dependencies.removeDeploymentMarker()
     }
