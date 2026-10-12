@@ -1,5 +1,13 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover'
-import { Check, Copy, Download, ExternalLink, FileWarning, MoreHorizontal } from 'lucide-react'
+import {
+  Check,
+  Copy,
+  Download,
+  ExternalLink,
+  FileDown,
+  FileWarning,
+  MoreHorizontal,
+} from 'lucide-react'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer'
@@ -88,12 +96,16 @@ function PreviewActions({
   mode,
   content,
   onModeChange,
+  onExportPdf,
+  exporting,
 }: {
   target: Extract<AttachmentPreviewTarget, { kind: 'text' }>
   onClose: () => void
   mode: PreviewMode | null
   content: string | null
   onModeChange: (mode: PreviewMode) => void
+  onExportPdf?: () => void
+  exporting?: boolean
 }) {
   const { copy: copyContent, copied: copiedContent } = useClipboard()
   const { copy: copyLink, copied: copiedLink } = useClipboard()
@@ -142,6 +154,12 @@ function PreviewActions({
               {copiedContent ? <Check size={16} /> : <Copy size={16} />}
               <span>{copiedContent ? '已复制' : '复制全文'}</span>
             </MenuButton>
+            {onExportPdf && (
+              <MenuButton disabled={exporting} onClick={onExportPdf}>
+                <FileDown size={16} className="shrink-0 text-slate-400" />
+                <span>{exporting ? '正在导出…' : '导出 PDF'}</span>
+              </MenuButton>
+            )}
             <div className="my-1 border-t border-slate-100" />
           </>
         )}
@@ -252,6 +270,52 @@ export function TextAttachmentPreviewContent({
     [onPreviewRequest, imageGallery],
   )
 
+  const exportContainerRef = useRef<HTMLDivElement>(null)
+  const [exporting, setExporting] = useState(false)
+  const handleExportPdf = useCallback(() => {
+    const node = exportContainerRef.current
+    if (!node || exporting) return
+    setExporting(true)
+    const toastId = toast.loading('正在生成 PDF…')
+    void (async () => {
+      try {
+        const { generateMarkdownPdf, derivePdfFilename } = await import('./export-markdown-pdf')
+        const fileName = derivePdfFilename(target.filename)
+        const { base64, failedImages, truncated, exportedPages, webPrinted } =
+          await generateMarkdownPdf(node, fileName)
+        const truncationNotice = truncated ? `（文档较长，已导出约 ${exportedPages} 页内容）` : ''
+        if (webPrinted) {
+          toast.dismiss(toastId)
+          toast.success('已打开打印对话框', {
+            description: `选择“另存为 PDF”保存${truncationNotice}`,
+          })
+          return
+        }
+        if (!base64) throw new Error('PDF 生成失败')
+        const { saveLocalBinary } = await import('@/plugins/file-download')
+        const savedName = await saveLocalBinary(base64, fileName, 'application/pdf')
+        toast.dismiss(toastId)
+        if (failedImages > 0) {
+          toast.warning('已导出 PDF', {
+            description: `${failedImages} 张图片未能加载，已用占位${truncationNotice}`,
+          })
+        } else {
+          // 保存通道（iOS/Web/Android）不再各自 toast，这里统一提示并带上位置，避免叠两个。
+          const { localBinaryLocationLabel } = await import('@/plugins/file-download')
+          toast.success('已导出 PDF', {
+            description: `${savedName} · 已保存到${localBinaryLocationLabel()}${truncationNotice}`,
+          })
+        }
+      } catch (cause) {
+        toast.dismiss(toastId)
+        toast.error(errorText(cause, '导出 PDF 失败'))
+        console.error(cause, '[export-pdf] failed')
+      } finally {
+        setExporting(false)
+      }
+    })()
+  }, [exporting, target.filename])
+
   useEffect(() => {
     if (pullRequestLinks || !isMarkdown || content === null) {
       setResolvedPullRequestLinks((current) => (current.length === 0 ? current : []))
@@ -355,7 +419,7 @@ export function TextAttachmentPreviewContent({
       }
     } else {
       body = (
-        <div className="flex-1 overflow-auto">
+        <div ref={exportContainerRef} className="flex-1 overflow-auto">
           <MarkdownRenderer
             content={content}
             className="p-4"
@@ -388,6 +452,12 @@ export function TextAttachmentPreviewContent({
             mode={status === 'ready' && supportsModeSwitch ? mode : null}
             content={status === 'ready' ? content : null}
             onModeChange={setMode}
+            onExportPdf={
+              status === 'ready' && isMarkdown && content !== null && content.trim() !== ''
+                ? handleExportPdf
+                : undefined
+            }
+            exporting={exporting}
           />
         }
       />

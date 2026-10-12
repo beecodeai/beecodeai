@@ -34,12 +34,19 @@ export interface DownloadResult {
 export interface SaveLocalFileResult {
   status: string
   uri?: string
+  /** 实际落盘文件名（同名冲突时 MediaStore 会自动加 (n)）。 */
+  filename?: string
 }
 
 /** Plugin method signatures matching the Android implementation */
 export interface FileDownloadPlugin {
   enqueueDownload(opts: EnqueueDownloadOptions): Promise<DownloadResult>
-  saveLocalFile(opts: { text: string; filename: string }): Promise<SaveLocalFileResult>
+  saveLocalFile(opts: {
+    text?: string
+    base64?: string
+    filename: string
+    mimeType?: string
+  }): Promise<SaveLocalFileResult>
 }
 
 const IOS_DOWNLOAD_LOCATION = `文件 > 在我的 iPhone/iPad 上 > ${deploymentDisplayName(APP_ENV)}`
@@ -198,7 +205,6 @@ function saveWebText(text: string, filename: string): void {
   anchor.remove()
   // 延迟释放，避免部分浏览器还没开始下载就失效
   setTimeout(() => URL.revokeObjectURL(url), 0)
-  toast.success('已导出', { description: filename })
 }
 
 /**
@@ -210,11 +216,11 @@ function saveWebText(text: string, filename: string): void {
  *
  * 与 enqueueDownload 不同：这里不经过 URL，内容由调用方直接提供。
  */
-export async function saveLocalText(text: string, filename: string): Promise<void> {
+export async function saveLocalText(text: string, filename: string): Promise<string> {
   const safeName = sanitizeFilename(filename)
   if (!isCapacitor()) {
     saveWebText(text, safeName)
-    return
+    return safeName
   }
   if (Capacitor.getPlatform() === 'ios') {
     const { Directory, Encoding, Filesystem } = await import('@capacitor/filesystem')
@@ -225,10 +231,72 @@ export async function saveLocalText(text: string, filename: string): Promise<voi
       encoding: Encoding.UTF8,
       recursive: true,
     })
-    toast.success(`已保存到 ${IOS_DOWNLOAD_LOCATION}`, { description: safeName })
-    return
+    return safeName
   }
-  await getFileDownloadPlugin().saveLocalFile({ text, filename: safeName })
+  const result = await getFileDownloadPlugin().saveLocalFile({ text, filename: safeName })
+  return result.filename || safeName
+}
+
+/** Web：base64 → Blob → 隐藏 <a download>。 */
+function saveWebBinary(base64: string, filename: string, mimeType: string): void {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index)
+  }
+  const blob = new Blob([bytes], { type: mimeType })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = filename
+  anchor.rel = 'noopener'
+  anchor.style.display = 'none'
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 0)
+}
+
+/**
+ * Save in-memory binary (base64) to a user-reachable file.
+ *
+ * - Android: native saveLocalFile 的 base64 分支，经 MediaStore 写公共「下载」目录。
+ * - iOS: Capacitor Filesystem writeFile（base64）到 App Documents（Files 可见）。
+ * - Web: Blob + 隐藏 <a download>。
+ */
+/** 保存位置的人话说明（供调用方统一 toast，各平台文案不同）。 */
+export function localBinaryLocationLabel(): string {
+  if (!isCapacitor()) return '浏览器下载'
+  if (Capacitor.getPlatform() === 'ios') return `文件 App → ${IOS_DOWNLOAD_LOCATION}`
+  return '「下载」'
+}
+
+export async function saveLocalBinary(
+  base64: string,
+  filename: string,
+  mimeType: string,
+): Promise<string> {
+  const safeName = sanitizeFilename(filename)
+  if (!isCapacitor()) {
+    saveWebBinary(base64, safeName, mimeType)
+    return safeName
+  }
+  if (Capacitor.getPlatform() === 'ios') {
+    const { Directory, Filesystem } = await import('@capacitor/filesystem')
+    await Filesystem.writeFile({
+      directory: Directory.Documents,
+      path: safeName,
+      data: base64,
+      recursive: true,
+    })
+    return safeName
+  }
+  const result = await getFileDownloadPlugin().saveLocalFile({
+    base64,
+    filename: safeName,
+    mimeType,
+  })
+  return result.filename || safeName
 }
 
 /**

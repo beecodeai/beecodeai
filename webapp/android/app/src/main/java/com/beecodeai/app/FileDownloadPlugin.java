@@ -2,6 +2,7 @@ package com.beecodeai.app;
 
 import android.app.DownloadManager;
 import android.content.BroadcastReceiver;
+import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -135,71 +136,125 @@ public class FileDownloadPlugin extends Plugin {
      */
     @PluginMethod
     public void saveLocalFile(PluginCall call) {
-        String text = call.getString("text");
-        if (text == null) {
-            call.reject("text is required");
-            return;
-        }
         String filename = call.getString("filename");
         if (filename == null || filename.isEmpty()) {
             filename = "diagnostics.log";
         }
 
+        // Two payload shapes share this method: base64 bytes (binary exports such as
+        // PDF) and plain text (diagnostics logs). base64 wins when both are present.
+        String base64 = call.getString("base64");
+        byte[] data;
+        String mimeType;
+        if (base64 != null) {
+            try {
+                data = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
+            } catch (IllegalArgumentException e) {
+                call.reject("base64 is invalid");
+                return;
+            }
+            mimeType = call.getString("mimeType");
+            if (mimeType == null || mimeType.isEmpty()) {
+                mimeType = "application/octet-stream";
+            }
+        } else {
+            String text = call.getString("text");
+            if (text == null) {
+                call.reject("base64 or text is required");
+                return;
+            }
+            data = text.getBytes(StandardCharsets.UTF_8);
+            mimeType = call.getString("mimeType");
+            if (mimeType == null || mimeType.isEmpty()) {
+                mimeType = "text/plain";
+            }
+        }
+
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                saveToPublicDownloads(call, text, filename);
+                saveToPublicDownloads(call, data, filename, mimeType);
             } else {
-                saveToAppDocuments(call, text, filename);
+                saveToAppDocuments(call, data, filename);
             }
         } catch (Exception e) {
             call.reject("Save failed: " + e.getMessage());
         }
     }
 
-    private void saveToPublicDownloads(PluginCall call, String text, String filename) throws IOException {
-        ContentValues values = new ContentValues();
-        values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
-        values.put(MediaStore.Downloads.MIME_TYPE, "text/plain");
-        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
-        values.put(MediaStore.Downloads.IS_PENDING, 1);
-
+    private void saveToPublicDownloads(PluginCall call, byte[] data, String filename, String mimeType) throws IOException {
+        ContentResolver resolver = getContext().getContentResolver();
         Uri collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-        Uri item = getContext().getContentResolver().insert(collection, values);
+
+        // 同名孤儿/冲突行会让 insert 返回 null；用唯一后缀重试，保证总能落盘。
+        Uri item = null;
+        String savedName = filename;
+        for (int attempt = 1; attempt <= 5 && item == null; attempt++) {
+            savedName = attempt == 1 ? filename : withSuffix(filename, attempt);
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, savedName);
+            values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
+            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            values.put(MediaStore.Downloads.IS_PENDING, 1);
+            item = resolver.insert(collection, values);
+        }
         if (item == null) {
             throw new IOException("Failed to create download entry");
         }
 
-        try (OutputStream output = getContext().getContentResolver().openOutputStream(item)) {
+        try (OutputStream output = resolver.openOutputStream(item)) {
             if (output == null) {
                 throw new IOException("Failed to open output stream");
             }
-            output.write(text.getBytes(StandardCharsets.UTF_8));
+            output.write(data);
+        } catch (Exception e) {
+            // 写失败必须清掉 IS_PENDING=1 的挂起行，否则同名后续 insert 会一直失败。
+            resolver.delete(item, null, null);
+            throw e instanceof IOException ? (IOException) e : new IOException(e);
         }
 
         ContentValues done = new ContentValues();
         done.put(MediaStore.Downloads.IS_PENDING, 0);
-        getContext().getContentResolver().update(item, done, null, null);
+        resolver.update(item, done, null, null);
 
-        Toast.makeText(getContext(), "已保存到 下载/" + filename, Toast.LENGTH_LONG).show();
+        // 同名冲突时 MediaStore 会自动改名（name (1).pdf），查回实际落盘名返回给调用方。
+        String actualName = savedName;
+        try (Cursor cursor = resolver.query(item, new String[]{MediaStore.Downloads.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                String queried = cursor.getString(0);
+                if (queried != null && !queried.isEmpty()) {
+                    actualName = queried;
+                }
+            }
+        }
         JSObject result = new JSObject();
         result.put("status", "saved");
         result.put("uri", item.toString());
+        result.put("filename", actualName);
         call.resolve(result);
     }
 
-    private void saveToAppDocuments(PluginCall call, String text, String filename) throws IOException {
+    /** 给文件名加唯一后缀：name.pdf -> name (2).pdf。 */
+    private static String withSuffix(String filename, int index) {
+        int dot = filename.lastIndexOf('.');
+        if (dot <= 0) {
+            return filename + " (" + index + ")";
+        }
+        return filename.substring(0, dot) + " (" + index + ")" + filename.substring(dot);
+    }
+
+    private void saveToAppDocuments(PluginCall call, byte[] data, String filename) throws IOException {
         File dir = getContext().getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS);
         if (dir == null) {
             throw new IOException("External storage unavailable");
         }
         File target = new File(dir, filename);
         try (FileOutputStream output = new FileOutputStream(target)) {
-            output.write(text.getBytes(StandardCharsets.UTF_8));
+            output.write(data);
         }
-        Toast.makeText(getContext(), "已保存到 " + target.getAbsolutePath(), Toast.LENGTH_LONG).show();
         JSObject result = new JSObject();
         result.put("status", "saved");
         result.put("uri", Uri.fromFile(target).toString());
+        result.put("filename", filename);
         call.resolve(result);
     }
 
