@@ -236,6 +236,7 @@ describe('Windows daemon scheduled task service', () => {
       taskState: 'Ready',
       health: false,
       registered: false,
+      localStatus: { body: null, port: null, portError: null, httpError: null, httpStatus: null },
     })
   })
 
@@ -356,6 +357,35 @@ describe('Windows daemon scheduled task service', () => {
         'http://127.0.0.1:43999/api/daemon/status',
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       )
+    } finally {
+      runtimeState.current = null
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('exposes the single local probe result and derives health/registered from it', async () => {
+    runtimeState.current = { port: 43999, instanceId: 'inst-1', pid: 1, buildId: 'b', startedAt: 0 }
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            status: 'ok',
+            instanceId: 'inst-1',
+            computerControl: { register: { state: 'registered' } },
+          }),
+          { status: 200 },
+        ),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      const service = createWindowsDaemonService('C:\\BeeCodeAI-v6', 'C:\\Users\\alice', 'v6')
+
+      const status = await service.status()
+
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(status.health).toBe(true)
+      expect(status.registered).toBe(true)
+      expect(status.localStatus.body).toMatchObject({ instanceId: 'inst-1' })
     } finally {
       runtimeState.current = null
       vi.unstubAllGlobals()

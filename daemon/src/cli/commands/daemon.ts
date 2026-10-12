@@ -997,7 +997,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         runtime.platform === 'win32' ? windowsDeployment(runtime.env) : getDeployment()
       const explicitPort = parseDeploymentPort(opts.port)
       if (runtime.platform === 'win32') {
-        const statusData = await windowsDaemonService(deployment).status()
+        const statusData = await windowsDaemonService(deployment).status({ explicitPort })
         const config = await readComputerConfig(
           installConfigPath(homedir(), runtime.env, deployment),
         )
@@ -1005,30 +1005,15 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           statusData,
           config,
         )
-        const published = publishedRuntimeStateFor(explicitPort, deployment, homedir())
-        const port = explicitPort ?? published?.port
-        if (port === undefined) {
-          enrichedStatus.port_error = '运行端口未发布（daemon.runtime.json 不存在）'
-        } else {
-          enrichedStatus.port = port
-          try {
-            const response = await fetchImpl(`http://127.0.0.1:${port}/api/daemon/status`, {
-              signal: AbortSignal.timeout(1500),
-            })
-            if (response.ok) {
-              const body = (await response.json()) as Record<string, unknown>
-              if (published && body.instanceId !== published.instanceId) {
-                enrichedStatus.port_error = '运行端口已过期（instanceId 不匹配）'
-              } else {
-                Object.assign(enrichedStatus, body)
-              }
-            } else {
-              enrichedStatus.httpStatus = response.status
-            }
-          } catch (error) {
-            enrichedStatus.http_error = error instanceof Error ? error.message : String(error)
-          }
-        }
+        const localStatus = statusData.localStatus
+        if (localStatus.body) Object.assign(enrichedStatus, localStatus.body)
+        // body 合并可能覆盖派生字段，显式补回，保证 CLI --json 的现有消费者不变。
+        enrichedStatus.health = statusData.health
+        enrichedStatus.registered = statusData.registered
+        if (localStatus.port !== null) enrichedStatus.port = localStatus.port
+        if (localStatus.portError) enrichedStatus.port_error = localStatus.portError
+        if (localStatus.httpError) enrichedStatus.http_error = localStatus.httpError
+        if (localStatus.httpStatus !== null) enrichedStatus.httpStatus = localStatus.httpStatus
         output(enrichedStatus, (data) => {
           for (const line of humanizeWindowsDaemonStatus(data as Record<string, unknown>)) {
             write(line)

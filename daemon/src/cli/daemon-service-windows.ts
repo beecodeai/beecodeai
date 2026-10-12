@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { probeDaemonStatus } from './shared'
+import { probeDaemonStatus, readDeploymentRuntimeState } from './shared'
 
 export function windowsTaskName(deployment: string): string {
   return `BeeCodeAI Daemon ${deployment}`
@@ -21,12 +21,36 @@ export interface WindowsDaemonServiceResult {
   taskRegistered?: boolean
 }
 
+/** 一次本地 /api/daemon/status 探测的原始 body 与失败原因。 */
+export interface WindowsLocalStatus {
+  body: Record<string, unknown> | null
+  port: number | null
+  portError: string | null
+  httpError: string | null
+  httpStatus: number | null
+}
+
+const EMPTY_LOCAL_STATUS: WindowsLocalStatus = {
+  body: null,
+  port: null,
+  portError: null,
+  httpError: null,
+  httpStatus: null,
+}
+
+function registerStateFrom(body: Record<string, unknown> | null): string | null {
+  const register = (body?.computerControl as { register?: { state?: string } } | undefined)
+    ?.register
+  return register?.state ?? null
+}
+
 export interface WindowsDaemonServiceStatus extends WindowsDaemonServiceResult {
   mode: 'scheduled-task'
   enabled: boolean
   taskState: WindowsTaskState
   health: boolean
   registered: boolean
+  localStatus: WindowsLocalStatus
 }
 
 export interface WindowsDaemonServiceDependencies {
@@ -41,6 +65,8 @@ export interface WindowsDaemonServiceDependencies {
   readTaskEnabled?: () => Promise<boolean>
   readHealth: () => Promise<boolean>
   readRegistered?: () => Promise<boolean>
+  /** 一次本地探测；提供时 status() 不再分别调用 readHealth/readRegistered。 */
+  readLocalStatus?: (explicitPort?: number) => Promise<WindowsLocalStatus>
   readInstallationProcessIds?: () => Promise<number[]>
   writeDeploymentMarker?: () => Promise<void>
   removeDeploymentMarker?: () => Promise<void>
@@ -340,11 +366,32 @@ export function createWindowsDaemonService(
       return output.trim() === 'True'
     },
     readHealth: async () => (await probePublishedStatus()) !== null,
-    readRegistered: async () => {
-      const body = await probePublishedStatus()
-      const register = (body?.computerControl as { register?: { state?: string } } | undefined)
-        ?.register
-      return register?.state === 'registered'
+    readLocalStatus: async (explicitPort?: number) => {
+      const published =
+        explicitPort === undefined ? readDeploymentRuntimeState(deployment, home) : null
+      const port = explicitPort ?? published?.port
+      if (port === undefined) {
+        return { ...EMPTY_LOCAL_STATUS, portError: '运行端口未发布（daemon.runtime.json 不存在）' }
+      }
+      try {
+        const response = await fetch(`http://127.0.0.1:${port}/api/daemon/status`, {
+          signal: AbortSignal.timeout(1500),
+        })
+        if (!response.ok) {
+          return { ...EMPTY_LOCAL_STATUS, port, httpStatus: response.status }
+        }
+        const body = (await response.json()) as Record<string, unknown>
+        if (published && body.instanceId !== published.instanceId) {
+          return { ...EMPTY_LOCAL_STATUS, port, portError: '运行端口已过期（instanceId 不匹配）' }
+        }
+        return { ...EMPTY_LOCAL_STATUS, body, port }
+      } catch (error) {
+        return {
+          ...EMPTY_LOCAL_STATUS,
+          port,
+          httpError: error instanceof Error ? error.message : String(error),
+        }
+      }
     },
     readInstallationProcessIds: async () => {
       if (process.platform !== 'win32') return []
@@ -506,12 +553,19 @@ export class WindowsDaemonService {
     return { service: this.dependencies.taskName, active: false }
   }
 
-  async status(): Promise<WindowsDaemonServiceStatus> {
+  async status(options: { explicitPort?: number } = {}): Promise<WindowsDaemonServiceStatus> {
     const taskState = await this.dependencies.readTaskState()
-    const health = await this.dependencies.readHealth()
-    const registered = this.dependencies.readRegistered
-      ? await this.dependencies.readRegistered()
-      : false
+    const localStatus = this.dependencies.readLocalStatus
+      ? await this.dependencies.readLocalStatus(options.explicitPort)
+      : EMPTY_LOCAL_STATUS
+    const health = this.dependencies.readLocalStatus
+      ? localStatus.body !== null
+      : await this.dependencies.readHealth()
+    const registered = this.dependencies.readLocalStatus
+      ? registerStateFrom(localStatus.body) === 'registered'
+      : this.dependencies.readRegistered
+        ? await this.dependencies.readRegistered()
+        : false
     return {
       service: this.dependencies.taskName,
       active: taskState === 'Running' && health && registered,
@@ -526,6 +580,7 @@ export class WindowsDaemonService {
       taskState,
       health,
       registered,
+      localStatus,
     }
   }
 
