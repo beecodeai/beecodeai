@@ -2,6 +2,7 @@ package com.beecodeai.app;
 
 import android.app.DownloadManager;
 import android.content.BroadcastReceiver;
+import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
@@ -181,34 +182,54 @@ public class FileDownloadPlugin extends Plugin {
     }
 
     private void saveToPublicDownloads(PluginCall call, byte[] data, String filename, String mimeType) throws IOException {
-        ContentValues values = new ContentValues();
-        values.put(MediaStore.Downloads.DISPLAY_NAME, filename);
-        values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
-        values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
-        values.put(MediaStore.Downloads.IS_PENDING, 1);
-
+        ContentResolver resolver = getContext().getContentResolver();
         Uri collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
-        Uri item = getContext().getContentResolver().insert(collection, values);
+
+        // 同名孤儿/冲突行会让 insert 返回 null；用唯一后缀重试，保证总能落盘。
+        Uri item = null;
+        String savedName = filename;
+        for (int attempt = 1; attempt <= 5 && item == null; attempt++) {
+            savedName = attempt == 1 ? filename : withSuffix(filename, attempt);
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.Downloads.DISPLAY_NAME, savedName);
+            values.put(MediaStore.Downloads.MIME_TYPE, mimeType);
+            values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            values.put(MediaStore.Downloads.IS_PENDING, 1);
+            item = resolver.insert(collection, values);
+        }
         if (item == null) {
             throw new IOException("Failed to create download entry");
         }
 
-        try (OutputStream output = getContext().getContentResolver().openOutputStream(item)) {
+        try (OutputStream output = resolver.openOutputStream(item)) {
             if (output == null) {
                 throw new IOException("Failed to open output stream");
             }
             output.write(data);
+        } catch (Exception e) {
+            // 写失败必须清掉 IS_PENDING=1 的挂起行，否则同名后续 insert 会一直失败。
+            resolver.delete(item, null, null);
+            throw e instanceof IOException ? (IOException) e : new IOException(e);
         }
 
         ContentValues done = new ContentValues();
         done.put(MediaStore.Downloads.IS_PENDING, 0);
-        getContext().getContentResolver().update(item, done, null, null);
+        resolver.update(item, done, null, null);
 
-        Toast.makeText(getContext(), "已保存到 下载/" + filename, Toast.LENGTH_LONG).show();
+        Toast.makeText(getContext(), "已保存到 下载/" + savedName, Toast.LENGTH_LONG).show();
         JSObject result = new JSObject();
         result.put("status", "saved");
         result.put("uri", item.toString());
         call.resolve(result);
+    }
+
+    /** 给文件名加唯一后缀：name.pdf -> name (2).pdf。 */
+    private static String withSuffix(String filename, int index) {
+        int dot = filename.lastIndexOf('.');
+        if (dot <= 0) {
+            return filename + " (" + index + ")";
+        }
+        return filename.substring(0, dot) + " (" + index + ")" + filename.substring(dot);
     }
 
     private void saveToAppDocuments(PluginCall call, byte[] data, String filename) throws IOException {
