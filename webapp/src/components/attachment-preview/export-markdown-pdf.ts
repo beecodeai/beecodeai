@@ -206,19 +206,34 @@ async function settleImages(root: HTMLElement): Promise<void> {
 export async function buildBoundedContent(
   preview: HTMLElement,
   maxPages: number,
+  appCss: string,
 ): Promise<BoundedContent> {
   const previewContent = (preview.querySelector('.markdown-body') ?? preview) as HTMLElement
   const blocks = Array.from(previewContent.children)
+  // 测量必须与打印同一套 CSS、同一宽度：在离屏 iframe 里注入 appCss + printCss，
+  // 内容宽固定 A4 版心 643px，量出的高度才与打印页数一致。
+  const frame = document.createElement('iframe')
+  frame.setAttribute('aria-hidden', 'true')
+  frame.style.cssText = `position: fixed; left: -100000px; top: 0; width: ${A4_CONTENT_WIDTH_PX}px; height: 1200px; border: 0;`
+  document.body.appendChild(frame)
+  const frameDocument = frame.contentDocument
+  if (!frameDocument) {
+    frame.remove()
+    throw new Error('测量容器不可用')
+  }
+  frameDocument.open()
+  frameDocument.write(
+    `<!doctype html><html><head><meta charset="utf-8"><style>${appCss}\n${printCss}</style></head><body></body></html>`,
+  )
+  frameDocument.close()
   const holder = previewContent.cloneNode(false) as HTMLElement
   holder.removeAttribute('style')
+  frameDocument.body.appendChild(holder)
+  // 一次挂入全部顶层块（负责人确认），按页数预算截断后再释放。
   for (const block of blocks) holder.appendChild(prepareBlock(block))
-  // 只有参与布局的元素才有高度；挂到与打印同宽（A4 版心 643px）的离屏容器里量高度。
-  const measurer = document.createElement('div')
-  measurer.style.cssText = `position: fixed; left: -100000px; top: 0; width: ${A4_CONTENT_WIDTH_PX}px;`
-  measurer.appendChild(holder)
-  document.body.appendChild(measurer)
   try {
     await settleImages(holder)
+    if (frameDocument.fonts) await frameDocument.fonts.ready.catch(() => undefined)
     const maxHeight = maxPages * A4_CONTENT_HEIGHT_PX
     if (holder.scrollHeight > maxHeight && holder.children.length > 1) {
       // 按比例先砍一大刀，再收敛到边界（避免逐块测量）。
@@ -238,8 +253,8 @@ export async function buildBoundedContent(
       exportedPages,
     }
   } finally {
-    // 序列化后立即释放离屏容器（打印阶段只多一份隐藏 WebView）。
-    measurer.remove()
+    // 拿到 HTML 串立即释放离屏 iframe（打印阶段只多一份隐藏 WebView）。
+    frame.remove()
   }
 }
 
@@ -498,7 +513,7 @@ export function isValidPdfBase64(base64: string): boolean {
 async function printHtmlOnWeb(html: string): Promise<void> {
   const frame = document.createElement('iframe')
   frame.setAttribute('aria-hidden', 'true')
-  frame.style.cssText = 'position: fixed; right: 0; bottom: 0; width: 1px; height: 1px; border: 0;'
+  frame.style.cssText = `position: fixed; right: 0; bottom: 0; width: ${A4_CONTENT_WIDTH_PX}px; height: 1200px; border: 0; opacity: 0; pointer-events: none;`
   document.body.appendChild(frame)
   const frameDocument = frame.contentDocument
   if (!frameDocument) {
@@ -508,8 +523,10 @@ async function printHtmlOnWeb(html: string): Promise<void> {
   frameDocument.open()
   frameDocument.write(html)
   frameDocument.close()
-  // 等布局与（可能的）字体就绪后再唤起打印对话框。
-  await new Promise((resolve) => setTimeout(resolve, 350))
+  // 等图片与字体就绪后再唤起打印对话框，避免少内容/版式未定。
+  await settleImages(frameDocument.body)
+  if (frameDocument.fonts) await frameDocument.fonts.ready.catch(() => undefined)
+  await new Promise((resolve) => setTimeout(resolve, 200))
   frame.contentWindow?.focus()
   frame.contentWindow?.print()
   // 打印对话框是异步的；延迟移除，避免打断打印。
@@ -554,7 +571,7 @@ export async function generateMarkdownPdf(
   const appCss = collectAppCss()
   const cssBytes = utf8Bytes(appCss)
   // v2：先在 A4 版心宽度下按块增量组装出「保留部分」，离屏容器随即释放。
-  const bounded = await buildBoundedContent(container, exportPageBudget())
+  const bounded = await buildBoundedContent(container, exportPageBudget(), appCss)
   let scale = 1
   let failedImages = 0
   for (let attempt = 1; attempt <= 3; attempt += 1) {
