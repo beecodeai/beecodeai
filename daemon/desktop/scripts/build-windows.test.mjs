@@ -19,6 +19,14 @@ describe('Windows desktop build', () => {
     assert.ok(!script.includes("'--runner'"))
   })
 
+  test('runs makensis as the current user so build outputs are not root-owned', async () => {
+    assert.ok(script.includes('const uid = process.getuid()'))
+    assert.ok(script.includes('const gid = process.getgid()'))
+    assert.ok(script.includes("'--user', `${uid}:${gid}`"))
+    assert.ok(script.includes("'--tmpfs', `/winehome:uid=${uid},gid=${gid}`"))
+    assert.ok(script.includes("'-e', 'HOME=/winehome'"))
+  })
+
   test('writes stable release filenames instead of builder absolute paths', async () => {
     assert.ok(script.includes("file: 'beecodeai.exe'"))
     assert.ok(script.includes("file: 'beecodeai-desktop.exe'"))

@@ -1,6 +1,6 @@
 /** Canonical lifecycle cleanup for one managed Task root. */
 
-import { lstat as defaultLstat, rm as defaultRm } from 'node:fs/promises'
+import { lstat as defaultLstat, rm as defaultRm, unlink as defaultUnlink } from 'node:fs/promises'
 import { taskRoot as defaultTaskRoot } from './task-paths'
 import {
   deleteNestedTaskStorage,
@@ -13,8 +13,10 @@ type CleanupResult = { status: 'cleaned' | 'already-cleaned' }
 type InspectTaskStorage = (taskId: number) => Promise<TaskStorage>
 type DeleteTaskStorage = (taskId: number) => Promise<unknown>
 type DeleteNestedTaskStorage = (taskId: number) => Promise<{ deleted: number }>
-type Lstat = (path: string) => Promise<unknown>
+type LstatResult = { isDirectory(): boolean }
+type Lstat = (path: string) => Promise<LstatResult>
 type Remove = (path: string, options: { recursive: true; force: false }) => Promise<void>
+type Unlink = (path: string) => Promise<void>
 
 export type TaskCleanupReasonCode =
   | 'permission-denied'
@@ -78,6 +80,7 @@ export interface TaskCleanupServiceOptions {
   deleteNestedTaskStorage?: DeleteNestedTaskStorage
   lstat?: Lstat
   rm?: Remove
+  unlink?: Unlink
 }
 
 function isNotFound(error: unknown): boolean {
@@ -97,6 +100,7 @@ export function createTaskCleanupService(
   const removeNestedSubvolumes = options.deleteNestedTaskStorage ?? deleteNestedTaskStorage
   const lstat = options.lstat ?? defaultLstat
   const rm = options.rm ?? defaultRm
+  const unlink = options.unlink ?? defaultUnlink
 
   async function removeDirectory(path: string): Promise<CleanupResult> {
     try {
@@ -111,6 +115,18 @@ export function createTaskCleanupService(
 
   async function cleanup(taskId: number): Promise<CleanupResult> {
     const path = taskRoot(taskId)
+    let stat: LstatResult
+    try {
+      stat = await lstat(path)
+    } catch (error) {
+      if (isNotFound(error)) return { status: 'already-cleaned' }
+      throw error
+    }
+    // 符号链接/普通文件：unlink 删除入口本身，不跟随（不会动链接目标）。
+    if (!stat.isDirectory()) {
+      await unlink(path)
+      return { status: 'cleaned' }
+    }
     const storage = await inspect(taskId)
     if (storage.kind === 'missing') return { status: 'already-cleaned' }
     const storageKind = storage.kind === 'subvolume' ? 'subvolume' : 'directory'

@@ -81,6 +81,7 @@ import {
 } from '../host'
 import { ensureMacOSCodeSignature } from '../launch-daemon'
 import { addPublicCommand } from '../public-command-metadata'
+import { runRootTick } from '../root-tick'
 import type { CliCommandServices } from '../runtime-services'
 import { probeDaemonStatus, readDeploymentRuntimeState } from '../shared'
 import { registerDaemonResourceCommand } from './daemon-resource'
@@ -635,6 +636,19 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       })
       // 本次 run 失败也照常退出（不阻塞下一个 10s tick），但以非零退出码保持可观测。
       if (!report.ok) runtime.writeError(new Error(report.error?.message ?? 'host run failed'))
+    })
+
+  // daemon root-tick --data-root <path>
+  daemon
+    .command('root-tick')
+    .description('以 root 回收待清理任务目录（由 host 每次 run 调用）')
+    .requiredOption('--data-root <path>', '本部署数据根（.beecodeai-<代号>）')
+    .action(async (opts: { dataRoot: string }) => {
+      const report = await runRootTick(opts.dataRoot)
+      output(report, (value) => {
+        const data = value as Awaited<ReturnType<typeof runRootTick>>
+        write(`root-tick: scanned=${data.scanned} cleaned=${data.cleaned} failed=${data.failed}`)
+      })
     })
 
   // daemon inspect --data-root <path> --json

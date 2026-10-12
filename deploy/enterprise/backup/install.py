@@ -24,6 +24,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "bin"))
+# install.py 必须 root 运行；不让 Python 在源码树写 __pycache__（root 属主）。
+sys.dont_write_bytecode = True
 
 from engine.core import (  # noqa: E402
     Config,

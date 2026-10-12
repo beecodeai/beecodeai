@@ -542,6 +542,7 @@ describe('runHostOnce upgrade reporting', () => {
 
     const report = await runHostOnce(dataRoot, {
       platform: 'linux',
+      rootTick: async () => undefined,
       fetchImpl,
       upgrade: {
         recover: async () => ({
@@ -586,6 +587,7 @@ describe('runHostOnce upgrade reporting', () => {
 
     const report = await runHostOnce(dataRoot, {
       platform: 'linux',
+      rootTick: async () => undefined,
       fetchImpl,
       upgrade: {
         recover: async () => ({

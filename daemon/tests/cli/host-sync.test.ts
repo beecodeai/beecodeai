@@ -354,6 +354,7 @@ describe('runHostOnce', () => {
     writeRuntimeState(dataRoot, Number(new URL(statusUrl).port), 'instance-1')
 
     const report = await runHostOnce(dataRoot, {
+      rootTick: async () => undefined,
       upgrade: {
         recover: async () => ({
           present: false,
@@ -385,7 +386,7 @@ describe('runHostOnce', () => {
 
   it('returns a bounded failure report when no connection config exists', async () => {
     const dataRoot = newDataRoot()
-    const report = await runHostOnce(dataRoot)
+    const report = await runHostOnce(dataRoot, { rootTick: async () => undefined })
     expect(report.ok).toBe(false)
     expect(report.error?.code).toBe('HostConfigUnavailable')
     expect(report.log.join('\n')).toContain('host run failed')
@@ -406,7 +407,7 @@ describe('runHostOnce', () => {
     writeUserConfig(dataRoot, serverUrl)
     writeRuntimeState(dataRoot, Number(new URL(statusUrl).port), 'instance-1')
 
-    const report = await runHostOnce(dataRoot)
+    const report = await runHostOnce(dataRoot, { rootTick: async () => undefined })
     expect(report.ok).toBe(true)
     expect(report.action).toBe('none')
     expect(report.installedBuildId).toBeNull()
@@ -418,5 +419,19 @@ describe('runHostOnce', () => {
     expect(report.log.some((line) => line.startsWith('connection config: '))).toBe(false)
     expect(report.log.some((line) => line.startsWith('installed buildId: '))).toBe(false)
     expect(report.log).not.toContain('user config: user config valid')
+  })
+
+  it('invokes root-tick and logs its failure without changing the host outcome', async () => {
+    const dataRoot = newDataRoot()
+    let invoked = 0
+    const report = await runHostOnce(dataRoot, {
+      rootTick: async () => {
+        invoked += 1
+        throw new Error('SIGKILL')
+      },
+    })
+    expect(invoked).toBe(1)
+    expect(report.error?.code).toBe('HostConfigUnavailable')
+    expect(report.log.some((line) => line.startsWith('root-tick failed:'))).toBe(true)
   })
 })

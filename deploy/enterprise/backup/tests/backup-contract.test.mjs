@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {
 	chmodSync,
+	cpSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -430,6 +431,30 @@ test('unwritable status dir is fail-loud, not silent', () => {
 	assert.equal(out.good, false)
 	assert.match(out.goodPath, /\.jsonl$/)
 	assert.match(r.stderr, /cannot create status file/)
+})
+
+test('root entry points do not write __pycache__ into the source tree (task 44049)', () => {
+	const dir = tempDir('bcai-pycache-')
+	const copied = join(dir, 'backup')
+	cpSync(root, copied, { recursive: true })
+	// 不带 -B 运行；修复前 root 运行会在源码树写出 root 属主的 __pycache__。
+	const backup = spawnSync(python, [join(copied, 'bin', 'beecodeai-backup'), 'check', '--bogus'], {
+		encoding: 'utf8',
+	})
+	assert.equal(backup.status, 2, backup.stderr)
+	const install = spawnSync(python, [join(copied, 'install.py'), '--help'], { encoding: 'utf8' })
+	assert.equal(install.status, 0, install.stderr)
+	const caches = []
+	const walk = (dir) => {
+		for (const name of readdirSync(dir)) {
+			const full = join(dir, name)
+			if (!statSync(full).isDirectory()) continue
+			if (name === '__pycache__') caches.push(full)
+			else walk(full)
+		}
+	}
+	walk(copied)
+	assert.deepEqual(caches, [])
 })
 
 test('installer fails loud when systemctl enable/daemon-reload fails', () => {
