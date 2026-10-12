@@ -281,12 +281,17 @@ export function TextAttachmentPreviewContent({
       try {
         const { generateMarkdownPdf, derivePdfFilename } = await import('./export-markdown-pdf')
         const fileName = derivePdfFilename(target.filename)
-        const { base64, failedImages, truncated, exportedPages } = await generateMarkdownPdf(
-          node,
-          fileName,
-        )
+        const { base64, failedImages, truncated, exportedPages, webPrinted } =
+          await generateMarkdownPdf(node, fileName)
+        const truncationNotice = truncated ? `（文档较长，已导出约 ${exportedPages} 页内容）` : ''
+        if (webPrinted) {
+          toast.dismiss(toastId)
+          toast.success('已打开打印对话框', {
+            description: `选择“另存为 PDF”保存${truncationNotice}`,
+          })
+          return
+        }
         if (!base64) throw new Error('PDF 生成失败')
-        const truncationNotice = truncated ? `（文档较长，已导出前 ${exportedPages} 页）` : ''
         const { saveLocalBinary } = await import('@/plugins/file-download')
         await saveLocalBinary(base64, fileName, 'application/pdf')
         toast.dismiss(toastId)

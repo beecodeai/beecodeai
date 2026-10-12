@@ -5,17 +5,24 @@
 
 html,
 body {
-  height: auto !important;
-  overflow: visible !important;
+  height: auto;
+  overflow: visible;
   margin: 0;
   padding: 0;
 }
 
 #root,
 .markdown-body {
-  height: auto !important;
-  overflow: visible !important;
-  max-height: none !important;
+  height: auto;
+  overflow: visible;
+  max-height: none;
+}
+
+/* 打印固定为 A4 版心宽度（170mm ≈ 643px）：
+   不同设备（含电脑端）排版与页数一致，且让「估页」与「打印」同宽。 */
+.markdown-body {
+  width: 643px;
+  max-width: 643px;
 }
 
 * {
@@ -24,16 +31,16 @@ body {
 }
 
 button {
-  display: none !important;
+  display: none;
 }
 
 pre {
-  white-space: pre-wrap !important;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 table {
-  width: 100% !important;
+  width: 100%;
   table-layout: fixed;
 }
 
@@ -42,6 +49,6 @@ tr {
 }
 
 img {
-  max-width: 100% !important;
-  height: auto !important;
+  max-width: 100%;
+  height: auto;
 }

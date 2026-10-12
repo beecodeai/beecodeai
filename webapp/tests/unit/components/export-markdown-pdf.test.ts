@@ -27,7 +27,6 @@ import {
   PdfExportTimeoutError,
   planImageBudget,
   prepareContainerForExport,
-  truncateForExport,
 } from '@/components/attachment-preview/export-markdown-pdf'
 
 const MB = 1024 * 1024
@@ -176,11 +175,15 @@ describe('导出超时（插件挂起不永久卡住）', () => {
   it('插件一直不返回时，两次 60s 超时后抛 PdfExportTimeoutError', async () => {
     vi.useFakeTimers()
     try {
+      mocks.platform = 'android'
       const node = document.createElement('div')
       node.innerHTML = '<p>只有正文，没有图片</p>'
       const pending = generateMarkdownPdf(node, 'a.pdf')
       const assertion = expect(pending).rejects.toBeInstanceOf(PdfExportTimeoutError)
-      await vi.advanceTimersByTimeAsync(60_000 * 2 + 5_000)
+      // 分步推进：先让 v2 的异步组装走到 raceTimeout，再触发 60s 超时。
+      await vi.advanceTimersByTimeAsync(60_000)
+      await vi.advanceTimersByTimeAsync(60_000)
+      await vi.advanceTimersByTimeAsync(5_000)
       await assertion
     } finally {
       vi.useRealTimers()
@@ -191,6 +194,7 @@ describe('空白 PDF 不重复调用插件', () => {
   it('generateOnce 返回空白时每轮只调一次插件（3 轮共 3 次，而非 6 次）', async () => {
     mocks.fromData.mockReset()
     mocks.fromData.mockResolvedValue({ type: 'share', completed: true })
+    mocks.platform = 'android'
     const node = document.createElement('div')
     node.innerHTML = '<p>正文</p>'
     const result = await generateMarkdownPdf(node, 'a.pdf')
@@ -245,41 +249,4 @@ describe('页数包线与硬截断（负责人：超包线硬截前 N 页，不�
     setUserAgent('Mozilla/5.0 (Linux; Android 15; Pixel) Chrome/150.0.0.0')
     expect(weak).toBeLessThanOrEqual(exportPageBudget())
   })
-
-  it('未超包线时不截断', () => {
-    const { preview, clone, previewContent } = makeBlockPair(3, 100)
-    const result = truncateForExport(preview, clone, 5)
-    expect(result.truncated).toBe(false)
-    expect(clone.querySelector('.markdown-body')?.children.length).toBe(3)
-    expect(previewContent.children.length).toBe(3)
-  })
-
-  it('超过包线时只截导出克隆体，不动预览', () => {
-    const { preview, clone, previewContent, cloneContent } = makeBlockPair(10, 1000)
-    const result = truncateForExport(preview, clone, 2)
-    expect(result.truncated).toBe(true)
-    expect(cloneContent.children.length).toBeGreaterThanOrEqual(1)
-    expect(cloneContent.children.length).toBeLessThan(10)
-    expect(previewContent.children.length).toBe(10)
-    expect(preview.querySelector('.markdown-body')?.children.length).toBe(10)
-  })
 })
-
-function makeBlockPair(count: number, blockHeight: number) {
-  const preview = document.createElement('div')
-  const previewContent = document.createElement('div')
-  previewContent.className = 'markdown-body'
-  const clone = document.createElement('div')
-  const cloneContent = document.createElement('div')
-  cloneContent.className = 'markdown-body'
-  for (let index = 0; index < count; index += 1) {
-    const block = document.createElement('p')
-    Object.defineProperty(block, 'offsetHeight', { value: blockHeight, configurable: true })
-    previewContent.appendChild(block)
-    cloneContent.appendChild(document.createElement('p'))
-  }
-  Object.defineProperty(preview, 'clientWidth', { value: 390, configurable: true })
-  preview.appendChild(previewContent)
-  clone.appendChild(cloneContent)
-  return { preview, clone, previewContent, cloneContent }
-}

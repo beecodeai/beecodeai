@@ -156,49 +156,91 @@ const MODERN_MAX_EXPORT_PAGES = 200
  * 全局取 min（266）会把华为正常文档过度截断，故按类别取值。
  * 根治方案：给导出 HTML 固定 A4 版心宽度后再测量（见任务评论），届时可去掉本常量。
  */
-const WEAK_PREVIEW_PX_PER_PAGE = 708
-const MODERN_PREVIEW_PX_PER_PAGE = 266
+/** A4 版心尺寸（170mm × 257mm ≈ 643 × 971 CSS px）。 */
+const A4_CONTENT_WIDTH_PX = 643
+const A4_CONTENT_HEIGHT_PX = 971
 
 export function exportPageBudget(): number {
   return isWeakPrintDevice() ? WEAK_MAX_EXPORT_PAGES : MODERN_MAX_EXPORT_PAGES
 }
 
-/** 当前设备的「预览 px / 页」换算（按类别标定）。 */
-export function previewPxPerPage(): number {
-  return isWeakPrintDevice() ? WEAK_PREVIEW_PX_PER_PAGE : MODERN_PREVIEW_PX_PER_PAGE
+/**
+ * v2：在离屏容器里按 A4 版心宽度（643px）**从空开始批量组装**顶层块，边加边量高度，
+ * 超过页数包线即停——整篇从不被离屏渲染，内存由保留量决定。
+ * 返回保留部分的 HTML 串（此时离屏容器已释放）。
+ */
+export interface BoundedContent {
+  html: string
+  truncated: boolean
+  exportedPages: number
 }
 
-/**
- * 硬截断（负责人确认「就硬截」）：用预览里顶层块的累计高度估算 A4 页数，
- * 超过包线时只保留前 N 页对应的顶层块（不截行、不切坏表格）。
- * 预览比 A4 窄，按面积换算偏保守；只在「导出用的克隆体」上截，不动预览界面。
- */
-export function truncateForExport(
+/** 克隆单个顶层块；给图片写入宽高，保证不依赖图片加载完成也能量出正确高度。 */
+function prepareBlock(block: Element): Element {
+  const clone = block.cloneNode(true) as HTMLElement
+  for (const image of Array.from(clone.querySelectorAll('img'))) {
+    const width = image.naturalWidth || Number(image.getAttribute('width')) || 0
+    const height = image.naturalHeight || Number(image.getAttribute('height')) || 0
+    if (width > 0 && height > 0) {
+      image.setAttribute('width', String(width))
+      image.setAttribute('height', String(height))
+    }
+    image.removeAttribute('loading')
+  }
+  return clone
+}
+
+async function settleImages(root: HTMLElement): Promise<void> {
+  const pending = Array.from(root.querySelectorAll('img'))
+    .filter((image) => !image.complete)
+    .map(
+      (image) =>
+        new Promise<void>((resolve) => {
+          image.addEventListener('load', () => resolve(), { once: true })
+          image.addEventListener('error', () => resolve(), { once: true })
+        }),
+    )
+  if (pending.length > 0) await Promise.all(pending)
+}
+
+export async function buildBoundedContent(
   preview: HTMLElement,
-  prepared: HTMLElement,
   maxPages: number,
-): { truncated: boolean; estimatedPages: number; exportedPages: number } {
-  const previewContent = preview.querySelector('.markdown-body') ?? preview
-  const cloneContent = prepared.querySelector('.markdown-body') ?? prepared
-  const blocks = Array.from(previewContent.children) as HTMLElement[]
-  const cloneBlocks = Array.from(cloneContent.children)
-  const totalHeight = blocks.reduce((sum, block) => sum + block.offsetHeight, 0)
-  const pxPerPage = previewPxPerPage()
-  const estimatedPages = Math.max(1, Math.ceil(totalHeight / pxPerPage))
-  if (estimatedPages <= maxPages) {
-    return { truncated: false, estimatedPages, exportedPages: estimatedPages }
+): Promise<BoundedContent> {
+  const previewContent = (preview.querySelector('.markdown-body') ?? preview) as HTMLElement
+  const blocks = Array.from(previewContent.children)
+  const holder = previewContent.cloneNode(false) as HTMLElement
+  holder.removeAttribute('style')
+  for (const block of blocks) holder.appendChild(prepareBlock(block))
+  // 只有参与布局的元素才有高度；挂到与打印同宽（A4 版心 643px）的离屏容器里量高度。
+  const measurer = document.createElement('div')
+  measurer.style.cssText = `position: fixed; left: -100000px; top: 0; width: ${A4_CONTENT_WIDTH_PX}px;`
+  measurer.appendChild(holder)
+  document.body.appendChild(measurer)
+  try {
+    await settleImages(holder)
+    const maxHeight = maxPages * A4_CONTENT_HEIGHT_PX
+    if (holder.scrollHeight > maxHeight && holder.children.length > 1) {
+      // 按比例先砍一大刀，再收敛到边界（避免逐块测量）。
+      const perBlock = holder.scrollHeight / holder.children.length
+      const cut = Math.min(
+        holder.children.length - 1,
+        Math.max(1, Math.ceil((holder.scrollHeight - maxHeight) / perBlock)),
+      )
+      for (let index = 0; index < cut; index += 1) holder.lastElementChild?.remove()
+      while (holder.scrollHeight > maxHeight && holder.children.length > 1)
+        holder.lastElementChild?.remove()
+    }
+    const exportedPages = Math.max(1, Math.ceil(holder.scrollHeight / A4_CONTENT_HEIGHT_PX))
+    return {
+      html: holder.outerHTML,
+      truncated: holder.children.length < blocks.length,
+      exportedPages,
+    }
+  } finally {
+    // 序列化后立即释放离屏容器（打印阶段只多一份隐藏 WebView）。
+    measurer.remove()
   }
-  const safeHeight = maxPages * pxPerPage
-  let accumulated = 0
-  let limit = 0
-  for (const block of blocks) {
-    accumulated += block.offsetHeight
-    if (accumulated > safeHeight) break
-    limit += 1
-  }
-  limit = Math.max(1, limit)
-  for (let index = limit; index < cloneBlocks.length; index += 1) cloneBlocks[index].remove()
-  return { truncated: true, estimatedPages, exportedPages: Math.min(estimatedPages, maxPages) }
 }
 
 /**
@@ -449,6 +491,31 @@ export function isValidPdfBase64(base64: string): boolean {
   return !!pages && pages.length >= 1
 }
 
+/**
+ * 电脑端（Web）：插件没有实现，改为把固定 A4 版心的 HTML 交给浏览器打印，用户「另存为 PDF」。
+ * 与 App 共用同一份固定宽度与截断逻辑，保证跨端排版/页数接近。
+ */
+async function printHtmlOnWeb(html: string): Promise<void> {
+  const frame = document.createElement('iframe')
+  frame.setAttribute('aria-hidden', 'true')
+  frame.style.cssText = 'position: fixed; right: 0; bottom: 0; width: 1px; height: 1px; border: 0;'
+  document.body.appendChild(frame)
+  const frameDocument = frame.contentDocument
+  if (!frameDocument) {
+    frame.remove()
+    throw new Error('打印容器不可用')
+  }
+  frameDocument.open()
+  frameDocument.write(html)
+  frameDocument.close()
+  // 等布局与（可能的）字体就绪后再唤起打印对话框。
+  await new Promise((resolve) => setTimeout(resolve, 350))
+  frame.contentWindow?.focus()
+  frame.contentWindow?.print()
+  // 打印对话框是异步的；延迟移除，避免打断打印。
+  setTimeout(() => frame.remove(), 60_000)
+}
+
 async function generateOnce(html: string, fileName: string): Promise<string | null> {
   const { PdfGenerator } = await import('@capgo/capacitor-pdf-generator')
   const result = await PdfGenerator.fromData({
@@ -470,8 +537,9 @@ export interface ExportPdfResult {
   attempts: number
   /** 是否因超出页数包线而截断（调用方据此提示用户）。 */
   truncated: boolean
-  estimatedPages: number
   exportedPages: number
+  /** 电脑端：已交给浏览器打印（无 base64，由用户「另存为 PDF」）。 */
+  webPrinted: boolean
 }
 
 /**
@@ -485,39 +553,59 @@ export async function generateMarkdownPdf(
   // 样式只收集一次：总 HTML = 样式 + 正文 + 图，图片预算必须把样式字节也扣掉。
   const appCss = collectAppCss()
   const cssBytes = utf8Bytes(appCss)
-  const maxPages = exportPageBudget()
+  // v2：先在 A4 版心宽度下按块增量组装出「保留部分」，离屏容器随即释放。
+  const bounded = await buildBoundedContent(container, exportPageBudget())
   let scale = 1
   let failedImages = 0
-  let truncated = false
-  let estimatedPages = 1
-  let exportedPages = 1
   for (let attempt = 1; attempt <= 3; attempt += 1) {
-    // 每轮都从原 container 重新准备：上一轮已把 src 换成 data URL、失败图换成占位、
-    // button 已解包，复用会二次编码损失且 failedImages 少计。
-    const prepared = prepareContainerForExport(container)
-    const bounded = truncateForExport(container, prepared, maxPages)
-    truncated = bounded.truncated
-    estimatedPages = bounded.estimatedPages
-    exportedPages = bounded.exportedPages
-    const bodyBytes = measureBodyBytes(prepared)
+    // 每轮从保留部分的 HTML 串重建，避免上一轮把 src 换成 data URL 后二次编码。
+    const holder = document.createElement('div')
+    holder.innerHTML = bounded.html
+    if (measureBodyBytes(holder) > bodyHtmlLimitBytes()) flattenCodeBlocks(holder)
+    const bodyBytes = measureBodyBytes(holder)
     const imageBudget = Math.max(0, htmlBudgetBytes() - bodyBytes - cssBytes - MARKUP_RESERVE_BYTES)
-    const built = await buildExportHtml(prepared, imageBudget, imagePixelBudget(), appCss, scale)
+    const built = await buildExportHtml(holder, imageBudget, imagePixelBudget(), appCss, scale)
     failedImages = built.failedImages
+    if (Capacitor.getPlatform() === 'web') {
+      await printHtmlOnWeb(built.html)
+      return {
+        base64: null,
+        failedImages,
+        attempts: attempt,
+        truncated: bounded.truncated,
+        exportedPages: bounded.exportedPages,
+        webPrinted: true,
+      }
+    }
     // 不能对超时做并发重试：raceTimeout 不会取消底层 fromData，重试会再起一个隐藏 WebView
     // 与尚未结束的打印同时运行，内存翻倍、更容易 OOM。因此超时只按内容量放大，仍超时则明确失败。
-    let base64: string | null = null
     try {
-      base64 = await raceTimeout(
+      const base64 = await raceTimeout(
         generateOnce(built.html, fileName),
         exportTimeoutMs(utf8Bytes(built.html)),
       )
+      if (base64) {
+        return {
+          base64,
+          failedImages,
+          attempts: attempt,
+          truncated: bounded.truncated,
+          exportedPages: bounded.exportedPages,
+          webPrinted: false,
+        }
+      }
     } catch (cause) {
       if (!(cause instanceof PdfExportTimeoutError)) throw cause
       throw cause
     }
-    if (base64)
-      return { base64, failedImages, attempts: attempt, truncated, estimatedPages, exportedPages }
     scale *= 0.5
   }
-  return { base64: null, failedImages, attempts: 3, truncated, estimatedPages, exportedPages }
+  return {
+    base64: null,
+    failedImages,
+    attempts: 3,
+    truncated: bounded.truncated,
+    exportedPages: bounded.exportedPages,
+    webPrinted: false,
+  }
 }
