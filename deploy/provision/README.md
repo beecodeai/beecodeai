@@ -18,17 +18,27 @@
 
 主机名：`hostname: auto` 表示沿用安装期由 U 盘 autoinstall 设好的唯一名（推荐，见下）；留空表示不改；也可写显式名字。
 
-## 装机 U 盘（新机自动安装）
+## 装机 U 盘（新机自动安装 + 备份/数据）
 
-`make-usb.sh` 把**官方 Ubuntu 24.04.4 Desktop ISO 原样写入** U 盘，再建一个卷标 `CIDATA` 的
-FAT32 分区，放入 `autoinstall/user-data` 与 `autoinstall/meta-data`；**不修改官方 ISO**。
+`make-usb.sh` 把**官方 Ubuntu Desktop ISO 原样写入** U 盘，再建两个分区，做成一个盘三块用途
+（**不修改官方 ISO**）：
+
+| 分区 | 内容 | 说明 |
+| --- | --- | --- |
+| ① ISO 槽位 | 官方 ISO（原样 dd） | 预留固定大小（默认 12GB），换 ISO / 重装用 |
+| ② `CIDATA` | `autoinstall/user-data` + `meta-data` | FAT32，固定 64 MiB |
+| ③ `beecodeai-backup` | 备份 / 数据卷 | ext4，剩余全部空间；带哨兵，可放企业离线包 |
 
     sudo ./make-usb.sh --list                    # 列出候选 U 盘
     sudo ./make-usb.sh \
-      --iso ~/ubuntu-24.04.4-desktop-amd64.iso \
+      --iso ~/ubuntu-24.04.5.1-desktop-amd64.iso \
       --device /dev/sdX \
-      --expect-model "USB DISK" --expect-serial 0123456789 --expect-size 32 \
+      --expect-model "USB DISK" --expect-serial 0123456789 --expect-size 64 \
       --password '<每台口令>'
+
+- 目标已是本脚本做出来的标准盘时，默认只**换 ISO + 用本仓库最新模板重写 ②**，保留 ③（备份 / 数据 / 企业包）；`--wipe` 才整盘重做。新 ISO 超出 ① 槽位会直接报错（加大 `--iso-slot` 后 `--wipe` 重做）。
+- `--package <离线包目录>` 把企业离线包拷到 ③ 的 `packages/<目录名>/`，与交付 CDN 布局对齐（供自助升级）。
+- 未给 `--password` 且盘上已有配置时，换 ISO 会沿用盘上现有口令哈希，不会重置成默认值。
 
 每台机器的手动步骤（尽量少）：
 
@@ -45,7 +55,7 @@ FAT32 分区，放入 `autoinstall/user-data` 与 `autoinstall/meta-data`；**�
 SHA-512 crypt 哈希后替换。默认口令偏弱：交付客户前建议用 `--password` 指定每台口令，
 并提醒客户首登改密。`--password-hash` 可直接给哈希；明文参数会留在 shell history。
 
-注意：写盘会完全清空目标设备；务必先 `--list`，再用 `--expect-model/serial/size` 锁定设备。
+注意：`--wipe` 或非标准盘会完全清空目标设备；务必先 `--list`，再用 `--expect-model/serial/size` 锁定设备。
 
 ## 模块
 

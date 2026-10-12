@@ -26,6 +26,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "bin"))
 
 from engine.core import (  # noqa: E402
+    Config,
+    EngineError,
+    Usb,
     default_status_dir,
     iso_now,
     parse_env_file,
@@ -251,30 +254,44 @@ def do_init_repos(deployment: str) -> int:
     ensure_password(data_password(deployment))
     ensure_password(key_password(deployment))
     mount = values.get("BEECODEAI_BACKUP_USB_MOUNT")
-    if not mount:
-        log("config missing BEECODEAI_BACKUP_USB_MOUNT")
-        return 1
-    if subprocess.run(
-        ["mountpoint", "-q", mount], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-    ).returncode != 0:
-        log(f"USB not mounted at {mount}")
+    device = values.get("BEECODEAI_BACKUP_USB_DEVICE")
+    sentinel = values.get("BEECODEAI_BACKUP_USB_SENTINEL")
+    if not mount or not device or not sentinel:
+        log("config missing BEECODEAI_BACKUP_USB_DEVICE / _MOUNT / _SENTINEL")
         return 1
     data_repo = values.get("BEECODEAI_BACKUP_RESTIC_REPOSITORY")
     key_repo = values.get("BEECODEAI_BACKUP_KEY_REPOSITORY")
     if not data_repo or not key_repo:
         log("config missing BEECODEAI_BACKUP_RESTIC_REPOSITORY / BEECODEAI_BACKUP_KEY_REPOSITORY")
         return 1
-    os.makedirs(data_repo, exist_ok=True)
-    os.makedirs(key_repo, exist_ok=True)
-    for repository, password_file in (
-        (data_repo, data_password(deployment)),
-        (key_repo, key_password(deployment)),
-    ):
-        if not os.path.isfile(os.path.join(repository, "config")):
-            env = dict(os.environ, RESTIC_PASSWORD_FILE=password_file)
-            if subprocess.run(["restic", "-r", repository, "init"], env=env).returncode != 0:
-                log(f"restic init failed for {repository}")
-                return 1
+    # 复用引擎 Usb：挂载 -> 校验哨兵 -> 初始化仓 ->（本命令挂的才）卸载
+    was_mounted = subprocess.run(
+        ["mountpoint", "-q", mount], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    ).returncode == 0
+    usb = Usb(Config(path, values))
+    try:
+        mounted = usb.mount()
+    except EngineError as exc:
+        log(f"USB 挂载失败：{exc}")
+        return 1
+    if not mounted:
+        log(f"USB 挂载失败或哨兵缺失：设备 {device}，挂载点 {mount}")
+        return 1
+    try:
+        os.makedirs(data_repo, exist_ok=True)
+        os.makedirs(key_repo, exist_ok=True)
+        for repository, password_file in (
+            (data_repo, data_password(deployment)),
+            (key_repo, key_password(deployment)),
+        ):
+            if not os.path.isfile(os.path.join(repository, "config")):
+                env = dict(os.environ, RESTIC_PASSWORD_FILE=password_file)
+                if subprocess.run(["restic", "-r", repository, "init"], env=env).returncode != 0:
+                    log(f"restic init failed for {repository}")
+                    return 1
+    finally:
+        if not was_mounted:
+            usb.umount()
     log(f"repositories ready; keep offline copies of {data_password(deployment)} and {key_password(deployment)}")
     return 0
 

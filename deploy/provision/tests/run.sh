@@ -65,6 +65,28 @@ if [[ ! -x "$ROOT/make-usb.sh" ]]; then
   fail=1
 fi
 
+# make-usb.sh 必须提供 v7 三分区参数
+if [[ -x "$ROOT/make-usb.sh" ]]; then
+  make_usb_help="$(bash "$ROOT/make-usb.sh" --help 2>&1 || true)"
+  for opt in --iso-slot --backup-label --wipe --package; do
+    case "$make_usb_help" in
+      *"$opt"*) : ;;
+      *) echo "make-usb.sh --help 缺少 $opt"; fail=1 ;;
+    esac
+  done
+fi
+
+# 备份组件必须按卷标（by-label）识别，不再用已废弃的 USB_BY_UUID
+backup_root="$(cd "$ROOT/../enterprise/backup" && pwd)"
+if grep -RqI "USB_BY_UUID" --include=*.py --include=*.example "$backup_root"; then
+  echo "备份组件仍在引用已废弃的 BEECODEAI_BACKUP_USB_BY_UUID"
+  fail=1
+fi
+if ! grep -q "by-label/beecodeai-backup" "$backup_root/config/backup.env.example"; then
+  echo "backup.env.example 未使用 by-label/beecodeai-backup"
+  fail=1
+fi
+
 if [[ "$fail" -ne 0 ]]; then
   echo "FAILED"
   exit 1
