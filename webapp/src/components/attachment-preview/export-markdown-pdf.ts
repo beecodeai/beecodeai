@@ -3,27 +3,34 @@ import printCss from './print-document.css?inline'
 /**
  * Markdown 文档 → PDF 导出（第一期：单次导出，不做分片）。
  *
- * 预算链路（见任务 #44035 提案 v80）：
- *   设备分类 → App 上限 M → 单次 HTML 上限 H = min(10MB, (M−192)/16.8)
- *   → 图片预算 I = H − 正文 HTML
- *   → 90/10：前 N 张 960px（N = floor(0.9×I / 254KB)），其余按剩余预算均分反推边长
- *   → 单次调用原生插件；返回空白则预算减半重试（≤3 轮）。
+ * 预算口径（见任务 #44035 的华为/小米真机标定）：
+ *   1. 内存峰值主要由「渲染内容量」驱动——文本页数 + 图片解码像素；
+ *      HTML 字节是必须满足的硬约束（插件 loadDataWithBaseURL 溢出会静默返回空白 PDF）。
+ *   2. 因此本模块在调用插件前，按「实际编码字节」和「实际解码像素」双重收敛图片，
+ *      并在插件返回后校验 PDF 头与页数。
+ *
+ * 设备分档（实测）：
+ *   - 弱打印设备（Android ≤10 或 WebView ≤114，如华为 P20 Pro / WV114）：
+ *     单次真实导出 30 图（12×960 + 其余小图，总 HTML ≈3.4MB）峰值约 597MB（app+renderer PSS），
+ *     低于观测到的崩溃区（≥800MB）。取 HTML ≤3.5MB、图片解码像素 ≤10Mpx。
+ *   - 现代设备：HTML 硬上限实测 12.48MB 成功 / 14.97MB 静默空白，取 10MB；像素 ≤40Mpx。
  *
  * 绝不丢图：单图失败保留占位并计数。
  */
 
 import { Capacitor } from '@capacitor/core'
 
-/** 高熵（噪声类）960px 图实测 base64 字节数，作为分档基准。 */
+/** 初始估计用：高熵 960px 图的经验字节数；实际以编码结果为准。 */
 const IMAGE_BYTES_AT_960 = 254 * 1024
-/** 单次 HTML 硬上限：实测 12.48MB 成功 / 14.97MB 静默空白，取 10MB 保守。 */
+/** HTML 硬上限：实测 12.48MB 成功 / 14.97MB 静默空白，取 10MB 保守。 */
 const HTML_HARD_CAP_BYTES = 10 * 1024 * 1024
-/** 峰值斜率：实测每 1MB HTML 抬升约 16.8MB 峰值。 */
-const PEAK_MB_PER_HTML_MB = 16.8
-/** 地板：App 基线 + 预览 + 一次打印。 */
-const FLOOR_MB = 192
-/** 未实测正文时的兜底预留（仅 planImageBudget 直接调用时使用）。 */
-const BODY_RESERVE_BYTES = 0.3 * 1024 * 1024
+/** 弱打印设备的单次 HTML 上限（实测安全点，见文件头）。 */
+const WEAK_HTML_BUDGET_BYTES = 3.5 * 1024 * 1024
+/** 图片解码像素上限（Mpx 级，主控峰值内存）。 */
+const WEAK_IMAGE_PIXEL_BUDGET = 10_000_000
+const MODERN_IMAGE_PIXEL_BUDGET = 40_000_000
+/** body 文本在嵌入前的预留（<img> 标签等标记），从 HTML 预算中扣除。 */
+const MARKUP_RESERVE_BYTES = 64 * 1024
 const READABLE_EDGE = 960
 const MIN_VALID_PDF_BYTES = 2048
 /** 单次原生插件调用超时；超时先自动重试一次，仍超时则失败（避免 exporting 永久为 true）。 */
@@ -69,23 +76,19 @@ export interface ImageBudget {
   total: number
 }
 
+function utf8Bytes(value: string): number {
+  return new TextEncoder().encode(value).length
+}
+
 function deviceMemoryGb(): number {
   const value = (navigator as Navigator & { deviceMemory?: number }).deviceMemory
-  // 取不到设备内存时按提案取 300MB 档（3GB），而不是中间档。
+  // 取不到设备内存时按 3GB 档兜底（弱档），而不是中间档。
   return typeof value === 'number' && value > 0 ? value : 3
 }
 
 /** 打印能力偏弱的设备（Android ≤10 / WebView ≤114）。 */
-function isWeakPrintDevice(): boolean {
+export function isWeakPrintDevice(): boolean {
   return deviceClassCapMb() !== Number.POSITIVE_INFINITY
-}
-
-/**
- * 正文 HTML 上限：弱设备（华为档）关 Shiki 后 ≤2MB，现代设备 ≤6MB。
- * 超过则必须关掉 Shiki 高亮后再量，避免"长文本×多图"把总 HTML 顶爆。
- */
-export function bodyHtmlLimitBytes(): number {
-  return (isWeakPrintDevice() ? 2 : 6) * 1024 * 1024
 }
 
 function ramTierMb(): number {
@@ -98,7 +101,7 @@ function ramTierMb(): number {
 
 /**
  * Android ≤10 或 WebView ≤114 的打印能力明显更弱（实测华为 P20 Pro / WebView 114
- * 在长文本×多图组合下渲染进程重启），因此按设备类别再压一档。
+ * 在长文本×多图组合下渲染进程重启），因此单独压一档。
  */
 function deviceClassCapMb(): number {
   if (Capacitor.getPlatform() !== 'android') return Number.POSITIVE_INFINITY
@@ -111,32 +114,50 @@ function deviceClassCapMb(): number {
   return Number.POSITIVE_INFINITY
 }
 
-/** 当前设备允许的 App 峰值上限（经验预算，非系统读数）。 */
+/** 当前设备的经验内存预算（仅用于分类与日志；真正的约束是 HTML/像素预算）。 */
 export function deviceBudgetMb(): number {
   return Math.min(ramTierMb(), deviceClassCapMb())
 }
 
-/** 单次导出的 HTML 上限（字节）。 */
-export function htmlBudgetBytes(): number {
-  const mb = Math.min(10, Math.max(0.5, (deviceBudgetMb() - FLOOR_MB) / PEAK_MB_PER_HTML_MB))
-  return Math.min(HTML_HARD_CAP_BYTES, mb * 1024 * 1024)
+/** 正文（含 Shiki 高亮）的 HTML 上限：超了就关高亮再量。 */
+export function bodyHtmlLimitBytes(): number {
+  return (isWeakPrintDevice() ? 2 : 6) * 1024 * 1024
 }
 
-/** 90/10 分配：前 N 张保 960px，其余按剩余预算均分反推边长。 */
-export function planImageBudget(count: number, measuredImageBudget?: number): ImageBudget {
+/** 单次导出的 HTML 上限（字节），按设备类别取实测安全点。 */
+export function htmlBudgetBytes(): number {
+  const cap = isWeakPrintDevice() ? WEAK_HTML_BUDGET_BYTES : HTML_HARD_CAP_BYTES
+  return Math.min(HTML_HARD_CAP_BYTES, cap)
+}
+
+/** 单次导出的图片解码像素上限（像素数）。 */
+export function imagePixelBudget(): number {
+  return isWeakPrintDevice() ? WEAK_IMAGE_PIXEL_BUDGET : MODERN_IMAGE_PIXEL_BUDGET
+}
+
+/**
+ * 90/10 分配：前 N 张保 960px，其余按剩余预算均分反推边长。
+ * bytesAtReadable 只作初始估计；实际字节在 buildExportHtml 中收敛。
+ */
+export function planImageBudget(
+  count: number,
+  imageBudget: number = htmlBudgetBytes(),
+  bytesAtReadable: number = IMAGE_BYTES_AT_960,
+): ImageBudget {
   if (count <= 0) return { firstN: 0, restEdge: READABLE_EDGE, total: 0 }
-  const imageBudget = Math.max(0, measuredImageBudget ?? htmlBudgetBytes() - BODY_RESERVE_BYTES)
-  if (count * IMAGE_BYTES_AT_960 <= imageBudget) {
+  const safeBytes = Math.max(1, bytesAtReadable)
+  const budget = Math.max(0, imageBudget)
+  if (count * safeBytes <= budget) {
     return { firstN: count, restEdge: READABLE_EDGE, total: count }
   }
-  const firstN = Math.max(0, Math.floor((0.9 * imageBudget) / IMAGE_BYTES_AT_960))
+  const firstN = Math.max(0, Math.min(count, Math.floor((0.9 * budget) / safeBytes)))
   const restCount = count - firstN
   if (restCount <= 0) return { firstN: count, restEdge: READABLE_EDGE, total: count }
-  const restBytes = Math.max(0, imageBudget - firstN * IMAGE_BYTES_AT_960) / restCount
+  const restBytes = Math.max(0, budget - firstN * safeBytes) / restCount
   // 不做硬性尺寸下限：其余图片按剩余预算均分反推边长（只防 0），与已批准方案一致。
   const restEdge = Math.min(
     READABLE_EDGE,
-    Math.max(1, Math.floor(READABLE_EDGE * Math.sqrt(restBytes / IMAGE_BYTES_AT_960))),
+    Math.max(1, Math.floor(READABLE_EDGE * Math.sqrt(restBytes / safeBytes))),
   )
   return { firstN, restEdge, total: count }
 }
@@ -169,8 +190,14 @@ async function fetchBlob(src: string): Promise<Blob> {
   }
 }
 
+interface EncodedImage {
+  dataUrl: string
+  bytes: number
+  pixels: number
+}
+
 /** 把一张图降采样到 maxEdge 并编码为 JPEG data URL；失败返回 null。 */
-async function downsampleToDataUrl(src: string, maxEdge: number): Promise<string | null> {
+async function downsampleToDataUrl(src: string, maxEdge: number): Promise<EncodedImage | null> {
   try {
     const blob = await fetchBlob(src)
     const bitmap = await createImageBitmap(blob)
@@ -189,7 +216,7 @@ async function downsampleToDataUrl(src: string, maxEdge: number): Promise<string
     const dataUrl = canvas.toDataURL('image/jpeg', 0.8)
     canvas.width = 0
     canvas.height = 0
-    return dataUrl
+    return { dataUrl, bytes: utf8Bytes(dataUrl), pixels: width * height }
   } catch (cause) {
     console.warn('[export-pdf] image downsample failed:', cause)
     return null
@@ -197,16 +224,14 @@ async function downsampleToDataUrl(src: string, maxEdge: number): Promise<string
 }
 
 /**
- * 克隆已渲染的文档 DOM，按预算处理图片，拼成自包含 HTML。
- * 返回 HTML 与失败的图片数（失败图保留占位，绝不丢图）。
+ * 去掉图片后序列化正文 HTML 的字节数（正文含 Shiki 高亮膨胀）。
+ * 必须按 UTF-8 字节数计：中文正文一个汉字 .length=1 但 UTF-8 是 3 字节，
+ * 而插件 loadDataWithBaseURL(..., "UTF-8") 按字节处理。用 .length 会严重低估正文。
  */
-/** 去掉图片后序列化正文 HTML 的字节数（正文含 Shiki 高亮膨胀）。 */
 export function measureBodyBytes(clone: HTMLElement): number {
   const stripped = clone.cloneNode(true) as HTMLElement
   for (const image of Array.from(stripped.querySelectorAll('img'))) image.remove()
-  // 必须按 UTF-8 字节数计：中文正文一个汉字 .length=1 但 UTF-8 是 3 字节，
-  // 而插件 loadDataWithBaseURL(..., "UTF-8") 按字节处理。用 .length 会严重低估正文。
-  return new TextEncoder().encode(stripped.innerHTML).length
+  return utf8Bytes(stripped.innerHTML)
 }
 
 /** 把 Shiki 高亮后的 <pre> 压平成纯文本，消除高亮膨胀。 */
@@ -230,48 +255,132 @@ export function prepareContainerForExport(container: HTMLElement): HTMLElement {
   return clone
 }
 
+/** 把预览图从「点击预览」的 <button> 中解包，并去掉预览用的内联/懒加载属性。 */
+function unwrapImage(image: HTMLImageElement): void {
+  const wrapper = image.parentElement
+  if (wrapper && wrapper.tagName === 'BUTTON') wrapper.replaceWith(image)
+  image.removeAttribute('style')
+  image.removeAttribute('srcset')
+  image.removeAttribute('loading')
+  image.removeAttribute('decoding')
+}
+
+export interface BuildExportResult {
+  html: string
+  failedImages: number
+  /** 计划/实际图片字节，供真机证据核对预算是否被真正执行。 */
+  actualImageBytes: number
+  actualImagePixels: number
+  encodeRounds: number
+}
+
+/**
+ * 克隆已渲染的文档 DOM，按预算处理图片，拼成自包含 HTML。
+ * 关键点：在调用插件前，按「实际编码字节」与「实际解码像素」收敛图片，
+ * 保证最终 HTML ≤ 传入预算（而不是靠 254KB 常量估算）。
+ */
 export async function buildExportHtml(
   prepared: HTMLElement,
-  budget: ImageBudget,
+  imageBudgetBytes: number,
+  pixelBudget: number,
+  appCss: string,
   scale = 1,
-  appCss = collectAppCss(),
-): Promise<{ html: string; failedImages: number }> {
+): Promise<BuildExportResult> {
   const clone = prepared
   const images = Array.from(clone.querySelectorAll('img'))
+  const sources = images.map((image) => image.getAttribute('src'))
   let failedImages = 0
-  for (let index = 0; index < images.length; index += 1) {
-    const image = images[index] as HTMLImageElement
-    const source = image.getAttribute('src')
+
+  // 1) 探测：前几张按 960px 编码，估计「960px 每张字节」（取样本最大值，偏保守）。
+  let bytesAtReadable = IMAGE_BYTES_AT_960
+  const probeCount = Math.min(images.length, 2)
+  for (let index = 0; index < probeCount; index += 1) {
+    const source = sources[index]
     if (!source) continue
-    const targetEdge = index < budget.firstN ? READABLE_EDGE : budget.restEdge
-    const dataUrl = await downsampleToDataUrl(source, Math.max(1, Math.floor(targetEdge * scale)))
-    if (dataUrl) {
-      image.setAttribute('src', dataUrl)
-    } else {
-      failedImages += 1
+    const probe = await downsampleToDataUrl(source, READABLE_EDGE)
+    if (probe) bytesAtReadable = Math.max(bytesAtReadable, probe.bytes)
+  }
+
+  const budget = planImageBudget(images.length, imageBudgetBytes, bytesAtReadable)
+  let edges = images.map((_, index) => (index < budget.firstN ? READABLE_EDGE : budget.restEdge))
+  let encoded: (EncodedImage | null)[] = []
+  let actualImageBytes = 0
+  let actualImagePixels = 0
+  let encodeRounds = 0
+
+  // 2) 按目标边长编码并验证；超预算则按 sqrt 比例整体缩放再编码（≤3 轮）。
+  for (let round = 0; round < 3; round += 1) {
+    encodeRounds = round + 1
+    encoded = []
+    actualImageBytes = 0
+    actualImagePixels = 0
+    failedImages = 0
+    for (let index = 0; index < images.length; index += 1) {
+      const source = sources[index]
+      if (!source) {
+        encoded.push(null)
+        continue
+      }
+      const target = Math.max(1, Math.floor(edges[index] * scale))
+      const item = await downsampleToDataUrl(source, target)
+      if (!item) {
+        encoded.push(null)
+        failedImages += 1
+        continue
+      }
+      encoded.push(item)
+      actualImageBytes += item.bytes
+      actualImagePixels += item.pixels
+    }
+    const overBytes = actualImageBytes > imageBudgetBytes
+    const overPixels = actualImagePixels > pixelBudget
+    if (!overBytes && !overPixels) break
+    const ratio = Math.min(
+      overBytes ? Math.sqrt(imageBudgetBytes / Math.max(1, actualImageBytes)) : 1,
+      overPixels ? Math.sqrt(pixelBudget / Math.max(1, actualImagePixels)) : 1,
+    )
+    const nextEdges = edges.map((edge) => Math.max(1, Math.floor(edge * ratio * 0.97)))
+    if (nextEdges.every((edge, index) => edge === edges[index])) break
+    edges = nextEdges
+  }
+
+  // 3) 写回 DOM：成功的换 data URL 并解包，失败的保留占位继续（绝不丢图）。
+  for (let index = 0; index < images.length; index += 1) {
+    const image = images[index]
+    const item = encoded[index]
+    if (!item) {
       image.replaceWith(placeholderFor(image))
       continue
     }
-    // 预览图被包在「点击预览」的 <button> 里，而 print 样式会隐藏所有 button —— 必须先把图片
-    // 从 button 中解包，否则导出 PDF 里图片全被隐藏；顺带去掉预览用的 max-height 内联样式，
-    // 以及离屏打印视口下会让图片永不加载的 lazy/async 标记。
-    const wrapper = image.parentElement
-    if (wrapper && wrapper.tagName === 'BUTTON') {
-      wrapper.replaceWith(image)
-    }
-    image.removeAttribute('style')
-    image.removeAttribute('srcset')
-    image.removeAttribute('loading')
-    image.removeAttribute('decoding')
+    image.setAttribute('src', item.dataUrl)
+    unwrapImage(image)
   }
+
   const html = `<!doctype html><html><head><meta charset="utf-8"><style>${appCss}\n${printCss}</style></head><body>${clone.outerHTML}</body></html>`
-  return { html, failedImages }
+  return { html, failedImages, actualImageBytes, actualImagePixels, encodeRounds }
 }
 
 function placeholderFor(image: HTMLImageElement): HTMLElement {
   const placeholder = document.createElement('p')
   placeholder.textContent = image.getAttribute('alt') || '（图片加载失败）'
   return placeholder
+}
+
+/**
+ * 校验插件返回的 PDF：%PDF 头 + 页数 ≥1（提案要求）。
+ * 插件（Skia）输出 %PDF-1.4 且页对象为明文 /Type /Page，可直接扫描。
+ */
+export function isValidPdfBase64(base64: string): boolean {
+  if (!base64 || base64.length < MIN_VALID_PDF_BYTES) return false
+  let binary: string
+  try {
+    binary = atob(base64)
+  } catch {
+    return false
+  }
+  if (!binary.startsWith('%PDF')) return false
+  const pages = binary.match(/\/Type\s*\/Page[^s]/g)
+  return !!pages && pages.length >= 1
 }
 
 async function generateOnce(html: string, fileName: string): Promise<string | null> {
@@ -285,8 +394,8 @@ async function generateOnce(html: string, fileName: string): Promise<string | nu
   })
   if (result.type !== 'base64') return null
   const base64 = result.base64
-  if (!base64 || base64.length < MIN_VALID_PDF_BYTES) return null
-  return base64
+  if (!base64) return null
+  return isValidPdfBase64(base64) ? base64 : null
 }
 
 export interface ExportPdfResult {
@@ -296,8 +405,8 @@ export interface ExportPdfResult {
 }
 
 /**
- * 单次导出：按预算生成 HTML → 插件 → 空白则预算减半重试（≤3 轮）。
- * 返回 base64 PDF 或 null（全部重试仍空白）。
+ * 单次导出：按预算生成 HTML → 插件 → 空白则整体降级重试（≤3 轮）。
+ * 返回 base64 PDF 或 null（全部重试仍无效）。
  */
 export async function generateMarkdownPdf(
   container: HTMLElement,
@@ -305,7 +414,7 @@ export async function generateMarkdownPdf(
 ): Promise<ExportPdfResult> {
   // 样式只收集一次：总 HTML = 样式 + 正文 + 图，图片预算必须把样式字节也扣掉。
   const appCss = collectAppCss()
-  const cssBytes = new TextEncoder().encode(appCss).length
+  const cssBytes = utf8Bytes(appCss)
   let scale = 1
   let failedImages = 0
   for (let attempt = 1; attempt <= 3; attempt += 1) {
@@ -313,10 +422,8 @@ export async function generateMarkdownPdf(
     // button 已解包，复用会二次编码损失且 failedImages 少计。
     const prepared = prepareContainerForExport(container)
     const bodyBytes = measureBodyBytes(prepared)
-    const imageBudget = Math.max(0, htmlBudgetBytes() - bodyBytes - cssBytes)
-    const count = prepared.querySelectorAll('img').length
-    const budget = planImageBudget(count, imageBudget)
-    const built = await buildExportHtml(prepared, budget, scale, appCss)
+    const imageBudget = Math.max(0, htmlBudgetBytes() - bodyBytes - cssBytes - MARKUP_RESERVE_BYTES)
+    const built = await buildExportHtml(prepared, imageBudget, imagePixelBudget(), appCss, scale)
     failedImages = built.failedImages
     // 仅"超时"自动重试一次；空白（返回 null）直接交给外层降级重试，避免每轮白打两次插件。
     let base64: string | null = null

@@ -19,6 +19,8 @@ import {
   flattenCodeBlocks,
   generateMarkdownPdf,
   htmlBudgetBytes,
+  imagePixelBudget,
+  isValidPdfBase64,
   measureBodyBytes,
   PdfExportTimeoutError,
   planImageBudget,
@@ -191,5 +193,33 @@ describe('空白 PDF 不重复调用插件', () => {
     const result = await generateMarkdownPdf(node, 'a.pdf')
     expect(result.base64).toBeNull()
     expect(mocks.fromData).toHaveBeenCalledTimes(3)
+  })
+})
+
+describe('isValidPdfBase64（返回 PDF 校验：%PDF 头 + 页数 ≥1）', () => {
+  it('拒绝过短内容与无 %PDF 头', () => {
+    expect(isValidPdfBase64('')).toBe(false)
+    expect(isValidPdfBase64('A'.repeat(4096))).toBe(false)
+    expect(isValidPdfBase64(btoa(`not a pdf${'x'.repeat(4096)}`))).toBe(false)
+  })
+
+  it('拒绝没有页对象的 PDF', () => {
+    expect(isValidPdfBase64(btoa(`%PDF-1.4\n${'x'.repeat(4096)}`))).toBe(false)
+  })
+
+  it('接受含至少一个 /Type /Page 的 PDF', () => {
+    const pdf = `%PDF-1.4\n1 0 obj<</Type/Page>>endobj\n${'x'.repeat(4096)}`
+    expect(isValidPdfBase64(btoa(pdf))).toBe(true)
+  })
+})
+
+describe('imagePixelBudget（图片解码像素主控约束）', () => {
+  it('弱打印设备取 10Mpx，现代设备取 40Mpx', () => {
+    mocks.platform = 'android'
+    setDeviceMemory(4)
+    setUserAgent('Mozilla/5.0 (Linux; Android 10; CLT-AL01) Chrome/114.0.0.0')
+    expect(imagePixelBudget()).toBe(10_000_000)
+    setUserAgent('Mozilla/5.0 (Linux; Android 15; Pixel) Chrome/150.0.0.0')
+    expect(imagePixelBudget()).toBe(40_000_000)
   })
 })
