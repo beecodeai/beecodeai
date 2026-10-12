@@ -83,6 +83,13 @@ test('validate runs before any task registration or start', () => {
   assert.ok(validate >= 0 && daemonInstall > validate)
 })
 
+test('rollback restores the previous task enable state', () => {
+  assert.match(script, /function Save-TaskState/)
+  assert.match(script, /function Restore-TaskState/)
+  assert.match(script, /'stop' \{[\s\S]*Save-TaskState[\s\S]*Disable-ScheduledTask/)
+  assert.match(script, /'rollback' \{[\s\S]*Restore-TaskState/)
+})
+
 test('unconfigured Setup leaves the daemon task disabled while keeping Desktop separate', () => {
   assert.doesNotMatch(script, /function Test-DaemonConfigured/)
   assert.doesNotMatch(script, /function Set-DaemonTaskForConfiguration/)

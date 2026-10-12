@@ -17,6 +17,10 @@ $old = $Root + '.old'
 $daemon = Join-Path $Root 'beecodeai.exe'
 $desktop = Join-Path $Root 'beecodeai-desktop.exe'
 $deploymentMarker = Join-Path $Root 'deployment'
+$dataRoot = Join-Path $env:USERPROFILE ".beecodeai-$Deployment"
+$configPath = Join-Path $dataRoot 'daemon-config.json'
+# 记录 stop 前任务原有的启用/运行状态（不是 snapshot，只是失败路径恢复用的小布尔文件）。
+$taskStateFile = Join-Path $env:TEMP "beecodeai-task-state-$Deployment.txt"
 
 function Get-Task {
   Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
@@ -115,6 +119,35 @@ function Stop-DaemonViaCli {
   }
 }
 
+function Save-TaskState {
+  $task = Get-Task
+  if ($null -eq $task) {
+    Remove-Item -LiteralPath $taskStateFile -Force -ErrorAction SilentlyContinue
+    return
+  }
+  ("{0}|{1}" -f [string][bool]$task.Settings.Enabled, [string]([string]$task.State -eq 'Running')) |
+    Set-Content -LiteralPath $taskStateFile -Encoding ASCII
+}
+
+function Restore-TaskState {
+  $wasEnabled = $null
+  $wasRunning = $false
+  if (Test-Path -LiteralPath $taskStateFile -PathType Leaf) {
+    $parts = (Get-Content -Raw -LiteralPath $taskStateFile).Trim().Split('|')
+    $wasEnabled = $parts[0] -eq 'True'
+    $wasRunning = $parts.Count -gt 1 -and $parts[1] -eq 'True'
+  } elseif (Test-Path -LiteralPath $configPath -PathType Leaf) {
+    # 没有记录时按旧安装是否已有配置决定：有配置保持启用。
+    $wasEnabled = $true
+  }
+  if ($null -ne $wasEnabled) {
+    if ($wasEnabled) { Enable-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue | Out-Null }
+    else { Disable-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue | Out-Null }
+  }
+  if ($wasRunning) { Start-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue | Out-Null }
+  Remove-Item -LiteralPath $taskStateFile -Force -ErrorAction SilentlyContinue
+}
+
 try {
 switch ($Phase) {
   'stage' {
@@ -134,7 +167,8 @@ switch ($Phase) {
   }
   'stop' {
     Stop-DaemonViaCli
-    # 切换完成前不允许计划任务把旧 daemon 再拉起来，否则旧目录句柄释放不掉。
+    # 先记录原有任务状态，失败回滚时恢复；再禁用任务，避免切换期间被重新拉起。
+    Save-TaskState
     Disable-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue | Out-Null
     Stop-Desktop
     Wait-DesktopStopped
@@ -187,26 +221,19 @@ switch ($Phase) {
     # 尽量删除旧目录；删不掉（被杀软/句柄占用）不算安装失败，留待下次清理。
     if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
+    Remove-Item -LiteralPath $taskStateFile -Force -ErrorAction SilentlyContinue
   }
   'rollback' {
     if (Test-Path -LiteralPath $old -PathType Container) {
-      # swap 已经发生：删掉失败的新目录，把旧目录改回来，并从旧目录重注册任务。
+      # swap 已经发生：删掉失败的新目录，把旧目录改回来。
       if (Test-Path -LiteralPath $Root) { Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue }
       Move-Item -LiteralPath $old -Destination $Root
-      if (Test-Path -LiteralPath $daemon -PathType Leaf) {
-        $previousEnvironment = $env:BEECODEAI_ENV
-        try {
-          $env:BEECODEAI_ENV = $Deployment
-          & $daemon daemon install --deployment $Deployment --no-start 2>$null | Out-Null
-        } finally {
-          if ($null -eq $previousEnvironment) { Remove-Item Env:BEECODEAI_ENV -ErrorAction SilentlyContinue }
-          else { $env:BEECODEAI_ENV = $previousEnvironment }
-        }
-      }
     } elseif (Test-Path -LiteralPath $staging) {
       # swap 未发生：旧目录原样未动，只清暂存。
       Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
     }
+    # 恢复 stop 前的任务启用/运行状态：失败的升级不应改变旧安装的任务状态。
+    Restore-TaskState
     if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
   }
   'uninstall' {
