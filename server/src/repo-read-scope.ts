@@ -171,7 +171,7 @@ export const REPO_READ_SCOPE = {
   'user/revokeAccountAction': { kind: 'none' },
   'user/revokeSessions': { kind: 'none' },
   'user/setSuperAdmin': { kind: 'none' },
-  'workfile/create': { kind: 'none' },
+  'workfile/create': { kind: 'session', param: 'sessionId' },
 } satisfies Record<ServerMethod, ReadScope>
 
 function positiveIntParam(value: unknown): number | undefined {

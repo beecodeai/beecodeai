@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { parse, type Register, stamp } from './business-shared.js'
+import { assertSessionBelongsToComputer } from './computer-principal.js'
 import { sessionAuthority } from './daemon-authority.js'
 import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
@@ -30,6 +31,10 @@ const workfileCreate: RpcHandler = async (ctx, raw) => {
     z.object({ sessionId: z.number().int().positive(), candidatePath: z.string().min(1) }),
     raw,
   )
+  // Agent 只能创建本机会话的 workfile：同库跨电脑的会话由 Router 的
+  // assertSessionAccess 放行，这里按调用电脑收口。Human 无 computer principal，不适用。
+  if (ctx.agentPrincipal)
+    await assertSessionBelongsToComputer(ctx, input.sessionId, ctx.agentPrincipal.computerId)
   const authority = await sessionAuthority(ctx.deps.db.orm, input.sessionId)
   const computerId = Number(authority.computer.id)
   const computerToken = authority.computer.computerToken

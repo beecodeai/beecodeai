@@ -26,6 +26,7 @@ const EXPECTED_NON_NONE = new Set([
   'task/list',
   'task/search',
   'task/setOwner',
+  'workfile/create',
   'repo/get',
   'repo/list',
   'repo/setPinned',
