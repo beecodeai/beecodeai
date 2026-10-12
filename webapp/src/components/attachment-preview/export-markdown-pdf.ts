@@ -123,7 +123,7 @@ export async function resolveDeviceTier(): Promise<DeviceTier> {
       const snapshot = await DeviceInfo.getInfo()
       const totalBytes = snapshot.memory?.totalBytes ?? 0
       if (snapshot.platform === 'android') {
-        const noPressure = snapshot.memory?.lowMemory !== true
+        const noPressure = snapshot.memory?.lowMemory === false
         deviceTier =
           totalBytes >= HIGH_TIER_TOTAL_BYTES &&
           webViewMajor() >= HIGH_TIER_MIN_WEBVIEW &&
