@@ -353,16 +353,7 @@ export class TaskSweep {
     try {
       const ids = await this.listTaskIds()
       scanned = ids.length
-      const presentIds = new Set(ids)
       this.markers = await this.taskCleanups.list()
-      // 目录已不存在：确定的物理事实，任何一轮都清标记并计 cleaned（不受 Server 抖动影响）。
-      for (const marker of [...this.markers]) {
-        if (!presentIds.has(marker.taskId)) {
-          await this.taskCleanups.remove(marker.taskId)
-          this.markers = this.markers.filter((item) => item.taskId !== marker.taskId)
-          cleaned += 1
-        }
-      }
       const markerIds = new Set(this.markers.map((marker) => marker.taskId))
       for (let offset = 0; offset < ids.length; offset += this.batchSize) {
         if (this.stopped || roundAbort.signal.aborted) break
@@ -433,7 +424,8 @@ export class TaskSweep {
       })
     } finally {
       if (roundError === null && !this.stopped && !roundAbort.signal.aborted) {
-        // 只有整轮成功确认候选后，才清「已非候选」（reopen）标记；"目录已不存在"已在前面清。
+        // 整轮成功确认候选后，清「已非候选」（reopen）与「目录已不存在」的残留标记；
+        // 不计数、不更新 lastSuccessAt——root 回收归 host。host 每 10s 也会消费孤儿，谁先扫到谁清。
         for (const marker of [...this.markers]) {
           if (!allowedIds.has(marker.taskId)) {
             await this.taskCleanups.remove(marker.taskId)

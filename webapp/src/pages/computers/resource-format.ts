@@ -217,8 +217,10 @@ export interface TaskCleanupView {
 }
 
 /**
- * 任务目录清理行：正常显示上次成功清理时间，异常显示待清理数与滞留时长，
- * 并在第二行给出直接原因。没有到期任务时"几天没清理"是正常的，不算异常。
+ * 任务目录清理行：正常显示上次扫描时间，异常显示待清理数与滞留时长，
+ * 并在第二行给出直接原因。清理是否有效由 status/pending 表达；没有到期任务时
+ * "几天没清理"是正常的，且 root 回收由 host 负责、不会更新 daemon 的 lastSuccessAt，
+ * 所以正常态展示"上次扫描"而不是"上次清理"。
  */
 export function taskCleanupView(cleanup: TaskCleanup, now = Date.now()): TaskCleanupView {
   if (cleanup.status === 'unavailable') {
@@ -239,11 +241,8 @@ export function taskCleanupView(cleanup: TaskCleanup, now = Date.now()): TaskCle
       warning: true,
     }
   }
-  const ago =
-    cleanup.lastSuccessAt === null
-      ? '暂无清理记录'
-      : `上次清理 ${formatAgo(now - cleanup.lastSuccessAt)}`
-  return { value: `正常 · ${ago}`, reason: null, warning: false }
+  const ago = cleanup.lastRunAt === null ? null : `上次扫描 ${formatAgo(now - cleanup.lastRunAt)}`
+  return { value: ago === null ? '正常' : `正常 · ${ago}`, reason: null, warning: false }
 }
 
 // ── 健康分档 ─────────────────────────────────────────────────────────

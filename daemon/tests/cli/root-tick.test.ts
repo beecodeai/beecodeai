@@ -34,7 +34,7 @@ describe('runRootTick', () => {
     }
   })
 
-  it('cleans task dirs in attempt order and leaves markers for the daemon to reconcile', async () => {
+  it('cleans markers in attempt order and removes them on success', async () => {
     const root = await tempRoot()
     await enqueueTaskCleanup(root, 1, 1000)
     await enqueueTaskCleanup(root, 2, 1000)
@@ -47,14 +47,12 @@ describe('runRootTick', () => {
       now: () => 9000,
       cleanupTask: async (taskId) => {
         order.push(taskId)
-        return { status: 'cleaned' }
       },
       logger: () => undefined,
     })
     expect(order).toEqual([2, 1]) // mtime 更早的先处理
     expect(report).toMatchObject({ scanned: 2, cleaned: 2, failed: 0 })
-    // 标记保留：由 daemon 的下一轮 sweep 对账清除并计 cleaned+1。
-    expect((await listTaskCleanups(root)).map((marker) => marker.taskId).sort()).toEqual([1, 2])
+    expect(await listTaskCleanups(root)).toEqual([])
   })
 
   it('keeps a failed marker but still rotates its mtime', async () => {

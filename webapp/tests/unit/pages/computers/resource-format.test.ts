@@ -40,16 +40,16 @@ describe('taskCleanupView', () => {
     reasonMessage: null,
   }
 
-  it('正常态显示上次成功时间', () => {
+  it('正常态显示上次扫描时间', () => {
     const now = 1_000_000_000
     expect(
-      taskCleanupView({ ...base, status: 'ok', lastSuccessAt: now - 2 * 60 * 60 * 1000 }, now),
-    ).toEqual({ value: '正常 · 上次清理 2 小时前', reason: null, warning: false })
+      taskCleanupView({ ...base, status: 'ok', lastRunAt: now - 2 * 60 * 60 * 1000 }, now),
+    ).toEqual({ value: '正常 · 上次扫描 2 小时前', reason: null, warning: false })
   })
 
-  it('ok 但从未成功过时显示暂无清理记录', () => {
-    expect(taskCleanupView({ ...base, status: 'ok' }, 1000)).toEqual({
-      value: '正常 · 暂无清理记录',
+  it('ok 但从未扫描过时只显示正常', () => {
+    expect(taskCleanupView({ ...base, status: 'ok', lastRunAt: null }, 1000)).toEqual({
+      value: '正常',
       reason: null,
       warning: false,
     })

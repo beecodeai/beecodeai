@@ -183,7 +183,7 @@ describe('TaskSweep', () => {
     expect(queue.markers.has(9)).toBe(true)
   })
 
-  it('removes a marker whose task directory is gone and logs cleaned+1', async () => {
+  it('clears an orphan marker on a successful round without counting cleaned', async () => {
     const queue = fakeQueue([{ taskId: 9, enqueuedAt: 1, attemptedAt: 1 }])
     let ids: number[] = [9]
     const logs: Record<string, unknown>[] = []
@@ -204,7 +204,7 @@ describe('TaskSweep', () => {
     await sleep(70)
     await sweep.stop(5)
     expect(queue.markers.has(9)).toBe(false)
-    expect(logs.some((event) => event.phase === 'round' && event.cleaned === 1)).toBe(true)
+    expect(logs.some((event) => event.phase === 'round' && event.cleaned === 1)).toBe(false)
   })
 
   it('fails closed: a failed candidate request does not clear a non-candidate marker', async () => {

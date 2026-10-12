@@ -3,12 +3,15 @@
  *
  * 由 host（root）每次 run 以 30s 硬超时调用。单真源是
  * `<dataRoot>/task-cleanup/<taskId>` 标记文件：按文件 mtime（最后一次尝试）升序轮转，
- * 处理前先把 mtime 更新为 now（移到队尾）；**只删目录/入口、不删标记**——标记是 daemon
- * 的对账凭据，下一轮 sweep 见目录已不存在会清标记并计 `cleaned+1`。删除复用唯一实现
+ * 处理前先把 mtime 更新为 now（移到队尾），成功删标记、失败保留；删除复用唯一实现
  * `cleanupTaskStorage`。
  */
 import { resolve } from 'node:path'
-import { listTaskCleanups, markTaskCleanupAttempted } from '../services/task-cleanup-queue'
+import {
+  listTaskCleanups,
+  markTaskCleanupAttempted,
+  removeTaskCleanup,
+} from '../services/task-cleanup-queue'
 
 export interface RootTickDependencies {
   /** 进程是否 root；测试注入用。 */
@@ -78,19 +81,16 @@ export async function runRootTick(
       throw error
     }
     try {
-      const result = (await cleanupTask(marker.taskId)) as { status?: string } | undefined
-      // 删除成功但**不删标记**：标记是 daemon 的对账凭据。下一轮 sweep 看到目录已不存在，
-      // 会清标记并计 cleaned+1；root-tick 只负责以 root 删目录/入口。
-      if (result?.status === 'cleaned') {
-        report.cleaned += 1
-        log({
-          level: 'info',
-          component: 'daemon-root-tick',
-          phase: 'task',
-          taskId: marker.taskId,
-          outcome: 'cleaned',
-        })
-      }
+      await cleanupTask(marker.taskId)
+      await removeTaskCleanup(resolved, marker.taskId)
+      report.cleaned += 1
+      log({
+        level: 'info',
+        component: 'daemon-root-tick',
+        phase: 'task',
+        taskId: marker.taskId,
+        outcome: 'cleaned',
+      })
     } catch (error) {
       report.failed += 1
       log({
