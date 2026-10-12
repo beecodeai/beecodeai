@@ -60,6 +60,7 @@ export function InfoRow({
   className,
   align = 'right',
   mono = true,
+  description,
 }: {
   icon: React.ElementType
   label: string
@@ -68,21 +69,28 @@ export function InfoRow({
   className?: string
   align?: 'right' | 'left'
   mono?: boolean
+  /** 值下方的小字说明（异常原因等） */
+  description?: React.ReactNode
 }) {
   return (
-    <div className="flex items-center gap-3 px-4 py-3">
-      <Icon size={18} className="shrink-0 text-muted-foreground" />
-      <span className="shrink-0 text-[15px] text-foreground/70">{label}</span>
-      <span
-        className={cn(
-          'min-w-0 flex-1 text-scroll text-sm text-foreground',
-          mono && 'font-mono',
-          align === 'right' ? 'text-right' : 'text-left',
-          className,
-        )}
-      >
-        {value}
-      </span>
+    <div className="px-4 py-3">
+      <div className="flex items-center gap-3">
+        <Icon size={18} className="shrink-0 text-muted-foreground" />
+        <span className="shrink-0 text-[15px] text-foreground/70">{label}</span>
+        <span
+          className={cn(
+            'min-w-0 flex-1 text-scroll text-sm text-foreground',
+            mono && 'font-mono',
+            align === 'right' ? 'text-right' : 'text-left',
+            className,
+          )}
+        >
+          {value}
+        </span>
+      </div>
+      {description !== undefined && description !== null && (
+        <p className="mt-1 text-scroll text-xs text-destructive">{description}</p>
+      )}
     </div>
   )
 }

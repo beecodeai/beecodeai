@@ -165,6 +165,17 @@ export type BtrfsHealth =
   | { status: 'not_btrfs'; path: string; filesystemType?: string }
   | { status: 'unavailable'; path: string; error: string }
 
+/** 任务目录清理观测；旧 Daemon 缺省该字段 */
+export interface TaskCleanup {
+  status: 'ok' | 'blocked' | 'unavailable'
+  pendingCount: number
+  oldestPendingAgeMs: number | null
+  lastRunAt: number | null
+  lastSuccessAt: number | null
+  reasonCode: string | null
+  reasonMessage: string | null
+}
+
 export interface DaemonResource {
   /** 全局隔离是否生效 */
   isolation: IsolationStatus
@@ -198,6 +209,8 @@ export interface DaemonResource {
   sessions: DaemonResourceSession[]
   /** Heavy workload 资源状态 */
   heavyWorkloads: DaemonResourceHeavy[]
+  /** 任务目录清理观测；旧 Daemon 缺省 */
+  taskCleanup?: TaskCleanup
 }
 
 export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
@@ -343,4 +356,15 @@ export const DaemonResourceSchema: z.ZodType<DaemonResource> = z.object({
       io: z.object({ readBps: z.number(), writeBps: z.number() }),
     }),
   ),
+  taskCleanup: z
+    .object({
+      status: z.enum(['ok', 'blocked', 'unavailable']),
+      pendingCount: z.number(),
+      oldestPendingAgeMs: z.number().nullable(),
+      lastRunAt: z.number().nullable(),
+      lastSuccessAt: z.number().nullable(),
+      reasonCode: z.string().nullable(),
+      reasonMessage: z.string().nullable(),
+    })
+    .optional(),
 })

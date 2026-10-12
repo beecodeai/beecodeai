@@ -468,6 +468,16 @@ export const resourceResponse = inbound({
     cores: z.number().int().positive(),
     usedPercent: z.number().min(0).max(100),
   }).optional(),
+  // 老 Daemon 不返回该字段：缺省表示任务目录清理观测不可用，不能整体判失败。
+  taskCleanup: inbound({
+    status: z.enum(['ok', 'blocked', 'unavailable']),
+    pendingCount: z.number().int().nonnegative(),
+    oldestPendingAgeMs: z.number().int().nonnegative().nullable(),
+    lastRunAt: z.number().int().nonnegative().nullable(),
+    lastSuccessAt: z.number().int().nonnegative().nullable(),
+    reasonCode: z.string().nullable(),
+    reasonMessage: z.string().nullable(),
+  }).optional(),
   guard: inbound({
     psi: inbound({
       memory: z.enum(['ok', 'warning', 'critical', 'unavailable']),

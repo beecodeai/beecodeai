@@ -127,6 +127,7 @@ import {
   type LocalModelGatewayService,
   setActiveLocalModelGatewayService,
 } from './local-model-gateway/service'
+import { setTaskCleanupStatusProvider } from './resources/task-cleanup-singleton'
 import { createRouter } from './router-setup'
 import { DaemonRuntimeHost as RuntimeHost } from './runtime/daemon-runtime-host'
 import { runtimeWorkerRegistry } from './runtime/worker/runtime-worker-registry'
@@ -241,11 +242,13 @@ export class Daemon {
         computerToken: startupComputerConfig.config.computerToken,
       })
     }
-    taskSweep = new TaskSweep({
+    const sweep = new TaskSweep({
       intervalMs: getTaskSweepIntervalMs(),
       requestCandidates: (taskIds, signal) => serverClient().cleanupCandidates(taskIds, signal),
       cleanupTask: (taskId) => sessionManager.cleanupTask(taskId),
     })
+    taskSweep = sweep
+    setTaskCleanupStatusProvider(() => sweep.getStatus())
     statusReporter = new ComputerStatusReporter({
       snapshot: () =>
         sessionManager

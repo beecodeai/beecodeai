@@ -16,6 +16,61 @@ type DeleteNestedTaskStorage = (taskId: number) => Promise<{ deleted: number }>
 type Lstat = (path: string) => Promise<unknown>
 type Remove = (path: string, options: { recursive: true; force: false }) => Promise<void>
 
+export type TaskCleanupReasonCode =
+  | 'permission-denied'
+  | 'subvolume-delete-failed'
+  | 'busy'
+  | 'unknown'
+
+/**
+ * 清理失败：把底层错误归类成稳定 reasonCode，并给出可直接展示的中文文案。
+ * `rawError` 保留原始错误供日志定位；session-manager 会把归类带进 RpcError.data，
+ * 供 TaskSweep 记录"哪个任务、为什么删不掉"。
+ */
+export class TaskCleanupError extends Error {
+  constructor(
+    readonly reasonCode: TaskCleanupReasonCode,
+    readonly reasonMessage: string,
+    readonly rawError?: unknown,
+  ) {
+    super(reasonMessage)
+    this.name = 'TaskCleanupError'
+  }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function toTaskCleanupError(
+  error: unknown,
+  storageKind: 'subvolume' | 'directory',
+): TaskCleanupError {
+  if (error instanceof TaskCleanupError) return error
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code)
+      : ''
+  if (code === 'EPERM' || code === 'EACCES') {
+    return new TaskCleanupError(
+      'permission-denied',
+      '删除失败：目录内有 root 属主残留（权限不足）',
+      error,
+    )
+  }
+  if (code === 'ENOTEMPTY' || code === 'EBUSY') {
+    return new TaskCleanupError('busy', '任务目录仍被占用，稍后重试', error)
+  }
+  if (storageKind === 'subvolume') {
+    return new TaskCleanupError(
+      'subvolume-delete-failed',
+      `删除失败：无法删除任务目录子卷（${errorMessage(error)}）`,
+      error,
+    )
+  }
+  return new TaskCleanupError('unknown', `删除失败：${errorMessage(error)}`, error)
+}
+
 export interface TaskCleanupServiceOptions {
   taskRoot?: (taskId: number) => string
   inspect?: InspectTaskStorage
@@ -58,6 +113,7 @@ export function createTaskCleanupService(
     const path = taskRoot(taskId)
     const storage = await inspect(taskId)
     if (storage.kind === 'missing') return { status: 'already-cleaned' }
+    const storageKind = storage.kind === 'subvolume' ? 'subvolume' : 'directory'
     const cleanupOnce = async (): Promise<CleanupResult> => {
       if (storage.kind === 'subvolume') {
         await removeSubvolume(taskId)
@@ -66,11 +122,15 @@ export function createTaskCleanupService(
       return removeDirectory(path)
     }
     try {
-      return await cleanupOnce()
+      try {
+        return await cleanupOnce()
+      } catch (error) {
+        const nested = await removeNestedSubvolumes(taskId)
+        if (nested.deleted === 0) throw error
+        return await cleanupOnce()
+      }
     } catch (error) {
-      const nested = await removeNestedSubvolumes(taskId)
-      if (nested.deleted === 0) throw error
-      return cleanupOnce()
+      throw toTaskCleanupError(error, storageKind)
     }
   }
 

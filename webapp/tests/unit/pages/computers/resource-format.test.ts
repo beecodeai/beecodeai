@@ -19,14 +19,84 @@ import {
   formatBps,
   formatBytes,
   formatCores,
+  formatDuration,
   formatTemperature,
   isolationLabel,
   memoryLimitText,
   psiLabel,
   representativeThermalSensor,
   sortSessions,
+  taskCleanupView,
   usageTextColor,
 } from '@/pages/computers/resource-format'
+
+describe('taskCleanupView', () => {
+  const base = {
+    pendingCount: 0,
+    oldestPendingAgeMs: null,
+    lastRunAt: 1,
+    lastSuccessAt: null,
+    reasonCode: null,
+    reasonMessage: null,
+  }
+
+  it('正常态显示上次成功时间', () => {
+    const now = 1_000_000_000
+    expect(
+      taskCleanupView({ ...base, status: 'ok', lastSuccessAt: now - 2 * 60 * 60 * 1000 }, now),
+    ).toEqual({ value: '正常 · 上次清理 2 小时前', reason: null, warning: false })
+  })
+
+  it('ok 但从未成功过时显示暂无清理记录', () => {
+    expect(taskCleanupView({ ...base, status: 'ok' }, 1000)).toEqual({
+      value: '正常 · 暂无清理记录',
+      reason: null,
+      warning: false,
+    })
+  })
+
+  it('blocked 显示待清理数、滞留时长与原因', () => {
+    const view = taskCleanupView(
+      {
+        ...base,
+        status: 'blocked',
+        pendingCount: 1,
+        oldestPendingAgeMs: 6 * 24 * 60 * 60 * 1000,
+        reasonCode: 'permission-denied',
+        reasonMessage: '删除失败：目录内有 root 属主残留（权限不足）',
+      },
+      0,
+    )
+    expect(view).toEqual({
+      value: '1 个待清理 · 已滞留 6 天',
+      reason: '删除失败：目录内有 root 属主残留（权限不足）',
+      warning: true,
+    })
+  })
+
+  it('unavailable 显示原因且不显示第二行', () => {
+    expect(
+      taskCleanupView(
+        {
+          ...base,
+          status: 'unavailable',
+          reasonCode: 'server-unreachable',
+          reasonMessage: '无法连接服务端确认待清理任务',
+        },
+        0,
+      ),
+    ).toEqual({ value: '状态不可用 · 无法连接服务端确认待清理任务', reason: null, warning: true })
+  })
+})
+
+describe('formatDuration', () => {
+  it('分钟 / 小时 / 天', () => {
+    expect(formatDuration(30 * 1000)).toBe('1 分钟')
+    expect(formatDuration(45 * 60 * 1000)).toBe('45 分钟')
+    expect(formatDuration(3 * 60 * 60 * 1000)).toBe('3 小时')
+    expect(formatDuration(6 * 24 * 60 * 60 * 1000)).toBe('6 天')
+  })
+})
 
 function thermalSensor(over: Partial<ThermalSensor>): ThermalSensor {
   return {
