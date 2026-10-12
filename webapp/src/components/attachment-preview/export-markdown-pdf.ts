@@ -252,16 +252,16 @@ export async function buildBoundedContent(
     }
     const pageBudget = Math.max(1, Math.floor(maxPages * PAGE_BUDGET_SAFETY))
     const maxHeight = pageBudget * A4_CONTENT_HEIGHT_PX
-    if (holder.scrollHeight > maxHeight && holder.children.length > 1) {
-      // 按比例先砍一大刀，再收敛到边界（避免逐块测量）。
-      const perBlock = holder.scrollHeight / holder.children.length
+    // 逐块删除会对整篇反复 reflow（O(n²)）；改为按比例分批删、有限轮收敛。
+    for (let round = 0; round < 8; round += 1) {
+      if (holder.scrollHeight <= maxHeight || holder.children.length <= 1) break
+      const remaining = holder.children.length
+      const perBlock = holder.scrollHeight / remaining
       const cut = Math.min(
-        holder.children.length - 1,
+        remaining - 1,
         Math.max(1, Math.ceil((holder.scrollHeight - maxHeight) / perBlock)),
       )
       for (let index = 0; index < cut; index += 1) holder.lastElementChild?.remove()
-      while (holder.scrollHeight > maxHeight && holder.children.length > 1)
-        holder.lastElementChild?.remove()
     }
     const exportedPages = Math.max(1, Math.ceil(holder.scrollHeight / A4_CONTENT_HEIGHT_PX))
     return {
