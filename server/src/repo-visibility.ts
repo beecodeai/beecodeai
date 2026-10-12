@@ -1,13 +1,13 @@
 import { and, eq, exists, inArray, isNull, or } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
 import { computers, repoMembers, repos, tasks, users } from './db/schema.js'
-import { isPrivilegedExecutorByTask } from './privileged-executor.js'
+import { resolvePrivilegedExecutorState } from './privileged-executor.js'
 import { type HandlerCtx, RpcError } from './rpc.js'
 
 /**
  * 代码库读权限的唯一判定（S2a 最小版：只覆盖 task / repo 两类资源）。
- * actor = { userId, isSuperAdmin }：Human 取本人；Agent 取其 Computer owner（含超管）。
- * visible = owner ∪ member；超管 = 全部存活库；软删库视为不存在。
+ * actor = { userId, isSuperAdmin }：Human 取本人；普通 Agent 取其 Computer owner（不继承超管）；
+ * 特权执行者镜像任务负责人。visible = owner ∪ member；超管 = 全部存活库；软删库视为不存在。
  */
 export type RepoReadActor = { userId: number; isSuperAdmin: boolean }
 
@@ -89,9 +89,16 @@ export async function resolveRepoReadActor(ctx: HandlerCtx): Promise<RepoReadAct
   if (ctx.humanPrincipal)
     return repoReadActorForHuman(ctx.humanPrincipal.userId, ctx.humanPrincipal.isSuperAdmin)
   const agent = ctx.agentPrincipal
-  // Agent 的业务身份取电脑 owner，但「超管 = Boss 等价」只来自它自己是否为特权执行者，
-  // 不继承 owner 的 isSuperAdmin：否则超管机器上的普通 Agent 会被越权放行。
+  // Agent 的业务身份取电脑 owner；普通 Agent 不继承 owner 的 isSuperAdmin。
+  // 特权执行者改为镜像任务负责人（负责人 2026-10-13 口径），不再是全局超管等价。
   if (agent) {
+    const state = await resolvePrivilegedExecutorState(ctx.deps.db.orm, agent.agentId, agent.taskId)
+    // 特权执行者镜像任务负责人本人：业务身份与是否超管都取负责人，而不是电脑 owner，
+    // 也不再无条件等同全局超管（负责人 2026-10-13 口径）。
+    if (state.privileged) {
+      const owner = await resolveRepoReadActorForUser(ctx.deps.db.orm, state.ownerUserId)
+      return { userId: owner.userId, isSuperAdmin: owner.isSuperAdmin }
+    }
     const [row] = await ctx.deps.db.orm
       .select({ ownerUserId: computers.ownerUserId })
       .from(computers)
@@ -99,12 +106,8 @@ export async function resolveRepoReadActor(ctx: HandlerCtx): Promise<RepoReadAct
       .limit(1)
     if (!row) return null
     const owner = await resolveRepoReadActorForUser(ctx.deps.db.orm, Number(row.ownerUserId))
-    const privileged = await isPrivilegedExecutorByTask(
-      ctx.deps.db.orm,
-      agent.agentId,
-      agent.taskId,
-    )
-    return { userId: owner.userId, isSuperAdmin: privileged }
+    // 普通 Agent 不继承电脑 owner 的 isSuperAdmin（既有口径，保持不变）。
+    return { userId: owner.userId, isSuperAdmin: false }
   }
   const computerId = ctx.computerPrincipal?.computerId
   if (computerId !== undefined) {

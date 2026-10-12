@@ -5,6 +5,7 @@ import { deriveComputerReachability } from './computer-reachability.js'
 import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
 import { computers, pullRequests, repos, sessions, taskEvents, tasks, users } from './db/schema.js'
+import { isPrivilegedExecutorTask } from './privileged-executor.js'
 import {
   createdPullRequest,
   mergeResult,
@@ -443,20 +444,15 @@ async function assertTaskMergeAccess(
     throw new RpcError('PermissionDenied', '你没有权限合并该变更')
 }
 
-async function mayMerge(ctx: Parameters<RpcHandler>[0], baseLabel: string, actor: ResourceActor) {
+async function mayMerge(ctx: Parameters<RpcHandler>[0], baseLabel: string) {
   const author = await resolveRequestAuthor(ctx)
   if (author.type !== 'agent') return
   const [authorTask] =
     author.taskId === null
       ? []
       : await ctx.deps.db.orm.select().from(tasks).where(eq(tasks.id, author.taskId)).limit(1)
-  const privileged =
-    actor.isSuperAdmin ||
-    (authorTask?.status === 'open' &&
-      authorTask.privilegedMode &&
-      authorTask.executorAgentId === author.id &&
-      authorTask.agentIds.includes(author.id))
-  // 非主干放开（成员/父委派已在上一步校验）；主干需特权或超管。
+  // 非主干放开（成员/父委派已在上一步校验）；主干需特权执行者。
+  const privileged = authorTask !== undefined && isPrivilegedExecutorTask(authorTask, author.id)
   if (isMain(baseLabel) && !privileged)
     throw new RpcError('PermissionDenied', `目标分支 ${baseLabel} 需要特权执行者`)
 }
@@ -634,7 +630,7 @@ const merge: RpcHandler = async (ctx, raw) => {
     },
     pullRequestStatus,
   )
-  await mayMerge(ctx, status.base.label, actor)
+  await mayMerge(ctx, status.base.label)
   if (status.state === 'merged') {
     const snapshot = await daemonCall(
       ctx,

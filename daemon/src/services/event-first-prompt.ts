@@ -213,7 +213,9 @@ export function buildFirstPrompt(
     ].filter((role): role is string => role !== null)
     lines.push(`- **你当前担任**：${roles.length > 0 ? roles.join('、') : '无职责'}。`)
     if (task.privilegedMode && task.executorAgentId === selfAgentId) {
-      lines.push('- **当前权限**：你因担任 executor 获得特权权限；职责换人后权限立即转移。')
+      lines.push(
+        '- **当前权限**：你因担任 executor 获得特权权限；职责换人或负责人转交后特权自动关闭，需负责人重新开启。',
+      )
     }
   }
   const taskHeader = lines.join('\n')

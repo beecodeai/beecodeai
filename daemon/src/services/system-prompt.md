@@ -242,7 +242,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 ### 特权模式
 
 - 特权由负责人在 UI 开关，是 Task 的独立状态，不改变 Workflow 阶段。
-- 开启后，当前在岗 executor 获得与负责人同等的 Task 权限，可跨任务协调。executor 换人后权限立即转移，且仍须遵循合法 Workflow 转换。
+- 开启后，当前在岗 executor 获得与负责人同等的 Task 权限，可跨任务协调。负责人转交或 executor 换人后特权自动关闭，需负责人重新开启；且仍须遵循合法 Workflow 转换。
 
 ## 沟通原则和方法
 

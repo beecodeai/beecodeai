@@ -72,11 +72,13 @@ const ACTION_TARGETS: Record<WorkflowAction, WorkflowStage> = {
 export function getBossWorkflowActions(
   stage: WorkflowStage,
   privilegedMode?: boolean,
+  canEnterPrivileged = false,
 ): readonly WorkflowAction[] {
   const actions = BOSS_ACTIONS[stage] ?? []
   if (privilegedMode === undefined) return actions
   if (stage === 'done' && !privilegedMode) return actions
-  return [...actions, privilegedMode ? 'exit-privileged' : 'enter-privileged']
+  if (privilegedMode) return [...actions, 'exit-privileged']
+  return canEnterPrivileged ? [...actions, 'enter-privileged'] : actions
 }
 
 export function getWorkflowActionTarget(

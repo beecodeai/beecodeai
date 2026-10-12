@@ -196,6 +196,9 @@ export async function recordTaskEvent(
     updates.pausedAgentIds = agentTask.pausedAgentIds
     updates.executorAgentId = agentTask.executorAgentId
     updates.reviewerAgentId = agentTask.reviewerAgentId
+    // 换 executor 会改变特权的承接人：立即关闭特权，需负责人重新开启，
+    // 避免成员换上自己的 Agent 直接继承负责人权限。
+    if (agentTask.executorAgentId !== task.executorAgentId) updates.privilegedMode = false
     // 「有 Agent 必有负责人」：owner 为空且本次有新 assign/resume 时，
     // 按顺序取第一个库候选：用户操作人 → Agent 跨任务继承来源任务负责人
     // → 入组 Agent 的电脑 owner（不覆盖已有的负责人）。

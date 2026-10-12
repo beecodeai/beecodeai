@@ -31,6 +31,8 @@ interface WorkflowSheetProps {
   open: boolean
   currentStage: WorkflowStage
   privilegedMode: boolean
+  /** 当前用户是否任务负责人：只有负责人能开启特权。 */
+  canEnterPrivileged: boolean
   selectedAction: WorkflowAction | null
   onClose: () => void
   onSelect: (action: WorkflowAction | null) => void
@@ -45,6 +47,7 @@ export function WorkflowSheet({
   open,
   currentStage,
   privilegedMode,
+  canEnterPrivileged,
   selectedAction,
   onClose,
   onSelect,
@@ -53,7 +56,7 @@ export function WorkflowSheet({
   onToggleAutoFollowUp,
 }: WorkflowSheetProps) {
   const currentIndex = WORKFLOW_STAGES.indexOf(currentStage)
-  const actions = getBossWorkflowActions(currentStage, privilegedMode)
+  const actions = getBossWorkflowActions(currentStage, privilegedMode, canEnterPrivileged)
 
   const select = (action: WorkflowAction | null) => {
     onSelect(action)

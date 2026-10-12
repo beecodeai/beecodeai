@@ -12,6 +12,7 @@ import {
 } from './business-shared.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { repos, tasks } from './db/schema.js'
+import { isPrivilegedExecutorTask } from './privileged-executor.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringOccurrence } from './recurring-task.js'
 import { canUseRepo, repoMemberUserIds } from './repo-visibility.js'
@@ -83,13 +84,7 @@ const workflow: Record<
 }
 
 function isPrivilegedExecutor(task: LockedTask, author: Author): boolean {
-  return (
-    author.type === 'agent' &&
-    task.status === 'open' &&
-    task.privilegedMode &&
-    task.executorAgentId === author.id &&
-    task.agentIds.includes(author.id)
-  )
+  return author.type === 'agent' && isPrivilegedExecutorTask(task, author.id)
 }
 
 function isActiveRole(task: LockedTask, author: Author, role: 'executor' | 'reviewer'): boolean {
@@ -124,7 +119,14 @@ export async function applyWorkflow(
     author.type === 'user' || isPrivilegedExecutor(authorTaskSnapshot ?? task, author)
   const parentDelegated = isParentExecutorOf(author, authorTaskSnapshot, task)
   if (action === 'enter-privileged' || action === 'exit-privileged') {
-    if (!bossEquivalent) throw new RpcError('PermissionDenied', '没有执行该流程动作的权限')
+    // 特权的权限来源是任务负责人；开启只允许负责人本人，禁止成员或 Agent 开启后把它控制的
+    // Agent 转授成负责人权限。关闭仍允许负责人与 privileged executor。
+    const ownerUserId = task.ownerUserId === null ? null : Number(task.ownerUserId)
+    const allowed =
+      action === 'enter-privileged'
+        ? author.type === 'user' && author.id !== null && author.id === ownerUserId
+        : bossEquivalent
+    if (!allowed) throw new RpcError('PermissionDenied', '没有执行该流程动作的权限')
     const entering = action === 'enter-privileged'
     if (
       task.status !== 'open' ||

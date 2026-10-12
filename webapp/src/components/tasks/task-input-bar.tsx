@@ -525,6 +525,7 @@ export function TaskInputBar({
         open={workflowSheetOpen}
         currentStage={currentWorkflowStage}
         privilegedMode={privilegedMode}
+        canEnterPrivileged={task?.ownerUserId != null && task.ownerUserId === currentUserId}
         selectedAction={selectedWorkflowAction}
         onClose={() => setWorkflowSheetOpen(false)}
         onSelect={(action) => {

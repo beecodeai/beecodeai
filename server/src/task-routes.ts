@@ -754,9 +754,12 @@ const taskSetOwner: RpcHandler = async (ctx, raw) => {
         throw new RpcError('InvalidParams', '负责人必须是可见该代码库的 active 用户')
     }
     const previousOwnerUserId = current.ownerUserId == null ? null : Number(current.ownerUserId)
+    // 换负责人会改变特权的权限来源：关闭特权，需新负责人重新开启，
+    // 避免「成员先把自己设为负责人开特权、再把负责人转交超管」的提权链。
+    const ownerChanged = previousOwnerUserId !== ownerUserId
     const [updated] = await tx
       .update(tasks)
-      .set({ ownerUserId })
+      .set(ownerChanged ? { ownerUserId, privilegedMode: false } : { ownerUserId })
       .where(eq(tasks.id, input.id))
       .returning()
     if (!updated) objectNotFound('task', input.id)
