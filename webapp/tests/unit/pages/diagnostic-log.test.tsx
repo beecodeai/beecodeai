@@ -15,7 +15,10 @@ vi.mock('@/services/diagnostic-log', () => ({
   getSummary: mocks.getSummary,
   exportText: mocks.exportText,
 }))
-vi.mock('@/plugins/file-download', () => ({ saveLocalText: mocks.saveLocalText }))
+vi.mock('@/plugins/file-download', () => ({
+  saveLocalText: mocks.saveLocalText,
+  localBinaryLocationLabel: () => '「下载」',
+}))
 vi.mock('@/utils/platform', () => ({ isCapacitor: () => mocks.native }))
 vi.mock('sonner', () => ({ toast: { error: mocks.toastError, success: mocks.toastSuccess } }))
 
@@ -48,7 +51,7 @@ beforeEach(() => {
   mocks.native = true
   mocks.getSummary.mockResolvedValue(SUMMARY)
   mocks.exportText.mockResolvedValue('===== header =====\nlog line\n')
-  mocks.saveLocalText.mockResolvedValue(undefined)
+  mocks.saveLocalText.mockResolvedValue('beecodeai-diagnostics-x.txt')
 })
 
 afterEach(() => {
@@ -128,6 +131,9 @@ describe('DiagnosticLogPage', () => {
       expect.stringMatching(/^beecodeai-diagnostics-.*\.txt$/),
     )
     await waitFor(() => expect(mocks.getSummary).toHaveBeenCalledTimes(2))
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('已导出诊断日志', {
+      description: 'beecodeai-diagnostics-x.txt · 已保存到「下载」',
+    })
     expect(mocks.toastError).not.toHaveBeenCalled()
   })
 

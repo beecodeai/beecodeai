@@ -270,7 +270,7 @@ describe('saveLocalText', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     const append = vi.spyOn(document.body, 'appendChild')
 
-    await saveLocalText('hello world', 'diagnostics.log')
+    const savedName = await saveLocalText('hello world', 'diagnostics.log')
     // revokeObjectURL 延迟到下一 tick，避免下载尚未开始就失效
     await new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -281,28 +281,31 @@ describe('saveLocalText', () => {
     expect(anchor.download).toBe('diagnostics.log')
     expect(click).toHaveBeenCalledTimes(1)
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:test')
-    expect(mocks.toastSuccess).toHaveBeenCalledWith('已导出', { description: 'diagnostics.log' })
+    expect(savedName).toBe('diagnostics.log')
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
   })
 
-  it('Android：调用原生 saveLocalFile（public 下载目录由原生 Toast 提示）', async () => {
+  it('Android：调用原生 saveLocalFile 并返回平台实际文件名', async () => {
     mocks.platform = 'android'
     vi.stubGlobal('Capacitor', { isNativePlatform: () => true })
     const saveLocalFile = vi.fn().mockResolvedValue({ status: 'saved' })
     mocks.registerPlugin.mockReturnValue({ saveLocalFile })
 
-    await saveLocalText('hello', 'diagnostics.log')
+    const savedName = await saveLocalText('hello', 'diagnostics.log')
 
+    expect(savedName).toBe('diagnostics.log')
     expect(saveLocalFile).toHaveBeenCalledWith({ text: 'hello', filename: 'diagnostics.log' })
     expect(mocks.writeFile).not.toHaveBeenCalled()
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
   })
 
-  it('iOS：Filesystem.writeFile 到 Documents，并复用现有 toast 文案', async () => {
+  it('iOS：Filesystem.writeFile 到 Documents 并返回文件名（提示由调用方统一给）', async () => {
     mocks.platform = 'ios'
     vi.stubGlobal('Capacitor', { isNativePlatform: () => true })
 
-    await saveLocalText('hello', 'diagnostics.log')
+    const savedName = await saveLocalText('hello', 'diagnostics.log')
 
+    expect(savedName).toBe('diagnostics.log')
     expect(mocks.writeFile).toHaveBeenCalledWith({
       directory: 'DOCUMENTS',
       path: 'diagnostics.log',
@@ -310,10 +313,7 @@ describe('saveLocalText', () => {
       encoding: 'utf8',
       recursive: true,
     })
-    expect(mocks.toastSuccess).toHaveBeenCalledWith(
-      `已保存到 文件 > 在我的 iPhone/iPad 上 > ${deploymentDisplayName(APP_ENV)}`,
-      { description: 'diagnostics.log' },
-    )
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
   })
 
   it('对文件名做 sanitize，避免路径穿越', async () => {

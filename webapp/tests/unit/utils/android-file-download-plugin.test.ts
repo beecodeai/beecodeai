@@ -38,19 +38,19 @@ describe('Android FileDownload plugin binary/text export', () => {
     expect(source).toContain(
       'MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)',
     )
-    expect(source).toContain('values.put(MediaStore.Downloads.DISPLAY_NAME, filename)')
+    expect(source).toContain('values.put(MediaStore.Downloads.DISPLAY_NAME, savedName)')
     expect(source).toContain('values.put(MediaStore.Downloads.MIME_TYPE, mimeType)')
     expect(source).toContain(
       'values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)',
     )
     expect(source).toContain('values.put(MediaStore.Downloads.IS_PENDING, 1)')
     expect(source).toContain('done.put(MediaStore.Downloads.IS_PENDING, 0)')
-    expect(source).toContain('"已保存到 下载/" + filename')
+    expect(source).toContain('result.put("filename", actualName)')
   })
 
   it('falls back to app Documents on API < 29 with an explicit path message', () => {
     expect(source).toContain('getExternalFilesDir(Environment.DIRECTORY_DOCUMENTS)')
-    expect(source).toContain('"已保存到 " + target.getAbsolutePath()')
+    expect(source).toContain('result.put("filename", filename)')
     expect(source).toContain('call.reject("base64 or text is required")')
   })
 })

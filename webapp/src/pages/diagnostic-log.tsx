@@ -4,7 +4,7 @@ import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { Button } from '@/components/ui'
 import { errorText } from '@/lib/sdk'
-import { saveLocalText } from '@/plugins/file-download'
+import { localBinaryLocationLabel, saveLocalText } from '@/plugins/file-download'
 import { type DiagnosticSummary, exportText, getSummary } from '@/services/diagnostic-log'
 import { isCapacitor } from '@/utils/platform'
 
@@ -113,7 +113,10 @@ export function DiagnosticLogPage() {
     setExporting(true)
     try {
       const text = await exportText()
-      await saveLocalText(text, diagnosticExportFilename())
+      const savedName = await saveLocalText(text, diagnosticExportFilename())
+      toast.success('已导出诊断日志', {
+        description: `${savedName} · 已保存到${localBinaryLocationLabel()}`,
+      })
       await refresh()
     } catch (error) {
       toast.error('导出失败', {

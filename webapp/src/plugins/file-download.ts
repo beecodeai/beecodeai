@@ -205,7 +205,6 @@ function saveWebText(text: string, filename: string): void {
   anchor.remove()
   // 延迟释放，避免部分浏览器还没开始下载就失效
   setTimeout(() => URL.revokeObjectURL(url), 0)
-  toast.success('已导出', { description: filename })
 }
 
 /**
@@ -217,11 +216,11 @@ function saveWebText(text: string, filename: string): void {
  *
  * 与 enqueueDownload 不同：这里不经过 URL，内容由调用方直接提供。
  */
-export async function saveLocalText(text: string, filename: string): Promise<void> {
+export async function saveLocalText(text: string, filename: string): Promise<string> {
   const safeName = sanitizeFilename(filename)
   if (!isCapacitor()) {
     saveWebText(text, safeName)
-    return
+    return safeName
   }
   if (Capacitor.getPlatform() === 'ios') {
     const { Directory, Encoding, Filesystem } = await import('@capacitor/filesystem')
@@ -232,10 +231,10 @@ export async function saveLocalText(text: string, filename: string): Promise<voi
       encoding: Encoding.UTF8,
       recursive: true,
     })
-    toast.success(`已保存到 ${IOS_DOWNLOAD_LOCATION}`, { description: safeName })
-    return
+    return safeName
   }
-  await getFileDownloadPlugin().saveLocalFile({ text, filename: safeName })
+  const result = await getFileDownloadPlugin().saveLocalFile({ text, filename: safeName })
+  return result.filename || safeName
 }
 
 /** Web：base64 → Blob → 隐藏 <a download>。 */
