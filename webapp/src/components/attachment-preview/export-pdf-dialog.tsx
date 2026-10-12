@@ -111,7 +111,7 @@ export function ExportPdfDialog({
               </div>
             )}
 
-            <DialogFooter className="gap-2 sm:gap-2">
+            <DialogFooter className="flex-col gap-2 sm:flex-row sm:gap-2">
               {/* 按已批准线框图：关闭=次要（ghost）、打开=outline、分享=主按钮。 */}
               <Button
                 variant="ghost"
@@ -149,7 +149,7 @@ export function ExportPdfDialog({
               <DialogTitle>导出失败</DialogTitle>
               <DialogDescription>{state.message}</DialogDescription>
             </DialogHeader>
-            <DialogFooter className="gap-2 sm:gap-2">
+            <DialogFooter className="flex-col gap-2 sm:flex-row sm:gap-2">
               <Button
                 variant="ghost"
                 className="h-11 w-full text-muted-foreground sm:w-auto"
