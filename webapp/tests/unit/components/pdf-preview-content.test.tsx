@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import PdfPreviewContent from '@/components/attachment-preview/pdf-preview-content'
 
@@ -83,5 +83,30 @@ describe('pdf-preview-content 官方 viewer 桥接', () => {
     for (const name of ['pagesinit', 'pagechanging', 'scalechanging', 'documenterror']) {
       expect(app.eventBus.off).toHaveBeenCalledWith(name, expect.any(Function))
     }
+  })
+
+  it('open() 失败时错误态经 errorText 用中文兜底', async () => {
+    render(<PdfPreviewContent pdfUrl="http://srv/api/attachment/broken" title="broken.pdf" />)
+    const iframe = screen.getByTitle('broken.pdf') as HTMLIFrameElement
+    const app = createViewerApp()
+    app.open = vi.fn(async () => {
+      throw new Error('Invalid PDF structure')
+    })
+    Object.defineProperty(iframe.contentWindow as Window, 'PDFViewerApplication', {
+      value: app,
+      configurable: true,
+    })
+    fireEvent.load(iframe)
+    await waitFor(() => expect(screen.getByText('PDF 加载失败，请稍后重试')).toBeTruthy())
+  })
+
+  it('documenterror 事件也经 errorText 用中文兜底', async () => {
+    const { app } = await renderWithViewer()
+    await act(async () => {
+      app.eventBus.emit('documenterror', {
+        message: 'PDF.js v4.10.38 Message: Invalid PDF structure Stack: ...',
+      })
+    })
+    expect(screen.getByText('PDF 加载失败，请稍后重试')).toBeTruthy()
   })
 })

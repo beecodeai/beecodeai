@@ -1,5 +1,6 @@
 /**
  * errorText — 用户可见错误文案的唯一定位机制（不含任何业务码 / 文案）。
+ * formatErrorDetail — 原始错误详情（code/stack/message）的唯一提取点，供诊断详情展示与用户截图。
  *
  * AUTH-05 契约（提案终稿 §3.1）：
  * - 正文 = text ?? message；text 仅用于「界面按 code 分支」时本业务显式给的文案，不是兜底。
@@ -30,4 +31,28 @@ export function errorText(error: unknown, text?: string): string {
     : body
   console.error(error, '[errorText]', info.code ?? '')
   return composed
+}
+
+/**
+ * 提取原始错误详情（错误码 + 堆栈/消息），供用户截图给开发者排查。
+ * 与 errorText 同属「读取原始错误对象」的单点；这里是诊断详情，不面向界面文案。
+ * 注意：V8 的 Error.stack 首行本身就是 `Error: <message>`，有 stack 时不要再拼 name+message，否则重复。
+ */
+export function formatErrorDetail(cause: unknown): string {
+  if (cause && typeof cause === 'object') {
+    const value = cause as { code?: unknown; message?: unknown; name?: unknown; stack?: unknown }
+    const code = value.code === undefined ? undefined : String(value.code)
+    const prefix = code ? `[code=${code}] ` : ''
+    const stack = typeof value.stack === 'string' && value.stack ? value.stack : ''
+    if (stack) return `${prefix}${stack}`
+    const name = typeof value.name === 'string' && value.name ? `${value.name}: ` : ''
+    const message = typeof value.message === 'string' && value.message ? value.message : ''
+    if (message || code) return `${prefix}${name}${message}`
+    try {
+      return `${prefix}${JSON.stringify(cause)}`
+    } catch {
+      return `${prefix}${String(cause)}`
+    }
+  }
+  return String(cause)
 }
