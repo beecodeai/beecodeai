@@ -161,12 +161,17 @@ function escapeXml(value: string): string {
     .replaceAll("'", '&apos;')
 }
 
-/** 当前用户；优先 DOMAIN\\user，便于 schtasks 解析。 */
+/**
+ * 当前用户；优先 DOMAIN\\user，便于 schtasks 解析。
+ * 工作组机器的 USERDOMAIN 是 WORKGROUP，不是可解析的安全主体；此时改用本机名（COMPUTERNAME\\user）。
+ */
 export function currentWindowsUser(): string {
   const user = process.env.USERNAME?.trim() ?? ''
   if (!user) return ''
   const domain = process.env.USERDOMAIN?.trim() ?? ''
-  return domain ? `${domain}\\${user}` : user
+  const computer = process.env.COMPUTERNAME?.trim() ?? ''
+  const qualifier = domain && domain.toUpperCase() !== 'WORKGROUP' ? domain : computer
+  return qualifier ? `${qualifier}\\${user}` : user
 }
 
 function xmlRunLevel(runLevel: string): string {

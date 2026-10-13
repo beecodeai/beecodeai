@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createWindowsDaemonService,
+  currentWindowsUser,
   decodeScheduledTaskOutput,
   generateWindowsTaskXml,
   parseWindowsTaskXml,
@@ -92,6 +93,26 @@ function baseDependencies(
     ...overrides,
   }
 }
+
+describe('currentWindowsUser', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('maps WORKGROUP to the computer name so schtasks can resolve it', () => {
+    vi.stubEnv('USERNAME', 'winadmin')
+    vi.stubEnv('USERDOMAIN', 'WORKGROUP')
+    vi.stubEnv('COMPUTERNAME', 'win11-test')
+    expect(currentWindowsUser()).toBe('win11-test\\winadmin')
+  })
+
+  it('keeps a real domain qualifier', () => {
+    vi.stubEnv('USERNAME', 'alice')
+    vi.stubEnv('USERDOMAIN', 'CORP')
+    vi.stubEnv('COMPUTERNAME', 'PC1')
+    expect(currentWindowsUser()).toBe('CORP\\alice')
+  })
+})
 
 describe('schtasks XML parsing', () => {
   it('decodes UTF-16LE output with a BOM back to the original text', () => {
