@@ -83,7 +83,7 @@ node deploy/acceptance/bin/beecodeai-runtime-test.mjs run --local \
 node deploy/acceptance/bin/beecodeai-runtime-test.mjs environment start
 ```
 
-readiness 完成后会输出 Webapp、Server、Daemon、manifest 路径，以及一条带验收自动填充参数的 `Login:` 登录链接（打开即预填账号，点一次即可登录）；`Ctrl-C` 触发 teardown。该入口与 `webapp npm run acceptance:local` 一样默认播种示例数据（Provider / Agent / 代码库 / 凭证 / 清单 / 多状态任务），可用 `--no-seed` 关闭、用 `--acceptance-env-file` 传入真实密钥。机器驱动的 `--defer-computer` 模式（`run-real-environment-e2e.mjs` 使用）不输出 `Login:` 行，避免口令进入 `environment.log`。
+readiness 完成后会输出 Webapp、Server、Daemon、manifest 路径，以及一条带验收自动填充参数的 `Login:` 登录链接（打开即预填账号，点一次即可登录）；`Ctrl-C` 触发 teardown。停止环境请向 `environment start` 进程发送 SIGINT/SIGTERM（`Ctrl-C` 或 `kill -INT <pid>`），它会回收本轮 Server/Daemon/Webapp、端口与独立数据库；SIGKILL 或按作业强制结束不会走清理。启动后该环境就是一个隔离的真实 Server + Daemon，也可供 `daemon/dist/cli` 等构建产物指向它做 CLI 验收。该入口与 `webapp npm run acceptance:local` 一样默认播种示例数据（Provider / Agent / 代码库 / 凭证 / 清单 / 多状态任务），可用 `--no-seed` 关闭、用 `--acceptance-env-file` 传入真实密钥。机器驱动的 `--defer-computer` 模式（`run-real-environment-e2e.mjs` 使用）不输出 `Login:` 行，避免口令进入 `environment.log`。
 
 需要真实密钥并额外输出 Claude Runtime availability 的人工验收入口（与上面共享同一播种实现）：
 
