@@ -86,6 +86,11 @@ export interface SessionManagerOptions {
   now?: () => number
   onStatusChanged?(sessionId: number, status: PublicSessionStatus): void
   onEventsAvailable?(request: EnsureSessionRequest): void
+  /**
+   * prepare 失败（非用户主动停止）时回调，用于把失败原因落成会话内的服务消息。
+   * 实现必须自行兜底、不得抛出，否则会打断 failed 终态的收口路径。
+   */
+  onPrepareFailed?(request: EnsureSessionRequest, error: unknown): void
   readUnread?(sessionId: number): Promise<SessionUnread>
   credentialUse?(sessionId: number, credentialId: number): Promise<CredentialUseResult>
   onSessionClosing?(sessionId: number): void
@@ -118,6 +123,7 @@ export class SessionManager {
   private accepting = true
   private readonly onStatusChanged: NonNullable<SessionManagerOptions['onStatusChanged']>
   private readonly onEventsAvailable: NonNullable<SessionManagerOptions['onEventsAvailable']>
+  private readonly onPrepareFailed?: SessionManagerOptions['onPrepareFailed']
   private readonly readUnreadImpl?: SessionManagerOptions['readUnread']
   private readonly credentialUseImpl?: SessionManagerOptions['credentialUse']
   private readonly onSessionClosing: NonNullable<SessionManagerOptions['onSessionClosing']>
@@ -135,6 +141,7 @@ export class SessionManager {
     this.now = options.now ?? Date.now
     this.onStatusChanged = options.onStatusChanged ?? (() => undefined)
     this.onEventsAvailable = options.onEventsAvailable ?? (() => undefined)
+    this.onPrepareFailed = options.onPrepareFailed
     this.readUnreadImpl = options.readUnread
     this.credentialUseImpl = options.credentialUse
     this.onSessionClosing = options.onSessionClosing ?? (() => undefined)
@@ -839,7 +846,7 @@ export class SessionManager {
         taskId: entry.taskId,
         agentId: entry.agentId,
       })
-    } catch {
+    } catch (error) {
       if (entry.state === 'stopping' && signal.aborted) return
       entry.state = 'terminal'
       entry.terminal = {
@@ -848,6 +855,7 @@ export class SessionManager {
         endedReason: 'prepare_failed',
       }
       this.onStatusChanged(entry.sessionId, 'failed')
+      this.onPrepareFailed?.(entry, error)
     }
   }
 

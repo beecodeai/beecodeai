@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { ResourceMaterializationError } from '../../src/session-manager/resource-materialization'
 import { createSessionPrepare } from '../../src/session-manager/session-prepare'
 
 const context = {
@@ -163,5 +164,31 @@ describe('createSessionPrepare', () => {
       prepare({ sessionId: 335153, taskId: 1013, agentId: 603396 }, new AbortController().signal),
     ).rejects.toThrow('Runtime open failed')
     expect(rollback).toHaveBeenCalledWith(335153)
+  })
+
+  it('keeps the underlying execution context error as the failure cause for diagnostics', async () => {
+    const detail = 'Invalid execution context (task.isPinned: Required)'
+    const getExecutionContext = vi.fn(async () => {
+      throw new Error(detail)
+    })
+    const prepare = createSessionPrepare({
+      server: {
+        getExecutionContext,
+        materializeCredential: vi.fn(),
+        materializeProvider: vi.fn(),
+      },
+      rollback: vi.fn(async () => undefined),
+      materialize: vi.fn(),
+      openRuntime: vi.fn(),
+    })
+
+    const error = await prepare(
+      { sessionId: 335153, taskId: 1013, agentId: 603396 },
+      new AbortController().signal,
+    ).catch((value) => value)
+
+    expect(error).toBeInstanceOf(ResourceMaterializationError)
+    expect((error as Error).cause).toBeInstanceOf(Error)
+    expect(((error as Error).cause as Error).message).toBe(detail)
   })
 })
