@@ -67,6 +67,9 @@ run('xcodebuild', [
   destination,
   '-derivedDataPath',
   'ios/App/build',
+  // 注意：这里产**未签名**包；模拟器上缺 entitlement 会让 Keychain 报 -34018，
+  // App 连上 Server 后读会话失败、进不了登录页。做 iOS 验收 / Appium 自动化时应改用
+  // Xcode 默认的模拟器临时签名（Sign to Run Locally）；真机与正式包有正常签名不受影响。
   'CODE_SIGNING_ALLOWED=NO',
   `BEECODEAI_APP_NAME=${appName}`,
   `PRODUCT_BUNDLE_IDENTIFIER=${appId}`,
