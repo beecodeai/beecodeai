@@ -70,6 +70,8 @@ export class CliRuntime {
     this.stdout = invocation.stdout ?? { write: () => undefined }
     this.stderr = invocation.stderr ?? { write: () => undefined }
     this.fetchImpl = invocation.fetch ?? globalThis.fetch
+    // 方法版 fetch 依赖 this（记录 requests）；作为值传给子服务会丢 this，这里绑定一次。
+    this.fetch = this.fetch.bind(this)
     this.attachmentFetchImpl = invocation.attachmentFetch
     this.signal = invocation.signal
   }
@@ -277,8 +279,10 @@ export class CliRuntime {
       if (typeof detail.code === 'string' && detail.code) parts.push(`code=${detail.code}`)
       if (detail.data !== undefined) parts.push(`data=${JSON.stringify(detail.data)}`)
       const suffix = parts.length > 0 ? ` ${parts.join(' ')}` : ''
+      // 安装器（NSIS 按系统 ANSI 解码）会设这个变量；普通终端/管道保持中文前缀。
+      const prefix = process.env.BEECODEAI_ASCII_OUTPUT === '1' ? 'Error: ' : '错误: '
       this.stderr.write(
-        `错误: ${error instanceof Error ? error.message : String(error)}${suffix}\n`,
+        `${prefix}${error instanceof Error ? error.message : String(error)}${suffix}\n`,
       )
     }
     this.fail()

@@ -1,12 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
+use std::io::Read;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tauri::Manager;
 
 const BUILD_ID: &str = match option_env!("BEECODEAI_BUILD_ID") {
@@ -144,49 +146,266 @@ struct UiStatus {
     startup_error: Option<String>,
 }
 
-fn run_daemon_cli(arguments: &[&str]) -> Result<String, String> {
+#[derive(Debug, PartialEq, Eq, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RuntimeState {
+    port: Option<u16>,
+    instance_id: Option<String>,
+    pid: Option<u32>,
+    build_id: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Default)]
+struct LocalDaemonStatus {
+    healthy: bool,
+    runtime_present: bool,
+    configured: bool,
+    server_url: Option<String>,
+    computer_id: Option<u64>,
+    register_state: Option<String>,
+    instance_id: Option<String>,
+    build_id: Option<String>,
+    message: String,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DaemonConfigFile {
+    server_url: Option<String>,
+    computer_id: Option<u64>,
+}
+
+fn parse_runtime_state(text: &str) -> Option<RuntimeState> {
+    serde_json::from_str::<RuntimeState>(text).ok()
+}
+
+fn data_root_for(deployment: &str) -> Option<PathBuf> {
+    let home = env::var_os("USERPROFILE").or_else(|| env::var_os("HOME"))?;
+    Some(PathBuf::from(home).join(format!(".beecodeai-{deployment}")))
+}
+
+/// 配置文件的兜底读取：daemon 未运行时，仍要知道是否已配置、指向哪个 Server。
+fn read_config_fallback(data_root: &std::path::Path) -> (bool, Option<String>, Option<u64>) {
+    match fs::read_to_string(data_root.join("daemon-config.json")) {
+        Ok(text) => match serde_json::from_str::<DaemonConfigFile>(&text) {
+            Ok(config) => (true, config.server_url, config.computer_id),
+            Err(_) => (false, None, None),
+        },
+        Err(_) => (false, None, None),
+    }
+}
+
+/// 纯函数：把 loopback 状态响应映射成 UI 状态，并校验实例身份。
+fn local_status_from_body(
+    body: &str,
+    runtime_instance: Option<&str>,
+    config: (bool, Option<String>, Option<u64>),
+) -> LocalDaemonStatus {
+    let (configured_fallback, server_url_fallback, computer_id_fallback) = config;
+    let parsed: serde_json::Value = serde_json::from_str(body).unwrap_or(serde_json::Value::Null);
+    let body_instance = parsed.get("instanceId").and_then(serde_json::Value::as_str);
+    if let (Some(expected), Some(actual)) = (runtime_instance, body_instance) {
+        if expected != actual {
+            return LocalDaemonStatus {
+                runtime_present: true,
+                configured: configured_fallback,
+                server_url: server_url_fallback,
+                computer_id: computer_id_fallback,
+                message: "daemon runtime state does not match the live instance".to_owned(),
+                ..LocalDaemonStatus::default()
+            };
+        }
+    }
+    let health = parsed.get("status").and_then(serde_json::Value::as_str) == Some("ok");
+    let control = parsed.get("computerControl");
+    let configuration = control.and_then(|value| value.get("configuration"));
+    let configured = configuration
+        .and_then(|value| value.get("valid"))
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(configured_fallback);
+    let server_url = configuration
+        .and_then(|value| value.get("serverUrl"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned)
+        .or(server_url_fallback);
+    let computer_id = configuration
+        .and_then(|value| value.get("computerId"))
+        .and_then(serde_json::Value::as_u64)
+        .or(computer_id_fallback);
+    let register_state = control
+        .and_then(|value| value.get("register"))
+        .and_then(|value| value.get("state"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    LocalDaemonStatus {
+        healthy: health,
+        runtime_present: true,
+        configured,
+        server_url,
+        computer_id,
+        register_state,
+        instance_id: body_instance.map(str::to_owned),
+        build_id: parsed
+            .get("buildId")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned),
+        message: body.to_owned(),
+    }
+}
+
+#[cfg(windows)]
+fn windows_status_probe(port: u16) -> Result<String, String> {
+    windows_host::fetch_loopback_status(port)
+}
+#[cfg(not(windows))]
+fn windows_status_probe(_port: u16) -> Result<String, String> {
+    Err("Windows host mode is only available on Windows".to_owned())
+}
+
+#[cfg(windows)]
+fn process_alive(pid: u32) -> bool {
+    windows_host::process_alive(pid)
+}
+#[cfg(not(windows))]
+fn process_alive(_pid: u32) -> bool {
+    false
+}
+
+/// 纯函数：runtime 记录里 pid 若已不存在，说明是崩溃/强杀后的残留文件，不能判「运行中」。
+fn runtime_pid_alive(runtime: &RuntimeState, alive: impl Fn(u32) -> bool) -> bool {
+    runtime.pid.map(alive).unwrap_or(false)
+}
+
+/// 热路径：只读本地运行态文件 + loopback HTTP，不 spawn CLI / PowerShell。
+fn probe_local_daemon() -> LocalDaemonStatus {
+    let Some(data_root) = deployment().ok().and_then(|value| data_root_for(&value)) else {
+        return LocalDaemonStatus::default();
+    };
+    let config = read_config_fallback(&data_root);
+    let runtime = fs::read_to_string(data_root.join("daemon.runtime.json"))
+        .ok()
+        .and_then(|text| parse_runtime_state(&text));
+    let Some(runtime) = runtime else {
+        return LocalDaemonStatus {
+            configured: config.0,
+            server_url: config.1,
+            computer_id: config.2,
+            message: "daemon runtime state is missing".to_owned(),
+            ..LocalDaemonStatus::default()
+        };
+    };
+    if !runtime_pid_alive(&runtime, process_alive) {
+        return LocalDaemonStatus {
+            configured: config.0,
+            server_url: config.1,
+            computer_id: config.2,
+            message: "daemon process is not running".to_owned(),
+            ..LocalDaemonStatus::default()
+        };
+    }
+    let Some(port) = runtime.port else {
+        return LocalDaemonStatus {
+            runtime_present: true,
+            configured: config.0,
+            server_url: config.1,
+            computer_id: config.2,
+            message: "daemon runtime state has no port".to_owned(),
+            ..LocalDaemonStatus::default()
+        };
+    };
+    match windows_status_probe(port) {
+        Ok(body) => local_status_from_body(&body, runtime.instance_id.as_deref(), config),
+        Err(error) => LocalDaemonStatus {
+            runtime_present: true,
+            configured: config.0,
+            server_url: config.1,
+            computer_id: config.2,
+            message: error,
+            ..LocalDaemonStatus::default()
+        },
+    }
+}
+
+const DAEMON_ACTION_TIMEOUT: Duration = Duration::from_secs(180);
+
+/// 安装/重启/停止等动作类命令内部会等健康，需要较长的窗口。
+fn run_daemon_cli_with_timeout(arguments: &[&str], timeout: Duration) -> Result<String, String> {
     let mut command = hidden_command(adjacent_daemon().as_os_str());
     command.args(arguments).current_dir(app_root());
     if let Ok(deployment) = deployment() {
         command.env("BEECODEAI_ENV", deployment);
     }
-    let output = command.output().map_err(|error| error.to_string())?;
-    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-    if output.status.success() {
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = command.spawn().map_err(|error| error.to_string())?;
+    let mut stdout_handle = child
+        .stdout
+        .take()
+        .map(|out| std::thread::spawn(move || read_stream(out)));
+    let mut stderr_handle = child
+        .stderr
+        .take()
+        .map(|err| std::thread::spawn(move || read_stream(err)));
+    let deadline = Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                if let Some(handle) = stdout_handle.take() {
+                    let _ = handle.join();
+                }
+                if let Some(handle) = stderr_handle.take() {
+                    let _ = handle.join();
+                }
+                return Err("daemon command timed out".to_owned());
+            }
+            Err(error) => return Err(error.to_string()),
+        }
+    };
+    let stdout = stdout_handle
+        .and_then(|handle| handle.join().ok())
+        .unwrap_or_default();
+    let stderr = stderr_handle
+        .and_then(|handle| handle.join().ok())
+        .unwrap_or_default();
+    if status.success() {
         Ok(stdout)
     } else {
         Err(if stderr.is_empty() { stdout } else { stderr })
     }
 }
 
-#[tauri::command]
+fn read_stream<R: Read>(mut reader: R) -> String {
+    let mut buffer = Vec::new();
+    let _ = reader.read_to_end(&mut buffer);
+    String::from_utf8_lossy(&buffer).into_owned()
+}
+
+#[tauri::command(async)]
 fn status() -> Result<UiStatus, String> {
-    let output = run_daemon_cli(&["daemon", "status", "--json"])?;
-    let status: serde_json::Value = serde_json::from_str(&output)
-        .map_err(|error| format!("invalid daemon status response: {error}"))?;
+    let probe = probe_local_daemon();
+    let output = serde_json::json!({
+        "health": probe.healthy,
+        "taskState": if probe.healthy || probe.runtime_present { "Running" } else { "Ready" },
+        "instanceId": probe.instance_id,
+        "buildId": probe.build_id,
+    })
+    .to_string();
     Ok(UiStatus {
-        configured: status
-            .get("configured")
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false),
-        server_url: status
-            .get("serverUrl")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned),
-        computer_id: status.get("computerId").and_then(serde_json::Value::as_u64),
-        output: output.trim().to_owned(),
-        register_state: status
-            .get("computerControl")
-            .and_then(|value| value.get("register"))
-            .and_then(|value| value.get("state"))
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned),
+        configured: probe.configured,
+        server_url: probe.server_url,
+        computer_id: probe.computer_id,
+        output,
+        register_state: probe.register_state,
         startup_error: startup_error().lock().ok().and_then(|value| value.clone()),
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_config(daemon_install_config: String) -> Result<String, String> {
     let _guard = lifecycle_lock()
         .lock()
@@ -195,7 +414,10 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
     if daemon_install_config.is_empty() {
         return Err("安装配置不能为空".to_owned());
     }
-    let result = run_daemon_cli(&["daemon", "install", "--config", daemon_install_config])?;
+    let result = run_daemon_cli_with_timeout(
+        &["daemon", "install", "--config", daemon_install_config],
+        DAEMON_ACTION_TIMEOUT,
+    )?;
     wait_for_health()?;
     if let Ok(mut error) = startup_error().lock() {
         *error = None;
@@ -203,12 +425,12 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
     Ok(result)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn restart_daemon() -> Result<String, String> {
     let _guard = lifecycle_lock()
         .lock()
         .map_err(|_| "lifecycle lock poisoned".to_owned())?;
-    let result = run_daemon_cli(&["daemon", "restart"])?;
+    let result = run_daemon_cli_with_timeout(&["daemon", "restart"], DAEMON_ACTION_TIMEOUT)?;
     wait_for_health()?;
     if let Ok(mut error) = startup_error().lock() {
         *error = None;
@@ -220,16 +442,9 @@ fn daemon_health_ready(status: &serde_json::Value) -> bool {
     status.get("health").and_then(serde_json::Value::as_bool) == Some(true)
 }
 
-fn save_restart_ready(status: &serde_json::Value) -> bool {
-    daemon_health_ready(status)
-}
-
 fn wait_for_health() -> Result<(), String> {
     for _ in 0..120 {
-        let output = run_daemon_cli(&["daemon", "status", "--json"])?;
-        let status: serde_json::Value = serde_json::from_str(&output)
-            .map_err(|error| format!("invalid daemon status response: {error}"))?;
-        if save_restart_ready(&status) {
+        if probe_local_daemon().healthy {
             return Ok(());
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
@@ -241,15 +456,8 @@ fn start_configured_daemon() -> Result<(), String> {
     if !should_start_configured_daemon(false, quit_requested()) {
         return Ok(());
     }
-    let output = run_daemon_cli(&["daemon", "status", "--json"])?;
-    let status = serde_json::from_str::<serde_json::Value>(&output)
-        .map_err(|error| format!("invalid daemon status response: {error}"))?;
-    if status
-        .get("configured")
-        .and_then(serde_json::Value::as_bool)
-        == Some(true)
-    {
-        run_daemon_cli(&["daemon", "start"])?;
+    if probe_local_daemon().configured {
+        run_daemon_cli_with_timeout(&["daemon", "start"], DAEMON_ACTION_TIMEOUT)?;
     }
     Ok(())
 }
@@ -262,7 +470,7 @@ fn show_main_window(app: &tauri::AppHandle) {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn open_logs() -> Result<(), String> {
     hidden_command(OsStr::new("explorer.exe"))
         .arg(app_root().join("logs"))
@@ -271,32 +479,24 @@ fn open_logs() -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
     let _guard = lifecycle_lock()
         .lock()
         .map_err(|_| "lifecycle lock poisoned".to_owned())?;
     fs::write(quit_marker_path(), b"quit\n").map_err(|error| error.to_string())?;
-    run_daemon_cli(&["daemon", "stop"])?;
+    run_daemon_cli_with_timeout(&["daemon", "stop"], DAEMON_ACTION_TIMEOUT)?;
     let run_name = format!("BeeCodeAI {}", deployment()?);
-    let remove_run = format!(
-        "Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name '{}' -ErrorAction SilentlyContinue",
-        run_name
-    );
-    let autostart = hidden_command(OsStr::new("powershell.exe"))
+    // 自启动项可能本就不存在；reg delete 对缺失值返回非零，按 best-effort 忽略（与旧 PowerShell SilentlyContinue 一致）。
+    let _ = hidden_command(OsStr::new("reg.exe"))
         .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            remove_run.as_str(),
+            "delete",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            run_name.as_str(),
+            "/f",
         ])
-        .status()
-        .map_err(|error| error.to_string())?;
-    if !autostart.success() {
-        return Err(format!("disable desktop autostart failed: {autostart}"));
-    }
+        .status();
     app.exit(0);
     Ok(())
 }
@@ -304,15 +504,6 @@ fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
 fn run_gui(start_hidden: bool) {
     if manual_open_clears_quit_marker(start_hidden) {
         let _ = fs::remove_file(quit_marker_path());
-    }
-    if let Err(error) = if start_hidden {
-        Ok(())
-    } else {
-        start_configured_daemon()
-    } {
-        if let Ok(mut startup) = startup_error().lock() {
-            *startup = Some(error);
-        }
     }
     #[cfg(windows)]
     if let Ok(executable) = env::current_exe() {
@@ -346,6 +537,16 @@ fn run_gui(start_hidden: bool) {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.set_title(&format!("BeeCodeAI {deployment}"));
                 }
+            }
+            // 窗口先显示，再在后台线程启动已配置的 daemon，避免启动时阻塞界面。
+            if !start_hidden {
+                std::thread::spawn(|| {
+                    if let Err(error) = start_configured_daemon() {
+                        if let Ok(mut startup) = startup_error().lock() {
+                            *startup = Some(error);
+                        }
+                    }
+                });
             }
             let open = tauri::menu::MenuItem::with_id(app, "open", "打开", true, None::<&str>)?;
             let menu = tauri::menu::Menu::with_items(app, &[&open])?;
@@ -404,6 +605,23 @@ fn main() {
         .any(|arg| arg == "--version" || arg == "--build-id")
     {
         println!("{BUILD_ID}");
+        return;
+    }
+    if args.iter().any(|arg| arg == "--internal-status") {
+        let started = Instant::now();
+        let probe = probe_local_daemon();
+        let probe_ms = started.elapsed().as_secs_f64() * 1000.0;
+        println!(
+            "{}",
+            serde_json::json!({
+                "health": probe.healthy,
+                "runtimePresent": probe.runtime_present,
+                "configured": probe.configured,
+                "instanceId": probe.instance_id,
+                "message": probe.message,
+                "probeMs": probe_ms,
+            })
+        );
         return;
     }
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();

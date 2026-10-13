@@ -33,7 +33,7 @@ import {
   resolveMacOSAccountByUid,
 } from './daemon-service-macos'
 import {
-  generateWindowsTaskScript,
+  generateWindowsTaskXml,
   type WindowsTaskDefinition,
   windowsTaskDefinition,
   windowsTaskName,
@@ -379,7 +379,7 @@ export function buildServiceInspection(options: {
       kind: 'windows',
       name: windowsTaskName(deployment),
       path: windowsTaskName(deployment),
-      content: generateWindowsTaskScript(taskOptions),
+      content: generateWindowsTaskXml(taskOptions),
       definition: windowsTaskDefinition(taskOptions),
     }
   }

@@ -3,12 +3,11 @@ use super::{
     should_restart_daemon_host,
 };
 use beecodeai_host_protocol::{
-    decide_recovery, encode_powershell_command, export_task_definition_script, healthy_build_id,
-    is_stale_upgrade_entry, parse_computer_config, parse_inspect, parse_local_status,
-    parse_runtime_state, parse_sync_response, parse_task_definition, powershell_quote,
-    same_task_definition, sync_endpoint, HealthGate, HostConnection, HostSyncRequest,
-    InspectResult, RuntimeState, StableHealth, SyncOutcome, SyncStatus, TaskDefinition,
-    HEALTH_STABLE_MS, HEALTH_TIMEOUT_MS,
+    decide_recovery, decode_scheduled_task_output, healthy_build_id, is_stale_upgrade_entry,
+    parse_computer_config, parse_inspect, parse_local_status, parse_runtime_state,
+    parse_sync_response, parse_task_definition, same_task_definition, sync_endpoint, HealthGate,
+    HostConnection, HostSyncRequest, InspectResult, RuntimeState, StableHealth, SyncOutcome,
+    SyncStatus, TaskDefinition, HEALTH_STABLE_MS, HEALTH_TIMEOUT_MS,
 };
 use sha2::{Digest, Sha256};
 use std::ffi::{c_void, OsStr};
@@ -34,9 +33,9 @@ use windows_sys::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, GetExitCodeProcess, ResumeThread, TerminateProcess, WaitForSingleObject,
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION,
-    STARTF_USESTDHANDLES, STARTUPINFOW,
+    CreateProcessW, GetExitCodeProcess, OpenProcess, ResumeThread, TerminateProcess,
+    WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE,
+    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOW,
 };
 
 const STILL_ACTIVE: u32 = 259;
@@ -44,6 +43,7 @@ const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
 const SYNC_WAIT_MS: u32 = 10_000;
 const SYNC_MAX_RUN_MS: u64 = 8_000;
 const SYNC_REQUEST_TIMEOUT_MS: i32 = 2_500;
+const LOOPBACK_STATUS_TIMEOUT_MS: i32 = 1_500;
 const DOWNLOAD_RECEIVE_TIMEOUT_MS: i32 = 30_000;
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 const RESTART_DELAY: Duration = Duration::from_secs(5);
@@ -905,50 +905,36 @@ fn monitor_health(
     }
 }
 
-// PowerShell（Task 定义单一来源的消费端）
+// Task 定义读取/恢复（schtasks 原生，零 PowerShell）
 
-fn run_powershell(script: &str) -> Result<String, String> {
-    let encoded = encode_powershell_command(script);
-    let output = hidden_command(OsStr::new("powershell.exe"))
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-EncodedCommand",
-            &encoded,
-        ])
+/// `schtasks /Query /TN <n> /XML` 的原始输出；任务不存在（非零退出）返回 None。
+fn query_task_xml(task_name: &str) -> Result<Option<Vec<u8>>, String> {
+    let output = hidden_command(OsStr::new("schtasks"))
+        .args(["/Query", "/TN", task_name, "/XML"])
         .output()
-        .map_err(|error| format!("powershell spawn failed: {error}"))?;
+        .map_err(|error| format!("schtasks spawn failed: {error}"))?;
     if !output.status.success() {
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!(
-            "powershell exited {}: {}{}",
-            output
-                .status
-                .code()
-                .map_or_else(|| "?".to_owned(), |code| code.to_string()),
-            stdout.trim(),
-            stderr.trim()
-        ));
+        return Ok(None);
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(Some(output.stdout))
 }
 
 fn export_task_definition(task_name: &str) -> Result<Option<TaskDefinition>, String> {
-    let output = run_powershell(&export_task_definition_script(task_name))?;
-    parse_task_definition(output.trim().as_bytes()).map_err(|error| error.message)
+    match query_task_xml(task_name)? {
+        Some(output) => parse_task_definition(&output).map_err(|error| error.message),
+        None => Ok(None),
+    }
 }
 
+/// 把当前任务定义原样备份到文件（恢复时按 BOM 自适应解码）；任务不存在返回 false。
 fn export_task_xml(task_name: &str, path: &Path) -> Result<bool, String> {
-    // 由 Rust 写文件（不依赖 PowerShell Set-Content）：拿到 XML 后原子落盘。
-    let script = format!(
-        "$task = Get-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue\nif ($null -eq $task) {{ Write-Output 'absent' }} else {{ Export-ScheduledTask -TaskName {name} }}",
-        name = powershell_quote(task_name)
-    );
-    let output = run_powershell(&script)?;
-    if output.trim() == "absent" {
+    let Some(output) = query_task_xml(task_name)? else {
+        return Ok(false);
+    };
+    if parse_task_definition(&output)
+        .map_err(|error| error.message)?
+        .is_none()
+    {
         return Ok(false);
     }
     let parent = path
@@ -956,22 +942,51 @@ fn export_task_xml(task_name: &str, path: &Path) -> Result<bool, String> {
         .ok_or_else(|| format!("no parent for {}", path.display()))?;
     fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     let temporary = parent.join(format!(".{}.tmp", unique_suffix()));
-    fs::write(&temporary, output.as_bytes()).map_err(|error| error.to_string())?;
+    fs::write(&temporary, &output).map_err(|error| error.to_string())?;
     fs::rename(&temporary, path).map_err(|error| error.to_string())?;
     Ok(true)
 }
 
+/// 用 schtasks /Create /XML 恢复备份的任务定义（复用 register_task 的写文件/调用路径）。
 fn restore_task_xml(task_name: &str, path: &Path) -> Result<(), String> {
-    let script = format!(
-        "$xml = Get-Content -Raw -LiteralPath {file}\nRegister-ScheduledTask -TaskName {name} -Xml $xml -Force | Out-Null",
-        name = powershell_quote(task_name),
-        file = powershell_quote(&path.to_string_lossy())
-    );
-    run_powershell(&script).map(|_| ())
+    let bytes =
+        fs::read(path).map_err(|error| format!("read {} failed: {error}", path.display()))?;
+    let content = decode_scheduled_task_output(&bytes);
+    register_task(task_name, &content)
 }
 
-fn register_task(content: &str) -> Result<(), String> {
-    run_powershell(content).map(|_| ())
+fn register_task(task_name: &str, content: &str) -> Result<(), String> {
+    // inspect content 现在是 Task Scheduler XML（UTF-16LE 带 BOM）；写临时文件后交给 schtasks /Create /XML。
+    let path = std::env::temp_dir().join(format!("beecodeai-task-{}.xml", unique_suffix()));
+    let mut bytes = vec![0xFFu8, 0xFEu8];
+    for unit in content.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    fs::write(&path, &bytes).map_err(|error| format!("write task xml failed: {error}"))?;
+    let result = (|| {
+        let output = hidden_command(OsStr::new("schtasks"))
+            .args(["/Create", "/TN", task_name, "/XML"])
+            .arg(&path)
+            .arg("/F")
+            .output()
+            .map_err(|error| format!("schtasks spawn failed: {error}"))?;
+        if !output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!(
+                "schtasks /Create exited {}: {}{}",
+                output
+                    .status
+                    .code()
+                    .map_or_else(|| "?".to_owned(), |code| code.to_string()),
+                stdout.trim(),
+                stderr.trim()
+            ));
+        }
+        Ok(())
+    })();
+    let _ = fs::remove_file(&path);
+    result
 }
 
 // 候选二进制检查
@@ -1142,7 +1157,7 @@ fn perform_upgrade_inner(
     }
     let outcome: Result<(), String> = (|| {
         if changed {
-            register_task(&inspect.service.content)?;
+            register_task(&task_name, &inspect.service.content)?;
         }
         replace_file_with_retry(candidate, &paths.daemon_path)?;
         supervisor.spawn()?;
@@ -1335,6 +1350,40 @@ fn run_daemon_host() -> Result<(), String> {
             None => std::thread::sleep(Duration::from_secs(1)),
         }
     }
+}
+
+fn loopback_status_once(port: u16) -> Result<String, String> {
+    let client = WinHttpClient::new()?;
+    client.set_receive_timeout(LOOPBACK_STATUS_TIMEOUT_MS);
+    let (status, body) = client.get(&format!("http://127.0.0.1:{port}/api/daemon/status"))?;
+    if status != 200 {
+        return Err(format!("loopback status returned HTTP {status}"));
+    }
+    String::from_utf8(body).map_err(|error| format!("loopback status body is not UTF-8: {error}"))
+}
+
+/// 热路径探针：进程内 WinHTTP GET 本地 daemon 状态，不 spawn 任何子进程。
+/// 用看门狗硬超时兜底：即使 WinHTTP 在死端口/无响应实例上卡住，调用方也一定在 ~2s 内返回。
+pub fn fetch_loopback_status(port: u16) -> Result<String, String> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(loopback_status_once(port));
+    });
+    receiver
+        .recv_timeout(Duration::from_millis(2_000))
+        .map_err(|_| format!("loopback status probe timed out for port {port}"))?
+}
+
+/// 进程存活判定：OpenProcess + GetExitCodeProcess，纯原生、零子进程。
+pub fn process_alive(pid: u32) -> bool {
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return false;
+    }
+    let mut exit_code: u32 = 0;
+    let queried = unsafe { GetExitCodeProcess(handle, &mut exit_code) };
+    unsafe { CloseHandle(handle) };
+    queried != 0 && exit_code == STILL_ACTIVE
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {

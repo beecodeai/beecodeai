@@ -90,7 +90,7 @@ describe('daemon install command', () => {
 
     expect(result.exitCode).toBe(0)
     expect(result.requests).toEqual([])
-    expect(mocks.install).toHaveBeenCalledWith({ start: false })
+    expect(mocks.install).toHaveBeenCalledWith({ start: false, waitForHealth: false, enable: false })
     await expect(readFile(join(dataRoot, 'daemon-config.json'), 'utf8')).rejects.toMatchObject({
       code: 'ENOENT',
     })
@@ -118,7 +118,33 @@ describe('daemon install command', () => {
 
     expect(result.exitCode).toBe(0)
     expect(result.requests).toEqual([])
-    expect(mocks.install).toHaveBeenCalledWith({ start: true })
+    expect(mocks.install).toHaveBeenCalledWith({ start: true, waitForHealth: false, enable: true })
+    expect(await readFile(configPath, 'utf8')).toBe(`${JSON.stringify(existing)}\n`)
+  })
+
+  it('does not start the service with --no-start even when a configuration exists', async () => {
+    const dataRoot = await mkdtemp(join(tmpdir(), 'beecodeai-daemon-install-command-'))
+    temporaryDirectories.push(dataRoot)
+    const configPath = join(dataRoot, 'daemon-config.json')
+    const existing = {
+      computerId: 248727,
+      serverUrl: 'https://server.example.test',
+      computerToken: '248727.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    }
+    await writeFile(configPath, `${JSON.stringify(existing)}\n`, { mode: 0o600 })
+
+    const result = await runCli({
+      argv: ['daemon', 'install', '--deployment', 'v6', '--no-start'],
+      env: { BEECODEAI_DIR: dataRoot },
+      platform: 'win32',
+      fetch: vi.fn(async () => {
+        throw new Error('unexpected enrollment')
+      }),
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(result.requests).toEqual([])
+    expect(mocks.install).toHaveBeenCalledWith({ start: false, waitForHealth: false, enable: true })
     expect(await readFile(configPath, 'utf8')).toBe(`${JSON.stringify(existing)}\n`)
   })
 
@@ -164,7 +190,7 @@ describe('daemon install command', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(mocks.install).toHaveBeenCalledWith({ start: false })
+    expect(mocks.install).toHaveBeenCalledWith({ start: false, waitForHealth: false, enable: false })
   })
 
   it('installs the Windows service with a config', async () => {
@@ -224,7 +250,7 @@ describe('daemon install command', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(mocks.install).toHaveBeenCalledWith({ start: false })
+    expect(mocks.install).toHaveBeenCalledWith({ start: false, waitForHealth: false, enable: false })
   })
 
   it('requires an explicit deployment outside Windows', async () => {
@@ -268,6 +294,6 @@ describe('daemon install command', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(mocks.install).toHaveBeenCalledWith({ start: false })
+    expect(mocks.install).toHaveBeenCalledWith({ start: false, waitForHealth: false, enable: false })
   })
 })

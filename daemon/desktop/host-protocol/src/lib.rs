@@ -537,17 +537,180 @@ pub fn parse_inspect(body: &[u8]) -> Result<InspectResult, ProtocolError> {
     })
 }
 
-/// 解析 PowerShell `Get-ScheduledTask` 导出的当前 Task 定义；任务不存在时返回 None。
+/// 按 BOM 自适应解码 `schtasks /Query /TN <n> /XML` 的原始输出。
+/// 管道/重定向下 schtasks 输出 UTF-8（无 BOM）；桌面/PowerShell 场景可能是 UTF-16LE/BE（带 BOM）。
+pub fn decode_scheduled_task_output(body: &[u8]) -> String {
+    if body.len() >= 2 && body[0] == 0xFF && body[1] == 0xFE {
+        let units = body[2..]
+            .chunks_exact(2)
+            .map(|chunk| u16::from_le_bytes([chunk[0], chunk[1]]))
+            .collect::<Vec<u16>>();
+        return String::from_utf16_lossy(&units);
+    }
+    if body.len() >= 2 && body[0] == 0xFE && body[1] == 0xFF {
+        let units = body[2..]
+            .chunks_exact(2)
+            .map(|chunk| u16::from_be_bytes([chunk[0], chunk[1]]))
+            .collect::<Vec<u16>>();
+        return String::from_utf16_lossy(&units);
+    }
+    let text = String::from_utf8_lossy(body);
+    text.strip_prefix('\u{FEFF}').unwrap_or(&text).to_owned()
+}
+
+/// 解析 `schtasks /Query /TN <n> /XML` 的当前 Task 定义；无有效 `<Task>` 根
+/// （任务不存在、退出码非零、乱码）返回 None。字段口径与 TS `parseWindowsTaskXml` 一致。
 pub fn parse_task_definition(body: &[u8]) -> Result<Option<TaskDefinition>, ProtocolError> {
-    let value: serde_json::Value = serde_json::from_slice(body)
-        .map_err(|e| ProtocolError::new("InvalidTaskDefinition", e.to_string()))?;
-    if value.is_null() {
+    let xml = decode_scheduled_task_output(body);
+    if find_open_tag(&xml, "Task").is_none() {
         return Ok(None);
     }
-    let record = value.as_object().ok_or_else(|| {
-        ProtocolError::new("InvalidTaskDefinition", "task definition is not an object")
-    })?;
-    Ok(Some(parse_definition_object(record)))
+    Ok(Some(parse_task_xml(&xml)))
+}
+
+/// 轻量解析 Task Scheduler XML（不引入 XML 依赖），镜像 TS `parseWindowsTaskXml`。
+fn parse_task_xml(xml: &str) -> TaskDefinition {
+    let settings = xml_section(xml, "Settings");
+    let principal = xml_section(xml, "Principals");
+    let logon_trigger = xml_section(xml, "LogonTrigger");
+    let exec = xml_section(xml, "Exec");
+    let restart = xml_section(xml, "RestartOnFailure");
+    let uri = xml_value(Some(xml), "URI");
+    TaskDefinition {
+        task_name: uri.strip_prefix('\\').unwrap_or(&uri).to_owned(),
+        host_executable_path: xml_value(exec.as_deref(), "Command"),
+        arguments: xml_value(exec.as_deref(), "Arguments"),
+        working_directory: xml_value(exec.as_deref(), "WorkingDirectory"),
+        run_level: definition_run_level(&xml_value(principal.as_deref(), "RunLevel")),
+        logon_type: definition_logon_type(&xml_value(principal.as_deref(), "LogonType")),
+        trigger_at_logon: logon_trigger.is_some(),
+        start_when_available: parse_xml_boolean(
+            &xml_value(settings.as_deref(), "StartWhenAvailable"),
+            false,
+        ),
+        allow_start_if_on_batteries: !parse_xml_boolean(
+            &xml_value(settings.as_deref(), "DisallowStartIfOnBatteries"),
+            true,
+        ),
+        dont_stop_if_going_on_batteries: !parse_xml_boolean(
+            &xml_value(settings.as_deref(), "StopIfGoingOnBatteries"),
+            true,
+        ),
+        execution_time_limit_zero: xml_value(settings.as_deref(), "ExecutionTimeLimit")
+            .eq_ignore_ascii_case("PT0S"),
+        restart_count: xml_value(restart.as_deref(), "Count")
+            .parse::<i64>()
+            .unwrap_or(0),
+        restart_interval_minutes: interval_minutes_from_xml(&xml_value(
+            restart.as_deref(),
+            "Interval",
+        )),
+        description: xml_value(Some(xml), "Description"),
+        user_id: xml_value(principal.as_deref(), "UserId"),
+        trigger_user_id: xml_value(logon_trigger.as_deref(), "UserId"),
+    }
+}
+
+/// 定位 `<tag>` / `<tag ...>`，返回 (开标签起点, 开标签结束后的字节位置)。
+fn find_open_tag(xml: &str, tag: &str) -> Option<(usize, usize)> {
+    let lower = xml.to_ascii_lowercase();
+    let open = format!("<{}", tag.to_ascii_lowercase());
+    let mut from = 0;
+    while let Some(relative) = lower[from..].find(&open) {
+        let start = from + relative;
+        let after = start + open.len();
+        let boundary = lower.as_bytes().get(after).copied();
+        if matches!(
+            boundary,
+            Some(b'>') | Some(b' ') | Some(b'\t') | Some(b'\r') | Some(b'\n')
+        ) {
+            let end = start + lower[start..].find('>')? + 1;
+            return Some((start, end));
+        }
+        from = after;
+    }
+    None
+}
+
+fn xml_section(xml: &str, tag: &str) -> Option<String> {
+    let (_, open_end) = find_open_tag(xml, tag)?;
+    let close = format!("</{}>", tag.to_ascii_lowercase());
+    let lower = xml.to_ascii_lowercase();
+    let relative = lower[open_end..].find(&close)?;
+    Some(xml[open_end..open_end + relative].to_owned())
+}
+
+fn xml_value(source: Option<&str>, tag: &str) -> String {
+    source
+        .and_then(|xml| xml_section(xml, tag))
+        .map(|value| decode_xml_entities(value.trim()))
+        .unwrap_or_default()
+}
+
+fn decode_xml_entities(value: &str) -> String {
+    value
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
+}
+
+fn parse_xml_boolean(value: &str, fallback: bool) -> bool {
+    if value.is_empty() {
+        return fallback;
+    }
+    value.eq_ignore_ascii_case("true")
+}
+
+fn interval_minutes_from_xml(value: &str) -> i64 {
+    let upper = value.to_ascii_uppercase();
+    let Some(start) = upper.find("PT") else {
+        return 0;
+    };
+    let rest = &upper[start + 2..];
+    number_before_unit(rest, 'H').unwrap_or(0) * 60 + number_before_unit(rest, 'M').unwrap_or(0)
+}
+
+fn number_before_unit(value: &str, unit: char) -> Option<i64> {
+    let index = value.find(unit)?;
+    let digits: String = value[..index]
+        .chars()
+        .rev()
+        .take_while(|character| character.is_ascii_digit())
+        .collect::<Vec<char>>()
+        .into_iter()
+        .rev()
+        .collect();
+    if digits.is_empty() {
+        None
+    } else {
+        digits.parse().ok()
+    }
+}
+
+fn definition_run_level(value: &str) -> String {
+    if value.eq_ignore_ascii_case("leastprivilege") {
+        "Limited".to_owned()
+    } else if value.eq_ignore_ascii_case("highestavailable") {
+        "Highest".to_owned()
+    } else {
+        value.to_owned()
+    }
+}
+
+fn definition_logon_type(value: &str) -> String {
+    if value.eq_ignore_ascii_case("interactivetoken") {
+        "Interactive".to_owned()
+    } else if value.eq_ignore_ascii_case("password") {
+        "Password".to_owned()
+    } else if value.eq_ignore_ascii_case("s4u") {
+        "S4U".to_owned()
+    } else if value.eq_ignore_ascii_case("serviceaccount") {
+        "ServiceAccount".to_owned()
+    } else {
+        value.to_owned()
+    }
 }
 
 /// 从 JSON 对象解析结构化 Task 定义；字段缺失一律取默认值（比较时自然判为不一致，保守重注册）。
@@ -589,54 +752,6 @@ fn parse_definition_object(record: &serde_json::Map<String, serde_json::Value>) 
         user_id: text("userId"),
         trigger_user_id: text("triggerUserId"),
     }
-}
-
-/// 单引号转义，供拼 PowerShell 字面量。
-pub fn powershell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "''"))
-}
-
-/// 生成读取已注册 Scheduled Task 定义的 PowerShell；字段口径与 TS
-/// `generateWindowsTaskDefinitionScript` 一致。
-/// TimeSpan 用 XmlConvert 解析 ISO 8601——PS 5.1 的 `[TimeSpan]'PT0S'` 会抛错。
-pub fn export_task_definition_script(task_name: &str) -> String {
-    format!(
-        "$ErrorActionPreference = 'Stop'\n$task = Get-ScheduledTask -TaskName {name} -ErrorAction SilentlyContinue\nif ($null -eq $task) {{ Write-Output 'null' }} else {{ $action = @($task.Actions)[0]; $trigger = @($task.Triggers)[0]; $settings = $task.Settings; $principal = $task.Principal; [ordered]@{{ taskName = [string]$task.TaskName; hostExecutablePath = [string]$action.Execute; arguments = [string]$action.Arguments; workingDirectory = [string]$action.WorkingDirectory; runLevel = [string]$principal.RunLevel; logonType = [string]$principal.LogonType; triggerAtLogon = [bool]($trigger.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger'); startWhenAvailable = [bool]$settings.StartWhenAvailable; allowStartIfOnBatteries = -not [bool]$settings.DisallowStartIfOnBatteries; dontStopIfGoingOnBatteries = -not [bool]$settings.StopIfGoingOnBatteries; executionTimeLimitZero = ([System.Xml.XmlConvert]::ToTimeSpan([string]$settings.ExecutionTimeLimit) -eq [TimeSpan]::Zero); restartCount = [int]$settings.RestartCount; restartIntervalMinutes = [int][System.Xml.XmlConvert]::ToTimeSpan([string]$settings.RestartInterval).TotalMinutes; description = [string]$task.Description; userId = [string]$principal.UserId; triggerUserId = [string]$trigger.UserId }} | ConvertTo-Json -Compress }}",
-        name = powershell_quote(task_name)
-    )
-}
-
-/// 生成 powershell.exe -EncodedCommand 需要的 base64(UTF-16LE) 载荷。
-pub fn encode_powershell_command(script: &str) -> String {
-    let bytes: Vec<u8> = script
-        .encode_utf16()
-        .flat_map(|unit| unit.to_le_bytes())
-        .collect();
-    base64_encode(&bytes)
-}
-
-fn base64_encode(data: &[u8]) -> String {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
-    for chunk in data.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = *chunk.get(1).unwrap_or(&0) as u32;
-        let b2 = *chunk.get(2).unwrap_or(&0) as u32;
-        let packed = (b0 << 16) | (b1 << 8) | b2;
-        out.push(TABLE[((packed >> 18) & 63) as usize] as char);
-        out.push(TABLE[((packed >> 12) & 63) as usize] as char);
-        out.push(if chunk.len() > 1 {
-            TABLE[((packed >> 6) & 63) as usize] as char
-        } else {
-            '='
-        });
-        out.push(if chunk.len() > 2 {
-            TABLE[(packed & 63) as usize] as char
-        } else {
-            '='
-        });
-    }
-    out
 }
 
 fn normalize_windows_path(value: &str) -> String {
