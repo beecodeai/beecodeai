@@ -143,8 +143,8 @@ export function ExportPdfDialog({
                   <p className="break-all text-sm font-medium leading-5 text-foreground">
                     {state.filename}
                   </p>
-                  {/* 按仓库口径：文字超一行用左右滚动，不折行、不截断。 */}
-                  <p className="overflow-x-auto whitespace-nowrap text-xs text-muted-foreground">
+                  {/* 对话框里横向滚动会藏信息；位置必要时应换行显示完整（负责人明确此场景允许 2 行）。 */}
+                  <p className="break-words text-xs text-muted-foreground">
                     {formatBytes(state.sizeBytes)}
                     {state.pages ? ` · ${state.pages} 页` : ''} · 已保存到{state.location}
                   </p>
