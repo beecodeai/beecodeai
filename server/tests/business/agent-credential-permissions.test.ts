@@ -62,9 +62,9 @@ beforeEach(async () => {
       (2,'repo-two','git','https://github.com/acme/two.git',${u2},'[2]'::jsonb,1,1)
   `)
   await target.client.query(`
-    INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","createdAt","updatedAt") VALUES
-      (1,1,'Task one','open','[1,3]'::jsonb,1,1,'developing',true,1,1),
-      (2,2,'Task two','open','[2]'::jsonb,2,2,'developing',false,1,1)
+    INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","ownerUserId","createdAt","updatedAt") VALUES
+      (1,1,'Task one','open','[1,3]'::jsonb,1,1,'developing',true,${u1},1,1),
+      (2,2,'Task two','open','[2]'::jsonb,2,2,'developing',false,${u2},1,1)
   `)
   await target.client.query(`
     INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES
@@ -156,7 +156,7 @@ describe('Agent 凭证权限（任务 43889）', () => {
     ).toBe(false)
   })
 
-  it('特权 Agent 拿到 Boss 等价：受限库治理放行、list 全量', async () => {
+  it('特权 Agent 镜像负责人：受限库治理放行、list 仅负责人范围', async () => {
     const repoCred = await humanRpc('credential/create', { name: 'r1-cred', repoId: 1 }, tokenU1)
     expect(repoCred.response.status).toBe(200)
     const setAuto = await agentRpc(
@@ -167,13 +167,16 @@ describe('Agent 凭证权限（任务 43889）', () => {
     )
     expect(setAuto.response.status).toBe(200)
 
-    // 特权 Agent（owner 非超管）的 list 走全量分支：能看到 u2 的个人凭证。
+    // 特权 Agent 镜像 task1 负责人 u1（非超管）：看不到 u2 的个人凭证，只看得到负责人库凭证。
     const u2Personal = await humanRpc('credential/create', { name: 'u2-personal' }, tokenU2)
     const list = await agentRpc('credential/list', {}, computerToken1, 1)
     expect(list.response.status).toBe(200)
     expect(
       (list.body.items as Array<{ id: number }>).some((x) => x.id === u2Personal.body.id),
-    ).toBe(true)
+    ).toBe(false)
+    expect((list.body.items as Array<{ id: number }>).some((x) => x.id === repoCred.body.id)).toBe(
+      true,
+    )
   })
 
   it('创建不需要特权：非特权 Agent 可建任务作用域凭证，当前任务内可 use/get/reveal', async () => {

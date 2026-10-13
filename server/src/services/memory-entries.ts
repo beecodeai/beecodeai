@@ -862,11 +862,12 @@ async function assertCanDelete(
 ): Promise<void> {
   if (actor.isSuperAdmin) return
   if (author.type === 'agent') {
-    if (author.id !== null && author.taskId !== null) {
-      if (await isPrivilegedExecutor(db, { type: 'agent', id: author.id, taskId: author.taskId }))
-        return
-    }
-    permissionDenied('普通智能体不能删除记忆，请改用遗忘')
+    const privileged =
+      author.id !== null &&
+      author.taskId !== null &&
+      (await isPrivilegedExecutor(db, { type: 'agent', id: author.id, taskId: author.taskId }))
+    // 特权 Agent 只过「门」；删哪条仍走下方范围检查（actor.userId = 任务负责人）。
+    if (!privileged) permissionDenied('普通智能体不能删除记忆，请改用遗忘')
   }
   const source = entry.kind === 'quote' ? entry : parent
   if (!source) permissionDenied('没有权限删除这条记忆')

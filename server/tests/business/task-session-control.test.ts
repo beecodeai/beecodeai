@@ -66,8 +66,8 @@ beforeEach(async () => {
     [userB, 'member'],
   )
   await target.client.query(
-    'INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","createdAt","updatedAt") VALUES (1,1,$1,$3,$5::jsonb,1,1,$4,false,1,1),(2,1,$1,$3,$6::jsonb,NULL,NULL,$4,false,1,1),(3,2,$1,$3,$7::jsonb,NULL,NULL,$4,false,1,1),(4,3,$2,$3,$8::jsonb,1,1,$4,false,1,1)',
-    ['T1', 'T2', 'open', 'discussing', '[1]', '[]', '[]', '[1]'],
+    'INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","ownerUserId","createdAt","updatedAt") VALUES (1,1,$1,$3,$5::jsonb,1,1,$4,false,$9,1,1),(2,1,$1,$3,$6::jsonb,NULL,NULL,$4,false,$9,1,1),(3,2,$1,$3,$7::jsonb,NULL,NULL,$4,false,$10,1,1),(4,3,$2,$3,$8::jsonb,1,1,$4,false,$10,1,1)',
+    ['T1', 'T2', 'open', 'discussing', '[1]', '[]', '[]', '[1]', userA, userB],
   )
   await target.client.query(
     'INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,$1,1,1),(2,4,1,1,$1,1,1),(3,1,3,3,$1,1,1)',

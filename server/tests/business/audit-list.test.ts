@@ -62,8 +62,8 @@ beforeEach(async () => {
     ['Super Agent', 'Member Agent', 'claude'],
   )
   await target.client.query(
-    'INSERT INTO "tasks" ("id","repoId","title","status","createdAt","updatedAt") VALUES (1,1,$1,$3,1,1),(2,2,$2,$3,1,1)',
-    ['Super Task', 'Member Task', 'open'],
+    'INSERT INTO "tasks" ("id","repoId","title","status","ownerUserId","createdAt","updatedAt") VALUES (1,1,$1,$3,$4,1,1),(2,2,$2,$3,$5,1,1)',
+    ['Super Task', 'Member Task', 'open', superId, memberId],
   )
   await target.client.query(
     'INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,$1,1,1),(2,2,2,2,$1,1,1)',
