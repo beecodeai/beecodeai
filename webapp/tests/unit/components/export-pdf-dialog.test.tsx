@@ -30,7 +30,8 @@ describe('ExportPdfDialog', () => {
       />,
     )
     expect(screen.getByText('a.pdf')).toBeInTheDocument()
-    expect(screen.getByText('2.0 KB · 3 页 · 已保存到「下载」')).toBeInTheDocument()
+    expect(screen.getByText('2.0 KB · 3 页')).toBeInTheDocument()
+    expect(screen.getByText('已保存到「下载」')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '打开' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '分享' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '关闭' })).toBeInTheDocument()
