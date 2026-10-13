@@ -340,7 +340,7 @@ export function TextAttachmentPreviewContent({
         // 供用户截图给开发者排查；对象形态（SdkError / CapacitorException）也要取到 code/message。
         setExportState({
           status: 'error',
-          message: errorText(cause, '生成过程出错了'),
+          message: errorText(cause, '生成过程出错了，请重试；若持续失败，可先下载原文档。'),
           detail: formatErrorDetail(cause),
         })
         console.error(cause, '[export-pdf] failed')

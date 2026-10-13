@@ -71,7 +71,7 @@ describe('ExportPdfDialog', () => {
         {...noop}
       />,
     )
-    expect(screen.getByText('查看错误详情（可截图发给开发者）')).toBeInTheDocument()
+    expect(screen.getByText('查看错误详情')).toBeInTheDocument()
     expect(screen.getByText(/Error: boom/)).toBeInTheDocument()
   })
 
