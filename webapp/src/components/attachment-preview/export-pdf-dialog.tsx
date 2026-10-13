@@ -1,4 +1,4 @@
-import { ExternalLink, FileText, Loader2, Share2 } from 'lucide-react'
+import { ExternalLink, FileText, Loader2, Share2, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -39,6 +39,9 @@ interface ExportPdfDialogProps {
   onShare: (uri: string) => void
   onRetry: () => void
 }
+
+// 按钮统一：44px 高、全宽（移动端）、图标与文字 8px 间距。
+const ACTION_BUTTON = 'h-11 w-full gap-2 text-base sm:w-auto'
 
 export function ExportPdfDialog({
   state,
@@ -89,7 +92,7 @@ export function ExportPdfDialog({
             </DialogHeader>
 
             {!state.webPrinted && (
-              <div className="flex items-start gap-4 rounded-xl border border-border bg-muted/40 p-4">
+              <div className="flex items-start gap-4 rounded-xl bg-muted/40 p-4">
                 <FileText className="mt-0.5 size-5 shrink-0 text-primary" />
                 <div className="min-w-0 space-y-1.5">
                   <p className="break-all text-sm font-medium text-foreground">{state.filename}</p>
@@ -112,33 +115,26 @@ export function ExportPdfDialog({
             )}
 
             <DialogFooter className="flex-col gap-2 sm:flex-row sm:gap-2">
-              {/* 按已批准线框图：关闭=次要（ghost）、打开=outline、分享=主按钮。 */}
-              <Button
-                variant="ghost"
-                className="h-11 w-full text-muted-foreground sm:w-auto"
-                onClick={onClose}
-              >
-                关闭
-              </Button>
               {state.uri && (
                 <>
+                  <Button className={ACTION_BUTTON} onClick={() => onShare(state.uri as string)}>
+                    <Share2 className="size-5" strokeWidth={2} />
+                    分享
+                  </Button>
                   <Button
                     variant="outline"
-                    className="h-11 w-full sm:w-auto"
+                    className={ACTION_BUTTON}
                     onClick={() => onOpen(state.uri as string)}
                   >
                     <ExternalLink className="size-5" strokeWidth={2} />
                     打开
                   </Button>
-                  <Button
-                    className="h-11 w-full sm:w-auto"
-                    onClick={() => onShare(state.uri as string)}
-                  >
-                    <Share2 className="size-5" strokeWidth={2} />
-                    分享
-                  </Button>
                 </>
               )}
+              <Button variant="outline" className={ACTION_BUTTON} onClick={onClose}>
+                <X className="size-5" strokeWidth={2} />
+                关闭
+              </Button>
             </DialogFooter>
           </>
         )}
@@ -150,15 +146,12 @@ export function ExportPdfDialog({
               <DialogDescription>{state.message}</DialogDescription>
             </DialogHeader>
             <DialogFooter className="flex-col gap-2 sm:flex-row sm:gap-2">
-              <Button
-                variant="ghost"
-                className="h-11 w-full text-muted-foreground sm:w-auto"
-                onClick={onClose}
-              >
-                关闭
-              </Button>
-              <Button className="h-11 w-full sm:w-auto" onClick={onRetry}>
+              <Button className={ACTION_BUTTON} onClick={onRetry}>
                 重试
+              </Button>
+              <Button variant="outline" className={ACTION_BUTTON} onClick={onClose}>
+                <X className="size-5" strokeWidth={2} />
+                关闭
               </Button>
             </DialogFooter>
           </>
