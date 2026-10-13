@@ -3,9 +3,11 @@ import { Audio, audioFeatures, NeutralAudioSkin } from '@videojs/react/audio'
 import { I18nProvider } from '@videojs/react/i18n'
 import { NeutralVideoSkin, Video, videoFeatures } from '@videojs/react/video'
 import { type SyntheticEvent, useLayoutEffect, useRef, useState } from 'react'
+import { coverSeekSeconds } from './media-cover'
 import '@videojs/react/audio/neutral-skin.css'
 import '@videojs/react/i18n/locales/zh-CN/register'
 import '@videojs/react/video/neutral-skin.css'
+import './media-preview.css'
 
 /*
  * 任务详情页的媒体预览：只用官方打包 Neutral 皮肤，不再自写控制条。
@@ -49,10 +51,20 @@ function VideoMediaPreview({ mediaUrl }: { mediaUrl: string }) {
   const [box, setBox] = useState<{ width: number; height: number } | null>(null)
 
   // 由媒体事件拿真实宽高比：metadata 就绪前用 16:9 安全默认，避免盒子塌陷或跳动。
+  // 同时定位一次进度，让系统绘制首帧作为封面（见 media-cover.ts）。
   const handleLoadedMetadata = (event: SyntheticEvent<HTMLVideoElement>) => {
-    const { videoWidth, videoHeight } = event.currentTarget
-    if (!videoWidth || !videoHeight) return
-    setAspectRatio(videoWidth / videoHeight)
+    const video = event.currentTarget
+    const { videoWidth, videoHeight } = video
+    if (videoWidth && videoHeight) setAspectRatio(videoWidth / videoHeight)
+    // 只在初始态做一次：用户已经播放或拖动过进度就不再干预。
+    if (video.currentTime > 0) return
+    const coverSeconds = coverSeekSeconds(video.duration)
+    if (coverSeconds === null) return
+    try {
+      video.currentTime = coverSeconds
+    } catch {
+      // 定位失败不影响播放：播放器保持默认表现。
+    }
   }
 
   // 盒子按视频宽高比在可用区域内等比收口：控制条落在视频下缘，且不溢出面板。
