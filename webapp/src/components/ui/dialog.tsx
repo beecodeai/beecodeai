@@ -28,6 +28,8 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
  * Escape 仍由 Radix 默认关闭。每个对话框都必须提供「取消」。
  * 改用其它关闭方式前先 grep 全部调用方，默认行为是契约。
  */
+// 注意：DialogContent 是普通块容器（flex class 在 DialogHeader/DialogFooter 上，不在 Content 上），
+// `gap-*` 对它的子元素不生效；需要块间距时用 `space-y-*` 或给子元素加 `mt-*`。
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>

@@ -3,6 +3,8 @@ import { cva, type VariantProps } from 'class-variance-authority'
 import * as React from 'react'
 import { cn } from '@/lib/utils'
 
+// 注意：基类没有 [&_svg]:size-* 与 gap-*；带图标的按钮需自行给图标 `size-*`，
+// 并加 `gap-*`，否则图标按固有尺寸渲染且与文字贴在一起。
 const buttonVariants = cva(
   'inline-flex items-center justify-center whitespace-nowrap rounded-[var(--radius)] text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0',
   {
