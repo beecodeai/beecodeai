@@ -23,11 +23,15 @@ describe('saveLocalBinary 回传实际落盘文件名', () => {
 
   it('平台返回 filename 时用它（MediaStore 自动改名场景）', async () => {
     saveLocalFile.mockResolvedValue({ status: 'saved', filename: 'doc (1).pdf' })
-    await expect(saveLocalBinary('AAAA', 'doc.pdf', 'application/pdf')).resolves.toBe('doc (1).pdf')
+    await expect(saveLocalBinary('AAAA', 'doc.pdf', 'application/pdf')).resolves.toMatchObject({
+      filename: 'doc (1).pdf',
+    })
   })
 
   it('平台不返回 filename 时回退请求名', async () => {
     saveLocalFile.mockResolvedValue({ status: 'saved' })
-    await expect(saveLocalBinary('AAAA', 'doc.pdf', 'application/pdf')).resolves.toBe('doc.pdf')
+    await expect(saveLocalBinary('AAAA', 'doc.pdf', 'application/pdf')).resolves.toMatchObject({
+      filename: 'doc.pdf',
+    })
   })
 })

@@ -121,19 +121,13 @@ export function createSelectorActions(set: SetFn, get: GetFn) {
         }
       }
 
-      // 组内：待回应 @ 排最前；置顶组按置顶时间倒序，其余按更新时间倒序。
-      const isMentioned = (task: TaskConfig) =>
-        task.status !== 'closed' &&
-        (task.lastMentionEventId ?? 0) > (get().lastReadEventId[task.id] ?? 0)
-      pinned.sort(
-        (a, b) =>
-          Number(isMentioned(b)) - Number(isMentioned(a)) || (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0),
-      )
-      const byMentionThenTime = (a: TaskConfig, b: TaskConfig) =>
-        Number(isMentioned(b)) - Number(isMentioned(a)) || b.updatedAt - a.updatedAt
-      inProgress.sort(byMentionThenTime)
-      backlog.sort(byMentionThenTime)
-      closed.sort(byMentionThenTime)
+      // 组内排序只看时间，不依赖未读 / @ 等已读状态：点开任务不应改变它在列表里的位置。
+      // 置顶组按置顶时间倒序，其余按最后活动时间倒序；id 兜底保证顺序稳定。
+      pinned.sort((a, b) => (b.pinnedAt ?? 0) - (a.pinnedAt ?? 0) || b.id - a.id)
+      const byTime = (a: TaskConfig, b: TaskConfig) => b.updatedAt - a.updatedAt || b.id - a.id
+      inProgress.sort(byTime)
+      backlog.sort(byTime)
+      closed.sort(byTime)
 
       return { pinned, inProgress, backlog, closed }
     },

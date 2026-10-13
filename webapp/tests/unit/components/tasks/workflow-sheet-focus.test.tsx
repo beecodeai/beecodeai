@@ -40,6 +40,7 @@ describe('WorkflowSheet 关闭回焦', () => {
         open
         currentStage="discussing"
         privilegedMode={false}
+        canEnterPrivileged={false}
         selectedAction={null}
         onClose={vi.fn()}
         onSelect={vi.fn()}
@@ -58,6 +59,7 @@ describe('WorkflowSheet 关闭回焦', () => {
         open
         currentStage="discussing"
         privilegedMode={false}
+        canEnterPrivileged={false}
         selectedAction={null}
         onClose={vi.fn()}
         onSelect={vi.fn()}

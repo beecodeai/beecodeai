@@ -9,6 +9,7 @@ describe('WorkflowSheet', () => {
         open
         currentStage="discussing"
         privilegedMode={false}
+        canEnterPrivileged
         selectedAction={null}
         onClose={vi.fn()}
         onSelect={vi.fn()}
@@ -27,6 +28,22 @@ describe('WorkflowSheet', () => {
     expect(screen.queryByText('等待你审批方案')).not.toBeInTheDocument()
   })
 
+  it('非负责人不显示开启特权（仅负责人可开启）', () => {
+    render(
+      <WorkflowSheet
+        open
+        currentStage="discussing"
+        privilegedMode={false}
+        canEnterPrivileged={false}
+        selectedAction={null}
+        onClose={vi.fn()}
+        onSelect={vi.fn()}
+      />,
+    )
+
+    expect(screen.queryByRole('button', { name: '开启特权' })).not.toBeInTheDocument()
+  })
+
   it('讨论阶段可选择结束流程', () => {
     const onSelect = vi.fn()
     const onClose = vi.fn()
@@ -35,6 +52,7 @@ describe('WorkflowSheet', () => {
         open
         currentStage="discussing"
         privilegedMode={false}
+        canEnterPrivileged={false}
         selectedAction={null}
         onClose={onClose}
         onSelect={onSelect}
@@ -53,6 +71,7 @@ describe('WorkflowSheet', () => {
         open
         currentStage="discussing"
         privilegedMode={false}
+        canEnterPrivileged={false}
         selectedAction={null}
         onClose={vi.fn()}
         onSelect={vi.fn()}
@@ -72,6 +91,7 @@ describe('WorkflowSheet', () => {
         open
         currentStage="acceptance"
         privilegedMode={false}
+        canEnterPrivileged={false}
         selectedAction={null}
         onClose={onClose}
         onSelect={onSelect}
@@ -91,6 +111,7 @@ describe('WorkflowSheet', () => {
         open
         currentStage="acceptance"
         privilegedMode={false}
+        canEnterPrivileged={false}
         selectedAction="reject"
         onClose={vi.fn()}
         onSelect={onSelect}
@@ -109,6 +130,7 @@ describe('WorkflowSheet', () => {
         open
         currentStage="discussing"
         privilegedMode={false}
+        canEnterPrivileged={false}
         selectedAction={null}
         onClose={onClose}
         onSelect={vi.fn()}
@@ -131,6 +153,7 @@ describe('WorkflowSheet', () => {
         open
         currentStage="discussing"
         privilegedMode={false}
+        canEnterPrivileged={false}
         selectedAction={null}
         onClose={vi.fn()}
         onSelect={vi.fn()}
@@ -150,6 +173,7 @@ describe('WorkflowSheet', () => {
         open
         currentStage="discussing"
         privilegedMode={false}
+        canEnterPrivileged={false}
         selectedAction={null}
         onClose={vi.fn()}
         onSelect={vi.fn()}
@@ -167,6 +191,7 @@ describe('WorkflowSheet', () => {
         open
         currentStage="discussing"
         privilegedMode={false}
+        canEnterPrivileged={false}
         selectedAction={null}
         onClose={vi.fn()}
         onSelect={vi.fn()}
@@ -184,6 +209,7 @@ describe('WorkflowSheet', () => {
         open
         currentStage="developing"
         privilegedMode
+        canEnterPrivileged={false}
         selectedAction={null}
         onClose={vi.fn()}
         onSelect={onSelect}

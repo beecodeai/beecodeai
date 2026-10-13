@@ -20,6 +20,9 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
+import android.content.ActivityNotFoundException;
+import androidx.core.content.FileProvider;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
@@ -178,6 +181,69 @@ public class FileDownloadPlugin extends Plugin {
             }
         } catch (Exception e) {
             call.reject("Save failed: " + e.getMessage());
+        }
+    }
+
+    /** 用系统应用打开已保存的文件（content:// URI）。 */
+    @PluginMethod
+    public void openSavedFile(PluginCall call) {
+        Intent intent = buildFileIntent(Intent.ACTION_VIEW, call);
+        if (intent == null) return;
+        launchFileIntent(call, intent);
+    }
+
+    /** 把已保存的文件分享到其他应用（系统分享面板）。 */
+    @PluginMethod
+    public void shareSavedFile(PluginCall call) {
+        Intent intent = buildFileIntent(Intent.ACTION_SEND, call);
+        if (intent == null) return;
+        launchFileIntent(call, intent);
+    }
+
+    private Intent buildFileIntent(String action, PluginCall call) {
+        String uriString = call.getString("uri");
+        if (uriString == null || uriString.isEmpty()) {
+            call.reject("uri is required");
+            return null;
+        }
+        String mimeType = call.getString("mimeType");
+        if (mimeType == null || mimeType.isEmpty()) {
+            mimeType = "application/octet-stream";
+        }
+        Uri uri = Uri.parse(uriString);
+        if ("file".equals(uri.getScheme())) {
+            // Android 7+ 不能把 file:// 交给其他应用，换成 FileProvider 的 content://。
+            uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", new File(uri.getPath()));
+        }
+        Intent intent = new Intent(action);
+        if (Intent.ACTION_SEND.equals(action)) {
+            // 分享只用 setType + EXTRA_STREAM；带 data 会让部分目标匹配不到。
+            intent.setType(mimeType);
+            intent.putExtra(Intent.EXTRA_STREAM, uri);
+        } else {
+            intent.setDataAndType(uri, mimeType);
+        }
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        return intent;
+    }
+
+    private void launchFileIntent(PluginCall call, Intent intent) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            if (Intent.ACTION_SEND.equals(intent.getAction())) {
+                // 分享：始终走系统分享面板。
+                getContext().startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            } else {
+                // 打开：优先系统默认应用；没有应用能处理时退回选择器。
+                try {
+                    getContext().startActivity(intent);
+                } catch (ActivityNotFoundException e) {
+                    getContext().startActivity(Intent.createChooser(intent, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                }
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("Open failed: " + e.getMessage());
         }
     }
 

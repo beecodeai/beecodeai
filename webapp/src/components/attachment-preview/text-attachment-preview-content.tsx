@@ -22,6 +22,7 @@ import { openLink } from '@/utils/open-link'
 import { fileActionSheetActions, useActionSheetStore } from './action-sheet-store'
 import { AttachmentPreviewToolbar } from './attachment-preview-toolbar'
 import { downloadPreviewFile } from './download-preview-file'
+import { ExportPdfDialog, type ExportPdfState } from './export-pdf-dialog'
 import { buildMarkdownImageGallery } from './image-gallery'
 import { ImagePreviewContent } from './image-preview-content'
 import { MenuButton } from './preview-menu-button'
@@ -271,50 +272,64 @@ export function TextAttachmentPreviewContent({
   )
 
   const exportContainerRef = useRef<HTMLDivElement>(null)
-  const [exporting, setExporting] = useState(false)
+  const [exportState, setExportState] = useState<ExportPdfState | null>(null)
   const handleExportPdf = useCallback(() => {
     const node = exportContainerRef.current
-    if (!node || exporting) return
-    setExporting(true)
-    const toastId = toast.loading('正在生成 PDF…')
+    if (!node) return
     void (async () => {
       try {
         const { generateMarkdownPdf, derivePdfFilename } = await import('./export-markdown-pdf')
         const fileName = derivePdfFilename(target.filename)
+        setExportState({ status: 'exporting', filename: fileName })
         const { base64, failedImages, truncated, exportedPages, webPrinted } =
           await generateMarkdownPdf(node, fileName)
-        const truncationNotice = truncated ? `（文档较长，已导出约 ${exportedPages} 页内容）` : ''
         if (webPrinted) {
-          toast.dismiss(toastId)
-          toast.success('已打开打印对话框', {
-            description: `选择“另存为 PDF”保存${truncationNotice}`,
+          setExportState({
+            status: 'done',
+            filename: fileName,
+            sizeBytes: 0,
+            pages: truncated ? exportedPages : undefined,
+            location: '',
+            truncated,
+            failedImages: 0,
+            webPrinted: true,
           })
           return
         }
         if (!base64) throw new Error('PDF 生成失败')
-        const { saveLocalBinary } = await import('@/plugins/file-download')
-        const savedName = await saveLocalBinary(base64, fileName, 'application/pdf')
-        toast.dismiss(toastId)
-        if (failedImages > 0) {
-          toast.warning('已导出 PDF', {
-            description: `${failedImages} 张图片未能加载，已用占位${truncationNotice}`,
-          })
-        } else {
-          // 保存通道（iOS/Web/Android）不再各自 toast，这里统一提示并带上位置，避免叠两个。
-          const { localBinaryLocationLabel } = await import('@/plugins/file-download')
-          toast.success('已导出 PDF', {
-            description: `${savedName} · 已保存到${localBinaryLocationLabel()}${truncationNotice}`,
-          })
-        }
+        const { saveLocalBinary, localBinaryLocationLabel } = await import(
+          '@/plugins/file-download'
+        )
+        const saved = await saveLocalBinary(base64, fileName, 'application/pdf')
+        setExportState({
+          status: 'done',
+          filename: saved.filename,
+          sizeBytes: saved.bytes,
+          pages: exportedPages,
+          location: localBinaryLocationLabel(),
+          truncated,
+          uri: saved.uri,
+          failedImages,
+          webPrinted: false,
+        })
       } catch (cause) {
-        toast.dismiss(toastId)
-        toast.error(errorText(cause, '导出 PDF 失败'))
+        setExportState({ status: 'error', message: errorText(cause, '导出 PDF 失败') })
         console.error(cause, '[export-pdf] failed')
-      } finally {
-        setExporting(false)
       }
     })()
-  }, [exporting, target.filename])
+  }, [target.filename])
+
+  const handleOpenExport = useCallback((uri: string) => {
+    void import('@/plugins/file-download')
+      .then(({ openLocalBinary }) => openLocalBinary(uri, 'application/pdf'))
+      .catch((cause) => toast.error(errorText(cause, '打开文件失败')))
+  }, [])
+
+  const handleShareExport = useCallback((uri: string) => {
+    void import('@/plugins/file-download')
+      .then(({ shareLocalBinary }) => shareLocalBinary(uri, 'application/pdf'))
+      .catch((cause) => toast.error(errorText(cause, '分享失败')))
+  }, [])
 
   useEffect(() => {
     if (pullRequestLinks || !isMarkdown || content === null) {
@@ -407,19 +422,14 @@ export function TextAttachmentPreviewContent({
       </Suspense>
     )
   } else if (content !== null) {
-    if (!isMarkdown || mode === 'raw') {
-      if (highlightLang && mode !== 'raw') {
-        body = <HighlightedCode code={content} lang={highlightLang} />
-      } else {
-        body = (
-          <pre className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm">
-            {content}
-          </pre>
-        )
-      }
-    } else {
-      body = (
-        <div ref={exportContainerRef} className="flex-1 overflow-auto">
+    if (isMarkdown) {
+      // 阅读态容器常挂：raw 模式下用 hidden 隐藏，保证「导出 PDF」在任意模式都可用。
+      // 导出只克隆 DOM、在离屏 iframe 内测量，不读源容器布局，故隐藏不影响导出。
+      const reading = (
+        <div
+          ref={exportContainerRef}
+          className={mode === 'raw' ? 'hidden' : 'flex-1 overflow-auto'}
+        >
           <MarkdownRenderer
             content={content}
             className="p-4"
@@ -433,6 +443,31 @@ export function TextAttachmentPreviewContent({
             onPullRequestClick={onPullRequestClick}
           />
         </div>
+      )
+      body =
+        mode === 'raw' ? (
+          <>
+            <pre
+              data-testid="raw-source"
+              className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm"
+            >
+              {content}
+            </pre>
+            {reading}
+          </>
+        ) : (
+          reading
+        )
+    } else if (highlightLang && mode !== 'raw') {
+      body = <HighlightedCode code={content} lang={highlightLang} />
+    } else {
+      body = (
+        <pre
+          data-testid="raw-source"
+          className="flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-sm"
+        >
+          {content}
+        </pre>
       )
     }
   }
@@ -457,11 +492,18 @@ export function TextAttachmentPreviewContent({
                 ? handleExportPdf
                 : undefined
             }
-            exporting={exporting}
+            exporting={exportState?.status === 'exporting'}
           />
         }
       />
       {body}
+      <ExportPdfDialog
+        state={exportState}
+        onClose={() => setExportState(null)}
+        onOpen={handleOpenExport}
+        onShare={handleShareExport}
+        onRetry={handleExportPdf}
+      />
     </div>
   )
 }

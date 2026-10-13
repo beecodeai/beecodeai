@@ -34,11 +34,13 @@ describe('task workflow UI rules', () => {
   })
 
   it('appends the privilege action without changing workflow stage', () => {
-    expect(getBossWorkflowActions('discussing', false)).toEqual([
+    expect(getBossWorkflowActions('discussing', false, true)).toEqual([
       'approve-proposal',
       'end',
       'enter-privileged',
     ])
+    // 非任务负责人不显示开启特权。
+    expect(getBossWorkflowActions('discussing', false, false)).toEqual(['approve-proposal', 'end'])
     expect(getBossWorkflowActions('discussing', true)).toEqual([
       'approve-proposal',
       'end',

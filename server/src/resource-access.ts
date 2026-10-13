@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm'
 import type { ServerOrm } from './db/database.js'
 import { agents, computers, repos, sessions, tasks } from './db/schema.js'
+import { isPrivilegedExecutorByTask } from './privileged-executor.js'
 import {
   canUseRepo,
   isSystemTestRepoType,
@@ -141,13 +142,19 @@ export async function assertSessionAccess(
 
 /**
  * 受限操作的 Agent 门：Human 放行；Agent principal 仅「特权执行者」放行，其余 403。
- * Agent 的 actor.isSuperAdmin 已由 resolveRepoReadActor 定义为「是否特权执行者」，
- * 这里不再单独查一次，保持单一真源。用于凭证管理/共享与库治理。
+ * 特权门 = isPrivilegedExecutorByTask（任务态单一真源），与 actor 的镜像范围解耦；
+ * 通过后由各 handler 用镜像任务负责人的 actor 判定具体范围。用于凭证管理/共享与库治理。
  */
 export async function assertHumanOrPrivileged(ctx: HandlerCtx): Promise<void> {
   if (!ctx.agentPrincipal) return
-  const actor = await resolveResourceActor(ctx)
-  if (actor?.isSuperAdmin) return
+  if (
+    await isPrivilegedExecutorByTask(
+      ctx.deps.db.orm,
+      ctx.agentPrincipal.agentId,
+      ctx.agentPrincipal.taskId,
+    )
+  )
+    return
   throw new RpcError('PermissionDenied', '该操作需要用户成员或特权执行者')
 }
 
@@ -161,8 +168,14 @@ export async function assertHumanOrPrivilegedOrDeclared(
   credentialId: number,
 ): Promise<void> {
   if (!ctx.agentPrincipal) return
-  const actor = await resolveResourceActor(ctx)
-  if (actor?.isSuperAdmin) return
+  if (
+    await isPrivilegedExecutorByTask(
+      ctx.deps.db.orm,
+      ctx.agentPrincipal.agentId,
+      ctx.agentPrincipal.taskId,
+    )
+  )
+    return
   const [task] = await ctx.deps.db.orm
     .select({ credentialIds: tasks.credentialIds })
     .from(tasks)

@@ -23,7 +23,7 @@ describe('Windows desktop build', () => {
     assert.ok(script.includes('const uid = process.getuid()'))
     assert.ok(script.includes('const gid = process.getgid()'))
     assert.ok(script.includes("'--user', `${uid}:${gid}`"))
-    assert.ok(script.includes("'--tmpfs', `/winehome:uid=${uid},gid=${gid}`"))
+    assert.ok(script.includes("'--tmpfs', `/winehome:uid=${uid},gid=${gid},exec`"))
     assert.ok(script.includes("'-e', 'HOME=/winehome'"))
   })
 
