@@ -11,7 +11,7 @@
  * beecodeai task auto-follow-up --id <id> --disable
  * beecodeai task set-owner --id <id> [--user-id <id> | --clear]
  * beecodeai task link --id <id> --related-id <related>
- * beecodeai task events --id <id> [--from-id <id> --to-id <id>]
+ * beecodeai task events --id <id> [--from-id <id> --to-id <id>] [--max-tokens <n>]
  * beecodeai task trigger --id <id>
  *
  * 所有写命令通过 requireAgentId/requireTaskId 注入 authorId + authorType='agent'
@@ -21,6 +21,8 @@
 import { readFileSync } from 'node:fs'
 
 import type { Command } from 'commander'
+import type { TaskEvent } from '../../schemas/task-events'
+import { selectOpeningHistory } from '../../services/opening-history-selector'
 import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, parsePositiveId, parseTaskId } from '../runtime-services'
@@ -114,6 +116,34 @@ function parseOffset(value: string): number {
     throw new Error('offset 必须是非负整数')
   }
   return offset
+}
+
+/** task events --max-tokens 的 token 预算：必填正整数。 */
+function parseMaxTokens(value: string): number {
+  const tokens = Number(value)
+  if (!Number.isSafeInteger(tokens) || tokens <= 0) {
+    throw new Error('--max-tokens 必须是正整数')
+  }
+  return tokens
+}
+
+/**
+ * 省略节点：表示此位置省略了 fromId..toId 共 count 条真实事件，
+ * 语义与自动投递的 <task-events-omitted> 一致。
+ */
+export interface TaskEventOmission {
+  type: 'task_events_omitted'
+  fromId: number
+  toId: number
+  count: number
+}
+
+/** task events 的列表元素：真实事件或省略节点，混排在同一数组、整体按事件顺序。 */
+export type TaskEventListItem = TaskEvent | TaskEventOmission
+
+/** 混排排序键：真实事件用 id，省略节点用 fromId；两者永不相等（被省略的 id 不会被选中）。 */
+function eventListItemOrder(item: TaskEventListItem): number {
+  return 'id' in item ? item.id : item.fromId
 }
 
 export function registerTaskCommands(program: Command, services: CliCommandServices): void {
@@ -357,43 +387,83 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .requiredOption('--id <id>', '任务 ID', parseTaskId)
     .option('--from-id <id>', '事件区间起始 ID（包含）', parsePositiveId)
     .option('--to-id <id>', '事件区间结束 ID（包含）', parsePositiveId)
+    .option(
+      '--max-tokens <n>',
+      '按 token 预算返回关键事件，被省略区间以 task_events_omitted 节点标出；不传则返回全部事件',
+      parseMaxTokens,
+    )
     .action(
-      withErrorHandling(async (opts: { id: number; fromId?: number; toId?: number }) => {
-        if (opts.fromId !== undefined && opts.toId !== undefined && opts.toId < opts.fromId)
-          throw new Error('--to-id 不能小于 --from-id')
-        // 区间回取可能跨越多页（Server 对 throughEventId 查询按页截断）：
-        // 循环拉取到区间覆盖或没有更多为止；单次命令设硬上限防失控，超限输出续读位置。
-        const PAGE_SIZE = 100
-        const MAX_EVENTS = 2_000
-        const events: Record<string, unknown>[] = []
-        let afterEventId = opts.fromId !== undefined ? opts.fromId - 1 : 0
-        let truncatedAfter: number | null = null
-        for (;;) {
-          const params: Record<string, unknown> = {
-            taskId: opts.id,
-            afterEventId,
-            limit: PAGE_SIZE,
+      withErrorHandling(
+        async (opts: { id: number; fromId?: number; toId?: number; maxTokens?: number }) => {
+          if (opts.fromId !== undefined && opts.toId !== undefined && opts.toId < opts.fromId)
+            throw new Error('--to-id 不能小于 --from-id')
+          // 区间回取可能跨越多页（Server 对 throughEventId 查询按页截断）：
+          // 循环拉取到区间覆盖或没有更多为止；单次命令设硬上限防失控，超限输出续读位置。
+          const PAGE_SIZE = 100
+          const MAX_EVENTS = 2_000
+          const events: Record<string, unknown>[] = []
+          let afterEventId = opts.fromId !== undefined ? opts.fromId - 1 : 0
+          let truncatedAfter: number | null = null
+          for (;;) {
+            const params: Record<string, unknown> = {
+              taskId: opts.id,
+              afterEventId,
+              limit: PAGE_SIZE,
+            }
+            if (opts.toId !== undefined) params.throughEventId = opts.toId
+            const page = (await serverApiCall('task/getEvents', params)) as {
+              items: Record<string, unknown>[]
+              hasMore?: boolean
+              nextAfterEventId?: number
+            }
+            events.push(...page.items)
+            const nextAfter = page.nextAfterEventId ?? afterEventId
+            if (page.hasMore !== true || nextAfter <= afterEventId) break
+            afterEventId = nextAfter
+            if (events.length >= MAX_EVENTS) {
+              truncatedAfter = afterEventId
+              break
+            }
           }
-          if (opts.toId !== undefined) params.throughEventId = opts.toId
-          const page = (await serverApiCall('task/getEvents', params)) as {
-            items: Record<string, unknown>[]
-            hasMore?: boolean
-            nextAfterEventId?: number
+          if (opts.maxTokens === undefined) {
+            output({
+              items: events,
+              ...(truncatedAfter === null ? {} : { truncatedAfterEventId: truncatedAfter }),
+            })
+            return
           }
-          events.push(...page.items)
-          const nextAfter = page.nextAfterEventId ?? afterEventId
-          if (page.hasMore !== true || nextAfter <= afterEventId) break
-          afterEventId = nextAfter
-          if (events.length >= MAX_EVENTS) {
-            truncatedAfter = afterEventId
-            break
-          }
-        }
-        output({
-          items: events,
-          ...(truncatedAfter === null ? {} : { truncatedAfterEventId: truncatedAfter }),
-        })
-      }),
+          // 复用自动投递同一套优先级选择器：P0（负责人评论 + 首尾 10 条）无条件保留，
+          // 其余按优先级装预算；估算与输出口径一致（JSON UTF-8 字节 ÷ 4）。
+          const selection = selectOpeningHistory(events as unknown as TaskEvent[], {
+            budget: opts.maxTokens,
+            estimateEvent: (event) => Buffer.byteLength(JSON.stringify(event)) / 4,
+            estimateOmission: (omission) =>
+              Buffer.byteLength(
+                JSON.stringify({
+                  type: 'task_events_omitted',
+                  fromId: omission.fromId,
+                  toId: omission.toId,
+                  count: omission.count,
+                }),
+              ) / 4,
+          })
+          const items: TaskEventListItem[] = [
+            ...selection.events,
+            ...selection.omissions.map((omission) => ({
+              type: 'task_events_omitted' as const,
+              fromId: omission.fromId,
+              toId: omission.toId,
+              count: omission.count,
+            })),
+          ].sort((left, right) => eventListItemOrder(left) - eventListItemOrder(right))
+          output({
+            items,
+            estimatedTokens: Math.ceil(selection.estimatedTokens),
+            overflow: selection.overflow,
+            ...(truncatedAfter === null ? {} : { truncatedAfterEventId: truncatedAfter }),
+          })
+        },
+      ),
     )
 
   // task trigger

@@ -261,3 +261,181 @@ describe('task list pagination contract', () => {
     expect(requests).toEqual([])
   })
 })
+
+describe('task events --max-tokens output', () => {
+  const makeEvents = (count: number) =>
+    Array.from({ length: count }, (_, index) => ({
+      id: index + 1,
+      taskId: 9,
+      type: 'comment',
+      authorId: 99,
+      authorType: 'agent',
+      createdAt: 1756512345000 + index * 1000,
+      content: 'x'.repeat(20),
+    }))
+
+  const selectedIds = (items: Array<Record<string, unknown>>): number[] =>
+    items.filter((item) => item.type !== 'task_events_omitted').map((item) => item.id as number)
+  const omissions = (items: Array<Record<string, unknown>>): Array<Record<string, number>> =>
+    items.filter((item) => item.type === 'task_events_omitted') as Array<Record<string, number>>
+
+  it('不传 --max-tokens 时输出与现状一致，不追加预算字段', async () => {
+    const event = makeEvents(1)[0]
+    const { result } = await runWithJsonResponse(['--json', 'task', 'events', '--id', '9'], {
+      items: [event],
+    })
+
+    const parsed = JSON.parse(result.stdout) as Record<string, unknown>
+    expect(parsed).toEqual({ items: [event] })
+    expect(parsed).not.toHaveProperty('estimatedTokens')
+    expect(parsed).not.toHaveProperty('overflow')
+  })
+
+  it('预算内返回事件与省略节点混排列表，顺序一致且可完整重建', async () => {
+    const events = makeEvents(200)
+    const { result } = await runWithJsonResponse(
+      ['--json', 'task', 'events', '--id', '9', '--max-tokens', '3000'],
+      { items: events },
+    )
+
+    expect(result.exitCode).toBe(0)
+    const parsed = JSON.parse(result.stdout) as {
+      items: Array<Record<string, unknown>>
+      estimatedTokens: number
+      overflow: boolean
+    }
+    expect(parsed.overflow).toBe(false)
+    expect(Number.isInteger(parsed.estimatedTokens)).toBe(true)
+    expect(parsed.estimatedTokens).toBeGreaterThan(0)
+    expect(parsed.estimatedTokens).toBeLessThanOrEqual(3000)
+
+    // 省略节点与真实事件混排在同一个列表里，整体按顺序键升序。
+    const orderKeys = parsed.items.map((item) =>
+      item.type === 'task_events_omitted' ? (item.fromId as number) : (item.id as number),
+    )
+    expect(orderKeys).toEqual([...orderKeys].sort((left, right) => left - right))
+
+    // 选中事件不重复；选中 + 省略等于总数，且省略区间内的事件确实未被选中。
+    const ids = selectedIds(parsed.items)
+    expect(new Set(ids).size).toBe(ids.length)
+    const omitted = omissions(parsed.items)
+    expect(omitted.length).toBeGreaterThan(0)
+    expect(ids.length + omitted.reduce((sum, item) => sum + item.count, 0)).toBe(200)
+    for (const item of omitted) {
+      expect(item.toId - item.fromId + 1).toBe(item.count)
+      for (let id = item.fromId; id <= item.toId; id += 1) {
+        expect(ids).not.toContain(id)
+      }
+    }
+  })
+
+  it('P0 超预算时 overflow 为 true，仍保留负责人评论与首尾各 10 条', async () => {
+    const events = makeEvents(60).map((event, index) =>
+      index % 5 === 0 ? { ...event, authorType: 'user', authorId: 1 } : event,
+    )
+    const { result } = await runWithJsonResponse(
+      ['--json', 'task', 'events', '--id', '9', '--max-tokens', '1'],
+      { items: events },
+    )
+
+    const parsed = JSON.parse(result.stdout) as {
+      items: Array<Record<string, unknown>>
+      overflow: boolean
+    }
+    expect(parsed.overflow).toBe(true)
+    const ids = selectedIds(parsed.items)
+    for (const event of events.filter((item) => item.authorType === 'user')) {
+      expect(ids).toContain(event.id)
+    }
+    for (const event of [...events.slice(0, 10), ...events.slice(-10)]) {
+      expect(ids).toContain(event.id)
+    }
+  })
+
+  it('默认 TOON 输出含省略节点与预算字段，事件时间戳仍归一为 ISO', async () => {
+    const events = makeEvents(200)
+    const { result } = await runWithJsonResponse(
+      ['task', 'events', '--id', '9', '--max-tokens', '3000'],
+      { items: events },
+    )
+
+    expect(result.stdout).toContain('type: task_events_omitted')
+    const decoded = decode(result.stdout.trim()) as {
+      items: Array<Record<string, unknown>>
+      estimatedTokens: number
+      overflow: boolean
+    }
+    expect(decoded.overflow).toBe(false)
+    expect(typeof decoded.estimatedTokens).toBe('number')
+    const orderKeys = decoded.items.map((item) =>
+      item.type === 'task_events_omitted' ? (item.fromId as number) : (item.id as number),
+    )
+    expect(orderKeys).toEqual([...orderKeys].sort((left, right) => left - right))
+    const firstEvent = decoded.items.find((item) => item.type !== 'task_events_omitted')
+    expect(firstEvent?.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+  })
+
+  it('--max-tokens 可与区间参数组合，不改写请求区间', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [
+        '--json',
+        'task',
+        'events',
+        '--id',
+        '9',
+        '--from-id',
+        '5',
+        '--to-id',
+        '6',
+        '--max-tokens',
+        '100000',
+      ],
+      { items: makeEvents(2) },
+    )
+
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.body).toEqual({ taskId: 9, afterEventId: 4, throughEventId: 6, limit: 100 })
+    expect(JSON.parse(result.stdout).items).toHaveLength(2)
+  })
+
+  it('触及 2000 条安全上限时仍返回 truncatedAfterEventId', async () => {
+    const result = await runCli({
+      argv: ['--json', 'task', 'events', '--id', '9', '--max-tokens', '5000'],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      cwd: '/workdir',
+      fetch: async (input, init) => {
+        const request = new Request(input, init)
+        const body = (await request.json()) as { afterEventId: number }
+        const after = body.afterEventId
+        const items = Array.from({ length: 100 }, (_, index) => ({
+          id: after + index + 1,
+          taskId: 9,
+          type: 'comment',
+          authorId: 99,
+          authorType: 'agent',
+          createdAt: 1756512345000,
+          content: 'x'.repeat(20),
+        }))
+        return Response.json({ items, hasMore: true, nextAfterEventId: after + 100 })
+      },
+    })
+
+    expect(result.exitCode).toBe(0)
+    const parsed = JSON.parse(result.stdout) as { truncatedAfterEventId?: number }
+    expect(parsed.truncatedAfterEventId).toBe(2000)
+  })
+
+  it.each([['0'], ['-5'], ['1.5'], ['x']])(
+    '--max-tokens %s 非法时在 HTTP 前失败',
+    async (value) => {
+      const { result, requests } = await runWithJsonResponse(
+        ['task', 'events', '--id', '9', '--max-tokens', value],
+        { items: [] },
+      )
+
+      expect(result.exitCode).toBe(1)
+      expect(result.stderr).toContain('--max-tokens 必须是正整数')
+      expect(requests).toEqual([])
+    },
+  )
+})

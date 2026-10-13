@@ -1,7 +1,6 @@
 /**
  * comment 子命令组 — 评论管理
  *
- * beecodeai comment list --task-id <id>
  * beecodeai comment create [--task-id <id>] --content <text>
  *
  * authorId / authorTaskId 通过 requireAgentId/requireTaskId 注入
@@ -13,25 +12,9 @@ import { dirname, join, resolve } from 'node:path'
 
 import type { Command } from 'commander'
 import { isWorkflowAction } from '../../services/task-workflow'
-import { pickFields, pickList } from '../formatter'
+import { pickFields } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
 import { type CliCommandServices, parseTaskId } from '../runtime-services'
-
-const COMMENT_LIST_FIELDS = [
-  'id',
-  'authorId',
-  'authorType',
-  'authorDisplayName',
-  'createdAt',
-] as const
-
-/** comment list 客户端过滤：与已移除的 server comment/list 类型枚举一致。 */
-const COMMENT_LIST_TYPES = new Set([
-  'comment',
-  'auto_follow_up',
-  'pull_request_merged',
-  'workflow_action',
-])
 
 export const COMMENT_CREATE_FIELDS = [
   'id',
@@ -120,27 +103,6 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     write,
   } = services
   const comment = addPublicCommand(program, 'comment')
-
-  // comment list
-  comment
-    .command('list')
-    .description('列出评论')
-    .requiredOption('--task-id <id>', 'Task ID', parseTaskId)
-    .option('--after-id <id>', '只显示此 ID 之后的评论')
-    .action(
-      withErrorHandling(async (opts: { taskId: number; afterId?: string }) => {
-        const params: Record<string, unknown> = { taskId: opts.taskId }
-        if (opts.afterId) {
-          params.afterEventId = parseInt(opts.afterId, 10)
-        }
-        const result = await serverApiCall('task/getEvents', params)
-        output(result, (data) => {
-          const { items } = data as { items: Record<string, unknown>[] }
-          const comments = items.filter((item) => COMMENT_LIST_TYPES.has(String(item.type)))
-          return { items: pickList(comments, COMMENT_LIST_FIELDS) }
-        })
-      }),
-    )
 
   // comment create
   comment

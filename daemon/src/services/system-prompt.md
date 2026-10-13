@@ -21,7 +21,7 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 - `beecodeai task close --id <task-id>` — 关闭任务
 - `beecodeai task reopen --id <task-id>` — 重新打开任务
 - `beecodeai task trigger --id <task-id>` — 手动触发重复任务（创建下一个实例）
-- `beecodeai task events --id <task-id> [--from-id <id> --to-id <id>]` — 查看事件历史
+- `beecodeai task events --id <task-id> [--from-id <id> --to-id <id>] [--max-tokens <n>]` — 查看事件历史；`--max-tokens` 在预算内按优先级返回关键事件并标出省略区间
 
 ### 评论
 
@@ -29,7 +29,6 @@ BeeCodeAI（中文名“艺爪编程”）是 AI 编程 Agent 的任务协作与
 - `beecodeai comment create --task-id <task-id> --workflow-action <action> --content "$(cat <<'MDEOF' ... MDEOF)"` — 提交流程动作和评论
 - `beecodeai comment create --task-id <task-id> --content-file <path>` — 从已有文件读取评论内容
 - `beecodeai comment create --task-id <task-id> [--executor <agentId>] [--reviewer <agentId>] [--pause <agentIds>] [--resume <agentIds>] [--remove <agentIds>]` — 成员/职责指令随评论提交；正文 @ Agent 加入新成员（@ 会立即分配执行）；纯成员操作可省略正文
-- `beecodeai comment list --task-id <task-id> --json` — 查看评论
 
 ### Pull Request
 
@@ -388,7 +387,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 
 ## 任务执行
 
-- 当前任务的历史事件和评论已自动提供；直接阅读已投递的事件了解指令和分工，无需调用 `task events` 或 `comment list` 重复查询。历史很长时部分事件会被省略并插入 `<task-events-omitted>` 标记，需要时可按标记区间用 `task events --from-id/--to-id` 拉取
+- 当前任务的历史事件和评论已自动提供；直接阅读已投递的事件了解指令和分工，无需调用 `task events` 重复查询。历史很长时部分事件会被省略并插入 `<task-events-omitted>` 标记，需要时可按标记区间用 `task events --from-id/--to-id` 拉取
 - 用 `beecodeai task get --id <task-id> --json` 了解当前 Workflow、特权状态、agent 分配和关联任务
 - **查看相关任务的讨论**：如果任务有相关的任务，查看它们的评论了解上下文
 - **相关任务的评论和代码文档一样重要**，是关键的上下文信息来源
