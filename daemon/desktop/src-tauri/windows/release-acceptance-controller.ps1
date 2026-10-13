@@ -285,6 +285,11 @@ try {
     $evidence.phases += @{ name = 'failure-rollback'; phase = $request.failurePhase; exitCode = $failedExit }
   }
 
+  if (-not $expectedConfigured) {
+    # 无有效配置的机器无法 daemon start / 注册；这些阶段只在已配置机器上跑，其他机器仍由前面的
+    # Assert-TaskConfigurationState 断言任务为 Disabled。
+    $evidence.phases += @{ name = 'daemon-start-status'; skipped = 'machine has no valid configuration' }
+  } else {
   Invoke-DaemonStartHealthy
   $statusMeasure = Measure-DaemonStatus
   if ($statusMeasure.milliseconds -gt 200) { throw "CLI daemon status took $($statusMeasure.milliseconds) ms (>= 200ms)" }
@@ -340,6 +345,7 @@ try {
   $restartStopwatch.Stop()
   if (-not $restartPollsExited) { throw 'daemon status hung under concurrent restart' }
   $evidence.phases += @{ name = 'restart-under-concurrent-poll'; milliseconds = $restartStopwatch.ElapsedMilliseconds }
+  }
 
   $uninstaller = Join-Path $root 'uninstall.exe'
   $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru -WorkingDirectory $root
