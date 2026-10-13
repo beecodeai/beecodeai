@@ -9,19 +9,20 @@ function firstHeader(raw: string | string[] | undefined): string | undefined {
   return value?.split(',')[0]?.trim() || undefined
 }
 
-/** 只接受合法 host[:port]（域名/IPv4/[IPv6]），拒绝 userinfo、路径、空白与控制字符。 */
-const HOST_PATTERN = /^[A-Za-z0-9.-]+(:[0-9]{1,5})?$|^\[[0-9A-Fa-f:.]+\](:[0-9]{1,5})?$/
+/**
+ * 只接受合法 host[:port]（域名/IPv4/[IPv6]），拒绝 userinfo、路径、空白与控制字符；
+ * 字符集含 `_`，兼容 Docker/内网里常见但不严格合规的机器名。
+ */
+const HOST_PATTERN = /^[A-Za-z0-9._-]+(:[0-9]{1,5})?$|^\[[0-9A-Fa-f:.]+\](:[0-9]{1,5})?$/
 
 export function isValidHost(value: string): boolean {
   if (!HOST_PATTERN.test(value)) return false
   try {
-    const url = new URL(`http://${value}`)
-    return (
-      url.host.toLowerCase() === value.toLowerCase() &&
-      url.pathname === '/' &&
-      !url.username &&
-      !url.password
-    )
+    // 借 URL 解析器校验端口范围等语义；不能比较解析后的 host 与输入是否相等：
+    // 显式默认端口（http 的 :80、https 的 :443）会被解析器归一化掉（url.host 不再带端口），
+    // 那是合法 host，等值比较会把它误判为非法并让地址回落到部署配置。
+    new URL(`http://${value}`)
+    return true
   } catch {
     return false
   }
