@@ -1352,8 +1352,7 @@ fn run_daemon_host() -> Result<(), String> {
     }
 }
 
-/// 热路径探针：进程内 WinHTTP GET 本地 daemon 状态，不 spawn 任何子进程。
-pub fn fetch_loopback_status(port: u16) -> Result<String, String> {
+fn loopback_status_once(port: u16) -> Result<String, String> {
     let client = WinHttpClient::new()?;
     client.set_receive_timeout(LOOPBACK_STATUS_TIMEOUT_MS);
     let (status, body) = client.get(&format!("http://127.0.0.1:{port}/api/daemon/status"))?;
@@ -1361,6 +1360,18 @@ pub fn fetch_loopback_status(port: u16) -> Result<String, String> {
         return Err(format!("loopback status returned HTTP {status}"));
     }
     String::from_utf8(body).map_err(|error| format!("loopback status body is not UTF-8: {error}"))
+}
+
+/// 热路径探针：进程内 WinHTTP GET 本地 daemon 状态，不 spawn 任何子进程。
+/// 用看门狗硬超时兜底：即使 WinHTTP 在死端口/无响应实例上卡住，调用方也一定在 ~2s 内返回。
+pub fn fetch_loopback_status(port: u16) -> Result<String, String> {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(loopback_status_once(port));
+    });
+    receiver
+        .recv_timeout(Duration::from_millis(2_000))
+        .map_err(|_| format!("loopback status probe timed out for port {port}"))?
 }
 
 /// 进程存活判定：OpenProcess + GetExitCodeProcess，纯原生、零子进程。
