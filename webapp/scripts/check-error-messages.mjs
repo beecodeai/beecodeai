@@ -12,6 +12,9 @@ const ROOT = new URL('..', import.meta.url).pathname
 const SRC = join(ROOT, 'src')
 
 const IDENT = '(?:e|err|error|cause|caught|ex|exception|reason|failure|problem)'
+// 盲区：事件字段（event.message）不在 IDENT 里，所以「事件对象裸直出 UI」抓不到。
+// 不把 event 加进来：它在 RawEvent（如 stream-handler 的 event.message，非 UI 错误）与 UI 错误
+// 两条链路上同名不同义，加了会误报；发现同类命中时按「是否流向 UI 展示」人工判定。
 // R1 裸错误消息读取：<ident>.message / <ident>?.message
 const R1 = new RegExp(`\\b${IDENT}\\b\\s*(?:\\?\\.|\\.)message\\b`)
 // R2 转字符串 / 栈：String(<ident>) 或 <ident>.stack
