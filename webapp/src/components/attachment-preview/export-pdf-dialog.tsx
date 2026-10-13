@@ -1,4 +1,4 @@
-import { ExternalLink, FileText, Loader2, Share2, X } from 'lucide-react'
+import { ExternalLink, FileText, Loader2, RotateCcw, Share2, X } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -147,6 +147,7 @@ export function ExportPdfDialog({
             </DialogHeader>
             <DialogFooter className="flex-col gap-2 sm:flex-row sm:gap-2">
               <Button className={ACTION_BUTTON} onClick={onRetry}>
+                <RotateCcw className="size-5" strokeWidth={2} />
                 重试
               </Button>
               <Button variant="outline" className={ACTION_BUTTON} onClick={onClose}>
