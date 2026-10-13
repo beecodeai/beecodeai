@@ -279,6 +279,14 @@ Function TransactionSwap
       Rename "$INSTDIR.old\logs" "$INSTDIR\logs"
     ${EndIf}
   ${EndIf}
+  ; 安装器直接写部署标记，不依赖后面的 daemon install 成功；内容为纯代号、无 BOM、无多余换行。
+  ClearErrors
+  FileOpen $1 "$INSTDIR\deployment" w
+  FileWrite $1 "${DEPLOYMENT}"
+  FileClose $1
+  IfErrors 0 deployment_marker_written
+    DetailPrint "deployment marker write failed"
+  deployment_marker_written:
 FunctionEnd
 
 ; cleanup：提交后尽量删除旧目录/暂存目录；删不掉（被杀软/句柄占用）不算安装失败。
@@ -332,18 +340,22 @@ FunctionEnd
 Function RunDaemonInstall
   ; 安装与运行分离：只落文件、写配置、注册 Scheduled Task，不启动服务；
   ; 启动由桌面端（已配置时）或显式 daemon start 负责。
-  ; 失败不 abort：文件与任务应尽量就位，错误可见可诊断，而不是回滚整个安装。
-  ; NSIS 的 nsExec 按 ANSI 解码子进程输出，让 CLI 用 ASCII 错误前缀避免乱码。
+  ; 失败不 abort：文件与任务应尽量就位；失败输出落到 %TEMP% 安装日志，错误可诊断，
+  ; 而不是回滚整个安装。NSIS 的 nsExec 按 ANSI 解码子进程输出，CLI 用 ASCII 错误前缀避免乱码。
   System::Call 'kernel32::SetEnvironmentVariable(t "BEECODEAI_ASCII_OUTPUT", t "1")'
   ${If} $installConfigProvided == 1
-    nsExec::ExecToLog '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}" --no-start --config "$installConfig"'
+    nsExec::ExecToStack '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}" --no-start --config "$installConfig"'
   ${Else}
-    nsExec::ExecToLog '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}" --no-start'
+    nsExec::ExecToStack '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}" --no-start'
   ${EndIf}
+  Pop $0 ; 返回码
+  Pop $1 ; 子进程输出
   System::Call 'kernel32::SetEnvironmentVariable(t "BEECODEAI_ASCII_OUTPUT", i 0)'
-  Pop $0
   ${If} $0 != 0
-    DetailPrint "daemon install failed with code $0（文件与计划任务已就位，请在桌面端重试配置）"
+    FileOpen $2 "$TEMP\beecodeai-install-${BUILD_ID}.log" a
+    FileWrite $2 "daemon install failed with code $0$\r$\n$1$\r$\n"
+    FileClose $2
+    DetailPrint "daemon install failed with code $0（文件与计划任务已就位，详见 %TEMP%\beecodeai-install-${BUILD_ID}.log）"
   ${EndIf}
 FunctionEnd
 

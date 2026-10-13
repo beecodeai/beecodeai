@@ -68,17 +68,47 @@ fn owned_child_exit_code_must_be_zero() {
 #[test]
 fn hosted_deployment_prefers_marker_over_explicit_env() {
     assert_eq!(
-        super::hosted_deployment(Some("v7"), Some("v6")).unwrap(),
+        super::hosted_deployment(Some("v7"), Some("v6"), None).unwrap(),
         "v7"
     );
-    assert_eq!(super::hosted_deployment(Some(" v8 "), None).unwrap(), "v8");
-    assert_eq!(super::hosted_deployment(None, Some("v6")).unwrap(), "v6");
     assert_eq!(
-        super::hosted_deployment(None, Some("ACCEPTANCE")).unwrap(),
+        super::hosted_deployment(Some(" v8 "), None, None).unwrap(),
+        "v8"
+    );
+    assert_eq!(
+        super::hosted_deployment(None, Some("v6"), None).unwrap(),
+        "v6"
+    );
+    assert_eq!(
+        super::hosted_deployment(None, Some("ACCEPTANCE"), None).unwrap(),
         "acceptance"
     );
-    assert!(super::hosted_deployment(None, None).is_err());
-    assert!(super::hosted_deployment(Some("  "), Some("")).is_err());
+    assert!(super::hosted_deployment(None, None, None).is_err());
+    assert!(super::hosted_deployment(Some("  "), Some(""), None).is_err());
+}
+
+#[test]
+fn hosted_deployment_falls_back_to_install_dir_name() {
+    assert_eq!(
+        super::hosted_deployment(None, None, Some("BeeCodeAI-v6")).unwrap(),
+        "v6"
+    );
+    assert_eq!(
+        super::hosted_deployment(None, Some("v6"), Some("beecodeai-v7")).unwrap(),
+        "v6"
+    );
+    // 目录名不是 BeeCodeAI-<代号> 形态时不参与解析。
+    assert!(super::hosted_deployment(None, None, Some("BeeCodeAI")).is_err());
+    assert!(super::hosted_deployment(None, None, Some("BeeCodeAI-Bad Code")).is_err());
+}
+
+#[test]
+fn hosted_deployment_rejects_marker_dir_mismatch() {
+    assert!(super::hosted_deployment(Some("v7"), None, Some("BeeCodeAI-v6")).is_err());
+    assert_eq!(
+        super::hosted_deployment(Some("v6"), Some("v9"), Some("BeeCodeAI-v6")).unwrap(),
+        "v6"
+    );
 }
 
 #[test]

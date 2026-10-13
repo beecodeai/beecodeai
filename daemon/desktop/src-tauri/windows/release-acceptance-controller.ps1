@@ -174,6 +174,23 @@ function Invoke-DaemonCli {
   }
 }
 
+function Invoke-BareCli([string]$executableName, [string]$arguments) {
+  # 不设置 BEECODEAI_ENV 运行安装目录内的 exe，用于验证「裸调用」部署代号解析。
+  $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+  $startInfo.FileName = Join-Path $root $executableName
+  $startInfo.Arguments = $arguments
+  $startInfo.UseShellExecute = $false
+  $startInfo.CreateNoWindow = $true
+  $startInfo.RedirectStandardOutput = $true
+  $startInfo.RedirectStandardError = $true
+  [void]$startInfo.EnvironmentVariables.Remove('BEECODEAI_ENV')
+  $process = [System.Diagnostics.Process]::Start($startInfo)
+  $stdout = $process.StandardOutput.ReadToEnd()
+  $stderr = $process.StandardError.ReadToEnd()
+  $process.WaitForExit()
+  return @{ exitCode = $process.ExitCode; stdout = $stdout; stderr = $stderr }
+}
+
 function Invoke-DaemonStartHealthy {
   $start = Invoke-DaemonCli 'daemon' 'start'
   if ($start.exitCode -ne 0) { throw "daemon start failed: $($start.output)" }
@@ -345,6 +362,43 @@ try {
   $restartStopwatch.Stop()
   if (-not $restartPollsExited) { throw 'daemon status hung under concurrent restart' }
   $evidence.phases += @{ name = 'restart-under-concurrent-poll'; milliseconds = $restartStopwatch.ElapsedMilliseconds }
+  }
+
+  # 部署代号解析：无 env 裸调用 / 无 marker 仅凭目录名 / marker 冲突 / 桌面端同规则。
+  $markerPath = Join-Path $root 'deployment'
+  $markerBackup = Join-Path $env:TEMP "acceptance-marker-$Deployment.bak"
+  $previousEnv = $env:BEECODEAI_ENV
+  Remove-Item Env:BEECODEAI_ENV -ErrorAction SilentlyContinue
+  try {
+    $noEnv = Invoke-BareCli 'beecodeai.exe' 'daemon status --json'
+    if ($noEnv.exitCode -ne 0) { throw "bare daemon status failed: $($noEnv.stderr)$($noEnv.stdout)" }
+    $noEnvStatus = $noEnv.stdout | ConvertFrom-Json
+    if ([string]$noEnvStatus.service -ne "BeeCodeAI Daemon $Deployment") { throw "bare daemon status resolved the wrong deployment: $($noEnvStatus.service)" }
+    $evidence.phases += @{ name = 'deployment-resolution-no-env'; service = [string]$noEnvStatus.service; markerPresent = (Test-Path -LiteralPath $markerPath) }
+
+    if (Test-Path -LiteralPath $markerPath) { Move-Item -LiteralPath $markerPath -Destination $markerBackup -Force }
+    $noMarker = Invoke-BareCli 'beecodeai.exe' 'daemon status --json'
+    if ($noMarker.exitCode -ne 0) { throw "dir-name daemon status failed: $($noMarker.stderr)$($noMarker.stdout)" }
+    $noMarkerStatus = $noMarker.stdout | ConvertFrom-Json
+    if ([string]$noMarkerStatus.service -ne "BeeCodeAI Daemon $Deployment") { throw "dir-name daemon status resolved the wrong deployment: $($noMarkerStatus.service)" }
+    $evidence.phases += @{ name = 'deployment-resolution-dir-name'; service = [string]$noMarkerStatus.service }
+
+    Set-Content -LiteralPath $markerPath -Value 'conflict' -Encoding ascii
+    $conflict = Invoke-BareCli 'beecodeai.exe' 'daemon status --json'
+    if ($conflict.exitCode -eq 0) { throw 'marker/dir-name mismatch unexpectedly succeeded' }
+    if (($conflict.stderr + $conflict.stdout) -notmatch '不一致') { throw "marker/dir-name mismatch did not report a clear error: $($conflict.stderr)$($conflict.stdout)" }
+    Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
+    $evidence.phases += @{ name = 'deployment-resolution-conflict'; exitCode = $conflict.exitCode }
+
+    $desktop = Invoke-BareCli 'beecodeai-desktop.exe' '--internal-status'
+    if ($desktop.exitCode -ne 0) { throw "desktop bare resolution failed: $($desktop.stderr)$($desktop.stdout)" }
+    $desktopStatus = $desktop.stdout | ConvertFrom-Json
+    if ([bool]$desktopStatus.configured -ne $expectedConfigured) { throw "desktop configured=$($desktopStatus.configured) expected=$expectedConfigured" }
+    $evidence.phases += @{ name = 'deployment-resolution-desktop'; configured = [bool]$desktopStatus.configured; message = [string]$desktopStatus.message }
+  } finally {
+    Remove-Item -LiteralPath $markerPath -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $markerBackup) { Move-Item -LiteralPath $markerBackup -Destination $markerPath -Force }
+    if ($null -ne $previousEnv) { $env:BEECODEAI_ENV = $previousEnv }
   }
 
   $uninstaller = Join-Path $root 'uninstall.exe'

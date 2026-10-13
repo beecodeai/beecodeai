@@ -105,26 +105,67 @@ fn hidden_command(program: &OsStr) -> Command {
     }
 }
 
-/// 解析本部署代号：安装目录的 deployment 标记优先，其次是显式 BEECODEAI_ENV。
-///
-/// 不再有编译期默认代号：两者都不可用就明确失败，不静默回落到某个代号。
-fn hosted_deployment(marker: Option<&str>, env: Option<&str>) -> Result<String, String> {
-    let value = marker
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .or_else(|| env.map(str::trim).filter(|value| !value.is_empty()));
-    match value {
-        Some(value) => Ok(value.to_ascii_lowercase()),
-        None => {
-            Err("部署代号不可用：安装目录缺少 deployment 标记且未设置 BEECODEAI_ENV".to_owned())
+/// Windows 安装目录名前缀：%LOCALAPPDATA%/BeeCodeAI-<代号>。
+const WINDOWS_INSTALL_DIR_PREFIX: &str = "BeeCodeAI-";
+
+/// 校验部署代号：小写字母/数字/连字符，首字符为字母或数字，长度 1..=31。
+fn valid_deployment_code(code: &str) -> bool {
+    let bytes = code.as_bytes();
+    if bytes.is_empty() || bytes.len() > 31 {
+        return false;
+    }
+    let first = bytes[0] as char;
+    if !(first.is_ascii_lowercase() || first.is_ascii_digit()) {
+        return false;
+    }
+    bytes
+        .iter()
+        .all(|byte| matches!(*byte as char, 'a'..='z' | '0'..='9' | '-'))
+}
+
+/// 从安装目录名 BeeCodeAI-<代号> 推导部署代号；不是该形态或代号非法时返回 None。
+fn deployment_from_install_dir_name(name: Option<&str>) -> Option<String> {
+    let code = name?
+        .strip_prefix(WINDOWS_INSTALL_DIR_PREFIX)?
+        .trim()
+        .to_ascii_lowercase();
+    valid_deployment_code(&code).then_some(code)
+}
+
+/// 解析本部署代号：安装目录 marker 优先（目录自身身份），其次显式 BEECODEAI_ENV，最后安装目录名
+/// BeeCodeAI-<代号>。marker 与目录名都能解析且不一致时明确报错，不猜；不再有编译期默认代号。
+fn hosted_deployment(
+    marker: Option<&str>,
+    env: Option<&str>,
+    install_dir_name: Option<&str>,
+) -> Result<String, String> {
+    let normalize = |value: Option<&str>| {
+        value
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_ascii_lowercase)
+    };
+    let from_marker = normalize(marker);
+    let from_env = normalize(env);
+    let from_dir = deployment_from_install_dir_name(install_dir_name);
+    if let (Some(marker_code), Some(dir_code)) = (&from_marker, &from_dir) {
+        if marker_code != dir_code {
+            return Err(format!(
+                "安装目录的 deployment 标记({marker_code})与目录名({dir_code})不一致，可能是手工改名或陈旧残留；请修正后重试"
+            ));
         }
     }
+    from_marker.or(from_env).or(from_dir).ok_or_else(|| {
+        "部署代号不可用：安装目录缺少 deployment 标记、未设置 BEECODEAI_ENV，且目录名不是 BeeCodeAI-<代号>".to_owned()
+    })
 }
 
 fn deployment() -> Result<String, String> {
-    let marker = fs::read_to_string(app_root().join("deployment")).ok();
+    let root = app_root();
+    let marker = fs::read_to_string(root.join("deployment")).ok();
     let env = env::var("BEECODEAI_ENV").ok();
-    hosted_deployment(marker.as_deref(), env.as_deref())
+    let dir_name = root.file_name().and_then(|name| name.to_str());
+    hosted_deployment(marker.as_deref(), env.as_deref(), dir_name)
 }
 
 #[cfg(windows)]

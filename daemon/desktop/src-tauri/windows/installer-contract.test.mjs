@@ -65,6 +65,28 @@ test('native swap uses two same-volume directory renames and restores on failure
   assert.doesNotMatch(installer, /\.previous/)
 })
 
+test('installer writes the deployment marker itself after swap (no BOM, no newline)', () => {
+  const start = installer.indexOf('Function TransactionSwap')
+  const end = installer.indexOf('FunctionEnd', start)
+  const block = installer.slice(start, end)
+  assert.match(block, /FileOpen \$1 "\$INSTDIR\\deployment" w/)
+  assert.match(block, /FileWrite \$1 "\$\{DEPLOYMENT\}"/)
+  assert.match(block, /FileClose \$1/)
+  assert.doesNotMatch(block, /FileWrite \$1 "\$\{DEPLOYMENT\}\$\\r\$\\n"/)
+  const rename = block.indexOf('Rename "$INSTDIR.staging" "$INSTDIR"')
+  const marker = block.indexOf('FileOpen $1 "$INSTDIR\\deployment" w')
+  assert.ok(rename >= 0 && marker > rename)
+})
+
+test('daemon install failure is persisted to the install log', () => {
+  const start = installer.indexOf('Function RunDaemonInstall')
+  const end = installer.indexOf('FunctionEnd', start)
+  const block = installer.slice(start, end)
+  assert.match(block, /nsExec::ExecToStack/)
+  assert.match(block, /beecodeai-install-\$\{BUILD_ID\}\.log/)
+  assert.match(block, /FileWrite \$2/)
+})
+
 test('rollback swaps the previous installation directory back without keeping versions', () => {
   assert.match(installer, /Function RunRollback/)
   assert.match(installer, /Rename "\$INSTDIR\.old" "\$INSTDIR"/)
@@ -173,7 +195,7 @@ test('RunDaemonInstall is install-only and never aborts the whole Setup', () => 
   const end = installer.indexOf('Function CheckWebView2')
   assert.ok(start >= 0 && end > start)
   const body = installer.slice(start, end)
-  assert.match(body, /nsExec::ExecToLog[^\n]+daemon install/)
+  assert.match(body, /nsExec::ExecToStack[^\n]+daemon install/)
   assert.match(body, /--no-start/)
   assert.match(body, /Pop \$0/)
   assert.doesNotMatch(body, /Abort/)
