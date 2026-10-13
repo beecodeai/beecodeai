@@ -22,18 +22,42 @@ test('enrolls through the product endpoint without exposing credentials in error
     installConfig: { ...install, daemonInstallConfig },
     fetchImpl: async (url, init) => {
       request = { url: String(url), init }
-      return Response.json({
-        computerId: install.computerId,
-        serverUrl: install.serverUrl,
-        computerToken: `42.${'x'.repeat(43)}`,
-      })
+      return Response.json({ computerToken: `42.${'x'.repeat(43)}` })
     },
   })
 
   assert.equal(request.url, 'http://127.0.0.1:41001/api/daemon/computer/enroll')
   assert.equal(request.init.headers.authorization, `Bearer ${install.enrollmentCode}`)
   assert.deepEqual(JSON.parse(request.init.body), { computerId: install.computerId })
-  assert.equal(result.computerToken, `42.${'x'.repeat(43)}`)
+  // 精简后的 enroll 只回 token；computerId/serverUrl 由配置码补齐。
+  assert.deepEqual(result, {
+    computerId: install.computerId,
+    serverUrl: install.serverUrl,
+    computerToken: `42.${'x'.repeat(43)}`,
+  })
+
+  // 旧三字段响应不再被接受。
+  await assert.rejects(
+    enrollComputerForAcceptance({
+      installConfig: { ...install, daemonInstallConfig },
+      fetchImpl: async () =>
+        Response.json({
+          computerId: install.computerId,
+          serverUrl: install.serverUrl,
+          computerToken: `42.${'x'.repeat(43)}`,
+        }),
+    }),
+    /invalid final Computer config/,
+  )
+
+  // token 必须内嵌同一个 computerId。
+  await assert.rejects(
+    enrollComputerForAcceptance({
+      installConfig: { ...install, daemonInstallConfig },
+      fetchImpl: async () => Response.json({ computerToken: `43.${'x'.repeat(43)}` }),
+    }),
+    /invalid final Computer config/,
+  )
 
   await assert.rejects(
     enrollComputerForAcceptance({

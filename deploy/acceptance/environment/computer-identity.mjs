@@ -132,13 +132,17 @@ export async function enrollComputerForAcceptance({ installConfig, fetchImpl = f
     !body ||
     typeof body !== 'object' ||
     Array.isArray(body) ||
-    Object.keys(body).sort().join(',') !== 'computerId,computerToken,serverUrl' ||
-    body.computerId !== install.computerId ||
-    body.serverUrl !== install.serverUrl ||
+    Object.keys(body).sort().join(',') !== 'computerToken' ||
     typeof body.computerToken !== 'string' ||
-    !/^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$/.test(body.computerToken)
+    !/^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$/.test(body.computerToken) ||
+    !body.computerToken.startsWith(`${install.computerId}.`)
   ) {
     throw new Error('daemon/computer/enroll returned an invalid final Computer config')
   }
-  return body
+  // 精简后的 enroll 契约只回 computerToken；computerId/serverUrl 以配置码为准。
+  return {
+    computerId: install.computerId,
+    serverUrl: install.serverUrl,
+    computerToken: body.computerToken,
+  }
 }
