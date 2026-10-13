@@ -262,6 +262,20 @@ fn windows_status_probe(_port: u16) -> Result<String, String> {
     Err("Windows host mode is only available on Windows".to_owned())
 }
 
+#[cfg(windows)]
+fn process_alive(pid: u32) -> bool {
+    windows_host::process_alive(pid)
+}
+#[cfg(not(windows))]
+fn process_alive(_pid: u32) -> bool {
+    false
+}
+
+/// 纯函数：runtime 记录里 pid 若已不存在，说明是崩溃/强杀后的残留文件，不能判「运行中」。
+fn runtime_pid_alive(runtime: &RuntimeState, alive: impl Fn(u32) -> bool) -> bool {
+    runtime.pid.map(alive).unwrap_or(false)
+}
+
 /// 热路径：只读本地运行态文件 + loopback HTTP，不 spawn CLI / PowerShell。
 fn probe_local_daemon() -> LocalDaemonStatus {
     let Some(data_root) = deployment().ok().and_then(|value| data_root_for(&value)) else {
@@ -280,6 +294,15 @@ fn probe_local_daemon() -> LocalDaemonStatus {
             ..LocalDaemonStatus::default()
         };
     };
+    if !runtime_pid_alive(&runtime, process_alive) {
+        return LocalDaemonStatus {
+            configured: config.0,
+            server_url: config.1,
+            computer_id: config.2,
+            message: "daemon process is not running".to_owned(),
+            ..LocalDaemonStatus::default()
+        };
+    }
     let Some(port) = runtime.port else {
         return LocalDaemonStatus {
             runtime_present: true,
@@ -590,6 +613,20 @@ fn main() {
         .any(|arg| arg == "--version" || arg == "--build-id")
     {
         println!("{BUILD_ID}");
+        return;
+    }
+    if args.iter().any(|arg| arg == "--internal-status") {
+        let probe = probe_local_daemon();
+        println!(
+            "{}",
+            serde_json::json!({
+                "health": probe.healthy,
+                "runtimePresent": probe.runtime_present,
+                "configured": probe.configured,
+                "instanceId": probe.instance_id,
+                "message": probe.message,
+            })
+        );
         return;
     }
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();

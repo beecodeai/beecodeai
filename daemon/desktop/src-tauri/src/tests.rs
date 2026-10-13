@@ -170,6 +170,25 @@ fn local_status_treats_not_ok_body_as_unhealthy_starting() {
     assert!(status.runtime_present);
 }
 
+#[test]
+fn runtime_pid_liveness_rejects_dead_process() {
+    let dead = super::RuntimeState {
+        pid: Some(4242),
+        ..super::RuntimeState::default()
+    };
+    assert!(!super::runtime_pid_alive(&dead, |_| false));
+    let live = super::RuntimeState {
+        pid: Some(4242),
+        ..super::RuntimeState::default()
+    };
+    assert!(super::runtime_pid_alive(&live, |_| true));
+    let missing = super::RuntimeState {
+        pid: None,
+        ..super::RuntimeState::default()
+    };
+    assert!(!super::runtime_pid_alive(&missing, |_| true));
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_command_line_quotes_backslashes_and_quotes_for_round_trip() {
