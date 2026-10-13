@@ -136,8 +136,8 @@ describe('InstallPanel', () => {
     expect(screen.getByText(daemonInstallConfig)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '下载艺爪编程安装程序.exe' }))
     expect(enqueue).toHaveBeenCalledWith({
-      url: `http://browser.test:9630/dl/${BUILD}/艺爪编程安装程序.exe`,
-      filename: '艺爪编程安装程序.exe',
+      url: `http://browser.test:9630/dl/${BUILD}/beecodeai-windows-x64-setup.exe`,
+      filename: `艺爪编程安装程序-${BUILD}.exe`,
     })
   })
 

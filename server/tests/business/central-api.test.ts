@@ -381,7 +381,8 @@ describe('central business HTTP API', () => {
     expect(installed.response.status).toBe(200)
     expect(installed.body).toEqual({
       computerId: body.computerId,
-      serverUrl: 'http://server.tailnet.test:9630',
+      // 地址跟随访问来源（这里就是测试监听地址），不再回落部署配置的 internalUrl。
+      serverUrl: base,
       expiresAt: expect.any(Number),
       daemonInstallConfig: expect.stringMatching(/^beecodeai_[A-Za-z0-9_-]+$/),
       buildId: null,
@@ -424,8 +425,8 @@ describe('central business HTTP API', () => {
     expect(installed.response.status).toBe(200)
     expect(installed.body.buildId).toBe(buildId)
     expect(installed.body.installCommand).toEqual({
-      posix: expect.stringContaining('http://server.tailnet.test:9630/install.sh'),
-      windows: expect.stringContaining('http://server.tailnet.test:9630/install.ps1'),
+      posix: expect.stringContaining(`${base}/install.sh`),
+      windows: expect.stringContaining(`${base}/install.ps1`),
     })
     const command = installed.body.installCommand as { posix: string; windows: string }
     expect(command.posix).toContain("--config 'beecodeai_")

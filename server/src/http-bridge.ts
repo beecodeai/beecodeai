@@ -18,6 +18,7 @@ import { serializeJson } from './json-response.js'
 import { type RepoReadActor, requireRepoReadActor } from './repo-visibility.js'
 import { emitRequestFact } from './request-fact.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
+import { REQUEST_ORIGIN_HEADER, resolveRequestOrigin } from './request-origin.js'
 import { makeHandlerCtx } from './rpc.js'
 export const MAX_BODY_BYTES = 10 * 1024 * 1024
 function writeError(
@@ -146,6 +147,10 @@ export function toNodeHandler(
       const sourceIp = resolveSourceIp(req, clientIpMode)
       if (sourceIp === undefined) headers.delete(CLIENT_IP_HEADER)
       else headers.set(CLIENT_IP_HEADER, sourceIp)
+      // 客户端全部头已复制完，这里必须覆盖/删除同名头，防客户端伪造
+      const requestOrigin = resolveRequestOrigin(req, clientIpMode)
+      if (requestOrigin === undefined) headers.delete(REQUEST_ORIGIN_HEADER)
+      else headers.set(REQUEST_ORIGIN_HEADER, requestOrigin)
       const chunks: Buffer[] = []
       let size = 0
       if (req.method !== 'GET' && req.method !== 'HEAD') {

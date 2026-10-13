@@ -5,6 +5,7 @@ import {
 	mkdirSync,
 	readFileSync,
 	readdirSync,
+	renameSync,
 	rmSync,
 	statSync,
 	writeFileSync,
@@ -40,7 +41,14 @@ function targetFixtures() {
 		{ target: "macos-x64", platform: "macos", arch: "x64", file: "beecodeai-macos-x64.zip", format: "zip" },
 		{ target: "macos-arm64", platform: "macos", arch: "arm64", file: "beecodeai-macos-arm64.zip", format: "zip" },
 		{ target: "windows-x64", platform: "windows", arch: "x64", file: "beecodeai-windows-x64.exe", format: "raw" },
-		{ target: "windows-x64-setup", platform: "windows", arch: "x64", file: "艺爪编程安装程序.exe", format: "exe" },
+		{
+			target: "windows-x64-setup",
+			platform: "windows",
+			arch: "x64",
+			file: "beecodeai-windows-x64-setup.exe",
+			displayName: "艺爪编程安装程序-" + buildId + ".exe",
+			format: "exe",
+		},
 	];
 }
 
@@ -86,7 +94,7 @@ function dropWindowsSetup(distDir) {
 		(entry) => entry.target !== "windows-x64-setup",
 	);
 	writeFileSync(metadataPath, JSON.stringify(metadata, null, 2) + "\n");
-	rmSync(join(distDir, "daemon", "艺爪编程安装程序.exe"), { force: true });
+	rmSync(join(distDir, "daemon", "beecodeai-windows-x64-setup.exe"), { force: true });
 }
 
 function createEnterpriseSources(root) {
@@ -167,17 +175,17 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 
 	const artifacts = join(bundle, "server-artifacts", buildId);
 	assert.deepEqual(readdirSync(artifacts).sort(), [
+		"beecodeai-android-dev.apk",
+		"beecodeai-android-prod.apk",
 		"beecodeai-linux-arm64.tar.gz",
 		"beecodeai-linux-x64.tar.gz",
 		"beecodeai-macos-arm64.zip",
 		"beecodeai-macos-x64.zip",
+		"beecodeai-windows-x64-setup.exe",
 		"beecodeai-windows-x64.exe",
 		"install.ps1",
 		"install.sh",
 		"metadata.json",
-		"艺爪编程-开发版-" + buildId + ".apk",
-		"艺爪编程-正式版-" + buildId + ".apk",
-		"艺爪编程安装程序.exe",
 	]);
 	const metadata = JSON.parse(readFileSync(join(artifacts, "metadata.json"), "utf8"));
 	assert.equal(metadata.schemaVersion, 1);
@@ -191,13 +199,15 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 	assert.deepEqual(metadata.apps, [
 		{
 			name: "prod",
-			file: "艺爪编程-正式版-" + buildId + ".apk",
+			file: "beecodeai-android-prod.apk",
+			displayName: "艺爪编程-正式版-" + buildId + ".apk",
 			sha256: sha256(join(distDir, "app", "prod.apk")),
 			size: statSync(join(distDir, "app", "prod.apk")).size,
 		},
 		{
 			name: "dev",
-			file: "艺爪编程-开发版-" + buildId + ".apk",
+			file: "beecodeai-android-dev.apk",
+			displayName: "艺爪编程-开发版-" + buildId + ".apk",
 			sha256: sha256(join(distDir, "app", "dev.apk")),
 			size: statSync(join(distDir, "app", "dev.apk")).size,
 		},
@@ -258,7 +268,7 @@ test("allows a missing windows-x64-setup when requireWindowsSetup is false", () 
 		assertImage: () => {},
 	});
 	const artifacts = join(result.directory, "server-artifacts", buildId);
-	assert.equal(readdirSync(artifacts).includes("艺爪编程安装程序.exe"), false);
+	assert.equal(readdirSync(artifacts).includes("beecodeai-windows-x64-setup.exe"), false);
 	const metadata = JSON.parse(readFileSync(join(artifacts, "metadata.json"), "utf8"));
 	assert.deepEqual(
 		metadata.targets.map((entry) => entry.target),
@@ -303,6 +313,20 @@ test("fails when a daemon target file does not match metadata sha256", () => {
 	assert.throws(
 		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} }),
 		/daemon target sha256 mismatch: linux-x64/,
+	);
+});
+
+test("rejects non-ASCII artifact file names", () => {
+	const distDir = prepare();
+	const metadataPath = join(distDir, "daemon", "metadata.json");
+	const metadata = JSON.parse(readFileSync(metadataPath, "utf8"));
+	const entry = metadata.targets.find((target) => target.target === "linux-x64");
+	renameSync(join(distDir, "daemon", entry.file), join(distDir, "daemon", "艺爪编程.tar.gz"));
+	entry.file = "艺爪编程.tar.gz";
+	writeFileSync(metadataPath, JSON.stringify(metadata, null, 2) + "\n");
+	assert.throws(
+		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} }),
+		/Daemon artifact file name must be ASCII/,
 	);
 });
 

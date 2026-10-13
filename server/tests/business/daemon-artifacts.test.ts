@@ -2,14 +2,22 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { readDaemonArtifactMetadata, resolveDaemonInstallPlan } from '../../src/daemon-artifacts.js'
+import {
+  readDaemonArtifactMetadata,
+  resolveArtifactDisplayName,
+  resolveDaemonInstallPlan,
+} from '../../src/daemon-artifacts.js'
 
 const BUILD_ID = '20260917000001-aaaaaaaaaaaa'
 const OTHER_BUILD_ID = '20260917000002-bbbbbbbbbbbb'
 
 let root: string
 
-function writeMetadata(buildId: string, targets: Array<Record<string, unknown>>): void {
+function writeMetadata(
+  buildId: string,
+  targets: Array<Record<string, unknown>>,
+  apps: Array<Record<string, unknown>> = [],
+): void {
   const dir = join(root, buildId)
   mkdirSync(dir, { recursive: true })
   writeFileSync(
@@ -20,6 +28,7 @@ function writeMetadata(buildId: string, targets: Array<Record<string, unknown>>)
       gitSha: 'f'.repeat(40),
       createdAt: 1,
       targets,
+      apps,
     }),
   )
 }
@@ -50,7 +59,7 @@ describe('resolveDaemonInstallPlan', () => {
       // selection must not depend on metadata.targets order.
       metadataTarget({
         target: 'windows-x64-setup',
-        file: '艺爪编程安装程序.exe',
+        file: 'beecodeai-windows-x64-setup.exe',
         format: 'exe',
         sha256: 'b'.repeat(64),
       }),
@@ -95,14 +104,22 @@ describe('resolveDaemonInstallPlan', () => {
 
   it('rejects a pre-T8 Windows target that is not a raw daemon artifact', () => {
     writeMetadata(BUILD_ID, [
-      metadataTarget({ target: 'windows-x64', file: '艺爪编程安装程序.exe', format: 'exe' }),
+      metadataTarget({
+        target: 'windows-x64',
+        file: 'beecodeai-windows-x64-setup.exe',
+        format: 'exe',
+      }),
     ])
     expect(resolveDaemonInstallPlan(root, BUILD_ID, 'windows', 'x64')).toBeNull()
   })
 
   it('returns null when the exact target name is absent', () => {
     writeMetadata(BUILD_ID, [
-      metadataTarget({ target: 'windows-x64-setup', file: '艺爪编程安装程序.exe', format: 'exe' }),
+      metadataTarget({
+        target: 'windows-x64-setup',
+        file: 'beecodeai-windows-x64-setup.exe',
+        format: 'exe',
+      }),
       metadataTarget({
         target: 'linux-x64',
         platform: 'linux',
@@ -113,6 +130,52 @@ describe('resolveDaemonInstallPlan', () => {
     expect(resolveDaemonInstallPlan(root, BUILD_ID, 'windows', 'x64')).toBeNull()
     expect(resolveDaemonInstallPlan(root, BUILD_ID, null, 'x64')).toBeNull()
     expect(resolveDaemonInstallPlan(root, BUILD_ID, 'linux', null)).toBeNull()
+  })
+})
+
+describe('resolveArtifactDisplayName', () => {
+  it('resolves the target displayName by exact file name', () => {
+    writeMetadata(BUILD_ID, [
+      metadataTarget({
+        target: 'windows-x64-setup',
+        file: 'beecodeai-windows-x64-setup.exe',
+        format: 'exe',
+        displayName: `艺爪编程安装程序-${BUILD_ID}.exe`,
+      }),
+    ])
+    expect(
+      resolveArtifactDisplayName(root, `/dl/${BUILD_ID}/beecodeai-windows-x64-setup.exe`),
+    ).toBe(`艺爪编程安装程序-${BUILD_ID}.exe`)
+  })
+
+  it('resolves an app displayName and returns undefined without a match', () => {
+    writeMetadata(
+      BUILD_ID,
+      [],
+      [
+        {
+          name: 'prod',
+          file: 'beecodeai-android-prod.apk',
+          displayName: `艺爪编程-正式版-${BUILD_ID}.apk`,
+          sha256: 'a'.repeat(64),
+          size: 1,
+        },
+      ],
+    )
+    expect(resolveArtifactDisplayName(root, `/dl/${BUILD_ID}/beecodeai-android-prod.apk`)).toBe(
+      `艺爪编程-正式版-${BUILD_ID}.apk`,
+    )
+    expect(resolveArtifactDisplayName(root, `/dl/${BUILD_ID}/unknown.bin`)).toBeUndefined()
+    expect(resolveArtifactDisplayName(root, '/dl/not-a-build/x')).toBeUndefined()
+  })
+
+  it('returns undefined for artifacts without displayName', () => {
+    writeMetadata(BUILD_ID, [
+      metadataTarget({ target: 'windows-x64', file: 'beecodeai-windows-x64.exe' }),
+    ])
+    expect(
+      resolveArtifactDisplayName(root, `/dl/${BUILD_ID}/beecodeai-windows-x64.exe`),
+    ).toBeUndefined()
   })
 })
 

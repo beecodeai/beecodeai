@@ -30,7 +30,7 @@ describe('Windows desktop build', () => {
   test('writes stable release filenames instead of builder absolute paths', async () => {
     assert.ok(script.includes("file: 'beecodeai.exe'"))
     assert.ok(script.includes("file: 'beecodeai-desktop.exe'"))
-    assert.ok(script.includes("file: '艺爪编程安装程序.exe'"))
+    assert.ok(script.includes("file: 'beecodeai-windows-x64-setup.exe'"))
     assert.ok(!script.includes('file: daemon'))
     assert.ok(!script.includes('file: desktopExe'))
     assert.ok(!script.includes('file: setup'))

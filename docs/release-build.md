@@ -35,7 +35,7 @@ node deploy/build-desktop.mjs --deployment <代号>
 node deploy/build-app.mjs --deployment <代号>
 ```
 
-Daemon target 可选 `linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`macos-arm64`。每次入口都会清空根 `dist/`，分别构建的结果不能在同一目录累积。`build-daemon.mjs` 产出部署无关的裸 daemon（Windows target 不含 Setup）；`build-desktop.mjs --deployment <代号>` 单独构建该代号的 Windows Desktop 与 `艺爪编程安装程序.exe`（部署代号烧进 Desktop 的 Tauri identity 与 NSIS 包），用 `BEECODEAI_BUILD_ID` 复用同一 Build ID。构建期会临时改写 `src-tauri/tauri.conf.json` 写入该代号的 productName/identifier，并在结束（含失败）后还原，因此同一 checkout 上不同代号的 Desktop 构建必须串行，不能并发。
+Daemon target 可选 `linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`macos-arm64`。每次入口都会清空根 `dist/`，分别构建的结果不能在同一目录累积。`build-daemon.mjs` 产出部署无关的裸 daemon（Windows target 不含 Setup）；`build-desktop.mjs --deployment <代号>` 单独构建该代号的 Windows Desktop 与 `beecodeai-windows-x64-setup.exe`（部署代号烧进 Desktop 的 Tauri identity 与 NSIS 包），用 `BEECODEAI_BUILD_ID` 复用同一 Build ID。构建期会临时改写 `src-tauri/tauri.conf.json` 写入该代号的 productName/identifier，并在结束（含失败）后还原，因此同一 checkout 上不同代号的 Desktop 构建必须串行，不能并发。
 
 ## Daemon 发布验证
 
@@ -54,7 +54,7 @@ dist/
     beecodeai-macos-x64.zip
     beecodeai-macos-arm64.zip
     beecodeai-windows-x64.exe
-    艺爪编程安装程序.exe
+    beecodeai-windows-x64-setup.exe
   acceptance/
     beecodeai-runtime-test.tar.gz
     beecodeai-runtime-test.audit.json
@@ -63,7 +63,7 @@ dist/
     dev.apk
 ```
 
-Linux/macOS 输出只含 `beecodeai` 的压缩包；Windows 输出两个产物：`beecodeai-windows-x64.exe`（裸 daemon，供 hostSync 原地升级）与 `艺爪编程安装程序.exe`（NSIS 安装器，供首次安装）。`build-daemon.mjs --target windows-x64` 只发布裸 daemon 条目；只有 `build-desktop.mjs` / `build-all` 才附 `windows-x64-setup` 条目。`dist/daemon/metadata.json` 是发布目录 `/dl/<buildId>/` 的唯一元数据（原 manifest.json/audit.json 已合并）：`schemaVersion=1`，`targets` 记录平台/架构/文件/格式/SHA-256/体积，`apps` 记录两个 APK；构建期 audit 不进入发布目录。
+Linux/macOS 输出只含 `beecodeai` 的压缩包；Windows 输出两个产物：`beecodeai-windows-x64.exe`（裸 daemon，供 hostSync 原地升级）与 `beecodeai-windows-x64-setup.exe`（NSIS 安装器，供首次安装）。`build-daemon.mjs --target windows-x64` 只发布裸 daemon 条目；只有 `build-desktop.mjs` / `build-all` 才附 `windows-x64-setup` 条目。`dist/daemon/metadata.json` 是发布目录 `/dl/<buildId>/` 的唯一元数据（原 manifest.json/audit.json 已合并）：`schemaVersion=1`，`targets`/`apps` 的 `file` 一律为 ASCII 逻辑名，中文名放在 `displayName`（供 `/dl` 下载响应设置 `Content-Disposition`），构建期断言 `file` 只含 `[A-Za-z0-9._-]`；构建期 audit 不进入发布目录。
 
 ## 企业离线包发布
 
@@ -86,7 +86,7 @@ node deploy/release.mjs
 
 Android APP 是独立制品；Web 静态资源当前由 Server 镜像构建并随 Server 一起发布。构建使用 `node deploy/build-app.mjs --deployment <代号>` 或全量构建入口，产出 APK 以及供 Server 镜像使用的 Web 构建结果。
 
-APK 按 Build ID 生成版本化文件名，上传到部署环境配置的制品分发服务；手册不固定主机名、目录、私有 URL 或凭据。上传前后计算文件摘要并确认文件可下载，失败时保留本地制品并报告，不覆盖无版本信息的固定文件名。
+APK 磁盘名为固定 ASCII 逻辑名（`beecodeai-android-prod.apk` / `beecodeai-android-dev.apk`），版本由 `/dl/<buildId>/` 目录承载；下载时服务端按 metadata 的 `displayName` 返回带 Build ID 的中文名。制品上传到部署环境配置的分发服务；手册不固定主机名、目录、私有 URL 或凭据。上传前后计算文件摘要并确认文件可下载，失败时保留本地制品并报告。
 
 Server 镜像发布后检查入口 HTML、静态资源和 Server Public URL 配置；APP 发布后在受控设备下载对应 flavor，安装并确认版本信息。Web 回滚随 Server 镜像回滚；APK 回滚只替换对应版本文件，不修改 Server 数据库或 Daemon 配置。
 
@@ -94,9 +94,9 @@ Server 镜像发布后检查入口 HTML、静态资源和 Server Public URL 配�
 
 Windows Setup 必须在固定工具链构建机上生成：cargo-xwin 镜像 `ghcr.io/rust-cross/cargo-xwin@sha256:9856b895265d4966f212228ba64802cf89337e2a2a537aa2533c1b8784cbc81b`（rustc/cargo 1.89.0、cargo-xwin 0.23.1、Clang 19.1.7）和 NSIS 3.10；构建脚本会拒绝版本漂移，并把工具链记录写入 Windows Desktop manifest。正式入口使用 `cargo-xwin` runner 交叉构建 MSVC target。验收机不安装这些开发工具，只运行生成的 Setup。
 
-Linux/macOS 解压对应平台压缩包后执行；Windows 首次安装运行 `艺爪编程安装程序.exe`，已装机器升级由 hostSync 使用 `beecodeai-windows-x64.exe`。
+Linux/macOS 解压对应平台压缩包后执行；Windows 首次安装运行 `beecodeai-windows-x64-setup.exe`（界面下载保存为 `艺爪编程安装程序-<buildId>.exe`），已装机器升级由 hostSync 使用 `beecodeai-windows-x64.exe`。
 
-Server 在根路径托管生成的一行安装入口 `/install.sh`（与制品目录 `/dl/` 分离）：Server 用 TS 解析最新 `metadata.json`，把 serverUrl、buildId、部署代号和各平台包的 file+SHA-256 烧进脚本；脚本只认平台、下载、校验、解出 `beecodeai` 后交给 `daemon install`，非 root 时由 CLI 自行 sudo/su 提权重入。Windows 自动化用 `/install.ps1`（烧入 serverUrl/buildId，按 metadata 中 target=`windows-x64-setup` 挑 `艺爪编程安装程序.exe`，校验 SHA-256 后以 `/S --config` 静默安装；hostSync 的裸 daemon 升级不走此入口）。
+Server 在根路径托管生成的一行安装入口 `/install.sh`（与制品目录 `/dl/` 分离）：Server 用 TS 解析最新 `metadata.json`，把 serverUrl、buildId、部署代号和各平台包的 file+SHA-256 烧进脚本；脚本只认平台、下载、校验、解出 `beecodeai` 后交给 `daemon install`，非 root 时由 CLI 自行 sudo/su 提权重入。Windows 自动化用 `/install.ps1`（烧入 serverUrl/buildId，按 metadata 中 target=`windows-x64-setup` 挑 `beecodeai-windows-x64-setup.exe`，校验 SHA-256 后以 `/S --config` 静默安装；hostSync 的裸 daemon 升级不走此入口）。
 
 Linux/macOS：
 
@@ -111,17 +111,17 @@ Linux/macOS 由 `daemon install` 自行 sudo/su 提权安装部署（安装用�
 
 macOS 安装仅支持全新部署：system binary、CLI、plist 均写入固定路径并由 LaunchDaemon 开机自启；检测到旧 LaunchAgent、旧入口或既有安装时明确失败，由运维先卸载处理。已有 system 安装的同版/新版可重跑安装包升级。`stop` 只停止当前启动周期；`uninstall` 是长期停用入口并保留安装用户数据。
 
-Windows 图形安装：双击 `艺爪编程安装程序.exe`，安装完成后在艺爪编程主界面粘贴同一个 `beecodeai_...` 配置码并保存。
+Windows 图形安装：双击下载得到的 `艺爪编程安装程序-<buildId>.exe`，安装完成后在艺爪编程主界面粘贴同一个 `beecodeai_...` 配置码并保存。
 
 Windows 无人值守安装：
 
 ```powershell
-.\艺爪编程安装程序.exe /S --config 'beecodeai_<Server 生成的配置码>'
+.\艺爪编程安装程序-<buildId>.exe /S --config 'beecodeai_<Server 生成的配置码>'
 ```
 
 `/S --config` 完成安装、配置和后台 Daemon 启动，不打开 Desktop 界面。仅使用 `/S` 时，已有有效配置保持字节不变并重启 Daemon；全新机器保持未配置，Daemon Scheduled Task 被禁用，Desktop 配置入口仍可用。普通窗口关闭只隐藏到托盘，“彻底退出”会停止后台 Daemon 并关闭登录自启。
 
-Linux/macOS 的官方保配置升级入口是重跑完整安装包；Windows 首次安装用 `艺爪编程安装程序.exe`，已装机器由 root host 通过 hostSync 下载 `beecodeai-windows-x64.exe` 原地替换 Daemon 二进制（不重跑 Setup、不弹 UAC）。不支持手工覆盖单个 Daemon 二进制，以免跳过服务定义、Desktop 和安装器的同步更新。Windows Setup 全程在当前用户态运行（`RequestExecutionLevel user`）、不触发 UAC；开机自启 Scheduled Task 归当前用户所有，因此 hostSync 升级在任务定义漂移或被删时，可在普通权限下自动重新注册，无需管理员。
+Linux/macOS 的官方保配置升级入口是重跑完整安装包；Windows 首次安装用 `beecodeai-windows-x64-setup.exe`，已装机器由 root host 通过 hostSync 下载 `beecodeai-windows-x64.exe` 原地替换 Daemon 二进制（不重跑 Setup、不弹 UAC）。不支持手工覆盖单个 Daemon 二进制，以免跳过服务定义、Desktop 和安装器的同步更新。Windows Setup 全程在当前用户态运行（`RequestExecutionLevel user`）、不触发 UAC；开机自启 Scheduled Task 归当前用户所有，因此 hostSync 升级在任务定义漂移或被删时，可在普通权限下自动重新注册，无需管理员。
 
 **Windows 安装器与 hostSync 升级都不管理防火墙**：Daemon 只绑 loopback、经反向隧道出站，不需要入站规则。`083d0f39` 之前的旧版 Setup 曾创建带 `LocalPort 9690` 的入站规则，属历史遗留，已不再由安装器创建或删除；有这些旧规则的机器由运维用管理员 PowerShell 清理。
 
@@ -129,7 +129,7 @@ Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`，由当前用户 Schedule
 
 重跑安装时若同名 Scheduled Task 的定义指向旧安装目录等发生漂移，`daemon install` 会先停止任务再重新注册收敛到当前目录；定义一致则不重复注册（`daemon install` 结果的 `taskRegistered` 为 false）。
 
-存量机器若 Scheduled Task 仍由旧版提权 Setup 创建（归管理员所有、普通用户改不了定义），由运维一次性处理：用管理员删除旧任务 → 运行新版 `艺爪编程安装程序.exe`（零提权）→ 确认新任务归当前用户所有；之后进入零提权升级路径。旧版 host 二进制含 PowerShell 5.1 的 `[TimeSpan]` 误判、且任务归管理员，不重装不会自动进入该路径。
+存量机器若 Scheduled Task 仍由旧版提权 Setup 创建（归管理员所有、普通用户改不了定义），由运维一次性处理：用管理员删除旧任务 → 运行新版 `beecodeai-windows-x64-setup.exe`（零提权）→ 确认新任务归当前用户所有；之后进入零提权升级路径。旧版 host 二进制含 PowerShell 5.1 的 `[TimeSpan]` 误判、且任务归管理员，不重装不会自动进入该路径。
 
 ## Runtime 标准测试
 

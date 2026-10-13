@@ -20,10 +20,14 @@ export function AboutPage() {
 
   const downloadBase = (getServerUrl() ?? '').replace(/\/+$/, '')
   const artifactBuildId = serverBuild.state === 'ready' ? serverBuild.buildId : undefined
+  // 磁盘路径是 ASCII 逻辑名；下载通道的文件名用中文并带 buildId（与 Server 的 Content-Disposition 同口径）。
   const apkFilename = artifactBuildId ? `艺爪编程-正式版-${artifactBuildId}.apk` : undefined
-  const apkUrl = artifactBuildId ? `${downloadBase}/dl/${artifactBuildId}/${apkFilename}` : null
+  const setupFilename = artifactBuildId ? `艺爪编程安装程序-${artifactBuildId}.exe` : undefined
+  const apkUrl = artifactBuildId
+    ? `${downloadBase}/dl/${artifactBuildId}/beecodeai-android-prod.apk`
+    : null
   const setupExeUrl = artifactBuildId
-    ? `${downloadBase}/dl/${artifactBuildId}/艺爪编程安装程序.exe`
+    ? `${downloadBase}/dl/${artifactBuildId}/beecodeai-windows-x64-setup.exe`
     : null
 
   return (
@@ -63,7 +67,7 @@ export function AboutPage() {
 
         <div className="space-y-2">
           <h2 className="px-1 text-sm text-muted-foreground">下载</h2>
-          {apkUrl && setupExeUrl && apkFilename ? (
+          {apkUrl && setupExeUrl && apkFilename && setupFilename ? (
             <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
               <DownloadRow
                 label="安卓 App"
@@ -75,7 +79,7 @@ export function AboutPage() {
                 label="Windows 安装程序"
                 sublabel="艺爪编程安装程序.exe"
                 url={setupExeUrl}
-                filename="艺爪编程安装程序.exe"
+                filename={setupFilename}
               />
             </ul>
           ) : (

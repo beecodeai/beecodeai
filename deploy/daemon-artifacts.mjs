@@ -52,6 +52,20 @@ export function targetDefinition(target) {
 	return definition;
 }
 
+/** 打包产出的磁盘文件名只允许 ASCII；中文名只出现在界面与下载响应（displayName）。 */
+export const ARTIFACT_FILE_NAME_PATTERN = /^[A-Za-z0-9._-]+$/;
+
+export function assertAsciiArtifactFileNames(metadata) {
+	for (const entry of metadata.targets ?? []) {
+		if (!ARTIFACT_FILE_NAME_PATTERN.test(entry.file))
+			throw new Error(`Daemon artifact file name must be ASCII: ${entry.file}`);
+	}
+	for (const entry of metadata.apps ?? []) {
+		if (!ARTIFACT_FILE_NAME_PATTERN.test(entry.file))
+			throw new Error(`App artifact file name must be ASCII: ${entry.file}`);
+	}
+}
+
 function sha256(path) {
 	return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
@@ -121,7 +135,7 @@ function packageTarget({
 	mkdirSync(packageDir, { recursive: true });
 	const binaryName =
 		definition.platform === "windows" ? "beecodeai.exe" : "beecodeai";
-	const setupName = "艺爪编程安装程序.exe";
+	const setupName = "beecodeai-windows-x64-setup.exe";
 	copyFileSync(rawBinary, join(packageDir, binaryName));
 	const setupPath =
 		definition.platform === "windows" && !skipWindowsSetup
@@ -153,7 +167,7 @@ function packageTarget({
 				desktopAudit.desktop?.file !== "beecodeai-desktop.exe" ||
 				desktopAudit.desktop?.sha256 !== sha256(windowsDesktopPath) ||
 				desktopAudit.desktop?.fileSize !== statSync(windowsDesktopPath).size ||
-				desktopAudit.setup?.file !== "艺爪编程安装程序.exe" ||
+				desktopAudit.setup?.file !== "beecodeai-windows-x64-setup.exe" ||
 				desktopAudit.setup?.sha256 !== sha256(setupPath) ||
 				desktopAudit.setup?.fileSize !== setupStats.size
 			) {
@@ -202,6 +216,7 @@ function packageTarget({
 					platform: definition.platform,
 					arch: definition.architecture,
 					file: setupName,
+					displayName: `艺爪编程安装程序-${buildId}.exe`,
 					format: "exe",
 					sha256: sha256(setupPublished),
 					size: statSync(setupPublished).size,
@@ -284,6 +299,7 @@ export function packageDaemonArtifacts({
 		targets: packaged.map((item) => item.metadata),
 		apps: [],
 	};
+	assertAsciiArtifactFileNames(metadata);
 	writeFileSync(
 		join(outputDir, "metadata.json"),
 		`${JSON.stringify(metadata, null, 2)}\n`,

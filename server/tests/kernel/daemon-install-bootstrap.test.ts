@@ -47,7 +47,8 @@ function metadata(overrides: Partial<DaemonArtifactMetadata> = {}): DaemonArtifa
         target: 'windows-x64-setup',
         platform: 'windows',
         arch: 'x64',
-        file: '艺爪编程安装程序.exe',
+        file: 'beecodeai-windows-x64-setup.exe',
+        displayName: `艺爪编程安装程序-${buildId}.exe`,
         format: 'exe',
         sha256: 'c'.repeat(64),
         size: 100,
@@ -123,7 +124,8 @@ describe('install bootstrap script generation', () => {
       metadata: metadata(),
     })
     expect(script).not.toBeNull()
-    expect(script).toContain(`${serverUrl}/dl/${buildId}/艺爪编程安装程序.exe`)
+    expect(script).toContain(`${serverUrl}/dl/${buildId}/beecodeai-windows-x64-setup.exe`)
+    expect(script?.startsWith('\uFEFF')).toBe(true)
     expect(script).toContain(`'${'c'.repeat(64)}'`)
     expect(script).toContain('Invoke-WebRequest')
     expect(script).toContain('-UseBasicParsing')
@@ -219,7 +221,22 @@ describe('install bootstrap routes', () => {
 
     const ps1 = await app.request('/install.ps1')
     expect(ps1.status).toBe(200)
-    expect(await ps1.text()).toContain('艺爪编程安装程序.exe')
+    expect(await ps1.text()).toContain('beecodeai-windows-x64-setup.exe')
+  })
+
+  it('uses the request origin when the bridge provides it', async () => {
+    const root = tempArtifacts()
+    writeArtifacts(root, metadata())
+    const app = appFor(root, 'v7')
+    const origin = 'http://192.0.2.15:9630'
+    const sh = await app.request('/install.sh', {
+      headers: { 'x-beecodeai-request-origin': origin },
+    })
+    expect(await sh.text()).toContain(`SERVER='${origin}'`)
+    const ps1 = await app.request('/install.ps1', {
+      headers: { 'x-beecodeai-request-origin': origin },
+    })
+    expect(await ps1.text()).toContain(`${origin}/dl/${buildId}/`)
   })
 
   it('fails closed when there is no artifact', async () => {

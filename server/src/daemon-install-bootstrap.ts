@@ -112,26 +112,30 @@ export function buildWindowsInstallBootstrap(
     (candidate) => candidate.target === WINDOWS_SETUP_TARGET,
   )
   if (!target) return null
+  // 磁盘文件名由打包侧断言为纯 ASCII，URL 直接拼接即可，不做编码。
   const url = `${input.serverUrl}/dl/${input.buildId}/${target.file}`
-  return [
-    '#Requires -Version 5.1',
-    '[CmdletBinding()]',
-    'param([string]$Config)',
-    `$Deployment = ${powershellQuote(input.deployment)}`,
-    "$ErrorActionPreference = 'Stop'",
-    'function Fail([string]$Message) { Write-Error "艺爪编程 install failed: $Message"; exit 1 }',
-    "if (-not $Config) { Fail '必须提供 -Config <配置码>' }",
-    `$setup = Join-Path $env:TEMP ${powershellQuote(target.file)}`,
-    'try {',
-    `  Invoke-WebRequest -Uri ${powershellQuote(url)} -OutFile $setup -UseBasicParsing`,
-    '  $actual = (Get-FileHash -Algorithm SHA256 -Path $setup).Hash.ToLowerInvariant()',
-    `  if ($actual -ne ${powershellQuote(target.sha256)}) { Fail ${powershellQuote(`${target.file} sha256 校验失败`)} }`,
-    "  $process = Start-Process -FilePath $setup -ArgumentList @('/S', '--config', $Config) -Wait -PassThru",
-    `  if ($process.ExitCode -ne 0) { Fail (${powershellQuote(`${target.file} 退出码 `)} + $process.ExitCode) }`,
-    '} finally {',
-    '  Remove-Item -Path $setup -Force -ErrorAction SilentlyContinue',
-    '}',
-    'Write-Host "艺爪编程 daemon ($Deployment) installed."',
-    '',
-  ].join('\n')
+  return (
+    '\uFEFF' +
+    [
+      '#Requires -Version 5.1',
+      '[CmdletBinding()]',
+      'param([string]$Config)',
+      `$Deployment = ${powershellQuote(input.deployment)}`,
+      "$ErrorActionPreference = 'Stop'",
+      'function Fail([string]$Message) { Write-Error "艺爪编程 install failed: $Message"; exit 1 }',
+      "if (-not $Config) { Fail '必须提供 -Config <配置码>' }",
+      `$setup = Join-Path $env:TEMP ${powershellQuote(target.file)}`,
+      'try {',
+      `  Invoke-WebRequest -Uri ${powershellQuote(url)} -OutFile $setup -UseBasicParsing`,
+      '  $actual = (Get-FileHash -Algorithm SHA256 -Path $setup).Hash.ToLowerInvariant()',
+      `  if ($actual -ne ${powershellQuote(target.sha256)}) { Fail ${powershellQuote(`${target.file} sha256 校验失败`)} }`,
+      "  $process = Start-Process -FilePath $setup -ArgumentList @('/S', '--config', $Config) -Wait -PassThru",
+      `  if ($process.ExitCode -ne 0) { Fail (${powershellQuote(`${target.file} 退出码 `)} + $process.ExitCode) }`,
+      '} finally {',
+      '  Remove-Item -Path $setup -Force -ErrorAction SilentlyContinue',
+      '}',
+      'Write-Host "艺爪编程 daemon ($Deployment) installed."',
+      '',
+    ].join('\n')
+  )
 }

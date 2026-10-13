@@ -14,8 +14,26 @@ const webRoot = join(root, 'web')
 const artifactsRoot = join(root, 'artifacts')
 const artifactsBuildId = '20260917120000-0123456789ab'
 const assetBytes = Buffer.from('console.log("static-exact-bytes")\n')
+const setupDisplayName = `艺爪编程安装程序-${artifactsBuildId}.exe`
 const metadataBytes = Buffer.from(
-  `${JSON.stringify({ schemaVersion: 1, buildId: artifactsBuildId, targets: [] })}\n`,
+  `${JSON.stringify({
+    schemaVersion: 1,
+    buildId: artifactsBuildId,
+    gitSha: '0'.repeat(40),
+    createdAt: 1789000000000,
+    targets: [
+      {
+        target: 'windows-x64-setup',
+        platform: 'windows',
+        arch: 'x64',
+        file: 'beecodeai-windows-x64-setup.exe',
+        displayName: setupDisplayName,
+        format: 'exe',
+        sha256: 'a'.repeat(64),
+        size: 1,
+      },
+    ],
+  })}\n`,
 )
 const packageBytes = Buffer.from([0x1f, 0x8b, 0x08, 0x00, 0xde, 0xad, 0xbe, 0xef])
 let server: BeeCodeAIServer
@@ -37,6 +55,10 @@ beforeAll(async () => {
   mkdirSync(join(artifactsRoot, artifactsBuildId), { recursive: true })
   writeFileSync(join(artifactsRoot, artifactsBuildId, 'metadata.json'), metadataBytes)
   writeFileSync(join(artifactsRoot, artifactsBuildId, 'beecodeai-linux-x64.tar.gz'), packageBytes)
+  writeFileSync(
+    join(artifactsRoot, artifactsBuildId, 'beecodeai-windows-x64-setup.exe'),
+    packageBytes,
+  )
   writeFileSync(join(root, 'secret.txt'), 'top-secret-canary')
   server = new BeeCodeAIServer({
     databaseUrl: target.appUrl,
@@ -137,6 +159,14 @@ describe('Server Web static listener', () => {
     const archive = await fetch(`${base}/dl/${artifactsBuildId}/beecodeai-linux-x64.tar.gz`)
     expect(archive.status).toBe(200)
     expect(Buffer.from(await archive.arrayBuffer())).toEqual(packageBytes)
+    // 没有 displayName 的旧制品保持原始文件名，不设 Content-Disposition。
+    expect(archive.headers.get('content-disposition')).toBeNull()
+
+    const setup = await fetch(`${base}/dl/${artifactsBuildId}/beecodeai-windows-x64-setup.exe`)
+    expect(setup.status).toBe(200)
+    expect(setup.headers.get('content-disposition')).toBe(
+      "attachment; filename*=UTF-8''%E8%89%BA%E7%88%AA%E7%BC%96%E7%A8%8B%E5%AE%89%E8%A3%85%E7%A8%8B%E5%BA%8F-20260917120000-0123456789ab.exe",
+    )
 
     const missing = await fetch(`${base}/dl/${artifactsBuildId}/missing.tar.gz`)
     expect(missing.status).toBe(404)
