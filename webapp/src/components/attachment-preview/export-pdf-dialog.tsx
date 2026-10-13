@@ -139,15 +139,15 @@ export function ExportPdfDialog({
             {!state.webPrinted && (
               <div className="flex items-start gap-4 rounded-xl bg-muted/40 p-4">
                 <FileText className="size-5 shrink-0 text-primary" />
-                <div className="min-w-0 space-y-1.5">
+                <div className="min-w-0 space-y-2">
                   <p className="break-all text-sm font-medium leading-5 text-foreground">
                     {state.filename}
                   </p>
-                  <p className="text-xs text-muted-foreground">
+                  {/* 元信息保持一行；超宽时左右滚动，不折行、不截断。 */}
+                  <p className="overflow-x-auto whitespace-nowrap text-xs text-muted-foreground">
                     {formatBytes(state.sizeBytes)}
-                    {state.pages ? ` · ${state.pages} 页` : ''}
+                    {state.pages ? ` · ${state.pages} 页` : ''} · 已保存到{state.location}
                   </p>
-                  <p className="text-xs text-muted-foreground">已保存到{state.location}</p>
                   {state.truncated && (
                     <p className="text-xs text-muted-foreground">
                       文档较长，已导出约 {state.pages} 页内容
