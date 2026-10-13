@@ -36,6 +36,25 @@ const MediaPreviewContent = lazy(() => import('./media-preview-content'))
 // PDF.js 运行时单独懒加载，不进主包。
 const PdfPreviewContent = lazy(() => import('./pdf-preview-content'))
 
+/** 提取原始错误详情（错误码 + 名称 + 消息 + 堆栈），供用户截图给开发者排查。 */
+function formatErrorDetail(cause: unknown): string {
+  if (cause && typeof cause === 'object') {
+    const value = cause as { code?: unknown; message?: unknown; name?: unknown; stack?: unknown }
+    const code = value.code === undefined ? undefined : String(value.code)
+    const prefix = code ? `[code=${code}] ` : ''
+    const name = typeof value.name === 'string' && value.name ? `${value.name}: ` : ''
+    const message = typeof value.message === 'string' && value.message ? value.message : ''
+    const stack = typeof value.stack === 'string' && value.stack ? `\n${value.stack}` : ''
+    if (message || code) return `${prefix}${name}${message}${stack}`
+    try {
+      return `${prefix}${JSON.stringify(cause)}`
+    } catch {
+      return `${prefix}${String(cause)}`
+    }
+  }
+  return String(cause)
+}
+
 interface TextAttachmentPreviewContentProps {
   target: Extract<AttachmentPreviewTarget, { kind: 'text' }>
   onClose: () => void
@@ -313,12 +332,13 @@ export function TextAttachmentPreviewContent({
           webPrinted: false,
         })
       } catch (cause) {
-        // message 给用户可执行信息（不重复标题）；detail 保留原始错误，供用户截图给开发者排查。
-        const detail =
-          cause instanceof Error
-            ? `${cause.name}: ${cause.message}${cause.stack ? `\n${cause.stack}` : ''}`
-            : String(cause)
-        setExportState({ status: 'error', message: errorText(cause, '生成过程出错了'), detail })
+        // message 给用户可执行信息（不重复标题）；detail 保留原始错误（code + message + stack）
+        // 供用户截图给开发者排查；对象形态（SdkError / CapacitorException）也要取到 code/message。
+        setExportState({
+          status: 'error',
+          message: errorText(cause, '生成过程出错了'),
+          detail: formatErrorDetail(cause),
+        })
         console.error(cause, '[export-pdf] failed')
       }
     })()
