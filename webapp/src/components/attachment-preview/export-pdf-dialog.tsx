@@ -92,7 +92,7 @@ export function ExportPdfDialog({
       <DialogContent
         data-testid="export-pdf-dialog"
         aria-describedby={undefined}
-        className="gap-6 sm:max-w-md"
+        className="space-y-6 sm:max-w-md"
         onInteractOutside={(event) => {
           // 生成中不可关闭：底层插件调用无法取消，允许关闭会误导。
           if (exporting) event.preventDefault()
@@ -137,7 +137,7 @@ export function ExportPdfDialog({
             </div>
 
             {!state.webPrinted && (
-              <div className="flex items-start gap-4 rounded-xl bg-muted/40 p-4">
+              <div className="flex items-center gap-4 rounded-xl bg-muted/40 p-4">
                 <FileText className="size-5 shrink-0 text-primary" />
                 <div className="min-w-0 space-y-2">
                   <p className="break-all text-sm font-medium leading-5 text-foreground">
