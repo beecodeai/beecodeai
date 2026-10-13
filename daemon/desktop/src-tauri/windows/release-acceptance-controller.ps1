@@ -183,6 +183,8 @@ function Invoke-BareCli([string]$executableName, [string]$arguments) {
   $startInfo.CreateNoWindow = $true
   $startInfo.RedirectStandardOutput = $true
   $startInfo.RedirectStandardError = $true
+  $startInfo.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+  $startInfo.StandardErrorEncoding = [System.Text.Encoding]::UTF8
   [void]$startInfo.EnvironmentVariables.Remove('BEECODEAI_ENV')
   $process = [System.Diagnostics.Process]::Start($startInfo)
   $stdout = $process.StandardOutput.ReadToEnd()
@@ -218,6 +220,8 @@ function Start-DaemonCliProcess([string]$arguments) {
   $startInfo.CreateNoWindow = $true
   $startInfo.RedirectStandardOutput = $true
   $startInfo.RedirectStandardError = $true
+  $startInfo.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+  $startInfo.StandardErrorEncoding = [System.Text.Encoding]::UTF8
   $startInfo.EnvironmentVariables['BEECODEAI_ENV'] = $Deployment
   return [System.Diagnostics.Process]::Start($startInfo)
 }
