@@ -591,7 +591,7 @@ export class WindowsDaemonService {
     if (taskRegistered) {
       // 先停再注册，避免对 Running task 强制写任务定义。
       if (task.exists) await this.stop()
-      await this.registerTask(taskOptions)
+      await this.registerTask(taskOptions, task.exists)
     }
     if (this.dependencies.writeDeploymentMarker) {
       await this.dependencies.writeDeploymentMarker()
@@ -759,15 +759,29 @@ export class WindowsDaemonService {
     return { service: this.dependencies.taskName, active: true }
   }
 
-  /** 生成 XML、写临时文件、schtasks /Create 后清理临时文件。 */
-  private async registerTask(options: WindowsTaskScriptOptions): Promise<void> {
+  /**
+   * 生成 XML、写临时文件、schtasks /Create 后清理临时文件。
+   *
+   * `schtasks /Create /F` 覆盖已存在任务需要覆盖权限，而 Windows 只允许创建该任务的
+   * logon session 修改它：跨会话（例如 SSH/CI 静默安装后用桌面 GUI 保存配置）会返回
+   * 本地化的“拒绝访问”，原始 stderr 无上下文、用户无从下手。任务已存在时补上任务名与
+   * 处置方式，让错误可操作。
+   */
+  private async registerTask(
+    options: WindowsTaskScriptOptions,
+    taskExisted: boolean,
+  ): Promise<void> {
+    const taskName = this.dependencies.taskName
     const xml = generateWindowsTaskXml(options)
     const writeTaskXml = this.dependencies.writeTaskXmlFile ?? writeTaskXmlFileDefault
     const path = await writeTaskXml(xml)
+    const failureMessage = taskExisted
+      ? `schtasks /Create failed：计划任务“${taskName}”已存在，跨登录会话覆盖会被拒绝访问；请执行 schtasks /Delete /TN "${taskName}" /F 后重试，或在该任务所属会话重新安装`
+      : 'schtasks /Create failed'
     try {
       await this.runOrFail(
-        ['schtasks', '/Create', '/TN', this.dependencies.taskName, '/XML', path, '/F'],
-        'schtasks /Create failed',
+        ['schtasks', '/Create', '/TN', taskName, '/XML', path, '/F'],
+        failureMessage,
       )
     } finally {
       await rm(path, { force: true }).catch(() => undefined)
