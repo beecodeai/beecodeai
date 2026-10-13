@@ -313,7 +313,8 @@ export function TextAttachmentPreviewContent({
           webPrinted: false,
         })
       } catch (cause) {
-        setExportState({ status: 'error', message: errorText(cause, '导出 PDF 失败') })
+        // 兜底不重复标题「导出失败」，给出可执行信息。
+        setExportState({ status: 'error', message: errorText(cause, '生成过程出错了') })
         console.error(cause, '[export-pdf] failed')
       }
     })()
