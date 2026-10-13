@@ -1,26 +1,36 @@
-﻿param(
-  [Parameter(Mandatory = $true)][ValidateSet('stage', 'stop', 'validate', 'swap', 'cleanup', 'rollback', 'uninstall')][string]$Phase,
+﻿# 安装器事务中保留的最小 PowerShell，只承担 NSIS 无法等价表达的两件事：
+#   1) 按可执行文件绝对路径精确枚举/终止本部署进程树；
+#   2) 读取 Scheduled Task 的启用/运行状态并在回滚时恢复。
+#
+# 为什么不能改用 NSIS 原生命令：
+#   - taskkill 只有 /IM（镜像名）与 /FI 过滤器，没有“按可执行文件绝对路径”筛选。同机多
+#     部署共用 beecodeai.exe / beecodeai-desktop.exe 两个镜像名（各自在不同安装目录），
+#     按镜像名杀会误伤其它部署。精确进程树停止与等待因此保留。
+#   - 任务启用状态在 schtasks 文本里是本地化字符串，/XML 输出长度超过 NSIS 变量 1024
+#     上限（nsExec::ExecToStack 会被截断），且编码可能是 UTF-16LE；/End 只能判断是否
+#     在运行、不能判断启用位。用 Get-ScheduledTask（COM）读取与恢复，语义与重构前完全
+#     一致，不依赖本地化文本。
+#
+# 已迁移到 NSIS 原生的部分（本脚本不再负责）：
+#   stage / validate / swap / cleanup 的目录与标记操作、rollback 的目录恢复、
+#   stop 的 daemon stop 与 Disable-ScheduledTask、uninstall 的 daemon uninstall /
+#   任务删除，全部由 installer.nsi 用 Rename/RMDir/Delete/FileOpen 与
+#   schtasks.exe / nsExec 完成。
+
+param(
+  [Parameter(Mandatory = $true)][ValidateSet('save-task-state', 'restore-task-state', 'stop-processes', 'uninstall-processes')][string]$Phase,
   [Parameter(Mandatory = $true)][string]$Root,
-  [Parameter(Mandatory = $true)][string]$Deployment,
-  [string]$BuildId = ''
+  [Parameter(Mandatory = $true)][string]$Deployment
 )
 
 $ErrorActionPreference = 'Stop'
-# 脚本自身的 CWD 不能落在被 move/删除的目录里（NSIS 可能从 staging 启动它）。
+# 脚本自身的 CWD 不能落在被 move/删除的目录里。
 Set-Location -LiteralPath $env:TEMP
-if ($env:BEECODEAI_INSTALL_FAIL_PHASE -and $env:BEECODEAI_INSTALL_FAIL_PHASE -eq $Phase) {
-  throw "Acceptance failure injection for phase $Phase"
-}
 
 $TaskName = "BeeCodeAI Daemon $Deployment"
-# 固定安装目录 + 同卷暂存目录；切换时旧目录临时改名为 .old，成功即删，不保留历史版本。
-$staging = $Root + '.staging'
-$old = $Root + '.old'
-$daemon = Join-Path $Root 'beecodeai.exe'
 $desktop = Join-Path $Root 'beecodeai-desktop.exe'
-$deploymentMarker = Join-Path $Root 'deployment'
-$dataRoot = Join-Path $env:USERPROFILE ".beecodeai-$Deployment"
-$configPath = Join-Path $dataRoot 'daemon-config.json'
+$daemon = Join-Path $Root 'beecodeai.exe'
+$configPath = Join-Path $env:USERPROFILE ".beecodeai-$Deployment\daemon-config.json"
 # 记录 stop 前任务原有的启用/运行状态（不是 snapshot，只是失败路径恢复用的小布尔文件）。
 $taskStateFile = Join-Path $env:TEMP "beecodeai-task-state-$Deployment.txt"
 
@@ -96,31 +106,6 @@ function Wait-DesktopStopped {
   throw 'BeeCodeAI Desktop did not stop within 15 seconds'
 }
 
-function Stop-DaemonViaCli {
-  # 停止/卸载统一委托已安装的 daemon CLI；仅在二进制与部署标记都在时执行。
-  # 停止失败不抛错：旧 daemon 停不掉不能阻止覆盖文件，后续由 Stop-Desktop / 进程树强杀兜底。
-  if (-not (Test-Path -LiteralPath $daemon -PathType Leaf)) { return }
-  if (-not (Test-Path -LiteralPath $deploymentMarker -PathType Leaf)) { return }
-  $previousEnvironment = $env:BEECODEAI_ENV
-  $previousAsciiOutput = $env:BEECODEAI_ASCII_OUTPUT
-  $previousErrorActionPreference = $ErrorActionPreference
-  try {
-    $env:BEECODEAI_ENV = $Deployment
-    # CLI 的 UTF-8 中文错误在 nsExec/ANSI 下会乱码，停止阶段让前缀走 ASCII。
-    $env:BEECODEAI_ASCII_OUTPUT = '1'
-    $ErrorActionPreference = 'Continue'
-    & $daemon daemon stop
-    $stopExitCode = $LASTEXITCODE
-    if ($stopExitCode -ne 0) { Write-Warning "BeeCodeAI daemon stop exited with code $stopExitCode; 继续用进程树兜底" }
-  } finally {
-    $ErrorActionPreference = $previousErrorActionPreference
-    if ($null -eq $previousEnvironment) { Remove-Item Env:BEECODEAI_ENV -ErrorAction SilentlyContinue }
-    else { $env:BEECODEAI_ENV = $previousEnvironment }
-    if ($null -eq $previousAsciiOutput) { Remove-Item Env:BEECODEAI_ASCII_OUTPUT -ErrorAction SilentlyContinue }
-    else { $env:BEECODEAI_ASCII_OUTPUT = $previousAsciiOutput }
-  }
-}
-
 function Save-TaskState {
   $task = Get-Task
   if ($null -eq $task) {
@@ -158,96 +143,26 @@ function Restore-TaskState {
   Remove-Item -LiteralPath $taskStateFile -Force -ErrorAction SilentlyContinue
 }
 
-try {
 switch ($Phase) {
-  'stage' {
-    # 一个安装目录只属于一个部署代号：在写任何暂存之前拒绝跨代号覆盖。
-    if (Test-Path -LiteralPath $deploymentMarker -PathType Leaf) {
-      $existingDeployment = (Get-Content -Raw -LiteralPath $deploymentMarker).Trim()
-      if ($existingDeployment -and ($existingDeployment -ne $Deployment)) {
-        Set-Content -LiteralPath (Join-Path $Root ('.deployment-conflict-' + $existingDeployment)) -Value 'True' -Encoding ASCII
-        throw "安装目录 $Root 已属于部署 $existingDeployment，不能用部署 $Deployment 覆盖同一目录"
-      }
-    }
-    Get-ChildItem -LiteralPath $Root -Filter '.deployment-conflict-*' -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
-    # 幂等：清掉上次失败留下的暂存目录与旧目录。
-    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
-    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
-    New-Item -ItemType Directory -Force -Path $staging | Out-Null
-  }
-  'stop' {
+  'save-task-state' {
     # 必须在停止任务之前记录原有启用/运行状态，失败回滚才能恢复。
     Save-TaskState
-    Stop-DaemonViaCli
-    Disable-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue | Out-Null
+  }
+  'restore-task-state' {
+    # 恢复 stop 前的任务启用/运行状态：失败的升级不应改变旧安装的任务状态。
+    Restore-TaskState
+  }
+  'stop-processes' {
     Stop-Desktop
     Wait-DesktopStopped
-    # 兜底：确认安装目录进程树（daemon / desktop 及其子进程）已清空。
+    # 兜底：确认安装目录进程树（daemon / desktop 及其子进程）已清空，失败不阻塞覆盖文件。
     for ($i = 0; $i -lt 60; $i++) {
       if (@(Get-InstallationProcesses).Count -eq 0) { break }
       Get-InstallationProcesses | ForEach-Object { Stop-Process -Id ([int]$_.ProcessId) -Force -ErrorAction SilentlyContinue }
       Start-Sleep -Milliseconds 250
     }
   }
-  'validate' {
-    # 在 swap 之前校验暂存二进制；校验不过就直接中止，根本不碰旧目录。
-    $stagedDaemon = Join-Path $staging 'beecodeai.exe'
-    $stagedDesktop = Join-Path $staging 'beecodeai-desktop.exe'
-    if (-not (Test-Path -LiteralPath $stagedDaemon -PathType Leaf)) { throw 'Staged daemon executable is missing' }
-    if (-not (Test-Path -LiteralPath $stagedDesktop -PathType Leaf)) { throw 'Staged desktop executable is missing' }
-    if ($BuildId) {
-      $daemonBuildId = (& $stagedDaemon --version 2>$null | Out-String).Trim()
-      # Desktop 是 Windows GUI 子系统，安装器启动它拿不到 stdout；直接读内嵌 build marker。
-      $desktopBuildId = [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($stagedDesktop))
-      if ($daemonBuildId -ne $BuildId) { throw "Staged daemon Build ID mismatch: $daemonBuildId" }
-      if (-not $desktopBuildId.Contains($BuildId)) { throw 'Staged Desktop Build ID mismatch' }
-    }
-  }
-  'swap' {
-    if (-not (Test-Path -LiteralPath $staging -PathType Container)) { throw 'Staging directory is missing' }
-    if (Test-Path -LiteralPath $old) {
-      Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    if (Test-Path -LiteralPath $old) { throw 'Previous installation directory could not be cleared' }
-    # 整目录 rename，不逐文件搬：同卷两次 rename，中途失败不会留下半个安装。
-    $hadRoot = Test-Path -LiteralPath $Root -PathType Container
-    if ($hadRoot) { Move-Item -LiteralPath $Root -Destination $old }
-    try {
-      Move-Item -LiteralPath $staging -Destination $Root
-    } catch {
-      if ($hadRoot -and -not (Test-Path -LiteralPath $Root) -and (Test-Path -LiteralPath $old)) {
-        Move-Item -LiteralPath $old -Destination $Root
-      }
-      throw
-    }
-    # 保留旧安装日志，升级不丢。
-    $oldLogs = Join-Path $old 'logs'
-    $newLogs = Join-Path $Root 'logs'
-    if ((Test-Path -LiteralPath $oldLogs -PathType Container) -and -not (Test-Path -LiteralPath $newLogs)) {
-      Move-Item -LiteralPath $oldLogs -Destination $newLogs
-    }
-  }
-  'cleanup' {
-    # 尽量删除旧目录；删不掉（被杀软/句柄占用）不算安装失败，留待下次清理。
-    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
-    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
-    Remove-Item -LiteralPath $taskStateFile -Force -ErrorAction SilentlyContinue
-  }
-  'rollback' {
-    if (Test-Path -LiteralPath $old -PathType Container) {
-      # swap 已经发生：删掉失败的新目录，把旧目录改回来。
-      if (Test-Path -LiteralPath $Root) { Remove-Item -LiteralPath $Root -Recurse -Force -ErrorAction SilentlyContinue }
-      Move-Item -LiteralPath $old -Destination $Root
-    } elseif (Test-Path -LiteralPath $staging) {
-      # swap 未发生：旧目录原样未动，只清暂存。
-      Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
-    }
-    # 恢复 stop 前的任务启用/运行状态：失败的升级不应改变旧安装的任务状态。
-    Restore-TaskState
-    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
-  }
-  'uninstall' {
-    Stop-DaemonViaCli
+  'uninstall-processes' {
     Stop-Desktop
     Wait-DesktopStopped
     for ($i = 0; $i -lt 60; $i++) {
@@ -255,28 +170,5 @@ switch ($Phase) {
       Start-Sleep -Milliseconds 250
       if ($i -eq 59) { throw 'BeeCodeAI installation process tree did not stop within 15 seconds' }
     }
-    $previousEnvironment = $env:BEECODEAI_ENV
-    try {
-      $env:BEECODEAI_ENV = $Deployment
-      if (Test-Path -LiteralPath $daemon -PathType Leaf) {
-        & $daemon daemon uninstall
-        if ($LASTEXITCODE -ne 0) { throw "BeeCodeAI daemon uninstall exited with code $LASTEXITCODE" }
-      } else {
-        Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction SilentlyContinue
-        if ($null -ne (Get-Task)) { throw 'BeeCodeAI task could not be unregistered' }
-      }
-    } finally {
-      if ($null -eq $previousEnvironment) { Remove-Item Env:BEECODEAI_ENV -ErrorAction SilentlyContinue }
-      else { $env:BEECODEAI_ENV = $previousEnvironment }
-    }
-    if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
-    if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
   }
-}
-} catch {
-  $logSuffix = if ([string]::IsNullOrWhiteSpace($BuildId)) { 'unknown' } else { $BuildId }
-  $logPath = Join-Path $env:TEMP ("beecodeai-install-$logSuffix.log")
-  ("[{0}] phase={1} error={2}" -f (Get-Date -Format o), $Phase, $_.Exception.Message) |
-    Add-Content -LiteralPath $logPath -Encoding UTF8
-  throw
 }
