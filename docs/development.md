@@ -21,6 +21,7 @@
 ### webapp
 
 - 两个 e2e 是独立命令且常被漏跑：`npm run test:e2e`（Playwright，已 build 的 dist）与 `npm run acceptance:webapp-e2e`；三模块本地验收 `npm run acceptance:local` 预置一台真实 daemon 电脑，离线态可经 UI 创建第二台。命令与数据播种见 `webapp/README.md`。就绪行 `LOCAL_ACCEPTANCE_READY` 是 JSON、`runtime-section` 终态文案 `v{version}`，截图等待条件勿用加载态文案。
+- 本地三模块验收环境与宿主共用 `~/.local` 运行时目录：在其中触发 Runtime 安装/重装会真实改写宿主运行时（重装 DeepSeek Harness 会替换承载会话的 Agent 运行时，导致 Agent 不可用）。验证 Runtime 安装/重装请在隔离虚拟机进行，或只操作与宿主 Agent 无关的 Runtime。
 - 真实 Server 容器浏览器 E2E（企业部署验证）：
 
       BEECODEAI_SERVER_URL=http://<host>:9630 \
