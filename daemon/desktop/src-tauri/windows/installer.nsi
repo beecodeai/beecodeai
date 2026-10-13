@@ -282,11 +282,16 @@ Function TransactionSwap
   ; 安装器直接写部署标记，不依赖后面的 daemon install 成功；内容为纯代号、无 BOM、无多余换行。
   ClearErrors
   FileOpen $1 "$INSTDIR\deployment" w
+  IfErrors 0 deployment_marker_opened
+    DetailPrint "deployment marker write failed"
+    Goto deployment_marker_done
+  deployment_marker_opened:
   FileWrite $1 "${DEPLOYMENT}"
-  FileClose $1
   IfErrors 0 deployment_marker_written
     DetailPrint "deployment marker write failed"
   deployment_marker_written:
+  FileClose $1
+  deployment_marker_done:
 FunctionEnd
 
 ; cleanup：提交后尽量删除旧目录/暂存目录；删不掉（被杀软/句柄占用）不算安装失败。

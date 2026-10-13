@@ -85,6 +85,8 @@ fn hosted_deployment_prefers_marker_over_explicit_env() {
     );
     assert!(super::hosted_deployment(None, None, None).is_err());
     assert!(super::hosted_deployment(Some("  "), Some(""), None).is_err());
+    assert!(super::hosted_deployment(Some("Bad Code"), None, None).is_err());
+    assert!(super::hosted_deployment(None, Some("Bad/Code"), None).is_err());
 }
 
 #[test]

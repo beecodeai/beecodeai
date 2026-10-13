@@ -48,6 +48,10 @@ describe('windowsDeployment', () => {
   it('validates an explicitly provided env', () => {
     expect(() => windowsDeployment({ BEECODEAI_ENV: 'Bad Code' }, installDir('BeeCodeAI-v6'))).toThrow()
   })
+
+  it('rejects an invalid marker value', () => {
+    expect(() => windowsDeployment({}, installDir('BeeCodeAI-v6', 'Bad Code'))).toThrow()
+  })
 })
 
 describe('deploymentFromInstallRoot', () => {

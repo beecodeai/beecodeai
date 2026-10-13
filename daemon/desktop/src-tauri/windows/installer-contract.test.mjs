@@ -76,6 +76,11 @@ test('installer writes the deployment marker itself after swap (no BOM, no newli
   const rename = block.indexOf('Rename "$INSTDIR.staging" "$INSTDIR"')
   const marker = block.indexOf('FileOpen $1 "$INSTDIR\\deployment" w')
   assert.ok(rename >= 0 && marker > rename)
+  // 错误检查必须在 FileClose 之前（FileClose 会清掉 FileOpen/FileWrite 的错误标志）。
+  const write = block.indexOf('FileWrite $1 "${DEPLOYMENT}"')
+  const check = block.indexOf('IfErrors', write)
+  const close = block.indexOf('FileClose $1')
+  assert.ok(write >= 0 && check > write && close > check)
 })
 
 test('daemon install failure is persisted to the install log', () => {

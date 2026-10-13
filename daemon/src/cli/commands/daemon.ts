@@ -274,9 +274,10 @@ export function windowsDeployment(
   const fromEnv = env.BEECODEAI_ENV?.trim().toLowerCase()
   if (fromEnv) return validateDeploymentCode(fromEnv)
   const markerPath = join(installRoot, 'deployment')
-  const fromMarker = existsSync(markerPath)
+  const rawMarker = existsSync(markerPath)
     ? readFileSync(markerPath, 'utf8').trim().toLowerCase()
     : ''
+  const fromMarker = rawMarker ? validateDeploymentCode(rawMarker) : ''
   const fromInstallRoot = deploymentFromInstallRoot(installRoot)
   if (fromMarker && fromInstallRoot && fromMarker !== fromInstallRoot) {
     throw new Error(

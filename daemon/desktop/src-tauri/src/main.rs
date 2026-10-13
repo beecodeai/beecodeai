@@ -139,14 +139,21 @@ fn hosted_deployment(
     env: Option<&str>,
     install_dir_name: Option<&str>,
 ) -> Result<String, String> {
-    let normalize = |value: Option<&str>| {
-        value
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_ascii_lowercase)
-    };
-    let from_marker = normalize(marker);
-    let from_env = normalize(env);
+    fn normalize_deployment_code(value: Option<&str>) -> Result<Option<String>, String> {
+        let Some(raw) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+            return Ok(None);
+        };
+        let code = raw.to_ascii_lowercase();
+        if valid_deployment_code(&code) {
+            Ok(Some(code))
+        } else {
+            Err(format!(
+                "非法部署代号 \"{raw}\"：仅允许小写字母/数字/连字符，首字符为字母或数字，长度 1..=31"
+            ))
+        }
+    }
+    let from_marker = normalize_deployment_code(marker)?;
+    let from_env = normalize_deployment_code(env)?;
     let from_dir = deployment_from_install_dir_name(install_dir_name);
     if let (Some(marker_code), Some(dir_code)) = (&from_marker, &from_dir) {
         if marker_code != dir_code {
