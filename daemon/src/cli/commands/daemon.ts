@@ -907,9 +907,11 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           }
           installBinary()
           // 无 --config 的安装只负责落盘与注册；--no-start（安装器默认）不启动、不等健康。
+          // 已有有效配置时保持任务启用（Enabled 未启动），下一次登录/桌面端 daemon start 会拉起。
           result = await service.install({
             start: noStart ? false : existing.exists,
             waitForHealth: false,
+            enable: existing.exists,
           })
           result = await attachHostInstallResult(result, installHost)
         }

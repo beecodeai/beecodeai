@@ -161,6 +161,50 @@ function Assert-Uninstalled([string]$markerName, [string]$markerValue) {
   Remove-Item -LiteralPath $marker -Force
 }
 
+function Invoke-DaemonCli {
+  param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Arguments)
+  $previous = $env:BEECODEAI_ENV
+  try {
+    $env:BEECODEAI_ENV = $Deployment
+    $output = & (Join-Path $root 'beecodeai.exe') @Arguments 2>&1 | Out-String
+    return @{ exitCode = $LASTEXITCODE; output = $output }
+  } finally {
+    if ($null -eq $previous) { Remove-Item Env:BEECODEAI_ENV -ErrorAction SilentlyContinue }
+    else { $env:BEECODEAI_ENV = $previous }
+  }
+}
+
+function Invoke-DaemonStartHealthy {
+  $start = Invoke-DaemonCli 'daemon' 'start'
+  if ($start.exitCode -ne 0) { throw "daemon start failed: $($start.output)" }
+  for ($i = 0; $i -lt 60; $i++) {
+    if (Test-DaemonHealth) { return }
+    Start-Sleep -Milliseconds 250
+  }
+  throw 'daemon did not become healthy after start'
+}
+
+function Measure-DaemonStatus {
+  $stopwatch = [Diagnostics.Stopwatch]::StartNew()
+  $result = Invoke-DaemonCli 'daemon' 'status' '--json'
+  $stopwatch.Stop()
+  if ($result.exitCode -ne 0) { throw "daemon status failed: $($result.output)" }
+  return @{ milliseconds = $stopwatch.ElapsedMilliseconds; status = ($result.output | ConvertFrom-Json) }
+}
+
+function Start-DaemonCliProcess([string]$arguments) {
+  # 用 .NET Process 直接启动：Start-Process -PassThru 的 ExitCode 在非 -Wait 场景不可靠。
+  $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
+  $startInfo.FileName = Join-Path $root 'beecodeai.exe'
+  $startInfo.Arguments = $arguments
+  $startInfo.UseShellExecute = $false
+  $startInfo.CreateNoWindow = $true
+  $startInfo.RedirectStandardOutput = $true
+  $startInfo.RedirectStandardError = $true
+  $startInfo.EnvironmentVariables['BEECODEAI_ENV'] = $Deployment
+  return [System.Diagnostics.Process]::Start($startInfo)
+}
+
 $request = Read-Request
 $Deployment = [string]$request.deployment
 $TaskName = "BeeCodeAI Daemon $Deployment"
@@ -215,10 +259,19 @@ try {
     $oldExit = Invoke-Setup ([string]$request.oldSetupPath)
     if ($oldExit -ne 0) { throw "old Setup failed with exit code $oldExit" }
     $oldBuild = (& (Join-Path $root 'beecodeai.exe') --version 2>$null | Out-String).Trim()
+    # 升级保留日志：旧安装写入 marker，升级后必须仍在 logs/daemon.log。
+    $upgradeLogDir = Join-Path $root 'logs'
+    New-Item -ItemType Directory -Force -Path $upgradeLogDir | Out-Null
+    $upgradeMarker = "ACCEPTANCE-UPGRADE-MARKER-$([Guid]::NewGuid().ToString('N'))"
+    Set-Content -LiteralPath (Join-Path $upgradeLogDir 'daemon.log') -Value $upgradeMarker -Encoding UTF8
     $newExit = Invoke-Setup ([string]$request.setupPath)
     if ($newExit -ne 0) { throw "upgrade Setup failed with exit code $newExit" }
     Assert-TaskConfigurationState $expectedConfigured
-    $evidence.phases += @{ name = 'upgrade'; oldBuildId = $oldBuild; result = (Assert-Installed ([string]$request.buildId)) }
+    $upgradedLog = Join-Path $upgradeLogDir 'daemon.log'
+    if (-not (Test-Path -LiteralPath $upgradedLog) -or (Get-Content -Raw -LiteralPath $upgradedLog) -notmatch 'ACCEPTANCE-UPGRADE-MARKER-') {
+      throw 'upgrade did not preserve daemon logs'
+    }
+    $evidence.phases += @{ name = 'upgrade'; oldBuildId = $oldBuild; logPreserved = $true; result = (Assert-Installed ([string]$request.buildId)) }
   }
 
   if ($request.failurePhase) {
@@ -231,6 +284,62 @@ try {
     Assert-ConfigSnapshot $configPath $beforeFailureConfig
     $evidence.phases += @{ name = 'failure-rollback'; phase = $request.failurePhase; exitCode = $failedExit }
   }
+
+  Invoke-DaemonStartHealthy
+  $statusMeasure = Measure-DaemonStatus
+  if ($statusMeasure.milliseconds -gt 200) { throw "CLI daemon status took $($statusMeasure.milliseconds) ms (>= 200ms)" }
+  if ($statusMeasure.status.health -ne $true) { throw 'daemon status reports unhealthy after start' }
+  if ($expectedConfigured -and $statusMeasure.status.registered -ne $true) { throw 'daemon status is not registered after configured start' }
+  $evidence.phases += @{ name = 'daemon-start-status'; statusMs = $statusMeasure.milliseconds; health = [bool]$statusMeasure.status.health; registered = [bool]$statusMeasure.status.registered; taskState = [string]$statusMeasure.status.taskState }
+
+  $concurrentProcesses = @()
+  $concurrentStopwatch = [Diagnostics.Stopwatch]::StartNew()
+  for ($i = 0; $i -lt 4; $i++) { $concurrentProcesses += Start-DaemonCliProcess 'daemon status --json' }
+  $concurrentExited = $true
+  foreach ($process in $concurrentProcesses) {
+    if (-not $process.WaitForExit(8000)) {
+      $concurrentExited = $false
+      $process.Kill()
+    }
+    else {
+      $process.WaitForExit()
+      [void]$process.StandardOutput.ReadToEnd()
+      if ($process.ExitCode -ne 0) { $concurrentExited = $false }
+    }
+  }
+  $concurrentStopwatch.Stop()
+  if (-not $concurrentExited) { throw 'concurrent daemon status hung' }
+  if ($concurrentStopwatch.ElapsedMilliseconds -gt 1000) { throw "4 concurrent daemon status took $($concurrentStopwatch.ElapsedMilliseconds) ms (>= 1s)" }
+  $evidence.phases += @{ name = 'concurrent-status'; count = 4; milliseconds = $concurrentStopwatch.ElapsedMilliseconds }
+
+  # 桌面端 4s 轮询与用户 restart 并发：断言都不挂。
+  $restartProcesses = @()
+  for ($i = 0; $i -lt 4; $i++) { $restartProcesses += Start-DaemonCliProcess 'daemon status --json' }
+  $restartStopwatch = [Diagnostics.Stopwatch]::StartNew()
+  $restart = Start-DaemonCliProcess 'daemon restart'
+  $restartExited = $restart.WaitForExit(60000)
+  if (-not $restartExited) {
+    $restart.Kill()
+    throw 'daemon restart hung under concurrent polling'
+  }
+  $restart.WaitForExit()
+  [void]$restart.StandardOutput.ReadToEnd()
+  if ($restart.ExitCode -ne 0) { throw "daemon restart failed with exit code $($restart.ExitCode)" }
+  $restartPollsExited = $true
+  foreach ($process in $restartProcesses) {
+    if (-not $process.WaitForExit(12000)) {
+      $restartPollsExited = $false
+      $process.Kill()
+    }
+    else {
+      $process.WaitForExit()
+      [void]$process.StandardOutput.ReadToEnd()
+      if ($process.ExitCode -ne 0) { $restartPollsExited = $false }
+    }
+  }
+  $restartStopwatch.Stop()
+  if (-not $restartPollsExited) { throw 'daemon status hung under concurrent restart' }
+  $evidence.phases += @{ name = 'restart-under-concurrent-poll'; milliseconds = $restartStopwatch.ElapsedMilliseconds }
 
   $uninstaller = Join-Path $root 'uninstall.exe'
   $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru -WorkingDirectory $root
