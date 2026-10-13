@@ -17,8 +17,9 @@ export class ResourceMaterializationError extends Error {
   constructor(
     public readonly reason: ResourceFailureReason,
     public readonly retryable: boolean,
+    options?: ErrorOptions,
   ) {
-    super(reason)
+    super(reason, options)
     this.name = 'ResourceMaterializationError'
   }
 }

@@ -73,11 +73,15 @@ export class SessionServerClient {
   ): Promise<ExecutionContext> {
     const raw = await this.post('/api/daemon/executionContext/get', request)
     const parsed = executionContextSchema.safeParse(raw)
-    if (
-      !parsed.success ||
-      !this.validContextRelationship(parsed.success ? parsed.data : null, request)
-    )
-      throw new Error('Invalid execution context')
+    if (!parsed.success) {
+      const detail = parsed.error.issues
+        .slice(0, 5)
+        .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
+        .join('; ')
+      throw new Error(`Invalid execution context (${detail})`)
+    }
+    if (!this.validContextRelationship(parsed.data, request))
+      throw new Error('Invalid execution context relationship')
     return parsed.data
   }
 

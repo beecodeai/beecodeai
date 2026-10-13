@@ -49,17 +49,21 @@ async function materializeRequiredResource<T>(
   operation: () => Promise<T>,
   signal: AbortSignal,
 ): Promise<T> {
+  // 保留原始失败作为 cause：分类只留 reason，诊断信息（如哪个字段校验失败）在根因里。
+  const captured: { cause?: unknown } = {}
   const result = await materializeResource(
     async () => {
       try {
         return await operation()
       } catch (error) {
+        captured.cause ??= error
         throw classifyServerResourceError(error)
       }
     },
     { signal },
   )
-  if (result.status === 'failed') throw new ResourceMaterializationError(result.reason, false)
+  if (result.status === 'failed')
+    throw new ResourceMaterializationError(result.reason, false, { cause: captured.cause })
   return result.value
 }
 

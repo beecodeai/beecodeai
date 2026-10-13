@@ -154,6 +154,51 @@ describe('SessionManager', () => {
     expect(resolveWorkdir).not.toHaveBeenCalled()
   })
 
+  it('reports a prepare failure to onPrepareFailed after entering the failed terminal state', async () => {
+    const onPrepareFailed = vi.fn()
+    const statuses: string[] = []
+    const manager = new SessionManager({
+      prepare: async () => {
+        throw new Error('Invalid execution context (task.isPinned: Required)')
+      },
+      onPrepareFailed,
+      onStatusChanged: (_sessionId, status) => statuses.push(status),
+      now: () => 123,
+    })
+    await manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await manager.waitForBackground(335153)
+
+    expect(onPrepareFailed).toHaveBeenCalledOnce()
+    const [request, error] = onPrepareFailed.mock.calls[0]!
+    expect(request).toMatchObject({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    expect(String(error)).toContain('task.isPinned: Required')
+    expect(manager.status([335153]).sessions[0]).toMatchObject({
+      lastStatus: 'failed',
+      endedReason: 'prepare_failed',
+    })
+    expect(statuses).toEqual(['preparing', 'failed'])
+  })
+
+  it('does not report onPrepareFailed when preparation is aborted by stop', async () => {
+    const onPrepareFailed = vi.fn()
+    const manager = new SessionManager({
+      prepare: (_request, signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener(
+            'abort',
+            () => reject(new DOMException('prepare aborted', 'AbortError')),
+            { once: true },
+          )
+        }),
+      onPrepareFailed,
+    })
+    await manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await manager.stop({ sessionId: 335153, reason: 'close' })
+    await manager.waitForBackground(335153)
+
+    expect(onPrepareFailed).not.toHaveBeenCalled()
+  })
+
   it('rejects a relationship mismatch without replacing the in-flight entry', async () => {
     const gate = deferred<{ close(): Promise<void>; status(): 'idle' | 'turn_running' }>()
     const manager = new SessionManager({ prepare: () => gate.promise })

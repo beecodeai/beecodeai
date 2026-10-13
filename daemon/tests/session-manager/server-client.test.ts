@@ -302,6 +302,26 @@ describe('SessionServerClient', () => {
     expect(String(error)).toContain('Invalid execution context')
   })
 
+  it('includes the failing field path when a required execution context field is missing', async () => {
+    const { isRecurring: _omitted, ...taskWithoutIsRecurring } = validContext.task
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => json({ ...validContext, task: taskWithoutIsRecurring })),
+    )
+    const client = new SessionServerClient({
+      serverUrl: 'https://server.example',
+      computerId: 859458,
+      computerToken: '859458.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+    })
+
+    const error = await client
+      .getExecutionContext({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+      .catch((value) => value)
+
+    expect(String(error)).toContain('Invalid execution context (')
+    expect(String(error)).toContain('task.isRecurring')
+  })
+
   it.each([
     ['task', { sessionId: 335153, taskId: 1002, agentId: 603396 }],
     ['agent', { sessionId: 335153, taskId: 1013, agentId: 536641 }],

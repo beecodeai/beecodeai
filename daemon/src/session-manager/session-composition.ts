@@ -33,7 +33,8 @@ import {
 } from '../services/task-paths'
 import { cloneRepo, prepareWorkdir, prepareWorkdirForAgent } from '../services/workdir'
 import { buildWorkerInitialization } from '../services/worker-initialization'
-import { SessionMessageReader } from '../session/message-store/sqlite-store'
+import { SESSION_TERMINATED } from '../session/control-facts'
+import { SessionMessageReader, SessionMessageWriter } from '../session/message-store/sqlite-store'
 import type { SessionRegistry } from '../session/registry'
 import {
   RESTART_CONTINUATION_PROMPT,
@@ -278,6 +279,84 @@ interface ActiveDeliveryContext {
   repoFailures: Map<number, ResourceFailureReason>
   resolvedRepoMentions: Set<number>
   signal: AbortSignal
+}
+
+/**
+ * prepare 失败时把服务信息写进该会话自己的 Message Store，供会话详情页展示。
+ *
+ * 路径直接用 request.taskId 推导，不经过 server getSessionBinding：prepare 失败可能
+ * 正是因为 Server 侧故障，此时不能再依赖 Server 才能把原因写下来。
+ * 写失败只记日志、绝不抛出，避免掩盖 prepare 的原始失败。
+ */
+export function persistPrepareFailureNotice(params: {
+  sessionId: number
+  taskId: number
+  runtimeType: string | null
+  error: unknown
+}): void {
+  try {
+    const message = rootErrorMessage(params.error)
+    const notice = `服务提示：本次会话启动失败：${message}。请检查设备与版本后重试。`
+    const runtimeType = params.runtimeType ?? 'unknown'
+    const timestamp = Date.now()
+    const writer = new SessionMessageWriter(
+      params.sessionId,
+      join(taskSessionsDir(params.taskId), `${params.sessionId}.sqlite`),
+    )
+    try {
+      writer.append(
+        {
+          runtimeType,
+          kind: 'raw',
+          contentType: 'control_fact',
+          refSeq: null,
+          content: JSON.stringify({
+            type: SESSION_TERMINATED,
+            reason: 'dead',
+            code: 'PREPARE_FAILED',
+            message,
+            notice,
+          }),
+          createdAt: timestamp,
+        },
+        [
+          {
+            runtimeType,
+            kind: 'normalized',
+            contentType: SESSION_TERMINATED,
+            refSeq: null,
+            content: JSON.stringify({
+              reason: 'dead',
+              code: 'PREPARE_FAILED',
+              message,
+              notice,
+            }),
+            createdAt: timestamp,
+          },
+        ],
+      )
+    } finally {
+      writer.close()
+    }
+  } catch (error) {
+    console.error(
+      `[session-manager] prepare failure notice persist failed for session ${params.sessionId}:`,
+      error,
+    )
+  }
+}
+
+/** 取错误链最内层（原始）的 message：prepare 包装层只保留 reason，根因在 cause。 */
+function rootErrorMessage(error: unknown): string {
+  const seen = new Set<unknown>()
+  let current: unknown = error
+  let message = ''
+  while (current instanceof Error && !seen.has(current)) {
+    seen.add(current)
+    if (current.message) message = current.message
+    current = (current as { cause?: unknown }).cause
+  }
+  return message || String(error)
 }
 
 export function createSessionComposition(options: SessionCompositionOptions): {
@@ -634,6 +713,13 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       },
     }),
     onStatusChanged: (sessionId) => options.onStatusChanged?.(sessionId),
+    onPrepareFailed: (request, error) =>
+      persistPrepareFailureNotice({
+        sessionId: request.sessionId,
+        taskId: request.taskId,
+        runtimeType: getSessionCheckpoint(options.db, request.sessionId)?.runtimeType ?? null,
+        error,
+      }),
     onEventsAvailable: (request) => coordinator.wake(request),
     readUnread,
     credentialUse,
