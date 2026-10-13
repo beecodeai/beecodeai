@@ -597,7 +597,7 @@ pub fn powershell_quote(value: &str) -> String {
 }
 
 /// 生成读取已注册 Scheduled Task 定义的 PowerShell；字段口径与 TS
-/// `generateWindowsTaskDefinitionScript` 一致。
+/// `parseWindowsTaskXml` 的结构化定义一致。
 /// TimeSpan 用 XmlConvert 解析 ISO 8601——PS 5.1 的 `[TimeSpan]'PT0S'` 会抛错。
 pub fn export_task_definition_script(task_name: &str) -> String {
     format!(

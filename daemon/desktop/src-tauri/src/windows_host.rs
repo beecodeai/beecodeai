@@ -971,8 +971,38 @@ fn restore_task_xml(task_name: &str, path: &Path) -> Result<(), String> {
     run_powershell(&script).map(|_| ())
 }
 
-fn register_task(content: &str) -> Result<(), String> {
-    run_powershell(content).map(|_| ())
+fn register_task(task_name: &str, content: &str) -> Result<(), String> {
+    // inspect content 现在是 Task Scheduler XML（UTF-16LE 带 BOM）；写临时文件后交给 schtasks /Create /XML。
+    let path = std::env::temp_dir().join(format!("beecodeai-task-{}.xml", unique_suffix()));
+    let mut bytes = vec![0xFFu8, 0xFEu8];
+    for unit in content.encode_utf16() {
+        bytes.extend_from_slice(&unit.to_le_bytes());
+    }
+    fs::write(&path, &bytes).map_err(|error| format!("write task xml failed: {error}"))?;
+    let result = (|| {
+        let output = hidden_command(OsStr::new("schtasks"))
+            .args(["/Create", "/TN", task_name, "/XML"])
+            .arg(&path)
+            .arg("/F")
+            .output()
+            .map_err(|error| format!("schtasks spawn failed: {error}"))?;
+        if !output.status.success() {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!(
+                "schtasks /Create exited {}: {}{}",
+                output
+                    .status
+                    .code()
+                    .map_or_else(|| "?".to_owned(), |code| code.to_string()),
+                stdout.trim(),
+                stderr.trim()
+            ));
+        }
+        Ok(())
+    })();
+    let _ = fs::remove_file(&path);
+    result
 }
 
 // 候选二进制检查
@@ -1143,7 +1173,7 @@ fn perform_upgrade_inner(
     }
     let outcome: Result<(), String> = (|| {
         if changed {
-            register_task(&inspect.service.content)?;
+            register_task(&task_name, &inspect.service.content)?;
         }
         replace_file_with_retry(candidate, &paths.daemon_path)?;
         supervisor.spawn()?;
