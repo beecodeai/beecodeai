@@ -10,6 +10,8 @@ import { isValidElement, memo, useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import remarkBreaks from 'remark-breaks'
+import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly'
+import remarkCjkFriendlyGfmStrikethrough from 'remark-cjk-friendly-gfm-strikethrough/parseOnly'
 import remarkMath from 'remark-math'
 import {
   type ActionSheetAction,
@@ -503,6 +505,11 @@ export const MarkdownContent = memo(function MarkdownContent({
       <ReactMarkdown
         remarkPlugins={[
           remarkGfmWithoutAutolinks,
+          remarkCjkFriendly,
+          // 单个 ~ 不当作删除线：与 remark-gfm-without-autolinks 里
+          // gfmStrikethrough({ singleTilde: false }) 保持一致，避免中文文本里的
+          // 区间写法（如 0.4~2.7s、中文~文字~中文）被误判为删除线。
+          [remarkCjkFriendlyGfmStrikethrough, { singleTilde: false }],
           // 单个 `$` 不解析为行内公式：$HOME、$5 这类字面美元在技术内容里常见，
           // 误触发会把变量/文字吞进 KaTeX。`$$...$$` 公式不受影响。
           [remarkMath, { singleDollarTextMath: false }],
