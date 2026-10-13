@@ -3,6 +3,7 @@ import {
   ExternalLink,
   FileText,
   Loader2,
+  Printer,
   RotateCcw,
   Share2,
   TriangleAlert,
@@ -57,13 +58,14 @@ function StatusBadge({
   tone,
   children,
 }: {
-  tone: 'loading' | 'success' | 'error'
+  tone: 'loading' | 'success' | 'error' | 'neutral'
   children: React.ReactNode
 }) {
   const toneClass = {
     loading: 'bg-primary/10',
     success: 'bg-emerald-500/10',
     error: 'bg-amber-500/10',
+    neutral: 'bg-muted',
   }[tone]
   return (
     <div className={`flex size-14 items-center justify-center rounded-full ${toneClass}`}>
@@ -89,6 +91,7 @@ export function ExportPdfDialog({
     >
       <DialogContent
         data-testid="export-pdf-dialog"
+        aria-describedby={undefined}
         className="gap-6 sm:max-w-md"
         onInteractOutside={(event) => {
           // 生成中不可关闭：底层插件调用无法取消，允许关闭会误导。
@@ -115,9 +118,16 @@ export function ExportPdfDialog({
         {state?.status === 'done' && (
           <>
             <div className="flex flex-col items-center gap-5 px-2">
-              <StatusBadge tone="success">
-                <Check className="size-7 text-emerald-600" strokeWidth={2.5} />
-              </StatusBadge>
+              {/* Web 打印分支并未保存成功，用中性「打印」标识，避免绿勾误导。 */}
+              {state.webPrinted ? (
+                <StatusBadge tone="neutral">
+                  <Printer className="size-7 text-muted-foreground" strokeWidth={2} />
+                </StatusBadge>
+              ) : (
+                <StatusBadge tone="success">
+                  <Check className="size-7 text-emerald-600" strokeWidth={2.5} />
+                </StatusBadge>
+              )}
               <DialogHeader className="space-y-2 text-center">
                 <DialogTitle className="text-lg">
                   {state.webPrinted ? '已打开打印对话框' : '导出完成'}
