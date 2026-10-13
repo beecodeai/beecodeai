@@ -240,9 +240,20 @@ export function generateWindowsTaskXml(
   return `${lines.join('\n')}\n`
 }
 
-/** schtasks /XML 输出是 UTF-16LE（带 BOM）；统一解码并去掉 BOM。 */
+/**
+ * schtasks /Query /XML 依调用上下文可能是 UTF-16LE（带 BOM，桌面/PS）或 UTF-8（管道/重定向），
+ * 按 BOM 自适应解码并去掉 BOM；缺省按 UTF-8，避免把 ASCII XML 当 UTF-16 解成乱码。
+ */
 export function decodeScheduledTaskOutput(buffer: Buffer): string {
-  return buffer.toString('utf16le').replace(/^\uFEFF/, '')
+  if (buffer.length >= 2 && buffer[0] === 0xff && buffer[1] === 0xfe) {
+    return buffer.subarray(2).toString('utf16le')
+  }
+  if (buffer.length >= 2 && buffer[0] === 0xfe && buffer[1] === 0xff) {
+    const swapped = Buffer.from(buffer.subarray(2))
+    swapped.swap16()
+    return swapped.toString('utf16le')
+  }
+  return buffer.toString('utf8').replace(/^\uFEFF/, '')
 }
 
 function decodeXmlEntities(value: string): string {
@@ -640,21 +651,25 @@ export class WindowsDaemonService {
 
   async uninstall(): Promise<WindowsDaemonServiceResult> {
     await this.stopIfInstalled()
-    await this.runOrFail(
-      ['schtasks', '/Delete', '/TN', this.dependencies.taskName, '/F'],
-      'schtasks /Delete failed',
-    )
-    // Delete 通常同步生效；任务态只在 Scheduler 滞后时才重试。
-    let task = await this.dependencies.readTask()
-    for (let attempt = 0; attempt < 20 && task.exists; attempt += 1) {
-      await delay(100)
-      task = await this.dependencies.readTask()
+    // 幂等：任务本就不存在时，卸载应当成功，而不是让 schtasks /Delete 的非零退出码失败。
+    const existing = await this.dependencies.readTask()
+    if (existing.exists) {
+      await this.runOrFail(
+        ['schtasks', '/Delete', '/TN', this.dependencies.taskName, '/F'],
+        'schtasks /Delete failed',
+      )
+      // Delete 通常同步生效；任务态只在 Scheduler 滞后时才重试。
+      let task = await this.dependencies.readTask()
+      for (let attempt = 0; attempt < 20 && task.exists; attempt += 1) {
+        await delay(100)
+        task = await this.dependencies.readTask()
+      }
+      if (task.exists) {
+        throw new Error('Windows daemon task did not unregister within 2 seconds')
+      }
     }
     // 兜底进程清理：只按 runtime 文件的 pid 杀，不做安装目录进程枚举。
     await this.killRuntimeProcess()
-    if (task.exists) {
-      throw new Error('Windows daemon task did not unregister within 2 seconds')
-    }
     if (this.dependencies.removeDeploymentMarker) {
       await this.dependencies.removeDeploymentMarker()
     }

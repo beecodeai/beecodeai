@@ -99,6 +99,11 @@ describe('schtasks XML parsing', () => {
     expect(decodeScheduledTaskOutput(utf16Xml(xml))).toBe(xml)
   })
 
+  it('decodes UTF-8 output without a BOM (piped schtasks output)', () => {
+    const xml = generateWindowsTaskXml(TASK_OPTIONS, 'winadmin')
+    expect(decodeScheduledTaskOutput(Buffer.from(xml, 'utf8'))).toBe(xml)
+  })
+
   it('treats a missing Settings Enabled element as true', () => {
     const parsed = parseWindowsTaskXml(
       '<Task><Settings><StartWhenAvailable>true</StartWhenAvailable></Settings></Task>',
@@ -383,6 +388,23 @@ describe('Windows daemon scheduled task service', () => {
     })
     expect(calls).toContainEqual(['schtasks', '/Delete', '/TN', WINDOWS_TASK_NAME, '/F'])
     expect(removeDeploymentMarker).toHaveBeenCalledOnce()
+  })
+
+  it('uninstalls idempotently when the task is absent', async () => {
+    const { runCommand, calls } = createRunner(() => ({}))
+    const service = new WindowsDaemonService(
+      baseDependencies({
+        runCommand,
+        readTask: async () => ABSENT_TASK,
+        readHealth: async () => false,
+      }),
+    )
+
+    await expect(service.uninstall()).resolves.toEqual({
+      service: WINDOWS_TASK_NAME,
+      active: false,
+    })
+    expect(calls.some((argv) => argv.includes('/Delete'))).toBe(false)
   })
 
   it('maps task existence, enabled and local health to task state', async () => {
