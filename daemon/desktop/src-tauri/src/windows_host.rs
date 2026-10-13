@@ -44,6 +44,7 @@ const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
 const SYNC_WAIT_MS: u32 = 10_000;
 const SYNC_MAX_RUN_MS: u64 = 8_000;
 const SYNC_REQUEST_TIMEOUT_MS: i32 = 2_500;
+const LOOPBACK_STATUS_TIMEOUT_MS: i32 = 1_500;
 const DOWNLOAD_RECEIVE_TIMEOUT_MS: i32 = 30_000;
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 const RESTART_DELAY: Duration = Duration::from_secs(5);
@@ -1335,6 +1336,17 @@ fn run_daemon_host() -> Result<(), String> {
             None => std::thread::sleep(Duration::from_secs(1)),
         }
     }
+}
+
+/// 热路径探针：进程内 WinHTTP GET 本地 daemon 状态，不 spawn 任何子进程。
+pub fn fetch_loopback_status(port: u16) -> Result<String, String> {
+    let client = WinHttpClient::new()?;
+    client.set_receive_timeout(LOOPBACK_STATUS_TIMEOUT_MS);
+    let (status, body) = client.get(&format!("http://127.0.0.1:{port}/api/daemon/status"))?;
+    if status != 200 {
+        return Err(format!("loopback status returned HTTP {status}"));
+    }
+    String::from_utf8(body).map_err(|error| format!("loopback status body is not UTF-8: {error}"))
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {

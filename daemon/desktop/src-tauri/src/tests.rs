@@ -112,13 +112,62 @@ fn manual_open_clears_quit_marker_before_starting_daemon() {
 }
 
 #[test]
-fn save_restart_readiness_accepts_healthy_daemon_when_server_is_retrying() {
-    let status = serde_json::json!({
-        "health": true,
-        "computerControl": {"register": {"state": "retrying"}},
-    });
+fn runtime_state_parses_valid_and_rejects_corrupt() {
+    let state =
+        super::parse_runtime_state(r#"{"port":59647,"instanceId":"a","pid":1,"buildId":"b"}"#)
+            .expect("valid runtime state");
+    assert_eq!(state.port, Some(59647));
+    assert_eq!(state.instance_id.as_deref(), Some("a"));
+    assert!(super::parse_runtime_state("not json").is_none());
+    assert!(super::parse_runtime_state("{}").is_some());
+}
 
-    assert!(super::save_restart_ready(&status));
+#[test]
+fn local_status_maps_healthy_registered_body() {
+    let body = r#"{"status":"ok","instanceId":"i1","buildId":"b1","computerControl":{"configuration":{"valid":true,"serverUrl":"http://lan:9630","computerId":3},"register":{"state":"registered"}}}"#;
+    let status = super::local_status_from_body(body, Some("i1"), (false, None, None));
+    assert!(status.healthy);
+    assert!(status.configured);
+    assert_eq!(status.server_url.as_deref(), Some("http://lan:9630"));
+    assert_eq!(status.computer_id, Some(3));
+    assert_eq!(status.register_state.as_deref(), Some("registered"));
+}
+
+#[test]
+fn local_status_rejects_instance_mismatch() {
+    let body = r#"{"status":"ok","instanceId":"other"}"#;
+    let status = super::local_status_from_body(
+        body,
+        Some("i1"),
+        (true, Some("http://lan".to_owned()), Some(3)),
+    );
+    assert!(!status.healthy);
+    assert!(status.runtime_present);
+    assert!(status.message.contains("does not match"));
+    assert_eq!(status.computer_id, Some(3));
+}
+
+#[test]
+fn local_status_falls_back_to_config_when_body_is_unconfigured() {
+    let body =
+        r#"{"status":"ok","instanceId":"i1","computerControl":{"configuration":{"valid":false}}}"#;
+    let status = super::local_status_from_body(
+        body,
+        Some("i1"),
+        (true, Some("http://fallback".to_owned()), Some(9)),
+    );
+    assert!(status.healthy);
+    assert!(!status.configured);
+    assert_eq!(status.server_url.as_deref(), Some("http://fallback"));
+    assert_eq!(status.computer_id, Some(9));
+}
+
+#[test]
+fn local_status_treats_not_ok_body_as_unhealthy_starting() {
+    let body = r#"{"status":"starting","instanceId":"i1"}"#;
+    let status = super::local_status_from_body(body, Some("i1"), (true, None, None));
+    assert!(!status.healthy);
+    assert!(status.runtime_present);
 }
 
 #[cfg(windows)]
