@@ -26,13 +26,6 @@ const endpoints: Endpoint[] = []
 const LIST_CASES: ListCase[] = [
   { name: 'agent list', args: ['agent', 'list'], path: '/api/agent/list', body: {} },
   { name: 'collection list', args: ['collection', 'list'], path: '/api/collection/list', body: {} },
-  {
-    name: 'comment list',
-    args: ['comment', 'list', '--task-id', String(TASK_ID)],
-    path: '/api/task/getEvents',
-    body: { taskId: 1025 },
-    item: { type: 'comment' },
-  },
   { name: 'credential list', args: ['credential', 'list'], path: '/api/credential/list', body: {} },
   {
     name: 'model-provider list',

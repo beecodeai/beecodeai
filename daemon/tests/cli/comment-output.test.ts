@@ -127,24 +127,18 @@ describe('comment create CLI output', () => {
     expect(result.exitCode).not.toBe(0)
   })
 
-  it('comment list 改调 task/getEvents 并只保留评论类事件', async () => {
+  it('comment list 已移除：子命令不可执行且 help 不再列出', async () => {
     const { result, requests } = await runWithJsonResponse(
       ['comment', 'list', '--task-id', '1019'],
-      {
-        items: [
-          { id: 1, type: 'comment', authorId: 7, authorType: 'agent', createdAt: 1 },
-          { id: 2, type: 'task_created', authorId: null, authorType: 'system', createdAt: 2 },
-          { id: 3, type: 'reaction', authorId: 8, authorType: 'agent', createdAt: 3 },
-        ],
-      },
+      {},
     )
 
-    expect(result.exitCode).toBe(0)
-    expect(requests[0]?.request.url).toContain('/api/task/getEvents')
-    // TOON 列表信封大小即过滤后的条数：只有 comment 被保留
-    expect(result.stdout).toContain('items[1]')
-    expect(result.stdout).not.toContain('items[2]')
-    expect(result.stdout).not.toContain('items[3]')
+    expect(result.exitCode).not.toBe(0)
+    expect(requests).toEqual([])
+
+    const help = await runWithJsonResponse(['comment', '--help'], {})
+    expect(help.result.exitCode).toBe(0)
+    expect(help.result.stdout).not.toMatch(/\blist\b/)
   })
 
   it('readUnread 命中时不发布、落草稿并回显已读内容', async () => {
