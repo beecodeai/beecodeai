@@ -58,6 +58,8 @@ export function appendWorkerFailureTerminal(options: {
   inFlightTurnId?: number
   /** 资源熔断/停滞诊断文案（Task 43445）；只有熔断相关的 close 失败才携带。 */
   notice?: string
+  /** 本次关闭的触发原因（如 idle_timeout），用于事后定位；不改变 dead 异常本身。 */
+  closeCause?: string
 }): number {
   const timestamp = Date.now()
   const result = options.writer.append(
@@ -71,6 +73,7 @@ export function appendWorkerFailureTerminal(options: {
         reason: 'dead',
         code: options.code,
         message: options.message,
+        ...(options.closeCause ? { closeCause: options.closeCause } : {}),
         ...(options.notice ? { notice: options.notice } : {}),
         ...(options.workerInstanceId ? { workerInstanceId: options.workerInstanceId } : {}),
         ...(options.inFlightTurnId === undefined ? {} : { inFlightTurnId: options.inFlightTurnId }),
@@ -88,6 +91,7 @@ export function appendWorkerFailureTerminal(options: {
           reason: 'dead',
           code: options.code,
           message: options.message,
+          ...(options.closeCause ? { closeCause: options.closeCause } : {}),
           ...(options.notice ? { notice: options.notice } : {}),
         }),
         createdAt: timestamp,
@@ -263,6 +267,7 @@ export class WorkerSession {
           'RUNTIME_WORKER_CLOSE_FAILED',
           `runtime close failed: ${errors.map((error) => this.errorMessage(error)).join('; ')}`,
           closingNotice,
+          options.closeInfo?.closeCause,
         )
       } catch (persistError) {
         errors.push(persistError)
@@ -326,6 +331,7 @@ export class WorkerSession {
     code: WorkerFailureCode,
     message: string,
     notice?: string,
+    closeCause?: string,
   ): Promise<void> {
     this.pendingContinuationRequested = undefined
     const committedThrough = appendWorkerFailureTerminal({
@@ -336,6 +342,7 @@ export class WorkerSession {
       message,
       workerInstanceId: this.workerInstanceId,
       ...(notice ? { notice } : {}),
+      ...(closeCause ? { closeCause } : {}),
       ...(this.activeTurn && this.currentTurnId !== undefined
         ? { inFlightTurnId: this.currentTurnId }
         : {}),

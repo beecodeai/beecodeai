@@ -297,6 +297,15 @@ describe('chat-state-machine V4: flat block model', () => {
     ],
     [{ reason: 'closed' }, '运行实例已结束', 'info'],
     [
+      {
+        reason: 'dead',
+        closeCause: 'idle_timeout',
+        error: { code: 'RUNTIME_WORKER_CLOSE_FAILED', message: 'shutdown 超时' },
+      },
+      '运行实例异常终止 · shutdown 超时（错误码：RUNTIME_WORKER_CLOSE_FAILED）',
+      'error',
+    ],
+    [
       { reason: 'dead', error: { code: 'RUNTIME_EXITED', message: 'process exited' } },
       '运行实例异常终止 · process exited（错误码：RUNTIME_EXITED）',
       'error',
