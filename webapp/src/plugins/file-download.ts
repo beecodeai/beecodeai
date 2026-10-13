@@ -269,7 +269,8 @@ function saveWebBinary(base64: string, filename: string, mimeType: string): void
 /** 保存位置的人话说明（供调用方统一 toast，各平台文案不同）。 */
 export function localBinaryLocationLabel(): string {
   if (!isCapacitor()) return '浏览器下载'
-  if (Capacitor.getPlatform() === 'ios') return `文件 App → ${IOS_DOWNLOAD_LOCATION}`
+  // 位置是用户找到文件的唯一线索，保留完整路径；去掉与后文重复的「文件 App →」前缀。
+  if (Capacitor.getPlatform() === 'ios') return IOS_DOWNLOAD_LOCATION
   return '「下载」'
 }
 
