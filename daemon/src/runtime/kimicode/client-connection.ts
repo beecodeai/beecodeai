@@ -2,6 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
+import { resolveExternalProduct, resolveWindowsNpmShim } from '../external-product'
 import { stripRuntimeProviderEnv } from '../provider-env'
 import { terminateKimiProcess, withKimiTimeout } from './process-cleanup'
 
@@ -19,7 +20,18 @@ export async function createKimiConnection(
   workdir: string,
   executable: string,
 ): Promise<KimiConnection> {
-  const proc = spawn(executable, ['acp'], {
+  // Windows 上 executable 可能是 npm 生成的 .cmd shim，spawn 会 EINVAL；
+  // 解析 shim 里的 JS entry，改用登录环境里的 node 直启。
+  const shim = resolveWindowsNpmShim(executable)
+  let launchExecutable = executable
+  let launchArgs = ['acp']
+  if (shim) {
+    const node = await resolveExternalProduct('node', { cwd: workdir, resolvedEnv: env })
+    if (!node) throw new Error('Kimi Code 需要 Node.js：无法在登录环境找到 node')
+    launchExecutable = node.executable
+    launchArgs = [shim.entry, 'acp']
+  }
+  const proc = spawn(launchExecutable, launchArgs, {
     stdio: ['pipe', 'pipe', 'inherit'],
     // Base on the product-provider-stripped environment so builtin mode cannot
     // inherit host-level provider variables that the merge alone would keep.

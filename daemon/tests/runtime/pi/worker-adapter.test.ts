@@ -7,6 +7,7 @@ import type { ResolvedWorkerConfig } from '../../../src/runtime/worker/worker-pr
 const mocks = vi.hoisted(() => {
   return {
     resolveExternalProduct: vi.fn(),
+    resolveWindowsNpmShim: vi.fn(),
     rpcOptions: undefined as Record<string, unknown> | undefined,
     rpcRequest: vi.fn(),
     rpcClose: vi.fn(async () => undefined),
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('../../../src/runtime/external-product', () => ({
   resolveExternalProduct: mocks.resolveExternalProduct,
+  resolveWindowsNpmShim: mocks.resolveWindowsNpmShim,
 }))
 
 vi.mock('../../../src/runtime/pi/rpc-client', () => ({
@@ -88,10 +90,11 @@ beforeEach(() => {
   mocks.rpcEchoSessionId = undefined
   mocks.rpcRequestOverride = false
   mocks.rpcClose.mockClear()
-  mocks.resolveExternalProduct.mockResolvedValue({
-    executable: '/usr/local/bin/pi',
-    version: '0.84.4',
+  mocks.resolveExternalProduct.mockImplementation(async (command: string) => {
+    if (command === 'node') return { executable: '/usr/local/bin/node', version: '24.21.0' }
+    return { executable: '/usr/local/bin/pi', version: '0.84.4' }
   })
+  mocks.resolveWindowsNpmShim.mockReturnValue(undefined)
 })
 
 afterEach(() => {
@@ -100,7 +103,7 @@ afterEach(() => {
 
 describe('Pi Worker adapter', () => {
   it('spawns the external pi CLI in rpc mode with an isolated agent dir', async () => {
-    const cfg = config({ systemPrompt: 'system prompt' })
+    const cfg = config({ systemPromptFile: '/var/lib/beecodeai/runtime/system-prompt.md' })
     const session = await createPiWorkerSession(cfg)
 
     expect(session.runtimeSessionId).toEqual(expect.any(String))
@@ -123,7 +126,8 @@ describe('Pi Worker adapter', () => {
       '--model',
       'deepseek-v4-pro',
     ])
-    expect(args).toContain('system prompt')
+    const appendSystemPromptIndex = args.indexOf('--append-system-prompt')
+    expect(args[appendSystemPromptIndex + 1]).toBe('/var/lib/beecodeai/runtime/system-prompt.md')
     const sessionIdIndex = args.indexOf('--session-id')
     expect(sessionIdIndex).toBeGreaterThan(0)
     expect(args[sessionIdIndex + 1]).toBe(session.runtimeSessionId)
@@ -133,6 +137,23 @@ describe('Pi Worker adapter', () => {
       DEEPSEEK_BASE_URL: 'https://provider.example/v1',
       PI_CODING_AGENT_DIR: cfg.piAgentDir,
     })
+    await session.close()
+  })
+
+  it('launches the npm shim entry through node when resolveWindowsNpmShim matches', async () => {
+    mocks.resolveWindowsNpmShim.mockReturnValue({
+      entry:
+        'C:\\Users\\guysk\\.local\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js',
+    })
+
+    const session = await createPiWorkerSession(config())
+
+    expect(mocks.rpcOptions).toMatchObject({ executable: '/usr/local/bin/node' })
+    const args = mocks.rpcOptions?.args as string[]
+    expect(args[0]).toBe(
+      'C:\\Users\\guysk\\.local\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js',
+    )
+    expect(args[1]).toBe('--mode')
     await session.close()
   })
 

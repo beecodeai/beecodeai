@@ -211,6 +211,23 @@ describe('RuntimeManager', () => {
       ]),
     )
   })
+
+  it('caches version probes and re-probes after invalidateVersions', async () => {
+    const mgr = new RuntimeManager()
+    let calls = 0
+    mgr.registerManaged('claude', async () => {
+      calls += 1
+      return `1.0.${calls}`
+    })
+
+    expect((await mgr.listRuntimeInfos()).find((i) => i.type === 'claude')?.version).toBe('1.0.1')
+    expect((await mgr.listRuntimeInfos()).find((i) => i.type === 'claude')?.version).toBe('1.0.1')
+    expect(calls).toBe(1)
+
+    mgr.invalidateVersions()
+    expect((await mgr.listRuntimeInfos()).find((i) => i.type === 'claude')?.version).toBe('1.0.2')
+    expect(calls).toBe(2)
+  })
 })
 
 describe('RUNTIME_TYPES 常量', () => {

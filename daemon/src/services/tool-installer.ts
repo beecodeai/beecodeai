@@ -2,6 +2,7 @@ import { RpcError } from '../rpc'
 import { isDeepSeekHarnessNodeVersionSupported } from '../runtime/deepseekharness/compatibility'
 import { resolveExternalProduct } from '../runtime/external-product'
 import { MANAGED_RUNTIME_MANIFEST } from '../runtime/managed-runtime-manifest'
+import { getRuntimeManager } from '../runtime/manager'
 import { isPiNodeVersionSupported } from '../runtime/pi/compatibility'
 import { extractSemver } from '../runtime/version-utils'
 import {
@@ -96,6 +97,8 @@ export interface ToolInstallerDependencies {
     command: string,
     env: Readonly<Record<string, string>>,
   ): Promise<string | undefined>
+  /** 安装结束（成功或失败）后回调，用于让 runtimeInfo 的版本缓存失效。 */
+  onInstallSettled?(toolId: InstallableToolId): void
 }
 
 const POSIX_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
@@ -284,6 +287,7 @@ export class ToolInstaller {
         })
       })
       .finally(() => {
+        this.dependencies.onInstallSettled?.(toolId)
         this.running = undefined
         this.pump()
       })
@@ -577,6 +581,7 @@ function createDefaultToolInstaller(): ToolInstaller {
     clearEnvironment: clearLoginEnvironmentCache,
     resolveVersion: async (command, env) =>
       (await resolveExternalProduct(command, { cwd, resolvedEnv: env }))?.version,
+    onInstallSettled: () => getRuntimeManager().invalidateVersions(),
   })
 }
 

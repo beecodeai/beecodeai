@@ -53,6 +53,7 @@ export interface BtrfsHealthServiceOptions {
   readUsage: (path: string) => Promise<BtrfsFilesystemUsage>
   warningChunks?: number
   criticalChunks?: number
+  platform?: NodeJS.Platform
 }
 
 export interface BtrfsHealthService {
@@ -123,6 +124,11 @@ export function createBtrfsHealthService(options: BtrfsHealthServiceOptions): Bt
   const criticalChunks = options.criticalChunks ?? DEFAULT_CRITICAL_CHUNKS
 
   async function read(): Promise<BtrfsHealth> {
+    // btrfs 探测依赖 /usr/bin/findmnt、/usr/bin/btrfs 与 /sys/fs/btrfs，仅 Linux 可用。
+    // 非 Linux 直接判定「非 btrfs」，避免落到 catch 变成 unavailable + 原始 ENOENT。
+    if ((options.platform ?? process.platform) !== 'linux') {
+      return { status: 'not_btrfs', path: options.targetPath, filesystemType: '' }
+    }
     try {
       const filesystem = await options.resolveFilesystem(options.targetPath)
       if (filesystem.type !== 'btrfs')

@@ -21,6 +21,7 @@ describe('Btrfs metadata runway', () => {
   it('combines reusable metadata space with new DUP chunks', async () => {
     const service = createBtrfsHealthService({
       targetPath: '/data/tasks',
+      platform: 'linux',
       resolveFilesystem: async () => ({ type: 'btrfs', uuid: 'fs-1' }),
       readAccounting: async () => accounting,
       readUsage: async () => ({
@@ -55,6 +56,7 @@ describe('Btrfs metadata runway', () => {
   it('blocks only a confirmed critical runway', async () => {
     const critical = createBtrfsHealthService({
       targetPath: '/data/tasks',
+      platform: 'linux',
       resolveFilesystem: async () => ({ type: 'btrfs', uuid: 'fs-1' }),
       readAccounting: async () => ({
         ...accounting,
@@ -79,6 +81,7 @@ describe('Btrfs metadata runway', () => {
   it('does not block when the filesystem is not Btrfs or runway is unavailable', async () => {
     const notBtrfs = createBtrfsHealthService({
       targetPath: '/data/tasks',
+      platform: 'linux',
       resolveFilesystem: async () => ({ type: 'ext4', uuid: 'fs-1' }),
       readAccounting: async () => {
         throw new Error('must not read accounting')
@@ -91,6 +94,7 @@ describe('Btrfs metadata runway', () => {
 
     const unsupported = createBtrfsHealthService({
       targetPath: '/data/tasks',
+      platform: 'linux',
       resolveFilesystem: async () => ({ type: 'btrfs', uuid: 'fs-1' }),
       readAccounting: async () => accounting,
       readUsage: async () => ({
@@ -103,6 +107,28 @@ describe('Btrfs metadata runway', () => {
     await expect(unsupported.assertCanCreate()).resolves.toMatchObject({
       status: 'unavailable',
       error: expect.stringContaining('multi-device'),
+    })
+  })
+
+  it('short-circuits btrfs probing on non-Linux platforms', async () => {
+    const service = createBtrfsHealthService({
+      targetPath: 'C:\\Users\\guysk\\.beecodeai-v6\\tasks',
+      platform: 'win32',
+      resolveFilesystem: async () => {
+        throw new Error('must not resolve filesystem on non-Linux')
+      },
+      readAccounting: async () => {
+        throw new Error('must not read accounting')
+      },
+      readUsage: async () => {
+        throw new Error('must not read usage')
+      },
+    })
+
+    await expect(service.read()).resolves.toEqual({
+      status: 'not_btrfs',
+      path: 'C:\\Users\\guysk\\.beecodeai-v6\\tasks',
+      filesystemType: '',
     })
   })
 })

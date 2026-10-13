@@ -145,18 +145,24 @@ function buildPi(
   const piAgentDir = join(taskSessionsDir(options.taskId), `pi-agent-${options.sessionId}`)
   const providerEnv = options.providerEnv ?? {}
   const hasProvider = Boolean(providerEnv.ANTHROPIC_AUTH_TOKEN || providerEnv.OPENAI_API_KEY)
+  let config: WorkerStartConfig
   if (!hasProvider) {
     // Builtin: pi reads its own config/login from the user's default agent dir and
     // stores this session under the task-private dir (--session-dir).
-    return baseConfig('pi', options, messageStorePath, context, { piAgentDir })
+    config = baseConfig('pi', options, messageStorePath, context, { piAgentDir })
+  } else {
+    const model = resolvePiModel(providerEnv)
+    config = baseConfig('pi', options, messageStorePath, context, {
+      provider: model.provider,
+      modelId: model.modelId,
+      providerEnv: model.extraEnv,
+      piAgentDir,
+    })
   }
-  const model = resolvePiModel(providerEnv)
-  return baseConfig('pi', options, messageStorePath, context, {
-    provider: model.provider,
-    modelId: model.modelId,
-    providerEnv: model.extraEnv,
-    piAgentDir,
-  })
+  // pi 的 --append-system-prompt 走文件路径：46KB 提示词超 Windows 32K 命令行上限，
+  // 且在 Worker 里落盘会撞上 BEECODEAI_DIR 缺失，必须在 daemon 侧物化。
+  if (!config.systemPrompt) return config
+  return { ...config, systemPromptFile: materializeSystemPromptFile(config.systemPrompt) }
 }
 
 function buildKimi(
@@ -246,18 +252,19 @@ function buildOpenCode(
 }
 
 /**
- * MiMo 的 instructions 配置只接受 instruction 文件路径。
+ * 系统提示词落盘，供只接受「instruction 文件路径」的 Runtime 使用：
+ * MiMo 的 `instructions` 与 pi 的 `--append-system-prompt`。
  *
  * 落盘必须在 daemon 侧完成：Runtime Worker 用登录环境启动，进程里没有
  * BEECODEAI_ENV / BEECODEAI_DIR，在 Worker 里调 getBeecodeaiDir() 会退化成
  * /data 并以 EACCES 失败；Worker 只接收路径。
  *
- * 已知边界：修复前已产生的会话把 system 存在首条用户消息里，resume 时会继续按旧行为每步注入，
+ * 已知边界（MiMo）：修复前已产生的会话把 system 存在首条用户消息里，resume 时会继续按旧行为每步注入，
  * 且 MiMo 无清除入口，因此不做旧会话迁移；新会话即为修复后行为。
  *
  * 返回文件绝对路径：不受 session workdir 影响，也不污染客户代码库。
  */
-function materializeMimoSystemPromptFile(content: string): string {
+function materializeSystemPromptFile(content: string): string {
   const dir = join(getBeecodeaiDir(), 'runtime')
   mkdirSync(dir, { recursive: true })
   const file = join(dir, 'system-prompt.md')
@@ -276,7 +283,7 @@ function buildMimo(
     ...(options.modelProviderId ? { modelProviderId: options.modelProviderId } : {}),
   })
   if (!config.systemPrompt) return config
-  return { ...config, systemPromptFile: materializeMimoSystemPromptFile(config.systemPrompt) }
+  return { ...config, systemPromptFile: materializeSystemPromptFile(config.systemPrompt) }
 }
 
 async function cleanDirectory(

@@ -45,8 +45,9 @@ describe('Claude managed Worker production boundary', () => {
       'utf8',
     )
 
-    expect(version).toContain('findClaudeCodePath()')
-    expect(version).toContain("['--version']")
+    expect(version).toContain("resolveExternalProduct('claude')")
+    expect(version).not.toContain('execFileAsync')
+    expect(version).not.toContain("['--version']")
     expect(version).not.toContain('manifest.json')
     expect(options).toContain('pathToClaudeCodeExecutable: claudePath')
     expect(options).toContain('Claude Code executable is unavailable')

@@ -1,7 +1,11 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildExternalProductInvocation,
   resolveExternalProduct,
+  resolveWindowsNpmShim,
 } from '../../src/runtime/external-product'
 import { LoginShellCommandError } from '../../src/services/login-shell'
 
@@ -111,5 +115,40 @@ describe('external Runtime product discovery', () => {
         ['/d', '/s', '/c', 'C:\\Users\\tester\\AppData\\Roaming\\npm\\claude.cmd', '--version'],
       ],
     ])
+  })
+})
+
+describe('resolveWindowsNpmShim', () => {
+  it('parses the npm shim JS entry and launches it through node', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'npm-shim-'))
+    try {
+      const shim = join(dir, 'pi.cmd')
+      writeFileSync(
+        shim,
+        '@ECHO off\r\n"%dp0%\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js" %*\r\n',
+      )
+      const resolved = resolveWindowsNpmShim(shim, 'win32')
+      expect(resolved?.entry.replace(/\\/g, '/')).toMatch(
+        /node_modules\/@earendil-works\/pi-coding-agent\/dist\/bundle\/cli\.js$/,
+      )
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('fails loud when a Windows shim has no JS entry', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'npm-shim-'))
+    try {
+      const shim = join(dir, 'broken.cmd')
+      writeFileSync(shim, '@ECHO off\r\nrem no node entry\r\n')
+      expect(() => resolveWindowsNpmShim(shim, 'win32')).toThrow(/解析出 JS entry/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('ignores non-Windows platforms and non-shim executables', () => {
+    expect(resolveWindowsNpmShim('C:\\x\\pi.cmd', 'linux')).toBeUndefined()
+    expect(resolveWindowsNpmShim('C:\\x\\pi.exe', 'win32')).toBeUndefined()
   })
 })
