@@ -48,3 +48,10 @@ if [ -n "$untracked" ]; then
   echo ""
   exit 1
 fi
+
+# 4. webapp 静态门禁（仅本次提交含 webapp/ 变更时执行）
+staged=$(git diff --cached --name-only 2>/dev/null)
+if [ -n "$staged" ] && echo "$staged" | grep -q '^webapp/'; then
+  echo "Running webapp static checks (npm run check:static)..."
+  (cd webapp && npm run check:static) || exit 1
+fi

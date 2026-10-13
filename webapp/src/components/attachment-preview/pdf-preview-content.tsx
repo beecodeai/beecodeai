@@ -15,6 +15,7 @@
  */
 import { FileWarning, Minus, Plus } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { errorText } from '@/lib/sdk'
 
 /** 官方 viewer 暴露在 iframe window 上的全局对象（无 TS 类型，仅声明我们用到的部分）。 */
 interface ViewerEvent {
@@ -56,8 +57,7 @@ function pdfErrorMessage(error: unknown): string {
   if (error && typeof error === 'object' && 'name' in error && error.name === 'PasswordException') {
     return '该 PDF 需要密码，无法在应用内预览'
   }
-  if (error instanceof Error && error.message) return `PDF 加载失败：${error.message}`
-  return 'PDF 加载失败，请稍后重试'
+  return errorText(error, 'PDF 加载失败，请稍后重试')
 }
 
 export default function PdfPreviewContent({ pdfUrl, title }: PdfPreviewContentProps) {
@@ -111,7 +111,7 @@ export default function PdfPreviewContent({ pdfUrl, title }: PdfPreviewContentPr
       if (Number.isFinite(app.pdfViewer.maxScale)) setMaxScale(app.pdfViewer.maxScale)
     }
     const onDocumentError = (event: ViewerEvent) => {
-      setMessage(event.message ? `PDF 加载失败：${event.message}` : 'PDF 加载失败，请稍后重试')
+      setMessage(errorText(event, 'PDF 加载失败，请稍后重试'))
       setStatus('error')
     }
     app.eventBus.on('pagesinit', onPagesInit)

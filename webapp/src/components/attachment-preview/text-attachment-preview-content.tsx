@@ -13,7 +13,7 @@ import { toast } from 'sonner'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer'
 import { useClipboard } from '@/hooks/use-clipboard'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
-import { errorText } from '@/lib/sdk'
+import { errorText, formatErrorDetail } from '@/lib/sdk'
 import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
 import { getClient } from '@/services/agent-client'
 import { useTaskStore } from '@/services/task-store'
@@ -35,29 +35,6 @@ const MediaPreviewContent = lazy(() => import('./media-preview-content'))
 
 // PDF.js 运行时单独懒加载，不进主包。
 const PdfPreviewContent = lazy(() => import('./pdf-preview-content'))
-
-/**
- * 提取原始错误详情（错误码 + 堆栈/消息），供用户截图给开发者排查。
- * 注意：V8 的 Error.stack 首行本身就是 `Error: <message>`，有 stack 时不要再拼 name+message，否则重复。
- */
-function formatErrorDetail(cause: unknown): string {
-  if (cause && typeof cause === 'object') {
-    const value = cause as { code?: unknown; message?: unknown; name?: unknown; stack?: unknown }
-    const code = value.code === undefined ? undefined : String(value.code)
-    const prefix = code ? `[code=${code}] ` : ''
-    const stack = typeof value.stack === 'string' && value.stack ? value.stack : ''
-    if (stack) return `${prefix}${stack}`
-    const name = typeof value.name === 'string' && value.name ? `${value.name}: ` : ''
-    const message = typeof value.message === 'string' && value.message ? value.message : ''
-    if (message || code) return `${prefix}${name}${message}`
-    try {
-      return `${prefix}${JSON.stringify(cause)}`
-    } catch {
-      return `${prefix}${String(cause)}`
-    }
-  }
-  return String(cause)
-}
 
 interface TextAttachmentPreviewContentProps {
   target: Extract<AttachmentPreviewTarget, { kind: 'text' }>
