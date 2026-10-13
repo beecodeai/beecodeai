@@ -52,6 +52,49 @@ describe('WorkerSession', () => {
     expect(normalized[0].content).toContain('"notice":"⚠️ 系统提醒：pids 触顶"')
   })
 
+  it('carries the close cause into the failure terminal without hiding the error', async () => {
+    const closeError = new Error('DeepSeek Harness shutdown 超时（10000ms）')
+    const writer = { append: vi.fn(() => ({ committedThrough: 1 })), close: vi.fn() }
+    const worker = new WorkerSession({
+      session: {
+        runtimeSessionId: 'dsh-1',
+        messages: async function* () {},
+        close: vi.fn(async () => {
+          throw closeError
+        }),
+      } as never,
+      runtimeType: 'deepseekharness',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+
+    await expect(
+      worker.close({
+        closeInfo: {
+          closeCause: 'idle_timeout',
+          status: 'idle',
+          lastActiveAt: 1,
+          lastRuntimeOutputAt: 1,
+        },
+      }),
+    ).rejects.toBe(closeError)
+
+    const [raw, normalized] = writer.append.mock.calls[0] as unknown as [
+      { content: string },
+      Array<{ content: string }>,
+    ]
+    expect(JSON.parse(raw.content)).toMatchObject({
+      reason: 'dead',
+      code: 'RUNTIME_WORKER_CLOSE_FAILED',
+      closeCause: 'idle_timeout',
+    })
+    expect(JSON.parse(normalized[0].content)).toMatchObject({
+      reason: 'dead',
+      code: 'RUNTIME_WORKER_CLOSE_FAILED',
+      closeCause: 'idle_timeout',
+    })
+  })
+
   it('requires an explicit managed runtime type instead of using a hidden default', () => {
     expect(
       () =>

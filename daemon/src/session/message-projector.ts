@@ -46,6 +46,8 @@ const SessionTerminalFactSchema = z
     reason: z.enum(['dead', 'closed']),
     code: z.string().optional(),
     message: z.string().optional(),
+    /** 失败终态的触发原因（如 idle_timeout），用于区分平台释放失败与运行期中途崩溃。 */
+    closeCause: z.string().optional(),
     /** 资源熔断/停滞诊断文案（additive，Task 43445）；普通 close 不携带。 */
     notice: z.string().optional(),
     workerInstanceId: z.string().optional(),

@@ -751,6 +751,7 @@ describe('managed Runtime Worker HTTP server', () => {
           type: 'SessionTerminated',
           reason: 'dead',
           code: 'RUNTIME_WORKER_CLOSE_FAILED',
+          closeCause: 'manual',
           message: expect.stringContaining('mimo close exploded'),
           cause: expect.objectContaining({ message: 'mimo close exploded' }),
         }),
@@ -770,6 +771,7 @@ describe('managed Runtime Worker HTTP server', () => {
       expect.objectContaining({
         kind: 'terminal',
         reason: 'dead',
+        closeCause: 'manual',
         error: expect.objectContaining({ code: 'RUNTIME_WORKER_CLOSE_FAILED' }),
       }),
     )
@@ -781,6 +783,7 @@ describe('managed Runtime Worker HTTP server', () => {
         content: expect.objectContaining({
           reason: 'dead',
           code: 'RUNTIME_WORKER_CLOSE_FAILED',
+          closeCause: 'manual',
         }),
       }),
     )

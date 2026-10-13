@@ -570,6 +570,7 @@ export class SessionRegistry {
     if (!storePath || !entry.projector) return { message, committed: false }
     const timestamp = Date.now()
     const notice = entry.closingNotice
+    const closeCause = entry.closingCause
     let writer: SessionMessageWriter | undefined
     let committed = false
     try {
@@ -586,6 +587,7 @@ export class SessionRegistry {
             code,
             message,
             ...(notice ? { notice } : {}),
+            ...(closeCause ? { closeCause } : {}),
             ...(workerInstanceId ? { workerInstanceId } : {}),
           }),
           createdAt: timestamp,
@@ -600,6 +602,7 @@ export class SessionRegistry {
               reason: 'dead',
               code,
               message,
+              ...(closeCause ? { closeCause } : {}),
               ...(notice ? { notice } : {}),
             }),
             createdAt: timestamp,
@@ -756,8 +759,10 @@ export class SessionRegistry {
       typeof terminalDetails.notice === 'string' && terminalDetails.notice.length > 0
         ? terminalDetails.notice
         : undefined
-    // worker close 失败时终态由 Daemon 兜底写；暂存 notice 让兜底路径也能带上原因。
+    // worker close 失败时终态由 Daemon 兜底写；暂存 notice/closeCause 让兜底路径也能带上原因。
     entry.closingNotice = closingNotice
+    entry.closingCause =
+      typeof terminalDetails.closeCause === 'string' ? terminalDetails.closeCause : undefined
     if (entry.status === 'preparing' || entry.status === 'opening') {
       console.log(
         `[session-registry] closing ${entry.status} session ${sessionId} (SDK not yet started)`,

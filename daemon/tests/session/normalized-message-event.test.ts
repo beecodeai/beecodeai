@@ -88,6 +88,35 @@ describe('normalizedSessionMessageToSequencedEvent', () => {
     })
   })
 
+  it('preserves the close cause on a dead terminal wire payload', () => {
+    expect(
+      normalizedSessionMessageToSequencedEvent({
+        sessionId: 434159,
+        runtimeType: 'deepseekharness',
+        seq: 22,
+        kind: 'normalized',
+        contentType: 'SessionTerminated',
+        refSeq: 21,
+        content: {
+          reason: 'dead',
+          code: 'RUNTIME_WORKER_CLOSE_FAILED',
+          message: 'runtime close failed: shutdown 超时',
+          closeCause: 'idle_timeout',
+        },
+        createdAt: 1_784_251_200_250,
+      }).event,
+    ).toEqual({
+      kind: 'terminal',
+      reason: 'dead',
+      sessionId: 434159,
+      closeCause: 'idle_timeout',
+      error: {
+        code: 'RUNTIME_WORKER_CLOSE_FAILED',
+        message: 'runtime close failed: shutdown 超时',
+      },
+    })
+  })
+
   it('passes a circuit-breaker notice through the terminal wire payload', () => {
     expect(
       normalizedSessionMessageToSequencedEvent({

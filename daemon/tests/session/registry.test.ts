@@ -815,6 +815,7 @@ describe('SessionRegistry (Route S)', () => {
       entry.messageStorePath = storePath
       entry.projector = { projectThrough: vi.fn() } as never
       entry.closingNotice = '⚠️ 系统提醒：pids 触顶'
+      entry.closingCause = 'idle_timeout'
 
       const result = (registry as any).persistWorkerDeadTerminal(
         entry,
@@ -830,6 +831,7 @@ describe('SessionRegistry (Route S)', () => {
         reason: 'dead',
         code: 'RUNTIME_WORKER_CLOSE_FAILED',
         notice: '⚠️ 系统提醒：pids 触顶',
+        closeCause: 'idle_timeout',
       })
     } finally {
       rmSync(dir, { recursive: true, force: true })
