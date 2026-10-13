@@ -95,6 +95,39 @@ describe('MarkdownRenderer', () => {
     })
   })
 
+  describe('CJK 标点相邻的强调与删除线', () => {
+    it('结束标记紧挨中文标点、外侧是汉字时仍渲染加粗', () => {
+      render(<MarkdownRenderer content="记在**开机任务（计划任务）**里" />)
+      expect(screen.getByText('开机任务（计划任务）')).toHaveProperty('tagName', 'STRONG')
+    })
+
+    it('开头标记后紧跟中文标点、外侧是汉字时仍渲染加粗', () => {
+      render(<MarkdownRenderer content="这是**（重点）**事项" />)
+      expect(screen.getByText('（重点）')).toHaveProperty('tagName', 'STRONG')
+    })
+
+    it('结束标记紧挨中文标点、外侧是汉字时仍渲染删除线', () => {
+      render(<MarkdownRenderer content="中文~~（备注）~~后" />)
+      expect(screen.getByText('（备注）')).toHaveProperty('tagName', 'DEL')
+    })
+
+    it('单个波浪号不渲染删除线', () => {
+      render(<MarkdownRenderer content="中文~文字~中文 与 0.4~2.7s" />)
+      expect(screen.queryByText('文字')).not.toBeInTheDocument()
+      expect(screen.getByText('中文~文字~中文 与 0.4~2.7s')).toBeInTheDocument()
+    })
+
+    it('转义后的星号保持字面文本', () => {
+      render(<MarkdownRenderer content={'中文\\*\\*（备注）\\*\\*后'} />)
+      expect(screen.getByText('中文**（备注）**后')).toBeInTheDocument()
+    })
+
+    it('纯英文同类写法行为不变', () => {
+      render(<MarkdownRenderer content={'a**"b"**c'} />)
+      expect(screen.getByText('a**"b"**c')).toBeInTheDocument()
+    })
+  })
+
   describe('数学公式', () => {
     it('单个美元原样渲染，不再解析为行内公式', () => {
       const { container } = render(<MarkdownRenderer content="能量公式 $E = mc^2$ 很重要" />)
