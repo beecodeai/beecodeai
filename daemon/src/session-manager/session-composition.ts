@@ -287,7 +287,10 @@ interface ActiveDeliveryContext {
  * 路径直接用 request.taskId 推导，不经过 server getSessionBinding：prepare 失败可能
  * 正是因为 Server 侧故障，此时不能再依赖 Server 才能把原因写下来。
  * 写失败只记日志、绝不抛出，避免掩盖 prepare 的原始失败。
- */
+ *
+ * raw 行故意用非生命周期 contentType 'error'（不是 control_fact）：restart-continuation
+ * 只读 raw control_fact，若这里写出一条 dead 终态事实，会让「硬崩溃（无终态）需要续跑」
+ * 的规则 C 失效。展示走 normalized 行，不依赖 raw。 */
 export function persistPrepareFailureNotice(params: {
   sessionId: number
   taskId: number
@@ -308,15 +311,9 @@ export function persistPrepareFailureNotice(params: {
         {
           runtimeType,
           kind: 'raw',
-          contentType: 'control_fact',
+          contentType: 'error',
           refSeq: null,
-          content: JSON.stringify({
-            type: SESSION_TERMINATED,
-            reason: 'dead',
-            code: 'PREPARE_FAILED',
-            message,
-            notice,
-          }),
+          content: JSON.stringify({ code: 'PREPARE_FAILED', message, notice }),
           createdAt: timestamp,
         },
         [
