@@ -1,15 +1,11 @@
-import { execFileAsync } from '../../services/exec-utils'
+import { resolveExternalProduct } from '../external-product'
 import { extractSemver } from '../version-utils'
-import { findClaudeCodePath } from './path'
 
 /** Return the installed external Claude Code product version. */
 export async function getClaudeVersion(): Promise<string | undefined> {
-  const executable = await findClaudeCodePath()
-  if (!executable) return undefined
-  try {
-    const { stdout } = await execFileAsync(executable, ['--version'])
-    return extractSemver(stdout)
-  } catch {
-    return undefined
-  }
+  // resolveExternalProduct 已在 Windows 上把 .cmd shim 交给 ComSpec 启动并解析出 --version 原文；
+  // 不要再拿它的 executable 交给 execFile 二次探测，否则 .cmd 会抛 EINVAL。
+  const product = await resolveExternalProduct('claude')
+  if (!product) return undefined
+  return extractSemver(product.version)
 }

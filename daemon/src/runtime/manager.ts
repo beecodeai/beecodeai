@@ -52,6 +52,9 @@ export const BUILTIN_MODEL_RUNTIME_TYPES: ReadonlySet<string> = new Set(
 /** 默认 runtime type */
 export const DEFAULT_RUNTIME_TYPE: RuntimeType = 'claude'
 
+/** 版本探测结果的缓存时长；runtimeInfo 会被 App 高频轮询，不能每次都起探测进程。 */
+const VERSION_CACHE_TTL_MS = 60_000
+
 /** OpenCode 协议族 runtime types（server/handler 统一引用，不各自手写数组） */
 export const OPENCODE_FAMILY_RUNTIME_TYPES = ['opencode', 'mimocode'] as const
 
@@ -71,6 +74,10 @@ export class RuntimeManager {
   private readonly managedRuntimes = new Map<
     string,
     (() => Promise<string | undefined>) | undefined
+  >()
+  private readonly versionCache = new Map<
+    string,
+    { at: number; result: { version?: string; unavailableReason?: string } }
   >()
 
   /**
@@ -117,6 +124,40 @@ export class RuntimeManager {
     return RUNTIME_TYPES
   }
 
+  /** 安装完成后调用，让下一次 runtimeInfo 重新探测版本。 */
+  invalidateVersions(): void {
+    this.versionCache.clear()
+  }
+
+  /** 带 TTL 缓存地并行加载各 runtime 版本；缓存仅存结果，注册态每次实时计算。 */
+  private async loadVersions(
+    loaders: ReadonlyArray<readonly [string, (() => Promise<string | undefined>) | undefined]>,
+  ): Promise<Map<string, { version?: string; unavailableReason?: string }>> {
+    const result = new Map<string, { version?: string; unavailableReason?: string }>()
+    await Promise.all(
+      loaders.map(async ([type, getVersion]) => {
+        const cached = this.versionCache.get(type)
+        if (cached && Date.now() - cached.at < VERSION_CACHE_TTL_MS) {
+          result.set(type, cached.result)
+          return
+        }
+        let entry: { version?: string; unavailableReason?: string }
+        if (!getVersion) {
+          entry = {}
+        } else {
+          try {
+            entry = { version: await getVersion() }
+          } catch (error) {
+            entry = { unavailableReason: error instanceof Error ? error.message : String(error) }
+          }
+        }
+        this.versionCache.set(type, { at: Date.now(), result: entry })
+        result.set(type, entry)
+      }),
+    )
+    return result
+  }
+
   /** 列出所有 runtime 元数据（含是否已注册和版本号） */
   async listRuntimeInfos(): Promise<RuntimeInfo[]> {
     const registered = new Set(this.listRegistered())
@@ -129,21 +170,7 @@ export class RuntimeManager {
       ),
       ...this.managedRuntimes.entries(),
     ]
-    const versions = new Map<string, { version?: string; unavailableReason?: string }>(
-      await Promise.all(
-        versionLoaders.map(async ([type, getVersion]) => {
-          if (!getVersion) return [type, {}] as const
-          try {
-            return [type, { version: await getVersion() }] as const
-          } catch (error) {
-            return [
-              type,
-              { unavailableReason: error instanceof Error ? error.message : String(error) },
-            ] as const
-          }
-        }),
-      ),
-    )
+    const versions = await this.loadVersions(versionLoaders)
     return Object.entries(MANAGED_RUNTIME_MANIFEST).map(([type, info]) => {
       const isRegistered = registered.has(type)
       const versionResult = versions.get(type)

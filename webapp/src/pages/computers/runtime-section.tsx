@@ -129,6 +129,7 @@ export function RuntimeSection({
   onInstall(runtimeType: string): void
 }) {
   const [detailRuntime, setDetailRuntime] = useState<RuntimeInfo | null>(null)
+  const hasInstalling = runtimeInfos.some((info) => info.installing)
   return (
     <section>
       <div className="flex items-center justify-between px-4 py-3">
@@ -144,6 +145,9 @@ export function RuntimeSection({
         </Button>
       </div>
       <div className="px-4 pb-3">
+        {hasInstalling && (
+          <p className="mb-2 text-xs text-muted-foreground">首次安装或升级需 2~5 分钟</p>
+        )}
         {loading && runtimeInfos.length === 0 ? (
           <p className="text-sm text-muted-foreground">正在读取…</p>
         ) : error ? (

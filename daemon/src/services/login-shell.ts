@@ -502,6 +502,8 @@ interface LoginShellProcessOptions {
   maxStderrBytes?: number
   captureStdout?: boolean
   captureStderr?: boolean
+  /** 不捕获也不消费 stderr 时，丢弃它而不是 inherit 到 daemon 进程（探测未命中会打印噪音）。 */
+  discardStderr?: boolean
   /** 流式回调：即使不捕获，也能在数据到达时消费输出（用于有界尾缓冲）。 */
   onStdout?: LoginShellOutputHandler
   onStderr?: LoginShellOutputHandler
@@ -532,7 +534,11 @@ export function runLoginShellProcess(
         const child = spawn(options.executable, options.args ?? [], {
           cwd: options.cwd,
           env: runtimeEnv,
-          stdio: ['ignore', pipeStdout ? 'pipe' : 'ignore', pipeStderr ? 'pipe' : 'inherit'],
+          stdio: [
+            'ignore',
+            pipeStdout ? 'pipe' : 'ignore',
+            pipeStderr ? 'pipe' : options.discardStderr ? 'ignore' : 'inherit',
+          ],
           detached: process.platform !== 'win32',
         })
         const stdoutChunks: Buffer[] = []

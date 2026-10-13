@@ -152,6 +152,7 @@ describe('RuntimeSection 渲染状态机', () => {
     expect(screen.getByText('Claude Code')).toBeInTheDocument()
     expect(screen.getByText('v1.0.0')).toBeInTheDocument()
     expect(screen.queryByText('暂无可用的编程工具')).not.toBeInTheDocument()
+    expect(screen.queryByText('首次安装或升级需 2~5 分钟')).not.toBeInTheDocument()
   })
 
   it('安装中的行只禁用本行，其他行仍可触发；排队行显示静态文案', async () => {
@@ -182,6 +183,8 @@ describe('RuntimeSection 渲染状态机', () => {
     expect(screen.getByText('正在安装…（已 42 秒）')).toBeInTheDocument()
     expect(screen.getByText('排队中…')).toBeInTheDocument()
     expect(screen.getByText('随守护进程提供')).toBeInTheDocument()
+    // 有安装进行时，区块级灰色小字提示首次安装/升级时长
+    expect(screen.getByText('首次安装或升级需 2~5 分钟')).toBeInTheDocument()
 
     // 安装中与排队的行只禁用本行按钮
     expect(screen.getByRole('button', { name: '安装中' })).toBeDisabled()
