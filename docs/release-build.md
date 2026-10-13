@@ -123,6 +123,8 @@ Windows 无人值守安装：
 
 Linux/macOS 的官方保配置升级入口是重跑完整安装包；Windows 首次安装用 `艺爪编程安装程序.exe`，已装机器由 root host 通过 hostSync 下载 `beecodeai-windows-x64.exe` 原地替换 Daemon 二进制（不重跑 Setup、不弹 UAC）。不支持手工覆盖单个 Daemon 二进制，以免跳过服务定义、Desktop 和安装器的同步更新。Windows Setup 全程在当前用户态运行（`RequestExecutionLevel user`）、不触发 UAC；开机自启 Scheduled Task 归当前用户所有，因此 hostSync 升级在任务定义漂移或被删时，可在普通权限下自动重新注册，无需管理员。
 
+Windows Scheduled Task 归**创建它的 logon session** 所有：同一用户的不同会话也无权覆盖/删除对方创建的任务。典型触发是「SSH/RMM 在 session 0 静默安装（`/S --config`）后，用户又到桌面 session 1 粘贴配置码保存」——`schtasks /Create /F` 会返回「拒绝访问」，`daemon install` 据此给出带任务名的可操作错误。处置：在创建它的会话执行 `schtasks /Delete /TN "BeeCodeAI Daemon <代号>" /F` 后重试，或直接在目标会话重新安装。
+
 **Windows 安装器与 hostSync 升级都不管理防火墙**：Daemon 只绑 loopback、经反向隧道出站，不需要入站规则。`083d0f39` 之前的旧版 Setup 曾创建带 `LocalPort 9690` 的入站规则，属历史遗留，已不再由安装器创建或删除；有这些旧规则的机器由运维用管理员 PowerShell 清理。
 
 Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`，由当前用户 Scheduled Task `BeeCodeAI Daemon <代号>` 在登录后启动 native host；Daemon、Worker 和 Runtime 子进程由 Job Object 回收。卸载使用 Windows“应用和功能”中对应的 `艺爪编程 <代号>` 入口，停止并删除任务、Desktop 和日志，但保留 `%USERPROFILE%\.beecodeai-<代号>`。**同一个安装目录只属于一个部署代号**：Setup 在拷贝文件前读取目录内的 `deployment` 标记，若属于其他代号则弹窗明确拒绝（不静默覆盖）；同代号重装/升级不受影响。同机多部署安装到各自的 `BeeCodeAI-<代号>` 目录。安装与卸载的 daemon 侧动作（注册 Scheduled Task、配置写入）统一委托 `beecodeai.exe daemon install --no-start|uninstall`；`deployment` 标记由安装器在目录切换后直接写入，不依赖该命令成功。安装阶段不启动服务、不等健康。NSIS 先把新文件解压到同卷暂存目录 `BeeCodeAI-<代号>.staging`，校验暂存二进制 Build ID 后用两次同卷目录 rename 完成切换（固定目录 → `.old`，暂存 → 固定目录），失败把 `.old` 改回；成功后删除 `.old`，不保留历史版本、不使用链接。NSIS 只负责解压、切换与 Run/ARP/快捷方式，全程在当前用户态完成（`RequestExecutionLevel user`）、不触发 UAC。Desktop「保存并重启」与 hostSync 升级都不修改防火墙。
