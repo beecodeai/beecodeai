@@ -90,6 +90,13 @@ test('rollback restores the previous task enable state', () => {
   assert.match(script, /'rollback' \{[\s\S]*Restore-TaskState/)
 })
 
+test('resets the installer working directory before moving the staging directory', () => {
+  const staging = installer.indexOf('SetOutPath "$INSTDIR.staging"')
+  const reset = installer.indexOf('SetOutPath "$PLUGINSDIR"', staging + 1)
+  const swap = installer.indexOf('Push "swap"')
+  assert.ok(staging >= 0 && reset > staging && swap > reset)
+})
+
 test('unconfigured Setup leaves the daemon task disabled while keeping Desktop separate', () => {
   assert.doesNotMatch(script, /function Test-DaemonConfigured/)
   assert.doesNotMatch(script, /function Set-DaemonTaskForConfiguration/)

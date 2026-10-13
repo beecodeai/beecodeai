@@ -6,6 +6,8 @@
 )
 
 $ErrorActionPreference = 'Stop'
+# 脚本自身的 CWD 不能落在被 move/删除的目录里（NSIS 可能从 staging 启动它）。
+Set-Location -LiteralPath $env:TEMP
 if ($env:BEECODEAI_INSTALL_FAIL_PHASE -and $env:BEECODEAI_INSTALL_FAIL_PHASE -eq $Phase) {
   throw "Acceptance failure injection for phase $Phase"
 }

@@ -100,6 +100,8 @@ Function RunTransaction
 FunctionEnd
 
 Function RunRollback
+  ; 失败可能发生在解压 staging 之后；先释放安装器 CWD，rollback 才能删掉 staging。
+  SetOutPath "$PLUGINSDIR"
   nsExec::ExecToLog '"powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\installer-transaction.ps1" -Phase rollback -Root "$INSTDIR" -BuildId "${BUILD_ID}" -Deployment "${DEPLOYMENT}"'
   Pop $0
   ${If} $0 != 0
@@ -174,6 +176,9 @@ Section "艺爪编程"
     StrCpy $installFailure "File write to staging failed"
     Abort
 staged:
+  ; SetOutPath 会改变安装器进程的当前目录；不重置的话子 PowerShell 会继承
+  ; $INSTDIR.staging 作为 CWD，导致 swap 时该目录被占用、无法 rename。
+  SetOutPath "$PLUGINSDIR"
   ; 4) swap 前先校验暂存二进制；校验不过就中止，旧目录根本不动。
   Push "validate"
   Call RunTransaction
