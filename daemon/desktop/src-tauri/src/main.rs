@@ -616,7 +616,9 @@ fn main() {
         return;
     }
     if args.iter().any(|arg| arg == "--internal-status") {
+        let started = Instant::now();
         let probe = probe_local_daemon();
+        let probe_ms = started.elapsed().as_secs_f64() * 1000.0;
         println!(
             "{}",
             serde_json::json!({
@@ -625,6 +627,7 @@ fn main() {
                 "configured": probe.configured,
                 "instanceId": probe.instance_id,
                 "message": probe.message,
+                "probeMs": probe_ms,
             })
         );
         return;
