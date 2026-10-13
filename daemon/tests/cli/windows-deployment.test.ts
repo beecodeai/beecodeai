@@ -2,10 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import {
-  deploymentFromInstallRoot,
-  windowsDeployment,
-} from '../../src/cli/commands/daemon'
+import { deploymentFromInstallRoot, windowsDeployment } from '../../src/cli/commands/daemon'
 
 const temporaryDirectories: string[] = []
 
@@ -26,7 +23,9 @@ function installDir(name: string, marker?: string): string {
 
 describe('windowsDeployment', () => {
   it('prefers explicit BEECODEAI_ENV over marker and dir name', () => {
-    expect(windowsDeployment({ BEECODEAI_ENV: ' V7 ' }, installDir('BeeCodeAI-v6', 'v6'))).toBe('v7')
+    expect(windowsDeployment({ BEECODEAI_ENV: ' V7 ' }, installDir('BeeCodeAI-v6', 'v6'))).toBe(
+      'v7',
+    )
   })
 
   it('falls back to the deployment marker when env is absent', () => {
@@ -46,7 +45,9 @@ describe('windowsDeployment', () => {
   })
 
   it('validates an explicitly provided env', () => {
-    expect(() => windowsDeployment({ BEECODEAI_ENV: 'Bad Code' }, installDir('BeeCodeAI-v6'))).toThrow()
+    expect(() =>
+      windowsDeployment({ BEECODEAI_ENV: 'Bad Code' }, installDir('BeeCodeAI-v6')),
+    ).toThrow()
   })
 
   it('rejects an invalid marker value', () => {
