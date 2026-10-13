@@ -63,6 +63,17 @@ describe('ExportPdfDialog', () => {
     expect(screen.getByRole('button', { name: '关闭' })).toBeInTheDocument()
   })
 
+  it('失败态显示可发给开发者的错误详情', () => {
+    render(
+      <ExportPdfDialog
+        state={{ status: 'error', message: '生成过程出错了', detail: 'Error: boom\n  at x' }}
+        {...noop}
+      />,
+    )
+    expect(screen.getByText('查看错误详情（可截图发给开发者）')).toBeInTheDocument()
+    expect(screen.getByText(/Error: boom/)).toBeInTheDocument()
+  })
+
   it('formatBytes', () => {
     expect(formatBytes(512)).toBe('512 B')
     expect(formatBytes(2048)).toBe('2.0 KB')

@@ -34,7 +34,7 @@ export type ExportPdfState =
       failedImages: number
       webPrinted: boolean
     }
-  | { status: 'error'; message: string }
+  | { status: 'error'; message: string; detail?: string }
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -138,10 +138,12 @@ export function ExportPdfDialog({
 
             {!state.webPrinted && (
               <div className="flex items-start gap-4 rounded-xl bg-muted/40 p-4">
-                <FileText className="mt-0.5 size-5 shrink-0 text-primary" />
+                <FileText className="size-5 shrink-0 text-primary" />
                 <div className="min-w-0 space-y-1.5">
-                  <p className="break-all text-sm font-medium text-foreground">{state.filename}</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="break-all text-sm font-medium leading-5 text-foreground">
+                    {state.filename}
+                  </p>
+                  <p className="truncate text-xs text-muted-foreground">
                     {formatBytes(state.sizeBytes)}
                     {state.pages ? ` · ${state.pages} 页` : ''} · 已保存到{state.location}
                   </p>
@@ -198,6 +200,16 @@ export function ExportPdfDialog({
             <p className="text-center text-xs leading-relaxed text-muted-foreground">
               请重试；若持续失败，可先下载原文档。
             </p>
+            {state.detail && (
+              <details className="rounded-lg bg-muted/40 p-3">
+                <summary className="cursor-pointer text-xs text-muted-foreground">
+                  查看错误详情（可截图发给开发者）
+                </summary>
+                <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+                  {state.detail}
+                </pre>
+              </details>
+            )}
             <DialogFooter className="flex-col gap-2 sm:flex-row sm:justify-end sm:gap-2 sm:space-x-0">
               <Button className={ACTION_BUTTON} onClick={onRetry}>
                 <RotateCcw className="size-5" strokeWidth={2} />

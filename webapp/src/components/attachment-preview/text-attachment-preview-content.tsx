@@ -313,8 +313,12 @@ export function TextAttachmentPreviewContent({
           webPrinted: false,
         })
       } catch (cause) {
-        // 兜底不重复标题「导出失败」，给出可执行信息。
-        setExportState({ status: 'error', message: errorText(cause, '生成过程出错了') })
+        // message 给用户可执行信息（不重复标题）；detail 保留原始错误，供用户截图给开发者排查。
+        const detail =
+          cause instanceof Error
+            ? `${cause.name}: ${cause.message}${cause.stack ? `\n${cause.stack}` : ''}`
+            : String(cause)
+        setExportState({ status: 'error', message: errorText(cause, '生成过程出错了'), detail })
         console.error(cause, '[export-pdf] failed')
       }
     })()
