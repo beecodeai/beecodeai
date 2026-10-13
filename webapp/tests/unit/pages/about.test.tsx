@@ -130,14 +130,14 @@ describe('About page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /安卓 App/ }))
     expect(mocks.enqueueDownload).toHaveBeenCalledWith({
-      url: 'http://browser.test:9630/dl/20260816051456-server/艺爪编程-正式版-20260816051456-server.apk',
+      url: 'http://browser.test:9630/dl/20260816051456-server/beecodeai-android-prod.apk',
       filename: '艺爪编程-正式版-20260816051456-server.apk',
     })
 
     fireEvent.click(screen.getByRole('button', { name: /Windows 安装程序/ }))
     expect(mocks.enqueueDownload).toHaveBeenCalledWith({
-      url: 'http://browser.test:9630/dl/20260816051456-server/艺爪编程安装程序.exe',
-      filename: '艺爪编程安装程序.exe',
+      url: 'http://browser.test:9630/dl/20260816051456-server/beecodeai-windows-x64-setup.exe',
+      filename: '艺爪编程安装程序-20260816051456-server.exe',
     })
 
     expect(screen.getByText('艺爪编程-正式版.apk')).toBeInTheDocument()

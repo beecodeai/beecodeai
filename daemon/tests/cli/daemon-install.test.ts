@@ -19,7 +19,8 @@ const finalConfig = {
 }
 
 function enrollmentSuccess() {
-  return vi.fn(async () => Response.json(finalConfig))
+  // 注册响应只回 token；serverUrl/computerId 以配置码为准。
+  return vi.fn(async () => Response.json({ computerToken: finalConfig.computerToken }))
 }
 
 describe('daemon install orchestration', () => {

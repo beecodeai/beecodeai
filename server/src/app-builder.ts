@@ -7,7 +7,11 @@ import { readAttachmentBinary } from './attachment-binary.js'
 import { recordAuditFailure } from './audit.js'
 import { type BinaryResult, isBinaryResult } from './binary-result.js'
 import { CLIENT_IP_HEADER } from './client-ip.js'
-import { listDaemonBuildIds, readDaemonArtifactMetadata } from './daemon-artifacts.js'
+import {
+  listDaemonBuildIds,
+  readDaemonArtifactMetadata,
+  resolveArtifactDisplayName,
+} from './daemon-artifacts.js'
 import {
   buildPosixInstallBootstrap,
   buildWindowsInstallBootstrap,
@@ -459,7 +463,14 @@ export function buildApp({
       const readable = ctx.req.method === 'GET' || ctx.req.method === 'HEAD'
       const response =
         readable && artifactFiles ? ((await artifactFiles(ctx, async () => {})) ?? null) : null
-      if (response) return response
+      if (response) {
+        // 磁盘文件是 ASCII 逻辑名；下载响应按 metadata.displayName 给出中文名。
+        const displayName = resolveArtifactDisplayName(artifactsRoot, ctx.req.path)
+        if (!displayName) return response
+        const headers = new Headers(response.headers)
+        headers.set('Content-Disposition', contentDisposition(displayName, true))
+        return new Response(response.body, { status: response.status, headers })
+      }
       const requestId = ctx.req.header('x-request-id') ?? crypto.randomUUID()
       return ctx.json({ code: 'NotFound', message: 'Not found' }, 404, {
         'x-request-id': requestId,

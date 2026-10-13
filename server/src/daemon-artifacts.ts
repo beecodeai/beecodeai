@@ -19,9 +19,15 @@ const artifactTargetSchema = z.object({
   platform: z.string(),
   arch: z.string(),
   file: z.string(),
+  displayName: z.string().optional(),
   format: z.string(),
   sha256: z.string(),
   size: z.number(),
+})
+
+const artifactAppSchema = z.object({
+  file: z.string(),
+  displayName: z.string().optional(),
 })
 
 export const daemonArtifactMetadataSchema = z.object({
@@ -30,7 +36,7 @@ export const daemonArtifactMetadataSchema = z.object({
   gitSha: z.string(),
   createdAt: z.number(),
   targets: z.array(artifactTargetSchema),
-  apps: z.array(z.unknown()).optional(),
+  apps: z.array(artifactAppSchema).optional(),
 })
 
 export type DaemonArtifactMetadata = z.infer<typeof daemonArtifactMetadataSchema>
@@ -66,6 +72,22 @@ export function readDaemonArtifactMetadata(
   if (!parsed.success) return null
   if (parsed.data.buildId !== buildId) return null
   return parsed.data
+}
+
+/**
+ * 按 `/dl/<buildId>/<file>` 请求路径解析下载响应使用的中文文件名（metadata displayName）。
+ * 旧构建没有 displayName 时返回 undefined，调用方保持原始文件名。
+ */
+export function resolveArtifactDisplayName(root: string, path: string): string | undefined {
+  const match = /^\/dl\/([^/]+)\/([^/]+)$/.exec(path)
+  if (!match) return undefined
+  const [, buildId, file] = match
+  if (!buildId || !file) return undefined
+  const metadata = readDaemonArtifactMetadata(root, buildId)
+  if (!metadata) return undefined
+  const target = metadata.targets.find((candidate) => candidate.file === file)
+  if (target?.displayName) return target.displayName
+  return metadata.apps?.find((candidate) => candidate.file === file)?.displayName
 }
 
 /** 扫描制品目录得到可用 buildId，新→旧，最多 MAX_DAEMON_VERSIONS 个。目录缺失返回空数组。 */

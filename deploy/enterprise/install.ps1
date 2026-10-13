@@ -1,7 +1,7 @@
 ﻿# BeeCodeAI daemon installer, published at /dl/<buildId>/install.ps1.
 #
 # 在线: .\install.ps1 -Server <serverUrl> -Build <buildId> -Config <配置码>
-# 离线: .\install.ps1 -Config <配置码>   （脚本同目录有 metadata.json 与艺爪编程安装程序.exe）
+# 离线: .\install.ps1 -Config <配置码>   （脚本同目录有 metadata.json 与安装包）
 #Requires -Version 5.1
 [CmdletBinding()]
 param(
@@ -61,7 +61,7 @@ try {
 
   # 新安装以当前用户权限运行（安装器 RequestExecutionLevel user，零提权、不弹 UAC）。
   $process = Start-Process -FilePath $setup -ArgumentList @('/S', '--config', $Config) -Wait -PassThru
-  if ($process.ExitCode -ne 0) { Fail ('艺爪编程安装程序.exe 退出码 ' + $process.ExitCode) }
+  if ($process.ExitCode -ne 0) { Fail ($target.file + ' 退出码 ' + $process.ExitCode) }
 } finally {
   Remove-Item -Path $setup -Force -ErrorAction SilentlyContinue
 }

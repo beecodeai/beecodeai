@@ -126,5 +126,7 @@ describe('computer/installConfig authorization', () => {
     expect(response.status).toBe(200)
     const body = (await response.json()) as { computerToken: string }
     expect(body.computerToken.startsWith(`${computerId}.`)).toBe(true)
+    // 注册响应只回 token；地址以配置码为准，不再回传 serverUrl/computerId。
+    expect(Object.keys(body)).toEqual(['computerToken'])
   })
 })

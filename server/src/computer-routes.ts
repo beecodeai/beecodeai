@@ -274,11 +274,7 @@ const computerEnroll: RpcHandler = async (ctx, raw) => {
       sourceIp: ctx.sourceIp ?? null,
       requestId: ctx.requestId,
     })
-    return {
-      computerId: p.computerId,
-      serverUrl: ctx.requestOrigin ?? ctx.deps.internalUrl,
-      computerToken,
-    }
+    return { computerToken }
   })
 }
 

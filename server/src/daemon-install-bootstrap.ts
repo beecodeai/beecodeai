@@ -112,7 +112,8 @@ export function buildWindowsInstallBootstrap(
     (candidate) => candidate.target === WINDOWS_SETUP_TARGET,
   )
   if (!target) return null
-  const url = `${input.serverUrl}/dl/${input.buildId}/${encodeURIComponent(target.file)}`
+  // 磁盘文件名由打包侧断言为纯 ASCII，URL 直接拼接即可，不做编码。
+  const url = `${input.serverUrl}/dl/${input.buildId}/${target.file}`
   return (
     '\uFEFF' +
     [

@@ -154,7 +154,7 @@ test("publishes Windows as a raw daemon exe plus Setup and validates the desktop
 	const desktopAudit = join(rawDir, "beecodeai-desktop-windows-x64.audit.json");
 	writeFileSync(binary, "windows daemon\n");
 	writeFileSync(desktop, "windows desktop\n");
-	writeFileSync(join(releaseDir, "艺爪编程安装程序.exe"), "setup\n");
+	writeFileSync(join(releaseDir, "beecodeai-windows-x64-setup.exe"), "setup\n");
 	writeFileSync(metafile, '{"inputs":{}}\n');
 	writeFileSync(
 		audit,
@@ -185,9 +185,9 @@ test("publishes Windows as a raw daemon exe plus Setup and validates the desktop
 				fileSize: statSync(desktop).size,
 			},
 			setup: {
-				file: "艺爪编程安装程序.exe",
-				sha256: sha256(join(releaseDir, "艺爪编程安装程序.exe")),
-				fileSize: statSync(join(releaseDir, "艺爪编程安装程序.exe")).size,
+				file: "beecodeai-windows-x64-setup.exe",
+				sha256: sha256(join(releaseDir, "beecodeai-windows-x64-setup.exe")),
+				fileSize: statSync(join(releaseDir, "beecodeai-windows-x64-setup.exe")).size,
 			},
 		})}\n`,
 	);
@@ -204,9 +204,9 @@ test("publishes Windows as a raw daemon exe plus Setup and validates the desktop
 	});
 	assert.equal(existsSync(join(outputDir, "windows-x64.zip")), false);
 	assert.deepEqual(readdirSync(outputDir).sort(), [
+		"beecodeai-windows-x64-setup.exe",
 		"beecodeai-windows-x64.exe",
 		"metadata.json",
-		"艺爪编程安装程序.exe",
 	]);
 	// The daemon entry comes first so downstream consumers get a stable order;
 	// hostSync resolves it by target name, never by array position.
@@ -224,10 +224,11 @@ test("publishes Windows as a raw daemon exe plus Setup and validates the desktop
 			target: "windows-x64-setup",
 			platform: "windows",
 			arch: "x64",
-			file: "艺爪编程安装程序.exe",
+			file: "beecodeai-windows-x64-setup.exe",
+			displayName: "艺爪编程安装程序-20260818000000-123456789abc.exe",
 			format: "exe",
-			sha256: sha256(join(releaseDir, "艺爪编程安装程序.exe")),
-			size: statSync(join(releaseDir, "艺爪编程安装程序.exe")).size,
+			sha256: sha256(join(releaseDir, "beecodeai-windows-x64-setup.exe")),
+			size: statSync(join(releaseDir, "beecodeai-windows-x64-setup.exe")).size,
 		},
 	]);
 });
@@ -332,7 +333,7 @@ test("publishes Windows raw-only when no Setup artifact exists", () => {
 		createdAt: 1789000000000,
 	});
 	assert.deepEqual(metadata.targets.map((entry) => entry.target), ["windows-x64"]);
-	assert.equal(existsSync(join(outputDir, "艺爪编程安装程序.exe")), false);
+	assert.equal(existsSync(join(outputDir, "beecodeai-windows-x64-setup.exe")), false);
 });
 
 test("skips Windows Setup even when a stale Setup exists in releaseDir", () => {
@@ -344,7 +345,7 @@ test("skips Windows Setup even when a stale Setup exists in releaseDir", () => {
 	mkdirSync(releaseDir, { recursive: true });
 	const binary = join(rawDir, "beecodeai-windows-x64.exe");
 	writeFileSync(binary, "windows daemon\n");
-	writeFileSync(join(releaseDir, "艺爪编程安装程序.exe"), "stale setup\n");
+	writeFileSync(join(releaseDir, "beecodeai-windows-x64-setup.exe"), "stale setup\n");
 	writeFileSync(
 		join(rawDir, "beecodeai-windows-x64.audit.json"),
 		JSON.stringify({
@@ -369,7 +370,7 @@ test("skips Windows Setup even when a stale Setup exists in releaseDir", () => {
 		createdAt: 1789000000000,
 	});
 	assert.deepEqual(metadata.targets.map((entry) => entry.target), ["windows-x64"]);
-	assert.equal(existsSync(join(outputDir, "艺爪编程安装程序.exe")), false);
+	assert.equal(existsSync(join(outputDir, "beecodeai-windows-x64-setup.exe")), false);
 });
 
 function makeImageArchive(archivePath, { manifest, blobs }) {

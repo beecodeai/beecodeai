@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { assertAsciiArtifactFileNames } from "./daemon-artifacts.mjs";
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const buildIdPattern = /^\d{14}-[0-9a-f]{12}$/;
@@ -222,7 +223,8 @@ export function releaseEnterprise({
 		assertFile(source, `dist/app/${name}.apk`);
 		apps.push({
 			name,
-			file: `艺爪编程-${name === "prod" ? "正式版" : "开发版"}-${buildId}.apk`,
+			file: `beecodeai-android-${name}.apk`,
+			displayName: `艺爪编程-${name === "prod" ? "正式版" : "开发版"}-${buildId}.apk`,
 			sha256: sha256(source),
 			size: statSync(source).size,
 		});
@@ -235,6 +237,7 @@ export function releaseEnterprise({
 		targets: baseMetadata.targets,
 		apps,
 	};
+	assertAsciiArtifactFileNames(metadata);
 
 	const enterpriseRoot = join(distDir, "enterprise");
 	const finalDir = join(enterpriseRoot, `beecodeai-enterprise-${buildId}`);

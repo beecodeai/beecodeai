@@ -31,8 +31,6 @@ export function mergeInstallRollbackError(
 }
 
 const enrollSuccess = z.object({
-  computerId: z.number().int().positive().safe(),
-  serverUrl: z.string().url(),
   computerToken: z.string().regex(/^[1-9][0-9]*\.[A-Za-z0-9_-]{43}$/),
 })
 
@@ -113,10 +111,12 @@ async function enrollComputer(
   }
   const parsed = enrollSuccess.safeParse(raw)
   if (!parsed.success) throw new Error('Enrollment returned an invalid success response')
-  const finalConfig = parseComputerConfig(parsed.data) as ComputerConfig
-  if (finalConfig.computerId !== install.computerId || finalConfig.serverUrl !== install.serverUrl)
-    throw new Error('Enrollment response identity does not match install config')
-  return finalConfig
+  // 落盘地址以配置码为准：注册响应只回 token，token 内嵌 computerId 由 parseComputerConfig 机械校验。
+  return parseComputerConfig({
+    computerId: install.computerId,
+    serverUrl: install.serverUrl,
+    computerToken: parsed.data.computerToken,
+  }) as ComputerConfig
 }
 
 export async function installDaemon(

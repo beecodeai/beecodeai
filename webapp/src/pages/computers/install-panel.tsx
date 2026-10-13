@@ -198,7 +198,7 @@ export function InstallPanel({
   const posixCommand = result.installCommand.posix
   const windowsCommand = result.installCommand.windows
   const configCode = result.daemonInstallConfig
-  const setupExeUrl = `${downloadBase}/dl/${buildId}/艺爪编程安装程序.exe`
+  const setupExeUrl = `${downloadBase}/dl/${buildId}/beecodeai-windows-x64-setup.exe`
 
   return (
     <div className="space-y-4 px-4 pb-4 pt-1">
@@ -247,7 +247,7 @@ export function InstallPanel({
               onClick={() =>
                 void enqueueDownload({
                   url: setupExeUrl,
-                  filename: '艺爪编程安装程序.exe',
+                  filename: `艺爪编程安装程序-${buildId}.exe`,
                 }).catch(() => toast.error('下载失败'))
               }
             >

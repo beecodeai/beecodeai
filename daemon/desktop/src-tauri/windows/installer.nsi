@@ -12,7 +12,7 @@
   !error "WEBVIEW2_LOADER_DLL is required"
 !endif
 !ifndef OUTFILE
-  !define OUTFILE "艺爪编程安装程序.exe"
+  !define OUTFILE "beecodeai-windows-x64-setup.exe"
 !endif
 !ifndef BUILD_ID
   !error "BUILD_ID is required"
