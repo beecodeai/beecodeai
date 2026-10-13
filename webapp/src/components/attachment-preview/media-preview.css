@@ -1,0 +1,12 @@
+/*
+ * 进度条拖拽跳动修复（视频 / 音频共用）。
+ *
+ * Neutral 皮肤在 .media-slider 上给 --media-slider-fill / --media-slider-buffer 定义了 0.1s 过渡，
+ * 并在 [data-dragging] 期间关掉它；但松手瞬间进度圆点从 --media-slider-pointer 切回
+ * --media-slider-fill，而该值此时仍是拖动前的位置，于是圆点先跳回原位、再动画到目标位置。
+ * seek 期间同样关掉这个过渡，让填充直接落到目标位置；正常播放仍保留平滑过渡。
+ * data-seeking 是官方皮肤自带的状态，只有进度条（视频/音频）会命中，音量条不会。
+ */
+.media-slider[data-seeking] {
+  transition-duration: 0s;
+}
