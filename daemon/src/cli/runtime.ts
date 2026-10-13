@@ -70,6 +70,8 @@ export class CliRuntime {
     this.stdout = invocation.stdout ?? { write: () => undefined }
     this.stderr = invocation.stderr ?? { write: () => undefined }
     this.fetchImpl = invocation.fetch ?? globalThis.fetch
+    // 方法版 fetch 依赖 this（记录 requests）；作为值传给子服务会丢 this，这里绑定一次。
+    this.fetch = this.fetch.bind(this)
     this.attachmentFetchImpl = invocation.attachmentFetch
     this.signal = invocation.signal
   }
