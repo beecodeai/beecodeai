@@ -16,6 +16,7 @@ import { type Dirent, existsSync, readdirSync, readFileSync, statSync } from 'no
 import { cpus, homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { zstdDecompressSync } from 'node:zlib'
+import { getBeecodeaiDir } from '../env-config'
 import { resolveSelfInvocation } from './self-invocation'
 import { formatDateInTimezone, startOfDayEpochMs } from './usage-date'
 import type {
@@ -411,7 +412,10 @@ function defaultShardRunner(): DeepSeekHarnessShardRunner {
       if (request.maxFileBytes !== undefined) {
         args.push('--max-file-bytes', String(request.maxFileBytes))
       }
-      const child = spawn(executable, args, { stdio: ['pipe', 'pipe', 'pipe'] })
+      const child = spawn(executable, args, {
+        cwd: getBeecodeaiDir(),
+        stdio: ['pipe', 'pipe', 'pipe'],
+      })
       const stdout: Buffer[] = []
       const stderr: Buffer[] = []
       let stdoutBytes = 0

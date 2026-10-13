@@ -62,6 +62,7 @@ vi.mock('../../../src/runtime/worker/runtime-worker-supervisor.js', () => ({
   },
 }))
 
+import { getBeecodeaiDir, getEnv } from '../../../src/env-config'
 import {
   createRuntimeWorkerSession,
   setRuntimeWorkerDaemonBaseUrl,
@@ -189,8 +190,8 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
       )
       expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_AGENT_ID')
       expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_TASK_ID')
-      expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_ENV')
-      expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_DIR')
+      expect(spawnOptions.env.BEECODEAI_ENV).toBe(getEnv())
+      expect(spawnOptions.env.BEECODEAI_DIR).toBe(getBeecodeaiDir())
       expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_DB_PATH')
       expect(spawnOptions.env).not.toHaveProperty('BEECODEAI_PORT')
       expect(spawnOptions.env).not.toHaveProperty('PORT')

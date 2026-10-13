@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { unlinkSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { getBeecodeaiDir } from '../../env-config'
+import { getBeecodeaiDir, getEnv } from '../../env-config'
 import type { RuntimeResourceScope } from '../../resources/interface'
 import { getAgentWorkdirLoginEnvironment } from '../../services/login-shell'
 import { renderGuardWrappers } from '../../services/real-bin'
@@ -161,7 +161,11 @@ export async function createRuntimeWorkerSession(
         {
           stdio: ['ignore', 'inherit', 'inherit'],
           cwd: options.workdir,
-          env: loginEnvironment,
+          env: {
+            ...loginEnvironment,
+            BEECODEAI_ENV: getEnv(),
+            BEECODEAI_DIR: daemonDataDir,
+          },
         },
       )
     },

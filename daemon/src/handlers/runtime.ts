@@ -152,7 +152,8 @@ const buildAgentModelOptions: RpcHandler<
 
   // ── CodeBuddy 路径 ──────────────────────────────────────────
   try {
-    const identity = await resolveCodeBuddyIdentity()
+    const cwd = getBeecodeaiDir()
+    const identity = await resolveCodeBuddyIdentity({ cwd })
     if (!identity) {
       return {
         ...base,
@@ -173,7 +174,7 @@ const buildAgentModelOptions: RpcHandler<
 
     // 创建临时 session，仅用于查询可用模型列表
     const session = unstable_v2_createSession({
-      cwd: process.cwd(),
+      cwd,
       pathToCodebuddyCode: launch.path,
       ...(launch.executable ? { executable: launch.executable } : {}),
       permissionMode: 'bypassPermissions',

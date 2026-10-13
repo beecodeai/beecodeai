@@ -211,6 +211,7 @@ describe('buildServiceInspection', () => {
     )
     expect(service.content).toMatch(/^User=alice$/m)
     expect(service.content).toMatch(/^Environment=BEECODEAI_ENV=v6-test1$/m)
+    expect(service.content).toMatch(/^WorkingDirectory=\/home\/alice\/\.beecodeai-v6-test1$/m)
   })
 
   it('builds the launchd definition for macOS', () => {
@@ -224,6 +225,9 @@ describe('buildServiceInspection', () => {
     expect(service.name).toBe('com.beecodeai.daemon.v6')
     expect(service.path).toBe('/Library/LaunchDaemons/com.beecodeai.daemon.v6.plist')
     expect(service.content).toContain('<string>/Users/alice/.beecodeai-v6/bin/beecodeai</string>')
+    expect(service.content).toContain(
+      '<key>WorkingDirectory</key>\n\t<string>/Users/alice/.beecodeai-v6</string>',
+    )
   })
 
   it('builds the scheduled task definition for Windows', () => {

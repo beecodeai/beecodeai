@@ -232,7 +232,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
                 typeof unread.injectedCount === 'number' ? unread.injectedCount : 0
               const throughEventId =
                 typeof unread.throughEventId === 'number' ? unread.throughEventId : 0
-              const draftPath = heldReplyDraftPath(services.runtime.cwd || process.cwd(), taskId)
+              const draftPath = heldReplyDraftPath(services.runtime.cwd, taskId)
               mkdirSync(dirname(draftPath), { recursive: true })
               writeFileSync(draftPath, content, 'utf8')
               const detail =
@@ -261,7 +261,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
             pickFields(data as Record<string, unknown>, COMMENT_CREATE_FIELDS),
           )
           if (opts.contentFile) {
-            const draftPath = heldReplyDraftPath(services.runtime.cwd || process.cwd(), taskId)
+            const draftPath = heldReplyDraftPath(services.runtime.cwd, taskId)
             if (resolve(opts.contentFile) === resolve(draftPath)) {
               try {
                 rmSync(draftPath, { force: true })

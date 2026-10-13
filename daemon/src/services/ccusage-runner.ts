@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { getBeecodeaiDir } from '../env-config'
 import { getLoginEnvironment } from './login-shell'
 import type { CcusageSource, UsageCommandRunner } from './usage-report'
 
@@ -117,7 +118,7 @@ function executeCommand(
   spawnCommand: SpawnCommand,
   getEnvironment: (cwd: string) => Promise<Readonly<Record<string, string>>>,
 ): Promise<string> {
-  const cwd = process.env.HOME || process.cwd()
+  const cwd = getBeecodeaiDir()
   return getEnvironment(cwd).then(
     (env) =>
       new Promise((resolve, reject) => {
