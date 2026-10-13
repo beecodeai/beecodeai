@@ -146,7 +146,15 @@ function Restore-TaskState {
     if ($wasEnabled) { Enable-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue | Out-Null }
     else { Disable-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue | Out-Null }
   }
-  if ($wasRunning) { Start-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue | Out-Null }
+  if ($wasRunning) {
+    Start-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue | Out-Null
+    for ($i = 0; $i -lt 20; $i++) {
+      Start-Sleep -Milliseconds 250
+      $current = Get-Task
+      if ($null -ne $current -and [string]$current.State -eq 'Running') { break }
+      if ($i -eq 19) { Start-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue | Out-Null }
+    }
+  }
   Remove-Item -LiteralPath $taskStateFile -Force -ErrorAction SilentlyContinue
 }
 
@@ -168,9 +176,9 @@ switch ($Phase) {
     New-Item -ItemType Directory -Force -Path $staging | Out-Null
   }
   'stop' {
-    Stop-DaemonViaCli
-    # 先记录原有任务状态，失败回滚时恢复；再禁用任务，避免切换期间被重新拉起。
+    # 必须在停止任务之前记录原有启用/运行状态，失败回滚才能恢复。
     Save-TaskState
+    Stop-DaemonViaCli
     Disable-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue | Out-Null
     Stop-Desktop
     Wait-DesktopStopped

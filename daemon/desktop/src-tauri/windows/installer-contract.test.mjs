@@ -97,6 +97,14 @@ test('resets the installer working directory before moving the staging directory
   assert.ok(staging >= 0 && reset > staging && swap > reset)
 })
 
+test('records the task state before stopping it and waits for restart on rollback', () => {
+  const stopStart = script.indexOf("'stop' {")
+  const save = script.indexOf('Save-TaskState', stopStart)
+  const stopCli = script.indexOf('Stop-DaemonViaCli', stopStart)
+  assert.ok(save >= 0 && stopCli > save)
+  assert.match(script, /if \(\$wasRunning\) \{[\s\S]*Start-ScheduledTask[\s\S]*\$i -eq 19/)
+})
+
 test('unconfigured Setup leaves the daemon task disabled while keeping Desktop separate', () => {
   assert.doesNotMatch(script, /function Test-DaemonConfigured/)
   assert.doesNotMatch(script, /function Set-DaemonTaskForConfiguration/)
