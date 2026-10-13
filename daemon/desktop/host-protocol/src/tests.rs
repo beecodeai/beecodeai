@@ -233,47 +233,128 @@ fn task_definition_comparison_covers_generator_fields() {
         mutate(&mut changed);
         assert!(!same_task_definition(&expected, &changed, "winadmin"));
     }
-    // 任务缺失（导出 null）由调用方判为 changed，这里覆盖解析：缺失字段取默认值。
-    let parsed = parse_task_definition(br#"{"taskName":"BeeCodeAI Daemon v6"}"#)
+    // 缺失字段取默认值，比较自然判为需要重注册。
+    let parsed = parse_task_definition(b"<Task><Settings></Settings></Task>")
         .unwrap()
         .expect("definition");
     assert!(!same_task_definition(&expected, &parsed, "winadmin"));
 }
 
 #[test]
-fn powershell_encoded_command_matches_known_vector() {
-    assert_eq!(encode_powershell_command("echo"), "ZQBjAGgAbwA=");
+fn decode_scheduled_task_output_handles_bom_variants() {
+    let xml = "<Task><Settings><Enabled>true</Enabled></Settings></Task>";
+    // 管道/重定向：UTF-8 无 BOM。
+    assert_eq!(decode_scheduled_task_output(xml.as_bytes()), xml);
+    // UTF-8 带 BOM。
+    let mut utf8_bom = vec![0xEF, 0xBB, 0xBF];
+    utf8_bom.extend_from_slice(xml.as_bytes());
+    assert_eq!(decode_scheduled_task_output(&utf8_bom), xml);
+    // 桌面/PowerShell：UTF-16LE 带 BOM。
+    let mut utf16le = vec![0xFF, 0xFE];
+    for unit in xml.encode_utf16() {
+        utf16le.extend_from_slice(&unit.to_le_bytes());
+    }
+    assert_eq!(decode_scheduled_task_output(&utf16le), xml);
+    // UTF-16BE 带 BOM。
+    let mut utf16be = vec![0xFE, 0xFF];
+    for unit in xml.encode_utf16() {
+        utf16be.extend_from_slice(&unit.to_be_bytes());
+    }
+    assert_eq!(decode_scheduled_task_output(&utf16be), xml);
 }
 
-#[test]
-fn powershell_quote_wraps_and_escapes_single_quotes() {
-    assert_eq!(
-        powershell_quote("BeeCodeAI Daemon v6"),
-        "'BeeCodeAI Daemon v6'"
-    );
-    assert_eq!(powershell_quote("it's"), "'it''s'");
-}
-
-#[test]
-fn parse_task_definition_handles_null_and_object() {
-    assert_eq!(parse_task_definition(b"null").unwrap(), None);
-    let parsed = parse_task_definition(
-        br#"{"taskName":"BeeCodeAI Daemon v6","hostExecutablePath":"C:/x/beecodeai-desktop.exe","arguments":"--daemon-host","workingDirectory":"C:/x","runLevel":"Limited"}"#,
+/// 与 `sample_definition` 字段一一对应的已注册 Task XML。
+fn sample_task_xml() -> &'static str {
+    concat!(
+        "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">",
+        "<RegistrationInfo><Description>BeeCodeAI user daemon</Description>",
+        "<URI>\\BeeCodeAI Daemon v6</URI></RegistrationInfo>",
+        "<Triggers><LogonTrigger><UserId>win11-test\\winadmin</UserId></LogonTrigger></Triggers>",
+        "<Principals><Principal id=\"Author\">",
+        "<UserId>win11-test\\winadmin</UserId>",
+        "<LogonType>InteractiveToken</LogonType>",
+        "<RunLevel>LeastPrivilege</RunLevel>",
+        "</Principal></Principals>",
+        "<Settings><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>",
+        "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>",
+        "<StartWhenAvailable>true</StartWhenAvailable>",
+        "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>",
+        "<RestartOnFailure><Interval>PT1M</Interval><Count>3</Count></RestartOnFailure>",
+        "</Settings>",
+        "<Actions><Exec><Command>C:\\Users\\U\\AppData\\Local\\BeeCodeAI\\beecodeai-desktop.exe</Command>",
+        "<Arguments>--daemon-host</Arguments>",
+        "<WorkingDirectory>C:\\Users\\U\\AppData\\Local\\BeeCodeAI</WorkingDirectory>",
+        "</Exec></Actions></Task>"
     )
-    .unwrap()
-    .expect("definition");
-    assert_eq!(parsed.arguments, "--daemon-host");
-    assert_eq!(parsed.run_level, "Limited");
-    assert!(parse_task_definition(b"not json").is_err());
 }
 
 #[test]
-fn export_task_definition_script_uses_xml_convert_for_iso8601_durations() {
-    // Get-ScheduledTask 在 PS 5.1 返回 "PT0S"/"PT1M" 字符串，[TimeSpan] 强转必失败。
-    let script = export_task_definition_script("BeeCodeAI Daemon v6");
+fn parse_task_definition_extracts_schtasks_xml_fields() {
+    let parsed = parse_task_definition(sample_task_xml().as_bytes())
+        .unwrap()
+        .expect("definition");
+    assert_eq!(parsed.task_name, "BeeCodeAI Daemon v6");
+    assert_eq!(
+        parsed.host_executable_path,
+        "C:\\Users\\U\\AppData\\Local\\BeeCodeAI\\beecodeai-desktop.exe"
+    );
+    assert_eq!(parsed.arguments, "--daemon-host");
+    assert_eq!(
+        parsed.working_directory,
+        "C:\\Users\\U\\AppData\\Local\\BeeCodeAI"
+    );
+    assert_eq!(parsed.run_level, "Limited");
+    assert_eq!(parsed.logon_type, "Interactive");
+    assert!(parsed.trigger_at_logon);
+    assert!(parsed.start_when_available);
+    assert!(parsed.allow_start_if_on_batteries);
+    assert!(parsed.dont_stop_if_going_on_batteries);
+    assert!(parsed.execution_time_limit_zero);
+    assert_eq!(parsed.restart_count, 3);
+    assert_eq!(parsed.restart_interval_minutes, 1);
+    assert_eq!(parsed.description, "BeeCodeAI user daemon");
+    assert_eq!(parsed.user_id, "win11-test\\winadmin");
+    assert_eq!(parsed.trigger_user_id, "win11-test\\winadmin");
+}
 
-    assert!(script.contains("Get-ScheduledTask"));
-    assert!(script.contains("[System.Xml.XmlConvert]::ToTimeSpan"));
-    assert!(!script.contains("[TimeSpan]$settings"));
-    assert!(script.contains("'BeeCodeAI Daemon v6'"));
+#[test]
+fn parsed_schtasks_xml_matches_generator_definition() {
+    let parsed = parse_task_definition(sample_task_xml().as_bytes())
+        .unwrap()
+        .expect("definition");
+    assert!(same_task_definition(
+        &sample_definition(),
+        &parsed,
+        "winadmin"
+    ));
+}
+
+#[test]
+fn parse_task_definition_returns_none_without_task_root() {
+    assert_eq!(parse_task_definition(b"").unwrap(), None);
+    assert_eq!(
+        parse_task_definition(b"ERROR: The system cannot find the file specified.").unwrap(),
+        None
+    );
+}
+
+#[test]
+fn parse_task_definition_survives_missing_fields_with_defaults() {
+    let parsed = parse_task_definition(b"<Task><Settings></Settings></Task>")
+        .unwrap()
+        .expect("definition");
+    assert_eq!(parsed.run_level, "");
+    assert_eq!(parsed.restart_count, 0);
+    assert_eq!(parsed.restart_interval_minutes, 0);
+    assert!(!parsed.trigger_at_logon);
+}
+
+#[test]
+fn parse_task_definition_decodes_xml_entities() {
+    let xml =
+        "<Task><Actions><Exec><Command>C:\\A&amp;B\\x&lt;y&gt;.exe</Command></Exec></Actions></Task>";
+    let parsed = parse_task_definition(xml.as_bytes())
+        .unwrap()
+        .expect("definition");
+    assert_eq!(parsed.host_executable_path, "C:\\A&B\\x<y>.exe");
 }

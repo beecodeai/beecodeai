@@ -487,24 +487,16 @@ fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
     fs::write(quit_marker_path(), b"quit\n").map_err(|error| error.to_string())?;
     run_daemon_cli_with_timeout(&["daemon", "stop"], DAEMON_ACTION_TIMEOUT)?;
     let run_name = format!("BeeCodeAI {}", deployment()?);
-    let remove_run = format!(
-        "Remove-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name '{}' -ErrorAction SilentlyContinue",
-        run_name
-    );
-    let autostart = hidden_command(OsStr::new("powershell.exe"))
+    // 自启动项可能本就不存在；reg delete 对缺失值返回非零，按 best-effort 忽略（与旧 PowerShell SilentlyContinue 一致）。
+    let _ = hidden_command(OsStr::new("reg.exe"))
         .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            remove_run.as_str(),
+            "delete",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            run_name.as_str(),
+            "/f",
         ])
-        .status()
-        .map_err(|error| error.to_string())?;
-    if !autostart.success() {
-        return Err(format!("disable desktop autostart failed: {autostart}"));
-    }
+        .status();
     app.exit(0);
     Ok(())
 }
