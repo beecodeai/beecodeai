@@ -138,6 +138,8 @@ function SpreadsheetView({ buffer }: { buffer: ArrayBuffer }) {
     let cancelled = false
     void (async () => {
       try {
+        // 用 @e965/xlsx（社区维护的 SheetJS 转发包）：npm 上的官方 xlsx 停在旧版，
+        // 官方 0.20.3 只在 CDN 分发；不把压缩包 vendor 进仓库。升级前先与官方 CDN 产物比对。
         const XLSX = await import('@e965/xlsx')
         const wb = XLSX.read(new Uint8Array(buffer), { type: 'array' })
         const parsed: SheetData[] = wb.SheetNames.map((name) => {
