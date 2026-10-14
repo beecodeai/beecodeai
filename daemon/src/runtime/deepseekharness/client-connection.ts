@@ -1,6 +1,7 @@
 import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { win32 } from 'node:path'
+import { resolveNodeScriptEntry } from '../external-product'
 import {
   terminateDeepSeekHarnessProcess,
   withDeepSeekHarnessInitializeTimeout,
@@ -154,21 +155,22 @@ export function buildDeepSeekHarnessSpawnOptions(options: {
   const extension = win32.extname(options.executable).toLowerCase()
   const isWindowsNpmShim = extension === '.cmd' || extension === '.bat'
   const args = ['--profile', 'acp', '--patch', options.patchPath]
+  // dsh's bin is a `#!/usr/bin/env node` script. Start it with the engine Node
+  // explicitly so the task workdir's PATH (.mise.toml project Node) cannot
+  // hijack the shebang. Windows keeps the npm .cmd shim's known JS entry.
+  const entry = isWindowsNpmShim
+    ? win32.join(
+        win32.dirname(options.executable),
+        'node_modules',
+        '@deepseek-ai',
+        'dsh',
+        'lib',
+        'bin.js',
+      )
+    : resolveNodeScriptEntry(options.executable)
   return {
-    executable: isWindowsNpmShim ? options.nodeExecutable : options.executable,
-    args: isWindowsNpmShim
-      ? [
-          win32.join(
-            win32.dirname(options.executable),
-            'node_modules',
-            '@deepseek-ai',
-            'dsh',
-            'lib',
-            'bin.js',
-          ),
-          ...args,
-        ]
-      : args,
+    executable: entry ? options.nodeExecutable : options.executable,
+    args: entry ? [entry, ...args] : args,
     cwd: options.workdir,
     env: {
       ...options.env,

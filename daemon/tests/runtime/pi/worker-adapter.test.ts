@@ -7,7 +7,7 @@ import type { ResolvedWorkerConfig } from '../../../src/runtime/worker/worker-pr
 const mocks = vi.hoisted(() => {
   return {
     resolveExternalProduct: vi.fn(),
-    resolveWindowsNpmShim: vi.fn(),
+    resolveNodeScriptEntry: vi.fn(),
     rpcOptions: undefined as Record<string, unknown> | undefined,
     rpcRequest: vi.fn(),
     rpcClose: vi.fn(async () => undefined),
@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('../../../src/runtime/external-product', () => ({
   resolveExternalProduct: mocks.resolveExternalProduct,
-  resolveWindowsNpmShim: mocks.resolveWindowsNpmShim,
+  resolveNodeScriptEntry: mocks.resolveNodeScriptEntry,
 }))
 
 vi.mock('../../../src/runtime/pi/rpc-client', () => ({
@@ -94,7 +94,7 @@ beforeEach(() => {
     if (command === 'node') return { executable: '/usr/local/bin/node', version: '24.21.0' }
     return { executable: '/usr/local/bin/pi', version: '0.84.4' }
   })
-  mocks.resolveWindowsNpmShim.mockReturnValue(undefined)
+  mocks.resolveNodeScriptEntry.mockReturnValue(undefined)
 })
 
 afterEach(() => {
@@ -140,18 +140,17 @@ describe('Pi Worker adapter', () => {
     await session.close()
   })
 
-  it('launches the npm shim entry through node when resolveWindowsNpmShim matches', async () => {
-    mocks.resolveWindowsNpmShim.mockReturnValue({
-      entry:
-        'C:\\Users\\guysk\\.local\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js',
-    })
+  it('launches the resolved Node script entry through the engine node', async () => {
+    mocks.resolveNodeScriptEntry.mockReturnValue(
+      '/home/user/.local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
+    )
 
     const session = await createPiWorkerSession(config())
 
     expect(mocks.rpcOptions).toMatchObject({ executable: '/usr/local/bin/node' })
     const args = mocks.rpcOptions?.args as string[]
     expect(args[0]).toBe(
-      'C:\\Users\\guysk\\.local\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js',
+      '/home/user/.local/lib/node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js',
     )
     expect(args[1]).toBe('--mode')
     await session.close()

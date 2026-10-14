@@ -19,6 +19,9 @@ import { createCodeBuddyWorkerSession } from '../../../src/runtime/codebuddy/wor
 
 const sessionRoot = `${process.cwd()}/tmp/codebuddy-test`
 const defaultWorkdir = `${sessionRoot}/workspace/a`
+const engineNode = '/usr/local/bin/node'
+const runtimeEntry = `${sessionRoot}/lib/node_modules/@tencent-ai/codebuddy-code/bin/codebuddy`
+const runtimeExecutable = `${sessionRoot}/bin/codebuddy`
 const config: WorkerStartConfig = {
   runtimeType: 'codebuddy',
   sessionId: 138811,
@@ -26,8 +29,8 @@ const config: WorkerStartConfig = {
   agentId: 529838,
   workdir: defaultWorkdir,
   messageStorePath: '/messages/a.sqlite',
-  sessionDir: `${sessionRoot}/138811`,
-  runtimeExecutable: '/home/user/.local/bin/codebuddy',
+  runtimeExecutable,
+  runtimeNodeExecutable: engineNode,
   codebuddyIdentityEnv: {
     HOME: `${sessionRoot}/home`,
     CODEBUDDY_CONFIG_DIR: `${sessionRoot}/config`,
@@ -80,6 +83,10 @@ describe('createCodeBuddyWorkerSession', () => {
     mockCreateSession.mockImplementation(() => sessionStub())
     mockResumeSession.mockImplementation(() => sessionStub())
     mkdirSync(defaultWorkdir, { recursive: true })
+    mkdirSync(`${sessionRoot}/lib/node_modules/@tencent-ai/codebuddy-code/bin`, { recursive: true })
+    writeFileSync(runtimeEntry, '#!/usr/bin/env node\n')
+    mkdirSync(`${sessionRoot}/bin`, { recursive: true })
+    symlinkSync(runtimeEntry, runtimeExecutable)
   })
   afterEach(() => rmSync(sessionRoot, { recursive: true, force: true }))
 
@@ -116,7 +123,7 @@ describe('createCodeBuddyWorkerSession', () => {
 
     expect(mockCreateSession).toHaveBeenCalledWith(
       expect.objectContaining({
-        executable: 'node',
+        executable: engineNode,
         pathToCodebuddyCode:
           'C:\\Users\\tester\\AppData\\Roaming\\npm\\node_modules\\@tencent-ai\\codebuddy-code\\bin\\codebuddy',
       }),
@@ -131,7 +138,8 @@ describe('createCodeBuddyWorkerSession', () => {
     expect(mockCreateSession).toHaveBeenCalledWith(
       expect.objectContaining({
         cwd: defaultWorkdir,
-        pathToCodebuddyCode: `${process.cwd()}/tmp/codebuddy-test/138811/codebuddy.exe`,
+        pathToCodebuddyCode: runtimeEntry,
+        executable: engineNode,
         model: 'model-a',
         sessionId: expect.any(String),
         permissionMode: 'bypassPermissions',

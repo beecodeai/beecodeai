@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtempSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { startDeepSeekHarnessMockProvider } from '../../../scripts/deepseekharness-verify/assembly-probe'
 import { createDeepSeekHarnessConnection } from '../../../src/runtime/deepseekharness/client-connection'
 import { materializeDeepSeekHarnessLaunch } from '../../../src/runtime/deepseekharness/config'
@@ -22,16 +23,16 @@ import { getLoginEnvironment } from '../../../src/services/login-shell'
  */
 
 const PROBE_TIMEOUT_MS = 120_000
+// Engine resolution defaults to the deployment data root; set it before the
+// top-level resolve so this real-dsh test is not silently skipped.
+const beecodeaiDir = mkdtempSync(join(tmpdir(), 'beecodeai-dsh-interrupt-'))
+process.env.BEECODEAI_DIR = beecodeaiDir
+
 const product = await resolveDeepSeekHarnessProduct().catch(() => undefined)
 if (!product) console.warn('[deepseekharness interrupt-consumed] skipped: dsh is not installed')
 
-let beecodeaiDir: string | undefined
-beforeAll(async () => {
-  beecodeaiDir = await mkdtemp(join(tmpdir(), 'beecodeai-dsh-interrupt-'))
-  process.env.BEECODEAI_DIR = beecodeaiDir
-})
 afterAll(async () => {
-  if (beecodeaiDir) await rm(beecodeaiDir, { recursive: true, force: true })
+  await rm(beecodeaiDir, { recursive: true, force: true })
 })
 
 function raw(outputs: RuntimeOutput[]): Array<Record<string, unknown>> {

@@ -377,7 +377,10 @@ export class ToolInstaller {
       this.dependencies.resolveVersion('node', initialEnv),
       this.dependencies.resolveVersion('npm', initialEnv),
     ])
-    if (node && npm) return initialEnv
+    // Reuse an existing Node only when it satisfies the engine compatibility
+    // bound (the strictest consumer is DeepSeek Harness: ^22.19 || >=24);
+    // otherwise install the pinned product Node below.
+    if (node && npm && isDeepSeekHarnessNodeVersionSupported(node)) return initialEnv
 
     await this.dependencies.run(
       nodeInstallCommand(this.dependencies.platform, this.dependencies.arch),
@@ -392,6 +395,9 @@ export class ToolInstaller {
       this.dependencies.resolveVersion('npm', env),
     ])
     if (!installedNode || !installedNpm) throw new Error('Node.js was installed but is unavailable')
+    if (!isDeepSeekHarnessNodeVersionSupported(installedNode)) {
+      throw new Error(`Node.js was installed but is not compatible: ${installedNode}`)
+    }
     return env
   }
 }

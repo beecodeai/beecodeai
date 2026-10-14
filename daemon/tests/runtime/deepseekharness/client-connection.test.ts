@@ -1,4 +1,7 @@
 import { EventEmitter } from 'node:events'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -55,6 +58,31 @@ describe('DeepSeek Harness spawn contract', () => {
       DSH_TELEMETRY_DISABLED: '1',
     })
     expect(result.env).not.toHaveProperty('DSH_HOME')
+  })
+
+  it('runs a POSIX dsh bin symlink through the engine Node and its real JS entry', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-spawn-'))
+    try {
+      const entry = join(dir, 'lib', 'node_modules', '@deepseek-ai', 'dsh', 'lib', 'bin.js')
+      mkdirSync(dirname(entry), { recursive: true })
+      writeFileSync(entry, '#!/usr/bin/env node\n')
+      const shim = join(dir, 'bin', 'dsh')
+      mkdirSync(dirname(shim), { recursive: true })
+      symlinkSync(entry, shim)
+
+      const result = buildDeepSeekHarnessSpawnOptions({
+        env: { HOME: '/home/user', PATH: '/usr/bin' },
+        workdir: '/workspace',
+        executable: shim,
+        nodeExecutable: '/usr/bin/node',
+        patchPath: '/private/launch.yml',
+      })
+
+      expect(result.executable).toBe('/usr/bin/node')
+      expect(result.args).toEqual([entry, '--profile', 'acp', '--patch', '/private/launch.yml'])
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it.each(['dsh.cmd', 'dsh.BAT'])(

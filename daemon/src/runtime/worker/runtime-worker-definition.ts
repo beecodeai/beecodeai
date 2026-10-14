@@ -219,8 +219,8 @@ async function buildCodeBuddy(
   if (!identity)
     throw new Error('CodeBuddy is unavailable: codebuddy is not installed or could not be started')
   return baseConfig('codebuddy', options, path, context, {
-    sessionDir: join(getBeecodeaiDir(), 'codebuddy-executables', String(options.sessionId)),
     runtimeExecutable: identity.executable,
+    runtimeNodeExecutable: identity.nodeExecutable,
     codebuddyIdentityEnv: identity.identityEnvironment,
   })
 }
@@ -308,7 +308,7 @@ export const managedRuntimeWorkerDefinitions = {
   }),
   codebuddy: define('codebuddy', buildCodeBuddy, loadCodeBuddy, {
     providerEnvLabel: 'CodeBuddy',
-    cleanPrivateFiles: (config) => cleanDirectory(config, 'sessionDir'),
+    cleanPrivateFiles: noPrivateFileCleanup,
   }),
   goose: define('goose', buildGoose, loadGoose, {
     providerEnvLabel: 'Goose',

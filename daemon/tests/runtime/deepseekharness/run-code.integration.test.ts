@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtempSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 import {
   createDeepSeekHarnessConnection,
   type DeepSeekHarnessConnection,
@@ -27,16 +28,16 @@ import { getLoginEnvironment } from '../../../src/services/login-shell'
  * `tool_result` (v4 moved `toolCallId`/`isError`/`content` onto `message`).
  */
 
+// Engine resolution defaults to the deployment data root; set it before the
+// top-level resolve so this real-dsh test is not silently skipped.
+const dataDir = mkdtempSync(join(tmpdir(), 'beecodeai-dsh-run-code-'))
+process.env.BEECODEAI_DIR = dataDir
+
 const product = await resolveDeepSeekHarnessProduct().catch(() => undefined)
 if (!product) console.warn('[deepseekharness run-code] skipped: dsh is not installed')
 
-let dataDir: string | undefined
-beforeAll(async () => {
-  dataDir = await mkdtemp(join(tmpdir(), 'beecodeai-dsh-run-code-'))
-  process.env.BEECODEAI_DIR = dataDir
-})
 afterAll(async () => {
-  if (dataDir) await rm(dataDir, { recursive: true, force: true })
+  await rm(dataDir, { recursive: true, force: true })
 })
 
 interface MockProvider {

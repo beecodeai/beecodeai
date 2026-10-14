@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs'
+import { closeSync, openSync, readFileSync, readSync, realpathSync } from 'node:fs'
 import { posix, win32 } from 'node:path'
+import { getBeecodeaiDir } from '../env-config'
 import { LoginShellCommandError, runLoginShellProcess } from '../services/login-shell'
 
 interface ProductCommandOptions {
@@ -71,6 +72,47 @@ export interface ExternalProduct {
   version: string
 }
 
+/**
+ * Node script entry of an npm-installed CLI, resolved so the caller can start
+ * it with an explicit Node interpreter instead of its shebang.
+ *
+ * Windows .cmd/.bat shims are parsed by resolveWindowsNpmShim. On POSIX the bin
+ * symlink is resolved; the target is accepted only when it is a Node script
+ * (`.js/.cjs/.mjs`, or a `#!...node` shebang — npm packages such as
+ * codebuddy install an extensionless JS). Native executables and plain shell
+ * scripts return undefined and must be started directly.
+ */
+export function resolveNodeScriptEntry(
+  executable: string,
+  platform: NodeJS.Platform = process.platform,
+): string | undefined {
+  if (platform === 'win32') return resolveWindowsNpmShim(executable, platform)?.entry
+  let real: string
+  try {
+    real = realpathSync(executable)
+  } catch {
+    return undefined
+  }
+  const extension = posix.extname(real).toLowerCase()
+  if (extension === '.js' || extension === '.cjs' || extension === '.mjs') return real
+  return isNodeShebang(real) ? real : undefined
+}
+
+function isNodeShebang(path: string): boolean {
+  let fd: number | undefined
+  try {
+    fd = openSync(path, 'r')
+    const buffer = Buffer.alloc(256)
+    const read = readSync(fd, buffer, 0, buffer.length, 0)
+    const firstLine = buffer.subarray(0, read).toString('utf8').split('\n', 1)[0] ?? ''
+    return /^#!.*\bnode\b/.test(firstLine)
+  } catch {
+    return false
+  } finally {
+    if (fd !== undefined) closeSync(fd)
+  }
+}
+
 interface ResolveExternalProductOptions {
   cwd?: string
   platform?: NodeJS.Platform
@@ -78,12 +120,20 @@ interface ResolveExternalProductOptions {
   run?: ProductCommandRunner
 }
 
+/**
+ * Locate an external programming-engine product (its CLI and `--version`).
+ *
+ * Engine toolchains are machine/user-level global assets, so the default cwd is
+ * the Daemon deployment data root: resolution must never depend on the caller's
+ * cwd (e.g. a task workdir whose `.mise.toml` pins an incompatible Node).
+ * Callers that need another location pass `cwd` explicitly.
+ */
 export async function resolveExternalProduct(
   command: string,
   options: ResolveExternalProductOptions = {},
 ): Promise<ExternalProduct | undefined> {
   const run = options.run ?? runLoginShellProcess
-  const cwd = options.cwd ?? process.cwd()
+  const cwd = options.cwd ?? getBeecodeaiDir()
   const platform = options.platform ?? process.platform
   let discovery: Buffer
   try {

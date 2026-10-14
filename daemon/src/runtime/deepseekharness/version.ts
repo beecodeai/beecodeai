@@ -17,17 +17,17 @@ export interface ResolvedDeepSeekHarnessProduct extends ExternalProduct {
  * 因此需要显式版本门；校验放在这里（会话启动与 runtimeInfo 两条路径共用，
  * 是启动链上最早拿到准确版本的位置）。
  */
-export async function resolveDeepSeekHarnessProduct(
-  resolvedEnv?: Readonly<Record<string, string>>,
-): Promise<ResolvedDeepSeekHarnessProduct | undefined> {
-  const product = await resolveExternalProduct('dsh', { resolvedEnv })
+export async function resolveDeepSeekHarnessProduct(): Promise<
+  ResolvedDeepSeekHarnessProduct | undefined
+> {
+  const product = await resolveExternalProduct('dsh')
   if (!product) return undefined
   if (!isDeepSeekHarnessVersionSupported(product.version)) {
     throw new Error(
       `DeepSeek Harness 需要 0.2.0 或更高版本，当前版本为 ${product.version}，请先升级 dsh`,
     )
   }
-  const node = await resolveExternalProduct('node', { resolvedEnv })
+  const node = await resolveExternalProduct('node')
   if (!node || !isDeepSeekHarnessNodeVersionSupported(node.version)) {
     throw new Error(
       'DeepSeek Harness 需要 Node.js ^22.19 或 >=24，当前版本为 ' +

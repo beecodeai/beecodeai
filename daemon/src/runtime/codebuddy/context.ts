@@ -1,3 +1,4 @@
+import { getBeecodeaiDir } from '../../env-config'
 import { getLoginEnvironment } from '../../services/login-shell'
 import { resolveExternalProduct } from '../external-product'
 import { resolveCodeBuddyLaunch } from './launch'
@@ -19,6 +20,8 @@ const CODEBUDDY_IDENTITY_KEYS = [
 
 export interface CodeBuddyIdentity {
   executable: string
+  /** Engine Node that must run the CodeBuddy CLI; resolved next to the CLI. */
+  nodeExecutable: string
   environment: Record<string, string>
   identityEnvironment: Record<string, string>
 }
@@ -32,7 +35,9 @@ interface ResolveCodeBuddyIdentityOptions {
 export async function resolveCodeBuddyIdentity(
   options: ResolveCodeBuddyIdentityOptions = {},
 ): Promise<CodeBuddyIdentity | undefined> {
-  const cwd = options.cwd ?? process.cwd()
+  // Engine identity is a machine/user-level global asset: default to the Daemon
+  // deployment root, never the caller's cwd (e.g. a task workdir).
+  const cwd = options.cwd ?? getBeecodeaiDir()
   const environment = stripCodeBuddyProviderEnv({
     ...(await (options.getEnvironment ?? getLoginEnvironment)(cwd)),
   })
@@ -41,15 +46,18 @@ export async function resolveCodeBuddyIdentity(
     resolvedEnv: environment,
   })
   if (!product) return undefined
+  const node = await resolveExternalProduct('node', { cwd, resolvedEnv: environment })
+  if (!node) return undefined
   return {
     executable: product.executable,
+    nodeExecutable: node.executable,
     environment,
     identityEnvironment: pickCodeBuddyIdentityEnvironment(environment),
   }
 }
 
-export function createCodeBuddySdkLaunch(identity: CodeBuddyIdentity, sessionDir: string) {
-  return resolveCodeBuddyLaunch(identity.executable, sessionDir)
+export function createCodeBuddySdkLaunch(identity: CodeBuddyIdentity) {
+  return resolveCodeBuddyLaunch(identity.executable, identity.nodeExecutable)
 }
 
 /** Keeps only values that select CodeBuddy credentials/product state. */
