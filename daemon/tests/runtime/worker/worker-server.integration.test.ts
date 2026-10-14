@@ -303,7 +303,7 @@ describe('managed Runtime Worker HTTP server', () => {
     expect(notifiedWatermarks.at(-1)).toBe(lastTurnCommittedThrough)
   })
 
-  it('returns a stable interrupt failure after one dead terminal and closes all Worker resources', async () => {
+  it('acknowledges interrupt immediately and records the async interrupt failure', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'goose-worker-interrupt-failure-'))
     dirs.push(dir)
     const storePath = join(dir, 'messages.sqlite')
@@ -362,14 +362,12 @@ describe('managed Runtime Worker HTTP server', () => {
       body: JSON.stringify({ text: 'sleep 30', inputId: 'goose:interrupt' }),
     })
 
+    // 受理即返回：不再同步回 500，也不阻塞到 turn 终态。
     const response = await fetch(`${baseUrl}/api/worker/interrupt`, { method: 'POST' })
-    expect(response.status).toBe(500)
-    const publicBody = await response.json()
-    expect(publicBody).toEqual({
-      code: 'RuntimeInterruptFailed',
-      message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
-    })
-    expect(JSON.stringify(publicBody)).not.toContain('private-goose-cause-canary')
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toBeNull()
+
+    // 后台失败仍收尾：失败终态落库并关闭 Worker。
     await worker.closed
 
     expect(runtime.close).toHaveBeenCalledOnce()
@@ -390,6 +388,180 @@ describe('managed Runtime Worker HTTP server', () => {
       code: 'RUNTIME_WORKER_INTERRUPT_FAILED',
       message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
     })
+  })
+
+  it('treats an unexpected interrupt error as fatal and records a dead terminal', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'goose-worker-interrupt-unexpected-'))
+    dirs.push(dir)
+    const storePath = join(dir, 'messages.sqlite')
+    let releaseMessages!: () => void
+    const messagesReleased = new Promise<void>((resolve) => {
+      releaseMessages = resolve
+    })
+    const runtime: IRuntimeSession = {
+      sessionId: 335153,
+      runtimeSessionId: 'goose-native-1',
+      prompt: vi.fn().mockResolvedValue({ disposition: 'accepted' }),
+      interrupt: vi.fn().mockRejectedValue(new Error('unexpected-interrupt-boom')),
+      close: vi.fn(async () => releaseMessages()),
+      async *messages(): AsyncIterable<RuntimeOutput> {
+        yield {
+          raw: { type: 'TurnStarted' },
+          normalized: [],
+          rawContentType: 'control_fact',
+        }
+        await messagesReleased
+        yield* [] as RuntimeOutput[]
+      },
+    }
+    const startConfig = {
+      ...workerControlFields,
+      runtimeType: 'goose' as const,
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      wrappersDir: '/task/session/wrappers',
+      workdir: dir,
+      messageStorePath: storePath,
+      providerEnv: { OPENAI_API_KEY: 'test' },
+    }
+    const fetchImpl = vi.fn(async (input: string | URL | Request) =>
+      new URL(String(input)).pathname.endsWith('/bootstrap')
+        ? new Response(JSON.stringify(startConfig), { status: 200 })
+        : new Response('null', { status: 200 }),
+    ) as unknown as typeof fetch
+    const worker = createWorkerServer({
+      sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
+      daemonBaseUrl: 'http://127.0.0.1:9628',
+      fetchImpl,
+      loadSession: vi.fn().mockResolvedValue({ runtime, warnings: [] }),
+    })
+    const port = await worker.start()
+    const baseUrl = `http://127.0.0.1:${port}`
+    await fetch(`${baseUrl}/api/worker/input`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'run', inputId: 'goose:unexpected' }),
+    })
+
+    const response = await fetch(`${baseUrl}/api/worker/interrupt`, { method: 'POST' })
+    expect(response.status).toBe(200)
+    await worker.closed
+
+    const reader = new SessionMessageReader(335153, storePath)
+    const terminals = reader
+      .listAfter(0, reader.maxSeq())
+      .filter(
+        (message) =>
+          message.kind === 'raw' &&
+          message.contentType === 'control_fact' &&
+          (message.content as { type?: unknown }).type === 'SessionTerminated',
+      )
+    reader.close()
+    expect(terminals).toHaveLength(1)
+    expect(terminals[0]?.content).toMatchObject({
+      reason: 'dead',
+      code: 'RUNTIME_WORKER_EVENT_STREAM_FAILED',
+      message: 'unexpected-interrupt-boom',
+    })
+  })
+
+  it('acknowledges interrupt before the active turn terminal is durable', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pi-worker-interrupt-ack-'))
+    dirs.push(dir)
+    const storePath = join(dir, 'messages.sqlite')
+    let releaseTurn!: () => void
+    const turnGate = new Promise<void>((resolve) => {
+      releaseTurn = resolve
+    })
+    const runtime: IRuntimeSession = {
+      sessionId: 335153,
+      runtimeSessionId: 'pi-native-1',
+      prompt: vi.fn().mockResolvedValue({ disposition: 'accepted' }),
+      interrupt: vi.fn(async () => undefined),
+      close: vi.fn(async () => undefined),
+      async *messages(): AsyncIterable<RuntimeOutput> {
+        yield {
+          raw: { type: 'TurnStarted' },
+          normalized: [],
+          rawContentType: 'control_fact',
+        }
+        await turnGate
+        yield {
+          raw: { type: 'turn/interrupted' },
+          normalized: [
+            {
+              type: 'result',
+              subtype: 'success',
+              result: 'Turn interrupted',
+              is_error: false,
+              terminal_reason: 'aborted_streaming',
+            },
+          ],
+          rawContentType: 'durable_event',
+        }
+      },
+    }
+    const startConfig = {
+      ...workerControlFields,
+      runtimeType: 'pi' as const,
+      sessionId: 335153,
+      taskId: 1013,
+      agentId: 603396,
+      wrappersDir: '/task/session/wrappers',
+      workdir: dir,
+      messageStorePath: storePath,
+      provider: 'openai',
+      modelId: 'model',
+      systemPrompt: 'system',
+    }
+    const fetchImpl = vi.fn(async (input: string | URL | Request) =>
+      new URL(String(input)).pathname.endsWith('/bootstrap')
+        ? new Response(JSON.stringify(startConfig), { status: 200 })
+        : new Response('null', { status: 200 }),
+    ) as unknown as typeof fetch
+    const worker = createWorkerServer({
+      sessionId: 335153,
+      workerInstanceId: 'test-worker-instance',
+      daemonBaseUrl: 'http://127.0.0.1:9628',
+      fetchImpl,
+      loadSession: vi.fn().mockResolvedValue({ runtime, warnings: [] }),
+    })
+    const port = await worker.start()
+    const baseUrl = `http://127.0.0.1:${port}`
+    await fetch(`${baseUrl}/api/worker/input`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'run', inputId: 'pi:ack' }),
+    })
+
+    // 若 handler await 适配器/终态，这里就拿不到 200（turn 尚未放行）。
+    const response = await fetch(`${baseUrl}/api/worker/interrupt`, { method: 'POST' })
+    expect(response.status).toBe(200)
+    await expect(response.json()).resolves.toBeNull()
+
+    const turnEndedFacts = () => {
+      const reader = new SessionMessageReader(335153, storePath)
+      const facts = reader
+        .listAfter(0, reader.maxSeq())
+        .filter(
+          (message) =>
+            message.kind === 'raw' &&
+            message.contentType === 'control_fact' &&
+            (message.content as { type?: unknown }).type === 'TurnEnded',
+        )
+      reader.close()
+      return facts
+    }
+    expect(turnEndedFacts()).toHaveLength(0)
+
+    releaseTurn()
+    await vi.waitFor(() => expect(turnEndedFacts()).toHaveLength(1))
+    expect(turnEndedFacts()[0]?.content).toMatchObject({ type: 'TurnEnded', interrupted: true })
+
+    await fetch(`${baseUrl}/api/worker/close`, { method: 'POST' })
+    await worker.closed
   })
 
   it('returns resume-invalid only for a classified Pi resume failure', async () => {

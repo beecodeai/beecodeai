@@ -17,6 +17,35 @@ import type {
 import { assertManagedRuntimeType, type ManagedRuntimeType } from '../managed-runtime-manifest'
 import { RUNTIME_INTERRUPT_FAILED_MESSAGE, RuntimeInterruptFailedError } from './worker-protocol'
 
+/**
+ * 关闭时活跃 turn 优雅收口的硬界。
+ *
+ * turn 已产出内容时通常 ~1s；超时即放弃优雅收口、强制关闭，由
+ * appendFailureTerminal 写 dead 终态（closed 终态前在途 turn 必须已收口，
+ * 只有 dead 能用 inFlightTurnId 标注在途 turn）。
+ */
+const CLOSE_TURN_DRAIN_TIMEOUT_MS = 3_000
+
+/** await operation 与超时二选一；超时抛错并清理定时器。 */
+function withBoundedTimeout<T>(
+  operation: Promise<T>,
+  timeoutMs: number,
+  label: string,
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return Promise.race([
+    operation,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error(`${label} timed out after ${timeoutMs}ms`)),
+        timeoutMs,
+      )
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer)
+  })
+}
+
 /** 读取适配器声明的 raw control fact 信号 type（非 control_fact / 非对象时返回 undefined）。 */
 function controlFactType(output: RuntimeOutput): string | undefined {
   if (output.rawContentType !== 'control_fact') return undefined
@@ -39,6 +68,8 @@ export interface WorkerSessionOptions {
   writer: Pick<SessionMessageWriter, 'append' | 'close'>
   notifyCommitted(committedThrough: number): Promise<void>
   workerInstanceId?: string
+  /** 关闭时活跃 turn 优雅收口的硬界（ms）；缺省 CLOSE_TURN_DRAIN_TIMEOUT_MS。 */
+  closeTurnDrainTimeoutMs?: number
 }
 
 export type WorkerFailureCode =
@@ -108,6 +139,7 @@ export class WorkerSession {
   private readonly writer: Pick<SessionMessageWriter, 'append' | 'close'>
   private readonly notifyCommitted: (committedThrough: number) => Promise<void>
   private readonly workerInstanceId: string | undefined
+  private readonly closeTurnDrainTimeoutMs: number
   private consumerDone: Promise<void> | undefined
   private committedThrough = 0
   private closing = false
@@ -130,6 +162,7 @@ export class WorkerSession {
     this.writer = options.writer
     this.notifyCommitted = options.notifyCommitted
     this.workerInstanceId = options.workerInstanceId
+    this.closeTurnDrainTimeoutMs = options.closeTurnDrainTimeoutMs ?? CLOSE_TURN_DRAIN_TIMEOUT_MS
   }
 
   input(input: RuntimeInput): Promise<PromptResult> {
@@ -200,9 +233,14 @@ export class WorkerSession {
     }
     if (this.activeTurn) {
       const turnTerminal = this.waitForTurnTerminal()
-      try {
+      const drain = (async () => {
         await this.session.interrupt()
         await turnTerminal
+      })()
+      // 超时后 drain 会被放弃，必须挂 catch，避免它的迟到 rejection 变成 unhandled。
+      void drain.catch(() => undefined)
+      try {
+        await withBoundedTimeout(drain, this.closeTurnDrainTimeoutMs, 'active turn graceful drain')
       } catch (error) {
         errors.push(error)
       }

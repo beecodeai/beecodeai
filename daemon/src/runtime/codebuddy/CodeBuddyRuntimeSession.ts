@@ -16,7 +16,29 @@ import {
 } from '@tencent-ai/agent-sdk'
 import { TurnOrientedSession } from '../shared/turn-oriented-session'
 import { toSDKMessage } from '../types'
+import { RuntimeInterruptFailedError } from '../worker/worker-protocol'
 import { convertCodeBuddyMessage } from './converter'
+
+/**
+ * 请求中断后 agent run 一直不就绪的失败界（ms）。
+ *
+ * 观测就绪约 6.6s。到点即判卡死：抛 RuntimeInterruptFailedError 由 Worker 以
+ * 失败终态收口，而不是像旧实现那样到点仍发一个会被拒绝的中断、让 turn 静默悬挂。
+ */
+export const CODEBUDDY_INTERRUPT_READY_TIMEOUT_MS = 120_000
+
+/** await ready 与超时二选一：ready 得 true，超时得 false（超时/就绪都清理定时器）。 */
+function raceWithTimeout(ready: Promise<void>, timeoutMs: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return Promise.race([
+    ready.then(() => true),
+    new Promise<boolean>((resolve) => {
+      timer = setTimeout(() => resolve(false), timeoutMs)
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer)
+  })
+}
 
 export interface CodeBuddySessionInit {
   sessionId: number
@@ -48,7 +70,8 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     super()
     this.sessionId = init.sessionId
     this.codebuddySessionId = init.codebuddySessionId
-    this.interruptReadyTimeoutMs = init.interruptReadyTimeoutMs ?? 8_000
+    this.interruptReadyTimeoutMs =
+      init.interruptReadyTimeoutMs ?? CODEBUDDY_INTERRUPT_READY_TIMEOUT_MS
 
     const options = { ...init.baseOptions }
     delete (options as Record<string, unknown>).resume
@@ -82,21 +105,26 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
     if (turn === 0 || this.interruptedTurn === turn) return
     this.interruptedTurn = turn
     this.pendingInputs = []
+    await this.dispatchInterruptWhenReady(turn)
+  }
 
+  private async dispatchInterruptWhenReady(turn: number): Promise<void> {
     // send() only proves that the CLI accepted stdin. CodeBuddy first emits an empty
     // assistant shell while the agent run is still starting; interrupting at that point
-    // can be rejected and the SDK intentionally swallows the control error. Wait for
-    // actual assistant content or a tool call, while keeping the Worker control request
-    // bounded if the provider never starts producing a response.
-    let timeout: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([
-      this.interruptReady,
-      new Promise<void>((resolve) => {
-        timeout = setTimeout(resolve, this.interruptReadyTimeoutMs)
-      }),
-    ])
-    if (timeout) clearTimeout(timeout)
+    // can be rejected and the SDK intentionally swallows the control error. So wait for
+    // actual assistant content or a tool call. The Worker control request is acknowledged
+    // before this runs (worker-server fire-and-forget), so this wait no longer needs to
+    // fit any RPC budget; if the run never becomes interruptible the request must still
+    // terminate, so fail the session instead of leaving the turn silently running.
+    const barrier = this.interruptReady
+    if (!barrier) return
+    const ready = await raceWithTimeout(barrier, this.interruptReadyTimeoutMs)
     if (this.activeTurn !== turn || this.interruptedTurn !== turn) return
+    if (!ready) {
+      throw new RuntimeInterruptFailedError(
+        new Error('CodeBuddy agent run did not become interruptible'),
+      )
+    }
     // The SDK waits for a control-response ACK after it has already written the
     // interrupt request. That ACK can lag behind the turn's terminal stream
     // events, so awaiting it here can make the Daemon report OutcomeUnknown even
@@ -263,6 +291,8 @@ export class CodeBuddyRuntimeSession extends TurnOrientedSession {
 
   private finishTurn(turn: number): void {
     if (this.activeTurn === turn) this.activeTurn = 0
+    // 正常结束也要唤醒后台等待者（dispatchInterruptWhenReady），避免悬挂。
+    this.markInterruptReady?.()
     this.interruptReady = null
     this.markInterruptReady = null
     this.markTurnEnded()

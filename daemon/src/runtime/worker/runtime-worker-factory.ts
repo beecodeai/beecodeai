@@ -49,6 +49,8 @@ export interface CreateRuntimeWorkerSessionOptions {
   onScopeCleanup?(sessionId: number): void
   runtimeType: ManagedRuntimeType
   initialization?: WorkerStartConfig['initialization']
+  /** 会话 abort 信号：prepare 被取消时终止正在启动的 Worker。 */
+  signal?: AbortSignal
 }
 
 const WORKER_RUNTIME_STARTUP_TIMEOUT_MS = 45_000
@@ -174,7 +176,21 @@ export async function createRuntimeWorkerSession(
 
   let client: WorkerHttpClient | undefined
   try {
-    const { port, result: startResult } = await supervisor.start()
+    const startup = supervisor.start()
+    // 会话被 abort 时不等满启动超时（45s + 初始化 120s），立即终止正在启动的 worker。
+    let removeAbortListener: () => void = () => undefined
+    const aborted = new Promise<never>((_, reject) => {
+      const onAbort = () => reject(new DOMException('Session preparation aborted', 'AbortError'))
+      if (options.signal?.aborted) {
+        onAbort()
+        return
+      }
+      options.signal?.addEventListener('abort', onAbort, { once: true })
+      removeAbortListener = () => options.signal?.removeEventListener('abort', onAbort)
+    })
+    // startup 胜出或失败都清理监听；onRejected 同时消化 startup 的 rejection，避免 unhandled。
+    void startup.then(removeAbortListener, removeAbortListener)
+    const { port, result: startResult } = await Promise.race([startup, aborted])
 
     if (startResult.status === 'resume-invalid') {
       throw new RuntimeWorkerResumeInvalidError(
