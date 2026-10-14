@@ -3,7 +3,10 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import OfficePreviewContent from '@/components/attachment-preview/office-preview-content'
+import OfficePreviewContent, {
+  sanitizeOfficeHtml,
+  takeDocBlocks,
+} from '@/components/attachment-preview/office-preview-content'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixturesDir = join(here, '..', 'fixtures', 'office')
@@ -76,5 +79,69 @@ describe('OfficePreviewContent', () => {
     render(<OfficePreviewContent kind="docx" url="https://s/d" title="document.docx" />)
 
     await waitFor(() => expect(screen.getByText('无法预览此文件')).toBeInTheDocument())
+  })
+
+  it('does not render docx altChunk HTML (renderAltChunks disabled)', async () => {
+    respondWith(fixture('altchunk.docx'))
+    const { container } = render(
+      <OfficePreviewContent kind="docx" url="https://s/a" title="altchunk.docx" />,
+    )
+
+    await waitFor(() => expect(document.body.textContent).toContain('ALTCHUNK_BASE_TEXT'))
+    expect(container.querySelectorAll('iframe')).toHaveLength(0)
+    expect(document.body.textContent).not.toContain('ALTCHUNK_MARKER_CONTENT')
+  })
+
+  it('altChunk fixture is effective (docx-preview alone would render an iframe)', async () => {
+    const { renderAsync } = await import('docx-preview')
+    const body = document.createElement('div')
+    const style = document.createElement('div')
+
+    await renderAsync(fixture('altchunk.docx'), body, style, { renderAltChunks: true })
+    expect(body.querySelectorAll('iframe').length).toBeGreaterThan(0)
+  })
+
+  it('sanitizes pptx HTML (strips scripts / iframes / handlers / javascript URLs)', () => {
+    const dirty =
+      '<div><script>window.x=1</script><iframe src="https://evil"></iframe>' +
+      '<img src="x" onerror="window.y=1"><a href="javascript:window.z=1">go</a></div>'
+
+    const clean = sanitizeOfficeHtml(dirty)
+    expect(clean).not.toMatch(/<script|<iframe|onerror|javascript:/i)
+  })
+
+  it('counts nested table rows/cells toward the doc block budget', () => {
+    const hugeTable = {
+      kind: 'table' as const,
+      rows: Array.from({ length: 500 }, (_, r) => ({
+        cells: Array.from({ length: 10 }, (_, c) => ({
+          blocks: [{ kind: 'paragraph' as const, runs: [{ text: `r${r}c${c}` }] }],
+        })),
+      })),
+    }
+
+    const { blocks, truncated } = takeDocBlocks([hugeTable], { remaining: 100 })
+    expect(truncated).toBe(true)
+
+    interface TreeNode {
+      kind: string
+      rows?: { cells?: { blocks?: TreeNode[] }[] }[]
+    }
+    let units = 0
+    const walk = (list: TreeNode[]) => {
+      for (const node of list) {
+        units += 1
+        if (node.kind !== 'table') continue
+        for (const row of node.rows ?? []) {
+          units += 1
+          for (const cell of row.cells ?? []) {
+            units += 1
+            walk((cell.blocks ?? []) as TreeNode[])
+          }
+        }
+      }
+    }
+    walk(blocks as unknown as TreeNode[])
+    expect(units).toBeLessThanOrEqual(100)
   })
 })

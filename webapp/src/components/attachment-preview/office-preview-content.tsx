@@ -32,6 +32,11 @@ const MAX_DOC_BLOCKS = 2000
 /** pptx 渲染页数上限。 */
 const MAX_SLIDES = 50
 
+/** pptx-to-html 产出的 HTML 不可信：剥离 script / iframe / 事件处理器与 javascript: 链接。 */
+export function sanitizeOfficeHtml(html: string): string {
+  return DOMPurify.sanitize(html)
+}
+
 type LoadState =
   | { status: 'loading' }
   | { status: 'ready'; buffer: ArrayBuffer }
@@ -332,6 +337,54 @@ interface DocContent {
   sections?: { blocks?: DocBlock[] }[]
 }
 
+/**
+ * 按「结构单元」总数裁剪 doc 内容：一个段落、一个表格、一行、一个单元格各计 1。
+ * 嵌套表格的行 / 单元格同样计数，避免单个大表格绕过 MAX_DOC_BLOCKS。
+ */
+export function takeDocBlocks(
+  blocks: DocBlock[],
+  budget: { remaining: number },
+): { blocks: DocBlock[]; truncated: boolean } {
+  const out: DocBlock[] = []
+  for (const block of blocks) {
+    if (budget.remaining <= 0) return { blocks: out, truncated: true }
+    budget.remaining -= 1
+    if (block.kind !== 'table') {
+      out.push(block)
+      continue
+    }
+    const table = block as DocTable
+    const rows: NonNullable<DocTable['rows']> = []
+    let tableTruncated = false
+    for (const row of table.rows ?? []) {
+      if (budget.remaining <= 0) {
+        tableTruncated = true
+        break
+      }
+      budget.remaining -= 1
+      const cells: NonNullable<NonNullable<DocTable['rows']>[number]['cells']> = []
+      for (const cell of row.cells ?? []) {
+        if (budget.remaining <= 0) {
+          tableTruncated = true
+          break
+        }
+        budget.remaining -= 1
+        const limited = takeDocBlocks(cell.blocks ?? [], budget)
+        cells.push({ ...cell, blocks: limited.blocks })
+        if (limited.truncated) {
+          tableTruncated = true
+          break
+        }
+      }
+      rows.push({ ...row, cells })
+      if (tableTruncated) break
+    }
+    out.push({ ...table, rows })
+    if (tableTruncated) return { blocks: out, truncated: true }
+  }
+  return { blocks: out, truncated: false }
+}
+
 function DocView({ buffer }: { buffer: ArrayBuffer }) {
   const [content, setContent] = useState<DocContent | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -355,12 +408,12 @@ function DocView({ buffer }: { buffer: ArrayBuffer }) {
   if (error) return <OfficeError message={error} />
   if (!content) return <Centered>正在解析文档...</Centered>
   const blocks = (content.sections ?? []).flatMap((section) => section.blocks ?? [])
-  const shown = blocks.slice(0, MAX_DOC_BLOCKS)
+  const { blocks: shown, truncated } = takeDocBlocks(blocks, { remaining: MAX_DOC_BLOCKS })
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {blocks.length > MAX_DOC_BLOCKS && (
+      {truncated && (
         <TruncationNotice
-          text={`文档较长，仅显示前 ${MAX_DOC_BLOCKS} 个段落；完整内容请下载查看`}
+          text={`文档较长，仅显示前 ${MAX_DOC_BLOCKS} 个结构单元（段落 / 表格行 / 单元格）；完整内容请下载查看`}
         />
       )}
       <div className="min-h-0 flex-1 overflow-auto bg-white p-3 text-sm leading-relaxed text-foreground">
@@ -467,7 +520,7 @@ function PptxView({ buffer, title }: { buffer: ArrayBuffer; title: string }) {
         })
         if (cancelled) return
         setTruncated(rendered.length > MAX_SLIDES)
-        setSlides(rendered.slice(0, MAX_SLIDES).map((slide) => DOMPurify.sanitize(slide)))
+        setSlides(rendered.slice(0, MAX_SLIDES).map(sanitizeOfficeHtml))
       } catch {
         if (!cancelled) setError('文件可能已损坏，或不是有效的 PPT 文档')
       }
