@@ -56,7 +56,7 @@ describe('OfficePreviewContent', () => {
     await waitFor(() => expect(document.body.textContent).toContain('2026 年度产品规划'))
   })
 
-  it('drops docx page-margin padding so the document flows to container width', async () => {
+  it('drops all docx page-margin padding on flow render', async () => {
     respondWith(fixture('document.docx'))
     const { container } = render(
       <OfficePreviewContent kind="docx" url="https://s/d" title="document.docx" />,
@@ -65,8 +65,10 @@ describe('OfficePreviewContent', () => {
     await waitFor(() => expect(document.body.textContent).toContain('2026 年度产品规划'))
     const section = container.querySelector<HTMLElement>('section.docx')
     expect(section).not.toBeNull()
-    expect(section?.style.paddingLeft).toBe('')
+    expect(section?.style.paddingTop).toBe('')
     expect(section?.style.paddingRight).toBe('')
+    expect(section?.style.paddingBottom).toBe('')
+    expect(section?.style.paddingLeft).toBe('')
   })
 
   it('renders a legacy doc document', async () => {
