@@ -1,7 +1,7 @@
 import type { FC } from 'react'
 import { SectionLabel } from '@/pages/usage/components/SectionLabel'
 import { useModelPerformanceStore } from '@/services/model-performance-store'
-import { errorClassLabel, formatClock, formatMs, OUTCOME_LABELS, PROXY_LABELS } from './format'
+import { errorClassLabel, formatClock, formatMs, outcomeLabel, PROXY_LABELS } from './format'
 
 const FilterChip: FC<{
   active: boolean
@@ -63,7 +63,7 @@ export const RequestList: FC = () => {
             if (record.endpointClass === 'other') {
               meta = `非模型 · ${PROXY_LABELS[record.proxyMode]} · ${formatClock(record.startedAt)}`
             } else {
-              meta = OUTCOME_LABELS[record.outcome]
+              meta = outcomeLabel(record.outcome)
               if (errorText) meta += ` · ${errorText}`
               meta += ` · ${PROXY_LABELS[record.proxyMode]} · ${formatClock(record.startedAt)}`
             }

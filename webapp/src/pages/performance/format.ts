@@ -50,6 +50,12 @@ export const OUTCOME_LABELS: Record<PerformanceOutcome, string> = {
   timeout: '超时',
   cancelled: '客户端中断',
   streamError: '流内错误',
+  contentFilter: '内容安全拦截',
+}
+
+/** 未知 outcome 兜底：APP 与 daemon 版本错位时显示原值，不渲染 undefined。 */
+export function outcomeLabel(value: string): string {
+  return OUTCOME_LABELS[value as PerformanceOutcome] ?? value
 }
 
 export const ENDPOINT_LABELS: Record<

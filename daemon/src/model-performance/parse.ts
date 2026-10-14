@@ -275,7 +275,11 @@ export class StreamObserver {
     for (const choice of choices) {
       const choiceRecord = asRecord(choice)
       if (!choiceRecord) continue
-      if (asString(choiceRecord.finish_reason) !== null) this.performance.terminalSeen = true
+      const finishReason = asString(choiceRecord.finish_reason)
+      if (finishReason !== null) this.performance.terminalSeen = true
+      // 供应商内容审查（OpenAI finish_reason=content_filter）：独立错误类，
+      // 由 gateway 提升为 outcome=contentFilter（任务 44038）。
+      if (finishReason === 'content_filter') this.performance.errorClass = 'content_filter'
       const delta = asRecord(choiceRecord.delta)
       if (!delta) continue
       const hasText = typeof delta.content === 'string' && delta.content.length > 0
@@ -372,6 +376,15 @@ export class StreamObserver {
       if (this.performance.responseModel === null)
         this.performance.responseModel = asString(parsed.model)
       this.applyUsage(asRecord(parsed.usage))
+      // 非流式的 choices[].finish_reason=content_filter 与流式同源，不能漏记。
+      if (this.performance.errorClass === null && Array.isArray(parsed.choices)) {
+        for (const choice of parsed.choices) {
+          if (asString(asRecord(choice)?.finish_reason) === 'content_filter') {
+            this.performance.errorClass = 'content_filter'
+            break
+          }
+        }
+      }
       if (this.performance.errorClass === null)
         this.performance.errorClass = asString(asRecord(parsed.error)?.type)
     } catch {

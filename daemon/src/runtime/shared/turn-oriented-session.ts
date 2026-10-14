@@ -14,6 +14,8 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { RawContentType } from '../../session/message-store/types'
 import type { IRuntimeSession, PromptResult, RuntimeInput, RuntimeOutput } from '../interface'
+import { toSDKMessage } from '../types'
+import { CONTENT_FILTER_CONTINUATION_PROMPT, ContentFilterRecovery } from './content-filter'
 import { inputConsumedOutput, turnStartedOutput } from './turn-started'
 
 type SessionStatus = 'idle' | 'turn-running' | 'closing' | 'dead'
@@ -32,6 +34,9 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
 
   protected status: SessionStatus = 'idle'
   private _closing = false
+
+  /** 每 turn 一次的内容拦截恢复状态（MiMo/OpenCode 使用）。 */
+  protected readonly contentFilterRecovery = new ContentFilterRecovery()
 
   /** doClose 的 once 守卫：保证恰好执行一次 */
   private nativeClosePromise: Promise<void> | null = null
@@ -75,6 +80,8 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
     }
 
     try {
+      // 新建 turn：配额重置先于 launchTurn；steer 分支不经过这里，插话不会清零配额。
+      this.contentFilterRecovery.resetTurn()
       this.status = 'turn-running'
       await this.launchTurn(input.text)
       // 真正开始一个 turn：框架据此分配 turnId 落 durable 事实。
@@ -119,6 +126,48 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
     if (this.status === 'turn-running') {
       this.status = 'idle'
     }
+  }
+
+  /**
+   * 首次内容拦截：推一条 system/info 通知（不是 assistant 气泡），文案含实际发送的
+   * 续跑提示词原文——插值同一个 CONTENT_FILTER_CONTINUATION_PROMPT，避免漂移。
+   * 用「正在」而非「已发送」：这条在 sendPrompt 之前推。
+   */
+  protected pushContentFilterNotice(raw: unknown): void {
+    this.pushOutput({
+      raw,
+      normalized: [
+        toSDKMessage({
+          type: 'system',
+          subtype: 'notification',
+          data: {
+            message: `本轮被模型内容安全策略拦截，正在自动继续。\n续跑提示：${CONTENT_FILTER_CONTINUATION_PROMPT}`,
+            key: 'content_filter_continue',
+          },
+        }),
+      ],
+      rawContentType: 'durable_event',
+    })
+  }
+
+  /**
+   * 已继续过又被拦：推中文 turn-error（原始错误原样附后，不掩盖）并结束本轮。
+   * 硬约束：必须是 result(status:'error')，worker 才会记 TurnEnded(turn-error)；
+   * 不得用 success notice，否则会记成 completed。
+   */
+  protected pushContentFilterExhausted(raw: unknown, rawError: string): void {
+    this.pushOutput({
+      raw,
+      normalized: [
+        toSDKMessage({
+          type: 'result',
+          status: 'error',
+          text: `本轮被模型内容安全策略拦截，自动继续后仍被拦截；会话保持可用，请稍后重试或更换模型。\n原始错误：${rawError}`,
+        }),
+      ],
+      rawContentType: 'durable_event',
+    })
+    this.markTurnEnded()
   }
 
   /** 标记 session 死亡 → 关闭输出流 + 触发 doClose */

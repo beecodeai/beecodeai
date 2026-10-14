@@ -481,8 +481,15 @@ export class LocalModelGateway {
         recordOutcome = 'timeout'
         recordErrorClass = 'gateway_timeout'
       } else if (performance.errorClass !== null) {
-        recordOutcome = 'streamError'
-        recordErrorClass = performance.errorClass
+        // 供应商内容审查：独立 outcome，不再计入「流内错误」；
+        // 原因由 outcome 承担，errorClass 置空（避免界面双重标签）。
+        if (performance.errorClass === 'content_filter') {
+          recordOutcome = 'contentFilter'
+          recordErrorClass = null
+        } else {
+          recordOutcome = 'streamError'
+          recordErrorClass = performance.errorClass
+        }
       } else if (clientAborted) {
         if (upstream.status >= 400) {
           recordOutcome = 'httpError'

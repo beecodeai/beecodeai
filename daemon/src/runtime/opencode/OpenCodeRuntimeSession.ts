@@ -1,5 +1,12 @@
 import type { OpencodeClient } from '@opencode-ai/sdk'
 import type { RuntimeContextUsageResult } from '../interface'
+import {
+  CONTENT_FILTER_CONTINUATION_PROMPT,
+  isContentFilterInfo,
+  isOpenCodeContentFilterError,
+  readEventError,
+  readMessageId,
+} from '../shared/content-filter'
 import { convertPart } from '../shared/opencode-v1-converter'
 import { OpencodeV1UsageTracker } from '../shared/opencode-v1-usage'
 import { describeRuntimeError } from '../shared/runtime-error'
@@ -48,6 +55,8 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
   private interruptRequested = false
   private messageError: string | null = null
   private receivedPart = false
+  /** message.updated / session.error 已确认本轮是供应商内容审查。 */
+  private contentFilter = false
 
   constructor(init: OpenCodeSessionInit) {
     super()
@@ -148,6 +157,7 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
   private resetTurnState(): void {
     this.messageError = null
     this.receivedPart = false
+    this.contentFilter = false
   }
 
   private async consumeEvents(stream: AsyncGenerator<unknown>): Promise<void> {
@@ -168,13 +178,22 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
   private consumeSessionEvent(event: OpenCodeEvent): void {
     if (event.type === 'message.part.updated') {
       this.receivedPart = true
+      // 有真实产出：此后到达的 idle 属于续跑本身，不再当作陈旧 idle 吞掉。
+      this.contentFilterRecovery.clearPending()
       const messages = convertPart(event.properties?.part).map((message) => toSDKMessage(message))
       this.pushOutput({ raw: event, normalized: messages, rawContentType: 'durable_event' })
       return
     }
     if (event.type === 'message.updated') {
-      this.messageError = extractMessageError(event.properties?.info) ?? this.messageError
-      this.usage.observe(event.properties?.info)
+      const info = event.properties?.info
+      this.messageError = extractMessageError(info) ?? this.messageError
+      const reported = this.contentFilterRecovery.observeMessage(
+        readMessageId(info),
+        isContentFilterInfo(info),
+      )
+      // 同一尝试的第二条拦截信号不重新武装，避免 idle→error 顺序被当成「第二次拦截」。
+      if (reported && !this.contentFilterRecovery.isConsumed()) this.contentFilter = true
+      this.usage.observe(info)
       this.pushRaw(event)
       return
     }
@@ -190,12 +209,24 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
   }
 
   private finishTurn(event: OpenCodeEvent): void {
+    // 陈旧 idle 必须在 status 判断之前吞：续跑轮可能已开始（status 又变 turn-running）。
+    if (this.contentFilterRecovery.consumeStaleIdle()) {
+      this.pushRaw(event)
+      return
+    }
     if (this.status !== 'turn-running') {
       this.pushRaw(event)
       return
     }
     if (this.interruptRequested) {
       this.pushInterrupt(event)
+      return
+    }
+    // 兜底：message.updated 已报 ContentFilterError 但没等到 session.error。
+    // idle 本身就是这次尝试的收尾，不再登记「待吞 idle」。
+    if (this.contentFilter) {
+      this.contentFilter = false
+      this.handleContentFilter(event, false)
       return
     }
     const result =
@@ -215,6 +246,20 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
       this.pushInterrupt(event)
       return
     }
+    if (this.contentFilter) {
+      this.contentFilter = false
+      this.handleContentFilter(event, true)
+      return
+    }
+    if (isOpenCodeContentFilterError(event.properties?.error)) {
+      // 同一次尝试的第二条信号（idle 兜底先到）：忽略，不判死、不重复处理。
+      if (this.contentFilterRecovery.isConsumed()) {
+        this.pushRaw(event)
+        return
+      }
+      this.handleContentFilter(event, true)
+      return
+    }
     // 错误透传：同 MimoRuntimeSession，不产出无信息兜底文案。
     const message =
       this.messageError ??
@@ -226,6 +271,48 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
       rawContentType: 'durable_event',
     })
     this.markDead(new Error(message))
+  }
+
+  /**
+   * 供应商内容审查拦截（ContentFilterError）：本轮失败、会话不判死。
+   * 每 turn 最多同轮发一条中性「继续」提示（不重放原始输入、不重复已做工作）；
+   * 已继续过又被拦则结束本轮并给可读中文错误（保留原始错误），会话保持可用。
+   */
+  private handleContentFilter(event: OpenCodeEvent, markStaleIdle: boolean): void {
+    this.contentFilter = false
+    this.contentFilterRecovery.markConsumed()
+    if (this.contentFilterRecovery.shouldContinue()) {
+      this.contentFilterRecovery.markContinued()
+      // 只有 error 触发时（idle 尚未到达）才登记待吞 idle；idle 触发的兜底不用。
+      if (markStaleIdle) this.contentFilterRecovery.markStaleIdlePending()
+      this.messageError = null
+      this.receivedPart = false
+      this.pushContentFilterNotice(event)
+      void this.sendPrompt(CONTENT_FILTER_CONTINUATION_PROMPT).catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error)
+        this.pushOutput({
+          raw: { error: message },
+          normalized: [
+            toSDKMessage({
+              type: 'result',
+              status: 'error',
+              text: `继续请求发送失败：${message}`,
+            }),
+          ],
+          rawContentType: 'error',
+        })
+        this.markDead(new Error(`OpenCode content-filter continuation dispatch failed: ${message}`))
+      })
+      return
+    }
+    // 已继续又拦：本轮就此结束，只清待吞标志（保留 consumed），让本轮自己的 idle
+    // 正常收尾，同时忽略这一次尝试迟到的重复信号。
+    this.contentFilterRecovery.clearStaleIdle()
+    const rawError =
+      this.messageError ??
+      describeRuntimeError(event.properties?.error) ??
+      JSON.stringify(event.properties ?? {})
+    this.pushContentFilterExhausted(event, rawError)
   }
 
   private pushInterrupt(event: OpenCodeEvent): void {

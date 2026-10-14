@@ -97,6 +97,30 @@ describe('StreamObserver', () => {
     expect(errored.finish().errorClass).toBe('overloaded_error')
   })
 
+  it('records content_filter from streaming and non-streaming openai.chat payloads', () => {
+    const streamed = new StreamObserver({ modelApi: 'openai.chat' })
+    streamed.push(
+      sse([
+        {
+          choices: [{ delta: { content: 'blocked' }, finish_reason: 'content_filter' }],
+        },
+      ]),
+    )
+    const streamedResult = streamed.finish()
+    expect(streamedResult.errorClass).toBe('content_filter')
+    expect(streamedResult.terminalSeen).toBe(true)
+
+    const nonStream = new StreamObserver({ modelApi: 'openai.chat' })
+    nonStream.push(
+      new TextEncoder().encode(
+        JSON.stringify({
+          choices: [{ finish_reason: 'content_filter', message: { content: 'blocked' } }],
+        }),
+      ),
+    )
+    expect(nonStream.finish().errorClass).toBe('content_filter')
+  })
+
   it('treats error:null as absent and still records the first event', () => {
     const observer = new StreamObserver({ modelApi: 'openai.chat' })
     observer.push(sse([{ error: null, choices: [{ delta: { content: 'hi' } }] }]))

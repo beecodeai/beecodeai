@@ -20,7 +20,7 @@ import {
   formatPercent,
   formatSpeed,
   formatTokens,
-  OUTCOME_LABELS,
+  outcomeLabel,
 } from './format'
 import { RequestDetailDrawer } from './request-detail'
 
@@ -230,7 +230,7 @@ export const PerformanceModelDetail: FC = () => {
                     summary.problemBreakdown.map((item) => (
                       <BreakdownRow
                         key={`${item.outcome}|${item.errorClass ?? ''}`}
-                        label={`${OUTCOME_LABELS[item.outcome]}${errorClassLabel(item.errorClass) ? ` · ${errorClassLabel(item.errorClass)}` : ''}`}
+                        label={`${outcomeLabel(item.outcome)}${errorClassLabel(item.errorClass) ? ` · ${errorClassLabel(item.errorClass)}` : ''}`}
                         value={String(item.count)}
                       />
                     ))
@@ -267,7 +267,7 @@ export const PerformanceModelDetail: FC = () => {
                         className="flex w-full items-center justify-between border-b border-border px-4 py-2.5 text-left last:border-b-0 active:bg-muted"
                       >
                         <span className="min-w-0 truncate text-sm text-foreground">
-                          {formatClock(record.startedAt)} · {OUTCOME_LABELS[record.outcome]}
+                          {formatClock(record.startedAt)} · {outcomeLabel(record.outcome)}
                           {errorClassLabel(record.errorClass)
                             ? ` · ${errorClassLabel(record.errorClass)}`
                             : ''}
