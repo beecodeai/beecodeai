@@ -388,6 +388,7 @@ describe('MimoRuntimeSession - 供应商内容审查', () => {
     name: 'ContentFilterError',
     data: { message: "The response was withheld by the model provider's content safety filter." },
   }
+  const continuePromptFragment = '请基于已有上下文从中断处继续完成当前任务'
 
   async function nextNormalized(iterator: AsyncIterator<RuntimeOutput>): Promise<RuntimeOutput> {
     for (;;) {
@@ -397,16 +398,12 @@ describe('MimoRuntimeSession - 供应商内容审查', () => {
     }
   }
 
-  it('首个 step 被拦：重试一次、留痕通知、吞掉陈旧 idle、会话保持可用', async () => {
+  it('首次拦截：同轮发「继续」提示（info 含提示词原文）、吞陈旧 idle、会话保持可用', async () => {
     const { promptAsync, session, stream } = createFixture()
     await session.ready()
     await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
     const iterator = session.messages()[Symbol.asyncIterator]()
 
-    stream.push({
-      type: 'message.part.updated',
-      properties: { sessionID: 'ses-current', part: { id: 'step-1', type: 'step-start' } },
-    })
     stream.push({
       type: 'session.error',
       properties: { sessionID: 'ses-current', error: contentFilterError },
@@ -417,22 +414,30 @@ describe('MimoRuntimeSession - 供应商内容审查', () => {
       expect.objectContaining({
         type: 'system',
         subtype: 'notification',
-        key: 'content_filter_retry',
+        key: 'content_filter_continue',
       }),
     ])
+    // info 文案必须含实际发送的续跑提示词原文（同一常量）
+    expect((notification.normalized[0] as { message?: string }).message).toContain(
+      continuePromptFragment,
+    )
     expect(promptAsync).toHaveBeenCalledTimes(2)
+    const sentText = (
+      promptAsync.mock.calls[1]?.[0] as { body?: { parts?: Array<{ text?: string }> } }
+    )?.body?.parts?.[0]?.text
+    expect(sentText).toContain(continuePromptFragment)
 
-    // 失败尝试的收尾 idle 被吞，不产出 result
+    // 失败尝试的收尾 idle 被吞（在 status 判断之前），不产出 result
     stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
     const staleIdle = await nextBusinessOutput(iterator)
     expect(staleIdle.value?.normalized).toEqual([])
 
-    // 重试正常产出 → 本轮成功
+    // 续跑正常产出 → 本轮正常成功
     stream.push({
       type: 'message.part.updated',
       properties: {
         sessionID: 'ses-current',
-        part: { id: 'part-retry', type: 'text', text: 'retry ok', time: { start: 1, end: 2 } },
+        part: { id: 'part-ok', type: 'text', text: 'continued', time: { start: 1, end: 2 } },
       },
     })
     stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
@@ -447,22 +452,17 @@ describe('MimoRuntimeSession - 供应商内容审查', () => {
     await session.close()
   })
 
-  it('重试仍被拦：结束本轮并给「自动重试后仍未通过」文案，不判死', async () => {
+  it('继续后又被拦：终态 result(error) 保留原始错误、无第二次 send、不判死', async () => {
     const { promptAsync, session, stream } = createFixture()
     await session.ready()
     await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
     const iterator = session.messages()[Symbol.asyncIterator]()
 
     stream.push({
-      type: 'message.part.updated',
-      properties: { sessionID: 'ses-current', part: { id: 'step-1', type: 'step-start' } },
-    })
-    stream.push({
       type: 'session.error',
       properties: { sessionID: 'ses-current', error: contentFilterError },
     })
     await nextNormalized(iterator)
-
     stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
     await nextBusinessOutput(iterator)
 
@@ -472,7 +472,12 @@ describe('MimoRuntimeSession - 供应商内容审查', () => {
     })
     const result = await nextResultOutput(iterator)
     const text = (result.normalized[0] as { result?: string }).result ?? ''
-    expect(text).toContain('自动重试后仍未通过')
+    expect(text).toContain('自动继续后仍被拦截')
+    expect(text).toContain('原始错误：')
+    expect(text).toContain('withheld by the model provider')
+    expect(result.normalized[0]).toEqual(
+      expect.objectContaining({ type: 'result', is_error: true }),
+    )
     expect(promptAsync).toHaveBeenCalledTimes(2)
 
     await expect(session.prompt({ inputId: crypto.randomUUID(), text: 'next' })).resolves.toEqual({
@@ -481,60 +486,81 @@ describe('MimoRuntimeSession - 供应商内容审查', () => {
     await session.close()
   })
 
-  it('多 step 被拦：不重试，中文 turn-error 说明「未自动重试」，会话保持可用', async () => {
+  it('续跑后 steer、再拦：不得第二次续跑（steer 不重置配额）', async () => {
     const { promptAsync, session, stream } = createFixture()
     await session.ready()
     await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
     const iterator = session.messages()[Symbol.asyncIterator]()
 
     stream.push({
-      type: 'message.part.updated',
-      properties: { sessionID: 'ses-current', part: { id: 'step-1', type: 'step-start' } },
-    })
-    stream.push({
-      type: 'message.part.updated',
-      properties: { sessionID: 'ses-current', part: { id: 'tool-1', type: 'tool' } },
-    })
-    stream.push({
-      type: 'message.part.updated',
-      properties: { sessionID: 'ses-current', part: { id: 'step-2', type: 'step-start' } },
-    })
-    stream.push({
       type: 'session.error',
       properties: { sessionID: 'ses-current', error: contentFilterError },
     })
+    await nextNormalized(iterator)
+    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
+    await nextBusinessOutput(iterator)
 
-    const result = await nextResultOutput(iterator)
-    const text = (result.normalized[0] as { result?: string }).result ?? ''
-    expect(text).toContain('未自动重试')
-    expect(text).not.toContain('自动重试后')
-    expect(promptAsync).toHaveBeenCalledTimes(1)
-
-    await expect(session.prompt({ inputId: crypto.randomUUID(), text: 'next' })).resolves.toEqual({
-      disposition: 'accepted',
-    })
-    await session.close()
-  })
-
-  it('拦截前有 steer：不重试，文案说明「本轮已收到新的输入」', async () => {
-    const { promptAsync, session, stream } = createFixture()
-    await session.ready()
-    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
+    // 本轮已续跑过，用户中途插话（steer）不会重置配额
     await session.prompt({ inputId: crypto.randomUUID(), text: 'steer' })
+    stream.push({
+      type: 'session.error',
+      properties: { sessionID: 'ses-current', error: contentFilterError },
+    })
+    const result = await nextResultOutput(iterator)
+    const text = (result.normalized[0] as { result?: string }).result ?? ''
+    expect(text).toContain('自动继续后仍被拦截')
+    // initial + continue + steer = 3，第二次拦截不再发
+    expect(promptAsync).toHaveBeenCalledTimes(3)
+
+    await session.close()
+  })
+
+  it('顺序假设：真实产出之后的 idle 不被吞（走正常收尾）', async () => {
+    const { session, stream } = createFixture()
+    await session.ready()
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
     const iterator = session.messages()[Symbol.asyncIterator]()
 
     stream.push({
       type: 'session.error',
       properties: { sessionID: 'ses-current', error: contentFilterError },
     })
-
+    await nextNormalized(iterator)
+    stream.push({
+      type: 'message.part.updated',
+      properties: {
+        sessionID: 'ses-current',
+        part: { id: 'part-ok', type: 'text', text: 'continued', time: { start: 1, end: 2 } },
+      },
+    })
+    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
     const result = await nextResultOutput(iterator)
-    const text = (result.normalized[0] as { result?: string }).result ?? ''
-    expect(text).toContain('本轮已收到新的输入')
-    expect(text).toContain('未自动重试')
-    expect(promptAsync).toHaveBeenCalledTimes(2)
+    expect(result.normalized).toEqual([
+      expect.objectContaining({ type: 'result', is_error: false }),
+    ])
 
     await session.close()
+  })
+
+  it('非内容拦截的 session.error 仍致命（markDead）', async () => {
+    const { session, stream } = createFixture()
+    await session.ready()
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+
+    stream.push({
+      type: 'session.error',
+      properties: {
+        sessionID: 'ses-current',
+        error: { name: 'OtherError', data: { message: 'boom' } },
+      },
+    })
+    const result = await nextResultOutput(iterator)
+    expect(result.normalized).toEqual([expect.objectContaining({ type: 'result', is_error: true })])
+    await expect(session.prompt({ inputId: crypto.randomUUID(), text: 'next' })).resolves.toEqual({
+      disposition: 'dropped',
+      reason: 'session-dead',
+    })
   })
 })
 
@@ -783,7 +809,7 @@ describe('MimoRuntimeSession - content-filter worker terminal', () => {
     for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
   })
 
-  it('多 step 内容拦截落 TurnEnded(turn-error)，不落 SessionTerminated(dead)', async () => {
+  it('内容拦截：继续一次后又被拦 → TurnEnded(turn-error)，不落 SessionTerminated(dead)', async () => {
     const { session, stream } = createFixture()
     await session.ready()
     const dir = mkdtempSync(join(tmpdir(), 'mimo-content-filter-'))
@@ -799,27 +825,32 @@ describe('MimoRuntimeSession - content-filter worker terminal', () => {
     worker.startOutputConsumer()
 
     await worker.input({ inputId: 'mimo:content-filter', text: 'run' })
-    stream.push({
-      type: 'message.part.updated',
-      properties: { sessionID: 'ses-current', part: { id: 'step-1', type: 'step-start' } },
-    })
-    stream.push({
-      type: 'message.part.updated',
-      properties: { sessionID: 'ses-current', part: { id: 'tool-1', type: 'tool' } },
-    })
-    stream.push({
-      type: 'message.part.updated',
-      properties: { sessionID: 'ses-current', part: { id: 'step-2', type: 'step-start' } },
-    })
+    const filterError = { name: 'ContentFilterError', data: { message: 'withheld' } }
     stream.push({
       type: 'session.error',
-      properties: {
-        sessionID: 'ses-current',
-        error: { name: 'ContentFilterError', data: { message: 'withheld' } },
-      },
+      properties: { sessionID: 'ses-current', error: filterError },
     })
+    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
 
     const reader = new SessionMessageReader('s_content_filter', storePath)
+    // 首次拦截只续跑（info 通知），不落终态
+    await vi.waitFor(() => {
+      const continued = reader
+        .listAfter(0, reader.maxSeq())
+        .some(
+          (message) =>
+            message.kind === 'normalized' &&
+            message.contentType === 'sdk_message' &&
+            (message.content as { key?: unknown }).key === 'content_filter_continue',
+        )
+      expect(continued).toBe(true)
+    })
+    // 续跑又被拦 → 终态 turn-error
+    stream.push({
+      type: 'session.error',
+      properties: { sessionID: 'ses-current', error: filterError },
+    })
+
     await vi.waitFor(() => {
       const ended = reader
         .listAfter(0, reader.maxSeq())
@@ -851,5 +882,8 @@ describe('MimoRuntimeSession - content-filter worker terminal', () => {
     )
     expect(results).toHaveLength(1)
     expect((results[0].content as { is_error?: boolean }).is_error).toBe(true)
+    const text = (results[0].content as { result?: string }).result ?? ''
+    expect(text).toContain('自动继续后仍被拦截')
+    expect(text).toContain('原始错误：')
   })
 })

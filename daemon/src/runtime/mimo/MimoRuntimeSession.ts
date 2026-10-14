@@ -1,5 +1,9 @@
 import type { OpencodeClient } from '@opencode-ai/sdk'
 import type { RuntimeContextUsageResult } from '../interface'
+import {
+  CONTENT_FILTER_CONTINUATION_PROMPT,
+  isOpenCodeContentFilterError,
+} from '../shared/content-filter'
 import { convertPart } from '../shared/opencode-v1-converter'
 import { OpencodeV1UsageTracker } from '../shared/opencode-v1-usage'
 import { describeRuntimeError } from '../shared/runtime-error'
@@ -59,16 +63,6 @@ export class MimoRuntimeSession extends TurnOrientedSession {
   private receivedPart = false
   /** message.updated / session.error 已确认本轮是供应商内容审查。 */
   private contentFilter = false
-  /** 本 turn 是否已重试过（按 turn 重置，最多 1 次）。 */
-  private contentFilterRetried = false
-  /** 已重试、但失败尝试的收尾 session.idle 还没到；用于吞掉这条陈旧 idle。 */
-  private contentFilterRetryIdlePending = false
-  /** 本 turn 已开始的模型 step（step-start part id 去重）；>1 表示已有工具/多步工作，不重试。 */
-  private turnStepPartIds = new Set<string>()
-  /** 本 turn 是否收到过 steer；有 steer 时重试会丢指令，不重试。 */
-  private steerRequested = false
-  /** 本 turn 的初始输入，用于重试（launchTurn 时记录）。 */
-  private currentTurnText: string | null = null
 
   constructor(init: MimoRuntimeSessionInit) {
     super()
@@ -105,12 +99,10 @@ export class MimoRuntimeSession extends TurnOrientedSession {
 
   protected async launchTurn(text: string): Promise<void> {
     this.resetTurnState()
-    this.currentTurnText = text
     await this.sendPrompt(text)
   }
 
   protected async steer(text: string): Promise<boolean> {
-    this.steerRequested = true
     await this.sendPrompt(text)
     return true
   }
@@ -170,10 +162,6 @@ export class MimoRuntimeSession extends TurnOrientedSession {
     this.messageError = null
     this.receivedPart = false
     this.contentFilter = false
-    this.contentFilterRetried = false
-    this.contentFilterRetryIdlePending = false
-    this.turnStepPartIds.clear()
-    this.steerRequested = false
   }
 
   private async consumeEvents(stream: AsyncGenerator<unknown>): Promise<void> {
@@ -194,19 +182,16 @@ export class MimoRuntimeSession extends TurnOrientedSession {
   private consumeSessionEvent(event: MimoEvent): void {
     if (event.type === 'message.part.updated') {
       this.receivedPart = true
-      // 有真实产出，之后到来的 idle 属于重试本身，不再吞
-      this.contentFilterRetryIdlePending = false
-      const part = event.properties?.part as { id?: unknown; type?: unknown } | undefined
-      if (part?.type === 'step-start' && typeof part.id === 'string') {
-        this.turnStepPartIds.add(part.id)
-      }
+      // 有真实产出：此后到达的 idle 属于续跑本身，不再当作陈旧 idle 吞掉。
+      this.contentFilterRecovery.clearPending()
       const messages = convertPart(event.properties?.part).map((message) => toSDKMessage(message))
       this.pushOutput({ raw: event, normalized: messages, rawContentType: 'durable_event' })
       return
     }
     if (event.type === 'message.updated') {
       this.messageError = extractMessageError(event.properties?.info) ?? this.messageError
-      if (isContentFilterError(readEventError(event.properties?.info))) this.contentFilter = true
+      if (isOpenCodeContentFilterError(readEventError(event.properties?.info)))
+        this.contentFilter = true
       this.usage.observe(event.properties?.info)
       this.pushRaw(event)
       return
@@ -223,12 +208,13 @@ export class MimoRuntimeSession extends TurnOrientedSession {
   }
 
   private finishTurn(event: MimoEvent): void {
-    if (this.status !== 'turn-running') {
+    // 陈旧 idle 必须在 status 判断之前吞：续跑轮可能已开始（status 又变 turn-running），
+    // 否则它会冒充续跑轮的收尾，造成假完成。
+    if (this.contentFilterRecovery.consumeStaleIdle()) {
       this.pushRaw(event)
       return
     }
-    // 供应商拦截后紧跟的收尾 idle：属于被拦的那次尝试，不能当作正常收尾
-    if (this.contentFilterRetryIdlePending) {
+    if (this.status !== 'turn-running') {
       this.pushRaw(event)
       return
     }
@@ -258,7 +244,7 @@ export class MimoRuntimeSession extends TurnOrientedSession {
       this.pushInterrupt(event)
       return
     }
-    if (this.contentFilter || isContentFilterError(event.properties?.error)) {
+    if (this.contentFilter || isOpenCodeContentFilterError(event.properties?.error)) {
       this.handleContentFilter(event)
       return
     }
@@ -279,37 +265,17 @@ export class MimoRuntimeSession extends TurnOrientedSession {
   /**
    * 供应商内容审查拦截（ContentFilterError）：这是「这一轮失败」，不是「会话坏了」。
    * MiMo 会话被拦后仍可继续，因此不再 markDead。
-   * 仅当拦截发生在本轮第一个模型 step、且本轮没有 steer 时自动重试 1 次（不会重复已做工作）；
-   * 否则直接结束本轮并给可读中文错误，会话保持可用。
+   * 每 turn 最多在同一 turn 内发一条中性「继续」提示（不重放原始输入、不重复已做工作）；
+   * 已继续过又被拦则结束本轮并给可读中文错误（保留原始错误），会话保持可用。
    */
   private handleContentFilter(event: MimoEvent): void {
-    const retryText = this.currentTurnText
-    const canRetry =
-      !this.contentFilterRetried &&
-      retryText !== null &&
-      this.turnStepPartIds.size <= 1 &&
-      !this.steerRequested
-    if (canRetry && retryText !== null) {
-      this.contentFilterRetried = true
-      this.contentFilterRetryIdlePending = true
-      this.contentFilter = false
+    this.contentFilter = false
+    if (this.contentFilterRecovery.shouldContinue()) {
+      this.contentFilterRecovery.markContinued()
       this.messageError = null
       this.receivedPart = false
-      this.pushOutput({
-        raw: event,
-        normalized: [
-          toSDKMessage({
-            type: 'system',
-            subtype: 'notification',
-            data: {
-              message: '本轮输出被模型内容安全策略拦截，正在自动重试一次…',
-              key: 'content_filter_retry',
-            },
-          }),
-        ],
-        rawContentType: 'durable_event',
-      })
-      void this.sendPrompt(retryText).catch((error: unknown) => {
+      this.pushContentFilterNotice(event)
+      void this.sendPrompt(CONTENT_FILTER_CONTINUATION_PROMPT).catch((error: unknown) => {
         const message = error instanceof Error ? error.message : String(error)
         this.pushOutput({
           raw: { error: message },
@@ -317,33 +283,20 @@ export class MimoRuntimeSession extends TurnOrientedSession {
             toSDKMessage({
               type: 'result',
               status: 'error',
-              text: `重试请求发送失败：${message}`,
+              text: `继续请求发送失败：${message}`,
             }),
           ],
           rawContentType: 'error',
         })
-        this.markDead(new Error(`MiMo content-filter retry dispatch failed: ${message}`))
+        this.markDead(new Error(`MiMo content-filter continuation dispatch failed: ${message}`))
       })
       return
     }
-    this.contentFilter = false
-    this.contentFilterRetryIdlePending = false
-    // 按 contentFilterRetried 区分文案：未重试时不得声称「已重试」。
-    const noRetryReason =
-      this.turnStepPartIds.size > 1
-        ? '为避免重复执行本轮已完成的工作'
-        : this.steerRequested
-          ? '本轮已收到新的输入'
-          : '本轮没有可重发的输入'
-    const text = this.contentFilterRetried
-      ? '本轮被模型内容安全策略拦截，自动重试后仍未通过。可再次发送，或为该智能体更换模型。'
-      : `本轮被模型内容安全策略拦截；${noRetryReason}，未自动重试。可再次发送，或为该智能体更换模型。`
-    this.pushOutput({
-      raw: event,
-      normalized: [toSDKMessage({ type: 'result', status: 'error', text })],
-      rawContentType: 'durable_event',
-    })
-    this.markTurnEnded()
+    const rawError =
+      this.messageError ??
+      describeRuntimeError(event.properties?.error) ??
+      JSON.stringify(event.properties ?? {})
+    this.pushContentFilterExhausted(event, rawError)
   }
 
   private pushInterrupt(event: MimoEvent): void {
@@ -435,14 +388,6 @@ async function waitForPump(pump: Promise<void>): Promise<void> {
   } finally {
     if (timer) clearTimeout(timer)
   }
-}
-
-function isContentFilterError(raw: unknown): boolean {
-  return (
-    raw !== null &&
-    typeof raw === 'object' &&
-    (raw as { name?: unknown }).name === 'ContentFilterError'
-  )
 }
 
 function readEventError(info: unknown): unknown {
