@@ -169,6 +169,11 @@ describe('daemon ingress', () => {
     expect(context.body.referencedRepos).toEqual([
       expect.objectContaining({ id: 2, credentialIds: [] }),
     ])
+    // 契约：referencedRepos 与返回的 task.referencedRepoIds 等长逐位。
+    expect(context.body.task.referencedRepoIds).toEqual([2])
+    expect(context.body.referencedRepos.map((repo: { id: number }) => repo.id)).toEqual(
+      context.body.task.referencedRepoIds,
+    )
     const materializedCredential = await rpc('daemon/credential/materialize', {
       sessionId: 1,
       credentialId: 1,
@@ -261,6 +266,30 @@ describe('daemon ingress', () => {
     const context = await rpc('daemon/executionContext/get', { sessionId: 1 })
     expect(context.response.status).toBe(200)
     expect(context.body.referencedRepos).toEqual([])
+  })
+
+  it('materializes referenced repos via the creator when the owner is empty', async () => {
+    await fixture()
+    await target.client.query(
+      'UPDATE "tasks" SET "ownerUserId" = NULL, "createdByUserId" = 2 WHERE "id" = 1',
+    )
+    clearRepoVisibilityCache()
+    const context = await rpc('daemon/executionContext/get', { sessionId: 1 })
+    expect(context.response.status).toBe(200)
+    expect(context.body.referencedRepos).toEqual([expect.objectContaining({ id: 2 })])
+    expect(context.body.task.referencedRepoIds).toEqual([2])
+  })
+
+  it('drops referenced repos when both owner and creator are empty', async () => {
+    await fixture()
+    await target.client.query(
+      'UPDATE "tasks" SET "ownerUserId" = NULL, "createdByUserId" = NULL WHERE "id" = 1',
+    )
+    clearRepoVisibilityCache()
+    const context = await rpc('daemon/executionContext/get', { sessionId: 1 })
+    expect(context.response.status).toBe(200)
+    expect(context.body.referencedRepos).toEqual([])
+    expect(context.body.task.referencedRepoIds).toEqual([])
   })
 
   it('drops a referenced repo after the subject loses membership', async () => {

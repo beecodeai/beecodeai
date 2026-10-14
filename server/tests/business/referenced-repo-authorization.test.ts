@@ -17,6 +17,7 @@ import { createRouter } from '../../src/router-setup.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
 
 let root = ''
 let target: OpenTestDatabase
@@ -65,6 +66,19 @@ async function rpc(method: string, params: unknown, token: string) {
   const response = await fetch(base + '/api/' + method, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...humanHeaders(token) },
+    body: JSON.stringify(params),
+  })
+  return { response, body: (await response.json()) as Record<string, any> }
+}
+
+async function agentRpc(method: string, params: unknown, computerToken: string, sessionId: number) {
+  const response = await fetch(base + '/api/' + method, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Computer ' + computerToken,
+      'x-beecodeai-caller-session-id': String(sessionId),
+    },
     body: JSON.stringify(params),
   })
   return { response, body: (await response.json()) as Record<string, any> }
@@ -209,6 +223,52 @@ describe('referenced repo write authorization', () => {
     // 描述删掉 mention：引用只进不出，仍保留。
     const cleared = await rpc('task/update', { id: taskId, description: 'no mention' }, A.token)
     expect(cleared.response.status).toBe(200)
+    expect(await taskRefs(taskId, A.token)).toEqual([X])
+  })
+
+  it('applies the write gate to Agent authors via their computer owner', async () => {
+    const computerTokenA = '1.' + 'A'.repeat(43)
+    const computerTokenB = '2.' + 'B'.repeat(43)
+    await target.client.query(
+      `INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,'CA',$2,1,1),(2,$3,'CB',$4,1,1)`,
+      [A.id, computerTokenA, B.id, computerTokenB],
+    )
+    await target.client.query(
+      `INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'AgentA',1,'claude',1,1),(2,'AgentB',2,'claude',1,1)`,
+    )
+    await encryptSeededSecrets(db.orm)
+
+    const R = await createRepo(A.token, 'main')
+    const X = await createRepo(A.token, 'private-x')
+    await rpc('repo/addMember', { repoId: R, userId: B.id }, A.token)
+    const task = await createTask(A.token, R)
+    const taskId = task.body.id as number
+    await target.client.query(`UPDATE "tasks" SET "agentIds" = '[1,2]'::jsonb WHERE "id" = $1`, [
+      taskId,
+    ])
+    await target.client.query(
+      `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,$1,1,1,'active',1,1),(2,$1,2,2,'active',1,1)`,
+      [taskId],
+    )
+
+    // Agent B 的电脑 owner = B（读不到 X）→ 403。
+    const denied = await agentRpc(
+      'comment/create',
+      { taskId, content: repoMention(X) },
+      computerTokenB,
+      2,
+    )
+    expect(denied.response.status).toBe(403)
+    expect(denied.body.code).toBe('PermissionDenied')
+
+    // Agent A 的电脑 owner = A（可读 X）→ 通过。
+    const ok = await agentRpc(
+      'comment/create',
+      { taskId, content: repoMention(X) },
+      computerTokenA,
+      1,
+    )
+    expect(ok.response.status).toBe(200)
     expect(await taskRefs(taskId, A.token)).toEqual([X])
   })
 
