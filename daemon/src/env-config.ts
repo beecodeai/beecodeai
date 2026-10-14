@@ -3,6 +3,8 @@
  *
  * 提供环境统一管理：DEFAULT_ENV（安全默认值）。
  * 所有路径、服务名、DB 名均从 getEnvSuffix() 派生。
+ *
+ * 资源/CPU/卡死阈值不是环境变量，已固化为常量（见 resources/limits.ts）。
  */
 
 import { homedir } from 'node:os'
@@ -27,7 +29,6 @@ export function isProductionPath(p: string): boolean {
 // ─── 运行时参数 ────────────────────────────────────────────────────
 
 const DEFAULT_IDLE_TIMEOUT_MS = 60 * 60_000
-const DEFAULT_RESOURCE_MONITOR_INTERVAL_MS = 5000
 
 /** 读取整数环境变量；非整数或 < min 时回退 fallback */
 function readInt(name: string, fallback: number, min: number): number {
@@ -35,18 +36,6 @@ function readInt(name: string, fallback: number, min: number): number {
   if (raw === undefined || raw === '') return fallback
   const n = Number(raw)
   if (!Number.isInteger(n) || n < min) {
-    console.warn(`[env-config] invalid ${name}="${raw}", using default ${fallback}`)
-    return fallback
-  }
-  return n
-}
-
-/** 读取浮点环境变量；NaN 或 < min 时回退 fallback */
-function readFloat(name: string, fallback: number, min: number): number {
-  const raw = process.env[name]
-  if (raw === undefined || raw === '') return fallback
-  const n = Number(raw)
-  if (Number.isNaN(n) || n < min) {
     console.warn(`[env-config] invalid ${name}="${raw}", using default ${fallback}`)
     return fallback
   }
@@ -63,14 +52,6 @@ export function getEnv(): string {
 /** 是否为开发环境 */
 export function isDevEnv(): boolean {
   return getEnv() === 'dev'
-}
-
-/** Whether the workdir dependency cache is enabled (enabled by default). */
-export function isWorkdirCacheEnabled(): boolean {
-  const raw = process.env.BEECODEAI_WORKDIR_CACHE_ENABLED?.trim().toLowerCase()
-  if (!raw) return true
-  if (['0', 'false', 'off', 'no'].includes(raw)) return false
-  return true
 }
 
 /** 根据 env 值计算后缀：一律 '-{env}'。 */
@@ -142,8 +123,7 @@ export function deploymentFromExecutable(
 
 /**
  * CLI 服务命令的「当前部署」：从二进制自身路径解析（复用
- * `resolveSelfInvocation().executable`，含 `BEECODEAI_SELF_EXECUTABLE` 覆盖）；
- * 解析不到明确报错，不再回落编译期常量。
+ * `resolveSelfInvocation().executable`）；解析不到明确报错，不再回落编译期常量。
  */
 export function getDeployment(executablePath: string = resolveSelfInvocation().executable): string {
   const fromPath = deploymentFromExecutable(executablePath)
@@ -186,147 +166,9 @@ function parsePortValue(name: string, raw: string): number {
 
 // ─── 会话参数 ──────────────────────────────────────────────────────
 
-/** 任务根清理扫描间隔；内部/测试钩子，不是用户配置面。 */
-export function getTaskSweepIntervalMs(): number {
-  return readInt('BEECODEAI_DAEMON_TASK_SWEEP_INTERVAL_MS', 5 * 60_000, 1)
-}
-
 /** idle 自动关闭超时（ms）；默认 1h，可为 0（禁用 idle TTL） */
 export function getIdleTimeoutMs(): number {
   return readInt('BEECODEAI_IDLE_TIMEOUT_MS', DEFAULT_IDLE_TIMEOUT_MS, 0)
-}
-
-// ─── 资源限额参数 ────────────────────────────────────────────────
-
-/** daemon 整体 CPU 配额（占总核数百分比）；默认 80% */
-export function getDaemonCpuQuotaPercent(): number {
-  return readInt('BEECODEAI_DAEMON_CPU_QUOTA_PERCENT', 80, 1)
-}
-
-/** daemon 整体内存软线（占物理内存百分比）；默认 70% */
-export function getDaemonMemoryHighPercent(): number {
-  return readInt('BEECODEAI_DAEMON_MEMORY_HIGH_PERCENT', 70, 1)
-}
-
-/** daemon 整体内存硬上限（占物理内存百分比）；默认 80% */
-export function getDaemonMemoryMaxPercent(): number {
-  return readInt('BEECODEAI_DAEMON_MEMORY_MAX_PERCENT', 80, 1)
-}
-
-/** per-session CPU 配额（占 daemon CPU 配额百分比）；默认 50% */
-export function getSessionCpuQuotaOfDaemonPercent(): number {
-  return readInt('BEECODEAI_SESSION_CPU_QUOTA_PERCENT', 50, 1)
-}
-
-/** per-session 内存软线（占 daemon 内存软线百分比）；默认 30% */
-export function getSessionMemoryHighOfDaemonPercent(): number {
-  return readInt('BEECODEAI_SESSION_MEMORY_HIGH_PERCENT', 30, 1)
-}
-
-/** per-session 内存硬上限（占 daemon 内存硬上限百分比）；默认 30% */
-export function getSessionMemoryMaxOfDaemonPercent(): number {
-  return readInt('BEECODEAI_SESSION_MEMORY_MAX_PERCENT', 30, 1)
-}
-
-/** 资源监控采样间隔（ms）；默认 5000ms */
-export function getResourceMonitorIntervalMs(): number {
-  return readInt(
-    'BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS',
-    DEFAULT_RESOURCE_MONITOR_INTERVAL_MS,
-    1000,
-  )
-}
-
-/** CPU 持续满载触发熔断的窗口时间（ms）；默认 15000ms */
-export function getCpuSustainedWindowMs(): number {
-  return readInt('BEECODEAI_CPU_SUSTAINED_WINDOW_MS', 15000, 1000)
-}
-
-/** 熔断 interrupt 后 grace period（ms）；默认 5000ms */
-export function getCircuitBreakerGraceMs(): number {
-  return readInt('BEECODEAI_CIRCUIT_BREAKER_GRACE_MS', 5000, 1000)
-}
-
-/** CPU 限流比例阈值 delta(nr_throttled)/delta(nr_periods)；默认 0.5 */
-export function getCpuThrottleRatioThreshold(): number {
-  return readFloat('BEECODEAI_CPU_THROTTLE_RATIO_THRESHOLD', 0.5, 0)
-}
-
-/** CPU 输出停滞判定阈值（ms）；默认 120000 (2min) */
-export function getCpuOutputStallMs(): number {
-  return readInt('BEECODEAI_CPU_OUTPUT_STALL_MS', 120000, 1000)
-}
-
-/** CPU 高频输出判定阈值 (events/s)；默认 100（保守，待实测校准） */
-export function getCpuHighFreqAppendRate(): number {
-  return readInt('BEECODEAI_CPU_HIGH_FREQ_APPEND_RATE', 100, 1)
-}
-
-// ─── StallDetector 配置 ──────────────────────────────────────────
-
-/** StallDetector 采样间隔 (ms)；默认 30000 */
-export function getStallDetectorIntervalMs(): number {
-  return readInt('BEECODEAI_STALL_DETECTOR_INTERVAL_MS', 30000, 1000)
-}
-
-/** StallDetector turn 最小运行时长 (ms)；默认 600000 (10min) */
-export function getStallDetectorMinTurnAgeMs(): number {
-  return readInt('BEECODEAI_STALL_DETECTOR_MIN_TURN_AGE_MS', 600000, 1000)
-}
-
-/** StallDetector CPU hot 判定阈值 (单核百分比)；默认 80 */
-export function getStallDetectorCpuHotPercent(): number {
-  return readInt('BEECODEAI_STALL_DETECTOR_CPU_HOT_PERCENT', 80, 1)
-}
-
-/** StallDetector spam 输出速率阈值 (events/s)；默认 100 */
-export function getStallDetectorSpamRateThreshold(): number {
-  return readInt('BEECODEAI_STALL_DETECTOR_SPAM_RATE', 100, 1)
-}
-
-/** StallDetector spam-hot 窗口 (ms)；默认 180000 (3min) */
-export function getStallDetectorSpamHotWindowMs(): number {
-  return readInt('BEECODEAI_STALL_DETECTOR_SPAM_HOT_WINDOW_MS', 180000, 1000)
-}
-
-/** StallDetector spam-hot max strikes；默认 2 */
-export function getStallDetectorSpamHotMaxStrikes(): number {
-  return readInt('BEECODEAI_STALL_DETECTOR_SPAM_HOT_MAX_STRIKES', 2, 1)
-}
-
-/** StallDetector spam-hot auto-kill 开关；默认 false */
-export function getStallDetectorSpamHotAutoKillEnabled(): boolean {
-  return readInt('BEECODEAI_STALL_DETECTOR_SPAM_HOT_AUTO_KILL', 0, 0) === 1
-}
-
-/** StallDetector quiet-hot 输出停滞窗口 (ms)；默认 600000 (10min) */
-export function getStallDetectorQuietHotOutputStallMs(): number {
-  return readInt('BEECODEAI_STALL_DETECTOR_QUIET_HOT_OUTPUT_STALL_MS', 600000, 1000)
-}
-
-/** StallDetector quiet-hot max strikes；默认 3 */
-export function getStallDetectorQuietHotMaxStrikes(): number {
-  return readInt('BEECODEAI_STALL_DETECTOR_QUIET_HOT_MAX_STRIKES', 3, 1)
-}
-
-/** StallDetector grace (ms)；默认 30000 */
-export function getStallDetectorGraceMs(): number {
-  return readInt('BEECODEAI_STALL_DETECTOR_GRACE_MS', 30000, 1000)
-}
-
-/** Session close 优雅关闭等待超时 (ms)，超时后强制执行 scope.kill()；默认 3000 */
-export function getSessionCloseGraceMs(): number {
-  return readInt('BEECODEAI_SESSION_CLOSE_GRACE_MS', 3000, 100)
-}
-
-/** Per-session pids 硬上限，默认 1024；可通过 BEECODEAI_CGROUP_PIDS_MAX 覆盖 */
-export function getCgroupPidsMax(): number {
-  return readInt('BEECODEAI_CGROUP_PIDS_MAX', 1024, 64)
-}
-
-/** heavy workload 资源配额占 daemon 配额的百分比；默认 80 */
-export function getHeavyQuotaOfDaemonPercent(): number {
-  return readInt('BEECODEAI_HEAVY_QUOTA_PERCENT', 80, 1)
 }
 
 // ─── 磁盘容量保护 ─────────────────────────────────────────────────

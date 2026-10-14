@@ -1,7 +1,7 @@
 import { existsSync, statSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, normalize, relative } from 'node:path'
-import { isDevEnv, isWorkdirCacheEnabled } from '../env-config'
+import { isDevEnv } from '../env-config'
 import { type DiskCapacity, getDiskCapacityService } from '../resources/disk-capacity'
 import { detectCoWSupport } from './cow-support'
 import { CACHE_DIR, execFileAsync } from './exec-utils'
@@ -35,7 +35,6 @@ export function getRepoWorkdirCachePath(repoId: number): string {
 }
 
 export async function removeRepoWorkdirCache(repoId: number): Promise<void> {
-  if (!isWorkdirCacheEnabled()) return
   await rm(getRepoWorkdirCachePath(repoId), { recursive: true, force: true })
 }
 
@@ -236,7 +235,7 @@ export async function prepareWorkdirCache(
 ): Promise<PreparedWorkdirCache | null> {
   // Workdir Cache 依赖 POSIX shell 与 cp/du；Windows 明确不支持（文案见 README/CLI）。
   if (process.platform === 'win32') return null
-  if (!isWorkdirCacheEnabled() || !allowRepoSetup) return null
+  if (!allowRepoSetup) return null
   const config = loadWorkdirCacheConfigFromSource(sourcePath, workdirCacheJson)
   if (!config) return null
   const workdirCachePath = getRepoWorkdirCachePath(repoId)

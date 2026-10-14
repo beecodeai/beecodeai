@@ -194,9 +194,6 @@ for (const { platform, architecture, bunTarget, extension } of buildTargets) {
       `--define=process.env.BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION=${JSON.stringify(
         buildEnvironment.BEECODEAI_BUILD_CLAUDE_AGENT_SDK_VERSION,
       )}`,
-      `--define=process.env.BEECODEAI_BUILD_PI_CODING_AGENT_VERSION=${JSON.stringify(
-        buildEnvironment.BEECODEAI_BUILD_PI_CODING_AGENT_VERSION,
-      )}`,
       `--metafile=${metafile}`,
       `--outfile=${binary}`,
       'src/cli/index.ts',

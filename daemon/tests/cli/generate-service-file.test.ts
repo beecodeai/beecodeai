@@ -15,7 +15,8 @@ import {
   computeDaemonCpuQuotaPercent,
   generateServiceFile,
 } from '../../src/cli/daemon-service-linux'
-import { getIdleTimeoutMs, getResourceMonitorIntervalMs } from '../../src/env-config'
+import { getIdleTimeoutMs } from '../../src/env-config'
+import { RESOURCE_MONITOR_INTERVAL_MS } from '../../src/resources/limits'
 
 // Service cwd is an explicit deployment contract now; the unit generator must
 // never fall back to the installer's ambient cwd (task 44083).
@@ -156,12 +157,11 @@ describe('generateServiceFile', () => {
     })
   })
 
-  it('idle/monitor 值收敛到代码默认（1h/5s），单元不再写这两行', () => {
+  it('idle 值收敛到代码默认（1h），单元不再写该行', () => {
     const content = generateServiceFile({ deployment: 'v6', cwd: serviceCwd })
     expect(content).not.toMatch(/^Environment=BEECODEAI_IDLE_TIMEOUT_MS=/m)
-    expect(content).not.toMatch(/^Environment=BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS=/m)
     expect(getIdleTimeoutMs()).toBe(60 * 60_000)
-    expect(getResourceMonitorIntervalMs()).toBe(5000)
+    expect(RESOURCE_MONITOR_INTERVAL_MS).toBe(5000)
   })
 
   it('WorkingDirectory 来自显式传入的部署数据根，而不是安装时的 ambient cwd', () => {

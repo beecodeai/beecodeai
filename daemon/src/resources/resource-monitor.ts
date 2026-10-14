@@ -16,18 +16,18 @@
 
 import { EventEmitter } from 'node:events'
 import { readFile } from 'node:fs/promises'
-import {
-  getCgroupPidsMax,
-  getCircuitBreakerGraceMs,
-  getCpuHighFreqAppendRate,
-  getCpuOutputStallMs,
-  getCpuSustainedWindowMs,
-  getCpuThrottleRatioThreshold,
-} from '../env-config'
 import type { SessionRegistry } from '../session/registry'
 import { buildCircuitBreakerNotice } from './circuit-breaker-notice'
 import type { ActionProposal } from './coordinator'
 import type { ResourceStats, RuntimeResourceScope } from './interface'
+import {
+  CGROUP_PIDS_MAX,
+  CIRCUIT_BREAKER_GRACE_MS,
+  CPU_HIGH_FREQ_APPEND_RATE,
+  CPU_OUTPUT_STALL_MS,
+  CPU_SUSTAINED_WINDOW_MS,
+  CPU_THROTTLE_RATIO_THRESHOLD,
+} from './limits'
 import type { ResourceGuard } from './resource-guard'
 
 // ─── 类型定义 ──────────────────────────────────────────────────────
@@ -150,7 +150,7 @@ export interface ResourceMonitorConfig {
   cpuThrottleRatioThreshold?: number
   /** CPU 输出停滞判定阈值（ms）；RuntimeOutput 超过此值认为 turn 无新输出，默认 120000 */
   cpuOutputStallMs?: number
-  /** CPU 高频输出判定阈值 (events/s)，默认 50 */
+  /** CPU 高频输出判定阈值 (events/s)，默认 100 */
   cpuHighFreqAppendRate?: number
   memoryPressureThreshold?: number
   memorySustainedWindowMs?: number
@@ -320,18 +320,18 @@ export class ResourceMonitor {
     this.resourceGuard = resourceGuard
     this.registry = registry
     this.config = {
-      graceMs: config.graceMs ?? getCircuitBreakerGraceMs(),
-      cpuSustainedWindowMs: config.cpuSustainedWindowMs ?? getCpuSustainedWindowMs(),
+      graceMs: config.graceMs ?? CIRCUIT_BREAKER_GRACE_MS,
+      cpuSustainedWindowMs: config.cpuSustainedWindowMs ?? CPU_SUSTAINED_WINDOW_MS,
       cpuMaxQuotaCores: config.cpuMaxQuotaCores ?? 0,
       cpuSaturationRatio: config.cpuSaturationRatio ?? 0.9,
-      cpuThrottleRatioThreshold: config.cpuThrottleRatioThreshold ?? getCpuThrottleRatioThreshold(),
-      cpuOutputStallMs: config.cpuOutputStallMs ?? getCpuOutputStallMs(),
-      cpuHighFreqAppendRate: config.cpuHighFreqAppendRate ?? getCpuHighFreqAppendRate(),
+      cpuThrottleRatioThreshold: config.cpuThrottleRatioThreshold ?? CPU_THROTTLE_RATIO_THRESHOLD,
+      cpuOutputStallMs: config.cpuOutputStallMs ?? CPU_OUTPUT_STALL_MS,
+      cpuHighFreqAppendRate: config.cpuHighFreqAppendRate ?? CPU_HIGH_FREQ_APPEND_RATE,
       memoryPressureThreshold: config.memoryPressureThreshold ?? 60,
       memorySustainedWindowMs: config.memorySustainedWindowMs ?? 30_000,
       ioPressureThreshold: config.ioPressureThreshold ?? 60,
       ioSustainedWindowMs: config.ioSustainedWindowMs ?? 30_000,
-      pidsMax: config.pidsMax ?? getCgroupPidsMax(),
+      pidsMax: config.pidsMax ?? CGROUP_PIDS_MAX,
       pidsThresholdRatio: config.pidsThresholdRatio ?? 0.9,
       slowRoundLogMs: config.slowRoundLogMs ?? 3000,
       getSessionsPressure: config.getSessionsPressure,

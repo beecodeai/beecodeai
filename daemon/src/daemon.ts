@@ -121,12 +121,13 @@ import { ComputerStatusReporter } from './computer/status-reporter'
 import { scheduleAbnormalExit } from './daemon-process'
 import { clearDaemonRuntimeState, writeDaemonRuntimeState } from './daemon-runtime-state'
 import { closeDatabase, getDatabase } from './db/database'
-import { getBeecodeaiDir, getTaskSweepIntervalMs } from './env-config'
+import { getBeecodeaiDir } from './env-config'
 import {
   createLocalModelGatewayService,
   type LocalModelGatewayService,
   setActiveLocalModelGatewayService,
 } from './local-model-gateway/service'
+import { DAEMON_TASK_SWEEP_INTERVAL_MS } from './resources/limits'
 import { setTaskCleanupStatusProvider } from './resources/task-cleanup-singleton'
 import { createRouter } from './router-setup'
 import { DaemonRuntimeHost as RuntimeHost } from './runtime/daemon-runtime-host'
@@ -243,7 +244,7 @@ export class Daemon {
       })
     }
     const sweep = new TaskSweep({
-      intervalMs: getTaskSweepIntervalMs(),
+      intervalMs: DAEMON_TASK_SWEEP_INTERVAL_MS,
       requestCandidates: (taskIds, signal) => serverClient().cleanupCandidates(taskIds, signal),
       cleanupTask: (taskId) => sessionManager.cleanupTask(taskId),
     })

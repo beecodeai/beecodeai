@@ -21,7 +21,6 @@ assert(
 
 const tempRoot = mkdtempSync(join(tmpdir(), 'pi-worker-resume-'))
 process.env.BEECODEAI_DIR = tempRoot
-process.env.BEECODEAI_DISABLE_RESOURCE_GUARD = '1'
 const taskId = 900002
 const agentId = 900003
 const workdir = join(tempRoot, 'workdir')
@@ -90,7 +89,7 @@ const callbackServer = createServer(async (request, response) => {
 await new Promise<void>((resolve) => callbackServer.listen(0, '127.0.0.1', resolve))
 setRuntimeWorkerDaemonBaseUrl(`http://127.0.0.1:${(callbackServer.address() as AddressInfo).port}`)
 
-const guard = new ResourceGuard()
+const guard = new ResourceGuard(undefined, { disable: true })
 const registry = new SessionRegistry({ idleTimeoutMs: 0 })
 const token = `BANANA-${randomUUID().slice(0, 8).toUpperCase()}`
 

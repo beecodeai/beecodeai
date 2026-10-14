@@ -8,7 +8,7 @@
  */
 
 import { afterEach, describe, expect, it } from 'vitest'
-import { getIdleTimeoutMs, isWorkdirCacheEnabled } from '../../src/env-config'
+import { getIdleTimeoutMs } from '../../src/env-config'
 
 const DEFAULT_IDLE_TIMEOUT_MS = 60 * 60_000
 
@@ -26,40 +26,6 @@ function withEnv(name: string, value: string | undefined, fn: () => void): void 
 
 afterEach(() => {
   delete process.env.BEECODEAI_IDLE_TIMEOUT_MS
-  delete process.env.BEECODEAI_WORKDIR_CACHE_ENABLED
-})
-
-describe('isWorkdirCacheEnabled', () => {
-  it('defaults to enabled when env is unset or empty', () => {
-    withEnv('BEECODEAI_WORKDIR_CACHE_ENABLED', undefined, () => {
-      expect(isWorkdirCacheEnabled()).toBe(true)
-    })
-    withEnv('BEECODEAI_WORKDIR_CACHE_ENABLED', '', () => {
-      expect(isWorkdirCacheEnabled()).toBe(true)
-    })
-  })
-
-  it('accepts explicit true-like values', () => {
-    for (const value of ['1', 'true', 'TRUE', 'on', 'yes']) {
-      withEnv('BEECODEAI_WORKDIR_CACHE_ENABLED', value, () => {
-        expect(isWorkdirCacheEnabled()).toBe(true)
-      })
-    }
-  })
-
-  it('disables the cache for explicit false-like values', () => {
-    for (const value of ['0', 'false', 'FALSE', 'off', 'no']) {
-      withEnv('BEECODEAI_WORKDIR_CACHE_ENABLED', value, () => {
-        expect(isWorkdirCacheEnabled()).toBe(false)
-      })
-    }
-  })
-
-  it('keeps the default enabled for invalid values', () => {
-    withEnv('BEECODEAI_WORKDIR_CACHE_ENABLED', 'invalid', () => {
-      expect(isWorkdirCacheEnabled()).toBe(true)
-    })
-  })
 })
 
 describe('getIdleTimeoutMs', () => {

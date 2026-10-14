@@ -1,22 +1,11 @@
 import { cpus } from 'node:os'
-import {
-  getCpuSustainedWindowMs,
-  getDaemonCpuQuotaPercent,
-  getResourceMonitorIntervalMs,
-  getSessionCpuQuotaOfDaemonPercent,
-  getStallDetectorCpuHotPercent,
-  getStallDetectorGraceMs,
-  getStallDetectorIntervalMs,
-  getStallDetectorMinTurnAgeMs,
-  getStallDetectorQuietHotMaxStrikes,
-  getStallDetectorQuietHotOutputStallMs,
-  getStallDetectorSpamHotAutoKillEnabled,
-  getStallDetectorSpamHotMaxStrikes,
-  getStallDetectorSpamHotWindowMs,
-  getStallDetectorSpamRateThreshold,
-} from '../env-config'
 import { buildCircuitBreakerNotice } from '../resources/circuit-breaker-notice'
 import { CircuitBreakerCoordinator } from '../resources/coordinator'
+import {
+  DAEMON_CPU_QUOTA_PERCENT,
+  RESOURCE_MONITOR_INTERVAL_MS,
+  SESSION_CPU_QUOTA_PERCENT,
+} from '../resources/limits'
 import type { ResourceGuard } from '../resources/resource-guard'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { type AuditInfo, ResourceMonitor } from '../resources/resource-monitor'
@@ -127,7 +116,6 @@ ${error.stack}`
       resourceGuard,
       this.registry,
       {
-        cpuSustainedWindowMs: getCpuSustainedWindowMs(),
         cpuMaxQuotaCores: this.getCpuMaxQuotaCores(resourceGuard),
       },
       {
@@ -142,18 +130,7 @@ ${error.stack}`
     setResourceMonitor(this.resourceMonitor)
 
     // 创建 StallDetector（进度停滞检测）并设置 kill 审计回调
-    this.stallDetector = new StallDetector(this.registry, resourceGuard, {
-      sampleIntervalMs: getStallDetectorIntervalMs(),
-      minTurnAgeMs: getStallDetectorMinTurnAgeMs(),
-      cpuHotPercent: getStallDetectorCpuHotPercent(),
-      spamRateThreshold: getStallDetectorSpamRateThreshold(),
-      spamHotWindowMs: getStallDetectorSpamHotWindowMs(),
-      spamHotMaxStrikes: getStallDetectorSpamHotMaxStrikes(),
-      spamHotAutoKillEnabled: getStallDetectorSpamHotAutoKillEnabled(),
-      quietHotOutputStallMs: getStallDetectorQuietHotOutputStallMs(),
-      quietHotMaxStrikes: getStallDetectorQuietHotMaxStrikes(),
-      graceMs: getStallDetectorGraceMs(),
-    })
+    this.stallDetector = new StallDetector(this.registry, resourceGuard)
     this.stallDetector.setOnKillAudit(async (sessionId, metrics) => {
       console.warn(`[stall-detector] session ${sessionId} terminated: ${JSON.stringify(metrics)}`)
     })
@@ -170,17 +147,17 @@ ${error.stack}`
 
     // Coordinator 统一调度所有检测器（替代各自的独立 timer）
     try {
-      this.coordinator.start(getResourceMonitorIntervalMs())
+      this.coordinator.start(RESOURCE_MONITOR_INTERVAL_MS)
     } catch (error) {
       this.coordinator.stop()
       throw error
     }
   }
 
-  /** 从 env-config 百分比换算 session CPU 配额核数（daemon% × session% × nproc） */
+  /** 按固定百分比换算 session CPU 配额核数（daemon% × session% × nproc） */
   private getCpuMaxQuotaCores(_resourceGuard: ResourceGuard): number {
-    const daemonPct = getDaemonCpuQuotaPercent()
-    const sessionPct = getSessionCpuQuotaOfDaemonPercent()
+    const daemonPct = DAEMON_CPU_QUOTA_PERCENT
+    const sessionPct = SESSION_CPU_QUOTA_PERCENT
     return cpus().length * (daemonPct / 100) * (sessionPct / 100)
   }
 

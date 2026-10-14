@@ -7,11 +7,11 @@
 
 import { describe, expect, it } from 'vitest'
 import {
-  getDaemonCpuQuotaPercent,
-  getDaemonMemoryHighPercent,
-  getDaemonMemoryMaxPercent,
-  getHeavyQuotaOfDaemonPercent,
-} from '../../src/env-config'
+  DAEMON_CPU_QUOTA_PERCENT,
+  DAEMON_MEMORY_HIGH_PERCENT,
+  DAEMON_MEMORY_MAX_PERCENT,
+  HEAVY_QUOTA_PERCENT,
+} from '../../src/resources/limits'
 import { computeCpuMax, computeMemoryBytes } from '../../src/resources/system-info'
 import { HEAVY_NAME_RE } from '../../src/services/heavy-name'
 
@@ -59,13 +59,13 @@ describe('heavy name 格式校验', () => {
 
 describe('heavy 配额计算', () => {
   it('默认 80% daemon 配额', () => {
-    const heavyPercent = getHeavyQuotaOfDaemonPercent()
+    const heavyPercent = HEAVY_QUOTA_PERCENT
     expect(heavyPercent).toBe(80)
   })
 
   it('CPU 配额 = daemon_cpu% × heavy%/100', () => {
-    const daemonCpuPercent = getDaemonCpuQuotaPercent() // 80
-    const heavyPercent = getHeavyQuotaOfDaemonPercent() // 80
+    const daemonCpuPercent = DAEMON_CPU_QUOTA_PERCENT // 80
+    const heavyPercent = HEAVY_QUOTA_PERCENT // 80
     const effectiveCpuPercent = (daemonCpuPercent * heavyPercent) / 100 // 64
 
     const cpuMax = computeCpuMax(effectiveCpuPercent, 16) // 16 cores
@@ -80,8 +80,8 @@ describe('heavy 配额计算', () => {
   })
 
   it('MemoryMax = physical × daemon_mem_max% × heavy%/100', () => {
-    const daemonMemMaxPercent = getDaemonMemoryMaxPercent() // 80
-    const heavyPercent = getHeavyQuotaOfDaemonPercent() // 80
+    const daemonMemMaxPercent = DAEMON_MEMORY_MAX_PERCENT // 80
+    const heavyPercent = HEAVY_QUOTA_PERCENT // 80
     const effectiveMemMaxPercent = (daemonMemMaxPercent * heavyPercent) / 100 // 64
 
     const memTotal = 64 * 1024 * 1024 * 1024 // 64GB
@@ -91,8 +91,8 @@ describe('heavy 配额计算', () => {
   })
 
   it('MemoryHigh = physical × daemon_mem_high% × heavy%/100', () => {
-    const daemonMemHighPercent = getDaemonMemoryHighPercent() // 70
-    const heavyPercent = getHeavyQuotaOfDaemonPercent() // 80
+    const daemonMemHighPercent = DAEMON_MEMORY_HIGH_PERCENT // 70
+    const heavyPercent = HEAVY_QUOTA_PERCENT // 80
     const effectiveMemHighPercent = (daemonMemHighPercent * heavyPercent) / 100 // 56
 
     const memTotal = 64 * 1024 * 1024 * 1024 // 64GB
