@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import OfficePreviewContent, {
+  columnLabel,
   sanitizeOfficeHtml,
   takeDocBlocks,
 } from '@/components/attachment-preview/office-preview-content'
@@ -36,6 +37,9 @@ describe('OfficePreviewContent', () => {
     await waitFor(() => expect(screen.getByText('无线键盘')).toBeInTheDocument())
     expect(screen.getByText('销售明细')).toBeInTheDocument()
     expect(screen.getByText('汇总')).toBeInTheDocument()
+    // Excel 式列标 + 行号
+    expect(screen.getByRole('columnheader', { name: 'A', exact: true })).toBeInTheDocument()
+    expect(screen.getByRole('rowheader', { name: '1', exact: true })).toBeInTheDocument()
   })
 
   it('renders an xls workbook as a table', async () => {
@@ -156,5 +160,15 @@ describe('OfficePreviewContent', () => {
     }
     walk(blocks as unknown as TreeNode[])
     expect(units).toBeLessThanOrEqual(100)
+  })
+})
+
+describe('columnLabel', () => {
+  it('maps 0-based column indexes to Excel labels up to MAX_COLS', () => {
+    expect(columnLabel(0)).toBe('A')
+    expect(columnLabel(25)).toBe('Z')
+    expect(columnLabel(26)).toBe('AA')
+    expect(columnLabel(27)).toBe('AB')
+    expect(columnLabel(99)).toBe('CV')
   })
 })

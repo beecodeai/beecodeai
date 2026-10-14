@@ -182,32 +182,44 @@ function SpreadsheetView({ buffer }: { buffer: ArrayBuffer }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      {sheets.length > 1 && (
+        <div className="flex shrink-0 divide-x divide-border overflow-x-auto border-b border-border bg-background">
+          {sheets.map((item, index) => (
+            <button
+              type="button"
+              key={item.name}
+              onClick={() => setActive(index)}
+              className={`relative shrink-0 whitespace-nowrap px-5 py-2 text-sm ${
+                index === active ? 'font-medium text-primary' : 'text-foreground'
+              }`}
+            >
+              {item.name}
+              {index === active && (
+                <span className="absolute inset-x-0 -bottom-px h-[3px] bg-primary" />
+              )}
+            </button>
+          ))}
+        </div>
+      )}
       {sheet.truncated && (
         <TruncationNotice text={`仅显示前 ${MAX_ROWS} 行、${MAX_COLS} 列；完整内容请下载查看`} />
       )}
       <div className="min-h-0 flex-1 overflow-auto">
         <SheetTable sheet={sheet} />
       </div>
-      {sheets.length > 1 && (
-        <div className="flex shrink-0 gap-1.5 overflow-x-auto border-t border-border bg-muted/40 p-1.5">
-          {sheets.map((item, index) => (
-            <button
-              type="button"
-              key={item.name}
-              onClick={() => setActive(index)}
-              className={`shrink-0 rounded-md border px-2.5 py-1 text-xs ${
-                index === active
-                  ? 'border-primary bg-primary text-white'
-                  : 'border-border bg-background text-foreground'
-              }`}
-            >
-              {item.name}
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   )
+}
+
+/** 0 基列号 → Excel 列标：0→A、25→Z、26→AA、99→CV。 */
+export function columnLabel(index: number): string {
+  let label = ''
+  let n = index
+  while (n >= 0) {
+    label = String.fromCharCode(65 + (n % 26)) + label
+    n = Math.floor(n / 26) - 1
+  }
+  return label
 }
 
 function SheetTable({ sheet }: { sheet: SheetData }) {
@@ -225,12 +237,34 @@ function SheetTable({ sheet }: { sheet: SheetData }) {
       }
     }
   }
+  const columnCount = sheet.matrix.reduce((max, row) => Math.max(max, row.length), 0)
   return (
     <table className="border-collapse whitespace-nowrap text-xs">
+      <thead>
+        <tr>
+          <td className="sticky left-0 top-0 z-30 border border-border bg-muted px-1.5 py-0.5" />
+          {Array.from({ length: columnCount }, (_, col) => (
+            <th
+              // biome-ignore lint/suspicious/noArrayIndexKey: 列标为固定顺序的展示
+              key={col}
+              scope="col"
+              className="sticky top-0 z-20 border border-border bg-muted px-1.5 py-0.5 text-center font-normal text-muted-foreground"
+            >
+              {columnLabel(col)}
+            </th>
+          ))}
+        </tr>
+      </thead>
       <tbody>
         {sheet.matrix.map((row, rowIndex) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: 表格行列为固定顺序的展示
           <tr key={rowIndex}>
+            <th
+              scope="row"
+              className="sticky left-0 z-10 border border-border bg-muted px-1.5 py-0.5 text-center font-normal text-muted-foreground"
+            >
+              {rowIndex + 1}
+            </th>
             {row.map((value, colIndex) => {
               if (covered.has(key(rowIndex, colIndex))) return null
               const span = masters.get(key(rowIndex, colIndex))
