@@ -14,7 +14,7 @@
 import type { Command } from 'commander'
 import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { type CliCommandServices, parsePositiveId } from '../runtime-services'
+import { type CliCommandServices, invalidParams, parsePositiveId } from '../runtime-services'
 
 type MemoryScope = 'user' | 'repo'
 type MemoryKind = 'quote' | 'reinforce' | 'forgot' | 'all'
@@ -47,13 +47,13 @@ const MEMORY_LIST_FIELDS = [
 
 function parseMemoryScope(value: string): MemoryScope {
   if (!MEMORY_SCOPE_VALUES.includes(value as MemoryScope))
-    throw new Error('--scope 必须是 user 或 repo')
+    throw invalidParams('--scope 必须是 user 或 repo')
   return value as MemoryScope
 }
 
 function parseMemoryKind(value: string): MemoryKind {
   if (!MEMORY_KIND_VALUES.includes(value as MemoryKind))
-    throw new Error('--kind 必须是 quote、reinforce、forgot 或 all')
+    throw invalidParams('--kind 必须是 quote、reinforce、forgot 或 all')
   return value as MemoryKind
 }
 
@@ -71,15 +71,15 @@ export function parseMemoryStatuses(values: readonly string[]): MemoryStatus[] |
     .flatMap((value) => value.split(','))
     .map((value) => value.trim())
     .filter((value) => value.length > 0)
-  if (flat.length === 0) throw new Error('--status 不能为空')
+  if (flat.length === 0) throw invalidParams('--status 不能为空')
   if (flat.includes('all')) {
-    if (flat.length !== 1) throw new Error('--status all 不能与其他状态同时使用')
+    if (flat.length !== 1) throw invalidParams('--status all 不能与其他状态同时使用')
     return 'all'
   }
   const unique = [...new Set(flat)]
   for (const value of unique) {
     if (!MEMORY_STATUS_VALUES.includes(value as MemoryStatus))
-      throw new Error(`未知的 memory status: ${value}`)
+      throw invalidParams(`未知的 memory status: ${value}`)
   }
   return unique as MemoryStatus[]
 }
@@ -120,7 +120,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
             (value) => value !== undefined,
           )
           if (targets.length !== 1)
-            throw new Error('必须且只能提供 --scope、--reinforce、--forget 三者之一')
+            throw invalidParams('必须且只能提供 --scope、--reinforce、--forget 三者之一')
           const params: Record<string, unknown> = {
             eventId: opts.event,
             sourceText: opts.sourceText,
@@ -147,7 +147,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
     .action(
       withErrorHandling(async (id: number, opts: { accept?: boolean; reject?: boolean }) => {
         if (Boolean(opts.accept) === Boolean(opts.reject))
-          throw new Error('必须且只能提供 --accept 或 --reject')
+          throw invalidParams('必须且只能提供 --accept 或 --reject')
         const result = await serverApiCall('memory/review', {
           id,
           action: opts.accept ? 'accept' : 'reject',
@@ -177,7 +177,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
           includeDeleted?: boolean
         }) => {
           if (opts.user !== undefined && opts.repo !== undefined)
-            throw new Error('--user 与 --repo 不能同时使用')
+            throw invalidParams('--user 与 --repo 不能同时使用')
           const params: Record<string, unknown> = {}
           if (opts.user !== undefined) params.userId = opts.user
           if (opts.repo !== undefined) params.repoId = opts.repo

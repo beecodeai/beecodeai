@@ -1,4 +1,5 @@
 import { parseSessionContext, SESSION_CONTEXT_ENV, type SessionContext } from '../session-context'
+import { encodeOutput } from './formatter'
 import type { AttachmentFetchResponse } from './runtime-services'
 
 export interface CliWriter {
@@ -43,6 +44,39 @@ class EndpointApiError extends Error {
     this.code = options.code
     this.status = options.status
     this.data = options.data
+  }
+}
+
+/** CLI 本地错误的稳定码；与 Server 词表同名同义者直接复用。 */
+export const CliErrorCode = {
+  InvalidParams: 'InvalidParams',
+  CallerSessionMissing: 'CallerSessionMissing',
+  CallerSessionMalformed: 'CallerSessionMalformed',
+  OperationFailed: 'OperationFailed',
+} as const
+
+/** 绑定稳定 code 的 CLI 错误；writeError 按 code/message/status/data 归一化成唯一信封。 */
+export function cliError(code: string, message: string): Error {
+  return Object.assign(new Error(message), { code })
+}
+
+export function invalidParams(message: string): Error {
+  return cliError(CliErrorCode.InvalidParams, message)
+}
+
+export function operationFailed(message: string): Error {
+  return cliError(CliErrorCode.OperationFailed, message)
+}
+
+/** 解析 session context；非法一律 CallerSessionMalformed（复用 Server 词）。 */
+function parseContext(encoded: string): SessionContext {
+  try {
+    return parseSessionContext(encoded)
+  } catch (error) {
+    throw cliError(
+      CliErrorCode.CallerSessionMalformed,
+      error instanceof Error ? error.message : String(error),
+    )
   }
 }
 
@@ -95,29 +129,36 @@ export class CliRuntime {
   }
 
   requireContext(): SessionContext {
-    if (this.context === undefined) {
-      const encoded = this.env[SESSION_CONTEXT_ENV]
-      this.context = encoded === undefined ? null : parseSessionContext(encoded)
-    }
-    if (!this.context) throw new Error('缺少 session context，无法调用 Server')
-    return this.context
+    const context = this.contextOrNull()
+    if (!context)
+      throw cliError(CliErrorCode.CallerSessionMissing, '缺少 session context，无法调用 Server')
+    return context
   }
 
   requireAgentId(): number {
     const id = this.contextOrNull()?.agentId
-    if (!id) throw new Error('无法确定 Agent 身份：缺少 session context')
+    if (!id)
+      throw cliError(CliErrorCode.CallerSessionMissing, '无法确定 Agent 身份：缺少 session context')
     return id
   }
 
   requireTaskId(): number {
     const id = this.contextOrNull()?.taskId
-    if (!id) throw new Error('无法确定 Task 上下文：缺少 session context')
+    if (!id)
+      throw cliError(
+        CliErrorCode.CallerSessionMissing,
+        '无法确定 Task 上下文：缺少 session context',
+      )
     return id
   }
 
   requireSessionId(): number {
     const id = this.contextOrNull()?.sessionId
-    if (!id) throw new Error('无法确定 Session 上下文：缺少 session context')
+    if (!id)
+      throw cliError(
+        CliErrorCode.CallerSessionMissing,
+        '无法确定 Session 上下文：缺少 session context',
+      )
     return id
   }
 
@@ -131,20 +172,28 @@ export class CliRuntime {
 
   resolveServerBaseUrl(): string {
     const value = this.contextOrNull()?.serverUrl
-    if (!value) throw new Error('缺少 session context serverUrl，无法路由请求')
+    if (!value)
+      throw cliError(
+        CliErrorCode.CallerSessionMissing,
+        '缺少 session context serverUrl，无法路由请求',
+      )
     return value
   }
 
   resolveDaemonBaseUrl(): string {
     const value = this.contextOrNull()?.daemonUrl
-    if (!value) throw new Error('缺少 session context daemonUrl，无法路由请求')
+    if (!value)
+      throw cliError(
+        CliErrorCode.CallerSessionMissing,
+        '缺少 session context daemonUrl，无法路由请求',
+      )
     return value
   }
 
   private contextOrNull(): SessionContext | null {
     if (this.context === undefined) {
       const encoded = this.env[SESSION_CONTEXT_ENV]
-      this.context = encoded === undefined ? null : parseSessionContext(encoded)
+      this.context = encoded === undefined ? null : parseContext(encoded)
     }
     return this.context
   }
@@ -261,30 +310,15 @@ export class CliRuntime {
 
   writeError(error: unknown): void {
     const detail = error as { message?: string; code?: string; status?: number; data?: unknown }
-    if (this.json) {
-      this.stderr.write(
-        `${JSON.stringify(
-          {
-            code: detail.code ?? 'InternalError',
-            message: detail.message ?? String(error),
-            status: detail.status,
-            data: detail.data,
-          },
-          null,
-          2,
-        )}\n`,
-      )
-    } else {
-      const parts: string[] = []
-      if (typeof detail.code === 'string' && detail.code) parts.push(`code=${detail.code}`)
-      if (detail.data !== undefined) parts.push(`data=${JSON.stringify(detail.data)}`)
-      const suffix = parts.length > 0 ? ` ${parts.join(' ')}` : ''
-      // 安装器（NSIS 按系统 ANSI 解码）会设这个变量；普通终端/管道保持中文前缀。
-      const prefix = process.env.BEECODEAI_ASCII_OUTPUT === '1' ? 'Error: ' : '错误: '
-      this.stderr.write(
-        `${prefix}${error instanceof Error ? error.message : String(error)}${suffix}\n`,
-      )
+    const code = typeof detail.code === 'string' && detail.code ? detail.code : 'InternalError'
+    const payload: Record<string, unknown> = {
+      code,
+      message: detail.message ?? String(error),
     }
+    if (detail.status !== undefined) payload.status = detail.status
+    if (detail.data !== undefined) payload.data = detail.data
+    // 默认 TOON、--json 时 pretty JSON；一个错误只在这里安全化成唯一信封。
+    this.stderr.write(`${this.json ? JSON.stringify(payload, null, 2) : encodeOutput(payload)}\n`)
     this.fail()
   }
 }

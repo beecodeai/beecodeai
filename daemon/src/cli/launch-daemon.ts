@@ -1,3 +1,4 @@
+import { operationFailed } from './runtime'
 export interface LaunchDaemonRuntime {
   label: string
   cwd: string
@@ -41,14 +42,14 @@ export function generateLaunchDaemonPlist(runtime: LaunchDaemonRuntime): string 
         (character) => character.charCodeAt(0) < 0x20 || character.charCodeAt(0) === 0x7f,
       )
     ) {
-      throw new Error('LaunchDaemon values cannot contain control characters')
+      throw operationFailed('LaunchDaemon values cannot contain control characters')
     }
   }
   if (
     runtime.startInterval !== undefined &&
     (!Number.isSafeInteger(runtime.startInterval) || runtime.startInterval <= 0)
   ) {
-    throw new Error('LaunchDaemon startInterval must be a positive integer')
+    throw operationFailed('LaunchDaemon startInterval must be a positive integer')
   }
   const xml = (value: string) =>
     value

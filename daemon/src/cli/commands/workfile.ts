@@ -6,7 +6,11 @@ import { pipeline } from 'node:stream/promises'
 import type { Command } from 'commander'
 import { workfileDownloadPath } from '../../utils/workfile-ref'
 import { addPublicCommand } from '../public-command-metadata'
-import type { AttachmentFetchResponse, CliCommandServices } from '../runtime-services'
+import {
+  type AttachmentFetchResponse,
+  type CliCommandServices,
+  cliError,
+} from '../runtime-services'
 
 class WorkfileResponseError extends Error {
   constructor(
@@ -46,12 +50,12 @@ async function downloadWorkfile(
       undefined,
       async (response) => {
         if (!response.ok) throw await responseError(response)
-        if (!response.body) throw new Error('Workfile 响应缺少正文')
+        if (!response.body) throw cliError('InvalidEndpointResponse', 'Workfile 响应缺少正文')
         const rawLength = response.headers.get('content-length')
         const expected = rawLength === null ? undefined : Number(rawLength)
         if (expected !== undefined && (!Number.isSafeInteger(expected) || expected < 0)) {
           await response.body.cancel()
-          throw new Error('Workfile 响应长度无效')
+          throw cliError('InvalidEndpointResponse', 'Workfile 响应长度无效')
         }
         let sizeBytes = 0
         const source = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0])
@@ -59,7 +63,8 @@ async function downloadWorkfile(
           sizeBytes += chunk.length
         })
         await pipeline(source, createWriteStream(tempPath, { flags: 'wx', mode: 0o600 }))
-        if (expected !== undefined && sizeBytes !== expected) throw new Error('Workfile 下载不完整')
+        if (expected !== undefined && sizeBytes !== expected)
+          throw cliError('InvalidEndpointResponse', 'Workfile 下载不完整')
         return {
           mediaType: response.headers.get('content-type') || 'application/octet-stream',
           sizeBytes,

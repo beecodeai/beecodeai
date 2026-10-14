@@ -100,15 +100,19 @@ describe('task and comment author injection', () => {
     expect(requests).toEqual([])
   })
 
-  it('rejects conflicting membership changes before HTTP', async () => {
+  it('forwards membership changes to Server and lets it validate conflicts', async () => {
     const { result, requests } = await runWithJsonResponse(
       ['comment', 'create', '--task-id', '9', '--pause', '2', '--remove', '2'],
       {},
-      { env: {} },
     )
 
-    expect(result.exitCode).toBe(1)
-    expect(result.stderr).toContain('不能同时执行')
-    expect(requests).toEqual([])
+    expect(result.exitCode).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0].body).toMatchObject({
+      agentChanges: [
+        { action: 'pause_agent', agentId: 2 },
+        { action: 'remove_agent', agentId: 2 },
+      ],
+    })
   })
 })

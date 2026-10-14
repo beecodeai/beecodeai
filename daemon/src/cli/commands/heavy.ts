@@ -3,7 +3,7 @@
 import type { Command } from 'commander'
 import { HEAVY_NAME_RE } from '../../services/heavy-name'
 import { addPublicCommand } from '../public-command-metadata'
-import type { CliCommandServices } from '../runtime-services'
+import { type CliCommandServices, invalidParams } from '../runtime-services'
 
 export function registerHeavyCommands(program: Command, services: CliCommandServices): void {
   const { daemonApiCall, output, runtime, withErrorHandling } = services
@@ -18,11 +18,11 @@ export function registerHeavyCommands(program: Command, services: CliCommandServ
     .action(
       withErrorHandling(async (name: string) => {
         if (!HEAVY_NAME_RE.test(name))
-          throw new Error('名称格式无效：需 1-63 字符，[a-z][a-z0-9_-]*')
+          throw invalidParams('名称格式无效：需 1-63 字符，[a-z][a-z0-9_-]*')
         const separator = runtime.argv.indexOf('--')
         const argv = separator < 0 ? [] : runtime.argv.slice(separator + 1)
         if (argv.length === 0)
-          throw new Error('缺少命令：beecodeai heavy <name> -- <cmd> [args...]')
+          throw invalidParams('缺少命令：beecodeai heavy <name> -- <cmd> [args...]')
         const env = Object.fromEntries(
           Object.entries(runtime.env).filter(
             (entry): entry is [string, string] => entry[1] !== undefined,

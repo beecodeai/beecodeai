@@ -1,388 +1,44 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  encodeWorkflowStage,
   getEffectiveWorkflowStage,
-  isHumanWorkflowContentOptional,
   isWorkflowStage,
-  planWorkflowAction,
   WORKFLOW_ACTIONS,
   WORKFLOW_STAGES,
-  type WorkflowAction,
 } from '../../src/services/task-workflow'
 
-describe('task workflow', () => {
-  it('removes the superseded request-revision action', () => {
-    expect(WORKFLOW_ACTIONS).not.toContain('request-revision')
-  })
-
-  it('uses the five-stage workflow without the proposal stage or action', () => {
+describe('task workflow 常量与阶段推导', () => {
+  it('锁定五阶段与 10 个动作（业务规则校验归属 Server，daemon 只保留常量）', () => {
     expect(WORKFLOW_STAGES).toEqual(['discussing', 'developing', 'reviewing', 'acceptance', 'done'])
-    expect(WORKFLOW_ACTIONS).not.toContain('propose')
+    expect(WORKFLOW_ACTIONS).toEqual([
+      'approve-proposal',
+      'request-review',
+      'request-changes',
+      'approve-for-acceptance',
+      'reject',
+      'accept',
+      'rediscuss',
+      'end',
+      'enter-privileged',
+      'exit-privileged',
+    ])
     expect(isWorkflowStage('proposed')).toBe(false)
+    expect(isWorkflowStage('reviewing')).toBe(true)
   })
 
-  it('defaults ordinary tasks to discussing and recurring tasks to developing', () => {
+  it('默认普通任务 discussing、重复任务 developing', () => {
     expect(getEffectiveWorkflowStage({ workflowStage: null, isRecurring: false })).toBe(
       'discussing',
     )
     expect(getEffectiveWorkflowStage({ workflowStage: null, isRecurring: true })).toBe('developing')
+    expect(getEffectiveWorkflowStage({ workflowStage: 'reviewing', isRecurring: false })).toBe(
+      'reviewing',
+    )
   })
 
-  it('rejects an unknown persisted workflow stage instead of guessing', () => {
+  it('未知持久化阶段显式报错，不猜', () => {
     expect(() =>
       getEffectiveWorkflowStage({ workflowStage: 'mystery', isRecurring: false }),
     ).toThrow('未知 Workflow 阶段')
   })
-
-  it.each([
-    ['approve-proposal', true],
-    ['accept', true],
-    ['enter-privileged', true],
-    ['exit-privileged', true],
-    ['end', true],
-    ['request-review', false],
-    ['request-changes', false],
-    ['approve-for-acceptance', false],
-    ['reject', false],
-    ['rediscuss', false],
-  ] as const)('classifies whether Boss may omit content for %s', (action, expected) => {
-    expect(isHumanWorkflowContentOptional(action)).toBe(expected)
-  })
-
-  it.each(['discussing', 'developing', 'reviewing', 'acceptance'] as const)(
-    'allows Boss to end a task from %s',
-    (currentStage) => {
-      expect(
-        planWorkflowAction({
-          action: 'end',
-          current_stage: currentStage,
-          author: { authorType: 'user', authorId: null },
-          executorAgentId: 34054,
-          reviewerAgentId: 467271,
-        }),
-      ).toEqual({ oldStage: currentStage, newStage: 'done' })
-    },
-  )
-
-  it('allows the active privileged executor to end a task', () => {
-    expect(
-      planWorkflowAction({
-        action: 'end',
-        current_stage: 'reviewing',
-        author: { authorType: 'agent', authorId: 34054 },
-        executorAgentId: 34054,
-        reviewerAgentId: 467271,
-        privilegedMode: true,
-        task_status: 'open',
-        active_agentIds: [34054, 467271],
-      }),
-    ).toEqual({ oldStage: 'reviewing', newStage: 'done' })
-  })
-
-  it.each(['exec', 'review'] as const)('rejects end from ordinary Agent %s', (authorId) => {
-    expect(() =>
-      planWorkflowAction({
-        action: 'end',
-        current_stage: 'discussing',
-        author: { authorType: 'agent', authorId: authorId },
-        executorAgentId: 34054,
-        reviewerAgentId: 467271,
-      }),
-    ).toThrow('无权执行 Workflow 动作')
-  })
-
-  it('rejects end from done', () => {
-    expect(() =>
-      planWorkflowAction({
-        action: 'end',
-        current_stage: 'done',
-        author: { authorType: 'user', authorId: null },
-        executorAgentId: 34054,
-        reviewerAgentId: 467271,
-      }),
-    ).toThrow('当前 Workflow 阶段不能执行')
-  })
-
-  it('encodes discussing as the task-type default without breaking recurring rediscuss', () => {
-    expect(encodeWorkflowStage('discussing', false)).toBeNull()
-    expect(encodeWorkflowStage('discussing', true)).toBe('discussing')
-    expect(encodeWorkflowStage('reviewing', true)).toBe('reviewing')
-  })
-
-  it.each([
-    ['approve-proposal', 'discussing', 'developing', 'human'],
-    ['request-review', 'developing', 'reviewing', 'executor'],
-    ['request-changes', 'reviewing', 'developing', 'reviewer'],
-    ['approve-for-acceptance', 'reviewing', 'acceptance', 'reviewer'],
-    ['approve-for-acceptance', 'acceptance', 'acceptance', 'reviewer'],
-    ['reject', 'acceptance', 'developing', 'human'],
-    ['accept', 'acceptance', 'done', 'human'],
-  ] as const)(
-    '%s moves %s to %s for the required actor',
-    (action, currentStage, expectedStage, actor) => {
-      const author =
-        actor === 'human'
-          ? { authorType: 'user' as const, authorId: null }
-          : {
-              authorType: 'agent' as const,
-              authorId: actor === 'executor' ? 34054 : 467271,
-            }
-
-      expect(
-        planWorkflowAction({
-          action,
-          current_stage: currentStage,
-          author,
-          executorAgentId: 34054,
-          reviewerAgentId: 467271,
-        }),
-      ).toEqual({ oldStage: currentStage, newStage: expectedStage })
-    },
-  )
-
-  it.each([
-    ['reject', 'acceptance', 'developing'],
-    ['rediscuss', 'developing', 'discussing'],
-    ['rediscuss', 'reviewing', 'discussing'],
-    ['rediscuss', 'acceptance', 'discussing'],
-  ] as const)(
-    'allows the reviewer to perform rollback action %s from %s',
-    (action, currentStage, expectedStage) => {
-      expect(
-        planWorkflowAction({
-          action,
-          current_stage: currentStage,
-          author: { authorType: 'agent', authorId: 467271 },
-          executorAgentId: 34054,
-          reviewerAgentId: 467271,
-        }),
-      ).toEqual({ oldStage: currentStage, newStage: expectedStage })
-    },
-  )
-
-  it.each([
-    ['reject', 'acceptance'],
-    ['rediscuss', 'reviewing'],
-  ] as const)(
-    'allows the privileged executor to perform rollback action %s',
-    (action, currentStage) => {
-      expect(() =>
-        planWorkflowAction({
-          action,
-          current_stage: currentStage,
-          author: { authorType: 'agent', authorId: 34054 },
-          executorAgentId: 34054,
-          reviewerAgentId: 467271,
-          privilegedMode: true,
-          task_status: 'open',
-          active_agentIds: [34054, 467271],
-        }),
-      ).not.toThrow()
-    },
-  )
-
-  it.each([
-    ['reject', 'acceptance'],
-    ['rediscuss', 'reviewing'],
-  ] as const)('rejects rollback action %s from the ordinary executor', (action, currentStage) => {
-    expect(() =>
-      planWorkflowAction({
-        action,
-        current_stage: currentStage,
-        author: { authorType: 'agent', authorId: 34054 },
-        executorAgentId: 34054,
-        reviewerAgentId: 467271,
-      }),
-    ).toThrow('无权执行 Workflow 动作')
-  })
-
-  it('lets the privileged executor rediscuss from done before applying reviewer limits', () => {
-    expect(
-      planWorkflowAction({
-        action: 'rediscuss',
-        current_stage: 'done',
-        author: { authorType: 'agent', authorId: 34054 },
-        executorAgentId: 34054,
-        reviewerAgentId: 467271,
-        privilegedMode: true,
-        task_status: 'open',
-        active_agentIds: [34054, 467271],
-      }),
-    ).toEqual({ oldStage: 'done', newStage: 'discussing' })
-  })
-
-  it('keeps rediscussing an accepted task as a Boss-only action', () => {
-    expect(() =>
-      planWorkflowAction({
-        action: 'rediscuss',
-        current_stage: 'done',
-        author: { authorType: 'agent', authorId: 467271 },
-        executorAgentId: 34054,
-        reviewerAgentId: 467271,
-      }),
-    ).toThrow('无权执行 Workflow 动作')
-  })
-
-  it.each(['developing', 'reviewing', 'acceptance', 'done'] as const)(
-    'allows Boss to rediscuss from %s',
-    (currentStage) => {
-      expect(
-        planWorkflowAction({
-          action: 'rediscuss',
-          current_stage: currentStage,
-          author: { authorType: 'user', authorId: null },
-          executorAgentId: 34054,
-          reviewerAgentId: 467271,
-        }),
-      ).toEqual({ oldStage: currentStage, newStage: 'discussing' })
-    },
-  )
-
-  it('does not couple workflow actions to task open or closed status', () => {
-    expect(
-      planWorkflowAction({
-        action: 'request-review',
-        current_stage: 'developing',
-        author: { authorType: 'agent', authorId: 34054 },
-        executorAgentId: 34054,
-        reviewerAgentId: 467271,
-      }),
-    ).toEqual({ oldStage: 'developing', newStage: 'reviewing' })
-  })
-
-  it('allows one Agent holding both roles to resubmit acceptance', () => {
-    expect(
-      planWorkflowAction({
-        action: 'approve-for-acceptance',
-        current_stage: 'acceptance',
-        author: { authorType: 'agent', authorId: 559282 },
-        executorAgentId: 559282,
-        reviewerAgentId: 559282,
-      }),
-    ).toEqual({ oldStage: 'acceptance', newStage: 'acceptance' })
-  })
-
-  it('rejects acceptance resubmission from an executor who is not the reviewer', () => {
-    expect(() =>
-      planWorkflowAction({
-        action: 'approve-for-acceptance',
-        current_stage: 'acceptance',
-        author: { authorType: 'agent', authorId: 34054 },
-        executorAgentId: 34054,
-        reviewerAgentId: 467271,
-      }),
-    ).toThrow('无权执行 Workflow 动作')
-  })
-
-  it.each([
-    ['request-review', 'review'],
-    ['accept', 'exec'],
-  ] as Array<[WorkflowAction, string]>)(
-    'rejects %s when the actor lacks the required role',
-    (action, authorId) => {
-      const stageByAction = {
-        'request-review': 'developing',
-        accept: 'acceptance',
-      } as const
-      expect(() =>
-        planWorkflowAction({
-          action,
-          current_stage: stageByAction[action],
-          author: { authorType: 'agent', authorId: authorId },
-          executorAgentId: 34054,
-          reviewerAgentId: 467271,
-        }),
-      ).toThrow('无权执行 Workflow 动作')
-    },
-  )
-
-  it('points acceptance request-changes to the reviewer reject action', () => {
-    expect(() =>
-      planWorkflowAction({
-        action: 'request-changes',
-        current_stage: 'acceptance',
-        author: { authorType: 'agent', authorId: 467271 },
-        executorAgentId: 34054,
-        reviewerAgentId: 467271,
-      }),
-    ).toThrow(
-      '当前 Workflow 阶段不能执行 request-changes: acceptance；Reviewer 发现 blocking 时应执行 reject',
-    )
-  })
-
-  it('rejects an action from the wrong source stage', () => {
-    expect(() =>
-      planWorkflowAction({
-        action: 'request-review',
-        current_stage: 'reviewing',
-        author: { authorType: 'agent', authorId: 34054 },
-        executorAgentId: 34054,
-        reviewerAgentId: 467271,
-      }),
-    ).toThrow('当前 Workflow 阶段不能执行')
-  })
-
-  it.each(['enter-privileged', 'exit-privileged'] as const)(
-    'allows only Boss to perform %s without changing the workflow stage',
-    (action) => {
-      expect(
-        planWorkflowAction({
-          action,
-          current_stage: 'developing',
-          author: { authorType: 'user', authorId: null },
-          executorAgentId: 34054,
-          reviewerAgentId: 467271,
-          privilegedMode: action === 'exit-privileged',
-          task_status: 'open',
-        }),
-      ).toEqual({ oldStage: 'developing', newStage: 'developing' })
-
-      expect(() =>
-        planWorkflowAction({
-          action,
-          current_stage: 'developing',
-          author: { authorType: 'agent', authorId: 34054 },
-          executorAgentId: 34054,
-          reviewerAgentId: 467271,
-          privilegedMode: action === 'exit-privileged',
-          task_status: 'open',
-        }),
-      ).toThrow('无权执行 Workflow 动作')
-    },
-  )
-
-  it('lets the active privileged executor perform a Boss workflow action', () => {
-    expect(
-      planWorkflowAction({
-        action: 'approve-proposal',
-        current_stage: 'discussing',
-        author: { authorType: 'agent', authorId: 34054 },
-        executorAgentId: 34054,
-        reviewerAgentId: 467271,
-        privilegedMode: true,
-        task_status: 'open',
-        active_agentIds: [34054, 467271],
-      }),
-    ).toEqual({ oldStage: 'discussing', newStage: 'developing' })
-  })
-
-  it.each([['request-review', 'developing', 'review', null]] as const)(
-    'reports a missing required role for %s',
-    (action, currentStage, reviewerAgentId, executorAgentId) => {
-      let thrown: unknown
-      try {
-        planWorkflowAction({
-          action,
-          current_stage: currentStage,
-          author: { authorType: 'agent', authorId: 483806 },
-          executorAgentId: executorAgentId,
-          reviewerAgentId: reviewerAgentId,
-        })
-      } catch (error) {
-        thrown = error
-      }
-      expect(thrown).toMatchObject({ code: 'WorkflowRoleMissing' })
-    },
-  )
 })

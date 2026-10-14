@@ -4,6 +4,7 @@ import { mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DaemonRuntimeState } from '../daemon-runtime-state'
+import { operationFailed } from './runtime'
 import { probeDaemonStatus, readDeploymentRuntimeState } from './shared'
 
 export function windowsTaskName(deployment: string): string {
@@ -618,7 +619,7 @@ export class WindowsDaemonService {
       if (Date.now() >= deadline) break
       await delay(250)
     }
-    throw new Error(
+    throw operationFailed(
       `Windows daemon did not become healthy within ${Math.round(timeoutMs / 1000)} seconds`,
     )
   }
@@ -638,7 +639,7 @@ export class WindowsDaemonService {
       }
       await delay(100)
     }
-    throw new Error('Windows daemon did not stop within 10 seconds')
+    throw operationFailed('Windows daemon did not stop within 10 seconds')
   }
 
   async disable(): Promise<WindowsDaemonServiceResult> {
@@ -670,7 +671,7 @@ export class WindowsDaemonService {
         task = await this.dependencies.readTask()
       }
       if (task.exists) {
-        throw new Error('Windows daemon task did not unregister within 2 seconds')
+        throw operationFailed('Windows daemon task did not unregister within 2 seconds')
       }
     }
     // 兜底进程清理：只按 runtime 文件的 pid 杀，不做安装目录进程枚举。
@@ -719,7 +720,7 @@ export class WindowsDaemonService {
     const lineCount = Number.isSafeInteger(parsedLines) && parsedLines > 0 ? parsedLines : 50
     if (follow) {
       if (!this.dependencies.followLogFile) {
-        throw new Error('Windows log follow is unavailable in this service backend')
+        throw operationFailed('Windows log follow is unavailable in this service backend')
       }
       await this.dependencies.followLogFile(this.dependencies.logPath, lineCount)
       return ''
@@ -799,7 +800,7 @@ export class WindowsDaemonService {
     const result = await this.dependencies.runCommand(argv)
     if (result.exitCode !== 0) {
       const detail = result.stderr.trim()
-      throw new Error(detail ? `${failureMessage}: ${detail}` : failureMessage)
+      throw operationFailed(detail ? `${failureMessage}: ${detail}` : failureMessage)
     }
   }
 

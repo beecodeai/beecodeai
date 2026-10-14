@@ -180,6 +180,20 @@ describe('特权镜像任务负责人', () => {
     expect(await privilegedModeOf(2)).toBe(false)
   })
 
+  it('特权 executor 可经 comment/create 关闭特权', async () => {
+    expect((await enterPrivilege(tokenU2, 1)).response.status).toBe(200)
+    expect(await privilegedModeOf(1)).toBe(true)
+
+    const closed = await agentRpc(
+      'comment/create',
+      { taskId: 1, content: '关闭特权', workflowAction: 'exit-privileged' },
+      c1Token,
+      1,
+    )
+    expect(closed.response.status).toBe(200)
+    expect(await privilegedModeOf(1)).toBe(false)
+  })
+
   it('换负责人即关特权', async () => {
     expect((await enterPrivilege(tokenU2)).response.status).toBe(200)
     expect(await privilegedModeOf(1)).toBe(true)

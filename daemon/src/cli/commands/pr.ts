@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
 import { pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { type CliCommandServices, parseTaskId } from '../runtime-services'
+import { type CliCommandServices, invalidParams, parseTaskId } from '../runtime-services'
 
 /** pr list 行字段：CLI 消费的稳定投影，时间戳由 encodeOutput 统一归一。 */
 const PR_LIST_FIELDS = [
@@ -24,7 +24,7 @@ const MAX_PR_LIST_LIMIT = 100
 function parsePrListLimit(value: string): number {
   const limit = Number(value)
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_PR_LIST_LIMIT) {
-    throw new Error(`limit 必须是 1..${MAX_PR_LIST_LIMIT} 的整数`)
+    throw invalidParams(`limit 必须是 1..${MAX_PR_LIST_LIMIT} 的整数`)
   }
   return limit
 }
@@ -78,7 +78,7 @@ export function registerPullRequestCommands(program: Command, services: CliComma
           draft?: boolean
         }) => {
           if (opts.body !== undefined && opts.bodyFile !== undefined)
-            throw new Error('--body 与 --body-file 不能同时使用')
+            throw invalidParams('--body 与 --body-file 不能同时使用')
           const body = opts.bodyFile !== undefined ? readFileSync(opts.bodyFile, 'utf8') : opts.body
           const result = await serverApiCall('pullRequest/create', {
             title: opts.title,

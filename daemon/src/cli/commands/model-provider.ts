@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import type { Command } from 'commander'
 import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { type CliCommandServices, parsePositiveId } from '../runtime-services'
+import { type CliCommandServices, invalidParams, parsePositiveId } from '../runtime-services'
 
 const PROVIDER_LIST_FIELDS = ['id', 'name', 'updatedAt'] as const
 
@@ -24,16 +24,16 @@ function parseModels(value: string): Array<{ id: string }> {
   try {
     parsed = JSON.parse(value)
   } catch {
-    throw new Error('--models 参数必须是有效的 JSON 字符串数组')
+    throw invalidParams('--models 参数必须是有效的 JSON 字符串数组')
   }
   if (!Array.isArray(parsed) || !parsed.every((item) => typeof item === 'string'))
-    throw new Error('--models 参数必须是 JSON 字符串数组')
+    throw invalidParams('--models 参数必须是 JSON 字符串数组')
   return parsed.map((id) => ({ id }))
 }
 
 async function readApiKey(path: string): Promise<string> {
   const value = (await readFile(path, 'utf8')).trim()
-  if (!value) throw new Error('API Key 文件不能为空')
+  if (!value) throw invalidParams('API Key 文件不能为空')
   return value
 }
 
@@ -151,7 +151,7 @@ export function registerModelProviderCommands(
           if (opts.openaiUrl !== undefined) params.openaiUrl = opts.openaiUrl
           if (opts.supportResponsesApi !== undefined) {
             if (!['true', 'false'].includes(opts.supportResponsesApi))
-              throw new Error('--support-responses-api 只能是 true 或 false')
+              throw invalidParams('--support-responses-api 只能是 true 或 false')
             params.isSupportResponsesApi = opts.supportResponsesApi === 'true'
           }
           if (opts.models !== undefined) params.models = parseModels(opts.models)

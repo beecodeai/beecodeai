@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { parseComputerConfig, parseInstallConfig } from '../../install-support/config-contract.mjs'
 import type { ComputerConfig } from '../computer/config'
+import { operationFailed } from './runtime'
 
 export interface DaemonInstallInput {
   computerId: number
@@ -45,7 +46,7 @@ export function assertServiceInstallInvocation(
   argsPrefix: string[],
 ): void {
   if ((platform === 'linux' || platform === 'darwin') && argsPrefix.length > 0) {
-    throw new Error(
+    throw operationFailed(
       'daemon install 仅支持发布包内的 beecodeai 二进制；开发请使用 dev:configure + bun run dev，正式安装请使用平台安装包',
     )
   }
@@ -102,15 +103,15 @@ async function enrollComputer(
   try {
     raw = await response.json()
   } catch {
-    throw new Error(`Enrollment returned invalid JSON (HTTP ${response.status})`)
+    throw operationFailed(`Enrollment returned invalid JSON (HTTP ${response.status})`)
   }
   if (!response.ok) {
     const error = enrollError.safeParse(raw)
-    if (error.success) throw new Error(`${error.data.code}: ${error.data.message}`)
-    throw new Error(`Enrollment failed with HTTP ${response.status}`)
+    if (error.success) throw operationFailed(`${error.data.code}: ${error.data.message}`)
+    throw operationFailed(`Enrollment failed with HTTP ${response.status}`)
   }
   const parsed = enrollSuccess.safeParse(raw)
-  if (!parsed.success) throw new Error('Enrollment returned an invalid success response')
+  if (!parsed.success) throw operationFailed('Enrollment returned an invalid success response')
   // 落盘地址以配置码为准：注册响应只回 token，token 内嵌 computerId 由 parseComputerConfig 机械校验。
   return parseComputerConfig({
     computerId: install.computerId,

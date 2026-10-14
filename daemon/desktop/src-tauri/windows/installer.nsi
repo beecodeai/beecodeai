@@ -115,14 +115,12 @@ FunctionEnd
     Return
   ${EndIf}
   System::Call 'kernel32::SetEnvironmentVariable(t "BEECODEAI_ENV", t "${DEPLOYMENT}")'
-  System::Call 'kernel32::SetEnvironmentVariable(t "BEECODEAI_ASCII_OUTPUT", t "1")'
   nsExec::ExecToLog '"$INSTDIR\beecodeai.exe" daemon stop'
   Pop $0
   ${If} $0 != 0
     DetailPrint "BeeCodeAI daemon stop exited with code $0; 继续用进程树兜底"
   ${EndIf}
   System::Call 'kernel32::SetEnvironmentVariable(t "BEECODEAI_ENV", i 0)'
-  System::Call 'kernel32::SetEnvironmentVariable(t "BEECODEAI_ASCII_OUTPUT", i 0)'
 !macroend
 
 Function StopDaemonViaCli
@@ -346,8 +344,7 @@ Function RunDaemonInstall
   ; 安装与运行分离：只落文件、写配置、注册 Scheduled Task，不启动服务；
   ; 启动由桌面端（已配置时）或显式 daemon start 负责。
   ; 失败不 abort：文件与任务应尽量就位；失败输出落到 %TEMP% 安装日志，错误可诊断，
-  ; 而不是回滚整个安装。NSIS 的 nsExec 按 ANSI 解码子进程输出，CLI 用 ASCII 错误前缀避免乱码。
-  System::Call 'kernel32::SetEnvironmentVariable(t "BEECODEAI_ASCII_OUTPUT", t "1")'
+  ; 而不是回滚整个安装。NSIS 的 nsExec 按 ANSI 解码子进程输出；安装器判定只依赖退出码。
   ${If} $installConfigProvided == 1
     nsExec::ExecToStack '"$INSTDIR\beecodeai.exe" daemon install --deployment "${DEPLOYMENT}" --no-start --config "$installConfig"'
   ${Else}
@@ -355,7 +352,6 @@ Function RunDaemonInstall
   ${EndIf}
   Pop $0 ; 返回码
   Pop $1 ; 子进程输出
-  System::Call 'kernel32::SetEnvironmentVariable(t "BEECODEAI_ASCII_OUTPUT", i 0)'
   ${If} $0 != 0
     FileOpen $2 "$TEMP\beecodeai-install-${BUILD_ID}.log" a
     FileWrite $2 "daemon install failed with code $0$\r$\n$1$\r$\n"

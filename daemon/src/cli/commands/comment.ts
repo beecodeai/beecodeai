@@ -11,10 +11,9 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 
 import type { Command } from 'commander'
-import { isWorkflowAction } from '../../services/task-workflow'
 import { pickFields } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { type CliCommandServices, parseTaskId } from '../runtime-services'
+import { type CliCommandServices, invalidParams, parseTaskId } from '../runtime-services'
 
 export const COMMENT_CREATE_FIELDS = [
   'id',
@@ -35,7 +34,7 @@ type CommentAgentChange =
 
 function parseAgentId(value: string, label: string): number {
   const id = Number(value)
-  if (!Number.isSafeInteger(id) || id <= 0) throw new Error(`${label} 必须是正整数 Agent ID`)
+  if (!Number.isSafeInteger(id) || id <= 0) throw invalidParams(`${label} 必须是正整数 Agent ID`)
   return id
 }
 
@@ -76,13 +75,6 @@ function buildCommentAgentChanges(opts: {
       agentId,
     })),
   ]
-  const seen = new Map<number, string>()
-  for (const change of membership) {
-    const previous = seen.get(change.agentId)
-    if (previous)
-      throw new Error(`Agent ${change.agentId} 不能同时执行 ${previous} 和 ${change.action}`)
-    seen.set(change.agentId, change.action)
-  }
   return [...roles, ...membership]
 }
 
@@ -117,7 +109,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     )
     .option(
       '--workflow-action <action>',
-      '提交 Workflow 动作（reviewing blocking 用 request-changes；方案或需求需重议才用 rediscuss；特权开关仅在客户端界面由负责人操作）',
+      '提交 Workflow 动作（reviewing blocking 用 request-changes；方案或需求需重议才用 rediscuss）',
     )
     .option('--executor <agentId>', '设执行者')
     .option('--reviewer <agentId>', '设审查者')
@@ -150,38 +142,9 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
         }) => {
           const taskId = opts.taskId ?? requireTaskId()
           if (opts.content !== undefined && opts.contentFile !== undefined) {
-            throw new Error('不能同时指定 --content 和 --content-file')
+            throw invalidParams('不能同时指定 --content 和 --content-file')
           }
           const agentChanges = buildCommentAgentChanges(opts)
-          if (
-            opts.content === undefined &&
-            opts.contentFile === undefined &&
-            agentChanges.length === 0
-          ) {
-            throw new Error(
-              '必须指定 --content/--content-file，或至少一个成员参数（--executor/--reviewer/--pause/--resume/--remove）',
-            )
-          }
-          if (opts.workflowAction && !isWorkflowAction(opts.workflowAction)) {
-            throw new Error(`未知 Workflow 动作: ${opts.workflowAction}`)
-          }
-          if (
-            opts.workflowAction === 'enter-privileged' ||
-            opts.workflowAction === 'exit-privileged'
-          ) {
-            throw new Error('特权模式只能在客户端界面由负责人操作')
-          }
-          if (
-            opts.reactionTo !== undefined &&
-            (opts.workflowAction !== undefined ||
-              opts.executor !== undefined ||
-              opts.reviewer !== undefined ||
-              opts.pause !== undefined ||
-              opts.resume !== undefined ||
-              opts.remove !== undefined)
-          ) {
-            throw new Error('--reaction-to 不能与流程动作或成员指令同时使用')
-          }
           const content =
             opts.contentFile === undefined
               ? (opts.content ?? '')
@@ -202,7 +165,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
           if (opts.reactionTo !== undefined) {
             const reactionToEventId = Number.parseInt(opts.reactionTo, 10)
             if (!Number.isSafeInteger(reactionToEventId) || reactionToEventId <= 0)
-              throw new Error('--reaction-to 必须是正整数事件 ID')
+              throw invalidParams('--reaction-to 必须是正整数事件 ID')
             params.reactionToEventId = reactionToEventId
           }
 
