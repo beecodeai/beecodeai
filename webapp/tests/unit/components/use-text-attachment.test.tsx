@@ -1,6 +1,7 @@
 import { renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  MAX_OFFICE_PREVIEW_SIZE,
   MAX_TEXT_PREVIEW_SIZE,
   useTextAttachment,
 } from '@/components/attachment-preview/use-text-attachment'
@@ -158,6 +159,57 @@ describe('useTextAttachment', () => {
       fileSize: 4096,
     })
     expect(onClose).not.toHaveBeenCalled()
+    expect(mockReadAccess).not.toHaveBeenCalled()
+  })
+
+  it('returns the signed URL for Office MIME without reading a body', async () => {
+    mockGetMetadata.mockResolvedValue(
+      metadata('application/vnd.openxmlformats-officedocument.wordprocessingml.document', 1000),
+    )
+    const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
+
+    await waitFor(() => expect(result.current.status).toBe('ready'))
+    expect(result.current).toMatchObject({
+      status: 'ready',
+      disposition: 'docx',
+      officeUrl: accessUrl,
+      fileSize: 1000,
+    })
+    expect(onClose).not.toHaveBeenCalled()
+    expect(mockReadAccess).not.toHaveBeenCalled()
+  })
+
+  it('maps xls / doc / pptx to their Office dispositions', async () => {
+    const cases = [
+      ['application/vnd.ms-excel', 'spreadsheet'],
+      ['application/msword', 'doc'],
+      ['application/vnd.openxmlformats-officedocument.presentationml.presentation', 'pptx'],
+    ] as const
+    for (const [mediaType, disposition] of cases) {
+      mockGetMetadata.mockResolvedValue(metadata(mediaType, 100))
+      const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
+      await waitFor(() => expect(result.current.status).toBe('ready'))
+      expect(result.current).toMatchObject({
+        status: 'ready',
+        disposition,
+        officeUrl: accessUrl,
+      })
+    }
+  })
+
+  it('hands an oversized Office file to external without reading a body', async () => {
+    mockGetMetadata.mockResolvedValue(
+      metadata(
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        MAX_OFFICE_PREVIEW_SIZE + 1,
+      ),
+    )
+    const onExternal = vi.fn()
+    const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose, onExternal))
+
+    await waitFor(() => expect(onExternal).toHaveBeenCalledWith(accessUrl))
+    expect(onClose).toHaveBeenCalled()
+    expect(result.current.status).toBe('loading')
     expect(mockReadAccess).not.toHaveBeenCalled()
   })
 

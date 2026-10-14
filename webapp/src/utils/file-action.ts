@@ -1,10 +1,15 @@
 /**
- * 文件链接按「存储扩展名」分类的唯一判据。
+ * 文件链接按「存储扩展名」分类。
  *
- * 点击分流（下载 / 预览）与 openAttachment 的下载通道共用这一份，避免多处清单漂移。
+ * 两个判据分开：
+ * - fileActionKind：点击入口分流（可应用内预览 / 下载）；
+ * - requiresDownloadChannel：openAttachment 在无预览宿主时的系统下载通道判据。
  */
 
-/** 只能下载、不能 App 内预览的文件扩展名（走系统 DownloadManager）。 */
+/** 应用内可预览的 Office 格式（与 Server 返回的 MIME 对应）。 */
+const IN_APP_OFFICE_EXTENSIONS = ['.xlsx', '.xls', '.docx', '.doc', '.pptx']
+
+/** 通用 WebView 打不开、需走系统下载的扩展名（含旧版 Office 与压缩包/安装包）。 */
 export const DOWNLOAD_EXTENSIONS = [
   '.doc',
   '.docx',
@@ -31,9 +36,15 @@ function extensionOf(filename: string): string {
   return dot >= 0 ? lower.slice(dot) : ''
 }
 
-/** 按存储扩展名判断点击入口：download（下载类）/ preview（其余全部进 App 内预览）。 */
+/** 点击入口分流：可应用内预览 → preview；否则按下载清单 → download；其余 → preview。 */
 export function fileActionKind(filename: string): FileActionKind {
   const extension = extensionOf(filename)
+  if (IN_APP_OFFICE_EXTENSIONS.includes(extension)) return 'preview'
   if (DOWNLOAD_EXTENSIONS.includes(extension)) return 'download'
   return 'preview'
+}
+
+/** 通用下载通道判据：无专用查看器时是否走系统下载（与点击分流分开）。 */
+export function requiresDownloadChannel(filename: string): boolean {
+  return DOWNLOAD_EXTENSIONS.includes(extensionOf(filename))
 }

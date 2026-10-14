@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dispositionForMediaType, mimeMainType } from '@/utils/file-type'
+import { dispositionForMediaType, isOfficeDisposition, mimeMainType } from '@/utils/file-type'
 
 describe('mimeMainType', () => {
   it('剥离 charset 参数', () => {
@@ -68,18 +68,54 @@ describe('dispositionForMediaType', () => {
     expect(dispositionForMediaType('application/PDF')).toBe('pdf')
   })
 
-  it('非文本且非图片类型走外部打开/下载', () => {
-    expect(dispositionForMediaType('application/octet-stream')).toBe('external')
-    expect(dispositionForMediaType('application/zip')).toBe('external')
+  it('Office 新格式进入对应预览类型', () => {
+    expect(
+      dispositionForMediaType('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
+    ).toBe('spreadsheet')
+    expect(dispositionForMediaType('application/vnd.ms-excel')).toBe('spreadsheet')
     expect(
       dispositionForMediaType(
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
       ),
-    ).toBe('external')
+    ).toBe('docx')
+    expect(dispositionForMediaType('application/msword')).toBe('doc')
+    expect(
+      dispositionForMediaType(
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+      ),
+    ).toBe('pptx')
+  })
+
+  it('旧版 PPT（二进制）仍走外部打开/下载', () => {
+    expect(dispositionForMediaType('application/vnd.ms-powerpoint')).toBe('external')
+  })
+
+  it('非文本且非图片类型走外部打开/下载', () => {
+    expect(dispositionForMediaType('application/octet-stream')).toBe('external')
+    expect(dispositionForMediaType('application/zip')).toBe('external')
   })
 
   it('缺失或空 Content-Type 兜底外部打开', () => {
     expect(dispositionForMediaType(null)).toBe('external')
     expect(dispositionForMediaType('')).toBe('external')
+  })
+})
+
+describe('isOfficeDisposition', () => {
+  it('只对四个 Office 预览类型为真', () => {
+    for (const disposition of ['spreadsheet', 'docx', 'doc', 'pptx'] as const) {
+      expect(isOfficeDisposition(disposition)).toBe(true)
+    }
+    for (const disposition of [
+      'markdown',
+      'text',
+      'html',
+      'pdf',
+      'image',
+      'media',
+      'external',
+    ] as const) {
+      expect(isOfficeDisposition(disposition)).toBe(false)
+    }
   })
 })

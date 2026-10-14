@@ -10,7 +10,7 @@
 import type { SystemBrowserOptions, WebViewOptions } from '@capacitor/inappbrowser'
 import { toast } from 'sonner'
 import { enqueueDownload, extractFilename } from '@/plugins/file-download'
-import { fileActionKind } from './file-action'
+import { requiresDownloadChannel } from './file-action'
 import { isCapacitor } from './platform'
 
 /** 缓存一次构造的 WebViewOptions（openInWebView 用） */
@@ -45,9 +45,9 @@ async function getSystemBrowserOptions(): Promise<SystemBrowserOptions> {
   return _cachedSystemOptions
 }
 
-/** 需要直接下载的文件名判定；扩展名清单收拢在 file-action.ts（唯一判据）。 */
+/** 需要直接下载的文件名判定；扩展名清单收拢在 file-action.ts。 */
 export function needsDownloadFilename(filename: string): boolean {
-  return fileActionKind(filename) === 'download'
+  return requiresDownloadChannel(filename)
 }
 
 /** 根据 URL 扩展名判断是否需要走下载通道 */

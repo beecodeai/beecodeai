@@ -1,0 +1,176 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import OfficePreviewContent, {
+  columnLabel,
+  sanitizeOfficeHtml,
+  takeDocBlocks,
+} from '@/components/attachment-preview/office-preview-content'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const fixturesDir = join(here, '..', 'fixtures', 'office')
+const fixture = (name: string) => readFileSync(join(fixturesDir, name))
+
+const { mockReadAccess } = vi.hoisted(() => ({ mockReadAccess: vi.fn() }))
+vi.mock('@/services/agent-client', () => ({
+  getClient: () => ({ file: { readAccess: mockReadAccess } }),
+}))
+
+function respondWith(bytes: Uint8Array) {
+  mockReadAccess.mockResolvedValue(new Response(bytes))
+}
+
+describe('OfficePreviewContent', () => {
+  beforeEach(() => {
+    mockReadAccess.mockReset()
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('renders an xlsx workbook as a table with sheet tabs', async () => {
+    respondWith(fixture('workbook.xlsx'))
+    render(<OfficePreviewContent kind="spreadsheet" url="https://s/x" title="workbook.xlsx" />)
+
+    await waitFor(() => expect(screen.getByText('无线键盘')).toBeInTheDocument())
+    expect(screen.getByText('销售明细')).toBeInTheDocument()
+    expect(screen.getByText('汇总')).toBeInTheDocument()
+    // Excel 式列标 + 行号
+    expect(screen.getByRole('columnheader', { name: 'A', exact: true })).toBeInTheDocument()
+    expect(screen.getByRole('rowheader', { name: '1', exact: true })).toBeInTheDocument()
+  })
+
+  it('renders an xls workbook as a table', async () => {
+    respondWith(fixture('workbook.xls'))
+    render(<OfficePreviewContent kind="spreadsheet" url="https://s/x" title="workbook.xls" />)
+
+    await waitFor(() => expect(screen.getByText('无线键盘')).toBeInTheDocument())
+  })
+
+  it('renders a docx document', async () => {
+    respondWith(fixture('document.docx'))
+    render(<OfficePreviewContent kind="docx" url="https://s/d" title="document.docx" />)
+
+    await waitFor(() => expect(document.body.textContent).toContain('2026 年度产品规划'))
+  })
+
+  it('drops all docx page-margin padding on flow render', async () => {
+    respondWith(fixture('document.docx'))
+    const { container } = render(
+      <OfficePreviewContent kind="docx" url="https://s/d" title="document.docx" />,
+    )
+
+    await waitFor(() => expect(document.body.textContent).toContain('2026 年度产品规划'))
+    const section = container.querySelector<HTMLElement>('section.docx')
+    expect(section).not.toBeNull()
+    expect(section?.style.paddingTop).toBe('')
+    expect(section?.style.paddingRight).toBe('')
+    expect(section?.style.paddingBottom).toBe('')
+    expect(section?.style.paddingLeft).toBe('')
+  })
+
+  it('renders a legacy doc document', async () => {
+    respondWith(fixture('document.doc'))
+    render(<OfficePreviewContent kind="doc" url="https://s/d" title="document.doc" />)
+
+    await waitFor(() => expect(document.body.textContent).toContain('2026 年度产品规划'))
+  })
+
+  it('renders a pptx presentation', async () => {
+    respondWith(fixture('presentation.pptx'))
+    render(<OfficePreviewContent kind="pptx" url="https://s/p" title="presentation.pptx" />)
+
+    await waitFor(() => expect(document.body.textContent).toContain('文档预览能力规划'))
+  })
+
+  it('shows an error state for a corrupt file', async () => {
+    // 纯文本会被 SheetJS 当成 CSV 解析，用必须是 zip 的 docx 覆盖损坏分支。
+    respondWith(Buffer.from('this is not an office document'))
+    render(<OfficePreviewContent kind="docx" url="https://s/d" title="broken.docx" />)
+
+    await waitFor(() => expect(screen.getByText('无法预览此文件')).toBeInTheDocument())
+  })
+
+  it('shows an error state when the file cannot be fetched', async () => {
+    mockReadAccess.mockRejectedValue(new Error('network down'))
+    render(<OfficePreviewContent kind="docx" url="https://s/d" title="document.docx" />)
+
+    await waitFor(() => expect(screen.getByText('无法预览此文件')).toBeInTheDocument())
+  })
+
+  it('does not render docx altChunk HTML (renderAltChunks disabled)', async () => {
+    respondWith(fixture('altchunk.docx'))
+    const { container } = render(
+      <OfficePreviewContent kind="docx" url="https://s/a" title="altchunk.docx" />,
+    )
+
+    await waitFor(() => expect(document.body.textContent).toContain('ALTCHUNK_BASE_TEXT'))
+    expect(container.querySelectorAll('iframe')).toHaveLength(0)
+    expect(document.body.textContent).not.toContain('ALTCHUNK_MARKER_CONTENT')
+  })
+
+  it('altChunk fixture is effective (docx-preview alone would render an iframe)', async () => {
+    const { renderAsync } = await import('docx-preview')
+    const body = document.createElement('div')
+    const style = document.createElement('div')
+
+    await renderAsync(fixture('altchunk.docx'), body, style, { renderAltChunks: true })
+    expect(body.querySelectorAll('iframe').length).toBeGreaterThan(0)
+  })
+
+  it('sanitizes pptx HTML (strips scripts / iframes / handlers / javascript URLs)', () => {
+    const dirty =
+      '<div><script>window.x=1</script><iframe src="https://evil"></iframe>' +
+      '<img src="x" onerror="window.y=1"><a href="javascript:window.z=1">go</a></div>'
+
+    const clean = sanitizeOfficeHtml(dirty)
+    expect(clean).not.toMatch(/<script|<iframe|onerror|javascript:/i)
+  })
+
+  it('counts nested table rows/cells toward the doc block budget', () => {
+    const hugeTable = {
+      kind: 'table' as const,
+      rows: Array.from({ length: 500 }, (_, r) => ({
+        cells: Array.from({ length: 10 }, (_, c) => ({
+          blocks: [{ kind: 'paragraph' as const, runs: [{ text: `r${r}c${c}` }] }],
+        })),
+      })),
+    }
+
+    const { blocks, truncated } = takeDocBlocks([hugeTable], { remaining: 100 })
+    expect(truncated).toBe(true)
+
+    interface TreeNode {
+      kind: string
+      rows?: { cells?: { blocks?: TreeNode[] }[] }[]
+    }
+    let units = 0
+    const walk = (list: TreeNode[]) => {
+      for (const node of list) {
+        units += 1
+        if (node.kind !== 'table') continue
+        for (const row of node.rows ?? []) {
+          units += 1
+          for (const cell of row.cells ?? []) {
+            units += 1
+            walk((cell.blocks ?? []) as TreeNode[])
+          }
+        }
+      }
+    }
+    walk(blocks as unknown as TreeNode[])
+    expect(units).toBeLessThanOrEqual(100)
+  })
+})
+
+describe('columnLabel', () => {
+  it('maps 0-based column indexes to Excel labels up to MAX_COLS', () => {
+    expect(columnLabel(0)).toBe('A')
+    expect(columnLabel(25)).toBe('Z')
+    expect(columnLabel(26)).toBe('AA')
+    expect(columnLabel(27)).toBe('AB')
+    expect(columnLabel(99)).toBe('CV')
+  })
+})
