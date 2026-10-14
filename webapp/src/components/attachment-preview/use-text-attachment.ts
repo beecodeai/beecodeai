@@ -2,9 +2,16 @@ import { useEffect, useRef, useState } from 'react'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { fileResourceKind } from '@/utils/file-resource-url'
-import { dispositionForMediaType, type PreviewDisposition } from '@/utils/file-type'
+import {
+  dispositionForMediaType,
+  isOfficeDisposition,
+  type PreviewDisposition,
+} from '@/utils/file-type'
 
 export const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024
+
+/** Office 预览上限：超过则转下载（纯 JS 解析大文件会卡顿/内存紧张）。 */
+export const MAX_OFFICE_PREVIEW_SIZE = 10 * 1024 * 1024
 
 /** 正文 GET 的超时（Boss 定：30 秒，超时显示错误，无 fallback） */
 const FETCH_TIMEOUT_MS = 30_000
@@ -51,6 +58,14 @@ export type TextAttachmentState =
       fileSize: number
     }
   | {
+      status: 'ready'
+      disposition: 'spreadsheet' | 'docx' | 'doc' | 'pptx'
+      content: null
+      imageUrl: null
+      officeUrl: string
+      fileSize: number
+    }
+  | {
       status: 'error'
       disposition: null
       content: null
@@ -58,6 +73,20 @@ export type TextAttachmentState =
       fileSize: 0
       error: string
     }
+
+/** Office 四类渲染入口的状态。 */
+export type OfficeTextAttachmentState = Extract<
+  TextAttachmentState,
+  { disposition: 'spreadsheet' | 'docx' | 'doc' | 'pptx' }
+>
+
+/**
+ * Office 状态收窄。必须作用在整个状态对象上：作用在属性或解构变量上时，
+ * TS 不会把父对象收窄，访问 officeUrl 会报 TS2339。
+ */
+export function isOfficeState(a: TextAttachmentState): a is OfficeTextAttachmentState {
+  return a.status === 'ready' && isOfficeDisposition(a.disposition)
+}
 
 /**
  * 预览面板内的元数据优先探测：一次签名 URL 获取（createAccessUrl）+ 一次元数据查询（getMetadata）。
@@ -150,6 +179,23 @@ export function useTextAttachment(
             content: null,
             imageUrl: null,
             pdfUrl: url,
+            fileSize: metadata.sizeBytes,
+          })
+          return
+        }
+        if (isOfficeDisposition(disposition)) {
+          // Office 预览：不读正文，交给懒加载渲染器按签名 URL 取数；超过上限转下载。
+          window.clearTimeout(timeoutId)
+          if (metadata.sizeBytes > MAX_OFFICE_PREVIEW_SIZE) {
+            handToExternal(url)
+            return
+          }
+          setState({
+            status: 'ready',
+            disposition,
+            content: null,
+            imageUrl: null,
+            officeUrl: url,
             fileSize: metadata.sizeBytes,
           })
           return

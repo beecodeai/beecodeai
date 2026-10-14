@@ -12,7 +12,18 @@ export type PreviewDisposition =
   | 'pdf'
   | 'image'
   | 'media'
+  | 'spreadsheet'
+  | 'docx'
+  | 'doc'
+  | 'pptx'
   | 'external'
+
+/** Office 预览四类的统一判据（类型收窄），供分流与 UI 复用。 */
+export function isOfficeDisposition(
+  d: PreviewDisposition,
+): d is 'spreadsheet' | 'docx' | 'doc' | 'pptx' {
+  return d === 'spreadsheet' || d === 'docx' || d === 'doc' || d === 'pptx'
+}
 
 /** 文本型 application MIME 封闭集合：标准库返回 application/* 但内容是文本的类型。 */
 const TEXT_APPLICATION_MIMES = new Set([
@@ -56,6 +67,16 @@ export function dispositionForMediaType(mediaType: string | null | undefined): P
   if (main === 'text/markdown') return 'markdown'
   if (main === 'text/html') return 'html'
   if (main === 'application/pdf') return 'pdf'
+  if (
+    main === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+    main === 'application/vnd.ms-excel'
+  )
+    return 'spreadsheet'
+  if (main === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+    return 'docx'
+  if (main === 'application/msword') return 'doc'
+  if (main === 'application/vnd.openxmlformats-officedocument.presentationml.presentation')
+    return 'pptx'
   if (main.startsWith('image/')) return 'image'
   if (main.startsWith('video/') || main.startsWith('audio/')) return 'media'
   if (main.startsWith('text/')) return 'text'

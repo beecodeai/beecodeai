@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { fileActionKind } from '@/utils/file-action'
+import { fileActionKind, requiresDownloadChannel } from '@/utils/file-action'
 
 describe('fileActionKind', () => {
-  it('下载类扩展名 → download', () => {
+  it('应用内可预览的 Office 新格式 → preview', () => {
+    expect(fileActionKind('报表.xlsx')).toBe('preview')
+    expect(fileActionKind('报表.xls')).toBe('preview')
+    expect(fileActionKind('文档.docx')).toBe('preview')
+    expect(fileActionKind('文档.doc')).toBe('preview')
+    expect(fileActionKind('演示.pptx')).toBe('preview')
+  })
+
+  it('旧版 PPT 与压缩包/安装包 → download', () => {
+    expect(fileActionKind('legacy.ppt')).toBe('download')
     expect(fileActionKind('20260815/build.zip')).toBe('download')
-    expect(fileActionKind('报表.xlsx')).toBe('download')
     expect(fileActionKind('installer.apk')).toBe('download')
   })
 
@@ -22,6 +30,35 @@ describe('fileActionKind', () => {
 
   it('大小写不敏感', () => {
     expect(fileActionKind('REPORT.PDF')).toBe('preview')
+    expect(fileActionKind('REPORT.XLSX')).toBe('preview')
     expect(fileActionKind('ARCHIVE.ZIP')).toBe('download')
+  })
+})
+
+describe('requiresDownloadChannel', () => {
+  it('Office（含旧版）/ 压缩包 / 安装包走系统下载通道', () => {
+    for (const name of [
+      'a.xlsx',
+      'a.xls',
+      'a.docx',
+      'a.doc',
+      'a.pptx',
+      'a.ppt',
+      'a.zip',
+      'a.apk',
+    ]) {
+      expect(requiresDownloadChannel(name)).toBe(true)
+    }
+  })
+
+  it('可应用内预览的 PDF / HTML / 文本不走下载通道', () => {
+    expect(requiresDownloadChannel('a.pdf')).toBe(false)
+    expect(requiresDownloadChannel('a.html')).toBe(false)
+    expect(requiresDownloadChannel('a.md')).toBe(false)
+  })
+
+  it('无后缀与未知扩展名不走下载通道', () => {
+    expect(requiresDownloadChannel('noext')).toBe(false)
+    expect(requiresDownloadChannel('data.bin')).toBe(false)
   })
 })

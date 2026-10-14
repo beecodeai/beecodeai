@@ -28,13 +28,16 @@ import { ImagePreviewContent } from './image-preview-content'
 import { MenuButton } from './preview-menu-button'
 import { buildFileReferenceMarkdown } from './reference-markdown'
 import type { AttachmentPreviewRequestHandler, AttachmentPreviewTarget } from './types'
-import { useTextAttachment } from './use-text-attachment'
+import { isOfficeState, useTextAttachment } from './use-text-attachment'
 
 // 播放器运行时（Video.js 视频/音频）单独懒加载，不进主包。
 const MediaPreviewContent = lazy(() => import('./media-preview-content'))
 
 // PDF.js 运行时单独懒加载，不进主包。
 const PdfPreviewContent = lazy(() => import('./pdf-preview-content'))
+
+// Office（表格 / Word / PPT）运行时单独懒加载，不进主包。
+const OfficePreviewContent = lazy(() => import('./office-preview-content'))
 
 interface TextAttachmentPreviewContentProps {
   target: Extract<AttachmentPreviewTarget, { kind: 'text' }>
@@ -99,6 +102,7 @@ function PreviewActions({
   onModeChange,
   onExportPdf,
   exporting,
+  showOpenInBrowser = true,
 }: {
   target: Extract<AttachmentPreviewTarget, { kind: 'text' }>
   onClose: () => void
@@ -107,6 +111,8 @@ function PreviewActions({
   onModeChange: (mode: PreviewMode) => void
   onExportPdf?: () => void
   exporting?: boolean
+  /** office 预览下隐藏「访问网页」：用 WebView 打开二进制文件是死操作。 */
+  showOpenInBrowser?: boolean
 }) {
   const { copy: copyContent, copied: copiedContent } = useClipboard()
   const { copy: copyLink, copied: copiedLink } = useClipboard()
@@ -164,15 +170,17 @@ function PreviewActions({
             <div className="my-1 border-t border-slate-100" />
           </>
         )}
-        <MenuButton
-          onClick={() => {
-            onClose()
-            void withAccessUrl(openLink)
-          }}
-        >
-          <ExternalLink size={16} className="shrink-0 text-slate-400" />
-          <span>访问网页</span>
-        </MenuButton>
+        {showOpenInBrowser && (
+          <MenuButton
+            onClick={() => {
+              onClose()
+              void withAccessUrl(openLink)
+            }}
+          >
+            <ExternalLink size={16} className="shrink-0 text-slate-400" />
+            <span>访问网页</span>
+          </MenuButton>
+        )}
         <MenuButton onClick={() => void downloadPreviewFile(target.attachmentSrc, target.filename)}>
           <Download size={16} className="shrink-0 text-slate-400" />
           <span>下载文件</span>
@@ -242,6 +250,7 @@ export function TextAttachmentPreviewContent({
     })
   })
   const { content, fileSize, status, disposition, imageUrl } = attachment
+  const isOffice = isOfficeState(attachment)
   const [mode, setMode] = useState<PreviewMode>('reading')
   const [resolvedPullRequestLinks, setResolvedPullRequestLinks] = useState<PullRequestLink[]>([])
   const pullRequestStates = useTaskStore((state) => state.pullRequestStates)
@@ -249,8 +258,12 @@ export function TextAttachmentPreviewContent({
   // 渲染模式：Server MIME 已判定可预览；扩展名仅决定 Markdown 专用渲染与代码高亮语言
   const isMarkdown = disposition === 'markdown'
   const highlightLang = isMarkdown ? null : guessLangFromPath(target.typeFilename)
+  // Office 预览没有「阅读 / 原文」语义；content 为 null，复制全文 / 导出 PDF 本就不显示。
   const supportsModeSwitch =
-    disposition !== 'html' && disposition !== 'pdf' && (isMarkdown || highlightLang !== null)
+    !isOffice &&
+    disposition !== 'html' &&
+    disposition !== 'pdf' &&
+    (isMarkdown || highlightLang !== null)
   // 附件正文内的图片序列：与下方 MarkdownRenderer 的 imagePreviewKeyPrefix 一致，
   // 点击正文图片时随预览请求带给任务详情页，用于计算上一张/下一张。
   const imageGallery = useMemo(
@@ -427,6 +440,22 @@ export function TextAttachmentPreviewContent({
         <PdfPreviewContent pdfUrl={attachment.pdfUrl} title={target.filename} />
       </Suspense>
     )
+  } else if (isOfficeState(attachment)) {
+    body = (
+      <Suspense
+        fallback={
+          <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-muted-foreground">
+            加载中...
+          </div>
+        }
+      >
+        <OfficePreviewContent
+          kind={attachment.disposition}
+          url={attachment.officeUrl}
+          title={target.filename}
+        />
+      </Suspense>
+    )
   } else if (content !== null) {
     if (isMarkdown) {
       // 阅读态容器常挂：raw 模式下用 hidden 隐藏，保证「导出 PDF」在任意模式都可用。
@@ -499,6 +528,7 @@ export function TextAttachmentPreviewContent({
                 : undefined
             }
             exporting={exportState?.status === 'exporting'}
+            showOpenInBrowser={!isOffice}
           />
         }
       />
