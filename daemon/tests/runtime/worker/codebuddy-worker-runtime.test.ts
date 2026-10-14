@@ -17,6 +17,9 @@ vi.mock('node:child_process', async (importOriginal) => ({
   spawn: mocks.spawn,
 }))
 vi.mock('../../../src/services/real-bin.js', () => ({ renderGuardWrappers: vi.fn() }))
+vi.mock('../../../src/services/self-invocation', () => ({
+  resolveSelfInvocation: () => ({ executable: process.execPath, argsPrefix: [] }),
+}))
 vi.mock('../../../src/runtime/codebuddy/context', () => ({
   resolveCodeBuddyIdentity: mocks.resolveCodeBuddyIdentity,
 }))
@@ -86,7 +89,6 @@ const toolEnv = {
 describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    process.env.BEECODEAI_SELF_EXECUTABLE = process.execPath
     setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
     mocks.request.mockResolvedValue(null)
     mocks.resolveCodeBuddyIdentity.mockResolvedValue({
@@ -199,7 +201,6 @@ describe('createRuntimeWorkerSession CodeBuddy environment isolation', () => {
       expect(spawnOptions.env).not.toHaveProperty('CODEBUDDY_API_KEY')
       expect(spawnOptions.env).not.toHaveProperty('MCP_SERVER_API_KEY')
     } finally {
-      delete process.env.BEECODEAI_SELF_EXECUTABLE
       for (const [key, value] of original) {
         if (value === undefined) delete process.env[key]
         else process.env[key] = value

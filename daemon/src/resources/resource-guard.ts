@@ -13,18 +13,18 @@
 import type { Dirent } from 'node:fs'
 import { mkdir, readdir, readFile, rmdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import {
-  getCgroupPidsMax,
-  getDaemonCpuQuotaPercent,
-  getDaemonMemoryHighPercent,
-  getDaemonMemoryMaxPercent,
-  getHeavyQuotaOfDaemonPercent,
-  getSessionCpuQuotaOfDaemonPercent,
-  getSessionMemoryHighOfDaemonPercent,
-  getSessionMemoryMaxOfDaemonPercent,
-} from '../env-config'
 import { CgroupResourceScope } from './cgroup-scope'
 import type { FallbackReason, RuntimeCapabilities, RuntimeResourceScope } from './interface'
+import {
+  CGROUP_PIDS_MAX,
+  DAEMON_CPU_QUOTA_PERCENT,
+  DAEMON_MEMORY_HIGH_PERCENT,
+  DAEMON_MEMORY_MAX_PERCENT,
+  HEAVY_QUOTA_PERCENT,
+  SESSION_CPU_QUOTA_PERCENT,
+  SESSION_MEMORY_HIGH_PERCENT,
+  SESSION_MEMORY_MAX_PERCENT,
+} from './limits'
 import { createNoopScope } from './noop-scope'
 import { ProcessGroupResourceScope } from './process-group-scope'
 import { computeCpuMax, computeMemoryBytes, getSystemInfo } from './system-info'
@@ -34,26 +34,31 @@ import { WindowsNativeHostResourceScope } from './windows-native-host-scope'
 /** 系统 cgroup v2 挂载点 */
 const CGROUP_ROOT = '/sys/fs/cgroup'
 
-/** per-session pids 硬上限（由 env 控制，默认 1024） */
+/** per-session pids 硬上限 */
 function getPidsMax(): string {
-  return String(getCgroupPidsMax())
+  return String(CGROUP_PIDS_MAX)
 }
 
-/** 用 process.env 控制是否显式禁用资源管控（测试/开发用） */
-const EXPLICIT_DISABLE = process.env.BEECODEAI_DISABLE_RESOURCE_GUARD === '1'
+export interface ResourceGuardOptions {
+  readonly platform?: NodeJS.Platform
+  /** 显式降级为 Noop（验证脚本用；生产路径不传） */
+  readonly disable?: boolean
+}
 
 export class ResourceGuard {
   private readonly delegatedRoot: string
   private readonly platform: NodeJS.Platform
+  private readonly explicitDisable: boolean
   private readonly _scopes = new Map<number, RuntimeResourceScope>()
   private _isReady = false
   private _sessionsReady = false
   private _fallbackReason: FallbackReason | 'cgroup-ready' | 'pgid-ready' | 'windows-ready' | null =
     null
 
-  constructor(delegatedRoot?: string, options: { readonly platform?: NodeJS.Platform } = {}) {
+  constructor(delegatedRoot?: string, options: ResourceGuardOptions = {}) {
     this.delegatedRoot = delegatedRoot || ''
     this.platform = options.platform ?? process.platform
+    this.explicitDisable = options.disable ?? false
   }
 
   /** delegated root cgroup 路径 */
@@ -129,7 +134,7 @@ export class ResourceGuard {
     FallbackReason | 'cgroup-ready' | 'pgid-ready' | 'windows-ready'
   > {
     // 显式禁用
-    if (EXPLICIT_DISABLE) {
+    if (this.explicitDisable) {
       this._fallbackReason = 'dev-explicit-disable'
       return this._fallbackReason
     }
@@ -421,14 +426,14 @@ export class ResourceGuard {
     const sysInfo = await getSystemInfo()
 
     // daemon 级百分比
-    const daemonCpuPercent = getDaemonCpuQuotaPercent()
-    const daemonMemHighPercent = getDaemonMemoryHighPercent()
-    const daemonMemMaxPercent = getDaemonMemoryMaxPercent()
+    const daemonCpuPercent = DAEMON_CPU_QUOTA_PERCENT
+    const daemonMemHighPercent = DAEMON_MEMORY_HIGH_PERCENT
+    const daemonMemMaxPercent = DAEMON_MEMORY_MAX_PERCENT
 
     // per-session 占 daemon 的百分比
-    const sessionCpuPercent = getSessionCpuQuotaOfDaemonPercent()
-    const sessionMemHighPercent = getSessionMemoryHighOfDaemonPercent()
-    const sessionMemMaxPercent = getSessionMemoryMaxOfDaemonPercent()
+    const sessionCpuPercent = SESSION_CPU_QUOTA_PERCENT
+    const sessionMemHighPercent = SESSION_MEMORY_HIGH_PERCENT
+    const sessionMemMaxPercent = SESSION_MEMORY_MAX_PERCENT
 
     // 换算为绝对值
     // CPU: daemon 的 CPUQuota% 的 session%
@@ -513,10 +518,10 @@ export class ResourceGuard {
     }
 
     const sysInfo = await getSystemInfo()
-    const daemonCpuPercent = getDaemonCpuQuotaPercent()
-    const daemonMemHighPercent = getDaemonMemoryHighPercent()
-    const daemonMemMaxPercent = getDaemonMemoryMaxPercent()
-    const heavyPercent = getHeavyQuotaOfDaemonPercent()
+    const daemonCpuPercent = DAEMON_CPU_QUOTA_PERCENT
+    const daemonMemHighPercent = DAEMON_MEMORY_HIGH_PERCENT
+    const daemonMemMaxPercent = DAEMON_MEMORY_MAX_PERCENT
+    const heavyPercent = HEAVY_QUOTA_PERCENT
 
     const effectiveCpuPercent = (daemonCpuPercent * heavyPercent) / 100
     const cpuMax = computeCpuMax(effectiveCpuPercent, sysInfo.cpuCores)

@@ -1,12 +1,11 @@
 import { cpus } from 'node:os'
 import { isAbsolute } from 'node:path'
+import { getDeploymentDir, linuxServiceName } from '../env-config'
 import {
-  getDaemonCpuQuotaPercent,
-  getDaemonMemoryHighPercent,
-  getDaemonMemoryMaxPercent,
-  getDeploymentDir,
-  linuxServiceName,
-} from '../env-config'
+  DAEMON_CPU_QUOTA_PERCENT,
+  DAEMON_MEMORY_HIGH_PERCENT,
+  DAEMON_MEMORY_MAX_PERCENT,
+} from '../resources/limits'
 
 export interface LinuxInstallTarget {
   user: string
@@ -106,7 +105,7 @@ export function generateServiceFile(
   if (!isAbsolute(resolved.cwd) || !isAbsolute(resolved.executablePath)) {
     throw new Error('daemon service bootstrap requires absolute cwd and executable paths')
   }
-  const cpuQuota = computeDaemonCpuQuotaPercent(getDaemonCpuQuotaPercent(), cpus().length)
+  const cpuQuota = computeDaemonCpuQuotaPercent(DAEMON_CPU_QUOTA_PERCENT, cpus().length)
   const portLine =
     resolved.port === undefined ? '' : `Environment=BEECODEAI_PORT=${resolved.port}\n`
   return `[Unit]
@@ -129,8 +128,8 @@ DelegateSubgroup=daemon
 CPUAccounting=yes
 IOAccounting=yes
 CPUQuota=${cpuQuota}%
-MemoryHigh=${getDaemonMemoryHighPercent()}%
-MemoryMax=${getDaemonMemoryMaxPercent()}%
+MemoryHigh=${DAEMON_MEMORY_HIGH_PERCENT}%
+MemoryMax=${DAEMON_MEMORY_MAX_PERCENT}%
 IOWeight=80
 TimeoutStopSec=30
 Restart=always

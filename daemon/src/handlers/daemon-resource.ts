@@ -5,16 +5,16 @@
  */
 
 import { parseInbound } from '../api-helpers'
-import {
-  getDaemonCpuQuotaPercent,
-  getDaemonMemoryHighPercent,
-  getDaemonMemoryMaxPercent,
-  getIdleTimeoutMs,
-  getSessionMemoryMaxOfDaemonPercent,
-} from '../env-config'
+import { getIdleTimeoutMs } from '../env-config'
 import { getBtrfsHealthService } from '../resources/btrfs-health'
 import { DiskCapacityUnavailableError, getDiskCapacityService } from '../resources/disk-capacity'
 import { readHeavyWorkloadStats } from '../resources/heavy-stats'
+import {
+  DAEMON_CPU_QUOTA_PERCENT,
+  DAEMON_MEMORY_HIGH_PERCENT,
+  DAEMON_MEMORY_MAX_PERCENT,
+  SESSION_MEMORY_MAX_PERCENT,
+} from '../resources/limits'
 import { getResourceGuard } from '../resources/resource-guard-singleton'
 import { getResourceMonitor } from '../resources/resource-monitor-singleton'
 import {
@@ -78,9 +78,9 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
   const sysInfo = await getSystemInfo()
   const systemMemory = await readSystemMemory()
   const systemCpu = { cores: sysInfo.cpuCores, usedPercent: await readSystemCpuUsedPercent() }
-  const daemonCpuQuota = getDaemonCpuQuotaPercent()
-  const daemonMemHigh = getDaemonMemoryHighPercent()
-  const daemonMemMax = getDaemonMemoryMaxPercent()
+  const daemonCpuQuota = DAEMON_CPU_QUOTA_PERCENT
+  const daemonMemHigh = DAEMON_MEMORY_HIGH_PERCENT
+  const daemonMemMax = DAEMON_MEMORY_MAX_PERCENT
 
   const cpuMaxStr = computeCpuMax(daemonCpuQuota, sysInfo.cpuCores)
   const cpuQuotaMatch = cpuMaxStr.split(' ')
@@ -99,7 +99,7 @@ export const handleDaemonResource: RpcHandler<Record<string, unknown>, DaemonRes
       : null
 
   // per-session memory max (same formula as ResourceGuard.writeDefaultLimits)
-  const sessionMemMaxPercent = (daemonMemMax * getSessionMemoryMaxOfDaemonPercent()) / 100
+  const sessionMemMaxPercent = (daemonMemMax * SESSION_MEMORY_MAX_PERCENT) / 100
   const sessionMemMaxBytes = Math.floor(sysInfo.memTotalBytes * (sessionMemMaxPercent / 100))
 
   const snapshots = resourceMonitor

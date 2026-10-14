@@ -405,7 +405,7 @@ daemon 按用户在 APP「电脑」页触发的安装/升级，把编程引擎�
 - **用户 config 缺失/损坏**：host run 会用 root 副本 /etc/beecodeai/beecodeai-host-<代号>.json 原子重写 daemon-config.json（owner=安装用户、0600），无需手工恢复。
 - **制品缺失**：Server 清目标并置 failed，daemonLastError 提示制品缺失；确认新包已正确复制到 <data-dir>/server-artifacts/ 后重试。
 - **端口被改回随机**：升级写服务定义会保留安装期显式端口（Linux：Environment=BEECODEAI_PORT；macOS：<key>BEECODEAI_PORT</key>）。若发现端口变了，Linux 检查旧 unit 是否还有该行（grep BEECODEAI_PORT /etc/systemd/system/beecodeai-daemon-<代号>.service）；macOS 检查 plist（plutil -extract EnvironmentVariables.BEECODEAI_PORT raw /Library/LaunchDaemons/com.beecodeai.daemon.<代号>.plist）。
-- **资源档（CPU/内存/IO）跨升级**：BEECODEAI_DAEMON_* 是生成服务定义时读取的内部 env，不是受支持的安装合同；官方一行安装经 sudo 不转发这些 env。升级写定义只保留显式 --port，资源档以新版本默认值为准。需要固定资源策略时应在安装期显式配置并在升级前记录核对。
+- **资源档（CPU/内存/IO）跨升级**：资源档是该 daemon 版本内固定的代码常量，不是安装配置项。升级重写服务定义只保留显式 --port；CPU/内存配额以新版本常量值为准。需要固定资源策略时，应改代码常量并出对应版本，并在升级前记录核对。
 - **升级后 daemon 仍非 root**：daemon 与 Agent 子进程以安装用户运行；host 以 root 运行但只做白名单动作。
 
 ### 4.3 零残留检查

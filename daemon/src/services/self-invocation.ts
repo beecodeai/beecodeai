@@ -24,8 +24,6 @@ export function isEvalInvocation(execArgv: readonly string[], bunMain: string): 
 }
 
 export function resolveSelfInvocation(): SelfInvocation {
-  const override = process.env.BEECODEAI_SELF_EXECUTABLE
-  if (override) return { executable: override, argsPrefix: [] }
   if (isCompiledBunExecutable()) return { executable: process.execPath, argsPrefix: [] }
 
   const current = fileURLToPath(import.meta.url)

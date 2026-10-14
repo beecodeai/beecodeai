@@ -2,7 +2,7 @@ import { execFileSync, execSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   enrichWindowsDaemonStatus,
   humanizeLinuxDaemonStatus,
@@ -44,15 +44,13 @@ vi.mock('../../src/cli/shared', async (importOriginal) => {
   return { ...actual, readDeploymentRuntimeState: () => runtimeState.current }
 })
 
-// daemon status 从二进制路径识别部署；测试用显式覆盖指向 v6 部署。
-const previousSelfExecutable = process.env.BEECODEAI_SELF_EXECUTABLE
-beforeAll(() => {
-  process.env.BEECODEAI_SELF_EXECUTABLE = '/home/alice/.beecodeai-v6/bin/beecodeai'
-})
-afterAll(() => {
-  if (previousSelfExecutable === undefined) delete process.env.BEECODEAI_SELF_EXECUTABLE
-  else process.env.BEECODEAI_SELF_EXECUTABLE = previousSelfExecutable
-})
+// daemon status 从二进制路径识别部署；测试用显式 mock 指向 v6 部署。
+vi.mock('../../src/services/self-invocation', () => ({
+  resolveSelfInvocation: () => ({
+    executable: '/home/alice/.beecodeai-v6/bin/beecodeai',
+    argsPrefix: [],
+  }),
+}))
 
 function mockSystemdActive(active: boolean): void {
   vi.mocked(execSync).mockImplementation((command: string) => {
