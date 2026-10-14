@@ -562,6 +562,92 @@ describe('MimoRuntimeSession - 供应商内容审查', () => {
       reason: 'session-dead',
     })
   })
+
+  function filterMessage(id: string) {
+    return {
+      type: 'message.updated',
+      properties: {
+        sessionID: 'ses-current',
+        info: {
+          id,
+          finish: 'content-filter',
+          error: { name: 'ContentFilterError', data: { message: 'withheld' } },
+        },
+      },
+    }
+  }
+
+  it('兜底：message.updated 报拦截但无 session.error，idle 触发首次继续、第二次收口 turn-error', async () => {
+    const { promptAsync, session, stream } = createFixture()
+    await session.ready()
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+
+    stream.push(filterMessage('msg-1'))
+    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
+    const notification = await nextNormalized(iterator)
+    expect(notification.normalized).toEqual([
+      expect.objectContaining({
+        type: 'system',
+        subtype: 'notification',
+        key: 'content_filter_continue',
+      }),
+    ])
+    expect(promptAsync).toHaveBeenCalledTimes(2)
+
+    stream.push(filterMessage('msg-2'))
+    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
+    const result = await nextResultOutput(iterator)
+    expect((result.normalized[0] as { result?: string }).result ?? '').toContain(
+      '自动继续后仍被拦截',
+    )
+    expect(result.normalized[0]).toEqual(
+      expect.objectContaining({ type: 'result', is_error: true }),
+    )
+    expect(promptAsync).toHaveBeenCalledTimes(2)
+
+    await session.close()
+  })
+
+  it('idle→error 顺序：同一次拦截只处理一次，迟到的 error 不判死', async () => {
+    const { promptAsync, session, stream } = createFixture()
+    await session.ready()
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+
+    stream.push(filterMessage('msg-1'))
+    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
+    const notification = await nextNormalized(iterator)
+    expect(notification.normalized).toEqual([
+      expect.objectContaining({
+        type: 'system',
+        subtype: 'notification',
+        key: 'content_filter_continue',
+      }),
+    ])
+
+    // 迟到的 session.error 属于同一次尝试：忽略，不触发收口、不 markDead
+    stream.push({
+      type: 'session.error',
+      properties: { sessionID: 'ses-current', error: contentFilterError },
+    })
+    // 续跑正常产出 → 本轮成功，只有一个 result
+    stream.push({
+      type: 'message.part.updated',
+      properties: {
+        sessionID: 'ses-current',
+        part: { id: 'part-ok', type: 'text', text: 'continued', time: { start: 1, end: 2 } },
+      },
+    })
+    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
+    const result = await nextResultOutput(iterator)
+    expect(result.normalized).toEqual([
+      expect.objectContaining({ type: 'result', is_error: false }),
+    ])
+    expect(promptAsync).toHaveBeenCalledTimes(2)
+
+    await session.close()
+  })
 })
 
 describe('MimoRuntimeSession - unknown raw durability', () => {

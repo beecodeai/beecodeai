@@ -2,7 +2,10 @@ import type { OpencodeClient } from '@opencode-ai/sdk'
 import type { RuntimeContextUsageResult } from '../interface'
 import {
   CONTENT_FILTER_CONTINUATION_PROMPT,
+  isContentFilterInfo,
   isOpenCodeContentFilterError,
+  readEventError,
+  readMessageId,
 } from '../shared/content-filter'
 import { convertPart } from '../shared/opencode-v1-converter'
 import { OpencodeV1UsageTracker } from '../shared/opencode-v1-usage'
@@ -189,10 +192,15 @@ export class MimoRuntimeSession extends TurnOrientedSession {
       return
     }
     if (event.type === 'message.updated') {
-      this.messageError = extractMessageError(event.properties?.info) ?? this.messageError
-      if (isOpenCodeContentFilterError(readEventError(event.properties?.info)))
-        this.contentFilter = true
-      this.usage.observe(event.properties?.info)
+      const info = event.properties?.info
+      this.messageError = extractMessageError(info) ?? this.messageError
+      const reported = this.contentFilterRecovery.observeMessage(
+        readMessageId(info),
+        isContentFilterInfo(info),
+      )
+      // 同一尝试的第二条拦截信号不重新武装，避免 idle→error 顺序被当成「第二次拦截」。
+      if (reported && !this.contentFilterRecovery.isConsumed()) this.contentFilter = true
+      this.usage.observe(info)
       this.pushRaw(event)
       return
     }
@@ -222,9 +230,11 @@ export class MimoRuntimeSession extends TurnOrientedSession {
       this.pushInterrupt(event)
       return
     }
-    // 兜底：message.updated 已报 ContentFilterError 但没等到 session.error
+    // 兜底：message.updated 已报 ContentFilterError 但没等到 session.error。
+    // idle 本身就是这次尝试的收尾，不再登记「待吞 idle」。
     if (this.contentFilter) {
-      this.handleContentFilter(event)
+      this.contentFilter = false
+      this.handleContentFilter(event, false)
       return
     }
     const result =
@@ -244,8 +254,18 @@ export class MimoRuntimeSession extends TurnOrientedSession {
       this.pushInterrupt(event)
       return
     }
-    if (this.contentFilter || isOpenCodeContentFilterError(event.properties?.error)) {
-      this.handleContentFilter(event)
+    if (this.contentFilter) {
+      this.contentFilter = false
+      this.handleContentFilter(event, true)
+      return
+    }
+    if (isOpenCodeContentFilterError(event.properties?.error)) {
+      // 同一次尝试的第二条信号（idle 兜底先到）：忽略，不判死、不重复处理。
+      if (this.contentFilterRecovery.isConsumed()) {
+        this.pushRaw(event)
+        return
+      }
+      this.handleContentFilter(event, true)
       return
     }
     // 错误透传：优先 turn 内已捕获的 message，其次序列化 session.error 的 error
@@ -268,10 +288,13 @@ export class MimoRuntimeSession extends TurnOrientedSession {
    * 每 turn 最多在同一 turn 内发一条中性「继续」提示（不重放原始输入、不重复已做工作）；
    * 已继续过又被拦则结束本轮并给可读中文错误（保留原始错误），会话保持可用。
    */
-  private handleContentFilter(event: MimoEvent): void {
+  private handleContentFilter(event: MimoEvent, markStaleIdle: boolean): void {
     this.contentFilter = false
+    this.contentFilterRecovery.markConsumed()
     if (this.contentFilterRecovery.shouldContinue()) {
       this.contentFilterRecovery.markContinued()
+      // 只有 error 触发时（idle 尚未到达）才登记待吞 idle；idle 触发的兜底不用。
+      if (markStaleIdle) this.contentFilterRecovery.markStaleIdlePending()
       this.messageError = null
       this.receivedPart = false
       this.pushContentFilterNotice(event)
@@ -292,6 +315,8 @@ export class MimoRuntimeSession extends TurnOrientedSession {
       })
       return
     }
+    // 已继续又拦：本轮就此结束，清掉待吞标志，让本轮自己的 idle 正常收尾。
+    this.contentFilterRecovery.clearPending()
     const rawError =
       this.messageError ??
       describeRuntimeError(event.properties?.error) ??
@@ -388,8 +413,4 @@ async function waitForPump(pump: Promise<void>): Promise<void> {
   } finally {
     if (timer) clearTimeout(timer)
   }
-}
-
-function readEventError(info: unknown): unknown {
-  return info !== null && typeof info === 'object' ? (info as { error?: unknown }).error : undefined
 }
