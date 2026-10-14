@@ -78,6 +78,14 @@ export class ContentFilterRecovery {
     this.consumed = false
   }
 
+  /**
+   * 已继续又称口（本轮结束）时调用：只清待吞 idle，**保留 consumed**。
+   * 否则同一次尝试迟到的信号会被 isConsumed() 放行、二次产出终态。
+   */
+  clearStaleIdle(): void {
+    this.staleIdlePending = false
+  }
+
   /** 该尝试的拦截已处理，忽略其第二条到达信号。 */
   markConsumed(): void {
     this.consumed = true

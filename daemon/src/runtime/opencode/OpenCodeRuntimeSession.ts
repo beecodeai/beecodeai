@@ -305,8 +305,9 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
       })
       return
     }
-    // 已继续又拦：本轮就此结束，清掉待吞标志，让本轮自己的 idle 正常收尾。
-    this.contentFilterRecovery.clearPending()
+    // 已继续又拦：本轮就此结束，只清待吞标志（保留 consumed），让本轮自己的 idle
+    // 正常收尾，同时忽略这一次尝试迟到的重复信号。
+    this.contentFilterRecovery.clearStaleIdle()
     const rawError =
       this.messageError ??
       describeRuntimeError(event.properties?.error) ??

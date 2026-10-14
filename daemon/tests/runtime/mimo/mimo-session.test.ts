@@ -648,6 +648,35 @@ describe('MimoRuntimeSession - 供应商内容审查', () => {
 
     await session.close()
   })
+  it('二次拦截 idle→error：收口只产一条 error result，迟到的 error 不再产终态', async () => {
+    const { promptAsync, session, stream } = createFixture()
+    await session.ready()
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'run' })
+    const iterator = session.messages()[Symbol.asyncIterator]()
+
+    // 第一次：message.updated + idle → 继续
+    stream.push(filterMessage('msg-1'))
+    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
+    await nextNormalized(iterator)
+    // 第二次：message.updated + idle → 收口
+    stream.push(filterMessage('msg-2'))
+    stream.push({ type: 'session.idle', properties: { sessionID: 'ses-current' } })
+    const result = await nextResultOutput(iterator)
+    expect(result.normalized[0]).toEqual(
+      expect.objectContaining({ type: 'result', is_error: true }),
+    )
+    expect(promptAsync).toHaveBeenCalledTimes(2)
+
+    // 同一次（第二次）尝试迟到的 session.error：不得再产第二条 error result
+    stream.push({
+      type: 'session.error',
+      properties: { sessionID: 'ses-current', error: contentFilterError },
+    })
+    const after = await nextBusinessOutput(iterator)
+    expect(after.value?.normalized).toEqual([])
+
+    await session.close()
+  })
 })
 
 describe('MimoRuntimeSession - unknown raw durability', () => {
