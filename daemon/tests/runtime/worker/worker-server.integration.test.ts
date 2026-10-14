@@ -152,7 +152,6 @@ describe('managed Runtime Worker HTTP server', () => {
       wrappersDir: '/task/session/wrappers',
       workdir: dir,
       messageStorePath: storePath,
-      sessionDir: join(dir, 'pi'),
       provider: 'openai',
       modelId: 'model',
       systemPrompt: 'system',

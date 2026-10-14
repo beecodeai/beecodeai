@@ -54,7 +54,7 @@ try {
   })
   assert.equal(versionResult.status, 0, `${executable} --version failed:\n${versionResult.stderr}`)
   const dshVersion = versionResult.stdout.trim()
-  const node = await resolveExternalProduct('node')
+  const node = await resolveExternalProduct('node', { cwd, resolvedEnv: env })
   assert(node, 'node is unavailable')
   const api = await resolveInstalledSystemPromptApi(executable)
   assert(api, 'could not resolve the installed @deepseek-ai/dsh-system-prompt package')

@@ -1,7 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { v7 } from 'uuid'
-import { resolveExternalProduct, resolveWindowsNpmShim } from '../external-product'
+import { resolveExternalProduct, resolveNodeScriptEntry } from '../external-product'
 import { stripRuntimeProviderEnv } from '../provider-env'
 import {
   type ResolvedWorkerConfig,
@@ -69,16 +69,16 @@ export async function createPiWorkerSession(
     else args.push('--session-id', runtimeSessionId)
 
     const sessionRef: { current: PiRuntimeSession | undefined } = { current: undefined }
-    // Windows 上 product.executable 可能是 npm 生成的 .cmd shim，spawn 会 EINVAL；
-    // 解析 shim 里的 JS entry，改用登录环境里的 node 直启。
-    const shim = resolveWindowsNpmShim(product.executable)
+    // pi 的 bin 是 `#!/usr/bin/env node`，Windows 上则是 npm .cmd shim。用引擎 Node
+    // 显式执行真实 JS 入口，避免任务 workdir 的 PATH 劫持 shebang。
+    const entry = resolveNodeScriptEntry(product.executable)
     let launchExecutable = product.executable
     let launchArgs = args
-    if (shim) {
-      const node = await resolveExternalProduct('node', { resolvedEnv: config.runtimeEnv })
-      if (!node) throw new Error('Pi 需要 Node.js：无法在登录环境找到 node')
+    if (entry) {
+      const node = await resolveExternalProduct('node')
+      if (!node) throw new Error('Pi 需要 Node.js：无法在部署环境找到 node')
       launchExecutable = node.executable
-      launchArgs = [shim.entry, ...args]
+      launchArgs = [entry, ...args]
     }
     const client = new PiRpcClient({
       executable: launchExecutable,

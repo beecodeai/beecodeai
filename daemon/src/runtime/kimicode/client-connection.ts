@@ -2,7 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
-import { resolveExternalProduct, resolveWindowsNpmShim } from '../external-product'
+import { resolveExternalProduct, resolveNodeScriptEntry } from '../external-product'
 import { stripRuntimeProviderEnv } from '../provider-env'
 import { terminateKimiProcess, withKimiTimeout } from './process-cleanup'
 
@@ -20,16 +20,16 @@ export async function createKimiConnection(
   workdir: string,
   executable: string,
 ): Promise<KimiConnection> {
-  // Windows 上 executable 可能是 npm 生成的 .cmd shim，spawn 会 EINVAL；
-  // 解析 shim 里的 JS entry，改用登录环境里的 node 直启。
-  const shim = resolveWindowsNpmShim(executable)
+  // kimi 在 POSIX 是原生 ELF，Windows 上是 npm .cmd shim。命中 Node 脚本入口时
+  // 用引擎 Node 显式执行，避免任务 workdir 的 PATH 劫持 shebang。
+  const entry = resolveNodeScriptEntry(executable)
   let launchExecutable = executable
   let launchArgs = ['acp']
-  if (shim) {
-    const node = await resolveExternalProduct('node', { cwd: workdir, resolvedEnv: env })
-    if (!node) throw new Error('Kimi Code 需要 Node.js：无法在登录环境找到 node')
+  if (entry) {
+    const node = await resolveExternalProduct('node')
+    if (!node) throw new Error('Kimi Code 需要 Node.js：无法在部署环境找到 node')
     launchExecutable = node.executable
-    launchArgs = [shim.entry, 'acp']
+    launchArgs = [entry, 'acp']
   }
   const proc = spawn(launchExecutable, launchArgs, {
     stdio: ['pipe', 'pipe', 'inherit'],

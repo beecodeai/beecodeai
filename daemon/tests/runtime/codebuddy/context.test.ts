@@ -26,10 +26,9 @@ describe('CodeBuddy identity context', () => {
       CODEBUDDY_API_KEY: 'provider-key',
       OPENAI_API_KEY: 'openai-key',
     }
-    mocks.resolveExternalProduct.mockResolvedValue({
-      executable: '/computer/bin/codebuddy',
-      version: '2.143.0',
-    })
+    mocks.resolveExternalProduct
+      .mockResolvedValueOnce({ executable: '/computer/bin/codebuddy', version: '2.143.0' })
+      .mockResolvedValueOnce({ executable: '/computer/bin/node', version: '24.21.0' })
 
     const result = await resolveCodeBuddyIdentity({
       cwd: '/daemon',
@@ -45,6 +44,7 @@ describe('CodeBuddy identity context', () => {
     })
     expect(result).toEqual({
       executable: '/computer/bin/codebuddy',
+      nodeExecutable: '/computer/bin/node',
       environment: {
         PATH: '/computer/bin',
         HOME: '/computer/home',

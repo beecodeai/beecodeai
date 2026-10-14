@@ -93,10 +93,10 @@ function withInstallGuidance(action: string, error: unknown): Error {
 }
 
 export function generateServiceFile(
-  runtime: Partial<ServiceFileRuntime> & { deployment: string },
+  runtime: Partial<ServiceFileRuntime> & { deployment: string; cwd: string },
 ): string {
   const resolved = {
-    cwd: runtime.cwd ?? process.cwd(),
+    cwd: runtime.cwd,
     executablePath: runtime.executablePath ?? process.execPath,
     user: runtime.user ?? process.env.USER ?? 'root',
     group: runtime.group ?? runtime.user ?? process.env.USER ?? 'root',

@@ -58,7 +58,7 @@ export function apply(ctx, config) {
   const cfg = config || {}
   let provider = cfg.provider
   let model = cfg.model
-  let cwd = cfg.cwd || process.cwd()
+  let cwd = cfg.cwd
   const handles = new Map()
   const currentTurn = new Map()
   const pendingByMessage = new Map()
@@ -67,6 +67,7 @@ export function apply(ctx, config) {
   let teardownTask
 
   const missing = []
+  if (!cwd) missing.push('config.cwd')
   if (!ctx.agents || typeof ctx.agents.create !== 'function') missing.push('ctx.agents.create')
   if (!ctx.agents || typeof ctx.agents.resume !== 'function') missing.push('ctx.agents.resume')
   if (typeof ctx.on !== 'function') missing.push('ctx.on')

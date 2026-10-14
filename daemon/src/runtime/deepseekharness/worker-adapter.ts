@@ -31,7 +31,7 @@ export async function createDeepSeekHarnessWorkerSession(
     config.modelApi === undefined
       ? undefined
       : resolveDeepSeekHarnessProvider(config.modelApi, config.providerEnv, config.originalBaseUrl)
-  const product = await resolveDeepSeekHarnessProduct(config.runtimeEnv)
+  const product = await resolveDeepSeekHarnessProduct()
   if (!product) {
     throw new Error('DeepSeek Harness 不可用：dsh 未安装或无法启动')
   }

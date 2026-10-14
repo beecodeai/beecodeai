@@ -25,7 +25,6 @@ export const WorkerStartConfigSchema = z
     piAgentDir: z.string().min(1).optional(),
     workdir: z.string().min(1),
     messageStorePath: z.string().min(1),
-    sessionDir: z.string().min(1).optional(),
     deepseekHarnessDir: z.string().min(1).optional(),
     deepseekHarnessPatch: z.string().min(1).optional(),
     provider: z.string().min(1).optional(),
@@ -36,6 +35,11 @@ export const WorkerStartConfigSchema = z
     originalBaseUrl: httpUrl.optional(),
     reasoningEffort: z.string().min(1).max(100).optional(),
     runtimeExecutable: z.string().min(1).refine(isAbsolute, 'must be an absolute path').optional(),
+    runtimeNodeExecutable: z
+      .string()
+      .min(1)
+      .refine(isAbsolute, 'must be an absolute path')
+      .optional(),
     codebuddyIdentityEnv: z.record(z.string(), z.string()).optional(),
     systemPrompt: z.string().optional(),
     systemPromptFile: z.string().min(1).optional(),

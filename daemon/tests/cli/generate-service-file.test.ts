@@ -17,11 +17,15 @@ import {
 } from '../../src/cli/daemon-service-linux'
 import { getIdleTimeoutMs, getResourceMonitorIntervalMs } from '../../src/env-config'
 
+// Service cwd is an explicit deployment contract now; the unit generator must
+// never fall back to the installer's ambient cwd (task 44083).
+const serviceCwd = process.cwd()
+
 describe('generateServiceFile', () => {
   it('生成 systemd 能实际解析的 unit', () => {
     const tempDir = mkdtempSync(join(tmpdir(), 'beecodeai-service-'))
     const serviceFile = join(tempDir, 'beecodeai-test.service')
-    writeFileSync(serviceFile, generateServiceFile({ deployment: 'v6' }))
+    writeFileSync(serviceFile, generateServiceFile({ deployment: 'v6', cwd: serviceCwd }))
 
     try {
       expect(() => execFileSync('systemd-analyze', ['verify', serviceFile])).not.toThrow()
@@ -31,7 +35,7 @@ describe('generateServiceFile', () => {
   })
 
   it('binds the generated service to the v6 deployment environment', () => {
-    const content = generateServiceFile({ deployment: 'v6' })
+    const content = generateServiceFile({ deployment: 'v6', cwd: serviceCwd })
 
     expect(content).toMatch(/^Environment=BEECODEAI_ENV=v6$/m)
     expect(content).not.toContain('dist/index.js')
@@ -40,6 +44,7 @@ describe('generateServiceFile', () => {
   it('ExecStart 只执行正式单文件', () => {
     const content = generateServiceFile({
       deployment: 'v6',
+      cwd: serviceCwd,
       executablePath: '/opt/beecodeai/beecodeai',
     })
     expect(content).toContain('ExecStart="/opt/beecodeai/beecodeai" "daemon" "run"')
@@ -47,12 +52,12 @@ describe('generateServiceFile', () => {
   })
 
   it('不设置 Environment=PORT（端口由 --port 参数控制）', () => {
-    const content = generateServiceFile({ deployment: 'v6' })
+    const content = generateServiceFile({ deployment: 'v6', cwd: serviceCwd })
     expect(content).not.toMatch(/^Environment=PORT=/m)
   })
 
   it('不把安装调用者的 PATH 快照写入 unit', () => {
-    const content = generateServiceFile({ deployment: 'v6' })
+    const content = generateServiceFile({ deployment: 'v6', cwd: serviceCwd })
     expect(content).not.toMatch(/^Environment=PATH=/m)
     expect(content).not.toContain(process.env.PATH ?? '')
   })
@@ -70,37 +75,37 @@ describe('generateServiceFile', () => {
   })
 
   it('英文短句描述并带上部署代号', () => {
-    const content = generateServiceFile({ deployment: 'v6' })
+    const content = generateServiceFile({ deployment: 'v6', cwd: serviceCwd })
     expect(content).toMatch(/^Description=BeeCodeAI Daemon \(v6\)$/m)
   })
 
   it('不再写冗余的 HOME/HOST（systemd 按 User= 自动设置 HOME）', () => {
-    const content = generateServiceFile({ deployment: 'v6' })
+    const content = generateServiceFile({ deployment: 'v6', cwd: serviceCwd })
     expect(content).not.toMatch(/^Environment=HOME=/m)
     expect(content).not.toMatch(/^Environment=HOST=/m)
   })
 
   it('does not encode a configurable listener port in the production unit', () => {
-    const content = generateServiceFile({ deployment: 'v6' })
+    const content = generateServiceFile({ deployment: 'v6', cwd: serviceCwd })
     expect(content).not.toContain('--port')
     expect(content).not.toMatch(/^Environment=(?:PORT|BEECODEAI_PORT|BEECODEAI_DIR)=/m)
   })
 
   it('binds an explicit deployment and port for a non-default deployment', () => {
-    const content = generateServiceFile({ deployment: 'v6-test1', port: 9701 })
+    const content = generateServiceFile({ deployment: 'v6-test1', cwd: serviceCwd, port: 9701 })
     expect(content).toMatch(/^Environment=BEECODEAI_ENV=v6-test1$/m)
     expect(content).toMatch(/^Environment=BEECODEAI_PORT=9701$/m)
     expect(content).toMatch(/^SyslogIdentifier=beecodeai-daemon-v6-test1$/m)
   })
 
   it('keeps the default deployment unit free of a port variable', () => {
-    const content = generateServiceFile({ deployment: 'v6' })
+    const content = generateServiceFile({ deployment: 'v6', cwd: serviceCwd })
     expect(content).toMatch(/^Environment=BEECODEAI_ENV=v6$/m)
     expect(content).not.toMatch(/^Environment=BEECODEAI_PORT=/m)
   })
 
   it('无限重启 + 退避：关闭启动频率限制，间隔退避到 300s', () => {
-    const content = generateServiceFile({ deployment: 'v6' })
+    const content = generateServiceFile({ deployment: 'v6', cwd: serviceCwd })
     expect(content).toMatch(/^StartLimitIntervalSec=0$/m)
     expect(content).not.toMatch(/^StartLimitBurst=/m)
     expect(content).toMatch(/^Restart=always$/m)
@@ -113,7 +118,7 @@ describe('generateServiceFile', () => {
   })
 
   it('配置资源限制防止异常子进程拖垮系统', () => {
-    const content = generateServiceFile({ deployment: 'v6' })
+    const content = generateServiceFile({ deployment: 'v6', cwd: serviceCwd })
     // 内存限额：百分比化，运行时按本机物理内存换算
     // MemoryHigh=70%（软线），MemoryMax=80%（硬上限）
     expect(content).toMatch(/^\s*MemoryHigh=\d+%$/m)
@@ -140,7 +145,7 @@ describe('generateServiceFile', () => {
     })
 
     it('生成的 CPUQuota 已乘本机核数（不再是单核百分比）', () => {
-      const content = generateServiceFile({ deployment: 'v6' })
+      const content = generateServiceFile({ deployment: 'v6', cwd: serviceCwd })
       const match = content.match(/^\s*CPUQuota=(\d+)%$/m)
       expect(match).not.toBeNull()
       const quota = Number(match![1])
@@ -152,20 +157,20 @@ describe('generateServiceFile', () => {
   })
 
   it('idle/monitor 值收敛到代码默认（1h/5s），单元不再写这两行', () => {
-    const content = generateServiceFile({ deployment: 'v6' })
+    const content = generateServiceFile({ deployment: 'v6', cwd: serviceCwd })
     expect(content).not.toMatch(/^Environment=BEECODEAI_IDLE_TIMEOUT_MS=/m)
     expect(content).not.toMatch(/^Environment=BEECODEAI_RESOURCE_MONITOR_INTERVAL_MS=/m)
     expect(getIdleTimeoutMs()).toBe(60 * 60_000)
     expect(getResourceMonitorIntervalMs()).toBe(5000)
   })
 
-  it('WorkingDirectory 来自当前 cwd', () => {
-    const content = generateServiceFile({ deployment: 'v6' })
-    expect(content).toContain(`WorkingDirectory=${process.cwd()}`)
+  it('WorkingDirectory 来自显式传入的部署数据根，而不是安装时的 ambient cwd', () => {
+    const content = generateServiceFile({ deployment: 'v6', cwd: '/var/lib/beecodeai-v6' })
+    expect(content).toContain('WorkingDirectory=/var/lib/beecodeai-v6')
   })
 
   it('生成完整的 systemd unit 框架', () => {
-    const content = generateServiceFile({ deployment: 'v6' })
+    const content = generateServiceFile({ deployment: 'v6', cwd: serviceCwd })
     expect(content).toContain('[Unit]')
     expect(content).toContain('[Service]')
     expect(content).toContain('[Install]')

@@ -1,6 +1,4 @@
-import { join } from 'node:path'
 import type { AuthEnvironment, AuthenticateOptions, LogoutOptions } from '@tencent-ai/agent-sdk'
-import { getBeecodeaiDir } from '../../env-config'
 import { createCodeBuddySdkLaunch, resolveCodeBuddyIdentity } from './context'
 
 export type CodeBuddyAuthEnvironment = Extract<AuthEnvironment, 'internal' | 'external'>
@@ -80,10 +78,7 @@ export class CodeBuddyAuthManager {
       if (this.#attempts.get(attemptId) !== attempt) throw new Error('CodeBuddy 登录已取消')
       if (!identity) throw new Error('CodeBuddy 未安装或无法启动')
 
-      const launch = createCodeBuddySdkLaunch(
-        identity,
-        join(getBeecodeaiDir(), 'codebuddy-executables', `auth-${attemptId}`),
-      )
+      const launch = createCodeBuddySdkLaunch(identity)
       const sdk = await this.loadSdk()
       if (this.#attempts.get(attemptId) !== attempt) throw new Error('CodeBuddy 登录已取消')
       const common = {

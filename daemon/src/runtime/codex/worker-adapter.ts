@@ -1,7 +1,11 @@
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Writable } from 'node:stream'
-import { buildExternalProductInvocation, resolveExternalProduct } from '../external-product'
+import {
+  buildExternalProductInvocation,
+  resolveExternalProduct,
+  resolveNodeScriptEntry,
+} from '../external-product'
 import type { IRuntimeSession } from '../interface'
 import { interruptDescendantProcessGroups } from '../worker/process-tree'
 import {
@@ -44,7 +48,7 @@ export async function createCodexWorkerSession(
   const product = await resolveExternalProduct('codex')
   if (!product)
     throw new Error('Codex is unavailable: codex is not installed or could not be started')
-  const launch = buildExternalProductInvocation(product.executable, [], env)
+  const launch = await resolveCodexLaunch(product.executable, env)
 
   let catalogPath: string | undefined
   let modelContextWindow: number | undefined
@@ -241,6 +245,26 @@ export async function createCodexWorkerSession(
     },
     interruptDescendants: interruptDescendantProcessGroups,
   })
+}
+
+/**
+ * codex's bin is a `#!/usr/bin/env node` script. On POSIX start it with the
+ * engine Node explicitly so the task workdir's PATH (.mise.toml project Node)
+ * cannot hijack the shebang. Windows keeps the npm .cmd shim via ComSpec.
+ */
+async function resolveCodexLaunch(
+  executable: string,
+  env: Readonly<Record<string, string>>,
+): Promise<{ executable: string; args: string[] }> {
+  if (process.platform !== 'win32') {
+    const entry = resolveNodeScriptEntry(executable)
+    if (entry) {
+      const node = await resolveExternalProduct('node')
+      if (!node) throw new Error('Codex 需要 Node.js：无法在部署环境找到 node')
+      return { executable: node.executable, args: [entry] }
+    }
+  }
+  return buildExternalProductInvocation(executable, [], env)
 }
 
 function classifyResumeInvalid(

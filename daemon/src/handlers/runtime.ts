@@ -5,7 +5,6 @@
  *
  * CodeBuddy 内置模型查询直接读取当前电脑的官方 CLI 配置，不跨请求缓存。
  */
-import { join } from 'node:path'
 import { parseInbound } from '../api-helpers'
 import { getBeecodeaiDir } from '../env-config'
 import type { RpcHandler } from '../rpc'
@@ -166,10 +165,7 @@ const buildAgentModelOptions: RpcHandler<
         },
       }
     }
-    const launch = createCodeBuddySdkLaunch(
-      identity,
-      join(getBeecodeaiDir(), 'codebuddy-executables', 'model-list'),
-    )
+    const launch = createCodeBuddySdkLaunch(identity)
     const { unstable_v2_createSession } = await import('@tencent-ai/agent-sdk')
 
     // 创建临时 session，仅用于查询可用模型列表

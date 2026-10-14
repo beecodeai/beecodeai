@@ -30,7 +30,7 @@ const [
   import('../src/runtime/deepseekharness/version'),
 ])
 
-const product = await resolveDeepSeekHarnessProduct(process.env as Record<string, string>)
+const product = await resolveDeepSeekHarnessProduct()
 assert(product, 'dsh is unavailable')
 const dshExecutable = product.executable
 const dshNodeExecutable = product.nodeExecutable

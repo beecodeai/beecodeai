@@ -1,10 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {
   buildExternalProductInvocation,
   resolveExternalProduct,
+  resolveNodeScriptEntry,
   resolveWindowsNpmShim,
 } from '../../src/runtime/external-product'
 import { LoginShellCommandError } from '../../src/services/login-shell'
@@ -48,6 +49,28 @@ describe('external Runtime product discovery', () => {
       ['/workspace/project', resolvedEnv],
       ['/workspace/project', resolvedEnv],
     ])
+  })
+
+  it('defaults the resolution cwd to the deployment data root', async () => {
+    const previous = process.env.BEECODEAI_DIR
+    process.env.BEECODEAI_DIR = '/deployment/data'
+    try {
+      const run = vi
+        .fn()
+        .mockResolvedValueOnce(Buffer.from('/usr/local/bin/tool\n'))
+        .mockResolvedValueOnce(Buffer.from('1.2.3\n'))
+      await expect(resolveExternalProduct('tool', { run })).resolves.toEqual({
+        executable: '/usr/local/bin/tool',
+        version: '1.2.3',
+      })
+      expect(run.mock.calls.map(([options]) => options.cwd)).toEqual([
+        '/deployment/data',
+        '/deployment/data',
+      ])
+    } finally {
+      if (previous === undefined) delete process.env.BEECODEAI_DIR
+      else process.env.BEECODEAI_DIR = previous
+    }
   })
 
   it('returns unavailable only when executable discovery reports no match', async () => {
@@ -150,5 +173,48 @@ describe('resolveWindowsNpmShim', () => {
   it('ignores non-Windows platforms and non-shim executables', () => {
     expect(resolveWindowsNpmShim('C:\\x\\pi.cmd', 'linux')).toBeUndefined()
     expect(resolveWindowsNpmShim('C:\\x\\pi.exe', 'win32')).toBeUndefined()
+  })
+})
+
+describe('resolveNodeScriptEntry', () => {
+  it('resolves a POSIX bin symlink to its real JS entry', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'node-entry-'))
+    try {
+      const entry = join(dir, 'lib', 'node_modules', 'pkg', 'cli.js')
+      mkdirSync(dirname(entry), { recursive: true })
+      writeFileSync(entry, '#!/usr/bin/env node\n')
+      const bin = join(dir, 'bin', 'tool')
+      mkdirSync(dirname(bin), { recursive: true })
+      symlinkSync(entry, bin)
+      expect(resolveNodeScriptEntry(bin, 'linux')).toBe(entry)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('accepts an extensionless Node script via its shebang', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'node-entry-'))
+    try {
+      const entry = join(dir, 'bin', 'codebuddy')
+      mkdirSync(dirname(entry), { recursive: true })
+      writeFileSync(entry, '#!/usr/bin/env node\n')
+      expect(resolveNodeScriptEntry(entry, 'linux')).toBe(entry)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('rejects shell scripts and native executables', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'node-entry-'))
+    try {
+      const shell = join(dir, 'qwen')
+      const native = join(dir, 'mimo')
+      writeFileSync(shell, '#!/usr/bin/env sh\nexec ./qwen\n')
+      writeFileSync(native, Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01]))
+      expect(resolveNodeScriptEntry(shell, 'linux')).toBeUndefined()
+      expect(resolveNodeScriptEntry(native, 'linux')).toBeUndefined()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

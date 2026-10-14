@@ -9,7 +9,7 @@ import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
 import { Readable, Writable } from 'node:stream'
 import * as acp from '@agentclientprotocol/sdk'
-import { resolveExternalProduct, resolveWindowsNpmShim } from '../external-product'
+import { resolveExternalProduct, resolveNodeScriptEntry } from '../external-product'
 import { stripRuntimeProviderEnv } from '../provider-env'
 import { terminateGooseProcess, withGooseTimeout } from './process-cleanup'
 
@@ -49,16 +49,16 @@ export async function createGooseConnection(
 ): Promise<GooseConnection> {
   // 1. spawn goose acp 子进程
   // --with-builtin developer 确保 Goose 有文件读写、shell 执行等基础工具
-  // Windows 上 executable 可能是 npm 生成的 .cmd shim，spawn 会 EINVAL；
-  // 解析 shim 里的 JS entry，改用登录环境里的 node 直启。
-  const shim = resolveWindowsNpmShim(executable)
+  // goose 的 bin 是 `#!/usr/bin/env node`，Windows 上则是 npm .cmd shim。用引擎
+  // Node 显式执行真实 JS 入口，避免任务 workdir 的 PATH 劫持 shebang。
+  const entry = resolveNodeScriptEntry(executable)
   let launchExecutable = executable
   let gooseArgs = ['acp', '--with-builtin', 'developer']
-  if (shim) {
-    const node = await resolveExternalProduct('node', { cwd: workdir, resolvedEnv: config.env })
-    if (!node) throw new Error('Goose 需要 Node.js：无法在登录环境找到 node')
+  if (entry) {
+    const node = await resolveExternalProduct('node')
+    if (!node) throw new Error('Goose 需要 Node.js：无法在部署环境找到 node')
     launchExecutable = node.executable
-    gooseArgs = [shim.entry, 'acp', '--with-builtin', 'developer']
+    gooseArgs = [entry, 'acp', '--with-builtin', 'developer']
   }
   const proc = spawn(launchExecutable, gooseArgs, {
     stdio: ['pipe', 'pipe', 'inherit'],

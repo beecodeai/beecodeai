@@ -91,7 +91,7 @@ describe('ToolInstaller', () => {
     let nodeInstalled = false
     const dependencies = createDependencies({
       resolveVersion: vi.fn(async (command) => {
-        if (command === 'node' || command === 'npm') return nodeInstalled ? 'installed' : undefined
+        if (command === 'node' || command === 'npm') return nodeInstalled ? 'v24.21.0' : undefined
         return command === 'codebuddy' ? '2.1.0' : undefined
       }),
       run: vi.fn(async (command) => {
@@ -339,12 +339,17 @@ describe('ToolInstaller', () => {
     )
   })
 
-  it('does not install Pi with an unsupported existing Node', async () => {
+  it('installs the pinned Node before Pi when the existing Node is unsupported', async () => {
+    let nodeInstalled = false
     const dependencies = createDependencies({
       resolveVersion: vi.fn(async (command) => {
-        if (command === 'node') return 'v22.18.0'
+        if (command === 'node') return nodeInstalled ? 'v24.21.0' : 'v22.18.0'
         if (command === 'npm') return '10.0.0'
+        if (command === 'pi') return '0.85.1'
         return undefined
+      }),
+      run: vi.fn(async (command) => {
+        if (command.includes('/-/binary/node/')) nodeInstalled = true
       }),
     })
     const installer = new ToolInstaller(dependencies)
@@ -352,11 +357,21 @@ describe('ToolInstaller', () => {
     installer.install('pi')
     await waitForInstall(installer, 'pi')
 
-    expect(dependencies.run).not.toHaveBeenCalled()
-    expect(installer.getState('pi')).toMatchObject({
-      installing: false,
-      error: 'Pi 需要 Node.js 22.19.0 或更高版本，当前版本为 v22.18.0，请先升级 Node.js',
-    })
+    expect(dependencies.run).toHaveBeenCalledTimes(2)
+    expect(dependencies.run).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('/-/binary/node/'),
+      expect.any(Object),
+      'Node.js install',
+      expect.any(Function),
+    )
+    expect(dependencies.run).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining('@earendil-works/pi-coding-agent@latest'),
+      expect.any(Object),
+      'pi install',
+      expect.any(Function),
+    )
   })
 
   it('keeps npm tool installation on the Windows product prefix', async () => {
@@ -374,12 +389,17 @@ describe('ToolInstaller', () => {
     )
   })
 
-  it('does not replace an existing unsupported Node for DeepSeek Harness', async () => {
+  it('installs the pinned Node before DeepSeek Harness when the existing Node is unsupported', async () => {
+    let nodeInstalled = false
     const dependencies = createDependencies({
       resolveVersion: vi.fn(async (command) => {
-        if (command === 'node') return 'v22.18.0'
+        if (command === 'node') return nodeInstalled ? 'v24.21.0' : 'v22.18.0'
         if (command === 'npm') return '10.0.0'
+        if (command === 'dsh') return '0.2.0'
         return undefined
+      }),
+      run: vi.fn(async (command) => {
+        if (command.includes('/-/binary/node/')) nodeInstalled = true
       }),
     })
     const installer = new ToolInstaller(dependencies)
@@ -387,11 +407,21 @@ describe('ToolInstaller', () => {
     installer.install('deepseekharness')
     await waitForInstall(installer, 'deepseekharness')
 
-    expect(dependencies.run).not.toHaveBeenCalled()
-    expect(installer.getState('deepseekharness')).toMatchObject({
-      installing: false,
-      error: 'DeepSeek Harness 需要 Node.js ^22.19 或 >=24，当前版本为 v22.18.0，请先升级 Node.js',
-    })
+    expect(dependencies.run).toHaveBeenCalledTimes(2)
+    expect(dependencies.run).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('/-/binary/node/'),
+      expect.any(Object),
+      'Node.js install',
+      expect.any(Function),
+    )
+    expect(dependencies.run).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining('@deepseek-ai/dsh@latest'),
+      expect.any(Object),
+      'deepseekharness install',
+      expect.any(Function),
+    )
   })
 
   it('pins Node and links node/npm/npx into the single POSIX bin directory', () => {

@@ -39,6 +39,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   mocks.resolveIdentity.mockResolvedValue({
     executable: '/home/user/.local/bin/codebuddy',
+    nodeExecutable: '/usr/local/bin/node',
     environment: {
       PATH: '/home/user/.local/bin:/usr/bin',
       HOME: '/home/user',
@@ -91,8 +92,10 @@ describe('handleAgentModelOptions — CodeBuddy', () => {
     await handleAgentModelOptions(makeCtx(), { runtimeType: 'codebuddy' })
 
     expect(mocks.createLaunch).toHaveBeenCalledWith(
-      expect.objectContaining({ executable: '/home/user/.local/bin/codebuddy' }),
-      expect.stringMatching(/codebuddy-executables\/model-list$/),
+      expect.objectContaining({
+        executable: '/home/user/.local/bin/codebuddy',
+        nodeExecutable: '/usr/local/bin/node',
+      }),
     )
     expect(mocks.createSession).toHaveBeenCalledWith({
       cwd: getBeecodeaiDir(),

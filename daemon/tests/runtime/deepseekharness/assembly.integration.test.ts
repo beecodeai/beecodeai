@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { realpathSync } from 'node:fs'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtempSync, realpathSync } from 'node:fs'
+import { readFile, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 import {
   probeDeepSeekHarnessAssembly,
   resolveInstalledSystemPromptApi,
@@ -27,6 +27,11 @@ import { resolveExternalProduct } from '../../../src/runtime/external-product'
 const NATIVE_TOOLS = ['bash', 'read', 'write', 'edit']
 const PROBE_TIMEOUT_MS = 120_000
 
+// Engine resolution defaults to the deployment data root; set it before the
+// top-level resolve so this real-dsh test is not silently skipped.
+const beecodeaiDir = mkdtempSync(join(tmpdir(), 'beecodeai-dsh-assembly-'))
+process.env.BEECODEAI_DIR = beecodeaiDir
+
 let skipReason: string | undefined
 const product = await resolveDeepSeekHarnessProduct().catch((error: unknown) => {
   skipReason = error instanceof Error ? error.message : String(error)
@@ -43,13 +48,8 @@ if (skipReason) {
   )
 }
 
-let beecodeaiDir: string | undefined
-beforeAll(async () => {
-  beecodeaiDir = await mkdtemp(join(tmpdir(), 'beecodeai-dsh-assembly-'))
-  process.env.BEECODEAI_DIR = beecodeaiDir
-})
 afterAll(async () => {
-  if (beecodeaiDir) await rm(beecodeaiDir, { recursive: true, force: true })
+  await rm(beecodeaiDir, { recursive: true, force: true })
 })
 
 function probe(
