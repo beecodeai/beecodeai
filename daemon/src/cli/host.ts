@@ -1045,7 +1045,7 @@ export async function runHostOnce(
   } catch (error) {
     const message = messageOf(error)
     log(`hostSync failed: ${message}`)
-    report.error = { code: 'hostSyncFailed', message }
+    report.error = { code: 'HostSyncFailed', message }
     return report
   }
 

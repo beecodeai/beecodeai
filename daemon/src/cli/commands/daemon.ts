@@ -758,7 +758,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           options.deployment?.trim().toLowerCase() ??
           (runtime.platform === 'win32' ? windowsDeployment(runtime.env) : undefined)
         if (!requestedDeployment) {
-          throw operationFailed(
+          throw invalidParams(
             '缺少 --deployment <代号>；例：beecodeai daemon install --deployment <代号>',
           )
         }

@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { parseComputerConfig, parseInstallConfig } from '../../install-support/config-contract.mjs'
 import type { ComputerConfig } from '../computer/config'
-import { operationFailed } from './runtime'
+import { invalidParams, operationFailed } from './runtime'
 
 export interface DaemonInstallInput {
   computerId: number
@@ -46,7 +46,7 @@ export function assertServiceInstallInvocation(
   argsPrefix: string[],
 ): void {
   if ((platform === 'linux' || platform === 'darwin') && argsPrefix.length > 0) {
-    throw operationFailed(
+    throw invalidParams(
       'daemon install 仅支持发布包内的 beecodeai 二进制；开发请使用 dev:configure + bun run dev，正式安装请使用平台安装包',
     )
   }
