@@ -12,10 +12,16 @@ import {
 } from './business-shared.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
 import { repos, tasks } from './db/schema.js'
+import { extractMentions } from './markdown-mentions.js'
 import { isPrivilegedExecutorTask } from './privileged-executor.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringOccurrence } from './recurring-task.js'
-import { canUseRepo, repoMemberUserIds } from './repo-visibility.js'
+import {
+  canUseRepo,
+  type RepoReadActor,
+  repoMemberUserIds,
+  resolveReferencedRepoIds,
+} from './repo-visibility.js'
 import {
   isParentExecutorOf,
   isPrivilegedExecutor as isPrivilegedExecutorByOrm,
@@ -112,6 +118,8 @@ export async function applyWorkflow(
     changes: AppliedTaskAgentChange[]
     task: TaskAgentSnapshot
   },
+  /** 写入门用的 actor（流程动作发起人解析后的身份）；缺省视为无权限。 */
+  repoReadActor?: RepoReadActor | null,
 ): Promise<AppliedWorkflow> {
   const task = taskSnapshot ?? (await lockTaskRows(tx, [taskId]))[0]
   if (!task) objectNotFound('task', taskId)
@@ -144,6 +152,7 @@ export async function applyWorkflow(
         newStage: task.workflowStage,
         content,
         author,
+        referencedRepoActor: repoReadActor ?? null,
         ...(agentUpdate ? { agentUpdate } : {}),
       },
       changes,
@@ -176,6 +185,7 @@ export async function applyWorkflow(
       newStage: rule.to,
       content,
       author,
+      referencedRepoActor: repoReadActor ?? null,
       ...(agentUpdate ? { agentUpdate } : {}),
     },
     changes,
@@ -333,6 +343,17 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         )
         await clearRemovedTaskScopedCredentials(tx, input.id, removed, Date.now())
       }
+      // 描述变化时重解析 repo mention：走与评论同一道写门（只校验新增差集），并入不删除。
+      let nextReferencedRepoIds: number[] | undefined
+      if (input.description !== undefined && input.description !== current.description) {
+        const mentions = extractMentions(input.description)
+        const existingRepoIds = new Set(
+          numberArray(current.referencedRepoIds).map((id) => Number(id)),
+        )
+        const incomingRepoIds = mentions.repoIds.filter((id) => !existingRepoIds.has(Number(id)))
+        const resolvedRepoIds = await resolveReferencedRepoIds(tx, actor, incomingRepoIds)
+        nextReferencedRepoIds = [...new Set([...current.referencedRepoIds, ...resolvedRepoIds])]
+      }
       const [task] = await tx
         .update(tasks)
         .set({
@@ -340,6 +361,9 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
           ...(input.description === undefined ? {} : { description: input.description }),
           ...(recurring ?? {}),
           ...(nextCredentialIds === undefined ? {} : { credentialIds: nextCredentialIds }),
+          ...(nextReferencedRepoIds === undefined
+            ? {}
+            : { referencedRepoIds: nextReferencedRepoIds }),
           updatedAt: Date.now(),
         })
         .where(eq(tasks.id, input.id))

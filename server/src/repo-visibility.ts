@@ -175,6 +175,39 @@ export async function canReadRepo(
 }
 
 /**
+ * 引用代码库写入闸：逐 id 要求 actor 当前可读（存在、未软删、owner/成员/超管）。
+ * 与 canReadRepo 同源；不可读一律 PermissionDenied，不静默忽略、不泄漏存在性。
+ * 调用方只传"本次新增"的 id（存量 ref 不重复校验）。
+ */
+export async function resolveReferencedRepoIds(
+  db: RepoPermissionDb,
+  actor: RepoReadActor | null,
+  ids: number[],
+): Promise<number[]> {
+  const unique = [...new Set(ids.map((id) => Number(id)))]
+  if (unique.length === 0) return []
+  for (const repoId of unique) {
+    if (!(await canReadRepo(db, actor, repoId))) repoPermissionDenied()
+  }
+  return unique
+}
+
+/**
+ * 引用库物化主体（任务负责人，缺失回退创建人）的可见库集合。
+ * 主体缺失/停用 -> 空集（fail-closed，不抛错、不影响主库会话）。
+ * 与 canReadRepo 同源（visibleRepoIds），不新增第二套判定。
+ */
+export async function referencedRepoSubjectVisibleIds(
+  db: RepoPermissionDb,
+  subjectUserId: number | null,
+): Promise<Set<number>> {
+  if (subjectUserId === null) return new Set()
+  const row = await loadUserAuthState(db, subjectUserId)
+  if (row?.status !== 'active') return new Set()
+  return visibleRepoIds(db, { userId: subjectUserId, isSuperAdmin: row.isSuperAdmin === true })
+}
+
+/**
  * 库级「管理」：负责库成员（任意角色）或超管。用于库内凭证的建/改/删/共享、
  * 「自动带上」开关与共享 self-exit——这些是日常协作，不涉及库的治理。
  */

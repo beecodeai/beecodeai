@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, realpathSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import type { ComputerConfig } from '../computer/config'
@@ -247,11 +247,35 @@ async function materializeReferencedRepo(
   }
 }
 
+/**
+ * 回收不再授权的引用库目录：失权/软删后服务端不再下发该库，已 clone 的目录必须清掉，
+ * 否则代码仍留在任务电脑上。只处理 referenced-repos 下的正整数 repoId 目录，不动其它内容。
+ * best-effort：删除失败记 warn，不因此阻塞会话启动。
+ */
+export function reconcileReferencedRepoDirs(
+  taskId: number,
+  keepRepoIds: ReadonlySet<number>,
+): void {
+  const root = taskReferencedReposDir(taskId)
+  if (!existsSync(root)) return
+  for (const entry of readdirSync(root, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue
+    const repoId = Number(entry.name)
+    if (!Number.isSafeInteger(repoId) || repoId <= 0 || keepRepoIds.has(repoId)) continue
+    try {
+      rmSync(join(root, entry.name), { recursive: true, force: true })
+    } catch (error) {
+      console.warn(`[session-manager] reclaim referenced repo dir failed: ${entry.name}`, error)
+    }
+  }
+}
+
 async function materializeReferencedRepoNodes(
   context: ExecutionContext,
 ): Promise<{ nodes: Map<number, string>; failures: Map<number, ResourceFailureReason> }> {
   const nodes = new Map<number, string>()
   const failures = new Map<number, ResourceFailureReason>()
+  reconcileReferencedRepoDirs(context.task.id, new Set(context.referencedRepos.map((r) => r.id)))
   for (const repo of context.referencedRepos) {
     if (repo.id === context.repo.id) continue
     const materialized = await materializeReferencedRepo(context, repo)
