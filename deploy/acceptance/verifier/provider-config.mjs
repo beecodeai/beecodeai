@@ -125,6 +125,7 @@ export async function loadAcceptanceEnvValues(path) {
 function buildProviderConfig(values, runtimeType) {
   assertRuntimeType(runtimeType)
   const profile = runtimeProviderProfiles[runtimeType]
+  // claude 特判：catalog 的 profile 只决定协议，凭据/地址固定走 DeepSeek 的 ds 键。
   const definition = runtimeType === 'claude' ? claudeFields : profileFields[profile]
   for (const name of definition.source) {
     if (!Object.hasOwn(values, name)) throw new Error(`Missing acceptance env key: ${name}`)

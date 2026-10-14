@@ -1,4 +1,6 @@
 export const runtimeProviderProfiles = Object.freeze({
+  // claude 的 profile 只决定协议（anthropic.messages）；其凭据/地址在 provider-config.mjs
+  // 中由 claudeFields 特判走 dskey / dsurl_anthropic / dsmodel（DeepSeek），不读 ACCEPTANCE_ANTHROPIC_*。
   claude: 'anthropic',
   codex: 'openaiResponses',
   opencode: 'openai',
