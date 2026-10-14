@@ -319,6 +319,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
             ? taskById.get(author.taskId)
             : undefined,
           agentUpdate,
+          accessActor,
         )
         eventId = applied.eventId
         childEventParentTaskId = applied.childEventParentTaskId
@@ -338,6 +339,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
                 type: 'comment',
                 content: input.content,
                 author,
+                referencedRepoActor: accessActor,
                 ...(agentUpdate ? { agentUpdate } : {}),
               },
           changes,

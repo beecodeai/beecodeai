@@ -495,6 +495,10 @@ describe('legacy center API behavior', () => {
     await target.client.query(
       `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","createdAt","updatedAt") VALUES (2,'Repo 2','systemTest',NULL,NULL,false,1,1)`,
     )
+    // 另造 actor 可读的第三库承接 repo mention 投影断言；repo 2 保留给下方的 systemTest 断言。
+    await target.client.query(
+      `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","ownerUserId","createdAt","updatedAt") VALUES (3,'Repo 3','git','git@example/three.git','main',false,1,1,1)`,
+    )
     // 统一 mention 校验要求被引用的凭证真实存在
     await target.client.query(
       `INSERT INTO "credentials" ("id","name","description","instructions","envText","ownerUserId","createdAt","updatedAt") VALUES (2,'Mentioned','','','',1,1,1)`,
@@ -507,7 +511,7 @@ describe('legacy center API behavior', () => {
         '`[code](mention://credential/code)`',
         '```md\n[fenced](mention://repo/fenced)\n```',
         '[credential](mention://credential/2?x=1)',
-        '- [repo](mention://repo/2?source=x)',
+        '- [repo](mention://repo/3?source=x)',
         '[duplicate](mention://credential/2)',
         '[agent](mention://agent/1)',
       ].join('\n'),
@@ -527,7 +531,7 @@ describe('legacy center API behavior', () => {
     // 描述里的凭证 mention 不再声明（忽略、当普通文本）；repo mention 仍投影 referencedRepoIds。
     expect(normal.body).toMatchObject({
       credentialIds: [],
-      referencedRepoIds: [2],
+      referencedRepoIds: [3],
     })
     expect(
       (

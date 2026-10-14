@@ -29,6 +29,7 @@ import {
   users,
 } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
+import { referencedRepoSubjectVisibleIds } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { SECRET_AAD } from './secret-fields.js'
 import { renderSessionMemory } from './services/memory-entries.js'
@@ -170,22 +171,47 @@ const context: RpcHandler = async (ctx, raw) => {
   const db = sql(ctx)
   await assertSessionComputer(ctx, p.sessionId)
   const authority = await sessionAuthority(db, p.sessionId)
-  const referencedRepoIds = numberArray(authority.task.referencedRepoIds)
-  const referencedRows = referencedRepoIds.length
-    ? await db.select().from(repos).where(inArray(repos.id, referencedRepoIds))
-    : []
-  const referencedById = new Map(referencedRows.map((repo) => [repo.id, repo]))
-  // 只有任务所属库的凭证会自动带上；被引用库不再隐式带入凭证（跨库用显式共享或新建）。
-  const credentialIdsByRepo = await repoCredentialIdsMap(db, [Number(authority.repo.id)])
-  const referencedRepos = referencedRepoIds.map((repoId) => {
-    const repo = referencedById.get(repoId)
-    if (!repo) throw new RpcError('InternalError', 'Referenced repo is missing')
-    return repoRow(repo, [])
-  })
   const ownerUserId =
     authority.task.ownerUserId === null || authority.task.ownerUserId === undefined
       ? null
       : Number(authority.task.ownerUserId)
+  const createdByUserId =
+    authority.task.createdByUserId === null || authority.task.createdByUserId === undefined
+      ? null
+      : Number(authority.task.createdByUserId)
+  // 引用库物化主体 = 任务负责人（缺失回退创建人）；主体缺失/停用 -> 不下发（fail-closed）。
+  const subjectUserId = ownerUserId ?? createdByUserId
+  const subjectVisible = await referencedRepoSubjectVisibleIds(db, subjectUserId)
+  const storedReferencedIds = numberArray(authority.task.referencedRepoIds)
+  const referencedRows = storedReferencedIds.length
+    ? await db
+        .select()
+        .from(repos)
+        .where(and(inArray(repos.id, storedReferencedIds), isNull(repos.deletedAt)))
+    : []
+  const referencedById = new Map(referencedRows.map((repo) => [Number(repo.id), repo]))
+  // 只有任务所属库的凭证会自动带上；被引用库不再隐式带入凭证（跨库用显式共享或新建）。
+  const credentialIdsByRepo = await repoCredentialIdsMap(db, [Number(authority.repo.id)])
+  // 只下发主体当前可读、且未软删的引用库（按 tasks.referencedRepoIds 原顺序），
+  // 并把过滤后的列表同步写回返回的 task，维持 daemon 的等长逐位契约。
+  const referencedRepos = storedReferencedIds
+    .filter((repoId) => subjectVisible.has(Number(repoId)))
+    .flatMap((repoId) => {
+      const repo = referencedById.get(Number(repoId))
+      return repo ? [repoRow(repo, [])] : []
+    })
+  const referencedRepoIds = referencedRepos.map((repo) => Number(repo.id))
+  if (subjectUserId === null && storedReferencedIds.length > 0) {
+    console.warn(
+      JSON.stringify({
+        level: 'warn',
+        component: 'daemon-context',
+        kind: 'referenced-repo-no-subject',
+        taskId: Number(authority.task.id),
+        count: storedReferencedIds.length,
+      }),
+    )
+  }
   const agentMemory = await renderSessionMemory(db, {
     userId: ownerUserId,
     repoId: Number(authority.repo.id),
@@ -214,7 +240,7 @@ const context: RpcHandler = async (ctx, raw) => {
       createdAt: Number(authority.agent.createdAt),
       updatedAt: Number(authority.agent.updatedAt),
     },
-    task: taskRow(authority.task),
+    task: { ...taskRow(authority.task), referencedRepoIds },
     repo: repoRow(authority.repo, credentialIdsByRepo.get(Number(authority.repo.id)) ?? []),
     referencedRepos,
     agentMemory,

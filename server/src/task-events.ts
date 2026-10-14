@@ -5,7 +5,11 @@ import { recordTaskChange, recordTaskEventChange } from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
 import { agents, computers, repos, taskEvents, tasks } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
-import { isRepoOwnerCandidate } from './repo-visibility.js'
+import {
+  isRepoOwnerCandidate,
+  type RepoReadActor,
+  resolveReferencedRepoIds,
+} from './repo-visibility.js'
 import { enqueueSearchRefresh, isEventWithinSearchLimit } from './search/search-outbox.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
@@ -34,6 +38,8 @@ export type TaskEventInput =
       type: 'comment'
       author: Author
       content: string
+      /** 写入门用的 actor（评论发起人解析后的身份）；缺省视为无权限。 */
+      referencedRepoActor?: RepoReadActor | null
       agentUpdate?: {
         changes: AppliedTaskAgentChange[]
         task: TaskAgentSnapshot
@@ -48,6 +54,8 @@ export type TaskEventInput =
       workflowAction: string
       oldStage: string
       newStage: string
+      /** 写入门用的 actor（动作发起人解析后的身份）；缺省视为无权限。 */
+      referencedRepoActor?: RepoReadActor | null
       agentUpdate?: {
         changes: AppliedTaskAgentChange[]
         task: TaskAgentSnapshot
@@ -336,7 +344,16 @@ export async function recordTaskEvent(
       )
       updates.credentialIds = mergeCredentialIds(task.credentialIds, resolvedCredentialIds)
     }
-    updates.referencedRepoIds = [...new Set([...task.referencedRepoIds, ...mentions.repoIds])]
+    // 写入门只校验"本次新增"的 id：存量 ref（含已软删的）跳过，安全性由读取侧过滤保证；
+    // 否则任何读不到该库的成员转述已存在的 mention 都会整条评论 403。
+    const existingRepoIds = new Set(task.referencedRepoIds.map((id) => Number(id)))
+    const incomingRepoIds = mentions.repoIds.filter((id) => !existingRepoIds.has(Number(id)))
+    const resolvedRepoIds = await resolveReferencedRepoIds(
+      tx,
+      input.referencedRepoActor ?? null,
+      incomingRepoIds,
+    )
+    updates.referencedRepoIds = [...new Set([...task.referencedRepoIds, ...resolvedRepoIds])]
   }
 
   const closesActivity =

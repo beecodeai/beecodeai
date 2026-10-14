@@ -541,6 +541,8 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
       })
     return row
   })
+  // 写后立即失效可见集缓存：放在事务提交后、后续 await 之前，避免"库已提交、缓存未清"窗口。
+  clearRepoVisibilityCache()
   if (changesOwner && currentOwner !== null) ctx.deps.accessChanges.publish([currentOwner])
   const [credentialIdsByRepo, memberMap, owner] = await Promise.all([
     repoCredentialIdsMap(orm, [p.id]),
@@ -548,7 +550,6 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
     resolveRepoOwner(orm, updated.ownerUserId),
   ])
   const agents = await repoAgentsByIds(orm, p.id, numberArray(updated.agentIds))
-  clearRepoVisibilityCache()
   return {
     ...repoRow(updated, credentialIdsByRepo.get(p.id) ?? []),
     canManage: actor.isSuperAdmin || (await manageableRepoIds(orm, actor)).has(p.id),
@@ -926,7 +927,9 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
   } catch (error) {
     throw mapPostgresError(error)
   }
-  // 软删=失权：通知 WS 关闭受影响用户的连接（复用 AUTH-02 AccessChanges）
+  // 软删=失权：先失效可见集缓存（提交后、后续 await 前），避免清缓存前的 await 窗口读到旧权限。
+  clearRepoVisibilityCache()
+  // 通知 WS 关闭受影响用户的连接（复用 AUTH-02 AccessChanges）
   let affectedPost: number[] = []
   try {
     affectedPost = [...(await repoMemberUserIds(ctx.deps.db.orm, p.id))]
@@ -935,7 +938,6 @@ const repoDelete: RpcHandler = async (ctx, raw) => {
   }
   ctx.deps.accessChanges.publish([...new Set([...result.affectedInTx, ...affectedPost])])
   for (const taskId of result.taskIds) ctx.deps.coordinator.enqueueTask(taskId)
-  clearRepoVisibilityCache()
   return { deleted: true }
 }
 

@@ -56,6 +56,7 @@ import {
   isRepoOwnerCandidate,
   ownerAccessDeniedTaskIds,
   requireRepoReadActor,
+  resolveReferencedRepoIds,
   resolveRepoReadActor,
   visibleRepoIds,
 } from './repo-visibility.js'
@@ -292,7 +293,7 @@ const taskCreate: RpcHandler = async (ctx, raw) => {
         recurringAgentIds: isRecurring ? [...new Set(input.recurringAgentIds ?? [])] : [],
         nextRunAt: recurringCursor({ enabled: isRecurring, recurrenceRule, dtstart }),
         credentialIds,
-        referencedRepoIds: mentions.repoIds,
+        referencedRepoIds: await resolveReferencedRepoIds(tx, actor, mentions.repoIds),
       })
       .returning()
     if (!created) throw new Error('Task insert returned no row')
