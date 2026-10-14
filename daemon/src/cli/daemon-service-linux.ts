@@ -4,6 +4,7 @@ import {
   getDaemonCpuQuotaPercent,
   getDaemonMemoryHighPercent,
   getDaemonMemoryMaxPercent,
+  getDeploymentDir,
   linuxServiceName,
 } from '../env-config'
 
@@ -161,7 +162,7 @@ export class LinuxDaemonService {
     if (!this.target) throw new Error('Linux daemon install target is required')
     await this.dependencies.writeUnit(
       generateServiceFile({
-        cwd: this.target.home,
+        cwd: getDeploymentDir(this.dependencies.deployment, this.target.home),
         executablePath: this.dependencies.executablePath,
         user: this.target.user,
         group: this.target.group,

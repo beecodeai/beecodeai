@@ -47,7 +47,7 @@ export function createTeaLoginResolver(workdir?: string): (host: string) => Prom
 async function resolveTeaConfigPath(workdir?: string): Promise<string | null> {
   let environment: Readonly<Record<string, string>>
   try {
-    environment = await getLoginEnvironment(workdir ?? process.cwd())
+    environment = await getLoginEnvironment(workdir ?? getBeecodeaiDir())
   } catch {
     return null
   }

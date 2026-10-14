@@ -10,6 +10,14 @@ const workerMocks = vi.hoisted(() => ({
   unregister: vi.fn(),
 }))
 
+const processTreeMocks = vi.hoisted(() => ({
+  spawnWorkerProcessTree: vi.fn(),
+}))
+
+vi.mock('../../../src/runtime/worker/process-tree.js', () => ({
+  spawnWorkerProcessTree: processTreeMocks.spawnWorkerProcessTree,
+}))
+
 vi.mock('../../../src/services/real-bin.js', () => ({
   renderGuardWrappers: (...args: unknown[]) => workerMocks.renderGuardWrappers(...args),
 }))
@@ -270,6 +278,62 @@ describe('OpenCode V1 Worker config', () => {
     } finally {
       if (previousDir === undefined) delete process.env.BEECODEAI_DIR
       else process.env.BEECODEAI_DIR = previousDir
+    }
+  })
+})
+
+describe('Worker data root env', () => {
+  it('passes the deployment data root and env into the Worker process', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'worker-datadir-'))
+    dirs.push(dataDir)
+    const previousDir = process.env.BEECODEAI_DIR
+    const previousEnv = process.env.BEECODEAI_ENV
+    process.env.BEECODEAI_DIR = dataDir
+    process.env.BEECODEAI_ENV = 'v6-test'
+    setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
+    processTreeMocks.spawnWorkerProcessTree.mockReturnValue({})
+
+    try {
+      await createRuntimeWorkerSession({
+        registry: {
+          failWorkerSession: vi.fn(),
+          projectWorkerMessages: vi.fn(),
+        } as never,
+        scope: {
+          sessionId: 586789,
+          attachPid: vi.fn(),
+          waitUntilEmpty: vi.fn(),
+          kill: vi.fn(),
+          close: vi.fn(),
+        },
+        serverUrl: 'https://server.example.test',
+        sessionId: 586789,
+        taskId: 1019,
+        agentId: 529838,
+        workdir: dataDir,
+        context: undefined,
+        providerEnv: {},
+        runtimeSessionId: undefined,
+        runtimeType: 'goose',
+      })
+
+      const options = workerMocks.supervisorOptions as { spawn(): unknown }
+      options.spawn()
+      expect(processTreeMocks.spawnWorkerProcessTree).toHaveBeenCalledWith(
+        process.execPath,
+        expect.any(Array),
+        expect.objectContaining({
+          env: expect.objectContaining({
+            BEECODEAI_ENV: 'v6-test',
+            BEECODEAI_DIR: dataDir,
+          }),
+        }),
+      )
+    } finally {
+      if (previousDir === undefined) delete process.env.BEECODEAI_DIR
+      else process.env.BEECODEAI_DIR = previousDir
+      if (previousEnv === undefined) delete process.env.BEECODEAI_ENV
+      else process.env.BEECODEAI_ENV = previousEnv
     }
   })
 })

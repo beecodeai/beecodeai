@@ -1,3 +1,4 @@
+import { getBeecodeaiDir } from '../env-config'
 import { getLoginEnvironment, LoginShellCommandError, runLoginShellProcess } from './login-shell'
 import { GiteePullRequestAdapter } from './pull-request-adapter-gitee'
 import { GithubPullRequestAdapter } from './pull-request-adapter-github'
@@ -41,7 +42,7 @@ export async function runPullRequestCommand(
   args: string[],
   options?: { env?: NodeJS.ProcessEnv; cwd?: string },
 ): Promise<PullRequestCommandResult> {
-  const cwd = options?.cwd ?? process.cwd()
+  const cwd = options?.cwd ?? getBeecodeaiDir()
   try {
     const loginEnvironment = await getLoginEnvironment(cwd)
     const executable = resolveRealBin(tool, { pathEnv: loginEnvironment.PATH })

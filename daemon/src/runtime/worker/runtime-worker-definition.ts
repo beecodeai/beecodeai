@@ -255,9 +255,8 @@ function buildOpenCode(
  * 系统提示词落盘，供只接受「instruction 文件路径」的 Runtime 使用：
  * MiMo 的 `instructions` 与 pi 的 `--append-system-prompt`。
  *
- * 落盘必须在 daemon 侧完成：Runtime Worker 用登录环境启动，进程里没有
- * BEECODEAI_ENV / BEECODEAI_DIR，在 Worker 里调 getBeecodeaiDir() 会退化成
- * /data 并以 EACCES 失败；Worker 只接收路径。
+ * 路径在 daemon 侧生成、Worker 只接收路径；Worker 启动时已叠加
+ * BEECODEAI_ENV / BEECODEAI_DIR，getBeecodeaiDir() 在 Worker 里也返回部署数据根。
  *
  * 已知边界（MiMo）：修复前已产生的会话把 system 存在首条用户消息里，resume 时会继续按旧行为每步注入，
  * 且 MiMo 无清除入口，因此不做旧会话迁移；新会话即为修复后行为。

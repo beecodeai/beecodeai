@@ -21,6 +21,7 @@ vi.mock('@tencent-ai/agent-sdk', () => ({
   unstable_v2_createSession: (...args: unknown[]) => mocks.createSession(...args),
 }))
 
+import { getBeecodeaiDir } from '../../src/env-config'
 import {
   handleAgentModelOptions,
   handleRuntimeInfo,
@@ -94,7 +95,7 @@ describe('handleAgentModelOptions — CodeBuddy', () => {
       expect.stringMatching(/codebuddy-executables\/model-list$/),
     )
     expect(mocks.createSession).toHaveBeenCalledWith({
-      cwd: process.cwd(),
+      cwd: getBeecodeaiDir(),
       pathToCodebuddyCode: '/managed/codebuddy/model-list/codebuddy.exe',
       permissionMode: 'bypassPermissions',
       env: expect.objectContaining({

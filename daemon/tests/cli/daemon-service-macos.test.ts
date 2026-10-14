@@ -258,6 +258,9 @@ describe('macOS daemon service', () => {
     ])
     expect(plist).toContain('<string>com.beecodeai.daemon.mac-test1</string>')
     expect(plist).toContain('<string>/Users/alice/.beecodeai-mac-test1/bin/beecodeai</string>')
+    expect(plist).toContain(
+      '<key>WorkingDirectory</key>\n\t<string>/Users/alice/.beecodeai-mac-test1</string>',
+    )
     expect(plist).toContain('<key>BEECODEAI_ENV</key>\n\t\t\t<string>mac-test1</string>')
     expect(plist).toContain('<key>BEECODEAI_PORT</key>\n\t\t\t<string>9702</string>')
     expect(plist).toContain(

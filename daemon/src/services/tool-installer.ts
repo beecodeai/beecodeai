@@ -1,3 +1,4 @@
+import { getBeecodeaiDir } from '../env-config'
 import { RpcError } from '../rpc'
 import { isDeepSeekHarnessNodeVersionSupported } from '../runtime/deepseekharness/compatibility'
 import { resolveExternalProduct } from '../runtime/external-product'
@@ -511,7 +512,7 @@ export class UnsupportedPiNodeError extends Error {
 }
 
 function createDefaultToolInstaller(): ToolInstaller {
-  const cwd = process.cwd()
+  const cwd = getBeecodeaiDir()
   return new ToolInstaller({
     platform: process.platform,
     arch: process.arch,

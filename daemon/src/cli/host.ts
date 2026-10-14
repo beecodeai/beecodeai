@@ -332,7 +332,7 @@ export function buildServiceInspection(options: {
       name,
       path: join(SYSTEMD_UNIT_DIR, `${name}.service`),
       content: generateServiceFile({
-        cwd: account.home,
+        cwd: dataRoot,
         executablePath: join(dataRoot, 'bin', 'beecodeai'),
         user: account.user,
         group: account.group,
@@ -352,7 +352,7 @@ export function buildServiceInspection(options: {
       path: macosPlistPath(deployment),
       content: generateLaunchDaemonPlist({
         label,
-        cwd: account.home,
+        cwd: dataRoot,
         home: account.home,
         executablePath: join(dataRoot, 'bin', 'beecodeai'),
         user: account.user,

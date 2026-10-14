@@ -351,7 +351,7 @@ export class MacOSDaemonService {
     const logName = macosLogName(this.deployment)
     return generateLaunchDaemonPlist({
       label: this.label,
-      cwd: this.target.home,
+      cwd: getDeploymentDir(this.deployment, this.target.home),
       home: this.target.home,
       executablePath: this.target.executablePath,
       user: this.target.user,

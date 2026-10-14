@@ -42,6 +42,7 @@ describe('Linux daemon service', () => {
         writeUnit: async (content) => {
           expect(content).toContain('User=alice')
           expect(content).toContain('ExecStart="/usr/local/bin/beecodeai" "daemon" "run"')
+          expect(content).toContain('WorkingDirectory=/home/alice/.beecodeai-v6')
           calls.push('write')
         },
         runSystemctl: async (args) => {
