@@ -52,6 +52,19 @@ describe('OfficePreviewContent', () => {
     await waitFor(() => expect(document.body.textContent).toContain('2026 年度产品规划'))
   })
 
+  it('drops docx page-margin padding so the document flows to container width', async () => {
+    respondWith(fixture('document.docx'))
+    const { container } = render(
+      <OfficePreviewContent kind="docx" url="https://s/d" title="document.docx" />,
+    )
+
+    await waitFor(() => expect(document.body.textContent).toContain('2026 年度产品规划'))
+    const section = container.querySelector<HTMLElement>('section.docx')
+    expect(section).not.toBeNull()
+    expect(section?.style.paddingLeft).toBe('')
+    expect(section?.style.paddingRight).toBe('')
+  })
+
   it('renders a legacy doc document', async () => {
     respondWith(fixture('document.doc'))
     render(<OfficePreviewContent kind="doc" url="https://s/d" title="document.doc" />)

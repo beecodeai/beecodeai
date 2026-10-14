@@ -282,6 +282,12 @@ function DocxView({ buffer }: { buffer: ArrayBuffer }) {
           breakPages: false,
         })
         if (cancelled) return
+        // docx-preview 会把文档页边距（默认每侧 1 英寸）写成 section 的横向 padding，
+        // 即使 ignoreWidth 也不会跳过；手机窄屏下会把正文挤成很窄一列。横向边距交给外层容器。
+        for (const section of body.querySelectorAll<HTMLElement>('section.docx')) {
+          section.style.paddingLeft = ''
+          section.style.paddingRight = ''
+        }
         // 文档内链接不可信：移除非 http(s) 的 href。
         for (const anchor of body.querySelectorAll('a')) {
           const href = anchor.getAttribute('href') ?? ''
