@@ -90,6 +90,8 @@ export interface SessionCompositionOptions {
   operationDeadlineMs?: number
   messageStoreBusyTimeoutMs?: number
   onStatusChanged?(sessionId: number): void
+  /** 测试缝：引用库目录回收；默认 reconcileReferencedRepoDirs。 */
+  reconcileReferencedRepos?: (taskId: number, keepRepoIds: ReadonlySet<number>) => void
 }
 
 /**
@@ -272,10 +274,14 @@ export function reconcileReferencedRepoDirs(
 
 async function materializeReferencedRepoNodes(
   context: ExecutionContext,
+  reconcile: (
+    taskId: number,
+    keepRepoIds: ReadonlySet<number>,
+  ) => void = reconcileReferencedRepoDirs,
 ): Promise<{ nodes: Map<number, string>; failures: Map<number, ResourceFailureReason> }> {
   const nodes = new Map<number, string>()
   const failures = new Map<number, ResourceFailureReason>()
-  reconcileReferencedRepoDirs(context.task.id, new Set(context.referencedRepos.map((r) => r.id)))
+  reconcile(context.task.id, new Set(context.referencedRepos.map((r) => r.id)))
   for (const repo of context.referencedRepos) {
     if (repo.id === context.repo.id) continue
     const materialized = await materializeReferencedRepo(context, repo)
@@ -384,6 +390,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
   manager: SessionManager
 } {
   const deliveryContexts = new Map<number, ActiveDeliveryContext>()
+  const reconcileReferencedRepos = options.reconcileReferencedRepos ?? reconcileReferencedRepoDirs
   const server = {
     getExecutionContext: (request: Parameters<SessionServerClient['getExecutionContext']>[0]) =>
       configuredClient(options).getExecutionContext(request),
@@ -448,7 +455,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       const context = refreshed.value
       if (active.signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
       // 上下文刷新时同样回收不再授权的引用库目录：失权后不必等下一次全量 prepare。
-      reconcileReferencedRepoDirs(
+      reconcileReferencedRepos(
         active.request.taskId,
         new Set(context.referencedRepos.map((repo) => repo.id)),
       )
@@ -629,7 +636,10 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         const workdir = typeof preparedWorkdir === 'string' ? preparedWorkdir : preparedWorkdir.path
         materialization.repoPreparationWarning =
           typeof preparedWorkdir === 'string' ? undefined : preparedWorkdir.warning
-        const referencedRepos = await materializeReferencedRepoNodes(materialization.context)
+        const referencedRepos = await materializeReferencedRepoNodes(
+          materialization.context,
+          reconcileReferencedRepos,
+        )
         if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
         const computerConfig = options.getComputerConfig()
         if (!computerConfig) throw new Error('Computer configuration is unavailable')
