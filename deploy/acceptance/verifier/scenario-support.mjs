@@ -76,28 +76,43 @@ export async function openSessionObserver(context, sessionId, lastSeq = 0) {
   return observer
 }
 
-export async function waitForAgentComment(context, state, predicate, label) {
-  return await waitForProductFact(
-    async () => {
-      const response = await context.client.taskEvents(state.taskId, state.lastEventId)
-      if (!Array.isArray(response.items)) throw new Error('task/getEvents returned invalid items')
-      for (const event of response.items) {
-        if (Number.isSafeInteger(event.id))
-          state.lastEventId = Math.max(state.lastEventId, event.id)
-        if (
-          event.type === 'comment' &&
-          event.authorType === 'agent' &&
-          event.authorId === context.agentId &&
-          typeof event.content === 'string' &&
-          predicate(event.content)
-        ) {
-          return event
+/**
+ * 等待 Agent 的回复。Agent 可以用 comment 或 reaction（--reaction-to）回复，两者都算。
+ * 超时时把本轮看到的 Agent 回复类型/内容摘要带进 error，便于区分「没回」与「回了但没匹配」。
+ */
+export async function waitForAgentComment(context, state, predicate, label, options = {}) {
+  const seen = []
+  const record = (event) => {
+    if (seen.length >= 8) return
+    seen.push(`${event.type}(${String(event.content).slice(0, 40)})`)
+  }
+  try {
+    return await waitForProductFact(
+      async () => {
+        const response = await context.client.taskEvents(state.taskId, state.lastEventId)
+        if (!Array.isArray(response.items)) throw new Error('task/getEvents returned invalid items')
+        for (const event of response.items) {
+          if (Number.isSafeInteger(event.id))
+            state.lastEventId = Math.max(state.lastEventId, event.id)
+          if (
+            (event.type === 'comment' || event.type === 'reaction') &&
+            event.authorType === 'agent' &&
+            event.authorId === context.agentId &&
+            typeof event.content === 'string'
+          ) {
+            if (predicate(event.content)) return event
+            record(event)
+          }
         }
-      }
-      return undefined
-    },
-    { label },
-  )
+        return undefined
+      },
+      { label, ...options },
+    )
+  } catch (error) {
+    if (seen.length === 0) throw error
+    const message = error instanceof Error ? error.message : String(error)
+    throw new Error(`${message}; saw agent replies: ${seen.join(', ')}`)
+  }
 }
 
 export function hasMarkerLine(content, marker) {
@@ -122,6 +137,15 @@ export function completedTurn(event) {
   return event.type === 'TurnEnded' && isRecord(event.data) && event.data.outcome === 'completed'
 }
 
+/**
+ * 中断 turn 的 durable 终态：completed 且带 `interrupted` 事实。
+ * 该事实由 `aborted_streaming | aborted_tools` terminal_reason 统一映射（与 runtime 无关，
+ * 见 worker-session/sink-factory），用于跳过 reply-reminder 等。
+ */
+export function interruptedTurn(event) {
+  return completedTurn(event) && event.data.interrupted === true
+}
+
 export function abortedResult(event) {
   return (
     event.type === 'SDKMessage' &&
@@ -130,55 +154,6 @@ export function abortedResult(event) {
     (event.data.terminal_reason === 'aborted_streaming' ||
       event.data.terminal_reason === 'aborted_tools')
   )
-}
-
-function sdkContentBlocks(event) {
-  if (event.type !== 'SDKMessage' || !isRecord(event.data) || !isRecord(event.data.message)) {
-    return []
-  }
-  return Array.isArray(event.data.message.content) ? event.data.message.content : []
-}
-
-export function bashSleep30ToolUseId(event) {
-  for (const block of sdkContentBlocks(event)) {
-    if (
-      isRecord(block) &&
-      block.type === 'tool_use' &&
-      block.name === 'bash' &&
-      typeof block.id === 'string' &&
-      isRecord(block.input) &&
-      typeof block.input.command === 'string' &&
-      /^\s*sleep\s+30(?=\s*(?:$|&&|\|\||;))/u.test(block.input.command)
-    ) {
-      return block.id
-    }
-  }
-  return null
-}
-
-export function isAbortedToolResult(event, toolUseId) {
-  return sdkContentBlocks(event).some(
-    (block) =>
-      isRecord(block) &&
-      block.type === 'tool_result' &&
-      block.tool_use_id === toolUseId &&
-      block.is_error === true &&
-      typeof block.content === 'string' &&
-      /aborted/iu.test(block.content),
-  )
-}
-
-export function isUserPromptContaining(event, expected) {
-  return (
-    event.type === 'UserPrompt' &&
-    isRecord(event.data) &&
-    typeof event.data.text === 'string' &&
-    event.data.text.includes(expected)
-  )
-}
-
-export function interruptedTurn(event) {
-  return completedTurn(event) && event.data.interrupted === true
 }
 
 export function deadTerminal(event) {

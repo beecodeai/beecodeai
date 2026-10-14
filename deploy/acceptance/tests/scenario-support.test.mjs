@@ -16,45 +16,7 @@ test('accepts both canonical interrupted Runtime terminal reasons', () => {
   }
 })
 
-test('matches the real Pi sleep tool use and its aborted result', () => {
-  const toolUse = (command) => ({
-    type: 'SDKMessage',
-    data: {
-      type: 'assistant',
-      message: {
-        content: [{ type: 'tool_use', id: 'sleep-1', name: 'bash', input: { command } }],
-      },
-    },
-  })
-  const toolResult = {
-    type: 'SDKMessage',
-    data: {
-      type: 'user',
-      message: {
-        content: [
-          {
-            type: 'tool_result',
-            tool_use_id: 'sleep-1',
-            content: 'Command aborted',
-            is_error: true,
-          },
-        ],
-      },
-    },
-  }
-
-  assert.equal(scenarioSupport.bashSleep30ToolUseId(toolUse('sleep 30')), 'sleep-1')
-  assert.equal(
-    scenarioSupport.bashSleep30ToolUseId(toolUse('sleep 30 && echo "done"')),
-    'sleep-1',
-  )
-  assert.equal(scenarioSupport.bashSleep30ToolUseId(toolUse('echo sleep 30')), null)
-  assert.equal(scenarioSupport.bashSleep30ToolUseId(toolUse('sleep 300')), null)
-  assert.equal(scenarioSupport.isAbortedToolResult(toolResult, 'sleep-1'), true)
-  assert.equal(scenarioSupport.isAbortedToolResult(toolResult, 'other'), false)
-})
-
-test('matches Pi interrupted turn facts and delivered continuation prompts', () => {
+test('requires the durable interrupted fact on the interrupted turn end', () => {
   assert.equal(
     scenarioSupport.interruptedTurn({
       type: 'TurnEnded',
@@ -63,11 +25,61 @@ test('matches Pi interrupted turn facts and delivered continuation prompts', () 
     true,
   )
   assert.equal(
-    scenarioSupport.isUserPromptContaining(
-      { type: 'UserPrompt', data: { text: 'context\ncontinue now' } },
-      'continue now',
+    scenarioSupport.interruptedTurn({ type: 'TurnEnded', data: { outcome: 'completed' } }),
+    false,
+  )
+  assert.equal(
+    scenarioSupport.interruptedTurn({
+      type: 'TurnEnded',
+      data: { outcome: 'turn-error', interrupted: true },
+    }),
+    false,
+  )
+})
+
+test('accepts an agent reaction as a reply', async () => {
+  const state = { taskId: 1, lastEventId: 0 }
+  const context = {
+    agentId: 7,
+    client: {
+      taskEvents: async () => ({
+        items: [{ id: 3, type: 'reaction', authorType: 'agent', authorId: 7, content: '4378' }],
+      }),
+    },
+  }
+  const event = await scenarioSupport.waitForAgentComment(
+    context,
+    state,
+    (content) => content.includes('4378'),
+    'kickoff comment',
+  )
+  assert.equal(event.type, 'reaction')
+  assert.equal(event.content, '4378')
+  assert.equal(state.lastEventId, 3)
+})
+
+test('reports the agent replies it saw when a reply deadline expires', async () => {
+  const state = { taskId: 1, lastEventId: 0 }
+  const context = {
+    agentId: 7,
+    client: {
+      taskEvents: async () => ({
+        items: [
+          { id: 4, type: 'comment', authorType: 'agent', authorId: 7, content: 'ack' },
+          { id: 5, type: 'reaction', authorType: 'agent', authorId: 7, content: '👍' },
+        ],
+      }),
+    },
+  }
+  await assert.rejects(
+    scenarioSupport.waitForAgentComment(
+      context,
+      state,
+      (content) => content.includes('9999'),
+      'kickoff comment',
+      { timeoutMs: 10, intervalMs: 1 },
     ),
-    true,
+    /saw agent replies: comment\(ack\), reaction\(👍\)/u,
   )
 })
 

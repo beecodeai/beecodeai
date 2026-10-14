@@ -12,7 +12,7 @@ export function buildPrompts({ agentId, first, second }) {
     ),
     interrupt: mention(
       agentId,
-      `Remember the number ${first}. Run the command \`sleep 30\`, then reply with ${first}.`,
+      `Remember the number ${first}. Run the command \`sleep 8\`, then reply with ${first}.`,
     ),
     interruptContinue: mention(agentId, 'What number did I ask you to remember? Reply with it only.'),
     closeBefore: mention(
@@ -24,13 +24,13 @@ export function buildPrompts({ agentId, first, second }) {
       agentId,
       `Remember the number ${first}, and reply with ${first} only.`,
     ),
-    workerActive: mention(agentId, 'Run the command `sleep 30`.'),
+    workerActive: mention(agentId, 'Run the command `sleep 8`.'),
     workerAfter: mention(agentId, 'What number did I ask you to remember? Reply with it only.'),
     daemonRemember: mention(
       agentId,
       `Remember the number ${first}, and reply with ${first} only.`,
     ),
-    daemonActive: mention(agentId, 'Run the command `sleep 30`.'),
+    daemonActive: mention(agentId, 'Run the command `sleep 8`.'),
     daemonAfter: mention(agentId, 'What number did I ask you to remember? Reply with it only.'),
   }
 }

@@ -97,7 +97,7 @@ export async function runDaemonContinuation(context, prompts, mode, name) {
     )
     await waitForSessionEvent(observer, state.sessionId, completedTurn, 'Daemon continuation memory turn')
 
-    // 新 turn：记住数字 + sleep 30；崩溃后这一轮应自动续跑并回复数字。
+    // 新 turn：记住数字 + sleep 8；崩溃后这一轮应自动续跑并回复数字。
     await postPrompt(context, state, prompts.interrupt)
     await waitForProductFact(
       async () =>
