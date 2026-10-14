@@ -9,7 +9,7 @@
 /** 应用内可预览的 Office 格式（与 Server 返回的 MIME 对应）。 */
 const IN_APP_OFFICE_EXTENSIONS = ['.xlsx', '.xls', '.docx', '.doc', '.pptx']
 
-/** 通用 WebView 打不开、需走系统下载的扩展名（含旧版 Office 与压缩包/安装包）。 */
+/** 通用 WebView 打不开、需走系统下载的扩展名（含全部 Office 与压缩包/安装包；仅用于无预览宿主时的下载通道）。 */
 export const DOWNLOAD_EXTENSIONS = [
   '.doc',
   '.docx',
