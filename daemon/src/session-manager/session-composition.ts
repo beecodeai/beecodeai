@@ -447,6 +447,11 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       }
       const context = refreshed.value
       if (active.signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
+      // 上下文刷新时同样回收不再授权的引用库目录：失权后不必等下一次全量 prepare。
+      reconcileReferencedRepoDirs(
+        active.request.taskId,
+        new Set(context.referencedRepos.map((repo) => repo.id)),
+      )
       // metadata-only：把最新 catalog 的凭证元数据节点补进上下文，绝不拉密钥/写盘。
       for (const entry of context.credentialCatalog ?? [])
         active.context.credentials.set(entry.credentialId, formatCredentialAvailableContext(entry))
