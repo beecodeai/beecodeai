@@ -618,12 +618,21 @@ describe('Session composition accepted checkpoint boundary', () => {
     throw new Error('condition timed out')
   }
 
-  function catchUpFetch(context: ReturnType<typeof validContext>, requestedAfter: number[]) {
+  function catchUpFetch(
+    context: ReturnType<typeof validContext>,
+    requestedAfter: number[],
+    options: {
+      eventContent?: (id: number) => string
+      contextAt?: (callIndex: number) => ReturnType<typeof validContext>
+    } = {},
+  ) {
     let liveArrived = false
+    let contextCalls = 0
     return vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const path = new URL(String(input)).pathname
       let body: unknown
-      if (path.endsWith('executionContext/get')) body = context
+      if (path.endsWith('executionContext/get'))
+        body = options.contextAt ? options.contextAt(contextCalls++) : context
       else if (path.endsWith('credential/materialize'))
         body = {
           credentialId: 138918,
@@ -653,7 +662,7 @@ describe('Session composition accepted checkpoint boundary', () => {
           authorType: 'user',
           authorTaskId: null,
           createdAt: id,
-          content: `event-${id}`,
+          content: options.eventContent ? options.eventContent(id) : `event-${id}`,
         })
         // event-1 是 opening history；event-2 在 opening 读到空页之后才到达（live）
         if (request.afterEventId === 0)
@@ -753,6 +762,106 @@ describe('Session composition accepted checkpoint boundary', () => {
     })
     database.closeDatabase()
   })
+
+  it('reconciles referenced-repo dirs when an event mention refreshes the delivery context', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'session-composition-refresh-reconcile-'))
+    dirs.push(dir)
+    vi.stubEnv('BEECODEAI_ENV', 'test')
+    vi.stubEnv('BEECODEAI_DB_PATH', join(dir, 'daemon.db'))
+    vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
+    const database = await import('../../src/db/database')
+    const checkpoints = await import('../../src/db/session-checkpoints')
+    const { createSessionComposition } = await import(
+      '../../src/session-manager/session-composition'
+    )
+    const db = database.getDatabase()
+
+    const referencedRepo = (id: number) => ({
+      id,
+      name: `repo-${id}`,
+      repoType: 'local_path',
+      computerId: 859458,
+      gitUrl: null,
+      branch: null,
+      localPath: dir,
+      description: null,
+      subdirectory: null,
+      allowInitScript: false,
+      initSh: null,
+      workdirCacheJson: null,
+      credentialIds: [],
+      createdAt: 1,
+      updatedAt: 2,
+    })
+    const initial = validContext(dir)
+    const refreshed = {
+      ...initial,
+      task: { ...initial.task, referencedRepoIds: [555] },
+      referencedRepos: [referencedRepo(555)],
+    } as ReturnType<typeof validContext>
+
+    // live 事件 2 到达前 executionContext 是初始上下文；到达后（触发刷新）
+    // 返回新增了库 555 的上下文。
+    let refreshedAfterMention = false
+    vi.stubGlobal(
+      'fetch',
+      catchUpFetch(initial, [], {
+        eventContent: (id) => {
+          if (id === 2) refreshedAfterMention = true
+          return id === 2 ? '[X](mention://repo/555)' : `event-${id}`
+        },
+        contextAt: () => (refreshedAfterMention ? refreshed : initial),
+      }),
+    )
+    const reconcileCalls: { taskId: number; keep: number[] }[] = []
+    const reconcileReferencedRepos = vi.fn((taskId: number, keepRepoIds: ReadonlySet<number>) => {
+      reconcileCalls.push({ taskId, keep: [...keepRepoIds] })
+    })
+
+    const storePath = join(dir, 'refresh-reconcile-store.sqlite')
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const createWorker = vi.fn(async () => {
+      const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
+      new SessionMessageWriter(335153, storePath).close()
+      return {
+        handle: {
+          runtimeSessionId: 'runtime-refresh-reconcile',
+          prompt: vi.fn(async ({ inputId }: { inputId?: string }) => {
+            if (inputId) await emitInputConsumed(registry, 335153, storePath, inputId)
+            return { disposition: 'accepted' as const }
+          }),
+          interrupt: vi.fn(async () => undefined),
+          close: vi.fn(async () => undefined),
+        },
+        messageStorePath: storePath,
+        activate: vi.fn(async () => undefined),
+        abort: vi.fn(async () => undefined),
+        warnings: [],
+      }
+    })
+    const built = createSessionComposition({
+      db,
+      registry,
+      getComputerConfig: configuredComputer,
+      materialize: vi.fn(),
+      rollback: vi.fn(),
+      credentialRoot: join(dir, 'credentials'),
+      createWorker: createWorker as never,
+      prepareWorkdir: vi.fn(async () => dir),
+      reconcileReferencedRepos,
+    })
+
+    await built.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
+    await built.manager.waitForBackground(335153)
+    await waitFor(() => checkpoints.getSessionCheckpoint(db, 335153)?.lastConsumedEventId === 2)
+
+    // prepare 时回收 keep 为空（初始上下文没有引用库）。
+    expect(reconcileCalls.some((call) => call.keep.length === 0)).toBe(true)
+    // 事件驱动刷新后，回收使用刷新上下文（keep 含 555）。
+    // 若刷新路径漏掉 reconcile，这条断言失败。
+    expect(reconcileCalls.some((call) => call.keep.includes(555))).toBe(true)
+    database.closeDatabase()
+  }, 20_000)
 
   it('replays from the durable cursor after an accepted-to-commit failure and fresh Daemon composition', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'session-composition-commit-failure-'))
