@@ -210,9 +210,25 @@ describe('Goose daemon-owned session path', () => {
       })
 
       const options = workerMocks.supervisorOptions as {
-        startConfig: { sessionDir?: string }
+        startConfig: Record<string, unknown>
       }
-      expect(options.startConfig).not.toHaveProperty('sessionDir')
+      expect(options.startConfig).toMatchObject({
+        runtimeType: 'goose',
+        workdir: dataDir,
+        messageStorePath: expect.stringContaining(String(586789)),
+      })
+      // A goose Worker must not carry another Runtime's private fields.
+      for (const key of [
+        'codexCatalogDir',
+        'piAgentDir',
+        'deepseekHarnessDir',
+        'deepseekHarnessPatch',
+        'runtimeExecutable',
+        'runtimeNodeExecutable',
+        'codebuddyIdentityEnv',
+      ]) {
+        expect(options.startConfig).not.toHaveProperty(key)
+      }
     } finally {
       if (previousDir === undefined) delete process.env.BEECODEAI_DIR
       else process.env.BEECODEAI_DIR = previousDir
