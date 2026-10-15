@@ -140,8 +140,9 @@ export async function runLocalCommand(options) {
   const environment = await startLocalAcceptanceEnvironment(
     parseEnvironmentArguments(options.environmentArgs),
   )
+  let failure
   try {
-    return await Promise.race([
+    const result = await Promise.race([
       runVerifier(
         options,
         {
@@ -163,8 +164,24 @@ export async function runLocalCommand(options) {
       ),
       environment.unexpectedExit,
     ])
+    if (result?.report?.status && result.report.status !== 'passed') {
+      failure = `verifier report status=${result.report.status}`
+    }
+    return result
+  } catch (error) {
+    failure = error instanceof Error ? error.message : String(error)
+    throw error
   } finally {
-    await environment.cleanup()
+    // 失败/超时时强制保留现场（daemon session store 含 -wal、数据库），供事后诊断；
+    // 不再依赖人「记得在 run 存活期快照」。
+    if (failure) {
+      console.error(
+        `[acceptance] run did not pass (${failure}); preserving environment: ${environment.root}`,
+      )
+      await environment.cleanup({ keepData: true })
+    } else {
+      await environment.cleanup()
+    }
   }
 }
 

@@ -93,9 +93,12 @@ export async function startLocalAcceptanceEnvironment(
   let daemonSupervisor
   let manifestPath
 
-  const cleanup = () => {
+  // overrides.keepData 供「run 失败/超时时保留现场」用（见 cli/commands.mjs）：失败时强制保留
+  // environment 目录与数据库，使 daemon session store（含 -wal）在 run 结束后仍可诊断。
+  const cleanup = (overrides = {}) => {
     if (!cleanupPromise) {
       stopping = true
+      const keepData = overrides.keepData ?? options.keepData
       cleanupPromise = cleanupEnvironment({
         server,
         webapp,
@@ -103,13 +106,13 @@ export async function startLocalAcceptanceEnvironment(
         repositoryTmpRoot: layout?.runtimeTestRoot,
         environmentRoot: layout?.environmentRoot,
         reportRoot: layout?.reportRoot,
-        keepData: options.keepData,
+        keepData,
         ports: network ? [network.serverPort, network.daemonPort, network.webappPort] : [],
         portHosts: network
           ? [network.serverBindHost, network.daemonBindHost, network.publicHost]
           : [],
         cleanupDatabase:
-          databaseName && !options.keepData
+          databaseName && !keepData
             ? () => provisionAcceptanceDatabase('drop', databaseName)
             : undefined,
       })
