@@ -18,7 +18,12 @@
 import type { Command } from 'commander'
 import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { type CliCommandServices, parsePositiveId, parseTaskId } from '../runtime-services'
+import {
+  type CliCommandServices,
+  invalidParams,
+  parsePositiveId,
+  parseTaskId,
+} from '../runtime-services'
 
 // ============================================================================
 // 列/字段定义
@@ -68,7 +73,7 @@ export function registerSessionCommands(program: Command, services: CliCommandSe
     .action(
       withErrorHandling(async (opts: { taskId?: number; agentId?: number; status?: string }) => {
         const taskId = opts.taskId ?? getAuthorTaskId()
-        if (!taskId) throw new Error('session list 必须提供 --task-id 或 session context')
+        if (!taskId) throw invalidParams('session list 必须提供 --task-id 或 session context')
         const params: Record<string, unknown> = { taskId: taskId }
         if (opts.agentId) params.agentId = opts.agentId
         if (opts.status) params.lastStatus = opts.status.replaceAll('-', '_')

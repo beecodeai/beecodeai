@@ -21,7 +21,7 @@ import type { CliFileInput } from '../credential-files'
 import { loadCredentialFile } from '../credential-files'
 import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { type CliCommandServices, parsePositiveId } from '../runtime-services'
+import { type CliCommandServices, invalidParams, parsePositiveId } from '../runtime-services'
 
 /** commander 收集重复选项为数组 */
 function collect(value: string, previous: string[]): string[] {
@@ -216,14 +216,15 @@ export function registerCredentialCommands(program: Command, services: CliComman
           // 只有 --clear-env 是显式清空；空串/空文件一律报错，避免脚本变量为空时静默清空
           if (opts.clearEnv) {
             if (opts.envText !== undefined || opts.envFile !== undefined)
-              throw new Error('--clear-env 不能与 --env-text/--env-file 同用')
+              throw invalidParams('--clear-env 不能与 --env-text/--env-file 同用')
             params.envText = null
           } else if (opts.envFile !== undefined) {
             const value = readFileSync(opts.envFile, 'utf8')
-            if (value === '') throw new Error('环境变量内容为空；如需清空请使用 --clear-env')
+            if (value === '') throw invalidParams('环境变量内容为空；如需清空请使用 --clear-env')
             params.envText = value
           } else if (opts.envText !== undefined) {
-            if (opts.envText === '') throw new Error('环境变量内容为空；如需清空请使用 --clear-env')
+            if (opts.envText === '')
+              throw invalidParams('环境变量内容为空；如需清空请使用 --clear-env')
             params.envText = opts.envText
           }
 
@@ -240,7 +241,7 @@ export function registerCredentialCommands(program: Command, services: CliComman
           }
 
           if (Object.keys(params).filter((k) => k !== 'id').length === 0) {
-            throw new Error('请至少指定一个要更新的字段')
+            throw invalidParams('请至少指定一个要更新的字段')
           }
 
           const result = await serverApiCall('credential/update', params)
@@ -284,7 +285,7 @@ export function registerCredentialCommands(program: Command, services: CliComman
             access?: Array<{ repoId: number; isResponsible: boolean }>
             updatedAt: number
           }
-          if (detail.scope === 'personal') throw new Error('个人凭证没有共享')
+          if (detail.scope === 'personal') throw invalidParams('个人凭证没有共享')
           const final = new Set((detail.access ?? []).map((row) => row.repoId))
           for (const value of opts.addRepoId ?? []) final.add(parsePositiveId(value))
           for (const value of opts.removeRepoId ?? []) {

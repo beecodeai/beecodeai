@@ -1,3 +1,4 @@
+import { decode } from '@toon-format/toon'
 import { describe, expect, it } from 'vitest'
 import { CliRuntime } from '../../src/cli/runtime'
 
@@ -13,47 +14,57 @@ function captureError(argv: string[], error: unknown): string {
 }
 
 describe('CLI 错误输出格式', () => {
-  it('--json 错误对象是 pretty JSON，不是 compact 单行', () => {
+  it('默认输出 TOON 信封（code/message/status/data）', () => {
+    const text = captureError([], {
+      code: 'ObjectNotFound',
+      message: '对象不存在',
+      status: 404,
+      data: { objectType: 'task', objectId: '999999999' },
+    })
+    expect(text.startsWith('code: ObjectNotFound')).toBe(true)
+    expect(decode(text)).toEqual({
+      code: 'ObjectNotFound',
+      message: '对象不存在',
+      status: 404,
+      data: { objectType: 'task', objectId: '999999999' },
+    })
+  })
+
+  it('--json 输出 pretty JSON 信封', () => {
     const text = captureError(['--json'], {
       code: 'ObjectNotFound',
-      message: 'task not found',
+      message: '对象不存在',
       status: 404,
       data: { objectType: 'task', objectId: '999999999' },
     })
-
     expect(text).toContain('\n  "code": "ObjectNotFound"')
-    expect(text).toContain('\n  "status": 404')
     expect(JSON.parse(text)).toEqual({
       code: 'ObjectNotFound',
-      message: 'task not found',
+      message: '对象不存在',
       status: 404,
       data: { objectType: 'task', objectId: '999999999' },
     })
   })
 
-  it('非 --json 错误保持单行中文文案', () => {
+  it('无 code 的未知错误兜底 InternalError，不抛出', () => {
     const text = captureError([], new Error('boom'))
-    expect(text).toBe('错误: boom\n')
+    expect(decode(text)).toEqual({ code: 'InternalError', message: 'boom' })
   })
 
-  it('非 --json 结构化错误在同一行追加 code 与 data', () => {
-    const error = Object.assign(new Error('Attachment is not ready'), {
-      code: 'AttachmentNotReady',
-      status: 409,
-      data: { attachmentRef: '20260925/01a0daa9-74cd-75ad-adcf-1814118e1f31.png' },
-    })
-    const text = captureError([], error)
-    expect(text).toBe(
-      '错误: Attachment is not ready code=AttachmentNotReady data={"attachmentRef":"20260925/01a0daa9-74cd-75ad-adcf-1814118e1f31.png"}\n',
-    )
+  it('缺 code 的普通错误也兜底 InternalError，只有明确 code 才透传', () => {
+    const text = captureError([], new Error('unexpected'))
+    expect(text).toContain('code: InternalError')
   })
 
-  it('非 --json 只有 code 时只追加 code', () => {
-    const error = Object.assign(new Error('task not found'), {
-      code: 'ObjectNotFound',
-      status: 404,
-    })
-    const text = captureError([], error)
-    expect(text).toBe('错误: task not found code=ObjectNotFound\n')
+  it('省略 undefined 的 status/data（TOON 不写成 null）', () => {
+    const text = captureError([], { code: 'InvalidParams', message: 'Task ID 必须是正整数' })
+    expect(text).toBe('code: InvalidParams\nmessage: Task ID 必须是正整数\n')
+    expect(text).not.toContain('status')
+    expect(text).not.toContain('data')
+  })
+
+  it('message 含换行/冒号时 TOON 正确转义', () => {
+    const text = captureError([], { code: 'InvalidParams', message: '第一行\n第二行: 有冒号' })
+    expect(decode(text)).toEqual({ code: 'InvalidParams', message: '第一行\n第二行: 有冒号' })
   })
 })

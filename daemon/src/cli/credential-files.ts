@@ -6,10 +6,12 @@
  *
  * update 的文件操作是增量语义（upsertFiles / removeFiles），CLI 不做本地规范化与快照合并。
  */
+
 import { readFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import type { CredentialContentEncoding } from '../utils/credential-files'
 import { MAX_CREDENTIAL_FILE_BYTES } from '../utils/credential-files'
+import { invalidParams } from './runtime'
 
 export interface CliFileInput {
   name: string
@@ -31,7 +33,7 @@ export function loadCredentialFile(filePath: string): CliFileInput {
   const bytes = readFileSync(filePath)
   const name = basename(filePath)
   if (bytes.length > MAX_CREDENTIAL_FILE_BYTES) {
-    throw new Error(`${filePath}: 文件超过 100 KiB 上限`)
+    throw invalidParams(`${filePath}: 文件超过 100 KiB 上限`)
   }
   try {
     const text = utf8Decoder.decode(bytes)

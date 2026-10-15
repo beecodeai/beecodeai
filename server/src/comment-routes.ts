@@ -24,6 +24,7 @@ import {
   recordDirectMention,
 } from './task-collaboration.js'
 import { lockTaskRows, recordTaskEvent } from './task-events.js'
+import { WORKFLOW_ACTIONS } from './workflow-labels.js'
 import { applyWorkflow } from './workflow-routes.js'
 
 export function isHumanWorkflowContentOptional(_action: string): boolean {
@@ -79,7 +80,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       taskId: z.number().int().positive(),
       content: z.string(),
       attachmentRefs: z.array(z.string()).optional(),
-      workflowAction: z.string().optional(),
+      workflowAction: z.enum(WORKFLOW_ACTIONS).optional(),
       agentChanges: z.array(taskAgentChangeSchema).min(1).optional(),
       // 带此字段即为轻回复（type='reaction'），指向同任务内一条既有事件。
       reactionToEventId: z.number().int().positive().optional(),

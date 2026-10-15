@@ -1,6 +1,6 @@
 import type { Command } from 'commander'
 import { addPublicCommand } from '../public-command-metadata'
-import type { CliCommandServices } from '../runtime-services'
+import { type CliCommandServices, invalidParams } from '../runtime-services'
 
 export function registerUsageCommand(program: Command, services: CliCommandServices): void {
   const { daemonApiCall, output, withErrorHandling } = services
@@ -9,7 +9,7 @@ export function registerUsageCommand(program: Command, services: CliCommandServi
     .action(
       withErrorHandling(async (opts: { days: string }) => {
         const days = Number(opts.days)
-        if (![7, 14, 30].includes(days)) throw new Error('--days 必须是 7、14 或 30')
+        if (![7, 14, 30].includes(days)) throw invalidParams('--days 必须是 7、14 或 30')
         const result = await daemonApiCall('daemon/runtime/usage', { days })
         output(result)
       }),

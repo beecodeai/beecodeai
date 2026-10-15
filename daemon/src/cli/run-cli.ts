@@ -1,6 +1,12 @@
 import { createPublicCommandProgram, createRootProgram } from './entry-programs'
 import { resolveEntryRoute } from './entry-router'
-import { type CliInvocation, type CliRunResult, CliRuntime, type CliWriter } from './runtime'
+import {
+  type CliInvocation,
+  type CliRunResult,
+  CliRuntime,
+  type CliWriter,
+  invalidParams,
+} from './runtime'
 import { createCliCommandServices } from './runtime-services'
 
 function captureWriter(chunks: string[], downstream?: CliWriter): CliWriter {
@@ -16,7 +22,8 @@ function configureProgramOutput(program: import('commander').Command, runtime: C
   program.exitOverride()
   program.configureOutput({
     writeOut: (value) => runtime.stdout.write(value),
-    writeErr: (value) => runtime.stderr.write(value),
+    // commander 的错误文本统一在 catch 转成结构化 InvalidParams，避免重复输出。
+    writeErr: () => undefined,
   })
   for (const child of program.commands) configureProgramOutput(child, runtime)
 }
@@ -34,10 +41,11 @@ function normalizeVerifyRuntimeReportOption(argv: readonly string[]): readonly s
   ]
 }
 
-export function isCommanderError(error: unknown): error is { code: string } {
+export function isCommanderError(error: unknown): error is { code: string; message: string } {
   if (!error || typeof error !== 'object') return false
   const code = (error as { code?: unknown }).code
-  return typeof code === 'string' && code.startsWith('commander.')
+  const message = (error as { message?: unknown }).message
+  return typeof code === 'string' && code.startsWith('commander.') && typeof message === 'string'
 }
 
 export async function runCli(invocation: CliInvocation): Promise<CliRunResult> {
@@ -68,7 +76,9 @@ export async function runCli(invocation: CliInvocation): Promise<CliRunResult> {
     }
   } catch (error) {
     if (!isCommanderError(error)) runtime.writeError(error)
-    else if (!error.code.includes('help') && !error.code.includes('version')) runtime.fail()
+    else if (!error.code.includes('help') && !error.code.includes('version')) {
+      runtime.writeError(invalidParams(error.message.replace(/^error:\s*/, '')))
+    }
   }
   return runtime.result(stdout.join(''), stderr.join(''))
 }

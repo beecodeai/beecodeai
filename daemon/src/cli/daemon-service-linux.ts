@@ -6,6 +6,7 @@ import {
   DAEMON_MEMORY_HIGH_PERCENT,
   DAEMON_MEMORY_MAX_PERCENT,
 } from '../resources/limits'
+import { operationFailed } from './runtime'
 
 export interface LinuxInstallTarget {
   user: string
@@ -40,7 +41,7 @@ export interface LinuxDaemonServiceDependencies {
 
 function parsePositiveInteger(value: string, field: string): number {
   const parsed = Number(value)
-  if (!Number.isSafeInteger(parsed) || parsed < 0) throw new Error(`invalid ${field}`)
+  if (!Number.isSafeInteger(parsed) || parsed < 0) throw operationFailed(`invalid ${field}`)
   return parsed
 }
 
@@ -50,22 +51,24 @@ export function resolveLinuxInstallTarget(
   readGroup: (gid: number) => string,
 ): LinuxInstallTarget {
   const user = env.SUDO_USER?.trim()
-  if (!user || user === 'root') throw new Error('SUDO_USER must identify the non-root install user')
+  if (!user || user === 'root')
+    throw operationFailed('SUDO_USER must identify the non-root install user')
   const fields = readPasswd(user).trim().split(':')
-  if (fields.length < 7 || fields[0] !== user) throw new Error('invalid passwd entry for SUDO_USER')
+  if (fields.length < 7 || fields[0] !== user)
+    throw operationFailed('invalid passwd entry for SUDO_USER')
   const uid = parsePositiveInteger(fields[2] ?? '', 'uid')
   const gid = parsePositiveInteger(fields[3] ?? '', 'gid')
   const home = fields[5] ?? ''
-  if (!isAbsolute(home)) throw new Error('invalid home for SUDO_USER')
+  if (!isAbsolute(home)) throw operationFailed('invalid home for SUDO_USER')
   const groupFields = readGroup(gid).trim().split(':')
   const group = groupFields[0]?.trim()
-  if (!group) throw new Error('invalid group for SUDO_USER')
+  if (!group) throw operationFailed('invalid group for SUDO_USER')
   return { user, group, uid, gid, home }
 }
 
 export function assertValidSystemdValue(value: string): void {
   if (value.includes('\n') || value.includes('\r') || value.includes('\0')) {
-    throw new Error('systemd unit values cannot contain NUL or newlines')
+    throw operationFailed('systemd unit values cannot contain NUL or newlines')
   }
 }
 
@@ -103,7 +106,7 @@ export function generateServiceFile(
     port: runtime.port,
   }
   if (!isAbsolute(resolved.cwd) || !isAbsolute(resolved.executablePath)) {
-    throw new Error('daemon service bootstrap requires absolute cwd and executable paths')
+    throw operationFailed('daemon service bootstrap requires absolute cwd and executable paths')
   }
   const cpuQuota = computeDaemonCpuQuotaPercent(DAEMON_CPU_QUOTA_PERCENT, cpus().length)
   const portLine =
@@ -158,7 +161,7 @@ export class LinuxDaemonService {
   }
 
   async install(options: { start?: boolean } = {}): Promise<{ service: string; active: boolean }> {
-    if (!this.target) throw new Error('Linux daemon install target is required')
+    if (!this.target) throw operationFailed('Linux daemon install target is required')
     await this.dependencies.writeUnit(
       generateServiceFile({
         cwd: getDeploymentDir(this.dependencies.deployment, this.target.home),
@@ -177,7 +180,7 @@ export class LinuxDaemonService {
     await this.dependencies.runSystemctl(['enable', this.serviceName])
     await this.dependencies.runSystemctl(['restart', this.serviceName])
     if (!(await this.dependencies.readActive()))
-      throw new Error(`${this.serviceName} did not start`)
+      throw operationFailed(`${this.serviceName} did not start`)
     return { service: this.serviceName, active: true }
   }
 

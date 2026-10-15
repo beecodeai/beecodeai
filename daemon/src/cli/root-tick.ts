@@ -6,12 +6,14 @@
  * 处理前先把 mtime 更新为 now（移到队尾），成功删标记、失败保留；删除复用唯一实现
  * `cleanupTaskStorage`。
  */
+
 import { resolve } from 'node:path'
 import {
   listTaskCleanups,
   markTaskCleanupAttempted,
   removeTaskCleanup,
 } from '../services/task-cleanup-queue'
+import { operationFailed } from './runtime'
 
 export interface RootTickDependencies {
   /** 进程是否 root；测试注入用。 */
@@ -33,7 +35,7 @@ export interface RootTickReport {
 
 function currentEuid(): number {
   if (typeof process.geteuid !== 'function') {
-    throw new Error('daemon root-tick must run as root (geteuid unavailable)')
+    throw operationFailed('daemon root-tick must run as root (geteuid unavailable)')
   }
   return process.geteuid()
 }
@@ -47,7 +49,7 @@ export async function runRootTick(
   dependencies: RootTickDependencies = {},
 ): Promise<RootTickReport> {
   const getEuid = dependencies.getEuid ?? currentEuid
-  if (getEuid() !== 0) throw new Error('daemon root-tick must run as root')
+  if (getEuid() !== 0) throw operationFailed('daemon root-tick must run as root')
   const now = dependencies.now ?? Date.now
   // 懒加载：避免每个 daemon CLI 命令都拉入 task-cleanup/task-subvolume/btrfs-command。
   const cleanupTask =

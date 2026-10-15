@@ -107,8 +107,8 @@ describe('comment create CLI output', () => {
     }
   })
 
-  it('--reaction-to 与流程动作或成员指令互斥', async () => {
-    const { result } = await runWithJsonResponse(
+  it('把 --reaction-to 与流程动作一起交给 Server 判定', async () => {
+    const { result, requests } = await runWithJsonResponse(
       [
         'comment',
         'create',
@@ -124,7 +124,12 @@ describe('comment create CLI output', () => {
       {},
     )
 
-    expect(result.exitCode).not.toBe(0)
+    expect(result.exitCode).toBe(0)
+    expect(requests).toHaveLength(1)
+    expect(requests[0].body).toMatchObject({
+      reactionToEventId: 1,
+      workflowAction: 'request-review',
+    })
   })
 
   it('comment list 已移除：子命令不可执行且 help 不再列出', async () => {

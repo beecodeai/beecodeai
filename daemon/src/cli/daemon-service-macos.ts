@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
 import { getDeploymentDir, getEnvSuffixFor, macosServiceLabel } from '../env-config'
 import { buildLaunchDaemonEnvironment, generateLaunchDaemonPlist } from './launch-daemon'
+import { operationFailed } from './runtime'
 
 /** 部署 system plist 路径。 */
 export function macosPlistPath(deployment: string): string {
@@ -41,12 +42,12 @@ export function assertNoLegacyMacOSInstallation(options: {
 }): void {
   const label = macosServiceLabel(options.deployment)
   if (existsSync(join(options.home, 'Library', 'LaunchAgents', `${label}.plist`))) {
-    throw new Error(
+    throw operationFailed(
       `existing macOS user LaunchAgent detected for ${label}; uninstall it before installing this deployment`,
     )
   }
   if (options.isUserServiceLoaded()) {
-    throw new Error(
+    throw operationFailed(
       `existing macOS user service detected for ${label}; uninstall it before installing this deployment`,
     )
   }
@@ -89,7 +90,7 @@ export function readMacOSAccount(user: string): MacOSAccountRecord {
   )
   const value = (field: string) => {
     const match = new RegExp(`^${field}:\\s*(.+)$`, 'm').exec(details)
-    if (!match?.[1]) throw new Error(`account database is missing ${field}`)
+    if (!match?.[1]) throw operationFailed(`account database is missing ${field}`)
     return match[1].trim()
   }
   return {
@@ -109,10 +110,10 @@ export function resolveMacOSAccountByUid(
   readAccount: (user: string) => MacOSAccountRecord,
 ): MacOSAccountRecord {
   const user = readUserName(uid).trim()
-  if (!user || user === 'root') throw new Error(`invalid macOS user for uid ${uid}`)
+  if (!user || user === 'root') throw operationFailed(`invalid macOS user for uid ${uid}`)
   const account = readAccount(user)
   if (account.uid !== uid) {
-    throw new Error(`macOS account database returned uid ${account.uid} for uid ${uid}`)
+    throw operationFailed(`macOS account database returned uid ${account.uid} for uid ${uid}`)
   }
   return account
 }
@@ -130,22 +131,24 @@ export function resolveMacOSInstallTarget(
   deployment: string,
 ): MacOSInstallTarget {
   const user = env.SUDO_USER?.trim()
-  if (!user || user === 'root') throw new Error('SUDO_USER must identify the non-root install user')
-  if (hasControlCharacters(user)) throw new Error('SUDO_USER cannot contain control characters')
+  if (!user || user === 'root')
+    throw operationFailed('SUDO_USER must identify the non-root install user')
+  if (hasControlCharacters(user))
+    throw operationFailed('SUDO_USER cannot contain control characters')
   if (existingOwner && existingOwner !== user) {
-    throw new Error(`existing macOS daemon installation belongs to ${existingOwner}`)
+    throw operationFailed(`existing macOS daemon installation belongs to ${existingOwner}`)
   }
   const account = readAccount(user)
   for (const value of [account.user, account.group, account.home, account.shell]) {
     if (hasControlCharacters(value))
-      throw new Error('macOS account values cannot contain control characters')
+      throw operationFailed('macOS account values cannot contain control characters')
   }
-  if (account.user !== user) throw new Error('account database returned a different user')
-  if (!Number.isSafeInteger(account.uid) || account.uid <= 0) throw new Error('invalid uid')
-  if (!Number.isSafeInteger(account.gid) || account.gid < 0) throw new Error('invalid gid')
-  if (!isAbsolute(account.home)) throw new Error('invalid home')
-  if (!isAbsolute(account.shell)) throw new Error('invalid shell')
-  if (!account.group) throw new Error('invalid group')
+  if (account.user !== user) throw operationFailed('account database returned a different user')
+  if (!Number.isSafeInteger(account.uid) || account.uid <= 0) throw operationFailed('invalid uid')
+  if (!Number.isSafeInteger(account.gid) || account.gid < 0) throw operationFailed('invalid gid')
+  if (!isAbsolute(account.home)) throw operationFailed('invalid home')
+  if (!isAbsolute(account.shell)) throw operationFailed('invalid shell')
+  if (!account.group) throw operationFailed('invalid group')
   return { ...account, executablePath: macosExecutablePath(deployment, account.home) }
 }
 
@@ -332,7 +335,9 @@ export class MacOSDaemonService {
       if (active && healthy && registered) return
       await (this.dependencies.wait ?? defaultWait)(100)
     }
-    throw new Error('macOS daemon did not start, become healthy, and register within 30 seconds')
+    throw operationFailed(
+      'macOS daemon did not start, become healthy, and register within 30 seconds',
+    )
   }
 
   private async waitForStopped(): Promise<void> {
@@ -343,7 +348,7 @@ export class MacOSDaemonService {
       if (!active && !healthy) return
       await (this.dependencies.wait ?? defaultWait)(100)
     }
-    throw new Error('macOS daemon did not stop within 30 seconds')
+    throw operationFailed('macOS daemon did not stop within 30 seconds')
   }
 
   private plist(): string {

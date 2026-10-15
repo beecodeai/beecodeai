@@ -1,3 +1,4 @@
+import { decode } from '@toon-format/toon'
 import { describe, expect, it } from 'vitest'
 import { isCommanderError, runCli } from '../../src/cli/run-cli'
 import { encodeSessionContext } from '../../src/session-context'
@@ -99,5 +100,43 @@ describe('runCli', () => {
     expect(isCommanderError(Object.assign(new Error('connection refused'), { code: 10061 }))).toBe(
       false,
     )
+  })
+
+  it('把缺少 session context 序列化为 CallerSessionMissing', async () => {
+    const result = await runCli({
+      argv: ['task', 'create', '--repo-id', '1', '--title', 'title', '--source-event', '42'],
+      env: {},
+      fetch: async () => Response.json({}),
+    })
+    expect(result.exitCode).toBe(1)
+    expect(decode(result.stderr)).toMatchObject({
+      code: 'CallerSessionMissing',
+      message: expect.stringContaining('无法确定 Agent 身份'),
+    })
+  })
+
+  it('把本地参数错误序列化为 InvalidParams（不再错标 InternalError）', async () => {
+    const result = await runCli({
+      argv: ['task', 'get', '--id', 'abc'],
+      env: {},
+      fetch: async () => Response.json({}),
+    })
+    expect(result.exitCode).toBe(1)
+    expect(decode(result.stderr)).toMatchObject({
+      code: 'InvalidParams',
+      message: 'Task ID 必须是正整数',
+    })
+  })
+
+  it('把 commander 解析错误序列化为 InvalidParams 并保留原文', async () => {
+    const result = await runCli({
+      argv: ['unknown-command'],
+      env: {},
+      fetch: async () => Response.json({}),
+    })
+    expect(result.exitCode).toBe(1)
+    expect(decode(result.stderr)).toMatchObject({ code: 'InvalidParams' })
+    expect(result.stderr).toContain('unknown-command')
+    expect(result.stderr).not.toContain('commander.')
   })
 })

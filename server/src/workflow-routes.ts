@@ -45,10 +45,10 @@ import {
   type TaskTransaction,
 } from './task-events.js'
 import { applyRepoChange } from './task-repo-change.js'
-import { workflowActionLabel, workflowStageLabel } from './workflow-labels.js'
+import { type WorkflowAction, workflowActionLabel, workflowStageLabel } from './workflow-labels.js'
 
 const workflow: Record<
-  string,
+  Exclude<WorkflowAction, 'enter-privileged' | 'exit-privileged'>,
   {
     from: string[]
     to: string
@@ -109,7 +109,7 @@ export async function applyWorkflow(
   tx: TaskTransaction,
   changes: CommittedChangeSet,
   taskId: number,
-  action: string,
+  action: WorkflowAction,
   content: string,
   author: Author,
   taskSnapshot?: LockedTask,

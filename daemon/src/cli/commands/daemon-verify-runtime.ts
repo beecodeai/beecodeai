@@ -23,7 +23,7 @@ import {
   resolveRuntimeVerificationDaemonIdentity,
   resolveSourceRuntimeVerificationIdentity,
 } from '../../runtime/verification/target'
-import type { CliCommandServices } from '../runtime-services'
+import { type CliCommandServices, operationFailed } from '../runtime-services'
 
 interface RuntimeVerificationCurriculumResult {
   readonly scenarios: RuntimeVerificationReport['scenarios']
@@ -126,7 +126,7 @@ export async function executeDaemonVerifyRuntime(
     return report
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    throw new Error(String(redactProviderEnvValues(message, providerConfig.env)))
+    throw operationFailed(String(redactProviderEnvValues(message, providerConfig.env)))
   }
 }
 

@@ -24,15 +24,7 @@ export class ResourceMaterializationError extends Error {
   }
 }
 
-const NOT_FOUND_CODES = new Set([
-  'ObjectNotFound',
-  'AgentNotFound',
-  'RepoNotFound',
-  'TaskNotFound',
-  'CredentialNotFound',
-  'SessionNotFound',
-  'ProviderNotFound',
-])
+const NOT_FOUND_CODES = new Set(['ObjectNotFound', 'SessionNotFound'])
 
 export function classifyServerResourceError(error: unknown): ResourceMaterializationError {
   if (error instanceof ResourceMaterializationError) return error

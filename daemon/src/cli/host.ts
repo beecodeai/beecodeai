@@ -16,6 +16,7 @@
 import { execFile, execFileSync } from 'node:child_process'
 import { chownSync, existsSync, lstatSync, readFileSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { decode as decodeToon } from '@toon-format/toon'
 import {
   parseComputerConfig,
   parseComputerConfigText,
@@ -61,6 +62,7 @@ import {
   ensureMacOSCodeSignature,
   generateLaunchDaemonPlist,
 } from './launch-daemon'
+import { operationFailed } from './runtime'
 
 /** 部署数据根目录名前缀：`~/.beecodeai-<代号>`。 */
 const DATA_ROOT_PREFIX = '.beecodeai'
@@ -83,11 +85,11 @@ export function deploymentFromDataRoot(dataRoot: string): string {
   let code: string
   if (name.startsWith(`${DATA_ROOT_PREFIX}-`)) code = name.slice(DATA_ROOT_PREFIX.length + 1)
   else
-    throw new Error(
+    throw operationFailed(
       `invalid daemon data root "${dataRoot}" (expected directory named ${DATA_ROOT_PREFIX}-<deployment>)`,
     )
   if (!DEPLOYMENT_CODE_PATTERN.test(code)) {
-    throw new Error(`invalid deployment code "${code}" derived from data root "${dataRoot}"`)
+    throw operationFailed(`invalid deployment code "${code}" derived from data root "${dataRoot}"`)
   }
   return code
 }
@@ -248,21 +250,21 @@ export function parseHostConfig(text: string): HostConnectionConfig {
   try {
     value = JSON.parse(text)
   } catch (error) {
-    throw new Error(
+    throw operationFailed(
       `invalid host config JSON: ${error instanceof Error ? error.message : String(error)}`,
     )
   }
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-    throw new Error('host config must be an object')
+    throw operationFailed('host config must be an object')
   }
   const record = value as Record<string, unknown>
   const { serverUrl, computerId, computerToken, deployment, dataRoot } = record
   const base = parseComputerConfig({ serverUrl, computerId, computerToken })
   if (typeof deployment !== 'string' || deployment.length === 0) {
-    throw new Error('host config deployment must be a non-empty string')
+    throw operationFailed('host config deployment must be a non-empty string')
   }
   if (typeof dataRoot !== 'string' || !isAbsolute(dataRoot)) {
-    throw new Error('host config dataRoot must be an absolute path')
+    throw operationFailed('host config dataRoot must be an absolute path')
   }
   return { ...base, deployment, dataRoot }
 }
@@ -325,7 +327,7 @@ export function buildServiceInspection(options: {
   const { platform, deployment, dataRoot } = options
   if (platform === 'linux') {
     const account = options.account
-    if (!account) throw new Error('linux service inspection requires the install account')
+    if (!account) throw operationFailed('linux service inspection requires the install account')
     const name = linuxServiceName(deployment)
     return {
       kind: 'systemd',
@@ -342,7 +344,7 @@ export function buildServiceInspection(options: {
   }
   if (platform === 'darwin') {
     const account = options.account
-    if (!account) throw new Error('macOS service inspection requires the install account')
+    if (!account) throw operationFailed('macOS service inspection requires the install account')
     const label = macosServiceLabel(deployment)
     const logsDir = macosLogsDir(deployment, account.home)
     const logName = macosLogName(deployment)
@@ -383,7 +385,7 @@ export function buildServiceInspection(options: {
       definition: windowsTaskDefinition(taskOptions),
     }
   }
-  throw new Error(`daemon inspect is not supported on platform: ${platform}`)
+  throw operationFailed(`daemon inspect is not supported on platform: ${platform}`)
 }
 
 /** 由 data-root owner 解析 Linux 安装账号（安装时已 chown）。 */
@@ -393,16 +395,16 @@ export function resolveLinuxAccountByUid(
   readGroup: (gid: number) => string = defaultReadGroup,
 ): InspectAccount {
   const fields = readPasswd(uid).trim().split(':')
-  if (fields.length < 7) throw new Error(`invalid passwd entry for uid ${uid}`)
+  if (fields.length < 7) throw operationFailed(`invalid passwd entry for uid ${uid}`)
   const user = fields[0] ?? ''
   const gid = Number(fields[3])
   const home = fields[5] ?? ''
   const shell = fields[6] ?? ''
   if (!user || !Number.isSafeInteger(gid) || gid < 0 || !isAbsolute(home)) {
-    throw new Error(`invalid passwd entry for uid ${uid}`)
+    throw operationFailed(`invalid passwd entry for uid ${uid}`)
   }
   const group = (readGroup(gid).trim().split(':')[0] ?? '').trim()
-  if (!group) throw new Error(`invalid group entry for gid ${gid}`)
+  if (!group) throw operationFailed(`invalid group entry for gid ${gid}`)
   return { user, group, home, shell }
 }
 
@@ -622,7 +624,7 @@ export function resolveHostConnection(paths: HostPaths): ResolvedHostConnection 
   try {
     const config = readHostConfigAt(rootPath)
     if (config.deployment !== paths.deployment || resolve(config.dataRoot) !== paths.dataRoot) {
-      throw new Error(`host connection config does not match data root: ${rootPath}`)
+      throw operationFailed(`host connection config does not match data root: ${rootPath}`)
     }
     return { ...config, configPath: rootPath, source: 'root' }
   } catch (error) {
@@ -633,7 +635,7 @@ export function resolveHostConnection(paths: HostPaths): ResolvedHostConnection 
   try {
     text = readFileSync(paths.userConfigPath, 'utf8')
   } catch (error) {
-    throw new Error(
+    throw operationFailed(
       `host connection config unavailable: ${rootPath} (missing) and ${paths.userConfigPath} (${messageOf(error)})`,
     )
   }
@@ -641,7 +643,9 @@ export function resolveHostConnection(paths: HostPaths): ResolvedHostConnection 
   try {
     base = parseComputerConfigText(text)
   } catch (error) {
-    throw new Error(`host user config is invalid: ${paths.userConfigPath}: ${messageOf(error)}`)
+    throw operationFailed(
+      `host user config is invalid: ${paths.userConfigPath}: ${messageOf(error)}`,
+    )
   }
   return {
     ...base,
@@ -719,7 +723,7 @@ export function resolveHostUpgradeAccount(
 ): HostUpgradeAccount {
   const metadata = lstatSync(paths.dataRoot)
   if (!metadata.isDirectory()) {
-    throw new Error(`daemon data root is not a directory: ${paths.dataRoot}`)
+    throw operationFailed(`daemon data root is not a directory: ${paths.dataRoot}`)
   }
   if (platform === 'darwin') {
     const account = resolveMacOSAccountByUid(
@@ -1041,7 +1045,7 @@ export async function runHostOnce(
   } catch (error) {
     const message = messageOf(error)
     log(`hostSync failed: ${message}`)
-    report.error = { code: 'hostSyncFailed', message }
+    report.error = { code: 'HostSyncFailed', message }
     return report
   }
 
@@ -1164,6 +1168,40 @@ const SYSTEMD_JOURNAL_NOISE =
   /^(?:[^\s]+\.service: |Failed to start |Started |Starting |Stopping |Stopped |Deactivated |Finished |Succeeded )/
 
 /**
+ * 从（已过滤 systemd 噪声的）行里解析结构化错误块并取顶层 message。
+ *
+ * `daemon host` 失败会写多行结构化错误（默认 TOON、`--json` 时为 JSON）。从最后一行
+ * 匹配 `^code:`（TOON）或 `^{ `（JSON）开始到末尾取出错误块并解码；解析失败返回 null，
+ * 由调用方回退旧行为。必须先过滤 systemd 噪声：Linux journal 会在 app stderr 之后追加
+ * 生命周期行，拼进 TOON 块会导致解码失败。
+ */
+function extractStructuredErrorMessage(lines: readonly string[]): string | null {
+  let start = -1
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i] as string
+    if (/^code:/.test(line) || /^\{/.test(line)) {
+      start = i
+      break
+    }
+  }
+  if (start < 0) return null
+  const block = lines.slice(start).join('\n')
+  try {
+    const parsed = /^\{/.test(lines[start]) ? JSON.parse(block) : decodeToon(block)
+    if (
+      parsed &&
+      typeof parsed === 'object' &&
+      typeof (parsed as { message?: unknown }).message === 'string'
+    ) {
+      return (parsed as { message: string }).message
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+/**
  * 从 systemd Result 与 host journal 末尾若干行解析最近一次 host run 的错误摘要。
  *
  * systemd 会在应用输出之后追加自身的生命周期行（如 `Failed to start ...`），
@@ -1172,13 +1210,12 @@ const SYSTEMD_JOURNAL_NOISE =
  */
 export function linuxHostLastError(result: string, journalText: string): string | null {
   if (!result || result === 'success') return null
-  const line = journalText
+  const lines = journalText
     .split('\n')
     .map((value) => value.trim())
     .filter((value) => value !== '')
     .filter((value) => !SYSTEMD_JOURNAL_NOISE.test(value))
-    .at(-1)
-  return line ?? `host run result: ${result}`
+  return extractStructuredErrorMessage(lines) ?? lines.at(-1) ?? `host run result: ${result}`
 }
 
 export interface HostStatusDependencies {
@@ -1274,12 +1311,11 @@ export function macosHostLastError(printOutput: string, stderrText: string | nul
   if (!match) return null
   const code = Number(match[1])
   if (code === 0) return null
-  const lastLine = (stderrText ?? '')
+  const lines = (stderrText ?? '')
     .split('\n')
     .map((line) => line.trim())
     .filter((line) => line !== '')
-    .at(-1)
-  return lastLine ?? `host run exited with code ${code}`
+  return extractStructuredErrorMessage(lines) ?? lines.at(-1) ?? `host run exited with code ${code}`
 }
 
 function defaultMacOSHostStatusDependencies(deployment: string): MacOSHostStatusDependencies {

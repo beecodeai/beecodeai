@@ -1,7 +1,7 @@
 import type { Command } from 'commander'
 import { pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { type CliCommandServices, parsePositiveId } from '../runtime-services'
+import { type CliCommandServices, invalidParams, parsePositiveId } from '../runtime-services'
 
 const AUDIT_LIST_FIELDS = [
   'id',
@@ -26,20 +26,21 @@ const AUDIT_LIST_FIELDS = [
 
 function parseNonNegativeInteger(value: string): number {
   const parsed = Number(value)
-  if (!Number.isSafeInteger(parsed) || parsed < 0) throw new Error('参数必须是大于等于 0 的整数')
+  if (!Number.isSafeInteger(parsed) || parsed < 0)
+    throw invalidParams('参数必须是大于等于 0 的整数')
   return parsed
 }
 
 function parseLimit(value: string): number {
   const parsed = Number(value)
   if (!Number.isSafeInteger(parsed) || parsed < 1 || parsed > 200)
-    throw new Error('--limit 必须是 1 到 200 之间的整数')
+    throw invalidParams('--limit 必须是 1 到 200 之间的整数')
   return parsed
 }
 
 function parseOutcome(value: string): 'success' | 'failure' {
   if (value !== 'success' && value !== 'failure')
-    throw new Error('--outcome 必须是 success 或 failure')
+    throw invalidParams('--outcome 必须是 success 或 failure')
   return value
 }
 

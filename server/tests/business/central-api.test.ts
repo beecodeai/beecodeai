@@ -2457,9 +2457,9 @@ describe('center secrets, workflow, context, and attachments', () => {
         workflowAction: 'propose',
       }),
     })
-    expect(response.status).toBe(409)
+    expect(response.status).toBe(400)
     expect(await response.json()).toMatchObject({
-      code: 'InvalidWorkflowTransition',
+      code: 'InvalidParams',
     })
     expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('discussing')
 

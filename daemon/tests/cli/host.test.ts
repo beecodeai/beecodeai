@@ -533,6 +533,17 @@ describe('macosHostLastError', () => {
     ).toBe('download failed: HTTP 404')
   })
 
+  it('解析结构化错误块取 message', () => {
+    const stderr = [
+      'code: EndpointUnreachable',
+      'message: Unable to connect. Is the computer able to access the url?',
+      'status: 503',
+    ].join('\n')
+    expect(macosHostLastError('\tlast exit code = 3\n', stderr)).toBe(
+      'Unable to connect. Is the computer able to access the url?',
+    )
+  })
+
   it('falls back to the exit code when stderr is unavailable', () => {
     expect(macosHostLastError('\tlast exit code = 3\n', null)).toBe('host run exited with code 3')
   })
@@ -603,6 +614,20 @@ describe('linuxHostLastError', () => {
     ].join('\n')
     expect(linuxHostLastError('exit-code', journal)).toBe(
       '错误: Unable to connect. Is the computer able to access the url?',
+    )
+  })
+
+  it('解析结构化错误块并忽略其后的 systemd 噪声', () => {
+    const journal = [
+      'code: EndpointUnreachable',
+      'message: Unable to connect. Is the computer able to access the url?',
+      'status: 503',
+      'beecodeai-host-v6.service: Main process exited, code=exited, status=1/FAILURE',
+      'beecodeai-host-v6.service: Failed with result exit-code.',
+      'Failed to start beecodeai-host-v6.service - BeeCodeAI Host.',
+    ].join('\n')
+    expect(linuxHostLastError('exit-code', journal)).toBe(
+      'Unable to connect. Is the computer able to access the url?',
     )
   })
 

@@ -1,6 +1,8 @@
 import { MANAGED_RUNTIME_TYPES } from '../runtime/managed-runtime-manifest'
 import { encodeOutput } from './formatter'
-import type { CliRuntime } from './runtime'
+import { CliErrorCode, type CliRuntime, cliError, invalidParams, operationFailed } from './runtime'
+
+export { CliErrorCode, cliError, invalidParams, operationFailed }
 
 export interface AttachmentFetchResponse {
   readonly ok: boolean
@@ -12,13 +14,13 @@ export interface AttachmentFetchResponse {
 
 export function parsePositiveId(value: string): number {
   const id = Number(value)
-  if (!Number.isSafeInteger(id) || id <= 0) throw new Error('ID 必须是正整数')
+  if (!Number.isSafeInteger(id) || id <= 0) throw invalidParams('ID 必须是正整数')
   return id
 }
 
 export function parseTaskId(value: string): number {
   const id = Number(value)
-  if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Task ID 必须是正整数')
+  if (!Number.isSafeInteger(id) || id <= 0) throw invalidParams('Task ID 必须是正整数')
   return id
 }
 
@@ -31,7 +33,7 @@ export function runtimeTypeOptionHelp(): string {
 
 export function parseRuntimeType(value: string): string {
   if (!(RUNTIME_TYPE_NAMES as readonly string[]).includes(value))
-    throw new Error(`Runtime 类型无效：${value}，可选值：${RUNTIME_TYPE_NAMES.join(' | ')}`)
+    throw invalidParams(`Runtime 类型无效：${value}，可选值：${RUNTIME_TYPE_NAMES.join(' | ')}`)
   return value
 }
 

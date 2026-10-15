@@ -82,7 +82,12 @@ import {
 import { ensureMacOSCodeSignature } from '../launch-daemon'
 import { addPublicCommand } from '../public-command-metadata'
 import { runRootTick } from '../root-tick'
-import type { CliCommandServices } from '../runtime-services'
+import {
+  type CliCommandServices,
+  cliError,
+  invalidParams,
+  operationFailed,
+} from '../runtime-services'
 import { probeDaemonStatus, readDeploymentRuntimeState } from '../shared'
 import { registerDaemonResourceCommand } from './daemon-resource'
 import { registerDaemonVerifyRuntimeCommand } from './daemon-verify-runtime'
@@ -112,7 +117,7 @@ function snapshotRegularFile(path: string): FileSnapshot | null {
   try {
     const metadata = lstatSync(path)
     if (metadata.isSymbolicLink() || !metadata.isFile()) {
-      throw new Error(`${path} must be a regular file`)
+      throw operationFailed(`${path} must be a regular file`)
     }
     return {
       content: readFileSync(path),
@@ -149,11 +154,11 @@ function readMacOSInstallOwnerAt(deployment: string, home: string): string | und
   if (existsSync(ownerPath)) {
     const metadata = lstatSync(ownerPath)
     if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.uid !== 0) {
-      throw new Error('invalid macOS daemon install owner metadata')
+      throw operationFailed('invalid macOS daemon install owner metadata')
     }
     const user = readFileSync(ownerPath, 'utf8').trim()
     if (!user || hasControlCharacters(user)) {
-      throw new Error('invalid macOS daemon install owner metadata')
+      throw operationFailed('invalid macOS daemon install owner metadata')
     }
     return user
   }
@@ -170,7 +175,7 @@ function readMacOSInstallOwner(deployment: string): string | undefined {
 
 function installedMacOSTarget(deployment: string): MacOSInstallTarget {
   const user = readMacOSInstallOwner(deployment)
-  if (!user) throw new Error('macOS daemon is not installed')
+  if (!user) throw operationFailed('macOS daemon is not installed')
   const account = readMacOSAccount(user)
   return { ...account, executablePath: macosExecutablePath(deployment, account.home) }
 }
@@ -178,7 +183,7 @@ function installedMacOSTarget(deployment: string): MacOSInstallTarget {
 function validateManagedExecutable(path: string): void {
   const executable = lstatSync(path)
   if (!executable.isFile() || executable.isSymbolicLink()) {
-    throw new Error(`refusing to remove unknown install path: ${path}`)
+    throw operationFailed(`refusing to remove unknown install path: ${path}`)
   }
 }
 
@@ -280,13 +285,13 @@ export function windowsDeployment(
   const fromMarker = rawMarker ? validateDeploymentCode(rawMarker) : ''
   const fromInstallRoot = deploymentFromInstallRoot(installRoot)
   if (fromMarker && fromInstallRoot && fromMarker !== fromInstallRoot) {
-    throw new Error(
+    throw operationFailed(
       `安装目录 ${installRoot} 的 deployment 标记(${fromMarker})与目录名(${WINDOWS_INSTALL_DIR_PREFIX}${fromInstallRoot})不一致，可能是手工改名或陈旧残留；请修正后重试或显式设置 BEECODEAI_ENV`,
     )
   }
   const resolved = fromMarker || fromInstallRoot
   if (resolved) return resolved
-  throw new Error(
+  throw operationFailed(
     `Windows daemon 命令需要部署代号：已尝试 BEECODEAI_ENV、${markerPath}、安装目录名 BeeCodeAI-<代号>；请设置 BEECODEAI_ENV 或用 --deployment 指定`,
   )
 }
@@ -479,13 +484,13 @@ function macOSInstallService(
       },
       validateUninstall: async () => {
         if (readMacOSInstallOwnerAt(deployment, target.home) !== target.user) {
-          throw new Error('macOS daemon install owner changed')
+          throw operationFailed('macOS daemon install owner changed')
         }
         validateManagedExecutable(target.executablePath)
       },
       removeInstallation: async () => {
         if (readMacOSInstallOwnerAt(deployment, target.home) !== target.user) {
-          throw new Error('macOS daemon install owner changed')
+          throw operationFailed('macOS daemon install owner changed')
         }
         validateManagedExecutable(target.executablePath)
         runPrivileged('rm', ['-f', target.executablePath])
@@ -508,7 +513,7 @@ function parseDeploymentPort(raw: string | undefined): number | undefined {
   if (raw === undefined) return undefined
   const parsed = Number(raw)
   if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
-    throw new Error(`invalid --port "${raw}"`)
+    throw invalidParams(`invalid --port "${raw}"`)
   }
   return parsed
 }
@@ -625,7 +630,7 @@ async function readInstallConfigIfPresent(configPath: string): Promise<{
   const current = await readOptionalComputerConfig(configPath)
   if (!current.exists) return null
   if (!current.valid) {
-    throw new Error(`无法安装 host：现有 Daemon 配置无效（${current.issues.join('; ')}）`)
+    throw operationFailed(`无法安装 host：现有 Daemon 配置无效（${current.issues.join('; ')}）`)
   }
   return current.config
 }
@@ -668,7 +673,13 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         for (const line of data.log) write(line)
       })
       // 本次 run 失败也照常退出（不阻塞下一个 10s tick），但以非零退出码保持可观测。
-      if (!report.ok) runtime.writeError(new Error(report.error?.message ?? 'host run failed'))
+      if (!report.ok)
+        runtime.writeError(
+          cliError(
+            report.error?.code ?? 'OperationFailed',
+            report.error?.message ?? 'host run failed',
+          ),
+        )
     })
 
   // daemon root-tick --data-root <path>
@@ -696,12 +707,12 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
       if (runtime.platform === 'linux') {
         const metadata = lstatSync(paths.dataRoot)
         if (!metadata.isDirectory()) {
-          throw new Error(`daemon data root is not a directory: ${paths.dataRoot}`)
+          throw operationFailed(`daemon data root is not a directory: ${paths.dataRoot}`)
         }
         account = resolveLinuxAccountByUid(metadata.uid)
       } else if (runtime.platform === 'darwin') {
         const owner = readMacOSInstallOwnerAt(paths.deployment, dirname(paths.dataRoot))
-        if (!owner) throw new Error('macOS daemon is not installed')
+        if (!owner) throw operationFailed('macOS daemon is not installed')
         const record = readMacOSAccount(owner)
         account = {
           user: record.user,
@@ -747,7 +758,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           options.deployment?.trim().toLowerCase() ??
           (runtime.platform === 'win32' ? windowsDeployment(runtime.env) : undefined)
         if (!requestedDeployment) {
-          throw new Error(
+          throw invalidParams(
             '缺少 --deployment <代号>；例：beecodeai daemon install --deployment <代号>',
           )
         }
@@ -932,7 +943,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         } else {
           const existing = await readOptionalComputerConfig(configPath)
           if (existing.exists && !existing.valid) {
-            throw new Error(`现有 Daemon 配置无效：${existing.issues.join('; ')}`)
+            throw operationFailed(`现有 Daemon 配置无效：${existing.issues.join('; ')}`)
           }
           installBinary()
           // 无 --config 的安装只负责落盘与注册；--no-start（安装器默认）不启动、不等健康。

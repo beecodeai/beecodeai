@@ -25,7 +25,12 @@ import type { TaskEvent } from '../../schemas/task-events'
 import { selectOpeningHistory } from '../../services/opening-history-selector'
 import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { type CliCommandServices, parsePositiveId, parseTaskId } from '../runtime-services'
+import {
+  type CliCommandServices,
+  invalidParams,
+  parsePositiveId,
+  parseTaskId,
+} from '../runtime-services'
 
 /** 自动注入调用者身份（agent slug + agent 类型 + 当前 Task 上下文） */
 function author(services: CliCommandServices): {
@@ -50,7 +55,7 @@ const MAX_TASK_LIST_LIMIT = 100
 function parseTaskListLimit(value: string): number {
   const limit = Number(value)
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > MAX_TASK_LIST_LIMIT) {
-    throw new Error(`limit 必须是 1..${MAX_TASK_LIST_LIMIT} 的整数`)
+    throw invalidParams(`limit 必须是 1..${MAX_TASK_LIST_LIMIT} 的整数`)
   }
   return limit
 }
@@ -105,7 +110,7 @@ function collect(value: string, previous: string[] = []): string[] {
 function parseRepoIds(values: string[]): number[] {
   const repoIds = values.flatMap((value) => value.split(',').map((item) => Number(item.trim())))
   if (repoIds.some((repoId) => !Number.isSafeInteger(repoId) || repoId <= 0)) {
-    throw new Error('Repo ID 必须是正整数')
+    throw invalidParams('Repo ID 必须是正整数')
   }
   return [...new Set(repoIds)]
 }
@@ -113,7 +118,7 @@ function parseRepoIds(values: string[]): number[] {
 function parseOffset(value: string): number {
   const offset = Number(value)
   if (!Number.isSafeInteger(offset) || offset < 0) {
-    throw new Error('offset 必须是非负整数')
+    throw invalidParams('offset 必须是非负整数')
   }
   return offset
 }
@@ -122,7 +127,7 @@ function parseOffset(value: string): number {
 function parseMaxTokens(value: string): number {
   const tokens = Number(value)
   if (!Number.isSafeInteger(tokens) || tokens <= 0) {
-    throw new Error('--max-tokens 必须是正整数')
+    throw invalidParams('--max-tokens 必须是正整数')
   }
   return tokens
 }
@@ -175,7 +180,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           sourceEvent: number
         }) => {
           if (opts.description !== undefined && opts.descriptionFile !== undefined) {
-            throw new Error('不能同时指定 --description 和 --description-file')
+            throw invalidParams('不能同时指定 --description 和 --description-file')
           }
           const description = opts.descriptionFile
             ? readFileSync(opts.descriptionFile, 'utf8')
@@ -298,7 +303,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
           descriptionFile?: string
         }) => {
           if (opts.description !== undefined && opts.descriptionFile !== undefined) {
-            throw new Error('不能同时指定 --description 和 --description-file')
+            throw invalidParams('不能同时指定 --description 和 --description-file')
           }
           const description = opts.descriptionFile
             ? readFileSync(opts.descriptionFile, 'utf8')
@@ -352,7 +357,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .action(
       withErrorHandling(async (opts: { id: number; userId?: number; clear?: boolean }) => {
         if ((opts.userId !== undefined) === Boolean(opts.clear)) {
-          throw new Error('--user-id 与 --clear 必须且只能指定一个')
+          throw invalidParams('--user-id 与 --clear 必须且只能指定一个')
         }
         const result = await serverApiCall('task/setOwner', {
           id: opts.id,
@@ -396,7 +401,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
       withErrorHandling(
         async (opts: { id: number; fromId?: number; toId?: number; maxTokens?: number }) => {
           if (opts.fromId !== undefined && opts.toId !== undefined && opts.toId < opts.fromId)
-            throw new Error('--to-id 不能小于 --from-id')
+            throw invalidParams('--to-id 不能小于 --from-id')
           // 区间回取可能跨越多页（Server 对 throughEventId 查询按页截断）：
           // 循环拉取到区间覆盖或没有更多为止；单次命令设硬上限防失控，超限输出续读位置。
           const PAGE_SIZE = 100

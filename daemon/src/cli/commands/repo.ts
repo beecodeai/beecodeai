@@ -11,7 +11,7 @@ import { readFileSync } from 'node:fs'
 import type { Command } from 'commander'
 import { pickFields, pickList } from '../formatter'
 import { addPublicCommand } from '../public-command-metadata'
-import { type CliCommandServices, parsePositiveId } from '../runtime-services'
+import { type CliCommandServices, invalidParams, parsePositiveId } from '../runtime-services'
 
 export const REPO_SETUP_HELP = `
 Repo setup（init.sh / Workdir Cache）：
@@ -212,13 +212,15 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
           if (opts.subdirectory !== undefined) params.subdirectory = opts.subdirectory
           if (opts.allowInitScript !== undefined) params.allowInitScript = opts.allowInitScript
           if (opts.ownerUserId !== undefined && opts.clearOwner)
-            throw new Error('--owner-user-id 与 --clear-owner 不能同时使用')
+            throw invalidParams('--owner-user-id 与 --clear-owner 不能同时使用')
           if (opts.ownerUserId !== undefined) params.ownerUserId = opts.ownerUserId
           else if (opts.clearOwner) params.ownerUserId = null
           if (opts.initShFile && opts.clearInitSh)
-            throw new Error('--init-sh-file 与 --clear-init-sh 不能同时使用')
+            throw invalidParams('--init-sh-file 与 --clear-init-sh 不能同时使用')
           if (opts.workdirCacheJsonFile && opts.clearWorkdirCacheJson)
-            throw new Error('--workdir-cache-json-file 与 --clear-workdir-cache-json 不能同时使用')
+            throw invalidParams(
+              '--workdir-cache-json-file 与 --clear-workdir-cache-json 不能同时使用',
+            )
           if (opts.initShFile) params.initSh = readFileSync(opts.initShFile, 'utf8')
           else if (opts.clearInitSh) params.initSh = null
           if (opts.workdirCacheJsonFile)

@@ -13,7 +13,12 @@ import type { Command } from 'commander'
 import { ATTACHMENT_MAX_BYTES, attachmentTooLargeMessage } from '../../attachment-limits.js'
 import { attachmentDownloadPath, attachmentRelativePath } from '../../utils/attachment-ref.js'
 import { addPublicCommand } from '../public-command-metadata'
-import type { AttachmentFetchResponse, CliCommandServices } from '../runtime-services'
+import {
+  type AttachmentFetchResponse,
+  type CliCommandServices,
+  cliError,
+  invalidParams,
+} from '../runtime-services'
 
 class UploadCommandError extends Error {
   constructor(
@@ -31,8 +36,9 @@ class UploadCommandError extends Error {
 async function doUpload(filePath: string, services: CliCommandServices): Promise<void> {
   const fileName = basename(filePath)
   const fileStat = await stat(filePath)
-  if (!fileStat.isFile()) throw new Error('附件必须是常规文件')
-  if (fileStat.size > ATTACHMENT_MAX_BYTES) throw new Error(attachmentTooLargeMessage())
+  if (!fileStat.isFile()) throw invalidParams('附件必须是常规文件')
+  if (fileStat.size > ATTACHMENT_MAX_BYTES)
+    throw cliError('PayloadTooLarge', attachmentTooLargeMessage())
   const form = new FormData()
   form.set('taskId', String(services.requireTaskId()))
   form.set('file', await openAsBlob(filePath), fileName)
@@ -89,7 +95,7 @@ async function downloadAttachment(
       undefined,
       async (response) => {
         if (!response.ok) throw await parseAttachmentError(response)
-        if (!response.body) throw new Error('附件响应缺少正文')
+        if (!response.body) throw cliError('InvalidEndpointResponse', '附件响应缺少正文')
         const rawLength = response.headers.get('content-length')
         const contentLength = rawLength === null ? undefined : Number(rawLength)
         if (
@@ -97,11 +103,11 @@ async function downloadAttachment(
           (!Number.isSafeInteger(contentLength) || contentLength < 0)
         ) {
           await response.body.cancel()
-          throw new Error('附件响应长度无效')
+          throw cliError('InvalidEndpointResponse', '附件响应长度无效')
         }
         if (contentLength !== undefined && contentLength > ATTACHMENT_MAX_BYTES) {
           await response.body.cancel()
-          throw new Error(attachmentTooLargeMessage())
+          throw cliError('PayloadTooLarge', attachmentTooLargeMessage())
         }
 
         let size = 0
@@ -109,7 +115,9 @@ async function downloadAttachment(
           transform(chunk: Buffer, _encoding, callback) {
             size += chunk.length
             callback(
-              size > ATTACHMENT_MAX_BYTES ? new Error(attachmentTooLargeMessage()) : null,
+              size > ATTACHMENT_MAX_BYTES
+                ? cliError('PayloadTooLarge', attachmentTooLargeMessage())
+                : null,
               chunk,
             )
           },
@@ -117,7 +125,8 @@ async function downloadAttachment(
         const destination = createWriteStream(tempPath, { flags: 'wx', mode: 0o600 })
         const source = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0])
         await pipeline(source, limiter, destination)
-        if (contentLength !== undefined && size !== contentLength) throw new Error('附件下载不完整')
+        if (contentLength !== undefined && size !== contentLength)
+          throw cliError('InvalidEndpointResponse', '附件下载不完整')
         return {
           mediaType: response.headers.get('content-type') || 'application/octet-stream',
           size,
