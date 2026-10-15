@@ -33,15 +33,22 @@ interface ImagePreviewContentProps {
 }
 
 function ImagePreviewActions({
+  url,
   attachmentSrc,
   filename,
 }: {
+  url: string
   attachmentSrc?: string
   filename?: string
 }) {
   const { copy: copyLink, copied: copiedLink } = useClipboard()
   const { copy: copyReference, copied: copiedReference } = useClipboard()
-  if (!attachmentSrc || !canDownloadPreviewUrl(attachmentSrc)) return null
+  // canonical 文件引用优先；否则用可复制的图片地址本身。
+  const fileResourceSrc =
+    attachmentSrc && canDownloadPreviewUrl(attachmentSrc) ? attachmentSrc : undefined
+  const referenceSrc = fileResourceSrc ?? url
+  // data: 内嵌图没有可复制的地址，不提供菜单。
+  if (!fileResourceSrc && !/^(https?|mention):/i.test(url)) return null
 
   return (
     <PopoverPrimitive.Root>
@@ -59,17 +66,23 @@ function ImagePreviewActions({
         sideOffset={8}
         className="z-[60] w-44 rounded-lg bg-white p-1.5 shadow-lg ring-1 ring-black/5"
       >
-        <MenuButton onClick={() => void downloadPreviewFile(attachmentSrc, filename)}>
-          <Download size={16} className="shrink-0 text-slate-400" />
-          <span>下载图片</span>
-        </MenuButton>
+        {fileResourceSrc && (
+          <MenuButton onClick={() => void downloadPreviewFile(fileResourceSrc, filename)}>
+            <Download size={16} className="shrink-0 text-slate-400" />
+            <span>下载图片</span>
+          </MenuButton>
+        )}
         <MenuButton
           closeOnClick={false}
-          onClick={() =>
-            void getFileResourceUrl(attachmentSrc, { filename })
-              .then((url) => copyLink(url))
+          onClick={() => {
+            if (!fileResourceSrc) {
+              void copyLink(url)
+              return
+            }
+            void getFileResourceUrl(fileResourceSrc, { filename })
+              .then((resolved) => copyLink(resolved))
               .catch((cause) => toast.error(errorText(cause, '文件链接不可用')))
-          }
+          }}
         >
           {copiedLink ? (
             <Check size={16} />
@@ -82,7 +95,7 @@ function ImagePreviewActions({
           closeOnClick={false}
           onClick={() =>
             void copyReference(
-              buildFileReferenceMarkdown(filename || '图片', attachmentSrc, { image: true }),
+              buildFileReferenceMarkdown(filename || '图片', referenceSrc, { image: true }),
             )
           }
         >
@@ -180,7 +193,13 @@ export function ImagePreviewContent({
         onClose={onClose}
         nested={nested}
         tone="white"
-        actions={<ImagePreviewActions attachmentSrc={attachmentSrc} filename={effectiveFilename} />}
+        actions={
+          <ImagePreviewActions
+            url={url}
+            attachmentSrc={attachmentSrc}
+            filename={effectiveFilename}
+          />
+        }
       />
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
         {unavailable ? (
