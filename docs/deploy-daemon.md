@@ -85,10 +85,10 @@ Runtime 进程供 Agent 会话使用，不参与 daemon 的 clone。
   - HTTPS：配置 credential helper（如 `gh auth login`、GCM）或 `~/.netrc`。
 - 克隆失败的具体原因见 `beecodeai daemon logs`；会话详情页的首条提示词「准备状态」也会给出提示。
 
-`beecodeai pr view/merge` 复用 daemon 主机上对应平台 CLI 的登录态：
+`beecodeai pr view/list/merge` 复用 daemon 主机上对应平台 CLI 的登录态：
 
 - GitHub → `gh`（预装并 `gh auth login`）；
-- GitLab → `glab`；
+- GitLab → `glab`（需 v1.82.0+；`mr view/list --output json` 自 v1.37.0 起、`mr list --created-*` 自 v1.82.0 起，更旧的版本会以 `unknown flag` 失败）；
 - Gitea → `tea`（见 [Gitea 接入](gitea-integration.md)）。
 
 未安装或未登录时命令以明确错误失败（`not_installed` / `not_authenticated`），不会静默。
