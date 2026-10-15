@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const workerMocks = vi.hoisted(() => ({
   supervisorOptions: undefined as unknown,
+  startResult: undefined as undefined | (() => Promise<unknown>),
   renderGuardWrappers: vi.fn(),
   register: vi.fn(),
   unregister: vi.fn(),
@@ -43,6 +44,7 @@ vi.mock('../../../src/runtime/worker/runtime-worker-supervisor.js', () => ({
       workerMocks.supervisorOptions = options
     }
     async start(): Promise<unknown> {
+      if (workerMocks.startResult) return workerMocks.startResult()
       return {
         port: 4321,
         result: {
@@ -74,6 +76,7 @@ import { RuntimeWorkerFaultInjectionUnavailableError } from '../../../src/runtim
 const dirs: string[] = []
 
 afterEach(() => {
+  workerMocks.startResult = undefined
   for (const dir of dirs.splice(0)) {
     try {
       chmodSync(dir, 0o700)
@@ -350,6 +353,96 @@ describe('Worker data root env', () => {
       else process.env.BEECODEAI_DIR = previousDir
       if (previousEnv === undefined) delete process.env.BEECODEAI_ENV
       else process.env.BEECODEAI_ENV = previousEnv
+    }
+  })
+})
+
+describe('abortable Worker startup', () => {
+  function controllableSignal() {
+    const listeners = new Set<() => void>()
+    const signal = {
+      aborted: false,
+      addEventListener: (_type: string, listener: () => void) => {
+        listeners.add(listener)
+      },
+      removeEventListener: (_type: string, listener: () => void) => {
+        listeners.delete(listener)
+      },
+    }
+    return {
+      signal: signal as unknown as AbortSignal,
+      listenerCount: () => listeners.size,
+    }
+  }
+
+  function baseOptions(workdir: string, signal?: AbortSignal) {
+    return {
+      registry: {
+        failWorkerSession: vi.fn(),
+        projectWorkerMessages: vi.fn(),
+      } as never,
+      scope: {
+        sessionId: 586789,
+        attachPid: vi.fn(),
+        waitUntilEmpty: vi.fn(),
+        kill: vi.fn(),
+        close: vi.fn(),
+      },
+      serverUrl: 'https://server.example.test',
+      sessionId: 586789,
+      taskId: 1019,
+      agentId: 529838,
+      workdir,
+      context: undefined,
+      providerEnv: {},
+      runtimeSessionId: undefined,
+      runtimeType: 'goose' as const,
+      signal,
+    }
+  }
+
+  it('kills a slow Worker startup on abort instead of waiting out the startup timeout', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'worker-abort-'))
+    dirs.push(dataDir)
+    const previousDir = process.env.BEECODEAI_DIR
+    process.env.BEECODEAI_DIR = dataDir
+    setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
+    workerMocks.unregister.mockClear()
+    const abort = new AbortController()
+    let startCalled = false
+    workerMocks.startResult = () => {
+      startCalled = true
+      return new Promise(() => undefined)
+    }
+
+    try {
+      const pending = createRuntimeWorkerSession(baseOptions(dataDir, abort.signal))
+      await vi.waitFor(() => expect(startCalled).toBe(true))
+      abort.abort()
+
+      // 不等到 45s/165s：abort 立即让 startup 失败并终止 worker。
+      await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+      expect(workerMocks.unregister).toHaveBeenCalled()
+    } finally {
+      if (previousDir === undefined) delete process.env.BEECODEAI_DIR
+      else process.env.BEECODEAI_DIR = previousDir
+    }
+  })
+
+  it('removes the abort listener once startup settles', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'worker-abort-cleanup-'))
+    dirs.push(dataDir)
+    const previousDir = process.env.BEECODEAI_DIR
+    process.env.BEECODEAI_DIR = dataDir
+    setRuntimeWorkerDaemonBaseUrl('http://127.0.0.1:3000')
+    const { signal, listenerCount } = controllableSignal()
+
+    try {
+      await createRuntimeWorkerSession(baseOptions(dataDir, signal))
+      expect(listenerCount()).toBe(0)
+    } finally {
+      if (previousDir === undefined) delete process.env.BEECODEAI_DIR
+      else process.env.BEECODEAI_DIR = previousDir
     }
   })
 })

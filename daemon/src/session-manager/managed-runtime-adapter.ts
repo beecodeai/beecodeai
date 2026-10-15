@@ -82,6 +82,8 @@ export interface OpenManagedRuntimeOptions {
     runtimeSessionId: string | undefined
     runtimeType: ManagedRuntimeType
     initialization?: WorkerInitialization
+    /** 会话 abort 信号：prepare 被取消时终止正在启动的 Worker。 */
+    signal?: AbortSignal
     onScopeCleanup(sessionId: number): void
   }): Promise<ManagedWorker>
   createScope(sessionId: number): Promise<RuntimeResourceScope>
@@ -207,6 +209,7 @@ export async function openManagedRuntime(
       runtimeSessionId: options.runtimeSessionId ?? undefined,
       runtimeType: options.materialization.context.agent.runtimeType,
       initialization: options.initialization,
+      signal: options.signal,
       onScopeCleanup: unregisterScope,
     })
     throwIfAborted(options.signal)

@@ -432,6 +432,63 @@ describe('WorkerSession', () => {
     },
   )
 
+  it('falls back to a dead terminal when the graceful drain exceeds its bound', async () => {
+    let releaseMessages!: () => void
+    const closed = new Promise<void>((resolve) => {
+      releaseMessages = resolve
+    })
+    async function* messages() {
+      yield {
+        raw: { type: 'TurnStarted' },
+        normalized: [],
+        rawContentType: 'control_fact' as const,
+      }
+      // interrupt 不让 turn 收口；只有 native close 才结束输出流。
+      await closed
+    }
+    const writer = { append: vi.fn(() => ({ committedThrough: 3 })), close: vi.fn() }
+    const session = {
+      runtimeSessionId: 'pi-1',
+      messages,
+      prompt: vi.fn().mockResolvedValue({ disposition: 'accepted' }),
+      interrupt: vi.fn(async () => {}),
+      close: vi.fn(async () => releaseMessages()),
+    }
+    const worker = new WorkerSession({
+      session: session as never,
+      runtimeType: 'pi',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+      closeTurnDrainTimeoutMs: 30,
+    })
+    worker.startOutputConsumer()
+    await worker.input({ inputId: 'w:drain', text: 'long turn' })
+    await vi.waitFor(() => expect(writer.append).toHaveBeenCalledTimes(2))
+
+    await expect(
+      worker.close({
+        closeInfo: {
+          closeCause: 'task_lifecycle',
+          status: 'turn-running',
+          lastActiveAt: 10,
+          lastTurnAt: 9,
+          lastRuntimeOutputAt: 8,
+        },
+      }),
+    ).rejects.toThrow('active turn graceful drain timed out')
+
+    const terminalCall = writer.append.mock.calls.find(
+      ([raw]) => JSON.parse(raw.content).type === 'SessionTerminated',
+    )
+    expect(terminalCall).toBeDefined()
+    expect(JSON.parse(terminalCall![0].content)).toMatchObject({
+      type: 'SessionTerminated',
+      reason: 'dead',
+      code: 'RUNTIME_WORKER_CLOSE_FAILED',
+      inFlightTurnId: expect.any(Number),
+    })
+  })
+
   it('interrupt waits until the active turn terminal is durable', async () => {
     let releaseInterruptedTurn!: () => void
     const interrupted = new Promise<void>((resolve) => {

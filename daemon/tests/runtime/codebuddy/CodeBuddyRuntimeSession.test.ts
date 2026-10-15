@@ -10,6 +10,7 @@ vi.mock('@tencent-ai/agent-sdk', () => ({
 }))
 
 import { CodeBuddyRuntimeSession } from '../../../src/runtime/codebuddy/CodeBuddyRuntimeSession'
+import { RuntimeInterruptFailedError } from '../../../src/runtime/worker/worker-protocol'
 
 interface MockSessionConfig {
   turns?: Array<Array<Record<string, unknown>>>
@@ -451,5 +452,45 @@ describe('CodeBuddyRuntimeSession continuous Session API', () => {
         .some((message) => message.terminal_reason === 'aborted_streaming'),
     ).toBe(false)
     await vi.waitFor(() => expect(fake.close).toHaveBeenCalledOnce())
+  })
+
+  it('fails the interrupt when the agent run never becomes interruptable', async () => {
+    config.turns = [[{ type: 'assistant', message: { id: 'a1', role: 'assistant', content: [] } }]]
+    const session = makeSession({ interruptReadyTimeoutMs: 20 })
+    const drained = drainOutputs(session)
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'stuck run' })
+
+    await expect(session.interrupt()).rejects.toBeInstanceOf(RuntimeInterruptFailedError)
+    expect(fake.interrupt).not.toHaveBeenCalled()
+
+    await session.close()
+    await drained
+  })
+
+  it('does not dispatch interrupt when the turn ends normally while the request is pending', async () => {
+    let releaseResult!: () => void
+    const resultGate = new Promise<void>((resolve) => {
+      releaseResult = resolve
+    })
+    config.turns = [[{ type: 'assistant', message: { id: 'a1', role: 'assistant', content: [] } }]]
+    fake.stream.mockImplementationOnce(() =>
+      (async function* () {
+        yield config.turns![0][0]
+        await resultGate
+        yield { type: 'result', subtype: 'success', result: 'done', is_error: false }
+      })(),
+    )
+    const session = makeSession({ interruptReadyTimeoutMs: 1_000 })
+    const drained = drainOutputs(session)
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'normal turn' })
+
+    const interrupting = session.interrupt()
+    await tick()
+    releaseResult()
+    await interrupting
+
+    expect(fake.interrupt).not.toHaveBeenCalled()
+    await session.close()
+    await drained
   })
 })
