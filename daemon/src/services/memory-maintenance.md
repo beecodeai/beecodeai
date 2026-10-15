@@ -43,7 +43,7 @@
    程序会校验：来源是用户评论、`--source-text` 是评论里的逐字子串、content 与 source-text 的相似度 ≥0.67、字段限额、唯一约束。校验不通过就改，不要绕过。
 5. **审批**：三类草稿都由 reviewer 审批，`beecodeai memory review <id> --accept` 后生效，`--reject` 软删除；单 Agent 自审；只审本任务产生的草稿。accept 返回 `MEMORY_SCOPE_FULL` / `MEMORY_REINFORCE_LIMIT` 时，先 forget 低价值条目再 accept。
 6. **已有同一条规则**：跨任务 → `memory record --reinforce <id>`（禁止同任务自强化），写成草稿、reviewer accept 后从 unverified 升 verified；强化是给以后的自己留线索，让同一规则更容易被想起。本任务内再次出现 → 忽略。
-7. **记错或规则失效** → `memory record --forget <id>`（锚定用户说「忘掉 / 推翻」的那条评论，写成草稿，accept 后生效；目标可以是 quote 或某条 reinforce）。改规则：新建一条取代它，再 forget 旧条。普通 Agent 不删除。
+7. **记错或规则失效** → `memory record --forget <id>`（锚定用户说「忘掉 / 推翻」的那条评论，或一条更正确的用户原话，写成草稿，accept 后生效；目标可以是 quote 或某条 reinforce）。改规则：新建一条取代它，再 forget 旧条。普通 Agent 不删除。
 8. **事实不写进记忆**；可复用的操作经验、how-to 按系统提示词「工程判断标准·知识落点」落位，不堆进独立文档。
 
 ## 四、完成条件与维护结果
