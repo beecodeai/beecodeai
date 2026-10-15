@@ -152,11 +152,11 @@ manifest 由同一次 `build-all` 的 dist 事实自动生成，不手写 buildI
 
 - `kickoff`：新 Task 首次 @Agent 后，回复包含题目给出的随机数字。
 - `follow-up-and-tool`：第一轮验证正常回复；第二轮创建指定相对路径文件并交付唯一 Workfile 引用，Verifier 经 Server 下载并检查文件包含指定数字。
-- `interrupt-and-continue`：Agent 记住数字并执行 `sleep 30`；活跃 turn 被中断后产生 canonical aborted 终态，随后仍能在同一 Session 回忆该数字。
+- `interrupt-and-continue`：Agent 记住数字并执行 `sleep 8`；活跃 turn（`turn_running` 即中断，通常仍在模型生成中）被中断后产生 canonical aborted 终态与 durable `interrupted` turn-ended，随后仍能在同一 Session 回忆该数字。本用例只覆盖「生成中中断」；「工具运行中被真正取消」（依赖工具子进程已启动的确定性信号）不在本用例覆盖范围。
 - `close-and-resume`：Agent 记住数字；Session 确实关闭并重新激活后复用同一 Session，且能回忆关闭前的数字。
-- `worker-crash-recovery`：Agent 先在完成轮次中记住数字，再执行独立的 `sleep 30`；Verifier 后台终止 current Worker，恢复后同一 Session 能回忆该数字。
-- `daemon-crash-and-resume`：Agent 先在完成轮次中记住数字，再执行独立的 `sleep 30`；Verifier 后台终止 Daemon，Computer 换代恢复后同一 Session 能回忆该数字。
-- `daemon-crash-continuation`：Agent 先在完成轮次中记住数字，再发起 `sleep 30` 的活跃轮次；Verifier 以崩溃方式重启 Daemon，新实例恢复后不再投递新消息，被中断的 turn 自动续跑并回忆该数字。
+- `worker-crash-recovery`：Agent 先在完成轮次中记住数字，再执行独立的 `sleep 8`；Verifier 后台终止 current Worker，恢复后同一 Session 能回忆该数字。
+- `daemon-crash-and-resume`：Agent 先在完成轮次中记住数字，再执行独立的 `sleep 8`；Verifier 后台终止 Daemon，Computer 换代恢复后同一 Session 能回忆该数字。
+- `daemon-crash-continuation`：Agent 先在完成轮次中记住数字，再发起 `sleep 8` 的活跃轮次；Verifier 以崩溃方式重启 Daemon，新实例恢复后不再投递新消息，被中断的 turn 自动续跑并回忆该数字。
 - `daemon-graceful-continuation`：同 `daemon-crash-continuation`，但以优雅停机方式重启 Daemon（与 SIGTERM/systemctl restart 相同的 drain 路径），验证被中断的 turn 自动续跑并回忆该数字。
 
 `quick` 运行前四题，`full` 运行全部八题。每题使用 `1000`–`9999` 的随机数字；需要回忆的后续
