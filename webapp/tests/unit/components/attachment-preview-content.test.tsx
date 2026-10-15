@@ -747,8 +747,37 @@ describe('ImagePreviewContent Workfile state', () => {
     expect(mockCopy).toHaveBeenCalledWith('![图片](mention://attachment/7.png)')
   })
 
-  it('hides the image menu when there is no file reference', () => {
-    render(<ImagePreviewContent url="https://example.com/photo.png" onClose={vi.fn()} />)
+  it('copies the raw address when an image has no canonical file reference', () => {
+    render(
+      <ImagePreviewContent
+        url="https://example.com/photo.png"
+        filename="照片.png"
+        onClose={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    expect(screen.queryByText('下载图片')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('复制链接'))
+    expect(mockCopy).toHaveBeenCalledWith('https://example.com/photo.png')
+    fireEvent.click(screen.getByText('复制引用'))
+    expect(mockCopy).toHaveBeenCalledWith('![照片.png](https://example.com/photo.png)')
+  })
+
+  it('copies a non-canonical mention image reference for debugging', () => {
+    render(
+      <ImagePreviewContent
+        url="mention://workfile/2/2/881.png.png"
+        alt="穿透购买选项"
+        onClose={vi.fn()}
+      />,
+    )
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    fireEvent.click(screen.getByText('复制引用'))
+    expect(mockCopy).toHaveBeenCalledWith('![穿透购买选项](mention://workfile/2/2/881.png.png)')
+  })
+
+  it('hides the image menu for data URLs without a copyable address', () => {
+    render(<ImagePreviewContent url="data:image/png;base64,AAAA" onClose={vi.fn()} />)
     expect(screen.queryByLabelText('更多操作')).not.toBeInTheDocument()
   })
 })
