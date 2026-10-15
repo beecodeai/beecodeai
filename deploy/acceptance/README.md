@@ -164,6 +164,16 @@ manifest 由同一次 `build-all` 的 dist 事实自动生成，不手写 buildI
 canonical Workfile 引用。同一题对所有 Runtime 使用相同的 Runtime-neutral 题面。一次运行只允许
 一个 target、一个 Computer 和一个 profile，不跨 SHA、制品或考卷拼接结果。
 
+### 考卷变更约定
+
+- **删/放宽验收断言或场景时，必须在 PR 写明「失去的产品行为覆盖 + 由谁接手」**，否则不合并。
+  继续接受多个 `terminal_reason` 的终态断言，还要确认被测路径真的到达目标子状态（例如工具子进程
+  确实启动过），不能只看用例是否通过——过宽的断言会让「没测到」在结果上不可见。
+- 改/删既有的 Runtime 特例或行为性断言前，先查 Git 历史与相关任务记录，确认它为什么存在；
+  查不到就当它是过去的回归条件，谨慎处置（死代码类清理不适用）。
+- `run --local` **失败或超时时会强制保留现场**（daemon session store 含 `-wal`、数据库），并把保留
+  路径打印到 stderr，供事后诊断；成功时照常清理。不再依赖人「记得在 run 存活期快照」。
+
 ## 报告与判分
 
 Verifier 使用四种互斥结果：`passed`、`failed`、`unavailable`、`invalid`。只有题目 Task 已创建且
