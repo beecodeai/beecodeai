@@ -5,10 +5,17 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { startDeepSeekHarnessMockProvider } from '../../../scripts/deepseekharness-verify/assembly-probe'
-import { createDeepSeekHarnessConnection } from '../../../src/runtime/deepseekharness/client-connection'
+import {
+  createDeepSeekHarnessConnection,
+  type DeepSeekHarnessClient,
+} from '../../../src/runtime/deepseekharness/client-connection'
 import { materializeDeepSeekHarnessLaunch } from '../../../src/runtime/deepseekharness/config'
 import { DeepSeekHarnessRuntimeSession } from '../../../src/runtime/deepseekharness/DeepSeekHarnessRuntimeSession'
-import { terminateDeepSeekHarnessProcess } from '../../../src/runtime/deepseekharness/process-cleanup'
+import {
+  DEEPSEEK_HARNESS_SESSION_TIMEOUT_MS,
+  terminateDeepSeekHarnessProcess,
+  withDeepSeekHarnessTimeout,
+} from '../../../src/runtime/deepseekharness/process-cleanup'
 import { resolveDeepSeekHarnessProduct } from '../../../src/runtime/deepseekharness/version'
 import type { RuntimeOutput } from '../../../src/runtime/interface'
 import { getLoginEnvironment } from '../../../src/services/login-shell'
@@ -37,6 +44,20 @@ afterAll(async () => {
 
 function raw(outputs: RuntimeOutput[]): Array<Record<string, unknown>> {
   return outputs.map((output) => output.raw as Record<string, unknown>)
+}
+
+/**
+ * Create the DSH session before the first prompt, mirroring
+ * `createDeepSeekHarnessWorkerSession`. `session/prompt` lazily creates the agent
+ * as a fallback, but that cold path takes seconds and must not be charged to the
+ * 2s control-plane request timeout.
+ */
+async function createSession(client: DeepSeekHarnessClient, sessionId: string): Promise<void> {
+  await withDeepSeekHarnessTimeout(
+    client.request('session/create', { sessionId }),
+    'session/create',
+    DEEPSEEK_HARNESS_SESSION_TIMEOUT_MS,
+  )
 }
 
 describe('DeepSeek Harness input consumption', () => {
@@ -82,9 +103,11 @@ describe('DeepSeek Harness input consumption', () => {
           connection.client.onClose(handler)
         },
       }
+      const runtimeSessionId = randomUUID()
+      await createSession(connection.client, runtimeSessionId)
       const session = new DeepSeekHarnessRuntimeSession({
         sessionId: 1,
-        runtimeSessionId: randomUUID(),
+        runtimeSessionId,
         client: client as never,
         proc: connection.proc,
       })
@@ -170,9 +193,11 @@ describe('DeepSeek Harness input consumption', () => {
           connection.client.onClose(handler)
         },
       }
+      const runtimeSessionId = randomUUID()
+      await createSession(connection.client, runtimeSessionId)
       const session = new DeepSeekHarnessRuntimeSession({
         sessionId: 2,
-        runtimeSessionId: randomUUID(),
+        runtimeSessionId,
         client: client as never,
         proc: connection.proc,
       })
@@ -254,9 +279,11 @@ describe('DeepSeek Harness input consumption', () => {
           connection.client.onClose(handler)
         },
       }
+      const runtimeSessionId = randomUUID()
+      await createSession(connection.client, runtimeSessionId)
       const session = new DeepSeekHarnessRuntimeSession({
         sessionId: 3,
-        runtimeSessionId: randomUUID(),
+        runtimeSessionId,
         client: client as never,
         proc: connection.proc,
       })
