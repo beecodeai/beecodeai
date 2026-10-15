@@ -179,7 +179,6 @@ describe('Pi Worker adapter', () => {
               reasoning: true,
               input: ['text', 'image'],
               cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-              contextWindow: 1_000_000,
               maxTokens: 32_768,
             },
           ],
@@ -187,6 +186,15 @@ describe('Pi Worker adapter', () => {
       },
     })
     expect(JSON.stringify(modelsJson)).not.toContain('secret')
+    expect(modelsJson.providers.deepseek.models[0]).not.toHaveProperty('contextWindow')
+  })
+
+  it('writes the declared context window without touching the output limit', async () => {
+    const cfg = config({ contextWindow: 700_000 })
+    await createPiWorkerSession(cfg)
+    const modelsJson = JSON.parse(readFileSync(join(cfg.piAgentDir!, 'models.json'), 'utf8'))
+    expect(modelsJson.providers.deepseek.models[0].contextWindow).toBe(700_000)
+    expect(modelsJson.providers.deepseek.models[0].maxTokens).toBe(32_768)
   })
 
   it.each([

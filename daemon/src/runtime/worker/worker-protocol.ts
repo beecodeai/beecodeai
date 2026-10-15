@@ -29,6 +29,8 @@ export const WorkerStartConfigSchema = z
     deepseekHarnessPatch: z.string().min(1).optional(),
     provider: z.string().min(1).optional(),
     modelId: z.string().min(1).optional(),
+    /** 本会话模型声明的上下文窗口（tokens）；缺省表示未声明，由 Runtime 自身默认值决定。 */
+    contextWindow: z.number().int().positive().safe().optional(),
     providerEnv: z.record(z.string(), z.string()).optional(),
     modelApi: z.enum(['anthropic.messages', 'openai.chat', 'openai.responses']).optional(),
     modelProviderId: z.number().int().positive().safe().optional(),

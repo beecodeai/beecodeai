@@ -157,6 +157,7 @@ function buildPi(
       modelId: model.modelId,
       providerEnv: model.extraEnv,
       piAgentDir,
+      ...(model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow }),
     })
   }
   // pi 的 --append-system-prompt 走文件路径：46KB 提示词超 Windows 32K 命令行上限，
