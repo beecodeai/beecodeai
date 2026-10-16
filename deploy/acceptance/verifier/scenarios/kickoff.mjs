@@ -12,7 +12,7 @@ import {
 export const name = 'kickoff'
 
 export async function run(context, prompts) {
-  const state = await createCaseTask(context, name)
+  const state = await createCaseTask(context)
   await postPrompt(context, state, prompts.kickoff)
   await waitForSession(context, state)
   const observer = await openSessionObserver(context, state.sessionId)

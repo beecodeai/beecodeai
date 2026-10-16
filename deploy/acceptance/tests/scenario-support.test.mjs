@@ -170,3 +170,25 @@ test('waits for a Session event only after the supplied observer frame cursor', 
     event,
   )
 })
+
+test('does not leak the scenario name into the acceptance task title', async () => {
+  const created = []
+  const context = {
+    repoId: 7,
+    client: {
+      createTask: async (params) => {
+        created.push(params)
+        return { id: 42 }
+      },
+    },
+  }
+
+  const state = await scenarioSupport.createCaseTask(context)
+
+  assert.equal(state.taskId, 42)
+  assert.equal(created.length, 1)
+  assert.equal(created[0].title, 'Runtime standard test')
+  // 场景名会诱导 Agent 按场景语义行动（任务 44123 的 "interrupt-and-continue"），不得进入任务标题。
+  assert.equal(created[0].title.includes('interrupt-and-continue'), false)
+  assert.equal(created[0].title.includes('kickoff'), false)
+})

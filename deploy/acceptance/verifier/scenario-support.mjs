@@ -6,10 +6,12 @@ import {
   waitForProductFact,
 } from './product-facts.mjs'
 
-export async function createCaseTask(context, name) {
+export async function createCaseTask(context) {
   const task = await context.client.createTask({
     repoId: context.repoId,
-    title: `Runtime standard test: ${name}`,
+    // 任务标题不写入场景名：Agent 会把场景名当作行为提示（见任务 44123），
+    // 例如 "interrupt-and-continue" 会诱导它「继续被中断的工作」。场景名保留在报告里。
+    title: 'Runtime standard test',
   })
   if (!Number.isSafeInteger(task.id)) throw new Error('task/create returned no canonical id')
   return { taskId: task.id, lastEventId: 0 }
