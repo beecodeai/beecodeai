@@ -14,11 +14,15 @@ const DB_PATH_ENV = 'BEECODEAI_DB_PATH'
 describe('resolveDbPath 环境隔离', () => {
   let prevDbPath: string | undefined
   let prevEnv: string | undefined
+  let prevDir: string | undefined
 
   beforeEach(() => {
     vi.resetModules()
     prevDbPath = process.env[DB_PATH_ENV]
     prevEnv = process.env.BEECODEAI_ENV
+    // 本用例验证按 ENV 推导的路径；显式数据目录覆盖会屏蔽 ENV，先摘掉再还原。
+    prevDir = process.env.BEECODEAI_DIR
+    delete process.env.BEECODEAI_DIR
   })
 
   afterEach(() => {
@@ -26,6 +30,8 @@ describe('resolveDbPath 环境隔离', () => {
     else process.env[DB_PATH_ENV] = prevDbPath
     if (prevEnv === undefined) delete process.env.BEECODEAI_ENV
     else process.env.BEECODEAI_ENV = prevEnv
+    if (prevDir === undefined) delete process.env.BEECODEAI_DIR
+    else process.env.BEECODEAI_DIR = prevDir
   })
 
   async function callResolveDbPath() {
