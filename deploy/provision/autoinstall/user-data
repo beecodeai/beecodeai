@@ -1,8 +1,9 @@
 #cloud-config
 # BeeCodeAI 新机自动安装配置，放在装机 U 盘的 CIDATA 分区。
 # 官方 Ubuntu Desktop ISO（当前交付用 24.04.5）原样不改；本文件与 ISO 版本无关。
-# early-commands 在安装前探测唯一目标盘并派生唯一 hostname，写回 /autoinstall.yaml，
-# 安装器会重读该文件，因此动态选盘与 hostname 在安装期生效。
+# early-commands 在安装前探测唯一目标盘、派生唯一 hostname、按磁盘大小定 / 尺寸、按内存定 swap，
+# 写回 /autoinstall.yaml；安装器会重读该文件，因此选盘 / hostname / 分区尺寸都在安装期生效。
+# 分区契约见 deploy/provision/README.md「目标机分区规格」（单位一律 GiB）。
 autoinstall:
   version: 1
   locale: zh_CN.UTF-8
@@ -34,11 +35,14 @@ autoinstall:
       import yaml
 
       BAD_SERIALS = {"", "0", "none", "default string", "to be filled by o.e.m.", "not specified", "system serial number"}
+      MIN_HOME_GIB = 16
+      # 盘 >= BIG_DISK_GIB 用 150G /，否则 100G（阈值与尺寸都用 GiB）
+      BIG_DISK_GIB = 400
 
 
       def eligible_disks():
           out = subprocess.check_output(
-              ["lsblk", "--json", "--nodeps", "--output", "PATH,TYPE,RM,TRAN"],
+              ["lsblk", "--json", "--bytes", "--nodeps", "--output", "PATH,TYPE,RM,TRAN,SIZE"],
               text=True,
           )
           disks = []
@@ -47,9 +51,19 @@ autoinstall:
                   continue
               if dev.get("rm") or dev.get("tran") == "usb":
                   continue
-              if isinstance(dev.get("path"), str):
-                  disks.append(dev["path"])
+              path = dev.get("path")
+              size = dev.get("size")
+              if isinstance(path, str) and isinstance(size, int):
+                  disks.append((path, size))
           return sorted(disks)
+
+
+      def memtotal_gib():
+          with open("/proc/meminfo", encoding="utf-8") as handle:
+              for line in handle:
+                  if line.startswith("MemTotal:"):
+                      return int(line.split()[1]) // 1024 // 1024
+          raise SystemExit("读不到 MemTotal")
 
 
       def hardware_serial():
@@ -78,23 +92,47 @@ autoinstall:
       def main(path):
           disks = eligible_disks()
           if len(disks) != 1:
-              raise SystemExit("需要恰好一块非 USB 目标盘，实际: " + (", ".join(disks) or "无"))
-          serial = hardware_serial() or disks[0]
+              raise SystemExit("需要恰好一块非 USB 目标盘，实际: " + (", ".join(p for p, _ in disks) or "无"))
+          disk_path, disk_bytes = disks[0]
+          disk_gib = disk_bytes // 1024 ** 3
+          swap_gib = max(memtotal_gib() // 2, 1)
+          root_gib = 150 if disk_gib >= BIG_DISK_GIB else 100
+          need_gib = 1 + swap_gib + root_gib + MIN_HOME_GIB
+          if disk_gib < need_gib:
+              raise SystemExit(
+                  f"目标盘太小：{disk_gib}GiB < 需要 {need_gib}GiB"
+                  f"（EFI 1 + swap {swap_gib} + / {root_gib} + /home >= {MIN_HOME_GIB}）"
+              )
+          serial = hardware_serial() or disk_path
           hostname = "beecodeai-" + hashlib.sha256(serial.encode()).hexdigest()[:4]
           with open(path, encoding="utf-8") as handle:
               document = yaml.safe_load(handle)
           wrapped = isinstance(document, dict) and "autoinstall" in document
           root = document["autoinstall"] if wrapped else document
           root.setdefault("identity", {})["hostname"] = hostname
+          swap_found = False
+          root_found = False
           for action in root.get("storage", {}).get("config", []):
               if action.get("id") == "disk0":
-                  action["path"] = disks[0]
+                  action["path"] = disk_path
+              if action.get("id") == "swap":
+                  action["size"] = f"{swap_gib}G"
+                  swap_found = True
+              if action.get("id") == "root":
+                  action["size"] = f"{root_gib}G"
+                  root_found = True
+          if not (swap_found and root_found):
+              raise SystemExit("storage 配置里找不到 id=swap / id=root 的分区，拒绝继续")
           text = yaml.safe_dump(document, sort_keys=False, allow_unicode=True)
           if wrapped:
               text = "#cloud-config\n" + text
           with open(path, "w", encoding="utf-8") as handle:
               handle.write(text)
-          print(f"early-command: target-disk={disks[0]} hostname={hostname} serial={serial}")
+          print(
+              "early-command:"
+              f" target-disk={disk_path} hostname={hostname} serial={serial}"
+              f" swap={swap_gib}G root={root_gib}G"
+          )
 
 
       main("/autoinstall.yaml")
@@ -166,6 +204,7 @@ autoinstall:
       - type: partition
         id: swap
         device: disk0
+        # 占位：early-command 按内存一半改写（单位 GiB）
         size: 4G
         flag: swap
       - type: format
@@ -179,7 +218,8 @@ autoinstall:
       - type: partition
         id: root
         device: disk0
-        size: 100G
+        # 占位：early-command 按盘大小改写（>=400GiB 用 150G，否则 100G）
+        size: 150G
       - type: format
         id: root-fmt
         volume: root
