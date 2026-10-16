@@ -165,6 +165,10 @@ fi
 if [[ ! -d "$OFFLINE_PACKAGES" ]]; then
   die "--offline-packages 不是目录: $OFFLINE_PACKAGES"
 fi
+# 写盘前就校验至少一个 .deb，避免写完 ISO/② 后才在 copy_offline_repo 失败，把盘毁成半成品
+if [[ -z "$(find "$OFFLINE_PACKAGES" -maxdepth 1 -name '*.deb' -print -quit)" ]]; then
+  die "--offline-packages 目录里没有 .deb: $OFFLINE_PACKAGES"
+fi
 [[ "$ISO_SLOT_GB" =~ ^[0-9]+$ && "$ISO_SLOT_GB" -gt 0 ]] || die "--iso-slot 必须是正整数（GB）"
 [[ "$(id -u)" -eq 0 ]] || die "需要 root（dd/sgdisk/mkfs/mount），请用 sudo 运行"
 for cmd in lsblk sgdisk mkfs.ext4 dd partprobe blockdev udevadm openssl python3 genisoimage \

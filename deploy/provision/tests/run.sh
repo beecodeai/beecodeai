@@ -83,6 +83,7 @@ if [[ -x "$ROOT/make-usb.sh" ]]; then
     esac
   done
   grep -q "offline-packages 必填" "$ROOT/make-usb.sh" || { echo "make-usb.sh 未强制 --offline-packages"; fail=1; }
+  grep -q "目录里没有 .deb" "$ROOT/make-usb.sh" || { echo "make-usb.sh 未在写盘前校验 deb 非空"; fail=1; }
   grep -q "genisoimage" "$ROOT/make-usb.sh" || { echo "make-usb.sh 未用 genisoimage 构建 CIDATA"; fail=1; }
   grep -q "volid" "$ROOT/make-usb.sh" || { echo "make-usb.sh 未设置 CIDATA 卷标"; fail=1; }
 fi
