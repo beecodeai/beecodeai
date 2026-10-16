@@ -82,8 +82,8 @@ function withFacts(error, context, state) {
   )
 }
 
-export async function runDaemonContinuation(context, prompts, mode, name) {
-  const state = await createCaseTask(context, name)
+export async function runDaemonContinuation(context, prompts, mode) {
+  const state = await createCaseTask(context)
   let observer
   try {
     await postPrompt(context, state, prompts.daemonRemember)
