@@ -367,6 +367,11 @@ export const memoryEntries = pgTable(
     updatedAt: timestamp('updatedAt').notNull(),
     deletedAt: timestamp('deletedAt'),
     deletedByUserId: integer('deletedByUserId'),
+    // 召回标记：被外部任务（sourceTaskId 之外）用 mention://memory 引用过。
+    firstRecalledAt: timestamp('firstRecalledAt'),
+    firstRecalledTaskId: integer('firstRecalledTaskId'),
+    lastRecalledAt: timestamp('lastRecalledAt'),
+    lastRecalledTaskId: integer('lastRecalledTaskId'),
   },
   (table) => [
     check('memoryEntries_kind', sql`${table.kind} IN ('quote','reinforce','forgot')`),

@@ -11,6 +11,7 @@ import { canUseRepo, isRepoOwnerCandidate, resolveRepoReadActor } from './repo-v
 import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { assertTaskAccess } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
+import { recordMemoryRecallFromAttachments } from './services/memory-recall.js'
 import {
   type AppliedTaskAgentChange,
   planAgentChanges,
@@ -393,6 +394,14 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   else ctx.deps.coordinator.wakeTask(input.taskId)
   for (const taskId of result.wakeTaskIds)
     if (taskId !== input.taskId) ctx.deps.coordinator.wakeTask(taskId)
+
+  // 召回：评论引用的 .md 附件正文里出现的 mention://memory 也算被引用。
+  if (attachmentRefs.length > 0)
+    await recordMemoryRecallFromAttachments(ctx.deps.db.orm, {
+      attachmentIds: attachmentRefs.map((item) => item.id),
+      citingTaskId: input.taskId,
+      attachmentDir: ctx.deps.attachmentDir,
+    })
 
   if (result.pureAgentOps && result.eventId === 0) return {}
   return commentRow(ctx.deps.db.orm, result.eventId, true)
