@@ -439,3 +439,198 @@ describe('task events --max-tokens output', () => {
     },
   )
 })
+
+describe('task recurring options', () => {
+  const createBase = ['task', 'create', '--repo-id', '2', '--title', 'T', '--source-event', '1']
+
+  it('create 手动重复：透传 isRecurring 与 recurringAgentIds，不带周期字段', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [...createBase, '--is-recurring', '--recurring-agent', '80'],
+      { id: 9 },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(requests).toHaveLength(1)
+    const body = requests[0]?.body as Record<string, unknown>
+    expect(body).toMatchObject({
+      repoId: 2,
+      title: 'T',
+      sourceEventId: 1,
+      isRecurring: true,
+      recurringAgentIds: [80],
+    })
+    expect(body).not.toHaveProperty('recurrenceRule')
+    expect(body).not.toHaveProperty('dtstart')
+  })
+
+  it('create 定时重复：透传 RRULE 与 dtstart（ISO + 偏移转 epoch ms）', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [
+        ...createBase,
+        '--is-recurring',
+        '--recurrence-rule',
+        'FREQ=DAILY;INTERVAL=1',
+        '--dtstart',
+        '2026-10-18T09:00:00+08:00',
+        '--recurring-agent',
+        '80',
+      ],
+      { id: 9 },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(requests[0]?.body).toMatchObject({
+      isRecurring: true,
+      recurrenceRule: 'FREQ=DAILY;INTERVAL=1',
+      dtstart: 1792285200000,
+      recurringAgentIds: [80],
+    })
+  })
+
+  it('create 只给 --recurring-agent 时隐式开启重复任务', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [...createBase, '--recurring-agent', '80'],
+      { id: 9 },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(requests[0]?.body).toMatchObject({ isRecurring: true, recurringAgentIds: [80] })
+  })
+
+  it('create 13 位 epoch 毫秒 dtstart 原样透传', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      [
+        ...createBase,
+        '--is-recurring',
+        '--recurrence-rule',
+        'FREQ=DAILY',
+        '--dtstart',
+        '1756512345678',
+      ],
+      { id: 9 },
+    )
+
+    expect(result.exitCode).toBe(0)
+    expect(requests[0]?.body).toMatchObject({ dtstart: 1756512345678 })
+  })
+
+  it('update --no-recurring 只透传 isRecurring=false', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['task', 'update', '--id', '9', '--no-recurring'],
+      { id: 9 },
+    )
+
+    expect(result.exitCode).toBe(0)
+    const body = requests[0]?.body as Record<string, unknown>
+    expect(body).toMatchObject({ id: 9, isRecurring: false })
+    expect(body).not.toHaveProperty('recurrenceRule')
+    expect(body).not.toHaveProperty('dtstart')
+    expect(body).not.toHaveProperty('recurringAgentIds')
+  })
+
+  it('update --clear-recurrence-rule 清空定时规则且不动 isRecurring', async () => {
+    const { result, requests } = await runWithJsonResponse(
+      ['task', 'update', '--id', '9', '--clear-recurrence-rule'],
+      { id: 9 },
+    )
+
+    expect(result.exitCode).toBe(0)
+    const body = requests[0]?.body as Record<string, unknown>
+    expect(body).toMatchObject({ id: 9, recurrenceRule: null, dtstart: null })
+    expect(body).not.toHaveProperty('isRecurring')
+  })
+
+  it.each([
+    [['--is-recurring', '--no-recurring'], '--is-recurring 与 --no-recurring 不能同时使用'],
+    [
+      ['--no-recurring', '--recurrence-rule', 'FREQ=DAILY'],
+      '--no-recurring 不能与其它重复设置选项同时使用',
+    ],
+    [
+      ['--no-recurring', '--recurring-agent', '80'],
+      '--no-recurring 不能与其它重复设置选项同时使用',
+    ],
+    [
+      ['--clear-recurrence-rule', '--recurrence-rule', 'FREQ=DAILY'],
+      '--clear-recurrence-rule 不能与 --recurrence-rule/--dtstart 同时使用',
+    ],
+    [
+      ['--clear-recurrence-rule', '--dtstart', '1756512345678'],
+      '--clear-recurrence-rule 不能与 --recurrence-rule/--dtstart 同时使用',
+    ],
+  ] as const)('update 冲突 flag 在 HTTP 前失败: %j', async (extra, message) => {
+    const { result, requests } = await runWithJsonResponse(
+      ['task', 'update', '--id', '9', ...extra],
+      { id: 9 },
+    )
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain(message)
+    expect(requests).toEqual([])
+  })
+
+  it.each([['2026-10-18'], ['20261018'], ['abc']])('--dtstart %s 在 HTTP 前失败', async (value) => {
+    const { result, requests } = await runWithJsonResponse(
+      [
+        'task',
+        'create',
+        '--repo-id',
+        '2',
+        '--title',
+        'T',
+        '--source-event',
+        '1',
+        '--dtstart',
+        value,
+      ],
+      { id: 9 },
+    )
+
+    expect(result.exitCode).toBe(1)
+    expect(result.stderr).toContain('--dtstart 需要 ISO 8601 日期时间')
+    expect(requests).toEqual([])
+  })
+
+  it('task get 默认输出读回重复设置并把时间归一为 ISO', async () => {
+    const { result } = await runWithJsonResponse(['task', 'get', '--id', '9'], {
+      id: 9,
+      isRecurring: true,
+      recurrenceRule: 'FREQ=DAILY',
+      dtstart: 1756512345678,
+      recurringAgentIds: [80],
+      nextRunAt: 1756598745000,
+    })
+
+    expect(result.exitCode).toBe(0)
+    const decoded = decode(result.stdout.trim()) as Record<string, unknown>
+    expect(decoded).toMatchObject({
+      isRecurring: true,
+      recurrenceRule: 'FREQ=DAILY',
+      recurringAgentIds: [80],
+    })
+    expect(decoded.dtstart).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+    expect(decoded.nextRunAt).toMatch(/^\d{4}-\d{2}-\d{2}T/)
+  })
+
+  it('task list 默认投影带 isRecurring', async () => {
+    const { result } = await runWithJsonResponse(['task', 'list'], {
+      items: [
+        {
+          id: 1,
+          title: 'A',
+          status: 'open',
+          workflowStage: 'discussing',
+          isRecurring: true,
+          updatedAt: 1758557943000,
+        },
+      ],
+      total: 1,
+      hasMore: false,
+      nextCursor: null,
+    })
+
+    expect(result.exitCode).toBe(0)
+    const decoded = decode(result.stdout.trim()) as { items: Array<Record<string, unknown>> }
+    expect(decoded.items[0]?.isRecurring).toBe(true)
+  })
+})
