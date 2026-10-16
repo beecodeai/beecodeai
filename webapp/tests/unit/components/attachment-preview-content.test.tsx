@@ -223,7 +223,7 @@ describe('MarkdownContent central Attachment links', () => {
     })
   })
 
-  it('shows a clear unavailable state when a Workfile image cannot be read', () => {
+  it('shows the fallback when a Workfile image cannot be read', () => {
     const ref = 'mention://workfile/12/346.png'
     render(
       <MarkdownContent
@@ -234,8 +234,29 @@ describe('MarkdownContent central Attachment links', () => {
 
     fireEvent.error(screen.getByAltText('截图'))
 
-    expect(screen.getByText('工作区文件当前不可用')).toBeInTheDocument()
+    expect(screen.getByText('无法预览此图片')).toBeInTheDocument()
     expect(screen.queryByAltText('截图')).not.toBeInTheDocument()
+  })
+
+  it('shows the fallback for an attachment image that fails to decode and keeps the preview clickable', () => {
+    const ref = 'mention://attachment/7.heic'
+    const onPreviewRequest = vi.fn()
+    render(
+      <MarkdownContent
+        content={`![照片](${ref})`}
+        enableImagePreview
+        onPreviewRequest={onPreviewRequest}
+        fileAccessPaths={{ [ref]: downloadUrl(ref) }}
+      />,
+    )
+
+    fireEvent.error(screen.getByAltText('照片'))
+
+    expect(screen.getByText('无法预览此图片')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('无法预览此图片'))
+    expect(onPreviewRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'image', attachmentSrc: ref }),
+    )
   })
 })
 
@@ -608,12 +629,12 @@ describe('TextAttachmentPreviewContent central actions', () => {
   })
 })
 
-describe('ImagePreviewContent Workfile state', () => {
+describe('ImagePreviewContent fallback state', () => {
   beforeEach(() => {
     mockCopy.mockClear()
   })
 
-  it('replaces a failed live image with an unavailable message', () => {
+  it('shows the fallback for a failed live image', () => {
     render(
       <ImagePreviewContent
         url="https://server.test/api/workfile/12/346.png"
@@ -625,7 +646,25 @@ describe('ImagePreviewContent Workfile state', () => {
 
     fireEvent.error(screen.getByAltText('截图'))
 
-    expect(screen.getByText('工作区文件当前不可用')).toBeInTheDocument()
+    expect(screen.getByText('无法预览此图片')).toBeInTheDocument()
+  })
+
+  it('shows the fallback and keeps the download entry for an undecodable attachment', () => {
+    render(
+      <ImagePreviewContent
+        url="https://server.test/api/attachment/7.heic"
+        attachmentSrc="mention://attachment/7.heic"
+        filename="照片.heic"
+        alt="照片"
+        onClose={vi.fn()}
+      />,
+    )
+
+    fireEvent.error(screen.getByAltText('照片'))
+
+    expect(screen.getByText('无法预览此图片')).toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    expect(screen.getByText('下载图片')).toBeInTheDocument()
   })
 
   it('shows title navigation in a white toolbar and switches only through its buttons', () => {

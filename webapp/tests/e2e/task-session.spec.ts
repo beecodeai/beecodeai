@@ -74,7 +74,7 @@ test('Workfile preview reads live text, images, and unavailable state through Se
   await imageResponsePromise
   await expect(eventList.getByRole('button', { name: '实时截图' })).toBeVisible()
   await expect(eventList.getByText('文件加载中…')).toHaveCount(0)
-  await expect(eventList.getByText('工作区文件当前不可用')).toHaveCount(1)
+  await expect(eventList.getByText('无法预览此图片')).toHaveCount(1)
 
   await eventList.getByRole('link', { name: '实时报告' }).click()
   await expect(preview).toContainText('第一版内容')
@@ -89,7 +89,7 @@ test('Workfile preview reads live text, images, and unavailable state through Se
   await expect(preview.getByAltText('实时截图')).toBeVisible()
   await page.getByRole('button', { name: '关闭预览' }).click()
 
-  await expect(page.getByText('工作区文件当前不可用')).toBeVisible()
+  await expect(page.getByText('无法预览此图片')).toBeVisible()
 })
 
 test('Task agent sheet mentions non-members without exposing membership mutation', async ({

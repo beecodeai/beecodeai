@@ -6,7 +6,6 @@ import { toast } from 'sonner'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
 import {
-  fileResourceKind,
   getFileResourceUrl,
   isFileResourceUrl,
   withExtensionFallback,
@@ -203,7 +202,7 @@ export function ImagePreviewContent({
       />
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
         {unavailable ? (
-          <p className="text-sm text-slate-500">工作区文件当前不可用</p>
+          <p className="text-sm text-slate-500">无法预览此图片</p>
         ) : !resolvedUrl ? (
           <p className="text-sm text-slate-500">文件加载中…</p>
         ) : (
@@ -242,9 +241,7 @@ export function ImagePreviewContent({
                     className="max-h-full max-w-full select-none object-contain"
                     draggable={false}
                     onError={
-                      fileResourceKind(attachmentSrc) === 'workfile'
-                        ? () => setUnavailable(true)
-                        : undefined
+                      isFileResourceUrl(attachmentSrc) ? () => setUnavailable(true) : undefined
                     }
                   />
                 </TransformComponent>
