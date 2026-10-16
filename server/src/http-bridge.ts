@@ -16,7 +16,6 @@ import { publicRpcError } from './http-observability.js'
 import { authenticateRpcRequest } from './human-request-auth.js'
 import { serializeJson } from './json-response.js'
 import { type RepoReadActor, requireRepoReadActor } from './repo-visibility.js'
-import { emitRequestFact } from './request-fact.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
 import { REQUEST_ORIGIN_HEADER, resolveRequestOrigin } from './request-origin.js'
 import { makeHandlerCtx } from './rpc.js'
@@ -83,14 +82,6 @@ export function toNodeHandler(
             serialized.bytes,
             serialized.text,
           )
-          emitRequestFact({
-            endpointRole: 'server',
-            requestId,
-            method: req.method,
-            path: url.pathname,
-            status,
-            at: Date.now(),
-          })
           return
         }
         if (!req.headers['content-type']?.startsWith('multipart/form-data')) {
@@ -115,25 +106,9 @@ export function toNodeHandler(
             serialized.bytes,
             serialized.text,
           )
-          emitRequestFact({
-            endpointRole: 'server',
-            requestId,
-            method: req.method,
-            path: url.pathname,
-            status,
-            at: Date.now(),
-          })
           return
         }
-        const status = await handleAttachmentStreamUpload(req, res, deps, requestId, actor)
-        emitRequestFact({
-          endpointRole: 'server',
-          requestId,
-          method: req.method,
-          path: url.pathname,
-          status,
-          at: Date.now(),
-        })
+        await handleAttachmentStreamUpload(req, res, deps, requestId, actor)
         return
       }
       const headers = new Headers()
@@ -189,14 +164,6 @@ export function toNodeHandler(
           signal: requestController.signal,
         }),
       )
-      emitRequestFact({
-        endpointRole: 'server',
-        requestId,
-        method: req.method ?? 'GET',
-        path: url.pathname,
-        status: response.status,
-        at: Date.now(),
-      })
       const responseHeaders: Record<string, string> = {}
       response.headers.forEach((value, key) => {
         responseHeaders[key] = value

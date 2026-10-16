@@ -2,13 +2,12 @@ import { randomUUID } from 'node:crypto'
 import type { Hono } from 'hono'
 import { MAX_BODY_BYTES } from '../http-body'
 import { jsonResponse, serializeJson } from '../json-response'
-import { emitRequestFact } from '../request-fact'
 import { logHttpIn, logHttpOut } from '../request-logger'
 
 /**
  * Daemon 的共享 HTTP 入口：本地 Bun.serve listener 与隧道 h2 server 复用同一实现。
  *
- * 负责请求体上限、in/out 日志、request fact 与兜底 500；业务处理交给 Hono app.fetch。
+ * 负责请求体上限、in/out 日志与兜底 500；业务处理交给 Hono app.fetch。
  */
 export async function handleDaemonRequest(app: Hono, request: Request): Promise<Response> {
   const requestId = request.headers.get('X-Request-Id')?.trim() || randomUUID()
@@ -51,14 +50,6 @@ export async function handleDaemonRequest(app: Hono, request: Request): Promise<
     )
     response = failure.response
   }
-  emitRequestFact({
-    endpointRole: 'daemon',
-    requestId,
-    method,
-    path,
-    status: response.status,
-    at: Date.now(),
-  })
   return response
 }
 

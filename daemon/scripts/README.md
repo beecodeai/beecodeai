@@ -78,8 +78,6 @@ RUNTIME_WORKER_VERIFY_CGROUP_ROOT=/sys/fs/cgroup/system.slice/beecodeai-daemon-v
 ## 环境变量
 
 - `BEECODEAI_DB_PATH`：覆盖 DB 路径（默认跟随 `BEECODEAI_ENV`，未设则 dev→`data/`）
-- `BEECODEAI_VERIFY_PROVIDER`：覆盖 provider id（默认 `mimopro-openai`）
-- `VERIFY_CLAUDE_MODEL`：`verify-claude-result.ts` 合法基线模型（默认 `deepseek-v4-pro`，按 `ANTHROPIC_BASE_URL` 代理支持的模型调整）
 
 ## 安全
 

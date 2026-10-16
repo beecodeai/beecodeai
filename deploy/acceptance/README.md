@@ -75,7 +75,13 @@ node deploy/acceptance/bin/beecodeai-runtime-test.mjs run --local \
 ```
 
 本地环境的 Server、Webapp、Daemon 输出会分别追加到本轮报告目录的 `server.log`、`webapp.log`、
-`daemon.log`。
+`daemon.log`。环境启动并播种后会自动跑一次 **CLI 端点路由校验**：`task list` → Server、
+`runtime list` / `daemon resource` → Daemon，正确端点恰好命中 1 次、错误端点 0 次；证据写到报告目录的
+`cli-routing.json`。对运行中的环境也可单独重跑：
+
+```bash
+node deploy/acceptance/bin/check-cli-routing.mjs --manifest <报告目录>/environment.json
+```
 
 需要人工保留环境时，使用前台入口：
 
