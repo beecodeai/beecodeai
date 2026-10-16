@@ -79,4 +79,12 @@ describe('TextAttachmentPreviewContent JSON 阅读态', () => {
     expect(mockCodeToHtml).not.toHaveBeenCalled()
     expect(mockGetHighlighter).not.toHaveBeenCalled()
   })
+
+  it('超大 JSON 只渲染前 512KB 并提示下载', async () => {
+    const items = Array.from({ length: 15000 }, (_, i) => '{"id":' + i + ',"name":"项目' + i + '"}')
+    renderJson('{"items":[' + items.join(',') + ']}')
+    await waitFor(() => expect(screen.getByText(/内容较大，仅预览前 512KB/)).toBeInTheDocument())
+    const pre = [...document.querySelectorAll('pre')].find((p) => p.textContent?.includes('items'))
+    expect((pre?.textContent ?? '').length).toBeLessThanOrEqual(512 * 1024)
+  })
 })

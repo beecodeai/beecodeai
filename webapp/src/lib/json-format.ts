@@ -29,3 +29,17 @@ export function formatJsonForPreview(text: string): string {
     return text
   }
 }
+
+/**
+ * 阅读态最多渲染的格式化文本长度。
+ * 超过时只渲染前面一段：格式化后的多行文本排版成本随行数增长——真机实测格式化后 3.27MB /
+ * 约 20 万行在 Android 10 WebView 上要 ~6s 才画完，会明显卡顿；截断到 512KB 约 1s。
+ */
+export const MAX_JSON_RENDER_LENGTH = 512 * 1024
+
+/** 按行边界截断格式化文本；返回截断后的文本和是否发生截断。 */
+export function clampJsonForRender(text: string): { text: string; truncated: boolean } {
+  if (text.length <= MAX_JSON_RENDER_LENGTH) return { text, truncated: false }
+  const cut = text.lastIndexOf('\n', MAX_JSON_RENDER_LENGTH)
+  return { text: text.slice(0, cut > 0 ? cut : MAX_JSON_RENDER_LENGTH), truncated: true }
+}

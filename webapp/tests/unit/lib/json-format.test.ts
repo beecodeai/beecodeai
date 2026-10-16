@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatJsonForPreview } from '@/lib/json-format'
+import { clampJsonForRender, formatJsonForPreview, MAX_JSON_RENDER_LENGTH } from '@/lib/json-format'
 
 describe('formatJsonForPreview', () => {
   it('保留大整数与数字字面量', () => {
@@ -29,5 +29,23 @@ describe('formatJsonForPreview', () => {
     const deep = '['.repeat(6000) + '1' + ']'.repeat(6000)
     expect(() => formatJsonForPreview(deep)).not.toThrow()
     expect(formatJsonForPreview(deep)).toBe(deep)
+  })
+})
+
+describe('clampJsonForRender', () => {
+  it('未超上限时原样返回', () => {
+    expect(clampJsonForRender('{\n  "a": 1\n}')).toEqual({
+      text: '{\n  "a": 1\n}',
+      truncated: false,
+    })
+  })
+
+  it('超长文本按行边界截断到上限以内', () => {
+    const long = ('x'.repeat(99) + '\n').repeat(10000)
+    const { text, truncated } = clampJsonForRender(long)
+    expect(truncated).toBe(true)
+    expect(text.length).toBeLessThanOrEqual(MAX_JSON_RENDER_LENGTH)
+    // 截断点落在行边界：原文本下一个字符是换行
+    expect(long[text.length]).toBe('\n')
   })
 })
