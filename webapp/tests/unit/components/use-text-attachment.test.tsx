@@ -197,6 +197,39 @@ describe('useTextAttachment', () => {
     }
   })
 
+  it('maps csv / tsv to the delimited table disposition', async () => {
+    for (const mediaType of [
+      'text/csv; charset=utf-8',
+      'text/tab-separated-values; charset=utf-8',
+    ]) {
+      mockGetMetadata.mockResolvedValue(metadata(mediaType, 100))
+      const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
+      await waitFor(() => expect(result.current.status).toBe('ready'))
+      expect(result.current).toMatchObject({
+        status: 'ready',
+        disposition: 'delimited',
+        officeUrl: accessUrl,
+      })
+    }
+  })
+
+  it('maps ods / xlsb / xlsm to the spreadsheet disposition', async () => {
+    for (const mediaType of [
+      'application/vnd.oasis.opendocument.spreadsheet',
+      'application/vnd.ms-excel.sheet.binary.macroenabled.12',
+      'application/vnd.ms-excel.sheet.macroenabled.12',
+    ]) {
+      mockGetMetadata.mockResolvedValue(metadata(mediaType, 100))
+      const { result } = renderHook(() => useTextAttachment(attachmentRef, onClose))
+      await waitFor(() => expect(result.current.status).toBe('ready'))
+      expect(result.current).toMatchObject({
+        status: 'ready',
+        disposition: 'spreadsheet',
+        officeUrl: accessUrl,
+      })
+    }
+  })
+
   it('hands an oversized Office file to external without reading a body', async () => {
     mockGetMetadata.mockResolvedValue(
       metadata(

@@ -6,15 +6,27 @@
  * - requiresDownloadChannel：openAttachment 在无预览宿主时的系统下载通道判据。
  */
 
-/** 应用内可预览的 Office 格式（与 Server 返回的 MIME 对应）。 */
-const IN_APP_OFFICE_EXTENSIONS = ['.xlsx', '.xls', '.docx', '.doc', '.pptx']
+/** 应用内可预览的表格 / Office 格式（与 Server 返回的 MIME 对应）。 */
+const IN_APP_OFFICE_EXTENSIONS = [
+  '.xlsx',
+  '.xls',
+  '.ods',
+  '.xlsb',
+  '.xlsm',
+  '.docx',
+  '.doc',
+  '.pptx',
+]
 
-/** 通用 WebView 打不开、需走系统下载的扩展名（含全部 Office 与压缩包/安装包；仅用于无预览宿主时的下载通道）。 */
+/** 通用 WebView 打不开、需走系统下载的扩展名（含全部表格/Office 与压缩包/安装包；仅用于无预览宿主时的下载通道）。 */
 export const DOWNLOAD_EXTENSIONS = [
   '.doc',
   '.docx',
   '.xls',
   '.xlsx',
+  '.ods',
+  '.xlsb',
+  '.xlsm',
   '.ppt',
   '.pptx',
   '.zip',

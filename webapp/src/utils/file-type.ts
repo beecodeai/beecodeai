@@ -13,16 +13,20 @@ export type PreviewDisposition =
   | 'image'
   | 'media'
   | 'spreadsheet'
+  | 'delimited'
   | 'docx'
   | 'doc'
   | 'pptx'
   | 'external'
 
-/** Office 预览四类的统一判据（类型收窄），供分流与 UI 复用。 */
+/**
+ * 应用内表格 / Office 文档预览的统一判据（类型收窄），供分流与 UI 复用。
+ * 这些类型都由懒加载的 office-preview-content 渲染。
+ */
 export function isOfficeDisposition(
   d: PreviewDisposition,
-): d is 'spreadsheet' | 'docx' | 'doc' | 'pptx' {
-  return d === 'spreadsheet' || d === 'docx' || d === 'doc' || d === 'pptx'
+): d is 'spreadsheet' | 'delimited' | 'docx' | 'doc' | 'pptx' {
+  return d === 'spreadsheet' || d === 'delimited' || d === 'docx' || d === 'doc' || d === 'pptx'
 }
 
 /** 文本型 application MIME 封闭集合：标准库返回 application/* 但内容是文本的类型。 */
@@ -36,6 +40,7 @@ const TEXT_APPLICATION_MIMES = new Set([
   'application/sql',
   'application/x-sh',
   'application/x-httpd-php',
+  'application/x-ndjson',
 ])
 
 /** 剥离参数，取 Content-Type 主类型（如 "text/plain; charset=utf-8" → "text/plain"）。 */
@@ -59,6 +64,8 @@ function isTextualApplicationMime(main: string): boolean {
  * - media：App 内视频/音频播放（video/*、audio/*）
  * - html：App 内 iframe 渲染网页（text/html）
  * - pdf：App 内 PDF.js 内嵌预览（application/pdf）
+ * - spreadsheet：SheetJS 表格预览（xlsx/xls/ods/xlsb/xlsm）
+ * - delimited：CSV/TSV 分隔文本，同样走表格预览
  * - external：交现有 WebView/浏览器/下载分流
  */
 export function dispositionForMediaType(mediaType: string | null | undefined): PreviewDisposition {
@@ -67,9 +74,15 @@ export function dispositionForMediaType(mediaType: string | null | undefined): P
   if (main === 'text/markdown') return 'markdown'
   if (main === 'text/html') return 'html'
   if (main === 'application/pdf') return 'pdf'
+  // 分隔文本表格必须放在 text/* 兜底之前
+  if (main === 'text/csv' || main === 'text/tab-separated-values') return 'delimited'
   if (
     main === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
-    main === 'application/vnd.ms-excel'
+    main === 'application/vnd.ms-excel' ||
+    // 宏启用 / 二进制 Excel 与 OpenDocument 表格：SheetJS 原生支持，复用表格渲染器
+    main === 'application/vnd.ms-excel.sheet.macroenabled.12' ||
+    main === 'application/vnd.ms-excel.sheet.binary.macroenabled.12' ||
+    main === 'application/vnd.oasis.opendocument.spreadsheet'
   )
     return 'spreadsheet'
   if (main === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')

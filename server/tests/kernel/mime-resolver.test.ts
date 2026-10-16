@@ -50,6 +50,22 @@ describe('resolveFileContentType', () => {
     },
   )
 
+  it.each([
+    ['file.jsonl', 'application/x-ndjson; charset=utf-8'],
+    ['file.ndjson', 'application/x-ndjson; charset=utf-8'],
+    ['file.go', 'text/x-go; charset=utf-8'],
+    ['file.kt', 'text/x-kotlin; charset=utf-8'],
+    ['file.kts', 'text/x-kotlin; charset=utf-8'],
+    ['file.swift', 'text/x-swift; charset=utf-8'],
+    ['file.rb', 'text/x-ruby; charset=utf-8'],
+    ['file.env', 'text/x-dotenv; charset=utf-8'],
+    ['file.diff', 'text/x-diff; charset=utf-8'],
+    ['file.patch', 'text/x-patch; charset=utf-8'],
+    ['file.rs', 'text/x-rust; charset=utf-8'],
+  ])('resolves expanded extension %s from the override table', (filename, expected) => {
+    expect(resolveKnownContentType(filename)).toBe(expected)
+  })
+
   it('treats unknown content containing a null byte as binary', async () => {
     const path = await fixture(new Uint8Array([0x48, 0x00, 0x69]))
     await expect(resolveFileContentType('file.unknown', path)).resolves.toBe(

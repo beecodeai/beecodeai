@@ -1,8 +1,8 @@
 /**
  * Office 附件预览内容（懒加载，默认导出）。
  *
- * 按类型分发到四个渲染器：xlsx/xls → SheetJS 表格；docx → docx-preview；
- * doc → doc-codec 结构化块；pptx → @jvmr/pptx-to-html。
+ * 按类型分发到四个渲染器：xlsx/xls/ods/xlsb/xlsm 与 csv/tsv → SheetJS 表格；
+ * docx → docx-preview；doc → doc-codec 结构化块；pptx → @jvmr/pptx-to-html。
  *
  * 全部客户端解析，字节从签名 URL 取。不可信文档的边界：
  * - docx 显式 `renderAltChunks: false`（默认 true 会用无 sandbox 的 iframe 渲染内嵌 HTML），并清理非 http(s) 链接；
@@ -15,7 +15,7 @@ import { type CSSProperties, useEffect, useRef, useState } from 'react'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 
-type OfficeKind = 'spreadsheet' | 'docx' | 'doc' | 'pptx'
+type OfficeKind = 'spreadsheet' | 'delimited' | 'docx' | 'doc' | 'pptx'
 
 interface OfficePreviewContentProps {
   kind: OfficeKind
@@ -106,15 +106,32 @@ export default function OfficePreviewContent({ kind, url, title }: OfficePreview
 
   if (state.status === 'loading') return <Centered>加载中...</Centered>
   if (state.status === 'error') return <OfficeError message={state.message} />
-  if (kind === 'spreadsheet') return <SpreadsheetView buffer={state.buffer} />
+  if (kind === 'spreadsheet') return <SpreadsheetView buffer={state.buffer} delimited={false} />
+  if (kind === 'delimited') return <SpreadsheetView buffer={state.buffer} delimited />
   if (kind === 'docx') return <DocxView buffer={state.buffer} />
   if (kind === 'doc') return <DocView buffer={state.buffer} />
   return <PptxView buffer={state.buffer} title={title} />
 }
 
 // ---------------------------------------------------------------------------
-// 表格（xlsx / xls）—— SheetJS
+// 表格（xlsx / xls / ods / xlsb / xlsm / csv / tsv）—— SheetJS
 // ---------------------------------------------------------------------------
+
+/**
+ * 分隔文本解码：UTF-8 优先；非法 UTF-8（国内 Excel 导出的 GBK/ANSI CSV）回退 GB18030。
+ * 必须先解码成字符串再交给 SheetJS：直接 type:'array' 会把 UTF-8 字节按 latin1 读，中文乱码。
+ */
+export function decodeDelimitedText(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer)
+  let text: string
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    text = new TextDecoder('gb18030').decode(bytes)
+  }
+  // type:'string' 不会剥 BOM，首个表头会带不可见字符
+  return text.startsWith('\uFEFF') ? text.slice(1) : text
+}
 
 interface SpreadsheetMerge {
   top: number
@@ -129,7 +146,7 @@ interface SheetData {
   truncated: boolean
 }
 
-function SpreadsheetView({ buffer }: { buffer: ArrayBuffer }) {
+function SpreadsheetView({ buffer, delimited }: { buffer: ArrayBuffer; delimited: boolean }) {
   const [sheets, setSheets] = useState<SheetData[] | null>(null)
   const [active, setActive] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -141,21 +158,33 @@ function SpreadsheetView({ buffer }: { buffer: ArrayBuffer }) {
         // 用 @e965/xlsx（社区维护的 SheetJS 转发包）：npm 上的官方 xlsx 停在旧版，
         // 官方 0.20.3 只在 CDN 分发；不把压缩包 vendor 进仓库。升级前先与官方 CDN 产物比对。
         const XLSX = await import('@e965/xlsx')
-        const wb = XLSX.read(new Uint8Array(buffer), { type: 'array' })
+        // 分隔文本走字符串解析（raw:true 让 CSV 单元格保持字符串，订单号/前导零/小数/日期不失真）；
+        // 二进制工作簿走 array。
+        const wb = delimited
+          ? XLSX.read(decodeDelimitedText(buffer), { type: 'string', raw: true })
+          : XLSX.read(new Uint8Array(buffer), { type: 'array' })
         const parsed: SheetData[] = wb.SheetNames.map((name) => {
           const ws = wb.Sheets[name]
+          // 先按完整 !ref 判断截断，再只把可见范围交给 sheet_to_json：
+          // 整表物化再 slice 会让大文件把所有行/列都转换一遍。
+          const full = XLSX.utils.decode_range(ws['!ref'] ?? 'A1')
+          const rowOverflow = full.e.r + 1 > MAX_ROWS
+          const colOverflow = full.e.c + 1 > MAX_COLS
           const raw = XLSX.utils.sheet_to_json(ws, {
             header: 1,
             raw: false,
             defval: '',
+            range: XLSX.utils.encode_range({
+              s: { r: 0, c: 0 },
+              e: {
+                r: Math.min(full.e.r, MAX_ROWS - 1),
+                c: Math.min(full.e.c, MAX_COLS - 1),
+              },
+            }),
           }) as unknown[][]
-          const rowOverflow = raw.length > MAX_ROWS
-          const colOverflow = raw.some((row) => row.length > MAX_COLS)
-          const matrix = raw
-            .slice(0, MAX_ROWS)
-            .map((row) =>
-              row.slice(0, MAX_COLS).map((value) => (value == null ? '' : String(value))),
-            )
+          const matrix = raw.map((row) =>
+            row.slice(0, MAX_COLS).map((value) => (value == null ? '' : String(value))),
+          )
           const merges = (ws['!merges'] ?? [])
             .filter((range) => range.s.r < MAX_ROWS && range.s.c < MAX_COLS)
             .map((range) => ({
@@ -175,7 +204,7 @@ function SpreadsheetView({ buffer }: { buffer: ArrayBuffer }) {
     return () => {
       cancelled = true
     }
-  }, [buffer])
+  }, [buffer, delimited])
 
   if (error) return <OfficeError message={error} />
   if (!sheets) return <Centered>正在解析表格...</Centered>

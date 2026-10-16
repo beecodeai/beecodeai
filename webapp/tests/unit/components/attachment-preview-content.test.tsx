@@ -16,6 +16,7 @@ vi.mock('@/utils/open-link', async (importOriginal) => ({
   openLink: vi.fn(),
 }))
 vi.mock('@/lib/shiki', () => ({
+  SHIKI_MAX_INPUT_LENGTH: 100 * 1024,
   getHighlighter: () => Promise.resolve(null),
   guessLangFromPath: () => 'text',
   resolveLang: (lang: string) => lang,

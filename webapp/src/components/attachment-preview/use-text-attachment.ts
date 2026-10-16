@@ -10,7 +10,7 @@ import {
 
 export const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024
 
-/** Office 预览上限：超过则转下载（纯 JS 解析大文件会卡顿/内存紧张）。 */
+/** 表格 / Office 预览上限：超过则转下载（纯 JS 解析大文件会卡顿/内存紧张）。 */
 export const MAX_OFFICE_PREVIEW_SIZE = 10 * 1024 * 1024
 
 /** 正文 GET 的超时（Boss 定：30 秒，超时显示错误，无 fallback） */
@@ -59,7 +59,7 @@ export type TextAttachmentState =
     }
   | {
       status: 'ready'
-      disposition: 'spreadsheet' | 'docx' | 'doc' | 'pptx'
+      disposition: 'spreadsheet' | 'delimited' | 'docx' | 'doc' | 'pptx'
       content: null
       imageUrl: null
       officeUrl: string
@@ -74,10 +74,10 @@ export type TextAttachmentState =
       error: string
     }
 
-/** Office 四类渲染入口的状态。 */
+/** 应用内表格 / Office 文档渲染入口的状态。 */
 export type OfficeTextAttachmentState = Extract<
   TextAttachmentState,
-  { disposition: 'spreadsheet' | 'docx' | 'doc' | 'pptx' }
+  { disposition: 'spreadsheet' | 'delimited' | 'docx' | 'doc' | 'pptx' }
 >
 
 /**
@@ -184,7 +184,7 @@ export function useTextAttachment(
           return
         }
         if (isOfficeDisposition(disposition)) {
-          // Office 预览：不读正文，交给懒加载渲染器按签名 URL 取数；超过上限转下载。
+          // 表格 / Office 预览：不读正文，交给懒加载渲染器按签名 URL 取数；超过上限转下载。
           window.clearTimeout(timeoutId)
           if (metadata.sizeBytes > MAX_OFFICE_PREVIEW_SIZE) {
             handToExternal(url)

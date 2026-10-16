@@ -12,9 +12,10 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { toast } from 'sonner'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer'
 import { useClipboard } from '@/hooks/use-clipboard'
+import { clampJsonForRender, formatJsonForPreview, MAX_JSON_RENDER_LENGTH } from '@/lib/json-format'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { errorText, formatErrorDetail } from '@/lib/sdk'
-import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
+import { getHighlighter, guessLangFromPath, SHIKI_MAX_INPUT_LENGTH } from '@/lib/shiki'
 import { getClient } from '@/services/agent-client'
 import { useTaskStore } from '@/services/task-store'
 import { fileResourceKind, getFileResourceUrl } from '@/utils/file-resource-url'
@@ -62,6 +63,11 @@ function HighlightedCode({ code, lang }: { code: string; lang: string }) {
 
   useEffect(() => {
     mountedRef.current = true
+    // 超长内容不做高亮：Shiki 会生成几十 MB HTML 并长时间占用主线程，移动端会卡死。
+    if (code.length > SHIKI_MAX_INPUT_LENGTH) {
+      setHtml('')
+      return
+    }
     getHighlighter()
       .then((highlighter) => {
         if (!mountedRef.current || !highlighter) return
@@ -258,6 +264,18 @@ export function TextAttachmentPreviewContent({
   // 渲染模式：Server MIME 已判定可预览；扩展名仅决定 Markdown 专用渲染与代码高亮语言
   const isMarkdown = disposition === 'markdown'
   const highlightLang = isMarkdown ? null : guessLangFromPath(target.typeFilename)
+  // JSON 阅读态做无损格式化（保留大整数），原文模式仍看 content。
+  const readingCode = useMemo(
+    () => (highlightLang === 'json' && content !== null ? formatJsonForPreview(content) : content),
+    [content, highlightLang],
+  )
+  // 超大 JSON 只渲染前一段：格式化后行数极多，低端机排版可达数秒。
+  const jsonView = useMemo(() => {
+    if (highlightLang !== 'json' || readingCode === null)
+      return { code: readingCode, truncated: false }
+    const { text, truncated } = clampJsonForRender(readingCode)
+    return { code: text, truncated }
+  }, [highlightLang, readingCode])
   // Office 预览没有「阅读 / 原文」语义；content 为 null，复制全文 / 导出 PDF 本就不显示。
   const supportsModeSwitch =
     !isOffice &&
@@ -494,7 +512,17 @@ export function TextAttachmentPreviewContent({
           reading
         )
     } else if (highlightLang && mode !== 'raw') {
-      body = <HighlightedCode code={content} lang={highlightLang} />
+      body =
+        highlightLang === 'json' && jsonView.truncated ? (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="shrink-0 border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
+              内容较大，仅预览前 {Math.round(MAX_JSON_RENDER_LENGTH / 1024)}KB；完整内容请下载查看
+            </div>
+            <HighlightedCode code={jsonView.code ?? ''} lang={highlightLang} />
+          </div>
+        ) : (
+          <HighlightedCode code={readingCode ?? content} lang={highlightLang} />
+        )
     } else {
       body = (
         <pre

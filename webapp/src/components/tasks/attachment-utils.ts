@@ -27,7 +27,7 @@ export function getFileIcon(name: string): typeof File {
   // 文档
   if (['pdf', 'doc', 'docx', 'md', 'txt', 'rtf'].includes(ext)) return FileText
   // 表格
-  if (['xls', 'xlsx', 'csv', 'tsv'].includes(ext)) return Table
+  if (['xls', 'xlsx', 'ods', 'xlsb', 'xlsm', 'csv', 'tsv'].includes(ext)) return Table
   // 幻灯片
   if (['ppt', 'pptx', 'odp'].includes(ext)) return Presentation
   // 压缩包

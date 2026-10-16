@@ -6,6 +6,7 @@ import { enqueueDownload } from '@/plugins/file-download'
 import { openLink } from '@/utils/open-link'
 
 vi.mock('@/lib/shiki', () => ({
+  SHIKI_MAX_INPUT_LENGTH: 100 * 1024,
   getHighlighter: () => Promise.resolve(null),
   guessLangFromPath: () => 'text',
 }))

@@ -23,9 +23,13 @@ describe('dispositionForMediaType', () => {
     expect(dispositionForMediaType('text/HTML')).toBe('html')
   })
 
+  it('CSV / TSV 进入分隔文本表格预览', () => {
+    expect(dispositionForMediaType('text/tab-separated-values; charset=utf-8')).toBe('delimited')
+    expect(dispositionForMediaType('text/csv')).toBe('delimited')
+    expect(dispositionForMediaType('text/CSV; charset=utf-8')).toBe('delimited')
+  })
+
   it('其余 text/* 统一文本预览', () => {
-    expect(dispositionForMediaType('text/tab-separated-values; charset=utf-8')).toBe('text')
-    expect(dispositionForMediaType('text/csv')).toBe('text')
     expect(dispositionForMediaType('text/plain')).toBe('text')
     expect(dispositionForMediaType('text/css')).toBe('text')
     expect(dispositionForMediaType('text/yaml')).toBe('text')
@@ -43,6 +47,7 @@ describe('dispositionForMediaType', () => {
     expect(dispositionForMediaType('application/sql')).toBe('text')
     expect(dispositionForMediaType('application/x-sh')).toBe('text')
     expect(dispositionForMediaType('application/x-httpd-php')).toBe('text')
+    expect(dispositionForMediaType('application/x-ndjson')).toBe('text')
   })
 
   it('带 +json/+xml 后缀的类型进入文本预览', () => {
@@ -73,6 +78,15 @@ describe('dispositionForMediaType', () => {
       dispositionForMediaType('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
     ).toBe('spreadsheet')
     expect(dispositionForMediaType('application/vnd.ms-excel')).toBe('spreadsheet')
+    expect(dispositionForMediaType('application/vnd.ms-excel.sheet.macroenabled.12')).toBe(
+      'spreadsheet',
+    )
+    expect(dispositionForMediaType('application/vnd.ms-excel.sheet.binary.macroenabled.12')).toBe(
+      'spreadsheet',
+    )
+    expect(dispositionForMediaType('application/vnd.oasis.opendocument.spreadsheet')).toBe(
+      'spreadsheet',
+    )
     expect(
       dispositionForMediaType(
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -102,8 +116,8 @@ describe('dispositionForMediaType', () => {
 })
 
 describe('isOfficeDisposition', () => {
-  it('只对四个 Office 预览类型为真', () => {
-    for (const disposition of ['spreadsheet', 'docx', 'doc', 'pptx'] as const) {
+  it('对表格 / 分隔文本 / Office 预览类型为真', () => {
+    for (const disposition of ['spreadsheet', 'delimited', 'docx', 'doc', 'pptx'] as const) {
       expect(isOfficeDisposition(disposition)).toBe(true)
     }
     for (const disposition of [

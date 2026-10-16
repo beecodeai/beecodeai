@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { fileActionKind, requiresDownloadChannel } from '@/utils/file-action'
 
 describe('fileActionKind', () => {
-  it('应用内可预览的 Office 新格式 → preview', () => {
+  it('应用内可预览的表格 / Office 格式 → preview', () => {
     expect(fileActionKind('报表.xlsx')).toBe('preview')
     expect(fileActionKind('报表.xls')).toBe('preview')
+    expect(fileActionKind('报表.ods')).toBe('preview')
+    expect(fileActionKind('报表.xlsb')).toBe('preview')
+    expect(fileActionKind('报表.xlsm')).toBe('preview')
     expect(fileActionKind('文档.docx')).toBe('preview')
     expect(fileActionKind('文档.doc')).toBe('preview')
     expect(fileActionKind('演示.pptx')).toBe('preview')
@@ -40,6 +43,9 @@ describe('requiresDownloadChannel', () => {
     for (const name of [
       'a.xlsx',
       'a.xls',
+      'a.ods',
+      'a.xlsb',
+      'a.xlsm',
       'a.docx',
       'a.doc',
       'a.pptx',

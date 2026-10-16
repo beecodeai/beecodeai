@@ -9,16 +9,34 @@ import { charset as mimeCharset, lookup as mimeLookup } from 'mime-types'
  */
 const PROBE_LIMIT_BYTES = 8000
 
+/**
+ * 封闭扩展名 override。
+ * mime-types 认不出这些扩展名（或像 rs 一样误判）时会落到样本探测 → text/plain，
+ * Content-Type 不稳定、也没有对应的代码高亮语言；这里按扩展名给出确定类型。
+ */
 const MIME_OVERRIDES: Record<string, string> = {
   ts: 'text/javascript',
   tsx: 'text/javascript',
   py: 'text/x-python',
+  jsonl: 'application/x-ndjson',
+  ndjson: 'application/x-ndjson',
+  go: 'text/x-go',
+  kt: 'text/x-kotlin',
+  kts: 'text/x-kotlin',
+  swift: 'text/x-swift',
+  rb: 'text/x-ruby',
+  env: 'text/x-dotenv',
+  diff: 'text/x-diff',
+  patch: 'text/x-patch',
+  // mime-types 把 .rs 误判为 application/rls-services+xml（Rail 服务），纠正为 Rust 源文件
+  rs: 'text/x-rust',
 }
 
 const TEXT_APPLICATION_MIMES = new Set([
   'application/xml',
   'application/javascript',
   'application/typescript',
+  'application/x-ndjson',
 ])
 
 function addCharset(mime: string): string {
