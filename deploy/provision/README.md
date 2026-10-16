@@ -43,16 +43,28 @@
   用 `collect-offline-packages.sh <输出目录>` 收集这套 deb：在一台**与目标 ISO 同一 Ubuntu 版本**、能联网的机器上跑，它 `apt-get download` 出这几个包。这些 deb 必须来自**与所用 ISO 同一个 noble 源（同版本）**，才能在 ISO 基础系统的 libc6/libssl3 等依赖上被 apt 解析；换 ISO 后源版本会变，**必须重跑并重新 `--offline-packages` 制作 U 盘**。fresh 和「换 ISO 保留 ③」两条路径都会刷新 ③ 的 `offline/apt/`。
 - 未给 `--password` 且盘上已有配置时，换 ISO 会沿用盘上现有口令哈希，不会重置成默认值。
 
+**目标机分区规格**（安装期由 `early-commands` 按实际盘/内存写入；单位一律 **GiB** = 2³⁰ 字节）：
+
+| 分区 | 尺寸（GiB） | 文件系统 | 说明 |
+| --- | --- | --- | --- |
+| EFI | 1 | fat32 | /boot/efi |
+| swap | ⌊MemTotal_GiB / 2⌋（≥1） | swap | 按内存动态；不用 swapfile |
+| `/` | 150（盘 ≥ 400 GiB）或 100（盘 < 400 GiB） | ext4 | 按盘大小自适应 |
+| `/home` | 剩余（≥16） | btrfs | 装好后由 `20-storage` 建 @home/@snapshots + btrbk |
+
+> 磁盘容不下 `EFI 1 + swap + /` + `/home ≥ 16` 时，安装前直接报错（fail loud）。改尺寸须同时改 `user-data` 与本表；`tests/run.sh` 有断言。
+
 每台机器的手动步骤（尽量少）：
 
 1. BIOS 里选 U 盘启动（一次性设置）。
 2. 「回顾您的选择」确认页点一次「安装」。
 3. 装完重启，有线 SSH 登录 `ubuntu`，跑 `./provision.sh --config provision.yaml`。
 
-安装期由 `user-data` 的 `early-commands` 自动完成两件事：
+安装期由 `user-data` 的 `early-commands` 自动完成三件事：
 
 - **动态选盘**：探测唯一一块非 USB 整盘并写入 storage 配置；0 块或多块直接报错停止（不会误擦别的盘）。
 - **动态 hostname**：读 DMI 序列号（异常退到非 lo 网卡 MAC）取哈希，命名为 `beecodeai-xxxx`，首次启动即生效。
+- **动态分区尺寸**：按目标盘大小定 `/`（≥400 GiB 用 150 GiB，否则 100 GiB），按 `MemTotal` 一半定 swap；并校验磁盘容得下（`1 + swap + / + /home≥16`），放不下直接报错。契约见上表。
 - **离线装机**：`ssh.install-server` 关闭（ISO 无 openssh，联网装必失败 `exit 100`），改由 `late-commands` 挂载 ③、把 `offline/apt/` 拷进目标并临时只用本地源，`apt-get install openssh-server` 离线装上；装完恢复目标原有 apt 源。`updates` 由安装器默认的镜像离线兜底跳过。目标机不接外网也能装到完成，日志见目标机 `/var/log/bcai-offline.log`。
 
 口令：模板里只放占位 `__PASSWORD_HASH__`，`make-usb.sh --password`（默认 `ubuntu`）生成

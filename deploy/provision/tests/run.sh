@@ -53,6 +53,18 @@ assert "curtin in-target" in late, "late-commands 必须在目标根执行（cur
 assert "set -eux" in late, "late-commands 未 fail loud（set -eux）"
 assert "bcai-offline-repo" in late, "late-commands 未用 ③ 本地 apt 仓库"
 assert root.get("apt", {}).get("fallback") == "offline-install", "apt.fallback 未显式 offline-install"
+by_id = {a.get("id"): a for a in root["storage"]["config"]}
+assert by_id["root"]["size"] == "150G", "root 占位应为 150G（GiB），early-command 会改写"
+assert by_id["swap"]["size"] == "4G", "swap 占位应为 4G（GiB），early-command 会改写"
+src = match.group(1)
+assert "MIN_HOME_GIB = 16" in src, "early-command 缺少 /home 下限"
+assert "BIG_DISK_GIB = 400" in src, "early-command 阈值应为 400 GiB"
+assert "MemTotal" in src, "early-command 未读 MemTotal 定 swap"
+assert "// 1024 // 1024" in src and "// 2" in src, "early-command 未按内存一半算 swap"
+assert re.search(r"root_gib = 150 if .* else 100", src), "early-command 未按盘大小自适应 root"
+assert "目标盘太小" in src, "early-command 未做小盘容量 fail-loud 检查"
+assert "swap_found" in src and "root_found" in src, "early-command 未断言命中 swap/root"
+assert "GB" not in src.replace("GiB", ""), "early-command 不应出现 GB（非 GiB）单位"
 PY
   then
     echo "autoinstall/user-data 校验失败"
