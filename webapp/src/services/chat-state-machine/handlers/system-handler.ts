@@ -4,6 +4,7 @@
  * 创建面向用户可见的 SystemBlock：
  * - notification / status → 系统通知
  * - init → 会话初始化信息
+ * - context_compaction → 引擎完成一次上下文压缩（统一标记，各 runtime 归一）
  * - unknown_content → 未注册事件的系统事件兜底（完整保留用于排查）
  *
  * 其余 subtype 走通用 fallback，创建带 headline 的 SystemBlock。
@@ -96,6 +97,19 @@ export function handleSystemMessage(
       variant: 'info',
       headline: `对话初始化 · ${model} · ${cwd}`,
       detail: JSON.stringify(msg, null, 2),
+    })
+    return
+  }
+
+  // 上下文压缩完成：所有 runtime 归一后的稳定标记，给用户可读文案。
+  // 每次完成的压缩只落一条；start/summary/prune、失败/取消不产此标记。
+  if (subtype === 'context_compaction') {
+    session.blocks.push({
+      type: 'system',
+      id: `sys:${seq!}`,
+      variant: 'info',
+      headline: '上下文已压缩',
+      detail: '引擎已完成一次上下文压缩，较早的历史消息已被摘要替换。',
     })
     return
   }

@@ -64,3 +64,21 @@ describe('normalizeClaudeMessage result classification', () => {
     expect(output.normalized).toEqual([raw])
   })
 })
+
+describe('normalizeClaudeMessage compact_boundary', () => {
+  it('normalizes compact_boundary to one context_compaction marker while preserving raw', () => {
+    const raw = {
+      type: 'system',
+      subtype: 'compact_boundary',
+      compact_metadata: { trigger: 'auto', pre_tokens: 120000 },
+      uuid: 'cb-uuid',
+      session_id: 'native-session-id',
+    }
+
+    const output = normalizeClaudeMessage(raw)
+
+    expect(output.raw).toBe(raw)
+    expect(output.normalized).toEqual([{ type: 'system', subtype: 'context_compaction' }])
+    expect(output.rawContentType).toBe('sdk_message')
+  })
+})

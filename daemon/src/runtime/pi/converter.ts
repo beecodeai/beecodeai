@@ -167,6 +167,14 @@ export function piEventToRuntimeMessages(event: PiEvent): RuntimeMessage[] {
       ]
     }
 
+    // 压缩完成：成功才产统一标记；失败 result 为 undefined 或带 errorMessage，取消时 aborted。
+    // willRetry 在成功路径也可能为 true，不能当失败判据。
+    case 'compaction_end': {
+      const e = event as { aborted?: boolean; result?: unknown; errorMessage?: string }
+      if (e.aborted || e.result === undefined || e.errorMessage !== undefined) return []
+      return [{ type: 'system', subtype: 'context_compaction', data: {} }]
+    }
+
     // 以下事件不产生对外消息
     // agent_end = 单次 agent 循环结束，之后可能 auto-retry / follow-up / 新的 agent_start
     case 'agent_end':
@@ -177,7 +185,6 @@ export function piEventToRuntimeMessages(event: PiEvent): RuntimeMessage[] {
     case 'message_start':
     case 'tool_execution_update':
     case 'compaction_start':
-    case 'compaction_end':
     case 'auto_retry_start':
     case 'auto_retry_end':
     case 'model_select':

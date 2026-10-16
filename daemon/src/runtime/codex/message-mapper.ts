@@ -81,6 +81,10 @@ interface PlanItem extends ThreadItemBase {
   text: string
 }
 
+interface ContextCompactionItem extends ThreadItemBase {
+  type: 'contextCompaction'
+}
+
 /** App Server ThreadItem 联合类型（我们需要的子集） */
 export type AppServerThreadItem =
   | UserMessageItem
@@ -91,6 +95,7 @@ export type AppServerThreadItem =
   | McpToolCallItem
   | WebSearchItem
   | PlanItem
+  | ContextCompactionItem
 
 // ─── helpers ──────────────────────────────────────────────────────────
 
@@ -249,9 +254,13 @@ export function convertThreadItem(item: AppServerThreadItem): RuntimeMessage[] {
         },
       ]
 
+    case 'contextCompaction':
+      // 协议只带 type+id；完成事件每次压缩一条，item/started 不走本函数。
+      return [{ type: 'system', subtype: 'context_compaction', data: {} }]
+
     default:
       // 跳过尚未支持的类型（hookPrompt, dynamicToolCall, collabAgentToolCall,
-      // imageView, imageGeneration, enteredReviewMode, exitedReviewMode, contextCompaction）
+      // imageView, imageGeneration, enteredReviewMode, exitedReviewMode）
       return []
   }
 }

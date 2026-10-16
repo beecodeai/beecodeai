@@ -36,7 +36,7 @@ describe('system messages', () => {
     expect(sys.slash_commands).toEqual(['help', 'init'])
   })
 
-  it('compact_boundary → system/compact_boundary SDKMessage', () => {
+  it('compact_boundary → system/context_compaction SDKMessage', () => {
     const result = convertCodeBuddyMessage({
       type: 'system',
       subtype: 'compact_boundary',
@@ -48,7 +48,7 @@ describe('system messages', () => {
     expect(result).not.toBeNull()
     expect(result!.type).toBe('system')
     const sys = result as Record<string, unknown>
-    expect(sys.subtype).toBe('compact_boundary')
+    expect(sys.subtype).toBe('context_compaction')
   })
 
   it('status → null (skip, compacting 通知不对外暴露)', () => {

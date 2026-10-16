@@ -544,8 +544,8 @@ describe('convertPart', () => {
       expect(result).toEqual([
         {
           type: 'system',
-          subtype: 'compaction',
-          data: { auto: true },
+          subtype: 'context_compaction',
+          data: {},
         },
       ])
     })
