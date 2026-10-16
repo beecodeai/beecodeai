@@ -213,6 +213,22 @@ describe('CSV / TSV 分隔文本表格', () => {
     expect(screen.queryByText('\uFEFF姓名')).toBeNull()
   })
 
+  it('renders an xlsm workbook as a table', async () => {
+    const XLSX = await import('@e965/xlsx')
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['部门', '人数'],
+      ['销售', 12],
+    ])
+    const book = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(book, sheet, 'Sheet1')
+    const out = XLSX.write(book, { bookType: 'xlsm', type: 'array' })
+    respondWith(new Uint8Array(out))
+    render(<OfficePreviewContent kind="spreadsheet" url="https://s/m" title="macro.xlsm" />)
+
+    await waitFor(() => expect(screen.getByText('部门')).toBeInTheDocument())
+    expect(screen.getByText('销售')).toBeInTheDocument()
+  })
+
   it('only materialises the visible range for a large workbook', async () => {
     const XLSX = await import('@e965/xlsx')
     const rows = Array.from({ length: 1500 }, (_, i) => [`r${i}`, i])
