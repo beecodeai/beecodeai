@@ -4,6 +4,8 @@ import { extractSemver } from '../version-utils'
 export interface ResolvedPiModel {
   provider: string
   modelId: string
+  /** 模型名 [suffix] 声明的上下文窗口；未声明时为 undefined，由 Pi 自身默认值决定。 */
+  contextWindow?: number
   extraEnv: Record<string, string>
 }
 
@@ -15,11 +17,18 @@ export function resolvePiModel(env: Record<string, string>): ResolvedPiModel {
     const modelRaw = env.ANTHROPIC_MODEL
     if (!modelRaw) throw new Error('ANTHROPIC_AUTH_TOKEN is set but ANTHROPIC_MODEL is missing')
     if (!env.ANTHROPIC_BASE_URL?.trim()) throw new Error('ANTHROPIC_BASE_URL is required')
-    const modelId = parseModelWithContextWindow(modelRaw)?.clean ?? modelRaw
+    const parsed = parseModelWithContextWindow(modelRaw)
+    const modelId = parsed?.clean ?? modelRaw
+    // Pi 对 contextWindow <= 0 直接报错，解析出 0 的非法后缀按未声明处理。
+    const contextWindow =
+      parsed?.contextWindow !== undefined && parsed.contextWindow > 0
+        ? parsed.contextWindow
+        : undefined
     if (isDeepseekModel(modelId)) {
       return {
         provider: 'deepseek',
         modelId,
+        ...(contextWindow === undefined ? {} : { contextWindow }),
         extraEnv: {
           DEEPSEEK_API_KEY: env.ANTHROPIC_AUTH_TOKEN,
           DEEPSEEK_BASE_URL: env.ANTHROPIC_BASE_URL,
@@ -29,6 +38,7 @@ export function resolvePiModel(env: Record<string, string>): ResolvedPiModel {
     return {
       provider: 'anthropic',
       modelId,
+      ...(contextWindow === undefined ? {} : { contextWindow }),
       extraEnv: {
         ANTHROPIC_API_KEY: env.ANTHROPIC_AUTH_TOKEN,
         ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL,
@@ -40,11 +50,18 @@ export function resolvePiModel(env: Record<string, string>): ResolvedPiModel {
     const modelRaw = env.OPENAI_MODEL
     if (!modelRaw) throw new Error('OPENAI_API_KEY is set but OPENAI_MODEL is missing')
     if (!env.OPENAI_BASE_URL?.trim()) throw new Error('OPENAI_BASE_URL is required')
-    const modelId = parseModelWithContextWindow(modelRaw)?.clean ?? modelRaw
+    const parsed = parseModelWithContextWindow(modelRaw)
+    const modelId = parsed?.clean ?? modelRaw
+    // Pi 对 contextWindow <= 0 直接报错，解析出 0 的非法后缀按未声明处理。
+    const contextWindow =
+      parsed?.contextWindow !== undefined && parsed.contextWindow > 0
+        ? parsed.contextWindow
+        : undefined
     if (isDeepseekModel(modelId)) {
       return {
         provider: 'deepseek',
         modelId,
+        ...(contextWindow === undefined ? {} : { contextWindow }),
         extraEnv: {
           DEEPSEEK_API_KEY: env.OPENAI_API_KEY,
           DEEPSEEK_BASE_URL: env.OPENAI_BASE_URL,
@@ -54,6 +71,7 @@ export function resolvePiModel(env: Record<string, string>): ResolvedPiModel {
     return {
       provider: 'openai',
       modelId,
+      ...(contextWindow === undefined ? {} : { contextWindow }),
       extraEnv: {
         OPENAI_API_KEY: env.OPENAI_API_KEY,
         OPENAI_BASE_URL: env.OPENAI_BASE_URL,

@@ -54,7 +54,13 @@ export async function createPiWorkerSession(
     const args = ['--mode', 'rpc', '--no-extensions', '--no-prompt-templates', '--no-themes']
     if (provider && modelId) {
       const material = resolveProviderMaterial(provider, config.providerEnv ?? {})
-      writePiModelsJson(config.piAgentDir, provider, modelId, material.baseUrl)
+      writePiModelsJson(
+        config.piAgentDir,
+        provider,
+        modelId,
+        material.baseUrl,
+        config.contextWindow,
+      )
       args.push('--provider', provider, '--model', modelId)
       env = { ...config.runtimeEnv, ...config.providerEnv, PI_CODING_AGENT_DIR: config.piAgentDir }
     } else {
@@ -145,6 +151,7 @@ function writePiModelsJson(
   provider: string,
   modelId: string,
   baseUrl: string,
+  contextWindow: number | undefined,
 ): void {
   const api = provider === 'anthropic' ? 'anthropic-messages' : 'openai-completions'
   const config = {
@@ -159,7 +166,8 @@ function writePiModelsJson(
             reasoning: true,
             input: ['text', 'image'],
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-            contextWindow: 1_000_000,
+            // 未声明窗口时不写该字段：Pi 对自定义模型用自身默认 128000，仍会按该窗口自动压缩。
+            ...(contextWindow === undefined ? {} : { contextWindow }),
             maxTokens: 32_768,
           },
         ],
