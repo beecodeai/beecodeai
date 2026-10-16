@@ -371,3 +371,39 @@ describe('OpenCodeRuntimeSession - 供应商内容审查', () => {
     await session.close()
   })
 })
+
+describe('OpenCodeRuntimeSession - compaction part 去重', () => {
+  it('同一 compaction part 多次 updated 只产一条 context_compaction，raw 全保留', async () => {
+    const { session, stream } = createFixture()
+    await session.ready()
+    const outputs: RuntimeOutput[] = []
+    const done = (async () => {
+      for await (const output of session.messages()) outputs.push(output)
+    })()
+
+    const part = {
+      id: 'part-c1',
+      sessionID: 'ses-current',
+      messageID: 'msg-c1',
+      type: 'compaction',
+      auto: true,
+    }
+    stream.push({ type: 'message.part.updated', properties: { sessionID: 'ses-current', part } })
+    stream.push({ type: 'message.part.updated', properties: { sessionID: 'ses-current', part } })
+
+    await vi.waitFor(() => {
+      const markers = outputs
+        .flatMap((output) => output.normalized)
+        .filter((message) => (message as { subtype?: string }).subtype === 'context_compaction')
+      expect(markers).toHaveLength(1)
+    })
+    expect(
+      outputs.filter(
+        (output) => (output.raw as { type?: string })?.type === 'message.part.updated',
+      ),
+    ).toHaveLength(2)
+
+    await session.close()
+    await done
+  })
+})

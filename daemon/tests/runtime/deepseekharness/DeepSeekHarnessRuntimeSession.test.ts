@@ -524,3 +524,58 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     await completedRun.done
   })
 })
+
+describe('DeepSeekHarnessRuntimeSession compaction / raw completeness', () => {
+  it('projects a successful compaction/end as one context_compaction while keeping raw', async () => {
+    const f = makeSession()
+    const { outputs, done } = drain(f.session)
+    await f.session.prompt({ inputId: 'evt:1', text: 'hi' })
+    f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
+    f.emitEvent({ type: 'compaction/start', data: { compactionId: 'c1', turn: 1 } })
+    f.emitEvent({
+      type: 'compaction/summary',
+      data: { compactionId: 'c1', summary: [{ type: 'text', text: 'sum' }] },
+    })
+    f.emitEvent({ type: 'compaction/end', data: { compactionId: 'c1', turn: 1 } })
+    f.emitEvent({ type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+
+    const markers = normalized(outputs).filter((m) => m.subtype === 'context_compaction')
+    expect(markers).toHaveLength(1)
+    const rawTypes = outputs.map((o) => (o.raw as Record<string, any>)?.type)
+    expect(rawTypes).toEqual(
+      expect.arrayContaining(['compaction/start', 'compaction/summary', 'compaction/end']),
+    )
+    await f.session.close()
+    await done
+  })
+
+  it('records a failed compaction/end as raw only', async () => {
+    const f = makeSession()
+    const { outputs, done } = drain(f.session)
+    await f.session.prompt({ inputId: 'evt:1', text: 'hi' })
+    f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
+    f.emitEvent({ type: 'compaction/end', data: { compactionId: 'c2', turn: 1, error: 'boom' } })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+
+    expect(normalized(outputs).some((m) => m.subtype === 'context_compaction')).toBe(false)
+    expect(outputs.map((o) => (o.raw as Record<string, any>)?.type)).toContain('compaction/end')
+    await f.session.close()
+    await done
+  })
+
+  it('records request/context and unknown events as raw only', async () => {
+    const f = makeSession()
+    const { outputs, done } = drain(f.session)
+    await f.session.prompt({ inputId: 'evt:1', text: 'hi' })
+    f.emitEvent({ type: 'request/context', data: { contextWindow: 700000 } })
+    f.emitEvent({ type: 'approval/asked', data: { id: 'a1' } })
+    await new Promise((resolve) => setTimeout(resolve, 5))
+
+    const rawTypes = outputs.map((o) => (o.raw as Record<string, any>)?.type)
+    expect(rawTypes).toEqual(expect.arrayContaining(['request/context', 'approval/asked']))
+    expect(normalized(outputs)).toHaveLength(0)
+    await f.session.close()
+    await done
+  })
+})

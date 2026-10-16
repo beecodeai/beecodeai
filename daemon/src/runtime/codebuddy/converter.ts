@@ -63,7 +63,7 @@ function convertSystemMessage(msg: Raw): SDKMessage | null {
   if (msg.subtype === 'compact_boundary') {
     return {
       type: 'system',
-      subtype: 'compact_boundary',
+      subtype: 'context_compaction',
     } as unknown as SDKMessage
   }
   // task_notification → 归一化为标准 user.tool_result，前端 handleUserMessage → backfillToolResult 统一处理

@@ -220,13 +220,13 @@ export const SDKPartialAssistantMessageSchema = z.object({
   ttft_ms: z.number().optional(),
 })
 
-// 9. SDKCompactBoundaryMessage
-export const SDKCompactBoundaryMessageSchema = z
+// 9. SDKContextCompactionMessage
+// 各 runtime 压缩完成事件归一后的统一 system 标记（daemon 侧产），
+// 只带 type/subtype，不携带原始 provider 字段，故 uuid/sessionId 不要求。
+export const SDKContextCompactionMessageSchema = z
   .object({
     type: z.literal('system'),
-    subtype: z.literal('compact_boundary'),
-    uuid: UUIDSchema,
-    sessionId: z.string(),
+    subtype: z.literal('context_compaction'),
   })
   .loose()
 
@@ -534,7 +534,7 @@ export const SDKMessageSchema = z.discriminatedUnion('type', [
   SDKResultErrorSchema,
   // type: 'system' - 需要 subtype 区分
   SDKSystemMessageSchema,
-  SDKCompactBoundaryMessageSchema,
+  SDKContextCompactionMessageSchema,
   SDKStatusMessageSchema,
   SDKAPIRetryMessageSchema,
   SDKLocalCommandOutputMessageSchema,

@@ -267,6 +267,19 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
         case 'step/end':
           this.pushRawOnly(raw)
           return
+        case 'compaction/end': {
+          // 成功的 compaction/end 产一条统一标记；失败（带 error）只落 raw。
+          const error = data.error
+          const failed = typeof error === 'string' && error.length > 0
+          this.push({
+            raw,
+            normalized: failed
+              ? []
+              : [toSDKMessage({ type: 'system', subtype: 'context_compaction', data: {} })],
+            rawContentType: 'durable_event',
+          })
+          return
+        }
         case 'assistant/message':
           this.pushAssistantMessage(data, raw)
           return
@@ -278,8 +291,12 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
           return
         case 'request/context':
           if (typeof data.contextWindow === 'number') this.contextWindow = data.contextWindow
+          this.pushRawOnly(raw)
           return
         default:
+          // raw 忠实记录：未列举的 session event 一律落 raw、不产 normalized；
+          // compaction/start|summary|prune 等由此落 raw。若确认存在"确定性刷屏"事件再显式排除。
+          this.pushRawOnly(raw)
           return
       }
     } catch (error) {

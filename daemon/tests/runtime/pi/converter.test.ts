@@ -212,12 +212,54 @@ describe('piEventToRuntimeMessages', () => {
       'turn_start',
       'message_start',
       'compaction_start',
-      'compaction_end',
       'model_select',
       'auto_retry_start',
       'auto_retry_end',
     ]) {
       expect(piEventToRuntimeMessages({ type } as PiEvent)).toEqual([])
     }
+  })
+
+  describe('compaction_end', () => {
+    it('emits one context_compaction on successful compaction', () => {
+      expect(
+        piEventToRuntimeMessages({
+          type: 'compaction_end',
+          reason: 'threshold',
+          result: { summary: 'x' },
+          aborted: false,
+          willRetry: false,
+        }),
+      ).toEqual([{ type: 'system', subtype: 'context_compaction', data: {} }])
+    })
+
+    it('emits nothing when aborted, failed, or without result', () => {
+      for (const event of [
+        {
+          type: 'compaction_end' as const,
+          reason: 'threshold',
+          result: { summary: 'x' },
+          aborted: true,
+          willRetry: false,
+        },
+        {
+          type: 'compaction_end' as const,
+          reason: 'threshold',
+          result: undefined,
+          aborted: false,
+          willRetry: false,
+          errorMessage: 'Compaction failed',
+        },
+        {
+          type: 'compaction_end' as const,
+          reason: 'threshold',
+          result: undefined,
+          aborted: false,
+          willRetry: false,
+        },
+      ]) {
+        expect(piEventToRuntimeMessages(event as PiEvent)).toEqual([])
+      }
+    })
   })
 })

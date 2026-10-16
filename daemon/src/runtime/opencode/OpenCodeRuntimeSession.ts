@@ -55,6 +55,8 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
   private interruptRequested = false
   private messageError: string | null = null
   private receivedPart = false
+  /** 已产出 context_compaction 标记的 compaction part id，避免 upsert 重复。 */
+  private readonly emittedCompactionPartIds = new Set<string>()
   /** message.updated / session.error 已确认本轮是供应商内容审查。 */
   private contentFilter = false
 
@@ -180,7 +182,22 @@ export class OpenCodeRuntimeSession extends TurnOrientedSession {
       this.receivedPart = true
       // 有真实产出：此后到达的 idle 属于续跑本身，不再当作陈旧 idle 吞掉。
       this.contentFilterRecovery.clearPending()
-      const messages = convertPart(event.properties?.part).map((message) => toSDKMessage(message))
+      const part = event.properties?.part
+      // CompactionPart 没有终态字段（不像 TextPart 有 time.end），而 message.part.updated
+      // 是 upsert 语义；同一次压缩的 part 被多次更新时只能产一条标记。raw 仍忠实记录。
+      const compactionPartId =
+        part && typeof part === 'object' && (part as { type?: unknown }).type === 'compaction'
+          ? (part as { id?: unknown }).id
+          : undefined
+      if (
+        typeof compactionPartId === 'string' &&
+        this.emittedCompactionPartIds.has(compactionPartId)
+      ) {
+        this.pushRaw(event)
+        return
+      }
+      if (typeof compactionPartId === 'string') this.emittedCompactionPartIds.add(compactionPartId)
+      const messages = convertPart(part).map((message) => toSDKMessage(message))
       this.pushOutput({ raw: event, normalized: messages, rawContentType: 'durable_event' })
       return
     }

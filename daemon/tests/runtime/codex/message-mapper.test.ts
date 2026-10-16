@@ -275,10 +275,18 @@ describe('convertThreadItem (app-server ThreadItem)', () => {
     expect(sys.data.text).toBe('1. Research\n2. Implement\n3. Test')
   })
 
+  // ── contextCompaction ─────────────────────────────────────────
+
+  it('maps contextCompaction to one context_compaction system message', () => {
+    const item = { type: 'contextCompaction', id: 'cc1' } as unknown as AppServerThreadItem
+    const msgs = convertThreadItem(item)
+    expect(msgs).toEqual([{ type: 'system', subtype: 'context_compaction', data: {} }])
+  })
+
   // ── unknown type ──────────────────────────────────────────────
 
   it('returns empty array for unknown item types', () => {
-    const item = { type: 'contextCompaction', id: 'cc1' } as unknown as AppServerThreadItem
+    const item = { type: 'enteredReviewMode', id: 'x1' } as unknown as AppServerThreadItem
     const msgs = convertThreadItem(item)
     expect(msgs).toEqual([])
   })

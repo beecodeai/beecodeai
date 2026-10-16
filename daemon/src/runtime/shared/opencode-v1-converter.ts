@@ -89,8 +89,8 @@ export function convertPart(part: unknown): RuntimeMessage[] {
       return [
         {
           type: 'system',
-          subtype: 'compaction',
-          data: { auto: p.auto },
+          subtype: 'context_compaction',
+          data: {},
         },
       ]
     case 'file':

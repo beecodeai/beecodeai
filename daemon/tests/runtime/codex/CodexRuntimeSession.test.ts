@@ -270,7 +270,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     fireNotification(notificationListeners, 'item/completed', {
       threadId: 'thread-1',
       turnId: 'finished-turn',
-      item: { type: 'contextCompaction', id: 'compaction-late' },
+      item: { type: 'enteredReviewMode', id: 'review-late' },
     })
     await new Promise((resolve) => setTimeout(resolve, 10))
     await session.close()
@@ -282,7 +282,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         params: {
           threadId: 'thread-1',
           turnId: 'finished-turn',
-          item: { type: 'contextCompaction', id: 'compaction-late' },
+          item: { type: 'enteredReviewMode', id: 'review-late' },
         },
       },
       normalized: [],
@@ -408,7 +408,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
     fireEvent(listeners, 'item/completed', {
       threadId: 'thread-1',
       turnId: 'turn-1',
-      item: { type: 'contextCompaction', id: 'compaction-1' },
+      item: { type: 'enteredReviewMode', id: 'review-1' },
     })
     await new Promise((resolve) => setTimeout(resolve, 10))
     await session.close()
@@ -420,10 +420,42 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
         params: {
           threadId: 'thread-1',
           turnId: 'turn-1',
-          item: { type: 'contextCompaction', id: 'compaction-1' },
+          item: { type: 'enteredReviewMode', id: 'review-1' },
         },
       },
       normalized: [],
+      rawContentType: 'thread_item',
+    })
+  })
+
+  it('projects contextCompaction completion as one context_compaction marker', async () => {
+    const { listeners, turnStart, mock } = makeMockClient()
+    turnStart.mockResolvedValueOnce({
+      turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },
+    })
+    const session = new CodexRuntimeSession({
+      sessionId: 270987,
+      client: mock as never,
+      threadId: 'thread-1',
+    })
+    const outputs: unknown[] = []
+    const outputStream = (async () => {
+      for await (const output of session.messages()) outputs.push(output)
+    })()
+
+    await session.prompt({ inputId: crypto.randomUUID(), text: 'task' })
+    fireEvent(listeners, 'item/completed', {
+      threadId: 'thread-1',
+      turnId: 'turn-1',
+      item: { type: 'contextCompaction', id: 'compaction-1' },
+    })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await session.close()
+    await outputStream
+
+    expect(outputs).toContainEqual({
+      raw: expect.objectContaining({ method: 'item/completed' }),
+      normalized: [expect.objectContaining({ type: 'system', subtype: 'context_compaction' })],
       rawContentType: 'thread_item',
     })
   })
