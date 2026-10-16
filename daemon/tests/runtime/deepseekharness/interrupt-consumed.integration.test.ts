@@ -116,7 +116,9 @@ describe('DeepSeek Harness input consumption', () => {
         for await (const output of session.messages()) outputs.push(output)
       })().catch((error) => error)
       try {
-        await session.prompt({ inputId: 'evt:1', text: 'Reply ok.' })
+        await expect(session.prompt({ inputId: 'evt:1', text: 'Reply ok.' })).resolves.toEqual({
+          disposition: 'accepted',
+        })
         await vi.waitFor(
           () => {
             expect(raw(outputs)).toContainEqual(
