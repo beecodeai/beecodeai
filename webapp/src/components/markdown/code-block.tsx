@@ -10,7 +10,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useClipboard } from '@/hooks/use-clipboard'
-import { getHighlighter, resolveLang } from '@/lib/shiki'
+import { getHighlighter, resolveLang, SHIKI_MAX_INPUT_LENGTH } from '@/lib/shiki'
 
 interface CodeBlockProps {
   className?: string
@@ -28,6 +28,11 @@ export function CodeBlock({ className, children }: CodeBlockProps) {
 
   useEffect(() => {
     mountedRef.current = true
+    // 超长代码块不做高亮：Shiki 会生成几十 MB HTML 并长时间占用主线程。
+    if (rawCode.length > SHIKI_MAX_INPUT_LENGTH) {
+      setHtml('')
+      return
+    }
     getHighlighter()
       .then((hl) => {
         if (!mountedRef.current) return

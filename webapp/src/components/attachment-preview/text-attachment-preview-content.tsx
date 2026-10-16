@@ -12,9 +12,10 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { toast } from 'sonner'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer'
 import { useClipboard } from '@/hooks/use-clipboard'
+import { formatJsonForPreview } from '@/lib/json-format'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { errorText, formatErrorDetail } from '@/lib/sdk'
-import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
+import { getHighlighter, guessLangFromPath, SHIKI_MAX_INPUT_LENGTH } from '@/lib/shiki'
 import { getClient } from '@/services/agent-client'
 import { useTaskStore } from '@/services/task-store'
 import { fileResourceKind, getFileResourceUrl } from '@/utils/file-resource-url'
@@ -62,6 +63,11 @@ function HighlightedCode({ code, lang }: { code: string; lang: string }) {
 
   useEffect(() => {
     mountedRef.current = true
+    // 超长内容不做高亮：Shiki 会生成几十 MB HTML 并长时间占用主线程，移动端会卡死。
+    if (code.length > SHIKI_MAX_INPUT_LENGTH) {
+      setHtml('')
+      return
+    }
     getHighlighter()
       .then((highlighter) => {
         if (!mountedRef.current || !highlighter) return
@@ -258,6 +264,11 @@ export function TextAttachmentPreviewContent({
   // 渲染模式：Server MIME 已判定可预览；扩展名仅决定 Markdown 专用渲染与代码高亮语言
   const isMarkdown = disposition === 'markdown'
   const highlightLang = isMarkdown ? null : guessLangFromPath(target.typeFilename)
+  // JSON 阅读态做无损格式化（保留大整数），原文模式仍看 content。
+  const readingCode = useMemo(
+    () => (highlightLang === 'json' && content !== null ? formatJsonForPreview(content) : content),
+    [content, highlightLang],
+  )
   // Office 预览没有「阅读 / 原文」语义；content 为 null，复制全文 / 导出 PDF 本就不显示。
   const supportsModeSwitch =
     !isOffice &&
@@ -494,7 +505,7 @@ export function TextAttachmentPreviewContent({
           reading
         )
     } else if (highlightLang && mode !== 'raw') {
-      body = <HighlightedCode code={content} lang={highlightLang} />
+      body = <HighlightedCode code={readingCode ?? content} lang={highlightLang} />
     } else {
       body = (
         <pre

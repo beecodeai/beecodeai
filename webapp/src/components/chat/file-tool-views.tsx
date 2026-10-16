@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AttachmentPreviewDialog } from '@/components/attachment-preview/attachment-preview-dialog'
 import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
 import { useClipboard } from '@/hooks/use-clipboard'
-import { getHighlighter, guessLangFromPath } from '@/lib/shiki'
+import { getHighlighter, guessLangFromPath, SHIKI_MAX_INPUT_LENGTH } from '@/lib/shiki'
 import { cn } from '@/lib/utils'
 import { generateUnifiedDiff } from '@/utils/line-diff'
 import {
@@ -38,6 +38,11 @@ export function ShikiCodeBlock({ code, lang, filename, className }: ShikiCodeBlo
 
   useEffect(() => {
     mountedRef.current = true
+    // 超长内容不做高亮：Shiki 会生成几十 MB HTML 并长时间占用主线程。
+    if (code.length > SHIKI_MAX_INPUT_LENGTH) {
+      setHtml('')
+      return
+    }
     getHighlighter()
       .then((hl) => {
         if (!mountedRef.current) return

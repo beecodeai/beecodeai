@@ -5,6 +5,7 @@ import { ReadToolView } from '@/components/chat/file-tool-views'
 
 vi.mock('@/utils/platform', () => ({ isCapacitor: () => false }))
 vi.mock('@/lib/shiki', () => ({
+  SHIKI_MAX_INPUT_LENGTH: 100 * 1024,
   getHighlighter: () => Promise.resolve(null),
   guessLangFromPath: () => 'text',
 }))

@@ -5,6 +5,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import OfficePreviewContent, {
   columnLabel,
+  decodeDelimitedText,
   sanitizeOfficeHtml,
   takeDocBlocks,
 } from '@/components/attachment-preview/office-preview-content'
@@ -162,6 +163,78 @@ describe('OfficePreviewContent', () => {
     }
     walk(blocks as unknown as TreeNode[])
     expect(units).toBeLessThanOrEqual(100)
+  })
+})
+
+describe('CSV / TSV 分隔文本表格', () => {
+  beforeEach(() => {
+    mockReadAccess.mockReset()
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('renders UTF-8 CSV as a table with Chinese preserved', async () => {
+    respondWith(new TextEncoder().encode('姓名,金额\n张三,128600.00\n'))
+    render(<OfficePreviewContent kind="delimited" url="https://s/c" title="data.csv" />)
+
+    await waitFor(() => expect(screen.getByText('姓名')).toBeInTheDocument())
+    expect(screen.getByText('张三')).toBeInTheDocument()
+    // CSV 单元格按字符串保留，金额不会丢小数
+    expect(screen.getByText('128600.00')).toBeInTheDocument()
+  })
+
+  it('renders TSV as a table', async () => {
+    respondWith(new TextEncoder().encode('姓名\t金额\n李四\t1\n'))
+    render(<OfficePreviewContent kind="delimited" url="https://s/t" title="data.tsv" />)
+
+    await waitFor(() => expect(screen.getByText('姓名')).toBeInTheDocument())
+    expect(screen.getByText('李四')).toBeInTheDocument()
+  })
+
+  it('decodes GBK CSV (国内 Excel 导出) without mojibake', async () => {
+    respondWith(
+      Uint8Array.from([
+        0xd0, 0xd5, 0xc3, 0xfb, 0x2c, 0xbd, 0xf0, 0xb6, 0xee, 0x0a, 0xd5, 0xc5, 0xc8, 0xfd, 0x2c,
+        0x31, 0x0a,
+      ]),
+    )
+    render(<OfficePreviewContent kind="delimited" url="https://s/g" title="gbk.csv" />)
+
+    await waitFor(() => expect(screen.getByText('姓名')).toBeInTheDocument())
+    expect(screen.getByText('张三')).toBeInTheDocument()
+  })
+
+  it('strips the UTF-8 BOM from the first header cell', async () => {
+    respondWith(new TextEncoder().encode('\uFEFF姓名,金额\n张三,1\n'))
+    render(<OfficePreviewContent kind="delimited" url="https://s/b" title="bom.csv" />)
+
+    await waitFor(() => expect(screen.getByText('姓名')).toBeInTheDocument())
+    expect(screen.queryByText('\uFEFF姓名')).toBeNull()
+  })
+
+  it('only materialises the visible range for a large workbook', async () => {
+    const XLSX = await import('@e965/xlsx')
+    const rows = Array.from({ length: 1500 }, (_, i) => [`r${i}`, i])
+    const sheet = XLSX.utils.aoa_to_sheet(rows)
+    const book = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(book, sheet, 'Sheet1')
+    const out = XLSX.write(book, { bookType: 'xlsx', type: 'array' })
+    respondWith(new Uint8Array(out))
+    render(<OfficePreviewContent kind="spreadsheet" url="https://s/big" title="big.xlsx" />)
+
+    await waitFor(() =>
+      expect(screen.getByText('仅显示前 1000 行、100 列；完整内容请下载查看')).toBeInTheDocument(),
+    )
+    expect(screen.getByRole('rowheader', { name: '1000', exact: true })).toBeInTheDocument()
+    expect(screen.queryByRole('rowheader', { name: '1001', exact: true })).toBeNull()
+  })
+})
+
+describe('decodeDelimitedText', () => {
+  it('decodes UTF-8 and strips BOM', () => {
+    const encoded = new TextEncoder().encode('\uFEFF姓名,金额\n张三,1\n')
+    expect(decodeDelimitedText(encoded.buffer as ArrayBuffer)).toBe('姓名,金额\n张三,1\n')
   })
 })
 

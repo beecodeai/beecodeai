@@ -43,6 +43,12 @@ export const PRELOAD_LANGS = [
   'clojure',
 ]
 
+/**
+ * Shiki 高亮的输入长度上限：超过则不做高亮，直接渲染纯文本。
+ * 超长内容会生成几十 MB 的高亮 HTML 并长时间占用主线程，移动端会卡死或崩溃。
+ */
+export const SHIKI_MAX_INPUT_LENGTH = 100 * 1024
+
 export type Highlighter = Awaited<ReturnType<typeof import('shiki')['createHighlighter']>>
 
 let highlighterPromise: Promise<Highlighter> | null = null
@@ -91,6 +97,11 @@ const LANG_ALIASES: Record<string, string> = {
   cfg: 'ini',
   conf: 'ini',
   env: 'ini',
+  // json family（jsonl/ndjson 按行 JSON、geojson/ipynb 整体是 JSON）
+  jsonl: 'json',
+  ndjson: 'json',
+  geojson: 'json',
+  ipynb: 'json',
   // diff
   patch: 'diff',
   // docker/make
