@@ -16,6 +16,10 @@
  *
  * 所有写命令通过 requireAgentId/requireTaskId 注入 authorId + authorType='agent'
  * 作者身份由 session 私有 beecodeai wrapper 注入；缺失时写操作 fail-fast。
+ *
+ * 重复任务选项（create / update 共用）：--is-recurring / --no-recurring、
+ * --recurrence-rule <rrule>、--dtstart <time>、--recurring-agent <id>；
+ * update 另有 --clear-recurrence-rule（定时改手动）。
  */
 
 import { readFileSync } from 'node:fs'
@@ -45,7 +49,14 @@ function author(services: CliCommandServices): {
   }
 }
 
-const TASK_LIST_FIELDS = ['id', 'title', 'status', 'workflowStage', 'updatedAt'] as const
+const TASK_LIST_FIELDS = [
+  'id',
+  'title',
+  'status',
+  'workflowStage',
+  'isRecurring',
+  'updatedAt',
+] as const
 
 /** task list 默认分页大小，与 Server page-cursor.ts 的 DEFAULT_PAGE_SIZE 对齐。 */
 const DEFAULT_TASK_LIST_LIMIT = 50
@@ -101,10 +112,76 @@ const TASK_DETAIL_FIELDS = [
   'ownerDisplayName',
   'createdByUserId',
   'creatorDisplayName',
+  'isRecurring',
+  'recurrenceRule',
+  'dtstart',
+  'recurringAgentIds',
+  'nextRunAt',
 ] as const
 
 function collect(value: string, previous: string[] = []): string[] {
   return previous.concat(value)
+}
+
+/** task create / update 的重复任务选项（create 没有 --clear-recurrence-rule）。 */
+interface RecurringCliOptions {
+  isRecurring?: boolean
+  /** commander 为 --no-recurring 生成的取反属性：默认 true，传了才是 false。 */
+  recurring?: boolean
+  recurrenceRule?: string
+  dtstart?: string
+  recurringAgent: string[]
+  clearRecurrenceRule?: boolean
+}
+
+/** ISO 8601 日期时间（必须含时间）或 13 位 epoch 毫秒，转 epoch ms；其余 fail-fast。 */
+function parseDtstart(value: string): number {
+  const message =
+    '--dtstart 需要 ISO 8601 日期时间（如 2026-10-18T09:00:00+08:00）或 13 位 epoch 毫秒'
+  if (/^\d+$/.test(value)) {
+    if (value.length < 13) throw invalidParams(message)
+    const ms = Number(value)
+    if (!Number.isSafeInteger(ms)) throw invalidParams(message)
+    return ms
+  }
+  if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(value)) throw invalidParams(message)
+  const ms = Date.parse(value)
+  if (!Number.isFinite(ms)) throw invalidParams(message)
+  return ms
+}
+
+/**
+ * 把重复任务选项翻译成 Server 参数。
+ *
+ * - 显式开关优先；未显式但给了规则/智能体时隐式开启（避免 Server 对普通任务静默丢弃规则）；
+ * - 互相矛盾的 flag 组合本地 fail-fast，不发 HTTP；
+ * - 不传 isRecurring 时由 Server 保持原值（update）或默认 false（create）。
+ */
+function recurringParams(opts: RecurringCliOptions): Record<string, unknown> {
+  const explicit = opts.isRecurring === true ? true : opts.recurring === false ? false : undefined
+  const clear = opts.clearRecurrenceRule === true
+  const hasAgent = opts.recurringAgent.length > 0
+  const detailProvided = opts.recurrenceRule !== undefined || opts.dtstart !== undefined || hasAgent
+  if (explicit === true && opts.recurring === false)
+    throw invalidParams('--is-recurring 与 --no-recurring 不能同时使用')
+  if (explicit === false && (detailProvided || clear))
+    throw invalidParams('--no-recurring 不能与其它重复设置选项同时使用')
+  if (clear && (opts.recurrenceRule !== undefined || opts.dtstart !== undefined))
+    throw invalidParams('--clear-recurrence-rule 不能与 --recurrence-rule/--dtstart 同时使用')
+  const params: Record<string, unknown> = {}
+  if (explicit === undefined) {
+    if (detailProvided) params.isRecurring = true
+  } else {
+    params.isRecurring = explicit
+  }
+  if (opts.recurrenceRule !== undefined) params.recurrenceRule = opts.recurrenceRule
+  if (opts.dtstart !== undefined) params.dtstart = parseDtstart(opts.dtstart)
+  if (hasAgent) params.recurringAgentIds = opts.recurringAgent.map(parsePositiveId)
+  if (clear) {
+    params.recurrenceRule = null
+    params.dtstart = null
+  }
+  return params
 }
 
 function parseRepoIds(values: string[]): number[] {
@@ -169,16 +246,34 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .option('--description-file <path>', '从文件读取任务描述（长内容或含代码块时使用）')
     .option('--parent-task-id <id>', '父任务 ID', parsePositiveId)
     .requiredOption('--source-event <id>', '触发本次创建的事件 ID', parsePositiveId)
+    .option('--is-recurring', '设为重复任务')
+    .option('--no-recurring', '设为普通任务（默认）')
+    .option(
+      '--recurrence-rule <rrule>',
+      '定时重复规则（RRULE），如 FREQ=DAILY;INTERVAL=1；与 --dtstart 成对',
+    )
+    .option(
+      '--dtstart <time>',
+      '定时重复首次触发时间：ISO 8601 日期时间或 13 位 epoch 毫秒；与 --recurrence-rule 成对',
+    )
+    .option(
+      '--recurring-agent <id>',
+      '重复任务的默认执行智能体 ID，可重复；未设置默认执行智能体不会触发',
+      collect,
+      [],
+    )
     .action(
       withErrorHandling(
-        async (opts: {
-          repoId: number
-          title: string
-          description?: string
-          descriptionFile?: string
-          parentTaskId?: number
-          sourceEvent: number
-        }) => {
+        async (
+          opts: {
+            repoId: number
+            title: string
+            description?: string
+            descriptionFile?: string
+            parentTaskId?: number
+            sourceEvent: number
+          } & RecurringCliOptions,
+        ) => {
           if (opts.description !== undefined && opts.descriptionFile !== undefined) {
             throw invalidParams('不能同时指定 --description 和 --description-file')
           }
@@ -189,6 +284,7 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
             repoId: opts.repoId,
             title: opts.title,
             ...currentAuthor(),
+            ...recurringParams(opts),
           }
           if (description !== undefined) {
             params.description = description
@@ -293,22 +389,45 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
     .option('--repo-id <repo>', '更换任务代码库（仅未开始的任务）', parsePositiveId)
     .option('--description <desc>', '任务描述（仅待办任务可修改）')
     .option('--description-file <path>', '从文件读取任务描述（仅待办任务可修改）')
+    .option('--is-recurring', '设为重复任务')
+    .option('--no-recurring', '取消重复任务')
+    .option(
+      '--recurrence-rule <rrule>',
+      '定时重复规则（RRULE），如 FREQ=DAILY;INTERVAL=1；与 --dtstart 成对',
+    )
+    .option(
+      '--dtstart <time>',
+      '定时重复首次触发时间：ISO 8601 日期时间或 13 位 epoch 毫秒；与 --recurrence-rule 成对',
+    )
+    .option(
+      '--recurring-agent <id>',
+      '重复任务的默认执行智能体 ID，可重复；未设置默认执行智能体不会触发',
+      collect,
+      [],
+    )
+    .option('--clear-recurrence-rule', '清除定时规则改为手动触发（保留重复任务）')
     .action(
       withErrorHandling(
-        async (opts: {
-          id: number
-          repoId?: number
-          title?: string
-          description?: string
-          descriptionFile?: string
-        }) => {
+        async (
+          opts: {
+            id: number
+            repoId?: number
+            title?: string
+            description?: string
+            descriptionFile?: string
+          } & RecurringCliOptions,
+        ) => {
           if (opts.description !== undefined && opts.descriptionFile !== undefined) {
             throw invalidParams('不能同时指定 --description 和 --description-file')
           }
           const description = opts.descriptionFile
             ? readFileSync(opts.descriptionFile, 'utf8')
             : opts.description
-          const params: Record<string, unknown> = { id: opts.id, ...currentAuthor() }
+          const params: Record<string, unknown> = {
+            id: opts.id,
+            ...currentAuthor(),
+            ...recurringParams(opts),
+          }
           if (opts.title) params.title = opts.title
           if (opts.repoId !== undefined) params.repoId = opts.repoId
           if (description !== undefined) params.description = description
