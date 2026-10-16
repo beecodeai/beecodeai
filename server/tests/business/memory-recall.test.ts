@@ -152,7 +152,8 @@ async function insertFilledQuote(input: {
       background: '',
       exposition: '',
       tokenCount: input.tokenCount,
-      sourceEventId: 1002,
+      // 每个填充条用不同来源事件，避免撞 idx_memoryEntries_quote_event。
+      sourceEventId: 100000 + input.id,
       sourceTaskId: 100,
       sourceText: COMMENT_2,
       sourceUserId: 1,
@@ -295,6 +296,33 @@ describe('memoryEntries auto-evict on accept', () => {
     expect(
       (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: 901 })).entry.deletedAt,
     ).toBeNull()
+  })
+
+  it('并发 accept：各自淘汰不同条目，不会重复淘汰同一条', async () => {
+    await insertFilledQuote({ id: 910, tokenCount: 8000, createdAt: 1000 })
+    await insertFilledQuote({ id: 911, tokenCount: 8000, createdAt: 2000 })
+    const a = await createQuote(0)
+    const b = await createQuote(1)
+    const results = await Promise.allSettled([
+      reviewMemoryEntry(orm(), {
+        author: agent(11, 100),
+        actor: ACTOR_OWNER,
+        id: a.id,
+        action: 'accept',
+      }),
+      reviewMemoryEntry(orm(), {
+        author: agent(13, 101),
+        actor: ACTOR_OWNER,
+        id: b.id,
+        action: 'accept',
+      }),
+    ])
+    const fulfilled = results.filter((item) => item.status === 'fulfilled')
+    expect(fulfilled).toHaveLength(2)
+    const evictedIds = fulfilled.flatMap((item) =>
+      item.status === 'fulfilled' ? item.value.evicted.map((entry) => entry.id) : [],
+    )
+    expect([...evictedIds].sort()).toEqual([910, 911])
   })
 
   it('accept reinforce 排除自己的父记忆，不会淘汰出孤儿强化', async () => {
