@@ -65,6 +65,10 @@ fi
 export PROVISION_STATE_DIR="${PROVISION_STATE_DIR:-/var/lib/beecodeai-provision}"
 export PROVISION_LOG_DIR="${PROVISION_LOG_DIR:-/var/log/beecodeai-provision}"
 
+# 固定工作目录到 /：20-storage 会把 /home 换成 @home 子卷，若脚本/模块的 cwd
+# 落在 /home 下，之后 getcwd() 会失效（实测 dpkg-preconfigure、mihomo 配置写入报错）。
+cd /
+
 if [[ "$(id -un)" != "$PROVISION_ADMIN_USER" ]]; then
   die "当前用户 $(id -un) 与配置 admin_user=$PROVISION_ADMIN_USER 不一致"
 fi
