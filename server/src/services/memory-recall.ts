@@ -84,17 +84,6 @@ export async function recordMemoryRecallIds(
   return updated.length
 }
 
-export async function recordMemoryRecallFromContent(
-  db: MemoryDb,
-  input: { content: string; citingTaskId: number; now?: number | undefined },
-): Promise<number> {
-  return recordMemoryRecallIds(db, {
-    ids: extractMentions(input.content).memoryIds,
-    citingTaskId: input.citingTaskId,
-    now: input.now,
-  })
-}
-
 /** 评论引用的附件正文里出现的 mention://memory 也计入召回。 */
 export async function recordMemoryRecallFromAttachments(
   db: MemoryDb,

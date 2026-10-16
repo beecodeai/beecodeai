@@ -396,12 +396,21 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
     if (taskId !== input.taskId) ctx.deps.coordinator.wakeTask(taskId)
 
   // 召回：评论引用的 .md 附件正文里出现的 mention://memory 也算被引用。
-  if (attachmentRefs.length > 0)
-    await recordMemoryRecallFromAttachments(ctx.deps.db.orm, {
-      attachmentIds: attachmentRefs.map((item) => item.id),
-      citingTaskId: input.taskId,
-      attachmentDir: ctx.deps.attachmentDir,
-    })
+  // 评论事务已提交：读盘/落库失败只记日志，绝不让召回问题把成功的评论变成失败。
+  if (attachmentRefs.length > 0) {
+    try {
+      await recordMemoryRecallFromAttachments(ctx.deps.db.orm, {
+        attachmentIds: attachmentRefs.map((item) => item.id),
+        citingTaskId: input.taskId,
+        attachmentDir: ctx.deps.attachmentDir,
+      })
+    } catch (error) {
+      console.error('[memory] failed to record recall from attachments', {
+        taskId: input.taskId,
+        error,
+      })
+    }
+  }
 
   if (result.pureAgentOps && result.eventId === 0) return {}
   return commentRow(ctx.deps.db.orm, result.eventId, true)

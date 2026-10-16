@@ -1,5 +1,17 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { memoryEntries, repoMembers, repos, taskEvents, tasks, users } from '../../src/db/schema.js'
+import { attachmentDate, attachmentFilePath } from '../../src/attachment-ref.js'
+import {
+  attachments,
+  memoryEntries,
+  repoMembers,
+  repos,
+  taskEvents,
+  tasks,
+  users,
+} from '../../src/db/schema.js'
 import {
   getMemoryEntry,
   listMemoryEntries,
@@ -8,6 +20,7 @@ import {
   reviewMemoryEntry,
 } from '../../src/services/memory-entries.js'
 import {
+  recordMemoryRecallFromAttachments,
   recordMemoryRecallIds,
   resetAttachmentRecallCache,
 } from '../../src/services/memory-recall.js'
@@ -322,7 +335,21 @@ describe('memoryEntries auto-evict on accept', () => {
     const evictedIds = fulfilled.flatMap((item) =>
       item.status === 'fulfilled' ? item.value.evicted.map((entry) => entry.id) : [],
     )
-    expect([...evictedIds].sort()).toEqual([910, 911])
+    // 不重复淘汰同一条：重复淘汰会撞 idx_memoryEntries_forgot_once。
+    expect(new Set(evictedIds).size).toBe(evictedIds.length)
+    // 每条淘汰都有且只有一条 forgot 留痕，被淘汰条都已软删。
+    const audits = await listMemoryEntries(orm(), {
+      author: agent(11, 100),
+      actor: ACTOR_OWNER,
+      kind: 'forgot',
+      status: 'all',
+      includeDeleted: true,
+    })
+    expect(audits).toHaveLength(evictedIds.length)
+    for (const id of evictedIds)
+      expect(
+        (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id })).entry.deletedAt,
+      ).not.toBeNull()
   })
 
   it('accept reinforce 排除自己的父记忆，不会淘汰出孤儿强化', async () => {
@@ -344,5 +371,101 @@ describe('memoryEntries auto-evict on accept', () => {
     const parent = await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })
     expect(parent.entry.deletedAt).toBeNull()
     expect(parent.entry.status).toBe('verified')
+  })
+
+  it('挂有待审 forget 草稿的 quote 不参与淘汰，避免撞 forgot 唯一索引', async () => {
+    // pending 更老：若 forgot 目标不被排除，会先被选中，随后插入留痕撞 idx_memoryEntries_forgot_once。
+    const pending = await acceptQuote(0)
+    await recordMemoryEntry(orm(), {
+      author: agent(10, 100),
+      actor: ACTOR_OWNER,
+      eventId: 1002,
+      content: COMMENT_2,
+      sourceText: COMMENT_2,
+      background: 'b',
+      exposition: 'r',
+      forgetId: pending.id,
+    })
+    await insertFilledQuote({
+      id: 920,
+      tokenCount: MEMORY_SCOPE_CAPACITY_TOKENS,
+      createdAt: Date.now() + 100000,
+    })
+    const fresh = await createQuote(1)
+    const reviewed = await reviewMemoryEntry(orm(), {
+      author: agent(13, 101),
+      actor: ACTOR_OWNER,
+      id: fresh.id,
+      action: 'accept',
+    })
+    expect(reviewed.evicted).toEqual([{ id: 920, content: '填充条目 920' }])
+    expect(
+      (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: pending.id })).entry.deletedAt,
+    ).toBeNull()
+  })
+})
+
+describe('memoryEntries attachment recall', () => {
+  it('评论引用的 .md 附件正文里的 mention://memory 计入召回；非 .md 跳过、来源任务排除', async () => {
+    const quote = await acceptQuote(0)
+    const root = mkdtempSync(join(tmpdir(), 'memory-recall-'))
+    try {
+      const attachmentDir = join(root, 'attachments')
+      const createdAt = Date.now()
+      await orm()
+        .insert(attachments)
+        .values([
+          {
+            id: 1,
+            taskId: 1,
+            createdByUserId: 1,
+            filename: 'note.md',
+            extension: 'md',
+            sizeBytes: 0,
+            createdAt,
+          },
+          {
+            id: 2,
+            taskId: 1,
+            createdByUserId: 1,
+            filename: 'note.txt',
+            extension: 'txt',
+            sizeBytes: 0,
+            createdAt,
+          },
+        ])
+      mkdirSync(join(attachmentDir, attachmentDate(createdAt)), { recursive: true })
+      const mention = `引用 [记忆](mention://memory/${quote.id})`
+      writeFileSync(
+        attachmentFilePath(attachmentDir, { id: 1, extension: 'md', createdAt }),
+        mention,
+      )
+      writeFileSync(
+        attachmentFilePath(attachmentDir, { id: 2, extension: 'txt', createdAt }),
+        mention,
+      )
+
+      // 来源任务自己引用不算召回。
+      expect(
+        await recordMemoryRecallFromAttachments(orm(), {
+          attachmentIds: [1],
+          citingTaskId: 100,
+          attachmentDir,
+        }),
+      ).toBe(0)
+      expect((await lite(quote.id))?.firstRecalledAt).toBeNull()
+
+      // 外部任务引用 .md 算；同批次的 .txt 忽略。
+      expect(
+        await recordMemoryRecallFromAttachments(orm(), {
+          attachmentIds: [1, 2],
+          citingTaskId: 101,
+          attachmentDir,
+        }),
+      ).toBe(1)
+      expect((await lite(quote.id))?.firstRecalledTaskId).toBe(101)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
