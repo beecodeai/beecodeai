@@ -48,6 +48,9 @@ install_mihomo() {
     fi
   fi
   sudo_run mkdir -p /home/ubuntu/deploy/mihomo
+  # mkdir 以 root 建目录；mihomo 以 ubuntu 运行（systemd User=ubuntu）。
+  # 用 -R：--resume 时目录里可能已有历史 root 属主的 config.yaml，只 chown 目录不够。
+  sudo_run chown -R ubuntu:ubuntu /home/ubuntu/deploy/mihomo
   if [[ ! -f /home/ubuntu/deploy/mihomo/config.yaml ]]; then
     if is_dry; then
       printf 'DRY-RUN: 创建空 config.yaml\n' >&2

@@ -17,6 +17,13 @@ if [[ "$PROVISION_ADMIN_USER" == "root" ]]; then
   die "admin_user 不能是 root"
 fi
 
+# 有些步骤以 root 运行会以 root 属主创建 admin_user 家目录下的 .cache/.config/.local/share，
+# 后续以用户身份运行的 mise/uv/npm 会 permission denied；统一校正属主，保证多模块复跑幂等。
+for d in "$HOME/.cache" "$HOME/.config" "$HOME/.local" "$HOME/.local/share"; do
+  sudo_run install -d -o "$PROVISION_ADMIN_USER" -g "$PROVISION_ADMIN_USER" "$d"
+  sudo_run chown -R "$PROVISION_ADMIN_USER:$PROVISION_ADMIN_USER" "$d"
+done
+
 if ! curl -fsS --max-time 5 -o /dev/null https://www.ubuntu.com 2>/dev/null; then
   warn "外网连通性存疑；需要联网的模块可能较慢或失败"
 fi

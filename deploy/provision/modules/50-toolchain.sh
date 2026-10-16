@@ -6,6 +6,13 @@ set -Eeuo pipefail
 export PATH="$HOME/.local/bin:$PATH"
 LOCAL_BIN="$HOME/.local/bin"
 LOCAL_LIB="$HOME/.local/lib"
+
+# 有些步骤以 root 运行会以 root 属主创建 admin_user 家目录下的 .cache/.config/.local/share，
+# 后续以用户身份运行的 mise/uv/npm 会 permission denied；统一校正属主，保证多模块复跑幂等。
+for d in "$HOME/.cache" "$HOME/.config" "$HOME/.local" "$HOME/.local/share"; do
+  sudo_run install -d -o "$PROVISION_ADMIN_USER" -g "$PROVISION_ADMIN_USER" "$d"
+  sudo_run chown -R "$PROVISION_ADMIN_USER:$PROVISION_ADMIN_USER" "$d"
+done
 NODE_VERSION="$(cfg TOOLCHAIN_NODE)"
 PROXY="$(cfg NETWORK_PROXY)"
 CURL_PROXY=()
