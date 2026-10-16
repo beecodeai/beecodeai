@@ -15,11 +15,14 @@ autoinstall:
     # 占位：make-usb.sh 用 --password（默认 ubuntu）生成哈希后替换
     password: "__PASSWORD_HASH__"
   ssh:
-    install-server: true
+    install-server: false
     allow-pw: true
   timezone: Asia/Shanghai
   updates: security
   package_update: false
+  # 镜像不可用时明确回退离线安装（本行为默认值，写出来保证确定性）
+  apt:
+    fallback: offline-install
   early-commands:
     - |
       python3 - <<'PY'
@@ -96,6 +99,48 @@ autoinstall:
 
       main("/autoinstall.yaml")
       PY
+  late-commands:
+    - |
+      (
+        # 安装器 /bin/sh 是 dash（无 pipefail）；用 set -eu + 显式断言做到 fail loud
+        set -eux
+        mkdir -p /mnt/bcai-bkp
+        mount -o ro /dev/disk/by-label/beecodeai-backup /mnt/bcai-bkp
+        rm -rf /target/var/tmp/bcai-offline-repo
+        mkdir -p /target/var/tmp/bcai-offline-repo
+        cp -a /mnt/bcai-bkp/offline/apt/. /target/var/tmp/bcai-offline-repo/
+        umount /mnt/bcai-bkp
+        # 所有 apt/dpkg/源改动都在目标根执行（curtin in-target 进 /target）
+        curtin in-target -- sh -eux -c '
+        set -e
+        for f in /etc/apt/sources.list /etc/apt/sources.list.d/*; do
+          [ -e "$f" ] || continue
+          mv "$f" "$f.bcai-disabled"
+        done
+        printf "deb [trusted=yes] file:/var/tmp/bcai-offline-repo ./\n" > /etc/apt/sources.list.d/beecodeai-offline.list
+        export DEBIAN_FRONTEND=noninteractive
+        apt-get -o Acquire::Retries=0 update
+        apt-get -o Acquire::Retries=0 install -y openssh-server
+        dpkg -s openssh-server >/dev/null
+        apt-cache policy openssh-server | grep -q bcai-offline-repo
+        mkdir -p /run/sshd
+        ssh-keygen -A
+        sshd -t
+        ls /etc/ssh/ssh_host_*_key >/dev/null
+        mkdir -p /etc/systemd/system/sockets.target.wants
+        ln -sf /usr/lib/systemd/system/ssh.socket /etc/systemd/system/sockets.target.wants/ssh.socket
+        test -L /etc/systemd/system/sockets.target.wants/ssh.socket
+        rm -f /etc/apt/sources.list.d/beecodeai-offline.list
+        for f in /etc/apt/sources.list.bcai-disabled /etc/apt/sources.list.d/*.bcai-disabled; do
+          [ -e "$f" ] || continue
+          mv "$f" "$(dirname "$f")/$(basename "$f" .bcai-disabled)"
+        done
+        rm -rf /var/tmp/bcai-offline-repo
+        '
+        install -d -m 0755 /target/etc/ssh/sshd_config.d
+        printf "PasswordAuthentication yes\n" > /target/etc/ssh/sshd_config.d/99-beecodeai.conf
+        echo BCAI_OFFLINE_DONE
+      ) > /target/var/log/bcai-offline.log 2>&1
   storage:
     config:
       - type: disk

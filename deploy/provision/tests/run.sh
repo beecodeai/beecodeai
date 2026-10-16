@@ -45,6 +45,14 @@ match = re.search(r"<<'PY'\n(.*?)\nPY", "\n".join(root["early-commands"]), re.S)
 assert match, "early-commands 缺少内联 python"
 compile(match.group(1), "<early-command>", "exec")
 assert any(a.get("id") == "disk0" for a in root["storage"]["config"]), "storage 缺少 disk0"
+assert root["ssh"]["install-server"] is False, "ssh.install-server 必须为 false（改从备份卷离线装）"
+late = "\n".join(root.get("late-commands") or [])
+assert "beecodeai-backup" in late, "late-commands 未挂载备份卷"
+assert "openssh-server" in late, "late-commands 未离线安装 openssh-server"
+assert "curtin in-target" in late, "late-commands 必须在目标根执行（curtin in-target）"
+assert "set -eux" in late, "late-commands 未 fail loud（set -eux）"
+assert "bcai-offline-repo" in late, "late-commands 未用 ③ 本地 apt 仓库"
+assert root.get("apt", {}).get("fallback") == "offline-install", "apt.fallback 未显式 offline-install"
 PY
   then
     echo "autoinstall/user-data 校验失败"
@@ -68,12 +76,16 @@ fi
 # make-usb.sh 必须提供 v7 三分区参数
 if [[ -x "$ROOT/make-usb.sh" ]]; then
   make_usb_help="$(bash "$ROOT/make-usb.sh" --help 2>&1 || true)"
-  for opt in --iso-slot --backup-label --wipe --package; do
+  for opt in --iso-slot --backup-label --wipe --package --offline-packages; do
     case "$make_usb_help" in
       *"$opt"*) : ;;
       *) echo "make-usb.sh --help 缺少 $opt"; fail=1 ;;
     esac
   done
+  grep -q "offline-packages 必填" "$ROOT/make-usb.sh" || { echo "make-usb.sh 未强制 --offline-packages"; fail=1; }
+  grep -q "目录里没有 .deb" "$ROOT/make-usb.sh" || { echo "make-usb.sh 未在写盘前校验 deb 非空"; fail=1; }
+  grep -q "genisoimage" "$ROOT/make-usb.sh" || { echo "make-usb.sh 未用 genisoimage 构建 CIDATA"; fail=1; }
+  grep -q "volid" "$ROOT/make-usb.sh" || { echo "make-usb.sh 未设置 CIDATA 卷标"; fail=1; }
 fi
 
 # 备份组件必须按卷标（by-label）识别，不再用已废弃的 USB_BY_UUID

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 制作 BeeCodeAI 企业版交付 U 盘：一个盘三个分区
 #   ① ISO 槽位：官方 Ubuntu Desktop ISO 原样 dd（不改官方镜像），预留固定大小
-#   ② CIDATA · FAT32 · 64 MiB：autoinstall 的 user-data / meta-data
+#   ② CIDATA · ISO9660 · 64 MiB：autoinstall 的 user-data / meta-data（ISO9660 不会被固件列为可启动项）
 #   ③ beecodeai-backup · ext4 · 剩余空间：备份/数据卷，带哨兵、可选企业离线包
 # 目标已经是本脚本做出来的标准盘时，只换 ISO + 用本仓库最新模板重写 CIDATA，保留 ③。
 set -Eeuo pipefail
@@ -47,6 +47,7 @@ usage() {
   --password <明文>       登录口令，默认 ubuntu；替换模板里的哈希占位
   --password-hash <hash>  直接给 SHA-512 crypt 哈希，优先于 --password
   --package <目录>        企业离线包目录，拷到数据区 packages/<目录名>/
+  --offline-packages <目录>  离线 apt 仓库的 .deb 目录，装到数据区 offline/apt/（装机时离线装 openssh）
 
 运行控制:
   --wipe                  非标准盘或需要重做时，显式强制整盘重建（会清空）
@@ -93,6 +94,7 @@ CIDATA_LABEL="$DEFAULT_CIDATA_LABEL"
 BACKUP_LABEL="$DEFAULT_BACKUP_LABEL"
 ISO_SLOT_GB="$DEFAULT_ISO_SLOT_GB"
 PACKAGE_DIR=""
+OFFLINE_PACKAGES=""
 PASSWORD="$DEFAULT_PASSWORD"
 PASSWORD_GIVEN=0
 PASSWORD_HASH=""
@@ -120,6 +122,8 @@ while (($#)); do
     --backup-label=*) BACKUP_LABEL="$(optvalue "$1")"; shift ;;
     --package) [[ $# -ge 2 ]] || die "--package 缺少参数值"; PACKAGE_DIR="$2"; shift 2 ;;
     --package=*) PACKAGE_DIR="$(optvalue "$1")"; shift ;;
+    --offline-packages) [[ $# -ge 2 ]] || die "--offline-packages 缺少参数值"; OFFLINE_PACKAGES="$2"; shift 2 ;;
+    --offline-packages=*) OFFLINE_PACKAGES="$(optvalue "$1")"; shift ;;
     --config) [[ $# -ge 2 ]] || die "--config 缺少参数值"; CONFIG="$2"; shift 2 ;;
     --config=*) CONFIG="$(optvalue "$1")"; shift ;;
     --meta) [[ $# -ge 2 ]] || die "--meta 缺少参数值"; META="$2"; shift 2 ;;
@@ -157,12 +161,25 @@ fi
 if [[ -n "$PACKAGE_DIR" && ! -d "$PACKAGE_DIR" ]]; then
   die "--package 不是目录: $PACKAGE_DIR"
 fi
+[[ -n "$OFFLINE_PACKAGES" ]] || die "--offline-packages 必填：标准交付盘必须带离线 openssh 仓库，否则目标机装机会在 late-command 失败"
+if [[ ! -d "$OFFLINE_PACKAGES" ]]; then
+  die "--offline-packages 不是目录: $OFFLINE_PACKAGES"
+fi
+# 写盘前就校验至少一个 .deb，避免写完 ISO/② 后才在 copy_offline_repo 失败，把盘毁成半成品
+if [[ -z "$(find "$OFFLINE_PACKAGES" -maxdepth 1 -name '*.deb' -print -quit)" ]]; then
+  die "--offline-packages 目录里没有 .deb: $OFFLINE_PACKAGES"
+fi
 [[ "$ISO_SLOT_GB" =~ ^[0-9]+$ && "$ISO_SLOT_GB" -gt 0 ]] || die "--iso-slot 必须是正整数（GB）"
 [[ "$(id -u)" -eq 0 ]] || die "需要 root（dd/sgdisk/mkfs/mount），请用 sudo 运行"
-for cmd in lsblk sgdisk mkfs.vfat mkfs.ext4 dd partprobe blockdev udevadm openssl python3 \
+for cmd in lsblk sgdisk mkfs.ext4 dd partprobe blockdev udevadm openssl python3 genisoimage \
            mount umount mountpoint blkid numfmt awk stat sync cmp cut; do
   command -v "$cmd" >/dev/null 2>&1 || die "缺少命令: $cmd"
 done
+if [[ -n "$OFFLINE_PACKAGES" ]]; then
+  for cmd in apt-ftparchive gzip; do
+    command -v "$cmd" >/dev/null 2>&1 || die "缺少命令: $cmd（--offline-packages 需要）"
+  done
+fi
 
 DEV="$(readlink -f "$DEVICE")"
 [[ -b "$DEV" ]] || die "不是块设备: $DEVICE -> $DEV"
@@ -303,6 +320,34 @@ copy_package() {
   info "企业离线包 -> $dest"
 }
 
+build_cidata_iso() {
+  local out="$1"
+  local src="$WORK/cidata"
+  rm -rf "$src"
+  mkdir -p "$src"
+  cp "$WORK/user-data" "$src/user-data"
+  cp "$WORK/meta-data" "$src/meta-data"
+  # 纯 ISO9660（不加 El Torito）；卷标供 cloud-init NoCloud 识别
+  genisoimage -quiet -output "$out" -volid "$CIDATA_LABEL" -joliet -rock "$src"
+}
+
+copy_offline_repo() {
+  local target="$1"
+  [[ -n "$OFFLINE_PACKAGES" ]] || return 0
+  local dest="$target/offline/apt"
+  rm -rf "$dest"
+  mkdir -p "$dest"
+  local count=0 deb
+  for deb in "$OFFLINE_PACKAGES"/*.deb; do
+    [[ -e "$deb" ]] || continue
+    cp -a "$deb" "$dest/"
+    count=$((count + 1))
+  done
+  [[ "$count" -gt 0 ]] || die "--offline-packages 目录里没有 .deb: $OFFLINE_PACKAGES"
+  ( cd "$dest" && apt-ftparchive packages . > Packages && gzip -9c Packages > Packages.gz )
+  info "离线 apt 仓库 -> $dest（$count 个 deb）"
+}
+
 write_iso() {
   info "写入 ISO: $ISO -> $DEV"
   dd if="$ISO" of="$DEV" bs=4M conv=fsync status=progress
@@ -313,12 +358,16 @@ verify_result() {
   local cidpart="$1" bkppart="$2"
   blkid -s LABEL -o value "$cidpart" | grep -qx "$CIDATA_LABEL" || die "② 卷标不是 $CIDATA_LABEL"
   blkid -s LABEL -o value "$bkppart" | grep -qx "$BACKUP_LABEL" || die "③ 卷标不是 $BACKUP_LABEL"
-  mount "$cidpart" "$MNT"
+  mount -o ro "$cidpart" "$MNT"
   cmp -s "$WORK/user-data" "$MNT/user-data" || { umount "$MNT"; die "user-data 回读不一致"; }
   cmp -s "$WORK/meta-data" "$MNT/meta-data" || { umount "$MNT"; die "meta-data 回读不一致"; }
   umount "$MNT"
   mount "$bkppart" "$MNT"
   [[ -f "$MNT/$SENTINEL_NAME" ]] || { umount "$MNT"; die "③ 缺少哨兵 $SENTINEL_NAME"; }
+  if [[ -n "$OFFLINE_PACKAGES" ]]; then
+    [[ -f "$MNT/offline/apt/Packages" && -f "$MNT/offline/apt/Packages.gz" ]] \
+      || { umount "$MNT"; die "③ 缺少离线 apt 索引 offline/apt/Packages"; }
+  fi
   umount "$MNT"
 }
 
@@ -359,21 +408,19 @@ fresh_make() {
   bkppart="$(part_node "$BKP_NUM")"
   [[ -b "$cidpart" && -b "$bkppart" ]] || die "新建分区节点缺失（cid=$cidpart bkp=$bkppart）"
 
-  mkfs.vfat -F 32 -n "$CIDATA_LABEL" "$cidpart" >/dev/null
   mkfs.ext4 -F -L "$BACKUP_LABEL" "$bkppart" >/dev/null
 
   resolve_password_hash
   render_config "$PASSWORD_HASH"
 
-  mount "$cidpart" "$MNT"
-  cp "$WORK/user-data" "$MNT/user-data"
-  cp "$WORK/meta-data" "$MNT/meta-data"
+  build_cidata_iso "$WORK/cidata.iso"
+  dd if="$WORK/cidata.iso" of="$cidpart" bs=1M conv=fsync status=none
   sync
-  umount "$MNT"
 
   mount "$bkppart" "$MNT"
   touch "$MNT/$SENTINEL_NAME"
   copy_package "$MNT"
+  copy_offline_repo "$MNT"
   sync
   umount "$MNT"
 
@@ -429,17 +476,16 @@ update_iso() {
   resolve_password_hash
   render_config "$PASSWORD_HASH"
 
-  # ② 只替换两个配置文件，不重新格式化
-  mount "$cidpart" "$MNT"
-  cp "$WORK/user-data" "$MNT/user-data"
-  cp "$WORK/meta-data" "$MNT/meta-data"
+  # ② 重建 ISO9660 镜像并整体覆盖（卷标 CIDATA 不变）
+  build_cidata_iso "$WORK/cidata.iso"
+  dd if="$WORK/cidata.iso" of="$cidpart" bs=1M conv=fsync status=none
   sync
-  umount "$MNT"
 
   # ③ 只校验哨兵 + 可选拷包，不重新格式化
   mount "$bkppart" "$MNT"
   [[ -f "$MNT/$SENTINEL_NAME" ]] || { umount "$MNT"; die "备份分区缺少哨兵 $SENTINEL_NAME，拒绝沿用"; }
   copy_package "$MNT"
+  copy_offline_repo "$MNT"
   sync
   umount "$MNT"
 

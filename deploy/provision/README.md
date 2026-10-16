@@ -26,7 +26,7 @@
 | 分区 | 内容 | 说明 |
 | --- | --- | --- |
 | ① ISO 槽位 | 官方 ISO（原样 dd） | 预留固定大小（默认 12GB），换 ISO / 重装用 |
-| ② `CIDATA` | `autoinstall/user-data` + `meta-data` | FAT32，固定 64 MiB |
+| ② `CIDATA` | `autoinstall/user-data` + `meta-data` | ISO9660，固定 64 MiB；ISO9660 只读、不会被固件列为可启动项，避免 BIOS 里多出启动条目 |
 | ③ `beecodeai-backup` | 备份 / 数据卷 | ext4，剩余全部空间；带哨兵，可放企业离线包 |
 
     sudo ./make-usb.sh --list                    # 列出候选 U 盘
@@ -38,6 +38,9 @@
 
 - 目标已是本脚本做出来的标准盘时，默认只**换 ISO + 用本仓库最新模板重写 ②**，保留 ③（备份 / 数据 / 企业包）；`--wipe` 才整盘重做。新 ISO 超出 ① 槽位会直接报错（加大 `--iso-slot` 后 `--wipe` 重做）。
 - `--package <离线包目录>` 把企业离线包拷到 ③ 的 `packages/<目录名>/`，与交付 CDN 布局对齐（供自助升级）。
+- `--offline-packages <deb 目录>` 把装机所需 deb 做成 ③ 上的本地 apt 仓库 `offline/apt/`（含 `Packages`/`Packages.gz`）。官方 ISO 自带 noble 源，但**不含 openssh**；补上 `openssh-server`、`openssh-sftp-server`、`openssh-client` 即可离线装上 SSH，整个装机过程不需要外网。
+
+  用 `collect-offline-packages.sh <输出目录>` 收集这套 deb：在一台**与目标 ISO 同一 Ubuntu 版本**、能联网的机器上跑，它 `apt-get download` 出这几个包。这些 deb 必须来自**与所用 ISO 同一个 noble 源（同版本）**，才能在 ISO 基础系统的 libc6/libssl3 等依赖上被 apt 解析；换 ISO 后源版本会变，**必须重跑并重新 `--offline-packages` 制作 U 盘**。fresh 和「换 ISO 保留 ③」两条路径都会刷新 ③ 的 `offline/apt/`。
 - 未给 `--password` 且盘上已有配置时，换 ISO 会沿用盘上现有口令哈希，不会重置成默认值。
 
 每台机器的手动步骤（尽量少）：
@@ -50,6 +53,7 @@
 
 - **动态选盘**：探测唯一一块非 USB 整盘并写入 storage 配置；0 块或多块直接报错停止（不会误擦别的盘）。
 - **动态 hostname**：读 DMI 序列号（异常退到非 lo 网卡 MAC）取哈希，命名为 `beecodeai-xxxx`，首次启动即生效。
+- **离线装机**：`ssh.install-server` 关闭（ISO 无 openssh，联网装必失败 `exit 100`），改由 `late-commands` 挂载 ③、把 `offline/apt/` 拷进目标并临时只用本地源，`apt-get install openssh-server` 离线装上；装完恢复目标原有 apt 源。`updates` 由安装器默认的镜像离线兜底跳过。目标机不接外网也能装到完成，日志见目标机 `/var/log/bcai-offline.log`。
 
 口令：模板里只放占位 `__PASSWORD_HASH__`，`make-usb.sh --password`（默认 `ubuntu`）生成
 SHA-512 crypt 哈希后替换。默认口令偏弱：交付客户前建议用 `--password` 指定每台口令，
