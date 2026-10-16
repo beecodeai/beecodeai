@@ -157,10 +157,12 @@ test('does not hide a non-readiness session/status failure', async () => {
 test('waits for a Session event only after the supplied observer frame cursor', async () => {
   const event = { sessionId: 9, seq: 12, type: 'TurnEnded', data: { outcome: 'completed' } }
   const observer = {
+    frames: [],
     waitFor: async (predicate, options) => {
       assert.equal(options.fromIndex, 7)
       const frame = { type: 'session-event', event }
       assert.equal(predicate(frame), true)
+      observer.frames.push(frame)
       return frame
     },
   }
@@ -191,4 +193,134 @@ test('does not leak the scenario name into the acceptance task title', async () 
   // 场景名会诱导 Agent 按场景语义行动（任务 44123 的 "interrupt-and-continue"），不得进入任务标题。
   assert.equal(created[0].title.includes('interrupt-and-continue'), false)
   assert.equal(created[0].title.includes('kickoff'), false)
+})
+
+test('returns the frame index for a matched Session event', async () => {
+  const first = { type: 'session-event', event: { sessionId: 9, seq: 1, type: 'TurnStarted' } }
+  const target = { type: 'session-event', event: { sessionId: 9, seq: 2, type: 'TurnEnded' } }
+  const observer = {
+    frames: [first, target],
+    waitFor: async (predicate) => {
+      assert.equal(predicate(first), false)
+      assert.equal(predicate(target), true)
+      return target
+    },
+  }
+  const result = await scenarioSupport.waitForSessionEventFrame(
+    observer,
+    9,
+    (event) => event.type === 'TurnEnded',
+    'turn',
+  )
+  assert.equal(result.index, 1)
+  assert.equal(result.event, target.event)
+})
+
+test('allows the aborted tool flush after the interrupted boundary but rejects late turn output', () => {
+  const boundary = {
+    type: 'session-event',
+    event: { sessionId: 9, seq: 5, type: 'TurnEnded', data: { interrupted: true } },
+  }
+  const abortedToolUse = {
+    type: 'session-event',
+    event: {
+      sessionId: 9,
+      seq: 6,
+      type: 'SDKMessage',
+      data: {
+        type: 'assistant',
+        message: { content: [{ type: 'tool_use', id: 't1', name: 'bash' }] },
+      },
+    },
+  }
+  const abortedToolResult = {
+    type: 'session-event',
+    event: {
+      sessionId: 9,
+      seq: 7,
+      type: 'SDKMessage',
+      data: {
+        type: 'user',
+        message: {
+          content: [
+            { type: 'tool_result', tool_use_id: 't1', content: 'User aborted the command' },
+          ],
+        },
+      },
+    },
+  }
+  assert.doesNotThrow(() =>
+    scenarioSupport.assertNoLateTurnOutput(
+      { frames: [boundary, abortedToolUse, abortedToolResult] },
+      9,
+      0,
+    ),
+  )
+
+  const lateText = {
+    type: 'session-event',
+    event: {
+      sessionId: 9,
+      seq: 8,
+      type: 'SDKMessage',
+      data: { type: 'assistant', message: { content: [{ type: 'text', text: 'still working' }] } },
+    },
+  }
+  assert.throws(
+    () => scenarioSupport.assertNoLateTurnOutput({ frames: [boundary, lateText] }, 9, 0),
+    /late turn output/u,
+  )
+  const secondTurnEnded = {
+    type: 'session-event',
+    event: { sessionId: 9, seq: 9, type: 'TurnEnded', data: { outcome: 'completed' } },
+  }
+  assert.throws(
+    () => scenarioSupport.assertNoLateTurnOutput({ frames: [boundary, secondTurnEnded] }, 9, 0),
+    /late turn output/u,
+  )
+  const otherSession = {
+    frames: [{ type: 'session-event', event: { sessionId: 8, seq: 6, type: 'TurnEnded' } }],
+  }
+  assert.doesNotThrow(() => scenarioSupport.assertNoLateTurnOutput(otherSession, 9, 0))
+})
+
+test('waits for a bounded quiet window once the session stops producing frames', async () => {
+  const observer = { frames: [] }
+  const started = Date.now()
+  const result = await scenarioSupport.waitForSessionQuiet(observer, 9, {
+    quietMs: 30,
+    timeoutMs: 500,
+    pollMs: 5,
+  })
+  assert.ok(Date.now() - started >= 30)
+  assert.deepEqual(result, { frames: 0 })
+})
+
+test('does not report quiet while the session keeps producing frames', async () => {
+  const observer = { frames: [] }
+  const timer = setInterval(() => {
+    observer.frames.push({
+      type: 'session-event',
+      event: {
+        sessionId: 9,
+        seq: observer.frames.length + 1,
+        type: 'SDKMessage',
+        data: { type: 'assistant', message: { content: [{ type: 'text', text: 'x' }] } },
+      },
+    })
+  }, 10)
+  try {
+    const result = await scenarioSupport.waitForSessionQuiet(observer, 9, {
+      quietMs: 40,
+      timeoutMs: 120,
+      pollMs: 5,
+    })
+    assert.ok(result.frames > 0)
+    assert.throws(
+      () => scenarioSupport.assertNoLateTurnOutput(observer, 9, 0),
+      /late turn output/u,
+    )
+  } finally {
+    clearInterval(timer)
+  }
 })

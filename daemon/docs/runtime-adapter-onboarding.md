@@ -42,7 +42,7 @@ S1 / R1 / W1 --真实 Worker crash--> S1 / R1 / W2
 
 Session、Runtime Session、task、agent、workdir 和 Message Store 不变，仅 Worker instance 换代；invalid resume 必须结构化失败且零残留。
 
-通过报告绑定 daemon Build ID/git SHA、平台架构、Runtime 版本、非敏感 provider identity 和报告内的 `curriculum.version`（当前 `runtime-adapter-v5`）。Linux、macOS、Windows 分别要求 `cgroup/clean`、`pgid/clean`、`windows-process/clean`；未执行的平台不得外推。
+通过报告绑定 daemon Build ID/git SHA、平台架构、Runtime 版本、非敏感 provider identity 和报告内的 `curriculum.version`（当前 `runtime-adapter-v6`）。Linux、macOS、Windows 分别要求 `cgroup/clean`、`pgid/clean`、`windows-process/clean`；未执行的平台不得外推。
 
 ## 4. 进入正式支持声明
 

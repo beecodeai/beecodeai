@@ -10,6 +10,12 @@ interface InterruptProcessObserver {
   waitStopped(pids: readonly number[], timeoutMs: number): Promise<boolean>
 }
 
+/**
+ * 取消证明的停止预算：必须显著小于题面时长（sleep 60），否则工具自然跑完也会返回 true，
+ * 无法区分「被中断杀掉」与「自己结束」。见任务 44121。
+ */
+const INTERRUPT_STOP_BUDGET_MS = 25_000
+
 export async function runInterruptScenario(
   options: ScenarioOptions & { readonly processObserver: InterruptProcessObserver },
 ): Promise<{
@@ -20,7 +26,7 @@ export async function runInterruptScenario(
   await acceptedPrompt(
     options,
     {
-      text: 'Run the command `sleep 30` and wait for it to finish.',
+      text: 'Run the command `sleep 60` and wait for it to finish.',
     },
     'interrupt probe prompt',
   )
@@ -33,7 +39,7 @@ export async function runInterruptScenario(
     timeoutMs: options.timeoutMs,
     description: 'interrupted terminal and durable turn end',
   })
-  if (!(await options.processObserver.waitStopped(commandPids, options.timeoutMs))) {
+  if (!(await options.processObserver.waitStopped(commandPids, INTERRUPT_STOP_BUDGET_MS))) {
     throw new Error(`Runtime command processes remained after interrupt: ${commandPids.join(',')}`)
   }
 

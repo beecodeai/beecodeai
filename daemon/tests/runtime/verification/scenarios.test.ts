@@ -242,10 +242,10 @@ describe('runtime verification scenarios', () => {
 
     expect(interrupt).toHaveBeenCalledOnce()
     expect(prompt.mock.calls[0][0].text).toBe(
-      'Run the command `sleep 30` and wait for it to finish.',
+      'Run the command `sleep 60` and wait for it to finish.',
     )
     expect(prompt.mock.calls[1][0].text).toBe('Reply briefly to confirm this session can continue.')
-    expect(waitStopped).toHaveBeenCalledWith([20, 21], 100)
+    expect(waitStopped).toHaveBeenCalledWith([20, 21], 25_000)
     expect(evidence).toEqual({
       commandPids: [20, 21],
       interruptedResult: true,

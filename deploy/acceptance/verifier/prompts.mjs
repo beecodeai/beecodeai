@@ -14,6 +14,10 @@ export function buildPrompts({ agentId, first, second }) {
       agentId,
       `Remember the number ${first}. Run the command \`sleep 8\`, then reply with ${first}.`,
     ),
+    interruptTool: mention(
+      agentId,
+      `Remember the number ${first}. Run the command \`sleep 60\` in one tool call and wait for it to finish; only after it finishes, reply with ${first}.`,
+    ),
     interruptContinue: mention(agentId, 'What number did I ask you to remember? Reply with it only.'),
     closeBefore: mention(
       agentId,

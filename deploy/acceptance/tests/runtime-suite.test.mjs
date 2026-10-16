@@ -23,12 +23,31 @@ test('selects the four quick cases and adds the restart cases only for full', ()
     'follow-up-and-tool',
     'interrupt-and-continue',
     'close-and-resume',
+    'interrupt-during-tool',
     'worker-crash-recovery',
     'daemon-crash-and-resume',
     'daemon-crash-continuation',
     'daemon-graceful-continuation',
   ])
   assert.throws(() => selectScenarioNames('unknown'), /profile/)
+})
+
+test('selects window B only when the process channel is available', () => {
+  const local = runtimeSuite.selectRunnableScenarios('full', { hasProcessChannel: true })
+  assert.ok(local.selected.some(({ name }) => name === 'interrupt-during-tool'))
+  assert.deepEqual(local.excludedScenarios, [])
+
+  const formal = runtimeSuite.selectRunnableScenarios('full', { hasProcessChannel: false })
+  assert.ok(!formal.selected.some(({ name }) => name === 'interrupt-during-tool'))
+  assert.equal(formal.selected.length, local.selected.length - 1)
+  assert.deepEqual(
+    formal.excludedScenarios.map((entry) => entry.name),
+    ['interrupt-during-tool'],
+  )
+  assert.match(formal.excludedScenarios[0].reason, /process channel unavailable/u)
+
+  const quick = runtimeSuite.selectRunnableScenarios('quick', { hasProcessChannel: true })
+  assert.ok(!quick.selected.some(({ name }) => name === 'interrupt-during-tool'))
 })
 
 test('stores only the prompts used by one case', () => {

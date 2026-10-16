@@ -6,6 +6,8 @@ import {
   waitForProductFact,
 } from './product-facts.mjs'
 
+const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds))
+
 export async function createCaseTask(context) {
   const task = await context.client.createTask({
     repoId: context.repoId,
@@ -122,17 +124,98 @@ export function hasMarkerLine(content, marker) {
   return content.split(/\r?\n/u).some((line) => line.trim() === marker)
 }
 
-export async function waitForSessionEvent(observer, sessionId, predicate, label, options = {}) {
+export function isSessionFrame(frame, sessionId) {
+  return (
+    frame.type === 'session-event' &&
+    isRecord(frame.event) &&
+    frame.event.sessionId === sessionId
+  )
+}
+
+/**
+ * 等一个会话事件，同时返回它在 observer.frames 里的索引。
+ * 窗口 B 需要以 durable terminal 的 frame 为界断言「之后没有迟到输出」。
+ */
+export async function waitForSessionEventFrame(observer, sessionId, predicate, label, options = {}) {
   const frame = await observer.waitFor(
-    (item) =>
-      item.type === 'session-event' &&
-      isRecord(item.event) &&
-      item.event.sessionId === sessionId &&
-      predicate(item.event),
+    (item) => isSessionFrame(item, sessionId) && predicate(item.event),
     { timeoutMs: 120_000, label, ...options },
   )
   if (!isRecord(frame.event)) throw new Error(`${label} returned an invalid frame`)
-  return frame.event
+  const index = observer.frames.findIndex((item) => item === frame)
+  if (index < 0) throw new Error(`${label} frame was not retained by the observer`)
+  return { frame, index, event: frame.event }
+}
+
+export async function waitForSessionEvent(observer, sessionId, predicate, label, options = {}) {
+  return (await waitForSessionEventFrame(observer, sessionId, predicate, label, options)).event
+}
+
+/**
+ * 等待该会话「连续 quietMs 没有新 frame」；达到上限仍未静默时返回。
+ * 只观察、不判失败：调用方随后用 assertNoSessionFramesAfter 给出结论。
+ */
+export async function waitForSessionQuiet(
+  observer,
+  sessionId,
+  { quietMs = 2_000, timeoutMs = 15_000, pollMs = 100 } = {},
+) {
+  const count = () => observer.frames.filter((frame) => isSessionFrame(frame, sessionId)).length
+  const deadline = Date.now() + timeoutMs
+  let lastCount = count()
+  let lastChangeAt = Date.now()
+  while (Date.now() < deadline) {
+    await delay(pollMs)
+    const current = count()
+    if (current !== lastCount) {
+      lastCount = current
+      lastChangeAt = Date.now()
+      continue
+    }
+    if (Date.now() - lastChangeAt >= quietMs) return { frames: lastCount }
+  }
+  return { frames: lastCount }
+}
+
+function assistantTextLength(event) {
+  if (!isRecord(event) || event.type !== 'SDKMessage' || !isRecord(event.data)) return 0
+  if (event.data.type !== 'assistant') return 0
+  const message = isRecord(event.data.message) ? event.data.message : undefined
+  const content = message && Array.isArray(message.content) ? message.content : []
+  return content
+    .filter((block) => isRecord(block) && block.type === 'text' && typeof block.text === 'string')
+    .reduce((total, block) => total + block.text.trim().length, 0)
+}
+
+/**
+ * 断言中断终态之后不再出现「该轮继续输出」：新的 TurnEnded / UserPrompt / result，
+ * 或带文本的 assistant 消息。
+ *
+ * 允许工具收尾的 tool_use / tool_result：部分 runtime（mimocode/opencode）在 aborted 终态之后
+ * 才 flush 被中断工具的结果，其内容显式标注 command aborted；命令进程已由 waitStopped
+ * 证明停止，所以这不可能是工具真正跑完产生的迟到输出。见任务 44121。
+ */
+export function assertNoLateTurnOutput(observer, sessionId, fromIndex) {
+  const late = observer.frames
+    .map((frame, index) => ({ frame, index }))
+    .filter(({ frame, index }) => index > fromIndex && isSessionFrame(frame, sessionId))
+    .filter(({ frame }) => {
+      const event = frame.event
+      if (!isRecord(event)) return false
+      if (event.type === 'TurnEnded' || event.type === 'UserPrompt') return true
+      if (event.type !== 'SDKMessage' || !isRecord(event.data)) return false
+      if (event.data.type === 'result') return true
+      return assistantTextLength(event) > 0
+    })
+  if (late.length > 0) {
+    const sample = late
+      .slice(0, 3)
+      .map(({ frame }) => `${frame.event?.type}:${frame.event?.data?.type ?? ''}`)
+      .join(',')
+    throw new Error(
+      `Session produced ${late.length} late turn output frame(s) after the interrupted turn ended: ${sample}`,
+    )
+  }
 }
 
 export function completedTurn(event) {

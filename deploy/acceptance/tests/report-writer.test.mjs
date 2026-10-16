@@ -129,3 +129,43 @@ test('redacts provider values embedded in report error text', async () => {
   assert.doesNotMatch(await readFile(paths.json, 'utf8'), /provider\.invalid|private-model/)
   assert.doesNotMatch(await readFile(paths.markdown, 'utf8'), /provider\.invalid|private-model/)
 })
+
+function validReport(overrides = {}) {
+  return {
+    schemaVersion: 2,
+    suiteVersion: '2',
+    verifierRevision: 'abc123',
+    target: { mode: 'formal-target', targetId: 'run-1000' },
+    status: 'passed',
+    setup: { status: 'passed' },
+    summary: { passed: 0, failed: 0, unavailable: 0, invalid: 0, total: 0 },
+    runtimeType: 'claude',
+    profile: 'full',
+    startedAt: '2026-08-25T00:00:00.000Z',
+    endedAt: '2026-08-25T00:01:00.000Z',
+    cases: [],
+    ...overrides,
+  }
+}
+
+test('renders excluded scenarios in the readable report', async () => {
+  const paths = await writeFinalReport(
+    reportRoot,
+    validReport({
+      excludedScenarios: [
+        { name: 'interrupt-during-tool', reason: 'process channel unavailable' },
+      ],
+    }),
+  )
+  assert.match(
+    await readFile(paths.markdown, 'utf8'),
+    /- Excluded: interrupt-during-tool \(process channel unavailable\)/u,
+  )
+})
+
+test('rejects an invalid excluded scenario', async () => {
+  await assert.rejects(
+    writeFinalReport(reportRoot, validReport({ excludedScenarios: [{ name: 'x' }] })),
+    /excluded scenario/u,
+  )
+})
