@@ -85,6 +85,11 @@ export interface DeepSeekHarnessMockProvider {
  * Minimal OpenAI-compatible SSE provider. It never reaches a real model: it
  * records each request body and answers with a fixed assistant turn, so the
  * probe can inspect exactly what DSH sent without spending tokens.
+ *
+ * Reusable outside this probe: it answers both OpenAI chat-completions
+ * (`/chat/completions`) and Anthropic Messages (`/messages`) SSE, so pointing
+ * another Runtime's provider base URL at `baseUrl` drives a real turn without
+ * provider credentials (e.g. a Pi worker with `OPENAI_BASE_URL` = `baseUrl`).
  */
 export async function startDeepSeekHarnessMockProvider(
   replyText = 'ok',
