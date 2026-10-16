@@ -86,8 +86,10 @@ fi
 export PROVISION_ADMIN_PW="$ADMIN_PW"
 export PROVISION_BOOTSTRAP_CODE="$BOOTSTRAP"
 
+# 用 PUBLIC_URL 而不是 127.0.0.1：public_url=auto 解析为局域网 IPv4 时，deploy.sh 只绑该 IP
+# （实测 docker-proxy 监听 192.0.2.10:9630，127.0.0.1 不通，预设会一直等 health 超时）
 python3 "$PROVISION_SCRIPT_DIR/lib/enterprise_preset.py" \
-  --base "http://127.0.0.1:$PORT" \
+  --base "$PUBLIC_URL" \
   --admin-email "$ADMIN_EMAIL" \
   --admin-name "$ADMIN_NAME" \
   --computer-name "$(hostname)" \
