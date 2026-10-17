@@ -80,16 +80,15 @@ async function giteaFetch(
 }
 
 /** token 端点非 2xx 的归口：401/403 是服务令牌问题，其余按阶段归创建/撤销失败。 */
-function tokenEndpointFailure(response: Response, stage: GiteaDeviceStage, message: string): never {
+function tokenEndpointFailure(response: Response, stage: GiteaDeviceStage): never {
   if (response.status === 401 || response.status === 403)
     throw new GiteaDeviceError(
       'gitea_service_token_invalid',
       GITEA_DEVICE_MESSAGES.serviceTokenInvalid,
     )
-  throw new GiteaDeviceError(
-    stage === 'clear' ? 'gitea_token_revoke_failed' : 'gitea_token_create_failed',
-    message,
-  )
+  if (stage === 'clear')
+    throw new GiteaDeviceError('gitea_token_revoke_failed', GITEA_DEVICE_MESSAGES.tokenRevokeFailed)
+  throw new GiteaDeviceError('gitea_token_create_failed', GITEA_DEVICE_MESSAGES.tokenCreateFailed)
 }
 
 /**
@@ -138,7 +137,7 @@ export async function findGiteaUser(
   return { username: String(matches[0]?.login) }
 }
 
-/** 列某个 Gitea 用户的 token（翻页到取完）；404（用户已被删）抛 gitea_user_not_found。 */
+/** 列某个 Gitea 用户的 token（翻页到取完）。404：configure → token_create_failed；clear 由调用方按幂等处理。 */
 export async function listGiteaTokens(
   baseUrl: string,
   serviceToken: string,
@@ -164,13 +163,18 @@ export async function listGiteaTokens(
       },
       timeoutMs,
     )
-    if (response.status === 404)
-      throw new GiteaDeviceError('gitea_user_not_found', GITEA_DEVICE_MESSAGES.userNotFound)
-    if (!response.ok)
-      tokenEndpointFailure(response, options.stage, GITEA_DEVICE_MESSAGES.tokenCreateFailed)
+    if (response.status === 404) {
+      // configure 期望用户存在，404 = 用户已被删 → 建 token 失败；clear 交给调用方按幂等处理。
+      if (options.stage === 'clear')
+        throw new GiteaDeviceError('gitea_user_not_found', GITEA_DEVICE_MESSAGES.userNotFound)
+      throw new GiteaDeviceError(
+        'gitea_token_create_failed',
+        GITEA_DEVICE_MESSAGES.tokenCreateFailed,
+      )
+    }
+    if (!response.ok) tokenEndpointFailure(response, options.stage)
     const json: unknown = await response.json().catch(() => null)
-    if (!Array.isArray(json))
-      tokenEndpointFailure(response, options.stage, GITEA_DEVICE_MESSAGES.tokenCreateFailed)
+    if (!Array.isArray(json)) tokenEndpointFailure(response, options.stage)
     const pageItems = json.filter(
       (entry): entry is Record<string, unknown> =>
         isRecord(entry) && typeof entry.id === 'number' && typeof entry.name === 'string',
@@ -200,8 +204,7 @@ export async function deleteGiteaToken(
     options.timeoutMs ?? GITEA_REQUEST_TIMEOUT_MS,
   )
   if (response.status === 404) return false
-  if (!response.ok)
-    tokenEndpointFailure(response, options.stage, GITEA_DEVICE_MESSAGES.tokenRevokeFailed)
+  if (!response.ok) tokenEndpointFailure(response, options.stage)
   return true
 }
 

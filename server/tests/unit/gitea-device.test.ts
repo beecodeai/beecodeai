@@ -149,4 +149,33 @@ describe('token endpoints', () => {
       }),
     ).rejects.toBeInstanceOf(GiteaDeviceError)
   })
+
+  it('maps a tokens 404 by stage and uses revoke wording for clear failures', async () => {
+    const notFound = fakeFetch(() => ({ status: 404 }))
+    await expect(
+      listGiteaTokens(BASE, SERVICE, 'alice', {
+        fetchImpl: notFound.fetchImpl,
+        stage: 'configure',
+      }),
+    ).rejects.toMatchObject({ code: 'gitea_token_create_failed' })
+    await expect(
+      listGiteaTokens(BASE, SERVICE, 'alice', { fetchImpl: notFound.fetchImpl, stage: 'clear' }),
+    ).rejects.toMatchObject({ code: 'gitea_user_not_found' })
+    const broken = fakeFetch(() => ({ status: 500 }))
+    await expect(
+      listGiteaTokens(BASE, SERVICE, 'alice', { fetchImpl: broken.fetchImpl, stage: 'clear' }),
+    ).rejects.toMatchObject({
+      code: 'gitea_token_revoke_failed',
+      message: expect.stringContaining('撤销'),
+    })
+    await expect(
+      listGiteaTokens(BASE, SERVICE, 'alice', {
+        fetchImpl: broken.fetchImpl,
+        stage: 'configure',
+      }),
+    ).rejects.toMatchObject({
+      code: 'gitea_token_create_failed',
+      message: expect.stringContaining('创建'),
+    })
+  })
 })

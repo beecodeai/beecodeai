@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import {
-  chmodSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -21,8 +21,10 @@ import {
   removeNetrcEntry,
   removeTeaLogins,
   resolveHomeDir,
+  resolveTeaDownloadUrl,
   selectTeaTool,
   upsertNetrc,
+  validateTeaToolFile,
 } from '../../src/services/gitea-configure'
 import { teaConfigPathForEnvironment, teaLoginName } from '../../src/services/tea-config-path'
 
@@ -59,6 +61,24 @@ describe('netrc helpers', () => {
     expect(result.content).toContain('machine a login u password p')
     expect(result.content).toContain('machine c login w password r')
     expect(result.content).not.toContain('login v')
+  })
+
+  it('preserves macdef macro bodies and removes every same-host block', () => {
+    const original =
+      [
+        'machine a login u password p',
+        'macdef upload',
+        '  put $1',
+        '',
+        'machine b login old password old',
+        'machine b login newer password newer',
+        'machine c login w password r',
+      ].join('\n') + '\n'
+    const next = upsertNetrc(original, 'b', 'alice', 'tok')
+    expect(next).toContain('macdef upload\n  put $1\n\n')
+    expect(next.match(/machine b login/g)).toHaveLength(1)
+    expect(next).toContain('machine b login alice password tok')
+    expect(next).toContain('machine c login w password r')
   })
 })
 
@@ -116,8 +136,36 @@ describe('tea artifact selection', () => {
     ]
     expect(selectTeaTool(tools, 'macos', 'arm64')?.file).toBe('b')
     expect(selectTeaTool(tools, 'windows', 'x64')).toBeNull()
+    expect(
+      selectTeaTool(
+        [
+          {
+            tool: 'tea',
+            version: '0.15.0',
+            platform: 'linux',
+            arch: 'x64',
+            file: 'a',
+            sha256: 's',
+          },
+        ],
+        'linux',
+        'x64',
+      ),
+    ).toBeNull()
     expect(canonicalTeaPlatform('darwin')).toBe('macos')
     expect(canonicalTeaPlatform('win32')).toBe('windows')
+  })
+})
+
+describe('tea download URL guard', () => {
+  it('accepts plain file names and rejects traversal / absolute paths', () => {
+    expect(validateTeaToolFile('tea-0.16.0-linux-amd64')).toBeNull()
+    expect(validateTeaToolFile('../evil')).not.toBeNull()
+    expect(validateTeaToolFile('a/b')).not.toBeNull()
+    expect(validateTeaToolFile('C:evil')).not.toBeNull()
+    expect(resolveTeaDownloadUrl('http://s.test', 'b1', 'tea-x')).toBe('http://s.test/dl/b1/tea-x')
+    expect(() => resolveTeaDownloadUrl('http://s.test', 'b1', '../x')).toThrow()
+    expect(() => resolveTeaDownloadUrl('http://s.test', 'b1/../..', 'x')).toThrow()
   })
 })
 
@@ -163,7 +211,7 @@ describe('configure/status/clear', () => {
   it('downloads tea from the same build metadata and verifies sha256', async () => {
     const home = tempHome()
     try {
-      const bin = Buffer.from('#!/bin/sh\\necho tea\\n')
+      const bin = Buffer.from('#!/bin/sh\necho tea\n')
       const sha = createHash('sha256').update(bin).digest('hex')
       const fetchImpl = (async (input: RequestInfo | URL) => {
         const url = String(input)
@@ -213,7 +261,7 @@ describe('configure/status/clear', () => {
     }
   })
 
-  it('clear removes netrc entry and all beecodeai- logins but keeps user logins', async () => {
+  it('clear removes all reserved beecodeai- logins (even user-named same prefix) and keeps non-prefix', async () => {
     const home = tempHome()
     try {
       const env = baseEnv(home)
@@ -224,7 +272,6 @@ describe('configure/status/clear', () => {
       )
       const configPath = teaConfigPathForEnvironment('linux', env)
       const configDir = join(home, '.config', 'tea')
-      const { mkdirSync } = await import('node:fs')
       mkdirSync(configDir, { recursive: true })
       writeFileSync(
         configPath as string,
@@ -232,6 +279,7 @@ describe('configure/status/clear', () => {
           logins: [
             { name: teaLoginName(HOST), url: GITEA_URL, token: 't' },
             { name: 'beecodeai-stale:9', url: 'http://stale:9', token: 's' },
+            { name: 'beecodeai-user-choice', url: 'http://choice:1', token: 'c' },
             { name: 'user-own', url: GITEA_URL, token: 'u' },
           ],
         }),
@@ -248,6 +296,7 @@ describe('configure/status/clear', () => {
       expect(netrc).not.toContain('gitea.example.com')
       const teaConfig = readFileSync(configPath as string, 'utf8')
       expect(teaConfig).not.toContain('beecodeai-')
+      expect(teaConfig).not.toContain('beecodeai-user-choice')
       expect(teaConfig).toContain('user-own')
     } finally {
       rmSync(home, { recursive: true, force: true })
@@ -271,6 +320,98 @@ describe('configure/status/clear', () => {
       expect(status.teaLoginConfigured).toBe(false)
       expect(status.gitIdentityConfigured).toBe(false)
       expect(status.warnings.length).toBeGreaterThan(0)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('treats a non-executable PATH tea as not installed', async () => {
+    const home = tempHome()
+    try {
+      const binDir = join(home, '.local', 'bin')
+      mkdirSync(binDir, { recursive: true })
+      writeFileSync(join(binDir, 'tea'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+      const status = await giteaStatus(
+        { giteaUrl: GITEA_URL, userName: 'Alice', userEmail: 'alice@example.com' },
+        { environment: baseEnv(home), platform: 'linux' },
+      )
+      expect(status.teaInstalled).toBe(false)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('reports a broken PATH tea in the warning when no artifact channel is available', async () => {
+    const home = tempHome()
+    try {
+      const binDir = join(home, '.local', 'bin')
+      mkdirSync(binDir, { recursive: true })
+      writeFileSync(join(binDir, 'tea'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+      const result = await configureGitea(
+        {
+          giteaUrl: GITEA_URL,
+          username: 'alice',
+          token: 'tok',
+          userName: 'Alice',
+          userEmail: 'alice@example.com',
+        },
+        { environment: baseEnv(home), platform: 'linux', buildId: null, serverUrl: null },
+      )
+      expect(result.teaInstalled).toBe(false)
+      expect(result.warnings.join(' ')).toContain('PATH 中的 tea 无法执行')
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('reinstalls a broken PATH tea and verifies it before reporting teaInstalled', async () => {
+    const home = tempHome()
+    try {
+      const binDir = join(home, '.local', 'bin')
+      mkdirSync(binDir, { recursive: true })
+      writeFileSync(join(binDir, 'tea'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+      const bin = Buffer.from('#!/bin/sh\necho tea\n')
+      const sha = createHash('sha256').update(bin).digest('hex')
+      const fetchImpl = (async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.endsWith('/metadata.json'))
+          return new Response(
+            JSON.stringify({
+              buildId: 'acc-1',
+              tools: [
+                {
+                  tool: 'tea',
+                  version: '0.16.0',
+                  platform: 'linux',
+                  arch: process.arch,
+                  file: 'tea-0.16.0-linux-x64',
+                  sha256: sha,
+                },
+              ],
+            }),
+            { status: 200 },
+          )
+        return new Response(bin, { status: 200 })
+      }) as unknown as typeof fetch
+      const result = await configureGitea(
+        {
+          giteaUrl: GITEA_URL,
+          username: 'alice',
+          token: 'tok',
+          userName: 'Alice',
+          userEmail: 'alice@example.com',
+        },
+        {
+          environment: baseEnv(home),
+          platform: 'linux',
+          arch: process.arch,
+          buildId: 'acc-1',
+          serverUrl: 'http://server.test',
+          fetchImpl,
+        },
+      )
+      expect(result.teaInstalled).toBe(true)
+      expect(readFileSync(join(binDir, 'tea')).toString()).toBe(bin.toString())
     } finally {
       rmSync(home, { recursive: true, force: true })
     }
