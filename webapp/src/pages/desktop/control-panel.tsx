@@ -193,11 +193,6 @@ export function ControlPanel() {
           </div>
         </Section>
 
-        <Section title="桌面更新">
-          <p className="text-sm text-muted-foreground">当前版本 {buildId ?? '开发构建'}。</p>
-          <p className="mt-1 text-xs text-muted-foreground">检查更新将在后续版本提供。</p>
-        </Section>
-
         <Section title="危险区">
           <p className="text-sm text-muted-foreground">
             彻底退出会停止 Daemon、Agent 和 Runtime，并取消登录自启。
