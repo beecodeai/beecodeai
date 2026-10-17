@@ -26,14 +26,16 @@ function testStatus(input: {
   testing: boolean
   error: string | null
   version: string | null
-  loaded: boolean
+  loading: boolean
+  loadError: string | null
   configured: boolean
 }): { text: string; className: string } {
   if (input.testing) return { text: '正在测试…', className: 'text-muted-foreground' }
   if (input.error) return { text: '连接失败：' + input.error, className: 'text-rose-700' }
   if (input.version)
     return { text: '连接正常 · Gitea ' + input.version, className: 'text-emerald-700' }
-  if (!input.loaded) return { text: '正在读取配置…', className: 'text-muted-foreground' }
+  if (input.loading) return { text: '正在读取配置…', className: 'text-muted-foreground' }
+  if (input.loadError) return { text: '配置读取失败', className: 'text-rose-700' }
   if (!input.configured) return { text: '未配置', className: 'text-muted-foreground' }
   return { text: '未测试', className: 'text-muted-foreground' }
 }
@@ -74,9 +76,12 @@ export function GitConfigPage() {
     testing,
     error: testError,
     version: testVersion,
-    loaded: config !== null,
+    loading: configLoading && config === null,
+    loadError: config === null ? configError : null,
     configured: urlValue !== '',
   })
+  // 配置还没读到（加载中或读取失败）时不能测——否则测的是空配置。
+  const testDisabled = dirty || testing || config === null
 
   return (
     <PageLayout className="bg-muted/40">
@@ -116,12 +121,17 @@ export function GitConfigPage() {
               <Button
                 className="w-full"
                 variant="outline"
-                disabled={dirty || testing}
+                disabled={testDisabled}
                 onClick={() => void testConnection()}
               >
                 {testing ? <Loader2 size={16} className="mr-2 animate-spin" /> : null}
                 {testing ? '正在测试' : '连接测试'}
               </Button>
+              {config === null && !configLoading && (
+                <p className="mt-2 text-center text-xs leading-5 text-muted-foreground">
+                  配置读取失败，请先在上方重新读取
+                </p>
+              )}
               {dirty && (
                 <p className="mt-2 text-center text-xs leading-5 text-muted-foreground">
                   有未保存的修改，请先保存再测试
