@@ -44,6 +44,7 @@ import {
   waitForWebapp,
   waitForWebSocketReady,
 } from './readiness.mjs'
+import { runCliRoutingCheck } from '../verifier/cli-routing-check.mjs'
 
 /** 本地验收登录链接：hash 携带仅验收使用的自动填充参数。 */
 export function buildAcceptanceLoginUrl(webappUrl, { email, password }) {
@@ -246,6 +247,7 @@ export async function startLocalAcceptanceEnvironment(
       network,
       databaseName,
       computerId,
+      computerToken: computerConfig.computerToken,
       humanToken,
       humanCredentials,
       root: layout.environmentRoot,
@@ -312,6 +314,16 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
         ? 'Provider=真实'
         : 'Provider=占位，Agent 不能运行'
       console.log(`Seeded:  验收示例数据（${providerNote} / Agent / 代码库 / 凭证 / 清单 / 多状态任务）`)
+      const routingEvidence = await runCliRoutingCheck({
+        serverUrl: environment.network.serverUrl,
+        daemonUrl: environment.network.daemonUrl,
+        humanToken: environment.humanToken,
+        computerToken: environment.computerToken,
+        reportRoot: environment.reportRoot,
+        cliEntry: join(daemonRoot, 'dist', 'cli', 'index.js'),
+        cwd: repositoryRoot,
+      })
+      console.log(`CLI routing: ${routingEvidence.length} cases passed（Server/Daemon 双向）`)
     }
     console.log(`Webapp:  ${environment.network.webappUrl}`)
     const loginLine = acceptanceLoginLine(
