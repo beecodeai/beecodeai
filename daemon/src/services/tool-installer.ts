@@ -46,7 +46,10 @@ const MIMO_INSTALLER_URL = 'https://mimo.xiaomi.com/install'
 interface NpmLatestSource {
   pkg: string
   registry: string
-  /** npm dist-tag to read and install; defaults to `latest`. */
+  /**
+   * npm dist-tag used when reading the latest version. The install command for
+   * the same runtime must use this tag explicitly; defaults to `latest`.
+   */
   tag?: string
 }
 
