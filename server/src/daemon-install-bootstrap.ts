@@ -4,7 +4,7 @@ import type { DaemonArtifactMetadata } from './daemon-artifacts.js'
  * Server 生成的 daemon 安装引导脚本（GET /install.sh、GET /install.ps1）。
  *
  * 引导只做「CLI 落盘之前无法做的事」：认平台 → 下载平台包 → 校验 sha256 → 整包解压
- * （beecodeai；Linux 包另含 host `beecodeai-desktop`，与 daemon 同目录）→ 交给
+ * （beecodeai；Linux/macOS 包同时含 host `beecodeai-desktop`，与 daemon 同目录，校验其存在）→ 交给
  * `daemon install`。serverUrl/buildId/deployment 与各 target 的
  * file+sha256 在请求时由 Server 用 TS 从最新 metadata 解析后烧进脚本，脚本不解析 JSON、
  * 不额外下载 sha 文件。旧命令形状（--server/--build/--deployment、/dl/<buildId>/install.sh
@@ -96,6 +96,10 @@ export function buildPosixInstallBootstrap(
     '  command -v unzip >/dev/null 2>&1 || { echo "艺爪编程 install failed: unzip is required" >&2; exit 1; }',
     '  unzip -o -q "$TMP/pkg" -d "$TMP"',
     'fi',
+    'case "$OS" in',
+    '  linux|macos)',
+    '    [ -f "$TMP/beecodeai-desktop" ] || { echo "艺爪编程 install failed: $OS 包缺少 host: beecodeai-desktop" >&2; exit 1; } ;;',
+    'esac',
     'chmod +x "$TMP/beecodeai"',
     '"$TMP/beecodeai" daemon install --deployment "$DEPLOYMENT" "$@"',
     '',

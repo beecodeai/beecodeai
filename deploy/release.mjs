@@ -205,6 +205,11 @@ export function releaseEnterprise({
 			throw new Error(`daemon target sha256 mismatch: ${target}`);
 		if (entry.size !== statSync(file).size)
 			throw new Error(`daemon target size mismatch: ${target}`);
+		if ((entry.platform === "linux" || entry.platform === "macos") && !entry.desktop) {
+			throw new Error(
+				`daemon target ${target} is missing the beecodeai-desktop host audit`,
+			);
+		}
 	};
 	for (const target of REQUIRED_TARGETS) validateTarget(target);
 	// Windows Setup 默认必需；跳过桌面构建的演示包可以不带，但带了就要校验。

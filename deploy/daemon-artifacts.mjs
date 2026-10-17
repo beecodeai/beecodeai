@@ -193,12 +193,12 @@ function packageTarget({
 	} else {
 		chmodSync(join(packageDir, binaryName), 0o755);
 	}
-	let linuxDesktop;
-	if (definition.platform === "linux") {
+	let hostDesktop;
+	if (definition.platform === "linux" || definition.platform === "macos") {
 		const desktop = desktopByTarget?.[target];
 		if (!desktop?.binaryPath || !desktop?.audit) {
 			throw new Error(
-				`Linux target ${target} requires a beecodeai-desktop host artifact`,
+				`Host target ${target} requires a beecodeai-desktop host artifact`,
 			);
 		}
 		const hostAudit = desktop.audit;
@@ -209,11 +209,11 @@ function packageTarget({
 			hostAudit.sha256 !== sha256(desktop.binaryPath) ||
 			hostAudit.size !== statSync(desktop.binaryPath).size
 		) {
-			throw new Error(`Linux host audit mismatch: ${target}`);
+			throw new Error(`Host audit mismatch: ${target}`);
 		}
 		copyFileSync(desktop.binaryPath, join(packageDir, "beecodeai-desktop"));
 		chmodSync(join(packageDir, "beecodeai-desktop"), 0o755);
-		linuxDesktop = {
+		hostDesktop = {
 			file: "beecodeai-desktop",
 			sha256: hostAudit.sha256,
 			size: hostAudit.size,
@@ -227,7 +227,7 @@ function packageTarget({
 		platform: definition.platform,
 		architecture: definition.architecture,
 		...(desktopAudit ? { desktop: desktopAudit } : {}),
-		...(linuxDesktop ? { desktop: linuxDesktop } : {}),
+		...(hostDesktop ? { desktop: hostDesktop } : {}),
 	};
 	// Windows publishes two /dl artifacts with two distinct purposes: the raw
 	// daemon exe for the host's in-place replacement (hostSync) and the NSIS
@@ -272,17 +272,18 @@ function packageTarget({
 	const bundleName = archiveName(target, definition);
 	const packagedPath = join(outputDir, bundleName);
 	const archiveFiles = [binaryName];
-	if (definition.platform === "linux") archiveFiles.push("beecodeai-desktop");
+	if (definition.platform === "linux" || definition.platform === "macos")
+		archiveFiles.push("beecodeai-desktop");
 	packageArchive({
 		archive: definition.archive,
 		packageDir,
 		output: packagedPath,
 		files: archiveFiles,
 	});
-	if (definition.platform === "linux") {
+	if (definition.platform === "linux" || definition.platform === "macos") {
 		const entries = listArchiveEntries(packagedPath, definition.archive);
 		if (!entries.includes("beecodeai-desktop")) {
-			throw new Error(`Linux host is missing from ${bundleName}`);
+			throw new Error(`Host is missing from ${bundleName}`);
 		}
 	}
 	return [
@@ -296,7 +297,7 @@ function packageTarget({
 				format: definition.archive === "tar" ? "tar.gz" : "zip",
 				sha256: sha256(packagedPath),
 				size: statSync(packagedPath).size,
-				...(linuxDesktop ? { desktop: linuxDesktop } : {}),
+				...(hostDesktop ? { desktop: hostDesktop } : {}),
 			},
 		},
 	];

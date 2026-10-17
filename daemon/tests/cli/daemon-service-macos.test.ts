@@ -5,7 +5,6 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   assertNoLegacyMacOSInstallation,
   MacOSDaemonService,
-  resolveMacOSAccountByUid,
   resolveMacOSInstallTarget,
 } from '../../src/cli/daemon-service-macos'
 
@@ -99,51 +98,8 @@ describe('macOS install target', () => {
   })
 })
 
-describe('resolveMacOSAccountByUid', () => {
-  const account = {
-    user: 'alice',
-    group: 'staff',
-    uid: 501,
-    gid: 20,
-    home: '/Users/alice',
-    shell: '/bin/zsh',
-  }
-
-  it('resolves the account by uid and verifies the uid matches', () => {
-    const resolved = resolveMacOSAccountByUid(
-      501,
-      (uid) => {
-        expect(uid).toBe(501)
-        return 'alice'
-      },
-      (user) => {
-        expect(user).toBe('alice')
-        return account
-      },
-    )
-    expect(resolved).toEqual(account)
-  })
-
-  it('rejects root and a uid mismatch from the account database', () => {
-    expect(() =>
-      resolveMacOSAccountByUid(
-        0,
-        () => 'root',
-        () => ({ ...account, uid: 0 }),
-      ),
-    ).toThrow(/invalid macOS user/)
-    expect(() =>
-      resolveMacOSAccountByUid(
-        501,
-        () => 'alice',
-        () => ({ ...account, uid: 502 }),
-      ),
-    ).toThrow(/uid 502/)
-  })
-})
-
 describe('macOS daemon service', () => {
-  it('preserves an already stopped system service across an upgrade', async () => {
+  it('keeps the definition and disables an already stopped service with start:false', async () => {
     const calls: string[] = []
     const service = new MacOSDaemonService(
       {
@@ -169,11 +125,11 @@ describe('macOS daemon service', () => {
       'v6',
     )
 
-    await expect(service.install()).resolves.toEqual({
+    await expect(service.install({ start: false })).resolves.toEqual({
       service: 'com.beecodeai.daemon.v6',
       active: false,
     })
-    expect(calls).toEqual(['sign', 'write'])
+    expect(calls).toEqual(['sign', 'write', 'disable system/com.beecodeai.daemon.v6'])
   })
 
   it('installs and starts a fresh system job', async () => {
@@ -209,6 +165,7 @@ describe('macOS daemon service', () => {
     expect(calls).toEqual([
       'sign',
       'write-system',
+      'enable system/com.beecodeai.daemon.v6',
       'bootstrap system /Library/LaunchDaemons/com.beecodeai.daemon.v6.plist',
     ])
   })
@@ -254,6 +211,7 @@ describe('macOS daemon service', () => {
     expect(calls).toEqual([
       'sign',
       'write-system',
+      'enable system/com.beecodeai.daemon.mac-test1',
       'bootstrap system /Library/LaunchDaemons/com.beecodeai.daemon.mac-test1.plist',
     ])
     expect(plist).toContain('<string>com.beecodeai.daemon.mac-test1</string>')
@@ -301,6 +259,7 @@ describe('macOS daemon service', () => {
     await expect(service.install()).rejects.toThrow(/bootstrap failed/)
     expect(calls).toEqual([
       'write-system',
+      'enable system/com.beecodeai.daemon.v6',
       'bootstrap system /Library/LaunchDaemons/com.beecodeai.daemon.v6.plist',
       'restore:absent',
       'restore-config',
@@ -463,6 +422,7 @@ describe('macOS daemon service', () => {
       'sign',
       'write',
       'bootout system /Library/LaunchDaemons/com.beecodeai.daemon.v6.plist',
+      'enable system/com.beecodeai.daemon.v6',
       'bootstrap system /Library/LaunchDaemons/com.beecodeai.daemon.v6.plist',
     ])
   })
@@ -498,8 +458,9 @@ describe('macOS daemon service', () => {
     expect(runLaunchctl).not.toHaveBeenCalled()
   })
 
-  it('does not leave a LaunchDaemon definition while waiting for configuration', async () => {
+  it('boots out an active job and keeps the definition with start:false', async () => {
     const calls: string[] = []
+    let active = true
     const service = new MacOSDaemonService(
       {
         home: '/Users/alice',
@@ -513,9 +474,12 @@ describe('macOS daemon service', () => {
       {
         ensureSignature: async () => calls.push('sign'),
         writePlist: async () => calls.push('write'),
-        runLaunchctl: async (args) => calls.push(args.join(' ')),
+        runLaunchctl: async (args) => {
+          calls.push(args.join(' '))
+          if (args[0] === 'bootout') active = false
+        },
         removePlist: async () => calls.push('remove'),
-        readActive: async () => false,
+        readActive: async () => active,
         tailLogs: async () => undefined,
       },
       'v6',
@@ -525,7 +489,12 @@ describe('macOS daemon service', () => {
       service: 'com.beecodeai.daemon.v6',
       active: false,
     })
-    expect(calls).toEqual(['sign', 'remove'])
+    expect(calls).toEqual([
+      'sign',
+      'write',
+      'bootout system /Library/LaunchDaemons/com.beecodeai.daemon.v6.plist',
+      'disable system/com.beecodeai.daemon.v6',
+    ])
   })
 
   it('restarts with bounded bootout then bootstrap', async () => {
@@ -548,7 +517,8 @@ describe('macOS daemon service', () => {
         writePlist: async () => undefined,
         runLaunchctl: async (args) => {
           calls.push(args[0] ?? '')
-          active = args[0] === 'bootstrap'
+          if (args[0] === 'bootout') active = false
+          if (args[0] === 'bootstrap') active = true
         },
         removePlist: async () => undefined,
         readActive: async () => active,
@@ -561,7 +531,7 @@ describe('macOS daemon service', () => {
     )
 
     await service.restart()
-    expect(calls).toEqual(['bootout', 'bootstrap'])
+    expect(calls).toEqual(['enable', 'bootout', 'bootstrap'])
     expect(healthChecks).toBe(3)
     expect(registerChecks).toBe(2)
   })
@@ -669,6 +639,7 @@ describe('macOS daemon service', () => {
     await service.uninstall()
     expect(calls).toEqual([
       'bootout system /Library/LaunchDaemons/com.beecodeai.daemon.v6.plist',
+      'enable system/com.beecodeai.daemon.v6',
       'remove-system-plist',
       'remove-legacy-plist',
       'remove-system-artifacts',

@@ -8,7 +8,7 @@ import {
   humanizeLinuxDaemonStatus,
   humanizeWindowsDaemonStatus,
   macosDaemonLogFiles,
-  resolveLinuxHostExecutable,
+  resolveHostExecutable,
 } from '../../src/cli/commands/daemon'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
@@ -294,7 +294,7 @@ describe('macosDaemonLogFiles', () => {
   })
 })
 
-describe('resolveLinuxHostExecutable', () => {
+describe('resolveHostExecutable', () => {
   const base = {
     selfExecutable: '/tmp/pkg/beecodeai',
     deployment: 'v6',
@@ -304,7 +304,7 @@ describe('resolveLinuxHostExecutable', () => {
 
   it('prefers --host-executable and resolves it to an absolute path', () => {
     expect(
-      resolveLinuxHostExecutable({
+      resolveHostExecutable({
         ...base,
         explicit: './host/beecodeai-desktop',
         exists: existsNone,
@@ -315,7 +315,7 @@ describe('resolveLinuxHostExecutable', () => {
 
   it('uses BEECODEAI_HOST_BINARY when no explicit option is set', () => {
     expect(
-      resolveLinuxHostExecutable({
+      resolveHostExecutable({
         ...base,
         envValue: '/opt/host/beecodeai-desktop',
         exists: existsNone,
@@ -326,7 +326,7 @@ describe('resolveLinuxHostExecutable', () => {
 
   it('uses the adjacent beecodeai-desktop when present', () => {
     expect(
-      resolveLinuxHostExecutable({
+      resolveHostExecutable({
         ...base,
         exists: (path) => path === '/tmp/pkg/beecodeai-desktop',
         readBuildId: () => null,
@@ -336,7 +336,7 @@ describe('resolveLinuxHostExecutable', () => {
 
   it('reuses the installed libexec host only when --build-id matches the daemon', () => {
     expect(
-      resolveLinuxHostExecutable({
+      resolveHostExecutable({
         ...base,
         exists: (path) => path === '/usr/local/libexec/beecodeai-host-v6/beecodeai',
         readBuildId: (path) =>
@@ -350,33 +350,33 @@ describe('resolveLinuxHostExecutable', () => {
 
   it('rejects an installed old daemon copy that does not support --build-id', () => {
     expect(() =>
-      resolveLinuxHostExecutable({
+      resolveHostExecutable({
         ...base,
         exists: (path) => path === '/usr/local/libexec/beecodeai-host-v6/beecodeai',
         readBuildId: () => null,
       }),
-    ).toThrow(/无法解析 Linux host 二进制/)
+    ).toThrow(/无法解析 host 二进制/)
   })
 
   it('rejects an installed host built from a different build id', () => {
     expect(() =>
-      resolveLinuxHostExecutable({
+      resolveHostExecutable({
         ...base,
         exists: (path) => path === '/usr/local/libexec/beecodeai-host-v6/beecodeai',
         readBuildId: () => 'build-2',
       }),
-    ).toThrow(/无法解析 Linux host 二进制/)
+    ).toThrow(/无法解析 host 二进制/)
   })
 
   it('does not silently match a null daemon build id', () => {
     expect(() =>
-      resolveLinuxHostExecutable({
+      resolveHostExecutable({
         ...base,
         buildId: null,
         exists: (path) => path === '/usr/local/libexec/beecodeai-host-v6/beecodeai',
         readBuildId: () => null,
       }),
-    ).toThrow(/无法解析 Linux host 二进制/)
+    ).toThrow(/无法解析 host 二进制/)
   })
 })
 

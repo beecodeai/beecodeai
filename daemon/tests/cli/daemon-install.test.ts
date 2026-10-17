@@ -269,7 +269,8 @@ describe('daemon install orchestration', () => {
             calls.push('bootstrap-system')
             throw new Error('system bootstrap failed')
           }
-          if (args[0] === 'bootstrap') calls.push('bootstrap-legacy')
+          if (args[0] === 'enable') calls.push('enable-system')
+          else if (args[0] === 'bootstrap') calls.push('bootstrap-legacy')
           else calls.push('bootout-legacy')
         },
         removePlist: async () => undefined,
@@ -290,6 +291,7 @@ describe('daemon install orchestration', () => {
     expect(calls).toEqual([
       'write-new-config',
       'write-system-plist',
+      'enable-system',
       'bootstrap-system',
       'restore-legacy-plist',
       'restore-old-config',

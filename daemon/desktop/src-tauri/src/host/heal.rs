@@ -19,9 +19,8 @@ pub struct HostAccount {
     pub home: String,
 }
 
-/// 由 data-root owner 解析安装账号（uid → getent passwd / getent group）。
-pub fn resolve_account(data_root: &Path) -> Result<HostAccount, RunError> {
-    // 用 symlink_metadata：data-root 是 symlink 时明确失败，不跟随（对齐 TS lstatSync）。
+/// 校验 data-root：symlink 明确失败、必须是目录（对齐 TS lstatSync）。
+fn data_root_metadata(data_root: &Path) -> Result<std::fs::Metadata, RunError> {
     let metadata = std::fs::symlink_metadata(data_root).map_err(|error| {
         RunError::new(
             "OperationFailed",
@@ -46,6 +45,13 @@ pub fn resolve_account(data_root: &Path) -> Result<HostAccount, RunError> {
             ),
         ));
     }
+    Ok(metadata)
+}
+
+/// 由 data-root owner 解析安装账号（Linux：getent passwd/group）。
+#[cfg(target_os = "linux")]
+pub fn resolve_account(data_root: &Path) -> Result<HostAccount, RunError> {
+    let metadata = data_root_metadata(data_root)?;
     let uid = metadata.uid();
     let gid = metadata.gid();
     let passwd = getent(&["passwd", &uid.to_string()])?;
@@ -72,6 +78,7 @@ pub fn resolve_account(data_root: &Path) -> Result<HostAccount, RunError> {
     })
 }
 
+#[cfg(target_os = "linux")]
 fn getent(args: &[&str]) -> Result<String, RunError> {
     let output = std::process::Command::new("getent")
         .args(args)
@@ -86,6 +93,104 @@ fn getent(args: &[&str]) -> Result<String, RunError> {
         ));
     }
     Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// 由 data-root owner 解析安装账号（macOS：id -nu <uid> + id -u/-g + dscl NFSHomeDirectory）。
+/// 对齐 TS `resolveMacOSAccountByUid`。
+#[cfg(target_os = "macos")]
+pub fn resolve_account(data_root: &Path) -> Result<HostAccount, RunError> {
+    let metadata = data_root_metadata(data_root)?;
+    let uid = metadata.uid();
+    let user = run_command("id", &["-nu", &uid.to_string()])?
+        .trim()
+        .to_owned();
+    if user.is_empty() || user == "root" || has_control_characters(&user) {
+        return Err(RunError::new(
+            "OperationFailed",
+            format!("invalid macOS user for uid {uid}"),
+        ));
+    }
+    let account_uid = parse_u32(&run_command("id", &["-u", &user])?)?;
+    let account_gid = parse_u32(&run_command("id", &["-g", &user])?)?;
+    if account_uid != uid {
+        return Err(RunError::new(
+            "OperationFailed",
+            format!("macOS account database returned uid {account_uid} for uid {uid}"),
+        ));
+    }
+    let details = run_command(
+        "dscl",
+        &[
+            ".",
+            "-read",
+            &format!("/Users/{user}"),
+            "NFSHomeDirectory",
+            "UserShell",
+        ],
+    )?;
+    let home = parse_dscl_value(&details, "NFSHomeDirectory").ok_or_else(|| {
+        RunError::new(
+            "OperationFailed",
+            format!("account database is missing NFSHomeDirectory for {user}"),
+        )
+    })?;
+    if home.is_empty() || !Path::new(&home).is_absolute() || has_control_characters(&home) {
+        return Err(RunError::new(
+            "OperationFailed",
+            format!("invalid macOS home for uid {uid}"),
+        ));
+    }
+    Ok(HostAccount {
+        user,
+        uid,
+        gid: account_gid,
+        home,
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn run_command(program: &str, args: &[&str]) -> Result<String, RunError> {
+    let output = std::process::Command::new(program)
+        .args(args)
+        .output()
+        .map_err(|error| {
+            RunError::new(
+                "OperationFailed",
+                format!("spawn {program} failed: {error}"),
+            )
+        })?;
+    if !output.status.success() {
+        return Err(RunError::new(
+            "OperationFailed",
+            format!("{program} {} failed", args.join(" ")),
+        ));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// `dscl . -read /Users/<user> <field>` 输出中取字段值（首行 `Field: value`）。
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_dscl_value(output: &str, field: &str) -> Option<String> {
+    let prefix = format!("{field}:");
+    output
+        .lines()
+        .find_map(|line| line.strip_prefix(&prefix))
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_u32(text: &str) -> Result<u32, RunError> {
+    text.trim()
+        .parse::<u32>()
+        .map_err(|_| RunError::new("OperationFailed", format!("invalid numeric value: {text}")))
+}
+
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn has_control_characters(value: &str) -> bool {
+    value
+        .chars()
+        .any(|character| character < ' ' || character == '\u{7f}')
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,4 +328,43 @@ fn write_canonical_config(
     content.push('\n');
     fsops::write_file_atomic(path, content.as_bytes(), 0o600, Some((uid, gid)))
         .map_err(|error| RunError::new("ConfigHealFailed", error.message))
+}
+#[cfg(test)]
+mod tests {
+    use super::{has_control_characters, parse_dscl_value, parse_u32};
+
+    #[test]
+    fn parse_dscl_value_reads_named_field() {
+        let output = "NFSHomeDirectory: /Users/user\nUserShell: /bin/zsh\n";
+        assert_eq!(
+            parse_dscl_value(output, "NFSHomeDirectory").as_deref(),
+            Some("/Users/user")
+        );
+        assert_eq!(
+            parse_dscl_value(output, "UserShell").as_deref(),
+            Some("/bin/zsh")
+        );
+        assert_eq!(parse_dscl_value(output, "Missing"), None);
+    }
+
+    #[test]
+    fn parse_dscl_value_rejects_empty_marker() {
+        assert_eq!(
+            parse_dscl_value("NFSHomeDirectory:\n", "NFSHomeDirectory"),
+            None
+        );
+    }
+
+    #[test]
+    fn parse_u32_trims_and_rejects_garbage() {
+        assert_eq!(parse_u32(" 501\n").unwrap(), 501);
+        assert!(parse_u32("root").is_err());
+    }
+
+    #[test]
+    fn control_characters_are_rejected() {
+        assert!(has_control_characters("a\nb"));
+        assert!(has_control_characters("a\u{7f}b"));
+        assert!(!has_control_characters("/Users/user"));
+    }
 }
