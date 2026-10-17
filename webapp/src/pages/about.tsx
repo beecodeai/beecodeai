@@ -102,6 +102,10 @@ interface BuildRowProps {
   state?: 'neutral' | 'loading' | 'unavailable'
 }
 
+/**
+ * build id 是 27 位定长技术值。320 宽一行放不下时刻意折行（不横向滚动），
+ * 保证完整可见；这是对全局长文本横向滚动约定的例外（任务 44153）。
+ */
 function BuildRow({ label, value, copyValue, state = 'neutral' }: BuildRowProps) {
   const { copy, copied } = useClipboard()
   const valueColor =
