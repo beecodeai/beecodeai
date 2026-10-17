@@ -36,17 +36,20 @@ pub fn post_host_sync(
         }
     };
     let authorization = format!("Computer {}", connection.computer_token);
-    let started = Instant::now();
+    // 与 TS host-sync.ts:251/282-285 对齐：退避前先判断 now()+wait 是否越过 deadline。
+    let deadline = Instant::now() + Duration::from_millis(SYNC_MAX_RUN_MS);
     let mut attempts = 0;
     let mut last = RunError::new("EndpointUnreachable", "hostSync was never attempted");
     while attempts < SYNC_ATTEMPTS {
         if attempts > 0 {
-            if started.elapsed() >= Duration::from_millis(SYNC_MAX_RUN_MS) {
+            let wait = Duration::from_millis(SYNC_BACKOFF_MS);
+            if Instant::now() + wait > deadline {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(SYNC_BACKOFF_MS));
+            std::thread::sleep(wait);
         }
         attempts += 1;
+        let mut retriable = true;
         match transport.post_json(
             &endpoint,
             &authorization,
@@ -68,21 +71,14 @@ pub fn post_host_sync(
                         },
                     };
                 }
-                let retriable = status >= 500 || status == 429;
+                retriable = status >= 500 || status == 429;
                 last = parse_error_response(&response, status);
-                if !retriable {
-                    return HostSyncAttempt {
-                        body,
-                        outcome: Err(last),
-                        attempts,
-                    };
-                }
             }
             Err(error) => {
                 last = RunError::new("EndpointUnreachable", error);
             }
         }
-        if started.elapsed() >= Duration::from_millis(SYNC_MAX_RUN_MS) {
+        if !retriable || attempts >= SYNC_ATTEMPTS || Instant::now() >= deadline {
             break;
         }
     }

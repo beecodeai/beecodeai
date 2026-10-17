@@ -505,6 +505,40 @@ fn ureq_transport_ignores_proxy_env_for_loopback() {
     let _ = server.join();
 }
 
+#[test]
+fn ureq_transport_applies_whole_request_timeout() {
+    // 先回响应头，再每 100ms 才吐 1 字节：逐 read 超时看不到，只有整体超时会命中。
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buffer = [0_u8; 1024];
+            let _ = std::io::Read::read(&mut stream, &mut buffer);
+            let header = b"HTTP/1.1 200 OK\r\ncontent-length: 20\r\nconnection: close\r\n\r\n";
+            let _ = std::io::Write::write_all(&mut stream, header);
+            for _ in 0..20 {
+                if std::io::Write::write_all(&mut stream, b"x").is_err() {
+                    break;
+                }
+                let _ = std::io::Write::flush(&mut stream);
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        }
+    });
+    let started = std::time::Instant::now();
+    let result = crate::host::http::UreqTransport.get(
+        &format!("http://127.0.0.1:{port}/"),
+        Duration::from_millis(200),
+    );
+    let elapsed = started.elapsed();
+    assert!(
+        result.is_err(),
+        "trickle body must hit the whole-request timeout"
+    );
+    assert!(elapsed < Duration::from_secs(1), "elapsed {elapsed:?}");
+    let _ = server.join();
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_command_line_quotes_backslashes_and_quotes_for_round_trip() {
