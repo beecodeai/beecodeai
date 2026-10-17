@@ -1270,3 +1270,16 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 以下组件不是开源许可，随发行包一起分发，使用须遵守各自条款：
 
 - Anthropic 的 Claude Agent SDK 及其平台二进制（npm 包 `@anthropic-ai/claude-agent-sdk*`）：© Anthropic PBC，All rights reserved。daemon 发行二进制会打包，本仓库不修改其二进制、由用户自带 API Key。条款见 <https://code.claude.com/docs/en/legal-and-compliance>。
+
+## 随包分发的第三方二进制（tea）
+
+以下第三方二进制随 Server 制品通道（`/dl/<buildId>/`）分发；daemon 在本机 PATH 缺失时按平台下载、sha256 校验后安装到产品 bin 目录。本仓库不修改其二进制，各个平台 sha256 固定在 `deploy/tea-artifacts.mjs`。
+
+- Gitea CLI `tea` 0.16.0（各平台二进制）：MIT License，© Gitea Authors。源码与许可：<https://gitea.com/gitea/tea>。
+
+
+## 随包分发的第三方二进制（tea）
+
+以下第三方二进制随 Server 制品通道（`/dl/<buildId>/`）分发；daemon 在本机 PATH 缺失时按平台下载、sha256 校验后安装到产品 bin 目录。本仓库不修改其二进制，各平台 sha256 固定在 `deploy/tea-artifacts.mjs`。
+
+- Gitea CLI `tea` 0.16.0（各平台二进制）：MIT License，© Gitea Authors。源码与许可：<https://gitea.com/gitea/tea>。

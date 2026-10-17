@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assertAsciiArtifactFileNames } from "./daemon-artifacts.mjs";
+import { assertTeaToolsComplete, TEA_ASSETS } from "./tea-artifacts.mjs";
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const buildIdPattern = /^\d{14}-[0-9a-f]{12}$/;
@@ -217,6 +218,25 @@ export function releaseEnterprise({
 			throw new Error(`metadata.json contains unknown target: ${target}`);
 	}
 
+	const tools = baseMetadata.tools ?? [];
+	assertTeaToolsComplete(tools);
+	const assetByKey = new Map(
+		Object.values(TEA_ASSETS).map((asset) => [asset.platform + "-" + asset.arch, asset]),
+	);
+	const resolvedTools = [];
+	for (const entry of tools) {
+		const key = entry.platform + "-" + entry.arch;
+		if (!assetByKey.has(key))
+			throw new Error(`metadata.json contains unknown tea tool: ${entry.file}`);
+		const file = join(distDaemonDir, entry.file);
+		assertFile(file, `tea tool ${key}`);
+		if (entry.sha256 !== sha256(file))
+			throw new Error(`tea tool sha256 mismatch: ${key}`);
+		if (entry.size !== statSync(file).size)
+			throw new Error(`tea tool size mismatch: ${key}`);
+		resolvedTools.push(entry);
+	}
+
 	const apps = [];
 	for (const name of REQUIRED_APPS) {
 		const source = join(appDir, `${name}.apk`);
@@ -236,6 +256,7 @@ export function releaseEnterprise({
 		createdAt: baseMetadata.createdAt ?? Date.now(),
 		targets: baseMetadata.targets,
 		apps,
+		tools: resolvedTools,
 	};
 	assertAsciiArtifactFileNames(metadata);
 
@@ -270,6 +291,9 @@ export function releaseEnterprise({
 		for (const entry of metadata.targets) {
 			cpSync(join(distDaemonDir, entry.file), join(artifactsDir, entry.file));
 		}
+		for (const entry of metadata.tools) {
+			cpSync(join(distDaemonDir, entry.file), join(artifactsDir, entry.file));
+		}
 		for (const [source, file, mode] of [
 			[installScriptPath, "install.sh", 0o755],
 			[installPs1Path, "install.ps1", undefined],
@@ -297,6 +321,11 @@ export function releaseEnterprise({
 			if (app.sha256 !== sha256(file) || app.size !== statSync(file).size)
 				throw new Error(`published app mismatch: ${app.name}`);
 		}
+		for (const entry of metadata.tools) {
+			const file = join(artifactsDir, entry.file);
+			if (entry.sha256 !== sha256(file) || entry.size !== statSync(file).size)
+				throw new Error(`published tea tool mismatch: ${entry.file}`);
+		}
 
 		const expectedFiles = [
 			"metadata.json",
@@ -304,6 +333,7 @@ export function releaseEnterprise({
 			"install.ps1",
 			...metadata.targets.map((entry) => entry.file),
 			...apps.map((app) => app.file),
+			...metadata.tools.map((entry) => entry.file),
 		].sort();
 		const actualFiles = readdirSync(artifactsDir).sort();
 		if (JSON.stringify(actualFiles) !== JSON.stringify(expectedFiles))

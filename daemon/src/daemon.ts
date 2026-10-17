@@ -310,6 +310,8 @@ export class Daemon {
             instanceId,
           }
         },
+        getComputerConfig: () =>
+          startupComputerConfig.valid ? structuredClone(startupComputerConfig.config) : null,
         acceptanceOperations: {
           getIdentity: () => {
             if (!startupComputerConfig.valid)

@@ -21,7 +21,7 @@ adapter 的认证复用客户在 **daemon 主机**上用 Gitea CLI（`tea`）登
    ```bash
    tea login add --name <名称> --url http://<host>:<port> --token <访问令牌>
    ```
-3. BeeCodeAI 读取 `$XDG_CONFIG_HOME/tea/config.yml`（默认 `~/.config/tea/config.yml`）的 `logins[]`，按 `new URL(login.url).host` 与 MR 链接的 host 精确匹配；多条命中时优先 `default: true`。
+3. BeeCodeAI 读取 `$XDG_CONFIG_HOME/tea/config.yml`（默认 `~/.config/tea/config.yml`）的 `logins[]`，按 `new URL(login.url).host` 与 MR 链接的 host 精确匹配；多条命中时优先 `beecodeai-` 前缀（设备自动配置的登录），其次 `default: true`。
 
 约定：
 
@@ -99,3 +99,104 @@ ALLOW_ONLY_INTERNAL_REGISTRATION = false
 - IdP 会话是 HMAC 签名 Cookie（HttpOnly / SameSite=Lax / 8 小时），不落库；用户停用后下一次校验即失效。
 - 凭据变更后 Server 自动重建 provider，无需重启；签名密钥 SecretBox 加密持久化，`/oauth/jwks` 重启不变。
 - Server 内存 adapter 重启会丢 in-flight 授权码，用户重新登录即可。
+
+## 设备 Gitea 身份（自动配置）
+
+无需客户手工在每台电脑上登录：设备 owner 在「我的 → Gitea」完成一次 Gitea 登录后，即可在电脑详情页「配置 Gitea 身份」一键完成本机配置。
+
+RPC 合同（Server 只读 2 个配置键：Gitea 地址 + 服务令牌，不耦合 OIDC 键；鉴权两道门：Human/特权执行者 + 设备 owner/超管）：
+
+```text
+computer/giteaConfigure { computerId } → { username, configuredAt, teaInstalled, teaLoginConfigured, gitIdentityConfigured, warnings }
+computer/giteaStatus    { computerId } → { configured, username?, teaInstalled, teaLoginConfigured, gitIdentityConfigured, warnings }
+computer/giteaClear     { computerId } → { ok, tokenRevoked, deviceCleared, warnings }
+daemon/gitea/configure  { giteaUrl, username, token, userName, userEmail } → { ok, configuredAt, teaInstalled, teaLoginConfigured, gitIdentityConfigured, warnings }
+daemon/gitea/status     { giteaUrl?, userName?, userEmail? } → { configured, username?, teaInstalled, teaLoginConfigured, gitIdentityConfigured, warnings }
+daemon/gitea/clear      { giteaUrl } → { ok, netrcCleared, teaLoginCleared, warnings }
+```
+
+### 本机写入
+
+- `~/.netrc`（0600）：`machine <hostname>`（**不含端口**，libcurl 按 hostname 匹配）只替换该 host 的块，保留其它 machine；clone/push 直接复用。
+- 全局 git 身份：`git config --global user.name/user.email` = 设备 owner 的 displayName/email。
+- tea：先查 PATH；缺失时从同一 Server `GET /dl/<buildId>/metadata.json` 的 `tools[]` 按平台/架构取 tea 0.16.0，同源下载 + sha256 校验后原子落到产品 bin（Linux/macOS `~/.local/bin`、Windows `%USERPROFILE%\.local`，可执行）。然后用官方 `tea login add` 写入，**不调用 `tea login default`**，不改用户其它登录。
+
+### 命名空间
+
+`beecodeai-` 是产品保留命名空间：设备 login 名固定为 `beecodeai-<host>`（含端口，重装/换 owner 同名覆盖）。clear 会清除全部 `beecodeai-` 前缀 login；客户自己恰好同前缀的 login 也会被视为保留命名空间一并清除。adapter 选登录时优先 `beecodeai-` 前缀，其次 `default`。
+
+### 状态与失败
+
+- `teaInstalled` / `teaLoginConfigured` / `gitIdentityConfigured` 是独立事实；`configured` 只表示本机凭据在位、不代表可用。
+- `gitIdentityConfigured` 与设备 owner 的 userName/userEmail 比较；owner 信息缺失、git 未装或两者不一致时为 false 并带 warning（不会「两边都空」静默为真）。
+- configure 只有 netrc 写入失败会抛错；git / tea / tea 登录失败都进入 `warnings` 并各自带布尔，不整单失败。
+- clear 分两阶段：先撤销 Gitea token（网络/鉴权/5xx 等失败是硬错，先不碰本机）；撤销后本机清理失败返回 200 + `deviceCleared: false`，可重试。
+
+### 转手 / 删除
+
+本期不在 `computer/delete` 或 owner 变更里自动调 Gitea（Gitea 不可达会阻塞删除）。请先执行「清除 Gitea 身份」再转手/删除；旧 token 也可由管理员在 Gitea 手动撤销。
+
+### 错误码
+
+| 场景 | code |
+|---|---|
+| Gitea 未配置 | `gitea_not_configured`(409) |
+| 配置不完整（地址/服务令牌） | `gitea_config_incomplete`(400) |
+| 服务令牌无权限 | `gitea_service_token_invalid`(401) |
+| Gitea 不可达 | `gitea_unreachable`(503) |
+| 设备 owner 无 Gitea 用户 | `gitea_user_not_found`(409) |
+| 无权配置该电脑 | `PermissionDenied`(403) |
+| 代建 token 失败 | `gitea_token_create_failed`(502) |
+| 撤销 token 失败 | `gitea_token_revoke_failed`(502) |
+| daemon 写入失败 | `gitea_daemon_configure_failed`(502) |
+
+
+## 设备 Gitea 身份（自动配置）
+
+无需客户手工在每台电脑上登录：设备 owner 在「我的 → Gitea」完成一次 Gitea 登录后，即可在电脑详情页「配置 Gitea 身份」一键完成本机配置。
+
+RPC 合同（Server 只读 2 个配置键：Gitea 地址 + 服务令牌，不耦合 OIDC 键；鉴权两道门：Human/特权执行者 + 设备 owner/超管）：
+
+```text
+computer/giteaConfigure { computerId } → { username, configuredAt, teaInstalled, teaLoginConfigured, gitIdentityConfigured, warnings }
+computer/giteaStatus    { computerId } → { configured, username?, teaInstalled, teaLoginConfigured, gitIdentityConfigured, warnings }
+computer/giteaClear     { computerId } → { ok, tokenRevoked, deviceCleared, warnings }
+daemon/gitea/configure  { giteaUrl, username, token, userName, userEmail } → { ok, configuredAt, teaInstalled, teaLoginConfigured, gitIdentityConfigured, warnings }
+daemon/gitea/status     { giteaUrl?, userName?, userEmail? } → { configured, username?, teaInstalled, teaLoginConfigured, gitIdentityConfigured, warnings }
+daemon/gitea/clear      { giteaUrl } → { ok, netrcCleared, teaLoginCleared, warnings }
+```
+
+### 本机写入
+
+- `~/.netrc`（0600）：`machine <hostname>`（**不含端口**，libcurl 按 hostname 匹配）只替换该 host 的块，保留其它 machine；clone/push 直接复用。
+- 全局 git 身份：`git config --global user.name/user.email` = 设备 owner 的 displayName/email。
+- tea：先查 PATH；缺失时从同一 Server `GET /dl/<buildId>/metadata.json` 的 `tools[]` 按平台/架构取 tea 0.16.0，同源下载 + sha256 校验后原子落到产品 bin（Linux/macOS `~/.local/bin`、Windows `%USERPROFILE%\.local`，可执行）。然后用官方 `tea login add` 写入，**不调用 `tea login default`**，不改用户其它登录。
+
+### 命名空间
+
+`beecodeai-` 是产品保留命名空间：设备 login 名固定为 `beecodeai-<host>`（含端口，重装/换 owner 同名覆盖）。clear 会清除全部 `beecodeai-` 前缀 login；客户自己恰好同前缀的 login 也会被视为保留命名空间一并清除。adapter 选登录时优先 `beecodeai-` 前缀，其次 `default`。
+
+### 状态与失败
+
+- `teaInstalled` / `teaLoginConfigured` / `gitIdentityConfigured` 是独立事实；`configured` 只表示本机凭据在位、不代表可用。
+- `gitIdentityConfigured` 与设备 owner 的 userName/userEmail 比较；owner 信息缺失、git 未装或两者不一致时为 false 并带 warning（不会「两边都空」静默为真）。
+- configure 只有 netrc 写入失败会抛错；git / tea / tea 登录失败都进入 `warnings` 并各自带布尔，不整单失败。
+- clear 分两阶段：先撤销 Gitea token（网络/鉴权/5xx 等失败是硬错，先不碰本机）；撤销后本机清理失败返回 200 + `deviceCleared: false`，可重试。
+
+### 转手 / 删除
+
+本期不在 `computer/delete` 或 owner 变更里自动调 Gitea（Gitea 不可达会阻塞删除）。请先执行「清除 Gitea 身份」再转手/删除；旧 token 也可由管理员在 Gitea 手动撤销。
+
+### 错误码
+
+| 场景 | code |
+|---|---|
+| Gitea 未配置 | `gitea_not_configured`(409) |
+| 配置不完整（地址/服务令牌） | `gitea_config_incomplete`(400) |
+| 服务令牌无权限 | `gitea_service_token_invalid`(401) |
+| Gitea 不可达 | `gitea_unreachable`(503) |
+| 设备 owner 无 Gitea 用户 | `gitea_user_not_found`(409) |
+| 无权配置该电脑 | `PermissionDenied`(403) |
+| 代建 token 失败 | `gitea_token_create_failed`(502) |
+| 撤销 token 失败 | `gitea_token_revoke_failed`(502) |
+| daemon 写入失败 | `gitea_daemon_configure_failed`(502) |

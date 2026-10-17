@@ -24,7 +24,7 @@ const rawDir = buildDaemonRaw(context, targets);
 const windowsDesktop = skipWindowsDesktop
 	? undefined
 	: buildWindowsDesktop(context, deployment, rawDir);
-packageBuiltDaemon(context, {
+await packageBuiltDaemon(context, {
 	targets,
 	rawDir,
 	windowsDesktop,
