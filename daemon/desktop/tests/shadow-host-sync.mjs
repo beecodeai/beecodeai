@@ -75,14 +75,6 @@ function commandFor(cli) {
   return { command: cli, prefix: [] }
 }
 
-function invoke(cli, args, stdoutPath, stderrPath) {
-  const target = commandFor(cli)
-  const result = spawnSync(target.command, [...target.prefix, ...args], { encoding: 'utf8' })
-  writeFileSync(stdoutPath, result.stdout ?? '')
-  writeFileSync(stderrPath, result.stderr ?? '')
-  return { status: result.status, error: result.error ? String(result.error) : null }
-}
-
 async function invokeTracked(command, args, stdoutPath, stderrPath) {
   const target = commandFor(command)
   const child = spawn(target.command, [...target.prefix, ...args])
