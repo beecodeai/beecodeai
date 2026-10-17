@@ -34,6 +34,7 @@ import { computerPresence, computerPresenceLabel } from './computer-presence'
 import { canUpgrade } from './daemon-version'
 import { useComputerDetailData } from './detail-data'
 import { ComputerPageGate, type ComputerReadyView } from './detail-state'
+import { GiteaSection } from './gitea-section'
 import { InstallPanel } from './install-panel'
 import { RenameDialog } from './rename-dialog'
 import { RuntimeSection } from './runtime-section'
@@ -132,6 +133,12 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
     : data.daemonStatusUnavailable
       ? '暂不可获取'
       : (data.daemonCurrentBuildId ?? (presence === 'online' ? '开发构建' : '暂不可获取'))
+  // Gitea 身份读取依赖 daemon：未知（读取中）与已确认离线要区分，不能把「还没读到」说成离线。
+  const giteaOnline: boolean | null = daemonStatus
+    ? daemonStatus.online
+    : data.daemonStatusLoading
+      ? null
+      : false
 
   return (
     <>
@@ -282,6 +289,16 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
             </section>
           )}
 
+          {canManage && !uninstalled && (
+            <GiteaSection
+              computerId={data.computerId}
+              ownerUserId={data.computer.ownerUserId}
+              myUserId={myUserId}
+              isSuperAdmin={isSuperAdmin}
+              online={giteaOnline}
+            />
+          )}
+
           {canManage && (
             <Button
               variant="outline"
@@ -308,7 +325,8 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
             </DrawerTitle>
             <DrawerDescription className="mt-2 leading-6">
               删除后无法恢复，这台电脑上的智能体会一并删除；历史任务和对话
-              保留，关联代码库仍保留原电脑配置。
+              保留，关联代码库仍保留原电脑配置。若配置过 Gitea 身份，请先清除，
+              否则旧访问令牌仍然有效。
             </DrawerDescription>
           </DrawerHeader>
           <div className="px-4">

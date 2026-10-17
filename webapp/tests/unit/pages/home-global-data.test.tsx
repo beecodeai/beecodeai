@@ -215,6 +215,7 @@ describe('Home pages consume App-owned global data', () => {
       '电脑',
       '模型',
       '代码库',
+      'Gitea',
       '凭证',
       '记忆',
       '清单',

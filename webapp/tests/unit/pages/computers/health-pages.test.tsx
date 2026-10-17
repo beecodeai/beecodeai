@@ -100,6 +100,9 @@ const api = {
   runtimeInfo: vi.fn(),
   rename: vi.fn(),
   delete: vi.fn(),
+  giteaStatus: vi.fn(),
+  giteaConfigure: vi.fn(),
+  giteaClear: vi.fn(),
 }
 const close = vi.fn()
 const client = { computer: api, session: { close } }
@@ -236,6 +239,13 @@ describe('Computer health pages', () => {
           version: '1.2.3',
         },
       ],
+    })
+    api.giteaStatus.mockResolvedValue({
+      configured: false,
+      teaInstalled: false,
+      teaLoginConfigured: false,
+      gitIdentityConfigured: false,
+      warnings: [],
     })
     close.mockResolvedValue({ closed: true })
   })

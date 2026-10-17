@@ -12,8 +12,10 @@ import {
   Cpu,
   FolderOpen,
   GitBranch,
+  GitFork,
   Info,
   KeyRound,
+  Loader2,
   Server,
   Shield,
   User,
@@ -21,6 +23,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router'
+import { toast } from 'sonner'
 import { useAppRuntime } from '@/app/app-controller'
 import { ConnectionDot } from '@/components/connection-dot'
 import type { ConnectionStatus } from '@/lib/sdk'
@@ -34,6 +37,7 @@ import { useCredentialStore } from '@/services/credential-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useUserStore } from '@/services/user-store'
+import { openGiteaSso } from '@/utils/open-gitea-sso'
 
 export type ProfileKey =
   | 'settings'
@@ -73,6 +77,7 @@ export function Profile({ active, activeKey }: ProfileProps) {
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected')
   const [serverUrl] = useState(() => getServerUrl())
   const [memoryCount, setMemoryCount] = useState<number | undefined>(undefined)
+  const [openingGitea, setOpeningGitea] = useState(false)
   const currentUserId = runtime.user?.id
   const isSuperAdmin = runtime.user?.isSuperAdmin === true
 
@@ -102,6 +107,24 @@ export function Profile({ active, activeKey }: ProfileProps) {
       cancelled = true
     }
   }, [active, currentUserId])
+
+  /** 打开「我的 → Gitea」：先取一次性 ticket，再在 App 内 WebView 打开。 */
+  async function openGitea() {
+    if (openingGitea) return
+    setOpeningGitea(true)
+    try {
+      const result = await openGiteaSso()
+      if (result !== 'not-configured') return
+      if (isSuperAdmin) {
+        toast.error('请先完成 Gitea 配置')
+        go('/git-config')
+      } else {
+        toast.error('Gitea 尚未配置，请联系管理员')
+      }
+    } finally {
+      setOpeningGitea(false)
+    }
+  }
 
   return (
     <main
@@ -189,6 +212,12 @@ export function Profile({ active, activeKey }: ProfileProps) {
           onClick={() => go('/repos')}
         />
         <ListItem
+          icon={GitFork}
+          label="Gitea"
+          busy={openingGitea}
+          onClick={() => void openGitea()}
+        />
+        <ListItem
           icon={KeyRound}
           label="凭证"
           count={credentials.length}
@@ -252,30 +281,39 @@ function ListItem({
   label,
   count,
   active,
+  busy,
   onClick,
 }: {
   icon: React.ElementType
   label: string
   count?: number
   active?: boolean
+  /** 有异步动作进行中：行尾显示转圈并禁用重复点击。 */
+  busy?: boolean
   onClick: () => void
 }) {
+  const handleClick = () => {
+    if (busy) return
+    onClick()
+  }
   return (
     <div
       role="button"
       aria-label={label}
+      aria-busy={busy || undefined}
       data-active={active || undefined}
       tabIndex={0}
-      onClick={onClick}
+      onClick={handleClick}
       onKeyDown={(e) => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault()
-          onClick()
+          handleClick()
         }
       }}
       className={cn(
         'w-full flex items-center justify-between px-4 py-3.5 text-left active:bg-muted transition-colors cursor-pointer',
         active && 'bg-primary/5',
+        busy && 'opacity-60',
       )}
     >
       <div className="flex items-center gap-3">
@@ -286,7 +324,11 @@ function ListItem({
         {count !== undefined && (
           <span className="text-sm text-muted-foreground/50 tabular-nums">{count}</span>
         )}
-        <ChevronRight size={18} className="text-muted-foreground/50" />
+        {busy ? (
+          <Loader2 size={16} className="animate-spin text-muted-foreground/50" />
+        ) : (
+          <ChevronRight size={18} className="text-muted-foreground/50" />
+        )}
       </div>
     </div>
   )

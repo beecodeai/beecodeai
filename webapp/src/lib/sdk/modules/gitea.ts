@@ -1,4 +1,4 @@
-import type { GiteaTestConnectionResponse } from '../../schemas/gitea-api'
+import type { GiteaSsoTicket, GiteaTestConnectionResponse } from '../../schemas/gitea-api'
 import type {
   ServerConfigListResponse,
   ServerConfigUpdateEntry,
@@ -24,5 +24,10 @@ export class GiteaModule {
 
   testConnection(): Promise<GiteaTestConnectionResponse> {
     return this.#http.post('gitea/testConnection')
+  }
+
+  /** 取一次性 SSO 交接 URL；App 不接触 GITEA_URL / 登录源名。 */
+  ssoTicket(): Promise<GiteaSsoTicket> {
+    return this.#http.post('oidc/ssoTicket')
   }
 }
