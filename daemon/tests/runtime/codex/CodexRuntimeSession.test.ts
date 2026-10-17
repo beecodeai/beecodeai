@@ -868,7 +868,7 @@ describe('CodexRuntimeSession (TurnOrientedSession)', () => {
   })
 
   // ── 场景 5: interrupt ────────────────────────────────────────
-  it('interrupt: reaps terminal descendant process groups before acknowledging', async () => {
+  it('interrupt: reaps descendant processes before acknowledging', async () => {
     const { turnStart, turnInterrupt, mock } = makeMockClient()
     turnStart.mockResolvedValueOnce({
       turn: { id: 'turn-1', status: 'inProgress' as const, items: [] },

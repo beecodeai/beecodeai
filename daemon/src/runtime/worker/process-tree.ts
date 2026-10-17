@@ -87,16 +87,41 @@ export interface ProcessTableEntry {
   processGroupId: number
 }
 
-interface InterruptDescendantProcessGroupsOptions {
+interface InterruptDescendantProcessesOptions {
   platform?: NodeJS.Platform
   rootPid?: number
-  rootProcessGroupId?: number
+  /** root 必须仍挂在该 ppid 下；避免 root 崩溃后 pid 被复用而误杀无关进程。 */
+  rootParentPid?: number
+  /**
+   * 保留 root 的直接子进程（例如 codex.js wrapper fork 出的真正 app-server），
+   * 只清理更深一层的工具/命令后代。
+   */
+  preserveDirectChildren?: boolean
+  /** 进程快照；提供后不再读取真实进程表。测试注入。 */
   processTable?: ProcessTableEntry[]
-  signalGroupImpl?: (processGroupId: number) => void
+  /** 进程表读取；测试注入。 */
+  readProcessTableImpl?: () => ProcessTableEntry[]
+  signalProcessImpl?: (pid: number, signal: DescendantSignal) => void
+  /** SIGTERM 后等待后代退出的 grace；<=0 表示只发 SIGTERM。 */
+  killGraceMs?: number
+  /** 有界收敛轮数：期间 root 新起的后代也会被清理。 */
+  maxRounds?: number
+  sleepImpl?: (ms: number) => Promise<void>
 }
 
-function signalProcessGroup(processGroupId: number): void {
-  execFileSync('/bin/kill', ['-TERM', `-${processGroupId}`], { stdio: 'ignore' })
+/** 只用于中断后代进程的两个信号；不给 root 进程组发信号。 */
+type DescendantSignal = 'TERM' | 'KILL'
+
+const DEFAULT_KILL_GRACE_MS = 1_000
+const KILL_POLL_INTERVAL_MS = 100
+const DEFAULT_MAX_ROUNDS = 3
+
+function signalProcess(pid: number, signal: DescendantSignal): void {
+  execFileSync('/bin/kill', [`-${signal}`, String(pid)], { stdio: 'ignore' })
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 function readProcessTable(platform: NodeJS.Platform): ProcessTableEntry[] {
@@ -112,18 +137,7 @@ function readProcessTable(platform: NodeJS.Platform): ProcessTableEntry[] {
     .map(([pid, parentPid, processGroupId]) => ({ pid, parentPid, processGroupId }))
 }
 
-export function interruptDescendantProcessGroups(
-  options: InterruptDescendantProcessGroupsOptions = {},
-): void {
-  const platform = options.platform ?? process.platform
-  if (platform === 'win32') return
-  const rootPid = options.rootPid ?? process.pid
-  const processTable = options.processTable ?? readProcessTable(platform)
-  const rootProcessGroupId =
-    options.rootProcessGroupId ??
-    processTable.find((entry) => entry.pid === rootPid)?.processGroupId
-  if (!rootProcessGroupId) return
-
+function collectDescendants(processTable: ProcessTableEntry[], rootPid: number): Set<number> {
   const descendants = new Set([rootPid])
   let changed = true
   while (changed) {
@@ -135,25 +149,86 @@ export function interruptDescendantProcessGroups(
       }
     }
   }
+  return descendants
+}
 
-  const groups = new Set(
-    processTable
-      .filter(
-        (entry) =>
-          entry.pid !== rootPid &&
-          descendants.has(entry.pid) &&
-          entry.processGroupId > 0 &&
-          entry.processGroupId !== rootProcessGroupId,
-      )
-      .map((entry) => entry.processGroupId),
-  )
-  const signalGroupImpl = options.signalGroupImpl ?? signalProcessGroup
-  for (const group of groups) {
+function signalProcesses(
+  pids: readonly number[],
+  signal: DescendantSignal,
+  signalProcessImpl: (pid: number, signal: DescendantSignal) => void,
+): void {
+  for (const pid of pids) {
     try {
-      signalGroupImpl(group)
+      signalProcessImpl(pid, signal)
     } catch (error) {
       const status = (error as NodeJS.ErrnoException & { status?: number }).status
       if (status !== 1) throw error
     }
+  }
+}
+
+async function waitForSurvivors(
+  pids: readonly number[],
+  readProcessTableImpl: () => ProcessTableEntry[],
+  killGraceMs: number,
+  sleepImpl: (ms: number) => Promise<void>,
+): Promise<number[]> {
+  const polls = Math.max(1, Math.ceil(killGraceMs / KILL_POLL_INTERVAL_MS))
+  for (let poll = 0; poll < polls; poll += 1) {
+    await sleepImpl(KILL_POLL_INTERVAL_MS)
+    const alive = new Set(readProcessTableImpl().map((entry) => entry.pid))
+    if (pids.every((pid) => !alive.has(pid))) return []
+  }
+  const alive = new Set(readProcessTableImpl().map((entry) => entry.pid))
+  return pids.filter((pid) => alive.has(pid))
+}
+
+/**
+ * 中断 rootPid 的全部后代进程（不含 rootPid 自身）：先 SIGTERM，短 grace 后
+ * 仍存活者再 SIGKILL；有界多轮复查，覆盖 root 在清理期间又起的新后代。
+ *
+ * 按 pid 逐个发信号，而不是按进程组：codex app-server 用默认 spawn 启动，
+ * 其工具子进程与本会话 worker 处于同一进程组，按组发信号会连本会话 worker
+ * 和 app-server 一起杀掉。调用方传 rootPid = app-server pid，因此 app-server
+ * 本体保留，只清掉它正在跑的工具后代。
+ *
+ * rootParentPid 用于防御：root 崩溃后 pid 可能被复用，只有仍挂在预期父进程
+ * 下的 root 才会被清理。preserveDirectChildren 用于 codex：client.process.pid
+ * 是 codex.js wrapper，真正的 app-server 是它的直接子进程（要保留），工具/命令
+ * 在更深一层。
+ */
+export async function interruptDescendantProcesses(
+  options: InterruptDescendantProcessesOptions = {},
+): Promise<void> {
+  const platform = options.platform ?? process.platform
+  if (platform === 'win32') return
+  const rootPid = options.rootPid ?? process.pid
+  const readProcessTableImpl =
+    options.processTable !== undefined
+      ? () => options.processTable as ProcessTableEntry[]
+      : (options.readProcessTableImpl ?? (() => readProcessTable(platform)))
+  const signalProcessImpl = options.signalProcessImpl ?? signalProcess
+  const killGraceMs = options.killGraceMs ?? DEFAULT_KILL_GRACE_MS
+  const maxRounds = options.maxRounds ?? DEFAULT_MAX_ROUNDS
+  const sleepImpl = options.sleepImpl ?? defaultSleep
+
+  for (let round = 0; round < maxRounds; round += 1) {
+    const processTable = readProcessTableImpl()
+    const root = processTable.find((entry) => entry.pid === rootPid)
+    if (!root) return
+    if (options.rootParentPid !== undefined && root.parentPid !== options.rootParentPid) return
+    const preserved = options.preserveDirectChildren
+      ? new Set(
+          processTable.filter((entry) => entry.parentPid === rootPid).map((entry) => entry.pid),
+        )
+      : undefined
+    const pids = [...collectDescendants(processTable, rootPid)].filter(
+      (pid) => pid !== rootPid && preserved?.has(pid) !== true,
+    )
+    if (pids.length === 0) return
+    signalProcesses(pids, 'TERM', signalProcessImpl)
+    if (killGraceMs <= 0) return
+    const survivors = await waitForSurvivors(pids, readProcessTableImpl, killGraceMs, sleepImpl)
+    if (survivors.length > 0) signalProcesses(survivors, 'KILL', signalProcessImpl)
   }
 }

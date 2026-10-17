@@ -7,7 +7,7 @@ import {
   resolveNodeScriptEntry,
 } from '../external-product'
 import type { IRuntimeSession } from '../interface'
-import { interruptDescendantProcessGroups } from '../worker/process-tree'
+import { interruptDescendantProcesses } from '../worker/process-tree'
 import {
   type ResolvedWorkerConfig,
   RuntimeWorkerResumeInvalidError,
@@ -243,7 +243,18 @@ export async function createCodexWorkerSession(
     installStderrHandler: (handler) => {
       stderrHandler = handler
     },
-    interruptDescendants: interruptDescendantProcessGroups,
+    interruptDescendants: async () => {
+      const { pid, exitCode, signalCode } = client.process
+      // app-server 已退出时 pid 可能被系统复用；只有仍存活的子进程才清理，
+      // 并校验它仍挂在当前 worker 下。client.process.pid 是 codex.js wrapper，
+      // 真正的 app-server 是它 fork 出的直接子进程，必须保留。
+      if (pid === undefined || exitCode !== null || signalCode !== null) return
+      await interruptDescendantProcesses({
+        rootPid: pid,
+        rootParentPid: process.pid,
+        preserveDirectChildren: true,
+      })
+    },
   })
 }
 

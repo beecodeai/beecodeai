@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import {
-  interruptDescendantProcessGroups,
+  interruptDescendantProcesses,
   spawnWorkerProcessTree,
 } from '../../../src/runtime/worker/process-tree'
 import { buildLoginSeed } from '../../../src/services/login-shell'
@@ -38,24 +38,175 @@ describe('Runtime Worker process tree', () => {
     expect(directKill).not.toHaveBeenCalled()
   })
 
-  it('interrupts only descendant POSIX process groups outside the worker group', () => {
-    const signalGroupImpl = vi.fn()
-    interruptDescendantProcessGroups({
+  function table(entries: Array<[number, number]>): Array<{
+    pid: number
+    parentPid: number
+    processGroupId: number
+  }> {
+    return entries.map(([pid, parentPid]) => ({ pid, parentPid, processGroupId: 100 }))
+  }
+
+  it('interrupts descendant processes by pid and never signals the root itself', async () => {
+    const signalProcessImpl = vi.fn()
+    await interruptDescendantProcesses({
       platform: 'darwin',
       rootPid: 100,
-      rootProcessGroupId: 100,
-      processTable: [
-        { pid: 100, parentPid: 1, processGroupId: 100 },
-        { pid: 101, parentPid: 100, processGroupId: 100 },
-        { pid: 102, parentPid: 101, processGroupId: 102 },
-        { pid: 103, parentPid: 102, processGroupId: 102 },
-        { pid: 200, parentPid: 1, processGroupId: 200 },
-      ],
-      signalGroupImpl,
+      processTable: table([
+        [100, 1],
+        [101, 100],
+        [102, 101],
+        [200, 1],
+      ]),
+      signalProcessImpl,
+      killGraceMs: 0,
     })
 
-    expect(signalGroupImpl).toHaveBeenCalledTimes(1)
-    expect(signalGroupImpl).toHaveBeenCalledWith(102)
+    expect(signalProcessImpl).toHaveBeenCalledTimes(2)
+    expect(signalProcessImpl).toHaveBeenCalledWith(101, 'TERM')
+    expect(signalProcessImpl).toHaveBeenCalledWith(102, 'TERM')
+    expect(signalProcessImpl).not.toHaveBeenCalledWith(100, 'TERM')
+  })
+
+  it('preserves every wrapper direct child and reaps only deeper tool descendants', async () => {
+    const signalProcessImpl = vi.fn()
+    await interruptDescendantProcesses({
+      platform: 'darwin',
+      rootPid: 100,
+      rootParentPid: 200,
+      preserveDirectChildren: true,
+      processTable: table([
+        [100, 200], // codex.js wrapper
+        [101, 100], // 真正的 app-server：必须保留
+        [104, 100], // wrapper 的其它直接子进程：一并保留
+        [102, 101], // shell / 工具
+        [103, 102], // sleep
+      ]),
+      signalProcessImpl,
+      killGraceMs: 0,
+    })
+
+    expect(signalProcessImpl).toHaveBeenCalledTimes(2)
+    expect(signalProcessImpl).toHaveBeenCalledWith(102, 'TERM')
+    expect(signalProcessImpl).toHaveBeenCalledWith(103, 'TERM')
+    expect(signalProcessImpl).not.toHaveBeenCalledWith(104, 'TERM')
+    expect(signalProcessImpl).not.toHaveBeenCalledWith(101, 'TERM')
+    expect(signalProcessImpl).not.toHaveBeenCalledWith(100, 'TERM')
+  })
+
+  it('is a no-op on Windows where the native job host owns process cleanup', async () => {
+    const signalProcessImpl = vi.fn()
+    await interruptDescendantProcesses({
+      platform: 'win32',
+      rootPid: 100,
+      processTable: table([
+        [100, 1],
+        [101, 100],
+      ]),
+      signalProcessImpl,
+    })
+
+    expect(signalProcessImpl).not.toHaveBeenCalled()
+  })
+
+  it('escalates survivors to SIGKILL after the grace period', async () => {
+    const signalProcessImpl = vi.fn()
+    const snapshots = [
+      table([
+        [100, 1],
+        [101, 100],
+        [102, 101],
+      ]),
+      table([
+        [100, 1],
+        [101, 100],
+      ]),
+    ]
+    let reads = 0
+    await interruptDescendantProcesses({
+      platform: 'darwin',
+      rootPid: 100,
+      readProcessTableImpl: () => snapshots[Math.min(reads++, snapshots.length - 1)],
+      signalProcessImpl,
+      killGraceMs: 200,
+      maxRounds: 1,
+      sleepImpl: async () => {},
+    })
+
+    expect(signalProcessImpl).toHaveBeenCalledWith(101, 'TERM')
+    expect(signalProcessImpl).toHaveBeenCalledWith(102, 'TERM')
+    expect(signalProcessImpl).toHaveBeenCalledWith(101, 'KILL')
+    expect(signalProcessImpl).not.toHaveBeenCalledWith(102, 'KILL')
+    expect(signalProcessImpl).not.toHaveBeenCalledWith(100, 'KILL')
+  })
+
+  it('cleans a descendant that appears after the first round', async () => {
+    const signalProcessImpl = vi.fn()
+    const snapshots = [
+      table([
+        [100, 1],
+        [101, 100],
+      ]),
+      table([[100, 1]]),
+      table([
+        [100, 1],
+        [102, 100],
+      ]),
+      table([[100, 1]]),
+    ]
+    let reads = 0
+    await interruptDescendantProcesses({
+      platform: 'darwin',
+      rootPid: 100,
+      readProcessTableImpl: () => snapshots[Math.min(reads++, snapshots.length - 1)],
+      signalProcessImpl,
+      killGraceMs: 200,
+      sleepImpl: async () => {},
+    })
+
+    expect(signalProcessImpl).toHaveBeenCalledWith(101, 'TERM')
+    expect(signalProcessImpl).toHaveBeenCalledWith(102, 'TERM')
+    expect(signalProcessImpl).not.toHaveBeenCalledWith(101, 'KILL')
+    expect(signalProcessImpl).not.toHaveBeenCalledWith(102, 'KILL')
+  })
+
+  it('stops once every descendant has exited', async () => {
+    const signalProcessImpl = vi.fn()
+    const snapshots = [
+      table([
+        [100, 1],
+        [101, 100],
+      ]),
+      table([[100, 1]]),
+    ]
+    let reads = 0
+    await interruptDescendantProcesses({
+      platform: 'darwin',
+      rootPid: 100,
+      readProcessTableImpl: () => snapshots[Math.min(reads++, snapshots.length - 1)],
+      signalProcessImpl,
+      killGraceMs: 200,
+      sleepImpl: async () => {},
+    })
+
+    expect(signalProcessImpl).toHaveBeenCalledTimes(1)
+    expect(signalProcessImpl).toHaveBeenCalledWith(101, 'TERM')
+  })
+
+  it('does not signal when the root no longer runs under its expected parent', async () => {
+    const signalProcessImpl = vi.fn()
+    await interruptDescendantProcesses({
+      platform: 'darwin',
+      rootPid: 100,
+      rootParentPid: 200,
+      processTable: table([
+        [100, 1],
+        [101, 100],
+      ]),
+      signalProcessImpl,
+      killGraceMs: 0,
+    })
+
+    expect(signalProcessImpl).not.toHaveBeenCalled()
   })
 
   it('starts the worker gate under the native Windows job host', () => {
