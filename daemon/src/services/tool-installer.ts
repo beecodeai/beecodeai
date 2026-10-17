@@ -37,16 +37,21 @@ export const NODE_VERSION = '24.21.0'
 const NODE_DIST_BASE = `https://registry.npmmirror.com/-/binary/node/v${NODE_VERSION}`
 /** Windows npm global prefix root; the same directory holds node.exe and the shims. */
 const WINDOWS_PREFIX = '$env:USERPROFILE\\.local'
-const LATEST_VERSION_TTL_MS = 6 * 60 * 60 * 1000
+const LATEST_VERSION_TTL_MS = 5 * 60 * 1000
 /** Failed lookups retry sooner than successful ones, so a network blip hides an update briefly. */
-const LATEST_VERSION_FAILURE_TTL_MS = 10 * 60 * 1000
+const LATEST_VERSION_FAILURE_TTL_MS = 60 * 1000
 const KIMI_LATEST_URL = 'https://code.kimi.com/kimi-code/latest'
 const MIMO_INSTALLER_URL = 'https://mimo.xiaomi.com/install'
 
 interface NpmLatestSource {
   pkg: string
   registry: string
+  /** npm dist-tag to read and install; defaults to `latest`. */
+  tag?: string
 }
+
+/** DSH 把 rc/beta 发布到 npm `next`，`latest` 只留给正式版（当前还没有正式版）。 */
+const DEEPSEEK_HARNESS_NPM_TAG = 'next'
 
 /** Latest-version source for every runtime whose release is published to npm. */
 const NPM_LATEST_SOURCES: Partial<Record<InstallableToolId, NpmLatestSource>> = {
@@ -56,7 +61,11 @@ const NPM_LATEST_SOURCES: Partial<Record<InstallableToolId, NpmLatestSource>> = 
   codebuddy: { pkg: '@tencent-ai/codebuddy-code', registry: NPM_REGISTRY },
   goose: { pkg: '@aaif/goose-acp', registry: GOOSE_REGISTRY },
   pi: { pkg: '@earendil-works/pi-coding-agent', registry: NPM_REGISTRY },
-  deepseekharness: { pkg: '@deepseek-ai/dsh', registry: NPM_REGISTRY },
+  deepseekharness: {
+    pkg: '@deepseek-ai/dsh',
+    registry: NPM_REGISTRY,
+    tag: DEEPSEEK_HARNESS_NPM_TAG,
+  },
   ccusage: { pkg: 'ccusage', registry: NPM_REGISTRY },
   qwencode: { pkg: '@qwen-code/qwen-code', registry: NPM_REGISTRY },
 }
@@ -113,7 +122,7 @@ const POSIX_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
     'curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash -s -- --method standalone --version latest',
   pi: `npm install --global --prefix "$HOME/.local" --ignore-scripts --min-release-age=0 --no-fund --no-audit --progress=false --registry=${NPM_REGISTRY} --force @earendil-works/pi-coding-agent@latest`,
   kimicode: 'curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash',
-  deepseekharness: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force @deepseek-ai/dsh@latest`,
+  deepseekharness: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force @deepseek-ai/dsh@${DEEPSEEK_HARNESS_NPM_TAG}`,
   ccusage: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force ccusage@latest`,
 }
 
@@ -130,7 +139,7 @@ const WINDOWS_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
   pi: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @earendil-works/pi-coding-agent@latest`,
   kimicode:
     "$script=Join-Path $env:TEMP 'kimi-code-install.ps1'; Invoke-WebRequest https://code.kimi.com/kimi-code/install.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
-  deepseekharness: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @deepseek-ai/dsh@latest`,
+  deepseekharness: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @deepseek-ai/dsh@${DEEPSEEK_HARNESS_NPM_TAG}`,
   ccusage: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force ccusage@latest`,
 }
 
@@ -227,7 +236,7 @@ export class ToolInstaller {
     )
   }
 
-  /** Best-effort latest published version, cached for a few hours. */
+  /** Best-effort latest published version, cached for a few minutes. */
   async latestVersion(toolId: InstallableToolId): Promise<string | undefined> {
     const cached = this.latestVersions.get(toolId)
     if (cached) {
@@ -317,8 +326,9 @@ export class ToolInstaller {
     const source = NPM_LATEST_SOURCES[toolId]
     if (source) {
       const env = await this.dependencies.getEnvironment()
+      const spec = source.tag ? `${source.pkg}@${source.tag}` : source.pkg
       const output = await this.dependencies.runCapture(
-        `npm view ${source.pkg} version --registry=${source.registry}`,
+        `npm view ${spec} version --registry=${source.registry}`,
         env,
         `${toolId} latest version`,
       )

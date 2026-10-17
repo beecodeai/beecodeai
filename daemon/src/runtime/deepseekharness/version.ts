@@ -13,7 +13,7 @@ export interface ResolvedDeepSeekHarnessProduct extends ExternalProduct {
  * Resolve the installed DeepSeek Harness executable and a compatible Node.
  *
  * 最低 dsh 版本为 0.2.0：0.2 起 acp profile 才提供 PTC runtime（ptc-runtime），
- * 且会话事件为 v4。dsh 由 `npm install -g @deepseek-ai/dsh@latest` 独立安装/升级，
+ * 且会话事件为 v4。dsh 由 `npm install -g @deepseek-ai/dsh@next` 独立安装/升级，
  * 因此需要显式版本门；校验放在这里（会话启动与 runtimeInfo 两条路径共用，
  * 是启动链上最早拿到准确版本的位置）。
  */

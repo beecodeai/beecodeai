@@ -262,7 +262,7 @@ describe('ToolInstaller', () => {
 
     expect(installer.getState('deepseekharness')).toEqual({ installing: false })
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force @deepseek-ai/dsh@latest',
+      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force @deepseek-ai/dsh@next',
       expect.any(Object),
       'deepseekharness install',
       expect.any(Function),
@@ -382,7 +382,7 @@ describe('ToolInstaller', () => {
     await waitForInstall(installer, 'deepseekharness')
 
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --force @deepseek-ai/dsh@latest',
+      'npm install -g --prefix "$env:USERPROFILE\\.local" --registry=https://registry.npmmirror.com --force @deepseek-ai/dsh@next',
       expect.any(Object),
       'deepseekharness install',
       expect.any(Function),
@@ -417,7 +417,7 @@ describe('ToolInstaller', () => {
     )
     expect(dependencies.run).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining('@deepseek-ai/dsh@latest'),
+      expect.stringContaining('@deepseek-ai/dsh@next'),
       expect.any(Object),
       'deepseekharness install',
       expect.any(Function),
@@ -456,6 +456,36 @@ describe('ToolInstaller', () => {
     )
   })
 
+  it('re-reads the latest version after the short success TTL', async () => {
+    vi.useFakeTimers()
+    try {
+      const runCapture = vi.fn(async () => '2.1.300')
+      const installer = new ToolInstaller(createDependencies({ runCapture }))
+
+      await expect(installer.latestVersion('claude')).resolves.toBe('2.1.300')
+      await expect(installer.latestVersion('claude')).resolves.toBe('2.1.300')
+      expect(runCapture).toHaveBeenCalledTimes(1)
+
+      vi.advanceTimersByTime(5 * 60 * 1000 + 1)
+      await expect(installer.latestVersion('claude')).resolves.toBe('2.1.300')
+      expect(runCapture).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reads the DeepSeek Harness latest version from the npm next channel', async () => {
+    const runCapture = vi.fn(async () => '0.2.1-rc.2')
+    const installer = new ToolInstaller(createDependencies({ runCapture }))
+
+    await expect(installer.latestVersion('deepseekharness')).resolves.toBe('0.2.1-rc.2')
+    expect(runCapture).toHaveBeenCalledWith(
+      'npm view @deepseek-ai/dsh@next version --registry=https://registry.npmmirror.com',
+      expect.any(Object),
+      'deepseekharness latest version',
+    )
+  })
+
   it('resolves kimi and mimo latest versions from their official endpoints', async () => {
     const installerText = `fds_base="\${MIMO_FDS_BASE:-https://mimocode.cnbj1.mi-fds.com/mimocode/mimocode}"`
     const fetchText = vi.fn(async (url: string) => {
@@ -487,7 +517,7 @@ describe('ToolInstaller', () => {
       expect(await installer.latestVersion('claude')).toBeUndefined()
       expect(runCapture).toHaveBeenCalledTimes(1)
 
-      vi.advanceTimersByTime(10 * 60 * 1000 + 1)
+      vi.advanceTimersByTime(60 * 1000 + 1)
       await expect(installer.latestVersion('claude')).resolves.toBeUndefined()
       expect(runCapture).toHaveBeenCalledTimes(2)
     } finally {
