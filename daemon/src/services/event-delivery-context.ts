@@ -98,19 +98,30 @@ export function formatCredentialAvailableContext(credential: CredentialCatalogMe
     .join('\n')
 }
 
+const REFERENCED_REPO_READ_INSTRUCTIONS =
+  '此代码库为只读引用，用于查看代码。使用 Read 工具读取文件。如需修改此代码库，请在对应代码库中创建独立任务跟进。'
+
+/** 未物化的 git 引用库：给按需取用命令，而不是一个不存在的路径。 */
+function referencedRepoOnDemandInstructions(repoId: number): string {
+  return `此代码库为只读引用，尚未取用。需要查看代码时执行: beecodeai repo use --id ${repoId}；命令返回实际路径后使用 Read 工具读取文件。如需修改此代码库，请在对应代码库中创建独立任务跟进。`
+}
+
 export function formatReferencedRepoContext(input: {
   repo: ReferencedRepoPromptMetadata
   path?: string
   instructions?: string
 }): string {
   const { repo } = input
+  const defaultInstructions = input.path
+    ? REFERENCED_REPO_READ_INSTRUCTIONS
+    : referencedRepoOnDemandInstructions(repo.id)
   return [
     `<referenced-repo id="${repo.id}">`,
     input.path ? `<path>${escapeXml(input.path)}</path>` : '',
     repo.gitUrl ? `<git-url>${escapeXml(repo.gitUrl)}</git-url>` : '',
     repo.branch ? `<branch>${escapeXml(repo.branch)}</branch>` : '',
     repo.description ? `<description>${cdata(repo.description)}</description>` : '',
-    `<instructions>${cdata(input.instructions ?? '此代码库为只读引用，用于查看代码。使用 Read 工具读取文件。如需修改此代码库，请在对应代码库中创建独立任务跟进。')}</instructions>`,
+    `<instructions>${cdata(input.instructions ?? defaultInstructions)}</instructions>`,
     '</referenced-repo>',
   ]
     .filter(Boolean)

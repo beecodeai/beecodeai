@@ -149,3 +149,9 @@ export const SessionCredentialUseResponseSchema = z.object({
   envFile: z.string().nullable(),
   files: z.array(z.object({ name: z.string(), path: z.string() })),
 })
+
+export const SessionRepoUseResponseSchema = z.object({
+  repoId: z.number().int().positive(),
+  name: z.string(),
+  path: z.string().min(1),
+})

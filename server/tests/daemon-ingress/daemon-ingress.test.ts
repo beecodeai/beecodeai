@@ -249,14 +249,14 @@ describe('daemon ingress', () => {
     ).toMatchObject({ code: 'PermissionDenied' })
   })
 
-  it('drops referenced repos the task subject cannot read', async () => {
+  it('keeps referenced repos the task subject cannot read', async () => {
     await fixture()
-    // 主体改成 user 1（repo 1 成员，但读不到 repo 2）。
+    // 投递不做权限过滤：主体是 user 1（读不到 repo 2）时引用库仍原样下发（负责人 236858）。
     await target.client.query('UPDATE "tasks" SET "ownerUserId" = 1 WHERE "id" = 1')
     const context = await rpc('daemon/executionContext/get', { sessionId: 1 })
     expect(context.response.status).toBe(200)
-    expect(context.body.referencedRepos).toEqual([])
-    expect((context.body.task as Record<string, unknown>).referencedRepoIds).toEqual([])
+    expect(context.body.referencedRepos).toEqual([expect.objectContaining({ id: 2 })])
+    expect((context.body.task as Record<string, unknown>).referencedRepoIds).toEqual([2])
   })
 
   it('drops a referenced repo after it is soft-deleted', async () => {
@@ -266,12 +266,13 @@ describe('daemon ingress', () => {
     const context = await rpc('daemon/executionContext/get', { sessionId: 1 })
     expect(context.response.status).toBe(200)
     expect(context.body.referencedRepos).toEqual([])
+    expect((context.body.task as Record<string, unknown>).referencedRepoIds).toEqual([])
   })
 
-  it('materializes referenced repos via the creator when the owner is empty', async () => {
+  it('keeps referenced repos regardless of owner and creator', async () => {
     await fixture()
     await target.client.query(
-      'UPDATE "tasks" SET "ownerUserId" = NULL, "createdByUserId" = 2 WHERE "id" = 1',
+      'UPDATE "tasks" SET "ownerUserId" = NULL, "createdByUserId" = NULL WHERE "id" = 1',
     )
     clearRepoVisibilityCache()
     const context = await rpc('daemon/executionContext/get', { sessionId: 1 })
@@ -280,19 +281,7 @@ describe('daemon ingress', () => {
     expect(context.body.task.referencedRepoIds).toEqual([2])
   })
 
-  it('drops referenced repos when both owner and creator are empty', async () => {
-    await fixture()
-    await target.client.query(
-      'UPDATE "tasks" SET "ownerUserId" = NULL, "createdByUserId" = NULL WHERE "id" = 1',
-    )
-    clearRepoVisibilityCache()
-    const context = await rpc('daemon/executionContext/get', { sessionId: 1 })
-    expect(context.response.status).toBe(200)
-    expect(context.body.referencedRepos).toEqual([])
-    expect(context.body.task.referencedRepoIds).toEqual([])
-  })
-
-  it('drops a referenced repo after the subject loses membership', async () => {
+  it('keeps a referenced repo after the subject loses membership', async () => {
     await fixture()
     await target.client.query(
       `INSERT INTO "repoMembers" ("repoId","userId","role","createdAt","updatedAt") VALUES (2,1,'member',1,1)`,
@@ -305,7 +294,8 @@ describe('daemon ingress', () => {
     await target.client.query('DELETE FROM "repoMembers" WHERE "repoId" = 2 AND "userId" = 1')
     clearRepoVisibilityCache()
     const after = await rpc('daemon/executionContext/get', { sessionId: 1 })
-    expect(after.body.referencedRepos).toEqual([])
+    expect(after.body.referencedRepos).toEqual([expect.objectContaining({ id: 2 })])
+    expect(after.body.task.referencedRepoIds).toEqual([2])
   })
 
   it('rejects provider materialize when the provider owner differs from the Computer owner', async () => {

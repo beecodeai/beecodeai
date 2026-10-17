@@ -193,21 +193,6 @@ export async function resolveReferencedRepoIds(
 }
 
 /**
- * 引用库物化主体（任务负责人，缺失回退创建人）的可见库集合。
- * 主体缺失/停用 -> 空集（fail-closed，不抛错、不影响主库会话）。
- * 与 canReadRepo 同源（visibleRepoIds），不新增第二套判定。
- */
-export async function referencedRepoSubjectVisibleIds(
-  db: RepoPermissionDb,
-  subjectUserId: number | null,
-): Promise<Set<number>> {
-  if (subjectUserId === null) return new Set()
-  const row = await loadUserAuthState(db, subjectUserId)
-  if (row?.status !== 'active') return new Set()
-  return visibleRepoIds(db, { userId: subjectUserId, isSuperAdmin: row.isSuperAdmin === true })
-}
-
-/**
  * 库级「管理」：负责库成员（任意角色）或超管。用于库内凭证的建/改/删/共享、
  * 「自动带上」开关与共享 self-exit——这些是日常协作，不涉及库的治理。
  */

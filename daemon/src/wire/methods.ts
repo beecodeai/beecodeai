@@ -39,6 +39,7 @@ export const Methods = {
     runtimeInfo: 'daemon/session/runtimeInfo',
     readUnread: 'daemon/session/readUnread',
     credentialUse: 'daemon/session/credentialUse',
+    repoUse: 'daemon/session/repoUse',
   },
   heavy: {
     start: 'daemon/heavy/start',

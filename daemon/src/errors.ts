@@ -31,6 +31,7 @@ export const ErrorCode = {
   ToolUnsupported: 'ToolUnsupported',
   WorkfileUnavailable: 'WorkfileUnavailable',
   TaskCleanupFailed: 'TaskCleanupFailed',
+  RepoUseFailed: 'RepoUseFailed',
 
   // Pull requests
   UnsupportedPullRequestPlatform: 'UnsupportedPullRequestPlatform',
@@ -85,6 +86,7 @@ const ERROR_CODE_TO_HTTP_STATUS: Record<ErrorCodeValue, number> = {
   ToolUnsupported: 400,
   WorkfileUnavailable: 404,
   TaskCleanupFailed: 500,
+  RepoUseFailed: 500,
   UnsupportedPullRequestPlatform: 400,
   PullRequestViewFailed: 500,
   PullRequestMergeFailed: 500,
