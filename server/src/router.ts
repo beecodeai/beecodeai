@@ -1,4 +1,5 @@
 import { withAuthRateLimit } from './auth-rate-limit.js'
+import { assertHumanWritable } from './read-only.js'
 import { assertRepoReadScope } from './repo-read-scope.js'
 import type { RouteAudience } from './route-audience.js'
 import { type HandlerCtx, RpcError, type RpcHandler } from './rpc.js'
@@ -22,7 +23,8 @@ export class Router {
   ): Promise<unknown> {
     const route = this.handlers.get(method)
     if (!route) throw new RpcError('MethodNotFound', `接口方法不存在：${method}`)
-    // 单一执行点：执行 handler 前先按注册表判定代码库读权限（fail-closed）。
+    // 单一执行点：只读演示账号在这里拦写（fail-closed），再判定代码库读权限。
+    assertHumanWritable(ctx, method)
     await assertRepoReadScope(ctx, method, params)
     return withAuthRateLimit(ctx, method, params, () => route.handler(ctx, params))
   }

@@ -10,7 +10,7 @@
  * - X-Request-Id 头支持
  */
 
-import { isHumanSessionInvalidationCode, SdkError } from './errors.js'
+import { ErrorCode, isHumanSessionInvalidationCode, SdkError } from './errors.js'
 import type { Logger } from './logger.js'
 import { generateRequestId } from './request-id.js'
 
@@ -20,6 +20,7 @@ export interface HttpClientConfig {
   timeoutMs?: number
   credentialProvider?: () => Promise<string | null>
   onHumanSessionInvalid?: (error: SdkError, credential: string) => void
+  onReadOnlyAccount?: (error: SdkError) => void
 }
 
 export interface RequestAuthOptions {
@@ -35,6 +36,7 @@ export class HttpClient {
   readonly #timeoutMs: number
   readonly #credentialProvider: () => Promise<string | null>
   readonly #onHumanSessionInvalid?: (error: SdkError, credential: string) => void
+  readonly #onReadOnlyAccount?: (error: SdkError) => void
 
   constructor(config: HttpClientConfig) {
     this.#baseUrl = config.baseUrl
@@ -42,6 +44,7 @@ export class HttpClient {
     this.#timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS
     this.#credentialProvider = config.credentialProvider ?? (async () => null)
     this.#onHumanSessionInvalid = config.onHumanSessionInvalid
+    this.#onReadOnlyAccount = config.onReadOnlyAccount
   }
 
   resolveAccessPath(accessPath: string): string {
@@ -93,7 +96,11 @@ export class HttpClient {
     const errorBody = await response.text()
     try {
       const parsed = this.#errorFromValue(JSON.parse(errorBody), response.status)
-      if (parsed) return parsed
+      if (parsed) {
+        // 只读账号的写操作被拒：所有 HTTP 错误（普通/表单/二进制/流式）都从这里出去。
+        if (parsed.code === ErrorCode.ReadOnlyAccount) this.#onReadOnlyAccount?.(parsed)
+        return parsed
+      }
     } catch (error) {
       console.error('[http] errorFromResponse invalid JSON', response.status, errorBody, error)
     }

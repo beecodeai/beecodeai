@@ -15,6 +15,13 @@
       "when": 1792172405673,
       "tag": "0001_memory_recall_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1792253352198,
+      "tag": "0002_read_only_accounts",
+      "breakpoints": true
     }
   ]
 }

@@ -17,6 +17,7 @@ import { initAppLifecycle } from '@/services/app-lifecycle.js'
 import { useBackupStatusStore } from '@/services/backup-status-store.js'
 import { initGlobalEvents } from '@/services/global-events.js'
 import { humanSessionStore } from '@/services/human-session.js'
+import { useReadOnlyNoticeStore } from '@/services/read-only-notice-store'
 import { initReconnectHandler } from '@/services/reconnect-handler.js'
 import { initSessionEvents } from '@/services/session-events.js'
 
@@ -139,6 +140,9 @@ export function initClient(url: string): void {
     credentialProvider: () => humanSessionStore.get(url),
     onHumanSessionInvalid: (error, credential) => {
       for (const listener of _humanSessionInvalidListeners) listener({ error, client, credential })
+    },
+    onReadOnlyAccount: (error) => {
+      useReadOnlyNoticeStore.getState().show(error)
     },
     onWsHandshakeRejected: () => {
       if (_client !== client) return

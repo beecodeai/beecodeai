@@ -77,6 +77,7 @@ export interface PublicUser {
   displayName: string
   status: UserStatus
   isSuperAdmin: boolean
+  isReadOnly: boolean
   createdAt: number
   updatedAt: number
 }
@@ -101,6 +102,7 @@ function publicUser(user: typeof users.$inferSelect): PublicUser {
     displayName: user.displayName,
     status: user.status as UserStatus,
     isSuperAdmin: user.isSuperAdmin,
+    isReadOnly: user.isReadOnly,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt,
   }
@@ -335,6 +337,7 @@ export class HumanAuthService {
       userId: row.user.id,
       authSessionId: row.session.id,
       isSuperAdmin: row.user.isSuperAdmin,
+      isReadOnly: row.user.isReadOnly,
     }
   }
 
@@ -645,6 +648,29 @@ export class HumanAuthService {
       this.applySetSuperAdmin(tx, id, isSuperAdmin, Date.now()),
     )
     return result.user
+  }
+
+  /**
+   * 只读演示账号开关。账号属性，每请求从 DB 读取 principal，设置立即生效，不需要撤销会话。
+   * 不能把自己设为只读：只读后连本接口也写不了，无法自助恢复。
+   */
+  async setReadOnly(
+    principal: HumanPrincipal,
+    id: number,
+    isReadOnly: boolean,
+  ): Promise<{ user: PublicUser; changed: boolean }> {
+    if (isReadOnly && id === principal.userId)
+      throw new RpcError('CannotSetSelfReadOnly', '不能把当前登录账号设为只读')
+    const [current] = await this.db.select().from(users).where(eq(users.id, id)).limit(1)
+    if (!current) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
+    if (current.isReadOnly === isReadOnly) return { user: publicUser(current), changed: false }
+    const [updated] = await this.db
+      .update(users)
+      .set({ isReadOnly, updatedAt: Date.now() })
+      .where(eq(users.id, id))
+      .returning()
+    if (!updated) throw new Error('User update returned no row')
+    return { user: publicUser(updated), changed: true }
   }
 
   async listUsers(input: { status?: UserStatus; limit: number; cursor?: string }) {

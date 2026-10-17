@@ -134,6 +134,7 @@ describe.sequential('Human account domain', () => {
       userId: created.user.id,
       authSessionId: created.authSession.id,
       isSuperAdmin: true,
+      isReadOnly: false,
     })
 
     await service.logout(second.token)
