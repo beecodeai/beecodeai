@@ -675,19 +675,6 @@ export class HumanAuthService {
     return { user: publicUser(updated), changed: true }
   }
 
-  /**
-   * 只读演示账号开关。账号属性，每请求从 DB 读取 principal，设置立即生效，不需要撤销会话。
-   */
-  async setReadOnly(
-    principal: HumanPrincipal,
-    id: number,
-    isReadOnly: boolean,
-  ): Promise<{ user: PublicUser; changed: boolean }> {
-    return this.db.transaction((tx) =>
-      this.applySetReadOnly(tx, principal, id, isReadOnly, Date.now()),
-    )
-  }
-
   async listUsers(input: { status?: UserStatus; limit: number; cursor?: string }) {
     const filter = input.status ?? 'all'
     const cursor = decodePageCursor(input.cursor, { kind: 'users', filter })
