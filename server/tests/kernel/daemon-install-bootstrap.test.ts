@@ -108,6 +108,7 @@ describe('install bootstrap script generation', () => {
     expect(script).not.toContain('unzip -o -q "$TMP/pkg" beecodeai -d "$TMP"')
     expect(script).toContain('[ "$ACTUAL" = "$SHA" ]')
     expect(script).toContain('sha256 校验失败')
+    expect(script).toContain('[ -f "$TMP/beecodeai-desktop" ]')
     expect(script).toContain('daemon install --deployment "$DEPLOYMENT" "$@"')
     // 脚本不解析 metadata、不下载 sha 文件
     expect(script).not.toContain('metadata.json')
@@ -116,7 +117,7 @@ describe('install bootstrap script generation', () => {
     expect(script).not.toContain('--build')
   })
 
-  it('extracts daemon and host from a Linux archive and tolerates a macOS archive without a host', () => {
+  it('extracts daemon and host from Linux/macOS archives and rejects a macOS archive without a host', () => {
     const root = tempArtifacts()
     const stage = join(root, 'stage')
     const stubBin = join(root, 'stub-bin')
@@ -221,8 +222,9 @@ describe('install bootstrap script generation', () => {
     const macStage = join(root, 'mac-stage')
     mkdirSync(macStage, { recursive: true })
     writeFileSync(join(macStage, 'beecodeai'), fakeDaemon, { mode: 0o755 })
+    writeFileSync(join(macStage, 'beecodeai-desktop'), 'host', { mode: 0o755 })
     const macPkg = join(root, 'beecodeai-macos-arm64.zip')
-    execFileSync('zip', ['-q', '-X', macPkg, 'beecodeai'], { cwd: macStage })
+    execFileSync('zip', ['-q', '-X', macPkg, 'beecodeai', 'beecodeai-desktop'], { cwd: macStage })
     const macScript = buildPosixInstallBootstrap({
       serverUrl,
       buildId,
@@ -251,8 +253,41 @@ describe('install bootstrap script generation', () => {
     expect(macRun.status, macRun.stderr).toBe(0)
     const macFiles = readFileSync(join(root, 'marker-mac', 'files'), 'utf8')
     expect(macFiles).toContain('beecodeai')
-    expect(macFiles).not.toContain('beecodeai-desktop')
+    expect(macFiles).toContain('beecodeai-desktop')
     expect(readFileSync(join(root, 'marker-mac', 'args'), 'utf8')).toContain('daemon install')
+
+    // macOS 包缺 host：引导脚本在解压后明确失败，不交给 daemon install。
+    const macNoHostStage = join(root, 'mac-no-host-stage')
+    mkdirSync(macNoHostStage, { recursive: true })
+    writeFileSync(join(macNoHostStage, 'beecodeai'), fakeDaemon, { mode: 0o755 })
+    const macNoHostPkg = join(root, 'beecodeai-macos-arm64-no-host.zip')
+    execFileSync('zip', ['-q', '-X', macNoHostPkg, 'beecodeai'], { cwd: macNoHostStage })
+    const macNoHostScript = buildPosixInstallBootstrap({
+      serverUrl,
+      buildId,
+      deployment: 'v7',
+      metadata: metadata({
+        targets: [
+          {
+            target: 'macos-arm64',
+            platform: 'macos',
+            arch: 'arm64',
+            file: 'beecodeai-macos-arm64.zip',
+            format: 'zip',
+            sha256: sha256(macNoHostPkg),
+            size: statSync(macNoHostPkg).size,
+          },
+        ],
+      }),
+    })
+    const macNoHostRun = runScript(
+      macNoHostScript as string,
+      macNoHostPkg,
+      { os: 'Darwin', arch: 'arm64' },
+      join(root, 'marker-mac-no-host'),
+    )
+    expect(macNoHostRun.status).not.toBe(0)
+    expect(macNoHostRun.stderr).toContain('包缺少 host')
   })
   it('returns null without any supported posix target', () => {
     const onlyWindows = metadata({

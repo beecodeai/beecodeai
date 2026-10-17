@@ -191,15 +191,16 @@ const MACOS_DEPLOYMENT_TARGET = "13.0";
 /** 能产出 LC_BUILD_VERSION minos=13.0 的 zig：默认 cargo-zigbuild 会走 python-ziglang 0.17（minos 15.0）。 */
 const REQUIRED_ZIG_PREFIX = "0.15.";
 
-/** zig 命令来源：CARGO_ZIGBUILD_ZIG_COMMAND / BEECODEAI_ZIG / PATH zig；不硬编码本机路径。 */
+/** zig 命令来源：BEECODEAI_ZIG / CARGO_ZIGBUILD_ZIG_COMMAND / PATH zig；不硬编码本机路径。 */
 export function resolveMacosZig(spawn = spawnSync) {
+	// BEECODEAI_ZIG 是用户显式指定，优先于 cargo-zigbuild 约定的 CARGO_ZIGBUILD_ZIG_COMMAND。
 	const explicit =
-		process.env.CARGO_ZIGBUILD_ZIG_COMMAND?.trim() || process.env.BEECODEAI_ZIG?.trim();
+		process.env.BEECODEAI_ZIG?.trim() || process.env.CARGO_ZIGBUILD_ZIG_COMMAND?.trim();
 	if (explicit) return explicit;
 	const located = spawn("which", ["zig"], { encoding: "utf8" });
 	if (located.error || located.status !== 0 || !located.stdout.trim()) {
 		throw new Error(
-			"macOS host build requires zig 0.15.x; set CARGO_ZIGBUILD_ZIG_COMMAND or BEECODEAI_ZIG (see docs/release-build.md)",
+			"macOS host build requires zig 0.15.x; set BEECODEAI_ZIG or CARGO_ZIGBUILD_ZIG_COMMAND (see docs/release-build.md)",
 		);
 	}
 	return located.stdout.trim();

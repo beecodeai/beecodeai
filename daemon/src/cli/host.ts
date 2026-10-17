@@ -531,7 +531,10 @@ export class MacOSHostService {
   }
 
   async uninstall(): Promise<void> {
+    const label = hostLaunchDaemonLabel(this.deployment)
     await this.bootoutIfLoaded()
+    // Option A：--no-start 会持久 disable 本 label；卸载必须清掉该记录，避免残留下次安装。
+    await this.dependencies.runLaunchctl(['enable', `system/${label}`])
     await this.dependencies.removeFiles([
       hostLaunchDaemonPlistPath(this.deployment),
       hostConfigFile(this.deployment),

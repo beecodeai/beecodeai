@@ -526,15 +526,33 @@ describe('MacOSHostService', () => {
     expect(existing.has(dirname(binary))).toBe(false)
     expect(operations).toEqual([
       { kind: 'launchctl', args: ['bootout', 'system', plist] },
+      { kind: 'launchctl', args: ['enable', 'system/com.beecodeai.host.v6'] },
       { kind: 'removeFiles', args: [plist, config] },
       { kind: 'removeDirectory', path: dirname(binary) },
     ])
   })
 
+  it('re-enables the job when uninstalling after a start:false install', async () => {
+    const { operations, dependencies } = createDependencies()
+    const service = new MacOSHostService('v6', dependencies)
+    await service.install(input, { start: false })
+    operations.length = 0
+
+    await service.uninstall()
+
+    expect(operations).toContainEqual({
+      kind: 'launchctl',
+      args: ['enable', 'system/com.beecodeai.host.v6'],
+    })
+  })
+
   it('is idempotent when uninstall runs on a clean host', async () => {
     const { operations, dependencies } = createDependencies()
     await new MacOSHostService('v6', dependencies).uninstall()
-    expect(operations).toEqual([{ kind: 'removeFiles', args: [plist, config] }])
+    expect(operations).toEqual([
+      { kind: 'launchctl', args: ['enable', 'system/com.beecodeai.host.v6'] },
+      { kind: 'removeFiles', args: [plist, config] },
+    ])
   })
 })
 

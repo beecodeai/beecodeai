@@ -21,6 +21,7 @@ import {
 	MACOS_HOST_TARGETS,
 	packageDaemonArtifacts,
 	packageRuntimeTestBundle,
+	resolveMacosZig,
 	saveServerImage,
 } from "./build-products.mjs";
 
@@ -440,6 +441,24 @@ test("maps macOS host targets and requires zig 0.15.x", () => {
 		() => assertMacosHostToolchain(["macos-arm64"], macSpawn({ missing: new Set(["target"]) })),
 		/rust target aarch64-apple-darwin/,
 	);
+});
+
+test("resolveMacosZig prefers BEECODEAI_ZIG over CARGO_ZIGBUILD_ZIG_COMMAND", () => {
+	const previousZig = process.env.BEECODEAI_ZIG;
+	const previousCargo = process.env.CARGO_ZIGBUILD_ZIG_COMMAND;
+	process.env.BEECODEAI_ZIG = "/opt/zig-explicit";
+	process.env.CARGO_ZIGBUILD_ZIG_COMMAND = "/opt/zig-cargo";
+	try {
+		assert.equal(
+			resolveMacosZig(() => ({ status: 0, stdout: "" })),
+			"/opt/zig-explicit",
+		);
+	} finally {
+		if (previousZig === undefined) delete process.env.BEECODEAI_ZIG;
+		else process.env.BEECODEAI_ZIG = previousZig;
+		if (previousCargo === undefined) delete process.env.CARGO_ZIGBUILD_ZIG_COMMAND;
+		else process.env.CARGO_ZIGBUILD_ZIG_COMMAND = previousCargo;
+	}
 });
 
 test("buildLinuxHosts is a no-op when no Linux target is selected", () => {
