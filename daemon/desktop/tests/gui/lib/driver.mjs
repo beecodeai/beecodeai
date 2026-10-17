@@ -19,5 +19,12 @@ export async function ensureWebdriverio(toolRoot) {
 
 /** tauri-driver 的 WebDriver 能力：由它负责启动 app（B10）。 */
 export function tauriCapabilities(appPath) {
-  return { 'tauri:options': { application: appPath } }
+  // browserName 必须是 wry：Windows 的 msedgedriver 据此把 app 交给 tauri-driver 启动，
+  // 缺了它 tauri-driver 不会下发 application（表现为 POST /session 超时、app 从不启动）。
+  return {
+    browserName: 'wry',
+    // tauri-driver 只支持经典 WebDriver；禁用 WebdriverIO 9 默认的 BiDi(webSocketUrl)。
+    'wdio:enforceWebDriverClassic': true,
+    'tauri:options': { application: appPath },
+  }
 }

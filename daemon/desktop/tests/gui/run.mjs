@@ -41,22 +41,28 @@ function waitPort(host, targetPort, timeoutMs = 30000) {
   })
 }
 
-const driverLogFd = openSync(join(art.dir, 'tauri-driver.log'), 'a')
-const driver = spawn('xvfb-run', ['-a', 'dbus-run-session', '--', tauriDriver, '--port', String(port), '--native-driver', webkit], {
-  env: {
-    ...process.env,
-    BEECODEAI_ENV: deployment,
-    WEBKIT_DISABLE_COMPOSITING_MODE: '1',
-    WEBKIT_DISABLE_DMABUF_RENDERER: '1',
-  },
-  stdio: ['ignore', driverLogFd, driverLogFd],
-  detached: true,
-})
+// remote=1：驱动已在目标机 session 1 起好（如 Windows Scheduled Task），本地只通过隧道连。
+const isRemote = process.env.BEECODEAI_GUI_REMOTE === '1'
+let driver
+if (!isRemote) {
+  const driverLogFd = openSync(join(art.dir, 'tauri-driver.log'), 'a')
+  driver = spawn('xvfb-run', ['-a', 'dbus-run-session', '--', tauriDriver, '--port', String(port), '--native-driver', webkit], {
+    env: {
+      ...process.env,
+      BEECODEAI_ENV: deployment,
+      WEBKIT_DISABLE_COMPOSITING_MODE: '1',
+      WEBKIT_DISABLE_DMABUF_RENDERER: '1',
+    },
+    stdio: ['ignore', driverLogFd, driverLogFd],
+    detached: true,
+  })
+}
 
 let browser
 try {
-  await waitPort('127.0.0.1', port)
+  if (!isRemote) await waitPort('127.0.0.1', port)
   const { remote } = await ensureWebdriverio(toolRoot)
+  if (isRemote) console.log('connecting to remote tauri-driver at 127.0.0.1:' + port)
   browser = await remote({
     hostname: '127.0.0.1',
     port,
@@ -261,5 +267,7 @@ try {
   process.exitCode = 1
 } finally {
   try { if (browser) await browser.deleteSession() } catch {}
-  try { process.kill(-driver.pid, 'SIGTERM') } catch { try { driver.kill('SIGTERM') } catch {} }
+  if (driver) {
+    try { process.kill(-driver.pid, 'SIGTERM') } catch { try { driver.kill('SIGTERM') } catch {} }
+  }
 }
