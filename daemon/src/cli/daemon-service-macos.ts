@@ -195,48 +195,76 @@ export class MacOSDaemonService {
     const previousPlist = (await this.dependencies.readPlist?.()) ?? null
     const wasActive = await this.dependencies.readActive()
     await this.dependencies.writePlist(this.plist())
-    if (options.start === false) {
-      // --no-start：保留 plist + 持久 disable；start()/restart() 会 enable + bootstrap。
-      if (wasActive) await this.bootout(this.domain, this.plistPath)
-      await this.waitForStopped()
-      await this.dependencies.runLaunchctl(['disable', `system/${this.label}`])
-      return { service: this.label, active: false }
-    }
     try {
+      if (options.start === false) {
+        // --no-start：保留 plist + 持久 disable；start()/restart() 会 enable + bootstrap。
+        if (wasActive) await this.bootout(this.domain, this.plistPath)
+        await this.waitForStopped()
+        await this.dependencies.runLaunchctl(['disable', `system/${this.label}`])
+        return { service: this.label, active: false }
+      }
       if (wasActive) await this.bootout(this.domain, this.plistPath)
       await this.waitForStopped()
       await this.dependencies.runLaunchctl(['enable', `system/${this.label}`])
       await this.dependencies.runLaunchctl(['bootstrap', this.domain, this.plistPath])
       await this.waitForReady()
     } catch (error) {
-      const rollbackErrors: unknown[] = []
-      try {
-        await this.bootoutIfLoaded()
-      } catch (rollbackError) {
-        rollbackErrors.push(rollbackError)
-      }
-      try {
-        if (this.dependencies.restorePlist) await this.dependencies.restorePlist(previousPlist)
-        else if (previousPlist === null) await this.dependencies.removePlist()
-      } catch (rollbackError) {
-        rollbackErrors.push(rollbackError)
-      }
-      try {
-        await this.dependencies.restoreConfiguration?.()
-      } catch (rollbackError) {
-        rollbackErrors.push(rollbackError)
-      }
-      if (rollbackErrors.length > 0) {
-        throw new AggregateError(
-          [error, ...rollbackErrors],
-          `${error instanceof Error ? error.message : String(error)}; rollback failed: ${rollbackErrors
-            .map((item) => (item instanceof Error ? item.message : String(item)))
-            .join('; ')}`,
-        )
-      }
-      throw withInstallGuidance('启动', error)
+      return await this.rollbackInstall(
+        previousPlist,
+        wasActive,
+        error,
+        options.start === false ? '停止' : '启动',
+      )
     }
     return { service: this.label, active: true }
+  }
+
+  /**
+   * 安装失败回滚（失败终态不变量）：清掉新/失败 job，恢复旧 plist 与配置；旧 job 原本 active 且
+   * 当前已不 active 时重新 enable+bootstrap（不等待 health）。回滚自身失败合并进 AggregateError。
+   */
+  private async rollbackInstall(
+    previousPlist: string | null,
+    wasActive: boolean,
+    error: unknown,
+    action: string,
+  ): Promise<never> {
+    const rollbackErrors: unknown[] = []
+    try {
+      await this.bootoutIfLoaded()
+    } catch (rollbackError) {
+      rollbackErrors.push(rollbackError)
+    }
+    try {
+      if (this.dependencies.restorePlist) await this.dependencies.restorePlist(previousPlist)
+      else if (previousPlist === null) await this.dependencies.removePlist()
+    } catch (rollbackError) {
+      rollbackErrors.push(rollbackError)
+    }
+    try {
+      await this.dependencies.restoreConfiguration?.()
+    } catch (rollbackError) {
+      rollbackErrors.push(rollbackError)
+    }
+    if (rollbackErrors.length === 0 && wasActive && previousPlist !== null) {
+      try {
+        // 上面的 bootoutIfLoaded 已确保旧 job 不 active（waitForStopped 收敛或抛错），
+        // 因此直接重新加载；不再重复 readActive 判断（该分支在当前路径不可达）。
+        await this.dependencies.runLaunchctl(['enable', `system/${this.label}`])
+        await this.dependencies.runLaunchctl(['bootstrap', this.domain, this.plistPath])
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError)
+      }
+    }
+    if (rollbackErrors.length > 0) {
+      throw new AggregateError(
+        [error, ...rollbackErrors],
+        `${error instanceof Error ? error.message : String(error)}; rollback failed: ${rollbackErrors
+          .map((item) => (item instanceof Error ? item.message : String(item)))
+          .join('; ')}`,
+      )
+    }
+    throw withInstallGuidance(action, error)
   }
 
   async start(): Promise<{ service: string; active: true }> {

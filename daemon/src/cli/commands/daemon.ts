@@ -490,9 +490,8 @@ function macOSInstallService(
         validateManagedExecutable(target.executablePath)
       },
       removeInstallation: async () => {
-        if (readMacOSInstallOwnerAt(deployment, target.home) !== target.user) {
-          throw operationFailed('macOS daemon install owner changed')
-        }
+        // owner 校验只在 validateUninstall 做一次：uninstall 会先删除 plist，
+        // 再读 owner 会因 plist UserName 兜底来源消失而误判 'owner changed'（旧 owner 标记缺失场景）。
         validateManagedExecutable(target.executablePath)
         runPrivileged('rm', ['-f', target.executablePath])
         runPrivileged('rm', ['-f', ownerPath])
@@ -604,6 +603,7 @@ function macOSHostService(deployment: string, privileged: boolean): MacOSHostSer
         execFileSync('codesign', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }),
       ),
     writeRootFile: async (path, content, mode) => writeRootFileAtomic(path, content, mode),
+    readRootFile: async (path) => (existsSync(path) ? readFileSync(path, 'utf8') : null),
     runLaunchctl: async (args) => runPrivileged('launchctl', args),
     isLoaded: async (label) => {
       try {
@@ -738,7 +738,16 @@ export async function ensureHostLaunchDaemonActive(
   privileged: boolean,
   warn: (message: string) => void,
 ): Promise<boolean> {
-  const ensured = await macOSHostService(deployment, privileged).ensureActive()
+  // host 激活是尽力而为：daemon 已启动健康，host 是独立定时进程，失败只告警不拖挂命令。
+  let ensured: boolean
+  try {
+    ensured = await macOSHostService(deployment, privileged).ensureActive()
+  } catch (error) {
+    warn(
+      `warning: host LaunchDaemon 启动失败，daemon 已启动（${error instanceof Error ? error.message : String(error)}）；可重跑 beecodeai daemon start 或 beecodeai daemon install`,
+    )
+    return false
+  }
   if (!ensured) warn(`warning: host 未安装，跳过（${hostLaunchDaemonLabel(deployment)}）`)
   return ensured
 }

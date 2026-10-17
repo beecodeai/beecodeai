@@ -779,4 +779,90 @@ describe('macOS daemon service', () => {
 
     await expect(service.stop()).rejects.toThrow(/did not stop/)
   })
+  it('reloads the previous job when system startup fails and rollback restores the definition', async () => {
+    const calls: string[] = []
+    let active = true
+    let bootstrapCalls = 0
+    const service = new MacOSDaemonService(
+      {
+        home: '/Users/alice',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
+        uid: 501,
+        gid: 20,
+        user: 'alice',
+        group: 'staff',
+        shell: '/bin/zsh',
+      },
+      {
+        ensureSignature: async () => calls.push('sign'),
+        readPlist: async () => '<old-plist/>',
+        writePlist: async () => calls.push('write'),
+        restorePlist: async (content) => calls.push(`restore:${content ?? 'absent'}`),
+        restoreConfiguration: async () => calls.push('restore-config'),
+        runLaunchctl: async (args) => {
+          calls.push(args.join(' '))
+          if (args[0] === 'bootout') active = false
+          if (args[0] === 'bootstrap') {
+            bootstrapCalls += 1
+            if (bootstrapCalls === 1) throw new Error('bootstrap failed')
+            active = true
+          }
+        },
+        removePlist: async () => undefined,
+        readActive: async () => active,
+        wait: async () => undefined,
+        tailLogs: async () => undefined,
+      },
+      'v6',
+    )
+
+    await expect(service.install()).rejects.toThrow(/bootstrap failed/)
+
+    expect(calls).toEqual([
+      'sign',
+      'write',
+      'bootout system /Library/LaunchDaemons/com.beecodeai.daemon.v6.plist',
+      'enable system/com.beecodeai.daemon.v6',
+      'bootstrap system /Library/LaunchDaemons/com.beecodeai.daemon.v6.plist',
+      'restore:<old-plist/>',
+      'restore-config',
+      'enable system/com.beecodeai.daemon.v6',
+      'bootstrap system /Library/LaunchDaemons/com.beecodeai.daemon.v6.plist',
+    ])
+  })
+
+  it('restores the previous definition when install start:false fails to stop the previous job', async () => {
+    const calls: string[] = []
+    const active = true
+    const service = new MacOSDaemonService(
+      {
+        home: '/Users/alice',
+        executablePath: '/Users/alice/.beecodeai-v6/bin/beecodeai',
+        uid: 501,
+        gid: 20,
+        user: 'alice',
+        group: 'staff',
+        shell: '/bin/zsh',
+      },
+      {
+        ensureSignature: async () => calls.push('sign'),
+        readPlist: async () => '<old-plist/>',
+        writePlist: async () => calls.push('write'),
+        restorePlist: async (content) => calls.push(`restore:${content ?? 'absent'}`),
+        restoreConfiguration: async () => calls.push('restore-config'),
+        runLaunchctl: async (args) => calls.push(args.join(' ')),
+        removePlist: async () => undefined,
+        readActive: async () => active,
+        wait: async () => undefined,
+        waitAttempts: 2,
+        tailLogs: async () => undefined,
+      },
+      'v6',
+    )
+
+    await expect(service.install({ start: false })).rejects.toThrow(/did not stop within/)
+
+    expect(calls).toContain('restore:<old-plist/>')
+    expect(calls).not.toContain('disable system/com.beecodeai.daemon.v6')
+  })
 })

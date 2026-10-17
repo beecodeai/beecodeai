@@ -413,6 +413,11 @@ describe('MacOSHostService', () => {
   function createDependencies(existing: Set<string> = new Set()) {
     const operations: Operation[] = []
     const loaded = new Set<string>()
+    const contents = new Map<string, string>()
+    const failures: {
+      failWrite: ((path: string, mode: number) => Error | null) | null
+      failLaunchctl: ((args: string[]) => Error | null) | null
+    } = { failWrite: null, failLaunchctl: null }
     const dependencies: MacOSHostServiceDependencies = {
       copyExecutable: async (source, destination) => {
         existing.add(dirname(destination))
@@ -422,30 +427,42 @@ describe('MacOSHostService', () => {
       ensureSignature: async (executable) => {
         operations.push({ kind: 'codesign', path: executable })
       },
-      writeRootFile: async (path, _content, mode) => {
+      writeRootFile: async (path, content, mode) => {
+        const failure = failures.failWrite?.(path, mode)
+        if (failure) throw failure
         existing.add(path)
+        contents.set(path, content)
         operations.push({ kind: 'write', path, mode })
       },
+      readRootFile: async (path) => (existing.has(path) ? (contents.get(path) ?? null) : null),
       runLaunchctl: async (args) => {
         operations.push({ kind: 'launchctl', args })
+        const failure = failures.failLaunchctl?.(args)
+        if (failure) throw failure
         const label = hostLaunchDaemonLabel('v6')
         if (args[0] === 'bootstrap') loaded.add(label)
         if (args[0] === 'bootout') loaded.delete(label)
       },
       isLoaded: async (label) => loaded.has(label),
       removeFiles: async (paths) => {
-        for (const path of paths) existing.delete(path)
+        for (const path of paths) {
+          existing.delete(path)
+          contents.delete(path)
+        }
         operations.push({ kind: 'removeFiles', args: paths })
       },
       removeDirectory: async (directory) => {
         for (const path of [...existing]) {
-          if (path === directory || path.startsWith(`${directory}/`)) existing.delete(path)
+          if (path === directory || path.startsWith(`${directory}/`)) {
+            existing.delete(path)
+            contents.delete(path)
+          }
         }
         operations.push({ kind: 'removeDirectory', path: directory })
       },
       exists: async (path) => existing.has(path),
     }
-    return { operations, dependencies, existing, loaded }
+    return { operations, dependencies, existing, loaded, contents, failures }
   }
 
   const input = {
@@ -453,6 +470,13 @@ describe('MacOSHostService', () => {
     home: '/Users/alice',
     sourceExecutable: '/Users/alice/.beecodeai-v6/bin/beecodeai',
     config: { ...SAMPLE_CONFIG, deployment: 'v6', dataRoot: '/Users/alice/.beecodeai-v6' },
+  }
+  // 升级目标用不同的 dataRoot/config：只有内容不同，restore 断言才能区分「恢复基线」与「留下新内容」。
+  const inputB = {
+    dataRoot: '/Users/alice/.beecodeai-v6-next',
+    home: '/Users/alice',
+    sourceExecutable: '/Users/alice/.beecodeai-v6/bin/beecodeai',
+    config: { ...SAMPLE_CONFIG, deployment: 'v6', dataRoot: '/Users/alice/.beecodeai-v6-next' },
   }
   const plist = '/Library/LaunchDaemons/com.beecodeai.host.v6.plist'
   const config = '/etc/beecodeai/beecodeai-host-v6.json'
@@ -553,6 +577,133 @@ describe('MacOSHostService', () => {
       { kind: 'launchctl', args: ['enable', 'system/com.beecodeai.host.v6'] },
       { kind: 'removeFiles', args: [plist, config] },
     ])
+  })
+
+  it('rolls back the new plist and config when a fresh install fails at bootstrap', async () => {
+    const { operations, dependencies, existing, loaded, failures } = createDependencies()
+    failures.failLaunchctl = (args) =>
+      args[0] === 'bootstrap' ? new Error('bootstrap failed') : null
+
+    await expect(new MacOSHostService('v6', dependencies).install(input)).rejects.toThrow(
+      /bootstrap failed/,
+    )
+
+    expect(existing.has(plist)).toBe(false)
+    expect(existing.has(config)).toBe(false)
+    expect(loaded.has('com.beecodeai.host.v6')).toBe(false)
+    // 无旧安装 → 回滚不做第二次 bootstrap，只删掉新定义/配置。
+    expect(
+      operations.filter((op) => op.kind === 'launchctl' && op.args?.[0] === 'bootstrap'),
+    ).toHaveLength(1)
+  })
+
+  it('restores the previous plist/config and reloads the previous job when an upgrade fails at bootstrap', async () => {
+    const { dependencies, existing, loaded, contents, failures } = createDependencies()
+    const service = new MacOSHostService('v6', dependencies)
+    await service.install(input)
+    const oldPlist = contents.get(plist)
+    const oldConfig = contents.get(config)
+    expect(oldPlist).toBeTruthy()
+    expect(loaded.has('com.beecodeai.host.v6')).toBe(true)
+
+    let bootstrapCalls = 0
+    failures.failLaunchctl = (args) => {
+      if (args[0] !== 'bootstrap') return null
+      bootstrapCalls += 1
+      return bootstrapCalls === 1 ? new Error('bootstrap failed') : null
+    }
+
+    // 升级用不同的 dataRoot/config，恢复断言才能区分「恢复了基线」还是「留下了新内容」。
+    await expect(service.install(inputB)).rejects.toThrow(/bootstrap failed/)
+
+    expect(existing.has(plist)).toBe(true)
+    expect(existing.has(config)).toBe(true)
+    expect(contents.get(plist)).toBe(oldPlist)
+    expect(contents.get(config)).toBe(oldConfig)
+    expect(loaded.has('com.beecodeai.host.v6')).toBe(true)
+    expect(bootstrapCalls).toBe(2)
+  })
+
+  it('keeps the previous job loaded and restores previous files when the connection config write fails', async () => {
+    const { operations, dependencies, existing, loaded, contents, failures } = createDependencies()
+    const service = new MacOSHostService('v6', dependencies)
+    await service.install(input)
+    const oldPlist = contents.get(plist)
+    const oldConfig = contents.get(config)
+    operations.length = 0
+
+    // one-shot：安装写 config 失败，回滚恢复写 config 成功；旧 job 未被 bootout。
+    let configWrites = 0
+    failures.failWrite = (path) => {
+      if (path !== config) return null
+      configWrites += 1
+      return configWrites === 1 ? new Error('config write failed') : null
+    }
+
+    const error = await service.install(inputB).catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toContain('config write failed')
+    expect(error).not.toBeInstanceOf(AggregateError)
+    expect((error as Error).message).not.toContain('rollback failed')
+    // 旧 job 未被 bootout：回滚不得做 bootout/bootstrap（否则会 already loaded）。
+    expect(operations.filter((op) => op.kind === 'launchctl')).toEqual([])
+    expect(existing.has(plist)).toBe(true)
+    expect(existing.has(config)).toBe(true)
+    expect(contents.get(plist)).toBe(oldPlist)
+    expect(contents.get(config)).toBe(oldConfig)
+    expect(loaded.has('com.beecodeai.host.v6')).toBe(true)
+  })
+
+  it('removes the new plist when the connection config write fails on a fresh install', async () => {
+    const { dependencies, existing, failures } = createDependencies()
+    failures.failWrite = (path) => (path === config ? new Error('config write failed') : null)
+
+    await expect(new MacOSHostService('v6', dependencies).install(input)).rejects.toThrow(
+      /config write failed/,
+    )
+
+    expect(existing.has(plist)).toBe(false)
+    expect(existing.has(config)).toBe(false)
+  })
+
+  it('restores the previous files and reloads the previous job when a start:false upgrade fails', async () => {
+    const { dependencies, loaded, contents, failures } = createDependencies()
+    const service = new MacOSHostService('v6', dependencies)
+    await service.install(input)
+    const oldPlist = contents.get(plist)
+    const oldConfig = contents.get(config)
+
+    let bootstrapCalls = 0
+    failures.failLaunchctl = (args) => {
+      if (args[0] === 'disable') return new Error('disable failed')
+      if (args[0] === 'bootstrap') bootstrapCalls += 1
+      return null
+    }
+
+    await expect(service.install(inputB, { start: false })).rejects.toThrow(/disable failed/)
+
+    expect(contents.get(plist)).toBe(oldPlist)
+    expect(contents.get(config)).toBe(oldConfig)
+    expect(loaded.has('com.beecodeai.host.v6')).toBe(true)
+    expect(bootstrapCalls).toBe(1)
+  })
+
+  it('throws an aggregate error when rollback restoration fails', async () => {
+    const { dependencies, failures } = createDependencies()
+    const service = new MacOSHostService('v6', dependencies)
+    await service.install(input)
+
+    let plistWrites = 0
+    failures.failWrite = (path) => {
+      if (path !== plist) return null
+      plistWrites += 1
+      return plistWrites >= 2 ? new Error('restore write failed') : null
+    }
+    failures.failLaunchctl = (args) =>
+      args[0] === 'bootstrap' ? new Error('bootstrap failed') : null
+
+    await expect(service.install(input)).rejects.toThrow(/rollback failed/)
   })
 })
 
