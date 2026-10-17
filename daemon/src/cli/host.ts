@@ -25,7 +25,7 @@ import {
 import { buildId } from '../build-id'
 import { readOptionalComputerConfig } from '../computer/config'
 import { getEnvSuffixFor, linuxServiceName, macosServiceLabel } from '../env-config'
-import { generateServiceFile, quoteSystemdWord } from './daemon-service-linux'
+import { escapeSystemdPath, generateServiceFile, quoteSystemdWord } from './daemon-service-linux'
 import {
   macosLogName,
   macosLogsDir,
@@ -162,13 +162,18 @@ export function hostLogName(deployment: string): string {
 
 // ─── host 服务定义 ────────────────────────────────────────────────
 
-/** host 服务定义：oneshot、root、跑一次 `daemon host --data-root`。 */
+/**
+ * host 服务定义：oneshot、root、跑一次 `beecodeai --daemon-host --data-root`。
+ *
+ * Rust host 用 `--daemon-host` 进入 daemon 模式；WorkingDirectory 固定到 data-root，
+ * 避免 oneshot 继承 systemd 的默认 cwd。
+ */
 export function generateHostServiceFile(options: {
   executablePath: string
   dataRoot: string
   deployment: string
 }): string {
-  const execStart = [options.executablePath, 'daemon', 'host', '--data-root', options.dataRoot]
+  const execStart = [options.executablePath, '--daemon-host', '--data-root', options.dataRoot]
     .map(quoteSystemdWord)
     .join(' ')
   return `[Unit]
@@ -179,6 +184,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 User=root
+WorkingDirectory=${escapeSystemdPath(options.dataRoot)}
 ExecStart=${execStart}
 TimeoutStartSec=0
 `
@@ -446,11 +452,14 @@ export class LinuxHostService {
     private readonly dependencies: LinuxHostServiceDependencies,
   ) {}
 
-  async install(input: {
-    dataRoot: string
-    sourceExecutable: string
-    config: HostConnectionConfig
-  }): Promise<LinuxHostInstallResult> {
+  async install(
+    input: {
+      dataRoot: string
+      sourceExecutable: string
+      config: HostConnectionConfig
+    },
+    options: { start?: boolean } = {},
+  ): Promise<LinuxHostInstallResult> {
     const binary = hostBinaryPath(this.deployment)
     await this.dependencies.copyExecutable(input.sourceExecutable, binary)
     await this.dependencies.writeRootFile(
@@ -473,11 +482,14 @@ export class LinuxHostService {
       0o600,
     )
     await this.dependencies.runSystemctl(['daemon-reload'])
-    await this.dependencies.runSystemctl([
-      'enable',
-      '--now',
-      `${hostUnitBase(this.deployment)}.timer`,
-    ])
+    const timer = `${hostUnitBase(this.deployment)}.timer`
+    if (options.start === false) {
+      // --no-start：只落盘不启用。若此前已 enable/active，先 disable --now 收敛到停止态；
+      // 对未启用的 timer 该命令是幂等 no-op。
+      await this.dependencies.runSystemctl(['disable', '--now', timer])
+    } else {
+      await this.dependencies.runSystemctl(['enable', '--now', timer])
+    }
     return {
       binary,
       service: hostServiceFile(this.deployment),
@@ -1152,8 +1164,13 @@ export interface HostStatusReport {
   timerActive: boolean | null
   /** host 服务是否 active；读取失败为 null。 */
   serviceActive: boolean | null
-  /** dataRoot/bin/beecodeai 的构建号（已装版本，二进制事实，不代表运行健康）。 */
+  /** dataRoot/bin/beecodeai 的构建号（deprecated：daemon 二进制版本，不代表 host）。 */
   installedBuildId: string | null
+  /**
+   * libexec/beecodeai-host-<代号>/beecodeai 的构建号（Linux host 实际已装版本）；
+   * 不存在/读取失败为 null。macOS 暂不提供（T3）。
+   */
+  binaryBuildId?: string | null
   /** 最近一次 host run 的错误摘要；读取失败/无错误为 null。 */
   lastError: string | null
   /** 是否存在未提交的 .bak（升级进行中）。 */
@@ -1280,6 +1297,7 @@ export function readHostStatus(
     timerActive: dependencies.isSystemdUnitActive(`${unitBase}.timer`),
     serviceActive: dependencies.isSystemdUnitActive(`${unitBase}.service`),
     installedBuildId: dependencies.readBuildId(binaryPath),
+    binaryBuildId: dependencies.readBuildId(hostBinaryPath(deployment)),
     lastError: dependencies.readLastError(`${unitBase}.service`),
     upgradePending: dependencies.exists(daemonBinaryBackupPath(binaryPath)),
   }

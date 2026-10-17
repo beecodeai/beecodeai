@@ -14,6 +14,9 @@ import { join, resolve } from "node:path";
 import test, { after } from "node:test";
 import { gunzipSync } from "node:zlib";
 import {
+	assertLinuxHostToolchain,
+	buildLinuxHosts,
+	LINUX_HOST_TARGETS,
 	packageDaemonArtifacts,
 	packageRuntimeTestBundle,
 	saveServerImage,
@@ -26,13 +29,15 @@ function sha256(path) {
 	return createHash("sha256").update(readFileSync(path)).digest("hex");
 }
 
-test("packages a daemon target with only the binary in the archive", () => {
+test("packages a Linux target with the daemon and the host in one archive", () => {
 	rmSync(testRoot, { recursive: true, force: true });
 	const rawDir = join(testRoot, "raw");
 	const outputDir = join(testRoot, "dist", "daemon");
 	const releaseDir = join(testRoot, "release");
+	const hostDir = join(testRoot, "hosts");
 	mkdirSync(rawDir, { recursive: true });
 	mkdirSync(releaseDir, { recursive: true });
+	mkdirSync(hostDir, { recursive: true });
 
 	const binary = join(rawDir, "beecodeai-linux-x64");
 	const metafile = join(rawDir, "beecodeai-linux-x64.metafile.json");
@@ -53,6 +58,16 @@ test("packages a daemon target with only the binary in the archive", () => {
 		})}\n`,
 	);
 
+	const hostBinary = join(hostDir, "beecodeai-desktop");
+	writeFileSync(hostBinary, "linux host\n", { mode: 0o755 });
+	const hostAudit = {
+		buildId: "20260818000000-123456789abc",
+		arch: "x64",
+		file: "beecodeai-desktop",
+		sha256: sha256(hostBinary),
+		size: statSync(hostBinary).size,
+	};
+
 	const metadata = packageDaemonArtifacts({
 		buildId: "20260818000000-123456789abc",
 		gitSha: "123456789abcdef0123456789abcdef012345678",
@@ -60,6 +75,7 @@ test("packages a daemon target with only the binary in the archive", () => {
 		outputDir,
 		releaseDir,
 		targets: ["linux-x64"],
+		desktopByTarget: { "linux-x64": { binaryPath: hostBinary, audit: hostAudit } },
 		createdAt: 1789000000000,
 	});
 
@@ -72,7 +88,7 @@ test("packages a daemon target with only the binary in the archive", () => {
 		.trim()
 		.split("\n")
 		.sort();
-	assert.deepEqual(entries, ["beecodeai"]);
+	assert.deepEqual(entries, ["beecodeai", "beecodeai-desktop"]);
 	assert.equal(metadata.schemaVersion, 1);
 	assert.equal(metadata.buildId, "20260818000000-123456789abc");
 	assert.equal(metadata.gitSha, "123456789abcdef0123456789abcdef012345678");
@@ -87,11 +103,55 @@ test("packages a daemon target with only the binary in the archive", () => {
 			format: "tar.gz",
 			sha256: sha256(archive),
 			size: statSync(archive).size,
+			desktop: {
+				file: "beecodeai-desktop",
+				sha256: hostAudit.sha256,
+				size: hostAudit.size,
+				buildId: hostAudit.buildId,
+				arch: "x64",
+			},
 		},
 	]);
 	assert.deepEqual(
 		JSON.parse(readFileSync(join(outputDir, "metadata.json"), "utf8")),
 		metadata,
+	);
+});
+
+test("rejects a Linux target without the beecodeai-desktop host artifact", () => {
+	rmSync(testRoot, { recursive: true, force: true });
+	const rawDir = join(testRoot, "raw");
+	const outputDir = join(testRoot, "dist", "daemon");
+	const releaseDir = join(testRoot, "release");
+	mkdirSync(rawDir, { recursive: true });
+	mkdirSync(releaseDir, { recursive: true });
+	const binary = join(rawDir, "beecodeai-linux-arm64");
+	writeFileSync(binary, "linux daemon\n");
+	writeFileSync(
+		join(rawDir, "beecodeai-linux-arm64.audit.json"),
+		JSON.stringify({
+			buildId: "20260818000000-123456789abc",
+			gitSha: "123456789abcdef0123456789abcdef012345678",
+			bunVersion: "1.4.2",
+			platform: "linux",
+			architecture: "arm64",
+			file: "beecodeai-linux-arm64",
+			fileSize: statSync(binary).size,
+			sha256: sha256(binary),
+		}),
+	);
+	assert.throws(
+		() =>
+			packageDaemonArtifacts({
+				buildId: "20260818000000-123456789abc",
+				gitSha: "123456789abcdef0123456789abcdef012345678",
+				rawDir,
+				outputDir,
+				releaseDir,
+				targets: ["linux-arm64"],
+				createdAt: 1789000000000,
+			}),
+		/Linux target linux-arm64 requires a beecodeai-desktop host artifact/,
 	);
 });
 
@@ -253,6 +313,82 @@ test("builds the Windows Desktop from the Daemon subproject", () => {
 	assert.match(source, /audit\.deployment !== deployment/);
 	assert.match(source, /export function buildDesktop\(context, deployment\)/);
 	assert.match(source, /export function buildDaemonRaw\(/);
+});
+
+test("maps Linux host targets to cargo-zigbuild triples and builds them headless", () => {
+	assert.deepEqual(LINUX_HOST_TARGETS["linux-x64"], {
+		triple: "x86_64-unknown-linux-gnu",
+		arch: "x64",
+	});
+	assert.deepEqual(LINUX_HOST_TARGETS["linux-arm64"], {
+		triple: "aarch64-unknown-linux-gnu",
+		arch: "arm64",
+	});
+	const source = readFileSync(resolve("deploy/build-products.mjs"), "utf8");
+	assert.match(source, /export function buildLinuxHosts\(/);
+	assert.match(source, /"zigbuild"/);
+	assert.match(source, /"--release"/);
+	assert.match(source, /"--no-default-features"/);
+	assert.match(source, /BEECODEAI_BUILD_ID: context\.buildId/);
+	assert.match(source, /"--build-id"/);
+	assert.match(source, /spawnSync\("file", \["-b"/);
+	assert.match(source, /spawnSync\("readelf", \["-h"/);
+});
+
+function toolchainSpawn({ missing = new Set() } = {}) {
+	return (command, args) => {
+		if (command === "cargo-zigbuild")
+			return missing.has("cargo-zigbuild")
+				? { error: new Error("not found") }
+				: { status: 0 };
+		if (command === "zig")
+			return missing.has("zig") ? { error: new Error("not found") } : { status: 0 };
+		if (command === "rustup" && args[0] === "target")
+			return {
+				status: 0,
+				stdout: missing.has("target")
+					? ""
+					: "x86_64-unknown-linux-gnu\naarch64-unknown-linux-gnu\n",
+			};
+		return { error: new Error(`unexpected command: ${command}`) };
+	};
+}
+
+test("fails clearly when a Linux host toolchain prerequisite is missing", () => {
+	assert.throws(
+		() =>
+			assertLinuxHostToolchain(
+				["linux-x64"],
+				toolchainSpawn({ missing: new Set(["cargo-zigbuild"]) }),
+			),
+		/cargo-zigbuild/,
+	);
+	assert.throws(
+		() => assertLinuxHostToolchain(["linux-x64"], toolchainSpawn({ missing: new Set(["zig"]) })),
+		/zig/,
+	);
+	assert.throws(
+		() =>
+			assertLinuxHostToolchain(
+				["linux-arm64"],
+				toolchainSpawn({ missing: new Set(["target"]) }),
+			),
+		/rust target aarch64-unknown-linux-gnu/,
+	);
+	assert.doesNotThrow(() =>
+		assertLinuxHostToolchain(["linux-x64", "linux-arm64"], toolchainSpawn()),
+	);
+});
+
+test("buildLinuxHosts is a no-op when no Linux target is selected", () => {
+	assert.deepEqual(buildLinuxHosts({ buildId: "20260818000000-123456789abc" }, []), {});
+	assert.deepEqual(
+		buildLinuxHosts({ buildId: "20260818000000-123456789abc" }, [
+			"windows-x64",
+			"macos-arm64",
+		]),
+		{},
+	);
 });
 
 test("packages one self-contained controller-side Runtime test bundle", () => {

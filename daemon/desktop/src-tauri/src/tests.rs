@@ -224,7 +224,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use crate::host::http::Transport;
+use crate::host::http::{Transport, TransportError};
 
 fn valid_token(id: u64) -> String {
     format!("{id}.{}", "A".repeat(43))
@@ -339,13 +339,20 @@ fn connection_rejects_missing_both() {
 
 enum Scripted {
     Response(u16, String),
-    Failure(String),
+    Connect(String),
+    ReadBody(u16, String),
+}
+
+struct ScriptedDownload {
+    sha256: String,
+    payload: Vec<u8>,
 }
 
 #[derive(Default)]
 struct ScriptedTransport {
     responses: Mutex<Vec<Scripted>>,
     calls: Mutex<Vec<(String, String, String)>>,
+    downloads: Mutex<Vec<ScriptedDownload>>,
 }
 
 impl ScriptedTransport {
@@ -353,13 +360,14 @@ impl ScriptedTransport {
         Self {
             responses: Mutex::new(responses),
             calls: Mutex::new(Vec::new()),
+            downloads: Mutex::new(Vec::new()),
         }
     }
 }
 
 impl Transport for ScriptedTransport {
-    fn get(&self, _url: &str, _timeout: Duration) -> Result<(u16, String), String> {
-        Err("unexpected GET".to_owned())
+    fn get(&self, _url: &str, _timeout: Duration) -> Result<(u16, String), TransportError> {
+        Err(TransportError::connect("unexpected GET"))
     }
 
     fn post_json(
@@ -368,7 +376,7 @@ impl Transport for ScriptedTransport {
         authorization: &str,
         body: &str,
         _timeout: Duration,
-    ) -> Result<(u16, String), String> {
+    ) -> Result<(u16, String), TransportError> {
         self.calls.lock().unwrap().push((
             url.to_owned(),
             authorization.to_owned(),
@@ -376,12 +384,31 @@ impl Transport for ScriptedTransport {
         ));
         let mut responses = self.responses.lock().unwrap();
         if responses.is_empty() {
-            return Err("no scripted response".to_owned());
+            return Err(TransportError::connect("no scripted response"));
         }
         match responses.remove(0) {
             Scripted::Response(status, body) => Ok((status, body)),
-            Scripted::Failure(error) => Err(error),
+            Scripted::Connect(error) => Err(TransportError::connect(error)),
+            Scripted::ReadBody(status, message) => {
+                Err(TransportError::read_body(Some(status), message))
+            }
         }
+    }
+
+    fn download(
+        &self,
+        _url: &str,
+        destination: &std::path::Path,
+        _timeout: Duration,
+    ) -> Result<String, TransportError> {
+        let mut downloads = self.downloads.lock().unwrap();
+        if downloads.is_empty() {
+            return Err(TransportError::connect("no scripted download"));
+        }
+        let download = downloads.remove(0);
+        std::fs::write(destination, &download.payload)
+            .map_err(|error| TransportError::connect(format!("write download failed: {error}")))?;
+        Ok(download.sha256)
     }
 }
 
@@ -458,8 +485,8 @@ fn sync_network_error_is_retriable() {
     use crate::host::sync::post_host_sync;
     use beecodeai_host_protocol::{HostSyncRequest, SyncStatus};
     let transport = ScriptedTransport::new(vec![
-        Scripted::Failure("connect refused".to_owned()),
-        Scripted::Failure("connect refused".to_owned()),
+        Scripted::Connect("connect refused".to_owned()),
+        Scripted::Connect("connect refused".to_owned()),
     ]);
     let request = HostSyncRequest::new(None, SyncStatus::Ok, None);
     let attempt = post_host_sync(&transport, &connection(), request);
@@ -550,4 +577,491 @@ fn windows_command_line_quotes_backslashes_and_quotes_for_round_trip() {
         crate::windows_host::quote_arg("a\\\\b\"c"),
         "\"a\\\\b\\\"c\"",
     );
+}
+
+// ─── T2 Linux host 单测 ─────────────────────────────────────────────
+
+#[cfg(target_os = "linux")]
+mod linux_host_tests {
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use beecodeai_host_protocol::{HostConnection, InspectResult, InstallPlan, ServiceInspection};
+
+    use crate::host::connection::{resolve_host_paths, ResolvedConnection};
+    use crate::host::heal::{heal_user_config, HostAccount};
+    use crate::host::http::{Transport, TransportError};
+    use crate::host::service::{
+        merge_systemd_port_override, service_definition_backup_path,
+        write_service_definition_if_changed,
+    };
+    use crate::host::tick::run_root_tick_with_timeout;
+    use crate::host::upgrade::{HostUpgrader, UpgradePlatform};
+
+    fn token() -> String {
+        format!("1.{}", "A".repeat(43))
+    }
+
+    fn account() -> HostAccount {
+        HostAccount {
+            user: "tester".to_owned(),
+            uid: unsafe { libc::geteuid() },
+            gid: unsafe { libc::getegid() },
+            home: "/tmp".to_owned(),
+        }
+    }
+
+    fn connection() -> HostConnection {
+        HostConnection {
+            server_url: "http://127.0.0.1:9630".to_owned(),
+            computer_id: 1,
+            computer_token: token(),
+        }
+    }
+
+    fn sha256_hex(payload: &[u8]) -> String {
+        use sha2::{Digest, Sha256};
+        let mut hasher = Sha256::new();
+        hasher.update(payload);
+        hasher
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    }
+
+    // ── 服务定义合并 ──────────────────────────────────────────────
+
+    #[test]
+    fn merge_preserves_explicit_port_and_no_port_is_unchanged() {
+        let generated = "[Service]\nEnvironment=BEECODEAI_ENV=shadowtest\nExecStart=x\n";
+        let existing = "[Service]\nEnvironment=BEECODEAI_ENV=shadowtest\nEnvironment=BEECODEAI_PORT=9701\nExecStart=x\n";
+        let merged = merge_systemd_port_override(existing, generated);
+        assert!(merged.contains("Environment=BEECODEAI_PORT=9701"));
+        assert_eq!(
+            merge_systemd_port_override("[Service]\n", generated),
+            generated
+        );
+    }
+
+    #[test]
+    fn merge_replaces_generated_port_with_installed_port() {
+        let generated = "[Service]\nEnvironment=BEECODEAI_ENV=x\nEnvironment=BEECODEAI_PORT=1\n";
+        let existing = "[Service]\nEnvironment=BEECODEAI_PORT=9701\n";
+        let merged = merge_systemd_port_override(existing, generated);
+        assert!(merged.contains("Environment=BEECODEAI_PORT=9701"));
+        assert!(!merged.contains("Environment=BEECODEAI_PORT=1"));
+    }
+
+    #[test]
+    fn service_definition_backup_then_noop_then_override() {
+        let dir = super::unique_dir("service-merge");
+        let service = dir.join("beecodeai-daemon-shadowtest.service");
+        let service_path = service.to_str().unwrap();
+        let generated =
+            "[Service]\nEnvironment=BEECODEAI_ENV=shadowtest\nExecStart=/root/.beecodeai-shadowtest/bin/beecodeai\nKillMode=mixed\n";
+        assert!(write_service_definition_if_changed(service_path, generated).unwrap());
+        // 同内容 no-op
+        assert!(!write_service_definition_if_changed(service_path, generated).unwrap());
+        // 已装定义带显式端口：合并保留端口并写 .bak
+        let with_port = "[Service]\nEnvironment=BEECODEAI_ENV=shadowtest\nEnvironment=BEECODEAI_PORT=9701\nExecStart=/root/.beecodeai-shadowtest/bin/beecodeai\n";
+        std::fs::write(&service, with_port).unwrap();
+        assert!(write_service_definition_if_changed(service_path, generated).unwrap());
+        let merged = std::fs::read_to_string(&service).unwrap();
+        assert!(merged.contains("Environment=BEECODEAI_PORT=9701"));
+        assert!(Path::new(&service_definition_backup_path(service_path)).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ── 配置自愈 ──────────────────────────────────────────────────
+
+    #[test]
+    fn heal_rewrites_missing_user_config_from_root_copy() {
+        let root_dir = super::unique_dir("heal-missing");
+        let data_root = root_dir.join(".beecodeai-shadowtest");
+        std::fs::create_dir_all(&data_root).unwrap();
+        let paths = resolve_host_paths(&data_root).unwrap();
+        let resolved = ResolvedConnection {
+            connection: connection(),
+            config_path: data_root.join("beecodeai-host-shadowtest.json"),
+            source: "root",
+        };
+        let result = heal_user_config(&paths, &resolved, Some(&account())).unwrap();
+        assert!(result.healed);
+        let text = std::fs::read_to_string(&paths.user_config_path).unwrap();
+        assert!(text.contains("\"computerId\":1"));
+        assert!(text.contains("\"serverUrl\":\"http://127.0.0.1:9630\""));
+        assert!(text.ends_with('\n'));
+        let _ = std::fs::remove_dir_all(&root_dir);
+    }
+
+    #[test]
+    fn heal_skips_user_source_and_does_not_write() {
+        let root_dir = super::unique_dir("heal-user-source");
+        let data_root = root_dir.join(".beecodeai-shadowtest");
+        std::fs::create_dir_all(&data_root).unwrap();
+        let paths = resolve_host_paths(&data_root).unwrap();
+        let resolved = ResolvedConnection {
+            connection: connection(),
+            config_path: paths.user_config_path.clone(),
+            source: "user",
+        };
+        let result = heal_user_config(&paths, &resolved, Some(&account())).unwrap();
+        assert!(!result.healed);
+        assert!(!paths.user_config_path.exists());
+        let _ = std::fs::remove_dir_all(&root_dir);
+    }
+
+    #[test]
+    fn heal_rejects_symlinked_data_root() {
+        let root_dir = super::unique_dir("heal-symlink");
+        let real = root_dir.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let link = root_dir.join(".beecodeai-shadowtest");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let paths = resolve_host_paths(&link).unwrap();
+        let resolved = ResolvedConnection {
+            connection: connection(),
+            config_path: link.join("beecodeai-host-shadowtest.json"),
+            source: "root",
+        };
+        let error = heal_user_config(&paths, &resolved, Some(&account())).unwrap_err();
+        assert_eq!(error.code, "ConfigHealFailed");
+        let _ = std::fs::remove_dir_all(&root_dir);
+    }
+
+    // ── root-tick ─────────────────────────────────────────────────
+
+    #[test]
+    fn root_tick_times_out_and_kills_child() {
+        let root_dir = super::unique_dir("root-tick-timeout");
+        let data_root = root_dir.join(".beecodeai-shadowtest");
+        let bin_dir = data_root.join("bin");
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        let script = bin_dir.join("beecodeai");
+        std::fs::write(&script, "#!/bin/sh\nsleep 30\n").unwrap();
+        crate::host::fsops::set_mode(&script, 0o755).unwrap();
+        let started = std::time::Instant::now();
+        let error = run_root_tick_with_timeout(&data_root, Duration::from_millis(300)).unwrap_err();
+        assert!(error.message.contains("timed out"));
+        assert!(started.elapsed() < Duration::from_secs(5));
+        let _ = std::fs::remove_dir_all(&root_dir);
+    }
+
+    #[test]
+    fn root_tick_spawn_failure_is_returned() {
+        let root_dir = super::unique_dir("root-tick-missing");
+        let data_root = root_dir.join(".beecodeai-shadowtest");
+        std::fs::create_dir_all(&data_root).unwrap();
+        let error = run_root_tick_with_timeout(&data_root, Duration::from_millis(200)).unwrap_err();
+        assert!(error.message.contains("spawn"));
+        let _ = std::fs::remove_dir_all(&root_dir);
+    }
+
+    // ── 升级引擎 ──────────────────────────────────────────────────
+
+    struct FakePlatform {
+        version: Mutex<String>,
+        inspect: Mutex<InspectResult>,
+        service_path: String,
+        restarts: Mutex<Vec<String>>,
+        reloads: Mutex<u32>,
+        clock: Mutex<u64>,
+    }
+
+    impl FakePlatform {
+        fn new(version: &str, inspect_build_id: &str, service_path: &str) -> Self {
+            Self {
+                version: Mutex::new(version.to_owned()),
+                inspect: Mutex::new(InspectResult {
+                    build_id: inspect_build_id.to_owned(),
+                    service: ServiceInspection {
+                        kind: "systemd".to_owned(),
+                        name: "beecodeai-daemon-shadowtest".to_owned(),
+                        path: service_path.to_owned(),
+                        content: "[Service]\nEnvironment=BEECODEAI_ENV=shadowtest\n".to_owned(),
+                        task_definition: None,
+                    },
+                }),
+                service_path: service_path.to_owned(),
+                restarts: Mutex::new(Vec::new()),
+                reloads: Mutex::new(0),
+                clock: Mutex::new(0),
+            }
+        }
+    }
+
+    impl UpgradePlatform for FakePlatform {
+        fn run_version(&self, _executable: &Path) -> Result<String, crate::host::RunError> {
+            Ok(self.version.lock().unwrap().clone())
+        }
+        fn run_inspect(
+            &self,
+            _executable: &Path,
+            _data_root: &Path,
+        ) -> Result<InspectResult, crate::host::RunError> {
+            Ok(self.inspect.lock().unwrap().clone())
+        }
+        fn prepare_candidate(&self, _executable: &Path) -> Result<(), crate::host::RunError> {
+            Ok(())
+        }
+        fn reload_service(&self) -> Result<(), crate::host::RunError> {
+            *self.reloads.lock().unwrap() += 1;
+            Ok(())
+        }
+        fn restart_service(&self, service_name: &str) -> Result<(), crate::host::RunError> {
+            self.restarts.lock().unwrap().push(service_name.to_owned());
+            Ok(())
+        }
+        fn service_definition_path(&self, _deployment: &str) -> String {
+            self.service_path.clone()
+        }
+        fn now(&self) -> u64 {
+            let mut clock = self.clock.lock().unwrap();
+            *clock += 1500;
+            *clock
+        }
+        fn sleep(&self, ms: u64) {
+            let mut clock = self.clock.lock().unwrap();
+            *clock += ms;
+        }
+    }
+
+    struct HealthyTransport {
+        build_id: Mutex<String>,
+        payload: Mutex<Option<(String, Vec<u8>)>>,
+    }
+
+    impl HealthyTransport {
+        fn new(build_id: &str, sha256: &str, payload: Vec<u8>) -> Self {
+            Self {
+                build_id: Mutex::new(build_id.to_owned()),
+                payload: Mutex::new(Some((sha256.to_owned(), payload))),
+            }
+        }
+    }
+
+    impl Transport for HealthyTransport {
+        fn get(&self, _url: &str, _timeout: Duration) -> Result<(u16, String), TransportError> {
+            let build_id = self.build_id.lock().unwrap().clone();
+            Ok((
+                200,
+                format!(
+                    r#"{{"status":"ok","instanceId":"i1","buildId":"{build_id}","computerControl":{{"register":{{"state":"registered"}}}}}}"#
+                ),
+            ))
+        }
+        fn post_json(
+            &self,
+            _url: &str,
+            _authorization: &str,
+            _body: &str,
+            _timeout: Duration,
+        ) -> Result<(u16, String), TransportError> {
+            Err(TransportError::connect("unexpected POST"))
+        }
+        fn download(
+            &self,
+            _url: &str,
+            destination: &Path,
+            _timeout: Duration,
+        ) -> Result<String, TransportError> {
+            let (sha256, payload) = self
+                .payload
+                .lock()
+                .unwrap()
+                .take()
+                .ok_or_else(|| TransportError::connect("no scripted payload"))?;
+            std::fs::write(destination, payload)
+                .map_err(|error| TransportError::connect(error.to_string()))?;
+            Ok(sha256)
+        }
+    }
+
+    struct Fixture {
+        root_dir: PathBuf,
+        data_root: PathBuf,
+        binary: PathBuf,
+        service_path: PathBuf,
+        plan: InstallPlan,
+        payload: Vec<u8>,
+    }
+
+    fn fixture(name: &str, plan_sha256: Option<String>) -> Fixture {
+        let root_dir = super::unique_dir(name);
+        let data_root = root_dir.join(".beecodeai-shadowtest");
+        let bin_dir = data_root.join("bin");
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        let binary = bin_dir.join("beecodeai");
+        std::fs::write(&binary, b"old").unwrap();
+        std::fs::write(
+            data_root.join("daemon.runtime.json"),
+            r#"{"port":1234,"instanceId":"i1","buildId":"old"}"#,
+        )
+        .unwrap();
+        let service_path = root_dir.join("beecodeai-daemon-shadowtest.service");
+        let payload = b"new-binary".to_vec();
+        let plan = InstallPlan {
+            build_id: "b2".to_owned(),
+            path: "/dl/beecodeai-linux-x64.tar.gz".to_owned(),
+            url: "http://127.0.0.1:9630/dl/beecodeai-linux-x64.tar.gz".to_owned(),
+            sha256: plan_sha256.unwrap_or_else(|| sha256_hex(&payload)),
+        };
+        Fixture {
+            root_dir,
+            data_root,
+            binary,
+            service_path,
+            plan,
+            payload,
+        }
+    }
+
+    fn build_upgrader(
+        fixture: &Fixture,
+        inspect_build_id: &str,
+        transport: Arc<dyn Transport>,
+    ) -> (HostUpgrader, Arc<FakePlatform>) {
+        let fake = Arc::new(FakePlatform::new(
+            "b2",
+            inspect_build_id,
+            fixture.service_path.to_str().unwrap(),
+        ));
+        let platform: Arc<dyn UpgradePlatform> = fake.clone();
+        let upgrader = HostUpgrader::new(
+            fixture.data_root.clone(),
+            fixture.binary.clone(),
+            "shadowtest".to_owned(),
+            account(),
+            transport,
+            platform,
+        );
+        (upgrader, fake)
+    }
+
+    #[test]
+    fn apply_replaces_binary_updates_definition_and_commits() {
+        let f = fixture("apply-ok", None);
+        let transport: Arc<dyn Transport> = Arc::new(HealthyTransport::new(
+            "b2",
+            &f.plan.sha256,
+            f.payload.clone(),
+        ));
+        let (upgrader, fake) = build_upgrader(&f, "b2", transport);
+        let outcome = upgrader.apply(&f.plan);
+        assert!(outcome.ok, "apply failed: {outcome:?}");
+        assert_eq!(std::fs::read(&f.binary).unwrap(), b"new-binary");
+        assert!(!Path::new(&format!("{}.bak", f.binary.display())).exists());
+        assert!(f.service_path.exists());
+        assert_eq!(
+            *fake.restarts.lock().unwrap(),
+            vec!["beecodeai-daemon-shadowtest".to_owned()]
+        );
+        assert_eq!(*fake.reloads.lock().unwrap(), 1);
+        let _ = std::fs::remove_dir_all(&f.root_dir);
+    }
+
+    #[test]
+    fn apply_rejects_checksum_mismatch_without_touching_install() {
+        let f = fixture("apply-checksum", Some("0".repeat(64)));
+        let transport: Arc<dyn Transport> = Arc::new(HealthyTransport::new(
+            "b2",
+            &sha256_hex(&f.payload),
+            f.payload.clone(),
+        ));
+        let (upgrader, _) = build_upgrader(&f, "b2", transport);
+        let outcome = upgrader.apply(&f.plan);
+        assert!(!outcome.ok);
+        assert_eq!(outcome.code.as_deref(), Some("ChecksumMismatch"));
+        assert_eq!(std::fs::read(&f.binary).unwrap(), b"old");
+        assert!(!Path::new(&format!("{}.bak", f.binary.display())).exists());
+        let _ = std::fs::remove_dir_all(&f.root_dir);
+    }
+
+    #[test]
+    fn apply_rolls_back_when_inspect_build_id_mismatches() {
+        let f = fixture("apply-rollback", None);
+        let transport: Arc<dyn Transport> = Arc::new(HealthyTransport::new(
+            "b2",
+            &f.plan.sha256,
+            f.payload.clone(),
+        ));
+        let (upgrader, _) = build_upgrader(&f, "bX", transport);
+        let outcome = upgrader.apply(&f.plan);
+        assert!(!outcome.ok);
+        assert_eq!(outcome.code.as_deref(), Some("VersionMismatch"));
+        assert!(outcome.rolled_back);
+        assert_eq!(std::fs::read(&f.binary).unwrap(), b"old");
+        assert!(!Path::new(&format!("{}.bak", f.binary.display())).exists());
+        let _ = std::fs::remove_dir_all(&f.root_dir);
+    }
+
+    #[test]
+    fn recover_commits_when_backup_is_already_healthy() {
+        let f = fixture("recover-healthy", None);
+        std::fs::write(format!("{}.bak", f.binary.display()), b"old").unwrap();
+        let transport: Arc<dyn Transport> = Arc::new(HealthyTransport::new("b2", "", Vec::new()));
+        let (upgrader, _) = build_upgrader(&f, "b2", transport);
+        let outcome = upgrader.recover();
+        assert!(outcome.present && outcome.healthy && !outcome.rolled_back);
+        assert!(!Path::new(&format!("{}.bak", f.binary.display())).exists());
+        let _ = std::fs::remove_dir_all(&f.root_dir);
+    }
+
+    #[test]
+    fn recover_rolls_back_when_backup_is_unhealthy() {
+        let f = fixture("recover-unhealthy", None);
+        std::fs::write(format!("{}.bak", f.binary.display()), b"old").unwrap();
+        std::fs::write(&f.binary, b"new-broken").unwrap();
+        // ScriptedTransport.get 返回 Err → 探针不可达 → 门禁不健康。
+        let transport: Arc<dyn Transport> = Arc::new(super::ScriptedTransport::new(Vec::new()));
+        let (upgrader, _) = build_upgrader(&f, "b2", transport);
+        let outcome = upgrader.recover();
+        assert!(outcome.present && !outcome.healthy && outcome.rolled_back);
+        assert_eq!(std::fs::read(&f.binary).unwrap(), b"old");
+        assert!(!Path::new(&format!("{}.bak", f.binary.display())).exists());
+        let _ = std::fs::remove_dir_all(&f.root_dir);
+    }
+
+    #[test]
+    fn recover_does_nothing_without_backup() {
+        let f = fixture("recover-none", None);
+        let transport: Arc<dyn Transport> = Arc::new(HealthyTransport::new("b2", "", Vec::new()));
+        let (upgrader, _) = build_upgrader(&f, "b2", transport);
+        let outcome = upgrader.recover();
+        assert!(!outcome.present);
+        let _ = std::fs::remove_dir_all(&f.root_dir);
+    }
+
+    // ── §5 第 6 项：sync 分类 ─────────────────────────────────────
+
+    #[test]
+    fn sync_2xx_read_body_failure_is_non_retriable_contract_error() {
+        use crate::host::sync::post_host_sync;
+        use beecodeai_host_protocol::{HostSyncRequest, SyncStatus};
+        let transport = super::ScriptedTransport::new(vec![super::Scripted::ReadBody(
+            200,
+            "read body timeout".to_owned(),
+        )]);
+        let request = HostSyncRequest::new(None, SyncStatus::Ok, None);
+        let attempt = post_host_sync(&transport, &connection(), request);
+        assert_eq!(attempt.attempts, 1);
+        let error = attempt.outcome.expect_err("contract error");
+        assert_eq!(error.code, "InvalidEndpointResponse");
+    }
+
+    #[test]
+    fn sync_non_2xx_read_body_failure_is_retriable_by_status() {
+        use crate::host::sync::post_host_sync;
+        use beecodeai_host_protocol::{HostSyncRequest, SyncOutcome, SyncStatus};
+        let transport = super::ScriptedTransport::new(vec![
+            super::Scripted::ReadBody(503, "read body failed".to_owned()),
+            super::Scripted::Response(200, r#"{"action":"none"}"#.to_owned()),
+        ]);
+        let request = HostSyncRequest::new(None, SyncStatus::Ok, None);
+        let attempt = post_host_sync(&transport, &connection(), request);
+        assert_eq!(attempt.attempts, 2);
+        assert!(matches!(attempt.outcome, Ok(SyncOutcome::None)));
+    }
 }

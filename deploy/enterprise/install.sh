@@ -147,6 +147,10 @@ case "$FILE" in
     ;;
   *) fail "未知的包格式: $FILE" ;;
 esac
+[[ -f "$TMP/extract/beecodeai" ]] || fail "解压后缺少 beecodeai"
+if [[ $OS == linux ]]; then
+  [[ -f "$TMP/extract/beecodeai-desktop" ]] || fail "Linux 包缺少 host: beecodeai-desktop"
+fi
 INSTALL_ARGS=()
 [[ -z $CONFIG ]] || INSTALL_ARGS+=(--config "$CONFIG")
 [[ -z $DEPLOYMENT ]] || INSTALL_ARGS+=(--deployment "$DEPLOYMENT")

@@ -36,6 +36,8 @@ export interface LinuxDaemonServiceDependencies {
   runSudo(args: string[]): Promise<void>
   removeUnit(): Promise<void>
   readActive(): Promise<boolean>
+  /** unit 文件是否仍存在；缺失时 uninstall 跳过 disable（幂等）。 */
+  unitExists?(): Promise<boolean>
   runJournalctl(lines: string, follow: boolean): Promise<void>
 }
 
@@ -77,7 +79,7 @@ export function quoteSystemdWord(value: string): string {
   return `"${value.replaceAll('%', '%%').replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
 }
 
-function escapeSystemdPath(value: string): string {
+export function escapeSystemdPath(value: string): string {
   assertValidSystemdValue(value)
   return value.replaceAll('%', '%%').replaceAll('\\', '\\\\')
 }
@@ -212,10 +214,13 @@ export class LinuxDaemonService {
   }
 
   async uninstall(): Promise<{ service: string; active: false }> {
-    try {
-      await this.dependencies.runSudo(['systemctl', 'disable', '--now', this.serviceName])
-    } catch (error) {
-      throw withInstallGuidance('卸载', error)
+    // 幂等：unit 已被移除/未加载时 disable 会失败；文件仍在才尝试 disable。
+    if ((await this.dependencies.unitExists?.()) ?? true) {
+      try {
+        await this.dependencies.runSudo(['systemctl', 'disable', '--now', this.serviceName])
+      } catch (error) {
+        throw withInstallGuidance('卸载', error)
+      }
     }
     await this.dependencies.removeUnit()
     await this.dependencies.runSudo(['systemctl', 'daemon-reload'])

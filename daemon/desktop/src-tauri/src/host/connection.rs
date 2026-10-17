@@ -14,6 +14,8 @@ pub struct HostPaths {
     pub data_root: PathBuf,
     pub deployment: String,
     pub user_config_path: PathBuf,
+    /// 本部署 daemon 二进制：<dataRoot>/bin/beecodeai（升级引擎替换目标）。
+    pub daemon_binary_path: PathBuf,
 }
 
 /// 从 data-root 目录名推导部署代号（唯一来源，不读 BEECODEAI_ENV），与 TS 一致。
@@ -57,6 +59,7 @@ pub fn resolve_host_paths(data_root: &Path) -> Result<HostPaths, RunError> {
     let deployment = deployment_from_data_root(&resolved)?;
     Ok(HostPaths {
         user_config_path: resolved.join("daemon-config.json"),
+        daemon_binary_path: resolved.join("bin").join("beecodeai"),
         data_root: resolved,
         deployment,
     })

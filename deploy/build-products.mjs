@@ -5,6 +5,7 @@ import {
 	cpSync,
 	createReadStream,
 	createWriteStream,
+	existsSync,
 	mkdirSync,
 	readFileSync,
 	readdirSync,
@@ -172,12 +173,174 @@ export function buildWindowsDesktop(context, deployment, rawDir) {
 	};
 }
 
+/** Linux host 目标 → cargo zigbuild 交叉三元组；host 与 daemon 打进同一个平台包。 */
+export const LINUX_HOST_TARGETS = Object.freeze({
+	"linux-x64": { triple: "x86_64-unknown-linux-gnu", arch: "x64" },
+	"linux-arm64": { triple: "aarch64-unknown-linux-gnu", arch: "arm64" },
+});
+
+const linuxDesktopBinaryName = "beecodeai-desktop";
+
+function commandSucceeds(spawn, command, args) {
+	const result = spawn(command, args, { stdio: "ignore" });
+	return !result.error && result.status === 0;
+}
+
+function rustTargetInstalled(spawn, triple) {
+	const rustup = spawn("rustup", ["target", "list", "--installed"], {
+		encoding: "utf8",
+	});
+	if (!rustup.error && rustup.status === 0) {
+		return rustup.stdout.split(/\r?\n/).some((line) => line.trim() === triple);
+	}
+	const sysroot = spawn("rustc", ["--print", "sysroot"], { encoding: "utf8" });
+	if (sysroot.error || sysroot.status !== 0) return false;
+	return existsSync(join(sysroot.stdout.trim(), "lib", "rustlib", triple, "lib"));
+}
+
+/** 前置缺失就明确失败：不静默跳过 host，避免产出缺 beecodeai-desktop 的包。 */
+export function assertLinuxHostToolchain(targets, spawn = spawnSync) {
+	if (!commandSucceeds(spawn, "cargo-zigbuild", ["--version"])) {
+		throw new Error(
+			"Linux host build requires cargo-zigbuild; install it before building Linux daemon targets",
+		);
+	}
+	if (!commandSucceeds(spawn, "zig", ["version"])) {
+		throw new Error(
+			"Linux host build requires zig (cargo-zigbuild uses it as linker); install zig and put it on PATH",
+		);
+	}
+	const triples = [
+		...new Set(
+			targets
+				.map((target) => LINUX_HOST_TARGETS[target]?.triple)
+				.filter(Boolean),
+		),
+	];
+	for (const triple of triples) {
+		if (!rustTargetInstalled(spawn, triple)) {
+			throw new Error(
+				`Linux host build requires rust target ${triple}; run \`rustup target add ${triple}\``,
+			);
+		}
+	}
+}
+
+function assertLinuxHostArchitecture(binaryPath, arch) {
+	let verified = false;
+	const fileResult = spawnSync("file", ["-b", binaryPath], { encoding: "utf8" });
+	if (!fileResult.error && fileResult.status === 0) {
+		const described = fileResult.stdout.trim();
+		const expected =
+			arch === "arm64" ? ["aarch64", "ARM64"] : ["x86-64", "x86_64"];
+		if (!expected.some((needle) => described.includes(needle))) {
+			throw new Error(
+				`Linux host architecture mismatch: ${binaryPath} is "${described}", expected ${arch}`,
+			);
+		}
+		verified = true;
+	}
+	const readelfResult = spawnSync("readelf", ["-h", binaryPath], {
+		encoding: "utf8",
+	});
+	if (!readelfResult.error && readelfResult.status === 0) {
+		const machine = /Machine:\s*(.+)/.exec(readelfResult.stdout)?.[1]?.trim() ?? "";
+		const expected = arch === "arm64" ? "AArch64" : "X86-64";
+		if (!machine.includes(expected)) {
+			throw new Error(
+				`Linux host architecture mismatch via readelf: "${machine}", expected ${expected}`,
+			);
+		}
+		verified = true;
+	}
+	if (!verified) {
+		throw new Error(
+			`Cannot verify Linux host architecture: neither file nor readelf available for ${binaryPath}`,
+		);
+	}
+}
+
+function auditLinuxHost(context, binaryPath, target, arch) {
+	const bytes = readFileSync(binaryPath);
+	if (!bytes.includes(Buffer.from(context.buildId))) {
+		throw new Error(
+			`Linux host ${target} does not embed Build ID ${context.buildId}; check BEECODEAI_BUILD_ID injection`,
+		);
+	}
+	if (process.platform === "linux" && process.arch === arch) {
+		const reported = execFileSync(binaryPath, ["--build-id"], {
+			encoding: "utf8",
+		}).trim();
+		if (reported !== context.buildId) {
+			throw new Error(
+				`Linux host ${target} reported Build ID ${reported}, expected ${context.buildId}`,
+			);
+		}
+	} else {
+		assertLinuxHostArchitecture(binaryPath, arch);
+	}
+	return {
+		buildId: context.buildId,
+		arch,
+		file: linuxDesktopBinaryName,
+		sha256: sha256(binaryPath),
+		size: bytes.length,
+	};
+}
+
+/**
+ * 为 linux-x64 / linux-arm64 构建 Rust host（beecodeai-desktop，headless），返回
+ * `target → { binaryPath, audit }`。前置（cargo-zigbuild / zig / rust target）缺失时明确失败。
+ */
+export function buildLinuxHosts(
+	context,
+	targets = Object.keys(LINUX_HOST_TARGETS),
+) {
+	const selected = targets.filter((target) =>
+		Object.hasOwn(LINUX_HOST_TARGETS, target),
+	);
+	const desktopByTarget = {};
+	if (selected.length === 0) return desktopByTarget;
+	assertLinuxHostToolchain(selected);
+	for (const target of selected) {
+		const { triple, arch } = LINUX_HOST_TARGETS[target];
+		const cwd = join(repoRoot, "daemon", "desktop", "src-tauri");
+		run(
+			"cargo",
+			[
+				"zigbuild",
+				"--target",
+				triple,
+				"--release",
+				"--no-default-features",
+			],
+			{ cwd, env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId } },
+		);
+		const binaryPath = join(
+			cwd,
+			"target",
+			triple,
+			"release",
+			linuxDesktopBinaryName,
+		);
+		if (!existsSync(binaryPath)) {
+			throw new Error(`Linux host build did not produce ${binaryPath}`);
+		}
+		desktopByTarget[target] = {
+			binaryPath,
+			audit: auditLinuxHost(context, binaryPath, target, arch),
+		};
+	}
+	return desktopByTarget;
+}
+
 export function packageBuiltDaemon(
 	context,
 	{
 		targets,
 		rawDir = join(context.distDir, ".daemon-raw"),
 		windowsDesktop,
+		desktopByTarget,
 		skipWindowsSetup = false,
 	} = {},
 ) {
@@ -189,6 +352,7 @@ export function packageBuiltDaemon(
 			releaseDir: join(repoRoot, "daemon", "release"),
 			targets,
 			skipWindowsSetup,
+			desktopByTarget,
 			...windowsDesktop,
 		});
 	} finally {
@@ -197,9 +361,11 @@ export function packageBuiltDaemon(
 }
 
 export function buildDaemon(context, targets = Object.keys(DAEMON_TARGETS)) {
+	const desktopByTarget = buildLinuxHosts(context, targets);
 	return packageBuiltDaemon(context, {
 		targets,
 		rawDir: buildDaemonRaw(context, targets),
+		desktopByTarget,
 	});
 }
 
