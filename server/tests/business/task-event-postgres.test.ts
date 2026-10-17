@@ -6,7 +6,6 @@ import { type GlobalEvent, GlobalEventPublisher } from '../../src/global-events.
 import { triggerRecurringTask } from '../../src/recurring-task.js'
 import { type PublishedTaskEvent, TaskEventPublisher } from '../../src/task-event-publisher.js'
 import { recordTaskEvent } from '../../src/task-events.js'
-import * as workflowRoutes from '../../src/workflow-routes.js'
 import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
 
 const opened: ServerDatabase[] = []
@@ -91,41 +90,6 @@ describe('PostgreSQL task event transaction', () => {
     expect(await orm.select().from(taskEvents)).toEqual([])
     expect(await orm.select().from(tasks)).toMatchObject([
       { id: 1, nextRunAt: Date.UTC(2026, 0, 3), updatedAt: Date.UTC(2026, 0, 2) },
-    ])
-  })
-
-  it('locks opposite Task link requests in one stable order without losing either projection', async () => {
-    const orm = await database()
-    await orm.insert(tasks).values({
-      id: 2,
-      repoId: 1,
-      title: 'Related',
-      status: 'open',
-      createdAt: 1,
-      updatedAt: 1,
-    })
-    const publisher = new CommittedChangePublisher(
-      new GlobalEventPublisher(),
-      new TaskEventPublisher(),
-    )
-    const linkTasks = (
-      workflowRoutes as unknown as {
-        linkTasks: typeof import('../../src/workflow-routes.js')['linkTasks']
-      }
-    ).linkTasks
-    const author = { type: 'user', id: null, taskId: null } as const
-
-    await Promise.all([
-      publisher.transaction(orm, (tx, changes) => linkTasks(tx, changes, 1, 2, author)),
-      publisher.transaction(orm, (tx, changes) => linkTasks(tx, changes, 2, 1, author)),
-    ])
-
-    const rows = await orm.select().from(tasks)
-    expect(rows.find((row) => row.id === 1)?.relatedIds).toEqual([2])
-    expect(rows.find((row) => row.id === 2)?.relatedIds).toEqual([1])
-    expect(await orm.select().from(taskEvents)).toMatchObject([
-      { taskId: 1, type: 'tasks_linked', relatedTaskId: 2 },
-      { taskId: 2, type: 'tasks_linked', relatedTaskId: 1 },
     ])
   })
 

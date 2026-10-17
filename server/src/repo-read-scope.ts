@@ -148,7 +148,6 @@ export const REPO_READ_SCOPE = {
   'task/get': { kind: 'task', param: 'id' },
   'task/getCredentials': { kind: 'task', param: 'id' },
   'task/getEvents': { kind: 'task', param: 'taskId' },
-  'task/link': { kind: 'none' },
   'task/list': { kind: 'query-filtered' },
   'task/markReadThrough': { kind: 'none' },
   'task/reopen': { kind: 'none' },

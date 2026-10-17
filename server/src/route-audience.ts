@@ -104,7 +104,6 @@ const HUMAN_OR_AGENT = new Set<string>([
   'task/create',
   'task/get',
   'task/getEvents',
-  'task/link',
   'task/list',
   'task/markReadThrough',
   'task/reopen',

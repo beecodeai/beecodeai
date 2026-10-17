@@ -378,7 +378,6 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
               },
               changes,
             )
-          wakeTaskIds.add(taskId)
         }
       }
       return {

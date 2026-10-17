@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { buildApp } from '../../src/app-builder.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
@@ -236,7 +236,7 @@ describe('task parent relationship', () => {
     expect(denied.response.status).toBe(403)
   })
 
-  it('cross-repo setParent/link/create follow decision 7 (current repo member + title echo)', async () => {
+  it('cross-repo setParent/create follow decision 7 (current repo member + title echo)', async () => {
     const otherToken = await seedHumanSession(target.database, 'task-parent-other')
     const repoA = await createRepo('cross-a')
     const repoB = await rpcAs(otherToken, 'repo/create', {
@@ -244,7 +244,6 @@ describe('task parent relationship', () => {
       repoType: 'git',
       gitUrl: 'git@example/cross-b.git',
     })
-    const a = await createTask(repoA.id, 'A')
     const bInA = await createTask(repoA.id, 'B in A')
     const bTask = await rpcAs(otherToken, 'task/create', {
       repoId: repoB.body.id,
@@ -261,12 +260,6 @@ describe('task parent relationship', () => {
       parentTaskId: bTask.body.id,
     })
     expect(created.response.status).toBe(200)
-
-    const link = await rpc('task/link', { id: a.id, relatedId: bTask.body.id })
-    expect(link.response.status).toBe(200)
-
-    const denied = await rpc('task/link', { id: bTask.body.id, relatedId: a.id })
-    expect(denied.response.status).toBe(403)
   })
 
   it('@task cross-repo writes a backlink only when both repos are accessible', async () => {
@@ -302,5 +295,32 @@ describe('task parent relationship', () => {
       ['tasks_linked'],
     )
     expect(Number(links.n)).toBeGreaterThan(0)
+  })
+
+  it('comment reference writes bidirectional backlinks but does not wake the referenced task', async () => {
+    const repo = await createRepo('no-wake')
+    const a = await createTask(repo.id, 'A')
+    const b = await createTask(repo.id, 'B')
+    const wakeTask = vi.spyOn(deps.coordinator, 'wakeTask')
+    wakeTask.mockClear()
+
+    const res = await rpc('comment/create', {
+      taskId: a.id,
+      content: `[B](mention://task/${String(b.id)})`,
+    })
+    expect(res.response.status).toBe(200)
+    expect(wakeTask).toHaveBeenCalledWith(Number(a.id))
+    expect(wakeTask).not.toHaveBeenCalledWith(Number(b.id))
+    wakeTask.mockRestore()
+
+    const aRelated = (await rpc('task/get', { id: a.id })).body.relatedIds as number[]
+    const bRelated = (await rpc('task/get', { id: b.id })).body.relatedIds as number[]
+    expect(aRelated.map((id) => Number(id))).toContain(Number(b.id))
+    expect(bRelated.map((id) => Number(id))).toContain(Number(a.id))
+    const links = await target.one<{ n: number }>(
+      'SELECT count(*)::int AS n FROM "taskEvents" WHERE "type"=$1',
+      ['tasks_linked'],
+    )
+    expect(Number(links.n)).toBe(2)
   })
 })
