@@ -15,6 +15,8 @@ pub struct HostPaths {
     pub deployment: String,
     pub user_config_path: PathBuf,
     /// 本部署 daemon 二进制：<dataRoot>/bin/beecodeai（升级引擎替换目标）。
+    /// 仅 Linux 升级引擎读取；macOS/Windows 暂未使用。
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub daemon_binary_path: PathBuf,
 }
 

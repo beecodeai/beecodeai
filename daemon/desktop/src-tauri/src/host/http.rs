@@ -47,6 +47,8 @@ pub trait Transport: Send + Sync {
         timeout: Duration,
     ) -> Result<(u16, String), TransportError>;
     /// 下载到文件并流式计算 sha256（hex）；响应未到/读 body 失败按类别返回 TransportError。
+    /// 仅 Linux 升级引擎下载候选包；macOS/Windows 暂未使用。
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     fn download(
         &self,
         url: &str,

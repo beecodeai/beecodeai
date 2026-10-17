@@ -228,7 +228,12 @@ export function assertLinuxHostToolchain(targets, spawn = spawnSync) {
 
 function assertLinuxHostArchitecture(binaryPath, arch) {
 	let verified = false;
-	const fileResult = spawnSync("file", ["-b", binaryPath], { encoding: "utf8" });
+	// 强制英文输出：binutils 在非英文 locale 下会把 "Machine:" 本地化，导致解析为空。
+	const localeEnv = { ...process.env, LC_ALL: "C", LANG: "C" };
+	const fileResult = spawnSync("file", ["-b", binaryPath], {
+		encoding: "utf8",
+		env: localeEnv,
+	});
 	if (!fileResult.error && fileResult.status === 0) {
 		const described = fileResult.stdout.trim();
 		const expected =
@@ -242,16 +247,20 @@ function assertLinuxHostArchitecture(binaryPath, arch) {
 	}
 	const readelfResult = spawnSync("readelf", ["-h", binaryPath], {
 		encoding: "utf8",
+		env: localeEnv,
 	});
 	if (!readelfResult.error && readelfResult.status === 0) {
 		const machine = /Machine:\s*(.+)/.exec(readelfResult.stdout)?.[1]?.trim() ?? "";
-		const expected = arch === "arm64" ? "AArch64" : "X86-64";
-		if (!machine.includes(expected)) {
-			throw new Error(
-				`Linux host architecture mismatch via readelf: "${machine}", expected ${expected}`,
-			);
+		// 解析不到 Machine 行时不据此抛错；file 已验证通过时不因本地化误报。
+		if (machine) {
+			const expected = arch === "arm64" ? "AArch64" : "X86-64";
+			if (!machine.includes(expected)) {
+				throw new Error(
+					`Linux host architecture mismatch via readelf: "${machine}", expected ${expected}`,
+				);
+			}
+			verified = true;
 		}
-		verified = true;
 	}
 	if (!verified) {
 		throw new Error(

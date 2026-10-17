@@ -590,7 +590,7 @@ mod linux_host_tests {
     use beecodeai_host_protocol::{HostConnection, InspectResult, InstallPlan, ServiceInspection};
 
     use crate::host::connection::{resolve_host_paths, ResolvedConnection};
-    use crate::host::heal::{heal_user_config, HostAccount};
+    use crate::host::heal::{heal_user_config, resolve_account, HostAccount};
     use crate::host::http::{Transport, TransportError};
     use crate::host::service::{
         merge_systemd_port_override, service_definition_backup_path,
@@ -674,6 +674,69 @@ mod linux_host_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn service_definition_read_error_does_not_overwrite_or_backup() {
+        let dir = super::unique_dir("service-unreadable");
+        let service = dir.join("beecodeai-daemon-shadowtest.service");
+        // 非 UTF-8：read_to_string 失败必须抛出，不能被当成「没有现有定义」。
+        std::fs::write(&service, [0xff, 0xfe, 0x00, 0x01]).unwrap();
+        let before = std::fs::read(&service).unwrap();
+        let error = write_service_definition_if_changed(service.to_str().unwrap(), "[Service]\n")
+            .unwrap_err();
+        assert_eq!(error.code, "OperationFailed");
+        assert_eq!(std::fs::read(&service).unwrap(), before);
+        assert!(!Path::new(&service_definition_backup_path(service.to_str().unwrap())).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // ── 原子写 ────────────────────────────────────────────────────
+
+    #[test]
+    fn atomic_write_creates_temp_0600_and_leaves_no_residue() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = super::unique_dir("fsops-atomic");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (temporary, handle) = crate::host::fsops::create_temp_file(&dir).unwrap();
+        assert_eq!(
+            std::fs::metadata(&temporary).unwrap().permissions().mode() & 0o777,
+            0o600,
+            "temp file must be created 0600 before any content is written"
+        );
+        drop(handle);
+        let _ = std::fs::remove_file(&temporary);
+
+        let target = dir.join("daemon-config.json");
+        crate::host::fsops::write_file_atomic(&target, b"{}\n", 0o600, None).unwrap();
+        assert_eq!(
+            std::fs::metadata(&target).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(!std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .any(|entry| entry.file_name().to_string_lossy().contains(".tmp")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn copy_file_atomic_failure_cleans_temp_file() {
+        let dir = super::unique_dir("fsops-copy-fail");
+        std::fs::create_dir_all(&dir).unwrap();
+        let error = crate::host::fsops::copy_file_atomic(
+            Path::new("/nonexistent-host-source"),
+            &dir.join("beecodeai"),
+            0o755,
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(error.code, "OperationFailed");
+        assert!(!std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .any(|entry| entry.file_name().to_string_lossy().contains(".tmp")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     // ── 配置自愈 ──────────────────────────────────────────────────
 
     #[test]
@@ -728,6 +791,33 @@ mod linux_host_tests {
         };
         let error = heal_user_config(&paths, &resolved, Some(&account())).unwrap_err();
         assert_eq!(error.code, "ConfigHealFailed");
+        let _ = std::fs::remove_dir_all(&root_dir);
+    }
+
+    #[test]
+    fn resolve_account_rejects_symlinked_data_root_with_valid_user_config() {
+        let root_dir = super::unique_dir("account-symlink-valid");
+        let real = root_dir.join("real");
+        std::fs::create_dir_all(&real).unwrap();
+        let link = root_dir.join(".beecodeai-shadowtest");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let paths = resolve_host_paths(&link).unwrap();
+        // 有效 user config：heal_user_config 会短路成 valid，symlink 必须由 resolve_account 拒绝。
+        std::fs::write(
+            &paths.user_config_path,
+            format!(
+                "{{\"computerId\":1,\"serverUrl\":\"http://127.0.0.1:9630\",\"computerToken\":\"{}\"}}\n",
+                token()
+            ),
+        )
+        .unwrap();
+        assert!(paths.user_config_path.exists());
+        let error = resolve_account(&link).unwrap_err();
+        assert!(
+            error.message.contains("symlink"),
+            "unexpected error: {}",
+            error.message
+        );
         let _ = std::fs::remove_dir_all(&root_dir);
     }
 

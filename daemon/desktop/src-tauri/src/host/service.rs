@@ -58,7 +58,18 @@ pub fn write_service_definition_if_changed(
     generated: &str,
 ) -> Result<bool, RunError> {
     let path = Path::new(service_path);
-    let existing = std::fs::read_to_string(path).ok();
+    // 只有 NotFound 视为「没有现有定义」；权限/IO/非 UTF-8 等错误必须抛出，
+    // 否则会无 .bak 覆盖旧 unit（对齐 TS existsSync ? readFileSync : null）。
+    let existing = match std::fs::read_to_string(path) {
+        Ok(content) => Some(content),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => {
+            return Err(RunError::new(
+                "OperationFailed",
+                format!("read service definition {} failed: {error}", path.display()),
+            ))
+        }
+    };
     let merged = existing
         .as_deref()
         .map(|existing| merge_systemd_port_override(existing, generated))

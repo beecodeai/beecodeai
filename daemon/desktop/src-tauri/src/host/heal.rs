@@ -21,12 +21,22 @@ pub struct HostAccount {
 
 /// 由 data-root owner 解析安装账号（uid → getent passwd / getent group）。
 pub fn resolve_account(data_root: &Path) -> Result<HostAccount, RunError> {
-    let metadata = std::fs::metadata(data_root).map_err(|error| {
+    // 用 symlink_metadata：data-root 是 symlink 时明确失败，不跟随（对齐 TS lstatSync）。
+    let metadata = std::fs::symlink_metadata(data_root).map_err(|error| {
         RunError::new(
             "OperationFailed",
             format!("stat {} failed: {error}", data_root.display()),
         )
     })?;
+    if metadata.file_type().is_symlink() {
+        return Err(RunError::new(
+            "OperationFailed",
+            format!(
+                "daemon data root must not be a symlink: {}",
+                data_root.display()
+            ),
+        ));
+    }
     if !metadata.is_dir() {
         return Err(RunError::new(
             "OperationFailed",
