@@ -212,7 +212,11 @@ fn start_configured_daemon() -> Result<(), String> {
     if !should_start_configured_daemon(false, quit_requested()) {
         return Ok(());
     }
-    if current_probe().configured {
+    // systemd 已在 install 时拉起 daemon 时 healthy 为 true，不要再跑无 TTY 的
+    // daemon start（拿不到特权会写 startup_error，UI 会同时显示「运行中」和错误）。
+    let probe = current_probe();
+    if probe.configured && !probe.healthy {
+        // 已 active 的 unit 上 daemon start 需幂等；只在非 healthy 时调用。
         run_daemon_cli_with_timeout(&["daemon", "start"], DAEMON_ACTION_TIMEOUT)?;
     }
     Ok(())

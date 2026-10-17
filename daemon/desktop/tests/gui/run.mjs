@@ -75,6 +75,14 @@ try {
     }
     throw new Error('element not found: ' + selector)
   }
+  const waitText = async (text, timeout = 30000) => {
+    const deadline = Date.now() + timeout
+    while (Date.now() < deadline) {
+      if (await browser.execute((t) => document.body.innerText.includes(t), text)) return
+      await sleep(400)
+    }
+    throw new Error('text not found: ' + text)
+  }
   const setReactInput = (selector, value) =>
     browser.execute(
       (sel, val) => {
@@ -158,6 +166,36 @@ try {
       await waitClickable("//h1[contains(., '本机')]", 15000)
       await sleep(800)
       await art.screenshot(browser, '04-control-panel')
+
+      // 有效配置码：保存并重启成功
+      const configCode = process.env.BEECODEAI_GUI_CONFIG_CODE ?? ''
+      if (configCode) {
+        await setReactInput('input[placeholder="粘贴 beecodeai_ 开头的安装配置"]', configCode)
+        const saveButton = await browser.$("//button[contains(., '保存并重启')]")
+        await saveButton.click()
+        await waitText('配置已保存，Daemon 已重启。', 150000)
+        check('有效配置码保存并重启成功', true)
+        await sleep(800)
+        await art.screenshot(browser, '10-save-success')
+      }
+
+      // 生命周期：停止 → 已停止；启动 → 运行中；重启 → 运行中
+      const press = async (label, wait, screenshot) => {
+        const button = await browser.$('//button[normalize-space()="' + label + '"]')
+        await button.click()
+        await waitText(wait, 150000)
+        await sleep(700)
+        await art.screenshot(browser, screenshot)
+      }
+      const stopButton = await browser.$('//button[normalize-space()="停止"]')
+      if (await stopButton.isEnabled()) {
+        await press('停止', '已停止', '11-stopped')
+        check('停止成功（状态变已停止）', true)
+        await press('启动', '运行中', '12-started')
+        check('启动成功（状态变运行中）', true)
+        await press('重启', '运行中', '13-restarted')
+        check('重启成功（状态变运行中）', true)
+      }
 
       await browser.refresh()
       await waitClickable("//h1[contains(., '本机')]", 15000)

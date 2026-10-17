@@ -28,6 +28,16 @@ pub fn adjacent_daemon() -> PathBuf {
     } else {
         "beecodeai"
     };
+    // Linux/macOS 安装后 daemon 位于本部署数据根 bin/ 下（桌面不一定与它同目录）；
+    // 优先用已安装的部署二进制，找不到再回退到与桌面同目录的发布布局。
+    #[cfg(not(windows))]
+    if let Ok(code) = deployment() {
+        if let Some(installed) = data_root_for(&code).map(|root| root.join("bin").join(name)) {
+            if installed.is_file() {
+                return installed;
+            }
+        }
+    }
     env::current_exe()
         .expect("desktop executable path is available")
         .with_file_name(name)
