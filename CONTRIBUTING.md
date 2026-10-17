@@ -1,0 +1,58 @@
+# 贡献指南
+
+感谢参与艺爪编程（beecodeai）。本文说明怎么搭环境、怎么提交。
+
+## 开发环境
+
+需要 Node.js 24 与 Bun 1.4.2。首次检出后按 lock file 安装各组件依赖：
+
+```bash
+npm --prefix server ci
+npm --prefix webapp ci
+(cd daemon && bun install --frozen-lockfile)
+npm --prefix deploy/acceptance ci
+```
+
+各组件的启动、测试与构建见组件目录下的 README。
+
+## 本地 pre-commit 门禁
+
+仓库的 hook 放在 `.husky/`，启用一次即可：
+
+```bash
+git config core.hooksPath .husky
+```
+
+之后 `git commit` 会在本地执行：
+
+- 分支与工作区检查（禁止直接提交 `main`，要求工作区干净）；
+- webapp 静态检查（本次提交含 `webapp/` 变更时）；
+- OSS 就绪扫描：密钥、个人邮箱与私有词表（`deploy/oss-preflight.mjs`）。
+
+> 本地 hook 只防手滑，不是硬门禁，可以用 `git commit --no-verify` 绕过；维护者在合并前会跑一遍全量 `node deploy/oss-preflight.mjs --all`。
+
+全量扫描需要一个不提交进仓库的私有词表（路径由 `OSS_DENYLIST_FILE` 指定，默认 `.git/beecodeai-oss-denylist.txt`）；没有词表时仍会检查密钥与个人邮箱。
+
+## 提交规范
+
+- 改动走分支 + Pull Request，不直接推 `main`；
+- commit message 需包含独立一行 `ALL_TESTS_PASSED`（纯文档提交可用 `SKIP_TEST_CHECK=1`）；
+- 提交前跑对应组件的聚合门禁：server `npm run check`、daemon `bun run check`、webapp `npm run check`。
+
+## 开发者原创声明（DCO）
+
+贡献者需要对提交签名，表示有权按本项目许可提交该贡献：
+
+```bash
+git commit -s
+```
+
+签名即同意 [Developer Certificate of Origin 1.1](https://developercertificate.org/)。
+
+## Skill 贡献
+
+Agent skill 的注册与贡献流程归后续社区工作，本仓库暂不接受 skill 提交。
+
+## 安全
+
+漏洞请按 [SECURITY.md](./SECURITY.md) 私下报告，不要公开提 issue。

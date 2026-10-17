@@ -28,13 +28,15 @@ APP 不直连电脑；Server 不缓存执行结果，执行事实始终在目标
 - **Node.js 24**（Server、webapp 与仓库级构建工具）
 - **Bun 1.4.2**（daemon 开发、测试与构建）
 
-## 使用
+## 快速开始
 
 三步把整套系统跑起来：
 
-1. **部署 Server**：用企业版离线包的 `deploy.sh` 起 Server（Docker），见 [`docs/enterprise-runbook.md`](./docs/enterprise-runbook.md) §2；开发形态见 [`server/README.md`](./server/README.md)
+1. **起 Server**：仓库根执行 `docker compose up -d --build`（[`compose.yaml`](./compose.yaml)，本地试用）。首次管理员用 `docker compose logs server | grep BEECODEAI_SERVER_BOOTSTRAP_CODE` 打印的 8 位登录码，在 http://localhost:9630 创建。企业/生产部署用 `deploy/enterprise/deploy.sh`，见 [`docs/enterprise-runbook.md`](./docs/enterprise-runbook.md) §2；开发形态见 [`server/README.md`](./server/README.md)
 2. **在电脑上安装 daemon**：在 webapp 安装面板复制一行命令，或下载对应平台正式包安装，见 [`docs/release-build.md`](./docs/release-build.md)
 3. **手机安装 APP**：APK 打包见 [`webapp/README.md`](./webapp/README.md)；打开后填入 Server 地址即可使用
+
+只改代码的开发流程见下面的「开发」。
 
 ## 仓库结构
 
@@ -51,6 +53,7 @@ monorepo，包含三个独立可构建的组件：
 ## 正式构建
 
 ```bash
+node deploy/build-all.mjs                 # 开源默认部署代号 oss
 node deploy/build-all.mjs --deployment <代号>
 ```
 
@@ -81,6 +84,10 @@ cd webapp && npm install --include=dev && npm run dev
 |------|------|
 | [`docs/architecture-decisions.md`](./docs/architecture-decisions.md) | 架构决策记录（ADR） |
 | [`docs/development.md`](./docs/development.md) | 测试、提交与送审约定 |
+| [`CONTRIBUTING.md`](./CONTRIBUTING.md) | 如何贡献：开发环境、hook、提交规范与 DCO |
+| [`SECURITY.md`](./SECURITY.md) | 漏洞报告渠道 |
+| [`CODE_OF_CONDUCT.md`](./CODE_OF_CONDUCT.md) | 社区行为准则 |
+| [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md) | 第三方组件与许可 |
 | [`docs/http-api.md`](./docs/http-api.md) | 第一方 HTTP API 规范 |
 | [`docs/release-build.md`](./docs/release-build.md) | 正式制品构建、打包与发布 |
 | [`docs/deploy-daemon.md`](./docs/deploy-daemon.md) | Daemon 部署手册 |
@@ -92,6 +99,10 @@ cd webapp && npm install --include=dev && npm run dev
 | [`daemon/docs/`](./daemon/docs) | Session 生命周期、Message Store、资源管控、Runtime 接入 |
 
 各组件的安装、开发与构建见 [server](./server/README.md)、[daemon](./daemon/README.md)、[webapp](./webapp/README.md) 的 README。
+
+## 参与贡献
+
+欢迎贡献：开发环境、pre-commit 门禁与提交规范见 [CONTRIBUTING.md](./CONTRIBUTING.md)；漏洞报告见 [SECURITY.md](./SECURITY.md)；社区行为准则见 [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)。
 
 ## License
 
