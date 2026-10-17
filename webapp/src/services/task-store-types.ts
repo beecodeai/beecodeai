@@ -11,6 +11,16 @@ import type {
 } from '@/services/pull-request-projection.js'
 import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
 
+export interface RefreshTaskMetadataOptions extends StoreRefreshOptions {
+  /**
+   * false = 只更新 taskById（补齐展示数据），不并入 open/closed 列表索引、不改 closedTotal。
+   * 用于补齐「事件引用的其他任务」元数据：这些任务本就在服务端 total 里，
+   * 不能因为展示需要而被当成「状态变化」挪进列表。
+   * 默认 true：保留任务状态变化时挪动列表索引的既有语义。
+   */
+  updateListIndex?: boolean
+}
+
 // ---------------------------------------------------------------------------
 // 乐观更新 ID 计数器（负数，避免与服务端 ID 冲突）
 // ---------------------------------------------------------------------------
@@ -96,7 +106,7 @@ export interface TaskActions {
   /** 记录当前打开的任务详情（打开/关闭时由 detail 页维护）。 */
   setOpenDetailTaskId: (taskId: number | null) => void
   loadMoreClosedTasks: () => Promise<void>
-  refreshTaskMetadata: (taskId: number, options?: StoreRefreshOptions) => Promise<void>
+  refreshTaskMetadata: (taskId: number, options?: RefreshTaskMetadataOptions) => Promise<void>
   loadTask: (taskId: number, options?: StoreRefreshOptions) => Promise<void>
   applyEvent: (event: TaskEvent) => void
   addTask: (data: {
@@ -252,4 +262,22 @@ export function preserveDetailFields(next: TaskConfig, prev: TaskConfig | undefi
     return { ...withParent, description: prev.description, pullRequestLinks: prev.pullRequestLinks }
   }
   return withParent
+}
+
+/**
+ * 从事件流收集「引用了其他任务」的任务 id：
+ * - tasks_linked 的 relatedTaskId（对话页「关联了任务 repo#id」用它展示）
+ * - authorTaskId（跨任务评论 / 流程动作 / child_event 的 via 标签用它展示）
+ * 这些任务可能不在本地缓存（典型是已关闭任务）；补齐元数据后
+ * `代码库#编号` 才能解析出真实代码库名。
+ */
+export function collectReferencedTaskIds(events: TaskEvent[], currentTaskId: number): number[] {
+  const ids = new Set<number>()
+  for (const event of events) {
+    if (event.type === 'tasks_linked' && event.relatedTaskId !== currentTaskId)
+      ids.add(event.relatedTaskId)
+    if (event.authorTaskId != null && event.authorTaskId !== currentTaskId)
+      ids.add(event.authorTaskId)
+  }
+  return [...ids]
 }

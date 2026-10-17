@@ -31,6 +31,7 @@ import { applyEvent } from '@/services/task-state-machine.js'
 import { createOptimisticActions } from '@/services/task-store-optimistic.js'
 import { createSelectorActions } from '@/services/task-store-selectors.js'
 import {
+  collectReferencedTaskIds,
   fromApi,
   mergeReadWatermark,
   preserveDetailFields,
@@ -70,10 +71,16 @@ function closedScopeFilter(collectionId: number): 'mine' | null {
   return collectionId === MINE_COLLECTION_ID ? 'mine' : null
 }
 
-function mergeTaskState(state: TaskState, config: TaskConfig): Partial<TaskState> | TaskState {
+function mergeTaskState(
+  state: TaskState,
+  config: TaskConfig,
+  updateListIndex = true,
+): Partial<TaskState> | TaskState {
   const current = state.taskById[config.id]
   if ((current?.lastEventId ?? -1) > (config.lastEventId ?? -1)) return state
   const taskById = { ...state.taskById, [config.id]: preserveDetailFields(config, current) }
+  // 补齐展示数据时只写 taskById，不并入列表索引/计数（见 RefreshTaskMetadataOptions）。
+  if (!updateListIndex) return { taskById }
   let openTaskIds = state.openTaskIds
   let closedPageIds = state.closedPageIds
   let closedTotal = state.closedTotal
@@ -347,7 +354,7 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         await useRepoStore.getState().fetchRepo(config.repoId, options)
       if (options?.shouldCommit?.() === false) return
       set((state) => ({
-        ...mergeTaskState(state, config),
+        ...mergeTaskState(state, config, options?.updateListIndex !== false),
         ...(response.lastReadEventId === undefined
           ? {}
           : {
@@ -401,6 +408,24 @@ export const useTaskStore = create<TaskState & TaskActions>((set, get) => ({
         afterEventId = nextEventId
       }
 
+      if (options?.shouldCommit?.() === false) return
+      // 事件引用的其他任务可能不在本地缓存（典型是已关闭任务）。先补齐元数据再提交事件，
+      // 让「代码库#编号」首次渲染就是真实代码库名，而不是回落「未知代码库」。
+      // updateListIndex:false —— 只补 taskById，不挪 open/closed 列表索引、不改 closedTotal。
+      // 不传 throwOnError：个别引用任务取不到（如跨库无读权限），不应让整个任务详情加载失败。
+      const missingRefs = collectReferencedTaskIds(
+        mergeTaskEvents(get().eventLogs[taskId] ?? [], events),
+        taskId,
+      ).filter((id) => !get().taskById[id])
+      if (missingRefs.length > 0)
+        await Promise.all(
+          missingRefs.map((id) =>
+            get().refreshTaskMetadata(id, {
+              shouldCommit: options?.shouldCommit,
+              updateListIndex: false,
+            }),
+          ),
+        )
       if (options?.shouldCommit?.() === false) return
       set((state) => {
         const currentEventId = state.taskById[taskId]?.lastEventId ?? -1

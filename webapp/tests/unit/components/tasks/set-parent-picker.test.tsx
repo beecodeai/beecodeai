@@ -88,4 +88,18 @@ describe('SetParentPicker', () => {
 
     expect(screen.getByText(/还没有关联任务/)).toBeInTheDocument()
   })
+
+  it('hydrates missing related tasks without touching list indexes', async () => {
+    const refreshTaskMetadata = vi.fn().mockResolvedValue(undefined)
+    useTaskStore.setState({ taskById: {}, setParent: vi.fn(), refreshTaskMetadata })
+
+    render(<SetParentPicker open onClose={vi.fn()} task={task({ relatedIds: [9] })} />)
+
+    await waitFor(() =>
+      expect(refreshTaskMetadata).toHaveBeenCalledWith(9, {
+        throwOnError: true,
+        updateListIndex: false,
+      }),
+    )
+  })
 })
