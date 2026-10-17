@@ -94,7 +94,10 @@ try {
   await browser.refresh()
   await waitClickable('input[placeholder="http://server.example.com:9630"]', 25000)
   check('唯一 desktop-nav（Setup 态）', (await navCount()) === 1)
-  check('gate 态任务/我的置灰', await browser.execute(() => document.querySelector('[data-testid="desktop-nav"] button[aria-label="任务"]')?.disabled === true))
+  check('gate 态任务/我的置灰', await browser.execute(() => {
+    const disabled = (label) => document.querySelector('[data-testid="desktop-nav"] button[aria-label="' + label + '"]')?.disabled === true
+    return disabled('任务') && disabled('我的')
+  }))
   check('gate 态本机可点', await browser.execute(() => {
     const el = document.querySelector('[data-testid="desktop-nav"] button[aria-label="本机"]')
     return el instanceof HTMLButtonElement && !el.disabled
@@ -141,11 +144,12 @@ try {
       if (opened) {
         await waitClickable("//*[contains(., '讨论')]", 15000)
         await sleep(1000)
-        const beforeReload = await browser.execute(() => document.body.innerText.slice(0, 200))
+        const routeBefore = await browser.execute(() => localStorage.getItem('beecodeai.desktop.last-route'))
+        check('任务详情路由已持久化', typeof routeBefore === 'string' && routeBefore.startsWith('/home/tasks/'), String(routeBefore))
         await browser.refresh()
         await sleep(2000)
-        const afterReload = await browser.execute(() => document.body.innerText.slice(0, 200))
-        check('任务详情 reload 恢复', afterReload === beforeReload)
+        const routeAfter = await browser.execute(() => localStorage.getItem('beecodeai.desktop.last-route'))
+        check('任务详情 reload 恢复（last-route 仍为同一 /home/tasks/）', routeAfter === routeBefore && String(routeAfter).startsWith('/home/tasks/'), String(routeAfter))
         await art.screenshot(browser, '09-task-detail-reload')
       }
 
