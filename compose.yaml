@@ -26,6 +26,9 @@ services:
     build:
       context: .
       dockerfile: server/Dockerfile
+      args:
+        # 本地试用的固定构建标识；正式构建由 deploy 脚本传入真实 Build ID。
+        BEECODEAI_BUILD_ID: 19700101000000-000000000000
     environment:
       BEECODEAI_SERVER_ENV: prod
       BEECODEAI_SERVER_HOST: 0.0.0.0
