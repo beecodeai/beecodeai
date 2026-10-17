@@ -20,6 +20,7 @@ import { CommentModule } from './modules/comment.js'
 import { ComputerModule } from './modules/computer.js'
 import { CredentialModule } from './modules/credential.js'
 import { FileModule } from './modules/file.js'
+import { GiteaModule } from './modules/gitea.js'
 import { MemoryModule } from './modules/memory.js'
 import { ModelPerformanceModule } from './modules/model-performance.js'
 import { ModelProviderModule } from './modules/provider.js'
@@ -95,6 +96,7 @@ export class SdkClient {
   readonly memory: MemoryModule
   readonly workfile: WorkfileModule
   readonly search: SearchModule
+  readonly gitea: GiteaModule
   readonly audit: AuditModule
 
   constructor(config: SdkClientConfig) {
@@ -143,6 +145,7 @@ export class SdkClient {
     this.memory = new MemoryModule(http)
     this.workfile = new WorkfileModule(http)
     this.search = new SearchModule(http)
+    this.gitea = new GiteaModule(http)
     this.audit = new AuditModule(http)
   }
 

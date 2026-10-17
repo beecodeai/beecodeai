@@ -95,6 +95,9 @@ export const ErrorCode = {
   TaskCreateNotAllowed: 'TASK_CREATE_NOT_ALLOWED',
   SecretDecryptFailed: 'SecretDecryptFailed',
   OidcNotConfigured: 'OidcNotConfigured',
+  GiteaConfigIncomplete: 'gitea_config_incomplete',
+  GiteaServiceTokenInvalid: 'gitea_service_token_invalid',
+  GiteaUnreachable: 'gitea_unreachable',
 } as const
 type ServerErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
 export type ErrorCodeValue = ServerErrorCodeValue | (string & {})
@@ -206,6 +209,9 @@ export function errorCodeToHttpStatus(code: string): number {
     TASK_CREATE_NOT_ALLOWED: 403,
     SecretDecryptFailed: 500,
     OidcNotConfigured: 503,
+    gitea_config_incomplete: 400,
+    gitea_service_token_invalid: 401,
+    gitea_unreachable: 503,
   }
   return status[code as ServerErrorCodeValue] ?? 500
 }
