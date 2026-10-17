@@ -179,7 +179,129 @@ export const LINUX_HOST_TARGETS = Object.freeze({
 	"linux-arm64": { triple: "aarch64-unknown-linux-gnu", arch: "arm64" },
 });
 
-const linuxDesktopBinaryName = "beecodeai-desktop";
+const hostBinaryName = "beecodeai-desktop";
+
+/** macOS host 目标 → cargo zigbuild 交叉三元组；minos 固定 13.0（与现网一致）。 */
+export const MACOS_HOST_TARGETS = Object.freeze({
+	"macos-x64": { triple: "x86_64-apple-darwin", arch: "x64" },
+	"macos-arm64": { triple: "aarch64-apple-darwin", arch: "arm64" },
+});
+
+const MACOS_DEPLOYMENT_TARGET = "13.0";
+/** 能产出 LC_BUILD_VERSION minos=13.0 的 zig：默认 cargo-zigbuild 会走 python-ziglang 0.17（minos 15.0）。 */
+const REQUIRED_ZIG_PREFIX = "0.15.";
+
+/** zig 命令来源：CARGO_ZIGBUILD_ZIG_COMMAND / BEECODEAI_ZIG / PATH zig；不硬编码本机路径。 */
+export function resolveMacosZig(spawn = spawnSync) {
+	const explicit =
+		process.env.CARGO_ZIGBUILD_ZIG_COMMAND?.trim() || process.env.BEECODEAI_ZIG?.trim();
+	if (explicit) return explicit;
+	const located = spawn("which", ["zig"], { encoding: "utf8" });
+	if (located.error || located.status !== 0 || !located.stdout.trim()) {
+		throw new Error(
+			"macOS host build requires zig 0.15.x; set CARGO_ZIGBUILD_ZIG_COMMAND or BEECODEAI_ZIG (see docs/release-build.md)",
+		);
+	}
+	return located.stdout.trim();
+}
+
+function assertZigVersion(command, spawn) {
+	const result = spawn(command, ["version"], { encoding: "utf8" });
+	if (result.error || result.status !== 0) {
+		throw new Error(`macOS host build could not run zig (${command}); install zig 0.15.x`);
+	}
+	const version = result.stdout.trim();
+	if (!version.startsWith(REQUIRED_ZIG_PREFIX)) {
+		throw new Error(
+			`macOS host build requires zig ${REQUIRED_ZIG_PREFIX}x (got ${version}); default cargo-zigbuild python-ziglang produces minos 15.0`,
+		);
+	}
+	return version;
+}
+
+/** macOS host 前置：cargo-zigbuild + zig 0.15.x + rust apple target；缺失明确失败。 */
+export function assertMacosHostToolchain(targets, spawn = spawnSync) {
+	if (!commandSucceeds(spawn, "cargo-zigbuild", ["--version"])) {
+		throw new Error("macOS host build requires cargo-zigbuild");
+	}
+	const zig = resolveMacosZig(spawn);
+	assertZigVersion(zig, spawn);
+	for (const triple of [
+		...new Set(targets.map((target) => MACOS_HOST_TARGETS[target]?.triple).filter(Boolean)),
+	]) {
+		if (!rustTargetInstalled(spawn, triple)) {
+			throw new Error(
+				`macOS host build requires rust target ${triple}; run \`rustup target add ${triple}\``,
+			);
+		}
+	}
+	return zig;
+}
+
+function assertMacosHostArchitecture(binaryPath, arch) {
+	const result = spawnSync("file", ["-b", binaryPath], { encoding: "utf8" });
+	if (result.error || result.status !== 0) {
+		throw new Error(`Cannot verify macOS host architecture: file unavailable for ${binaryPath}`);
+	}
+	const described = result.stdout.trim();
+	const expected = arch === "arm64" ? "arm64" : "x86_64";
+	if (!described.includes("Mach-O") || !described.includes(expected)) {
+		throw new Error(
+			`macOS host architecture mismatch: ${binaryPath} is "${described}", expected ${expected}`,
+		);
+	}
+}
+
+function auditMacosHost(context, binaryPath, target, arch) {
+	const bytes = readFileSync(binaryPath);
+	if (!bytes.includes(Buffer.from(context.buildId))) {
+		throw new Error(
+			`macOS host ${target} does not embed Build ID ${context.buildId}; check BEECODEAI_BUILD_ID injection`,
+		);
+	}
+	assertMacosHostArchitecture(binaryPath, arch);
+	return {
+		buildId: context.buildId,
+		arch,
+		file: hostBinaryName,
+		sha256: sha256(binaryPath),
+		size: bytes.length,
+	};
+}
+
+/**
+ * 为 macos-x64 / macos-arm64 构建 Rust host（beecodeai-desktop，headless）。前置（cargo-zigbuild /
+ * zig 0.15.x / rust target）缺失明确失败；minos 由 macbook 上的 otool/vtool 断言 13.0。
+ */
+export function buildMacHosts(context, targets = Object.keys(MACOS_HOST_TARGETS)) {
+	const selected = targets.filter((target) => Object.hasOwn(MACOS_HOST_TARGETS, target));
+	const desktopByTarget = {};
+	if (selected.length === 0) return desktopByTarget;
+	const zig = assertMacosHostToolchain(selected);
+	for (const target of selected) {
+		const { triple, arch } = MACOS_HOST_TARGETS[target];
+		const cwd = join(repoRoot, "daemon", "desktop", "src-tauri");
+		run("cargo", ["zigbuild", "--target", triple, "--release", "--no-default-features"], {
+			cwd,
+			env: {
+				...process.env,
+				BEECODEAI_BUILD_ID: context.buildId,
+				MACOSX_DEPLOYMENT_TARGET: MACOS_DEPLOYMENT_TARGET,
+				CARGO_ZIGBUILD_ZIG_COMMAND: zig,
+			},
+		});
+		const binaryPath = join(cwd, "target", triple, "release", hostBinaryName);
+		if (!existsSync(binaryPath)) {
+			throw new Error(`macOS host build did not produce ${binaryPath}`);
+		}
+		desktopByTarget[target] = {
+			binaryPath,
+			audit: auditMacosHost(context, binaryPath, target, arch),
+		};
+	}
+	return desktopByTarget;
+}
+
 
 function commandSucceeds(spawn, command, args) {
 	const result = spawn(command, args, { stdio: "ignore" });
@@ -291,7 +413,7 @@ function auditLinuxHost(context, binaryPath, target, arch) {
 	return {
 		buildId: context.buildId,
 		arch,
-		file: linuxDesktopBinaryName,
+		file: hostBinaryName,
 		sha256: sha256(binaryPath),
 		size: bytes.length,
 	};
@@ -330,7 +452,7 @@ export function buildLinuxHosts(
 			"target",
 			triple,
 			"release",
-			linuxDesktopBinaryName,
+			hostBinaryName,
 		);
 		if (!existsSync(binaryPath)) {
 			throw new Error(`Linux host build did not produce ${binaryPath}`);
@@ -370,7 +492,10 @@ export function packageBuiltDaemon(
 }
 
 export function buildDaemon(context, targets = Object.keys(DAEMON_TARGETS)) {
-	const desktopByTarget = buildLinuxHosts(context, targets);
+	const desktopByTarget = {
+		...buildLinuxHosts(context, targets),
+		...buildMacHosts(context, targets),
+	};
 	return packageBuiltDaemon(context, {
 		targets,
 		rawDir: buildDaemonRaw(context, targets),

@@ -88,10 +88,10 @@ test("fails clearly when neither sudo nor su exists", () => {
 	assert.notEqual(result.status, 0);
 	assert.match(result.stderr, /既没有 sudo 也没有 su/);
 });
-test("verifies the extracted daemon and requires the Linux host", () => {
+test("verifies the extracted daemon and requires the Linux/macOS host", () => {
 	const source = readFileSync(scriptPath, "utf8");
 	assert.match(source, /\[\[ -f "\$TMP\/extract\/beecodeai" \]\]/);
 	assert.match(source, /beecodeai-desktop/);
 	assert.match(source, /解压后缺少 beecodeai/);
-	assert.match(source, /Linux 包缺少 host: beecodeai-desktop/);
+	assert.match(source, /包缺少 host: beecodeai-desktop/);
 });

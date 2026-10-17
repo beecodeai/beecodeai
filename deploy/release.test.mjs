@@ -36,10 +36,38 @@ function write(path, content) {
 
 function targetFixtures() {
 	return [
-		{ target: "linux-x64", platform: "linux", arch: "x64", file: "beecodeai-linux-x64.tar.gz", format: "tar.gz" },
-		{ target: "linux-arm64", platform: "linux", arch: "arm64", file: "beecodeai-linux-arm64.tar.gz", format: "tar.gz" },
-		{ target: "macos-x64", platform: "macos", arch: "x64", file: "beecodeai-macos-x64.zip", format: "zip" },
-		{ target: "macos-arm64", platform: "macos", arch: "arm64", file: "beecodeai-macos-arm64.zip", format: "zip" },
+		{
+			target: "linux-x64",
+			platform: "linux",
+			arch: "x64",
+			file: "beecodeai-linux-x64.tar.gz",
+			format: "tar.gz",
+			desktop: { file: "beecodeai-desktop", sha256: "0".repeat(64), size: 1, buildId, arch: "x64" },
+		},
+		{
+			target: "linux-arm64",
+			platform: "linux",
+			arch: "arm64",
+			file: "beecodeai-linux-arm64.tar.gz",
+			format: "tar.gz",
+			desktop: { file: "beecodeai-desktop", sha256: "0".repeat(64), size: 1, buildId, arch: "arm64" },
+		},
+		{
+			target: "macos-x64",
+			platform: "macos",
+			arch: "x64",
+			file: "beecodeai-macos-x64.zip",
+			format: "zip",
+			desktop: { file: "beecodeai-desktop", sha256: "0".repeat(64), size: 1, buildId, arch: "x64" },
+		},
+		{
+			target: "macos-arm64",
+			platform: "macos",
+			arch: "arm64",
+			file: "beecodeai-macos-arm64.zip",
+			format: "zip",
+			desktop: { file: "beecodeai-desktop", sha256: "0".repeat(64), size: 1, buildId, arch: "arm64" },
+		},
 		{ target: "windows-x64", platform: "windows", arch: "x64", file: "beecodeai-windows-x64.exe", format: "raw" },
 		{
 			target: "windows-x64-setup",

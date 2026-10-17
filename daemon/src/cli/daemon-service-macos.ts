@@ -31,6 +31,19 @@ export function macosLogName(deployment: string): string {
 }
 
 /**
+ * 移除 macOS quarantine 扩展属性（仅属性存在时）。下载/解压得到的自有副本带
+ * com.apple.quarantine 时 Gatekeeper 会拦截 launchd 启动；安装期在落盘副本上清理。
+ */
+export function removeMacOSQuarantine(path: string): void {
+  try {
+    execFileSync('xattr', ['-p', 'com.apple.quarantine', path], { stdio: 'ignore' })
+  } catch {
+    return // 属性不存在 → 无需清理
+  }
+  execFileSync('xattr', ['-d', 'com.apple.quarantine', path], { stdio: 'ignore' })
+}
+
+/**
  * 安装前同部署 scope 的 legacy 检测：旧用户 LaunchAgent（
  * `~/Library/LaunchAgents/<label>.plist`）存在、或 `gui/<uid>/<label>` 已加载即失败。
  * 只检测本部署 label，不检测其他部署，保证 v6/v7 互不误伤。
@@ -101,21 +114,6 @@ export function readMacOSAccount(user: string): MacOSAccountRecord {
     home: value('NFSHomeDirectory'),
     shell: value('UserShell'),
   }
-}
-
-/** 由 uid 解析 macOS 账号（先 id -nu 取用户名，再读账号），并核对 uid 一致。 */
-export function resolveMacOSAccountByUid(
-  uid: number,
-  readUserName: (uid: number) => string,
-  readAccount: (user: string) => MacOSAccountRecord,
-): MacOSAccountRecord {
-  const user = readUserName(uid).trim()
-  if (!user || user === 'root') throw operationFailed(`invalid macOS user for uid ${uid}`)
-  const account = readAccount(user)
-  if (account.uid !== uid) {
-    throw operationFailed(`macOS account database returned uid ${account.uid} for uid ${uid}`)
-  }
-  return account
 }
 
 function hasControlCharacters(value: string): boolean {
@@ -196,19 +194,18 @@ export class MacOSDaemonService {
     await this.dependencies.ensureSignature()
     const previousPlist = (await this.dependencies.readPlist?.()) ?? null
     const wasActive = await this.dependencies.readActive()
+    await this.dependencies.writePlist(this.plist())
     if (options.start === false) {
+      // --no-start：保留 plist + 持久 disable；start()/restart() 会 enable + bootstrap。
       if (wasActive) await this.bootout(this.domain, this.plistPath)
       await this.waitForStopped()
-      await this.dependencies.removePlist()
-      return { service: this.label, active: false }
-    }
-    await this.dependencies.writePlist(this.plist())
-    if (previousPlist !== null && !wasActive) {
+      await this.dependencies.runLaunchctl(['disable', `system/${this.label}`])
       return { service: this.label, active: false }
     }
     try {
       if (wasActive) await this.bootout(this.domain, this.plistPath)
       await this.waitForStopped()
+      await this.dependencies.runLaunchctl(['enable', `system/${this.label}`])
       await this.dependencies.runLaunchctl(['bootstrap', this.domain, this.plistPath])
       await this.waitForReady()
     } catch (error) {
@@ -243,12 +240,13 @@ export class MacOSDaemonService {
   }
 
   async start(): Promise<{ service: string; active: true }> {
-    if (!(await this.dependencies.readActive())) {
-      try {
+    try {
+      await this.dependencies.runLaunchctl(['enable', `system/${this.label}`])
+      if (!(await this.dependencies.readActive())) {
         await this.dependencies.runLaunchctl(['bootstrap', this.domain, this.plistPath])
-      } catch (error) {
-        throw withInstallGuidance('启动', error)
       }
+    } catch (error) {
+      throw withInstallGuidance('启动', error)
     }
     await this.waitForReady()
     return { service: this.label, active: true }
@@ -265,6 +263,7 @@ export class MacOSDaemonService {
 
   async restart(): Promise<{ service: string; active: true }> {
     try {
+      await this.dependencies.runLaunchctl(['enable', `system/${this.label}`])
       await this.restartLoadedDefinition()
     } catch (error) {
       throw withInstallGuidance('重启', error)
@@ -275,6 +274,8 @@ export class MacOSDaemonService {
   async uninstall(): Promise<{ service: string; active: false }> {
     await this.dependencies.validateUninstall?.()
     await this.bootoutIfLoaded()
+    // 清掉持久 disable 记录，避免同一 label 重装时 bootstrap 被拒。
+    await this.dependencies.runLaunchctl(['enable', `system/${this.label}`])
     await this.dependencies.removePlist()
     await this.dependencies.removeLegacyPlist?.()
     await this.dependencies.removeInstallation?.()

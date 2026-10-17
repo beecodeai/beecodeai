@@ -1,5 +1,5 @@
 // Windows 仍走 windows_host（T7 才去重）；本模块的 Linux 全流程仅在 linux 编译。
-#![cfg_attr(windows, allow(dead_code))]
+#![cfg_attr(windows, allow(dead_code, unused_imports))]
 
 pub mod connection;
 pub mod http;
@@ -7,15 +7,15 @@ pub mod paths;
 pub mod probe;
 pub mod sync;
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub mod fsops;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub mod heal;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub mod service;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub mod tick;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub mod upgrade;
 
 use std::path::PathBuf;
@@ -144,7 +144,7 @@ fn parse_data_root(args: &[String]) -> Result<PathBuf, RunError> {
 }
 
 /// 二次上报只记日志、不覆盖本次结论（对齐 TS reportHostSync）。
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 fn report_host_sync(
     transport: &dyn Transport,
     connection: &beecodeai_host_protocol::HostConnection,
@@ -163,9 +163,28 @@ fn report_host_sync(
     }
 }
 
-/// Linux host 全流程（提案 §4.3）：root-tick → 连接 → 账号/upgrader → 自愈 → recover →
-/// 探针 → hostSync → 领取 plan 并 apply → 二次上报。预期失败收敛为 ok:false 报告。
-#[cfg(target_os = "linux")]
+/// headless host 全流程（Linux/macOS，提案 §4.3）：root-tick → 连接 → 账号/upgrader → 自愈 →
+/// recover → 探针 → hostSync → 领取 plan 并 apply → 二次上报。失败收敛为 ok:false 报告。
+#[cfg(unix)]
+fn upgrade_platform(
+    account: &heal::HostAccount,
+    deployment: &str,
+) -> Arc<dyn upgrade::UpgradePlatform> {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = deployment;
+        Arc::new(upgrade::LinuxPlatform::new(account.clone()))
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Arc::new(upgrade::MacosPlatform::new(
+            account.clone(),
+            deployment.to_owned(),
+        ))
+    }
+}
+
+#[cfg(unix)]
 pub fn run_once(paths: &HostPaths, transport: Arc<dyn Transport>) -> HostRunReport {
     let mut report = empty_host_run_report(paths);
 
@@ -204,7 +223,7 @@ pub fn run_once(paths: &HostPaths, transport: Arc<dyn Transport>) -> HostRunRepo
     };
     let upgrader = account.as_ref().map(|account| {
         let platform: Arc<dyn upgrade::UpgradePlatform> =
-            Arc::new(upgrade::LinuxPlatform::new(account.clone()));
+            upgrade_platform(account, &paths.deployment);
         upgrade::HostUpgrader::new(
             paths.data_root.clone(),
             paths.daemon_binary_path.clone(),
@@ -348,69 +367,8 @@ pub fn run_once(paths: &HostPaths, transport: Arc<dyn Transport>) -> HostRunRepo
     }
 }
 
-/// 非 Linux（macOS）保持 T1 sync-only：连接事实 → installed 探针 → hostSync 上报。
-#[cfg(not(target_os = "linux"))]
-pub fn run_once(paths: &HostPaths, transport: Arc<dyn Transport>) -> HostRunReport {
-    let mut report = empty_host_run_report(paths);
-    let resolved = match connection::resolve_connection(paths) {
-        Ok(resolved) => resolved,
-        Err(error) => {
-            report.log.push(format!(
-                "host run failed: {}: {}",
-                error.code, error.message
-            ));
-            report.error = Some(error);
-            return report;
-        }
-    };
-    report.config_path = Some(resolved.config_path.display().to_string());
-    report.config_source = Some(resolved.source.to_owned());
-    report.server_url = Some(resolved.connection.server_url.clone());
-    report.computer_id = Some(resolved.connection.computer_id);
-    let (installed, reason) = probe::probe_installed_build_id(&paths.data_root, transport.as_ref());
-    report.installed_build_id = installed.clone();
-    report.installed_reason = reason;
-    let request = HostSyncRequest::new(installed, SyncStatus::Ok, None);
-    let attempt = sync::post_host_sync(transport.as_ref(), &resolved.connection, request);
-    report.request_body = Some(attempt.body);
-    report.attempts = attempt.attempts;
-    match attempt.outcome {
-        Ok(SyncOutcome::None) => {
-            report.ok = true;
-            report.action = "none".to_owned();
-            report.log.push(format!(
-                "hostSync action=none installedBuildId={} ({})",
-                report.installed_build_id.as_deref().unwrap_or("none"),
-                report.installed_reason
-            ));
-        }
-        Ok(SyncOutcome::Install(plan)) => {
-            report.ok = true;
-            report.action = "install".to_owned();
-            report.log.push(format!(
-                "hostSync action=install buildId={} (sync-only: recorded target, upgrade not implemented)",
-                plan.build_id
-            ));
-            report.target = Some(InstallTarget {
-                build_id: plan.build_id,
-                path: plan.path,
-                url: plan.url,
-                sha256: plan.sha256,
-            });
-        }
-        Err(error) => {
-            report.action = "error".to_owned();
-            report.log.push(format!(
-                "hostSync failed: {}: {} (attempts={})",
-                error.code, error.message, report.attempts
-            ));
-            report.error = Some(error);
-        }
-    }
-    report
-}
-
 /// Linux/macOS CLI：--daemon-host --data-root <dir> [--once]，缺省一次即退。
+#[cfg(unix)]
 pub fn run_daemon_host(args: &[String]) -> Result<(), RunError> {
     let data_root = parse_data_root(args)?;
     let paths = connection::resolve_host_paths(&data_root)?;

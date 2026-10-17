@@ -64,14 +64,18 @@ pub trait UpgradePlatform: Send + Sync {
     fn reload_service(&self) -> Result<(), RunError>;
     fn restart_service(&self, service_name: &str) -> Result<(), RunError>;
     fn service_definition_path(&self, deployment: &str) -> String;
+    /// daemon 服务名（Linux unit base / macOS launchd label）。
+    fn service_name(&self, deployment: &str) -> String;
     fn now(&self) -> u64;
     fn sleep(&self, ms: u64);
 }
 
+#[cfg(target_os = "linux")]
 pub struct LinuxPlatform {
     pub account: HostAccount,
 }
 
+#[cfg(target_os = "linux")]
 impl LinuxPlatform {
     pub fn new(account: HostAccount) -> Self {
         Self { account }
@@ -111,6 +115,7 @@ impl LinuxPlatform {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl UpgradePlatform for LinuxPlatform {
     fn run_version(&self, executable: &Path) -> Result<String, RunError> {
         self.run_as_user(executable, &["--version"])
@@ -141,6 +146,10 @@ impl UpgradePlatform for LinuxPlatform {
         service::daemon_service_path(deployment)
     }
 
+    fn service_name(&self, deployment: &str) -> String {
+        service::linux_service_name(deployment)
+    }
+
     fn now(&self) -> u64 {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -153,6 +162,7 @@ impl UpgradePlatform for LinuxPlatform {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn run_systemctl(args: &[&str]) -> Result<(), RunError> {
     let output = std::process::Command::new("systemctl")
         .args(args)
@@ -175,6 +185,162 @@ fn run_systemctl(args: &[&str]) -> Result<(), RunError> {
         ));
     }
     Ok(())
+}
+
+/// macOS 平台：升级候选以安装用户 ad-hoc 重签；daemon 服务为 launchd plist。
+#[cfg(target_os = "macos")]
+pub struct MacosPlatform {
+    pub account: HostAccount,
+    pub deployment: String,
+}
+
+#[cfg(target_os = "macos")]
+impl MacosPlatform {
+    pub fn new(account: HostAccount, deployment: String) -> Self {
+        Self {
+            account,
+            deployment,
+        }
+    }
+
+    fn label(&self) -> String {
+        format!("com.beecodeai.daemon.{}", self.deployment)
+    }
+
+    fn plist_path(&self) -> String {
+        service::daemon_service_path(&self.deployment)
+    }
+
+    /// 以安装用户身份运行候选/新二进制，设置 HOME/USER/LOGNAME（对齐 host-upgrade.ts:791-797）。
+    fn run_as_user(&self, executable: &Path, args: &[&str]) -> Result<String, RunError> {
+        let mut command = std::process::Command::new(executable);
+        command
+            .args(args)
+            .env("HOME", &self.account.home)
+            .env("USER", &self.account.user)
+            .env("LOGNAME", &self.account.user);
+        {
+            use std::os::unix::process::CommandExt;
+            command.uid(self.account.uid).gid(self.account.gid);
+        }
+        let output = command.output().map_err(|error| {
+            RunError::new(
+                "OperationFailed",
+                format!("run {} failed: {error}", executable.display()),
+            )
+        })?;
+        if !output.status.success() {
+            return Err(RunError::new(
+                "OperationFailed",
+                format!(
+                    "{} {} exited {}: {}",
+                    executable.display(),
+                    args.join(" "),
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ),
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    }
+
+    fn run_launchctl(&self, args: &[&str]) -> Result<(), RunError> {
+        let output = std::process::Command::new("launchctl")
+            .args(args)
+            .output()
+            .map_err(|error| {
+                RunError::new(
+                    "OperationFailed",
+                    format!("spawn launchctl failed: {error}"),
+                )
+            })?;
+        if !output.status.success() {
+            return Err(RunError::new(
+                "OperationFailed",
+                format!(
+                    "launchctl {} exited {}: {}",
+                    args.join(" "),
+                    output.status,
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn is_loaded(&self) -> bool {
+        std::process::Command::new("launchctl")
+            .args(["print", &format!("system/{}", self.label())])
+            .output()
+            .map(|output| output.status.success())
+            .unwrap_or(false)
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl UpgradePlatform for MacosPlatform {
+    fn run_version(&self, executable: &Path) -> Result<String, RunError> {
+        self.run_as_user(executable, &["--version"])
+    }
+
+    fn run_inspect(&self, executable: &Path, data_root: &Path) -> Result<InspectResult, RunError> {
+        let data_root = data_root.to_string_lossy().into_owned();
+        let output = self.run_as_user(
+            executable,
+            &["daemon", "inspect", "--data-root", &data_root, "--json"],
+        )?;
+        parse_inspect(output.as_bytes()).map_err(|error| RunError::new(&error.code, error.message))
+    }
+
+    /// 对齐 TS `prepareCandidate`：尽力把解包目录 chown 安装用户，再以安装用户 ad-hoc 重签
+    /// （先 `--verify`，不通过才 `--force --sign -`；幂等）。
+    fn prepare_candidate(&self, executable: &Path) -> Result<(), RunError> {
+        if let Some(directory) = executable.parent() {
+            let _ =
+                std::os::unix::fs::chown(directory, Some(self.account.uid), Some(self.account.gid));
+        }
+        let path = executable.to_string_lossy().into_owned();
+        if self
+            .run_as_user(Path::new("codesign"), &["--verify", "--verbose=2", &path])
+            .is_ok()
+        {
+            return Ok(());
+        }
+        self.run_as_user(Path::new("codesign"), &["--force", "--sign", "-", &path])?;
+        self.run_as_user(Path::new("codesign"), &["--verify", "--verbose=2", &path])?;
+        Ok(())
+    }
+
+    fn reload_service(&self) -> Result<(), RunError> {
+        let plist = self.plist_path();
+        if self.is_loaded() {
+            self.run_launchctl(&["bootout", "system", &plist])?;
+        }
+        self.run_launchctl(&["bootstrap", "system", &plist])
+    }
+
+    fn restart_service(&self, service_name: &str) -> Result<(), RunError> {
+        self.run_launchctl(&["kickstart", "-k", &format!("system/{service_name}")])
+    }
+
+    fn service_definition_path(&self, deployment: &str) -> String {
+        service::daemon_service_path(deployment)
+    }
+
+    fn service_name(&self, deployment: &str) -> String {
+        format!("com.beecodeai.daemon.{deployment}")
+    }
+
+    fn now(&self) -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|value| value.as_millis() as u64)
+            .unwrap_or(0)
+    }
+
+    fn sleep(&self, ms: u64) {
+        std::thread::sleep(Duration::from_millis(ms));
+    }
 }
 
 pub struct HostUpgrader {
@@ -481,7 +647,7 @@ impl HostUpgrader {
         service::restore_service_definition(&service_path)?;
         self.platform.reload_service()?;
         self.platform
-            .restart_service(&service::linux_service_name(&self.deployment))?;
+            .restart_service(&self.platform.service_name(&self.deployment))?;
         Ok(())
     }
 

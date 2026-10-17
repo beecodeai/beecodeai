@@ -579,6 +579,93 @@ fn windows_command_line_quotes_backslashes_and_quotes_for_round_trip() {
     );
 }
 
+// ─── hostSync 合同 fixture（与 server test 同一份，禁止分叉）─────────
+
+#[test]
+fn host_sync_contract_fixture_drives_client() {
+    use crate::host::sync::post_host_sync;
+    use beecodeai_host_protocol::{HostSyncRequest, SyncOutcome, SyncStatus};
+    use serde_json::Value;
+
+    let raw = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../server/tests/fixtures/host-sync.contract.json"
+    ));
+    let fixture: Value = serde_json::from_str(raw).expect("hostSync fixture must be valid JSON");
+    assert_eq!(fixture["endpoint"], "daemon/hostSync");
+    assert_eq!(fixture["auth"]["scheme"], "Computer");
+    let required: Vec<&str> = fixture["request"]["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|value| value.as_str().unwrap())
+        .collect();
+    assert!(required.contains(&"installedBuildId") && required.contains(&"status"));
+    for build in [
+        fixture["builds"]["installed"].as_str().unwrap(),
+        fixture["builds"]["target"].as_str().unwrap(),
+    ] {
+        assert_eq!(build.len(), 27, "buildId {build}");
+        assert_eq!(&build[14..15], "-");
+        assert!(build[..14].chars().all(|c| c.is_ascii_digit()));
+        assert!(build[15..].chars().all(|c| c.is_ascii_hexdigit()));
+    }
+    assert_eq!(fixture["sha256"].as_str().unwrap().len(), 64);
+
+    for scenario in fixture["scenarios"].as_array().unwrap() {
+        let name = scenario["name"].as_str().unwrap();
+        let request_json = &scenario["request"];
+        let installed_build = request_json["installedBuildId"].as_str().map(str::to_owned);
+        let status = match request_json["status"].as_str().unwrap() {
+            "ok" => SyncStatus::Ok,
+            "failed" => SyncStatus::Failed,
+            other => panic!("unknown status {other}"),
+        };
+        let last_error = request_json["lastError"].as_str().map(str::to_owned);
+        let response = serde_json::to_string(&scenario["response"]).unwrap();
+        let transport = ScriptedTransport::new(vec![Scripted::Response(200, response)]);
+        let attempt = post_host_sync(
+            &transport,
+            &connection(),
+            HostSyncRequest::new(installed_build, status, last_error),
+        );
+        let sent: Value = serde_json::from_str(&attempt.body).unwrap();
+        assert_eq!(&sent, request_json, "scenario {name} request body");
+        {
+            let calls = transport.calls.lock().unwrap();
+            assert_eq!(calls[0].1, format!("Computer {}", valid_token(1)));
+        }
+        let action = scenario["response"]["action"].as_str().unwrap();
+        match attempt.outcome.expect("scenario outcome") {
+            SyncOutcome::None => assert_eq!(action, "none", "scenario {name}"),
+            SyncOutcome::Install(plan) => {
+                assert_eq!(action, "install", "scenario {name}");
+                assert_eq!(
+                    plan.build_id,
+                    scenario["response"]["buildId"].as_str().unwrap()
+                );
+                assert_eq!(
+                    plan.sha256,
+                    scenario["response"]["sha256"].as_str().unwrap()
+                );
+            }
+        }
+    }
+
+    for (code, entry) in fixture["errors"].as_object().unwrap() {
+        let http_status = entry["httpStatus"].as_u64().unwrap() as u16;
+        let body = format!(r#"{{"code":"{code}","message":"boom"}}"#);
+        let transport = ScriptedTransport::new(vec![Scripted::Response(http_status, body)]);
+        let attempt = post_host_sync(
+            &transport,
+            &connection(),
+            HostSyncRequest::new(None, SyncStatus::Ok, None),
+        );
+        let error = attempt.outcome.expect_err("error scenario");
+        assert_eq!(error.code, *code, "error code for {code}");
+    }
+}
+
 // ─── T2 Linux host 单测 ─────────────────────────────────────────────
 
 #[cfg(target_os = "linux")]
@@ -906,6 +993,9 @@ mod linux_host_tests {
         }
         fn service_definition_path(&self, _deployment: &str) -> String {
             self.service_path.clone()
+        }
+        fn service_name(&self, _deployment: &str) -> String {
+            "beecodeai-daemon-shadowtest".to_owned()
         }
         fn now(&self) -> u64 {
             let mut clock = self.clock.lock().unwrap();

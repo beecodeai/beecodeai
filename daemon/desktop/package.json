@@ -6,6 +6,7 @@
     "test": "npm run format:check && node --test scripts/build-windows.test.mjs scripts/rust-targets.test.mjs src-tauri/windows/installer-contract.test.mjs",
     "format:check": "cargo fmt --manifest-path src-tauri/Cargo.toml --check && cargo fmt --manifest-path host-protocol/Cargo.toml --check",
     "test:rust:protocol": "cargo test --manifest-path host-protocol/Cargo.toml",
+    "test:rust:host": "cargo test --manifest-path src-tauri/Cargo.toml --no-default-features",
     "test:rust:compile-windows": "node scripts/test-rust.mjs compile-windows",
     "test:rust:windows": "node scripts/test-rust.mjs windows",
     "dev": "vite",

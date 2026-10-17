@@ -24,12 +24,9 @@ import {
   MacOSHostService,
   type MacOSHostServiceDependencies,
   macosHostLastError,
-  parseHostConfig,
-  readHostConfigAt,
   readMacOSHostStatus,
   resolveHostPaths,
   resolveLinuxAccountByUid,
-  serializeHostConfig,
 } from '../../src/cli/host'
 
 const SAMPLE_CONFIG = {
@@ -142,43 +139,6 @@ describe('generateHostTimerFile', () => {
     expect(content).toMatch(/^AccuracySec=1s$/m)
     expect(content).toMatch(/^Unit=beecodeai-host-v6.service$/m)
     expect(content).toMatch(/^WantedBy=timers.target$/m)
-  })
-})
-
-describe('host connection config', () => {
-  const config = { ...SAMPLE_CONFIG, deployment: 'v6', dataRoot: '/home/alice/.beecodeai-v6' }
-
-  it('round-trips through serialize/parse', () => {
-    expect(parseHostConfig(serializeHostConfig(config))).toEqual(config)
-  })
-
-  it('rejects a token that does not encode the computerId', () => {
-    expect(() =>
-      parseHostConfig(
-        JSON.stringify({
-          ...config,
-          computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-        }),
-      ),
-    ).toThrow()
-  })
-
-  it('rejects a relative dataRoot', () => {
-    expect(() => parseHostConfig(JSON.stringify({ ...config, dataRoot: '.beecodeai-v6' }))).toThrow(
-      /dataRoot must be an absolute path/,
-    )
-  })
-
-  it('reads a config file and reports a missing one explicitly', () => {
-    const tempDir = mkdtempSync(join(tmpdir(), 'beecodeai-host-config-'))
-    const path = join(tempDir, 'host.json')
-    try {
-      expect(() => readHostConfigAt(path)).toThrow(/host connection config is missing/)
-      writeFileSync(path, serializeHostConfig(config))
-      expect(readHostConfigAt(path)).toEqual(config)
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true })
-    }
   })
 })
 
@@ -431,8 +391,14 @@ describe('generateHostLaunchDaemonPlist', () => {
     expect(plist).not.toContain('UserName')
     expect(plist).not.toContain('GroupName')
     expect(plist).toContain(
-      '<string>/usr/local/libexec/beecodeai-host-v6/beecodeai</string>\n\t\t<string>daemon</string>\n\t\t<string>host</string>\n\t\t<string>--data-root</string>\n\t\t<string>/Users/alice/.beecodeai-v6</string>',
+      '<string>/usr/local/libexec/beecodeai-host-v6/beecodeai</string>\n\t\t<string>--daemon-host</string>\n\t\t<string>--data-root</string>\n\t\t<string>/Users/alice/.beecodeai-v6</string>',
     )
+    expect(plist).toContain(
+      '<key>WorkingDirectory</key>\n\t<string>/Users/alice/.beecodeai-v6</string>',
+    )
+    expect(plist).toContain('<key>PATH</key>\n\t\t\t<string>/usr/bin:/bin:/usr/sbin:/sbin</string>')
+    expect(plist).not.toContain('BUN_FEATURE_FLAG_NO_ORPHANS')
+    expect(plist).not.toContain('BEECODEAI_ENV')
   })
 })
 
@@ -496,14 +462,14 @@ describe('MacOSHostService', () => {
     const { operations, dependencies } = createDependencies()
     const result = await new MacOSHostService('v6', dependencies).install(input)
 
-    expect(result).toEqual({ binary, plist, config })
+    expect(result).toEqual({ binary, plist, config, active: true })
     expect(operations).toEqual([
       { kind: 'copy', path: `${input.sourceExecutable}->${binary}` },
       { kind: 'codesign', path: binary },
       { kind: 'write', path: plist, mode: 0o644 },
       { kind: 'write', path: config, mode: 0o600 },
-      { kind: 'launchctl', args: ['bootstrap', 'system', plist] },
       { kind: 'launchctl', args: ['enable', 'system/com.beecodeai.host.v6'] },
+      { kind: 'launchctl', args: ['bootstrap', 'system', plist] },
     ])
   })
 
@@ -522,8 +488,28 @@ describe('MacOSHostService', () => {
       { kind: 'write', path: plist, mode: 0o644 },
       { kind: 'write', path: config, mode: 0o600 },
       { kind: 'launchctl', args: ['bootout', 'system', plist] },
-      { kind: 'launchctl', args: ['bootstrap', 'system', plist] },
       { kind: 'launchctl', args: ['enable', 'system/com.beecodeai.host.v6'] },
+      { kind: 'launchctl', args: ['bootstrap', 'system', plist] },
+    ])
+  })
+
+  it('keeps the plist and disables the job with start:false', async () => {
+    const { operations, dependencies, existing, loaded } = createDependencies()
+    // 已加载的旧 job：start:false 先 bootout，再持久 disable；plist 保留给 start() 拉起。
+    loaded.add('com.beecodeai.host.v6')
+
+    const result = await new MacOSHostService('v6', dependencies).install(input, { start: false })
+
+    expect(result).toEqual({ binary, plist, config, active: false })
+    expect(existing.has(plist)).toBe(true)
+    expect(loaded.has('com.beecodeai.host.v6')).toBe(false)
+    expect(operations).toEqual([
+      { kind: 'copy', path: `${input.sourceExecutable}->${binary}` },
+      { kind: 'codesign', path: binary },
+      { kind: 'write', path: plist, mode: 0o644 },
+      { kind: 'write', path: config, mode: 0o600 },
+      { kind: 'launchctl', args: ['bootout', 'system', plist] },
+      { kind: 'launchctl', args: ['disable', 'system/com.beecodeai.host.v6'] },
     ])
   })
 
@@ -613,12 +599,14 @@ describe('readMacOSHostStatus', () => {
       timerActive: true,
       serviceActive: null,
       installedBuildId: 'build-9',
+      binaryBuildId: 'build-9',
       lastError: 'download failed: HTTP 404',
       upgradePending: true,
     })
     expect(calls).toEqual([
       'loaded:com.beecodeai.host.v6',
       'build:/Users/alice/.beecodeai-v6/bin/beecodeai',
+      'build:/usr/local/libexec/beecodeai-host-v6/beecodeai',
       'error:com.beecodeai.host.v6:/Users/alice/.beecodeai-v6/logs',
     ])
   })
@@ -633,6 +621,7 @@ describe('readMacOSHostStatus', () => {
     expect(report.lastError).toBeNull()
     expect(report.timerActive).toBe(false)
     expect(report.installedBuildId).toBeNull()
+    expect(report.binaryBuildId).toBeNull()
   })
 })
 

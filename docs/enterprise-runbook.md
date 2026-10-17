@@ -322,7 +322,7 @@ daemon logs 实际读取：
     /usr/local/libexec/beecodeai-host-<代号>/beecodeai       # root host 副本（不随远程升级替换）
     /etc/beecodeai/beecodeai-host-<代号>.json                # root-owned 连接事实副本（0600）
 
-host 以 root 运行、每 10s 跑一次 daemon host --data-root ~/.beecodeai-<代号>；daemon 以安装用户运行。
+host 以 root 运行、每 10s 跑一次 beecodeai-desktop --daemon-host --data-root ~/.beecodeai-<代号>（cwd=dataRoot）；daemon 以安装用户运行。
 
     launchctl print system/com.beecodeai.host.<代号>                # 查看 host（RunAtLoad / StartInterval / 无 KeepAlive）
     launchctl print system/com.beecodeai.daemon.<代号>              # 查看 daemon

@@ -15,8 +15,10 @@ import test, { after } from "node:test";
 import { gunzipSync } from "node:zlib";
 import {
 	assertLinuxHostToolchain,
+	assertMacosHostToolchain,
 	buildLinuxHosts,
 	LINUX_HOST_TARGETS,
+	MACOS_HOST_TARGETS,
 	packageDaemonArtifacts,
 	packageRuntimeTestBundle,
 	saveServerImage,
@@ -151,7 +153,7 @@ test("rejects a Linux target without the beecodeai-desktop host artifact", () =>
 				targets: ["linux-arm64"],
 				createdAt: 1789000000000,
 			}),
-		/Linux target linux-arm64 requires a beecodeai-desktop host artifact/,
+		/Host target linux-arm64 requires a beecodeai-desktop host artifact/,
 	);
 });
 
@@ -179,6 +181,16 @@ test("publishes canonical macOS facts in metadata.json", () => {
 		})}\n`,
 	);
 
+	const hostBinary = join(testRoot, "macos-host-beecodeai-desktop");
+	writeFileSync(hostBinary, "mac host\n", { mode: 0o755 });
+	const hostAudit = {
+		buildId: "20260818000000-123456789abc",
+		arch: "arm64",
+		file: "beecodeai-desktop",
+		sha256: sha256(hostBinary),
+		size: statSync(hostBinary).size,
+	};
+
 	const metadata = packageDaemonArtifacts({
 		buildId: "20260818000000-123456789abc",
 		gitSha: "123456789abcdef0123456789abcdef012345678",
@@ -186,6 +198,7 @@ test("publishes canonical macOS facts in metadata.json", () => {
 		outputDir,
 		releaseDir,
 		targets: ["macos-arm64"],
+		desktopByTarget: { "macos-arm64": { binaryPath: hostBinary, audit: hostAudit } },
 		createdAt: 1789000000000,
 	});
 
@@ -198,6 +211,19 @@ test("publishes canonical macOS facts in metadata.json", () => {
 	assert.equal(metadata.targets[0].arch, "arm64");
 	assert.equal(metadata.targets[0].file, "beecodeai-macos-arm64.zip");
 	assert.equal(metadata.targets[0].format, "zip");
+	const archive = join(outputDir, "beecodeai-macos-arm64.zip");
+	const entries = execFileSync("unzip", ["-Z1", archive], { encoding: "utf8" })
+		.trim()
+		.split("\n")
+		.sort();
+	assert.deepEqual(entries, ["beecodeai", "beecodeai-desktop"]);
+	assert.deepEqual(metadata.targets[0].desktop, {
+		file: "beecodeai-desktop",
+		sha256: hostAudit.sha256,
+		size: hostAudit.size,
+		buildId: hostAudit.buildId,
+		arch: "arm64",
+	});
 });
 
 test("publishes Windows as a raw daemon exe plus Setup and validates the desktop audit", () => {
@@ -377,6 +403,42 @@ test("fails clearly when a Linux host toolchain prerequisite is missing", () => 
 	);
 	assert.doesNotThrow(() =>
 		assertLinuxHostToolchain(["linux-x64", "linux-arm64"], toolchainSpawn()),
+	);
+});
+
+test("maps macOS host targets and requires zig 0.15.x", () => {
+	assert.deepEqual(MACOS_HOST_TARGETS["macos-arm64"], {
+		triple: "aarch64-apple-darwin",
+		arch: "arm64",
+	});
+	const source = readFileSync(resolve("deploy/build-products.mjs"), "utf8");
+	assert.match(source, /export function buildMacHosts\(/);
+	assert.match(source, /MACOSX_DEPLOYMENT_TARGET: MACOS_DEPLOYMENT_TARGET/);
+	assert.match(source, /CARGO_ZIGBUILD_ZIG_COMMAND: zig/);
+
+	const macSpawn =
+		({ zigVersion = "0.15.1", missing = new Set() } = {}) =>
+		(command, args) => {
+			if (command === "cargo-zigbuild")
+				return missing.has("cargo-zigbuild") ? { error: new Error("nf") } : { status: 0 };
+			if (command === "zig" || command === "/opt/zig")
+				return { status: 0, stdout: zigVersion + "\n" };
+			if (command === "which") return { status: 0, stdout: "/opt/zig\n" };
+			if (command === "rustup" && args[0] === "target")
+				return {
+					status: 0,
+					stdout: missing.has("target") ? "" : "aarch64-apple-darwin\n",
+				};
+			return { error: new Error("unexpected command: " + command) };
+		};
+	assert.doesNotThrow(() => assertMacosHostToolchain(["macos-arm64"], macSpawn()));
+	assert.throws(
+		() => assertMacosHostToolchain(["macos-arm64"], macSpawn({ zigVersion: "0.17.0" })),
+		/zig 0\.15\.x/,
+	);
+	assert.throws(
+		() => assertMacosHostToolchain(["macos-arm64"], macSpawn({ missing: new Set(["target"]) })),
+		/rust target aarch64-apple-darwin/,
 	);
 });
 
