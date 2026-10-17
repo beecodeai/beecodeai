@@ -131,16 +131,17 @@ function MarkdownImage({
   }, [fileAccessPaths, filename, src])
 
   if (unavailable) {
-    const fallback = <span className="text-sm text-muted-foreground">无法预览此图片</span>
-    // 保留点击入口：附件图片只能从这里进入预览与下载。
-    if (!onResolvedClick || !resolvedSrc) return fallback
+    // 保留点击入口：附件图片只能从这里进入预览与下载；可点时用既有可点内联样式，让用户看得出能点。
+    if (!onResolvedClick || !resolvedSrc) {
+      return <span className="text-sm text-muted-foreground">无法预览此图片</span>
+    }
     return (
       <button
         type="button"
-        className="not-prose p-0 border-0 bg-transparent"
+        className="not-prose cursor-pointer border-0 bg-transparent p-0 text-sm text-primary underline hover:opacity-80 active:opacity-75"
         onClick={() => onResolvedClick(resolvedSrc)}
       >
-        {fallback}
+        无法预览此图片
       </button>
     )
   }
