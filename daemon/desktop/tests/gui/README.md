@@ -4,6 +4,10 @@
 （tauri-driver + msedgedriver，见提案 §3.8）。复用 `webapp/scripts/appium-ios/` 的
 「按需安装 webdriverio」模式。
 
+> Windows 真实层截图来自 **devtools harness 构建**（`BEECODEAI_DEVTOOLS=1` → `--features gui,devtools`），
+> 不是生产 setup 包；生产包默认不带 devtools。capability 必须含 `browserName: "wry"`，
+> 否则 tauri-driver 不会把 app 交给 msedgedriver 启动（表现为 POST /session 超时、app 从不启动）。
+
 ## 前置
 
 Linux：

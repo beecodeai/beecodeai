@@ -9,6 +9,9 @@ edition = "2021"
 default = []
 # GUI：Windows 发布与 Linux 测试构建显式开启；headless（Linux/macOS 发布）关闭。
 gui = ["dep:tauri", "dep:tauri-plugin-single-instance", "dep:tauri-build"]
+# 仅 GUI harness 构建开启：Tauri release 默认关 devtools，WebView2 WebDriver attach 需要它。
+# 生产 setup 包不带此 feature。
+devtools = ["gui", "tauri/devtools"]
 
 [dependencies]
 beecodeai-host-protocol = { path = "../host-protocol" }

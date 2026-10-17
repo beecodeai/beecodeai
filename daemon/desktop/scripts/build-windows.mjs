@@ -119,7 +119,7 @@ try {
       "--",
       "--locked",
       "--features",
-      "gui",
+      process.env.BEECODEAI_DEVTOOLS === '1' ? 'gui,devtools' : 'gui',
     ],
     buildEnv,
   )
