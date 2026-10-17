@@ -92,6 +92,9 @@ let taskSession = acceptance
 let taskSearch = false
 let searchManagement = false
 let searchManagementState = 'normal'
+let searchManagementAvailable = null
+let searchManagementActiveIndex = null
+let searchManagementConfigError = null
 let searchRebuildFailed = false
 let searchRebuildSucceeded = false
 let searchRebuildNoProgress = false
@@ -886,6 +889,9 @@ const server = http
       taskSearch = false
       searchManagement = false
       searchManagementState = 'normal'
+      searchManagementAvailable = null
+      searchManagementActiveIndex = null
+      searchManagementConfigError = null
       searchRebuildFailed = false
       searchRebuildSucceeded = false
       searchRebuildNoProgress = false
@@ -1048,6 +1054,11 @@ const server = http
     if (req.url === '/__test/search-management') {
       searchManagement = true
       searchManagementState = String(params.state ?? 'normal')
+      searchManagementAvailable = params.available === undefined ? null : Boolean(params.available)
+      searchManagementActiveIndex =
+        params.activeIndex === undefined ? null : Boolean(params.activeIndex)
+      searchManagementConfigError =
+        params.configError === undefined ? null : String(params.configError)
       searchRebuildFailed = Boolean(params.rebuildFailed)
       searchRebuildSucceeded = Boolean(params.rebuildSucceeded)
       searchRebuildNoProgress = Boolean(params.rebuildNoProgress)
@@ -1605,15 +1616,17 @@ const server = http
       const rebuilding = searchManagementState === 'rebuilding'
       const failed = searchRebuildFailed
       const succeeded = searchRebuildSucceeded
+      const available = searchManagementAvailable ?? searchManagementState !== 'unavailable'
+      const activeIndex = searchManagementActiveIndex ?? searchManagementState !== 'unavailable'
       return send(res, 200, {
         state: searchManagementState,
         meilisearch: {
-          available: searchManagementState !== 'unavailable',
-          version: searchManagementState === 'unavailable' ? null : '1.53.1',
-          activeIndex: searchManagementState !== 'unavailable',
-          documentCount: searchManagementState === 'unavailable' ? 0 : 64_382,
+          available,
+          version: available ? '1.53.1' : null,
+          activeIndex,
+          documentCount: activeIndex ? 64_382 : 0,
           indexName: searchConfig?.indexName ?? 'tasks',
-          configError: null,
+          configError: searchManagementConfigError,
         },
         outbox: {
           pendingDocuments: searchManagementState === 'degraded' ? 27 : rebuilding ? 12 : 0,

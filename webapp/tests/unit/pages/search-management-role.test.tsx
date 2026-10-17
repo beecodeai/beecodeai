@@ -83,3 +83,83 @@ describe('Search management role gating', () => {
     expect(await screen.findByText('搜索配置')).toBeInTheDocument()
   })
 })
+
+describe('Search management unavailable copy', () => {
+  function respond(
+    overrides: Partial<SearchStatusResponse['meilisearch']>,
+    state: SearchStatusResponse['state'] = 'unavailable',
+  ): void {
+    const base = statusResponse()
+    status.mockResolvedValue({
+      ...base,
+      state,
+      meilisearch: { ...base.meilisearch, ...overrides },
+    })
+  }
+
+  it('shows a neutral missing-index state when Meilisearch is reachable without an index', async () => {
+    runtime.user = SUPER
+    respond({ activeIndex: false, documentCount: 0 })
+    renderPage()
+
+    expect(await screen.findByRole('heading', { name: '索引尚未建立' })).toBeInTheDocument()
+    expect(screen.getByText('尚未建立')).toBeInTheDocument()
+    expect(screen.getByText('1.53.1')).toBeInTheDocument()
+    expect(screen.getByText('0 篇')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '不可用' })).not.toBeInTheDocument()
+  })
+
+  it('shows missing configuration as an unconfigured state, not a fault', async () => {
+    runtime.user = SUPER
+    respond({
+      available: false,
+      version: null,
+      activeIndex: false,
+      documentCount: 0,
+      configError: 'missing',
+    })
+    renderPage()
+
+    expect(await screen.findByRole('heading', { name: '未配置' })).toBeInTheDocument()
+    expect(screen.getAllByText('未配置').length).toBeGreaterThan(1)
+    expect(screen.getByText('未知')).toBeInTheDocument()
+    expect(screen.getByText('—')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '不可用' })).not.toBeInTheDocument()
+  })
+
+  it('shows an invalid index configuration as a configuration error', async () => {
+    runtime.user = SUPER
+    respond({
+      available: false,
+      version: null,
+      activeIndex: false,
+      documentCount: 0,
+      configError: 'invalid',
+    })
+    renderPage()
+
+    expect(await screen.findByRole('heading', { name: '配置有误' })).toBeInTheDocument()
+    expect(screen.getAllByText('配置有误').length).toBeGreaterThan(1)
+    expect(screen.getByText('未知')).toBeInTheDocument()
+    expect(screen.getByText('—')).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '不可用' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the outage copy for a real connection failure', async () => {
+    runtime.user = SUPER
+    respond({
+      available: false,
+      version: null,
+      activeIndex: false,
+      documentCount: 0,
+      configError: null,
+    })
+    renderPage()
+
+    expect(await screen.findByRole('heading', { name: '不可用' })).toBeInTheDocument()
+    expect(screen.getByText('无法连接搜索服务；任务和事件仍可正常使用。')).toBeInTheDocument()
+    expect(screen.getByText('不可达')).toBeInTheDocument()
+    expect(screen.getByText('未知')).toBeInTheDocument()
+    expect(screen.getByText('—')).toBeInTheDocument()
+  })
+})
