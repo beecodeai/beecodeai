@@ -194,6 +194,9 @@ async function waitForSurvivors(
  * preserveDirectChildren 保留它的直接子进程（真正的 app-server），只清更深一层
  * 的工具/命令后代。
  *
+ * 代价：app-server 的长生命周期子进程（例如将来的 MCP server）会被一并清掉；
+ * 当前 codex 配置没有这类进程，且工具链路会自愈（窗口 B 中断后再跑工具仍成功）。
+ *
  * rootParentPid 用于防御：root 崩溃后 pid 可能被复用，只有仍挂在预期父进程
  * 下的 root 才会被清理。
  */
