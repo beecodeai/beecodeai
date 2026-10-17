@@ -55,8 +55,7 @@ describe('CodeBuddy daemon API e2e script helpers', () => {
 
     expect(() => buildConfig({ DAEMON_URL: 'http://192.0.2.12:9628' })).toThrow(/local/i)
     expect(
-      buildConfig({ DAEMON_URL: 'http://192.0.2.12:9628', ALLOW_REMOTE_DAEMON_E2E: '1' })
-        .daemonUrl,
+      buildConfig({ DAEMON_URL: 'http://192.0.2.12:9628', ALLOW_REMOTE_DAEMON_E2E: '1' }).daemonUrl,
     ).toBe('http://192.0.2.12:9628')
   })
 

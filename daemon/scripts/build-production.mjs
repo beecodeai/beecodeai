@@ -46,7 +46,9 @@ function resolveGitSha() {
   }
   const match = /[0-9a-f]{40}/.exec(raw)
   if (match) return match[0]
-  throw new Error('Cannot resolve Git commit: no .git and git-commit.txt has no expanded commit hash')
+  throw new Error(
+    'Cannot resolve Git commit: no .git and git-commit.txt has no expanded commit hash',
+  )
 }
 
 const gitSha = resolveGitSha()

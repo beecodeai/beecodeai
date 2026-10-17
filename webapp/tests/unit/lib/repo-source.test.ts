@@ -29,10 +29,10 @@ describe('normalizeGitUrl', () => {
     expect(normalizeGitUrl('git@github.com:beecodeai/beecodeai.git')).toBe(
       'github.com/beecodeai/beecodeai',
     )
-    expect(normalizeGitUrl('https://GitHub.com/beecodeai/repo.git')).toBe('github.com/beecodeai/repo')
-    expect(normalizeGitUrl('ssh://git@gitlab.example.com/ops/x/')).toBe(
-      'gitlab.example.com/ops/x',
+    expect(normalizeGitUrl('https://GitHub.com/beecodeai/repo.git')).toBe(
+      'github.com/beecodeai/repo',
     )
+    expect(normalizeGitUrl('ssh://git@gitlab.example.com/ops/x/')).toBe('gitlab.example.com/ops/x')
     expect(normalizeGitUrl('file:///srv/git/repo')).toBe('/srv/git/repo')
     expect(normalizeGitUrl(null)).toBe('')
   })

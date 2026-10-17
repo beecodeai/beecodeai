@@ -123,7 +123,8 @@ describe('SystemEventCard', () => {
         workflowAction: 'approve-proposal',
         oldStage: 'discussing',
         newStage: 'developing',
-        content: '[@example](mention://agent/example) 请审查，[@code1](mention://agent/code1) 请修改',
+        content:
+          '[@example](mention://agent/example) 请审查，[@code1](mention://agent/code1) 请修改',
       },
       { onMentionClick },
     )
