@@ -9,8 +9,8 @@ export const BASH_LOGIN_EXEC_SCRIPT =
   'case "$1" in --stdout-stderr-fd3-fd4) shift; exec "$@" >&3 2>&4 ;; --stdout-fd3) shift; exec "$@" >&3 ;; --stdout-marker) marker=$2; shift 2; printf "%s" "$marker"; exec "$@" ;; --) shift; exec "$@" ;; *) exit 64 ;; esac'
 
 /** Product-owned bin directory that must lead PATH, before user/rc entries. */
-function productBinDir(platform: NodeJS.Platform): string {
-  return platform === 'win32' ? join(homedir(), '.local') : join(homedir(), '.local', 'bin')
+export function productBinDir(platform: NodeJS.Platform, home: string = homedir()): string {
+  return platform === 'win32' ? join(home, '.local') : join(home, '.local', 'bin')
 }
 
 /**

@@ -20,6 +20,9 @@ export const GITEA_SSO_SOURCE_NAME_KEY = 'BEECODEAI_SERVER_GITEA_SSO_SOURCE_NAME
 export const OIDC_CLIENT_ID_KEY = 'BEECODEAI_SERVER_OIDC_CLIENT_ID'
 export const OIDC_CLIENT_SECRET_KEY = 'BEECODEAI_SERVER_OIDC_CLIENT_SECRET'
 
+/** 设备凭据 RPC 只需要这 2 键（不耦合 OIDC client id/secret）。 */
+export const GITEA_DEVICE_CONNECTION_KEYS = [GITEA_URL_KEY, GITEA_SERVICE_TOKEN_KEY] as const
+
 /** 连接测试要求齐全的 5 键，顺序与「Git 配置」页字段一致。 */
 export const GITEA_CONNECTION_KEYS = [
   GITEA_URL_KEY,
@@ -95,4 +98,27 @@ export function readGiteaConfigFromRows(rows: ServerConfigRows): GiteaConfigRead
     (key) => LABEL_BY_KEY.get(key) ?? key,
   )
   return { values, missing }
+}
+
+export type GiteaDeviceConnectionConfig = {
+  giteaUrl: string
+  serviceToken: string
+  /** 生效值为空的键，按注册表 label 回传。 */
+  missing: string[]
+}
+
+/** 设备凭据 RPC 的 2 键读取（唯一读取点，与 5 键连接测试分开）。 */
+export async function readGiteaDeviceConnectionConfig(
+  orm: ServerOrm,
+  box: SecretBox,
+): Promise<GiteaDeviceConnectionConfig> {
+  const rows = await readServerConfigRows(orm, box)
+  const read = (key: string) => resolveServerConfigValue(key, rows, process.env).value.trim()
+  return {
+    giteaUrl: read(GITEA_URL_KEY),
+    serviceToken: read(GITEA_SERVICE_TOKEN_KEY),
+    missing: GITEA_DEVICE_CONNECTION_KEYS.filter((key) => read(key) === '').map(
+      (key) => LABEL_BY_KEY.get(key) ?? key,
+    ),
+  }
 }

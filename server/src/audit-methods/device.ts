@@ -6,6 +6,8 @@ const audited: readonly AuditMethod[] = [
   { method: 'computer/installConfig', targetType: 'computer', failureAudited: true },
   { method: 'computer/upgradeDaemon', targetType: 'computer', failureAudited: true },
   { method: 'computer/runtimeInstall', targetType: 'computer', failureAudited: true },
+  { method: 'computer/giteaConfigure', targetType: 'computer', failureAudited: true },
+  { method: 'computer/giteaClear', targetType: 'computer', failureAudited: true },
   {
     method: 'daemon/computer/enroll',
     targetType: 'computer',
@@ -30,6 +32,7 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'computer/skillList', reason: '纯读：不改变状态' },
   { method: 'computer/skillRead', reason: '纯读：不改变状态' },
   { method: 'computer/status', reason: '纯读：不改变状态' },
+  { method: 'computer/giteaStatus', reason: '纯读：不改变状态' },
 ]
 
 export const device: AuditDomain = { audited, excluded }

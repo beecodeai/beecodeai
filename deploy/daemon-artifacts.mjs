@@ -64,6 +64,39 @@ export function assertAsciiArtifactFileNames(metadata) {
 		if (!ARTIFACT_FILE_NAME_PATTERN.test(entry.file))
 			throw new Error(`App artifact file name must be ASCII: ${entry.file}`);
 	}
+	for (const entry of metadata.tools ?? []) {
+		if (!ARTIFACT_FILE_NAME_PATTERN.test(entry.file))
+			throw new Error(`Tea artifact file name must be ASCII: ${entry.file}`);
+	}
+}
+
+/** 把构建期取回的 tea 二进制落到 /dl 目录，并回算出 metadata.tools 条目。 */
+function materializeTools({ tools, outputDir }) {
+	const entries = [];
+	for (const tool of tools) {
+		const metadata = tool?.metadata;
+		const sourcePath = tool?.sourcePath;
+		if (!metadata || typeof metadata.file !== "string" || !sourcePath)
+			throw new Error("Tea tool entry needs { sourcePath, metadata.file }");
+		if (!existsSync(sourcePath))
+			throw new Error(`Tea tool source is missing: ${metadata.file}`);
+		const destination = join(outputDir, metadata.file);
+		copyFileSync(sourcePath, destination);
+		if (metadata.platform !== "windows") chmodSync(destination, 0o755);
+		const digest = sha256(destination);
+		if (metadata.sha256 && metadata.sha256 !== digest)
+			throw new Error(`Tea tool sha256 mismatch: ${metadata.file}`);
+		entries.push({
+			tool: metadata.tool ?? "tea",
+			version: metadata.version,
+			platform: metadata.platform,
+			arch: metadata.arch,
+			file: metadata.file,
+			sha256: digest,
+			size: statSync(destination).size,
+		});
+	}
+	return entries;
 }
 
 function sha256(path) {
@@ -260,10 +293,12 @@ export function packageDaemonArtifacts({
 	windowsDesktopPath,
 	windowsDesktopAuditPath,
 	skipWindowsSetup = false,
+	tools = [],
 	createdAt = Date.now(),
 }) {
 	rmSync(outputDir, { recursive: true, force: true });
 	mkdirSync(outputDir, { recursive: true });
+	const toolEntries = materializeTools({ tools, outputDir });
 	const packageRoot = mkdtempSync(join(dirname(outputDir), ".daemon-package-"));
 	let packaged;
 	try {
@@ -298,6 +333,7 @@ export function packageDaemonArtifacts({
 		createdAt,
 		targets: packaged.map((item) => item.metadata),
 		apps: [],
+		tools: toolEntries,
 	};
 	assertAsciiArtifactFileNames(metadata);
 	writeFileSync(

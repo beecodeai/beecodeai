@@ -47,9 +47,9 @@ describe('human-side computer/* RPC input contract', () => {
     expect(runContractCheck().fixtureMatchesDerived).toBe(true)
   })
 
-  it('enumerates every human-side computer/* method (13) with a non-empty key set', () => {
+  it('enumerates every human-side computer/* method (16) with a non-empty key set', () => {
     const { contract } = runContractCheck()
-    expect(humanComputerMethods).toHaveLength(13)
+    expect(humanComputerMethods).toHaveLength(16)
     expect(contract.methods.map((entry) => entry.method)).toEqual([...humanComputerMethods].sort())
     for (const entry of contract.methods) {
       expect(entry.required.length + entry.optional.length).toBeGreaterThan(0)

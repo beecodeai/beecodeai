@@ -17,6 +17,9 @@ daemon/codebuddy/authCancel
 daemon/codebuddy/authStart
 daemon/codebuddy/authStatus
 daemon/computer/verify
+daemon/gitea/clear
+daemon/gitea/configure
+daemon/gitea/status
 daemon/heavy/list
 daemon/heavy/start
 daemon/heavy/stop

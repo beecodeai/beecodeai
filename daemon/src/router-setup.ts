@@ -7,6 +7,7 @@ import {
   handleCodeBuddyAuthStatus,
 } from './handlers/codebuddy-auth'
 import { handleDaemonResource } from './handlers/daemon-resource'
+import { createGiteaHandlers } from './handlers/gitea'
 import { createHeavyHandlers, type HeavyOperations } from './handlers/heavy'
 import {
   createPerformanceListHandler,
@@ -47,6 +48,7 @@ export interface RouterSetupOptions {
   workfileOperations?: WorkfileOperations
   performance?: PerformanceHandlerDependencies
   getComputerIdentity?: () => { computerId: number; instanceId: string }
+  getComputerConfig?: () => { computerId: number; serverUrl: string } | null
 }
 
 const unavailable =
@@ -178,5 +180,13 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
       }
   router.register(Methods.workfile.validate, workfile.validate)
   router.register(Methods.workfile.read, workfile.read)
+
+  const gitea = createGiteaHandlers(() => {
+    const config = options.getComputerConfig?.()
+    return { serverUrl: config?.serverUrl ?? null }
+  })
+  router.register(Methods.gitea.configure, gitea.configure)
+  router.register(Methods.gitea.status, gitea.status)
+  router.register(Methods.gitea.clear, gitea.clear)
   return router
 }
