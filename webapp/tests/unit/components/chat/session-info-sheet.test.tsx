@@ -16,9 +16,9 @@ describe('SessionInfoSheet', () => {
         taskTitle="会话信息"
         repoName="beecodeai"
         agentId={53}
-        agentName="example"
+        agentName="agent-example"
         computerId={1}
-        computerName="example"
+        computerName="computer-example"
         reachability="online"
         desiredState="active"
         lastStatus="turn_running"
@@ -47,8 +47,8 @@ describe('SessionInfoSheet', () => {
     )
 
     expect(screen.getByRole('heading', { name: '会话信息' })).toBeInTheDocument()
-    expect(screen.getByText('example')).toBeInTheDocument()
-    expect(screen.getByText('example')).toBeInTheDocument()
+    expect(screen.getByText('agent-example')).toBeInTheDocument()
+    expect(screen.getByText('computer-example')).toBeInTheDocument()
     expect(screen.getByText('对话 3344')).toBeInTheDocument()
     expect(screen.getByText('电脑状态')).toBeInTheDocument()
     expect(screen.getByText('期望状态')).toBeInTheDocument()
@@ -74,9 +74,9 @@ describe('SessionInfoSheet', () => {
         taskTitle="会话信息"
         repoName="beecodeai"
         agentId={53}
-        agentName="example"
+        agentName="agent-example"
         computerId={1}
-        computerName="example"
+        computerName="computer-example"
         runtimeInfo={{
           runtime: 'codex',
           context: { status: 'unavailable', reason: 'no_data', message: '暂无上下文' },
@@ -95,8 +95,8 @@ describe('SessionInfoSheet', () => {
       [
         '任务：[会话信息](mention://task/43156)（beecodeai#43156）',
         '对话 ID：3344',
-        '智能体：example（ID：53）',
-        '电脑：example（ID：1）',
+        '智能体：agent-example（ID：53）',
+        '电脑：computer-example（ID：1）',
       ].join('\n'),
     )
   })
