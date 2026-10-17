@@ -19,6 +19,10 @@ export function buildPrompts({ agentId, first, second }) {
       `Remember the number ${first}. Run the command \`sleep 60\` in one tool call and wait for it to finish; only after it finishes, reply with ${first}.`,
     ),
     interruptContinue: mention(agentId, 'What number did I ask you to remember? Reply with it only.'),
+    interruptToolRecovery: mention(
+      agentId,
+      `Run the command \`sleep 2 && echo recovery-${second}\` and reply with its output only.`,
+    ),
     closeBefore: mention(
       agentId,
       `Remember the number ${first}, and reply with ${first} only.`,

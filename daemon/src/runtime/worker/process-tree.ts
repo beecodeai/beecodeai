@@ -187,15 +187,15 @@ async function waitForSurvivors(
  * 中断 rootPid 的全部后代进程（不含 rootPid 自身）：先 SIGTERM，短 grace 后
  * 仍存活者再 SIGKILL；有界多轮复查，覆盖 root 在清理期间又起的新后代。
  *
- * 按 pid 逐个发信号，而不是按进程组：codex app-server 用默认 spawn 启动，
- * 其工具子进程与本会话 worker 处于同一进程组，按组发信号会连本会话 worker
- * 和 app-server 一起杀掉。调用方传 rootPid = app-server pid，因此 app-server
- * 本体保留，只清掉它正在跑的工具后代。
+ * 按 pid 逐个发信号，而不是按进程组：codex 的 app-server 与本会话 worker 处于
+ * 同一进程组，按组发信号会连本会话 worker 和 app-server 一起杀掉。
+ *
+ * codex 调用方传 rootPid = codex.js wrapper（client.process.pid），并用
+ * preserveDirectChildren 保留它的直接子进程（真正的 app-server），只清更深一层
+ * 的工具/命令后代。
  *
  * rootParentPid 用于防御：root 崩溃后 pid 可能被复用，只有仍挂在预期父进程
- * 下的 root 才会被清理。preserveDirectChildren 用于 codex：client.process.pid
- * 是 codex.js wrapper，真正的 app-server 是它的直接子进程（要保留），工具/命令
- * 在更深一层。
+ * 下的 root 才会被清理。
  */
 export async function interruptDescendantProcesses(
   options: InterruptDescendantProcessesOptions = {},

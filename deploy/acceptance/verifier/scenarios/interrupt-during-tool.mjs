@@ -1,4 +1,9 @@
-import { createProcessProbe } from '../process-probe.mjs'
+import {
+  collectDescendants,
+  createProcessProbe,
+  isProcessAlive,
+  readProcessTable,
+} from '../process-probe.mjs'
 import {
   abortedResult,
   assertIdentityUnchanged,
@@ -20,11 +25,27 @@ export const name = 'interrupt-during-tool'
 
 // 题面时长 60s，停止预算 25s：25s < 60s，只有真被中断才会在预算内消失。
 const TOOL_COMMAND_PATTERN = /sleep\s+60\b/u
+const TOOL_RECOVERY_PATTERN = /sleep\s+2\b/u
 const TOOL_START_TIMEOUT_MS = 90_000
 const TOOL_STOP_BUDGET_MS = 25_000
 // 中断终态后连续 2s 无该会话新 frame，才判定「无迟到输出」。
 const QUIET_MS = 2_000
 const QUIET_TIMEOUT_MS = 15_000
+// codex.js wrapper fork 出的原生 app-server（vendor 二进制）；中断只杀它的后代。
+const NATIVE_APP_SERVER_PATTERN = /@openai\/codex-[^/]+\/vendor\//u
+
+function processChain(rootPid, pid, processes) {
+  const byPid = new Map(processes.map((entry) => [entry.pid, entry]))
+  const chain = []
+  let current = pid
+  while (current !== undefined && current !== rootPid) {
+    const entry = byPid.get(current)
+    if (!entry) break
+    chain.push({ pid: entry.pid, parentPid: entry.parentPid, command: entry.command })
+    current = entry.parentPid
+  }
+  return chain
+}
 
 export async function run(context, prompts) {
   const state = await createCaseTask(context)
@@ -39,6 +60,21 @@ export async function run(context, prompts) {
       match: TOOL_COMMAND_PATTERN,
       timeoutMs: TOOL_START_TIMEOUT_MS,
     })
+    // 记录被回收子树的父链与进程清单，证明杀的是工具后代而不是 app-server 本体。
+    const beforeTable = readProcessTable(process.platform)
+    const toolChains = started.map((entry) => ({
+      pid: entry.pid,
+      chain: processChain(process.pid, entry.pid, beforeTable),
+    }))
+    const appServerPid = toolChains
+      .flatMap((entry) => entry.chain)
+      .find((entry) => NATIVE_APP_SERVER_PATTERN.test(entry.command))?.pid
+    const appServerDescendants = appServerPid
+      ? [...collectDescendants(appServerPid, beforeTable)]
+          .map((pid) => beforeTable.find((entry) => entry.pid === pid))
+          .filter(Boolean)
+          .map((entry) => ({ pid: entry.pid, command: entry.command }))
+      : []
     const baseline = (await readIdentity(context, state)).identity
     const frameIndex = observer.frames.length
     const interrupt = await context.client.interruptSession(state.sessionId)
@@ -59,6 +95,12 @@ export async function run(context, prompts) {
         `Runtime tool processes survived interrupt: ${started.map((entry) => entry.pid).join(',')}`,
       )
     }
+    const killedPids = appServerDescendants
+      .filter((entry) => !isProcessAlive(entry.pid))
+      .map((entry) => entry.pid)
+    const survivedPids = appServerDescendants
+      .filter((entry) => isProcessAlive(entry.pid))
+      .map((entry) => entry.pid)
     // 无迟到输出：终态之后连续静默一段，再断言界后没有该轮继续输出（工具收尾 flush 允许）。
     await waitForSessionQuiet(observer, state.sessionId, {
       quietMs: QUIET_MS,
@@ -81,6 +123,26 @@ export async function run(context, prompts) {
       'continued TurnEnded',
       { fromIndex: continueFromIndex },
     )
+    // 副作用回归：中断后再跑一次真实工具，确认被回收的后代没有破坏工具链路。
+    const recoveryFromIndex = observer.frames.length
+    await postPrompt(context, state, prompts.interruptToolRecovery)
+    const recovery = await probe.waitForNewDescendants({
+      match: TOOL_RECOVERY_PATTERN,
+      timeoutMs: TOOL_START_TIMEOUT_MS,
+    })
+    await waitForAgentComment(
+      context,
+      state,
+      (content) => content.includes(`recovery-${context.second}`),
+      'recovery comment',
+    )
+    await waitForSessionEvent(
+      observer,
+      state.sessionId,
+      completedTurn,
+      'recovery TurnEnded',
+      { fromIndex: recoveryFromIndex },
+    )
     await assertIdentityUnchanged(context, state, baseline)
     return {
       taskId: state.taskId,
@@ -88,6 +150,13 @@ export async function run(context, prompts) {
       continuationId: continuation.id,
       toolCommand: started[0].command,
       toolPids: started.map((entry) => entry.pid),
+      recoveryCommand: recovery[0].command,
+      recoveryPids: recovery.map((entry) => entry.pid),
+      toolChains,
+      appServerPid,
+      appServerDescendants,
+      killedPids,
+      survivedPids,
       interrupt,
     }
   } finally {

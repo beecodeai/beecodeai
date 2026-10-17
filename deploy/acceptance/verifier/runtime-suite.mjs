@@ -42,7 +42,7 @@ const promptKeysByScenario = Object.freeze({
   kickoff: ['kickoff'],
   'follow-up-and-tool': ['followUpFirst', 'followUpSecond'],
   'interrupt-and-continue': ['interrupt', 'interruptContinue'],
-  'interrupt-during-tool': ['interruptTool', 'interruptContinue'],
+  'interrupt-during-tool': ['interruptTool', 'interruptContinue', 'interruptToolRecovery'],
   'close-and-resume': ['closeBefore', 'closeAfter'],
   'worker-crash-recovery': ['workerRemember', 'workerActive', 'workerAfter'],
   'daemon-crash-and-resume': ['daemonRemember', 'daemonActive', 'daemonAfter'],
