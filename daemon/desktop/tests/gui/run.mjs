@@ -118,6 +118,29 @@ try {
       check('唯一 desktop-nav（业务态）', (await navCount()) === 1)
       await art.screenshot(browser, '03-business')
 
+      // 窄窗：768 / 375，断言无 body 双滚动条
+      for (const [w, h, name] of [[768, 800, '07-narrow-768'], [375, 800, '08-narrow-375']]) {
+        await browser.setWindowSize(w, h)
+        await sleep(900)
+        check('无 body 双滚动条 ' + name, await browser.execute(() => document.documentElement.scrollHeight <= document.documentElement.clientHeight + 1))
+        await art.screenshot(browser, name)
+      }
+      await browser.setWindowSize(1280, 800)
+      await sleep(600)
+
+      // 业务子路由 reload：进入任务详情后刷新，仍在详情
+      const taskCards = await browser.$$("//button[contains(@aria-label, '打开任务')]")
+      if (taskCards.length > 0) {
+        await taskCards[0].click()
+        await waitClickable("//*[contains(., '讨论')]", 15000)
+        await sleep(1000)
+        const beforeReload = await browser.execute(() => document.body.innerText.slice(0, 200))
+        await browser.refresh()
+        await sleep(2000)
+        check('任务详情 reload 恢复', (await browser.execute(() => document.body.innerText.slice(0, 200))) === beforeReload)
+        await art.screenshot(browser, '09-task-detail-reload')
+      }
+
       const localNav = await browser.$('[data-testid="desktop-nav"] button[aria-label="本机"]')
       await localNav.click()
       await waitClickable("//h1[contains(., '本机')]", 15000)

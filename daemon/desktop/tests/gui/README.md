@@ -32,7 +32,9 @@ BEECODEAI_GUI_EMAIL=... BEECODEAI_GUI_PASSWORD=... \
 node daemon/desktop/tests/gui/run.mjs
 ```
 
-- 不传 `BEECODEAI_GUI_SERVER_URL` 时只截 SetupScreen 与控制面。
+- 不传 `BEECODEAI_GUI_SERVER_URL` 时只截 SetupScreen 与控制面（无业务态）。
 - 截图与 report.json 输出到 `artifacts/<runId>/`（gitignore）。
-- 断言：任意态唯一 `[data-testid="desktop-nav"]`；Setup/登录态任务/我的置灰不可点、本机可点；
-  `/desktop` 与业务子路由 reload 后仍在原路由；窗口三段式/窄窗布局。
+- 当前断言：Setup/登录/业务态唯一 `desktop-nav`；Setup 态任务/我的置灰、本机可点；
+  `/desktop` 与任务详情子路由 reload 后仍在原状态；768/375 窄窗与无 body 双滚动条。
+- **未覆盖**（需 daemon 安装到 GUI 可见的 data root）：控制面「运行中/已连接」、start/stop/restart 成功、
+  成功保存配置码、彻底退出。这些在 daemon 未安装时显示「需要配置」，不作为通过证据。

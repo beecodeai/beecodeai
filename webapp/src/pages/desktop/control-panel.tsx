@@ -61,9 +61,11 @@ export function ControlPanel() {
   const [busy, setBusy] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [actionLabel, setActionLabel] = useState<string | null>(null)
   const [quitOpen, setQuitOpen] = useState(false)
   const busyRef = useRef(false)
   busyRef.current = busy !== null
+  const errorRef = useRef<HTMLDivElement | null>(null)
 
   const refresh = useCallback(async () => {
     try {
@@ -85,6 +87,7 @@ export function ControlPanel() {
   const run = async (label: string, action: () => Promise<unknown>, success: string) => {
     if (busyRef.current) return
     setBusy(label)
+    setActionLabel(label)
     setFeedback(null)
     setActionError(null)
     try {
@@ -99,7 +102,16 @@ export function ControlPanel() {
   }
 
   const output = parseOutput(status?.output ?? '')
-  const displayError = status?.startup_error ?? actionError ?? loadError
+  const configured = status?.configured === true
+  const healthy = output.health === true
+  const actionName = actionLabel ? actionLabel.replace('正在', '').replace('…', '') : ''
+  const displayError =
+    status?.startup_error ??
+    (actionError ? (actionName ? actionName + '失败：' + actionError : actionError) : loadError)
+
+  useEffect(() => {
+    if (displayError && errorRef.current) errorRef.current.scrollIntoView({ block: 'center' })
+  }, [displayError])
 
   return (
     <div className="h-full overflow-y-auto">
@@ -163,7 +175,7 @@ export function ControlPanel() {
             <Button
               variant="secondary"
               className="flex-1"
-              disabled={busy !== null}
+              disabled={busy !== null || !configured || healthy}
               onClick={() => {
                 void run('正在启动…', () => controlPlane.startDaemon(), 'Daemon 已启动。')
               }}
@@ -173,7 +185,7 @@ export function ControlPanel() {
             <Button
               variant="secondary"
               className="flex-1"
-              disabled={busy !== null}
+              disabled={busy !== null || !configured || !healthy}
               onClick={() => {
                 void run('正在停止…', () => controlPlane.stopDaemon(), 'Daemon 已停止。')
               }}
@@ -183,7 +195,7 @@ export function ControlPanel() {
             <Button
               variant="secondary"
               className="flex-1"
-              disabled={busy !== null}
+              disabled={busy !== null || !configured}
               onClick={() => {
                 void run('正在重启…', () => controlPlane.restartDaemon(), 'Daemon 已重启。')
               }}
@@ -213,13 +225,17 @@ export function ControlPanel() {
           </p>
         ) : null}
         {displayError ? (
-          <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-3">
+          <div
+            ref={errorRef}
+            className="rounded-xl border border-destructive/40 bg-destructive/5 p-3"
+          >
             <p className="text-sm text-destructive">{displayError}</p>
-            {status?.startup_error && status.output ? (
-              <pre className="mt-2 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
-                {status.output}
+            <details className="mt-2">
+              <summary className="cursor-pointer text-xs text-muted-foreground">查看详情</summary>
+              <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all text-xs text-muted-foreground">
+                {status?.output || actionError || ''}
               </pre>
-            ) : null}
+            </details>
           </div>
         ) : null}
         {busy ? (
