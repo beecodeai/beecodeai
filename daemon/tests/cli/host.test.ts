@@ -471,6 +471,13 @@ describe('MacOSHostService', () => {
     sourceExecutable: '/Users/alice/.beecodeai-v6/bin/beecodeai',
     config: { ...SAMPLE_CONFIG, deployment: 'v6', dataRoot: '/Users/alice/.beecodeai-v6' },
   }
+  // 升级目标用不同的 dataRoot/config：只有内容不同，restore 断言才能区分「恢复基线」与「留下新内容」。
+  const inputB = {
+    dataRoot: '/Users/alice/.beecodeai-v6-next',
+    home: '/Users/alice',
+    sourceExecutable: '/Users/alice/.beecodeai-v6/bin/beecodeai',
+    config: { ...SAMPLE_CONFIG, deployment: 'v6', dataRoot: '/Users/alice/.beecodeai-v6-next' },
+  }
   const plist = '/Library/LaunchDaemons/com.beecodeai.host.v6.plist'
   const config = '/etc/beecodeai/beecodeai-host-v6.json'
   const binary = '/usr/local/libexec/beecodeai-host-v6/beecodeai'
@@ -606,7 +613,8 @@ describe('MacOSHostService', () => {
       return bootstrapCalls === 1 ? new Error('bootstrap failed') : null
     }
 
-    await expect(service.install(input)).rejects.toThrow(/bootstrap failed/)
+    // 升级用不同的 dataRoot/config，恢复断言才能区分「恢复了基线」还是「留下了新内容」。
+    await expect(service.install(inputB)).rejects.toThrow(/bootstrap failed/)
 
     expect(existing.has(plist)).toBe(true)
     expect(existing.has(config)).toBe(true)
@@ -624,10 +632,21 @@ describe('MacOSHostService', () => {
     const oldConfig = contents.get(config)
     operations.length = 0
 
-    // 写盘阶段失败：旧 job 未被 bootout，回滚不得再 bootstrap（会撞 already loaded）。
-    failures.failWrite = (path) => (path === config ? new Error('config write failed') : null)
-    await expect(service.install(input)).rejects.toThrow(/config write failed/)
+    // one-shot：安装写 config 失败，回滚恢复写 config 成功；旧 job 未被 bootout。
+    let configWrites = 0
+    failures.failWrite = (path) => {
+      if (path !== config) return null
+      configWrites += 1
+      return configWrites === 1 ? new Error('config write failed') : null
+    }
 
+    const error = await service.install(inputB).catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toContain('config write failed')
+    expect(error).not.toBeInstanceOf(AggregateError)
+    expect((error as Error).message).not.toContain('rollback failed')
+    // 旧 job 未被 bootout：回滚不得做 bootout/bootstrap（否则会 already loaded）。
     expect(operations.filter((op) => op.kind === 'launchctl')).toEqual([])
     expect(existing.has(plist)).toBe(true)
     expect(existing.has(config)).toBe(true)
@@ -649,9 +668,11 @@ describe('MacOSHostService', () => {
   })
 
   it('restores the previous files and reloads the previous job when a start:false upgrade fails', async () => {
-    const { dependencies, loaded, failures } = createDependencies()
+    const { dependencies, loaded, contents, failures } = createDependencies()
     const service = new MacOSHostService('v6', dependencies)
     await service.install(input)
+    const oldPlist = contents.get(plist)
+    const oldConfig = contents.get(config)
 
     let bootstrapCalls = 0
     failures.failLaunchctl = (args) => {
@@ -660,8 +681,10 @@ describe('MacOSHostService', () => {
       return null
     }
 
-    await expect(service.install(input, { start: false })).rejects.toThrow(/disable failed/)
+    await expect(service.install(inputB, { start: false })).rejects.toThrow(/disable failed/)
 
+    expect(contents.get(plist)).toBe(oldPlist)
+    expect(contents.get(config)).toBe(oldConfig)
     expect(loaded.has('com.beecodeai.host.v6')).toBe(true)
     expect(bootstrapCalls).toBe(1)
   })

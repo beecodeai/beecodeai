@@ -248,11 +248,10 @@ export class MacOSDaemonService {
     }
     if (rollbackErrors.length === 0 && wasActive && previousPlist !== null) {
       try {
-        // 旧 job 仍 active 时不能重复 bootstrap（会 already loaded）。
-        if (!(await this.dependencies.readActive())) {
-          await this.dependencies.runLaunchctl(['enable', `system/${this.label}`])
-          await this.dependencies.runLaunchctl(['bootstrap', this.domain, this.plistPath])
-        }
+        // 上面的 bootoutIfLoaded 已确保旧 job 不 active（waitForStopped 收敛或抛错），
+        // 因此直接重新加载；不再重复 readActive 判断（该分支在当前路径不可达）。
+        await this.dependencies.runLaunchctl(['enable', `system/${this.label}`])
+        await this.dependencies.runLaunchctl(['bootstrap', this.domain, this.plistPath])
       } catch (rollbackError) {
         rollbackErrors.push(rollbackError)
       }
