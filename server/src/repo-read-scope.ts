@@ -109,6 +109,7 @@ export const REPO_READ_SCOPE = {
   'modelProvider/reveal': { kind: 'none' },
   'modelProvider/update': { kind: 'none' },
   'modelProvider/selfTest': { kind: 'none' },
+  'oidc/ssoTicket': { kind: 'none' },
   'pullRequest/create': { kind: 'none' },
   'pullRequest/list': { kind: 'none' },
   'pullRequest/listComputers': { kind: 'none' },

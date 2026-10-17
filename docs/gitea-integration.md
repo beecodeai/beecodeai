@@ -59,3 +59,43 @@ adapter 的认证复用客户在 **daemon 主机**上用 Gitea CLI（`tea`）登
 - 无独立 merge-state：无法区分「冲突」与「被规则阻止」，统一显示「平台判定暂不可合并」。
 - `tea` 的 `insecure`（自签名 TLS）由 tea 自身处理，BeeCodeAI 不改其 TLS 行为。
 - `pr create` 不在本适配范围（另有任务）。
+
+## 作为 OIDC 登录源（BeeCodeAI 为 IdP）
+
+BeeCodeAI Server 是唯一身份源，Gitea 作为 OIDC RP。部署顺序是硬前置：
+
+1. **先上线 Server**：Gitea 的 `add-oauth` 会立即请求 discovery，token / userinfo 也由 Gitea 服务端发起，因此 Gitea 容器必须能访问 Server，`BEECODEAI_SERVER_PUBLIC_URL` 不能只有手机可达。
+2. 在「系统管理 → Git 配置」填 Gitea 地址、登录源名（默认 `beecodeai`）、OIDC 客户端 ID / 密钥；保存后立即生效，无需重启 Server。
+3. 在 Gitea 配登录源（无 REST API，只能 CLI 或管理后台）：
+
+```bash
+gitea admin auth add-oauth \
+  --name beecodeai \
+  --provider openidConnect \
+  --auto-discover-url "http://<server-host>:9630/.well-known/openid-configuration" \
+  --key "<client_id>" --secret "<client_secret>" \
+  --scopes openid,profile,email
+```
+
+`app.ini` 对应段：
+
+```ini
+[oauth2_client]
+ENABLE_AUTO_REGISTRATION = true
+USERNAME = preferred_username
+REGISTER_EMAIL_CONFIRM = false
+ACCOUNT_LINKING = disabled
+
+[service]
+DISABLE_REGISTRATION = true
+ALLOW_ONLY_INTERNAL_REGISTRATION = false
+```
+
+回调地址固定为 `{GITEA_URL}/user/oauth2/{源名}/callback`，Server 据此计算 OIDC `redirect_uri` 白名单；App 内 WebView 的登录入口 `{GITEA_URL}/user/oauth2/{源名}` 也已在交接白名单内。
+
+说明：
+
+- 自动建号写 `login_name = sub`（= BeeCodeAI `users.id`），`username = preferred_username`；`sub` 不可变，是身份锚点。
+- IdP 会话是 HMAC 签名 Cookie（HttpOnly / SameSite=Lax / 8 小时），不落库；用户停用后下一次校验即失效。
+- 凭据变更后 Server 自动重建 provider，无需重启；签名密钥 SecretBox 加密持久化，`/oauth/jwks` 重启不变。
+- Server 内存 adapter 重启会丢 in-flight 授权码，用户重新登录即可。
