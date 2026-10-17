@@ -486,48 +486,6 @@ const taskLifecycle =
     return taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, task)
   }
 
-export async function linkTasks(
-  tx: TaskTransaction,
-  changes: CommittedChangeSet,
-  taskId: number,
-  relatedTaskId: number,
-  author: Author,
-): Promise<void> {
-  const locked = await lockTaskRows(tx, [taskId, relatedTaskId])
-  const byId = new Map(locked.map((task) => [task.id, task]))
-  for (const id of [...new Set([taskId, relatedTaskId])])
-    if (!byId.has(id)) objectNotFound('task', id)
-  for (const id of [...byId.keys()].sort((left, right) => left - right)) {
-    const task = byId.get(id)
-    if (!task) throw new Error(`Task not found after lock: ${id}`)
-    const targetId = id === taskId ? relatedTaskId : taskId
-    if (!task.relatedIds.includes(targetId))
-      await recordTaskEvent(
-        tx,
-        { taskId: id, type: 'tasks_linked', relatedTaskId: targetId, author },
-        changes,
-      )
-  }
-}
-
-const taskLink: RpcHandler = async (ctx, raw) => {
-  const input = parse(
-    z.object({
-      id: z.number().int().positive(),
-      relatedId: z.number().int().positive(),
-    }),
-    raw,
-  )
-  await assertTaskAccess(ctx.deps.db.orm, await requireResourceActor(ctx), input.id)
-  const author = await Promise.resolve(resolveRequestAuthor(ctx))
-  await ctx.deps.committedChanges.transaction(ctx.deps.db.orm, (tx, changes) =>
-    linkTasks(tx, changes, input.id, input.relatedId, author),
-  )
-  ctx.deps.coordinator.wakeTask(input.id)
-  ctx.deps.coordinator.wakeTask(input.relatedId)
-  return { linked: true }
-}
-
 const taskTrigger: RpcHandler = async (ctx, raw) => {
   const input = parse(z.object({ id: z.number().int().positive() }), raw)
   await assertTaskAccess(ctx.deps.db.orm, await requireResourceActor(ctx), input.id)
@@ -555,7 +513,6 @@ export function registerWorkflowRoutes(register: Register) {
     'task/setAutoFollowUp': taskAuto,
     'task/close': taskLifecycle('close'),
     'task/reopen': taskLifecycle('reopen'),
-    'task/link': taskLink,
     'task/trigger': taskTrigger,
   }))
     register(method, handler)

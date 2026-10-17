@@ -10,7 +10,6 @@
  * beecodeai task reopen --id <id>
  * beecodeai task auto-follow-up --id <id> --disable
  * beecodeai task set-owner --id <id> [--user-id <id> | --clear]
- * beecodeai task link --id <id> --related-id <related>
  * beecodeai task events --id <id> [--from-id <id> --to-id <id>] [--max-tokens <n>]
  * beecodeai task trigger --id <id>
  *
@@ -481,23 +480,6 @@ export function registerTaskCommands(program: Command, services: CliCommandServi
         const result = await serverApiCall('task/setOwner', {
           id: opts.id,
           userId: opts.clear ? null : opts.userId,
-          ...currentAuthor(),
-        })
-        output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))
-      }),
-    )
-
-  // task link
-  task
-    .command('link')
-    .description('关联任务')
-    .requiredOption('--id <id>', '任务 ID', parseTaskId)
-    .requiredOption('--related-id <related>', '关联的任务 ID', parseTaskId)
-    .action(
-      withErrorHandling(async (opts: { id: number; relatedId: number }) => {
-        const result = await serverApiCall('task/link', {
-          id: opts.id,
-          relatedId: opts.relatedId,
           ...currentAuthor(),
         })
         output(result, (data) => pickFields(data as Record<string, unknown>, TASK_DETAIL_FIELDS))

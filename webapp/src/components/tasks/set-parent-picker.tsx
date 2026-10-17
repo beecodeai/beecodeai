@@ -104,7 +104,7 @@ export function SetParentPicker({ open, onClose, task }: SetParentPickerProps) {
   const emptyGuide =
     !loading && !loadError && candidateIds.length === 0 ? (
       <p className="pb-2 text-center text-[12px] leading-5 text-muted-foreground">
-        还没有关联任务。在评论里引用一个任务，或用 task link 关联后再来设置父任务
+        还没有关联任务。在评论里引用一个任务后再来设置父任务
       </p>
     ) : undefined
 
