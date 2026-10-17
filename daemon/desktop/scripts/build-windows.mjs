@@ -70,9 +70,9 @@ function run(command, args, env = process.env) {
 await run('npm', ['ci'])
 // 内嵌 webapp：构建 webapp 产物供 Tauri frontendDist 使用，并带同一 Build ID。
 await run('npm', ['ci', '--prefix', join(repoRoot, 'webapp')])
-await run('npm', ['--prefix', join(repoRoot, 'webapp'), 'run', 'build'], {
-  env: { ...process.env, BEECODEAI_BUILD_ID: buildId },
-})
+// 与下面 tauri build 共用 process.env，避免显式 env 复制在部分环境下解析不到 npm。
+process.env.BEECODEAI_BUILD_ID = buildId
+await run('npm', ['--prefix', join(repoRoot, 'webapp'), 'run', 'build'])
 // tauri-codegen reads tauri.conf.json at macro-expansion time. This Tauri CLI
 // version does not forward --config/TAURI_CONFIG to codegen, so write the
 // deployment identity into the config for the build and restore it in finally.
