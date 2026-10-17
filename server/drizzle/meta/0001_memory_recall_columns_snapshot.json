@@ -1,6 +1,6 @@
 {
-  "id": "670d7945-113c-4945-899b-363ab0b8353e",
-  "prevId": "00000000-0000-0000-0000-000000000000",
+  "id": "a43c8f58-a50f-4872-83fe-ac5ed7d11b1a",
+  "prevId": "670d7945-113c-4945-899b-363ab0b8353e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1659,6 +1659,30 @@
         },
         "deletedByUserId": {
           "name": "deletedByUserId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "firstRecalledAt": {
+          "name": "firstRecalledAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "firstRecalledTaskId": {
+          "name": "firstRecalledTaskId",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lastRecalledAt": {
+          "name": "lastRecalledAt",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lastRecalledTaskId": {
+          "name": "lastRecalledTaskId",
           "type": "integer",
           "primaryKey": false,
           "notNull": false

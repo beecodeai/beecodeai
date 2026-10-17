@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNull, or, sum } from 'drizzle-orm'
+import { and, asc, count, desc, eq, inArray, isNull, ne, notInArray, or, sum } from 'drizzle-orm'
 import { objectNotFound } from '../business-shared.js'
 import type { ServerOrm } from '../db/database.js'
 import { memoryEntries, taskEvents, tasks } from '../db/schema.js'
@@ -52,6 +52,10 @@ export interface MemoryEntryLite {
   sourceTaskId: number
   sourceTaskTitle: string | null
   deletedAt: number | null
+  firstRecalledAt: number | null
+  firstRecalledTaskId: number | null
+  lastRecalledAt: number | null
+  lastRecalledTaskId: number | null
 }
 export interface MemoryChildView {
   id: number
@@ -90,6 +94,10 @@ export interface MemoryEntryView {
   createdAt: number
   updatedAt: number
   deletedAt: number | null
+  firstRecalledAt: number | null
+  firstRecalledTaskId: number | null
+  lastRecalledAt: number | null
+  lastRecalledTaskId: number | null
 }
 export interface MemoryGetResult {
   entry: MemoryEntryView
@@ -244,6 +252,101 @@ async function recomputeParentStatus(db: MemoryDb, parentId: number): Promise<vo
     .update(memoryEntries)
     .set({ status: 'unverified', updatedAt: Date.now() })
     .where(eq(memoryEntries.id, parentId))
+}
+
+export interface EvictedMemory {
+  id: number
+  content: string
+}
+
+/**
+ * 容量淘汰：accept 超容量时，在本 scope 的「零召回」quote 里淘汰 createdAt 最早的一条。
+ * 零召回 = firstRecalledAt IS NULL 且没有任何 active reinforce；reinforce 场景排除本次的父记忆。
+ * 事务内 FOR UPDATE 锁候选行、每淘汰一条重算，避免同 scope 并发 accept 双淘汰。
+ * 没有候选（仍装不下）时返回 ok=false，由上层抛 MEMORY_SCOPE_FULL 交给 Agent 兜底 forget。
+ */
+async function makeRoomInScope(
+  tx: Tx,
+  input: {
+    scope: MemoryScope
+    scopeId: number
+    needed: number
+    /** reinforce 场景传父记忆 id，避免淘汰掉刚被强化的父条产生孤儿强化；quote 传 null。 */
+    excludeId: number | null
+    evictorUserId: number
+    /** 触发本次 accept 的来源（审计用），取被 accept 草稿自己的来源事件。 */
+    source: { eventId: number; taskId: number; text: string; userId: number }
+  },
+): Promise<{ evicted: EvictedMemory[]; ok: boolean }> {
+  const evicted: EvictedMemory[] = []
+  let used = await scopeUsedTokens(tx, input.scope, input.scopeId)
+  while (used + input.needed > MEMORY_SCOPE_CAPACITY_TOKENS) {
+    const scopeCondition =
+      input.scope === 'repo'
+        ? eq(memoryEntries.repoId, input.scopeId)
+        : eq(memoryEntries.userId, input.scopeId)
+    // 有 active 强化 = 已有跨任务证据，不算零召回；已有未删除 forgot（草稿或生效）= 已在遗忘流程里。
+    const reinforceParents = tx
+      .select({ parentId: memoryEntries.parentId })
+      .from(memoryEntries)
+      .where(
+        and(
+          eq(memoryEntries.kind, 'reinforce'),
+          eq(memoryEntries.status, 'active'),
+          isNull(memoryEntries.deletedAt),
+        ),
+      )
+    const forgotTargets = tx
+      .select({ parentId: memoryEntries.parentId })
+      .from(memoryEntries)
+      .where(and(eq(memoryEntries.kind, 'forgot'), isNull(memoryEntries.deletedAt)))
+    const conditions = [
+      eq(memoryEntries.kind, 'quote'),
+      eq(memoryEntries.scope, input.scope),
+      scopeCondition,
+      inArray(memoryEntries.status, ['unverified', 'verified']),
+      isNull(memoryEntries.deletedAt),
+      isNull(memoryEntries.firstRecalledAt),
+      notInArray(memoryEntries.id, reinforceParents),
+      notInArray(memoryEntries.id, forgotTargets),
+    ]
+    if (input.excludeId !== null) conditions.push(ne(memoryEntries.id, input.excludeId))
+    const [victim] = await tx
+      .select({ id: memoryEntries.id, content: memoryEntries.content })
+      .from(memoryEntries)
+      .where(and(...conditions))
+      .orderBy(asc(memoryEntries.createdAt), asc(memoryEntries.id))
+      .limit(1)
+      .for('update')
+    if (!victim) return { evicted, ok: false }
+    const at = Date.now()
+    await tx
+      .update(memoryEntries)
+      .set({ deletedAt: at, deletedByUserId: input.evictorUserId, updatedAt: at })
+      .where(eq(memoryEntries.id, victim.id))
+    // 留痕复用现有 forgot 行：只填 exposition（理由），content/background 留空串，tokenCount=0，零改表。
+    await tx.insert(memoryEntries).values({
+      kind: 'forgot',
+      parentId: victim.id,
+      status: 'active',
+      scope: input.scope,
+      repoId: input.scope === 'repo' ? input.scopeId : null,
+      userId: input.scope === 'user' ? input.scopeId : null,
+      content: '',
+      background: '',
+      exposition: '容量淘汰：本 scope 记忆已满，accept 新记忆时程序自动淘汰了零召回且最老的一条。',
+      tokenCount: 0,
+      sourceEventId: input.source.eventId,
+      sourceTaskId: input.source.taskId,
+      sourceText: input.source.text,
+      sourceUserId: input.source.userId,
+      createdAt: at,
+      updatedAt: at,
+    })
+    evicted.push({ id: Number(victim.id), content: victim.content })
+    used = await scopeUsedTokens(tx, input.scope, input.scopeId)
+  }
+  return { evicted, ok: true }
 }
 
 function assertAuthorCanWrite(author: MemoryAuthor): { agentId: number; taskId: number } {
@@ -483,6 +586,8 @@ export interface ReviewedMemory {
   kind: MemoryKind
   status: MemoryStatus | null
   deleted: boolean
+  /** 本次 accept 为了腾容量自动淘汰掉的条目（供结果评论披露）。 */
+  evicted: EvictedMemory[]
 }
 export async function reviewMemoryEntry(
   db: ServerOrm,
@@ -509,21 +614,29 @@ export async function reviewMemoryEntry(
         .update(memoryEntries)
         .set({ deletedAt: now, deletedByUserId: input.actor.userId, updatedAt: now })
         .where(eq(memoryEntries.id, input.id))
-      return { id: input.id, kind, status: null, deleted: true }
+      return { id: input.id, kind, status: null, deleted: true, evicted: [] }
     }
     if (kind === 'quote') {
-      const used = await scopeUsedTokens(
-        tx,
-        entry.scope as MemoryScope,
-        Number(entry.repoId ?? entry.userId),
-      )
-      if (used + Number(entry.tokenCount) > MEMORY_SCOPE_CAPACITY_TOKENS)
-        throw new RpcError('MEMORY_SCOPE_FULL', '记忆容量已满，请先遗忘或删除低价值条目')
+      const room = await makeRoomInScope(tx, {
+        scope: entry.scope as MemoryScope,
+        scopeId: Number(entry.repoId ?? entry.userId),
+        needed: Number(entry.tokenCount),
+        excludeId: null,
+        evictorUserId: input.actor.userId,
+        source: {
+          eventId: Number(entry.sourceEventId),
+          taskId: Number(entry.sourceTaskId),
+          text: entry.sourceText,
+          userId: Number(entry.sourceUserId),
+        },
+      })
+      if (!room.ok)
+        throw new RpcError('MEMORY_SCOPE_FULL', '记忆容量已满，且没有可淘汰的零召回条目')
       await tx
         .update(memoryEntries)
         .set({ status: 'unverified', updatedAt: now })
         .where(eq(memoryEntries.id, input.id))
-      return { id: input.id, kind, status: 'unverified', deleted: false }
+      return { id: input.id, kind, status: 'unverified', deleted: false, evicted: room.evicted }
     }
     if (kind === 'reinforce') {
       if (entry.parentId === null) throw new RpcError('MEMORY_TARGET_GONE', '强化的父记忆不存在')
@@ -532,13 +645,21 @@ export async function reviewMemoryEntry(
         throw new RpcError('MEMORY_TARGET_GONE', '强化的父记忆已失效')
       if ((await activeReinforceCount(tx, parent.id)) >= MEMORY_MAX_REINFORCES)
         throw new RpcError('MEMORY_REINFORCE_LIMIT', '每条记忆最多 5 条强化')
-      const used = await scopeUsedTokens(
-        tx,
-        parent.scope as MemoryScope,
-        Number(parent.repoId ?? parent.userId),
-      )
-      if (used + Number(entry.tokenCount) > MEMORY_SCOPE_CAPACITY_TOKENS)
-        throw new RpcError('MEMORY_SCOPE_FULL', '记忆容量已满，请先遗忘或删除低价值条目')
+      const room = await makeRoomInScope(tx, {
+        scope: parent.scope as MemoryScope,
+        scopeId: Number(parent.repoId ?? parent.userId),
+        needed: Number(entry.tokenCount),
+        excludeId: Number(parent.id),
+        evictorUserId: input.actor.userId,
+        source: {
+          eventId: Number(entry.sourceEventId),
+          taskId: Number(entry.sourceTaskId),
+          text: entry.sourceText,
+          userId: Number(entry.sourceUserId),
+        },
+      })
+      if (!room.ok)
+        throw new RpcError('MEMORY_SCOPE_FULL', '记忆容量已满，且没有可淘汰的零召回条目')
       await tx
         .update(memoryEntries)
         .set({ status: 'active', updatedAt: now })
@@ -548,7 +669,7 @@ export async function reviewMemoryEntry(
           .update(memoryEntries)
           .set({ status: 'verified', updatedAt: now })
           .where(eq(memoryEntries.id, parent.id))
-      return { id: input.id, kind, status: 'active', deleted: false }
+      return { id: input.id, kind, status: 'active', deleted: false, evicted: room.evicted }
     }
     if (entry.parentId === null) throw new RpcError('MEMORY_TARGET_GONE', '遗忘的目标不存在')
     const target = await loadEntryRow(tx, entry.parentId)
@@ -568,7 +689,7 @@ export async function reviewMemoryEntry(
       .where(eq(memoryEntries.id, target.id))
     if (target.kind === 'reinforce' && target.parentId !== null)
       await recomputeParentStatus(tx, target.parentId)
-    return { id: input.id, kind, status: 'active', deleted: false }
+    return { id: input.id, kind, status: 'active', deleted: false, evicted: [] }
   })
 }
 
@@ -657,6 +778,11 @@ function liteFromRow(
     sourceTaskId: Number(entry.sourceTaskId),
     sourceTaskTitle: title,
     deletedAt: entry.deletedAt === null ? null : Number(entry.deletedAt),
+    firstRecalledAt: entry.firstRecalledAt === null ? null : Number(entry.firstRecalledAt),
+    firstRecalledTaskId:
+      entry.firstRecalledTaskId === null ? null : Number(entry.firstRecalledTaskId),
+    lastRecalledAt: entry.lastRecalledAt === null ? null : Number(entry.lastRecalledAt),
+    lastRecalledTaskId: entry.lastRecalledTaskId === null ? null : Number(entry.lastRecalledTaskId),
   }
 }
 async function attachLite(
@@ -832,6 +958,11 @@ export async function getMemoryEntry(
     createdAt: Number(entry.createdAt),
     updatedAt: Number(entry.updatedAt),
     deletedAt: deletedAt === null ? null : Number(deletedAt),
+    firstRecalledAt: entry.firstRecalledAt === null ? null : Number(entry.firstRecalledAt),
+    firstRecalledTaskId:
+      entry.firstRecalledTaskId === null ? null : Number(entry.firstRecalledTaskId),
+    lastRecalledAt: entry.lastRecalledAt === null ? null : Number(entry.lastRecalledAt),
+    lastRecalledTaskId: entry.lastRecalledTaskId === null ? null : Number(entry.lastRecalledTaskId),
   }
   return {
     entry: view,

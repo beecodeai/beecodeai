@@ -11,6 +11,7 @@ import {
   resolveReferencedRepoIds,
 } from './repo-visibility.js'
 import { enqueueSearchRefresh, isEventWithinSearchLimit } from './search/search-outbox.js'
+import { recordMemoryRecallIds } from './services/memory-recall.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
 import { mergeCredentialIds, resolveTaskCredentialIds } from './task-credentials.js'
@@ -335,6 +336,12 @@ export async function recordTaskEvent(
 
   if ((input.type === 'comment' || input.type === 'workflow_action') && input.content) {
     const mentions = extractMentions(input.content)
+    // 召回：本条评论/流程动作引用了哪些记忆（只排除记忆自己的来源任务）。
+    await recordMemoryRecallIds(tx, {
+      ids: mentions.memoryIds,
+      citingTaskId: input.taskId,
+      now: at,
+    })
     // 仅 user 作者的评论/流程动作声明凭证（D3）：Agent 作者的 mention 不并入声明集。
     if (input.author.type === 'user') {
       const resolvedCredentialIds = await resolveTaskCredentialIds(

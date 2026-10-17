@@ -31,6 +31,8 @@ const MEMORY_STATUS_VALUES: readonly MemoryStatus[] = [
 ]
 
 const MEMORY_MUTATION_FIELDS = ['id', 'kind', 'status'] as const
+// review 额外披露本次 accept 为了腾容量自动淘汰的条目（evicted: [{id, content}]）与是否软删除。
+const MEMORY_REVIEW_FIELDS = ['id', 'kind', 'status', 'deleted', 'evicted'] as const
 const MEMORY_LIST_FIELDS = [
   'id',
   'kind',
@@ -42,6 +44,10 @@ const MEMORY_LIST_FIELDS = [
   'sourceTaskId',
   'sourceTaskTitle',
   'createdAt',
+  'firstRecalledAt',
+  'firstRecalledTaskId',
+  'lastRecalledAt',
+  'lastRecalledTaskId',
   'deletedAt',
 ] as const
 
@@ -152,7 +158,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
           id,
           action: opts.accept ? 'accept' : 'reject',
         })
-        output(result, mutationProjection)
+        output(result, (data) => pickFields(data as Record<string, unknown>, MEMORY_REVIEW_FIELDS))
       }),
     )
 

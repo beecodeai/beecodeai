@@ -8,6 +8,13 @@
       "when": 1791557128554,
       "tag": "0000_canonical-postgresql",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1792172405673,
+      "tag": "0001_memory_recall_columns",
+      "breakpoints": true
     }
   ]
 }
