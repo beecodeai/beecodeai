@@ -319,6 +319,7 @@ describe('computer/giteaClear', () => {
     const second = await rpc('computer/giteaClear', { computerId })
     expect(second.body.tokenRevoked).toBe(false)
     expect(second.body.deviceCleared).toBe(true)
+    expect((second.body.warnings as string[]).join(' ')).toContain('Gitea 令牌已不存在')
   })
 
   it('hard-fails gitea_config_incomplete when the service token is missing and never calls the daemon', async () => {

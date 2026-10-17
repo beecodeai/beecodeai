@@ -174,6 +174,8 @@ async function revokeDeviceToken(
     if (await deleteGiteaToken(baseUrl, serviceToken, found.username, match.id, { stage: 'clear' }))
       tokenRevoked = true
   }
+  // 没删到（列表无匹配 token 或 DELETE 404）不算失败，但要如实提示，别让用户以为撤了。
+  if (!tokenRevoked) warnings.push('Gitea 令牌已不存在')
   return { username: found.username, tokenRevoked }
 }
 
