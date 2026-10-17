@@ -76,7 +76,8 @@ export function GitConfigPage() {
     testing,
     error: testError,
     version: testVersion,
-    loading: configLoading && config === null,
+    // 首帧 effect 还没跑：config/error 都为空也算「加载中」，不能当成未配置/读取失败。
+    loading: config === null && configError === null,
     loadError: config === null ? configError : null,
     configured: urlValue !== '',
   })
@@ -127,7 +128,7 @@ export function GitConfigPage() {
                 {testing ? <Loader2 size={16} className="mr-2 animate-spin" /> : null}
                 {testing ? '正在测试' : '连接测试'}
               </Button>
-              {config === null && !configLoading && (
+              {config === null && configError !== null && (
                 <p className="mt-2 text-center text-xs leading-5 text-muted-foreground">
                   配置读取失败，请先在上方重新读取
                 </p>

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { renderToString } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ServerConfigEntry } from '@/lib/schemas/search-api'
@@ -60,6 +61,20 @@ function renderPage() {
 }
 
 describe('Git config page states', () => {
+  it('renders the first frame as loading, not as a read failure (no effects run)', () => {
+    useGitConfigStore.getState().reset()
+
+    const html = renderToString(
+      <MemoryRouter>
+        <GitConfigPage />
+      </MemoryRouter>,
+    )
+
+    // SSR 不跑 useEffect，页面必须用 store 初始态就把首帧判成「加载中」。
+    expect(html).toContain('正在读取配置…')
+    expect(html).not.toContain('配置读取失败')
+  })
+
   it('shows a read failure and disables the connection test when config() rejects', async () => {
     config.mockRejectedValue({ code: 'InternalError', message: '读取配置失败' })
 
