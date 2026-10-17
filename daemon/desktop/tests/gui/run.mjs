@@ -197,6 +197,17 @@ try {
         check('重启成功（状态变运行中）', true)
       }
 
+      // Build ID 打通：版本行同时出现 daemon 与桌面的同一 buildId，且不是「开发构建」
+      const expectedBuild = process.env.BEECODEAI_GUI_BUILD_ID ?? ''
+      if (expectedBuild) {
+        const buildOk = await browser.execute((id) => {
+          const text = document.body.innerText
+          const count = text.split(id).length - 1
+          return count >= 2 && !text.includes('开发构建')
+        }, expectedBuild)
+        check('版本行 daemon/桌面 buildId 一致且非开发构建', buildOk)
+      }
+
       await browser.refresh()
       await waitClickable("//h1[contains(., '本机')]", 15000)
       check('/desktop 刷新恢复原路由', await browser.execute(() => document.body.innerText.includes('本机') && document.body.innerText.includes('安装配置')))
@@ -210,12 +221,38 @@ try {
         await sleep(2500)
         await art.screenshot(browser, '06-error')
       }
+
+      // 彻底退出：停止 daemon（放最后，quit 后 app 关闭、WebDriver 会话会失效）
+      let quitOk = false
+      let quitDetail = ''
+      try {
+        const quitButton = await browser.$("//button[normalize-space()='彻底退出']")
+        if (await quitButton.isEnabled()) {
+          await quitButton.click()
+          await waitClickable("//button[contains(., '确定退出')]", 10000)
+          const confirm = await browser.$("//button[contains(., '确定退出')]")
+          await confirm.click()
+          try {
+            await waitText('已退出。', 10000)
+          } catch {
+            // quit 会关闭 app，会话失效即表示已退出；daemon 停止由编排脚本复核。
+            quitDetail = 'app exited (webdriver session closed)'
+          }
+          quitOk = true
+          try { await art.screenshot(browser, '14-quit') } catch {}
+        }
+      } catch (error) {
+        quitDetail = String(error)
+      }
+      checks.push({ name: '彻底退出成功（已退出）', ok: quitOk, detail: quitDetail })
     }
   }
 
-  await browser.deleteSession()
+  try { await browser.deleteSession() } catch {}
   browser = undefined
-  await art.report({ ok: true, checks })
+  const failed = checks.filter((item) => !item.ok)
+  await art.report({ ok: failed.length === 0, checks })
+  if (failed.length > 0) throw new Error('failed checks: ' + failed.map((item) => item.name).join(', '))
   console.log('GUI harness passed:', JSON.stringify(checks, null, 2))
   console.log('artifacts:', art.dir)
 } catch (error) {
