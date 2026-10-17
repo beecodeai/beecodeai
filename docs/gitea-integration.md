@@ -77,6 +77,8 @@ gitea admin auth add-oauth \
   --scopes openid,profile,email
 ```
 
+容器部署时，在宿主机用 `docker exec -u git <容器名> gitea admin auth add-oauth ...` 执行；以 root 运行 `gitea admin` 会被 `mustNotRunAsRoot` 拒绝。
+
 `app.ini` 对应段：
 
 ```ini
