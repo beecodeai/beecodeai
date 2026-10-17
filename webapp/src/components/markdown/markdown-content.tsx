@@ -26,7 +26,6 @@ import { fileActionKind } from '@/utils/file-action'
 import {
   buildFileResourceUrl,
   extractStoredFilename,
-  fileResourceKind,
   getFileResourceUrl,
   isFileResourceUrl,
   withExtensionFallback,
@@ -132,7 +131,19 @@ function MarkdownImage({
   }, [fileAccessPaths, filename, src])
 
   if (unavailable) {
-    return <span className="text-sm text-muted-foreground">工作区文件当前不可用</span>
+    // 保留点击入口：附件图片只能从这里进入预览与下载；可点时用既有可点内联样式，让用户看得出能点。
+    if (!onResolvedClick || !resolvedSrc) {
+      return <span className="text-sm text-muted-foreground">无法预览此图片</span>
+    }
+    return (
+      <button
+        type="button"
+        className="not-prose cursor-pointer border-0 bg-transparent p-0 text-sm text-primary underline hover:opacity-80 active:opacity-75"
+        onClick={() => onResolvedClick(resolvedSrc)}
+      >
+        无法预览此图片
+      </button>
+    )
   }
   if (!resolvedSrc) return <span className="text-sm text-muted-foreground">文件加载中…</span>
   const image = (
@@ -470,7 +481,7 @@ export const MarkdownContent = memo(function MarkdownContent({
               'cursor-pointer hover:opacity-80 transition-opacity',
           )}
           style={{ maxHeight: '200px' }}
-          unavailableOnError={fileResourceKind(props.src) === 'workfile'}
+          unavailableOnError={isFileResourceUrl(props.src)}
           onResolvedClick={
             enableImagePreview && onPreviewRequest
               ? (resolvedUrl) =>

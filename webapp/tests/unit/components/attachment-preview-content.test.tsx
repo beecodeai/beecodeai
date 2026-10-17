@@ -4,6 +4,7 @@ import { useActionSheetStore } from '@/components/attachment-preview/action-shee
 import { ImagePreviewContent } from '@/components/attachment-preview/image-preview-content'
 import { TextAttachmentPreviewContent } from '@/components/attachment-preview/text-attachment-preview-content'
 import { MarkdownContent } from '@/components/markdown/markdown-content'
+import { SdkError } from '@/lib/sdk/errors.js'
 import { enqueueDownload } from '@/plugins/file-download'
 import { pullRequestProjectionKey } from '@/services/pull-request-projection'
 import { useTaskStore } from '@/services/task-store'
@@ -21,8 +22,9 @@ vi.mock('@/lib/shiki', () => ({
   guessLangFromPath: () => 'text',
   resolveLang: (lang: string) => lang,
 }))
-const { mockCopy, mockRenderMermaid, resolveLinks } = vi.hoisted(() => ({
+const { mockCopy, mockCreateAccessUrl, mockRenderMermaid, resolveLinks } = vi.hoisted(() => ({
   mockCopy: vi.fn(),
+  mockCreateAccessUrl: vi.fn(),
   mockRenderMermaid: vi.fn(),
   resolveLinks: vi.fn(),
 }))
@@ -46,16 +48,15 @@ const readWorkfile = vi.fn()
 const downloadWorkfileUrl = vi.fn(
   (ref: string) => `https://server.test/api/workfile/${ref.slice('mention://workfile/'.length)}`,
 )
+mockCreateAccessUrl.mockImplementation(async (ref: string) => ({
+  accessPath: ref.startsWith('mention://workfile/') ? downloadWorkfileUrl(ref) : downloadUrl(ref),
+}))
 const mockFetch = vi.fn()
 const mockGetMetadata = vi.fn()
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     file: {
-      createAccessUrl: async (ref: string) => ({
-        accessPath: ref.startsWith('mention://workfile/')
-          ? downloadWorkfileUrl(ref)
-          : downloadUrl(ref),
-      }),
+      createAccessUrl: (ref: string) => mockCreateAccessUrl(ref),
       readAccess: mockFetch,
       getMetadata: mockGetMetadata,
     },
@@ -223,7 +224,7 @@ describe('MarkdownContent central Attachment links', () => {
     })
   })
 
-  it('shows a clear unavailable state when a Workfile image cannot be read', () => {
+  it('shows the fallback when a Workfile image cannot be read', () => {
     const ref = 'mention://workfile/12/346.png'
     render(
       <MarkdownContent
@@ -234,8 +235,29 @@ describe('MarkdownContent central Attachment links', () => {
 
     fireEvent.error(screen.getByAltText('截图'))
 
-    expect(screen.getByText('工作区文件当前不可用')).toBeInTheDocument()
+    expect(screen.getByText('无法预览此图片')).toBeInTheDocument()
     expect(screen.queryByAltText('截图')).not.toBeInTheDocument()
+  })
+
+  it('shows the fallback for an attachment image that fails to decode and keeps the preview clickable', () => {
+    const ref = 'mention://attachment/7.heic'
+    const onPreviewRequest = vi.fn()
+    render(
+      <MarkdownContent
+        content={`![照片](${ref})`}
+        enableImagePreview
+        onPreviewRequest={onPreviewRequest}
+        fileAccessPaths={{ [ref]: downloadUrl(ref) }}
+      />,
+    )
+
+    fireEvent.error(screen.getByAltText('照片'))
+
+    expect(screen.getByText('无法预览此图片')).toBeInTheDocument()
+    fireEvent.click(screen.getByText('无法预览此图片'))
+    expect(onPreviewRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'image', attachmentSrc: ref }),
+    )
   })
 })
 
@@ -246,9 +268,11 @@ describe('TextAttachmentPreviewContent central actions', () => {
     read.mockReset().mockResolvedValue(response('hello'))
     readWorkfile.mockReset().mockResolvedValue(response('live'))
     mockFetch.mockReset().mockResolvedValue(response('hello'))
-    mockGetMetadata
-      .mockReset()
-      .mockResolvedValue({ mediaType: 'text/plain', sizeBytes: 5, filename: 'test.txt' })
+    mockGetMetadata.mockReset().mockResolvedValue({
+      mediaType: 'text/plain',
+      sizeBytes: 5,
+      filename: 'test.txt',
+    })
     downloadUrl.mockClear()
     downloadWorkfileUrl.mockClear()
     mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
@@ -382,7 +406,11 @@ describe('TextAttachmentPreviewContent central actions', () => {
     resolveLinks.mockResolvedValue({ items: [link] })
     useTaskStore.setState({
       pullRequestStates: {
-        [pullRequestProjectionKey(link)]: { state: 'open', lastRefreshedAt: 1, merging: true },
+        [pullRequestProjectionKey(link)]: {
+          state: 'open',
+          lastRefreshedAt: 1,
+          merging: true,
+        },
       },
     })
     mockGetMetadata.mockResolvedValue({
@@ -462,7 +490,11 @@ describe('TextAttachmentPreviewContent central actions', () => {
 
     fireEvent.click(imageButton)
     expect(onPreviewRequest).toHaveBeenLastCalledWith(
-      expect.objectContaining({ kind: 'image', attachmentSrc: imageRef, filename: '架构图.png' }),
+      expect.objectContaining({
+        kind: 'image',
+        attachmentSrc: imageRef,
+        filename: '架构图.png',
+      }),
       {
         gallery: [
           expect.objectContaining({
@@ -580,7 +612,10 @@ describe('TextAttachmentPreviewContent central actions', () => {
     })
     mockFetch.mockResolvedValue(
       new Response('live', {
-        headers: { 'Content-Length': '4', 'content-type': 'text/markdown; charset=utf-8' },
+        headers: {
+          'Content-Length': '4',
+          'content-type': 'text/markdown; charset=utf-8',
+        },
       }),
     )
     render(
@@ -608,12 +643,100 @@ describe('TextAttachmentPreviewContent central actions', () => {
   })
 })
 
-describe('ImagePreviewContent Workfile state', () => {
+describe('ImagePreviewContent fallback state', () => {
   beforeEach(() => {
     mockCopy.mockClear()
+    mockGetMetadata.mockReset()
+    mockCreateAccessUrl.mockClear()
   })
 
-  it('replaces a failed live image with an unavailable message', () => {
+  it('shows the server reason when the access URL cannot be resolved', async () => {
+    mockCreateAccessUrl.mockRejectedValueOnce(new SdkError('附件不存在', 404, 'ObjectNotFound'))
+    render(
+      <ImagePreviewContent
+        url="mention://attachment/9.heic"
+        attachmentSrc="mention://attachment/9.heic"
+        filename="照片.heic"
+        alt="照片"
+        onClose={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('附件读取失败')).toBeInTheDocument()
+    expect(screen.getByText('附件不存在（错误码：ObjectNotFound）')).toBeInTheDocument()
+  })
+
+  it('shows the checking state while the metadata probe is pending', () => {
+    mockGetMetadata.mockReturnValueOnce(new Promise(() => {}))
+    render(
+      <ImagePreviewContent
+        url="https://server.test/api/attachment/7.heic"
+        attachmentSrc="mention://attachment/7.heic"
+        filename="照片.heic"
+        alt="照片"
+        onClose={vi.fn()}
+      />,
+    )
+
+    fireEvent.error(screen.getByAltText('照片'))
+
+    expect(screen.getByText('正在确认原因…')).toBeInTheDocument()
+  })
+
+  it('shows the format message and keeps the download entry when the file is reachable but undecodable', async () => {
+    mockGetMetadata.mockResolvedValueOnce({
+      mediaType: 'image/heic',
+      sizeBytes: 1024,
+      filename: '照片.heic',
+    })
+    render(
+      <ImagePreviewContent
+        url="https://server.test/api/attachment/7.heic"
+        attachmentSrc="mention://attachment/7.heic"
+        filename="照片.heic"
+        alt="照片"
+        onClose={vi.fn()}
+      />,
+    )
+
+    fireEvent.error(screen.getByAltText('照片'))
+
+    expect(await screen.findByText('无法预览此图片')).toBeInTheDocument()
+    expect(
+      screen.getByText('当前客户端不支持 HEIC 格式，可下载后用其他应用打开。'),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByLabelText('更多操作'))
+    expect(screen.getByText('下载图片')).toBeInTheDocument()
+  })
+
+  it('falls back to mediaType when the filename has no extension', async () => {
+    mockGetMetadata.mockResolvedValueOnce({
+      mediaType: 'image/tiff',
+      sizeBytes: 1024,
+      filename: 'scan',
+    })
+    render(
+      <ImagePreviewContent
+        url="https://server.test/api/attachment/8.tiff"
+        attachmentSrc="mention://attachment/8.tiff"
+        filename="scan"
+        alt="scan"
+        onClose={vi.fn()}
+      />,
+    )
+
+    fireEvent.error(screen.getByAltText('scan'))
+
+    expect(await screen.findByText('无法预览此图片')).toBeInTheDocument()
+    expect(
+      screen.getByText('当前客户端不支持 TIFF 格式，可下载后用其他应用打开。'),
+    ).toBeInTheDocument()
+  })
+
+  it('shows the workfile title with the server reason when the metadata probe fails', async () => {
+    mockGetMetadata.mockRejectedValueOnce(
+      new SdkError('工作区文件所在电脑离线', 503, 'ComputerOffline'),
+    )
     render(
       <ImagePreviewContent
         url="https://server.test/api/workfile/12/346.png"
@@ -625,7 +748,20 @@ describe('ImagePreviewContent Workfile state', () => {
 
     fireEvent.error(screen.getByAltText('截图'))
 
-    expect(screen.getByText('工作区文件当前不可用')).toBeInTheDocument()
+    expect(await screen.findByText('工作区文件当前不可用')).toBeInTheDocument()
+    expect(
+      screen.getByText('工作区文件所在电脑离线（错误码：ComputerOffline）'),
+    ).toBeInTheDocument()
+    expect(mockGetMetadata).toHaveBeenCalledWith('mention://workfile/12/346.png')
+  })
+
+  it('leaves a non file-reference image untouched and never probes metadata', () => {
+    render(<ImagePreviewContent url="https://example.com/photo.png" alt="外链" onClose={vi.fn()} />)
+
+    fireEvent.error(screen.getByAltText('外链'))
+
+    expect(screen.getByAltText('外链')).toBeInTheDocument()
+    expect(mockGetMetadata).not.toHaveBeenCalled()
   })
 
   it('shows title navigation in a white toolbar and switches only through its buttons', () => {
@@ -659,7 +795,12 @@ describe('ImagePreviewContent Workfile state', () => {
         url="https://example.com/first.png"
         filename="第一张.png"
         onClose={vi.fn()}
-        navigation={{ index: 0, count: 2, onPrevious: vi.fn(), onNext: vi.fn() }}
+        navigation={{
+          index: 0,
+          count: 2,
+          onPrevious: vi.fn(),
+          onNext: vi.fn(),
+        }}
       />,
     )
 
@@ -680,9 +821,15 @@ describe('ImagePreviewContent Workfile state', () => {
 
     const wrapper = screen.getByAltText('第一张').closest('.react-transform-wrapper')
     expect(wrapper).not.toBeNull()
-    fireEvent.touchStart(wrapper!, { touches: [{ clientX: 280, clientY: 300 }] })
-    fireEvent.touchMove(wrapper!, { touches: [{ clientX: 180, clientY: 304 }] })
-    fireEvent.touchEnd(wrapper!, { changedTouches: [{ clientX: 180, clientY: 304 }] })
+    fireEvent.touchStart(wrapper!, {
+      touches: [{ clientX: 280, clientY: 300 }],
+    })
+    fireEvent.touchMove(wrapper!, {
+      touches: [{ clientX: 180, clientY: 304 }],
+    })
+    fireEvent.touchEnd(wrapper!, {
+      changedTouches: [{ clientX: 180, clientY: 304 }],
+    })
 
     expect(onNext).not.toHaveBeenCalled()
   })
