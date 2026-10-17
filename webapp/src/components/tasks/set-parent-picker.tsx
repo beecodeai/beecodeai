@@ -45,7 +45,11 @@ export function SetParentPicker({ open, onClose, task }: SetParentPickerProps) {
     setLoading(true)
     setLoadError(null)
     try {
-      await Promise.all(missing.map((id) => refreshTaskMetadata(id, { throwOnError: true })))
+      await Promise.all(
+        missing.map((id) =>
+          refreshTaskMetadata(id, { throwOnError: true, updateListIndex: false }),
+        ),
+      )
     } catch (error) {
       setLoadError(errorText(error))
     } finally {

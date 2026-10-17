@@ -80,7 +80,7 @@ install_npm_runtimes() {
   for rt in $(cfg TOOLCHAIN_RUNTIMES); do
     local pkg="" reg="$NPM_MIRROR"
     case "$rt" in
-      deepseekharness) pkg="@deepseek-ai/dsh" ;;
+      deepseekharness) pkg="@deepseek-ai/dsh@next" ;;
       pi) pkg="@earendil-works/pi-coding-agent" ;;
       claude) pkg="@anthropic-ai/claude-code" ;;
       codex) pkg="@openai/codex" ;;

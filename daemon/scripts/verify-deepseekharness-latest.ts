@@ -17,12 +17,13 @@ import {
  * version that stops delivering our rules fails loudly here instead of quietly
  * degrading every session.
  *
- * Defaults to npm `latest`; override with DSH_VERIFY_SPEC, e.g.
- *   DSH_VERIFY_SPEC=@deepseek-ai/dsh@next bun scripts/verify-deepseekharness-latest.ts
+ * Defaults to npm `next` (DSH publishes rc/beta there; `latest` is reserved
+ * for stable releases); override with DSH_VERIFY_SPEC, e.g.
+ *   DSH_VERIFY_SPEC=@deepseek-ai/dsh@latest bun scripts/verify-deepseekharness-latest.ts
  */
 
 const NATIVE_TOOLS = ['bash', 'read', 'write', 'edit']
-const spec = process.env.DSH_VERIFY_SPEC?.trim() || '@deepseek-ai/dsh@latest'
+const spec = process.env.DSH_VERIFY_SPEC?.trim() || '@deepseek-ai/dsh@next'
 const cwd = process.cwd()
 const env = await getLoginEnvironment(cwd)
 const temp = await mkdtemp(join(tmpdir(), 'beecodeai-dsh-latest-'))
