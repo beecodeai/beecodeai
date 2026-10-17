@@ -1,6 +1,6 @@
 import type { ServerOrm } from '../db/database.js'
+import { normalizeGiteaBaseUrl, readGiteaConfig, validateGiteaBaseUrl } from '../gitea-config.js'
 import type { SecretBox } from '../secret-box.js'
-import { readServerConfigRows, resolveServerConfigValue } from '../server-config.js'
 
 export interface OidcRuntimeConfig {
   issuer: string
@@ -21,18 +21,19 @@ export function isAllowedRedirect(config: OidcRuntimeConfig, redirect: string): 
   return redirect === entry || redirect === callback
 }
 
-/** 4 个键任一为空即视为未配置（issuer 来自 deps.publicUrl，不新增配置项）。 */
+/**
+ * OIDC 4 键任一为空即视为未配置（issuer 来自 deps.publicUrl，不新增配置项）；
+ * 地址非法同样视为未配置，避免拿它去拼 redirect_uri。服务令牌不参与这里的 gating。
+ */
 export async function readOidcRuntimeConfig(
   orm: ServerOrm,
   box: SecretBox,
   issuer: string,
 ): Promise<OidcRuntimeConfig | null> {
-  const rows = await readServerConfigRows(orm, box)
-  const read = (key: string) => resolveServerConfigValue(key, rows, process.env).value.trim()
-  const giteaUrl = read('BEECODEAI_SERVER_GITEA_URL').replace(/\/+$/, '')
-  const sourceName = read('BEECODEAI_SERVER_GITEA_SSO_SOURCE_NAME')
-  const clientId = read('BEECODEAI_SERVER_OIDC_CLIENT_ID')
-  const clientSecret = read('BEECODEAI_SERVER_OIDC_CLIENT_SECRET')
+  const { values } = await readGiteaConfig(orm, box)
+  const giteaUrl = normalizeGiteaBaseUrl(values.giteaUrl)
+  const { sourceName, clientId, clientSecret } = values
   if (!giteaUrl || !sourceName || !clientId || !clientSecret) return null
+  if (validateGiteaBaseUrl(giteaUrl)) return null
   return { issuer, giteaUrl, sourceName, clientId, clientSecret }
 }

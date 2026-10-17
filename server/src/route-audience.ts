@@ -37,6 +37,7 @@ export const SUPERADMIN = new Set<string>([
   'user/setSuperAdmin',
   'serverConfig/list',
   'serverConfig/update',
+  'gitea/testConnection',
   'search/rebuild',
   'search/status',
   'server/backup/status',

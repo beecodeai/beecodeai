@@ -29,6 +29,7 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'comment/create', reason: '任务内容/协作：由 taskEvents 承接，不重复记录' },
   { method: 'file/createAccessUrl', reason: '内容型/非治理：不记' },
   { method: 'file/getMetadata', reason: '内容型/非治理：不记' },
+  { method: 'gitea/testConnection', reason: '纯读：只读已保存配置并探测 Gitea，不改变状态' },
   { method: 'daemon/computer/heartbeat', reason: '系统自动/设备内部：非人工治理' },
   { method: 'daemon/executionContext/get', reason: '系统自动/设备内部：非人工治理' },
   { method: 'daemon/hostSync', reason: '系统自动/设备内部：非人工治理' },

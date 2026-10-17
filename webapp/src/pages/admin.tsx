@@ -1,4 +1,4 @@
-import { ChevronRight, DatabaseBackup, ScrollText, SearchCheck } from 'lucide-react'
+import { ChevronRight, DatabaseBackup, GitBranch, ScrollText, SearchCheck } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
@@ -7,7 +7,7 @@ import { PermissionDeniedPage } from '@/components/permission-denied-page'
 
 /**
  * 系统管理 — 服务器级运维入口，仅超级管理员可用。
- * 只列出服务器级管理项：搜索服务、审计日志。
+ * 只列出服务器级管理项：搜索服务、Git 配置、备份状态、审计日志。
  */
 export function AdminPage() {
   const runtime = useAppRuntime()
@@ -27,6 +27,7 @@ export function AdminPage() {
             label="搜索服务"
             onClick={() => navigate('/search-service')}
           />
+          <AdminRow icon={GitBranch} label="Git 配置" onClick={() => navigate('/git-config')} />
           <AdminRow
             icon={DatabaseBackup}
             label="备份状态"

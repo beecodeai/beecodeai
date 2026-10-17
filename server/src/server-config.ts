@@ -60,6 +60,13 @@ export const SERVER_CONFIG_KEYS: readonly ServerConfigKeyDefinition[] = [
     fallback: '',
   },
   {
+    key: 'BEECODEAI_SERVER_GITEA_SERVICE_TOKEN',
+    label: '服务令牌',
+    kind: 'secret',
+    group: 'gitea',
+    fallback: '',
+  },
+  {
     key: 'BEECODEAI_SERVER_GITEA_SSO_SOURCE_NAME',
     label: '登录源名',
     kind: 'plain',

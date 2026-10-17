@@ -48,6 +48,7 @@ export const SERVER_METHODS = [
   'credential/update',
   'file/createAccessUrl',
   'file/getMetadata',
+  'gitea/testConnection',
   'daemon/computer/enroll',
   'daemon/computer/heartbeat',
   'daemon/credential/materialize',
