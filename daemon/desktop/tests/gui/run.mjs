@@ -129,15 +129,23 @@ try {
       await sleep(600)
 
       // 业务子路由 reload：进入任务详情后刷新，仍在详情
-      const taskCards = await browser.$$("//button[contains(@aria-label, '打开任务')]")
-      if (taskCards.length > 0) {
-        await taskCards[0].click()
+      const opened = await browser.execute(() => {
+        const nodes = Array.from(document.querySelectorAll('button, [role="button"], [data-active]'))
+        const target = nodes.find((node) => (node.textContent ?? '').includes('验收：置顶的示例任务'))
+        if (target instanceof HTMLElement) {
+          target.click()
+          return true
+        }
+        return false
+      })
+      if (opened) {
         await waitClickable("//*[contains(., '讨论')]", 15000)
         await sleep(1000)
         const beforeReload = await browser.execute(() => document.body.innerText.slice(0, 200))
         await browser.refresh()
         await sleep(2000)
-        check('任务详情 reload 恢复', (await browser.execute(() => document.body.innerText.slice(0, 200))) === beforeReload)
+        const afterReload = await browser.execute(() => document.body.innerText.slice(0, 200))
+        check('任务详情 reload 恢复', afterReload === beforeReload)
         await art.screenshot(browser, '09-task-detail-reload')
       }
 
