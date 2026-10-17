@@ -200,3 +200,34 @@ daemon/gitea/clear      { giteaUrl } → { ok, netrcCleared, teaLoginCleared, wa
 | 代建 token 失败 | `gitea_token_create_failed`(502) |
 | 撤销 token 失败 | `gitea_token_revoke_failed`(502) |
 | daemon 写入失败 | `gitea_daemon_configure_failed`(502) |
+
+
+### 本地验收（隔离环境）
+
+设备凭据会写 `$HOME`（`.netrc`、`.gitconfig`、tea config）并安装 PATH 中的 tea，验收必须在**隔离 HOME** 下运行，禁止用宿主或生产 HOME。可审计的最小步骤：
+
+```bash
+# 1) 隔离环境：临时 HOME + 干净 PATH + 独立 BEECODEAI_DIR
+export ACC="$(mktemp -d)"
+export HOME="$ACC/home"
+export BEECODEAI_DIR="$ACC/beecodeai"
+export PATH="$HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+mkdir -p "$HOME/.local/bin" "$BEECODEAI_DIR"
+
+# 2) 写入前 guard：HOME 不在临时根下就退出
+case "$HOME" in
+  "$ACC"/*) ;;
+  *) echo "refusing to run acceptance outside $ACC" >&2; exit 1 ;;
+esac
+
+# 3) 跑 configure/status/clear：serverUrl 指向被测 Server，buildId 为被测制品 build
+#    验收脚本须显式设置 process.env 或给 daemon 服务传 environment
+
+# 4) 清理：删除临时目录，并确认宿主 ~/.netrc、tea login、全局 git 身份未被改动
+rm -rf "$ACC"
+```
+
+注意：
+
+- 只把工作目录设为临时 HOME 不够：`getLoginEnvironment` 读的是 **daemon 进程 env**，脚本必须显式设置 `process.env.HOME` 或给服务传 `environment`。
+- 若误写宿主：恢复 `git config --global user.name/user.email`，删除误加的 `~/.netrc` machine 块与 `beecodeai-*` tea login；全局 git 身份原值可能不可还原，需从别处确认。
