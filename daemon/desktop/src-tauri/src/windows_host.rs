@@ -1,7 +1,6 @@
-use super::{
-    adjacent_daemon, app_root, child_exit_result, deployment, hidden_command, quit_marker_path,
-    should_restart_daemon_host,
-};
+use crate::host::paths::{adjacent_daemon, app_root, deployment, quit_marker_path};
+use crate::host::{child_exit_result, should_restart_daemon_host};
+use crate::platform::hidden_command;
 use beecodeai_host_protocol::{
     decide_recovery, decode_scheduled_task_output, healthy_build_id, is_stale_upgrade_entry,
     parse_computer_config, parse_inspect, parse_local_status, parse_runtime_state,
@@ -33,9 +32,9 @@ use windows_sys::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, GetExitCodeProcess, OpenProcess, ResumeThread, TerminateProcess,
-    WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE,
-    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOW,
+    CreateProcessW, GetExitCodeProcess, ResumeThread, TerminateProcess, WaitForSingleObject,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION,
+    STARTF_USESTDHANDLES, STARTUPINFOW,
 };
 
 const STILL_ACTIVE: u32 = 259;
@@ -43,7 +42,6 @@ const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
 const SYNC_WAIT_MS: u32 = 10_000;
 const SYNC_MAX_RUN_MS: u64 = 8_000;
 const SYNC_REQUEST_TIMEOUT_MS: i32 = 2_500;
-const LOOPBACK_STATUS_TIMEOUT_MS: i32 = 1_500;
 const DOWNLOAD_RECEIVE_TIMEOUT_MS: i32 = 30_000;
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 const RESTART_DELAY: Duration = Duration::from_secs(5);
@@ -1350,40 +1348,6 @@ fn run_daemon_host() -> Result<(), String> {
             None => std::thread::sleep(Duration::from_secs(1)),
         }
     }
-}
-
-fn loopback_status_once(port: u16) -> Result<String, String> {
-    let client = WinHttpClient::new()?;
-    client.set_receive_timeout(LOOPBACK_STATUS_TIMEOUT_MS);
-    let (status, body) = client.get(&format!("http://127.0.0.1:{port}/api/daemon/status"))?;
-    if status != 200 {
-        return Err(format!("loopback status returned HTTP {status}"));
-    }
-    String::from_utf8(body).map_err(|error| format!("loopback status body is not UTF-8: {error}"))
-}
-
-/// 热路径探针：进程内 WinHTTP GET 本地 daemon 状态，不 spawn 任何子进程。
-/// 用看门狗硬超时兜底：即使 WinHTTP 在死端口/无响应实例上卡住，调用方也一定在 ~2s 内返回。
-pub fn fetch_loopback_status(port: u16) -> Result<String, String> {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = sender.send(loopback_status_once(port));
-    });
-    receiver
-        .recv_timeout(Duration::from_millis(2_000))
-        .map_err(|_| format!("loopback status probe timed out for port {port}"))?
-}
-
-/// 进程存活判定：OpenProcess + GetExitCodeProcess，纯原生、零子进程。
-pub fn process_alive(pid: u32) -> bool {
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if handle.is_null() {
-        return false;
-    }
-    let mut exit_code: u32 = 0;
-    let queried = unsafe { GetExitCodeProcess(handle, &mut exit_code) };
-    unsafe { CloseHandle(handle) };
-    queried != 0 && exit_code == STILL_ACTIVE
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {

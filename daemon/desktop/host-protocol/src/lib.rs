@@ -45,41 +45,95 @@ pub struct HostConnection {
     pub computer_token: String,
 }
 
-/// 解析用户 daemon-config.json；缺失/损坏/字段不合法一律明确失败（A4）。
+/// 解析用户 daemon-config.json；字段集合与取值严格对齐 TS config-contract（A4）。
 pub fn parse_computer_config(text: &str) -> Result<HostConnection, ProtocolError> {
     let value: serde_json::Value = serde_json::from_str(text)
         .map_err(|e| ProtocolError::new("InvalidConfig", e.to_string()))?;
+    parse_computer_config_value(&value)
+}
+
+/// 与 TS `parseComputerConfig` 等价的三字段校验：恰好 {serverUrl, computerId, computerToken}。
+///
+/// root 副本是 5 字段；调用方必须先提取这三个字段的子集再调用本函数，不能把 5 字段
+/// JSON 直接传入——多余字段会被本函数拒绝，而不是静默忽略 deployment/dataRoot。
+pub fn parse_computer_config_value(
+    value: &serde_json::Value,
+) -> Result<HostConnection, ProtocolError> {
     let record = value
         .as_object()
         .ok_or_else(|| ProtocolError::new("InvalidConfig", "daemon config must be an object"))?;
+    let allowed = ["serverUrl", "computerId", "computerToken"];
+    if let Some(unknown) = record.keys().find(|key| !allowed.contains(&key.as_str())) {
+        return Err(ProtocolError::new(
+            "InvalidConfig",
+            format!("daemon config has an unknown field: {unknown}"),
+        ));
+    }
+    if record.len() != allowed.len() {
+        return Err(ProtocolError::new(
+            "InvalidConfig",
+            "daemon config requires computerId, serverUrl and computerToken",
+        ));
+    }
+    let computer_id = record
+        .get("computerId")
+        .and_then(serde_json::Value::as_u64)
+        .filter(|id| *id > 0 && *id <= 9_007_199_254_740_991)
+        .ok_or_else(|| {
+            ProtocolError::new(
+                "InvalidConfig",
+                "daemon config computerId must be a positive safe integer",
+            )
+        })?;
     let server_url = record
         .get("serverUrl")
         .and_then(serde_json::Value::as_str)
         .ok_or_else(|| ProtocolError::new("InvalidConfig", "daemon config has no serverUrl"))?;
-    let computer_id = record
-        .get("computerId")
-        .and_then(serde_json::Value::as_u64)
-        .filter(|id| *id > 0)
-        .ok_or_else(|| ProtocolError::new("InvalidConfig", "daemon config has no computerId"))?;
+    let origin = parse_origin(server_url).ok_or_else(|| {
+        ProtocolError::new(
+            "InvalidConfig",
+            "daemon config serverUrl must be an HTTP(S) origin URL",
+        )
+    })?;
     let computer_token = record
         .get("computerToken")
         .and_then(serde_json::Value::as_str)
-        .filter(|token| !token.is_empty())
         .ok_or_else(|| ProtocolError::new("InvalidConfig", "daemon config has no computerToken"))?;
-    let url = parse_url(server_url).ok_or_else(|| {
-        ProtocolError::new("InvalidConfig", "daemon config serverUrl is not a URL")
-    })?;
-    if url.scheme != "http" && url.scheme != "https" {
-        return Err(ProtocolError::new(
-            "InvalidConfig",
-            "daemon config serverUrl must be http or https",
-        ));
-    }
+    validate_computer_token(computer_token, computer_id)?;
     Ok(HostConnection {
-        server_url: server_url.to_owned(),
+        server_url: origin,
         computer_id,
         computer_token: computer_token.to_owned(),
     })
+}
+
+/// computerToken 契约：`<computerId>.<43 位 Base64URL>` 且前缀等于 computerId。
+fn validate_computer_token(token: &str, computer_id: u64) -> Result<(), ProtocolError> {
+    let invalid = || {
+        ProtocolError::new(
+            "InvalidConfig",
+            "daemon config computerToken must be computerId followed by 43 Base64URL characters",
+        )
+    };
+    let (prefix, suffix) = token.split_once('.').ok_or_else(invalid)?;
+    if prefix.is_empty()
+        || prefix.starts_with('0')
+        || !prefix.bytes().all(|byte| byte.is_ascii_digit())
+        || suffix.len() != 43
+        || !suffix
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+    {
+        return Err(invalid());
+    }
+    let prefix_id = prefix.parse::<u64>().map_err(|_| invalid())?;
+    if prefix_id != computer_id {
+        return Err(ProtocolError::new(
+            "InvalidConfig",
+            "daemon config computerToken must encode the same computerId",
+        ));
+    }
+    Ok(())
 }
 
 // ─── 极简 URL 处理（避免为纯逻辑引入 url crate） ───────────────────────────
@@ -92,10 +146,13 @@ pub struct ParsedUrl {
 }
 
 impl ParsedUrl {
+    /// 归一 origin：默认端口（http 80 / https 443）不输出，与 TS URL.origin 一致。
     pub fn origin(&self) -> String {
+        let default_port = (self.scheme == "http" && self.port == Some(80))
+            || (self.scheme == "https" && self.port == Some(443));
         match self.port {
-            Some(port) => format!("{}://{}:{}", self.scheme, self.host, port),
-            None => format!("{}://{}", self.scheme, self.host),
+            Some(port) if !default_port => format!("{}://{}:{}", self.scheme, self.host, port),
+            _ => format!("{}://{}", self.scheme, self.host),
         }
     }
 }
@@ -131,6 +188,29 @@ pub fn parse_url(value: &str) -> Option<ParsedUrl> {
         host: host.to_ascii_lowercase(),
         port,
     })
+}
+
+/// 解析并归一 HTTP(S) origin：拒绝 userinfo / query / fragment / 非根路径，默认端口归一。
+///
+/// 与 TS new URL(serverUrl) + origin-only 校验等价；parse_url 本身会忽略 path/query，
+/// 所以这里额外检查原始串的形态。
+pub fn parse_origin(value: &str) -> Option<String> {
+    let parsed = parse_url(value)?;
+    if parsed.scheme != "http" && parsed.scheme != "https" {
+        return None;
+    }
+    let (_, rest) = value.split_once("://")?;
+    let (authority, tail) = match rest.find(|c| c == '/' || c == '?' || c == '#') {
+        Some(index) => (&rest[..index], &rest[index..]),
+        None => (rest, ""),
+    };
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    if !tail.is_empty() && tail != "/" {
+        return None;
+    }
+    Some(parsed.origin())
 }
 
 /// hostSync 请求 URL：固定绝对路径，与 T5 的 `new URL(HOST_SYNC_PATH, serverUrl)` 对齐。

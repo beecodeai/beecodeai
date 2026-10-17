@@ -19,6 +19,11 @@ describe('Windows desktop build', () => {
     assert.ok(!script.includes("'--runner'"))
   })
 
+  test('enables the gui feature for the Windows release build', async () => {
+    assert.ok(script.includes('"--features"'))
+    assert.ok(script.includes('"gui"'))
+  })
+
   test('runs makensis as the current user so build outputs are not root-owned', async () => {
     assert.ok(script.includes('const uid = process.getuid()'))
     assert.ok(script.includes('const gid = process.getgid()'))

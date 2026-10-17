@@ -1,17 +1,27 @@
 [package]
 name = "beecodeai-desktop"
 version = "0.1.0"
-description = "BeeCodeAI Windows desktop control plane"
+description = "BeeCodeAI desktop GUI and cross-platform daemon host"
 authors = ["BeeCodeAI"]
 edition = "2021"
+
+[features]
+default = []
+# GUI：Windows 发布与 Linux 测试构建显式开启；headless（Linux/macOS 发布）关闭。
+gui = ["dep:tauri", "dep:tauri-plugin-single-instance", "dep:tauri-build"]
 
 [dependencies]
 beecodeai-host-protocol = { path = "../host-protocol" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
-tauri = { version = "2", features = ["tray-icon"] }
-tauri-plugin-single-instance = "2"
+ureq = "2"
+tauri = { version = "2", features = ["tray-icon"], optional = true }
+tauri-plugin-single-instance = { version = "2", optional = true }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [], optional = true }
+
+[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_Networking_WinHttp",
@@ -19,6 +29,4 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_JobObjects",
   "Win32_System_Threading",
 ] }
-
-[build-dependencies]
-tauri-build = { version = "2", features = [] }
+sha2 = "0.10"
