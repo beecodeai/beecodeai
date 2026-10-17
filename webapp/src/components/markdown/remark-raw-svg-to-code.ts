@@ -69,8 +69,11 @@ function convertSvgHtmlBlocks(node: MarkdownNode, blockLevel: boolean, source: s
 
 /**
  * 把正文里块级裸 `<svg>…</svg>` 的 html 节点转成 lang=svg 的代码节点，
- * 复用 ` ```svg ` 的渲染路径；不开启全局 raw HTML，其他裸 HTML 仍按现状丢弃。
- * 只处理块级（root 直接子节点）；句子里内联的 `<svg>` 不处理（保持转义）。
+ * 复用 ` ```svg ` 的渲染路径。
+ *
+ * 全局 raw HTML 已开启（见 markdown-content 的 rehype-raw），本插件在 remark 阶段
+ * 先把块级 SVG 收成代码节点，避免被 sanitize 拆掉。只处理块级（root 直接子节点）；
+ * 句子里内联的 `<svg>` 不走这里，会由 sanitize 去掉标签、只留内容。
  */
 export const remarkRawSvgToCode: Plugin = () => (tree, file) => {
   const root = tree as unknown as MarkdownNode
