@@ -94,6 +94,7 @@ export const ErrorCode = {
   TaskSourceEventInvalid: 'TASK_SOURCE_EVENT_INVALID',
   TaskCreateNotAllowed: 'TASK_CREATE_NOT_ALLOWED',
   SecretDecryptFailed: 'SecretDecryptFailed',
+  OidcNotConfigured: 'OidcNotConfigured',
 } as const
 type ServerErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
 export type ErrorCodeValue = ServerErrorCodeValue | (string & {})
@@ -204,6 +205,7 @@ export function errorCodeToHttpStatus(code: string): number {
     TASK_SOURCE_EVENT_INVALID: 400,
     TASK_CREATE_NOT_ALLOWED: 403,
     SecretDecryptFailed: 500,
+    OidcNotConfigured: 503,
   }
   return status[code as ServerErrorCodeValue] ?? 500
 }

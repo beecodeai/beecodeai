@@ -62,6 +62,7 @@ export const SERVER_METHODS = [
   'memory/list',
   'memory/record',
   'memory/review',
+  'oidc/ssoTicket',
   'modelPerformance/list',
   'modelPerformance/summary',
   'modelProvider/create',
