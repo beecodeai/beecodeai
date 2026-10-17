@@ -1,11 +1,21 @@
 import * as PopoverPrimitive from '@radix-ui/react-popover'
-import { Check, ChevronLeft, ChevronRight, Copy, Download, MoreHorizontal } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import {
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  FileWarning,
+  MoreHorizontal,
+} from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch'
 import { toast } from 'sonner'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
+import { getClient } from '@/services/agent-client'
 import {
+  fileResourceKind,
   getFileResourceUrl,
   isFileResourceUrl,
   withExtensionFallback,
@@ -94,7 +104,9 @@ function ImagePreviewActions({
           closeOnClick={false}
           onClick={() =>
             void copyReference(
-              buildFileReferenceMarkdown(filename || '图片', referenceSrc, { image: true }),
+              buildFileReferenceMarkdown(filename || '图片', referenceSrc, {
+                image: true,
+              }),
             )
           }
         >
@@ -109,6 +121,42 @@ function ImagePreviewActions({
     </PopoverPrimitive.Root>
   )
 }
+
+/** 「取不到」时的标题：workfile 与附件分开说，跟各自的可用性语义对齐。 */
+function unavailableTitle(ref: string | undefined): string {
+  return fileResourceKind(ref) === 'workfile' ? '工作区文件当前不可用' : '附件读取失败'
+}
+
+/**
+ * 解码失败时浏览器不给原因，能说清的只有格式名：优先文件名扩展名（HEIC/TIFF/PSD），
+ * 文件名没有扩展名时退回服务端 mediaType，两者都没有就不写格式。
+ */
+function imageFormatLabel(
+  filename: string | undefined,
+  mediaType: string | undefined,
+): string | undefined {
+  const trimmed = filename?.trim() ?? ''
+  const dot = trimmed.lastIndexOf('.')
+  if (dot > 0 && dot < trimmed.length - 1) return trimmed.slice(dot + 1).toUpperCase()
+  const subtype = mediaType?.split(';')[0]?.split('/')[1]?.trim()
+  return subtype ? subtype.toUpperCase() : undefined
+}
+
+function decodeFailureMessage(format: string | undefined): string {
+  if (!format) return '当前客户端不支持此图片格式，可下载后用其他应用打开。'
+  return `当前客户端不支持 ${format} 格式，可下载后用其他应用打开。`
+}
+
+/**
+ * 失败只分两种成因：
+ * - unavailable：文件取不到（解析 access URL 失败，或元数据探测失败），展示服务端原因 + 错误码；
+ * - undecodable：文件在、当前客户端解不了，展示格式提示；
+ * - probing：img onError 后正在查元数据区分上面两者。
+ */
+type ImageFailure =
+  | { status: 'probing' }
+  | { status: 'unavailable'; text: string }
+  | { status: 'undecodable'; text: string }
 
 export function ImagePreviewContent({
   url,
@@ -125,15 +173,24 @@ export function ImagePreviewContent({
     (attachmentSrc ? withExtensionFallback(alt ?? '', attachmentSrc) : alt?.trim()) ||
     undefined
   const title = effectiveFilename || '图片预览'
-  const [unavailable, setUnavailable] = useState(false)
+  // 能否用文件元数据判定成因，只看这张图是不是文件引用（url 或 attachmentSrc 任一）。
+  const fileRef = isFileResourceUrl(attachmentSrc)
+    ? attachmentSrc
+    : isFileResourceUrl(url)
+      ? url
+      : undefined
+  const [failure, setFailure] = useState<ImageFailure | null>(null)
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(() =>
     isFileResourceUrl(url) ? null : url,
   )
+  // 解析与探测结果只在这张图仍然有效时落地，切图后丢弃过期结果。
+  const requestSeq = useRef(0)
   const canPrevious = Boolean(navigation && navigation.index > 0)
   const canNext = Boolean(navigation && navigation.index < navigation.count - 1)
 
   useEffect(() => {
-    setUnavailable(false)
+    requestSeq.current += 1
+    setFailure(null)
     if (!isFileResourceUrl(url)) {
       setResolvedUrl(url)
       return
@@ -144,14 +201,42 @@ export function ImagePreviewContent({
       (nextUrl) => {
         if (active) setResolvedUrl(nextUrl)
       },
-      () => {
-        if (active) setUnavailable(true)
+      (cause) => {
+        if (active) setFailure({ status: 'unavailable', text: errorText(cause) })
       },
     )
     return () => {
       active = false
     }
   }, [effectiveFilename, fileAccessPaths, url])
+
+  const handleLoadError = useCallback(() => {
+    if (!fileRef) return
+    const seq = ++requestSeq.current
+    setFailure({ status: 'probing' })
+    const client = getClient()
+    if (!client) {
+      setFailure({
+        status: 'unavailable',
+        text: '无法连接服务器，请稍后重试',
+      })
+      return
+    }
+    // 浏览器不把解码失败原因交给 JS，回服务端查一次元数据：查得到=格式问题，查不到=文件取不到。
+    void client.file.getMetadata(fileRef).then(
+      (metadata) => {
+        if (requestSeq.current !== seq) return
+        setFailure({
+          status: 'undecodable',
+          text: decodeFailureMessage(imageFormatLabel(effectiveFilename, metadata.mediaType)),
+        })
+      },
+      (cause) => {
+        if (requestSeq.current !== seq) return
+        setFailure({ status: 'unavailable', text: errorText(cause) })
+      },
+    )
+  }, [effectiveFilename, fileRef])
 
   const titleContent = navigation ? (
     <div className="flex min-w-0 items-center justify-center gap-1">
@@ -201,8 +286,18 @@ export function ImagePreviewContent({
         }
       />
       <div className="relative flex min-h-0 flex-1 items-center justify-center">
-        {unavailable ? (
-          <p className="text-sm text-slate-500">无法预览此图片</p>
+        {failure ? (
+          failure.status === 'probing' ? (
+            <p className="text-sm text-slate-500">正在确认原因…</p>
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+              <FileWarning className="size-8 text-destructive" aria-hidden="true" />
+              <p className="font-medium">
+                {failure.status === 'undecodable' ? '无法预览此图片' : unavailableTitle(fileRef)}
+              </p>
+              <p className="break-all text-sm text-muted-foreground">{failure.text}</p>
+            </div>
+          )
         ) : !resolvedUrl ? (
           <p className="text-sm text-slate-500">文件加载中…</p>
         ) : (
@@ -240,9 +335,7 @@ export function ImagePreviewContent({
                     alt={alt ?? '预览'}
                     className="max-h-full max-w-full select-none object-contain"
                     draggable={false}
-                    onError={
-                      isFileResourceUrl(attachmentSrc) ? () => setUnavailable(true) : undefined
-                    }
+                    onError={fileRef ? handleLoadError : undefined}
                   />
                 </TransformComponent>
               </div>
