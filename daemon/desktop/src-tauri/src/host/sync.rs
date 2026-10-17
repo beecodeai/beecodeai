@@ -4,7 +4,7 @@ use beecodeai_host_protocol::{
     parse_sync_response, sync_endpoint, HostConnection, HostSyncRequest, SyncOutcome,
 };
 
-use super::http::Transport;
+use super::http::{Transport, TransportErrorKind};
 use super::RunError;
 
 const SYNC_ATTEMPTS: u32 = 2;
@@ -74,9 +74,29 @@ pub fn post_host_sync(
                 retriable = status >= 500 || status == 429;
                 last = parse_error_response(&response, status);
             }
-            Err(error) => {
-                last = RunError::new("EndpointUnreachable", error);
-            }
+            Err(error) => match error.kind {
+                TransportErrorKind::ReadBody => {
+                    let status = error.status.unwrap_or(0);
+                    if (200..300).contains(&status) {
+                        // 2xx 响应头已到、读 body 失败：与 TS `response.json()` 抛错一致，
+                        // 归为不可重试的合同错误，立即返回（attempts=当前）。
+                        return HostSyncAttempt {
+                            body: body.clone(),
+                            outcome: Err(RunError::new("InvalidEndpointResponse", error.message)),
+                            attempts,
+                        };
+                    }
+                    retriable = status >= 500 || status == 429;
+                    last = if status > 0 {
+                        RunError::new("HttpError", format!("hostSync failed with HTTP {status}"))
+                    } else {
+                        RunError::new("HttpError", error.message)
+                    };
+                }
+                TransportErrorKind::Connect => {
+                    last = RunError::new("EndpointUnreachable", error.message);
+                }
+            },
         }
         if !retriable || attempts >= SYNC_ATTEMPTS || Instant::now() >= deadline {
             break;

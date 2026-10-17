@@ -1,6 +1,7 @@
 import {
 	buildApp,
 	buildDaemonRaw,
+	buildLinuxHosts,
 	buildRuntimeTestBundle,
 	buildServer,
 	buildWindowsDesktop,
@@ -20,6 +21,7 @@ const skipWindowsDesktop = argv.includes("--skip-windows-desktop");
 const context = prepareBuild();
 await buildServer(context);
 const targets = Object.keys(DAEMON_TARGETS);
+const desktopByTarget = buildLinuxHosts(context, targets);
 const rawDir = buildDaemonRaw(context, targets);
 const windowsDesktop = skipWindowsDesktop
 	? undefined
@@ -28,6 +30,7 @@ packageBuiltDaemon(context, {
 	targets,
 	rawDir,
 	windowsDesktop,
+	desktopByTarget,
 	skipWindowsSetup: skipWindowsDesktop,
 });
 buildRuntimeTestBundle(context);

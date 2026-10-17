@@ -230,6 +230,7 @@ name = "beecodeai-desktop"
 version = "0.1.0"
 dependencies = [
  "beecodeai-host-protocol",
+ "libc",
  "serde",
  "serde_json",
  "sha2",

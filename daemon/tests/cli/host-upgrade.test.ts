@@ -494,9 +494,28 @@ describe('readHostStatus', () => {
       timerActive: true,
       serviceActive: false,
       installedBuildId: TARGET,
+      binaryBuildId: TARGET,
       lastError: 'hostSync failed: ECONNREFUSED',
       upgradePending: true,
     })
+  })
+
+  it('reads the installed daemon build id and the libexec host build id separately', () => {
+    const paths: string[] = []
+    const report = readHostStatus('v6', '/home/alice/.beecodeai-v6', {
+      isSystemdUnitActive: () => null,
+      readBuildId: (executable) => {
+        paths.push(executable)
+        return null
+      },
+      readLastError: () => null,
+      exists: () => false,
+    })
+    expect(paths).toEqual([
+      '/home/alice/.beecodeai-v6/bin/beecodeai',
+      '/usr/local/libexec/beecodeai-host-v6/beecodeai',
+    ])
+    expect(report.binaryBuildId).toBeNull()
   })
 
   it('degrades unknown values to null instead of guessing', () => {
@@ -510,6 +529,7 @@ describe('readHostStatus', () => {
       timerActive: null,
       serviceActive: null,
       installedBuildId: null,
+      binaryBuildId: null,
       lastError: null,
       upgradePending: false,
     })

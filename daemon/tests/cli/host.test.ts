@@ -88,7 +88,7 @@ describe('host artifact paths', () => {
 })
 
 describe('generateHostServiceFile', () => {
-  it('generates a oneshot root service that runs daemon host once', () => {
+  it('generates a oneshot root service that runs the Rust host once', () => {
     const content = generateHostServiceFile({
       executablePath: '/usr/local/libexec/beecodeai-host-v6/beecodeai',
       dataRoot: '/home/alice/.beecodeai-v6',
@@ -97,10 +97,21 @@ describe('generateHostServiceFile', () => {
     expect(content).toMatch(/^Description=BeeCodeAI Host \(v6\)$/m)
     expect(content).toMatch(/^Type=oneshot$/m)
     expect(content).toMatch(/^User=root$/m)
+    expect(content).toMatch(/^WorkingDirectory=\/home\/alice\/\.beecodeai-v6$/m)
     expect(content).toMatch(/^TimeoutStartSec=0$/m)
     expect(content).toContain(
-      'ExecStart="/usr/local/libexec/beecodeai-host-v6/beecodeai" "daemon" "host" "--data-root" "/home/alice/.beecodeai-v6"',
+      'ExecStart="/usr/local/libexec/beecodeai-host-v6/beecodeai" "--daemon-host" "--data-root" "/home/alice/.beecodeai-v6"',
     )
+    expect(content).not.toContain('"daemon" "host"')
+  })
+
+  it('escapes % and backslashes in WorkingDirectory like the daemon unit', () => {
+    const content = generateHostServiceFile({
+      executablePath: '/usr/local/libexec/beecodeai-host-v6/beecodeai',
+      dataRoot: '/home/alice/Bee Code%/v6',
+      deployment: 'v6',
+    })
+    expect(content).toMatch(/^WorkingDirectory=\/home\/alice\/Bee Code%%\/v6$/m)
   })
 
   it('quotes specifiers so systemd parses the unit', () => {
@@ -318,6 +329,29 @@ describe('LinuxHostService', () => {
       { kind: 'write', path: '/etc/beecodeai/beecodeai-host-v6.json', mode: 0o600 },
       { kind: 'systemctl', args: ['daemon-reload'] },
       { kind: 'systemctl', args: ['enable', '--now', 'beecodeai-host-v6.timer'] },
+    ])
+  })
+
+  it('writes files and disables the timer with start:false', async () => {
+    const { operations, dependencies } = createDependencies()
+    const result = await new LinuxHostService('v6', dependencies).install(input, { start: false })
+
+    expect(result).toEqual({
+      binary: '/usr/local/libexec/beecodeai-host-v6/beecodeai',
+      service: '/etc/systemd/system/beecodeai-host-v6.service',
+      timer: '/etc/systemd/system/beecodeai-host-v6.timer',
+      config: '/etc/beecodeai/beecodeai-host-v6.json',
+    })
+    expect(operations).toEqual([
+      {
+        kind: 'copy',
+        path: `${input.sourceExecutable}->/usr/local/libexec/beecodeai-host-v6/beecodeai`,
+      },
+      { kind: 'write', path: '/etc/systemd/system/beecodeai-host-v6.service', mode: 0o644 },
+      { kind: 'write', path: '/etc/systemd/system/beecodeai-host-v6.timer', mode: 0o644 },
+      { kind: 'write', path: '/etc/beecodeai/beecodeai-host-v6.json', mode: 0o600 },
+      { kind: 'systemctl', args: ['daemon-reload'] },
+      { kind: 'systemctl', args: ['disable', '--now', 'beecodeai-host-v6.timer'] },
     ])
   })
 

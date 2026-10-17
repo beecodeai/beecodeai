@@ -129,7 +129,7 @@ fn fetch_loopback(transport: Arc<dyn Transport>, port: u16) -> Result<String, St
         let _ = sender.send(transport.get(&url, LOOPBACK_TIMEOUT));
     });
     let (status, body) = match receiver.recv_timeout(LOOPBACK_WATCHDOG) {
-        Ok(result) => result?,
+        Ok(result) => result.map_err(|error| error.message)?,
         Err(_) => return Err(format!("loopback status probe timed out for port {port}")),
     };
     if status != 200 {
@@ -202,7 +202,12 @@ pub fn probe_installed_build_id(
     let url = format!("http://127.0.0.1:{}/api/daemon/status", runtime.port);
     let (status, body) = match transport.get(&url, LOOPBACK_TIMEOUT) {
         Ok(result) => result,
-        Err(error) => return (None, format!("daemon status unreachable: {error}")),
+        Err(error) => {
+            return (
+                None,
+                format!("daemon status unreachable: {}", error.message),
+            )
+        }
     };
     if !(200..300).contains(&status) {
         return (None, format!("daemon status HTTP {status}"));

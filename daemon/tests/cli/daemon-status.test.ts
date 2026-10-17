@@ -1,13 +1,14 @@
 import { execFileSync, execSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   enrichWindowsDaemonStatus,
   humanizeLinuxDaemonStatus,
   humanizeWindowsDaemonStatus,
   macosDaemonLogFiles,
+  resolveLinuxHostExecutable,
 } from '../../src/cli/commands/daemon'
 import { runWithJsonResponse } from './run-cli-test-helpers'
 
@@ -18,7 +19,8 @@ const hostStatus = vi.hoisted(() => ({
     timer: 'beecodeai-host-v6.timer',
     timerActive: true as boolean | null,
     serviceActive: false as boolean | null,
-    installedBuildId: 'build-host-9' as string | null,
+    installedBuildId: 'build-daemon-1' as string | null,
+    binaryBuildId: 'build-host-9' as string | null,
     lastError: 'download failed: HTTP 404' as string | null,
     upgradePending: false,
   },
@@ -179,7 +181,8 @@ describe('daemon status host section', () => {
       timer: 'beecodeai-host-v6.timer',
       timerActive: true,
       serviceActive: false,
-      installedBuildId: 'build-host-9',
+      installedBuildId: 'build-daemon-1',
+      binaryBuildId: 'build-host-9',
       lastError: 'download failed: HTTP 404',
       upgradePending: false,
     }
@@ -190,11 +193,19 @@ describe('daemon status host section', () => {
       { env: { BEECODEAI_SESSION_CONTEXT: undefined } },
     )
 
-    const data = JSON.parse(result.stdout) as { host: Record<string, unknown> }
+    const data = JSON.parse(result.stdout) as {
+      host: Record<string, unknown>
+      daemonBinary: Record<string, unknown>
+    }
     expect(data.host).toMatchObject({
       timerActive: true,
-      installedBuildId: 'build-host-9',
+      installedBuildId: 'build-daemon-1',
+      binaryBuildId: 'build-host-9',
       lastError: 'download failed: HTTP 404',
+    })
+    expect(data.daemonBinary).toEqual({
+      installedBuildId: 'build-daemon-1',
+      upgradePending: false,
     })
     expect(humanizeLinuxDaemonStatus(data)).toEqual(
       expect.arrayContaining([
@@ -213,7 +224,8 @@ describe('daemon status host section', () => {
       timer: 'beecodeai-host-v6.timer',
       timerActive: false,
       serviceActive: false,
-      installedBuildId: null,
+      installedBuildId: 'build-daemon-1',
+      binaryBuildId: null,
       lastError: null,
       upgradePending: true,
     }
@@ -225,7 +237,9 @@ describe('daemon status host section', () => {
     )
 
     expect(result.stdout).toContain('Host: 离线')
-    expect(result.stdout).toContain('Host: 升级进行中')
+    expect(result.stdout).toContain('Daemon: 升级进行中')
+    expect(result.stdout).not.toContain('Host: 升级进行中')
+    expect(result.stdout).not.toContain('Host 已装版本')
     expect(result.stdout).not.toContain('Host 最近错误')
   })
 })
@@ -277,6 +291,92 @@ describe('macosDaemonLogFiles', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe('resolveLinuxHostExecutable', () => {
+  const base = {
+    selfExecutable: '/tmp/pkg/beecodeai',
+    deployment: 'v6',
+    buildId: 'build-1',
+  }
+  const existsNone = () => false
+
+  it('prefers --host-executable and resolves it to an absolute path', () => {
+    expect(
+      resolveLinuxHostExecutable({
+        ...base,
+        explicit: './host/beecodeai-desktop',
+        exists: existsNone,
+        readBuildId: () => null,
+      }),
+    ).toEqual({ executable: resolve('./host/beecodeai-desktop'), source: 'host-executable' })
+  })
+
+  it('uses BEECODEAI_HOST_BINARY when no explicit option is set', () => {
+    expect(
+      resolveLinuxHostExecutable({
+        ...base,
+        envValue: '/opt/host/beecodeai-desktop',
+        exists: existsNone,
+        readBuildId: () => null,
+      }),
+    ).toEqual({ executable: '/opt/host/beecodeai-desktop', source: 'env' })
+  })
+
+  it('uses the adjacent beecodeai-desktop when present', () => {
+    expect(
+      resolveLinuxHostExecutable({
+        ...base,
+        exists: (path) => path === '/tmp/pkg/beecodeai-desktop',
+        readBuildId: () => null,
+      }),
+    ).toEqual({ executable: '/tmp/pkg/beecodeai-desktop', source: 'adjacent' })
+  })
+
+  it('reuses the installed libexec host only when --build-id matches the daemon', () => {
+    expect(
+      resolveLinuxHostExecutable({
+        ...base,
+        exists: (path) => path === '/usr/local/libexec/beecodeai-host-v6/beecodeai',
+        readBuildId: (path) =>
+          path === '/usr/local/libexec/beecodeai-host-v6/beecodeai' ? 'build-1' : null,
+      }),
+    ).toEqual({
+      executable: '/usr/local/libexec/beecodeai-host-v6/beecodeai',
+      source: 'installed',
+    })
+  })
+
+  it('rejects an installed old daemon copy that does not support --build-id', () => {
+    expect(() =>
+      resolveLinuxHostExecutable({
+        ...base,
+        exists: (path) => path === '/usr/local/libexec/beecodeai-host-v6/beecodeai',
+        readBuildId: () => null,
+      }),
+    ).toThrow(/无法解析 Linux host 二进制/)
+  })
+
+  it('rejects an installed host built from a different build id', () => {
+    expect(() =>
+      resolveLinuxHostExecutable({
+        ...base,
+        exists: (path) => path === '/usr/local/libexec/beecodeai-host-v6/beecodeai',
+        readBuildId: () => 'build-2',
+      }),
+    ).toThrow(/无法解析 Linux host 二进制/)
+  })
+
+  it('does not silently match a null daemon build id', () => {
+    expect(() =>
+      resolveLinuxHostExecutable({
+        ...base,
+        buildId: null,
+        exists: (path) => path === '/usr/local/libexec/beecodeai-host-v6/beecodeai',
+        readBuildId: () => null,
+      }),
+    ).toThrow(/无法解析 Linux host 二进制/)
   })
 })
 
