@@ -73,7 +73,7 @@ macOS 安装必须由目标普通用户启动并授权 sudo。安装器把二进
 
 macOS host 由独立 LaunchDaemon `/Library/LaunchDaemons/com.beecodeai.host.<代号>.plist` 承载（RunAtLoad + StartInterval=10、无 KeepAlive），以 root 每 10s 执行 `/usr/local/libexec/beecodeai-host-<代号>/beecodeai --daemon-host --data-root ~/.beecodeai-<代号>`（cwd=dataRoot）；host 二进制由安装器更新，hostSync 只替换 daemon 二进制。
 
-`--no-start` 时 daemon 与 host 的 plist 都保留但 `launchctl disable`；`daemon start`/`restart` 先 `enable`，未加载时 `bootstrap`。
+`--no-start` 时 daemon 与 host 的 plist 都保留但 `launchctl disable`；`daemon start`/`restart` 先 `enable`，未加载时 `bootstrap`。macOS 安装（daemon/host 的 plist 与 host 配置）失败会回滚到安装前的定义、配置与 loaded 状态；`daemon start`/`restart` 的 host 激活失败只告警，不影响 daemon 已启动的结果。
 
 `beecodeai daemon start|restart` 会等待 system job、本机 health 和 Server register 收敛后才成功；`stop` 只停止当前启动周期。长期停用使用 `beecodeai daemon uninstall`，它移除本部署的 system definition 与二进制，保留配置、DB 与 tasks。每个部署独立安装/卸载，互不影响。
 

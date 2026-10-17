@@ -442,6 +442,8 @@ export interface MacOSHostServiceDependencies {
   ensureSignature(executable: string): Promise<void>
   /** root-owned 原子写文件（plist 0644 / 配置 0600）。 */
   writeRootFile(path: string, content: string, mode: number): Promise<void>
+  /** 读取现有 root 文件内容；不存在返回 null（失败回滚快照用）。 */
+  readRootFile(path: string): Promise<string | null>
   /** 以 root 调用 launchctl。 */
   runLaunchctl(args: string[]): Promise<void>
   /** 该 label 是否已加载到 system domain（用于容忍未加载的 bootout）。 */
@@ -457,6 +459,10 @@ export interface MacOSHostInstallResult {
   config: string
   /** 本次 install 后是否处于已加载（bootstrap）状态。 */
   active: boolean
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 /**
@@ -483,36 +489,112 @@ export class MacOSHostService {
     await this.dependencies.copyExecutable(input.sourceExecutable, binary)
     await this.dependencies.ensureSignature(binary)
     const plist = hostLaunchDaemonPlistPath(this.deployment)
+    const config = hostConfigFile(this.deployment)
     const logsDir = macosLogsDir(this.deployment, input.home)
     const logName = hostLogName(this.deployment)
-    await this.dependencies.writeRootFile(
-      plist,
-      generateHostLaunchDaemonPlist({
-        executablePath: binary,
-        dataRoot: input.dataRoot,
-        deployment: this.deployment,
-        stdoutPath: join(logsDir, `${logName}.out.log`),
-        stderrPath: join(logsDir, `${logName}.err.log`),
-      }),
-      0o644,
-    )
-    await this.dependencies.writeRootFile(
-      hostConfigFile(this.deployment),
-      serializeHostConfig(input.config),
-      0o600,
-    )
     const label = hostLaunchDaemonLabel(this.deployment)
-    if (options.start === false) {
-      // --no-start：落盘但不 bootstrap；用持久 disable 收敛到停止态，plist 保留给 start() 拉起。
+    // 失败回滚快照：旧定义/配置内容 + 旧 job 是否 loaded。
+    // 二进制（root-owned host 副本）按设计不回滚：失败终态不变量见 rollbackInstall。
+    const previousPlist = await this.dependencies.readRootFile(plist)
+    const previousConfig = await this.dependencies.readRootFile(config)
+    const wasLoaded = await this.dependencies.isLoaded(label)
+    // 只有真正触碰过 job 状态（bootout 过）才在回滚时清理新/失败 job；写盘阶段失败时旧 job 仍 loaded，不能抖掉它。
+    let loadMutated = false
+    try {
+      await this.dependencies.writeRootFile(
+        plist,
+        generateHostLaunchDaemonPlist({
+          executablePath: binary,
+          dataRoot: input.dataRoot,
+          deployment: this.deployment,
+          stdoutPath: join(logsDir, `${logName}.out.log`),
+          stderrPath: join(logsDir, `${logName}.err.log`),
+        }),
+        0o644,
+      )
+      await this.dependencies.writeRootFile(config, serializeHostConfig(input.config), 0o600)
+      if (options.start === false) {
+        // --no-start：落盘但不 bootstrap；用持久 disable 收敛到停止态，plist 保留给 start() 拉起。
+        loadMutated = true
+        await this.bootoutIfLoaded()
+        await this.dependencies.runLaunchctl(['disable', `system/${label}`])
+        return { binary, plist, config, active: false }
+      }
+      // 已加载也必须 bootout：否则旧 plist 的参数/二进制不会被替换（reload）。
+      loadMutated = true
       await this.bootoutIfLoaded()
-      await this.dependencies.runLaunchctl(['disable', `system/${label}`])
-      return { binary, plist, config: hostConfigFile(this.deployment), active: false }
+      await this.dependencies.runLaunchctl(['enable', `system/${label}`])
+      await this.dependencies.runLaunchctl(['bootstrap', 'system', plist])
+      return { binary, plist, config, active: true }
+    } catch (error) {
+      return await this.rollbackInstall({
+        plist,
+        config,
+        previousPlist,
+        previousConfig,
+        wasLoaded,
+        loadMutated,
+        error,
+      })
     }
-    // 已加载也必须 bootout：否则旧 plist 的参数/二进制不会被替换（reload）。
-    await this.bootoutIfLoaded()
-    await this.dependencies.runLaunchctl(['enable', `system/${label}`])
-    await this.dependencies.runLaunchctl(['bootstrap', 'system', plist])
-    return { binary, plist, config: hostConfigFile(this.deployment), active: true }
+  }
+
+  /**
+   * 失败回滚（失败终态不变量）：恢复旧 plist/配置内容；旧 job 原本 loaded 且当前已不 loaded 时
+   * 重新 enable+bootstrap（不等待 health，避免回滚被健康等待卡死）。回滚自身失败合并进
+   * AggregateError，不静默。二进制不回滚（硬失败重跑 install 覆盖）。
+   */
+  private async rollbackInstall(state: {
+    plist: string
+    config: string
+    previousPlist: string | null
+    previousConfig: string | null
+    wasLoaded: boolean
+    loadMutated: boolean
+    error: unknown
+  }): Promise<never> {
+    const rollbackErrors: unknown[] = []
+    if (state.loadMutated) {
+      try {
+        await this.bootoutIfLoaded()
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError)
+      }
+    }
+    try {
+      await this.restoreRootFile(state.plist, state.previousPlist, 0o644)
+    } catch (rollbackError) {
+      rollbackErrors.push(rollbackError)
+    }
+    try {
+      await this.restoreRootFile(state.config, state.previousConfig, 0o600)
+    } catch (rollbackError) {
+      rollbackErrors.push(rollbackError)
+    }
+    if (rollbackErrors.length === 0 && state.wasLoaded && state.previousPlist !== null) {
+      const label = hostLaunchDaemonLabel(this.deployment)
+      try {
+        // 旧 job 仍 loaded 时不能重复 bootstrap（会 already loaded）。
+        if (!(await this.dependencies.isLoaded(label))) {
+          await this.dependencies.runLaunchctl(['enable', `system/${label}`])
+          await this.dependencies.runLaunchctl(['bootstrap', 'system', state.plist])
+        }
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError)
+      }
+    }
+    if (rollbackErrors.length > 0) {
+      throw new AggregateError(
+        [state.error, ...rollbackErrors],
+        `${describeError(state.error)}; rollback failed: ${rollbackErrors.map(describeError).join('; ')}`,
+      )
+    }
+    throw state.error
+  }
+
+  private async restoreRootFile(path: string, content: string | null, mode: number): Promise<void> {
+    if (content === null) await this.dependencies.removeFiles([path])
+    else await this.dependencies.writeRootFile(path, content, mode)
   }
 
   /**
