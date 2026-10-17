@@ -40,6 +40,39 @@ test('shows normal, delayed, rebuilding and unavailable search states', async ({
   await expect(page.getByText('任务和事件仍可正常使用。')).toBeVisible()
 })
 
+test('distinguishes a missing index and configuration problems from an outage', async ({
+  page,
+  request,
+}) => {
+  await request.post(`${serverUrl}/__test/search-management`, {
+    data: { state: 'unavailable', available: true, activeIndex: false },
+  })
+  await page.goto('/search-service')
+  await expect(page.getByRole('heading', { name: '索引尚未建立' })).toBeVisible()
+  await expect(page.getByText('尚未建立', { exact: true })).toBeVisible()
+  await expect(page.getByText('0 篇')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '不可用' })).not.toBeVisible()
+
+  await request.post(`${serverUrl}/__test/search-management`, {
+    data: { state: 'unavailable', available: false, activeIndex: false, configError: 'missing' },
+  })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '未配置' })).toBeVisible()
+
+  await request.post(`${serverUrl}/__test/search-management`, {
+    data: { state: 'unavailable', available: false, activeIndex: false, configError: 'invalid' },
+  })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '配置有误' })).toBeVisible()
+
+  await request.post(`${serverUrl}/__test/search-management`, {
+    data: { state: 'unavailable' },
+  })
+  await page.reload()
+  await expect(page.getByRole('heading', { name: '不可用' })).toBeVisible()
+  await expect(page.getByText('无法连接搜索服务')).toBeVisible()
+})
+
 test('shows live bulk progress and the completed rebuild state', async ({ page, request }) => {
   await request.post(`${serverUrl}/__test/reset`)
   await request.post(`${serverUrl}/__test/search-management`, { data: { state: 'rebuilding' } })

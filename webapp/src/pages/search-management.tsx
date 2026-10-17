@@ -22,6 +22,7 @@ import type {
   SearchRebuildOperation,
   SearchRebuildProgress,
   SearchState,
+  SearchStatusResponse,
   ServerConfigEntry,
   ServerConfigSource,
   ServerConfigUpdateEntry,
@@ -30,10 +31,14 @@ import { cn } from '@/lib/utils'
 import { useSearchManagementStore } from '@/services/search-management-store'
 import { formatDateTime } from '@/utils/time-format'
 
-const statePresentation: Record<
-  SearchState,
-  { label: string; description: string; icon: typeof CheckCircle2; className: string }
-> = {
+interface StatePresentation {
+  label: string
+  description: string
+  icon: typeof CheckCircle2
+  className: string
+}
+
+const statePresentation: Record<Exclude<SearchState, 'unavailable'>, StatePresentation> = {
   normal: {
     label: '正常',
     description: '搜索索引可用，数据同步正常。',
@@ -52,12 +57,60 @@ const statePresentation: Record<
     icon: Loader2,
     className: 'bg-blue-50 text-blue-700',
   },
-  unavailable: {
+}
+
+/**
+ * `unavailable` 同时覆盖「没有索引」「没配置」「连接失败」；界面按现有字段拆开，
+ * 避免把正常的首次启用/索引丢失显示成故障。机器契约 health.search.state 不变。
+ */
+function searchStatusPresentation(status: SearchStatusResponse): StatePresentation {
+  if (status.state !== 'unavailable') return statePresentation[status.state]
+
+  const { available, activeIndex, configError } = status.meilisearch
+  if (configError === 'missing') {
+    return {
+      label: '未配置',
+      description: '还没有填写搜索服务地址或访问密钥；搜索不可用，任务和事件仍可正常使用。',
+      icon: AlertCircle,
+      className: 'bg-amber-50 text-amber-700',
+    }
+  }
+  if (configError === 'invalid') {
+    return {
+      label: '配置有误',
+      description: '索引名不合法，搜索已停用；请在下方搜索配置中修正后保存。',
+      icon: AlertCircle,
+      className: 'bg-rose-50 text-rose-700',
+    }
+  }
+  if (available && !activeIndex) {
+    return {
+      label: '索引尚未建立',
+      description:
+        '搜索服务已连接，但任务索引还不存在；新部署或索引被删除时会这样。请点下方「重建索引」建立索引，之后新任务会自动同步。',
+      icon: Database,
+      className: 'bg-muted text-foreground',
+    }
+  }
+  return {
     label: '不可用',
-    description: '搜索服务当前不可用，任务和事件仍可正常使用。',
+    description: '无法连接搜索服务；任务和事件仍可正常使用。',
     icon: SearchX,
     className: 'bg-rose-50 text-rose-700',
-  },
+  }
+}
+
+function meilisearchDetail(status: SearchStatusResponse): string {
+  const { available, version, configError } = status.meilisearch
+  if (configError === 'invalid') return '配置有误'
+  if (configError === 'missing') return '未配置'
+  if (!available) return '不可达'
+  return version ?? '可用'
+}
+
+function activeIndexDetail(status: SearchStatusResponse): string {
+  if (!status.meilisearch.available) return '未知'
+  return status.meilisearch.activeIndex ? '已就绪' : '尚未建立'
 }
 
 function count(value: number): string {
@@ -157,7 +210,7 @@ export function SearchManagementPage() {
           </div>
         ) : (
           <div className="space-y-4">
-            <StatusCard state={status.state} />
+            <StatusCard status={status} />
 
             {error && (
               <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -182,17 +235,16 @@ export function SearchManagementPage() {
 
             <section className="overflow-hidden rounded-2xl bg-background shadow-sm">
               <SectionTitle icon={Database} title="索引与同步" />
+              <DetailRow label="Meilisearch" value={meilisearchDetail(status)} />
+              <DetailRow label="活跃索引" value={activeIndexDetail(status)} />
               <DetailRow
-                label="Meilisearch"
+                label="索引文档"
                 value={
-                  status.meilisearch.available ? (status.meilisearch.version ?? '可用') : '不可达'
+                  status.meilisearch.available
+                    ? `${count(status.meilisearch.documentCount)} 篇`
+                    : '—'
                 }
               />
-              <DetailRow
-                label="活跃索引"
-                value={status.meilisearch.activeIndex ? '已就绪' : '不存在'}
-              />
-              <DetailRow label="索引文档" value={`${count(status.meilisearch.documentCount)} 篇`} />
               <DetailRow label="待同步来源" value={count(status.outbox.pendingDocuments)} />
               <DetailRow label="最老积压" value={age(status.outbox.oldestPendingAt)} />
               <DetailRow label="失败来源" value={count(status.outbox.failedDocuments)} />
@@ -239,12 +291,15 @@ export function SearchManagementPage() {
   )
 }
 
-function StatusCard({ state }: { state: SearchState }) {
-  const presentation = statePresentation[state]
+function StatusCard({ status }: { status: SearchStatusResponse }) {
+  const presentation = searchStatusPresentation(status)
   const Icon = presentation.icon
   return (
     <section className={cn('flex items-start gap-3 rounded-2xl p-4', presentation.className)}>
-      <Icon size={24} className={cn('mt-0.5 shrink-0', state === 'rebuilding' && 'animate-spin')} />
+      <Icon
+        size={24}
+        className={cn('mt-0.5 shrink-0', status.state === 'rebuilding' && 'animate-spin')}
+      />
       <div>
         <h2 className="text-lg font-semibold">{presentation.label}</h2>
         <p className="mt-1 text-sm leading-5 opacity-80">{presentation.description}</p>

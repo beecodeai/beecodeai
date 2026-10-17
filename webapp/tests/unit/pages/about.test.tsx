@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
     deployment: 'prod' as string | null | undefined,
   },
   enqueueDownload: vi.fn(),
+  copy: vi.fn(),
 }))
 
 vi.mock('@/lib/build-id', () => ({
@@ -27,6 +28,9 @@ vi.mock('@/services/agent-client', () => ({
 }))
 vi.mock('@/plugins/file-download', () => ({
   enqueueDownload: mocks.enqueueDownload,
+}))
+vi.mock('@/hooks/use-clipboard', () => ({
+  useClipboard: () => ({ copy: mocks.copy, copied: false }),
 }))
 
 import { AboutPage } from '@/pages/about'
@@ -58,6 +62,44 @@ describe('About page', () => {
     expect(screen.getByRole('heading', { name: '关于' })).toBeInTheDocument()
     // 第一份列表是版本行；下载区是另一份列表
     expect(screen.getAllByRole('list')[0]?.children).toHaveLength(2)
+    // 长 build id 用 12px 右对齐折行；窄屏两行、宽屏一行
+    expect(screen.getByText('20260816051456-6a335a4155d9')).toHaveClass(
+      'text-xs',
+      'break-all',
+      'text-right',
+    )
+    expect(screen.getByText('20260816051456-server')).toHaveClass(
+      'text-xs',
+      'break-all',
+      'text-right',
+    )
+  })
+
+  it('copies the client and Server build ids from the row icons', () => {
+    render(
+      <MemoryRouter>
+        <AboutPage />
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '复制客户端版本号' }))
+    expect(mocks.copy).toHaveBeenCalledWith('20260816051456-6a335a4155d9')
+
+    fireEvent.click(screen.getByRole('button', { name: '复制服务器版本号' }))
+    expect(mocks.copy).toHaveBeenCalledWith('20260816051456-server')
+    expect(screen.queryByText('复制')).not.toBeInTheDocument()
+  })
+
+  it('hides the copy action for rows without a real build id', () => {
+    mocks.buildId = undefined
+    mocks.serverBuild = { state: 'unavailable' }
+    render(
+      <MemoryRouter>
+        <AboutPage />
+      </MemoryRouter>,
+    )
+
+    expect(screen.queryByRole('button', { name: /复制/ })).not.toBeInTheDocument()
   })
 
   it.each([

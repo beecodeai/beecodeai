@@ -1,9 +1,10 @@
-import { ChevronRight, Download } from 'lucide-react'
+import { Check, ChevronRight, Copy, Download } from 'lucide-react'
 import { Link } from 'react-router'
 import { useAppRuntime } from '@/app/app-controller'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { deploymentDisplayName } from '@/constants/env'
+import { useClipboard } from '@/hooks/use-clipboard'
 import { buildId } from '@/lib/build-id'
 import { enqueueDownload } from '@/plugins/file-download'
 import { getServerUrl } from '@/services/agent-client'
@@ -48,10 +49,11 @@ export function AboutPage() {
         </div>
 
         <ul className="divide-y divide-border overflow-hidden rounded-lg bg-background">
-          <BuildRow label="客户端" value={buildId ?? '开发构建'} />
+          <BuildRow label="客户端" value={buildId ?? '开发构建'} copyValue={buildId} />
           <BuildRow
             label="服务器"
             value={serverText}
+            copyValue={serverBuild.state === 'ready' ? serverBuild.buildId : undefined}
             state={serverBuild.state === 'ready' ? 'neutral' : serverBuild.state}
           />
         </ul>
@@ -96,10 +98,12 @@ export function AboutPage() {
 interface BuildRowProps {
   label: string
   value: string
+  copyValue?: string
   state?: 'neutral' | 'loading' | 'unavailable'
 }
 
-function BuildRow({ label, value, state = 'neutral' }: BuildRowProps) {
+function BuildRow({ label, value, copyValue, state = 'neutral' }: BuildRowProps) {
+  const { copy, copied } = useClipboard()
   const valueColor =
     state === 'unavailable'
       ? 'text-destructive'
@@ -108,11 +112,23 @@ function BuildRow({ label, value, state = 'neutral' }: BuildRowProps) {
         : 'text-foreground'
 
   return (
-    <li className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-4 px-4 py-4">
+    <li className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-2 px-4 py-4">
       <span className="text-[17px] text-foreground">{label}</span>
-      <span className={`min-w-0 break-all text-right font-mono text-sm leading-6 ${valueColor}`}>
+      <span className={`min-w-0 break-all text-right font-mono text-xs leading-6 ${valueColor}`}>
         {value}
       </span>
+      {copyValue ? (
+        <button
+          type="button"
+          aria-label={copied ? `已复制${label}版本号` : `复制${label}版本号`}
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-primary transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2"
+          onClick={() => void copy(copyValue)}
+        >
+          {copied ? <Check size={16} /> : <Copy size={16} />}
+        </button>
+      ) : (
+        <span aria-hidden className="h-7 w-7 shrink-0" />
+      )}
     </li>
   )
 }
