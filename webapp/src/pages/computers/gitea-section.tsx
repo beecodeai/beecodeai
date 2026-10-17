@@ -9,7 +9,8 @@
  * - 事实分开展示：git 身份是否与负责人一致、tea 登录是否已写入；未就绪标黄，不靠 warnings 兜底。
  * - warnings[] 是服务端 / daemon 给出的唯一失败原因，原文直出，不重拼、不归并文案。
  * - 未配置时不展示 warnings（配置前 git 身份不一致是正常前置态，不是告警）。
- * - 状态读取失败（重试 = 重读状态）与动作失败（重试 = 再点该动作）分区表述。
+ * - 状态读取失败（重试 = 重读状态）与动作失败（重试 = 再点该动作）分区；动作结果
+ *   （清除结果 / warnings / 动作错误）不受 online / 读取失败分支影响，避免清除结果被顶掉。
  */
 import { Loader2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
@@ -41,6 +42,20 @@ interface GiteaSectionProps {
 interface ClearResult {
   tokenRevoked: boolean
   deviceCleared: boolean
+}
+
+function WarningList({ warnings }: { warnings: string[] }) {
+  const unique = [...new Set(warnings)]
+  if (unique.length === 0) return null
+  return (
+    <div className="space-y-1">
+      {unique.map((warning) => (
+        <p key={warning} className="text-xs leading-5 text-amber-700">
+          ⚠ {warning}
+        </p>
+      ))}
+    </div>
+  )
 }
 
 export function GiteaSection({
@@ -127,6 +142,8 @@ export function GiteaSection({
       setConfirmOpen(false)
       await load()
     } catch (error) {
+      // 失败要可见：关掉 Drawer，否则行内错误被遮住，用户会以为没生效而反复点。
+      setConfirmOpen(false)
       setActionError({
         message: errorText(error),
         code: isSdkError(error) ? error.code : undefined,
@@ -155,8 +172,9 @@ export function GiteaSection({
   }
 
   const configured = status?.configured === true
-  // 只有已配置才展示 warnings；configure/clear 的成功响应 warnings 单独并入。
-  const warnings = [...new Set([...(configured ? (status?.warnings ?? []) : []), ...notice])]
+  // 首帧（online=true、status 与 loadError 都还没有）也算「正在读取」，避免闪「未配置」并让按钮提前可点。
+  const statusLoading = online === true && status === null && loadError === null
+  const canAct = online === true && status !== null && loadError === null
   const actionMessage = actionError
     ? actionError.code === 'gitea_not_configured' && !isSuperAdmin
       ? 'Gitea 尚未配置，请联系管理员'
@@ -170,12 +188,11 @@ export function GiteaSection({
           <h2 className="text-sm font-medium text-muted-foreground">Gitea 身份</h2>
         </div>
         <div className="space-y-2 px-4 pb-4">
+          {/* 状态区：只受 online / 读取态影响 */}
           {online !== true ? (
             <p className="text-sm text-muted-foreground">
               {online === null ? '正在读取…' : '电脑离线'}
             </p>
-          ) : loading && status === null ? (
-            <p className="text-sm text-muted-foreground">正在读取…</p>
           ) : loadError ? (
             <>
               <p className="text-sm text-destructive">{loadError}</p>
@@ -183,6 +200,8 @@ export function GiteaSection({
                 重试
               </Button>
             </>
+          ) : statusLoading ? (
+            <p className="text-sm text-muted-foreground">正在读取…</p>
           ) : (
             <>
               <p className="text-[15px] text-foreground">
@@ -207,50 +226,55 @@ export function GiteaSection({
                   </span>
                 </p>
               )}
-              {warnings.length > 0 && (
-                <div className="space-y-1">
-                  {warnings.map((warning) => (
-                    <p key={warning} className="text-xs leading-5 text-amber-700">
-                      ⚠ {warning}
-                    </p>
-                  ))}
-                </div>
-              )}
-              {actionMessage && (
-                <div className="space-y-1.5">
-                  <p className="text-xs leading-5 text-destructive">{actionMessage}</p>
-                  {actionError?.code === 'gitea_not_configured' && isSuperAdmin && (
-                    <Button variant="outline" size="sm" onClick={() => navigate('/git-config')}>
-                      去 Git 配置
-                    </Button>
-                  )}
-                  {actionError?.code === 'gitea_user_not_found' && isOwner && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={openingGitea}
-                      onClick={() => void openGitea()}
-                    >
-                      {openingGitea ? '正在打开…' : '去 Gitea'}
-                    </Button>
-                  )}
-                </div>
-              )}
-              {clearResult && (
-                <p
-                  className={
-                    clearResult.deviceCleared
-                      ? 'text-xs text-muted-foreground'
-                      : 'text-xs text-amber-700'
-                  }
-                >
-                  {clearResult.tokenRevoked ? '令牌已撤销' : '令牌未撤销'}
-                  <span className="text-muted-foreground"> · </span>
-                  {clearResult.deviceCleared ? '本机凭据已清除' : '本机凭据未清干净'}
-                </p>
-              )}
+              {configured && <WarningList warnings={status?.warnings ?? []} />}
               <p className="text-xs leading-5 text-muted-foreground">配置会修改本机全局 git 身份</p>
-              <div className="flex flex-wrap gap-2 pt-1">
+            </>
+          )}
+
+          {/* 动作结果区：不受状态读取分支影响，清除结果 / warnings / 失败原因必须始终可见 */}
+          {actionMessage && (
+            <div className="space-y-1.5">
+              <p className="text-xs leading-5 text-destructive">{actionMessage}</p>
+              {actionError?.code === 'gitea_not_configured' && isSuperAdmin && (
+                <Button variant="outline" size="sm" onClick={() => navigate('/git-config')}>
+                  去 Git 配置
+                </Button>
+              )}
+              {actionError?.code === 'gitea_user_not_found' && isOwner && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={openingGitea}
+                  onClick={() => void openGitea()}
+                >
+                  {openingGitea ? '正在打开…' : '去 Gitea'}
+                </Button>
+              )}
+            </div>
+          )}
+          <WarningList
+            warnings={
+              configured && status ? notice.filter((w) => !status.warnings.includes(w)) : notice
+            }
+          />
+          {clearResult && (
+            <p
+              className={
+                clearResult.deviceCleared
+                  ? 'text-xs text-muted-foreground'
+                  : 'text-xs text-amber-700'
+              }
+            >
+              {clearResult.tokenRevoked ? '令牌已撤销' : '令牌未撤销'}
+              <span className="text-muted-foreground"> · </span>
+              {clearResult.deviceCleared ? '本机凭据已清除' : '本机凭据未清干净'}
+            </p>
+          )}
+
+          {/* 动作区 */}
+          {(canAct || clearResult) && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              {canAct && (
                 <Button
                   variant={configured ? 'outline' : 'primary'}
                   size="sm"
@@ -268,28 +292,23 @@ export function GiteaSection({
                     '配置 Gitea 身份'
                   )}
                 </Button>
-                {configured && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={isBusy}
-                    onClick={() => setConfirmOpen(true)}
-                  >
-                    清除 Gitea 身份
-                  </Button>
-                )}
-                {clearResult && !clearResult.deviceCleared && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={isBusy}
-                    onClick={() => void clear()}
-                  >
-                    {clearing ? '清除中…' : '重试清除'}
-                  </Button>
-                )}
-              </div>
-            </>
+              )}
+              {canAct && configured && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isBusy}
+                  onClick={() => setConfirmOpen(true)}
+                >
+                  清除 Gitea 身份
+                </Button>
+              )}
+              {clearResult && !clearResult.deviceCleared && (
+                <Button variant="outline" size="sm" disabled={isBusy} onClick={() => void clear()}>
+                  {clearing ? '清除中…' : '重试清除'}
+                </Button>
+              )}
+            </div>
           )}
         </div>
       </div>

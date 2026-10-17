@@ -161,4 +161,50 @@ describe('GiteaSection', () => {
     fireEvent.click(screen.getByRole('button', { name: '重试' }))
     expect(await screen.findByText('未配置')).toBeInTheDocument()
   })
+
+  it('shows loading and hides the action button on the first frame', () => {
+    mocks.giteaStatus.mockReturnValue(new Promise(() => {}))
+    renderSection()
+
+    expect(screen.getByText('正在读取…')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '配置 Gitea 身份' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the clear result visible when the follow-up status read fails', async () => {
+    mocks.giteaStatus
+      .mockResolvedValueOnce(statusValue({ configured: true, username: 'zhang-a1' }))
+      .mockRejectedValue(new SdkError('电脑离线', 503, 'ComputerOffline'))
+    mocks.giteaClear.mockResolvedValue({
+      ok: true,
+      tokenRevoked: true,
+      deviceCleared: false,
+      warnings: ['电脑端配置未清除：电脑离线'],
+    })
+    renderSection()
+
+    fireEvent.click(await screen.findByRole('button', { name: '清除 Gitea 身份' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '清除 Gitea 身份' }))
+
+    await waitFor(() => expect(mocks.giteaClear).toHaveBeenCalledWith({ computerId: 1 }))
+    expect(await screen.findByText('电脑离线（错误码：ComputerOffline）')).toBeInTheDocument()
+    expect(screen.getByText(/本机凭据未清干净/)).toBeInTheDocument()
+    expect(screen.getByText('重试清除')).toBeInTheDocument()
+    expect(screen.getByText(/电脑端配置未清除/)).toBeInTheDocument()
+  })
+
+  it('surfaces a clear failure instead of leaving it behind the drawer', async () => {
+    mocks.giteaStatus.mockResolvedValue(statusValue({ configured: true, username: 'zhang-a1' }))
+    mocks.giteaClear.mockRejectedValue(
+      new SdkError('撤销 Gitea 令牌失败', 502, 'gitea_token_revoke_failed'),
+    )
+    renderSection()
+
+    fireEvent.click(await screen.findByRole('button', { name: '清除 Gitea 身份' }))
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: '清除 Gitea 身份' }))
+
+    expect(await screen.findByText(/撤销 Gitea 令牌失败/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '清除 Gitea 身份' })).toBeInTheDocument()
+  })
 })
