@@ -9,6 +9,7 @@ import {
   SessionContextUsageResponseSchema,
   SessionCredentialUseResponseSchema,
   SessionMessagesResponseSchema,
+  SessionRepoUseResponseSchema,
   SessionRuntimeInfoResponseSchema,
   SessionStatusResponseSchema,
   SessionUnreadResponseSchema,
@@ -31,6 +32,16 @@ const messagesStreamSchema = z.object({
 })
 const localOperationSchema = z.object({ sessionId: id })
 const credentialUseSchema = z.object({ sessionId: id, credentialId: id })
+const repoUseSchema = z.object({
+  sessionId: id,
+  repoId: id,
+  name: z.string(),
+  repoType: z.enum(['git', 'local_path', 'empty', 'systemTest']),
+  gitUrl: z.string().nullable(),
+  branch: z.string().nullable(),
+  localPath: z.string().nullable(),
+  computerId: id.nullable(),
+})
 const eventsAvailableSchema = z.object({ sessionId: id })
 const stopSchema = z.object({ sessionId: id, reason: z.string().min(1).max(256) })
 const statusSchema = z
@@ -56,6 +67,7 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
   runtimeInfo: RpcHandler
   readUnread: RpcHandler
   credentialUse: RpcHandler
+  repoUse: RpcHandler
 } {
   return {
     ensure: async (_ctx, raw) =>
@@ -122,6 +134,20 @@ export function createDaemonSessionHandlers(manager: SessionManager): {
       const params = parseInbound('daemon/session/credentialUse', credentialUseSchema, raw)
       return SessionCredentialUseResponseSchema.parse(
         await manager.credentialUse(params.sessionId, params.credentialId),
+      )
+    },
+    repoUse: async (_ctx, raw) => {
+      const params = parseInbound('daemon/session/repoUse', repoUseSchema, raw)
+      return SessionRepoUseResponseSchema.parse(
+        await manager.repoUse(params.sessionId, {
+          repoId: params.repoId,
+          name: params.name,
+          repoType: params.repoType,
+          gitUrl: params.gitUrl,
+          branch: params.branch,
+          localPath: params.localPath,
+          computerId: params.computerId,
+        }),
       )
     },
     eventsAvailable: async (_ctx, raw) =>

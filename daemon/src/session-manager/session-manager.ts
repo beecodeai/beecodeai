@@ -81,6 +81,23 @@ export interface CredentialUseResult {
   files: Array<{ name: string; path: string }>
 }
 
+/** repouse 请求：元数据由 CLI 先行的 repo/get（Server 权限门）提供。 */
+export interface RepoUseParams {
+  repoId: number
+  name: string
+  repoType: 'git' | 'local_path' | 'empty' | 'systemTest'
+  gitUrl: string | null
+  branch: string | null
+  localPath: string | null
+  computerId: number | null
+}
+
+export interface RepoUseResult {
+  repoId: number
+  name: string
+  path: string
+}
+
 export interface SessionManagerOptions {
   prepare(request: EnsureSessionRequest, signal: AbortSignal): Promise<PreparedRuntime>
   now?: () => number
@@ -93,6 +110,7 @@ export interface SessionManagerOptions {
   onPrepareFailed?(request: EnsureSessionRequest, error: unknown): void
   readUnread?(sessionId: number): Promise<SessionUnread>
   credentialUse?(sessionId: number, credentialId: number): Promise<CredentialUseResult>
+  repoUse?(sessionId: number, params: RepoUseParams): Promise<RepoUseResult>
   onSessionClosing?(sessionId: number): void
   resolveMessageStorePath?(sessionId: number, relationship?: EnsureSessionRequest): Promise<string>
   resolveLiveBuffer?(sessionId: number): SessionStreamBuffer | undefined
@@ -126,6 +144,7 @@ export class SessionManager {
   private readonly onPrepareFailed?: SessionManagerOptions['onPrepareFailed']
   private readonly readUnreadImpl?: SessionManagerOptions['readUnread']
   private readonly credentialUseImpl?: SessionManagerOptions['credentialUse']
+  private readonly repoUseImpl?: SessionManagerOptions['repoUse']
   private readonly onSessionClosing: NonNullable<SessionManagerOptions['onSessionClosing']>
   private readonly resolveMessageStorePath?: SessionManagerOptions['resolveMessageStorePath']
   private readonly resolveLiveBuffer?: SessionManagerOptions['resolveLiveBuffer']
@@ -144,6 +163,7 @@ export class SessionManager {
     this.onPrepareFailed = options.onPrepareFailed
     this.readUnreadImpl = options.readUnread
     this.credentialUseImpl = options.credentialUse
+    this.repoUseImpl = options.repoUse
     this.onSessionClosing = options.onSessionClosing ?? (() => undefined)
     this.resolveMessageStorePath = options.resolveMessageStorePath
     this.resolveLiveBuffer = options.resolveLiveBuffer
@@ -673,6 +693,12 @@ export class SessionManager {
     return await this.runInOperationLane(sessionId, () =>
       this.credentialUseImpl!(sessionId, credentialId),
     )
+  }
+
+  async repoUse(sessionId: number, params: RepoUseParams): Promise<RepoUseResult> {
+    if (!this.repoUseImpl)
+      throw new RpcError('SessionUnavailable', 'Session repo use is unavailable')
+    return await this.runInOperationLane(sessionId, () => this.repoUseImpl!(sessionId, params))
   }
 
   stop(request: StopSessionRequest): Promise<{ status: 'stopped' | 'already_stopped' }> {

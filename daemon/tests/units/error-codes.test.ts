@@ -12,6 +12,7 @@ describe('ErrorCode — daemon 执行层码', () => {
     expect(ErrorCode.WorkfileUnavailable).toBe('WorkfileUnavailable')
     expect(ErrorCode.RuntimeInterruptFailed).toBe('RuntimeInterruptFailed')
     expect(ErrorCode.PermissionDenied).toBe('PermissionDenied')
+    expect(ErrorCode.RepoUseFailed).toBe('RepoUseFailed')
   })
 
   it('业务域重复码已移除（归属 Server）', () => {
@@ -27,6 +28,7 @@ describe('errorCodeToHttpStatus', () => {
     expect(errorCodeToHttpStatus('SessionNotFound')).toBe(404)
     expect(errorCodeToHttpStatus('PermissionDenied')).toBe(403)
     expect(errorCodeToHttpStatus('RuntimeInterruptFailed')).toBe(500)
+    expect(errorCodeToHttpStatus('RepoUseFailed')).toBe(500)
   })
 
   it('未知码兜底 500', () => {

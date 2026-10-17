@@ -31,7 +31,7 @@ describe('event delivery context', () => {
     expect(prompt).not.toContain('使用 Read 工具')
   })
 
-  it('renders a materialized referenced repository as a read-only path', () => {
+  it('renders an on-demand git reference with the repo use command instead of a path', () => {
     const prompt = formatReferencedRepoContext({
       repo: {
         id: 23,
@@ -39,14 +39,25 @@ describe('event delivery context', () => {
         branch: 'main',
         description: 'Shared API schemas',
       },
-      path: '/daemon/tasks/9/referenced-repos/23',
     })
 
     expect(prompt).toContain('<referenced-repo id="23">')
-    expect(prompt).toContain('<path>/daemon/tasks/9/referenced-repos/23</path>')
+    expect(prompt).not.toContain('<path>')
     expect(prompt).toContain('<git-url>https://example.test/owner/reference.git</git-url>')
     expect(prompt).toContain('Shared API schemas')
     expect(prompt).toContain('只读引用')
+    expect(prompt).toContain('beecodeai repo use --id 23')
+  })
+
+  it('renders a local_path reference with its readable path', () => {
+    const prompt = formatReferencedRepoContext({
+      repo: { id: 24, gitUrl: null, branch: null, description: null },
+      path: '/data/shared-sdk',
+    })
+
+    expect(prompt).toContain('<path>/data/shared-sdk</path>')
+    expect(prompt).toContain('使用 Read 工具')
+    expect(prompt).not.toContain('repo use')
   })
 
   it('adds explicitly mentioned context after its event', () => {

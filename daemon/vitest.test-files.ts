@@ -4,6 +4,7 @@ export const integrationTestFiles = [
   'tests/cli/attachment.test.ts',
   'tests/cli/endpoint-routing.integration.test.ts',
   'tests/services/clone-integration.test.ts',
+  'tests/session-manager/repo-use.integration.test.ts',
   'tests/services/git-cache.test.ts',
   'tests/services/login-shell-lifecycle.test.ts',
   'tests/services/login-shell.test.ts',

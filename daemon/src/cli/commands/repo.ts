@@ -163,6 +163,32 @@ export function registerRepoCommands(program: Command, services: CliCommandServi
       }),
     )
 
+  // repo use：按需把引用库物化到当前会话，并返回本地路径（只读引用）
+  repo
+    .command('use')
+    .description('按需取用代码库到当前会话（返回本地路径；只读引用，可重复执行）')
+    .requiredOption('--id <id>', '项目 ID', parsePositiveId)
+    .action(
+      withErrorHandling(async (opts: { id: number }) => {
+        // repo/get 是唯一的读权限门；拿到元数据后再交给本机 Daemon 物化。
+        const meta = (await serverApiCall('repo/get', { id: opts.id })) as Record<string, unknown>
+        const result = await services.daemonApiCall('daemon/session/repoUse', {
+          sessionId: services.requireSessionId(),
+          repoId: meta.id,
+          name: meta.name,
+          repoType: meta.repoType,
+          gitUrl: meta.gitUrl,
+          branch: meta.branch,
+          localPath: meta.localPath,
+          computerId: meta.computerId,
+        })
+        output(result, (data) => ({
+          ...(data as Record<string, unknown>),
+          hint: '直接读取上面的路径；只读引用，需修改请在对应代码库创建独立任务。',
+        }))
+      }),
+    )
+
   // repo update
   repo
     .command('update')

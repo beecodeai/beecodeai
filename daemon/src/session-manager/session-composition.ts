@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import type { ComputerConfig } from '../computer/config'
@@ -52,7 +52,6 @@ import {
 import {
   classifyServerResourceError,
   materializeResource,
-  type ResourceFailureReason,
   ResourceMaterializationError,
   resourceFailureMessage,
 } from './resource-materialization'
@@ -60,6 +59,8 @@ import { ServerRequestError, SessionServerClient } from './server-client'
 import {
   type CredentialUseResult,
   type EnsureSessionRequest,
+  type RepoUseParams,
+  type RepoUseResult,
   SessionManager,
   type SessionUnread,
 } from './session-manager'
@@ -90,8 +91,6 @@ export interface SessionCompositionOptions {
   operationDeadlineMs?: number
   messageStoreBusyTimeoutMs?: number
   onStatusChanged?(sessionId: number): void
-  /** 测试缝：引用库目录回收；默认 reconcileReferencedRepoDirs。 */
-  reconcileReferencedRepos?: (taskId: number, keepRepoIds: ReadonlySet<number>) => void
 }
 
 /**
@@ -201,9 +200,26 @@ function formatRepoNode(repo: ReferencedRepo, path: string): string {
   })
 }
 
-async function materializeReferencedRepoNode(context: ExecutionContext, repo: ReferencedRepo) {
+/**
+ * 引用库节点 = 纯格式化，启动时不做任何物化。
+ * - git：只给元数据与按需取用命令（beecodeai repo use --id N），需要时由 Agent 取用；
+ * - local_path：本机路径可直接读，给 path；
+ * - empty/systemTest：没有代码来源，仅作背景；
+ * - 主库跳过，避免重复节点。
+ * 投影不做权限过滤（负责人 236858）；权限在 Agent 取用时的 repo/get 判定。
+ */
+function formatReferencedRepoNodes(context: ExecutionContext): Map<number, string> {
+  const nodes = new Map<number, string>()
+  for (const repo of context.referencedRepos) {
+    if (repo.id === context.repo.id) continue
+    nodes.set(repo.id, formatReferencedRepoNode(repo))
+  }
+  return nodes
+}
+
+function formatReferencedRepoNode(repo: ReferencedRepo): string {
   if (repo.repoType === 'local_path') {
-    if (!repo.localPath) throw new ResourceMaterializationError('invalid_config', false)
+    if (!repo.localPath) return formatReferencedRepoError(repo.id, '代码库配置无效')
     return formatRepoNode(repo, repo.localPath)
   }
   if (repo.repoType === 'empty' || repo.repoType === 'systemTest')
@@ -212,83 +228,52 @@ async function materializeReferencedRepoNode(context: ExecutionContext, repo: Re
       instructions: '此代码库没有可物化的代码来源，仅作为任务背景参考。',
     })
   if (repo.repoType !== 'git' || !repo.gitUrl || !repo.branch)
-    throw new ResourceMaterializationError('invalid_config', false)
-  const target = taskReferencedRepoDir(context.task.id, repo.id)
-  mkdirSync(taskReferencedReposDir(context.task.id), { recursive: true })
-  const error = await cloneRepo(target, {
-    id: repo.id,
-    gitUrl: repo.gitUrl,
-    branch: repo.branch,
-    allowInitScript: false,
-    workdirCacheJson: null,
+    return formatReferencedRepoError(repo.id, '代码库配置无效')
+  return formatReferencedRepoContext({
+    repo: {
+      id: repo.id,
+      gitUrl: repo.gitUrl,
+      branch: repo.branch,
+      description: repo.description,
+    },
   })
-  if (error || !existsSync(target)) throw new ResourceMaterializationError('network', true)
-  return formatRepoNode(repo, realpathSync(target))
-}
-
-function isRetryableFailure(reason: ResourceFailureReason): boolean {
-  return reason === 'network' || reason === 'remote_transient' || reason === 'unknown'
-}
-
-async function materializeReferencedRepo(
-  context: ExecutionContext,
-  repo: ReferencedRepo,
-  signal?: AbortSignal,
-): Promise<{ node: string; failure?: ResourceFailureReason }> {
-  const result = await materializeResource(() => materializeReferencedRepoNode(context, repo), {
-    signal,
-  })
-  if (result.status === 'ready') return { node: result.value }
-  await rm(`${taskReferencedRepoDir(context.task.id, repo.id)}.tmp`, {
-    recursive: true,
-    force: true,
-  })
-  return {
-    node: formatReferencedRepoError(repo.id, resourceFailureMessage(result.reason)),
-    failure: result.reason,
-  }
 }
 
 /**
- * 回收不再授权的引用库目录：失权/软删后服务端不再下发该库，已 clone 的目录必须清掉，
- * 否则代码仍留在任务电脑上。只处理 referenced-repos 下的正整数 repoId 目录，不动其它内容。
- * best-effort：删除失败记 warn，不因此阻塞会话启动。
+ * 按需物化单个引用库（daemon/session/repoUse 的核心）。
+ * - git：clone 到任务级 `tasks/<taskId>/referenced-repos/<repoId>`，复用同源 clone 与 repo 锁；
+ *   只读引用，显式 allowInitScript:false、workdirCacheJson:null（不执行 init.sh / Workdir Cache）。
+ * - local_path：仅本机绑定的库，直接返回本机路径。
+ * - empty/systemTest：没有可物化来源。
+ * 元数据来自 CLI 先行的 repo/get（权限门在 Server）；Daemon 只做本机执行、不判权。
  */
-export function reconcileReferencedRepoDirs(
+export async function materializeRepoUse(
   taskId: number,
-  keepRepoIds: ReadonlySet<number>,
-): void {
-  const root = taskReferencedReposDir(taskId)
-  if (!existsSync(root)) return
-  for (const entry of readdirSync(root, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue
-    const repoId = Number(entry.name)
-    if (!Number.isSafeInteger(repoId) || repoId <= 0 || keepRepoIds.has(repoId)) continue
-    try {
-      rmSync(join(root, entry.name), { recursive: true, force: true })
-    } catch (error) {
-      console.warn(`[session-manager] reclaim referenced repo dir failed: ${entry.name}`, error)
-    }
+  params: RepoUseParams,
+  computerId: number | null,
+): Promise<RepoUseResult> {
+  if (params.repoType === 'empty' || params.repoType === 'systemTest')
+    throw new RpcError('InvalidParams', '该代码库没有可物化的代码来源')
+  if (params.repoType === 'local_path') {
+    if (!params.localPath) throw new RpcError('InvalidParams', '代码库配置无效')
+    if (computerId === null || params.computerId !== computerId)
+      throw new RpcError('PermissionDenied', '该代码库绑定在其他电脑上，不能在本机取用')
+    return { repoId: params.repoId, name: params.name, path: params.localPath }
   }
-}
-
-async function materializeReferencedRepoNodes(
-  context: ExecutionContext,
-  reconcile: (
-    taskId: number,
-    keepRepoIds: ReadonlySet<number>,
-  ) => void = reconcileReferencedRepoDirs,
-): Promise<{ nodes: Map<number, string>; failures: Map<number, ResourceFailureReason> }> {
-  const nodes = new Map<number, string>()
-  const failures = new Map<number, ResourceFailureReason>()
-  reconcile(context.task.id, new Set(context.referencedRepos.map((r) => r.id)))
-  for (const repo of context.referencedRepos) {
-    if (repo.id === context.repo.id) continue
-    const materialized = await materializeReferencedRepo(context, repo)
-    nodes.set(repo.id, materialized.node)
-    if (materialized.failure) failures.set(repo.id, materialized.failure)
-  }
-  return { nodes, failures }
+  if (params.repoType !== 'git' || !params.gitUrl || !params.branch)
+    throw new RpcError('InvalidParams', '代码库配置无效')
+  const target = taskReferencedRepoDir(taskId, params.repoId)
+  mkdirSync(taskReferencedReposDir(taskId), { recursive: true })
+  const error = await cloneRepo(target, {
+    id: params.repoId,
+    gitUrl: params.gitUrl,
+    branch: params.branch,
+    allowInitScript: false,
+    workdirCacheJson: null,
+  })
+  if (error || !existsSync(target))
+    throw new RpcError('RepoUseFailed', `代码库物化失败：${error ?? '克隆后目录不存在'}`)
+  return { repoId: params.repoId, name: params.name, path: realpathSync(target) }
 }
 
 interface MutableDeliveryContext {
@@ -306,7 +291,7 @@ interface ActiveDeliveryContext {
   context: MutableDeliveryContext
   /** 本会话「已查过且 catalog 中仍不存在」的凭证 id：避免 Agent @ 任意 id 逼 Server 反复刷新。 */
   checkedCredentialIds: Set<number>
-  repoFailures: Map<number, ResourceFailureReason>
+  /** 已处理过的事件提到库：不再触发上下文刷新。 */
   resolvedRepoMentions: Set<number>
   signal: AbortSignal
 }
@@ -390,7 +375,6 @@ export function createSessionComposition(options: SessionCompositionOptions): {
   manager: SessionManager
 } {
   const deliveryContexts = new Map<number, ActiveDeliveryContext>()
-  const reconcileReferencedRepos = options.reconcileReferencedRepos ?? reconcileReferencedRepoDirs
   const server = {
     getExecutionContext: (request: Parameters<SessionServerClient['getExecutionContext']>[0]) =>
       configuredClient(options).getExecutionContext(request),
@@ -424,9 +408,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         checkedCredentialIds: active.checkedCredentialIds,
       })
       const missingRepoIds = [...repoIds].filter(
-        (repoId) =>
-          !active.resolvedRepoMentions.has(repoId) ||
-          isRetryableFailure(active.repoFailures.get(repoId) ?? 'invalid_config'),
+        (repoId) => !active.resolvedRepoMentions.has(repoId),
       )
       if (pendingCredentialIds.length === 0 && missingRepoIds.length === 0) return
       for (const credentialId of pendingCredentialIds) active.checkedCredentialIds.add(credentialId)
@@ -447,21 +429,16 @@ export function createSessionComposition(options: SessionCompositionOptions): {
             repoId,
             formatReferencedRepoError(repoId, resourceFailureMessage(refreshed.reason)),
           )
-          active.repoFailures.set(repoId, refreshed.reason)
           active.resolvedRepoMentions.add(repoId)
         }
         return
       }
       const context = refreshed.value
       if (active.signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
-      // 上下文刷新时同样回收不再授权的引用库目录：失权后不必等下一次全量 prepare。
-      reconcileReferencedRepos(
-        active.request.taskId,
-        new Set(context.referencedRepos.map((repo) => repo.id)),
-      )
       // metadata-only：把最新 catalog 的凭证元数据节点补进上下文，绝不拉密钥/写盘。
       for (const entry of context.credentialCatalog ?? [])
         active.context.credentials.set(entry.credentialId, formatCredentialAvailableContext(entry))
+      // 刷新只补引用库的提示节点，不做克隆；git 库按需由 Agent 执行 repo use 取用。
       for (const repoId of missingRepoIds) {
         const repo = context.referencedRepos.find((candidate) => candidate.id === repoId)
         if (!repo) {
@@ -469,15 +446,12 @@ export function createSessionComposition(options: SessionCompositionOptions): {
             repoId,
             formatReferencedRepoError(repoId, resourceFailureMessage('not_found')),
           )
-          active.repoFailures.set(repoId, 'not_found')
           active.resolvedRepoMentions.add(repoId)
           continue
         }
         active.context.repoCredentials.set(repoId, repo.credentialIds)
-        const materialized = await materializeReferencedRepo(context, repo, active.signal)
-        active.context.referencedRepos.set(repoId, materialized.node)
-        if (materialized.failure) active.repoFailures.set(repoId, materialized.failure)
-        else active.repoFailures.delete(repoId)
+        if (repo.id !== context.repo.id)
+          active.context.referencedRepos.set(repoId, formatReferencedRepoNode(repo))
         active.resolvedRepoMentions.add(repoId)
       }
     },
@@ -594,6 +568,15 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     }
   }
 
+  // 引用库按需物化：每次调用都物化（同源已克隆则直接复用），不做回收。
+  // 权限由 CLI 先行的 repo/get 判定；这里只负责本机执行。
+  const repoUse = async (sessionId: number, params: RepoUseParams): Promise<RepoUseResult> => {
+    const active = deliveryContexts.get(sessionId)
+    if (!active) throw new RpcError('SessionNotFound', `会话 ${sessionId} 未运行，无法取用代码库`)
+    const computerId = options.getComputerConfig()?.computerId ?? null
+    return await materializeRepoUse(active.request.taskId, params, computerId)
+  }
+
   /**
    * ensure 没有 entry 时的恢复分类：有未收口 turn（要续跑）或有未消费 Task Event（要投递）
    * 才物化 runtime；两者都没有就 no-op，避免 daemon 重启时把所有 idle 会话一起拉起。
@@ -636,10 +619,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         const workdir = typeof preparedWorkdir === 'string' ? preparedWorkdir : preparedWorkdir.path
         materialization.repoPreparationWarning =
           typeof preparedWorkdir === 'string' ? undefined : preparedWorkdir.warning
-        const referencedRepos = await materializeReferencedRepoNodes(
-          materialization.context,
-          reconcileReferencedRepos,
-        )
+        const referencedRepoNodes = formatReferencedRepoNodes(materialization.context)
         if (signal.aborted) throw new DOMException('Session preparation aborted', 'AbortError')
         const computerConfig = options.getComputerConfig()
         if (!computerConfig) throw new Error('Computer configuration is unavailable')
@@ -665,7 +645,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
                   formatCredentialAvailableContext(entry),
                 ]),
               ),
-              referencedRepos: referencedRepos.nodes,
+              referencedRepos: referencedRepoNodes,
               repoCredentials: new Map(
                 context.referencedRepos.map((repo) => [repo.id, repo.credentialIds]),
               ),
@@ -674,12 +654,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
               request,
               context: deliveryContext,
               checkedCredentialIds: new Set<number>(),
-              repoFailures: referencedRepos.failures,
-              resolvedRepoMentions: new Set(
-                [...referencedRepos.failures]
-                  .filter(([, reason]) => !isRetryableFailure(reason))
-                  .map(([repoId]) => repoId),
-              ),
+              resolvedRepoMentions: new Set<number>(),
               signal,
             })
             const firstPromptContext: FirstPromptContext = {
@@ -759,6 +734,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     onEventsAvailable: (request) => coordinator.wake(request),
     readUnread,
     credentialUse,
+    repoUse,
     onSessionClosing: (sessionId) => {
       deliveryContexts.delete(sessionId)
       // 会话终态清理物化目录；resume 后需重新 credential use。

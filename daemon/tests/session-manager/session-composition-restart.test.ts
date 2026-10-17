@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -763,14 +764,15 @@ describe('Session composition accepted checkpoint boundary', () => {
     database.closeDatabase()
   })
 
-  it('reconciles referenced-repo dirs when an event mention refreshes the delivery context', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'session-composition-refresh-reconcile-'))
+  it('refreshes a referenced-repo node without cloning when an event mention arrives', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'session-composition-refresh-format-'))
     dirs.push(dir)
     vi.stubEnv('BEECODEAI_ENV', 'test')
     vi.stubEnv('BEECODEAI_DB_PATH', join(dir, 'daemon.db'))
     vi.stubEnv('BEECODEAI_DIR', join(dir, 'data'))
     const database = await import('../../src/db/database')
     const checkpoints = await import('../../src/db/session-checkpoints')
+    const { taskReferencedRepoDir } = await import('../../src/services/task-paths')
     const { createSessionComposition } = await import(
       '../../src/session-manager/session-composition'
     )
@@ -779,11 +781,11 @@ describe('Session composition accepted checkpoint boundary', () => {
     const referencedRepo = (id: number) => ({
       id,
       name: `repo-${id}`,
-      repoType: 'local_path',
-      computerId: 859458,
-      gitUrl: null,
-      branch: null,
-      localPath: dir,
+      repoType: 'git',
+      computerId: null,
+      gitUrl: `https://example.test/repo-${id}.git`,
+      branch: 'main',
+      localPath: null,
       description: null,
       subdirectory: null,
       allowInitScript: false,
@@ -813,20 +815,17 @@ describe('Session composition accepted checkpoint boundary', () => {
         contextAt: () => (refreshedAfterMention ? refreshed : initial),
       }),
     )
-    const reconcileCalls: { taskId: number; keep: number[] }[] = []
-    const reconcileReferencedRepos = vi.fn((taskId: number, keepRepoIds: ReadonlySet<number>) => {
-      reconcileCalls.push({ taskId, keep: [...keepRepoIds] })
-    })
-
-    const storePath = join(dir, 'refresh-reconcile-store.sqlite')
+    const prompts: string[] = []
+    const storePath = join(dir, 'refresh-format-store.sqlite')
     const registry = new SessionRegistry({ idleTimeoutMs: 0 })
     const createWorker = vi.fn(async () => {
       const { SessionMessageWriter } = await import('../../src/session/message-store/sqlite-store')
       new SessionMessageWriter(335153, storePath).close()
       return {
         handle: {
-          runtimeSessionId: 'runtime-refresh-reconcile',
-          prompt: vi.fn(async ({ inputId }: { inputId?: string }) => {
+          runtimeSessionId: 'runtime-refresh-format',
+          prompt: vi.fn(async ({ text, inputId }: { text: string; inputId?: string }) => {
+            prompts.push(text)
             if (inputId) await emitInputConsumed(registry, 335153, storePath, inputId)
             return { disposition: 'accepted' as const }
           }),
@@ -848,18 +847,18 @@ describe('Session composition accepted checkpoint boundary', () => {
       credentialRoot: join(dir, 'credentials'),
       createWorker: createWorker as never,
       prepareWorkdir: vi.fn(async () => dir),
-      reconcileReferencedRepos,
     })
 
     await built.manager.ensure({ sessionId: 335153, taskId: 1013, agentId: 603396 })
     await built.manager.waitForBackground(335153)
     await waitFor(() => checkpoints.getSessionCheckpoint(db, 335153)?.lastConsumedEventId === 2)
 
-    // prepare 时回收 keep 为空（初始上下文没有引用库）。
-    expect(reconcileCalls.some((call) => call.keep.length === 0)).toBe(true)
-    // 事件驱动刷新后，回收使用刷新上下文（keep 含 555）。
-    // 若刷新路径漏掉 reconcile，这条断言失败。
-    expect(reconcileCalls.some((call) => call.keep.includes(555))).toBe(true)
+    // 刷新只格式化提示节点，不做克隆：任务级引用库目录不应出现。
+    expect(existsSync(taskReferencedRepoDir(1013, 555))).toBe(false)
+    // 事件提到库后，其按需节点出现在投递中（不再给不存在的 <path>）。
+    const mentioned = prompts.filter((text) => text.includes('<referenced-repo id="555">'))
+    expect(mentioned.length).toBeGreaterThan(0)
+    expect(mentioned.some((text) => text.includes('beecodeai repo use --id 555'))).toBe(true)
     database.closeDatabase()
   }, 20_000)
 
