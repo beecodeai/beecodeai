@@ -9,6 +9,8 @@ import { GitPullRequest, Loader2 } from 'lucide-react'
 import { isValidElement, memo, useEffect, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
+import rehypeRaw from 'rehype-raw'
+import rehypeSanitize, { defaultSchema } from 'rehype-sanitize'
 import remarkBreaks from 'remark-breaks'
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly'
 import remarkCjkFriendlyGfmStrikethrough from 'remark-cjk-friendly-gfm-strikethrough/parseOnly'
@@ -200,6 +202,23 @@ function linkActions(href: string): ActionSheetAction[] {
   if (/^mailto:/i.test(href)) return ['copy-email']
   if (/^tel:/i.test(href)) return ['copy-phone']
   return ['copy-link', 'open-in-browser']
+}
+
+/**
+ * 正文里的内联 HTML 按安全子集渲染。默认 schema 与 GitHub 要求同源：
+ * 危险标签、on* 与 style 等属性、不安全 URL 都会被过滤。
+ *
+ * 应用自身的 mention://（含附件、workfile）、attachment:// 与 tel: 不在默认协议
+ * 白名单里，必须补进来；否则引用会被 sanitize 去掉 href/src，变成不可点、图片不显示。
+ * 与 transformMarkdownUrl 允许的协议保持一致，新增协议时两处一起改。
+ */
+const markdownSanitizeSchema = {
+  ...defaultSchema,
+  protocols: {
+    ...defaultSchema.protocols,
+    href: [...(defaultSchema.protocols?.href ?? []), 'mention', 'attachment', 'tel'],
+    src: [...(defaultSchema.protocols?.src ?? []), 'mention', 'attachment'],
+  },
 }
 
 export const MarkdownContent = memo(function MarkdownContent({
@@ -527,7 +546,13 @@ export const MarkdownContent = memo(function MarkdownContent({
           remarkBreaks,
           remarkRawSvgToCode,
         ]}
-        rehypePlugins={[[rehypeKatex, { throwOnError: false }]]}
+        rehypePlugins={[
+          // 顺序敏感：raw 先把 HTML 解析成节点，sanitize 做安全过滤，最后才跑 katex。
+          // 若 katex 在 sanitize 之前，KaTeX 生成的 span/style 会被过滤掉，公式消失。
+          rehypeRaw,
+          [rehypeSanitize, markdownSanitizeSchema],
+          [rehypeKatex, { throwOnError: false }],
+        ]}
         components={components}
         urlTransform={transformMarkdownUrl}
       >
