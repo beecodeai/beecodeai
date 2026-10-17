@@ -1,6 +1,8 @@
 import { parseAttachmentRef } from '@/lib/sdk/modules/attachment'
 import { parseWorkfileRef } from '@/lib/sdk/modules/workfile'
 import { getClient } from '@/services/agent-client'
+import { getServerUrl } from '@/services/server-url'
+import { isTauri } from '@/utils/platform'
 
 export type FileResourceKind = 'attachment' | 'workfile'
 
@@ -44,7 +46,11 @@ export function buildFileResourceUrl(
   const base = kind ? fileAccessPaths?.[src] : src
   if (!base) return src
   if (kind && isFileResourceUrl(base)) return src
-  const url = new URL(base, window.location.origin)
+  // Tauri 的 window.location.origin 是 WebView 资源协议地址，不是 Server；
+  // 桌面用已保存的 Server URL 作为相对 base 的解析锚点。
+  const origin = isTauri() ? getServerUrl() : window.location.origin
+  if (!origin) return src
+  const url = new URL(base, origin)
   const filename = options.filename?.trim()
   if (filename) url.searchParams.set('name', filename)
   if (options.download) url.searchParams.set('download', '1')

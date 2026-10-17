@@ -144,8 +144,22 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
     if daemon_install_config.is_empty() {
         return Err("安装配置不能为空".to_owned());
     }
+    // 非 win32 的 daemon install 必须显式 --deployment（否则 invalidParams）；
+    // --host-executable 显式指定 host 来源，避免无 Velopack current 时取不到/装错（父提案 §5.5）。
+    let deployment = deployment()?;
+    let host_executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let host_executable = host_executable.to_string_lossy().into_owned();
     let result = run_daemon_cli_with_timeout(
-        &["daemon", "install", "--config", daemon_install_config],
+        &[
+            "daemon",
+            "install",
+            "--config",
+            daemon_install_config,
+            "--deployment",
+            deployment.as_str(),
+            "--host-executable",
+            host_executable.as_str(),
+        ],
         DAEMON_ACTION_TIMEOUT,
     )?;
     wait_for_health()?;
@@ -168,6 +182,22 @@ fn restart_daemon() -> Result<String, String> {
     Ok(result)
 }
 
+#[tauri::command(async)]
+fn start_daemon() -> Result<String, String> {
+    let _guard = lifecycle_lock()
+        .lock()
+        .map_err(|_| "lifecycle lock poisoned".to_owned())?;
+    run_daemon_cli_with_timeout(&["daemon", "start"], DAEMON_ACTION_TIMEOUT)
+}
+
+#[tauri::command(async)]
+fn stop_daemon() -> Result<String, String> {
+    let _guard = lifecycle_lock()
+        .lock()
+        .map_err(|_| "lifecycle lock poisoned".to_owned())?;
+    run_daemon_cli_with_timeout(&["daemon", "stop"], DAEMON_ACTION_TIMEOUT)
+}
+
 fn wait_for_health() -> Result<(), String> {
     for _ in 0..120 {
         if current_probe().healthy {
@@ -188,21 +218,37 @@ fn start_configured_daemon() -> Result<(), String> {
     Ok(())
 }
 
+/// 默认 1280×800 按显示器工作区 clamp，避免 1024 级屏幕首启被裁。
+/// 只在 Rust 侧设置，不走 @tauri-apps/api/window（零权限 ACL 下会被拒）。
+fn clamp_window_to_work_area(window: &tauri::WebviewWindow) {
+    const DEFAULT_WIDTH: f64 = 1280.0;
+    const DEFAULT_HEIGHT: f64 = 800.0;
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
+        return;
+    };
+    let work = monitor.work_area();
+    let scale = monitor.scale_factor();
+    if scale <= 0.0 {
+        return;
+    }
+    let max_width = f64::from(work.size.width) / scale;
+    let max_height = f64::from(work.size.height) / scale;
+    let width = DEFAULT_WIDTH.min(max_width);
+    let height = DEFAULT_HEIGHT.min(max_height);
+    let _ = window.set_size(tauri::LogicalSize::new(width, height));
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
     }
-}
-
-#[tauri::command(async)]
-fn open_logs() -> Result<(), String> {
-    hidden_command(OsStr::new("explorer.exe"))
-        .arg(app_root().join("logs"))
-        .spawn()
-        .map(|_| ())
-        .map_err(|error| error.to_string())
 }
 
 #[tauri::command(async)]
@@ -259,6 +305,9 @@ pub fn run(start_hidden: bool) {
             show_main_window(app);
         }))
         .setup(move |app| {
+            if let Some(window) = app.get_webview_window("main") {
+                clamp_window_to_work_area(&window);
+            }
             if let Ok(deployment) = deployment() {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.set_title(&format!("BeeCodeAI {deployment}"));
@@ -315,8 +364,9 @@ pub fn run(start_hidden: bool) {
         .invoke_handler(tauri::generate_handler![
             status,
             save_config,
+            start_daemon,
+            stop_daemon,
             restart_daemon,
-            open_logs,
             quit_daemon
         ])
         .run(tauri::generate_context!())

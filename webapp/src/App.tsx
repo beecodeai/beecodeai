@@ -1,6 +1,7 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router'
+import { BrowserRouter, MemoryRouter, Navigate, Route, Routes } from 'react-router'
 import { AppController, useAppRuntime } from './app/app-controller'
 import { BootstrapGate } from './app/bootstrap-gate'
+import { DesktopShell, readDesktopInitialRoute } from './app/desktop-shell'
 import { PlatformShell } from './app/platform-shell'
 import { AboutPage } from './pages/about'
 import { AccountDetail } from './pages/account-detail'
@@ -22,6 +23,7 @@ import { ComputerResourcesPage } from './pages/computers/resources'
 import { ComputerSkillDetailPage, ComputerSkillsPage } from './pages/computers/skills'
 import { CredentialForm } from './pages/credentials/create'
 import { CredentialsList } from './pages/credentials/list'
+import { ControlPanel } from './pages/desktop/control-panel'
 import { DiagnosticLogPage } from './pages/diagnostic-log'
 import { MemoryDetailPage } from './pages/memories/detail'
 import { RepoMemories, UserMemories } from './pages/memories/list'
@@ -43,6 +45,7 @@ import { TaskDetail } from './pages/tasks/detail'
 import { TaskEdit } from './pages/tasks/edit'
 import { TaskSearch } from './pages/tasks/search'
 import { SessionDetail } from './pages/tasks/session-detail'
+import { isTauri } from './utils/platform'
 
 export function ProductRoutes() {
   return (
@@ -125,6 +128,25 @@ function AboutRoute() {
 }
 
 export function AppRoutes() {
+  if (isTauri()) {
+    return (
+      <Routes>
+        <Route element={<DesktopShell />}>
+          <Route path="/desktop" element={<ControlPanel />} />
+          <Route path="/about" element={<AboutRoute />} />
+          <Route path="/version" element={<Navigate to="/about" replace />} />
+          <Route
+            path="*"
+            element={
+              <BootstrapGate>
+                <ProductRoutes />
+              </BootstrapGate>
+            }
+          />
+        </Route>
+      </Routes>
+    )
+  }
   return (
     <Routes>
       <Route path="/about" element={<AboutRoute />} />
@@ -142,13 +164,24 @@ export function AppRoutes() {
 }
 
 export default function App() {
+  if (!isTauri()) {
+    return (
+      <BrowserRouter>
+        <AppController>
+          <PlatformShell>
+            <AppRoutes />
+          </PlatformShell>
+        </AppController>
+      </BrowserRouter>
+    )
+  }
   return (
-    <BrowserRouter>
+    <MemoryRouter initialEntries={[readDesktopInitialRoute()]}>
       <AppController>
         <PlatformShell>
           <AppRoutes />
         </PlatformShell>
       </AppController>
-    </BrowserRouter>
+    </MemoryRouter>
   )
 }

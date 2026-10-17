@@ -1,5 +1,5 @@
 import { STORAGE_KEYS } from '@/constants/config'
-import { isCapacitor } from '@/utils/platform'
+import { isCapacitor, isTauri } from '@/utils/platform'
 
 let cachedServerUrl: string | null = null
 
@@ -25,7 +25,11 @@ export function normalizeServerUrl(input: string): string {
 export function getServerUrl(): string | null {
   if (cachedServerUrl) return cachedServerUrl
   const stored = localStorage.getItem(STORAGE_KEYS.SERVER_URL)
-  if (!stored) return import.meta.env.PROD && !isCapacitor() ? window.location.origin : null
+  if (!stored) {
+    // 只替换「未保存」的兜底：Tauri origin 不是 Server，桌面不预填；
+    // 已保存的 URL 不受影响（见下方 normalizeServerUrl）。
+    return import.meta.env.PROD && !isCapacitor() && !isTauri() ? window.location.origin : null
+  }
   try {
     cachedServerUrl = normalizeServerUrl(stored)
     return cachedServerUrl

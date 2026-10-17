@@ -7,9 +7,11 @@
 import { ListTodo, User } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router'
+import { AppNav } from '@/components/app-nav'
 import { SettingsEmpty, TaskDetailEmpty } from '@/components/detail-empty'
 import { cn } from '@/lib/utils'
 import { confirmLeaveIfDirty } from '@/navigation/unsaved-guard'
+import { isTauri } from '@/utils/platform'
 import { Profile, type ProfileKey } from './profile'
 import { TaskList } from './tasks/list'
 
@@ -69,30 +71,16 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
 
   return (
     <div className="flex h-full min-h-0 flex-col lg:flex-row">
-      {/* 大屏左侧导航；手机端仍用底部 Tab */}
-      <nav
-        data-testid="desktop-nav"
-        className="hidden shrink-0 flex-col gap-1 border-r border-border bg-muted/30 pt-2 lg:flex lg:w-16"
-      >
-        {tabs.map((tab) => {
-          const active = activeTab === tab.key
-          const Icon = tab.icon
-          return (
-            <button
-              type="button"
-              key={tab.key}
-              onClick={() => void setActiveTab(tab.key)}
-              className={cn(
-                'flex flex-col items-center justify-center gap-1 py-2.5 text-xs font-medium transition-colors',
-                active ? 'text-primary' : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              <Icon size={22} />
-              <span>{tab.label}</span>
-            </button>
-          )
-        })}
-      </nav>
+      {/* 大屏左侧导航；桌面（Tauri）由 DesktopShell 渲染唯一 AppNav，这里不渲染 */}
+      {!isTauri() && (
+        <AppNav
+          active={activeTab}
+          onSelect={(key) => {
+            if (key === 'tasks' || key === 'profile') void setActiveTab(key)
+          }}
+          className="hidden lg:flex"
+        />
+      )}
 
       {/* 中列：手机整栏 / 大屏固定 360；手机子路由下整体隐藏，避免与右列分高 */}
       <div
@@ -127,8 +115,8 @@ export function TabsLayout({ children }: { children?: ReactNode }) {
           <Profile active={activeTab === 'profile'} activeKey={activeProfileKey} />
         </div>
 
-        {/* 手机底部 Tab — 仅首页显示 */}
-        {isHomePage && (
+        {/* 手机底部 Tab — 仅首页显示；桌面由壳层 AppNav 承担，不渲染 */}
+        {!isTauri() && isHomePage && (
           <nav
             data-testid="mobile-tab-bar"
             className="flex shrink-0 border-t border-border bg-background lg:hidden"
