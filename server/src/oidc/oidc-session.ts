@@ -74,6 +74,11 @@ export function idpSessionCookie(value: string, secure: boolean): string {
   return `${IDP_SESSION_COOKIE}=${value}; ${attributes}${secure ? '; Secure' : ''}`
 }
 
+/** 立即过期同名 Cookie；用于在 SSO 交接时清掉 provider 自带会话。 */
+export function expiredCookie(name: string): string {
+  return `${name}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`
+}
+
 export function readCookie(header: string | undefined, name: string): string | undefined {
   if (!header) return undefined
   for (const part of header.split(';')) {

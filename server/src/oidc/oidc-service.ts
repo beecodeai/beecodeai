@@ -13,7 +13,9 @@ import {
 } from './oidc-config.js'
 import {
   deriveOidcCookieKeys,
+  expiredCookie,
   IDP_SESSION_COOKIE,
+  IDP_SESSION_TTL_MS,
   idpSessionCookie,
   readCookie,
   signIdpSession,
@@ -26,6 +28,11 @@ const MESSAGE_NO_SESSION = '请通过艺爪编程 App 打开 Gitea（当前浏�
 const MESSAGE_INVALID_TICKET = '登录链接已失效，请在艺爪编程 App 中重新打开 Gitea。'
 const MESSAGE_NOT_CONFIGURED = '艺爪编程登录服务尚未配置。'
 const MESSAGE_ERROR = '登录服务暂时不可用，请稍后重试。'
+
+// provider 自带 Cookie 的显式名字：SSO 交接时要精确清掉 session，避免复用旧账号。
+const PROVIDER_SESSION_COOKIE = 'beecodeai_oidc_session'
+const PROVIDER_INTERACTION_COOKIE = 'beecodeai_oidc_interaction'
+const PROVIDER_RESUME_COOKIE = 'beecodeai_oidc_resume'
 
 class OidcNotConfiguredError extends Error {}
 
@@ -76,6 +83,14 @@ export class OidcService {
 
   async handleProvider(req: IncomingMessage, res: ServerResponse): Promise<void> {
     try {
+      const pathname = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`).pathname
+      // §4.9：authorize（含 resume）必须有有效 IdP 会话。provider 自带会话默认 14 天，
+      // 若只依赖 interaction 的校验，删掉/过期 IdP Cookie 后仍会被 provider 会话放行。
+      if (pathname === '/oauth/authorize' || pathname.startsWith('/oauth/authorize/')) {
+        const session = verifyIdpSession(readCookie(req.headers.cookie, IDP_SESSION_COOKIE))
+        if (!session || !(await this.#isActiveUser(session.userId)))
+          return writeHtml(res, 200, MESSAGE_NO_SESSION)
+      }
       await this.#getProvider()
       if (!this.#callback) throw new Error('OIDC callback not initialized')
       this.#callback(req, res)
@@ -124,7 +139,12 @@ export class OidcService {
         return writeHtml(res, 400, MESSAGE_INVALID_TICKET)
       const secure = this.#publicUrl.startsWith('https://')
       res.writeHead(302, {
-        'set-cookie': idpSessionCookie(signIdpSession(ticket.userId), secure),
+        // 同时清掉 provider 自带会话：否则换用户后 authorize 会复用旧账号会话，ticket 绑 userId 失效。
+        'set-cookie': [
+          idpSessionCookie(signIdpSession(ticket.userId), secure),
+          expiredCookie(PROVIDER_SESSION_COOKIE),
+          expiredCookie(`${PROVIDER_SESSION_COOKIE}.sig`),
+        ],
         location: ticket.redirect,
         'cache-control': 'no-store',
       })
@@ -232,7 +252,16 @@ export class OidcService {
       interactions: {
         url: (_ctx, interaction) => `/oauth/interaction/${interaction.uid}`,
       },
-      cookies: { keys: deriveOidcCookieKeys() },
+      cookies: {
+        names: {
+          session: PROVIDER_SESSION_COOKIE,
+          interaction: PROVIDER_INTERACTION_COOKIE,
+          resume: PROVIDER_RESUME_COOKIE,
+        },
+        keys: deriveOidcCookieKeys(),
+      },
+      // 纵深：provider 会话不长于 IdP 会话；真正的门禁是 authorize 前置校验。
+      ttl: { Session: IDP_SESSION_TTL_MS / 1000 },
       jwks: { keys: [jwk] },
       // 预授权全部 scope，跳过 consent；必须 await save()，否则 code 指向不存在的 grantId。
       loadExistingGrant: async (ctx) => {

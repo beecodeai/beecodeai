@@ -1,5 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -106,6 +107,20 @@ async function exchangeCode(
 function decodeIdToken(idToken: string): Record<string, unknown> {
   const segment = idToken.split('.')[1] ?? ''
   return JSON.parse(Buffer.from(segment, 'base64url').toString('utf8')) as Record<string, unknown>
+}
+
+/** 经 SSO 交接把有效 IdP 会话写进 jar；authorize 现在必须携带它。 */
+async function establishIdpSession(jar: CookieJar, token: string): Promise<void> {
+  const { url } = (await (
+    await fetch(`${base}/api/oidc/ssoTicket`, {
+      method: 'POST',
+      headers: { ...humanHeaders(token), 'content-type': 'application/json' },
+      body: '{}',
+    })
+  ).json()) as { url: string }
+  const handoff = await fetch(url, { redirect: 'manual' })
+  absorbCookies(handoff, jar)
+  expect(handoff.status).toBe(302)
 }
 
 let server: Server | undefined
@@ -271,9 +286,11 @@ describe('full authorization code flow', () => {
   })
 
   it('rejects a redirect_uri that is not in the exact whitelist', async () => {
+    const jar: CookieJar = new Map()
+    await establishIdpSession(jar, humanToken)
     const result = await follow(
       authorizeUrl({ redirectUri: 'http://evil.test/user/oauth2/beecodeai/callback' }),
-      new Map(),
+      jar,
     )
     expect(result.status).toBe(400)
     expect(result.url).not.toContain('code=')
@@ -315,6 +332,9 @@ describe('full authorization code flow', () => {
     expect(before.status).toBe(200)
     expect(before.body).toContain('艺爪编程')
 
+    const jar: CookieJar = new Map()
+    await establishIdpSession(jar, humanToken)
+
     const update = await fetch(`${base}/api/serverConfig/update`, {
       method: 'POST',
       headers: { ...humanHeaders(humanToken), 'content-type': 'application/json' },
@@ -324,11 +344,103 @@ describe('full authorization code flow', () => {
     })
     expect(update.status).toBe(200)
 
-    const oldClient = await follow(authorizeUrl(), new Map())
+    // 旧 client_id 立刻失效，说明 provider 已按新配置重建（无需重启）。
+    const oldClient = await follow(authorizeUrl(), jar)
     expect(oldClient.status).toBe(400)
 
-    const newClient = await follow(authorizeUrl({ clientId: 'rotated-client' }), new Map())
-    expect(newClient.status).toBe(200)
-    expect(newClient.body).toContain('艺爪编程')
+    const newClient = await follow(authorizeUrl({ clientId: 'rotated-client' }), jar)
+    expect(newClient.status).not.toBe(400)
+    expect(newClient.url).toContain('code=')
+  })
+
+  it('does not issue a code when the IdP cookie is gone but a provider session remains', async () => {
+    const jar: CookieJar = new Map()
+    const ticket = (await (
+      await fetch(`${base}/api/oidc/ssoTicket`, {
+        method: 'POST',
+        headers: { ...humanHeaders(humanToken), 'content-type': 'application/json' },
+        body: '{}',
+      })
+    ).json()) as { url: string }
+    const handoff = await fetch(ticket.url, { redirect: 'manual' })
+    absorbCookies(handoff, jar)
+    expect(handoff.status).toBe(302)
+
+    const first = await follow(authorizeUrl(), jar)
+    expect(new URL(first.url).searchParams.get('code')).toBeTruthy()
+    expect([...jar.keys()].some((key) => key.includes('session'))).toBe(true)
+
+    // 只删 IdP 会话，保留 provider 自带会话
+    jar.delete(IDP_SESSION_COOKIE)
+    const second = await follow(authorizeUrl(), jar)
+    expect(second.status).toBe(200)
+    expect(second.body).toContain('艺爪编程')
+    expect(new URL(second.url).searchParams.get('code')).toBeNull()
+  })
+
+  it('does not reuse a provider session for a different user (ticket is bound to userId)', async () => {
+    const seeded = await target.query<{ id: number }>('SELECT "id" FROM "users" ORDER BY "id" ASC')
+    const aId = seeded[0]?.id
+    const tokenB = await seedHumanSession(target.database, 'second-user', { isSuperAdmin: false })
+    const bRow = await target.one<{ id: number }>(
+      'SELECT "id" FROM "users" ORDER BY "id" DESC LIMIT 1',
+    )
+    const bId = bRow?.id
+    if (!aId || !bId) throw new Error('seeded users missing')
+
+    const jar: CookieJar = new Map()
+    const sso = async (token: string): Promise<void> => {
+      const url = (await (
+        await fetch(`${base}/api/oidc/ssoTicket`, {
+          method: 'POST',
+          headers: { ...humanHeaders(token), 'content-type': 'application/json' },
+          body: '{}',
+        })
+      ).json()) as { url: string }
+      const handoff = await fetch(url.url, { redirect: 'manual' })
+      absorbCookies(handoff, jar)
+      expect(handoff.status).toBe(302)
+    }
+
+    await sso(humanToken)
+    const aFlow = await follow(authorizeUrl(), jar)
+    expect(new URL(aFlow.url).searchParams.get('code')).toBeTruthy()
+
+    await sso(tokenB)
+    const bFlow = await follow(authorizeUrl(), jar)
+    const bCode = new URL(bFlow.url).searchParams.get('code')
+    expect(bCode).toBeTruthy()
+    const token = await exchangeCode(bCode ?? '')
+    expect(token.status).toBe(200)
+    const payload = decodeIdToken(token.body.id_token as string)
+    expect(payload.sub).toBe(String(bId))
+    expect(payload.sub).not.toBe(String(aId))
+  })
+})
+
+describe('HTTP dispatcher hardening', () => {
+  it('returns 400 for a malformed request target and keeps the server alive', async () => {
+    const { hostname, port } = new URL(base)
+    const raw = await new Promise<string>((resolve, reject) => {
+      const socket = connect(Number(port), hostname, () => {
+        socket.write('GET http://[ HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n')
+      })
+      let data = ''
+      socket.setEncoding('utf8')
+      socket.on('data', (chunk: string) => {
+        data += chunk
+      })
+      socket.on('end', () => resolve(data))
+      socket.on('error', reject)
+      socket.setTimeout(5_000, () => socket.destroy(new Error('raw request timeout')))
+    })
+    expect(raw).toContain('400')
+
+    const health = await fetch(`${base}/api/server/health`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    })
+    expect(health.status).toBe(200)
   })
 })
