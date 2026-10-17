@@ -275,7 +275,13 @@ const setReadOnly: RpcHandler = async (ctx, raw) => {
   const me = principal(ctx)
   const actor = await requireAuditActor(ctx)
   return ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx) => {
-    const applied = await ctx.deps.humanAuth.setReadOnly(me, p.id, p.isReadOnly)
+    const applied = await ctx.deps.humanAuth.applySetReadOnly(
+      tx,
+      me,
+      p.id,
+      p.isReadOnly,
+      Date.now(),
+    )
     // 重复/无变更调用是 no-op，不写审计（与 setSuperAdmin 一致）。
     if (applied.changed) {
       await recordAudit(tx, {

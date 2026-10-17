@@ -96,11 +96,7 @@ export class HttpClient {
     const errorBody = await response.text()
     try {
       const parsed = this.#errorFromValue(JSON.parse(errorBody), response.status)
-      if (parsed) {
-        // 只读账号的写操作被拒：所有 HTTP 错误（普通/表单/二进制/流式）都从这里出去。
-        if (parsed.code === ErrorCode.ReadOnlyAccount) this.#onReadOnlyAccount?.(parsed)
-        return parsed
-      }
+      if (parsed) return parsed
     } catch (error) {
       console.error('[http] errorFromResponse invalid JSON', response.status, errorBody, error)
     }
@@ -112,7 +108,11 @@ export class HttpClient {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
     const parsed = value as { code?: unknown; message?: unknown; data?: unknown }
     if (typeof parsed.code !== 'string' || typeof parsed.message !== 'string') return undefined
-    return new SdkError(parsed.message, status, parsed.code, parsed.data)
+    const error = new SdkError(parsed.message, status, parsed.code, parsed.data)
+    // 只读账号的写操作被拒：所有错误解析（普通 POST、表单、XHR 上传、二进制）都经过这里，
+    // 弹窗只在这一处触发，避免出现「服务端已拒绝但界面只提示上传失败」。
+    if (error.code === ErrorCode.ReadOnlyAccount) this.#onReadOnlyAccount?.(error)
+    return error
   }
 
   url(method: string, query?: URLSearchParams): string {

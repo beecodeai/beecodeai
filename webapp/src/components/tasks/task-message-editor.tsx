@@ -268,7 +268,11 @@ export const TaskMessageEditor = forwardRef<TaskMessageEditorRef, TaskMessageEdi
                 current.filter((attachment) => attachment.id !== pendingAttachment.id),
               )
             } catch (err) {
-              if (!controller.signal.aborted) {
+              // 只读账号的上传由全局弹窗提示：不留失败占位、不再叠「上传失败」toast。
+              if (
+                (err as { code?: string }).code !== 'ReadOnlyAccount' &&
+                !controller.signal.aborted
+              ) {
                 console.error('[TaskMessageEditor] Upload failed:', err)
                 failedNames.push(file.name)
                 setFailedUploads((current) => [...current, { id: pendingAttachment.id, file }])

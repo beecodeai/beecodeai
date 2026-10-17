@@ -651,26 +651,41 @@ export class HumanAuthService {
   }
 
   /**
-   * 只读演示账号开关。账号属性，每请求从 DB 读取 principal，设置立即生效，不需要撤销会话。
+   * 事务内只读开关；供路由把「状态写入 + 审计」组合进同一事务（与 applySetSuperAdmin 一致）。
    * 不能把自己设为只读：只读后连本接口也写不了，无法自助恢复。
+   */
+  async applySetReadOnly(
+    tx: HumanAuthTransaction,
+    principal: HumanPrincipal,
+    id: number,
+    isReadOnly: boolean,
+    now: number,
+  ): Promise<{ user: PublicUser; changed: boolean }> {
+    if (isReadOnly && id === principal.userId)
+      throw new RpcError('CannotSetSelfReadOnly', '不能把当前登录账号设为只读')
+    const [current] = await tx.select().from(users).where(eq(users.id, id)).limit(1)
+    if (!current) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
+    if (current.isReadOnly === isReadOnly) return { user: publicUser(current), changed: false }
+    const [updated] = await tx
+      .update(users)
+      .set({ isReadOnly, updatedAt: now })
+      .where(eq(users.id, id))
+      .returning()
+    if (!updated) throw new Error('User update returned no row')
+    return { user: publicUser(updated), changed: true }
+  }
+
+  /**
+   * 只读演示账号开关。账号属性，每请求从 DB 读取 principal，设置立即生效，不需要撤销会话。
    */
   async setReadOnly(
     principal: HumanPrincipal,
     id: number,
     isReadOnly: boolean,
   ): Promise<{ user: PublicUser; changed: boolean }> {
-    if (isReadOnly && id === principal.userId)
-      throw new RpcError('CannotSetSelfReadOnly', '不能把当前登录账号设为只读')
-    const [current] = await this.db.select().from(users).where(eq(users.id, id)).limit(1)
-    if (!current) throw new RpcError('AccountNotFound', '账号不存在', undefined, 404)
-    if (current.isReadOnly === isReadOnly) return { user: publicUser(current), changed: false }
-    const [updated] = await this.db
-      .update(users)
-      .set({ isReadOnly, updatedAt: Date.now() })
-      .where(eq(users.id, id))
-      .returning()
-    if (!updated) throw new Error('User update returned no row')
-    return { user: publicUser(updated), changed: true }
+    return this.db.transaction((tx) =>
+      this.applySetReadOnly(tx, principal, id, isReadOnly, Date.now()),
+    )
   }
 
   async listUsers(input: { status?: UserStatus; limit: number; cursor?: string }) {
