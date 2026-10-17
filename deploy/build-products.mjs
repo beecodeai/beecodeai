@@ -67,11 +67,37 @@ function generateBuildId(gitSha) {
 	return `${timestamp}-${gitSha.slice(0, 12)}`;
 }
 
+/**
+ * 解析构建所用的 commit：优先 .git；没有 .git 时（源码 tarball / git archive）
+ * 读根目录 `git-commit.txt`——该文件用 `$Format:%H$` + export-subst 在归档时展开成 commit。
+ * 见 .gitattributes 与 docs/release-build.md「开源构建」。
+ */
+function resolveGitSha() {
+	try {
+		const sha = execFileSync("git", ["rev-parse", "HEAD"], {
+			cwd: repoRoot,
+			encoding: "utf8",
+			stdio: ["ignore", "pipe", "ignore"],
+		}).trim();
+		if (/^[0-9a-f]{40}$/.test(sha)) return sha;
+	} catch {
+		// 无 .git 或不是 git 仓库，走 tarball fallback。
+	}
+	let raw = "";
+	try {
+		raw = readFileSync(join(repoRoot, "git-commit.txt"), "utf8");
+	} catch {
+		// 文件不存在，下面统一报错。
+	}
+	const match = /[0-9a-f]{40}/.exec(raw);
+	if (match) return match[0];
+	throw new Error(
+		"Cannot resolve Git commit: no .git and git-commit.txt has no expanded commit hash",
+	);
+}
+
 export function prepareBuild() {
-	const gitSha = execFileSync("git", ["rev-parse", "HEAD"], {
-		cwd: repoRoot,
-		encoding: "utf8",
-	}).trim();
+	const gitSha = resolveGitSha();
 	if (!/^[0-9a-f]{40}$/.test(gitSha))
 		throw new Error(`Invalid Git commit ID: ${gitSha}`);
 	const buildId = process.env.BEECODEAI_BUILD_ID ?? generateBuildId(gitSha);

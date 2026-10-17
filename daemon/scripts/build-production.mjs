@@ -27,10 +27,29 @@ if (!output) throw new Error('--output is required')
 
 const bunVersion = execFileSync('bun', ['--version'], { encoding: 'utf8' }).trim()
 if (bunVersion !== '1.4.2') throw new Error(`Bun 1.4.2 is required, received ${bunVersion}`)
-const gitSha = execFileSync('git', ['rev-parse', 'HEAD'], {
-  cwd: repositoryRoot,
-  encoding: 'utf8',
-}).trim()
+function resolveGitSha() {
+  try {
+    const sha = execFileSync('git', ['rev-parse', 'HEAD'], {
+      cwd: repositoryRoot,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'ignore'],
+    }).trim()
+    if (/^[0-9a-f]{40}$/.test(sha)) return sha
+  } catch {
+    // 无 .git（源码 tarball）：读 export-subst 展开的 git-commit.txt。
+  }
+  let raw = ''
+  try {
+    raw = readFileSync(join(repositoryRoot, 'git-commit.txt'), 'utf8')
+  } catch {
+    // 文件不存在，下面统一报错。
+  }
+  const match = /[0-9a-f]{40}/.exec(raw)
+  if (match) return match[0]
+  throw new Error('Cannot resolve Git commit: no .git and git-commit.txt has no expanded commit hash')
+}
+
+const gitSha = resolveGitSha()
 if (!gitSha.startsWith(buildId.slice(-12))) {
   throw new Error(`Build ID Git suffix does not match HEAD: ${buildId} / ${gitSha}`)
 }

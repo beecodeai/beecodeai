@@ -69,8 +69,8 @@
     "runtime-worker",
     "ai-agent"
   ],
-  "author": "beecodeai <noreply@beecodeai.com>",
-  "license": "MIT",
+  "author": "beecodeai contributors <noreply@beecodeai.com>",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/beecodeai/beecodeai.git"

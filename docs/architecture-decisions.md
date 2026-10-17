@@ -43,7 +43,7 @@ beecodeai 是一个 monorepo，包含两个独立包：
 
 ### 参考
 
-- [任务 #beecodeai_64 讨论](mention://task/beecodeai_64)
+- 该结论来自内部开发过程中的讨论记录。
 
 ## ADR-002: Server→Daemon 改为反向 WebSocket 上的 HTTP/2 隧道
 
@@ -79,5 +79,5 @@ beecodeai 是一个 monorepo，包含两个独立包：
 
 ### 参考
 
-- 任务 [daemon - server 改成 websocket 长连接的讨论](mention://task/43522)
+- daemon - server 改成 websocket 长连接的内部讨论。
 - [HTTP API 规范](http-api.md) §6、[Daemon 部署手册](deploy-daemon.md)「监听地址与端口」

@@ -2,6 +2,7 @@
   "name": "beecodeai-server",
   "version": "0.1.0",
   "description": "Canonical center server for beecodeai",
+  "license": "Apache-2.0",
   "type": "module",
   "engines": {
     "node": ">=24 <25"

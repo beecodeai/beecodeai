@@ -4,3 +4,6 @@
 docs/proposals export-ignore
 docs/proposals/** export-ignore
 docs/task-*.md export-ignore
+
+# git archive/平台导出 tarball 时把 $Format:%H$ 展开成 commit，供无 .git 的源码构建使用。
+git-commit.txt export-subst

@@ -1,6 +1,6 @@
 # beecodeai Logo（艺爪编程）
 
-beecodeai / 艺爪编程 的品牌标志（正面「蜜蜂」）。本目录同时存放**设计原稿**（矢量源）与**交付稿**（各平台导出资产），并已接入 Webapp / Android / iOS。
+beecodeai / 艺爪编程 的品牌标志（正面「蜜蜂」）。本目录只保存**设计原稿**（矢量源）；各平台所需的位图从原稿导出后直接放入对应工程目录，不在此重复保存。品牌资产已接入 Webapp / Android / iOS。
 
 ## 品牌规格
 
@@ -33,26 +33,21 @@ docs/logo/
 │   ├── logo-mark-mono.svg      # 单色黑
 │   ├── favicon-white.svg       # favicon 白底 tile
 │   └── favicon-transparent.svg # favicon 透明底
-├── deliverables/               # 交付稿
-│   ├── app-icon/{white,blue}/  # APP 图标 1024 / 512 / 192 / 180 / 152 / 120 / 96 / 76 / 64 / 48
-│   ├── android/mipmap-*/       # ic_launcher / ic_launcher_round / ic_launcher_foreground（各密度）
-│   ├── ios/AppIcon-512@2x.png  # 1024×1024
-│   ├── favicon/                # 白底 / 透明，各 48 / 32 / 16
-│   └── mark/                   # 透明底 PNG（蓝 / 白 / 黑），1024 / 512 / 256
 └── mockups/                    # 效果预览（设计稿，非真实环境截图）
 ```
 
-## 交付稿清单
+## 各平台资产
 
-| 资产 | 文件 | 规格 |
-|---|---|---|
-| APP 图标（白底） | `deliverables/app-icon/white/app-icon-white-*.png` | 纯白底 + `#5292E5`，mark 占画布 80%，`mode=RGB`（无 alpha） |
-| APP 图标（蓝底） | `deliverables/app-icon/blue/app-icon-blue-*.png` | `#5292E5` 底 + 白标，mark 占画布 80% |
-| Android legacy | `deliverables/android/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi}/ic_launcher{,_round}.png` | 48 / 72 / 96 / 144 / 192 |
-| Android 自适应前景 | 同上目录 `ic_launcher_foreground.png` | 108dp：108 / 162 / 216 / 324 / 432；透明、居中，mark 占**可见区 72dp 的 80% ≈ 画布 53%** |
-| iOS | `deliverables/ios/AppIcon-512@2x.png` | 1024×1024，纯白底、无 alpha |
-| favicon | `deliverables/favicon/favicon-{white,transparent}-{48,32,16}.png` | mark 占画布 84% / 92% |
-| 透明 mark | `deliverables/mark/mark-{blue,white,black}-{1024,512,256}.png` | 供 Webapp 透明底使用 |
+各平台所需的位图（APP 图标、Android mipmap、iOS AppIcon、favicon、透明 mark PNG）从 `source/` 的 SVG 导出后直接写入对应工程目录，仓库不保存重复的交付稿。导出规格：
+
+| 资产 | 规格 |
+|---|---|
+| APP 图标（白底 / 蓝底） | 纯白底 + `#5292E5` 或 `#5292E5` 底 + 白标；mark 占画布 80%，`mode=RGB`（无 alpha）；1024 / 512 / 192 / 180 / 152 / 120 / 96 / 76 / 64 / 48 |
+| Android legacy | `ic_launcher{,_round}.png` 48 / 72 / 96 / 144 / 192 |
+| Android 自适应前景 | `ic_launcher_foreground.png` 108dp：108 / 162 / 216 / 324 / 432；透明、居中，mark 占可见区 72dp 的 80% ≈ 画布 53% |
+| iOS | `AppIcon-512@2x.png` 1024×1024，纯白底、无 alpha |
+| favicon | `favicon-{white,transparent}-{48,32,16}.png`，mark 占画布 84% / 92% |
+| 透明 mark | `mark-{blue,white,black}-{1024,512,256}.png`，供 Webapp 透明底使用 |
 
 ## 效果预览（mockups）
 
@@ -60,7 +55,6 @@ docs/logo/
 |---|---|
 | `browser-and-header.png` | 浏览器标签栏（浅 / 深）+ 网站页头 |
 | `loading-screen.png` | APP 加载页（浅 / 深，透明底 mark） |
-| `android-home.jpg` | Android 主屏（真实截图合成，替换「纳米 AI」位） |
 | `ios-home.png` | iOS 主屏 |
 | `brand-assets.png` | mark 尺寸 / 深浅底 / APP 图标 / favicon |
 

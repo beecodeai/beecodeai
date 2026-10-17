@@ -55,3 +55,9 @@ if [ -n "$staged" ] && echo "$staged" | grep -q '^webapp/'; then
   echo "Running webapp static checks (npm run check:static)..."
   (cd webapp && npm run check:static) || exit 1
 fi
+
+# 5. OSS 就绪门禁：扫描暂存内容中的密钥、个人邮箱与私有词表。
+#    只防手滑，不是硬门禁，可用 git commit --no-verify 绕过。
+if command -v node >/dev/null 2>&1; then
+  node deploy/oss-preflight.mjs || exit 1
+fi

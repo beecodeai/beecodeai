@@ -37,6 +37,20 @@ node deploy/build-app.mjs --deployment <代号>
 
 Daemon target 可选 `linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`macos-arm64`。每次入口都会清空根 `dist/`，分别构建的结果不能在同一目录累积。`build-daemon.mjs` 产出部署无关的裸 daemon（Windows target 不含 Setup）；`build-desktop.mjs --deployment <代号>` 单独构建该代号的 Windows Desktop 与 `beecodeai-windows-x64-setup.exe`（部署代号烧进 Desktop 的 Tauri identity 与 NSIS 包），用 `BEECODEAI_BUILD_ID` 复用同一 Build ID。构建期会临时改写 `src-tauri/tauri.conf.json` 写入该代号的 productName/identifier，并在结束（含失败）后还原，因此同一 checkout 上不同代号的 Desktop 构建必须串行，不能并发。
 
+## 开源构建
+
+开源仓库默认不带企业部署代号：`node deploy/build-all.mjs` 缺省使用中性代号 `oss`；`build-app.mjs` / `build-desktop.mjs` 仍要求显式 `--deployment`（Android product flavor 与 Windows Tauri identity 需要它）。
+
+源码 tarball（`git archive` 或平台导出的 zip/tar）没有 `.git`。构建所需的 commit 记录在根目录 `git-commit.txt`，`.gitattributes` 的 `export-subst` 在归档时把其中的 `$Format:%H$` 展开为 commit；`deploy/build-products.mjs` 与 `daemon/scripts/build-production.mjs` 在缺少 `.git` 时读它，两种来源都拿不到 commit 时明确报错，不静默。
+
+```bash
+# 从 git archive 出来的源码目录构建（无 .git）
+git archive --format=tar.gz -o /tmp/beecodeai.tar.gz HEAD
+mkdir -p /tmp/beecodeai-src && tar -xzf /tmp/beecodeai.tar.gz -C /tmp/beecodeai-src
+cd /tmp/beecodeai-src
+# 先按「构建入口」hydrate 依赖，再执行：
+node deploy/build-all.mjs
+```
 ## Daemon 发布验证
 
 typecheck/build 通过不等于可发布：ESM 产物必须在 `npm pack` → 空目录 `npm install` 后以 `node dist/index.js` 实际启动并完成 listener/register/优雅退出。构建须重写全部 relative specifier 为 Node 可解析扩展名，并递归扫描 `dist/` 验证重写完整；CLI launcher 与 systemd ExecStart 也必须只运行编译产物，禁止 tsx、experimental resolution 或源码 fallback。
