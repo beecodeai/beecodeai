@@ -2,13 +2,42 @@ use super::*;
 
 #[test]
 fn computer_config_parses_canonical_fields() {
-    let config = parse_computer_config(
-        r#"{"serverUrl":"http://100.64.0.1:9630","computerId":7,"computerToken":"abc"}"#,
-    )
-    .expect("valid config");
+    let token = format!("7.{}", "A".repeat(43));
+    let text = format!(
+        r#"{{"serverUrl":"http://100.64.0.1:9630","computerId":7,"computerToken":"{token}"}}"#
+    );
+    let config = parse_computer_config(&text).expect("valid config");
     assert_eq!(config.server_url, "http://100.64.0.1:9630");
     assert_eq!(config.computer_id, 7);
-    assert_eq!(config.computer_token, "abc");
+    assert_eq!(config.computer_token, token);
+}
+
+#[test]
+fn computer_config_matches_ts_contract_strictly() {
+    let token = |id: u64| format!("{id}.{}", "A".repeat(43));
+    let document = |extra: &str, url: &str, id: i64, tok: &str| {
+        format!(r#"{{"serverUrl":"{url}","computerId":{id},"computerToken":"{tok}"{extra}}}"#)
+    };
+    // 5 字段 root 形态（多余字段）必须拒绝，避免静默吞掉 deployment/dataRoot。
+    assert!(parse_computer_config(&document(
+        r#","deployment":"v6","dataRoot":"/abs/.beecodeai-v6""#,
+        "http://x",
+        1,
+        &token(1),
+    ))
+    .is_err());
+    // serverUrl 必须是 origin。
+    assert!(parse_computer_config(&document("", "http://x/prefix", 1, &token(1))).is_err());
+    assert!(parse_computer_config(&document("", "http://x/?a=1", 1, &token(1))).is_err());
+    // 默认端口归一。
+    let normalized = parse_computer_config(&document("", "http://x:80", 1, &token(1))).unwrap();
+    assert_eq!(normalized.server_url, "http://x");
+    // token 前缀必须绑定 computerId。
+    assert!(parse_computer_config(&document("", "http://x", 1, &token(2))).is_err());
+    // token 形态非法。
+    assert!(parse_computer_config(&document("", "http://x", 1, "abc")).is_err());
+    // computerId 必须是正安全整数。
+    assert!(parse_computer_config(&document("", "http://x", -1, &token(1))).is_err());
 }
 
 #[test]
