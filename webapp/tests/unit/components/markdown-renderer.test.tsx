@@ -1051,4 +1051,84 @@ describe('MarkdownRenderer', () => {
       expect(screen.getByRole('list')).toHaveClass('list-decimal')
     })
   })
+
+  describe('内联 HTML 安全渲染', () => {
+    it('渲染 <code> 而不是显示字面标签', () => {
+      render(<MarkdownRenderer content="使用 <code>repo use</code> 命令" />)
+
+      const code = screen.getByText('repo use')
+      expect(code.tagName).toBe('CODE')
+      expect(code).toHaveClass('font-mono')
+    })
+
+    it('渲染 kbd / sub / sup / br / strong', () => {
+      const { container } = render(
+        <MarkdownRenderer content="<kbd>Ctrl</kbd>H<sub>2</sub>O x<sup>2</sup><br><strong>粗</strong>" />,
+      )
+
+      expect(container.querySelector('kbd')).toHaveTextContent('Ctrl')
+      expect(container.querySelector('sub')).toHaveTextContent('2')
+      expect(container.querySelector('sup')).toHaveTextContent('2')
+      expect(container.querySelector('br')).toBeInTheDocument()
+      expect(screen.getByText('粗').tagName).toBe('STRONG')
+    })
+
+    it('过滤 script 且不保留其内容', () => {
+      const { container } = render(<MarkdownRenderer content={'前 <script>alert(1)</script> 后'} />)
+
+      expect(container.querySelector('script')).not.toBeInTheDocument()
+      expect(screen.queryByText(/alert/)).not.toBeInTheDocument()
+      expect(container.querySelector('p')).toHaveTextContent(/前.*后/)
+    })
+
+    it('过滤 on* 事件属性', () => {
+      const { container } = render(
+        <MarkdownRenderer content={'<img src="https://example.com/x.png" onerror="alert(1)">'} />,
+      )
+
+      const img = container.querySelector('img')
+      expect(img).not.toBeNull()
+      expect(img?.getAttribute('onerror')).toBeNull()
+    })
+
+    it('过滤不安全 URL 的 href', () => {
+      render(<MarkdownRenderer content={'<a href="javascript:alert(1)">点我</a>'} />)
+
+      const link = screen.getByText('点我')
+      expect(link.tagName).toBe('A')
+      expect(link).not.toHaveAttribute('href')
+    })
+
+    it('开启内联 HTML 后仍保留 mention 引用与 tel 链接', () => {
+      const onMentionClick = vi.fn()
+      render(
+        <MarkdownRenderer
+          content={'<code>repo use</code> [@A](mention://agent/1) [拨号](tel:10086)'}
+          onMentionClick={onMentionClick}
+        />,
+      )
+
+      expect(screen.getByText('repo use').tagName).toBe('CODE')
+      fireEvent.click(screen.getByRole('link', { name: '@A' }))
+      expect(onMentionClick).toHaveBeenCalledWith({ type: 'agent', id: '1' })
+
+      fireEvent.click(screen.getByText('拨号'))
+      expect(useActionSheetStore.getState().target).toEqual({
+        kind: 'link',
+        href: 'tel:10086',
+        label: '拨号',
+        actions: ['copy-phone'],
+      })
+    })
+
+    it('块级 details / summary 可渲染', () => {
+      const { container } = render(
+        <MarkdownRenderer content={'<details><summary>展开</summary>内容</details>'} />,
+      )
+
+      expect(container.querySelector('details')).toBeInTheDocument()
+      expect(container.querySelector('summary')).toHaveTextContent('展开')
+      expect(container.querySelector('details')).toHaveTextContent('内容')
+    })
+  })
 })
