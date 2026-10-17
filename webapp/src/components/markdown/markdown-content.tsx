@@ -205,7 +205,8 @@ function linkActions(href: string): ActionSheetAction[] {
 }
 
 /**
- * 正文里的内联 HTML 按安全子集渲染。默认 schema 与 GitHub 要求同源：
+ * 正文里的内联 HTML 按安全子集渲染。默认 schema 与 GitHub 风格同源，
+ * 但比 GitHub 现行白名单略窄（如 mark/u/small/figure/time 不支持）：
  * 危险标签、on* 与 style 等属性、不安全 URL 都会被过滤。
  *
  * 应用自身的 mention://（含附件、workfile）、attachment:// 与 tel: 不在默认协议
