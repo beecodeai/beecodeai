@@ -17,14 +17,21 @@ export async function ensureWebdriverio(toolRoot) {
   return import(pathToFileURL(entry).href)
 }
 
-/** tauri-driver 的 WebDriver 能力：由它负责启动 app（B10）。 */
-export function tauriCapabilities(appPath) {
-  // browserName 必须是 wry：Windows 的 msedgedriver 据此把 app 交给 tauri-driver 启动，
-  // 缺了它 tauri-driver 不会下发 application（表现为 POST /session 超时、app 从不启动）。
-  return {
-    browserName: 'wry',
-    // tauri-driver 只支持经典 WebDriver；禁用 WebdriverIO 9 默认的 BiDi(webSocketUrl)。
-    'wdio:enforceWebDriverClassic': true,
-    'tauri:options': { application: appPath },
+/**
+ * tauri-driver 的 WebDriver 能力：由它负责启动 app（B10）。
+ * Windows 的 msedgedriver 必须显式带 browserName:'wry'（否则 tauri-driver 不下发
+ * application，表现为 POST /session 超时、app 从不启动）；Linux WebKitWebDriver 则不能带。
+ * 远端驱动（harness 在 Linux、driver 在 Windows）用 BEECODEAI_GUI_TARGET 指定目标平台。
+ */
+export function tauriCapabilities(appPath, target) {
+  const resolvedTarget = target || (process.platform === 'win32' ? 'windows' : 'linux')
+  if (resolvedTarget === 'windows') {
+    return {
+      browserName: 'wry',
+      // tauri-driver 只支持经典 WebDriver；禁用 WebdriverIO 9 默认的 BiDi(webSocketUrl)。
+      'wdio:enforceWebDriverClassic': true,
+      'tauri:options': { application: appPath },
+    }
   }
+  return { 'tauri:options': { application: appPath } }
 }

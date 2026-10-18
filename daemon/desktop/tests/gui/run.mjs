@@ -68,7 +68,7 @@ try {
     port,
     path: '/',
     logLevel: 'error',
-    capabilities: tauriCapabilities(app),
+    capabilities: tauriCapabilities(app, process.env.BEECODEAI_GUI_TARGET),
   })
 
   const navCount = () => browser.execute(() => document.querySelectorAll('[data-testid="desktop-nav"]').length)
