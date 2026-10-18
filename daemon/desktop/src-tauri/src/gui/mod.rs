@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 use tauri::Manager;
 
 use crate::host::http::{Transport, UreqTransport};
-use crate::host::paths::{
-    adjacent_daemon, app_root, data_root_for, deployment, quit_marker_path, windows_daemon_dir,
-};
+#[cfg(windows)]
+use crate::host::paths::windows_daemon_dir;
+use crate::host::paths::{adjacent_daemon, app_root, data_root_for, deployment, quit_marker_path};
 use crate::host::probe::{probe_local_daemon, LocalDaemonStatus};
 use crate::platform::download::{download_to_path, sanitize_filename};
 use crate::platform::hidden_command;
@@ -67,20 +67,46 @@ fn current_probe() -> LocalDaemonStatus {
 
 const DAEMON_ACTION_TIMEOUT: Duration = Duration::from_secs(180);
 
+/// daemon status 的 taskState（Windows 任务非 Running 判定）；失败返回 None。
+fn daemon_task_state() -> Option<String> {
+    let output =
+        run_daemon_cli_with_timeout(&["daemon", "status", "--json"], Duration::from_secs(10))
+            .ok()?;
+    let value: serde_json::Value = serde_json::from_str(output.trim()).ok()?;
+    value
+        .get("taskState")
+        .and_then(|value| value.as_str())
+        .map(str::to_owned)
+}
+
+/// install hook 在 Velopack 的 30s fast callback 窗口内，必须留余量（父提案 §5.3）。
+#[cfg(all(windows, feature = "gui"))]
+const INSTALL_HOOK_TIMEOUT: Duration = Duration::from_secs(25);
+
+/// daemon CLI 的工作目录：Windows 用稳定 daemon 目录（Velopack current 不可推导），
+/// 其他平台保持发布布局（app_root）——windows_daemon_dir 在非 Windows 会拼出不存在的路径。
+fn daemon_cli_working_directory() -> std::path::PathBuf {
+    #[cfg(windows)]
+    {
+        return deployment()
+            .ok()
+            .map(|code| windows_daemon_dir(&code))
+            .unwrap_or_else(app_root);
+    }
+    #[cfg(not(windows))]
+    {
+        app_root()
+    }
+}
+
 /// 安装/重启/停止等动作类命令内部会等健康，需要较长的窗口。
 fn run_daemon_cli_with_timeout(arguments: &[&str], timeout: Duration) -> Result<String, String> {
-    // Velopack 下桌面在 current\，daemon 在稳定目录：cwd 用 daemon 目录，并注入 host 自身路径
-    // 供 daemon install 注册/比较任务（父提案 §5.5）。
+    // 注入 host 自身路径供 daemon install 注册/比较任务（父提案 §5.5）。
     let mut command = hidden_command(adjacent_daemon().as_os_str());
     command.args(arguments);
-    match deployment() {
-        Ok(code) => {
-            command.current_dir(windows_daemon_dir(&code));
-            command.env("BEECODEAI_ENV", &code);
-        }
-        Err(_) => {
-            command.current_dir(app_root());
-        }
+    command.current_dir(daemon_cli_working_directory());
+    if let Ok(code) = deployment() {
+        command.env("BEECODEAI_ENV", &code);
     }
     if let Ok(self_executable) = std::env::current_exe() {
         command.env("BEECODEAI_HOST_BINARY", self_executable);
@@ -153,11 +179,9 @@ fn ensure_daemon_seed() -> Result<(), String> {
         fs::copy(&seed, &temporary).map_err(|error| format!("copy seed failed: {error}"))?;
         fs::rename(&temporary, &target).map_err(|error| format!("place seed failed: {error}"))?;
     }
+    // 标记总是按当前部署代号重写：陈旧 marker（例如上一次装的别的代号）不能保留。
     let marker = daemon_dir.join("deployment");
-    if !marker.is_file() {
-        fs::write(&marker, code.as_bytes())
-            .map_err(|error| format!("write marker failed: {error}"))?;
-    }
+    fs::write(&marker, code.as_bytes()).map_err(|error| format!("write marker failed: {error}"))?;
     Ok(())
 }
 
@@ -224,7 +248,7 @@ pub fn install_hook() {
                     self_executable.as_str(),
                     "--no-start",
                 ],
-                DAEMON_ACTION_TIMEOUT,
+                INSTALL_HOOK_TIMEOUT,
             );
             if let Err(error) = result {
                 hook_log(&format!("daemon install --no-start failed: {error}"));
@@ -728,4 +752,18 @@ pub fn run(start_hidden: bool) {
         ])
         .run(tauri::generate_context!())
         .expect("error while running BeeCodeAI desktop");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn daemon_cli_working_directory_exists() {
+        assert!(super::daemon_cli_working_directory().is_dir());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn install_hook_timeout_is_within_velopack_window() {
+        assert!(super::INSTALL_HOOK_TIMEOUT < std::time::Duration::from_secs(30));
+    }
 }

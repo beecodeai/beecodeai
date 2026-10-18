@@ -1,6 +1,6 @@
 import { type ChildProcess, execFileSync, type SpawnOptions, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { win32 } from 'node:path'
 import type { WorkerChild } from './runtime-worker-supervisor'
 
 type SpawnWorker = (command: string, args: string[], options: SpawnOptions) => ChildProcess
@@ -66,7 +66,7 @@ function resolveWindowsHost(
   const deployment = env.BEECODEAI_ENV?.trim()
   const localAppData = env.LOCALAPPDATA
   if (deployment && localAppData) {
-    const fixed = join(
+    const fixed = win32.join(
       localAppData,
       `BeeCodeAI-Desktop-${deployment}`,
       'current',
@@ -74,8 +74,7 @@ function resolveWindowsHost(
     )
     if (exists(fixed)) return fixed
   }
-  const separator = Math.max(command.lastIndexOf('\\'), command.lastIndexOf('/'))
-  const legacy = `${command.slice(0, separator + 1)}beecodeai-desktop.exe`
+  const legacy = win32.join(win32.dirname(command), 'beecodeai-desktop.exe')
   if (exists(legacy)) return legacy
   throw new Error(
     `无法解析 Windows worker host：已尝试 BEECODEAI_HOST_BINARY、Velopack current、${legacy}`,

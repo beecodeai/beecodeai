@@ -51,6 +51,9 @@ describe('Windows desktop build (Velopack)', () => {
     ]) {
       assert.ok(script.includes(flag), 'missing ' + flag)
     }
+    assert.ok(script.includes('packVersionArg'))
+    assert.ok(script.includes("'--pack-version'"))
+    assert.ok(script.includes('BEECODEAI_PACK_VERSION'))
     assert.ok(!script.toLowerCase().includes('makensis'))
     assert.ok(!script.includes('installer.nsi'))
     assert.ok(!script.includes('--user'))
@@ -78,6 +81,9 @@ describe('Windows desktop build (Velopack)', () => {
     assert.ok(script.includes("file: 'beecodeai.exe'"))
     assert.ok(script.includes("file: 'beecodeai-desktop.exe'"))
     assert.ok(script.includes('Buffer.from(buildId)'))
+    assert.ok(script.includes('stage: {'))
+    assert.ok(script.includes('daemonSeed: seedStage'))
+    assert.ok(script.includes('desktop: desktopStage'))
     assert.ok(VPK_VERSION.length > 0)
   })
 

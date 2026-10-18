@@ -26,9 +26,31 @@ fn daemon_host_environment_drops_port_overrides() {
     let text = String::from_utf16(&block).expect("environment block must be valid UTF-16");
     assert!(text.contains("PATH=/usr/bin"));
     assert!(text.contains("BEECODEAI_ENV=v6"));
+    assert!(text.contains("BEECODEAI_HOST_BINARY=C:\\host\\beecodeai-desktop.exe"));
     assert!(!text.contains("PORT="));
     assert!(!text.contains("BEECODEAI_PORT="));
     assert!(!text.contains("BEECODEAI_WORKER_OWNER_PID="));
+}
+
+#[test]
+fn parse_deployment_arg_accepts_both_forms() {
+    assert_eq!(
+        crate::parse_deployment_arg(&["--deployment".to_owned(), "v6".to_owned()]),
+        Some("v6".to_owned())
+    );
+    assert_eq!(
+        crate::parse_deployment_arg(&["--deployment=v7".to_owned()]),
+        Some("v7".to_owned())
+    );
+    assert_eq!(crate::parse_deployment_arg(&["daemon".to_owned()]), None);
+    assert_eq!(
+        crate::parse_deployment_arg(&["--deployment".to_owned()]),
+        None
+    );
+    assert_eq!(
+        crate::parse_deployment_arg(&["--deployment".to_owned(), "--foo".to_owned()]),
+        None
+    );
 }
 
 #[test]

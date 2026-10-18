@@ -144,6 +144,17 @@ function Assert-NoFirewallInboundRule {
 function Assert-Uninstalled([string]$markerName, [string]$markerValue) {
   $daemon = Join-Path $root 'beecodeai.exe'
   if (Test-Path -LiteralPath $desktopRoot) { throw 'Velopack desktop root remains after uninstall' }
+  if (-not (Test-Path -LiteralPath $root)) { throw 'daemon 目录（BeeCodeAI-<代号>）被卸载删除，应保留' }
+  if (-not (Test-Path -LiteralPath (Join-Path $root 'deployment'))) { throw 'daemon deployment 标记被卸载删除，应保留' }
+  $dataDir = Join-Path $env:USERPROFILE ".beecodeai-$Deployment"
+  if (-not (Test-Path -LiteralPath $dataDir)) { throw '部署数据目录 .beecodeai-<代号> 被卸载删除，应保留' }
+  $orphans = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.ExecutablePath -and (
+      [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq [IO.Path]::GetFullPath($daemon) -or
+      [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq [IO.Path]::GetFullPath((Join-Path $desktopRoot 'current\beecodeai-desktop.exe'))
+    )
+  })
+  if ($orphans.Count -ne 0) { throw '卸载后仍有 BeeCodeAI 进程残留' }
   if ($null -ne (Get-TaskOrNull)) { throw 'Scheduled Task remains after uninstall' }
   if ((Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name "BeeCodeAI $Deployment" -ErrorAction SilentlyContinue)) { throw 'Run entry remains after uninstall' }
   $arpStale = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | Where-Object { (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DisplayName -like "*$Deployment*" })
@@ -264,12 +275,33 @@ try {
     Assert-TaskConfigurationState $true
     $evidence.phases += @{ name = 'configured-silent-install'; result = (Assert-Installed ([string]$request.buildId)) }
 
-    $beforeInvalidConfig = Get-ConfigSnapshot $configPath
+    # A9 失败用例：配置无效 / seed 缺失 / Setup 不可用，均不改动现有配置。
+    $beforeA9 = Get-ConfigSnapshot $configPath
     $failedConfigExit = Invoke-DaemonInstallConfig 'invalid-config'
     if ($failedConfigExit -eq 0) { throw 'invalid install config unexpectedly succeeded' }
-    Assert-ConfigSnapshot $configPath $beforeInvalidConfig
+    Assert-ConfigSnapshot $configPath $beforeA9
+
+    $seed = Join-Path $desktopRoot 'current\daemon\beecodeai.exe'
+    if (-not (Test-Path -LiteralPath $seed)) { throw 'missing-seed precondition failed: seed is absent' }
+    $seedBackup = Join-Path $env:TEMP ("acceptance-seed-" + [Guid]::NewGuid().ToString('N'))
+    Move-Item -LiteralPath $seed -Destination $seedBackup -Force
+    try {
+      [void](Start-Process -FilePath $hostExe -ArgumentList @('--veloapp-install') -Wait -PassThru)
+      $hookLog = Join-Path $root 'logs\install-hook.log'
+      if (-not (Test-Path -LiteralPath $hookLog) -or (Get-Content -Raw -LiteralPath $hookLog) -notmatch 'seed failed') {
+        throw 'missing-seed did not log a seed failure'
+      }
+    } finally {
+      if (Test-Path -LiteralPath $seedBackup) { Move-Item -LiteralPath $seedBackup -Destination $seed -Force }
+    }
+
+    $missingSetupFailed = $false
+    try { [void](Invoke-Setup (Join-Path $env:TEMP 'acceptance-missing-setup.exe')) } catch { $missingSetupFailed = $true }
+    if (-not $missingSetupFailed) { throw 'missing Setup unexpectedly succeeded' }
+
+    Assert-ConfigSnapshot $configPath $beforeA9
     Assert-TaskConfigurationState $expectedConfigured
-    $evidence.phases += @{ name = 'invalid-config-rollback'; exitCode = $failedConfigExit; result = (Assert-Installed ([string]$request.buildId)) }
+    $evidence.phases += @{ name = 'failure-cases'; invalidConfig = $failedConfigExit; missingSeed = $true; missingSetup = $true; result = (Assert-Installed ([string]$request.buildId)) }
   }
 
   if ($request.oldSetupPath) {
@@ -395,6 +427,11 @@ try {
   Assert-Uninstalled $markerName $markerValue
   Restore-ConfigSnapshot $configPath $originalConfig
   $evidence.phases += @{ name = 'uninstall'; result = 'ok' }
+
+  # A8：卸载后重装可用。
+  $reinstallExit = Invoke-Setup ([string]$request.setupPath)
+  if ($reinstallExit -ne 0) { throw "reinstall after uninstall failed with exit code $reinstallExit" }
+  $evidence.phases += @{ name = 'reinstall-after-uninstall'; result = (Assert-Installed ([string]$request.buildId)) }
   $evidence.ok = $true
 } catch {
   $evidence.ok = $false

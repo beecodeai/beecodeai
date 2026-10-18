@@ -67,6 +67,7 @@ export function ControlPanel() {
   const [availableVersion, setAvailableVersion] = useState<string | null>(null)
   const [downloadedVersion, setDownloadedVersion] = useState<string | null>(null)
   const [updateOpen, setUpdateOpen] = useState(false)
+  const [updateError, setUpdateError] = useState<string | null>(null)
   const busyRef = useRef(false)
   busyRef.current = busy !== null
   const errorRef = useRef<HTMLDivElement | null>(null)
@@ -85,8 +86,9 @@ export function ControlPanel() {
       const value = await controlPlane.updateStatus()
       setUpdate(value)
       if (value.pendingVersion) setDownloadedVersion(value.pendingVersion)
-    } catch {
-      setUpdate(null)
+      setUpdateError(null)
+    } catch (error) {
+      setUpdateError(errorText(error))
     }
   }, [])
 
@@ -213,13 +215,27 @@ export function ControlPanel() {
         </Section>
 
         <Section title="桌面更新">
-          {!update ? (
+          {updateError ? (
+            <>
+              <p className="text-sm text-destructive">读取更新状态失败：{updateError}</p>
+              <Button
+                variant="secondary"
+                className="mt-3 w-full"
+                onClick={() => void refreshUpdate()}
+              >
+                重试
+              </Button>
+            </>
+          ) : !update ? (
             <p className="text-sm text-muted-foreground">读取中…</p>
+          ) : !status?.server_url ? (
+            <p className="text-sm text-muted-foreground">未配置 Server，无法检查更新</p>
           ) : !update.supported ? (
             <p className="text-sm text-muted-foreground">{update.reason ?? '本机不支持检查更新'}</p>
           ) : (
             <>
               <Row label="当前版本">{update.currentVersion || '—'}</Row>
+              <Row label="Build ID">{buildId ?? '—'}</Row>
               {downloadedVersion ? (
                 <>
                   <Row label="待安装">{downloadedVersion}</Row>

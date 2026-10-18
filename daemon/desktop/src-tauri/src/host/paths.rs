@@ -1,6 +1,6 @@
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 /// Windows 安装目录名前缀：%LOCALAPPDATA%/BeeCodeAI-<代号>。
@@ -33,19 +33,25 @@ fn local_app_data() -> Option<PathBuf> {
     env::var_os("LOCALAPPDATA").map(PathBuf::from)
 }
 
+#[allow(dead_code)]
+fn windows_daemon_dir_in(base: &Path, deployment: &str) -> PathBuf {
+    base.join(format!("{WINDOWS_INSTALL_DIR_PREFIX}{deployment}"))
+}
+
+#[allow(dead_code)]
+fn windows_desktop_dir_in(base: &Path, deployment: &str) -> PathBuf {
+    base.join(format!("{WINDOWS_DESKTOP_DIR_PREFIX}{deployment}"))
+}
+
 /// Windows daemon 安装目录：%LOCALAPPDATA%\\BeeCodeAI-<代号>（稳定，hostSync 升级）。
 pub fn windows_daemon_dir(deployment: &str) -> PathBuf {
-    local_app_data()
-        .unwrap_or_else(app_root)
-        .join(format!("{WINDOWS_INSTALL_DIR_PREFIX}{deployment}"))
+    windows_daemon_dir_in(&local_app_data().unwrap_or_else(app_root), deployment)
 }
 
 /// Windows Velopack 桌面目录：%LOCALAPPDATA%\\BeeCodeAI-Desktop-<代号>。
 #[allow(dead_code)]
 pub fn windows_desktop_dir(deployment: &str) -> PathBuf {
-    local_app_data()
-        .unwrap_or_else(app_root)
-        .join(format!("{WINDOWS_DESKTOP_DIR_PREFIX}{deployment}"))
+    windows_desktop_dir_in(&local_app_data().unwrap_or_else(app_root), deployment)
 }
 
 /// Windows daemon 可执行文件（固定路径，不随桌面更新变化）。
@@ -57,7 +63,12 @@ pub fn windows_daemon_executable(deployment: &str) -> PathBuf {
 /// Windows 桌面 host 可执行文件（Velopack current 内）。
 #[allow(dead_code)]
 pub fn windows_host_executable(deployment: &str) -> PathBuf {
-    windows_desktop_dir(deployment)
+    windows_host_executable_in(&local_app_data().unwrap_or_else(app_root), deployment)
+}
+
+#[allow(dead_code)]
+fn windows_host_executable_in(base: &Path, deployment: &str) -> PathBuf {
+    windows_desktop_dir_in(base, deployment)
         .join("current")
         .join("beecodeai-desktop.exe")
 }
@@ -202,4 +213,62 @@ pub fn deployment() -> Result<String, String> {
 pub fn data_root_for(deployment: &str) -> Option<PathBuf> {
     let home = env::var_os("USERPROFILE").or_else(|| env::var_os("HOME"))?;
     Some(PathBuf::from(home).join(format!(".beecodeai-{deployment}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_paths_are_derived_from_base() {
+        let base = Path::new("/base");
+        assert_eq!(windows_daemon_dir_in(base, "v6"), base.join("BeeCodeAI-v6"));
+        assert_eq!(
+            windows_desktop_dir_in(base, "v6"),
+            base.join("BeeCodeAI-Desktop-v6")
+        );
+        assert_eq!(
+            windows_host_executable_in(base, "v6"),
+            base.join("BeeCodeAI-Desktop-v6")
+                .join("current")
+                .join("beecodeai-desktop.exe")
+        );
+    }
+
+    #[test]
+    fn deployment_code_validation() {
+        assert!(valid_deployment_code("v6"));
+        assert!(valid_deployment_code("v6-test1"));
+        assert!(!valid_deployment_code("-v6"));
+        assert!(!valid_deployment_code("V6"));
+        assert!(!valid_deployment_code(""));
+        assert!(!valid_deployment_code("a".repeat(32).as_str()));
+    }
+
+    #[test]
+    fn hosted_deployment_priority_and_conflict() {
+        assert_eq!(
+            hosted_deployment(Some("v6"), Some("v7"), Some("BeeCodeAI-v6")).unwrap(),
+            "v6"
+        );
+        assert_eq!(
+            hosted_deployment(None, Some("v7"), Some("BeeCodeAI-v7")).unwrap(),
+            "v7"
+        );
+        assert_eq!(
+            hosted_deployment(None, None, Some("BeeCodeAI-v8")).unwrap(),
+            "v8"
+        );
+        assert!(hosted_deployment(Some("v6"), None, Some("BeeCodeAI-v7")).is_err());
+        assert!(hosted_deployment(None, None, None).is_err());
+    }
+
+    #[test]
+    fn deployment_from_dir_name() {
+        assert_eq!(
+            deployment_from_install_dir_name(Some("BeeCodeAI-v6")).as_deref(),
+            Some("v6")
+        );
+        assert_eq!(deployment_from_install_dir_name(Some("Other-v6")), None);
+    }
 }

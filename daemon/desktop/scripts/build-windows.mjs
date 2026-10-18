@@ -24,6 +24,18 @@ function deploymentArg(argv) {
 }
 
 const deployment = deploymentArg(process.argv.slice(5))
+
+/** 可选 --pack-version/BEECODEAI_PACK_VERSION；验收可用它产出 A/B 两个 feed（缺省从 buildId 单调映射）。 */
+function packVersionArg(argv) {
+  const index = argv.indexOf('--pack-version')
+  const value = index >= 0 ? argv[index + 1] : undefined
+  if (index >= 0 && (!value || value.startsWith('--'))) throw new Error('缺少 --pack-version <x.y.z>')
+  const envValue = process.env.BEECODEAI_PACK_VERSION
+  const chosen = value ?? (envValue && envValue.trim() ? envValue.trim() : undefined)
+  if (!chosen) return null
+  if (!/^\d+\.\d+\.\d+$/.test(chosen)) throw new Error('pack version must be x.y.z: ' + chosen)
+  return chosen
+}
 if (deployment === 'acceptance') {
   throw new Error(
     'deployment "acceptance" is reserved by daemon install and cannot be packaged for Windows',
@@ -196,7 +208,8 @@ if (!desktopBytes.includes(Buffer.from('com.beecodeai.desktop.' + deployment))) 
 
 // 完整 stage：desktop + WebView2Loader + daemon seed（Velopack packDir）。
 const packId = 'BeeCodeAI-Desktop-' + deployment
-const packVersion = packVersionFromBuildId(buildId)
+// --pack-version/BEECODEAI_PACK_VERSION 可显式覆盖（A/B feed 验收），缺省从 buildId 单调映射。
+const packVersion = packVersionArg(process.argv.slice(5)) ?? packVersionFromBuildId(buildId)
 const stage = join(output, '.stage-' + buildId)
 const velopackOut = join(output, '.velopack-' + buildId)
 await mkdir(output, { recursive: true })
@@ -286,6 +299,23 @@ await cp(nupkgPath, join(feedDir, nupkgName))
 
 const daemonStats = await stat(daemon)
 const setupStats = await stat(setupOut)
+// v3.1 §3.5 的 stage 形态；顶层 daemon/desktop/webView2Loader 为既有 daemon-artifacts
+// 消费者保留（同一份值，不产生第二真源）。
+const desktopStage = {
+  file: 'beecodeai-desktop.exe',
+  sha256: createHash('sha256').update(desktopBytes).digest('hex'),
+  fileSize: desktopBytes.length,
+}
+const loaderStage = {
+  file: 'WebView2Loader.dll',
+  sha256: sha256(webView2Loader),
+  fileSize: (await stat(webView2Loader)).size,
+}
+const seedStage = {
+  file: 'daemon/beecodeai.exe',
+  sha256: sha256(daemon),
+  fileSize: daemonStats.size,
+}
 const audit = {
   buildId,
   deployment,
@@ -293,21 +323,18 @@ const audit = {
   packVersion,
   vpkVersion: VPK_VERSION,
   mainExe: 'beecodeai-desktop.exe',
+  stage: {
+    desktop: desktopStage,
+    webView2Loader: loaderStage,
+    daemonSeed: seedStage,
+  },
   daemon: {
     file: 'beecodeai.exe',
-    sha256: sha256(daemon),
-    fileSize: daemonStats.size,
+    sha256: seedStage.sha256,
+    fileSize: seedStage.fileSize,
   },
-  desktop: {
-    file: 'beecodeai-desktop.exe',
-    sha256: createHash('sha256').update(desktopBytes).digest('hex'),
-    fileSize: desktopBytes.length,
-  },
-  webView2Loader: {
-    file: 'WebView2Loader.dll',
-    sha256: sha256(webView2Loader),
-    fileSize: (await stat(webView2Loader)).size,
-  },
+  desktop: desktopStage,
+  webView2Loader: loaderStage,
   setup: {
     file: 'beecodeai-windows-x64-setup.exe',
     sha256: sha256(setupOut),

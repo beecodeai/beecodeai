@@ -3,7 +3,7 @@
 //! 设计要点（父提案 §3.2/§3.9）：
 //! - 不做自动升级：启动时 set_auto_apply_on_startup(false)（见 main.rs），这里只响应用户点击。
 //! - 下载与安装分离，便于验收「下载后不安装、重启不自动应用」。
-//! - update_apply 先停 daemon 并确认停止，再 apply（不依赖更新器杀 current 内进程）。
+//! - update_apply 仅在已配置时停 daemon，并确认健康 false 且任务非 Running 后再 apply。
 
 use std::time::{Duration, Instant};
 
@@ -45,27 +45,42 @@ fn validate_feed_url(url: &str) -> Result<(), String> {
     }
 }
 
-/// 解析 update feed base：env 覆盖 → daemon 已配置的 Server URL + 稳定目录。
-fn feed_url() -> Result<String, String> {
-    if let Ok(value) = std::env::var("BEECODEAI_DESKTOP_UPDATE_URL") {
-        let trimmed = value.trim();
-        if !trimmed.is_empty() {
-            validate_feed_url(trimmed)?;
-            return Ok(trimmed.trim_end_matches('/').to_owned());
-        }
-    }
-    let probe = super::current_probe();
-    let server = probe
-        .server_url
-        .ok_or_else(|| "未配置 Server，无法检查更新".to_owned())?;
-    let deployment_code = deployment()?;
-    let url = format!(
+fn compose_feed_url(server_url: &str, deployment: &str) -> String {
+    format!(
         "{}/dl/desktop/{}",
-        server.trim_end_matches('/'),
-        deployment_code
-    );
+        server_url.trim_end_matches('/'),
+        deployment
+    )
+}
+
+/// 纯解析：env 覆盖 → Server URL + 稳定目录；缺 Server 明确失败（UI 据此不渲染按钮）。
+fn resolve_feed_url(
+    env_value: Option<&str>,
+    server_url: Option<&str>,
+    deployment: &str,
+) -> Result<String, String> {
+    if let Some(value) = env_value.map(str::trim).filter(|value| !value.is_empty()) {
+        validate_feed_url(value)?;
+        return Ok(value.trim_end_matches('/').to_owned());
+    }
+    let server = server_url
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "未配置 Server，无法检查更新".to_owned())?;
+    let url = compose_feed_url(server, deployment);
     validate_feed_url(&url)?;
     Ok(url)
+}
+
+fn feed_url() -> Result<String, String> {
+    let env_value = std::env::var("BEECODEAI_DESKTOP_UPDATE_URL").ok();
+    let server_url = super::current_probe().server_url;
+    let deployment_code = deployment()?;
+    resolve_feed_url(
+        env_value.as_deref(),
+        server_url.as_deref(),
+        &deployment_code,
+    )
 }
 
 fn open_http_manager() -> Result<UpdateManager, String> {
@@ -139,29 +154,71 @@ pub async fn update_download() -> Result<UpdateDownloadResult, String> {
 #[tauri::command]
 pub async fn update_apply() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(|| {
-        // 1) 停 daemon（CLI 内部 schtasks /End + 等健康 false）。
-        super::stop_daemon()?;
-        // 2) 有界确认 daemon 已停，给 host 进程退出/文件锁释放留时间。
-        let deadline = Instant::now() + Duration::from_secs(15);
-        loop {
-            if !super::current_probe().healthy {
-                break;
-            }
-            if Instant::now() >= deadline {
-                return Err("Daemon 未在 15 秒内停止，已取消安装".to_owned());
-            }
-            std::thread::sleep(Duration::from_millis(250));
-        }
-        std::thread::sleep(Duration::from_millis(1500));
-        // 3) 应用已下载更新；成功后进程退出，不会返回。
+        // 0) 先确认有已下载更新，避免没有包时也去停 Daemon。
         let manager = open_local_manager()?;
         let asset = manager
             .get_update_pending_restart()
             .ok_or_else(|| "没有已下载的更新，请先下载更新".to_owned())?;
+        // 1) 已配置才停 daemon：未配置/配置被清掉时 CLI 会失败，不该阻断安装（v3.1 §3.2）。
+        if super::current_probe().configured {
+            super::stop_daemon()?;
+            let deadline = Instant::now() + Duration::from_secs(15);
+            loop {
+                let healthy = super::current_probe().healthy;
+                let running = matches!(super::daemon_task_state().as_deref(), Some("Running"));
+                if !healthy && !running {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    return Err("Daemon 未在 15 秒内停止，已取消安装".to_owned());
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+            // 给 host 进程退出/文件锁释放留时间。
+            std::thread::sleep(Duration::from_millis(1500));
+        }
+        // 2) 应用已下载更新；成功后进程退出，不会返回。
         manager
             .apply_updates_and_restart(&asset)
             .map_err(|error| error.to_string())
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{compose_feed_url, resolve_feed_url, validate_feed_url};
+
+    #[test]
+    fn feed_url_prefers_env_and_trims_slash() {
+        assert_eq!(
+            resolve_feed_url(Some("http://h/dl/desktop/v6/"), None, "v6").unwrap(),
+            "http://h/dl/desktop/v6"
+        );
+    }
+
+    #[test]
+    fn feed_url_composes_from_server() {
+        assert_eq!(
+            compose_feed_url("http://h:9630/", "v6"),
+            "http://h:9630/dl/desktop/v6"
+        );
+        assert_eq!(
+            resolve_feed_url(None, Some("http://h:9630/"), "v6").unwrap(),
+            "http://h:9630/dl/desktop/v6"
+        );
+    }
+
+    #[test]
+    fn feed_url_requires_server() {
+        assert!(resolve_feed_url(None, None, "v6").is_err());
+        assert!(resolve_feed_url(Some("  "), Some("  "), "v6").is_err());
+    }
+
+    #[test]
+    fn feed_url_rejects_non_http() {
+        assert!(validate_feed_url("file:///tmp/feed").is_err());
+        assert!(validate_feed_url("https://h/dl").is_ok());
+    }
 }
