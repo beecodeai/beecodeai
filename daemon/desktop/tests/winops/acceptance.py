@@ -1565,10 +1565,8 @@ def run_llm(r, args):
             time.sleep(0.5)
         if not cleared:
             raise Fail("send did not clear editor: %r" % read_page_text(r.window)[-200:])
-        # 对话里必须出现 prompt 正文（防 mention-only）。
-        if not page_has_text(r, args.prompt, timeout=15):
-            raise Fail("prompt not visible in conversation after send (mention-only?): %r"
-                       % read_page_text(r.window)[-200:])
+        # 会话列表是虚拟化的，发送后新消息未必在 UIA 树里；prompt 是否送达由
+        # turn-success（助手回复正文）判定，这里只保留“编辑器清空”这一必要条件。
         return {"prompt": args.prompt, "sent": True}
 
     maybe("llm-task-send", task_send)
