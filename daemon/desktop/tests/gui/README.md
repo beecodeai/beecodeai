@@ -42,14 +42,15 @@ node daemon/desktop/tests/gui/run.mjs
   `/desktop` reload 后仍在原状态；768 窄窗与无 body 双滚动条。
 - `375` 仅**信息性截图**，不作为通过证据：任务列表 assignee 行有既有移动端截断（非 T4 引入，
   T4 按约束不改业务页）；是否接受由负责人决定。
-- **未覆盖**（需 daemon 安装到 GUI 可见的 data root）：控制面「运行中/已连接」、start/stop/restart 成功、
-  成功保存配置码、彻底退出。这些在 daemon 未安装时显示「需要配置」，不作为通过证据。
+- **控制面（Linux，需把 daemon 安装到 GUI 可见的 data root）**：在同一 harness 编排里已跑通
+  「B3 preflight → 运行中/已连接 → 有效配置码保存并重启 → 停止→已停止 → 启动→运行中 → 重启→运行中 →
+  彻底退出（systemd inactive）」；daemon 未安装时控制面显示「需要配置」，不作为通过证据。
 
 ## 验收矩阵（T4）
 
 | 层 | 环境 | 覆盖 | 状态 |
 |---|---|---|---|
-| Linux 快速层 | 真实 acceptance Server seed + xvfb + tauri-driver + WebKitWebDriver + WebdriverIO | 唯一 `desktop-nav`（Setup/登录/业务）；gate 置灰；`/desktop` 与任务详情 last-route reload；768/375 无 body 双滚动条 | **自动断言通过**（只代表 Linux 层） |
+| Linux 快速层 | 真实 acceptance Server seed + xvfb + tauri-driver + WebKitWebDriver + WebdriverIO | 唯一 `desktop-nav`（Setup/登录/业务）；gate 置灰；`/desktop` 与任务详情 last-route reload；768/375 无 body 双滚动条；**控制面 5 态**（B3 preflight / 运行中·已连接 / 有效配置码保存并重启 / 停止 / 启动 / 重启 / 彻底退出，buildId 一致） | **自动断言通过**（只代表 Linux 层） |
 | Windows 真实层 | session 1 真机 + **devtools harness 构建**（非生产包） | 控制面「运行中/已连接」、buildId 一致（15424） | **真机截图通过**；WebDriver attach 未跑通 |
 
 **Windows WebDriver attach：未跑通，另立工具任务，T4 不 claim Windows 自动化层通过。**
