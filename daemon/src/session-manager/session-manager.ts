@@ -81,7 +81,7 @@ export interface CredentialUseResult {
   files: Array<{ name: string; path: string }>
 }
 
-/** repouse 请求：元数据由 CLI 先行的 repo/get（Server 权限门）提供。 */
+/** repoUse 请求：元数据由 CLI 先行的 repo/get（Server 权限门）提供。 */
 export interface RepoUseParams {
   repoId: number
   name: string
