@@ -332,8 +332,9 @@ export const contextResetRequestSchema = z.object({
   taskId,
   agentId: id,
   // 以下三项只用于 Server 侧重置记录，不参与决策。
-  // reloadEstimate 当前为首屏重载任务事件的 token 预算（upper bound），不是逐次实测；
-  // contextWindow 不可得时为 null。
+  // reloadEstimate 当前是 opening-history selector 的 token 预算（upper bound），不是逐次实测；
+  // 估算函数为 Buffer.byteLength/4，对中文 token 偏小，实际首屏 token 可能显著更大。
+  // contextWindow 不可得时为 null（记录为 n/a，待负责人显式接受）。
   compactionCount: z.number().int().nonnegative(),
   contextWindow: z.number().int().positive().nullable(),
   reloadEstimate: z.number().int().nonnegative().nullable(),
