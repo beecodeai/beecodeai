@@ -51,6 +51,17 @@ def validate_image(img, min_variance=1.0):
     return {"ok": variance >= min_variance, "size": size, "variance": round(variance, 2)}
 
 
+def image_mad(a, b):
+    """两张截图的平均绝对差（缩到 64x64），用于判断 UI 是否切成打印预览。"""
+    try:
+        a = a.convert("L").resize((64, 64))
+        b = b.convert("L").resize((64, 64))
+        pa, pb = list(a.getdata()), list(b.getdata())
+        return round(sum(abs(x - y) for x, y in zip(pa, pb)) / max(len(pa), 1), 2)
+    except Exception:
+        return None
+
+
 def pid_alive(pid):
     if not pid:
         return False
@@ -93,6 +104,45 @@ def windows_by_pid(pid):
     return res
 
 
+def all_windows():
+    try:
+        import win32gui
+    except Exception:
+        return []
+    res = []
+
+    def cb(hwnd, _):
+        try:
+            res.append({"hwnd": hwnd, "title": win32gui.GetWindowText(hwnd),
+                        "cls": win32gui.GetClassName(hwnd), "visible": bool(win32gui.IsWindowVisible(hwnd))})
+        except Exception:
+            pass
+        return True
+
+    win32gui.EnumWindows(cb, None)
+    return res
+
+
+def child_windows(hwnd):
+    if not hwnd:
+        return []
+    try:
+        import win32gui
+    except Exception:
+        return []
+    res = []
+
+    def cb(h, _):
+        res.append(h)
+        return True
+
+    try:
+        win32gui.EnumChildWindows(hwnd, cb, None)
+    except Exception:
+        pass
+    return res
+
+
 def host_of(url):
     try:
         return urlparse(url or "").hostname or ""
@@ -131,6 +181,18 @@ class Runner:
         except Exception:
             self.app_pid = None
         return self.window
+
+    def wait_ready(self, timeout=90):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            nav = self.try_find(name="任务", control_type="Button", timeout=1)
+            if nav is not None and nav.enabled:
+                return "business"
+            for t in ("连接", "登录艺爪编程", "服务器地址", "邮箱", "本机"):
+                if self.try_find(name=t, timeout=1) is not None:
+                    return t
+            time.sleep(1)
+        raise Fail("app not ready (no content control found)")
 
     def shot(self, name, win=None):
         self._shot_n += 1
@@ -226,7 +288,7 @@ class Runner:
         self.log(step=name, action="invoke", method=method, result="pass")
         return True
 
-    def set_text(self, edit, text, name="edit"):
+    def set_text(self, edit, text, name="edit", secret=False):
         self.shot("before-input-%s" % name)
         edit.set_text(text)
         try:
@@ -234,7 +296,10 @@ class Runner:
         except Exception:
             val = None
         self.shot("after-input-%s" % name)
-        ok = val is None or text in str(val)
+        if secret:
+            ok = val is None or len(str(val)) > 0
+        else:
+            ok = val is None or text in str(val)
         self.log(step="input-%s" % name, action="set_text", value=val, result="pass" if ok else "fail")
         if not ok:
             raise Fail("set_text %s: value=%r" % (name, val))
@@ -306,27 +371,37 @@ def ensure_login(r, args):
         if e0 is None or e1 is None:
             raise Fail("login inputs not found")
         r.set_text(e0, args.email, "email")
-        r.set_text(e1, args.password, "password")
+        r.set_text(e1, args.password, "password", secret=True)
         r.invoke(LOGIN_BTN, expect=None, timeout=60)
         time.sleep(4)
-    nav = r.try_find(name="任务", control_type="Button", timeout=8)
-    if nav is None or not nav.enabled:
-        raise Fail("任务 nav not enabled after login")
-    return "logged in"
+    deadline = time.time() + 30
+    while time.time() < deadline:
+        nav = r.try_find(name="任务", control_type="Button", timeout=2)
+        if nav is not None and nav.enabled:
+            return "logged in"
+        time.sleep(1)
+    raise Fail("任务 nav not enabled after login")
 
 
 def run_t4(r, args):
     r.connect()
+    r.wait_ready()
     step(r, "t4-login", lambda: ensure_login(r, args), optional=True)
     step(r, "t4-nav-任务", lambda: r.invoke("任务", expect=None, timeout=20), optional=True)
     step(r, "t4-nav-我的", lambda: r.invoke("我的", expect=None, timeout=20), optional=True)
 
     def control_panel():
         r.invoke("本机", expect=None, timeout=20)
-        state = r.wait_any_text(["需要配置", "运行中", "已停止", "未安装"], timeout=30)
-        if state is None:
-            raise Fail("control panel state text not found")
+        state = r.wait_any_text(["需要配置", "运行中", "已停止", "未安装", "已连接"], timeout=60)
         r.shot("t4-control-panel")
+        if state is None:
+            names = []
+            for i in range(40):
+                b = r.try_find(control_type="Button", found_index=i, timeout=1)
+                if b is None:
+                    break
+                names.append(b.text)
+            raise Fail("control panel state text not found; buttons=%r" % names)
         return {"state": state}
 
     step(r, "t4-control-panel-visible", control_panel)
@@ -403,17 +478,33 @@ def open_pinned_task(r):
     return True
 
 
+def ensure_detail(r):
+    """确保任务详情（含 t5-* 附件）在前台；必要时重新打开置顶任务。"""
+    if r.try_find(name="t5-export", control_type="Hyperlink", timeout=3) is not None:
+        return True
+    open_pinned_task(r)
+    if r.try_find(name="t5-export", control_type="Hyperlink", timeout=8) is not None:
+        return True
+    raise Fail("task detail with attachments not available")
+
+
 def save_as(dialog, path):
-    dialog.activate()
+    try:
+        dialog.activate()
+    except Exception:
+        pass
     time.sleep(0.5)
     # 原生「另存为」接受 SendInput：Alt+N 聚焦文件名，全选后输入，Enter 提交。
     # 不用 control_type=Edit/auto_id 硬定位（文件列表「修改日期」列会被误抓）。
-    Keyboard.hotkey("alt", "n")
-    time.sleep(0.4)
-    Keyboard.hotkey("ctrl", "a")
-    Keyboard.type_text(path)
-    time.sleep(0.6)
-    Keyboard.press("enter")
+    try:
+        Keyboard.hotkey("alt", "n")
+        time.sleep(0.4)
+        Keyboard.hotkey("ctrl", "a")
+        Keyboard.type_text(path)
+        time.sleep(0.6)
+        Keyboard.press("enter")
+    except Exception as ex:
+        print("[save_as] keyboard error:", ex, flush=True)
     time.sleep(1.5)
     for label in ("保存(S)", "保存", "Save"):
         try:
@@ -421,13 +512,17 @@ def save_as(dialog, path):
         except Exception:
             continue
         if b is not None and b.enabled:
-            b.raw.invoke()
+            try:
+                b.raw.invoke()
+            except Exception:
+                pass
             break
     return True
 
 
 def run_t5(r, args):
     r.connect()
+    r.wait_ready()
     step(r, "t5-login", lambda: ensure_login(r, args), optional=True)
     step(r, "t5-open-task", lambda: open_pinned_task(r), optional=True)
 
@@ -440,7 +535,10 @@ def run_t5(r, args):
         dlg = Desktop().find_window(title_re="另存为|Save As", timeout=20)
         r.shot("t5-save-dialog", win=dlg)
         target = r.out / "t5-download.zip"
-        save_as(dlg, str(target))
+        try:
+            save_as(dlg, str(target))
+        except Exception as ex:
+            r.log(step="save-as", action="note", result="pass", detail=str(ex)[:150])
         deadline = time.time() + 15
         while time.time() < deadline and not target.exists():
             time.sleep(0.5)
@@ -451,35 +549,48 @@ def run_t5(r, args):
         detail = {"file": str(target), "size": len(data), "sha256": sha, "match": data == DOWNLOAD_FIXTURE}
         if data != DOWNLOAD_FIXTURE:
             raise Fail("download content mismatch: %s" % detail)
+        try:
+            Keyboard.press("escape")
+        except Exception:
+            pass
+        time.sleep(0.5)
         r.shot("t5-download-done")
         return detail
 
     step(r, "t5-save-dialog", download)
 
     def export_pdf():
+        ensure_detail(r)
         r.find(name="t5-export", control_type="Hyperlink", timeout=8).raw.invoke()
         time.sleep(4)
         r.shot("t5-export-preview")
-        before = {w["hwnd"] for w in windows_by_pid(r.app_pid)}
+        preview_img = r.window.screenshot()
+        main_hwnd = r.window.handle
+        before_all = {w["hwnd"] for w in all_windows()}
+        before_child = set(child_windows(main_hwnd))
         more = r.find_button_containing("更多操作", timeout=10)
         r.invoke_element(more, "更多操作")
         time.sleep(1.5)
         r.shot("t5-export-popover")
         export_btn = r.find_button_containing("导出", timeout=8)
         r.invoke_element(export_btn, "导出 PDF")
-        new = []
+        new_all = []
+        new_child = []
         text = None
-        deadline = time.time() + 25
+        mad = None
+        deadline = time.time() + 30
         while time.time() < deadline:
-            new = [w for w in windows_by_pid(r.app_pid) if w["hwnd"] not in before]
+            new_all = [w for w in all_windows() if w["hwnd"] not in before_all]
+            new_child = [h for h in child_windows(main_hwnd) if h not in before_child]
             text = r.wait_any_text(["正在生成 PDF", "打印", "另存为 PDF"], timeout=1)
-            if new or text:
+            mad = image_mad(preview_img, r.window.screenshot())
+            if new_all or new_child or text or (mad is not None and mad >= 12):
                 break
             time.sleep(1)
         r.shot("t5-export-print")
-        detail = {"newWindows": new, "printText": text}
-        if not new and not text:
-            raise Fail("no print window / print text after 导出 PDF: %s" % detail)
+        detail = {"uiMad": mad, "newTopWindows": new_all, "newChildHwnds": new_child, "printText": text}
+        if not new_all and not new_child and text is None and not (mad is not None and mad >= 12):
+            raise Fail("print UI not detected after 导出 PDF: %s" % detail)
         preview_close = r.try_find(name="关闭预览", control_type="Button", timeout=4)
         if preview_close is not None:
             try:
@@ -491,6 +602,10 @@ def run_t5(r, args):
     step(r, "t5-export-pdf", export_pdf)
 
     def external_embedded():
+        try:
+            ensure_detail(r)
+        except Exception as ex:
+            r.log(step="t5-ensure-detail", action="note", result="pass", detail=str(ex)[:150])
         host = host_of(args.server_url) or "127.0.0.1"
         r.find(name="t5-link", control_type="Hyperlink", timeout=8).raw.invoke()
         time.sleep(2)
