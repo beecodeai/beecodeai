@@ -1410,22 +1410,24 @@ def run_llm(r, args):
             time.sleep(0.5)
         time.sleep(1.0)
         r.shot("llm-agent-form")
-        r.controls("agent-form")
+        info = r.controls("agent-form")
         if not form_ok:
             raise Fail("agent form not shown: %r" % read_page_text(r.window)[:200])
-        # 模型行按钮名字形如 "模型 <provider> · <model>"，与左栏精确名 "模型" 区分。
-        trigger = None
-        for i in range(60):
-            e = r.try_find(control_type="Button", found_index=i, timeout=1)
-            if e is None:
+        # 从 dump 取模型行按钮名（形如 "模型 <provider> · <model>"），按全名点，避开左栏 "模型"。
+        names = [(b.get("name") or "").strip() for b in info.get("buttons", [])]
+        model_name = None
+        for nm in names:
+            if "模型" in nm and nm != "模型" and ("·" in nm or "dsmodel" in nm):
+                model_name = nm
                 break
-            name = (e.text or "").strip()
-            if name.startswith("模型") and name != "模型":
-                trigger = e
-                break
-        if trigger is None:
-            raise Fail("model row not found")
-        r.invoke_element(trigger, "模型")
+        if model_name is None:
+            for nm in names:
+                if "模型" in nm and nm != "模型":
+                    model_name = nm
+                    break
+        if model_name is None:
+            raise Fail("model row not found; buttons=%r" % names)
+        click_containing_any(r, model_name, timeout=8)
         time.sleep(1.0)
         r.shot("llm-model-selector")
         r.controls("model-selector")
