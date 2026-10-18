@@ -850,6 +850,8 @@ def click_containing_any(r, text, timeout=15):
                 if e is None:
                     break
                 if text in (e.text or ""):
+                    if not e.enabled:
+                        continue  # 隐藏/移动端重复导航常为 disabled；跳过继续找可用项
                     r.invoke_element(e, text)
                     return True
         time.sleep(1)
@@ -1143,6 +1145,7 @@ def run_llm(r, args):
     maybe("llm-open-create", open_create)
 
     def fill_form():
+        r.controls("provider-form")
         r.set_text(read_edit(r, ["名称", "名称 *"], index=0), LLM_PROVIDER_NAME, "provider-name")
         r.set_text(read_edit(r, ["OpenAI API 地址"], index=3), args.openai_url, "provider-openai-url")
         r.set_text(read_edit(r, ["Anthropic API 地址"], index=4), args.anthropic_url, "provider-anthropic-url")
