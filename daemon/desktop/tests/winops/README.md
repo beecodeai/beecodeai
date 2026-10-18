@@ -105,7 +105,9 @@
     set WINOP_BUILD_ID_HEAD_RAW=<git rev-parse HEAD 原始输出>
     set WINOP_BUILD_ID_READBACK=<--version 读回>
     set WINOP_SCHEDULED_TASK_ACTION_RAW=<Get-ScheduledTask ... Actions 原始输出>
-    set WINOP_HARNESS_SHA256=<acceptance.py/run.cmd sha256>
+    set WINOP_HARNESS_SHA256=<acceptance.py/run.cmd sha256（最终 head 口径）>
+    set WINOP_APP_BUILD_COMMIT=<app 构建 commit（buildId 后缀）>
+    set WINOP_APP_BUILD_COMMIT_IS_ANCESTOR=true
     set WINOP_VPK_PATH=daemon/desktop/.toolchain/vpk/vpk
     set WINOP_VPK_VERSION=<vpk --help 首行>
     set WINOP_VPK_SHA256=<vpk sha256>
@@ -117,6 +119,9 @@
 > 交接 sha256：`acceptance.py` 以 **PR head 的 git blob（LF）** 为准（`git show <head>:<path> | sha256sum`）；
 > `run.cmd` 因 `.gitattributes` 的 `*.cmd text eol=crlf`，以 **checkout 的 CRLF** 为准（`git show <head>:<path> | sed "s/$/\r/" | sha256sum`）。
 > win11 上部署对应的同一份内容；run 目录留 `harness-<sha>.txt`（Windows `Get-FileHash` 原始输出）供复核。
+> 校准 commit 会再动 `acceptance.py`，被测 app 的 `buildId` 不会变：provenance 里 `appBuildCommit` = buildId 后缀，
+> `appBuildCommitIsAncestorOfHead=true` 表明它是最终 head 的祖先；`harnessSha256` 取**最终 head** 的版本。
+> 「head ≠ appBuildCommit 后缀」是预期，不是错误。
 
 - `WINOP_SECRETS_FILE`（0600，必填）：`WINOP_PROVIDER_API_KEY`/`BEECODEAI_PASSWORD`/`dsurl_openai`/`dsurl_anthropic`/`dsmodel`。
   run.cmd 在 **app 启动后**用 `for /f` 读入 driver env 并**立即删除**该文件；secret 不进 argv、app 不继承。
