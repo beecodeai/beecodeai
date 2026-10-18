@@ -34,6 +34,7 @@
 - Run A 启动前 `BEECODEAI_DESKTOP_HARNESS_SAVE_DIR` 必须为空；Run B 必须指向本轮 out（run.cmd 自动设成 `<WINOP_OUT>\pdf`）。
 - 也可直接用 acceptance.py，但必须保证 app 本轮启动时已带/不带 `BEECODEAI_DESKTOP_HARNESS_SAVE_DIR`。
 - T4 增加 --config-code；--app-exe 用于推导 .quit marker（app 安装目录）；--run-entry 默认 "BeeCodeAI t4gui"。
+- `size` 相位（`run.cmd size`）：只验窗口最小尺寸/最大化/还原 + `--autostart` 隐藏/第二实例恢复最大化；不需要 config code、不依赖 daemon。步骤 `t4-min-size` / `t4-autostart` 也串在完整 `t4` 里。产出 `run.json` + `provenance.json`：`harnessSha256`/`appBuildCommit`/`appBuildCommitIsAncestorOfHead`/`scheduledTaskActionRaw` 由 `WINOP_HARNESS_SHA256` / `WINOP_APP_BUILD_COMMIT` / `WINOP_APP_BUILD_COMMIT_IS_ANCESTOR` / `WINOP_SCHEDULED_TASK_ACTION_RAW` env 注入（同 llm 相位）。
 - `WINOP_BUILD_ID` 经 run.cmd 传给 `--build-id`，写进 run.json 的 `buildId`；出证据时设成被测 desktop 的 buildId，run.json 才能自证构建。
 - `--pdf-mode` 对 `--phase t5/all` 必填：`entry` 只拍打印预览（t5-export-dialog 为 required，t5-export-pdf skip）；`harness` 断言 `<out>/pdf/t5-export.pdf`（t5-export-pdf 为 required，t5-export-dialog skip）。
 - Run B 需要产品含 P1a：Windows 下 `BEECODEAI_DESKTOP_HARNESS_SAVE_DIR` 存在时 `print_export_html` 走 WebView2 `PrintToPdf` 写固定 `t5-export.pdf`（A4）；env 未设置的 release 构建 Run B 必 fail，不能当 PDF 证据。

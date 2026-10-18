@@ -47,9 +47,20 @@ node daemon/desktop/tests/gui/run.mjs
 - 不传 `BEECODEAI_GUI_SERVER_URL` 时只截 SetupScreen 与控制面（无业务态）。
 - 截图与 report.json 输出到 `artifacts/<runId>/`（gitignore）。
 - 当前断言：Setup/登录/业务态唯一 `desktop-nav`；Setup 态任务/我的置灰、本机可点；
-  `/desktop` reload 后仍在原状态；768 窄窗与无 body 双滚动条。
-- `375` 仅**信息性截图**，不作为通过证据：任务列表 assignee 行有既有移动端截断（非 T4 引入，
-  T4 按约束不改业务页）；是否接受由负责人决定。
+  `/desktop` reload 后仍在原状态；首启窗口按工作区分支放置（见下）；缩到系统最小后 inner 命中产品 min、
+  布局命中 `lg` 断点、无 body 双滚动条。
+- 首启窗口三分支（`work_width` = Xvfb 屏宽）：
+  - `<1024`：min 收敛到 `work-16`，inner = `work-16`；
+  - `[1024,1040)`：产品自动最大化，inner ≈ `work`（`09-narrow-max-<w>x<h>` 截图），restore 后标题栏在屏内；
+  - `>=1040`：inner = `min(1280, work-16)`。
+- `BEECODEAI_GUI_SCREEN`（默认 `1280x1024`）传 Xvfb 屏幕：`1280x1024` / `1366x720` / `1093x614` / `911x480`，
+  窄带用 `1024x768`；「缩到最小后」期望 min = `min(1024, availWidth-16) × min(640, availHeight-48)`
+  （与产品 `FRAME_*_BUDGET` 对齐，只适用于 Linux 层，Windows 由 winops 步骤断言）。WebKitGTK 若
+  `outerWidth==innerWidth`（拿不到 WM frame），outer 断言会通过但测不到装饰 → 「Linux 小屏外框可能超出工作区」列为缺口。
+- `BEECODEAI_GUI_AUTOSTART=1`（配 `BEECODEAI_GUI_APP_ARGS=--autostart`）：断言 `--autostart` 首启无可见主窗口，
+  外部再起一个实例后窗口显示、窄带下最大化（消费 `AUTO_MAXIMIZE_PENDING` 哨兵），截图 `11/12-autostart-*`。
+  隐藏窗口时 WebKitWebDriver 无法截图，隐藏态只用 xdotool 断言。
+- `BEECODEAI_GUI_MIN_ONLY=1`：登录后只跑到最小尺寸断言即结束（抛哨兵复用既有 finally 收尾），只用于小屏回归，不是「少测」的理由。
 - **控制面（Linux，需把 daemon 安装到 GUI 可见的 data root）**：在同一 harness 编排里已跑通
   「B3 preflight → 运行中/已连接 → 有效配置码保存并重启 → 停止→已停止 → 启动→运行中 → 重启→运行中 →
   彻底退出（systemd inactive）」；daemon 未安装时控制面显示「需要配置」，不作为通过证据。
@@ -77,7 +88,7 @@ node daemon/desktop/tests/gui/run.mjs
 
 | 层 | 环境 | 覆盖 | 状态 |
 |---|---|---|---|
-| Linux 快速层 | 真实 acceptance Server seed + xvfb + tauri-driver + WebKitWebDriver + WebdriverIO | 唯一 `desktop-nav`（Setup/登录/业务）；gate 置灰；`/desktop` 与任务详情 last-route reload；768/375 无 body 双滚动条；**控制面 5 态**（B3 preflight / 运行中·已连接 / 有效配置码保存并重启 / 停止 / 启动 / 重启 / 彻底退出，buildId 一致） | **自动断言通过**（只代表 Linux 层） |
+| Linux 快速层 | 真实 acceptance Server seed + xvfb + tauri-driver + WebKitWebDriver + WebdriverIO | 唯一 `desktop-nav`（Setup/登录/业务）；gate 置灰；`/desktop` 与任务详情 last-route reload；缩到系统最小（四档 inner 命中 min / `lg` 断点 / 无双滚动条）；**控制面 5 态**（B3 preflight / 运行中·已连接 / 有效配置码保存并重启 / 停止 / 启动 / 重启 / 彻底退出，buildId 一致） | **自动断言通过**（只代表 Linux 层） |
 | Linux 快速层（T5） | 同上 + `xdotool`/`import` 共享同一 Xvfb DISPLAY | 剪贴板读回；诊断导出真实文件；附件下载字节一致且无 `.part`；内嵌外链窗口标题+内容；图片预览 naturalWidth；原生打印对话框 + 取消；系统浏览器窗口；关闭=托盘 + 单实例恢复且恢复后有内容 | **自动断言通过**（只代表 Linux 层） |
 | Windows 真实层 | session 1 真机 + **devtools harness 构建**（非生产包） | 控制面「运行中/已连接」、buildId 一致（15424） | **真机截图通过**；WebDriver attach 未跑通 |
 

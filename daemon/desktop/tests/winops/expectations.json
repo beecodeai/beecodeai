@@ -52,9 +52,31 @@
         "expected": "运行中"
       },
       {
+        "id": "t4-min-size",
+        "desc": "窗口最小尺寸 / 最大化 / 还原",
+        "expected": "client 1024x640；restore 后 client 在 work area 内、标题栏在屏内"
+      },
+      {
         "id": "t4-quit",
         "desc": "彻底退出",
         "expected": "app 进程 0 + .quit marker + HKCU Run 删除"
+      },
+      {
+        "id": "t4-autostart",
+        "desc": "--autostart 自启隐藏 + 第二实例恢复",
+        "expected": "自启不可见；第二实例恢复可见（窄工作区应最大化）"
+      }
+    ],
+    "size": [
+      {
+        "id": "t4-min-size",
+        "desc": "窗口最小尺寸 / 最大化 / 还原",
+        "expected": "client 1024x640；restore 后 client 在 work area 内、标题栏在屏内"
+      },
+      {
+        "id": "t4-autostart",
+        "desc": "--autostart 自启隐藏 + 第二实例恢复",
+        "expected": "自启不可见；第二实例恢复可见（窄工作区应最大化）"
       }
     ],
     "t5": [

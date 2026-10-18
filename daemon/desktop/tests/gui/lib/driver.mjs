@@ -23,15 +23,17 @@ export async function ensureWebdriverio(toolRoot) {
  * application，表现为 POST /session 超时、app 从不启动）；Linux WebKitWebDriver 则不能带。
  * 远端驱动（harness 在 Linux、driver 在 Windows）用 BEECODEAI_GUI_TARGET 指定目标平台。
  */
-export function tauriCapabilities(appPath, target) {
+export function tauriCapabilities(appPath, target, args) {
   const resolvedTarget = target || (process.platform === 'win32' ? 'windows' : 'linux')
+  const options = { application: appPath }
+  if (args && args.length) options.args = args
   if (resolvedTarget === 'windows') {
     return {
       browserName: 'wry',
       // tauri-driver 只支持经典 WebDriver；禁用 WebdriverIO 9 默认的 BiDi(webSocketUrl)。
       'wdio:enforceWebDriverClassic': true,
-      'tauri:options': { application: appPath },
+      'tauri:options': options,
     }
   }
-  return { 'tauri:options': { application: appPath } }
+  return { 'tauri:options': options }
 }

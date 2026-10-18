@@ -17,6 +17,12 @@ const deployment = process.env.BEECODEAI_ENV ?? 't4gui'
 const serverUrl = process.env.BEECODEAI_GUI_SERVER_URL ?? ''
 const email = process.env.BEECODEAI_GUI_EMAIL ?? ''
 const password = process.env.BEECODEAI_GUI_PASSWORD ?? ''
+// 透传给 app 的启动参数（空格分隔），如 --autostart；用于覆盖 autostart 隐藏启动路径。
+const appArgs = (process.env.BEECODEAI_GUI_APP_ARGS ?? '').split(' ').filter(Boolean)
+// 默认 1280x1024；小屏回归用 BEECODEAI_GUI_SCREEN=1366x720 / 1093x614 / 911x480。
+const [screenWidth, screenHeight] = (process.env.BEECODEAI_GUI_SCREEN ?? '1280x1024')
+  .split('x')
+  .map((value) => Number(value))
 const runId = new Date().toISOString().replace(/[:.]/g, '-')
 const art = await createArtifacts(here, runId)
 const toolRoot = join(here, '.tools')
@@ -66,7 +72,7 @@ const isRemote = process.env.BEECODEAI_GUI_REMOTE === '1'
 let driver
 if (!isRemote) {
   const driverLogFd = openSync(join(art.dir, 'tauri-driver.log'), 'a')
-  driver = spawn('xvfb-run', ['-a', '-s', '-ac', 'dbus-run-session', '--', 'sh', '-c', 'echo "$DISPLAY" > "$1"; printf "%s" "${XAUTHORITY:-}" > "$2"; printf "%s" "${DBUS_SESSION_BUS_ADDRESS:-}" > "$3"; shift 3; openbox >/dev/null 2>&1 & exec "$@"', 'sh', join(art.dir, 'display'), join(art.dir, 'xauthority'), join(art.dir, 'dbus'), tauriDriver, '--port', String(port), '--native-driver', webkit], {
+  driver = spawn('xvfb-run', ['-a', '-s', '-screen 0 ' + screenWidth + 'x' + screenHeight + 'x24 -ac', 'dbus-run-session', '--', 'sh', '-c', 'echo "$DISPLAY" > "$1"; printf "%s" "${XAUTHORITY:-}" > "$2"; printf "%s" "${DBUS_SESSION_BUS_ADDRESS:-}" > "$3"; shift 3; openbox >/dev/null 2>&1 & exec "$@"', 'sh', join(art.dir, 'display'), join(art.dir, 'xauthority'), join(art.dir, 'dbus'), tauriDriver, '--port', String(port), '--native-driver', webkit], {
     env: {
       ...process.env,
       BEECODEAI_ENV: deployment,
@@ -79,6 +85,8 @@ if (!isRemote) {
 }
 
 let browser
+// MIN_ONLY 哨兵：放模块顶部，throw 时已初始化（class 会 TDZ）。
+const MIN_ONLY_COMPLETE = Symbol('min-only-complete')
 try {
   if (!isRemote) {
     await waitPort('127.0.0.1', port)
@@ -111,7 +119,7 @@ try {
     port,
     path: '/',
     logLevel: 'error',
-    capabilities: tauriCapabilities(app, process.env.BEECODEAI_GUI_TARGET),
+    capabilities: tauriCapabilities(app, process.env.BEECODEAI_GUI_TARGET, appArgs),
   })
 
   const navCount = () => browser.execute(() => document.querySelectorAll('[data-testid="desktop-nav"]').length)
@@ -251,6 +259,51 @@ try {
       return false
     }
   }
+  const netWmState = async (id) => {
+    try {
+      return (await sh('xprop', ['-id', id, '_NET_WM_STATE'])).trim()
+    } catch {
+      return ''
+    }
+  }
+  const isMaximized = async (id) => {
+    const state = await netWmState(id)
+    return state.includes('_NET_WM_STATE_MAXIMIZED_HORZ') && state.includes('_NET_WM_STATE_MAXIMIZED_VERT')
+  }
+
+  if (process.env.BEECODEAI_GUI_AUTOSTART === '1') {
+    // app 由 tauri-driver 带 --autostart 启动：首启必须隐藏；第二实例显示 + 消费哨兵最大化。
+    await sleep(2000)
+    check('--autostart 首启无可见主窗口', (await searchVisibleMain()) === '')
+    const second = spawn(app, [], {
+      env: {
+        ...process.env,
+        BEECODEAI_ENV: deployment,
+        ...(display ? { DISPLAY: display } : {}),
+        ...(xauthority ? { XAUTHORITY: xauthority } : {}),
+        ...(dbusAddress ? { DBUS_SESSION_BUS_ADDRESS: dbusAddress } : {}),
+      },
+      stdio: 'ignore',
+    })
+    second.unref()
+    let visibleId = ''
+    for (let i = 0; i < 40 && !visibleId; i += 1) {
+      await sleep(500)
+      visibleId = (await searchVisibleMain()).split('\n').filter(Boolean)[0] ?? ''
+    }
+    check('第二实例后主窗口可见', visibleId !== '', 'visibleId=' + visibleId)
+    check('窄工作区 autostart 显示后最大化（哨兵被消费）', await isMaximized(visibleId), await netWmState(visibleId))
+    await sleep(500)
+    const maxState = await browser.execute(() => ({
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+      availWidth: window.screen.availWidth,
+      availHeight: window.screen.availHeight,
+    }))
+    check('autostart 最大化后 client 铺满工作区宽', maxState.innerWidth >= maxState.availWidth - 1, JSON.stringify(maxState))
+    await art.screenshot(browser, '12-autostart-max-' + maxState.innerWidth + 'x' + maxState.innerHeight)
+    throw MIN_ONLY_COMPLETE
+  }
 
   await waitClickable('[data-testid="desktop-nav"]')
   // 干净态：清掉上一轮 WebView 持久化，重载得到真正的 SetupScreen。
@@ -285,12 +338,83 @@ try {
       check('唯一 desktop-nav（业务态）', (await navCount()) === 1)
       await art.screenshot(browser, '03-business')
 
-      // 窄窗：768 / 375，断言无 body 双滚动条
-      for (const [w, h, name] of [[768, 800, '07-narrow-768'], [375, 800, '08-narrow-375']]) {
-        await browser.setWindowSize(w, h)
+      // 首启窗口状态：窄工作区 [1024,1040) 产品走 maximize 分支；其余按 min(1280, work-16) 放置。
+      const initial = await browser.execute(() => ({
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        outerWidth: window.outerWidth,
+        outerHeight: window.outerHeight,
+        screenX: window.screenX,
+        screenY: window.screenY,
+        availWidth: window.screen.availWidth,
+        availHeight: window.screen.availHeight,
+      }))
+      const narrowMax = initial.availWidth >= 1024 && initial.availWidth < 1040
+      if (narrowMax) {
+        check('窄工作区首启自动最大化', initial.innerWidth >= initial.availWidth - 1, JSON.stringify(initial))
+        const mainId = (await searchVisibleMain()).split('\n').filter(Boolean)[0] ?? ''
+        check('窄工作区首启 _NET_WM_STATE 最大化', mainId !== '' && (await isMaximized(mainId)), await netWmState(mainId))
+        await art.screenshot(browser, '09-narrow-max-' + initial.availWidth + 'x' + initial.availHeight)
+        // WebDriver 无 unmaximizeWindow；Set Window Rect 会先还原再设置尺寸。
+        await browser.setWindowSize(1024, 704)
         await sleep(900)
-        check('无 body 双滚动条 ' + name, await browser.execute(() => document.documentElement.scrollHeight <= document.documentElement.clientHeight + 1))
-        await art.screenshot(browser, name)
+        const restored = await browser.execute(() => ({
+          innerWidth: window.innerWidth,
+          innerHeight: window.innerHeight,
+          outerWidth: window.outerWidth,
+          outerHeight: window.outerHeight,
+          screenX: window.screenX,
+          screenY: window.screenY,
+          availWidth: window.screen.availWidth,
+          availHeight: window.screen.availHeight,
+        }))
+        check('窄工作区 restore 标题栏在屏内', restored.screenY >= -1, JSON.stringify(restored))
+        check('窄工作区 restore 在 work area 内（≤16 外框预算）', restored.screenX >= -16 && restored.screenX + restored.outerWidth <= restored.availWidth + 16, JSON.stringify(restored))
+        await art.screenshot(browser, '10-narrow-restore-' + restored.innerWidth + 'x' + restored.innerHeight)
+      } else if (initial.availWidth >= 1040) {
+        check('普通工作区首启按 min(1280, work-16) 放置', initial.innerWidth === Math.min(1280, initial.availWidth - 16), JSON.stringify(initial))
+      } else {
+        check('小工作区首启按 work-16 放置', initial.innerWidth === Math.max(1, initial.availWidth - 16), JSON.stringify(initial))
+      }
+
+      // 最小尺寸：请求远小于 min 的尺寸，窗口管理器按 min 钳位。
+      // 期望值按工作区（Xvfb+openbox 无面板时 = 屏幕）减产品同一套外框预算。
+      await browser.setWindowSize(375, 240)
+      await sleep(900)
+      const minState = await browser.execute(() => {
+        const detail = Array.from(document.querySelectorAll('p')).find(
+          (node) => (node.textContent ?? '').trim() === '选择一个任务查看详情',
+        )
+        const listColumn = document.querySelector('[data-testid="list-column"]')
+        const visible = (el) => el instanceof HTMLElement && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0
+        return {
+          innerWidth: window.innerWidth,
+          innerHeight: window.innerHeight,
+          availWidth: window.screen.availWidth,
+          availHeight: window.screen.availHeight,
+          outerWidth: window.outerWidth,
+          outerHeight: window.outerHeight,
+          lg: window.matchMedia('(min-width: 1024px)').matches,
+          listColumn: visible(listColumn),
+          detailPane: visible(detail),
+          doubleScroll: document.documentElement.scrollHeight <= document.documentElement.clientHeight + 1,
+        }
+      })
+      // 与产品 gui/mod.rs 的 FRAME_*_BUDGET 对齐（16 / 48）；Windows 由 winops 步骤断言，不复用这里。
+      // work_width >= 1024 时产品保持 min 1024（宽度装不下 1024+16 的窄带由 maximize 处理），仅更窄时收敛。
+      const expectedMinWidth = minState.availWidth >= 1024 ? 1024 : Math.max(1, minState.availWidth - 16)
+      const expectedMinHeight = Math.min(640, minState.availHeight - 48)
+      const expectLg = expectedMinWidth >= 1024
+      check('缩到最小后 innerWidth 命中 min', minState.innerWidth === expectedMinWidth, JSON.stringify(minState))
+      check('缩到最小后 innerHeight 命中 min', minState.innerHeight === expectedMinHeight, JSON.stringify(minState))
+      check('缩到最小后布局命中断点', minState.lg === expectLg && minState.listColumn && minState.detailPane === expectLg, JSON.stringify(minState))
+      check('缩到最小后无 body 双滚动条', minState.doubleScroll, JSON.stringify(minState))
+      check('缩到最小后 outer 在 work area 内', minState.outerWidth <= minState.availWidth && minState.outerHeight <= minState.availHeight, JSON.stringify(minState))
+      check('缩到最小后 outer-inner ≤ 预算', minState.outerWidth - minState.innerWidth <= 16 && minState.outerHeight - minState.innerHeight <= 48, JSON.stringify(minState))
+      await art.screenshot(browser, '07-min-' + minState.innerWidth + 'x' + minState.innerHeight)
+      if (process.env.BEECODEAI_GUI_MIN_ONLY === '1') {
+        // 抛哨兵让既有 finally 统一收尾（deleteSession / 杀 driver），不复制清理逻辑。
+        throw MIN_ONLY_COMPLETE
       }
       await browser.setWindowSize(1280, 800)
       await sleep(600)
@@ -752,9 +876,20 @@ try {
   console.log('GUI harness passed:', JSON.stringify(checks, null, 2))
   console.log('artifacts:', art.dir)
 } catch (error) {
-  try { await art.report({ ok: false, checks, error: String(error) }) } catch {}
-  console.error('GUI harness failed:', error)
-  process.exitCode = 1
+  if (error === MIN_ONLY_COMPLETE) {
+    const failed = checks.filter((item) => !item.ok)
+    await art.report({ ok: failed.length === 0, checks })
+    if (failed.length > 0) {
+      console.error('GUI harness (min-only) failed:', JSON.stringify(checks, null, 2))
+      process.exitCode = 1
+    } else {
+      console.log('GUI harness (min-only) passed:', JSON.stringify(checks, null, 2))
+    }
+  } else {
+    try { await art.report({ ok: false, checks, error: String(error) }) } catch {}
+    console.error('GUI harness failed:', error)
+    process.exitCode = 1
+  }
 } finally {
   try { if (browser) await browser.deleteSession() } catch {}
   if (driver) {
