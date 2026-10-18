@@ -16,6 +16,10 @@ use crate::platform::hidden_command;
 static STARTUP_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 static LIFECYCLE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
 
+/// 打印窗口把「内容就绪 + 打印调度」的结果回传给 print_export_html，让前端能报错。
+#[derive(Default)]
+struct PrintState(Mutex<Option<std::sync::mpsc::Sender<Result<(), String>>>>);
+
 fn startup_error() -> &'static Mutex<Option<String>> {
     STARTUP_ERROR.get_or_init(|| Mutex::new(None))
 }
@@ -365,36 +369,86 @@ fn open_external(url: String) -> Result<(), String> {
 /// 在独立 webview 中打印导出 HTML。
 ///
 /// wry 只暴露 `Webview::print()`（内部走 `PrintOperation::run_dialog`），并没有连接
-/// WebKitGTK 的 `print` 信号，因此渲染进程里的 `window.print()` 不会弹原生对话框；
-/// 桌面导出必须走这里：把 HTML 注入独立 webview，等页面加载后由 Rust 调 wry 的打印，
-/// 用完关闭该窗口。
-#[tauri::command(async)]
-fn print_export_html(app: tauri::AppHandle, html: String) -> Result<(), String> {
+/// WebKitGTK 的 `print` 信号，因此渲染进程里的 `window.print()` 不会弹原生对话框。
+/// 这里先让窗口加载完成，再在 `on_page_load(Finished)` 之后把 HTML 注入当前 document
+/// （注入在加载之后，不会被 index.html 覆盖），DOM 稳定后由 `print_ready` 调 wry 打印；
+/// 内容为空或调度失败会把错误回传前端。
+#[tauri::command]
+async fn print_export_html(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, PrintState>,
+    html: String,
+) -> Result<(), String> {
+    if html.trim().is_empty() {
+        return Err("导出内容为空".to_owned());
+    }
     if let Some(existing) = app.get_webview_window("print") {
         let _ = existing.close();
     }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    *state.0.lock().map_err(|_| "打印状态不可用".to_owned())? = Some(sender);
     let encoded = serde_json::to_string(&html).map_err(|error| error.to_string())?;
-    let script = format!("document.open();document.write({encoded});document.close();");
-    let window = tauri::WebviewWindowBuilder::new(
-        &app,
-        "print",
-        tauri::WebviewUrl::App("index.html".into()),
-    )
-    .title("打印导出")
-    .visible(true)
-    .inner_size(900.0, 700.0)
-    .initialization_script(&script)
-    .build()
-    .map_err(|error| format!("创建打印窗口失败：{error}"))?;
-    // Rust 侧等页面加载后直接调 wry 的打印（会 dispatch 到主线程）。
+    let injected = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let injected_in_callback = injected.clone();
+    tauri::WebviewWindowBuilder::new(&app, "print", tauri::WebviewUrl::App("index.html".into()))
+        .title("打印导出")
+        .visible(true)
+        .inner_size(900.0, 700.0)
+        .on_page_load(move |window, payload| {
+            if payload.event() != tauri::webview::PageLoadEvent::Finished {
+                return;
+            }
+            if injected_in_callback.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            let script = format!(
+                "document.open();document.write({encoded});document.close();\
+                 (function wait() {{ \
+                    if (document.readyState === 'complete') {{ \
+                      var text = document.body ? (document.body.innerText || '') : ''; \
+                      window.__TAURI_INTERNALS__.invoke('print_ready', \
+                        {{ contentLength: text.trim().length }}); \
+                    }} else {{ setTimeout(wait, 100); }} \
+                 }})();"
+            );
+            let _ = window.eval(script);
+        })
+        .build()
+        .map_err(|error| format!("创建打印窗口失败：{error}"))?;
+    tauri::async_runtime::spawn_blocking(move || {
+        receiver
+            .recv_timeout(Duration::from_secs(30))
+            .map_err(|_| "打印窗口未在 30 秒内就绪".to_owned())?
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command(async)]
+fn print_ready(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, PrintState>,
+    content_length: usize,
+) -> Result<(), String> {
+    // 显式按 label 找打印窗口：不能依赖命令注入的 window，避免误操作用户主窗口。
+    let Some(window) = app.get_webview_window("print") else {
+        return Err("打印窗口不存在".to_owned());
+    };
+    let result = if content_length == 0 {
+        Err("打印内容为空".to_owned())
+    } else {
+        window.print().map_err(|error| format!("打印失败：{error}"))
+    };
+    if let Some(sender) = state.0.lock().ok().and_then(|mut guard| guard.take()) {
+        let _ = sender.send(result.clone());
+    }
+    // 延后关窗：主线程要先处理 print 消息（原生对话框），过早 close 可能取消打印。
+    let window_for_close = window.clone();
     std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(1500));
-        if let Err(error) = window.print() {
-            eprintln!("[print_export_html] print failed: {error}");
-        }
-        let _ = window.close();
+        std::thread::sleep(Duration::from_secs(3));
+        let _ = window_for_close.close();
     });
-    Ok(())
+    result
 }
 
 pub fn run(start_hidden: bool) {
@@ -425,6 +479,7 @@ pub fn run(start_hidden: bool) {
         }
     }
     tauri::Builder::default()
+        .manage(PrintState::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
         }))
@@ -527,7 +582,8 @@ pub fn run(start_hidden: bool) {
             download_file,
             open_webview,
             open_external,
-            print_export_html
+            print_export_html,
+            print_ready
         ])
         .run(tauri::generate_context!())
         .expect("error while running BeeCodeAI desktop");

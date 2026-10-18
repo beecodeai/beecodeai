@@ -202,14 +202,21 @@ try {
     }
     throw new Error('no matching file in ' + dir)
   }
-  const imageMean = async (file) => {
-    const out = await sh('convert', [file, '-colorspace', 'Gray', '-format', '%[fx:mean]', 'info:'])
+  const imageStdDev = async (file) => {
+    const out = await sh('convert', [
+      file,
+      '-colorspace',
+      'Gray',
+      '-format',
+      '%[fx:standard_deviation]',
+      'info:',
+    ])
     return Number(out.trim())
   }
-  const notBlank = async (file) => {
+  const hasContent = async (file) => {
     try {
-      const mean = await imageMean(file)
-      return mean > 0.002 && mean < 0.995
+      // 纯白/纯黑截图标准差为 0；有文字/图形则 > 0。
+      return (await imageStdDev(file)) > 0.002
     } catch {
       return false
     }
@@ -348,7 +355,7 @@ try {
         const linkTitle = (await sh('xdotool', ['getwindowname', linkId])).trim()
         check('T5 内嵌窗口标题为链接 host', linkTitle.includes('127.0.0.1'), linkTitle)
         await sh('import', ['-window', linkId, join(art.dir, '21-t5-link-window.png')])
-        check('T5 内嵌窗口渲染了内容', await notBlank(join(art.dir, '21-t5-link-window.png')))
+        check('T5 内嵌窗口渲染了内容', await hasContent(join(art.dir, '21-t5-link-window.png')))
       }
       for (const id of linkIds.split('\n').filter(Boolean)) {
         try {
@@ -428,6 +435,19 @@ try {
         printIds.length > 0,
         printIds + ' :: errors=' + JSON.stringify(printDiag) + ' :: windows=' + JSON.stringify(windowNames),
       )
+      // 打印窗口本身必须有导出内容，不能只是弹了对话框而页面空白。
+      const exportIds = await searchWindows('^打印导出$')
+      if (exportIds) {
+        const exportId = exportIds.split('\n').filter(Boolean)[0]
+        await sh('import', ['-window', exportId, join(art.dir, '27b-t5-print-content.png')])
+        check(
+          'T5 打印窗口有导出内容',
+          await hasContent(join(art.dir, '27b-t5-print-content.png')),
+          exportIds,
+        )
+      } else {
+        check('T5 打印窗口有导出内容', false, exportIds)
+      }
       await sh('xdotool', ['key', '--clearmodifiers', 'Escape'])
       await sleep(2000)
       const printGone =
@@ -487,7 +507,20 @@ try {
 
       // 剪贴板（About 复制 build id → 读回）
       await navigate('/about')
-      const copyButton = await waitClickable('button[aria-label="复制客户端版本号"]', 20000)
+      let copyReady = await browser.execute(() =>
+        Boolean(document.querySelector('button[aria-label="复制客户端版本号"]')),
+      )
+      if (!copyReady) {
+        // PDF/外链步骤可能残留弹窗；兜底 Esc 后再刷新一次。
+        await browser.keys(['Escape'])
+        await sleep(800)
+        await navigate('/about')
+        copyReady = await browser.execute(() =>
+          Boolean(document.querySelector('button[aria-label="复制客户端版本号"]')),
+        )
+      }
+      await waitClickable('button[aria-label="复制客户端版本号"]', 25000)
+      const copyButton = await browser.$('button[aria-label="复制客户端版本号"]')
       await copyButton.click()
       let appCopied = false
       for (let i = 0; i < 15 && !appCopied; i += 1) {
@@ -680,7 +713,7 @@ try {
           restoredIds,
         )
         await sh('import', ['-window', restoredId, join(art.dir, '26-t5-tray-restored.png')])
-        check('T5 恢复后 webview 有渲染内容', await notBlank(join(art.dir, '26-t5-tray-restored.png')))
+        check('T5 恢复后 webview 有渲染内容', await hasContent(join(art.dir, '26-t5-tray-restored.png')))
       }
 
       // 彻底退出：停止 daemon（放最后，quit 后 app 关闭、WebDriver 会话会失效）
