@@ -94,30 +94,120 @@ def windows_by_pid(pid):
     return res
 
 
-def all_windows():
-    try:
-        import win32gui
-    except Exception:
-        return []
-    res = []
-
-    def cb(hwnd, _):
-        try:
-            res.append({"hwnd": hwnd, "title": win32gui.GetWindowText(hwnd),
-                        "cls": win32gui.GetClassName(hwnd), "visible": bool(win32gui.IsWindowVisible(hwnd))})
-        except Exception:
-            pass
-        return True
-
-    win32gui.EnumWindows(cb, None)
-    return res
-
-
 def host_of(url):
     try:
         return urlparse(url or "").hostname or ""
     except Exception:
         return ""
+
+
+# 国内站 authUrl host（2026-10-18 win11-test session 1 实测：Edge 地址栏 + Edge History）：
+# https://www.codebuddy.cn/login/?platform=CLI&state=<uuid>&version=<cli>
+# state 每次 authStart 都是新 UUID，所以「点击前后地址栏 URL 变化」是可靠的因果信号。
+EDGE_CLASS = "Chrome_WidgetWin_1"
+EDGE_AUTH_HOST = "www.codebuddy.cn"
+# 站点族容错：CLI version 会变、国内站子域可能迁移；仍限定在 CodeBuddy 域。
+EDGE_AUTH_HOST_SUFFIX = ".codebuddy.cn"
+EDGE_ADDRESS_BAR_NAMES = ("地址和搜索栏", "Address and search bar")
+
+
+def msedge_pids():
+    """当前 msedge.exe 的 PID 集合；把 Edge 顶层窗口限定到浏览器进程。"""
+    try:
+        out = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq msedge.exe", "/FO", "CSV", "/NH"],
+            capture_output=True, timeout=15,
+        ).stdout.decode("utf-8", "replace")
+    except Exception:
+        return set()
+    pids = set()
+    for line in out.splitlines():
+        parts = [p.strip('"') for p in line.split('","')]
+        if len(parts) >= 2 and parts[0].lower() == "msedge.exe":
+            try:
+                pids.add(int(parts[1]))
+            except ValueError:
+                pass
+    return pids
+
+
+def process_creation_epoch(pid):
+    """进程创建时间（epoch 秒）；读不到返回 None。只用于进程佐证。"""
+    try:
+        import win32api
+        import win32con
+        import win32process
+    except Exception:
+        return None
+    try:
+        handle = win32api.OpenProcess(win32con.PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+        try:
+            return win32process.GetProcessTimes(handle)["CreationTime"].timestamp()
+        finally:
+            win32api.CloseHandle(handle)
+    except Exception:
+        return None
+
+
+def edge_process_creation():
+    return {pid: process_creation_epoch(pid) for pid in msedge_pids()}
+
+
+def edge_windows():
+    """所有可见的 Edge 顶层窗口（msedge 进程 + Chrome_WidgetWin_1）。"""
+    pids = msedge_pids()
+    result = []
+    for w in Desktop().windows():
+        try:
+            if w.raw.class_name() != EDGE_CLASS:
+                continue
+            if w.raw.process_id() not in pids or not w.raw.is_visible():
+                continue
+            result.append(w)
+        except Exception:
+            continue
+    return result
+
+
+def read_edge_address_bar(window):
+    """读 Edge 地址栏(active tab) URL。
+
+    实测 Edge 155.0.4283.45：地址栏是 Edit，name="地址和搜索栏"、auto_id="view_1017"，
+    ValuePattern.CurrentValue=URL；页面 Document 不在 UIA 树里，没有 Document fallback。
+    primary 按 name 命中；fallback 取任意 http(s) 值的 Edit。
+    """
+    fallback = []
+    for node in window.raw.descendants():
+        try:
+            if node.element_info.control_type != "Edit":
+                continue
+            value = node.iface_value.CurrentValue
+        except Exception:
+            continue
+        if value is None:
+            continue
+        value = str(value).strip()
+        if value and node.element_info.name in EDGE_ADDRESS_BAR_NAMES:
+            return value
+        if value.startswith(("http://", "https://")):
+            fallback.append(value)
+    return fallback[0] if fallback else None
+
+
+def edge_urls():
+    """{window_handle: url}，只含能读出 URL 的可见 Edge 窗口。"""
+    urls = {}
+    for w in edge_windows():
+        url = read_edge_address_bar(w)
+        if url:
+            urls[w.handle] = url
+    return urls
+
+
+def is_auth_url(url):
+    parsed = urlparse(url)
+    host = parsed.hostname or ""
+    return (host == EDGE_AUTH_HOST or host.endswith(EDGE_AUTH_HOST_SUFFIX)) and parsed.path.startswith("/login")
 
 
 # --pdf-mode 决定 t5-export-pdf（harness 落盘）与 t5-export-dialog（entry 入口证据）哪个是 required。
@@ -740,7 +830,11 @@ def click_containing_any(r, text, timeout=15):
 
 
 def external_browser(r, args):
-    """系统浏览器：内置模型 tab -> 登录/切换 CodeBuddy -> 国内站 -> 系统 Edge。"""
+    """系统浏览器：内置模型 tab -> 登录/切换 CodeBuddy -> 国内站 -> 系统 Edge。
+
+    判据 = Edge 地址栏(active tab) URL host 命中 CodeBuddy 国内站登录 host，而不是
+    「新顶层窗口差集」：Edge 已在运行时 open_external 复用窗口、只开新标签。
+    """
     click_containing_any(r, "我的"); time.sleep(1)
     click_containing_any(r, "智能体"); time.sleep(2)
     r.shot("t5-browser-agents")
@@ -752,16 +846,56 @@ def external_browser(r, args):
     r.shot("t5-browser-builtin")
     click_containing_any(r, "CodeBuddy"); time.sleep(2)
     r.shot("t5-browser-codebuddy")
-    before = {w["hwnd"] for w in all_windows()}
-    click_containing_any(r, "国内站"); time.sleep(6)
+
+    before_urls = edge_urls()
+    before_procs = edge_process_creation()
+    click_epoch = time.time()
+    click_containing_any(r, "国内站")
+
+    # 前断言：authStart 成功（UI 进入「请在浏览器完成登录」），区分「authStart 没拿到链接」
+    # 与「open_external 没拉起 Edge」。
+    ui_hit = r.wait_for_text(r.window, ["请在浏览器完成 CodeBuddy 登录", "重新打开登录页面"],
+                             timeout=15)
     r.shot("t5-browser-after")
-    new = [w for w in all_windows() if w["hwnd"] not in before]
-    browser = [w for w in new
-               if any(k in ((w.get("cls") or "") + " " + (w.get("title") or "")).lower()
-                      for k in ("chrome", "edge", "msedge", "firefox"))]
-    detail = {"newWindows": new, "browser": browser}
-    if not browser:
-        raise Fail("no system browser window after 国内站: %s" % detail)
+    if ui_hit is None:
+        raise Fail("authStart did not reach browser-login prompt; ui=%r"
+                   % read_page_text(r.window)[:200])
+
+    deadline = time.time() + 20
+    matched = None
+    while time.time() < deadline:
+        for w in edge_windows():
+            url = read_edge_address_bar(w)
+            if not url or not is_auth_url(url):
+                continue
+            if before_urls.get(w.handle) == url:  # 同窗口点击前就是这个 URL
+                continue
+            if url in before_urls.values():       # 复用上一轮残留的同一 URL
+                continue
+            matched = (w, url)
+            break
+        if matched:
+            break
+        time.sleep(0.5)
+
+    after_procs = edge_process_creation()
+    new_pids = sorted(p for p, t in after_procs.items()
+                      if p not in before_procs or (t and t >= click_epoch - 1))
+    detail = {
+        "expectedHost": EDGE_AUTH_HOST,
+        "clickEpoch": click_epoch,
+        "beforeUrls": before_urls,
+        "afterUrls": edge_urls(),
+        "newMsedgePids": new_pids,
+        "newMsedgeProc": {str(p): after_procs.get(p) for p in new_pids},
+        "uiText": read_page_text(r.window)[:200],
+    }
+    if not matched:
+        raise Fail("no Edge address bar URL matched auth host after 国内站: %s" % detail)
+    win, url = matched
+    detail["url"] = url
+    detail["host"] = host_of(url)
+    r.shot("t5-edge-browser", win=win)
     return detail
 
 
