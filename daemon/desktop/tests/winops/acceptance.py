@@ -224,6 +224,26 @@ def run_t4(r: Runner, args):
     r.invoke("启动", expect="运行中", timeout=200)
     r.invoke("重启", expect="运行中", timeout=200)
     r.shot("t4-final")
+
+    # 彻底退出（关闭 app / 停 daemon / 移除自启）：放最后
+    try:
+        r.invoke("彻底退出", expect=None, timeout=30)
+        time.sleep(1)
+        for label in ("确定退出", "确认退出"):
+            b = r.try_find(name=label, control_type="Button", timeout=3)
+            if b is not None and b.enabled:
+                b.raw.invoke()
+                break
+        time.sleep(8)
+        closed = True
+        try:
+            Desktop().find_window(title_re="BeeCodeAI t4gui", timeout=5)
+        except Exception:  # noqa: BLE001
+            closed = False
+        r.log(step="t4-quit", action="check", expected="app closed", result="pass" if closed else "fail",
+              detail=f"closed={closed}")
+    except Exception as ex:  # noqa: BLE001
+        r.log(step="t4-quit", action="error", result="fail", detail=f"{type(ex).__name__}: {ex}")
     print("[t4] done", flush=True)
 
 
@@ -237,30 +257,53 @@ def top_windows():
     return out
 
 
-def save_as(dialog, path):
-    dialog.activate()
-    time.sleep(0.4)
-    edit = dialog.find(control_type="Edit", found_index=0, timeout=8)
+def _filename_edit(dialog):
+    """Windows 另存为：文件名是 ComboBox（内含 Edit，auto_id 1001），不是裸 Edit。"""
     try:
-        edit.set_text(path)
-    except Exception as ex:  # noqa: BLE001
-        print("[save_as] set_text failed, try set_value:", ex, flush=True)
-        edit.set_value(path)
-    time.sleep(0.5)
-    entry = dialog.find(control_type="Edit", found_index=0, timeout=4)
-    try:
-        print("[save_as] entry value:", repr(entry.value()), flush=True)
+        return dialog.find(control_type="Edit", auto_id=1001, timeout=3)
     except Exception:  # noqa: BLE001
         pass
+    try:
+        combo = dialog.find(control_type="ComboBox", timeout=3)
+        for child in combo.children():
+            if child.control_type == "Edit":
+                return child
+        return combo
+    except Exception:  # noqa: BLE001
+        pass
+    for idx in (1, 0):
+        try:
+            return dialog.find(control_type="Edit", found_index=idx, timeout=3)
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
+def save_as(dialog, path):
+    dialog.activate()
+    time.sleep(0.5)
+    # 原生「另存为」接受 SendInput：Alt+N 聚焦「文件名」，全选后输入，Enter 提交。
+    # （不要用 control_type=Edit/auto_id 硬定位：对话框文件列表里的日期列会被误抓。）
+    Keyboard.hotkey("alt", "n")
+    time.sleep(0.4)
+    Keyboard.hotkey("ctrl", "a")
+    Keyboard.type_text(path)
+    time.sleep(0.6)
+    Keyboard.press("enter")
+    time.sleep(1.5)
+    # 若仍在（Enter 未提交），点保存按钮
     for label in ("保存(S)", "保存", "Save"):
         try:
             b = dialog.find(name=label, control_type="Button", timeout=2)
         except Exception:  # noqa: BLE001
             continue
         if b is not None and b.enabled:
-            b.raw.invoke()
-            return True
-    raise AssertionError("save dialog save button not found")
+            try:
+                b.raw.invoke()
+            except Exception:  # noqa: BLE001
+                pass
+            break
+    return True
 
 
 def run_t5(r: Runner, args):
@@ -290,7 +333,10 @@ def run_t5(r: Runner, args):
         r.invoke("下载", expect=None, timeout=20)
         time.sleep(2)
         dlg = Desktop().find_window(title_re="另存为|Save As", timeout=20)
-        r.shot("t5-save-dialog")
+        try:
+            dlg.screenshot().save(str(r.out / "t5-save-dialog.png"))
+        except Exception as shot_ex:  # noqa: BLE001
+            r.log(step="t5-save-dialog-shot", action="screenshot", result="fail", detail=str(shot_ex)[:150])
         target_path = str(r.out / "t5-download.zip")
         save_as(dlg, target_path)
         time.sleep(2)
