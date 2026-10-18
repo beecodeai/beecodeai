@@ -9,7 +9,7 @@
 - win11-test：Python 3.11+（本机 3.12）、pywin32/pywinauto/pyautogui/pyperclip/Pillow、VC++ x64 runtime。
 - winops 只读引用：把 winops 包拷到 Windows（如 C:\Users\winadmin\winops），脚本用 PYTHONPATH 引用；不要改 winops 仓库。
 - session 1 已激活（console winadmin 1；断开用 tscon 1 /dest:console），桌面 unlocked/awake。
-- app 可见启动（不要 --autostart，否则窗口在托盘、UIA 找不到）；启动前 taskkill /IM beecodeai-desktop.exe /F。
+- app 可见启动（不要 --autostart，否则窗口在托盘、UIA 找不到）；启动前只结束被测部署的进程（按 %BEECODEAI_APP_EXE% 精确匹配 exe 路径），不要 taskkill /IM 全杀（会误杀 v6 等同镜像部署）。
 - 启动 env：WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-renderer-accessibility（现有 env→API fold，不改 app）。
 - 同一台机器可能有 v6 等其他部署在跑；--title-re 只匹配被测部署（默认 "BeeCodeAI t4gui"）。
 
@@ -18,7 +18,7 @@
 在 session 1 里经计划任务 /IT 运行（见同目录 run.cmd）。示例：
 
     @echo off
-    taskkill /IM beecodeai-desktop.exe /F >nul 2>&1
+    powershell -NoProfile -Command "Get-Process beecodeai-desktop -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '%BEECODEAI_APP_EXE%' } | Stop-Process -Force"
     timeout /t 2 /nobreak >nul
     set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-renderer-accessibility
     start "" "%LOCALAPPDATA%\BeeCodeAI-t4gui\beecodeai-desktop.exe"

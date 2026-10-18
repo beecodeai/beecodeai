@@ -9,7 +9,7 @@ if "%WINOP_OUT%"=="" set WINOP_OUT=%~dp0out\%PHASE%
 if "%BEECODEAI_SERVER_URL%"=="" set BEECODEAI_SERVER_URL=http://127.0.0.1:39339
 if "%BEECODEAI_APP_EXE%"=="" set BEECODEAI_APP_EXE=%LOCALAPPDATA%\BeeCodeAI-t4gui\beecodeai-desktop.exe
 if "%WINOP_TITLE_RE%"=="" set WINOP_TITLE_RE=BeeCodeAI t4gui
-taskkill /IM beecodeai-desktop.exe /F >nul 2>&1
+powershell -NoProfile -Command "Get-Process beecodeai-desktop -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '%BEECODEAI_APP_EXE%' } | Stop-Process -Force" >nul 2>&1
 timeout /t 2 /nobreak >nul
 set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-renderer-accessibility
 start "" "%BEECODEAI_APP_EXE%"
