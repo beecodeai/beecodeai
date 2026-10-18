@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -272,13 +273,18 @@ def run_t4(r: Runner, args):
                 b.raw.invoke()
                 break
         time.sleep(8)
-        closed = True
+        # quit marker = app_root()/.quit（install 目录，非 data root）
+        marker = Path(os.environ.get("LOCALAPPDATA", "")) / "BeeCodeAI-t4gui" / ".quit"
+        marker_ok = marker.is_file()
+        window_gone = True
         try:
             Desktop().find_window(title_re="BeeCodeAI t4gui", timeout=5)
+            window_gone = False
         except Exception:  # noqa: BLE001
-            closed = False
-        r.log(step="t4-quit", action="check", expected="app closed", result="pass" if closed else "fail",
-              detail=f"closed={closed}")
+            window_gone = True
+        r.log(step="t4-quit", action="check", expected="marker + app closed",
+              result="pass" if (marker_ok and window_gone) else "fail",
+              detail=f"marker={marker_ok} window_gone={window_gone} path={marker}")
     except Exception as ex:  # noqa: BLE001
         r.log(step="t4-quit", action="error", result="fail", detail=f"{type(ex).__name__}: {ex}")
     print("[t4] done", flush=True)
