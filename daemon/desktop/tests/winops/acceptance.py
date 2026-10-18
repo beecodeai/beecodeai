@@ -242,12 +242,14 @@ def assert_pdf_file(path):
     detail["mediaBox"] = box
     if pages < 1:
         raise Fail("PDF has no page object: %s" % detail)
-    if box is not None:
-        width = abs(box[2] - box[0])
-        height = abs(box[3] - box[1])
-        detail["pageSizePt"] = [round(width, 2), round(height, 2)]
-        if not (575 <= width <= 615 and 825 <= height <= 858):
-            raise Fail("PDF page size not A4: %s" % detail)
+    if box is None:
+        # 读不到 MediaBox 说明文件不可验（raw scan 与 pypdf 都失败）；不能跳过 A4 断言。
+        raise Fail("PDF MediaBox unreadable (need pypdf or a parseable PDF): %s" % detail)
+    width = abs(box[2] - box[0])
+    height = abs(box[3] - box[1])
+    detail["pageSizePt"] = [round(width, 2), round(height, 2)]
+    if not (575 <= width <= 615 and 825 <= height <= 858):
+        raise Fail("PDF page size not A4: %s" % detail)
     return detail
 
 
