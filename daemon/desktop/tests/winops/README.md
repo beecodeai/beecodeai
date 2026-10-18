@@ -114,7 +114,9 @@
     run.cmd llm
 
 > `WINOP_*` 只用于 provenance 记录，不是 secret；secret 仅在 `WINOP_SECRETS_FILE` 与运行时 env。
-> 交接 sha256 以 **PR head 的 git blob（LF）** 为准（`git show <head>:<path> | sha256sum`）；win11 上也部署同一份 LF 内容。
+> 交接 sha256：`acceptance.py` 以 **PR head 的 git blob（LF）** 为准（`git show <head>:<path> | sha256sum`）；
+> `run.cmd` 因 `.gitattributes` 的 `*.cmd text eol=crlf`，以 **checkout 的 CRLF** 为准（`git show <head>:<path> | sed "s/$/\r/" | sha256sum`）。
+> win11 上部署对应的同一份内容；run 目录留 `harness-<sha>.txt`（Windows `Get-FileHash` 原始输出）供复核。
 
 - `WINOP_SECRETS_FILE`（0600，必填）：`WINOP_PROVIDER_API_KEY`/`BEECODEAI_PASSWORD`/`dsurl_openai`/`dsurl_anthropic`/`dsmodel`。
   run.cmd 在 **app 启动后**用 `for /f` 读入 driver env 并**立即删除**该文件；secret 不进 argv、app 不继承。
