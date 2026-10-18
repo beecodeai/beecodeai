@@ -1165,8 +1165,8 @@ def type_lines(r, edit, lines, name):
     return val
 
 
-def type_comment(r, text):
-    """MentionEditor 是 contenteditable，UIA 不暴露 Edit；点 placeholder 后键盘输入。"""
+def click_comment_editor(r):
+    """MentionEditor 是 contenteditable，UIA 不暴露 Edit；点 placeholder 聚焦。"""
     ph = r.try_find(name="输入评论...", control_type="Text", timeout=5)
     x = y = None
     if ph is not None:
@@ -1179,6 +1179,10 @@ def type_comment(r, text):
         x, y = (left + right) // 2, bottom - 130
     Mouse.click(x, y)
     time.sleep(0.5)
+
+
+def type_comment(r, text):
+    click_comment_editor(r)
     Keyboard.type_text(text)
     time.sleep(0.6)
 
@@ -1482,7 +1486,25 @@ def run_llm(r, args):
         time.sleep(2)
         r.shot("llm-task-open")
         r.controls("task-detail")
-        type_comment(r, args.prompt)
+        # 评论里 @ 智能体才会派发会话；先插入 mention，再写 prompt。
+        try:
+            click_containing_any(r, "@ 成员", timeout=6)
+            time.sleep(1.0)
+            r.shot("llm-mention-picker")
+            r.controls("mention-picker")
+            click_containing_any(r, args.conversation_agent, timeout=6)
+            time.sleep(0.6)
+        except Fail:
+            click_comment_editor(r)
+            Keyboard.type_text("@" + args.conversation_agent + " ")
+            time.sleep(1.0)
+            try:
+                Keyboard.press("enter")
+            except Exception:
+                pass
+        click_comment_editor(r)
+        Keyboard.type_text(args.prompt)
+        time.sleep(0.6)
         r.shot("llm-task-prompt")
         deadline = time.time() + 10
         send = None
