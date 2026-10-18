@@ -16,6 +16,7 @@ import argparse
 import hashlib
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -566,12 +567,18 @@ class Runner:
         except Exception:
             val = None
         self.shot("after-input-%s" % name)
+        # secret=True：日志/stdout/异常一律不回显原值，只记长度（见 README「密钥安全」）。
+        length = len(text) if text else 0
         if secret:
             ok = val is None or len(str(val)) > 0
+            logged = "<redacted len=%d>" % length
         else:
             ok = val is None or text in str(val)
-        self.log(step="input-%s" % name, action="set_text", value=val, result="pass" if ok else "fail")
+            logged = val
+        self.log(step="input-%s" % name, action="set_text", value=logged, result="pass" if ok else "fail")
         if not ok:
+            if secret:
+                raise Fail("set_text %s: value=<redacted len=%d>" % (name, length))
             raise Fail("set_text %s: value=%r" % (name, val))
         return val
 
@@ -1046,9 +1053,296 @@ def run_t5(r, args):
     step(r, "t5-external-browser", lambda: external_browser(r, args))
 
 
+# ---------- llm 相位：真实 LLM Provider / 自检 / 会话逐步证据 ----------
+# 目标：桌面 UI 创建自配 Provider -> 自检三态 -> 编辑 Agent 模型 -> 真实会话 -> 会话信息「实际模型」。
+# 一次 run.cmd llm 顺序执行全部 step，每步 shot()；--only 仅用于对已启动 app 的单步调试。
+LLM_PROVIDER_NAME = "验收真实 DeepSeek"
+
+
+def read_edit(r, names, index=None, timeout=6):
+    """按候选 accessible name 找 Edit；找不到退回 found_index。"""
+    for n in names:
+        e = r.try_find(name=n, control_type="Edit", timeout=1)
+        if e is not None:
+            return e
+    if index is not None:
+        e = r.try_find(control_type="Edit", found_index=index, timeout=timeout)
+        if e is not None:
+            return e
+    raise Fail("Edit not found: names=%r index=%s" % (names, index))
+
+
+def wait_screen_text(r, texts, timeout=30):
+    return r.wait_for_text(r.window, texts, timeout=timeout)
+
+
+def close_drawer(r):
+    try:
+        Keyboard.press("escape")
+    except Exception:
+        pass
+    time.sleep(0.8)
+
+
+def run_llm(r, args):
+    r.connect()
+    r.wait_ready()
+    only = args.only
+
+    def maybe(sid, fn, optional=False):
+        if only and only != sid:
+            return
+        step(r, sid, fn, optional=optional)
+
+    def setup_login():
+        state = r.wait_ready()
+        r.shot("llm-setup-login")
+        return {"readyState": state, "serverUrl": args.server_url}
+
+    maybe("llm-setup-login", setup_login)
+    maybe("llm-login", lambda: ensure_login(r, args))
+
+    def home():
+        nav = r.wait_any_text(["任务", "我的"], timeout=30)
+        r.shot("llm-home")
+        return {"nav": nav}
+
+    maybe("llm-home", home)
+
+    def open_create():
+        click_containing_any(r, "我的")
+        time.sleep(1.0)
+        click_containing_any(r, "模型")
+        time.sleep(1.5)
+        click_containing_any(r, "创建模型配置")
+        time.sleep(1.5)
+        r.shot("llm-open-create", wait_for="名称")
+        return True
+
+    maybe("llm-open-create", open_create)
+
+    def fill_form():
+        r.set_text(read_edit(r, ["名称", "名称 *"], index=0), LLM_PROVIDER_NAME, "provider-name")
+        r.set_text(read_edit(r, ["OpenAI API 地址"], index=3), args.openai_url, "provider-openai-url")
+        r.set_text(read_edit(r, ["Anthropic API 地址"], index=4), args.anthropic_url, "provider-anthropic-url")
+        r.set_text(read_edit(r, ["模型 ID", "模型 ID *"], index=5),
+                   "%s\n%s" % (args.ds_model, args.nonexistent_model), "provider-model-ids")
+        r.shot("llm-fill-form")
+        return {"provider": LLM_PROVIDER_NAME, "models": [args.ds_model, args.nonexistent_model]}
+
+    maybe("llm-fill-form", fill_form)
+
+    def fill_key():
+        if not args.api_key:
+            raise Fail("missing provider API key (WINOP_PROVIDER_API_KEY / --secrets-file)")
+        r.set_text(read_edit(r, ["API Key", "API Key *"], index=2), args.api_key,
+                   "provider-api-key", secret=True)
+        r.shot("llm-fill-key")
+        return True
+
+    maybe("llm-fill-key", fill_key)
+
+    def selftest_select():
+        click_containing_any(r, "自检")
+        time.sleep(0.8)
+        r.shot("llm-selftest-select")
+        return True
+
+    maybe("llm-selftest-select", selftest_select)
+
+    def selftest_running():
+        click_containing_any(r, args.ds_model)
+        time.sleep(0.2)
+        r.shot("llm-selftest-running", attempts=1, wait_timeout=1)
+        return True
+
+    maybe("llm-selftest-running", selftest_running, optional=True)
+
+    def selftest_success():
+        hit = wait_screen_text(r, ["结果：通过"], timeout=90)
+        r.shot("llm-selftest-success")
+        if hit is None:
+            raise Fail("self-test success not seen: %r" % read_page_text(r.window)[:200])
+        return {"hit": hit, "modelId": args.ds_model}
+
+    maybe("llm-selftest-success", selftest_success)
+
+    def selftest_failure():
+        click_containing_any(r, "更换模型")
+        time.sleep(0.8)
+        click_containing_any(r, args.nonexistent_model)
+        time.sleep(0.5)
+        hit = wait_screen_text(r, ["结果：失败"], timeout=90)
+        r.shot("llm-selftest-failure")
+        if hit is None:
+            raise Fail("self-test failure not seen: %r" % read_page_text(r.window)[:200])
+        return {"hit": hit, "modelId": args.nonexistent_model}
+
+    maybe("llm-selftest-failure", selftest_failure)
+
+    def save_provider():
+        close_drawer(r)
+        r.set_text(read_edit(r, ["模型 ID", "模型 ID *"], index=5), args.ds_model, "provider-model-ids")
+        click_containing_any(r, "创建")
+        hit = wait_screen_text(r, [LLM_PROVIDER_NAME], timeout=30)
+        r.shot("llm-save-provider")
+        if hit is None:
+            raise Fail("provider %r not listed after save: %r" % (LLM_PROVIDER_NAME, read_page_text(r.window)[:200]))
+        return {"provider": LLM_PROVIDER_NAME}
+
+    maybe("llm-save-provider", save_provider)
+
+    def edit_agent():
+        click_containing_any(r, "我的")
+        time.sleep(1.0)
+        click_containing_any(r, "智能体")
+        time.sleep(1.5)
+        r.shot("llm-agents")
+        click_containing_any(r, args.conversation_agent)
+        time.sleep(1.5)
+        r.shot("llm-agent-form", wait_for="模型")
+        click_containing_any(r, "Provider (")
+        time.sleep(1.2)
+        r.shot("llm-model-selector")
+        click_containing_any(r, LLM_PROVIDER_NAME)
+        time.sleep(1.0)
+        click_containing_any(r, args.ds_model)
+        time.sleep(0.8)
+        r.shot("llm-agent-model")
+        click_containing_any(r, "保存")
+        time.sleep(1.5)
+        r.shot("llm-agent-saved")
+        return {"provider": LLM_PROVIDER_NAME, "model": args.ds_model, "agent": args.conversation_agent}
+
+    maybe("llm-edit-agent", edit_agent)
+
+    def task_send():
+        click_containing_any(r, "任务")
+        time.sleep(1.5)
+        open_pinned_task(r)
+        time.sleep(2)
+        r.shot("llm-task-open")
+        editor = read_edit(r, ["输入评论..."], index=None, timeout=8)
+        r.set_text(editor, args.prompt, "task-prompt")
+        r.shot("llm-task-prompt")
+        btn = r.try_find(name="发送（Ctrl/⌘Enter）", control_type="Button", timeout=3) \
+            or r.find_button_containing("发送")
+        r.invoke_element(btn, "发送")
+        time.sleep(1.0)
+        return {"prompt": args.prompt}
+
+    maybe("llm-task-send", task_send)
+
+    def turn_running():
+        r.shot("llm-turn-running")
+        return True
+
+    maybe("llm-turn-running", turn_running)
+
+    def turn_success():
+        hit = wait_screen_text(r, [args.expected_answer], timeout=180)
+        r.shot("llm-turn-success")
+        if hit is None:
+            raise Fail("assistant reply %r not seen: %r" % (args.expected_answer, read_page_text(r.window)[:400]))
+        return {"answer": args.expected_answer}
+
+    maybe("llm-turn-success", turn_success)
+
+    def session_model():
+        opened = False
+        for name in (args.conversation_agent, "实际模型", "运行中", "已停止"):
+            e = r.try_find(name=name, timeout=2)
+            if e is not None:
+                try:
+                    r.invoke_element(e, "打开会话信息")
+                    opened = True
+                    break
+                except Exception:
+                    continue
+        time.sleep(1.0)
+        hit = wait_screen_text(r, ["实际模型"], timeout=15)
+        r.shot("llm-session-model")
+        if hit is None:
+            raise Fail("session info sheet not opened (opened=%s): %r" % (opened, read_page_text(r.window)[:200]))
+        return {"opened": opened, "expectedModel": args.ds_model}
+
+    maybe("llm-session-model", session_model)
+
+
+def load_secrets_file(path):
+    """读取 0600 KEY=VALUE 到 dict，读后即删（用完即弃）；不打印任何值。"""
+    secrets = {}
+    if not path:
+        return secrets
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            secrets[k.strip()] = v.strip()
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    return secrets
+
+
+def text_artifacts(out):
+    """门禁只覆盖文本产物；PNG 是二进制，不适用（见 README）。"""
+    names = []
+    for p in sorted(Path(out).iterdir()):
+        if p.is_file() and (p.suffix in (".jsonl", ".json", ".log") or p.name.endswith(".log")):
+            names.append(p)
+    return names
+
+
+def secret_gate(out, secrets):
+    values = [v for v in secrets.values() if v]
+    hits = []
+    for p in text_artifacts(out):
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except Exception:
+            continue
+        for v in values:
+            if v and v in text:
+                hits.append({"file": p.name, "len": len(v)})
+    return {"scope": [p.name for p in text_artifacts(out)], "values": len(values),
+            "hits": len(hits), "detail": hits}
+
+
+def write_provenance(r, args, gate):
+    prov = {
+        "producedByTaskId": args.produced_by_task_id,
+        "producedBySessionId": args.produced_by_session_id,
+        "producedAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "integrationHead": args.integration_head,
+        "handoffManifest": {"path": args.handoff_manifest, "loginEmail": args.email,
+                            "envProcessId": args.env_process_id},
+        "environment": {"startedByTaskId": args.env_started_by_task_id,
+                        "startCommand": args.env_start_command,
+                        "serverUrl": args.server_url},
+        "appBuildId": r.build_id,
+        "winopsVersion": args.winops_version,
+        "buildIdSelfCheck": {"headRaw": args.build_id_self_head_raw,
+                             "readBack": args.build_id_readback},
+        "scheduledTaskActionRaw": args.scheduled_task_action_raw,
+        "harnessSha256": args.harness_sha256,
+        "toolchain": {"vpk": {"path": args.vpk_path, "version": args.vpk_version,
+                               "sha256": args.vpk_sha256}},
+        "preflight": {"executedByTaskId": args.produced_by_task_id},
+        "steps": [{"id": k, "result": v} for k, v in r.steps.items()],
+        "secretGate": gate,
+    }
+    (Path(r.out) / "provenance.json").write_text(
+        json.dumps(prov, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return prov
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--phase", choices=["dump", "t4", "t5", "all"], default="dump")
+    ap.add_argument("--phase", choices=["dump", "t4", "t5", "all", "llm"], default="dump")
     ap.add_argument("--out", required=True)
     ap.add_argument("--title-re", default="BeeCodeAI t4gui")
     ap.add_argument("--build-id", default=None)
@@ -1060,7 +1354,65 @@ def main(argv=None):
     ap.add_argument("--password", default=None)
     ap.add_argument("--config-code", default=None)
     ap.add_argument("--pdf-mode", choices=["harness", "entry"], default=None)
+    # llm phase
+    ap.add_argument("--only", default=None)
+    ap.add_argument("--secrets-file", default=None)
+    ap.add_argument("--ds-model", default=None)
+    ap.add_argument("--nonexistent-model", default=None)
+    ap.add_argument("--openai-url", default=None)
+    ap.add_argument("--anthropic-url", default=None)
+    ap.add_argument("--conversation-agent", default="验收执行者")
+    ap.add_argument("--prompt", default=None)
+    ap.add_argument("--expected-answer", default=None)
+    ap.add_argument("--produced-by-task-id", default=None)
+    ap.add_argument("--produced-by-session-id", default=None)
+    ap.add_argument("--integration-head", default=None)
+    ap.add_argument("--winops-version", default=None)
+    ap.add_argument("--handoff-manifest", default=None)
+    ap.add_argument("--env-process-id", default=None)
+    ap.add_argument("--env-started-by-task-id", default=None)
+    ap.add_argument("--env-start-command", default=None)
+    ap.add_argument("--build-id-self-head-raw", default=None)
+    ap.add_argument("--build-id-readback", default=None)
+    ap.add_argument("--scheduled-task-action-raw", default=None)
+    ap.add_argument("--harness-sha256", default=None)
+    ap.add_argument("--vpk-path", default=None)
+    ap.add_argument("--vpk-version", default=None)
+    ap.add_argument("--vpk-sha256", default=None)
     args = ap.parse_args(argv)
+
+    secrets = load_secrets_file(args.secrets_file)
+    if not args.password:
+        args.password = secrets.get("BEECODEAI_PASSWORD") or os.environ.get("BEECODEAI_PASSWORD")
+    args.api_key = secrets.get("WINOP_PROVIDER_API_KEY") or os.environ.get("WINOP_PROVIDER_API_KEY")
+    if not args.ds_model:
+        args.ds_model = secrets.get("dsmodel") or os.environ.get("WINOP_DS_MODEL")
+    if not args.openai_url:
+        args.openai_url = secrets.get("dsurl_openai") or os.environ.get("WINOP_OPENAI_URL")
+    if not args.anthropic_url:
+        args.anthropic_url = secrets.get("dsurl_anthropic") or os.environ.get("WINOP_ANTHROPIC_URL")
+    if args.ds_model and not args.nonexistent_model:
+        args.nonexistent_model = args.ds_model + "-nonexistent-check"
+    # provenance/交接元数据可来自 env（run.cmd 无需把它们塞进 argv）。
+    for attr, env in (
+        ("produced_by_task_id", "WINOP_PRODUCED_BY_TASK_ID"),
+        ("produced_by_session_id", "WINOP_PRODUCED_BY_SESSION_ID"),
+        ("integration_head", "WINOP_INTEGRATION_HEAD"),
+        ("winops_version", "WINOP_VERSION"),
+        ("handoff_manifest", "WINOP_HANDOFF_MANIFEST"),
+        ("env_process_id", "WINOP_ENV_PROCESS_ID"),
+        ("env_started_by_task_id", "WINOP_ENV_STARTED_BY_TASK_ID"),
+        ("env_start_command", "WINOP_ENV_START_COMMAND"),
+        ("build_id_self_head_raw", "WINOP_BUILD_ID_HEAD_RAW"),
+        ("build_id_readback", "WINOP_BUILD_ID_READBACK"),
+        ("scheduled_task_action_raw", "WINOP_SCHEDULED_TASK_ACTION_RAW"),
+        ("harness_sha256", "WINOP_HARNESS_SHA256"),
+        ("vpk_path", "WINOP_VPK_PATH"),
+        ("vpk_version", "WINOP_VPK_VERSION"),
+        ("vpk_sha256", "WINOP_VPK_SHA256"),
+    ):
+        if getattr(args, attr) is None:
+            setattr(args, attr, os.environ.get(env))
 
     if args.phase in ("t5", "all") and not args.pdf_mode:
         print("--pdf-mode harness|entry is required for --phase t5/all", file=sys.stderr)
@@ -1080,6 +1432,13 @@ def main(argv=None):
             run_t4(r, args)
         if "t5" in phases:
             run_t5(r, args)
+        if "llm" in phases:
+            if not args.prompt:
+                a = random.randrange(1000, 9999)
+                b = random.randrange(1000, 9999)
+                args.expected_answer = str(a * b)
+                args.prompt = "请只输出 %d×%d 的乘积数字，不要任何其他文字。" % (a, b)
+            run_llm(r, args)
     except Exception as ex:
         r.record("fatal", "fail", detail="%s: %s" % (type(ex).__name__, ex))
 
@@ -1091,6 +1450,20 @@ def main(argv=None):
         report["phases"][ph] = {"result": result, "steps": rows}
         if result != "pass":
             overall = "fail"
+
+    if "llm" in phases:
+        gate_values = dict(secrets)
+        if args.api_key:
+            gate_values["WINOP_PROVIDER_API_KEY"] = args.api_key
+        if args.password:
+            gate_values["BEECODEAI_PASSWORD"] = args.password
+        gate = secret_gate(r.out, gate_values)
+        gate["exitCode"] = 0 if gate["hits"] == 0 else 1
+        if gate["hits"] > 0:
+            overall = "fail"
+        report["provenance"] = write_provenance(r, args, gate)
+        report["secretGate"] = gate
+
     report["result"] = overall
     report["exitCode"] = 0 if overall == "pass" else 1
     (r.out / "run.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
