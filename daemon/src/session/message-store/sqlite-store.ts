@@ -463,12 +463,15 @@ export class SessionMessageReader {
     this.maxSeqStmt = this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM messages')
     // 老 store 可能尚无该部分索引（索引由 writer 打开时自举创建）；readonly reader 不能建索引。
     // 先查 sqlite_master：有索引才用 INDEXED BY 强制命中（性能），没有则退化为普通查询（正确性不受影响）。
-    const hasCompactionIndex =
-      this.db
-        .prepare(
-          "SELECT 1 AS present FROM sqlite_master WHERE type='index' AND name='idx_messages_compaction'",
-        )
-        .get() !== null
+    const indexProbe = this.db.prepare(
+      "SELECT 1 AS present FROM sqlite_master WHERE type='index' AND name='idx_messages_compaction'",
+    )
+    let hasCompactionIndex: boolean
+    try {
+      hasCompactionIndex = indexProbe.get() !== null
+    } finally {
+      indexProbe.finalize()
+    }
     this.countCompactionsStmt = this.db.prepare(
       'SELECT COUNT(*) AS n FROM messages' +
         (hasCompactionIndex ? ' INDEXED BY idx_messages_compaction' : '') +
