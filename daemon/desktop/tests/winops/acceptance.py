@@ -561,7 +561,7 @@ class Runner:
         self.log(step=name, action="invoke", method=method, result="pass")
         return True
 
-    def set_text(self, edit, text, name="edit", secret=False):
+    def set_text(self, edit, text, name="edit", secret=False, loose=False):
         self.shot("before-input-%s" % name)
         edit.set_text(text)
         try:
@@ -574,6 +574,10 @@ class Runner:
         if secret:
             ok = val is None or len(str(val)) > 0
             logged = "<redacted len=%d>" % length
+        elif loose:
+            # 多行/富文本控件读回会去掉换行（textarea），按去空白比较。
+            ok = val is None or re.sub(r"\s+", "", text) in re.sub(r"\s+", "", str(val))
+            logged = val
         else:
             ok = val is None or text in str(val)
             logged = val
@@ -1204,7 +1208,7 @@ def run_llm(r, args):
         r.set_text(read_edit(r, [], index=2), args.openai_url, "provider-openai-url")
         r.set_text(read_edit(r, [], index=3), args.anthropic_url, "provider-anthropic-url")
         r.set_text(read_edit(r, [], index=4),
-                   "%s\n%s" % (args.ds_model, args.nonexistent_model), "provider-model-ids")
+                   "%s\n%s" % (args.ds_model, args.nonexistent_model), "provider-model-ids", loose=True)
         r.shot("llm-fill-form")
         return {"provider": LLM_PROVIDER_NAME, "models": [args.ds_model, args.nonexistent_model]}
 
