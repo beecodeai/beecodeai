@@ -216,6 +216,8 @@ export async function startLocalAcceptanceEnvironment(
         webappUrl: network.webappUrl,
         computerId,
         databaseName,
+        // 精确 stop 入口：停止本轮只认这个 PID，避免按进程名误杀其它任务的 env。
+        runnerPid: process.pid,
         processIds: { ...processIds },
       })
     daemonSupervisor = createDaemonSupervisor({
@@ -335,6 +337,7 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
     console.log(`Server:  ${environment.network.serverUrl}`)
     console.log(`Daemon:  ${environment.network.daemonUrl}`)
     console.log(`Manifest: ${environment.manifestPath}`)
+    console.log(`Stop:    kill -INT ${process.pid}`)
     console.log(
       buildMarker('LOCAL_ACCEPTANCE_READY', environment.network, environment.root, environment.databaseName),
     )
