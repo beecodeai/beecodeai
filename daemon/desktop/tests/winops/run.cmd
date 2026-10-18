@@ -16,6 +16,7 @@ start "" "%BEECODEAI_APP_EXE%"
 timeout /t 16 /nobreak >nul
 python "%~dp0acceptance.py" --phase %PHASE% --out "%WINOP_OUT%" ^
   --title-re "%WINOP_TITLE_RE%" ^
+  --build-id "%WINOP_BUILD_ID%" ^
   --app-exe "%BEECODEAI_APP_EXE%" ^
   --server-url "%BEECODEAI_SERVER_URL%" ^
   --email "%BEECODEAI_EMAIL%" --password "%BEECODEAI_PASSWORD%" ^
