@@ -51,12 +51,16 @@ node daemon/desktop/tests/gui/run.mjs
   布局命中 `lg` 断点、无 body 双滚动条。
 - 首启窗口三分支（`work_width` = Xvfb 屏宽）：
   - `<1024`：min 收敛到 `work-16`，inner = `work-16`；
-  - `[1024,1040)`：产品自动最大化，inner ≈ `work`（`09-narrow-max-<w>x<h>` 截图），restore 后标题栏在屏内；
+  - `[1024,1040)`：产品自动最大化（`_NET_WM_STATE_MAXIMIZED_VERT/HORZ`），inner ≈ `work`（`09-narrow-max-<w>x<h>` 截图）；
+    还原用 Set Window Rect（WebDriver 无 unmaximize、openbox 标题栏双击在 GTK CSD 下点不中），断言标题栏在屏内、
+    client 宽 1024——position 来自产品 `set_position`（x=-8 是 16px 预算一半），但尺寸由测试显式设置；
+    产品 restore 尺寸由 winops `t4-min-size` 在 Windows 覆盖；
   - `>=1040`：inner = `min(1280, work-16)`。
 - `BEECODEAI_GUI_SCREEN`（默认 `1280x1024`）传 Xvfb 屏幕：`1280x1024` / `1366x720` / `1093x614` / `911x480`，
   窄带用 `1024x768`；「缩到最小后」期望 min = `min(1024, availWidth-16) × min(640, availHeight-48)`
   （与产品 `FRAME_*_BUDGET` 对齐，只适用于 Linux 层，Windows 由 winops 步骤断言）。WebKitGTK 若
   `outerWidth==innerWidth`（拿不到 WM frame），outer 断言会通过但测不到装饰 → 「Linux 小屏外框可能超出工作区」列为缺口。
+  Xvfb openbox 实测 `_NET_WORKAREA = 0,0,1024,768`（无面板、无 strut）；还原的 704 是 harness Set Window Rect 的显式值，不是工作区高。
 - `BEECODEAI_GUI_AUTOSTART=1`（配 `BEECODEAI_GUI_APP_ARGS=--autostart`）：断言 `--autostart` 首启无可见主窗口，
   外部再起一个实例后窗口显示、窄带下最大化（消费 `AUTO_MAXIMIZE_PENDING` 哨兵），截图 `11/12-autostart-*`。
   隐藏窗口时 WebKitWebDriver 无法截图，隐藏态只用 xdotool 断言。
