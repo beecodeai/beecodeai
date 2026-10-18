@@ -4,7 +4,7 @@ import {
   hash as hashPasswordWithArgon2,
   verify as verifyPasswordWithArgon2,
 } from 'argon2'
-import { and, desc, eq, gt, isNull, lt, or, sql } from 'drizzle-orm'
+import { and, desc, eq, gt, isNull, lt, ne, or, sql } from 'drizzle-orm'
 import { z } from 'zod'
 import { type AuditActor, recordAudit } from './audit.js'
 import type { ServerOrm } from './db/database.js'
@@ -417,8 +417,22 @@ export class HumanAuthService {
       throw new RpcError('CurrentPasswordIncorrect', '当前密码错误', undefined, 401)
     const passwordHash = await hashHumanPassword(newPassword)
     const now = Date.now()
+    let revokedSessionIds: number[] = []
     await this.db.transaction(async (tx) => {
       await tx.update(users).set({ passwordHash, updatedAt: now }).where(eq(users.id, user.id))
+      // 改密后撤销本人在其它设备上的会话；保留当前会话（调用方已用当前密码证明身份）。
+      const revoked = await tx
+        .update(authSessions)
+        .set({ revokedAt: now })
+        .where(
+          and(
+            eq(authSessions.userId, user.id),
+            ne(authSessions.id, principal.authSessionId),
+            isNull(authSessions.revokedAt),
+          ),
+        )
+        .returning({ id: authSessions.id })
+      revokedSessionIds = revoked.map((row) => row.id)
       await tx
         .update(accountActions)
         .set({ revokedAt: now })
@@ -442,6 +456,8 @@ export class HumanAuthService {
         ...(context.requestId === undefined ? {} : { requestId: context.requestId }),
       })
     })
+    // 广播必须在事务提交之后：审计失败回滚撤销时不得广播。
+    this.options.sessionRevocations.publish(revokedSessionIds)
     return { success: true }
   }
 
