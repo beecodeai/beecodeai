@@ -537,8 +537,9 @@ const contextReset: RpcHandler = async (ctx, raw) => {
   })
   // 结构化观测记录（校准 N、排查）；S 是本 handler 自己置 ended 的，planner 的 active 看不到它，
   // 因此必须显式 enqueue，才会 stop 旧 runtime、ensure 新会话。
+  // reloadBudget 当前为首屏重载 token 预算（upper bound），不是逐次实测；window 不可得时为 n/a。
   console.log(
-    `[context-reset] session=${p.sessionId} task=${p.taskId} agent=${p.agentId} status=${outcome.status} count=${p.compactionCount} window=${p.contextWindow ?? 'n/a'} reload=${p.reloadEstimate ?? 'n/a'}`,
+    `[context-reset] session=${p.sessionId} task=${p.taskId} agent=${p.agentId} status=${outcome.status} count=${p.compactionCount} window=${p.contextWindow ?? 'n/a'} reloadBudget=${p.reloadEstimate ?? 'n/a'}`,
   )
   // reset 与 already_ended 都显式 enqueue（幂等）：S 是本 handler 自己置 ended 的，
   // planner 的 active 看不到它，不 enqueue 旧 runtime 不会被 stop；not_applicable 交给生命周期。

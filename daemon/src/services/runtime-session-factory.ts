@@ -98,6 +98,7 @@ export function startPromptDriver(
         if (
           gateEntry !== undefined &&
           gateEntry.status !== 'turn-running' &&
+          gateEntry.status !== 'closing' &&
           registry.compactionCount(sessionId) >= CONTEXT_RESET_THRESHOLD
         ) {
           const outcome: ContextResetOutcome = requestContextReset
