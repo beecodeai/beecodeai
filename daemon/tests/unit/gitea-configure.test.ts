@@ -320,6 +320,7 @@ describe('configure/status/clear', () => {
       expect(status.teaLoginConfigured).toBe(false)
       expect(status.gitIdentityConfigured).toBe(false)
       expect(status.warnings.length).toBeGreaterThan(0)
+      expect(status.warnings.join(' ')).toContain('电脑所有者')
     } finally {
       rmSync(home, { recursive: true, force: true })
     }

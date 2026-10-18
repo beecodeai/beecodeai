@@ -92,7 +92,7 @@ describe('GiteaSection', () => {
     renderSection()
 
     expect(await screen.findByText('已配置：zhang-a1')).toBeInTheDocument()
-    expect(screen.getByText(/git 身份 与负责人不一致/)).toBeInTheDocument()
+    expect(screen.getByText(/git 身份 与电脑所有者不一致/)).toBeInTheDocument()
     expect(screen.getByText(/tea 登录 未配置/)).toBeInTheDocument()
     expect(screen.getByText(/tea 登录未写入，PR 相关功能暂不可用/)).toBeInTheDocument()
   })

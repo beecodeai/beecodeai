@@ -208,7 +208,7 @@ const giteaConfigure: RpcHandler = async (ctx, raw) => {
   const baseUrl = normalizeGiteaBaseUrl(config.giteaUrl)
   const ownerUserId = Number(computer.ownerUserId)
   const owner = await readOwner(ctx, ownerUserId)
-  if (!owner) throw new RpcError('AccountNotFound', '设备负责人账号不存在')
+  if (!owner) throw new RpcError('AccountNotFound', '电脑所有者账号不存在')
   const username = await resolveGiteaUsername(baseUrl, config.serviceToken, String(ownerUserId))
   const created = await rotateDeviceToken(
     baseUrl,

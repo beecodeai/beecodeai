@@ -6,7 +6,7 @@
  * - 「清除 Gitea 身份」：撤销令牌并清除本机 .netrc / tea 登录（含所有 beecodeai- 前缀 login）。
  *
  * 展示口径：
- * - 事实分开展示：git 身份是否与负责人一致、tea 登录是否已写入；未就绪标黄，不靠 warnings 兜底。
+ * - 事实分开展示：git 身份是否与电脑所有者一致、tea 登录是否已写入；未就绪标黄，不靠 warnings 兜底。
  * - warnings[] 是服务端 / daemon 给出的唯一失败原因，原文直出，不重拼、不归并文案。
  * - 未配置时不展示 warnings（配置前 git 身份不一致是正常前置态，不是告警）。
  * - 状态读取失败（重试 = 重读状态）与动作失败（重试 = 再点该动作）分区；动作结果
@@ -214,7 +214,8 @@ export function GiteaSection({
                       status?.gitIdentityConfigured ? 'text-muted-foreground' : 'text-amber-600'
                     }
                   >
-                    git 身份 {status?.gitIdentityConfigured ? '与负责人一致' : '与负责人不一致'}
+                    git 身份{' '}
+                    {status?.gitIdentityConfigured ? '与电脑所有者一致' : '与电脑所有者不一致'}
                   </span>
                   <span className="text-muted-foreground"> · </span>
                   <span
@@ -227,7 +228,9 @@ export function GiteaSection({
                 </p>
               )}
               {configured && <WarningList warnings={status?.warnings ?? []} />}
-              <p className="text-xs leading-5 text-muted-foreground">配置会修改本机全局 git 身份</p>
+              <p className="text-xs leading-5 text-muted-foreground">
+                配置会覆盖本机全局 git 身份，清除时不会恢复原值
+              </p>
             </>
           )}
 

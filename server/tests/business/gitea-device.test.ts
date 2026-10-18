@@ -261,6 +261,7 @@ describe('computer/giteaConfigure', () => {
     const { response, body } = await rpc('computer/giteaConfigure', { computerId })
     expect(response.status).toBe(409)
     expect(body.code).toBe('gitea_user_not_found')
+    expect(body.message).toContain('电脑所有者')
   })
 
   it('maps a token endpoint 403 to gitea_service_token_invalid', async () => {
