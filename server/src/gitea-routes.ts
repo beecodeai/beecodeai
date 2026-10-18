@@ -286,7 +286,7 @@ const giteaConfigure: RpcHandler = async (ctx, raw) => {
   // 已有配置任务在跑：直接返回当前 step，不轮换 token、不再触发 configure。
   if (snapshot.status === 'configuring') return snapshot
 
-  if (!baseUrl) {
+  if (!config.giteaUrl) {
     const result = mergeServerMessage(snapshot, {
       level: 'error',
       code: 'gitea_not_configured',
@@ -295,11 +295,11 @@ const giteaConfigure: RpcHandler = async (ctx, raw) => {
     await auditGiteaConfigure(ctx, computer, p.computerId, result)
     return result
   }
-  if (issue) {
+  if (issue || !baseUrl) {
     const result = mergeServerMessage(snapshot, {
       level: 'error',
       code: 'gitea_config_incomplete',
-      message: issue,
+      message: issue ?? 'Gitea 地址非法',
     })
     await auditGiteaConfigure(ctx, computer, p.computerId, result)
     return result

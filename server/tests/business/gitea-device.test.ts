@@ -179,6 +179,14 @@ function messages(body: Record<string, unknown>) {
   return body.messages as Array<{ level: string; code: string; message: string }>
 }
 
+async function latestAuditAfter(action: string): Promise<Record<string, unknown> | undefined> {
+  const row = await target.one<{ after: Record<string, unknown> | null }>(
+    'SELECT "after" FROM "auditEvents" WHERE action = $1 ORDER BY id DESC LIMIT 1',
+    [action],
+  )
+  return row?.after ?? undefined
+}
+
 beforeEach(async () => {
   mkdirSync(attachmentDir, { recursive: true })
   target = await openTestDatabase('gitea_device')
@@ -317,6 +325,8 @@ describe('computer/giteaConfigure', () => {
     )
     expect(daemon.requests.map((request) => request.path)).toEqual(['/api/daemon/gitea/status'])
     expect(JSON.parse(daemon.requests[0]?.body ?? '{}').giteaUrl).toBeUndefined()
+    const after = await latestAuditAfter('computer/giteaConfigure')
+    expect(after?.messages).toContain('error:gitea_not_configured')
   })
 
   it('denies a member who is not the device owner', async () => {
@@ -400,9 +410,9 @@ describe('computer/giteaClear', () => {
     const { body } = await rpc('computer/giteaClear', { computerId })
 
     expect(body.status).toBe('not-configured')
-    expect(messages(body)).toContainEqual(
-      expect.objectContaining({ level: 'warning', code: 'gitea_token_not_revoked' }),
-    )
+    const warning = messages(body).find((entry) => entry.code === 'gitea_token_not_revoked')
+    expect(warning?.level).toBe('warning')
+    expect(warning?.message).toContain('撤销 Gitea 令牌失败')
   })
 
   it('does not warn when there is no token to revoke', async () => {
@@ -445,6 +455,8 @@ describe('computer/giteaClear', () => {
     expect(response.status).toBe(200)
     expect(body).toEqual(blocked)
     expect(gitea.requests).toHaveLength(0)
+    const after = await latestAuditAfter('computer/giteaClear')
+    expect(after?.messages).toContain('error:gitea_device_not_cleared')
   })
 
   it('does not call daemon clear when the url is missing', async () => {
@@ -472,5 +484,151 @@ describe('computer/giteaClear', () => {
 
     expect(response.status).not.toBe(200)
     expect(String(body.code ?? '')).toBeTruthy()
+  })
+})
+
+describe('audit records only real fields', () => {
+  it('records configure early-return with status + messages and no fake booleans', async () => {
+    const gitea = await startFakeGitea(giteaUsers([]))
+    process.env[URL_KEY] = gitea.url
+    const daemon = await startFakeDaemon({ status: notConfiguredStatus })
+    setTestDaemonEndpoint(computerId, daemon.url)
+    await rpc('computer/giteaConfigure', { computerId })
+    const after = await latestAuditAfter('computer/giteaConfigure')
+    expect(after?.status).toBe('not-configured')
+    expect(after?.messages).toContain('error:gitea_user_not_found')
+    expect(after).not.toHaveProperty('teaInstalled')
+    expect(after).not.toHaveProperty('teaLoginConfigured')
+    expect(after).not.toHaveProperty('gitIdentityConfigured')
+  })
+
+  it('records a clear early-return (no url) audit', async () => {
+    delete process.env[URL_KEY]
+    const daemon = await startFakeDaemon({ status: notConfiguredStatus })
+    setTestDaemonEndpoint(computerId, daemon.url)
+    await rpc('computer/giteaClear', { computerId })
+    const after = await latestAuditAfter('computer/giteaClear')
+    expect(after?.status).toBe('not-configured')
+    expect(after?.messages).toContain('error:gitea_not_configured')
+    expect(after).not.toHaveProperty('tokenRevoked')
+    expect(after).not.toHaveProperty('deviceCleared')
+  })
+})
+
+describe('computer/giteaConfigure failures', () => {
+  it('returns gitea_config_incomplete and audits when the service token is missing', async () => {
+    const gitea = await startFakeGitea(
+      giteaUsers([{ login: USERNAME, login_name: SUB, source_id: 7 }]),
+    )
+    process.env[URL_KEY] = gitea.url
+    delete process.env[TOKEN_KEY]
+    const daemon = await startFakeDaemon({ status: notConfiguredStatus })
+    setTestDaemonEndpoint(computerId, daemon.url)
+
+    const { response, body } = await rpc('computer/giteaConfigure', { computerId })
+
+    expect(response.status).toBe(200)
+    expect(messages(body)).toContainEqual(
+      expect.objectContaining({ level: 'error', code: 'gitea_config_incomplete' }),
+    )
+    expect(gitea.requests).toHaveLength(0)
+    const after = await latestAuditAfter('computer/giteaConfigure')
+    expect(after?.messages).toContain('error:gitea_config_incomplete')
+  })
+
+  it('returns gitea_config_incomplete when the url is invalid', async () => {
+    process.env[URL_KEY] = 'not a url'
+    const daemon = await startFakeDaemon({ status: notConfiguredStatus })
+    setTestDaemonEndpoint(computerId, daemon.url)
+
+    const { response, body } = await rpc('computer/giteaConfigure', { computerId })
+
+    expect(response.status).toBe(200)
+    expect(messages(body)).toContainEqual(
+      expect.objectContaining({ level: 'error', code: 'gitea_config_incomplete' }),
+    )
+    const after = await latestAuditAfter('computer/giteaConfigure')
+    expect(after?.messages).toContain('error:gitea_config_incomplete')
+  })
+
+  it('returns gitea_token_create_failed when token creation fails', async () => {
+    const gitea = await startFakeGitea((capture) => {
+      if (capture.method === 'GET' && capture.path === '/api/v1/admin/users')
+        return { body: [{ login: USERNAME, login_name: SUB, source_id: 7 }] }
+      if (capture.method === 'GET') return { body: [] }
+      return { status: 500, body: {} }
+    })
+    process.env[URL_KEY] = gitea.url
+    const daemon = await startFakeDaemon({ status: notConfiguredStatus })
+    setTestDaemonEndpoint(computerId, daemon.url)
+
+    const { response, body } = await rpc('computer/giteaConfigure', { computerId })
+
+    expect(response.status).toBe(200)
+    expect(messages(body)).toContainEqual(
+      expect.objectContaining({ level: 'error', code: 'gitea_token_create_failed' }),
+    )
+    const after = await latestAuditAfter('computer/giteaConfigure')
+    expect(after?.messages).toContain('error:gitea_token_create_failed')
+  })
+
+  it('returns a daemon RPC error when the daemon is offline', async () => {
+    const gitea = await startFakeGitea(
+      giteaUsers([{ login: USERNAME, login_name: SUB, source_id: 7 }]),
+    )
+    process.env[URL_KEY] = gitea.url
+    setTestDaemonEndpoint(computerId, 'http://127.0.0.1:1')
+
+    const { response, body } = await rpc('computer/giteaConfigure', { computerId })
+
+    expect(response.status).not.toBe(200)
+    expect(String(body.code ?? '')).toBeTruthy()
+  })
+})
+
+describe('computer/giteaClear extra failures', () => {
+  it('warns with the missing-service-token reason when the token cannot be revoked', async () => {
+    const gitea = await startFakeGitea(
+      giteaUsers([{ login: USERNAME, login_name: SUB, source_id: 7 }]),
+    )
+    process.env[URL_KEY] = gitea.url
+    delete process.env[TOKEN_KEY]
+    const daemon = await startFakeDaemon({ clear: notConfiguredStatus })
+    setTestDaemonEndpoint(computerId, daemon.url)
+
+    const { body } = await rpc('computer/giteaClear', { computerId })
+
+    const warning = messages(body).find((entry) => entry.code === 'gitea_token_not_revoked')
+    expect(warning?.message).toContain('缺少服务令牌')
+  })
+
+  it('returns gitea_config_incomplete and skips daemon clear when the url is invalid', async () => {
+    process.env[URL_KEY] = 'not a url'
+    const daemon = await startFakeDaemon({ status: notConfiguredStatus })
+    setTestDaemonEndpoint(computerId, daemon.url)
+
+    const { response, body } = await rpc('computer/giteaClear', { computerId })
+
+    expect(response.status).toBe(200)
+    expect(messages(body)).toContainEqual(
+      expect.objectContaining({ level: 'error', code: 'gitea_config_incomplete' }),
+    )
+    expect(daemon.requests.map((request) => request.path)).toEqual(['/api/daemon/gitea/status'])
+    const after = await latestAuditAfter('computer/giteaClear')
+    expect(after?.messages).toContain('error:gitea_config_incomplete')
+  })
+
+  it('does not warn when the Gitea user does not exist', async () => {
+    const gitea = await startFakeGitea((capture) => {
+      if (capture.method === 'GET' && capture.path === '/api/v1/admin/users') return { body: [] }
+      return { status: 404, body: {} }
+    })
+    process.env[URL_KEY] = gitea.url
+    const daemon = await startFakeDaemon({ clear: notConfiguredStatus })
+    setTestDaemonEndpoint(computerId, daemon.url)
+
+    const { body } = await rpc('computer/giteaClear', { computerId })
+
+    expect(messages(body).some((entry) => entry.code === 'gitea_token_not_revoked')).toBe(false)
   })
 })
