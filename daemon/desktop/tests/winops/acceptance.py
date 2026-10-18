@@ -832,14 +832,16 @@ def run_t5(r, args):
     def export_dialog():
         trigger_export()
         win = find_owned_window(r.app_pid, PRINT_WINDOW_TITLE, timeout=20)
-        stat = r.wait_rendered(win, timeout=25)
-        r.shot("t5-export-dialog", win=win)
         try:
-            win.close()
-        except Exception:
-            pass
-        close_preview()
-        return {"window": PRINT_WINDOW_TITLE, "variance": stat.get("variance")}
+            stat = r.wait_rendered(win, timeout=25)
+            r.shot("t5-export-dialog", win=win)
+            return {"window": PRINT_WINDOW_TITLE, "variance": stat.get("variance")}
+        finally:
+            try:
+                win.close()
+            except Exception:
+                pass
+            close_preview()
 
     def export_pdf_file():
         trigger_export()
@@ -849,17 +851,18 @@ def run_t5(r, args):
                 target.unlink()
         except Exception:
             pass
-        size = wait_file_stable(target, timeout=120)
-        if size is None:
-            raise Fail("t5-export.pdf not written/stable at %s" % target)
-        detail = assert_pdf_file(target)
-        # Windows 打印窗口不再自动关（44193 P1a）：harness 落盘后由本 step 关窗清理。
         try:
-            find_owned_window(r.app_pid, PRINT_WINDOW_TITLE, timeout=5).close()
-        except Exception:
-            pass
-        close_preview()
-        return detail
+            size = wait_file_stable(target, timeout=120)
+            if size is None:
+                raise Fail("t5-export.pdf not written/stable at %s" % target)
+            return assert_pdf_file(target)
+        finally:
+            # Windows 打印窗口不再自动关（44193 P1a）：成败都由本 step 关窗/清理。
+            try:
+                find_owned_window(r.app_pid, PRINT_WINDOW_TITLE, timeout=5).close()
+            except Exception:
+                pass
+            close_preview()
 
     if args.pdf_mode == "entry":
         step(r, "t5-export-dialog", export_dialog)
