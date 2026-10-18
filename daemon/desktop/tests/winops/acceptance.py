@@ -1121,6 +1121,29 @@ def close_drawer(r):
     time.sleep(0.8)
 
 
+def type_lines(r, edit, lines, name):
+    """多行 textarea：逐行 type_text + Enter（winops type_text 的 \n 不进 textarea）。"""
+    r.shot("before-input-%s" % name)
+    edit.focus_click()
+    Keyboard.hotkey("ctrl", "a")
+    for i, line in enumerate(lines):
+        if i:
+            Keyboard.press("enter")
+        Keyboard.type_text(line)
+    time.sleep(0.4)
+    try:
+        val = edit.value()
+    except Exception:
+        val = None
+    r.shot("after-input-%s" % name)
+    compact = re.sub(r"\s+", "", "".join(lines))
+    ok = val is None or compact in re.sub(r"\s+", "", str(val))
+    r.log(step="input-%s" % name, action="set_text", value=val, result="pass" if ok else "fail")
+    if not ok:
+        raise Fail("type_lines %s: value=%r" % (name, val))
+    return val
+
+
 def window_rect(r):
     rect = r.window.rect()
     if hasattr(rect, "left"):
@@ -1207,8 +1230,8 @@ def run_llm(r, args):
         r.set_text(read_edit(r, [], index=0), LLM_PROVIDER_NAME, "provider-name")
         r.set_text(read_edit(r, [], index=2), args.openai_url, "provider-openai-url")
         r.set_text(read_edit(r, [], index=3), args.anthropic_url, "provider-anthropic-url")
-        r.set_text(read_edit(r, [], index=4),
-                   "%s\n%s" % (args.ds_model, args.nonexistent_model), "provider-model-ids", loose=True)
+        type_lines(r, read_edit(r, [], index=4),
+                   [args.ds_model, args.nonexistent_model], "provider-model-ids")
         r.shot("llm-fill-form")
         return {"provider": LLM_PROVIDER_NAME, "models": [args.ds_model, args.nonexistent_model]}
 
@@ -1264,7 +1287,7 @@ def run_llm(r, args):
 
     def save_provider():
         close_drawer(r)
-        r.set_text(read_edit(r, [], index=4), args.ds_model, "provider-model-ids")
+        type_lines(r, read_edit(r, [], index=4), [args.ds_model], "provider-model-ids")
         click_containing_any(r, "创建")
         hit = wait_screen_text(r, [LLM_PROVIDER_NAME], timeout=30)
         r.shot("llm-save-provider")
