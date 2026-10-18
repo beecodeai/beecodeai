@@ -12,8 +12,9 @@ import { fileURLToPath } from 'node:url'
  * OAuth regression passes without it.
  *
  * Do not pass requestTimeoutMs to the process transport: the SDK would forward it
- * to the CLI as --request-timeout-ms, which CodeBuddy Code 2.164.0 rejects
- * (unknown option), closing the CLI stdout and failing authStart. The transport
+ * to the CLI as --request-timeout-ms, which the observed CodeBuddy Code CLI
+ * versions (tested 2.137.1 and 2.164.0) reject (unknown option), closing the CLI
+ * stdout and failing authStart. The transport
  * keeps its built-in 60s default; the five-minute login timeout and cancellation
  * still come from the SDK timeout and the signal.
  */
