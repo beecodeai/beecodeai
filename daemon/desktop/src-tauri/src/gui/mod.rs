@@ -415,13 +415,21 @@ async fn print_export_html(
         })
         .build()
         .map_err(|error| format!("创建打印窗口失败：{error}"))?;
-    tauri::async_runtime::spawn_blocking(move || {
+    // 打印对话框可能停留任意久（选打印机 / 打印到文件 / 选保存位置），不能用短超时在用户
+    // 还停留时提前报错；与原有 web 打印路径一致，用 10 分钟兜底，且超时/失败时关掉打印窗口。
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
         receiver
-            .recv_timeout(Duration::from_secs(30))
-            .map_err(|_| "打印窗口未在 30 秒内就绪".to_owned())?
+            .recv_timeout(Duration::from_secs(600))
+            .map_err(|_| "打印窗口长时间未就绪，已取消".to_owned())?
     })
     .await
-    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())?;
+    if outcome.is_err() {
+        if let Some(window) = app.get_webview_window("print") {
+            let _ = window.close();
+        }
+    }
+    outcome
 }
 
 #[tauri::command(async)]
