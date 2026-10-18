@@ -1150,7 +1150,13 @@ fn perform_upgrade_inner(
     }
     let outcome: Result<(), String> = (|| {
         if changed {
-            register_task(&task_name, &inspect.service.content)?;
+            // Task 定义同步只决定 desktop host 的启动方式，与本次 daemon 二进制升级无关。
+            // host 可能在 Task 自身的非提权上下文运行，schtasks /Create 会被系统拒绝；
+            // 因此这里 best-effort：失败只告警，不阻断 daemon 替换与健康门禁，
+            // 由下次安装（持有足够权限的上下文）重新同步 Task 定义。
+            if let Err(error) = register_task(&task_name, &inspect.service.content) {
+                eprintln!("host: task re-registration failed, continuing daemon upgrade: {error}");
+            }
         }
         replace_file_with_retry(candidate, &paths.daemon_path)?;
         supervisor.spawn()?;
