@@ -369,7 +369,7 @@ class Runner:
         self.step_meta[step] = {"result": result, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
         self.log(step=step, action="result", result=result, **detail)
 
-    def connect(self, timeout=30):
+    def connect(self, timeout=90):
         self.window = Desktop().find_window(title_re=self.title_re, timeout=timeout)
         self.window.activate()
         try:

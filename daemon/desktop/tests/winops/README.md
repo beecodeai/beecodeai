@@ -118,6 +118,7 @@
 
 - `WINOP_SECRETS_FILE`（0600，必填）：`WINOP_PROVIDER_API_KEY`/`BEECODEAI_PASSWORD`/`dsurl_openai`/`dsurl_anthropic`/`dsmodel`。
   run.cmd 在 **app 启动后**用 `for /f` 读入 driver env 并**立即删除**该文件；secret 不进 argv、app 不继承。
+  secrets 文件必须在 app 启动前就在 win11 且 ACL 限定（用户 profile 私有）；run.cmd 读后即删，失败路径同样删除。
 - 模型 ID 用 `dsmodel` 的**值 M**；自检失败态用 `<M>-nonexistent-check`（网关不存在的 model id，真实 4xx）。
 - `llm-selftest-running` 是 optional（点击后快速连拍）；required 进行中证据是 `llm-turn-running`。
 - 「回复 + 实际模型」分两张连续截图（会话信息是底部 Drawer，会盖住对话）：`llm-turn-success` + `llm-session-model`。

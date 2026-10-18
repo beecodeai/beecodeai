@@ -28,7 +28,8 @@ powershell -NoProfile -Command "Get-Process beecodeai-desktop -ErrorAction Silen
 timeout /t 2 /nobreak >nul
 set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-renderer-accessibility
 start "" "%BEECODEAI_APP_EXE%"
-timeout /t 16 /nobreak >nul
+rem 首次运行（新 WebView2 profile）窗口可能 40s+ 才出现；先等 30s，之后 acceptance.py 还会等到窗口。
+timeout /t 30 /nobreak >nul
 rem llm：app 已启动，此时才把 0600 secret 文件读进 driver env，读完即删（有别于上面的 app env）。
 set ONLY_ARG=
 if not "%WINOP_ONLY%"=="" set ONLY_ARG=--only %WINOP_ONLY%

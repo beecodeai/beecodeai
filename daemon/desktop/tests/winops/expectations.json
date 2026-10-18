@@ -104,9 +104,8 @@
       },
       {
         "id": "llm-login",
-        "desc": "登录验收账号",
-        "expected": "任务 nav 可用",
-        "optional": true
+        "desc": "登录验收账号（t4llm 首启为 Setup；已登录时 ensure_login 直接返回）",
+        "expected": "任务 nav 可用"
       },
       {
         "id": "llm-home",
