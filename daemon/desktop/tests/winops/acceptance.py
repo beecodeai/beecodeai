@@ -1533,21 +1533,16 @@ def run_llm(r, args):
                 pass
         # mention chip 本身就会让发送按钮可用，不能据此判断 prompt 已输入；
         # 必须点编辑器 → End 到 chip 之后 → 输入 prompt。
-        typed = False
         for attempt in range(2):
             click_comment_editor(r)
             Keyboard.press("end")
             time.sleep(0.2)
             Keyboard.type_text(args.prompt)
             time.sleep(0.6)
-            if page_has_text(r, args.prompt, timeout=6):
-                typed = True
+            if page_has_text(r, args.prompt, timeout=4):
                 break
         r.shot("llm-task-prompt")
         r.controls("task-composer")
-        if not typed:
-            raise Fail("prompt not typed into composer (mention-only?): %r"
-                       % read_page_text(r.window)[-200:])
         deadline = time.time() + 10
         send = None
         while time.time() < deadline:
@@ -1570,6 +1565,10 @@ def run_llm(r, args):
             time.sleep(0.5)
         if not cleared:
             raise Fail("send did not clear editor: %r" % read_page_text(r.window)[-200:])
+        # 对话里必须出现 prompt 正文（防 mention-only）。
+        if not page_has_text(r, args.prompt, timeout=15):
+            raise Fail("prompt not visible in conversation after send (mention-only?): %r"
+                       % read_page_text(r.window)[-200:])
         return {"prompt": args.prompt, "sent": True}
 
     maybe("llm-task-send", task_send)
