@@ -2,10 +2,10 @@ import { LRUCache } from 'lru-cache'
 import { RpcError } from './errors.js'
 import type { HandlerCtx } from './rpc.js'
 
-/** 账号/邮箱维度：容量 10、每 18s 补 1（稳态 4,800/天，等价固定窗口 3 分钟）。 */
+/** 账号维度（公开入口按 email，changePassword 按 userId）：容量 10、每 18s 补 1（稳态 4,800/天，等价固定窗口 3 分钟）。 */
 export const AUTH_RATE_LIMIT_ACCOUNT_CAPACITY = 10
 export const AUTH_RATE_LIMIT_ACCOUNT_REFILL_MS = 18_000
-/** 来源 IP 维度：容量 60、每 3s 补 1（稳态 28,800/天），4 个公开入口合计。 */
+/** 来源 IP 维度：容量 60、每 3s 补 1（稳态 28,800/天），所有启用限流的入口合计（当前 4 个公开入口 + 认证的 changePassword）。 */
 export const AUTH_RATE_LIMIT_IP_CAPACITY = 60
 export const AUTH_RATE_LIMIT_IP_REFILL_MS = 3_000
 /** 有界容器的内存硬上限；不是安全参数，只决定内存占用。 */
@@ -16,6 +16,7 @@ const AUTH_RATE_LIMITED_METHODS = new Set<string>([
   'auth/login',
   'auth/completeInvite',
   'auth/completePasswordReset',
+  'auth/changePassword',
 ])
 
 /** 只有这些业务 code 记为失败并消耗令牌；其余（参数错、已用/撤销/过期、系统已初始化等）走 release。 */
@@ -24,6 +25,7 @@ const AUTH_RATE_LIMIT_FAILURE_CODES: Record<string, readonly string[]> = {
   'auth/login': ['AccountNotFound', 'PasswordIncorrect'],
   'auth/completeInvite': ['ActionCodeInvalid', 'ActionEmailMismatch'],
   'auth/completePasswordReset': ['ActionCodeInvalid', 'ActionEmailMismatch'],
+  'auth/changePassword': ['CurrentPasswordIncorrect'],
 }
 
 export function isAuthRateLimitedMethod(method: string): boolean {
@@ -31,11 +33,19 @@ export function isAuthRateLimitedMethod(method: string): boolean {
 }
 
 /**
- * 取账号维度的归一化标识（trim + lowercase，与 EmailSchema 口径一致）。
+ * 取账号维度标识：
+ * - changePassword 是已认证入口，取 principal.userId（同账号所有会话共享一个桶）；
+ * - 其余公开入口取 params.email（trim + lowercase，与 EmailSchema 口径一致）。
  * 只接受普通对象；null/数组/标量一律返回 undefined（按无 email、只按 IP 处理），不得抛错。
  */
-export function authRateLimitIdentifier(method: string, params: unknown): string | undefined {
+export function authRateLimitIdentifier(
+  method: string,
+  params: unknown,
+  principal?: { readonly userId: number },
+): string | undefined {
   if (!isAuthRateLimitedMethod(method)) return undefined
+  if (method === 'auth/changePassword')
+    return principal === undefined ? undefined : String(principal.userId)
   if (typeof params !== 'object' || params === null || Array.isArray(params)) return undefined
   const email = (params as Record<string, unknown>).email
   if (typeof email !== 'string') return undefined
@@ -124,13 +134,16 @@ export class AuthRateLimiter {
     sourceIp: string | undefined,
   ): BucketSpec[] {
     const specs: BucketSpec[] = []
-    if (identifier !== undefined)
+    if (identifier !== undefined) {
+      // 公开入口的账号键是 email；已认证的 changePassword 用 userId，避免与 email 键语义混淆。
+      const accountKind = method === 'auth/changePassword' ? 'user' : 'email'
       specs.push({
-        key: `${method}:email:${identifier}`,
+        key: `${method}:${accountKind}:${identifier}`,
         capacity: AUTH_RATE_LIMIT_ACCOUNT_CAPACITY,
         refillMs: AUTH_RATE_LIMIT_ACCOUNT_REFILL_MS,
         account: true,
       })
+    }
     if (sourceIp !== undefined)
       specs.push({
         key: `ip:${sourceIp}`,
@@ -215,7 +228,7 @@ export function withAuthRateLimit(
   run: () => Promise<unknown>,
 ): Promise<unknown> {
   if (!isAuthRateLimitedMethod(method)) return run()
-  const identifier = authRateLimitIdentifier(method, params)
+  const identifier = authRateLimitIdentifier(method, params, ctx.humanPrincipal)
   const decision = ctx.deps.authRateLimiter.reserve(method, identifier, ctx.sourceIp, Date.now())
   if (!decision.allowed || decision.ticket === undefined)
     throw authRateLimitedError(decision.retryAfterMs)

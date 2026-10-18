@@ -262,6 +262,7 @@ describe('auth rate limiter (failure-only token bucket)', () => {
     expect(isAuthRateLimitedMethod('auth/login')).toBe(true)
     expect(isAuthRateLimitedMethod('auth/completeInvite')).toBe(true)
     expect(isAuthRateLimitedMethod('auth/completePasswordReset')).toBe(true)
+    expect(isAuthRateLimitedMethod('auth/changePassword')).toBe(true)
     expect(isAuthRateLimitedMethod('server/health')).toBe(false)
     expect(isAuthRateLimitedMethod('auth/logout')).toBe(false)
     expect(isAuthRateLimitedMethod('auth/me')).toBe(false)
@@ -283,5 +284,80 @@ describe('auth rate limiter (failure-only token bucket)', () => {
       isAuthRateLimitFailure('auth/completePasswordReset', new RpcError('ActionCodeInvalid', '')),
     ).toBe(true)
     expect(isAuthRateLimitFailure('auth/login', new Error('boom'))).toBe(false)
+    expect(
+      isAuthRateLimitFailure('auth/changePassword', new RpcError('CurrentPasswordIncorrect', '')),
+    ).toBe(true)
+    expect(isAuthRateLimitFailure('auth/changePassword', new RpcError('AccountDisabled', ''))).toBe(
+      false,
+    )
+    expect(isAuthRateLimitFailure('auth/changePassword', new RpcError('TooManyRequests', ''))).toBe(
+      false,
+    )
+  })
+})
+
+const CHANGE_PASSWORD_KEY = 'auth/changePassword:user:7'
+
+describe('changePassword rate limiting', () => {
+  it('keys changePassword by userId and ignores email for the account key', () => {
+    expect(authRateLimitIdentifier('auth/changePassword', {}, { userId: 7 })).toBe('7')
+    expect(authRateLimitIdentifier('auth/changePassword', { email: 'a@b.c' }, { userId: 7 })).toBe(
+      '7',
+    )
+    expect(authRateLimitIdentifier('auth/changePassword', {}, undefined)).toBeUndefined()
+  })
+
+  it('blocks the same userId after capacity failures and refills one per interval', () => {
+    const limiter = new AuthRateLimiter()
+    const now = 1_000
+    for (let i = 0; i < 10; i += 1) {
+      const decision = limiter.reserve('auth/changePassword', '7', undefined, now)
+      expect(decision.allowed, `attempt ${i + 1}`).toBe(true)
+      limiter.settle(ticketOf(decision), 'failure', now)
+    }
+    const blocked = limiter.reserve('auth/changePassword', '7', undefined, now)
+    expect(blocked.allowed).toBe(false)
+    expect(blocked.retryAfterMs).toBeGreaterThan(0)
+    expect(blocked.retryAfterMs).toBeLessThanOrEqual(18_000)
+    expect(bucketOf(limiter, CHANGE_PASSWORD_KEY)).toBeDefined()
+    expect(limiter.reserve('auth/changePassword', '7', undefined, now + 18_000).allowed).toBe(true)
+  })
+
+  it('isolates userIds from each other and from login email buckets', () => {
+    const limiter = new AuthRateLimiter()
+    const now = 1_000
+    for (let i = 0; i < 10; i += 1) {
+      const decision = limiter.reserve('auth/changePassword', '7', undefined, now)
+      limiter.settle(ticketOf(decision), 'failure', now)
+    }
+    expect(limiter.reserve('auth/changePassword', '7', undefined, now).allowed).toBe(false)
+    expect(limiter.reserve('auth/changePassword', '8', undefined, now).allowed).toBe(true)
+    expect(limiter.reserve('auth/login', '7@example.test', undefined, now).allowed).toBe(true)
+  })
+
+  it('clears the userId bucket on success and does not count release', () => {
+    const limiter = new AuthRateLimiter()
+    const now = 1_000
+    for (let i = 0; i < 5; i += 1) {
+      const decision = limiter.reserve('auth/changePassword', '7', undefined, now)
+      limiter.settle(ticketOf(decision), 'failure', now)
+    }
+    const success = limiter.reserve('auth/changePassword', '7', undefined, now)
+    limiter.settle(ticketOf(success), 'success', now)
+    expect(bucketOf(limiter, CHANGE_PASSWORD_KEY)).toBeUndefined()
+
+    const release = limiter.reserve('auth/changePassword', '7', '1.1.1.1', now)
+    limiter.settle(ticketOf(release), 'release', now)
+    expect(bucketOf(limiter, CHANGE_PASSWORD_KEY)).toBeUndefined()
+    expect(bucketOf(limiter, 'ip:1.1.1.1')).toBeUndefined()
+  })
+
+  it('shares the per-IP bucket with the other auth entries (intentional)', () => {
+    const limiter = new AuthRateLimiter()
+    const now = 1_000
+    const decision = limiter.reserve('auth/changePassword', '7', '1.1.1.1', now)
+    limiter.settle(ticketOf(decision), 'failure', now)
+    expect(bucketOf(limiter, CHANGE_PASSWORD_KEY)).toBeDefined()
+    expect(bucketOf(limiter, 'ip:1.1.1.1')).toBeDefined()
   })
 })
