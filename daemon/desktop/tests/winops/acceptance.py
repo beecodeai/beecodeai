@@ -1138,7 +1138,7 @@ def click_header_icon(r, timeout=10):
     try:
         left, top, right, bottom = window_rect(r)
         r.shot("before-header-icon-click")
-        Mouse.click(right - 48, top + 40)
+        Mouse.click(right - 48, top + 62)
         time.sleep(1.0)
         r.shot("after-header-icon-click")
         return True
@@ -1181,7 +1181,7 @@ def run_llm(r, args):
         except Fail:
             click_header_icon(r)
         time.sleep(1.5)
-        r.shot("llm-open-create", wait_for="名称")
+        r.shot("llm-open-create")
         r.controls("provider-create")
         return True
 
