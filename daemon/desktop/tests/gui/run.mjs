@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process'
-import { openSync } from 'node:fs'
-import { mkdir, readdir, readFile } from 'node:fs/promises'
+import { existsSync, openSync } from 'node:fs'
+import { mkdir, readdir, readFile, rm } from 'node:fs/promises'
 import { connect } from 'node:net'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
@@ -24,7 +24,7 @@ const harnessSaveDir = process.env.BEECODEAI_DESKTOP_HARNESS_SAVE_DIR ?? ''
 const harnessBuildId =
   process.env.BEECODEAI_GUI_HARNESS_BUILD_ID ?? process.env.BEECODEAI_GUI_BUILD_ID ?? ''
 const execFileAsync = promisify(execFile)
-let display = process.env.DISPLAY ?? ''
+let display = ''
 let xauthority = process.env.XAUTHORITY ?? ''
 let dbusAddress = process.env.DBUS_SESSION_BUS_ADDRESS ?? ''
 async function sh(command, args = []) {
@@ -82,8 +82,9 @@ let browser
 try {
   if (!isRemote) {
     await waitPort('127.0.0.1', port)
-    // 记录 xvfb-run 实际分配的 DISPLAY，供 xdotool/import 操作原生窗口。
-    for (let i = 0; i < 50 && !display; i += 1) {
+    // 始终以 xvfb-run 实际分配的 DISPLAY/XAUTHORITY/DBUS 为准：开发机自带 DISPLAY 时
+    // 若沿用父进程的值，xdotool/import 会操作到错误的 X server。
+    for (let i = 0; i < 50; i += 1) {
       try {
         display = (await readFile(join(art.dir, 'display'), 'utf8')).trim()
       } catch {
@@ -99,7 +100,8 @@ try {
       } catch {
         // 尚未写入
       }
-      if (!display) await sleep(200)
+      if (display) break
+      await sleep(200)
     }
   }
   const { remote } = await ensureWebdriverio(toolRoot)
@@ -182,15 +184,49 @@ try {
     }
     throw new Error('button not found: ' + text)
   }
-  const freshFileIn = async (dir, before, timeout = 25000) => {
-    const known = before ?? new Set(await readdir(dir).catch(() => []))
+  const waitForFile = async (dir, name, timeout = 25000) => {
+    const target = join(dir, name)
     const deadline = Date.now() + timeout
     while (Date.now() < deadline) {
-      const fresh = (await readdir(dir).catch(() => [])).filter((file) => !known.has(file))
-      if (fresh.length > 0) return join(dir, fresh.sort().at(-1))
-      await sleep(400)
+      if (existsSync(target)) return target
+      await sleep(300)
     }
-    throw new Error('no new file in ' + dir)
+    throw new Error('file not found: ' + target)
+  }
+  const waitForMatch = async (dir, predicate, timeout = 25000) => {
+    const deadline = Date.now() + timeout
+    while (Date.now() < deadline) {
+      const found = (await readdir(dir).catch(() => [])).filter(predicate)
+      if (found.length > 0) return join(dir, found.sort().at(-1))
+      await sleep(300)
+    }
+    throw new Error('no matching file in ' + dir)
+  }
+  const imageMean = async (file) => {
+    const out = await sh('convert', [file, '-colorspace', 'Gray', '-format', '%[fx:mean]', 'info:'])
+    return Number(out.trim())
+  }
+  const notBlank = async (file) => {
+    try {
+      const mean = await imageMean(file)
+      return mean > 0.002 && mean < 0.995
+    } catch {
+      return false
+    }
+  }
+  const searchWindows = async (pattern) => {
+    try {
+      return (await sh('xdotool', ['search', '--name', pattern])).trim()
+    } catch {
+      return ''
+    }
+  }
+  const allWindows = async () => {
+    try {
+      return (await sh('xdotool', ['search', '--name', '.'])).trim().split('\n').filter(Boolean)
+    } catch {
+      return []
+    }
   }
   const searchVisibleMain = async () => {
     try {
@@ -277,35 +313,43 @@ try {
       // ==== T5 桌面平台服务：真实点击 / 真实文件 / 剪贴板读回 ====
       if (process.env.BEECODEAI_GUI_DIALOG_PROBE !== '1') {
       if (!harnessSaveDir) throw new Error('BEECODEAI_DESKTOP_HARNESS_SAVE_DIR is required for the T5 section')
+      // 每轮清空：固定目标文件名 + 上一轮残留会让「等待新文件」逻辑失效。
       await mkdir(harnessSaveDir, { recursive: true })
+      for (const leftover of await readdir(harnessSaveDir).catch(() => [])) {
+        await rm(join(harnessSaveDir, leftover), { recursive: true, force: true })
+      }
       await browser.execute(() => window.__APP_DIAGNOSTICS__?.clear())
 
-      // 附件下载（真实 fixture，走 action sheet 的「下载」）
-      const beforeDownload = new Set(await readdir(harnessSaveDir).catch(() => []))
+      // 附件下载（真实 fixture，走 action sheet 的「下载」）：等固定最终路径，不把 .part 当成品。
       check('T5 附件下载链接存在', await clickLinkByText('t5-download'))
       await waitButtonText('下载')
       check('T5 点击下载', await clickButtonByText('下载'))
-      const downloadedPath = await freshFileIn(harnessSaveDir, beforeDownload)
+      const downloadedPath = await waitForFile(harnessSaveDir, 't5-download.zip')
       check(
         'T5 download_file 落盘内容与 fixture 一致',
         (await readFile(downloadedPath, 'utf8')) === 'T5_DOWNLOAD_FIXTURE_V1',
         downloadedPath,
       )
+      check(
+        'T5 下载后无 .part 残留',
+        (await readdir(harnessSaveDir)).every((file) => !file.endsWith('.part')),
+      )
       await art.screenshot(browser, '20-t5-download')
 
-      // 外链（离线，指向 acceptance Server）→ open_webview
+      // 外链（seed 指向本地 webapp URL）→ open_webview，断言标题 + 真实渲染内容
       check('T5 外链链接存在', await clickLinkByText('t5-link'))
       await waitButtonText('访问网页')
       check('T5 点击访问网页', await clickButtonByText('访问网页'))
-      await sleep(2000)
-      let linkIds = ''
-      try {
-        linkIds = (await sh('xdotool', ['search', '--name', '127.0.0.1'])).trim()
-      } catch {
-        // 无匹配窗口时 xdotool 退出码为 1
-      }
+      await sleep(3000)
+      const linkIds = await searchWindows('127.0.0.1')
       check('T5 open_webview 打开内嵌窗口', linkIds.length > 0, linkIds)
-      await sh('import', ['-window', 'root', join(art.dir, '21-t5-link-window.png')])
+      if (linkIds) {
+        const linkId = linkIds.split('\n').filter(Boolean)[0]
+        const linkTitle = (await sh('xdotool', ['getwindowname', linkId])).trim()
+        check('T5 内嵌窗口标题为链接 host', linkTitle.includes('127.0.0.1'), linkTitle)
+        await sh('import', ['-window', linkId, join(art.dir, '21-t5-link-window.png')])
+        check('T5 内嵌窗口渲染了内容', await notBlank(join(art.dir, '21-t5-link-window.png')))
+      }
       for (const id of linkIds.split('\n').filter(Boolean)) {
         try {
           await sh('xdotool', ['windowclose', id])
@@ -329,9 +373,117 @@ try {
         'T5 图片预览面板打开',
         await browser.execute(() => Boolean(document.querySelector('[role="dialog"]'))),
       )
+      let imageLoaded = false
+      for (let i = 0; i < 25 && !imageLoaded; i += 1) {
+        imageLoaded = await browser.execute(() => {
+          const img = document.querySelector('img[alt="t5-preview"]')
+          return img instanceof HTMLImageElement && img.naturalWidth > 1
+        })
+        if (!imageLoaded) await sleep(300)
+      }
+      check('T5 预览图已加载且非 1x1', imageLoaded)
       await art.screenshot(browser, '22-t5-image-preview')
       await browser.keys(['Escape'])
       await sleep(600)
+
+      // PDF 导出：点 .md 附件 → 预览 → 导出 PDF → WebKitGTK 原生打印对话框
+      check('T5 .md 附件链接存在', await clickLinkByText('t5-export'))
+      await sleep(1500)
+      check(
+        'T5 .md 预览面板打开',
+        await browser.execute(() => Boolean(document.querySelector('[role="dialog"]'))),
+      )
+      const moreButton = await browser.$('button[aria-label="更多操作"]')
+      await moreButton.click()
+      await waitButtonText('导出 PDF')
+      // 用 setTimeout 触发：window.print() 在 WebKitGTK 会阻塞 JS，不能让 WebDriver 请求一起挂住。
+      const exportTriggered = await browser.execute(() => {
+        const target = Array.from(document.querySelectorAll('button')).find(
+          (button) => (button.textContent ?? '').trim() === '导出 PDF',
+        )
+        if (!target) return false
+        setTimeout(() => target.click(), 50)
+        return true
+      })
+      check('T5 触发导出 PDF', exportTriggered)
+      await sleep(6000)
+      await sh('import', ['-window', 'root', join(art.dir, '27-t5-print-dialog.png')])
+      // 原生 GTK 打印对话框标题是 '打印'（本机中文 locale）或 'Print'；用锚定匹配，
+      // 避免误配导出 webview 窗口标题「打印导出」。
+      const printIds = (await searchWindows('^Print$')) || (await searchWindows('^打印$'))
+      const printDiag = await browser.execute(() => {
+        const api = window.__APP_DIAGNOSTICS__
+        return api ? api.getErrors().map((entry) => entry.message) : []
+      })
+      const windowNames = []
+      for (const id of await allWindows()) {
+        try {
+          windowNames.push((await sh('xdotool', ['getwindowname', id])).trim())
+        } catch {
+          // 窗口可能已消失
+        }
+      }
+      check(
+        'T5 原生打印对话框出现',
+        printIds.length > 0,
+        printIds + ' :: errors=' + JSON.stringify(printDiag) + ' :: windows=' + JSON.stringify(windowNames),
+      )
+      await sh('xdotool', ['key', '--clearmodifiers', 'Escape'])
+      await sleep(2000)
+      const printGone =
+        (await searchWindows('^Print$')) === '' && (await searchWindows('^打印$')) === ''
+      check('T5 打印对话框可关闭', printGone)
+      await art.screenshot(browser, '28-t5-print-canceled')
+      const afterPrintErrors = await browser.execute(() => {
+        const api = window.__APP_DIAGNOSTICS__
+        return api ? api.getErrors().map((entry) => entry.message) : []
+      })
+      check(
+        'T5 打印取消后无未处理错误',
+        afterPrintErrors.length === 0,
+        JSON.stringify(afterPrintErrors).slice(0, 200),
+      )
+      await browser.keys(['Escape'])
+      await sleep(600)
+
+      // open_external：真实系统浏览器（IPC 直达命令；UI 接线由单测覆盖）
+      const windowsBeforeBrowser = await allWindows()
+      await browser.execute(() => {
+        // 不 await：命令本身同步返回，避免 WebKitWebDriver 对 Promise 返回值的处理差异。
+        void window.__TAURI_INTERNALS__.invoke('open_external', { url: 'https://example.test/' })
+      })
+      await sleep(7000)
+      const windowsAfterBrowser = await allWindows()
+      const newBrowserWindows = windowsAfterBrowser.filter(
+        (id) => !windowsBeforeBrowser.includes(id),
+      )
+      const newBrowserNames = []
+      for (const id of newBrowserWindows) {
+        try {
+          newBrowserNames.push((await sh('xdotool', ['getwindowname', id])).trim())
+        } catch {
+          // 窗口可能已消失
+        }
+      }
+      check(
+        'T5 open_external 拉起系统浏览器',
+        newBrowserWindows.length > 0,
+        JSON.stringify(newBrowserNames),
+      )
+      if (newBrowserWindows.length > 0) {
+        const browserId = newBrowserWindows[0]
+        try {
+          await sh('xdotool', ['windowactivate', browserId])
+        } catch {
+          // 激活失败不阻塞
+        }
+        await sleep(2500)
+        try {
+          await sh('import', ['-window', 'root', join(art.dir, '29-t5-system-browser.png')])
+        } catch {
+          // 截图失败不影响命令验证
+        }
+      }
 
       // 剪贴板（About 复制 build id → 读回）
       await navigate('/about')
@@ -376,10 +528,12 @@ try {
       await navigate('/diagnostics')
       await browser.execute(() => console.info('T5_DIAGNOSTIC_MARKER'))
       await sleep(1200)
-      const beforeExport = new Set(await readdir(harnessSaveDir).catch(() => []))
       const exportButton = await browser.$("//button[contains(., '导出日志')]")
       await exportButton.click()
-      const exportPath = await freshFileIn(harnessSaveDir, beforeExport)
+      const exportPath = await waitForMatch(
+        harnessSaveDir,
+        (file) => file.startsWith('beecodeai-diagnostics-') && file.endsWith('.txt'),
+      )
       check(
         'T5 诊断导出真实文件且含标记',
         (await readFile(exportPath, 'utf8')).includes('T5_DIAGNOSTIC_MARKER'),
@@ -517,7 +671,16 @@ try {
           restored = (await searchVisibleMain()).length > 0
         }
         check('T5 再次启动可恢复窗口', restored)
-        await sh('import', ['-window', 'root', join(art.dir, '26-t5-tray-restored.png')])
+        await sleep(2500)
+        const restoredIds = await searchVisibleMain()
+        const restoredId = restoredIds.split('\n').filter(Boolean)[0]
+        check(
+          'T5 恢复后窗口有 id',
+          typeof restoredId === 'string' && restoredId.length > 0,
+          restoredIds,
+        )
+        await sh('import', ['-window', restoredId, join(art.dir, '26-t5-tray-restored.png')])
+        check('T5 恢复后 webview 有渲染内容', await notBlank(join(art.dir, '26-t5-tray-restored.png')))
       }
 
       // 彻底退出：停止 daemon（放最后，quit 后 app 关闭、WebDriver 会话会失效）

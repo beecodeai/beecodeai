@@ -362,6 +362,41 @@ fn open_external(url: String) -> Result<(), String> {
     open::that_detached(&url).map_err(|error| format!("打开失败：{error}"))
 }
 
+/// 在独立 webview 中打印导出 HTML。
+///
+/// wry 只暴露 `Webview::print()`（内部走 `PrintOperation::run_dialog`），并没有连接
+/// WebKitGTK 的 `print` 信号，因此渲染进程里的 `window.print()` 不会弹原生对话框；
+/// 桌面导出必须走这里：把 HTML 注入独立 webview，等页面加载后由 Rust 调 wry 的打印，
+/// 用完关闭该窗口。
+#[tauri::command(async)]
+fn print_export_html(app: tauri::AppHandle, html: String) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("print") {
+        let _ = existing.close();
+    }
+    let encoded = serde_json::to_string(&html).map_err(|error| error.to_string())?;
+    let script = format!("document.open();document.write({encoded});document.close();");
+    let window = tauri::WebviewWindowBuilder::new(
+        &app,
+        "print",
+        tauri::WebviewUrl::App("index.html".into()),
+    )
+    .title("打印导出")
+    .visible(true)
+    .inner_size(900.0, 700.0)
+    .initialization_script(&script)
+    .build()
+    .map_err(|error| format!("创建打印窗口失败：{error}"))?;
+    // Rust 侧等页面加载后直接调 wry 的打印（会 dispatch 到主线程）。
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        if let Err(error) = window.print() {
+            eprintln!("[print_export_html] print failed: {error}");
+        }
+        let _ = window.close();
+    });
+    Ok(())
+}
+
 pub fn run(start_hidden: bool) {
     if manual_open_clears_quit_marker(start_hidden) {
         let _ = fs::remove_file(quit_marker_path());
@@ -491,7 +526,8 @@ pub fn run(start_hidden: bool) {
             save_file,
             download_file,
             open_webview,
-            open_external
+            open_external,
+            print_export_html
         ])
         .run(tauri::generate_context!())
         .expect("error while running BeeCodeAI desktop");

@@ -125,6 +125,7 @@ export async function seedManualAcceptance({
   providerConfigs,
   taskTitle = '验收：智能体分配原子操作',
   providerNamePrefix = '人工验收 Provider',
+  externalLinkUrl,
 }) {
   const providerBySelection = new Map()
   for (const config of providerConfigs) {
@@ -218,7 +219,7 @@ export async function seedManualAcceptance({
   // T5 桌面平台服务 fixture：图片（预览）+ .md（导出 PDF）+ 指向本地 Server 的外链。
   // attachment/upload 只设 taskId 读权限，不写任务内容；必须把 mention 写进评论，任务详情才有入口。
   const previewPng = Buffer.from(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAclBMVEUvb+0xcO1Mg+95ovOqxPfV4vvy9v39/f5Ng+8xce2jv/f///+iv/dRhu/O3frM2/pQhu82dO02c+38/f79/v5NhO9ej/FRh/DN3PqrxPfW4vvz9v309/7X4/urxfesxfd6o/OkwPfM3Pqivvf+/v5fkPHhxlyPAAABFklEQVRYw+2W2W7CMBBFHWfFYxonYactW/v/vwgIIdGSmbkhT0g+7+coseyxjYlEIgqJTbO8KIs8S6vJcN06esRXw/TpB/2nDrjeOOrDt+jXd9TPbA75C+JZjPSRgiUZ7S+aTgmUykp60nCiv1R9oiAFVkCgFvwK8IksH3BQwLN+AvlEyat74A57MlMwkHKBNRjIuMAGDORcYAsGCi5QggEa+wWfY9fgiwt8g4EdF9iDgT0XmIMBdipNwAB7FsDTeGB9cB5Ic7UG/KPgmwAEplIAmMon0Tftj+LPtBtWW0drNOS78Vf1x9/Olx3N3Y8d+s5p+3eka0D/Qjg+6auA61fs6Y/u9dV/4vZO7K7vRJsM1yOR9+IMFy88NlcH6C4AAAAASUVORK5CYII=',
     'base64',
   )
   const imageAttachment = await client.uploadAttachment({
@@ -247,7 +248,7 @@ export async function seedManualAcceptance({
       '![t5-preview](' + imageAttachment.attachmentRef + ')',
       '[t5-export](' + markdownAttachment.attachmentRef + ')',
       '[t5-download](' + downloadAttachment.attachmentRef + ')',
-      '[t5-link](' + client.serverUrl + '/)',
+      '[t5-link](' + (externalLinkUrl ?? client.serverUrl + '/') + ')',
     ].join('\n\n'),
   })
   const pinnedCommentContent = pinnedComment?.content ?? ''
@@ -310,6 +311,7 @@ export async function seedAcceptanceEnvironment({
   fixtureRepoRoot,
   environmentRoot,
   acceptanceEnvFile,
+  externalLinkUrl,
 }) {
   const providerConfigs = acceptanceEnvFile
     ? await loadManualProviderConfigs(
@@ -323,5 +325,6 @@ export async function seedAcceptanceEnvironment({
     fixtureRepoRoot,
     providerConfigs,
     providerNamePrefix: acceptanceEnvFile ? '人工验收 Provider' : '验收演示 Provider',
+    externalLinkUrl,
   })
 }
