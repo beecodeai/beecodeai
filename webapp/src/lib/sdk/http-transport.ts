@@ -10,7 +10,7 @@
  * - X-Request-Id 头支持
  */
 
-import { isHumanSessionInvalidationCode, SdkError } from './errors.js'
+import { ErrorCode, isHumanSessionInvalidationCode, SdkError } from './errors.js'
 import type { Logger } from './logger.js'
 import { generateRequestId } from './request-id.js'
 
@@ -20,6 +20,7 @@ export interface HttpClientConfig {
   timeoutMs?: number
   credentialProvider?: () => Promise<string | null>
   onHumanSessionInvalid?: (error: SdkError, credential: string) => void
+  onReadOnlyAccount?: (error: SdkError) => void
 }
 
 export interface RequestAuthOptions {
@@ -35,6 +36,7 @@ export class HttpClient {
   readonly #timeoutMs: number
   readonly #credentialProvider: () => Promise<string | null>
   readonly #onHumanSessionInvalid?: (error: SdkError, credential: string) => void
+  readonly #onReadOnlyAccount?: (error: SdkError) => void
 
   constructor(config: HttpClientConfig) {
     this.#baseUrl = config.baseUrl
@@ -42,6 +44,7 @@ export class HttpClient {
     this.#timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS
     this.#credentialProvider = config.credentialProvider ?? (async () => null)
     this.#onHumanSessionInvalid = config.onHumanSessionInvalid
+    this.#onReadOnlyAccount = config.onReadOnlyAccount
   }
 
   resolveAccessPath(accessPath: string): string {
@@ -105,7 +108,11 @@ export class HttpClient {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
     const parsed = value as { code?: unknown; message?: unknown; data?: unknown }
     if (typeof parsed.code !== 'string' || typeof parsed.message !== 'string') return undefined
-    return new SdkError(parsed.message, status, parsed.code, parsed.data)
+    const error = new SdkError(parsed.message, status, parsed.code, parsed.data)
+    // 只读账号的写操作被拒：所有错误解析（普通 POST、表单、XHR 上传、二进制）都经过这里，
+    // 弹窗只在这一处触发，避免出现「服务端已拒绝但界面只提示上传失败」。
+    if (error.code === ErrorCode.ReadOnlyAccount) this.#onReadOnlyAccount?.(error)
+    return error
   }
 
   url(method: string, query?: URLSearchParams): string {

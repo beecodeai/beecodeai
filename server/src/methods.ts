@@ -131,6 +131,7 @@ export const SERVER_METHODS = [
   'user/listAccountActions',
   'user/revokeAccountAction',
   'user/revokeSessions',
+  'user/setReadOnly',
   'user/setSuperAdmin',
   'workfile/create',
 ] as const

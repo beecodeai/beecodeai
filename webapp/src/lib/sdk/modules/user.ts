@@ -46,6 +46,12 @@ export class UserModule {
       .then((value) => HumanUserSchema.parse(value))
   }
 
+  setReadOnly(id: number, isReadOnly: boolean): Promise<HumanUser> {
+    return this.http
+      .post('user/setReadOnly', { id, isReadOnly })
+      .then((value) => HumanUserSchema.parse(value))
+  }
+
   disable(id: number, disabled: boolean): Promise<HumanUser> {
     return this.http
       .post('user/disable', { id, disabled })

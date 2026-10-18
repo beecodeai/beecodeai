@@ -23,7 +23,14 @@ import { getClient } from '@/services/agent-client'
 import { useUserStore } from '@/services/user-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 
-type ConfirmationAction = 'disable' | 'restore' | 'revoke' | 'promote' | 'demote'
+type ConfirmationAction =
+  | 'disable'
+  | 'restore'
+  | 'revoke'
+  | 'promote'
+  | 'demote'
+  | 'readonly'
+  | 'writable'
 type Confirmation = { user: HumanUser; action: ConfirmationAction } | null
 
 function confirmationTitle(action: ConfirmationAction): string {
@@ -33,6 +40,8 @@ function confirmationTitle(action: ConfirmationAction): string {
     revoke: '撤销全部登录',
     promote: '设为超级管理员',
     demote: '取消超级管理员',
+    readonly: '设为只读',
+    writable: '取消只读',
   }[action]
 }
 
@@ -42,6 +51,9 @@ function confirmationDescription(action: ConfirmationAction, isSelf: boolean): s
   if (action === 'restore') return '恢复后，该账号可以重新登录。'
   if (action === 'promote') return '设为超级管理员后，该账号拥有全部系统权限。'
   if (action === 'demote') return '取消后，该账号只保留普通用户权限。'
+  if (action === 'readonly')
+    return '设为只读后，该账号只能浏览：不能发评论、建任务或做任何修改，点写操作会看到只读提示。'
+  if (action === 'writable') return '取消后，该账号可以正常发评论、建任务和修改。'
   return isSelf
     ? '这会退出你当前及其他设备上的全部登录。'
     : '这会退出该账号在 Web 和 App 上的全部登录。'
@@ -145,6 +157,8 @@ export function AccountDetail() {
       if (action === 'revoke') {
         await client.user.revokeSessions(target.id)
         if (target.id === runtime.user?.id) await runtime.logout()
+      } else if (action === 'readonly' || action === 'writable') {
+        await client.user.setReadOnly(target.id, action === 'readonly')
       } else if (action === 'promote' || action === 'demote') {
         await client.user.setSuperAdmin(target.id, action === 'promote')
         if (target.id === runtime.user?.id) await runtime.refreshUser()
@@ -172,8 +186,8 @@ export function AccountDetail() {
             {user.displayName}
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
-            {user.isSuperAdmin ? '超级管理员' : '普通用户'} ·{' '}
-            {user.status === 'active' ? '正常' : '已停用'}
+            {user.isSuperAdmin ? '超级管理员' : '普通用户'}
+            {user.isReadOnly ? ' · 只读' : ''} · {user.status === 'active' ? '正常' : '已停用'}
             {self ? ' · 本人' : ''}
           </div>
         </div>
@@ -220,6 +234,20 @@ export function AccountDetail() {
               >
                 撤销全部登录
               </Button>
+              {isSuperAdmin && !self && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    setConfirmation({
+                      user,
+                      action: user.isReadOnly ? 'writable' : 'readonly',
+                    })
+                  }
+                >
+                  {user.isReadOnly ? '取消只读' : '设为只读'}
+                </Button>
+              )}
               {isSuperAdmin && !self && (
                 <Button
                   size="sm"

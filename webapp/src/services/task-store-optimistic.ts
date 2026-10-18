@@ -136,6 +136,19 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
         get().markReadThrough(commentResponse.taskId, commentResponse.id)
         return { ok: true as const }
       } catch (e) {
+        // 只读演示账号的写操作由全局弹窗提示：不保留失败气泡、不重复 toast，避免和弹窗叠在一起。
+        if ((e as { code?: string }).code === 'ReadOnlyAccount') {
+          set((state) => ({
+            sending: false,
+            eventLogs: {
+              ...state.eventLogs,
+              [params.taskId]: (state.eventLogs[params.taskId] ?? []).filter(
+                (event) => !('optimisticKey' in event) || event.optimisticKey !== key,
+              ),
+            },
+          }))
+          return { ok: false as const, error: '' }
+        }
         const message = errorText(e)
         const outcomeUnknown = isOutcomeUnknown(e)
         if (outcomeUnknown) {

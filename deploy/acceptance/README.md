@@ -97,6 +97,8 @@ readiness 完成后会输出 Webapp、Server、Daemon、manifest 路径，以及
 node deploy/acceptance/bin/manual-acceptance.mjs --env-file=/secure/acceptance.env
 ```
 
+`--env-file` 必填（相对路径会被拒绝）。`--host` 可指定对外的访问地址，默认 `127.0.0.1`；传非回环地址时 Server / Webapp 监听 `0.0.0.0`，输出的登录链接也会使用该地址，便于给别人一台可达的验收环境。
+
 ## 正式制品模式
 
 `node deploy/build-all.mjs --deployment acceptance` 在 `dist/acceptance/` 输出：

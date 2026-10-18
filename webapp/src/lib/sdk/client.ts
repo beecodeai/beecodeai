@@ -42,6 +42,7 @@ export interface SdkClientConfig {
   url: string
   credentialProvider?: () => Promise<string | null>
   onHumanSessionInvalid?: (error: SdkError, credential: string) => void
+  onReadOnlyAccount?: (error: SdkError) => void
   onWsHandshakeRejected?: () => void
   logger?: Logger
   reconnect?: { enabled?: boolean; baseDelayMs?: number; maxDelayMs?: number }
@@ -107,6 +108,7 @@ export class SdkClient {
       timeoutMs: config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
       credentialProvider: config.credentialProvider,
       onHumanSessionInvalid: config.onHumanSessionInvalid,
+      onReadOnlyAccount: config.onReadOnlyAccount,
     })
 
     const wsUrl = config.url.startsWith('http') ? httpToWs(config.url) : config.url

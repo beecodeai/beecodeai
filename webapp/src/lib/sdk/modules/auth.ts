@@ -8,6 +8,8 @@ export const HumanUserSchema = z.object({
   status: z.enum(['active', 'disabled']),
   // 旧 Server 不返回该字段：按成员处理，避免新 App 连旧 Server 时登录/初始化直接失败。
   isSuperAdmin: z.boolean().optional().default(false),
+  // 只读演示账号：只能浏览。旧 Server 不返回，按普通账号处理。
+  isReadOnly: z.boolean().optional().default(false),
   createdAt: z.number().int().nonnegative(),
   updatedAt: z.number().int().nonnegative(),
 })
