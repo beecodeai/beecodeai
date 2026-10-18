@@ -15,6 +15,7 @@ import { errorCodeToHttpStatus } from './errors.js'
 import { publicRpcError } from './http-observability.js'
 import { authenticateRpcRequest } from './human-request-auth.js'
 import { serializeJson } from './json-response.js'
+import { assertHumanWritable } from './read-only.js'
 import { type RepoReadActor, requireRepoReadActor } from './repo-visibility.js'
 import { logHttpIn, logHttpOut } from './request-logger.js'
 import { REQUEST_ORIGIN_HEADER, resolveRequestOrigin } from './request-origin.js'
@@ -26,8 +27,9 @@ function writeError(
   code: string,
   message: string,
   requestId: string,
+  data?: unknown,
 ): { bytes: number; text: string } {
-  const serialized = serializeJson({ code, message })
+  const serialized = serializeJson(data === undefined ? { code, message } : { code, message, data })
   res.writeHead(status, {
     'content-type': 'application/json',
     'content-length': String(serialized.bytes),
@@ -64,7 +66,10 @@ export function toNodeHandler(
               ? { callerSession: req.headers['x-beecodeai-caller-session-id'] }
               : {}),
           })
-          actor = await requireRepoReadActor(makeHandlerCtx(deps, requestId, auth))
+          // 附件上传绕过 Router.dispatch，只读判定要在这里补一次（同一条规则）。
+          const uploadCtx = makeHandlerCtx(deps, requestId, auth)
+          assertHumanWritable(uploadCtx, 'attachment/upload')
+          actor = await requireRepoReadActor(uploadCtx)
         } catch (error) {
           req.resume()
           const rpcError = publicRpcError(error, requestId, url.pathname)
@@ -72,7 +77,14 @@ export function toNodeHandler(
           const reqBytes = Number(req.headers['content-length'])
           const actualReqBytes = Number.isSafeInteger(reqBytes) && reqBytes >= 0 ? reqBytes : 0
           logHttpIn(requestId, req.method, url.pathname, actualReqBytes)
-          const serialized = writeError(res, status, rpcError.code, rpcError.message, requestId)
+          const serialized = writeError(
+            res,
+            status,
+            rpcError.code,
+            rpcError.message,
+            requestId,
+            rpcError.data,
+          )
           logHttpOut(
             requestId,
             req.method,

@@ -21,6 +21,8 @@ export interface HumanPrincipal {
   readonly userId: number
   readonly authSessionId: number
   readonly isSuperAdmin: boolean
+  /** 只读演示账号：只允许浏览（判定在 Router.dispatch，见 read-only.ts）。 */
+  readonly isReadOnly: boolean
 }
 export interface ComputerPrincipal {
   readonly audience: 'computer'

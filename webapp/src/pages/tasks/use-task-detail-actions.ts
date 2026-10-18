@@ -42,7 +42,8 @@ export function useTaskDetailActions(taskId: number | undefined) {
         ...(agentChanges && agentChanges.length > 0 ? { agentChanges } : {}),
       })
       if (!result.ok) {
-        toast.error(result.error)
+        // 只读账号的错误已由全局弹窗提示，这里不再叠 toast。
+        if (result.error) toast.error(result.error)
         // 成员指令未生效（事务回滚），刷新本地任务状态避免草稿指令基于过期状态
         if (agentChanges && agentChanges.length > 0) void loadTask(taskId)
         return false
@@ -70,7 +71,7 @@ export function useTaskDetailActions(taskId: number | undefined) {
         content: comment.content,
         ...(workflowAction ? { workflowAction: workflowAction } : {}),
       })
-      if (!result.ok) toast.error(result.error)
+      if (!result.ok && result.error) toast.error(result.error)
     },
     [taskId, addComment, removeOptimisticComment],
   )

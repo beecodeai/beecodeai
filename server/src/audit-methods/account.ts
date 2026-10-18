@@ -101,6 +101,7 @@ const audited: readonly AuditMethod[] = [
     failureAudited: true,
     targetIdParam: 'userId',
   },
+  { method: 'user/setReadOnly', targetType: 'user', failureAudited: true },
   { method: 'user/setSuperAdmin', targetType: 'user', failureAudited: true },
 ]
 

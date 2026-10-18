@@ -34,6 +34,7 @@ const COMPUTER = new Set<string>([
 export const SUPERADMIN = new Set<string>([
   'user/disable',
   'user/createPasswordReset',
+  'user/setReadOnly',
   'user/setSuperAdmin',
   'serverConfig/list',
   'serverConfig/update',

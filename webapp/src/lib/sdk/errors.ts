@@ -38,6 +38,8 @@ export const ErrorCode = {
   SessionDead: 'SessionDead',
   // 服务端错误
   InternalError: 'InternalError',
+  /** 只读演示账号发起了写操作；data 可带 { qrImageUrl }。 */
+  ReadOnlyAccount: 'ReadOnlyAccount',
 } as const
 
 // ─── 统一错误类 ────────────────────────────────────────────────────────
