@@ -15,6 +15,7 @@ const GITEA_URL = 'BEECODEAI_SERVER_GITEA_URL'
 
 function configResponse(url = 'http://gitea.test:13300'): ServerConfigListResponse {
   return {
+    issuer: 'https://center.example.test',
     items: [
       {
         key: GITEA_URL,

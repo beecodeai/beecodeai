@@ -8,28 +8,28 @@ export interface GiteaSsoTicket {
   url: string
 }
 
-/** 设备 Gitea 身份状态；configured 只表示本机凭据在位，不代表可用。 */
-export interface GiteaDeviceStatus {
-  configured: boolean
-  username?: string
-  teaInstalled: boolean
-  teaLoginConfigured: boolean
-  gitIdentityConfigured: boolean
-  warnings: string[]
+/** 配置任务阶段；仅 status=configuring 时有值。 */
+export type GiteaStep = 'queued' | 'netrc' | 'git-identity' | 'tea-install' | 'tea-login'
+
+export type GiteaTeaState = 'missing' | 'installed' | 'loggedIn'
+export type GiteaGitIdentity = 'unset' | 'setOwner' | 'setOther'
+export type GiteaStatusValue = 'not-configured' | 'configuring' | 'partial' | 'ready'
+
+export interface GiteaMessage {
+  level: 'info' | 'warning' | 'error'
+  code: string
+  message: string
 }
 
-export interface GiteaConfigureResult {
-  username: string
-  configuredAt: number
-  teaInstalled: boolean
-  teaLoginConfigured: boolean
-  gitIdentityConfigured: boolean
-  warnings: string[]
-}
-
-export interface GiteaClearResult {
-  ok: true
-  tokenRevoked: boolean
-  deviceCleared: boolean
-  warnings: string[]
+/**
+ * 设备 Gitea 身份状态：daemon 三个 RPC 与 Server 三个接口同形（T1 合同）。
+ * status 四态由 daemon 从设备事实单一推导；Server 只合并自己的 messages，不重算。
+ */
+export interface GiteaStatus {
+  status: GiteaStatusValue
+  giteaUsername?: string
+  tea: GiteaTeaState
+  gitIdentity: GiteaGitIdentity
+  messages: GiteaMessage[]
+  step?: GiteaStep
 }

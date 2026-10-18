@@ -12,6 +12,21 @@ import { useGitConfigStore } from '@/services/git-config-store'
 
 const GITEA_URL_KEY = 'BEECODEAI_SERVER_GITEA_URL'
 
+/** issuer 是 loopback 时机可能手机打不开，给中性提示；两种 IPv6 写法都要匹配。 */
+function isLoopbackIssuer(issuer: string): boolean {
+  try {
+    const hostname = new URL(issuer).hostname
+    return (
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === '::1' ||
+      hostname === '[::1]'
+    )
+  } catch {
+    return false
+  }
+}
+
 /** 每个配置项给用户看的一句说明：它是什么、什么时候需要改。 */
 const fieldHints: Record<string, string> = {
   BEECODEAI_SERVER_GITEA_URL: 'Gitea 的访问地址，只填到域名和端口，不要带子路径。',
@@ -111,6 +126,19 @@ export function GitConfigPage() {
             onReload={loadConfig}
             onDirtyChange={setDirty}
           />
+
+          <section className="overflow-hidden rounded-2xl bg-background shadow-sm">
+            <div className="space-y-1 px-4 py-4">
+              <h2 className="font-semibold">服务端公开地址（Gitea 登录用）</h2>
+              <p className="break-all font-mono text-xs leading-5">{config?.issuer || '—'}</p>
+              {config?.issuer && isLoopbackIssuer(config.issuer) && (
+                <p className="text-xs leading-5 text-amber-700">
+                  当前是回环地址（localhost / 127.0.0.1 / ::1），手机 App 可能无法打开；如需手机
+                  访问，请把服务端 PUBLIC_URL 配成手机可达的地址。
+                </p>
+              )}
+            </div>
+          </section>
 
           <section className="overflow-hidden rounded-2xl bg-background shadow-sm">
             <div className="flex items-center gap-2 px-4 pb-2 pt-4">

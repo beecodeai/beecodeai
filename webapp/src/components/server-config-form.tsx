@@ -158,7 +158,12 @@ export function ServerConfigForm({
           <div key={item.key} className="border-t border-border px-4 py-3">
             <div className="mb-2 flex items-baseline justify-between gap-2">
               <span className="text-sm font-medium">{item.label}</span>
-              <span className="text-xs text-muted-foreground">来自{sourceLabel[item.source]}</span>
+              {/* 值为空说明没有默认值可沿用：再标「来自默认值」会让人误以为存在默认密钥。 */}
+              {item.value !== '' && (
+                <span className="text-xs text-muted-foreground">
+                  来自{sourceLabel[item.source]}
+                </span>
+              )}
             </div>
             <div className="relative">
               <Input

@@ -241,11 +241,10 @@ describe('Computer health pages', () => {
       ],
     })
     api.giteaStatus.mockResolvedValue({
-      configured: false,
-      teaInstalled: false,
-      teaLoginConfigured: false,
-      gitIdentityConfigured: false,
-      warnings: [],
+      status: 'not-configured',
+      tea: 'missing',
+      gitIdentity: 'unset',
+      messages: [],
     })
     close.mockResolvedValue({ closed: true })
   })
