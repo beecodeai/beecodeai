@@ -2,4 +2,3 @@
 git-commit.txt export-subst
 # Windows 批处理必须 CRLF：LF 会让 cmd.exe 拆坏多行 if/括号块（run.cmd 实测）。
 *.cmd text eol=crlf
-*.bat text eol=crlf
