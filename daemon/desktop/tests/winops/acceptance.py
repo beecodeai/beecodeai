@@ -862,6 +862,7 @@ def click_containing_any(r, text, timeout=15):
     if not text:
         raise Fail("click_containing_any: empty text")
     deadline = time.time() + timeout
+    disabled = []
     while time.time() < deadline:
         candidates = []
         for ct in ("Button", "ListItem", "Hyperlink"):
@@ -870,8 +871,14 @@ def click_containing_any(r, text, timeout=15):
                 if e is None:
                     break
                 name = e.text or ""
-                if text in name and e.enabled:
-                    candidates.append((name, e))
+                if text in name:
+                    if e.enabled:
+                        candidates.append((name, e))
+                    else:
+                        try:
+                            disabled.append((name, tuple(e.rect())))
+                        except Exception:
+                            disabled.append((name, None))
         # 精确匹配优先（如模型 id dsmodel 不能被 dsmodel-xxx 抢先）
         for name, e in candidates:
             if name.strip() == text:
@@ -881,6 +888,9 @@ def click_containing_any(r, text, timeout=15):
             r.invoke_element(candidates[0][1], text)
             return True
         time.sleep(1)
+    if disabled:
+        raise Fail("no enabled control containing %r; found but disabled: %s"
+                   % (text, disabled[:3]))
     raise Fail("no control containing %r" % text)
 
 
