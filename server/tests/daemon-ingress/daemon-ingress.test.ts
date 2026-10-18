@@ -617,3 +617,83 @@ it('materializes assets by ID and redacts their secrets from logs', async () => 
   expect(output).not.toContain('file-canary')
   expect(output).not.toContain('DO_NOT_LOG')
 })
+
+describe('daemon/session/contextReset', () => {
+  const request = (overrides: Record<string, unknown> = {}) => ({
+    sessionId: 1,
+    taskId: 1,
+    agentId: 1,
+    compactionCount: 2,
+    contextWindow: null,
+    reloadEstimate: null,
+    ...overrides,
+  })
+
+  // fixture 直插显式 id，需把序列推到当前最大值，否则 planner 的 default id 会与 id=1 冲突。
+  async function syncSessionSequence(): Promise<void> {
+    await target.client.query(
+      `SELECT setval(pg_get_serial_sequence('sessions','id'), (SELECT COALESCE(MAX("id"), 1) FROM "sessions"))`,
+    )
+  }
+
+  async function sessionRows(): Promise<
+    Array<{ id: number; desiredState: string; desiredReason: string | null }>
+  > {
+    const result = await target.client.query(
+      'SELECT "id","desiredState","desiredReason" FROM "sessions" ORDER BY "id"',
+    )
+    return result.rows as Array<{ id: number; desiredState: string; desiredReason: string | null }>
+  }
+
+  it('S active → reset：旧 S ended/abandon，强制新建 N（不复用）', async () => {
+    await fixture()
+    await syncSessionSequence()
+    const res = await rpc('daemon/session/contextReset', request())
+    expect(res.response.status).toBe(200)
+    expect(res.body.status).toBe('reset')
+    expect(res.body.oldSessionId).toBe(1)
+    const newId = res.body.newSessionId as number
+    expect(newId).not.toBe(1)
+
+    const rows = await sessionRows()
+    expect(rows.find((r) => r.id === 1)).toMatchObject({
+      desiredState: 'ended',
+      desiredReason: 'abandon',
+    })
+    expect(rows.filter((r) => r.desiredState === 'active').map((r) => r.id)).toEqual([newId])
+  })
+
+  it('S 已 ended 且有 active N → already_ended（幂等，不重复建）', async () => {
+    await fixture()
+    await syncSessionSequence()
+    const first = await rpc('daemon/session/contextReset', request())
+    const second = await rpc('daemon/session/contextReset', request())
+    expect(second.body.status).toBe('already_ended')
+    expect(second.body.newSessionId).toBe(first.body.newSessionId)
+    const rows = await sessionRows()
+    expect(rows.filter((r) => r.desiredState === 'active')).toHaveLength(1)
+  })
+
+  it('task 已关 → not_applicable：不碰 S、不建 N', async () => {
+    await fixture()
+    await syncSessionSequence()
+    await target.client.query(`UPDATE "tasks" SET "status" = 'closed' WHERE "id" = 1`)
+    const res = await rpc('daemon/session/contextReset', request())
+    expect(res.body.status).toBe('not_applicable')
+    const rows = await sessionRows()
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ id: 1, desiredState: 'active' })
+  })
+
+  it('S 已 ended 且无 active N（他人结束）→ not_applicable：不建 N', async () => {
+    await fixture()
+    await syncSessionSequence()
+    await target.client.query(
+      `UPDATE "sessions" SET "desiredState" = 'ended', "desiredReason" = 'close' WHERE "id" = 1`,
+    )
+    const res = await rpc('daemon/session/contextReset', request())
+    expect(res.body.status).toBe('not_applicable')
+    const rows = await sessionRows()
+    expect(rows).toHaveLength(1)
+  })
+})
