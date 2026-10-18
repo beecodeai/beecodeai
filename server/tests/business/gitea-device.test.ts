@@ -325,6 +325,8 @@ describe('computer/giteaConfigure', () => {
     )
     expect(daemon.requests.map((request) => request.path)).toEqual(['/api/daemon/gitea/status'])
     expect(JSON.parse(daemon.requests[0]?.body ?? '{}').giteaUrl).toBeUndefined()
+    const after = await latestAuditAfter('computer/giteaConfigure')
+    expect(after?.messages).toContain('error:gitea_not_configured')
   })
 
   it('denies a member who is not the device owner', async () => {
@@ -410,7 +412,7 @@ describe('computer/giteaClear', () => {
     expect(body.status).toBe('not-configured')
     const warning = messages(body).find((entry) => entry.code === 'gitea_token_not_revoked')
     expect(warning?.level).toBe('warning')
-    expect(warning?.message).toContain('撤销')
+    expect(warning?.message).toContain('撤销 Gitea 令牌失败')
   })
 
   it('does not warn when there is no token to revoke', async () => {
@@ -545,6 +547,8 @@ describe('computer/giteaConfigure failures', () => {
     expect(messages(body)).toContainEqual(
       expect.objectContaining({ level: 'error', code: 'gitea_config_incomplete' }),
     )
+    const after = await latestAuditAfter('computer/giteaConfigure')
+    expect(after?.messages).toContain('error:gitea_config_incomplete')
   })
 
   it('returns gitea_token_create_failed when token creation fails', async () => {
@@ -610,6 +614,8 @@ describe('computer/giteaClear extra failures', () => {
       expect.objectContaining({ level: 'error', code: 'gitea_config_incomplete' }),
     )
     expect(daemon.requests.map((request) => request.path)).toEqual(['/api/daemon/gitea/status'])
+    const after = await latestAuditAfter('computer/giteaClear')
+    expect(after?.messages).toContain('error:gitea_config_incomplete')
   })
 
   it('does not warn when the Gitea user does not exist', async () => {

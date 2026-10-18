@@ -823,3 +823,28 @@ describe('tea install', () => {
     }
   })
 })
+
+describe('git identity write failure', () => {
+  it('reports gitea_git_identity_failed and does not overwrite when a git config write fails', async () => {
+    const home = tempHome()
+    try {
+      writeFileSync(join(home, '.gitconfig'), '[user]\n\temail = alice@example.com\n')
+      const original = readFileSync(join(home, '.gitconfig'), 'utf8')
+      mkdirSync(join(home, '.local', 'bin'), { recursive: true })
+      writeFileSync(
+        join(home, '.local', 'bin', 'git'),
+        '#!/bin/sh\nif [ "$1" = "config" ] && [ "$2" = "--global" ] && [ "$3" = "--get" ]; then\n  if [ "$4" = "user.email" ]; then echo "alice@example.com"; exit 0; fi\n  exit 1\nfi\nexit 2\n',
+        { mode: 0o755 },
+      )
+      const options = offlineOptions(home)
+      await startGiteaConfigure(configureInput(), options)
+      const status = await settle(options)
+      const warning = status.messages.find((m) => m.code === 'gitea_git_identity_failed')
+      expect(warning?.level).toBe('warning')
+      // 写失败时不得改动/覆盖原有 .gitconfig
+      expect(readFileSync(join(home, '.gitconfig'), 'utf8')).toBe(original)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+})
