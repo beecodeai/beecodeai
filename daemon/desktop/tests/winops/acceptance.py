@@ -1382,23 +1382,45 @@ def run_llm(r, args):
 
     def edit_agent():
         # 先到「我的」，dump 后按行真实鼠标点「智能体」。
-        click_containing_any(r, "我的")
-        time.sleep(1.5)
-        r.shot("llm-me-page")
-        r.controls("me-page")
-        click_row(r, "智能体", timeout=10)
-        # 等 Agent 列表出现（创建智能体按钮）
-        deadline = time.time() + 20
-        ok = False
-        while time.time() < deadline:
-            if r.try_find(name="创建智能体", control_type="Button", timeout=1) is not None:
-                ok = True
+        # 关掉可能的 sheet/toast，dump 左栏；重试进入 Agent 列表。
+        try:
+            Keyboard.press("escape")
+        except Exception:
+            pass
+        time.sleep(0.8)
+        r.shot("llm-agent-entry")
+        nav = r.controls("nav")
+        nav_names = [(b.get("name") or "").strip() for b in nav.get("buttons", [])]
+        reached = False
+        for attempt in range(3):
+            try:
+                click_row(r, "智能体", timeout=6)
+            except Fail:
+                try:
+                    click_row(r, "我的", timeout=6)
+                    time.sleep(1.2)
+                    r.shot("llm-me-page")
+                    r.controls("me-page")
+                    click_row(r, "智能体", timeout=6)
+                except Fail:
+                    pass
+            deadline = time.time() + 10
+            while time.time() < deadline:
+                if r.try_find(name="创建智能体", control_type="Button", timeout=1) is not None:
+                    reached = True
+                    break
+                time.sleep(0.5)
+            if reached:
                 break
-            time.sleep(0.5)
+            try:
+                Keyboard.press("escape")
+            except Exception:
+                pass
+            time.sleep(0.6)
         r.shot("llm-agents")
         r.controls("agents-page")
-        if not ok:
-            raise Fail("agent list not shown after click: %r" % read_page_text(r.window)[:200])
+        if not reached:
+            raise Fail("agent list not reached; nav=%r; page=%r" % (nav_names, read_page_text(r.window)[:200]))
         # 列表项可能超出可视区，用 UIA invoke（真实坐标点在屏外会点空）。
         click_containing_any(r, args.conversation_agent, timeout=10)
         deadline = time.time() + 15
