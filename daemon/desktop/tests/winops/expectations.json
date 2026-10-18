@@ -1,0 +1,95 @@
+{
+  "version": 2,
+  "notes": "winops 真机验收步骤。acceptance.py 按这里 required/optional 聚合：required 非 pass → run.json.result=fail 且 exit 1；optional 可 skip。actions.jsonl 的 step 与 id 对齐。",
+  "phases": {
+    "t4": [
+      {
+        "id": "t4-login",
+        "desc": "登录/进入业务页",
+        "expected": "任务 nav 可用",
+        "optional": true
+      },
+      {
+        "id": "t4-nav-任务",
+        "desc": "业务页导航-任务",
+        "expected": "任务列表",
+        "optional": true
+      },
+      {
+        "id": "t4-nav-我的",
+        "desc": "业务页导航-我的",
+        "expected": "我的设置",
+        "optional": true
+      },
+      {
+        "id": "t4-control-panel-visible",
+        "desc": "控制面可见",
+        "expected": "需要配置/运行中/已停止/未安装"
+      },
+      {
+        "id": "t4-saved",
+        "desc": "有效 config code 保存并重启",
+        "expected": "运行中/已停止"
+      },
+      {
+        "id": "t4-connected",
+        "desc": "控制面 Server 连接",
+        "expected": "运行中 + 已连接"
+      },
+      {
+        "id": "t4-stop",
+        "desc": "停止",
+        "expected": "已停止"
+      },
+      {
+        "id": "t4-start",
+        "desc": "启动",
+        "expected": "运行中"
+      },
+      {
+        "id": "t4-restart",
+        "desc": "重启",
+        "expected": "运行中"
+      },
+      {
+        "id": "t4-quit",
+        "desc": "彻底退出",
+        "expected": "app 进程 0 + .quit marker + HKCU Run 删除"
+      }
+    ],
+    "t5": [
+      {
+        "id": "t5-login",
+        "desc": "登录/进入业务页",
+        "expected": "任务 nav 可用",
+        "optional": true
+      },
+      {
+        "id": "t5-open-task",
+        "desc": "打开置顶示例任务",
+        "expected": "任务详情",
+        "optional": true
+      },
+      {
+        "id": "t5-save-dialog",
+        "desc": "附件下载 → 另存为 → 文件落盘",
+        "expected": "t5-download.zip 内容 == T5_DOWNLOAD_FIXTURE_V1(22B)"
+      },
+      {
+        "id": "t5-export-pdf",
+        "desc": "md 预览 → 更多操作 → 导出 PDF",
+        "expected": "打印窗口或打印中文本"
+      },
+      {
+        "id": "t5-external-embedded",
+        "desc": "t5-link → 访问网页 → 内嵌 webview 窗口",
+        "expected": "link 窗口 title=server host（当前产品 bug：open_webview 未建窗）"
+      },
+      {
+        "id": "t5-external-browser",
+        "desc": "model-selector 内置模型 tab → 登录/切换 CodeBuddy → 国内站 → 系统浏览器",
+        "expected": "open_external 打开系统 Edge 窗口"
+      }
+    ]
+  }
+}
