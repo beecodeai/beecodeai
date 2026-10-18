@@ -44,3 +44,18 @@ node daemon/desktop/tests/gui/run.mjs
   T4 按约束不改业务页）；是否接受由负责人决定。
 - **未覆盖**（需 daemon 安装到 GUI 可见的 data root）：控制面「运行中/已连接」、start/stop/restart 成功、
   成功保存配置码、彻底退出。这些在 daemon 未安装时显示「需要配置」，不作为通过证据。
+
+## 验收矩阵（T4）
+
+| 层 | 环境 | 覆盖 | 状态 |
+|---|---|---|---|
+| Linux 快速层 | 真实 acceptance Server seed + xvfb + tauri-driver + WebKitWebDriver + WebdriverIO | 唯一 `desktop-nav`（Setup/登录/业务）；gate 置灰；`/desktop` 与任务详情 last-route reload；768/375 无 body 双滚动条 | **自动断言通过**（只代表 Linux 层） |
+| Windows 真实层 | session 1 真机 + **devtools harness 构建**（非生产包） | 控制面「运行中/已连接」、buildId 一致（15424） | **真机截图通过**；WebDriver attach 未跑通 |
+
+**Windows WebDriver attach：未跑通，另立工具任务，T4 不 claim Windows 自动化层通过。**
+- 已定位到：Edge 同机同参数能开 CDP 端口；Rust 运行时确认读到 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`；wry 链路无条件透传 `additional_browser_args`；但 Tauri app 的 WebView2 不开调试端口。
+- Tauri 2.11.5 未把 config `windows[].additionalBrowserArgs` 接线到 builder；`cargo tree` 单一 wry 0.55.1 / tauri-runtime-wry 2.11.4 / tauri 2.11.5。
+
+**Windows 截图口径**：来自 **devtools harness 构建** 的 app；session 1 内真机 `CopyFromScreen`，**不是** WebDriver 断言。初始路由 env `BEECODEAI_DESKTOP_INITIAL_ROUTE` 仅在该构建注入（`gui/mod.rs` 里 `#[cfg(any(debug_assertions, feature = "devtools"))]`），**生产包绝不注入**。
+
+**Windows 缺口**（随 attach 工具任务或后续 UI 自动化）：业务页、登录、save/stop/start/restart/quit 的真机截图；WebView2 对合成鼠标/键盘输入不响应，交互态未取到。

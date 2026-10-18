@@ -324,7 +324,9 @@ pub fn run(start_hidden: bool) {
                     window_builder = window_builder.additional_browser_args(&extra);
                 }
             }
-            // 仅 GUI harness（devtools 构建）：注入初始路由便于真机截图；生产不设此 env。
+            // 仅 devtools/harness 构建：注入初始路由便于真机截图；
+            // 生产构建该分支不编译（且生产不设该 env），绝不注入。
+            #[cfg(any(debug_assertions, feature = "devtools"))]
             if let Ok(route) = std::env::var("BEECODEAI_DESKTOP_INITIAL_ROUTE") {
                 if route.starts_with('/') {
                     let script = format!(
