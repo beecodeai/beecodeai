@@ -7,6 +7,6 @@ afterEach(() => {
 
 describe('control-plane guard', () => {
   it('非桌面调用被守卫拒绝，不加载 @tauri-apps/api', async () => {
-    await expect(controlPlane.status()).rejects.toThrow('控制面仅在桌面端可用')
+    await expect(controlPlane.status()).rejects.toThrow('该能力仅在桌面端可用')
   })
 })

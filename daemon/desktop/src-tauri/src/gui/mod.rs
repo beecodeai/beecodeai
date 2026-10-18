@@ -10,6 +10,7 @@ use tauri::Manager;
 use crate::host::http::{Transport, UreqTransport};
 use crate::host::paths::{adjacent_daemon, app_root, data_root_for, deployment, quit_marker_path};
 use crate::host::probe::{probe_local_daemon, LocalDaemonStatus};
+use crate::platform::download::{download_to_path, sanitize_filename};
 use crate::platform::hidden_command;
 
 static STARTUP_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
@@ -277,6 +278,90 @@ fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// 仅 devtools/debug 构建：GUI harness 用固定目录跳过保存对话框。
+fn harness_save_dir() -> Option<std::path::PathBuf> {
+    #[cfg(any(debug_assertions, feature = "devtools"))]
+    {
+        if let Ok(dir) = std::env::var("BEECODEAI_DESKTOP_HARNESS_SAVE_DIR") {
+            let trimmed = dir.trim();
+            if !trimmed.is_empty() {
+                return Some(std::path::PathBuf::from(trimmed));
+            }
+        }
+    }
+    None
+}
+
+/// 选择保存路径：harness 缝隙写固定目录；生产弹原生保存对话框。None=用户取消。
+fn pick_save_path(filename: &str) -> Option<std::path::PathBuf> {
+    let safe_name = sanitize_filename(filename);
+    if let Some(dir) = harness_save_dir() {
+        let _ = fs::create_dir_all(&dir);
+        return Some(dir.join(safe_name));
+    }
+    rfd::FileDialog::new().set_file_name(&safe_name).save_file()
+}
+
+/// 只接受 http(s)，避免用系统能力打开任意 scheme。
+fn validate_http_url(url: &str) -> Result<(), String> {
+    let lowered = url.trim().to_ascii_lowercase();
+    if lowered.starts_with("http://") || lowered.starts_with("https://") {
+        Ok(())
+    } else {
+        Err("仅支持 http/https 链接".to_owned())
+    }
+}
+
+#[tauri::command(async)]
+fn save_file(filename: String, text: String) -> Result<Option<String>, String> {
+    let Some(path) = pick_save_path(&filename) else {
+        return Ok(None);
+    };
+    fs::write(&path, text.as_bytes()).map_err(|error| format!("保存失败：{error}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+#[tauri::command(async)]
+fn download_file(url: String, filename: String) -> Result<Option<String>, String> {
+    validate_http_url(&url)?;
+    let Some(path) = pick_save_path(&filename) else {
+        return Ok(None);
+    };
+    download_to_path(&url, &path, DOWNLOAD_TIMEOUT)
+        .map_err(|error| format!("下载失败：{error}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+#[tauri::command(async)]
+fn open_webview(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    validate_http_url(&url)?;
+    let parsed: tauri::Url = url
+        .parse()
+        .map_err(|error| format!("链接格式无效：{error}"))?;
+    if let Some(window) = app.get_webview_window("link") {
+        window.navigate(parsed).map_err(|error| error.to_string())?;
+        let _ = window.show();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+    let title = parsed.host_str().unwrap_or("链接").to_owned();
+    tauri::WebviewWindowBuilder::new(&app, "link", tauri::WebviewUrl::External(parsed))
+        .title(title)
+        .inner_size(1024.0, 768.0)
+        .resizable(true)
+        .build()
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn open_external(url: String) -> Result<(), String> {
+    validate_http_url(&url)?;
+    open::that_detached(&url).map_err(|error| format!("打开失败：{error}"))
+}
+
 pub fn run(start_hidden: bool) {
     if manual_open_clears_quit_marker(start_hidden) {
         let _ = fs::remove_file(quit_marker_path());
@@ -388,9 +473,12 @@ pub fn run(start_hidden: bool) {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // 只有主窗口的「关闭」= 最小化到托盘；link 等辅助窗口按普通窗口关闭。
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -399,7 +487,11 @@ pub fn run(start_hidden: bool) {
             start_daemon,
             stop_daemon,
             restart_daemon,
-            quit_daemon
+            quit_daemon,
+            save_file,
+            download_file,
+            open_webview,
+            open_external
         ])
         .run(tauri::generate_context!())
         .expect("error while running BeeCodeAI desktop");

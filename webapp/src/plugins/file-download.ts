@@ -13,7 +13,8 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { toast } from 'sonner'
 import { APP_ENV, deploymentDisplayName } from '@/constants/env'
-import { isCapacitor } from '@/utils/platform'
+import { tauriInvoke } from '@/services/tauri-invoke'
+import { isCapacitor, isTauri } from '@/utils/platform'
 
 export interface EnqueueDownloadOptions {
   /** Full HTTP URL to download */
@@ -26,7 +27,7 @@ export interface EnqueueDownloadOptions {
 
 export interface DownloadResult {
   downloadId: number
-  status: 'enqueued' | 'success' | 'failed'
+  status: 'enqueued' | 'success' | 'failed' | 'canceled'
   localUri?: string
   reason?: number
 }
@@ -180,6 +181,22 @@ export async function enqueueDownload(opts: EnqueueDownloadOptions): Promise<Dow
     if (Capacitor.getPlatform() === 'ios') return enqueueIosDownload(opts)
     return await getFileDownloadPlugin().enqueueDownload(opts)
   }
+  if (isTauri()) {
+    const filename = opts.filename ?? extractFilename(opts.url)
+    try {
+      const savedPath = await tauriInvoke<string | null>('download_file', {
+        url: opts.url,
+        filename,
+      })
+      if (savedPath === null) return { downloadId: -1, status: 'canceled' }
+      return { downloadId: -1, status: 'success', localUri: savedPath }
+    } catch (cause) {
+      const error = cause instanceof Error ? cause : new Error(String(cause))
+      console.error(error, '[file-download] desktop download failed')
+      toast.error('下载失败', { description: filename })
+      return { downloadId: -1, status: 'failed' }
+    }
+  }
   // Web：用隐藏 <a download> 触发下载。确认按钮点击后隔着一次异步签名请求，
   // window.open 会被部分浏览器弹窗拦截；同源 <a download> 不受影响。
   const anchor = document.createElement('a')
@@ -218,8 +235,14 @@ function saveWebText(text: string, filename: string): void {
  *
  * 与 enqueueDownload 不同：这里不经过 URL，内容由调用方直接提供。
  */
-export async function saveLocalText(text: string, filename: string): Promise<string> {
+export async function saveLocalText(text: string, filename: string): Promise<string | null> {
   const safeName = sanitizeFilename(filename)
+  if (isTauri()) {
+    const savedPath = await tauriInvoke<string | null>('save_file', { filename: safeName, text })
+    if (savedPath === null) return null
+    const basename = savedPath.split(/[/\\]/).pop()
+    return basename && basename.length > 0 ? basename : safeName
+  }
   if (!isCapacitor()) {
     saveWebText(text, safeName)
     return safeName
@@ -268,6 +291,7 @@ function saveWebBinary(base64: string, filename: string, mimeType: string): void
  */
 /** 保存位置的人话说明（供调用方统一 toast，各平台文案不同）。 */
 export function localBinaryLocationLabel(): string {
+  if (isTauri()) return '你选择的位置'
   if (!isCapacitor()) return '浏览器下载'
   // 位置是用户找到文件的唯一线索，保留完整路径；去掉与后文重复的「文件 App →」前缀。
   if (Capacitor.getPlatform() === 'ios') return IOS_DOWNLOAD_LOCATION

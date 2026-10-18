@@ -21,7 +21,8 @@ describe('Windows desktop build', () => {
 
   test('enables the gui feature for the Windows release build', async () => {
     assert.ok(script.includes('"--features"'))
-    assert.ok(script.includes('"gui"'))
+    // gui 特性以单引号传入，且 devtools 构建为 'gui,devtools'。
+    assert.match(script, /['"]gui(,devtools)?['"]/)
   })
 
   test('runs makensis as the current user so build outputs are not root-owned', async () => {
@@ -41,6 +42,13 @@ describe('Windows desktop build', () => {
     assert.ok(webappBuildIndex > repoRootIndex)
     assert.ok(script.includes('BEECODEAI_BUILD_ID: buildId'))
     assert.ok(!script.includes("await run('npm', ['run', 'build'])"))
+  })
+
+  test('injects the deployment app env before building the embedded webapp', async () => {
+    const appEnvIndex = script.indexOf('process.env.BEECODEAI_APP_ENV = deployment')
+    const webappBuildIndex = script.indexOf("run('npm', ['--prefix', join(repoRoot, 'webapp'), 'run', 'build']")
+    assert.ok(appEnvIndex >= 0)
+    assert.ok(webappBuildIndex > appEnvIndex)
   })
 
   test('writes stable release filenames instead of builder absolute paths', async () => {

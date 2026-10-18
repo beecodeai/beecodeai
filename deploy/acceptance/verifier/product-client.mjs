@@ -190,4 +190,39 @@ export class ProductClient {
     if (!response.ok) throw new Error(`Workfile download failed with HTTP ${response.status}`)
     return await response.text()
   }
+
+  /**
+   * 上传一个内存附件（multipart）并返回 Attachment。
+   * taskId 只设置读权限，不会把附件挂进任务内容；调用方仍需把
+   * mention://attachment/<id> 写进任务 description/comment，任务详情才有入口。
+   */
+  async uploadAttachment({ taskId, filename, content, mediaType = 'application/octet-stream' }) {
+    if (!this.token) throw new Error('Human Session token is required for attachment/upload')
+    const form = new FormData()
+    if (taskId !== undefined) form.append('taskId', String(taskId))
+    form.append('file', new Blob([content], { type: mediaType }), filename)
+    const response = await this.fetchImpl(`${this.serverUrl}/api/attachment/upload`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${this.token}` },
+      body: form,
+    })
+    let body
+    try {
+      body = await response.json()
+    } catch (error) {
+      throw new AcceptanceInvalidError(
+        `attachment/upload returned a non-JSON response (${response.status})`,
+        { cause: error },
+      )
+    }
+    if (!response.ok) {
+      if (body && typeof body.code === 'string' && typeof body.message === 'string') {
+        const error = new Error(`${body.code}: ${body.message}`)
+        error.code = body.code
+        throw error
+      }
+      throw new AcceptanceInvalidError(`HttpError: HTTP ${response.status}`)
+    }
+    return body
+  }
 }
