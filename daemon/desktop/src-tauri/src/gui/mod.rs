@@ -309,6 +309,22 @@ pub fn run(start_hidden: bool) {
             show_main_window(app);
         }))
         .setup(move |app| {
+            // 窗口在 Rust 侧创建（config windows 为空）：GUI harness 下 tauri-driver 用
+            // WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS 注入 WebView2 调试端口，必须追加到
+            // additional_browser_args；生产不设该 env，行为与默认一致。
+            let mut window_builder =
+                tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
+                    .title("BeeCodeAI")
+                    .inner_size(1280.0, 800.0)
+                    .min_inner_size(360.0, 480.0)
+                    .resizable(true)
+                    .center();
+            if let Ok(extra) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+                if !extra.trim().is_empty() {
+                    window_builder = window_builder.additional_browser_args(&extra);
+                }
+            }
+            let _ = window_builder.build()?;
             if let Some(window) = app.get_webview_window("main") {
                 clamp_window_to_work_area(&window);
             }
