@@ -76,3 +76,62 @@
   - Edge 地址栏：UIA Edit，name「地址和搜索栏」（本机 auto_id view_1017）；页面 Document 不在 UIA 树，无 Document fallback。新增 msedge 进程多为 --type=renderer，只作佐证（creation time ≥ 点击时间）。
   - 验收环境前置：win11-test 默认浏览器 ProgId = MSEdgeHTM。
 - winops 的 UIA/EnumWindows 只能看 **session 1**：ssh 登录落在 session 0（Services），直接 ssh 跑探针看不到 app/Edge 窗口；探针要走计划任务 /IT 进 session 1（与 run.cmd 相同）。
+
+## llm 相位（真实 LLM Provider / 会话逐步验收）
+
+在干净部署 `t4llm` 上，用真实 Provider（credential 1 的 `dskey`/`dsurl_openai`/`dsurl_anthropic`/`dsmodel`）
+经桌面 UI 创建自配 Provider、自检三态、编辑 Agent 模型、发起真实会话，并截「实际模型」。
+
+    rem session 1 计划任务 /IT；一次 run.cmd llm 顺序执行全部 step（不要按 step 多次调用）
+    set BEECODEAI_SERVER_URL=http://198.51.100.10:19731
+    set BEECODEAI_APP_EXE=%LOCALAPPDATA%\BeeCodeAI-t4llm\beecodeai-desktop.exe
+    set WINOP_TITLE_RE=BeeCodeAI t4llm
+    set WINOP_OUT=<evidence>\llm
+    set WINOP_BUILD_ID=<安装后读回的 buildId>
+    set BEECODEAI_EMAIL=<验收账号>
+    set WINOP_SECRETS_FILE=<0600 KEY=VALUE>
+    set WINOP_PROVIDER_NAME=<唯一 Provider 名；重名会让「创建」按钮 disabled>
+    rem provenance 元数据（可全给；缺省从环境读）
+    set WINOP_PRODUCED_BY_TASK_ID=44071
+    set WINOP_PRODUCED_BY_SESSION_ID=<44071 session>
+    set WINOP_INTEGRATION_HEAD=<构建时 git rev-parse HEAD>
+    set WINOP_VERSION=<winops 版本>
+    set WINOP_HANDOFF_MANIFEST=<绝对路径 manifest.json>
+    set WINOP_ENV_PROCESS_ID=<env pid>
+    set WINOP_ENV_STARTED_BY_TASK_ID=44206
+    set WINOP_ENV_START_COMMAND=<environment start 命令>
+    set WINOP_WEBAPP_URL=<webapp url>
+    set WINOP_DAEMON_URL=<daemon url>
+    set WINOP_DATABASE_NAME=<db>
+    set WINOP_BUILD_ID_HEAD_RAW=<git rev-parse HEAD 原始输出>
+    set WINOP_BUILD_ID_READBACK=<--version 读回>
+    set WINOP_SCHEDULED_TASK_ACTION_RAW=<Get-ScheduledTask ... Actions 原始输出>
+    set WINOP_HARNESS_SHA256=<acceptance.py/run.cmd sha256（最终 head 口径）>
+    set WINOP_APP_BUILD_COMMIT=<app 构建 commit（buildId 后缀）>
+    set WINOP_APP_BUILD_COMMIT_IS_ANCESTOR=true
+    set WINOP_VPK_PATH=daemon/desktop/.toolchain/vpk/vpk
+    set WINOP_VPK_VERSION=<vpk --help 首行>
+    set WINOP_VPK_SHA256=<vpk sha256>
+    set WINOP_START_DEPLOYMENT=t4llm
+    set WINOP_PREFLIGHT_JSON=<44071 preflight 结果 JSON>
+    run.cmd llm
+
+> `WINOP_*` 只用于 provenance 记录，不是 secret；secret 仅在 `WINOP_SECRETS_FILE` 与运行时 env。
+> 交接 sha256：`acceptance.py` 以 **PR head 的 git blob（LF）** 为准（`git show <head>:<path> | sha256sum`）；
+> `run.cmd` 因 `.gitattributes` 的 `*.cmd text eol=crlf`，以 **checkout 的 CRLF** 为准（`git show <head>:<path> | sed "s/$/\r/" | sha256sum`）。
+> win11 上部署对应的同一份内容；run 目录留 `harness-<sha>.txt`（Windows `Get-FileHash` 原始输出）供复核。
+> 校准 commit 会再动 `acceptance.py`，被测 app 的 `buildId` 不会变：provenance 里 `appBuildCommit` = buildId 后缀，
+> `appBuildCommitIsAncestorOfHead=true` 表明它是最终 head 的祖先；`harnessSha256` 取**最终 head** 的版本。
+> 「head ≠ appBuildCommit 后缀」是预期，不是错误。
+
+- `WINOP_SECRETS_FILE`（0600，必填）：`WINOP_PROVIDER_API_KEY`/`BEECODEAI_PASSWORD`/`dsurl_openai`/`dsurl_anthropic`/`dsmodel`。
+  run.cmd 在 **app 启动后**用 `for /f` 读入 driver env 并**立即删除**该文件；secret 不进 argv、app 不继承。
+  secrets 文件必须在 app 启动前就在 win11 且 ACL 限定（用户 profile 私有）；run.cmd 读后即删，失败路径同样删除。
+- 模型 ID 用 `dsmodel` 的**值 M**；自检失败态用 `<M>-nonexistent-check`（网关不存在的 model id，真实 4xx）。
+- `llm-selftest-running` 是 optional（点击后快速连拍）；required 进行中证据是 `llm-turn-running`。
+- 「回复 + 实际模型」分两张连续截图（会话信息是底部 Drawer，会盖住对话）：`llm-turn-success` + `llm-session-model`。
+- `--only <step>` 只用于对**同一个已启动 app** 的单步调试；不作为证据跑接口（run.cmd 每次都重启 app）。
+- **密钥安全**：`set_text(secret=True)` 的 log/stdout/异常只记 `<redacted len=N>`；文本产物门禁由 `secret_gate`
+  在 run 结束扫描 `actions.jsonl`/`run.json`/`*.log`（PNG 不适用，靠禁点「查看」+ 人工逐张看）。
+- `provenance.json` 与 `run.json` 同目录产出；`toolchain.vpk` 记录 pinned vpk 路径/版本/sha256。
+- win11 上是**拷贝**而非 git checkout；跑前必须 `sha256sum` 核对 `acceptance.py`/`run.cmd` 与 PR head 一致。

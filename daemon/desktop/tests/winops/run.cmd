@@ -1,8 +1,10 @@
 @echo off
 setlocal
-rem Usage (session 1 scheduled task /IT): run.cmd t4 ^| t5 ^| all
-rem Required env: BEECODEAI_EMAIL, BEECODEAI_PASSWORD (t4 also BEECODEAI_CONFIG_CODE; t5/all also WINOP_PDF_MODE)
-rem Optional env: BEECODEAI_SERVER_URL, BEECODEAI_APP_EXE, WINOP_OUT, WINOP_TITLE_RE, WINOP_PDF_MODE, BEECODEAI_DESKTOP_HARNESS_SAVE_DIR, WINOP_BUILD_ID, PYTHONPATH
+rem Usage (session 1 scheduled task /IT): run.cmd t4 ^| t5 ^| all ^| llm
+rem Required env: BEECODEAI_EMAIL, BEECODEAI_PASSWORD (t4 also BEECODEAI_CONFIG_CODE; t5/all also WINOP_PDF_MODE; llm also WINOP_SECRETS_FILE)
+rem Optional env: BEECODEAI_SERVER_URL, BEECODEAI_APP_EXE, WINOP_OUT, WINOP_TITLE_RE, WINOP_PDF_MODE, BEECODEAI_DESKTOP_HARNESS_SAVE_DIR, WINOP_BUILD_ID, WINOP_ONLY, PYTHONPATH
+rem llm：WINOP_SECRETS_FILE（0600 KEY=VALUE，含 WINOP_PROVIDER_API_KEY/BEECODEAI_PASSWORD/dsurl_*/dsmodel）
+rem   在 app 启动后由 run.cmd 用 for /f 读入 env，读完立即删除；secret 不进 argv、app 不继承。
 set PHASE=%~1
 if "%PHASE%"=="" set PHASE=t4
 if "%PHASE%"=="t5" if "%WINOP_PDF_MODE%"=="" set WINOP_MISSING=1
@@ -26,14 +28,27 @@ powershell -NoProfile -Command "Get-Process beecodeai-desktop -ErrorAction Silen
 timeout /t 2 /nobreak >nul
 set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-renderer-accessibility
 start "" "%BEECODEAI_APP_EXE%"
-timeout /t 16 /nobreak >nul
+rem 首次运行（新 WebView2 profile）窗口可能 40s+ 才出现；先等 30s，之后 acceptance.py 还会等到窗口。
+timeout /t 30 /nobreak >nul
+rem llm：app 已启动，此时才把 0600 secret 文件读进 driver env，读完即删（有别于上面的 app env）。
+set ONLY_ARG=
+if not "%WINOP_ONLY%"=="" set ONLY_ARG=--only %WINOP_ONLY%
+if "%PHASE%"=="llm" (
+  if "%WINOP_SECRETS_FILE%"=="" (
+    echo WINOP_SECRETS_FILE is required for llm
+    exit /b 2
+  )
+  for /f "usebackq tokens=1,* delims==" %%A in ("%WINOP_SECRETS_FILE%") do set "%%A=%%B"
+  del /f /q "%WINOP_SECRETS_FILE%" >nul 2>&1
+)
 python "%~dp0acceptance.py" --phase %PHASE% --out "%WINOP_OUT%" ^
   --title-re "%WINOP_TITLE_RE%" ^
   --build-id "%WINOP_BUILD_ID%" ^
   --app-exe "%BEECODEAI_APP_EXE%" ^
   --server-url "%BEECODEAI_SERVER_URL%" ^
-  --email "%BEECODEAI_EMAIL%" --password "%BEECODEAI_PASSWORD%" ^
+  --email "%BEECODEAI_EMAIL%" ^
   --config-code "%BEECODEAI_CONFIG_CODE%" ^
+  %ONLY_ARG% ^
   %PDF_ARG%
 echo EXIT=%ERRORLEVEL%
 exit /b %ERRORLEVEL%
