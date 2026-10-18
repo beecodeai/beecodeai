@@ -1586,7 +1586,7 @@ def run_llm(r, args):
         # 会话信息入口在会话头部（agent 名/状态/上下文），不是任务成员 chip。
         trigger = None
         for nm in names:
-            if "运行中" in nm or "已停止" in nm or "上下文" in nm or "Context" in nm:
+            if any(k in nm for k in ("运行中", "已停止", "空闲", "上下文", "Context")):
                 trigger = nm
                 break
         if trigger is None:
@@ -1596,11 +1596,12 @@ def run_llm(r, args):
                     break
         if trigger is None:
             raise Fail("session header trigger not found; buttons=%r" % names)
+        # 头部是 div onClick，UIA invoke 可能不触发；用真实鼠标点。
         try:
+            click_row(r, trigger, timeout=8)
+        except Fail:
             click_containing_any(r, trigger, timeout=8)
-        except Fail as ex:
-            raise Fail("session header click failed (%r): %s" % (trigger, ex))
-        hit = wait_screen_text(r, ["实际模型"], timeout=15)
+        hit = wait_screen_text(r, ["实际模型"], timeout=25)
         r.shot("llm-session-model")
         if hit is None:
             raise Fail("session info sheet not opened (clicked=%r): %r"
