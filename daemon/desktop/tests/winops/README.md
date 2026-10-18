@@ -90,6 +90,7 @@
     set WINOP_BUILD_ID=<安装后读回的 buildId>
     set BEECODEAI_EMAIL=<验收账号>
     set WINOP_SECRETS_FILE=<0600 KEY=VALUE>
+    set WINOP_PROVIDER_NAME=<唯一 Provider 名；重名会让「创建」按钮 disabled>
     rem provenance 元数据（可全给；缺省从环境读）
     set WINOP_PRODUCED_BY_TASK_ID=44071
     set WINOP_PRODUCED_BY_SESSION_ID=<44071 session>
