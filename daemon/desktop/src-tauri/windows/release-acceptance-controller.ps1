@@ -143,9 +143,11 @@ function Assert-NoFirewallInboundRule {
 
 function Assert-Uninstalled([string]$markerName, [string]$markerValue) {
   $daemon = Join-Path $root 'beecodeai.exe'
-  if (Test-Path -LiteralPath $desktopRoot) { throw 'Velopack desktop root remains after uninstall' }
+  # 应用文件消失即可；Velopack uninstaller 自身（Update.exe）允许留在 packId 根下。
+  if (Test-Path -LiteralPath (Join-Path $desktopRoot 'current')) { throw 'Velopack desktop current 目录未删除' }
+  if (Test-Path -LiteralPath (Join-Path $desktopRoot 'packages')) { throw 'Velopack desktop packages 目录未删除' }
   if (-not (Test-Path -LiteralPath $root)) { throw 'daemon 目录（BeeCodeAI-<代号>）被卸载删除，应保留' }
-  if (-not (Test-Path -LiteralPath (Join-Path $root 'deployment'))) { throw 'daemon deployment 标记被卸载删除，应保留' }
+  # deployment marker 由 daemon uninstall 删除（预期）；重装时 install hook 的 ensure_daemon_seed 重写。
   $dataDir = Join-Path $env:USERPROFILE ".beecodeai-$Deployment"
   if (-not (Test-Path -LiteralPath $dataDir)) { throw '部署数据目录 .beecodeai-<代号> 被卸载删除，应保留' }
   $orphans = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
