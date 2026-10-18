@@ -1417,12 +1417,12 @@ def run_llm(r, args):
         names = [(b.get("name") or "").strip() for b in info.get("buttons", [])]
         model_name = None
         for nm in names:
-            if "模型" in nm and nm != "模型" and ("·" in nm or "dsmodel" in nm):
+            if "·" in nm or nm.startswith("自配") or nm.startswith("内置"):
                 model_name = nm
                 break
         if model_name is None:
             for nm in names:
-                if "模型" in nm and nm != "模型":
+                if "DeepSeek" in nm or "dsmodel" in nm:
                     model_name = nm
                     break
         if model_name is None:
