@@ -102,6 +102,16 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/**
+ * 用户可见 message 只留短句；原始 error（含命令与绝对路径）只进 daemon 日志，
+ * 用 `beecodeai daemon logs` 查看。tea 的 token 只经 env 传入、不在 argv；
+ * secret 仅对 stderr 回显做兜底脱敏。
+ */
+function logGiteaFailure(scene: string, error: unknown, secret?: string): void {
+  const detail = messageOf(error)
+  console.warn(`[gitea] ${scene}: ${secret ? detail.replaceAll(secret, '[REDACTED]') : detail}`)
+}
+
 /** HOME 缺失时按 daemon 现有 Windows 口径回退 USERPROFILE / HOMEDRIVE+HOMEPATH。 */
 export function resolveHomeDir(environment: Readonly<Record<string, string>>): string | null {
   const home = environment.HOME?.trim()
@@ -566,7 +576,8 @@ async function ensureTea(
       return { teaBin: null, warning: unusableWarning + 'tea 安装后无法执行，请重试' }
     return { teaBin: resolved }
   } catch (error) {
-    return { teaBin: null, warning: unusableWarning + 'tea 安装失败：' + messageOf(error) }
+    logGiteaFailure('tea 安装失败', error)
+    return { teaBin: null, warning: unusableWarning + 'tea 安装失败，请重试或升级 Daemon' }
   }
 }
 
@@ -817,10 +828,11 @@ async function runConfigureTask(
       0o600,
     )
   } catch (error) {
+    logGiteaFailure('写入 .netrc 失败', error)
     return finish({
       level: 'error',
       code: 'gitea_daemon_configure_failed',
-      message: `配置失败：写入 .netrc 失败：${messageOf(error)}`,
+      message: '配置失败：写入 .netrc 失败，请重试',
     })
   }
 
@@ -869,11 +881,12 @@ async function runConfigureTask(
       }
     }
   } catch (error) {
+    logGiteaFailure('设置全局 git 身份失败', error)
     if (isCurrent())
       slot.signals.warning = {
         level: 'warning',
         code: 'gitea_git_identity_failed',
-        message: `未找到 git 或设置全局 git 身份失败：${messageOf(error)}；安装 git 后重新配置`,
+        message: '未找到 git 或设置全局 git 身份失败；安装 git 后重新配置',
       }
   }
 
@@ -911,10 +924,11 @@ async function runConfigureTask(
       if (!loggedIn)
         slot.teaFailure = { code: 'gitea_tea_login_missing', detail: '登录未写入，请重试' }
     } catch (error) {
+      logGiteaFailure('tea 登录失败', error, input.token)
       if (isCurrent())
         slot.teaFailure = {
           code: 'gitea_tea_login_missing',
-          detail: `tea 登录失败：${messageOf(error)}`,
+          detail: 'tea 命令执行失败，请重试',
         }
     }
   } else if (!slot.teaFailure) {
@@ -970,7 +984,8 @@ export async function giteaClear(
         if (result.removed) await writeFileAtomicMode(netrcPath, result.content, 0o600)
       }
     } catch (error) {
-      notCleared.push(`.netrc 未清理：${messageOf(error)}`)
+      logGiteaFailure('.netrc 未清理', error)
+      notCleared.push('.netrc 未清理')
     }
   }
 
@@ -990,7 +1005,8 @@ export async function giteaClear(
           try {
             await runCommand(teaBin, ['login', 'delete', name], env, cwd, TEA_LOGIN_TIMEOUT_MS)
           } catch (error) {
-            notCleared.push(`tea 登录 ${name} 未删除：${messageOf(error)}`)
+            logGiteaFailure('删除 tea 登录失败', error)
+            notCleared.push(`tea 登录 ${name} 未删除`)
           }
         }
       } else if (configPath && raw !== null) {
@@ -1000,7 +1016,8 @@ export async function giteaClear(
       }
     }
   } catch (error) {
-    notCleared.push(`tea 登录未清理：${messageOf(error)}`)
+    logGiteaFailure('tea 登录未清理', error)
+    notCleared.push('tea 登录未清理')
   }
 
   const facts = await readFacts(input, env, platform, home, cwd)
