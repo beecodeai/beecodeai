@@ -16,6 +16,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -112,56 +113,144 @@ def all_windows():
     return res
 
 
-def child_windows(hwnd):
-    if not hwnd:
-        return []
-    try:
-        import win32gui
-    except Exception:
-        return []
-    res = []
-
-    def cb(h, _):
-        res.append(h)
-        return True
-
-    try:
-        win32gui.EnumChildWindows(hwnd, cb, None)
-    except Exception:
-        pass
-    return res
-
-
-def newest_pdf(dirs, since, timeout=120):
-    deadline = time.time() + timeout
-    while True:
-        best = None
-        for d in dirs:
-            try:
-                if not d.exists():
-                    continue
-                for f in d.rglob("*.pdf"):
-                    try:
-                        if f.stat().st_mtime < since:
-                            continue
-                    except Exception:
-                        continue
-                    if best is None or f.stat().st_mtime > best.stat().st_mtime:
-                        best = f
-            except Exception:
-                pass
-        if best is not None:
-            return best
-        if time.time() >= deadline:
-            return None
-        time.sleep(1)
-
-
 def host_of(url):
     try:
         return urlparse(url or "").hostname or ""
     except Exception:
         return ""
+
+
+# --pdf-mode 决定 t5-export-pdf（harness 落盘）与 t5-export-dialog（entry 入口证据）哪个是 required。
+# T5 link 页面：正向命中任一文本视为「真实可渲染」。
+RENDER_MARKERS = ("艺爪编程", "登录艺爪编程", "任务", "我的")
+# 明确错误页形态；不用裸 '"code"'（真实页面含代码块会误伤）。
+ERROR_MARKERS = ("MethodNotFound", "Method not found", "无法访问", "ERR_", "This site can")
+PRINT_WINDOW_TITLE = "打印导出"
+PDF_TARGET_NAME = "t5-export.pdf"
+
+
+def looks_like_error_page(text):
+    t = (text or "").strip()
+    if any(k in t for k in ERROR_MARKERS):
+        return True
+    return t.startswith("{") and '"code"' in t and '"message"' in t
+
+
+def read_page_text(win):
+    """读窗口渲染页面的文本。
+
+    不能用 Window.find(control_type="Document")：WebView 外层 Document 的 value 是
+    源 URL，真正的页面文本在渲染 Document 的 TextPattern 里（见 44180 实测）。遍历所有
+    Document 节点，取最长的一段（页面正文通常比 URL 长）。
+    """
+    texts = []
+    try:
+        nodes = win.raw.descendants()
+    except Exception:
+        return ""
+    for node in nodes:
+        try:
+            if node.element_info.control_type != "Document":
+                continue
+        except Exception:
+            continue
+        try:
+            value = node.iface_text.DocumentRange.GetText(-1)
+            if value and value.strip():
+                texts.append(value.strip())
+        except Exception:
+            pass
+        try:
+            value = node.iface_value.CurrentValue
+            if value and str(value).strip():
+                texts.append(str(value).strip())
+        except Exception:
+            pass
+    if not texts:
+        return ""
+    texts.sort(key=len, reverse=True)
+    return texts[0]
+
+
+def find_owned_window(pid, title, timeout=15, found_attempts=6):
+    """按进程 + 精确标题找窗口；不匹配继续找，避免拍到 Edge/别的部署。"""
+    deadline = time.time() + timeout
+    while True:
+        for i in range(found_attempts):
+            try:
+                w = Desktop().find_window(title=title, found_index=i, timeout=1)
+            except Exception:
+                break
+            try:
+                if w.raw.process_id() == pid:
+                    return w
+            except Exception:
+                continue
+        if time.time() >= deadline:
+            raise Fail("no window title=%r owned by pid=%s within %ss" % (title, pid, timeout))
+        time.sleep(0.5)
+
+
+def wait_file_stable(path, timeout=120, interval=0.5):
+    """等文件出现且大小连续两次一致；返回稳定大小，超时 None。"""
+    deadline = time.time() + timeout
+    last = None
+    while time.time() < deadline:
+        try:
+            if path.is_file():
+                size = path.stat().st_size
+                if size > 0 and size == last:
+                    return size
+                last = size
+        except Exception:
+            pass
+        time.sleep(interval)
+    return None
+
+
+def pdf_page_info(data):
+    """返回 (page_count, media_box)；优先 raw scan，扫不到退 pypdf。"""
+    text = data.decode("latin-1", "replace")
+    pages = len(re.findall(r"/Type\s*/Page[^s]", text))
+    box = None
+    m = re.search(r"/MediaBox\s*\[\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)\s*\]", text)
+    if m:
+        box = [float(x) for x in m.groups()]
+    if pages == 0 or box is None:
+        try:
+            import io
+
+            from pypdf import PdfReader
+
+            reader = PdfReader(io.BytesIO(data))
+            pages = pages or len(reader.pages)
+            if box is None and reader.pages:
+                b = reader.pages[0].mediabox
+                box = [float(b.left), float(b.bottom), float(b.right), float(b.top)]
+        except Exception:
+            pass
+    return pages, box
+
+
+def assert_pdf_file(path):
+    data = path.read_bytes()
+    detail = {"file": str(path), "size": len(data)}
+    if not data.startswith(b"%PDF-"):
+        raise Fail("not a PDF (missing %%PDF- header): %s" % detail)
+    pages, box = pdf_page_info(data)
+    detail["pages"] = pages
+    detail["mediaBox"] = box
+    if pages < 1:
+        raise Fail("PDF has no page object: %s" % detail)
+    if box is None:
+        # 读不到 MediaBox 说明文件不可验（raw scan 与 pypdf 都失败）；不能跳过 A4 断言。
+        raise Fail("PDF MediaBox unreadable (need pypdf or a parseable PDF): %s" % detail)
+    width = abs(box[2] - box[0])
+    height = abs(box[3] - box[1])
+    detail["pageSizePt"] = [round(width, 2), round(height, 2)]
+    if not (575 <= width <= 615 and 825 <= height <= 858):
+        raise Fail("PDF page size not A4: %s" % detail)
+    return detail
 
 
 class Runner:
@@ -208,24 +297,101 @@ class Runner:
             time.sleep(1)
         raise Fail("app not ready (no content control found)")
 
-    def shot(self, name, win=None):
+    def wait_for_text(self, win, texts, timeout=15):
+        """等窗口（None=主窗口）出现任一文本；返回命中的文本，超时返回 None。"""
+        if isinstance(texts, str):
+            texts = [texts]
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if win is None:
+                for t in texts:
+                    if self.try_find(name=t, timeout=1) is not None:
+                        return t
+                    if self.find_button_containing(t, timeout=1) is not None:
+                        return t
+            else:
+                text = read_page_text(win)
+                for t in texts:
+                    if t in text:
+                        return t
+            time.sleep(0.3)
+        return None
+
+    def wait_rendered(self, win, timeout=25, stable_frames=3):
+        """等窗口画面稳定：打印预览约 1.7s 才渲染，只等窗口标题会拍到白窗。"""
+        deadline = time.time() + timeout
+        prev = None
+        stable = 0
+        last = None
+        while time.time() < deadline:
+            try:
+                win.activate()
+            except Exception:
+                pass
+            time.sleep(0.3)
+            try:
+                img = win.screenshot().convert("L")
+            except Exception as ex:
+                last = str(ex)
+                time.sleep(0.4)
+                continue
+            stat = validate_image(img)
+            last = stat
+            if not stat["ok"]:
+                prev = None
+                stable = 0
+                time.sleep(0.4)
+                continue
+            cur = list(img.resize((64, 48)).getdata())
+            if prev is not None and sum(abs(a - b) for a, b in zip(cur, prev)) <= 2 * len(cur):
+                stable += 1
+            else:
+                stable = 0
+            prev = cur
+            if stable >= stable_frames:
+                return stat
+            time.sleep(0.4)
+        raise Fail("window did not render/stabilize within %ss: %s" % (timeout, last))
+
+    def shot(self, name, win=None, wait_for=None, attempts=3, wait_timeout=15):
         self._shot_n += 1
         p = self.out / ("%02d-%s.png" % (self._shot_n, name))
         target = win or self.window
-        if win is None:
+        last = None
+        for _ in range(attempts):
+            if wait_for is not None:
+                if self.wait_for_text(win, wait_for, timeout=wait_timeout) is None:
+                    last = "wait_for %r not seen in %ss" % (wait_for, wait_timeout)
+                    continue
             try:
-                self.window.activate()
-            except Exception:
-                pass
+                target.activate()
+            except Exception as ex:
+                last = "activate failed: %s" % ex
             time.sleep(0.25)
-        img = target.screenshot()
-        stat = validate_image(img)
-        img.save(str(p))
-        self.log(step=name, action="screenshot", result="pass" if stat["ok"] else "fail",
-                 detail={"file": p.name, **stat})
-        if not stat["ok"]:
-            raise Fail("screenshot %s empty/near-solid: %s" % (name, stat))
-        return str(p)
+            try:
+                img = target.screenshot()
+            except Exception as ex:
+                last = "screenshot failed: %s" % ex
+                time.sleep(0.4)
+                continue
+            stat = validate_image(img)
+            if stat["ok"]:
+                img.save(str(p))
+                self.log(step=name, action="screenshot", result="pass",
+                         detail={"file": p.name, **stat})
+                return str(p)
+            last = stat
+            time.sleep(0.4)
+        diag = {}
+        try:
+            diag["title"] = target.title()
+        except Exception:
+            pass
+        try:
+            diag["rect"] = target.rect()
+        except Exception:
+            pass
+        raise Fail("screenshot %s invalid after %s attempts: %s (%s)" % (name, attempts, last, diag))
 
     def find(self, name=None, control_type=None, timeout=6, **criteria):
         return self.window.find(name=name, control_type=control_type, timeout=timeout, **criteria)
@@ -355,11 +521,17 @@ def step(r, sid, fn, optional=False):
         return False
 
 
-def aggregate(r, phase, specs):
+def aggregate(r, phase, specs, pdf_mode=None):
     rows = []
     for s in specs:
         sid = s["id"]
         required = s.get("required", not s.get("optional", False))
+        if phase == "t5" and pdf_mode:
+            # entry：只跑真实入口对话框证据；harness：只跑固定文件落盘门禁。
+            if sid == "t5-export-pdf":
+                required = pdf_mode == "harness"
+            if sid == "t5-export-dialog":
+                required = pdf_mode == "entry"
         res = r.steps.get(sid, "missing")
         if res == "missing":
             res = "fail" if required else "skip"
@@ -632,64 +804,108 @@ def run_t5(r, args):
 
     step(r, "t5-save-dialog", download)
 
-    def export_pdf():
+    def trigger_export():
         ensure_detail(r)
         r.find(name="t5-export", control_type="Hyperlink", timeout=8).raw.invoke()
-        time.sleep(4)
-        r.shot("t5-export-preview")
-        main_hwnd = r.window.handle
-        before_all = {w["hwnd"] for w in all_windows()}
-        before_child = set(child_windows(main_hwnd))
+        time.sleep(2)
+        r.shot("t5-export-preview", wait_for="关闭预览")
         more = r.find_button_containing("更多操作", timeout=10)
+        if more is None:
+            raise Fail("更多操作 button not found")
         r.invoke_element(more, "更多操作")
-        time.sleep(1.5)
-        r.shot("t5-export-popover")
+        time.sleep(1)
+        r.shot("t5-export-popover", wait_for="导出 PDF")
         export_btn = r.find_button_containing("导出", timeout=8)
-        export_started = time.time()
+        if export_btn is None:
+            raise Fail("导出 PDF button not found in popover")
         r.invoke_element(export_btn, "导出 PDF")
-        home = Path(os.environ.get("USERPROFILE", ""))
-        pdf = newest_pdf([home / "Downloads", home / "Desktop", r.out], since=export_started, timeout=120)
-        r.shot("t5-export-print")
-        detail = {"pdf": str(pdf) if pdf else None,
-                  "pdfSize": pdf.stat().st_size if pdf else None}
-        if pdf is None or pdf.stat().st_size == 0:
-            raise Fail("export PDF did not produce a local PDF file: %s" % detail)
-        preview_close = r.try_find(name="关闭预览", control_type="Button", timeout=4)
-        if preview_close is not None:
+
+    def close_preview():
+        btn = r.try_find(name="关闭预览", control_type="Button", timeout=3)
+        if btn is not None:
             try:
-                r.invoke_element(preview_close, "关闭预览")
+                r.invoke_element(btn, "关闭预览")
             except Exception:
                 pass
-        return detail
+        time.sleep(0.5)
 
-    step(r, "t5-export-pdf", export_pdf)
+    def close_print_window(timeout=2):
+        # Windows 打印窗口不再自动关（44193 P1a）：成败都由本 step 关窗/清理。
+        try:
+            find_owned_window(r.app_pid, PRINT_WINDOW_TITLE, timeout=timeout).close()
+        except Exception:
+            pass
+
+    def export_dialog():
+        try:
+            trigger_export()
+            win = find_owned_window(r.app_pid, PRINT_WINDOW_TITLE, timeout=20)
+            stat = r.wait_rendered(win, timeout=25)
+            r.shot("t5-export-dialog", win=win)
+            return {"window": PRINT_WINDOW_TITLE, "variance": stat.get("variance")}
+        finally:
+            close_print_window()
+            close_preview()
+
+    def export_pdf_file():
+        target = r.out / "pdf" / PDF_TARGET_NAME
+        try:
+            trigger_export()
+            try:
+                if target.exists():
+                    target.unlink()
+            except Exception:
+                pass
+            size = wait_file_stable(target, timeout=120)
+            if size is None:
+                raise Fail("t5-export.pdf not written/stable at %s" % target)
+            return assert_pdf_file(target)
+        finally:
+            close_print_window()
+            close_preview()
+
+    if args.pdf_mode == "entry":
+        step(r, "t5-export-dialog", export_dialog)
+        r.record("t5-export-pdf", "skip", detail="entry mode: dialog evidence only")
+    else:
+        step(r, "t5-export-pdf", export_pdf_file)
+        r.record("t5-export-dialog", "skip", detail="harness mode: file gate only")
 
     def external_embedded():
         try:
             ensure_detail(r)
         except Exception as ex:
             r.log(step="t5-ensure-detail", action="note", result="pass", detail=str(ex)[:150])
-        host = host_of(args.server_url) or "127.0.0.1"
-        r.find(name="t5-link", control_type="Hyperlink", timeout=8).raw.invoke()
+        link = r.find(name="t5-link", control_type="Hyperlink", timeout=8)
+        expected_url = (link.value() or "").strip()
+        if not expected_url.startswith(("http://", "https://")):
+            raise Fail("t5-link has no readable http(s) href: %r" % expected_url)
+        host = host_of(expected_url)
+        link.raw.invoke()
         time.sleep(2)
         sheet = r.try_find(name="访问网页", control_type="Button", timeout=4) or r.find_button_containing("访问网页", timeout=6)
         r.invoke_element(sheet, "访问网页")
-        link_win = None
-        deadline = time.time() + 15
-        while time.time() < deadline and link_win is None:
-            for x in Desktop().windows():
-                try:
-                    if host in (x.title() or ""):
-                        link_win = x
-                        break
-                except Exception:
-                    pass
-            time.sleep(1)
-        win32 = [w for w in windows_by_pid(r.app_pid) if host in (w.get("title") or "")]
-        if link_win is None:
-            raise Fail("no embedded link window with host %r (win32=%s)" % (host, win32))
-        r.shot("t5-link-window", win=link_win)
-        return {"host": host, "title": link_win.title(), "win32": win32}
+        win = find_owned_window(r.app_pid, host, timeout=15)
+        # 窗口先建、页面后加载/渲染；等 Document 出现真实内容（不是初始的 URL 文本）再判。
+        deadline = time.time() + 20
+        text = ""
+        while time.time() < deadline:
+            text = read_page_text(win)
+            if (
+                text
+                and text != expected_url
+                and (any(m in text for m in RENDER_MARKERS) or looks_like_error_page(text))
+            ):
+                break
+            time.sleep(0.5)
+        hit = [m for m in RENDER_MARKERS if m in text]
+        bad = looks_like_error_page(text)
+        win32 = [w for w in windows_by_pid(r.app_pid) if (w.get("title") or "") == host]
+        if bad or not hit:
+            raise Fail("link window not a rendered page: expected=%r hit=%r error=%s text=%r"
+                       % (expected_url, hit, bad, text[:200]))
+        r.shot("t5-link-window", win=win)
+        return {"host": host, "expectedUrl": expected_url, "renderHit": hit, "docText": text[:200], "win32": win32}
 
     step(r, "t5-external-embedded", external_embedded)
 
@@ -709,8 +925,12 @@ def main(argv=None):
     ap.add_argument("--email", default=None)
     ap.add_argument("--password", default=None)
     ap.add_argument("--config-code", default=None)
+    ap.add_argument("--pdf-mode", choices=["harness", "entry"], default=None)
     args = ap.parse_args(argv)
 
+    if args.phase in ("t5", "all") and not args.pdf_mode:
+        print("--pdf-mode harness|entry is required for --phase t5/all", file=sys.stderr)
+        return 2
     if is_locked():
         print("desktop locked; cannot run", file=sys.stderr)
         return 2
@@ -730,10 +950,10 @@ def main(argv=None):
         r.record("fatal", "fail", detail="%s: %s" % (type(ex).__name__, ex))
 
     report = {"buildId": r.build_id, "titleRe": args.title_re, "out": str(r.out),
-              "serverUrl": args.server_url, "phases": {}}
+              "serverUrl": args.server_url, "pdfMode": args.pdf_mode, "phases": {}}
     overall = "pass"
     for ph in phases:
-        result, rows = aggregate(r, ph, load_specs(ph))
+        result, rows = aggregate(r, ph, load_specs(ph), pdf_mode=args.pdf_mode)
         report["phases"][ph] = {"result": result, "steps": rows}
         if result != "pass":
             overall = "fail"

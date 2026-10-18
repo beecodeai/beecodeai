@@ -127,6 +127,9 @@ export async function seedManualAcceptance({
   providerNamePrefix = '人工验收 Provider',
   externalLinkUrl,
 }) {
+  if (!externalLinkUrl) {
+    throw new Error('seedManualAcceptance requires externalLinkUrl for the T5 link fixture')
+  }
   const providerBySelection = new Map()
   for (const config of providerConfigs) {
     const selection = config.profile === 'deepseek' ? 'deepseek' : config.modelApi
@@ -248,7 +251,7 @@ export async function seedManualAcceptance({
       '![t5-preview](' + imageAttachment.attachmentRef + ')',
       '[t5-export](' + markdownAttachment.attachmentRef + ')',
       '[t5-download](' + downloadAttachment.attachmentRef + ')',
-      '[t5-link](' + (externalLinkUrl ?? client.serverUrl + '/') + ')',
+      '[t5-link](' + externalLinkUrl + ')',
     ].join('\n\n'),
   })
   const pinnedCommentContent = pinnedComment?.content ?? ''
