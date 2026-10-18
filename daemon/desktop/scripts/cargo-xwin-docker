@@ -12,6 +12,7 @@ exec docker run --rm \
   -e HOME=/tmp \
   -e CARGO_INCREMENTAL=0 \
   -e BEECODEAI_BUILD_ID="${BEECODEAI_BUILD_ID:-}" \
+  -e BEECODEAI_DEPLOYMENT="${BEECODEAI_DEPLOYMENT:-}" \
   -e RUSTFLAGS="${RUSTFLAGS:-}" \
   -e XWIN_CACHE_DIR=/tmp/cargo-xwin \
   -e PATH="$repo_root/daemon/desktop/toolchain/clang:/usr/local/cargo/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin" \

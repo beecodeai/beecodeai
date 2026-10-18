@@ -22,6 +22,12 @@ describe('Velopack packVersion mapping', () => {
 })
 
 describe('Windows desktop build (Velopack)', () => {
+  test('forwards the deployment code into the cargo-xwin container', async () => {
+    const dockerWrapper = await readFile(new URL('./cargo-xwin-docker', import.meta.url), 'utf8')
+    assert.ok(dockerWrapper.includes('-e BEECODEAI_DEPLOYMENT='))
+    assert.ok(dockerWrapper.includes('-e BEECODEAI_BUILD_ID='))
+  })
+
   test('routes every cargo invocation through the pinned container wrapper', async () => {
     const cargoWrapper = await readFile(new URL('./cargo', import.meta.url), 'utf8')
     assert.ok(cargoWrapper.includes('cargo-xwin-docker'))
