@@ -1151,6 +1151,27 @@ def type_lines(r, edit, lines, name):
     return val
 
 
+def find_comment_editor(r, timeout=8):
+    """任务详情页底部评论编辑器：MentionEditor 是 contenteditable，
+    placeholder 走 CSS，UIA name 可能取不到；退化为页面最后一个 Edit。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        for ct in ("Edit", "Document"):
+            e = r.try_find(name="输入评论...", control_type=ct, timeout=1)
+            if e is not None:
+                return e
+        last = None
+        for i in range(40):
+            e = r.try_find(control_type="Edit", found_index=i, timeout=1)
+            if e is None:
+                break
+            last = e
+        if last is not None:
+            return last
+        time.sleep(1)
+    raise Fail("comment editor not found")
+
+
 def window_rect(r):
     rect = r.window.rect()
     if hasattr(rect, "left"):
@@ -1335,7 +1356,8 @@ def run_llm(r, args):
         open_pinned_task(r)
         time.sleep(2)
         r.shot("llm-task-open")
-        editor = read_edit(r, ["输入评论..."], index=None, timeout=8)
+        r.controls("task-detail")
+        editor = find_comment_editor(r)
         r.set_text(editor, args.prompt, "task-prompt")
         r.shot("llm-task-prompt")
         btn = r.try_find(name="发送（Ctrl/⌘Enter）", control_type="Button", timeout=3) \
