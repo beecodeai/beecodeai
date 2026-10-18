@@ -212,12 +212,6 @@ export function Profile({ active, activeKey }: ProfileProps) {
           onClick={() => go('/repos')}
         />
         <ListItem
-          icon={GitFork}
-          label="Gitea"
-          busy={openingGitea}
-          onClick={() => void openGitea()}
-        />
-        <ListItem
           icon={KeyRound}
           label="凭证"
           count={credentials.length}
@@ -246,6 +240,12 @@ export function Profile({ active, activeKey }: ProfileProps) {
           count={users.length}
           active={activeKey === 'account'}
           onClick={() => go('/account')}
+        />
+        <ListItem
+          icon={GitFork}
+          label="Gitea"
+          busy={openingGitea}
+          onClick={() => void openGitea()}
         />
         <ListItem
           icon={BarChart3}
