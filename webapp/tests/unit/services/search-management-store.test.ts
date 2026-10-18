@@ -36,6 +36,7 @@ function response(state: SearchStatusResponse['state'] = 'normal'): SearchStatus
 
 function configResponse(indexName = 'tasks'): ServerConfigListResponse {
   return {
+    issuer: 'https://center.example.test',
     items: [
       {
         key: 'BEECODEAI_SERVER_MEILISEARCH_URL',

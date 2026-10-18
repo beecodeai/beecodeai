@@ -21,6 +21,24 @@
       "optional": []
     },
     {
+      "method": "computer/giteaClear",
+      "strict": false,
+      "required": ["computerId"],
+      "optional": []
+    },
+    {
+      "method": "computer/giteaConfigure",
+      "strict": false,
+      "required": ["computerId"],
+      "optional": []
+    },
+    {
+      "method": "computer/giteaStatus",
+      "strict": false,
+      "required": ["computerId"],
+      "optional": []
+    },
+    {
       "method": "computer/installConfig",
       "strict": false,
       "required": ["id"],

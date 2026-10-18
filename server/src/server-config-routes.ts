@@ -1,10 +1,12 @@
 import { z } from 'zod'
 import { recordAudit, requireAuditActor } from './audit.js'
 import { parse, type Register } from './business-shared.js'
+import { GITEA_URL_KEY, validateGiteaBaseUrl } from './gitea-config.js'
 import { resolveRequestAuthor } from './request-author-context.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import {
   applyServerConfigPlan,
+  isGiteaConfigKey,
   listServerConfigs,
   logServerConfigClear,
   planServerConfigUpdate,
@@ -36,13 +38,17 @@ const entrySchema = z
   })
 
 const updateSchema = z.object({ entries: z.array(entrySchema).min(1).max(32) })
+const listSchema = z.object({ group: z.enum(['search', 'gitea']).optional() })
 
 const listConfig: RpcHandler = async (ctx, raw) => {
-  parse(z.object({}), raw)
+  const input = parse(listSchema, raw)
   const author = await resolveRequestAuthor(ctx)
   if (author.type !== 'user') throw new RpcError('PermissionDenied', '仅用户账号可以读取服务端配置')
   const rows = await readServerConfigRows(ctx.deps.db.orm, ctx.deps.secretBox)
-  return listServerConfigs(rows, process.env)
+  return {
+    ...listServerConfigs(rows, process.env, input.group ?? 'search'),
+    issuer: ctx.deps.publicUrl,
+  }
 }
 
 const updateConfig: RpcHandler = async (ctx, raw) => {
@@ -55,6 +61,13 @@ const updateConfig: RpcHandler = async (ctx, raw) => {
   const now = Date.now()
   const plan = planServerConfigUpdate(entries, now)
   if (!plan.ok) throw new RpcError('InvalidParams', `服务端配置更新被拒绝：${plan.reason}`)
+  // Gitea 地址同时被 OIDC 拿去拼 redirect_uri：保存时就挡住非法值（clear 不校验）。
+  for (const entry of entries) {
+    if ('value' in entry && entry.key === GITEA_URL_KEY) {
+      const issue = validateGiteaBaseUrl(entry.value)
+      if (issue) throw new RpcError('gitea_config_incomplete', issue)
+    }
+  }
   const actor = await requireAuditActor(ctx)
   // 审计与配置写入同一事务（A 类 fail-closed）：逐 entry 只记 set/clear，绝不记 value。
   const result = await applyServerConfigPlan(ctx.deps.db.orm, plan, byUserId, ctx.deps.secretBox, {
@@ -72,6 +85,8 @@ const updateConfig: RpcHandler = async (ctx, raw) => {
   })
   // 提交成功后立刻让搜索服务重读配置：APP 改完立即生效，无需重启。
   await ctx.deps.search.reloadConfig()
+  // Git 配置变更后作废缓存的 OIDC provider：保存 client 凭据后不重启即生效。
+  if (entries.some((entry) => isGiteaConfigKey(entry.key))) ctx.deps.oidc.reloadConfig()
   // 清空操作的 console 日志；auditEvents 留痕已在上面的同事务里完成。
   logServerConfigClear(
     entries

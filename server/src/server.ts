@@ -13,6 +13,7 @@ import {
   type ServerDependencies,
 } from './dependencies.js'
 import { toNodeHandler } from './http-bridge.js'
+import { createHttpDispatcher } from './oidc/oidc-dispatch.js'
 import { createRouter } from './router-setup.js'
 import { createSecretBox } from './secret-box.js'
 import { assertSecretCanaries } from './secret-canary.js'
@@ -138,11 +139,12 @@ export class BeeCodeAIServer {
       ...(artifactsRoot ? { artifactsRoot } : {}),
       deployment,
     })
-    const httpServer = createServer(
-      toNodeHandler(app, dependencies, {
-        clientIpMode: parseClientIpMode(process.env.BEECODEAI_SERVER_CLIENT_IP_MODE),
-      }),
-    )
+    // OIDC 路径（provider callback / interaction / sso）必须在 toNodeHandler 之前分流：
+    // toNodeHandler 会先读完 body 并重建成 Request，而 provider 要从原始 req 读 body。
+    const honoHandler = toNodeHandler(app, dependencies, {
+      clientIpMode: parseClientIpMode(process.env.BEECODEAI_SERVER_CLIENT_IP_MODE),
+    })
+    const httpServer = createServer(createHttpDispatcher(dependencies, honoHandler))
     this.httpServer = httpServer
     const streamUpgrade = createStreamUpgradeHandler(dependencies)
     const daemonTunnel = dependencies.daemonTunnel

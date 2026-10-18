@@ -3,6 +3,11 @@ export const Methods = {
   computer: {
     verify: 'daemon/computer/verify',
   },
+  gitea: {
+    configure: 'daemon/gitea/configure',
+    status: 'daemon/gitea/status',
+    clear: 'daemon/gitea/clear',
+  },
   skill: { list: 'daemon/skill/list', read: 'daemon/skill/read' },
   agent: {
     modelOptions: 'daemon/agent/modelOptions',
@@ -72,6 +77,7 @@ export const Methods = {
 
 export type MethodPath =
   | (typeof Methods.computer)[keyof typeof Methods.computer]
+  | (typeof Methods.gitea)[keyof typeof Methods.gitea]
   | (typeof Methods.skill)[keyof typeof Methods.skill]
   | (typeof Methods.agent)[keyof typeof Methods.agent]
   | (typeof Methods.codebuddy)[keyof typeof Methods.codebuddy]

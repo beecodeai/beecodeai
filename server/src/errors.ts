@@ -96,6 +96,15 @@ export const ErrorCode = {
   TaskSourceEventInvalid: 'TASK_SOURCE_EVENT_INVALID',
   TaskCreateNotAllowed: 'TASK_CREATE_NOT_ALLOWED',
   SecretDecryptFailed: 'SecretDecryptFailed',
+  OidcNotConfigured: 'OidcNotConfigured',
+  GiteaConfigIncomplete: 'gitea_config_incomplete',
+  GiteaServiceTokenInvalid: 'gitea_service_token_invalid',
+  GiteaUnreachable: 'gitea_unreachable',
+  GiteaNotConfigured: 'gitea_not_configured',
+  GiteaUserNotFound: 'gitea_user_not_found',
+  GiteaTokenCreateFailed: 'gitea_token_create_failed',
+  GiteaTokenRevokeFailed: 'gitea_token_revoke_failed',
+  GiteaDaemonConfigureFailed: 'gitea_daemon_configure_failed',
 } as const
 type ServerErrorCodeValue = (typeof ErrorCode)[keyof typeof ErrorCode]
 export type ErrorCodeValue = ServerErrorCodeValue | (string & {})
@@ -208,6 +217,15 @@ export function errorCodeToHttpStatus(code: string): number {
     TASK_SOURCE_EVENT_INVALID: 400,
     TASK_CREATE_NOT_ALLOWED: 403,
     SecretDecryptFailed: 500,
+    OidcNotConfigured: 503,
+    gitea_config_incomplete: 400,
+    gitea_service_token_invalid: 401,
+    gitea_unreachable: 503,
+    gitea_not_configured: 409,
+    gitea_user_not_found: 409,
+    gitea_token_create_failed: 502,
+    gitea_token_revoke_failed: 502,
+    gitea_daemon_configure_failed: 502,
   }
   return status[code as ServerErrorCodeValue] ?? 500
 }

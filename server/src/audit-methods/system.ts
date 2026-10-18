@@ -29,6 +29,7 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'comment/create', reason: '任务内容/协作：由 taskEvents 承接，不重复记录' },
   { method: 'file/createAccessUrl', reason: '内容型/非治理：不记' },
   { method: 'file/getMetadata', reason: '内容型/非治理：不记' },
+  { method: 'gitea/testConnection', reason: '纯读：只读已保存配置并探测 Gitea，不改变状态' },
   { method: 'daemon/computer/heartbeat', reason: '系统自动/设备内部：非人工治理' },
   { method: 'daemon/executionContext/get', reason: '系统自动/设备内部：非人工治理' },
   { method: 'daemon/hostSync', reason: '系统自动/设备内部：非人工治理' },
@@ -42,6 +43,10 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'memory/review', reason: '归属个人且不敏感：不记' },
   { method: 'modelPerformance/list', reason: '纯读：不改变状态' },
   { method: 'modelPerformance/summary', reason: '纯读：不改变状态' },
+  {
+    method: 'oidc/ssoTicket',
+    reason: '沿用已登录会话签发一次性交接票据，不改变访问权；OIDC 登录在浏览器链路完成',
+  },
   { method: 'pullRequest/create', reason: '任务内容/协作：由 taskEvents 承接，不重复记录' },
   { method: 'pullRequest/list', reason: '纯读：不改变状态' },
   { method: 'pullRequest/listComputers', reason: '纯读：不改变状态' },

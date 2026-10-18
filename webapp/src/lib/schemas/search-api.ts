@@ -98,6 +98,8 @@ export interface ServerConfigEntry {
 
 export interface ServerConfigListResponse {
   items: ServerConfigEntry[]
+  /** Server 生效的 PUBLIC_URL（OIDC issuer）；Git 配置页展示「服务端公开地址（Gitea 登录用）」。 */
+  issuer: string
 }
 
 export type ServerConfigUpdateEntry = { key: string; value: string } | { key: string; clear: true }

@@ -11,6 +11,7 @@ import type { ServerDatabase } from './db/database.js'
 import { GlobalEventPublisher } from './global-events.js'
 import { HumanAuthService } from './human-auth.js'
 import { HumanSessionRevocations } from './human-session-revocations.js'
+import { OidcService } from './oidc/oidc-service.js'
 import { Scheduler } from './scheduler.js'
 import { SearchService, type SearchSystem } from './search/search-service.js'
 import { createSecretBox, type SecretBox } from './secret-box.js'
@@ -69,6 +70,7 @@ export interface ServerDependencies {
   readonly search: SearchSystem
   readonly humanAuth: HumanAuthService
   readonly humanSessionRevocations: HumanSessionRevocations
+  readonly oidc: OidcService
   readonly accessChanges: AccessChanges
   readonly secretBox: SecretBox
   readonly authRateLimiter: AuthRateLimiter
@@ -99,6 +101,7 @@ export function createServerDependencies(
   const globalEvents = new GlobalEventPublisher()
   const humanSessionRevocations = new HumanSessionRevocations()
   const accessChanges = new AccessChanges()
+  const oidc = new OidcService({ orm: db.orm, secretBox, publicUrl })
   const humanAuth = new HumanAuthService(db.orm, {
     publicUrl,
     ...(process.env.BEECODEAI_SERVER_BOOTSTRAP_CODE === undefined
@@ -189,6 +192,7 @@ export function createServerDependencies(
     search,
     humanAuth,
     humanSessionRevocations,
+    oidc,
     accessChanges,
     secretBox,
     authRateLimiter: options.authRateLimiter ?? new AuthRateLimiter(),

@@ -28,6 +28,18 @@ describe('selectTeaLoginName', () => {
     ).toBe('primary')
   })
 
+  it('prefers a beecodeai- managed login over the user default for the same host', () => {
+    expect(
+      selectTeaLoginName(
+        config([
+          { name: 'user-default', url: 'https://gitea.example.com', token: 'x', default: true },
+          { name: 'beecodeai-gitea.example.com', url: 'https://gitea.example.com', token: 'y' },
+        ]),
+        'gitea.example.com',
+      ),
+    ).toBe('beecodeai-gitea.example.com')
+  })
+
   it('returns null for a host without a matching login', () => {
     expect(
       selectTeaLoginName(
