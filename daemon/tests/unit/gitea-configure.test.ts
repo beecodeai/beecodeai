@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -39,6 +40,8 @@ vi.mock('node:os', async (importOriginal) => {
 
 const HOST = 'gitea.example.com:13300'
 const GITEA_URL = 'http://' + HOST
+/** 用户可见 message 不得出现绝对路径（POSIX 连续路径段或 Windows 盘符）。 */
+const ABS_PATH_RE = /(?:\/[\w.-]+){2,}|[A-Za-z]:\\/
 
 function tempHome(): string {
   const dir = mkdtempSync(join(tmpdir(), 'gitea-conf-'))
@@ -187,6 +190,7 @@ describe('resolveHomeDir', () => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   resetGiteaServiceState()
 })
 
@@ -539,6 +543,7 @@ describe('giteaClear', () => {
         JSON.stringify({ logins: [{ name: teaLoginName(HOST), url: GITEA_URL, token: 't' }] }),
         { mode: 0o600 },
       )
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
       const result = await giteaClear(
         { giteaUrl: GITEA_URL },
         { environment: env, platform: 'linux' },
@@ -546,7 +551,13 @@ describe('giteaClear', () => {
       expect(result.status).toBe('not-configured')
       const error = result.messages.find((m) => m.code === 'gitea_device_not_cleared')
       expect(error?.level).toBe('error')
-      expect(error?.message).toContain('tea 登录')
+      expect(error?.message).toBe('本机凭据未完全清除：tea 登录 ' + teaLoginName(HOST) + ' 未删除')
+      expect(error?.message).not.toContain('Command failed')
+      expect(error?.message).not.toMatch(ABS_PATH_RE)
+      const warnIncludes = (needle: string) =>
+        warn.mock.calls.some((call) => call.some((arg) => String(arg).includes(needle)))
+      expect(warnIncludes('Command failed')).toBe(true)
+      expect(warnIncludes(join(home, '.local', 'bin', 'tea'))).toBe(true)
     } finally {
       rmSync(home, { recursive: true, force: true })
     }
@@ -577,11 +588,18 @@ describe('configure first response and signals', () => {
         '#!/bin/sh\nif [ "$1" = "config" ] && [ "$2" = "--global" ] && [ "$3" = "--get" ]; then exit 2; fi\nexit 0\n',
         { mode: 0o755 },
       )
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
       const options = offlineOptions(home)
       await startGiteaConfigure(configureInput(), options)
       const status = await settle(options)
       const warning = status.messages.find((m) => m.code === 'gitea_git_identity_failed')
       expect(warning?.level).toBe('warning')
+      expect(warning?.message).toBe('未找到 git 或设置全局 git 身份失败；安装 git 后重新配置')
+      expect(warning?.message).not.toContain('Command failed')
+      const warnIncludes = (needle: string) =>
+        warn.mock.calls.some((call) => call.some((arg) => String(arg).includes(needle)))
+      expect(warnIncludes('Command failed')).toBe(true)
+      expect(warnIncludes('git config')).toBe(true)
       // 读失败被当成「未设置」时这里会写出 .gitconfig；必须没有写入。
       expect(existsSync(join(home, '.gitconfig'))).toBe(false)
     } finally {
@@ -843,6 +861,184 @@ describe('git identity write failure', () => {
       expect(warning?.level).toBe('warning')
       // 写失败时不得改动/覆盖原有 .gitconfig
       expect(readFileSync(join(home, '.gitconfig'), 'utf8')).toBe(original)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+})
+
+/** 假 tea：--version 成功；login add 失败。echoToken 时把 token 打到 stderr 再退出 1。 */
+function fakeTeaLoginFails(home: string, echoToken: boolean): string {
+  const binDir = join(home, '.local', 'bin')
+  mkdirSync(binDir, { recursive: true })
+  const teaBin = join(binDir, 'tea')
+  const add = echoToken
+    ? 'if [ "$1" = "login" ] && [ "$2" = "add" ]; then echo "$GITEA_SERVER_TOKEN" >&2; exit 1; fi'
+    : 'if [ "$1" = "login" ] && [ "$2" = "add" ]; then echo "login failed" >&2; exit 1; fi'
+  writeFileSync(
+    teaBin,
+    '#!/bin/sh\nif [ "$1" = "--version" ]; then exit 0; fi\n' + add + '\nexit 0\n',
+    { mode: 0o755 },
+  )
+  return teaBin
+}
+
+describe('用户可见 message 收敛：命令与绝对路径只进日志', () => {
+  it('tea 安装失败只给短句，原始 error 进日志', async () => {
+    const home = tempHome()
+    try {
+      // $HOME/.local/bin 用普通文件占位，writeFileAtomicMode 的 mkdir 必然失败并带绝对路径
+      mkdirSync(join(home, '.local'), { recursive: true })
+      writeFileSync(join(home, '.local', 'bin'), 'placeholder')
+      const bin = Buffer.from('#!/bin/sh\necho tea\n')
+      const sha = createHash('sha256').update(bin).digest('hex')
+      const fetchImpl = (async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.endsWith('/metadata.json'))
+          return new Response(
+            JSON.stringify({
+              buildId: 'acc-1',
+              tools: [
+                {
+                  tool: 'tea',
+                  version: '0.16.0',
+                  platform: 'linux',
+                  arch: process.arch,
+                  file: 'tea-0.16.0-linux-x64',
+                  sha256: sha,
+                },
+              ],
+            }),
+            { status: 200 },
+          )
+        return new Response(bin, { status: 200 })
+      }) as unknown as typeof fetch
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const options = offlineOptions(home, {
+        serverUrl: 'http://server.test',
+        buildId: 'acc-1',
+        fetchImpl,
+      })
+      await startGiteaConfigure(configureInput(), options)
+      const status = await settle(options)
+      const warning = status.messages.find((m) => m.code === 'gitea_tea_missing')
+      expect(warning?.message).toBe(
+        'tea 未安装，PR 功能不可用（tea 安装失败，请重试或升级 Daemon）',
+      )
+      expect(warning?.message).not.toMatch(ABS_PATH_RE)
+      const warnIncludes = (needle: string) =>
+        warn.mock.calls.some((call) => call.some((arg) => String(arg).includes(needle)))
+      expect(warnIncludes(join(home, '.local', 'bin'))).toBe(true)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('.netrc 写入失败只给短句，原始 error 进日志', async () => {
+    const home = tempHome()
+    try {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const options = offlineOptions(home)
+      chmodSync(home, 0o500)
+      await startGiteaConfigure(configureInput(), options)
+      const status = await settle(options)
+      const error = status.messages.find((m) => m.code === 'gitea_daemon_configure_failed')
+      expect(error?.message).toBe('配置失败：写入 .netrc 失败，请重试')
+      expect(error?.message).not.toMatch(ABS_PATH_RE)
+      const warnIncludes = (needle: string) =>
+        warn.mock.calls.some((call) => call.some((arg) => String(arg).includes(needle)))
+      expect(warnIncludes(home)).toBe(true)
+    } finally {
+      chmodSync(home, 0o700)
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('tea 登录命令失败只给短句，原始 error 进日志', async () => {
+    const home = tempHome()
+    try {
+      const teaBin = fakeTeaLoginFails(home, false)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const options = offlineOptions(home)
+      await startGiteaConfigure(configureInput(), options)
+      const status = await settle(options)
+      const warning = status.messages.find((m) => m.code === 'gitea_tea_login_missing')
+      expect(warning?.message).toBe('tea 未登录，PR 功能不可用（tea 命令执行失败，请重试）')
+      expect(warning?.message).not.toContain('Command failed')
+      expect(warning?.message).not.toMatch(ABS_PATH_RE)
+      const warnIncludes = (needle: string) =>
+        warn.mock.calls.some((call) => call.some((arg) => String(arg).includes(needle)))
+      expect(warnIncludes('Command failed')).toBe(true)
+      expect(warnIncludes(teaBin)).toBe(true)
+      expect(warnIncludes('login add')).toBe(true)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('tea 登录 stderr 回显 token 时日志脱敏，用户 message 不含 token', async () => {
+    const home = tempHome()
+    try {
+      const teaBin = fakeTeaLoginFails(home, true)
+      const token = 'a'.repeat(40)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const options = offlineOptions(home)
+      await startGiteaConfigure({ ...configureInput(), token }, options)
+      const status = await settle(options)
+      const warning = status.messages.find((m) => m.code === 'gitea_tea_login_missing')
+      expect(warning?.message).toBe('tea 未登录，PR 功能不可用（tea 命令执行失败，请重试）')
+      expect(warning?.message).not.toContain(token)
+      const warnIncludes = (needle: string) =>
+        warn.mock.calls.some((call) => call.some((arg) => String(arg).includes(needle)))
+      expect(warnIncludes('[REDACTED]')).toBe(true)
+      expect(warnIncludes(token)).toBe(false)
+      expect(warnIncludes('Command failed')).toBe(true)
+      expect(warnIncludes(teaBin)).toBe(true)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('.netrc 清理失败只给短句，原始 error 进日志', async () => {
+    const home = tempHome()
+    try {
+      writeFileSync(join(home, '.netrc'), 'machine gitea.example.com login alice password tok\n', {
+        mode: 0o600,
+      })
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      chmodSync(home, 0o500)
+      const result = await giteaClear(
+        { giteaUrl: GITEA_URL },
+        { environment: baseEnv(home), platform: 'linux' },
+      )
+      const error = result.messages.find((m) => m.code === 'gitea_device_not_cleared')
+      expect(error?.message).toBe('本机凭据未完全清除：.netrc 未清理')
+      expect(error?.message).not.toMatch(ABS_PATH_RE)
+      const warnIncludes = (needle: string) =>
+        warn.mock.calls.some((call) => call.some((arg) => String(arg).includes(needle)))
+      expect(warnIncludes(home)).toBe(true)
+    } finally {
+      chmodSync(home, 0o700)
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('tea 登录清理失败只给短句，原始 error 进日志', async () => {
+    const home = tempHome()
+    try {
+      mkdirSync(join(home, '.config'), { recursive: true })
+      writeFileSync(join(home, '.config', 'tea'), 'placeholder')
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const result = await giteaClear(
+        { giteaUrl: GITEA_URL },
+        { environment: baseEnv(home), platform: 'linux' },
+      )
+      const error = result.messages.find((m) => m.code === 'gitea_device_not_cleared')
+      expect(error?.message).toBe('本机凭据未完全清除：tea 登录未清理')
+      expect(error?.message).not.toMatch(ABS_PATH_RE)
+      const warnIncludes = (needle: string) =>
+        warn.mock.calls.some((call) => call.some((arg) => String(arg).includes(needle)))
+      expect(warnIncludes(join(home, '.config', 'tea', 'config.yml'))).toBe(true)
     } finally {
       rmSync(home, { recursive: true, force: true })
     }
