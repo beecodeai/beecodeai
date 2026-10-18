@@ -47,6 +47,13 @@ export function assertEnvironmentManifest(value) {
       throw new Error(`Manifest processIds.${name} must be a positive integer`)
     }
   }
+  // 可选：本轮 environment start 进程 PID（精确 stop 用）。旧 manifest 不带该字段仍可读。
+  if (
+    Object.hasOwn(value, 'runnerPid') &&
+    (!Number.isSafeInteger(value.runnerPid) || value.runnerPid <= 0)
+  ) {
+    throw new Error('Manifest runnerPid must be a positive integer')
+  }
   return value
 }
 
