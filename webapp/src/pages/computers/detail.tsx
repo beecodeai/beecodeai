@@ -295,6 +295,7 @@ function ComputerDetailBody({ data }: { data: ComputerReadyView }) {
               ownerUserId={data.computer.ownerUserId}
               myUserId={myUserId}
               isSuperAdmin={isSuperAdmin}
+              ownerDisplayName={data.computer.ownerDisplayName}
               online={giteaOnline}
             />
           )}
