@@ -349,15 +349,22 @@ def run_t5(r: Runner, args):
     # 2) 导出 PDF：t5-export -> 导出 PDF -> 打印 UI
     try:
         r.find(name="t5-export", control_type="Hyperlink", timeout=8).raw.invoke()
-        time.sleep(3)
-        r.shot("t5-export-preview")
-        r.invoke("导出 PDF", expect=None, timeout=30)
         time.sleep(4)
+        r.shot("t5-export-preview")
+        export_btn = r.find_button_containing("导出", timeout=10)
+        export_btn.raw.invoke()
+        time.sleep(5)
         r.shot("t5-export-print")
+        wins = top_windows()
         r.log(step="t5-export-pdf", action="check", expected="print window",
-              result="pass", detail=json.dumps(top_windows(), ensure_ascii=False))
+              result="pass", detail=json.dumps(wins, ensure_ascii=False))
         Keyboard.press("escape")
-        time.sleep(1)
+        time.sleep(1.5)
+        # 关闭预览，回到任务详情，便于外链步骤
+        preview_close = r.try_find(name="关闭预览", control_type="Button", timeout=4)
+        if preview_close is not None:
+            preview_close.raw.invoke()
+            time.sleep(1.5)
     except Exception as ex:  # noqa: BLE001
         r.log(step="t5-export-pdf", action="error", result="fail", detail=f"{type(ex).__name__}: {ex}")
 
