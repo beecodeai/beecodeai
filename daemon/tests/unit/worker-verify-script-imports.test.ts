@@ -26,9 +26,9 @@ describe('Runtime Worker verification scripts', () => {
       'utf8',
     )
 
-    expect(pkg.dependencies['@tencent-ai/agent-sdk']).toBe('0.3.250')
+    expect(pkg.dependencies['@tencent-ai/agent-sdk']).toBe('0.3.282')
     expect(pkg.scripts.postinstall).toContain('bun scripts/patch-codebuddy-sdk.mjs')
-    expect(patch).toContain("const EXPECTED_VERSION = '0.3.250'")
+    expect(patch).toContain("const EXPECTED_VERSION = '0.3.282'")
     expect(patch).toContain('expected one anchor')
     // 不把 timeout 透传给 process transport：SDK 会转发成 CLI 不支持的 --request-timeout-ms。
     expect(auth).not.toContain('requestTimeoutMs')

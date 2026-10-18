@@ -23,7 +23,7 @@ export function runtimeAvailabilityText(info: RuntimeInfo): string {
   if (info.availability === 'available') {
     if (info.updateAvailable && info.latestVersion) {
       const current = info.version ? `当前 v${info.version}` : '当前版本未知'
-      return `${current} · 最新 v${info.latestVersion}`
+      return `${current} · 可升级到 v${info.latestVersion}`
     }
     return info.version ? `v${info.version}` : '可用'
   }

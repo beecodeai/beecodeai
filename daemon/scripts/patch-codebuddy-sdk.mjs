@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 /**
- * Temporary authentication lifecycle patch for @tencent-ai/agent-sdk@0.3.250.
+ * Temporary authentication lifecycle patch for @tencent-ai/agent-sdk@0.3.282.
  *
  * The published implementation exposes no cancellation signal, so callers cannot
  * close the official CLI after a user cancels an OAuth attempt. Logout has the
@@ -13,12 +13,12 @@ import { fileURLToPath } from 'node:url'
  *
  * Do not pass requestTimeoutMs to the process transport: the SDK would forward it
  * to the CLI as --request-timeout-ms, which the observed CodeBuddy Code CLI
- * versions (tested 2.137.1 and 2.164.0) reject (unknown option), closing the CLI
+ * versions (tested 2.137.1, 2.164.0 and 2.168.2) reject (unknown option), closing the CLI
  * stdout and failing authStart. The transport
  * keeps its built-in 60s default; the five-minute login timeout and cancellation
  * still come from the SDK timeout and the signal.
  */
-const EXPECTED_VERSION = '0.3.250'
+const EXPECTED_VERSION = '0.3.282'
 const DESTRUCTURE_ANCHOR = `const { environment, endpoint, methodId = 'external', onAuthUrl, timeout = 300000, pathToCodebuddyCode, env, executable, executableArgs, } = options;`
 const DESTRUCTURE_REPLACEMENT = `const { environment, endpoint, methodId = 'external', onAuthUrl, timeout = 300000, pathToCodebuddyCode, env, executable, executableArgs, signal, } = options;`
 const INITIALIZE_ANCHOR = `    transport.start();
