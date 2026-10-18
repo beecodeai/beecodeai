@@ -51,17 +51,6 @@ def validate_image(img, min_variance=1.0):
     return {"ok": variance >= min_variance, "size": size, "variance": round(variance, 2)}
 
 
-def image_mad(a, b):
-    """两张截图的平均绝对差（缩到 64x64），用于判断 UI 是否切成打印预览。"""
-    try:
-        a = a.convert("L").resize((64, 64))
-        b = b.convert("L").resize((64, 64))
-        pa, pb = list(a.getdata()), list(b.getdata())
-        return round(sum(abs(x - y) for x, y in zip(pa, pb)) / max(len(pa), 1), 2)
-    except Exception:
-        return None
-
-
 def pid_alive(pid):
     if not pid:
         return False
@@ -472,6 +461,17 @@ def run_t4(r, args):
         while time.time() < deadline and pid_alive(pid):
             time.sleep(1)
         time.sleep(1)
+        window_gone = True
+        try:
+            Desktop().find_window(title_re=r.title_re, timeout=2)
+            window_gone = False
+        except Exception:
+            window_gone = True
+        try:
+            Keyboard.hotkey("win", "d")
+            time.sleep(1.5)
+        except Exception:
+            pass
         desktop_shot = r.out / ("%02d-t4-quit-desktop.png" % (r._shot_n + 1))
         try:
             img = Desktop().screenshot()
@@ -483,9 +483,9 @@ def run_t4(r, args):
         except Exception as ex:
             r.log(step="t4-quit-desktop", action="screenshot", result="fail", detail=str(ex)[:150])
         detail = {"marker": marker.is_file(), "markerPath": str(marker), "appPid": pid,
-                  "desktopShot": desktop_shot.name,
+                  "desktopShot": desktop_shot.name, "windowGone": window_gone,
                   "pidAlive": pid_alive(pid), "hkcuRun": run_entry_exists(args.run_entry)}
-        if not detail["marker"] or detail["pidAlive"]:
+        if not detail["marker"] or detail["pidAlive"] or not window_gone:
             raise Fail("quit incomplete: %s" % detail)
         return detail
 
@@ -637,7 +637,6 @@ def run_t5(r, args):
         r.find(name="t5-export", control_type="Hyperlink", timeout=8).raw.invoke()
         time.sleep(4)
         r.shot("t5-export-preview")
-        preview_img = r.window.screenshot()
         main_hwnd = r.window.handle
         before_all = {w["hwnd"] for w in all_windows()}
         before_child = set(child_windows(main_hwnd))
@@ -650,9 +649,8 @@ def run_t5(r, args):
         r.invoke_element(export_btn, "导出 PDF")
         home = Path(os.environ.get("USERPROFILE", ""))
         pdf = newest_pdf([home / "Downloads", home / "Desktop", r.out], since=export_started, timeout=120)
-        mad = image_mad(preview_img, r.window.screenshot())
         r.shot("t5-export-print")
-        detail = {"uiMad": mad, "pdf": str(pdf) if pdf else None,
+        detail = {"pdf": str(pdf) if pdf else None,
                   "pdfSize": pdf.stat().st_size if pdf else None}
         if pdf is None or pdf.stat().st_size == 0:
             raise Fail("export PDF did not produce a local PDF file: %s" % detail)

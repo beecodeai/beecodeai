@@ -58,4 +58,5 @@
 - .quit marker 在安装目录（app_root() = exe 父目录），manual 打开会清除它；验完不要再启动 app。
 - T5「导出 PDF」/「访问网页」入口在预览的「更多操作」popover 里，不在工具栏。
 - t5-link 走 openLink → open_webview（内嵌窗口）；系统浏览器走 openLinkInBrowser → open_external。
-- t5-external-embedded 当前为产品 bug（open_webview 未建窗），记 fail；系统浏览器入口因 agent.computerId=null 隐藏，记 skip/gap。
+- t5-external-embedded 当前为产品 bug（open_webview 未建窗），记 fail。
+- 系统浏览器真实入口：「我的→智能体→验收 CodeBuddy→模型字段→内置模型 tab→登录/切换 CodeBuddy→国内站/国际站」；当前 open_external 未弹出 Edge，属产品 bug，记 fail（不是入口隐藏、不是 skip/gap）。
