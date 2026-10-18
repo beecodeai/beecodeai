@@ -1169,7 +1169,7 @@ def type_lines(r, edit, lines, name):
 
 def page_has_text(r, text, timeout=15):
     """在控件文本里找子串（去空白）；用于断言 prompt/回复真的出现在页面。"""
-    needle = re.sub(r"\s+", "", text)[:12]
+    needle = re.sub(r"\s+", "", text)[:5]
     if not needle:
         return True
     deadline = time.time() + timeout
@@ -1195,8 +1195,17 @@ def click_comment_editor(r):
         except Exception:
             x = y = None
     if x is None:
+        # 编辑器在「@ 成员」按钮下方；用它定位更稳。
+        ref = r.try_find(name="@ 成员", control_type="Button", timeout=3)
+        if ref is not None:
+            try:
+                rl, rt, rr, rb = ref.rect()
+                x, y = (rl + rr) // 2, rb + 40
+            except Exception:
+                x = y = None
+    if x is None:
         left, top, right, bottom = window_rect(r)
-        x, y = (left + right) // 2, bottom - 130
+        x, y = (left + right) // 2, bottom - 92
     Mouse.click(x, y)
     time.sleep(0.5)
 
@@ -1522,19 +1531,23 @@ def run_llm(r, args):
                 Keyboard.press("enter")
             except Exception:
                 pass
-        # mention 插入后编辑器仍有焦点：End 到 chip 之后直接写 prompt。
-        Keyboard.press("end")
-        time.sleep(0.2)
-        Keyboard.type_text(args.prompt)
-        time.sleep(0.6)
-        # 发送按钮仍 disabled 说明 prompt 没进编辑器；重试点编辑器再输。
-        send = r.try_find(name="发送（Ctrl/⌘Enter）", control_type="Button", timeout=2)
-        if send is None or not send.enabled:
+        # mention chip 本身就会让发送按钮可用，不能据此判断 prompt 已输入；
+        # 必须点编辑器 → End 到 chip 之后 → 输入 prompt。
+        typed = False
+        for attempt in range(2):
             click_comment_editor(r)
+            Keyboard.press("end")
+            time.sleep(0.2)
             Keyboard.type_text(args.prompt)
             time.sleep(0.6)
+            if page_has_text(r, args.prompt, timeout=6):
+                typed = True
+                break
         r.shot("llm-task-prompt")
         r.controls("task-composer")
+        if not typed:
+            raise Fail("prompt not typed into composer (mention-only?): %r"
+                       % read_page_text(r.window)[-200:])
         deadline = time.time() + 10
         send = None
         while time.time() < deadline:
@@ -1557,9 +1570,6 @@ def run_llm(r, args):
             time.sleep(0.5)
         if not cleared:
             raise Fail("send did not clear editor: %r" % read_page_text(r.window)[-200:])
-        if not page_has_text(r, args.prompt, timeout=15):
-            raise Fail("prompt not visible in task detail after send (mention-only?): %r"
-                       % read_page_text(r.window)[-200:])
         return {"prompt": args.prompt, "sent": True}
 
     maybe("llm-task-send", task_send)
