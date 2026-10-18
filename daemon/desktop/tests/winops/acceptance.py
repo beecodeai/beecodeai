@@ -1167,6 +1167,24 @@ def type_lines(r, edit, lines, name):
     return val
 
 
+def page_has_text(r, text, timeout=15):
+    """在控件文本里找子串（去空白）；用于断言 prompt/回复真的出现在页面。"""
+    needle = re.sub(r"\s+", "", text)[:12]
+    if not needle:
+        return True
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        for ct in ("Text", "Document", "Edit", "Button", "Hyperlink"):
+            for i in range(150):
+                e = r.try_find(control_type=ct, found_index=i, timeout=1)
+                if e is None:
+                    break
+                if needle in re.sub(r"\s+", "", e.text or ""):
+                    return True
+        time.sleep(0.5)
+    return False
+
+
 def click_comment_editor(r):
     """MentionEditor 是 contenteditable，UIA 不暴露 Edit；点 placeholder 聚焦。"""
     ph = r.try_find(name="输入评论...", control_type="Text", timeout=5)
@@ -1504,10 +1522,19 @@ def run_llm(r, args):
                 Keyboard.press("enter")
             except Exception:
                 pass
-        click_comment_editor(r)
+        # mention 插入后编辑器仍有焦点：End 到 chip 之后直接写 prompt。
+        Keyboard.press("end")
+        time.sleep(0.2)
         Keyboard.type_text(args.prompt)
         time.sleep(0.6)
+        # 发送按钮仍 disabled 说明 prompt 没进编辑器；重试点编辑器再输。
+        send = r.try_find(name="发送（Ctrl/⌘Enter）", control_type="Button", timeout=2)
+        if send is None or not send.enabled:
+            click_comment_editor(r)
+            Keyboard.type_text(args.prompt)
+            time.sleep(0.6)
         r.shot("llm-task-prompt")
+        r.controls("task-composer")
         deadline = time.time() + 10
         send = None
         while time.time() < deadline:
@@ -1530,6 +1557,9 @@ def run_llm(r, args):
             time.sleep(0.5)
         if not cleared:
             raise Fail("send did not clear editor: %r" % read_page_text(r.window)[-200:])
+        if not page_has_text(r, args.prompt, timeout=15):
+            raise Fail("prompt not visible in task detail after send (mention-only?): %r"
+                       % read_page_text(r.window)[-200:])
         return {"prompt": args.prompt, "sent": True}
 
     maybe("llm-task-send", task_send)
@@ -1551,23 +1581,31 @@ def run_llm(r, args):
     maybe("llm-turn-success", turn_success)
 
     def session_model():
-        r.controls("session-header-before-click")
-        opened = False
-        for name in (args.conversation_agent, "实际模型", "运行中", "已停止"):
-            e = r.try_find(name=name, timeout=2)
-            if e is not None:
-                try:
-                    r.invoke_element(e, "打开会话信息")
-                    opened = True
+        info = r.controls("session-header")
+        names = [(b.get("name") or "").strip() for b in info.get("buttons", [])]
+        # 会话信息入口在会话头部（agent 名/状态/上下文），不是任务成员 chip。
+        trigger = None
+        for nm in names:
+            if "运行中" in nm or "已停止" in nm or "上下文" in nm or "Context" in nm:
+                trigger = nm
+                break
+        if trigger is None:
+            for nm in names:
+                if args.conversation_agent in nm:
+                    trigger = nm
                     break
-                except Exception:
-                    continue
-        time.sleep(1.0)
+        if trigger is None:
+            raise Fail("session header trigger not found; buttons=%r" % names)
+        try:
+            click_containing_any(r, trigger, timeout=8)
+        except Fail as ex:
+            raise Fail("session header click failed (%r): %s" % (trigger, ex))
         hit = wait_screen_text(r, ["实际模型"], timeout=15)
         r.shot("llm-session-model")
         if hit is None:
-            raise Fail("session info sheet not opened (opened=%s): %r" % (opened, read_page_text(r.window)[:200]))
-        return {"opened": opened, "expectedModel": args.ds_model}
+            raise Fail("session info sheet not opened (clicked=%r): %r"
+                       % (trigger, read_page_text(r.window)[:200]))
+        return {"opened": True, "clicked": trigger, "expectedModel": args.ds_model}
 
     maybe("llm-session-model", session_model)
 
