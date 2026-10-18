@@ -82,6 +82,15 @@ export async function run(context, prompts) {
     const interrupt = await context.client.interruptSession(state.sessionId)
     if (interrupt.interrupted !== true) throw new Error('session/interrupt was not acknowledged')
     const interruptAckAt = Date.now()
+    // 工具进程必须在预算内消失，否则不是「被中断取消」而是自然跑完。先测停止再等终态，
+    // 使 stopLatencyMs 只反映「中断受理 → 进程消失」，不把终态到达时间算进去。
+    if (!(await probe.waitStopped(started.map((entry) => entry.pid), TOOL_STOP_BUDGET_MS))) {
+      throw new Error(
+        `Runtime tool processes survived interrupt: ${started.map((entry) => entry.pid).join(',')}`,
+      )
+    }
+    // 只观测：从 session/interrupt 受理到工具 pid 全部消失。不做断言，先积累真实分布。
+    const stopLatencyMs = Date.now() - interruptAckAt
     await waitForSessionEvent(observer, state.sessionId, abortedResult, 'aborted Runtime result', {
       fromIndex: frameIndex,
     })
@@ -92,14 +101,6 @@ export async function run(context, prompts) {
       'interrupted TurnEnded',
       { fromIndex: frameIndex },
     )
-    // 工具进程必须在预算内消失，否则不是「被中断取消」而是自然跑完。
-    if (!(await probe.waitStopped(started.map((entry) => entry.pid), TOOL_STOP_BUDGET_MS))) {
-      throw new Error(
-        `Runtime tool processes survived interrupt: ${started.map((entry) => entry.pid).join(',')}`,
-      )
-    }
-    // 只观测：从 session/interrupt 受理到工具 pid 全部消失。不做断言，先积累真实分布。
-    const stopLatencyMs = Date.now() - interruptAckAt
     const killedPids = appServerDescendants
       .filter((entry) => !isProcessAlive(entry.pid))
       .map((entry) => entry.pid)
