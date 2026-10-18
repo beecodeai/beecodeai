@@ -131,17 +131,30 @@ describe('gitea/testConnection', () => {
     expect(JSON.stringify(body)).not.toContain(TOKEN)
   })
 
-  it('lists every missing key with Chinese labels', async () => {
+  it('lists every truly missing key with Chinese labels and never reports the default client id', async () => {
     delete process.env[KEYS.token]
     delete process.env[KEYS.clientId]
+    delete process.env[KEYS.clientSecret]
 
     const { response, body } = await rpc('gitea/testConnection')
 
     expect(response.status).toBe(400)
     expect(body.code).toBe('gitea_config_incomplete')
     expect(String(body.message)).toContain('服务令牌')
-    expect(String(body.message)).toContain('OIDC 客户端 ID')
+    expect(String(body.message)).toContain('OIDC 客户端密钥')
+    expect(String(body.message)).not.toContain('OIDC 客户端 ID')
     expect(String(body.message)).not.toContain('BEECODEAI_SERVER')
+  })
+
+  it('uses the default client id when none is configured', async () => {
+    const gitea = await startFakeGitea(giteaOk)
+    setConfigEnv({ url: gitea.url })
+    delete process.env[KEYS.clientId]
+
+    const { response, body } = await rpc('gitea/testConnection')
+
+    expect(response.status).toBe(200)
+    expect(body).toEqual({ version: '1.27.3' })
   })
 
   it('rejects a subpath Gitea URL before any outbound call', async () => {

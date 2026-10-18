@@ -37,12 +37,13 @@ describe('validateGiteaBaseUrl', () => {
 })
 
 describe('readGiteaConfigFromRows', () => {
-  it('treats the default source name as configured and reports missing labels in page order', () => {
+  it('treats the default source name and client id as configured and reports missing labels in page order', () => {
     const { values, missing } = readGiteaConfigFromRows(
       rowsOf({ BEECODEAI_SERVER_GITEA_URL: 'http://gitea.test' }),
     )
     expect(values.sourceName).toBe('beecodeai')
-    expect(missing).toEqual(['服务令牌', 'OIDC 客户端 ID', 'OIDC 客户端密钥'])
+    expect(values.clientId).toBe('beecodeai')
+    expect(missing).toEqual(['服务令牌', 'OIDC 客户端密钥'])
   })
 
   it('reports no missing keys when all five are present', () => {
