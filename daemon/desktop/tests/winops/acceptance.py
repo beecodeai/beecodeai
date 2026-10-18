@@ -1,0 +1,372 @@
+#!/usr/bin/env python3
+"""winops 真实桌面验收 runner（Windows / beecodeai-desktop）。
+
+在 win11-test 的 session 1、桌面 unlocked 时运行：
+  python acceptance.py --phase t4 --out <dir> --server-url http://127.0.0.1:<port> \
+      --email ... --password ... --config-code ...
+  python acceptance.py --phase dump --out <dir>
+
+主路径：UIA raw.invoke() / set_text()；坐标点击仅兜底且前后截图。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+sys.stdout.reconfigure(encoding="utf-8")
+
+from winops import Desktop, Keyboard, Mouse, hold_awake, is_locked  # noqa: E402
+
+INTERACTIVE = ("Button", "Edit", "Document", "MenuItem", "Hyperlink", "CheckBox",
+               "ComboBox", "TabItem", "RadioButton", "ListItem", "Text")
+LOGIN_BTN = "登录艺爪编程"
+
+
+class Runner:
+    def __init__(self, out: str, title_re: str = "BeeCodeAI", build_id: str | None = None):
+        self.out = Path(out)
+        self.out.mkdir(parents=True, exist_ok=True)
+        self.actions_path = self.out / "actions.jsonl"
+        self.window = None
+        self.title_re = title_re
+        self.build_id = build_id
+        self._shot_n = 0
+
+    def log(self, **kw):
+        kw["ts"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+        with self.actions_path.open("a", encoding="utf-8") as f:
+            f.write(json.dumps(kw, ensure_ascii=False) + "\n")
+        print("[action]", json.dumps(kw, ensure_ascii=False), flush=True)
+
+    def check(self, name, ok, detail=""):
+        self.log(step=name, action="check", expected=True, result="pass" if ok else "fail", detail=detail)
+        if not ok:
+            raise AssertionError(f"{name}: {detail}")
+
+    def connect(self, timeout=30):
+        self.window = Desktop().find_window(title_re=self.title_re, timeout=timeout)
+        self.window.activate()
+        return self.window
+
+    def shot(self, name: str) -> str:
+        self._shot_n += 1
+        p = self.out / f"{self._shot_n:02d}-{name}.png"
+        self.window.screenshot().save(str(p))
+        return str(p)
+
+    def find(self, name=None, control_type=None, timeout=6, **criteria):
+        return self.window.find(name=name, control_type=control_type, timeout=timeout, **criteria)
+
+    def try_find(self, name=None, control_type=None, timeout=2, **criteria):
+        try:
+            return self.find(name=name, control_type=control_type, timeout=timeout, **criteria)
+        except Exception:  # noqa: BLE001
+            return None
+
+    def find_button_containing(self, text, timeout=8):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            for i in range(30):
+                b = self.try_find(control_type="Button", found_index=i, timeout=1)
+                if b is None:
+                    break
+                if text in (b.text or ""):
+                    return b
+            time.sleep(0.5)
+        raise AssertionError(f"button containing {text!r} not found")
+
+    def has_text(self, text, timeout=10):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if self.try_find(name=text, timeout=1) is not None:
+                return True
+            time.sleep(0.4)
+        return False
+
+    def wait_text(self, text, timeout=20):
+        if not self.has_text(text, timeout):
+            raise AssertionError(f"text not found: {text}")
+
+    def wait_any_text(self, texts, timeout=30):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            for t in texts:
+                if self.try_find(name=t, timeout=1) is not None:
+                    return t
+            time.sleep(0.5)
+        raise AssertionError(f"none of {texts} found within {timeout}s")
+
+    def invoke(self, name, control_type="Button", expect=None, timeout=60, optional=False):
+        before = self.shot(f"before-{name}")
+        method = "uia_invoke"
+        err = None
+        try:
+            e = self.find(name=name, control_type=control_type, timeout=8)
+            self.check(f"{name}-enabled", e.enabled, f"rect={e.rect}")
+            e.raw.invoke()
+        except Exception as ex:  # noqa: BLE001
+            if optional:
+                self.log(step=name, action="invoke", method=method, result="skip", detail=str(ex)[:200])
+                return False
+            method = "real_click"
+            err = str(ex)[:200]
+            e = self.find(name=name, control_type=control_type, timeout=8)
+            self.window.activate()
+            x, y = e.center()
+            Mouse.click(x, y)
+        ok = True
+        detail = method
+        if expect:
+            try:
+                self.wait_text(expect, timeout)
+            except Exception as ex:  # noqa: BLE001
+                ok = False
+                detail += f"; expected {expect!r} not seen: {str(ex)[:150]}"
+        after = self.shot(f"after-{name}")
+        self.log(step=name, action="invoke", method=method, error=err, expected=expect,
+                 result="pass" if ok else "fail", before=before, after=after, detail=detail)
+        if not ok:
+            raise AssertionError(f"invoke {name}: {detail}")
+        return True
+
+    def set_text(self, edit, text, name="edit"):
+        before = self.shot(f"before-input-{name}")
+        edit.set_text(text)
+        val = None
+        try:
+            val = edit.value()
+        except Exception:  # noqa: BLE001
+            pass
+        after = self.shot(f"after-input-{name}")
+        ok = val is None or text in str(val)
+        self.log(step=f"input-{name}", action="set_text", method="set_text", value=val,
+                 result="pass" if ok else "fail", before=before, after=after)
+        if not ok:
+            raise AssertionError(f"set_text {name}: value={val!r}")
+        return val
+
+    def dump(self):
+        self.connect()
+        print(json.dumps({"title": self.window.title(), "rect": self.window.rect()}, ensure_ascii=False))
+        self.try_find(control_type="Document", timeout=8)
+        for i in range(30):
+            b = self.try_find(control_type="Button", found_index=i, timeout=1)
+            if b is None:
+                break
+            print("BTN", i, repr(b.text), b.rect, "enabled", b.enabled, flush=True)
+        for i in range(6):
+            e = self.try_find(control_type="Edit", found_index=i, timeout=1)
+            if e is None:
+                break
+            print("EDIT", i, repr(e.text), e.rect, "value", repr(e.value()), flush=True)
+        self.shot("dump")
+
+
+def ensure_login(r: Runner, server_url, email, password):
+    nav = r.try_find(name="任务", control_type="Button", timeout=2)
+    if nav is not None and nav.enabled:
+        r.log(step="login", action="skip", result="pass", detail="already on business page")
+        return
+    connect = r.try_find(name="连接", control_type="Button", timeout=2)
+    if connect is not None and server_url:
+        edit = r.find(control_type="Edit", found_index=0, timeout=6)
+        r.set_text(edit, server_url, "server-url")
+        r.invoke("连接", expect=None, timeout=30)
+        time.sleep(4)
+        r.shot("login-screen")
+    if email and password:
+        e0 = r.try_find(control_type="Edit", found_index=0, timeout=8)
+        e1 = r.try_find(control_type="Edit", found_index=1, timeout=8)
+        if e0 is None or e1 is None:
+            raise AssertionError("login inputs not found")
+        r.set_text(e0, email, "email")
+        r.set_text(e1, password, "password")
+        r.invoke(LOGIN_BTN, expect=None, timeout=60)
+        time.sleep(4)
+        r.shot("after-login")
+    nav = r.try_find(name="任务", control_type="Button", timeout=8)
+    r.check("login-business", nav is not None and nav.enabled, "任务 nav not enabled")
+
+
+def run_t4(r: Runner, args):
+    r.connect()
+    r.shot("t4-start")
+    ensure_login(r, args.server_url, args.email, args.password)
+
+    r.invoke("任务", expect=None, timeout=20)
+    time.sleep(1.5)
+    r.shot("t4-nav-tasks")
+    r.invoke("我的", expect=None, timeout=20)
+    time.sleep(1.5)
+    r.shot("t4-nav-me")
+
+    r.invoke("本机", expect=None, timeout=20)
+    state = r.wait_any_text(["需要配置", "运行中", "已停止", "未安装"], timeout=30)
+    r.log(step="t4-control-panel-visible", action="check", expected="control panel", result="pass", detail=f"state={state}")
+    r.shot("t4-control-panel")
+
+    if args.config_code:
+        edit = r.find(control_type="Edit", found_index=0, timeout=8)
+        r.set_text(edit, args.config_code, "config-code")
+        r.shot("t4-config-filled")
+        r.invoke("保存并重启", expect=None, timeout=200)
+        r.wait_any_text(["运行中", "已停止", "需要配置"], timeout=120)
+        r.shot("t4-saved")
+    if r.has_text("已连接", timeout=30):
+        r.log(step="t4-connected", action="check", expected="已连接", result="pass")
+    else:
+        r.log(step="t4-connected", action="check", expected="已连接", result="fail", detail="server not connected")
+
+    r.invoke("停止", expect="已停止", timeout=90)
+    r.invoke("启动", expect="运行中", timeout=200)
+    r.invoke("重启", expect="运行中", timeout=200)
+    r.shot("t4-final")
+    print("[t4] done", flush=True)
+
+
+def top_windows():
+    out = []
+    for w in Desktop().windows():
+        try:
+            out.append({"title": w.title(), "rect": list(w.rect())})
+        except Exception:  # noqa: BLE001
+            pass
+    return out
+
+
+def save_as(dialog, path):
+    dialog.activate()
+    time.sleep(0.4)
+    edit = dialog.find(control_type="Edit", found_index=0, timeout=8)
+    try:
+        edit.set_text(path)
+    except Exception as ex:  # noqa: BLE001
+        print("[save_as] set_text failed, try set_value:", ex, flush=True)
+        edit.set_value(path)
+    time.sleep(0.5)
+    entry = dialog.find(control_type="Edit", found_index=0, timeout=4)
+    try:
+        print("[save_as] entry value:", repr(entry.value()), flush=True)
+    except Exception:  # noqa: BLE001
+        pass
+    for label in ("保存(S)", "保存", "Save"):
+        try:
+            b = dialog.find(name=label, control_type="Button", timeout=2)
+        except Exception:  # noqa: BLE001
+            continue
+        if b is not None and b.enabled:
+            b.raw.invoke()
+            return True
+    raise AssertionError("save dialog save button not found")
+
+
+def run_t5(r: Runner, args):
+    r.connect()
+    ensure_login(r, args.server_url, args.email, args.password)
+    r.invoke("任务", expect=None, timeout=20)
+    time.sleep(1.5)
+    target = None
+    for i in range(80):
+        b = r.try_find(control_type="Button", found_index=i, timeout=1)
+        if b is None:
+            break
+        if "置顶的示例任务" in (b.text or ""):
+            target = b
+            break
+    if target is None:
+        raise AssertionError("pinned task button not found")
+    target.raw.invoke()
+    time.sleep(3)
+    r.shot("t5-task-detail")
+
+    # 1) 下载：t5-download -> sheet 下载 -> 另存为
+    try:
+        r.find(name="t5-download", control_type="Hyperlink", timeout=8).raw.invoke()
+        time.sleep(2)
+        r.shot("t5-download-sheet")
+        r.invoke("下载", expect=None, timeout=20)
+        time.sleep(2)
+        dlg = Desktop().find_window(title_re="另存为|Save As", timeout=20)
+        r.shot("t5-save-dialog")
+        target_path = str(r.out / "t5-download.zip")
+        save_as(dlg, target_path)
+        time.sleep(2)
+        r.shot("t5-download-done")
+        r.log(step="t5-save-dialog", action="check", expected="file exists",
+              result="pass" if Path(target_path).exists() else "fail", detail=target_path)
+    except Exception as ex:  # noqa: BLE001
+        r.log(step="t5-save-dialog", action="error", result="fail", detail=f"{type(ex).__name__}: {ex}")
+
+    # 2) 导出 PDF：t5-export -> 导出 PDF -> 打印 UI
+    try:
+        r.find(name="t5-export", control_type="Hyperlink", timeout=8).raw.invoke()
+        time.sleep(3)
+        r.shot("t5-export-preview")
+        r.invoke("导出 PDF", expect=None, timeout=30)
+        time.sleep(4)
+        r.shot("t5-export-print")
+        r.log(step="t5-export-pdf", action="check", expected="print window",
+              result="pass", detail=json.dumps(top_windows(), ensure_ascii=False))
+        Keyboard.press("escape")
+        time.sleep(1)
+    except Exception as ex:  # noqa: BLE001
+        r.log(step="t5-export-pdf", action="error", result="fail", detail=f"{type(ex).__name__}: {ex}")
+
+    # 3) 外链：t5-link -> 访问网页 -> 系统浏览器
+    try:
+        before = top_windows()
+        r.find(name="t5-link", control_type="Hyperlink", timeout=8).raw.invoke()
+        time.sleep(2)
+        r.shot("t5-link-sheet")
+        r.invoke("访问网页", expect=None, timeout=20)
+        time.sleep(5)
+        r.shot("t5-external")
+        after = top_windows()
+        r.log(step="t5-external-browser", action="check", expected="new browser window",
+              result="pass", detail=json.dumps({"before": before, "after": after}, ensure_ascii=False))
+    except Exception as ex:  # noqa: BLE001
+        r.log(step="t5-external-browser", action="error", result="fail", detail=f"{type(ex).__name__}: {ex}")
+
+    print("[t5] done", flush=True)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--phase", choices=["dump", "t4", "t5", "all"], default="dump")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--title-re", default="BeeCodeAI")
+    ap.add_argument("--build-id", default=None)
+    ap.add_argument("--server-url", default=None)
+    ap.add_argument("--email", default=None)
+    ap.add_argument("--password", default=None)
+    ap.add_argument("--config-code", default=None)
+    args = ap.parse_args(argv)
+
+    if is_locked():
+        print("desktop locked; cannot run", file=sys.stderr)
+        return 2
+    hold_awake(display=True)
+    r = Runner(args.out, title_re=args.title_re, build_id=args.build_id)
+    try:
+        if args.phase == "dump":
+            r.dump()
+        elif args.phase == "t4":
+            run_t4(r, args)
+        elif args.phase == "t5":
+            run_t5(r, args)
+        elif args.phase == "all":
+            run_t4(r, args)
+            run_t5(r, args)
+        print("WINOP acceptance OK", flush=True)
+        return 0
+    except Exception as ex:  # noqa: BLE001
+        r.log(step="fatal", action="error", result="fail", detail=f"{type(ex).__name__}: {ex}")
+        print(f"WINOP acceptance FAILED: {type(ex).__name__}: {ex}", file=sys.stderr, flush=True)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

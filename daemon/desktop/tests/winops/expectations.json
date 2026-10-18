@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "notes": "winops 真机验收步骤；actions.jsonl 的 step 与这里 id 对齐，run.json 汇总 result。",
+  "phases": {
+    "t4": [
+      {
+        "id": "t4-control-panel-visible",
+        "desc": "控制面可见",
+        "expected": "需要配置/运行中/已停止/未安装"
+      },
+      {
+        "id": "t4-saved",
+        "desc": "有效配置码保存并重启",
+        "expected": "运行中"
+      },
+      {
+        "id": "t4-connected",
+        "desc": "Server 连接",
+        "expected": "已连接"
+      },
+      {
+        "id": "停止-enable",
+        "desc": "停止按钮可用",
+        "expected": true
+      },
+      {
+        "id": "启动-enable",
+        "desc": "启动按钮可用",
+        "expected": true
+      },
+      {
+        "id": "重启-enable",
+        "desc": "重启按钮可用",
+        "expected": true
+      },
+      {
+        "id": "停止",
+        "desc": "停止",
+        "expected": "已停止"
+      },
+      {
+        "id": "启动",
+        "desc": "启动",
+        "expected": "运行中"
+      },
+      {
+        "id": "重启",
+        "desc": "重启",
+        "expected": "运行中"
+      },
+      {
+        "id": "t4-nav-任务",
+        "desc": "业务页 任务",
+        "expected": "任务列表",
+        "optional": true
+      },
+      {
+        "id": "t4-nav-我的",
+        "desc": "业务页 我的",
+        "expected": "我的",
+        "optional": true
+      }
+    ],
+    "t5": [
+      {
+        "id": "t5-save-dialog",
+        "desc": "附件下载 → 另存为 → 文件落盘",
+        "expected": "文件存在且内容一致",
+        "optional": false
+      },
+      {
+        "id": "t5-export-pdf",
+        "desc": ".md 预览 → 导出 PDF → PDF 文件",
+        "expected": "PDF 生成",
+        "optional": false
+      },
+      {
+        "id": "t5-external-browser",
+        "desc": "markdown 链接 → 访问网页 → 系统浏览器",
+        "expected": "新浏览器窗口且 URL 正确",
+        "optional": false
+      },
+      {
+        "id": "t5-clipboard",
+        "desc": "About 复制 buildId → 读剪贴板一致",
+        "expected": "剪贴板等于 buildId",
+        "optional": true
+      },
+      {
+        "id": "t5-diagnostic-export",
+        "desc": "诊断导出 → 真实文件",
+        "expected": "文件存在且含标记",
+        "optional": true
+      }
+    ]
+  }
+}
