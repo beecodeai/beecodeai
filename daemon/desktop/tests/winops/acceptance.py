@@ -1404,8 +1404,7 @@ def run_llm(r, args):
         deadline = time.time() + 15
         form_ok = False
         while time.time() < deadline:
-            if (r.try_find(name="选择模型", timeout=1) is not None
-                    or r.try_find(name="选择自配模型", timeout=1) is not None):
+            if r.try_find(name=args.conversation_agent, control_type="Edit", timeout=1) is not None:
                 form_ok = True
                 break
             time.sleep(0.5)
@@ -1414,16 +1413,19 @@ def run_llm(r, args):
         r.controls("agent-form")
         if not form_ok:
             raise Fail("agent form not shown: %r" % read_page_text(r.window)[:200])
-        opened = False
-        for label in ("选择模型", "选择自配模型"):
-            try:
-                click_containing_any(r, label, timeout=5)
-                opened = True
+        # 模型行按钮名字形如 "模型 <provider> · <model>"，与左栏精确名 "模型" 区分。
+        trigger = None
+        for i in range(60):
+            e = r.try_find(control_type="Button", found_index=i, timeout=1)
+            if e is None:
                 break
-            except Fail:
-                continue
-        if not opened:
-            raise Fail("model selector trigger not found")
+            name = (e.text or "").strip()
+            if name.startswith("模型") and name != "模型":
+                trigger = e
+                break
+        if trigger is None:
+            raise Fail("model row not found")
+        r.invoke_element(trigger, "模型")
         time.sleep(1.0)
         r.shot("llm-model-selector")
         r.controls("model-selector")
