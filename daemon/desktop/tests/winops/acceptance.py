@@ -1151,6 +1151,24 @@ def type_lines(r, edit, lines, name):
     return val
 
 
+def type_comment(r, text):
+    """MentionEditor 是 contenteditable，UIA 不暴露 Edit；点 placeholder 后键盘输入。"""
+    ph = r.try_find(name="输入评论...", control_type="Text", timeout=5)
+    x = y = None
+    if ph is not None:
+        try:
+            x, y = ph.center()
+        except Exception:
+            x = y = None
+    if x is None:
+        left, top, right, bottom = window_rect(r)
+        x, y = (left + right) // 2, bottom - 130
+    Mouse.click(x, y)
+    time.sleep(0.5)
+    Keyboard.type_text(text)
+    time.sleep(0.6)
+
+
 def find_comment_editor(r, timeout=8):
     """任务详情页底部评论编辑器：MentionEditor 是 contenteditable，
     placeholder 走 CSS，UIA name 可能取不到；退化为页面最后一个 Edit。"""
@@ -1255,13 +1273,13 @@ def run_llm(r, args):
         # Chromium 下 5 个 Edit 的 UIA name 为空，只能按 DOM 顺序：
         # 0=名称 1=API Key 2=OpenAI 3=Anthropic 4=模型ID（排序是 Spinner，不是 Edit）。
         r.controls("provider-form")
-        r.set_text(read_edit(r, [], index=0), LLM_PROVIDER_NAME, "provider-name")
+        r.set_text(read_edit(r, [], index=0), args.provider_name, "provider-name")
         r.set_text(read_edit(r, [], index=2), args.openai_url, "provider-openai-url")
         r.set_text(read_edit(r, [], index=3), args.anthropic_url, "provider-anthropic-url")
         type_lines(r, read_edit(r, [], index=4),
                    [args.ds_model, args.nonexistent_model], "provider-model-ids")
         r.shot("llm-fill-form")
-        return {"provider": LLM_PROVIDER_NAME, "models": [args.ds_model, args.nonexistent_model]}
+        return {"provider": args.provider_name, "models": [args.ds_model, args.nonexistent_model]}
 
     maybe("llm-fill-form", fill_form)
 
@@ -1317,11 +1335,11 @@ def run_llm(r, args):
         close_drawer(r)
         type_lines(r, read_edit(r, [], index=4), [args.ds_model], "provider-model-ids")
         click_containing_any(r, "创建")
-        hit = wait_screen_text(r, [LLM_PROVIDER_NAME], timeout=30)
+        hit = wait_screen_text(r, [args.provider_name], timeout=30)
         r.shot("llm-save-provider")
         if hit is None:
-            raise Fail("provider %r not listed after save: %r" % (LLM_PROVIDER_NAME, read_page_text(r.window)[:200]))
-        return {"provider": LLM_PROVIDER_NAME}
+            raise Fail("provider %r not listed after save: %r" % (args.provider_name, read_page_text(r.window)[:200]))
+        return {"provider": args.provider_name}
 
     maybe("llm-save-provider", save_provider)
 
@@ -1333,20 +1351,32 @@ def run_llm(r, args):
         r.shot("llm-agents")
         click_containing_any(r, args.conversation_agent)
         time.sleep(1.5)
-        r.shot("llm-agent-form", wait_for="模型")
-        click_containing_any(r, "Provider (")
-        time.sleep(1.2)
+        r.shot("llm-agent-form")
+        r.controls("agent-form")
+        opened = False
+        for label in ("选择模型", "选择自配模型", "模型"):
+            try:
+                click_containing_any(r, label, timeout=3)
+                opened = True
+                break
+            except Fail:
+                continue
+        if not opened:
+            raise Fail("model selector trigger not found")
+        time.sleep(1.0)
         r.shot("llm-model-selector")
         r.controls("model-selector")
-        click_containing_any(r, LLM_PROVIDER_NAME)
-        time.sleep(1.0)
-        click_containing_any(r, args.ds_model)
+        try:
+            btn = r.find_button_containing(args.ds_model)
+        except Fail:
+            btn = r.find_button_containing(args.provider_name)
+        r.invoke_element(btn, args.ds_model)
         time.sleep(0.8)
         r.shot("llm-agent-model")
         click_containing_any(r, "保存")
         time.sleep(1.5)
         r.shot("llm-agent-saved")
-        return {"provider": LLM_PROVIDER_NAME, "model": args.ds_model, "agent": args.conversation_agent}
+        return {"provider": args.provider_name, "model": args.ds_model, "agent": args.conversation_agent}
 
     maybe("llm-edit-agent", edit_agent)
 
@@ -1357,12 +1387,19 @@ def run_llm(r, args):
         time.sleep(2)
         r.shot("llm-task-open")
         r.controls("task-detail")
-        editor = find_comment_editor(r)
-        r.set_text(editor, args.prompt, "task-prompt")
+        type_comment(r, args.prompt)
         r.shot("llm-task-prompt")
-        btn = r.try_find(name="发送（Ctrl/⌘Enter）", control_type="Button", timeout=3) \
-            or r.find_button_containing("发送")
-        r.invoke_element(btn, "发送")
+        deadline = time.time() + 10
+        send = None
+        while time.time() < deadline:
+            send = r.try_find(name="发送（Ctrl/⌘Enter）", control_type="Button", timeout=2)
+            if send is not None and send.enabled:
+                break
+            time.sleep(0.5)
+        if send is None or not send.enabled:
+            Keyboard.hotkey("ctrl", "enter")
+        else:
+            r.invoke_element(send, "发送")
         time.sleep(1.0)
         return {"prompt": args.prompt}
 
@@ -1541,6 +1578,7 @@ def main(argv=None):
     ap.add_argument("--vpk-path", default=None)
     ap.add_argument("--vpk-version", default=None)
     ap.add_argument("--vpk-sha256", default=None)
+    ap.add_argument("--provider-name", default=None)
     ap.add_argument("--app-build-commit", default=None)
     ap.add_argument("--app-build-commit-is-ancestor-of-head", default=None)
     ap.add_argument("--webapp-url", default=None)
@@ -1587,6 +1625,7 @@ def main(argv=None):
         ("vpk_path", "WINOP_VPK_PATH"),
         ("vpk_version", "WINOP_VPK_VERSION"),
         ("vpk_sha256", "WINOP_VPK_SHA256"),
+        ("provider_name", "WINOP_PROVIDER_NAME"),
         ("app_build_commit", "WINOP_APP_BUILD_COMMIT"),
         ("app_build_commit_is_ancestor_of_head", "WINOP_APP_BUILD_COMMIT_IS_ANCESTOR"),
         ("webapp_url", "WINOP_WEBAPP_URL"),
@@ -1601,6 +1640,8 @@ def main(argv=None):
         if getattr(args, attr) is None:
             setattr(args, attr, os.environ.get(env))
 
+    if not args.provider_name:
+        args.provider_name = LLM_PROVIDER_NAME
     if args.phase in ("t5", "all") and not args.pdf_mode:
         print("--pdf-mode harness|entry is required for --phase t5/all", file=sys.stderr)
         return 2
