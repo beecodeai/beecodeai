@@ -63,7 +63,7 @@ const COVERAGE_EXCLUDES = [
     kind: 'prefix',
     skipScan: false,
     reason:
-      '契约定义侧（methods.ts 定义方法名、computer-routes.ts / transient-routes.ts 注册 handler）与 Server 侧自测；人侧 computer/* 契约由 Server handler schema 派生，不是跨端消费端',
+      '契约定义侧（methods.ts 定义方法名、computer-routes.ts / transient-routes.ts / gitea-routes.ts 注册 handler）与 Server 侧自测；人侧 computer/* 契约由 Server handler schema 派生，不是跨端消费端',
   },
   {
     path: 'deploy/check-rpc-contract.mjs',
