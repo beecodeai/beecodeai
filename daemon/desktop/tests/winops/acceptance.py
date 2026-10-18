@@ -355,6 +355,7 @@ class Runner:
         self.app_exe = Path(app_exe) if app_exe else None
         self._shot_n = 0
         self.steps = {}
+        self.step_meta = {}
         self.app_pid = None
 
     def log(self, **kw):
@@ -365,6 +366,7 @@ class Runner:
 
     def record(self, step, result, **detail):
         self.steps[step] = result
+        self.step_meta[step] = {"result": result, "at": time.strftime("%Y-%m-%dT%H:%M:%S")}
         self.log(step=step, action="result", result=result, **detail)
 
     def connect(self, timeout=30):
@@ -1234,6 +1236,7 @@ def run_llm(r, args):
     maybe("llm-task-send", task_send)
 
     def turn_running():
+        wait_screen_text(r, ["运行中", "生成中"], timeout=60)
         r.shot("llm-turn-running")
         return True
 
@@ -1312,7 +1315,23 @@ def secret_gate(out, secrets):
             "hits": len(hits), "detail": hits}
 
 
+def parse_json_arg(value):
+    if not value:
+        return None
+    try:
+        return json.loads(value)
+    except Exception:
+        return {"raw": value}
+
+
 def write_provenance(r, args, gate):
+    build_commit = args.app_build_commit
+    if not build_commit and r.build_id and "-" in r.build_id:
+        build_commit = r.build_id.rsplit("-", 1)[-1]
+    steps = []
+    for sid, result in r.steps.items():
+        meta = r.step_meta.get(sid, {})
+        steps.append({"id": sid, "result": result, "at": meta.get("at")})
     prov = {
         "producedByTaskId": args.produced_by_task_id,
         "producedBySessionId": args.produced_by_session_id,
@@ -1322,8 +1341,12 @@ def write_provenance(r, args, gate):
                             "envProcessId": args.env_process_id},
         "environment": {"startedByTaskId": args.env_started_by_task_id,
                         "startCommand": args.env_start_command,
-                        "serverUrl": args.server_url},
+                        "serverUrl": args.server_url,
+                        "webappUrl": args.webapp_url,
+                        "daemonUrl": args.daemon_url,
+                        "databaseName": args.database_name},
         "appBuildId": r.build_id,
+        "appBuildCommit": build_commit,
         "winopsVersion": args.winops_version,
         "buildIdSelfCheck": {"headRaw": args.build_id_self_head_raw,
                              "readBack": args.build_id_readback},
@@ -1331,8 +1354,12 @@ def write_provenance(r, args, gate):
         "harnessSha256": args.harness_sha256,
         "toolchain": {"vpk": {"path": args.vpk_path, "version": args.vpk_version,
                                "sha256": args.vpk_sha256}},
-        "preflight": {"executedByTaskId": args.produced_by_task_id},
-        "steps": [{"id": k, "result": v} for k, v in r.steps.items()],
+        "startState": {"deployment": args.start_deployment,
+                       "oldServerUrl": args.start_old_server_url,
+                       "resetAt": args.start_reset_at},
+        "preflight": parse_json_arg(args.preflight_json),
+        "cleanup": parse_json_arg(args.cleanup_json),
+        "steps": steps,
         "secretGate": gate,
     }
     (Path(r.out) / "provenance.json").write_text(
@@ -1379,18 +1406,32 @@ def main(argv=None):
     ap.add_argument("--vpk-path", default=None)
     ap.add_argument("--vpk-version", default=None)
     ap.add_argument("--vpk-sha256", default=None)
+    ap.add_argument("--app-build-commit", default=None)
+    ap.add_argument("--webapp-url", default=None)
+    ap.add_argument("--daemon-url", default=None)
+    ap.add_argument("--database-name", default=None)
+    ap.add_argument("--start-deployment", default=None)
+    ap.add_argument("--start-old-server-url", default=None)
+    ap.add_argument("--start-reset-at", default=None)
+    ap.add_argument("--preflight-json", default=None)
+    ap.add_argument("--cleanup-json", default=None)
     args = ap.parse_args(argv)
 
     secrets = load_secrets_file(args.secrets_file)
     if not args.password:
-        args.password = secrets.get("BEECODEAI_PASSWORD") or os.environ.get("BEECODEAI_PASSWORD")
-    args.api_key = secrets.get("WINOP_PROVIDER_API_KEY") or os.environ.get("WINOP_PROVIDER_API_KEY")
+        args.password = (secrets.get("BEECODEAI_PASSWORD") or os.environ.get("BEECODEAI_PASSWORD"))
+    args.api_key = (secrets.get("WINOP_PROVIDER_API_KEY") or os.environ.get("WINOP_PROVIDER_API_KEY")
+                    or os.environ.get("dskey"))
+    # run.cmd 用 for /f 直接设的是 env 原名（dskey/dsurl_*/dsmodel）；两条通道都认。
     if not args.ds_model:
-        args.ds_model = secrets.get("dsmodel") or os.environ.get("WINOP_DS_MODEL")
+        args.ds_model = (secrets.get("dsmodel") or os.environ.get("WINOP_DS_MODEL")
+                         or os.environ.get("dsmodel"))
     if not args.openai_url:
-        args.openai_url = secrets.get("dsurl_openai") or os.environ.get("WINOP_OPENAI_URL")
+        args.openai_url = (secrets.get("dsurl_openai") or os.environ.get("WINOP_OPENAI_URL")
+                           or os.environ.get("dsurl_openai"))
     if not args.anthropic_url:
-        args.anthropic_url = secrets.get("dsurl_anthropic") or os.environ.get("WINOP_ANTHROPIC_URL")
+        args.anthropic_url = (secrets.get("dsurl_anthropic") or os.environ.get("WINOP_ANTHROPIC_URL")
+                              or os.environ.get("dsurl_anthropic"))
     if args.ds_model and not args.nonexistent_model:
         args.nonexistent_model = args.ds_model + "-nonexistent-check"
     # provenance/交接元数据可来自 env（run.cmd 无需把它们塞进 argv）。
@@ -1410,6 +1451,15 @@ def main(argv=None):
         ("vpk_path", "WINOP_VPK_PATH"),
         ("vpk_version", "WINOP_VPK_VERSION"),
         ("vpk_sha256", "WINOP_VPK_SHA256"),
+        ("app_build_commit", "WINOP_APP_BUILD_COMMIT"),
+        ("webapp_url", "WINOP_WEBAPP_URL"),
+        ("daemon_url", "WINOP_DAEMON_URL"),
+        ("database_name", "WINOP_DATABASE_NAME"),
+        ("start_deployment", "WINOP_START_DEPLOYMENT"),
+        ("start_old_server_url", "WINOP_START_OLD_SERVER_URL"),
+        ("start_reset_at", "WINOP_START_RESET_AT"),
+        ("preflight_json", "WINOP_PREFLIGHT_JSON"),
+        ("cleanup_json", "WINOP_CLEANUP_JSON"),
     ):
         if getattr(args, attr) is None:
             setattr(args, attr, os.environ.get(env))
@@ -1452,11 +1502,14 @@ def main(argv=None):
             overall = "fail"
 
     if "llm" in phases:
-        gate_values = dict(secrets)
+        # 只把真正的 secret 放进门禁；dsmodel/dsurl_* 是界面会显示的普通值，扫到不算泄漏。
+        gate_values = {}
         if args.api_key:
             gate_values["WINOP_PROVIDER_API_KEY"] = args.api_key
         if args.password:
             gate_values["BEECODEAI_PASSWORD"] = args.password
+        if secrets.get("dskey"):
+            gate_values["dskey"] = secrets["dskey"]
         gate = secret_gate(r.out, gate_values)
         gate["exitCode"] = 0 if gate["hits"] == 0 else 1
         if gate["hits"] > 0:

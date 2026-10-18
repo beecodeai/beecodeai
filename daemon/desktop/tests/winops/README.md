@@ -90,7 +90,31 @@
     set WINOP_BUILD_ID=<安装后读回的 buildId>
     set BEECODEAI_EMAIL=<验收账号>
     set WINOP_SECRETS_FILE=<0600 KEY=VALUE>
+    rem provenance 元数据（可全给；缺省从环境读）
+    set WINOP_PRODUCED_BY_TASK_ID=44071
+    set WINOP_PRODUCED_BY_SESSION_ID=<44071 session>
+    set WINOP_INTEGRATION_HEAD=<构建时 git rev-parse HEAD>
+    set WINOP_VERSION=<winops 版本>
+    set WINOP_HANDOFF_MANIFEST=<绝对路径 manifest.json>
+    set WINOP_ENV_PROCESS_ID=<env pid>
+    set WINOP_ENV_STARTED_BY_TASK_ID=44206
+    set WINOP_ENV_START_COMMAND=<environment start 命令>
+    set WINOP_WEBAPP_URL=<webapp url>
+    set WINOP_DAEMON_URL=<daemon url>
+    set WINOP_DATABASE_NAME=<db>
+    set WINOP_BUILD_ID_HEAD_RAW=<git rev-parse HEAD 原始输出>
+    set WINOP_BUILD_ID_READBACK=<--version 读回>
+    set WINOP_SCHEDULED_TASK_ACTION_RAW=<Get-ScheduledTask ... Actions 原始输出>
+    set WINOP_HARNESS_SHA256=<acceptance.py/run.cmd sha256>
+    set WINOP_VPK_PATH=daemon/desktop/.toolchain/vpk/vpk
+    set WINOP_VPK_VERSION=<vpk --help 首行>
+    set WINOP_VPK_SHA256=<vpk sha256>
+    set WINOP_START_DEPLOYMENT=t4llm
+    set WINOP_PREFLIGHT_JSON=<44071 preflight 结果 JSON>
     run.cmd llm
+
+> `WINOP_*` 只用于 provenance 记录，不是 secret；secret 仅在 `WINOP_SECRETS_FILE` 与运行时 env。
+> 交接 sha256 以 **PR head 的 git blob（LF）** 为准（`git show <head>:<path> | sha256sum`）；win11 上也部署同一份 LF 内容。
 
 - `WINOP_SECRETS_FILE`（0600，必填）：`WINOP_PROVIDER_API_KEY`/`BEECODEAI_PASSWORD`/`dsurl_openai`/`dsurl_anthropic`/`dsmodel`。
   run.cmd 在 **app 启动后**用 `for /f` 读入 driver env 并**立即删除**该文件；secret 不进 argv、app 不继承。
