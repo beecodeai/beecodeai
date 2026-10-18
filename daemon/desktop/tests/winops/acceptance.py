@@ -1596,14 +1596,21 @@ def run_llm(r, args):
                     break
         if trigger is None:
             raise Fail("session header trigger not found; buttons=%r" % names)
-        # 头部是 div onClick，UIA invoke 可能不触发；用真实鼠标点。
+        # 头部是 <button onClick>；优先真实鼠标点，UIA invoke 对复合名可能失效。
         try:
             click_row(r, trigger, timeout=8)
         except Fail:
             click_containing_any(r, trigger, timeout=8)
-        hit = wait_screen_text(r, ["实际模型"], timeout=25)
+        hit = wait_screen_text(r, ["实际模型"], timeout=12)
+        if hit is None:
+            # 兜底：按坐标点会话头部中间（避开左侧返回键）
+            left, top, right, bottom = window_rect(r)
+            Mouse.click((left + right) // 2, top + 70)
+            time.sleep(1.0)
+            hit = wait_screen_text(r, ["实际模型"], timeout=12)
         r.shot("llm-session-model")
         if hit is None:
+            r.controls("session-sheet-fallback")
             raise Fail("session info sheet not opened (clicked=%r): %r"
                        % (trigger, read_page_text(r.window)[:200]))
         return {"opened": True, "clicked": trigger, "expectedModel": args.ds_model}
