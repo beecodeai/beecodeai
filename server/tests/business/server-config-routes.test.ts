@@ -267,3 +267,30 @@ describe('serverConfig/update', () => {
     expect(rows).toHaveLength(0)
   })
 })
+
+describe('serverConfig/list loopback issuer', () => {
+  it('returns a loopback issuer without rejecting it', async () => {
+    const deps = createServerDependencies(target.database, {
+      daemonTransport: createTestDaemonTransport(target.database),
+      publicUrl: 'http://127.0.0.1:9630',
+      attachmentDir,
+    })
+    const app = buildApp({ deps, router: createRouter() })
+    const loopback = createServer(toNodeHandler(app))
+    await new Promise<void>((resolve) => loopback.listen(0, '127.0.0.1', resolve))
+    try {
+      const address = loopback.address()
+      if (!address || typeof address === 'string') throw new Error('missing address')
+      const response = await fetch(`http://127.0.0.1:${address.port}/api/serverConfig/list`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...humanHeaders(humanToken) },
+        body: JSON.stringify({ group: 'gitea' }),
+      })
+      const body = (await response.json()) as Record<string, unknown>
+      expect(response.status).toBe(200)
+      expect(body.issuer).toBe('http://127.0.0.1:9630')
+    } finally {
+      await new Promise<void>((resolve) => loopback.close(() => resolve()))
+    }
+  })
+})
