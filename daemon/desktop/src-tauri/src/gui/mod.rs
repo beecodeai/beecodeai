@@ -229,8 +229,10 @@ fn hook_log(message: &str) {
 /// --veloapp-install：种子 + marker + HKCU Run + daemon install --no-start（无配置）。
 #[cfg(all(windows, feature = "gui"))]
 pub fn install_hook() {
+    let mut ok = true;
     if let Err(error) = ensure_daemon_seed() {
         hook_log(&format!("seed failed: {error}"));
+        ok = false;
     }
     write_autostart_registry();
     let self_executable = std::env::current_exe()
@@ -252,10 +254,20 @@ pub fn install_hook() {
             );
             if let Err(error) = result {
                 hook_log(&format!("daemon install --no-start failed: {error}"));
+                ok = false;
             }
         }
-        Err(error) => hook_log(&format!("deployment unavailable: {error}")),
+        Err(error) => {
+            hook_log(&format!("deployment unavailable: {error}"));
+            ok = false;
+        }
     }
+    // 成功也写一行终态，A2 据此断言 hook 确实执行（失败看上一行原因）。
+    hook_log(if ok {
+        "install hook ok"
+    } else {
+        "install hook finished with errors"
+    });
 }
 
 /// --veloapp-uninstall：删 HKCU Run → daemon uninstall（缺失 fallback schtasks），保留数据目录。
