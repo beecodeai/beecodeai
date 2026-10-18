@@ -584,6 +584,24 @@ class Runner:
             raise Fail("set_text %s: value=%r" % (name, val))
         return val
 
+    def controls(self, tag=""):
+        """把当前窗口的可交互控件清单写进 actions.jsonl，供选择器校准（不参与判定）。"""
+        out = {"tag": tag, "buttons": [], "edits": [], "links": [], "listitems": []}
+        for ct, key in (("Button", "buttons"), ("Edit", "edits"),
+                        ("Hyperlink", "links"), ("ListItem", "listitems")):
+            for i in range(100):
+                e = self.try_find(control_type=ct, found_index=i, timeout=1)
+                if e is None:
+                    break
+                item = {"name": e.text, "enabled": e.enabled}
+                try:
+                    item["value"] = e.value()
+                except Exception:
+                    pass
+                out[key].append(item)
+        self.log(step="controls-%s" % tag, action="dump", result="pass", detail=out)
+        return out
+
     def dump(self):
         self.connect()
         print(json.dumps({"title": self.window.title(), "rect": self.window.rect()}, ensure_ascii=False))
@@ -1119,6 +1137,7 @@ def run_llm(r, args):
         click_containing_any(r, "创建模型配置")
         time.sleep(1.5)
         r.shot("llm-open-create", wait_for="名称")
+        r.controls("provider-create")
         return True
 
     maybe("llm-open-create", open_create)
@@ -1148,6 +1167,7 @@ def run_llm(r, args):
         click_containing_any(r, "自检")
         time.sleep(0.8)
         r.shot("llm-selftest-select")
+        r.controls("selftest-sheet")
         return True
 
     maybe("llm-selftest-select", selftest_select)
@@ -1206,6 +1226,7 @@ def run_llm(r, args):
         click_containing_any(r, "Provider (")
         time.sleep(1.2)
         r.shot("llm-model-selector")
+        r.controls("model-selector")
         click_containing_any(r, LLM_PROVIDER_NAME)
         time.sleep(1.0)
         click_containing_any(r, args.ds_model)
@@ -1252,6 +1273,7 @@ def run_llm(r, args):
     maybe("llm-turn-success", turn_success)
 
     def session_model():
+        r.controls("session-header-before-click")
         opened = False
         for name in (args.conversation_agent, "实际模型", "运行中", "已停止"):
             e = r.try_find(name=name, timeout=2)
