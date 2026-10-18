@@ -842,6 +842,8 @@ def save_as(dialog, path):
 
 
 def click_containing_any(r, text, timeout=15):
+    if not text:
+        raise Fail("click_containing_any: empty text")
     deadline = time.time() + timeout
     while time.time() < deadline:
         for ct in ("Button", "ListItem", "Hyperlink"):
@@ -1110,10 +1112,6 @@ def click_header_icon(r, timeout=10):
     """点顶栏右侧的无名图标按钮（如 /models 的 Plus 创建按钮，UIA name 为空）。"""
     deadline = time.time() + timeout
     while time.time() < deadline:
-        try:
-            left, top, right, bottom = r.window.rect()
-        except Exception:
-            left, top, right, bottom = 0, 0, 100000, 100000
         for i in range(40):
             e = r.try_find(control_type="Button", found_index=i, timeout=1)
             if e is None:
@@ -1124,7 +1122,8 @@ def click_header_icon(r, timeout=10):
                 rl, rt, rr, rb = e.rect()
             except Exception:
                 continue
-            if rt < top + 120 and rr > right - 140 and rr <= right + 5:
+            # 顶栏右侧的无名图标（/models 的 Plus 创建按钮）
+            if rt < 200 and rl > 700:
                 r.invoke_element(e, "header-icon")
                 return True
         time.sleep(0.6)
