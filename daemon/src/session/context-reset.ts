@@ -1,0 +1,20 @@
+/**
+ * 上下文重置（task 43979）
+ *
+ * 同一个 Session 被引擎自动压缩会把原始上下文换成模型摘要，反复压缩会让会话质量退化。
+ * 当本 Session 成功压缩次数达到 CONTEXT_RESET_THRESHOLD 时，daemon 在**下一个 turn 启动前**
+ * 停止持有该 turn，请求 Server 结束旧 Session 并强制新建 Session（用确定性的任务上下文重建）。
+ *
+ * 阈值刻意只放在 daemon 端（单一来源，不通过 Server 下发、不读环境变量）；
+ * 改动此值需要发版/重启 daemon。
+ */
+export const CONTEXT_RESET_THRESHOLD = 2
+
+/** daemon 请求 Server 重置的结果（§5.7 API 合同）。 */
+export type ContextResetOutcome =
+  | { kind: 'reset' }
+  | { kind: 'already_ended' }
+  /** task 已关 / agent 已停用 / session 已是他人结束的终态：不是错误，交给生命周期收尾。 */
+  | { kind: 'not_applicable' }
+  /** 有界重试耗尽（或不可重试错误）：driver 据此 markSessionFailed。 */
+  | { kind: 'failed'; reason: string }

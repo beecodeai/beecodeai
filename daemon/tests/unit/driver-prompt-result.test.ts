@@ -49,6 +49,9 @@ function makeMockRegistry(overrides: Record<string, unknown> = {}) {
     openSession: vi.fn(),
     setPromptDriver: vi.fn(),
     abandonInputConsumed: vi.fn(),
+    // 上下文重置 gate 读取：默认非 idle / 计数未达阈值，保持原有行为。
+    get: vi.fn(() => undefined),
+    compactionCount: vi.fn(() => 0),
     turnSettledCount: vi.fn(() => 0),
     recordTurnBaseline: vi.fn(),
     turnBaseline: vi.fn(() => undefined),
@@ -301,6 +304,85 @@ describe('startPromptDriver (production)', () => {
       's1',
       expect.stringContaining('connection broken'),
       expect.objectContaining({ message: 'connection broken' }),
+    )
+  })
+
+  it('压缩计数达阈值且 idle → turn 启动前拦截，不消费、不 commit', async () => {
+    const registry = makeMockRegistry({
+      get: vi.fn(() => ({ status: 'idle' })),
+      compactionCount: vi.fn(() => 2),
+    })
+    const requestContextReset = vi.fn(async () => ({ kind: 'reset' as const }))
+    session.prompt.mockResolvedValue({ disposition: 'accepted' })
+    const handle = startPromptDriver(
+      makeEventStream('hello'),
+      session,
+      's1',
+      registry as any,
+      true,
+      undefined,
+      false,
+      requestContextReset,
+    )
+    await handle.done
+
+    expect(requestContextReset).toHaveBeenCalledWith('s1')
+    expect(registry.writeUserPrompt).not.toHaveBeenCalled()
+    expect(session.prompt).not.toHaveBeenCalled()
+    expect(advanceConsumedEventId).not.toHaveBeenCalled()
+    expect(registry.markSessionFailed).not.toHaveBeenCalled()
+  })
+
+  it('计数达阈值但 turn 运行中（非 idle）→ 不拦截，避免打断在途 turn', async () => {
+    const registry = makeMockRegistry({
+      get: vi.fn(() => ({ status: 'turn-running' })),
+      compactionCount: vi.fn(() => 2),
+    })
+    const requestContextReset = vi.fn(async () => ({ kind: 'reset' as const }))
+    session.prompt.mockResolvedValue({ disposition: 'accepted' })
+    const handle = startPromptDriver(
+      makeEventStream('hello'),
+      session,
+      's1',
+      registry as any,
+      true,
+      undefined,
+      false,
+      requestContextReset,
+    )
+    await handle.done
+
+    expect(requestContextReset).not.toHaveBeenCalled()
+    expect(session.prompt).toHaveBeenCalledTimes(1)
+  })
+
+  it('重置请求耗尽失败 → markSessionFailed（不静默）', async () => {
+    const registry = makeMockRegistry({
+      get: vi.fn(() => ({ status: 'idle' })),
+      compactionCount: vi.fn(() => 2),
+    })
+    const requestContextReset = vi.fn(async () => ({
+      kind: 'failed' as const,
+      reason: 'server unreachable',
+    }))
+    session.prompt.mockResolvedValue({ disposition: 'accepted' })
+    const handle = startPromptDriver(
+      makeEventStream('hello'),
+      session,
+      's1',
+      registry as any,
+      true,
+      undefined,
+      false,
+      requestContextReset,
+    )
+    await handle.done
+
+    expect(session.prompt).not.toHaveBeenCalled()
+    expect(registry.markSessionFailed).toHaveBeenCalledWith(
+      's1',
+      expect.stringContaining('server unreachable'),
+      expect.anything(),
     )
   })
 

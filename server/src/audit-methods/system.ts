@@ -33,6 +33,7 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'daemon/executionContext/get', reason: '系统自动/设备内部：非人工治理' },
   { method: 'daemon/hostSync', reason: '系统自动/设备内部：非人工治理' },
   { method: 'daemon/session/binding/get', reason: '系统自动/设备内部：非人工治理' },
+  { method: 'daemon/session/contextReset', reason: '系统自动/设备内部：非人工治理' },
   { method: 'daemon/session/taskEventsCatchUp', reason: '系统自动/设备内部：非人工治理' },
   { method: 'daemon/task/cleanupCandidates', reason: '系统自动/设备内部：非人工治理' },
   { method: 'memory/delete', reason: '归属个人且不敏感：不记' },

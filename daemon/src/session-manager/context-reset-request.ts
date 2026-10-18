@@ -1,0 +1,70 @@
+import type { ContextResetOutcome } from '../session/context-reset'
+import { ServerRequestError, type SessionServerClient } from './server-client'
+
+/**
+ * 上下文重置请求的有界重试（task 43979 §5.5.5 / §5.7）。
+ *
+ * 复用现有有界重试模式（committed-watermark-notifier / resource-materialization）：
+ * 有限 delays + retryable 分类，耗尽抛 lastError；不新造退避策略。
+ */
+const RETRY_DELAYS_MS = [100, 500, 1000] as const
+
+/** 可重试的稳定业务码（其余 4xx 终止码不重试）。 */
+const RETRYABLE_CODES = new Set([
+  'InternalError',
+  'OutcomeUnknown',
+  'DaemonTimeout',
+  'ComputerOffline',
+])
+
+function isRetryable(error: unknown): boolean {
+  if (error instanceof ServerRequestError) {
+    if (error.status >= 500) return true
+    return RETRYABLE_CODES.has(error.code)
+  }
+  // 网络失败 / 超时（post 抛普通 Error）可重试。
+  return true
+}
+
+function delay(ms: number): Promise<void> {
+  return ms <= 0 ? Promise.resolve() : new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function retryRpc<T>(operation: () => Promise<T>): Promise<T> {
+  let lastError: unknown
+  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+    if (attempt > 0) await delay(RETRY_DELAYS_MS[attempt - 1])
+    try {
+      return await operation()
+    } catch (error) {
+      lastError = error
+      if (!isRetryable(error)) throw error
+    }
+  }
+  throw lastError
+}
+
+export interface ContextResetParams {
+  sessionId: number
+  taskId: number
+  agentId: number
+  compactionCount: number
+  contextWindow: number | null
+  reloadEstimate: number | null
+}
+
+/**
+ * 请求 Server 重置会话。成功返回 reset/already_ended/not_applicable；
+ * 有界重试耗尽或不可重试错误返回 failed（driver 据此 markSessionFailed，不静默）。
+ */
+export async function requestContextReset(
+  client: SessionServerClient,
+  params: ContextResetParams,
+): Promise<ContextResetOutcome> {
+  try {
+    const response = await retryRpc(() => client.contextReset(params))
+    return { kind: response.status }
+  } catch (error) {
+    return { kind: 'failed', reason: error instanceof Error ? error.message : String(error) }
+  }
+}

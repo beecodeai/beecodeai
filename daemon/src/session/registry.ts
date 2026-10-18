@@ -139,6 +139,15 @@ export class SessionRegistry {
     return this.turnSettledCounts.get(sessionId) ?? 0
   }
 
+  /**
+   * 本 active run 已成功压缩次数。物化时从 message store 重建（部分索引，O(1)），
+   * 之后每投影到一条 context_compaction 标记 +1（sink 的 broadcast 单点）。
+   * driver 在 turn 启动前据此判断是否请求上下文重置。
+   */
+  compactionCount(sessionId: number): number {
+    return this.entries.get(sessionId)?.compactionCount ?? 0
+  }
+
   /** 记录当前 turn 的起始水位（本轮首条输入的事件 id）。由 prompt driver 在新 turn 首条输入时调用。 */
   recordTurnBaseline(sessionId: number, eventId: number): void {
     this.turnBaselines.set(sessionId, eventId)
@@ -438,6 +447,7 @@ export class SessionRegistry {
     entry.messageStorePath = args.messageStorePath
     try {
       entry.messageReader = new SessionMessageReader(entry.sessionId, args.messageStorePath)
+      entry.compactionCount = entry.messageReader.countCompactions()
       attachMessageProjection(entry, this.makeSinkCleanup())
     } catch (error) {
       try {
@@ -684,6 +694,8 @@ export class SessionRegistry {
         entry.messageReader = new SessionMessageReader(entry.sessionId, storePath)
         entry.messageWriter = writer
         entry.messageStorePath = storePath
+        // 压缩计数以 store 为准重建（daemon 重启/resume 后不丢）。
+        entry.compactionCount = entry.messageReader.countCompactions()
       } catch (error) {
         writer.close()
         throw error

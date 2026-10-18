@@ -20,7 +20,7 @@ export async function planSessionTarget(
   db: ServerOrm | TaskTransaction,
   taskId: number,
   at: number,
-  options: { endReason?: EndReason } = {},
+  options: { endReason?: EndReason; forceNewSessionAgents?: number[] } = {},
   changes?: CommittedChangeSet,
 ): Promise<SessionPlan> {
   if (changes)
@@ -34,7 +34,7 @@ export async function planSessionTargetInTransaction(
   tx: TaskTransaction,
   taskId: number,
   at: number,
-  options: { endReason?: EndReason } = {},
+  options: { endReason?: EndReason; forceNewSessionAgents?: number[] } = {},
   changes?: CommittedChangeSet,
 ): Promise<SessionPlan> {
   const [task] = await tx.select().from(tasks).where(eq(tasks.id, taskId)).for('update')
@@ -74,22 +74,27 @@ export async function planSessionTargetInTransaction(
       ensure.push(normalize(existing))
       continue
     }
-    const [reusable] = await tx
-      .select()
-      .from(sessions)
-      .where(
-        and(
-          eq(sessions.taskId, taskId),
-          eq(sessions.agentId, agentId),
-          eq(sessions.desiredState, 'ended'),
-          or(
-            isNull(sessions.desiredReason),
-            notInArray(sessions.desiredReason, ['abandon', 'computer_deleted']),
+    // 上下文重置路径：该 agent 必须新建，绝不复用其它 ended 会话（否则会 resume 旧会话、重置失效）。
+    const forceNew = options.forceNewSessionAgents?.includes(agentId) === true
+    let reusable: typeof sessions.$inferSelect | undefined
+    if (!forceNew) {
+      ;[reusable] = await tx
+        .select()
+        .from(sessions)
+        .where(
+          and(
+            eq(sessions.taskId, taskId),
+            eq(sessions.agentId, agentId),
+            eq(sessions.desiredState, 'ended'),
+            or(
+              isNull(sessions.desiredReason),
+              notInArray(sessions.desiredReason, ['abandon', 'computer_deleted']),
+            ),
           ),
-        ),
-      )
-      .orderBy(desc(sessions.createdAt), desc(sessions.id))
-      .limit(1)
+        )
+        .orderBy(desc(sessions.createdAt), desc(sessions.id))
+        .limit(1)
+    }
     if (reusable) {
       const [reactivated] = await tx
         .update(sessions)

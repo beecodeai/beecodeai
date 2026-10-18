@@ -89,6 +89,7 @@ export const REPO_READ_SCOPE = {
   'daemon/hostSync': { kind: 'none' },
   'daemon/provider/materialize': { kind: 'session', param: 'sessionId', allowSystemTest: true },
   'daemon/session/binding/get': { kind: 'session', param: 'sessionId', allowSystemTest: true },
+  'daemon/session/contextReset': { kind: 'session', param: 'sessionId', allowSystemTest: true },
   'daemon/session/taskEventsCatchUp': {
     kind: 'session',
     param: 'sessionId',

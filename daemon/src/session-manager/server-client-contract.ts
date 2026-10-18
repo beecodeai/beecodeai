@@ -325,3 +325,21 @@ export type SessionBinding = z.infer<typeof sessionBindingSchema>
 export type CredentialMaterialization = z.infer<typeof credentialSchema>
 export type ProviderMaterialization = z.infer<typeof providerSchema>
 export type ReportAcknowledgement = z.infer<typeof reportAcknowledgementSchema>
+
+// ─── 上下文重置（daemon/session/contextReset，task 43979）─────────────────
+export const contextResetRequestSchema = z.object({
+  sessionId: id,
+  taskId,
+  agentId: id,
+  // 以下三项只用于 Server 侧重置记录，不参与决策。
+  compactionCount: z.number().int().nonnegative(),
+  contextWindow: z.number().int().positive().nullable(),
+  reloadEstimate: z.number().int().nonnegative().nullable(),
+})
+export const contextResetResponseSchema = z.object({
+  status: z.enum(['reset', 'already_ended', 'not_applicable']),
+  oldSessionId: id.optional(),
+  newSessionId: id.optional(),
+})
+export type ContextResetRequest = z.infer<typeof contextResetRequestSchema>
+export type ContextResetResponse = z.infer<typeof contextResetResponseSchema>

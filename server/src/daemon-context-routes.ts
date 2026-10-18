@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNull, lte } from 'drizzle-orm'
+import { and, asc, desc, eq, gt, inArray, isNull, lte } from 'drizzle-orm'
 import { z } from 'zod'
 import { type AuditActor, recordAuditStandalone } from './audit.js'
 import {
@@ -11,6 +11,7 @@ import {
   sql,
   taskRow,
 } from './business-shared.js'
+import { recordSessionChange } from './committed-changes.js'
 import { assertSessionComputer } from './computer-principal.js'
 import { type CredentialAccessReason, judgeCredentialAccess } from './credential-access.js'
 import { buildCredentialCatalog, parseEnvKeys } from './credential-catalog.js'
@@ -32,6 +33,7 @@ import { extractMentions } from './markdown-mentions.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { SECRET_AAD } from './secret-fields.js'
 import { renderSessionMemory } from './services/memory-entries.js'
+import { planSessionTargetInTransaction } from './session-planner.js'
 import { taskEventRow } from './task-events.js'
 
 function agentAuditActor(authority: SessionAuthority): AuditActor {
@@ -461,9 +463,91 @@ const provider: RpcHandler = async (ctx, raw) => {
   return payload
 }
 
+const contextReset: RpcHandler = async (ctx, raw) => {
+  const p = parse(
+    z.object({
+      sessionId: IdSchema,
+      taskId: IdSchema,
+      agentId: IdSchema,
+      // 以下三项只用于重置记录，不参与决策。
+      compactionCount: z.number().int().nonnegative(),
+      contextWindow: z.number().int().positive().nullable(),
+      reloadEstimate: z.number().int().nonnegative().nullable(),
+    }),
+    raw,
+  )
+  await assertSessionComputer(ctx, p.sessionId)
+  const at = Date.now()
+  const outcome = await ctx.deps.committedChanges.transaction(sql(ctx), async (tx, changes) => {
+    const [session] = await tx
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, p.sessionId))
+      .for('update')
+    if (!session) throw new RpcError('SessionNotFound', `会话 ${p.sessionId} 不存在`)
+    if (session.taskId !== p.taskId || session.agentId !== p.agentId)
+      throw new RpcError('InvalidParams', '会话与 task/agent 不匹配')
+
+    const [task] = await tx.select().from(tasks).where(eq(tasks.id, p.taskId)).for('update')
+    // 判定顺序（task/agent 必须先于 reset）：已关闭任务 / 已停用（不在 agentIds）Agent 不复用、不新建。
+    if (!task || task.status !== 'open' || !task.agentIds.includes(p.agentId)) {
+      return { status: 'not_applicable' as const }
+    }
+
+    if (session.desiredState === 'active') {
+      const [ended] = await tx
+        .update(sessions)
+        .set({
+          desiredState: 'ended',
+          desiredReason: 'abandon',
+          desiredEndedAt: at,
+          updatedAt: at,
+        })
+        .where(and(eq(sessions.id, session.id), eq(sessions.desiredState, 'active')))
+        .returning()
+      if (!ended) throw new RpcError('ObjectModified', '会话状态已变化')
+      recordSessionChange(changes, 'updated', ended)
+      // 同一事务内先把 S 置 ended，再调 planner；forceNewSessionAgents 确保不复用旧会话。
+      const plan = await planSessionTargetInTransaction(
+        tx,
+        p.taskId,
+        at,
+        { forceNewSessionAgents: [p.agentId] },
+        changes,
+      )
+      const newSessionId = plan.ensure.find((item) => item.agentId === p.agentId)?.sessionId
+      if (newSessionId === undefined) throw new RpcError('InternalError', '重置未创建新会话')
+      return { status: 'reset' as const, oldSessionId: session.id, newSessionId }
+    }
+
+    const [activeN] = await tx
+      .select()
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.taskId, p.taskId),
+          eq(sessions.agentId, p.agentId),
+          eq(sessions.desiredState, 'active'),
+        ),
+      )
+      .orderBy(desc(sessions.createdAt), desc(sessions.id))
+      .limit(1)
+    if (activeN) return { status: 'already_ended' as const, newSessionId: activeN.id }
+    return { status: 'not_applicable' as const }
+  })
+  // 结构化观测记录（校准 N、排查）；S 是本 handler 自己置 ended 的，planner 的 active 看不到它，
+  // 因此必须显式 enqueue，才会 stop 旧 runtime、ensure 新会话。
+  console.log(
+    `[context-reset] session=${p.sessionId} task=${p.taskId} agent=${p.agentId} status=${outcome.status} count=${p.compactionCount} window=${p.contextWindow ?? 'n/a'} reload=${p.reloadEstimate ?? 'n/a'}`,
+  )
+  if (outcome.status === 'reset') await ctx.deps.coordinator.enqueueTask(p.taskId)
+  return outcome
+}
+
 export function registerDaemonContextRoutes(register: Register) {
   register('daemon/session/taskEventsCatchUp', catchUp)
   register('daemon/session/binding/get', sessionBinding)
+  register('daemon/session/contextReset', contextReset)
   register('daemon/executionContext/get', context)
   register('daemon/credential/materialize', credential)
   register('daemon/provider/materialize', provider)

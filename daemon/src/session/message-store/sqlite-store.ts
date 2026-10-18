@@ -426,6 +426,7 @@ export class SessionMessageReader {
   private readonly listNormalizedPageStmt: Statement<unknown, SQLQueryBindings[]>
   private readonly listNormalizedRangeStmt: Statement<unknown, SQLQueryBindings[]>
   private readonly maxSeqStmt: Statement<unknown, SQLQueryBindings[]>
+  private readonly countCompactionsStmt: Statement<unknown, SQLQueryBindings[]>
 
   constructor(sessionId: number, dbPath: string, busyTimeoutMs = 250) {
     this.sessionId = sessionId
@@ -460,6 +461,13 @@ export class SessionMessageReader {
       ORDER BY seq ASC LIMIT ?
     `)
     this.maxSeqStmt = this.db.prepare('SELECT COALESCE(MAX(seq), 0) AS max_seq FROM messages')
+    // 显式 INDEXED BY：优化器在有 idx_messages_kind_seq 时会选它（扫全部 normalized 行），
+    // 这里强制走只含压缩标记的部分索引。索引由 writer 打开 store 时自举创建。
+    this.countCompactionsStmt = this.db.prepare(/* sql */ `
+      SELECT COUNT(*) AS n FROM messages INDEXED BY idx_messages_compaction
+      WHERE kind='normalized' AND contentType='sdk_message'
+        AND json_extract(content,'$.subtype')='context_compaction'
+    `)
   }
 
   listNormalizedAfter(afterSeq: number): NormalizedSessionMessage[] {
@@ -517,6 +525,11 @@ export class SessionMessageReader {
     return (this.maxSeqStmt.get() as { max_seq: number }).max_seq
   }
 
+  /** 本会话已成功压缩次数（物化时重建计数用）。 */
+  countCompactions(): number {
+    return (this.countCompactionsStmt.get() as { n: number }).n
+  }
+
   close(): void {
     this.listNormalizedAfterStmt.finalize()
     this.listAfterStmt.finalize()
@@ -525,6 +538,7 @@ export class SessionMessageReader {
     this.listNormalizedPageStmt.finalize()
     this.listNormalizedRangeStmt.finalize()
     this.maxSeqStmt.finalize()
+    this.countCompactionsStmt.finalize()
     this.db.close()
   }
 }

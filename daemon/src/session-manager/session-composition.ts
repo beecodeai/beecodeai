@@ -42,6 +42,7 @@ import {
 } from '../session/restart-continuation'
 import { extractMentionedRepoIds } from '../utils/markdown-mentions'
 import { SessionAttachmentMaterializer } from './attachment-materializer'
+import { requestContextReset } from './context-reset-request'
 import { EventAdmissionCoordinator } from './event-admission-coordinator'
 import { openManagedRuntime } from './managed-runtime-adapter'
 import {
@@ -713,6 +714,18 @@ export function createSessionComposition(options: SessionCompositionOptions): {
               (maxEventId) => coordinator.committed(sessionId, maxEventId),
               () => manager.failRuntime(sessionId),
               runtimeSupportsMidTurnInput(materialization.context.agent.runtimeType),
+              async (resetSessionId) => {
+                const entry = options.registry.get(resetSessionId)
+                if (!entry) return { kind: 'failed', reason: 'session entry missing' }
+                return requestContextReset(configuredClient(options), {
+                  sessionId: resetSessionId,
+                  taskId: entry.taskId,
+                  agentId: entry.agentId,
+                  compactionCount: options.registry.compactionCount(resetSessionId),
+                  contextWindow: null,
+                  reloadEstimate: null,
+                })
+              },
             )
           },
           request,
