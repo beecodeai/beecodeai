@@ -179,7 +179,7 @@ Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境
 
 ### 2.8 closed Task 物化清理（Daemon 扫描）
 
-Daemon 周期枚举本机 `tasks/*`，把 taskId 批量交给 Server 的 `daemon/task/cleanupCandidates` 判定；Server 只回答"该任务是否已关闭且超过 TTL"，Daemon 只删除 Server 明确返回的集合，再本地删除整个 `tasks/<taskId>`（含 `workdirs/`、`uploads/`）。磁盘由 Daemon 自主回收，孤儿任务根与长期离线 Computer 恢复后都能被清理。
+Daemon 周期枚举本机 `tasks/*`，把 taskId 批量交给 Server 的 `daemon/task/cleanupCandidates` 判定；Server 只回答"该任务是否已关闭且超过 TTL"，Daemon 只删除 Server 明确返回的集合，再本地删除整个 `tasks/<taskId>`（含 `workdirs/`）。磁盘由 Daemon 自主回收，孤儿任务根与长期离线 Computer 恢复后都能被清理。
 
 - 清理延迟默认 3 天：`BEECODEAI_SERVER_TASK_TTL=259200`（秒），由 Server 判定。
 - `BEECODEAI_SERVER_TASK_TTL=0` 禁用清理：Server 对新 RPC 一律返回空集，不清理任何 closed Task。

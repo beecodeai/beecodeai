@@ -1,16 +1,7 @@
-import { mkdtemp, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { TaskEvent } from '../../src/schemas/task-events'
-import { formatTaskEvent } from '../../src/services/event-formatter'
 import { type QueuedTaskEvent, TurnQueue } from '../../src/session/turn-queue'
 import { EventAdmissionCoordinator } from '../../src/session-manager/event-admission-coordinator'
-
-const dirs: string[] = []
-afterEach(async () =>
-  Promise.all(dirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true }))),
-)
 
 function comment(id: number, content: string): TaskEvent {
   return {
@@ -50,8 +41,6 @@ describe('EventAdmissionCoordinator', () => {
               hasMore: false,
               agentIds: [],
             },
-      materialize: async () => [],
-      uploadsRoot: () => '/cache/uploads',
       queueForSession: () => queue,
     })
 
@@ -114,8 +103,6 @@ describe('EventAdmissionCoordinator', () => {
           agentIds: [],
         }
       },
-      materialize: async () => [],
-      uploadsRoot: () => '/cache/uploads',
       queueForSession: () => queue,
     })
 
@@ -147,8 +134,6 @@ describe('EventAdmissionCoordinator', () => {
         readThroughEventId: request.afterEventId,
         hasMore: false,
       }),
-      materialize: async () => [],
-      uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
       queueForSession: () => queue,
       onAgentIdentities,
     })
@@ -157,43 +142,6 @@ describe('EventAdmissionCoordinator', () => {
     await coordinator.waitForIdle(335153)
 
     expect(onAgentIdentities).toHaveBeenCalledWith(335153, [{ id: 603396, name: 'example' }])
-  })
-
-  it('materializeAttachmentPaths 复用与 admission 同一套附件物化与路径校验', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'event-admission-shared-'))
-    dirs.push(root)
-    const materialize = vi.fn(async (_taskId: number, refs: string[]) => [
-      { ref: refs[0], path: join(root, '1013', 'uploads', '20260813', 'a.txt') },
-    ])
-    const coordinator = new EventAdmissionCoordinator({
-      persistedCursor: () => 0,
-      fetchPage: async () => ({
-        items: [],
-        readThroughEventId: 0,
-        hasMore: false,
-        agentIds: [],
-      }),
-      materialize,
-      uploadsRoot: (taskId) => join(root, String(taskId), 'uploads'),
-      queueForSession: () => undefined,
-    })
-
-    const paths = await coordinator.materializeAttachmentPaths(
-      1013,
-      [comment(1, '[a](mention://attachment/20260813/a.txt)')],
-      new AbortController().signal,
-    )
-
-    expect(materialize).toHaveBeenCalledWith(
-      1013,
-      ['mention://attachment/20260813/a.txt'],
-      expect.any(AbortSignal),
-    )
-    expect(paths).toEqual({
-      'mention://attachment/20260813/a.txt': {
-        path: join(root, '1013', 'uploads', '20260813', 'a.txt'),
-      },
-    })
   })
 
   it('marks events after the opening watermark as live without changing the catch-up path', async () => {
@@ -224,8 +172,6 @@ describe('EventAdmissionCoordinator', () => {
           hasMore: false,
         }
       },
-      materialize: async () => [],
-      uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
       queueForSession: () => queue,
     })
 
@@ -240,76 +186,6 @@ describe('EventAdmissionCoordinator', () => {
       { kind: 'task-event', source: 'history', event: { id: 1 } },
       { kind: 'task-event', source: 'live', event: { id: 2 } },
     ])
-  })
-
-  it('extracts AST attachment refs, materializes the whole page, then atomically admits it', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'event-admission-'))
-    dirs.push(root)
-    const queue = new TurnQueue<QueuedTaskEvent>()
-    const order: string[] = []
-    const materialize = vi.fn(async (_taskId: number, refs: string[], _signal: AbortSignal) => {
-      order.push('materialize')
-      expect(refs).toEqual(['mention://attachment/20260813/a.txt'])
-      return [
-        {
-          ref: refs[0],
-          path: join(root, String(1013), 'uploads', '20260813', 'a.txt'),
-        },
-      ]
-    })
-    const coordinator = new EventAdmissionCoordinator({
-      persistedCursor: () => 0,
-      fetchPage: async (request) =>
-        request.afterEventId === 0
-          ? {
-              items: [
-                comment(
-                  1,
-                  '[a](mention://attachment/20260813/a.txt) `mention://attachment/ignored`',
-                ),
-              ],
-              readThroughEventId: 1,
-              hasMore: false,
-            }
-          : {
-              items: [],
-              readThroughEventId: request.afterEventId,
-              hasMore: false,
-            },
-      materialize,
-      uploadsRoot: (taskId) => join(root, String(taskId), 'uploads'),
-      queueForSession: () => queue,
-      onAdmitted: () => order.push('admitted'),
-    })
-
-    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
-    await coordinator.waitForIdle(335153)
-    expect(order).toEqual(['materialize', 'admitted'])
-    expect(materialize).toHaveBeenCalledWith(
-      1013,
-      ['mention://attachment/20260813/a.txt'],
-      expect.any(AbortSignal),
-    )
-    queue.close()
-    const admitted = await queue.drainAll()
-    expect(admitted).toMatchObject([
-      {
-        kind: 'task-event',
-        source: 'history',
-        event: { id: 1 },
-        attachmentPaths: {
-          'mention://attachment/20260813/a.txt': {
-            path: join(root, String(1013), 'uploads', '20260813', 'a.txt'),
-          },
-        },
-      },
-    ])
-    const first = admitted[0]
-    expect(first?.kind).toBe('task-event')
-    if (first?.kind !== 'task-event') throw new Error('Task event was not admitted')
-    expect(formatTaskEvent(first.event, 603396, false, first.attachmentPaths)).toContain(
-      'uploads/20260813/a.txt',
-    )
   })
 
   it('refreshes delivery context before admitting a newly mentioned resource', async () => {
@@ -333,67 +209,26 @@ describe('EventAdmissionCoordinator', () => {
         expect(events).toMatchObject([{ id: 1 }])
         order.push('context')
       },
-      materialize: async () => {
-        order.push('attachments')
-        return []
-      },
-      uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
       queueForSession: () => queue,
       onAdmitted: () => order.push('admitted'),
     })
 
     coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
     await coordinator.waitForIdle(335153)
-    expect(order).toEqual(['context', 'attachments', 'admitted'])
+    expect(order).toEqual(['context', 'admitted'])
     queue.close()
     await expect(queue.drainAll()).resolves.toMatchObject([{ event: { id: 1 } }])
   })
 
-  it('admits the page with an attachment failure result', async () => {
-    const queue = new TurnQueue<QueuedTaskEvent>()
-    const cursors: number[] = []
-    const coordinator = new EventAdmissionCoordinator({
-      persistedCursor: () => 0,
-      fetchPage: async (request) => {
-        cursors.push(request.afterEventId)
-        return request.afterEventId === 0
-          ? {
-              items: [comment(1, '[a](mention://attachment/date/a)')],
-              readThroughEventId: 1,
-              hasMore: false,
-            }
-          : {
-              items: [],
-              readThroughEventId: request.afterEventId,
-              hasMore: false,
-            }
-      },
-      materialize: vi.fn(async () => [
-        { ref: 'mention://attachment/date/a', error: '不存在，可能已被移除' },
-      ]),
-      uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
-      queueForSession: () => queue,
-    })
-    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
-    await coordinator.waitForIdle(335153)
-    expect(cursors).toEqual([0, 1])
-    coordinator.close(335153)
-    queue.close()
-    await expect(queue.drainAll()).resolves.toMatchObject([
-      {
-        event: { id: 1 },
-        attachmentPaths: {
-          'mention://attachment/date/a': { error: '不存在，可能已被移除' },
-        },
-      },
-    ])
-  })
-
-  it('does not admit when the Session closes while materialization is in flight', async () => {
+  it('does not admit when the Session closes while delivery context refresh is in flight', async () => {
     const queue = new TurnQueue<QueuedTaskEvent>()
     let release!: () => void
-    const materializing = new Promise<void>((resolve) => {
+    const refreshing = new Promise<void>((resolve) => {
       release = resolve
+    })
+    let markStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve
     })
     const onAdmitted = vi.fn()
     const coordinator = new EventAdmissionCoordinator({
@@ -401,7 +236,7 @@ describe('EventAdmissionCoordinator', () => {
       fetchPage: async (request) =>
         request.afterEventId === 0
           ? {
-              items: [comment(1, '[a](mention://attachment/date/a)')],
+              items: [comment(1, 'body')],
               readThroughEventId: 1,
               hasMore: false,
             }
@@ -410,16 +245,16 @@ describe('EventAdmissionCoordinator', () => {
               readThroughEventId: request.afterEventId,
               hasMore: false,
             },
-      uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
-      materialize: async () => {
-        await materializing
-        return [{ ref: 'mention://attachment/date/a', path: '/cache/s1/uploads/date/a' }]
+      materializeDeliveryContext: async () => {
+        markStarted()
+        await refreshing
       },
       queueForSession: () => queue,
       onAdmitted,
     })
+
     coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
-    await vi.waitFor(() => expect(coordinator.laneCount).toBe(1))
+    await started
     const closing = coordinator.close(335153)
     release()
     await closing
@@ -428,119 +263,7 @@ describe('EventAdmissionCoordinator', () => {
     expect(onAdmitted).not.toHaveBeenCalled()
   })
 
-  it('passes lane cancellation into active attachment materialization', async () => {
-    const queue = new TurnQueue<QueuedTaskEvent>()
-    let started!: () => void
-    const materializing = new Promise<void>((resolve) => {
-      started = resolve
-    })
-    let receivedSignal: AbortSignal | undefined
-    const coordinator = new EventAdmissionCoordinator({
-      persistedCursor: () => 0,
-      fetchPage: async (request) =>
-        request.afterEventId === 0
-          ? {
-              items: [comment(1, '[a](mention://attachment/date/a)')],
-              readThroughEventId: 1,
-              hasMore: false,
-            }
-          : {
-              items: [],
-              readThroughEventId: request.afterEventId,
-              hasMore: false,
-            },
-      uploadsRoot: (taskId) => `/cache/tasks/${taskId}/uploads`,
-      materialize: async (_taskId, _refs, signal) => {
-        receivedSignal = signal
-        started()
-        await new Promise<void>((_resolve, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason), { once: true })
-        })
-        return []
-      },
-      queueForSession: () => queue,
-    })
-
-    coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
-    await materializing
-    await coordinator.close(335153)
-
-    expect(receivedSignal?.aborted).toBe(true)
-    queue.close()
-  })
-
-  it('fails closed when materializer mapping is missing, extra, escaped, or cross-Task', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'event-admission-provenance-'))
-    dirs.push(root)
-    const invalidResults = [
-      [],
-      [
-        {
-          ref: 'mention://attachment/date/a',
-          path: join(root, String(1013), 'uploads', 'date', 'a'),
-        },
-        {
-          ref: 'mention://attachment/date/extra',
-          path: join(root, String(335153), 'uploads', 'date', 'extra'),
-        },
-      ],
-      [
-        {
-          ref: 'mention://attachment/date/a',
-          path: join(root, String(1013), 'uploads', 'date', 'a'),
-        },
-        {
-          ref: 'mention://attachment/date/a',
-          path: join(root, String(1013), 'uploads', 'date', 'a'),
-        },
-      ],
-      [{ ref: 'mention://attachment/date/a', path: join(root, 'outside', 'a') }],
-      [
-        {
-          ref: 'mention://attachment/date/a',
-          path: join(root, String(1014), 'uploads', 'date', 'a'),
-        },
-      ],
-      [
-        {
-          ref: 'mention://attachment/date/a',
-          path: join(root, String(1013), 'uploads', 'date', '..', 'a'),
-        },
-      ],
-    ]
-
-    for (const result of invalidResults) {
-      const queue = new TurnQueue<QueuedTaskEvent>()
-      const coordinator = new EventAdmissionCoordinator({
-        persistedCursor: () => 0,
-        fetchPage: async (request) =>
-          request.afterEventId === 0
-            ? {
-                items: [comment(1, '[a](mention://attachment/date/a)')],
-                readThroughEventId: 1,
-                hasMore: false,
-              }
-            : {
-                items: [],
-                readThroughEventId: request.afterEventId,
-                hasMore: false,
-              },
-        uploadsRoot: (taskId) => join(root, String(taskId), 'uploads'),
-        materialize: async () => result,
-        queueForSession: () => queue,
-        sleep: async () => new Promise(() => undefined),
-      })
-      coordinator.wake({ sessionId: 335153, taskId: 1013, agentId: 603396 })
-      await vi.waitFor(() => expect(coordinator.error(335153)).toBeInstanceOf(Error))
-      void coordinator.close(335153)
-      queue.close()
-      await expect(queue.drainAll()).resolves.toEqual([])
-    }
-  })
-
-  it('does not let an old materialization completion enter a re-ensured Session queue', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'event-admission-generation-'))
-    dirs.push(root)
+  it('does not let an old delivery context refresh completion enter a re-ensured Session queue', async () => {
     const oldQueue = new TurnQueue<QueuedTaskEvent>()
     const newQueue = new TurnQueue<QueuedTaskEvent>()
     let activeQueue = oldQueue
@@ -548,7 +271,11 @@ describe('EventAdmissionCoordinator', () => {
     const blocked = new Promise<void>((resolveBlocked) => {
       release = resolveBlocked
     })
-    let materializations = 0
+    let markStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve
+    })
+    let refreshes = 0
     let initialFetches = 0
     const onAdmitted = vi.fn()
     const coordinator = new EventAdmissionCoordinator({
@@ -563,23 +290,24 @@ describe('EventAdmissionCoordinator', () => {
         initialFetches += 1
         const id = initialFetches === 1 ? 1 : 2
         return {
-          items: [comment(id, '[a](mention://attachment/date/a)')],
+          items: [comment(id, 'body')],
           readThroughEventId: id,
           hasMore: false,
         }
       },
-      uploadsRoot: (taskId) => join(root, String(taskId), 'uploads'),
-      materialize: async (taskId, refs) => {
-        materializations += 1
-        if (materializations === 1) await blocked
-        return [{ ref: refs[0], path: resolve(root, String(taskId), 'uploads', 'date', 'a') }]
+      materializeDeliveryContext: async () => {
+        refreshes += 1
+        if (refreshes === 1) {
+          markStarted()
+          await blocked
+        }
       },
       queueForSession: () => activeQueue,
       onAdmitted,
     })
     const request = { sessionId: 335153, taskId: 1013, agentId: 603396 }
     coordinator.wake(request)
-    await vi.waitFor(() => expect(materializations).toBe(1))
+    await started
     const closing = coordinator.close(335153)
     activeQueue = newQueue
     coordinator.wake(request)
@@ -594,9 +322,7 @@ describe('EventAdmissionCoordinator', () => {
     expect(onAdmitted).toHaveBeenCalledTimes(1)
   })
 
-  it('isolates lanes, cursors, queues, and attachment mappings across Sessions', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'event-admission-multi-session-'))
-    dirs.push(root)
+  it('isolates lanes and cursors across Sessions', async () => {
     const queues = new Map([
       [335153, new TurnQueue<QueuedTaskEvent>()],
       [549306, new TurnQueue<QueuedTaskEvent>()],
@@ -614,7 +340,7 @@ describe('EventAdmissionCoordinator', () => {
         requested.set(request.sessionId, seen)
         const id = request.sessionId === 335153 ? 1 : 11
         const event = {
-          ...comment(id, '[shared](mention://attachment/date/shared.txt)'),
+          ...comment(id, 'body'),
           taskId: request.taskId,
         }
         return request.afterEventId < id
@@ -629,13 +355,6 @@ describe('EventAdmissionCoordinator', () => {
               hasMore: false,
             }
       },
-      materialize: async (taskId, refs) => [
-        {
-          ref: refs[0],
-          path: resolve(root, String(taskId), 'uploads', 'date', 'shared.txt'),
-        },
-      ],
-      uploadsRoot: (taskId) => join(root, String(taskId), 'uploads'),
       queueForSession: (sessionId) => queues.get(sessionId),
     })
 
@@ -647,19 +366,11 @@ describe('EventAdmissionCoordinator', () => {
     expect(requested.get(335153)).toEqual([0, 1])
     expect(requested.get(549306)).toEqual([10, 11])
     for (const [sessionId, queue] of queues) {
-      const taskId = sessionId === 335153 ? 1013 : 1014
       await coordinator.close(sessionId)
       queue.close()
       const items = await queue.drainAll()
       expect(items).toHaveLength(1)
-      expect(items[0]).toMatchObject({
-        kind: 'task-event',
-        attachmentPaths: {
-          'mention://attachment/date/shared.txt': {
-            path: resolve(root, String(taskId), 'uploads', 'date', 'shared.txt'),
-          },
-        },
-      })
+      expect(items[0]).toMatchObject({ kind: 'task-event' })
     }
   })
 
@@ -679,8 +390,6 @@ describe('EventAdmissionCoordinator', () => {
           hasMore: false,
         }
       },
-      materialize: async () => [],
-      uploadsRoot: (sessionId) => `/cache/${sessionId}/uploads`,
       queueForSession: () => queue,
     })
     const request = { sessionId: 335153, taskId: 1013, agentId: 603396 }

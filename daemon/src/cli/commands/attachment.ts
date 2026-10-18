@@ -5,7 +5,7 @@
  */
 
 import { createWriteStream, openAsBlob } from 'node:fs'
-import { link, open, stat, unlink } from 'node:fs/promises'
+import { link, mkdir, open, stat, unlink } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
@@ -89,6 +89,7 @@ async function downloadAttachment(
   const filename = basename(relative)
   const targetDir = dirname(outputPath)
   const tempPath = join(targetDir, `.${basename(outputPath)}.beecodeai-${crypto.randomUUID()}.tmp`)
+  await mkdir(targetDir, { recursive: true })
   try {
     const result = await services.withServerBinaryFetch(
       attachmentDownloadPath(attachmentRef),
@@ -182,7 +183,7 @@ export function registerAttachmentCommands(program: Command, services: CliComman
     .command('download')
     .description('下载附件')
     .requiredOption('--ref <ref>', 'mention://attachment/ 引用')
-    .requiredOption('--output <path>', '输出文件路径（不得已存在）')
+    .requiredOption('--output <path>', '输出文件路径（必须是新文件）')
     .action(
       withErrorHandling(async (opts: { ref: string; output: string }) => {
         await downloadAttachment(opts.ref, opts.output, services)

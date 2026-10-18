@@ -28,7 +28,6 @@ import {
   taskReferencedRepoDir,
   taskReferencedReposDir,
   taskSessionsDir,
-  taskUploadsDir,
   taskWorkdir,
 } from '../services/task-paths'
 import { cloneRepo, prepareWorkdir, prepareWorkdirForAgent } from '../services/workdir'
@@ -41,7 +40,6 @@ import {
   shouldContinueFromFacts,
 } from '../session/restart-continuation'
 import { extractMentionedRepoIds } from '../utils/markdown-mentions'
-import { SessionAttachmentMaterializer } from './attachment-materializer'
 import { EventAdmissionCoordinator } from './event-admission-coordinator'
 import { openManagedRuntime } from './managed-runtime-adapter'
 import {
@@ -383,10 +381,6 @@ export function createSessionComposition(options: SessionCompositionOptions): {
     materializeProvider: (sessionId: number, providerId: number) =>
       configuredClient(options).materializeProvider(sessionId, providerId),
   }
-  const attachmentMaterializer = new SessionAttachmentMaterializer({
-    download: (_taskId, attachmentRef, signal) =>
-      configuredClient(options).downloadAttachment(attachmentRef, signal),
-  })
   let manager!: SessionManager
   const coordinator = new EventAdmissionCoordinator({
     persistedCursor: (sessionId) =>
@@ -455,8 +449,6 @@ export function createSessionComposition(options: SessionCompositionOptions): {
         active.resolvedRepoMentions.add(repoId)
       }
     },
-    materialize: (taskId, refs, signal) => attachmentMaterializer.materialize(taskId, refs, signal),
-    uploadsRoot: taskUploadsDir,
     queueForSession: (sessionId) => options.registry.get(sessionId)?.turnQueue,
     onAgentIds: (sessionId, agentIds) => {
       const entry = options.registry.get(sessionId)
@@ -517,18 +509,15 @@ export function createSessionComposition(options: SessionCompositionOptions): {
 
     let text = ''
     if (classification.pending.length > 0) {
-      // 与正常投递同源：先物化 delivery context，再物化附件，最后格式化。
+      // 与正常投递同源：先物化 delivery context，再格式化。
       text = await formatHeldReply({
         pending: classification.pending,
         agentId,
         isSoleAgent: collection.agentIds.length === 1,
         context: active.context,
         request: active.request,
-        signal: active.signal,
         materializeDeliveryContext: (request, events) =>
           coordinator.materializeDeliveryContext(request, events),
-        materializeAttachmentPaths: (taskId, events, signal) =>
-          coordinator.materializeAttachmentPaths(taskId, events, signal),
       })
     }
     if (!runtimeSupportsSteer) {

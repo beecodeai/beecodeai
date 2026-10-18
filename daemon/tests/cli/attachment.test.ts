@@ -293,4 +293,44 @@ describe('attachment CLI', () => {
     expect(upstreamAborted).toBe(true)
     expect(statSync(target, { throwIfNoEntry: false })).toBeUndefined()
   })
+
+  it('creates a missing output directory before writing the download', async () => {
+    const target = join(tempDir, 'nested', 'deep', 'note.bin')
+    const result = await runCli({
+      argv: [
+        'attachment',
+        'download',
+        '--ref',
+        'mention://attachment/20260813/note.txt',
+        '--output',
+        target,
+      ],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      attachmentFetch: async () => new Response(Buffer.from('hello')),
+    })
+
+    expect(result.exitCode).toBe(0)
+    expect(readFileSync(target)).toEqual(Buffer.from('hello'))
+  })
+
+  it('fails without overwriting an existing output file', async () => {
+    mkdirSync(tempDir, { recursive: true })
+    const target = join(tempDir, 'exists.bin')
+    writeFileSync(target, 'keep')
+    const result = await runCli({
+      argv: [
+        'attachment',
+        'download',
+        '--ref',
+        'mention://attachment/20260813/note.txt',
+        '--output',
+        target,
+      ],
+      env: { BEECODEAI_SESSION_CONTEXT: testContext },
+      attachmentFetch: async () => new Response(Buffer.from('hello')),
+    })
+
+    expect(result.exitCode).toBe(1)
+    expect(readFileSync(target, 'utf8')).toBe('keep')
+  })
 })

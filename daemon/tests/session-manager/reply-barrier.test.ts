@@ -155,19 +155,14 @@ describe('formatHeldReply', () => {
       isSoleAgent: false,
       context,
       request: { sessionId: 1, taskId: 43764, agentId: SELF },
-      signal: new AbortController().signal,
       materializeDeliveryContext: async (_request, events) => {
         order.push('context')
         expect(events).toMatchObject([{ id: 2 }])
         context.credentials.set(14, '<credential id="14" />')
       },
-      materializeAttachmentPaths: async () => {
-        order.push('attachments')
-        return {}
-      },
     })
 
-    expect(order).toEqual(['context', 'attachments'])
+    expect(order).toEqual(['context'])
     expect(text).toContain('<credential id="14" />')
   })
 })

@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs'
 import Mustache from 'mustache'
 import type { TaskEvent } from '../schemas/task-events'
 import type { EventDeliveryContext } from './event-delivery-context'
-import { type AttachmentDelivery, formatBatch } from './event-formatter'
+import { formatBatch } from './event-formatter'
 import type { OpeningHistoryOmission } from './opening-history-selector'
 import { getEffectiveWorkflowStage } from './task-workflow'
 
@@ -179,7 +179,6 @@ export function buildFirstPrompt(
   selfAgentId: number,
   ctx: FirstPromptContext,
   isSoleAgent = false,
-  attachmentPaths?: Readonly<Record<string, AttachmentDelivery>>,
   openingHistoryOmissions: readonly OpeningHistoryOmission[] = [],
 ): string {
   const { task, agent, repo } = ctx
@@ -236,7 +235,6 @@ export function buildFirstPrompt(
     events,
     selfAgentId,
     isSoleAgent,
-    attachmentPaths,
     ctx.deliveryContext,
     openingHistoryOmissions,
   )
