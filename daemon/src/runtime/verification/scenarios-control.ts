@@ -12,9 +12,10 @@ interface InterruptProcessObserver {
 
 /**
  * 取消证明的停止预算：必须显著小于题面时长（sleep 60），否则工具自然跑完也会返回 true，
- * 无法区分「被中断杀掉」与「自己结束」。见任务 44121。
+ * 无法区分「被中断杀掉」与「自己结束」。12s 覆盖已知最慢的合法收口（~6s）并留 2x 余量。
+ * 见任务 44121。
  */
-const INTERRUPT_STOP_BUDGET_MS = 25_000
+const INTERRUPT_STOP_BUDGET_MS = 12_000
 
 export async function runInterruptScenario(
   options: ScenarioOptions & { readonly processObserver: InterruptProcessObserver },

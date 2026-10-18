@@ -23,11 +23,13 @@ import {
 
 export const name = 'interrupt-during-tool'
 
-// 题面时长 60s，停止预算 25s：25s < 60s，只有真被中断才会在预算内消失。
+// 题面时长 60s，停止预算 12s：12s < 60s，只有真被中断才会在预算内消失；
+// 12s 覆盖已知最慢的合法收口（deepseekharness 4s settle + 2s signal grace ≈ 6s），
+// 作为「最终会死」的硬红线。真实停止耗时另记 stopLatencyMs，只观测、不断言。
 const TOOL_COMMAND_PATTERN = /sleep\s+60\b/u
 const TOOL_RECOVERY_PATTERN = /sleep\s+2\b/u
 const TOOL_START_TIMEOUT_MS = 90_000
-const TOOL_STOP_BUDGET_MS = 25_000
+const TOOL_STOP_BUDGET_MS = 12_000
 // 中断终态后连续 2s 无该会话新 frame，才判定「无迟到输出」。
 const QUIET_MS = 2_000
 const QUIET_TIMEOUT_MS = 15_000
@@ -79,6 +81,7 @@ export async function run(context, prompts) {
     const frameIndex = observer.frames.length
     const interrupt = await context.client.interruptSession(state.sessionId)
     if (interrupt.interrupted !== true) throw new Error('session/interrupt was not acknowledged')
+    const interruptAckAt = Date.now()
     await waitForSessionEvent(observer, state.sessionId, abortedResult, 'aborted Runtime result', {
       fromIndex: frameIndex,
     })
@@ -95,6 +98,8 @@ export async function run(context, prompts) {
         `Runtime tool processes survived interrupt: ${started.map((entry) => entry.pid).join(',')}`,
       )
     }
+    // 只观测：从 session/interrupt 受理到工具 pid 全部消失。不做断言，先积累真实分布。
+    const stopLatencyMs = Date.now() - interruptAckAt
     const killedPids = appServerDescendants
       .filter((entry) => !isProcessAlive(entry.pid))
       .map((entry) => entry.pid)
@@ -152,6 +157,7 @@ export async function run(context, prompts) {
       toolPids: started.map((entry) => entry.pid),
       recoveryCommand: recovery[0].command,
       recoveryPids: recovery.map((entry) => entry.pid),
+      stopLatencyMs,
       toolChains,
       appServerPid,
       appServerDescendants,
