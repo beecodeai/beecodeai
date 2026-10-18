@@ -77,13 +77,18 @@
       },
       {
         "id": "t5-export-pdf",
-        "desc": "md 预览 → 更多操作 → 导出 PDF",
-        "expected": "打印窗口或打印中文本"
+        "desc": "md 预览 → 更多操作 → 导出 PDF（harness 落盘）",
+        "expected": "t5-export.pdf 落盘、非空、%PDF- 且含 /Type /Page（A4 MediaBox）"
+      },
+      {
+        "id": "t5-export-dialog",
+        "desc": "md 预览 → 更多操作 → 导出 PDF（真实入口，打印预览出现且渲染）",
+        "expected": "打印预览窗口出现并渲染出内容"
       },
       {
         "id": "t5-external-embedded",
         "desc": "t5-link → 访问网页 → 内嵌 webview 窗口",
-        "expected": "link 窗口 title=server host（当前产品 bug：open_webview 未建窗）"
+        "expected": "link 窗口 title=链接 host、Document 命中品牌/登录文本（非错误页）"
       },
       {
         "id": "t5-external-browser",
