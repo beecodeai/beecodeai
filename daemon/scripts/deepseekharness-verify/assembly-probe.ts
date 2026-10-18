@@ -65,6 +65,8 @@ export interface DeepSeekHarnessAssemblyResult {
   stopReason: string
   /** The rendered system message(s) the mock provider actually received. */
   systemText: string
+  /** The rendered user-role message(s) the mock provider actually received. */
+  userText: string
   /** Tool names the model was offered in the first captured provider request. */
   toolNames: string[]
   /** Number of provider requests the mock captured. */
@@ -307,16 +309,21 @@ export async function probeDeepSeekHarnessAssembly(
     await connection.client.request('shutdown', {})
     const chatRequest = provider.requests.find((request) => Array.isArray(request.messages))
     const messages = (chatRequest?.messages ?? []) as Array<{ role?: unknown; content?: unknown }>
+    const render = (message: { content?: unknown }) =>
+      typeof message.content === 'string' ? message.content : JSON.stringify(message.content)
     const systemText = messages
       .filter((message) => message.role === 'system')
-      .map((message) =>
-        typeof message.content === 'string' ? message.content : JSON.stringify(message.content),
-      )
+      .map(render)
+      .join('\n\n')
+    const userText = messages
+      .filter((message) => message.role === 'user')
+      .map(render)
       .join('\n\n')
     const tools = (chatRequest?.tools ?? []) as Array<Record<string, unknown>>
     return {
       stopReason,
       systemText,
+      userText,
       toolNames: tools.map((tool) => readToolName(tool)),
       providerRequestCount: provider.requests.length,
       providerReasoningEffort: readReasoningEffort(chatRequest),
