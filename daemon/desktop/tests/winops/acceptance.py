@@ -586,9 +586,12 @@ class Runner:
 
     def controls(self, tag=""):
         """把当前窗口的可交互控件清单写进 actions.jsonl，供选择器校准（不参与判定）。"""
-        out = {"tag": tag, "buttons": [], "edits": [], "links": [], "listitems": []}
+        out = {"tag": tag, "buttons": [], "edits": [], "links": [], "listitems": [],
+               "documents": [], "texts": [], "checkboxs": [], "panes": []}
         for ct, key in (("Button", "buttons"), ("Edit", "edits"),
-                        ("Hyperlink", "links"), ("ListItem", "listitems")):
+                        ("Hyperlink", "links"), ("ListItem", "listitems"),
+                        ("Document", "documents"), ("Text", "texts"),
+                        ("CheckBox", "checkboxs"), ("Pane", "panes")):
             for i in range(100):
                 e = self.try_find(control_type=ct, found_index=i, timeout=1)
                 if e is None:
@@ -599,6 +602,12 @@ class Runner:
                 except Exception:
                     pass
                 out[key].append(item)
+        try:
+            tree = self.window.ui_tree(depth=10)
+            (self.out / ("uitree-%s.json" % tag)).write_text(
+                json.dumps(tree, ensure_ascii=False, indent=1), encoding="utf-8")
+        except Exception:
+            pass
         self.log(step="controls-%s" % tag, action="dump", result="pass", detail=out)
         return out
 
