@@ -859,16 +859,23 @@ def click_containing_any(r, text, timeout=15):
         raise Fail("click_containing_any: empty text")
     deadline = time.time() + timeout
     while time.time() < deadline:
+        candidates = []
         for ct in ("Button", "ListItem", "Hyperlink"):
             for i in range(80):
                 e = r.try_find(control_type=ct, found_index=i, timeout=1)
                 if e is None:
                     break
-                if text in (e.text or ""):
-                    if not e.enabled:
-                        continue  # 隐藏/移动端重复导航常为 disabled；跳过继续找可用项
-                    r.invoke_element(e, text)
-                    return True
+                name = e.text or ""
+                if text in name and e.enabled:
+                    candidates.append((name, e))
+        # 精确匹配优先（如模型 id dsmodel 不能被 dsmodel-xxx 抢先）
+        for name, e in candidates:
+            if name.strip() == text:
+                r.invoke_element(e, text)
+                return True
+        if candidates:
+            r.invoke_element(candidates[0][1], text)
+            return True
         time.sleep(1)
     raise Fail("no control containing %r" % text)
 
