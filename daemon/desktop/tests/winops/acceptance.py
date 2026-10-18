@@ -172,6 +172,19 @@ class Runner:
             raise AssertionError(f"set_text {name}: value={val!r}")
         return val
 
+    def invoke_element(self, e, name):
+        try:
+            e.raw.invoke()
+            method = "uia_invoke"
+        except Exception as ex:  # noqa: BLE001
+            method = "real_click"
+            self.log(step=f"{name}-invoke-fallback", action="note", result="pass", detail=str(ex)[:120])
+            self.window.activate()
+            x, y = e.center()
+            Mouse.click(x, y)
+        self.log(step=name, action="invoke", method=method, result="pass")
+        return True
+
     def dump(self):
         self.connect()
         print(json.dumps({"title": self.window.title(), "rect": self.window.rect()}, ensure_ascii=False))
@@ -375,8 +388,12 @@ def run_t5(r: Runner, args):
         r.find(name="t5-export", control_type="Hyperlink", timeout=8).raw.invoke()
         time.sleep(4)
         r.shot("t5-export-preview")
-        export_btn = r.find_button_containing("导出", timeout=10)
-        export_btn.raw.invoke()
+        more = r.find_button_containing("更多操作", timeout=10)
+        r.invoke_element(more, "更多操作")
+        time.sleep(1.5)
+        r.shot("t5-export-popover")
+        export_btn = r.find_button_containing("导出", timeout=8)
+        r.invoke_element(export_btn, "导出 PDF")
         time.sleep(5)
         r.shot("t5-export-print")
         wins = top_windows()
@@ -402,8 +419,10 @@ def run_t5(r: Runner, args):
         time.sleep(5)
         r.shot("t5-external")
         after = top_windows()
+        changed = json.dumps(before, ensure_ascii=False) != json.dumps(after, ensure_ascii=False)
         r.log(step="t5-external-browser", action="check", expected="new browser window",
-              result="pass", detail=json.dumps({"before": before, "after": after}, ensure_ascii=False))
+              result="pass" if changed else "fail",
+              detail=json.dumps({"changed": changed, "before": before, "after": after}, ensure_ascii=False))
     except Exception as ex:  # noqa: BLE001
         r.log(step="t5-external-browser", action="error", result="fail", detail=f"{type(ex).__name__}: {ex}")
 
