@@ -26,7 +26,7 @@ export function ChangePassword() {
     setSaving(true)
     try {
       await client.auth.changePassword({ currentPassword, newPassword })
-      toast.success('密码已修改，其他设备保持登录')
+      toast.success('密码已修改，其他设备需重新登录')
       navigate(-1)
     } catch (cause) {
       setError(errorText(cause))
