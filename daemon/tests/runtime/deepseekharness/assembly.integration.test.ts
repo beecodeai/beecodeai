@@ -127,12 +127,21 @@ describe('DeepSeek Harness assembly', () => {
       expect(result.systemText).not.toContain('{{beecodeai_system_prompt}}')
       expect(result.systemText).not.toContain('{{model}}')
       expect(result.systemText).not.toContain('{{cwd}}')
-      // The built-in model-name and cwd persona lines are still present because we
-      // no longer replace the `system-prompt` config. Assert the resolved values,
-      // not the surrounding prose or their relative order (DSH moved the persona
-      // section between 0.1.2 and 0.1.5).
+      // The built-in model-name and directory values are still present because
+      // we no longer replace the `system-prompt` config. Assert the resolved
+      // values, not the surrounding prose or their relative order. Through DSH
+      // 0.2.0 the directory is a `{{cwd}}` persona suffix in the system prompt;
+      // 0.2.1 moved it to required user-role runtime context
+      // (`Current working directory: ...`), so assert both transports.
       expect(result.systemText).toContain('mock-model')
-      expect(result.systemText).toContain(process.cwd())
+      const combinedContext = `${result.systemText}\n${result.userText}`
+      expect(combinedContext).toContain(process.cwd())
+      // Guard against matching the path in unrelated user text (workspace
+      // reminders / skills): when the system prompt has no directory, the
+      // user-role runtime context must be present with its label.
+      if (!result.systemText.includes(process.cwd())) {
+        expect(result.userText).toContain('Current working directory:')
+      }
       // Non-vacuity: a marker that was never sent must not appear.
       expect(result.systemText).not.toContain(absent)
       // Native mode presents the native schemas and no `run_code`.
