@@ -54,6 +54,7 @@ function metadata(overrides: Partial<DaemonArtifactMetadata> = {}): DaemonArtifa
         format: 'exe',
         sha256: 'c'.repeat(64),
         size: 100,
+        deployment: 'v7',
       },
     ],
     ...overrides,
@@ -317,6 +318,11 @@ describe('install bootstrap script generation', () => {
     expect(script).toContain('try {')
     expect(script).toContain('} finally {')
     expect(script).toContain('Remove-Item -Path $setup -Force -ErrorAction SilentlyContinue')
+    // Velopack Setup 用 --silent（不再有 /S --config），配置改由随后的 daemon install 完成。
+    expect(script).toContain("ArgumentList @('--silent')")
+    expect(script).not.toContain("'/S'")
+    expect(script).toContain('daemon install --deployment $Deployment --no-start --config $Config')
+    expect(script).toContain('--host-executable')
   })
 
   it('cleans the temporary setup in a finally block on every failure path', async () => {

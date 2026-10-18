@@ -22,7 +22,7 @@ const POSIX_TARGETS = [
   { target: 'macos-arm64', key: 'macos-arm64', format: 'zip' },
 ] as const
 
-/** Windows 首次安装只用 NSIS Setup；裸 daemon exe 归 hostSync 原地升级。 */
+/** Windows 首次安装用 Velopack Setup；裸 daemon exe 归 hostSync 原地升级。 */
 const WINDOWS_SETUP_TARGET = 'windows-x64-setup'
 
 /** POSIX shell 单引号字面量，内部单引号转义为 '\''。 */
@@ -129,13 +129,23 @@ export function buildWindowsInstallBootstrap(
       "$ErrorActionPreference = 'Stop'",
       'function Fail([string]$Message) { Write-Error "艺爪编程 install failed: $Message"; exit 1 }',
       "if (-not $Config) { Fail '必须提供 -Config <配置码>' }",
+      "$desktopDir = Join-Path $env:LOCALAPPDATA ('BeeCodeAI-Desktop-' + $Deployment)",
+      "$daemonDir = Join-Path $env:LOCALAPPDATA ('BeeCodeAI-' + $Deployment)",
       `$setup = Join-Path $env:TEMP ${powershellQuote(target.file)}`,
       'try {',
       `  Invoke-WebRequest -Uri ${powershellQuote(url)} -OutFile $setup -UseBasicParsing`,
       '  $actual = (Get-FileHash -Algorithm SHA256 -Path $setup).Hash.ToLowerInvariant()',
       `  if ($actual -ne ${powershellQuote(target.sha256)}) { Fail ${powershellQuote(`${target.file} sha256 校验失败`)} }`,
-      "  $process = Start-Process -FilePath $setup -ArgumentList @('/S', '--config', $Config) -Wait -PassThru",
+      "  $process = Start-Process -FilePath $setup -ArgumentList @('--silent') -Wait -PassThru",
       `  if ($process.ExitCode -ne 0) { Fail (${powershellQuote(`${target.file} 退出码 `)} + $process.ExitCode) }`,
+      "  if (-not (Test-Path (Join-Path $daemonDir 'beecodeai.exe'))) {",
+      '    New-Item -ItemType Directory -Force -Path $daemonDir | Out-Null',
+      "    Copy-Item (Join-Path $desktopDir 'current\\daemon\\beecodeai.exe') (Join-Path $daemonDir 'beecodeai.exe')",
+      '  }',
+      "  Set-Content -NoNewline -Path (Join-Path $daemonDir 'deployment') -Value $Deployment",
+      "  $daemon = Join-Path $daemonDir 'beecodeai.exe'",
+      "  & $daemon daemon install --deployment $Deployment --no-start --config $Config --host-executable (Join-Path $desktopDir 'current\\beecodeai-desktop.exe')",
+      "  if ($LASTEXITCODE -ne 0) { Fail ('daemon install 退出码 ' + $LASTEXITCODE) }",
       '} finally {',
       '  Remove-Item -Path $setup -Force -ErrorAction SilentlyContinue',
       '}',

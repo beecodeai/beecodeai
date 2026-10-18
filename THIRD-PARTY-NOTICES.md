@@ -1106,6 +1106,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `tauri@2.11.5`
 - `utf8_iter@1.0.4`
 - `uuid@1.24.1`
+- `velopack@1.3.39-g8d2844f`
 - `window-vibrancy@0.6.0`
 - `wry@0.55.1`
 - `zeroize@1.9.1`

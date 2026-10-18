@@ -11,7 +11,7 @@ import {
 } from '@/components/ui'
 import { buildId } from '@/lib/build-id'
 import { errorText } from '@/lib/sdk'
-import { type ControlPlaneStatus, controlPlane } from '@/services/control-plane'
+import { type ControlPlaneStatus, controlPlane, type UpdateStatus } from '@/services/control-plane'
 
 interface DaemonOutput {
   health?: boolean
@@ -63,6 +63,11 @@ export function ControlPanel() {
   const [actionError, setActionError] = useState<string | null>(null)
   const [actionLabel, setActionLabel] = useState<string | null>(null)
   const [quitOpen, setQuitOpen] = useState(false)
+  const [update, setUpdate] = useState<UpdateStatus | null>(null)
+  const [availableVersion, setAvailableVersion] = useState<string | null>(null)
+  const [downloadedVersion, setDownloadedVersion] = useState<string | null>(null)
+  const [updateOpen, setUpdateOpen] = useState(false)
+  const [updateError, setUpdateError] = useState<string | null>(null)
   const busyRef = useRef(false)
   busyRef.current = busy !== null
   const errorRef = useRef<HTMLDivElement | null>(null)
@@ -76,23 +81,39 @@ export function ControlPanel() {
     }
   }, [])
 
+  const refreshUpdate = useCallback(async () => {
+    try {
+      const value = await controlPlane.updateStatus()
+      setUpdate(value)
+      if (value.pendingVersion) setDownloadedVersion(value.pendingVersion)
+      setUpdateError(null)
+    } catch (error) {
+      setUpdateError(errorText(error))
+    }
+  }, [])
+
   useEffect(() => {
     void refresh()
+    void refreshUpdate()
     const timer = window.setInterval(() => {
       if (!busyRef.current && !document.hidden) void refresh()
     }, 4000)
     return () => window.clearInterval(timer)
-  }, [refresh])
+  }, [refresh, refreshUpdate])
 
-  const run = async (label: string, action: () => Promise<unknown>, success: string) => {
+  const run = async (
+    label: string,
+    action: () => Promise<unknown>,
+    success: string | ((result: unknown) => string),
+  ) => {
     if (busyRef.current) return
     setBusy(label)
     setActionLabel(label)
     setFeedback(null)
     setActionError(null)
     try {
-      await action()
-      setFeedback(success)
+      const result = await action()
+      setFeedback(typeof success === 'function' ? success(result) : success)
       await refresh()
     } catch (error) {
       setActionError(errorText(error))
@@ -100,6 +121,29 @@ export function ControlPanel() {
       setBusy(null)
     }
   }
+
+  const checkUpdate = () =>
+    run(
+      '正在检查更新…',
+      async () => {
+        const result = await controlPlane.checkUpdate()
+        setAvailableVersion(result.availableVersion)
+        return result.availableVersion
+      },
+      (result) => (result ? `发现新版本 ${String(result)}` : '已是最新版本'),
+    )
+
+  const downloadUpdate = () =>
+    run(
+      '正在下载更新…',
+      async () => {
+        const result = await controlPlane.downloadUpdate()
+        setAvailableVersion(null)
+        setDownloadedVersion(result.version)
+        return result.version
+      },
+      (result) => `已下载 ${String(result)}，待安装`,
+    )
 
   const output = parseOutput(status?.output ?? '')
   const configured = status?.configured === true
@@ -168,6 +212,68 @@ export function ControlPanel() {
           >
             {busy === '正在保存并重启…' ? '保存并重启…' : '保存并重启'}
           </Button>
+        </Section>
+
+        <Section title="桌面更新">
+          {updateError ? (
+            <>
+              <p className="text-sm text-destructive">读取更新状态失败：{updateError}</p>
+              <Button
+                variant="secondary"
+                className="mt-3 w-full"
+                onClick={() => void refreshUpdate()}
+              >
+                重试
+              </Button>
+            </>
+          ) : !update ? (
+            <p className="text-sm text-muted-foreground">读取中…</p>
+          ) : !update.supported ? (
+            <p className="text-sm text-muted-foreground">{update.reason ?? '本机不支持检查更新'}</p>
+          ) : !update.feedConfigured ? (
+            <p className="text-sm text-muted-foreground">
+              {update.feedReason ?? '未配置更新源（Server 或 BEECODEAI_DESKTOP_UPDATE_URL）'}
+            </p>
+          ) : (
+            <>
+              <Row label="当前版本">{update.currentVersion || '—'}</Row>
+              <Row label="Build ID">{buildId ?? '—'}</Row>
+              {downloadedVersion ? (
+                <>
+                  <Row label="待安装">{downloadedVersion}</Row>
+                  <Button
+                    variant="primary"
+                    className="mt-3 w-full"
+                    disabled={busy !== null}
+                    onClick={() => setUpdateOpen(true)}
+                  >
+                    安装并重启
+                  </Button>
+                </>
+              ) : availableVersion ? (
+                <>
+                  <Row label="可更新">{availableVersion}</Row>
+                  <Button
+                    variant="primary"
+                    className="mt-3 w-full"
+                    disabled={busy !== null}
+                    onClick={() => void downloadUpdate()}
+                  >
+                    下载更新
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  variant="secondary"
+                  className="mt-3 w-full"
+                  disabled={busy !== null}
+                  onClick={() => void checkUpdate()}
+                >
+                  检查更新
+                </Button>
+              )}
+            </>
+          )}
         </Section>
 
         <Section title="生命周期">
@@ -266,6 +372,31 @@ export function ControlPanel() {
               }}
             >
               确定退出
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={updateOpen} onOpenChange={setUpdateOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>安装更新</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            安装会停止本机 Daemon、Agent 和 Runtime，更新后自动恢复。确定安装并重启吗？
+          </p>
+          <DialogFooter>
+            <Button variant="secondary" onClick={() => setUpdateOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setUpdateOpen(false)
+                void run('正在停止 Daemon 并安装…', () => controlPlane.applyUpdate(), '正在安装…')
+              }}
+            >
+              安装并重启
             </Button>
           </DialogFooter>
         </DialogContent>

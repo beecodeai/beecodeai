@@ -8,10 +8,14 @@ use std::time::{Duration, Instant};
 use tauri::Manager;
 
 use crate::host::http::{Transport, UreqTransport};
+#[cfg(windows)]
+use crate::host::paths::windows_daemon_dir;
 use crate::host::paths::{adjacent_daemon, app_root, data_root_for, deployment, quit_marker_path};
 use crate::host::probe::{probe_local_daemon, LocalDaemonStatus};
 use crate::platform::download::{download_to_path, sanitize_filename};
 use crate::platform::hidden_command;
+
+mod update;
 
 static STARTUP_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 static LIFECYCLE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -63,12 +67,49 @@ fn current_probe() -> LocalDaemonStatus {
 
 const DAEMON_ACTION_TIMEOUT: Duration = Duration::from_secs(180);
 
+/// daemon status 的 taskState（Windows 任务非 Running 判定）；失败返回 None。
+fn daemon_task_state() -> Option<String> {
+    let output =
+        run_daemon_cli_with_timeout(&["daemon", "status", "--json"], Duration::from_secs(10))
+            .ok()?;
+    let value: serde_json::Value = serde_json::from_str(output.trim()).ok()?;
+    value
+        .get("taskState")
+        .and_then(|value| value.as_str())
+        .map(str::to_owned)
+}
+
+/// install hook 在 Velopack 的 30s fast callback 窗口内，必须留余量（父提案 §5.3）。
+#[cfg(all(windows, feature = "gui"))]
+const INSTALL_HOOK_TIMEOUT: Duration = Duration::from_secs(25);
+
+/// daemon CLI 的工作目录：Windows 用稳定 daemon 目录（Velopack current 不可推导），
+/// 其他平台保持发布布局（app_root）——windows_daemon_dir 在非 Windows 会拼出不存在的路径。
+fn daemon_cli_working_directory() -> std::path::PathBuf {
+    #[cfg(windows)]
+    {
+        return deployment()
+            .ok()
+            .map(|code| windows_daemon_dir(&code))
+            .unwrap_or_else(app_root);
+    }
+    #[cfg(not(windows))]
+    {
+        app_root()
+    }
+}
+
 /// 安装/重启/停止等动作类命令内部会等健康，需要较长的窗口。
 fn run_daemon_cli_with_timeout(arguments: &[&str], timeout: Duration) -> Result<String, String> {
+    // 注入 host 自身路径供 daemon install 注册/比较任务（父提案 §5.5）。
     let mut command = hidden_command(adjacent_daemon().as_os_str());
-    command.args(arguments).current_dir(app_root());
-    if let Ok(deployment) = deployment() {
-        command.env("BEECODEAI_ENV", deployment);
+    command.args(arguments);
+    command.current_dir(daemon_cli_working_directory());
+    if let Ok(code) = deployment() {
+        command.env("BEECODEAI_ENV", &code);
+    }
+    if let Ok(self_executable) = std::env::current_exe() {
+        command.env("BEECODEAI_HOST_BINARY", self_executable);
     }
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|error| error.to_string())?;
@@ -118,6 +159,144 @@ fn read_stream<R: Read>(mut reader: R) -> String {
     let mut buffer = Vec::new();
     let _ = reader.read_to_end(&mut buffer);
     String::from_utf8_lossy(&buffer).into_owned()
+}
+
+/// 首装把 current\daemon\beecodeai.exe 复制到稳定 daemon 目录（仅缺失时），并写 deployment 标记。
+/// 已存在则保留：hostSync 独占 daemon 升级，桌面升级不得降级 daemon（父提案 §4.5/R5）。
+#[cfg(windows)]
+fn ensure_daemon_seed() -> Result<(), String> {
+    let code = deployment()?;
+    let daemon_dir = windows_daemon_dir(&code);
+    fs::create_dir_all(&daemon_dir)
+        .map_err(|error| format!("create {} failed: {error}", daemon_dir.display()))?;
+    let target = daemon_dir.join("beecodeai.exe");
+    if !target.is_file() {
+        let seed = app_root().join("daemon").join("beecodeai.exe");
+        if !seed.is_file() {
+            return Err(format!("daemon seed is missing: {}", seed.display()));
+        }
+        let temporary = daemon_dir.join(format!(".beecodeai-seed-{}", std::process::id()));
+        fs::copy(&seed, &temporary).map_err(|error| format!("copy seed failed: {error}"))?;
+        fs::rename(&temporary, &target).map_err(|error| format!("place seed failed: {error}"))?;
+    }
+    // 标记总是按当前部署代号重写：陈旧 marker（例如上一次装的别的代号）不能保留。
+    let marker = daemon_dir.join("deployment");
+    fs::write(&marker, code.as_bytes()).map_err(|error| format!("write marker failed: {error}"))?;
+    Ok(())
+}
+
+/// 写 HKCU Run 自启动（GUI 启动与 install hook 共用；「彻底退出」会删除它）。
+#[cfg(windows)]
+fn write_autostart_registry() {
+    if let Ok(executable) = std::env::current_exe() {
+        let value = format!("\"{}\" --autostart", executable.display());
+        match deployment() {
+            Ok(code) => {
+                let run_name = format!("BeeCodeAI {code}");
+                let _ = hidden_command(OsStr::new("reg.exe"))
+                    .args([
+                        "add",
+                        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                        "/v",
+                        run_name.as_str(),
+                        "/t",
+                        "REG_SZ",
+                        "/d",
+                        &value,
+                        "/f",
+                    ])
+                    .status();
+            }
+            Err(error) => eprintln!("BeeCodeAI desktop: {error}; 跳过开机自启注册"),
+        }
+    }
+}
+
+#[cfg(all(windows, feature = "gui"))]
+fn hook_log(message: &str) {
+    if let Ok(code) = deployment() {
+        let dir = windows_daemon_dir(&code).join("logs");
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("install-hook.log");
+        if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+            use std::io::Write;
+            let _ = writeln!(file, "{message}");
+        }
+    }
+    eprintln!("BeeCodeAI desktop hook: {message}");
+}
+
+/// --veloapp-install：种子 + marker + HKCU Run + daemon install --no-start（无配置）。
+#[cfg(all(windows, feature = "gui"))]
+pub fn install_hook() {
+    let mut ok = true;
+    if let Err(error) = ensure_daemon_seed() {
+        hook_log(&format!("seed failed: {error}"));
+        ok = false;
+    }
+    write_autostart_registry();
+    let self_executable = std::env::current_exe()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match deployment() {
+        Ok(code) => {
+            let result = run_daemon_cli_with_timeout(
+                &[
+                    "daemon",
+                    "install",
+                    "--deployment",
+                    code.as_str(),
+                    "--host-executable",
+                    self_executable.as_str(),
+                    "--no-start",
+                ],
+                INSTALL_HOOK_TIMEOUT,
+            );
+            if let Err(error) = result {
+                hook_log(&format!("daemon install --no-start failed: {error}"));
+                ok = false;
+            }
+        }
+        Err(error) => {
+            hook_log(&format!("deployment unavailable: {error}"));
+            ok = false;
+        }
+    }
+    // 成功也写一行终态，A2 据此断言 hook 确实执行（失败看上一行原因）。
+    hook_log(if ok {
+        "install hook ok"
+    } else {
+        "install hook finished with errors"
+    });
+}
+
+/// --veloapp-uninstall：删 HKCU Run → daemon uninstall（缺失 fallback schtasks），保留数据目录。
+#[cfg(all(windows, feature = "gui"))]
+pub fn uninstall_hook() {
+    let Ok(code) = deployment() else {
+        return;
+    };
+    let run_name = format!("BeeCodeAI {code}");
+    let _ = hidden_command(OsStr::new("reg.exe"))
+        .args([
+            "delete",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            run_name.as_str(),
+            "/f",
+        ])
+        .status();
+    let daemon = windows_daemon_dir(&code).join("beecodeai.exe");
+    if daemon.is_file() {
+        let _ = hidden_command(daemon.as_os_str())
+            .args(["daemon", "uninstall"])
+            .status();
+    } else {
+        let task = format!("BeeCodeAI Daemon {code}");
+        let _ = hidden_command(OsStr::new("schtasks"))
+            .args(["/Delete", "/TN", task.as_str(), "/F"])
+            .status();
+    }
 }
 
 #[tauri::command(async)]
@@ -200,6 +379,11 @@ fn stop_daemon() -> Result<String, String> {
     let _guard = lifecycle_lock()
         .lock()
         .map_err(|_| "lifecycle lock poisoned".to_owned())?;
+    stop_daemon_locked()
+}
+
+/// 已持有 lifecycle_lock 时的停止入口（update_apply 覆盖 stop→确认→apply 窗口）。
+fn stop_daemon_locked() -> Result<String, String> {
     run_daemon_cli_with_timeout(&["daemon", "stop"], DAEMON_ACTION_TIMEOUT)
 }
 
@@ -464,28 +648,7 @@ pub fn run(start_hidden: bool) {
         let _ = fs::remove_file(quit_marker_path());
     }
     #[cfg(windows)]
-    if let Ok(executable) = std::env::current_exe() {
-        let value = format!("\"{}\" --autostart", executable.display());
-        match deployment() {
-            Ok(deployment) => {
-                let run_name = format!("BeeCodeAI {deployment}");
-                let _ = hidden_command(OsStr::new("reg.exe"))
-                    .args([
-                        "add",
-                        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
-                        "/v",
-                        run_name.as_str(),
-                        "/t",
-                        "REG_SZ",
-                        "/d",
-                        &value,
-                        "/f",
-                    ])
-                    .status();
-            }
-            Err(error) => eprintln!("BeeCodeAI desktop: {error}; 跳过开机自启注册"),
-        }
-    }
+    write_autostart_registry();
     tauri::Builder::default()
         .manage(PrintState::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -530,6 +693,13 @@ pub fn run(start_hidden: bool) {
             }
             if !start_hidden {
                 std::thread::spawn(|| {
+                    #[cfg(windows)]
+                    if let Err(error) = ensure_daemon_seed() {
+                        if let Ok(mut startup) = startup_error().lock() {
+                            *startup = Some(error);
+                        }
+                        return;
+                    }
                     if let Err(error) = start_configured_daemon() {
                         if let Ok(mut startup) = startup_error().lock() {
                             *startup = Some(error);
@@ -586,6 +756,10 @@ pub fn run(start_hidden: bool) {
             stop_daemon,
             restart_daemon,
             quit_daemon,
+            update::update_status,
+            update::update_check,
+            update::update_download,
+            update::update_apply,
             save_file,
             download_file,
             open_webview,
@@ -595,4 +769,18 @@ pub fn run(start_hidden: bool) {
         ])
         .run(tauri::generate_context!())
         .expect("error while running BeeCodeAI desktop");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn daemon_cli_working_directory_exists() {
+        assert!(super::daemon_cli_working_directory().is_dir());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn install_hook_timeout_is_within_velopack_window() {
+        assert!(super::INSTALL_HOOK_TIMEOUT < std::time::Duration::from_secs(30));
+    }
 }
