@@ -448,7 +448,11 @@ class Runner:
 
     def shot(self, name, win=None, wait_for=None, attempts=3, wait_timeout=15):
         self._shot_n += 1
-        p = self.out / ("%02d-%s.png" % (self._shot_n, name))
+        raw = str(name)
+        slug = re.sub(r"[^A-Za-z0-9._-]+", "-", raw).strip("-._") or "shot"
+        if any(ord(c) > 127 for c in raw):
+            slug += "-" + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:6]
+        p = self.out / ("%02d-%s.png" % (self._shot_n, slug))
         target = win or self.window
         last = None
         for _ in range(attempts):
@@ -1400,8 +1404,18 @@ def run_llm(r, args):
             Keyboard.hotkey("ctrl", "enter")
         else:
             r.invoke_element(send, "发送")
-        time.sleep(1.0)
-        return {"prompt": args.prompt}
+        # 发送后编辑器应清空（发送按钮回到 disabled），否则消息没发出去。
+        deadline = time.time() + 8
+        cleared = False
+        while time.time() < deadline:
+            b = r.try_find(name="发送（Ctrl/⌘Enter）", control_type="Button", timeout=1)
+            if b is None or not b.enabled:
+                cleared = True
+                break
+            time.sleep(0.5)
+        if not cleared:
+            raise Fail("send did not clear editor: %r" % read_page_text(r.window)[-200:])
+        return {"prompt": args.prompt, "sent": True}
 
     maybe("llm-task-send", task_send)
 
