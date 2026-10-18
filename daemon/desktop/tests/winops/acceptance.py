@@ -1169,7 +1169,7 @@ def type_lines(r, edit, lines, name):
 
 def page_has_text(r, text, timeout=15):
     """在控件文本里找子串（去空白）；用于断言 prompt/回复真的出现在页面。"""
-    needle = re.sub(r"\s+", "", text)[:5]
+    needle = re.sub(r"\s+", "", text)[:12]
     if not needle:
         return True
     deadline = time.time() + timeout
@@ -1195,17 +1195,8 @@ def click_comment_editor(r):
         except Exception:
             x = y = None
     if x is None:
-        # 编辑器在「@ 成员」按钮下方；用它定位更稳。
-        ref = r.try_find(name="@ 成员", control_type="Button", timeout=3)
-        if ref is not None:
-            try:
-                rl, rt, rr, rb = ref.rect()
-                x, y = (rl + rr) // 2, rb + 40
-            except Exception:
-                x = y = None
-    if x is None:
         left, top, right, bottom = window_rect(r)
-        x, y = (left + right) // 2, bottom - 92
+        x, y = (left + right) // 2, bottom - 130
     Mouse.click(x, y)
     time.sleep(0.5)
 
@@ -1531,16 +1522,17 @@ def run_llm(r, args):
                 Keyboard.press("enter")
             except Exception:
                 pass
-        # mention chip 本身就会让发送按钮可用，不能据此判断 prompt 已输入；
-        # 必须点编辑器 → End 到 chip 之后 → 输入 prompt。
-        for attempt in range(2):
+        # mention 插入后编辑器仍有焦点：End 到 chip 之后直接写 prompt。
+        Keyboard.press("end")
+        time.sleep(0.2)
+        Keyboard.type_text(args.prompt)
+        time.sleep(0.6)
+        # 发送按钮仍 disabled 说明 prompt 没进编辑器；重试点编辑器再输。
+        send = r.try_find(name="发送（Ctrl/⌘Enter）", control_type="Button", timeout=2)
+        if send is None or not send.enabled:
             click_comment_editor(r)
-            Keyboard.press("end")
-            time.sleep(0.2)
             Keyboard.type_text(args.prompt)
             time.sleep(0.6)
-            if page_has_text(r, args.prompt, timeout=4):
-                break
         r.shot("llm-task-prompt")
         r.controls("task-composer")
         deadline = time.time() + 10
@@ -1565,8 +1557,9 @@ def run_llm(r, args):
             time.sleep(0.5)
         if not cleared:
             raise Fail("send did not clear editor: %r" % read_page_text(r.window)[-200:])
-        # 会话列表是虚拟化的，发送后新消息未必在 UIA 树里；prompt 是否送达由
-        # turn-success（助手回复正文）判定，这里只保留“编辑器清空”这一必要条件。
+        if not page_has_text(r, args.prompt, timeout=15):
+            raise Fail("prompt not visible in task detail after send (mention-only?): %r"
+                       % read_page_text(r.window)[-200:])
         return {"prompt": args.prompt, "sent": True}
 
     maybe("llm-task-send", task_send)
@@ -1580,7 +1573,6 @@ def run_llm(r, args):
 
     def turn_success():
         hit = wait_screen_text(r, [args.expected_answer], timeout=180)
-        # 会话可能很长，滚到底再截图，保证助手回复正文在画面里。
         try:
             click_comment_editor(r)
             Keyboard.hotkey("ctrl", "end")
@@ -1600,7 +1592,7 @@ def run_llm(r, args):
         # 会话信息入口在会话头部（agent 名/状态/上下文），不是任务成员 chip。
         trigger = None
         for nm in names:
-            if any(k in nm for k in ("运行中", "已停止", "空闲", "上下文", "Context")):
+            if "运行中" in nm or "已停止" in nm or "上下文" in nm or "Context" in nm:
                 trigger = nm
                 break
         if trigger is None:
@@ -1617,14 +1609,12 @@ def run_llm(r, args):
             click_containing_any(r, trigger, timeout=8)
         hit = wait_screen_text(r, ["实际模型"], timeout=12)
         if hit is None:
-            # 兜底：按坐标点会话头部中间（避开左侧返回键）
             left, top, right, bottom = window_rect(r)
             Mouse.click((left + right) // 2, top + 70)
             time.sleep(1.0)
             hit = wait_screen_text(r, ["实际模型"], timeout=12)
         r.shot("llm-session-model")
         if hit is None:
-            r.controls("session-sheet-fallback")
             raise Fail("session info sheet not opened (clicked=%r): %r"
                        % (trigger, read_page_text(r.window)[:200]))
         return {"opened": True, "clicked": trigger, "expectedModel": args.ds_model}
