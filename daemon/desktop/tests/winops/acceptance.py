@@ -25,6 +25,19 @@ INTERACTIVE = ("Button", "Edit", "Document", "MenuItem", "Hyperlink", "CheckBox"
 LOGIN_BTN = "登录艺爪编程"
 
 
+def validate_image(img, min_variance=1.0):
+    """屏幕区域截图可能因窗口最小化/被遮挡而为空或近纯色；保存前机器校验。"""
+    size = list(img.size)
+    if size[0] == 0 or size[1] == 0:
+        return {"ok": False, "size": size, "variance": None, "reason": "zero-size"}
+    px = list(img.convert("L").getdata())
+    n = min(len(px), 50000)
+    sample = px[:n]
+    mean = sum(sample) / max(n, 1)
+    variance = sum((v - mean) ** 2 for v in sample) / max(n, 1)
+    return {"ok": variance >= min_variance, "size": size, "variance": round(variance, 2)}
+
+
 class Runner:
     def __init__(self, out: str, title_re: str = "BeeCodeAI", build_id: str | None = None):
         self.out = Path(out)
@@ -54,7 +67,18 @@ class Runner:
     def shot(self, name: str) -> str:
         self._shot_n += 1
         p = self.out / f"{self._shot_n:02d}-{name}.png"
-        self.window.screenshot().save(str(p))
+        try:
+            self.window.activate()
+        except Exception:  # noqa: BLE001
+            pass
+        time.sleep(0.25)
+        img = self.window.screenshot()
+        stat = validate_image(img)
+        img.save(str(p))
+        self.log(step=name, action="screenshot", result="pass" if stat["ok"] else "fail",
+                 detail={"file": p.name, **stat})
+        if not stat["ok"]:
+            raise AssertionError(f"screenshot {name} empty/near-solid: {stat}")
         return str(p)
 
     def find(self, name=None, control_type=None, timeout=6, **criteria):
