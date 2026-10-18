@@ -45,7 +45,10 @@ const listConfig: RpcHandler = async (ctx, raw) => {
   const author = await resolveRequestAuthor(ctx)
   if (author.type !== 'user') throw new RpcError('PermissionDenied', '仅用户账号可以读取服务端配置')
   const rows = await readServerConfigRows(ctx.deps.db.orm, ctx.deps.secretBox)
-  return listServerConfigs(rows, process.env, input.group ?? 'search')
+  return {
+    ...listServerConfigs(rows, process.env, input.group ?? 'search'),
+    issuer: ctx.deps.publicUrl,
+  }
 }
 
 const updateConfig: RpcHandler = async (ctx, raw) => {

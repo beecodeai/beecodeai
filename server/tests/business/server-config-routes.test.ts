@@ -70,7 +70,8 @@ describe('serverConfig/list', () => {
     const { response, body } = await rpc('serverConfig/list')
 
     expect(response.status).toBe(200)
-    expect(Object.keys(body)).toEqual(['items'])
+    expect(Object.keys(body)).toEqual(['items', 'issuer'])
+    expect(body.issuer).toBe('https://center.example.test')
     expect(items(body)).toEqual([
       {
         key: 'BEECODEAI_SERVER_MEILISEARCH_URL',

@@ -19,9 +19,13 @@ import {
 /**
  * 设备 Gitea 身份的 daemon 侧实现。
  *
- * configure 顺序：netrc（硬）→ git 身份（软）→ tea 安装（软）→ tea 登录（软）；
- * 只有 netrc 写失败抛错，其余失败都进 warnings 并各自带布尔，不整单失败。
- * clear 只删 beecodeai- 命名空间的 tea login 与目标 host 的 netrc 条目，不动用户其它 login。
+ * 对外的 configure / status / clear 都返回同一个 GiteaStatus；status 四态、tea/gitIdentity
+ * 三态与事实 messages 都只在这里推导（Server 不重算）。
+ *
+ * configure 异步：立即返回 status="configuring" + step，后台按
+ * queued → netrc → git-identity → tea-install → tea-login 执行；进程内单飞 + generation
+ * （clear 或 giteaUrl 变化会作废旧任务）；任务总期限 240s，每步开始/每次写盘前检查。
+ * git 身份只补缺失、不覆盖；clear 只删 beecodeai- 命名空间的 tea login 与目标 host 的 netrc。
  */
 
 const execFileAsync = promisify(execFile)
@@ -29,52 +33,52 @@ const NETRC_FILE = '.netrc'
 /** 设备 tea 固定版本；metadata tools[] 里版本不一致的一律不选。 */
 export const TEA_PINNED_VERSION = '0.16.0'
 const TEA_DOWNLOAD_TIMEOUT_MS = 90_000
+/** 单次 configure 的总期限（覆盖各步超时之和并留余量）。 */
+export const GITEA_CONFIGURE_TOTAL_TIMEOUT_MS = 240_000
 const TEA_MAX_BYTES = 64 * 1024 * 1024
 const METADATA_MAX_BYTES = 4 * 1024 * 1024
 const COMMAND_TIMEOUT_MS = 20_000
 const TEA_LOGIN_TIMEOUT_MS = 30_000
 
+export type GiteaStep = 'queued' | 'netrc' | 'git-identity' | 'tea-install' | 'tea-login'
+export type GiteaTeaState = 'missing' | 'installed' | 'loggedIn'
+export type GiteaGitIdentity = 'unset' | 'setOwner' | 'setOther'
+export type GiteaStatusValue = 'not-configured' | 'configuring' | 'partial' | 'ready'
+
+export interface GiteaMessage {
+  level: 'info' | 'warning' | 'error'
+  code: string
+  message: string
+}
+
+/** 对外唯一合同：daemon 三个 RPC 与 Server 三个接口同形。 */
+export interface GiteaStatus {
+  status: GiteaStatusValue
+  giteaUsername?: string
+  tea: GiteaTeaState
+  gitIdentity: GiteaGitIdentity
+  messages: GiteaMessage[]
+  step?: GiteaStep
+}
+
 export interface GiteaConfigureInput {
   giteaUrl: string
-  username: string
+  giteaUsername: string
   token: string
-  userName: string
-  userEmail: string
+  gitUserName: string
+  gitUserEmail: string
 }
 
 export interface GiteaStatusInput {
   giteaUrl?: string
-  userName?: string
-  userEmail?: string
+  gitUserName?: string
+  gitUserEmail?: string
 }
 
 export interface GiteaClearInput {
   giteaUrl: string
-}
-
-export interface GiteaConfigureResult {
-  ok: true
-  configuredAt: number
-  teaInstalled: boolean
-  teaLoginConfigured: boolean
-  gitIdentityConfigured: boolean
-  warnings: string[]
-}
-
-export interface GiteaStatusResult {
-  configured: boolean
-  username?: string
-  teaInstalled: boolean
-  teaLoginConfigured: boolean
-  gitIdentityConfigured: boolean
-  warnings: string[]
-}
-
-export interface GiteaClearResult {
-  ok: true
-  netrcCleared: boolean
-  teaLoginCleared: boolean
-  warnings: string[]
+  gitUserName?: string
+  gitUserEmail?: string
 }
 
 export interface GiteaServiceOptions {
@@ -85,6 +89,13 @@ export interface GiteaServiceOptions {
   environment?: Readonly<Record<string, string>>
   fetchImpl?: typeof fetch
   now?: () => number
+  /** 进度观察；测试用于在步骤之间暂停。 */
+  onStep?: (step: GiteaStep) => void | Promise<void>
+}
+
+/** 单步实际超时：不超过任务剩余时间。导出以便纯函数单测。 */
+export function clampStepTimeoutMs(defaultMs: number, remainingMs: number): number {
+  return Math.max(0, Math.min(defaultMs, remainingMs))
 }
 
 function messageOf(error: unknown): string {
@@ -359,7 +370,7 @@ async function runCommand(
   return (await execFileAsync(executable, args, {
     env,
     cwd,
-    timeout: timeoutMs,
+    timeout: timeoutMs > 0 ? timeoutMs : 1,
     maxBuffer: 8 * 1024 * 1024,
     encoding: 'utf8',
   })) as unknown as { stdout: string; stderr: string }
@@ -369,9 +380,16 @@ async function gitConfigGet(
   key: string,
   env: Readonly<Record<string, string>>,
   cwd: string,
+  timeoutMs = COMMAND_TIMEOUT_MS,
 ): Promise<string | null> {
   try {
-    const { stdout } = await runCommand('git', ['config', '--global', '--get', key], env, cwd)
+    const { stdout } = await runCommand(
+      'git',
+      ['config', '--global', '--get', key],
+      env,
+      cwd,
+      timeoutMs,
+    )
     const value = stdout.trim()
     return value.length > 0 ? value : null
   } catch {
@@ -391,7 +409,7 @@ async function fetchBytes(
 ): Promise<Uint8Array> {
   let response: Response
   try {
-    response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) })
+    response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs > 0 ? timeoutMs : 1) })
   } catch {
     throw new Error(`请求 ${url} 失败`)
   }
@@ -430,9 +448,10 @@ async function verifyTeaExecutable(
   bin: string,
   env: Readonly<Record<string, string>>,
   cwd: string,
+  timeoutMs = COMMAND_TIMEOUT_MS,
 ): Promise<boolean> {
   try {
-    await runCommand(bin, ['--version'], env, cwd)
+    await runCommand(bin, ['--version'], env, cwd, timeoutMs)
     return true
   } catch {
     return false
@@ -444,9 +463,19 @@ async function ensureTea(
   options: GiteaServiceOptions,
   home: string,
   cwd: string,
+  remainingMs: () => number,
 ): Promise<EnsureTeaResult> {
   const pathTea = resolveRealBin('tea', { pathEnv: env.PATH ?? '' })
-  if (pathTea && (await verifyTeaExecutable(pathTea, env, cwd))) return { teaBin: pathTea }
+  if (
+    pathTea &&
+    (await verifyTeaExecutable(
+      pathTea,
+      env,
+      cwd,
+      clampStepTimeoutMs(COMMAND_TIMEOUT_MS, remainingMs()),
+    ))
+  )
+    return { teaBin: pathTea }
   const unusableWarning = pathTea ? 'PATH 中的 tea 无法执行，已尝试重新安装。' : ''
   const platform = options.platform ?? process.platform
   const arch = options.arch ?? process.arch
@@ -462,7 +491,12 @@ async function ensureTea(
     if (buildIssue) throw new Error(buildIssue)
     const fetchImpl = options.fetchImpl ?? fetch
     const metadataUrl = new URL(`/dl/${buildId}/metadata.json`, serverUrl).toString()
-    const metadataBytes = await fetchBytes(fetchImpl, metadataUrl, 20_000, METADATA_MAX_BYTES)
+    const metadataBytes = await fetchBytes(
+      fetchImpl,
+      metadataUrl,
+      clampStepTimeoutMs(20_000, remainingMs()),
+      METADATA_MAX_BYTES,
+    )
     let metadata: unknown
     try {
       metadata = JSON.parse(Buffer.from(metadataBytes).toString('utf8'))
@@ -486,7 +520,12 @@ async function ensureTea(
         warning: unusableWarning + '当前电脑端构建未包含 tea 程序，请升级 Daemon 后重试',
       }
     const fileUrl = resolveTeaDownloadUrl(serverUrl, buildId, tool.file)
-    const bytes = await fetchBytes(fetchImpl, fileUrl, TEA_DOWNLOAD_TIMEOUT_MS, TEA_MAX_BYTES)
+    const bytes = await fetchBytes(
+      fetchImpl,
+      fileUrl,
+      clampStepTimeoutMs(TEA_DOWNLOAD_TIMEOUT_MS, remainingMs()),
+      TEA_MAX_BYTES,
+    )
     if (sha256Hex(bytes) !== tool.sha256)
       return {
         teaBin: null,
@@ -497,7 +536,14 @@ async function ensureTea(
     const resolved = resolveRealBin('tea', { pathEnv: env.PATH ?? '' })
     if (!resolved)
       return { teaBin: null, warning: unusableWarning + 'tea 安装后仍无法解析，请重试' }
-    if (!(await verifyTeaExecutable(resolved, env, cwd)))
+    if (
+      !(await verifyTeaExecutable(
+        resolved,
+        env,
+        cwd,
+        clampStepTimeoutMs(COMMAND_TIMEOUT_MS, remainingMs()),
+      ))
+    )
       return { teaBin: null, warning: unusableWarning + 'tea 安装后无法执行，请重试' }
     return { teaBin: resolved }
   } catch (error) {
@@ -507,179 +553,449 @@ async function ensureTea(
 
 // ── 对外 RPC 实现 ──
 
-export async function configureGitea(
+interface GiteaFacts {
+  configured: boolean
+  giteaUsername?: string
+  tea: GiteaTeaState
+  gitIdentity: GiteaGitIdentity
+}
+
+interface ConfigureSlot {
+  generation: number
+  giteaUrl: string
+  giteaUsername?: string
+  running: boolean
+  step?: GiteaStep
+  deadlineAt: number
+  signals: { error?: GiteaMessage; warning?: GiteaMessage; info?: GiteaMessage }
+  teaFailure?: { code: 'gitea_tea_missing' | 'gitea_tea_login_missing'; detail: string }
+}
+
+let current: ConfigureSlot | null = null
+let generation = 0
+
+/** 仅测试用：重置进程内单飞槽位。 */
+export function resetGiteaServiceState(): void {
+  current = null
+  generation = 0
+}
+
+function giteaTarget(
+  giteaUrl: string | undefined,
+): { hostname: string; host: string; origin: string } | null {
+  if (!giteaUrl) return null
+  try {
+    const url = new URL(giteaUrl)
+    return { hostname: url.hostname, host: url.host, origin: url.origin }
+  } catch {
+    return null
+  }
+}
+
+/** 从磁盘事实算出 configured / tea / gitIdentity；不推断 configuring（由槽位决定）。 */
+async function readFacts(
+  input: { giteaUrl?: string; gitUserName?: string; gitUserEmail?: string },
+  env: Readonly<Record<string, string>>,
+  platform: NodeJS.Platform,
+  home: string | null,
+  cwd: string,
+): Promise<GiteaFacts> {
+  const target = giteaTarget(input.giteaUrl)
+  const pathTea = resolveRealBin('tea', { pathEnv: env.PATH ?? '' })
+  const teaInstalled = pathTea !== null && (await verifyTeaExecutable(pathTea, env, cwd))
+
+  let configured = false
+  let giteaUsername: string | undefined
+  let teaLoggedIn = false
+  if (target && home) {
+    const entry = readNetrcEntry(
+      (await readTextFileOrNull(join(home, NETRC_FILE))) ?? '',
+      target.hostname,
+    )
+    configured = entry !== null
+    if (entry) giteaUsername = entry.login
+  }
+  if (target && teaInstalled)
+    teaLoggedIn = await hasTeaLogin(env, platform, teaLoginName(target.host), target.host)
+  const tea: GiteaTeaState = !teaInstalled ? 'missing' : teaLoggedIn ? 'loggedIn' : 'installed'
+
+  const name = await gitConfigGet('user.name', env, cwd)
+  const email = await gitConfigGet('user.email', env, cwd)
+  const ownerKnown = Boolean(input.gitUserName && input.gitUserEmail)
+  const gitIdentity: GiteaGitIdentity =
+    !name || !email
+      ? 'unset'
+      : ownerKnown && name === input.gitUserName && email === input.gitUserEmail
+        ? 'setOwner'
+        : 'setOther'
+
+  return { configured, ...(giteaUsername ? { giteaUsername } : {}), tea, gitIdentity }
+}
+
+function withDetail(base: string, detail: string | undefined): string {
+  return detail ? `${base}（${detail}）` : base
+}
+
+function buildMessages(facts: GiteaFacts, slot: ConfigureSlot | null): GiteaMessage[] {
+  const out: GiteaMessage[] = []
+  const detail = (code: 'gitea_tea_missing' | 'gitea_tea_login_missing') =>
+    slot?.teaFailure?.code === code ? slot.teaFailure.detail : undefined
+  if (facts.tea === 'missing')
+    out.push({
+      level: 'warning',
+      code: 'gitea_tea_missing',
+      message: withDetail('tea 未安装，PR 功能不可用', detail('gitea_tea_missing')),
+    })
+  else if (facts.tea === 'installed')
+    out.push({
+      level: 'warning',
+      code: 'gitea_tea_login_missing',
+      message: withDetail('tea 未登录，PR 功能不可用', detail('gitea_tea_login_missing')),
+    })
+  for (const signal of [slot?.signals.error, slot?.signals.warning, slot?.signals.info])
+    if (signal) out.push(signal)
+  const order: Record<GiteaMessage['level'], number> = { error: 0, warning: 1, info: 2 }
+  return out.sort((a, b) => order[a.level] - order[b.level])
+}
+
+function buildStatus(facts: GiteaFacts, slot: ConfigureSlot | null): GiteaStatus {
+  const running = slot?.running === true
+  const status: GiteaStatusValue = running
+    ? 'configuring'
+    : !facts.configured
+      ? 'not-configured'
+      : facts.tea !== 'loggedIn' || facts.gitIdentity === 'unset'
+        ? 'partial'
+        : 'ready'
+  const username = running ? slot?.giteaUsername : facts.giteaUsername
+  return {
+    status,
+    ...(username ? { giteaUsername: username } : {}),
+    tea: facts.tea,
+    gitIdentity: facts.gitIdentity,
+    messages: buildMessages(facts, slot),
+    ...(running && slot?.step ? { step: slot.step } : {}),
+  }
+}
+
+/**
+ * 读设备事实 + 匹配槽位。任务在读盘期间结束时，上面读到的 facts 会落后于 slot.running，
+ * 这里重读一次，保证返回的 status 与 facts 来自同一个终态。
+ */
+async function readStatusFacts(
+  input: { giteaUrl?: string; gitUserName?: string; gitUserEmail?: string },
+  env: Readonly<Record<string, string>>,
+  platform: NodeJS.Platform,
+  home: string | null,
+  cwd: string,
+): Promise<{ facts: GiteaFacts; slot: ConfigureSlot | null }> {
+  const target = giteaTarget(input.giteaUrl)
+  const resolveSlot = () =>
+    current && target && current.giteaUrl === target.origin ? current : null
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const wasRunning = resolveSlot()?.running === true
+    const facts = await readFacts(input, env, platform, home, cwd)
+    const slot = resolveSlot()
+    if (!wasRunning || slot?.running === true) return { facts, slot }
+  }
+  return { facts: await readFacts(input, env, platform, home, cwd), slot: resolveSlot() }
+}
+
+export async function startGiteaConfigure(
   input: GiteaConfigureInput,
   options: GiteaServiceOptions = {},
-): Promise<GiteaConfigureResult> {
+): Promise<GiteaStatus> {
   const env = await resolveServiceEnvironment(options)
   const platform = options.platform ?? process.platform
   const home = resolveHomeDir(env)
-  if (!home) throw new RpcError('GiteaConfigureFailed', '无法解析本机 HOME')
   const cwd = getBeecodeaiDir()
-  const gitea = new URL(input.giteaUrl)
-  const hostname = gitea.hostname
-  const host = gitea.host
-  const warnings: string[] = []
+  const target = giteaTarget(input.giteaUrl)
+  if (!target) throw new RpcError('GiteaConfigureFailed', 'Gitea 地址非法')
+  const now = options.now ?? Date.now
+  const url = target.origin
 
+  if (current?.running && current.giteaUrl === url) {
+    const facts = await readFacts(input, env, platform, home, cwd)
+    return buildStatus(facts, current)
+  }
+
+  generation += 1
+  const slot: ConfigureSlot = {
+    generation,
+    giteaUrl: url,
+    giteaUsername: input.giteaUsername,
+    running: true,
+    step: 'queued',
+    deadlineAt: now() + GITEA_CONFIGURE_TOTAL_TIMEOUT_MS,
+    signals: {},
+  }
+  current = slot
+  void runConfigureTask(slot, input, options, env, platform, home, cwd).catch(() => {
+    if (slot.generation === generation && current === slot) {
+      slot.running = false
+      slot.step = undefined
+      slot.signals.error = {
+        level: 'error',
+        code: 'gitea_daemon_configure_failed',
+        message: '配置失败：未知错误',
+      }
+    }
+  })
+  const resolved = await readStatusFacts(input, env, platform, home, cwd)
+  return buildStatus(resolved.facts, resolved.slot)
+}
+
+async function runConfigureTask(
+  slot: ConfigureSlot,
+  input: GiteaConfigureInput,
+  options: GiteaServiceOptions,
+  env: Readonly<Record<string, string>>,
+  platform: NodeJS.Platform,
+  home: string | null,
+  cwd: string,
+): Promise<void> {
+  const now = options.now ?? Date.now
+  const target = giteaTarget(input.giteaUrl)
+  if (!target) throw new RpcError('GiteaConfigureFailed', 'Gitea 地址非法')
+  const isCurrent = () => slot.generation === generation && current === slot
+  const remaining = () => slot.deadlineAt - now()
+  const finish = (error?: GiteaMessage) => {
+    if (!isCurrent()) return
+    slot.running = false
+    slot.step = undefined
+    if (error) slot.signals.error = error
+  }
+  const timeoutError = (): GiteaMessage => ({
+    level: 'error',
+    code: 'gitea_configure_timeout',
+    message: `配置超时（${slot.step ?? 'queued'}）`,
+  })
+  const beginStep = async (step: GiteaStep): Promise<boolean> => {
+    await options.onStep?.(step)
+    if (!isCurrent()) return false
+    slot.step = step
+    return true
+  }
+
+  if (!(await beginStep('netrc'))) return
+  if (remaining() <= 0) return finish(timeoutError())
+  if (!home)
+    return finish({
+      level: 'error',
+      code: 'gitea_daemon_configure_failed',
+      message: '配置失败：无法解析本机 HOME',
+    })
   try {
     const netrcPath = join(home, NETRC_FILE)
     const existing = (await readTextFileOrNull(netrcPath)) ?? ''
+    if (!isCurrent()) return
     await writeFileAtomicMode(
       netrcPath,
-      upsertNetrc(existing, hostname, input.username, input.token),
+      upsertNetrc(existing, target.hostname, input.giteaUsername, input.token),
       0o600,
     )
   } catch (error) {
-    throw new RpcError('GiteaConfigureFailed', `写入 .netrc 失败：${messageOf(error)}`)
+    return finish({
+      level: 'error',
+      code: 'gitea_daemon_configure_failed',
+      message: `配置失败：写入 .netrc 失败：${messageOf(error)}`,
+    })
   }
 
-  let gitIdentityConfigured = false
+  if (!(await beginStep('git-identity'))) return
+  if (remaining() <= 0) return finish(timeoutError())
   try {
-    await runCommand('git', ['config', '--global', 'user.name', input.userName], env, cwd)
-    await runCommand('git', ['config', '--global', 'user.email', input.userEmail], env, cwd)
-    gitIdentityConfigured = true
-  } catch {
-    warnings.push('未找到 git 或设置全局 git 身份失败；安装 git 后重新配置')
+    const beforeName = await gitConfigGet(
+      'user.name',
+      env,
+      cwd,
+      clampStepTimeoutMs(COMMAND_TIMEOUT_MS, remaining()),
+    )
+    const beforeEmail = await gitConfigGet(
+      'user.email',
+      env,
+      cwd,
+      clampStepTimeoutMs(COMMAND_TIMEOUT_MS, remaining()),
+    )
+    if (!isCurrent()) return
+    if (beforeName && beforeEmail) {
+      slot.signals.info = {
+        level: 'info',
+        code: 'gitea_git_identity_kept',
+        message: '本机已有全局 git 身份，已保留你的配置',
+      }
+    } else {
+      if (!beforeName) {
+        await runCommand(
+          'git',
+          ['config', '--global', 'user.name', input.gitUserName],
+          env,
+          cwd,
+          clampStepTimeoutMs(COMMAND_TIMEOUT_MS, remaining()),
+        )
+        if (!isCurrent()) return
+      }
+      if (!beforeEmail) {
+        await runCommand(
+          'git',
+          ['config', '--global', 'user.email', input.gitUserEmail],
+          env,
+          cwd,
+          clampStepTimeoutMs(COMMAND_TIMEOUT_MS, remaining()),
+        )
+        if (!isCurrent()) return
+      }
+    }
+  } catch (error) {
+    if (isCurrent())
+      slot.signals.warning = {
+        level: 'warning',
+        code: 'gitea_git_identity_failed',
+        message: `未找到 git 或设置全局 git 身份失败：${messageOf(error)}；安装 git 后重新配置`,
+      }
   }
 
-  const tea = await ensureTea(env, options, home, cwd)
-  if (tea.warning) warnings.push(tea.warning)
+  if (!(await beginStep('tea-install'))) return
+  if (remaining() <= 0) return finish(timeoutError())
+  const tea = await ensureTea(env, options, home, cwd, remaining)
+  if (!isCurrent()) return
+  if (tea.warning) slot.teaFailure = { code: 'gitea_tea_missing', detail: tea.warning }
 
-  let teaLoginConfigured = false
+  if (!(await beginStep('tea-login'))) return
+  if (remaining() <= 0) return finish(timeoutError())
   if (tea.teaBin) {
-    const name = teaLoginName(host)
+    const name = teaLoginName(target.host)
     try {
       try {
-        await runCommand(tea.teaBin, ['login', 'delete', name], env, cwd, TEA_LOGIN_TIMEOUT_MS)
+        await runCommand(
+          tea.teaBin,
+          ['login', 'delete', name],
+          env,
+          cwd,
+          clampStepTimeoutMs(TEA_LOGIN_TIMEOUT_MS, remaining()),
+        )
       } catch {
         // 不存在即忽略
       }
+      if (!isCurrent()) return
       await runCommand(
         tea.teaBin,
-        ['login', 'add', '--name', name, '--url', gitea.origin],
+        ['login', 'add', '--name', name, '--url', target.origin],
         { ...env, GITEA_SERVER_TOKEN: input.token },
         cwd,
-        TEA_LOGIN_TIMEOUT_MS,
+        clampStepTimeoutMs(TEA_LOGIN_TIMEOUT_MS, remaining()),
       )
-      teaLoginConfigured = await hasTeaLogin(env, platform, name, host)
-      if (!teaLoginConfigured) warnings.push('tea 登录未写入，PR 相关功能暂不可用')
+      const loggedIn = await hasTeaLogin(env, platform, name, target.host)
+      if (!loggedIn)
+        slot.teaFailure = { code: 'gitea_tea_login_missing', detail: '登录未写入，请重试' }
     } catch (error) {
-      warnings.push(`tea 登录失败：${messageOf(error)}`)
+      if (isCurrent())
+        slot.teaFailure = {
+          code: 'gitea_tea_login_missing',
+          detail: `tea 登录失败：${messageOf(error)}`,
+        }
     }
-  } else {
-    warnings.push('tea 不可用，PR 相关功能暂不可用')
+  } else if (!slot.teaFailure) {
+    slot.teaFailure = { code: 'gitea_tea_missing', detail: 'tea 不可用' }
   }
 
-  return {
-    ok: true,
-    configuredAt: (options.now ?? Date.now)(),
-    teaInstalled: tea.teaBin !== null,
-    teaLoginConfigured,
-    gitIdentityConfigured,
-    warnings,
-  }
+  finish()
 }
 
 export async function giteaStatus(
   input: GiteaStatusInput,
   options: GiteaServiceOptions = {},
-): Promise<GiteaStatusResult> {
+): Promise<GiteaStatus> {
   const env = await resolveServiceEnvironment(options)
   const platform = options.platform ?? process.platform
   const home = resolveHomeDir(env)
   const cwd = getBeecodeaiDir()
-  const warnings: string[] = []
-  const pathTea = resolveRealBin('tea', { pathEnv: env.PATH ?? '' })
-  const teaInstalled = pathTea !== null && (await verifyTeaExecutable(pathTea, env, cwd))
-
-  let gitIdentityConfigured = false
-  if (!input.userName || !input.userEmail) {
-    warnings.push('缺少电脑所有者的 git 身份信息，无法判断全局身份是否匹配')
-  } else {
-    const name = await gitConfigGet('user.name', env, cwd)
-    const email = await gitConfigGet('user.email', env, cwd)
-    gitIdentityConfigured = name === input.userName && email === input.userEmail
-    if (!gitIdentityConfigured) warnings.push('全局 git 身份与电脑所有者不一致')
-  }
-
-  let configured = false
-  let username: string | undefined
-  let teaLoginConfigured = false
-  if (input.giteaUrl) {
-    const gitea = new URL(input.giteaUrl)
-    const hostname = gitea.hostname
-    const host = gitea.host
-    const entry = home
-      ? readNetrcEntry((await readTextFileOrNull(join(home, NETRC_FILE))) ?? '', hostname)
-      : null
-    configured = entry !== null
-    if (entry) username = entry.login
-    if (teaInstalled)
-      teaLoginConfigured = await hasTeaLogin(env, platform, teaLoginName(host), host)
-  }
-  return {
-    configured,
-    ...(username ? { username } : {}),
-    teaInstalled,
-    teaLoginConfigured,
-    gitIdentityConfigured,
-    warnings,
-  }
+  const resolved = await readStatusFacts(input, env, platform, home, cwd)
+  return buildStatus(resolved.facts, resolved.slot)
 }
 
 export async function giteaClear(
   input: GiteaClearInput,
   options: GiteaServiceOptions = {},
-): Promise<GiteaClearResult> {
+): Promise<GiteaStatus> {
   const env = await resolveServiceEnvironment(options)
   const platform = options.platform ?? process.platform
   const home = resolveHomeDir(env)
   const cwd = getBeecodeaiDir()
-  const warnings: string[] = []
-  const hostname = new URL(input.giteaUrl).hostname
+  const target = giteaTarget(input.giteaUrl)
+  if (!target) throw new RpcError('GiteaClearFailed', 'Gitea 地址非法')
 
-  let netrcCleared = false
+  // 作废在跑任务，避免清完又被 tea-login 写回。
+  generation += 1
+  if (current) {
+    current.running = false
+    current.step = undefined
+    current.signals = {}
+    current.teaFailure = undefined
+  }
+  current = null
+
+  const notCleared: string[] = []
+
   if (!home) {
-    warnings.push('无法解析本机 HOME，未清理 .netrc')
+    notCleared.push('无法解析 HOME，未清理 .netrc')
   } else {
-    const netrcPath = join(home, NETRC_FILE)
-    const existing = await readTextFileOrNull(netrcPath)
-    if (existing === null) {
-      netrcCleared = true
-    } else {
-      const result = removeNetrcEntry(existing, hostname)
-      if (result.removed) await writeFileAtomicMode(netrcPath, result.content, 0o600)
-      netrcCleared = true
+    try {
+      const netrcPath = join(home, NETRC_FILE)
+      const existing = await readTextFileOrNull(netrcPath)
+      if (existing !== null) {
+        const result = removeNetrcEntry(existing, target.hostname)
+        if (result.removed) await writeFileAtomicMode(netrcPath, result.content, 0o600)
+      }
+    } catch (error) {
+      notCleared.push(`.netrc 未清理：${messageOf(error)}`)
     }
   }
 
-  let teaLoginCleared = false
-  const configPath = teaConfigPathForEnvironment(platform, env)
-  const raw = configPath ? await readTextFileOrNull(configPath) : null
-  const ourNames = raw
-    ? readTeaLogins(raw)
-        .filter((login) => login.name.startsWith(BEECODEAI_TEA_LOGIN_PREFIX))
-        .map((login) => login.name)
-    : []
-  const pathTea = resolveRealBin('tea', { pathEnv: env.PATH ?? '' })
-  const teaBin = pathTea && (await verifyTeaExecutable(pathTea, env, cwd)) ? pathTea : null
-  if (ourNames.length === 0) {
-    teaLoginCleared = true
-  } else if (teaBin) {
-    let allDeleted = true
-    for (const name of new Set(ourNames)) {
-      try {
-        await runCommand(teaBin, ['login', 'delete', name], env, cwd, TEA_LOGIN_TIMEOUT_MS)
-      } catch {
-        allDeleted = false
+  try {
+    const configPath = teaConfigPathForEnvironment(platform, env)
+    const raw = configPath ? await readTextFileOrNull(configPath) : null
+    const ourNames = raw
+      ? readTeaLogins(raw)
+          .filter((login) => login.name.startsWith(BEECODEAI_TEA_LOGIN_PREFIX))
+          .map((login) => login.name)
+      : []
+    if (ourNames.length > 0) {
+      const pathTea = resolveRealBin('tea', { pathEnv: env.PATH ?? '' })
+      const teaBin = pathTea && (await verifyTeaExecutable(pathTea, env, cwd)) ? pathTea : null
+      if (teaBin) {
+        for (const name of new Set(ourNames)) {
+          try {
+            await runCommand(teaBin, ['login', 'delete', name], env, cwd, TEA_LOGIN_TIMEOUT_MS)
+          } catch (error) {
+            notCleared.push(`tea 登录 ${name} 未删除：${messageOf(error)}`)
+          }
+        }
+      } else if (configPath && raw !== null) {
+        const result = removeTeaLogins(raw, new Set(ourNames))
+        if (result.removed.length > 0) await writeFileAtomicMode(configPath, result.content, 0o600)
+        else notCleared.push('tea 登录未删除')
       }
     }
-    teaLoginCleared = allDeleted
-  } else if (configPath && raw !== null) {
-    const result = removeTeaLogins(raw, new Set(ourNames))
-    if (result.removed.length > 0) await writeFileAtomicMode(configPath, result.content, 0o600)
-    teaLoginCleared = result.removed.length > 0
+  } catch (error) {
+    notCleared.push(`tea 登录未清理：${messageOf(error)}`)
   }
 
-  return { ok: true, netrcCleared, teaLoginCleared, warnings }
+  const facts = await readFacts(input, env, platform, home, cwd)
+  if (notCleared.length > 0) {
+    current = {
+      generation,
+      giteaUrl: target.origin,
+      running: false,
+      deadlineAt: 0,
+      signals: {
+        error: {
+          level: 'error',
+          code: 'gitea_device_not_cleared',
+          message: `本机凭据未完全清除：${notCleared.join('；')}`,
+        },
+      },
+    }
+  }
+  return buildStatus(facts, current)
 }

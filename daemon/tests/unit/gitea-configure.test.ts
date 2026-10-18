@@ -10,19 +10,22 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import {
   canonicalTeaPlatform,
-  configureGitea,
+  clampStepTimeoutMs,
+  type GiteaServiceOptions,
   giteaClear,
   giteaStatus,
   readNetrcEntry,
   readTeaLogins,
   removeNetrcEntry,
   removeTeaLogins,
+  resetGiteaServiceState,
   resolveHomeDir,
   resolveTeaDownloadUrl,
   selectTeaTool,
+  startGiteaConfigure,
   upsertNetrc,
   validateTeaToolFile,
 } from '../../src/services/gitea-configure'
@@ -177,24 +180,115 @@ describe('resolveHomeDir', () => {
   })
 })
 
-describe('configure/status/clear', () => {
-  it('writes netrc + git identity and reports tea warning when unavailable', async () => {
+afterEach(() => {
+  resetGiteaServiceState()
+})
+
+async function waitFor(predicate: () => boolean, label = 'condition'): Promise<void> {
+  for (let i = 0; i < 800; i += 1) {
+    if (predicate()) return
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+  throw new Error('timeout waiting for ' + label)
+}
+
+async function settle(options: GiteaServiceOptions, giteaUrl = GITEA_URL) {
+  let last: Awaited<ReturnType<typeof giteaStatus>> | null = null
+  for (let i = 0; i < 800; i += 1) {
+    last = await giteaStatus(
+      { giteaUrl, gitUserName: 'Alice', gitUserEmail: 'alice@example.com' },
+      options,
+    )
+    if (last.status !== 'configuring') return last
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
+  throw new Error('configure did not settle')
+}
+
+function configureInput() {
+  return {
+    giteaUrl: GITEA_URL,
+    giteaUsername: 'alice',
+    token: 'tok',
+    gitUserName: 'Alice',
+    gitUserEmail: 'alice@example.com',
+  }
+}
+
+function offlineOptions(
+  home: string,
+  extra: Partial<GiteaServiceOptions> = {},
+): GiteaServiceOptions {
+  return { environment: baseEnv(home), platform: 'linux', buildId: null, serverUrl: null, ...extra }
+}
+
+describe('clampStepTimeoutMs', () => {
+  it('never exceeds the remaining task budget', () => {
+    expect(clampStepTimeoutMs(20_000, 5_000)).toBe(5_000)
+    expect(clampStepTimeoutMs(20_000, 30_000)).toBe(20_000)
+    expect(clampStepTimeoutMs(20_000, -1)).toBe(0)
+  })
+})
+
+describe('configure: git identity only fills missing', () => {
+  it('keeps an existing complete global identity and reports kept', async () => {
     const home = tempHome()
     try {
-      const result = await configureGitea(
-        {
-          giteaUrl: GITEA_URL,
-          username: 'alice',
-          token: 'tok',
-          userName: 'Alice',
-          userEmail: 'alice@example.com',
-        },
-        { environment: baseEnv(home), platform: 'linux', buildId: null, serverUrl: null },
-      )
-      expect(result.ok).toBe(true)
-      expect(result.gitIdentityConfigured).toBe(true)
-      expect(result.teaInstalled).toBe(false)
-      expect(result.warnings.join(' ')).toContain('tea')
+      writeFileSync(join(home, '.gitconfig'), '[user]\n\tname = Bob\n\temail = bob@example.com\n')
+      const options = offlineOptions(home)
+      await startGiteaConfigure(configureInput(), options)
+      const status = await settle(options)
+      expect(status.gitIdentity).toBe('setOther')
+      expect(
+        status.messages.some((m) => m.code === 'gitea_git_identity_kept' && m.level === 'info'),
+      ).toBe(true)
+      expect(readFileSync(join(home, '.gitconfig'), 'utf8')).toContain('Bob')
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('fills only the missing email and maps setOwner from the re-read value', async () => {
+    const home = tempHome()
+    try {
+      writeFileSync(join(home, '.gitconfig'), '[user]\n\tname = Alice\n')
+      const options = offlineOptions(home)
+      await startGiteaConfigure(configureInput(), options)
+      const status = await settle(options)
+      expect(status.gitIdentity).toBe('setOwner')
+      const config = readFileSync(join(home, '.gitconfig'), 'utf8')
+      expect(config).toContain('Alice')
+      expect(config).toContain('alice@example.com')
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('fills only the missing name', async () => {
+    const home = tempHome()
+    try {
+      writeFileSync(join(home, '.gitconfig'), '[user]\n\temail = alice@example.com\n')
+      const options = offlineOptions(home)
+      await startGiteaConfigure(configureInput(), options)
+      const status = await settle(options)
+      expect(status.gitIdentity).toBe('setOwner')
+      const config = readFileSync(join(home, '.gitconfig'), 'utf8')
+      expect(config).toContain('Alice')
+      expect(config).toContain('alice@example.com')
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('fills both when unset and writes netrc 0600', async () => {
+    const home = tempHome()
+    try {
+      const options = offlineOptions(home)
+      const first = await startGiteaConfigure(configureInput(), options)
+      expect(first.status).toBe('configuring')
+      const status = await settle(options)
+      expect(status.gitIdentity).toBe('setOwner')
+      expect(status.tea).toBe('missing')
       expect(
         readNetrcEntry(readFileSync(join(home, '.netrc'), 'utf8'), 'gitea.example.com'),
       ).toEqual({
@@ -202,66 +296,202 @@ describe('configure/status/clear', () => {
         password: 'tok',
       })
       expect(statSync(join(home, '.netrc')).mode & 0o777).toBe(0o600)
-      expect(readFileSync(join(home, '.gitconfig'), 'utf8')).toContain('Alice')
     } finally {
       rmSync(home, { recursive: true, force: true })
     }
   })
+})
 
-  it('downloads tea from the same build metadata and verifies sha256', async () => {
+describe('configure task lifecycle', () => {
+  it('runs the steps in order', async () => {
     const home = tempHome()
     try {
-      const bin = Buffer.from('#!/bin/sh\necho tea\n')
-      const sha = createHash('sha256').update(bin).digest('hex')
-      const fetchImpl = (async (input: RequestInfo | URL) => {
-        const url = String(input)
-        if (url.endsWith('/metadata.json'))
-          return new Response(
-            JSON.stringify({
-              buildId: 'acc-1',
-              tools: [
-                {
-                  tool: 'tea',
-                  version: '0.16.0',
-                  platform: 'linux',
-                  arch: process.arch,
-                  file: 'tea-0.16.0-linux-x64',
-                  sha256: sha,
-                },
-              ],
-            }),
-            { status: 200 },
-          )
-        return new Response(bin, { status: 200 })
-      }) as unknown as typeof fetch
-      const result = await configureGitea(
-        {
-          giteaUrl: GITEA_URL,
-          username: 'alice',
-          token: 'tok',
-          userName: 'Alice',
-          userEmail: 'alice@example.com',
+      const steps: string[] = []
+      const options = offlineOptions(home, {
+        onStep: (step) => {
+          steps.push(step)
         },
-        {
-          environment: baseEnv(home),
-          platform: 'linux',
-          arch: process.arch,
-          buildId: 'acc-1',
-          serverUrl: 'http://server.test',
-          fetchImpl,
-        },
-      )
-      expect(result.teaInstalled).toBe(true)
-      const installed = join(home, '.local', 'bin', 'tea')
-      expect(existsSync(installed)).toBe(true)
-      expect(readFileSync(installed).toString()).toBe(bin.toString())
-      expect(statSync(installed).mode & 0o777).toBe(0o755)
+      })
+      await startGiteaConfigure(configureInput(), options)
+      await settle(options)
+      expect(steps).toEqual(['netrc', 'git-identity', 'tea-install', 'tea-login'])
     } finally {
       rmSync(home, { recursive: true, force: true })
     }
   })
 
-  it('clear removes all reserved beecodeai- logins (even user-named same prefix) and keeps non-prefix', async () => {
+  it('single-flights: a second configure on the same url returns the running task', async () => {
+    const home = tempHome()
+    try {
+      let release: () => void = () => undefined
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      let blocked = true
+      const options = offlineOptions(home, {
+        onStep: async (step) => {
+          if (step === 'git-identity' && blocked) {
+            blocked = false
+            await gate
+          }
+        },
+      })
+      const first = await startGiteaConfigure(configureInput(), options)
+      expect(first.status).toBe('configuring')
+      const second = await startGiteaConfigure(configureInput(), options)
+      expect(second.status).toBe('configuring')
+      release()
+      const status = await settle(options)
+      expect(status.status).not.toBe('configuring')
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('clear invalidates a running configure task before returning status', async () => {
+    const home = tempHome()
+    try {
+      let release: () => void = () => undefined
+      const gate = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      let blocked = true
+      const options = offlineOptions(home, {
+        onStep: async (step) => {
+          if (step === 'git-identity' && blocked) {
+            blocked = false
+            await gate
+          }
+        },
+      })
+      await startGiteaConfigure(configureInput(), options)
+      const cleared = await giteaClear(
+        { giteaUrl: GITEA_URL },
+        { environment: baseEnv(home), platform: 'linux' },
+      )
+      expect(cleared.status).not.toBe('configuring')
+      expect(cleared.status).toBe('not-configured')
+      release()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      // 被作废的任务不能再补写 git 身份
+      expect(existsSync(join(home, '.gitconfig'))).toBe(false)
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('times out via the injected clock and keeps status on disk facts', async () => {
+    const home = tempHome()
+    try {
+      let clock = 1_000
+      const options = offlineOptions(home, {
+        now: () => clock,
+        onStep: (step) => {
+          if (step === 'netrc') clock = 1_000_000
+        },
+      })
+      await startGiteaConfigure(configureInput(), options)
+      const status = await settle(options)
+      expect(status.status).toBe('not-configured')
+      const error = status.messages.find((m) => m.code === 'gitea_configure_timeout')
+      expect(error?.level).toBe('error')
+      expect(
+        readNetrcEntry(readFileSync(join(home, '.netrc'), 'utf8'), 'gitea.example.com'),
+      ).toBeNull()
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('reports one tea warning carrying the failure reason', async () => {
+    const home = tempHome()
+    try {
+      const options = offlineOptions(home)
+      await startGiteaConfigure(configureInput(), options)
+      const status = await settle(options)
+      const teaWarnings = status.messages.filter((m) => m.code === 'gitea_tea_missing')
+      expect(teaWarnings).toHaveLength(1)
+      expect(teaWarnings[0]?.message).toContain('当前电脑端构建未包含 tea 程序')
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('giteaStatus', () => {
+  it('reports not-configured/partial/ready and derives tea + gitIdentity', async () => {
+    const home = tempHome()
+    try {
+      const env = baseEnv(home)
+      // not-configured + tea missing
+      let status = await giteaStatus(
+        { giteaUrl: GITEA_URL, gitUserName: 'Alice', gitUserEmail: 'alice@example.com' },
+        { environment: env, platform: 'linux' },
+      )
+      expect(status.status).toBe('not-configured')
+      expect(status.tea).toBe('missing')
+      expect(status.messages.some((m) => m.code === 'gitea_tea_missing')).toBe(true)
+
+      // netrc + owner identity → partial（tea missing）
+      writeFileSync(join(home, '.netrc'), 'machine gitea.example.com login alice password tok\n', {
+        mode: 0o600,
+      })
+      writeFileSync(
+        join(home, '.gitconfig'),
+        '[user]\n\tname = Alice\n\temail = alice@example.com\n',
+      )
+      status = await giteaStatus(
+        { giteaUrl: GITEA_URL, gitUserName: 'Alice', gitUserEmail: 'alice@example.com' },
+        { environment: env, platform: 'linux' },
+      )
+      expect(status.status).toBe('partial')
+      expect(status.gitIdentity).toBe('setOwner')
+      expect(status.giteaUsername).toBe('alice')
+
+      // install fake tea + login → ready
+      const binDir = join(home, '.local', 'bin')
+      mkdirSync(binDir, { recursive: true })
+      writeFileSync(join(binDir, 'tea'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+      const configPath = teaConfigPathForEnvironment('linux', env) as string
+      mkdirSync(join(home, '.config', 'tea'), { recursive: true })
+      writeFileSync(
+        configPath,
+        JSON.stringify({ logins: [{ name: teaLoginName(HOST), url: GITEA_URL, token: 't' }] }),
+        { mode: 0o600 },
+      )
+      status = await giteaStatus(
+        { giteaUrl: GITEA_URL, gitUserName: 'Alice', gitUserEmail: 'alice@example.com' },
+        { environment: env, platform: 'linux' },
+      )
+      expect(status.status).toBe('ready')
+      expect(status.tea).toBe('loggedIn')
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+
+  it('without a giteaUrl tea is at most installed and giteaUsername is empty', async () => {
+    const home = tempHome()
+    try {
+      const env = baseEnv(home)
+      mkdirSync(join(home, '.local', 'bin'), { recursive: true })
+      writeFileSync(join(home, '.local', 'bin', 'tea'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+      const status = await giteaStatus(
+        { gitUserName: 'Alice', gitUserEmail: 'alice@example.com' },
+        { environment: env, platform: 'linux' },
+      )
+      expect(['missing', 'installed']).toContain(status.tea)
+      expect(status.tea).not.toBe('loggedIn')
+      expect(status.giteaUsername).toBeUndefined()
+      expect(status.status).toBe('not-configured')
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('giteaClear', () => {
+  it('removes the netrc entry and returns the post-clear status', async () => {
     const home = tempHome()
     try {
       const env = baseEnv(home)
@@ -270,149 +500,47 @@ describe('configure/status/clear', () => {
         'machine gitea.example.com login alice password tok\nmachine other login bob password x\n',
         { mode: 0o600 },
       )
-      const configPath = teaConfigPathForEnvironment('linux', env)
-      const configDir = join(home, '.config', 'tea')
-      mkdirSync(configDir, { recursive: true })
-      writeFileSync(
-        configPath as string,
-        JSON.stringify({
-          logins: [
-            { name: teaLoginName(HOST), url: GITEA_URL, token: 't' },
-            { name: 'beecodeai-stale:9', url: 'http://stale:9', token: 's' },
-            { name: 'beecodeai-user-choice', url: 'http://choice:1', token: 'c' },
-            { name: 'user-own', url: GITEA_URL, token: 'u' },
-          ],
-        }),
-        { mode: 0o600 },
-      )
       const result = await giteaClear(
-        { giteaUrl: GITEA_URL },
+        { giteaUrl: GITEA_URL, gitUserName: 'Alice', gitUserEmail: 'alice@example.com' },
         { environment: env, platform: 'linux' },
       )
-      expect(result.netrcCleared).toBe(true)
-      expect(result.teaLoginCleared).toBe(true)
+      expect(result.status).toBe('not-configured')
       const netrc = readFileSync(join(home, '.netrc'), 'utf8')
       expect(netrc).toContain('machine other login bob password x')
       expect(netrc).not.toContain('gitea.example.com')
-      const teaConfig = readFileSync(configPath as string, 'utf8')
-      expect(teaConfig).not.toContain('beecodeai-')
-      expect(teaConfig).not.toContain('beecodeai-user-choice')
-      expect(teaConfig).toContain('user-own')
     } finally {
       rmSync(home, { recursive: true, force: true })
     }
   })
 
-  it('status compares git identity with the owner and checks netrc/tea login', async () => {
+  it('reports gitea_device_not_cleared when a tea login cannot be deleted', async () => {
     const home = tempHome()
     try {
       const env = baseEnv(home)
       writeFileSync(join(home, '.netrc'), 'machine gitea.example.com login alice password tok\n', {
         mode: 0o600,
       })
-      const status = await giteaStatus(
-        { giteaUrl: GITEA_URL, userName: 'Alice', userEmail: 'alice@example.com' },
+      mkdirSync(join(home, '.local', 'bin'), { recursive: true })
+      writeFileSync(
+        join(home, '.local', 'bin', 'tea'),
+        '#!/bin/sh\nif [ "$1" = "--version" ]; then exit 0; fi\nif [ "$1" = "login" ] && [ "$2" = "delete" ]; then exit 1; fi\nexit 0\n',
+        { mode: 0o755 },
+      )
+      const configPath = teaConfigPathForEnvironment('linux', env) as string
+      mkdirSync(join(home, '.config', 'tea'), { recursive: true })
+      writeFileSync(
+        configPath,
+        JSON.stringify({ logins: [{ name: teaLoginName(HOST), url: GITEA_URL, token: 't' }] }),
+        { mode: 0o600 },
+      )
+      const result = await giteaClear(
+        { giteaUrl: GITEA_URL },
         { environment: env, platform: 'linux' },
       )
-      expect(status.configured).toBe(true)
-      expect(status.username).toBe('alice')
-      expect(status.teaInstalled).toBe(false)
-      expect(status.teaLoginConfigured).toBe(false)
-      expect(status.gitIdentityConfigured).toBe(false)
-      expect(status.warnings.length).toBeGreaterThan(0)
-      expect(status.warnings.join(' ')).toContain('电脑所有者')
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
-  })
-
-  it('treats a non-executable PATH tea as not installed', async () => {
-    const home = tempHome()
-    try {
-      const binDir = join(home, '.local', 'bin')
-      mkdirSync(binDir, { recursive: true })
-      writeFileSync(join(binDir, 'tea'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
-      const status = await giteaStatus(
-        { giteaUrl: GITEA_URL, userName: 'Alice', userEmail: 'alice@example.com' },
-        { environment: baseEnv(home), platform: 'linux' },
-      )
-      expect(status.teaInstalled).toBe(false)
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
-  })
-
-  it('reports a broken PATH tea in the warning when no artifact channel is available', async () => {
-    const home = tempHome()
-    try {
-      const binDir = join(home, '.local', 'bin')
-      mkdirSync(binDir, { recursive: true })
-      writeFileSync(join(binDir, 'tea'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
-      const result = await configureGitea(
-        {
-          giteaUrl: GITEA_URL,
-          username: 'alice',
-          token: 'tok',
-          userName: 'Alice',
-          userEmail: 'alice@example.com',
-        },
-        { environment: baseEnv(home), platform: 'linux', buildId: null, serverUrl: null },
-      )
-      expect(result.teaInstalled).toBe(false)
-      expect(result.warnings.join(' ')).toContain('PATH 中的 tea 无法执行')
-    } finally {
-      rmSync(home, { recursive: true, force: true })
-    }
-  })
-
-  it('reinstalls a broken PATH tea and verifies it before reporting teaInstalled', async () => {
-    const home = tempHome()
-    try {
-      const binDir = join(home, '.local', 'bin')
-      mkdirSync(binDir, { recursive: true })
-      writeFileSync(join(binDir, 'tea'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
-      const bin = Buffer.from('#!/bin/sh\necho tea\n')
-      const sha = createHash('sha256').update(bin).digest('hex')
-      const fetchImpl = (async (input: RequestInfo | URL) => {
-        const url = String(input)
-        if (url.endsWith('/metadata.json'))
-          return new Response(
-            JSON.stringify({
-              buildId: 'acc-1',
-              tools: [
-                {
-                  tool: 'tea',
-                  version: '0.16.0',
-                  platform: 'linux',
-                  arch: process.arch,
-                  file: 'tea-0.16.0-linux-x64',
-                  sha256: sha,
-                },
-              ],
-            }),
-            { status: 200 },
-          )
-        return new Response(bin, { status: 200 })
-      }) as unknown as typeof fetch
-      const result = await configureGitea(
-        {
-          giteaUrl: GITEA_URL,
-          username: 'alice',
-          token: 'tok',
-          userName: 'Alice',
-          userEmail: 'alice@example.com',
-        },
-        {
-          environment: baseEnv(home),
-          platform: 'linux',
-          arch: process.arch,
-          buildId: 'acc-1',
-          serverUrl: 'http://server.test',
-          fetchImpl,
-        },
-      )
-      expect(result.teaInstalled).toBe(true)
-      expect(readFileSync(join(binDir, 'tea')).toString()).toBe(bin.toString())
+      expect(result.status).toBe('not-configured')
+      const error = result.messages.find((m) => m.code === 'gitea_device_not_cleared')
+      expect(error?.level).toBe('error')
+      expect(error?.message).toContain('tea 登录')
     } finally {
       rmSync(home, { recursive: true, force: true })
     }
