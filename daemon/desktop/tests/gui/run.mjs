@@ -355,7 +355,10 @@ try {
         const mainId = (await searchVisibleMain()).split('\n').filter(Boolean)[0] ?? ''
         check('窄工作区首启 _NET_WM_STATE 最大化', mainId !== '' && (await isMaximized(mainId)), await netWmState(mainId))
         await art.screenshot(browser, '09-narrow-max-' + initial.availWidth + 'x' + initial.availHeight)
-        // WebDriver 无 unmaximizeWindow；Set Window Rect 会先还原再设置尺寸。
+        // WebDriver 没有 unmaximize；openbox「标题栏双击」在 GTK CSD 下点不中（实测仍最大化），
+        // 这里用 Set Window Rect 退出最大化并显式设尺寸。position 仍来自产品在 maximize() 前
+        // set_position 的 restore 几何（x=-8 是 16px 外框预算的一半）；产品 restore 的尺寸由
+        // winops t4-min-size 在 Windows 上覆盖，这里只断言标题栏在屏内、client 宽与 work area。
         await browser.setWindowSize(1024, 704)
         await sleep(900)
         const restored = await browser.execute(() => ({
@@ -368,8 +371,8 @@ try {
           availWidth: window.screen.availWidth,
           availHeight: window.screen.availHeight,
         }))
-        check('窄工作区 restore 标题栏在屏内', restored.screenY >= -1, JSON.stringify(restored))
-        check('窄工作区 restore 在 work area 内（≤16 外框预算）', restored.screenX >= -16 && restored.screenX + restored.outerWidth <= restored.availWidth + 16, JSON.stringify(restored))
+        check('窄工作区还原后标题栏在屏内', restored.screenY >= -1, JSON.stringify(restored))
+        check('窄工作区还原后 client 宽=1024 且在 work area（≤16 外框预算）', restored.innerWidth === 1024 && restored.screenX >= -16 && restored.screenX + restored.outerWidth <= restored.availWidth + 16, JSON.stringify(restored))
         await art.screenshot(browser, '10-narrow-restore-' + restored.innerWidth + 'x' + restored.innerHeight)
       } else if (initial.availWidth >= 1040) {
         check('普通工作区首启按 min(1280, work-16) 放置', initial.innerWidth === Math.min(1280, initial.availWidth - 16), JSON.stringify(initial))
