@@ -5,32 +5,21 @@ import { fileURLToPath } from 'node:url'
 /**
  * Temporary authentication lifecycle patch for @tencent-ai/agent-sdk@0.3.250.
  *
- * The public authenticate API declares a five-minute timeout, but the published
- * implementation does not pass it to the process transport. It also exposes no
- * cancellation signal, so callers cannot close the official CLI after a user
- * cancels an OAuth attempt. Logout has the same cancellation gap. Keep
- * exact-version and source-anchor checks fail-closed; remove this patch after
- * the official SDK supports these behaviors and the real OAuth regression
- * passes without it.
+ * The published implementation exposes no cancellation signal, so callers cannot
+ * close the official CLI after a user cancels an OAuth attempt. Logout has the
+ * same cancellation gap. Keep exact-version and source-anchor checks fail-closed;
+ * remove this patch after the official SDK supports these behaviors and the real
+ * OAuth regression passes without it.
+ *
+ * Do not pass requestTimeoutMs to the process transport: the SDK would forward it
+ * to the CLI as --request-timeout-ms, which CodeBuddy Code 2.164.0 rejects
+ * (unknown option), closing the CLI stdout and failing authStart. The transport
+ * keeps its built-in 60s default; the five-minute login timeout and cancellation
+ * still come from the SDK timeout and the signal.
  */
 const EXPECTED_VERSION = '0.3.250'
 const DESTRUCTURE_ANCHOR = `const { environment, endpoint, methodId = 'external', onAuthUrl, timeout = 300000, pathToCodebuddyCode, env, executable, executableArgs, } = options;`
 const DESTRUCTURE_REPLACEMENT = `const { environment, endpoint, methodId = 'external', onAuthUrl, timeout = 300000, pathToCodebuddyCode, env, executable, executableArgs, signal, } = options;`
-const TRANSPORT_ANCHOR = `${DESTRUCTURE_REPLACEMENT}
-    const transport = (0, transport_1.createTransport)({
-        executablePath: pathToCodebuddyCode,
-        executable,
-        executableArgs,
-        env,
-    });`
-const TRANSPORT_REPLACEMENT = `${DESTRUCTURE_REPLACEMENT}
-    const transport = (0, transport_1.createTransport)({
-        executablePath: pathToCodebuddyCode,
-        executable,
-        executableArgs,
-        env,
-        requestTimeoutMs: timeout,
-    });`
 const INITIALIZE_ANCHOR = `    transport.start();
     // Send initialize request with environment info and check if already authenticated
     const initResponse = await transport.sendControlRequest({
@@ -90,22 +79,7 @@ const HANDLER_REPLACEMENT = `        const onAbort = () => {
         // Set up callback handlers
         authUrlCallback = async (authState) => {`
 const LOGOUT_DESTRUCTURE_ANCHOR = `const { environment, endpoint, pathToCodebuddyCode, env, executable, executableArgs } = options;`
-const LOGOUT_DESTRUCTURE_REPLACEMENT = `const { environment, endpoint, pathToCodebuddyCode, env, executable, executableArgs, timeout = 15000, signal } = options;`
-const LOGOUT_TRANSPORT_ANCHOR = `${LOGOUT_DESTRUCTURE_REPLACEMENT}
-    const transport = (0, transport_1.createTransport)({
-        executablePath: pathToCodebuddyCode,
-        executable,
-        executableArgs,
-        env,
-    });`
-const LOGOUT_TRANSPORT_REPLACEMENT = `${LOGOUT_DESTRUCTURE_REPLACEMENT}
-    const transport = (0, transport_1.createTransport)({
-        executablePath: pathToCodebuddyCode,
-        executable,
-        executableArgs,
-        env,
-        requestTimeoutMs: timeout,
-    });`
+const LOGOUT_DESTRUCTURE_REPLACEMENT = `const { environment, endpoint, pathToCodebuddyCode, env, executable, executableArgs, signal } = options;`
 const LOGOUT_REQUEST_ANCHOR = `    transport.start();
     try {
         await transport.sendControlRequest({
@@ -188,8 +162,6 @@ const LOGOUT_TYPES_REPLACEMENT = `export interface LogoutOptions {
     executable?: RuntimeExecutable;
     /** Arguments to pass to the runtime */
     executableArgs?: string[];
-    /** Maximum time to wait for the logout control request. */
-    timeout?: number;
     /** Cancels logout and closes the CLI transport. */
     signal?: AbortSignal;
 }`
@@ -212,7 +184,6 @@ authSource = replaceOnce(
   DESTRUCTURE_REPLACEMENT,
   'authenticate option destructuring',
 )
-authSource = replaceOnce(authSource, TRANSPORT_ANCHOR, TRANSPORT_REPLACEMENT, 'transport timeout')
 authSource = replaceOnce(
   authSource,
   INITIALIZE_ANCHOR,
@@ -226,12 +197,6 @@ authSource = replaceOnce(
   LOGOUT_DESTRUCTURE_ANCHOR,
   LOGOUT_DESTRUCTURE_REPLACEMENT,
   'logout option destructuring',
-)
-authSource = replaceOnce(
-  authSource,
-  LOGOUT_TRANSPORT_ANCHOR,
-  LOGOUT_TRANSPORT_REPLACEMENT,
-  'logout transport timeout',
 )
 authSource = replaceOnce(
   authSource,

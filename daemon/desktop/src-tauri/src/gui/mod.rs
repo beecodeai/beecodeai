@@ -502,6 +502,18 @@ fn validate_http_url(url: &str) -> Result<(), String> {
     }
 }
 
+/// Windows WebView2 要求共享同一 data directory 的实例使用完全相同的浏览器参数。
+/// 主窗口与后续窗口必须应用同一份 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS，否则后建窗口
+/// 的 WebView2 环境创建会失败；而 Tauri 的建窗错误不会回传给命令调用方（build 先返回 Ok），
+/// 表现为「窗口静默不出现」或「print 一直等 print_ready」。非 Windows 不定义也不调用。
+#[cfg(windows)]
+fn additional_browser_args() -> Option<String> {
+    std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+}
+
 #[tauri::command(async)]
 fn save_file(filename: String, text: String) -> Result<Option<String>, String> {
     let Some(path) = pick_save_path(&filename) else {
@@ -535,12 +547,17 @@ fn open_webview(app: tauri::AppHandle, url: String) -> Result<(), String> {
         return Ok(());
     }
     let title = parsed.host_str().unwrap_or("链接").to_owned();
-    tauri::WebviewWindowBuilder::new(&app, "link", tauri::WebviewUrl::External(parsed))
-        .title(title)
-        .inner_size(1024.0, 768.0)
-        .resizable(true)
-        .build()
-        .map_err(|error| error.to_string())?;
+    #[allow(unused_mut)]
+    let mut builder =
+        tauri::WebviewWindowBuilder::new(&app, "link", tauri::WebviewUrl::External(parsed))
+            .title(title)
+            .inner_size(1024.0, 768.0)
+            .resizable(true);
+    #[cfg(windows)]
+    if let Some(extra) = additional_browser_args() {
+        builder = builder.additional_browser_args(&extra);
+    }
+    builder.build().map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -574,19 +591,24 @@ async fn print_export_html(
     let encoded = serde_json::to_string(&html).map_err(|error| error.to_string())?;
     let injected = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let injected_in_callback = injected.clone();
-    tauri::WebviewWindowBuilder::new(&app, "print", tauri::WebviewUrl::App("index.html".into()))
-        .title("打印导出")
-        .visible(true)
-        .inner_size(900.0, 700.0)
-        .on_page_load(move |window, payload| {
-            if payload.event() != tauri::webview::PageLoadEvent::Finished {
-                return;
-            }
-            if injected_in_callback.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                return;
-            }
-            let script = format!(
-                "document.open();document.write({encoded});document.close();\
+    #[allow(unused_mut)]
+    let mut builder = tauri::WebviewWindowBuilder::new(
+        &app,
+        "print",
+        tauri::WebviewUrl::App("index.html".into()),
+    )
+    .title("打印导出")
+    .visible(true)
+    .inner_size(900.0, 700.0)
+    .on_page_load(move |window, payload| {
+        if payload.event() != tauri::webview::PageLoadEvent::Finished {
+            return;
+        }
+        if injected_in_callback.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let script = format!(
+            "document.open();document.write({encoded});document.close();\
                  (function wait() {{ \
                     if (document.readyState === 'complete') {{ \
                       var text = document.body ? (document.body.innerText || '') : ''; \
@@ -594,9 +616,14 @@ async fn print_export_html(
                         {{ contentLength: text.trim().length }}); \
                     }} else {{ setTimeout(wait, 100); }} \
                  }})();"
-            );
-            let _ = window.eval(script);
-        })
+        );
+        let _ = window.eval(script);
+    });
+    #[cfg(windows)]
+    if let Some(extra) = additional_browser_args() {
+        builder = builder.additional_browser_args(&extra);
+    }
+    builder
         .build()
         .map_err(|error| format!("创建打印窗口失败：{error}"))?;
     // 打印对话框可能停留任意久（选打印机 / 打印到文件 / 选保存位置），不能用短超时在用户
@@ -655,9 +682,10 @@ pub fn run(start_hidden: bool) {
             show_main_window(app);
         }))
         .setup(move |app| {
-            // 窗口在 Rust 侧创建（config windows 为空）：GUI harness 下 tauri-driver 用
-            // WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS 注入 WebView2 调试端口，必须追加到
-            // additional_browser_args；生产不设该 env，行为与默认一致。
+            // 窗口在 Rust 侧创建（config windows 为空）。WebView2 要求共享同一 data directory
+            // 的实例使用相同浏览器参数，所以 main/link/print 统一经 additional_browser_args()
+            // 应用 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS；生产不设该 env，行为与默认一致。
+            #[allow(unused_mut)]
             let mut window_builder =
                 tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
                     .title("BeeCodeAI")
@@ -665,10 +693,9 @@ pub fn run(start_hidden: bool) {
                     .min_inner_size(360.0, 480.0)
                     .resizable(true)
                     .center();
-            if let Ok(extra) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
-                if !extra.trim().is_empty() {
-                    window_builder = window_builder.additional_browser_args(&extra);
-                }
+            #[cfg(windows)]
+            if let Some(extra) = additional_browser_args() {
+                window_builder = window_builder.additional_browser_args(&extra);
             }
             // 仅 devtools/harness 构建：注入初始路由便于真机截图；
             // 生产构建该分支不编译（且生产不设该 env），绝不注入。

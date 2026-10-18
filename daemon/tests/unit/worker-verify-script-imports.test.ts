@@ -30,10 +30,11 @@ describe('Runtime Worker verification scripts', () => {
     expect(pkg.scripts.postinstall).toContain('bun scripts/patch-codebuddy-sdk.mjs')
     expect(patch).toContain("const EXPECTED_VERSION = '0.3.250'")
     expect(patch).toContain('expected one anchor')
-    expect(auth).toContain('requestTimeoutMs: timeout')
+    // 不把 timeout 透传给 process transport：SDK 会转发成 CLI 不支持的 --request-timeout-ms。
+    expect(auth).not.toContain('requestTimeoutMs')
     expect(auth).toContain("AuthenticationError('cancelled'")
     expect(authTypes).toContain('signal?: AbortSignal;')
-    expect(authTypes).toContain('timeout?: number;')
+    expect(authTypes).not.toContain('timeout?: number;')
     expect(auth).toContain('rejectLogoutAbort')
     expect(auth).toContain("signal?.removeEventListener('abort', onLogoutAbort)")
     expect(authTypes).toContain('Cancels logout and closes the CLI transport.')
