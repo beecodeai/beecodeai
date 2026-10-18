@@ -418,6 +418,36 @@ describe('full authorization code flow', () => {
   })
 })
 
+describe('OIDC runtime config gating', () => {
+  it('counts the default client id as configured', async () => {
+    delete process.env.BEECODEAI_SERVER_OIDC_CLIENT_ID
+
+    const response = await fetch(`${base}/api/oidc/ssoTicket`, {
+      method: 'POST',
+      headers: { ...humanHeaders(humanToken), 'content-type': 'application/json' },
+      body: '{}',
+    })
+
+    expect(response.status).toBe(200)
+    const body = (await response.json()) as { url: string }
+    expect(body.url.startsWith(`${base}/oauth/sso?ticket=`)).toBe(true)
+  })
+
+  it('stays unconfigured while the client secret is missing', async () => {
+    delete process.env.BEECODEAI_SERVER_OIDC_CLIENT_SECRET
+
+    const response = await fetch(`${base}/api/oidc/ssoTicket`, {
+      method: 'POST',
+      headers: { ...humanHeaders(humanToken), 'content-type': 'application/json' },
+      body: '{}',
+    })
+
+    expect(response.status).toBe(503)
+    const body = (await response.json()) as { code: string }
+    expect(body.code).toBe('OidcNotConfigured')
+  })
+})
+
 describe('HTTP dispatcher hardening', () => {
   it('returns 400 for a malformed request target and keeps the server alive', async () => {
     const { hostname, port } = new URL(base)

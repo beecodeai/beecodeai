@@ -78,7 +78,7 @@ export const SERVER_CONFIG_KEYS: readonly ServerConfigKeyDefinition[] = [
     label: 'OIDC 客户端 ID',
     kind: 'plain',
     group: 'gitea',
-    fallback: '',
+    fallback: 'beecodeai',
   },
   {
     key: 'BEECODEAI_SERVER_OIDC_CLIENT_SECRET',
