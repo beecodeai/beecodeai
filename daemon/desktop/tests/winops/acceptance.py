@@ -703,6 +703,180 @@ def ensure_login(r, args):
     raise Fail("任务 nav not enabled after login")
 
 
+def _work_area_for(hwnd):
+    import win32api
+    import win32con
+    mon = win32api.MonitorFromWindow(hwnd, win32con.MONITOR_DEFAULTTONEAREST)
+    return win32api.GetMonitorInfo(mon)["Work"]  # (left, top, right, bottom)
+
+
+def _client_screen_rect(hwnd):
+    import win32gui
+    _, _, cw, ch = win32gui.GetClientRect(hwnd)
+    ox, oy = win32gui.ClientToScreen(hwnd, (0, 0))
+    return (ox, oy, ox + cw, oy + ch)
+
+
+def _dpi_for(hwnd):
+    try:
+        import ctypes
+        return int(ctypes.windll.user32.GetDpiForWindow(hwnd))
+    except Exception:
+        return 96
+
+
+def _main_hwnd(r, require_visible=True, timeout=20):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        for w in windows_by_pid(r.app_pid):
+            if re.search(r.title_re, w.get("title") or ""):
+                if not require_visible or w.get("visible"):
+                    return w["hwnd"]
+        time.sleep(0.5)
+    return None
+
+
+def _window_metrics(r, hwnd):
+    import win32con
+    import win32gui
+    return {
+        "hwnd": int(hwnd),
+        "outer": list(win32gui.GetWindowRect(hwnd)),
+        "client": list(_client_screen_rect(hwnd)),
+        "work": list(_work_area_for(hwnd)),
+        "dpi": _dpi_for(hwnd),
+        "zoomed": win32gui.GetWindowPlacement(hwnd)[1] == win32con.SW_SHOWMAXIMIZED,
+        "visible": bool(win32gui.IsWindowVisible(hwnd)),
+        "title": win32gui.GetWindowText(hwnd),
+    }
+
+
+def _assert_client_in_work(metrics, label):
+    cl, ct, cr, cb = metrics["client"]
+    wl, wt, wr, wb = metrics["work"]
+    if not (cl >= wl - 1 and ct >= wt - 1 and cr <= wr + 1 and cb <= wb + 1):
+        raise Fail("%s: client %s 不在 work area %s 内" % (label, metrics["client"], metrics["work"]))
+
+
+def _min_track_size(hwnd):
+    """WM_GETMINMAXINFO 的 ptMinTrackSize：用户拖动能达到的最小外框（物理像素）。"""
+    import ctypes
+    from ctypes import wintypes
+
+    class POINT(ctypes.Structure):
+        _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+    class MINMAXINFO(ctypes.Structure):
+        _fields_ = [
+            ("ptReserved", POINT), ("ptMaxSize", POINT), ("ptMaxPosition", POINT),
+            ("ptMinTrackSize", POINT), ("ptMaxTrackSize", POINT),
+        ]
+
+    mmi = MINMAXINFO()
+    ctypes.windll.user32.SendMessageW(wintypes.HWND(hwnd), 0x0024, 0, ctypes.byref(mmi))
+    return (int(mmi.ptMinTrackSize.x), int(mmi.ptMinTrackSize.y))
+
+
+def _run_t4_min_size(r, args):
+    import win32con
+    import win32gui
+    if r.app_pid is None:
+        raise Fail("app pid unknown")
+    hwnd = _main_hwnd(r, require_visible=True)
+    if hwnd is None:
+        raise Fail("main window not found by title %r" % r.title_re)
+    before = _window_metrics(r, hwnd)
+    # 该机走最大化分支：client 必须在 work area 内；标题栏要么在屏内，要么窗口已最大化。
+    _assert_client_in_work(before, "首启")
+    if not before["zoomed"] and before["outer"][1] < before["work"][1]:
+        raise Fail("标题栏在 work area 外且未最大化: %s" % before)
+    r.shot("t4-min-size-initial")
+    # maximize → 用户还原：还原矩形必须还在屏内（验 restore size/position）。
+    win32gui.ShowWindow(hwnd, win32con.SW_MAXIMIZE)
+    time.sleep(1.0)
+    zoomed = _window_metrics(r, hwnd)
+    win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+    time.sleep(1.0)
+    restored = _window_metrics(r, hwnd)
+    _assert_client_in_work(restored, "还原")
+    if restored["outer"][1] < restored["work"][1] - 1:
+        raise Fail("还原后标题栏在 work area 外: %s" % restored)
+    r.shot("t4-min-size-restored")
+    # 用户拖动能达到的最小外框由 WM_GETMINMAXINFO.ptMinTrackSize 决定（SetWindowPos 不受它约束）。
+    frame_w = (restored["outer"][2] - restored["outer"][0]) - (restored["client"][2] - restored["client"][0])
+    frame_h = (restored["outer"][3] - restored["outer"][1]) - (restored["client"][3] - restored["client"][1])
+    scale = before["dpi"] / 96.0
+    exp_inner_w = round(1024 * scale)
+    exp_inner_h = round(640 * scale)
+    track = _min_track_size(hwnd)
+    exp_track = (frame_w + exp_inner_w, frame_h + exp_inner_h)
+    if abs(track[0] - exp_track[0]) > 2 or abs(track[1] - exp_track[1]) > 2:
+        raise Fail("min track=%s 期望 %s（frame %sx%s, dpi %s）" % (list(track), list(exp_track), frame_w, frame_h, before["dpi"]))
+    win32gui.SetWindowPos(hwnd, 0, restored["work"][0], restored["work"][1], track[0], track[1],
+                          win32con.SWP_NOZORDER | win32con.SWP_NOACTIVATE)
+    time.sleep(1.0)
+    minsize = _window_metrics(r, hwnd)
+    _assert_client_in_work(minsize, "最小尺寸")
+    cw = minsize["client"][2] - minsize["client"][0]
+    chh = minsize["client"][3] - minsize["client"][1]
+    if (cw, chh) != (exp_inner_w, exp_inner_h):
+        raise Fail("按 min track 摆放后 client=%sx%s，期望 %sx%s" % (cw, chh, exp_inner_w, exp_inner_h))
+    r.shot("t4-min-size-min")
+    return {"initial": before, "maximized": zoomed, "restored": restored,
+            "minTrack": list(track), "frame": [frame_w, frame_h], "dpi": before["dpi"], "min": minsize}
+
+
+def _kill_app_exe(path):
+    import subprocess
+    ps = ("Get-Process beecodeai-desktop -ErrorAction SilentlyContinue | "
+          "Where-Object { $_.Path -eq '%s' } | Stop-Process -Force" % path)
+    subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _run_t4_autostart(r, args):
+    import subprocess
+    if r.app_exe is None:
+        raise Skip("no --app-exe")
+    _kill_app_exe(str(r.app_exe))
+    time.sleep(2)
+    hidden = subprocess.Popen([str(r.app_exe), "--autostart"], close_fds=True)
+    time.sleep(12)
+    hidden_win = None
+    for w in windows_by_pid(hidden.pid):
+        if re.search(r.title_re, w.get("title") or ""):
+            hidden_win = w
+            break
+    if hidden_win is None:
+        raise Fail("--autostart 未创建主窗口")
+    if hidden_win["visible"]:
+        raise Fail("--autostart 窗口应隐藏，实际 visible=true")
+    # 第二实例触发 single-instance plugin → 首实例显示 + 最大化。
+    subprocess.Popen([str(r.app_exe)], close_fds=True)
+    deadline = time.time() + 20
+    visible = None
+    while time.time() < deadline:
+        for w in windows_by_pid(hidden.pid):
+            if re.search(r.title_re, w.get("title") or "") and w["visible"]:
+                visible = w
+                break
+        if visible:
+            break
+        time.sleep(0.5)
+    if visible is None:
+        raise Fail("第二实例未恢复显示主窗口")
+    time.sleep(1.5)
+    metrics = _window_metrics(r, visible["hwnd"])
+    r.shot("t4-autostart-restored")
+    work_w = metrics["work"][2] - metrics["work"][0]
+    narrow = (work_w - 16) < 1024
+    if narrow and not metrics["zoomed"]:
+        raise Fail("窄工作区(%s)第二实例恢复后未最大化: %s" % (work_w, metrics))
+    _assert_client_in_work(metrics, "autostart")
+    _kill_app_exe(str(r.app_exe))
+    return {"hidden": hidden_win, "restored": metrics, "narrowWorkArea": narrow}
+
+
 def run_t4(r, args):
     r.connect()
     r.wait_ready()
@@ -795,7 +969,9 @@ def run_t4(r, args):
             raise Fail("quit incomplete: %s" % detail)
         return detail
 
+    step(r, "t4-min-size", lambda: _run_t4_min_size(r, args))
     step(r, "t4-quit", quit_app)
+    step(r, "t4-autostart", lambda: _run_t4_autostart(r, args))
 
 
 def open_pinned_task(r):
@@ -962,6 +1138,13 @@ def external_browser(r, args):
     detail["host"] = host_of(url)
     r.shot("t5-edge-browser", win=win)
     return detail
+
+
+def run_size(r, args):
+    r.connect()
+    r.wait_ready()
+    step(r, "t4-min-size", lambda: _run_t4_min_size(r, args))
+    step(r, "t4-autostart", lambda: _run_t4_autostart(r, args))
 
 
 def run_t5(r, args):
@@ -1720,7 +1903,7 @@ def write_provenance(r, args, gate):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("--phase", choices=["dump", "t4", "t5", "all", "llm"], default="dump")
+    ap.add_argument("--phase", choices=["dump", "t4", "t5", "all", "llm", "size"], default="dump")
     ap.add_argument("--out", required=True)
     ap.add_argument("--title-re", default="BeeCodeAI t4gui")
     ap.add_argument("--build-id", default=None)
@@ -1838,6 +2021,8 @@ def main(argv=None):
     try:
         if "t4" in phases:
             run_t4(r, args)
+        if "size" in phases:
+            run_size(r, args)
         if "t5" in phases:
             run_t5(r, args)
         if "llm" in phases:
@@ -1859,21 +2044,23 @@ def main(argv=None):
         if result != "pass":
             overall = "fail"
 
-    if "llm" in phases:
-        # 只把真正的 secret 放进门禁；dsmodel/dsurl_* 是界面会显示的普通值，扫到不算泄漏。
+    if "llm" in phases or "size" in phases:
         gate_values = {}
-        if args.api_key:
-            gate_values["WINOP_PROVIDER_API_KEY"] = args.api_key
-        if args.password:
-            gate_values["BEECODEAI_PASSWORD"] = args.password
-        if secrets.get("dskey"):
-            gate_values["dskey"] = secrets["dskey"]
+        if "llm" in phases:
+            # 只把真正的 secret 放进门禁；dsmodel/dsurl_* 是界面会显示的普通值，扫到不算泄漏。
+            if args.api_key:
+                gate_values["WINOP_PROVIDER_API_KEY"] = args.api_key
+            if args.password:
+                gate_values["BEECODEAI_PASSWORD"] = args.password
+            if secrets.get("dskey"):
+                gate_values["dskey"] = secrets["dskey"]
         gate = secret_gate(r.out, gate_values)
         gate["exitCode"] = 0 if gate["hits"] == 0 else 1
         if gate["hits"] > 0:
             overall = "fail"
         report["provenance"] = write_provenance(r, args, gate)
-        report["secretGate"] = gate
+        if "llm" in phases:
+            report["secretGate"] = gate
 
     report["result"] = overall
     report["exitCode"] = 0 if overall == "pass" else 1
