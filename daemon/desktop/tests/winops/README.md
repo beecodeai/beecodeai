@@ -72,3 +72,4 @@
   - 国内站 authUrl host=www.codebuddy.cn、path=/login/（2026-10-18 win11-test 实测：Edge 155.0.4283.45 地址栏 + Edge History）。state 每次是新 UUID →「点击前后 URL 不同」是可靠因果信号；detail 记录完整 URL。
   - Edge 地址栏：UIA Edit，name「地址和搜索栏」（本机 auto_id view_1017）；页面 Document 不在 UIA 树，无 Document fallback。新增 msedge 进程多为 --type=renderer，只作佐证（creation time ≥ 点击时间）。
   - 验收环境前置：win11-test 默认浏览器 ProgId = MSEdgeHTM。
+- winops 的 UIA/EnumWindows 只能看 **session 1**：ssh 登录落在 session 0（Services），直接 ssh 跑探针看不到 app/Edge 窗口；探针要走计划任务 /IT 进 session 1（与 run.cmd 相同）。
