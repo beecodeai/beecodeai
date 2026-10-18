@@ -14,15 +14,25 @@ function gitExec(cwd: string, ...args: string[]): void {
   execFileSync(REAL_GIT, args, { cwd, stdio: 'pipe' })
 }
 
-vi.hoisted(() => {
+const ORIGINAL_ENV = vi.hoisted(() => {
+  const original = { env: process.env.BEECODEAI_ENV, dir: process.env.BEECODEAI_DIR }
   process.env.BEECODEAI_ENV = 'dev'
   process.env.BEECODEAI_DIR = `${process.cwd()}/tmp/vitest-repo-use-dir`
+  return original
 })
 
 import { materializeRepoUse } from '../../src/session-manager/session-composition'
 
 afterAll(() => {
   rmSync(process.env.BEECODEAI_DIR ?? '', { recursive: true, force: true })
+  // 恢复本文件改动前的进程环境，避免同 worker 后续测试受影响。
+  for (const [key, value] of [
+    ['BEECODEAI_ENV', ORIGINAL_ENV.env],
+    ['BEECODEAI_DIR', ORIGINAL_ENV.dir],
+  ] as const) {
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
 })
 
 describe('materializeRepoUse — git 按需物化', () => {
