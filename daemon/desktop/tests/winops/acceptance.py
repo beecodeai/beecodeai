@@ -1399,14 +1399,25 @@ def run_llm(r, args):
         r.controls("agents-page")
         if not ok:
             raise Fail("agent list not shown after click: %r" % read_page_text(r.window)[:200])
-        click_row(r, args.conversation_agent, timeout=10)
-        time.sleep(1.5)
+        # 列表项可能超出可视区，用 UIA invoke（真实坐标点在屏外会点空）。
+        click_containing_any(r, args.conversation_agent, timeout=10)
+        deadline = time.time() + 15
+        form_ok = False
+        while time.time() < deadline:
+            if (r.try_find(name="选择模型", timeout=1) is not None
+                    or r.try_find(name="选择自配模型", timeout=1) is not None):
+                form_ok = True
+                break
+            time.sleep(0.5)
+        time.sleep(1.0)
         r.shot("llm-agent-form")
         r.controls("agent-form")
+        if not form_ok:
+            raise Fail("agent form not shown: %r" % read_page_text(r.window)[:200])
         opened = False
-        for label in ("选择模型", "选择自配模型", "模型"):
+        for label in ("选择模型", "选择自配模型"):
             try:
-                click_containing_any(r, label, timeout=3)
+                click_containing_any(r, label, timeout=5)
                 opened = True
                 break
             except Fail:
@@ -1416,10 +1427,17 @@ def run_llm(r, args):
         time.sleep(1.0)
         r.shot("llm-model-selector")
         r.controls("model-selector")
-        try:
-            btn = r.find_button_containing(args.ds_model)
-        except Fail:
-            btn = r.find_button_containing(args.provider_name)
+        # 两级：先 Provider，再模型；若直接列出模型则跳过。
+        if args.provider_name:
+            try:
+                pv = r.find_button_containing(args.provider_name)
+                r.invoke_element(pv, args.provider_name)
+                time.sleep(0.8)
+                r.shot("llm-model-selector-provider")
+                r.controls("model-selector-provider")
+            except Fail:
+                pass
+        btn = r.find_button_containing(args.ds_model)
         r.invoke_element(btn, args.ds_model)
         time.sleep(0.8)
         r.shot("llm-agent-model")
