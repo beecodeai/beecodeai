@@ -23,6 +23,12 @@ const client = vi.hoisted(() => ({
 
 vi.mock('@/services/agent-client', () => ({ getClient: () => client.current }))
 
+// 组件内的 openComputers 用 router navigate；本单测不渲染 Router，直接 mock 掉。
+vi.mock('react-router', async () => {
+  const actual = await vi.importActual<typeof import('react-router')>('react-router')
+  return { ...actual, useNavigate: () => vi.fn() }
+})
+
 afterEach(async () => {
   cleanup()
   useTaskStore.setState({ pullRequestStates: {} })

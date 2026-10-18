@@ -144,8 +144,22 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
     if daemon_install_config.is_empty() {
         return Err("安装配置不能为空".to_owned());
     }
+    // 非 win32 的 daemon install 必须显式 --deployment（否则 invalidParams）；
+    // --host-executable 显式指定 host 来源，避免无 Velopack current 时取不到/装错（父提案 §5.5）。
+    let deployment = deployment()?;
+    let host_executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let host_executable = host_executable.to_string_lossy().into_owned();
     let result = run_daemon_cli_with_timeout(
-        &["daemon", "install", "--config", daemon_install_config],
+        &[
+            "daemon",
+            "install",
+            "--config",
+            daemon_install_config,
+            "--deployment",
+            deployment.as_str(),
+            "--host-executable",
+            host_executable.as_str(),
+        ],
         DAEMON_ACTION_TIMEOUT,
     )?;
     wait_for_health()?;
@@ -168,6 +182,22 @@ fn restart_daemon() -> Result<String, String> {
     Ok(result)
 }
 
+#[tauri::command(async)]
+fn start_daemon() -> Result<String, String> {
+    let _guard = lifecycle_lock()
+        .lock()
+        .map_err(|_| "lifecycle lock poisoned".to_owned())?;
+    run_daemon_cli_with_timeout(&["daemon", "start"], DAEMON_ACTION_TIMEOUT)
+}
+
+#[tauri::command(async)]
+fn stop_daemon() -> Result<String, String> {
+    let _guard = lifecycle_lock()
+        .lock()
+        .map_err(|_| "lifecycle lock poisoned".to_owned())?;
+    run_daemon_cli_with_timeout(&["daemon", "stop"], DAEMON_ACTION_TIMEOUT)
+}
+
 fn wait_for_health() -> Result<(), String> {
     for _ in 0..120 {
         if current_probe().healthy {
@@ -182,10 +212,39 @@ fn start_configured_daemon() -> Result<(), String> {
     if !should_start_configured_daemon(false, quit_requested()) {
         return Ok(());
     }
-    if current_probe().configured {
+    // systemd 已在 install 时拉起 daemon 时 healthy 为 true，不要再跑无 TTY 的
+    // daemon start（拿不到特权会写 startup_error，UI 会同时显示「运行中」和错误）。
+    let probe = current_probe();
+    if probe.configured && !probe.healthy {
+        // 已 active 的 unit 上 daemon start 需幂等；只在非 healthy 时调用。
         run_daemon_cli_with_timeout(&["daemon", "start"], DAEMON_ACTION_TIMEOUT)?;
     }
     Ok(())
+}
+
+/// 默认 1280×800 按显示器工作区 clamp，避免 1024 级屏幕首启被裁。
+/// 只在 Rust 侧设置，不走 @tauri-apps/api/window（零权限 ACL 下会被拒）。
+fn clamp_window_to_work_area(window: &tauri::WebviewWindow) {
+    const DEFAULT_WIDTH: f64 = 1280.0;
+    const DEFAULT_HEIGHT: f64 = 800.0;
+    let monitor = window
+        .current_monitor()
+        .ok()
+        .flatten()
+        .or_else(|| window.primary_monitor().ok().flatten());
+    let Some(monitor) = monitor else {
+        return;
+    };
+    let work = monitor.work_area();
+    let scale = monitor.scale_factor();
+    if scale <= 0.0 {
+        return;
+    }
+    let max_width = f64::from(work.size.width) / scale;
+    let max_height = f64::from(work.size.height) / scale;
+    let width = DEFAULT_WIDTH.min(max_width);
+    let height = DEFAULT_HEIGHT.min(max_height);
+    let _ = window.set_size(tauri::LogicalSize::new(width, height));
 }
 
 fn show_main_window(app: &tauri::AppHandle) {
@@ -194,15 +253,6 @@ fn show_main_window(app: &tauri::AppHandle) {
         let _ = window.show();
         let _ = window.set_focus();
     }
-}
-
-#[tauri::command(async)]
-fn open_logs() -> Result<(), String> {
-    hidden_command(OsStr::new("explorer.exe"))
-        .arg(app_root().join("logs"))
-        .spawn()
-        .map(|_| ())
-        .map_err(|error| error.to_string())
 }
 
 #[tauri::command(async)]
@@ -259,6 +309,37 @@ pub fn run(start_hidden: bool) {
             show_main_window(app);
         }))
         .setup(move |app| {
+            // 窗口在 Rust 侧创建（config windows 为空）：GUI harness 下 tauri-driver 用
+            // WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS 注入 WebView2 调试端口，必须追加到
+            // additional_browser_args；生产不设该 env，行为与默认一致。
+            let mut window_builder =
+                tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
+                    .title("BeeCodeAI")
+                    .inner_size(1280.0, 800.0)
+                    .min_inner_size(360.0, 480.0)
+                    .resizable(true)
+                    .center();
+            if let Ok(extra) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+                if !extra.trim().is_empty() {
+                    window_builder = window_builder.additional_browser_args(&extra);
+                }
+            }
+            // 仅 devtools/harness 构建：注入初始路由便于真机截图；
+            // 生产构建该分支不编译（且生产不设该 env），绝不注入。
+            #[cfg(any(debug_assertions, feature = "devtools"))]
+            if let Ok(route) = std::env::var("BEECODEAI_DESKTOP_INITIAL_ROUTE") {
+                if route.starts_with('/') {
+                    let script = format!(
+                        "window.__BEECODEAI_INITIAL_ROUTE__ = {}",
+                        serde_json::to_string(&route).unwrap_or_else(|_| "\"/home\"".to_owned())
+                    );
+                    window_builder = window_builder.initialization_script(&script);
+                }
+            }
+            let _ = window_builder.build()?;
+            if let Some(window) = app.get_webview_window("main") {
+                clamp_window_to_work_area(&window);
+            }
             if let Ok(deployment) = deployment() {
                 if let Some(window) = app.get_webview_window("main") {
                     let _ = window.set_title(&format!("BeeCodeAI {deployment}"));
@@ -315,8 +396,9 @@ pub fn run(start_hidden: bool) {
         .invoke_handler(tauri::generate_handler![
             status,
             save_config,
+            start_daemon,
+            stop_daemon,
             restart_daemon,
-            open_logs,
             quit_daemon
         ])
         .run(tauri::generate_context!())

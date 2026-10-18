@@ -4,18 +4,12 @@
   "version": "0.1.0",
   "identifier": "com.beecodeai.desktop",
   "build": {
-    "beforeDevCommand": "npm run dev",
-    "devUrl": "http://localhost:1420",
-    "frontendDist": "../dist"
+    "beforeDevCommand": "npm --prefix ../../webapp run dev",
+    "devUrl": "http://localhost:9380",
+    "frontendDist": "../../../webapp/dist"
   },
   "app": {
-    "windows": [{
-      "title": "BeeCodeAI",
-      "width": 720,
-      "height": 520,
-      "resizable": false,
-      "center": true
-    }],
+    "windows": [],
     "security": { "csp": null }
   },
   "bundle": {

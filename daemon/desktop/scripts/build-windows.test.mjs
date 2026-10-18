@@ -32,6 +32,17 @@ describe('Windows desktop build', () => {
     assert.ok(script.includes("'-e', 'HOME=/winehome'"))
   })
 
+  test('moves repoRoot to the top and builds the embedded webapp with the build id', async () => {
+    const matches = [...script.matchAll(/const repoRoot = /g)]
+    assert.equal(matches.length, 1)
+    const repoRootIndex = script.indexOf('const repoRoot = ')
+    const webappBuildIndex = script.indexOf("run('npm', ['--prefix', join(repoRoot, 'webapp'), 'run', 'build']")
+    assert.ok(repoRootIndex >= 0)
+    assert.ok(webappBuildIndex > repoRootIndex)
+    assert.ok(script.includes('BEECODEAI_BUILD_ID: buildId'))
+    assert.ok(!script.includes("await run('npm', ['run', 'build'])"))
+  })
+
   test('writes stable release filenames instead of builder absolute paths', async () => {
     assert.ok(script.includes("file: 'beecodeai.exe'"))
     assert.ok(script.includes("file: 'beecodeai-desktop.exe'"))

@@ -22,9 +22,25 @@ pub fn quit_marker_path() -> PathBuf {
 /// 由 Windows host / GUI 使用；Linux/macOS headless 下未被引用。
 #[allow(dead_code)]
 pub fn adjacent_daemon() -> PathBuf {
+    // 与 daemon 发布产物同名：Windows 是 beecodeai.exe，其他平台是 beecodeai。
+    let name = if cfg!(windows) {
+        "beecodeai.exe"
+    } else {
+        "beecodeai"
+    };
+    // Linux/macOS 安装后 daemon 位于本部署数据根 bin/ 下（桌面不一定与它同目录）；
+    // 优先用已安装的部署二进制，找不到再回退到与桌面同目录的发布布局。
+    #[cfg(not(windows))]
+    if let Ok(code) = deployment() {
+        if let Some(installed) = data_root_for(&code).map(|root| root.join("bin").join(name)) {
+            if installed.is_file() {
+                return installed;
+            }
+        }
+    }
     env::current_exe()
         .expect("desktop executable path is available")
-        .with_file_name("beecodeai.exe")
+        .with_file_name(name)
 }
 
 /// 校验部署代号：小写字母/数字/连字符，首字符为字母或数字，长度 1..=31。

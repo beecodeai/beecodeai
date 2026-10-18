@@ -16,6 +16,7 @@ describe('Server URL identity', () => {
   afterEach(() => {
     vi.unstubAllEnvs()
     delete (window as { Capacitor?: unknown }).Capacitor
+    delete (globalThis as { isTauri?: unknown }).isTauri
   })
 
   it.each([
@@ -49,6 +50,19 @@ describe('Server URL identity', () => {
     }
 
     expect(getServerUrl()).toBeNull()
+  })
+
+  it('desktop Tauri without a saved URL does not fall back to the webview origin', () => {
+    vi.stubEnv('PROD', true)
+    ;(globalThis as { isTauri?: boolean }).isTauri = true
+    expect(getServerUrl()).toBeNull()
+  })
+
+  it('desktop Tauri still returns an already saved URL', () => {
+    vi.stubEnv('PROD', true)
+    ;(globalThis as { isTauri?: boolean }).isTauri = true
+    setServerUrl('https://server.example.com/')
+    expect(getServerUrl()).toBe('https://server.example.com')
   })
 
   it('persists only SERVER_URL and never reads legacy DAEMON_URL', () => {

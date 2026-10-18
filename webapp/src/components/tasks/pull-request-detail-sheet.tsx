@@ -1,5 +1,6 @@
 import { ExternalLink, GitPullRequest, Laptop, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
 import {
   Button,
   Drawer,
@@ -68,6 +69,7 @@ export function PullRequestDetailSheet({
   open,
   onOpenChange,
 }: PullRequestDetailSheetProps) {
+  const navigate = useNavigate()
   const [snapshot, setSnapshot] = useState<PullRequestSnapshot | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<PullRequestErrorPresentation | null>(null)
@@ -380,7 +382,7 @@ export function PullRequestDetailSheet({
     computerOptions !== null || computerOptionsLoading || computerOptionsError !== null
   const openComputers = () => {
     handleOpenChange(false)
-    window.location.assign('/computers')
+    navigate('/computers')
   }
   const computerSelectionView = (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-5">

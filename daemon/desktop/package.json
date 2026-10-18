@@ -9,16 +9,9 @@
     "test:rust:host": "cargo test --manifest-path src-tauri/Cargo.toml --no-default-features",
     "test:rust:compile-windows": "node scripts/test-rust.mjs compile-windows",
     "test:rust:windows": "node scripts/test-rust.mjs windows",
-    "dev": "vite",
-    "build": "vite build",
     "tauri": "tauri"
   },
-  "dependencies": {
-    "@tauri-apps/api": "^2.5.0"
-  },
   "devDependencies": {
-    "@tauri-apps/cli": "^2.5.0",
-    "typescript": "^5.8.3",
-    "vite": "^7.0.0"
+    "@tauri-apps/cli": "^2.5.0"
   }
 }
