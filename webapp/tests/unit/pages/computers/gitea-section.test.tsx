@@ -70,12 +70,12 @@ describe('GiteaSection', () => {
 
   it('hides warnings before configuration', async () => {
     mocks.giteaStatus.mockResolvedValue(
-      statusValue({ warnings: ['全局 git 身份与设备负责人不一致'] }),
+      statusValue({ warnings: ['全局 git 身份与电脑所有者不一致'] }),
     )
     renderSection()
 
     expect(await screen.findByText('未配置')).toBeInTheDocument()
-    expect(screen.queryByText(/全局 git 身份与设备负责人不一致/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/全局 git 身份与电脑所有者不一致/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '配置 Gitea 身份' })).toBeInTheDocument()
   })
 
@@ -121,7 +121,7 @@ describe('GiteaSection', () => {
     mocks.giteaStatus.mockResolvedValue(statusValue())
     mocks.giteaConfigure.mockRejectedValue(
       new SdkError(
-        '请让设备负责人先在「我的 → Gitea」登录一次，建立 Gitea 账号',
+        '请让电脑所有者先在「我的 → Gitea」登录一次，建立 Gitea 账号',
         409,
         'gitea_user_not_found',
       ),
@@ -129,7 +129,7 @@ describe('GiteaSection', () => {
 
     renderSection({ myUserId: 1, ownerUserId: 2 })
     fireEvent.click(await screen.findByRole('button', { name: '配置 Gitea 身份' }))
-    expect(await screen.findByText(/请让设备负责人先在/)).toBeInTheDocument()
+    expect(await screen.findByText(/请让电脑所有者先在/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '去 Gitea' })).not.toBeInTheDocument()
   })
 
