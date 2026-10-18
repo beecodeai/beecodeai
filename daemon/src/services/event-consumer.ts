@@ -24,7 +24,7 @@ import { advanceConsumedEventId, getOrCreateSessionCheckpoint } from '../db/sess
 import type { TaskEvent } from '../schemas/task-events'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { buildFirstPrompt, type FirstPromptContext } from './event-first-prompt'
-import { type AttachmentDelivery, formatBatch } from './event-formatter'
+import { formatBatch } from './event-formatter'
 import type { OpeningHistoryOmission } from './opening-history-selector'
 
 /** 合成输入来源（非 Task Event）。永不推进 Task Event 水位，session-local best-effort。 */
@@ -128,12 +128,10 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
 
     // 过滤 + 去重（仅真实事件）
     const filtered: TaskEvent[] = []
-    const attachmentPaths: Record<string, AttachmentDelivery> = {}
     const openingHistoryOmissions: OpeningHistoryOmission[] = []
     for (const item of realItems) {
       if (item.event.id <= lastConsumed) continue
       lastConsumed = item.event.id
-      Object.assign(attachmentPaths, item.attachmentPaths)
       if (item.openingHistoryOmissions)
         openingHistoryOmissions.push(...item.openingHistoryOmissions)
       if (shouldFilterSelfEcho(item, agentId)) continue
@@ -169,17 +167,10 @@ export async function* consumeEvents(opts: ConsumeEventsOptions): AsyncGenerator
           agentId,
           firstPromptContext,
           isSoleAgent,
-          attachmentPaths,
           openingHistoryOmissions,
         )
       } else {
-        prompt = formatBatch(
-          filtered,
-          agentId,
-          isSoleAgent,
-          attachmentPaths,
-          firstPromptContext.deliveryContext,
-        )
+        prompt = formatBatch(filtered, agentId, isSoleAgent, firstPromptContext.deliveryContext)
       }
     } else {
       // 仅有合成 prompt，无真实事件

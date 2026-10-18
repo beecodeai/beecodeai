@@ -1,7 +1,7 @@
 /**
  * task-paths 单元测试
  *
- * 覆盖数字 Task ID 的路径构造，以及 Task/Agent/Credential/Repo ID 的输入校验。
+ * 覆盖数字 Task ID 的路径构造，以及 Task/Agent/Repo/Session ID 的输入校验。
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 
@@ -22,12 +22,6 @@ describe('task-paths 正向构造', () => {
     expect(paths.taskRoot(1013)).toBe(`${dir}/tasks/1013`)
     expect(paths.taskWorkdir(1013, 11)).toBe(`${dir}/tasks/1013/workdirs/11`)
     expect(paths.taskSessionsDir(1013)).toBe(`${dir}/tasks/1013/sessions`)
-    expect(paths.taskCredentialsDir(1013)).toBe(`${dir}/tasks/1013/credentials`)
-    expect(paths.taskCredentialEnv(1013, 21)).toBe(`${dir}/tasks/1013/credentials/21.env`)
-    expect(paths.taskCredentialDir(1013, 21)).toBe(`${dir}/tasks/1013/credentials/21`)
-    expect(paths.taskCredentialFile(1013, 21, 'sa.json')).toBe(
-      `${dir}/tasks/1013/credentials/21/sa.json`,
-    )
     expect(paths.taskReferencedReposDir(1013)).toBe(`${dir}/tasks/1013/referenced-repos`)
     expect(paths.taskReferencedRepoDir(1013, 31)).toBe(`${dir}/tasks/1013/referenced-repos/31`)
   })
@@ -42,7 +36,6 @@ describe('task-paths input validation', () => {
     for (const id of badTaskIds) {
       expect(() => paths.taskRoot(id)).toThrow()
       expect(() => paths.taskWorkdir(id, 'a1')).toThrow()
-      expect(() => paths.taskCredentialEnv(id, 'ds1')).toThrow()
       expect(() => paths.taskReferencedReposDir(id)).toThrow()
     }
   })
@@ -51,8 +44,6 @@ describe('task-paths input validation', () => {
     const { paths } = await load()
     for (const id of badEntityIds) {
       expect(() => paths.taskWorkdir(1013, id)).toThrow()
-      expect(() => paths.taskCredentialEnv(1013, id)).toThrow()
-      expect(() => paths.taskCredentialDir(1013, id)).toThrow()
       expect(() => paths.taskReferencedRepoDir(1013, id)).toThrow()
     }
   })
