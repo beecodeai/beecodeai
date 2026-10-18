@@ -1108,6 +1108,13 @@ def close_drawer(r):
     time.sleep(0.8)
 
 
+def window_rect(r):
+    rect = r.window.rect()
+    if hasattr(rect, "left"):
+        return rect.left, rect.top, rect.right, rect.bottom
+    return tuple(rect)
+
+
 def click_header_icon(r, timeout=10):
     """点顶栏右侧的无名图标按钮（如 /models 的 Plus 创建按钮，UIA name 为空）。"""
     deadline = time.time() + timeout
@@ -1127,7 +1134,16 @@ def click_header_icon(r, timeout=10):
                 r.invoke_element(e, "header-icon")
                 return True
         time.sleep(0.6)
-    raise Fail("header icon button not found")
+    # UIA 未暴露时按窗口右上角坐标兜底（README：坐标点击仅兜底且前后截图）。
+    try:
+        left, top, right, bottom = window_rect(r)
+        r.shot("before-header-icon-click")
+        Mouse.click(right - 48, top + 40)
+        time.sleep(1.0)
+        r.shot("after-header-icon-click")
+        return True
+    except Exception as ex:
+        raise Fail("header icon button not found: %s" % ex)
 
 
 def run_llm(r, args):
