@@ -653,21 +653,105 @@ fn print_ready(
     let Some(window) = app.get_webview_window("print") else {
         return Err("打印窗口不存在".to_owned());
     };
-    let result = if content_length == 0 {
-        Err("打印内容为空".to_owned())
-    } else {
-        window.print().map_err(|error| format!("打印失败：{error}"))
-    };
+    if content_length == 0 {
+        let result = Err("打印内容为空".to_owned());
+        if let Some(sender) = state.0.lock().ok().and_then(|mut guard| guard.take()) {
+            let _ = sender.send(result.clone());
+        }
+        return result;
+    }
+    // 仅 Windows + GUI harness：BEECODEAI_DESKTOP_HARNESS_SAVE_DIR 存在时用 WebView2
+    // PrintToPdf 直接写固定文件 t5-export.pdf（与下载 harness 同口径），供 winops
+    // 落盘断言，跳过打印预览对话框。生产不设该 env，不走此分支。
+    #[cfg(windows)]
+    if let Some(dir) = harness_save_dir() {
+        return harness_print_to_pdf(&window, &state, dir);
+    }
+    let result = window.print().map_err(|error| format!("打印失败：{error}"));
     if let Some(sender) = state.0.lock().ok().and_then(|mut guard| guard.take()) {
         let _ = sender.send(result.clone());
     }
-    // 延后关窗：主线程要先处理 print 消息（原生对话框），过早 close 可能取消打印。
-    let window_for_close = window.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(3));
-        let _ = window_for_close.close();
-    });
+    // 关窗时机：
+    // - 非 Windows：wry 的原生打印对话框阻塞主线程，3s 后关掉打印窗口。
+    // - Windows：WebView2 打印预览首帧渲染就要 1-2s，用户还要选打印机/另存为 PDF；
+    //   3s 硬关会赶在用户点「打印」前取消打印，所以不自动关，由用户点预览的关闭
+    //   按钮；失败/10 分钟超时时仍由 print_export_html 关窗。
+    #[cfg(not(windows))]
+    {
+        let window_for_close = window.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(3));
+            let _ = window_for_close.close();
+        });
+    }
     result
+}
+
+/// 仅 Windows + GUI harness：用 WebView2 `PrintToPdf` 把打印窗口内容写成固定文件
+/// `<harness_save_dir>/t5-export.pdf`（winops PDF step 直接断言该文件），完成回调
+/// 经 `PrintState` 把结果回传给 `print_export_html`。生产不启用。
+#[cfg(windows)]
+fn harness_print_to_pdf(
+    window: &tauri::WebviewWindow,
+    state: &tauri::State<'_, PrintState>,
+    dir: std::path::PathBuf,
+) -> Result<(), String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2PrintSettings, ICoreWebView2_7,
+    };
+    use webview2_com::PrintToPdfCompletedHandler;
+    use windows::core::{Interface, HSTRING};
+
+    let sender = state
+        .0
+        .lock()
+        .map_err(|_| "打印状态不可用".to_owned())?
+        .take();
+    let path = dir.join("t5-export.pdf");
+    let path_h = HSTRING::from(path.as_os_str());
+    window
+        .with_webview(move |platform| {
+            let fail = |result: Result<(), String>| {
+                if let Some(sender) = sender.as_ref() {
+                    let _ = sender.send(result);
+                }
+            };
+            let controller = platform.controller();
+            let core = match unsafe { controller.CoreWebView2() } {
+                Ok(core) => core,
+                Err(error) => {
+                    fail(Err(format!("PrintToPdf 获取 WebView2 失败：{error}")));
+                    return;
+                }
+            };
+            let core: ICoreWebView2_7 = match core.cast() {
+                Ok(core) => core,
+                Err(error) => {
+                    fail(Err(format!("PrintToPdf 不受支持：{error}")));
+                    return;
+                }
+            };
+            let sender_for_handler = sender.clone();
+            let handler = PrintToPdfCompletedHandler::create(Box::new(move |error_code, ok| {
+                if let Some(sender) = sender_for_handler.as_ref() {
+                    let result = if error_code.is_ok() && ok {
+                        Ok(())
+                    } else {
+                        Err(format!("PrintToPdf 失败：{error_code:?}"))
+                    };
+                    let _ = sender.send(result);
+                }
+                Ok(())
+            }));
+            let settings: Option<&ICoreWebView2PrintSettings> = None;
+            if let Err(error) = unsafe { core.PrintToPdf(&path_h, settings, &handler) } {
+                if let Some(sender) = sender.as_ref() {
+                    let _ = sender.send(Err(format!("PrintToPdf 调用失败：{error}")));
+                }
+            }
+        })
+        .map_err(|error| format!("PrintToPdf 调度失败：{error}"))?;
+    Ok(())
 }
 
 pub fn run(start_hidden: bool) {
