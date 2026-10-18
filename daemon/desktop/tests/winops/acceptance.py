@@ -1197,11 +1197,13 @@ def run_llm(r, args):
     maybe("llm-open-create", open_create)
 
     def fill_form():
+        # Chromium 下 5 个 Edit 的 UIA name 为空，只能按 DOM 顺序：
+        # 0=名称 1=API Key 2=OpenAI 3=Anthropic 4=模型ID（排序是 Spinner，不是 Edit）。
         r.controls("provider-form")
-        r.set_text(read_edit(r, ["名称", "名称 *"], index=0), LLM_PROVIDER_NAME, "provider-name")
-        r.set_text(read_edit(r, ["OpenAI API 地址"], index=3), args.openai_url, "provider-openai-url")
-        r.set_text(read_edit(r, ["Anthropic API 地址"], index=4), args.anthropic_url, "provider-anthropic-url")
-        r.set_text(read_edit(r, ["模型 ID", "模型 ID *"], index=5),
+        r.set_text(read_edit(r, [], index=0), LLM_PROVIDER_NAME, "provider-name")
+        r.set_text(read_edit(r, [], index=2), args.openai_url, "provider-openai-url")
+        r.set_text(read_edit(r, [], index=3), args.anthropic_url, "provider-anthropic-url")
+        r.set_text(read_edit(r, [], index=4),
                    "%s\n%s" % (args.ds_model, args.nonexistent_model), "provider-model-ids")
         r.shot("llm-fill-form")
         return {"provider": LLM_PROVIDER_NAME, "models": [args.ds_model, args.nonexistent_model]}
@@ -1211,8 +1213,7 @@ def run_llm(r, args):
     def fill_key():
         if not args.api_key:
             raise Fail("missing provider API key (WINOP_PROVIDER_API_KEY / --secrets-file)")
-        r.set_text(read_edit(r, ["API Key", "API Key *"], index=2), args.api_key,
-                   "provider-api-key", secret=True)
+        r.set_text(read_edit(r, [], index=1), args.api_key, "provider-api-key", secret=True)
         r.shot("llm-fill-key")
         return True
 
@@ -1259,7 +1260,7 @@ def run_llm(r, args):
 
     def save_provider():
         close_drawer(r)
-        r.set_text(read_edit(r, ["模型 ID", "模型 ID *"], index=5), args.ds_model, "provider-model-ids")
+        r.set_text(read_edit(r, [], index=4), args.ds_model, "provider-model-ids")
         click_containing_any(r, "创建")
         hit = wait_screen_text(r, [LLM_PROVIDER_NAME], timeout=30)
         r.shot("llm-save-provider")
