@@ -26,7 +26,9 @@ describe('requestContextReset', () => {
 
   it('终止码不重试，直接 failed', async () => {
     const client = {
-      contextReset: vi.fn().mockRejectedValue(new ServerRequestError('SessionNotFound', 404, 'gone')),
+      contextReset: vi
+        .fn()
+        .mockRejectedValue(new ServerRequestError('SessionNotFound', 404, 'gone')),
     }
     const outcome = await requestContextReset(client as never, params)
     expect(outcome).toEqual({ kind: 'failed', reason: 'gone' })

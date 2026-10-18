@@ -22,6 +22,8 @@ function isRetryable(error: unknown): boolean {
     if (error.status >= 500) return true
     return RETRYABLE_CODES.has(error.code)
   }
+  // 请求/响应 schema 不合法是确定性错误，重试无意义。
+  if (error instanceof Error && error.message.startsWith('Invalid context reset')) return false
   // 网络失败 / 超时（post 抛普通 Error）可重试。
   return true
 }

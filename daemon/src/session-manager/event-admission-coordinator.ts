@@ -2,6 +2,7 @@ import { posix, resolve, sep } from 'node:path'
 import type { TaskEvent } from '../schemas/task-events'
 import { type AttachmentDelivery, formatTaskEvent } from '../services/event-formatter'
 import { selectOpeningHistory } from '../services/opening-history-selector'
+import { CONTEXT_RELOAD_TOKEN_BUDGET } from '../session/context-reset'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { extractAttachmentRelpaths } from '../utils/markdown-attachments'
 import type { MaterializedAttachment } from './attachment-materializer'
@@ -140,7 +141,7 @@ export class EventAdmissionCoordinator {
           const historyEvents = events.filter((event) => event.id <= openingHighWaterMark)
           if (historyEvents.length > 0) {
             const selection = selectOpeningHistory(historyEvents, {
-              budget: 64_000,
+              budget: CONTEXT_RELOAD_TOKEN_BUDGET,
               estimateEvent: (event) =>
                 Buffer.byteLength(formatTaskEvent(event, request.agentId, false, attachmentPaths)) /
                 4,

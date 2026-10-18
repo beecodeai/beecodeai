@@ -91,12 +91,13 @@ export function startPromptDriver(
       for await (const batch of promptStream) {
         if (cancelled || abort.signal.aborted) return
 
-        // 上下文重置：只在 turn 启动前（会话 idle）、且本 active run 成功压缩次数达到阈值时触发。
+        // 上下文重置：只在 turn 启动前（会话不在 turn-running）、且本 active run 成功压缩次数达到阈值时触发。
         // 命中则不消费该 batch、不 writeUserPrompt、不 prompt、不 commit；由 Server 结束旧
-        // Session 并强制新建。turn 运行中的 steer 注入不满足 idle 条件，因此不会打断在途 turn。
+        // Session 并强制新建。turn 运行中的 steer 注入为 turn-running，因此不会打断在途 turn。
         const gateEntry = registry.get(sessionId)
         if (
-          gateEntry?.status === 'idle' &&
+          gateEntry !== undefined &&
+          gateEntry.status !== 'turn-running' &&
           registry.compactionCount(sessionId) >= CONTEXT_RESET_THRESHOLD
         ) {
           const outcome: ContextResetOutcome = requestContextReset

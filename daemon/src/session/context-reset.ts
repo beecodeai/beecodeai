@@ -10,6 +10,9 @@
  */
 export const CONTEXT_RESET_THRESHOLD = 2
 
+/** 新会话首屏重载任务事件的 token 预算（与 admission coordinator 同一来源）。 */
+export const CONTEXT_RELOAD_TOKEN_BUDGET = 64_000
+
 /** daemon 请求 Server 重置的结果（§5.7 API 合同）。 */
 export type ContextResetOutcome =
   | { kind: 'reset' }

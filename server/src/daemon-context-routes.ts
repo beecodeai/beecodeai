@@ -540,7 +540,10 @@ const contextReset: RpcHandler = async (ctx, raw) => {
   console.log(
     `[context-reset] session=${p.sessionId} task=${p.taskId} agent=${p.agentId} status=${outcome.status} count=${p.compactionCount} window=${p.contextWindow ?? 'n/a'} reload=${p.reloadEstimate ?? 'n/a'}`,
   )
-  if (outcome.status === 'reset') await ctx.deps.coordinator.enqueueTask(p.taskId)
+  // reset 与 already_ended 都显式 enqueue（幂等）：S 是本 handler 自己置 ended 的，
+  // planner 的 active 看不到它，不 enqueue 旧 runtime 不会被 stop；not_applicable 交给生命周期。
+  if (outcome.status === 'reset' || outcome.status === 'already_ended')
+    await ctx.deps.coordinator.enqueueTask(p.taskId)
   return outcome
 }
 

@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { MESSAGES_TABLE_DDL } from '../../src/session/message-store/schema'
 import {
   SessionMessageReader,
   SessionMessageWriter,
@@ -75,5 +76,24 @@ describe('context compaction count', () => {
       .all() as Array<{ detail: string }>
     raw.close()
     expect(plan.map((row) => row.detail).join(' ')).toContain('idx_messages_compaction')
+  })
+
+  it('老 store 无部分索引时 reader 仍能打开并计数（fallback，不抛 no such index）', () => {
+    const oldPath = join(dir, 'old-schema.sqlite')
+    const raw = new Database(oldPath)
+    raw.exec(MESSAGES_TABLE_DDL)
+    raw
+      .prepare(
+        'INSERT INTO messages (createdAt, runtimeType, kind, contentType, refSeq, content) VALUES (?,?,?,?,?,?)',
+      )
+      .run(Date.now(), 'deepseekharness', 'normalized', 'sdk_message', 1, marker())
+    raw.close()
+
+    const oldReader = new SessionMessageReader(1, oldPath)
+    try {
+      expect(oldReader.countCompactions()).toBe(1)
+    } finally {
+      oldReader.close()
+    }
   })
 })
