@@ -10,7 +10,25 @@ export interface ControlPlaneStatus {
   startup_error: string | null
 }
 
-/** 控制面「本机」与 Tauri 命令的唯一封装；命令清单见 gui/mod.rs。 */
+/** Tauri gui/update.rs 的序列化结果（camelCase）。 */
+export interface UpdateStatus {
+  currentVersion: string
+  pendingVersion: string | null
+  supported: boolean
+  reason: string | null
+  feedConfigured: boolean
+  feedReason: string | null
+}
+
+export interface UpdateCheckResult {
+  availableVersion: string | null
+}
+
+export interface UpdateDownloadResult {
+  version: string
+}
+
+/** 控制面「本机」与 Tauri 命令的唯一封装；命令清单见 gui/mod.rs、gui/update.rs。 */
 export const controlPlane = {
   status: () => tauriInvoke<ControlPlaneStatus>('status'),
   saveConfig: (daemonInstallConfig: string) =>
@@ -19,4 +37,8 @@ export const controlPlane = {
   stopDaemon: () => tauriInvoke<string>('stop_daemon'),
   restartDaemon: () => tauriInvoke<string>('restart_daemon'),
   quitDaemon: () => tauriInvoke<void>('quit_daemon'),
+  updateStatus: () => tauriInvoke<UpdateStatus>('update_status'),
+  checkUpdate: () => tauriInvoke<UpdateCheckResult>('update_check'),
+  downloadUpdate: () => tauriInvoke<UpdateDownloadResult>('update_download'),
+  applyUpdate: () => tauriInvoke<void>('update_apply'),
 }

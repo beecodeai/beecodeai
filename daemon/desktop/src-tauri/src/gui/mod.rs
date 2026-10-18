@@ -8,10 +8,14 @@ use std::time::{Duration, Instant};
 use tauri::Manager;
 
 use crate::host::http::{Transport, UreqTransport};
+#[cfg(windows)]
+use crate::host::paths::windows_daemon_dir;
 use crate::host::paths::{adjacent_daemon, app_root, data_root_for, deployment, quit_marker_path};
 use crate::host::probe::{probe_local_daemon, LocalDaemonStatus};
 use crate::platform::download::{download_to_path, sanitize_filename};
 use crate::platform::hidden_command;
+
+mod update;
 
 static STARTUP_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 static LIFECYCLE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -63,12 +67,49 @@ fn current_probe() -> LocalDaemonStatus {
 
 const DAEMON_ACTION_TIMEOUT: Duration = Duration::from_secs(180);
 
+/// daemon status 的 taskState（Windows 任务非 Running 判定）；失败返回 None。
+fn daemon_task_state() -> Option<String> {
+    let output =
+        run_daemon_cli_with_timeout(&["daemon", "status", "--json"], Duration::from_secs(10))
+            .ok()?;
+    let value: serde_json::Value = serde_json::from_str(output.trim()).ok()?;
+    value
+        .get("taskState")
+        .and_then(|value| value.as_str())
+        .map(str::to_owned)
+}
+
+/// install hook 在 Velopack 的 30s fast callback 窗口内，必须留余量（父提案 §5.3）。
+#[cfg(all(windows, feature = "gui"))]
+const INSTALL_HOOK_TIMEOUT: Duration = Duration::from_secs(25);
+
+/// daemon CLI 的工作目录：Windows 用稳定 daemon 目录（Velopack current 不可推导），
+/// 其他平台保持发布布局（app_root）——windows_daemon_dir 在非 Windows 会拼出不存在的路径。
+fn daemon_cli_working_directory() -> std::path::PathBuf {
+    #[cfg(windows)]
+    {
+        return deployment()
+            .ok()
+            .map(|code| windows_daemon_dir(&code))
+            .unwrap_or_else(app_root);
+    }
+    #[cfg(not(windows))]
+    {
+        app_root()
+    }
+}
+
 /// 安装/重启/停止等动作类命令内部会等健康，需要较长的窗口。
 fn run_daemon_cli_with_timeout(arguments: &[&str], timeout: Duration) -> Result<String, String> {
+    // 注入 host 自身路径供 daemon install 注册/比较任务（父提案 §5.5）。
     let mut command = hidden_command(adjacent_daemon().as_os_str());
-    command.args(arguments).current_dir(app_root());
-    if let Ok(deployment) = deployment() {
-        command.env("BEECODEAI_ENV", deployment);
+    command.args(arguments);
+    command.current_dir(daemon_cli_working_directory());
+    if let Ok(code) = deployment() {
+        command.env("BEECODEAI_ENV", &code);
+    }
+    if let Ok(self_executable) = std::env::current_exe() {
+        command.env("BEECODEAI_HOST_BINARY", self_executable);
     }
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|error| error.to_string())?;
@@ -118,6 +159,144 @@ fn read_stream<R: Read>(mut reader: R) -> String {
     let mut buffer = Vec::new();
     let _ = reader.read_to_end(&mut buffer);
     String::from_utf8_lossy(&buffer).into_owned()
+}
+
+/// 首装把 current\daemon\beecodeai.exe 复制到稳定 daemon 目录（仅缺失时），并写 deployment 标记。
+/// 已存在则保留：hostSync 独占 daemon 升级，桌面升级不得降级 daemon（父提案 §4.5/R5）。
+#[cfg(windows)]
+fn ensure_daemon_seed() -> Result<(), String> {
+    let code = deployment()?;
+    let daemon_dir = windows_daemon_dir(&code);
+    fs::create_dir_all(&daemon_dir)
+        .map_err(|error| format!("create {} failed: {error}", daemon_dir.display()))?;
+    let target = daemon_dir.join("beecodeai.exe");
+    if !target.is_file() {
+        let seed = app_root().join("daemon").join("beecodeai.exe");
+        if !seed.is_file() {
+            return Err(format!("daemon seed is missing: {}", seed.display()));
+        }
+        let temporary = daemon_dir.join(format!(".beecodeai-seed-{}", std::process::id()));
+        fs::copy(&seed, &temporary).map_err(|error| format!("copy seed failed: {error}"))?;
+        fs::rename(&temporary, &target).map_err(|error| format!("place seed failed: {error}"))?;
+    }
+    // 标记总是按当前部署代号重写：陈旧 marker（例如上一次装的别的代号）不能保留。
+    let marker = daemon_dir.join("deployment");
+    fs::write(&marker, code.as_bytes()).map_err(|error| format!("write marker failed: {error}"))?;
+    Ok(())
+}
+
+/// 写 HKCU Run 自启动（GUI 启动与 install hook 共用；「彻底退出」会删除它）。
+#[cfg(windows)]
+fn write_autostart_registry() {
+    if let Ok(executable) = std::env::current_exe() {
+        let value = format!("\"{}\" --autostart", executable.display());
+        match deployment() {
+            Ok(code) => {
+                let run_name = format!("BeeCodeAI {code}");
+                let _ = hidden_command(OsStr::new("reg.exe"))
+                    .args([
+                        "add",
+                        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                        "/v",
+                        run_name.as_str(),
+                        "/t",
+                        "REG_SZ",
+                        "/d",
+                        &value,
+                        "/f",
+                    ])
+                    .status();
+            }
+            Err(error) => eprintln!("BeeCodeAI desktop: {error}; 跳过开机自启注册"),
+        }
+    }
+}
+
+#[cfg(all(windows, feature = "gui"))]
+fn hook_log(message: &str) {
+    if let Ok(code) = deployment() {
+        let dir = windows_daemon_dir(&code).join("logs");
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("install-hook.log");
+        if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+            use std::io::Write;
+            let _ = writeln!(file, "{message}");
+        }
+    }
+    eprintln!("BeeCodeAI desktop hook: {message}");
+}
+
+/// --veloapp-install：种子 + marker + HKCU Run + daemon install --no-start（无配置）。
+#[cfg(all(windows, feature = "gui"))]
+pub fn install_hook() {
+    let mut ok = true;
+    if let Err(error) = ensure_daemon_seed() {
+        hook_log(&format!("seed failed: {error}"));
+        ok = false;
+    }
+    write_autostart_registry();
+    let self_executable = std::env::current_exe()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match deployment() {
+        Ok(code) => {
+            let result = run_daemon_cli_with_timeout(
+                &[
+                    "daemon",
+                    "install",
+                    "--deployment",
+                    code.as_str(),
+                    "--host-executable",
+                    self_executable.as_str(),
+                    "--no-start",
+                ],
+                INSTALL_HOOK_TIMEOUT,
+            );
+            if let Err(error) = result {
+                hook_log(&format!("daemon install --no-start failed: {error}"));
+                ok = false;
+            }
+        }
+        Err(error) => {
+            hook_log(&format!("deployment unavailable: {error}"));
+            ok = false;
+        }
+    }
+    // 成功也写一行终态，A2 据此断言 hook 确实执行（失败看上一行原因）。
+    hook_log(if ok {
+        "install hook ok"
+    } else {
+        "install hook finished with errors"
+    });
+}
+
+/// --veloapp-uninstall：删 HKCU Run → daemon uninstall（缺失 fallback schtasks），保留数据目录。
+#[cfg(all(windows, feature = "gui"))]
+pub fn uninstall_hook() {
+    let Ok(code) = deployment() else {
+        return;
+    };
+    let run_name = format!("BeeCodeAI {code}");
+    let _ = hidden_command(OsStr::new("reg.exe"))
+        .args([
+            "delete",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            run_name.as_str(),
+            "/f",
+        ])
+        .status();
+    let daemon = windows_daemon_dir(&code).join("beecodeai.exe");
+    if daemon.is_file() {
+        let _ = hidden_command(daemon.as_os_str())
+            .args(["daemon", "uninstall"])
+            .status();
+    } else {
+        let task = format!("BeeCodeAI Daemon {code}");
+        let _ = hidden_command(OsStr::new("schtasks"))
+            .args(["/Delete", "/TN", task.as_str(), "/F"])
+            .status();
+    }
 }
 
 #[tauri::command(async)]
@@ -200,6 +379,11 @@ fn stop_daemon() -> Result<String, String> {
     let _guard = lifecycle_lock()
         .lock()
         .map_err(|_| "lifecycle lock poisoned".to_owned())?;
+    stop_daemon_locked()
+}
+
+/// 已持有 lifecycle_lock 时的停止入口（update_apply 覆盖 stop→确认→apply 窗口）。
+fn stop_daemon_locked() -> Result<String, String> {
     run_daemon_cli_with_timeout(&["daemon", "stop"], DAEMON_ACTION_TIMEOUT)
 }
 
@@ -298,6 +482,20 @@ fn harness_save_dir() -> Option<std::path::PathBuf> {
     None
 }
 
+/// Windows 打印 PDF harness 目录：独立于 `harness_save_dir` 的 devtools cfg，
+/// release `--features gui` 包也读该 env（winops 用 `PrintToPdf` 落盘断言）。
+/// 生产不设该 env，行为不变。
+#[cfg(windows)]
+fn print_pdf_dir() -> Option<std::path::PathBuf> {
+    let dir = std::env::var("BEECODEAI_DESKTOP_HARNESS_SAVE_DIR").ok()?;
+    let trimmed = dir.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(std::path::PathBuf::from(trimmed))
+    }
+}
+
 /// 选择保存路径：harness 缝隙写固定目录；生产弹原生保存对话框。None=用户取消。
 fn pick_save_path(filename: &str) -> Option<std::path::PathBuf> {
     let safe_name = sanitize_filename(filename);
@@ -316,6 +514,18 @@ fn validate_http_url(url: &str) -> Result<(), String> {
     } else {
         Err("仅支持 http/https 链接".to_owned())
     }
+}
+
+/// Windows WebView2 要求共享同一 data directory 的实例使用完全相同的浏览器参数。
+/// 主窗口与后续窗口必须应用同一份 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS，否则后建窗口
+/// 的 WebView2 环境创建会失败；而 Tauri 的建窗错误不会回传给命令调用方（build 先返回 Ok），
+/// 表现为「窗口静默不出现」或「print 一直等 print_ready」。非 Windows 不定义也不调用。
+#[cfg(windows)]
+fn additional_browser_args() -> Option<String> {
+    std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
 }
 
 #[tauri::command(async)]
@@ -351,12 +561,17 @@ fn open_webview(app: tauri::AppHandle, url: String) -> Result<(), String> {
         return Ok(());
     }
     let title = parsed.host_str().unwrap_or("链接").to_owned();
-    tauri::WebviewWindowBuilder::new(&app, "link", tauri::WebviewUrl::External(parsed))
-        .title(title)
-        .inner_size(1024.0, 768.0)
-        .resizable(true)
-        .build()
-        .map_err(|error| error.to_string())?;
+    #[allow(unused_mut)]
+    let mut builder =
+        tauri::WebviewWindowBuilder::new(&app, "link", tauri::WebviewUrl::External(parsed))
+            .title(title)
+            .inner_size(1024.0, 768.0)
+            .resizable(true);
+    #[cfg(windows)]
+    if let Some(extra) = additional_browser_args() {
+        builder = builder.additional_browser_args(&extra);
+    }
+    builder.build().map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -378,41 +593,55 @@ async fn print_export_html(
     app: tauri::AppHandle,
     state: tauri::State<'_, PrintState>,
     html: String,
+    file_name: String,
 ) -> Result<(), String> {
     if html.trim().is_empty() {
         return Err("导出内容为空".to_owned());
     }
+    // 参数名不可信：统一 sanitize（与下载 harness 同口径），只留单一路径组件。
+    let safe_name = sanitize_filename(&file_name);
     if let Some(existing) = app.get_webview_window("print") {
         let _ = existing.close();
     }
     let (sender, receiver) = std::sync::mpsc::channel();
     *state.0.lock().map_err(|_| "打印状态不可用".to_owned())? = Some(sender);
     let encoded = serde_json::to_string(&html).map_err(|error| error.to_string())?;
+    let encoded_name = serde_json::to_string(&safe_name).map_err(|error| error.to_string())?;
     let injected = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let injected_in_callback = injected.clone();
-    tauri::WebviewWindowBuilder::new(&app, "print", tauri::WebviewUrl::App("index.html".into()))
-        .title("打印导出")
-        .visible(true)
-        .inner_size(900.0, 700.0)
-        .on_page_load(move |window, payload| {
-            if payload.event() != tauri::webview::PageLoadEvent::Finished {
-                return;
-            }
-            if injected_in_callback.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                return;
-            }
-            let script = format!(
-                "document.open();document.write({encoded});document.close();\
+    #[allow(unused_mut)]
+    let mut builder = tauri::WebviewWindowBuilder::new(
+        &app,
+        "print",
+        tauri::WebviewUrl::App("index.html".into()),
+    )
+    .title("打印导出")
+    .visible(true)
+    .inner_size(900.0, 700.0)
+    .on_page_load(move |window, payload| {
+        if payload.event() != tauri::webview::PageLoadEvent::Finished {
+            return;
+        }
+        if injected_in_callback.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let script = format!(
+            "document.open();document.write({encoded});document.close();\
                  (function wait() {{ \
                     if (document.readyState === 'complete') {{ \
                       var text = document.body ? (document.body.innerText || '') : ''; \
                       window.__TAURI_INTERNALS__.invoke('print_ready', \
-                        {{ contentLength: text.trim().length }}); \
+                        {{ contentLength: text.trim().length, fileName: {encoded_name} }}); \
                     }} else {{ setTimeout(wait, 100); }} \
                  }})();"
-            );
-            let _ = window.eval(script);
-        })
+        );
+        let _ = window.eval(script);
+    });
+    #[cfg(windows)]
+    if let Some(extra) = additional_browser_args() {
+        builder = builder.additional_browser_args(&extra);
+    }
+    builder
         .build()
         .map_err(|error| format!("创建打印窗口失败：{error}"))?;
     // 打印对话框可能停留任意久（选打印机 / 打印到文件 / 选保存位置），不能用短超时在用户
@@ -437,26 +666,145 @@ fn print_ready(
     app: tauri::AppHandle,
     state: tauri::State<'_, PrintState>,
     content_length: usize,
+    file_name: String,
 ) -> Result<(), String> {
+    #[cfg(not(windows))]
+    let _ = &file_name;
     // 显式按 label 找打印窗口：不能依赖命令注入的 window，避免误操作用户主窗口。
     let Some(window) = app.get_webview_window("print") else {
         return Err("打印窗口不存在".to_owned());
     };
-    let result = if content_length == 0 {
-        Err("打印内容为空".to_owned())
-    } else {
-        window.print().map_err(|error| format!("打印失败：{error}"))
-    };
+    if content_length == 0 {
+        let result = Err("打印内容为空".to_owned());
+        if let Some(sender) = state.0.lock().ok().and_then(|mut guard| guard.take()) {
+            let _ = sender.send(result.clone());
+        }
+        return result;
+    }
+    // 仅 Windows + GUI harness：BEECODEAI_DESKTOP_HARNESS_SAVE_DIR 存在时用 WebView2
+    // PrintToPdf 按 file_name 经 sanitize_filename 派生的文件名写盘（与下载 harness
+    // 同口径），供 winops 落盘断言，跳过打印预览对话框。生产不设该 env，不走此分支。
+    #[cfg(windows)]
+    if let Some(dir) = print_pdf_dir() {
+        return harness_print_to_pdf(&window, &state, dir, file_name);
+    }
+    let result = window.print().map_err(|error| format!("打印失败：{error}"));
     if let Some(sender) = state.0.lock().ok().and_then(|mut guard| guard.take()) {
         let _ = sender.send(result.clone());
     }
-    // 延后关窗：主线程要先处理 print 消息（原生对话框），过早 close 可能取消打印。
-    let window_for_close = window.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(3));
-        let _ = window_for_close.close();
-    });
+    // 关窗时机：
+    // - 非 Windows：wry 的原生打印对话框阻塞主线程，3s 后关掉打印窗口。
+    // - Windows：WebView2 打印预览首帧渲染就要 1-2s，用户还要选打印机/另存为 PDF；
+    //   3s 硬关会赶在用户点「打印」前取消打印，所以不自动关，由用户点预览的关闭
+    //   按钮；失败/10 分钟超时时仍由 print_export_html 关窗。
+    #[cfg(not(windows))]
+    {
+        let window_for_close = window.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(3));
+            let _ = window_for_close.close();
+        });
+    }
     result
+}
+
+/// 仅 Windows + GUI harness：用 WebView2 `PrintToPdf` 把打印窗口内容写成
+/// `<harness_save_dir>/<file_name 经 sanitize_filename 派生>`（winops PDF step 断言该文件），完成回调
+/// 经 `PrintState` 把结果回传给 `print_export_html`。生产不启用。
+#[cfg(windows)]
+fn harness_print_to_pdf(
+    window: &tauri::WebviewWindow,
+    state: &tauri::State<'_, PrintState>,
+    dir: std::path::PathBuf,
+    file_name: String,
+) -> Result<(), String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Environment6, ICoreWebView2PrintSettings, ICoreWebView2_7,
+    };
+    use webview2_com::PrintToPdfCompletedHandler;
+    use windows::core::{Interface, HSTRING};
+
+    let sender = state
+        .0
+        .lock()
+        .map_err(|_| "打印状态不可用".to_owned())?
+        .take();
+    let path = dir.join(sanitize_filename(&file_name));
+    // PrintToPdf 对不存在的目录或已存在的文件会失败：先建目录并删掉旧文件。
+    std::fs::create_dir_all(&dir).map_err(|error| format!("创建打印保存目录失败：{error}"))?;
+    let _ = std::fs::remove_file(&path);
+    let path_h = HSTRING::from(path.as_os_str());
+    window
+        .with_webview(move |platform| {
+            let fail = |result: Result<(), String>| {
+                if let Some(sender) = sender.as_ref() {
+                    let _ = sender.send(result);
+                }
+            };
+            let controller = platform.controller();
+            let core = match unsafe { controller.CoreWebView2() } {
+                Ok(core) => core,
+                Err(error) => {
+                    fail(Err(format!("PrintToPdf 获取 WebView2 失败：{error}")));
+                    return;
+                }
+            };
+            let core: ICoreWebView2_7 = match core.cast() {
+                Ok(core) => core,
+                Err(error) => {
+                    fail(Err(format!("PrintToPdf 不受支持：{error}")));
+                    return;
+                }
+            };
+            let sender_for_handler = sender.clone();
+            let handler = PrintToPdfCompletedHandler::create(Box::new(move |error_code, ok| {
+                if let Some(sender) = sender_for_handler.as_ref() {
+                    let result = if error_code.is_ok() && ok {
+                        Ok(())
+                    } else {
+                        Err(format!("PrintToPdf 失败：{error_code:?}"))
+                    };
+                    let _ = sender.send(result);
+                }
+                Ok(())
+            }));
+            // A4 8.27×11.69 in + 20mm margin（v3 契约）；WebView2 单位是英寸。
+            let environment =
+                match unsafe { platform.environment().cast::<ICoreWebView2Environment6>() } {
+                    Ok(environment) => environment,
+                    Err(error) => {
+                        fail(Err(format!("PrintToPdf 打印设置不受支持：{error}")));
+                        return;
+                    }
+                };
+            let settings = match unsafe { environment.CreatePrintSettings() } {
+                Ok(settings) => settings,
+                Err(error) => {
+                    fail(Err(format!("PrintToPdf 创建打印设置失败：{error}")));
+                    return;
+                }
+            };
+            let margin_inches = 20.0 / 25.4;
+            if let Err(error) = unsafe {
+                settings
+                    .SetPageWidth(8.27)
+                    .and_then(|_| settings.SetPageHeight(11.69))
+                    .and_then(|_| settings.SetMarginTop(margin_inches))
+                    .and_then(|_| settings.SetMarginBottom(margin_inches))
+                    .and_then(|_| settings.SetMarginLeft(margin_inches))
+                    .and_then(|_| settings.SetMarginRight(margin_inches))
+            } {
+                fail(Err(format!("PrintToPdf 设置 A4 版式失败：{error}")));
+                return;
+            }
+            if let Err(error) = unsafe { core.PrintToPdf(&path_h, &settings, &handler) } {
+                if let Some(sender) = sender.as_ref() {
+                    let _ = sender.send(Err(format!("PrintToPdf 调用失败：{error}")));
+                }
+            }
+        })
+        .map_err(|error| format!("PrintToPdf 调度失败：{error}"))?;
+    Ok(())
 }
 
 pub fn run(start_hidden: bool) {
@@ -464,37 +812,17 @@ pub fn run(start_hidden: bool) {
         let _ = fs::remove_file(quit_marker_path());
     }
     #[cfg(windows)]
-    if let Ok(executable) = std::env::current_exe() {
-        let value = format!("\"{}\" --autostart", executable.display());
-        match deployment() {
-            Ok(deployment) => {
-                let run_name = format!("BeeCodeAI {deployment}");
-                let _ = hidden_command(OsStr::new("reg.exe"))
-                    .args([
-                        "add",
-                        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
-                        "/v",
-                        run_name.as_str(),
-                        "/t",
-                        "REG_SZ",
-                        "/d",
-                        &value,
-                        "/f",
-                    ])
-                    .status();
-            }
-            Err(error) => eprintln!("BeeCodeAI desktop: {error}; 跳过开机自启注册"),
-        }
-    }
+    write_autostart_registry();
     tauri::Builder::default()
         .manage(PrintState::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
         }))
         .setup(move |app| {
-            // 窗口在 Rust 侧创建（config windows 为空）：GUI harness 下 tauri-driver 用
-            // WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS 注入 WebView2 调试端口，必须追加到
-            // additional_browser_args；生产不设该 env，行为与默认一致。
+            // 窗口在 Rust 侧创建（config windows 为空）。WebView2 要求共享同一 data directory
+            // 的实例使用相同浏览器参数，所以 main/link/print 统一经 additional_browser_args()
+            // 应用 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS；生产不设该 env，行为与默认一致。
+            #[allow(unused_mut)]
             let mut window_builder =
                 tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
                     .title("BeeCodeAI")
@@ -502,10 +830,9 @@ pub fn run(start_hidden: bool) {
                     .min_inner_size(360.0, 480.0)
                     .resizable(true)
                     .center();
-            if let Ok(extra) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
-                if !extra.trim().is_empty() {
-                    window_builder = window_builder.additional_browser_args(&extra);
-                }
+            #[cfg(windows)]
+            if let Some(extra) = additional_browser_args() {
+                window_builder = window_builder.additional_browser_args(&extra);
             }
             // 仅 devtools/harness 构建：注入初始路由便于真机截图；
             // 生产构建该分支不编译（且生产不设该 env），绝不注入。
@@ -530,6 +857,13 @@ pub fn run(start_hidden: bool) {
             }
             if !start_hidden {
                 std::thread::spawn(|| {
+                    #[cfg(windows)]
+                    if let Err(error) = ensure_daemon_seed() {
+                        if let Ok(mut startup) = startup_error().lock() {
+                            *startup = Some(error);
+                        }
+                        return;
+                    }
                     if let Err(error) = start_configured_daemon() {
                         if let Ok(mut startup) = startup_error().lock() {
                             *startup = Some(error);
@@ -586,6 +920,10 @@ pub fn run(start_hidden: bool) {
             stop_daemon,
             restart_daemon,
             quit_daemon,
+            update::update_status,
+            update::update_check,
+            update::update_download,
+            update::update_apply,
             save_file,
             download_file,
             open_webview,
@@ -595,4 +933,18 @@ pub fn run(start_hidden: bool) {
         ])
         .run(tauri::generate_context!())
         .expect("error while running BeeCodeAI desktop");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn daemon_cli_working_directory_exists() {
+        assert!(super::daemon_cli_working_directory().is_dir());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn install_hook_timeout_is_within_velopack_window() {
+        assert!(super::INSTALL_HOOK_TIMEOUT < std::time::Duration::from_secs(30));
+    }
 }

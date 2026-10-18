@@ -37,13 +37,18 @@ export const NODE_VERSION = '24.21.0'
 const NODE_DIST_BASE = `https://registry.npmmirror.com/-/binary/node/v${NODE_VERSION}`
 /** Windows npm global prefix root; the same directory holds node.exe and the shims. */
 const WINDOWS_PREFIX = '$env:USERPROFILE\\.local'
+/**
+ * CodeBuddy CLI 固定版本：必须等于 @tencent-ai/agent-sdk 内置 cli/package.json 的版本（有测试断言），
+ * 随 SDK 升级一起 bump。install 命令与可更新判定都以此为准，不再跟随 npm latest。
+ */
+export const CODEBUDDY_CLI_VERSION = '2.168.2'
 const LATEST_VERSION_TTL_MS = 5 * 60 * 1000
 /** Failed lookups retry sooner than successful ones, so a network blip hides an update briefly. */
 const LATEST_VERSION_FAILURE_TTL_MS = 60 * 1000
 const KIMI_LATEST_URL = 'https://code.kimi.com/kimi-code/latest'
 const MIMO_INSTALLER_URL = 'https://mimo.xiaomi.com/install'
 
-interface NpmLatestSource {
+interface NpmVersionSource {
   pkg: string
   registry: string
   /**
@@ -51,17 +56,23 @@ interface NpmLatestSource {
    * the same runtime must use this tag explicitly; defaults to `latest`.
    */
   tag?: string
+  /** 固定版本；设置时不再联网查询 npm latest，直接作为唯一目标版本。 */
+  pinnedVersion?: string
 }
 
 /** DSH 把 rc/beta 发布到 npm `next`，`latest` 只留给正式版（当前还没有正式版）。 */
 const DEEPSEEK_HARNESS_NPM_TAG = 'next'
 
-/** Latest-version source for every runtime whose release is published to npm. */
-const NPM_LATEST_SOURCES: Partial<Record<InstallableToolId, NpmLatestSource>> = {
+/** Target-version source for every runtime whose release is published to npm. */
+const NPM_VERSION_SOURCES: Partial<Record<InstallableToolId, NpmVersionSource>> = {
   claude: { pkg: '@anthropic-ai/claude-code', registry: NPM_REGISTRY },
   codex: { pkg: '@openai/codex', registry: NPM_REGISTRY },
   opencode: { pkg: 'opencode-ai', registry: NPM_REGISTRY },
-  codebuddy: { pkg: '@tencent-ai/codebuddy-code', registry: NPM_REGISTRY },
+  codebuddy: {
+    pkg: '@tencent-ai/codebuddy-code',
+    registry: NPM_REGISTRY,
+    pinnedVersion: CODEBUDDY_CLI_VERSION,
+  },
   goose: { pkg: '@aaif/goose-acp', registry: GOOSE_REGISTRY },
   pi: { pkg: '@earendil-works/pi-coding-agent', registry: NPM_REGISTRY },
   deepseekharness: {
@@ -118,7 +129,7 @@ const POSIX_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
   claude: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force @anthropic-ai/claude-code@latest`,
   codex: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force @openai/codex@latest`,
   opencode: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force opencode-ai@latest`,
-  codebuddy: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force @tencent-ai/codebuddy-code@latest`,
+  codebuddy: `npm install --global --prefix "$HOME/.local" --registry=${NPM_REGISTRY} --force @tencent-ai/codebuddy-code@${CODEBUDDY_CLI_VERSION}`,
   goose: `npm install --global --prefix "$HOME/.local" --registry=${GOOSE_REGISTRY} --force @aaif/goose-acp@latest`,
   mimocode: 'curl -fsSL https://mimo.xiaomi.com/install | bash',
   qwencode:
@@ -133,7 +144,7 @@ const WINDOWS_INSTALL_COMMANDS: Record<InstallableToolId, string> = {
   claude: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @anthropic-ai/claude-code@latest`,
   codex: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @openai/codex@latest`,
   opencode: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force opencode-ai@latest`,
-  codebuddy: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @tencent-ai/codebuddy-code@latest`,
+  codebuddy: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${NPM_REGISTRY} --force @tencent-ai/codebuddy-code@${CODEBUDDY_CLI_VERSION}`,
   goose: `npm install -g --prefix "${WINDOWS_PREFIX}" --registry=${GOOSE_REGISTRY} --force @aaif/goose-acp@latest`,
   mimocode:
     "$script=Join-Path $env:TEMP 'mimo-install.ps1'; Invoke-WebRequest https://mimo.xiaomi.com/install.ps1 -OutFile $script; & $script; if ($LASTEXITCODE) { exit $LASTEXITCODE }",
@@ -326,8 +337,9 @@ export class ToolInstaller {
   }
 
   private async resolveLatestVersion(toolId: InstallableToolId): Promise<string | undefined> {
-    const source = NPM_LATEST_SOURCES[toolId]
+    const source = NPM_VERSION_SOURCES[toolId]
     if (source) {
+      if (source.pinnedVersion) return source.pinnedVersion
       const env = await this.dependencies.getEnvironment()
       const spec = source.tag ? `${source.pkg}@${source.tag}` : source.pkg
       const output = await this.dependencies.runCapture(

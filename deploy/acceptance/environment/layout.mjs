@@ -44,6 +44,7 @@ export async function createEnvironmentLayout({ repositoryRoot, environmentId })
     reportRoot,
     daemonDataRoot: resolve(environmentRoot, 'daemon'),
     attachmentRoot: resolve(environmentRoot, 'attachments'),
+    artifactsRoot: resolve(environmentRoot, 'artifacts'),
     fixtureRepoRoot: resolve(environmentRoot, 'fixture-repo'),
   }
   await mkdir(environmentRoot, { recursive: true, mode: 0o700 })
@@ -53,6 +54,7 @@ export async function createEnvironmentLayout({ repositoryRoot, environmentId })
       layout.reportRoot,
       layout.daemonDataRoot,
       layout.attachmentRoot,
+      layout.artifactsRoot,
       layout.fixtureRepoRoot,
     ].map((path) => mkdir(path, { recursive: true, mode: 0o700 })),
   )

@@ -159,6 +159,7 @@ export function buildWindowsDesktop(context, deployment, rawDir) {
 		);
 	return {
 		windowsSetupPath: join(windowsOutput, "beecodeai-windows-x64-setup.exe"),
+		windowsDesktopFeedDir: join(windowsOutput, "desktop-feed"),
 		windowsDesktopPath: join(
 			repoRoot,
 			"daemon",

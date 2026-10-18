@@ -6,7 +6,8 @@
 
 ## 前置
 
-- win11-test：Python 3.11+（本机 3.12）、pywin32/pywinauto/pyautogui/pyperclip/Pillow、VC++ x64 runtime。
+- win11-test：Python 3.11+（本机 3.12）、pywin32/pywinauto/pyautogui/pyperclip/Pillow/pypdf、VC++ x64 runtime。
+  （pypdf 用于 PDF 落盘断言：raw scan 扫不到压缩后的 /MediaBox 时解析页尺寸。）
 - winops 只读引用：把 winops 包拷到 Windows（如 C:\Users\winadmin\winops），脚本用 PYTHONPATH 引用；不要改 winops 仓库。
 - session 1 已激活（console winadmin 1；断开用 tscon 1 /dest:console），桌面 unlocked/awake。
 - app 可见启动（不要 --autostart，否则窗口在托盘、UIA 找不到）；启动前只结束被测部署的进程（按 %BEECODEAI_APP_EXE% 精确匹配 exe 路径），不要 taskkill /IM 全杀（会误杀 v6 等同镜像部署）。
@@ -15,21 +16,26 @@
 
 ## 运行
 
-在 session 1 里经计划任务 /IT 运行（见同目录 run.cmd）。示例：
+在 session 1 里经计划任务 /IT 运行（见同目录 run.cmd）。t5 分 Run A/Run B 两次跑，**每次都由 run.cmd 重启 app**；app 进程 env 在启动时固定，harness env 必须 start 前设好，不能在同一进程里先跑 entry 后跑 harness。
 
-    @echo off
-    powershell -NoProfile -Command "Get-Process beecodeai-desktop -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '%BEECODEAI_APP_EXE%' } | Stop-Process -Force"
-    timeout /t 2 /nobreak >nul
-    set WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-renderer-accessibility
-    start "" "%LOCALAPPDATA%\BeeCodeAI-t4gui\beecodeai-desktop.exe"
-    timeout /t 16 /nobreak >nul
-    set PYTHONPATH=C:\Users\winadmin\winops
-    python acceptance.py --phase t5 --out C:\Users\winadmin\winops-acceptance\out\t5 ^
-      --app-exe "%LOCALAPPDATA%\BeeCodeAI-t4gui\beecodeai-desktop.exe" ^
-      --server-url http://127.0.0.1:39339 --email ... --password ...
-    echo EXIT=%ERRORLEVEL%
+    set BEECODEAI_EMAIL=... & set BEECODEAI_PASSWORD=...
 
+    rem Run A 真实入口：打印预览证据（不设 harness env）
+    set WINOP_PDF_MODE=entry
+    run.cmd t5
+    rem 产物：out\t5-entry\（run.json / actions.jsonl / 截图）
+
+    rem Run B harness 落盘门禁：run.cmd 在 start 前设 BEECODEAI_DESKTOP_HARNESS_SAVE_DIR
+    set WINOP_PDF_MODE=harness
+    run.cmd t5
+    rem 产物：out\t5-harness\pdf\t5-export.pdf + run.json
+
+- t5/all 必须显式给 `WINOP_PDF_MODE`（entry|harness），否则 run.cmd 直接退出 2（不静默跳过 PDF 门禁）；t4 不需要。
+- Run A 启动前 `BEECODEAI_DESKTOP_HARNESS_SAVE_DIR` 必须为空；Run B 必须指向本轮 out（run.cmd 自动设成 `<WINOP_OUT>\pdf`）。
+- 也可直接用 acceptance.py，但必须保证 app 本轮启动时已带/不带 `BEECODEAI_DESKTOP_HARNESS_SAVE_DIR`。
 - T4 增加 --config-code；--app-exe 用于推导 .quit marker（app 安装目录）；--run-entry 默认 "BeeCodeAI t4gui"。
+- `--pdf-mode` 对 `--phase t5/all` 必填：`entry` 只拍打印预览（t5-export-dialog 为 required，t5-export-pdf skip）；`harness` 断言 `<out>/pdf/t5-export.pdf`（t5-export-pdf 为 required，t5-export-dialog skip）。
+- Run B 需要产品含 P1a：Windows 下 `BEECODEAI_DESKTOP_HARNESS_SAVE_DIR` 存在时 `print_export_html` 走 WebView2 `PrintToPdf` 写固定 `t5-export.pdf`（A4）；env 未设置的 release 构建 Run B 必 fail，不能当 PDF 证据。
 - 探索控件：python acceptance.py --phase dump --out <dir>。
 
 ## 产物与判定
@@ -40,6 +46,7 @@
   - required 非 pass（含缺失）→ run.json.result=fail，进程 exit 1；
   - optional 缺失/未实现 → 记 skip，不影响 result。
 - 判定优先级：run.json.result 与 exit code 是门禁；截图与 actions.jsonl 是证据。
+- 取证用的 `<out>` 保留到验收通过：`actions.jsonl` 是过程记录，不替代逐步截图；送审时内联关键步骤图，验收前不要清 out。
 
 ## 口径
 
@@ -47,6 +54,8 @@
 - enabled 检查在 invoke 之前、try 之外：disabled 直接 fail，不用坐标点 disabled 按钮。
 - 坐标点击仅当 raw.invoke 抛异常时兜底，且 before/after 截图。
 - 截图是屏幕区域截图，会被其他窗口遮挡；操作前 activate()。原生对话框单独 find_window + 单独截图。
+- shot() 先判尺寸/校验再保存；`wait_for` 等不到即 Fail；`wait_rendered` 轮询窗口画面直到稳定（打印预览约 1.7s 才渲染），避免拍到白窗。每次重试重新等。
+- per-entity 断言：断言某台 computer 的某行时，截图必须**同屏包含实体头**（名称/ID/在线状态）与目标行；裁剪出的单行不能证明它属于哪台实体。
 
 ## 已知坑（实测）
 
@@ -58,5 +67,11 @@
 - .quit marker 在安装目录（app_root() = exe 父目录），manual 打开会清除它；验完不要再启动 app。
 - T5「导出 PDF」/「访问网页」入口在预览的「更多操作」popover 里，不在工具栏。
 - t5-link 走 openLink → open_webview（内嵌窗口）；系统浏览器走 openLinkInBrowser → open_external。
-- t5-external-embedded 当前为产品 bug（open_webview 未建窗），记 fail。
-- 系统浏览器真实入口：「我的→智能体→验收 CodeBuddy→模型字段→内置模型 tab→登录/切换 CodeBuddy→国内站/国际站」；当前 open_external 未弹出 Edge，属产品 bug，记 fail（不是入口隐藏、不是 skip/gap）。
+- t5-external-embedded 判据：期望 URL 从被点的 `t5-link` 元素 value 读（UIA Value=href）；窗口按 app pid + title=host 匹配；Document 文本命中品牌/登录文本（非错误页）。Server root 的错误 JSON（MethodNotFound）判 fail。
+- **Windows 打印预览**：`打印导出` 窗口里是 Chromium 打印预览，控件不经 UIA 暴露；release 包里 `harness_save_dir()` 被 cfg 编掉，且产品在 `print_ready` 后约 3s 自动关窗（预览 ~1.7s 才出来，用户只剩约 2.4s）——这是产品缺陷，由 44193 修关窗；因此 PDF 落盘门禁走 P1a harness（`BEECODEAI_DESKTOP_HARNESS_SAVE_DIR` 门控的 WebView2 `PrintToPdf`），真实入口只作对话框截图证据。
+- 系统浏览器真实入口：「我的→智能体→验收 CodeBuddy→模型字段→内置模型 tab→登录/切换 CodeBuddy→国内站」。
+  - 判据是 **Edge 地址栏(active tab) URL**，不是顶层窗口差集：Edge 已在运行时 open_external 复用窗口、只开新标签，不产生新顶层窗口（44193 漏检）。
+  - 国内站 authUrl host=www.codebuddy.cn、path=/login/（2026-10-18 win11-test 实测：Edge 155.0.4283.45 地址栏 + Edge History）。state 每次是新 UUID →「点击前后 URL 不同」是可靠因果信号；detail 记录完整 URL。
+  - Edge 地址栏：UIA Edit，name「地址和搜索栏」（本机 auto_id view_1017）；页面 Document 不在 UIA 树，无 Document fallback。新增 msedge 进程多为 --type=renderer，只作佐证（creation time ≥ 点击时间）。
+  - 验收环境前置：win11-test 默认浏览器 ProgId = MSEdgeHTM。
+- winops 的 UIA/EnumWindows 只能看 **session 1**：ssh 登录落在 session 0（Services），直接 ssh 跑探针看不到 app/Edge 窗口；探针要走计划任务 /IT 进 session 1（与 run.cmd 相同）。

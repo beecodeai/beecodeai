@@ -18,7 +18,7 @@ npm --prefix deploy/acceptance ci
 node deploy/build-all.mjs --deployment <代号>
 ```
 
-演示等不需要 Windows 首次安装器的场景，构建与打包两步都加 `--skip-windows-desktop`：跳过 Windows 桌面安装器（NSIS Setup）与 `windows-x64-setup` target，保留 `windows-x64` 裸 daemon（已装 Windows 机器的 hostSync 就地升级不受影响）。不带参数时企业包行为不变。
+演示等不需要 Windows 首次安装器的场景，构建与打包两步都加 `--skip-windows-desktop`：跳过 Windows 桌面安装器（Velopack Setup）与 `windows-x64-setup` target，保留 `windows-x64` 裸 daemon（已装 Windows 机器的 hostSync 就地升级不受影响）。不带参数时企业包行为不变。
 
 ```bash
 node deploy/build-all.mjs --deployment demo --skip-windows-desktop
@@ -35,7 +35,7 @@ node deploy/build-desktop.mjs --deployment <代号>
 node deploy/build-app.mjs --deployment <代号>
 ```
 
-Daemon target 可选 `linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`macos-arm64`。Linux/macOS target 会用 `cargo zigbuild --target <triple> --release --no-default-features` 构建 headless host 并注入 `BEECODEAI_BUILD_ID`（macOS 另注入 `MACOSX_DEPLOYMENT_TARGET=13.0`，并要求 **zig 0.15.x**：按 `BEECODEAI_ZIG` → `CARGO_ZIGBUILD_ZIG_COMMAND` → PATH `zig` 顺序解析，显式设前两者任一即可；默认 python-ziglang 0.17 会产出 macOS minos 15.0，13/14 起不来）；`cargo-zigbuild`、`zig` 与对应 rust target 任一缺失都明确失败，不跳过 host。每次入口都会清空根 `dist/`，分别构建的结果不能在同一目录累积。`build-daemon.mjs` 产出部署无关的裸 daemon（Windows target 不含 Setup）；`build-desktop.mjs --deployment <代号>` 单独构建该代号的 Windows Desktop 与 `beecodeai-windows-x64-setup.exe`（部署代号烧进 Desktop 的 Tauri identity 与 NSIS 包），用 `BEECODEAI_BUILD_ID` 复用同一 Build ID。构建期会临时改写 `src-tauri/tauri.conf.json` 写入该代号的 productName/identifier，并在结束（含失败）后还原，因此同一 checkout 上不同代号的 Desktop 构建必须串行，不能并发。
+Daemon target 可选 `linux-x64`、`linux-arm64`、`windows-x64`、`macos-x64`、`macos-arm64`。Linux/macOS target 会用 `cargo zigbuild --target <triple> --release --no-default-features` 构建 headless host 并注入 `BEECODEAI_BUILD_ID`（macOS 另注入 `MACOSX_DEPLOYMENT_TARGET=13.0`，并要求 **zig 0.15.x**：按 `BEECODEAI_ZIG` → `CARGO_ZIGBUILD_ZIG_COMMAND` → PATH `zig` 顺序解析，显式设前两者任一即可；默认 python-ziglang 0.17 会产出 macOS minos 15.0，13/14 起不来）；`cargo-zigbuild`、`zig` 与对应 rust target 任一缺失都明确失败，不跳过 host。每次入口都会清空根 `dist/`，分别构建的结果不能在同一目录累积。`build-daemon.mjs` 产出部署无关的裸 daemon（Windows target 不含 Setup）；`build-desktop.mjs --deployment <代号>` 单独构建该代号的 Windows Desktop 与 `beecodeai-windows-x64-setup.exe`（部署代号烧进 Desktop 的 Tauri identity 与 Velopack packId/feed），用 `BEECODEAI_BUILD_ID` 复用同一 Build ID。构建期会临时改写 `src-tauri/tauri.conf.json` 写入该代号的 productName/identifier，并在结束（含失败）后还原，因此同一 checkout 上不同代号的 Desktop 构建必须串行，不能并发。
 
 ## 开源构建
 
@@ -77,7 +77,7 @@ dist/
     dev.apk
 ```
 
-Linux 与 macOS 输出同时含 `beecodeai`（daemon）与 `beecodeai-desktop`（headless Rust host）的压缩包（x64/arm64 都含）。Windows 输出两个产物：`beecodeai-windows-x64.exe`（裸 daemon，供 hostSync 原地升级）与 `beecodeai-windows-x64-setup.exe`（NSIS 安装器，供首次安装）。`build-daemon.mjs --target windows-x64` 只发布裸 daemon 条目；只有 `build-desktop.mjs` / `build-all` 才附 `windows-x64-setup` 条目。`dist/daemon/metadata.json` 是发布目录 `/dl/<buildId>/` 的唯一元数据（原 manifest.json/audit.json 已合并）：`schemaVersion=1`，`targets`/`apps` 的 `file` 一律为 ASCII 逻辑名，中文名放在 `displayName`（供 `/dl` 下载响应设置 `Content-Disposition`），构建期断言 `file` 只含 `[A-Za-z0-9._-]`；Linux/macOS target 的 `metadata.targets[].desktop` 记录包内 host 的 `{file, sha256, size, buildId, arch}`，打包后用 `tar -tzf` / `unzip -Z1` 断言归档确实含 `beecodeai-desktop`；构建期 audit 不进入发布目录。
+Linux 与 macOS 输出同时含 `beecodeai`（daemon）与 `beecodeai-desktop`（headless Rust host）的压缩包（x64/arm64 都含）。Windows 输出两个产物：`beecodeai-windows-x64.exe`（裸 daemon，供 hostSync 原地升级）与 `beecodeai-windows-x64-setup.exe`（Velopack 安装器，供首次安装）。`build-daemon.mjs --target windows-x64` 只发布裸 daemon 条目；只有 `build-desktop.mjs` / `build-all` 才附 `windows-x64-setup` 条目。`dist/daemon/metadata.json` 是发布目录 `/dl/<buildId>/` 的唯一元数据（原 manifest.json/audit.json 已合并）：`schemaVersion=1`，`targets`/`apps` 的 `file` 一律为 ASCII 逻辑名，中文名放在 `displayName`（供 `/dl` 下载响应设置 `Content-Disposition`），构建期断言 `file` 只含 `[A-Za-z0-9._-]`；Linux/macOS target 的 `metadata.targets[].desktop` 记录包内 host 的 `{file, sha256, size, buildId, arch}`，打包后用 `tar -tzf` / `unzip -Z1` 断言归档确实含 `beecodeai-desktop`；构建期 audit 不进入发布目录。
 
 ## 企业离线包发布
 
@@ -106,11 +106,11 @@ Server 镜像发布后检查入口 HTML、静态资源和 Server Public URL 配�
 
 ## Daemon 安装
 
-Windows Setup 必须在固定工具链构建机上生成：cargo-xwin 镜像 `ghcr.io/rust-cross/cargo-xwin@sha256:9856b895265d4966f212228ba64802cf89337e2a2a537aa2533c1b8784cbc81b`（rustc/cargo 1.89.0、cargo-xwin 0.23.1、Clang 19.1.7）和 NSIS 3.10；构建脚本会拒绝版本漂移，并把工具链记录写入 Windows Desktop manifest。正式入口使用 `cargo-xwin` runner 交叉构建 MSVC target。验收机不安装这些开发工具，只运行生成的 Setup。
+Windows Setup 必须在固定工具链构建机上生成：cargo-xwin 镜像 `ghcr.io/rust-cross/cargo-xwin@sha256:9856b895265d4966f212228ba64802cf89337e2a2a537aa2533c1b8784cbc81b`（rustc/cargo 1.89.0、cargo-xwin 0.23.1、Clang 19.1.7）与 Velopack vpk 1.3.39-g8d2844f（dotnet tool，安装到仓库内 .toolchain/vpk/，`BEECODEAI_VPK` 可覆盖）；构建脚本会拒绝版本漂移，并把工具链记录写入 Windows Desktop audit（vpkVersion、stage、feed）。`vpk pack` 的 `--packVersion` 可用 `--pack-version <x.y.z>` 或 `BEECODEAI_PACK_VERSION` 覆盖（缺省由 buildId 单调映射），用于产出 A/B 两个 feed 做升级验收。正式入口使用 `cargo-xwin` runner 交叉构建 MSVC target。验收机不安装这些开发工具，只运行生成的 Setup。
 
 Linux/macOS 解压对应平台压缩包后执行；Windows 首次安装运行 `beecodeai-windows-x64-setup.exe`（界面下载保存为 `艺爪编程安装程序-<buildId>.exe`），已装机器升级由 hostSync 使用 `beecodeai-windows-x64.exe`。
 
-Server 在根路径托管生成的一行安装入口 `/install.sh`（与制品目录 `/dl/` 分离）：Server 用 TS 解析最新 `metadata.json`，把 serverUrl、buildId、部署代号和各平台包的 file+SHA-256 烧进脚本；脚本只认平台、下载、校验、整包解压（Linux/macOS 同时解出 `beecodeai` 与 `beecodeai-desktop`）后交给 `daemon install`，非 root 时由 CLI 自行 sudo/su 提权重入。Windows 自动化用 `/install.ps1`（烧入 serverUrl/buildId，按 metadata 中 target=`windows-x64-setup` 挑 `beecodeai-windows-x64-setup.exe`，校验 SHA-256 后以 `/S --config` 静默安装；hostSync 的裸 daemon 升级不走此入口）。
+Server 在根路径托管生成的一行安装入口 `/install.sh`（与制品目录 `/dl/` 分离）：Server 用 TS 解析最新 `metadata.json`，把 serverUrl、buildId、部署代号和各平台包的 file+SHA-256 烧进脚本；脚本只认平台、下载、校验、整包解压（Linux/macOS 同时解出 `beecodeai` 与 `beecodeai-desktop`）后交给 `daemon install`，非 root 时由 CLI 自行 sudo/su 提权重入。Windows 自动化用 `/install.ps1`（烧入 serverUrl/buildId，按 metadata 中 target=`windows-x64-setup` 挑 `beecodeai-windows-x64-setup.exe`，校验 SHA-256 后以 `--silent` 静默安装（不打开 Desktop），再执行 `daemon install --config <配置码> --no-start` 完成 enrollment；hostSync 的裸 daemon 升级不走此入口）。
 
 Linux/macOS：
 
@@ -130,20 +130,21 @@ Windows 图形安装：双击下载得到的 `艺爪编程安装程序-<buildId>
 Windows 无人值守安装：
 
 ```powershell
-.\艺爪编程安装程序-<buildId>.exe /S --config 'beecodeai_<Server 生成的配置码>'
+.\艺爪编程安装程序-<buildId>.exe --silent
+& "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai.exe" daemon install --deployment <代号> --no-start --config 'beecodeai_<Server 生成的配置码>' --host-executable "$env:LOCALAPPDATA\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe"
 ```
 
-`/S --config` 完成安装与配置写入（enrollment + `daemon-config.json`），注册 Scheduled Task 但**不启动服务**，也不打开 Desktop 界面；服务由桌面端打开或显式 `daemon start` 启动。仅使用 `/S` 时，已有有效配置保持字节不变，任务保持启用但未启动；全新机器保持未配置，Daemon Scheduled Task 被禁用，Desktop 配置入口仍可用。普通窗口关闭只隐藏到托盘，“彻底退出”会停止后台 Daemon 并关闭登录自启。
+`--silent` 由 Velopack Setup 完成安装（不打开 Desktop；安装 hook 注册 Scheduled Task、写 HKCU Run 自启并把 daemon seed 复制到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`）；随后 `daemon install --config` 写入配置（enrollment + ``daemon-config.json`），注册 Scheduled Task 但**不启动服务**，也不打开 Desktop 界面；服务由桌面端打开或显式 `daemon start` 启动。仅使用 `--silent` 时，已有有效配置保持字节不变，任务保持启用但未启动；全新机器保持未配置，Daemon Scheduled Task 被禁用，Desktop 配置入口仍可用。普通窗口关闭只隐藏到托盘，“彻底退出”会停止后台 Daemon 并关闭登录自启。
 
 Linux/macOS 的官方保配置升级入口是重跑完整安装包；Windows 首次安装用 `beecodeai-windows-x64-setup.exe`，已装机器由 root host 通过 hostSync 下载 `beecodeai-windows-x64.exe` 原地替换 Daemon 二进制（不重跑 Setup、不弹 UAC）。不支持手工覆盖单个 Daemon 二进制，以免跳过服务定义、Desktop 和安装器的同步更新。Windows Setup 全程在当前用户态运行（`RequestExecutionLevel user`）、不触发 UAC；开机自启 Scheduled Task 归当前用户所有，因此 hostSync 升级在任务定义漂移或被删时，可在普通权限下自动重新注册，无需管理员。
 
-Windows Scheduled Task 归**创建它的 logon session** 所有：同一用户的不同会话也无权覆盖/删除对方创建的任务。典型触发是「SSH/RMM 在 session 0 静默安装（`/S --config`）后，用户又到桌面 session 1 粘贴配置码保存」——`schtasks /Create /F` 会返回「拒绝访问」，`daemon install` 据此给出带任务名的可操作错误。处置：在创建它的会话执行 `schtasks /Delete /TN "BeeCodeAI Daemon <代号>" /F` 后重试，或直接在目标会话重新安装。
+Windows Scheduled Task 归**创建它的 logon session** 所有：同一用户的不同会话也无权覆盖/删除对方创建的任务。典型触发是「SSH/RMM 在 session 0 静默安装（`--silent` + `daemon install --config`）后，用户又到桌面 session 1 粘贴配置码保存」——`schtasks /Create /F` 会返回「拒绝访问」，`daemon install` 据此给出带任务名的可操作错误。处置：在创建它的会话执行 `schtasks /Delete /TN "BeeCodeAI Daemon <代号>" /F` 后重试，或直接在目标会话重新安装。
 
 **Windows 安装器与 hostSync 升级都不管理防火墙**：Daemon 只绑 loopback、经反向隧道出站，不需要入站规则。`083d0f39` 之前的旧版 Setup 曾创建带 `LocalPort 9690` 的入站规则，属历史遗留，已不再由安装器创建或删除；有这些旧规则的机器由运维用管理员 PowerShell 清理。
 
-Windows 安装到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`，由当前用户 Scheduled Task `BeeCodeAI Daemon <代号>` 在登录后启动 native host；Daemon、Worker 和 Runtime 子进程由 Job Object 回收。卸载使用 Windows“应用和功能”中对应的 `艺爪编程 <代号>` 入口，停止并删除任务、Desktop 和日志，但保留 `%USERPROFILE%\.beecodeai-<代号>`。**同一个安装目录只属于一个部署代号**：Setup 在拷贝文件前读取目录内的 `deployment` 标记，若属于其他代号则弹窗明确拒绝（不静默覆盖）；同代号重装/升级不受影响。同机多部署安装到各自的 `BeeCodeAI-<代号>` 目录。安装与卸载的 daemon 侧动作（注册 Scheduled Task、配置写入）统一委托 `beecodeai.exe daemon install --no-start|uninstall`；`deployment` 标记由安装器在目录切换后直接写入，不依赖该命令成功。安装阶段不启动服务、不等健康。NSIS 先把新文件解压到同卷暂存目录 `BeeCodeAI-<代号>.staging`，校验暂存二进制 Build ID 后用两次同卷目录 rename 完成切换（固定目录 → `.old`，暂存 → 固定目录），失败把 `.old` 改回；成功后删除 `.old`，不保留历史版本、不使用链接。NSIS 只负责解压、切换与 Run/ARP/快捷方式，全程在当前用户态完成（`RequestExecutionLevel user`）、不触发 UAC。Desktop「保存并重启」与 hostSync 升级都不修改防火墙。
+Windows 桌面（Velopack）安装到 `%LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>`，包含 `current\`（应用文件）、`packages\`（已下载 nupkg）与 `Update.exe`，**没有 `BeeCodeAI.exe` stub**；Daemon 与 seed 在稳定目录 `%LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai.exe`（首装从 `current\daemon\beecodeai.exe` 复制，已存在则保留），`logs\`、`.quit`、Scheduled Task XML 备份都写在 Daemon 目录内。由当前用户 Scheduled Task `BeeCodeAI Daemon <代号>` 在登录后以 `%LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe --daemon-host` 启动 native host；Daemon、Worker 和 Runtime 子进程由 Job Object 回收。安装全程在当前用户态完成、不触发 UAC（Velopack Setup 零提权）。更新只替换 `current\`（`Update.exe` 原子切换），**不触碰** `%LOCALAPPDATA%\BeeCodeAI-<代号>` 的 Daemon 目录，daemon 升级仍由 hostSync 单独负责。卸载经 Windows“应用和功能”或 Setup 卸载入口：删除 HKCU Run 自启、执行 `daemon uninstall`（失败回退 `schtasks /Delete /TN "BeeCodeAI Daemon <代号>" /F`），保留 `%USERPROFILE%\.beecodeai-<代号>` 数据目录。同机多部署各有独立的 `BeeCodeAI-Desktop-<代号>` 与 `BeeCodeAI-<代号>` 目录。Desktop「保存并重启」与 hostSync 升级都不修改防火墙。
 
-**Windows 部署代号解析**：CLI `beecodeai daemon <子命令>` 按 **`BEECODEAI_ENV` → 安装目录 `deployment` 标记 → 安装目录名 `BeeCodeAI-<代号>`** 解析；桌面端 native host 按 **`deployment` 标记 → `BEECODEAI_ENV` → 安装目录名** 解析（桌面端以安装目录自身身份为准，避免被陈旧机器级 env 误导）。`deployment` 标记由安装器在目录切换后直接写入（纯代号、无 BOM、无换行）；标记与目录名都能解析且不一致时明确报错，不猜测；exe 不在 `BeeCodeAI-<代号>` 目录内时必须显式指定 `--deployment` 或 `BEECODEAI_ENV`。安装时 `daemon install` 失败不中断安装，但会把子进程输出写入 `%TEMP%\beecodeai-install-<buildId>.log` 供诊断。
+**Windows 部署代号解析**：桌面与 native host 以编译期烧入的 `BEECODEAI_DEPLOYMENT` 为主要身份（Velopack 的 `current` 目录名不可推导），dev/test 可用 `--deployment <代号>` 覆盖；机器级 `BEECODEAI_ENV` 仅作兼容，与编译期不一致时明确报错、拒绝启动，绝不静默读错数据根。CLI `beecodeai daemon <子命令>` 保持 **`BEECODEAI_ENV` → 安装目录 `deployment` 标记 → 安装目录名 `BeeCodeAI-<代号>`**。`deployment` 标记由安装 hook 在复制 daemon seed 时写入 Daemon 目录（纯代号、无 BOM、无换行）；标记与目录名都能解析且不一致时明确报错，不猜测。安装时 `daemon install` 失败不中断安装，但会把子进程输出写入 `%LOCALAPPDATA%\BeeCodeAI-<代号>\logs\install-hook.log` 供诊断。
 
 重跑安装时若同名 Scheduled Task 的定义指向旧安装目录等发生漂移，`daemon install` 会先停止任务再重新注册收敛到当前目录；定义一致则不重复注册（`daemon install` 结果的 `taskRegistered` 为 false）。
 

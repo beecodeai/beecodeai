@@ -15,7 +15,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 
 同名同版本的组件只列一次。
 
-## npm 依赖（654 个）
+## npm 依赖（655 个）
 
 ### MIT（543）
 
@@ -104,7 +104,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `@shikijs/types@4.2.0`
 - `@shikijs/vscode-textmate@10.0.2`
 - `@stablelib/base64@1.0.1`
-- `@tencent-ai/agent-sdk@0.3.250`
+- `@tencent-ai/agent-sdk@0.3.282`
 - `@tiptap/core@3.27.0`
 - `@tiptap/extension-blockquote@3.27.0`
 - `@tiptap/extension-bold@3.27.0`
@@ -620,10 +620,10 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `yaml@2.9.1`
 - `zod-to-json-schema@3.25.2`
 
-### Apache-2.0（23）
+### Apache-2.0（24）
 
-- `@agentclientprotocol/sdk@0.25.1`
 - `@agentclientprotocol/sdk@1.4.0`
+- `@agentclientprotocol/sdk@1.7.0`
 - `@chevrotain/types@11.1.2`
 - `@e965/xlsx@0.20.3`
 - `@qwen-code/sdk@0.1.8`
@@ -645,6 +645,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `pdfjs-dist@4.10.38`
 - `signal-polyfill@0.2.2`
 - `typescript@6.0.3`
+- `uuidv7@1.2.1`
 
 ### BlueOak-1.0.0（11）
 
@@ -1106,6 +1107,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `tauri@2.11.5`
 - `utf8_iter@1.0.4`
 - `uuid@1.24.1`
+- `velopack@1.3.39-g8d2844f`
 - `window-vibrancy@0.6.0`
 - `wry@0.55.1`
 - `zeroize@1.9.1`

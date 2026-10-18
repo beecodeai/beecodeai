@@ -23,20 +23,17 @@ function Test-DaemonHealth {
   catch { return $false }
 }
 
-function Invoke-Setup([string]$path, [string]$failurePhase = '', [string]$daemonInstallConfig = '') {
+function Invoke-Setup([string]$path) {
   if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Setup is missing: $path" }
-  $previousFailure = $env:BEECODEAI_INSTALL_FAIL_PHASE
-  try {
-    if ($failurePhase) { $env:BEECODEAI_INSTALL_FAIL_PHASE = $failurePhase }
-    else { Remove-Item Env:BEECODEAI_INSTALL_FAIL_PHASE -ErrorAction SilentlyContinue }
-    $arguments = @('/S')
-    if ($daemonInstallConfig) { $arguments += @('--config', $daemonInstallConfig) }
-    $process = Start-Process -FilePath $path -ArgumentList $arguments -Wait -PassThru -WorkingDirectory (Split-Path -Parent $path)
-    return $process.ExitCode
-  } finally {
-    if ($null -eq $previousFailure) { Remove-Item Env:BEECODEAI_INSTALL_FAIL_PHASE -ErrorAction SilentlyContinue }
-    else { $env:BEECODEAI_INSTALL_FAIL_PHASE = $previousFailure }
-  }
+  $process = Start-Process -FilePath $path -ArgumentList @('--silent') -Wait -PassThru -WorkingDirectory (Split-Path -Parent $path)
+  return $process.ExitCode
+}
+
+function Invoke-DaemonInstallConfig([string]$config) {
+  # Velopack Setup --silent 只安装；配置由 daemon install 写入（与 Server /install.ps1 同路径）。
+  $output = & (Join-Path $root 'beecodeai.exe') daemon install --deployment $Deployment --no-start --config $config --host-executable $hostExe 2>&1 | Out-String
+  if ($null -ne $output -and $output.Trim()) { Write-Verbose $output }
+  return $LASTEXITCODE
 }
 
 function Get-TaskOrNull {
@@ -44,7 +41,7 @@ function Get-TaskOrNull {
 }
 
 function Get-DesktopUiRunning {
-  $desktop = [IO.Path]::GetFullPath((Join-Path (Join-Path $env:LOCALAPPDATA "BeeCodeAI-$Deployment") 'beecodeai-desktop.exe'))
+  $desktop = [IO.Path]::GetFullPath($hostExe)
   return @(
     Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
       Where-Object {
@@ -95,10 +92,11 @@ function Assert-Configured([string]$path, [string]$daemonInstallConfig) {
 }
 
 function Assert-Installed([string]$buildId) {
-  $root = Join-Path $env:LOCALAPPDATA "BeeCodeAI-$Deployment"
   $daemon = Join-Path $root 'beecodeai.exe'
-  $desktop = Join-Path $root 'beecodeai-desktop.exe'
-  foreach ($path in @($daemon, $desktop)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Installed file is missing: $path" } }
+  $desktop = $hostExe
+  foreach ($path in @($daemon, $desktop, $velopackUpdate)) { if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Installed file is missing: $path" } }
+  # --noStub：Velopack 根目录不得有 BeeCodeAI.exe stub。
+  if (Test-Path -LiteralPath (Join-Path $desktopRoot 'BeeCodeAI.exe')) { throw 'Velopack desktop root unexpectedly contains an execution stub' }
   if ((& $daemon --version 2>$null | Out-String).Trim() -ne $buildId) { throw 'Installed daemon Build ID mismatch' }
   $runtimeVerificationHelp = (& $daemon daemon verify-runtime --help 2>$null | Out-String).Trim()
   if ($LASTEXITCODE -ne 0 -or -not $runtimeVerificationHelp.Contains('verify-runtime')) { throw 'Installed daemon Runtime verification CLI is unavailable' }
@@ -107,6 +105,7 @@ function Assert-Installed([string]$buildId) {
   $task = Get-TaskOrNull
   if ($null -eq $task) { throw 'Scheduled Task is missing after Setup' }
   if ([string]$task.Actions[0].Execute -notlike '*beecodeai-desktop.exe') { throw 'Scheduled Task host mismatch' }
+  if ([string]$task.Actions[0].Execute -notlike '*BeeCodeAI-Desktop-*') { throw 'Scheduled Task does not point at the Velopack current directory' }
   if ([string]$task.Settings.ExecutionTimeLimit -notin @('PT0S', '00:00:00')) { throw 'Scheduled Task has a finite execution limit' }
   if (Get-DesktopUiRunning) { throw 'Silent Setup opened the Desktop UI' }
   Assert-NoFirewallInboundRule
@@ -143,12 +142,25 @@ function Assert-NoFirewallInboundRule {
 }
 
 function Assert-Uninstalled([string]$markerName, [string]$markerValue) {
-  $root = Join-Path $env:LOCALAPPDATA "BeeCodeAI-$Deployment"
   $daemon = Join-Path $root 'beecodeai.exe'
-  if (Test-Path -LiteralPath $root) { throw 'BeeCodeAI installation root remains after uninstall' }
+  # 应用文件消失即可；Velopack uninstaller 自身（Update.exe）允许留在 packId 根下。
+  if (Test-Path -LiteralPath (Join-Path $desktopRoot 'current')) { throw 'Velopack desktop current 目录未删除' }
+  if (Test-Path -LiteralPath (Join-Path $desktopRoot 'packages')) { throw 'Velopack desktop packages 目录未删除' }
+  if (-not (Test-Path -LiteralPath $root)) { throw 'daemon 目录（BeeCodeAI-<代号>）被卸载删除，应保留' }
+  # deployment marker 由 daemon uninstall 删除（预期）；重装时 install hook 的 ensure_daemon_seed 重写。
+  $dataDir = Join-Path $env:USERPROFILE ".beecodeai-$Deployment"
+  if (-not (Test-Path -LiteralPath $dataDir)) { throw '部署数据目录 .beecodeai-<代号> 被卸载删除，应保留' }
+  $orphans = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+    $_.ExecutablePath -and (
+      [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq [IO.Path]::GetFullPath($daemon) -or
+      [IO.Path]::GetFullPath([string]$_.ExecutablePath) -ieq [IO.Path]::GetFullPath((Join-Path $desktopRoot 'current\beecodeai-desktop.exe'))
+    )
+  })
+  if ($orphans.Count -ne 0) { throw '卸载后仍有 BeeCodeAI 进程残留' }
   if ($null -ne (Get-TaskOrNull)) { throw 'Scheduled Task remains after uninstall' }
   if ((Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -Name "BeeCodeAI $Deployment" -ErrorAction SilentlyContinue)) { throw 'Run entry remains after uninstall' }
-  if (Test-Path -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BeeCodeAI $Deployment") { throw 'ARP entry remains after uninstall' }
+  $arpStale = @(Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | Where-Object { (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).DisplayName -like "*$Deployment*" })
+  if ($arpStale.Count -ne 0) { throw 'ARP entry remains after uninstall' }
   foreach ($rule in @(Get-NetFirewallRule -ErrorAction SilentlyContinue)) {
     foreach ($filter in @(Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue)) {
       if ([string]$filter.Program -and [IO.Path]::GetFullPath([string]$filter.Program) -ieq [IO.Path]::GetFullPath($daemon)) {
@@ -177,7 +189,7 @@ function Invoke-DaemonCli {
 function Invoke-BareCli([string]$executableName, [string]$arguments) {
   # 不设置 BEECODEAI_ENV 运行安装目录内的 exe，用于验证「裸调用」部署代号解析。
   $startInfo = [System.Diagnostics.ProcessStartInfo]::new()
-  $startInfo.FileName = Join-Path $root $executableName
+  if ($executableName -eq 'beecodeai-desktop.exe') { $startInfo.FileName = $hostExe } else { $startInfo.FileName = Join-Path $root $executableName }
   $startInfo.Arguments = $arguments
   $startInfo.UseShellExecute = $false
   $startInfo.CreateNoWindow = $true
@@ -230,6 +242,9 @@ $request = Read-Request
 $Deployment = [string]$request.deployment
 $TaskName = "BeeCodeAI Daemon $Deployment"
 $root = Join-Path $env:LOCALAPPDATA "BeeCodeAI-$Deployment"
+$desktopRoot = Join-Path $env:LOCALAPPDATA "BeeCodeAI-Desktop-$Deployment"
+$hostExe = Join-Path (Join-Path $desktopRoot 'current') 'beecodeai-desktop.exe'
+$velopackUpdate = Join-Path $desktopRoot 'Update.exe'
 $markerName = ".acceptance-marker-$([Guid]::NewGuid()).txt"
 $markerValue = [Guid]::NewGuid().ToString()
 $data = Join-Path $env:USERPROFILE ".beecodeai-$Deployment"
@@ -240,14 +255,6 @@ $originalConfig = Get-ConfigSnapshot $configPath
 $expectedConfigured = [bool]$originalConfig.present
 $evidence = [ordered]@{ target = $request.target; deployment = $Deployment; buildId = $request.buildId; phases = @() }
 try {
-  if ($request.failurePhase) {
-    if (@(Get-DaemonFirewallRules).Count -ne 0) { throw 'acceptance machine is not clean: BeeCodeAI firewall rule exists' }
-    $freshFailureExit = Invoke-Setup ([string]$request.setupPath) ([string]$request.failurePhase)
-    if ($freshFailureExit -eq 0) { throw 'fresh failure injection unexpectedly succeeded' }
-    if (@(Get-DaemonFirewallRules).Count -ne 0) { throw 'rollback did not remove the firewall rule created by a failed fresh install' }
-    $evidence.phases += @{ name = 'fresh-failure-firewall-rollback'; phase = $request.failurePhase; exitCode = $freshFailureExit }
-  }
-
   $exitCode = Invoke-Setup ([string]$request.setupPath)
   if ($exitCode -ne 0) { throw "clean Setup failed with exit code $exitCode" }
   Assert-ConfigSnapshot $configPath $originalConfig
@@ -261,19 +268,58 @@ try {
   $evidence.phases += @{ name = 'same-version-reinstall'; result = (Assert-Installed ([string]$request.buildId)) }
 
   if ($request.daemonInstallConfig) {
-    $configuredExit = Invoke-Setup ([string]$request.setupPath) '' ([string]$request.daemonInstallConfig)
+    $configuredExit = Invoke-Setup ([string]$request.setupPath)
     if ($configuredExit -ne 0) { throw "configured Setup failed with exit code $configuredExit" }
+    $installExit = Invoke-DaemonInstallConfig ([string]$request.daemonInstallConfig)
+    if ($installExit -ne 0) { throw "daemon install --config failed with exit code $installExit" }
     Assert-Configured $configPath ([string]$request.daemonInstallConfig)
     $expectedConfigured = $true
     Assert-TaskConfigurationState $true
     $evidence.phases += @{ name = 'configured-silent-install'; result = (Assert-Installed ([string]$request.buildId)) }
 
-    $beforeInvalidConfig = Get-ConfigSnapshot $configPath
-    $failedConfigExit = Invoke-Setup ([string]$request.setupPath) '' 'invalid-config'
+    # A9 失败用例：配置无效 / seed 缺失 / Setup 非零（+ Setup 文件缺失），均不改动现有配置。
+    $beforeA9 = Get-ConfigSnapshot $configPath
+    $failedConfigExit = Invoke-DaemonInstallConfig 'invalid-config'
     if ($failedConfigExit -eq 0) { throw 'invalid install config unexpectedly succeeded' }
-    Assert-ConfigSnapshot $configPath $beforeInvalidConfig
+    Assert-ConfigSnapshot $configPath $beforeA9
+
+    # seed 缺失：target 与 seed 一起移走（ensure_daemon_seed 只在 target 缺失时才读 seed），
+    # 并清空 hook 日志，避免旧 append 记录造成假通过。
+    $target = Join-Path $root 'beecodeai.exe'
+    $seed = Join-Path $desktopRoot 'current\daemon\beecodeai.exe'
+    $hookLog = Join-Path $root 'logs\install-hook.log'
+    $seedBackupDir = Join-Path $env:TEMP ("acceptance-seed-" + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path $seedBackupDir | Out-Null
+    if (Test-Path -LiteralPath $target) { Move-Item -LiteralPath $target -Destination (Join-Path $seedBackupDir 'target.exe') -Force }
+    if (Test-Path -LiteralPath $seed) { Move-Item -LiteralPath $seed -Destination (Join-Path $seedBackupDir 'seed.exe') -Force }
+    Remove-Item -LiteralPath $hookLog -Force -ErrorAction SilentlyContinue
+    try {
+      [void](Start-Process -FilePath $hostExe -ArgumentList @('--veloapp-install') -Wait -PassThru)
+      if (-not (Test-Path -LiteralPath $hookLog)) { throw 'missing-seed: install hook did not write install-hook.log' }
+      if ((Get-Content -Raw -LiteralPath $hookLog) -notmatch 'seed failed') { throw 'missing-seed did not log a seed failure' }
+    } finally {
+      if (Test-Path -LiteralPath (Join-Path $seedBackupDir 'target.exe')) { Move-Item -LiteralPath (Join-Path $seedBackupDir 'target.exe') -Destination $target -Force }
+      if (Test-Path -LiteralPath (Join-Path $seedBackupDir 'seed.exe')) { Move-Item -LiteralPath (Join-Path $seedBackupDir 'seed.exe') -Destination $seed -Force }
+    }
+
+    # Setup 退出码非零：一个退出码 7 的 .cmd 冒充 Setup。
+    $fakeSetup = Join-Path $env:TEMP 'acceptance-nonzero-setup.cmd'
+    Set-Content -LiteralPath $fakeSetup -Value '@exit /b 7' -Encoding ascii
+    try {
+      $nonZeroExit = Invoke-Setup $fakeSetup
+      if ($nonZeroExit -eq 0) { throw 'non-zero Setup unexpectedly succeeded' }
+    } finally {
+      Remove-Item -LiteralPath $fakeSetup -Force -ErrorAction SilentlyContinue
+    }
+
+    # Setup 文件缺失：Test-Path 明确失败（额外用例，不是第三例）。
+    $missingSetupFailed = $false
+    try { [void](Invoke-Setup (Join-Path $env:TEMP 'acceptance-missing-setup.exe')) } catch { $missingSetupFailed = $true }
+    if (-not $missingSetupFailed) { throw 'missing Setup unexpectedly succeeded' }
+
+    Assert-ConfigSnapshot $configPath $beforeA9
     Assert-TaskConfigurationState $expectedConfigured
-    $evidence.phases += @{ name = 'invalid-config-rollback'; exitCode = $failedConfigExit; result = (Assert-Installed ([string]$request.buildId)) }
+    $evidence.phases += @{ name = 'failure-cases'; invalidConfig = $failedConfigExit; missingSeed = $true; nonZeroSetup = $nonZeroExit; missingSetup = $true; result = (Assert-Installed ([string]$request.buildId)) }
   }
 
   if ($request.oldSetupPath) {
@@ -293,17 +339,6 @@ try {
       throw 'upgrade did not preserve daemon logs'
     }
     $evidence.phases += @{ name = 'upgrade'; oldBuildId = $oldBuild; logPreserved = $true; result = (Assert-Installed ([string]$request.buildId)) }
-  }
-
-  if ($request.failurePhase) {
-    $before = Get-FileHash -LiteralPath (Join-Path $root 'beecodeai.exe') -Algorithm SHA256
-    $beforeFailureConfig = Get-ConfigSnapshot $configPath
-    $failedExit = Invoke-Setup ([string]$request.setupPath) ([string]$request.failurePhase)
-    if ($failedExit -eq 0) { throw 'failure injection unexpectedly succeeded' }
-    $after = Get-FileHash -LiteralPath (Join-Path $root 'beecodeai.exe') -Algorithm SHA256
-    if ($before.Hash -ne $after.Hash) { throw 'rollback did not restore the previous daemon' }
-    Assert-ConfigSnapshot $configPath $beforeFailureConfig
-    $evidence.phases += @{ name = 'failure-rollback'; phase = $request.failurePhase; exitCode = $failedExit }
   }
 
   if (-not $expectedConfigured) {
@@ -405,12 +440,16 @@ try {
     if ($null -ne $previousEnv) { $env:BEECODEAI_ENV = $previousEnv }
   }
 
-  $uninstaller = Join-Path $root 'uninstall.exe'
-  $uninstall = Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait -PassThru -WorkingDirectory $root
+  $uninstall = Start-Process -FilePath $velopackUpdate -ArgumentList @('--uninstall') -Wait -PassThru -WorkingDirectory $desktopRoot
   if ($uninstall.ExitCode -ne 0) { throw "uninstall failed with exit code $($uninstall.ExitCode)" }
   Assert-Uninstalled $markerName $markerValue
   Restore-ConfigSnapshot $configPath $originalConfig
   $evidence.phases += @{ name = 'uninstall'; result = 'ok' }
+
+  # A8：卸载后重装可用。
+  $reinstallExit = Invoke-Setup ([string]$request.setupPath)
+  if ($reinstallExit -ne 0) { throw "reinstall after uninstall failed with exit code $reinstallExit" }
+  $evidence.phases += @{ name = 'reinstall-after-uninstall'; result = (Assert-Installed ([string]$request.buildId)) }
   $evidence.ok = $true
 } catch {
   $evidence.ok = $false

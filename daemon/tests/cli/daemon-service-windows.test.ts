@@ -1,6 +1,6 @@
 import { rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createWindowsDaemonService,
@@ -9,6 +9,7 @@ import {
   generateWindowsTaskXml,
   parseWindowsTaskXml,
   readWindowsScheduledTask,
+  resolveWindowsHostExecutable,
   sameWindowsTaskDefinition,
   type WindowsCommandResult,
   WindowsDaemonService,
@@ -597,7 +598,15 @@ describe('createWindowsDaemonService local probe', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    const service = createWindowsDaemonService('C:\\BeeCodeAI-v6', 'C:\\Users\\alice', 'v6')
+    const service = createWindowsDaemonService(
+      'C:\\BeeCodeAI-v6',
+      'C:\\Users\\alice',
+      'v6',
+      fetch,
+      {
+        exists: () => true,
+      },
+    )
     await service.status()
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -621,7 +630,15 @@ describe('createWindowsDaemonService local probe', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
 
-    const service = createWindowsDaemonService('C:\\BeeCodeAI-v6', 'C:\\Users\\alice', 'v6')
+    const service = createWindowsDaemonService(
+      'C:\\BeeCodeAI-v6',
+      'C:\\Users\\alice',
+      'v6',
+      fetch,
+      {
+        exists: () => true,
+      },
+    )
     const status = await service.status()
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
@@ -635,11 +652,70 @@ describe('createWindowsDaemonService local probe', () => {
     const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
 
-    const service = createWindowsDaemonService('C:\\BeeCodeAI-v6', 'C:\\Users\\alice', 'v6')
+    const service = createWindowsDaemonService(
+      'C:\\BeeCodeAI-v6',
+      'C:\\Users\\alice',
+      'v6',
+      fetch,
+      {
+        exists: () => true,
+      },
+    )
     const status = await service.status()
 
     expect(fetchMock).not.toHaveBeenCalled()
     expect(status.health).toBe(false)
     expect(status.registered).toBe(false)
+  })
+})
+
+describe('resolveWindowsHostExecutable', () => {
+  const base = { deployment: 'v6', installRoot: 'C:\\BeeCodeAI-v6' }
+
+  it('prefers explicit --host-executable', () => {
+    expect(
+      resolveWindowsHostExecutable({
+        ...base,
+        explicit: 'C:\\opt\\desktop.exe',
+        envValue: 'C:\\env\\desktop.exe',
+        localAppData: 'C:\\Local',
+        exists: () => true,
+      }),
+    ).toBe(resolve('C:\\opt\\desktop.exe'))
+  })
+
+  it('uses BEECODEAI_HOST_BINARY when no explicit is provided', () => {
+    expect(
+      resolveWindowsHostExecutable({
+        ...base,
+        envValue: 'C:\\env\\desktop.exe',
+        localAppData: 'C:\\Local',
+        exists: () => true,
+      }),
+    ).toBe(resolve('C:\\env\\desktop.exe'))
+  })
+
+  it('resolves the Velopack current path by deployment', () => {
+    const fixed = join('C:\\Local', 'BeeCodeAI-Desktop-v6', 'current', 'beecodeai-desktop.exe')
+    expect(
+      resolveWindowsHostExecutable({
+        ...base,
+        localAppData: 'C:\\Local',
+        exists: (path) => path === fixed,
+      }),
+    ).toBe(fixed)
+  })
+
+  it('falls back to the legacy same-directory exe', () => {
+    const legacy = join('C:\\BeeCodeAI-v6', 'beecodeai-desktop.exe')
+    expect(resolveWindowsHostExecutable({ ...base, exists: (path) => path === legacy })).toBe(
+      legacy,
+    )
+  })
+
+  it('fails clearly when no candidate exists', () => {
+    expect(() => resolveWindowsHostExecutable({ ...base, exists: () => false })).toThrow(
+      /无法解析 Windows host 二进制/,
+    )
   })
 })

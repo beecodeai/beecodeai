@@ -301,8 +301,11 @@ function windowsDaemonService(
   deployment: string,
   installRoot = dirname(process.execPath),
   fetchImpl: (input: string | URL | Request, init?: RequestInit) => Promise<Response> = fetch,
+  hostExecutable?: string,
 ) {
-  return createWindowsDaemonService(installRoot, homedir(), deployment, fetchImpl)
+  return createWindowsDaemonService(installRoot, homedir(), deployment, fetchImpl, {
+    hostExecutable,
+  })
 }
 
 export function enrichWindowsDaemonStatus(
@@ -786,7 +789,8 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
     .description('输出本部署服务定义（供 host 升级比对/reload）')
     .requiredOption('--data-root <path>', '本部署数据根（.beecodeai-<代号>）')
     .option('--install-root <path>', '安装根目录（缺省为当前可执行文件所在目录）')
-    .action(async (opts: { dataRoot: string; installRoot?: string }) => {
+    .option('--host-executable <path>', 'host 二进制来源（Windows 任务定义比较用）')
+    .action(async (opts: { dataRoot: string; installRoot?: string; hostExecutable?: string }) => {
       const paths = resolveHostPaths(opts.dataRoot)
       let account: InspectAccount | undefined
       if (runtime.platform === 'linux') {
@@ -811,6 +815,7 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
         deployment: paths.deployment,
         dataRoot: paths.dataRoot,
         installRoot: opts.installRoot ?? dirname(process.execPath),
+        hostExecutable: opts.hostExecutable,
         account,
       })
       const result = { buildId: buildId ?? '', service }
@@ -1022,7 +1027,12 @@ export function registerDaemonCommands(program: Command, services: CliCommandSer
           }
         } else {
           const home = homedir()
-          service = windowsDaemonService(deployment, undefined, runtime.fetch)
+          service = windowsDaemonService(
+            deployment,
+            undefined,
+            runtime.fetch,
+            options.hostExecutable,
+          )
           configPath = installConfigPath(home, runtime.env, deployment)
           const configSnapshot = snapshotRegularFile(configPath)
           let configurationRestored = false

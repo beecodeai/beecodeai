@@ -242,6 +242,11 @@ test("publishes Windows as a raw daemon exe plus Setup and validates the desktop
 	writeFileSync(binary, "windows daemon\n");
 	writeFileSync(desktop, "windows desktop\n");
 	writeFileSync(join(releaseDir, "beecodeai-windows-x64-setup.exe"), "setup\n");
+	const feedDir = join(rawDir, "desktop-feed");
+	mkdirSync(feedDir, { recursive: true });
+	const nupkgName = "BeeCodeAI-Desktop-v7-1.20261018.112352-full.nupkg";
+	writeFileSync(join(feedDir, "releases.win.json"), '{"Assets":[]}\n');
+	writeFileSync(join(feedDir, nupkgName), "nupkg\n");
 	writeFileSync(metafile, '{"inputs":{}}\n');
 	writeFileSync(
 		audit,
@@ -276,6 +281,25 @@ test("publishes Windows as a raw daemon exe plus Setup and validates the desktop
 				sha256: sha256(join(releaseDir, "beecodeai-windows-x64-setup.exe")),
 				fileSize: statSync(join(releaseDir, "beecodeai-windows-x64-setup.exe")).size,
 			},
+			deployment: "v7",
+			packId: "BeeCodeAI-Desktop-v7",
+			packVersion: "1.20261018.112352",
+			vpkVersion: "1.3.39-g8d2844f",
+			feed: {
+				channel: "win",
+				files: [
+					{
+						file: "releases.win.json",
+						sha256: sha256(join(feedDir, "releases.win.json")),
+						size: statSync(join(feedDir, "releases.win.json")).size,
+					},
+					{
+						file: nupkgName,
+						sha256: sha256(join(feedDir, nupkgName)),
+						size: statSync(join(feedDir, nupkgName)).size,
+					},
+				],
+			},
 		})}\n`,
 	);
 	const metadata = packageDaemonArtifacts({
@@ -288,11 +312,13 @@ test("publishes Windows as a raw daemon exe plus Setup and validates the desktop
 		createdAt: 1789000000000,
 		windowsDesktopPath: desktop,
 		windowsDesktopAuditPath: desktopAudit,
+		windowsDesktopFeedDir: feedDir,
 	});
 	assert.equal(existsSync(join(outputDir, "windows-x64.zip")), false);
 	assert.deepEqual(readdirSync(outputDir).sort(), [
 		"beecodeai-windows-x64-setup.exe",
 		"beecodeai-windows-x64.exe",
+		"desktop-feed",
 		"metadata.json",
 	]);
 	// The daemon entry comes first so downstream consumers get a stable order;
@@ -316,6 +342,25 @@ test("publishes Windows as a raw daemon exe plus Setup and validates the desktop
 			format: "exe",
 			sha256: sha256(join(releaseDir, "beecodeai-windows-x64-setup.exe")),
 			size: statSync(join(releaseDir, "beecodeai-windows-x64-setup.exe")).size,
+			deployment: "v7",
+			packId: "BeeCodeAI-Desktop-v7",
+			packVersion: "1.20261018.112352",
+			vpkVersion: "1.3.39-g8d2844f",
+			feed: {
+				channel: "win",
+				files: [
+					{
+						file: "releases.win.json",
+						sha256: sha256(join(feedDir, "releases.win.json")),
+						size: statSync(join(feedDir, "releases.win.json")).size,
+					},
+					{
+						file: nupkgName,
+						sha256: sha256(join(feedDir, nupkgName)),
+						size: statSync(join(feedDir, nupkgName)).size,
+					},
+				],
+			},
 		},
 	]);
 });

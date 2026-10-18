@@ -538,6 +538,18 @@ copy_artifacts() {
     log "Published artifact version $id"
     published=$((published + 1))
   done
+  # Velopack desktop update feed：版本无关的稳定目录 server-artifacts/desktop/<代号>/，
+  # 客户端从 {serverUrl}/dl/desktop/<代号>/ 读取（父提案 C2）。
+  if [[ -d "$src_root/desktop" ]]; then
+    local desktop_staging="$ARTIFACTS_DIR/.desktop.staging"
+    rm -rf "$desktop_staging"
+    mkdir -p "$desktop_staging"
+    cp -a "$src_root/desktop/." "$desktop_staging/"
+    rm -rf "$ARTIFACTS_DIR/desktop"
+    mv "$desktop_staging" "$ARTIFACTS_DIR/desktop"
+    chmod -R a+rX "$ARTIFACTS_DIR/desktop" 2>/dev/null || true
+    log "Published desktop update feed"
+  fi
   if [[ "$published" -eq 0 ]]; then
     fail "no valid server-artifacts/<buildId>/ directory found in the package"
   fi

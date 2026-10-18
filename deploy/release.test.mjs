@@ -95,6 +95,33 @@ function createDist(root) {
 			size: statSync(filePath).size,
 		};
 	});
+	const windowsSetup = targets.find((entry) => entry.target === "windows-x64-setup");
+	if (windowsSetup) {
+		const feedDir = join(daemonDir, "desktop-feed");
+		mkdirSync(feedDir, { recursive: true });
+		const nupkgName = "BeeCodeAI-Desktop-v7-1.20261018.112352-full.nupkg";
+		writeFileSync(join(feedDir, "releases.win.json"), "{}\n");
+		writeFileSync(join(feedDir, nupkgName), "nupkg\n");
+		windowsSetup.deployment = "v7";
+		windowsSetup.packId = "BeeCodeAI-Desktop-v7";
+		windowsSetup.packVersion = "1.20261018.112352";
+		windowsSetup.vpkVersion = "1.3.39-g8d2844f";
+		windowsSetup.feed = {
+			channel: "win",
+			files: [
+				{
+					file: "releases.win.json",
+					sha256: sha256(join(feedDir, "releases.win.json")),
+					size: statSync(join(feedDir, "releases.win.json")).size,
+				},
+				{
+					file: nupkgName,
+					sha256: sha256(join(feedDir, nupkgName)),
+					size: statSync(join(feedDir, nupkgName)).size,
+				},
+			],
+		};
+	}
 	write(
 		join(daemonDir, "metadata.json"),
 		JSON.stringify(
@@ -215,6 +242,11 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 		"install.sh",
 		"metadata.json",
 	]);
+	const desktopFeed = join(bundle, "server-artifacts", "desktop", "v7");
+	assert.deepEqual(readdirSync(desktopFeed).sort(), [
+		"BeeCodeAI-Desktop-v7-1.20261018.112352-full.nupkg",
+		"releases.win.json",
+	]);
 	const metadata = JSON.parse(readFileSync(join(artifacts, "metadata.json"), "utf8"));
 	assert.equal(metadata.schemaVersion, 1);
 	assert.equal(metadata.buildId, buildId);
@@ -271,6 +303,17 @@ test("fails when the T2 deploy.sh is missing", () => {
 	assert.throws(
 		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} }),
 		/deploy\/enterprise\/deploy\.sh is required/,
+	);
+});
+
+test("rejects a corrupted desktop feed", () => {
+	const distDir = prepare();
+	const feedDir = join(distDir, "daemon", "desktop-feed");
+	const nupkg = readdirSync(feedDir).find((name) => name.endsWith("-full.nupkg"));
+	writeFileSync(join(feedDir, nupkg), "corrupted\n");
+	assert.throws(
+		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} }),
+		/desktop feed mismatch/,
 	);
 });
 

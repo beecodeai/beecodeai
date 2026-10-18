@@ -13,6 +13,10 @@ export function buildServerRuntimeConfiguration(network, layout, databaseUrl) {
       BEECODEAI_SERVER_DATABASE_URL: databaseUrl,
       BEECODEAI_SERVER_DATABASE_POOL_MAX: '2',
       BEECODEAI_SERVER_ATTACHMENT_DIR: attachmentRoot,
+      // 每个验收环境使用独立 artifacts 根：宿主 /dl 只读该目录，避免与其它环境/生产共用。
+      BEECODEAI_SERVER_ARTIFACTS_DIR:
+        process.env.BEECODEAI_SERVER_ARTIFACTS_DIR ??
+        (typeof layout === 'string' ? join(layout, 'artifacts') : layout.artifactsRoot),
       // 仅当显式提供时透传宿主备份状态目录，供备份状态页面在验收环境读取 fixture。
       ...(process.env.BEECODEAI_SERVER_BACKUP_STATUS_DIR
         ? { BEECODEAI_SERVER_BACKUP_STATUS_DIR: process.env.BEECODEAI_SERVER_BACKUP_STATUS_DIR }

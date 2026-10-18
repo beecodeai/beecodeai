@@ -141,6 +141,7 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     fixtureRepoRoot: '/fixture/repo',
     providerConfigs,
     taskTitle: '验收：智能体分配原子操作',
+    externalLinkUrl: 'http://127.0.0.1:41003/',
   })
 
   assert.deepEqual(seeded, {
@@ -224,6 +225,21 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
   assert.equal(commentBody.taskId, 12)
   assert.match(commentBody.content, /mention:\/\/agent\/1/)
   assert.match(commentBody.content, /mention:\/\/agent\/2/)
+  const pinnedComment = calls.filter(([pathname]) => pathname.endsWith('/comment/create'))[1]
+  assert.match(pinnedComment[1].content, /\[t5-link\]\(http:\/\/127\.0\.0\.1:41003\/\)/)
+})
+
+test('seedManualAcceptance rejects a missing externalLinkUrl', async () => {
+  await assert.rejects(
+    () =>
+      seedManualAcceptance({
+        client: {},
+        computerId: 3,
+        fixtureRepoRoot: '/fixture/repo',
+        providerConfigs,
+      }),
+    /externalLinkUrl/,
+  )
 })
 
 test('seedManualAcceptance output never contains provider values', async () => {
@@ -264,6 +280,7 @@ test('seedManualAcceptance output never contains provider values', async () => {
     computerId: 3,
     fixtureRepoRoot: '/fixture/repo',
     providerConfigs: providerConfigs.map((config) => ({ ...config, apiKey: sentinelSecret })),
+    externalLinkUrl: 'http://127.0.0.1:41003/',
   })
   calls.push(JSON.stringify(seeded))
   for (const call of calls) {
