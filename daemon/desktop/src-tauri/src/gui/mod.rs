@@ -324,6 +324,16 @@ pub fn run(start_hidden: bool) {
                     window_builder = window_builder.additional_browser_args(&extra);
                 }
             }
+            // 仅 GUI harness（devtools 构建）：注入初始路由便于真机截图；生产不设此 env。
+            if let Ok(route) = std::env::var("BEECODEAI_DESKTOP_INITIAL_ROUTE") {
+                if route.starts_with('/') {
+                    let script = format!(
+                        "window.__BEECODEAI_INITIAL_ROUTE__ = {}",
+                        serde_json::to_string(&route).unwrap_or_else(|_| "\"/home\"".to_owned())
+                    );
+                    window_builder = window_builder.initialization_script(&script);
+                }
+            }
             let _ = window_builder.build()?;
             if let Some(window) = app.get_webview_window("main") {
                 clamp_window_to_work_area(&window);

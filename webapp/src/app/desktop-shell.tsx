@@ -8,6 +8,12 @@ const LAST_ROUTE_KEY = 'beecodeai.desktop.last-route'
 
 /** 桌面 MemoryRouter 的初始入口：持久化的最后路由（刷新/reload 恢复到原路由）。 */
 export function readDesktopInitialRoute(): string {
+  // 仅 GUI harness（devtools 构建）由 Tauri 注入，直接落到指定路由便于真机截图；生产不注入。
+  const injected = (globalThis as { __BEECODEAI_INITIAL_ROUTE__?: unknown })
+    .__BEECODEAI_INITIAL_ROUTE__
+  if (typeof injected === 'string' && injected.startsWith('/') && injected !== '/version') {
+    return injected
+  }
   try {
     const stored = localStorage.getItem(LAST_ROUTE_KEY)
     if (stored && stored.startsWith('/') && stored !== '/version') return stored
