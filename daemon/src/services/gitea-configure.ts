@@ -594,12 +594,12 @@ export async function giteaStatus(
 
   let gitIdentityConfigured = false
   if (!input.userName || !input.userEmail) {
-    warnings.push('缺少设备负责人的 git 身份信息，无法判断全局身份是否匹配')
+    warnings.push('缺少电脑所有者的 git 身份信息，无法判断全局身份是否匹配')
   } else {
     const name = await gitConfigGet('user.name', env, cwd)
     const email = await gitConfigGet('user.email', env, cwd)
     gitIdentityConfigured = name === input.userName && email === input.userEmail
-    if (!gitIdentityConfigured) warnings.push('全局 git 身份与设备负责人不一致')
+    if (!gitIdentityConfigured) warnings.push('全局 git 身份与电脑所有者不一致')
   }
 
   let configured = false
