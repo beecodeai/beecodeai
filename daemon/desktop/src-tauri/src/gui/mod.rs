@@ -682,8 +682,8 @@ fn print_ready(
         return result;
     }
     // 仅 Windows + GUI harness：BEECODEAI_DESKTOP_HARNESS_SAVE_DIR 存在时用 WebView2
-    // PrintToPdf 直接写固定文件 t5-export.pdf（与下载 harness 同口径），供 winops
-    // 落盘断言，跳过打印预览对话框。生产不设该 env，不走此分支。
+    // PrintToPdf 按 file_name 经 sanitize_filename 派生的文件名写盘（与下载 harness
+    // 同口径），供 winops 落盘断言，跳过打印预览对话框。生产不设该 env，不走此分支。
     #[cfg(windows)]
     if let Some(dir) = print_pdf_dir() {
         return harness_print_to_pdf(&window, &state, dir, file_name);
@@ -708,8 +708,8 @@ fn print_ready(
     result
 }
 
-/// 仅 Windows + GUI harness：用 WebView2 `PrintToPdf` 把打印窗口内容写成固定文件
-/// `<harness_save_dir>/t5-export.pdf`（winops PDF step 直接断言该文件），完成回调
+/// 仅 Windows + GUI harness：用 WebView2 `PrintToPdf` 把打印窗口内容写成
+/// `<harness_save_dir>/<file_name 经 sanitize_filename 派生>`（winops PDF step 断言该文件），完成回调
 /// 经 `PrintState` 把结果回传给 `print_export_html`。生产不启用。
 #[cfg(windows)]
 fn harness_print_to_pdf(
