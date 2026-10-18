@@ -87,9 +87,8 @@
       },
       {
         "id": "t5-external-browser",
-        "desc": "系统浏览器 open_external（model OAuth）",
-        "expected": "修复 agent.computerId 后真实 UI 入口再验",
-        "optional": true
+        "desc": "model-selector 内置模型 tab → 登录/切换 CodeBuddy → 国内站 → 系统浏览器",
+        "expected": "open_external 打开系统 Edge 窗口"
       }
     ]
   }

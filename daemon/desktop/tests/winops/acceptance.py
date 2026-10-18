@@ -143,6 +143,31 @@ def child_windows(hwnd):
     return res
 
 
+def newest_pdf(dirs, since, timeout=120):
+    deadline = time.time() + timeout
+    while True:
+        best = None
+        for d in dirs:
+            try:
+                if not d.exists():
+                    continue
+                for f in d.rglob("*.pdf"):
+                    try:
+                        if f.stat().st_mtime < since:
+                            continue
+                    except Exception:
+                        continue
+                    if best is None or f.stat().st_mtime > best.stat().st_mtime:
+                        best = f
+            except Exception:
+                pass
+        if best is not None:
+            return best
+        if time.time() >= deadline:
+            return None
+        time.sleep(1)
+
+
 def host_of(url):
     try:
         return urlparse(url or "").hostname or ""
@@ -447,11 +472,18 @@ def run_t4(r, args):
         while time.time() < deadline and pid_alive(pid):
             time.sleep(1)
         time.sleep(1)
+        desktop_shot = r.out / ("%02d-t4-quit-desktop.png" % (r._shot_n + 1))
         try:
-            r.shot("t4-quit-after")
-        except Exception:
-            pass
+            img = Desktop().screenshot()
+            stat = validate_image(img)
+            img.save(str(desktop_shot))
+            r._shot_n += 1
+            r.log(step="t4-quit-desktop", action="screenshot", result="pass" if stat["ok"] else "fail",
+                  detail={"file": desktop_shot.name, **stat})
+        except Exception as ex:
+            r.log(step="t4-quit-desktop", action="screenshot", result="fail", detail=str(ex)[:150])
         detail = {"marker": marker.is_file(), "markerPath": str(marker), "appPid": pid,
+                  "desktopShot": desktop_shot.name,
                   "pidAlive": pid_alive(pid), "hkcuRun": run_entry_exists(args.run_entry)}
         if not detail["marker"] or detail["pidAlive"]:
             raise Fail("quit incomplete: %s" % detail)
@@ -520,6 +552,47 @@ def save_as(dialog, path):
     return True
 
 
+def click_containing_any(r, text, timeout=15):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        for ct in ("Button", "ListItem", "Hyperlink"):
+            for i in range(80):
+                e = r.try_find(control_type=ct, found_index=i, timeout=1)
+                if e is None:
+                    break
+                if text in (e.text or ""):
+                    r.invoke_element(e, text)
+                    return True
+        time.sleep(1)
+    raise Fail("no control containing %r" % text)
+
+
+def external_browser(r, args):
+    """系统浏览器：内置模型 tab -> 登录/切换 CodeBuddy -> 国内站 -> 系统 Edge。"""
+    click_containing_any(r, "我的"); time.sleep(1)
+    click_containing_any(r, "智能体"); time.sleep(2)
+    r.shot("t5-browser-agents")
+    click_containing_any(r, "验收 CodeBuddy"); time.sleep(2)
+    r.shot("t5-browser-agent-form")
+    click_containing_any(r, "Provider ("); time.sleep(2)
+    r.shot("t5-browser-drawer")
+    click_containing_any(r, "内置模型"); time.sleep(2)
+    r.shot("t5-browser-builtin")
+    click_containing_any(r, "CodeBuddy"); time.sleep(2)
+    r.shot("t5-browser-codebuddy")
+    before = {w["hwnd"] for w in all_windows()}
+    click_containing_any(r, "国内站"); time.sleep(6)
+    r.shot("t5-browser-after")
+    new = [w for w in all_windows() if w["hwnd"] not in before]
+    browser = [w for w in new
+               if any(k in ((w.get("cls") or "") + " " + (w.get("title") or "")).lower()
+                      for k in ("chrome", "edge", "msedge", "firefox"))]
+    detail = {"newWindows": new, "browser": browser}
+    if not browser:
+        raise Fail("no system browser window after 国内站: %s" % detail)
+    return detail
+
+
 def run_t5(r, args):
     r.connect()
     r.wait_ready()
@@ -573,24 +646,16 @@ def run_t5(r, args):
         time.sleep(1.5)
         r.shot("t5-export-popover")
         export_btn = r.find_button_containing("导出", timeout=8)
+        export_started = time.time()
         r.invoke_element(export_btn, "导出 PDF")
-        new_all = []
-        new_child = []
-        text = None
-        mad = None
-        deadline = time.time() + 30
-        while time.time() < deadline:
-            new_all = [w for w in all_windows() if w["hwnd"] not in before_all]
-            new_child = [h for h in child_windows(main_hwnd) if h not in before_child]
-            text = r.wait_any_text(["正在生成 PDF", "打印", "另存为 PDF"], timeout=1)
-            mad = image_mad(preview_img, r.window.screenshot())
-            if new_all or new_child or text or (mad is not None and mad >= 12):
-                break
-            time.sleep(1)
+        home = Path(os.environ.get("USERPROFILE", ""))
+        pdf = newest_pdf([home / "Downloads", home / "Desktop", r.out], since=export_started, timeout=120)
+        mad = image_mad(preview_img, r.window.screenshot())
         r.shot("t5-export-print")
-        detail = {"uiMad": mad, "newTopWindows": new_all, "newChildHwnds": new_child, "printText": text}
-        if not new_all and not new_child and text is None and not (mad is not None and mad >= 12):
-            raise Fail("print UI not detected after 导出 PDF: %s" % detail)
+        detail = {"uiMad": mad, "pdf": str(pdf) if pdf else None,
+                  "pdfSize": pdf.stat().st_size if pdf else None}
+        if pdf is None or pdf.stat().st_size == 0:
+            raise Fail("export PDF did not produce a local PDF file: %s" % detail)
         preview_close = r.try_find(name="关闭预览", control_type="Button", timeout=4)
         if preview_close is not None:
             try:
@@ -630,9 +695,7 @@ def run_t5(r, args):
 
     step(r, "t5-external-embedded", external_embedded)
 
-    # 系统浏览器（open_external）：owner 决定入口修复前记 gap，不 claim pass。
-    r.record("t5-external-browser", "skip",
-             detail="owner 决定：agent.computerId 修复后用真实 UI 入口再验；当前记 gap")
+    step(r, "t5-external-browser", lambda: external_browser(r, args))
 
 
 def main(argv=None):
