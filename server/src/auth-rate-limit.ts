@@ -34,9 +34,9 @@ export function isAuthRateLimitedMethod(method: string): boolean {
 
 /**
  * 取账号维度标识：
- * - changePassword 是已认证入口，取 principal.userId（同账号所有会话共享一个桶）；
- * - 其余公开入口取 params.email（trim + lowercase，与 EmailSchema 口径一致）。
- * 只接受普通对象；null/数组/标量一律返回 undefined（按无 email、只按 IP 处理），不得抛错。
+ * - changePassword 是已认证入口，取 principal.userId（同账号所有会话共享一个桶），不读 params；
+ * - 其余公开入口取 params.email（trim + lowercase，与 EmailSchema 口径一致）：只接受普通对象，
+ *   null/数组/标量一律返回 undefined（按无 email、只按 IP 处理），不得抛错。
  */
 export function authRateLimitIdentifier(
   method: string,

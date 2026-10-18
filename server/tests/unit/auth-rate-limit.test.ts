@@ -319,7 +319,10 @@ describe('changePassword rate limiting', () => {
     expect(blocked.allowed).toBe(false)
     expect(blocked.retryAfterMs).toBeGreaterThan(0)
     expect(blocked.retryAfterMs).toBeLessThanOrEqual(18_000)
-    expect(bucketOf(limiter, CHANGE_PASSWORD_KEY)).toBeDefined()
+    // 被拒的 reserve 不得占用或扣减令牌：10 次失败后 tokens 已为 0、无在途。
+    const blockedEntry = bucketOf(limiter, CHANGE_PASSWORD_KEY)
+    expect(blockedEntry?.tokens).toBe(0)
+    expect(blockedEntry?.inFlight).toBe(0)
     expect(limiter.reserve('auth/changePassword', '7', undefined, now + 18_000).allowed).toBe(true)
   })
 
