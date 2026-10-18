@@ -415,22 +415,38 @@ def run_t5(r: Runner, args):
     except Exception as ex:  # noqa: BLE001
         r.log(step="t5-export-pdf", action="error", result="fail", detail=f"{type(ex).__name__}: {ex}")
 
-    # 3) 外链：t5-link -> 访问网页 -> 系统浏览器
+    # 3) 内嵌外链（openLink -> open_webview）：t5-link -> 访问网页 -> link 窗口（title=host）
     try:
-        before = top_windows()
         r.find(name="t5-link", control_type="Hyperlink", timeout=8).raw.invoke()
         time.sleep(2)
         r.shot("t5-link-sheet")
-        r.invoke("访问网页", expect=None, timeout=20)
-        time.sleep(5)
-        r.shot("t5-external")
-        after = top_windows()
-        changed = json.dumps(before, ensure_ascii=False) != json.dumps(after, ensure_ascii=False)
-        r.log(step="t5-external-browser", action="check", expected="new browser window",
-              result="pass" if changed else "fail",
-              detail=json.dumps({"changed": changed, "before": before, "after": after}, ensure_ascii=False))
-    except Exception as ex:  # noqa: BLE001
-        r.log(step="t5-external-browser", action="error", result="fail", detail=f"{type(ex).__name__}: {ex}")
+        sheet = r.try_find(name="访问网页", control_type="Button", timeout=4)
+        if sheet is not None:
+            r.invoke_element(sheet, "访问网页")
+        else:
+            r.invoke_element(r.find_button_containing("访问网页", timeout=6), "访问网页")
+        host = "127.0.0.1"
+        link_win = None
+        deadline = time.time() + 15
+        while time.time() < deadline and link_win is None:
+            for x in Desktop().windows():
+                try:
+                    if host in (x.title() or ""):
+                        link_win = x
+                        break
+                except Exception:
+                    pass
+            time.sleep(1)
+        if link_win is not None:
+            try:
+                link_win.screenshot().save(str(r.out / "t5-link-window.png"))
+            except Exception:
+                pass
+        r.log(step="t5-external-embedded", action="check", expected="link window title=host",
+              result="pass" if link_win is not None else "fail",
+              detail=json.dumps({"title": link_win.title() if link_win else None}, ensure_ascii=False))
+    except Exception as ex:
+        r.log(step="t5-external-embedded", action="error", result="fail", detail=f"{type(ex).__name__}: {ex}")
 
     print("[t5] done", flush=True)
 
