@@ -1106,6 +1106,31 @@ def close_drawer(r):
     time.sleep(0.8)
 
 
+def click_header_icon(r, timeout=10):
+    """点顶栏右侧的无名图标按钮（如 /models 的 Plus 创建按钮，UIA name 为空）。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            left, top, right, bottom = r.window.rect()
+        except Exception:
+            left, top, right, bottom = 0, 0, 100000, 100000
+        for i in range(40):
+            e = r.try_find(control_type="Button", found_index=i, timeout=1)
+            if e is None:
+                break
+            if (e.text or "").strip() or not e.enabled:
+                continue
+            try:
+                rl, rt, rr, rb = e.rect()
+            except Exception:
+                continue
+            if rt < top + 120 and rr > right - 140 and rr <= right + 5:
+                r.invoke_element(e, "header-icon")
+                return True
+        time.sleep(0.6)
+    raise Fail("header icon button not found")
+
+
 def run_llm(r, args):
     r.connect()
     r.wait_ready()
@@ -1136,7 +1161,10 @@ def run_llm(r, args):
         time.sleep(1.0)
         click_containing_any(r, "模型")
         time.sleep(1.5)
-        click_containing_any(r, "创建模型配置")
+        try:
+            click_containing_any(r, "创建模型配置", timeout=5)
+        except Fail:
+            click_header_icon(r)
         time.sleep(1.5)
         r.shot("llm-open-create", wait_for="名称")
         r.controls("provider-create")
