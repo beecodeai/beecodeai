@@ -708,6 +708,9 @@ fn harness_print_to_pdf(
         .map_err(|_| "打印状态不可用".to_owned())?
         .take();
     let path = dir.join("t5-export.pdf");
+    // PrintToPdf 对不存在的目录或已存在的文件会失败：先建目录并删掉旧文件。
+    std::fs::create_dir_all(&dir).map_err(|error| format!("创建打印保存目录失败：{error}"))?;
+    let _ = std::fs::remove_file(&path);
     let path_h = HSTRING::from(path.as_os_str());
     window
         .with_webview(move |platform| {
