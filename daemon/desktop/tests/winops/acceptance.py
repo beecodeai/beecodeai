@@ -1641,7 +1641,8 @@ def main(argv=None):
             setattr(args, attr, os.environ.get(env))
 
     if not args.provider_name:
-        args.provider_name = LLM_PROVIDER_NAME
+        # 默认名在重复校准轮里会与上次残留重名（创建按钮 disabled）；加时间片保证唯一。
+        args.provider_name = "%s-%s" % (LLM_PROVIDER_NAME, time.strftime("%m%d%H%M"))
     if args.phase in ("t5", "all") and not args.pdf_mode:
         print("--pdf-mode harness|entry is required for --phase t5/all", file=sys.stderr)
         return 2
