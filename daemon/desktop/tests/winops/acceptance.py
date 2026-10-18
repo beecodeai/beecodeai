@@ -1481,6 +1481,7 @@ def write_provenance(r, args, gate):
                         "databaseName": args.database_name},
         "appBuildId": r.build_id,
         "appBuildCommit": build_commit,
+        "appBuildCommitIsAncestorOfHead": args.app_build_commit_is_ancestor_of_head,
         "winopsVersion": args.winops_version,
         "buildIdSelfCheck": {"headRaw": args.build_id_self_head_raw,
                              "readBack": args.build_id_readback},
@@ -1541,6 +1542,7 @@ def main(argv=None):
     ap.add_argument("--vpk-version", default=None)
     ap.add_argument("--vpk-sha256", default=None)
     ap.add_argument("--app-build-commit", default=None)
+    ap.add_argument("--app-build-commit-is-ancestor-of-head", default=None)
     ap.add_argument("--webapp-url", default=None)
     ap.add_argument("--daemon-url", default=None)
     ap.add_argument("--database-name", default=None)
@@ -1586,6 +1588,7 @@ def main(argv=None):
         ("vpk_version", "WINOP_VPK_VERSION"),
         ("vpk_sha256", "WINOP_VPK_SHA256"),
         ("app_build_commit", "WINOP_APP_BUILD_COMMIT"),
+        ("app_build_commit_is_ancestor_of_head", "WINOP_APP_BUILD_COMMIT_IS_ANCESTOR"),
         ("webapp_url", "WINOP_WEBAPP_URL"),
         ("daemon_url", "WINOP_DAEMON_URL"),
         ("database_name", "WINOP_DATABASE_NAME"),
