@@ -46,6 +46,7 @@
   - required 非 pass（含缺失）→ run.json.result=fail，进程 exit 1；
   - optional 缺失/未实现 → 记 skip，不影响 result。
 - 判定优先级：run.json.result 与 exit code 是门禁；截图与 actions.jsonl 是证据。
+- 取证用的 `<out>` 保留到验收通过：`actions.jsonl` 是过程记录，不替代逐步截图；送审时内联关键步骤图，验收前不要清 out。
 
 ## 口径
 
@@ -54,6 +55,7 @@
 - 坐标点击仅当 raw.invoke 抛异常时兜底，且 before/after 截图。
 - 截图是屏幕区域截图，会被其他窗口遮挡；操作前 activate()。原生对话框单独 find_window + 单独截图。
 - shot() 先判尺寸/校验再保存；`wait_for` 等不到即 Fail；`wait_rendered` 轮询窗口画面直到稳定（打印预览约 1.7s 才渲染），避免拍到白窗。每次重试重新等。
+- per-entity 断言：断言某台 computer 的某行时，截图必须**同屏包含实体头**（名称/ID/在线状态）与目标行；裁剪出的单行不能证明它属于哪台实体。
 
 ## 已知坑（实测）
 
