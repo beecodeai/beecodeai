@@ -1143,6 +1143,8 @@ def close_drawer(r):
 
 
 def type_lines(r, edit, lines, name):
+    if any(not isinstance(x, str) or not x for x in lines):
+        raise Fail("type_lines %s: empty/None line %r (--only missing --secrets-file/--ds-model)" % (name, lines))
     """多行 textarea：逐行 type_text + Enter（winops type_text 的 \n 不进 textarea）。"""
     r.shot("before-input-%s" % name)
     edit.focus_click()
