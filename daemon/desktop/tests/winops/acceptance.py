@@ -829,39 +829,39 @@ def run_t5(r, args):
                 pass
         time.sleep(0.5)
 
-    def export_dialog():
-        trigger_export()
-        win = find_owned_window(r.app_pid, PRINT_WINDOW_TITLE, timeout=20)
+    def close_print_window(timeout=2):
+        # Windows 打印窗口不再自动关（44193 P1a）：成败都由本 step 关窗/清理。
         try:
+            find_owned_window(r.app_pid, PRINT_WINDOW_TITLE, timeout=timeout).close()
+        except Exception:
+            pass
+
+    def export_dialog():
+        try:
+            trigger_export()
+            win = find_owned_window(r.app_pid, PRINT_WINDOW_TITLE, timeout=20)
             stat = r.wait_rendered(win, timeout=25)
             r.shot("t5-export-dialog", win=win)
             return {"window": PRINT_WINDOW_TITLE, "variance": stat.get("variance")}
         finally:
-            try:
-                win.close()
-            except Exception:
-                pass
+            close_print_window()
             close_preview()
 
     def export_pdf_file():
-        trigger_export()
         target = r.out / "pdf" / PDF_TARGET_NAME
         try:
-            if target.exists():
-                target.unlink()
-        except Exception:
-            pass
-        try:
+            trigger_export()
+            try:
+                if target.exists():
+                    target.unlink()
+            except Exception:
+                pass
             size = wait_file_stable(target, timeout=120)
             if size is None:
                 raise Fail("t5-export.pdf not written/stable at %s" % target)
             return assert_pdf_file(target)
         finally:
-            # Windows 打印窗口不再自动关（44193 P1a）：成败都由本 step 关窗/清理。
-            try:
-                find_owned_window(r.app_pid, PRINT_WINDOW_TITLE, timeout=5).close()
-            except Exception:
-                pass
+            close_print_window()
             close_preview()
 
     if args.pdf_mode == "entry":
