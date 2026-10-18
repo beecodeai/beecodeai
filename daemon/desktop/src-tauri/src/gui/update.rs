@@ -18,6 +18,9 @@ pub struct UpdateStatus {
     pub pending_version: Option<String>,
     pub supported: bool,
     pub reason: Option<String>,
+    /// feed 是否可用（env 覆盖或 Server URL 已配置）；UI 据此决定是否渲染按钮。
+    pub feed_configured: bool,
+    pub feed_reason: Option<String>,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -83,6 +86,10 @@ fn feed_url() -> Result<String, String> {
     )
 }
 
+fn feed_status() -> Result<(), String> {
+    feed_url().map(|_| ())
+}
+
 fn open_http_manager() -> Result<UpdateManager, String> {
     let url = feed_url()?;
     UpdateManager::new(sources::HttpSource::new(url), None, None).map_err(|error| error.to_string())
@@ -91,19 +98,26 @@ fn open_http_manager() -> Result<UpdateManager, String> {
 #[tauri::command]
 pub async fn update_status() -> Result<UpdateStatus, String> {
     tauri::async_runtime::spawn_blocking(|| match open_local_manager() {
-        Ok(manager) => Ok(UpdateStatus {
-            current_version: manager.get_current_version_as_string(),
-            pending_version: manager
-                .get_update_pending_restart()
-                .map(|asset| asset.Version),
-            supported: true,
-            reason: None,
-        }),
+        Ok(manager) => {
+            let feed = feed_status();
+            Ok(UpdateStatus {
+                current_version: manager.get_current_version_as_string(),
+                pending_version: manager
+                    .get_update_pending_restart()
+                    .map(|asset| asset.Version),
+                supported: true,
+                reason: None,
+                feed_configured: feed.is_ok(),
+                feed_reason: feed.err(),
+            })
+        }
         Err(error) => Ok(UpdateStatus {
             current_version: String::new(),
             pending_version: None,
             supported: false,
             reason: Some(format!("当前为开发构建，不支持检查更新（{error}）")),
+            feed_configured: false,
+            feed_reason: None,
         }),
     })
     .await
@@ -159,13 +173,21 @@ pub async fn update_apply() -> Result<(), String> {
         let asset = manager
             .get_update_pending_restart()
             .ok_or_else(|| "没有已下载的更新，请先下载更新".to_owned())?;
+        // 持 lifecycle_lock 覆盖 stop→确认→apply，避免另一个 start 插进来。
+        let _guard = super::lifecycle_lock()
+            .lock()
+            .map_err(|_| "lifecycle lock poisoned".to_owned())?;
         // 1) 已配置才停 daemon：未配置/配置被清掉时 CLI 会失败，不该阻断安装（v3.1 §3.2）。
         if super::current_probe().configured {
-            super::stop_daemon()?;
+            super::stop_daemon_locked()?;
             let deadline = Instant::now() + Duration::from_secs(15);
             loop {
                 let healthy = super::current_probe().healthy;
-                let running = matches!(super::daemon_task_state().as_deref(), Some("Running"));
+                // None = 未确认，继续轮询到超时；不能当非 Running 直接放行。
+                let running = match super::daemon_task_state() {
+                    Some(state) => state == "Running",
+                    None => true,
+                };
                 if !healthy && !running {
                     break;
                 }

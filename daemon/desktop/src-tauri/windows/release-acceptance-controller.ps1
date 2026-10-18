@@ -275,33 +275,49 @@ try {
     Assert-TaskConfigurationState $true
     $evidence.phases += @{ name = 'configured-silent-install'; result = (Assert-Installed ([string]$request.buildId)) }
 
-    # A9 失败用例：配置无效 / seed 缺失 / Setup 不可用，均不改动现有配置。
+    # A9 失败用例：配置无效 / seed 缺失 / Setup 非零（+ Setup 文件缺失），均不改动现有配置。
     $beforeA9 = Get-ConfigSnapshot $configPath
     $failedConfigExit = Invoke-DaemonInstallConfig 'invalid-config'
     if ($failedConfigExit -eq 0) { throw 'invalid install config unexpectedly succeeded' }
     Assert-ConfigSnapshot $configPath $beforeA9
 
+    # seed 缺失：target 与 seed 一起移走（ensure_daemon_seed 只在 target 缺失时才读 seed），
+    # 并清空 hook 日志，避免旧 append 记录造成假通过。
+    $target = Join-Path $root 'beecodeai.exe'
     $seed = Join-Path $desktopRoot 'current\daemon\beecodeai.exe'
-    if (-not (Test-Path -LiteralPath $seed)) { throw 'missing-seed precondition failed: seed is absent' }
-    $seedBackup = Join-Path $env:TEMP ("acceptance-seed-" + [Guid]::NewGuid().ToString('N'))
-    Move-Item -LiteralPath $seed -Destination $seedBackup -Force
+    $hookLog = Join-Path $root 'logs\install-hook.log'
+    $seedBackupDir = Join-Path $env:TEMP ("acceptance-seed-" + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path $seedBackupDir | Out-Null
+    if (Test-Path -LiteralPath $target) { Move-Item -LiteralPath $target -Destination (Join-Path $seedBackupDir 'target.exe') -Force }
+    if (Test-Path -LiteralPath $seed) { Move-Item -LiteralPath $seed -Destination (Join-Path $seedBackupDir 'seed.exe') -Force }
+    Remove-Item -LiteralPath $hookLog -Force -ErrorAction SilentlyContinue
     try {
       [void](Start-Process -FilePath $hostExe -ArgumentList @('--veloapp-install') -Wait -PassThru)
-      $hookLog = Join-Path $root 'logs\install-hook.log'
-      if (-not (Test-Path -LiteralPath $hookLog) -or (Get-Content -Raw -LiteralPath $hookLog) -notmatch 'seed failed') {
-        throw 'missing-seed did not log a seed failure'
-      }
+      if (-not (Test-Path -LiteralPath $hookLog)) { throw 'missing-seed: install hook did not write install-hook.log' }
+      if ((Get-Content -Raw -LiteralPath $hookLog) -notmatch 'seed failed') { throw 'missing-seed did not log a seed failure' }
     } finally {
-      if (Test-Path -LiteralPath $seedBackup) { Move-Item -LiteralPath $seedBackup -Destination $seed -Force }
+      if (Test-Path -LiteralPath (Join-Path $seedBackupDir 'target.exe')) { Move-Item -LiteralPath (Join-Path $seedBackupDir 'target.exe') -Destination $target -Force }
+      if (Test-Path -LiteralPath (Join-Path $seedBackupDir 'seed.exe')) { Move-Item -LiteralPath (Join-Path $seedBackupDir 'seed.exe') -Destination $seed -Force }
     }
 
+    # Setup 退出码非零：一个退出码 7 的 .cmd 冒充 Setup。
+    $fakeSetup = Join-Path $env:TEMP 'acceptance-nonzero-setup.cmd'
+    Set-Content -LiteralPath $fakeSetup -Value '@exit /b 7' -Encoding ascii
+    try {
+      $nonZeroExit = Invoke-Setup $fakeSetup
+      if ($nonZeroExit -eq 0) { throw 'non-zero Setup unexpectedly succeeded' }
+    } finally {
+      Remove-Item -LiteralPath $fakeSetup -Force -ErrorAction SilentlyContinue
+    }
+
+    # Setup 文件缺失：Test-Path 明确失败（额外用例，不是第三例）。
     $missingSetupFailed = $false
     try { [void](Invoke-Setup (Join-Path $env:TEMP 'acceptance-missing-setup.exe')) } catch { $missingSetupFailed = $true }
     if (-not $missingSetupFailed) { throw 'missing Setup unexpectedly succeeded' }
 
     Assert-ConfigSnapshot $configPath $beforeA9
     Assert-TaskConfigurationState $expectedConfigured
-    $evidence.phases += @{ name = 'failure-cases'; invalidConfig = $failedConfigExit; missingSeed = $true; missingSetup = $true; result = (Assert-Installed ([string]$request.buildId)) }
+    $evidence.phases += @{ name = 'failure-cases'; invalidConfig = $failedConfigExit; missingSeed = $true; nonZeroSetup = $nonZeroExit; missingSetup = $true; result = (Assert-Installed ([string]$request.buildId)) }
   }
 
   if ($request.oldSetupPath) {

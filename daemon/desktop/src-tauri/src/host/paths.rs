@@ -180,32 +180,50 @@ pub fn hosted_deployment(
 ///
 /// 非 Windows（headless host）：保持 marker → env → 目录名 的既有行为。
 pub fn deployment() -> Result<String, String> {
-    if let Some(code) = DEPLOYMENT_OVERRIDE.get() {
-        return normalize_deployment(Some(code))?.ok_or_else(|| "部署代号覆盖为空".to_owned());
-    }
+    let override_code = DEPLOYMENT_OVERRIDE.get().map(String::as_str);
     #[cfg(windows)]
     {
-        let burned = normalize_deployment(BURNED_DEPLOYMENT)?;
-        let from_env = normalize_deployment(env::var("BEECODEAI_ENV").ok().as_deref())?;
-        match (burned, from_env) {
-            (Some(burned_code), Some(env_code)) if burned_code != env_code => Err(format!(
-                "BEECODEAI_ENV({env_code}) 与编译期部署代号({burned_code}) 不一致：拒绝启动，避免读错数据根（请清理环境变量或使用匹配的构建）"
-            )),
-            (Some(burned_code), _) => Ok(burned_code),
-            (None, Some(env_code)) => Ok(env_code),
-            (None, None) => Err(
-                "部署代号不可用：编译期未烧入 BEECODEAI_DEPLOYMENT，且未设置 BEECODEAI_ENV 或 --deployment"
-                    .to_owned(),
-            ),
-        }
+        windows_deployment(
+            BURNED_DEPLOYMENT,
+            env::var("BEECODEAI_ENV").ok().as_deref(),
+            override_code,
+        )
     }
     #[cfg(not(windows))]
     {
+        if let Some(code) = override_code {
+            return normalize_deployment(Some(code))?.ok_or_else(|| "部署代号覆盖为空".to_owned());
+        }
         let root = app_root();
         let marker = fs::read_to_string(root.join("deployment")).ok();
         let env = env::var("BEECODEAI_ENV").ok();
         let dir_name = root.file_name().and_then(|name| name.to_str());
         hosted_deployment(marker.as_deref(), env.as_deref(), dir_name)
+    }
+}
+
+/// Windows 部署代号解析（纯函数，跨平台可测）：--deployment 覆盖 → 编译期烧入；
+/// BEECODEAI_ENV 仅兼容，且与编译期不一致时明确报错。
+pub fn windows_deployment(
+    burned: Option<&str>,
+    env: Option<&str>,
+    override_code: Option<&str>,
+) -> Result<String, String> {
+    if let Some(code) = override_code {
+        return normalize_deployment(Some(code))?.ok_or_else(|| "部署代号覆盖为空".to_owned());
+    }
+    let burned = normalize_deployment(burned)?;
+    let from_env = normalize_deployment(env)?;
+    match (burned, from_env) {
+        (Some(burned_code), Some(env_code)) if burned_code != env_code => Err(format!(
+            "BEECODEAI_ENV({env_code}) 与编译期部署代号({burned_code}) 不一致：拒绝启动，避免读错数据根（请清理环境变量或使用匹配的构建）"
+        )),
+        (Some(burned_code), _) => Ok(burned_code),
+        (None, Some(env_code)) => Ok(env_code),
+        (None, None) => Err(
+            "部署代号不可用：编译期未烧入 BEECODEAI_DEPLOYMENT，且未设置 BEECODEAI_ENV 或 --deployment"
+                .to_owned(),
+        ),
     }
 }
 
@@ -233,6 +251,23 @@ mod tests {
                 .join("current")
                 .join("beecodeai-desktop.exe")
         );
+    }
+
+    #[test]
+    fn windows_deployment_prefers_override_then_burned() {
+        assert_eq!(
+            windows_deployment(Some("v6"), Some("v6"), Some("v7")).unwrap(),
+            "v7"
+        );
+        assert_eq!(
+            windows_deployment(Some("v6"), Some("v6"), None).unwrap(),
+            "v6"
+        );
+        assert_eq!(windows_deployment(Some("v6"), None, None).unwrap(), "v6");
+        assert_eq!(windows_deployment(None, Some("v7"), None).unwrap(), "v7");
+        assert!(windows_deployment(Some("v6"), Some("v7"), None).is_err());
+        assert!(windows_deployment(None, None, None).is_err());
+        assert!(windows_deployment(None, None, Some("Bad Code")).is_err());
     }
 
     #[test]

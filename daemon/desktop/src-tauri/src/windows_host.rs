@@ -1,3 +1,4 @@
+use crate::host::env_block::environment_block_from;
 use crate::host::paths::{
     adjacent_daemon, app_root, deployment, quit_marker_path, windows_daemon_dir,
 };
@@ -161,38 +162,6 @@ fn environment_block(owner_pid: Option<u32>) -> Vec<u16> {
         .ok()
         .map(|path| path.to_string_lossy().into_owned());
     environment_block_from(owner_pid, &source, &code, host_binary.as_deref())
-}
-
-/// 从给定环境构造 child environment block：保留调用方 PATH 等，但过滤掉所有
-/// 端口来源（PORT / BEECODEAI_PORT），使 Daemon 由 OS 随机分配端口。
-pub(super) fn environment_block_from(
-    owner_pid: Option<u32>,
-    source: &[(String, String)],
-    deployment: &str,
-    host_binary: Option<&str>,
-) -> Vec<u16> {
-    let mut values: Vec<String> = source
-        .iter()
-        .filter(|(key, _)| {
-            !key.eq_ignore_ascii_case("BEECODEAI_ENV")
-                && !key.eq_ignore_ascii_case("PORT")
-                && !key.eq_ignore_ascii_case("BEECODEAI_PORT")
-                && !key.eq_ignore_ascii_case("BEECODEAI_WORKER_OWNER_PID")
-        })
-        .map(|(key, value)| format!("{key}={value}"))
-        .collect();
-    values.push(format!("BEECODEAI_ENV={deployment}"));
-    if let Some(host) = host_binary.filter(|value| !value.is_empty()) {
-        values.push(format!("BEECODEAI_HOST_BINARY={host}"));
-    }
-    if let Some(pid) = owner_pid {
-        values.push(format!("BEECODEAI_WORKER_OWNER_PID={pid}"));
-    }
-    values
-        .sort_unstable_by(|left, right| left.to_ascii_uppercase().cmp(&right.to_ascii_uppercase()));
-    let mut result = values.join("\0").encode_utf16().collect::<Vec<_>>();
-    result.extend([0, 0]);
-    result
 }
 
 /// Daemon host mode arguments：不传端口，由 Daemon 自己随机绑定并发布。

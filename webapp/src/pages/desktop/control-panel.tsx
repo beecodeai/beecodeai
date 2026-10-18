@@ -228,10 +228,12 @@ export function ControlPanel() {
             </>
           ) : !update ? (
             <p className="text-sm text-muted-foreground">读取中…</p>
-          ) : !status?.server_url ? (
-            <p className="text-sm text-muted-foreground">未配置 Server，无法检查更新</p>
           ) : !update.supported ? (
             <p className="text-sm text-muted-foreground">{update.reason ?? '本机不支持检查更新'}</p>
+          ) : !update.feedConfigured ? (
+            <p className="text-sm text-muted-foreground">
+              {update.feedReason ?? '未配置更新源（Server 或 BEECODEAI_DESKTOP_UPDATE_URL）'}
+            </p>
           ) : (
             <>
               <Row label="当前版本">{update.currentVersion || '—'}</Row>

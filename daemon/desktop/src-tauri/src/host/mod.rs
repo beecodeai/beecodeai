@@ -2,6 +2,7 @@
 #![cfg_attr(windows, allow(dead_code, unused_imports))]
 
 pub mod connection;
+pub mod env_block;
 pub mod http;
 pub mod paths;
 pub mod probe;

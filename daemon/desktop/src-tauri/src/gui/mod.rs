@@ -367,6 +367,11 @@ fn stop_daemon() -> Result<String, String> {
     let _guard = lifecycle_lock()
         .lock()
         .map_err(|_| "lifecycle lock poisoned".to_owned())?;
+    stop_daemon_locked()
+}
+
+/// 已持有 lifecycle_lock 时的停止入口（update_apply 覆盖 stop→确认→apply 窗口）。
+fn stop_daemon_locked() -> Result<String, String> {
     run_daemon_cli_with_timeout(&["daemon", "stop"], DAEMON_ACTION_TIMEOUT)
 }
 

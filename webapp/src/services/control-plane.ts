@@ -16,6 +16,8 @@ export interface UpdateStatus {
   pendingVersion: string | null
   supported: boolean
   reason: string | null
+  feedConfigured: boolean
+  feedReason: string | null
 }
 
 export interface UpdateCheckResult {
