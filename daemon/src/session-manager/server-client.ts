@@ -1,6 +1,4 @@
-import { basename } from 'node:path'
 import { RpcError } from '../errors'
-import { attachmentDownloadPath, attachmentRelativePath } from '../utils/attachment-ref.js'
 import {
   type ContextResetRequest,
   type ContextResetResponse,
@@ -165,46 +163,6 @@ export class SessionServerClient {
     if (!parsed.success) throw new Error('Invalid context reset response')
     return parsed.data
   }
-
-  async downloadAttachment(attachmentRef: string, signal: AbortSignal) {
-    const relative = attachmentRelativePath(attachmentRef)
-    let response: Response
-    try {
-      response = await this.request(`${this.serverUrl}${attachmentDownloadPath(attachmentRef)}`, {
-        method: 'GET',
-        redirect: 'manual',
-        signal,
-        headers: {
-          authorization: `Computer ${this.computerToken}`,
-          'x-request-id': crypto.randomUUID(),
-        },
-      })
-    } catch {
-      throw new Error('Server request failed')
-    }
-    if (!response.ok) {
-      let raw: unknown
-      try {
-        raw = JSON.parse(await response.text())
-      } catch {
-        raw = undefined
-      }
-      const parsed = errorSchema.safeParse(raw)
-      if (!parsed.success) throw new Error('Malformed Server error')
-      throwServerRejection(parsed.data, response.status)
-    }
-
-    if (!response.body) throw new Error('Attachment response body is missing')
-    const rawContentLength = response.headers.get('content-length')
-    const contentLength = rawContentLength === null ? undefined : Number(rawContentLength)
-    return {
-      body: response.body,
-      contentLength,
-      filename: basename(relative),
-      mediaType: response.headers.get('content-type') || 'application/octet-stream',
-    }
-  }
-
   async cleanupCandidates(taskIds: number[], signal?: AbortSignal): Promise<number[]> {
     const parsed = cleanupCandidatesResponseSchema.safeParse(
       await this.post('/api/daemon/task/cleanupCandidates', { taskIds }, signal),

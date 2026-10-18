@@ -81,7 +81,6 @@ describe('event delivery context', () => {
       ],
       7,
       false,
-      undefined,
       { credentials: new Map([[14, credential]]), referencedRepos: new Map([[23, repo]]) },
     )
 
@@ -110,7 +109,6 @@ describe('event delivery context', () => {
       ],
       7,
       false,
-      undefined,
       {
         credentials: new Map([[15, credential]]),
         referencedRepos: new Map([[23, repo]]),

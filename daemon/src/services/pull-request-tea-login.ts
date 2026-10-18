@@ -5,11 +5,9 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { parse as parseYaml } from 'yaml'
 import { getBeecodeaiDir } from '../env-config'
-import { getLoginEnvironment } from './login-shell'
+import { BEECODEAI_TEA_LOGIN_PREFIX, resolveTeaConfigPath } from './tea-config-path'
 
 const execFileAsync = promisify(execFile)
-const TEA_CONFIG_DIR = 'tea'
-const TEA_CONFIG_FILE = 'config.yml'
 const TEA_SCRATCH_DIR = 'git-cli-scratch'
 
 /**
@@ -44,19 +42,12 @@ export function createTeaLoginResolver(workdir?: string): (host: string) => Prom
   }
 }
 
-async function resolveTeaConfigPath(workdir?: string): Promise<string | null> {
-  let environment: Readonly<Record<string, string>>
-  try {
-    environment = await getLoginEnvironment(workdir ?? getBeecodeaiDir())
-  } catch {
-    return null
-  }
-  const base =
-    environment.XDG_CONFIG_HOME || (environment.HOME ? join(environment.HOME, '.config') : null)
-  return base ? join(base, TEA_CONFIG_DIR, TEA_CONFIG_FILE) : null
-}
-
-/** Pure selector for a tea login name by host; prefers the default login. */
+/**
+ * Pure selector for a tea login name by host.
+ *
+ * 优先级：BeeCodeAI 保留命名空间（beecodeai- 前缀）> default > 先出现。
+ * 这样设备 owner 的 login 一定被选中，而不用调 tea login default（会清掉用户其它 default）。
+ */
 export function selectTeaLoginName(raw: string, host: string): string | null {
   let logins: unknown
   try {
@@ -65,7 +56,7 @@ export function selectTeaLoginName(raw: string, host: string): string | null {
     return null
   }
   if (!Array.isArray(logins)) return null
-  let matched: { name: string; isDefault: boolean } | null = null
+  let matched: { name: string; score: number } | null = null
   for (const entry of logins) {
     if (!entry || typeof entry !== 'object') continue
     const record = entry as Record<string, unknown>
@@ -79,8 +70,8 @@ export function selectTeaLoginName(raw: string, host: string): string | null {
       continue
     }
     if (entryHost !== host) continue
-    const isDefault = record.default === true
-    if (!matched || (isDefault && !matched.isDefault)) matched = { name, isDefault }
+    const score = name.startsWith(BEECODEAI_TEA_LOGIN_PREFIX) ? 2 : record.default === true ? 1 : 0
+    if (!matched || score > matched.score) matched = { name, score }
   }
   return matched?.name ?? null
 }

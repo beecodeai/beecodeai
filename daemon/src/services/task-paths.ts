@@ -5,7 +5,6 @@
  *   {beecodeaiDir}/tasks/{taskId}/
  *     workdirs/{agentId}/               daemon 管的 git/test clone workdir
  *     sessions/                         session 消息 store（Part 2 实现，本模块仅给路径）
- *     credentials/{credentialId}.env   task 共享凭证 env
  *
  * 设计要点：
  * - 路径段位顺序只活在本文件的正向构造函数中，避免调用方自行拼接。
@@ -21,17 +20,13 @@ const TASKS_DIR = 'tasks'
 const WORKDIRS_DIR = 'workdirs'
 /** session store 目录名 */
 const SESSIONS_DIR = 'sessions'
-/** 凭证目录名（集合用复数） */
-const CREDENTIALS_DIR = 'credentials'
 /** 引用代码库目录名 */
 const REFERENCED_REPOS_DIR = 'referenced-repos'
-/** 长期附件的 Task 级物化目录名 */
-const UPLOADS_DIR = 'uploads'
 
 /**
  * 校验 id 安全：非空、不含路径分隔符、不是 . 或 .. 段。
  *
- * 用于 taskId / agentId / credentialId，防止拼接后逃逸出预期目录。
+ * 用于 taskId / agentId / sessionId / repoId，防止拼接后逃逸出预期目录。
  *
  * @throws {Error} id 非法时抛出
  */
@@ -70,34 +65,9 @@ export function taskSessionsDir(taskId: number): string {
   return join(tasksRoot(), taskSegment(taskId), SESSIONS_DIR)
 }
 
-/** task 的长期附件物化目录：{beecodeaiDir}/tasks/{taskId}/uploads */
-export function taskUploadsDir(taskId: number): string {
-  return join(tasksRoot(), taskSegment(taskId), UPLOADS_DIR)
-}
-
 /** Session 私有 guard wrapper 目录。随 task 数据统一清理。 */
 export function taskSessionWrappersDir(taskId: number, sessionId: number): string {
   return join(taskSessionsDir(taskId), idSegment(sessionId, 'sessionId'), 'wrappers')
-}
-
-/** task 的凭证目录：{beecodeaiDir}/tasks/{taskId}/credentials */
-export function taskCredentialsDir(taskId: number): string {
-  return join(tasksRoot(), taskSegment(taskId), CREDENTIALS_DIR)
-}
-
-/** 单个凭证 env 文件：{beecodeaiDir}/tasks/{taskId}/credentials/{id}.env */
-export function taskCredentialEnv(taskId: number, credentialId: number): string {
-  return join(taskCredentialsDir(taskId), `${idSegment(credentialId, 'credentialId')}.env`)
-}
-
-/** 单个凭证文件集合目录：{beecodeaiDir}/tasks/{taskId}/credentials/{id} */
-export function taskCredentialDir(taskId: number, credentialId: number): string {
-  return join(taskCredentialsDir(taskId), idSegment(credentialId, 'credentialId'))
-}
-
-/** 单个凭证文件：{beecodeaiDir}/tasks/{taskId}/credentials/{id}/{filename} */
-export function taskCredentialFile(taskId: number, credentialId: number, filename: string): string {
-  return join(taskCredentialDir(taskId, credentialId), filename)
 }
 
 /** 引用代码库目录：{beecodeaiDir}/tasks/{taskId}/referenced-repos */

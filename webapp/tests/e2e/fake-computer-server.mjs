@@ -1711,6 +1711,7 @@ const server = http
         return { key, label, kind, source: 'default', value: fallback, inheritedValue: fallback }
       }
       return send(res, 200, {
+        issuer: 'https://center.example.test',
         items: [
           entry('BEECODEAI_SERVER_MEILISEARCH_URL', '服务地址', 'plain', ''),
           entry('BEECODEAI_SERVER_MEILISEARCH_API_KEY', '访问密钥', 'secret', ''),

@@ -251,7 +251,7 @@ test("builds the Windows Desktop from the Daemon subproject", () => {
 		/build-windows\.mjs",[\s\S]*?context\.buildId,[\s\S]*?"--deployment",[\s\S]*?deployment,/,
 	);
 	assert.match(source, /audit\.deployment !== deployment/);
-	assert.match(source, /export function buildDesktop\(context, deployment\)/);
+	assert.match(source, /export async function buildDesktop\(context, deployment\)/);
 	assert.match(source, /export function buildDaemonRaw\(/);
 });
 

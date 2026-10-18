@@ -18,6 +18,7 @@ import {
   type UpgradeDaemonResult,
   UpgradeDaemonResultSchema,
 } from '../../schemas/computers-api'
+import type { GiteaStatus } from '../../schemas/gitea-api'
 import type { HttpClient } from '../http-transport'
 
 export class ComputerModule {
@@ -72,5 +73,18 @@ export class ComputerModule {
     return z
       .object({ installing: z.boolean() })
       .parse(await this.http.post('computer/runtimeInstall', params))
+  }
+  // gitea* 三个 RPC 的入参是 { computerId }，不是本模块惯用的 { id }（服务端合同如此）。
+  // 三个接口都返回同一个 GiteaStatus（T1 合同）。
+  async giteaStatus(params: { computerId: number }): Promise<GiteaStatus> {
+    return this.http.post<GiteaStatus>('computer/giteaStatus', params)
+  }
+  async giteaConfigure(params: { computerId: number }): Promise<GiteaStatus> {
+    // Server 先同步代建 token（最坏≈115s），再调 daemon configure（Server 等 120s），故保持 150s。
+    return this.http.post<GiteaStatus>('computer/giteaConfigure', params, 150_000)
+  }
+  async giteaClear(params: { computerId: number }): Promise<GiteaStatus> {
+    // 服务端最坏：Gitea API 3×5s + daemon 30s = 45s；客户端取 60s，留余量。
+    return this.http.post<GiteaStatus>('computer/giteaClear', params, 60_000)
   }
 }

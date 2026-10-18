@@ -21,6 +21,7 @@ function validManifest() {
     webappUrl: 'http://127.0.0.1:41003',
     computerId: 7,
     databaseName: 'beecodeai_test_r1234',
+    runnerPid: 100,
     processIds: { server: 101, daemon: 102, webapp: 103 },
   }
 }
@@ -51,6 +52,12 @@ test('rejects unknown schema versions and non-loopback local URLs', async () => 
   const { fixtureRepoRoot: _fixtureRepoRoot, ...missingFixture } = validManifest()
   await writeFile(manifestPath, `${JSON.stringify(missingFixture)}\n`)
   await assert.rejects(readEnvironmentManifest(manifestPath), /fixtureRepoRoot/)
+
+  await writeFile(
+    manifestPath,
+    `${JSON.stringify({ ...validManifest(), runnerPid: -1 })}\n`,
+  )
+  await assert.rejects(readEnvironmentManifest(manifestPath), /runnerPid/)
 })
 
 test('rejects a persisted Human Session token', async () => {

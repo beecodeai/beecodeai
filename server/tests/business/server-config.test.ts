@@ -108,6 +108,18 @@ describe('server config listing', () => {
       }).items.find((entry) => entry.key === 'BEECODEAI_SERVER_MEILISEARCH_API_KEY'),
     ).toMatchObject({ source: 'environment', value: 'env-secret' })
   })
+
+  it('marks the OIDC client id as coming from the default value in the gitea group', () => {
+    const listed = listServerConfigs(new Map(), {}, 'gitea').items
+    expect(listed.find((entry) => entry.key === 'BEECODEAI_SERVER_OIDC_CLIENT_ID')).toEqual({
+      key: 'BEECODEAI_SERVER_OIDC_CLIENT_ID',
+      label: 'OIDC 客户端 ID',
+      kind: 'plain',
+      source: 'default',
+      value: 'beecodeai',
+      inheritedValue: 'beecodeai',
+    })
+  })
 })
 
 describe('server config persistence', () => {

@@ -73,6 +73,18 @@ function shot(name) {
 
 注意：Chromium 浏览器截图不代表真机效果，真机验证需用 adb screencap。
 
+### 截图全黑：抓到的是别的 tab / 残留 App
+
+`adb exec-out screencap` 全黑时，先用 `adb shell dumpsys window | grep mCurrentFocus` 确认前台窗口，并关掉抢焦点的旧 App（例如残留的 dev 包）；Web 页面要把目标 tab 置前再截，否则可能抓到别的 tab。
+
+### SPA 内导航会清掉瞬时 UI
+
+改密成功 toast 这类内存里的 UI 会被整页重载清掉。验收时用客户端导航（点击 UI，或 `history.pushState` + `popstate`），不要用 `location.href`：整页重载后页面内的 `navigate(-1)` 会触发文档级回退，toast 随之消失。
+
+### Playwright `_android` 连不上较新的 Chrome
+
+实测 Chrome 150 上 `device.launchBrowser()` / `browser.newPage()` 会卡住、`device.open()` 报 FAIL。此时才评估 Chrome DevTools 协议兜底（`adb forward tcp:9222 localabstract:chrome_devtools_remote`，读 `/json` 取目标，用 `Runtime.evaluate` / `Page.captureScreenshot` 驱动）；能用 Playwright 或系统原生能力就不要引入 CDP。
+
 ### 虚拟列表渲染（Virtuoso）
 
 `Virtuoso` 等虚拟列表在 `scrollY=0` 时顶部元素不一定已渲染，

@@ -145,7 +145,10 @@ export async function assertSessionAccess(
  * 特权门 = isPrivilegedExecutorByTask（任务态单一真源），与 actor 的镜像范围解耦；
  * 通过后由各 handler 用镜像任务负责人的 actor 判定具体范围。用于凭证管理/共享与库治理。
  */
-export async function assertHumanOrPrivileged(ctx: HandlerCtx): Promise<void> {
+export async function assertHumanOrPrivileged(
+  ctx: HandlerCtx,
+  message = '该操作需要用户成员或特权执行者',
+): Promise<void> {
   if (!ctx.agentPrincipal) return
   if (
     await isPrivilegedExecutorByTask(
@@ -155,7 +158,7 @@ export async function assertHumanOrPrivileged(ctx: HandlerCtx): Promise<void> {
     )
   )
     return
-  throw new RpcError('PermissionDenied', '该操作需要用户成员或特权执行者')
+  throw new RpcError('PermissionDenied', message)
 }
 
 /**

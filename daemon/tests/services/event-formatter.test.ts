@@ -18,15 +18,6 @@ import { formatBatch, formatTaskEvent } from '../../src/services/event-formatter
 const BASE_TIME = new Date(2026, 5, 16, 14, 30, 30).getTime()
 const BASE_TIME_STR = '2026-06-16 14:30:30'
 
-function attachmentPaths(...refs: string[]): Record<string, string> {
-  return Object.fromEntries(
-    refs.map((ref) => [
-      ref,
-      `/session-event-cache/s1/uploads/${ref.slice('mention://attachment/'.length)}`,
-    ]),
-  )
-}
-
 function makeEvent(overrides: Partial<TaskEvent> & { type: TaskEvent['type'] }): TaskEvent {
   return {
     id: 1,
@@ -316,7 +307,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         authorType: 'user',
         content: '多人账号评论',
       })
-      const out = formatTaskEvent(event, 4017, false, undefined, {
+      const out = formatTaskEvent(event, 4017, false, {
         userNames: new Map([[4017, '张三']]),
       })
       expect(out).toBe(
@@ -338,7 +329,6 @@ describe('formatTaskEvent — XML 格式化', () => {
         makeEvent({ type: 'comment', authorId: 1, authorType: 'user', content: 'a' }),
         529838,
         false,
-        undefined,
         ctx,
       )
       expect(owner).toContain('author="[张三](mention://user/1)(负责人)"')
@@ -346,7 +336,6 @@ describe('formatTaskEvent — XML 格式化', () => {
         makeEvent({ type: 'comment', authorId: 2, authorType: 'user', content: 'b' }),
         529838,
         false,
-        undefined,
         ctx,
       )
       expect(creator).toContain('author="[李四](mention://user/2)(创建者)"')
@@ -357,7 +346,6 @@ describe('formatTaskEvent — XML 格式化', () => {
         makeEvent({ type: 'comment', authorId: 1, authorType: 'user', content: 'a' }),
         529838,
         false,
-        undefined,
         { userNames: new Map([[1, '张三']]), ownerUserId: 1, creatorUserId: 1 },
       )
       expect(out).toContain('author="[张三](mention://user/1)(负责人、创建者)"')
@@ -380,13 +368,13 @@ describe('formatTaskEvent — XML 格式化', () => {
         authorType: 'user',
         content: 'a',
       })
-      const before = formatBatch([event], 529838, false, undefined, {
+      const before = formatBatch([event], 529838, false, {
         userNames: new Map([[1, '张三']]),
         ownerUserId: 1,
         creatorUserId: null,
       })
       expect(before).toContain('author="[张三](mention://user/1)(负责人)"')
-      const after = formatBatch([event], 529838, false, undefined, {
+      const after = formatBatch([event], 529838, false, {
         userNames: new Map([[1, '张三']]),
         ownerUserId: 9,
         creatorUserId: null,
@@ -441,7 +429,7 @@ describe('formatTaskEvent — XML 格式化', () => {
         authorType: 'agent',
         content: '我来处理',
       })
-      const out = formatTaskEvent(event, 529838, false, undefined, {
+      const out = formatTaskEvent(event, 529838, false, {
         agentNames: new Map([[529838, 'Agent <主力> & "A"']]),
       })
       expect(out).toContain(
@@ -588,185 +576,6 @@ describe('formatTaskEvent — XML 格式化', () => {
     )
   })
 
-  describe('mention://attachment/ 路径映射（原文不污染，路径放独立节点）', () => {
-    it('原文保持 mention://attachment/ 不动，绝对路径放独立 <attachment-paths> 节点', () => {
-      const event = makeEvent({
-        type: 'comment',
-        authorId: null,
-        authorType: 'user',
-        content:
-          '看这个截图：\n\n![](mention://attachment/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png)',
-      })
-      const out = formatTaskEvent(
-        event,
-        529838,
-        false,
-        attachmentPaths('mention://attachment/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png'),
-      )
-      // 原文 markdown 完整：](mention://attachment/…png) 右括号紧贴路径，未被破坏
-      expect(out).toContain(
-        '![](mention://attachment/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png)',
-      )
-      // 绝不把 (file:) 内联进原文
-      expect(out).not.toContain('(file: ')
-      // 独立节点给出"attachment 引用 → 本地绝对路径"映射
-      expect(out).toContain('<attachment-paths>')
-      expect(out).toContain(
-        'mention://attachment/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png → ',
-      )
-      expect(out).toContain('/uploads/20260617/0197e1a2-b3c4-7568-9abc-def012345678.png')
-    })
-
-    it('附件失败时保留评论正文并在路径位置说明不可用', () => {
-      const ref = 'mention://attachment/20260617/private.txt'
-      const event = makeEvent({
-        type: 'comment',
-        authorId: null,
-        authorType: 'user',
-        content: `请看 [附件](${ref})`,
-      })
-      const out = formatTaskEvent(event, 529838, false, {
-        [ref]: { error: '网络暂时不可用' },
-      })
-      expect(out).toContain(`请看 [附件](${ref})`)
-      expect(out).toContain(`${ref} → 不可用：网络暂时不可用`)
-      expect(out).not.toContain('private.txt → /')
-    })
-
-    it('多个 mention://attachment/ 链接 → 原文各自完整，映射各自给出', () => {
-      const event = makeEvent({
-        type: 'comment',
-        authorId: null,
-        authorType: 'user',
-        content:
-          '图片1：![](mention://attachment/20260617/uuid1.png)\n图片2：![](mention://attachment/20260617/uuid2.jpg)',
-      })
-      const out = formatTaskEvent(
-        event,
-        529838,
-        false,
-        attachmentPaths(
-          'mention://attachment/20260617/uuid1.png',
-          'mention://attachment/20260617/uuid2.jpg',
-        ),
-      )
-      // 两个原文链接都保持完整
-      expect(out).toContain('![](mention://attachment/20260617/uuid1.png)')
-      expect(out).toContain('![](mention://attachment/20260617/uuid2.jpg)')
-      // 两个绝对路径映射都在
-      expect(out).toContain('mention://attachment/20260617/uuid1.png → ')
-      expect(out).toContain('mention://attachment/20260617/uuid2.jpg → ')
-    })
-
-    it('同一附件重复引用 → 映射去重，只出现一次', () => {
-      const event = makeEvent({
-        type: 'comment',
-        authorId: null,
-        authorType: 'user',
-        content:
-          '见 ![](mention://attachment/20260617/uuid.png) 再见 ![](mention://attachment/20260617/uuid.png)',
-      })
-      const out = formatTaskEvent(
-        event,
-        529838,
-        false,
-        attachmentPaths('mention://attachment/20260617/uuid.png'),
-      )
-      const matches = out.match(/mention:\/\/attachment\/20260617\/uuid\.png → /g)
-      expect(matches).toHaveLength(1)
-    })
-
-    it('同一 Task 的两个 Session 复用相同附件路径', () => {
-      const ref = 'mention://attachment/20260617/shared.png'
-      const event = makeEvent({
-        type: 'comment',
-        authorId: null,
-        authorType: 'user',
-        content: `![shared](${ref})`,
-      })
-      const sharedPath = '/tasks/1013/uploads/20260617/shared.png'
-      const first = formatBatch([event], 529838, false, { [ref]: sharedPath })
-      const second = formatBatch([event], 529838, false, { [ref]: sharedPath })
-      expect(first).toContain(sharedPath)
-      expect(second).toContain(sharedPath)
-    })
-
-    it('有 AST attachment ref 但缺少本批 mapping 时 fail closed', () => {
-      const event = makeEvent({
-        type: 'comment',
-        authorId: null,
-        authorType: 'user',
-        content: '![missing](mention://attachment/20260617/missing.png)',
-      })
-      expect(() => formatTaskEvent(event, '529838', false, {})).toThrow(
-        'Missing materialized attachment path',
-      )
-    })
-
-    it('不含 mention://attachment/ 链接 → 不输出 <attachment-paths> 节点', () => {
-      const event = makeEvent({
-        type: 'comment',
-        authorId: null,
-        authorType: 'user',
-        content: '这是一条普通评论',
-      })
-      const out = formatTaskEvent(event, 529838)
-      expect(out).not.toContain('<attachment-paths>')
-      expect(out).not.toContain('(file: ')
-    })
-
-    it('mention://attachment/ 后无路径 → 不识别', () => {
-      const event = makeEvent({
-        type: 'comment',
-        authorId: null,
-        authorType: 'user',
-        content: '这是 mention://attachment/ 链接但没有路径',
-      })
-      const out = formatTaskEvent(event, 529838)
-      expect(out).not.toContain('<attachment-paths>')
-    })
-
-    it('代码块里的 mention://attachment/ 不被识别（只处理真正的 markdown 链接/图片）', () => {
-      const event = makeEvent({
-        type: 'comment',
-        authorId: null,
-        authorType: 'user',
-        content:
-          '示例：\n```ts\nconst u = "mention://attachment/20260630/fake.png"\n```\n真实图：![](mention://attachment/20260630/real.png)',
-      })
-      const out = formatTaskEvent(
-        event,
-        529838,
-        false,
-        attachmentPaths('mention://attachment/20260630/real.png'),
-      )
-      const node = out.slice(out.indexOf('<attachment-paths>'))
-      // 真实图片生成映射
-      expect(node).toContain('mention://attachment/20260630/real.png → ')
-      // 代码块里的假附件不应进入映射节点
-      expect(node).not.toContain('fake.png')
-    })
-
-    it('行内代码里的 mention://attachment/ 不被识别', () => {
-      const event = makeEvent({
-        type: 'comment',
-        authorId: null,
-        authorType: 'user',
-        content:
-          '行内 `mention://attachment/20260630/inline.png`，真实：![](mention://attachment/20260630/real.png)',
-      })
-      const out = formatTaskEvent(
-        event,
-        529838,
-        false,
-        attachmentPaths('mention://attachment/20260630/real.png'),
-      )
-      const node = out.slice(out.indexOf('<attachment-paths>'))
-      expect(node).toContain('mention://attachment/20260630/real.png → ')
-      expect(node).not.toContain('inline.png')
-    })
-  })
-
   describe('mention-targets 节点（@ 关系事实，CDATA 原文不动）', () => {
     it('@ 了当前 agent → 列表含 (你)，CDATA 原文不动', () => {
       const event = makeEvent({
@@ -897,7 +706,7 @@ describe('formatTaskEvent — XML 格式化', () => {
       expect(out).not.toContain('<mention-targets>')
     })
 
-    it('content 同时含 attachment 和 mention → 两节点并存', () => {
+    it('content 同时含 attachment 和 mention → 原文链接保留、mention-targets 并存', () => {
       const event = makeEvent({
         type: 'comment',
         authorId: null,
@@ -905,13 +714,9 @@ describe('formatTaskEvent — XML 格式化', () => {
         content:
           '[@529838](mention://agent/529838) 看图：![](mention://attachment/20260617/uuid.png)',
       })
-      const out = formatTaskEvent(
-        event,
-        529838,
-        false,
-        attachmentPaths('mention://attachment/20260617/uuid.png'),
-      )
-      expect(out).toContain('<attachment-paths>')
+      const out = formatTaskEvent(event, 529838)
+      expect(out).toContain('![](mention://attachment/20260617/uuid.png)')
+      expect(out).not.toContain('<attachment-paths>')
       expect(out).toContain(
         '<mention-targets>[@未知 Agent](mention://agent/529838)(你)</mention-targets>',
       )
@@ -1049,9 +854,7 @@ describe('formatBatch', () => {
         content: 'last',
       },
     ]
-    const output = formatBatch(events, 529838, false, undefined, undefined, [
-      { fromId: 2, toId: 2, count: 1 },
-    ])
+    const output = formatBatch(events, 529838, false, undefined, [{ fromId: 2, toId: 2, count: 1 }])
     expect(output).toContain('<task-events-omitted from-id="2" to-id="2" count="1" />')
     expect(output.indexOf('from-id="2"')).toBeLessThan(output.indexOf('id="3"'))
   })
@@ -1094,7 +897,6 @@ describe('formatBatch', () => {
       ],
       529838,
       false,
-      undefined,
       {
         agentNames: new Map([[529838, 'example']]),
         credentials: new Map(),

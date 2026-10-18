@@ -20,7 +20,6 @@
 
 import { readFileSync } from 'node:fs'
 import type { TaskEvent } from '../schemas/task-events'
-import { extractAttachmentRelpaths } from '../utils/markdown-attachments'
 import { extractMentionedAgentIds } from '../utils/markdown-mentions'
 import { type EventDeliveryContext, formatMentionedDeliveryContext } from './event-delivery-context'
 import type { OpeningHistoryOmission } from './opening-history-selector'
@@ -175,39 +174,10 @@ export function cdata(s: string): string {
 }
 
 /**
- * 构建 attachment 路径映射节点。
- *
- * 投递给 Agent 时，评论原文（CDATA）保持原始 `mention://attachment/` 链接不动——markdown 语法不被
- * 破坏，且与 DB 存储一致，避免 Agent 把"resolve 后的格式"误当成引用格式模仿回写（历史教训：
- * 旧实现把 `(file: /abs/path)` 内联追加进原文，既破坏 `](url)` 链接，又制造认知错位）。
- *
- * 绝对路径以独立的 `<attachment-paths>` 节点给出，供 Agent 用 Read 工具读取附件。
- * 用 markdown AST 提取（extractAttachmentRelpaths），只识别真正的链接/图片，跳过代码块。
- * 不校验文件是否存在（由上游保证引用有效）。无 mention://attachment/ 链接时返回空串。
- */
-function buildAttachmentPathsNode(
-  content: string,
-  attachmentPaths?: Readonly<Record<string, AttachmentDelivery>>,
-): string {
-  const relpaths = extractAttachmentRelpaths(content)
-  if (relpaths.length === 0) return ''
-  const lines = relpaths.map((rp) => {
-    const ref = `mention://attachment/${rp}`
-    const delivery = attachmentPaths?.[ref]
-    if (!delivery) throw new Error(`Missing materialized attachment path for ${ref}`)
-    if (typeof delivery === 'string') return `${ref} → ${delivery}`
-    if (delivery.path) return `${ref} → ${delivery.path}`
-    if (delivery.error) return `${ref} → 不可用：${delivery.error}`
-    throw new Error(`Missing materialized attachment result for ${ref}`)
-  })
-  return `\n<attachment-paths>\n${lines.join('\n')}\n</attachment-paths>`
-}
-
-/**
  * 构建 mention-targets 节点：列出这条评论/阶段评论明确 @ 的 agent。
  *
- * CDATA 原文不动，@ 关系作为独立 sibling 节点给出（和 <attachment-paths> 同款：
- * 派生信息走 sibling 节点，元数据走属性）。沿用 formatAgentIds 的 `(你)` 后缀
+ * CDATA 原文不动，@ 关系作为独立 sibling 节点给出（派生信息走 sibling 节点，元数据走属性）。
+ * 沿用 formatAgentIds 的 `(你)` 后缀
  * 标记当前 agent——agent 扫一眼列表就知道"@ 的是不是我"。
  *
  * 四态：
@@ -260,7 +230,6 @@ export function formatTaskEvent(
   event: TaskEvent,
   selfAgentId: number,
   isSoleAgent = false,
-  attachmentPaths?: Readonly<Record<string, AttachmentDelivery>>,
   userContext?: Pick<
     EventDeliveryContext,
     'agentNames' | 'userNames' | 'ownerUserId' | 'creatorUserId'
@@ -293,7 +262,6 @@ export function formatTaskEvent(
 
     case 'comment': {
       const content = event.content || ''
-      const pathsNode = buildAttachmentPathsNode(content, attachmentPaths)
       const mentionTargetsNode = buildMentionTargetsNode(
         content,
         selfAgentId,
@@ -309,13 +277,12 @@ export function formatTaskEvent(
           : event.authorType === 'system'
             ? 'system-notification'
             : 'agent-comment'
-      return `<${tag} id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${body}</${tag}>${pathsNode}${mentionTargetsNode}`
+      return `<${tag} id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${body}</${tag}>${mentionTargetsNode}`
     }
 
     case 'auto_follow_up':
     case 'pull_request_merged': {
       const content = event.content || ''
-      const pathsNode = buildAttachmentPathsNode(content, attachmentPaths)
       const mentionTargetsNode = buildMentionTargetsNode(
         content,
         selfAgentId,
@@ -326,13 +293,13 @@ export function formatTaskEvent(
       // attr 由调用方显式拼空格，formatAuthorTaskAttr 返回纯属性不带前导空格
       const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
       if (event.authorType === 'user') {
-        return `<user-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</user-comment>${pathsNode}${mentionTargetsNode}`
+        return `<user-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</user-comment>${mentionTargetsNode}`
       }
       if (event.authorType === 'system') {
-        return `<system-notification id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</system-notification>${pathsNode}${mentionTargetsNode}`
+        return `<system-notification id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</system-notification>${mentionTargetsNode}`
       }
       // history 回放的自己评论作为上下文保留（正常渲染为 agent-comment）
-      return `<agent-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</agent-comment>${pathsNode}${mentionTargetsNode}`
+      return `<agent-comment id="${id}" author="${author}" time="${escapeAttr(time)}"${authorTaskAttrPart}>${cdata(content)}</agent-comment>${mentionTargetsNode}`
     }
 
     case 'tasks_linked':
@@ -352,7 +319,7 @@ export function formatTaskEvent(
       const body = `<content>${cdata(event.content)}</content>${formatInlineAgentChanges(event.agentChanges, selfAgentId, userContext?.agentNames)}`
       const formatted =
         event.content || event.agentChanges?.length
-          ? `<workflow-action ${attrs.join(' ')}>${body}</workflow-action>${buildAttachmentPathsNode(event.content, attachmentPaths)}${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent, userContext?.agentNames)}`
+          ? `<workflow-action ${attrs.join(' ')}>${body}</workflow-action>${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent, userContext?.agentNames)}`
           : `<workflow-action ${attrs.join(' ')} />`
       if (event.newStage !== 'done') return formatted
       return `${formatted}\n<memory-maintenance>${cdata(memoryMaintenancePrompt)}</memory-maintenance>`
@@ -389,7 +356,6 @@ export function formatBatch(
   events: TaskEvent[],
   selfAgentId: number,
   isSoleAgent = false,
-  attachmentPaths?: Readonly<Record<string, AttachmentDelivery>>,
   deliveryContext?: EventDeliveryContext,
   omissions: readonly OpeningHistoryOmission[] = [],
 ): string {
@@ -407,13 +373,7 @@ export function formatBatch(
       )
     }
     {
-      const rendered = formatTaskEvent(
-        event,
-        selfAgentId,
-        isSoleAgent,
-        attachmentPaths,
-        deliveryContext,
-      )
+      const rendered = formatTaskEvent(event, selfAgentId, isSoleAgent, deliveryContext)
       const content = 'content' in event ? event.content : ''
       const extra = formatMentionedDeliveryContext(content, deliveryContext)
       formatted.push(extra ? `${rendered}\n${extra}` : rendered)
@@ -427,9 +387,3 @@ export function formatBatch(
   }
   return formatted.join('\n\n')
 }
-export type AttachmentDelivery =
-  | string
-  | {
-      path?: string
-      error?: string
-    }

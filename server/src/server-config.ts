@@ -16,6 +16,8 @@ import { SECRET_AAD } from './secret-fields.js'
 
 export type ServerConfigKind = 'plain' | 'secret'
 export type ServerConfigSource = 'database' | 'environment' | 'default'
+/** 配置界面分组：搜索配置与 Git 配置各看一组，互不串页。 */
+export type ServerConfigGroup = 'search' | 'gitea'
 
 export type ServerConfigKeyDefinition = {
   /** 配置键，同时也是环境变量名。 */
@@ -23,6 +25,8 @@ export type ServerConfigKeyDefinition = {
   label: string
   /** `secret` 只告诉界面"默认以掩码呈现"，不改变回读语义。 */
   kind: ServerConfigKind
+  /** 该键归属的配置界面分组。 */
+  group: ServerConfigGroup
   fallback: string
 }
 
@@ -31,19 +35,57 @@ export const SERVER_CONFIG_KEYS: readonly ServerConfigKeyDefinition[] = [
     key: 'BEECODEAI_SERVER_MEILISEARCH_URL',
     label: '服务地址',
     kind: 'plain',
+    group: 'search',
     fallback: '',
   },
   {
     key: 'BEECODEAI_SERVER_MEILISEARCH_API_KEY',
     label: '访问密钥',
     kind: 'secret',
+    group: 'search',
     fallback: '',
   },
   {
     key: 'BEECODEAI_SERVER_MEILISEARCH_INDEX',
     label: '索引名称',
     kind: 'plain',
+    group: 'search',
     fallback: DEFAULT_INDEX_NAME,
+  },
+  {
+    key: 'BEECODEAI_SERVER_GITEA_URL',
+    label: 'Gitea 地址',
+    kind: 'plain',
+    group: 'gitea',
+    fallback: '',
+  },
+  {
+    key: 'BEECODEAI_SERVER_GITEA_SERVICE_TOKEN',
+    label: '服务令牌',
+    kind: 'secret',
+    group: 'gitea',
+    fallback: '',
+  },
+  {
+    key: 'BEECODEAI_SERVER_GITEA_SSO_SOURCE_NAME',
+    label: '登录源名',
+    kind: 'plain',
+    group: 'gitea',
+    fallback: 'beecodeai',
+  },
+  {
+    key: 'BEECODEAI_SERVER_OIDC_CLIENT_ID',
+    label: 'OIDC 客户端 ID',
+    kind: 'plain',
+    group: 'gitea',
+    fallback: 'beecodeai',
+  },
+  {
+    key: 'BEECODEAI_SERVER_OIDC_CLIENT_SECRET',
+    label: 'OIDC 客户端密钥',
+    kind: 'secret',
+    group: 'gitea',
+    fallback: '',
   },
 ]
 
@@ -107,11 +149,18 @@ export function resolveServerConfigValue(
   return { value: definition.fallback, source: 'default' }
 }
 
+/** 该键是否属于 Git/Gitea 分组；serverConfig/update 用它决定是否重建 OIDC provider。 */
+export function isGiteaConfigKey(key: string): boolean {
+  return KEY_BY_NAME.get(key)?.group === 'gitea'
+}
+
 export function listServerConfigs(
   rows: ServerConfigRows,
   env: NodeJS.ProcessEnv,
+  group: ServerConfigGroup = 'search',
 ): { items: ServerConfigEntry[] } {
-  const items = SERVER_CONFIG_KEYS.map((definition) => {
+  const items = SERVER_CONFIG_KEYS.flatMap((definition) => {
+    if (definition.group !== group) return []
     const { value, source } = resolveServerConfigValue(definition.key, rows, env)
     return {
       key: definition.key,
