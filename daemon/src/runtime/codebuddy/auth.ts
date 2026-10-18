@@ -30,7 +30,6 @@ interface CodeBuddyAuthSdk {
 }
 
 const AUTH_TIMEOUT_MS = 5 * 60 * 1000
-const LOGOUT_TIMEOUT_MS = 15 * 1000
 const TERMINAL_RETENTION_MS = 60 * 1000
 
 export class CodeBuddyAuthManager {
@@ -89,7 +88,7 @@ export class CodeBuddyAuthManager {
       }
 
       void (async () => {
-        await sdk.logout({ ...common, timeout: LOGOUT_TIMEOUT_MS, signal: controller.signal })
+        await sdk.logout({ ...common, signal: controller.signal })
         if (this.#attempts.get(attemptId) !== attempt) return
         await sdk.authenticate({
           ...common,

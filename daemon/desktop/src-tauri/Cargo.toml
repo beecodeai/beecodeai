@@ -33,6 +33,9 @@ open = { version = "5", features = ["shellexecute-on-windows"], optional = true 
 tauri-build = { version = "2", features = [], optional = true }
 
 [target.'cfg(windows)'.dependencies]
+# GUI harness PrintToPdf 用：与 tauri 依赖的 webview2-com/windows 同版本，避免类型不匹配。
+webview2-com = "0.38"
+windows = "0.61"
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_Networking_WinHttp",

@@ -569,11 +569,11 @@ export function isValidPdfBase64(base64: string): boolean {
  * 电脑端（Web）：插件没有实现，改为把固定 A4 版心的 HTML 交给浏览器打印，用户「另存为 PDF」。
  * 与 App 共用同一份固定宽度与截断逻辑，保证跨端排版/页数接近。
  */
-async function printHtmlOnWeb(html: string): Promise<void> {
+async function printHtmlOnWeb(html: string, fileName: string): Promise<void> {
   // 桌面：wry 没有连接 WebKitGTK 的 print 信号，渲染进程 window.print() 不会弹对话框；
   // 改为把 HTML 交给 Rust 在独立 webview 上调 wry 的原生打印。
   if (isTauri()) {
-    await tauriInvoke('print_export_html', { html })
+    await tauriInvoke('print_export_html', { html, fileName })
     return
   }
   const frame = document.createElement('iframe')
@@ -662,7 +662,7 @@ export async function generateMarkdownPdf(
     const built = await buildExportHtml(holder, imageBudget, imagePixelBudget(), appCss, scale)
     failedImages = built.failedImages
     if (Capacitor.getPlatform() === 'web') {
-      await printHtmlOnWeb(built.html)
+      await printHtmlOnWeb(built.html, fileName)
       return {
         base64: null,
         failedImages,

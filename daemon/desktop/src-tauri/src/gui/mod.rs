@@ -482,6 +482,20 @@ fn harness_save_dir() -> Option<std::path::PathBuf> {
     None
 }
 
+/// Windows 打印 PDF harness 目录：独立于 `harness_save_dir` 的 devtools cfg，
+/// release `--features gui` 包也读该 env（winops 用 `PrintToPdf` 落盘断言）。
+/// 生产不设该 env，行为不变。
+#[cfg(windows)]
+fn print_pdf_dir() -> Option<std::path::PathBuf> {
+    let dir = std::env::var("BEECODEAI_DESKTOP_HARNESS_SAVE_DIR").ok()?;
+    let trimmed = dir.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(std::path::PathBuf::from(trimmed))
+    }
+}
+
 /// 选择保存路径：harness 缝隙写固定目录；生产弹原生保存对话框。None=用户取消。
 fn pick_save_path(filename: &str) -> Option<std::path::PathBuf> {
     let safe_name = sanitize_filename(filename);
@@ -500,6 +514,18 @@ fn validate_http_url(url: &str) -> Result<(), String> {
     } else {
         Err("仅支持 http/https 链接".to_owned())
     }
+}
+
+/// Windows WebView2 要求共享同一 data directory 的实例使用完全相同的浏览器参数。
+/// 主窗口与后续窗口必须应用同一份 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS，否则后建窗口
+/// 的 WebView2 环境创建会失败；而 Tauri 的建窗错误不会回传给命令调用方（build 先返回 Ok），
+/// 表现为「窗口静默不出现」或「print 一直等 print_ready」。非 Windows 不定义也不调用。
+#[cfg(windows)]
+fn additional_browser_args() -> Option<String> {
+    std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
+        .ok()
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
 }
 
 #[tauri::command(async)]
@@ -535,12 +561,17 @@ fn open_webview(app: tauri::AppHandle, url: String) -> Result<(), String> {
         return Ok(());
     }
     let title = parsed.host_str().unwrap_or("链接").to_owned();
-    tauri::WebviewWindowBuilder::new(&app, "link", tauri::WebviewUrl::External(parsed))
-        .title(title)
-        .inner_size(1024.0, 768.0)
-        .resizable(true)
-        .build()
-        .map_err(|error| error.to_string())?;
+    #[allow(unused_mut)]
+    let mut builder =
+        tauri::WebviewWindowBuilder::new(&app, "link", tauri::WebviewUrl::External(parsed))
+            .title(title)
+            .inner_size(1024.0, 768.0)
+            .resizable(true);
+    #[cfg(windows)]
+    if let Some(extra) = additional_browser_args() {
+        builder = builder.additional_browser_args(&extra);
+    }
+    builder.build().map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -562,41 +593,55 @@ async fn print_export_html(
     app: tauri::AppHandle,
     state: tauri::State<'_, PrintState>,
     html: String,
+    file_name: String,
 ) -> Result<(), String> {
     if html.trim().is_empty() {
         return Err("导出内容为空".to_owned());
     }
+    // 参数名不可信：统一 sanitize（与下载 harness 同口径），只留单一路径组件。
+    let safe_name = sanitize_filename(&file_name);
     if let Some(existing) = app.get_webview_window("print") {
         let _ = existing.close();
     }
     let (sender, receiver) = std::sync::mpsc::channel();
     *state.0.lock().map_err(|_| "打印状态不可用".to_owned())? = Some(sender);
     let encoded = serde_json::to_string(&html).map_err(|error| error.to_string())?;
+    let encoded_name = serde_json::to_string(&safe_name).map_err(|error| error.to_string())?;
     let injected = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let injected_in_callback = injected.clone();
-    tauri::WebviewWindowBuilder::new(&app, "print", tauri::WebviewUrl::App("index.html".into()))
-        .title("打印导出")
-        .visible(true)
-        .inner_size(900.0, 700.0)
-        .on_page_load(move |window, payload| {
-            if payload.event() != tauri::webview::PageLoadEvent::Finished {
-                return;
-            }
-            if injected_in_callback.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                return;
-            }
-            let script = format!(
-                "document.open();document.write({encoded});document.close();\
+    #[allow(unused_mut)]
+    let mut builder = tauri::WebviewWindowBuilder::new(
+        &app,
+        "print",
+        tauri::WebviewUrl::App("index.html".into()),
+    )
+    .title("打印导出")
+    .visible(true)
+    .inner_size(900.0, 700.0)
+    .on_page_load(move |window, payload| {
+        if payload.event() != tauri::webview::PageLoadEvent::Finished {
+            return;
+        }
+        if injected_in_callback.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let script = format!(
+            "document.open();document.write({encoded});document.close();\
                  (function wait() {{ \
                     if (document.readyState === 'complete') {{ \
                       var text = document.body ? (document.body.innerText || '') : ''; \
                       window.__TAURI_INTERNALS__.invoke('print_ready', \
-                        {{ contentLength: text.trim().length }}); \
+                        {{ contentLength: text.trim().length, fileName: {encoded_name} }}); \
                     }} else {{ setTimeout(wait, 100); }} \
                  }})();"
-            );
-            let _ = window.eval(script);
-        })
+        );
+        let _ = window.eval(script);
+    });
+    #[cfg(windows)]
+    if let Some(extra) = additional_browser_args() {
+        builder = builder.additional_browser_args(&extra);
+    }
+    builder
         .build()
         .map_err(|error| format!("创建打印窗口失败：{error}"))?;
     // 打印对话框可能停留任意久（选打印机 / 打印到文件 / 选保存位置），不能用短超时在用户
@@ -621,26 +666,145 @@ fn print_ready(
     app: tauri::AppHandle,
     state: tauri::State<'_, PrintState>,
     content_length: usize,
+    file_name: String,
 ) -> Result<(), String> {
+    #[cfg(not(windows))]
+    let _ = &file_name;
     // 显式按 label 找打印窗口：不能依赖命令注入的 window，避免误操作用户主窗口。
     let Some(window) = app.get_webview_window("print") else {
         return Err("打印窗口不存在".to_owned());
     };
-    let result = if content_length == 0 {
-        Err("打印内容为空".to_owned())
-    } else {
-        window.print().map_err(|error| format!("打印失败：{error}"))
-    };
+    if content_length == 0 {
+        let result = Err("打印内容为空".to_owned());
+        if let Some(sender) = state.0.lock().ok().and_then(|mut guard| guard.take()) {
+            let _ = sender.send(result.clone());
+        }
+        return result;
+    }
+    // 仅 Windows + GUI harness：BEECODEAI_DESKTOP_HARNESS_SAVE_DIR 存在时用 WebView2
+    // PrintToPdf 直接写固定文件 t5-export.pdf（与下载 harness 同口径），供 winops
+    // 落盘断言，跳过打印预览对话框。生产不设该 env，不走此分支。
+    #[cfg(windows)]
+    if let Some(dir) = print_pdf_dir() {
+        return harness_print_to_pdf(&window, &state, dir, file_name);
+    }
+    let result = window.print().map_err(|error| format!("打印失败：{error}"));
     if let Some(sender) = state.0.lock().ok().and_then(|mut guard| guard.take()) {
         let _ = sender.send(result.clone());
     }
-    // 延后关窗：主线程要先处理 print 消息（原生对话框），过早 close 可能取消打印。
-    let window_for_close = window.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_secs(3));
-        let _ = window_for_close.close();
-    });
+    // 关窗时机：
+    // - 非 Windows：wry 的原生打印对话框阻塞主线程，3s 后关掉打印窗口。
+    // - Windows：WebView2 打印预览首帧渲染就要 1-2s，用户还要选打印机/另存为 PDF；
+    //   3s 硬关会赶在用户点「打印」前取消打印，所以不自动关，由用户点预览的关闭
+    //   按钮；失败/10 分钟超时时仍由 print_export_html 关窗。
+    #[cfg(not(windows))]
+    {
+        let window_for_close = window.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_secs(3));
+            let _ = window_for_close.close();
+        });
+    }
     result
+}
+
+/// 仅 Windows + GUI harness：用 WebView2 `PrintToPdf` 把打印窗口内容写成固定文件
+/// `<harness_save_dir>/t5-export.pdf`（winops PDF step 直接断言该文件），完成回调
+/// 经 `PrintState` 把结果回传给 `print_export_html`。生产不启用。
+#[cfg(windows)]
+fn harness_print_to_pdf(
+    window: &tauri::WebviewWindow,
+    state: &tauri::State<'_, PrintState>,
+    dir: std::path::PathBuf,
+    file_name: String,
+) -> Result<(), String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2Environment6, ICoreWebView2PrintSettings, ICoreWebView2_7,
+    };
+    use webview2_com::PrintToPdfCompletedHandler;
+    use windows::core::{Interface, HSTRING};
+
+    let sender = state
+        .0
+        .lock()
+        .map_err(|_| "打印状态不可用".to_owned())?
+        .take();
+    let path = dir.join(sanitize_filename(&file_name));
+    // PrintToPdf 对不存在的目录或已存在的文件会失败：先建目录并删掉旧文件。
+    std::fs::create_dir_all(&dir).map_err(|error| format!("创建打印保存目录失败：{error}"))?;
+    let _ = std::fs::remove_file(&path);
+    let path_h = HSTRING::from(path.as_os_str());
+    window
+        .with_webview(move |platform| {
+            let fail = |result: Result<(), String>| {
+                if let Some(sender) = sender.as_ref() {
+                    let _ = sender.send(result);
+                }
+            };
+            let controller = platform.controller();
+            let core = match unsafe { controller.CoreWebView2() } {
+                Ok(core) => core,
+                Err(error) => {
+                    fail(Err(format!("PrintToPdf 获取 WebView2 失败：{error}")));
+                    return;
+                }
+            };
+            let core: ICoreWebView2_7 = match core.cast() {
+                Ok(core) => core,
+                Err(error) => {
+                    fail(Err(format!("PrintToPdf 不受支持：{error}")));
+                    return;
+                }
+            };
+            let sender_for_handler = sender.clone();
+            let handler = PrintToPdfCompletedHandler::create(Box::new(move |error_code, ok| {
+                if let Some(sender) = sender_for_handler.as_ref() {
+                    let result = if error_code.is_ok() && ok {
+                        Ok(())
+                    } else {
+                        Err(format!("PrintToPdf 失败：{error_code:?}"))
+                    };
+                    let _ = sender.send(result);
+                }
+                Ok(())
+            }));
+            // A4 8.27×11.69 in + 20mm margin（v3 契约）；WebView2 单位是英寸。
+            let environment =
+                match unsafe { platform.environment().cast::<ICoreWebView2Environment6>() } {
+                    Ok(environment) => environment,
+                    Err(error) => {
+                        fail(Err(format!("PrintToPdf 打印设置不受支持：{error}")));
+                        return;
+                    }
+                };
+            let settings = match unsafe { environment.CreatePrintSettings() } {
+                Ok(settings) => settings,
+                Err(error) => {
+                    fail(Err(format!("PrintToPdf 创建打印设置失败：{error}")));
+                    return;
+                }
+            };
+            let margin_inches = 20.0 / 25.4;
+            if let Err(error) = unsafe {
+                settings
+                    .SetPageWidth(8.27)
+                    .and_then(|_| settings.SetPageHeight(11.69))
+                    .and_then(|_| settings.SetMarginTop(margin_inches))
+                    .and_then(|_| settings.SetMarginBottom(margin_inches))
+                    .and_then(|_| settings.SetMarginLeft(margin_inches))
+                    .and_then(|_| settings.SetMarginRight(margin_inches))
+            } {
+                fail(Err(format!("PrintToPdf 设置 A4 版式失败：{error}")));
+                return;
+            }
+            if let Err(error) = unsafe { core.PrintToPdf(&path_h, &settings, &handler) } {
+                if let Some(sender) = sender.as_ref() {
+                    let _ = sender.send(Err(format!("PrintToPdf 调用失败：{error}")));
+                }
+            }
+        })
+        .map_err(|error| format!("PrintToPdf 调度失败：{error}"))?;
+    Ok(())
 }
 
 pub fn run(start_hidden: bool) {
@@ -655,9 +819,10 @@ pub fn run(start_hidden: bool) {
             show_main_window(app);
         }))
         .setup(move |app| {
-            // 窗口在 Rust 侧创建（config windows 为空）：GUI harness 下 tauri-driver 用
-            // WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS 注入 WebView2 调试端口，必须追加到
-            // additional_browser_args；生产不设该 env，行为与默认一致。
+            // 窗口在 Rust 侧创建（config windows 为空）。WebView2 要求共享同一 data directory
+            // 的实例使用相同浏览器参数，所以 main/link/print 统一经 additional_browser_args()
+            // 应用 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS；生产不设该 env，行为与默认一致。
+            #[allow(unused_mut)]
             let mut window_builder =
                 tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::default())
                     .title("BeeCodeAI")
@@ -665,10 +830,9 @@ pub fn run(start_hidden: bool) {
                     .min_inner_size(360.0, 480.0)
                     .resizable(true)
                     .center();
-            if let Ok(extra) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
-                if !extra.trim().is_empty() {
-                    window_builder = window_builder.additional_browser_args(&extra);
-                }
+            #[cfg(windows)]
+            if let Some(extra) = additional_browser_args() {
+                window_builder = window_builder.additional_browser_args(&extra);
             }
             // 仅 devtools/harness 构建：注入初始路由便于真机截图；
             // 生产构建该分支不编译（且生产不设该 env），绝不注入。
