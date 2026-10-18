@@ -482,6 +482,20 @@ fn harness_save_dir() -> Option<std::path::PathBuf> {
     None
 }
 
+/// Windows 打印 PDF harness 目录：独立于 `harness_save_dir` 的 devtools cfg，
+/// release `--features gui` 包也读该 env（winops 用 `PrintToPdf` 落盘断言）。
+/// 生产不设该 env，行为不变。
+#[cfg(windows)]
+fn print_pdf_dir() -> Option<std::path::PathBuf> {
+    let dir = std::env::var("BEECODEAI_DESKTOP_HARNESS_SAVE_DIR").ok()?;
+    let trimmed = dir.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(std::path::PathBuf::from(trimmed))
+    }
+}
+
 /// 选择保存路径：harness 缝隙写固定目录；生产弹原生保存对话框。None=用户取消。
 fn pick_save_path(filename: &str) -> Option<std::path::PathBuf> {
     let safe_name = sanitize_filename(filename);
@@ -579,16 +593,20 @@ async fn print_export_html(
     app: tauri::AppHandle,
     state: tauri::State<'_, PrintState>,
     html: String,
+    file_name: String,
 ) -> Result<(), String> {
     if html.trim().is_empty() {
         return Err("导出内容为空".to_owned());
     }
+    // 参数名不可信：统一 sanitize（与下载 harness 同口径），只留单一路径组件。
+    let safe_name = sanitize_filename(&file_name);
     if let Some(existing) = app.get_webview_window("print") {
         let _ = existing.close();
     }
     let (sender, receiver) = std::sync::mpsc::channel();
     *state.0.lock().map_err(|_| "打印状态不可用".to_owned())? = Some(sender);
     let encoded = serde_json::to_string(&html).map_err(|error| error.to_string())?;
+    let encoded_name = serde_json::to_string(&safe_name).map_err(|error| error.to_string())?;
     let injected = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let injected_in_callback = injected.clone();
     #[allow(unused_mut)]
@@ -613,7 +631,7 @@ async fn print_export_html(
                     if (document.readyState === 'complete') {{ \
                       var text = document.body ? (document.body.innerText || '') : ''; \
                       window.__TAURI_INTERNALS__.invoke('print_ready', \
-                        {{ contentLength: text.trim().length }}); \
+                        {{ contentLength: text.trim().length, fileName: {encoded_name} }}); \
                     }} else {{ setTimeout(wait, 100); }} \
                  }})();"
         );
@@ -648,7 +666,10 @@ fn print_ready(
     app: tauri::AppHandle,
     state: tauri::State<'_, PrintState>,
     content_length: usize,
+    file_name: String,
 ) -> Result<(), String> {
+    #[cfg(not(windows))]
+    let _ = &file_name;
     // 显式按 label 找打印窗口：不能依赖命令注入的 window，避免误操作用户主窗口。
     let Some(window) = app.get_webview_window("print") else {
         return Err("打印窗口不存在".to_owned());
@@ -664,8 +685,8 @@ fn print_ready(
     // PrintToPdf 直接写固定文件 t5-export.pdf（与下载 harness 同口径），供 winops
     // 落盘断言，跳过打印预览对话框。生产不设该 env，不走此分支。
     #[cfg(windows)]
-    if let Some(dir) = harness_save_dir() {
-        return harness_print_to_pdf(&window, &state, dir);
+    if let Some(dir) = print_pdf_dir() {
+        return harness_print_to_pdf(&window, &state, dir, file_name);
     }
     let result = window.print().map_err(|error| format!("打印失败：{error}"));
     if let Some(sender) = state.0.lock().ok().and_then(|mut guard| guard.take()) {
@@ -695,9 +716,10 @@ fn harness_print_to_pdf(
     window: &tauri::WebviewWindow,
     state: &tauri::State<'_, PrintState>,
     dir: std::path::PathBuf,
+    file_name: String,
 ) -> Result<(), String> {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2PrintSettings, ICoreWebView2_7,
+        ICoreWebView2Environment6, ICoreWebView2PrintSettings, ICoreWebView2_7,
     };
     use webview2_com::PrintToPdfCompletedHandler;
     use windows::core::{Interface, HSTRING};
@@ -707,7 +729,7 @@ fn harness_print_to_pdf(
         .lock()
         .map_err(|_| "打印状态不可用".to_owned())?
         .take();
-    let path = dir.join("t5-export.pdf");
+    let path = dir.join(sanitize_filename(&file_name));
     // PrintToPdf 对不存在的目录或已存在的文件会失败：先建目录并删掉旧文件。
     std::fs::create_dir_all(&dir).map_err(|error| format!("创建打印保存目录失败：{error}"))?;
     let _ = std::fs::remove_file(&path);
@@ -746,8 +768,36 @@ fn harness_print_to_pdf(
                 }
                 Ok(())
             }));
-            let settings: Option<&ICoreWebView2PrintSettings> = None;
-            if let Err(error) = unsafe { core.PrintToPdf(&path_h, settings, &handler) } {
+            // A4 8.27×11.69 in + 20mm margin（v3 契约）；WebView2 单位是英寸。
+            let environment =
+                match unsafe { platform.environment().cast::<ICoreWebView2Environment6>() } {
+                    Ok(environment) => environment,
+                    Err(error) => {
+                        fail(Err(format!("PrintToPdf 打印设置不受支持：{error}")));
+                        return;
+                    }
+                };
+            let settings = match unsafe { environment.CreatePrintSettings() } {
+                Ok(settings) => settings,
+                Err(error) => {
+                    fail(Err(format!("PrintToPdf 创建打印设置失败：{error}")));
+                    return;
+                }
+            };
+            let margin_inches = 20.0 / 25.4;
+            if let Err(error) = unsafe {
+                settings
+                    .SetPageWidth(8.27)
+                    .and_then(|_| settings.SetPageHeight(11.69))
+                    .and_then(|_| settings.SetMarginTop(margin_inches))
+                    .and_then(|_| settings.SetMarginBottom(margin_inches))
+                    .and_then(|_| settings.SetMarginLeft(margin_inches))
+                    .and_then(|_| settings.SetMarginRight(margin_inches))
+            } {
+                fail(Err(format!("PrintToPdf 设置 A4 版式失败：{error}")));
+                return;
+            }
+            if let Err(error) = unsafe { core.PrintToPdf(&path_h, &settings, &handler) } {
                 if let Some(sender) = sender.as_ref() {
                     let _ = sender.send(Err(format!("PrintToPdf 调用失败：{error}")));
                 }
