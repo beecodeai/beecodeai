@@ -17,7 +17,12 @@ fn daemon_host_environment_drops_port_overrides() {
         ("BEECODEAI_ENV".to_owned(), "development".to_owned()),
         ("BEECODEAI_WORKER_OWNER_PID".to_owned(), "999".to_owned()),
     ];
-    let block = crate::windows_host::environment_block_from(None, &source, "v6");
+    let block = crate::windows_host::environment_block_from(
+        None,
+        &source,
+        "v6",
+        Some("C:\\host\\beecodeai-desktop.exe"),
+    );
     let text = String::from_utf16(&block).expect("environment block must be valid UTF-16");
     assert!(text.contains("PATH=/usr/bin"));
     assert!(text.contains("BEECODEAI_ENV=v6"));

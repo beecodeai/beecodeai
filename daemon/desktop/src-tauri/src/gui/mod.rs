@@ -8,10 +8,14 @@ use std::time::{Duration, Instant};
 use tauri::Manager;
 
 use crate::host::http::{Transport, UreqTransport};
-use crate::host::paths::{adjacent_daemon, app_root, data_root_for, deployment, quit_marker_path};
+use crate::host::paths::{
+    adjacent_daemon, app_root, data_root_for, deployment, quit_marker_path, windows_daemon_dir,
+};
 use crate::host::probe::{probe_local_daemon, LocalDaemonStatus};
 use crate::platform::download::{download_to_path, sanitize_filename};
 use crate::platform::hidden_command;
+
+mod update;
 
 static STARTUP_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 static LIFECYCLE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
@@ -65,10 +69,21 @@ const DAEMON_ACTION_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// 安装/重启/停止等动作类命令内部会等健康，需要较长的窗口。
 fn run_daemon_cli_with_timeout(arguments: &[&str], timeout: Duration) -> Result<String, String> {
+    // Velopack 下桌面在 current\，daemon 在稳定目录：cwd 用 daemon 目录，并注入 host 自身路径
+    // 供 daemon install 注册/比较任务（父提案 §5.5）。
     let mut command = hidden_command(adjacent_daemon().as_os_str());
-    command.args(arguments).current_dir(app_root());
-    if let Ok(deployment) = deployment() {
-        command.env("BEECODEAI_ENV", deployment);
+    command.args(arguments);
+    match deployment() {
+        Ok(code) => {
+            command.current_dir(windows_daemon_dir(&code));
+            command.env("BEECODEAI_ENV", &code);
+        }
+        Err(_) => {
+            command.current_dir(app_root());
+        }
+    }
+    if let Ok(self_executable) = std::env::current_exe() {
+        command.env("BEECODEAI_HOST_BINARY", self_executable);
     }
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|error| error.to_string())?;
@@ -118,6 +133,134 @@ fn read_stream<R: Read>(mut reader: R) -> String {
     let mut buffer = Vec::new();
     let _ = reader.read_to_end(&mut buffer);
     String::from_utf8_lossy(&buffer).into_owned()
+}
+
+/// 首装把 current\daemon\beecodeai.exe 复制到稳定 daemon 目录（仅缺失时），并写 deployment 标记。
+/// 已存在则保留：hostSync 独占 daemon 升级，桌面升级不得降级 daemon（父提案 §4.5/R5）。
+#[cfg(windows)]
+fn ensure_daemon_seed() -> Result<(), String> {
+    let code = deployment()?;
+    let daemon_dir = windows_daemon_dir(&code);
+    fs::create_dir_all(&daemon_dir)
+        .map_err(|error| format!("create {} failed: {error}", daemon_dir.display()))?;
+    let target = daemon_dir.join("beecodeai.exe");
+    if !target.is_file() {
+        let seed = app_root().join("daemon").join("beecodeai.exe");
+        if !seed.is_file() {
+            return Err(format!("daemon seed is missing: {}", seed.display()));
+        }
+        let temporary = daemon_dir.join(format!(".beecodeai-seed-{}", std::process::id()));
+        fs::copy(&seed, &temporary).map_err(|error| format!("copy seed failed: {error}"))?;
+        fs::rename(&temporary, &target).map_err(|error| format!("place seed failed: {error}"))?;
+    }
+    let marker = daemon_dir.join("deployment");
+    if !marker.is_file() {
+        fs::write(&marker, code.as_bytes())
+            .map_err(|error| format!("write marker failed: {error}"))?;
+    }
+    Ok(())
+}
+
+/// 写 HKCU Run 自启动（GUI 启动与 install hook 共用；「彻底退出」会删除它）。
+#[cfg(windows)]
+fn write_autostart_registry() {
+    if let Ok(executable) = std::env::current_exe() {
+        let value = format!("\"{}\" --autostart", executable.display());
+        match deployment() {
+            Ok(code) => {
+                let run_name = format!("BeeCodeAI {code}");
+                let _ = hidden_command(OsStr::new("reg.exe"))
+                    .args([
+                        "add",
+                        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+                        "/v",
+                        run_name.as_str(),
+                        "/t",
+                        "REG_SZ",
+                        "/d",
+                        &value,
+                        "/f",
+                    ])
+                    .status();
+            }
+            Err(error) => eprintln!("BeeCodeAI desktop: {error}; 跳过开机自启注册"),
+        }
+    }
+}
+
+#[cfg(all(windows, feature = "gui"))]
+fn hook_log(message: &str) {
+    if let Ok(code) = deployment() {
+        let dir = windows_daemon_dir(&code).join("logs");
+        let _ = fs::create_dir_all(&dir);
+        let path = dir.join("install-hook.log");
+        if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(&path) {
+            use std::io::Write;
+            let _ = writeln!(file, "{message}");
+        }
+    }
+    eprintln!("BeeCodeAI desktop hook: {message}");
+}
+
+/// --veloapp-install：种子 + marker + HKCU Run + daemon install --no-start（无配置）。
+#[cfg(all(windows, feature = "gui"))]
+pub fn install_hook() {
+    if let Err(error) = ensure_daemon_seed() {
+        hook_log(&format!("seed failed: {error}"));
+    }
+    write_autostart_registry();
+    let self_executable = std::env::current_exe()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    match deployment() {
+        Ok(code) => {
+            let result = run_daemon_cli_with_timeout(
+                &[
+                    "daemon",
+                    "install",
+                    "--deployment",
+                    code.as_str(),
+                    "--host-executable",
+                    self_executable.as_str(),
+                    "--no-start",
+                ],
+                DAEMON_ACTION_TIMEOUT,
+            );
+            if let Err(error) = result {
+                hook_log(&format!("daemon install --no-start failed: {error}"));
+            }
+        }
+        Err(error) => hook_log(&format!("deployment unavailable: {error}")),
+    }
+}
+
+/// --veloapp-uninstall：删 HKCU Run → daemon uninstall（缺失 fallback schtasks），保留数据目录。
+#[cfg(all(windows, feature = "gui"))]
+pub fn uninstall_hook() {
+    let Ok(code) = deployment() else {
+        return;
+    };
+    let run_name = format!("BeeCodeAI {code}");
+    let _ = hidden_command(OsStr::new("reg.exe"))
+        .args([
+            "delete",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
+            "/v",
+            run_name.as_str(),
+            "/f",
+        ])
+        .status();
+    let daemon = windows_daemon_dir(&code).join("beecodeai.exe");
+    if daemon.is_file() {
+        let _ = hidden_command(daemon.as_os_str())
+            .args(["daemon", "uninstall"])
+            .status();
+    } else {
+        let task = format!("BeeCodeAI Daemon {code}");
+        let _ = hidden_command(OsStr::new("schtasks"))
+            .args(["/Delete", "/TN", task.as_str(), "/F"])
+            .status();
+    }
 }
 
 #[tauri::command(async)]
@@ -464,28 +607,7 @@ pub fn run(start_hidden: bool) {
         let _ = fs::remove_file(quit_marker_path());
     }
     #[cfg(windows)]
-    if let Ok(executable) = std::env::current_exe() {
-        let value = format!("\"{}\" --autostart", executable.display());
-        match deployment() {
-            Ok(deployment) => {
-                let run_name = format!("BeeCodeAI {deployment}");
-                let _ = hidden_command(OsStr::new("reg.exe"))
-                    .args([
-                        "add",
-                        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run",
-                        "/v",
-                        run_name.as_str(),
-                        "/t",
-                        "REG_SZ",
-                        "/d",
-                        &value,
-                        "/f",
-                    ])
-                    .status();
-            }
-            Err(error) => eprintln!("BeeCodeAI desktop: {error}; 跳过开机自启注册"),
-        }
-    }
+    write_autostart_registry();
     tauri::Builder::default()
         .manage(PrintState::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -530,6 +652,13 @@ pub fn run(start_hidden: bool) {
             }
             if !start_hidden {
                 std::thread::spawn(|| {
+                    #[cfg(windows)]
+                    if let Err(error) = ensure_daemon_seed() {
+                        if let Ok(mut startup) = startup_error().lock() {
+                            *startup = Some(error);
+                        }
+                        return;
+                    }
                     if let Err(error) = start_configured_daemon() {
                         if let Ok(mut startup) = startup_error().lock() {
                             *startup = Some(error);
@@ -586,6 +715,10 @@ pub fn run(start_hidden: bool) {
             stop_daemon,
             restart_daemon,
             quit_daemon,
+            update::update_status,
+            update::update_check,
+            update::update_download,
+            update::update_apply,
             save_file,
             download_file,
             open_webview,

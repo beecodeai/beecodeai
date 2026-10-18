@@ -1,4 +1,6 @@
 import { type ChildProcess, execFileSync, type SpawnOptions, spawn } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
 import type { WorkerChild } from './runtime-worker-supervisor'
 
 type SpawnWorker = (command: string, args: string[], options: SpawnOptions) => ChildProcess
@@ -7,6 +9,8 @@ interface SpawnWorkerProcessTreeOptions extends SpawnOptions {
   platform?: NodeJS.Platform
   spawnImpl?: SpawnWorker
   killImpl?: typeof process.kill
+  /** Windows host 候选存在性判定；缺省 existsSync，测试可注入。 */
+  hostPathExists?: (path: string) => boolean
 }
 
 export function spawnWorkerProcessTree(
@@ -18,14 +22,17 @@ export function spawnWorkerProcessTree(
     platform = process.platform,
     spawnImpl = spawn as SpawnWorker,
     killImpl = process.kill,
+    hostPathExists = existsSync,
     ...spawnOptions
   } = options
-  const windowsHost = platform === 'win32' ? resolveWindowsHost(command) : command
+  const spawnEnv = spawnOptions.env ?? process.env
+  const windowsHost =
+    platform === 'win32' ? resolveWindowsHost(command, spawnEnv, hostPathExists) : command
   const windowsArgs = platform === 'win32' ? ['--worker-host', '--', command, ...args] : args
   const child = spawnImpl(windowsHost, windowsArgs, {
     ...spawnOptions,
     env: {
-      ...(spawnOptions.env ?? process.env),
+      ...spawnEnv,
       ...(platform === 'win32' ? {} : { BUN_FEATURE_FLAG_NO_ORPHANS: '1' }),
     },
     detached: platform !== 'win32',
@@ -44,9 +51,35 @@ export function spawnWorkerProcessTree(
   return child
 }
 
-function resolveWindowsHost(command: string): string {
+/**
+ * 解析 Windows worker host：BEECODEAI_HOST_BINARY → BEECODEAI_ENV 派生 Velopack current
+ * （%LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe）→ 旧同目录；
+ * 都取不到明确报错，不静默起错 host（父提案 §4.5）。
+ */
+function resolveWindowsHost(
+  command: string,
+  env: NodeJS.ProcessEnv,
+  exists: (path: string) => boolean,
+): string {
+  const explicit = env.BEECODEAI_HOST_BINARY?.trim()
+  if (explicit && exists(explicit)) return explicit
+  const deployment = env.BEECODEAI_ENV?.trim()
+  const localAppData = env.LOCALAPPDATA
+  if (deployment && localAppData) {
+    const fixed = join(
+      localAppData,
+      `BeeCodeAI-Desktop-${deployment}`,
+      'current',
+      'beecodeai-desktop.exe',
+    )
+    if (exists(fixed)) return fixed
+  }
   const separator = Math.max(command.lastIndexOf('\\'), command.lastIndexOf('/'))
-  return `${command.slice(0, separator + 1)}beecodeai-desktop.exe`
+  const legacy = `${command.slice(0, separator + 1)}beecodeai-desktop.exe`
+  if (exists(legacy)) return legacy
+  throw new Error(
+    `无法解析 Windows worker host：已尝试 BEECODEAI_HOST_BINARY、Velopack current、${legacy}`,
+  )
 }
 
 export interface ProcessTableEntry {

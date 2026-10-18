@@ -38,9 +38,11 @@ if ($Server) {
 if (-not $Build) { $Build = $metadata.buildId }
 if (-not $Config) { Fail '必须提供 -Config <配置码>' }
 
-# 安装必须使用 NSIS 安装器 target；裸 daemon exe（windows-x64）只供 hostSync 原地替换。
+# 安装必须使用 Velopack Setup target；裸 daemon exe（windows-x64）只供 hostSync 原地替换。
 $target = $metadata.targets | Where-Object { $_.target -eq 'windows-x64-setup' } | Select-Object -First 1
 if (-not $target) { Fail 'metadata.json 不含 target: windows-x64-setup' }
+$Deployment = $target.deployment
+if (-not $Deployment) { Fail 'metadata.json 的 windows-x64-setup 缺少 deployment' }
 
 $setup = Join-Path $env:TEMP ('BeeCodeAI-Setup-' + $Build + '.exe')
 try {
@@ -59,9 +61,19 @@ try {
   $actual = (Get-FileHash -Algorithm SHA256 -Path $setup).Hash.ToLowerInvariant()
   if ($actual -ne $target.sha256) { Fail ($target.file + ' sha256 校验失败') }
 
-  # 新安装以当前用户权限运行（安装器 RequestExecutionLevel user，零提权、不弹 UAC）。
-  $process = Start-Process -FilePath $setup -ArgumentList @('/S', '--config', $Config) -Wait -PassThru
+  # Velopack Setup 零提权、当前用户安装；--silent 不启动 GUI（随后由脚本配置 daemon）。
+  $process = Start-Process -FilePath $setup -ArgumentList @('--silent') -Wait -PassThru
   if ($process.ExitCode -ne 0) { Fail ($target.file + ' 退出码 ' + $process.ExitCode) }
+  $desktopDir = Join-Path $env:LOCALAPPDATA ('BeeCodeAI-Desktop-' + $Deployment)
+  $daemonDir = Join-Path $env:LOCALAPPDATA ('BeeCodeAI-' + $Deployment)
+  if (-not (Test-Path (Join-Path $daemonDir 'beecodeai.exe'))) {
+    New-Item -ItemType Directory -Force -Path $daemonDir | Out-Null
+    Copy-Item (Join-Path $desktopDir 'current\daemon\beecodeai.exe') (Join-Path $daemonDir 'beecodeai.exe')
+  }
+  Set-Content -NoNewline -Path (Join-Path $daemonDir 'deployment') -Value $Deployment
+  $daemon = Join-Path $daemonDir 'beecodeai.exe'
+  & $daemon daemon install --deployment $Deployment --no-start --config $Config --host-executable (Join-Path $desktopDir 'current\beecodeai-desktop.exe')
+  if ($LASTEXITCODE -ne 0) { Fail ('daemon install 退出码 ' + $LASTEXITCODE) }
 } finally {
   Remove-Item -Path $setup -Force -ErrorAction SilentlyContinue
 }

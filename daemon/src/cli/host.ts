@@ -18,6 +18,7 @@ import { escapeSystemdPath, generateServiceFile, quoteSystemdWord } from './daem
 import { macosLogName, macosLogsDir, macosPlistPath } from './daemon-service-macos'
 import {
   generateWindowsTaskXml,
+  resolveWindowsHostExecutable,
   type WindowsTaskDefinition,
   windowsTaskDefinition,
   windowsTaskName,
@@ -244,6 +245,7 @@ export function buildServiceInspection(options: {
   deployment: string
   dataRoot: string
   installRoot?: string
+  hostExecutable?: string
   account?: InspectAccount
 }): ServiceInspection {
   const { platform, deployment, dataRoot } = options
@@ -294,7 +296,13 @@ export function buildServiceInspection(options: {
     const root = options.installRoot ?? dirname(process.execPath)
     const taskOptions = {
       executablePath: join(root, 'beecodeai.exe'),
-      hostExecutablePath: join(root, 'beecodeai-desktop.exe'),
+      hostExecutablePath: resolveWindowsHostExecutable({
+        explicit: options.hostExecutable,
+        envValue: process.env.BEECODEAI_HOST_BINARY,
+        deployment,
+        installRoot: root,
+        localAppData: process.env.LOCALAPPDATA,
+      }),
       workingDirectory: root,
       logPath: join(root, 'logs', 'daemon.log'),
       taskName: windowsTaskName(deployment),

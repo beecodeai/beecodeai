@@ -1,4 +1,6 @@
-use crate::host::paths::{adjacent_daemon, app_root, deployment, quit_marker_path};
+use crate::host::paths::{
+    adjacent_daemon, app_root, deployment, quit_marker_path, windows_daemon_dir,
+};
 use crate::host::{child_exit_result, should_restart_daemon_host};
 use crate::platform::hidden_command;
 use beecodeai_host_protocol::{
@@ -155,7 +157,10 @@ pub(super) fn quote_arg(value: &str) -> String {
 fn environment_block(owner_pid: Option<u32>) -> Vec<u16> {
     let source = std::env::vars().collect::<Vec<_>>();
     let code = deployment().unwrap_or_default();
-    environment_block_from(owner_pid, &source, &code)
+    let host_binary = std::env::current_exe()
+        .ok()
+        .map(|path| path.to_string_lossy().into_owned());
+    environment_block_from(owner_pid, &source, &code, host_binary.as_deref())
 }
 
 /// 从给定环境构造 child environment block：保留调用方 PATH 等，但过滤掉所有
@@ -164,6 +169,7 @@ pub(super) fn environment_block_from(
     owner_pid: Option<u32>,
     source: &[(String, String)],
     deployment: &str,
+    host_binary: Option<&str>,
 ) -> Vec<u16> {
     let mut values: Vec<String> = source
         .iter()
@@ -176,6 +182,9 @@ pub(super) fn environment_block_from(
         .map(|(key, value)| format!("{key}={value}"))
         .collect();
     values.push(format!("BEECODEAI_ENV={deployment}"));
+    if let Some(host) = host_binary.filter(|value| !value.is_empty()) {
+        values.push(format!("BEECODEAI_HOST_BINARY={host}"));
+    }
     if let Some(pid) = owner_pid {
         values.push(format!("BEECODEAI_WORKER_OWNER_PID={pid}"));
     }
@@ -249,6 +258,7 @@ fn spawn_owned(
     executable: &Path,
     args: &[String],
     log_path: &Path,
+    cwd: &Path,
     worker_owner: bool,
 ) -> Result<Process, String> {
     let job = create_job()?;
@@ -272,7 +282,7 @@ fn spawn_owned(
     let mut process_info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
     let mut command = command_line(executable, args);
     let mut environment = environment_block(worker_owner.then_some(std::process::id()));
-    let current_directory = wide(&app_root().to_string_lossy());
+    let current_directory = wide(&cwd.to_string_lossy());
     let created = unsafe {
         CreateProcessW(
             null(),
@@ -355,10 +365,16 @@ impl DaemonSupervisor {
         if self.process.is_some() {
             return Ok(());
         }
+        let cwd = self
+            .daemon_path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."));
         let process = spawn_owned(
             &self.daemon_path,
             &daemon_host_args(),
             &self.log_path,
+            &cwd,
             false,
         )?;
         self.process = Some(process);
@@ -409,7 +425,7 @@ impl HostPaths {
             .map_err(|_| "USERPROFILE is required for the Windows host".to_owned())?;
         let deployment = deployment()?;
         let data_root = Path::new(&home).join(format!(".beecodeai-{deployment}"));
-        let bin_dir = app_root();
+        let bin_dir = windows_daemon_dir(&deployment);
         let daemon_path = bin_dir.join("beecodeai.exe");
         Ok(Self {
             data_root: data_root.clone(),
@@ -1011,12 +1027,15 @@ fn inspect_candidate(
     program: &Path,
     data_root: &Path,
     install_root: &Path,
+    host_executable: &Path,
 ) -> Result<InspectResult, String> {
     let output = hidden_command(program.as_os_str())
         .args(["daemon", "inspect", "--data-root"])
         .arg(data_root)
         .arg("--install-root")
         .arg(install_root)
+        .arg("--host-executable")
+        .arg(host_executable)
         .arg("--json")
         .output()
         .map_err(|error| format!("run {} daemon inspect failed: {error}", program.display()))?;
@@ -1108,7 +1127,14 @@ fn perform_upgrade_inner(
                 plan.build_id
             ));
         }
-        let inspect = inspect_candidate(candidate, &paths.data_root, &paths.bin_dir)?;
+        let host_executable =
+            std::env::current_exe().unwrap_or_else(|_| app_root().join("beecodeai-desktop.exe"));
+        let inspect = inspect_candidate(
+            candidate,
+            &paths.data_root,
+            &paths.bin_dir,
+            &host_executable,
+        )?;
         if inspect.build_id != plan.build_id {
             return Err(format!(
                 "candidate inspect buildId {} does not match target {}",
@@ -1231,9 +1257,16 @@ fn recover(
             eprintln!("BeeCodeAI host: committed previous upgrade after successful health gate");
         }
         beecodeai_host_protocol::RecoveryDecision::RollbackPendingUpgrade => {
-            let task_name = inspect_candidate(&paths.backup_path, &paths.data_root, &paths.bin_dir)
-                .ok()
-                .map(|inspect| inspect.service.name);
+            let host_executable = std::env::current_exe()
+                .unwrap_or_else(|_| app_root().join("beecodeai-desktop.exe"));
+            let task_name = inspect_candidate(
+                &paths.backup_path,
+                &paths.data_root,
+                &paths.bin_dir,
+                &host_executable,
+            )
+            .ok()
+            .map(|inspect| inspect.service.name);
             let _ = supervisor.stop();
             let _ = copy_atomic(&paths.backup_path, &paths.daemon_path);
             if let Some(name) = task_name.as_deref() {
@@ -1292,10 +1325,13 @@ fn run_worker_host(args: &[String]) -> Result<(), String> {
     if worker_args.is_empty() {
         return Err("worker arguments are empty".to_owned());
     }
+    let deployment = deployment()?;
+    let bin_dir = windows_daemon_dir(&deployment);
     let process = spawn_owned(
         &adjacent_daemon(),
         &worker_args,
-        &app_root().join("logs").join("daemon.log"),
+        &bin_dir.join("logs").join("daemon.log"),
+        &bin_dir,
         true,
     )?;
     let code = wait(&process);
@@ -1307,7 +1343,7 @@ fn run_daemon_host() -> Result<(), String> {
     let client = WinHttpClient::new()?;
     let mut supervisor = DaemonSupervisor::new(
         paths.daemon_path.clone(),
-        app_root().join("logs").join("daemon.log"),
+        paths.bin_dir.join("logs").join("daemon.log"),
     );
     let connection = match load_connection(&paths) {
         Ok(connection) => connection,

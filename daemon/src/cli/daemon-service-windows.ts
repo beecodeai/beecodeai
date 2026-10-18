@@ -1,8 +1,9 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import type { DaemonRuntimeState } from '../daemon-runtime-state'
 import { operationFailed } from './runtime'
 import { probeDaemonStatus, readDeploymentRuntimeState } from './shared'
@@ -503,15 +504,65 @@ function defaultFollowLogFile(): (path: string, lineCount: number) => Promise<vo
   }
 }
 
+/**
+ * 解析 Windows host 二进制：显式 --host-executable → BEECODEAI_HOST_BINARY →
+ * Velopack current（%LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe）
+ * → 旧同目录 beecodeai-desktop.exe；都取不到明确失败，不注册坏任务（父提案 §5.5）。
+ */
+export function resolveWindowsHostExecutable(input: {
+  explicit?: string
+  envValue?: string
+  deployment: string
+  installRoot: string
+  localAppData?: string
+  exists?: (path: string) => boolean
+}): string {
+  const explicit = input.explicit?.trim()
+  if (explicit) return resolve(explicit)
+  const envValue = input.envValue?.trim()
+  if (envValue) return resolve(envValue)
+  const exists = input.exists ?? existsSync
+  const localAppData = input.localAppData?.trim()
+  const velopack = localAppData
+    ? join(
+        localAppData,
+        `BeeCodeAI-Desktop-${input.deployment}`,
+        'current',
+        'beecodeai-desktop.exe',
+      )
+    : null
+  if (velopack && exists(velopack)) return velopack
+  const legacy = join(input.installRoot, 'beecodeai-desktop.exe')
+  if (exists(legacy)) return legacy
+  throw operationFailed(
+    `无法解析 Windows host 二进制：已尝试 --host-executable、BEECODEAI_HOST_BINARY、${velopack ?? '<LOCALAPPDATA 未设置>'}、${legacy}；请显式传入 --host-executable`,
+  )
+}
+
+export interface WindowsDaemonServiceOptions {
+  hostExecutable?: string
+  env?: NodeJS.ProcessEnv
+  exists?: (path: string) => boolean
+}
+
 export function createWindowsDaemonService(
   installRoot: string,
   home: string,
   deployment: string,
   fetchImpl: (input: string | URL | Request, init?: RequestInit) => Promise<Response> = fetch,
+  options: WindowsDaemonServiceOptions = {},
 ): WindowsDaemonService {
   const root = installRoot
   const executablePath = join(root, 'beecodeai.exe')
-  const hostExecutablePath = join(root, 'beecodeai-desktop.exe')
+  const env = options.env ?? process.env
+  const hostExecutablePath = resolveWindowsHostExecutable({
+    explicit: options.hostExecutable,
+    envValue: env.BEECODEAI_HOST_BINARY,
+    deployment,
+    installRoot: root,
+    localAppData: env.LOCALAPPDATA,
+    exists: options.exists,
+  })
   const logPath = join(root, 'logs', 'daemon.log')
   const taskName = windowsTaskName(deployment)
   const runCommand = defaultCommandRunner()

@@ -68,6 +68,7 @@ describe('Runtime Worker process tree', () => {
       env: {},
       spawnImpl,
       killImpl: vi.fn(),
+      hostPathExists: () => true,
     })
 
     expect(spawnImpl).toHaveBeenCalledWith(
@@ -100,6 +101,7 @@ describe('Runtime Worker process tree', () => {
       env: seed,
       spawnImpl,
       killImpl: vi.fn(),
+      hostPathExists: () => true,
     })
 
     expect(spawnImpl).toHaveBeenCalledWith(

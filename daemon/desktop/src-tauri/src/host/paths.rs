@@ -1,9 +1,25 @@
 use std::env;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 /// Windows 安装目录名前缀：%LOCALAPPDATA%/BeeCodeAI-<代号>。
 const WINDOWS_INSTALL_DIR_PREFIX: &str = "BeeCodeAI-";
+/// Velopack 桌面目录名前缀：%LOCALAPPDATA%/BeeCodeAI-Desktop-<代号>。
+#[allow(dead_code)]
+const WINDOWS_DESKTOP_DIR_PREFIX: &str = "BeeCodeAI-Desktop-";
+
+/// 编译期烧入的部署代号（build-windows.mjs 注入 BEECODEAI_DEPLOYMENT）。
+/// Windows 桌面以它为主要身份，避免被陈旧机器级 BEECODEAI_ENV 误导（父提案 §4.5）。
+#[allow(dead_code)]
+const BURNED_DEPLOYMENT: Option<&str> = option_env!("BEECODEAI_DEPLOYMENT");
+
+/// --deployment <code> 显式覆盖（仅 dev/test；release 打包不传）。
+static DEPLOYMENT_OVERRIDE: OnceLock<String> = OnceLock::new();
+
+pub fn set_deployment_override(code: &str) {
+    let _ = DEPLOYMENT_OVERRIDE.set(code.to_owned());
+}
 
 pub fn app_root() -> PathBuf {
     env::current_exe()
@@ -13,9 +29,48 @@ pub fn app_root() -> PathBuf {
         .to_path_buf()
 }
 
+fn local_app_data() -> Option<PathBuf> {
+    env::var_os("LOCALAPPDATA").map(PathBuf::from)
+}
+
+/// Windows daemon 安装目录：%LOCALAPPDATA%\\BeeCodeAI-<代号>（稳定，hostSync 升级）。
+pub fn windows_daemon_dir(deployment: &str) -> PathBuf {
+    local_app_data()
+        .unwrap_or_else(app_root)
+        .join(format!("{WINDOWS_INSTALL_DIR_PREFIX}{deployment}"))
+}
+
+/// Windows Velopack 桌面目录：%LOCALAPPDATA%\\BeeCodeAI-Desktop-<代号>。
+#[allow(dead_code)]
+pub fn windows_desktop_dir(deployment: &str) -> PathBuf {
+    local_app_data()
+        .unwrap_or_else(app_root)
+        .join(format!("{WINDOWS_DESKTOP_DIR_PREFIX}{deployment}"))
+}
+
+/// Windows daemon 可执行文件（固定路径，不随桌面更新变化）。
+#[allow(dead_code)]
+pub fn windows_daemon_executable(deployment: &str) -> PathBuf {
+    windows_daemon_dir(deployment).join("beecodeai.exe")
+}
+
+/// Windows 桌面 host 可执行文件（Velopack current 内）。
+#[allow(dead_code)]
+pub fn windows_host_executable(deployment: &str) -> PathBuf {
+    windows_desktop_dir(deployment)
+        .join("current")
+        .join("beecodeai-desktop.exe")
+}
+
 /// 由 Windows host / GUI 使用；Linux/macOS headless 下未被引用。
 #[allow(dead_code)]
 pub fn quit_marker_path() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Ok(code) = deployment() {
+            return windows_daemon_dir(&code).join(".quit");
+        }
+    }
     app_root().join(".quit")
 }
 
@@ -28,6 +83,11 @@ pub fn adjacent_daemon() -> PathBuf {
     } else {
         "beecodeai"
     };
+    #[cfg(windows)]
+    if let Ok(code) = deployment() {
+        // Velopack 下桌面与 daemon 不同目录：固定 daemon 路径（父提案 §4.5）。
+        return windows_daemon_executable(&code);
+    }
     // Linux/macOS 安装后 daemon 位于本部署数据根 bin/ 下（桌面不一定与它同目录）；
     // 优先用已安装的部署二进制，找不到再回退到与桌面同目录的发布布局。
     #[cfg(not(windows))]
@@ -58,6 +118,20 @@ pub fn valid_deployment_code(code: &str) -> bool {
         .all(|byte| matches!(*byte as char, 'a'..='z' | '0'..='9' | '-'))
 }
 
+fn normalize_deployment(value: Option<&str>) -> Result<Option<String>, String> {
+    let Some(raw) = value.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let code = raw.to_ascii_lowercase();
+    if valid_deployment_code(&code) {
+        Ok(Some(code))
+    } else {
+        Err(format!(
+            "非法部署代号 \"{raw}\"：仅允许小写字母/数字/连字符，首字符为字母或数字，长度 1..=31"
+        ))
+    }
+}
+
 /// 从安装目录名 BeeCodeAI-<代号> 推导部署代号；不是该形态或代号非法时返回 None。
 pub fn deployment_from_install_dir_name(name: Option<&str>) -> Option<String> {
     let code = name?
@@ -67,27 +141,14 @@ pub fn deployment_from_install_dir_name(name: Option<&str>) -> Option<String> {
     valid_deployment_code(&code).then_some(code)
 }
 
-/// 解析本部署代号：安装目录 marker 优先，其次显式 BEECODEAI_ENV，最后安装目录名。
+/// 解析本部署代号（旧逻辑：安装目录 marker → 显式 BEECODEAI_ENV → 安装目录名）。
 pub fn hosted_deployment(
     marker: Option<&str>,
     env: Option<&str>,
     install_dir_name: Option<&str>,
 ) -> Result<String, String> {
-    fn normalize(value: Option<&str>) -> Result<Option<String>, String> {
-        let Some(raw) = value.map(str::trim).filter(|value| !value.is_empty()) else {
-            return Ok(None);
-        };
-        let code = raw.to_ascii_lowercase();
-        if valid_deployment_code(&code) {
-            Ok(Some(code))
-        } else {
-            Err(format!(
-                "非法部署代号 \"{raw}\"：仅允许小写字母/数字/连字符，首字符为字母或数字，长度 1..=31"
-            ))
-        }
-    }
-    let from_marker = normalize(marker)?;
-    let from_env = normalize(env)?;
+    let from_marker = normalize_deployment(marker)?;
+    let from_env = normalize_deployment(env)?;
     let from_dir = deployment_from_install_dir_name(install_dir_name);
     if let (Some(marker_code), Some(dir_code)) = (&from_marker, &from_dir) {
         if marker_code != dir_code {
@@ -101,12 +162,40 @@ pub fn hosted_deployment(
     })
 }
 
+/// 解析本部署代号。
+///
+/// Windows（桌面/host）：--deployment 显式覆盖 → 编译期烧入；机器级
+/// BEECODEAI_ENV 只用于 dev/test，且与编译期不一致时明确报错，绝不静默读错数据根。
+///
+/// 非 Windows（headless host）：保持 marker → env → 目录名 的既有行为。
 pub fn deployment() -> Result<String, String> {
-    let root = app_root();
-    let marker = fs::read_to_string(root.join("deployment")).ok();
-    let env = env::var("BEECODEAI_ENV").ok();
-    let dir_name = root.file_name().and_then(|name| name.to_str());
-    hosted_deployment(marker.as_deref(), env.as_deref(), dir_name)
+    if let Some(code) = DEPLOYMENT_OVERRIDE.get() {
+        return normalize_deployment(Some(code))?.ok_or_else(|| "部署代号覆盖为空".to_owned());
+    }
+    #[cfg(windows)]
+    {
+        let burned = normalize_deployment(BURNED_DEPLOYMENT)?;
+        let from_env = normalize_deployment(env::var("BEECODEAI_ENV").ok().as_deref())?;
+        match (burned, from_env) {
+            (Some(burned_code), Some(env_code)) if burned_code != env_code => Err(format!(
+                "BEECODEAI_ENV({env_code}) 与编译期部署代号({burned_code}) 不一致：拒绝启动，避免读错数据根（请清理环境变量或使用匹配的构建）"
+            )),
+            (Some(burned_code), _) => Ok(burned_code),
+            (None, Some(env_code)) => Ok(env_code),
+            (None, None) => Err(
+                "部署代号不可用：编译期未烧入 BEECODEAI_DEPLOYMENT，且未设置 BEECODEAI_ENV 或 --deployment"
+                    .to_owned(),
+            ),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let root = app_root();
+        let marker = fs::read_to_string(root.join("deployment")).ok();
+        let env = env::var("BEECODEAI_ENV").ok();
+        let dir_name = root.file_name().and_then(|name| name.to_str());
+        hosted_deployment(marker.as_deref(), env.as_deref(), dir_name)
+    }
 }
 
 /// 本部署数据根：~/.beecodeai-<代号>（USERPROFILE 优先，兼容 HOME）。

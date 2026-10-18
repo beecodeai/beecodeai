@@ -207,6 +207,10 @@ describe('buildServiceInspection', () => {
       deployment: 'v6',
       dataRoot: 'C:\\Users\\alice\\.beecodeai-v6',
       installRoot: 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI-v6',
+      hostExecutable: join(
+        'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI-v6',
+        'beecodeai-desktop.exe',
+      ),
     })
     expect(service.kind).toBe('windows')
     expect(service.name).toBe('BeeCodeAI Daemon v6')

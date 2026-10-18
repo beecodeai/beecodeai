@@ -133,6 +133,7 @@ function packageTarget({
 	windowsSetupPath,
 	windowsDesktopPath,
 	windowsDesktopAuditPath,
+	windowsDesktopFeedDir,
 	desktopByTarget,
 	skipWindowsSetup,
 	packageRoot,
@@ -188,6 +189,21 @@ function packageTarget({
 			) {
 				throw new Error(`Desktop audit mismatch: ${target}`);
 			}
+			if (!windowsDesktopFeedDir) {
+				throw new Error("Windows desktop feed directory is required");
+			}
+			const feedDir = join(outputDir, "desktop-feed");
+			mkdirSync(feedDir, { recursive: true });
+			for (const entry of desktopAudit.feed?.files ?? []) {
+				const source = join(windowsDesktopFeedDir, entry.file);
+				if (sha256(source) !== entry.sha256 || statSync(source).size !== entry.size) {
+					throw new Error("Desktop feed mismatch: " + entry.file);
+				}
+				copyFileSync(source, join(feedDir, entry.file));
+			}
+			if (!existsSync(join(feedDir, "releases.win.json"))) {
+				throw new Error("Desktop feed is missing releases.win.json");
+			}
 			copyFileSync(setupPath, join(outputDir, setupName));
 		}
 	} else {
@@ -230,7 +246,7 @@ function packageTarget({
 		...(hostDesktop ? { desktop: hostDesktop } : {}),
 	};
 	// Windows publishes two /dl artifacts with two distinct purposes: the raw
-	// daemon exe for the host's in-place replacement (hostSync) and the NSIS
+	// daemon exe for the host's in-place replacement (hostSync) and the Velopack
 	// Setup for first install. Keep the daemon entry first for a stable order.
 	// A daemon-only build (build-daemon.mjs --target windows-x64) publishes the
 	// raw daemon entry alone.
@@ -264,6 +280,15 @@ function packageTarget({
 					format: "exe",
 					sha256: sha256(setupPublished),
 					size: statSync(setupPublished).size,
+					...(desktopAudit
+						? {
+								deployment: desktopAudit.deployment,
+								packId: desktopAudit.packId,
+								packVersion: desktopAudit.packVersion,
+								vpkVersion: desktopAudit.vpkVersion,
+								feed: desktopAudit.feed,
+							}
+						: {}),
 				},
 			});
 		}
@@ -313,6 +338,7 @@ export function packageDaemonArtifacts({
 	windowsSetupPath,
 	windowsDesktopPath,
 	windowsDesktopAuditPath,
+	windowsDesktopFeedDir,
 	desktopByTarget,
 	skipWindowsSetup = false,
 	createdAt = Date.now(),
@@ -332,6 +358,7 @@ export function packageDaemonArtifacts({
 				windowsSetupPath,
 				windowsDesktopPath,
 				windowsDesktopAuditPath,
+				windowsDesktopFeedDir,
 				desktopByTarget,
 				skipWindowsSetup,
 				packageRoot,
@@ -356,6 +383,12 @@ export function packageDaemonArtifacts({
 		apps: [],
 	};
 	assertAsciiArtifactFileNames(metadata);
+	for (const target of metadata.targets) {
+		for (const entry of target.feed?.files ?? []) {
+			if (!ARTIFACT_FILE_NAME_PATTERN.test(entry.file))
+				throw new Error("Desktop feed file name must be ASCII: " + entry.file);
+		}
+	}
 	writeFileSync(
 		join(outputDir, "metadata.json"),
 		`${JSON.stringify(metadata, null, 2)}\n`,

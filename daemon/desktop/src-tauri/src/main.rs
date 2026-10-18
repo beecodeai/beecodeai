@@ -34,6 +34,28 @@ pub fn parse_host_mode(args: &[&str]) -> HostMode {
     }
 }
 
+/// 解析 --deployment <code> / --deployment=<code>（仅 dev/test 覆盖编译期身份）。
+fn parse_deployment_arg(args: &[String]) -> Option<String> {
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if let Some(value) = arg.strip_prefix("--deployment=") {
+            if !value.trim().is_empty() {
+                return Some(value.trim().to_owned());
+            }
+        }
+        if arg == "--deployment" {
+            if let Some(value) = args.get(index + 1) {
+                if !value.starts_with("--") && !value.trim().is_empty() {
+                    return Some(value.trim().to_owned());
+                }
+            }
+        }
+        index += 1;
+    }
+    None
+}
+
 fn run_internal_status() {
     let started = Instant::now();
     let probe = host::paths::deployment()
@@ -59,6 +81,20 @@ fn run_internal_status() {
 
 fn main() {
     let args: Vec<String> = env::args().collect();
+
+    // Velopack 必须最先运行：处理 --veloapp-install/--veloapp-uninstall 等 hook 并可能 exit。
+    // auto-apply 显式关闭（A5：桌面不做自动升级；--daemon-host 也不会自动应用已下载更新）。
+    #[cfg(all(windows, feature = "gui"))]
+    velopack::VelopackApp::build()
+        .set_auto_apply_on_startup(false)
+        .on_after_install_fast_callback(|_version| gui::install_hook())
+        .on_before_uninstall_fast_callback(|_version| gui::uninstall_hook())
+        .run();
+
+    if let Some(code) = parse_deployment_arg(&args) {
+        host::paths::set_deployment_override(&code);
+    }
+
     if args
         .iter()
         .any(|arg| arg == "--version" || arg == "--build-id")
