@@ -1426,7 +1426,7 @@ def run_llm(r, args):
                     model_name = nm
                     break
         if model_name is None:
-            raise Fail("model row not found; buttons=%r" % names)
+            raise Fail("model row not found (provider=%r model=%r); buttons=%r" % (args.provider_name, args.ds_model, names))
         click_containing_any(r, model_name, timeout=8)
         time.sleep(1.0)
         r.shot("llm-model-selector")
@@ -1445,6 +1445,7 @@ def run_llm(r, args):
         r.invoke_element(btn, args.ds_model)
         time.sleep(0.8)
         r.shot("llm-agent-model")
+        close_drawer(r)
         click_containing_any(r, "保存")
         time.sleep(1.5)
         r.shot("llm-agent-saved")
