@@ -1183,6 +1183,29 @@ def type_comment(r, text):
     time.sleep(0.6)
 
 
+def click_row(r, label, types=("Button", "ListItem", "Hyperlink"), timeout=8):
+    """列表行用真实鼠标点（UIA invoke 对 ListItem 可能只是选中，不触发 onClick）。"""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        for ct in types:
+            for i in range(40):
+                e = r.try_find(control_type=ct, found_index=i, timeout=1)
+                if e is None:
+                    break
+                if label in (e.text or "") and e.enabled:
+                    try:
+                        e.click(real=True)
+                        return True
+                    except Exception:
+                        try:
+                            e.focus_click()
+                            return True
+                        except Exception:
+                            continue
+        time.sleep(0.5)
+    raise Fail("row %r not found" % label)
+
+
 def find_comment_editor(r, timeout=8):
     """任务详情页底部评论编辑器：MentionEditor 是 contenteditable，
     placeholder 走 CSS，UIA name 可能取不到；退化为页面最后一个 Edit。"""
@@ -1358,18 +1381,25 @@ def run_llm(r, args):
     maybe("llm-save-provider", save_provider)
 
     def edit_agent():
-        # 左栏「智能体」在任何页面都可用；直接点，失败再经「我的」。
-        try:
-            click_containing_any(r, "智能体", timeout=8)
-        except Fail:
-            click_containing_any(r, "我的")
-            time.sleep(1.5)
-            r.shot("llm-me-page")
-            r.controls("me-page")
-            click_containing_any(r, "智能体", timeout=8)
+        # 先到「我的」，dump 后按行真实鼠标点「智能体」。
+        click_containing_any(r, "我的")
         time.sleep(1.5)
+        r.shot("llm-me-page")
+        r.controls("me-page")
+        click_row(r, "智能体", timeout=10)
+        # 等 Agent 列表出现（创建智能体按钮）
+        deadline = time.time() + 20
+        ok = False
+        while time.time() < deadline:
+            if r.try_find(name="创建智能体", control_type="Button", timeout=1) is not None:
+                ok = True
+                break
+            time.sleep(0.5)
         r.shot("llm-agents")
-        click_containing_any(r, args.conversation_agent)
+        r.controls("agents-page")
+        if not ok:
+            raise Fail("agent list not shown after click: %r" % read_page_text(r.window)[:200])
+        click_row(r, args.conversation_agent, timeout=10)
         time.sleep(1.5)
         r.shot("llm-agent-form")
         r.controls("agent-form")
