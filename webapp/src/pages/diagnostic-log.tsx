@@ -8,7 +8,7 @@ import { localBinaryLocationLabel, saveLocalText } from '@/plugins/file-download
 import { type DiagnosticSummary, exportText, getSummary } from '@/services/diagnostic-log'
 import { isCapacitor } from '@/utils/platform'
 
-const WEB_NOTE = 'Web 不保存历史，刷新或关闭页面前请先导出。'
+const WEB_NOTE = '仅保留本次运行日志，退出应用前请先导出。'
 const DEVICE_NOTE = '日志只保存在本机；点「导出日志」生成文件，可作为附件发给开发者排查问题。'
 
 function pad2(value: number): string {
@@ -102,10 +102,10 @@ export function DiagnosticLogPage() {
   const count = summary?.count ?? 0
   const countText = summary ? `${summary.count} 条` : '—'
   const rangeText = formatDiagnosticRange(summary?.oldest ?? null, summary?.newest ?? null)
-  const sizeText = native
-    ? summary
+  const sizeText = summary
+    ? native
       ? `${formatDiagnosticBytes(summary.bytes)} / 10 MB`
-      : '—'
+      : `${formatDiagnosticBytes(summary.bytes)} / 2 MB`
     : '—'
 
   const handleExport = async () => {
@@ -114,6 +114,8 @@ export function DiagnosticLogPage() {
     try {
       const text = await exportText()
       const savedName = await saveLocalText(text, diagnosticExportFilename())
+      // 用户在保存对话框取消：不弹成功，也不当失败。
+      if (savedName === null) return
       toast.success('已导出诊断日志', {
         description: `${savedName} · 已保存到${localBinaryLocationLabel()}`,
       })
@@ -140,7 +142,7 @@ export function DiagnosticLogPage() {
           <InfoRow
             label="占用大小"
             value={sizeText}
-            note={native ? undefined : '仅本次对话，上限 2 MB'}
+            note={native ? undefined : '仅本次运行，上限 2 MB'}
           />
         </ul>
         <p className="px-1 text-xs text-muted-foreground">{native ? DEVICE_NOTE : WEB_NOTE}</p>

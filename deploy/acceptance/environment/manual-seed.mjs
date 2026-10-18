@@ -125,6 +125,7 @@ export async function seedManualAcceptance({
   providerConfigs,
   taskTitle = '验收：智能体分配原子操作',
   providerNamePrefix = '人工验收 Provider',
+  externalLinkUrl,
 }) {
   const providerBySelection = new Map()
   for (const config of providerConfigs) {
@@ -215,10 +216,49 @@ export async function seedManualAcceptance({
   })
   const pinnedTask = await client.createTask({ repoId: repo.id, title: '验收：置顶的示例任务' })
   await client.setPinned({ taskId: pinnedTask.id, pinned: true })
-  await client.createComment({
+  // T5 桌面平台服务 fixture：图片（预览）+ .md（导出 PDF）+ 指向本地 Server 的外链。
+  // attachment/upload 只设 taskId 读权限，不写任务内容；必须把 mention 写进评论，任务详情才有入口。
+  const previewPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAMAAACdt4HsAAAAclBMVEUvb+0xcO1Mg+95ovOqxPfV4vvy9v39/f5Ng+8xce2jv/f///+iv/dRhu/O3frM2/pQhu82dO02c+38/f79/v5NhO9ej/FRh/DN3PqrxPfW4vvz9v309/7X4/urxfesxfd6o/OkwPfM3Pqivvf+/v5fkPHhxlyPAAABFklEQVRYw+2W2W7CMBBFHWfFYxonYactW/v/vwgIIdGSmbkhT0g+7+coseyxjYlEIgqJTbO8KIs8S6vJcN06esRXw/TpB/2nDrjeOOrDt+jXd9TPbA75C+JZjPSRgiUZ7S+aTgmUykp60nCiv1R9oiAFVkCgFvwK8IksH3BQwLN+AvlEyat74A57MlMwkHKBNRjIuMAGDORcYAsGCi5QggEa+wWfY9fgiwt8g4EdF9iDgT0XmIMBdipNwAB7FsDTeGB9cB5Ic7UG/KPgmwAEplIAmMon0Tftj+LPtBtWW0drNOS78Vf1x9/Olx3N3Y8d+s5p+3eka0D/Qjg+6auA61fs6Y/u9dV/4vZO7K7vRJsM1yOR9+IMFy88NlcH6C4AAAAASUVORK5CYII=',
+    'base64',
+  )
+  const imageAttachment = await client.uploadAttachment({
     taskId: pinnedTask.id,
-    content: '置顶示例任务，用于查看置顶分组。',
+    filename: 't5-preview.png',
+    content: previewPng,
+    mediaType: 'image/png',
   })
+  const markdownAttachment = await client.uploadAttachment({
+    taskId: pinnedTask.id,
+    filename: 't5-export.md',
+    content: Buffer.from('# T5 导出附件\n\n用于桌面 PDF 导出验收。\n'),
+    mediaType: 'text/markdown',
+  })
+  // 下载类附件（.zip 命中下载清单）用于验收 download_file 的真实落盘。
+  const downloadAttachment = await client.uploadAttachment({
+    taskId: pinnedTask.id,
+    filename: 't5-download.zip',
+    content: Buffer.from('T5_DOWNLOAD_FIXTURE_V1'),
+    mediaType: 'application/zip',
+  })
+  const pinnedComment = await client.createComment({
+    taskId: pinnedTask.id,
+    content: [
+      '置顶示例任务，用于查看置顶分组。',
+      '![t5-preview](' + imageAttachment.attachmentRef + ')',
+      '[t5-export](' + markdownAttachment.attachmentRef + ')',
+      '[t5-download](' + downloadAttachment.attachmentRef + ')',
+      '[t5-link](' + (externalLinkUrl ?? client.serverUrl + '/') + ')',
+    ].join('\n\n'),
+  })
+  const pinnedCommentContent = pinnedComment?.content ?? ''
+  if (
+    !pinnedCommentContent.includes(imageAttachment.attachmentRef) ||
+    !pinnedCommentContent.includes(markdownAttachment.attachmentRef) ||
+    !pinnedCommentContent.includes(downloadAttachment.attachmentRef)
+  ) {
+    throw new Error('T5 seed: attachment mention links are missing from the pinned task comment')
+  }
   const closedTask = await client.createTask({ repoId: repo.id, title: '验收：已关闭的示例任务' })
   await client.closeTask({ taskId: closedTask.id })
   return {
@@ -271,6 +311,7 @@ export async function seedAcceptanceEnvironment({
   fixtureRepoRoot,
   environmentRoot,
   acceptanceEnvFile,
+  externalLinkUrl,
 }) {
   const providerConfigs = acceptanceEnvFile
     ? await loadManualProviderConfigs(
@@ -284,5 +325,6 @@ export async function seedAcceptanceEnvironment({
     fixtureRepoRoot,
     providerConfigs,
     providerNamePrefix: acceptanceEnvFile ? '人工验收 Provider' : '验收演示 Provider',
+    externalLinkUrl,
   })
 }

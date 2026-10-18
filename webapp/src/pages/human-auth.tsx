@@ -5,6 +5,7 @@ import type { AppState, AuthScreenDraft, AuthScreenMode } from '@/hooks/use-app-
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client'
 import { getServerUrl } from '@/services/server-url'
+import { isTauri } from '@/utils/platform'
 
 const COMMON_ERROR_MESSAGES: Record<string, string> = {
   AccountNotFound: '账号不存在',
@@ -134,7 +135,10 @@ export function HumanAuthScreen({ runtime }: { runtime: AppState }) {
             : mode === 'reset'
               ? await client.auth.completePasswordReset({ email, resetCode: code, password })
               : await client.auth.login({ email, password })
-      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      // 桌面无 hash 深链，且不要动 Tauri webview 的真实 URL 历史。
+      if (!isTauri()) {
+        window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      }
       await runtime.establishSession(result)
     } catch (cause) {
       const codeValue =

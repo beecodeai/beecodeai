@@ -8,7 +8,7 @@ edition = "2021"
 [features]
 default = []
 # GUI：Windows 发布与 Linux 测试构建显式开启；headless（Linux/macOS 发布）关闭。
-gui = ["dep:tauri", "dep:tauri-plugin-single-instance", "dep:tauri-build"]
+gui = ["dep:tauri", "dep:tauri-plugin-single-instance", "dep:tauri-build", "dep:rfd", "dep:open"]
 # 仅 GUI harness 构建开启：Tauri release 默认关 devtools，WebView2 WebDriver attach 需要它。
 # 生产 setup 包不带此 feature。
 devtools = ["gui", "tauri/devtools"]
@@ -22,6 +22,10 @@ sha2 = "0.10"
 libc = "0.2"
 tauri = { version = "2", features = ["tray-icon"], optional = true }
 tauri-plugin-single-instance = { version = "2", optional = true }
+# 保存对话框：用官方 tauri-plugin-dialog 的底层实现 rfd（MIT），避免插件把 tauri 生态升到 rustc 1.90。
+rfd = { version = "0.16", default-features = false, features = ["gtk3", "common-controls-v6"], optional = true }
+# 系统默认浏览器打开 URL；与官方 opener 插件同口径（shellexecute-on-windows）。
+open = { version = "5", features = ["shellexecute-on-windows"], optional = true }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [], optional = true }

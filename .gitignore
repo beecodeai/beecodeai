@@ -30,7 +30,7 @@ tmp/
 data/
 .codebuddy/
 
-/artifacts/p2-acceptance-*.json
+/artifacts/
 proposals/
 
 # Playwright CLI session

@@ -10,10 +10,15 @@ use tauri::Manager;
 use crate::host::http::{Transport, UreqTransport};
 use crate::host::paths::{adjacent_daemon, app_root, data_root_for, deployment, quit_marker_path};
 use crate::host::probe::{probe_local_daemon, LocalDaemonStatus};
+use crate::platform::download::{download_to_path, sanitize_filename};
 use crate::platform::hidden_command;
 
 static STARTUP_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 static LIFECYCLE_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+/// 打印窗口把「内容就绪 + 打印调度」的结果回传给 print_export_html，让前端能报错。
+#[derive(Default)]
+struct PrintState(Mutex<Option<std::sync::mpsc::Sender<Result<(), String>>>>);
 
 fn startup_error() -> &'static Mutex<Option<String>> {
     STARTUP_ERROR.get_or_init(|| Mutex::new(None))
@@ -277,6 +282,183 @@ fn quit_daemon(app: tauri::AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(600);
+
+/// 仅 devtools/debug 构建：GUI harness 用固定目录跳过保存对话框。
+fn harness_save_dir() -> Option<std::path::PathBuf> {
+    #[cfg(any(debug_assertions, feature = "devtools"))]
+    {
+        if let Ok(dir) = std::env::var("BEECODEAI_DESKTOP_HARNESS_SAVE_DIR") {
+            let trimmed = dir.trim();
+            if !trimmed.is_empty() {
+                return Some(std::path::PathBuf::from(trimmed));
+            }
+        }
+    }
+    None
+}
+
+/// 选择保存路径：harness 缝隙写固定目录；生产弹原生保存对话框。None=用户取消。
+fn pick_save_path(filename: &str) -> Option<std::path::PathBuf> {
+    let safe_name = sanitize_filename(filename);
+    if let Some(dir) = harness_save_dir() {
+        let _ = fs::create_dir_all(&dir);
+        return Some(dir.join(safe_name));
+    }
+    rfd::FileDialog::new().set_file_name(&safe_name).save_file()
+}
+
+/// 只接受 http(s)，避免用系统能力打开任意 scheme。
+fn validate_http_url(url: &str) -> Result<(), String> {
+    let lowered = url.trim().to_ascii_lowercase();
+    if lowered.starts_with("http://") || lowered.starts_with("https://") {
+        Ok(())
+    } else {
+        Err("仅支持 http/https 链接".to_owned())
+    }
+}
+
+#[tauri::command(async)]
+fn save_file(filename: String, text: String) -> Result<Option<String>, String> {
+    let Some(path) = pick_save_path(&filename) else {
+        return Ok(None);
+    };
+    fs::write(&path, text.as_bytes()).map_err(|error| format!("保存失败：{error}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+#[tauri::command(async)]
+fn download_file(url: String, filename: String) -> Result<Option<String>, String> {
+    validate_http_url(&url)?;
+    let Some(path) = pick_save_path(&filename) else {
+        return Ok(None);
+    };
+    download_to_path(&url, &path, DOWNLOAD_TIMEOUT)
+        .map_err(|error| format!("下载失败：{error}"))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+#[tauri::command(async)]
+fn open_webview(app: tauri::AppHandle, url: String) -> Result<(), String> {
+    validate_http_url(&url)?;
+    let parsed: tauri::Url = url
+        .parse()
+        .map_err(|error| format!("链接格式无效：{error}"))?;
+    if let Some(window) = app.get_webview_window("link") {
+        window.navigate(parsed).map_err(|error| error.to_string())?;
+        let _ = window.show();
+        let _ = window.set_focus();
+        return Ok(());
+    }
+    let title = parsed.host_str().unwrap_or("链接").to_owned();
+    tauri::WebviewWindowBuilder::new(&app, "link", tauri::WebviewUrl::External(parsed))
+        .title(title)
+        .inner_size(1024.0, 768.0)
+        .resizable(true)
+        .build()
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command(async)]
+fn open_external(url: String) -> Result<(), String> {
+    validate_http_url(&url)?;
+    open::that_detached(&url).map_err(|error| format!("打开失败：{error}"))
+}
+
+/// 在独立 webview 中打印导出 HTML。
+///
+/// wry 只暴露 `Webview::print()`（内部走 `PrintOperation::run_dialog`），并没有连接
+/// WebKitGTK 的 `print` 信号，因此渲染进程里的 `window.print()` 不会弹原生对话框。
+/// 这里先让窗口加载完成，再在 `on_page_load(Finished)` 之后把 HTML 注入当前 document
+/// （注入在加载之后，不会被 index.html 覆盖），DOM 稳定后由 `print_ready` 调 wry 打印；
+/// 内容为空或调度失败会把错误回传前端。
+#[tauri::command]
+async fn print_export_html(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, PrintState>,
+    html: String,
+) -> Result<(), String> {
+    if html.trim().is_empty() {
+        return Err("导出内容为空".to_owned());
+    }
+    if let Some(existing) = app.get_webview_window("print") {
+        let _ = existing.close();
+    }
+    let (sender, receiver) = std::sync::mpsc::channel();
+    *state.0.lock().map_err(|_| "打印状态不可用".to_owned())? = Some(sender);
+    let encoded = serde_json::to_string(&html).map_err(|error| error.to_string())?;
+    let injected = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let injected_in_callback = injected.clone();
+    tauri::WebviewWindowBuilder::new(&app, "print", tauri::WebviewUrl::App("index.html".into()))
+        .title("打印导出")
+        .visible(true)
+        .inner_size(900.0, 700.0)
+        .on_page_load(move |window, payload| {
+            if payload.event() != tauri::webview::PageLoadEvent::Finished {
+                return;
+            }
+            if injected_in_callback.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            let script = format!(
+                "document.open();document.write({encoded});document.close();\
+                 (function wait() {{ \
+                    if (document.readyState === 'complete') {{ \
+                      var text = document.body ? (document.body.innerText || '') : ''; \
+                      window.__TAURI_INTERNALS__.invoke('print_ready', \
+                        {{ contentLength: text.trim().length }}); \
+                    }} else {{ setTimeout(wait, 100); }} \
+                 }})();"
+            );
+            let _ = window.eval(script);
+        })
+        .build()
+        .map_err(|error| format!("创建打印窗口失败：{error}"))?;
+    // 打印对话框可能停留任意久（选打印机 / 打印到文件 / 选保存位置），不能用短超时在用户
+    // 还停留时提前报错；与原有 web 打印路径一致，用 10 分钟兜底，且超时/失败时关掉打印窗口。
+    let outcome = tauri::async_runtime::spawn_blocking(move || {
+        receiver
+            .recv_timeout(Duration::from_secs(600))
+            .map_err(|_| "打印窗口长时间未就绪，已取消".to_owned())?
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    if outcome.is_err() {
+        if let Some(window) = app.get_webview_window("print") {
+            let _ = window.close();
+        }
+    }
+    outcome
+}
+
+#[tauri::command(async)]
+fn print_ready(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, PrintState>,
+    content_length: usize,
+) -> Result<(), String> {
+    // 显式按 label 找打印窗口：不能依赖命令注入的 window，避免误操作用户主窗口。
+    let Some(window) = app.get_webview_window("print") else {
+        return Err("打印窗口不存在".to_owned());
+    };
+    let result = if content_length == 0 {
+        Err("打印内容为空".to_owned())
+    } else {
+        window.print().map_err(|error| format!("打印失败：{error}"))
+    };
+    if let Some(sender) = state.0.lock().ok().and_then(|mut guard| guard.take()) {
+        let _ = sender.send(result.clone());
+    }
+    // 延后关窗：主线程要先处理 print 消息（原生对话框），过早 close 可能取消打印。
+    let window_for_close = window.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(3));
+        let _ = window_for_close.close();
+    });
+    result
+}
+
 pub fn run(start_hidden: bool) {
     if manual_open_clears_quit_marker(start_hidden) {
         let _ = fs::remove_file(quit_marker_path());
@@ -305,6 +487,7 @@ pub fn run(start_hidden: bool) {
         }
     }
     tauri::Builder::default()
+        .manage(PrintState::default())
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main_window(app);
         }))
@@ -388,9 +571,12 @@ pub fn run(start_hidden: bool) {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // 只有主窗口的「关闭」= 最小化到托盘；link 等辅助窗口按普通窗口关闭。
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                let _ = window.hide();
+                if window.label() == "main" {
+                    api.prevent_close();
+                    let _ = window.hide();
+                }
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -399,7 +585,13 @@ pub fn run(start_hidden: bool) {
             start_daemon,
             stop_daemon,
             restart_daemon,
-            quit_daemon
+            quit_daemon,
+            save_file,
+            download_file,
+            open_webview,
+            open_external,
+            print_export_html,
+            print_ready
         ])
         .run(tauri::generate_context!())
         .expect("error while running BeeCodeAI desktop");

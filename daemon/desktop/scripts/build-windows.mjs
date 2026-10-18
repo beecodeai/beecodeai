@@ -72,6 +72,8 @@ await run('npm', ['ci'])
 await run('npm', ['ci', '--prefix', join(repoRoot, 'webapp')])
 // 与下面 tauri build 共用 process.env，避免显式 env 复制在部分环境下解析不到 npm。
 process.env.BEECODEAI_BUILD_ID = buildId
+// 内嵌 webapp 的 APP_ENV 与打包 deployment 同源（此前漏注入会落回 dev）。
+process.env.BEECODEAI_APP_ENV = deployment
 await run('npm', ['--prefix', join(repoRoot, 'webapp'), 'run', 'build'])
 // tauri-codegen reads tauri.conf.json at macro-expansion time. This Tauri CLI
 // version does not forward --config/TAURI_CONFIG to codegen, so write the

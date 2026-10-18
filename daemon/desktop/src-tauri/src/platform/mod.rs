@@ -1,6 +1,8 @@
 use std::ffi::OsStr;
 use std::process::Command;
 
+pub mod download;
+
 /// 平台命令构造：Windows 下不弹控制台窗口。由 Windows host / GUI 使用。
 #[allow(dead_code)]
 pub fn hidden_command(program: &OsStr) -> Command {

@@ -23,6 +23,7 @@ try {
     fixtureRepoRoot: environment.fixtureRepoRoot,
     environmentRoot: environment.root,
     acceptanceEnvFile: options.envFile,
+    externalLinkUrl: environment.network.webappUrl,
   })
   const client = new ProductClient({
     serverUrl: environment.network.serverUrl,

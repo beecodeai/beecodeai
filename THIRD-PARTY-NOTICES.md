@@ -707,9 +707,9 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 
 - `pako@1.0.11`
 
-## Rust 依赖（cargo，488 个）
+## Rust 依赖（cargo，492 个）
 
-### MIT（340）
+### MIT（344）
 
 - `android_system_properties@0.1.6`
 - `anyhow@1.0.104`
@@ -824,6 +824,8 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `idna@1.1.0`
 - `infer@0.19.0`
 - `ipnet@2.12.1`
+- `is-docker@0.2.0`
+- `is-wsl@0.4.0`
 - `itoa@1.0.18`
 - `javascriptcore-rs-sys@1.1.1`
 - `javascriptcore-rs@1.1.2`
@@ -851,6 +853,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `objc2-foundation@0.3.2`
 - `objc2@0.6.4`
 - `once_cell@1.21.4`
+- `open@5.4.4`
 - `ordered-stream@0.2.0`
 - `pango-sys@0.18.0`
 - `pango@0.18.3`
@@ -888,6 +891,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `regex-syntax@0.8.11`
 - `regex@1.13.1`
 - `reqwest@0.13.4`
+- `rfd@0.16.0`
 - `rustc_version@0.4.1`
 - `rustls-pki-types@1.15.1`
 - `rustversion@1.0.23`
