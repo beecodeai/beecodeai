@@ -1,6 +1,6 @@
 {
-  "id": "a43c8f58-a50f-4872-83fe-ac5ed7d11b1a",
-  "prevId": "670d7945-113c-4945-899b-363ab0b8353e",
+  "id": "dcb0e20a-aaa6-46fb-8223-a10bf97778f1",
+  "prevId": "a43c8f58-a50f-4872-83fe-ac5ed7d11b1a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3515,6 +3515,13 @@
         },
         "isSuperAdmin": {
           "name": "isSuperAdmin",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "isReadOnly": {
+          "name": "isReadOnly",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,

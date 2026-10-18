@@ -52,6 +52,42 @@ describe('HttpClient upload progress transport', () => {
     await expect(pending).rejects.toMatchObject<SdkError>({ code: 'Timeout', status: 408 })
   })
 
+  it('reports ReadOnlyAccount from progress XHR so the read-only dialog opens', async () => {
+    globalThis.XMLHttpRequest = FakeXhr as never
+    const onReadOnlyAccount = vi.fn()
+    const client = new HttpClient({
+      baseUrl: 'https://server.test',
+      logger: { trace() {}, debug() {}, info() {}, warn() {}, error() {} },
+      onReadOnlyAccount,
+    })
+    const pending = client.postFormWithProgress(
+      'attachment/upload',
+      new FormData(),
+      () => undefined,
+    )
+    await vi.waitFor(() => expect(FakeXhr.latest?.onload).toBeDefined())
+    const xhr = FakeXhr.latest!
+    xhr.status = 403
+    xhr.responseText = JSON.stringify({
+      code: 'ReadOnlyAccount',
+      message: '只读演示账号，不能修改',
+      data: { qrImageUrl: 'https://demo.test/qr.png' },
+    })
+    xhr.onload?.()
+
+    await expect(pending).rejects.toMatchObject<SdkError>({
+      code: 'ReadOnlyAccount',
+      status: 403,
+    })
+    expect(onReadOnlyAccount).toHaveBeenCalledTimes(1)
+    expect(onReadOnlyAccount).toHaveBeenCalledWith(
+      expect.objectContaining({
+        code: 'ReadOnlyAccount',
+        data: { qrImageUrl: 'https://demo.test/qr.png' },
+      }),
+    )
+  })
+
   it('adds the same Bearer credential to GET, JSON, FormData, and progress XHR', async () => {
     globalThis.XMLHttpRequest = FakeXhr as never
     const fetchMock = vi

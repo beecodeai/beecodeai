@@ -40,6 +40,8 @@ export interface ServerDependencyOptions {
   searchSyncIntervalMs?: number
   searchRequestTimeoutMs?: number
   searchTaskTimeoutMs?: number
+  /** 只读弹窗里的微信二维码图片 URL；空串表示不显示二维码。 */
+  readOnlyQrUrl?: string
   buildId?: string
   /** 测试注入的传输替身；生产缺省为反向隧道注册表。 */
   daemonTransport?: DaemonTransport
@@ -71,6 +73,8 @@ export interface ServerDependencies {
   readonly secretBox: SecretBox
   readonly authRateLimiter: AuthRateLimiter
   readonly auditRetention: AuditRetention
+  /** 只读弹窗里的微信二维码图片 URL；空串表示不显示二维码。 */
+  readonly readOnlyQrUrl: string
 }
 export function createServerDependencies(
   db: ServerDatabase,
@@ -189,5 +193,7 @@ export function createServerDependencies(
     secretBox,
     authRateLimiter: options.authRateLimiter ?? new AuthRateLimiter(),
     auditRetention: new AuditRetention(db.orm),
+    readOnlyQrUrl:
+      options.readOnlyQrUrl ?? (process.env.BEECODEAI_SERVER_READONLY_QR_URL ?? '').trim(),
   }
 }

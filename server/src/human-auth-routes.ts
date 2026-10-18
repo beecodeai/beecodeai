@@ -270,6 +270,36 @@ const setSuperAdmin: RpcHandler = async (ctx, raw) => {
   return result.user
 }
 
+const setReadOnly: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema, isReadOnly: z.boolean() }), raw)
+  const me = principal(ctx)
+  const actor = await requireAuditActor(ctx)
+  return ctx.deps.committedChanges.transaction(ctx.deps.db.orm, async (tx) => {
+    const applied = await ctx.deps.humanAuth.applySetReadOnly(
+      tx,
+      me,
+      p.id,
+      p.isReadOnly,
+      Date.now(),
+    )
+    // 重复/无变更调用是 no-op，不写审计（与 setSuperAdmin 一致）。
+    if (applied.changed) {
+      await recordAudit(tx, {
+        action: 'user/setReadOnly',
+        targetType: 'user',
+        targetId: p.id,
+        targetName: applied.user.displayName,
+        actor,
+        before: { isReadOnly: !p.isReadOnly },
+        after: { isReadOnly: p.isReadOnly },
+        sourceIp: ctx.sourceIp ?? null,
+        requestId: ctx.requestId,
+      })
+    }
+    return applied.user
+  })
+}
+
 export function registerHumanAuthRoutes(register: Register): void {
   for (const [method, handler] of Object.entries({
     'auth/bootstrap': bootstrap,
@@ -286,6 +316,7 @@ export function registerHumanAuthRoutes(register: Register): void {
     'user/listAccountActions': listAccountActions,
     'user/revokeAccountAction': revokeAccountAction,
     'user/revokeSessions': revokeSessions,
+    'user/setReadOnly': setReadOnly,
     'user/setSuperAdmin': setSuperAdmin,
   }))
     register(method, handler)

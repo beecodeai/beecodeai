@@ -7,6 +7,7 @@ const user = (id: number) => ({
   displayName: `User ${id}`,
   status: 'active' as const,
   isSuperAdmin: false,
+  isReadOnly: false,
   createdAt: id,
   updatedAt: id,
 })
@@ -26,7 +27,7 @@ describe('UserModule', () => {
     ])
   })
 
-  it('tolerates an older Server that omits isSuperAdmin', async () => {
+  it('tolerates an older Server that omits isSuperAdmin and isReadOnly', async () => {
     const legacy = {
       id: 3,
       email: 'legacy@example.com',
@@ -38,6 +39,8 @@ describe('UserModule', () => {
     const post = vi.fn().mockResolvedValueOnce({ items: [legacy], nextCursor: null })
     const module = new UserModule({ post } as never)
 
-    await expect(module.list()).resolves.toEqual([{ ...legacy, isSuperAdmin: false }])
+    await expect(module.list()).resolves.toEqual([
+      { ...legacy, isSuperAdmin: false, isReadOnly: false },
+    ])
   })
 })

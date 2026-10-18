@@ -169,6 +169,7 @@ export const REPO_READ_SCOPE = {
   'user/listAccountActions': { kind: 'none' },
   'user/revokeAccountAction': { kind: 'none' },
   'user/revokeSessions': { kind: 'none' },
+  'user/setReadOnly': { kind: 'none' },
   'user/setSuperAdmin': { kind: 'none' },
   'workfile/create': { kind: 'session', param: 'sessionId' },
 } satisfies Record<ServerMethod, ReadScope>

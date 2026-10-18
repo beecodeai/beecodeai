@@ -62,13 +62,14 @@ const SUPERADMIN_METHODS = [
   'serverConfig/update',
   'user/createPasswordReset',
   'user/disable',
+  'user/setReadOnly',
   'user/setSuperAdmin',
   'search/status',
   'search/rebuild',
   'server/backup/status',
 ]
 
-it('classifies exactly the eight superadmin methods and leaves the rest open', () => {
+it('classifies exactly the nine superadmin methods and leaves the rest open', () => {
   expect([...SUPERADMIN].sort()).toEqual([...SUPERADMIN_METHODS].sort())
   const entries = new Map(serverAudienceEntries())
   for (const method of SUPERADMIN_METHODS) expect(entries.get(method)).toBe('superadmin')
