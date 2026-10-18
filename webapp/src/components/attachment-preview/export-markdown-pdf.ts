@@ -573,7 +573,7 @@ async function printHtmlOnWeb(html: string, fileName: string): Promise<void> {
   // 桌面：wry 没有连接 WebKitGTK 的 print 信号，渲染进程 window.print() 不会弹对话框；
   // 改为把 HTML 交给 Rust 在独立 webview 上调 wry 的原生打印。
   if (isTauri()) {
-    await tauriInvoke('print_export_html', { html, fileName: derivePdfFilename(fileName) })
+    await tauriInvoke('print_export_html', { html, fileName })
     return
   }
   const frame = document.createElement('iframe')
