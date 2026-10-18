@@ -1573,6 +1573,13 @@ def run_llm(r, args):
 
     def turn_success():
         hit = wait_screen_text(r, [args.expected_answer], timeout=180)
+        # 会话可能很长，滚到底再截图，保证助手回复正文在画面里。
+        try:
+            click_comment_editor(r)
+            Keyboard.hotkey("ctrl", "end")
+        except Exception:
+            pass
+        time.sleep(0.6)
         r.shot("llm-turn-success")
         if hit is None:
             raise Fail("assistant reply %r not seen: %r" % (args.expected_answer, read_page_text(r.window)[:400]))
