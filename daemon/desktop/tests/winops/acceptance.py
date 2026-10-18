@@ -1358,9 +1358,15 @@ def run_llm(r, args):
     maybe("llm-save-provider", save_provider)
 
     def edit_agent():
-        click_containing_any(r, "我的")
-        time.sleep(1.0)
-        click_containing_any(r, "智能体")
+        # 左栏「智能体」在任何页面都可用；直接点，失败再经「我的」。
+        try:
+            click_containing_any(r, "智能体", timeout=8)
+        except Fail:
+            click_containing_any(r, "我的")
+            time.sleep(1.5)
+            r.shot("llm-me-page")
+            r.controls("me-page")
+            click_containing_any(r, "智能体", timeout=8)
         time.sleep(1.5)
         r.shot("llm-agents")
         click_containing_any(r, args.conversation_agent)
