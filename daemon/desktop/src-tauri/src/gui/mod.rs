@@ -691,6 +691,19 @@ fn validate_http_url(url: &str) -> Result<(), String> {
 /// 主窗口与后续窗口必须应用同一份 WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS，否则后建窗口
 /// 的 WebView2 环境创建会失败；而 Tauri 的建窗错误不会回传给命令调用方（build 先返回 Ok），
 /// 表现为「窗口静默不出现」或「print 一直等 print_ready」。非 Windows 不定义也不调用。
+///
+/// 桌面默认不追加 `--allow-running-insecure-content`。依据（2026-10，任务 44210）：
+/// - Chromium 只对 https 源做 mixed content 检查（Blink SchemeRegistry::
+///   ShouldTreatURLSchemeAsRestrictingMixedContent 只认 "https"，scheme_registry.cc:159-163）。
+///   当前桌面源是 http://tauri.localhost，不在检查范围，故本参数对主窗口无作用
+///   （既不修复内网 http 直连，也不改变安全面）。
+/// - Windows WebView2 155 实测：私网 LAN 192.168.x 与 Tailscale 100.x 的 http Server 可直连
+///   并进入登录页，未加本参数。
+/// - Linux WebKitGTK 2.52 实测同样可直连私网 http（daemon/desktop/tests/gui/run.mjs 到达登录/业务态），
+///   无需对应开关。
+/// - main/link/print 共用同一 WebView2 环境：link 窗口加载 https 外部页面时，本参数会有
+///   其本来的 mixed content 放宽效果。
+/// 若桌面源改为 https、或注册为 restricting-mixed-content 的 scheme，再评估本函数。
 #[cfg(windows)]
 fn additional_browser_args() -> Option<String> {
     std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS")
