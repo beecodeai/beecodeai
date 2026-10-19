@@ -85,7 +85,7 @@ function formatIdentity(
 /**
  * 格式化任务引用：`[标题](mention://task/<id>)`。
  *
- * 标题缺失（旧 Server 未下发、任务已删除、空标题）时退化为「未知任务」，
+ * 标题缺失（旧 Server 未下发 taskIdentities，或标题为空）时退化为「未知任务」，
  * 链接仍带 id，保证可定位；与 Agent/用户引用的兜底策略一致。
  */
 function formatTaskReference(taskId: number, taskTitles?: ReadonlyMap<number, string>): string {
