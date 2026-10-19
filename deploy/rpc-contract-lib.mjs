@@ -229,7 +229,7 @@ export function deriveServerContract(repoRoot = DEFAULT_REPO_ROOT) {
   const methodsText = readFileSync(join(serverSrc, 'methods.ts'), 'utf8')
   const computerMethods = extractServerMethods(methodsText).filter((m) => m.startsWith('computer/'))
   if (computerMethods.length === 0) throw new Error('no human-side computer/* method found in SERVER_METHODS')
-  const routeFiles = ['computer-routes.ts', 'transient-routes.ts']
+  const routeFiles = ['computer-routes.ts', 'transient-routes.ts', 'gitea-routes.ts']
   const handlerByMethod = new Map()
   for (const file of routeFiles) {
     const text = readFileSync(join(serverSrc, file), 'utf8')

@@ -59,6 +59,9 @@ export const REPO_READ_SCOPE = {
   'computer/create': { kind: 'none' },
   'computer/delete': { kind: 'none' },
   'computer/get': { kind: 'none' },
+  'computer/giteaConfigure': { kind: 'none' },
+  'computer/giteaStatus': { kind: 'none' },
+  'computer/giteaClear': { kind: 'none' },
   'computer/installConfig': { kind: 'none' },
   'computer/list': { kind: 'none' },
   'computer/rename': { kind: 'none' },
@@ -79,6 +82,7 @@ export const REPO_READ_SCOPE = {
   'credential/update': { kind: 'none' },
   'file/createAccessUrl': { kind: 'none' },
   'file/getMetadata': { kind: 'none' },
+  'gitea/testConnection': { kind: 'none' },
   // ── 控制通道有意例外（合同）：enroll / 隧道注册 / heartbeat / hostSync / cleanupCandidates
   //    保持 none，不授予数据访问；仅用于 best-effort 下发停止、状态与本地清理。
   // 5 个数据/执行 RPC 复用 session scope（Agent 语义 = canUseRepo）；systemTest 库豁免库成员判定。
@@ -109,6 +113,7 @@ export const REPO_READ_SCOPE = {
   'modelProvider/reveal': { kind: 'none' },
   'modelProvider/update': { kind: 'none' },
   'modelProvider/selfTest': { kind: 'none' },
+  'oidc/ssoTicket': { kind: 'none' },
   'pullRequest/create': { kind: 'none' },
   'pullRequest/list': { kind: 'none' },
   'pullRequest/listComputers': { kind: 'none' },

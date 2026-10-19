@@ -63,7 +63,7 @@ const COVERAGE_EXCLUDES = [
     kind: 'prefix',
     skipScan: false,
     reason:
-      '契约定义侧（methods.ts 定义方法名、computer-routes.ts / transient-routes.ts 注册 handler）与 Server 侧自测；人侧 computer/* 契约由 Server handler schema 派生，不是跨端消费端',
+      '契约定义侧（methods.ts 定义方法名、computer-routes.ts / transient-routes.ts / gitea-routes.ts 注册 handler）与 Server 侧自测；人侧 computer/* 契约由 Server handler schema 派生，不是跨端消费端',
   },
   {
     path: 'deploy/check-rpc-contract.mjs',
@@ -147,7 +147,7 @@ function enclosingAsyncMethod(text, matchIndex) {
 
 function isTransportCall(text, stringStart) {
   const before = text.slice(Math.max(0, stringStart - 48), stringStart)
-  return /\.(?:post|postBinary|request)\s*\(\s*$/.test(before)
+  return /\.(?:post|postBinary|request)\s*(?:<[^<>]*>)?\s*\(\s*$/.test(before)
 }
 
 /** TS 类型字面量 {...} 的顶层键（属性分隔符是 ';' 或换行，不是逗号）。 */
@@ -208,7 +208,7 @@ function extractTypeLiteralKeys(text, openIndex) {
 
 /** webapp SDK 模块：http.post('computer/x', params) 的 params 类型注解键集合。 */
 function scanSdkParamTypes(state, file, text) {
-  const callRe = /\.(?:post|postBinary|request)\s*\(\s*(['"\x60])([^'"\x60]*computer\/[a-z][\w-]*)\1/g
+  const callRe = /\.(?:post|postBinary|request)\s*(?:<[^<>]*>)?\s*\(\s*(['"\x60])([^'"\x60]*computer\/[a-z][\w-]*)\1/g
   let match
   while ((match = callRe.exec(text))) {
     const method = computerMethodOfString(match[2], state.contract)

@@ -18,6 +18,7 @@ describe.sequential('auth rate limit over HTTP', () => {
   let root = ''
   let ownerId = 0
   let ownerToken = ''
+  let memberToken = ''
 
   async function post(
     method: string,
@@ -76,12 +77,13 @@ describe.sequential('auth rate limit over HTTP', () => {
     ownerToken = login.body.token as string
 
     const invite = await deps.humanAuth.createInvite('member@example.test', ownerId)
-    await deps.humanAuth.completeInvite({
+    const member = await deps.humanAuth.completeInvite({
       email: 'member@example.test',
       inviteCode: invite.inviteCode,
       displayName: 'Member',
       password: PASSWORD,
     })
+    memberToken = member.token
   })
 
   afterAll(async () => {
@@ -169,5 +171,128 @@ describe.sequential('auth rate limit over HTTP', () => {
     const me = await post('auth/me', {}, ip, ownerToken)
     expect(me.status).toBe(200)
     expect(me.body.user.email).toBe('owner@example.test')
+  })
+
+  it('blocks changePassword after ten wrong current passwords and reports a wait', async () => {
+    const ip = '10.0.0.70'
+    const change = { currentPassword: 'wrong', newPassword: 'new-password-123' }
+    for (let i = 0; i < 10; i += 1) {
+      const response = await post('auth/changePassword', change, ip, ownerToken)
+      expect(response.status, `attempt ${i + 1}`).toBe(401)
+      expect(response.body.code).toBe('CurrentPasswordIncorrect')
+    }
+    const blocked = await post('auth/changePassword', change, ip, ownerToken)
+    expect(blocked.status).toBe(429)
+    expect(blocked.body.code).toBe('TooManyRequests')
+    expect(blocked.body.data.retryAfterSeconds).toBeGreaterThanOrEqual(1)
+    expect(blocked.body.data.retryAfterSeconds).toBeLessThanOrEqual(18)
+    expect(String(blocked.body.message)).toMatch(/秒后重试/)
+
+    // 被限流后即使当前密码正确也拒绝，不泄露是否猜中。
+    const correctWhileBlocked = await post(
+      'auth/changePassword',
+      { currentPassword: PASSWORD, newPassword: 'new-password-123' },
+      ip,
+      ownerToken,
+    )
+    expect(correctWhileBlocked.status).toBe(429)
+  })
+
+  it('keeps one userId bucket independent from another user on the same IP', async () => {
+    const ip = '10.0.0.71'
+    for (let i = 0; i < 10; i += 1)
+      await post(
+        'auth/changePassword',
+        { currentPassword: 'wrong', newPassword: 'new-password-123' },
+        ip,
+        ownerToken,
+      )
+    const ownerBlocked = await post(
+      'auth/changePassword',
+      { currentPassword: PASSWORD, newPassword: 'new-password-123' },
+      ip,
+      ownerToken,
+    )
+    expect(ownerBlocked.status).toBe(429)
+
+    const memberOk = await post(
+      'auth/changePassword',
+      { currentPassword: PASSWORD, newPassword: 'member-new-password-1' },
+      ip,
+      memberToken,
+    )
+    expect(memberOk.status).toBe(200)
+    const restore = await post(
+      'auth/changePassword',
+      { currentPassword: 'member-new-password-1', newPassword: PASSWORD },
+      ip,
+      memberToken,
+    )
+    expect(restore.status).toBe(200)
+  })
+
+  it('succeeds after the limiter is cleared and applies the new password', async () => {
+    const ip = '10.0.0.72'
+    for (let i = 0; i < 10; i += 1)
+      await post(
+        'auth/changePassword',
+        { currentPassword: 'wrong', newPassword: 'new-password-123' },
+        ip,
+        ownerToken,
+      )
+    const blocked = await post(
+      'auth/changePassword',
+      { currentPassword: PASSWORD, newPassword: 'new-password-123' },
+      ip,
+      ownerToken,
+    )
+    expect(blocked.status).toBe(429)
+
+    deps.authRateLimiter.clear()
+    const changed = await post(
+      'auth/changePassword',
+      { currentPassword: PASSWORD, newPassword: 'new-password-123' },
+      ip,
+      ownerToken,
+    )
+    expect(changed.status).toBe(200)
+    const oldLogin = await post(
+      'auth/login',
+      { email: 'owner@example.test', password: PASSWORD },
+      ip,
+    )
+    expect(oldLogin.status).toBe(401)
+    const newLogin = await post(
+      'auth/login',
+      { email: 'owner@example.test', password: 'new-password-123' },
+      ip,
+    )
+    expect(newLogin.status).toBe(200)
+
+    const restore = await post(
+      'auth/changePassword',
+      { currentPassword: 'new-password-123', newPassword: PASSWORD },
+      ip,
+      ownerToken,
+    )
+    expect(restore.status).toBe(200)
+  })
+
+  it('leaves a changePassword without prior failures unaffected', async () => {
+    const ip = '10.0.0.73'
+    const changed = await post(
+      'auth/changePassword',
+      { currentPassword: PASSWORD, newPassword: 'temp-password-987' },
+      ip,
+      ownerToken,
+    )
+    expect(changed.status).toBe(200)
+    const restore = await post(
+      'auth/changePassword',
+      { currentPassword: 'temp-password-987', newPassword: PASSWORD },
+      ip,
+      ownerToken,
+    )
+    expect(restore.status).toBe(200)
   })
 })

@@ -7,6 +7,7 @@ import {
 	createWriteStream,
 	existsSync,
 	mkdirSync,
+	mkdtempSync,
 	readFileSync,
 	readdirSync,
 	rmSync,
@@ -24,6 +25,7 @@ import {
 	targetDefinition,
 } from "./daemon-artifacts.mjs";
 import { defaultWriteImage } from "./release.mjs";
+import { downloadTeaArtifacts } from "./tea-artifacts.mjs";
 
 export { DAEMON_TARGETS, packageDaemonArtifacts };
 
@@ -467,7 +469,8 @@ export function buildLinuxHosts(
 	return desktopByTarget;
 }
 
-export function packageBuiltDaemon(
+/** 下载 tea 制品（按 targets）并随 daemon 制品一起发布到 /dl。 */
+export async function packageBuiltDaemon(
 	context,
 	{
 		targets,
@@ -475,25 +478,38 @@ export function packageBuiltDaemon(
 		windowsDesktop,
 		desktopByTarget,
 		skipWindowsSetup = false,
+		teaDir,
 	} = {},
 ) {
+	const outputDir = join(context.distDir, "daemon");
+	const downloadDir =
+		teaDir ?? mkdtempSync(join(context.distDir, ".tea-artifacts-"));
 	try {
+		const teaTools = await downloadTeaArtifacts({
+			outputDir: downloadDir,
+			targets,
+		});
 		return packageDaemonArtifacts({
 			...context,
 			rawDir,
-			outputDir: join(context.distDir, "daemon"),
+			outputDir,
 			releaseDir: join(repoRoot, "daemon", "release"),
 			targets,
 			skipWindowsSetup,
 			desktopByTarget,
 			...windowsDesktop,
+			tools: teaTools.map((entry) => ({
+				sourcePath: join(downloadDir, entry.file),
+				metadata: entry,
+			})),
 		});
 	} finally {
 		rmSync(rawDir, { recursive: true, force: true });
+		if (!teaDir) rmSync(downloadDir, { recursive: true, force: true });
 	}
 }
 
-export function buildDaemon(context, targets = Object.keys(DAEMON_TARGETS)) {
+export async function buildDaemon(context, targets = Object.keys(DAEMON_TARGETS)) {
 	const desktopByTarget = {
 		...buildLinuxHosts(context, targets),
 		...buildMacHosts(context, targets),
@@ -505,7 +521,7 @@ export function buildDaemon(context, targets = Object.keys(DAEMON_TARGETS)) {
 	});
 }
 
-export function buildDesktop(context, deployment) {
+export async function buildDesktop(context, deployment) {
 	const targets = ["windows-x64"];
 	const rawDir = buildDaemonRaw(context, targets);
 	const windowsDesktop = buildWindowsDesktop(context, deployment, rawDir);

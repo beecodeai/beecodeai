@@ -25,6 +25,7 @@ import { CredentialForm } from './pages/credentials/create'
 import { CredentialsList } from './pages/credentials/list'
 import { ControlPanel } from './pages/desktop/control-panel'
 import { DiagnosticLogPage } from './pages/diagnostic-log'
+import { GitConfigPage } from './pages/git-config'
 import { MemoryDetailPage } from './pages/memories/detail'
 import { RepoMemories, UserMemories } from './pages/memories/list'
 import { Models } from './pages/models'
@@ -99,6 +100,7 @@ export function ProductRoutes() {
         <Route path="/resources" element={<Navigate to="/computers" replace />} />
         <Route path="/resources/:computerId" element={<ComputerResourcesPage />} />
         <Route path="/admin" element={<AdminPage />} />
+        <Route path="/git-config" element={<GitConfigPage />} />
         <Route path="/search-service" element={<SearchManagementPage />} />
         <Route path="/backup-status" element={<BackupStatusPage />} />
         <Route path="/audit" element={<AuditLogPage />} />

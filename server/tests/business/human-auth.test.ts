@@ -114,7 +114,7 @@ describe.sequential('Human account domain', () => {
     expect(messages[0]).toMatch(/^BEECODEAI_SERVER_BOOTSTRAP_CODE=[A-Z0-9]{8}$/)
   })
 
-  it('keeps independent login sessions, logs out only the current token, and preserves sessions on password change', async () => {
+  it('keeps independent login sessions, logs out only the current token, and revokes other sessions on password change', async () => {
     const created = await service.bootstrap({
       bootstrapCode: BOOTSTRAP_CODE,
       email: 'boss@example.test',
@@ -156,7 +156,9 @@ describe.sequential('Human account domain', () => {
       'new password',
     )
     await expect(service.authenticateHumanToken(created.token)).resolves.toBeDefined()
-    await expect(service.authenticateHumanToken(third.token)).resolves.toBeDefined()
+    expect(await errorCode(service.authenticateHumanToken(third.token))).toBe('HumanSessionInvalid')
+    expect(revocations.flat()).toContain(third.authSession.id)
+    expect(revocations.flat()).not.toContain(created.authSession.id)
     expect(await errorCode(service.login('boss@example.test', PASSWORD))).toBe('PasswordIncorrect')
     await expect(service.login('boss@example.test', 'new password')).resolves.toBeDefined()
   })
@@ -312,7 +314,11 @@ describe.sequential('Human account domain', () => {
       'member changed password',
     )
     await expect(service.authenticateHumanToken(member.token)).resolves.toBeDefined()
-    await expect(service.authenticateHumanToken(memberSecond.token)).resolves.toBeDefined()
+    expect(await errorCode(service.authenticateHumanToken(memberSecond.token))).toBe(
+      'HumanSessionInvalid',
+    )
+    expect(revocations.flat()).toContain(memberSecond.authSession.id)
+    expect(revocations.flat()).not.toContain(member.authSession.id)
     await expect(
       service.completePasswordReset({
         email: member.user.email,
@@ -338,6 +344,7 @@ describe.sequential('Human account domain', () => {
         password: PASSWORD,
       }),
     ).rejects.toMatchObject({ code: 'ActionCodeInvalid' })
+    const postChange = await service.login(member.user.email, 'member changed password')
     const replacement = await service.completePasswordReset({
       email: member.user.email,
       resetCode: reset.resetCode,
@@ -347,6 +354,9 @@ describe.sequential('Human account domain', () => {
       'HumanSessionInvalid',
     )
     expect(await errorCode(service.authenticateHumanToken(memberSecond.token))).toBe(
+      'HumanSessionInvalid',
+    )
+    expect(await errorCode(service.authenticateHumanToken(postChange.token))).toBe(
       'HumanSessionInvalid',
     )
     await expect(service.authenticateHumanToken(replacement.token)).resolves.toBeDefined()

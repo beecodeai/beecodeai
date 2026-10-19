@@ -175,7 +175,7 @@ test('derivation follows an injected Server schema rename (fail is impossible to
   const temp = mkdtempSync(join(tmpdir(), 'rpc-contract-'))
   try {
     mkdirSync(join(temp, 'server', 'src'), { recursive: true })
-    for (const file of ['methods.ts', 'computer-routes.ts']) {
+    for (const file of ['methods.ts', 'computer-routes.ts', 'gitea-routes.ts']) {
       copyFileSync(join(repoRoot, 'server', 'src', file), join(temp, 'server', 'src', file))
     }
     const transient = readFileSync(join(repoRoot, 'server', 'src', 'transient-routes.ts'), 'utf8')
@@ -195,8 +195,8 @@ test('derivation follows an injected Server schema rename (fail is impossible to
   }
 })
 
-test('derivation enumerates 13 methods and fails loud on unparseable shapes', () => {
-  assert.equal(deriveServerContract(repoRoot).methods.length, 13)
+test('derivation enumerates 16 methods and fails loud on unparseable shapes', () => {
+  assert.equal(deriveServerContract(repoRoot).methods.length, 16)
 
   assert.throws(
     () =>
@@ -301,7 +301,7 @@ test('self-coverage: an undeclared consumer directory fails runCheck end to end'
   const temp = mkdtempSync(join(tmpdir(), 'rpc-contract-coverage-'))
   try {
     mkdirSync(join(temp, 'server', 'src'), { recursive: true })
-    for (const file of ['methods.ts', 'computer-routes.ts', 'transient-routes.ts']) {
+    for (const file of ['methods.ts', 'computer-routes.ts', 'transient-routes.ts', 'gitea-routes.ts']) {
       copyFileSync(join(repoRoot, 'server', 'src', file), join(temp, 'server', 'src', file))
     }
     mkdirSync(join(temp, 'server', 'tests', 'fixtures'), { recursive: true })

@@ -38,6 +38,7 @@ const PROFILE_PREFIXES: ReadonlyArray<readonly [ProfileKey, string]> = [
   ['performance', '/performance'],
   ['admin', '/admin'],
   ['admin', '/search-service'],
+  ['admin', '/git-config'],
   ['admin', '/backup-status'],
   ['admin', '/audit'],
   ['about', '/about'],

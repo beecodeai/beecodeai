@@ -327,6 +327,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 - Workfile 不上传或保存文件正文，每次读取都是原路径当前内容；不需要长期保存的临时文件、大文件和实时变化文件使用 Workfile。需要长期保存的文件使用附件。
 - 在评论中引用 Workfile：`[<文件名>](<workfileRef>)`，图片使用 `![<图片名称>](<workfileRef>)`
 - 在评论中引用附件：文件使用 `[<文件名>](<attachmentRef>)`，图片使用 `![<图片名称>](<attachmentRef>)`
+- 遇到 `mention://attachment/<id>.<ext>` 引用需要读取时，先执行 `beecodeai attachment download --ref <ref> --output ./tmp/<文件名>`（输出路径必须是新文件），再用文件读取工具读取返回的本地路径。
 - Workfile和附件引用都可以跨任务使用，无需重复创建或上传
 
 #### 评论引用规则

@@ -10,8 +10,10 @@ import { registerCredentialRoutes } from './credential-routes.js'
 import { registerDaemonContextRoutes } from './daemon-context-routes.js'
 import { registerDaemonStatusRoutes } from './daemon-status-routes.js'
 import { registerFileRoutes } from './file-routes.js'
+import { registerGiteaRoutes } from './gitea-routes.js'
 import { registerHumanAuthRoutes } from './human-auth-routes.js'
 import { registerMemoryRoutes } from './memory-routes.js'
+import { registerOidcRoutes } from './oidc/oidc-routes.js'
 import { registerProviderRoutes } from './provider-routes.js'
 import { registerPullRequestRoutes } from './pull-request-routes.js'
 import { registerRepoRoutes } from './repo-routes.js'
@@ -31,6 +33,7 @@ export function registerBusinessRoutes(register: (method: string, handler: RpcHa
     registerComputerRoutes,
     registerHumanAuthRoutes,
     registerFileRoutes,
+    registerGiteaRoutes,
     registerDaemonContextRoutes,
     registerDaemonStatusRoutes,
     registerAgentRoutes,
@@ -44,6 +47,7 @@ export function registerBusinessRoutes(register: (method: string, handler: RpcHa
     registerProviderRoutes,
     registerCollectionRoutes,
     registerMemoryRoutes,
+    registerOidcRoutes,
     registerWorkflowRoutes,
     registerCommentRoutes,
     registerAttachmentRoutes,

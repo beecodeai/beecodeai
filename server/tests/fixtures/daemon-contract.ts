@@ -340,4 +340,58 @@ export const DAEMON_CONTRACT_FIXTURES: readonly DaemonContractFixture[] = [
     },
     invalidResponse: null,
   },
+  {
+    method: 'gitea/configure',
+    validRequest: {
+      giteaUrl: 'http://gitea.example.com:13300',
+      giteaUsername: 'alice',
+      token: 'tok',
+      gitUserName: 'Alice',
+      gitUserEmail: 'alice@example.com',
+    },
+    invalidRequest: {
+      giteaUrl: 'http://gitea.example.com:13300',
+      giteaUsername: 'alice',
+      token: 'tok',
+      gitUserName: 'Alice',
+    },
+    validResponse: {
+      status: 'configuring',
+      giteaUsername: 'alice',
+      tea: 'missing',
+      gitIdentity: 'unset',
+      messages: [],
+      step: 'queued',
+    },
+    invalidResponse: { status: 'unknown' },
+  },
+  {
+    method: 'gitea/status',
+    validRequest: {
+      giteaUrl: 'http://gitea.example.com:13300',
+      gitUserName: 'Alice',
+      gitUserEmail: 'alice@example.com',
+    },
+    invalidRequest: { giteaUrl: 42 },
+    validResponse: {
+      status: 'ready',
+      giteaUsername: 'alice',
+      tea: 'loggedIn',
+      gitIdentity: 'setOwner',
+      messages: [],
+    },
+    invalidResponse: { status: 'unknown' },
+  },
+  {
+    method: 'gitea/clear',
+    validRequest: { giteaUrl: 'http://gitea.example.com:13300' },
+    invalidRequest: {},
+    validResponse: {
+      status: 'not-configured',
+      tea: 'missing',
+      gitIdentity: 'unset',
+      messages: [],
+    },
+    invalidResponse: { status: 'unknown' },
+  },
 ]

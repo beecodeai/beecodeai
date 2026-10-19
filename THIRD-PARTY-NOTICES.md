@@ -15,9 +15,10 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 
 同名同版本的组件只列一次。
 
-## npm 依赖（655 个）
+## npm 依赖（676 个）
 
-### MIT（543）
+
+### MIT（565）
 
 - `@antfu/install-pkg@1.1.0`
 - `@anthropic-ai/sdk@0.112.5`
@@ -191,6 +192,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `@types/use-sync-external-store@0.0.6`
 - `@upsetjs/venn.js@2.0.0`
 - `@xmldom/xmldom@0.9.10`
+- `accepts@1.3.8`
 - `accepts@2.0.0`
 - `ajv-formats@3.0.1`
 - `ajv@8.20.0`
@@ -227,12 +229,15 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `commander@15.0.0`
 - `commander@7.2.0`
 - `commander@8.3.0`
+- `content-disposition@1.0.1`
 - `content-disposition@1.1.0`
 - `content-type@1.0.5`
 - `content-type@2.0.0`
+- `content-type@2.1.0`
 - `cookie-es@3.1.1`
 - `cookie-signature@1.2.2`
 - `cookie@0.7.2`
+- `cookies@0.9.2`
 - `copy-to-clipboard@4.0.2`
 - `core-util-is@1.0.3`
 - `cors@2.8.6`
@@ -249,9 +254,13 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `dayjs@1.11.21`
 - `debug@4.4.3`
 - `decode-named-character-reference@1.3.0`
+- `deep-equal@1.0.1`
 - `define-lazy-prop@2.0.0`
+- `delegates@1.0.0`
+- `depd@1.1.2`
 - `depd@2.0.0`
 - `dequal@2.0.3`
+- `destroy@1.2.0`
 - `detect-node-es@1.1.0`
 - `devlop@1.1.0`
 - `doc-codec@6.1.23`
@@ -281,6 +290,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `file-type@22.1.1`
 - `finalhandler@2.1.1`
 - `forwarded@0.2.0`
+- `fresh@0.5.2`
 - `fresh@2.0.0`
 - `fs-extra@11.3.5`
 - `fs-extra@9.1.0`
@@ -307,6 +317,8 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `hono@4.13.1`
 - `html-url-attributes@3.0.1`
 - `html-void-elements@3.0.0`
+- `http-assert@1.5.0`
+- `http-errors@1.8.1`
 - `http-errors@2.0.1`
 - `iconv-lite@0.6.3`
 - `iconv-lite@0.7.2`
@@ -326,6 +338,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `is-promise@4.0.0`
 - `is-wsl@2.2.0`
 - `isarray@1.0.0`
+- `jose@6.2.12`
 - `jose@6.2.3`
 - `json-schema-to-ts@3.1.1`
 - `json-schema-traverse@1.0.0`
@@ -333,9 +346,12 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `jsonfile@6.2.1`
 - `jszip@3.10.2`
 - `katex@0.16.47`
+- `keygrip@1.1.0`
 - `khroma@2.1.0`
 - `kleur@3.0.3`
 - `kleur@4.1.5`
+- `koa-compose@4.1.0`
+- `koa@3.2.1`
 - `layout-base@1.0.2`
 - `layout-base@2.0.1`
 - `lie@3.3.0`
@@ -365,6 +381,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `mdast-util-to-markdown@2.1.2`
 - `mdast-util-to-string@4.0.0`
 - `media-typer@1.1.0`
+- `media-typer@1.1.1`
 - `merge-descriptors@2.0.0`
 - `mermaid@11.15.0`
 - `micromark-core-commonmark@2.0.3`
@@ -396,18 +413,22 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `micromark-util-symbol@2.0.1`
 - `micromark-util-types@2.0.2`
 - `micromark@4.0.2`
+- `mime-db@1.52.0`
 - `mime-db@1.54.0`
+- `mime-types@2.1.35`
 - `mime-types@3.0.2`
 - `minizlib@3.1.0`
 - `ms@2.1.3`
 - `mustache@4.2.0`
 - `nanoid@5.1.11`
 - `native-run@2.0.3`
+- `negotiator@0.6.3`
 - `negotiator@1.0.0`
 - `node-addon-api@8.9.2`
 - `node-gyp-build@4.8.4`
 - `object-assign@4.1.1`
 - `object-inspect@1.13.4`
+- `oidc-provider@9.12.2`
 - `on-finished@2.4.1`
 - `oniguruma-parser@0.12.2`
 - `oniguruma-to-es@4.3.6`
@@ -502,6 +523,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `sonner@2.0.7`
 - `space-separated-tokens@2.0.2`
 - `standardwebhooks@1.0.0`
+- `statuses@1.5.0`
 - `statuses@2.0.2`
 - `streamsearch@1.1.0`
 - `string-width@4.2.3`
@@ -523,6 +545,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `trough@2.2.0`
 - `ts-algebra@2.0.0`
 - `ts-dedent@2.2.0`
+- `tsscmp@1.0.6`
 - `type-is@2.1.0`
 - `uint8array-extras@1.6.0`
 - `undici-types@6.21.0`
@@ -1271,3 +1294,16 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 以下组件不是开源许可，随发行包一起分发，使用须遵守各自条款：
 
 - Anthropic 的 Claude Agent SDK 及其平台二进制（npm 包 `@anthropic-ai/claude-agent-sdk*`）：© Anthropic PBC，All rights reserved。daemon 发行二进制会打包，本仓库不修改其二进制、由用户自带 API Key。条款见 <https://code.claude.com/docs/en/legal-and-compliance>。
+
+## 随包分发的第三方二进制（tea）
+
+以下第三方二进制随 Server 制品通道（`/dl/<buildId>/`）分发；daemon 在本机 PATH 缺失时按平台下载、sha256 校验后安装到产品 bin 目录。本仓库不修改其二进制，各个平台 sha256 固定在 `deploy/tea-artifacts.mjs`。
+
+- Gitea CLI `tea` 0.16.0（各平台二进制）：MIT License，© Gitea Authors。源码与许可：<https://gitea.com/gitea/tea>。
+
+
+## 随包分发的第三方二进制（tea）
+
+以下第三方二进制随 Server 制品通道（`/dl/<buildId>/`）分发；daemon 在本机 PATH 缺失时按平台下载、sha256 校验后安装到产品 bin 目录。本仓库不修改其二进制，各平台 sha256 固定在 `deploy/tea-artifacts.mjs`。
+
+- Gitea CLI `tea` 0.16.0（各平台二进制）：MIT License，© Gitea Authors。源码与许可：<https://gitea.com/gitea/tea>。

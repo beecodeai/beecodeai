@@ -80,6 +80,16 @@ function targetFixtures() {
 	];
 }
 
+function toolFixtures() {
+	return [
+		{ platform: "linux", arch: "x64", file: "tea-0.16.0-linux-amd64" },
+		{ platform: "linux", arch: "arm64", file: "tea-0.16.0-linux-arm64" },
+		{ platform: "macos", arch: "x64", file: "tea-0.16.0-darwin-amd64" },
+		{ platform: "macos", arch: "arm64", file: "tea-0.16.0-darwin-arm64" },
+		{ platform: "windows", arch: "x64", file: "tea-0.16.0-windows-amd64.exe" },
+	];
+}
+
 function createDist(root) {
 	const distDir = join(root, "dist");
 	write(join(distDir, "build-info.json"), JSON.stringify({ buildId }) + "\n");
@@ -122,6 +132,18 @@ function createDist(root) {
 			],
 		};
 	}
+	const tools = toolFixtures().map((entry) => {
+		const filePath = join(daemonDir, entry.file);
+		writeFileSync(filePath, "tea:" + entry.platform + "-" + entry.arch + "\n");
+		return {
+			tool: "tea",
+			version: "0.16.0",
+			...entry,
+			sha256: sha256(filePath),
+			size: statSync(filePath).size,
+		};
+	});
+
 	write(
 		join(daemonDir, "metadata.json"),
 		JSON.stringify(
@@ -131,6 +153,7 @@ function createDist(root) {
 				gitSha,
 				createdAt: 1789000000000,
 				targets,
+				tools,
 				apps: [],
 			},
 			null,
@@ -241,6 +264,11 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 		"install.ps1",
 		"install.sh",
 		"metadata.json",
+		"tea-0.16.0-darwin-amd64",
+		"tea-0.16.0-darwin-arm64",
+		"tea-0.16.0-linux-amd64",
+		"tea-0.16.0-linux-arm64",
+		"tea-0.16.0-windows-amd64.exe",
 	]);
 	const desktopFeed = join(bundle, "server-artifacts", "desktop", "v7");
 	assert.deepEqual(readdirSync(desktopFeed).sort(), [
@@ -252,10 +280,9 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 	assert.equal(metadata.buildId, buildId);
 	assert.equal(metadata.gitSha, gitSha);
 	assert.equal(metadata.createdAt, 1789000000000);
-	assert.deepEqual(
-		metadata.targets,
-		JSON.parse(readFileSync(join(distDir, "daemon", "metadata.json"), "utf8")).targets,
-	);
+	const distMetadata = JSON.parse(readFileSync(join(distDir, "daemon", "metadata.json"), "utf8"));
+	assert.deepEqual(metadata.targets, distMetadata.targets);
+	assert.deepEqual(metadata.tools, distMetadata.tools);
 	assert.deepEqual(metadata.apps, [
 		{
 			name: "prod",
