@@ -29,6 +29,7 @@ const toolRoot = join(here, '.tools')
 const harnessSaveDir = process.env.BEECODEAI_DESKTOP_HARNESS_SAVE_DIR ?? ''
 const harnessBuildId =
   process.env.BEECODEAI_GUI_HARNESS_BUILD_ID ?? process.env.BEECODEAI_GUI_BUILD_ID ?? ''
+const runMeta = { buildId: harnessBuildId || null, screen: screenWidth + 'x' + screenHeight }
 const execFileAsync = promisify(execFile)
 let display = ''
 let xauthority = process.env.XAUTHORITY ?? ''
@@ -271,6 +272,61 @@ try {
     return state.includes('_NET_WM_STATE_MAXIMIZED_HORZ') && state.includes('_NET_WM_STATE_MAXIMIZED_VERT')
   }
 
+  // 导航水平对齐 +「本机」沉底回归（app-nav.tsx）：顶部两项是 nav 的直接 flex 子项，
+  // wrapper 里的「本机」必须与它们同宽（64px）居中；只改 CSS、不加这条断言不通过。
+  const navGeometry = () =>
+    browser.execute(() => {
+      const nav = document.querySelector('[data-testid="desktop-nav"]')
+      if (!(nav instanceof HTMLElement)) return null
+      const centerX = (rect) => rect.left + rect.width / 2
+      const read = (label) => {
+        const button = nav.querySelector('button[aria-label="' + label + '"]')
+        if (!(button instanceof HTMLElement)) return null
+        const icon = button.querySelector('svg')
+        const text = button.querySelector('span')
+        const rect = button.getBoundingClientRect()
+        return {
+          center: centerX(rect),
+          icon: icon ? centerX(icon.getBoundingClientRect()) : null,
+          text: text ? centerX(text.getBoundingClientRect()) : null,
+          top: rect.top,
+          bottom: rect.bottom,
+        }
+      }
+      const navRect = nav.getBoundingClientRect()
+      return {
+        navCenter: centerX(navRect),
+        navBottom: navRect.bottom,
+        tasks: read('任务'),
+        profile: read('我的'),
+        desktop: read('本机'),
+      }
+    })
+
+  const assertNavAlign = async (state) => {
+    const g = await navGeometry()
+    if (!g || !g.tasks || !g.profile || !g.desktop) {
+      check('导航三项可测量（' + state + '）', false, JSON.stringify(g))
+      return
+    }
+    const spread = (values) => Math.max(...values) - Math.min(...values)
+    const buttons = [g.tasks.center, g.profile.center, g.desktop.center]
+    const icons = [g.tasks.icon, g.profile.icon, g.desktop.icon]
+    const texts = [g.tasks.text, g.profile.text, g.desktop.text]
+    const iconSpread = spread(icons)
+    const textSpread = spread(texts)
+    const centerDiff = Math.max(...buttons.map((value) => Math.abs(value - g.navCenter)))
+    const alignDetail = JSON.stringify({ state, navCenter: g.navCenter, buttons, icons, texts, iconSpread, textSpread, centerDiff })
+    check('导航三项图标中心一致（' + state + '）', iconSpread <= 1, alignDetail)
+    check('导航三项文字中心一致（' + state + '）', textSpread <= 1, alignDetail)
+    check('导航按钮中心与 nav 中心一致（' + state + '）', centerDiff <= 1, alignDetail)
+    // 「本机」沉底是设计：必须在「我的」下方，且距 nav 底 = wrapper pb-2 = 8px。
+    const bottomGap = g.navBottom - g.desktop.bottom
+    const bottomDetail = JSON.stringify({ state, profileBottom: g.profile.bottom, desktopTop: g.desktop.top, desktopBottom: g.desktop.bottom, navBottom: g.navBottom, bottomGap })
+    check('「本机」沉底且在「我的」下方（' + state + '）', g.desktop.top >= g.profile.bottom - 1, bottomDetail)
+    check('「本机」距 nav 底 = 8px（pb-2）（' + state + '）', Math.abs(bottomGap - 8) <= 1, bottomDetail)
+  }
+
   if (process.env.BEECODEAI_GUI_AUTOSTART === '1') {
     // app 由 tauri-driver 带 --autostart 启动：首启必须隐藏；第二实例显示 + 消费哨兵最大化。
     await sleep(2000)
@@ -319,6 +375,7 @@ try {
     const el = document.querySelector('[data-testid="desktop-nav"] button[aria-label="本机"]')
     return el instanceof HTMLButtonElement && !el.disabled
   }))
+  await assertNavAlign('Setup')
   await art.screenshot(browser, '01-setup')
 
   if (serverUrl) {
@@ -336,6 +393,7 @@ try {
       await waitClickable('[data-testid="list-column"]', 30000)
       await sleep(1200)
       check('唯一 desktop-nav（业务态）', (await navCount()) === 1)
+      await assertNavAlign('业务')
       await art.screenshot(browser, '03-business')
 
       // 首启窗口状态：窄工作区 [1024,1040) 产品走 maximize 分支；其余按 min(1280, work-16) 放置。
@@ -874,14 +932,14 @@ try {
   try { await browser.deleteSession() } catch {}
   browser = undefined
   const failed = checks.filter((item) => !item.ok)
-  await art.report({ ok: failed.length === 0, checks })
+  await art.report({ ok: failed.length === 0, checks, ...runMeta })
   if (failed.length > 0) throw new Error('failed checks: ' + failed.map((item) => item.name).join(', '))
   console.log('GUI harness passed:', JSON.stringify(checks, null, 2))
   console.log('artifacts:', art.dir)
 } catch (error) {
   if (error === MIN_ONLY_COMPLETE) {
     const failed = checks.filter((item) => !item.ok)
-    await art.report({ ok: failed.length === 0, checks })
+    await art.report({ ok: failed.length === 0, checks, ...runMeta })
     if (failed.length > 0) {
       console.error('GUI harness (min-only) failed:', JSON.stringify(checks, null, 2))
       process.exitCode = 1
@@ -889,7 +947,7 @@ try {
       console.log('GUI harness (min-only) passed:', JSON.stringify(checks, null, 2))
     }
   } else {
-    try { await art.report({ ok: false, checks, error: String(error) }) } catch {}
+    try { await art.report({ ok: false, checks, error: String(error), ...runMeta }) } catch {}
     console.error('GUI harness failed:', error)
     process.exitCode = 1
   }

@@ -62,7 +62,7 @@ export function AppNav({ active, onSelect, className, disabled = false }: AppNav
     >
       {TOP_ITEMS.map((entry) => item(entry.key, entry.label, entry.icon, disabled))}
       {isTauri() ? (
-        <div className="mt-auto pb-2">{item('desktop', '本机', Monitor, false)}</div>
+        <div className="mt-auto flex flex-col pb-2">{item('desktop', '本机', Monitor, false)}</div>
       ) : null}
     </nav>
   )
