@@ -85,7 +85,7 @@ Server/Web 不再作为独立 `dist/server`、`dist/webapp` 产品目录输出�
 先完成统一构建，再复制已经生成的两个 APK：
 
 ```bash
-source <credential-env-file>
+set -a; source <credential-env-file>; set +a
 cd webapp
 ./scripts/build-and-upload-apk.sh
 ```

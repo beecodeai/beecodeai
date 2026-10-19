@@ -50,7 +50,7 @@ Runtime 使用各自的标准 Anthropic/OpenAI 配置。密钥值只写入 0600 
 要求 Node.js 24、Bun、仓库依赖，以及 PostgreSQL 17 的管理连接和受限应用连接：
 
 ```bash
-source /secure/postgres.env
+set -a; source /secure/postgres.env; set +a
 node deploy/acceptance/bin/beecodeai-runtime-test.mjs doctor \
   --runtime=claude \
   --env-file=/secure/provider.env
