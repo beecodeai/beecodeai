@@ -145,11 +145,35 @@ const catchUp: RpcHandler = async (ctx, raw) => {
         }),
       )
     }
+    // 本批事件引用到的其他任务：tasks_linked/child_event 的关联任务，以及跨任务 Agent 作者的来源任务。
+    // 投递侧要标题来渲染 [标题](mention://task/<id>)；只给 id 没有信息量。
+    const referencedTaskIds = new Set<number>()
+    for (const item of items) {
+      if (item.type === 'tasks_linked' || item.type === 'child_event') {
+        const relatedTaskId = item.relatedTaskId
+        if (typeof relatedTaskId === 'number' && relatedTaskId !== taskId)
+          referencedTaskIds.add(relatedTaskId)
+      }
+      if (
+        item.authorType === 'agent' &&
+        typeof item.authorTaskId === 'number' &&
+        item.authorTaskId !== taskId
+      )
+        referencedTaskIds.add(item.authorTaskId)
+    }
+    const taskIdentities =
+      referencedTaskIds.size === 0
+        ? []
+        : await tx
+            .select({ id: tasks.id, title: tasks.title })
+            .from(tasks)
+            .where(inArray(tasks.id, [...referencedTaskIds]))
     return {
       items,
       agentIds: task.agentIds,
       agentIdentities: identities,
       userIdentities,
+      taskIdentities,
       ownerUserId: task.ownerUserId == null ? null : Number(task.ownerUserId),
       createdByUserId: task.createdByUserId == null ? null : Number(task.createdByUserId),
       // readThroughEventId = 本批实际末条：Daemon 翻页从这里继续。

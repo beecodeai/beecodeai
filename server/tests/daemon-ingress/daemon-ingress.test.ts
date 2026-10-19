@@ -130,6 +130,26 @@ describe('daemon ingress', () => {
     expect(second.body).toMatchObject({ readThroughEventId: 3 })
   })
 
+  it('returns referenced Task titles for linked tasks and cross-task authors', async () => {
+    await fixture()
+    await target.client.query(`
+      INSERT INTO "taskEvents" ("id","taskId","type","authorId","authorType","authorTaskId","createdAt","content","relatedTaskId","workflowAction","oldStage","newStage") VALUES
+        (4,1,'tasks_linked',NULL,'system',NULL,4,NULL,2,NULL,NULL,NULL),
+        (5,1,'child_event',NULL,'system',NULL,5,'child',2,'request-review','developing','reviewing'),
+        (6,1,'comment',1,'agent',2,6,'cross-task',NULL,NULL,NULL,NULL);
+      UPDATE "tasks" SET "lastEventId"=6 WHERE "id"=1;
+    `)
+
+    const result = await rpc('daemon/session/taskEventsCatchUp', {
+      sessionId: 1,
+      afterEventId: 0,
+      limit: 10,
+    })
+
+    expect(result.response.status).toBe(200)
+    expect(result.body.taskIdentities).toEqual([{ id: 2, title: 'Other' }])
+  })
+
   it('keeps catch-up available when a comment mentions a missing Agent', async () => {
     await fixture()
     await target.client.query(

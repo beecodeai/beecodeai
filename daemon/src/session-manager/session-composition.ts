@@ -279,6 +279,7 @@ export async function materializeRepoUse(
 interface MutableDeliveryContext {
   agentNames: Map<number, string>
   userNames: Map<number, string>
+  taskTitles: Map<number, string>
   ownerUserId: number | null
   creatorUserId: number | null
   credentials: Map<number, string>
@@ -466,6 +467,11 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       if (!active) return
       for (const identity of identities) active.context.userNames.set(identity.id, identity.name)
     },
+    onTaskIdentities: (sessionId, identities) => {
+      const active = deliveryContexts.get(sessionId)
+      if (!active) return
+      for (const identity of identities) active.context.taskTitles.set(identity.id, identity.title)
+    },
     onTaskUsers: (sessionId, users) => {
       const active = deliveryContexts.get(sessionId)
       if (!active) return
@@ -497,6 +503,8 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       afterEventId,
       agentId,
       fetchPage: (cursor) => configuredClient(options).catchUpTaskEvents(sessionId, cursor, 100),
+      // 屏障分页也登记身份：held-reply 正文里的任务/Agent 引用同样要有标题与名称
+      onPage: (page) => coordinator.registerPage(sessionId, page),
     })
     const runtimeSupportsSteer =
       checkpoint.runtimeType !== null && runtimeSupportsMidTurnInput(checkpoint.runtimeType)
@@ -628,6 +636,7 @@ export function createSessionComposition(options: SessionCompositionOptions): {
             const deliveryContext: MutableDeliveryContext = {
               agentNames: new Map([[context.agent.id, context.agent.name]]),
               userNames: new Map(),
+              taskTitles: new Map(),
               ownerUserId: null,
               creatorUserId: null,
               credentials: new Map<number, string>(

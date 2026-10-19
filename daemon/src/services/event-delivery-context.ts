@@ -10,6 +10,8 @@ export interface ReferencedRepoPromptMetadata {
 export interface EventDeliveryContext {
   agentNames?: ReadonlyMap<number, string>
   userNames?: ReadonlyMap<number, string>
+  /** 本会话投递事件引用到的任务标题；用于把 related/from-task 渲染成可读引用。 */
+  taskTitles?: ReadonlyMap<number, string>
   ownerUserId?: number | null
   creatorUserId?: number | null
   credentials: ReadonlyMap<number, string>

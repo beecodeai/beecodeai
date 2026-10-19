@@ -2,6 +2,7 @@ import type { TaskEvent } from '../schemas/task-events'
 import { isControlEvent, isSelfAuthoredEvent } from '../services/event-consumer'
 import type { EventDeliveryContext } from '../services/event-delivery-context'
 import { formatBatch } from '../services/event-formatter'
+import type { CatchUpPageIdentities } from './event-admission-coordinator'
 import type { EnsureSessionRequest } from './session-manager'
 
 export interface ReplyBarrierSelection {
@@ -33,9 +34,8 @@ export function selectReplyBarrierEvents(
   return { visible, gating }
 }
 
-export interface ReplyBarrierPage {
+export interface ReplyBarrierPage extends CatchUpPageIdentities {
   items: TaskEvent[]
-  agentIds: number[]
 }
 
 export interface ReplyBarrierCollection {
@@ -56,6 +56,8 @@ export async function collectReplyBarrierSelection(options: {
   agentId: number
   fetchPage(afterEventId: number): Promise<ReplyBarrierPage>
   maxPages?: number
+  /** 逐页登记身份（与正常投递 lane 共用同一登记），保证 held-reply 正文引用可读。 */
+  onPage?(page: ReplyBarrierPage): void
 }): Promise<ReplyBarrierCollection> {
   const maxPages = options.maxPages ?? 100
   const visible: TaskEvent[] = []
@@ -64,6 +66,7 @@ export async function collectReplyBarrierSelection(options: {
   let cursor = options.afterEventId
   for (let page = 0; page < maxPages; page++) {
     const fetched = await options.fetchPage(cursor)
+    options.onPage?.(fetched)
     agentIds = fetched.agentIds
     const items = fetched.items.filter((event) => event.id > cursor)
     const selection = selectReplyBarrierEvents(items, options.agentId)
