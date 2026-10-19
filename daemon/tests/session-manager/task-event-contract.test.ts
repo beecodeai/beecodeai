@@ -36,6 +36,23 @@ describe('catchUpPageSchema child_event', () => {
   })
 })
 
+describe('catchUpPageSchema taskIdentities', () => {
+  it('accepts referenced Task titles alongside the event page', () => {
+    const parsed = catchUpPageSchema.safeParse({
+      ...page(baseEvent),
+      taskIdentities: [{ id: 2, title: '子任务标题' }],
+    })
+    expect(parsed.success).toBe(true)
+    if (parsed.success) expect(parsed.data.taskIdentities).toEqual([{ id: 2, title: '子任务标题' }])
+  })
+
+  it('parses a page without taskIdentities (older Server)', () => {
+    const parsed = catchUpPageSchema.safeParse(page(baseEvent))
+    expect(parsed.success).toBe(true)
+    if (parsed.success) expect(parsed.data.taskIdentities).toBeUndefined()
+  })
+})
+
 describe('catchUpPageSchema reaction', () => {
   const reaction = {
     id: 12,

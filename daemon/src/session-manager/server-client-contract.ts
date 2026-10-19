@@ -189,6 +189,9 @@ const taskEventBaseSchema = z.object({
   createdAt: timestamp,
 })
 const identitySchema = z.object({ id, name: z.string().min(1).max(10_000) })
+// title 是展示文本：Server 侧只保证非空，这里不设长度上限，避免超长标题让整页 catch-up 解析失败；
+// 空串/异常值由 formatter 兜底为「未知任务」。
+const taskIdentitySchema = z.object({ id, title: z.string() })
 const pullRequestLinkSchema = z
   .object({
     href: z.string(),
@@ -306,6 +309,8 @@ export const catchUpPageSchema = z.object({
   agentIdentities: z.array(identitySchema).optional().default([]),
   // 新字段对旧 Server 可选：Server 先升级，daemon 缺席时按空处理
   userIdentities: z.array(identitySchema).optional(),
+  // 本批事件引用到的任务标题；缺席时投递侧退化为「未知任务」，链接仍带 id
+  taskIdentities: z.array(taskIdentitySchema).optional(),
   ownerUserId: nullableId.optional(),
   createdByUserId: nullableId.optional(),
   items: z.array(taskEventSchema),

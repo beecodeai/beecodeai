@@ -201,6 +201,22 @@ describe('collectReplyBarrierSelection', () => {
     expect(classification.throughEventId).toBe(102)
   })
 
+  it('逐页回调 onPage，把页里的身份（含 taskIdentities）交给投递上下文登记', async () => {
+    const pages = [
+      { items: [reaction(2)], agentIds: [SELF], taskIdentities: [{ id: 9, title: '被引用任务' }] },
+      { items: [], agentIds: [SELF], taskIdentities: [] },
+    ]
+    let index = 0
+    const seen: unknown[] = []
+    await collectReplyBarrierSelection({
+      afterEventId: 1,
+      agentId: SELF,
+      fetchPage: async () => pages[index++]!,
+      onPage: (page) => seen.push(page.taskIdentities ?? null),
+    })
+    expect(seen).toEqual([[{ id: 9, title: '被引用任务' }], []])
+  })
+
   it('超过分页上限时显式报错，不按部分页静默判定', async () => {
     let id = 0
     await expect(

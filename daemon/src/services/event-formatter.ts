@@ -83,6 +83,17 @@ function formatIdentity(
 }
 
 /**
+ * 格式化任务引用：`[标题](mention://task/<id>)`。
+ *
+ * 标题缺失（旧 Server 未下发、任务已删除、空标题）时退化为「未知任务」，
+ * 链接仍带 id，保证可定位；与 Agent/用户引用的兜底策略一致。
+ */
+function formatTaskReference(taskId: number, taskTitles?: ReadonlyMap<number, string>): string {
+  const title = taskTitles?.get(taskId)?.trim()
+  return `[${title || '未知任务'}](mention://task/${taskId})`
+}
+
+/**
  * 格式化 author 属性值。
  *
  * - 用户：`[姓名](mention://user/<id>)`；是当前负责人/创建者时追加 `(负责人)`/`(创建者)`
@@ -209,11 +220,14 @@ function buildMentionTargetsNode(
 
 /**
  * 跨任务评论标识。当 authorTaskId 与事件所在 taskId 不同时，
- * 返回 `from-task="xxx"` 属性，让 Agent 知道该评论来自哪个任务。
+ * 返回 `from-task="[标题](mention://task/<id>)"` 属性，让 Agent 知道该评论来自哪个任务。
  */
-function formatAuthorTaskAttr(event: TaskEvent): string {
+function formatAuthorTaskAttr(
+  event: TaskEvent,
+  userContext?: Pick<EventDeliveryContext, 'taskTitles'>,
+): string {
   if (event.authorTaskId && event.authorTaskId !== event.taskId) {
-    return `from-task="${escapeAttr(String(event.authorTaskId))}"`
+    return `from-task="${escapeAttr(formatTaskReference(event.authorTaskId, userContext?.taskTitles))}"`
   }
   return ''
 }
@@ -224,7 +238,7 @@ function formatAuthorTaskAttr(event: TaskEvent): string {
  * @param event 业务事件
  * @param selfAgentId 当前 session 的 agentId；author 属性与 agent id 数组中
  *                    等于此值时追加 "(你)" 后缀以强化自身识别
- * @param userContext 投递上下文；提供 agent/user 名称与当前负责人/创建者 id
+ * @param userContext 投递上下文；提供 agent/user 名称、任务标题与当前负责人/创建者 id
  */
 export function formatTaskEvent(
   event: TaskEvent,
@@ -232,7 +246,7 @@ export function formatTaskEvent(
   isSoleAgent = false,
   userContext?: Pick<
     EventDeliveryContext,
-    'agentNames' | 'userNames' | 'ownerUserId' | 'creatorUserId'
+    'agentNames' | 'userNames' | 'taskTitles' | 'ownerUserId' | 'creatorUserId'
   >,
 ): string {
   const time = formatTime(event.createdAt)
@@ -268,7 +282,7 @@ export function formatTaskEvent(
         isSoleAgent,
         userContext?.agentNames,
       )
-      const authorTaskAttr = formatAuthorTaskAttr(event)
+      const authorTaskAttr = formatAuthorTaskAttr(event, userContext)
       const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
       const body = `<content>${cdata(content)}</content>${formatInlineAgentChanges(event.agentChanges, selfAgentId, userContext?.agentNames)}`
       const tag =
@@ -289,7 +303,7 @@ export function formatTaskEvent(
         isSoleAgent,
         userContext?.agentNames,
       )
-      const authorTaskAttr = formatAuthorTaskAttr(event)
+      const authorTaskAttr = formatAuthorTaskAttr(event, userContext)
       // attr 由调用方显式拼空格，formatAuthorTaskAttr 返回纯属性不带前导空格
       const authorTaskAttrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
       if (event.authorType === 'user') {
@@ -303,10 +317,10 @@ export function formatTaskEvent(
     }
 
     case 'tasks_linked':
-      return `<tasks-linked id="${id}" author="${author}" related="${escapeAttr(String(event.relatedTaskId))}" time="${escapeAttr(time)}" />`
+      return `<tasks-linked id="${id}" author="${author}" related="${escapeAttr(formatTaskReference(event.relatedTaskId, userContext?.taskTitles))}" time="${escapeAttr(time)}" />`
 
     case 'workflow_action': {
-      const authorTaskAttr = formatAuthorTaskAttr(event)
+      const authorTaskAttr = formatAuthorTaskAttr(event, userContext)
       const attrs = [
         `id="${id}"`,
         `author="${author}"`,
@@ -329,7 +343,7 @@ export function formatTaskEvent(
       const attrs = [
         `id="${id}"`,
         `author="${author}"`,
-        `related="${escapeAttr(String(event.relatedTaskId))}"`,
+        `related="${escapeAttr(formatTaskReference(event.relatedTaskId, userContext?.taskTitles))}"`,
         `action="${escapeAttr(event.workflowAction)}"`,
         `old="${escapeAttr(event.oldStage)}"`,
         `new="${escapeAttr(event.newStage)}"`,

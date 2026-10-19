@@ -5,21 +5,23 @@ import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { type CatchUpPage, EventCatchUpLane } from './event-catch-up-lane'
 import type { EnsureSessionRequest } from './session-manager'
 
+/** catch-up 页里跟随事件一起下发的身份信息（旧 Server 可能缺席其余字段）。 */
+export interface CatchUpPageIdentities {
+  agentIds: number[]
+  agentIdentities?: Array<{ id: number; name: string }>
+  userIdentities?: Array<{ id: number; name: string }>
+  taskIdentities?: Array<{ id: number; title: string }>
+  ownerUserId?: number | null
+  createdByUserId?: number | null
+}
+
 interface FetchRequest extends EnsureSessionRequest {
   afterEventId: number
 }
 
 export interface EventAdmissionCoordinatorOptions {
   persistedCursor(sessionId: number): number
-  fetchPage(request: FetchRequest): Promise<
-    CatchUpPage<TaskEvent> & {
-      agentIds: number[]
-      agentIdentities?: Array<{ id: number; name: string }>
-      userIdentities?: Array<{ id: number; name: string }>
-      ownerUserId?: number | null
-      createdByUserId?: number | null
-    }
-  >
+  fetchPage(request: FetchRequest): Promise<CatchUpPage<TaskEvent> & CatchUpPageIdentities>
   materializeDeliveryContext?(request: EnsureSessionRequest, events: TaskEvent[]): Promise<void>
   queueForSession(sessionId: number): TurnQueue<QueuedTaskEvent> | undefined
   sleep?(delayMs: number): Promise<void>
@@ -30,6 +32,7 @@ export interface EventAdmissionCoordinatorOptions {
   onAgentIds?(sessionId: number, agentIds: number[]): void
   onAgentIdentities?(sessionId: number, identities: Array<{ id: number; name: string }>): void
   onUserIdentities?(sessionId: number, identities: Array<{ id: number; name: string }>): void
+  onTaskIdentities?(sessionId: number, identities: Array<{ id: number; title: string }>): void
   onTaskUsers?(
     sessionId: number,
     users: { ownerUserId: number | null; createdByUserId: number | null },
@@ -125,28 +128,30 @@ export class EventAdmissionCoordinator {
           this.options.onAdmitted?.(request.sessionId, admittedEvents)
         },
         sleep: this.options.sleep,
-        onPage: (page) => {
-          const typed = page as CatchUpPage<TaskEvent> & {
-            agentIds: number[]
-            agentIdentities: Array<{ id: number; name: string }>
-            userIdentities: Array<{ id: number; name: string }>
-            ownerUserId: number | null
-            createdByUserId: number | null
-          }
-          this.options.onAgentIds?.(request.sessionId, typed.agentIds)
-          this.options.onAgentIdentities?.(request.sessionId, typed.agentIdentities ?? [])
-          this.options.onUserIdentities?.(request.sessionId, typed.userIdentities ?? [])
-          this.options.onTaskUsers?.(request.sessionId, {
-            ownerUserId: typed.ownerUserId ?? null,
-            createdByUserId: typed.createdByUserId ?? null,
-          })
-        },
+        // lane 的 CatchUpPage 类型抹掉了随页下发的身份字段，运行时仍在；登记处按 identity bag 取用
+        onPage: (page) =>
+          this.registerPage(
+            request.sessionId,
+            page as CatchUpPage<TaskEvent> & CatchUpPageIdentities,
+          ),
         onError: (error) => this.options.onError?.(request.sessionId, error),
         isTerminalError: this.options.isTerminalError,
       })
       this.lanes.set(request.sessionId, lane)
     }
     lane.wake()
+  }
+
+  /** 把 catch-up 页里的身份登记进投递上下文；正常投递 lane 与回复屏障分页共用。 */
+  registerPage(sessionId: number, page: CatchUpPageIdentities): void {
+    this.options.onAgentIds?.(sessionId, page.agentIds)
+    this.options.onAgentIdentities?.(sessionId, page.agentIdentities ?? [])
+    this.options.onUserIdentities?.(sessionId, page.userIdentities ?? [])
+    this.options.onTaskIdentities?.(sessionId, page.taskIdentities ?? [])
+    this.options.onTaskUsers?.(sessionId, {
+      ownerUserId: page.ownerUserId ?? null,
+      createdByUserId: page.createdByUserId ?? null,
+    })
   }
 
   error(sessionId: number): unknown {

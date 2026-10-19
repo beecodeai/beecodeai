@@ -150,12 +150,17 @@ describe('formatTaskEvent — XML 格式化', () => {
       })
       const out = formatTaskEvent(event, 529838)
       expect(out).toContain('<child-event id="1"')
-      expect(out).toContain('related="2"')
+      expect(out).toContain('related="[未知任务](mention://task/2)"')
       expect(out).toContain('action="request-review"')
       expect(out).toContain('old="developing"')
       expect(out).toContain('new="reviewing"')
       expect(out).toContain('mention://taskevent/2/9')
       expect(out).not.toContain('mention-targets')
+
+      const titled = formatTaskEvent(event, 529838, false, {
+        taskTitles: new Map([[2, '子任务标题']]),
+      })
+      expect(titled).toContain('related="[子任务标题](mention://task/2)"')
     })
   })
 
@@ -272,16 +277,30 @@ describe('formatTaskEvent — XML 格式化', () => {
   })
 
   describe('tasks_linked', () => {
-    it('输出 <tasks-linked> 自闭合标签 + related 属性', () => {
+    it('related 渲染为「标题 + mention 引用」', () => {
       const event = makeEvent({
         type: 'tasks_linked',
         authorId: null,
         authorType: 'system',
         relatedTaskId: 1006,
       })
-      const out = formatTaskEvent(event, 529838)
+      const out = formatTaskEvent(event, 529838, false, {
+        taskTitles: new Map([[1006, '被关联的任务']]),
+      })
       expect(out).toBe(
-        `<tasks-linked id="1" author="system" related="1006" time="${BASE_TIME_STR}" />`,
+        `<tasks-linked id="1" author="system" related="[被关联的任务](mention://task/1006)" time="${BASE_TIME_STR}" />`,
+      )
+    })
+
+    it('标题缺失时退化为[未知任务]，链接仍带 id', () => {
+      const event = makeEvent({
+        type: 'tasks_linked',
+        authorId: null,
+        authorType: 'system',
+        relatedTaskId: 1006,
+      })
+      expect(formatTaskEvent(event, 529838)).toBe(
+        `<tasks-linked id="1" author="system" related="[未知任务](mention://task/1006)" time="${BASE_TIME_STR}" />`,
       )
     })
   })
@@ -750,8 +769,12 @@ describe('formatTaskEvent — XML 格式化', () => {
         newStage: 'reviewing',
         content: '成果与证据',
       })
-      expect(formatTaskEvent(event, 346360)).toBe(
-        `<workflow-action id="1" author="[未知 Agent](mention://agent/529838)" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}" from-task="1012"><content><![CDATA[成果与证据]]></content></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
+      expect(
+        formatTaskEvent(event, 346360, false, {
+          taskTitles: new Map([[1012, '来源任务标题']]),
+        }),
+      ).toBe(
+        `<workflow-action id="1" author="[未知 Agent](mention://agent/529838)" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}" from-task="[来源任务标题](mention://task/1012)"><content><![CDATA[成果与证据]]></content></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
