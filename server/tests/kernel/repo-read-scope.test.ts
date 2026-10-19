@@ -9,6 +9,7 @@ const EXPECTED_NON_NONE = new Set([
   'daemon/executionContext/get',
   'daemon/provider/materialize',
   'daemon/session/binding/get',
+  'daemon/session/contextReset',
   'daemon/session/taskEventsCatchUp',
   'session/abandon',
   'session/close',
@@ -44,12 +45,13 @@ describe('repo read scope registry', () => {
     expect(actual).toEqual(EXPECTED_NON_NONE)
   })
 
-  it('marks the 5 daemon data methods as session scope with allowSystemTest', () => {
+  it('marks the 6 daemon data methods as session scope with allowSystemTest', () => {
     for (const method of [
       'daemon/credential/materialize',
       'daemon/executionContext/get',
       'daemon/provider/materialize',
       'daemon/session/binding/get',
+      'daemon/session/contextReset',
       'daemon/session/taskEventsCatchUp',
     ])
       expect(REPO_READ_SCOPE[method]).toEqual({

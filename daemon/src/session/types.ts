@@ -99,6 +99,8 @@ export interface SessionEntry {
   messageWriter?: SessionMessageWriter
   messageReader?: SessionMessageReader
   messageStorePath?: string
+  /** 本 active run 已成功压缩次数；物化时从 store 重建，之后每投影到一条标记 +1。 */
+  compactionCount?: number
   status: SessionEntryStatus
   /** 'opening' 状态期间的 async 操作（供并发调用 await） */
   openingPromise?: Promise<void>

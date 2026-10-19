@@ -1,8 +1,12 @@
 import { RpcError } from '../errors'
 import {
+  type ContextResetRequest,
+  type ContextResetResponse,
   type CredentialMaterialization,
   catchUpPageSchema,
   cleanupCandidatesResponseSchema,
+  contextResetRequestSchema,
+  contextResetResponseSchema,
   credentialSchema,
   type ExecutionContext,
   errorSchema,
@@ -146,6 +150,19 @@ export class SessionServerClient {
     return parsed.data
   }
 
+  /**
+   * 请求 Server 结束旧 Session 并强制新建（上下文重置）。幂等；
+   * 业务失败通过 ServerRequestError.code 表达，由 caller 分类重试。
+   */
+  async contextReset(request: ContextResetRequest): Promise<ContextResetResponse> {
+    const parsedRequest = contextResetRequestSchema.safeParse(request)
+    if (!parsedRequest.success) throw new Error('Invalid context reset request')
+    const parsed = contextResetResponseSchema.safeParse(
+      await this.post('/api/daemon/session/contextReset', parsedRequest.data),
+    )
+    if (!parsed.success) throw new Error('Invalid context reset response')
+    return parsed.data
+  }
   async cleanupCandidates(taskIds: number[], signal?: AbortSignal): Promise<number[]> {
     const parsed = cleanupCandidatesResponseSchema.safeParse(
       await this.post('/api/daemon/task/cleanupCandidates', { taskIds }, signal),

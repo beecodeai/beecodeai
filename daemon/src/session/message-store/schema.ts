@@ -26,6 +26,11 @@ CREATE TABLE IF NOT EXISTS messages (
 export const MESSAGES_INDEXES_DDL = /* sql */ `
 CREATE INDEX IF NOT EXISTS idx_messages_kind_seq ON messages(kind, seq);
 CREATE INDEX IF NOT EXISTS idx_messages_refSeq  ON messages(refSeq);
+-- 上下文压缩标记的部分索引：让 count(*) WHERE subtype=context_compaction 不扫全表。
+-- 查询表达式必须与这里的 WHERE 逐字一致，SQLite 才会命中该部分索引。
+CREATE INDEX IF NOT EXISTS idx_messages_compaction ON messages(seq)
+  WHERE kind='normalized' AND contentType='sdk_message'
+    AND json_extract(content,'$.subtype')='context_compaction';
 `
 
 /** 执行 WAL + synchronous 配置 */

@@ -59,6 +59,7 @@ export const SERVER_METHODS = [
   'daemon/hostSync',
   'daemon/provider/materialize',
   'daemon/session/binding/get',
+  'daemon/session/contextReset',
   'daemon/session/taskEventsCatchUp',
   'daemon/task/cleanupCandidates',
   'memory/delete',

@@ -209,6 +209,17 @@ function createProjectionEffects(
           data: message.content,
         })
       }
+      // 成功压缩标记：本 active run 计数 +1（与 store 部分索引重建的单点口径一致）。
+      if (
+        message.contentType === 'sdk_message' &&
+        message.content !== null &&
+        typeof message.content === 'object' &&
+        !Array.isArray(message.content) &&
+        (message.content as { type?: unknown }).type === 'system' &&
+        (message.content as { subtype?: unknown }).subtype === 'context_compaction'
+      ) {
+        entry.compactionCount = (entry.compactionCount ?? 0) + 1
+      }
     },
     onRawActivity: () => {
       entry.lastRuntimeOutputAt = Date.now()

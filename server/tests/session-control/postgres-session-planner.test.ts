@@ -116,6 +116,33 @@ it('reactivates the newest reusable ended session and clears its end metadata', 
   expect(plan.ensure).toEqual([{ sessionId: 11, taskId: 1, agentId: 1, computerId: 1 }])
 })
 
+it('forceNewSessionAgents 不复用 ended 会话，强制新建（上下文重置路径）', async () => {
+  await db.orm.insert(sessions).values({
+    id: 10,
+    taskId: 1,
+    agentId: 1,
+    computerId: 1,
+    desiredState: 'ended',
+    desiredReason: 'close',
+    desiredEndedAt: 10,
+    createdAt: 1,
+    updatedAt: 10,
+  })
+
+  const plan = await planSessionTarget(db.orm, 1, 30, { forceNewSessionAgents: [1] })
+
+  const rows = await db.orm.select().from(sessions)
+  expect(rows).toHaveLength(2)
+  // 可复用的 close 旧会话不被复活
+  expect(rows.find((row) => row.id === 10)).toMatchObject({
+    desiredState: 'ended',
+    desiredReason: 'close',
+  })
+  const active = rows.find((row) => row.desiredState === 'active')
+  expect(active?.id).not.toBe(10)
+  expect(plan.ensure).toEqual([{ sessionId: active?.id, taskId: 1, agentId: 1, computerId: 1 }])
+})
+
 it('creates a new session when ended history is permanently abandoned', async () => {
   await db.orm.insert(sessions).values([
     {

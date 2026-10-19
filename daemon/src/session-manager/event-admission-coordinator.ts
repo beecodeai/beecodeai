@@ -1,6 +1,7 @@
 import type { TaskEvent } from '../schemas/task-events'
 import { formatTaskEvent } from '../services/event-formatter'
 import { selectOpeningHistory } from '../services/opening-history-selector'
+import { CONTEXT_RELOAD_TOKEN_BUDGET } from '../session/context-reset'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { type CatchUpPage, EventCatchUpLane } from './event-catch-up-lane'
 import type { EnsureSessionRequest } from './session-manager'
@@ -76,7 +77,7 @@ export class EventAdmissionCoordinator {
           const historyEvents = events.filter((event) => event.id <= openingHighWaterMark)
           if (historyEvents.length > 0) {
             const selection = selectOpeningHistory(historyEvents, {
-              budget: 64_000,
+              budget: CONTEXT_RELOAD_TOKEN_BUDGET,
               estimateEvent: (event) =>
                 Buffer.byteLength(formatTaskEvent(event, request.agentId, false)) / 4,
               estimateOmission: (omission) =>

@@ -1,6 +1,7 @@
 import type { RuntimeSessionHandle } from '../runtime/interface'
 import { isManagedRuntimeType } from '../runtime/managed-runtime-manifest'
 import { getRuntimeManager } from '../runtime/manager'
+import { CONTEXT_RESET_THRESHOLD, type ContextResetOutcome } from '../session/context-reset'
 import type { SessionRegistry } from '../session/registry'
 import type { QueuedTaskEvent, TurnQueue } from '../session/turn-queue'
 import { consumeEvents, type EventBatch } from './event-consumer'
@@ -17,6 +18,7 @@ export function startDriver(
   onCommitted?: (maxEventId: number) => void,
   onFailure?: (error: unknown) => void | Promise<void>,
   runtimeSupportsSteer = false,
+  requestContextReset?: (sessionId: number) => Promise<ContextResetOutcome>,
 ): void {
   const promptStream = consumeEvents({
     sessionId,
@@ -33,6 +35,7 @@ export function startDriver(
     writeUserPrompt,
     onFailure,
     runtimeSupportsSteer,
+    requestContextReset,
   )
   registry.setPromptDriver(sessionId, driverHandle)
   void driverHandle.done.catch(async (err) => {
@@ -70,6 +73,7 @@ export function startPromptDriver(
   writeUserPrompt = true,
   onFailure?: (error: unknown) => void | Promise<void>,
   runtimeSupportsSteer = false,
+  requestContextReset?: (sessionId: number) => Promise<ContextResetOutcome>,
 ): PromptDriverHandle {
   let cancelled = false
   const abort = new AbortController()
@@ -86,6 +90,26 @@ export function startPromptDriver(
     try {
       for await (const batch of promptStream) {
         if (cancelled || abort.signal.aborted) return
+
+        // 上下文重置：只在 turn 启动前（会话不在 turn-running）、且本 active run 成功压缩次数达到阈值时触发。
+        // 命中则不消费该 batch、不 writeUserPrompt、不 prompt、不 commit；由 Server 结束旧
+        // Session 并强制新建。turn 运行中的 steer 注入为 turn-running，因此不会打断在途 turn。
+        const gateEntry = registry.get(sessionId)
+        if (
+          gateEntry !== undefined &&
+          gateEntry.status !== 'turn-running' &&
+          gateEntry.status !== 'closing' &&
+          registry.compactionCount(sessionId) >= CONTEXT_RESET_THRESHOLD
+        ) {
+          const outcome: ContextResetOutcome = requestContextReset
+            ? await requestContextReset(sessionId)
+            : { kind: 'failed', reason: 'context reset handler is not configured' }
+          if (outcome.kind === 'failed') {
+            await fail(`context reset failed: ${outcome.reason}`, new Error(outcome.reason))
+          }
+          // reset / already_ended / not_applicable：停止持有该 turn，批量保持未消费、未提交。
+          return
+        }
 
         const settledBefore = registry.turnSettledCount(sessionId)
         // 只有新 turn 的首条输入更新 baseline；steer 型在 turn 运行中的后续注入不改变

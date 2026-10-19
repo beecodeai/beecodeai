@@ -156,6 +156,18 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
           yield { raw: qmsg, normalized: [], rawContentType: 'sdk_message' }
           continue
         }
+        // 上下文压缩完成：归一成稳定 subtype（与 claude/codebuddy 同一口径），
+        // 供 daemon 计数与 App 的可读标记使用。raw 保留完整 SDK 消息。
+        if (m.subtype === 'compact_boundary') {
+          yield {
+            raw: qmsg,
+            normalized: [
+              { type: 'system', subtype: 'context_compaction' } as unknown as SDKMessage,
+            ],
+            rawContentType: 'sdk_message',
+          }
+          continue
+        }
       }
 
       yield {
