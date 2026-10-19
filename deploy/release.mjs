@@ -38,7 +38,7 @@ export const GIT_IMAGE_ARTIFACTS = Object.freeze([
 ]);
 
 // The enterprise bundle must ship every supported daemon target and both APKs.
-// Windows first-install ships an NSIS Setup (windows-x64-setup); `--skip-windows-desktop`
+// Windows first-install ships a Velopack Setup (windows-x64-setup plus a desktop feed); `--skip-windows-desktop`
 // keeps only the raw windows-x64 daemon used by hostSync in-place upgrades.
 const REQUIRED_TARGETS = Object.freeze([
 	"linux-x64",
@@ -206,6 +206,11 @@ export function releaseEnterprise({
 			throw new Error(`daemon target sha256 mismatch: ${target}`);
 		if (entry.size !== statSync(file).size)
 			throw new Error(`daemon target size mismatch: ${target}`);
+		if ((entry.platform === "linux" || entry.platform === "macos") && !entry.desktop) {
+			throw new Error(
+				`daemon target ${target} is missing the beecodeai-desktop host audit`,
+			);
+		}
 	};
 	for (const target of REQUIRED_TARGETS) validateTarget(target);
 	// Windows Setup 默认必需；跳过桌面构建的演示包可以不带，但带了就要校验。
@@ -340,6 +345,29 @@ export function releaseEnterprise({
 			throw new Error(
 				`server-artifacts/${buildId}/ layout mismatch: ${actualFiles.join(", ")}`,
 			);
+
+		const windowsSetup = metadata.targets.find(
+			(entry) => entry.target === WINDOWS_SETUP_TARGET,
+		);
+		if (windowsSetup) {
+			if (!windowsSetup.deployment || !Array.isArray(windowsSetup.feed?.files))
+				throw new Error("Windows Setup metadata is missing deployment/feed");
+			if (!/^[a-z0-9][a-z0-9-]{0,30}$/.test(windowsSetup.deployment))
+				throw new Error("invalid Windows desktop deployment: " + windowsSetup.deployment);
+			const desktopFeedDir = join(
+				stagingDir,
+				"server-artifacts",
+				"desktop",
+				windowsSetup.deployment,
+			);
+			mkdirSync(desktopFeedDir, { recursive: true });
+			for (const entry of windowsSetup.feed.files) {
+				const source = join(distDaemonDir, "desktop-feed", entry.file);
+				if (sha256(source) !== entry.sha256 || statSync(source).size !== entry.size)
+					throw new Error("desktop feed mismatch: " + entry.file);
+				cpSync(source, join(desktopFeedDir, entry.file));
+			}
+		}
 
 		cpSync(runbookPath, join(stagingDir, "RUNBOOK.md"));
 		cpSync(backupDir, join(stagingDir, "backup"), { recursive: true });

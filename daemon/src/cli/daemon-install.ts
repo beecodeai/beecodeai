@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { z } from 'zod'
 import { parseComputerConfig, parseInstallConfig } from '../../install-support/config-contract.mjs'
 import type { ComputerConfig } from '../computer/config'
@@ -74,14 +75,31 @@ export function resolveInstallEscalation(input: {
   executable: string
   argsPrefix: readonly string[]
   argv: readonly string[]
+  /** 追加到重放命令末尾的显式参数（如 B4 的 --host-executable <abs>）。 */
+  extraArgv?: readonly string[]
 }): InstallEscalation | null {
   if (input.platform !== 'linux' && input.platform !== 'darwin') return null
   if (input.uid === 0) return null
-  const command = [input.executable, ...input.argsPrefix, ...input.argv]
+  const command = [input.executable, ...input.argsPrefix, ...input.argv, ...(input.extraArgv ?? [])]
   return {
     sudo: { command: 'sudo', args: ['--', ...command] },
     su: { command: 'su', args: ['-c', command.map(shellQuoteArg).join(' '), 'root'] },
   }
+}
+
+/**
+ * B4：非 root Linux 安装提权时，sudo/su 默认重置环境，会丢掉 BEECODEAI_HOST_BINARY。
+ * 若环境变量有值且调用方未显式传 --host-executable，则把它解析成绝对路径并以
+ * `--host-executable <abs>` 追加到重放 argv，保证提权后来源不被静默换成 adjacent/libexec。
+ */
+export function resolveHostExecutableEscalationArgv(options: {
+  hostExecutableOption: string | undefined
+  hostExecutableEnv: string | undefined
+}): string[] {
+  if (options.hostExecutableOption !== undefined) return []
+  const envValue = options.hostExecutableEnv?.trim()
+  if (!envValue) return []
+  return ['--host-executable', resolve(envValue)]
 }
 
 async function enrollComputer(

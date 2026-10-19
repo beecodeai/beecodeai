@@ -110,6 +110,20 @@ function runArchive(command, args, cwd) {
 		throw new Error(`${command} failed with exit code ${result.status}`);
 }
 
+/** 列出已打包归档的成员名；tar 用 -tzf，zip 用 unzip -Z1。 */
+function listArchiveEntries(archivePath, archive) {
+	const command = archive === "tar" ? "tar" : "unzip";
+	const args = archive === "tar" ? ["-tzf", archivePath] : ["-Z1", archivePath];
+	const result = spawnSync(command, args, { encoding: "utf8" });
+	if (result.error) throw result.error;
+	if (result.status !== 0)
+		throw new Error(`${command} listing failed for ${archivePath}`);
+	return result.stdout
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter(Boolean);
+}
+
 function packageArchive({
 	archive,
 	packageDir,
@@ -152,6 +166,8 @@ function packageTarget({
 	windowsSetupPath,
 	windowsDesktopPath,
 	windowsDesktopAuditPath,
+	windowsDesktopFeedDir,
+	desktopByTarget,
 	skipWindowsSetup,
 	packageRoot,
 }) {
@@ -206,10 +222,53 @@ function packageTarget({
 			) {
 				throw new Error(`Desktop audit mismatch: ${target}`);
 			}
+			if (!windowsDesktopFeedDir) {
+				throw new Error("Windows desktop feed directory is required");
+			}
+			const feedDir = join(outputDir, "desktop-feed");
+			mkdirSync(feedDir, { recursive: true });
+			for (const entry of desktopAudit.feed?.files ?? []) {
+				const source = join(windowsDesktopFeedDir, entry.file);
+				if (sha256(source) !== entry.sha256 || statSync(source).size !== entry.size) {
+					throw new Error("Desktop feed mismatch: " + entry.file);
+				}
+				copyFileSync(source, join(feedDir, entry.file));
+			}
+			if (!existsSync(join(feedDir, "releases.win.json"))) {
+				throw new Error("Desktop feed is missing releases.win.json");
+			}
 			copyFileSync(setupPath, join(outputDir, setupName));
 		}
 	} else {
 		chmodSync(join(packageDir, binaryName), 0o755);
+	}
+	let hostDesktop;
+	if (definition.platform === "linux" || definition.platform === "macos") {
+		const desktop = desktopByTarget?.[target];
+		if (!desktop?.binaryPath || !desktop?.audit) {
+			throw new Error(
+				`Host target ${target} requires a beecodeai-desktop host artifact`,
+			);
+		}
+		const hostAudit = desktop.audit;
+		if (
+			hostAudit.buildId !== buildId ||
+			hostAudit.arch !== definition.architecture ||
+			hostAudit.file !== "beecodeai-desktop" ||
+			hostAudit.sha256 !== sha256(desktop.binaryPath) ||
+			hostAudit.size !== statSync(desktop.binaryPath).size
+		) {
+			throw new Error(`Host audit mismatch: ${target}`);
+		}
+		copyFileSync(desktop.binaryPath, join(packageDir, "beecodeai-desktop"));
+		chmodSync(join(packageDir, "beecodeai-desktop"), 0o755);
+		hostDesktop = {
+			file: "beecodeai-desktop",
+			sha256: hostAudit.sha256,
+			size: hostAudit.size,
+			buildId: hostAudit.buildId,
+			arch: hostAudit.arch,
+		};
 	}
 	const baseAudit = {
 		...audit,
@@ -217,9 +276,10 @@ function packageTarget({
 		platform: definition.platform,
 		architecture: definition.architecture,
 		...(desktopAudit ? { desktop: desktopAudit } : {}),
+		...(hostDesktop ? { desktop: hostDesktop } : {}),
 	};
 	// Windows publishes two /dl artifacts with two distinct purposes: the raw
-	// daemon exe for the host's in-place replacement (hostSync) and the NSIS
+	// daemon exe for the host's in-place replacement (hostSync) and the Velopack
 	// Setup for first install. Keep the daemon entry first for a stable order.
 	// A daemon-only build (build-daemon.mjs --target windows-x64) publishes the
 	// raw daemon entry alone.
@@ -253,6 +313,15 @@ function packageTarget({
 					format: "exe",
 					sha256: sha256(setupPublished),
 					size: statSync(setupPublished).size,
+					...(desktopAudit
+						? {
+								deployment: desktopAudit.deployment,
+								packId: desktopAudit.packId,
+								packVersion: desktopAudit.packVersion,
+								vpkVersion: desktopAudit.vpkVersion,
+								feed: desktopAudit.feed,
+							}
+						: {}),
 				},
 			});
 		}
@@ -260,12 +329,21 @@ function packageTarget({
 	}
 	const bundleName = archiveName(target, definition);
 	const packagedPath = join(outputDir, bundleName);
+	const archiveFiles = [binaryName];
+	if (definition.platform === "linux" || definition.platform === "macos")
+		archiveFiles.push("beecodeai-desktop");
 	packageArchive({
 		archive: definition.archive,
 		packageDir,
 		output: packagedPath,
-		files: [binaryName],
+		files: archiveFiles,
 	});
+	if (definition.platform === "linux" || definition.platform === "macos") {
+		const entries = listArchiveEntries(packagedPath, definition.archive);
+		if (!entries.includes("beecodeai-desktop")) {
+			throw new Error(`Host is missing from ${bundleName}`);
+		}
+	}
 	return [
 		{
 			audit: baseAudit,
@@ -277,6 +355,7 @@ function packageTarget({
 				format: definition.archive === "tar" ? "tar.gz" : "zip",
 				sha256: sha256(packagedPath),
 				size: statSync(packagedPath).size,
+				...(hostDesktop ? { desktop: hostDesktop } : {}),
 			},
 		},
 	];
@@ -292,6 +371,8 @@ export function packageDaemonArtifacts({
 	windowsSetupPath,
 	windowsDesktopPath,
 	windowsDesktopAuditPath,
+	windowsDesktopFeedDir,
+	desktopByTarget,
 	skipWindowsSetup = false,
 	tools = [],
 	createdAt = Date.now(),
@@ -312,6 +393,8 @@ export function packageDaemonArtifacts({
 				windowsSetupPath,
 				windowsDesktopPath,
 				windowsDesktopAuditPath,
+				windowsDesktopFeedDir,
+				desktopByTarget,
 				skipWindowsSetup,
 				packageRoot,
 			}),
@@ -336,6 +419,12 @@ export function packageDaemonArtifacts({
 		tools: toolEntries,
 	};
 	assertAsciiArtifactFileNames(metadata);
+	for (const target of metadata.targets) {
+		for (const entry of target.feed?.files ?? []) {
+			if (!ARTIFACT_FILE_NAME_PATTERN.test(entry.file))
+				throw new Error("Desktop feed file name must be ASCII: " + entry.file);
+		}
+	}
 	writeFileSync(
 		join(outputDir, "metadata.json"),
 		`${JSON.stringify(metadata, null, 2)}\n`,

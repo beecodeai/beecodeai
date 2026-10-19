@@ -4,6 +4,7 @@ import { Button, Input } from '@/components/ui'
 import { errorText } from '@/lib/sdk'
 import { createClient } from '@/lib/sdk/client'
 import { getServerUrl, normalizeServerUrl } from '@/services/server-url'
+import { isTauri } from '@/utils/platform'
 
 interface SetupScreenProps {
   onComplete: (url: string) => void | Promise<void>
@@ -11,7 +12,8 @@ interface SetupScreenProps {
 }
 
 export function SetupScreen({ onComplete, onCancel }: SetupScreenProps) {
-  const [url, setUrl] = useState(() => getServerUrl() ?? 'http://localhost:9630')
+  // 桌面不预填 localhost（Tauri origin 不是 Server，避免首启显示错误地址）；手机/Web 保持默认。
+  const [url, setUrl] = useState(() => getServerUrl() ?? (isTauri() ? '' : 'http://localhost:9630'))
   const [testing, setTesting] = useState(false)
   const [error, setError] = useState('')
   const [visible, setVisible] = useState(false)

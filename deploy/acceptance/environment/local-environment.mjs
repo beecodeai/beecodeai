@@ -311,6 +311,7 @@ export async function runLocalAcceptance(argv = process.argv.slice(2)) {
         fixtureRepoRoot: environment.fixtureRepoRoot,
         environmentRoot: environment.root,
         acceptanceEnvFile: options.acceptanceEnvFile,
+        externalLinkUrl: environment.network.webappUrl,
       })
       const providerNote = options.acceptanceEnvFile
         ? 'Provider=真实'

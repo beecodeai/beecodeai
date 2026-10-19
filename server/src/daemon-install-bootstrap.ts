@@ -3,8 +3,9 @@ import type { DaemonArtifactMetadata } from './daemon-artifacts.js'
 /**
  * Server 生成的 daemon 安装引导脚本（GET /install.sh、GET /install.ps1）。
  *
- * 引导只做「CLI 落盘之前无法做的事」：认平台 → 下载平台包 → 校验 sha256 → 解出
- * beecodeai 二进制 → 交给 `daemon install`。serverUrl/buildId/deployment 与各 target 的
+ * 引导只做「CLI 落盘之前无法做的事」：认平台 → 下载平台包 → 校验 sha256 → 整包解压
+ * （beecodeai；Linux/macOS 包同时含 host `beecodeai-desktop`，与 daemon 同目录，校验其存在）→ 交给
+ * `daemon install`。serverUrl/buildId/deployment 与各 target 的
  * file+sha256 在请求时由 Server 用 TS 从最新 metadata 解析后烧进脚本，脚本不解析 JSON、
  * 不额外下载 sha 文件。旧命令形状（--server/--build/--deployment、/dl/<buildId>/install.sh
  * 作为用户入口）不再生成。
@@ -21,7 +22,7 @@ const POSIX_TARGETS = [
   { target: 'macos-arm64', key: 'macos-arm64', format: 'zip' },
 ] as const
 
-/** Windows 首次安装只用 NSIS Setup；裸 daemon exe 归 hostSync 原地升级。 */
+/** Windows 首次安装用 Velopack Setup；裸 daemon exe 归 hostSync 原地升级。 */
 const WINDOWS_SETUP_TARGET = 'windows-x64-setup'
 
 /** POSIX shell 单引号字面量，内部单引号转义为 '\''。 */
@@ -90,11 +91,15 @@ export function buildPosixInstallBootstrap(
     'fi',
     '[ "$ACTUAL" = "$SHA" ] || { echo "艺爪编程 install failed: $FILE sha256 校验失败" >&2; exit 1; }',
     'if [ "$FMT" = tar ]; then',
-    '  tar -xzf "$TMP/pkg" -C "$TMP" beecodeai',
+    '  tar -xzf "$TMP/pkg" -C "$TMP"',
     'else',
     '  command -v unzip >/dev/null 2>&1 || { echo "艺爪编程 install failed: unzip is required" >&2; exit 1; }',
-    '  unzip -o -q "$TMP/pkg" beecodeai -d "$TMP"',
+    '  unzip -o -q "$TMP/pkg" -d "$TMP"',
     'fi',
+    'case "$OS" in',
+    '  linux|macos)',
+    '    [ -f "$TMP/beecodeai-desktop" ] || { echo "艺爪编程 install failed: $OS 包缺少 host: beecodeai-desktop" >&2; exit 1; } ;;',
+    'esac',
     'chmod +x "$TMP/beecodeai"',
     '"$TMP/beecodeai" daemon install --deployment "$DEPLOYMENT" "$@"',
     '',
@@ -124,13 +129,23 @@ export function buildWindowsInstallBootstrap(
       "$ErrorActionPreference = 'Stop'",
       'function Fail([string]$Message) { Write-Error "艺爪编程 install failed: $Message"; exit 1 }',
       "if (-not $Config) { Fail '必须提供 -Config <配置码>' }",
+      "$desktopDir = Join-Path $env:LOCALAPPDATA ('BeeCodeAI-Desktop-' + $Deployment)",
+      "$daemonDir = Join-Path $env:LOCALAPPDATA ('BeeCodeAI-' + $Deployment)",
       `$setup = Join-Path $env:TEMP ${powershellQuote(target.file)}`,
       'try {',
       `  Invoke-WebRequest -Uri ${powershellQuote(url)} -OutFile $setup -UseBasicParsing`,
       '  $actual = (Get-FileHash -Algorithm SHA256 -Path $setup).Hash.ToLowerInvariant()',
       `  if ($actual -ne ${powershellQuote(target.sha256)}) { Fail ${powershellQuote(`${target.file} sha256 校验失败`)} }`,
-      "  $process = Start-Process -FilePath $setup -ArgumentList @('/S', '--config', $Config) -Wait -PassThru",
+      "  $process = Start-Process -FilePath $setup -ArgumentList @('--silent') -Wait -PassThru",
       `  if ($process.ExitCode -ne 0) { Fail (${powershellQuote(`${target.file} 退出码 `)} + $process.ExitCode) }`,
+      "  if (-not (Test-Path (Join-Path $daemonDir 'beecodeai.exe'))) {",
+      '    New-Item -ItemType Directory -Force -Path $daemonDir | Out-Null',
+      "    Copy-Item (Join-Path $desktopDir 'current\\daemon\\beecodeai.exe') (Join-Path $daemonDir 'beecodeai.exe')",
+      '  }',
+      "  Set-Content -NoNewline -Path (Join-Path $daemonDir 'deployment') -Value $Deployment",
+      "  $daemon = Join-Path $daemonDir 'beecodeai.exe'",
+      "  & $daemon daemon install --deployment $Deployment --no-start --config $Config --host-executable (Join-Path $desktopDir 'current\\beecodeai-desktop.exe')",
+      "  if ($LASTEXITCODE -ne 0) { Fail ('daemon install 退出码 ' + $LASTEXITCODE) }",
       '} finally {',
       '  Remove-Item -Path $setup -Force -ErrorAction SilentlyContinue',
       '}',

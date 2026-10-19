@@ -15,3 +15,14 @@ export function isCapacitor(): boolean {
   const capacitor = (window as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor
   return capacitor?.isNativePlatform?.() === true
 }
+
+/**
+ * 检测当前是否在 Tauri 桌面 WebView 中运行。
+ *
+ * 官方语义：@tauri-apps/api/core 的 isTauri() 即 (globalThis).isTauri === true。
+ * 不用 window.__TAURI_INTERNALS__ 猜测，保持与官方一致。
+ */
+export function isTauri(): boolean {
+  if (typeof globalThis === 'undefined') return false
+  return (globalThis as { isTauri?: boolean }).isTauri === true
+}

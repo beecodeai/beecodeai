@@ -10,8 +10,9 @@
 import type { SystemBrowserOptions, WebViewOptions } from '@capacitor/inappbrowser'
 import { toast } from 'sonner'
 import { enqueueDownload, extractFilename } from '@/plugins/file-download'
+import { tauriInvoke } from '@/services/tauri-invoke'
 import { requiresDownloadChannel } from './file-action'
-import { isCapacitor } from './platform'
+import { isCapacitor, isTauri } from './platform'
 
 /** 缓存一次构造的 WebViewOptions（openInWebView 用） */
 let _cachedWebViewOptions: WebViewOptions | null = null
@@ -66,6 +67,16 @@ export function needsDownload(url: string): boolean {
 export async function openLink(url: string): Promise<void> {
   if (!url) return
 
+  if (isTauri()) {
+    try {
+      await tauriInvoke('open_webview', { url })
+    } catch (err) {
+      console.error('[openLink] Error:', err)
+      toast.error('无法打开网页，请稍后重试')
+    }
+    return
+  }
+
   if (isCapacitor()) {
     try {
       const { InAppBrowser } = await import('@capacitor/inappbrowser')
@@ -89,6 +100,22 @@ export async function openLink(url: string): Promise<void> {
  */
 export async function openAttachment(url: string): Promise<void> {
   if (!url) return
+
+  if (isTauri()) {
+    try {
+      if (needsDownload(url)) {
+        const dlUrl = new URL(url)
+        dlUrl.searchParams.set('download', '1')
+        await enqueueDownload({ url: dlUrl.toString(), filename: extractFilename(url) })
+      } else {
+        await tauriInvoke('open_webview', { url })
+      }
+    } catch (err) {
+      console.error('[openAttachment] Error:', err)
+      toast.error('无法打开文件，请稍后重试')
+    }
+    return
+  }
 
   if (isCapacitor()) {
     try {
@@ -128,6 +155,16 @@ export async function openAttachment(url: string): Promise<void> {
  */
 export async function openLinkInBrowser(url: string): Promise<void> {
   if (!url) return
+
+  if (isTauri()) {
+    try {
+      await tauriInvoke('open_external', { url })
+    } catch (err) {
+      console.error('[openLinkInBrowser] Error:', err)
+      toast.error('无法打开浏览器，请稍后重试')
+    }
+    return
+  }
 
   if (isCapacitor()) {
     try {

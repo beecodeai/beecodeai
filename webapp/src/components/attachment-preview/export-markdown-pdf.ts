@@ -19,6 +19,8 @@ import printCss from './print-document.css?inline'
  */
 
 import { Capacitor } from '@capacitor/core'
+import { tauriInvoke } from '@/services/tauri-invoke'
+import { isTauri } from '@/utils/platform'
 
 /** 初始估计用：高熵 960px 图的经验字节数；实际以编码结果为准。 */
 const IMAGE_BYTES_AT_960 = 254 * 1024
@@ -567,7 +569,13 @@ export function isValidPdfBase64(base64: string): boolean {
  * 电脑端（Web）：插件没有实现，改为把固定 A4 版心的 HTML 交给浏览器打印，用户「另存为 PDF」。
  * 与 App 共用同一份固定宽度与截断逻辑，保证跨端排版/页数接近。
  */
-async function printHtmlOnWeb(html: string): Promise<void> {
+async function printHtmlOnWeb(html: string, fileName: string): Promise<void> {
+  // 桌面：wry 没有连接 WebKitGTK 的 print 信号，渲染进程 window.print() 不会弹对话框；
+  // 改为把 HTML 交给 Rust 在独立 webview 上调 wry 的原生打印。
+  if (isTauri()) {
+    await tauriInvoke('print_export_html', { html, fileName })
+    return
+  }
   const frame = document.createElement('iframe')
   frame.setAttribute('aria-hidden', 'true')
   frame.style.cssText = `position: fixed; right: 0; bottom: 0; width: ${A4_CONTENT_WIDTH_PX}px; height: 1200px; border: 0; opacity: 0; pointer-events: none;`
@@ -654,7 +662,7 @@ export async function generateMarkdownPdf(
     const built = await buildExportHtml(holder, imageBudget, imagePixelBudget(), appCss, scale)
     failedImages = built.failedImages
     if (Capacitor.getPlatform() === 'web') {
-      await printHtmlOnWeb(built.html)
+      await printHtmlOnWeb(built.html, fileName)
       return {
         base64: null,
         failedImages,

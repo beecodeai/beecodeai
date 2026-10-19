@@ -24,12 +24,9 @@ import {
   MacOSHostService,
   type MacOSHostServiceDependencies,
   macosHostLastError,
-  parseHostConfig,
-  readHostConfigAt,
   readMacOSHostStatus,
   resolveHostPaths,
   resolveLinuxAccountByUid,
-  serializeHostConfig,
 } from '../../src/cli/host'
 
 const SAMPLE_CONFIG = {
@@ -88,7 +85,7 @@ describe('host artifact paths', () => {
 })
 
 describe('generateHostServiceFile', () => {
-  it('generates a oneshot root service that runs daemon host once', () => {
+  it('generates a oneshot root service that runs the Rust host once', () => {
     const content = generateHostServiceFile({
       executablePath: '/usr/local/libexec/beecodeai-host-v6/beecodeai',
       dataRoot: '/home/alice/.beecodeai-v6',
@@ -97,10 +94,21 @@ describe('generateHostServiceFile', () => {
     expect(content).toMatch(/^Description=BeeCodeAI Host \(v6\)$/m)
     expect(content).toMatch(/^Type=oneshot$/m)
     expect(content).toMatch(/^User=root$/m)
+    expect(content).toMatch(/^WorkingDirectory=\/home\/alice\/\.beecodeai-v6$/m)
     expect(content).toMatch(/^TimeoutStartSec=0$/m)
     expect(content).toContain(
-      'ExecStart="/usr/local/libexec/beecodeai-host-v6/beecodeai" "daemon" "host" "--data-root" "/home/alice/.beecodeai-v6"',
+      'ExecStart="/usr/local/libexec/beecodeai-host-v6/beecodeai" "--daemon-host" "--data-root" "/home/alice/.beecodeai-v6"',
     )
+    expect(content).not.toContain('"daemon" "host"')
+  })
+
+  it('escapes % and backslashes in WorkingDirectory like the daemon unit', () => {
+    const content = generateHostServiceFile({
+      executablePath: '/usr/local/libexec/beecodeai-host-v6/beecodeai',
+      dataRoot: '/home/alice/Bee Code%/v6',
+      deployment: 'v6',
+    })
+    expect(content).toMatch(/^WorkingDirectory=\/home\/alice\/Bee Code%%\/v6$/m)
   })
 
   it('quotes specifiers so systemd parses the unit', () => {
@@ -131,43 +139,6 @@ describe('generateHostTimerFile', () => {
     expect(content).toMatch(/^AccuracySec=1s$/m)
     expect(content).toMatch(/^Unit=beecodeai-host-v6.service$/m)
     expect(content).toMatch(/^WantedBy=timers.target$/m)
-  })
-})
-
-describe('host connection config', () => {
-  const config = { ...SAMPLE_CONFIG, deployment: 'v6', dataRoot: '/home/alice/.beecodeai-v6' }
-
-  it('round-trips through serialize/parse', () => {
-    expect(parseHostConfig(serializeHostConfig(config))).toEqual(config)
-  })
-
-  it('rejects a token that does not encode the computerId', () => {
-    expect(() =>
-      parseHostConfig(
-        JSON.stringify({
-          ...config,
-          computerToken: '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
-        }),
-      ),
-    ).toThrow()
-  })
-
-  it('rejects a relative dataRoot', () => {
-    expect(() => parseHostConfig(JSON.stringify({ ...config, dataRoot: '.beecodeai-v6' }))).toThrow(
-      /dataRoot must be an absolute path/,
-    )
-  })
-
-  it('reads a config file and reports a missing one explicitly', () => {
-    const tempDir = mkdtempSync(join(tmpdir(), 'beecodeai-host-config-'))
-    const path = join(tempDir, 'host.json')
-    try {
-      expect(() => readHostConfigAt(path)).toThrow(/host connection config is missing/)
-      writeFileSync(path, serializeHostConfig(config))
-      expect(readHostConfigAt(path)).toEqual(config)
-    } finally {
-      rmSync(tempDir, { recursive: true, force: true })
-    }
   })
 })
 
@@ -236,6 +207,10 @@ describe('buildServiceInspection', () => {
       deployment: 'v6',
       dataRoot: 'C:\\Users\\alice\\.beecodeai-v6',
       installRoot: 'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI-v6',
+      hostExecutable: join(
+        'C:\\Users\\alice\\AppData\\Local\\BeeCodeAI-v6',
+        'beecodeai-desktop.exe',
+      ),
     })
     expect(service.kind).toBe('windows')
     expect(service.name).toBe('BeeCodeAI Daemon v6')
@@ -321,6 +296,29 @@ describe('LinuxHostService', () => {
     ])
   })
 
+  it('writes files and disables the timer with start:false', async () => {
+    const { operations, dependencies } = createDependencies()
+    const result = await new LinuxHostService('v6', dependencies).install(input, { start: false })
+
+    expect(result).toEqual({
+      binary: '/usr/local/libexec/beecodeai-host-v6/beecodeai',
+      service: '/etc/systemd/system/beecodeai-host-v6.service',
+      timer: '/etc/systemd/system/beecodeai-host-v6.timer',
+      config: '/etc/beecodeai/beecodeai-host-v6.json',
+    })
+    expect(operations).toEqual([
+      {
+        kind: 'copy',
+        path: `${input.sourceExecutable}->/usr/local/libexec/beecodeai-host-v6/beecodeai`,
+      },
+      { kind: 'write', path: '/etc/systemd/system/beecodeai-host-v6.service', mode: 0o644 },
+      { kind: 'write', path: '/etc/systemd/system/beecodeai-host-v6.timer', mode: 0o644 },
+      { kind: 'write', path: '/etc/beecodeai/beecodeai-host-v6.json', mode: 0o600 },
+      { kind: 'systemctl', args: ['daemon-reload'] },
+      { kind: 'systemctl', args: ['disable', '--now', 'beecodeai-host-v6.timer'] },
+    ])
+  })
+
   it('is idempotent when install runs twice', async () => {
     const { dependencies } = createDependencies()
     const service = new LinuxHostService('v6', dependencies)
@@ -397,8 +395,14 @@ describe('generateHostLaunchDaemonPlist', () => {
     expect(plist).not.toContain('UserName')
     expect(plist).not.toContain('GroupName')
     expect(plist).toContain(
-      '<string>/usr/local/libexec/beecodeai-host-v6/beecodeai</string>\n\t\t<string>daemon</string>\n\t\t<string>host</string>\n\t\t<string>--data-root</string>\n\t\t<string>/Users/alice/.beecodeai-v6</string>',
+      '<string>/usr/local/libexec/beecodeai-host-v6/beecodeai</string>\n\t\t<string>--daemon-host</string>\n\t\t<string>--data-root</string>\n\t\t<string>/Users/alice/.beecodeai-v6</string>',
     )
+    expect(plist).toContain(
+      '<key>WorkingDirectory</key>\n\t<string>/Users/alice/.beecodeai-v6</string>',
+    )
+    expect(plist).toContain('<key>PATH</key>\n\t\t\t<string>/usr/bin:/bin:/usr/sbin:/sbin</string>')
+    expect(plist).not.toContain('BUN_FEATURE_FLAG_NO_ORPHANS')
+    expect(plist).not.toContain('BEECODEAI_ENV')
   })
 })
 
@@ -413,6 +417,11 @@ describe('MacOSHostService', () => {
   function createDependencies(existing: Set<string> = new Set()) {
     const operations: Operation[] = []
     const loaded = new Set<string>()
+    const contents = new Map<string, string>()
+    const failures: {
+      failWrite: ((path: string, mode: number) => Error | null) | null
+      failLaunchctl: ((args: string[]) => Error | null) | null
+    } = { failWrite: null, failLaunchctl: null }
     const dependencies: MacOSHostServiceDependencies = {
       copyExecutable: async (source, destination) => {
         existing.add(dirname(destination))
@@ -422,30 +431,42 @@ describe('MacOSHostService', () => {
       ensureSignature: async (executable) => {
         operations.push({ kind: 'codesign', path: executable })
       },
-      writeRootFile: async (path, _content, mode) => {
+      writeRootFile: async (path, content, mode) => {
+        const failure = failures.failWrite?.(path, mode)
+        if (failure) throw failure
         existing.add(path)
+        contents.set(path, content)
         operations.push({ kind: 'write', path, mode })
       },
+      readRootFile: async (path) => (existing.has(path) ? (contents.get(path) ?? null) : null),
       runLaunchctl: async (args) => {
         operations.push({ kind: 'launchctl', args })
+        const failure = failures.failLaunchctl?.(args)
+        if (failure) throw failure
         const label = hostLaunchDaemonLabel('v6')
         if (args[0] === 'bootstrap') loaded.add(label)
         if (args[0] === 'bootout') loaded.delete(label)
       },
       isLoaded: async (label) => loaded.has(label),
       removeFiles: async (paths) => {
-        for (const path of paths) existing.delete(path)
+        for (const path of paths) {
+          existing.delete(path)
+          contents.delete(path)
+        }
         operations.push({ kind: 'removeFiles', args: paths })
       },
       removeDirectory: async (directory) => {
         for (const path of [...existing]) {
-          if (path === directory || path.startsWith(`${directory}/`)) existing.delete(path)
+          if (path === directory || path.startsWith(`${directory}/`)) {
+            existing.delete(path)
+            contents.delete(path)
+          }
         }
         operations.push({ kind: 'removeDirectory', path: directory })
       },
       exists: async (path) => existing.has(path),
     }
-    return { operations, dependencies, existing, loaded }
+    return { operations, dependencies, existing, loaded, contents, failures }
   }
 
   const input = {
@@ -453,6 +474,13 @@ describe('MacOSHostService', () => {
     home: '/Users/alice',
     sourceExecutable: '/Users/alice/.beecodeai-v6/bin/beecodeai',
     config: { ...SAMPLE_CONFIG, deployment: 'v6', dataRoot: '/Users/alice/.beecodeai-v6' },
+  }
+  // 升级目标用不同的 dataRoot/config：只有内容不同，restore 断言才能区分「恢复基线」与「留下新内容」。
+  const inputB = {
+    dataRoot: '/Users/alice/.beecodeai-v6-next',
+    home: '/Users/alice',
+    sourceExecutable: '/Users/alice/.beecodeai-v6/bin/beecodeai',
+    config: { ...SAMPLE_CONFIG, deployment: 'v6', dataRoot: '/Users/alice/.beecodeai-v6-next' },
   }
   const plist = '/Library/LaunchDaemons/com.beecodeai.host.v6.plist'
   const config = '/etc/beecodeai/beecodeai-host-v6.json'
@@ -462,14 +490,14 @@ describe('MacOSHostService', () => {
     const { operations, dependencies } = createDependencies()
     const result = await new MacOSHostService('v6', dependencies).install(input)
 
-    expect(result).toEqual({ binary, plist, config })
+    expect(result).toEqual({ binary, plist, config, active: true })
     expect(operations).toEqual([
       { kind: 'copy', path: `${input.sourceExecutable}->${binary}` },
       { kind: 'codesign', path: binary },
       { kind: 'write', path: plist, mode: 0o644 },
       { kind: 'write', path: config, mode: 0o600 },
-      { kind: 'launchctl', args: ['bootstrap', 'system', plist] },
       { kind: 'launchctl', args: ['enable', 'system/com.beecodeai.host.v6'] },
+      { kind: 'launchctl', args: ['bootstrap', 'system', plist] },
     ])
   })
 
@@ -488,8 +516,28 @@ describe('MacOSHostService', () => {
       { kind: 'write', path: plist, mode: 0o644 },
       { kind: 'write', path: config, mode: 0o600 },
       { kind: 'launchctl', args: ['bootout', 'system', plist] },
-      { kind: 'launchctl', args: ['bootstrap', 'system', plist] },
       { kind: 'launchctl', args: ['enable', 'system/com.beecodeai.host.v6'] },
+      { kind: 'launchctl', args: ['bootstrap', 'system', plist] },
+    ])
+  })
+
+  it('keeps the plist and disables the job with start:false', async () => {
+    const { operations, dependencies, existing, loaded } = createDependencies()
+    // 已加载的旧 job：start:false 先 bootout，再持久 disable；plist 保留给 start() 拉起。
+    loaded.add('com.beecodeai.host.v6')
+
+    const result = await new MacOSHostService('v6', dependencies).install(input, { start: false })
+
+    expect(result).toEqual({ binary, plist, config, active: false })
+    expect(existing.has(plist)).toBe(true)
+    expect(loaded.has('com.beecodeai.host.v6')).toBe(false)
+    expect(operations).toEqual([
+      { kind: 'copy', path: `${input.sourceExecutable}->${binary}` },
+      { kind: 'codesign', path: binary },
+      { kind: 'write', path: plist, mode: 0o644 },
+      { kind: 'write', path: config, mode: 0o600 },
+      { kind: 'launchctl', args: ['bootout', 'system', plist] },
+      { kind: 'launchctl', args: ['disable', 'system/com.beecodeai.host.v6'] },
     ])
   })
 
@@ -506,15 +554,160 @@ describe('MacOSHostService', () => {
     expect(existing.has(dirname(binary))).toBe(false)
     expect(operations).toEqual([
       { kind: 'launchctl', args: ['bootout', 'system', plist] },
+      { kind: 'launchctl', args: ['enable', 'system/com.beecodeai.host.v6'] },
       { kind: 'removeFiles', args: [plist, config] },
       { kind: 'removeDirectory', path: dirname(binary) },
     ])
   })
 
+  it('re-enables the job when uninstalling after a start:false install', async () => {
+    const { operations, dependencies } = createDependencies()
+    const service = new MacOSHostService('v6', dependencies)
+    await service.install(input, { start: false })
+    operations.length = 0
+
+    await service.uninstall()
+
+    expect(operations).toContainEqual({
+      kind: 'launchctl',
+      args: ['enable', 'system/com.beecodeai.host.v6'],
+    })
+  })
+
   it('is idempotent when uninstall runs on a clean host', async () => {
     const { operations, dependencies } = createDependencies()
     await new MacOSHostService('v6', dependencies).uninstall()
-    expect(operations).toEqual([{ kind: 'removeFiles', args: [plist, config] }])
+    expect(operations).toEqual([
+      { kind: 'launchctl', args: ['enable', 'system/com.beecodeai.host.v6'] },
+      { kind: 'removeFiles', args: [plist, config] },
+    ])
+  })
+
+  it('rolls back the new plist and config when a fresh install fails at bootstrap', async () => {
+    const { operations, dependencies, existing, loaded, failures } = createDependencies()
+    failures.failLaunchctl = (args) =>
+      args[0] === 'bootstrap' ? new Error('bootstrap failed') : null
+
+    await expect(new MacOSHostService('v6', dependencies).install(input)).rejects.toThrow(
+      /bootstrap failed/,
+    )
+
+    expect(existing.has(plist)).toBe(false)
+    expect(existing.has(config)).toBe(false)
+    expect(loaded.has('com.beecodeai.host.v6')).toBe(false)
+    // 无旧安装 → 回滚不做第二次 bootstrap，只删掉新定义/配置。
+    expect(
+      operations.filter((op) => op.kind === 'launchctl' && op.args?.[0] === 'bootstrap'),
+    ).toHaveLength(1)
+  })
+
+  it('restores the previous plist/config and reloads the previous job when an upgrade fails at bootstrap', async () => {
+    const { dependencies, existing, loaded, contents, failures } = createDependencies()
+    const service = new MacOSHostService('v6', dependencies)
+    await service.install(input)
+    const oldPlist = contents.get(plist)
+    const oldConfig = contents.get(config)
+    expect(oldPlist).toBeTruthy()
+    expect(loaded.has('com.beecodeai.host.v6')).toBe(true)
+
+    let bootstrapCalls = 0
+    failures.failLaunchctl = (args) => {
+      if (args[0] !== 'bootstrap') return null
+      bootstrapCalls += 1
+      return bootstrapCalls === 1 ? new Error('bootstrap failed') : null
+    }
+
+    // 升级用不同的 dataRoot/config，恢复断言才能区分「恢复了基线」还是「留下了新内容」。
+    await expect(service.install(inputB)).rejects.toThrow(/bootstrap failed/)
+
+    expect(existing.has(plist)).toBe(true)
+    expect(existing.has(config)).toBe(true)
+    expect(contents.get(plist)).toBe(oldPlist)
+    expect(contents.get(config)).toBe(oldConfig)
+    expect(loaded.has('com.beecodeai.host.v6')).toBe(true)
+    expect(bootstrapCalls).toBe(2)
+  })
+
+  it('keeps the previous job loaded and restores previous files when the connection config write fails', async () => {
+    const { operations, dependencies, existing, loaded, contents, failures } = createDependencies()
+    const service = new MacOSHostService('v6', dependencies)
+    await service.install(input)
+    const oldPlist = contents.get(plist)
+    const oldConfig = contents.get(config)
+    operations.length = 0
+
+    // one-shot：安装写 config 失败，回滚恢复写 config 成功；旧 job 未被 bootout。
+    let configWrites = 0
+    failures.failWrite = (path) => {
+      if (path !== config) return null
+      configWrites += 1
+      return configWrites === 1 ? new Error('config write failed') : null
+    }
+
+    const error = await service.install(inputB).catch((caught: unknown) => caught)
+
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toContain('config write failed')
+    expect(error).not.toBeInstanceOf(AggregateError)
+    expect((error as Error).message).not.toContain('rollback failed')
+    // 旧 job 未被 bootout：回滚不得做 bootout/bootstrap（否则会 already loaded）。
+    expect(operations.filter((op) => op.kind === 'launchctl')).toEqual([])
+    expect(existing.has(plist)).toBe(true)
+    expect(existing.has(config)).toBe(true)
+    expect(contents.get(plist)).toBe(oldPlist)
+    expect(contents.get(config)).toBe(oldConfig)
+    expect(loaded.has('com.beecodeai.host.v6')).toBe(true)
+  })
+
+  it('removes the new plist when the connection config write fails on a fresh install', async () => {
+    const { dependencies, existing, failures } = createDependencies()
+    failures.failWrite = (path) => (path === config ? new Error('config write failed') : null)
+
+    await expect(new MacOSHostService('v6', dependencies).install(input)).rejects.toThrow(
+      /config write failed/,
+    )
+
+    expect(existing.has(plist)).toBe(false)
+    expect(existing.has(config)).toBe(false)
+  })
+
+  it('restores the previous files and reloads the previous job when a start:false upgrade fails', async () => {
+    const { dependencies, loaded, contents, failures } = createDependencies()
+    const service = new MacOSHostService('v6', dependencies)
+    await service.install(input)
+    const oldPlist = contents.get(plist)
+    const oldConfig = contents.get(config)
+
+    let bootstrapCalls = 0
+    failures.failLaunchctl = (args) => {
+      if (args[0] === 'disable') return new Error('disable failed')
+      if (args[0] === 'bootstrap') bootstrapCalls += 1
+      return null
+    }
+
+    await expect(service.install(inputB, { start: false })).rejects.toThrow(/disable failed/)
+
+    expect(contents.get(plist)).toBe(oldPlist)
+    expect(contents.get(config)).toBe(oldConfig)
+    expect(loaded.has('com.beecodeai.host.v6')).toBe(true)
+    expect(bootstrapCalls).toBe(1)
+  })
+
+  it('throws an aggregate error when rollback restoration fails', async () => {
+    const { dependencies, failures } = createDependencies()
+    const service = new MacOSHostService('v6', dependencies)
+    await service.install(input)
+
+    let plistWrites = 0
+    failures.failWrite = (path) => {
+      if (path !== plist) return null
+      plistWrites += 1
+      return plistWrites >= 2 ? new Error('restore write failed') : null
+    }
+    failures.failLaunchctl = (args) =>
+      args[0] === 'bootstrap' ? new Error('bootstrap failed') : null
+
+    await expect(service.install(input)).rejects.toThrow(/rollback failed/)
   })
 })
 
@@ -579,12 +772,14 @@ describe('readMacOSHostStatus', () => {
       timerActive: true,
       serviceActive: null,
       installedBuildId: 'build-9',
+      binaryBuildId: 'build-9',
       lastError: 'download failed: HTTP 404',
       upgradePending: true,
     })
     expect(calls).toEqual([
       'loaded:com.beecodeai.host.v6',
       'build:/Users/alice/.beecodeai-v6/bin/beecodeai',
+      'build:/usr/local/libexec/beecodeai-host-v6/beecodeai',
       'error:com.beecodeai.host.v6:/Users/alice/.beecodeai-v6/logs',
     ])
   })
@@ -599,6 +794,7 @@ describe('readMacOSHostStatus', () => {
     expect(report.lastError).toBeNull()
     expect(report.timerActive).toBe(false)
     expect(report.installedBuildId).toBeNull()
+    expect(report.binaryBuildId).toBeNull()
   })
 })
 

@@ -1,7 +1,9 @@
-use super::{
-    adjacent_daemon, app_root, child_exit_result, deployment, hidden_command, quit_marker_path,
-    should_restart_daemon_host,
+use crate::host::env_block::environment_block_from;
+use crate::host::paths::{
+    adjacent_daemon, app_root, deployment, quit_marker_path, windows_daemon_dir,
 };
+use crate::host::{child_exit_result, should_restart_daemon_host};
+use crate::platform::hidden_command;
 use beecodeai_host_protocol::{
     decide_recovery, decode_scheduled_task_output, healthy_build_id, is_stale_upgrade_entry,
     parse_computer_config, parse_inspect, parse_local_status, parse_runtime_state,
@@ -33,9 +35,9 @@ use windows_sys::Win32::System::JobObjects::{
     JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 use windows_sys::Win32::System::Threading::{
-    CreateProcessW, GetExitCodeProcess, OpenProcess, ResumeThread, TerminateProcess,
-    WaitForSingleObject, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE,
-    PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, STARTF_USESTDHANDLES, STARTUPINFOW,
+    CreateProcessW, GetExitCodeProcess, ResumeThread, TerminateProcess, WaitForSingleObject,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, INFINITE, PROCESS_INFORMATION,
+    STARTF_USESTDHANDLES, STARTUPINFOW,
 };
 
 const STILL_ACTIVE: u32 = 259;
@@ -43,7 +45,6 @@ const MAX_LOG_BYTES: u64 = 10 * 1024 * 1024;
 const SYNC_WAIT_MS: u32 = 10_000;
 const SYNC_MAX_RUN_MS: u64 = 8_000;
 const SYNC_REQUEST_TIMEOUT_MS: i32 = 2_500;
-const LOOPBACK_STATUS_TIMEOUT_MS: i32 = 1_500;
 const DOWNLOAD_RECEIVE_TIMEOUT_MS: i32 = 30_000;
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 const RESTART_DELAY: Duration = Duration::from_secs(5);
@@ -157,35 +158,10 @@ pub(super) fn quote_arg(value: &str) -> String {
 fn environment_block(owner_pid: Option<u32>) -> Vec<u16> {
     let source = std::env::vars().collect::<Vec<_>>();
     let code = deployment().unwrap_or_default();
-    environment_block_from(owner_pid, &source, &code)
-}
-
-/// 从给定环境构造 child environment block：保留调用方 PATH 等，但过滤掉所有
-/// 端口来源（PORT / BEECODEAI_PORT），使 Daemon 由 OS 随机分配端口。
-pub(super) fn environment_block_from(
-    owner_pid: Option<u32>,
-    source: &[(String, String)],
-    deployment: &str,
-) -> Vec<u16> {
-    let mut values: Vec<String> = source
-        .iter()
-        .filter(|(key, _)| {
-            !key.eq_ignore_ascii_case("BEECODEAI_ENV")
-                && !key.eq_ignore_ascii_case("PORT")
-                && !key.eq_ignore_ascii_case("BEECODEAI_PORT")
-                && !key.eq_ignore_ascii_case("BEECODEAI_WORKER_OWNER_PID")
-        })
-        .map(|(key, value)| format!("{key}={value}"))
-        .collect();
-    values.push(format!("BEECODEAI_ENV={deployment}"));
-    if let Some(pid) = owner_pid {
-        values.push(format!("BEECODEAI_WORKER_OWNER_PID={pid}"));
-    }
-    values
-        .sort_unstable_by(|left, right| left.to_ascii_uppercase().cmp(&right.to_ascii_uppercase()));
-    let mut result = values.join("\0").encode_utf16().collect::<Vec<_>>();
-    result.extend([0, 0]);
-    result
+    let host_binary = std::env::current_exe()
+        .ok()
+        .map(|path| path.to_string_lossy().into_owned());
+    environment_block_from(owner_pid, &source, &code, host_binary.as_deref())
 }
 
 /// Daemon host mode arguments：不传端口，由 Daemon 自己随机绑定并发布。
@@ -251,6 +227,7 @@ fn spawn_owned(
     executable: &Path,
     args: &[String],
     log_path: &Path,
+    cwd: &Path,
     worker_owner: bool,
 ) -> Result<Process, String> {
     let job = create_job()?;
@@ -274,7 +251,7 @@ fn spawn_owned(
     let mut process_info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
     let mut command = command_line(executable, args);
     let mut environment = environment_block(worker_owner.then_some(std::process::id()));
-    let current_directory = wide(&app_root().to_string_lossy());
+    let current_directory = wide(&cwd.to_string_lossy());
     let created = unsafe {
         CreateProcessW(
             null(),
@@ -357,10 +334,16 @@ impl DaemonSupervisor {
         if self.process.is_some() {
             return Ok(());
         }
+        let cwd = self
+            .daemon_path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."));
         let process = spawn_owned(
             &self.daemon_path,
             &daemon_host_args(),
             &self.log_path,
+            &cwd,
             false,
         )?;
         self.process = Some(process);
@@ -411,7 +394,7 @@ impl HostPaths {
             .map_err(|_| "USERPROFILE is required for the Windows host".to_owned())?;
         let deployment = deployment()?;
         let data_root = Path::new(&home).join(format!(".beecodeai-{deployment}"));
-        let bin_dir = app_root();
+        let bin_dir = windows_daemon_dir(&deployment);
         let daemon_path = bin_dir.join("beecodeai.exe");
         Ok(Self {
             data_root: data_root.clone(),
@@ -1013,12 +996,15 @@ fn inspect_candidate(
     program: &Path,
     data_root: &Path,
     install_root: &Path,
+    host_executable: &Path,
 ) -> Result<InspectResult, String> {
     let output = hidden_command(program.as_os_str())
         .args(["daemon", "inspect", "--data-root"])
         .arg(data_root)
         .arg("--install-root")
         .arg(install_root)
+        .arg("--host-executable")
+        .arg(host_executable)
         .arg("--json")
         .output()
         .map_err(|error| format!("run {} daemon inspect failed: {error}", program.display()))?;
@@ -1110,7 +1096,14 @@ fn perform_upgrade_inner(
                 plan.build_id
             ));
         }
-        let inspect = inspect_candidate(candidate, &paths.data_root, &paths.bin_dir)?;
+        let host_executable =
+            std::env::current_exe().unwrap_or_else(|_| app_root().join("beecodeai-desktop.exe"));
+        let inspect = inspect_candidate(
+            candidate,
+            &paths.data_root,
+            &paths.bin_dir,
+            &host_executable,
+        )?;
         if inspect.build_id != plan.build_id {
             return Err(format!(
                 "candidate inspect buildId {} does not match target {}",
@@ -1157,7 +1150,13 @@ fn perform_upgrade_inner(
     }
     let outcome: Result<(), String> = (|| {
         if changed {
-            register_task(&task_name, &inspect.service.content)?;
+            // Task 定义同步只决定 desktop host 的启动方式，与本次 daemon 二进制升级无关。
+            // host 可能在 Task 自身的非提权上下文运行，schtasks /Create 会被系统拒绝；
+            // 因此这里 best-effort：失败只告警，不阻断 daemon 替换与健康门禁，
+            // 由下次安装（持有足够权限的上下文）重新同步 Task 定义。
+            if let Err(error) = register_task(&task_name, &inspect.service.content) {
+                eprintln!("host: task re-registration failed, continuing daemon upgrade: {error}");
+            }
         }
         replace_file_with_retry(candidate, &paths.daemon_path)?;
         supervisor.spawn()?;
@@ -1233,9 +1232,16 @@ fn recover(
             eprintln!("BeeCodeAI host: committed previous upgrade after successful health gate");
         }
         beecodeai_host_protocol::RecoveryDecision::RollbackPendingUpgrade => {
-            let task_name = inspect_candidate(&paths.backup_path, &paths.data_root, &paths.bin_dir)
-                .ok()
-                .map(|inspect| inspect.service.name);
+            let host_executable = std::env::current_exe()
+                .unwrap_or_else(|_| app_root().join("beecodeai-desktop.exe"));
+            let task_name = inspect_candidate(
+                &paths.backup_path,
+                &paths.data_root,
+                &paths.bin_dir,
+                &host_executable,
+            )
+            .ok()
+            .map(|inspect| inspect.service.name);
             let _ = supervisor.stop();
             let _ = copy_atomic(&paths.backup_path, &paths.daemon_path);
             if let Some(name) = task_name.as_deref() {
@@ -1294,10 +1300,13 @@ fn run_worker_host(args: &[String]) -> Result<(), String> {
     if worker_args.is_empty() {
         return Err("worker arguments are empty".to_owned());
     }
+    let deployment = deployment()?;
+    let bin_dir = windows_daemon_dir(&deployment);
     let process = spawn_owned(
         &adjacent_daemon(),
         &worker_args,
-        &app_root().join("logs").join("daemon.log"),
+        &bin_dir.join("logs").join("daemon.log"),
+        &bin_dir,
         true,
     )?;
     let code = wait(&process);
@@ -1309,7 +1318,7 @@ fn run_daemon_host() -> Result<(), String> {
     let client = WinHttpClient::new()?;
     let mut supervisor = DaemonSupervisor::new(
         paths.daemon_path.clone(),
-        app_root().join("logs").join("daemon.log"),
+        paths.bin_dir.join("logs").join("daemon.log"),
     );
     let connection = match load_connection(&paths) {
         Ok(connection) => connection,
@@ -1350,40 +1359,6 @@ fn run_daemon_host() -> Result<(), String> {
             None => std::thread::sleep(Duration::from_secs(1)),
         }
     }
-}
-
-fn loopback_status_once(port: u16) -> Result<String, String> {
-    let client = WinHttpClient::new()?;
-    client.set_receive_timeout(LOOPBACK_STATUS_TIMEOUT_MS);
-    let (status, body) = client.get(&format!("http://127.0.0.1:{port}/api/daemon/status"))?;
-    if status != 200 {
-        return Err(format!("loopback status returned HTTP {status}"));
-    }
-    String::from_utf8(body).map_err(|error| format!("loopback status body is not UTF-8: {error}"))
-}
-
-/// 热路径探针：进程内 WinHTTP GET 本地 daemon 状态，不 spawn 任何子进程。
-/// 用看门狗硬超时兜底：即使 WinHTTP 在死端口/无响应实例上卡住，调用方也一定在 ~2s 内返回。
-pub fn fetch_loopback_status(port: u16) -> Result<String, String> {
-    let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = sender.send(loopback_status_once(port));
-    });
-    receiver
-        .recv_timeout(Duration::from_millis(2_000))
-        .map_err(|_| format!("loopback status probe timed out for port {port}"))?
-}
-
-/// 进程存活判定：OpenProcess + GetExitCodeProcess，纯原生、零子进程。
-pub fn process_alive(pid: u32) -> bool {
-    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-    if handle.is_null() {
-        return false;
-    }
-    let mut exit_code: u32 = 0;
-    let queried = unsafe { GetExitCodeProcess(handle, &mut exit_code) };
-    unsafe { CloseHandle(handle) };
-    queried != 0 && exit_code == STILL_ACTIVE
 }
 
 pub fn run(args: &[String]) -> Result<(), String> {

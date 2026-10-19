@@ -1,4 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -52,6 +54,7 @@ function metadata(overrides: Partial<DaemonArtifactMetadata> = {}): DaemonArtifa
         format: 'exe',
         sha256: 'c'.repeat(64),
         size: 100,
+        deployment: 'v7',
       },
     ],
     ...overrides,
@@ -76,6 +79,10 @@ afterEach(() => {
   while (tempRoots.length > 0) rmSync(tempRoots.pop() as string, { recursive: true, force: true })
 })
 
+function sha256(path: string): string {
+  return createHash('sha256').update(readFileSync(path)).digest('hex')
+}
+
 describe('install bootstrap script generation', () => {
   it('quotes shell and powershell literals', () => {
     expect(shellQuote("a'b")).toBe("'a'\\''b'")
@@ -95,10 +102,14 @@ describe('install bootstrap script generation', () => {
     expect(script).toContain("DEPLOYMENT='v7'")
     expect(script).toContain("linux-x64) FILE='beecodeai-linux-x64.tar.gz'; SHA='aaaa")
     expect(script).toContain("macos-arm64) FILE='beecodeai-macos-arm64.zip'; SHA='bbbb")
-    expect(script).toContain('tar -xzf "$TMP/pkg" -C "$TMP" beecodeai')
-    expect(script).toContain('unzip -o -q "$TMP/pkg" beecodeai -d "$TMP"')
+    expect(script).toContain('tar -xzf "$TMP/pkg" -C "$TMP"')
+    expect(script).toContain('unzip -o -q "$TMP/pkg" -d "$TMP"')
+    // 整包解压：不再按成员过滤，Linux 包里的 beecodeai-desktop 也会一起落盘。
+    expect(script).not.toContain('tar -xzf "$TMP/pkg" -C "$TMP" beecodeai')
+    expect(script).not.toContain('unzip -o -q "$TMP/pkg" beecodeai -d "$TMP"')
     expect(script).toContain('[ "$ACTUAL" = "$SHA" ]')
     expect(script).toContain('sha256 校验失败')
+    expect(script).toContain('[ -f "$TMP/beecodeai-desktop" ]')
     expect(script).toContain('daemon install --deployment "$DEPLOYMENT" "$@"')
     // 脚本不解析 metadata、不下载 sha 文件
     expect(script).not.toContain('metadata.json')
@@ -107,6 +118,178 @@ describe('install bootstrap script generation', () => {
     expect(script).not.toContain('--build')
   })
 
+  it('extracts daemon and host from Linux/macOS archives and rejects a macOS archive without a host', () => {
+    const root = tempArtifacts()
+    const stage = join(root, 'stage')
+    const stubBin = join(root, 'stub-bin')
+    mkdirSync(stage, { recursive: true })
+    mkdirSync(stubBin, { recursive: true })
+
+    const fakeDaemon = [
+      '#!/usr/bin/env bash',
+      'ls -1 "$(dirname "$0")" > "$MARKER_DIR/files"',
+      'echo "$*" > "$MARKER_DIR/args"',
+      '',
+    ].join('\n')
+    writeFileSync(join(stage, 'beecodeai'), fakeDaemon, { mode: 0o755 })
+    writeFileSync(join(stage, 'beecodeai-desktop'), 'host', { mode: 0o755 })
+
+    writeFileSync(
+      join(stubBin, 'curl'),
+      [
+        '#!/usr/bin/env bash',
+        'out=""',
+        'while [[ $# -gt 0 ]]; do',
+        '  case "$1" in',
+        '    -o) out="$2"; shift 2 ;;',
+        '    *) shift ;;',
+        '  esac',
+        'done',
+        'cp "$FAKE_PACKAGE" "$out"',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    )
+    writeFileSync(
+      join(stubBin, 'uname'),
+      [
+        '#!/usr/bin/env bash',
+        'case "$1" in',
+        '  -s) echo "$FAKE_OS" ;;',
+        '  -m) echo "$FAKE_ARCH" ;;',
+        '  *) echo "$FAKE_OS" ;;',
+        'esac',
+        '',
+      ].join('\n'),
+      { mode: 0o755 },
+    )
+
+    const runScript = (
+      script: string,
+      pkg: string,
+      fake: { os: string; arch: string },
+      markerDir: string,
+    ) => {
+      const scriptPath = join(root, `install-${fake.os}-${fake.arch}.sh`)
+      writeFileSync(scriptPath, script)
+      mkdirSync(markerDir, { recursive: true })
+      const result = spawnSync('bash', [scriptPath], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${stubBin}:${process.env.PATH ?? ''}`,
+          FAKE_PACKAGE: pkg,
+          FAKE_OS: fake.os,
+          FAKE_ARCH: fake.arch,
+          MARKER_DIR: markerDir,
+        },
+      })
+      return { status: result.status, stderr: result.stderr }
+    }
+
+    const linuxPkg = join(root, 'beecodeai-linux-x64.tar.gz')
+    execFileSync('tar', ['-czf', linuxPkg, '-C', stage, 'beecodeai', 'beecodeai-desktop'])
+    const linuxScript = buildPosixInstallBootstrap({
+      serverUrl,
+      buildId,
+      deployment: 'v7',
+      metadata: metadata({
+        targets: [
+          {
+            target: 'linux-x64',
+            platform: 'linux',
+            arch: 'x64',
+            file: 'beecodeai-linux-x64.tar.gz',
+            format: 'tar',
+            sha256: sha256(linuxPkg),
+            size: statSync(linuxPkg).size,
+          },
+        ],
+      }),
+    })
+    expect(linuxScript).not.toBeNull()
+    const linuxRun = runScript(
+      linuxScript as string,
+      linuxPkg,
+      { os: 'Linux', arch: 'x86_64' },
+      join(root, 'marker-linux'),
+    )
+    expect(linuxRun.status, linuxRun.stderr).toBe(0)
+    const linuxFiles = readFileSync(join(root, 'marker-linux', 'files'), 'utf8')
+    expect(linuxFiles).toContain('beecodeai')
+    expect(linuxFiles).toContain('beecodeai-desktop')
+    expect(readFileSync(join(root, 'marker-linux', 'args'), 'utf8')).toContain('daemon install')
+
+    const macStage = join(root, 'mac-stage')
+    mkdirSync(macStage, { recursive: true })
+    writeFileSync(join(macStage, 'beecodeai'), fakeDaemon, { mode: 0o755 })
+    writeFileSync(join(macStage, 'beecodeai-desktop'), 'host', { mode: 0o755 })
+    const macPkg = join(root, 'beecodeai-macos-arm64.zip')
+    execFileSync('zip', ['-q', '-X', macPkg, 'beecodeai', 'beecodeai-desktop'], { cwd: macStage })
+    const macScript = buildPosixInstallBootstrap({
+      serverUrl,
+      buildId,
+      deployment: 'v7',
+      metadata: metadata({
+        targets: [
+          {
+            target: 'macos-arm64',
+            platform: 'macos',
+            arch: 'arm64',
+            file: 'beecodeai-macos-arm64.zip',
+            format: 'zip',
+            sha256: sha256(macPkg),
+            size: statSync(macPkg).size,
+          },
+        ],
+      }),
+    })
+    expect(macScript).not.toBeNull()
+    const macRun = runScript(
+      macScript as string,
+      macPkg,
+      { os: 'Darwin', arch: 'arm64' },
+      join(root, 'marker-mac'),
+    )
+    expect(macRun.status, macRun.stderr).toBe(0)
+    const macFiles = readFileSync(join(root, 'marker-mac', 'files'), 'utf8')
+    expect(macFiles).toContain('beecodeai')
+    expect(macFiles).toContain('beecodeai-desktop')
+    expect(readFileSync(join(root, 'marker-mac', 'args'), 'utf8')).toContain('daemon install')
+
+    // macOS 包缺 host：引导脚本在解压后明确失败，不交给 daemon install。
+    const macNoHostStage = join(root, 'mac-no-host-stage')
+    mkdirSync(macNoHostStage, { recursive: true })
+    writeFileSync(join(macNoHostStage, 'beecodeai'), fakeDaemon, { mode: 0o755 })
+    const macNoHostPkg = join(root, 'beecodeai-macos-arm64-no-host.zip')
+    execFileSync('zip', ['-q', '-X', macNoHostPkg, 'beecodeai'], { cwd: macNoHostStage })
+    const macNoHostScript = buildPosixInstallBootstrap({
+      serverUrl,
+      buildId,
+      deployment: 'v7',
+      metadata: metadata({
+        targets: [
+          {
+            target: 'macos-arm64',
+            platform: 'macos',
+            arch: 'arm64',
+            file: 'beecodeai-macos-arm64.zip',
+            format: 'zip',
+            sha256: sha256(macNoHostPkg),
+            size: statSync(macNoHostPkg).size,
+          },
+        ],
+      }),
+    })
+    const macNoHostRun = runScript(
+      macNoHostScript as string,
+      macNoHostPkg,
+      { os: 'Darwin', arch: 'arm64' },
+      join(root, 'marker-mac-no-host'),
+    )
+    expect(macNoHostRun.status).not.toBe(0)
+    expect(macNoHostRun.stderr).toContain('包缺少 host')
+  })
   it('returns null without any supported posix target', () => {
     const onlyWindows = metadata({
       targets: metadata().targets.filter((target) => target.target.startsWith('windows')),
@@ -135,6 +318,11 @@ describe('install bootstrap script generation', () => {
     expect(script).toContain('try {')
     expect(script).toContain('} finally {')
     expect(script).toContain('Remove-Item -Path $setup -Force -ErrorAction SilentlyContinue')
+    // Velopack Setup 用 --silent（不再有 /S --config），配置改由随后的 daemon install 完成。
+    expect(script).toContain("ArgumentList @('--silent')")
+    expect(script).not.toContain("'/S'")
+    expect(script).toContain('daemon install --deployment $Deployment --no-start --config $Config')
+    expect(script).toContain('--host-executable')
   })
 
   it('cleans the temporary setup in a finally block on every failure path', async () => {

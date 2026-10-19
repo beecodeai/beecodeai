@@ -99,7 +99,7 @@ describe('DiagnosticLogPage', () => {
     expect(await screen.findByText('2 条')).toBeInTheDocument()
     expect(screen.getByText('1.5 KB / 10 MB')).toBeInTheDocument()
     expect(screen.getByText(/日志只保存在本机/)).toBeInTheDocument()
-    expect(screen.queryByText('仅本次对话，上限 2 MB')).not.toBeInTheDocument()
+    expect(screen.queryByText('仅本次运行，上限 2 MB')).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: '导出日志' })).toBeEnabled()
   })
 
@@ -110,13 +110,13 @@ describe('DiagnosticLogPage', () => {
     expect(screen.getByRole('button', { name: '导出日志' })).toBeDisabled()
   })
 
-  it('web：大小显示 —，提示仅本次对话且不保存历史', async () => {
+  it('web/桌面：显示真实内存大小与中性说明', async () => {
     mocks.native = false
     mocks.getSummary.mockResolvedValue({ ...SUMMARY, bytes: 128 })
     renderPage()
     expect(await screen.findByText('2 条')).toBeInTheDocument()
-    expect(screen.getByText('仅本次对话，上限 2 MB')).toBeInTheDocument()
-    expect(screen.getByText(/Web 不保存历史/)).toBeInTheDocument()
+    expect(screen.getByText('128 B / 2 MB')).toBeInTheDocument()
+    expect(screen.getByText('仅保留本次运行日志，退出应用前请先导出。')).toBeInTheDocument()
     expect(screen.queryByText(/10 MB/)).not.toBeInTheDocument()
   })
 
@@ -134,6 +134,17 @@ describe('DiagnosticLogPage', () => {
     expect(mocks.toastSuccess).toHaveBeenCalledWith('已导出诊断日志', {
       description: 'beecodeai-diagnostics-x.txt · 已保存到「下载」',
     })
+    expect(mocks.toastError).not.toHaveBeenCalled()
+  })
+
+  it('导出取消：不弹成功也不报错', async () => {
+    mocks.saveLocalText.mockResolvedValue(null)
+    renderPage()
+    const button = await screen.findByRole('button', { name: '导出日志' })
+    fireEvent.click(button)
+
+    await waitFor(() => expect(mocks.saveLocalText).toHaveBeenCalledTimes(1))
+    expect(mocks.toastSuccess).not.toHaveBeenCalled()
     expect(mocks.toastError).not.toHaveBeenCalled()
   })
 

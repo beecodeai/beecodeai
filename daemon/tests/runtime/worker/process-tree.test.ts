@@ -68,6 +68,7 @@ describe('Runtime Worker process tree', () => {
       env: {},
       spawnImpl,
       killImpl: vi.fn(),
+      hostPathExists: () => true,
     })
 
     expect(spawnImpl).toHaveBeenCalledWith(
@@ -100,6 +101,7 @@ describe('Runtime Worker process tree', () => {
       env: seed,
       spawnImpl,
       killImpl: vi.fn(),
+      hostPathExists: () => true,
     })
 
     expect(spawnImpl).toHaveBeenCalledWith(
@@ -114,5 +116,80 @@ describe('Runtime Worker process tree', () => {
         },
       }),
     )
+  })
+
+  it('resolves the Velopack host from BEECODEAI_ENV + LOCALAPPDATA', () => {
+    const child = new FakeChild()
+    const spawnImpl = vi.fn(() => child)
+    const checked: string[] = []
+    spawnWorkerProcessTree('C:\\beecodeai.exe', ['__internal', 'worker-gate'], {
+      platform: 'win32',
+      cwd: 'C:\\Users\\test',
+      env: { BEECODEAI_ENV: 'v6', LOCALAPPDATA: 'C:\\Users\\test\\AppData\\Local' },
+      spawnImpl,
+      killImpl: vi.fn(),
+      hostPathExists: (path) => {
+        checked.push(path)
+        return true
+      },
+    })
+    const expected =
+      'C:\\Users\\test\\AppData\\Local\\BeeCodeAI-Desktop-v6\\current\\beecodeai-desktop.exe'
+    expect(checked[0]).toBe(expected)
+    expect(spawnImpl).toHaveBeenCalledWith(
+      expected,
+      ['--worker-host', '--', 'C:\\beecodeai.exe', '__internal', 'worker-gate'],
+      expect.objectContaining({ detached: false }),
+    )
+  })
+
+  it('prefers BEECODEAI_HOST_BINARY over the env-derived path', () => {
+    const child = new FakeChild()
+    const spawnImpl = vi.fn(() => child)
+    spawnWorkerProcessTree('C:\\beecodeai.exe', ['__internal', 'worker-gate'], {
+      platform: 'win32',
+      cwd: 'C:\\Users\\test',
+      env: {
+        BEECODEAI_HOST_BINARY: 'C:\\custom\\host.exe',
+        BEECODEAI_ENV: 'v6',
+        LOCALAPPDATA: 'C:\\Local',
+      },
+      spawnImpl,
+      killImpl: vi.fn(),
+      hostPathExists: (path) => path === 'C:\\custom\\host.exe',
+    })
+    expect(spawnImpl).toHaveBeenCalledWith(
+      'C:\\custom\\host.exe',
+      expect.any(Array),
+      expect.anything(),
+    )
+  })
+
+  it('falls back to the legacy same-directory host and fails when none exists', () => {
+    const child = new FakeChild()
+    const spawnImpl = vi.fn(() => child)
+    spawnWorkerProcessTree('C:\\BeeCodeAI\\beecodeai.exe', ['__internal', 'worker-gate'], {
+      platform: 'win32',
+      cwd: 'C:\\Users\\test',
+      env: {},
+      spawnImpl,
+      killImpl: vi.fn(),
+      hostPathExists: (path) => path === 'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+    })
+    expect(spawnImpl).toHaveBeenCalledWith(
+      'C:\\BeeCodeAI\\beecodeai-desktop.exe',
+      expect.any(Array),
+      expect.anything(),
+    )
+    expect(() =>
+      spawnWorkerProcessTree('C:\\BeeCodeAI\\beecodeai.exe', ['__internal', 'worker-gate'], {
+        platform: 'win32',
+        cwd: 'C:\\Users\\test',
+        env: {},
+        spawnImpl: vi.fn(() => new FakeChild()),
+        killImpl: vi.fn(),
+        hostPathExists: () => false,
+      }),
+    ).toThrow(/无法解析 Windows worker host/)
   })
 })

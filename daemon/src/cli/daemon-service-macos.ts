@@ -31,6 +31,19 @@ export function macosLogName(deployment: string): string {
 }
 
 /**
+ * 移除 macOS quarantine 扩展属性（仅属性存在时）。下载/解压得到的自有副本带
+ * com.apple.quarantine 时 Gatekeeper 会拦截 launchd 启动；安装期在落盘副本上清理。
+ */
+export function removeMacOSQuarantine(path: string): void {
+  try {
+    execFileSync('xattr', ['-p', 'com.apple.quarantine', path], { stdio: 'ignore' })
+  } catch {
+    return // 属性不存在 → 无需清理
+  }
+  execFileSync('xattr', ['-d', 'com.apple.quarantine', path], { stdio: 'ignore' })
+}
+
+/**
  * 安装前同部署 scope 的 legacy 检测：旧用户 LaunchAgent（
  * `~/Library/LaunchAgents/<label>.plist`）存在、或 `gui/<uid>/<label>` 已加载即失败。
  * 只检测本部署 label，不检测其他部署，保证 v6/v7 互不误伤。
@@ -101,21 +114,6 @@ export function readMacOSAccount(user: string): MacOSAccountRecord {
     home: value('NFSHomeDirectory'),
     shell: value('UserShell'),
   }
-}
-
-/** 由 uid 解析 macOS 账号（先 id -nu 取用户名，再读账号），并核对 uid 一致。 */
-export function resolveMacOSAccountByUid(
-  uid: number,
-  readUserName: (uid: number) => string,
-  readAccount: (user: string) => MacOSAccountRecord,
-): MacOSAccountRecord {
-  const user = readUserName(uid).trim()
-  if (!user || user === 'root') throw operationFailed(`invalid macOS user for uid ${uid}`)
-  const account = readAccount(user)
-  if (account.uid !== uid) {
-    throw operationFailed(`macOS account database returned uid ${account.uid} for uid ${uid}`)
-  }
-  return account
 }
 
 function hasControlCharacters(value: string): boolean {
@@ -196,59 +194,87 @@ export class MacOSDaemonService {
     await this.dependencies.ensureSignature()
     const previousPlist = (await this.dependencies.readPlist?.()) ?? null
     const wasActive = await this.dependencies.readActive()
-    if (options.start === false) {
-      if (wasActive) await this.bootout(this.domain, this.plistPath)
-      await this.waitForStopped()
-      await this.dependencies.removePlist()
-      return { service: this.label, active: false }
-    }
     await this.dependencies.writePlist(this.plist())
-    if (previousPlist !== null && !wasActive) {
-      return { service: this.label, active: false }
-    }
     try {
+      if (options.start === false) {
+        // --no-start：保留 plist + 持久 disable；start()/restart() 会 enable + bootstrap。
+        if (wasActive) await this.bootout(this.domain, this.plistPath)
+        await this.waitForStopped()
+        await this.dependencies.runLaunchctl(['disable', `system/${this.label}`])
+        return { service: this.label, active: false }
+      }
       if (wasActive) await this.bootout(this.domain, this.plistPath)
       await this.waitForStopped()
+      await this.dependencies.runLaunchctl(['enable', `system/${this.label}`])
       await this.dependencies.runLaunchctl(['bootstrap', this.domain, this.plistPath])
       await this.waitForReady()
     } catch (error) {
-      const rollbackErrors: unknown[] = []
-      try {
-        await this.bootoutIfLoaded()
-      } catch (rollbackError) {
-        rollbackErrors.push(rollbackError)
-      }
-      try {
-        if (this.dependencies.restorePlist) await this.dependencies.restorePlist(previousPlist)
-        else if (previousPlist === null) await this.dependencies.removePlist()
-      } catch (rollbackError) {
-        rollbackErrors.push(rollbackError)
-      }
-      try {
-        await this.dependencies.restoreConfiguration?.()
-      } catch (rollbackError) {
-        rollbackErrors.push(rollbackError)
-      }
-      if (rollbackErrors.length > 0) {
-        throw new AggregateError(
-          [error, ...rollbackErrors],
-          `${error instanceof Error ? error.message : String(error)}; rollback failed: ${rollbackErrors
-            .map((item) => (item instanceof Error ? item.message : String(item)))
-            .join('; ')}`,
-        )
-      }
-      throw withInstallGuidance('启动', error)
+      return await this.rollbackInstall(
+        previousPlist,
+        wasActive,
+        error,
+        options.start === false ? '停止' : '启动',
+      )
     }
     return { service: this.label, active: true }
   }
 
-  async start(): Promise<{ service: string; active: true }> {
-    if (!(await this.dependencies.readActive())) {
+  /**
+   * 安装失败回滚（失败终态不变量）：清掉新/失败 job，恢复旧 plist 与配置；旧 job 原本 active 且
+   * 当前已不 active 时重新 enable+bootstrap（不等待 health）。回滚自身失败合并进 AggregateError。
+   */
+  private async rollbackInstall(
+    previousPlist: string | null,
+    wasActive: boolean,
+    error: unknown,
+    action: string,
+  ): Promise<never> {
+    const rollbackErrors: unknown[] = []
+    try {
+      await this.bootoutIfLoaded()
+    } catch (rollbackError) {
+      rollbackErrors.push(rollbackError)
+    }
+    try {
+      if (this.dependencies.restorePlist) await this.dependencies.restorePlist(previousPlist)
+      else if (previousPlist === null) await this.dependencies.removePlist()
+    } catch (rollbackError) {
+      rollbackErrors.push(rollbackError)
+    }
+    try {
+      await this.dependencies.restoreConfiguration?.()
+    } catch (rollbackError) {
+      rollbackErrors.push(rollbackError)
+    }
+    if (rollbackErrors.length === 0 && wasActive && previousPlist !== null) {
       try {
+        // 上面的 bootoutIfLoaded 已确保旧 job 不 active（waitForStopped 收敛或抛错），
+        // 因此直接重新加载；不再重复 readActive 判断（该分支在当前路径不可达）。
+        await this.dependencies.runLaunchctl(['enable', `system/${this.label}`])
         await this.dependencies.runLaunchctl(['bootstrap', this.domain, this.plistPath])
-      } catch (error) {
-        throw withInstallGuidance('启动', error)
+      } catch (rollbackError) {
+        rollbackErrors.push(rollbackError)
       }
+    }
+    if (rollbackErrors.length > 0) {
+      throw new AggregateError(
+        [error, ...rollbackErrors],
+        `${error instanceof Error ? error.message : String(error)}; rollback failed: ${rollbackErrors
+          .map((item) => (item instanceof Error ? item.message : String(item)))
+          .join('; ')}`,
+      )
+    }
+    throw withInstallGuidance(action, error)
+  }
+
+  async start(): Promise<{ service: string; active: true }> {
+    try {
+      await this.dependencies.runLaunchctl(['enable', `system/${this.label}`])
+      if (!(await this.dependencies.readActive())) {
+        await this.dependencies.runLaunchctl(['bootstrap', this.domain, this.plistPath])
+      }
+    } catch (error) {
+      throw withInstallGuidance('启动', error)
     }
     await this.waitForReady()
     return { service: this.label, active: true }
@@ -265,6 +291,7 @@ export class MacOSDaemonService {
 
   async restart(): Promise<{ service: string; active: true }> {
     try {
+      await this.dependencies.runLaunchctl(['enable', `system/${this.label}`])
       await this.restartLoadedDefinition()
     } catch (error) {
       throw withInstallGuidance('重启', error)
@@ -275,6 +302,8 @@ export class MacOSDaemonService {
   async uninstall(): Promise<{ service: string; active: false }> {
     await this.dependencies.validateUninstall?.()
     await this.bootoutIfLoaded()
+    // 清掉持久 disable 记录，避免同一 label 重装时 bootstrap 被拒。
+    await this.dependencies.runLaunchctl(['enable', `system/${this.label}`])
     await this.dependencies.removePlist()
     await this.dependencies.removeLegacyPlist?.()
     await this.dependencies.removeInstallation?.()

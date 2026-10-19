@@ -9,13 +9,14 @@
 npx --yes license-checker-rseidelsohn --json --production --start server
 npx --yes license-checker-rseidelsohn --json --production --start webapp
 npx --yes license-checker-rseidelsohn --json --production --start daemon
-cargo metadata --format-version 1 --manifest-path daemon/desktop/src-tauri/Cargo.toml
+cargo metadata --format-version 1 --manifest-path daemon/desktop/src-tauri/Cargo.toml --features gui
 cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/Cargo.toml
 ```
 
 同名同版本的组件只列一次。
 
 ## npm 依赖（676 个）
+
 
 ### MIT（565）
 
@@ -104,7 +105,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `@shikijs/types@4.2.0`
 - `@shikijs/vscode-textmate@10.0.2`
 - `@stablelib/base64@1.0.1`
-- `@tencent-ai/agent-sdk@0.3.250`
+- `@tencent-ai/agent-sdk@0.3.282`
 - `@tiptap/core@3.27.0`
 - `@tiptap/extension-blockquote@3.27.0`
 - `@tiptap/extension-bold@3.27.0`
@@ -642,10 +643,10 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `yaml@2.9.1`
 - `zod-to-json-schema@3.25.2`
 
-### Apache-2.0（23）
+### Apache-2.0（24）
 
-- `@agentclientprotocol/sdk@0.25.1`
 - `@agentclientprotocol/sdk@1.4.0`
+- `@agentclientprotocol/sdk@1.7.0`
 - `@chevrotain/types@11.1.2`
 - `@e965/xlsx@0.20.3`
 - `@qwen-code/sdk@0.1.8`
@@ -667,6 +668,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `pdfjs-dist@4.10.38`
 - `signal-polyfill@0.2.2`
 - `typescript@6.0.3`
+- `uuidv7@1.2.1`
 
 ### BlueOak-1.0.0（11）
 
@@ -729,9 +731,9 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 
 - `pako@1.0.11`
 
-## Rust 依赖（cargo，477 个）
+## Rust 依赖（cargo，492 个）
 
-### MIT（337）
+### MIT（344）
 
 - `android_system_properties@0.1.6`
 - `anyhow@1.0.104`
@@ -750,8 +752,8 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `cairo-rs@0.18.5`
 - `cairo-sys-rs@0.18.2`
 - `camino@1.2.5`
-- `cargo-platform@0.1.9`
 - `cargo_metadata@0.19.2`
+- `cargo-platform@0.1.9`
 - `cc@1.4.3`
 - `cfb@0.7.3`
 - `cfg-expr@0.15.8`
@@ -768,9 +770,9 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `crossbeam-channel@0.5.16`
 - `crossbeam-utils@0.8.22`
 - `crypto-common@0.1.7`
-- `darling@0.23.0`
 - `darling_core@0.23.0`
 - `darling_macro@0.23.0`
+- `darling@0.23.0`
 - `defmt-macros@1.1.1`
 - `defmt-parser@1.0.0`
 - `defmt@1.1.1`
@@ -781,16 +783,16 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `dirs-sys@0.5.0`
 - `dirs@6.0.0`
 - `displaydoc@0.2.7`
-- `dlopen2@0.8.2`
 - `dlopen2_derive@0.4.3`
+- `dlopen2@0.8.2`
 - `dom_query@0.27.0`
 - `dtoa@1.0.11`
 - `dyn-clone@1.0.20`
-- `embed-resource@3.0.11`
 - `embed_plist@1.2.2`
+- `embed-resource@3.0.11`
 - `endi@1.1.1`
-- `enumflags2@0.7.12`
 - `enumflags2_derive@0.7.12`
+- `enumflags2@0.7.12`
 - `erased-serde@0.4.10`
 - `errno@0.3.14`
 - `fdeflate@0.3.7`
@@ -825,8 +827,8 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `glob@0.3.4`
 - `gobject-sys@0.18.0`
 - `gtk-sys@0.18.2`
-- `gtk3-macros@0.18.2`
 - `gtk@0.18.2`
+- `gtk3-macros@0.18.2`
 - `hashbrown@0.12.3`
 - `hashbrown@0.17.1`
 - `heck@0.4.1`
@@ -846,6 +848,8 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `idna@1.1.0`
 - `infer@0.19.0`
 - `ipnet@2.12.1`
+- `is-docker@0.2.0`
+- `is-wsl@0.4.0`
 - `itoa@1.0.18`
 - `javascriptcore-rs-sys@1.1.1`
 - `javascriptcore-rs@1.1.2`
@@ -873,17 +877,18 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `objc2-foundation@0.3.2`
 - `objc2@0.6.4`
 - `once_cell@1.21.4`
+- `open@5.4.4`
 - `ordered-stream@0.2.0`
 - `pango-sys@0.18.0`
 - `pango@0.18.3`
-- `parking_lot@0.12.5`
 - `parking_lot_core@0.9.12`
+- `parking_lot@0.12.5`
 - `percent-encoding@2.3.2`
-- `phf@0.13.1`
 - `phf_codegen@0.13.1`
 - `phf_generator@0.13.1`
 - `phf_macros@0.13.1`
 - `phf_shared@0.13.1`
+- `phf@0.13.1`
 - `piper@0.2.5`
 - `pkg-config@0.3.34`
 - `plist@1.10.0`
@@ -910,25 +915,27 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `regex-syntax@0.8.11`
 - `regex@1.13.1`
 - `reqwest@0.13.4`
+- `rfd@0.16.0`
 - `rustc_version@0.4.1`
+- `rustls-pki-types@1.15.1`
 - `rustversion@1.0.23`
+- `schemars_derive@0.8.22`
 - `schemars@0.8.22`
 - `schemars@0.9.0`
 - `schemars@1.2.2`
-- `schemars_derive@0.8.22`
 - `scopeguard@1.2.0`
 - `semver@1.0.28`
-- `serde-untagged@0.1.9`
-- `serde@1.0.229`
 - `serde_core@1.0.229`
-- `serde_derive@1.0.229`
 - `serde_derive_internals@0.29.1`
+- `serde_derive@1.0.229`
 - `serde_json@1.0.151`
 - `serde_repr@0.1.21`
 - `serde_spanned@0.6.9`
 - `serde_spanned@1.1.1`
-- `serde_with@3.22.0`
 - `serde_with_macros@3.22.0`
+- `serde_with@3.22.0`
+- `serde-untagged@0.1.9`
+- `serde@1.0.229`
 - `serialize-to-javascript-impl@0.1.2`
 - `serialize-to-javascript@0.1.2`
 - `servo_arc@0.4.3`
@@ -943,8 +950,8 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `soup3-sys@0.5.0`
 - `soup3@0.5.0`
 - `stable_deref_trait@1.2.1`
-- `string_cache@0.9.0`
 - `string_cache_codegen@0.6.1`
+- `string_cache@0.9.0`
 - `strsim@0.11.1`
 - `swift-rs@1.0.7`
 - `syn@1.0.109`
@@ -967,9 +974,6 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `tinyvec_macros@0.1.1`
 - `tokio-util@0.7.19`
 - `tokio@1.53.1`
-- `toml@0.8.2`
-- `toml@0.9.12+spec-1.1.0`
-- `toml@1.1.4+spec-1.1.0`
 - `toml_datetime@0.6.3`
 - `toml_datetime@0.7.5+spec-1.1.0`
 - `toml_datetime@1.1.1+spec-1.1.0`
@@ -978,6 +982,9 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `toml_edit@0.25.13+spec-1.1.0`
 - `toml_parser@1.1.3+spec-1.1.0`
 - `toml_writer@1.1.2+spec-1.1.0`
+- `toml@0.8.2`
+- `toml@0.9.12+spec-1.1.0`
+- `toml@1.1.4+spec-1.1.0`
 - `tower-http@0.6.11`
 - `tower-layer@0.3.3`
 - `tower-service@0.3.3`
@@ -991,6 +998,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `typenum@1.20.1`
 - `uds_windows@1.2.1`
 - `unicode-segmentation@1.13.3`
+- `ureq@2.12.1`
 - `url@2.5.8`
 - `urlpattern@0.3.0`
 - `version-compare@0.2.1`
@@ -1003,36 +1011,13 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `wasm-bindgen-shared@0.2.127`
 - `wasm-bindgen@0.2.127`
 - `wasm-streams@0.5.0`
-- `web-sys@0.3.104`
 - `web_atoms@0.2.6`
+- `web-sys@0.3.104`
 - `webkit2gtk-sys@2.0.2`
 - `webkit2gtk@2.0.2`
 - `webview2-com-macros@0.8.1`
 - `webview2-com-sys@0.38.2`
 - `webview2-com@0.38.2`
-- `windows-collections@0.2.0`
-- `windows-core@0.61.2`
-- `windows-core@0.62.2`
-- `windows-future@0.2.1`
-- `windows-implement@0.60.2`
-- `windows-interface@0.59.3`
-- `windows-link@0.1.3`
-- `windows-link@0.2.1`
-- `windows-numerics@0.2.0`
-- `windows-result@0.3.4`
-- `windows-result@0.4.1`
-- `windows-strings@0.4.2`
-- `windows-strings@0.5.1`
-- `windows-sys@0.45.0`
-- `windows-sys@0.59.0`
-- `windows-sys@0.60.2`
-- `windows-sys@0.61.2`
-- `windows-targets@0.42.2`
-- `windows-targets@0.52.6`
-- `windows-targets@0.53.5`
-- `windows-threading@0.1.0`
-- `windows-version@0.1.7`
-- `windows@0.61.3`
 - `windows_aarch64_gnullvm@0.42.2`
 - `windows_aarch64_gnullvm@0.52.6`
 - `windows_aarch64_gnullvm@0.53.1`
@@ -1056,22 +1041,46 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `windows_x86_64_msvc@0.42.2`
 - `windows_x86_64_msvc@0.52.6`
 - `windows_x86_64_msvc@0.53.1`
+- `windows-collections@0.2.0`
+- `windows-core@0.61.2`
+- `windows-core@0.62.2`
+- `windows-future@0.2.1`
+- `windows-implement@0.60.2`
+- `windows-interface@0.59.3`
+- `windows-link@0.1.3`
+- `windows-link@0.2.1`
+- `windows-numerics@0.2.0`
+- `windows-result@0.3.4`
+- `windows-result@0.4.1`
+- `windows-strings@0.4.2`
+- `windows-strings@0.5.1`
+- `windows-sys@0.45.0`
+- `windows-sys@0.52.0`
+- `windows-sys@0.59.0`
+- `windows-sys@0.60.2`
+- `windows-sys@0.61.2`
+- `windows-targets@0.42.2`
+- `windows-targets@0.52.6`
+- `windows-targets@0.53.5`
+- `windows-threading@0.1.0`
+- `windows-version@0.1.7`
+- `windows@0.61.3`
 - `winnow@0.5.40`
 - `winnow@0.7.15`
 - `winnow@1.0.4`
 - `winreg@0.55.0`
 - `x11-dl@2.21.0`
 - `x11@2.21.0`
-- `zbus@5.19.0`
 - `zbus_macros@5.19.0`
 - `zbus_names@4.3.4`
+- `zbus@5.19.0`
 - `zcheapstr@1.1.0`
 - `zmij@1.0.23`
-- `zvariant@5.15.0`
 - `zvariant_derive@5.15.0`
 - `zvariant_utils@4.2.0`
+- `zvariant@5.15.0`
 
-### Apache-2.0（49）
+### Apache-2.0（51）
 
 - `async-channel@2.5.0`
 - `async-executor@1.14.0`
@@ -1108,6 +1117,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `portable-atomic-util@0.2.7`
 - `portable-atomic@1.15.0`
 - `rustc-hash@2.1.3`
+- `rustls@0.23.46`
 - `sync_wrapper@1.0.2`
 - `tao@0.35.3`
 - `tauri-build@2.6.3`
@@ -1120,8 +1130,10 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `tauri@2.11.5`
 - `utf8_iter@1.0.4`
 - `uuid@1.24.1`
+- `velopack@1.3.39-g8d2844f`
 - `window-vibrancy@0.6.0`
 - `wry@0.55.1`
+- `zeroize@1.9.1`
 
 ### MIT/Apache-2.0（18）
 
@@ -1148,10 +1160,10 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 
 - `icu_collections@2.3.0`
 - `icu_locale_core@2.3.0`
-- `icu_normalizer@2.3.0`
 - `icu_normalizer_data@2.3.0`
-- `icu_properties@2.3.0`
+- `icu_normalizer@2.3.0`
 - `icu_properties_data@2.3.0`
+- `icu_properties@2.3.0`
 - `icu_provider@2.3.0`
 - `litemap@0.8.3`
 - `potential_utf@0.1.6`
@@ -1207,6 +1219,14 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `wasip2@1.0.4+wasi-0.2.12`
 - `wit-bindgen@0.57.1`
 
+### BSD-3-Clause（5）
+
+- `alloc-no-stdlib@2.0.4`
+- `alloc-stdlib@0.2.4`
+- `num_enum_derive@0.7.6`
+- `num_enum@0.7.6`
+- `subtle@2.6.1`
+
 ### MPL-2.0（5）
 
 - `cssparser-macros@0.6.1`
@@ -1215,18 +1235,22 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `option-ext@0.2.0`
 - `selectors@0.36.1`
 
-### BSD-3-Clause（4）
-
-- `alloc-no-stdlib@2.0.4`
-- `alloc-stdlib@0.2.4`
-- `num_enum@0.7.6`
-- `num_enum_derive@0.7.6`
-
 ### Apache-2.0/MIT（3）
 
 - `cesu8@1.1.0`
 - `dbus@0.9.12`
 - `libdbus-sys@0.2.7`
+
+### ISC（3）
+
+- `libloading@0.7.4`
+- `rustls-webpki@0.103.15`
+- `untrusted@0.9.0`
+
+### CDLA-Permissive-2.0（2）
+
+- `webpki-roots@0.26.11`
+- `webpki-roots@1.0.9`
 
 ### Unlicense/MIT（2）
 
@@ -1245,6 +1269,10 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 
 - `fnv@1.0.7`
 
+### Apache-2.0 AND ISC（1）
+
+- `ring@0.17.14`
+
 ### Apache-2.0 AND MIT（1）
 
 - `dpi@0.1.2`
@@ -1260,10 +1288,6 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 ### CC0-1.0（1）
 
 - `dunce@1.0.5`
-
-### ISC（1）
-
-- `libloading@0.7.4`
 
 ## 专有组件
 

@@ -105,9 +105,18 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     token: 'session-token',
     fetchImpl: async (url, init) => {
       const { pathname } = new URL(url)
+      authHeaders.push(init.headers.authorization)
+      if (pathname.endsWith('/attachment/upload')) {
+        const index = calls.filter(([p]) => p.endsWith('/attachment/upload')).length + 1
+        calls.push([pathname, { multipart: true }])
+        return Response.json({
+          id: index,
+          attachmentRef: 'mention://attachment/' + index + '.' + ['png', 'md', 'zip'][index - 1],
+          filename: ['t5-preview.png', 't5-export.md', 't5-download.zip'][index - 1],
+        })
+      }
       const body = JSON.parse(init.body)
       calls.push([pathname, body])
-      authHeaders.push(init.headers.authorization)
       if (pathname.endsWith('/modelProvider/create'))
         return Response.json({ id: 4 + calls.filter(([p]) => p.endsWith('/modelProvider/create')).length, name: body.name })
       if (pathname.endsWith('/agent/create'))
@@ -132,6 +141,7 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     fixtureRepoRoot: '/fixture/repo',
     providerConfigs,
     taskTitle: '验收：智能体分配原子操作',
+    externalLinkUrl: 'http://127.0.0.1:41003/',
   })
 
   assert.deepEqual(seeded, {
@@ -168,6 +178,9 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     'task/create',
     'task/create',
     'task/setPinned',
+    'attachment/upload',
+    'attachment/upload',
+    'attachment/upload',
     'comment/create',
     'task/create',
     'task/close',
@@ -212,6 +225,21 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
   assert.equal(commentBody.taskId, 12)
   assert.match(commentBody.content, /mention:\/\/agent\/1/)
   assert.match(commentBody.content, /mention:\/\/agent\/2/)
+  const pinnedComment = calls.filter(([pathname]) => pathname.endsWith('/comment/create'))[1]
+  assert.match(pinnedComment[1].content, /\[t5-link\]\(http:\/\/127\.0\.0\.1:41003\/\)/)
+})
+
+test('seedManualAcceptance rejects a missing externalLinkUrl', async () => {
+  await assert.rejects(
+    () =>
+      seedManualAcceptance({
+        client: {},
+        computerId: 3,
+        fixtureRepoRoot: '/fixture/repo',
+        providerConfigs,
+      }),
+    /externalLinkUrl/,
+  )
 })
 
 test('seedManualAcceptance output never contains provider values', async () => {
@@ -221,6 +249,13 @@ test('seedManualAcceptance output never contains provider values', async () => {
     token: 'session-token',
     fetchImpl: async (url, init) => {
       const { pathname } = new URL(url)
+      if (pathname.endsWith('/attachment/upload')) {
+        const index = calls.filter(([p]) => p.endsWith('/attachment/upload')).length + 1
+        return Response.json({
+          id: index,
+          attachmentRef: 'mention://attachment/' + index + '.' + ['png', 'md', 'zip'][index - 1],
+        })
+      }
       const body = JSON.parse(init.body)
       if (pathname.endsWith('/modelProvider/create'))
         return Response.json({ id: 5, ...body })
@@ -245,6 +280,7 @@ test('seedManualAcceptance output never contains provider values', async () => {
     computerId: 3,
     fixtureRepoRoot: '/fixture/repo',
     providerConfigs: providerConfigs.map((config) => ({ ...config, apiKey: sentinelSecret })),
+    externalLinkUrl: 'http://127.0.0.1:41003/',
   })
   calls.push(JSON.stringify(seeded))
   for (const call of calls) {

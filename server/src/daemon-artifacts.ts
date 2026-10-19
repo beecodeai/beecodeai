@@ -14,6 +14,15 @@ export function resolveServerArtifactsDir(): string {
   return value ? value : DEFAULT_SERVER_ARTIFACTS_DIR
 }
 
+/** Linux 平台包内 Rust host（beecodeai-desktop）的构建审计（additive）。 */
+const desktopAuditSchema = z.object({
+  file: z.string(),
+  sha256: z.string(),
+  size: z.number(),
+  buildId: z.string(),
+  arch: z.string(),
+})
+
 const artifactTargetSchema = z.object({
   target: z.string(),
   platform: z.string(),
@@ -23,6 +32,7 @@ const artifactTargetSchema = z.object({
   format: z.string(),
   sha256: z.string(),
   size: z.number(),
+  desktop: desktopAuditSchema.optional(),
 })
 
 const artifactAppSchema = z.object({

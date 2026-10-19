@@ -12,6 +12,7 @@ daemon/desktop/host-protocol/target/
 daemon/desktop/src-tauri/binaries/
 daemon/desktop/src-tauri/gen/
 daemon/desktop/.cargo-cache-user/
+daemon/desktop/.toolchain/
 
 # 测试与覆盖率
 coverage/
@@ -30,7 +31,7 @@ tmp/
 data/
 .codebuddy/
 
-/artifacts/p2-acceptance-*.json
+/artifacts/
 proposals/
 
 # Playwright CLI session

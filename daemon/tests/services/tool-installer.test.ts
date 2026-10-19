@@ -1,11 +1,16 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import { LoginShellCommandError } from '../../src/services/login-shell'
 import {
+  CODEBUDDY_CLI_VERSION,
   NODE_VERSION,
   nodeInstallCommand,
   ToolInstaller,
   type ToolInstallerDependencies,
 } from '../../src/services/tool-installer'
+
+const daemonRoot = fileURLToPath(new URL('../..', import.meta.url))
 
 function createDependencies(
   overrides: Partial<ToolInstallerDependencies> = {},
@@ -114,7 +119,7 @@ describe('ToolInstaller', () => {
     expect(vi.mocked(dependencies.run).mock.calls[0]?.[0]).toContain('"$HOME/.local/bin"')
     expect(dependencies.run).toHaveBeenNthCalledWith(
       2,
-      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force @tencent-ai/codebuddy-code@latest',
+      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force @tencent-ai/codebuddy-code@2.168.2',
       expect.any(Object),
       'codebuddy install',
       expect.any(Function),
@@ -130,7 +135,7 @@ describe('ToolInstaller', () => {
 
     expect(dependencies.run).toHaveBeenCalledTimes(1)
     expect(dependencies.run).toHaveBeenCalledWith(
-      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force @tencent-ai/codebuddy-code@latest',
+      'npm install --global --prefix "$HOME/.local" --registry=https://registry.npmmirror.com --force @tencent-ai/codebuddy-code@2.168.2',
       expect.any(Object),
       'codebuddy install',
       expect.any(Function),
@@ -454,6 +459,24 @@ describe('ToolInstaller', () => {
       expect.any(Object),
       'claude latest version',
     )
+  })
+
+  it('uses the pinned CodeBuddy CLI version without querying npm latest', async () => {
+    const runCapture = vi.fn(async () => {
+      throw new Error('should not query npm for a pinned runtime')
+    })
+    const installer = new ToolInstaller(createDependencies({ runCapture }))
+
+    await expect(installer.latestVersion('codebuddy')).resolves.toBe('2.168.2')
+    expect(runCapture).not.toHaveBeenCalled()
+  })
+
+  it('keeps the pinned CodeBuddy CLI version in sync with the SDK bundled CLI', () => {
+    const bundled = JSON.parse(
+      readFileSync(`${daemonRoot}/node_modules/@tencent-ai/agent-sdk/cli/package.json`, 'utf8'),
+    ) as { version: string }
+
+    expect(CODEBUDDY_CLI_VERSION).toBe(bundled.version)
   })
 
   it('re-reads the latest version after the short success TTL', async () => {

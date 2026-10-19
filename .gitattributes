@@ -1,2 +1,4 @@
 # git archive / 平台导出 tarball 时把 $Format:%H$ 展开成 commit，供无 .git 的源码构建使用。
 git-commit.txt export-subst
+# Windows 批处理必须 CRLF：LF 会让 cmd.exe 拆坏多行 if/括号块（run.cmd 实测）。
+*.cmd text eol=crlf

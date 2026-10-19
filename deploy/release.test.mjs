@@ -36,10 +36,38 @@ function write(path, content) {
 
 function targetFixtures() {
 	return [
-		{ target: "linux-x64", platform: "linux", arch: "x64", file: "beecodeai-linux-x64.tar.gz", format: "tar.gz" },
-		{ target: "linux-arm64", platform: "linux", arch: "arm64", file: "beecodeai-linux-arm64.tar.gz", format: "tar.gz" },
-		{ target: "macos-x64", platform: "macos", arch: "x64", file: "beecodeai-macos-x64.zip", format: "zip" },
-		{ target: "macos-arm64", platform: "macos", arch: "arm64", file: "beecodeai-macos-arm64.zip", format: "zip" },
+		{
+			target: "linux-x64",
+			platform: "linux",
+			arch: "x64",
+			file: "beecodeai-linux-x64.tar.gz",
+			format: "tar.gz",
+			desktop: { file: "beecodeai-desktop", sha256: "0".repeat(64), size: 1, buildId, arch: "x64" },
+		},
+		{
+			target: "linux-arm64",
+			platform: "linux",
+			arch: "arm64",
+			file: "beecodeai-linux-arm64.tar.gz",
+			format: "tar.gz",
+			desktop: { file: "beecodeai-desktop", sha256: "0".repeat(64), size: 1, buildId, arch: "arm64" },
+		},
+		{
+			target: "macos-x64",
+			platform: "macos",
+			arch: "x64",
+			file: "beecodeai-macos-x64.zip",
+			format: "zip",
+			desktop: { file: "beecodeai-desktop", sha256: "0".repeat(64), size: 1, buildId, arch: "x64" },
+		},
+		{
+			target: "macos-arm64",
+			platform: "macos",
+			arch: "arm64",
+			file: "beecodeai-macos-arm64.zip",
+			format: "zip",
+			desktop: { file: "beecodeai-desktop", sha256: "0".repeat(64), size: 1, buildId, arch: "arm64" },
+		},
 		{ target: "windows-x64", platform: "windows", arch: "x64", file: "beecodeai-windows-x64.exe", format: "raw" },
 		{
 			target: "windows-x64-setup",
@@ -77,6 +105,33 @@ function createDist(root) {
 			size: statSync(filePath).size,
 		};
 	});
+	const windowsSetup = targets.find((entry) => entry.target === "windows-x64-setup");
+	if (windowsSetup) {
+		const feedDir = join(daemonDir, "desktop-feed");
+		mkdirSync(feedDir, { recursive: true });
+		const nupkgName = "BeeCodeAI-Desktop-v7-1.20261018.112352-full.nupkg";
+		writeFileSync(join(feedDir, "releases.win.json"), "{}\n");
+		writeFileSync(join(feedDir, nupkgName), "nupkg\n");
+		windowsSetup.deployment = "v7";
+		windowsSetup.packId = "BeeCodeAI-Desktop-v7";
+		windowsSetup.packVersion = "1.20261018.112352";
+		windowsSetup.vpkVersion = "1.3.39-g8d2844f";
+		windowsSetup.feed = {
+			channel: "win",
+			files: [
+				{
+					file: "releases.win.json",
+					sha256: sha256(join(feedDir, "releases.win.json")),
+					size: statSync(join(feedDir, "releases.win.json")).size,
+				},
+				{
+					file: nupkgName,
+					sha256: sha256(join(feedDir, nupkgName)),
+					size: statSync(join(feedDir, nupkgName)).size,
+				},
+			],
+		};
+	}
 	const tools = toolFixtures().map((entry) => {
 		const filePath = join(daemonDir, entry.file);
 		writeFileSync(filePath, "tea:" + entry.platform + "-" + entry.arch + "\n");
@@ -88,6 +143,7 @@ function createDist(root) {
 			size: statSync(filePath).size,
 		};
 	});
+
 	write(
 		join(daemonDir, "metadata.json"),
 		JSON.stringify(
@@ -214,6 +270,11 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 		"tea-0.16.0-linux-arm64",
 		"tea-0.16.0-windows-amd64.exe",
 	]);
+	const desktopFeed = join(bundle, "server-artifacts", "desktop", "v7");
+	assert.deepEqual(readdirSync(desktopFeed).sort(), [
+		"BeeCodeAI-Desktop-v7-1.20261018.112352-full.nupkg",
+		"releases.win.json",
+	]);
 	const metadata = JSON.parse(readFileSync(join(artifacts, "metadata.json"), "utf8"));
 	assert.equal(metadata.schemaVersion, 1);
 	assert.equal(metadata.buildId, buildId);
@@ -269,6 +330,17 @@ test("fails when the T2 deploy.sh is missing", () => {
 	assert.throws(
 		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} }),
 		/deploy\/enterprise\/deploy\.sh is required/,
+	);
+});
+
+test("rejects a corrupted desktop feed", () => {
+	const distDir = prepare();
+	const feedDir = join(distDir, "daemon", "desktop-feed");
+	const nupkg = readdirSync(feedDir).find((name) => name.endsWith("-full.nupkg"));
+	writeFileSync(join(feedDir, nupkg), "corrupted\n");
+	assert.throws(
+		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} }),
+		/desktop feed mismatch/,
 	);
 });
 

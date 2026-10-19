@@ -109,4 +109,58 @@ describe('Linux daemon service', () => {
 
     await expect(service.start()).rejects.toThrow(/请先执行 beecodeai daemon install/)
   })
+
+  it('uninstalls the unit and skips disable when the unit file is already gone', async () => {
+    const calls: string[] = []
+    const service = new LinuxDaemonService(undefined, {
+      executablePath: '/usr/local/bin/beecodeai',
+      deployment: 'v6',
+      writeUnit: async () => undefined,
+      runSystemctl: async () => undefined,
+      runSudo: async (args) => {
+        calls.push(args.join(' '))
+      },
+      removeUnit: async () => {
+        calls.push('remove')
+      },
+      readActive: async () => false,
+      runJournalctl: async () => undefined,
+      unitExists: async () => true,
+    })
+
+    await expect(service.uninstall()).resolves.toEqual({
+      service: 'beecodeai-daemon-v6',
+      active: false,
+    })
+    expect(calls).toEqual([
+      'systemctl disable --now beecodeai-daemon-v6',
+      'remove',
+      'systemctl daemon-reload',
+    ])
+  })
+
+  it('uninstalls idempotently when the unit file no longer exists', async () => {
+    const calls: string[] = []
+    const service = new LinuxDaemonService(undefined, {
+      executablePath: '/usr/local/bin/beecodeai',
+      deployment: 'v6',
+      writeUnit: async () => undefined,
+      runSystemctl: async () => undefined,
+      runSudo: async (args) => {
+        calls.push(args.join(' '))
+      },
+      removeUnit: async () => {
+        calls.push('remove')
+      },
+      readActive: async () => false,
+      runJournalctl: async () => undefined,
+      unitExists: async () => false,
+    })
+
+    await expect(service.uninstall()).resolves.toEqual({
+      service: 'beecodeai-daemon-v6',
+      active: false,
+    })
+    expect(calls).toEqual(['remove', 'systemctl daemon-reload'])
+  })
 })

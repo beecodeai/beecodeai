@@ -322,7 +322,7 @@ daemon logs 实际读取：
     /usr/local/libexec/beecodeai-host-<代号>/beecodeai       # root host 副本（不随远程升级替换）
     /etc/beecodeai/beecodeai-host-<代号>.json                # root-owned 连接事实副本（0600）
 
-host 以 root 运行、每 10s 跑一次 daemon host --data-root ~/.beecodeai-<代号>；daemon 以安装用户运行。
+host 以 root 运行、每 10s 跑一次 beecodeai-desktop --daemon-host --data-root ~/.beecodeai-<代号>（cwd=dataRoot）；daemon 以安装用户运行。
 
     launchctl print system/com.beecodeai.host.<代号>                # 查看 host（RunAtLoad / StartInterval / 无 KeepAlive）
     launchctl print system/com.beecodeai.daemon.<代号>              # 查看 daemon
@@ -337,16 +337,20 @@ Windows 没有独立 root host 进程，也没有 systemd/launchd：host 就是�
 
 本部署文件（Windows；安装用户 = 当前登录用户）：
 
-    %LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai.exe            # daemon 二进制（升级只替换它）
-    %LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai-desktop.exe    # native host（固定不升级）
-    %LOCALAPPDATA%\BeeCodeAI-<代号>\logs\daemon.log          # daemon 与 host 共用日志（排障入口）
-    %LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai.exe.bak        # 升级中未提交二进制（成功/回滚后删除）
-    %LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai-task.xml.bak   # 升级前旧 Task 定义（仅按需重注册时存在）
-    %LOCALAPPDATA%\BeeCodeAI-<代号>\.beecodeai-upgrade-*     # 升级临时目录（每次收尾清理）
+    %LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe  # native host（Velopack current，随桌面更新替换）
+    %LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\packages\                     # 已下载 nupkg
+    %LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\Update.exe                    # Velopack 更新器
+    %LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\daemon\beecodeai.exe  # daemon seed（首装复制来源）
+    %LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai.exe                         # daemon 二进制（hostSync 只替换它）
+    %LOCALAPPDATA%\BeeCodeAI-<代号>\deployment                            # 部署代号标记（无 BOM/换行）
+    %LOCALAPPDATA%\BeeCodeAI-<代号>\logs\daemon.log                       # daemon 与 host 共用日志（排障入口）
+    %LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai.exe.bak                     # 升级中未提交二进制（成功/回滚后删除）
+    %LOCALAPPDATA%\BeeCodeAI-<代号>\beecodeai-task.xml.bak                # 升级前旧 Task 定义（仅按需重注册时存在）
+    %LOCALAPPDATA%\BeeCodeAI-<代号>\.beecodeai-upgrade-*                  # 升级临时目录（每次收尾清理）
     %USERPROFILE%\.beecodeai-<代号>\daemon-config.json    # 连接配置（含 token）
     %USERPROFILE%\.beecodeai-<代号>\daemon.runtime.json   # 运行期端口（无 secret）
 
-Scheduled Task：名称 BeeCodeAI Daemon <代号>；动作 beecodeai-desktop.exe --daemon-host；触发 AtLogOn；当前用户、LogonType Interactive、RunLevel Limited（不需要管理员）。Task 定义唯一来源是 beecodeai.exe daemon inspect --data-root %USERPROFILE%\.beecodeai-<代号> --json 的 service.content。
+Scheduled Task：名称 BeeCodeAI Daemon <代号>；动作 %LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe --daemon-host；触发 AtLogOn；当前用户、LogonType Interactive、RunLevel Limited（不需要管理员）。Task 定义唯一来源是 beecodeai.exe daemon inspect --data-root %USERPROFILE%\.beecodeai-<代号> --json 的 service.content。
 
 重跑 Setup 或 `daemon install` 时，若同名 Scheduled Task 的动作/参数与实际安装目录不一致（例如指向旧 root 的残留 task），CLI 会先停止该任务、再按当前安装目录重新注册；定义一致则不重复注册。`daemon install` 的 JSON 结果中 `taskRegistered` 表示本次是否注册/重注册了 Scheduled Task。
 

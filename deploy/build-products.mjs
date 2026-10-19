@@ -5,6 +5,7 @@ import {
 	cpSync,
 	createReadStream,
 	createWriteStream,
+	existsSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -160,6 +161,7 @@ export function buildWindowsDesktop(context, deployment, rawDir) {
 		);
 	return {
 		windowsSetupPath: join(windowsOutput, "beecodeai-windows-x64-setup.exe"),
+		windowsDesktopFeedDir: join(windowsOutput, "desktop-feed"),
 		windowsDesktopPath: join(
 			repoRoot,
 			"daemon",
@@ -174,6 +176,299 @@ export function buildWindowsDesktop(context, deployment, rawDir) {
 	};
 }
 
+/** Linux host 目标 → cargo zigbuild 交叉三元组；host 与 daemon 打进同一个平台包。 */
+export const LINUX_HOST_TARGETS = Object.freeze({
+	"linux-x64": { triple: "x86_64-unknown-linux-gnu", arch: "x64" },
+	"linux-arm64": { triple: "aarch64-unknown-linux-gnu", arch: "arm64" },
+});
+
+const hostBinaryName = "beecodeai-desktop";
+
+/** macOS host 目标 → cargo zigbuild 交叉三元组；minos 固定 13.0（与现网一致）。 */
+export const MACOS_HOST_TARGETS = Object.freeze({
+	"macos-x64": { triple: "x86_64-apple-darwin", arch: "x64" },
+	"macos-arm64": { triple: "aarch64-apple-darwin", arch: "arm64" },
+});
+
+const MACOS_DEPLOYMENT_TARGET = "13.0";
+/** 能产出 LC_BUILD_VERSION minos=13.0 的 zig：默认 cargo-zigbuild 会走 python-ziglang 0.17（minos 15.0）。 */
+const REQUIRED_ZIG_PREFIX = "0.15.";
+
+/** zig 命令来源：BEECODEAI_ZIG / CARGO_ZIGBUILD_ZIG_COMMAND / PATH zig；不硬编码本机路径。 */
+export function resolveMacosZig(spawn = spawnSync) {
+	// BEECODEAI_ZIG 是用户显式指定，优先于 cargo-zigbuild 约定的 CARGO_ZIGBUILD_ZIG_COMMAND。
+	const explicit =
+		process.env.BEECODEAI_ZIG?.trim() || process.env.CARGO_ZIGBUILD_ZIG_COMMAND?.trim();
+	if (explicit) return explicit;
+	const located = spawn("which", ["zig"], { encoding: "utf8" });
+	if (located.error || located.status !== 0 || !located.stdout.trim()) {
+		throw new Error(
+			"macOS host build requires zig 0.15.x; set BEECODEAI_ZIG or CARGO_ZIGBUILD_ZIG_COMMAND (see docs/release-build.md)",
+		);
+	}
+	return located.stdout.trim();
+}
+
+function assertZigVersion(command, spawn) {
+	const result = spawn(command, ["version"], { encoding: "utf8" });
+	if (result.error || result.status !== 0) {
+		throw new Error(`macOS host build could not run zig (${command}); install zig 0.15.x`);
+	}
+	const version = result.stdout.trim();
+	if (!version.startsWith(REQUIRED_ZIG_PREFIX)) {
+		throw new Error(
+			`macOS host build requires zig ${REQUIRED_ZIG_PREFIX}x (got ${version}); default cargo-zigbuild python-ziglang produces minos 15.0`,
+		);
+	}
+	return version;
+}
+
+/** macOS host 前置：cargo-zigbuild + zig 0.15.x + rust apple target；缺失明确失败。 */
+export function assertMacosHostToolchain(targets, spawn = spawnSync) {
+	if (!commandSucceeds(spawn, "cargo-zigbuild", ["--version"])) {
+		throw new Error("macOS host build requires cargo-zigbuild");
+	}
+	const zig = resolveMacosZig(spawn);
+	assertZigVersion(zig, spawn);
+	for (const triple of [
+		...new Set(targets.map((target) => MACOS_HOST_TARGETS[target]?.triple).filter(Boolean)),
+	]) {
+		if (!rustTargetInstalled(spawn, triple)) {
+			throw new Error(
+				`macOS host build requires rust target ${triple}; run \`rustup target add ${triple}\``,
+			);
+		}
+	}
+	return zig;
+}
+
+function assertMacosHostArchitecture(binaryPath, arch) {
+	const result = spawnSync("file", ["-b", binaryPath], { encoding: "utf8" });
+	if (result.error || result.status !== 0) {
+		throw new Error(`Cannot verify macOS host architecture: file unavailable for ${binaryPath}`);
+	}
+	const described = result.stdout.trim();
+	const expected = arch === "arm64" ? "arm64" : "x86_64";
+	if (!described.includes("Mach-O") || !described.includes(expected)) {
+		throw new Error(
+			`macOS host architecture mismatch: ${binaryPath} is "${described}", expected ${expected}`,
+		);
+	}
+}
+
+function auditMacosHost(context, binaryPath, target, arch) {
+	const bytes = readFileSync(binaryPath);
+	if (!bytes.includes(Buffer.from(context.buildId))) {
+		throw new Error(
+			`macOS host ${target} does not embed Build ID ${context.buildId}; check BEECODEAI_BUILD_ID injection`,
+		);
+	}
+	assertMacosHostArchitecture(binaryPath, arch);
+	return {
+		buildId: context.buildId,
+		arch,
+		file: hostBinaryName,
+		sha256: sha256(binaryPath),
+		size: bytes.length,
+	};
+}
+
+/**
+ * 为 macos-x64 / macos-arm64 构建 Rust host（beecodeai-desktop，headless）。前置（cargo-zigbuild /
+ * zig 0.15.x / rust target）缺失明确失败；minos 由 macbook 上的 otool/vtool 断言 13.0。
+ */
+export function buildMacHosts(context, targets = Object.keys(MACOS_HOST_TARGETS)) {
+	const selected = targets.filter((target) => Object.hasOwn(MACOS_HOST_TARGETS, target));
+	const desktopByTarget = {};
+	if (selected.length === 0) return desktopByTarget;
+	const zig = assertMacosHostToolchain(selected);
+	for (const target of selected) {
+		const { triple, arch } = MACOS_HOST_TARGETS[target];
+		const cwd = join(repoRoot, "daemon", "desktop", "src-tauri");
+		run("cargo", ["zigbuild", "--target", triple, "--release", "--no-default-features"], {
+			cwd,
+			env: {
+				...process.env,
+				BEECODEAI_BUILD_ID: context.buildId,
+				MACOSX_DEPLOYMENT_TARGET: MACOS_DEPLOYMENT_TARGET,
+				CARGO_ZIGBUILD_ZIG_COMMAND: zig,
+			},
+		});
+		const binaryPath = join(cwd, "target", triple, "release", hostBinaryName);
+		if (!existsSync(binaryPath)) {
+			throw new Error(`macOS host build did not produce ${binaryPath}`);
+		}
+		desktopByTarget[target] = {
+			binaryPath,
+			audit: auditMacosHost(context, binaryPath, target, arch),
+		};
+	}
+	return desktopByTarget;
+}
+
+
+function commandSucceeds(spawn, command, args) {
+	const result = spawn(command, args, { stdio: "ignore" });
+	return !result.error && result.status === 0;
+}
+
+function rustTargetInstalled(spawn, triple) {
+	const rustup = spawn("rustup", ["target", "list", "--installed"], {
+		encoding: "utf8",
+	});
+	if (!rustup.error && rustup.status === 0) {
+		return rustup.stdout.split(/\r?\n/).some((line) => line.trim() === triple);
+	}
+	const sysroot = spawn("rustc", ["--print", "sysroot"], { encoding: "utf8" });
+	if (sysroot.error || sysroot.status !== 0) return false;
+	return existsSync(join(sysroot.stdout.trim(), "lib", "rustlib", triple, "lib"));
+}
+
+/** 前置缺失就明确失败：不静默跳过 host，避免产出缺 beecodeai-desktop 的包。 */
+export function assertLinuxHostToolchain(targets, spawn = spawnSync) {
+	if (!commandSucceeds(spawn, "cargo-zigbuild", ["--version"])) {
+		throw new Error(
+			"Linux host build requires cargo-zigbuild; install it before building Linux daemon targets",
+		);
+	}
+	if (!commandSucceeds(spawn, "zig", ["version"])) {
+		throw new Error(
+			"Linux host build requires zig (cargo-zigbuild uses it as linker); install zig and put it on PATH",
+		);
+	}
+	const triples = [
+		...new Set(
+			targets
+				.map((target) => LINUX_HOST_TARGETS[target]?.triple)
+				.filter(Boolean),
+		),
+	];
+	for (const triple of triples) {
+		if (!rustTargetInstalled(spawn, triple)) {
+			throw new Error(
+				`Linux host build requires rust target ${triple}; run \`rustup target add ${triple}\``,
+			);
+		}
+	}
+}
+
+function assertLinuxHostArchitecture(binaryPath, arch) {
+	let verified = false;
+	// 强制英文输出：binutils 在非英文 locale 下会把 "Machine:" 本地化，导致解析为空。
+	const localeEnv = { ...process.env, LC_ALL: "C", LANG: "C" };
+	const fileResult = spawnSync("file", ["-b", binaryPath], {
+		encoding: "utf8",
+		env: localeEnv,
+	});
+	if (!fileResult.error && fileResult.status === 0) {
+		const described = fileResult.stdout.trim();
+		const expected =
+			arch === "arm64" ? ["aarch64", "ARM64"] : ["x86-64", "x86_64"];
+		if (!expected.some((needle) => described.includes(needle))) {
+			throw new Error(
+				`Linux host architecture mismatch: ${binaryPath} is "${described}", expected ${arch}`,
+			);
+		}
+		verified = true;
+	}
+	const readelfResult = spawnSync("readelf", ["-h", binaryPath], {
+		encoding: "utf8",
+		env: localeEnv,
+	});
+	if (!readelfResult.error && readelfResult.status === 0) {
+		const machine = /Machine:\s*(.+)/.exec(readelfResult.stdout)?.[1]?.trim() ?? "";
+		// 解析不到 Machine 行时不据此抛错；file 已验证通过时不因本地化误报。
+		if (machine) {
+			const expected = arch === "arm64" ? "AArch64" : "X86-64";
+			if (!machine.includes(expected)) {
+				throw new Error(
+					`Linux host architecture mismatch via readelf: "${machine}", expected ${expected}`,
+				);
+			}
+			verified = true;
+		}
+	}
+	if (!verified) {
+		throw new Error(
+			`Cannot verify Linux host architecture: neither file nor readelf available for ${binaryPath}`,
+		);
+	}
+}
+
+function auditLinuxHost(context, binaryPath, target, arch) {
+	const bytes = readFileSync(binaryPath);
+	if (!bytes.includes(Buffer.from(context.buildId))) {
+		throw new Error(
+			`Linux host ${target} does not embed Build ID ${context.buildId}; check BEECODEAI_BUILD_ID injection`,
+		);
+	}
+	if (process.platform === "linux" && process.arch === arch) {
+		const reported = execFileSync(binaryPath, ["--build-id"], {
+			encoding: "utf8",
+		}).trim();
+		if (reported !== context.buildId) {
+			throw new Error(
+				`Linux host ${target} reported Build ID ${reported}, expected ${context.buildId}`,
+			);
+		}
+	} else {
+		assertLinuxHostArchitecture(binaryPath, arch);
+	}
+	return {
+		buildId: context.buildId,
+		arch,
+		file: hostBinaryName,
+		sha256: sha256(binaryPath),
+		size: bytes.length,
+	};
+}
+
+/**
+ * 为 linux-x64 / linux-arm64 构建 Rust host（beecodeai-desktop，headless），返回
+ * `target → { binaryPath, audit }`。前置（cargo-zigbuild / zig / rust target）缺失时明确失败。
+ */
+export function buildLinuxHosts(
+	context,
+	targets = Object.keys(LINUX_HOST_TARGETS),
+) {
+	const selected = targets.filter((target) =>
+		Object.hasOwn(LINUX_HOST_TARGETS, target),
+	);
+	const desktopByTarget = {};
+	if (selected.length === 0) return desktopByTarget;
+	assertLinuxHostToolchain(selected);
+	for (const target of selected) {
+		const { triple, arch } = LINUX_HOST_TARGETS[target];
+		const cwd = join(repoRoot, "daemon", "desktop", "src-tauri");
+		run(
+			"cargo",
+			[
+				"zigbuild",
+				"--target",
+				triple,
+				"--release",
+				"--no-default-features",
+			],
+			{ cwd, env: { ...process.env, BEECODEAI_BUILD_ID: context.buildId } },
+		);
+		const binaryPath = join(
+			cwd,
+			"target",
+			triple,
+			"release",
+			hostBinaryName,
+		);
+		if (!existsSync(binaryPath)) {
+			throw new Error(`Linux host build did not produce ${binaryPath}`);
+		}
+		desktopByTarget[target] = {
+			binaryPath,
+			audit: auditLinuxHost(context, binaryPath, target, arch),
+		};
+	}
+	return desktopByTarget;
+}
+
 /** 下载 tea 制品（按 targets）并随 daemon 制品一起发布到 /dl。 */
 export async function packageBuiltDaemon(
 	context,
@@ -181,6 +476,7 @@ export async function packageBuiltDaemon(
 		targets,
 		rawDir = join(context.distDir, ".daemon-raw"),
 		windowsDesktop,
+		desktopByTarget,
 		skipWindowsSetup = false,
 		teaDir,
 	} = {},
@@ -200,6 +496,7 @@ export async function packageBuiltDaemon(
 			releaseDir: join(repoRoot, "daemon", "release"),
 			targets,
 			skipWindowsSetup,
+			desktopByTarget,
 			...windowsDesktop,
 			tools: teaTools.map((entry) => ({
 				sourcePath: join(downloadDir, entry.file),
@@ -213,9 +510,14 @@ export async function packageBuiltDaemon(
 }
 
 export async function buildDaemon(context, targets = Object.keys(DAEMON_TARGETS)) {
+	const desktopByTarget = {
+		...buildLinuxHosts(context, targets),
+		...buildMacHosts(context, targets),
+	};
 	return packageBuiltDaemon(context, {
 		targets,
 		rawDir: buildDaemonRaw(context, targets),
+		desktopByTarget,
 	});
 }
 

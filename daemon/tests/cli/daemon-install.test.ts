@@ -1,8 +1,10 @@
+import { resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import {
   assertServiceInstallInvocation,
   installDaemon,
   mergeInstallRollbackError,
+  resolveHostExecutableEscalationArgv,
   resolveInstallEscalation,
 } from '../../src/cli/daemon-install'
 import { MacOSDaemonService } from '../../src/cli/daemon-service-macos'
@@ -65,6 +67,55 @@ describe('daemon install orchestration', () => {
     expect(escalation?.su.args[0]).toBe('-c')
     expect(escalation?.su.args[1]).toContain("'beecodeai_x'\\''y'")
     expect(escalation?.su.args[2]).toBe('root')
+  })
+
+  it('appends the extra argv (e.g. --host-executable) to both sudo and su replays', () => {
+    const escalation = resolveInstallEscalation({
+      platform: 'linux',
+      uid: 1000,
+      executable: '/home/alice/.beecodeai-v6/bin/beecodeai',
+      argsPrefix: [],
+      argv: ['daemon', 'install', '--deployment', 'v6'],
+      extraArgv: ['--host-executable', '/tmp/pkg/beecodeai-desktop'],
+    })
+    expect(escalation?.sudo.args).toEqual([
+      '--',
+      '/home/alice/.beecodeai-v6/bin/beecodeai',
+      'daemon',
+      'install',
+      '--deployment',
+      'v6',
+      '--host-executable',
+      '/tmp/pkg/beecodeai-desktop',
+    ])
+    expect(escalation?.su.args[1]).toContain("'--host-executable' '/tmp/pkg/beecodeai-desktop'")
+  })
+
+  it('turns BEECODEAI_HOST_BINARY into --host-executable when no explicit option is set', () => {
+    expect(
+      resolveHostExecutableEscalationArgv({
+        hostExecutableOption: undefined,
+        hostExecutableEnv: './dist/beecodeai-desktop',
+      }),
+    ).toEqual(['--host-executable', resolve('./dist/beecodeai-desktop')])
+  })
+
+  it('keeps an explicit --host-executable and ignores the env source', () => {
+    expect(
+      resolveHostExecutableEscalationArgv({
+        hostExecutableOption: '/opt/host/beecodeai-desktop',
+        hostExecutableEnv: './dist/beecodeai-desktop',
+      }),
+    ).toEqual([])
+  })
+
+  it('does not append --host-executable for a blank env value', () => {
+    expect(
+      resolveHostExecutableEscalationArgv({
+        hostExecutableOption: undefined,
+        hostExecutableEnv: '   ',
+      }),
+    ).toEqual([])
   })
 
   it('only escalates for non-root POSIX installs', () => {
@@ -218,7 +269,8 @@ describe('daemon install orchestration', () => {
             calls.push('bootstrap-system')
             throw new Error('system bootstrap failed')
           }
-          if (args[0] === 'bootstrap') calls.push('bootstrap-legacy')
+          if (args[0] === 'enable') calls.push('enable-system')
+          else if (args[0] === 'bootstrap') calls.push('bootstrap-legacy')
           else calls.push('bootout-legacy')
         },
         removePlist: async () => undefined,
@@ -239,6 +291,7 @@ describe('daemon install orchestration', () => {
     expect(calls).toEqual([
       'write-new-config',
       'write-system-plist',
+      'enable-system',
       'bootstrap-system',
       'restore-legacy-plist',
       'restore-old-config',

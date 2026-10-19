@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { isTauri } from '@/utils/platform'
 
 type Guard = { isDirty: () => boolean }
 type Confirm = () => Promise<boolean>
@@ -69,6 +70,10 @@ export function useUnsavedChanges(dirty: boolean, leave: () => void) {
   useEffect(() => registerUnsavedGuard({ isDirty: () => dirtyRef.current }, ask), [ask])
 
   useEffect(() => {
+    // 桌面（Tauri MemoryRouter）没有浏览器/硬件返回：哨兵 pushState/go(-2) 退的是
+    // webview 真实历史，不是 MemoryRouter。显式「返回」按钮与切 Tab 仍走
+    // requestLeave/confirmLeaveIfDirty 弹确认，这里只需在桌面跳过哨兵。
+    if (isTauri()) return
     if (!dirty) return
     bypassRef.current = false
     window.history.pushState({ __unsavedGuard: true }, '', window.location.href)
