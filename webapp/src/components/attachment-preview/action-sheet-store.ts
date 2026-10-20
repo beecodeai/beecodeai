@@ -30,7 +30,7 @@ export interface LinkActionSheetTarget {
   href: string
   /** Markdown 锚文本，用作 Sheet 标题；为空时回退「链接」。 */
   label?: string
-  /** 该链接的下载文件名；传了即代表它可下载，Sheet 会给出「下载」动作。 */
+  /** 该链接的下载文件名；仅在 actions 含 download 时使用。 */
   filename?: string
   actions: ActionSheetAction[]
 }

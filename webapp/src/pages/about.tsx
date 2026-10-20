@@ -138,7 +138,7 @@ function BuildRow({ label, value, copyValue, state = 'neutral' }: BuildRowProps)
 }
 
 /**
- * 下载入口行：整行可点，走 App 统一下载通道（Android 系统下载管理器 / iOS FileTransfer）。
+ * 下载入口行：整行可点，弹出操作面板（下载 / 复制链接），下载仍走 App 统一下载通道。
  * `sublabel` 是界面上的文件名说明，`filename` 是交给下载通道的实际文件名（含 buildId）。
  */
 function DownloadRow({
