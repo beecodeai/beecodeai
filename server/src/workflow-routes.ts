@@ -53,39 +53,57 @@ const workflow: Record<
     from: string[]
     to: string
     actor: 'human' | 'executor' | 'reviewer' | 'human-or-reviewer'
+    /** 403 message 里动作名后面的说明；与权限规则同处定义，改权限时同步改这里。 */
+    denied: string
   }
 > = {
-  'approve-proposal': { from: ['discussing'], to: 'developing', actor: 'human' },
+  'approve-proposal': {
+    from: ['discussing'],
+    to: 'developing',
+    actor: 'human',
+    denied: '只能由负责人或直属父任务的 executor 分身发起',
+  },
   'request-review': {
     from: ['developing'],
     to: 'reviewing',
     actor: 'executor',
+    denied: '只能由目标任务的 executor 分身发起',
   },
   'request-changes': {
     from: ['reviewing'],
     to: 'developing',
     actor: 'reviewer',
+    denied: '只能由目标任务的 reviewer 分身发起',
   },
   'approve-for-acceptance': {
     from: ['reviewing', 'acceptance'],
     to: 'acceptance',
     actor: 'reviewer',
+    denied: '只能由目标任务的 reviewer 分身发起',
   },
   reject: {
     from: ['acceptance'],
     to: 'developing',
     actor: 'human-or-reviewer',
+    denied: '只能由负责人、目标任务的 reviewer 分身或直属父任务的 executor 分身发起',
   },
-  accept: { from: ['acceptance'], to: 'done', actor: 'human' },
+  accept: {
+    from: ['acceptance'],
+    to: 'done',
+    actor: 'human',
+    denied: '只能由负责人或直属父任务的 executor 分身发起',
+  },
   rediscuss: {
     from: ['developing', 'reviewing', 'acceptance', 'done'],
     to: 'discussing',
     actor: 'human-or-reviewer',
+    denied: '只能由负责人、目标任务的 reviewer 分身或直属父任务的 executor 分身发起',
   },
   end: {
     from: ['discussing', 'developing', 'reviewing', 'acceptance'],
     to: 'done',
     actor: 'human',
+    denied: '只能由负责人或直属父任务的 executor 分身发起',
   },
 }
 
@@ -174,7 +192,7 @@ export async function applyWorkflow(
       : rule.actor === 'reviewer' || rule.actor === 'human-or-reviewer'
         ? isActiveRole(task, author, 'reviewer')
         : false)
-  if (!allowed) throw new RpcError('PermissionDenied', '没有执行该流程动作的权限')
+  if (!allowed) throw new RpcError('PermissionDenied', `${action} ${rule.denied}`)
   const eventId = await recordTaskEvent(
     tx,
     {

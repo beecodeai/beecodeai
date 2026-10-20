@@ -198,6 +198,40 @@ describe('parent executor delegation', () => {
     expect(reqAcceptance.body.code).toBe('PermissionDenied')
   })
 
+  it('names the session mismatch when the child reviewer acts from a parent session', async () => {
+    // agent 2 是 task 2 的 reviewer，但把会话开在父任务 task 1：角色匹配、会话错位。
+    await target.client.query(
+      'INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (4,1,2,1,$$active$$,1,1)',
+    )
+    await setStage(2, 'reviewing')
+    const reqAcceptance = await agentRpc('comment/create', action(2, 'approve-for-acceptance'), 4)
+    expect(reqAcceptance.response.status).toBe(403)
+    expect(reqAcceptance.body.message).toBe(
+      'approve-for-acceptance 只能由目标任务的 reviewer 分身发起',
+    )
+
+    await setStage(2, 'acceptance')
+    const rejected = await agentRpc('comment/create', action(2, 'reject'), 4)
+    expect(rejected.response.status).toBe(403)
+    expect(rejected.body.message).toBe(
+      'reject 只能由负责人、目标任务的 reviewer 分身或直属父任务的 executor 分身发起',
+    )
+  })
+
+  it('names the required role when the actor is not qualified', async () => {
+    // agent 3 与 task 2 无任何角色：角色不够，文案指出要求的角色。
+    await setStage(2, 'acceptance')
+    const rejected = await agentRpc('comment/create', action(2, 'reject'), 3)
+    expect(rejected.response.status).toBe(403)
+    expect(rejected.body.message).toBe(
+      'reject 只能由负责人、目标任务的 reviewer 分身或直属父任务的 executor 分身发起',
+    )
+
+    const accepted = await agentRpc('comment/create', action(2, 'accept'), 3)
+    expect(accepted.response.status).toBe(403)
+    expect(accepted.body.message).toBe('accept 只能由负责人或直属父任务的 executor 分身发起')
+  })
+
   it('denies privilege toggles to the parent executor', async () => {
     const enter = await agentRpc('comment/create', action(2, 'enter-privileged'), 1)
     expect(enter.response.status).toBe(403)
