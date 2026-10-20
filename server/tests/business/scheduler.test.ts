@@ -230,11 +230,16 @@ it('emits durable auto-follow-ups and uses their activity projection for the int
     {
       type: 'auto_follow_up',
       content:
-        '[@Agent 1](mention://agent/1) 请按系统提示词的要求汇报进展或阻塞，并继续推进任务。若已无任何 Agent 可执行的事项、只剩负责人处理且交付已自查合格，请说明「已完成并自查合格」，由 reviewer 核验后关闭自动跟进。',
+        '请按系统提示词的要求汇报进展或阻塞，并继续推进任务。若你判断已无任何 Agent 可执行的事项，请先自查核实一遍：确认 Agent 侧交付合格、确实没有 Agent 还能做的事，只剩负责人处理；再在任务评论中汇报「只剩负责人处理：X」，并请 reviewer 核验后关闭自动跟进。',
     },
   ])
-  expect(rows[0]?.content).toContain('由 reviewer 核验后关闭自动跟进')
-  expect(rows[0]?.content.match(/mention:\/\/agent\//g)).toHaveLength(1)
+  expect(rows[0]?.content).toContain('若你判断已无任何 Agent 可执行的事项')
+  expect(rows[0]?.content).toContain('确认 Agent 侧交付合格')
+  expect(rows[0]?.content).toContain('确实没有 Agent 还能做的事')
+  expect(rows[0]?.content).toContain('再在任务评论中汇报')
+  expect(rows[0]?.content).toContain('并请 reviewer 核验后关闭自动跟进')
+  expect(rows[0]?.content).not.toContain('mention://agent/')
+  expect(rows[0]?.content).not.toContain('beecodeai task auto-follow-up')
   expect(
     await target.one(
       'SELECT "autoFollowUpLastActivityAt"::float8 AS "autoFollowUpLastActivityAt" FROM "tasks" WHERE "id"=1',
@@ -248,22 +253,6 @@ it('emits durable auto-follow-ups and uses their activity projection for the int
   )
   expect(rows).toHaveLength(2)
   expect(wakes).toEqual([1, 1])
-})
-
-it('escapes the executor name in the auto-follow-up Markdown link', async () => {
-  await task(true)
-  await target.client.query(`UPDATE "agents" SET "name"='Agent [A] \\ test' WHERE "id"=1`)
-  await target.client.query('UPDATE "tasks" SET "autoFollowUpLastActivityAt"=$1 WHERE "id"=1', [
-    now - 101,
-  ])
-
-  await scheduler().tick()
-
-  expect(
-    await target.one(`SELECT "content" FROM "taskEvents" WHERE "type"='auto_follow_up'`),
-  ).toMatchObject({
-    content: expect.stringContaining('[@Agent \\[A\\] \\\\ test](mention://agent/1)'),
-  })
 })
 
 it('closing a recurring instance atomically creates and links an empty next instance', async () => {

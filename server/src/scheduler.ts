@@ -1,13 +1,12 @@
 import { and, eq, isNotNull, lte, ne } from 'drizzle-orm'
-import { markdownLinkText } from './business-shared.js'
 import type { CommittedChangePublisher } from './committed-changes.js'
 import type { ServerOrm } from './db/database.js'
-import { agents, sessions, tasks } from './db/schema.js'
+import { sessions, tasks } from './db/schema.js'
 import { triggerRecurringOccurrence } from './recurring-task.js'
 import { recordTaskEvent } from './task-events.js'
 
 export const AUTO_FOLLOW_UP_PROMPT =
-  '[@{executorName}](mention://agent/{executorId}) 请按系统提示词的要求汇报进展或阻塞，并继续推进任务。若已无任何 Agent 可执行的事项、只剩负责人处理且交付已自查合格，请说明「已完成并自查合格」，由 reviewer 核验后关闭自动跟进。'
+  '请按系统提示词的要求汇报进展或阻塞，并继续推进任务。若你判断已无任何 Agent 可执行的事项，请先自查核实一遍：确认 Agent 侧交付合格、确实没有 Agent 还能做的事，只剩负责人处理；再在任务评论中汇报「只剩负责人处理：X」，并请 reviewer 核验后关闭自动跟进。'
 
 export interface SchedulerOptions {
   now?: () => number
@@ -147,32 +146,12 @@ export class Scheduler {
             )
             .limit(1)
           if (!active) return false
-          const [executor] = await tx
-            .select({ name: agents.name })
-            .from(agents)
-            .where(eq(agents.id, task.executorAgentId))
-            .limit(1)
-          const executorName = executor?.name ?? `未知智能体（ID: ${task.executorAgentId}）`
-          if (!executor) {
-            console.warn(
-              JSON.stringify({
-                level: 'warn',
-                component: 'scheduler',
-                kind: 'auto-follow-up-agent-name-missing',
-                taskId: id,
-                agentId: task.executorAgentId,
-              }),
-            )
-          }
           await recordTaskEvent(
             tx,
             {
               taskId: id,
               type: 'auto_follow_up',
-              content: AUTO_FOLLOW_UP_PROMPT.replaceAll(
-                '{executorName}',
-                markdownLinkText(executorName),
-              ).replaceAll('{executorId}', String(task.executorAgentId)),
+              content: AUTO_FOLLOW_UP_PROMPT,
               at: now,
             },
             changes,
