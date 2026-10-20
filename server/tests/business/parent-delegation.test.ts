@@ -230,6 +230,12 @@ describe('parent executor delegation', () => {
     const accepted = await agentRpc('comment/create', action(2, 'accept'), 3)
     expect(accepted.response.status).toBe(403)
     expect(accepted.body.message).toBe('accept 只能由负责人或直属父任务的 executor 分身发起')
+
+    // executor 专属动作的文案与 reviewer 类同构，同样锁住精确 message。
+    await setStage(2, 'developing')
+    const reqReview = await agentRpc('comment/create', action(2, 'request-review'), 3)
+    expect(reqReview.response.status).toBe(403)
+    expect(reqReview.body.message).toBe('request-review 只能由目标任务的 executor 分身发起')
   })
 
   it('denies privilege toggles to the parent executor', async () => {
