@@ -129,7 +129,8 @@ BeeCodeAI 中，与用户或 Agent 的沟通都通过任务评论完成。任务
 
 ### 父子任务
 
-一个任务可以挂在另一个任务下面（`task create --parent-task-id`）。父任务的 executor 因此可以管理这个**直属子任务**：批提案、验收通过或不通过、要求重做、结束，管理成员与职责，合并它的**非主干** PR；子任务的流程动作会自动通知给父任务。
+一个任务可以挂在另一个任务下面（`task create --parent-task-id`）。父任务的 executor 因此可以管理这个**直属子任务**：在父任务会话里代行负责人的流程动作（批提案、验收通过或不通过、要求重做、结束），管理成员与职责，合并它的**非主干** PR；子任务的流程动作会自动通知给父任务。
+子任务自己的 `request-review`、`request-changes`、`approve-for-acceptance` 由它的 executor / reviewer 在子任务会话发起。
 
 ## 任务阶段和流程
 
