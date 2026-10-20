@@ -429,6 +429,52 @@ describe('ToolInstaller', () => {
     )
   })
 
+  it('falls back to the pinned Node when the existing node cannot be executed', async () => {
+    let nodeInstalled = false
+    const dependencies = createDependencies({
+      resolveVersion: vi.fn(async (command) => {
+        if (command === 'node') {
+          if (!nodeInstalled) {
+            throw new Error("EBADARCH: unknown error, posix_spawn '/usr/local/bin/node'")
+          }
+          return 'v24.21.0'
+        }
+        if (command === 'npm') {
+          if (!nodeInstalled) {
+            throw new Error("EBADARCH: unknown error, posix_spawn '/usr/local/bin/npm'")
+          }
+          return '11.0.0'
+        }
+        if (command === 'pi') return '0.85.1'
+        return undefined
+      }),
+      run: vi.fn(async (command) => {
+        if (command.includes('/-/binary/node/')) nodeInstalled = true
+      }),
+    })
+    const installer = new ToolInstaller(dependencies)
+
+    installer.install('pi')
+    await waitForInstall(installer, 'pi')
+
+    expect(installer.getState('pi')).toEqual({ installing: false })
+    expect(dependencies.run).toHaveBeenCalledTimes(2)
+    expect(dependencies.run).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('/-/binary/node/'),
+      expect.any(Object),
+      'Node.js install',
+      expect.any(Function),
+    )
+    expect(dependencies.run).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining('@earendil-works/pi-coding-agent@latest'),
+      expect.any(Object),
+      'pi install',
+      expect.any(Function),
+    )
+  })
+
   it('pins Node and links node/npm/npx into the single POSIX bin directory', () => {
     const command = nodeInstallCommand('linux', 'x64')
     expect(command).toContain(`/-/binary/node/v${NODE_VERSION}`)
