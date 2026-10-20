@@ -8,11 +8,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { SdkError } from '@/lib/sdk/errors'
 import { installAppDiagnostics } from '@/utils/app-diagnostics'
 
-const { copy, installConfig, status, enqueue } = vi.hoisted(() => ({
+const { copy, installConfig, status } = vi.hoisted(() => ({
   copy: vi.fn(),
   installConfig: vi.fn(),
   status: vi.fn(),
-  enqueue: vi.fn(async () => ({ downloadId: 1, status: 'enqueued' })),
 }))
 
 vi.mock('@/utils/platform', () => ({
@@ -24,14 +23,12 @@ vi.mock('copy-to-clipboard', () => ({
     return true
   },
 }))
-vi.mock('@/plugins/file-download', () => ({
-  enqueueDownload: enqueue,
-}))
 vi.mock('@/services/agent-client', () => ({
   getClient: () => ({ computer: { installConfig, status } }),
   getServerUrl: () => 'http://browser.test:9630',
 }))
 
+import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
 import { InstallPanel } from '@/pages/computers/install-panel'
 
 const BUILD = '20260816051456-6a335a4155d9'
@@ -75,6 +72,7 @@ function statusBody(overrides: Record<string, unknown> = {}) {
 describe('InstallPanel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    useActionSheetStore.getState().close()
     status.mockResolvedValue(statusBody())
   })
 
@@ -127,7 +125,7 @@ describe('InstallPanel', () => {
     await waitFor(() => expect(copy).toHaveBeenCalledWith(windowsCommand))
   })
 
-  it('shows the config code and downloads the Windows installer from the Windows tab', async () => {
+  it('opens the action sheet for the Windows installer from the Windows tab', async () => {
     installConfig.mockResolvedValue(result)
     render(<InstallPanel computerId={7} />)
     await screen.findByText(posixCommand)
@@ -135,9 +133,12 @@ describe('InstallPanel', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Windows' }))
     expect(screen.getByText(daemonInstallConfig)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '下载艺爪编程安装程序.exe' }))
-    expect(enqueue).toHaveBeenCalledWith({
-      url: `http://browser.test:9630/dl/${BUILD}/beecodeai-windows-x64-setup.exe`,
+    expect(useActionSheetStore.getState().target).toEqual({
+      kind: 'link',
+      href: `http://browser.test:9630/dl/${BUILD}/beecodeai-windows-x64-setup.exe`,
+      label: '艺爪编程安装程序',
       filename: `艺爪编程安装程序-${BUILD}.exe`,
+      actions: ['download', 'copy-link'],
     })
   })
 

@@ -1,12 +1,12 @@
 import { Check, ChevronRight, Copy, Download } from 'lucide-react'
 import { Link } from 'react-router'
 import { useAppRuntime } from '@/app/app-controller'
+import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
 import { PageHeader } from '@/components/page-header'
 import { PageLayout } from '@/components/page-layout'
 import { deploymentDisplayName } from '@/constants/env'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { buildId } from '@/lib/build-id'
-import { enqueueDownload } from '@/plugins/file-download'
 import { getServerUrl } from '@/services/agent-client'
 
 export function AboutPage() {
@@ -152,12 +152,21 @@ function DownloadRow({
   url: string
   filename: string
 }) {
+  const requestActionSheet = useActionSheetStore((state) => state.request)
   return (
     <li>
       <button
         type="button"
         className="flex w-full items-center gap-3 px-4 py-3.5 text-left active:bg-muted/50"
-        onClick={() => void enqueueDownload({ url, filename })}
+        onClick={() =>
+          requestActionSheet({
+            kind: 'link',
+            href: url,
+            label,
+            filename,
+            actions: ['download', 'copy-link'],
+          })
+        }
       >
         <span className="min-w-0 flex-1">
           <span className="block text-[17px] text-foreground">{label}</span>
