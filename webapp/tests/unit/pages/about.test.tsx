@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({
     buildId: '20260816051456-server',
     deployment: 'prod' as string | null | undefined,
   },
-  enqueueDownload: vi.fn(),
   copy: vi.fn(),
 }))
 
@@ -26,13 +25,11 @@ vi.mock('@/app/app-controller', () => ({
 vi.mock('@/services/agent-client', () => ({
   getServerUrl: () => 'http://browser.test:9630',
 }))
-vi.mock('@/plugins/file-download', () => ({
-  enqueueDownload: mocks.enqueueDownload,
-}))
 vi.mock('@/hooks/use-clipboard', () => ({
   useClipboard: () => ({ copy: mocks.copy, copied: false }),
 }))
 
+import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
 import { AboutPage } from '@/pages/about'
 
 function LocationProbe() {
@@ -44,6 +41,7 @@ function LocationProbe() {
 describe('About page', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    useActionSheetStore.getState().close()
     mocks.buildId = '20260816051456-6a335a4155d9'
     mocks.serverBuild = { state: 'ready', buildId: '20260816051456-server' }
   })
@@ -163,7 +161,7 @@ describe('About page', () => {
     expect(screen.getByText('不可用')).toBeInTheDocument()
   })
 
-  it('offers the Android and Windows downloads through the app download channel', () => {
+  it('offers the Android and Windows downloads through the app action sheet', () => {
     render(
       <MemoryRouter>
         <AboutPage />
@@ -171,15 +169,21 @@ describe('About page', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: /安卓 App/ }))
-    expect(mocks.enqueueDownload).toHaveBeenCalledWith({
-      url: 'http://browser.test:9630/dl/20260816051456-server/beecodeai-android-prod.apk',
+    expect(useActionSheetStore.getState().target).toEqual({
+      kind: 'link',
+      href: 'http://browser.test:9630/dl/20260816051456-server/beecodeai-android-prod.apk',
+      label: '安卓 App',
       filename: '艺爪编程-正式版-20260816051456-server.apk',
+      actions: ['download', 'copy-link'],
     })
 
     fireEvent.click(screen.getByRole('button', { name: /Windows 安装程序/ }))
-    expect(mocks.enqueueDownload).toHaveBeenCalledWith({
-      url: 'http://browser.test:9630/dl/20260816051456-server/beecodeai-windows-x64-setup.exe',
+    expect(useActionSheetStore.getState().target).toEqual({
+      kind: 'link',
+      href: 'http://browser.test:9630/dl/20260816051456-server/beecodeai-windows-x64-setup.exe',
+      label: 'Windows 安装程序',
       filename: '艺爪编程安装程序-20260816051456-server.exe',
+      actions: ['download', 'copy-link'],
     })
 
     expect(screen.getByText('艺爪编程-正式版.apk')).toBeInTheDocument()

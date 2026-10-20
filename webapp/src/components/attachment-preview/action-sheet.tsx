@@ -6,6 +6,7 @@ import { Button } from '@/components/ui'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/components/ui/drawer'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { errorText } from '@/lib/sdk'
+import { enqueueDownload, extractFilename } from '@/plugins/file-download'
 import { getFileResourceUrl } from '@/utils/file-resource-url'
 import { openAttachment, openLink } from '@/utils/open-link'
 import {
@@ -79,6 +80,13 @@ export function ActionSheet() {
       void downloadPreviewFile(target.attachmentSrc, target.filename).catch((cause) => {
         toast.error(errorText(cause))
       })
+      return
+    }
+    if (action === 'download' && target.kind === 'link') {
+      void enqueueDownload({
+        url: target.href,
+        filename: target.filename ?? extractFilename(target.href),
+      }).catch((cause) => toast.error(errorText(cause, '下载失败')))
       return
     }
     if (action === 'open-in-browser' && target.kind === 'link') {

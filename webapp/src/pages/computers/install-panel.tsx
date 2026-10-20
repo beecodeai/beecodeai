@@ -10,13 +10,12 @@
 
 import { ChevronDown, Loader2, RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { toast } from 'sonner'
+import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
 import { Button } from '@/components/ui'
 import { useClipboard } from '@/hooks/use-clipboard'
 import type { InstallConfigResult } from '@/lib/schemas/computers-api'
 import { errorText } from '@/lib/sdk'
 import { cn } from '@/lib/utils'
-import { enqueueDownload } from '@/plugins/file-download'
 import { getClient, getServerUrl } from '@/services/agent-client'
 
 /** 等待电脑上线的轮询间隔与放弃提示时限。 */
@@ -79,6 +78,7 @@ export function InstallPanel({
   const posixClipboard = useClipboard()
   const configClipboard = useClipboard()
   const advancedClipboard = useClipboard()
+  const requestActionSheet = useActionSheetStore((state) => state.request)
   const [state, setState] = useState<InstallConfigState>({ phase: 'loading' })
   const [platform, setPlatform] = useState<Platform>('posix')
   const [advancedOpen, setAdvancedOpen] = useState(false)
@@ -245,10 +245,13 @@ export function InstallPanel({
               size="lg"
               className="w-full"
               onClick={() =>
-                void enqueueDownload({
-                  url: setupExeUrl,
+                requestActionSheet({
+                  kind: 'link',
+                  href: setupExeUrl,
+                  label: '艺爪编程安装程序',
                   filename: `艺爪编程安装程序-${buildId}.exe`,
-                }).catch(() => toast.error('下载失败'))
+                  actions: ['download', 'copy-link'],
+                })
               }
             >
               下载艺爪编程安装程序.exe

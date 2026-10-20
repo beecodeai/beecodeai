@@ -4,10 +4,16 @@ import { ActionSheet } from '@/components/attachment-preview/action-sheet'
 import { useActionSheetStore } from '@/components/attachment-preview/action-sheet-store'
 import { downloadPreviewFile } from '@/components/attachment-preview/download-preview-file'
 import { consumeOverlayBack } from '@/navigation/overlay-back'
+import { enqueueDownload } from '@/plugins/file-download'
 import { openLink } from '@/utils/open-link'
 
 vi.mock('@/components/attachment-preview/download-preview-file', () => ({
   downloadPreviewFile: vi.fn(),
+}))
+
+vi.mock('@/plugins/file-download', () => ({
+  enqueueDownload: vi.fn(),
+  extractFilename: (url: string) => url.split('/').pop() ?? url,
 }))
 
 vi.mock('@/utils/open-link', async (importOriginal) => ({
@@ -33,6 +39,7 @@ vi.mock('@/services/agent-client', () => ({
 }))
 
 const mockDownloadPreviewFile = vi.mocked(downloadPreviewFile)
+const mockEnqueueDownload = vi.mocked(enqueueDownload)
 const mockOpenLink = vi.mocked(openLink)
 
 const fileTarget = {
@@ -46,6 +53,7 @@ describe('ActionSheet', () => {
   beforeEach(() => {
     useActionSheetStore.getState().close()
     mockDownloadPreviewFile.mockReset().mockResolvedValue(undefined)
+    mockEnqueueDownload.mockReset().mockResolvedValue({ downloadId: 1, status: 'enqueued' })
     mockCopy.mockClear()
   })
 
@@ -98,6 +106,33 @@ describe('ActionSheet', () => {
     expect(
       primary.compareDocumentPosition(secondary) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy()
+  })
+
+  it('下载链接给出下载与复制链接，点下载走 enqueueDownload', async () => {
+    render(<ActionSheet />)
+    const href = 'https://server.test/dl/build/beecodeai-windows-x64-setup.exe'
+    act(() => {
+      useActionSheetStore.getState().request({
+        kind: 'link',
+        href,
+        label: '艺爪编程安装程序',
+        filename: '艺爪编程安装程序-build.exe',
+        actions: ['download', 'copy-link'],
+      })
+    })
+    expect(await screen.findByText('艺爪编程安装程序')).toBeInTheDocument()
+    expect(screen.getByText(href)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /下载/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /复制链接/ })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /下载/ }))
+    await waitFor(() =>
+      expect(mockEnqueueDownload).toHaveBeenCalledWith({
+        url: href,
+        filename: '艺爪编程安装程序-build.exe',
+      }),
+    )
+    await waitFor(() => expect(useActionSheetStore.getState().target).toBeNull())
   })
 
   it('点「访问网页」调用 openLink（APP 内 WebView）', async () => {
