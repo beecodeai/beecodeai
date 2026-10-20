@@ -399,8 +399,8 @@ export class ToolInstaller {
     onOutput: ToolInstallOutputHandler,
   ): Promise<Readonly<Record<string, string>>> {
     const [node, npm] = await Promise.all([
-      this.dependencies.resolveVersion('node', initialEnv),
-      this.dependencies.resolveVersion('npm', initialEnv),
+      this.resolveUsableToolVersion('node', initialEnv),
+      this.resolveUsableToolVersion('npm', initialEnv),
     ])
     // Reuse an existing Node only when it satisfies the engine compatibility
     // bound (the strictest consumer is DeepSeek Harness: ^22.19 || >=24);
@@ -424,6 +424,22 @@ export class ToolInstaller {
       throw new Error(`Node.js was installed but is not compatible: ${installedNode}`)
     }
     return env
+  }
+
+  /**
+   * 系统里已有的 node/npm 可能装的是别的 CPU 架构、或二进制已损坏，执行时直接抛错。
+   * 这种情况它们和“没安装”没有区别：交给 ensureNode 继续安装产品固定的 Node，
+   * 而不是让整个安装停在“正在准备运行环境”。
+   */
+  private async resolveUsableToolVersion(
+    command: 'node' | 'npm',
+    env: Readonly<Record<string, string>>,
+  ): Promise<string | undefined> {
+    try {
+      return await this.dependencies.resolveVersion(command, env)
+    } catch {
+      return undefined
+    }
   }
 }
 

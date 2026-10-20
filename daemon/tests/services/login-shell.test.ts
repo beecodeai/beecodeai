@@ -630,6 +630,35 @@ describe('runLoginShellProcess structured diagnostic capture', () => {
       await rm(home, { recursive: true, force: true })
     }
   })
+
+  it.skipIf(process.platform === 'win32')(
+    'classifies a binary that cannot be executed as a structured spawn failure',
+    async () => {
+      const home = mkdtempSync(join(tmpdir(), 'login-shell-spawn-'))
+      const executable = join(home, 'broken-binary')
+      writeFileSync(executable, 'not an executable image\n')
+      chmodSync(executable, 0o755)
+
+      try {
+        await expect(
+          runLoginShellProcess({
+            cwd: home,
+            executable,
+            timeoutMs: 1_000,
+            captureStdout: true,
+            discardStderr: true,
+            resolvedEnv: { PATH: '/usr/bin:/bin' },
+            label: 'unexecutable-binary-test',
+          }),
+        ).rejects.toMatchObject({
+          name: LoginShellCommandError.name,
+          kind: 'spawn',
+        })
+      } finally {
+        await rm(home, { recursive: true, force: true })
+      }
+    },
+  )
 })
 
 describe('mergeProductPath', () => {

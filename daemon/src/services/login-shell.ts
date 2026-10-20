@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { type ChildProcess, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -531,16 +531,30 @@ export function runLoginShellProcess(
   return environment.then(
     (runtimeEnv) =>
       new Promise<Buffer | LoginShellCommandOutput>((resolve, reject) => {
-        const child = spawn(options.executable, options.args ?? [], {
-          cwd: options.cwd,
-          env: runtimeEnv,
-          stdio: [
-            'ignore',
-            pipeStdout ? 'pipe' : 'ignore',
-            pipeStderr ? 'pipe' : options.discardStderr ? 'ignore' : 'inherit',
-          ],
-          detached: process.platform !== 'win32',
-        })
+        // 对“存在但无法执行”的二进制（如 CPU 架构不匹配，macOS 返回 EBADARCH），
+        // child_process.spawn() 会同步抛错；这里转成 LoginShellCommandError，
+        // 避免原始错误绕过下面的 error/close 分类。
+        let child: ChildProcess
+        try {
+          child = spawn(options.executable, options.args ?? [], {
+            cwd: options.cwd,
+            env: runtimeEnv,
+            stdio: [
+              'ignore',
+              pipeStdout ? 'pipe' : 'ignore',
+              pipeStderr ? 'pipe' : options.discardStderr ? 'ignore' : 'inherit',
+            ],
+            detached: process.platform !== 'win32',
+          })
+        } catch (error) {
+          reject(
+            new LoginShellCommandError(
+              'spawn',
+              `${options.label} failed to start: ${error instanceof Error ? error.message : String(error)}`,
+            ),
+          )
+          return
+        }
         const stdoutChunks: Buffer[] = []
         const stderrChunks: Buffer[] = []
         let stdoutBytes = 0
