@@ -161,6 +161,8 @@ describe('Provider form', () => {
     await waitFor(() =>
       expect(selfTest).toHaveBeenCalledWith(expect.objectContaining({ computerId: 1 })),
     )
+    // 多台在线时保留「更换」
+    expect(screen.getByRole('button', { name: '更换' })).toBeInTheDocument()
   })
 
   it('shows the no-computers state and the all-offline hint', () => {
@@ -238,6 +240,8 @@ describe('Provider form', () => {
       ),
     )
     expect(screen.queryByText('选择自检模型')).not.toBeInTheDocument()
+    // 单台在线时「更换」是 no-op，隐藏
+    expect(screen.queryByRole('button', { name: '更换' })).not.toBeInTheDocument()
   })
 
   it('renders rawResponse but never a stack line', async () => {

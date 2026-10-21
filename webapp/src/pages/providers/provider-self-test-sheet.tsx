@@ -146,7 +146,8 @@ export function ProviderSelfTestSheet({
   const isOnline = (computer: Computer) =>
     computer.lastSeenAt !== null &&
     (healthByComputerId[computer.id]?.reachability ?? computer.reachability) === 'online'
-  const anyOnline = computers.some(isOnline)
+  const onlineCount = computers.filter(isOnline).length
+  const anyOnline = onlineCount > 0
 
   // 选好电脑后，只有一台模型时自动开始自检。
   useEffect(() => {
@@ -249,7 +250,7 @@ export function ProviderSelfTestSheet({
             <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <Laptop className="size-3.5 shrink-0" aria-hidden="true" />
               <span className="min-w-0 text-scroll">自检电脑 {selectedComputer.name}</span>
-              {!testing && (
+              {!testing && onlineCount > 1 && (
                 <button
                   type="button"
                   className="shrink-0 text-primary"

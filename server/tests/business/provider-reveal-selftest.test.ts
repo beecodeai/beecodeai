@@ -99,7 +99,7 @@ describe('REVEAL-01 provider reveal and selfTest by providerId', () => {
     expect(revealed).toMatchObject({ id: created.id, apiKey: 'stored-secret', hasApiKey: true })
   })
 
-  it('selfTest 转调选定电脑的 daemon，密钥不出服务端', async () => {
+  it('selfTest 转调选定电脑的 daemon，密钥只下发到该电脑、不出接口响应', async () => {
     const created = await rpc('modelProvider/create', {
       name: 'S',
       apiKey: 'stored-secret',
