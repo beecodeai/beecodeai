@@ -2474,6 +2474,19 @@ describe('center secrets, workflow, context, and attachments', () => {
     await target.client.query(`UPDATE "tasks" SET "workflowStage"='acceptance' WHERE "id"=$1`, [
       task.id,
     ])
+    // 被审对象必须是评论（R4）：先在岗 Agent 发一条评论，再对它 reviewer 退回。
+    const targetComment = await fetch(`${base}/api/comment/create`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: `Computer ${token}`,
+        'x-beecodeai-caller-session-id': String(plannedReviewerSession.id),
+      },
+      body: JSON.stringify({ taskId: task.id, content: '交付说明', attachmentRefs: [] }),
+    })
+    expect(targetComment.status).toBe(200)
+    const targetCommentId = Number(((await targetComment.json()) as { id: number }).id)
+
     // reviewer 退回 = comment + reactionToEventId + 必填原因；acceptance → developing。
     const reviewerReject = await fetch(`${base}/api/comment/create`, {
       method: 'POST',
@@ -2487,7 +2500,7 @@ describe('center secrets, workflow, context, and attachments', () => {
         content: 'blocking evidence',
         attachmentRefs: [],
         workflowAction: 'reject',
-        reactionToEventId: Number(approved.body.id),
+        reactionToEventId: targetCommentId,
       }),
     })
     expect(reviewerReject.status).toBe(200)
