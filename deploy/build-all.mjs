@@ -19,7 +19,8 @@ const deployment = parseDeploymentArg(argv);
 // --skip-windows-desktop：跳过 Windows 桌面安装器（Velopack Setup）。windows-x64 裸
 // daemon 仍照常构建，已装 Windows 机器可继续 hostSync 升级；企业离线包默认行为不变。
 const skipWindowsDesktop = argv.includes("--skip-windows-desktop");
-const context = prepareBuild();
+// 发布/验收构建要求工作区干净；本地 POC 可加 --allow-dirty。
+const context = prepareBuild({ requireClean: !argv.includes("--allow-dirty") });
 await buildServer(context);
 const targets = Object.keys(DAEMON_TARGETS);
 const desktopByTarget = {
