@@ -416,6 +416,8 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
 
         const sessionData = createInitialSessionData(sessionId)
         sessionData.blocks = state.blocks[sessionId] ?? []
+        // SessionData 每条事件都会重建：先把已累计的压缩次数回填进来，applyEvent 里命中
+        // context_compaction 才会 +1，apply 后再写回；否则每条事件都会把它清零。
         sessionData.compactionCount = state.compactionCounts[sessionId] ?? 0
         sessionData.eventLog.push(event as SDKMessage)
         applyEvent(event, sessionData, smContext)
