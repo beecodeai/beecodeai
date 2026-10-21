@@ -38,6 +38,16 @@ test("release builds refuse a dirty working tree", () => {
 	);
 });
 
+test("clean release guard is scoped to release entrypoints", () => {
+	const read = (name) => readFileSync(new URL(`./${name}`, import.meta.url), "utf8");
+	for (const name of ["build-all.mjs", "build-desktop.mjs"]) {
+		assert.match(read(name), /prepareBuild\(\{ requireClean:/, `${name} 应要求干净工作区`);
+	}
+	for (const name of ["build-daemon.mjs", "build-app.mjs", "build-server.mjs"]) {
+		assert.doesNotMatch(read(name), /requireClean/, `${name} 本地构建不应要求干净工作区`);
+	}
+});
+
 function sha256(path) {
 	return createHash("sha256").update(readFileSync(path)).digest("hex");
 }

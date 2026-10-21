@@ -18,7 +18,7 @@ npm --prefix deploy/acceptance ci
 node deploy/build-all.mjs --deployment <代号>
 ```
 
-发布/验收构建要求工作区干净（无未提交的跟踪文件改动）：`prepareBuild()` 在构建前检查，脏工作区直接失败并列出改动，避免制品 metadata 记录 base commit、验收证据无法对应最终提交。
+发布/验收入口 `build-all.mjs`、`build-desktop.mjs` 要求工作区干净（无未提交的跟踪文件改动），脏工作区直接失败并列出改动，避免制品 metadata 记录 base commit、验收证据无法对应最终提交；本地 POC 需带未提交改动时可加 `--allow-dirty`。`build-daemon.mjs`、`build-app.mjs`、`build-server.mjs` 不受此限制。
 
 演示等不需要 Windows 首次安装器的场景，构建与打包两步都加 `--skip-windows-desktop`：跳过 Windows 桌面安装器（Velopack Setup）与 `windows-x64-setup` target，保留 `windows-x64` 裸 daemon（已装 Windows 机器的 hostSync 就地升级不受影响）。不带参数时企业包行为不变。
 

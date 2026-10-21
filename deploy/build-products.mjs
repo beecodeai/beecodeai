@@ -122,8 +122,8 @@ function readTrackedWorkingTreeStatus() {
 	});
 }
 
-export function prepareBuild() {
-	assertCleanReleaseBuild(readTrackedWorkingTreeStatus());
+export function prepareBuild(options = {}) {
+	if (options.requireClean) assertCleanReleaseBuild(readTrackedWorkingTreeStatus());
 	const gitSha = resolveGitSha();
 	if (!/^[0-9a-f]{40}$/.test(gitSha))
 		throw new Error(`Invalid Git commit ID: ${gitSha}`);
