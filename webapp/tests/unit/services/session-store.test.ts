@@ -18,6 +18,7 @@ function resetStore() {
     messages: {},
     lastSeq: {},
     blocks: {},
+    compactionCounts: {},
     smContexts: {},
     loading: false,
     error: null,
@@ -53,6 +54,17 @@ describe('buildBlocks', () => {
     expect(state.smContexts['sess-1']).toBeDefined()
     expect(state.blocks['sess-1'].length).toBeGreaterThan(0)
   })
+
+  it('重放历史时统计 context_compaction 标记', () => {
+    const store = useSessionStore.getState()
+    store.setMessages('sess-c', [
+      { _seq: 1, type: 'system', subtype: 'context_compaction' },
+      { _seq: 2, type: 'system', subtype: 'context_compaction' },
+      { _seq: 3, type: 'system', subtype: 'status', message: 'running' },
+    ])
+    store.buildBlocks('sess-c')
+    expect(useSessionStore.getState().compactionCounts['sess-c']).toBe(2)
+  })
 })
 
 describe('applySessionEvent', () => {
@@ -79,6 +91,40 @@ describe('applySessionEvent', () => {
     })
     const state = useSessionStore.getState()
     expect(state.blocks['sess-1'].length).toBeGreaterThan(0)
+  })
+
+  it('累计 context_compaction 数量，重复 seq 不重复计', () => {
+    const store = useSessionStore.getState()
+    store.applySessionEvent('sess-c', 1, {
+      _seq: 1,
+      type: 'system',
+      subtype: 'context_compaction',
+    })
+    store.applySessionEvent('sess-c', 2, {
+      _seq: 2,
+      type: 'system',
+      subtype: 'context_compaction',
+    })
+    // 重复 seq 在 produce 内被丢弃，不应重复计数
+    store.applySessionEvent('sess-c', 2, {
+      _seq: 2,
+      type: 'system',
+      subtype: 'context_compaction',
+    })
+    store.applySessionEvent('sess-c', 3, { _seq: 3, type: 'system', subtype: 'status' })
+    expect(useSessionStore.getState().compactionCounts['sess-c']).toBe(2)
+  })
+
+  it('removeSession 清理该会话的压缩计数', () => {
+    const store = useSessionStore.getState()
+    store.applySessionEvent(7, 1, {
+      _seq: 1,
+      type: 'system',
+      subtype: 'context_compaction',
+    })
+    expect(useSessionStore.getState().compactionCounts[7]).toBe(1)
+    store.removeSession(7)
+    expect(useSessionStore.getState().compactionCounts[7]).toBeUndefined()
   })
 })
 

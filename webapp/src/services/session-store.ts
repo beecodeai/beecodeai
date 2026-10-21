@@ -37,6 +37,8 @@ interface SessionState {
   messages: SessionMessages
   lastSeq: Record<number, number>
   blocks: SessionBlocks
+  /** 各会话累计成功压缩次数；由状态机在 context_compaction 标记处维护。 */
+  compactionCounts: Record<number, number>
   smContexts: SessionSMContexts
   loading: boolean
   loadingTaskIds: Record<number, boolean>
@@ -120,6 +122,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
   messages: {},
   lastSeq: {},
   blocks: {},
+  compactionCounts: {},
   smContexts: {},
   loading: false,
   loadingTaskIds: {},
@@ -314,6 +317,9 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
         blocks: Object.fromEntries(
           Object.entries(state.blocks).filter(([id]) => Number(id) !== sessionId),
         ),
+        compactionCounts: Object.fromEntries(
+          Object.entries(state.compactionCounts).filter(([id]) => Number(id) !== sessionId),
+        ),
         smContexts: Object.fromEntries(
           Object.entries(state.smContexts).filter(([id]) => Number(id) !== sessionId),
         ),
@@ -368,6 +374,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
         messages: withoutTaskSessions(state.messages),
         lastSeq: withoutTaskSessions(state.lastSeq),
         blocks: withoutTaskSessions(state.blocks),
+        compactionCounts: withoutTaskSessions(state.compactionCounts),
         smContexts: withoutTaskSessions(state.smContexts),
       }
     })
@@ -409,9 +416,11 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
 
         const sessionData = createInitialSessionData(sessionId)
         sessionData.blocks = state.blocks[sessionId] ?? []
+        sessionData.compactionCount = state.compactionCounts[sessionId] ?? 0
         sessionData.eventLog.push(event as SDKMessage)
         applyEvent(event, sessionData, smContext)
         state.blocks[sessionId] = sessionData.blocks
+        state.compactionCounts[sessionId] = sessionData.compactionCount
         state.lastSeq[sessionId] = seq
       }),
     )
@@ -424,6 +433,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
     if (messages.length === 0) {
       set((state) => ({
         blocks: { ...state.blocks, [sessionId]: [] },
+        compactionCounts: { ...state.compactionCounts, [sessionId]: 0 },
         smContexts: { ...state.smContexts, [sessionId]: smContext },
       }))
       return
@@ -438,6 +448,7 @@ export const useSessionStore = create<SessionStore>()((set, get) => ({
 
     set((state) => ({
       blocks: { ...state.blocks, [sessionId]: sessionData.blocks },
+      compactionCounts: { ...state.compactionCounts, [sessionId]: sessionData.compactionCount },
       smContexts: { ...state.smContexts, [sessionId]: smContext },
     }))
   },

@@ -74,6 +74,10 @@ export function SessionDetail() {
     () => (sessionId === undefined ? [] : (blocksMap[sessionId] ?? [])),
     [blocksMap, sessionId],
   )
+  // 本会话累计成功压缩次数，来自状态机对 context_compaction 标记的计数
+  const compactionCount = useSessionStore((s) =>
+    sessionId === undefined ? 0 : (s.compactionCounts[sessionId] ?? 0),
+  )
   const isStreaming = false
 
   // 订阅逻辑提取到 hook
@@ -245,6 +249,7 @@ export function SessionDetail() {
         computerId={session?.computerId}
         reachability={reachability}
         runtimeInfo={runtimeInfo}
+        compactionCount={compactionCount}
         workdirFact={workdirFact}
         resourceFact={resourceFact}
         onRetryWorkdir={retryWorkdir}

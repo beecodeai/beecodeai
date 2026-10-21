@@ -150,6 +150,7 @@ vi.mock('@/services/session-store', () => ({
       sessionById: Object.fromEntries(sessions.map((session) => [session.id, session])),
       sessionIdsByTask: { 101: sessions.map((session) => session.id), 102: [] },
       blocks: {},
+      compactionCounts: {},
       loadedTaskIds: { 101: true, 102: true },
       loadingTaskIds: {},
       taskErrors: {},
