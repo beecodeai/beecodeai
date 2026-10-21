@@ -75,11 +75,11 @@ function ResultDetail({ result }: { result: ProviderSelfTestResult }) {
       {rawResponse !== undefined && (
         <div className="space-y-1">
           <p className="text-xs text-muted-foreground">原始响应</p>
-          <pre className="max-h-40 select-text overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted px-2.5 py-2 font-mono text-xs leading-5">
+          <pre className="max-h-[176px] select-text overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted px-2.5 py-2 font-mono text-xs leading-5">
             {rawResponse}
           </pre>
           {truncated && (
-            <p className="text-xs text-muted-foreground">响应过长，已截断（仅保留前 4 KiB）</p>
+            <p className="text-xs text-muted-foreground">响应过长，已截断（仅保留前 4,000 字符）</p>
           )}
         </div>
       )}
@@ -348,7 +348,7 @@ export function ProviderSelfTestSheet({
               )}
 
               {selectedModelId && (
-                <div className="flex items-center justify-between gap-3 text-sm">
+                <div className="flex items-center justify-between gap-3 pl-6 text-sm">
                   <span className="min-w-0 text-scroll text-muted-foreground">
                     模型 ID：{selectedModelId}
                   </span>

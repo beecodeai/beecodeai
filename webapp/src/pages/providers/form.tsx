@@ -381,11 +381,12 @@ export function ProviderForm() {
             <DrawerDescription>当前修改尚未保存，离开后会丢失。</DrawerDescription>
           </DrawerHeader>
           <DrawerFooter>
-            <Button variant="outline" onClick={() => setLeaveConfirmOpen(false)}>
+            <Button variant="outline" size="lg" onClick={() => setLeaveConfirmOpen(false)}>
               取消
             </Button>
             <Button
               variant="destructive"
+              size="lg"
               onClick={() => {
                 setLeaveConfirmOpen(false)
                 navigate('/computers')

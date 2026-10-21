@@ -340,6 +340,6 @@ describe('Provider form', () => {
       modelIds: ['only-model'],
     })
 
-    expect(await screen.findByText(/响应过长，已截断/)).toBeInTheDocument()
+    expect(await screen.findByText('响应过长，已截断（仅保留前 4,000 字符）')).toBeInTheDocument()
   })
 })

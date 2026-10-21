@@ -8,6 +8,19 @@ import { useProviderStore } from '@/services/provider-store'
 
 vi.mock('@/services/agent-client', () => ({ getClient: vi.fn() }))
 
+const computerState = vi.hoisted(() => ({
+  computers: [] as Array<unknown>,
+  loaded: true,
+  loading: false,
+  error: null as string | null,
+  healthByComputerId: {} as Record<number, { reachability: string }>,
+  fetchComputers: vi.fn(),
+}))
+
+vi.mock('@/services/computer-store', () => ({
+  useComputerStore: (selector: (state: typeof computerState) => unknown) => selector(computerState),
+}))
+
 const provider = {
   id: 31,
   name: 'Provider QA',
@@ -26,6 +39,7 @@ function renderEdit() {
     <MemoryRouter initialEntries={['/models/31/edit']}>
       <Routes>
         <Route path="/models/:id/edit" element={<ProviderEdit />} />
+        <Route path="/computers" element={<div>电脑页</div>} />
       </Routes>
     </MemoryRouter>,
   )
@@ -156,5 +170,44 @@ describe('ProviderEdit model removal impact', () => {
 
     expect(await screen.findByText('影响范围加载失败')).toBeInTheDocument()
     expect(updateProvider).not.toHaveBeenCalled()
+  })
+})
+
+describe('ProviderEdit 未保存修改时离开确认', () => {
+  it('无修改时「去添加一台」直接跳电脑页，不弹确认', async () => {
+    setup({ agentModelId: 'm1' })
+    renderEdit()
+
+    fireEvent.click(await screen.findByRole('button', { name: '自检' }))
+    fireEvent.click(await screen.findByRole('button', { name: '去添加一台' }))
+
+    expect(await screen.findByText('电脑页')).toBeInTheDocument()
+    expect(screen.queryByText('离开当前页面？')).not.toBeInTheDocument()
+  })
+
+  it('有未保存修改时先弹确认，取消后留在表单', async () => {
+    setup({ agentModelId: 'm1' })
+    renderEdit()
+
+    fireEvent.change(await screen.findByLabelText(/名称/), { target: { value: '改过的名称' } })
+    fireEvent.click(screen.getByRole('button', { name: '自检' }))
+    fireEvent.click(await screen.findByRole('button', { name: '去添加一台' }))
+
+    expect(await screen.findByText('离开当前页面？')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+
+    expect(screen.queryByText('电脑页')).not.toBeInTheDocument()
+  })
+
+  it('有未保存修改时确认「仍然离开」会跳电脑页', async () => {
+    setup({ agentModelId: 'm1' })
+    renderEdit()
+
+    fireEvent.change(await screen.findByLabelText(/名称/), { target: { value: '改过的名称' } })
+    fireEvent.click(screen.getByRole('button', { name: '自检' }))
+    fireEvent.click(await screen.findByRole('button', { name: '去添加一台' }))
+    fireEvent.click(await screen.findByRole('button', { name: '仍然离开' }))
+
+    expect(await screen.findByText('电脑页')).toBeInTheDocument()
   })
 })
