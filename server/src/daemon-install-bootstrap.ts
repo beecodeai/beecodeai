@@ -146,10 +146,12 @@ export function buildWindowsInstallBootstrap(
       "  $daemon = Join-Path $daemonDir 'beecodeai.exe'",
       "  & $daemon daemon install --deployment $Deployment --no-start --config $Config --host-executable (Join-Path $desktopDir 'current\\beecodeai-desktop.exe')",
       "  if ($LASTEXITCODE -ne 0) { Fail ('daemon install 退出码 ' + $LASTEXITCODE) }",
+      '  & $daemon daemon start',
+      "  if ($LASTEXITCODE -ne 0) { Fail ('daemon start 退出码 ' + $LASTEXITCODE + '；文件与配置已保留，登录后会自动启动') }",
       '} finally {',
       '  Remove-Item -Path $setup -Force -ErrorAction SilentlyContinue',
       '}',
-      'Write-Host "艺爪编程 daemon ($Deployment) installed."',
+      'Write-Host "艺爪编程 daemon ($Deployment) installed and started."',
       '',
     ].join('\n')
   )

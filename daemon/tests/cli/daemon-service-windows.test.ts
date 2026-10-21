@@ -226,10 +226,15 @@ describe('Windows daemon scheduled task service', () => {
     ).toBe(true)
   })
 
-  it('starts the task with schtasks /Change /ENABLE then /Run', async () => {
+  it('starts the task with schtasks /Change /ENABLE then /Run after health and registration', async () => {
     const { runCommand, calls } = createRunner()
     const service = new WindowsDaemonService(
-      baseDependencies({ runCommand, readTask: async () => scheduledTask() }),
+      baseDependencies({
+        runCommand,
+        readTask: async () => scheduledTask(),
+        readHealth: async () => true,
+        readRegistered: async () => true,
+      }),
     )
 
     await expect(service.start()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
@@ -237,6 +242,42 @@ describe('Windows daemon scheduled task service', () => {
       ['schtasks', '/Change', '/TN', WINDOWS_TASK_NAME, '/ENABLE'],
       ['schtasks', '/Run', '/TN', WINDOWS_TASK_NAME],
     ])
+  })
+
+  it('waits for the local probe to report registered after task start', async () => {
+    const { runCommand } = createRunner()
+    let probes = 0
+    const service = new WindowsDaemonService(
+      baseDependencies({
+        runCommand,
+        readTask: async () => scheduledTask(),
+        readLocalStatus: async () => {
+          probes += 1
+          return {
+            body: {
+              status: 'ok',
+              computerControl: { register: { state: probes >= 2 ? 'registered' : 'retrying' } },
+            },
+            port: 43999,
+            portError: null,
+            httpError: null,
+            httpStatus: 200,
+          }
+        },
+      }),
+    )
+
+    await expect(service.start()).resolves.toEqual({ service: WINDOWS_TASK_NAME, active: true })
+    expect(probes).toBe(2)
+  })
+
+  it('rejects start when the daemon never becomes healthy and registered', async () => {
+    const { runCommand } = createRunner()
+    const service = new WindowsDaemonService(
+      baseDependencies({ runCommand, readHealth: async () => false }),
+    )
+
+    await expect(service.waitForReady(0)).rejects.toThrow('did not become healthy and registered')
   })
 
   it('ignores a non-zero schtasks /End when the task is not running', async () => {

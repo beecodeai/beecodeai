@@ -33,6 +33,10 @@ function Invoke-DaemonInstallConfig([string]$config) {
   # Velopack Setup --silent 只安装；配置由 daemon install 写入（与 Server /install.ps1 同路径）。
   $output = & (Join-Path $root 'beecodeai.exe') daemon install --deployment $Deployment --no-start --config $config --host-executable $hostExe 2>&1 | Out-String
   if ($null -ne $output -and $output.Trim()) { Write-Verbose $output }
+  if ($LASTEXITCODE -ne 0) { return $LASTEXITCODE }
+  # 与正式 install.ps1 一致：配置写入后启动并等 ready，后续 Assert-Configured 才有意义。
+  $start = & (Join-Path $root 'beecodeai.exe') daemon start 2>&1 | Out-String
+  if ($null -ne $start -and $start.Trim()) { Write-Verbose $start }
   return $LASTEXITCODE
 }
 

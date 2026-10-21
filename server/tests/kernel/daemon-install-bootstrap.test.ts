@@ -323,6 +323,14 @@ describe('install bootstrap script generation', () => {
     expect(script).not.toContain("'/S'")
     expect(script).toContain('daemon install --deployment $Deployment --no-start --config $Config')
     expect(script).toContain('--host-executable')
+    const windowsText = script ?? ''
+    const daemonInstallIndex = windowsText.indexOf(
+      'daemon install --deployment $Deployment --no-start --config $Config',
+    )
+    const daemonStartIndex = windowsText.indexOf('& $daemon daemon start')
+    expect(daemonInstallIndex).toBeGreaterThanOrEqual(0)
+    expect(daemonStartIndex).toBeGreaterThan(daemonInstallIndex)
+    expect(windowsText).toContain("Fail ('daemon start 退出码 ' + $LASTEXITCODE")
   })
 
   it('cleans the temporary setup in a finally block on every failure path', async () => {
