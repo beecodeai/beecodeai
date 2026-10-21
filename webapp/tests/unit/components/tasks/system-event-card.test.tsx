@@ -48,12 +48,12 @@ describe('SystemEventCard', () => {
       {
         ...baseEvent,
         type: 'workflow_action' as const,
-        workflowAction: 'approve-proposal' as const,
+        workflowAction: 'confirm' as const,
         oldStage: 'discussing' as const,
         newStage: 'developing' as const,
         content: '同意实施',
       },
-      '批准实施：讨论 → 实施',
+      '确认：讨论 → 实施',
     ],
     [{ ...baseEvent, type: 'task_closed' as const }, '关闭了任务'],
     [{ ...baseEvent, type: 'task_reopened' as const }, '重新打开了任务'],
@@ -96,9 +96,9 @@ describe('SystemEventCard', () => {
       {
         ...baseEvent,
         type: 'workflow_action',
-        workflowAction: 'request-review',
+        workflowAction: 'confirm',
         oldStage: 'developing',
-        newStage: 'reviewing',
+        newStage: 'developing',
         content: '![成果截图](http://example.com/result.png)',
       },
       { onPreviewRequest },
@@ -120,7 +120,7 @@ describe('SystemEventCard', () => {
       {
         ...baseEvent,
         type: 'workflow_action',
-        workflowAction: 'approve-proposal',
+        workflowAction: 'confirm',
         oldStage: 'discussing',
         newStage: 'developing',
         content:
@@ -156,13 +156,13 @@ describe('SystemEventCard', () => {
     const { container } = renderEvent({
       ...baseEvent,
       type: 'workflow_action',
-      workflowAction: 'approve-proposal',
+      workflowAction: 'confirm',
       oldStage: 'discussing',
       newStage: 'developing',
       content: '',
     })
 
-    expect(screen.getByText('批准实施：讨论 → 实施')).toBeInTheDocument()
+    expect(screen.getByText('确认：讨论 → 实施')).toBeInTheDocument()
     expect(container.querySelector('.markdown-body')).not.toBeInTheDocument()
   })
 
@@ -170,7 +170,7 @@ describe('SystemEventCard', () => {
     renderEvent({
       ...baseEvent,
       type: 'workflow_action',
-      workflowAction: 'accept',
+      workflowAction: 'confirm',
       oldStage: 'acceptance',
       newStage: 'done',
       content: '验收通过，结果符合要求',
@@ -189,9 +189,9 @@ describe('SystemEventCard', () => {
             authorId: 7,
             authorType: 'agent',
             type: 'workflow_action',
-            workflowAction: 'request-review',
+            workflowAction: 'confirm',
             oldStage: 'developing',
-            newStage: 'reviewing',
+            newStage: 'developing',
             content: '请审查本次改动',
           }}
           getAgentName={() => '代码审查 Agent'}

@@ -20,7 +20,7 @@ describe('public command entry', () => {
     },
   )
 
-  it('explains when to use request-changes instead of rediscuss', async () => {
+  it('lists the task-card workflow actions in comment help', async () => {
     const result = await runCli({
       argv: ['comment', 'create', '--help'],
       env: {},
@@ -30,9 +30,10 @@ describe('public command entry', () => {
     })
 
     expect(result.exitCode).toBe(0)
-    expect(result.stdout).toContain('request-changes')
+    expect(result.stdout).toContain('proposal')
+    expect(result.stdout).toContain('acceptance')
+    expect(result.stdout).toContain('confirm')
     expect(result.stdout).toContain('rediscuss')
-    expect(result.stdout).toContain('方案或需求需重议')
     expect(result.requests).toEqual([])
   })
 })

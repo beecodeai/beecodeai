@@ -142,10 +142,10 @@ describe('TaskInputBar — 真实 TipTap 发送快捷键', () => {
     const onSend = vi.fn().mockResolvedValue(true)
     render(<TaskInputBar {...PROPS} onSend={onSend} />)
 
-    await selectWorkflowAction('批准实施')
+    await selectWorkflowAction('确认')
     pressCtrlEnter()
 
-    expect(onSend).toHaveBeenCalledWith('', 'approve-proposal')
+    expect(onSend).toHaveBeenCalledWith('', 'confirm')
   })
 
   it('暂存成员操作后空内容 Ctrl+Enter 发送', () => {

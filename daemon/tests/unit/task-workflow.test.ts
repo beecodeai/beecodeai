@@ -8,21 +8,21 @@ import {
 } from '../../src/services/task-workflow'
 
 describe('task workflow 常量与阶段推导', () => {
-  it('锁定五阶段与 10 个动作（业务规则校验归属 Server，daemon 只保留常量）', () => {
-    expect(WORKFLOW_STAGES).toEqual(['discussing', 'developing', 'reviewing', 'acceptance', 'done'])
+  it('锁定四阶段与 9 个动作，reviewing 只作 legacy 只读（业务规则校验归属 Server）', () => {
+    expect(WORKFLOW_STAGES).toEqual(['discussing', 'developing', 'acceptance', 'done'])
     expect(WORKFLOW_ACTIONS).toEqual([
-      'approve-proposal',
-      'request-review',
-      'request-changes',
-      'approve-for-acceptance',
-      'reject',
+      'proposal',
+      'acceptance',
       'accept',
+      'confirm',
+      'reject',
       'rediscuss',
       'end',
       'enter-privileged',
       'exit-privileged',
     ])
     expect(isWorkflowStage('proposed')).toBe(false)
+    // legacy reviewing 仍是可读阶段（历史回放），但不在 WORKFLOW_STAGES 里。
     expect(isWorkflowStage('reviewing')).toBe(true)
   })
 

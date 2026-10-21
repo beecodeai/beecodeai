@@ -153,8 +153,9 @@ export const SystemEventCard = memo(function SystemEventCard({
         }
       : null
 
-  // 旧 workflow_action 动作置空但有正文：按汇报卡展示；无正文则折叠。
-  if (!text && !contentAsComment) return null
+  // 旧 workflow_action 动作置空但有正文：按汇报卡展示；其余无文本事件一律折叠（避免重复渲染）。
+  const legacyReport = event.type === 'workflow_action' && !event.workflowAction
+  if (!text && !(legacyReport && content)) return null
 
   return (
     <div className="flex flex-col items-center gap-1 py-2">

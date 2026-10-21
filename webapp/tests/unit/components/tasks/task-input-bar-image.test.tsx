@@ -690,10 +690,10 @@ describe('TaskInputBar — 回归测试', () => {
     render(<TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="discussing" />)
 
     fireEvent.click(screen.getByRole('button', { name: '流程' }))
-    fireEvent.click(screen.getByRole('button', { name: '批准实施' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认' }))
     fireEvent.click(screen.getByTitle(SEND_TITLE))
 
-    await waitFor(() => expect(onSend).toHaveBeenCalledWith('', 'approve-proposal'))
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith('', 'confirm'))
   })
 
   it('Boss 回退动作无需填写评论即可提交', async () => {
@@ -715,12 +715,12 @@ describe('TaskInputBar — 回归测试', () => {
     render(<TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="discussing" />)
 
     fireEvent.click(screen.getByRole('button', { name: '流程' }))
-    fireEvent.click(screen.getByRole('button', { name: '批准实施' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认' }))
 
-    expect(screen.getByRole('button', { name: '批准实施' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '确认' })).toBeInTheDocument()
     fireEvent.click(screen.getByTitle(SEND_TITLE))
 
-    await waitFor(() => expect(onSend).toHaveBeenCalledWith('同意按方案实施', 'approve-proposal'))
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith('同意按方案实施', 'confirm'))
   })
 
   // ═══ B2: 上传中 → Send 按钮 disabled + handleSend 防守 ═══
