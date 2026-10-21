@@ -386,7 +386,7 @@ describe('legacy center API behavior', () => {
     const workflow = await rpc('comment/create', {
       taskId,
       content: 'approved by boss',
-      workflowAction: 'approve-proposal',
+      workflowAction: 'confirm',
     })
     expect(workflow.response.status).toBe(200)
     expect(Object.keys(workflow.body).sort()).toEqual(
@@ -411,7 +411,7 @@ describe('legacy center API behavior', () => {
       taskId,
       content: 'approved by boss',
       pullRequestLinks: [],
-      workflowAction: 'approve-proposal',
+      workflowAction: 'confirm',
       oldStage: 'discussing',
       newStage: 'developing',
     })

@@ -154,7 +154,7 @@ function action(taskId: number, workflowAction: string) {
 
 describe('parent executor delegation', () => {
   it('allows the parent executor to approve a direct child proposal', async () => {
-    const result = await agentRpc('comment/create', action(2, 'approve-proposal'), 1)
+    const result = await agentRpc('comment/create', action(2, 'confirm'), 1)
     expect(result.response.status).toBe(200)
     expect(await target.one('SELECT "workflowStage" FROM "tasks" WHERE "id"=2')).toEqual({
       workflowStage: 'developing',
@@ -163,7 +163,7 @@ describe('parent executor delegation', () => {
 
   it('allows the parent executor to accept, reject, rediscuss and end a direct child', async () => {
     await setStage(2, 'acceptance')
-    expect((await agentRpc('comment/create', action(2, 'accept'), 1)).response.status).toBe(200)
+    expect((await agentRpc('comment/create', action(2, 'confirm'), 1)).response.status).toBe(200)
     expect(await target.one('SELECT "workflowStage" FROM "tasks" WHERE "id"=2')).toEqual({
       workflowStage: 'done',
     })
@@ -188,14 +188,12 @@ describe('parent executor delegation', () => {
   })
 
   it('denies reviewer-only actions to the parent executor', async () => {
-    await setStage(2, 'reviewing')
-    const reqChanges = await agentRpc('comment/create', action(2, 'request-changes'), 1)
-    expect(reqChanges.response.status).toBe(403)
-    expect(reqChanges.body.code).toBe('PermissionDenied')
-
-    const reqAcceptance = await agentRpc('comment/create', action(2, 'approve-for-acceptance'), 1)
-    expect(reqAcceptance.response.status).toBe(403)
-    expect(reqAcceptance.body.code).toBe('PermissionDenied')
+    await setStage(2, 'acceptance')
+    // accept 是 reviewer 专属：父 executor 只能代行 owner 动作，不能替子任务审查。
+    const accepted = await agentRpc('comment/create', { taskId: 2, content: '', workflowAction: 'accept' }, 1)
+    expect(accepted.response.status).toBe(403)
+    expect(accepted.body.code).toBe('PermissionDenied')
+    expect(accepted.body.message).toBe('accept 只能由目标任务的 reviewer 分身发起')
   })
 
   it('names the session mismatch when the child reviewer acts from a parent session', async () => {
@@ -203,19 +201,14 @@ describe('parent executor delegation', () => {
     await target.client.query(
       'INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (4,1,2,1,$$active$$,1,1)',
     )
-    await setStage(2, 'reviewing')
-    const reqAcceptance = await agentRpc('comment/create', action(2, 'approve-for-acceptance'), 4)
-    expect(reqAcceptance.response.status).toBe(403)
-    expect(reqAcceptance.body.message).toBe(
-      'approve-for-acceptance 只能由目标任务的 reviewer 分身发起',
-    )
-
     await setStage(2, 'acceptance')
+    const accepted = await agentRpc('comment/create', { taskId: 2, content: '', workflowAction: 'accept' }, 4)
+    expect(accepted.response.status).toBe(403)
+    expect(accepted.body.message).toBe('accept 只能由目标任务的 reviewer 分身发起')
+
     const rejected = await agentRpc('comment/create', action(2, 'reject'), 4)
     expect(rejected.response.status).toBe(403)
-    expect(rejected.body.message).toBe(
-      'reject 只能由负责人、目标任务的 reviewer 分身或直属父任务的 executor 分身发起',
-    )
+    expect(rejected.body.message).toBe('reject 只能由目标任务的 reviewer 分身发起')
   })
 
   it('names the required role when the actor is not qualified', async () => {
@@ -223,19 +216,21 @@ describe('parent executor delegation', () => {
     await setStage(2, 'acceptance')
     const rejected = await agentRpc('comment/create', action(2, 'reject'), 3)
     expect(rejected.response.status).toBe(403)
-    expect(rejected.body.message).toBe(
-      'reject 只能由负责人、目标任务的 reviewer 分身或直属父任务的 executor 分身发起',
-    )
+    expect(rejected.body.message).toBe('reject 只能由目标任务的 reviewer 分身发起')
 
-    const accepted = await agentRpc('comment/create', action(2, 'accept'), 3)
+    const accepted = await agentRpc('comment/create', { taskId: 2, content: '', workflowAction: 'accept' }, 3)
     expect(accepted.response.status).toBe(403)
-    expect(accepted.body.message).toBe('accept 只能由负责人或直属父任务的 executor 分身发起')
+    expect(accepted.body.message).toBe('accept 只能由目标任务的 reviewer 分身发起')
 
-    // executor 专属动作的文案与 reviewer 类同构，同样锁住精确 message。
+    // executor 专属动作：带附件即可越过卡的机械校验，权限仍按 executor 角色判定。
     await setStage(2, 'developing')
-    const reqReview = await agentRpc('comment/create', action(2, 'request-review'), 3)
-    expect(reqReview.response.status).toBe(403)
-    expect(reqReview.body.message).toBe('request-review 只能由目标任务的 executor 分身发起')
+    const proposal = await agentRpc(
+      'comment/create',
+      { taskId: 2, content: 'x', workflowAction: 'proposal', attachmentRefs: ['mention://attachment/1.md'] },
+      3,
+    )
+    expect(proposal.response.status).toBe(403)
+    expect(proposal.body.message).toBe('proposal 只能由目标任务的 executor 分身发起')
   })
 
   it('denies privilege toggles to the parent executor', async () => {
@@ -267,15 +262,15 @@ describe('parent executor delegation', () => {
   })
 
   it('denies non-parent, grandchild and unrelated tasks', async () => {
-    const grand = await agentRpc('comment/create', action(3, 'approve-proposal'), 1)
+    const grand = await agentRpc('comment/create', action(3, 'confirm'), 1)
     expect(grand.response.status).toBe(403)
     expect(grand.body.code).toBe('PermissionDenied')
 
-    const unrelated = await agentRpc('comment/create', action(4, 'approve-proposal'), 1)
+    const unrelated = await agentRpc('comment/create', action(4, 'confirm'), 1)
     expect(unrelated.response.status).toBe(403)
     expect(unrelated.body.code).toBe('PermissionDenied')
 
-    const otherAgent = await agentRpc('comment/create', action(2, 'approve-proposal'), 3)
+    const otherAgent = await agentRpc('comment/create', action(2, 'confirm'), 3)
     expect(otherAgent.response.status).toBe(403)
     expect(otherAgent.body.code).toBe('PermissionDenied')
   })
@@ -283,21 +278,21 @@ describe('parent executor delegation', () => {
   it('denies once the parent is closed, executor changed or author removed', async () => {
     await target.client.query('UPDATE "tasks" SET "status"=$$closed$$ WHERE "id"=1')
     expect(
-      (await agentRpc('comment/create', action(2, 'approve-proposal'), 1)).response.status,
+      (await agentRpc('comment/create', action(2, 'confirm'), 1)).response.status,
     ).toBe(403)
 
     await target.client.query(
       'UPDATE "tasks" SET "status"=$$open$$,"executorAgentId"=2 WHERE "id"=1',
     )
     expect(
-      (await agentRpc('comment/create', action(2, 'approve-proposal'), 1)).response.status,
+      (await agentRpc('comment/create', action(2, 'confirm'), 1)).response.status,
     ).toBe(403)
 
     await target.client.query(
       'UPDATE "tasks" SET "executorAgentId"=1,"agentIds"=$$[]$$::jsonb WHERE "id"=1',
     )
     expect(
-      (await agentRpc('comment/create', action(2, 'approve-proposal'), 1)).response.status,
+      (await agentRpc('comment/create', action(2, 'confirm'), 1)).response.status,
     ).toBe(403)
   })
 

@@ -1555,13 +1555,13 @@ describe('central business HTTP API', () => {
     const response = await rpc('comment/create', {
       taskId: task.id,
       content: '批准方案并交接执行者',
-      workflowAction: 'approve-proposal',
+      workflowAction: 'confirm',
       agentChanges: [{ action: 'assign_role', role: 'executor', toAgentId: 2 }],
     })
     expect(response.response.status).toBe(200)
     expect(response.body).toMatchObject({
       content: '批准方案并交接执行者',
-      workflowAction: 'approve-proposal',
+      workflowAction: 'confirm',
       oldStage: 'discussing',
       newStage: 'developing',
       agentChanges: [
@@ -1579,7 +1579,7 @@ describe('central business HTTP API', () => {
     expect(after).toHaveLength(before.length + 1)
     expect(after.at(-1)).toMatchObject({
       type: 'workflow_action',
-      workflowAction: 'approve-proposal',
+      workflowAction: 'confirm',
       oldStage: 'discussing',
       newStage: 'developing',
       agentChanges: [
@@ -2467,34 +2467,14 @@ describe('center secrets, workflow, context, and attachments', () => {
       taskId: task.id,
       content: '',
       attachmentRefs: [],
-      workflowAction: 'approve-proposal',
+      workflowAction: 'confirm',
     })
     expect(approved.response.status).toBe(200)
     expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('developing')
     await target.client.query(`UPDATE "tasks" SET "workflowStage"='acceptance' WHERE "id"=$1`, [
       task.id,
     ])
-    const invalidRequestChanges = await fetch(`${base}/api/comment/create`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Computer ${token}`,
-        'x-beecodeai-caller-session-id': String(plannedReviewerSession.id),
-      },
-      body: JSON.stringify({
-        taskId: task.id,
-        content: 'blocking evidence',
-        attachmentRefs: [],
-        workflowAction: 'request-changes',
-      }),
-    })
-    expect(invalidRequestChanges.status).toBe(409)
-    expect(await invalidRequestChanges.json()).toMatchObject({
-      code: 'InvalidWorkflowTransition',
-      message:
-        '当前 Workflow 阶段不能执行 request-changes: acceptance；Reviewer 发现 blocking 时应执行 reject',
-    })
-    expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('acceptance')
+    // reviewer 退回 = comment + reactionToEventId + 必填原因；acceptance → developing。
     const reviewerReject = await fetch(`${base}/api/comment/create`, {
       method: 'POST',
       headers: {
@@ -2507,6 +2487,7 @@ describe('center secrets, workflow, context, and attachments', () => {
         content: 'blocking evidence',
         attachmentRefs: [],
         workflowAction: 'reject',
+        reactionToEventId: Number(approved.body.id),
       }),
     })
     expect(reviewerReject.status).toBe(200)
@@ -2548,7 +2529,7 @@ describe('center secrets, workflow, context, and attachments', () => {
           taskId: task.id,
           content: '',
           attachmentRefs: [],
-          workflowAction: 'accept',
+          workflowAction: 'confirm',
         })
       ).response.status,
     ).toBe(200)
