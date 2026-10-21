@@ -198,11 +198,20 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
               const draftPath = heldReplyDraftPath(services.runtime.cwd, taskId)
               mkdirSync(dirname(draftPath), { recursive: true })
               writeFileSync(draftPath, content, 'utf8')
-              const detail =
-                text.length > 0
-                  ? `你的评论未发布：有 ${count} 条你还没读的更新（最新 #${throughEventId}），正文见下。`
-                  : `你的评论未发布：有 ${count} 条更新已投递到你的会话（最新 #${throughEventId}），请先读后再决定是否还要发。`
-              const instruction = `内容已存为草稿 ${draftPath}；请先读完这些更新，再判断这条评论是否仍然成立、且有别人还没说过的增量信息——只有两者都满足，才删掉重复部分后用 --content-file 发送；不成立则改完再发或删掉，没有增量则用 --reaction-to 轻回复闭环。`
+              const judge = `判断这条评论是否仍然成立、是否包含别人没说过的增量：
+1. 不成立：改完再发布，或删掉草稿；
+2. 仍然成立且有增量：改掉重复部分，只发增量信息（用 --content-file 发送）；
+3. 仍然成立但没有增量：用 --reaction-to 轻回复。`
+
+              let detail: string
+              let instruction: string
+              if (text.length > 0) {
+                detail = `你的评论未发布：有 ${count} 条你还没读的更新（最新 #${throughEventId}），正文见下。`
+                instruction = `内容已存为草稿 ${draftPath}。读完下面的更新后，${judge}`
+              } else {
+                detail = `你的评论未发布：有 ${count} 条更新（最新 #${throughEventId}），可能已经在你的上下文里。`
+                instruction = `内容已存为草稿 ${draftPath}。看到这些更新后，${judge}`
+              }
               if (services.runtime.json) {
                 write(
                   JSON.stringify(

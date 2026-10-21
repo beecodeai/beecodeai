@@ -163,10 +163,15 @@ describe('comment create CLI output', () => {
       expect(result.exitCode).toBe(0)
       expect(result.stdout).toContain('你的评论未发布')
       expect(result.stdout).toContain('有 1 条你还没读的更新（最新 #12），正文见下。')
-      expect(result.stdout).not.toContain('已在你当前上下文')
       expect(result.stdout).toContain(
-        '请先读完这些更新，再判断这条评论是否仍然成立、且有别人还没说过的增量信息',
+        '读完下面的更新后，判断这条评论是否仍然成立、是否包含别人没说过的增量：',
       )
+      expect(result.stdout).toContain('1. 不成立：改完再发布，或删掉草稿；')
+      expect(result.stdout).toContain(
+        '2. 仍然成立且有增量：改掉重复部分，只发增量信息（用 --content-file 发送）；',
+      )
+      expect(result.stdout).toContain('3. 仍然成立但没有增量：用 --reaction-to 轻回复。')
+      expect(result.stdout).not.toContain('请先读完这些更新')
       expect(result.stdout).toContain(text)
       expect(result.stdout).toContain('held-reply-1019.md')
       expect(readFileSync(join(cwd, 'tmp', 'held-reply-1019.md'), 'utf8')).toBe('我的回复')
@@ -199,6 +204,39 @@ describe('comment create CLI output', () => {
         text: '',
       })
       expect(parsed.draftPath).toContain('held-reply-1019.md')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('steer 型命中回短提示，不提等待下一个 step', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'comment-barrier-'))
+    try {
+      const { result, requests } = await runWithRoutedResponses(
+        ['comment', 'create', '--task-id', '1019', '--content', '我的回复'],
+        (request) => {
+          if (request.url.includes('/api/daemon/session/readUnread'))
+            return { text: '', count: 2, injectedCount: 1, throughEventId: 14 }
+          return { id: 99 }
+        },
+        { cwd },
+      )
+
+      expect(result.exitCode).toBe(0)
+      expect(result.stdout).toContain('你的评论未发布')
+      expect(result.stdout).toContain('有 2 条更新（最新 #14），可能已经在你的上下文里。')
+      expect(result.stdout).not.toContain('也可能和这段输出一起出现')
+      expect(result.stdout).toContain(
+        '看到这些更新后，判断这条评论是否仍然成立、是否包含别人没说过的增量：',
+      )
+      expect(result.stdout).toContain('1. 不成立：改完再发布，或删掉草稿；')
+      expect(result.stdout).toContain(
+        '2. 仍然成立且有增量：改掉重复部分，只发增量信息（用 --content-file 发送）；',
+      )
+      expect(result.stdout).toContain('3. 仍然成立但没有增量：用 --reaction-to 轻回复。')
+      expect(result.stdout).not.toContain('等下一个 step')
+      expect(result.stdout).not.toContain('请先读后再决定是否还要发')
+      expect(requests.some((item) => item.request.url.includes('/api/comment/create'))).toBe(false)
     } finally {
       rmSync(cwd, { recursive: true, force: true })
     }
