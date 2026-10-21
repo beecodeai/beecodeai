@@ -259,7 +259,7 @@ describe('特权镜像任务负责人', () => {
     expect((await agentRpc('audit/list', {}, c1Token, 1)).response.status).toBe(403)
     const boss = await agentRpc(
       'comment/create',
-      { taskId: 1, content: 'x', workflowAction: 'approve-proposal' },
+      { taskId: 1, content: 'x', workflowAction: 'confirm' },
       c1Token,
       1,
     )

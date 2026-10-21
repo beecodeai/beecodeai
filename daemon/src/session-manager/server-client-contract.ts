@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { MANAGED_RUNTIME_TYPES } from '../runtime/managed-runtime-manifest'
-import { WORKFLOW_ACTIONS, WORKFLOW_STAGES } from '../services/task-workflow'
+import { WORKFLOW_ACTIONS, WORKFLOW_STAGE_VALUES } from '../services/task-workflow'
 
 const id = z.number().int().positive().safe()
 const nullableId = id.nullable()
@@ -59,7 +59,7 @@ const taskSchema = z.object({
   lastTriggeredAt: nullableTimestamp,
   recurringAgentIds: uniqueIds,
   nextRunAt: nullableTimestamp,
-  workflowStage: z.enum(WORKFLOW_STAGES),
+  workflowStage: z.enum(WORKFLOW_STAGE_VALUES),
   privilegedMode: z.boolean(),
   credentialIds: uniqueIds,
   referencedRepoIds: uniqueIds,
@@ -251,6 +251,12 @@ const taskEventSchema = z
       content: z.string(),
       agentChanges: z.array(appliedAgentChangeSchema).optional(),
       pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
+      // 卡正文评论：proposal / acceptance / reviewer reject。
+      workflowAction: z.enum(WORKFLOW_ACTIONS).optional(),
+      oldStage: z.enum(WORKFLOW_STAGE_VALUES).optional(),
+      newStage: z.enum(WORKFLOW_STAGE_VALUES).optional(),
+      reactionToEventId: id.optional(),
+      reviewed: z.boolean().optional(),
     }),
     taskEventBaseSchema.extend({
       type: z.literal('auto_follow_up'),
@@ -265,25 +271,29 @@ const taskEventSchema = z
     taskEventBaseSchema.extend({ type: z.literal('tasks_linked'), relatedTaskId: taskId }),
     taskEventBaseSchema.extend({
       type: z.literal('workflow_action'),
-      workflowAction: z.enum(WORKFLOW_ACTIONS),
-      oldStage: z.enum(WORKFLOW_STAGES),
-      newStage: z.enum(WORKFLOW_STAGES),
+      // 旧模型事件读取时动作置空（按汇报卡展示）。
+      workflowAction: z.enum(WORKFLOW_ACTIONS).optional(),
+      oldStage: z.enum(WORKFLOW_STAGE_VALUES).optional(),
+      newStage: z.enum(WORKFLOW_STAGE_VALUES).optional(),
       content: z.string(),
       agentChanges: z.array(appliedAgentChangeSchema).optional(),
       pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
+      reviewed: z.boolean().optional(),
     }),
     taskEventBaseSchema.extend({
       type: z.literal('child_event'),
       relatedTaskId: taskId,
-      workflowAction: z.enum(WORKFLOW_ACTIONS),
-      oldStage: z.enum(WORKFLOW_STAGES),
-      newStage: z.enum(WORKFLOW_STAGES),
+      workflowAction: z.enum(WORKFLOW_ACTIONS).optional(),
+      oldStage: z.enum(WORKFLOW_STAGE_VALUES).optional(),
+      newStage: z.enum(WORKFLOW_STAGE_VALUES).optional(),
       content: z.string(),
     }),
     taskEventBaseSchema.extend({
       type: z.literal('reaction'),
       content: z.string(),
       reactionToEventId: id,
+      // accept 是压在被审评论上的轻信号。
+      workflowAction: z.enum(WORKFLOW_ACTIONS).optional(),
     }),
     taskEventBaseSchema.extend({ type: z.literal('task_triggered') }),
   ])

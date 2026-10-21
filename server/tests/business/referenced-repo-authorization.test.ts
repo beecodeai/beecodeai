@@ -180,7 +180,7 @@ describe('referenced repo write authorization', () => {
 
     const denied = await rpc(
       'comment/create',
-      { taskId, workflowAction: 'approve-proposal', content: repoMention(X) },
+      { taskId, workflowAction: 'confirm', content: repoMention(X) },
       B.token,
     )
     expect(denied.response.status).toBe(403)
@@ -198,7 +198,7 @@ describe('referenced repo write authorization', () => {
 
     const ok = await rpc(
       'comment/create',
-      { taskId, workflowAction: 'approve-proposal', content: repoMention(X) },
+      { taskId, workflowAction: 'confirm', content: repoMention(X) },
       A.token,
     )
     expect(ok.response.status).toBe(200)

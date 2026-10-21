@@ -12,8 +12,8 @@ import {
   WORKFLOW_ACTION_LABELS,
   WORKFLOW_STAGE_LABELS,
   WORKFLOW_STAGES,
+  type AnyWorkflowStage,
   type WorkflowAction,
-  type WorkflowStage,
 } from '@/lib/task-workflow.js'
 import { cn } from '@/lib/utils.js'
 
@@ -29,7 +29,7 @@ function workflowActionVariant(action: WorkflowAction): 'primary' | 'danger' | '
 
 interface WorkflowSheetProps {
   open: boolean
-  currentStage: WorkflowStage
+  currentStage: AnyWorkflowStage
   privilegedMode: boolean
   /** 当前用户是否任务负责人：只有负责人能开启特权。 */
   canEnterPrivileged: boolean
@@ -55,7 +55,8 @@ export function WorkflowSheet({
   autoFollowUp,
   onToggleAutoFollowUp,
 }: WorkflowSheetProps) {
-  const currentIndex = WORKFLOW_STAGES.indexOf(currentStage)
+  // 只读 legacy reviewing（closed 遗留）不在 4 阶段里：indexOf = -1，不参与高亮。
+  const currentIndex = (WORKFLOW_STAGES as readonly string[]).indexOf(currentStage)
   const actions = getBossWorkflowActions(currentStage, privilegedMode, canEnterPrivileged)
 
   const select = (action: WorkflowAction | null) => {
@@ -76,12 +77,17 @@ export function WorkflowSheet({
         <DrawerHeader className="pb-3">
           <DrawerTitle className="text-center">任务流程</DrawerTitle>
           <DrawerDescription className="sr-only">
-            查看五阶段进度并选择当前可执行的流程操作
+            查看四阶段进度并选择当前可执行的流程操作
           </DrawerDescription>
         </DrawerHeader>
 
         <div className="px-4 pb-6 overflow-y-auto">
-          <div className="grid grid-cols-5 gap-1" aria-label="五阶段任务流程" role="list">
+          {currentIndex === -1 && (
+            <p className="mb-2 text-center text-[12px] text-slate-400">
+              历史阶段：{WORKFLOW_STAGE_LABELS[currentStage]}（只读）
+            </p>
+          )}
+          <div className="grid grid-cols-4 gap-1" aria-label="四阶段任务流程" role="list">
             {WORKFLOW_STAGES.map((stage, index) => {
               const isCurrent = stage === currentStage
               const isPast = index < currentIndex

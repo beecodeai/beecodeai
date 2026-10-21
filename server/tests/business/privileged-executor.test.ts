@@ -176,7 +176,7 @@ describe('privileged executor Boss-equivalent permissions', () => {
       taskId: 2,
       content: 'approve child proposal',
       attachmentRefs: [],
-      workflowAction: 'approve-proposal',
+      workflowAction: 'confirm',
     }
     const denied = await agentRpc('comment/create', params)
     expect(denied.response.status).toBe(403)
@@ -204,17 +204,17 @@ describe('privileged executor Boss-equivalent permissions', () => {
     expect(daemonCalls).toEqual([])
   })
 
-  it('keeps the privileged Agent own-task executor workflow actions', async () => {
+  it('keeps the privileged Agent own-task stage actions', async () => {
     await target.client.query('UPDATE "tasks" SET "privilegedMode"=true WHERE "id"=1')
     const result = await agentRpc('comment/create', {
       taskId: 1,
-      content: 'ready for review',
+      content: 'back to discussion',
       attachmentRefs: [],
-      workflowAction: 'request-review',
+      workflowAction: 'rediscuss',
     })
     expect(result.response.status).toBe(200)
     expect(await target.one('SELECT "workflowStage" FROM "tasks" WHERE "id"=1')).toEqual({
-      workflowStage: 'reviewing',
+      workflowStage: 'discussing',
     })
   })
 
@@ -225,7 +225,7 @@ describe('privileged executor Boss-equivalent permissions', () => {
     const denied = await agentRpc('comment/create', {
       taskId: 2,
       content: 'approve child proposal',
-      workflowAction: 'approve-proposal',
+      workflowAction: 'confirm',
     })
     expect(denied.response.status).toBe(403)
     expect(denied.body.code).toBe('PermissionDenied')

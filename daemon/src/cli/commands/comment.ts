@@ -109,7 +109,7 @@ export function registerCommentCommands(program: Command, services: CliCommandSe
     )
     .option(
       '--workflow-action <action>',
-      '提交 Workflow 动作（reviewing blocking 用 request-changes；方案或需求需重议才用 rediscuss）',
+      '提交流程动作：proposal/acceptance（executor 卡，必带附件）；accept（reviewer 空内容轻回复，配 --reaction-to）；reject（reviewer 配 --reaction-to + 原因；负责人/父任务任务级）；confirm/rediscuss（任务级）',
     )
     .option('--executor <agentId>', '设执行者')
     .option('--reviewer <agentId>', '设审查者')

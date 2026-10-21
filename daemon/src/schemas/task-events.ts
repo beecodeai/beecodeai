@@ -1,6 +1,6 @@
 /** Canonical immutable Task Event wire model. */
 import type { AppliedTaskAgentChange } from '../services/task-agent-changes'
-import type { WorkflowAction, WorkflowStage } from '../services/task-workflow'
+import type { AnyWorkflowStage, WorkflowAction } from '../services/task-workflow'
 import type { PullRequestLink } from './pull-request'
 
 interface BaseEvent {
@@ -10,6 +10,8 @@ interface BaseEvent {
   authorType: 'user' | 'agent' | 'system'
   authorTaskId: number | null
   createdAt: number
+  /** 服务端投影：该 Agent 评论已有 accept reaction 指向它。 */
+  reviewed?: boolean
 }
 export type TaskEvent =
   | (BaseEvent & { type: 'task_created' })
@@ -21,6 +23,12 @@ export type TaskEvent =
       content: string
       agentChanges?: AppliedTaskAgentChange[]
       pullRequestLinks?: PullRequestLink[]
+      /** 卡正文评论携带的流程动作（proposal / acceptance / reviewer reject）。 */
+      workflowAction?: WorkflowAction
+      oldStage?: AnyWorkflowStage
+      newStage?: AnyWorkflowStage
+      /** reviewer reject 指向被审评论。 */
+      reactionToEventId?: number
     })
   | (BaseEvent & { type: 'auto_follow_up'; content: string; pullRequestLinks?: PullRequestLink[] })
   | (BaseEvent & {
@@ -31,9 +39,10 @@ export type TaskEvent =
   | (BaseEvent & { type: 'tasks_linked'; relatedTaskId: number })
   | (BaseEvent & {
       type: 'workflow_action'
-      workflowAction: WorkflowAction
-      oldStage: WorkflowStage
-      newStage: WorkflowStage
+      /** 旧模型事件读取时置空（按汇报卡展示）。 */
+      workflowAction?: WorkflowAction
+      oldStage?: AnyWorkflowStage
+      newStage?: AnyWorkflowStage
       content: string
       agentChanges?: AppliedTaskAgentChange[]
       pullRequestLinks?: PullRequestLink[]
@@ -41,14 +50,17 @@ export type TaskEvent =
   | (BaseEvent & {
       type: 'child_event'
       relatedTaskId: number
-      workflowAction: WorkflowAction
-      oldStage: WorkflowStage
-      newStage: WorkflowStage
+      /** 旧模型事件读取时置空。 */
+      workflowAction?: WorkflowAction
+      oldStage?: AnyWorkflowStage
+      newStage?: AnyWorkflowStage
       content: string
     })
   | (BaseEvent & {
       type: 'reaction'
       content: string
       reactionToEventId: number
+      /** accept 是压在被审评论上的轻信号。 */
+      workflowAction?: WorkflowAction
     })
   | (BaseEvent & { type: 'task_triggered' })

@@ -301,19 +301,21 @@ describe('legacy permissive inbound schemas', () => {
 describe('legacy workflow and event query behavior', () => {
   it('allows empty human content for every workflow action while preserving transition checks', async () => {
     const allowed = [
-      'approve-proposal',
-      'request-review',
-      'request-changes',
-      'approve-for-acceptance',
-      'reject',
+      'proposal',
+      'acceptance',
       'accept',
+      'confirm',
+      'reject',
       'rediscuss',
       'end',
       'enter-privileged',
       'exit-privileged',
     ]
     const { isHumanWorkflowContentOptional } = await import('../../src/comment-routes.js')
-    expect(allowed.filter(isHumanWorkflowContentOptional)).toEqual(allowed)
+    // accept 例外：内容必须为空，不算「可选正文」。
+    expect(allowed.filter(isHumanWorkflowContentOptional)).toEqual(
+      allowed.filter((action) => action !== 'accept'),
+    )
 
     const task = await createRepoAndTask()
     const ended = await rpc('comment/create', {
@@ -328,12 +330,14 @@ describe('legacy workflow and event query behavior', () => {
     expect((await rpc('comment/create', { taskId: plain.id, content: '' })).response.status).toBe(
       400,
     )
+    // done 是终态：end 不再允许，按阶段拒绝（不看卡、不看内容）。
+    await target.client.query(`UPDATE "tasks" SET "workflowStage"='done' WHERE "id"=${plain.id}`)
     expect(
       (
         await rpc('comment/create', {
           taskId: plain.id,
           content: '',
-          workflowAction: 'request-review',
+          workflowAction: 'end',
         })
       ).response.status,
     ).toBe(409)
@@ -341,8 +345,8 @@ describe('legacy workflow and event query behavior', () => {
       (
         await rpc('comment/create', {
           taskId: plain.id,
-          content: 'requesting review',
-          workflowAction: 'request-review',
+          content: 'ending again',
+          workflowAction: 'end',
         })
       ).response.status,
     ).toBe(409)

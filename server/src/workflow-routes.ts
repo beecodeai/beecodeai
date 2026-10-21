@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { assertActiveAgentIds } from './active-agents.js'
 import {
@@ -11,7 +11,7 @@ import {
   repoCredentialIdsMap,
 } from './business-shared.js'
 import { type CommittedChangeSet, recordTaskChange } from './committed-changes.js'
-import { repos, tasks } from './db/schema.js'
+import { repos, taskEvents, tasks } from './db/schema.js'
 import { extractMentions } from './markdown-mentions.js'
 import { isPrivilegedExecutorTask } from './privileged-executor.js'
 import { recurringCursor } from './recurrence.js'
@@ -42,70 +42,17 @@ import {
   type LockedTask,
   lockTaskRows,
   recordTaskEvent,
+  type TaskEventInput,
   type TaskTransaction,
 } from './task-events.js'
 import { applyRepoChange } from './task-repo-change.js'
-import { type WorkflowAction, workflowActionLabel, workflowStageLabel } from './workflow-labels.js'
-
-const workflow: Record<
-  Exclude<WorkflowAction, 'enter-privileged' | 'exit-privileged'>,
-  {
-    from: string[]
-    to: string
-    actor: 'human' | 'executor' | 'reviewer' | 'human-or-reviewer'
-    /** 403 message 里动作名后面的说明；与权限规则同处定义，改权限时同步改这里。 */
-    denied: string
-  }
-> = {
-  'approve-proposal': {
-    from: ['discussing'],
-    to: 'developing',
-    actor: 'human',
-    denied: '只能由负责人或直属父任务的 executor 分身发起',
-  },
-  'request-review': {
-    from: ['developing'],
-    to: 'reviewing',
-    actor: 'executor',
-    denied: '只能由目标任务的 executor 分身发起',
-  },
-  'request-changes': {
-    from: ['reviewing'],
-    to: 'developing',
-    actor: 'reviewer',
-    denied: '只能由目标任务的 reviewer 分身发起',
-  },
-  'approve-for-acceptance': {
-    from: ['reviewing', 'acceptance'],
-    to: 'acceptance',
-    actor: 'reviewer',
-    denied: '只能由目标任务的 reviewer 分身发起',
-  },
-  reject: {
-    from: ['acceptance'],
-    to: 'developing',
-    actor: 'human-or-reviewer',
-    denied: '只能由负责人、目标任务的 reviewer 分身或直属父任务的 executor 分身发起',
-  },
-  accept: {
-    from: ['acceptance'],
-    to: 'done',
-    actor: 'human',
-    denied: '只能由负责人或直属父任务的 executor 分身发起',
-  },
-  rediscuss: {
-    from: ['developing', 'reviewing', 'acceptance', 'done'],
-    to: 'discussing',
-    actor: 'human-or-reviewer',
-    denied: '只能由负责人、目标任务的 reviewer 分身或直属父任务的 executor 分身发起',
-  },
-  end: {
-    from: ['discussing', 'developing', 'reviewing', 'acceptance'],
-    to: 'done',
-    actor: 'human',
-    denied: '只能由负责人或直属父任务的 executor 分身发起',
-  },
-}
+import {
+  type WorkflowAction,
+  WORKFLOW_EVENT_TYPE,
+  workflowActionLabel,
+  workflowStageLabel,
+} from './workflow-labels.js'
+import { isStageAllowed, transition } from './workflow-rules.js'
 
 function isPrivilegedExecutor(task: LockedTask, author: Author): boolean {
   return author.type === 'agent' && isPrivilegedExecutorTask(task, author.id)
@@ -117,33 +64,67 @@ function isActiveRole(task: LockedTask, author: Author, role: 'executor' | 'revi
   return roleAgentId === author.id && task.agentIds.includes(author.id)
 }
 
+/** reviewer 分身；任务没有独立 reviewer 时，executor 兼任审查者。 */
+function isReviewerActor(task: LockedTask, author: Author): boolean {
+  if (isActiveRole(task, author, 'reviewer')) return true
+  return task.reviewerAgentId === null && isActiveRole(task, author, 'executor')
+}
+
+function executorDenied(action: WorkflowAction): string {
+  return `${action} 只能由目标任务的 executor 分身发起`
+}
+
+function reviewerDenied(action: WorkflowAction): string {
+  return `${action} 只能由目标任务的 reviewer 分身发起`
+}
+
+function ownerDenied(action: WorkflowAction): string {
+  return `${action} 只能由负责人或直属父任务的 executor 分身发起`
+}
+
+export interface ApplyWorkflowInput {
+  taskId: number
+  action: WorkflowAction
+  content: string
+  author: Author
+  /** accept / reviewer reject 指向被审评论。 */
+  reactionToEventId?: number | undefined
+  taskSnapshot?: LockedTask | undefined
+  authorTaskSnapshot?: LockedTask | undefined
+  agentUpdate?:
+    | {
+        changes: AppliedTaskAgentChange[]
+        task: TaskAgentSnapshot
+      }
+    | undefined
+  /** 写入门用的 actor（流程动作发起人解析后的身份）；缺省视为无权限。 */
+  repoReadActor?: RepoReadActor | null | undefined
+}
+
 export interface AppliedWorkflow {
   eventId: number
   /** 本次实际写入 child_event 的父任务 id；父 executor 自执 / 特权动作 / 无父任务时为 null。 */
   childEventParentTaskId: number | null
+  /** accept 时被审评论 id，供已审通知与响应；其余为 null。 */
+  reviewedEventId: number | null
 }
 
+/**
+ * 单一流程动作入口：按（动作 + 阶段 + 角色）判定，写正确形态的事件并推进阶段。
+ * 阶段效果只由 transition 决定，不因调用方而变；调用方只过权限。
+ */
 export async function applyWorkflow(
   tx: TaskTransaction,
   changes: CommittedChangeSet,
-  taskId: number,
-  action: WorkflowAction,
-  content: string,
-  author: Author,
-  taskSnapshot?: LockedTask,
-  authorTaskSnapshot?: LockedTask,
-  agentUpdate?: {
-    changes: AppliedTaskAgentChange[]
-    task: TaskAgentSnapshot
-  },
-  /** 写入门用的 actor（流程动作发起人解析后的身份）；缺省视为无权限。 */
-  repoReadActor?: RepoReadActor | null,
+  input: ApplyWorkflowInput,
 ): Promise<AppliedWorkflow> {
-  const task = taskSnapshot ?? (await lockTaskRows(tx, [taskId]))[0]
-  if (!task) objectNotFound('task', taskId)
+  const { action, author } = input
+  const task = input.taskSnapshot ?? (await lockTaskRows(tx, [input.taskId]))[0]
+  if (!task) objectNotFound('task', input.taskId)
   const bossEquivalent =
-    author.type === 'user' || isPrivilegedExecutor(authorTaskSnapshot ?? task, author)
-  const parentDelegated = isParentExecutorOf(author, authorTaskSnapshot, task)
+    author.type === 'user' || isPrivilegedExecutor(input.authorTaskSnapshot ?? task, author)
+  const parentDelegated = isParentExecutorOf(author, input.authorTaskSnapshot, task)
+
   if (action === 'enter-privileged' || action === 'exit-privileged') {
     // 特权的权限来源是任务负责人；开启只允许负责人本人，禁止成员或 Agent 开启后把它控制的
     // Agent 转授成负责人权限。关闭仍允许负责人与 privileged executor。
@@ -163,73 +144,128 @@ export async function applyWorkflow(
     const eventId = await recordTaskEvent(
       tx,
       {
-        taskId,
+        taskId: input.taskId,
         type: 'workflow_action',
         workflowAction: action,
         oldStage: task.workflowStage,
         newStage: task.workflowStage,
-        content,
+        content: input.content,
         author,
-        referencedRepoActor: repoReadActor ?? null,
-        ...(agentUpdate ? { agentUpdate } : {}),
+        referencedRepoActor: input.repoReadActor ?? null,
+        ...(input.agentUpdate ? { agentUpdate: input.agentUpdate } : {}),
       },
       changes,
     )
-    return { eventId, childEventParentTaskId: null }
+    return { eventId, childEventParentTaskId: null, reviewedEventId: null }
   }
-  const rule = workflow[action]
-  if (!rule?.from.includes(task.workflowStage)) {
-    const message =
-      action === 'request-changes' && task.workflowStage === 'acceptance'
-        ? '当前 Workflow 阶段不能执行 request-changes: acceptance；Reviewer 发现 blocking 时应执行 reject'
-        : '当前流程阶段不允许该动作'
-    throw new RpcError('InvalidWorkflowTransition', message)
+
+  if (!isStageAllowed(action, task.workflowStage))
+    throw new RpcError('InvalidWorkflowTransition', '当前流程阶段不允许该动作')
+
+  // 目标事件（accept / reviewer reject）：必须存在且属于本任务。
+  let target: { id: number; type: string; workflowAction: string | null } | undefined
+  if (input.reactionToEventId !== undefined) {
+    ;[target] = await tx
+      .select({
+        id: taskEvents.id,
+        type: taskEvents.type,
+        workflowAction: taskEvents.workflowAction,
+      })
+      .from(taskEvents)
+      .where(and(eq(taskEvents.id, input.reactionToEventId), eq(taskEvents.taskId, task.id)))
+      .limit(1)
+    if (!target) throw new RpcError('InvalidParams', '目标事件不存在或不属于本任务')
+    if (target.type === 'reaction' || target.type === 'task_created')
+      throw new RpcError('InvalidParams', '不能把轻回复或任务创建作为被审评论')
   }
-  const allowed =
-    ((bossEquivalent || parentDelegated) && ['human', 'human-or-reviewer'].includes(rule.actor)) ||
-    (rule.actor === 'executor'
-      ? isActiveRole(task, author, 'executor')
-      : rule.actor === 'reviewer' || rule.actor === 'human-or-reviewer'
-        ? isActiveRole(task, author, 'reviewer')
-        : false)
-  if (!allowed) throw new RpcError('PermissionDenied', `${action} ${rule.denied}`)
-  const eventId = await recordTaskEvent(
-    tx,
-    {
-      taskId,
-      type: 'workflow_action',
-      workflowAction: action,
-      oldStage: task.workflowStage,
-      newStage: rule.to,
-      content,
-      author,
-      referencedRepoActor: repoReadActor ?? null,
-      ...(agentUpdate ? { agentUpdate } : {}),
-    },
-    changes,
-  )
-  const parentTaskId = task.parentTaskId
-  const isParentAuthor = author.type === 'agent' && author.taskId === parentTaskId
+
+  const reviewerActor = isReviewerActor(task, author)
+  const ownerForm = bossEquivalent || parentDelegated
+
+  let eventType: 'comment' | 'reaction' | 'workflow_action'
+  let reviewedEventId: number | null = null
+  let targetAction: string | null = null
+  switch (action) {
+    case 'proposal':
+    case 'acceptance':
+      if (!isActiveRole(task, author, 'executor'))
+        throw new RpcError('PermissionDenied', executorDenied(action))
+      eventType = WORKFLOW_EVENT_TYPE[action]
+      break
+    case 'accept':
+      if (!reviewerActor) throw new RpcError('PermissionDenied', reviewerDenied(action))
+      if (!target) throw new RpcError('InvalidParams', '审查通过必须指向被审评论')
+      eventType = WORKFLOW_EVENT_TYPE.accept
+      reviewedEventId = target.id
+      targetAction = target.workflowAction
+      break
+    case 'reject':
+      if (reviewerActor && input.reactionToEventId !== undefined) {
+        // reviewer 退回 = comment + 指针 + 必填原因。
+        eventType = 'comment'
+        reviewedEventId = target?.id ?? null
+        targetAction = target?.workflowAction ?? null
+      } else if (reviewerActor && !ownerForm) {
+        throw new RpcError('InvalidParams', '审查退回必须指向被审评论')
+      } else if (ownerForm) {
+        // owner / 父任务退回 = 任务级 workflow_action，无指针。
+        eventType = 'workflow_action'
+      } else {
+        throw new RpcError('PermissionDenied', reviewerDenied(action))
+      }
+      break
+    case 'confirm':
+    case 'rediscuss':
+    case 'end':
+      if (!ownerForm) throw new RpcError('PermissionDenied', ownerDenied(action))
+      eventType = WORKFLOW_EVENT_TYPE[action]
+      break
+  }
+
+  const toStage = transition({ action, stage: task.workflowStage, targetAction }) ?? task.workflowStage
+  // eventType 是运行时选的联合，逐字段构造后按 TaskEventInput 收窄（形态与列写入都由 recordTaskEvent 保证）。
+  const eventInput = {
+    taskId: input.taskId,
+    type: eventType,
+    workflowAction: action,
+    oldStage: task.workflowStage,
+    newStage: toStage,
+    content: input.content,
+    author,
+    referencedRepoActor: input.repoReadActor ?? null,
+    // accept(reaction) / reviewer reject(comment) 带指针；proposal / acceptance / owner 动作无指针。
+    ...(eventType !== 'workflow_action' && input.reactionToEventId !== undefined
+      ? { reactionToEventId: input.reactionToEventId }
+      : {}),
+    ...(input.agentUpdate ? { agentUpdate: input.agentUpdate } : {}),
+  } as TaskEventInput
+  const eventId = await recordTaskEvent(tx, eventInput, changes)
+
+  // child_event 只在阶段变化时写父任务流，且只作展示；child_event 绝不改父任务阶段。
   let childEventParentTaskId: number | null = null
-  if (parentTaskId !== null && !isParentAuthor) {
-    // 写父任务事件前把父/子两行按 id 升序预锁，避免反向锁序死锁。
-    await lockTaskRows(tx, [task.id, parentTaskId])
-    await recordTaskEvent(
-      tx,
-      {
-        taskId: parentTaskId,
-        type: 'child_event',
-        relatedTaskId: task.id,
-        workflowAction: action,
-        oldStage: task.workflowStage,
-        newStage: rule.to,
-        content: `[子任务「${markdownLinkText(task.title)}」${workflowActionLabel(action)}：${workflowStageLabel(task.workflowStage)} → ${workflowStageLabel(rule.to)}](mention://taskevent/${task.id}/${eventId})`,
-      },
-      changes,
-    )
-    childEventParentTaskId = parentTaskId
+  if (toStage !== task.workflowStage) {
+    const parentTaskId = task.parentTaskId
+    const isParentAuthor = author.type === 'agent' && author.taskId === parentTaskId
+    if (parentTaskId !== null && !isParentAuthor) {
+      // 写父任务事件前把父/子两行按 id 升序预锁，避免反向锁序死锁。
+      await lockTaskRows(tx, [task.id, parentTaskId])
+      await recordTaskEvent(
+        tx,
+        {
+          taskId: parentTaskId,
+          type: 'child_event',
+          relatedTaskId: task.id,
+          workflowAction: action,
+          oldStage: task.workflowStage,
+          newStage: toStage,
+          content: `[子任务「${markdownLinkText(task.title)}」${workflowActionLabel(action)}：${workflowStageLabel(task.workflowStage)} → ${workflowStageLabel(toStage)}](mention://taskevent/${task.id}/${eventId})`,
+        },
+        changes,
+      )
+      childEventParentTaskId = parentTaskId
+    }
   }
-  return { eventId, childEventParentTaskId }
+  return { eventId, childEventParentTaskId, reviewedEventId }
 }
 
 async function requiredTask(tx: TaskTransaction, taskId: number): Promise<LockedTask> {

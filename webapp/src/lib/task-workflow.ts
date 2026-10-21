@@ -1,20 +1,19 @@
-export const WORKFLOW_STAGES = [
-  'discussing',
-  'developing',
-  'reviewing',
-  'acceptance',
-  'done',
-] as const
+/** 任务卡机制的新阶段（4 值）；`reviewing` 只作 legacy 只读展示，不进 WORKFLOW_STAGES。 */
+export const WORKFLOW_STAGES = ['discussing', 'developing', 'acceptance', 'done'] as const
 
 export type WorkflowStage = (typeof WORKFLOW_STAGES)[number]
 
+/** 历史只读阶段：closed 遗留任务的 reviewing，只展示、不参与 4 步高亮。 */
+export const LEGACY_WORKFLOW_STAGES = ['reviewing'] as const
+export type LegacyWorkflowStage = (typeof LEGACY_WORKFLOW_STAGES)[number]
+export type AnyWorkflowStage = WorkflowStage | LegacyWorkflowStage
+
 export const WORKFLOW_ACTIONS = [
-  'approve-proposal',
-  'request-review',
-  'request-changes',
-  'approve-for-acceptance',
-  'reject',
+  'proposal',
+  'acceptance',
   'accept',
+  'confirm',
+  'reject',
   'rediscuss',
   'end',
   'enter-privileged',
@@ -23,68 +22,64 @@ export const WORKFLOW_ACTIONS = [
 
 export type WorkflowAction = (typeof WORKFLOW_ACTIONS)[number]
 
-export function isHumanWorkflowContentOptional(action: WorkflowAction): boolean {
-  return WORKFLOW_ACTIONS.includes(action)
+/** 流程动作的提交形态：card=评论正文卡；reaction=轻信号；task=任务级 workflow_action。 */
+export type WorkflowActionForm = 'card' | 'reaction' | 'task'
+
+export const WORKFLOW_ACTION_FORMS: Record<WorkflowAction, WorkflowActionForm> = {
+  proposal: 'card',
+  acceptance: 'card',
+  accept: 'reaction',
+  confirm: 'task',
+  reject: 'task',
+  rediscuss: 'task',
+  end: 'task',
+  'enter-privileged': 'task',
+  'exit-privileged': 'task',
 }
 
-export const WORKFLOW_STAGE_LABELS: Record<WorkflowStage, string> = {
+/** accept 必须为空内容；其余动作正文对 human 可选、对 Agent 必填。 */
+export function isHumanWorkflowContentOptional(action: WorkflowAction): boolean {
+  return action !== 'accept' && WORKFLOW_ACTIONS.includes(action)
+}
+
+export const WORKFLOW_STAGE_LABELS: Record<AnyWorkflowStage, string> = {
   discussing: '讨论',
   developing: '实施',
-  reviewing: '审查',
   acceptance: '验收',
   done: '完成',
+  reviewing: '审查（旧）',
 }
 
 export const WORKFLOW_ACTION_LABELS: Record<WorkflowAction, string> = {
-  'approve-proposal': '批准实施',
-  'request-review': '提交成果',
-  'request-changes': '要求修改',
-  'approve-for-acceptance': '提交验收',
-  reject: '退回实施',
-  accept: '验收完成',
+  proposal: '提交提案',
+  acceptance: '提交验收',
+  accept: '审查通过',
+  confirm: '确认',
+  reject: '退回',
   rediscuss: '回到讨论',
   end: '结束流程',
   'enter-privileged': '开启特权',
   'exit-privileged': '关闭特权',
 }
 
+/** owner 动作的阶段投影：只由（动作 + 阶段）决定，与 server 的 isStageAllowed 一致。 */
 const BOSS_ACTIONS: Partial<Record<WorkflowStage, readonly WorkflowAction[]>> = {
-  discussing: ['approve-proposal', 'end'],
-  developing: ['rediscuss', 'end'],
-  reviewing: ['rediscuss', 'end'],
-  acceptance: ['reject', 'accept', 'rediscuss', 'end'],
+  discussing: ['confirm', 'end'],
+  developing: ['confirm', 'rediscuss', 'end'],
+  acceptance: ['confirm', 'reject', 'rediscuss', 'end'],
   done: ['rediscuss'],
 }
 
-const ACTION_TARGETS: Record<WorkflowAction, WorkflowStage> = {
-  'approve-proposal': 'developing',
-  'request-review': 'reviewing',
-  'request-changes': 'developing',
-  'approve-for-acceptance': 'acceptance',
-  reject: 'developing',
-  accept: 'done',
-  rediscuss: 'discussing',
-  end: 'done',
-  'enter-privileged': 'discussing',
-  'exit-privileged': 'discussing',
-}
-
 export function getBossWorkflowActions(
-  stage: WorkflowStage,
+  stage: AnyWorkflowStage,
   privilegedMode?: boolean,
   canEnterPrivileged = false,
 ): readonly WorkflowAction[] {
-  const actions = BOSS_ACTIONS[stage] ?? []
+  const actions = (BOSS_ACTIONS as Partial<Record<AnyWorkflowStage, readonly WorkflowAction[]>>)[
+    stage
+  ] ?? []
   if (privilegedMode === undefined) return actions
   if (stage === 'done' && !privilegedMode) return actions
   if (privilegedMode) return [...actions, 'exit-privileged']
   return canEnterPrivileged ? [...actions, 'enter-privileged'] : actions
-}
-
-export function getWorkflowActionTarget(
-  action: WorkflowAction,
-  currentStage: WorkflowStage = 'discussing',
-): WorkflowStage {
-  if (action === 'enter-privileged' || action === 'exit-privileged') return currentStage
-  return ACTION_TARGETS[action]
 }
