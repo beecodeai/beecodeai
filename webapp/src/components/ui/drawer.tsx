@@ -52,7 +52,7 @@ const DrawerContent = React.forwardRef<
     <VaulDrawer.Content
       ref={ref}
       className={cn(
-        'fixed inset-x-0 bottom-0 z-50 mt-24 flex flex-col rounded-t-xl border border-border bg-background',
+        'fixed inset-x-0 bottom-0 z-50 mt-24 flex flex-col rounded-t-xl border border-border bg-background outline-none',
         // 底部弹层统一高度规则：
         // - 所有弹层必须有下限，统一 min-h-[30vh]，保证短内容也有一致体量与可点区域；禁止 min-h-0。
         // - 常规弹层上限 max-h-[70vh]（选择器 / 列表 / 表单），超出由内容区内部滚动。

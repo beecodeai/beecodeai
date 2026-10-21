@@ -1,6 +1,6 @@
 import { Check, ChevronRight, Copy, Laptop, Loader2, XCircle } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { NoComputersState } from '@/components/no-computers-state'
+import { useNavigate } from 'react-router'
 import {
   Button,
   Drawer,
@@ -24,8 +24,11 @@ interface ProviderSelfTestSheetProps {
   /** computerId 由弹层内的电脑选择决定，不由调用方传入。 */
   config: Omit<ProviderSelfTestParams, 'modelId' | 'computerId'>
   modelIds: string[]
+  /** 跳转到电脑页；由表单页决定是否先确认未保存修改。缺省直接跳转。 */
+  onOpenComputers?: () => void
 }
 
+/** 复制用全文：包含卡片头没有的接口、模型与耗时。 */
 function resultText(result: ProviderSelfTestResult): string {
   const lines = [
     '接口：' + formatModelApi(result.modelApi),
@@ -43,10 +46,45 @@ function resultText(result: ProviderSelfTestResult): string {
   return lines.join('\n')
 }
 
-/** 与 PR「选择执行电脑」同款的一行状态：未上报过 = 尚未完成安装。 */
-function computerStatusText(computer: Computer, online: boolean): string {
-  if (computer.lastSeenAt === null) return '尚未完成安装'
-  return online ? '在线' : '离线'
+/** 卡片正文：标签/值两列对齐；原始响应用等宽小块，截断提示可见。 */
+function ResultDetail({ result }: { result: ProviderSelfTestResult }) {
+  if (!result.error) {
+    return (
+      <dl className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+        <dt className="whitespace-nowrap text-muted-foreground">模型回复</dt>
+        <dd className="whitespace-pre-wrap break-words">{result.reply ?? '—'}</dd>
+      </dl>
+    )
+  }
+  const rawResponse = result.error.rawResponse
+  const truncated = rawResponse !== undefined && rawResponse.includes('（已截断）')
+  return (
+    <div className="mt-2 space-y-2">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+        <dt className="whitespace-nowrap text-muted-foreground">错误类型</dt>
+        <dd className="break-words">{result.error.code}</dd>
+        <dt className="whitespace-nowrap text-muted-foreground">错误信息</dt>
+        <dd className="whitespace-pre-wrap break-words">{result.error.message}</dd>
+        {result.error.httpStatus !== undefined && (
+          <>
+            <dt className="whitespace-nowrap text-muted-foreground">HTTP 状态码</dt>
+            <dd>{result.error.httpStatus}</dd>
+          </>
+        )}
+      </dl>
+      {rawResponse !== undefined && (
+        <div className="space-y-1">
+          <p className="text-xs text-muted-foreground">原始响应</p>
+          <pre className="max-h-40 select-text overflow-auto whitespace-pre-wrap break-all rounded-lg bg-muted px-2.5 py-2 font-mono text-xs leading-5">
+            {rawResponse}
+          </pre>
+          {truncated && (
+            <p className="text-xs text-muted-foreground">响应过长，已截断（仅保留前 4 KiB）</p>
+          )}
+        </div>
+      )}
+    </div>
+  )
 }
 
 export function ProviderSelfTestSheet({
@@ -54,6 +92,7 @@ export function ProviderSelfTestSheet({
   onOpenChange,
   config,
   modelIds,
+  onOpenComputers,
 }: ProviderSelfTestSheetProps) {
   const [selectedComputerId, setSelectedComputerId] = useState<number | null>(null)
   const [selectedModelId, setSelectedModelId] = useState('')
@@ -62,6 +101,7 @@ export function ProviderSelfTestSheet({
   const [error, setError] = useState('')
   const openedRef = useRef(false)
   const { copy, copied } = useClipboard()
+  const navigate = useNavigate()
   const { apiKey, providerId, anthropicUrl, openaiUrl, isSupportResponsesApi } = config
 
   const computers = useComputerStore((state) => state.computers)
@@ -160,6 +200,15 @@ export function ProviderSelfTestSheet({
     setResults([])
     setError('')
   }
+  const changeComputer = () => {
+    setSelectedComputerId(null)
+    resetResults()
+  }
+  const openComputers = () => {
+    onOpenChange(false)
+    if (onOpenComputers) onOpenComputers()
+    else navigate('/computers')
+  }
 
   const copyText = [
     '模型自检\n模型 ID：' + selectedModelId,
@@ -167,22 +216,18 @@ export function ProviderSelfTestSheet({
     ...(error ? ['错误：\n' + error] : []),
   ].join('\n\n')
 
-  const title = choosingComputer ? '选择自检电脑' : choosingModel ? '选择自检模型' : '模型自检'
-
   return (
     <Drawer open={open} onOpenChange={onOpenChange}>
       <DrawerContent className="max-h-[85vh]">
-        <DrawerHeader className="text-left">
-          <DrawerTitle>{title}</DrawerTitle>
-          {choosingModel && (
-            <DrawerDescription className="mt-2">使用当前尚未保存的配置进行自检</DrawerDescription>
-          )}
+        <DrawerHeader className="space-y-1 text-left">
+          <DrawerTitle>模型自检</DrawerTitle>
+          <DrawerDescription className="sr-only">选择自检电脑并检查模型连通性</DrawerDescription>
         </DrawerHeader>
-        <div className="min-h-0 flex-1 space-y-4 overflow-auto px-4 pb-2">
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-5">
           {configMissing && !error && (
-            <div className="rounded-lg bg-muted px-3 py-2.5 text-sm text-muted-foreground">
+            <p className="rounded-lg bg-muted px-3 py-2.5 text-sm text-muted-foreground">
               {configMissing}
-            </div>
+            </p>
           )}
 
           {!configMissing && !computersReady && computersError && (
@@ -195,16 +240,21 @@ export function ProviderSelfTestSheet({
           )}
 
           {!configMissing && !computersReady && !computersError && (
-            <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-3 text-sm text-muted-foreground">
-              <Loader2 size={16} className="animate-spin" />
-              正在获取你的电脑…
-            </div>
+            <p className="text-sm text-muted-foreground">正在获取你的电脑…</p>
           )}
 
-          {!configMissing && computersReady && computers.length === 0 && <NoComputersState />}
+          {!configMissing && computersReady && computers.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              还没有你的电脑，
+              <button type="button" className="text-primary" onClick={openComputers}>
+                去添加一台
+              </button>
+            </p>
+          )}
 
           {choosingComputer && (
             <>
+              <p className="text-sm font-medium">选择自检电脑</p>
               <div className="space-y-1.5">
                 {computers.map((computer) => {
                   const available = isOnline(computer)
@@ -221,7 +271,7 @@ export function ProviderSelfTestSheet({
                         'flex min-h-14 w-full items-center gap-3 rounded-xl border px-3.5 text-left transition-colors ' +
                         (available
                           ? 'border-border bg-background enabled:active:bg-muted/50'
-                          : 'border-transparent bg-muted/40 opacity-60')
+                          : 'border-border bg-muted/40')
                       }
                     >
                       <Laptop
@@ -229,11 +279,20 @@ export function ProviderSelfTestSheet({
                         aria-hidden="true"
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-scroll text-[17px] font-semibold leading-6">
+                        <span
+                          className={
+                            'block text-scroll text-[17px] font-semibold leading-6' +
+                            (available ? '' : ' text-muted-foreground')
+                          }
+                        >
                           {computer.name}
                         </span>
                         <span className="mt-0.5 block text-xs leading-4 text-muted-foreground">
-                          {computerStatusText(computer, available)}
+                          {computer.lastSeenAt === null
+                            ? '尚未完成安装'
+                            : available
+                              ? '在线'
+                              : '离线'}
                         </span>
                       </span>
                     </button>
@@ -241,71 +300,73 @@ export function ProviderSelfTestSheet({
                 })}
               </div>
               {!anyOnline && (
-                <p className="text-sm text-muted-foreground">你的电脑都不在线，去启动或添加</p>
+                <p className="text-sm text-muted-foreground">
+                  你的电脑都不在线，
+                  <button type="button" className="text-primary" onClick={openComputers}>
+                    去启动或添加
+                  </button>
+                </p>
               )}
             </>
           )}
 
           {!configMissing && selectedComputer && (
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Laptop className="size-3.5 shrink-0" aria-hidden="true" />
-              <span className="min-w-0 text-scroll">自检电脑 {selectedComputer.name}</span>
-              {!testing && onlineCount > 1 && (
-                <button
-                  type="button"
-                  className="shrink-0 text-primary"
-                  onClick={() => {
-                    setSelectedComputerId(null)
-                    resetResults()
-                  }}
-                >
-                  更换
-                </button>
-              )}
-            </div>
-          )}
+            <>
+              <div className="flex items-center gap-2 text-sm">
+                <Laptop className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="min-w-0 flex-1 text-scroll">
+                  自检电脑：{selectedComputer.name}
+                </span>
+                {!testing && onlineCount > 1 && (
+                  <button type="button" className="shrink-0 text-primary" onClick={changeComputer}>
+                    更换
+                  </button>
+                )}
+              </div>
 
-          {choosingModel && (
-            <div className="divide-y divide-border" role="listbox" aria-label="自检模型">
-              {modelIds.map((modelId) => (
-                <button
-                  key={modelId}
-                  type="button"
-                  role="option"
-                  aria-selected={false}
-                  className="flex min-h-12 w-full items-center gap-3 py-3 text-left active:bg-muted/50"
-                  onClick={() =>
-                    selectedComputerId !== null && void runTest(modelId, selectedComputerId)
-                  }
-                >
-                  <span className="min-w-0 flex-1 break-words text-base">{modelId}</span>
-                  <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
-                </button>
-              ))}
-            </div>
-          )}
-
-          {!configMissing && selectedModelId && (
-            <div className="flex items-center justify-between gap-3">
-              <p className="min-w-0 break-words text-sm text-muted-foreground">{selectedModelId}</p>
-              {modelIds.length > 1 && !testing && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="shrink-0 text-primary"
-                  onClick={resetResults}
-                >
-                  更换模型
-                </Button>
+              {choosingModel && (
+                <>
+                  <p className="pt-1 text-sm font-medium">选择自检模型</p>
+                  <div className="divide-y divide-border" role="listbox" aria-label="自检模型">
+                    {modelIds.map((modelId) => (
+                      <button
+                        key={modelId}
+                        type="button"
+                        role="option"
+                        aria-selected={false}
+                        className="flex min-h-12 w-full items-center gap-3 py-3 text-left active:bg-muted/50"
+                        onClick={() =>
+                          selectedComputerId !== null && void runTest(modelId, selectedComputerId)
+                        }
+                      >
+                        <span className="min-w-0 flex-1 break-words text-base">{modelId}</span>
+                        <ChevronRight size={18} className="shrink-0 text-muted-foreground" />
+                      </button>
+                    ))}
+                  </div>
+                </>
               )}
-            </div>
+
+              {selectedModelId && (
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="min-w-0 text-scroll text-muted-foreground">
+                    模型 ID：{selectedModelId}
+                  </span>
+                  {modelIds.length > 1 && !testing && (
+                    <button type="button" className="shrink-0 text-primary" onClick={resetResults}>
+                      更换模型
+                    </button>
+                  )}
+                </div>
+              )}
+            </>
           )}
 
           {testing && (
-            <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-3 text-sm text-muted-foreground">
-              <Loader2 size={16} className="animate-spin" />
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 size={15} className="animate-spin" />
               正在自检 {selectedModelId}…
-            </div>
+            </p>
           )}
 
           {error && (
@@ -327,9 +388,7 @@ export function ProviderSelfTestSheet({
                 </div>
                 <span className="text-xs text-muted-foreground">{result.latencyMs}ms</span>
               </div>
-              <pre className="mt-3 select-text whitespace-pre-wrap break-words font-sans text-sm leading-6">
-                {resultText(result)}
-              </pre>
+              <ResultDetail result={result} />
             </section>
           ))}
         </div>

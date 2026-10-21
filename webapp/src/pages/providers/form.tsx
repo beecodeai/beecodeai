@@ -45,6 +45,18 @@ const EMPTY_FORM: ProviderFormValues = {
   order: '',
 }
 
+/** 表单快照：只包含用户可编辑的字段，用于判断是否有未保存修改。 */
+function formSnapshot(values: ProviderFormValues): string {
+  return JSON.stringify({
+    name: values.name.trim(),
+    anthropicUrl: values.anthropicUrl.trim(),
+    openaiUrl: values.openaiUrl.trim(),
+    isSupportResponsesApi: values.isSupportResponsesApi,
+    modelsText: values.modelsText.trim(),
+    order: values.order.trim(),
+  })
+}
+
 function formValues(provider: ProviderDetailResponse): ProviderFormValues {
   return {
     name: provider.name,
@@ -80,6 +92,7 @@ export function ProviderForm() {
   const [impactLoading, setImpactLoading] = useState(false)
   const [impactError, setImpactError] = useState('')
   const [testOpen, setTestOpen] = useState(false)
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false)
   const [saveImpactOpen, setSaveImpactOpen] = useState(false)
   const [saveImpactLoading, setSaveImpactLoading] = useState(false)
   const [saveImpactAgents, setSaveImpactAgents] = useState<
@@ -111,6 +124,11 @@ export function ProviderForm() {
 
   const models = parseProviderModels(form.modelsText)
   const normalizedName = form.name.trim()
+  const initialForm = isEdit ? (detail ? formValues(detail) : null) : EMPTY_FORM
+  const dirty =
+    (initialForm !== null && formSnapshot(form) !== formSnapshot(initialForm)) ||
+    apiKeyTouched ||
+    replaceApiKey
   // 同名只在同一 owner 内判定：超管会同时看到多个 owner 的同名模型。
   const formOwnerUserId = isEdit ? detail?.ownerUserId : myUserId
   const nameDuplicate = providers.some(
@@ -236,6 +254,14 @@ export function ProviderForm() {
     }
   }
 
+  function handleOpenComputers() {
+    if (dirty) {
+      setLeaveConfirmOpen(true)
+      return
+    }
+    navigate('/computers')
+  }
+
   async function openDeleteSheet() {
     setDeleteSheetOpen(true)
     setImpactLoading(true)
@@ -346,7 +372,30 @@ export function ProviderForm() {
           isSupportResponsesApi: form.isSupportResponsesApi,
         }}
         modelIds={models.map((model) => model.id)}
+        onOpenComputers={handleOpenComputers}
       />
+      <Drawer open={leaveConfirmOpen} onOpenChange={setLeaveConfirmOpen}>
+        <DrawerContent>
+          <DrawerHeader className="space-y-1 text-left">
+            <DrawerTitle>离开当前页面？</DrawerTitle>
+            <DrawerDescription>当前修改尚未保存，离开后会丢失。</DrawerDescription>
+          </DrawerHeader>
+          <DrawerFooter>
+            <Button variant="outline" onClick={() => setLeaveConfirmOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setLeaveConfirmOpen(false)
+                navigate('/computers')
+              }}
+            >
+              仍然离开
+            </Button>
+          </DrawerFooter>
+        </DrawerContent>
+      </Drawer>
       {isEdit && (
         <Drawer open={deleteSheetOpen} onOpenChange={setDeleteSheetOpen}>
           <DrawerContent>

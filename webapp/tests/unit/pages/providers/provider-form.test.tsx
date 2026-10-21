@@ -50,6 +50,7 @@ function setComputers(
 function renderSheet(props: {
   config: Parameters<typeof ProviderSelfTestSheet>[0]['config']
   modelIds: string[]
+  onOpenComputers?: () => void
 }) {
   return render(
     <MemoryRouter>
@@ -176,7 +177,7 @@ describe('Provider form', () => {
       },
       modelIds: ['model-a'],
     })
-    expect(screen.getByText('你还没有电脑')).toBeInTheDocument()
+    expect(screen.getByText(/还没有你的电脑/)).toBeInTheDocument()
     unmount()
 
     setComputers([{ id: 1, name: 'MacBook Pro', lastSeenAt: 1, reachability: 'offline' }])
@@ -276,5 +277,69 @@ describe('Provider form', () => {
 
     expect(await screen.findByText(/原始响应/)).toBeInTheDocument()
     expect(screen.queryByText(/错误堆栈/)).not.toBeInTheDocument()
+  })
+
+  it('无电脑与全部离线的提示可点，跳转交给调用方', () => {
+    const onOpenComputers = vi.fn()
+    setComputers([])
+    const { unmount } = renderSheet({
+      config: {
+        apiKey: 'draft-key',
+        anthropicUrl: null,
+        openaiUrl: 'https://draft.example.test/v1',
+        isSupportResponsesApi: false,
+      },
+      modelIds: ['only-model'],
+      onOpenComputers,
+    })
+    fireEvent.click(screen.getByRole('button', { name: '去添加一台' }))
+    expect(onOpenComputers).toHaveBeenCalledTimes(1)
+    unmount()
+
+    setComputers([{ id: 1, name: 'MacBook Pro', lastSeenAt: 1, reachability: 'offline' }])
+    renderSheet({
+      config: {
+        apiKey: 'draft-key',
+        anthropicUrl: null,
+        openaiUrl: 'https://draft.example.test/v1',
+        isSupportResponsesApi: false,
+      },
+      modelIds: ['only-model'],
+      onOpenComputers,
+    })
+    fireEvent.click(screen.getByRole('button', { name: '去启动或添加' }))
+    expect(onOpenComputers).toHaveBeenCalledTimes(2)
+  })
+
+  it('原始响应被截断时显示截断提示', async () => {
+    setComputers([ONE_ONLINE])
+    const selfTest = vi.fn().mockResolvedValue({
+      results: [
+        {
+          modelApi: 'openai.chat',
+          modelId: 'only-model',
+          status: 'failed',
+          latencyMs: 1,
+          error: {
+            code: 'BadRequestError',
+            message: 'too large',
+            rawResponse: '{"error":{"message":"' + 'x'.repeat(20) + '"}}…（已截断）',
+          },
+        },
+      ],
+    })
+    vi.mocked(getClient).mockReturnValue({ modelProvider: { selfTest } } as never)
+
+    renderSheet({
+      config: {
+        apiKey: 'draft-key',
+        anthropicUrl: null,
+        openaiUrl: 'https://draft.example.test/v1',
+        isSupportResponsesApi: false,
+      },
+      modelIds: ['only-model'],
+    })
+
+    expect(await screen.findByText(/响应过长，已截断/)).toBeInTheDocument()
   })
 })
