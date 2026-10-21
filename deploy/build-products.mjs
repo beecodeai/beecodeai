@@ -99,7 +99,31 @@ function resolveGitSha() {
 	);
 }
 
+/**
+ * 发布/验收制品必须从干净的提交构建：脏工作区构建会把 base commit 写进 metadata，
+ * 使验收证据无法对应最终提交（曾因此被退回重来）。
+ */
+export function assertCleanReleaseBuild(statusOutput) {
+	const status = statusOutput.trim();
+	if (status) {
+		throw new Error(
+			`发布制品必须从干净的提交构建；检测到未提交的跟踪文件改动：\n${status}`,
+		);
+	}
+}
+
+/** 读取跟踪文件的未提交改动；无 .git（源码 tarball 构建）时返回空串。 */
+function readTrackedWorkingTreeStatus() {
+	if (!existsSync(join(repoRoot, ".git"))) return "";
+	return execFileSync("git", ["status", "--porcelain", "--untracked-files=no"], {
+		cwd: repoRoot,
+		encoding: "utf8",
+		stdio: ["ignore", "pipe", "ignore"],
+	});
+}
+
 export function prepareBuild() {
+	assertCleanReleaseBuild(readTrackedWorkingTreeStatus());
 	const gitSha = resolveGitSha();
 	if (!/^[0-9a-f]{40}$/.test(gitSha))
 		throw new Error(`Invalid Git commit ID: ${gitSha}`);

@@ -14,6 +14,7 @@ import { join, resolve } from "node:path";
 import test, { after } from "node:test";
 import { gunzipSync } from "node:zlib";
 import {
+	assertCleanReleaseBuild,
 	assertLinuxHostToolchain,
 	assertMacosHostToolchain,
 	buildLinuxHosts,
@@ -27,6 +28,15 @@ import {
 
 const testRoot = resolve("tmp/build-products-test");
 after(() => rmSync(testRoot, { recursive: true, force: true }));
+
+test("release builds refuse a dirty working tree", () => {
+	assert.doesNotThrow(() => assertCleanReleaseBuild(""));
+	assert.doesNotThrow(() => assertCleanReleaseBuild("  \n"));
+	assert.throws(
+		() => assertCleanReleaseBuild(" M deploy/enterprise/install.ps1\n"),
+		/干净的提交/,
+	);
+});
 
 function sha256(path) {
 	return createHash("sha256").update(readFileSync(path)).digest("hex");

@@ -18,6 +18,8 @@ npm --prefix deploy/acceptance ci
 node deploy/build-all.mjs --deployment <代号>
 ```
 
+发布/验收构建要求工作区干净（无未提交的跟踪文件改动）：`prepareBuild()` 在构建前检查，脏工作区直接失败并列出改动，避免制品 metadata 记录 base commit、验收证据无法对应最终提交。
+
 演示等不需要 Windows 首次安装器的场景，构建与打包两步都加 `--skip-windows-desktop`：跳过 Windows 桌面安装器（Velopack Setup）与 `windows-x64-setup` target，保留 `windows-x64` 裸 daemon（已装 Windows 机器的 hostSync 就地升级不受影响）。不带参数时企业包行为不变。
 
 ```bash
@@ -136,6 +138,8 @@ Windows 无人值守安装：
 ```
 
 `--silent` 由 Velopack Setup 完成安装（不打开 Desktop；安装 hook 注册 Scheduled Task、写 HKCU Run 自启并把 daemon seed 复制到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`）；随后 `daemon install --config` 写入配置（enrollment + `daemon-config.json`），注册 Scheduled Task 但不启动服务，也不打开 Desktop 界面；紧接着 `daemon start` 启动并等待本机 health 与 Server register 收敛，脚本退出即在线。仅使用 `--silent` 时，已有有效配置保持字节不变，任务保持启用但未启动；全新机器保持未配置，Daemon Scheduled Task 被禁用，Desktop 配置入口仍可用。普通窗口关闭只隐藏到托盘，“彻底退出”会停止后台 Daemon 并关闭登录自启。
+
+**Windows 交互式验收**：`install.ps1` / `--silent` 覆盖静默路径，交互式安装与「本机」粘贴配置要在真实图形会话验证。目标机若为 libvirt/QEMU 虚拟机，可用 QEMU VNC（`virsh vncdisplay` 得到如 `127.0.0.1:0`，`vncdo -s 127.0.0.1:0 capture shot.png`）；VNC 打字对 `_`、`:` 等符号不可靠时，改用会话内计划任务执行 `powershell -File` 配合 `Set-Clipboard` + `Ctrl+V` 粘贴长配置码。
 
 Linux/macOS 的官方保配置升级入口是重跑完整安装包；Windows 首次安装用 `beecodeai-windows-x64-setup.exe`，已装机器由 root host 通过 hostSync 下载 `beecodeai-windows-x64.exe` 原地替换 Daemon 二进制（不重跑 Setup、不弹 UAC）。不支持手工覆盖单个 Daemon 二进制，以免跳过服务定义、Desktop 和安装器的同步更新。Windows Setup 全程在当前用户态运行（`RequestExecutionLevel user`）、不触发 UAC；开机自启 Scheduled Task 归当前用户所有，因此 hostSync 升级在任务定义漂移或被删时，可在普通权限下自动重新注册，无需管理员。
 
