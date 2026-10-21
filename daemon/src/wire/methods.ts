@@ -56,6 +56,7 @@ export const Methods = {
     resource: 'daemon/runtime/resource',
     runtimeInfo: 'daemon/runtime/runtimeInfo',
     usage: 'daemon/runtime/usage',
+    providerSelfTest: 'daemon/runtime/providerSelfTest',
     performanceSummary: 'daemon/runtime/modelPerformanceSummary',
     performanceList: 'daemon/runtime/modelPerformanceList',
   },

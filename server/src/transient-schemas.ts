@@ -144,7 +144,6 @@ const providerSelfTestResult = strict({
   error: strict({
     code: z.string(),
     message: z.string(),
-    stack: z.string().optional(),
     httpStatus: z.number().int().optional(),
     rawResponse: z.string().optional(),
   }).optional(),

@@ -20,6 +20,7 @@ import {
 } from './handlers/pull-request-execution'
 import {
   handleAgentModelOptions,
+  handleProviderSelfTest,
   handleRuntimeInfo,
   handleRuntimeInstall,
 } from './handlers/runtime'
@@ -157,6 +158,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.runtime.resource, handleDaemonResource)
   router.register(Methods.runtime.runtimeInfo, handleRuntimeInfo)
   router.register(Methods.runtime.usage, handleUsageGenerate)
+  router.register(Methods.runtime.providerSelfTest, handleProviderSelfTest)
   router.register(
     Methods.runtime.performanceSummary,
     createPerformanceSummaryHandler(options.performance),
