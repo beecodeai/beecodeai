@@ -20,4 +20,12 @@ test('enterprise install.ps1 uses the Velopack silent + daemon install chain', (
   assert.ok(installPs1.includes('current\\daemon\\beecodeai.exe'))
   assert.ok(installPs1.includes('$target.deployment'))
   assert.ok(installPs1.includes("Set-Content -NoNewline -Path (Join-Path $daemonDir 'deployment')"))
+  // 配置写入后必须启动并等待 ready；否则脚本退出时 daemon 仍离线。
+  const installIndex = installPs1.indexOf('daemon install --deployment $Deployment --no-start --config')
+  const startIndex = installPs1.indexOf('& $daemon daemon start')
+  assert.ok(installIndex >= 0)
+  assert.ok(startIndex > installIndex)
+  assert.ok(installPs1.includes("Fail ('daemon start 退出码 ' + $LASTEXITCODE"))
+  // PowerShell 5.1 无 BOM 时按 ANSI 解码中文注释，注释会吞掉下一行。
+  assert.equal(installPs1.charCodeAt(0), 0xfeff)
 })

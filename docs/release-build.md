@@ -110,7 +110,7 @@ Windows Setup 必须在固定工具链构建机上生成：cargo-xwin 镜像 `gh
 
 Linux/macOS 解压对应平台压缩包后执行；Windows 首次安装运行 `beecodeai-windows-x64-setup.exe`（界面下载保存为 `艺爪编程安装程序-<buildId>.exe`），已装机器升级由 hostSync 使用 `beecodeai-windows-x64.exe`。
 
-Server 在根路径托管生成的一行安装入口 `/install.sh`（与制品目录 `/dl/` 分离）：Server 用 TS 解析最新 `metadata.json`，把 serverUrl、buildId、部署代号和各平台包的 file+SHA-256 烧进脚本；脚本只认平台、下载、校验、整包解压（Linux/macOS 同时解出 `beecodeai` 与 `beecodeai-desktop`）后交给 `daemon install`，非 root 时由 CLI 自行 sudo/su 提权重入。Windows 自动化用 `/install.ps1`（烧入 serverUrl/buildId，按 metadata 中 target=`windows-x64-setup` 挑 `beecodeai-windows-x64-setup.exe`，校验 SHA-256 后以 `--silent` 静默安装（不打开 Desktop），再执行 `daemon install --config <配置码> --no-start` 完成 enrollment；hostSync 的裸 daemon 升级不走此入口）。
+Server 在根路径托管生成的一行安装入口 `/install.sh`（与制品目录 `/dl/` 分离）：Server 用 TS 解析最新 `metadata.json`，把 serverUrl、buildId、部署代号和各平台包的 file+SHA-256 烧进脚本；脚本只认平台、下载、校验、整包解压（Linux/macOS 同时解出 `beecodeai` 与 `beecodeai-desktop`）后交给 `daemon install`，非 root 时由 CLI 自行 sudo/su 提权重入。Windows 自动化用 `/install.ps1`（烧入 serverUrl/buildId，按 metadata 中 target=`windows-x64-setup` 挑 `beecodeai-windows-x64-setup.exe`，校验 SHA-256 后以 `--silent` 静默安装（不打开 Desktop），再执行 `daemon install --config <配置码> --no-start` 完成 enrollment，随后执行 `daemon start` 等待 health 与 register 收敛；hostSync 的裸 daemon 升级不走此入口）。
 
 Linux/macOS：
 
@@ -132,9 +132,10 @@ Windows 无人值守安装：
 ```powershell
 .\艺爪编程安装程序-<buildId>.exe --silent
 & "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai.exe" daemon install --deployment <代号> --no-start --config 'beecodeai_<Server 生成的配置码>' --host-executable "$env:LOCALAPPDATA\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe"
+& "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai.exe" daemon start
 ```
 
-`--silent` 由 Velopack Setup 完成安装（不打开 Desktop；安装 hook 注册 Scheduled Task、写 HKCU Run 自启并把 daemon seed 复制到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`）；随后 `daemon install --config` 写入配置（enrollment + ``daemon-config.json`），注册 Scheduled Task 但**不启动服务**，也不打开 Desktop 界面；服务由桌面端打开或显式 `daemon start` 启动。仅使用 `--silent` 时，已有有效配置保持字节不变，任务保持启用但未启动；全新机器保持未配置，Daemon Scheduled Task 被禁用，Desktop 配置入口仍可用。普通窗口关闭只隐藏到托盘，“彻底退出”会停止后台 Daemon 并关闭登录自启。
+`--silent` 由 Velopack Setup 完成安装（不打开 Desktop；安装 hook 注册 Scheduled Task、写 HKCU Run 自启并把 daemon seed 复制到 `%LOCALAPPDATA%\BeeCodeAI-<代号>`）；随后 `daemon install --config` 写入配置（enrollment + `daemon-config.json`），注册 Scheduled Task 但不启动服务，也不打开 Desktop 界面；紧接着 `daemon start` 启动并等待本机 health 与 Server register 收敛，脚本退出即在线。仅使用 `--silent` 时，已有有效配置保持字节不变，任务保持启用但未启动；全新机器保持未配置，Daemon Scheduled Task 被禁用，Desktop 配置入口仍可用。普通窗口关闭只隐藏到托盘，“彻底退出”会停止后台 Daemon 并关闭登录自启。
 
 Linux/macOS 的官方保配置升级入口是重跑完整安装包；Windows 首次安装用 `beecodeai-windows-x64-setup.exe`，已装机器由 root host 通过 hostSync 下载 `beecodeai-windows-x64.exe` 原地替换 Daemon 二进制（不重跑 Setup、不弹 UAC）。不支持手工覆盖单个 Daemon 二进制，以免跳过服务定义、Desktop 和安装器的同步更新。Windows Setup 全程在当前用户态运行（`RequestExecutionLevel user`）、不触发 UAC；开机自启 Scheduled Task 归当前用户所有，因此 hostSync 升级在任务定义漂移或被删时，可在普通权限下自动重新注册，无需管理员。
 

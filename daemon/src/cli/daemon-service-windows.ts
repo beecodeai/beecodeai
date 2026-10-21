@@ -676,7 +676,32 @@ export class WindowsDaemonService {
   }
 
   async start(): Promise<WindowsDaemonServiceResult> {
-    return this.startTask()
+    const result = await this.startTask()
+    // schtasks /Run 只代表任务已提交；等本机健康且完成 Server 注册才算真正启动。
+    await this.waitForReady()
+    return result
+  }
+
+  /** 等待本机健康与 Server 注册收敛；与 macOS start 的语义一致。 */
+  async waitForReady(timeoutMs = 30_000): Promise<void> {
+    const deadline = Date.now() + timeoutMs
+    for (;;) {
+      const local = this.dependencies.readLocalStatus
+        ? await this.dependencies.readLocalStatus()
+        : null
+      const health = local ? local.body !== null : await this.dependencies.readHealth()
+      const registered = local
+        ? local.body !== null && registerStateFrom(local.body) === 'registered'
+        : this.dependencies.readRegistered
+          ? await this.dependencies.readRegistered()
+          : health
+      if (health && registered) return
+      if (Date.now() >= deadline) break
+      await delay(250)
+    }
+    throw operationFailed(
+      `Windows daemon did not become healthy and registered within ${Math.round(timeoutMs / 1000)} seconds`,
+    )
   }
 
   async stop(): Promise<WindowsDaemonServiceResult> {

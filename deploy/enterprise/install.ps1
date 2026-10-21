@@ -61,7 +61,7 @@ try {
   $actual = (Get-FileHash -Algorithm SHA256 -Path $setup).Hash.ToLowerInvariant()
   if ($actual -ne $target.sha256) { Fail ($target.file + ' sha256 校验失败') }
 
-  # Velopack Setup 零提权、当前用户安装；--silent 不启动 GUI（随后由脚本配置 daemon）。
+  # Velopack Setup 零提权、当前用户安装；--silent 不启动 GUI（随后由脚本配置并启动 daemon）。
   $process = Start-Process -FilePath $setup -ArgumentList @('--silent') -Wait -PassThru
   if ($process.ExitCode -ne 0) { Fail ($target.file + ' 退出码 ' + $process.ExitCode) }
   $desktopDir = Join-Path $env:LOCALAPPDATA ('BeeCodeAI-Desktop-' + $Deployment)
@@ -74,7 +74,10 @@ try {
   $daemon = Join-Path $daemonDir 'beecodeai.exe'
   & $daemon daemon install --deployment $Deployment --no-start --config $Config --host-executable (Join-Path $desktopDir 'current\beecodeai-desktop.exe')
   if ($LASTEXITCODE -ne 0) { Fail ('daemon install 退出码 ' + $LASTEXITCODE) }
+  # --no-start 先保证配置落盘；配置就绪后必须启动并等待 ready，静默安装才算完成。
+  & $daemon daemon start
+  if ($LASTEXITCODE -ne 0) { Fail ('daemon start 退出码 ' + $LASTEXITCODE + '；文件与配置已保留，登录后会自动启动') }
 } finally {
   Remove-Item -Path $setup -Force -ErrorAction SilentlyContinue
 }
-Write-Host '艺爪编程 daemon installed.'
+Write-Host '艺爪编程 daemon installed and started.'
