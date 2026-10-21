@@ -4,10 +4,7 @@ import type { AnyWorkflowStage } from '@/lib/task-workflow.js'
 
 type IconProps = ComponentProps<typeof MessageCircle>
 
-export function WorkflowStageIcon({
-  stage,
-  ...props
-}: IconProps & { stage: AnyWorkflowStage }) {
+export function WorkflowStageIcon({ stage, ...props }: IconProps & { stage: AnyWorkflowStage }) {
   const Icon = {
     discussing: MessageCircle,
     developing: Hammer,

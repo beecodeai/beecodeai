@@ -12,6 +12,7 @@ import { isParentExecutorOf, resolveRequestAuthor } from './request-author-conte
 import { assertTaskAccess } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { recordMemoryRecallFromAttachments } from './services/memory-recall.js'
+import { estimateTokens } from './services/token-estimator.js'
 import {
   type AppliedTaskAgentChange,
   planAgentChanges,
@@ -24,7 +25,6 @@ import {
   assertAllowedTaskAgentIds,
   recordDirectMention,
 } from './task-collaboration.js'
-import { estimateTokens } from './services/token-estimator.js'
 import { lockTaskRows, recordTaskEvent } from './task-events.js'
 import { cardMaxTokens, humanMentionGateEnabled } from './workflow-config.js'
 import { readWorkflowAction, WORKFLOW_ACTIONS } from './workflow-labels.js'
@@ -101,7 +101,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   const hasAgentChanges = input.agentChanges !== undefined
   const isAccept = input.workflowAction === 'accept'
   // 轻回复 = 有指针且无流程动作；带 workflowAction 的指针（accept / reviewer reject）走 applyWorkflow。
-  const isPlainReaction = input.reactionToEventId !== undefined && input.workflowAction === undefined
+  const isPlainReaction =
+    input.reactionToEventId !== undefined && input.workflowAction === undefined
   if (isPlainReaction) {
     if (hasAgentChanges || (input.attachmentRefs?.length ?? 0) > 0)
       throw new RpcError('InvalidParams', '轻回复不能与智能体变更或附件同时提交')

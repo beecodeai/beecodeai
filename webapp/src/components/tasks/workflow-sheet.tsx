@@ -8,11 +8,11 @@ import {
   DrawerTitle,
 } from '@/components/ui/drawer.js'
 import {
+  type AnyWorkflowStage,
   getBossWorkflowActions,
   WORKFLOW_ACTION_LABELS,
   WORKFLOW_STAGE_LABELS,
   WORKFLOW_STAGES,
-  type AnyWorkflowStage,
   type WorkflowAction,
 } from '@/lib/task-workflow.js'
 import { cn } from '@/lib/utils.js'

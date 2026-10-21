@@ -47,8 +47,8 @@ import {
 } from './task-events.js'
 import { applyRepoChange } from './task-repo-change.js'
 import {
-  type WorkflowAction,
   WORKFLOW_EVENT_TYPE,
+  type WorkflowAction,
   workflowActionLabel,
   workflowStageLabel,
 } from './workflow-labels.js'
@@ -175,8 +175,8 @@ export async function applyWorkflow(
       .where(and(eq(taskEvents.id, input.reactionToEventId), eq(taskEvents.taskId, task.id)))
       .limit(1)
     if (!target) throw new RpcError('InvalidParams', '目标事件不存在或不属于本任务')
-    if (target.type === 'reaction' || target.type === 'task_created')
-      throw new RpcError('InvalidParams', '不能把轻回复或任务创建作为被审评论')
+    // 被审对象必须是评论卡（proposal / acceptance / 汇报卡）；其余事件不能作为审查目标。
+    if (target.type !== 'comment') throw new RpcError('InvalidParams', '被审对象必须是一条评论')
   }
 
   const reviewerActor = isReviewerActor(task, author)
@@ -222,7 +222,8 @@ export async function applyWorkflow(
       break
   }
 
-  const toStage = transition({ action, stage: task.workflowStage, targetAction }) ?? task.workflowStage
+  const toStage =
+    transition({ action, stage: task.workflowStage, targetAction }) ?? task.workflowStage
   // eventType 是运行时选的联合，逐字段构造后按 TaskEventInput 收窄（形态与列写入都由 recordTaskEvent 保证）。
   const eventInput = {
     taskId: input.taskId,

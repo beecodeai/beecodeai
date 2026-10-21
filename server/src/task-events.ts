@@ -392,7 +392,10 @@ export async function recordTaskEvent(
     updates.referencedRepoIds = [...new Set([...task.referencedRepoIds, ...resolvedRepoIds])]
   }
 
-  const closesActivity = input.type === 'task_closed' || workflowFields.newStage === 'done'
+  // child_event 只作父任务展示，子任务 done 不得关掉父任务的 auto-follow-up。
+  const closesActivity =
+    input.type === 'task_closed' ||
+    (input.type !== 'child_event' && workflowFields.newStage === 'done')
   const recordsActivity =
     input.type === 'auto_follow_up' ||
     (author.type !== 'system' &&

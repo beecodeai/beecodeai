@@ -20,10 +20,7 @@ import { useNavigate } from 'react-router'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer.js'
-import {
-  type ReactionAlign,
-  workflowActionEmoji,
-} from '@/components/tasks/reaction-chips'
+import { type ReactionAlign, workflowActionEmoji } from '@/components/tasks/reaction-chips'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { formatTaskReference } from '@/lib/display-labels'
 import type {

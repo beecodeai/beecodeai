@@ -64,8 +64,9 @@ export const WORKFLOW_ACTION_LABELS: Record<WorkflowAction, string> = {
 
 /** owner 动作的阶段投影：只由（动作 + 阶段）决定，与 server 的 isStageAllowed 一致。 */
 const BOSS_ACTIONS: Partial<Record<WorkflowStage, readonly WorkflowAction[]>> = {
-  discussing: ['confirm', 'end'],
-  developing: ['confirm', 'rediscuss', 'end'],
+  // owner reject 任意阶段可用（§2.3）：developing 的决策提案也必须能退回。
+  discussing: ['confirm', 'reject', 'end'],
+  developing: ['confirm', 'reject', 'rediscuss', 'end'],
   acceptance: ['confirm', 'reject', 'rediscuss', 'end'],
   done: ['rediscuss'],
 }
@@ -75,9 +76,8 @@ export function getBossWorkflowActions(
   privilegedMode?: boolean,
   canEnterPrivileged = false,
 ): readonly WorkflowAction[] {
-  const actions = (BOSS_ACTIONS as Partial<Record<AnyWorkflowStage, readonly WorkflowAction[]>>)[
-    stage
-  ] ?? []
+  const actions =
+    (BOSS_ACTIONS as Partial<Record<AnyWorkflowStage, readonly WorkflowAction[]>>)[stage] ?? []
   if (privilegedMode === undefined) return actions
   if (stage === 'done' && !privilegedMode) return actions
   if (privilegedMode) return [...actions, 'exit-privileged']

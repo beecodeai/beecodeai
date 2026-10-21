@@ -173,4 +173,24 @@ describe('child_event on parent task', () => {
     )
     expect(Number(row.n)).toBe(0)
   })
+
+  it('keeps the parent auto-follow-up enabled when a child reaches done', async () => {
+    await target.client.query(
+      'UPDATE "tasks" SET "autoFollowUpEnabled"=true,"autoFollowUpLastActivityAt"=1 WHERE "id"=1',
+    )
+    const result = await rpc('comment/create', {
+      taskId: 2,
+      content: '结束子任务',
+      workflowAction: 'end',
+    })
+    expect(result.response.ok).toBe(true)
+    expect(await target.one('SELECT "workflowStage" FROM "tasks" WHERE "id"=2')).toEqual({
+      workflowStage: 'done',
+    })
+    // child_event 写入父任务流，但子任务 done 不得关掉父任务的自动跟进。
+    expect(await countChildEvents(1)).toBe(1)
+    expect(await target.one('SELECT "autoFollowUpEnabled" FROM "tasks" WHERE "id"=1')).toEqual({
+      autoFollowUpEnabled: true,
+    })
+  })
 })
