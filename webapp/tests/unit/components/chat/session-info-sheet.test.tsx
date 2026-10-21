@@ -101,6 +101,19 @@ describe('SessionInfoSheet', () => {
     )
   })
 
+  it('shows the context compaction count when provided', () => {
+    render(<SessionInfoSheet open onClose={vi.fn()} compactionCount={3} />)
+
+    expect(screen.getByText('上下文压缩')).toBeInTheDocument()
+    expect(screen.getByText('3 次')).toBeInTheDocument()
+  })
+
+  it('hides the compaction row when the count is unknown', () => {
+    render(<SessionInfoSheet open onClose={vi.fn()} />)
+
+    expect(screen.queryByText('上下文压缩')).not.toBeInTheDocument()
+  })
+
   it('labels resource values as current-session facts and copies the exact workdir', () => {
     copy.mockClear()
     render(

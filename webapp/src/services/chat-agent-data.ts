@@ -39,6 +39,8 @@ export interface SessionData {
   eventLog: SDKMessage[]
   isStreaming: boolean
   loading: boolean
+  /** 本会话累计成功压缩次数；每条 system/context_compaction 标记 +1（见 system-handler）。 */
+  compactionCount: number
 }
 
 // ── 状态机上下文（session-scoped，streaming 时暂存） ──
@@ -80,6 +82,7 @@ export function createInitialSessionData(sessionId: number | null): SessionData 
     eventLog: [],
     isStreaming: false,
     loading: true,
+    compactionCount: 0,
   }
 }
 

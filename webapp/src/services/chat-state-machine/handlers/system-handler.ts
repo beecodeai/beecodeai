@@ -104,6 +104,7 @@ export function handleSystemMessage(
   // 上下文压缩完成：所有 runtime 归一后的稳定标记，给用户可读文案。
   // 每次完成的压缩只落一条；start/summary/prune、失败/取消不产此标记。
   if (subtype === 'context_compaction') {
+    session.compactionCount += 1
     session.blocks.push({
       type: 'system',
       id: `sys:${seq!}`,

@@ -48,8 +48,10 @@ export function ResourceFactSection({
 
 export function ContextUsageSection({
   usage,
+  compactionCount,
 }: {
   usage: { used: number; total: number; left?: number; percent?: number } | null
+  compactionCount?: number
 }) {
   const valid = usage && usage.total > 0
   const percent = valid
@@ -78,6 +80,12 @@ export function ContextUsageSection({
           剩余 {valid ? formatTokens(usage.left ?? Math.max(usage.total - usage.used, 0)) : '暂无'}
         </span>
       </p>
+      {typeof compactionCount === 'number' && (
+        <div className="mt-2 flex items-center justify-between gap-3 text-xs">
+          <span className="text-muted-foreground">上下文压缩</span>
+          <span className="font-medium tabular-nums text-foreground">{compactionCount} 次</span>
+        </div>
+      )}
     </FactBlock>
   )
 }

@@ -17,6 +17,16 @@ describe('chat-state-machine: context_compaction marker', () => {
     expect(block.detail).toContain('摘要')
   })
 
+  it('counts each successful compaction and ignores other system subtypes', () => {
+    const data = buildStateFromEvents([
+      { type: 'system', subtype: 'context_compaction' },
+      { type: 'system', subtype: 'context_compaction' },
+      { type: 'system', subtype: 'status', message: 'running' },
+    ] as unknown as SDKMessage[])
+
+    expect(data.compactionCount).toBe(2)
+  })
+
   it('keeps unknown system subtypes on the generic fallback', () => {
     const data = buildStateFromEvents([
       { type: 'system', subtype: 'something_unknown' },

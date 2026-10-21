@@ -39,6 +39,7 @@ interface SessionInfoSheetProps {
   computerId?: number
   reachability?: ComputerReachability
   runtimeInfo?: SessionRuntimeInfoResponse | null
+  compactionCount?: number
   workdirFact?: WorkdirFact
   resourceFact?: ResourceFact
   onRetryWorkdir?: () => void
@@ -62,6 +63,7 @@ export function SessionInfoSheet({
   computerId,
   reachability,
   runtimeInfo,
+  compactionCount,
   workdirFact,
   resourceFact,
   onRetryWorkdir,
@@ -137,6 +139,7 @@ export function SessionInfoSheet({
                   }
                 : null
             }
+            compactionCount={compactionCount}
           />
           <ResourceFactSection fact={resourceFact} onRetry={onRetryResource} />
           <WorkdirFactSection fact={workdirFact} onRetry={onRetryWorkdir} />

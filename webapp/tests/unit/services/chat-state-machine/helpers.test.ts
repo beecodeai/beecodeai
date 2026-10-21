@@ -10,6 +10,7 @@ describe('chat-state-machine/helpers', () => {
       expect(session.eventLog).toEqual([])
       expect(session.isStreaming).toBe(false)
       expect(session.loading).toBe(true)
+      expect(session.compactionCount).toBe(0)
     })
   })
 
