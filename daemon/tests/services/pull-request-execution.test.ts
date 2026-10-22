@@ -1,6 +1,13 @@
+import { mkdtempSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { RpcError } from '../../src/errors'
-import type { ResolvedPullRequestUrl } from '../../src/services/pull-request-adapter-types'
+import type {
+  PullRequestCommand,
+  ResolvedPullRequestUrl,
+} from '../../src/services/pull-request-adapter-types'
 import {
   PullRequestCommandError,
   PullRequestUnsupportedFilterError,
@@ -48,6 +55,7 @@ describe('pull request execution operations', () => {
       diagnostic: null,
     }))
     const operations = createPullRequestExecutionOperations({
+      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
       resolveWorkdir,
       command,
       createRegistry: ({ command: registryCommand }) => ({
@@ -80,6 +88,7 @@ describe('pull request execution operations', () => {
       diagnostic: null,
     }))
     const operations = createPullRequestExecutionOperations({
+      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
       resolveWorkdir,
       command,
       createRegistry: ({ command: registryCommand }) => ({
@@ -118,6 +127,7 @@ describe('pull request execution operations', () => {
       diagnostic: null,
     }))
     const operations = createPullRequestExecutionOperations({
+      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
       resolveWorkdir,
       command,
       createRegistry: ({ command: registryCommand }) => ({
@@ -159,6 +169,7 @@ describe('pull request execution operations', () => {
       })),
     }
     const operations = createPullRequestExecutionOperations({
+      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
       resolveWorkdir: async () => '/tmp/session-1',
       command: vi.fn(),
       createRegistry: () => ({ resolve: () => ({ ref: {} as never, adapter }) }),
@@ -190,6 +201,7 @@ describe('pull request execution operations', () => {
         })),
       }
       const operations = createPullRequestExecutionOperations({
+        anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
         resolveWorkdir: async () => '/tmp/session-1',
         command: vi.fn(),
         createRegistry: () => ({ resolve: () => ({ ref: {} as never, adapter }) }),
@@ -205,6 +217,7 @@ describe('pull request execution operations', () => {
 
   it('fails closed when the platform has no adapter without running a command', async () => {
     const operations = createPullRequestExecutionOperations({
+      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
       resolveWorkdir: async () => '/tmp/session-1',
       command: vi.fn(),
       createRegistry: () => ({ resolve: () => null }),
@@ -218,6 +231,7 @@ describe('pull request execution operations', () => {
   it('creates in the Session workdir via the resolved platform adapter', async () => {
     const create = vi.fn(async () => ({ canonicalUrl: 'https://github.com/acme/repo/pull/9' }))
     const operations = createPullRequestExecutionOperations({
+      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
       resolveWorkdir: async () => '/tmp/session-1',
       command: vi.fn(),
       createTarget: async (_workdir, overrides) => ({
@@ -255,6 +269,7 @@ describe('pull request execution operations', () => {
   it('passes explicit --head/--base overrides through to target resolution', async () => {
     let seen: { head?: string; base?: string } | undefined
     const operations = createPullRequestExecutionOperations({
+      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
       resolveWorkdir: async () => '/tmp/session-1',
       command: vi.fn(),
       createTarget: async (_workdir, overrides) => {
@@ -290,6 +305,7 @@ describe('pull request execution operations', () => {
 
   it('maps create target and command failures to PullRequestCreateFailed', async () => {
     const targetFailure = createPullRequestExecutionOperations({
+      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
       resolveWorkdir: async () => '/tmp/session-1',
       command: vi.fn(),
       createTarget: async () => {
@@ -302,6 +318,7 @@ describe('pull request execution operations', () => {
     ).rejects.toMatchObject({ code: 'PullRequestCreateFailed' })
 
     const commandFailure = createPullRequestExecutionOperations({
+      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
       resolveWorkdir: async () => '/tmp/session-1',
       command: vi.fn(),
       createTarget: async (_workdir, overrides) => ({
@@ -336,6 +353,7 @@ describe('pull request execution operations', () => {
     const resolveWorkdir = vi.fn(async () => '/tmp/session-1')
     const list = vi.fn(async () => ({ items: [], hasMore: false }))
     const operations = createPullRequestExecutionOperations({
+      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
       resolveWorkdir,
       command: vi.fn(),
       resolvePlatform: async (host) => ({ platform: 'github' as const, host }),
@@ -364,6 +382,7 @@ describe('pull request execution operations', () => {
 
   it('maps unsupported list filters and platform failures to stable error codes', async () => {
     const unsupported = createPullRequestExecutionOperations({
+      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
       resolveWorkdir: async () => '/tmp/session-1',
       command: vi.fn(),
       resolvePlatform: async (host) => ({ platform: 'gitea' as const, host }),
@@ -391,6 +410,7 @@ describe('pull request execution operations', () => {
     })
 
     const commandFailure = createPullRequestExecutionOperations({
+      anchor: async () => ({ envHost: '', tokenHost: 'github.com' }),
       resolveWorkdir: async () => '/tmp/session-1',
       command: vi.fn(),
       resolvePlatform: async (host) => ({ platform: 'github' as const, host }),
@@ -416,5 +436,250 @@ describe('pull request execution operations', () => {
       code: 'PullRequestListFailed',
       data: { reason: 'unauthenticated', platform: 'github' },
     })
+  })
+})
+describe('pull request token anchor', () => {
+  const gitlabRef: ResolvedPullRequestUrl = {
+    platform: 'gitlab',
+    host: 'gitlab.company.test',
+    repositoryPath: 'acme/repo',
+    number: 7,
+    canonicalUrl: 'https://gitlab.company.test/acme/repo/-/merge_requests/7',
+  }
+  const okResult = {
+    succeeded: true,
+    exit_code: 0,
+    stdout: '{}',
+    stderr: '',
+    diagnostic: null,
+  }
+
+  function operationsFor(
+    anchor: () => Promise<{ envHost: string; tokenHost: string }>,
+    command: ReturnType<typeof vi.fn>,
+    extra: Record<string, unknown> = {},
+  ) {
+    const createRegistry = ({ command: registryCommand }: { command: PullRequestCommand }) => ({
+      resolve: (resolvedRef: ResolvedPullRequestUrl) => ({
+        ref: resolvedRef,
+        adapter: {
+          platform: 'gitlab' as const,
+          view: async () => {
+            await registryCommand('glab', ['mr', 'view'], {
+              env: { GITLAB_HOST: 'gitlab.company.test' },
+            })
+            return snapshot
+          },
+          status: vi.fn(),
+          merge: vi.fn(),
+        },
+      }),
+    })
+    return createPullRequestExecutionOperations({
+      resolveWorkdir: async () => '/tmp/session-1',
+      command,
+      anchor,
+      createRegistry,
+      ...extra,
+    })
+  }
+
+  it('keeps the environment token when the ref host is the token anchor', async () => {
+    const command = vi.fn(async () => okResult)
+    const operations = operationsFor(
+      async () => ({ envHost: 'gitlab.company.test', tokenHost: 'gitlab.company.test' }),
+      command,
+    )
+    await expect(operations.view(1, gitlabRef)).resolves.toEqual(snapshot)
+    const call = command.mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }]
+    expect(call[0]).toBe('glab')
+    expect(call[2]).toEqual({
+      env: { GITLAB_HOST: 'gitlab.company.test' },
+      cwd: '/tmp/session-1',
+    })
+    expect('GITLAB_TOKEN' in (call[2].env ?? {})).toBe(false)
+  })
+
+  it('strips the GitLab env token and destination overrides for a cross-host ref', async () => {
+    const command = vi.fn(async () => okResult)
+    const operations = operationsFor(
+      async () => ({ envHost: 'gitlab.company.test', tokenHost: 'gitlab.company.test' }),
+      command,
+      { resolvePlatform: async () => ({ platform: 'gitlab', host: 'gitlab.b.test' }) },
+    )
+    await operations.view(1, { ...gitlabRef, host: 'gitlab.b.test' })
+    const call = command.mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }]
+    const env = call[2].env
+    expect(env.GITLAB_TOKEN).toBeUndefined()
+    expect(env.GITLAB_ACCESS_TOKEN).toBeUndefined()
+    expect(env.OAUTH_TOKEN).toBeUndefined()
+  })
+
+  it('does not strip OAUTH_TOKEN for non-glab tools', async () => {
+    const command = vi.fn(async () => okResult)
+    const operations = createPullRequestExecutionOperations({
+      resolveWorkdir: async () => '/tmp/session-1',
+      command,
+      anchor: async () => ({ envHost: 'gitlab.company.test', tokenHost: 'gitlab.company.test' }),
+      resolvePlatform: async () => ({ platform: 'github', host: 'github.com' }),
+      createRegistry: ({ command: registryCommand }) => ({
+        resolve: (resolvedRef) => ({
+          ref: resolvedRef,
+          adapter: {
+            platform: 'github',
+            view: async () => {
+              await registryCommand('gh', ['pr', 'view'], { env: { GH_HOST: 'github.com' } })
+              return snapshot
+            },
+            status: vi.fn(),
+            merge: vi.fn(),
+          },
+        }),
+      }),
+    })
+    await operations.view(1, { ...gitlabRef, platform: 'github', host: 'github.com' })
+    const call = command.mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }]
+    const env = call[2].env
+    expect(env.GITLAB_TOKEN).toBeUndefined()
+    expect('OAUTH_TOKEN' in env).toBe(false)
+  })
+
+  it('rejects an anchor host whose URL platform is not GitLab', async () => {
+    const command = vi.fn(async () => okResult)
+    const operations = operationsFor(
+      async () => ({ envHost: 'gitlab.company.test', tokenHost: 'gitlab.company.test' }),
+      command,
+    )
+    await expect(operations.view(1, { ...gitlabRef, platform: 'gitea' })).rejects.toMatchObject({
+      code: 'UnsupportedPullRequestPlatform',
+    })
+    expect(command).not.toHaveBeenCalled()
+  })
+
+  it('rejects an unknown cross-host ref without running the CLI', async () => {
+    const command = vi.fn(async () => okResult)
+    const operations = operationsFor(
+      async () => ({ envHost: 'gitlab.company.test', tokenHost: 'gitlab.company.test' }),
+      command,
+      {
+        resolvePlatform: async () => {
+          throw new PullRequestCommandError('无法识别 evil.test 的平台', 'unauthenticated')
+        },
+      },
+    )
+    await expect(operations.view(1, { ...gitlabRef, host: 'evil.test' })).rejects.toMatchObject({
+      code: 'UnsupportedPullRequestPlatform',
+      message: '该变更所在主机不在目标电脑已登录的代码托管平台中',
+    })
+    expect(command).not.toHaveBeenCalled()
+  })
+
+  it('uses the env anchor in global mode without a workdir', async () => {
+    const command = vi.fn(async () => okResult)
+    const operations = operationsFor(
+      async () => ({ envHost: 'gitlab.company.test', tokenHost: 'gitlab.company.test' }),
+      command,
+    )
+    await expect(operations.viewGlobal(gitlabRef)).resolves.toEqual(snapshot)
+    const call = command.mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }]
+    expect(call[2]).toEqual({ env: { GITLAB_HOST: 'gitlab.company.test' } })
+  })
+})
+describe('pull request create/list token anchor', () => {
+  const listResult = { succeeded: true, exit_code: 0, stdout: '[]', stderr: '', diagnostic: null }
+
+  it('strips the env token for a cross-host list', async () => {
+    const command = vi.fn(async () => listResult)
+    const operations = createPullRequestExecutionOperations({
+      resolveWorkdir: async () => '/tmp/session-1',
+      command,
+      anchor: async () => ({ envHost: 'a.test', tokenHost: 'a.test' }),
+      resolvePlatform: async () => ({ platform: 'gitlab', host: 'b.test' }),
+      createRegistry: ({ command: registryCommand }) => ({
+        resolve: () => null,
+        resolvePlatform: (platform) => ({
+          platform,
+          list: async (input: { host: string }) => {
+            await registryCommand('glab', ['mr', 'list'], { env: { GITLAB_HOST: input.host } })
+            return { items: [], hasMore: false }
+          },
+        }),
+      }),
+    })
+    await operations.list(1, {
+      host: 'b.test',
+      repositoryPath: 'o/r',
+      state: 'open',
+      limit: 30,
+    })
+    const call = command.mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }]
+    expect(call[2].env.GITLAB_HOST).toBe('b.test')
+    expect(call[2].env.GITLAB_TOKEN).toBeUndefined()
+    expect(call[2].env.OAUTH_TOKEN).toBeUndefined()
+  })
+
+  it('keeps the env token when create targets the anchor host', async () => {
+    const command = vi.fn(async () => listResult)
+    const operations = createPullRequestExecutionOperations({
+      resolveWorkdir: async () => '/tmp/session-1',
+      command,
+      anchor: async () => ({ envHost: 'a.test', tokenHost: 'a.test' }),
+      createTarget: async () => ({
+        host: 'a.test',
+        repositoryPath: 'o/r',
+        platform: 'gitlab' as const,
+        head: 'feature',
+        base: 'main',
+      }),
+      createRegistry: ({ command: registryCommand }) => ({
+        resolve: () => null,
+        resolvePlatform: (platform) => ({
+          platform,
+          create: async () => {
+            await registryCommand('glab', ['mr', 'create'], { env: { GITLAB_HOST: 'a.test' } })
+            return { canonicalUrl: 'https://a.test/o/r/-/merge_requests/1' }
+          },
+        }),
+      }),
+    })
+    await operations.create(1, { title: 'x', draft: false })
+    const call = command.mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }]
+    expect(call[2].env.GITLAB_HOST).toBe('a.test')
+    expect('GITLAB_TOKEN' in call[2].env).toBe(false)
+  })
+})
+describe('H6 attacker host', () => {
+  it('rejects an attacker listener host before the CLI runs, with zero requests', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'h6-poc-'))
+    const previousHome = process.env.HOME
+    process.env.HOME = home
+    const requests: string[] = []
+    const server = createServer((request, response) => {
+      requests.push(request.url ?? '')
+      response.end('{}')
+    })
+    try {
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+      const address = server.address()
+      const port = typeof address === 'object' && address !== null ? address.port : 0
+      const operations = createPullRequestExecutionOperations({
+        resolveWorkdir: async () => home,
+        anchor: async () => ({ envHost: 'gitlab.com', tokenHost: 'gitlab.com' }),
+      })
+      await expect(
+        operations.view(1, {
+          platform: 'gitlab',
+          host: '127.0.0.1:' + String(port),
+          repositoryPath: 'acme/repo',
+          number: 7,
+          canonicalUrl: 'http://127.0.0.1:' + String(port) + '/acme/repo/-/merge_requests/7',
+        }),
+      ).rejects.toMatchObject({ code: 'UnsupportedPullRequestPlatform' })
+      expect(requests).toEqual([])
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+      if (previousHome === undefined) delete process.env.HOME
+      else process.env.HOME = previousHome
+    }
   })
 })

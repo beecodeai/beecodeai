@@ -122,6 +122,8 @@ Runtime 进程供 Agent 会话使用，不参与 daemon 的 clone。
 
 未安装或未登录时命令以明确错误失败（`not_installed` / `not_authenticated`），不会静默。
 
+- GitLab 也支持用环境变量 `GITLAB_HOST` + `GITLAB_TOKEN` 鉴权，不需要 `glab auth login`：`GITLAB_HOST` 同时作为该 token 所属 host，同 host 的变更操作直接使用它。跨 host 的变更改用目标 host 自己的 gh/glab/tea 登录态，环境 token 不会发给其他 host；没设 `GITLAB_HOST` 时，view/status/merge 以任务工作区的 git remote host 作为 token 所属 host，create/list 需要一次 `glab auth login`。既不属于该 host、也不在本机 CLI 登录态里的主机（例如恶意链接里的地址）会被拒绝。
+
 ## 监听地址与端口
 
 Daemon listener **缺省只绑 `127.0.0.1`（IPv4 loopback）**，不监听任何非 loopback 地址：
