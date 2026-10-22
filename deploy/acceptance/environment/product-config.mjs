@@ -50,6 +50,8 @@ export function buildDaemonRuntimeConfiguration(network, layout, computerConfig)
       HOST: network.daemonBindHost,
       PORT: String(network.daemonPort),
       BEECODEAI_PORT: String(network.daemonPort),
+      // 兜底：验收环境用短 idle，case 跑完尽快释放 runtime；主修复是 verifier 的 runCase 在 finally 关闭 task。
+      BEECODEAI_IDLE_TIMEOUT_MS: process.env.BEECODEAI_IDLE_TIMEOUT_MS ?? '120000',
     },
   }
 }
