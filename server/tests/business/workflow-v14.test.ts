@@ -1,0 +1,217 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { buildApp } from '../../src/app-builder.js'
+import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
+import { toNodeHandler } from '../../src/http-bridge.js'
+import { createRouter } from '../../src/router-setup.js'
+import { createTestDaemonTransport, setTestDaemonEndpoint } from '../fixtures/daemon-transport.js'
+import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
+import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
+import { encryptSeededSecrets } from '../fixtures/secrets.js'
+
+let root: string
+let server: Server
+let base: string
+let target: OpenTestDatabase
+let deps: ServerDependencies
+let humanToken: string
+const computerToken = '1.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
+
+beforeEach(async () => {
+  root = mkdtempSync(join(tmpdir(), 'workflow-v14-'))
+  target = await openTestDatabase('workflow_v14')
+  humanToken = await seedHumanSession(target.database, 'workflow-v14')
+  await target.client.query(
+    'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,1,$$C$$,$1,1,1)',
+    [computerToken],
+  )
+  setTestDaemonEndpoint(1, 'http://127.0.0.1:1')
+  await encryptSeededSecrets(target.database.orm)
+  await target.client.query(
+    'INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,$$Agent 1$$,1,$$claude$$,1,1)',
+  )
+  await target.client.query(
+    'INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES (1,$$Repo 1$$,$$git$$,$$https://github.com/acme/repo.git$$,1,1,1)',
+  )
+  await target.client.query(
+    'INSERT INTO "tasks" ("id","repoId","title","status","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","ownerUserId","createdAt","updatedAt") VALUES (1,1,$$Task$$,$$open$$,$$[1]$$::jsonb,1,1,$$developing$$,false,1,1,1)',
+  )
+  await target.client.query(
+    'INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (1,1,1,1,$$active$$,1,1)',
+  )
+  await target.syncIdentities()
+  deps = createServerDependencies(target.database, {
+    daemonTransport: createTestDaemonTransport(target.database),
+    publicUrl: 'https://center.example.test',
+    attachmentDir: join(root, 'attachments'),
+  })
+  const app = buildApp({ deps, router: createRouter() })
+  server = createServer(toNodeHandler(app, deps))
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('missing address')
+  base = 'http://127.0.0.1:' + address.port
+})
+
+afterEach(async () => {
+  await new Promise<void>((resolve) => server.close(() => resolve()))
+  await deps.coordinator.stop()
+  await target.cleanup()
+  rmSync(root, { recursive: true, force: true })
+  vi.restoreAllMocks()
+})
+
+async function rpc(method: string, params: unknown) {
+  const response = await fetch(base + '/api/' + method, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...humanHeaders(humanToken) },
+    body: JSON.stringify(params),
+  })
+  return { response, body: (await response.json()) as Record<string, unknown> }
+}
+
+async function agentRpc(method: string, params: unknown) {
+  const response = await fetch(base + '/api/' + method, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      authorization: 'Computer ' + computerToken,
+      'x-beecodeai-caller-session-id': '1',
+    },
+    body: JSON.stringify(params),
+  })
+  return { response, body: (await response.json()) as Record<string, unknown> }
+}
+
+async function setStage(stage: string) {
+  await target.client.query('UPDATE "tasks" SET "workflowStage"=$1 WHERE "id"=1', [stage])
+}
+
+async function stage(): Promise<string> {
+  const row = await target.one('SELECT "workflowStage" FROM "tasks" WHERE "id"=1')
+  return String(row.workflowStage)
+}
+
+/** 发卡；用 attachmentRefs 越过卡附件机械校验（本测试只关心状态机）。 */
+async function postCard(action: 'proposal' | 'acceptance'): Promise<number> {
+  const result = await agentRpc('comment/create', {
+    taskId: 1,
+    content: action === 'proposal' ? '提案正文' : '验收正文',
+    workflowAction: action,
+    attachmentRefs: ['mention://attachment/1.md'],
+  })
+  expect(result.response.status).toBe(200)
+  return Number(result.body.id)
+}
+
+function accept(targetId: number) {
+  return agentRpc('comment/create', {
+    taskId: 1,
+    content: '',
+    workflowAction: 'accept',
+    reactionToEventId: targetId,
+  })
+}
+
+function reviewerReject(targetId: number) {
+  return agentRpc('comment/create', {
+    taskId: 1,
+    content: '需要修改',
+    workflowAction: 'reject',
+    reactionToEventId: targetId,
+  })
+}
+
+function ownerAction(action: string) {
+  return rpc('comment/create', { taskId: 1, content: '', workflowAction: action })
+}
+
+describe('v14 阶段转移', () => {
+  it('accept proposal：discussing 不变；developing / acceptance → discussing', async () => {
+    for (const initial of ['discussing', 'developing', 'acceptance'] as const) {
+      await setStage(initial)
+      const id = await postCard('proposal')
+      expect((await accept(id)).response.status).toBe(200)
+      expect(await stage()).toBe('discussing')
+    }
+  })
+
+  it('accept acceptance：developing → acceptance；验收阶段重发后仍 acceptance', async () => {
+    await setStage('developing')
+    const first = await postCard('acceptance')
+    expect((await accept(first)).response.status).toBe(200)
+    expect(await stage()).toBe('acceptance')
+
+    // 验收阶段重发 acceptance：发起允许，accept 后仍 acceptance。
+    const second = await postCard('acceptance')
+    expect((await accept(second)).response.status).toBe(200)
+    expect(await stage()).toBe('acceptance')
+  })
+
+  it('reviewer reject proposal：discussing / developing / acceptance 都允许且阶段不变', async () => {
+    for (const initial of ['discussing', 'developing', 'acceptance'] as const) {
+      await setStage(initial)
+      const id = await postCard('proposal')
+      expect((await reviewerReject(id)).response.status).toBe(200)
+      expect(await stage()).toBe(initial)
+    }
+  })
+
+  it('reviewer reject acceptance：验收 → 实施；实施 → 不变', async () => {
+    await setStage('acceptance')
+    const inAcceptance = await postCard('acceptance')
+    expect((await reviewerReject(inAcceptance)).response.status).toBe(200)
+    expect(await stage()).toBe('developing')
+
+    await setStage('developing')
+    const inDeveloping = await postCard('acceptance')
+    expect((await reviewerReject(inDeveloping)).response.status).toBe(200)
+    expect(await stage()).toBe('developing')
+  })
+
+  it('先 accept 验收卡再 reject 同一张：验收 → 实施', async () => {
+    await setStage('developing')
+    const id = await postCard('acceptance')
+    expect((await accept(id)).response.status).toBe(200)
+    expect(await stage()).toBe('acceptance')
+    expect((await reviewerReject(id)).response.status).toBe(200)
+    expect(await stage()).toBe('developing')
+  })
+
+  it('owner reject：discussing / developing 400；acceptance → developing', async () => {
+    for (const initial of ['discussing', 'developing'] as const) {
+      await setStage(initial)
+      expect((await ownerAction('reject')).response.status).toBe(400)
+      expect(await stage()).toBe(initial)
+    }
+    await setStage('acceptance')
+    expect((await ownerAction('reject')).response.status).toBe(200)
+    expect(await stage()).toBe('developing')
+  })
+
+  it('owner confirm：developing 409；discussing → developing；acceptance → done', async () => {
+    await setStage('developing')
+    expect((await ownerAction('confirm')).response.status).toBe(409)
+
+    await setStage('discussing')
+    expect((await ownerAction('confirm')).response.status).toBe(200)
+    expect(await stage()).toBe('developing')
+
+    await setStage('acceptance')
+    expect((await ownerAction('confirm')).response.status).toBe(200)
+    expect(await stage()).toBe('done')
+  })
+
+  it('end：acceptance 409；discussing / developing → done', async () => {
+    await setStage('acceptance')
+    expect((await ownerAction('end')).response.status).toBe(409)
+    for (const initial of ['discussing', 'developing'] as const) {
+      await setStage(initial)
+      expect((await ownerAction('end')).response.status).toBe(200)
+      expect(await stage()).toBe('done')
+    }
+  })
+})

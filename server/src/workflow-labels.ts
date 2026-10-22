@@ -54,7 +54,7 @@ export const WORKFLOW_ACTION_LABELS: Readonly<Record<WorkflowAction, string>> = 
   acceptance: '提交验收',
   accept: '审查通过',
   confirm: '确认',
-  reject: '退回',
+  reject: '退回实施',
   rediscuss: '回到讨论',
   end: '结束流程',
   'enter-privileged': '开启特权',
@@ -70,8 +70,16 @@ export const WORKFLOW_STAGE_LABELS: Readonly<Record<AnyWorkflowStage, string>> =
   reviewing: '审查（旧）',
 }
 
-/** 未知动作原样返回，避免系统事件 content 里出现 undefined。 */
-export function workflowActionLabel(action: string): string {
+/**
+ * 动作文案：confirm 按发生时的阶段区分「批准实施 / 验收通过」；reject 固定「退回实施」。
+ * 未知动作原样返回，避免系统事件 content 里出现 undefined。
+ */
+export function workflowActionLabel(action: string, stage?: string | null): string {
+  if (action === 'confirm') {
+    if (stage === 'acceptance') return '验收通过'
+    if (stage === 'discussing') return '批准实施'
+  }
+  if (action === 'reject') return '退回实施'
   return WORKFLOW_ACTION_LABELS[action as WorkflowAction] ?? action
 }
 

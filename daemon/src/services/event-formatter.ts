@@ -24,6 +24,7 @@ import { extractMentionedAgentIds } from '../utils/markdown-mentions'
 import { type EventDeliveryContext, formatMentionedDeliveryContext } from './event-delivery-context'
 import type { OpeningHistoryOmission } from './opening-history-selector'
 import type { AppliedTaskAgentChange } from './task-agent-changes'
+import { workflowActionLabel } from './task-workflow'
 
 const memoryMaintenancePrompt =
   typeof Bun === 'undefined'
@@ -337,6 +338,9 @@ export function formatTaskEvent(
         `id="${id}"`,
         `author="${author}"`,
         ...(event.workflowAction ? [`action="${escapeAttr(event.workflowAction)}"`] : []),
+        ...(event.workflowAction
+          ? [`label="${escapeAttr(workflowActionLabel(event.workflowAction, event.oldStage))}"`]
+          : []),
         ...(event.oldStage ? [`old="${escapeAttr(event.oldStage)}"`] : []),
         ...(event.newStage ? [`new="${escapeAttr(event.newStage)}"`] : []),
         `time="${escapeAttr(time)}"`,
@@ -368,9 +372,7 @@ export function formatTaskEvent(
     case 'reaction': {
       // 轻回复不产 mention-targets：它是挂在被回复事件上的轻量标记，不构成回复义务。
       const body = event.content || (event.workflowAction === 'accept' ? '✅' : '')
-      const actionAttr = event.workflowAction
-        ? ` action="${escapeAttr(event.workflowAction)}"`
-        : ''
+      const actionAttr = event.workflowAction ? ` action="${escapeAttr(event.workflowAction)}"` : ''
       return `<reaction id="${id}" author="${author}" event-id="${escapeAttr(String(event.reactionToEventId))}"${actionAttr} time="${escapeAttr(time)}">${cdata(body)}</reaction>`
     }
 

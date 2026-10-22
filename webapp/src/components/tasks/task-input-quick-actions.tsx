@@ -10,7 +10,11 @@ import {
   DrawerTitle,
 } from '@/components/ui'
 import { errorText } from '@/lib/sdk'
-import { WORKFLOW_ACTION_LABELS, type WorkflowAction } from '@/lib/task-workflow'
+import {
+  type AnyWorkflowStage,
+  type WorkflowAction,
+  workflowActionLabel,
+} from '@/lib/task-workflow'
 import { cn } from '@/lib/utils'
 import { isCapacitor } from '@/utils/platform'
 
@@ -24,6 +28,8 @@ interface TaskInputQuickActionsProps {
   closing: boolean
   reopening: boolean
   selectedWorkflowAction: WorkflowAction | null
+  /** 当前阶段：决定 confirm 的双文案（批准实施 / 验收通过）。 */
+  currentStage: AnyWorkflowStage
   onTrigger?: () => void
   onOpenAgents: () => void
   onOpenWorkflow: () => void
@@ -41,6 +47,7 @@ export function TaskInputQuickActions({
   closing,
   reopening,
   selectedWorkflowAction,
+  currentStage,
   onTrigger,
   onOpenAgents,
   onOpenWorkflow,
@@ -173,7 +180,9 @@ export function TaskInputQuickActions({
           )}
         >
           <GitBranch size={13} />
-          {selectedWorkflowAction ? WORKFLOW_ACTION_LABELS[selectedWorkflowAction] : '流程'}
+          {selectedWorkflowAction
+            ? workflowActionLabel(selectedWorkflowAction, currentStage)
+            : '流程'}
         </button>
 
         {isClosed ? (

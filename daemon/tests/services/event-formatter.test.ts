@@ -746,7 +746,7 @@ describe('formatTaskEvent — XML 格式化', () => {
     it('formats an empty workflow action as a standalone event', () => {
       const event = makeEvent({
         type: 'workflow_action',
-        workflowAction: 'approve-proposal',
+        workflowAction: 'confirm',
         authorId: null,
         authorType: 'user',
         oldStage: 'discussing',
@@ -754,19 +754,19 @@ describe('formatTaskEvent — XML 格式化', () => {
         content: '',
       })
       expect(formatTaskEvent(event, 346360)).toBe(
-        `<workflow-action id="1" author="未知用户" action="approve-proposal" old="discussing" new="developing" time="${BASE_TIME_STR}" />`,
+        `<workflow-action id="1" author="未知用户" action="confirm" label="批准实施" old="discussing" new="developing" time="${BASE_TIME_STR}" />`,
       )
     })
 
     it('formats a named workflow action with domain stages and comment content', () => {
       const event = makeEvent({
         type: 'workflow_action',
-        workflowAction: 'request-review',
+        workflowAction: 'confirm',
         authorId: 529838,
         authorType: 'agent',
         authorTaskId: 1012,
-        oldStage: 'developing',
-        newStage: 'reviewing',
+        oldStage: 'discussing',
+        newStage: 'developing',
         content: '成果与证据',
       })
       expect(
@@ -774,30 +774,30 @@ describe('formatTaskEvent — XML 格式化', () => {
           taskTitles: new Map([[1012, '来源任务标题']]),
         }),
       ).toBe(
-        `<workflow-action id="1" author="[未知 Agent](mention://agent/529838)" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}" from-task="[来源任务标题](mention://task/1012)"><content><![CDATA[成果与证据]]></content></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<workflow-action id="1" author="[未知 Agent](mention://agent/529838)" action="confirm" label="批准实施" old="discussing" new="developing" time="${BASE_TIME_STR}" from-task="[来源任务标题](mention://task/1012)"><content><![CDATA[成果与证据]]></content></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
     it('workflow action 内联成员变化且保留既有 action/old/new 属性', () => {
       const event = makeEvent({
         type: 'workflow_action',
-        workflowAction: 'request-review',
-        oldStage: 'developing',
-        newStage: 'reviewing',
+        workflowAction: 'confirm',
+        oldStage: 'discussing',
+        newStage: 'developing',
         content: '提交审查',
         agentChanges: [
           { action: 'resume_agent', agentId: 529838, fromStatus: 'paused', toStatus: 'active' },
         ],
       })
       expect(formatTaskEvent(event, 529838)).toBe(
-        `<workflow-action id="1" author="未知用户" action="request-review" old="developing" new="reviewing" time="${BASE_TIME_STR}"><content><![CDATA[提交审查]]></content><agent-changes resumed="[未知 Agent](mention://agent/529838)(你)" /></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
+        `<workflow-action id="1" author="未知用户" action="confirm" label="批准实施" old="discussing" new="developing" time="${BASE_TIME_STR}"><content><![CDATA[提交审查]]></content><agent-changes resumed="[未知 Agent](mention://agent/529838)(你)" /></workflow-action>\n<mention-targets>未 @ 任何人</mention-targets>`,
       )
     })
 
     it('进入 done 时在既有 workflow event 后附加一次 Memory 复盘指令', () => {
       const event = makeEvent({
         type: 'workflow_action',
-        workflowAction: 'accept',
+        workflowAction: 'confirm',
         authorId: null,
         authorType: 'user',
         oldStage: 'acceptance',

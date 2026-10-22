@@ -690,7 +690,7 @@ describe('TaskInputBar — 回归测试', () => {
     render(<TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="discussing" />)
 
     fireEvent.click(screen.getByRole('button', { name: '流程' }))
-    fireEvent.click(screen.getByRole('button', { name: '确认' }))
+    fireEvent.click(screen.getByRole('button', { name: '批准实施' }))
     fireEvent.click(screen.getByTitle(SEND_TITLE))
 
     await waitFor(() => expect(onSend).toHaveBeenCalledWith('', 'confirm'))
@@ -715,9 +715,9 @@ describe('TaskInputBar — 回归测试', () => {
     render(<TaskInputBar {...PROPS} onSend={onSend} currentWorkflowStage="discussing" />)
 
     fireEvent.click(screen.getByRole('button', { name: '流程' }))
-    fireEvent.click(screen.getByRole('button', { name: '确认' }))
+    fireEvent.click(screen.getByRole('button', { name: '批准实施' }))
 
-    expect(screen.getByRole('button', { name: '确认' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '批准实施' })).toBeInTheDocument()
     fireEvent.click(screen.getByTitle(SEND_TITLE))
 
     await waitFor(() => expect(onSend).toHaveBeenCalledWith('同意按方案实施', 'confirm'))

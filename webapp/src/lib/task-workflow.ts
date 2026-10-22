@@ -55,19 +55,34 @@ export const WORKFLOW_ACTION_LABELS: Record<WorkflowAction, string> = {
   acceptance: '提交验收',
   accept: '审查通过',
   confirm: '确认',
-  reject: '退回',
+  reject: '退回实施',
   rediscuss: '回到讨论',
   end: '结束流程',
   'enter-privileged': '开启特权',
   'exit-privileged': '关闭特权',
 }
 
+/**
+ * 动作文案：confirm 按发生时的阶段区分「批准实施 / 验收通过」；reject 固定「退回实施」。
+ * 与 server workflowActionLabel、daemon formatter 同源。
+ */
+export function workflowActionLabel(
+  action: WorkflowAction,
+  stage?: AnyWorkflowStage | null,
+): string {
+  if (action === 'confirm') {
+    if (stage === 'acceptance') return '验收通过'
+    if (stage === 'discussing') return '批准实施'
+  }
+  if (action === 'reject') return '退回实施'
+  return WORKFLOW_ACTION_LABELS[action] ?? action
+}
+
 /** owner 动作的阶段投影：只由（动作 + 阶段）决定，与 server 的 isStageAllowed 一致。 */
 const BOSS_ACTIONS: Partial<Record<WorkflowStage, readonly WorkflowAction[]>> = {
-  // owner reject 任意阶段可用（§2.3）：developing 的决策提案也必须能退回。
-  discussing: ['confirm', 'reject', 'end'],
-  developing: ['confirm', 'reject', 'rediscuss', 'end'],
-  acceptance: ['confirm', 'reject', 'rediscuss', 'end'],
+  discussing: ['confirm', 'end'],
+  developing: ['rediscuss', 'end'],
+  acceptance: ['confirm', 'reject', 'rediscuss'],
   done: ['rediscuss'],
 }
 

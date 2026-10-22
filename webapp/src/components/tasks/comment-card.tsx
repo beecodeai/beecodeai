@@ -20,7 +20,7 @@ import { useNavigate } from 'react-router'
 import { useOptionalAppRuntime } from '@/app/app-controller'
 import type { AttachmentPreviewRequestHandler } from '@/components/attachment-preview/types'
 import { MarkdownRenderer, type MentionInfo } from '@/components/markdown/markdown-renderer.js'
-import { type ReactionAlign, workflowActionEmoji } from '@/components/tasks/reaction-chips'
+import type { ReactionAlign } from '@/components/tasks/reaction-chips'
 import { useClipboard } from '@/hooks/use-clipboard'
 import { formatTaskReference } from '@/lib/display-labels'
 import type {
@@ -284,19 +284,6 @@ export const CommentCard = memo(function CommentCard({
                 </button>
               )}
             </div>
-
-            {/* 流程动作 emoji chip（reviewer reject）— 紧贴气泡下方 */}
-            {(() => {
-              const workflowEmoji = workflowActionEmoji(comment.workflowAction)
-              if (!workflowEmoji) return null
-              return (
-                <div className={cn('mt-1 w-full min-w-0', isUser && 'flex justify-end')}>
-                  <span className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[12.5px] leading-[22px] text-accent-foreground">
-                    <span className="shrink-0">{workflowEmoji}</span>
-                  </span>
-                </div>
-              )
-            })()}
 
             {/* 轻回复 chip — 紧贴气泡下方，按气泡侧对齐 */}
             {reactions && (
