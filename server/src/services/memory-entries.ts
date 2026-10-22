@@ -281,7 +281,8 @@ async function hasEvictionTrace(db: MemoryDb, id: number): Promise<boolean> {
 
 /**
  * 删除原因只给能推出的事实：
- * - 强化的父条不可用优先（父条已删 / 已遗忘），不论强化自身是否已删；
+ * - 强化的父条不可用优先（父条已遗忘 / 已删），不论强化自身是否已删；
+ * - 父条「已遗忘」优先于「已删除」：已遗忘的父条本身不能恢复，不能把用户指向做不到的动作；
  * - 自身已删且已生效时，有 active 空白 forgot 留痕 = 容量淘汰，否则人工删除；
  * - 草稿 / 已遗忘 / forgot 留痕不给原因。
  */
@@ -293,8 +294,9 @@ async function deletedReasonOf(
   const selfDeleted = entry.deletedAt !== null
   if (entry.kind === 'reinforce') {
     if (entry.status !== 'active') return null
+    // 遗忘优先于删除：已遗忘的父条不能恢复，不能给「先恢复所属记忆」的误导。
+    if (parentRow?.status === 'forgotten') return 'parent-forgotten'
     if (!parentRow || parentRow.deletedAt !== null) return 'parent-deleted'
-    if (parentRow.status === 'forgotten') return 'parent-forgotten'
     return selfDeleted ? 'manual' : null
   }
   if (entry.kind === 'quote' && isEffectiveQuoteStatus(entry.status) && selfDeleted)
@@ -1159,10 +1161,11 @@ export async function restoreMemoryEntry(
       throw new RpcError('MEMORY_TARGET_INVALID', '只有已生效且被删除的记忆可以恢复')
     const parent = entry.parentId === null ? undefined : await loadEntryRow(tx, entry.parentId)
     if (kind === 'reinforce') {
+      // 遗忘优先于删除：遗忘的父条本身不能恢复，不能提示「先恢复所属记忆」。
+      if (parent?.status === 'forgotten')
+        throw new RpcError('MEMORY_TARGET_GONE', '所属记忆已被遗忘，无法恢复')
       if (!parent || parent.deletedAt !== null)
         throw new RpcError('MEMORY_TARGET_GONE', '所属记忆已删除，请先恢复所属记忆')
-      if (parent.status === 'forgotten')
-        throw new RpcError('MEMORY_TARGET_GONE', '所属记忆已被遗忘，无法恢复')
     }
     // 权限读取走外层连接（只读），与 delete 的判定一致。
     await assertCanManageMemory(db, entry, parent, input.actor, input.author, 'restore')

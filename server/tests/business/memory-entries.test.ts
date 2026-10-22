@@ -602,6 +602,9 @@ describe('memoryEntries restore', () => {
   it('恢复人工删除的 quote：清 deletedAt、状态与来源不变、重新注入', async () => {
     const quote = await acceptQuote()
     await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id })
+    expect((await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })).entry).toMatchObject(
+      { selfDeleted: true, deletedReason: 'manual' },
+    )
     expect(await renderSessionMemory(orm(), { userId: 1, repoId: 29 })).not.toContain(QUOTE_CONTENT)
 
     await expect(
@@ -658,6 +661,9 @@ describe('memoryEntries restore', () => {
     )
 
     await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: reinforce.id })
+    expect(
+      (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: reinforce.id })).entry,
+    ).toMatchObject({ selfDeleted: true, deletedReason: 'manual' })
     expect((await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })).entry.status).toBe(
       'unverified',
     )
@@ -816,6 +822,42 @@ describe('memoryEntries restore', () => {
     expect(
       (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: reinforce.id })).entry,
     ).toMatchObject({ selfDeleted: false, deletedReason: 'parent-forgotten' })
+  })
+
+  it('父条已遗忘且已删除时遗忘优先，子条与父条都不能恢复', async () => {
+    const quote = await acceptQuote()
+    const reinforce = await addReinforce(quote.id, 1)
+    const forget = await recordMemoryEntry(orm(), {
+      author: agent(14, 102),
+      actor: ACTOR_OWNER,
+      eventId: 1202,
+      content: FORGET_CONTENT,
+      sourceText: COMMENT_2,
+      background: 'b',
+      exposition: 'r',
+      forgetId: quote.id,
+    })
+    await reviewMemoryEntry(orm(), {
+      author: agent(15, 102),
+      actor: ACTOR_OWNER,
+      id: forget.id,
+      action: 'accept',
+    })
+    // 允许删除 forgotten quote；此时父条同时是 forgotten + deleted
+    await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id })
+
+    expect(
+      (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: reinforce.id })).entry,
+    ).toMatchObject({ selfDeleted: false, deletedReason: 'parent-forgotten' })
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: reinforce.id }),
+    ).rejects.toMatchObject({
+      code: 'MEMORY_TARGET_GONE',
+      message: '所属记忆已被遗忘，无法恢复',
+    })
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id }),
+    ).rejects.toMatchObject({ code: 'MEMORY_TARGET_INVALID' })
   })
 
   it('恢复权限与删除一致，重复恢复幂等', async () => {
