@@ -14,7 +14,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import test from 'node:test'
 
 const root = resolve('deploy/enterprise/backup')
@@ -732,4 +732,151 @@ test('backup component keeps one restic repo and no secret scan', () => {
 	assert.match(sources.backup, /gitea_section = \{"present": False\}/)
 	assert.match(sources.backup, /"gitea": gitea_section/)
 	assert.match(sources.backup, /stage_deploy_env\(cfg, stage\)/)
+})
+
+test('restore reads the snapshot deploy.env, never the live host file', () => {
+	const dir = tempDir('bcai-restore-env-')
+	const tree = join(dir, 'backup-tree')
+	const source = join(dir, 'source')
+	const stage = join(source, 'var', 'lib', 'beecodeai-backup', 'stage', 'prod')
+	mkdirSync(join(stage, 'attachments'), { recursive: true })
+	writeFileSync(join(stage, 'db.dump'), 'snapshot-dump')
+	writeFileSync(
+		join(stage, 'deploy.env'),
+		'SERVER_BUILD_ID=from-snapshot\nSECRET_KEY=snapshot-secret\nDB_PASSWORD=snapshot-db\n',
+	)
+	writeFileSync(join(stage, 'attachments', 'a.bin'), 'x')
+	const liveEnv = join(dir, 'live-deploy.env')
+	writeFileSync(
+		liveEnv,
+		'SERVER_BUILD_ID=from-live-host\nSECRET_KEY=live-secret\nDB_PASSWORD=live-db\n',
+	)
+	const fakebin = join(dir, 'fakebin')
+	mkdirSync(fakebin, { recursive: true })
+	writeFileSync(
+		join(fakebin, 'restic'),
+		[
+			'#!/bin/bash',
+			'set -e',
+			'target=""',
+			'while [ $# -gt 0 ]; do',
+			'  if [ "$1" = "--target" ]; then target="$2"; shift 2; else shift; fi',
+			'done',
+			'[ -n "$target" ] || exit 2',
+			'mkdir -p "$target"',
+			'cp -a "$FAKE_RESTORE_SOURCE/." "$target/"',
+			'',
+		].join('\n'),
+		{ mode: 0o755 },
+	)
+	writeFileSync(
+		join(fakebin, 'docker'),
+		[
+			'#!/bin/bash',
+			'printf \'%s\\n\' "$*" >> "$DOCKER_LOG"',
+			'case " $* " in *" pg_restore "*) cat >/dev/null ;; esac',
+			'exit 0',
+			'',
+		].join('\n'),
+		{ mode: 0o755 },
+	)
+	const restoreScript = [
+		'import sys, json',
+		'sys.path.insert(0, sys.argv[1])',
+		'from engine import core, restore',
+		"restore.BACKUP_TREE = sys.argv[2].rstrip('/') + '/'",
+		'cfg = core.Config("/nonexistent", {',
+		'    "BEECODEAI_BACKUP_STAGE_DIR": "/var/lib/beecodeai-backup/stage/prod",',
+		'    "BEECODEAI_BACKUP_DEPLOY_ENV": sys.argv[3],',
+		'    "BEECODEAI_BACKUP_RESTIC_REPOSITORY": "/repo",',
+		'    "BEECODEAI_BACKUP_RESTIC_PASSWORD_FILE": "/pass",',
+		'})',
+		"state = restore.restore_data(cfg, 'drill', sys.argv[4], 'latest', force=True)",
+		"print(json.dumps({'envPath': state.env_path, 'build': state.server_build_id, 'secret': state.env.get('SECRET_KEY'), 'db': state.env.get('DB_PASSWORD')}))",
+	]
+	const runRestore = (dataDir, envFile) =>
+		runPython(restoreScript, [bin, tree, envFile, dataDir], {
+			env: {
+				...process.env,
+				PATH: fakebin + ':' + process.env.PATH,
+				FAKE_RESTORE_SOURCE: source,
+				DOCKER_LOG: join(dir, 'docker.log'),
+			},
+		})
+
+	const firstDir = join(tree, 'restore-live-exists')
+	const first = runRestore(firstDir, liveEnv)
+	assert.equal(first.status, 0, first.stderr)
+	const firstOut = JSON.parse(first.stdout.trim())
+	assert.equal(
+		firstOut.envPath,
+		join(firstDir, 'data', 'var', 'lib', 'beecodeai-backup', 'stage', 'prod', 'deploy.env'),
+	)
+	assert.equal(firstOut.build, 'from-snapshot')
+	assert.equal(firstOut.secret, 'snapshot-secret')
+	assert.equal(firstOut.db, 'snapshot-db')
+
+	// New machine: the live deploy.env does not exist at all.
+	const secondDir = join(tree, 'restore-no-live-env')
+	const second = runRestore(secondDir, join(dir, 'missing', 'deploy.env'))
+	assert.equal(second.status, 0, second.stderr)
+	const secondOut = JSON.parse(second.stdout.trim())
+	assert.equal(secondOut.build, 'from-snapshot')
+	assert.equal(secondOut.secret, 'snapshot-secret')
+})
+
+test('resume-gitea leaves the marker alone while another backup holds the lock', async () => {
+	const dir = tempDir('bcai-resume-lock-')
+	const statusDir = join(dir, 'status')
+	mkdirSync(join(statusDir, 'state'), { recursive: true })
+	const marker = join(statusDir, 'state', 'gitea-stopped')
+	writeFileSync(marker, JSON.stringify({ container: 'fake-gitea' }) + '\n')
+	chmodSync(marker, 0o600)
+	const lock = join(dir, 'backup.lock')
+	writeFileSync(lock, '')
+	const cfg = join(dir, 'backup.env')
+	writeFileSync(
+		cfg,
+		[
+			'BEECODEAI_BACKUP_DEPLOYMENT=prod',
+			'BEECODEAI_BACKUP_STATUS_DIR=' + statusDir,
+			'BEECODEAI_BACKUP_LOCK_FILE=' + lock,
+			'',
+		].join('\n'),
+	)
+	const fakebin = join(dir, 'fakebin')
+	mkdirSync(fakebin, { recursive: true })
+	const dockerLog = join(dir, 'docker.log')
+	writeFileSync(
+		join(fakebin, 'docker'),
+		[
+			'#!/bin/bash',
+			'printf \'%s\\n\' "$*" >> "$DOCKER_LOG"',
+			'exit 1',
+			'',
+		].join('\n'),
+		{ mode: 0o755 },
+	)
+
+	const holder = spawn('bash', ['-c', 'flock "$1" -c "echo ready; sleep 5"', '--', lock])
+	await new Promise((resolve, reject) => {
+		holder.once('error', reject)
+		holder.stdout.once('data', resolve)
+	})
+	try {
+		const r = runEntry(['resume-gitea'], {
+			env: {
+				...process.env,
+				BEECODEAI_BACKUP_ENV_FILE: cfg,
+				PATH: fakebin + ':' + process.env.PATH,
+				DOCKER_LOG: dockerLog,
+			},
+		})
+		assert.equal(r.status, 0, r.stderr)
+		assert.match(r.stderr, /another backup job is running/)
+		assert.equal(existsSync(dockerLog), false, 'resume-gitea must not touch docker')
+		assert.equal(existsSync(marker), true, 'marker must survive while the lock is held')
+	} finally {
+		holder.kill('SIGTERM')
+	}
 })

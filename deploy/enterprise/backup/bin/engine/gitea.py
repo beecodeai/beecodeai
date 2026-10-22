@@ -22,7 +22,16 @@ import time
 import urllib.request
 from dataclasses import dataclass
 
-from .core import Config, default_status_dir, die, iso_now, log, parse_env_file
+from .core import (
+    Config,
+    JobLock,
+    default_lock_file,
+    default_status_dir,
+    die,
+    iso_now,
+    log,
+    parse_env_file,
+)
 
 GITEA_IMAGE = "gitea/gitea:1.27.3"
 GITEA_INTERNAL_PORT = 3000
@@ -227,19 +236,34 @@ def resume_instance(container: str, marker: str) -> None:
 
 
 def resume_from_marker(cfg: Config) -> bool:
-    """Command body for resume-gitea; no marker means nothing to do."""
+    """Command body for resume-gitea; no marker means nothing to do.
+
+    The deployment lock is mandatory: a second scheduled run that skipped on
+    the lock must not restart Gitea while the lock holder is still copying the
+    repositories. In that case the marker is left for the holder's finally
+    block (or the next boot) to consume.
+    """
     deployment = cfg.get("BEECODEAI_BACKUP_DEPLOYMENT") or ""
     if not deployment:
         die("config", "BEECODEAI_BACKUP_DEPLOYMENT：缺少必需配置")
-    marker = marker_path(cfg, deployment)
-    document = read_marker(marker)
-    if document is None:
+    lock = JobLock(
+        cfg.get("BEECODEAI_BACKUP_LOCK_FILE") or default_lock_file(deployment)
+    )
+    if not lock.acquire():
+        log("another backup job is running; keeping the Gitea recovery marker")
         return False
-    container = document["container"]
-    log(f"resuming Gitea after an interrupted backup: {container}")
-    resume_instance(container, marker)
-    log("Gitea is healthy; recovery marker cleared")
-    return True
+    try:
+        marker = marker_path(cfg, deployment)
+        document = read_marker(marker)
+        if document is None:
+            return False
+        container = document["container"]
+        log(f"resuming Gitea after an interrupted backup: {container}")
+        resume_instance(container, marker)
+        log("Gitea is healthy; recovery marker cleared")
+        return True
+    finally:
+        lock.release()
 
 
 def host_port(container: str) -> str:

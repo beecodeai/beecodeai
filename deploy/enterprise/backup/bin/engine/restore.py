@@ -133,7 +133,6 @@ def restore_data(cfg: Config, code: str, data_dir: str, data_snap: str, force: b
     os.makedirs(os.path.join(data_dir, "data"), exist_ok=True)
 
     stage_rel = cfg.need("BEECODEAI_BACKUP_STAGE_DIR").lstrip("/")
-    deploy_env = cfg.need("BEECODEAI_BACKUP_DEPLOY_ENV")
 
     # data_snap is normally the bare "latest" keyword. restic resolves bare
     # latest to the globally newest snapshot (no --host/--path filter), so it is
@@ -146,7 +145,10 @@ def restore_data(cfg: Config, code: str, data_dir: str, data_snap: str, force: b
     dump = os.path.join(restored_stage, "db.dump")
     if not os.path.isfile(dump):
         die("restore_failed", f"恢复结果缺少 dump：{dump}")
-    restored_env = os.path.join(restored_stage, deploy_env)
+    # Always read the snapshot's copy: the config path points at the live host
+    # deploy.env, which does not exist on a new machine and must not override
+    # the SERVER_BUILD_ID/SECRET_KEY/DB_PASSWORD captured in the snapshot.
+    restored_env = os.path.join(restored_stage, "deploy.env")
     if not os.path.isfile(restored_env) or not os.access(restored_env, os.R_OK):
         die("restore_failed", f"恢复结果缺少 deploy.env：{restored_env}")
 
