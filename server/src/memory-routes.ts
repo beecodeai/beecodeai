@@ -10,6 +10,7 @@ import {
   type MemoryKind,
   type MemoryStatus,
   recordMemoryEntry,
+  restoreMemoryEntry,
   reviewMemoryEntry,
 } from './services/memory-entries.js'
 
@@ -93,10 +94,18 @@ const memoryDelete: RpcHandler = async (ctx, raw) => {
   return deleteMemoryEntry(sql(ctx), { author, actor, id: p.id })
 }
 
+const memoryRestore: RpcHandler = async (ctx, raw) => {
+  const p = parse(z.object({ id: IdSchema }), raw)
+  const author = await resolveRequestAuthor(ctx)
+  const actor = await requireRepoReadActor(ctx)
+  return restoreMemoryEntry(sql(ctx), { author, actor, id: p.id })
+}
+
 export function registerMemoryRoutes(register: Register) {
   register('memory/record', memoryRecord)
   register('memory/review', memoryReview)
   register('memory/list', memoryList)
   register('memory/get', memoryGet)
   register('memory/delete', memoryDelete)
+  register('memory/restore', memoryRestore)
 }

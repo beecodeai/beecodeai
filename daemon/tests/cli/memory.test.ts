@@ -319,6 +319,18 @@ describe('memory CLI', () => {
     expect(requests[0].request.url).toBe(`${serverUrl}/memory/delete`)
     expect(requests[0].body).toEqual({ id: 42 })
   })
+
+  it('restores a soft-deleted memory by id', async () => {
+    const { result, requests } = await runWithJsonResponse(['--json', 'memory', 'restore', '42'], {
+      id: 42,
+      kind: 'quote',
+      status: 'unverified',
+    })
+    expect(result.exitCode).toBe(0)
+    expect(requests[0].request.url).toBe(`${serverUrl}/memory/restore`)
+    expect(requests[0].body).toEqual({ id: 42 })
+    expect(JSON.parse(result.stdout)).toEqual({ id: 42, kind: 'quote', status: 'unverified' })
+  })
 })
 
 describe('parseMemoryStatuses', () => {
