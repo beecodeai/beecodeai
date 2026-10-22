@@ -134,7 +134,7 @@ export async function runDaemonContinuation(context, prompts, mode) {
     })
     // Daemon 可用性与模型续跑分开：前者卡 10s，后者只记录（模型耗时不可控）。
     const daemonUnavailableMs = newDaemonReadyAt - restartRequestedAt
-    if (mode === 'graceful' && daemonUnavailableMs >= 10_000) {
+    if (daemonUnavailableMs >= 10_000) {
       throw new Error(`Daemon did not become available within 10s: ${daemonUnavailableMs}ms`)
     }
     return {

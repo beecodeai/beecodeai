@@ -166,7 +166,7 @@ manifest 由同一次 `build-all` 的 dist 事实自动生成，不手写 buildI
 - `worker-crash-recovery`：Agent 先在完成轮次中记住数字，再执行独立的 `sleep 8`；Verifier 后台终止 current Worker，恢复后同一 Session 能回忆该数字。
 - `daemon-crash-and-resume`：Agent 先在完成轮次中记住数字，再执行独立的 `sleep 8`；Verifier 后台终止 Daemon，Computer 换代恢复后同一 Session 能回忆该数字。
 - `daemon-crash-continuation`：Agent 先在完成轮次中记住数字，再发起 `sleep 8` 的活跃轮次；Verifier 以崩溃方式重启 Daemon，新实例恢复后不再投递新消息，被中断的 turn 自动续跑并回忆该数字。
-- `daemon-graceful-continuation`：同 `daemon-crash-continuation`，但以优雅停机方式重启 Daemon（与 SIGTERM/systemctl restart 相同的 drain 路径），验证被中断的 turn 自动续跑并回忆该数字；记录并断言 Daemon 从发起重启到新实例可用的 `daemonUnavailableMs < 10s`，续跑耗时 `continuationMs` 只记录。
+- `daemon-graceful-continuation`：同 `daemon-crash-continuation`，但以优雅停机方式重启 Daemon（与 SIGTERM/systemctl restart 相同的 drain 路径），验证被中断的 turn 自动续跑并回忆该数字。两种重启都记录并断言 Daemon 从发起重启到新实例可用的 `daemonUnavailableMs < 10s`；续跑耗时 `continuationMs` 只记录，不把模型慢算到 Daemon 头上。
 
 `quick` 运行前四题；`full` 在 `formal-target` 运行八题，在 `run --local`（POSIX 控制机）额外运行 `interrupt-during-tool`（共九题）。每题使用 `1000`–`9999` 的随机数字；需要回忆的后续
 轮次不会再次给出答案。回复只检查是否包含正确数字，不要求固定业务前缀；文件题仍要求恰好一个
