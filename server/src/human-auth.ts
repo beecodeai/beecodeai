@@ -33,6 +33,8 @@ const BOOTSTRAP_LOCK_ID = 43_162_001
 // 末位 active 超管保护与角色授予共用的事务级 advisory lock，串行化会改变超管集合的操作。
 const SUPERADMIN_LOCK_ID = 43_162_002
 const ACTION_TTL_MS = 7 * 24 * 60 * 60 * 1000
+/** Human 登录会话的绝对有效期；从 authSessions.createdAt 现算，不落库。 */
+export const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000
 const CODE_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'
 
 const codePointLength = (value: string) => [...value].length
@@ -331,6 +333,7 @@ export class HumanAuthService {
       .where(eq(authSessions.tokenHash, sha256(rawToken)))
       .limit(1)
     if (!row || row.session.revokedAt !== null) sessionInvalid()
+    if (Date.now() - row.session.createdAt > SESSION_TTL_MS) sessionInvalid()
     if (row.user.status === 'disabled') accountDisabled(401)
     return {
       audience: 'human',

@@ -1,8 +1,10 @@
-import { createHmac, hkdfSync, timingSafeEqual } from 'node:crypto'
+import { hkdfSync } from 'node:crypto'
 import { resolveServerSecret } from '../secret-box.js'
+import { formatToken, nowSeconds, parseToken, signatureEquals, tokenSignature } from '../token.js'
 
 export const IDP_SESSION_COOKIE = 'beecodeai_idp_session'
 export const IDP_SESSION_TTL_MS = 8 * 60 * 60 * 1000
+const IDP_SESSION_TTL_SECONDS = Math.floor(IDP_SESSION_TTL_MS / 1000)
 
 /**
  * IdP 浏览器会话的 HMAC 密钥：从主密钥 HKDF 派生，salt/info 都与 SecretBox 的 AES 派生 key 不同，
@@ -36,37 +38,29 @@ export function deriveOidcCookieKeys(secret: string = resolveServerSecret()): st
 }
 
 function signature(payload: string, secret: string | undefined): string {
-  return createHmac('sha256', deriveOidcKey('idp-session', secret))
-    .update(payload)
-    .digest('base64url')
+  return tokenSignature(deriveOidcKey('idp-session', secret), payload)
 }
 
-/** 自包含会话：v1.<userId>.<expiresAt>.<hmac>；不落库，重启后仍有效（主密钥稳定）。 */
+/** 自包含会话：<userId>.<createdAt 秒>.<sig22>；不落库，重启后仍有效（主密钥稳定）。 */
 export function signIdpSession(userId: number, now: number = Date.now(), secret?: string): string {
-  const payload = `v1.${userId}.${now + IDP_SESSION_TTL_MS}`
-  return `${payload}.${signature(payload, secret)}`
+  const createdAt = nowSeconds(now)
+  return formatToken(userId, createdAt, signature(`${userId}.${createdAt}`, secret))
 }
 
-export type IdpSession = { userId: number; expiresAt: number }
+/** createdAt 是 token 第二段的秒级签发时间；有效期由 IDP_SESSION_TTL_SECONDS 现算。 */
+export type IdpSession = { userId: number; createdAt: number }
 
 export function verifyIdpSession(
   value: string | undefined,
   now: number = Date.now(),
   secret?: string,
 ): IdpSession | null {
-  if (!value) return null
-  const parts = value.split('.')
-  if (parts.length !== 4 || parts[0] !== 'v1') return null
-  const userId = Number(parts[1])
-  const expiresAt = Number(parts[2])
-  if (!Number.isSafeInteger(userId) || userId <= 0) return null
-  if (!Number.isSafeInteger(expiresAt) || expiresAt <= now) return null
-  const expected = signature(`v1.${userId}.${expiresAt}`, secret)
-  const actual = parts[3] ?? ''
-  const left = Buffer.from(actual, 'utf8')
-  const right = Buffer.from(expected, 'utf8')
-  if (left.length !== right.length || !timingSafeEqual(left, right)) return null
-  return { userId, expiresAt }
+  const parsed = parseToken(value)
+  if (!parsed) return null
+  const { id: userId, time: createdAt, signature: actual } = parsed
+  if (!signatureEquals(actual, signature(`${userId}.${createdAt}`, secret))) return null
+  if (nowSeconds(now) - createdAt >= IDP_SESSION_TTL_SECONDS) return null
+  return { userId, createdAt }
 }
 
 export function idpSessionCookie(value: string, secure: boolean): string {

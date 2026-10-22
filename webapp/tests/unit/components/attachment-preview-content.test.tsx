@@ -69,6 +69,14 @@ vi.mock('@/services/agent-client', () => ({
 const mockEnqueueDownload = vi.mocked(enqueueDownload)
 const mockOpenLink = vi.mocked(openLink)
 
+/** 内联图第一次加载失败先重签重试（旧 img 卸载、新 img 挂载），第二次失败才落到不可预览。 */
+async function failMarkdownImageTwice(alt: string) {
+  const first = screen.getByAltText(alt)
+  fireEvent.error(first)
+  await waitFor(() => expect(screen.getByAltText(alt)).not.toBe(first))
+  fireEvent.error(screen.getByAltText(alt))
+}
+
 function response(content: string): Response {
   return new Response(content, {
     headers: { 'Content-Length': String(content.length) },
@@ -224,7 +232,7 @@ describe('MarkdownContent central Attachment links', () => {
     })
   })
 
-  it('shows the fallback when a Workfile image cannot be read', () => {
+  it('shows the fallback when a Workfile image cannot be read', async () => {
     const ref = 'mention://workfile/12/346.png'
     render(
       <MarkdownContent
@@ -233,13 +241,13 @@ describe('MarkdownContent central Attachment links', () => {
       />,
     )
 
-    fireEvent.error(screen.getByAltText('截图'))
+    await failMarkdownImageTwice('截图')
 
     expect(screen.getByText('无法预览此图片')).toBeInTheDocument()
     expect(screen.queryByAltText('截图')).not.toBeInTheDocument()
   })
 
-  it('shows the fallback for an attachment image that fails to decode and keeps the preview clickable', () => {
+  it('shows the fallback for an attachment image that fails to decode and keeps the preview clickable', async () => {
     const ref = 'mention://attachment/7.heic'
     const onPreviewRequest = vi.fn()
     render(
@@ -251,7 +259,7 @@ describe('MarkdownContent central Attachment links', () => {
       />,
     )
 
-    fireEvent.error(screen.getByAltText('照片'))
+    await failMarkdownImageTwice('照片')
 
     expect(screen.getByText('无法预览此图片')).toBeInTheDocument()
     fireEvent.click(screen.getByText('无法预览此图片'))
@@ -650,6 +658,20 @@ describe('ImagePreviewContent fallback state', () => {
     mockCreateAccessUrl.mockClear()
   })
 
+  /**
+   * 预览第一次加载失败先重签重试（不查元数据），第二次失败才走元数据探测。
+   * 重签返回不同 URL，确保重试真的重新加载。
+   */
+  async function failPreviewImageTwice(alt: string, resignedAccessPath: string) {
+    mockCreateAccessUrl.mockResolvedValueOnce({ accessPath: resignedAccessPath })
+    fireEvent.error(screen.getByAltText(alt))
+    await waitFor(() =>
+      expect(screen.getByAltText(alt).getAttribute('src')).toContain('accessToken=1.1700000000'),
+    )
+    expect(mockGetMetadata).not.toHaveBeenCalled()
+    fireEvent.error(screen.getByAltText(alt))
+  }
+
   it('shows the server reason when the access URL cannot be resolved', async () => {
     mockCreateAccessUrl.mockRejectedValueOnce(new SdkError('附件不存在', 404, 'ObjectNotFound'))
     render(
@@ -666,7 +688,7 @@ describe('ImagePreviewContent fallback state', () => {
     expect(screen.getByText('附件不存在（错误码：ObjectNotFound）')).toBeInTheDocument()
   })
 
-  it('shows the checking state while the metadata probe is pending', () => {
+  it('shows the checking state while the metadata probe is pending', async () => {
     mockGetMetadata.mockReturnValueOnce(new Promise(() => {}))
     render(
       <ImagePreviewContent
@@ -678,7 +700,10 @@ describe('ImagePreviewContent fallback state', () => {
       />,
     )
 
-    fireEvent.error(screen.getByAltText('照片'))
+    await failPreviewImageTwice(
+      '照片',
+      'https://server.test/api/attachment/7.heic?accessToken=1.1700000000.abcdefghijklmnopqrstuv',
+    )
 
     expect(screen.getByText('正在确认原因…')).toBeInTheDocument()
   })
@@ -699,7 +724,10 @@ describe('ImagePreviewContent fallback state', () => {
       />,
     )
 
-    fireEvent.error(screen.getByAltText('照片'))
+    await failPreviewImageTwice(
+      '照片',
+      'https://server.test/api/attachment/7.heic?accessToken=1.1700000000.abcdefghijklmnopqrstuv',
+    )
 
     expect(await screen.findByText('无法预览此图片')).toBeInTheDocument()
     expect(
@@ -725,7 +753,10 @@ describe('ImagePreviewContent fallback state', () => {
       />,
     )
 
-    fireEvent.error(screen.getByAltText('scan'))
+    await failPreviewImageTwice(
+      'scan',
+      'https://server.test/api/attachment/8.tiff?accessToken=1.1700000000.abcdefghijklmnopqrstuv',
+    )
 
     expect(await screen.findByText('无法预览此图片')).toBeInTheDocument()
     expect(
@@ -746,7 +777,10 @@ describe('ImagePreviewContent fallback state', () => {
       />,
     )
 
-    fireEvent.error(screen.getByAltText('截图'))
+    await failPreviewImageTwice(
+      '截图',
+      'https://server.test/api/workfile/12/346.png?accessToken=1.1700000000.abcdefghijklmnopqrstuv',
+    )
 
     expect(await screen.findByText('工作区文件当前不可用')).toBeInTheDocument()
     expect(

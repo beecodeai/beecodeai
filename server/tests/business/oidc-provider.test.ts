@@ -209,7 +209,9 @@ describe('authorize without a valid IdP session', () => {
   })
 
   it('rejects a forged session cookie', async () => {
-    const jar: CookieJar = new Map([[IDP_SESSION_COOKIE, 'v1.1.9999999999999.forged']])
+    const jar: CookieJar = new Map([
+      [IDP_SESSION_COOKIE, `1.${Math.floor(Date.now() / 1000) + 3_600}.${'A'.repeat(22)}`],
+    ])
     const result = await follow(authorizeUrl(), jar)
     expect(result.status).toBe(200)
     expect(result.body).not.toContain('code=')

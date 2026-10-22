@@ -484,6 +484,40 @@ describe('MarkdownRenderer', () => {
       expect(mockCreateAccessUrl).not.toHaveBeenCalled()
     })
 
+    it('投影链接失效时内联图重签一次并重新加载', async () => {
+      const ref = 'mention://attachment/5.png'
+      mockCreateAccessUrl.mockResolvedValueOnce({
+        accessPath:
+          'https://server.test/api/file/access/resigned?accessToken=1.1700000000.abcdefghijklmnopqrstuv',
+      })
+      render(
+        <MarkdownRenderer
+          content={`![图片](${ref})`}
+          fileAccessPaths={{
+            [ref]:
+              'https://server.test/api/file/access/stale?accessToken=1.1.TEST_ONLY_FAKE_token',
+          }}
+        />,
+      )
+
+      const stale = screen.getByRole('img', { name: '图片' })
+      expect(stale).toHaveAttribute('src', expect.stringContaining('stale'))
+      fireEvent.error(stale)
+
+      await waitFor(() =>
+        expect(screen.getByRole('img', { name: '图片' })).toHaveAttribute(
+          'src',
+          expect.stringContaining('resigned'),
+        ),
+      )
+      expect(mockCreateAccessUrl).toHaveBeenCalledWith(ref)
+
+      // 同一次挂载只重签一次：重试后的图再失败就落到不可预览，不再请求。
+      fireEvent.error(screen.getByRole('img', { name: '图片' }))
+      expect(await screen.findByText('无法预览此图片')).toBeInTheDocument()
+      expect(mockCreateAccessUrl).toHaveBeenCalledTimes(1)
+    })
+
     it('图片 ref 变化后忽略旧 access URL 的迟到结果', async () => {
       let resolveA: ((value: { accessPath: string }) => void) | undefined
       let resolveB: ((value: { accessPath: string }) => void) | undefined
