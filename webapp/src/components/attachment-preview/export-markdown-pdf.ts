@@ -599,14 +599,17 @@ async function printHtmlOnWeb(html: string, fileName: string): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, 200))
   const frameWindow = frame.contentWindow
   frameWindow?.focus()
-  // 用户可能在打印对话框停留任意久：等 afterprint 移除，超时兜底。
-  const cleanup = () => {
-    clearTimeout(timer)
+  // 浏览器「另存为 PDF」的默认文件名取发起打印的顶层页面标题，不是打印文档标题
+  // （Chromium 实测；iframe 的 <title> 只影响页眉）。print() 阻塞到打印对话框关闭，
+  // 前后替换/还原即可，成功、取消、异常都在 finally 收口。
+  const originalTitle = document.title
+  document.title = fileName
+  try {
+    frameWindow?.print()
+  } finally {
+    document.title = originalTitle
     frame.remove()
   }
-  const timer = setTimeout(cleanup, 10 * 60_000)
-  frameWindow?.addEventListener('afterprint', cleanup, { once: true })
-  frameWindow?.print()
 }
 
 async function generateOnce(html: string, fileName: string): Promise<string | null> {
