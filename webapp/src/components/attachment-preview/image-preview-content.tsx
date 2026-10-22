@@ -251,6 +251,8 @@ export function ImagePreviewContent({
       return
     }
     retried.current = true
+    // 先卸载当前 img：重签若落在同一秒、URL 与当前相同，React 不会重新挂载，浏览器也就不会重新请求。
+    setResolvedUrl(null)
     void getFileResourceUrl(fileRef, { filename: effectiveFilename }).then(
       (nextUrl) => {
         if (requestSeq.current !== seq) return

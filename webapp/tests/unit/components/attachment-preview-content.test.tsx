@@ -672,6 +672,34 @@ describe('ImagePreviewContent fallback state', () => {
     fireEvent.error(screen.getByAltText(alt))
   }
 
+  it('重签返回相同 URL 时仍强制重新加载，再失败才探测元数据', async () => {
+    mockGetMetadata.mockReturnValueOnce(new Promise(() => {}))
+    mockCreateAccessUrl.mockResolvedValueOnce({
+      accessPath: 'https://server.test/api/attachment/7.heic',
+    })
+    render(
+      <ImagePreviewContent
+        url="https://server.test/api/attachment/7.heic?name=%E7%85%A7%E7%89%87.heic"
+        attachmentSrc="mention://attachment/7.heic"
+        filename="照片.heic"
+        alt="照片"
+        onClose={vi.fn()}
+      />,
+    )
+
+    const first = screen.getByAltText('照片')
+    fireEvent.error(first)
+
+    // 同一秒重签得到的 URL 与当前完全相同：仍必须卸载重挂、让浏览器重新请求。
+    await waitFor(() => expect(screen.getByAltText('照片')).not.toBe(first))
+    expect(mockCreateAccessUrl).toHaveBeenCalledTimes(1)
+    expect(mockGetMetadata).not.toHaveBeenCalled()
+
+    fireEvent.error(screen.getByAltText('照片'))
+    expect(screen.getByText('正在确认原因…')).toBeInTheDocument()
+    expect(mockGetMetadata).toHaveBeenCalledTimes(1)
+  })
+
   it('shows the server reason when the access URL cannot be resolved', async () => {
     mockCreateAccessUrl.mockRejectedValueOnce(new SdkError('附件不存在', 404, 'ObjectNotFound'))
     render(
