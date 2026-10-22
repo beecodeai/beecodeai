@@ -3,15 +3,20 @@
  *
  * 从 task-store.ts 拆分，保持主文件低于 300 行。
  */
-import type { CreateCommentParams } from '@/lib/schemas/comments-api.js'
+import type { CommentResponse, CreateCommentParams } from '@/lib/schemas/comments-api.js'
 import type {
   CommentEvent,
+  ReactionEvent,
   TaskConfig,
   TaskEvent,
   WorkflowActionEvent,
 } from '@/lib/schemas/task-events.js'
 import { errorText } from '@/lib/sdk'
-import { getWorkflowActionTarget } from '@/lib/task-workflow.js'
+import {
+  type AnyWorkflowStage,
+  WORKFLOW_ACTION_FORMS,
+  type WorkflowAction,
+} from '@/lib/task-workflow.js'
 import { getClient } from '@/services/agent-client.js'
 import { isOutcomeUnknown } from '@/services/central-mutation.js'
 import { decrementOptimisticId } from '@/services/task-store-types.js'
@@ -33,6 +38,102 @@ type GetFn = () => TaskState & {
   markReadThrough: (taskId: number, eventId: number) => void
 }
 
+/** 乐观事件按流程动作形态构造：卡=comment、accept=reaction、任务级=workflow_action。 */
+function optimisticEvent(
+  action: WorkflowAction,
+  params: CreateCommentParams,
+  key: string,
+  counter: number,
+  stage: AnyWorkflowStage,
+): CommentEvent | ReactionEvent | WorkflowActionEvent {
+  const base = {
+    id: counter,
+    taskId: params.taskId,
+    authorId: null,
+    authorType: 'user' as const,
+    createdAt: Date.now(),
+    optimisticStatus: 'pending' as const,
+    optimisticKey: key,
+  }
+  const form = WORKFLOW_ACTION_FORMS[action]
+  if (form === 'reaction')
+    return {
+      ...base,
+      type: 'reaction',
+      content: '',
+      reactionToEventId: params.reactionToEventId ?? 0,
+      workflowAction: action,
+    }
+  if (form === 'card')
+    return {
+      ...base,
+      type: 'comment',
+      content: params.content,
+      workflowAction: action,
+      oldStage: stage,
+      newStage: stage,
+      pendingAgentChanges: params.agentChanges,
+    }
+  if (action === 'reject' && params.reactionToEventId !== undefined)
+    return {
+      ...base,
+      type: 'comment',
+      content: params.content,
+      workflowAction: action,
+      reactionToEventId: params.reactionToEventId,
+      pendingAgentChanges: params.agentChanges,
+    }
+  return {
+    ...base,
+    type: 'workflow_action',
+    workflowAction: action,
+    oldStage: stage,
+    newStage: stage,
+    content: params.content,
+    pendingAgentChanges: params.agentChanges,
+  }
+}
+
+/** 服务端返回的 canonical 事件：按动作形态还原 type；stage 一律用服务端返回值。 */
+function canonicalEvent(response: CommentResponse): TaskEvent {
+  const action = response.workflowAction
+  const base = {
+    id: response.id,
+    taskId: response.taskId,
+    authorId: response.authorId,
+    authorType: response.authorType,
+    createdAt: response.createdAt,
+    content: response.content,
+    agentChanges: response.agentChanges,
+  }
+  if (!action) return { ...base, type: 'comment' }
+  const form = WORKFLOW_ACTION_FORMS[action]
+  if (form === 'reaction')
+    return {
+      ...base,
+      type: 'reaction',
+      content: response.content ?? '',
+      reactionToEventId: response.reactionToEventId ?? 0,
+      workflowAction: action,
+    }
+  if (form === 'card' || response.reactionToEventId !== undefined)
+    return {
+      ...base,
+      type: 'comment',
+      workflowAction: action,
+      oldStage: (response.oldStage ?? undefined) as CommentEvent['oldStage'],
+      newStage: (response.newStage ?? undefined) as CommentEvent['newStage'],
+      reactionToEventId: response.reactionToEventId,
+    }
+  return {
+    ...base,
+    type: 'workflow_action',
+    workflowAction: action,
+    oldStage: (response.oldStage ?? undefined) as WorkflowActionEvent['oldStage'],
+    newStage: (response.newStage ?? undefined) as WorkflowActionEvent['newStage'],
+  }
+}
+
 /**
  * 创建乐观评论相关的 actions。
  *
@@ -50,26 +151,15 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
       const counter = decrementOptimisticId()
       const key = `opt-${Date.now()}-${counter}`
       const task = get().taskById[params.taskId]
-      const optimisticEvent: CommentEvent | WorkflowActionEvent = params.workflowAction
-        ? {
-            id: counter,
-            taskId: params.taskId,
-            type: 'workflow_action',
-            workflowAction: params.workflowAction,
-            authorId: null,
-            authorType: 'user',
-            createdAt: Date.now(),
-            oldStage: task?.workflowStage ?? 'discussing',
-            newStage: getWorkflowActionTarget(
-              params.workflowAction,
-              task?.workflowStage ?? 'discussing',
-            ),
-            content: params.content,
-            pendingAgentChanges: params.agentChanges,
-            optimisticStatus: 'pending',
-            optimisticKey: key,
-          }
-        : {
+      const event = params.workflowAction
+        ? optimisticEvent(
+            params.workflowAction,
+            params,
+            key,
+            counter,
+            task?.workflowStage ?? 'discussing',
+          )
+        : ({
             id: counter,
             taskId: params.taskId,
             type: 'comment',
@@ -80,12 +170,12 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
             pendingAgentChanges: params.agentChanges,
             optimisticStatus: 'pending',
             optimisticKey: key,
-          }
+          } satisfies CommentEvent)
       set((state) => ({
         sending: true,
         eventLogs: {
           ...state.eventLogs,
-          [params.taskId]: [...(state.eventLogs[params.taskId] ?? []), optimisticEvent],
+          [params.taskId]: [...(state.eventLogs[params.taskId] ?? []), event],
         },
       }))
 
@@ -106,33 +196,20 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
         }))
         if (!('id' in response)) return { ok: true as const }
 
-        const commentResponse = response as import('@/lib/schemas/comments-api.js').CommentResponse
-        get().applyEvent(
-          commentResponse.workflowAction
-            ? {
-                id: commentResponse.id,
-                taskId: commentResponse.taskId,
-                type: 'workflow_action',
-                workflowAction: commentResponse.workflowAction,
-                authorId: commentResponse.authorId,
-                authorType: commentResponse.authorType,
-                createdAt: commentResponse.createdAt,
-                oldStage: commentResponse.oldStage as WorkflowActionEvent['oldStage'],
-                newStage: commentResponse.newStage as WorkflowActionEvent['newStage'],
-                content: commentResponse.content,
-                agentChanges: commentResponse.agentChanges,
-              }
-            : {
-                id: commentResponse.id,
-                taskId: commentResponse.taskId,
-                type: 'comment',
-                authorId: commentResponse.authorId,
-                authorType: commentResponse.authorType,
-                createdAt: commentResponse.createdAt,
-                content: commentResponse.content,
-                agentChanges: commentResponse.agentChanges,
-              },
-        )
+        const commentResponse = response as CommentResponse
+        get().applyEvent(canonicalEvent(commentResponse))
+        // accept 返回被审评论 id：立即把它标为已审（边框），无需等下一次拉取。
+        if (commentResponse.reviewedEventId !== undefined) {
+          const reviewedEventId = commentResponse.reviewedEventId
+          set((state) => ({
+            eventLogs: {
+              ...state.eventLogs,
+              [params.taskId]: (state.eventLogs[params.taskId] ?? []).map((event) =>
+                event.id === reviewedEventId ? { ...event, reviewed: true } : event,
+              ),
+            },
+          }))
+        }
         get().markReadThrough(commentResponse.taskId, commentResponse.id)
         return { ok: true as const }
       } catch (e) {

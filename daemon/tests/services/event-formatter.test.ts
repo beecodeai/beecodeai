@@ -1110,7 +1110,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     expect(out).toContain('**流程阶段**: discussing（讨论）')
     expect(out).toContain('**特权模式**: 未开启')
     expect(out).toContain(
-      '**阶段规则**: 按系统提示词的讨论阶段规则执行；未获负责人批准（approve-proposal）前不得实施，任务描述和普通评论都不代表批准。',
+      '**阶段规则**: 按系统提示词的讨论阶段规则执行；未获负责人批准（执行 `confirm` 动作）前不得实施，任务描述和普通评论都不代表批准。',
     )
     // 普通任务（isRecurring 缺省 false）不显示任务类型行
     expect(out).not.toContain('**任务类型**')
@@ -1130,7 +1130,7 @@ describe('buildFirstPrompt — 头部 Markdown', () => {
     })
     expect(out).toContain('**流程阶段**: discussing（讨论）')
     expect(out).toContain(
-      '**阶段规则**: 按系统提示词的讨论阶段规则执行；未获负责人批准（approve-proposal）前不得实施，任务描述和普通评论都不代表批准。',
+      '**阶段规则**: 按系统提示词的讨论阶段规则执行；未获负责人批准（执行 `confirm` 动作）前不得实施，任务描述和普通评论都不代表批准。',
     )
     // 普通任务不显示任务类型行
     expect(out).not.toContain('**任务类型**')

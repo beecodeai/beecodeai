@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { WorkflowSheet } from '@/components/tasks/workflow-sheet.js'
 
 describe('WorkflowSheet', () => {
-  it('展示五阶段，且讨论阶段显示 Boss 实施授权操作', () => {
+  it('展示四阶段，且讨论阶段显示负责人确认操作', () => {
     render(
       <WorkflowSheet
         open
@@ -16,16 +16,15 @@ describe('WorkflowSheet', () => {
       />,
     )
 
-    for (const label of ['讨论', '实施', '审查', '验收', '完成']) {
+    for (const label of ['讨论', '实施', '验收', '完成']) {
       expect(screen.getByText(label)).toBeInTheDocument()
     }
-    expect(screen.queryByText('提案')).not.toBeInTheDocument()
+    expect(screen.queryByText('审查')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '回到讨论' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '批准实施' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '确认' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '结束流程' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '开启特权' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '验收完成' })).not.toBeInTheDocument()
-    expect(screen.queryByText('等待你审批方案')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '审查通过' })).not.toBeInTheDocument()
   })
 
   it('非负责人不显示开启特权（仅负责人可开启）', () => {
@@ -79,7 +78,7 @@ describe('WorkflowSheet', () => {
     )
 
     expect(screen.getByRole('dialog')).toHaveAccessibleDescription(
-      '查看五阶段进度并选择当前可执行的流程操作',
+      '查看四阶段进度并选择当前可执行的流程操作',
     )
   })
 
@@ -98,9 +97,9 @@ describe('WorkflowSheet', () => {
       />,
     )
 
-    fireEvent.click(screen.getByRole('button', { name: '验收完成' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认' }))
 
-    expect(onSelect).toHaveBeenCalledWith('accept')
+    expect(onSelect).toHaveBeenCalledWith('confirm')
     expect(onClose).toHaveBeenCalled()
   })
 

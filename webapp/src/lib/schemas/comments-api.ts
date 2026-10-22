@@ -13,8 +13,12 @@ export interface CommentResponse {
   authorDisplayName?: string | null
   fileAccessPaths?: Record<string, string>
   workflowAction?: import('../task-workflow.js').WorkflowAction
-  oldStage?: import('../task-workflow.js').WorkflowStage | string | null
-  newStage?: import('../task-workflow.js').WorkflowStage | string | null
+  oldStage?: import('../task-workflow.js').AnyWorkflowStage | string | null
+  newStage?: import('../task-workflow.js').AnyWorkflowStage | string | null
+  /** reviewer reject 指向被审评论。 */
+  reactionToEventId?: number
+  /** accept 返回：被审评论 id，客户端可立即把该评论标为已审。 */
+  reviewedEventId?: number
   /** 与评论/流程动作同一持久化事件内的服务端 canonical 成员变化。 */
   agentChanges?: import('./task-events.js').AppliedTaskAgentChange[]
 }
@@ -26,6 +30,8 @@ export interface CreateCommentParams {
   taskId: number
   content: string
   workflowAction?: import('../task-workflow.js').WorkflowAction
+  /** accept / reviewer reject 指向被审评论。 */
+  reactionToEventId?: number
   /** 随评论原子生效的成员/职责指令；server 将 applied changes 内联到同一事件。 */
   agentChanges?: import('../../lib/sdk/modules/task.js').TaskAgentChange[]
 }

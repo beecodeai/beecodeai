@@ -12,6 +12,7 @@ import { isParentExecutorOf, resolveRequestAuthor } from './request-author-conte
 import { assertTaskAccess } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import { recordMemoryRecallFromAttachments } from './services/memory-recall.js'
+import { estimateTokens } from './services/token-estimator.js'
 import {
   type AppliedTaskAgentChange,
   planAgentChanges,
@@ -25,11 +26,13 @@ import {
   recordDirectMention,
 } from './task-collaboration.js'
 import { lockTaskRows, recordTaskEvent } from './task-events.js'
-import { WORKFLOW_ACTIONS } from './workflow-labels.js'
+import { cardMaxTokens, humanMentionGateEnabled } from './workflow-config.js'
+import { readWorkflowAction, WORKFLOW_ACTIONS } from './workflow-labels.js'
 import { applyWorkflow } from './workflow-routes.js'
 
-export function isHumanWorkflowContentOptional(_action: string): boolean {
-  return true
+/** human 的流程动作正文可选；accept 例外（必须为空内容）。 */
+export function isHumanWorkflowContentOptional(action: string): boolean {
+  return action !== 'accept'
 }
 
 async function commentRow(
@@ -64,13 +67,18 @@ async function commentRow(
               ? (JSON.parse(event.agentChanges) as unknown)
               : event.agentChanges,
         }),
-    ...(event.reactionToEventId === null ? {} : { reactionToEventId: event.reactionToEventId }),
-    ...(includeWorkflowMetadata && event.type === 'workflow_action'
-      ? {
-          workflowAction: event.workflowAction,
-          oldStage: event.oldStage,
-          newStage: event.newStage,
-        }
+    ...(event.reactionToEventId === null || event.type === 'workflow_action'
+      ? {}
+      : { reactionToEventId: event.reactionToEventId }),
+    ...(includeWorkflowMetadata
+      ? (() => {
+          const workflowAction = readWorkflowAction(event.type, event.workflowAction)
+          return {
+            ...(workflowAction === null ? {} : { workflowAction }),
+            ...(event.oldStage === null ? {} : { oldStage: event.oldStage }),
+            ...(event.newStage === null ? {} : { newStage: event.newStage }),
+          }
+        })()
       : {}),
   }
 }
@@ -91,28 +99,43 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   const author = await resolveRequestAuthor(ctx)
   const actor = await resolveRepoReadActor(ctx)
   const hasAgentChanges = input.agentChanges !== undefined
-  const isReaction = input.reactionToEventId !== undefined
-  if (isReaction) {
-    if (
-      input.workflowAction !== undefined ||
-      hasAgentChanges ||
-      (input.attachmentRefs?.length ?? 0) > 0
-    )
-      throw new RpcError('InvalidParams', '轻回复不能与流程动作、智能体变更或附件同时提交')
+  const isAccept = input.workflowAction === 'accept'
+  // 轻回复 = 有指针且无流程动作；带 workflowAction 的指针（accept / reviewer reject）走 applyWorkflow。
+  const isPlainReaction =
+    input.reactionToEventId !== undefined && input.workflowAction === undefined
+  if (isPlainReaction) {
+    if (hasAgentChanges || (input.attachmentRefs?.length ?? 0) > 0)
+      throw new RpcError('InvalidParams', '轻回复不能与智能体变更或附件同时提交')
     if (!input.content.trim() || Buffer.byteLength(input.content, 'utf8') > 8)
       throw new RpcError('InvalidParams', '轻回复内容必须为 1-8 个 UTF-8 字节')
   }
+  if (isAccept) {
+    if (input.content.trim().length > 0)
+      throw new RpcError('InvalidParams', '审查通过不能填写评论内容')
+    if (hasAgentChanges || (input.attachmentRefs?.length ?? 0) > 0)
+      throw new RpcError('InvalidParams', '审查通过不能与智能体变更或附件同时提交')
+  }
   const humanMayOmitWorkflowContent = author.type === 'user' && input.workflowAction !== undefined
-  // 纯成员指令（agentChanges）允许空正文；用户的 workflow 动作正文可选，Agent 仍必填。
+  // 纯成员指令（agentChanges）允许空正文；用户的 workflow 动作正文可选，Agent 仍必填；accept 例外。
   if (
-    (!input.workflowAction && !hasAgentChanges && input.content.length === 0) ||
-    (input.workflowAction && !input.content.trim() && !humanMayOmitWorkflowContent)
+    !isAccept &&
+    ((!input.workflowAction && !hasAgentChanges && input.content.length === 0) ||
+      (input.workflowAction && !input.content.trim() && !humanMayOmitWorkflowContent))
   )
     throw new RpcError('InvalidParams', '流程动作必须填写评论内容')
 
-  const refs = isReaction ? new Set<string>() : extractAttachmentRefs(input.content)
+  const refs = isPlainReaction ? new Set<string>() : extractAttachmentRefs(input.content)
   const attachmentRefs = [...refs].map((ref) => ({ ref, ...parseAttachmentRef(ref) }))
-  const mentions = isReaction ? extractMentions('') : extractMentions(input.content)
+  // proposal / acceptance 卡必须带附件且正文不超 token 上限；其余动作与普通评论不校验。
+  if (input.workflowAction === 'proposal' || input.workflowAction === 'acceptance') {
+    const cardAttachmentRefs = new Set([...refs, ...(input.attachmentRefs ?? [])])
+    if (cardAttachmentRefs.size === 0)
+      throw new RpcError('InvalidParams', '提案/验收卡必须带至少一个附件')
+    const maxTokens = cardMaxTokens()
+    if (estimateTokens(input.content) > maxTokens)
+      throw new RpcError('InvalidParams', `卡正文不能超过 ${maxTokens} tokens`)
+  }
+  const mentions = isPlainReaction ? extractMentions('') : extractMentions(input.content)
   const requestedTaskIds = [
     ...new Set([
       input.taskId,
@@ -135,7 +158,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       if (!isParentExecutorOf(author, authorTaskForAccess, current))
         await assertTaskAccess(tx, accessActor, input.taskId)
 
-      if (isReaction) {
+      if (isPlainReaction) {
         const [target] = await tx
           .select({ id: taskEvents.id, type: taskEvents.type })
           .from(taskEvents)
@@ -308,27 +331,40 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       // 纯成员指令且无实际变化（no-op）时不写任何事件，eventId 保持 undefined
       let eventId: number | undefined
       let childEventParentTaskId: number | null = null
+      let reviewedEventId: number | null = null
+      let eventType: 'comment' | 'reaction' | 'workflow_action' = 'comment'
       if (input.workflowAction) {
-        const applied = await applyWorkflow(
-          tx,
-          changes,
-          input.taskId,
-          input.workflowAction,
-          input.content,
+        const applied = await applyWorkflow(tx, changes, {
+          taskId: input.taskId,
+          action: input.workflowAction,
+          content: input.content,
           author,
-          refreshedRoot,
-          author.type === 'agent' && author.taskId !== null
-            ? taskById.get(author.taskId)
-            : undefined,
-          agentUpdate,
-          accessActor,
-        )
+          ...(input.reactionToEventId === undefined
+            ? {}
+            : { reactionToEventId: input.reactionToEventId }),
+          taskSnapshot: refreshedRoot,
+          ...(author.type === 'agent' && author.taskId !== null
+            ? { authorTaskSnapshot: taskById.get(author.taskId) }
+            : {}),
+          ...(agentUpdate ? { agentUpdate } : {}),
+          repoReadActor: accessActor,
+        })
         eventId = applied.eventId
         childEventParentTaskId = applied.childEventParentTaskId
+        reviewedEventId = applied.reviewedEventId
+        eventType =
+          input.workflowAction === 'accept'
+            ? 'reaction'
+            : input.workflowAction === 'proposal' ||
+                input.workflowAction === 'acceptance' ||
+                (input.workflowAction === 'reject' && input.reactionToEventId !== undefined)
+              ? 'comment'
+              : 'workflow_action'
       } else if (!(pureAgentOps && !agentUpdate)) {
+        eventType = isPlainReaction ? 'reaction' : 'comment'
         eventId = await recordTaskEvent(
           tx,
-          isReaction
+          isPlainReaction
             ? {
                 taskId: input.taskId,
                 type: 'reaction',
@@ -348,9 +384,29 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         )
       }
 
+      // @human 门禁：Agent 发出的 comment 事件（含提案 / 验收 / 汇报卡）先审后通知；
+      // reviewer accept 时再通知被审评论 @ 的所有 human。开关默认关（见 workflow-config）。
+      const gateEnabled = humanMentionGateEnabled()
       if (eventId !== undefined) {
-        for (const userId of mentionedUserIds) {
-          await recordDirectMention(tx, userId, input.taskId, eventId)
+        const suppressMentions = gateEnabled && author.type === 'agent' && eventType === 'comment'
+        if (!suppressMentions) {
+          for (const userId of mentionedUserIds) {
+            await recordDirectMention(tx, userId, input.taskId, eventId)
+          }
+        }
+      }
+      if (gateEnabled && input.workflowAction === 'accept' && reviewedEventId !== null) {
+        const [targetEvent] = await tx
+          .select({ content: taskEvents.content })
+          .from(taskEvents)
+          .where(eq(taskEvents.id, reviewedEventId))
+          .limit(1)
+        const targetUserIds = await activeUserIdsInOrder(
+          tx,
+          extractMentions(targetEvent?.content ?? '').userIds,
+        )
+        for (const userId of targetUserIds) {
+          await recordDirectMention(tx, userId, input.taskId, reviewedEventId)
         }
       }
       const wakeTaskIds = new Set<number>()
@@ -383,6 +439,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       return {
         // 纯操作 no-op（eventId 可为 undefined）在响应构造处先行返回，0 不会被使用
         eventId: eventId ?? 0,
+        reviewedEventId,
         membershipChanged,
         wakeTaskIds: [...wakeTaskIds],
         pureAgentOps,
@@ -412,7 +469,12 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   }
 
   if (result.pureAgentOps && result.eventId === 0) return {}
-  return commentRow(ctx.deps.db.orm, result.eventId, true)
+  const row = await commentRow(ctx.deps.db.orm, result.eventId, true)
+  return {
+    ...row,
+    // accept 指向的被审评论 id，供客户端立即把该评论标为已审。
+    ...(result.reviewedEventId === null ? {} : { reviewedEventId: result.reviewedEventId }),
+  }
 }
 
 export function registerCommentRoutes(register: Register) {

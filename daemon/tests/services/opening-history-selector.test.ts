@@ -42,9 +42,9 @@ describe('selectOpeningHistory', () => {
     events[17] = {
       ...comment(18, 'stage'),
       type: 'workflow_action' as const,
-      workflowAction: 'request-review' as const,
+      workflowAction: 'acceptance' as const,
       oldStage: 'developing' as const,
-      newStage: 'reviewing' as const,
+      newStage: 'developing' as const,
     }
 
     const result = choose(events, 96, 4, 0)
@@ -106,9 +106,9 @@ describe('selectOpeningHistory', () => {
     events[14] = {
       ...comment(15, 'stage'),
       type: 'workflow_action' as const,
-      workflowAction: 'request-review' as const,
+      workflowAction: 'acceptance' as const,
       oldStage: 'developing' as const,
-      newStage: 'reviewing' as const,
+      newStage: 'developing' as const,
     }
     events[24] = comment(25, '[middle](mention://attachment/20260912/middle.md)')
     events[29] = comment(30, '[edge](mention://attachment/20260912/edge.md)')

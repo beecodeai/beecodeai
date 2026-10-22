@@ -6,7 +6,7 @@
  */
 
 import { z } from 'zod'
-import { WORKFLOW_STAGES } from '../../services/task-workflow'
+import { WORKFLOW_STAGE_VALUES } from '../../services/task-workflow'
 
 export const TaskRowSchema = z.object({
   id: z.number().int().positive(),
@@ -25,8 +25,8 @@ export const TaskRowSchema = z.object({
   lastTriggeredAt: z.number().nullable(),
   recurringAgentIds: z.array(z.number().int().positive().safe()),
   nextRunAt: z.number().nullable(),
-  /** 固定五阶段 Workflow 的有效阶段。 */
-  workflowStage: z.enum(WORKFLOW_STAGES),
+  /** Workflow 阶段；读路径接受 legacy reviewing（只读展示）。 */
+  workflowStage: z.enum(WORKFLOW_STAGE_VALUES),
   /** Boss 显式开启的 break-glass 特权。 */
   privilegedMode: z.boolean().optional().default(false),
   /** 暂停的 agent ID 列表，与 agentIds 互斥 */

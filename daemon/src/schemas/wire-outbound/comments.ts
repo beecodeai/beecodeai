@@ -6,6 +6,7 @@
  */
 
 import { z } from 'zod'
+import { WORKFLOW_ACTIONS, WORKFLOW_STAGE_VALUES } from '../../services/task-workflow'
 
 const PullRequestLinkSchema = z
   .object({
@@ -35,6 +36,14 @@ export const CommentRowSchema = z.object({
   authorType: z.enum(['agent', 'user', 'system']),
   content: z.string(),
   createdAt: z.number(),
+  /** 流程动作（proposal / acceptance / accept / confirm / reject / rediscuss / end）。 */
+  workflowAction: z.enum(WORKFLOW_ACTIONS).optional(),
+  oldStage: z.enum(WORKFLOW_STAGE_VALUES).optional(),
+  newStage: z.enum(WORKFLOW_STAGE_VALUES).optional(),
+  /** reviewer reject 指向被审评论。 */
+  reactionToEventId: z.number().int().positive().optional(),
+  /** accept 返回被审评论 id，供 CLI/客户端标已审。 */
+  reviewedEventId: z.number().int().positive().optional(),
   /** Derived while reading Markdown; never stored in taskEvents. */
   pullRequestLinks: z.array(PullRequestLinkSchema),
 })

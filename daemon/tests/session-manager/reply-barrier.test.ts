@@ -33,9 +33,9 @@ function workflowAction(id: number, overrides: Partial<TaskEvent> = {}): TaskEve
     authorType: 'agent',
     authorTaskId: 43764,
     createdAt: id,
-    workflowAction: 'request-review',
+    workflowAction: 'acceptance',
     oldStage: 'developing',
-    newStage: 'reviewing',
+    newStage: 'developing',
     content: `w${id}`,
     ...overrides,
   } as TaskEvent

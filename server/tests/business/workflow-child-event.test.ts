@@ -101,7 +101,7 @@ describe('child_event on parent task', () => {
     const result = await rpc('comment/create', {
       taskId: 2,
       content: '同意实施',
-      workflowAction: 'approve-proposal',
+      workflowAction: 'confirm',
     })
     expect(result.response.ok).toBe(true)
 
@@ -117,11 +117,11 @@ describe('child_event on parent task', () => {
     expect(row.authorId).toBeNull()
     expect(row.authorTaskId).toBeNull()
     expect(row.relatedTaskId).toBe(2)
-    expect(row.workflowAction).toBe('approve-proposal')
+    expect(row.workflowAction).toBe('confirm')
     expect(row.oldStage).toBe('discussing')
     expect(row.newStage).toBe('developing')
     expect(row.content).toBe(
-      `[子任务「Child」批准实施：讨论 → 实施](mention://taskevent/2/${childEvent.id})`,
+      `[子任务「Child」确认：讨论 → 实施](mention://taskevent/2/${childEvent.id})`,
     )
 
     const parent = await target.one('SELECT "workflowStage","relatedIds" FROM "tasks" WHERE "id"=1')
@@ -141,7 +141,7 @@ describe('child_event on parent task', () => {
       taskId: 2,
       content: '代行批准',
       attachmentRefs: [],
-      workflowAction: 'approve-proposal',
+      workflowAction: 'confirm',
     })
     expect(result.response.ok).toBe(true)
     expect(await countChildEvents(1)).toBe(before)
@@ -165,12 +165,32 @@ describe('child_event on parent task', () => {
     const result = await rpc('comment/create', {
       taskId: 3,
       content: '顶级任务',
-      workflowAction: 'approve-proposal',
+      workflowAction: 'confirm',
     })
     expect(result.response.ok).toBe(true)
     const row = await target.one(
       'SELECT count(*)::int AS n FROM "taskEvents" WHERE "type"=$$child_event$$',
     )
     expect(Number(row.n)).toBe(0)
+  })
+
+  it('keeps the parent auto-follow-up enabled when a child reaches done', async () => {
+    await target.client.query(
+      'UPDATE "tasks" SET "autoFollowUpEnabled"=true,"autoFollowUpLastActivityAt"=1 WHERE "id"=1',
+    )
+    const result = await rpc('comment/create', {
+      taskId: 2,
+      content: '结束子任务',
+      workflowAction: 'end',
+    })
+    expect(result.response.ok).toBe(true)
+    expect(await target.one('SELECT "workflowStage" FROM "tasks" WHERE "id"=2')).toEqual({
+      workflowStage: 'done',
+    })
+    // child_event 写入父任务流，但子任务 done 不得关掉父任务的自动跟进。
+    expect(await countChildEvents(1)).toBe(1)
+    expect(await target.one('SELECT "autoFollowUpEnabled" FROM "tasks" WHERE "id"=1')).toEqual({
+      autoFollowUpEnabled: true,
+    })
   })
 })

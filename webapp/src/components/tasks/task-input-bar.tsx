@@ -43,9 +43,9 @@ import {
 } from '@/lib/task-agent-changes.js'
 import { isTaskRunning } from '@/lib/task-state.js'
 import {
+  type AnyWorkflowStage,
   isHumanWorkflowContentOptional,
   type WorkflowAction,
-  type WorkflowStage,
 } from '@/lib/task-workflow.js'
 import { getClient } from '@/services/agent-client.js'
 import { type AgentConfig, isEligibleAgent } from '@/services/agent-store.js'
@@ -79,7 +79,7 @@ interface TaskInputBarProps {
   /** 重新打开中（API 调用中） */
   reopening?: boolean
   agents?: AgentConfig[]
-  currentWorkflowStage?: WorkflowStage
+  currentWorkflowStage?: AnyWorkflowStage
   privilegedMode?: boolean
   /** 任务所属代码库 ID（用于置灰当前代码库） */
   repoId?: number

@@ -1,5 +1,5 @@
 import type { TaskAgentChange } from '../sdk/modules/task.js'
-import type { WorkflowAction, WorkflowStage } from '../task-workflow.js'
+import type { AnyWorkflowStage, WorkflowAction } from '../task-workflow.js'
 
 export interface PullRequestLink {
   href: string
@@ -32,6 +32,8 @@ interface BaseEvent {
   fileAccessPaths?: Record<string, string>
   authorTaskId?: number | null
   createdAt: number
+  /** 服务端投影：该 Agent 评论已有 accept reaction 指向它（只读边框）。 */
+  reviewed?: boolean
 }
 interface ContentEvent {
   content: string
@@ -48,31 +50,46 @@ export type AgentsUpdatedEvent = BaseEvent & {
 export type TaskClosedEvent = BaseEvent & { type: 'task_closed' }
 export type TaskReopenedEvent = BaseEvent & { type: 'task_reopened' }
 export type CommentEvent = BaseEvent &
-  ContentEvent & { type: 'comment'; agentChanges?: AppliedTaskAgentChange[] }
+  ContentEvent & {
+    type: 'comment'
+    agentChanges?: AppliedTaskAgentChange[]
+    /** 卡正文评论携带的流程动作（proposal / acceptance / reviewer reject）。 */
+    workflowAction?: WorkflowAction
+    /** 旧阶段；只作展示，可能是 legacy reviewing。 */
+    oldStage?: AnyWorkflowStage
+    /** 新阶段；只作展示，可能是 legacy reviewing。 */
+    newStage?: AnyWorkflowStage
+    /** reviewer reject 指向被审评论。 */
+    reactionToEventId?: number
+  }
 export type AutoFollowUpEvent = BaseEvent & ContentEvent & { type: 'auto_follow_up' }
 export type PullRequestMergedEvent = BaseEvent & ContentEvent & { type: 'pull_request_merged' }
 export type TasksLinkedEvent = BaseEvent & { type: 'tasks_linked'; relatedTaskId: number }
 export type WorkflowActionEvent = BaseEvent &
   ContentEvent & {
     type: 'workflow_action'
-    workflowAction: WorkflowAction
-    oldStage: WorkflowStage
-    newStage: WorkflowStage
+    /** 旧模型事件读取时置空（按汇报卡展示）。 */
+    workflowAction?: WorkflowAction
+    oldStage?: AnyWorkflowStage
+    newStage?: AnyWorkflowStage
     agentChanges?: AppliedTaskAgentChange[]
   }
 export type ReactionEvent = BaseEvent & {
   type: 'reaction'
   content: string
   reactionToEventId: number
+  /** accept 是压在被审评论上的轻信号。 */
+  workflowAction?: WorkflowAction
 }
 export type TaskTriggeredEvent = BaseEvent & { type: 'task_triggered' }
 export type ChildEvent = BaseEvent &
   ContentEvent & {
     type: 'child_event'
     relatedTaskId: number
-    workflowAction: WorkflowAction
-    oldStage: WorkflowStage
-    newStage: WorkflowStage
+    /** 旧模型事件读取时置空。 */
+    workflowAction?: WorkflowAction
+    oldStage?: AnyWorkflowStage
+    newStage?: AnyWorkflowStage
   }
 export type TaskEvent =
   | TaskCreatedEvent
@@ -99,7 +116,7 @@ export interface TaskConfig {
   pausedAgentIds: number[]
   executorAgentId: number | null
   reviewerAgentId: number | null
-  workflowStage: WorkflowStage
+  workflowStage: AnyWorkflowStage
   privilegedMode: boolean
   lastEventId: number | null
   parentTaskId: number | null

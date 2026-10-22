@@ -10,6 +10,17 @@ import { cn } from '@/lib/utils'
 
 export type ReactionAlign = 'start' | 'end' | 'center'
 
+/** 流程动作的 emoji 信号（accept / reject 共用）；accept 为空内容时用它渲染 chip。 */
+export const WORKFLOW_ACTION_EMOJI: Partial<Record<string, string>> = {
+  accept: '✅',
+  reject: '⛔',
+}
+
+export function workflowActionEmoji(action: string | undefined | null): string | undefined {
+  if (!action) return undefined
+  return WORKFLOW_ACTION_EMOJI[action]
+}
+
 export interface ReactionChip {
   /** 轻回复内容（emoji 或短标记） */
   content: string

@@ -321,12 +321,24 @@ export function formatTaskEvent(
 
     case 'workflow_action': {
       const authorTaskAttr = formatAuthorTaskAttr(event, userContext)
+      // 旧模型事件读取时动作置空：有正文按汇报卡展示，无正文折叠。
+      if (!event.workflowAction) {
+        if (!event.content) return ''
+        const tag =
+          event.authorType === 'user'
+            ? 'user-comment'
+            : event.authorType === 'system'
+              ? 'system-notification'
+              : 'agent-comment'
+        const attrPart = authorTaskAttr ? ` ${authorTaskAttr}` : ''
+        return `<${tag} id="${id}" author="${author}" time="${escapeAttr(time)}"${attrPart}><content>${cdata(event.content)}</content></${tag}>${buildMentionTargetsNode(event.content, selfAgentId, isSoleAgent, userContext?.agentNames)}`
+      }
       const attrs = [
         `id="${id}"`,
         `author="${author}"`,
-        `action="${escapeAttr(event.workflowAction)}"`,
-        `old="${escapeAttr(event.oldStage)}"`,
-        `new="${escapeAttr(event.newStage)}"`,
+        ...(event.workflowAction ? [`action="${escapeAttr(event.workflowAction)}"`] : []),
+        ...(event.oldStage ? [`old="${escapeAttr(event.oldStage)}"`] : []),
+        ...(event.newStage ? [`new="${escapeAttr(event.newStage)}"`] : []),
         `time="${escapeAttr(time)}"`,
         ...(authorTaskAttr ? [authorTaskAttr] : []),
       ]
@@ -344,18 +356,23 @@ export function formatTaskEvent(
         `id="${id}"`,
         `author="${author}"`,
         `related="${escapeAttr(formatTaskReference(event.relatedTaskId, userContext?.taskTitles))}"`,
-        `action="${escapeAttr(event.workflowAction)}"`,
-        `old="${escapeAttr(event.oldStage)}"`,
-        `new="${escapeAttr(event.newStage)}"`,
+        ...(event.workflowAction ? [`action="${escapeAttr(event.workflowAction)}"`] : []),
+        ...(event.oldStage ? [`old="${escapeAttr(event.oldStage)}"`] : []),
+        ...(event.newStage ? [`new="${escapeAttr(event.newStage)}"`] : []),
         `time="${escapeAttr(time)}"`,
       ]
       // content 里只有 task 引用、无 agent @，不拼 mention-targets，避免被渲染成「未 @ 任何人」
       return `<child-event ${attrs.join(' ')}>${cdata(event.content)}</child-event>`
     }
 
-    case 'reaction':
+    case 'reaction': {
       // 轻回复不产 mention-targets：它是挂在被回复事件上的轻量标记，不构成回复义务。
-      return `<reaction id="${id}" author="${author}" event-id="${escapeAttr(String(event.reactionToEventId))}" time="${escapeAttr(time)}">${cdata(event.content)}</reaction>`
+      const body = event.content || (event.workflowAction === 'accept' ? '✅' : '')
+      const actionAttr = event.workflowAction
+        ? ` action="${escapeAttr(event.workflowAction)}"`
+        : ''
+      return `<reaction id="${id}" author="${author}" event-id="${escapeAttr(String(event.reactionToEventId))}"${actionAttr} time="${escapeAttr(time)}">${cdata(body)}</reaction>`
+    }
 
     case 'task_triggered':
       return `<task-triggered id="${id}" author="${author}" time="${escapeAttr(time)}" />`

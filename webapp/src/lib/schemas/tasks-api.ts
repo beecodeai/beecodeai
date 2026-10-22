@@ -15,7 +15,7 @@ export interface TaskResponse {
   pausedAgentIds?: number[]
   executorAgentId?: number | null
   reviewerAgentId?: number | null
-  workflowStage: import('../task-workflow.js').WorkflowStage
+  workflowStage: import('../task-workflow.js').AnyWorkflowStage
   privilegedMode?: boolean
   lastEventId: number | null
   lastReadEventId?: number

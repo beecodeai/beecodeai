@@ -4,6 +4,7 @@ import {
   type ReactionAlign,
   type ReactionChip,
   ReactionChips,
+  workflowActionEmoji,
 } from '@/components/tasks/reaction-chips'
 import { SystemEventCard } from '@/components/tasks/system-event-card'
 import type {
@@ -66,8 +67,11 @@ function collectReactionChips(reactions: ReactionEvent[]): Map<number, ReactionC
   const contentOrder = new Map<number, string[]>()
   for (const reaction of reactions) {
     if (reaction.authorType !== 'agent' || reaction.authorId === null) continue
+    // accept 内容必须为空，用 workflowAction 映射 emoji 渲染 chip；普通 reaction 用正文。
+    const content = reaction.content || workflowActionEmoji(reaction.workflowAction) || ''
+    if (!content) continue
     // 每条轻回复独立一个 chip；精确重复（同目标、同 content、同作者）展示层去重。
-    const key = `${reaction.reactionToEventId}:${reaction.content}:${reaction.authorId}`
+    const key = `${reaction.reactionToEventId}:${content}:${reaction.authorId}`
     if (seen.has(key)) continue
     seen.add(key)
     const target = reaction.reactionToEventId
@@ -81,10 +85,10 @@ function collectReactionChips(reactions: ReactionEvent[]): Map<number, ReactionC
       order = []
       contentOrder.set(target, order)
     }
-    if (!byContent.has(reaction.content)) order.push(reaction.content)
-    const authors = byContent.get(reaction.content) ?? []
+    if (!byContent.has(content)) order.push(content)
+    const authors = byContent.get(content) ?? []
     authors.push(reaction.authorId)
-    byContent.set(reaction.content, authors)
+    byContent.set(content, authors)
   }
   // 同一 content 的 chip 相邻：按 content 首次出现顺序分组，组内按作者首次出现顺序。
   for (const [target, byContent] of grouped) {

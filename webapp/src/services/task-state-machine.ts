@@ -21,16 +21,17 @@ type EventHandler = (event: TaskEvent, task: TaskConfig) => TaskConfig
 const eventHandlers: Record<string, EventHandler> = {
   task_created: handleTaskCreated,
   agents_updated: handleAgentsUpdated,
-  workflow_action: handleWorkflowAction,
+  workflow_action: handleWorkflowEvent,
   task_closed: handleTaskClosed,
   task_reopened: handleTaskReopened,
-  comment: handleComment,
+  // comment / reaction 也可带 newStage：accept 验收卡会推进阶段，reviewer reject 退回。
+  comment: handleWorkflowEvent,
+  reaction: handleWorkflowEvent,
   auto_follow_up: handleComment,
   pull_request_merged: handleComment,
   tasks_linked: handleTasksLinked,
   task_triggered: handleTaskTriggered,
-  // 轻回复只推进游标，不改变任务状态字段。
-  reaction: handleComment,
+  // child_event 只作父任务展示，不改父任务状态。
 }
 
 /**
@@ -89,19 +90,21 @@ export function createInitialTaskConfig(): TaskConfig {
   }
 }
 
-function handleWorkflowAction(event: TaskEvent, task: TaskConfig): TaskConfig {
+/** comment / reaction / workflow_action 共用：只有带 newStage 且与当前不同才推进阶段。 */
+function handleWorkflowEvent(event: TaskEvent, task: TaskConfig): TaskConfig {
   const e = event as WorkflowActionEvent
   const withAgents = e.agentChanges
     ? applyAgentChanges({ ...e, changes: e.agentChanges }, task)
     : task
+  const nextStage = e.newStage
   return {
     ...withAgents,
-    workflowStage: e.newStage,
-    autoFollowUpEnabled: e.newStage === 'done' ? false : withAgents.autoFollowUpEnabled,
+    ...(nextStage && nextStage !== withAgents.workflowStage ? { workflowStage: nextStage } : {}),
+    autoFollowUpEnabled: nextStage === 'done' ? false : withAgents.autoFollowUpEnabled,
     privilegedMode:
       e.workflowAction === 'enter-privileged'
         ? true
-        : e.workflowAction === 'exit-privileged' || e.newStage === 'done'
+        : e.workflowAction === 'exit-privileged' || nextStage === 'done'
           ? false
           : withAgents.privilegedMode,
     updatedAt: e.createdAt,
@@ -233,9 +236,6 @@ function applyAgentChanges(
 }
 
 function handleComment(event: TaskEvent, task: TaskConfig): TaskConfig {
-  if (event.type === 'comment' && event.agentChanges) {
-    return applyAgentChanges({ ...event, changes: event.agentChanges }, task)
-  }
   return {
     ...task,
     lastEventId: event.id,

@@ -15,6 +15,7 @@ import { recordMemoryRecallIds } from './services/memory-recall.js'
 import { planSessionTargetInTransaction } from './session-planner.js'
 import type { AppliedTaskAgentChange, TaskAgentSnapshot } from './task-agent-changes.js'
 import { mergeCredentialIds, resolveTaskCredentialIds } from './task-credentials.js'
+import { readWorkflowAction } from './workflow-labels.js'
 
 export type Author =
   | { type: 'user'; id: number | null; taskId: null }
@@ -45,6 +46,12 @@ export type TaskEventInput =
         changes: AppliedTaskAgentChange[]
         task: TaskAgentSnapshot
       }
+      /** 卡正文评论携带的流程动作（proposal / acceptance / reviewer reject）。 */
+      workflowAction?: string
+      oldStage?: string
+      newStage?: string
+      /** reviewer reject：指向被审评论。 */
+      reactionToEventId?: number
     })
   | (Base & { type: 'auto_follow_up' | 'pull_request_merged'; content: string })
   | (Base & { type: 'tasks_linked'; author: Author; relatedTaskId: number })
@@ -75,6 +82,8 @@ export type TaskEventInput =
       author: Author
       content: string
       reactionToEventId: number
+      /** accept：压在被审评论上的轻信号。 */
+      workflowAction?: string
     })
 
 export type TaskTransaction = Parameters<Parameters<ServerOrm['transaction']>[0]>[0]
@@ -140,6 +149,19 @@ export async function recordTaskEvent(
         ? input.author
         : systemAuthor
   const at = input.at ?? Date.now()
+  // 按列限定写入：workflowAction / oldStage / newStage 允许 comment / reaction /
+  // workflow_action / child_event；reactionToEventId 只允许 reaction 或 reviewer 的 reject comment。
+  const workflowFields = input as {
+    workflowAction?: string
+    oldStage?: string
+    newStage?: string
+    reactionToEventId?: number
+  }
+  const carriesWorkflow =
+    input.type === 'comment' ||
+    input.type === 'reaction' ||
+    input.type === 'workflow_action' ||
+    input.type === 'child_event'
   const [event] = await tx
     .insert(taskEvents)
     .values({
@@ -158,15 +180,15 @@ export async function recordTaskEvent(
             : null,
       relatedTaskId:
         input.type === 'tasks_linked' || input.type === 'child_event' ? input.relatedTaskId : null,
-      workflowAction:
-        input.type === 'workflow_action' || input.type === 'child_event'
-          ? input.workflowAction
-          : null,
-      oldStage:
-        input.type === 'workflow_action' || input.type === 'child_event' ? input.oldStage : null,
-      newStage:
-        input.type === 'workflow_action' || input.type === 'child_event' ? input.newStage : null,
-      reactionToEventId: input.type === 'reaction' ? input.reactionToEventId : null,
+      workflowAction: carriesWorkflow ? (workflowFields.workflowAction ?? null) : null,
+      oldStage: carriesWorkflow ? (workflowFields.oldStage ?? null) : null,
+      newStage: carriesWorkflow ? (workflowFields.newStage ?? null) : null,
+      reactionToEventId:
+        input.type === 'reaction'
+          ? input.reactionToEventId
+          : input.type === 'comment' && input.workflowAction === 'reject'
+            ? (workflowFields.reactionToEventId ?? null)
+            : null,
     })
     .returning()
   if (!event) throw new Error('Task event insert returned no row')
@@ -325,11 +347,18 @@ export async function recordTaskEvent(
     updates.relatedIds = task.relatedIds.includes(input.relatedTaskId)
       ? task.relatedIds
       : [...task.relatedIds, input.relatedTaskId]
-  } else if (input.type === 'workflow_action') {
-    updates.workflowStage = input.newStage
-    if (input.workflowAction === 'enter-privileged') updates.privilegedMode = true
-    else if (input.workflowAction === 'exit-privileged' || input.newStage === 'done')
-      updates.privilegedMode = false
+  } else if (
+    input.type === 'comment' ||
+    input.type === 'reaction' ||
+    input.type === 'workflow_action'
+  ) {
+    // 阶段从任意相关事件推进；child_event 只作父任务展示，绝不改父任务阶段。
+    const nextStage = workflowFields.newStage
+    if (nextStage !== undefined && nextStage !== null && nextStage !== task.workflowStage)
+      updates.workflowStage = nextStage
+    const action = workflowFields.workflowAction
+    if (action === 'enter-privileged') updates.privilegedMode = true
+    else if (action === 'exit-privileged' || nextStage === 'done') updates.privilegedMode = false
   } else if (input.type === 'task_triggered') {
     updates.lastTriggeredAt = at
   }
@@ -363,8 +392,10 @@ export async function recordTaskEvent(
     updates.referencedRepoIds = [...new Set([...task.referencedRepoIds, ...resolvedRepoIds])]
   }
 
+  // child_event 只作父任务展示，子任务 done 不得关掉父任务的 auto-follow-up。
   const closesActivity =
-    input.type === 'task_closed' || (input.type === 'workflow_action' && input.newStage === 'done')
+    input.type === 'task_closed' ||
+    (input.type !== 'child_event' && workflowFields.newStage === 'done')
   const recordsActivity =
     input.type === 'auto_follow_up' ||
     (author.type !== 'system' &&
@@ -430,6 +461,19 @@ export function taskEventRow(row: Record<string, unknown>): Record<string, unkno
       : typeof row.agentChanges === 'string'
         ? (JSON.parse(row.agentChanges) as unknown[])
         : row.agentChanges
+  const workflowAction = readWorkflowAction(
+    type,
+    row.workflowAction === null || row.workflowAction === undefined
+      ? null
+      : String(row.workflowAction),
+  )
+  // 旧 workflow_action 的指针读取时置空；新 comment(reviewer reject) / reaction(accept) 保留。
+  const reactionToEventId =
+    type === 'workflow_action' ||
+    row.reactionToEventId === null ||
+    row.reactionToEventId === undefined
+      ? null
+      : Number(row.reactionToEventId)
   return {
     id: Number(row.id),
     taskId: Number(row.taskId),
@@ -445,11 +489,9 @@ export function taskEventRow(row: Record<string, unknown>): Record<string, unkno
         ? { agentChanges }
         : { changes: agentChanges }),
     ...(row.relatedTaskId === null ? {} : { relatedTaskId: Number(row.relatedTaskId) }),
-    ...(row.workflowAction === null ? {} : { workflowAction: String(row.workflowAction) }),
+    ...(workflowAction === null ? {} : { workflowAction }),
     ...(row.oldStage === null ? {} : { oldStage: String(row.oldStage) }),
     ...(row.newStage === null ? {} : { newStage: String(row.newStage) }),
-    ...(row.reactionToEventId === null || row.reactionToEventId === undefined
-      ? {}
-      : { reactionToEventId: Number(row.reactionToEventId) }),
+    ...(reactionToEventId === null ? {} : { reactionToEventId }),
   }
 }

@@ -10,9 +10,9 @@ const baseEvent = {
   createdAt: 1,
   type: 'child_event',
   relatedTaskId: 2,
-  workflowAction: 'request-review',
+  workflowAction: 'accept',
   oldStage: 'developing',
-  newStage: 'reviewing',
+  newStage: 'acceptance',
   content: '[子任务「Child」提交成果](mention://taskevent/2/9)',
 }
 

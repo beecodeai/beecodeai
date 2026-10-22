@@ -51,14 +51,16 @@ function formatEventText(
   getTaskReference: (id: number) => string,
 ): string | null {
   switch (event.type) {
-    case 'workflow_action':
-      if (
-        event.workflowAction === 'enter-privileged' ||
-        event.workflowAction === 'exit-privileged'
-      ) {
-        return WORKFLOW_ACTION_LABELS[event.workflowAction]
-      }
-      return `${WORKFLOW_ACTION_LABELS[event.workflowAction]}：${WORKFLOW_STAGE_LABELS[event.oldStage]} → ${WORKFLOW_STAGE_LABELS[event.newStage]}`
+    case 'workflow_action': {
+      const action = event.workflowAction
+      // 旧模型事件读取时动作置空：有正文按汇报卡、无正文折叠（不渲染）。
+      if (!action) return null
+      if (action === 'enter-privileged' || action === 'exit-privileged')
+        return WORKFLOW_ACTION_LABELS[action]
+      const oldLabel = event.oldStage ? WORKFLOW_STAGE_LABELS[event.oldStage] : '?'
+      const newLabel = event.newStage ? WORKFLOW_STAGE_LABELS[event.newStage] : '?'
+      return `${WORKFLOW_ACTION_LABELS[action]}：${oldLabel} → ${newLabel}`
+    }
     case 'agents_updated': {
       const parts: string[] = []
       for (const change of event.changes) {
@@ -125,8 +127,6 @@ export const SystemEventCard = memo(function SystemEventCard({
   }
 
   const text = formatEventText(event, getAgentName, getStageName, getTaskReference)
-  if (!text) return null
-
   const content = hasTaskEventContent(event) ? event.content : null
 
   // 构造 CommentEvent 对象用于 CommentCard 展示
@@ -153,14 +153,20 @@ export const SystemEventCard = memo(function SystemEventCard({
         }
       : null
 
+  // 旧 workflow_action 动作置空但有正文：按汇报卡展示；其余无文本事件一律折叠（避免重复渲染）。
+  const legacyReport = event.type === 'workflow_action' && !event.workflowAction
+  if (!text && !(legacyReport && content)) return null
+
   return (
     <div className="flex flex-col items-center gap-1 py-2">
-      <div className="flex items-center justify-center gap-2">
-        <span className="text-[14px] text-slate-400 break-words">{text}</span>
-        <span className="text-[12px] text-slate-300 shrink-0">
-          {formatDateTime(event.createdAt)}
-        </span>
-      </div>
+      {text && (
+        <div className="flex items-center justify-center gap-2">
+          <span className="text-[14px] text-slate-400 break-words">{text}</span>
+          <span className="text-[12px] text-slate-300 shrink-0">
+            {formatDateTime(event.createdAt)}
+          </span>
+        </div>
+      )}
       {contentAsComment && (
         <div className="w-full mt-1">
           <CommentCard
