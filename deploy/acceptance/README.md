@@ -161,12 +161,12 @@ manifest 由同一次 `build-all` 的 dist 事实自动生成，不手写 buildI
 - `kickoff`：新 Task 首次 @Agent 后，回复包含题目给出的随机数字。
 - `follow-up-and-tool`：第一轮验证正常回复；第二轮创建指定相对路径文件并交付唯一 Workfile 引用，Verifier 经 Server 下载并检查文件包含指定数字。
 - `interrupt-and-continue`：Agent 记住数字并执行 `sleep 8`；活跃 turn 在模型生成中被中断（`turn_running` 即中断），断言 canonical aborted 终态、durable `interrupted` turn-ended、同一 Session 可回忆数字。本用例只覆盖「生成中中断」。
-- `interrupt-during-tool`（**仅 `run --local`，POSIX 控制机**）：Agent 记住数字并运行 `sleep 60`；Verifier 用本机进程探针确认 `sleep 60` 子进程真实启动后才中断，断言工具进程 12s 内停止、中断终态后连续 2s 静默且无该轮继续输出（被中断工具的 tool_use/tool_result 收尾允许）、canonical aborted 终态、durable `interrupted` turn-ended，随后同一 Session 回忆数字。窗口 B 依赖 Verifier 与 Daemon 同机的进程通道（POSIX `ps`），`formal-target` 与 Windows 控制机不运行（报告用 `excludedScenarios` 明确标记）；POSIX 目标平台的「工具运行中取消」由 L2 `verify-runtime` 的 interrupt 场景覆盖（题面 `sleep 60` + 停止预算 12s，进程级验证），但 **L2 不覆盖「无迟到输出」——该断言仅在 local 窗口 B 执行，formal-target 无覆盖**；**codex 的进程级回收由 Daemon 在 POSIX 执行，Windows 上 Daemon 不执行该回收（`interruptDescendantProcesses` 在 win32 直接返回），因此 Windows 目标平台 codex 的「工具运行中取消」无进程级证据**。
+- `interrupt-during-tool`（**仅 `run --local`，POSIX 控制机**）：Agent 记住数字并运行 `sleep 60`；Verifier 用本机进程探针确认 `sleep 60` 子进程真实启动后才中断，断言工具进程 12s 内停止、中断终态后连续 2s 静默且无该轮继续输出（被中断工具的 tool_use/tool_result 收尾允许）、canonical aborted 终态、durable `interrupted` turn-ended，随后同一 Session 回忆数字，并再执行一次 `sleep 2 && echo recovery-<数字>` 确认工具链路未被回收破坏。窗口 B 依赖 Verifier 与 Daemon 同机的进程通道（POSIX `ps`），`formal-target` 与 Windows 控制机不运行（报告用 `excludedScenarios` 明确标记）；POSIX 目标平台的「工具运行中取消」由 L2 `verify-runtime` 的 interrupt 场景覆盖（题面 `sleep 60` + 停止预算 12s，进程级验证），但 **L2 不覆盖「无迟到输出」——该断言仅在 local 窗口 B 执行，formal-target 无覆盖**；**codex 的进程级回收由 Daemon 在 POSIX 执行（以 codex.js wrapper 为根，保留命令行匹配原生 app-server 的后代，其余工具后代逐 pid 回收；一个都没匹配到时不盲目保留、清理全部后代并告警），Windows 上 Daemon 不执行该回收（`interruptDescendantProcesses` 在 win32 直接返回），因此 Windows 目标平台 codex 的「工具运行中取消」无进程级证据**。app-server 自己的长生命周期子进程（MCP / code-mode host）也会被一并清掉；当前验收环境没有这类进程，工具链路自愈由上面的 recovery 断言覆盖。
 - `close-and-resume`：Agent 记住数字；Session 确实关闭并重新激活后复用同一 Session，且能回忆关闭前的数字。
 - `worker-crash-recovery`：Agent 先在完成轮次中记住数字，再执行独立的 `sleep 8`；Verifier 后台终止 current Worker，恢复后同一 Session 能回忆该数字。
 - `daemon-crash-and-resume`：Agent 先在完成轮次中记住数字，再执行独立的 `sleep 8`；Verifier 后台终止 Daemon，Computer 换代恢复后同一 Session 能回忆该数字。
 - `daemon-crash-continuation`：Agent 先在完成轮次中记住数字，再发起 `sleep 8` 的活跃轮次；Verifier 以崩溃方式重启 Daemon，新实例恢复后不再投递新消息，被中断的 turn 自动续跑并回忆该数字。
-- `daemon-graceful-continuation`：同 `daemon-crash-continuation`，但以优雅停机方式重启 Daemon（与 SIGTERM/systemctl restart 相同的 drain 路径），验证被中断的 turn 自动续跑并回忆该数字。
+- `daemon-graceful-continuation`：同 `daemon-crash-continuation`，但以优雅停机方式重启 Daemon（与 SIGTERM/systemctl restart 相同的 drain 路径），验证被中断的 turn 自动续跑并回忆该数字；记录并断言 Daemon 从发起重启到新实例可用的 `daemonUnavailableMs < 10s`，续跑耗时 `continuationMs` 只记录。
 
 `quick` 运行前四题；`full` 在 `formal-target` 运行八题，在 `run --local`（POSIX 控制机）额外运行 `interrupt-during-tool`（共九题）。每题使用 `1000`–`9999` 的随机数字；需要回忆的后续
 轮次不会再次给出答案。回复只检查是否包含正确数字，不要求固定业务前缀；文件题仍要求恰好一个

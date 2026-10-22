@@ -211,4 +211,33 @@ describe('TunnelDuplex outbound backpressure', () => {
     expect(errors).toHaveLength(1)
     expect(socket.closeCount).toBeGreaterThan(0)
   })
+
+  it('discards writes after the websocket closes instead of failing synchronously', async () => {
+    const socket = new FakeTunnelSocket()
+    const bridge = new TunnelDuplex(socket)
+    bridge.endFromSocket()
+    const results: Array<Error | null | undefined> = []
+    expect(() =>
+      bridge.stream.write(Buffer.from('x'), (error) => results.push(error)),
+    ).not.toThrow()
+    await tick()
+    expect(results).toEqual([null])
+    expect(socket.sent).toHaveLength(0)
+  })
+
+  it('settles a pending write when the websocket closes', async () => {
+    const socket = new FakeTunnelSocket()
+    socket.bufferedAmount = 1000
+    const bridge = new TunnelDuplex(socket, {
+      highWaterMark: 100,
+      lowWaterMark: 50,
+      drainPollMs: 5,
+    })
+    const results: Array<Error | null | undefined> = []
+    bridge.stream.write(Buffer.from('x'), (error) => results.push(error))
+    expect(results).toHaveLength(0)
+    bridge.endFromSocket()
+    await tick()
+    expect(results).toEqual([null])
+  })
 })

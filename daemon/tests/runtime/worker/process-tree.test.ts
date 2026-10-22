@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import { describe, expect, it, vi } from 'vitest'
 import {
   interruptDescendantProcesses,
+  type ProcessTableEntry,
   spawnWorkerProcessTree,
 } from '../../../src/runtime/worker/process-tree'
 import { buildLoginSeed } from '../../../src/services/login-shell'
@@ -38,13 +39,17 @@ describe('Runtime Worker process tree', () => {
     expect(directKill).not.toHaveBeenCalled()
   })
 
-  function table(entries: Array<[number, number]>): Array<{
-    pid: number
-    parentPid: number
-    processGroupId: number
-  }> {
-    return entries.map(([pid, parentPid]) => ({ pid, parentPid, processGroupId: 100 }))
+  function table(entries: Array<[number, number, string?]>): ProcessTableEntry[] {
+    return entries.map(([pid, parentPid, command = '']) => ({
+      pid,
+      parentPid,
+      processGroupId: 100,
+      command,
+    }))
   }
+
+  const isNativeAppServer = (entry: ProcessTableEntry) =>
+    /^(?:\S*\/)?codex\s+.*\bapp-server\b/u.test(entry.command)
 
   it('interrupts descendant processes by pid and never signals the root itself', async () => {
     const signalProcessImpl = vi.fn()
@@ -67,19 +72,18 @@ describe('Runtime Worker process tree', () => {
     expect(signalProcessImpl).not.toHaveBeenCalledWith(100, 'TERM')
   })
 
-  it('preserves every wrapper direct child and reaps only deeper tool descendants', async () => {
+  it('keeps the native app-server and reaps tools at any depth (current shape)', async () => {
     const signalProcessImpl = vi.fn()
     await interruptDescendantProcesses({
       platform: 'darwin',
       rootPid: 100,
       rootParentPid: 200,
-      preserveDirectChildren: true,
+      preserveDescendant: isNativeAppServer,
       processTable: table([
-        [100, 200], // codex.js wrapper
-        [101, 100], // 真正的 app-server：必须保留
-        [104, 100], // wrapper 的其它直接子进程：一并保留
-        [102, 101], // shell / 工具
-        [103, 102], // sleep
+        [100, 200, 'node /x/codex.js app-server --listen stdio://'], // wrapper
+        [101, 100, '/vendor/codex app-server --listen stdio://'], // 原生 app-server：保留
+        [102, 101, '/bin/bash -c sleep 60'], // shell / 工具
+        [103, 102, 'sleep 60'], // sleep
       ]),
       signalProcessImpl,
       killGraceMs: 0,
@@ -88,9 +92,120 @@ describe('Runtime Worker process tree', () => {
     expect(signalProcessImpl).toHaveBeenCalledTimes(2)
     expect(signalProcessImpl).toHaveBeenCalledWith(102, 'TERM')
     expect(signalProcessImpl).toHaveBeenCalledWith(103, 'TERM')
-    expect(signalProcessImpl).not.toHaveBeenCalledWith(104, 'TERM')
     expect(signalProcessImpl).not.toHaveBeenCalledWith(101, 'TERM')
     expect(signalProcessImpl).not.toHaveBeenCalledWith(100, 'TERM')
+  })
+
+  it('reaps direct-child tools when root itself is the app-server (exec shape)', async () => {
+    const signalProcessImpl = vi.fn()
+    await interruptDescendantProcesses({
+      platform: 'darwin',
+      rootPid: 100,
+      preserveDescendant: isNativeAppServer,
+      processTable: table([
+        [100, 200, '/vendor/codex app-server --listen stdio://'], // root 就是 app-server
+        [101, 100, '/bin/bash -c sleep 60'], // 工具是直接子进程
+        [102, 101, 'sleep 60'],
+      ]),
+      signalProcessImpl,
+      killGraceMs: 0,
+    })
+
+    expect(signalProcessImpl).toHaveBeenCalledWith(101, 'TERM')
+    expect(signalProcessImpl).toHaveBeenCalledWith(102, 'TERM')
+    expect(signalProcessImpl).not.toHaveBeenCalledWith(100, 'TERM')
+  })
+
+  it('reaps a middle launcher but keeps the app-server behind it', async () => {
+    const signalProcessImpl = vi.fn()
+    await interruptDescendantProcesses({
+      platform: 'darwin',
+      rootPid: 100,
+      preserveDescendant: isNativeAppServer,
+      processTable: table([
+        [100, 200, 'node /x/codex.js app-server'],
+        [101, 100, 'sh -c exec codex app-server'], // launcher
+        [102, 101, '/vendor/codex app-server'],
+        [103, 102, 'sleep 60'],
+      ]),
+      signalProcessImpl,
+      killGraceMs: 0,
+    })
+
+    expect(signalProcessImpl).toHaveBeenCalledWith(101, 'TERM')
+    expect(signalProcessImpl).toHaveBeenCalledWith(103, 'TERM')
+    expect(signalProcessImpl).not.toHaveBeenCalledWith(102, 'TERM')
+    expect(signalProcessImpl).not.toHaveBeenCalledWith(100, 'TERM')
+  })
+
+  it('reaps unmatched long-lived helpers under the app-server and warns when nothing matches', async () => {
+    const signalProcessImpl = vi.fn()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      await interruptDescendantProcesses({
+        platform: 'darwin',
+        rootPid: 100,
+        preserveDescendant: isNativeAppServer,
+        processTable: table([
+          [100, 200, 'node /x/codex.js app-server'],
+          [101, 100, 'codex app-server'],
+          [104, 101, 'codex-code-mode-host'], // 长生命周期 helper，不匹配
+          [102, 101, 'sleep 60'],
+        ]),
+        signalProcessImpl,
+        killGraceMs: 0,
+      })
+      expect(signalProcessImpl).toHaveBeenCalledWith(104, 'TERM')
+      expect(signalProcessImpl).toHaveBeenCalledWith(102, 'TERM')
+      expect(signalProcessImpl).not.toHaveBeenCalledWith(101, 'TERM')
+      expect(warn).not.toHaveBeenCalled()
+
+      signalProcessImpl.mockClear()
+      await interruptDescendantProcesses({
+        platform: 'darwin',
+        rootPid: 100,
+        preserveDescendant: isNativeAppServer,
+        processTable: table([
+          [100, 200, 'node /x/unknown-wrapper'],
+          [101, 100, 'some-helper'],
+          [102, 101, 'sleep 60'],
+        ]),
+        signalProcessImpl,
+        killGraceMs: 0,
+      })
+      expect(signalProcessImpl).toHaveBeenCalledWith(101, 'TERM')
+      expect(signalProcessImpl).toHaveBeenCalledWith(102, 'TERM')
+      expect(String(warn.mock.calls[0]?.[0])).toContain(
+        'no descendant matched the preserved pattern; reclaiming 2 descendant(s)',
+      )
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('ignores ESRCH but surfaces EPERM instead of silently swallowing it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const signalProcessImpl = vi.fn((pid: number) => {
+      if (pid === 101) throw Object.assign(new Error('gone'), { code: 'ESRCH' })
+      if (pid === 102) throw Object.assign(new Error('denied'), { code: 'EPERM' })
+    })
+    try {
+      await interruptDescendantProcesses({
+        platform: 'darwin',
+        rootPid: 100,
+        processTable: table([
+          [100, 1],
+          [101, 100],
+          [102, 100],
+        ]),
+        signalProcessImpl,
+        killGraceMs: 0,
+      })
+      expect(warn).toHaveBeenCalledTimes(1)
+      expect(String(warn.mock.calls[0]?.[0])).toContain('pid 102')
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('is a no-op on Windows where the native job host owns process cleanup', async () => {

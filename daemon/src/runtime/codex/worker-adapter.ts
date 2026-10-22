@@ -32,6 +32,12 @@ const AUTO_COMPACT_EFFECTIVE_RATIO_PERCENT = 70
 const DEFAULT_EXTERNAL_MODEL_CONTEXT_WINDOW = 256_000
 const DEFAULT_EFFECTIVE_CONTEXT_WINDOW_PERCENT = 95
 
+/**
+ * 原生 app-server 的命令行：argv[0] 是 codex 二进制（不是 node .../codex.js
+ * wrapper），后面跟 app-server。用于中断时把 app-server 本体与工具后代区分开。
+ */
+const NATIVE_APP_SERVER_COMMAND = /^(?:\S*\/)?codex\s+.*\bapp-server\b/u
+
 export async function createCodexWorkerSession(
   workerConfig: ResolvedWorkerConfig,
 ): Promise<IRuntimeSession> {
@@ -247,12 +253,12 @@ export async function createCodexWorkerSession(
       const { pid, exitCode, signalCode } = client.process
       // app-server 已退出时 pid 可能被系统复用；只有仍存活的子进程才清理，
       // 并校验它仍挂在当前 worker 下。client.process.pid 是 codex.js wrapper，
-      // 真正的 app-server 是它 fork 出的直接子进程，必须保留。
+      // 真正的 app-server 是它 fork 出的原生进程，必须保留；中间 launcher 可被杀。
       if (pid === undefined || exitCode !== null || signalCode !== null) return
       await interruptDescendantProcesses({
         rootPid: pid,
         rootParentPid: process.pid,
-        preserveDirectChildren: true,
+        preserveDescendant: (entry) => NATIVE_APP_SERVER_COMMAND.test(entry.command),
       })
     },
   })

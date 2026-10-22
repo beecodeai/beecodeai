@@ -51,6 +51,17 @@ const profileFields = Object.freeze({
       OPENAI_MODEL: values.ACCEPTANCE_OPENAI_RESPONSE_MODEL,
     }),
   },
+  // codex 只支持 Responses 协议；小米 MiMo 的 Responses 对 function_call 历史
+  // 回灌有兼容缺陷（任务 44259），验收改用 DeepSeek 的 Responses endpoint。
+  deepseekResponses: {
+    source: ['dskey', 'dsurl_anthropic', 'dsmodel'],
+    modelKey: 'OPENAI_MODEL',
+    build: (values) => ({
+      OPENAI_API_KEY: values.dskey,
+      OPENAI_BASE_URL: deepseekOpenAiUrl(values),
+      OPENAI_MODEL: values.dsmodel,
+    }),
+  },
   deepseek: {
     source: ['dskey', 'dsurl_anthropic', 'dsmodel'],
     modelKey: 'OPENAI_MODEL',
@@ -143,14 +154,14 @@ function buildProviderConfig(values, runtimeType) {
         ? { anthropicUrl: values[definition.source[1]] }
       : profile === 'openai' || profile === 'openaiResponses'
         ? { openaiUrl: values[profile === 'openai' ? 'ACCEPTANCE_OPENAI_BASE_URL' : 'ACCEPTANCE_OPENAI_RESPONSE_BASE_URL'] }
-        : profile === 'deepseek'
+        : profile === 'deepseek' || profile === 'deepseekResponses'
           ? { openaiUrl: deepseekOpenAiUrl(values) }
         : {}),
     modelId: values[definition.source[2]],
     modelApi:
       profile === 'anthropic'
         ? 'anthropic.messages'
-        : profile === 'openaiResponses'
+        : profile === 'openaiResponses' || profile === 'deepseekResponses'
           ? 'openai.responses'
           : 'openai.chat',
     env: definition.build(values),

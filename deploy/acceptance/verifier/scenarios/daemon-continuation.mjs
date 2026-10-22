@@ -109,6 +109,7 @@ export async function runDaemonContinuation(context, prompts, mode) {
     const oldDaemon = await context.client.computerStatus(context.computerId)
     if (!oldDaemon?.instanceId) throw new Error('Daemon generation is unavailable')
     const params = { computerId: context.computerId, daemonInstanceId: oldDaemon.instanceId }
+    const restartRequestedAt = Date.now()
     const fault =
       mode === 'graceful'
         ? await context.client.restartDaemonGracefully(params)
@@ -117,6 +118,7 @@ export async function runDaemonContinuation(context, prompts, mode) {
     observer.close()
 
     const newDaemon = await waitForNewDaemonGeneration(context, oldDaemon.instanceId)
+    const newDaemonReadyAt = Date.now()
     observer = await openSessionObserver(context, state.sessionId)
     const recoveryFromIndex = observer.frames.length
     // 关键：这里不再调用 postPrompt；被中断的 turn 必须自己续跑并产出回复。
@@ -126,10 +128,28 @@ export async function runDaemonContinuation(context, prompts, mode) {
       (content) => content.includes(String(context.first)),
       'Daemon auto-continuation comment',
     )
+    const continuationCommentAt = Date.now()
     await waitForSessionEvent(observer, state.sessionId, completedTurn, 'Daemon auto-continuation turn', {
       fromIndex: recoveryFromIndex,
     })
-    return { mode, taskId: state.taskId, sessionId: state.sessionId, fault, oldDaemon, newDaemon }
+    // Daemon 可用性与模型续跑分开：前者卡 10s，后者只记录（模型耗时不可控）。
+    const daemonUnavailableMs = newDaemonReadyAt - restartRequestedAt
+    if (mode === 'graceful' && daemonUnavailableMs >= 10_000) {
+      throw new Error(`Daemon did not become available within 10s: ${daemonUnavailableMs}ms`)
+    }
+    return {
+      mode,
+      taskId: state.taskId,
+      sessionId: state.sessionId,
+      fault,
+      oldDaemon,
+      newDaemon,
+      restartRequestedAt,
+      newDaemonReadyAt,
+      continuationCommentAt,
+      daemonUnavailableMs,
+      continuationMs: continuationCommentAt - newDaemonReadyAt,
+    }
   } catch (error) {
     throw withFacts(error, context, state)
   } finally {
