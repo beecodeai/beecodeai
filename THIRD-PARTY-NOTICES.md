@@ -664,7 +664,7 @@ cargo metadata --format-version 1 --manifest-path daemon/desktop/host-protocol/C
 - `docx-preview@0.4.1`
 - `drizzle-orm@0.45.2`
 - `elementtree@0.1.7`
-- `openai@6.48.0`
+- `openai@6.49.0`
 - `pdfjs-dist@4.10.38`
 - `signal-polyfill@0.2.2`
 - `typescript@6.0.3`

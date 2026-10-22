@@ -71,3 +71,31 @@ export type CodeBuddyAuthStatusResponse = z.infer<typeof CodeBuddyAuthStatusResp
 
 export const CodeBuddyAuthCancelResponseSchema = z.object({ cancelled: z.boolean() }).strict()
 export type CodeBuddyAuthCancelResponse = z.infer<typeof CodeBuddyAuthCancelResponseSchema>
+
+/** 出站严格：只回 code/message/httpStatus/rawResponse；stack 只进日志。 */
+export const ProviderSelfTestErrorSchema = z
+  .object({
+    code: z.string(),
+    message: z.string(),
+    httpStatus: z.number().int().optional(),
+    rawResponse: z.string().optional(),
+  })
+  .strict()
+export type ProviderSelfTestError = z.infer<typeof ProviderSelfTestErrorSchema>
+
+export const ProviderSelfTestResultSchema = z
+  .object({
+    modelApi: ModelApiSchema,
+    modelId: z.string(),
+    status: z.enum(['success', 'failed']),
+    latencyMs: z.number().int().nonnegative(),
+    reply: z.string().optional(),
+    error: ProviderSelfTestErrorSchema.optional(),
+  })
+  .strict()
+export type ProviderSelfTestResult = z.infer<typeof ProviderSelfTestResultSchema>
+
+export const ProviderSelfTestResponseSchema = z
+  .object({ results: z.array(ProviderSelfTestResultSchema) })
+  .strict()
+export type ProviderSelfTestResponse = z.infer<typeof ProviderSelfTestResponseSchema>

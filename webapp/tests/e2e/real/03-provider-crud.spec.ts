@@ -140,6 +140,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   const openaiUrl = `${upstreamUrl}/v1`
   const models = [{ id: 'st5-real-model[128k]' }, { id: 'st5-secondary-model' }]
   const modelApis: ModelApi[] = ['anthropic.messages', 'openai.chat', 'openai.responses']
+  const computer = await anchorComputer(request)
 
   const initialListPromise = page.waitForResponse(
     (response) => response.url() === `${serverUrl}/api/modelProvider/list`,
@@ -169,7 +170,12 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
 
   await page.setViewportSize({ width: 360, height: 800 })
   await page.getByRole('button', { name: '自检', exact: true }).click()
-  await expect(page.getByRole('option', { name: models[1]!.id, exact: true })).toBeVisible()
+  // 多台在线电脑时才需要先选电脑；验收环境只有一台在线电脑，会自动选中。
+  const computerOption = page.getByRole('button', { name: computer.name })
+  const modelOption = page.getByRole('option', { name: models[1]!.id, exact: true })
+  await expect(modelOption.or(computerOption)).toBeVisible()
+  if (await computerOption.isVisible()) await computerOption.click()
+  await expect(modelOption).toBeVisible()
   await expectDrawerSettled(page)
   await testInfo.attach('provider-self-test-model-selection-mobile', {
     body: await page.screenshot(),
@@ -180,6 +186,7 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
     await page.getByRole('option', { name: models[1]!.id, exact: true }).click()
   })
   expect(successfulSelfTest.request().postDataJSON()).toEqual({
+    computerId: computer.id,
     apiKey,
     anthropicUrl,
     openaiUrl,
@@ -415,7 +422,6 @@ test('Provider create, detail, update, persistence, consumers, and delete use th
   })
 
   await page.getByRole('button', { name: `打开模型 ${name}`, exact: true }).click()
-  const computer = await anchorComputer(request)
   const brokenAgent = await rpc<{ id: number }>(request, 'agent/create', {
     name: `${runPrefix} Broken Provider Agent`,
     computerId: computer.id,

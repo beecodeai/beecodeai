@@ -41,7 +41,7 @@ Daemon 主 listener 接受固定 `POST /api/daemon/...` execution routes，并�
 
 - `GET /api/daemon/status`：返回 daemon 自身 `computerId`、当前进程 `instanceId`、构建信息和本机诊断状态；Server 使用返回身份判断 endpoint 是否属于当前 Computer 实例
 - `/api/daemon/session/*`：ensure、stop、status、eventsAvailable、messages、messagesStream、interrupt、close、abandon、cleanup、gitStatus、contextUsage
-- `/api/daemon/runtime/*`：models、resource、runtimeInfo、usage
+- `/api/daemon/runtime/*`：models、resource、runtimeInfo、usage、providerSelfTest
 - `/api/daemon/heavy/*`：start、list、stop
 - `/api/daemon/pullRequest/{view,merge}`：仅供 Server 调用的瞬时本机 workdir 执行，不保存 PR 产品事实
 - `/api/daemon/workfile/{validate,read}`：确认当前 Session execution workdir 内的普通文件，并按 Server 保存的 canonical path 实时流式读取；路径和正文不进入日志

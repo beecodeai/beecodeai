@@ -28,4 +28,14 @@ export const CodeBuddyAuthStartParamsSchema = z.object({
 
 export const CodeBuddyAuthStatusParamsSchema = z.object({ attemptId: z.string().uuid() })
 export const CodeBuddyAuthCancelParamsSchema = CodeBuddyAuthStatusParamsSchema
+
+// 入站不 strict：多余字段被剥离（宽进）；Server 先升级时新增字段不会让旧 daemon 失败。
+export const ProviderSelfTestParamsSchema = z.object({
+  apiKey: z.string().min(1),
+  anthropicUrl: z.string().nullable(),
+  openaiUrl: z.string().nullable(),
+  isSupportResponsesApi: z.boolean(),
+  modelId: z.string().min(1),
+})
+export type ProviderSelfTestParams = z.infer<typeof ProviderSelfTestParamsSchema>
 export type AgentModelOptionsParams = z.infer<typeof AgentModelOptionsParamsSchema>

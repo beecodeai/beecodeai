@@ -16,7 +16,6 @@ import { listDaemonBuildIds, resolveServerArtifactsDir } from './daemon-artifact
 import { DaemonClientError } from './daemon-client.js'
 import { daemonRpcError } from './daemon-error-mapping.js'
 import { agents, computers, modelProviders, sessions, tasks } from './db/schema.js'
-import { selfTestModelProvider } from './model-provider-self-test.js'
 import {
   assertAgentControl,
   assertComputerControl,
@@ -468,6 +467,7 @@ const providerSelfTest: RpcHandler = async (ctx, raw) => {
   const p = parse(
     z
       .object({
+        computerId: IdSchema,
         apiKey: z.string().trim().min(1).optional(),
         providerId: IdSchema.optional(),
         ...common,
@@ -490,15 +490,23 @@ const providerSelfTest: RpcHandler = async (ctx, raw) => {
       }),
     raw,
   )
+  // 自检在用户选定的电脑上执行（Server 不出站）：先判电脑归属，再解析库存密钥。
+  const target = await controlComputerTarget(ctx, p.computerId)
   const apiKey = p.apiKey !== undefined ? p.apiKey : await storedProviderApiKey(ctx, p.providerId!)
   return providerSelfTestResponse.parse(
-    await selfTestModelProvider({
-      apiKey,
-      anthropicUrl: p.anthropicUrl,
-      openaiUrl: p.openaiUrl,
-      isSupportResponsesApi: p.isSupportResponsesApi,
-      modelId: p.modelId,
-    }),
+    await call(
+      ctx,
+      target,
+      'runtime/providerSelfTest',
+      {
+        apiKey,
+        anthropicUrl: p.anthropicUrl,
+        openaiUrl: p.openaiUrl,
+        isSupportResponsesApi: p.isSupportResponsesApi,
+        modelId: p.modelId,
+      },
+      providerSelfTestResponse,
+    ),
   )
 }
 const agentSelfTest: RpcHandler = async (ctx, raw) => {

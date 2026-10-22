@@ -16,6 +16,7 @@ import { resolveMimoRecommendedModelApi } from '../runtime/mimo/official'
 import { isNewerVersion } from '../runtime/version-utils'
 import {
   AgentModelOptionsParamsSchema,
+  ProviderSelfTestParamsSchema,
   RuntimeInfoParamsSchema,
   RuntimeInstallParamsSchema,
 } from '../schemas/wire-inbound/runtime'
@@ -26,7 +27,11 @@ import type {
   RuntimeModelInfo,
   ToolInstallResponse,
 } from '../schemas/wire-outbound/runtime'
-import { AgentModelOptionsResponseSchema } from '../schemas/wire-outbound/runtime'
+import {
+  AgentModelOptionsResponseSchema,
+  ProviderSelfTestResponseSchema,
+} from '../schemas/wire-outbound/runtime'
+import { selfTestModelProvider } from '../services/model-provider-self-test'
 import { getToolInstaller, isInstallableRuntimeType } from '../services/tool-installer'
 
 /** 不支持内置模型时的统一响应 */
@@ -269,4 +274,30 @@ export const handleRuntimeInstall: RpcHandler<
   }
   // 线上合同只回 installing；阶段与失败详情由 runtimeInfo 轮询下发。
   return { installing: getToolInstaller().install(params.runtimeType).installing }
+}
+
+/**
+ * 模型供应商自检：由本机（用户自己的网络）出站，支持内网/本机 provider。
+ * 校验失败只回 code/message/httpStatus/rawResponse，完整堆栈只进日志（带 requestId）。
+ */
+export const handleProviderSelfTest: RpcHandler<Record<string, unknown>, unknown> = async (
+  ctx,
+  rawParams,
+) => {
+  const params = parseInbound(
+    'daemon/runtime/providerSelfTest',
+    ProviderSelfTestParamsSchema,
+    rawParams,
+  )
+  const result = await selfTestModelProvider(
+    {
+      apiKey: params.apiKey,
+      anthropicUrl: params.anthropicUrl,
+      openaiUrl: params.openaiUrl,
+      isSupportResponsesApi: params.isSupportResponsesApi,
+      modelId: params.modelId,
+    },
+    { requestId: ctx.requestId },
+  )
+  return ProviderSelfTestResponseSchema.parse(result)
 }

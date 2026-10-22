@@ -22,7 +22,6 @@ export interface ProviderSelfTestResult {
   error?: {
     code: string
     message: string
-    stack?: string
     httpStatus?: number
     rawResponse?: string
   }
@@ -30,6 +29,7 @@ export interface ProviderSelfTestResult {
 
 /** apiKey 与 providerId 恰好提供一个：显式密钥，或用库存密钥（密钥不出服务端）。 */
 export interface ProviderSelfTestParams {
+  computerId: number
   apiKey?: string
   providerId?: number
   anthropicUrl: string | null
