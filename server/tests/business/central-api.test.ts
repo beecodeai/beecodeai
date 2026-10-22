@@ -2504,7 +2504,8 @@ describe('center secrets, workflow, context, and attachments', () => {
       }),
     })
     expect(reviewerReject.status).toBe(200)
-    expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('developing')
+    // v14：验收阶段退回「汇报卡」不改阶段；只有验收卡或 owner 退回才 → 实施。
+    expect((await rpc('task/get', { id: task.id })).body.workflowStage).toBe('acceptance')
     await target.client.query(`UPDATE "tasks" SET "workflowStage"='discussing' WHERE "id"=$1`, [
       task.id,
     ])

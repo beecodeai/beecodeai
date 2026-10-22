@@ -160,4 +160,60 @@ describe('buildTaskDisplayItems reactions', () => {
     expect(screen.getByText('👍')).toBeInTheDocument()
     expect(screen.getByText('Agent 8')).toBeInTheDocument()
   })
+
+  it('renders a ❌ chip for a reviewer reject comment and keeps the reason comment in the timeline', () => {
+    const target = comment(1)
+    const reject: TaskEvent = {
+      id: 2,
+      taskId: 42,
+      type: 'comment',
+      authorId: 8,
+      authorType: 'agent',
+      authorTaskId: 42,
+      createdAt: 2,
+      content: '缺少测试用例',
+      workflowAction: 'reject',
+      reactionToEventId: 1,
+    }
+
+    const items = buildTaskDisplayItems(undefined, [target, reject])
+
+    expect(items).toHaveLength(2)
+    expect(items[0]?.reactions).toEqual([{ content: '❌', agentIds: [8] }])
+    expect(items[1]).toMatchObject({ type: 'comment', content: '缺少测试用例' })
+  })
+
+  it('renders a ✅ chip for accept without adding a timeline comment', () => {
+    const accepted: ReactionEvent = {
+      ...reaction(2, 1, '', 8),
+      workflowAction: 'accept',
+    }
+
+    const items = buildTaskDisplayItems(undefined, [comment(1), accepted])
+
+    expect(items).toHaveLength(1)
+    expect(items[0]?.reactions).toEqual([{ content: '✅', agentIds: [8] }])
+  })
+
+  it('renders an owner reject as a system event with no chip', () => {
+    const ownerReject: TaskEvent = {
+      id: 2,
+      taskId: 42,
+      type: 'workflow_action',
+      authorId: 1,
+      authorType: 'user',
+      authorTaskId: null,
+      createdAt: 2,
+      content: '退回',
+      workflowAction: 'reject',
+      oldStage: 'acceptance',
+      newStage: 'developing',
+    }
+
+    const items = buildTaskDisplayItems(undefined, [comment(1), ownerReject])
+
+    expect(items).toHaveLength(2)
+    expect(items[0]?.reactions).toBeUndefined()
+    expect(items[1]?.type).toBe('workflow_action')
+  })
 })

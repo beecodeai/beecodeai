@@ -10,10 +10,10 @@ import {
 import {
   type AnyWorkflowStage,
   getBossWorkflowActions,
-  WORKFLOW_ACTION_LABELS,
   WORKFLOW_STAGE_LABELS,
   WORKFLOW_STAGES,
   type WorkflowAction,
+  workflowActionLabel,
 } from '@/lib/task-workflow.js'
 import { cn } from '@/lib/utils.js'
 
@@ -145,7 +145,7 @@ export function WorkflowSheet({
                     active && 'ring-2 ring-primary/25 ring-offset-1',
                   )}
                 >
-                  {WORKFLOW_ACTION_LABELS[action]}
+                  {workflowActionLabel(action, currentStage)}
                 </button>
               )
             })}

@@ -121,7 +121,7 @@ describe('child_event on parent task', () => {
     expect(row.oldStage).toBe('discussing')
     expect(row.newStage).toBe('developing')
     expect(row.content).toBe(
-      `[子任务「Child」确认：讨论 → 实施](mention://taskevent/2/${childEvent.id})`,
+      `[子任务「Child」批准实施：讨论 → 实施](mention://taskevent/2/${childEvent.id})`,
     )
 
     const parent = await target.one('SELECT "workflowStage","relatedIds" FROM "tasks" WHERE "id"=1')

@@ -14,6 +14,7 @@ const baseProps = {
   closing: false,
   reopening: false,
   selectedWorkflowAction: null,
+  currentStage: 'discussing' as const,
   onOpenAgents: vi.fn(),
   onOpenWorkflow: vi.fn(),
   onCloseTask: vi.fn(),

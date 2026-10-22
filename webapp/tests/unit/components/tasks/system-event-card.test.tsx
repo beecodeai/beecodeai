@@ -53,7 +53,7 @@ describe('SystemEventCard', () => {
         newStage: 'developing' as const,
         content: '同意实施',
       },
-      '确认：讨论 → 实施',
+      '批准实施：讨论 → 实施',
     ],
     [{ ...baseEvent, type: 'task_closed' as const }, '关闭了任务'],
     [{ ...baseEvent, type: 'task_reopened' as const }, '重新打开了任务'],
@@ -162,7 +162,7 @@ describe('SystemEventCard', () => {
       content: '',
     })
 
-    expect(screen.getByText('确认：讨论 → 实施')).toBeInTheDocument()
+    expect(screen.getByText('批准实施：讨论 → 实施')).toBeInTheDocument()
     expect(container.querySelector('.markdown-body')).not.toBeInTheDocument()
   })
 
@@ -256,5 +256,29 @@ describe('SystemEventCard', () => {
   ])('renders canonical agent change %s', (change, text) => {
     renderEvent({ ...baseEvent, type: 'agents_updated', changes: [change] } as TaskEvent)
     expect(screen.getByText(text)).toBeInTheDocument()
+  })
+
+  it('labels owner reject by the old stage as 退回实施', () => {
+    renderEvent({
+      ...baseEvent,
+      type: 'workflow_action',
+      workflowAction: 'reject',
+      oldStage: 'acceptance',
+      newStage: 'developing',
+      content: '',
+    })
+    expect(screen.getByText('退回实施：验收 → 实施')).toBeInTheDocument()
+  })
+
+  it('labels acceptance confirm as 验收通过', () => {
+    renderEvent({
+      ...baseEvent,
+      type: 'workflow_action',
+      workflowAction: 'confirm',
+      oldStage: 'acceptance',
+      newStage: 'done',
+      content: '',
+    })
+    expect(screen.getByText('验收通过：验收 → 完成')).toBeInTheDocument()
   })
 })

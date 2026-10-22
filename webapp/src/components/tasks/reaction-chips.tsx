@@ -13,7 +13,7 @@ export type ReactionAlign = 'start' | 'end' | 'center'
 /** 流程动作的 emoji 信号（accept / reject 共用）；accept 为空内容时用它渲染 chip。 */
 export const WORKFLOW_ACTION_EMOJI: Partial<Record<string, string>> = {
   accept: '✅',
-  reject: '⛔',
+  reject: '❌',
 }
 
 export function workflowActionEmoji(action: string | undefined | null): string | undefined {

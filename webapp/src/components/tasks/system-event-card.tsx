@@ -16,9 +16,9 @@ import type { ReactionAlign } from '@/components/tasks/reaction-chips'
 import { formatTaskReference } from '@/lib/display-labels'
 import type { CommentEvent, PullRequestLink, TaskEvent } from '@/lib/schemas/task-events.js'
 import {
-  WORKFLOW_ACTION_LABELS,
   WORKFLOW_STAGE_LABELS,
   type WorkflowAction,
+  workflowActionLabel,
 } from '@/lib/task-workflow.js'
 import { useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
@@ -56,10 +56,10 @@ function formatEventText(
       // 旧模型事件读取时动作置空：有正文按汇报卡、无正文折叠（不渲染）。
       if (!action) return null
       if (action === 'enter-privileged' || action === 'exit-privileged')
-        return WORKFLOW_ACTION_LABELS[action]
+        return workflowActionLabel(action)
       const oldLabel = event.oldStage ? WORKFLOW_STAGE_LABELS[event.oldStage] : '?'
       const newLabel = event.newStage ? WORKFLOW_STAGE_LABELS[event.newStage] : '?'
-      return `${WORKFLOW_ACTION_LABELS[action]}：${oldLabel} → ${newLabel}`
+      return `${workflowActionLabel(action, event.oldStage)}：${oldLabel} → ${newLabel}`
     }
     case 'agents_updated': {
       const parts: string[] = []

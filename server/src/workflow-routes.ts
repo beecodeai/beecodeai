@@ -159,9 +159,6 @@ export async function applyWorkflow(
     return { eventId, childEventParentTaskId: null, reviewedEventId: null }
   }
 
-  if (!isStageAllowed(action, task.workflowStage))
-    throw new RpcError('InvalidWorkflowTransition', '当前流程阶段不允许该动作')
-
   // 目标事件（accept / reviewer reject）：必须存在且属于本任务。
   let target: { id: number; type: string; workflowAction: string | null } | undefined
   if (input.reactionToEventId !== undefined) {
@@ -190,6 +187,8 @@ export async function applyWorkflow(
     case 'acceptance':
       if (!isActiveRole(task, author, 'executor'))
         throw new RpcError('PermissionDenied', executorDenied(action))
+      if (!isStageAllowed(action, task.workflowStage))
+        throw new RpcError('InvalidWorkflowTransition', '当前流程阶段不允许该动作')
       eventType = WORKFLOW_EVENT_TYPE[action]
       break
     case 'accept':
@@ -208,7 +207,9 @@ export async function applyWorkflow(
       } else if (reviewerActor && !ownerForm) {
         throw new RpcError('InvalidParams', '审查退回必须指向被审评论')
       } else if (ownerForm) {
-        // owner / 父任务退回 = 任务级 workflow_action，无指针。
+        // owner / 父任务退回 = 任务级 workflow_action，无指针；按钮矩阵只在验收阶段。
+        if (!isStageAllowed('reject', task.workflowStage))
+          throw new RpcError('InvalidWorkflowTransition', '退回实施只能在验收阶段执行')
         eventType = 'workflow_action'
       } else {
         throw new RpcError('PermissionDenied', reviewerDenied(action))
@@ -218,12 +219,19 @@ export async function applyWorkflow(
     case 'rediscuss':
     case 'end':
       if (!ownerForm) throw new RpcError('PermissionDenied', ownerDenied(action))
+      if (!isStageAllowed(action, task.workflowStage))
+        throw new RpcError('InvalidWorkflowTransition', '当前流程阶段不允许该动作')
       eventType = WORKFLOW_EVENT_TYPE[action]
       break
   }
 
   const toStage =
-    transition({ action, stage: task.workflowStage, targetAction }) ?? task.workflowStage
+    transition({
+      action,
+      stage: task.workflowStage,
+      targetAction,
+      taskLevel: eventType === 'workflow_action',
+    }) ?? task.workflowStage
   // eventType 是运行时选的联合，逐字段构造后按 TaskEventInput 收窄（形态与列写入都由 recordTaskEvent 保证）。
   const eventInput = {
     taskId: input.taskId,
@@ -259,7 +267,7 @@ export async function applyWorkflow(
           workflowAction: action,
           oldStage: task.workflowStage,
           newStage: toStage,
-          content: `[子任务「${markdownLinkText(task.title)}」${workflowActionLabel(action)}：${workflowStageLabel(task.workflowStage)} → ${workflowStageLabel(toStage)}](mention://taskevent/${task.id}/${eventId})`,
+          content: `[子任务「${markdownLinkText(task.title)}」${workflowActionLabel(action, task.workflowStage)}：${workflowStageLabel(task.workflowStage)} → ${workflowStageLabel(toStage)}](mention://taskevent/${task.id}/${eventId})`,
         },
         changes,
       )

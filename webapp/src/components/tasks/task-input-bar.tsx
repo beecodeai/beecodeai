@@ -427,6 +427,7 @@ export function TaskInputBar({
           closing={closing}
           reopening={reopening}
           selectedWorkflowAction={selectedWorkflowAction}
+          currentStage={currentWorkflowStage}
           onTrigger={onTrigger}
           onOpenAgents={openMentionPicker}
           onOpenWorkflow={() => setWorkflowSheetOpen(true)}
