@@ -1038,6 +1038,9 @@ do_install() {
   if [[ -e "$DATA_DIR" && ! -d "$DATA_DIR" ]]; then
     fail "data path exists and is not a directory: $DATA_DIR"
   fi
+  if [[ "$WITH_GITEA" == "1" ]]; then
+    check_gitea_legacy_data
+  fi
   if [[ -d "$DATA_DIR" ]] && [[ -n "$(ls -A "$DATA_DIR" 2>/dev/null)" ]]; then
     fail "data directory $DATA_DIR is not empty; pass --data-dir <empty path> or remove its contents"
   fi
@@ -1046,7 +1049,6 @@ do_install() {
   if [[ "$WITH_GITEA" == "1" ]]; then
     mkdir -p "$GITEA_DATA_DIR"
     chown 1000:1000 "$GITEA_DATA_DIR" 2>/dev/null || true
-    check_gitea_legacy_data
   fi
   preflight check
   verify_package
