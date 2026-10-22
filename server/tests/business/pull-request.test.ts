@@ -574,6 +574,26 @@ it('lets the done-stage reviewer merge a small main-branch patch', async () => {
   ).toEqual({ n: 1 })
 })
 
+it('does not let a done-stage reviewer merge a patch from another repository', async () => {
+  await seedDonePatchTask()
+  baseLabel = 'main'
+  changedFileCount = 2
+  deletedFileCount = 0
+  addedLineCount = 5
+  deletedLineCount = 0
+  calls.length = 0
+
+  const result = await rpc(
+    'pullRequest/merge',
+    { taskId: 1, url: 'https://github.com/acme/other/pull/7' },
+    true,
+  )
+
+  expect(result.response.status).toBe(403)
+  expect(result.body).toMatchObject({ code: 'PermissionDenied', message: DONE_PATCH_DENIED })
+  expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pullRequest/status'])
+})
+
 it('keeps a done-stage patch with too many files with the owner', async () => {
   await seedDonePatchTask()
   baseLabel = 'main'

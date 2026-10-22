@@ -468,6 +468,8 @@ async function canMergeDonePatch(
   if (task.status !== 'open' || task.workflowStage !== 'done') return false
   if (author.type !== 'agent') return false
   if (author.taskId !== task.id || task.reviewerAgentId !== author.id) return false
+  const repo = target.repoGitUrl === null ? null : repoIdentity(target.repoGitUrl)
+  if (!repo || repo.host !== ref.host || repo.path !== ref.repositoryPath) return false
 
   const snapshot = await daemonCall(
     ctx,
