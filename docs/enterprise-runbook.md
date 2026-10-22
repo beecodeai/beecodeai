@@ -24,7 +24,7 @@ deploy.sh                    Server 部署脚本（install / upgrade / status / 
 server.docker                Server 镜像（gzip 归档，docker load 可加载）
 images/                      依赖镜像（PostgreSQL 17 / Meilisearch，版本随发布固定）
 server-artifacts/<buildId>/  客户端 daemon / APP 制品目录，Server 静态托管在 /dl
-git/                         可选内网 Gitea 组件（单独安装）
+git/                         可选内网 Gitea 组件（一键全量或单独安装）
 backup/                      可选企业自动备份组件
 SHA256SUMS                   全包校验清单
 RUNBOOK.md                   本手册
@@ -54,7 +54,7 @@ RUNBOOK.md                   本手册
     cd beecodeai-enterprise-<buildId>
     sudo ./deploy.sh install --deployment default --port 9630 --public-url http://<可达地址>:9630
 
-完整参数见 `./deploy.sh --help`（--deployment / --port / --public-url / --data-dir / --skip-meilisearch / --external-env-file / --external-network / --attachment-volume）。
+完整参数见 `./deploy.sh --help`（--deployment / --port / --public-url / --data-dir / --skip-meilisearch / --with-gitea / --gitea-http-port / --gitea-ssh-port / --external-env-file / --external-network / --attachment-volume）。
 
 - `--public-url` 的主机部分决定 Server 端口绑定：**IPv4 → 只绑该 IP；主机名 → 绑 0.0.0.0**；不传时自动探测，装了 Tailscale 的主机会优先取 tailnet IP。客户走局域网时请传客户可达的地址：内网 IPv4（只服务局域网）或客户内网 DNS 主机名（需要局域网与远程运维同时可达时用主机名）。不要照抄 tailnet 示例地址，否则 Server 只绑 tailnet、客户内网连不上。
 - 脚本自行提权（root / sudo / su）；首装生成 DB 密码、Meilisearch master key、凭据加密主密钥（`SECRET_KEY`）与 8 位 bootstrap code，写入 <data-dir>/deploy.env（0600），只打印 bootstrap code。升级时为空才生成、已有值（含运维手填）原样保留。
@@ -465,20 +465,34 @@ Windows 客户端：
 
 ## 6. 可选内网 Gitea 部署
 
-适用场景：客户没有内网 Git，或需要交钥匙。客户已有 GitLab / Gitee 私有化 / 其他 Git 时优先复用，不部署本组件。本组件随企业离线包以 git/ 子树提供，单独安装，不参与 deploy.sh 一键安装。
+适用场景：客户没有内网 Git，或需要交钥匙。客户已有 GitLab / Gitee 私有化 / 其他 Git 时优先复用，不部署本组件。本组件支持两种方式：`deploy.sh install --with-gitea` 一键全量（内置 PG），或 `git/` 子树单独安装（共享/外部 PG）。
 
 ### 6.1 前提
 
 - 宿主机有 Docker。
+- 一个可达的 PostgreSQL 17；Gitea 不再支持 SQLite。数据目录里已有 SQLite 的 `app.ini` 或 `gitea.db` 时安装器会直接报错，不迁移、不删除。
 - HTTP / SSH 端口空闲（默认 13300 / 13322）。
 - 安装全程离线（镜像随包）；CI 运行 actions/checkout 等官方 action 默认需要公网，受限出口可把 [actions] DEFAULT_ACTIONS_URL 指向内网镜像。
 
 ### 6.2 安装
 
+一键全量（与 Server/Meili/PG 同一个 compose）：
+
+    sudo ./deploy.sh install --deployment default --port 9630 \
+      --public-url http://<可达地址>:9630 --with-gitea
+
+单独安装（共享/外部 PG；database/role 需预创建）：
+
     cd <离线包>/git
-    GIT_HOST_ADDR=<可被访问的域名或 IP> bash install-git.sh install
+    GIT_HOST_ADDR=<可被访问的域名或 IP> \
+    GIT_DB_HOST=<pg-host> GIT_DB_PORT=5432 \
+    GIT_DB_NAME=gitea GIT_DB_USER=gitea GIT_DB_PASSWORD=<password> \
+    GIT_DB_NETWORK=<network-or-empty> \
+    bash install-git.sh install
 
 安装完成后输出浏览器地址、SSH 地址、仓库 URL 模板与卸载命令。默认数据目录 ~/deploy/gitea，管理员 admin / admin@localhost，密码写在 ~/deploy/gitea/admin-password（0600），脚本不打印。
+
+一键全量要求 `--public-url` 是 Gitea 容器可达的地址，且只支持 `http://`；传 `https://` 会直接报错，TLS 场景用单独安装 + 自己的反向代理。用 `127.0.0.1` 时安装器会跳过 OIDC 登录源的自动配置，需要用可达 IP/域名重装或手工配置。
 
 ### 6.3 使用
 
@@ -490,14 +504,14 @@ Windows 客户端：
 
 | 环节 | 需要公网 | 说明 |
 |---|---|---|
-| 安装（镜像、SQLite） | 否 | 镜像随离线包 |
+| 安装（镜像、PostgreSQL 连接） | 否 | 镜像随离线包；PG 连接需预先可用 |
 | job 镜像 | 否 | 随包预置 |
 | actions/checkout 等 action | 默认是 | 受限出口改 [actions] DEFAULT_ACTIONS_URL |
 | 模型 API | 是 | 私有化不等于完全离线 |
 
 ### 6.5 运维边界
 
-本组件只做安装 / 初始化 / 卸载，不含备份、升级、安全补丁等长期运维。Runner 挂载 docker.sock（CI job 可起容器），生产使用前评估权限影响，按需改用 rootless / dind / 宿主机执行等模式。
+本组件只做安装 / 初始化 / 卸载，不含备份、升级、安全补丁等长期运维；PostgreSQL 的备份/HA 归 PG 组件。Runner 挂载 docker.sock（CI job 可起容器），生产使用前评估权限影响，按需改用 rootless / dind / 宿主机执行等模式。
 
 ### 6.6 卸载
 

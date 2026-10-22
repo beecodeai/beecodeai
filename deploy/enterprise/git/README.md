@@ -11,22 +11,51 @@
 ## 前提
 
 - 宿主机有 Docker（daemon 可连、可运行容器）
+- 一个可达的 PostgreSQL 17（Gitea 不再支持 SQLite）；database/role 需预创建
 - HTTP / SSH 端口空闲（默认 13300 / 13322）
 - Runner 执行 CI job 需要挂载 docker.sock（CI job 可起容器）
+
+PostgreSQL 预创建（由 PG 组件/客户 DBA 执行一次）：
+
+~~~sql
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'gitea') THEN
+    CREATE ROLE gitea LOGIN PASSWORD '<password>';
+  ELSE
+    ALTER ROLE gitea LOGIN PASSWORD '<password>';
+  END IF;
+END
+$$;
+~~~
+
+~~~bash
+psql -c "CREATE DATABASE gitea OWNER gitea"   # 仅当库不存在
+psql -c "ALTER DATABASE gitea OWNER TO gitea"
+~~~
+
+安装器只验证连接，不建库；库/角色不存在时会在启动前直接报错。数据目录里已有 SQLite 的 `app.ini` 或 `gitea.db` 时也会直接报错，不迁移、不删除。
 
 ## 安装
 
 ~~~
 cd <离线包>/git
-GIT_HOST_ADDR=<可被访问的域名或 IP> bash install-git.sh install
+GIT_HOST_ADDR=<可被访问的域名或 IP> \
+GIT_DB_HOST=<pg-host> GIT_DB_PORT=5432 \
+GIT_DB_NAME=gitea GIT_DB_USER=gitea GIT_DB_PASSWORD=<password> \
+GIT_DB_NETWORK=<docker-network-or-empty> \
+bash install-git.sh install
 ~~~
+
+如果 PG 在 Docker 网络里，`GIT_DB_NETWORK` 指向该网络；Gitea 会加入这个网络。远程 PG 可留空（默认走 bridge）。
 
 默认值：
 
 - 数据目录：~/deploy/gitea
 - HTTP / SSH：13300 / 13322
 - 管理员：admin / admin@localhost，密码随机生成并写入 <数据目录>/admin-password（0600）
-- compose 项目 / network：beecodeai-git
+- network：beecodeai-git（可用 GIT_NETWORK 覆盖）
+- 数据库：PostgreSQL，database/role 默认 gitea
 
 安装完成后输出浏览器地址、SSH 地址、仓库 URL 模板与卸载命令。
 
@@ -69,7 +98,7 @@ rm -f ~/.local/bin/tea
 
 | 环节 | 需要公网 | 说明 |
 |---|---|---|
-| 安装（镜像、SQLite） | 否 | 镜像随离线包 |
+| 安装（镜像、PostgreSQL 连接） | 否 | 镜像随离线包；PG 连接需预先可用 |
 | job 镜像 | 否 | 随包预置 |
 | actions/checkout 等 action | 默认是 | 受限出口可把 [actions] DEFAULT_ACTIONS_URL 指向内网镜像 |
 | 模型 API | 是 | 私有化不等于完全离线 |
@@ -88,4 +117,6 @@ bash <数据目录>/install-git.sh uninstall
 
 ## 环境变量
 
-GIT_DATA_DIR / GIT_HTTP_PORT / GIT_SSH_PORT / GIT_HOST_ADDR / GIT_ADMIN_USER / GIT_ADMIN_PASSWORD / GIT_ADMIN_EMAIL / GITEA_IMAGE / RUNNER_IMAGE / GIT_JOB_IMAGE / GIT_PROJECT / GIT_NETWORK。
+GIT_DATA_DIR / GIT_HTTP_PORT / GIT_SSH_PORT / GIT_HOST_ADDR / GIT_ADMIN_USER / GIT_ADMIN_PASSWORD / GIT_ADMIN_EMAIL / GITEA_IMAGE / RUNNER_IMAGE / GIT_JOB_IMAGE / GIT_PROJECT / GIT_NETWORK / GIT_DB_HOST / GIT_DB_PORT / GIT_DB_NAME / GIT_DB_USER / GIT_DB_PASSWORD / GIT_DB_SSL_MODE / GIT_DB_NETWORK / GIT_OIDC_NAME / GIT_OIDC_CLIENT_ID / GIT_OIDC_CLIENT_SECRET / GIT_OIDC_DISCOVERY_URL。
+
+`GIT_OIDC_*` 全部提供时，安装器会执行一次 `gitea admin auth add-oauth`；已存在同名登录源时跳过。

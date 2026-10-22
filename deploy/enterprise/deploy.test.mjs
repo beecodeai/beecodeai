@@ -883,3 +883,54 @@ test('--attachment-volume persists the chosen volume across upgrades', (t) => {
   assert.doesNotMatch(upgrade.stdout, /Migrating attachment volume/)
 })
 
+
+test('--with-gitea rejects external PostgreSQL before touching Docker', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  const envFile = writeExternalEnv(root, {
+    BEECODEAI_SERVER_DATABASE_URL: 'postgresql://app:pw@db:5432/beecodeai',
+  })
+
+  const result = run(
+    pkg,
+    ['install', ...externalArgs(root, envFile, ['--with-gitea'])],
+    dockerEnv(docker, {}),
+  )
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /--with-gitea currently requires bundled PostgreSQL/)
+  assert.equal(calls(docker), '')
+})
+
+test('--with-gitea rejects a Gitea port that collides with the Server port', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+
+  const result = run(
+    pkg,
+    ['install', ...baseArgs(root), '--with-gitea', '--gitea-http-port', port],
+    dockerEnv(docker, {}),
+  )
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /--gitea-http-port must differ from --port/)
+  assert.equal(calls(docker), '')
+})
+
+test('--with-gitea rejects an https public URL instead of generating an unreachable Gitea URL', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+
+  const result = run(
+    pkg,
+    ['install', ...baseArgs(root), '--with-gitea', '--public-url', 'https://example.test:19630'],
+    dockerEnv(docker, {}),
+  )
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /--with-gitea currently requires an http public URL/)
+  assert.equal(calls(docker), '')
+})
