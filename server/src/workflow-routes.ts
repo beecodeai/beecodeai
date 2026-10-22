@@ -209,7 +209,7 @@ export async function applyWorkflow(
       } else if (ownerForm) {
         // owner / 父任务退回 = 任务级 workflow_action，无指针；按钮矩阵只在验收阶段。
         if (!isStageAllowed('reject', task.workflowStage))
-          throw new RpcError('InvalidParams', '退回实施只能在验收阶段执行')
+          throw new RpcError('InvalidWorkflowTransition', '退回实施只能在验收阶段执行')
         eventType = 'workflow_action'
       } else {
         throw new RpcError('PermissionDenied', reviewerDenied(action))

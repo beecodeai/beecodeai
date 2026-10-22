@@ -181,10 +181,10 @@ describe('v14 阶段转移', () => {
     expect(await stage()).toBe('developing')
   })
 
-  it('owner reject：discussing / developing 400；acceptance → developing', async () => {
+  it('owner reject：discussing / developing 409；acceptance → developing', async () => {
     for (const initial of ['discussing', 'developing'] as const) {
       await setStage(initial)
-      expect((await ownerAction('reject')).response.status).toBe(400)
+      expect((await ownerAction('reject')).response.status).toBe(409)
       expect(await stage()).toBe(initial)
     }
     await setStage('acceptance')
