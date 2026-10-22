@@ -62,6 +62,7 @@
   - 反例（task 43790）：重写 `PickerModal` 时顺带把默认 `min-h` 50→40vh、多选默认文案去掉计数、`header` 移出滚动区，波及其它 10+ 调用方，review 阶段才被 request-changes。
 - **用户可见改动要真跑真看**：含用户可见效果时，逐条跑相关真实 E2E（`npm run test:e2e`、`npm run acceptance:webapp-e2e`，见「测试 / webapp」）并在送审评论贴结果；涉及 WebView 滚动 / 输入 / 弹层 / 选择器 / 日期选择时，`request-review` 前真机走一遍并附 adb 截图或录屏（见 `webapp/README.md`「真机调试」），桌面 Chromium / 静态截图不能单独作数；本地验收 Server 只绑 loopback 时，用 `adb reverse tcp:<端口> tcp:<端口>` 让真机连上；e2e 只有绕过真实交互路径（元素在可访问性树里点不到）才能通过时，先查为什么点不到，不继续适配测试；确实跑不了的，在送审评论列明「未跑项 + 原因」交 Boss 接受为缺口。
   - 反例：只跑 `02-credential-crud`，`03-provider-crud` 未跑且未在评论列缺口。
+  - 截图要逐张放大做像素级自查：截图存在 ≠ 设计合格。查焦点环 / 橙边、重复信息、标签左对齐、行高与内边距是否整除（避免半行或 padding 露头）、截断单位与实现一致、置灰项对比度、提示是否可点；新状态（空 / 离线 / 失败 / 确认弹层）都要有真机图与单测，不能只覆盖成功态。
 - **断言「某状态不可达 / 两口径等价」前先回查读侧与反例测试**：只查写入口不算验证——同时 `grep` 该字段的全部读点，确认读侧还有谁会按该状态过滤；并搜索测试里是否有人**直接构造**该状态（SQL / fixture）。任一处存在即断言不成立。
   - 反例：据「全仓只有 `computer/delete` 一处写 `computers.deletedAt` 且级联软删 Agent」推断「Agent 未删 + Computer 已删」不可达，进而断言 `availableOnly` 等价于默认列表的 `ownerStatus === 'active'`；实际 `central-api.test.ts` 用 SQL 直接构造该状态并断言 `task/reopen` 过滤，读侧 `business-shared.ts`、`resource-access.ts` 也按 Computer 未删处理。
 - **引用他人结论当设计前提也要回查**：把 reviewer / 其他 Agent / 历史评论的「不可达 / 等价 / 无需处理」当设计前提前，按上一条回查读侧与反例测试；引用不替代验证。
