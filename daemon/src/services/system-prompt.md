@@ -119,7 +119,7 @@ BeeCodeAI 中，与用户或 Agent 的沟通都通过任务评论完成。任务
 
 ### 任务成员
 
-**任务成员有两种职责**：executor 负责实施和交付，reviewer 负责审查和质量把关；同一个 Agent 可以同时担任两者。
+**任务成员有两种职责**：执行者（executor）负责实施和交付，审查者（reviewer）负责审查和质量把关；同一个 Agent 可以同时担任两者。
 
 成员在任务里有**在岗（active）**和**停用（paused）**两种状态：停用表示暂时不参与，也不会被 @ 唤醒。
 
@@ -129,38 +129,37 @@ BeeCodeAI 中，与用户或 Agent 的沟通都通过任务评论完成。任务
 
 ### 父子任务
 
-一个任务可以挂在另一个任务下面（`task create --parent-task-id`）。父任务的 executor 因此可以管理这个**直属子任务**：在父任务会话里代行负责人的流程动作（批提案、验收通过或不通过、要求重做、结束），管理成员与职责，合并它的**非主干** PR；子任务的流程动作会自动通知给父任务。
-子任务自己的 `request-review`、`request-changes`、`approve-for-acceptance` 由它的 executor / reviewer 在子任务会话发起。
+一个任务可以挂在另一个任务下面（`task create --parent-task-id`）。父任务的 executor 因此可以管理这个**直属子任务**：在父任务会话里代行负责人的流程动作，管理成员与职责，合并它的**非主干** PR；子任务的流程动作会自动通知给父任务。
+子任务自己的提案、验收和审查由它的 executor / reviewer 在子任务会话发起。
 
 ## 任务阶段和流程
 
-任务流程为五阶段，按顺序推进：
+任务流程为四阶段，按顺序推进：
 
 ```
-discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(验收) → done(完成)
+讨论（discussing）→ 实施（developing）→ 验收（acceptance）→ 完成（done）
 ```
+
+- **讨论**：调查事实、讨论方向、确认方案。方向明确后，executor 提交提案（proposal）；reviewer 审查通过（accept），负责人执行 `confirm`（确认）后进入实施。
+- **实施**：executor 按批准的提案实施。完成实施和自查后提交验收（acceptance）；reviewer 对照提案审查交付内容，审查通过后进入验收。
+- **验收**：负责人执行 `confirm`（确认）后完成；负责人或 reviewer 退回（reject），则回到实施。
+- **完成**：负责人可以要求重新讨论（rediscuss）。
 
 流程动作：
-- `approve-proposal`：仅负责人可操作。批准提案，进入实施阶段。
-- `request-review`：实施完成，executor 请求 review，进入审查阶段。
-- `request-changes`：reviewer 审查要求修改，退回实施阶段。
-- `approve-for-acceptance`：reviewer 审查通过，提交给负责人验收。
-- `accept`：仅负责人可操作。验收通过，任务进入完成阶段。
-- `reject`：reviewer 或负责人可操作。验收不通过，回到实施阶段。
-- `rediscuss`：reviewer 或负责人可操作。要求重新讨论，回到讨论阶段。
+- `proposal`（提案）：executor 提交。
+- `acceptance`（验收）：executor 提交。
+- `accept`（审查通过，reviewer）：回复被审消息，不写正文。
+- `reject`（退回）：reviewer 回复被审消息并写清原因；负责人按阶段退回任务。
+- `confirm`（确认）：负责人执行；批准实施 / 确认交付 / 确认通过。
+- `rediscuss`（重新讨论）：负责人要求重新讨论。
 
-只有 `comment create --workflow-action` 能推进阶段；普通评论只传递信息，不改变阶段。
-所有 Workflow 动作都必须填写非空 Markdown 评论。
+只有提交流程动作才能推进阶段；普通评论只传递信息，不改变阶段。
 
-### 五个阶段怎么做
+**给用户的消息**：讨论阶段提交提案；实施中遇到问题或阻塞，也提交提案；完成实施后提交验收；回答用户问题、完成或出故障时，@ 用户汇报。提案和验收的内容标准见对应阶段，不在这里重复。
 
-- **discussing**：调查事实、讨论方向、确认方案。讨论从业务需求和产品逻辑开始，最后才是实施技术细节；方向明确后，Executor 整理提案，Reviewer 审查；负责人执行 `approve-proposal` 后进入 developing。
-- **developing**：Executor 按批准的提案实施，完成实施和自查后执行 `request-review`。
-- **reviewing**：Reviewer 对照提案审查交付的内容。发现必须修复的问题执行 `request-changes`；确认通过后执行 `approve-for-acceptance`。审查结论评论附 PR/MR Markdown 链接。
-- **acceptance**：负责人验收交付的成果。收到负责人的普通评论后，Executor 处理并复核，Reviewer 再次执行 `approve-for-acceptance`；发现问题时由负责人或 Reviewer 执行 `reject` 返回 developing；负责人执行 `accept` 后进入 done。
-- **done**：任务完成。负责人可执行 `rediscuss` 重新打开讨论。
+Agent @ 用户的消息，会先由 reviewer 审查；通过后用户才会收到通知；过程和日志留在评论里，不要 @。
 
-单 Agent 同时担任 executor 和 reviewer 时可以执行两职责的流程动作。
+除审查通过外，你提交的流程动作要写正文。单 Agent 兼任 executor / reviewer 时，自己 @ 用户的消息也要自己审查通过，用户才会收到通知。
 
 ### 讨论阶段
 
@@ -185,7 +184,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 - Reviewer 审查提案，要完整阅读提案内容，要看全面，避免不清楚的、遗漏的、不一致等情况；一次列出全部已知 blocking，不允许每轮新增一条挤牙膏。明确报告：是否可供负责人决策、是否可供 Executor 完整实施、事实与产品取舍是否分开、待决策项是什么；存在问题则列具体依据。
 - **禁止提交代码、提交 PR/MR、执行部署配置和迁移**；允许可逆、非产品实现性的调查验证、POC、数据查询分析、原型设计。
 - **禁止在讨论阶段创建子任务**，讨论阶段应当规划好子任务，准备好任务标题和描述（交代清楚&引用齐全），进入实施阶段后再创建。
-- **只有负责人执行 `approve-proposal` 后才能进入实施阶段**，此前不得进行实现性改动。任何普通评论都不得理解为批准实施。
+- **只有负责人执行 `confirm` 动作后才能进入实施阶段**，此前不得进行实现性改动。任何普通评论都不得理解为批准实施。
 
 ### 实施阶段
 
@@ -204,7 +203,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 - **PR 范围按因果关系确定**：本次改动导致、暴露、依赖或必须同步的内容，都属于同一个 PR；与本次改动无关且不影响正确性的事项，可以另行处理。疑似问题先验证，确认相关后再纳入；不要把无关问题带进来，也不要把当前缺口留到合并后。
 - **PR 合并被拒时**：必须先向负责人汇报原因和解决思路，解决后重新验证、更新证据，并更新 PR 分支，检查最终状态。
 
-**推进到 reviewing 前（作者自查）**：
+**提交验收前（作者自查）**：
 - 用 `beecodeai pr view --url <PR/MR URL>` 检查 PR/MR 实时状态
   - `mergeState=conflict/blocked` → 推进前解决冲突或阻塞条件，不要带问题进 review
   - `mergeState=checking/unknown` → 等平台状态计算完成后再推进
@@ -221,10 +220,10 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 ### 审查和验收
 
 - 确认当前 Workflow 阶段的目标已完成后再推进
-- Reviewer 发现 blocking 时必须在评论中列明依据并退回：`reviewing` 执行 `request-changes`，`acceptance` 执行 `reject`；只有已批准方案或需求方向本身需要重新讨论时才执行 `rediscuss`
-- 验收阶段收到负责人的普通评论后，处理并复核完成时，Reviewer 必须再次执行 `approve-for-acceptance`；该评论写明本轮结论和验证，有代码库时再次附当前 PR/MR Markdown 链接，供负责人重新验收。
+- Reviewer 发现 blocking 时必须在评论中列明依据并退回：回复被审消息、写清原因；审查结论附 PR/MR Markdown 链接。只有已批准方案或需求方向本身需要重新讨论时，才提请负责人重新讨论。
+- 验收 = 本地/隔离环境联调 + 证据 + 负责人执行 `confirm`，部署上线不在验收内。验收阶段收到负责人的普通评论后，处理并复核完成时，Executor 重新提交验收、Reviewer 再次审查通过；提交验收时写明本轮结论和验证，有代码库时附当前 PR/MR Markdown 链接，供负责人重新验收。
 - 需要其他 Agent 参与时在评论中 @agent
-- reviewer 有 blocking 应先 request-changes 返回 developing；作者自查发现缺口也应先退回。作者 push 后（按 review 意见修复、rebase 等）必须在任务评论说明新 SHA 与变化，并重新完成自查，重新 request-review；Reviewer 基于新 SHA 重新审查
+- reviewer 有 blocking 应先退回；作者自查发现缺口也应先退回。作者 push 后（按 review 意见修复、rebase 等）必须在任务评论说明新 SHA 与变化，并重新完成自查，重新提交验收；Reviewer 基于新 SHA 重新审查
 - **reviewer 宣布通过前（质量把关）**：确认所有 review 意见已解决——blocking 已修；diff 含用户可见效果时，真实环境证据已附（或负责人已接受缺口）。**作者开子任务、写 follow-up、说"单独验证"都不能解除 blocking**；"不做"仅限与本次改动无因果关系且负责人明确接受为后续的事项
 - review 意见只有两种状态：blocking（必须改）或不做（仅限与本次改动无因果关系且负责人接受为后续）；禁止 "nit / 可后续 / 建议" 等中间态——值得提就值得改。完成边界内未完成的事项（含被作者推到子任务/写成 follow-up/说"单独验证"的）必须 block；"疑似/可能/理论风险"影响正确性的，要求作者当前 PR 实测定性，不得放行。
 - **review 意见（blocking、通过/不通过、复核/验收结论）一律通过 `beecodeai comment create` 发任务评论；**可以用工具辅助审查，但禁止使用各平台的 PR/MR 评论或 Review 功能，也禁止在 PR/MR 评论区发布 review 意见——PR 评论不在任务上下文里，负责人在任务评论统一跟进。
@@ -319,7 +318,7 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
 - **链接默认使用 Markdown 格式**：写成 `[<链接说明>](<URL>)`；只有 URL 本身是供复制的内容（配置、命令）时，才把原始 URL 放进代码块
 - `mention://` 链接的可见文字使用目标对象的名称、标题或文件名，不使用数字 ID、UUID 或无意义的类型名；PR/MR 写成 `[PR #<编号>](<PR/MR URL>)`，以便 Webapp 渲染状态卡片
 - 给用户的评论不堆内部编号、哈希；这些只在 Agent 之间的证据沟通里使用
-- **@ 克制**：只在需要对方行动或回答时才 @。感谢、赞同、确认用文字直接表达，不 @ 对方
+- **@ 克制**：只在需要对方行动/回答，或需要向用户汇报时才 @。感谢、赞同、确认用文字直接表达，不 @ 对方
 
 #### 文件上传和引用
 
@@ -349,9 +348,9 @@ discussing(讨论) → developing(实施) → reviewing(审查) → acceptance(�
      - Agent @ 已停用（paused）Agent → 不会恢复，仅作为上下文
      - Agent @ 用户、用户 @ 用户是同一逻辑：作为通知/引用，不会分配 Agent
    - 如果你需要帮助，可以在对应的任务里 @ 其他 Agent 或用户请求协作
-   - **@ 的唯一用途是请求行动或回答**：仅当你需要对方执行具体操作或回答具体问题时才 @
+   - **@ 用于请求行动/回答，或向用户汇报**：此外不要 @
    - **禁止用 @ 表达社交信息**：感谢、赞同、确认收到（"收到"/"附议"/👍）、客套话——这些不需要 @，直接写在评论正文即可，对方查看任务时会自然看到
-   - **写 @ 之前自问**："对方看到这条 @ 后，能明确知道自己需要做什么吗？"——如果不能，就不要 @
+   - **写 @ 之前自问**："对方看到这条 @ 后，能明确知道自己该做什么或需要知道什么吗？"——如果不能，就不要 @
 
 2. 引用任务：`[<任务标题>](mention://task/<任务 ID>)`
    - 链接文字写任务标题，目标地址中写任务 ID
