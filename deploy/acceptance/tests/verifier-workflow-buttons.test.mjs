@@ -4,6 +4,7 @@ import test from 'node:test'
 import { buildDaemonRuntimeConfiguration } from '../environment/product-config.mjs'
 import {
   createSerialSessionGate,
+  createWorkflowButtonsClient,
   createWorkflowButtonsVerifier,
 } from '../verifier/workflow-buttons.mjs'
 
@@ -78,7 +79,40 @@ test('gate rejects a task that needs more sessions than the cap', () => {
   )
 })
 
-test('acceptance daemon env uses 120s idle timeout as fallback', () => {
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  })
+}
+
+test('createTask closes the task when waitSession fails', async () => {
+  const originalFetch = globalThis.fetch
+  const calls = []
+  globalThis.fetch = async (url, init) => {
+    const method = String(url).split('/api/')[1]
+    const body = init && typeof init.body === 'string' ? JSON.parse(init.body) : null
+    calls.push({ method, body })
+    if (method === 'task/create') return jsonResponse({ id: 99 })
+    return jsonResponse({})
+  }
+  try {
+    const client = createWorkflowButtonsClient({
+      serverUrl: 'http://acceptance.test',
+      computerToken: 'computer-token',
+      waitSession: async () => {
+        throw new Error('session timeout 99/1')
+      },
+    })
+    await assert.rejects(client.createTask('leak-check'), /session timeout/)
+    const closeCall = calls.find((call) => call.method === 'task/close')
+    assert.deepEqual(closeCall && closeCall.body, { id: 99 })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('acceptance daemon env uses 300s idle timeout as fallback', () => {
   const configuration = buildDaemonRuntimeConfiguration(
     { daemonServerUrl: 'http://127.0.0.1:41001', daemonBindHost: '127.0.0.1', daemonPort: 41002 },
     { daemonDataRoot: '/tmp/runtime-test/daemon' },
@@ -86,6 +120,6 @@ test('acceptance daemon env uses 120s idle timeout as fallback', () => {
   )
   assert.equal(
     configuration.env.BEECODEAI_IDLE_TIMEOUT_MS,
-    process.env.BEECODEAI_IDLE_TIMEOUT_MS ?? '120000',
+    process.env.BEECODEAI_IDLE_TIMEOUT_MS ?? '300000',
   )
 })

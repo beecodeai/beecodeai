@@ -21,10 +21,10 @@ test('leaves HOME and PATH to the acceptance host environment', () => {
   assert.equal(Object.hasOwn(configuration.env, 'HOME'), false)
   assert.equal(Object.hasOwn(configuration.env, 'PATH'), false)
   assert.equal(configuration.env.BEECODEAI_DIR, '/tmp/runtime-test/daemon')
-  // 兜底：验收环境默认短 idle；宿主显式设置时透传。
+  // 兜底：验收环境默认 5 分钟 idle；宿主显式设置（如自动场景 120000）时透传。
   assert.equal(
     configuration.env.BEECODEAI_IDLE_TIMEOUT_MS,
-    process.env.BEECODEAI_IDLE_TIMEOUT_MS ?? '120000',
+    process.env.BEECODEAI_IDLE_TIMEOUT_MS ?? '300000',
   )
   assert.deepEqual(configuration.config, {
     computerId: 42,

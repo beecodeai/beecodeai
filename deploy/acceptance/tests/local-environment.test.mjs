@@ -127,7 +127,7 @@ test('runtime configuration and ready marker use one network value set', () => {
       HOST: '127.0.0.1',
       PORT: '20002',
       BEECODEAI_PORT: '20002',
-      BEECODEAI_IDLE_TIMEOUT_MS: process.env.BEECODEAI_IDLE_TIMEOUT_MS ?? '120000',
+      BEECODEAI_IDLE_TIMEOUT_MS: process.env.BEECODEAI_IDLE_TIMEOUT_MS ?? '300000',
     },
   })
   const databaseName = buildDatabaseName('acceptance')

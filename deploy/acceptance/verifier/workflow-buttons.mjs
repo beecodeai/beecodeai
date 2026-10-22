@@ -65,7 +65,7 @@ export function createCaseRecorder() {
 
 /**
  * runCase：创建 task（2 Agent）→ 跑 case → finally 关闭 task。
- * 关闭是主修复；daemon 的 120s idle 只是兜底。
+ * 关闭是主修复；daemon 的 5 分钟 idle 只是兜底。
  */
 export function createWorkflowButtonsVerifier(dependencies) {
   const client = dependencies.client
@@ -94,6 +94,8 @@ export function createWorkflowButtonsClient(options) {
   let humanId = 1
   let humanName = 'Acceptance Admin'
   let repoId = 1
+  // 测试可注入 waitSession 模拟超时；生产走默认实现。
+  const waitSessionImpl = options.waitSession ?? waitSession
 
   async function post(method, params, headers = {}) {
     const response = await fetch(serverUrl + '/api/' + method, {
@@ -169,21 +171,27 @@ export function createWorkflowButtonsClient(options) {
   async function createTask(title, taskParentId) {
     const task = await human('task/create', { repoId, title })
     const taskId = task.id
-    if (taskParentId) await human('task/setParent', { id: taskId, parentTaskId: taskParentId })
-    await human('comment/create', {
-      taskId,
-      content: '',
-      agentChanges: [
-        { action: 'assign_agent', agentId: 1 },
-        { action: 'assign_agent', agentId: 2 },
-        { action: 'assign_role', role: 'executor', toAgentId: 1 },
-        { action: 'assign_role', role: 'reviewer', toAgentId: 2 },
-      ],
-    })
-    return {
-      taskId,
-      executorSessionId: await waitSession(taskId, 1),
-      reviewerSessionId: await waitSession(taskId, 2),
+    // task/create 已成功：后续任一步失败都必须关闭 task，否则 task + 2 个 session 会泄漏。
+    try {
+      if (taskParentId) await human('task/setParent', { id: taskId, parentTaskId: taskParentId })
+      await human('comment/create', {
+        taskId,
+        content: '',
+        agentChanges: [
+          { action: 'assign_agent', agentId: 1 },
+          { action: 'assign_agent', agentId: 2 },
+          { action: 'assign_role', role: 'executor', toAgentId: 1 },
+          { action: 'assign_role', role: 'reviewer', toAgentId: 2 },
+        ],
+      })
+      return {
+        taskId,
+        executorSessionId: await waitSessionImpl(taskId, 1),
+        reviewerSessionId: await waitSessionImpl(taskId, 2),
+      }
+    } catch (error) {
+      await human('task/close', { id: taskId }).catch(() => {})
+      throw error
     }
   }
 
@@ -222,7 +230,7 @@ export function createWorkflowButtonsClient(options) {
     upload,
     login,
     selectFirstRepo,
-    waitSession,
+    waitSession: waitSessionImpl,
     createTask,
     closeTask,
     stageOf,
