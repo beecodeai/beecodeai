@@ -106,7 +106,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
 
   async view(ref: ResolvedPullRequestUrl): Promise<PullRequestSnapshot> {
     const binary = this.requireBinary()
-    const options = { env: { ...process.env, GITLAB_HOST: ref.host, NO_COLOR: '1' } }
+    const options = { env: { GITLAB_HOST: ref.host, NO_COLOR: '1' } }
     const changeSummary = this.changeSummary(binary, ref, options)
     const gitlab = await settleTransient({
       initial: await this.readView(binary, ref, options),
@@ -163,7 +163,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
       await this.dependencies.command(
         this.requireBinary(),
         ['mr', 'view', String(ref.number), '--repo', ref.repositoryPath, '--output', 'json'],
-        { env: { ...process.env, GITLAB_HOST: ref.host, NO_COLOR: '1' } },
+        { env: { GITLAB_HOST: ref.host, NO_COLOR: '1' } },
       ),
     )
     return {
@@ -184,7 +184,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
         '--yes',
         '--auto-merge=false',
       ],
-      { env: { ...process.env, GITLAB_HOST: ref.host, NO_COLOR: '1' } },
+      { env: { GITLAB_HOST: ref.host, NO_COLOR: '1' } },
     )
   }
 
@@ -206,7 +206,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
     ]
     if (input.draft) args.push('--draft')
     const result = await this.dependencies.command(this.requireBinary(), args, {
-      env: { ...process.env, GITLAB_HOST: input.host, NO_COLOR: '1' },
+      env: { GITLAB_HOST: input.host, NO_COLOR: '1' },
     })
     return { canonicalUrl: extractCreatedPullRequestUrl(result, 'gitlab') }
   }
@@ -235,7 +235,7 @@ export class GitlabPullRequestAdapter implements PullRequestPlatformAdapter {
     if (input.createdBefore !== undefined)
       args.push('--created-before', normalizeListInstant(input.createdBefore))
     const result = await this.dependencies.command(this.requireBinary(), args, {
-      env: { ...process.env, GITLAB_HOST: input.host, NO_COLOR: '1' },
+      env: { GITLAB_HOST: input.host, NO_COLOR: '1' },
     })
     const items = parseCommandJsonArray(result).map(gitlabListItem)
     return { items, hasMore: items.length >= input.limit }

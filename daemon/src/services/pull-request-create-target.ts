@@ -1,6 +1,6 @@
 import { readGitCommand } from './git-command'
 import { PullRequestCommandError, type PullRequestPlatform } from './pull-request-adapter-types'
-import { resolvePlatformForHost } from './pull-request-platform'
+import { resolvePullRequestPlatform } from './pull-request-platform'
 
 const GIT_READ_TIMEOUT_MS = 15_000
 
@@ -69,7 +69,7 @@ export async function resolveCreateTarget(
     dependencies.readHead ??
     ((dir: string) => readGitValue(dir, ['rev-parse', '--abbrev-ref', 'HEAD']))
   const readBase = dependencies.readBase ?? readDefaultBranch
-  const resolvePlatform = dependencies.resolvePlatform ?? resolvePlatformForHost
+  const resolvePlatform = dependencies.resolvePlatform ?? resolvePullRequestPlatform
 
   const remote = await readRemote(workdir)
   const identity = remote ? parseGitRemote(remote) : null

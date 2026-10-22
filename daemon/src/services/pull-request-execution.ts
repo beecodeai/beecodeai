@@ -1,4 +1,8 @@
+import { getBeecodeaiDir } from '../env-config'
 import { RpcError } from '../errors'
+import { readGitCommand } from './git-command'
+import { getLoginEnvironment } from './login-shell'
+import type { PullRequestCliTool } from './pull-request-adapter-types'
 import {
   createPullRequestAdapterRegistry,
   type PullRequestAdapterDependencies,
@@ -17,13 +21,28 @@ import {
   type ResolvedPullRequestUrl,
   runPullRequestCommand,
 } from './pull-request-adapters'
-import { type PullRequestCreateTarget, resolveCreateTarget } from './pull-request-create-target'
-import { resolvePlatformForHost } from './pull-request-platform'
+import {
+  type PullRequestCreateTarget,
+  parseGitRemote,
+  resolveCreateTarget,
+} from './pull-request-create-target'
+import {
+  normalizeHostname,
+  readGitlabTokenHost,
+  resolvePlatformForHost,
+  resolvePullRequestPlatform,
+} from './pull-request-platform'
 import { createTeaLoginResolver, resolveTeaCommandCwd } from './pull-request-tea-login'
 
 interface PullRequestExecutionRegistry {
   resolve(ref: ResolvedPullRequestUrl): ResolvedPullRequestAdapter | null
   resolvePlatform(platform: ResolvedPullRequestUrl['platform']): PullRequestPlatformAdapter | null
+}
+
+/** The host the environment GitLab token belongs to; '' means the anchor is the task repo host. */
+export interface PullRequestTokenAnchor {
+  envHost: string
+  tokenHost: string
 }
 
 /** Create request from the CLI/Server: branches are optional and defaulted from the workdir. */
@@ -49,6 +68,8 @@ export interface PullRequestExecutionDependencies {
     host: string,
     cwd: string,
   ) => Promise<{ platform: PullRequestPlatform; host: string }>
+  /** Injectable for tests; defaults to the login environment + workdir remote host. */
+  anchor?: (cwd?: string) => Promise<PullRequestTokenAnchor>
 }
 
 export interface PullRequestExecutionMergeResult {
@@ -59,31 +80,75 @@ export interface PullRequestExecutionMergeResult {
   diagnostic: string | null
 }
 
+const GIT_READ_TIMEOUT_MS = 15_000
+
 export function createPullRequestExecutionOperations(
   dependencies: PullRequestExecutionDependencies,
 ) {
   const command = dependencies.command ?? runPullRequestCommand
-  const buildRegistry = (workdir?: string): PullRequestExecutionRegistry => {
-    const adapterCommand: PullRequestCommand = workdir
-      ? (tool, args, options) => command(tool, args, { ...options, cwd: options?.cwd ?? workdir })
-      : command
+  const anchor = dependencies.anchor ?? readTokenAnchor
+  const buildRegistry = (workdir?: string, stripToken = false): PullRequestExecutionRegistry => {
+    const adapterCommand: PullRequestCommand = (tool, args, options) => {
+      if (!stripToken && workdir === undefined && options === undefined) return command(tool, args)
+      const env = stripToken ? { ...options?.env, ...tokenDeletes(tool) } : options?.env
+      const next: { env?: NodeJS.ProcessEnv; cwd?: string } =
+        env === undefined ? { ...options } : { ...options, env }
+      if (workdir !== undefined) next.cwd = options?.cwd ?? workdir
+      return command(tool, args, next)
+    }
     return (dependencies.createRegistry ?? createPullRequestAdapterRegistry)({
       command: adapterCommand,
       teaLogin: dependencies.teaLogin ?? createTeaLoginResolver(workdir),
       teaCwd: dependencies.teaCwd ?? resolveTeaCommandCwd,
     })
   }
+  const resolvePlatform = dependencies.resolvePlatform ?? resolvePlatformForHost
+
+  /**
+   * Execution-outlet host gate. The environment token is only handed to the host it
+   * belongs to (anchor); any other host must be a known platform or a CLI login.
+   */
+  const resolveAt = async (
+    cwd: string | undefined,
+    ref: ResolvedPullRequestUrl,
+  ): Promise<ResolvedPullRequestAdapter> => {
+    const { envHost, tokenHost } = await anchor(cwd)
+    const isAnchor = normalizeHostname(ref.host) === tokenHost
+    let target: { platform: PullRequestPlatform; host: string }
+    if (isAnchor) {
+      if (envHost !== '' && ref.platform !== 'gitlab')
+        throw new RpcError(
+          'UnsupportedPullRequestPlatform',
+          '该变更所在主机或平台不在目标电脑已登录的代码托管平台中',
+        )
+      target = { platform: ref.platform, host: ref.host }
+    } else {
+      try {
+        target = await resolvePlatform(ref.host, cwd ?? getBeecodeaiDir())
+      } catch (error) {
+        if (!(error instanceof PullRequestCommandError)) throw error
+        // 同一主机匹配多个 CLI 登录时透传 resolver 的可行动文案。
+        if (error.reason === 'invalid_output')
+          throw new RpcError('UnsupportedPullRequestPlatform', error.message)
+        throw new RpcError(
+          'UnsupportedPullRequestPlatform',
+          '该变更所在主机不在目标电脑已登录的代码托管平台中',
+        )
+      }
+    }
+    const resolved = buildRegistry(cwd, !isAnchor).resolve({
+      ...ref,
+      platform: target.platform,
+      host: target.host,
+    })
+    if (!resolved) throw new RpcError('UnsupportedPullRequestPlatform', '不支持的变更链接')
+    return resolved
+  }
   const resolve = async (sessionId: number, ref: ResolvedPullRequestUrl) => {
     const workdir = await dependencies.resolveWorkdir(sessionId)
-    const resolved = buildRegistry(workdir).resolve(ref)
-    if (!resolved) throw new RpcError('UnsupportedPullRequestPlatform', '不支持的变更链接')
-    return resolved
+    return resolveAt(workdir, ref)
   }
-  const resolveGlobal = async (ref: ResolvedPullRequestUrl) => {
-    const resolved = buildRegistry().resolve(ref)
-    if (!resolved) throw new RpcError('UnsupportedPullRequestPlatform', '不支持的变更链接')
-    return resolved
-  }
+  const resolveGlobal = async (ref: ResolvedPullRequestUrl) => resolveAt(undefined, ref)
   const createTarget = dependencies.createTarget ?? resolveCreateTarget
 
   return {
@@ -139,7 +204,11 @@ export function createPullRequestExecutionOperations(
       } catch (error) {
         throw executionError('PullRequestCreateFailed', error)
       }
-      const adapter = buildRegistry(workdir).resolvePlatform(target.platform)
+      const { tokenHost } = await anchor(workdir)
+      const adapter = buildRegistry(
+        workdir,
+        normalizeHostname(target.host) !== tokenHost,
+      ).resolvePlatform(target.platform)
       if (!adapter) throw new RpcError('UnsupportedPullRequestPlatform', '不支持的变更平台')
       try {
         const result = await adapter.create({
@@ -158,14 +227,18 @@ export function createPullRequestExecutionOperations(
     },
     async list(sessionId: number, input: PullRequestListInput): Promise<PullRequestListResult> {
       const workdir = await dependencies.resolveWorkdir(sessionId)
-      const resolvePlatform = dependencies.resolvePlatform ?? resolvePlatformForHost
+      const resolveListPlatform = dependencies.resolvePlatform ?? resolvePullRequestPlatform
       let target: { platform: PullRequestPlatform; host: string }
       try {
-        target = await resolvePlatform(input.host, workdir)
+        target = await resolveListPlatform(input.host, workdir)
       } catch (error) {
         throw executionError('PullRequestListFailed', error)
       }
-      const adapter = buildRegistry(workdir).resolvePlatform(target.platform)
+      const { tokenHost } = await anchor(workdir)
+      const adapter = buildRegistry(
+        workdir,
+        normalizeHostname(target.host) !== tokenHost,
+      ).resolvePlatform(target.platform)
       if (!adapter) throw new RpcError('UnsupportedPullRequestPlatform', '不支持的变更平台')
       try {
         return await adapter.list({ ...input, host: target.host })
@@ -216,6 +289,35 @@ export function createPullRequestExecutionOperations(
         diagnostic: execution.diagnostic,
       }
     },
+  }
+}
+
+/** Keys deleted from the CLI environment so a host-agnostic token cannot reach another host. */
+function tokenDeletes(tool: PullRequestCliTool): Record<string, undefined> {
+  return {
+    GITLAB_TOKEN: undefined,
+    GITLAB_ACCESS_TOKEN: undefined,
+    ...(tool === 'glab' ? { OAUTH_TOKEN: undefined } : {}),
+  }
+}
+
+async function readTokenAnchor(cwd?: string): Promise<PullRequestTokenAnchor> {
+  const environment = await getLoginEnvironment(cwd ?? getBeecodeaiDir()).catch(() => null)
+  const envHost = environment ? normalizeHostname(readGitlabTokenHost(environment)) : ''
+  const workdirHost = cwd === undefined ? null : await readWorkdirHost(cwd)
+  return { envHost, tokenHost: envHost || workdirHost || 'gitlab.com' }
+}
+
+async function readWorkdirHost(workdir: string): Promise<string | null> {
+  try {
+    const raw = await readGitCommand(['config', '--get', 'remote.origin.url'], {
+      cwd: workdir,
+      timeoutMs: GIT_READ_TIMEOUT_MS,
+    })
+    const identity = parseGitRemote(raw)
+    return identity ? normalizeHostname(identity.host) : null
+  } catch {
+    return null
   }
 }
 

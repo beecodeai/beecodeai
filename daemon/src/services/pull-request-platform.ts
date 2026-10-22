@@ -118,6 +118,40 @@ export async function resolvePlatformForHost(
   )
 }
 
+/**
+ * The host an environment GitLab token belongs to. GITLAB_HOST is a bare host;
+ * GITLAB_URI may be a URL. Returns the bare host (port kept) or '' when unset.
+ */
+export function readGitlabTokenHost(environment: Readonly<Record<string, string>>): string {
+  const raw = (environment.GITLAB_HOST ?? environment.GITLAB_URI ?? '').trim()
+  if (raw === '') return ''
+  if (raw.includes('://')) {
+    try {
+      return new URL(raw).host
+    } catch {
+      return ''
+    }
+  }
+  return raw
+}
+
+/**
+ * Resolves the platform for create/list, whose target host is the task repository
+ * host (not an attacker-controlled URL). A host matching the environment GitLab
+ * token host is GitLab without requiring `glab auth login`; everything else keeps
+ * the existing CLI-login based resolution.
+ */
+export async function resolvePullRequestPlatform(
+  host: string,
+  cwd: string,
+): Promise<{ platform: PullRequestPlatform; host: string }> {
+  const environment = await getLoginEnvironment(cwd).catch(() => null)
+  const anchor = environment ? readGitlabTokenHost(environment) : ''
+  if (anchor !== '' && normalizeHostname(host) === normalizeHostname(anchor))
+    return { platform: 'gitlab', host: anchor }
+  return resolvePlatformForHost(host, cwd)
+}
+
 async function readHostsFile(
   path: string,
   parseHosts: (raw: string) => string[],
