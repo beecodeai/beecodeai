@@ -11,6 +11,7 @@ import {
   CONTINUATION_REQUESTED,
   INPUT_CONSUMED,
   SESSION_TERMINATED,
+  SUBAGENT_ACTIVITY_CHANGED,
   TURN_ENDED,
   TURN_STARTED,
   TurnIdAllocator,
@@ -20,6 +21,7 @@ import {
   MessageProjector,
   type ProjectionEffects,
   type SessionTerminalFact,
+  type SubagentActivityChangedFact,
   type TurnEndedFact,
   type TurnStartedFact,
 } from './message-projector'
@@ -95,6 +97,7 @@ function applyTurnStarted(
   cleanup: BufferSinkCleanup,
   _fact: TurnStartedFact,
 ): void {
+  entry.turnActive = true
   if (
     entry.status === 'idle' ||
     entry.status === 'turn-error' ||
@@ -115,12 +118,16 @@ function applyTurnEnded(
   cleanup: BufferSinkCleanup,
   fact: TurnEndedFact,
 ): void {
+  // 主会话 turn 已结束：必须放在任何提前 return 之前，否则 turn-error 分支会留下
+  // turnActive = true，子代理结束后状态回不到 idle。
+  entry.turnActive = false
   // 无论 outcome/中断如何都要记录终态边界；放在 finally 保证排在下面 synthetic-prompt
   // push 之后执行，driver 被唤醒时这些 prompt 已在 TurnQueue 里。
   try {
     if (fact.outcome === 'turn-error') {
-      entry.status = 'turn-error'
-      cleanup.onStatusChange?.(entry.sessionId, 'turn-error')
+      // 有活跃子代理时顶部仍显示「运行中」；错误由结果消息 / onTurnError 呈现。
+      entry.status = entry.subagentActive ? 'turn-running' : 'turn-error'
+      cleanup.onStatusChange?.(entry.sessionId, entry.status)
       cleanup.scheduleIdleTimer?.(entry.sessionId)
       if (fact.errorMessage) {
         cleanup.onTurnError?.(entry.sessionId, {
@@ -131,7 +138,7 @@ function applyTurnEnded(
       return
     }
 
-    entry.status = 'idle'
+    entry.status = entry.subagentActive ? 'turn-running' : 'idle'
     cleanup.onStatusChange?.(entry.sessionId, entry.status)
     cleanup.scheduleIdleTimer?.(entry.sessionId)
 
@@ -172,6 +179,28 @@ function applyTurnEnded(
   } finally {
     cleanup.onTurnEnded?.(entry.sessionId)
   }
+}
+
+/**
+ * 子代理活跃性跃迁：有子代理就不显示空闲（idle / turn-error 都切到运行中）；
+ * 最后一个子代理结束且没有在跑 turn 时回 idle。turn 运行中结束时**不改**状态。
+ */
+function applySubagentActivity(
+  entry: SessionEntry,
+  cleanup: BufferSinkCleanup,
+  fact: SubagentActivityChangedFact,
+): void {
+  entry.subagentActive = fact.active
+  if (fact.active) {
+    if (entry.status === 'idle' || entry.status === 'turn-error') {
+      entry.status = 'turn-running'
+      cleanup.onStatusChange?.(entry.sessionId, entry.status)
+    }
+  } else if (!entry.turnActive && entry.status === 'turn-running') {
+    entry.status = 'idle'
+    cleanup.onStatusChange?.(entry.sessionId, entry.status)
+  }
+  cleanup.scheduleIdleTimer?.(entry.sessionId)
 }
 
 function applyTerminal(
@@ -230,9 +259,10 @@ function createProjectionEffects(
     onTerminal: (fact) => applyTerminal(entry, cleanup, fact),
     onInputConsumed: (fact: InputConsumedFact) =>
       cleanup.onInputConsumed?.(entry.sessionId, fact.inputId),
+    onSubagentActivity: (fact) => applySubagentActivity(entry, cleanup, fact),
     onControlFact: (fact, seq) => {
-      // InputConsumed 是内部回执，不进 Webapp 消息流。
-      if (fact.type !== INPUT_CONSUMED) {
+      // InputConsumed 是内部回执、SubagentActivityChanged 是内部状态信号，都不进 Webapp 消息流。
+      if (fact.type !== INPUT_CONSUMED && fact.type !== SUBAGENT_ACTIVITY_CHANGED) {
         entry.buffer.broadcast({
           sessionId: entry.sessionId,
           seq,
@@ -299,6 +329,12 @@ export function createBufferSink(entry: SessionEntry, cleanup: BufferSinkCleanup
         if (controlFactType(output) === INPUT_CONSUMED) {
           const inputId = (output.raw as { inputId?: unknown } | null)?.inputId
           if (typeof inputId === 'string') cleanup.onInputConsumed?.(entry.sessionId, inputId)
+          return
+        }
+        // 子代理活跃性只驱动会话状态，不依赖 store。
+        if (controlFactType(output) === SUBAGENT_ACTIVITY_CHANGED) {
+          const active = (output.raw as { active?: unknown } | null)?.active === true
+          applySubagentActivity(entry, cleanup, { type: SUBAGENT_ACTIVITY_CHANGED, active })
           return
         }
         // 续跑信号无落点，忽略（该路径不支持合成续跑）。

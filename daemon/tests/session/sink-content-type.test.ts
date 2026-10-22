@@ -33,6 +33,8 @@ function makeEntry(writer: SessionMessageWriter, reader: SessionMessageReader): 
     turnQueue: null as never,
     buffer: new SessionStreamBufferManager().create(48644),
     status: 'idle',
+    turnActive: false,
+    subagentActive: false,
     lastActiveAt: Date.now(),
     lastRuntimeOutputAt: 0,
     runtimeOutputCount: 0,
