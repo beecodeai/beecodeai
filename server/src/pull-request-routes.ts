@@ -444,17 +444,75 @@ async function assertTaskMergeAccess(
     throw new RpcError('PermissionDenied', '你没有权限合并该变更')
 }
 
-async function mayMerge(ctx: Parameters<RpcHandler>[0], baseLabel: string) {
+const DONE_PATCH_MAX_FILES = 3
+const DONE_PATCH_MAX_LINES = 30
+const DONE_PATCH_COUNTED_FIELDS = new Set([
+  'changedFileCount',
+  'deletedFileCount',
+  'addedLineCount',
+  'deletedLineCount',
+])
+
+/**
+ * done 阶段低风险小修复的唯一判定。
+ * 语义范围（测试 / lint / 注释 / 文档笔误 / 失效命令 / 坏链接）由复盘提示词约束；
+ * 这里只校验程序能验证的硬条件，任一不满足即回到负责人合并。
+ */
+async function canMergeDonePatch(
+  ctx: Parameters<RpcHandler>[0],
+  target: OperationTarget,
+  ref: Ref,
+  author: Awaited<ReturnType<typeof resolveRequestAuthor>>,
+): Promise<boolean> {
+  const task = target.task
+  if (task.status !== 'open' || task.workflowStage !== 'done') return false
+  if (author.type !== 'agent') return false
+  if (author.taskId !== task.id || task.reviewerAgentId !== author.id) return false
+
+  const snapshot = await daemonCall(
+    ctx,
+    target,
+    'pullRequest/view',
+    {
+      ...(target.sessionId === undefined ? {} : { sessionId: target.sessionId }),
+      ref,
+    },
+    pullRequestSnapshot,
+  )
+  if (!snapshot.mergeable) return false
+  const summary = snapshot.changeSummary
+  if (summary.status !== 'available') return false
+  if (summary.lowerBoundFields.some((field) => DONE_PATCH_COUNTED_FIELDS.has(field))) return false
+  return (
+    summary.changedFileCount <= DONE_PATCH_MAX_FILES &&
+    summary.deletedFileCount === 0 &&
+    summary.addedLineCount + summary.deletedLineCount <= DONE_PATCH_MAX_LINES
+  )
+}
+
+async function mayMerge(
+  ctx: Parameters<RpcHandler>[0],
+  target: OperationTarget,
+  ref: Ref,
+  status: z.infer<typeof pullRequestStatus>,
+) {
   const author = await resolveRequestAuthor(ctx)
   if (author.type !== 'agent') return
   const [authorTask] =
     author.taskId === null
       ? []
       : await ctx.deps.db.orm.select().from(tasks).where(eq(tasks.id, author.taskId)).limit(1)
-  // 非主干放开（成员/父委派已在上一步校验）；主干需特权执行者。
+  // 非主干放开（成员/父委派已在上一步校验）；主干需特权执行者，或 done 阶段低风险修复。
   const privileged = authorTask !== undefined && isPrivilegedExecutorTask(authorTask, author.id)
-  if (isMain(baseLabel) && !privileged)
-    throw new RpcError('PermissionDenied', `目标分支 ${baseLabel} 需要特权执行者`)
+  if (!isMain(status.base.label) || privileged) return
+  if (status.state === 'open' && (await canMergeDonePatch(ctx, target, ref, author))) return
+  const done = target.task.status === 'open' && target.task.workflowStage === 'done'
+  throw new RpcError(
+    'PermissionDenied',
+    done
+      ? '主干变更需要负责人合并；仅任务完成阶段的低风险小修复可由本任务 reviewer 合并'
+      : `目标分支 ${status.base.label} 需要特权执行者`,
+  )
 }
 
 function requirePullRequestUrl(raw: string): Ref {
@@ -630,7 +688,7 @@ const merge: RpcHandler = async (ctx, raw) => {
     },
     pullRequestStatus,
   )
-  await mayMerge(ctx, status.base.label)
+  await mayMerge(ctx, current, ref, status)
   if (status.state === 'merged') {
     const snapshot = await daemonCall(
       ctx,

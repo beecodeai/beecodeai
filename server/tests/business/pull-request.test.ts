@@ -28,6 +28,11 @@ let mergeCliSucceeded = true
 let mergeCliFailureReason: string | null = null
 let mergeDiagnostic: string | null = null
 let summaryUnavailable = false
+let changedFileCount = 5
+let deletedFileCount = 1
+let addedLineCount = 72
+let deletedLineCount = 9
+let lowerBoundFields: string[] = []
 let daemonFailure:
   | { path: string; status: number; code: string; message: string; data?: unknown }
   | undefined
@@ -48,11 +53,11 @@ const snapshot = () => ({
     : {
         status: 'available',
         commitCount: 2,
-        changedFileCount: 5,
-        deletedFileCount: 1,
-        addedLineCount: 72,
-        deletedLineCount: 9,
-        lowerBoundFields: [],
+        changedFileCount,
+        deletedFileCount,
+        addedLineCount,
+        deletedLineCount,
+        lowerBoundFields,
       },
 })
 beforeEach(async () => {
@@ -67,6 +72,11 @@ beforeEach(async () => {
   mergeDelayMs = 0
   baseLabel = 'feature/base'
   summaryUnavailable = false
+  changedFileCount = 5
+  deletedFileCount = 1
+  addedLineCount = 72
+  deletedLineCount = 9
+  lowerBoundFields = []
   daemonFailure = undefined
   listResult = { items: [], hasMore: false }
   daemon = createServer(async (req, res) => {
@@ -526,6 +536,150 @@ it('opens non-main merges to members and requires privilege for main', async () 
       .filter((path) => path.startsWith('/api/daemon/pullRequest/'))
       .slice(-2),
   ).toEqual(['/api/daemon/pullRequest/status', '/api/daemon/pullRequest/merge'])
+})
+
+const DONE_PATCH_DENIED =
+  '主干变更需要负责人合并；仅任务完成阶段的低风险小修复可由本任务 reviewer 合并'
+
+async function seedDonePatchTask() {
+  await target.client.query(`
+    INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (2,'Agent 2',1,'claude',1,1);
+    INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","createdAt","updatedAt") VALUES (2,1,2,1,'active',1,1);
+    UPDATE "tasks" SET "workflowStage"='done',"executorAgentId"=2,"reviewerAgentId"=1 WHERE "id"=1;
+  `)
+}
+
+it('lets the done-stage reviewer merge a small main-branch patch', async () => {
+  await seedDonePatchTask()
+  baseLabel = 'main'
+  changedFileCount = 2
+  deletedFileCount = 0
+  addedLineCount = 12
+  deletedLineCount = 3
+  calls.length = 0
+
+  const result = await rpc('pullRequest/merge', { taskId: 1, url }, true)
+
+  expect(result.response.status).toBe(200)
+  expect(result.body.outcome).toBe('merged')
+  expect(calls.map((c) => c.path)).toEqual([
+    '/api/daemon/pullRequest/status',
+    '/api/daemon/pullRequest/view',
+    '/api/daemon/pullRequest/merge',
+  ])
+  expect(
+    await target.one(
+      `SELECT count(*)::int AS n FROM "taskEvents" WHERE "type"='pull_request_merged'`,
+    ),
+  ).toEqual({ n: 1 })
+})
+
+it('keeps a done-stage patch with too many files with the owner', async () => {
+  await seedDonePatchTask()
+  baseLabel = 'main'
+  changedFileCount = 4
+  deletedFileCount = 0
+  addedLineCount = 10
+  deletedLineCount = 2
+  calls.length = 0
+
+  const result = await rpc('pullRequest/merge', { taskId: 1, url }, true)
+
+  expect(result.response.status).toBe(403)
+  expect(result.body).toMatchObject({ code: 'PermissionDenied', message: DONE_PATCH_DENIED })
+  expect(calls.map((c) => c.path)).toEqual([
+    '/api/daemon/pullRequest/status',
+    '/api/daemon/pullRequest/view',
+  ])
+})
+
+it('keeps a done-stage patch with too many changed lines with the owner', async () => {
+  await seedDonePatchTask()
+  baseLabel = 'main'
+  changedFileCount = 1
+  deletedFileCount = 0
+  addedLineCount = 20
+  deletedLineCount = 11
+  calls.length = 0
+
+  const result = await rpc('pullRequest/merge', { taskId: 1, url }, true)
+
+  expect(result.response.status).toBe(403)
+  expect(result.body).toMatchObject({ code: 'PermissionDenied', message: DONE_PATCH_DENIED })
+})
+
+it('keeps a done-stage patch that deletes a file with the owner', async () => {
+  await seedDonePatchTask()
+  baseLabel = 'main'
+  changedFileCount = 2
+  deletedFileCount = 1
+  addedLineCount = 5
+  deletedLineCount = 0
+  calls.length = 0
+
+  const result = await rpc('pullRequest/merge', { taskId: 1, url }, true)
+
+  expect(result.response.status).toBe(403)
+  expect(result.body).toMatchObject({ code: 'PermissionDenied', message: DONE_PATCH_DENIED })
+})
+
+it('fails closed when done-stage patch statistics are unavailable or lower bounds', async () => {
+  await seedDonePatchTask()
+  baseLabel = 'main'
+  changedFileCount = 2
+  deletedFileCount = 0
+  addedLineCount = 5
+  deletedLineCount = 0
+
+  lowerBoundFields = ['addedLineCount']
+  calls.length = 0
+  let result = await rpc('pullRequest/merge', { taskId: 1, url }, true)
+  expect(result.response.status).toBe(403)
+  expect(result.body).toMatchObject({ code: 'PermissionDenied', message: DONE_PATCH_DENIED })
+  expect(calls.map((c) => c.path)).toEqual([
+    '/api/daemon/pullRequest/status',
+    '/api/daemon/pullRequest/view',
+  ])
+
+  summaryUnavailable = true
+  calls.length = 0
+  result = await rpc('pullRequest/merge', { taskId: 1, url }, true)
+  expect(result.response.status).toBe(403)
+  expect(result.body).toMatchObject({ code: 'PermissionDenied', message: DONE_PATCH_DENIED })
+  expect(calls.map((c) => c.path)).toEqual([
+    '/api/daemon/pullRequest/status',
+    '/api/daemon/pullRequest/view',
+  ])
+})
+
+it('does not let the done-stage executor merge its own patch', async () => {
+  await seedDonePatchTask()
+  baseLabel = 'main'
+  changedFileCount = 2
+  deletedFileCount = 0
+  addedLineCount = 5
+  deletedLineCount = 0
+  calls.length = 0
+
+  const result = await rpc('pullRequest/merge', { taskId: 1, url }, 2)
+
+  expect(result.response.status).toBe(403)
+  expect(result.body).toMatchObject({ code: 'PermissionDenied', message: DONE_PATCH_DENIED })
+  expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pullRequest/status'])
+})
+
+it('keeps the original main-branch denial outside the done stage', async () => {
+  baseLabel = 'main'
+  calls.length = 0
+
+  const result = await rpc('pullRequest/merge', { taskId: 1, url }, true)
+
+  expect(result.response.status).toBe(403)
+  expect(result.body).toMatchObject({
+    code: 'PermissionDenied',
+    message: '目标分支 main 需要特权执行者',
+  })
+  expect(calls.map((c) => c.path)).toEqual(['/api/daemon/pullRequest/status'])
 })
 
 it('short-circuits an already merged pull request with a single status and view round trip', async () => {
