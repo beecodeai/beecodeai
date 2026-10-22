@@ -1,9 +1,11 @@
-import { mkdtempSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { RpcError } from '../../src/errors'
+import { getLoginEnvironment } from '../../src/services/login-shell'
 import type {
   PullRequestCommand,
   ResolvedPullRequestUrl,
@@ -678,6 +680,150 @@ describe('H6 attacker host', () => {
       expect(requests).toEqual([])
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()))
+      if (previousHome === undefined) delete process.env.HOME
+      else process.env.HOME = previousHome
+    }
+  })
+})
+describe('pull request anchor evidence', () => {
+  const ref: ResolvedPullRequestUrl = {
+    platform: 'gitlab',
+    host: 'gitlab.company.test',
+    repositoryPath: 'acme/repo',
+    number: 7,
+    canonicalUrl: 'https://gitlab.company.test/acme/repo/-/merge_requests/7',
+  }
+  const okResult = {
+    succeeded: true,
+    exit_code: 0,
+    stdout: '{}',
+    stderr: '',
+    diagnostic: null,
+  }
+  const statusResult = { state: 'open' as const, base: { label: 'main' } }
+  const anchorA = async () => ({ envHost: 'gitlab.company.test', tokenHost: 'gitlab.company.test' })
+
+  function fullAdapter(command: PullRequestCommand, host: string, platform: 'gitlab' | 'gitea') {
+    const run = async (tool: 'glab' | 'tea', args: string[]) => {
+      await command(tool, args, { env: { GITLAB_HOST: host } })
+    }
+    return {
+      resolve: (resolvedRef: ResolvedPullRequestUrl) => ({
+        ref: resolvedRef,
+        adapter: {
+          platform,
+          view: async () => {
+            await run(platform === 'gitea' ? 'tea' : 'glab', ['view'])
+            return snapshot
+          },
+          status: async () => {
+            await run(platform === 'gitea' ? 'tea' : 'glab', ['status'])
+            return statusResult
+          },
+          merge: async () => {
+            await run(platform === 'gitea' ? 'tea' : 'glab', ['merge'])
+            return okResult
+          },
+        },
+      }),
+      resolvePlatform: () => ({
+        platform,
+        list: async () => {
+          await run(platform === 'gitea' ? 'tea' : 'glab', ['list'])
+          return { items: [], hasMore: false }
+        },
+      }),
+    }
+  }
+
+  it('keeps the env token for same-host status, merge and list', async () => {
+    const command = vi.fn(async () => okResult)
+    const operations = createPullRequestExecutionOperations({
+      resolveWorkdir: async () => '/tmp/session-1',
+      command,
+      anchor: anchorA,
+      resolvePlatform: async () => ({ platform: 'gitlab', host: 'gitlab.company.test' }),
+      createRegistry: ({ command: registryCommand }) =>
+        fullAdapter(registryCommand, 'gitlab.company.test', 'gitlab'),
+    })
+    await expect(operations.status(1, ref)).resolves.toEqual(statusResult)
+    await expect(operations.merge(1, ref)).resolves.toMatchObject({ outcome: 'not_merged' })
+    await expect(
+      operations.list(1, {
+        host: 'gitlab.company.test',
+        repositoryPath: 'acme/repo',
+        state: 'open',
+        limit: 30,
+      }),
+    ).resolves.toEqual({ items: [], hasMore: false })
+    for (const call of command.mock.calls) {
+      const env = (call as unknown as [string, string[], { env: NodeJS.ProcessEnv }])[2].env
+      expect('GITLAB_TOKEN' in (env ?? {})).toBe(false)
+    }
+  })
+
+  it('keeps OAUTH_TOKEN for tea on a cross-host ref', async () => {
+    const command = vi.fn(async () => okResult)
+    const operations = createPullRequestExecutionOperations({
+      resolveWorkdir: async () => '/tmp/session-1',
+      command,
+      anchor: anchorA,
+      resolvePlatform: async () => ({ platform: 'gitea', host: 'gitea.b.test' }),
+      createRegistry: ({ command: registryCommand }) =>
+        fullAdapter(registryCommand, 'gitea.b.test', 'gitea'),
+    })
+    await operations.view(1, { ...ref, platform: 'gitea', host: 'gitea.b.test' })
+    const env = (
+      command.mock.calls[0] as unknown as [string, string[], { env: NodeJS.ProcessEnv }]
+    )[2].env
+    expect(env.GITLAB_TOKEN).toBeUndefined()
+    expect('OAUTH_TOKEN' in env).toBe(false)
+  })
+
+  it('rejects a self-hosted ref in global mode when no env anchor exists', async () => {
+    const command = vi.fn(async () => okResult)
+    const operations = createPullRequestExecutionOperations({
+      resolveWorkdir: async () => '/tmp/session-1',
+      command,
+      anchor: async () => ({ envHost: '', tokenHost: 'gitlab.com' }),
+      resolvePlatform: async () => {
+        throw new PullRequestCommandError('无法识别 gitlab.company.test 的平台', 'unauthenticated')
+      },
+    })
+    await expect(operations.viewGlobal(ref)).rejects.toMatchObject({
+      code: 'UnsupportedPullRequestPlatform',
+    })
+    expect(command).not.toHaveBeenCalled()
+  })
+
+  it('uses the workdir remote host as the anchor when GITLAB_HOST is unset (#2b)', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'h6-anchor-home-'))
+    const repo = mkdtempSync(join(tmpdir(), 'h6-anchor-repo-'))
+    execFileSync('git', ['init', '-q'], { cwd: repo })
+    execFileSync('git', ['remote', 'add', 'origin', ref.canonicalUrl], { cwd: repo })
+    writeFileSync(join(home, '.profile'), 'export GITLAB_TOKEN=A_TOKEN\n')
+    writeFileSync(join(home, '.bashrc'), 'export GITLAB_TOKEN=A_TOKEN\n')
+    const previousHome = process.env.HOME
+    process.env.HOME = home
+    try {
+      const command = vi.fn(async () => okResult)
+      const operations = createPullRequestExecutionOperations({
+        resolveWorkdir: async () => repo,
+        command,
+        createRegistry: ({ command: registryCommand }) =>
+          fullAdapter(registryCommand, 'gitlab.company.test', 'gitlab'),
+      })
+      await expect(operations.view(1, ref)).resolves.toEqual(snapshot)
+      await expect(operations.status(1, ref)).resolves.toEqual(statusResult)
+      await operations.merge(1, ref)
+      for (const call of command.mock.calls) {
+        const env = (call as unknown as [string, string[], { env: NodeJS.ProcessEnv }])[2].env
+        expect('GITLAB_TOKEN' in (env ?? {})).toBe(false)
+      }
+      const login = await getLoginEnvironment(repo)
+      expect(login.GITLAB_TOKEN).toBe('A_TOKEN')
+      expect(login.GITLAB_HOST).toBeUndefined()
+    } finally {
       if (previousHome === undefined) delete process.env.HOME
       else process.env.HOME = previousHome
     }

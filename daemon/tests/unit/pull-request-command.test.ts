@@ -35,6 +35,7 @@ vi.mock('../../src/services/real-bin.js', () => ({ resolveRealBin }))
 
 import { LoginShellCommandError } from '../../src/services/login-shell.js'
 import { runPullRequestCommand } from '../../src/services/pull-request-adapters.js'
+import { createPullRequestExecutionOperations } from '../../src/services/pull-request-execution.js'
 
 describe('runPullRequestCommand', () => {
   beforeEach(() => {
@@ -100,5 +101,55 @@ describe('runPullRequestCommand', () => {
       failure_reason: 'not_installed',
       diagnostic: 'gh failed to start: spawn gh ENOENT',
     })
+  })
+})
+describe('execution cross-host env', () => {
+  it('strips the anchor GitLab token from the final glab environment', async () => {
+    vi.clearAllMocks()
+    getLoginEnvironment.mockResolvedValue({
+      PATH: '/login/bin',
+      GITLAB_TOKEN: 'A_TOKEN',
+      GITLAB_ACCESS_TOKEN: 'A_ACCESS',
+      OAUTH_TOKEN: 'A_OAUTH',
+      GITLAB_HOST: 'a.test',
+    })
+    runLoginShellProcess.mockResolvedValue({
+      stdout: Buffer.from('{}'),
+      stderr: Buffer.alloc(0),
+    })
+    const operations = createPullRequestExecutionOperations({
+      resolveWorkdir: async () => '/repo',
+      anchor: async () => ({ envHost: 'a.test', tokenHost: 'a.test' }),
+      resolvePlatform: async () => ({ platform: 'gitlab', host: 'b.test' }),
+      createRegistry: ({ command: registryCommand }) => ({
+        resolve: (ref) => ({
+          ref,
+          adapter: {
+            platform: 'gitlab',
+            view: async () => {
+              await registryCommand('glab', ['mr', 'view'], { env: { GITLAB_HOST: 'b.test' } })
+              return {} as never
+            },
+            status: async () => ({}) as never,
+            merge: async () => ({}) as never,
+          },
+        }),
+      }),
+    })
+    await operations.view(1, {
+      platform: 'gitlab',
+      host: 'b.test',
+      repositoryPath: 'acme/repo',
+      number: 7,
+      canonicalUrl: 'https://b.test/acme/repo/-/merge_requests/7',
+    })
+    const passed = runLoginShellProcess.mock.calls[0][0] as {
+      resolvedEnv: Record<string, string>
+    }
+    expect(passed.resolvedEnv.GITLAB_TOKEN).toBeUndefined()
+    expect(passed.resolvedEnv.GITLAB_ACCESS_TOKEN).toBeUndefined()
+    expect(passed.resolvedEnv.OAUTH_TOKEN).toBeUndefined()
+    expect(passed.resolvedEnv.GITLAB_HOST).toBe('b.test')
+    expect(passed.resolvedEnv.PATH).toBe('/login/bin')
   })
 })
