@@ -16,6 +16,9 @@
 #     --public-url <URL>     default: auto-detect the Tailscale primary IP
 #     --data-dir <path>      default: <install user HOME>/deploy/beecodeai-<deployment>
 #     --skip-meilisearch
+#     --with-gitea                also install Gitea + runner (bundled PostgreSQL)
+#     --gitea-http-port <port>    default: 13300
+#     --gitea-ssh-port <port>     default: 13322
 #     --external-env-file <path>  reuse external PostgreSQL/Meilisearch (no local deps)
 #     --external-network <name>   existing Docker network for the external deps
 #     --attachment-volume <name>  attachment volume name; default beecodeai-<deployment>-server-attachments
@@ -30,6 +33,9 @@ readonly SCRIPT_DIR
 readonly SERVER_IMAGE_REPO=beecodeai-server
 readonly POSTGRES_IMAGE=postgres:17.11-bookworm
 readonly MEILISEARCH_IMAGE=getmeili/meilisearch:v1.53.1
+readonly GITEA_IMAGE=gitea/gitea:1.27.3
+readonly RUNNER_IMAGE=gitea/act_runner:0.6.1
+readonly JOB_IMAGE=node:24-bookworm-slim
 readonly SERVER_CONTAINER_PORT=9630
 readonly DEFAULT_PORT=9630
 # 宿主备份组件的状态目录（按部署隔离，见 deploy/enterprise/backup/README.md）。
@@ -67,7 +73,7 @@ fail() {
 ensure_backup_status_dir() {
   install -d -m 0755 "$BACKUP_STATUS_DIR"
 }
-usage() { sed -n '2,21p' "$0" | sed 's/^# *//'; }
+usage() { sed -n '2,24p' "$0" | sed 's/^# *//'; }
 
 ACTION=""
 DEPLOYMENT="default"
@@ -75,6 +81,19 @@ PORT=""
 PUBLIC_URL=""
 DATA_DIR=""
 SKIP_MEILISEARCH=0
+WITH_GITEA=0
+WITH_GITEA_ARG=0
+GITEA_HTTP_PORT=13300
+GITEA_SSH_PORT=13322
+GITEA_HTTP_PORT_ARG=""
+GITEA_SSH_PORT_ARG=""
+GITEA_DB_PASSWORD=""
+GITEA_ADMIN_PASSWORD=""
+GITEA_OIDC_SECRET=""
+GITEA_SERVICE_TOKEN=""
+GITEA_ADMIN_USER="${GITEA_ADMIN_USER:-admin}"
+GITEA_ADMIN_EMAIL="${GITEA_ADMIN_EMAIL:-admin@localhost}"
+GITEA_URL=""
 PORT_ARG=""
 PUBLIC_URL_ARG=""
 DATA_DIR_ARG=""
@@ -166,6 +185,28 @@ while [[ $# -gt 0 ]]; do
       ;;
     --skip-meilisearch)
       SKIP_MEILI_ARG=1
+      shift
+      ;;
+    --with-gitea)
+      WITH_GITEA_ARG=1
+      shift
+      ;;
+    --gitea-http-port)
+      [[ $# -ge 2 ]] || fail "--gitea-http-port needs a value"
+      GITEA_HTTP_PORT_ARG="$2"
+      shift 2
+      ;;
+    --gitea-http-port=*)
+      GITEA_HTTP_PORT_ARG=$(printf '%s' "$1" | cut -d= -f2-)
+      shift
+      ;;
+    --gitea-ssh-port)
+      [[ $# -ge 2 ]] || fail "--gitea-ssh-port needs a value"
+      GITEA_SSH_PORT_ARG="$2"
+      shift 2
+      ;;
+    --gitea-ssh-port=*)
+      GITEA_SSH_PORT_ARG=$(printf '%s' "$1" | cut -d= -f2-)
       shift
       ;;
     --external-env-file)
@@ -439,6 +480,14 @@ preflight() {
   if [[ "$check_port" == "check" ]] && port_in_use "$PORT"; then
     fail "port $PORT is already in use"
   fi
+  if [[ "$WITH_GITEA" == "1" && "$check_port" == "check" && ! -f "$STATE_FILE" ]]; then
+    if port_in_use "$GITEA_HTTP_PORT"; then
+      fail "Gitea HTTP port $GITEA_HTTP_PORT is already in use"
+    fi
+    if port_in_use "$GITEA_SSH_PORT"; then
+      fail "Gitea SSH port $GITEA_SSH_PORT is already in use"
+    fi
+  fi
 }
 
 verify_package() {
@@ -467,6 +516,17 @@ load_images() {
     load_image "$SCRIPT_DIR/images/meilisearch.docker"
     docker image inspect "$MEILISEARCH_IMAGE" >/dev/null 2>&1 ||
       fail "images/meilisearch.docker does not contain $MEILISEARCH_IMAGE"
+  fi
+  if [[ "$WITH_GITEA" == "1" ]]; then
+    load_image "$SCRIPT_DIR/git/images/gitea-1.27.3.docker"
+    docker image inspect "$GITEA_IMAGE" >/dev/null 2>&1 ||
+      fail "git/images/gitea-1.27.3.docker does not contain $GITEA_IMAGE"
+    load_image "$SCRIPT_DIR/git/images/act_runner-0.6.1.docker"
+    docker image inspect "$RUNNER_IMAGE" >/dev/null 2>&1 ||
+      fail "git/images/act_runner-0.6.1.docker does not contain $RUNNER_IMAGE"
+    load_image "$SCRIPT_DIR/git/images/node-24-bookworm-slim.docker"
+    docker image inspect "$JOB_IMAGE" >/dev/null 2>&1 ||
+      fail "git/images/node-24-bookworm-slim.docker does not contain $JOB_IMAGE"
   fi
 }
 
@@ -570,6 +630,13 @@ write_state() {
     printf 'BOOTSTRAP_CODE=%s\n' "$BOOTSTRAP_CODE"
     printf 'SECRET_KEY=%s\n' "$SECRET_KEY"
     printf 'SKIP_MEILISEARCH=%s\n' "$SKIP_MEILISEARCH"
+    printf 'WITH_GITEA=%s\n' "$WITH_GITEA"
+    printf 'GITEA_HTTP_PORT=%s\n' "$GITEA_HTTP_PORT"
+    printf 'GITEA_SSH_PORT=%s\n' "$GITEA_SSH_PORT"
+    printf 'GITEA_DB_PASSWORD=%s\n' "$GITEA_DB_PASSWORD"
+    printf 'GITEA_ADMIN_PASSWORD=%s\n' "$GITEA_ADMIN_PASSWORD"
+    printf 'GITEA_OIDC_SECRET=%s\n' "$GITEA_OIDC_SECRET"
+    printf 'GITEA_SERVICE_TOKEN=%s\n' "$GITEA_SERVICE_TOKEN"
     printf 'SERVER_BUILD_ID=%s\n' "$SERVER_BUILD_ID"
     printf 'EXTERNAL_DEPS=%s\n' "$EXTERNAL_DEPS"
     printf 'EXTERNAL_ENV_FILE=%s\n' "$EXTERNAL_ENV_FILE"
@@ -683,6 +750,42 @@ write_compose() {
       printf '    volumes:\n'
       printf '      - meilisearch-data:/meili_data\n'
     fi
+    if [[ "$WITH_GITEA" == "1" ]]; then
+      printf '  gitea:\n'
+      printf '    image: %s\n' "$GITEA_IMAGE"
+      printf '    container_name: %s\n' "$GITEA_CONTAINER"
+      printf '    restart: unless-stopped\n'
+      printf '    pull_policy: never\n'
+      printf '    depends_on:\n'
+      printf '      postgres:\n'
+      printf '        condition: service_healthy\n'
+      printf '    ports:\n'
+      printf '      - "%s:3000"\n' "$GITEA_HTTP_PORT"
+      printf '      - "%s:22"\n' "$GITEA_SSH_PORT"
+      printf '    environment:\n'
+      printf '      GITEA__server__ROOT_URL: %s\n' "$(compose_quote "$GITEA_URL")"
+      printf '      GITEA__server__DOMAIN: %s\n' "$(compose_quote "$PUBLIC_HOST")"
+      printf '      GITEA__server__SSH_DOMAIN: %s\n' "$(compose_quote "$PUBLIC_HOST")"
+      printf '      GITEA__server__SSH_PORT: "%s"\n' "$GITEA_SSH_PORT"
+      printf '      GITEA__server__SSH_LISTEN_PORT: "22"\n'
+      printf '      GITEA__actions__ENABLED: "true"\n'
+      printf '      GITEA__security__INSTALL_LOCK: "true"\n'
+      printf '      GITEA__database__DB_TYPE: postgres\n'
+      printf '      GITEA__database__HOST: postgres:5432\n'
+      printf '      GITEA__database__NAME: %s\n' "$GITEA_DB_NAME"
+      printf '      GITEA__database__USER: %s\n' "$GITEA_DB_USER"
+      printf '      GITEA__database__PASSWD: %s\n' "$(compose_quote "$GITEA_DB_PASSWORD")"
+      printf '      GITEA__database__SSL_MODE: disable\n'
+      printf '      NO_PROXY: "server,gitea,postgres,meilisearch,localhost,127.0.0.1"\n'
+      printf '      no_proxy: "server,gitea,postgres,meilisearch,localhost,127.0.0.1"\n'
+      printf '    volumes:\n'
+      printf '      - %s:/data\n' "$GITEA_DATA_DIR"
+      printf '    healthcheck:\n'
+      printf '      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/api/healthz || exit 1"]\n'
+      printf '      interval: 5s\n'
+      printf '      timeout: 5s\n'
+      printf '      retries: 24\n'
+    fi
     printf '  server:\n'
     printf '    image: %s:%s\n' "$SERVER_IMAGE_REPO" "$SERVER_BUILD_ID"
     printf '    container_name: %s\n' "$SERVER_CONTAINER"
@@ -703,6 +806,13 @@ write_compose() {
     printf '      BEECODEAI_SERVER_DEPLOYMENT: "%s"\n' "$DEPLOYMENT"
     printf '      BEECODEAI_SERVER_BOOTSTRAP_CODE: "%s"\n' "$BOOTSTRAP_CODE"
     printf '      BEECODEAI_SERVER_SECRET_KEY: "%s"\n' "$SECRET_KEY"
+    if [[ "$WITH_GITEA" == "1" ]]; then
+      printf '      BEECODEAI_SERVER_GITEA_URL: %s\n' "$(compose_quote "$GITEA_URL")"
+      printf '      BEECODEAI_SERVER_GITEA_SERVICE_TOKEN: %s\n' "$(compose_quote "$GITEA_SERVICE_TOKEN")"
+      printf '      BEECODEAI_SERVER_GITEA_SSO_SOURCE_NAME: "beecodeai"\n'
+      printf '      BEECODEAI_SERVER_OIDC_CLIENT_ID: "beecodeai"\n'
+      printf '      BEECODEAI_SERVER_OIDC_CLIENT_SECRET: %s\n' "$(compose_quote "$GITEA_OIDC_SECRET")"
+    fi
     if [[ "$meili_enabled" == "1" ]]; then
       printf '      BEECODEAI_SERVER_MEILISEARCH_URL: http://meilisearch:7700\n'
       printf '      BEECODEAI_SERVER_MEILISEARCH_API_KEY: "%s"\n' "$MEILI_MASTER_KEY"
@@ -774,6 +884,10 @@ print_summary() {
     log "  Bootstrap code: $BOOTSTRAP_CODE"
   fi
   log "  Server version: $SERVER_BUILD_ID"
+  if [[ "$WITH_GITEA" == "1" ]]; then
+    log "  Gitea:          $GITEA_URL"
+    log "  Gitea admin:    $GITEA_ADMIN_USER (password: $GITEA_DATA_DIR/admin-password)"
+  fi
   if [[ "$EXTERNAL_DEPS" == "1" && -z "$EXTERNAL_MEILI_URL" ]]; then
     log "  Search:         disabled (no external Meilisearch configured); configure it later in the App"
   elif [[ "$SKIP_MEILISEARCH" == "1" ]]; then
@@ -784,6 +898,110 @@ print_summary() {
   log "  1. Open $PUBLIC_URL and create the first administrator with the bootstrap code."
   log "  2. Add a computer and run its install command on the target machine."
   log "  3. Re-run this script (no action) to upgrade the Server."
+}
+
+wait_for_container_health() {
+  local container="$1" timeout="$2" deadline status
+  deadline=$(($(date +%s) + timeout))
+  while [[ "$(date +%s)" -lt "$deadline" ]]; do
+    status=$(docker inspect --format '{{.State.Health.Status}}' "$container" 2>/dev/null || true)
+    case "$status" in
+      healthy) return 0 ;;
+      unhealthy) break ;;
+    esac
+    sleep 2
+  done
+  printf 'deploy.sh: %s did not become healthy\n' "$container" >&2
+  docker logs --tail 100 "$container" >&2 2>/dev/null || true
+  return 1
+}
+
+init_gitea_db() {
+  log "  [gitea] initializing PostgreSQL database/role"
+  docker exec -u postgres "$POSTGRES_CONTAINER" psql -U beecodeai -d beecodeai -v ON_ERROR_STOP=1 -c \
+    "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='${GITEA_DB_USER}') THEN CREATE ROLE ${GITEA_DB_USER} LOGIN PASSWORD '${GITEA_DB_PASSWORD}'; ELSE ALTER ROLE ${GITEA_DB_USER} LOGIN PASSWORD '${GITEA_DB_PASSWORD}'; END IF; END \$\$;" >/dev/null
+  if ! docker exec -u postgres "$POSTGRES_CONTAINER" psql -U beecodeai -d beecodeai -Atc "select 1 from pg_database where datname='${GITEA_DB_NAME}'" | grep -qx 1; then
+    docker exec -u postgres "$POSTGRES_CONTAINER" psql -U beecodeai -d beecodeai -v ON_ERROR_STOP=1 -c "CREATE DATABASE ${GITEA_DB_NAME} OWNER ${GITEA_DB_USER}" >/dev/null
+  fi
+  docker exec -u postgres "$POSTGRES_CONTAINER" psql -U beecodeai -d beecodeai -v ON_ERROR_STOP=1 -c "ALTER DATABASE ${GITEA_DB_NAME} OWNER TO ${GITEA_DB_USER}" >/dev/null
+}
+
+init_gitea() {
+  local netrc="$GITEA_DATA_DIR/admin.netrc" token_response="$GITEA_DATA_DIR/token-response.json"
+  mkdir -p "$GITEA_DATA_DIR"
+  printf '%s' "$GITEA_ADMIN_PASSWORD" >"$GITEA_DATA_DIR/admin-password"
+  chmod 600 "$GITEA_DATA_DIR/admin-password"
+  printf 'machine %s login %s password %s\n' "$PUBLIC_HOST" "$GITEA_ADMIN_USER" "$GITEA_ADMIN_PASSWORD" >"$netrc"
+  chmod 600 "$netrc"
+  log "  [gitea] ensuring admin user $GITEA_ADMIN_USER"
+  docker exec -u git "$GITEA_CONTAINER" gitea admin user create --username "$GITEA_ADMIN_USER" --password "$GITEA_ADMIN_PASSWORD" --email "$GITEA_ADMIN_EMAIL" --admin --must-change-password=false >/dev/null 2>&1 || true
+  if ! docker exec -u git "$GITEA_CONTAINER" gitea admin user list 2>/dev/null | awk '{print $2}' | grep -qx "$GITEA_ADMIN_USER"; then
+    fail "Gitea admin user $GITEA_ADMIN_USER was not created"
+  fi
+  log "  [gitea] creating service token"
+  cat >"$GITEA_DATA_DIR/token-request.json" <<EOF
+{"name":"server","scopes":["all"]}
+EOF
+  curl -fsS --netrc-file "$netrc" -X POST "${GITEA_URL}/api/v1/users/${GITEA_ADMIN_USER}/tokens" -H "Content-Type: application/json" -d @"$GITEA_DATA_DIR/token-request.json" >"$token_response" ||
+    fail "Gitea service token creation failed"
+  GITEA_SERVICE_TOKEN=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$token_response" sha1)
+  [ -n "$GITEA_SERVICE_TOKEN" ] || fail "could not parse Gitea service token"
+  rm -f "$netrc" "$token_response" "$GITEA_DATA_DIR/token-request.json"
+}
+
+configure_gitea_oidc() {
+  if [[ "$PUBLIC_HOST" == "127.0.0.1" || "$PUBLIC_HOST" == "localhost" ]]; then
+    log "  [gitea] OIDC auto-config skipped: PUBLIC_URL is loopback; configure it manually for browser login"
+    return 0
+  fi
+  if docker exec -u git "$GITEA_CONTAINER" gitea admin auth list 2>/dev/null | grep -q beecodeai; then
+    return 0
+  fi
+  log "  [gitea] adding OIDC source beecodeai"
+  docker exec -u git "$GITEA_CONTAINER" gitea admin auth add-oauth \
+    --name beecodeai --provider openidConnect \
+    --key beecodeai --secret "$GITEA_OIDC_SECRET" \
+    --auto-discover-url "${PUBLIC_URL}/.well-known/openid-configuration" \
+    --scopes openid --scopes profile --scopes email >/dev/null
+}
+
+start_gitea_runner() {
+  local token_response="$GITEA_DATA_DIR/runner-response.json" runner_token
+  log "  [runner] fetching instance registration token"
+  curl -fsS -H "Authorization: token $GITEA_SERVICE_TOKEN" -X POST "${GITEA_URL}/api/v1/admin/actions/runners/registration-token" >"$token_response" ||
+    fail "Gitea runner token failed"
+  runner_token=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$token_response" token)
+  [ -n "$runner_token" ] || fail "could not parse Gitea runner token"
+  mkdir -p "$GITEA_DATA_DIR/runner"
+  cat >"$GITEA_DATA_DIR/runner/config.yaml" <<EOF
+log:
+  level: info
+runner:
+  file: /data/.runner
+  capacity: 1
+  timeout: 1h
+  labels:
+    - "ubuntu-latest:docker://${JOB_IMAGE}"
+container:
+  network: ${PROJECT}_default
+cache:
+  enabled: true
+  dir: /data/cache
+host:
+  workdir_parent: /data/work
+EOF
+  docker rm -f "${RUNNER_CONTAINER}" >/dev/null 2>&1 || true
+  docker run -d --name "${RUNNER_CONTAINER}" --network "${PROJECT}_default" --restart unless-stopped \
+    -v "$GITEA_DATA_DIR/runner:/data" \
+    -v /var/run/docker.sock:/var/run/docker.sock \
+    -v "$GITEA_DATA_DIR/runner/config.yaml:/config.yaml:ro" \
+    -e CONFIG_FILE=/config.yaml \
+    -e "GITEA_INSTANCE_URL=http://${GITEA_CONTAINER}:3000" \
+    -e "NO_PROXY=server,gitea,postgres,meilisearch,localhost,127.0.0.1" \
+    -e "no_proxy=server,gitea,postgres,meilisearch,localhost,127.0.0.1" \
+    -e "GITEA_RUNNER_REGISTRATION_TOKEN=$runner_token" \
+    -e "GITEA_RUNNER_NAME=${PROJECT}-runner" "$RUNNER_IMAGE" >/dev/null
+  rm -f "$token_response"
 }
 
 do_install() {
@@ -797,6 +1015,10 @@ do_install() {
   fi
   mkdir -p "$DATA_DIR"
   chmod 700 "$DATA_DIR" 2>/dev/null || true
+  if [[ "$WITH_GITEA" == "1" ]]; then
+    mkdir -p "$GITEA_DATA_DIR"
+    chown 1000:1000 "$GITEA_DATA_DIR" 2>/dev/null || true
+  fi
   preflight check
   verify_package
   if [[ "$EXTERNAL_DEPS" == "1" ]]; then
@@ -807,6 +1029,11 @@ do_install() {
   fi
   BOOTSTRAP_CODE=$(random_code)
   SECRET_KEY=$(random_hex 32)
+  if [[ "$WITH_GITEA" == "1" ]]; then
+    [[ -n "$GITEA_DB_PASSWORD" ]] || GITEA_DB_PASSWORD=$(random_hex 24)
+    [[ -n "$GITEA_ADMIN_PASSWORD" ]] || GITEA_ADMIN_PASSWORD=$(random_hex 12)
+    [[ -n "$GITEA_OIDC_SECRET" ]] || GITEA_OIDC_SECRET=$(random_hex 24)
+  fi
   SERVER_BUILD_ID=$(latest_package_build_id)
   [[ -n "$SERVER_BUILD_ID" ]] || fail "no server-artifacts/<buildId>/ directory found in the package"
   load_images
@@ -817,13 +1044,35 @@ do_install() {
   write_compose
   ensure_attachment_volume
   ensure_backup_status_dir
-  if [[ "$EXTERNAL_DEPS" == "1" ]]; then
+  if [[ "$WITH_GITEA" == "1" ]]; then
+    log "Starting PostgreSQL and Gitea, then Server"
+    compose up -d postgres || fail "docker compose up postgres failed"
+    wait_for_container_health "$POSTGRES_CONTAINER" 120 || fail "PostgreSQL did not become healthy"
+    init_gitea_db
+    if [[ "$SKIP_MEILISEARCH" != "1" ]]; then
+      compose up -d meilisearch || fail "docker compose up meilisearch failed"
+    fi
+    log "  [server] starting with Gitea OIDC config"
+    compose up -d server || fail "docker compose up server failed"
+    wait_for_health 240 || fail "Server did not become healthy"
+    compose up -d gitea || fail "docker compose up gitea failed"
+    wait_for_container_health "$GITEA_CONTAINER" 180 || fail "Gitea did not become healthy"
+    init_gitea
+    write_state
+    write_compose
+    compose up -d server || fail "docker compose up server failed"
+    wait_for_health 240 || fail "Server did not become healthy"
+    configure_gitea_oidc
+    start_gitea_runner
+  elif [[ "$EXTERNAL_DEPS" == "1" ]]; then
     log "Starting Server with external PostgreSQL/Meilisearch"
+    compose up -d || fail "docker compose up failed"
+    wait_for_health 240 || fail "Server did not become healthy"
   else
     log "Starting PostgreSQL, Meilisearch and Server"
+    compose up -d || fail "docker compose up failed"
+    wait_for_health 240 || fail "Server did not become healthy"
   fi
-  compose up -d || fail "docker compose up failed"
-  wait_for_health 240 || fail "Server did not become healthy"
   print_summary 1
 }
 
@@ -847,6 +1096,9 @@ do_upgrade() {
     fail "server.docker does not contain $SERVER_IMAGE_REPO:$SERVER_BUILD_ID"
   copy_artifacts
   [[ -n "${SECRET_KEY:-}" ]] || SECRET_KEY=$(random_hex 32)
+  if [[ "$WITH_GITEA" == "1" && -z "$GITEA_ADMIN_PASSWORD" ]]; then
+    fail "Gitea is enabled but not initialized; install a fresh deployment with --with-gitea"
+  fi
   write_state
   write_compose
   ensure_attachment_volume
@@ -854,6 +1106,10 @@ do_upgrade() {
   log "Upgrading Server to $SERVER_BUILD_ID (data volumes are kept)"
   compose up -d || fail "docker compose up failed"
   wait_for_health 240 || fail "Server did not become healthy after upgrade"
+  if [[ "$WITH_GITEA" == "1" ]]; then
+    wait_for_container_health "$GITEA_CONTAINER" 180 || fail "Gitea did not become healthy after upgrade"
+    start_gitea_runner
+  fi
   log "Upgraded to $SERVER_BUILD_ID"
   if [[ "$port_changed" == "1" ]]; then
     log "Server now listens on port $PORT"
@@ -888,6 +1144,10 @@ do_status() {
   local status
   status=$(docker inspect --format '{{.State.Health.Status}}' "$SERVER_CONTAINER" 2>/dev/null || true)
   [[ -n "$status" ]] && log "Server health:  $status"
+  if [[ "$WITH_GITEA" == "1" ]]; then
+    status=$(docker inspect --format '{{.State.Health.Status}}' "$GITEA_CONTAINER" 2>/dev/null || true)
+    [[ -n "$status" ]] && log "Gitea health:   $status"
+  fi
   log "Backup status:  $BACKUP_STATUS_DIR"
   local latest=""
   if [[ -r "$BACKUP_STATUS_DIR" ]]; then
@@ -909,6 +1169,9 @@ do_status() {
 
 do_uninstall() {
   [[ -f "$STATE_FILE" ]] || fail "deployment '$DEPLOYMENT' is not installed at $DATA_DIR"
+  if [[ "$WITH_GITEA" == "1" ]]; then
+    docker rm -f "$RUNNER_CONTAINER" >/dev/null 2>&1 || true
+  fi
   if [[ -f "$COMPOSE_FILE" ]]; then
     compose down || fail "docker compose down failed"
   fi
@@ -941,6 +1204,11 @@ PROJECT="beecodeai-$DEPLOYMENT"
 POSTGRES_CONTAINER="beecodeai-postgres-$DEPLOYMENT"
 MEILISEARCH_CONTAINER="beecodeai-meilisearch-$DEPLOYMENT"
 SERVER_CONTAINER="beecodeai-server-$DEPLOYMENT"
+GITEA_CONTAINER="beecodeai-gitea-$DEPLOYMENT"
+RUNNER_CONTAINER="beecodeai-runner-$DEPLOYMENT"
+GITEA_DATA_DIR="$DATA_DIR/gitea"
+GITEA_DB_NAME="gitea"
+GITEA_DB_USER="gitea"
 # 每个部署只挂载自己的备份状态目录；BEECODEAI_DEPLOY_BACKUP_STATUS_DIR 是内部覆盖点。
 BACKUP_STATUS_DIR="${BEECODEAI_DEPLOY_BACKUP_STATUS_DIR:-/var/lib/beecodeai-backup/status/$DEPLOYMENT}"
 
@@ -951,8 +1219,20 @@ if [[ -f "$STATE_FILE" ]]; then
   set +a
   STORED_PORT="$PORT"
 fi
+[[ "$WITH_GITEA_ARG" == "1" ]] && WITH_GITEA=1
+[[ -n "$GITEA_HTTP_PORT_ARG" ]] && GITEA_HTTP_PORT="$GITEA_HTTP_PORT_ARG"
+[[ -n "$GITEA_SSH_PORT_ARG" ]] && GITEA_SSH_PORT="$GITEA_SSH_PORT_ARG"
 [[ -n "$PORT_ARG" ]] && PORT="$PORT_ARG"
 [[ -z "$PORT" ]] && PORT="$DEFAULT_PORT"
+if [[ "$WITH_GITEA" == "1" ]]; then
+  [[ "$GITEA_HTTP_PORT" =~ ^[0-9]+$ && "$GITEA_HTTP_PORT" -ge 1 && "$GITEA_HTTP_PORT" -le 65535 ]] ||
+    fail "invalid --gitea-http-port '$GITEA_HTTP_PORT'"
+  [[ "$GITEA_SSH_PORT" =~ ^[0-9]+$ && "$GITEA_SSH_PORT" -ge 1 && "$GITEA_SSH_PORT" -le 65535 ]] ||
+    fail "invalid --gitea-ssh-port '$GITEA_SSH_PORT'"
+  [[ "$GITEA_HTTP_PORT" != "$PORT" ]] || fail "--gitea-http-port must differ from --port"
+  [[ "$GITEA_SSH_PORT" != "$PORT" ]] || fail "--gitea-ssh-port must differ from --port"
+  [[ "$GITEA_HTTP_PORT" != "$GITEA_SSH_PORT" ]] || fail "--gitea-http-port and --gitea-ssh-port must differ"
+fi
 [[ -n "$PUBLIC_URL_ARG" ]] && PUBLIC_URL="$PUBLIC_URL_ARG"
 [[ "$SKIP_MEILI_ARG" == "1" ]] && SKIP_MEILISEARCH=1
 [[ -n "$ATTACHMENT_VOLUME_ARG" ]] && ATTACHMENT_VOLUME="$ATTACHMENT_VOLUME_ARG"
@@ -978,6 +1258,9 @@ if [[ -n "$EXTERNAL_NETWORK_ARG" && "$EFFECTIVE_EXTERNAL" != "1" ]]; then
   fail "--external-network requires --external-env-file (external mode)"
 fi
 EXTERNAL_DEPS="$EFFECTIVE_EXTERNAL"
+if [[ "$WITH_GITEA" == "1" && "$EXTERNAL_DEPS" == "1" ]]; then
+  fail "--with-gitea currently requires bundled PostgreSQL; use git/install-git.sh for external PG"
+fi
 if [[ -n "$EXTERNAL_NETWORK_ARG" ]]; then
   EXTERNAL_NETWORK="$EXTERNAL_NETWORK_ARG"
 fi
@@ -998,6 +1281,9 @@ if is_ipv4 "$PUBLIC_HOST"; then
   BIND_IP="$PUBLIC_HOST"
 else
   BIND_IP="0.0.0.0"
+fi
+if [[ "$WITH_GITEA" == "1" ]]; then
+  GITEA_URL="${PUBLIC_URL%%:*}://$PUBLIC_HOST:$GITEA_HTTP_PORT"
 fi
 
 if [[ -z "$ACTION" ]]; then
