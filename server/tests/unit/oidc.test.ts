@@ -41,12 +41,10 @@ describe('preferredUsername', () => {
 })
 
 describe('IdP session cookie', () => {
-  it('round-trips a signed session', () => {
+  it('round-trips a signed session carrying its issue time in seconds', () => {
     const value = signIdpSession(42, 1_000, SECRET)
-    expect(verifyIdpSession(value, 1_001, SECRET)).toEqual({
-      userId: 42,
-      expiresAt: 1_000 + IDP_SESSION_TTL_MS,
-    })
+    expect(value).toMatch(/^42\.1\.[A-Za-z0-9_-]{22}$/)
+    expect(verifyIdpSession(value, 1_001, SECRET)).toEqual({ userId: 42, createdAt: 1 })
   })
 
   it('rejects tampered and wrong-secret values', () => {
@@ -56,9 +54,18 @@ describe('IdP session cookie', () => {
     expect(verifyIdpSession('not-a-session', 1_001, SECRET)).toBeNull()
   })
 
-  it('rejects an expired session', () => {
+  it('rejects a session whose issue time was rewritten while keeping the signature', () => {
+    const [, createdAt, signature] = signIdpSession(42, 1_000, SECRET).split('.')
+    expect(verifyIdpSession(`42.${Number(createdAt) + 1}.${signature}`, 1_001, SECRET)).toBeNull()
+  })
+
+  it('rejects a session at the end of its absolute TTL', () => {
     const value = signIdpSession(42, 1_000, SECRET)
-    expect(verifyIdpSession(value, 1_000 + IDP_SESSION_TTL_MS + 1, SECRET)).toBeNull()
+    expect(verifyIdpSession(value, 1_000 + IDP_SESSION_TTL_MS - 1, SECRET)).toEqual({
+      userId: 42,
+      createdAt: 1,
+    })
+    expect(verifyIdpSession(value, 1_000 + IDP_SESSION_TTL_MS, SECRET)).toBeNull()
   })
 
   it('serializes cookie attributes and only adds Secure for https', () => {

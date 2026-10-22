@@ -6,7 +6,7 @@
  */
 
 import { GitPullRequest, Loader2 } from 'lucide-react'
-import { isValidElement, memo, useEffect, useState } from 'react'
+import { isValidElement, memo, useEffect, useRef, useState } from 'react'
 import ReactMarkdown from 'react-markdown'
 import rehypeKatex from 'rehype-katex'
 import rehypeRaw from 'rehype-raw'
@@ -82,6 +82,7 @@ interface MarkdownContentProps {
 
 function MarkdownImage({
   src,
+  fileRef,
   alt,
   className,
   style,
@@ -91,6 +92,8 @@ function MarkdownImage({
   onResolvedClick,
 }: {
   src?: string
+  /** 原始文件引用：签名链接失效时用它重新签发，而不是复用可能过期的映射。 */
+  fileRef?: string
   alt?: string
   className: string
   style: React.CSSProperties
@@ -100,6 +103,9 @@ function MarkdownImage({
   onResolvedClick?: (url: string) => void
 }) {
   const [unavailable, setUnavailable] = useState(false)
+  // 同一次挂载只重签一次；失败才落到“无法预览”。
+  const retried = useRef(false)
+  const generation = useRef(0)
   const [resolvedSrc, setResolvedSrc] = useState(() => {
     if (!src || !isFileResourceUrl(src)) return src
     const mapped = buildFileResourceUrl(src, { filename }, fileAccessPaths)
@@ -107,6 +113,8 @@ function MarkdownImage({
   })
 
   useEffect(() => {
+    generation.current += 1
+    retried.current = false
     setUnavailable(false)
     if (!src || !isFileResourceUrl(src)) {
       setResolvedSrc(src)
@@ -147,6 +155,28 @@ function MarkdownImage({
       </button>
     )
   }
+  // 投影里的签名链接可能已过期：丢弃旧映射，重新签发一次再试。
+  const handleError = () => {
+    if (!unavailableOnError) return
+    if (!fileRef || retried.current) {
+      setUnavailable(true)
+      return
+    }
+    retried.current = true
+    const current = generation.current
+    setResolvedSrc(undefined)
+    void getFileResourceUrl(fileRef, { filename }).then(
+      (url) => {
+        if (generation.current !== current) return
+        if (url) setResolvedSrc(url)
+        else setUnavailable(true)
+      },
+      () => {
+        if (generation.current === current) setUnavailable(true)
+      },
+    )
+  }
+
   if (!resolvedSrc) return <span className="text-sm text-muted-foreground">文件加载中…</span>
   const image = (
     <img
@@ -154,7 +184,7 @@ function MarkdownImage({
       alt={alt}
       className={className}
       style={style}
-      onError={unavailableOnError ? () => setUnavailable(true) : undefined}
+      onError={unavailableOnError ? handleError : undefined}
     />
   )
   if (!onResolvedClick) return image
@@ -491,6 +521,7 @@ export const MarkdownContent = memo(function MarkdownContent({
       return (
         <MarkdownImage
           src={src}
+          fileRef={isFileResourceUrl(props.src) ? props.src : undefined}
           alt={props.alt}
           filename={filename}
           fileAccessPaths={fileAccessPaths}

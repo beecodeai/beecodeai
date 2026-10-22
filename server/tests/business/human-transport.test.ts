@@ -9,6 +9,7 @@ import { buildApp } from '../../src/app-builder.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
+import { SESSION_TTL_MS } from '../../src/human-auth.js'
 import type { HumanFileSigner } from '../../src/human-file-access.js'
 import { projectHumanEvents, projectHumanRpcResult } from '../../src/human-projection.js'
 import { createRouter } from '../../src/router-setup.js'
@@ -229,7 +230,7 @@ describe('Human transport authentication and projections', () => {
     )
     expect(created.response.status).toBe(200)
     expect(created.body.accessPath).toMatch(
-      /^\/api\/attachment\/.+\?accessToken=[1-9]\d*\.[A-Za-z0-9_-]{43}$/,
+      /^\/api\/attachment\/.+\?accessToken=[1-9]\d*\.\d+\.[A-Za-z0-9_-]{22}$/,
     )
     const canonicalRef = attachment.attachmentRef
     const authSessionId = Number(created.body.accessPath.match(/accessToken=(\d+)\./)?.[1])
@@ -239,8 +240,14 @@ describe('Human transport authentication and projections', () => {
       [authSessionId],
     )
     expect(stored?.tokenHash).toEqual(tokenHash)
-    expect(new URL(`${base}${created.body.accessPath}`).searchParams.get('accessToken')).toBe(
-      `${authSessionId}.${createHmac('sha256', tokenHash).update(canonicalRef).digest('base64url')}`,
+    const accessToken = new URL(`${base}${created.body.accessPath}`).searchParams.get('accessToken')
+    const issuedAt = Number(accessToken?.split('.')[1])
+    expect(accessToken).toBe(
+      `${authSessionId}.${issuedAt}.${createHmac('sha256', tokenHash)
+        .update(`${authSessionId}.${issuedAt}\n${canonicalRef}`)
+        .digest()
+        .subarray(0, 16)
+        .toString('base64url')}`,
     )
 
     const restartedDeps = createServerDependencies(db, {
@@ -300,12 +307,14 @@ describe('Human transport authentication and projections', () => {
       '',
       `${authSessionId}`,
       `${authSessionId}.x.y`,
-      `0.${'A'.repeat(43)}`,
-      `01.${'A'.repeat(43)}`,
-      `9007199254740992.${'A'.repeat(43)}`,
-      `${authSessionId}.${'A'.repeat(42)}`,
-      `${authSessionId}.${'A'.repeat(44)}`,
-      `${authSessionId}.${'!'.repeat(43)}`,
+      `0.${issuedAt}.${'A'.repeat(22)}`,
+      `01.${issuedAt}.${'A'.repeat(22)}`,
+      `9007199254740992.${issuedAt}.${'A'.repeat(22)}`,
+      `${authSessionId}.${'9'.repeat(17)}.${'A'.repeat(22)}`,
+      `${authSessionId}.${issuedAt}.${'A'.repeat(21)}`,
+      `${authSessionId}.${issuedAt}.${'A'.repeat(23)}`,
+      `${authSessionId}.${issuedAt}.${'!'.repeat(22)}`,
+      `${authSessionId}.${issuedAt}.${'A'.repeat(22)}.extra`,
     ]) {
       const response = await fetch(
         `${base}${created.body.accessPath.split('?')[0]}?accessToken=${encodeURIComponent(malformed)}`,
@@ -324,6 +333,79 @@ describe('Human transport authentication and projections', () => {
 
     await rpc('auth/logout', {}, { token: ownerToken })
     expect((await fetch(`${base}${created.body.accessPath}`)).status).toBe(401)
+  })
+
+  it('rejects expired Human sessions and the file links they already issued', async () => {
+    const form = new FormData()
+    form.set('file', new Blob(['hello']), '报告.txt')
+    const upload = await fetch(`${base}/api/attachment/upload`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${ownerToken}` },
+      body: form,
+    })
+    const attachment = (await upload.json()) as { attachmentRef: string }
+    const created = await rpc(
+      'file/createAccessUrl',
+      { ref: attachment.attachmentRef },
+      { token: ownerToken },
+    )
+    expect((await fetch(`${base}${created.body.accessPath}`)).status).toBe(200)
+
+    // 会话创建时间推到绝对 TTL 之前：RPC 与过期前已签发的链接都必须被拒。
+    const authSessionId = Number(created.body.accessPath.match(/accessToken=(\d+)\./)?.[1])
+    await target.client.query(`UPDATE "authSessions" SET "createdAt"=$1 WHERE "id"=$2`, [
+      Date.now() - SESSION_TTL_MS - 1_000,
+      authSessionId,
+    ])
+    const expired = await rpc('task/list', {}, { token: ownerToken })
+    expect(expired.response.status).toBe(401)
+    expect(expired.body.code).toBe('HumanSessionInvalid')
+    const staleLink = await fetch(`${base}${created.body.accessPath}`)
+    expect(staleLink.status).toBe(401)
+    expect(staleLink.headers.get('cache-control')).toBe('private, no-store')
+  })
+
+  it('rejects expired or tampered file access tokens and still serves fresh ones', async () => {
+    const form = new FormData()
+    form.set('file', new Blob(['hello']), '报告.txt')
+    const upload = await fetch(`${base}/api/attachment/upload`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${ownerToken}` },
+      body: form,
+    })
+    const attachment = (await upload.json()) as { attachmentRef: string }
+    const created = await rpc(
+      'file/createAccessUrl',
+      { ref: attachment.attachmentRef },
+      { token: ownerToken },
+    )
+    const canonicalRef = attachment.attachmentRef
+    const authSessionId = Number(created.body.accessPath.match(/accessToken=(\d+)\./)?.[1])
+    const tokenHash = createHash('sha256').update(ownerToken, 'utf8').digest()
+    const path = created.body.accessPath.split('?')[0] as string
+    const sign = (iat: number) =>
+      createHmac('sha256', tokenHash)
+        .update(`${authSessionId}.${iat}\n${canonicalRef}`)
+        .digest()
+        .subarray(0, 16)
+        .toString('base64url')
+    const read = (iat: number, sig: string) =>
+      fetch(`${base}${path}?accessToken=${authSessionId}.${iat}.${sig}`)
+    const current = Math.floor(Date.now() / 1000)
+    const stale = current - 72 * 60 * 60 - 1
+
+    // 过期：签名本身有效，只是签发时间超过 72 小时。
+    expect((await read(stale, sign(stale))).status).toBe(401)
+    // 篡改签发时间，保留旧签名。
+    expect((await read(current, sign(stale))).status).toBe(401)
+    // 篡改签名。
+    const validSignature = sign(current)
+    const tamperedSignature = `${validSignature.slice(0, -1)}${validSignature.endsWith('A') ? 'B' : 'A'}`
+    expect((await read(current, tamperedSignature)).status).toBe(401)
+    // 未过期且签名匹配时正常读取。
+    const fresh = await read(current, validSignature)
+    expect(fresh.status).toBe(200)
+    expect(await fresh.text()).toBe('hello')
   })
 
   it('serves Workfiles through the same ref-bound token without cross-resource reuse', async () => {
@@ -445,12 +527,17 @@ describe('Human transport authentication and projections', () => {
     expect(comment.body.authorId).toBeGreaterThan(0)
     expect(Object.keys(comment.body.fileAccessPaths)).toEqual([attachment.attachmentRef])
     const listed = await rpc('task/getEvents', { taskId: task.body.id }, { token: ownerToken })
-    expect(
-      listed.body.items.find((event: Record<string, unknown>) => event.id === comment.body.id),
-    ).toMatchObject({
-      authorDisplayName: 'Owner',
-      fileAccessPaths: comment.body.fileAccessPaths,
-    })
+    const listedComment = listed.body.items.find(
+      (event: Record<string, unknown>) => event.id === comment.body.id,
+    )
+    expect(listedComment).toMatchObject({ authorDisplayName: 'Owner' })
+    // 每次投影各自现签（iat 可能跨秒），所以不比字符串，而是两个链接都真的能取到文件。
+    for (const accessPath of [
+      comment.body.fileAccessPaths[attachment.attachmentRef],
+      listedComment.fileAccessPaths[attachment.attachmentRef],
+    ]) {
+      expect((await fetch(`${base}${accessPath}`)).status).toBe(200)
+    }
 
     const second = await rpc('auth/login', {
       email: 'owner@example.test',

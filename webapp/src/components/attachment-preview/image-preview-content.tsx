@@ -185,11 +185,14 @@ export function ImagePreviewContent({
   )
   // 解析与探测结果只在这张图仍然有效时落地，切图后丢弃过期结果。
   const requestSeq = useRef(0)
+  // 同一次预览只重签一次；第二次加载失败才回服务端查元数据。
+  const retried = useRef(false)
   const canPrevious = Boolean(navigation && navigation.index > 0)
   const canNext = Boolean(navigation && navigation.index < navigation.count - 1)
 
   useEffect(() => {
     requestSeq.current += 1
+    retried.current = false
     setFailure(null)
     if (!isFileResourceUrl(url)) {
       setResolvedUrl(url)
@@ -210,33 +213,58 @@ export function ImagePreviewContent({
     }
   }, [effectiveFilename, fileAccessPaths, url])
 
+  const probeMetadata = useCallback(
+    (seq: number, ref: string) => {
+      setFailure({ status: 'probing' })
+      const client = getClient()
+      if (!client) {
+        setFailure({
+          status: 'unavailable',
+          text: '无法连接服务器，请稍后重试',
+        })
+        return
+      }
+      // 浏览器不把解码失败原因交给 JS，回服务端查一次元数据：查得到=格式问题，查不到=文件取不到。
+      void client.file.getMetadata(ref).then(
+        (metadata) => {
+          if (requestSeq.current !== seq) return
+          setFailure({
+            status: 'undecodable',
+            text: decodeFailureMessage(imageFormatLabel(effectiveFilename, metadata.mediaType)),
+          })
+        },
+        (cause) => {
+          if (requestSeq.current !== seq) return
+          setFailure({ status: 'unavailable', text: errorText(cause) })
+        },
+      )
+    },
+    [effectiveFilename],
+  )
+
   const handleLoadError = useCallback(() => {
     if (!fileRef) return
     const seq = ++requestSeq.current
-    setFailure({ status: 'probing' })
-    const client = getClient()
-    if (!client) {
-      setFailure({
-        status: 'unavailable',
-        text: '无法连接服务器，请稍后重试',
-      })
+    // 投影里的签名链接可能已过期：先用原 ref 重新签发并重试，重试仍失败才怀疑格式。
+    if (retried.current) {
+      probeMetadata(seq, fileRef)
       return
     }
-    // 浏览器不把解码失败原因交给 JS，回服务端查一次元数据：查得到=格式问题，查不到=文件取不到。
-    void client.file.getMetadata(fileRef).then(
-      (metadata) => {
+    retried.current = true
+    // 先卸载当前 img：重签若落在同一秒、URL 与当前相同，React 不会重新挂载，浏览器也就不会重新请求。
+    setResolvedUrl(null)
+    void getFileResourceUrl(fileRef, { filename: effectiveFilename }).then(
+      (nextUrl) => {
         if (requestSeq.current !== seq) return
-        setFailure({
-          status: 'undecodable',
-          text: decodeFailureMessage(imageFormatLabel(effectiveFilename, metadata.mediaType)),
-        })
+        setFailure(null)
+        setResolvedUrl(nextUrl)
       },
       (cause) => {
         if (requestSeq.current !== seq) return
         setFailure({ status: 'unavailable', text: errorText(cause) })
       },
     )
-  }, [effectiveFilename, fileRef])
+  }, [effectiveFilename, fileRef, probeMetadata])
 
   const titleContent = navigation ? (
     <div className="flex min-w-0 items-center justify-center gap-1">
