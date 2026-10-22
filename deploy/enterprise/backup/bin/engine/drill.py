@@ -7,7 +7,7 @@ import shutil
 import time
 import traceback
 
-from . import audit, restore
+from . import audit, gitea, restore
 from .core import (
     RESULT_SUCCESS,
     RESULT_SKIPPED,
@@ -61,7 +61,7 @@ def run(argv):
         restore.iso_down(drill_code)
 
         restore_start = time.monotonic()
-        state = restore.restore_data(cfg, drill_code, drill_dir, "latest", "latest", force=True)
+        state = restore.restore_data(cfg, drill_code, drill_dir, "latest", force=True)
         try:
             record.phase("audit")
             audit.run(
@@ -70,6 +70,30 @@ def run(argv):
             )
         except audit.AuditError as exc:
             die("audit_failed", f"恢复数据与备份清单不一致：{exc}")
+
+        if state.gitea_dump:
+            record.phase("gitea_restore")
+            gitea_image = gitea.require_image()
+            gitea_data = os.path.join(drill_dir, "gitea-data")
+            gitea.prepare_data(state.gitea_etc, state.gitea_repos, gitea_data)
+            gitea_container = f"beecodeai-gitea-{drill_code}"
+            gitea.start_isolated(
+                gitea_container,
+                state.net,
+                state.pg,
+                gitea_image,
+                gitea_data,
+                state.gitea_database,
+            )
+            if not gitea.wait_health(gitea_container):
+                die("gitea_unhealthy", "恢复后隔离 Gitea 未通过健康检查")
+            gitea.regenerate(gitea_container)
+            if not gitea.wait_health(gitea_container):
+                die("gitea_unhealthy", "Gitea 重建 keys/hooks 后未通过健康检查")
+            gitea.verify_repositories(
+                gitea_container, os.path.join(gitea_data, "git", "repositories")
+            )
+            log("drill: isolated Gitea healthy (regenerate keys/hooks + git fsck)")
 
         record.phase("smoke")
         # Empty port -> Docker picks an ephemeral host port, then we read it back.

@@ -48,6 +48,7 @@ function run(overrides: Partial<BackupRun> = {}): BackupRun {
     deployment: 'prod',
     dbDumpBytes: 1000,
     attachmentsBytes: 2000,
+    giteaBytes: 4096,
     repoTotalBytes: 3000,
     dataSnapshotId: 'abc123',
     serverBuildId: 'build',
@@ -149,6 +150,13 @@ describe('BackupStatusPage', () => {
     expect(await screen.findByText('备份正常')).toBeInTheDocument()
     expect(screen.queryByText('启用时间')).not.toBeInTheDocument()
     expect(screen.getByText('abc123')).toBeInTheDocument()
+  })
+
+  it('shows the Gitea size next to DB and attachments', async () => {
+    backupStatus.mockResolvedValue(status())
+    renderPage()
+    expect(await screen.findByText('数据量')).toBeInTheDocument()
+    expect(screen.getByText(/Gitea 4 KB/)).toBeInTheDocument()
   })
 
   it('renders failure with the engine errorMessage and error code', async () => {

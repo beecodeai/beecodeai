@@ -1,7 +1,8 @@
 """Audit for the BeeCodeAI enterprise backup drill (no host Node dependency).
 
 Checks: pg_restore TOC presence + dump sha256 vs MANIFEST, attachment
-file/byte counts vs MANIFEST, and restored per-table row counts vs MANIFEST.
+file/byte counts vs MANIFEST, deploy.env sha, Gitea (repositories + database
+dump + instance files) vs MANIFEST, and restored per-table row counts.
 Row counts are compared to MANIFEST (backup-time), never to the live DB.
 """
 from __future__ import annotations
@@ -13,6 +14,7 @@ import subprocess
 import sys
 
 from .core import count_regular_files, du_sb, sha256_file
+from .gitea import count_bare_repos
 
 TABLES_SQL = (
     "select coalesce(jsonb_object_agg(tablename, c), '{}'::jsonb)::text from "
@@ -35,6 +37,9 @@ def run(dump=None, attachments=None, manifest=None, target_pg=None, db="beecodea
     att_files = None
     att_bytes = None
     tables = None
+    deploy_env = None
+    gitea = {}
+    stage_dir = ""
 
     if dump:
         if not os.path.isfile(dump):
@@ -63,6 +68,9 @@ def run(dump=None, attachments=None, manifest=None, target_pg=None, db="beecodea
         att_files = att.get("files")
         att_bytes = att.get("bytes")
         tables = document.get("tables")
+        deploy_env = document.get("deployEnv")
+        gitea = document.get("gitea") or {}
+        stage_dir = os.path.dirname(os.path.abspath(manifest))
 
     if dump and db_sha:
         got = sha256_file(dump)
@@ -80,6 +88,60 @@ def run(dump=None, attachments=None, manifest=None, target_pg=None, db="beecodea
             fail("attachments file count differs from manifest")
         if att_bytes is not None and att_bytes != bytes_:
             fail("attachments bytes differ from manifest")
+
+    if stage_dir and deploy_env:
+        relative = deploy_env.get("file") or "deploy.env"
+        path = os.path.join(stage_dir, relative)
+        if not os.path.isfile(path):
+            fail(f"deploy.env not found: {path}")
+        if deploy_env.get("bytes") is not None and os.path.getsize(path) != deploy_env["bytes"]:
+            fail("deploy.env bytes differ from manifest")
+        if deploy_env.get("sha256") and sha256_file(path) != deploy_env["sha256"]:
+            fail("deploy.env sha256 differs from manifest")
+        note("deploy.env matches manifest")
+
+    if stage_dir and gitea.get("present") is True:
+        repos = gitea.get("repos") or {}
+        repos_dir = os.path.join(stage_dir, "gitea", "git", "repositories")
+        if not os.path.isdir(repos_dir):
+            fail(f"gitea repositories not found: {repos_dir}")
+        repos_files = count_regular_files(repos_dir)
+        repos_bytes = du_sb(repos_dir)
+        repos_count = count_bare_repos(repos_dir)
+        note(
+            f"gitea repositories: files={repos_files} bytes={repos_bytes} repos={repos_count}"
+        )
+        if repos.get("files") is not None and repos["files"] != repos_files:
+            fail("gitea repository file count differs from manifest")
+        if repos.get("bytes") is not None and repos["bytes"] != repos_bytes:
+            fail("gitea repository bytes differ from manifest")
+        if repos.get("count") is not None and repos["count"] != repos_count:
+            fail("gitea repository count differs from manifest")
+
+        database = gitea.get("db") or {}
+        relative = database.get("file") or "gitea-db.dump"
+        dump_path = os.path.join(stage_dir, relative)
+        if not os.path.isfile(dump_path):
+            fail(f"gitea database dump not found: {dump_path}")
+        if database.get("bytes") is not None and os.path.getsize(dump_path) != database["bytes"]:
+            fail("gitea database dump bytes differ from manifest")
+        if database.get("sha256") and sha256_file(dump_path) != database["sha256"]:
+            fail("gitea database dump sha256 differs from manifest")
+        note("gitea database dump matches manifest")
+
+        etc = gitea.get("etc") or {}
+        files_sha256 = etc.get("filesSha256") or {}
+        if not files_sha256:
+            fail("manifest has no gitea instance file checksums")
+        for relative, expected in files_sha256.items():
+            path = os.path.join(stage_dir, "gitea-etc", relative)
+            if not os.path.isfile(path):
+                fail(f"gitea instance file not found: {path}")
+            if sha256_file(path) != expected:
+                fail(f"gitea instance file sha256 differs: {relative}")
+        if etc.get("files") is not None and etc["files"] != len(files_sha256):
+            fail("gitea instance file count differs from manifest")
+        note(f"gitea instance files match manifest ({len(files_sha256)} files)")
 
     if target_pg:
         if not manifest:

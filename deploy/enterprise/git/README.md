@@ -105,7 +105,7 @@ rm -f ~/.local/bin/tea
 
 ## 运维边界
 
-本组件只做安装、初始化、卸载；不含备份、升级、安全补丁等长期运维。生产使用前请自行评估 docker.sock 的权限影响，并按需改用 rootless / dind / 宿主机执行等 Runner 模式。
+独立安装（本目录）只做安装、初始化、卸载；不含备份、升级、安全补丁等长期运维。集成部署（`deploy.sh --with-gitea`）的 Gitea 数据由 `deploy/enterprise/backup` 一并备份。生产使用前请自行评估 docker.sock 的权限影响，并按需改用 rootless / dind / 宿主机执行等 Runner 模式。
 
 ## 卸载
 

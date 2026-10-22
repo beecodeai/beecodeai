@@ -22,6 +22,7 @@ function run(overrides: Partial<BackupRun> = {}): BackupRun {
     deployment: 'prod',
     dbDumpBytes: 0,
     attachmentsBytes: 0,
+    giteaBytes: 0,
     repoTotalBytes: 0,
     dataSnapshotId: '',
     serverBuildId: '',

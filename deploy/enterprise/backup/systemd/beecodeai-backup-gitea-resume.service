@@ -1,0 +1,13 @@
+[Unit]
+Description=Resume Gitea after an interrupted BeeCodeAI backup (__DEPLOYMENT__)
+After=docker.service
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+EnvironmentFile=/etc/beecodeai/backup-__DEPLOYMENT__.env
+Environment=BEECODEAI_BACKUP_ENV_FILE=/etc/beecodeai/backup-__DEPLOYMENT__.env
+ExecStart=__PREFIX__/bin/beecodeai-backup resume-gitea
+
+[Install]
+WantedBy=multi-user.target
