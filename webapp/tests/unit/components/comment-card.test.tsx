@@ -81,6 +81,19 @@ describe('CommentCard', () => {
     expect(bubble).not.toHaveClass('border-border')
   })
 
+  it('已审 Agent 评论显示 1.5px primary 边框', () => {
+    render(
+      <MemoryRouter>
+        <CommentCard comment={{ ...agentComment, reviewed: true }} agentDisplayName="glm52" />
+      </MemoryRouter>,
+    )
+    const textEl = screen.getByText('Agent 消息内容')
+    const bubble = findAncestorWithClass(textEl, 'bg-white')
+    expect(bubble).not.toBeNull()
+    expect(bubble).toHaveClass('border-[1.5px]')
+    expect(bubble).toHaveClass('border-primary/40')
+  })
+
   it('system 评论明确显示为系统并使用独立的中性样式', () => {
     render(
       <MemoryRouter>

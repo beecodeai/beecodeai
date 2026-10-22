@@ -180,6 +180,7 @@ describe('buildTaskDisplayItems reactions', () => {
 
     expect(items).toHaveLength(2)
     expect(items[0]?.reactions).toEqual([{ content: '❌', agentIds: [8] }])
+    expect(items[0]).not.toMatchObject({ reviewed: true })
     expect(items[1]).toMatchObject({ type: 'comment', content: '缺少测试用例' })
   })
 
@@ -193,6 +194,38 @@ describe('buildTaskDisplayItems reactions', () => {
 
     expect(items).toHaveLength(1)
     expect(items[0]?.reactions).toEqual([{ content: '✅', agentIds: [8] }])
+  })
+
+  it('derives reviewed from an accept reaction in the event stream', () => {
+    const accepted: ReactionEvent = {
+      ...reaction(2, 1, '', 8),
+      workflowAction: 'accept',
+    }
+
+    const items = buildTaskDisplayItems(undefined, [comment(1), accepted])
+
+    expect(items[0]).toMatchObject({ id: 1, reviewed: true })
+  })
+
+  it('does not derive reviewed from a plain reaction', () => {
+    const items = buildTaskDisplayItems(undefined, [comment(1), reaction(2, 1, '👍', 8)])
+
+    expect(items[0]).not.toMatchObject({ reviewed: true })
+  })
+
+  it('does not derive reviewed from an optimistic accept before the server confirms', () => {
+    const pending = {
+      ...reaction(-1, 1, '', 8),
+      authorId: null,
+      authorType: 'user' as const,
+      workflowAction: 'accept' as const,
+      optimisticStatus: 'pending' as const,
+      optimisticKey: 'opt-accept',
+    } as ReactionEvent
+
+    const items = buildTaskDisplayItems(undefined, [comment(1), pending])
+
+    expect(items[0]).not.toMatchObject({ reviewed: true })
   })
 
   it('renders an owner reject as a system event with no chip', () => {

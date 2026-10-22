@@ -42,8 +42,6 @@ export const CommentRowSchema = z.object({
   newStage: z.enum(WORKFLOW_STAGE_VALUES).optional(),
   /** reviewer reject 指向被审评论。 */
   reactionToEventId: z.number().int().positive().optional(),
-  /** accept 返回被审评论 id，供 CLI/客户端标已审。 */
-  reviewedEventId: z.number().int().positive().optional(),
   /** Derived while reading Markdown; never stored in taskEvents. */
   pullRequestLinks: z.array(PullRequestLinkSchema),
 })

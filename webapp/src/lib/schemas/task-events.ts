@@ -32,8 +32,6 @@ interface BaseEvent {
   fileAccessPaths?: Record<string, string>
   authorTaskId?: number | null
   createdAt: number
-  /** 服务端投影：该 Agent 评论已有 accept reaction 指向它（只读边框）。 */
-  reviewed?: boolean
 }
 interface ContentEvent {
   content: string
@@ -61,6 +59,8 @@ export type CommentEvent = BaseEvent &
     newStage?: AnyWorkflowStage
     /** reviewer reject 指向被审评论。 */
     reactionToEventId?: number
+    /** 展示层派生：事件流中存在 accept 指向本评论。仅客户端使用，不在 wire 契约。 */
+    reviewed?: boolean
   }
 export type AutoFollowUpEvent = BaseEvent & ContentEvent & { type: 'auto_follow_up' }
 export type PullRequestMergedEvent = BaseEvent & ContentEvent & { type: 'pull_request_merged' }

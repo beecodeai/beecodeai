@@ -256,7 +256,6 @@ const taskEventSchema = z
       oldStage: z.enum(WORKFLOW_STAGE_VALUES).optional(),
       newStage: z.enum(WORKFLOW_STAGE_VALUES).optional(),
       reactionToEventId: id.optional(),
-      reviewed: z.boolean().optional(),
     }),
     taskEventBaseSchema.extend({
       type: z.literal('auto_follow_up'),
@@ -278,7 +277,6 @@ const taskEventSchema = z
       content: z.string(),
       agentChanges: z.array(appliedAgentChangeSchema).optional(),
       pullRequestLinks: z.array(pullRequestLinkSchema).optional(),
-      reviewed: z.boolean().optional(),
     }),
     taskEventBaseSchema.extend({
       type: z.literal('child_event'),

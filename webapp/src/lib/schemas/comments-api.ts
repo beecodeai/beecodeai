@@ -15,10 +15,8 @@ export interface CommentResponse {
   workflowAction?: import('../task-workflow.js').WorkflowAction
   oldStage?: import('../task-workflow.js').AnyWorkflowStage | string | null
   newStage?: import('../task-workflow.js').AnyWorkflowStage | string | null
-  /** reviewer reject 指向被审评论。 */
+  /** reviewer reject / accept 指向被审评论。 */
   reactionToEventId?: number
-  /** accept 返回：被审评论 id，客户端可立即把该评论标为已审。 */
-  reviewedEventId?: number
   /** 与评论/流程动作同一持久化事件内的服务端 canonical 成员变化。 */
   agentChanges?: import('./task-events.js').AppliedTaskAgentChange[]
 }

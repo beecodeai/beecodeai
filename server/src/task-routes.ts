@@ -663,28 +663,9 @@ const taskEvents: RpcHandler = async (ctx, raw) => {
     ctx.deps,
     items.filter((item) => item.authorType === 'user').map((item) => Number(item.authorId)),
   )
-  // 已审 = 存在后续 accept reaction 指向本页的 Agent 评论；按 id 查，不按分页猜。
-  const agentCommentIds = items
-    .filter((item) => item.type === 'comment' && item.authorType === 'agent')
-    .map((item) => Number(item.id))
-  const reviewedIds = new Set<number>()
-  if (agentCommentIds.length > 0) {
-    const accepts = await ctx.deps.db.orm
-      .select({ reactionToEventId: taskEventsTable.reactionToEventId })
-      .from(taskEventsTable)
-      .where(
-        and(
-          inArray(taskEventsTable.reactionToEventId, agentCommentIds),
-          eq(taskEventsTable.workflowAction, 'accept'),
-        ),
-      )
-    for (const accept of accepts)
-      if (accept.reactionToEventId !== null) reviewedIds.add(Number(accept.reactionToEventId))
-  }
   return {
     items: items.map((item) => ({
       ...item,
-      reviewed: reviewedIds.has(Number(item.id)),
       // 只有 user 作者取名；agent/user id 独立序列、会撞号，非 user 恒 null
       authorDisplayName:
         item.authorType === 'user' && Number.isInteger(item.authorId)

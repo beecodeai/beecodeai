@@ -198,18 +198,6 @@ export function createOptimisticActions(set: SetFn, get: GetFn) {
 
         const commentResponse = response as CommentResponse
         get().applyEvent(canonicalEvent(commentResponse))
-        // accept 返回被审评论 id：立即把它标为已审（边框），无需等下一次拉取。
-        if (commentResponse.reviewedEventId !== undefined) {
-          const reviewedEventId = commentResponse.reviewedEventId
-          set((state) => ({
-            eventLogs: {
-              ...state.eventLogs,
-              [params.taskId]: (state.eventLogs[params.taskId] ?? []).map((event) =>
-                event.id === reviewedEventId ? { ...event, reviewed: true } : event,
-              ),
-            },
-          }))
-        }
         get().markReadThrough(commentResponse.taskId, commentResponse.id)
         return { ok: true as const }
       } catch (e) {

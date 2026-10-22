@@ -230,7 +230,7 @@ export const CommentCard = memo(function CommentCard({
                   : isSystem
                     ? 'bg-slate-50 text-foreground border border-slate-200 px-4 py-2.5'
                     : 'bg-white text-foreground rounded-tl-md',
-                // 已审（有 accept reaction 指向）的 Agent 评论加 1.5px 边框；一旦已审永久保留。
+                // 已审（展示层从 accept reaction 派生）的 Agent 评论加 1.5px 边框；一旦已审永久保留。
                 !isUser && comment.reviewed && 'border-[1.5px] border-primary/40',
               )}
             >
