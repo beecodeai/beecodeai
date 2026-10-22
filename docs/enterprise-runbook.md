@@ -470,7 +470,7 @@ Windows 客户端：
 ### 6.1 前提
 
 - 宿主机有 Docker。
-- 一个可达的 PostgreSQL 17；Gitea 不再支持 SQLite。
+- 一个可达的 PostgreSQL 17；Gitea 不再支持 SQLite。数据目录里已有 SQLite 的 `app.ini` 或 `gitea.db` 时安装器会直接报错，不迁移、不删除。
 - HTTP / SSH 端口空闲（默认 13300 / 13322）。
 - 安装全程离线（镜像随包）；CI 运行 actions/checkout 等官方 action 默认需要公网，受限出口可把 [actions] DEFAULT_ACTIONS_URL 指向内网镜像。
 
@@ -492,7 +492,7 @@ Windows 客户端：
 
 安装完成后输出浏览器地址、SSH 地址、仓库 URL 模板与卸载命令。默认数据目录 ~/deploy/gitea，管理员 admin / admin@localhost，密码写在 ~/deploy/gitea/admin-password（0600），脚本不打印。
 
-一键全量要求 `--public-url` 是 Gitea 容器可达的地址；用 `127.0.0.1` 时安装器会跳过 OIDC 登录源的自动配置，需要用可达 IP/域名重装或手工配置。
+一键全量要求 `--public-url` 是 Gitea 容器可达的地址，且只支持 `http://`；传 `https://` 会直接报错，TLS 场景用单独安装 + 自己的反向代理。用 `127.0.0.1` 时安装器会跳过 OIDC 登录源的自动配置，需要用可达 IP/域名重装或手工配置。
 
 ### 6.3 使用
 

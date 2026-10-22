@@ -918,3 +918,19 @@ test('--with-gitea rejects a Gitea port that collides with the Server port', (t)
   assert.match(result.stderr, /--gitea-http-port must differ from --port/)
   assert.equal(calls(docker), '')
 })
+
+test('--with-gitea rejects an https public URL instead of generating an unreachable Gitea URL', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+
+  const result = run(
+    pkg,
+    ['install', ...baseArgs(root), '--with-gitea', '--public-url', 'https://example.test:19630'],
+    dockerEnv(docker, {}),
+  )
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /--with-gitea currently requires an http public URL/)
+  assert.equal(calls(docker), '')
+})

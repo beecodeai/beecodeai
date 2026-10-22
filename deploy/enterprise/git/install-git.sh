@@ -71,6 +71,16 @@ load_images() {
   load_image "$SCRIPT_DIR/images/$tag.docker" "$JOB_IMAGE" "job image"
 }
 
+check_legacy_sqlite() {
+  local app_ini="$DATA_DIR/gitea/gitea/conf/app.ini" db="$DATA_DIR/gitea/gitea/gitea.db"
+  if [ -f "$app_ini" ] && grep -Eq '^[[:space:]]*DB_TYPE[[:space:]]*=[[:space:]]*sqlite3' "$app_ini"; then
+    fail "existing SQLite Gitea data found at $app_ini; this installer uses PostgreSQL and will not migrate or delete it; move or clear $DATA_DIR"
+  fi
+  if [ -f "$db" ]; then
+    fail "existing SQLite Gitea database found at $db; this installer uses PostgreSQL and will not migrate or delete it; move or clear $DATA_DIR"
+  fi
+}
+
 check_database() {
   [ -n "$GIT_DB_HOST" ] || fail "GIT_DB_HOST is required (PostgreSQL only; SQLite is no longer supported)"
   [ -n "$GIT_DB_USER" ] || fail "GIT_DB_USER is required"
@@ -189,6 +199,7 @@ do_install() {
   log "== installing standalone Gitea =="
   load_images
   mkdir -p "$DATA_DIR"
+  check_legacy_sqlite
   if [ "$(readlink -f "${BASH_SOURCE[0]}")" != "$DATA_DIR/install-git.sh" ]; then
     install -m 0755 "$(readlink -f "${BASH_SOURCE[0]}")" "$DATA_DIR/install-git.sh"
   fi

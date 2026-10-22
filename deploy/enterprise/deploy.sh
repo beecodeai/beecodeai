@@ -16,7 +16,7 @@
 #     --public-url <URL>     default: auto-detect the Tailscale primary IP
 #     --data-dir <path>      default: <install user HOME>/deploy/beecodeai-<deployment>
 #     --skip-meilisearch
-#     --with-gitea                also install Gitea + runner (bundled PostgreSQL)
+#     --with-gitea                also install Gitea + runner (bundled PostgreSQL, http only)
 #     --gitea-http-port <port>    default: 13300
 #     --gitea-ssh-port <port>     default: 13322
 #     --external-env-file <path>  reuse external PostgreSQL/Meilisearch (no local deps)
@@ -939,8 +939,9 @@ init_gitea() {
     fail "Gitea admin user $GITEA_ADMIN_USER was not created"
   fi
   log "  [gitea] creating service token"
+  local token_name="server-$(random_hex 4)"
   cat >"$GITEA_DATA_DIR/token-request.json" <<EOF
-{"name":"server","scopes":["all"]}
+{"name":"$token_name","scopes":["all"]}
 EOF
   curl -fsS --netrc-file "$netrc" -X POST "${GITEA_URL}/api/v1/users/${GITEA_ADMIN_USER}/tokens" -H "Content-Type: application/json" -d @"$GITEA_DATA_DIR/token-request.json" >"$token_response" ||
     fail "Gitea service token creation failed"
@@ -1004,6 +1005,33 @@ EOF
   rm -f "$token_response"
 }
 
+check_gitea_legacy_data() {
+  local app_ini="$GITEA_DATA_DIR/gitea/conf/app.ini" db="$GITEA_DATA_DIR/gitea/gitea.db"
+  if [[ -f "$app_ini" ]] && grep -Eq '^[[:space:]]*DB_TYPE[[:space:]]*=[[:space:]]*sqlite3' "$app_ini"; then
+    fail "existing SQLite Gitea data found at $app_ini; this deployment uses PostgreSQL and will not migrate or delete it; move or clear $GITEA_DATA_DIR"
+  fi
+  if [[ -f "$db" ]]; then
+    fail "existing SQLite Gitea database found at $db; this deployment uses PostgreSQL and will not migrate or delete it; move or clear $GITEA_DATA_DIR"
+  fi
+}
+
+gitea_token_ok() {
+  [[ -n "$GITEA_SERVICE_TOKEN" ]] || return 1
+  curl -fsS -H "Authorization: token $GITEA_SERVICE_TOKEN" "${GITEA_URL}/api/v1/user" >/dev/null 2>&1
+}
+
+ensure_gitea_initialized() {
+  if ! gitea_token_ok; then
+    log "  [gitea] service token missing or invalid; completing initialization"
+    init_gitea
+    write_state
+    write_compose
+    compose up -d server || fail "docker compose up server failed"
+    wait_for_health 240 || fail "Server did not become healthy after Gitea init"
+  fi
+  configure_gitea_oidc
+}
+
 do_install() {
   [[ ! -f "$STATE_FILE" ]] ||
     fail "deployment '$DEPLOYMENT' is already installed at $DATA_DIR; re-run to upgrade"
@@ -1018,6 +1046,7 @@ do_install() {
   if [[ "$WITH_GITEA" == "1" ]]; then
     mkdir -p "$GITEA_DATA_DIR"
     chown 1000:1000 "$GITEA_DATA_DIR" 2>/dev/null || true
+    check_gitea_legacy_data
   fi
   preflight check
   verify_package
@@ -1085,6 +1114,9 @@ do_upgrade() {
     check_port="check"
   fi
   preflight "$check_port"
+  if [[ "$WITH_GITEA" == "1" ]]; then
+    check_gitea_legacy_data
+  fi
   verify_package
   if [[ "$EXTERNAL_DEPS" == "1" ]]; then
     prepare_external_config
@@ -1108,6 +1140,7 @@ do_upgrade() {
   wait_for_health 240 || fail "Server did not become healthy after upgrade"
   if [[ "$WITH_GITEA" == "1" ]]; then
     wait_for_container_health "$GITEA_CONTAINER" 180 || fail "Gitea did not become healthy after upgrade"
+    ensure_gitea_initialized
     start_gitea_runner
   fi
   log "Upgraded to $SERVER_BUILD_ID"
@@ -1283,6 +1316,9 @@ else
   BIND_IP="0.0.0.0"
 fi
 if [[ "$WITH_GITEA" == "1" ]]; then
+  if [[ "$PUBLIC_URL" == https://* ]]; then
+    fail "--with-gitea currently requires an http public URL; use git/install-git.sh behind your TLS reverse proxy"
+  fi
   GITEA_URL="${PUBLIC_URL%%:*}://$PUBLIC_HOST:$GITEA_HTTP_PORT"
 fi
 

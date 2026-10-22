@@ -34,7 +34,7 @@ psql -c "CREATE DATABASE gitea OWNER gitea"   # 仅当库不存在
 psql -c "ALTER DATABASE gitea OWNER TO gitea"
 ~~~
 
-安装器只验证连接，不建库；库/角色不存在时会在启动前直接报错。
+安装器只验证连接，不建库；库/角色不存在时会在启动前直接报错。数据目录里已有 SQLite 的 `app.ini` 或 `gitea.db` 时也会直接报错，不迁移、不删除。
 
 ## 安装
 

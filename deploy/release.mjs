@@ -29,8 +29,8 @@ export const IMAGE_ARTIFACTS = Object.freeze([
 	{ file: "images/meilisearch.docker", image: "getmeili/meilisearch:v1.53.1" },
 ]);
 
-// Standalone Gitea + act_runner images bundled under git/ (separate install,
-// never loaded by deploy.sh). The build host must already have them.
+// Gitea + act_runner images bundled under git/; loaded by deploy.sh
+// --with-gitea or by the standalone git/install-git.sh. The build host must already have them.
 export const GIT_IMAGE_ARTIFACTS = Object.freeze([
 	{ file: "git/images/gitea-1.27.3.docker", image: "gitea/gitea:1.27.3" },
 	{ file: "git/images/act_runner-0.6.1.docker", image: "gitea/act_runner:0.6.1" },
