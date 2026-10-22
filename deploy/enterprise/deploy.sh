@@ -916,6 +916,22 @@ wait_for_container_health() {
   return 1
 }
 
+# pg_isready reports ready while initdb is still shutting its temporary server
+# down; only a real query proves the final instance accepts connections.
+wait_for_postgres() {
+  local timeout="$1" deadline
+  deadline=$(($(date +%s) + timeout))
+  while [[ "$(date +%s)" -lt "$deadline" ]]; do
+    if docker exec -u postgres "$POSTGRES_CONTAINER" psql -U beecodeai -d beecodeai -Atc 'select 1' >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 2
+  done
+  printf 'deploy.sh: %s did not accept queries\n' "$POSTGRES_CONTAINER" >&2
+  docker logs --tail 100 "$POSTGRES_CONTAINER" >&2 2>/dev/null || true
+  return 1
+}
+
 init_gitea_db() {
   log "  [gitea] initializing PostgreSQL database/role"
   docker exec -u postgres "$POSTGRES_CONTAINER" psql -U beecodeai -d beecodeai -v ON_ERROR_STOP=1 -c \
@@ -1078,7 +1094,7 @@ do_install() {
   if [[ "$WITH_GITEA" == "1" ]]; then
     log "Starting PostgreSQL and Gitea, then Server"
     compose up -d postgres || fail "docker compose up postgres failed"
-    wait_for_container_health "$POSTGRES_CONTAINER" 120 || fail "PostgreSQL did not become healthy"
+    wait_for_postgres 120 || fail "PostgreSQL did not accept queries"
     init_gitea_db
     if [[ "$SKIP_MEILISEARCH" != "1" ]]; then
       compose up -d meilisearch || fail "docker compose up meilisearch failed"
@@ -1138,6 +1154,15 @@ do_upgrade() {
   ensure_attachment_volume
   ensure_backup_status_dir
   log "Upgrading Server to $SERVER_BUILD_ID (data volumes are kept)"
+  if [[ "$WITH_GITEA" == "1" ]]; then
+    # An interrupted install can leave the deployment without the Gitea
+    # database/role. Create them before compose starts Gitea; otherwise Gitea
+    # fails authentication and never reaches ensure_gitea_initialized.
+    log "  [gitea] ensuring PostgreSQL is ready"
+    compose up -d postgres || fail "docker compose up postgres failed"
+    wait_for_postgres 120 || fail "PostgreSQL did not accept queries after upgrade"
+    init_gitea_db
+  fi
   compose up -d || fail "docker compose up failed"
   wait_for_health 240 || fail "Server did not become healthy after upgrade"
   if [[ "$WITH_GITEA" == "1" ]]; then
