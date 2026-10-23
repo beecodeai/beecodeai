@@ -1,11 +1,21 @@
+import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { buildApp } from '../src/app-builder.js'
 import { attachmentFilePath } from '../src/attachment-ref.js'
 import { openDatabase } from '../src/db/database.js'
-import { attachments, repos, searchOutbox, taskEvents, tasks } from '../src/db/schema.js'
+import {
+  attachments,
+  authSessions,
+  repos,
+  searchOutbox,
+  taskEvents,
+  tasks,
+  users,
+} from '../src/db/schema.js'
 import { createServerDependencies } from '../src/dependencies.js'
+import { sha256 } from '../src/hash.js'
 import { toNodeHandler } from '../src/http-bridge.js'
 import { createRouter } from '../src/router-setup.js'
 import { isIndexableAttachment, readAttachmentText } from '../src/search/attachment-text.js'
@@ -62,7 +72,22 @@ async function main(): Promise<void> {
     search,
   })
   const server = createServer(toNodeHandler(buildApp({ deps, router: createRouter() }), deps))
+  // task/search 需要 human 身份；验收备份上临时建一个 superadmin 会话，结束时删除。
+  const acceptanceToken = randomBytes(32).toString('base64url')
+  let acceptanceTokenHash: Buffer | undefined
   try {
+    const [superAdmin] = await database.orm
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.isSuperAdmin, true))
+      .limit(1)
+    if (!superAdmin) throw new Error('Production backup has no superadmin for acceptance')
+    acceptanceTokenHash = sha256(acceptanceToken)
+    await database.orm.insert(authSessions).values({
+      userId: superAdmin.id,
+      tokenHash: acceptanceTokenHash,
+      createdAt: Date.now(),
+    })
     const operation = await search.requestRebuild()
     await search.processOnce()
     const status = await search.status()
@@ -122,7 +147,10 @@ async function main(): Promise<void> {
     const request = async (query: string, repoIds?: number[]): Promise<SearchResponse> => {
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${acceptanceToken}`,
+        },
         body: JSON.stringify({ query, ...(repoIds ? { repoIds } : {}) }),
       })
       if (!response.ok) throw new Error(`Search HTTP failed (${response.status})`)
@@ -291,6 +319,11 @@ async function main(): Promise<void> {
     )
   } finally {
     if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()))
+    if (acceptanceTokenHash)
+      await database.orm
+        .delete(authSessions)
+        .where(eq(authSessions.tokenHash, acceptanceTokenHash))
+        .catch(() => undefined)
     await database.close()
   }
 }
