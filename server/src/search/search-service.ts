@@ -141,6 +141,8 @@ export class SearchService implements SearchSystem {
       apiKey?: string
       /** 原始配置值（可为未配置）；解析与校验见 `resolveIndexName`。 */
       indexName?: string
+      /** 附件正文读取根目录：worker 与 rebuild 读取 Markdown 附件用。 */
+      attachmentDir: string
       syncIntervalMs: number
       requestTimeoutMs: number
       taskTimeoutMs: number
@@ -158,6 +160,7 @@ export class SearchService implements SearchSystem {
     this.worker = this.injectedClient
       ? new SearchOutboxWorker(db, this.injectedClient, {
           indexName: this.injectedClient.indexName,
+          attachmentDir: options.attachmentDir,
         })
       : null
     this.applySettings({
@@ -195,7 +198,10 @@ export class SearchService implements SearchSystem {
           })
         : null
       this.worker = this.client
-        ? new SearchOutboxWorker(this.db, this.client, { indexName: this.indexName })
+        ? new SearchOutboxWorker(this.db, this.client, {
+            indexName: this.indexName,
+            attachmentDir: this.options.attachmentDir,
+          })
         : null
       this.activeIndex = false
     }
@@ -385,7 +391,9 @@ export class SearchService implements SearchSystem {
       .orderBy(asc(searchRebuilds.id))
       .limit(1)
     if (rebuild) {
-      await runSearchRebuild(this.db, this.client, rebuild, () => this.now())
+      await runSearchRebuild(this.db, this.client, rebuild, this.options.attachmentDir, () =>
+        this.now(),
+      )
       const [finished] = await this.db
         .select({ status: searchRebuilds.status, indexName: searchRebuilds.indexName })
         .from(searchRebuilds)

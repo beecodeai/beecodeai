@@ -58,6 +58,14 @@ describe('search highlight JSON contract', () => {
         '</s>',
       ),
     ).toEqual({ parts: [{ text: 'title', highlighted: true }] })
+    expect(
+      selectSearchMatch({ kind: 'attachment', content: '附件 <s>match</s>' }, '<s>', '</s>'),
+    ).toEqual({
+      parts: [
+        { text: '附件 ', highlighted: false },
+        { text: 'match', highlighted: true },
+      ],
+    })
   })
 
   it('rejects malformed marker output instead of returning marker text', () => {

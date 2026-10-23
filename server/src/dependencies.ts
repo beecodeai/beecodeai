@@ -154,6 +154,7 @@ export function createServerDependencies(
   const search =
     options.search ??
     new SearchService(db.orm, {
+      attachmentDir,
       // 显式构造参数（测试/嵌入）优先；env 由配置注册表统一读取，这里不再另读一遍。
       ...(options.meilisearchUrl === undefined ? {} : { url: options.meilisearchUrl }),
       ...(options.meilisearchApiKey === undefined ? {} : { apiKey: options.meilisearchApiKey }),

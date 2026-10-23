@@ -160,6 +160,7 @@ async function main(): Promise<void> {
     search = new SearchService(database.orm, {
       url,
       apiKey,
+      attachmentDir: join(process.cwd(), '..', 'tmp', 'search-benchmark-attachments'),
       syncIntervalMs: 60_000,
       requestTimeoutMs: 5_000,
       taskTimeoutMs: 300_000,

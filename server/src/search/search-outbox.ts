@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import { searchOutbox, taskEvents } from '../db/schema.js'
 import type { TaskTransaction } from '../task-events.js'
 
-export type SearchSourceKind = 'task' | 'event'
+export type SearchSourceKind = 'task' | 'event' | 'attachment'
 
 export async function enqueueSearchRefresh(
   tx: TaskTransaction,

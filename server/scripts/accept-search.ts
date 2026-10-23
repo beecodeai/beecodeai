@@ -1,12 +1,24 @@
+import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { buildApp } from '../src/app-builder.js'
+import { attachmentFilePath } from '../src/attachment-ref.js'
 import { openDatabase } from '../src/db/database.js'
-import { repos, searchOutbox, taskEvents, tasks } from '../src/db/schema.js'
+import {
+  attachments,
+  authSessions,
+  repos,
+  searchOutbox,
+  taskEvents,
+  tasks,
+  users,
+} from '../src/db/schema.js'
 import { createServerDependencies } from '../src/dependencies.js'
+import { sha256 } from '../src/hash.js'
 import { toNodeHandler } from '../src/http-bridge.js'
 import { createRouter } from '../src/router-setup.js'
+import { isIndexableAttachment, readAttachmentText } from '../src/search/attachment-text.js'
 import { MeilisearchClient } from '../src/search/meilisearch-client.js'
 import { SearchService } from '../src/search/search-service.js'
 import { SearchOutboxWorker } from '../src/search/search-worker.js'
@@ -43,21 +55,39 @@ async function main(): Promise<void> {
   if (!Number.isFinite(p95LimitMs) || p95LimitMs <= 0) throw new Error('Invalid P95 limit')
 
   const database = await openDatabase()
+  // 与被测库的真实附件字节保持一致：默认用 Server 的默认目录，部署到别处时显式设置。
+  const attachmentDir =
+    process.env.BEECODEAI_SERVER_ATTACHMENT_DIR ?? join(process.cwd(), 'data', 'attachments')
   const search = new SearchService(database.orm, {
     url: meilisearchUrl,
     apiKey: meilisearchApiKey,
+    attachmentDir,
     syncIntervalMs: 60_000,
     requestTimeoutMs: 5_000,
     taskTimeoutMs: 300_000,
   })
-  const attachmentDir = join(process.cwd(), '..', 'tmp', 'search-acceptance-attachments')
   const deps = createServerDependencies(database, {
     publicUrl: 'http://127.0.0.1',
     attachmentDir,
     search,
   })
   const server = createServer(toNodeHandler(buildApp({ deps, router: createRouter() }), deps))
+  // task/search 需要 human 身份；验收备份上临时建一个 superadmin 会话，结束时删除。
+  const acceptanceToken = randomBytes(32).toString('base64url')
+  let acceptanceTokenHash: Buffer | undefined
   try {
+    const [superAdmin] = await database.orm
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.isSuperAdmin, true))
+      .limit(1)
+    if (!superAdmin) throw new Error('Production backup has no superadmin for acceptance')
+    acceptanceTokenHash = sha256(acceptanceToken)
+    await database.orm.insert(authSessions).values({
+      userId: superAdmin.id,
+      tokenHash: acceptanceTokenHash,
+      createdAt: Date.now(),
+    })
     const operation = await search.requestRebuild()
     await search.processOnce()
     const status = await search.status()
@@ -77,7 +107,35 @@ async function main(): Promise<void> {
         + (SELECT count(*) FROM eligible_events WHERE ordinal <= 1000 AND length(trim(content)) > 0)
       )::integer count
     `)
-    const expectedDocuments = expected.rows[0]?.count ?? 0
+    const attachmentRows = await database.orm
+      .select({
+        id: attachments.id,
+        filename: attachments.filename,
+        extension: attachments.extension,
+        createdAt: attachments.createdAt,
+      })
+      .from(attachments)
+      .innerJoin(tasks, eq(tasks.id, attachments.taskId))
+      .innerJoin(repos, eq(repos.id, tasks.repoId))
+      .where(ne(repos.repoType, 'systemTest'))
+    let candidateAttachments = 0
+    let expectedAttachments = 0
+    for (const attachment of attachmentRows) {
+      if (!isIndexableAttachment(attachment.filename)) continue
+      candidateAttachments += 1
+      const content = await readAttachmentText(
+        attachment.filename,
+        attachmentFilePath(attachmentDir, attachment),
+        attachment.id,
+      )
+      if (content) expectedAttachments += 1
+    }
+    // 目录配错时所有候选 .md 都会读不到；不能让它以「两边都为 0」静默通过。
+    if (candidateAttachments > 0 && expectedAttachments === 0)
+      throw new Error(
+        `No Markdown attachment text readable under ${attachmentDir}; set BEECODEAI_SERVER_ATTACHMENT_DIR`,
+      )
+    const expectedDocuments = (expected.rows[0]?.count ?? 0) + expectedAttachments
     if (status.meilisearch.documentCount !== expectedDocuments)
       throw new Error('Meilisearch document count does not match PostgreSQL projection')
 
@@ -89,7 +147,10 @@ async function main(): Promise<void> {
     const request = async (query: string, repoIds?: number[]): Promise<SearchResponse> => {
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${acceptanceToken}`,
+        },
         body: JSON.stringify({ query, ...(repoIds ? { repoIds } : {}) }),
       })
       if (!response.ok) throw new Error(`Search HTTP failed (${response.status})`)
@@ -176,6 +237,7 @@ async function main(): Promise<void> {
       taskTimeoutMs: 100,
     })
     await new SearchOutboxWorker(database.orm, unavailableClient, {
+      attachmentDir,
       now: () => now,
       retryBaseMs: 1,
     }).processOnce()
@@ -194,7 +256,10 @@ async function main(): Promise<void> {
       timeoutMs: 5_000,
       taskTimeoutMs: 300_000,
     })
-    await new SearchOutboxWorker(database.orm, healthyClient, { now: () => now }).processOnce()
+    await new SearchOutboxWorker(database.orm, healthyClient, {
+      attachmentDir,
+      now: () => now,
+    }).processOnce()
     const remaining = await database.orm
       .select({ id: searchOutbox.id })
       .from(searchOutbox)
@@ -212,7 +277,10 @@ async function main(): Promise<void> {
       availableAt: now,
       createdAt: now,
     })
-    await new SearchOutboxWorker(database.orm, healthyClient, { now: () => now }).processOnce()
+    await new SearchOutboxWorker(database.orm, healthyClient, {
+      attachmentDir,
+      now: () => now,
+    }).processOnce()
     if (
       !(await request(replacementToken, [source.repoId])).items.some(
         (item) => item.task.id === source.id,
@@ -226,7 +294,10 @@ async function main(): Promise<void> {
       availableAt: now,
       createdAt: now,
     })
-    await new SearchOutboxWorker(database.orm, healthyClient, { now: () => now }).processOnce()
+    await new SearchOutboxWorker(database.orm, healthyClient, {
+      attachmentDir,
+      now: () => now,
+    }).processOnce()
     if (
       (await request(replacementToken, [source.repoId])).items.some(
         (item) => item.task.id === source.id,
@@ -248,6 +319,11 @@ async function main(): Promise<void> {
     )
   } finally {
     if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()))
+    if (acceptanceTokenHash)
+      await database.orm
+        .delete(authSessions)
+        .where(eq(authSessions.tokenHash, acceptanceTokenHash))
+        .catch(() => undefined)
     await database.close()
   }
 }
