@@ -9,7 +9,7 @@ function source(path: string): string {
 describe('APK core route parent contracts', () => {
   it('declares every verified product parent explicitly', () => {
     const contracts = new Map([
-      ['src/pages/teams/list.tsx', 'backButton="/profile"'],
+      ['src/pages/teams/list.tsx', 'backButton="/home?tab=profile"'],
       ['src/pages/teams/form.tsx', 'backButton="/teams"'],
       ['src/pages/performance/index.tsx', 'backButton="/home?tab=profile"'],
       ['src/pages/admin.tsx', 'backButton="/home?tab=profile"'],

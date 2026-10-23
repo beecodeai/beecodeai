@@ -120,6 +120,8 @@ test('visible navigation matrix covers every parent route through semantic contr
     agentId: 'agent-1',
     teamId: 41,
     providerId: 'provider-1',
+    providerName: 'Provider One',
+    agentName: 'Agent One',
   })
   assert.deepEqual(
     Object.fromEntries(Object.entries(routes).map(([key, step]) => [key, step.to])),
@@ -127,7 +129,7 @@ test('visible navigation matrix covers every parent route through semantic contr
       computerDetail: '/computers/computer-1',
       computerList: '/computers',
       computerResources: '/resources/computer-1',
-      homeFromComputers: '/home',
+      homeFromComputers: '/home?tab=profile',
       taskDetail: '/home/tasks/task-1',
       taskList: '/home',
       profileTab: '/home?tab=profile',
@@ -296,7 +298,9 @@ test('createFixture builds isolated business data and preserves attachment bytes
     teamId: 41,
     taskId: 'task-1',
     providerId: 'st9-provider',
+    providerName: 'ST-9 scripted provider',
     agentId: 'st9-agent',
+    agentName: 'ST-9 self-test Agent',
     attachmentRef: 'mention://attachment/20260814/file.txt',
     attachmentHash: sha256Hex(bytes),
   })

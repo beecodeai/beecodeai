@@ -355,7 +355,9 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
     teamId: team.id,
     taskId: task.id,
     providerId,
+    providerName: 'ST-9 scripted provider',
     agentId,
+    agentName: 'ST-9 self-test Agent',
     attachmentRef: attachment.attachmentRef,
     attachmentHash: sha256Hex(attachmentBytes),
   }
@@ -556,7 +558,7 @@ export function buildVisibleNavigationMatrix(fixture) {
       name: `资源监控 ${fixture.computerName}`,
       to: `/resources/${fixture.computerId}`,
     },
-    homeFromComputers: { role: 'button', name: '进入首页', to: '/home' },
+    homeFromComputers: { role: 'button', name: '返回', to: '/home?tab=profile' },
     taskDetail: {
       role: 'button',
       name: '打开任务 ST-9 真机界面验收',
@@ -565,10 +567,10 @@ export function buildVisibleNavigationMatrix(fixture) {
     taskList: { role: 'button', name: '返回任务列表', to: '/home' },
     profileTab: { role: 'button', name: '我的', to: '/home?tab=profile' },
     tasksTab: { role: 'button', name: '任务', to: '/home' },
-    agentList: { role: 'button', name: 'Agent', to: '/agents' },
+    agentList: { role: 'button', name: '智能体', to: '/agents' },
     agentDetail: {
       role: 'button',
-      name: `打开 Agent ${fixture.agentId}`,
+      name: `打开智能体 ${fixture.agentName}`,
       to: `/agents/${fixture.agentId}`,
     },
     agentBack: { role: 'button', name: '返回', to: '/agents' },
@@ -579,7 +581,7 @@ export function buildVisibleNavigationMatrix(fixture) {
     modelList: { role: 'button', name: '模型', to: '/models' },
     providerEdit: {
       role: 'button',
-      name: `打开模型 ${fixture.providerId}`,
+      name: `打开模型 ${fixture.providerName}`,
       to: `/models/${fixture.providerId}/edit`,
     },
     providerBack: { role: 'button', name: '返回', to: '/models' },
@@ -744,6 +746,7 @@ async function main() {
 
     await clickVisibleRoute(page, routes.computerList)
     await clickVisibleRoute(page, routes.homeFromComputers)
+    await clickVisibleRoute(page, routes.tasksTab)
     await clickVisibleRoute(page, routes.taskDetail)
     await page.getByRole('heading', { name: 'ST-9 真机界面验收', exact: true }).waitFor({
       state: 'visible',
@@ -797,13 +800,18 @@ async function main() {
     await clickVisibleRoute(page, routes.taskList)
     await clickVisibleRoute(page, routes.profileTab)
     await clickVisibleRoute(page, routes.teamList)
-    await page.getByText('ST-9 真机验收团队', { exact: true }).click()
+    await page
+      .getByRole('button', { name: /^ST-9 真机验收团队/ })
+      .first()
+      .click()
     await page.waitForURL((url) => /^\/teams\/\d+$/.test(url.pathname))
-    await page.getByText('ST-9 真机验收团队', { exact: true }).waitFor({
+    await page.getByRole('heading', { name: 'ST-9 真机验收团队' }).first().waitFor({
       state: 'visible',
       timeout: 20_000,
     })
-    await page.getByText('st9-realdevice').waitFor({ state: 'visible' })
+    await page
+      .getByRole('button', { name: 'st9-realdevice local_path' })
+      .waitFor({ state: 'visible' })
     await capture('09-team-detail.png')
 
     await clickVisibleRoute(page, routes.teamBack)

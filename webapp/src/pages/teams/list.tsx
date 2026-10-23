@@ -21,7 +21,7 @@ export function TeamsList() {
     <PageLayout>
       <PageHeader
         title="团队"
-        backButton="/profile"
+        backButton="/home?tab=profile"
         rightAction={
           <Button
             variant="ghost"
