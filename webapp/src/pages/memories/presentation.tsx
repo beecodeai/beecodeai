@@ -22,7 +22,7 @@ export const MEMORY_GROUPS: ReadonlyArray<{
   { key: 'deleted', label: '已删除', defaultOpen: false },
 ]
 
-/** 列表条目按 quote 状态分组；非四组状态返回 null（正常不会出现）。 */
+/** 列表共五组：按 quote 状态映射前四组，「已删除」由 memoryGroupOf 处理；未知状态返回 null（正常不会出现）。 */
 export function memoryGroupKey(status: MemoryStatus | null): MemoryGroupKey | null {
   if (
     status === 'verified' ||
