@@ -67,8 +67,10 @@ export class ComputerControlPlane {
     return this.controller.markDeleted()
   }
   async stop() {
-    this.activeConnection?.close()
+    // 必须等 drain 写完 SessionTerminated/续跑事实后再关隧道：提前 close 会让
+    // 挂起的响应写失败，进程在事实落盘前退出（见 tunnel-duplex 的关闭语义）。
     await this.controller.stop()
+    this.activeConnection?.close()
   }
   configurationSnapshot(): ComputerConfigRead {
     return structuredClone(this.configuration)

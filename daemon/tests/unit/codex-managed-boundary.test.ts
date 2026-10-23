@@ -36,14 +36,16 @@ describe('Codex managed Worker production boundary', () => {
     expect(daemonSources).not.toContain("from './runtime/codex/CodexRuntime'")
   })
 
-  it('relies on Worker-root cgroup inheritance instead of post-spawn PID migration', () => {
+  it('never migrates an already-spawned process into a cgroup by pid', () => {
     const adapter = readFileSync(
       new URL('../../src/runtime/codex/worker-adapter.ts', import.meta.url),
       'utf8',
     )
 
-    expect(adapter).not.toContain('getChildPids')
-    expect(adapter).not.toContain('client.process.pid')
+    // 契约是「已 spawn 的进程不做 post-spawn cgroup 迁移」，不是「不得读取 pid」。
+    // client.process.pid 只用于中断时回收 app-server（codex.js wrapper 的直接子
+    // 进程）的工具后代；cgroup 归属仍由 Worker 根继承。
     expect(adapter).not.toContain('attachPid')
+    expect(adapter).not.toContain('cgroup.procs')
   })
 })

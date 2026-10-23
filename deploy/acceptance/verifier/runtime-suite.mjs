@@ -16,6 +16,7 @@ import * as daemonCrashContinuation from './scenarios/daemon-crash-continuation.
 import * as daemonGracefulContinuation from './scenarios/daemon-graceful-continuation.mjs'
 import * as followUp from './scenarios/follow-up-and-tool.mjs'
 import * as interrupt from './scenarios/interrupt-and-continue.mjs'
+import * as interruptDuringTool from './scenarios/interrupt-during-tool.mjs'
 import * as kickoff from './scenarios/kickoff.mjs'
 import * as workerCrash from './scenarios/worker-crash-recovery.mjs'
 import { generateValidationNumber } from './validation-number.mjs'
@@ -25,16 +26,23 @@ const scenarios = Object.freeze([
   followUp,
   interrupt,
   closeResume,
+  // 窗口 B 需要 Verifier 与 Daemon 同机的进程通道，只在 local-source + POSIX 控制机选中。
+  interruptDuringTool,
   workerCrash,
   daemonCrash,
   daemonCrashContinuation,
   daemonGracefulContinuation,
 ])
 
+const PROCESS_CHANNEL_SCENARIOS = Object.freeze(new Set(['interrupt-during-tool']))
+const PROCESS_CHANNEL_REASON =
+  'process channel unavailable (formal-target / non-POSIX control host)'
+
 const promptKeysByScenario = Object.freeze({
   kickoff: ['kickoff'],
   'follow-up-and-tool': ['followUpFirst', 'followUpSecond'],
   'interrupt-and-continue': ['interrupt', 'interruptContinue'],
+  'interrupt-during-tool': ['interruptTool', 'interruptContinue', 'interruptToolRecovery'],
   'close-and-resume': ['closeBefore', 'closeAfter'],
   'worker-crash-recovery': ['workerRemember', 'workerActive', 'workerAfter'],
   'daemon-crash-and-resume': ['daemonRemember', 'daemonActive', 'daemonAfter'],
@@ -52,6 +60,22 @@ export function selectCasePrompts(name, prompts) {
   const keys = promptKeysByScenario[name]
   if (!keys) throw new Error(`Unknown Runtime standard test case: ${name}`)
   return Object.fromEntries(keys.map((key) => [key, prompts[key]]))
+}
+
+/**
+ * 按 profile 选场景，并剔除当前 target 没有能力执行的场景（记录原因）。
+ * 窗口 B 需要 Verifier 与 Daemon 同机的进程通道（local-source + POSIX）。
+ */
+export function selectRunnableScenarios(profile, { hasProcessChannel }) {
+  const selectedNames = new Set(selectScenarioNames(profile))
+  const selectedAll = scenarios.filter(({ name }) => selectedNames.has(name))
+  const selected = selectedAll.filter(
+    ({ name }) => hasProcessChannel || !PROCESS_CHANNEL_SCENARIOS.has(name),
+  )
+  const excludedScenarios = selectedAll
+    .filter(({ name }) => PROCESS_CHANNEL_SCENARIOS.has(name) && !hasProcessChannel)
+    .map(({ name }) => ({ name, reason: PROCESS_CHANNEL_REASON }))
+  return { selected, excludedScenarios }
 }
 
 async function prepareTarget({ client, computerId, fixtureRepoRoot, runtimeType, providerConfig }) {
@@ -241,6 +265,7 @@ export async function runRuntimeSuite(options) {
       profile: options.profile,
       startedAt,
       endedAt: new Date().toISOString(),
+      excludedScenarios: [],
       cases: [],
     }
     const paths = await writeFinalReport(options.reportRoot, report, {
@@ -249,8 +274,11 @@ export async function runRuntimeSuite(options) {
     return { report, paths }
   }
   const context = { ...options, ...target }
-  const selectedNames = new Set(selectScenarioNames(options.profile))
-  const selected = scenarios.filter(({ name }) => selectedNames.has(name))
+  const hasProcessChannel =
+    options.target?.mode === 'local-source' && process.platform !== 'win32'
+  const { selected, excludedScenarios } = selectRunnableScenarios(options.profile, {
+    hasProcessChannel,
+  })
   const results = []
 
   for (const [index, scenario] of selected.entries()) {
@@ -289,6 +317,7 @@ export async function runRuntimeSuite(options) {
     profile: options.profile,
     startedAt,
     endedAt: new Date().toISOString(),
+    excludedScenarios,
     cases: results,
   }
   const paths = await writeFinalReport(options.reportRoot, report, {
