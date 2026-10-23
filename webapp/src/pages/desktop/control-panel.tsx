@@ -92,14 +92,18 @@ export function ControlPanel() {
     }
   }, [])
 
+  // 状态区与「桌面更新」共用同一刷新节奏：Server 配置变化后，更新卡片不能停留在旧快照。
+  const refreshAll = useCallback(async () => {
+    await Promise.all([refresh(), refreshUpdate()])
+  }, [refresh, refreshUpdate])
+
   useEffect(() => {
-    void refresh()
-    void refreshUpdate()
+    void refreshAll()
     const timer = window.setInterval(() => {
-      if (!busyRef.current && !document.hidden) void refresh()
+      if (!busyRef.current && !document.hidden) void refreshAll()
     }, 4000)
     return () => window.clearInterval(timer)
-  }, [refresh, refreshUpdate])
+  }, [refreshAll])
 
   const run = async (
     label: string,
@@ -114,7 +118,7 @@ export function ControlPanel() {
     try {
       const result = await action()
       setFeedback(typeof success === 'function' ? success(result) : success)
-      await refresh()
+      await refreshAll()
     } catch (error) {
       setActionError(errorText(error))
     } finally {
