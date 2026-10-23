@@ -51,8 +51,8 @@ const profileFields = Object.freeze({
       OPENAI_MODEL: values.ACCEPTANCE_OPENAI_RESPONSE_MODEL,
     }),
   },
-  // codex 只支持 Responses 协议；小米 MiMo 的 Responses 对 function_call 历史
-  // 回灌有兼容缺陷（任务 44259），验收改用 DeepSeek 的 Responses endpoint。
+  // codex 只支持 Responses 协议；验收固定用 DeepSeek 的 Responses endpoint，
+  // 避免测试依赖外部 Provider 的模型版本与协议行为（MiMo 历史问题见任务 44259）。
   deepseekResponses: {
     source: ['dskey', 'dsurl_anthropic', 'dsmodel'],
     modelKey: 'OPENAI_MODEL',
