@@ -56,6 +56,15 @@ export type StreamEventTurnEnded = {
   timestamp?: number
 }
 
+/** 后台子代理活跃性：开始/结束各一条，渲染成时间线事件。 */
+export type StreamEventSubagentActivity = {
+  type: 'SubagentActivityChanged'
+  data: { type: 'SubagentActivityChanged'; active: boolean }
+  sessionId: number
+  seq: number
+  timestamp?: number
+}
+
 export type StreamEventUserPrompt = {
   type: 'UserPrompt'
   data: { text: string }
@@ -70,5 +79,6 @@ export type StreamEvent =
   | StreamEventSessionTerminated
   | StreamEventTurnStarted
   | StreamEventTurnEnded
+  | StreamEventSubagentActivity
   | StreamEventUserPrompt
   | SessionRelayEvent

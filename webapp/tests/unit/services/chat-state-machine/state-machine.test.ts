@@ -32,6 +32,26 @@ describe('chat-state-machine V4: flat block model', () => {
       occurredAt: 1_700_000_000_001,
     })
   })
+  it('renders subagent start and end as timeline events', () => {
+    const data = buildStateFromEvents([
+      { type: 'subagent-activity', _seq: 11, _timestamp: 1_700_000_000_002, active: true },
+      { type: 'subagent-activity', _seq: 12, _timestamp: 1_700_000_000_003, active: false },
+    ] as never)
+    expect(data.blocks).toMatchObject([
+      {
+        type: 'system',
+        headline: '后台子代理开始运行',
+        variant: 'info',
+        occurredAt: 1_700_000_000_002,
+      },
+      {
+        type: 'system',
+        headline: '后台子代理已结束',
+        variant: 'info',
+        occurredAt: 1_700_000_000_003,
+      },
+    ])
+  })
   it('renders future event fallback as a system event', () => {
     const data = buildStateFromEvents([
       {

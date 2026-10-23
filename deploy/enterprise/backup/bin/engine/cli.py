@@ -6,8 +6,8 @@ import signal
 import sys
 import traceback
 
-from . import audit, backup, check, drill, restore
-from .core import EngineError, Interrupted, log
+from . import audit, backup, check, drill, gitea, restore
+from .core import Config, EngineError, Interrupted, log
 
 
 def _handler(signum, _frame):
@@ -19,7 +19,7 @@ def _install_signal_handlers() -> None:
     signal.signal(signal.SIGINT, _handler)
 
 
-USAGE = "usage: beecodeai-backup {backup|check|restore|restore-drill|audit} [options]"
+USAGE = "usage: beecodeai-backup {backup|check|restore|restore-drill|audit|resume-gitea} [options]"
 
 
 def main(argv) -> int:
@@ -40,6 +40,11 @@ def main(argv) -> int:
             return drill.run(rest)
         if command == "audit":
             return audit.main(rest)
+        if command == "resume-gitea":
+            # Idempotent recovery hook (ExecStopPost / boot oneshot): no marker
+            # means nothing was interrupted, so this is a no-op.
+            gitea.resume_from_marker(Config.load())
+            return 0
         print(f"unknown command: {command}", file=sys.stderr)
         print(USAGE, file=sys.stderr)
         return 2

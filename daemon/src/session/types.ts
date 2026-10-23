@@ -104,6 +104,10 @@ export interface SessionEntry {
   /** 本 active run 已成功压缩次数；物化时从 store 重建，之后每投影到一条标记 +1。 */
   compactionCount?: number
   status: SessionEntryStatus
+  /** 主会话自己的 turn 是否在跑；与后台子代理活跃性分开记账。 */
+  turnActive: boolean
+  /** 是否有活跃后台子代理（只有 DSH 会置 true）；有子代理时不显示空闲。 */
+  subagentActive: boolean
   /** 'opening' 状态期间的 async 操作（供并发调用 await） */
   openingPromise?: Promise<void>
   /** First close owns the durable cause and cleanup; concurrent callers share this promise. */

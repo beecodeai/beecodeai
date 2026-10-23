@@ -132,6 +132,7 @@ export type SessionContextUsage =
  *   - TurnStarted          → 框架分配 turnId，落 durable TurnStarted 事实（adapter 不产 turnId）
  *   - InputConsumed        → 直接作为 durable InputConsumed 事实落库（按输入回执）
  *   - ContinuationRequested → 框架缓存，随本轮 TurnEnded 事实写 continuationPrompt 并入队合成 prompt
+ *   - SubagentActivityChanged → 后台子代理活跃性；有活跃子代理时会话保持「运行中」，且无 turn 时可投递中断
  * **TurnEnded 仍是框架单点物化**：由 adapter 产出的终态 `result` 归一化消息驱动
  * （worker-session 映射 outcome/error/interrupted），不改成各 adapter 直产事实——
  * outcome 映射只留一个家，避免声明漂移。

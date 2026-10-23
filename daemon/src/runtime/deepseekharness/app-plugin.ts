@@ -62,6 +62,10 @@ export function apply(ctx, config) {
   const handles = new Map()
   const currentTurn = new Map()
   const pendingByMessage = new Map()
+  // 子会话 id → 父会话 id（由 session/created 建立），用于 subagent/start|end 归属。
+  const childParents = new Map()
+  // 每个父会话当前活跃的子代理 id 集合；只在 0 → >0 / >0 → 0 跃迁时通知 daemon。
+  const activeChildren = new Map()
   let initialized = false
   let shuttingDown = false
   let teardownTask
@@ -286,6 +290,25 @@ export function apply(ctx, config) {
       const handle = handles.get(sessionId)
       if (handle === undefined) throw rpcError(RPC.UNKNOWN_SESSION, 'unknown session: ' + sessionId)
       handle.agent.cancel({ kind: 'user' })
+      // 父 turn 已结束时 agent.cancel 触及不到后台子代理；按活跃集合逐个停。
+      const children = activeChildren.get(sessionId)
+      if (children !== undefined && typeof ctx.get === 'function') {
+        let subagents
+        try {
+          subagents = ctx.get('subagents')
+        } catch (_subagentsError) {
+          subagents = undefined
+        }
+        if (subagents && typeof subagents.interrupt === 'function') {
+          for (const childId of Array.from(children)) {
+            try {
+              subagents.interrupt(childId, { kind: 'user', parentSessionId: sessionId })
+            } catch (_interruptError) {
+              // 单个子代理取消失败不阻塞其余子代理。
+            }
+          }
+        }
+      }
       return { sessionId: sessionId, cancelled: true }
     },
     shutdown: async () => {
@@ -301,6 +324,8 @@ export function apply(ctx, config) {
       const records = Array.from(handles.values())
       handles.clear()
       pendingByMessage.clear()
+      childParents.clear()
+      activeChildren.clear()
       for (const handle of records) {
         try {
           if (ctx.sessions && typeof ctx.sessions.flush === 'function') {
@@ -357,6 +382,38 @@ export function apply(ctx, config) {
 
   ctx.effect(() => {
     const disposers = [
+      // 后台子代理的开始/结束：只把「父会话有没有活跃子代理」这一布尔转给 daemon，
+      // 不转发子代理事件或内容。
+      ctx.on('subagent/start', (info) => {
+        if (!info || info.id === undefined) return
+        const childId = String(info.id)
+        const parent = childParents.get(childId)
+        if (parent === undefined || !handles.has(parent)) return
+        let set = activeChildren.get(parent)
+        if (set === undefined) {
+          set = new Set()
+          activeChildren.set(parent, set)
+        }
+        if (set.has(childId)) return
+        const wasEmpty = set.size === 0
+        set.add(childId)
+        if (wasEmpty) {
+          notify('subagent.activity', { sessionId: parent, childId: childId, active: true })
+        }
+      }),
+      ctx.on('subagent/end', (info) => {
+        if (!info || info.id === undefined) return
+        const childId = String(info.id)
+        const parent = childParents.get(childId)
+        if (parent === undefined) return
+        const set = activeChildren.get(parent)
+        if (set === undefined) return
+        if (!set.delete(childId)) return
+        if (set.size === 0) {
+          activeChildren.delete(parent)
+          notify('subagent.activity', { sessionId: parent, childId: childId, active: false })
+        }
+      }),
       ctx.on('session/event', (session, event) => {
         if (!session || !event) return
         const sessionId = String(session.id)
@@ -397,6 +454,7 @@ export function apply(ctx, config) {
           session.header.parentSession !== null
             ? String(session.header.parentSession)
             : null
+        if (parent !== null) childParents.set(sessionId, parent)
         if (handles.has(sessionId)) {
           notify('session.created', { sessionId: sessionId, parentSessionId: parent })
           return

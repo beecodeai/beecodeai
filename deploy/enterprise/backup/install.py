@@ -5,10 +5,10 @@ Usage:
     install.py [--prefix DIR] [--deployment CODE]
                [--enable|--disable|--uninstall|--init-repos]
 
-Every deployment installs its own code prefix, config, passwords, status dir,
-systemd units and restic repos. The enabled marker $STATUS_DIR/enabled.json is
-written here and never by the backup commands. Only the Python standard library
-is used.
+Every deployment installs its own code prefix, config, password, status dir,
+systemd units and restic repository. The enabled marker $STATUS_DIR/enabled.json
+is written here and never by the backup commands. Only the Python standard
+library is used.
 """
 from __future__ import annotations
 
@@ -60,10 +60,6 @@ def data_password(deployment: str) -> str:
     return os.path.join(CONF_DIR, f"restic-{deployment}-password")
 
 
-def key_password(deployment: str) -> str:
-    return os.path.join(CONF_DIR, f"restic-{deployment}-key-password")
-
-
 def resolve_status_dir(deployment: str) -> str:
     """Single source: read the installed config, else the deployment default."""
     path = conf_file(deployment)
@@ -86,6 +82,7 @@ def deployment_units(deployment: str) -> list:
         unit_name("beecodeai-backup.timer", deployment),
         unit_name("beecodeai-restore-drill.service", deployment),
         unit_name("beecodeai-restore-drill.timer", deployment),
+        *deployment_resume_units(deployment),
     ]
 
 
@@ -94,6 +91,11 @@ def deployment_timers(deployment: str) -> list:
         unit_name("beecodeai-backup.timer", deployment),
         unit_name("beecodeai-restore-drill.timer", deployment),
     ]
+
+
+def deployment_resume_units(deployment: str) -> list:
+    """Boot oneshot that restarts Gitea after a power loss in the backup window."""
+    return [unit_name("beecodeai-backup-gitea-resume.service", deployment)]
 
 
 def render(text: str, deployment: str, prefix: str) -> str:
@@ -159,6 +161,19 @@ def enable_timers(deployment: str) -> None:
         raise InstallError("systemctl enable --now timers failed")
 
 
+def enable_units(deployment: str) -> None:
+    """install_units() only copies; the boot oneshot must be enabled explicitly."""
+    if _systemctl("enable", *deployment_resume_units(deployment)) != 0:
+        raise InstallError("systemctl enable gitea resume unit failed")
+
+
+def disable_units(deployment: str) -> None:
+    subprocess.run(
+        ["systemctl", "disable", "--now", *deployment_resume_units(deployment)],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+
 def daemon_reload() -> None:
     if _systemctl("daemon-reload") != 0:
         raise InstallError("systemctl daemon-reload failed")
@@ -212,10 +227,10 @@ def do_enable(prefix: str, deployment: str) -> int:
     status_dir = resolve_status_dir(deployment)
     install_units(prefix, deployment)
     ensure_password(data_password(deployment))
-    ensure_password(key_password(deployment))
     write_enabled_marker(deployment, status_dir)
     daemon_reload()
     enable_timers(deployment)
+    enable_units(deployment)
     log(f"backup engine enabled (prefix={prefix}, deployment={deployment})")
     log(f"edit {conf_file(deployment)}, mount the USB disk, then run: install.py --init-repos")
     log("restore drill needs no credentials; it verifies data + isolated Server health")
@@ -224,6 +239,7 @@ def do_enable(prefix: str, deployment: str) -> int:
 
 def do_disable(deployment: str) -> int:
     disable_timers(deployment)
+    disable_units(deployment)
     remove_enabled_marker(deployment)
     daemon_reload()
     log(f"backup engine disabled (deployment={deployment}); enabled.json removed")
@@ -232,6 +248,7 @@ def do_disable(deployment: str) -> int:
 
 def do_uninstall(prefix: str, deployment: str) -> int:
     disable_timers(deployment)
+    disable_units(deployment)
     remove_enabled_marker(deployment)
     for unit in deployment_units(deployment):
         try:
@@ -254,7 +271,6 @@ def do_init_repos(deployment: str) -> int:
         return 1
     values = parse_env_file(path)
     ensure_password(data_password(deployment))
-    ensure_password(key_password(deployment))
     mount = values.get("BEECODEAI_BACKUP_USB_MOUNT")
     device = values.get("BEECODEAI_BACKUP_USB_DEVICE")
     sentinel = values.get("BEECODEAI_BACKUP_USB_SENTINEL")
@@ -262,9 +278,8 @@ def do_init_repos(deployment: str) -> int:
         log("config missing BEECODEAI_BACKUP_USB_DEVICE / _MOUNT / _SENTINEL")
         return 1
     data_repo = values.get("BEECODEAI_BACKUP_RESTIC_REPOSITORY")
-    key_repo = values.get("BEECODEAI_BACKUP_KEY_REPOSITORY")
-    if not data_repo or not key_repo:
-        log("config missing BEECODEAI_BACKUP_RESTIC_REPOSITORY / BEECODEAI_BACKUP_KEY_REPOSITORY")
+    if not data_repo:
+        log("config missing BEECODEAI_BACKUP_RESTIC_REPOSITORY")
         return 1
     # 复用引擎 Usb：挂载 -> 校验哨兵 -> 初始化仓 ->（本命令挂的才）卸载
     was_mounted = subprocess.run(
@@ -281,20 +296,15 @@ def do_init_repos(deployment: str) -> int:
         return 1
     try:
         os.makedirs(data_repo, exist_ok=True)
-        os.makedirs(key_repo, exist_ok=True)
-        for repository, password_file in (
-            (data_repo, data_password(deployment)),
-            (key_repo, key_password(deployment)),
-        ):
-            if not os.path.isfile(os.path.join(repository, "config")):
-                env = dict(os.environ, RESTIC_PASSWORD_FILE=password_file)
-                if subprocess.run(["restic", "-r", repository, "init"], env=env).returncode != 0:
-                    log(f"restic init failed for {repository}")
-                    return 1
+        if not os.path.isfile(os.path.join(data_repo, "config")):
+            env = dict(os.environ, RESTIC_PASSWORD_FILE=data_password(deployment))
+            if subprocess.run(["restic", "-r", data_repo, "init"], env=env).returncode != 0:
+                log(f"restic init failed for {data_repo}")
+                return 1
     finally:
         if not was_mounted:
             usb.umount()
-    log(f"repositories ready; keep offline copies of {data_password(deployment)} and {key_password(deployment)}")
+    log(f"repository ready; keep an offline copy of {data_password(deployment)}")
     return 0
 
 

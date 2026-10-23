@@ -97,6 +97,22 @@ function handleTurnEnded(
   })
 }
 
+function handleSubagentActivity(
+  msg: Record<string, unknown>,
+  session: SessionData,
+  _ctx: StateMachineContext,
+): void {
+  const active = msg.active === true
+  const seq = msg._seq as number | undefined
+  session.blocks.push({
+    type: 'system',
+    id: `sys:${seq!}`,
+    variant: 'info',
+    headline: active ? '后台子代理开始运行' : '后台子代理已结束',
+    detail: JSON.stringify(msg, null, 2),
+  })
+}
+
 const eventHandlers: Record<string, EventHandler> = {
   user_prompt: handleUserPrompt as EventHandler,
   user: handleUserMessage,
@@ -107,6 +123,7 @@ const eventHandlers: Record<string, EventHandler> = {
   tool_progress: handleToolProgress,
   SessionTerminated: handleSessionTerminated,
   'turn-ended': handleTurnEnded,
+  'subagent-activity': handleSubagentActivity,
 }
 
 export function applyEvent(

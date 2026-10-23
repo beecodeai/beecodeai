@@ -1,9 +1,10 @@
 /**
  * 记忆列表 — 用户级 / 代码库级共用页面。
  *
- * 按可信度分组卡片：已验证 → 未验证 → 草稿 · 暂不生效 → 已遗忘；
- * 空组不渲染；已验证 / 未验证默认展开，草稿 / 已遗忘默认折叠（不持久化）。
- * 列表全量返回，分组条数从 items 按 status 统计，无搜索 / 筛选 / 容量。
+ * 按可信度分组卡片：已验证 → 未验证 → 草稿 · 暂不生效 → 已遗忘 → 已删除；
+ * 空组不渲染；已验证 / 未验证默认展开，其余默认折叠（不持久化）。
+ * 有管理权限时带 includeDeleted，已删且已生效的 quote 进入「已删除」分组；
+ * 列表全量返回，分组条数从 items 按状态统计，无搜索 / 筛选 / 容量。
  */
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -18,7 +19,7 @@ import { getClient } from '@/services/agent-client'
 import { useRepoStore } from '@/services/repo-store'
 import { useUserStore } from '@/services/user-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
-import { MEMORY_GROUPS, type MemoryGroupKey, memoryGroupKey, memoryRowMeta } from './presentation'
+import { MEMORY_GROUPS, type MemoryGroupKey, memoryGroupOf, memoryRowMeta } from './presentation'
 
 type MemoryListScope = 'user' | 'repo'
 
@@ -31,24 +32,25 @@ function MemoryList({
   ownerId,
   title,
   backButton,
-  canDelete,
+  canManage,
 }: {
   scope: MemoryListScope
   ownerId: number
   title: string
   backButton?: string | boolean
-  canDelete: boolean
+  canManage: boolean
 }) {
   const navigate = useNavigate()
   const [items, setItems] = useState<MemoryEntryLite[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [expanded, setExpanded] = useState<Record<MemoryGroupKey, boolean>>(() => ({
-    verified: true,
-    unverified: true,
-    draft: false,
-    forgotten: false,
-  }))
+  const [expanded, setExpanded] = useState<Record<MemoryGroupKey, boolean>>(
+    () =>
+      Object.fromEntries(MEMORY_GROUPS.map((group) => [group.key, group.defaultOpen])) as Record<
+        MemoryGroupKey,
+        boolean
+      >,
+  )
 
   const load = useCallback(async () => {
     const client = getClient()
@@ -60,10 +62,12 @@ function MemoryList({
     setLoading(true)
     setError('')
     try {
-      const result = await client.memory.list(
+      const params =
         scope === 'user'
-          ? { userId: ownerId, kind: 'quote', status: 'all' }
-          : { repoId: ownerId, kind: 'quote', status: 'all' },
+          ? { userId: ownerId, kind: 'quote' as const, status: 'all' as const }
+          : { repoId: ownerId, kind: 'quote' as const, status: 'all' as const }
+      const result = await client.memory.list(
+        canManage ? { ...params, includeDeleted: true } : params,
       )
       setItems(result)
     } catch (cause) {
@@ -73,7 +77,7 @@ function MemoryList({
     } finally {
       setLoading(false)
     }
-  }, [ownerId, scope])
+  }, [canManage, ownerId, scope])
 
   useEffect(() => void load(), [load])
 
@@ -83,9 +87,10 @@ function MemoryList({
       unverified: [],
       draft: [],
       forgotten: [],
+      deleted: [],
     }
     for (const item of items) {
-      const key = memoryGroupKey(item.status)
+      const key = memoryGroupOf(item)
       if (key) map[key].push(item)
     }
     for (const key of Object.keys(map) as MemoryGroupKey[]) {
@@ -93,6 +98,7 @@ function MemoryList({
     }
     return map
   }, [items])
+  const visibleCount = MEMORY_GROUPS.reduce((total, group) => total + grouped[group.key].length, 0)
 
   return (
     <PageLayout>
@@ -116,7 +122,7 @@ function MemoryList({
                 重试
               </Button>
             </div>
-          ) : items.length === 0 ? (
+          ) : visibleCount === 0 ? (
             <div className="flex min-h-[50vh] items-center justify-center px-6">
               <p className="text-sm text-muted-foreground">{emptyStateText(scope)}</p>
             </div>
@@ -152,7 +158,7 @@ function MemoryList({
                           key={entry.id}
                           type="button"
                           onClick={() =>
-                            navigate(`/memories/${entry.id}`, { state: { canDelete } })
+                            navigate(`/memories/${entry.id}`, { state: { canManage } })
                           }
                           className="flex w-full items-start gap-2 px-3.5 py-3 text-left active:bg-muted/50"
                         >
@@ -209,7 +215,7 @@ export function UserMemories() {
       ownerId={userId}
       title={title}
       backButton
-      canDelete={isSelf || runtime?.user?.isSuperAdmin === true}
+      canManage={isSelf || runtime?.user?.isSuperAdmin === true}
     />
   )
 }
@@ -222,14 +228,14 @@ export function RepoMemories() {
   const repos = useRepoStore((state) => state.repos)
   if (repoId === undefined) return <InvalidMemoryRoute />
   const repo = repos.find((item) => item.id === repoId)
-  const canDelete = runtime?.user?.isSuperAdmin === true || repo !== undefined
+  const canManage = runtime?.user?.isSuperAdmin === true || repo !== undefined
   return (
     <MemoryList
       scope="repo"
       ownerId={repoId}
       title={repo ? `${repo.name}的记忆` : '记忆'}
       backButton={`/repos/${repoId}`}
-      canDelete={canDelete}
+      canManage={canManage}
     />
   )
 }

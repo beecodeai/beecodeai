@@ -77,6 +77,7 @@ const HUMAN_OR_AGENT = new Set<string>([
   'memory/get',
   'memory/list',
   'memory/record',
+  'memory/restore',
   'memory/review',
   'modelProvider/create',
   'modelProvider/get',

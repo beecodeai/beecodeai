@@ -72,6 +72,7 @@ function writeRun(dir: string, iso: string, opts: RunOptions = {}): string {
       durationMs: opts.durationMs ?? 600000,
       dbDumpBytes: 1,
       attachmentsBytes: 2,
+      giteaBytes: 4,
       repoTotalBytes: 3,
       dataSnapshotId: 'abc',
       serverBuildId: 'build',
@@ -180,6 +181,7 @@ describe('readBackupStatus', () => {
     writeRun(dir, '2026-10-06T02:00:00Z')
     const status = readBackupStatus(dir, {}, NOW)
     expect(status.latestBackup?.result).toBe('success')
+    expect(status.latestBackup?.giteaBytes).toBe(4)
     expect(status.latestSuccess?.result).toBe('success')
     expect(status.alert).toMatchObject({ active: false, reason: null })
   })

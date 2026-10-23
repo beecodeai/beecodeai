@@ -208,6 +208,8 @@ export function ChatMessageList({
           </div>
         </div>
       )}
+      {/* 虚拟列表只渲染可见项：验收 live 事件时不要用 body.innerText 判断到达，
+          先滚动到底或看 WS 帧，否则会把「未渲染」误判成「未到达」。 */}
       <Virtuoso
         className="flex-1"
         data={blocks}

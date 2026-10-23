@@ -13,7 +13,7 @@ export const PUBLIC_COMMAND_DEFINITIONS = [
   { name: 'credential', description: 'Credential 管理' },
   { name: 'heavy', description: '管理 heavy workload（由本机 Daemon 执行）' },
   { name: 'model-provider', description: '模型供应商管理' },
-  { name: 'memory', description: '维护长期记忆（记录 / 审批 / 查询 / 删除）' },
+  { name: 'memory', description: '维护长期记忆（记录 / 审批 / 查询 / 删除 / 恢复）' },
   { name: 'collection', description: '项目分组管理' },
   { name: 'runtime', description: 'Runtime 管理' },
   { name: 'usage', description: '生成本机 Runtime 用量报告' },

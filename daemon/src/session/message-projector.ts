@@ -9,6 +9,7 @@ import {
   INPUT_CONSUMED,
   LIFECYCLE_CONTENT_TYPE,
   SESSION_TERMINATED,
+  SUBAGENT_ACTIVITY_CHANGED,
   TURN_ENDED,
   TURN_STARTED,
 } from './control-facts'
@@ -72,17 +73,26 @@ const InputConsumedFactSchema = z
   })
   .strict()
 
+const SubagentActivityChangedFactSchema = z
+  .object({
+    type: z.literal(SUBAGENT_ACTIVITY_CHANGED),
+    active: z.boolean(),
+  })
+  .strict()
+
 export const ControlFactSchema = z.discriminatedUnion('type', [
   TurnStartedFactSchema,
   TurnEndedFactSchema,
   SessionTerminalFactSchema,
   InputConsumedFactSchema,
+  SubagentActivityChangedFactSchema,
 ])
 
 export type TurnStartedFact = z.infer<typeof TurnStartedFactSchema>
 export type TurnEndedFact = z.infer<typeof TurnEndedFactSchema>
 export type SessionTerminalFact = z.infer<typeof SessionTerminalFactSchema>
 export type InputConsumedFact = z.infer<typeof InputConsumedFactSchema>
+export type SubagentActivityChangedFact = z.infer<typeof SubagentActivityChangedFactSchema>
 
 export interface ProjectionEffects {
   broadcast(message: NormalizedSessionMessage): void
@@ -91,8 +101,14 @@ export interface ProjectionEffects {
   onTurnEnded(fact: TurnEndedFact): void
   onTerminal(fact: SessionTerminalFact): void
   onInputConsumed?(fact: InputConsumedFact): void
+  onSubagentActivity(fact: SubagentActivityChangedFact): void
   onControlFact?(
-    fact: TurnStartedFact | TurnEndedFact | SessionTerminalFact | InputConsumedFact,
+    fact:
+      | TurnStartedFact
+      | TurnEndedFact
+      | SessionTerminalFact
+      | InputConsumedFact
+      | SubagentActivityChangedFact,
     seq: number,
   ): void
 }
@@ -166,7 +182,10 @@ export class MessageProjector {
         this.effects.onTurnEnded(fact)
       } else if (fact.type === INPUT_CONSUMED) {
         this.effects.onInputConsumed?.(fact)
+      } else if (fact.type === SUBAGENT_ACTIVITY_CHANGED) {
+        this.effects.onSubagentActivity(fact)
       } else {
+        // 只剩 SessionTerminated；以后新增事实必须先显式分支，禁止落到终态
         this.effects.onTerminal(fact)
       }
       this.effects.onControlFact?.(fact, row.seq)

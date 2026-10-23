@@ -225,7 +225,8 @@ COPY (SELECT * FROM "auditEvents" WHERE "createdAt" >= $1 AND "createdAt" < $2 O
 
 - 宿主状态目录：`/var/lib/beecodeai-backup/status/<部署>`；`deploy.sh` 按 `--deployment` 创建该目录（0755）并只读挂载到容器 `/var/lib/beecodeai-backup/status:ro`。
 - 备份组件安装：`cd deploy/enterprise/backup && sudo ./install.py --deployment <部署>`；一台宿主可装多个部署，互不影响。
-- 备份卷：交付装机 U 盘的 ③ 分区（ext4，卷标 `beecodeai-backup`，带哨兵 `.beecodeai-backup-volume`）；组件按 `/dev/disk/by-label/beecodeai-backup` 识别，插盘即可用。插盘后 `sudo ./install.py --init-repos --deployment <部署>` 会自动挂载、校验哨兵、初始化两个 restic 仓并卸载。
+- 备份卷：交付装机 U 盘的 ③ 分区（ext4，卷标 `beecodeai-backup`，带哨兵 `.beecodeai-backup-volume`）；组件按 `/dev/disk/by-label/beecodeai-backup` 识别，插盘即可用。插盘后 `sudo ./install.py --init-repos --deployment <部署>` 会自动挂载、校验哨兵、初始化 restic 仓并卸载。
+- 备份范围（一个 restic 仓）：Server DB、附件、`deploy.env` 与 Gitea（仅 `deploy.sh --with-gitea` 集成部署：git 仓库、Gitea DB dump、`app.ini`/jwt/ssh/admin-password）。每日 02:00 备份时 Gitea 有短暂停机窗口（停 → dump + 复制 → 起并做健康校验）。
 - 状态契约（JSONL 事件、字段、错误码、进行中判定、多部署共享 USB 盘的串行规则）见 `deploy/enterprise/backup/README.md §状态目录契约`。
 - 排障：`deploy/enterprise/deploy.sh status --deployment <部署>` 会打印备份状态目录、是否启用与最近一次运行文件。
 
@@ -511,7 +512,7 @@ Windows 客户端：
 
 ### 6.5 运维边界
 
-本组件只做安装 / 初始化 / 卸载，不含备份、升级、安全补丁等长期运维；PostgreSQL 的备份/HA 归 PG 组件。Runner 挂载 docker.sock（CI job 可起容器），生产使用前评估权限影响，按需改用 rootless / dind / 宿主机执行等模式。
+独立安装（本目录）只做安装 / 初始化 / 卸载，不含备份、升级、安全补丁等长期运维；PostgreSQL 的备份/HA 归 PG 组件。集成部署（`deploy.sh --with-gitea`）的 Gitea 数据由 `deploy/enterprise/backup` 一并备份。Runner 挂载 docker.sock（CI job 可起容器），生产使用前评估权限影响，按需改用 rootless / dind / 宿主机执行等模式。
 
 ### 6.6 卸载
 

@@ -7,7 +7,11 @@ import type {
   RuntimeInput,
   RuntimeOutput,
 } from '../interface'
-import { inputConsumedOutput, turnStartedOutput } from '../shared/turn-started'
+import {
+  inputConsumedOutput,
+  subagentActivityOutput,
+  turnStartedOutput,
+} from '../shared/turn-started'
 import { type RuntimeMessage, toSDKMessage } from '../types'
 import { RuntimeInterruptFailedError } from '../worker/worker-protocol'
 import type { DeepSeekHarnessClient, DeepSeekHarnessNotification } from './client-connection'
@@ -65,6 +69,8 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
 
   private status: 'idle' | 'turn-running' | 'closing' | 'dead' = 'idle'
   private activeTurn: ActiveTurn | null = null
+  /** 本会话仍在运行的后台子代理（子会话 id）；驱动「运行中」状态与无 turn 中断。 */
+  private readonly activeSubagents = new Set<string>()
   /** 已产过 `InputConsumed` 的 inputId，保证同一输入只落一条 durable 回执。 */
   private readonly consumedInputIds = new Set<string>()
   private agentRunning = false
@@ -149,8 +155,23 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
   }
 
   async interrupt(): Promise<InterruptOutcome> {
+    if (this.status === 'closing' || this.status === 'dead') return { settled: true }
     const active = this.activeTurn
-    if (this.status !== 'turn-running' || active === null) return { settled: true }
+    if (active === null) {
+      // 父 turn 已结束、后台子代理仍在跑：本轮没有终态可等，投递取消后立即返回；
+      // 子代理结束后状态由 `subagent/end` 自然回落。
+      if (this.activeSubagents.size === 0) return { settled: true }
+      try {
+        await withDeepSeekHarnessTimeout(
+          this.client.request('session/cancel', { sessionId: this.runtimeSessionId }),
+          'session/cancel',
+        )
+      } catch (error) {
+        return this.failInterrupt(error)
+      }
+      return { settled: true }
+    }
+    if (this.status !== 'turn-running') return { settled: true }
     try {
       await withDeepSeekHarnessTimeout(
         this.client.request('session/cancel', { sessionId: this.runtimeSessionId }),
@@ -249,6 +270,9 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     }
     if (notification.method === 'session.status') {
       this.onStatus(params)
+    }
+    if (notification.method === 'subagent.activity') {
+      this.onSubagentActivity(params)
     }
   }
 
@@ -352,6 +376,21 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
     if (this.consumedInputIds.has(inputId)) return
     this.consumedInputIds.add(inputId)
     this.push(inputConsumedOutput(inputId))
+  }
+
+  private onSubagentActivity(params: Record<string, unknown>): void {
+    const childId = params.childId
+    if (typeof childId !== 'string' || childId.length === 0) return
+    if (params.active === true) {
+      if (this.activeSubagents.has(childId)) return
+      const wasEmpty = this.activeSubagents.size === 0
+      this.activeSubagents.add(childId)
+      // 只在 0 → >0 跃迁产事实；同一会话多个子代理并行时仍是一条「运行中」。
+      if (wasEmpty) this.push(subagentActivityOutput(true))
+      return
+    }
+    if (!this.activeSubagents.delete(childId)) return
+    if (this.activeSubagents.size === 0) this.push(subagentActivityOutput(false))
   }
 
   private onStatus(params: Record<string, unknown>): void {
@@ -481,6 +520,7 @@ export class DeepSeekHarnessRuntimeSession implements IRuntimeSession {
 
   private onProcessClosed(error: Error | undefined): void {
     this.dead = true
+    this.activeSubagents.clear()
     if (this.status !== 'closing') this.status = 'dead'
     if (error && !this.closeRequested && this.interruptFailure === undefined) {
       this.runtimeFailure = error

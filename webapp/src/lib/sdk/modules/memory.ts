@@ -1,8 +1,8 @@
 /**
  * Memory 模块 — 记忆条目查询与软删除
  *
- * POST /api/memory/{list|get|delete}
- * 写入（record/review）只由 Agent CLI 调用，Webapp 仅查看 + 删除。
+ * POST /api/memory/{list|get|delete|restore}
+ * 写入（record/review）只由 Agent CLI 调用，Webapp 查看 + 删除 + 恢复。
  */
 
 import type {
@@ -31,5 +31,9 @@ export class MemoryModule {
 
   delete(id: number): Promise<Record<string, never>> {
     return this.#http.post<Record<string, never>>('memory/delete', { id })
+  }
+
+  restore(id: number): Promise<{ id: number; kind: string; status: string }> {
+    return this.#http.post<{ id: number; kind: string; status: string }>('memory/restore', { id })
   }
 }
