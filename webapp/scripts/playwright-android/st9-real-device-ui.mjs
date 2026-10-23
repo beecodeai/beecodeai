@@ -70,7 +70,11 @@ export class DiagnosticSummary {
   #networkPaths = new Map()
 
   recordConsole(message) {
-    if (message.type() === 'error') this.#counts.console += 1
+    if (message.type() !== 'error') return
+    // Chromium 在布局观察器同帧回调时固定输出的浏览器告警，不是应用错误
+    if (message.text().includes('ResizeObserver loop completed with undelivered notifications.'))
+      return
+    this.#counts.console += 1
   }
 
   recordPageError() {
@@ -728,6 +732,14 @@ async function main() {
       providerBaseUrl: provider.baseUrl,
       attachmentBytes: ATTACHMENT_BYTES,
     })
+    // RPC 在 App 加载后创建了新的 Provider/团队/任务；重载一次让全局 store 重新拉取，
+    // 否则模型页读到的是登录时的旧缓存（真机验收必须看到刚创建的 fixture）。
+    await page.reload({ waitUntil: 'load' })
+    // 重载会恢复到上次路由（登录后停在电脑页）；等电脑列表就绪即可继续原流程
+    await page
+      .getByText(/台电脑|运行正常/)
+      .first()
+      .waitFor({ state: 'visible', timeout: 20_000 })
     const routes = buildVisibleNavigationMatrix(fixture)
     await waitFor(() => evidence.summary().wsMessages > 0, 'WebSocket application frame')
     await capture('02-computers-online.png')
@@ -819,8 +831,15 @@ async function main() {
     await clickVisibleRoute(page, routes.modelList)
     await clickVisibleRoute(page, routes.providerEdit)
     await page.getByRole('button', { name: '自检', exact: true }).click()
-    await page.getByText(/Anthropic 协议.*通过/).waitFor({ state: 'visible', timeout: 35_000 })
+    await page.getByText('Anthropic Messages', { exact: true }).waitFor({
+      state: 'visible',
+      timeout: 35_000,
+    })
+    await page.getByText('模型回复', { exact: true }).waitFor({ state: 'visible', timeout: 10_000 })
     await capture('10-provider-self-test.png')
+    // 自检底部弹层会盖住标题栏；先关闭再返回
+    await adb.dismissNativeDialog()
+    await page.waitForTimeout(800)
 
     await clickVisibleRoute(page, routes.providerBack)
     await clickVisibleRoute(page, routes.modelsBack)
@@ -830,7 +849,7 @@ async function main() {
     await page
       .getByText('自检通过', { exact: true })
       .waitFor({ state: 'visible', timeout: 125_000 })
-    await page.getByText('Relay 已释放').waitFor({ state: 'visible' })
+    await page.getByText('中继已释放', { exact: true }).waitFor({ state: 'visible' })
     await capture('11-agent-self-test.png')
 
     evidence.assertComplete()
