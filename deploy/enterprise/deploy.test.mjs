@@ -10,18 +10,33 @@ const buildIdA = '20260917120000-0123456789ab'
 const buildIdB = '20260917130000-abcdefabcdef'
 const port = '19931'
 
+const FAKE_TAILSCALE_SCRIPT = `#!/bin/sh
+cat <<'EOF'
+{
+  "Self": {
+    "DNSName": "test-host.tail1234.ts.net."
+  }
+}
+EOF`
+
 const FAKE_DOCKER_SCRIPT = `#!/bin/sh
 echo "$*" >> "$DOCKER_TEST_LOG"
 STATE="$DOCKER_TEST_STATE"
 VOLS="$STATE/volumes"
 CTRS="$STATE/containers"
+READY="$STATE/ready"
 mkdir -p "$VOLS" "$CTRS"
 arg1="$1"
 arg2="$2"
 
 if [ "$arg1" = "compose" ] && [ "$arg2" = "version" ]; then
+  [ -f "$READY" ] || exit 1
   echo "Docker Compose version v9.9.9"
   exit 0
+fi
+if [ "$arg1" = "info" ]; then
+  [ -f "$READY" ] && exit 0
+  exit 1
 fi
 if [ "$arg1" = "load" ]; then
   echo "Loaded image: dummy"
@@ -114,7 +129,7 @@ if [ "$arg1" = "inspect" ]; then
     exit 1
   fi
   case "$fmt" in
-    *Health.Status*) echo "healthy" ;;
+    *Health.Status*) echo "\${DOCKER_TEST_HEALTH:-healthy}" ;;
     *Mounts*) cat "$CTRS/$name" ;;
   esac
   exit 0
@@ -141,6 +156,10 @@ function fakeDocker(root) {
   const docker = join(bin, 'docker')
   writeFileSync(docker, FAKE_DOCKER_SCRIPT)
   chmodSync(docker, 0o755)
+  writeFileSync(join(state, 'ready'), '1')
+  const tailscale = join(bin, 'tailscale')
+  writeFileSync(tailscale, FAKE_TAILSCALE_SCRIPT)
+  chmodSync(tailscale, 0o755)
   return { log, bin, state }
 }
 
@@ -168,7 +187,7 @@ function calls(docker) {
   return existsSync(docker.log) ? readFileSync(docker.log, 'utf8') : ''
 }
 
-function writePackage(root, buildIds) {
+function writePackage(root, buildIds, dockerInstall = null) {
   const pkg = join(root, 'pkg')
   mkdirSync(join(pkg, 'images'), { recursive: true })
   writeFileSync(join(pkg, 'server.docker'), 'server-image')
@@ -179,6 +198,10 @@ function writePackage(root, buildIds) {
   }
   copyFileSync(script, join(pkg, 'deploy.sh'))
   chmodSync(join(pkg, 'deploy.sh'), 0o755)
+  if (dockerInstall !== null) {
+    writeFileSync(join(pkg, 'docker-install'), dockerInstall)
+    chmodSync(join(pkg, 'docker-install'), 0o755)
+  }
   return pkg
 }
 
@@ -316,6 +339,7 @@ test('installs PostgreSQL, Meilisearch and the Server from bundled images', (t) 
   assert.equal(statSync(composePath).mode & 0o777, 0o600)
   const compose = readFileSync(composePath, 'utf8')
   assert.match(compose, new RegExp('image: beecodeai-server:' + buildIdA))
+  assert.match(compose, new RegExp('0\\.0\\.0\\.0:' + port + ':9630'))
   assert.match(compose, /image: postgres:17\.11-bookworm/)
   assert.match(compose, /image: getmeili\/meilisearch:v1\.53\.1/)
   assert.match(compose, /pull_policy: never/)
@@ -933,4 +957,69 @@ test('--with-gitea rejects an https public URL instead of generating an unreacha
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /--with-gitea currently requires an http public URL/)
   assert.equal(calls(docker), '')
+})
+
+test('failed upgrade keeps the previous build id in deploy.env', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+
+  assert.equal(run(pkg, ['install', ...baseArgs(root)], dockerEnv(docker, {})).status, 0)
+  addBuild(pkg, buildIdB)
+
+  const upgrade = run(pkg, baseArgs(root), dockerEnv(docker, { DOCKER_TEST_HEALTH: 'unhealthy' }))
+  assert.notEqual(upgrade.status, 0)
+  assert.match(upgrade.stderr, /did not become healthy/)
+  assert.equal(stateValues(root).SERVER_BUILD_ID, buildIdA)
+
+  const status = run(pkg, ['status', ...baseArgs(root)], dockerEnv(docker, {}))
+  assert.match(status.stdout, new RegExp('Server version: ' + buildIdA))
+})
+
+test('install without --public-url auto-detects an address and listens on all interfaces', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  const pkg = writePackage(root, [buildIdA])
+  const args = ['install', '--deployment', 'test', '--port', port, '--data-dir', join(root, 'data')]
+  const result = run(pkg, args, dockerEnv(docker, {}))
+  assert.equal(result.status, 0, result.stderr)
+  const values = stateValues(root)
+  assert.equal(values.PUBLIC_URL, 'http://test-host.tail1234.ts.net:' + port)
+  const compose = readFileSync(join(root, 'data', 'docker-compose.yaml'), 'utf8')
+  assert.match(compose, new RegExp('0\\.0\\.0\\.0:' + port + ':9630'))
+})
+
+test('preflight runs docker-install when Docker is not ready and continues', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  rmSync(join(docker.state, 'ready'))
+  const pkg = writePackage(
+    root,
+    [buildIdA],
+    '#!/bin/sh\ntouch "$DOCKER_TEST_STATE/ready"\nexit 0\n',
+  )
+
+  const result = run(pkg, ['install', ...baseArgs(root)], dockerEnv(docker, {}))
+  assert.equal(result.status, 0, result.stderr)
+  assert.match(result.stdout, /Docker is not ready/)
+  assert.ok(existsSync(join(docker.state, 'ready')))
+})
+
+test('deploy.sh fails when docker-install fails', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-enterprise-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const docker = fakeDocker(root)
+  rmSync(join(docker.state, 'ready'))
+  const pkg = writePackage(
+    root,
+    [buildIdA],
+    '#!/bin/sh\necho "docker-install: simulated failure" >&2\nexit 1\n',
+  )
+
+  const result = run(pkg, ['install', ...baseArgs(root)], dockerEnv(docker, {}))
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /docker-install failed/)
 })

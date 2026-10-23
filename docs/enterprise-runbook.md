@@ -21,6 +21,7 @@
 
 ```text
 deploy.sh                    Server 部署脚本（install / upgrade / status / uninstall）
+docker-install               Ubuntu 上自动安装 Docker Engine + Compose v2（阿里云镜像）
 server.docker                Server 镜像（gzip 归档，docker load 可加载）
 images/                      依赖镜像（PostgreSQL 17 / Meilisearch，版本随发布固定）
 server-artifacts/<buildId>/  客户端 daemon / APP 制品目录，Server 静态托管在 /dl
@@ -37,13 +38,13 @@ RUNBOOK.md                   本手册
     cd beecodeai-enterprise-<buildId>
     sha256sum -c SHA256SUMS
 
-把整个目录拷到 U 盘 / 预装物理机，现场解压。没有 CDN / 对象存储 / 自定义下载 API；断网可安装（依赖镜像已内置）。
+把整个目录拷到 U 盘 / 预装物理机，现场解压。没有 CDN / 对象存储 / 自定义下载 API；已预装 Docker 时断网可安装（依赖镜像已内置）；未装 Docker 时 `docker-install` 需要访问 mirrors.aliyun.com。
 
 ## 2. Server 部署与升级
 
 ### 2.1 前提
 
-- Linux 宿主机，Docker Engine + Compose v2，数据目录所在分区剩余不少于 2 GiB。
+- Linux 宿主机（Ubuntu），数据目录所在分区剩余不少于 2 GiB。Docker Engine + Compose v2 未安装时，`deploy.sh` 会自动调用包内 `docker-install`（阿里云 Docker CE 镜像，需要能访问 mirrors.aliyun.com）；完全离线的主机请先预装 Docker。
 - 客户端设备能访问 Server；Daemon 能出站访问 Server（同一局域网、同一 Tailscale / VPN 或公网均可，见 §0）。
 - 端口（默认 9630）空闲。
 - 复用已有 PostgreSQL 17 / Meilisearch 时用 external 模式（见 2.5），不在本机启动依赖容器。
@@ -52,13 +53,14 @@ RUNBOOK.md                   本手册
 ### 2.2 首装
 
     cd beecodeai-enterprise-<buildId>
-    sudo ./deploy.sh install --deployment default --port 9630 --public-url http://<可达地址>:9630
+    sudo ./deploy.sh
 
 完整参数见 `./deploy.sh --help`（--deployment / --port / --public-url / --data-dir / --skip-meilisearch / --with-gitea / --gitea-http-port / --gitea-ssh-port / --external-env-file / --external-network / --attachment-volume）。
 
-- `--public-url` 的主机部分决定 Server 端口绑定：**IPv4 → 只绑该 IP；主机名 → 绑 0.0.0.0**；不传时自动探测，装了 Tailscale 的主机会优先取 tailnet IP。客户走局域网时请传客户可达的地址：内网 IPv4（只服务局域网）或客户内网 DNS 主机名（需要局域网与远程运维同时可达时用主机名）。不要照抄 tailnet 示例地址，否则 Server 只绑 tailnet、客户内网连不上。
+- 不传 `--public-url` 时自动探测：**优先 Tailscale MagicDNS 名称**（`tailscale status --json` 的 `Self.DNSName`），没有 Tailscale 时用默认路由地址（通常局域网 IP）。`PUBLIC_URL` 只影响生成的邀请/重置/OIDC 链接；Server **监听 0.0.0.0（所有网卡）**，不会因为地址变化或客户端走另一个网络而连不上。需要固定地址/域名时再传 `--public-url`。
+- 首装结束会打印 `Access URL`（通常是 MagicDNS 地址）和 `LAN URL`（局域网地址），打开能通的那个即可。默认部署 `default`、端口 `9630`；需要自定义时再加 `--deployment` / `--port` / `--public-url`。
 - 脚本自行提权（root / sudo / su）；首装生成 DB 密码、Meilisearch master key、凭据加密主密钥（`SECRET_KEY`）与 8 位 bootstrap code，写入 <data-dir>/deploy.env（0600），只打印 bootstrap code。升级时为空才生成、已有值（含运维手填）原样保留。
-- 只 docker load 包内镜像，Compose 用 pull_policy: never，断网可装。
+- 只 docker load 包内镜像，Compose 用 pull_policy: never；已预装 Docker 时断网可装（未装 Docker 时 `docker-install` 需要访问 mirrors.aliyun.com）。
 - 把包内 server-artifacts/<buildId>/ 以「先写 <buildId>.staging 再原子 rename」复制到 <data-dir>/server-artifacts/，容器只读挂载并由 Server 静态托管在 /dl。
 
 验收：
@@ -67,7 +69,7 @@ RUNBOOK.md                   本手册
     curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' http://<host>:9630/dl/<buildId>/metadata.json
     # 期望 200 且 content-type 非 text/html
 
-浏览器打开 --public-url，用 bootstrap code 创建首位管理员。
+浏览器打开输出的 `Access URL` 或 `LAN URL`，用 bootstrap code 创建首位管理员。
 
 ### 2.2.1 交付预置：DeepSeek Harness + DeepSeek + 智能体
 
@@ -83,7 +85,8 @@ RUNBOOK.md                   本手册
 
 带新离线包到现场，解压后按部署代号重跑；未显式给出的参数从已存的 deploy.env / external.env 复用：
 
-    sudo ./deploy.sh --deployment <代号>
+    sudo ./deploy.sh
+    # 自定义部署代号：sudo ./deploy.sh --deployment <代号>
 
 - 只重建 Server 容器，PostgreSQL / Meilisearch（external 模式为外部实例）与数据卷不动；Server 启动自动执行 database migration。external 模式如需刷新外部配置，重跑时加 `--external-env-file`。
 - **附件卷**：默认固定为 `beecodeai-<代号>-server-attachments`。升级时复用已存在的卷，不存在才创建；不做卷数据迁移。可用 `--attachment-volume <name>` 指定并复用已有卷（写入状态文件，后续升级沿用）。
@@ -94,13 +97,16 @@ RUNBOOK.md                   本手册
 
 ### 2.4 回滚 / 状态 / 卸载
 
-    # 回滚 Server：旧镜像仍在本机，把 <data-dir>/docker-compose.yaml 里 server 的 image 改回旧 buildId 后重建
-    sudo docker compose -f <data-dir>/docker-compose.yaml up -d
+    # 回滚 Server：旧镜像仍在本机，把 ~/deploy/beecodeai-<代号>/docker-compose.yaml 里 server 的 image 改回旧 buildId 后重建
+    # （data-dir 以 deploy.env 的 DATA_DIR 为准）
+    sudo docker compose -f ~/deploy/beecodeai-<代号>/docker-compose.yaml up -d
 
     sudo ./deploy.sh status
     sudo ./deploy.sh uninstall        # 只删容器/网络，保留数据卷、制品目录、状态文件
 
-回滚 Server 不回滚数据库 migration；需要数据回退时按备份恢复。
+- `status` 的 `Server version` 是**最后一次成功升级**的版本，不是当前运行的镜像。health 失败时状态仍是旧版本，但 compose 可能已指向新镜像、容器可能已经是新镜像（unhealthy）；先看 `status` 的 health / `docker ps`，再决定重跑或回滚。
+- 推荐回滚：用旧离线包重跑 `sudo ./deploy.sh`（会重写 compose/状态）；或按上面的命令改 image tag 后重建。
+- 回滚 Server 不回滚数据库 migration；需要数据回退时按备份恢复。
 
 升级会保留旧 Server 镜像供回滚使用，**不会自动删除**。升级并确认无需回滚后，在 Server 宿主机手工执行包内的清理脚本：
 
@@ -148,6 +154,8 @@ Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境
 - 端口被占用：改用其他 --port，或先停冲突服务。
 - 磁盘不足：清理 <data-dir> 或数据卷后重试。
 - Server 不健康：docker ps 看 beecodeai-server-<deployment>，docker logs 看原因。
+- Docker 装不上：`docker-install` 只支持 Ubuntu，且需要能访问 mirrors.aliyun.com；完全离线的主机请先预装 Docker Engine + Compose v2。
+- 地址打不开：首装会打印 `Access URL`（Tailscale MagicDNS）和 `LAN URL`（局域网），打开能通的那个；Server 监听 0.0.0.0。
 - /dl 返回 404：确认 <data-dir>/server-artifacts/<buildId>/metadata.json 存在，且 metadata.buildId 等于目录名；非规范或不匹配的目录会被跳过。新增 daemon 版本后无需重启 Server（每次扫描制品目录）。
 - 索引重建报 `task_timeout`：该等待上限固定为 10 小时，正常重建不会触发；一旦触发说明 Meilisearch 索引任务卡住，需排查 Meilisearch（而不是调参）。
 
