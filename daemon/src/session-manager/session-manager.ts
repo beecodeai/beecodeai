@@ -152,7 +152,8 @@ export class SessionManager {
   private readonly resolveWorkdir?: SessionManagerOptions['resolveWorkdir']
   private readonly resolveCheckpoint: NonNullable<SessionManagerOptions['resolveCheckpoint']>
   private readonly classifyRecovery?: SessionManagerOptions['classifyRecovery']
-  private readonly operationDeadlineMs: number
+  /** 单次操作的结果上限（毫秒）；回复提醒的追平也复用它作为放弃线。 */
+  readonly operationDeadlineMs: number
   private readonly messageStoreBusyTimeoutMs: number
 
   constructor(options: SessionManagerOptions) {

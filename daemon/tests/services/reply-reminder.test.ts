@@ -53,19 +53,39 @@ describe('Session reply reminder tracker', () => {
     expect(buildReplyReminder(session)).toContain('本任务（#1017）有 2 条评论未回复')
   })
 
-  it('tracks System content and clears covered comments after the current Agent replies', () => {
+  it('counts auto_follow_up as a reply-required event', () => {
     const session = entry()
     updateReplyReminderMembers(session, [529838])
     observeReplyReminderEvents(session, [
       event({ id: 1, type: 'auto_follow_up', authorType: 'system' }),
-      event({ id: 2, type: 'pull_request_merged', authorType: 'system' }),
-      event({ id: 3, type: 'comment', authorType: 'system' }),
     ])
-    expect(session.replyReminder).toMatchObject({ strong: 3, soft: 0 })
+
+    expect(session.replyReminder).toMatchObject({ strong: 1, soft: 0 })
+  })
+
+  it('does not count child_event or pull_request_merged notifications', () => {
+    const session = entry()
+    updateReplyReminderMembers(session, [529838])
+    observeReplyReminderEvents(session, [
+      event({ id: 1, type: 'child_event', authorType: 'system' }),
+      event({ id: 2, type: 'pull_request_merged', authorType: 'system' }),
+    ])
+
+    expect(buildReplyReminder(session)).toBeNull()
+  })
+
+  it('clears covered comments after the current Agent replies', () => {
+    const session = entry()
+    updateReplyReminderMembers(session, [529838])
+    observeReplyReminderEvents(session, [
+      event({ id: 1, type: 'auto_follow_up', authorType: 'system' }),
+      event({ id: 2, type: 'comment', authorType: 'system' }),
+    ])
+    expect(session.replyReminder).toMatchObject({ strong: 2, soft: 0 })
 
     observeReplyReminderEvents(session, [
       event({
-        id: 4,
+        id: 3,
         type: 'comment',
         authorType: 'agent',
         authorId: 529838,

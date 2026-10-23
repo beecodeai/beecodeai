@@ -64,6 +64,8 @@ export interface BufferSinkCleanup {
   onStatusChange?: (sessionId: number, newStatus: SessionEntry['status']) => void
   onTurnStarted?: (sessionId: number) => void
   onTurnEnded?: (sessionId: number) => void
+  /** turn 正常结束且仍有未回复评论时触发；判定在事件流追平之后进行。 */
+  onReplyReminderCandidate?: (sessionId: number) => void
   onInputConsumed?: (sessionId: number, inputId: string) => void
   scheduleIdleTimer?: (sessionId: number) => void
   onProjectedLifecycle?: (event: ProjectedSessionLifecycleEvent) => void
@@ -154,19 +156,12 @@ function applyTurnEnded(
 
     if (entry.replyReminderSent) {
       entry.replyReminderSent = false
-    } else if (!entry.turnQueue.isClosed()) {
-      const reminder = buildReplyReminder(entry)
-      if (reminder) {
-        entry.replyReminderSent = true
-        try {
-          entry.turnQueue.push({
-            kind: 'synthetic-prompt',
-            text: reminder,
-            source: 'reply-reminder',
-          })
-        } catch {
-          // turnQueue raced with close; reminder is best-effort.
-        }
+    } else if (!entry.turnQueue.isClosed() && buildReplyReminder(entry)) {
+      // 只置「待判」并唤醒事件通道；是否真的提醒要等事件流追平后再定，绝不在这里等。
+      try {
+        cleanup.onReplyReminderCandidate?.(entry.sessionId)
+      } catch (error) {
+        console.error('[buffer-sink] reply reminder candidate failed', error)
       }
     }
   } finally {

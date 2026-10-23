@@ -22,7 +22,11 @@ import {
   formatReferencedRepoError,
 } from '../services/event-delivery-context'
 import type { FirstPromptContext } from '../services/event-first-prompt'
-import { observeReplyReminderEvents, updateReplyReminderMembers } from '../services/reply-reminder'
+import {
+  buildReplyReminder,
+  observeReplyReminderEvents,
+  updateReplyReminderMembers,
+} from '../services/reply-reminder'
 import { startDriver } from '../services/runtime-session-factory'
 import {
   taskReferencedRepoDir,
@@ -42,7 +46,7 @@ import {
 } from '../session/restart-continuation'
 import { extractMentionedRepoIds } from '../utils/markdown-mentions'
 import { requestContextReset } from './context-reset-request'
-import { EventAdmissionCoordinator } from './event-admission-coordinator'
+import { type CatchUpOutcome, EventAdmissionCoordinator } from './event-admission-coordinator'
 import { openManagedRuntime } from './managed-runtime-adapter'
 import {
   classifyReplyBarrier,
@@ -370,6 +374,55 @@ function rootErrorMessage(error: unknown): string {
     current = (current as { cause?: unknown }).cause
   }
   return message || String(error)
+}
+
+/**
+ * turn 终态后的回复提醒判定：先追平本会话事件流，再决定是否入队提醒。
+ * 不在终态投影里等待；追平失败/超时/新 turn 已开始时放弃本次提醒。
+ */
+export function createReplyReminderCandidateHandler(options: {
+  registry: Pick<SessionRegistry, 'get'>
+  catchUp: (sessionId: number, deadlineMs: number) => Promise<CatchUpOutcome>
+  deadlineMs: number
+}): (sessionId: number) => void {
+  return (sessionId) => {
+    const entry = options.registry.get(sessionId)
+    if (!entry || entry.turnQueue.isClosed()) return
+    const batchesDrained = entry.batchesDrained
+    void options
+      .catchUp(sessionId, options.deadlineMs)
+      .then((outcome) => {
+        if (outcome !== 'ok') {
+          console.info(
+            JSON.stringify({
+              component: 'reply-reminder',
+              kind: 'skipped',
+              sessionId,
+              reason: outcome,
+            }),
+          )
+          return
+        }
+        // 以下检查与入队必须是同一段同步代码，中间不能有 await。
+        if (entry.turnQueue.isClosed() || !entry.turnQueue.isEmpty()) return
+        if (entry.batchesDrained !== batchesDrained) return
+        const reminder = buildReplyReminder(entry)
+        if (!reminder) return
+        entry.replyReminderSent = true
+        try {
+          entry.turnQueue.push({
+            kind: 'synthetic-prompt',
+            text: reminder,
+            source: 'reply-reminder',
+          })
+        } catch {
+          // turnQueue 与 close 竞争；提醒是 best-effort。
+        }
+      })
+      .catch((error) => {
+        console.error('[reply-reminder] catch-up failed', error)
+      })
+  }
 }
 
 export function createSessionComposition(options: SessionCompositionOptions): {
@@ -807,5 +860,12 @@ export function createSessionComposition(options: SessionCompositionOptions): {
       return join(taskSessionsDir(binding.taskId), `${sessionId}.sqlite`)
     },
   })
+  options.registry.setReplyReminderCandidateHandler(
+    createReplyReminderCandidateHandler({
+      registry: options.registry,
+      catchUp: (sessionId, deadlineMs) => coordinator.catchUp(sessionId, deadlineMs),
+      deadlineMs: manager.operationDeadlineMs,
+    }),
+  )
   return { manager }
 }
