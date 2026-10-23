@@ -67,7 +67,10 @@ if [ "$a" = "compose" ]; then
       fi
       for f in $files; do
         case "$f" in
-          *server-image.yaml) sed -n 's/^[[:space:]]*image:[[:space:]]*//p' "$f" > "$STATE/server-image" ;;
+          *server-image.yaml|*runtime.yaml)
+            sed -n 's/^[[:space:]]*image:[[:space:]]*//p' "$f" > "$STATE/server-image"
+            cp "$f" "$STATE/last-runtime.yaml"
+            ;;
         esac
         sed -n 's/^[[:space:]]*container_name:[[:space:]]*//p' "$f" | while IFS= read -r c; do
           c=$(printf '%s' "$c" | sed "s/\${DEPLOYMENT}/$dep/g")
@@ -119,8 +122,16 @@ if [ "$a" = "exec" ]; then
   while [ $# -gt 0 ]; do case "$1" in -*) shift ;; *) break ;; esac; done
   cmd="$* $sql"
   case "$cmd" in
-    *"gitea admin user list"*) echo "1 admin admin@localhost"; exit 0 ;;
+    *"gitea admin user list"*)
+      [ -f "$STATE/gitea-admin" ] && echo "1 admin admin@localhost"
+      exit 0 ;;
+    *"gitea admin user create"*)
+      echo "generated random password is 'adminpass123'"
+      echo "New user 'admin' has been successfully created!"
+      touch "$STATE/gitea-admin"
+      exit 0 ;;
     *"gitea admin"*) exit 0 ;;
+    *"hostname -i"*) echo "172.18.0.2"; exit 0 ;;
     *"pg_roles"*) [ "$(printenv DOCKER_TEST_ROLE_EXISTS)" = "1" ] && echo 1; exit 0 ;;
     *"pg_get_userbyid"*)
       owner=$(printenv DOCKER_TEST_DB_OWNER)
@@ -291,7 +302,8 @@ test('one-click install includes Gitea by default and orders components', () => 
   const root = mkdtempSync(join(tmpdir(), 'beecodeai-full-'))
   const rt = makeRuntime(root)
   const pkg = writePackage(root, [buildIdA])
-  const result = run(pkg, ['install', ...base(root, 'full', ['--gitea-http-port', '19933', '--gitea-ssh-port', '19934'])], envFor(rt))
+  const args = base(root, 'full', ['--gitea-http-port', '19933', '--gitea-ssh-port', '19934', '--gitea-root-url', 'http://git.example.test:19933'])
+  const result = run(pkg, ['install', ...args], envFor(rt))
   assertOk(result, 'one-click install')
   const text = log(rt)
   const pg = text.indexOf('/postgres/compose.yaml')
@@ -301,15 +313,32 @@ test('one-click install includes Gitea by default and orders components', () => 
   assert.equal(readEnv(manifest(root), 'COMPONENTS'), 'postgres,meilisearch,server,gitea')
   assert.equal(readEnv(manifest(root), 'WITH_GITEA'), '1')
   assert.equal(readEnv(manifest(root), 'SERVER_BUILD_ID'), buildIdA)
-  assert.equal(readEnv(manifest(root), 'GITEA_ROOT_URL'), 'http://127.0.0.1:19933')
-  assert.equal(readEnv(manifest(root), 'GITEA_URL'), 'http://127.0.0.1:19933')
+  assert.equal(readEnv(manifest(root), 'GITEA_ROOT_URL'), 'http://git.example.test:19933')
+  assert.equal(readEnv(manifest(root), 'GITEA_URL'), 'http://git.example.test:19933')
   assert.equal(readEnv(manifest(root), 'GITEA_SERVICE_TOKEN'), 'token123')
   assert.match(readEnv(manifest(root), 'GITEA_DB_PASSWORD'), /^[0-9a-f]{48}$/)
   assert.ok((text.match(/CREATE DATABASE/g) || []).length >= 2)
-  assert.match(text, /-f .*\/gitea\/compose\.yaml --profile runner up -d/)
+  assert.match(text, /-f .*\/gitea\/compose\.yaml .*--profile runner up -d/)
   assert.ok(existsSync(join(root, 'data', 'endpoints', 'gitea.env')))
   assert.ok(existsSync(join(root, 'data', 'gitea', 'admin-password')))
+  assert.equal(readEnv(manifest(root), 'DATABASE_URL'), '')
+  assert.ok(existsSync(join(root, 'data', 'server-runtime.env')))
+  assert.equal(statSync(join(root, 'data', 'server-runtime.env')).mode & 0o777, 0o600)
+  assert.match(readFileSync(join(root, 'data', 'server-runtime.env'), 'utf8'), /^BEECODEAI_SERVER_DATABASE_URL=postgresql:\/\/beecodeai:/)
   assert.match(result.stdout, /艺爪编程服务器已就绪/)
+  const status = run(pkg, ['status', ...base(root, 'full')], envFor(rt))
+  assertOk(status, 'status')
+  assert.match(status.stdout, /WITH_GITEA:\s+1/)
+  assert.match(status.stdout, /Gitea mirror:\s+consistent/)
+  const again = run(pkg, ['install', ...args], envFor(rt))
+  assertOk(again, 'second install resumes without changing root URL')
+  assert.equal(readEnv(manifest(root), 'GITEA_ROOT_URL'), 'http://git.example.test:19933')
+  assert.equal(readEnv(manifest(root), 'GITEA_URL'), 'http://git.example.test:19933')
+  const secrets = ['DB_PASSWORD', 'GITEA_DB_PASSWORD', 'GITEA_ADMIN_PASSWORD', 'GITEA_OIDC_SECRET', 'GITEA_SERVICE_TOKEN']
+    .map((key) => readEnv(manifest(root), key))
+    .filter(Boolean)
+  const allLogs = text + '\n' + readFileSync(rt.curlLog, 'utf8')
+  for (const secret of secrets) assert.ok(!allLogs.includes(secret), 'secret leaked into argv/log: ' + secret)
   rmSync(root, { recursive: true, force: true })
 })
 
@@ -470,6 +499,8 @@ test('external mode installs only Server and filters external.env', () => {
   assert.match(text, /\/server\/compose\.yaml .*up -d server/)
   assert.equal(readEnv(manifest(root), 'COMPONENTS'), 'server')
   assert.equal(readEnv(manifest(root), 'EXTERNAL_DEPS'), '1')
+  assert.equal(readEnv(manifest(root), 'DATABASE_URL'), '')
+  assert.equal(readFileSync(join(root, 'data', 'server-runtime.env'), 'utf8'), '')
   const copied = readFileSync(join(root, 'data', 'external.env'), 'utf8')
   assert.match(copied, /BEECODEAI_SERVER_DATABASE_URL=/)
   assert.doesNotMatch(copied, /PATH=/)
@@ -482,7 +513,7 @@ test('gitea uses explicit PostgreSQL networking and does not create the database
   const rt = makeRuntime(root)
   mkdirSync(join(rt.state, 'networks', 'dbnet'), { recursive: true })
   const pkg = writePackage(root, [buildIdA])
-  const result = run(pkg, [
+  const common = [
     'gitea', 'install',
     '--deployment', 'gext', '--data-dir', join(root, 'data'),
     '--public-url', 'http://127.0.0.1:19931', '--port', '19931',
@@ -492,16 +523,111 @@ test('gitea uses explicit PostgreSQL networking and does not create the database
     '--http-port', '19951', '--ssh-port', '19952',
     '--root-url', 'http://127.0.0.1:19951',
     '--server-public-url', 'http://127.0.0.1:19931',
-  ], envFor(rt, { GITEA_TEST_PW: 'secret123' }))
+  ]
+  const env = envFor(rt, { GITEA_TEST_PW: 'secret123' })
+  const result = run(pkg, [...common, '--no-runner', '--image', 'gitea:test'], env)
   assertOk(result, 'gitea external pg install')
   assert.equal(readEnv(manifest(root), 'GITEA_DB_HOST'), 'pg.example')
   assert.equal(readEnv(manifest(root), 'GITEA_DB_NETWORK'), 'dbnet')
   assert.equal(readEnv(manifest(root), 'GITEA_DB_PASSWORD'), 'secret123')
   assert.equal(readEnv(manifest(root), 'COMPONENTS'), 'gitea')
   assert.equal(readEnv(manifest(root), 'WITH_GITEA'), '0')
+  assert.equal(readEnv(manifest(root), 'GITEA_RUNNER_ENABLED'), '0')
   assert.doesNotMatch(log(rt), /CREATE DATABASE|CREATE ROLE/)
+  assert.match(readFileSync(join(rt.state, 'server-image'), 'utf8'), /gitea:test/)
+  assert.doesNotMatch(log(rt), /--profile runner up/)
+  assert.equal(existsSync(join(rt.state, 'containers', 'beecodeai-runner-gext')), false)
   const compose = readFileSync(join(pkg, 'components', 'gitea', 'compose.yaml'), 'utf8')
   assert.match(compose, /dbnet:/)
   assert.match(compose, /name: \$\{GITEA_DB_NETWORK\}/)
+  assertOk(run(pkg, [...common, '--runner'], env), 'gitea runner re-enable')
+  assert.equal(readEnv(manifest(root), 'GITEA_RUNNER_ENABLED'), '1')
+  assert.match(log(rt), /-f .*\/gitea\/compose\.yaml .*--profile runner up -d/)
+  assert.ok(existsSync(join(rt.state, 'containers', 'beecodeai-runner-gext')))
+  assert.match(readFileSync(join(rt.state, 'server-image'), 'utf8'), /gitea\/gitea:1\.27\.3/)
+  rmSync(root, { recursive: true, force: true })
+})
+
+
+test('component --image and published ports apply and survive upgrade', () => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-img-'))
+  const rt = makeRuntime(root)
+  const pkg = writePackage(root, [buildIdA])
+  assertOk(run(pkg, ['postgres', 'install', ...base(root, 'img'), '--image', 'postgres:16-alpine', '--publish-port', '19961'], envFor(rt)), 'postgres custom image')
+  assert.match(readFileSync(join(rt.state, 'last-runtime.yaml'), 'utf8'), /image: postgres:16-alpine/)
+  assert.match(readFileSync(join(rt.state, 'last-runtime.yaml'), 'utf8'), /127\.0\.0\.1:19961:5432/)
+  assert.equal(readEnv(manifest(root), 'POSTGRES_PUBLISH'), '127.0.0.1:19961')
+  assertOk(run(pkg, ['postgres', 'upgrade', ...base(root, 'img')], envFor(rt)), 'postgres upgrade')
+  assert.match(readFileSync(join(rt.state, 'last-runtime.yaml'), 'utf8'), /image: postgres:17\.11-bookworm/)
+  assert.match(readFileSync(join(rt.state, 'last-runtime.yaml'), 'utf8'), /127\.0\.0\.1:19961:5432/)
+  assert.equal(readEnv(manifest(root), 'POSTGRES_PUBLISH'), '127.0.0.1:19961')
+
+  const miArgs = [
+    'meilisearch', 'install', '--deployment', 'imgmi', '--data-dir', join(root, 'data-mi'),
+    '--public-url', 'http://127.0.0.1:19931', '--port', '19931',
+    '--image', 'getmeili/meilisearch:v1.0', '--publish-port', '19962',
+  ]
+  assertOk(run(pkg, miArgs, envFor(rt)), 'meili custom image')
+  assert.match(readFileSync(join(rt.state, 'last-runtime.yaml'), 'utf8'), /image: getmeili\/meilisearch:v1\.0/)
+  assert.match(readFileSync(join(rt.state, 'last-runtime.yaml'), 'utf8'), /127\.0\.0\.1:19962:7700/)
+  const miUpgrade = ['meilisearch', 'upgrade', '--deployment', 'imgmi', '--data-dir', join(root, 'data-mi'), '--public-url', 'http://127.0.0.1:19931', '--port', '19931']
+  assertOk(run(pkg, miUpgrade, envFor(rt)), 'meili upgrade')
+  assert.match(readFileSync(join(rt.state, 'last-runtime.yaml'), 'utf8'), /image: getmeili\/meilisearch:v1\.53\.1/)
+  assert.match(readFileSync(join(rt.state, 'last-runtime.yaml'), 'utf8'), /127\.0\.0\.1:19962:7700/)
+  assert.equal(readEnv(join(root, 'data-mi', 'deploy.env'), 'MEILISEARCH_PUBLISH'), '127.0.0.1:19962')
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('reset-password with a new value updates DB_PASSWORD and Server runtime', () => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-reset-'))
+  const rt = makeRuntime(root)
+  const pkg = writePackage(root, [buildIdA])
+  assertOk(run(pkg, ['install', ...base(root, 'rst', ['--no-gitea', '--skip-meilisearch'])], envFor(rt)), 'install')
+  const oldPassword = readEnv(manifest(root), 'DB_PASSWORD')
+  const passwordFile = join(root, 'new.pw')
+  writeFileSync(passwordFile, 'newpass123\n')
+  chmodSync(passwordFile, 0o600)
+  const env = envFor(rt, {
+    DOCKER_TEST_ROLE_EXISTS: '1',
+    DOCKER_TEST_DB_EXISTS: '1',
+    DOCKER_TEST_DB_OWNER: 'beecodeai',
+    DOCKER_TEST_LOGIN_FAIL: '1',
+  })
+  const args = ['postgres', 'create-db', ...base(root, 'rst'), '--database', 'beecodeai', '--user', 'beecodeai', '--password-file', passwordFile, '--reset-password']
+  assertOk(run(pkg, args, env), 'reset password')
+  assert.equal(readEnv(manifest(root), 'DB_PASSWORD'), 'newpass123')
+  assert.notEqual(oldPassword, 'newpass123')
+  assert.match(readFileSync(join(root, 'data', 'server-runtime.env'), 'utf8'), /newpass123/)
+  assert.ok((log(rt).match(/\/server\/compose\.yaml .*up -d server/g) || []).length >= 2)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('bundled Server without a Meilisearch endpoint fails loud', () => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-nomeili-'))
+  const rt = makeRuntime(root)
+  const pkg = writePackage(root, [buildIdA])
+  assertOk(run(pkg, ['postgres', 'install', ...base(root, 'nm')], envFor(rt)), 'postgres install')
+  const result = run(pkg, ['server', 'install', ...base(root, 'nm'), '--database-host', 'beecodeai-postgres-nm'], envFor(rt))
+  assert.notEqual(result.status, 0)
+  assert.match(result.stderr, /Meilisearch is enabled but no endpoint/)
+  assert.doesNotMatch(log(rt), /\/server\/compose\.yaml .*up -d server/)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('full uninstall clears COMPONENTS and a new install starts from the default plan', () => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-uninstall-'))
+  const rt = makeRuntime(root)
+  const pkg = writePackage(root, [buildIdA])
+  const args = base(root, 'un', ['--no-gitea', '--skip-meilisearch'])
+  assertOk(run(pkg, ['install', ...args], envFor(rt)), 'install')
+  assert.equal(readEnv(manifest(root), 'COMPONENTS'), 'postgres,server')
+  assertOk(run(pkg, ['uninstall', ...args], envFor(rt)), 'uninstall')
+  assert.equal(readEnv(manifest(root), 'COMPONENTS'), '')
+  assert.equal(readEnv(manifest(root), 'WITH_GITEA'), '0')
+  const status = run(pkg, ['status', ...args], envFor(rt))
+  assertOk(status, 'status after uninstall')
+  assert.match(status.stdout, /Components:\s+none/)
+  assertOk(run(pkg, ['install', ...args], envFor(rt)), 'reinstall')
+  assert.equal(readEnv(manifest(root), 'COMPONENTS'), 'postgres,server')
   rmSync(root, { recursive: true, force: true })
 })

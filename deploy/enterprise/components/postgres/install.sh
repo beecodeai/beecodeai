@@ -80,19 +80,27 @@ require_root
 mkdir -p "$DATA_DIR"
 chmod 700 "$DATA_DIR" 2>/dev/null || true
 
-publish_override() {
-  local file="$DATA_DIR/postgres-publish.yaml"
-  if [[ -n "$PUBLISH_PORT" ]]; then
-    [[ "$PUBLISH_PORT" =~ ^[0-9]+$ ]] || fail "invalid --publish-port '$PUBLISH_PORT'"
-    cat >"$file" <<EOF
-services:
-  postgres:
-    ports:
-      - "$PUBLISH_BIND:$PUBLISH_PORT:5432"
-EOF
-  else
-    rm -f "$file"
+if [[ -z "$PUBLISH_PORT" ]]; then
+  stored_publish=$(env_get "$MANIFEST" POSTGRES_PUBLISH)
+  if [[ -n "$stored_publish" ]]; then
+    PUBLISH_BIND=${stored_publish%:*}
+    PUBLISH_PORT=${stored_publish##*:}
   fi
+fi
+if [[ -n "$PUBLISH_PORT" ]]; then
+  [[ "$PUBLISH_PORT" =~ ^[0-9]+$ ]] || fail "invalid --publish-port '$PUBLISH_PORT'"
+fi
+
+runtime_override() {
+  local file="$DATA_DIR/postgres-runtime.yaml"
+  rm -f "$DATA_DIR/postgres-publish.yaml"
+  {
+    printf 'services:\n  postgres:\n    image: %s\n' "$IMAGE"
+    if [[ -n "$PUBLISH_PORT" ]]; then
+      printf '    ports:\n      - "%s:%s:5432"\n' "$PUBLISH_BIND" "$PUBLISH_PORT"
+    fi
+  } >"$file"
+  chmod 600 "$file"
 }
 
 wait_for_query() {
@@ -122,28 +130,41 @@ do_install() {
   ensure_docker
   ensure_disk
   ensure_network
-  env_set "$MANIFEST" \
-    "POSTGRES_PUBLISH=${PUBLISH_PORT:+$PUBLISH_BIND:$PUBLISH_PORT}"
+  if [[ -n "$PUBLISH_PORT" ]]; then
+    env_set "$MANIFEST" "POSTGRES_PUBLISH=$PUBLISH_BIND:$PUBLISH_PORT"
+  fi
   ensure_postgres_image
-  publish_override
+  runtime_override
   log "Starting PostgreSQL ($IMAGE)"
-  compose_with_overrides "$SCRIPT_DIR/compose.yaml" "$DATA_DIR/postgres-publish.yaml" up -d ||
+  compose_with_overrides "$SCRIPT_DIR/compose.yaml" "$DATA_DIR/postgres-runtime.yaml" up -d ||
     fail "docker compose up postgres failed"
   wait_for_query 120 || fail "PostgreSQL did not accept queries"
+  rm -f "$DATA_DIR/postgres-runtime.yaml"
+  if [[ "$ACTION" == "upgrade" ]]; then
+    local db_password db_exists
+    db_password=$(env_get "$MANIFEST" DB_PASSWORD)
+    db_exists=$(docker exec -u postgres "$POSTGRES_CONTAINER" \
+      psql -U beecodeai -d postgres -Atc "select 1 from pg_database where datname = 'beecodeai'" 2>/dev/null || true)
+    if [[ -n "$db_password" && "$db_exists" == "1" ]] &&
+      ! pgpass_login beecodeai beecodeai "$db_password"; then
+      fail "role beecodeai cannot log in with DB_PASSWORD; run 'deploy.sh postgres create-db --database beecodeai --user beecodeai --password-file <new> --reset-password'"
+    fi
+  fi
   log "PostgreSQL is ready: $POSTGRES_CONTAINER ($POSTGRES_VOLUME)"
 }
 
 do_status() {
-  local state health published volume
+  local state health published volume running_image
   state=$(container_state "$POSTGRES_CONTAINER")
   health=$(container_health "$POSTGRES_CONTAINER")
   published=$(env_get "$MANIFEST" POSTGRES_PUBLISH)
+  running_image=$(docker inspect --format '{{.Config.Image}}' "$POSTGRES_CONTAINER" 2>/dev/null || true)
   volume="$POSTGRES_VOLUME"
   log "Component:      postgres"
   log "Container:      $POSTGRES_CONTAINER"
   log "State:          ${state:-not installed}"
   log "Health:         ${health:-unknown}"
-  log "Image:          $IMAGE"
+  log "Image:          ${running_image:-$IMAGE}"
   log "Volume:         $volume"
   log "Published:      ${published:-no}"
   if [[ "$state" == "running" ]] && wait_for_query 5 >/dev/null 2>&1; then
@@ -178,16 +199,46 @@ role_exists() {
     grep -qx 1
 }
 
+pgpass_login() {
+  local database="$1" user="$2" password="$3" escaped host
+  escaped=$(pgpass_escape "$password")
+  host=$(docker exec -u postgres "$POSTGRES_CONTAINER" hostname -i 2>/dev/null | awk '{print $1}')
+  [[ -n "$host" ]] || return 1
+  printf '%s:5432:%s:%s:%s\n' "$host" "$database" "$user" "$escaped" |
+    docker exec -i -u postgres "$POSTGRES_CONTAINER" sh -c '
+      umask 077
+      cat > /tmp/.pgpass
+      chmod 600 /tmp/.pgpass
+      PGPASSFILE=/tmp/.pgpass psql -h "$1" -U "$2" -d "$3" -Atc "select 1"
+      rc=$?
+      rm -f /tmp/.pgpass
+      exit $rc
+    ' sh "$host" "$user" "$database" >/dev/null 2>&1
+}
+
 role_login_ok() {
-  local password="$1"
-  docker exec -e PGPASSWORD="$password" -u postgres "$POSTGRES_CONTAINER" \
-    psql -h 127.0.0.1 -U "$DB_USER" -d postgres -Atc 'select 1' >/dev/null 2>&1
+  pgpass_login postgres "$DB_USER" "$1"
 }
 
 db_login_ok() {
-  local password="$1"
-  docker exec -e PGPASSWORD="$password" -u postgres "$POSTGRES_CONTAINER" \
-    psql -h 127.0.0.1 -U "$DB_USER" -d "$DB_NAME" -Atc 'select 1' >/dev/null 2>&1
+  pgpass_login "$DB_NAME" "$DB_USER" "$1"
+}
+
+sql_password_literal() {
+  printf '%s' "$1" | sed "s/'/''/g"
+}
+
+run_role_sql() {
+  local statement="$1" sqlfile
+  sqlfile=$(mktemp "$DATA_DIR/.role-sql.XXXXXX")
+  chmod 600 "$sqlfile"
+  printf '%s\n' "$statement" >"$sqlfile"
+  if ! docker exec -i -u postgres "$POSTGRES_CONTAINER" \
+    psql -U beecodeai -d postgres -v ON_ERROR_STOP=1 <"$sqlfile" >/dev/null; then
+    rm -f "$sqlfile"
+    return 1
+  fi
+  rm -f "$sqlfile"
 }
 
 do_create_db() {
@@ -203,17 +254,11 @@ do_create_db() {
 
   if ! role_exists; then
     log "Creating role $DB_USER"
-    docker exec -i -u postgres "$POSTGRES_CONTAINER" \
-      psql -U beecodeai -d postgres -v ON_ERROR_STOP=1 -v pw="$password" <<SQL >/dev/null
-CREATE ROLE "$DB_USER" LOGIN PASSWORD :'pw';
-SQL
+    run_role_sql "CREATE ROLE \"$DB_USER\" LOGIN PASSWORD '$(sql_password_literal "$password")';"
   elif ! role_login_ok "$password"; then
     if [[ "$RESET_PASSWORD" == "1" ]]; then
       log "Resetting password for existing role $DB_USER (explicit --reset-password)"
-      docker exec -i -u postgres "$POSTGRES_CONTAINER" \
-        psql -U beecodeai -d postgres -v ON_ERROR_STOP=1 -v pw="$password" <<SQL >/dev/null
-ALTER ROLE "$DB_USER" LOGIN PASSWORD :'pw';
-SQL
+      run_role_sql "ALTER ROLE \"$DB_USER\" LOGIN PASSWORD '$(sql_password_literal "$password")';"
     else
       fail "role $DB_USER exists but the configured password does not work; confirm and re-run with --reset-password"
     fi

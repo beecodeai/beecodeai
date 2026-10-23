@@ -122,25 +122,67 @@ load_server_image() {
   docker image inspect "$IMAGE" >/dev/null 2>&1 || fail "server.docker did not provide $IMAGE"
 }
 
+urlencode_password() {
+  local value="$1" out="" char hex i
+  for ((i = 0; i < ${#value}; i++)); do
+    char=${value:i:1}
+    case "$char" in
+      [A-Za-z0-9.~_-]) out+="$char" ;;
+      *)
+        printf -v hex '%%%02X' "'$char"
+        out+="$hex"
+        ;;
+    esac
+  done
+  printf '%s' "$out"
+}
+
+replace_url_password() {
+  local url="$1" password="$2" scheme rest userinfo after user encoded
+  scheme=${url%%://*}
+  rest=${url#*://}
+  userinfo=${rest%%@*}
+  after=${rest#*@}
+  user=${userinfo%%:*}
+  encoded=$(urlencode_password "$password")
+  printf '%s://%s:%s@%s' "$scheme" "$user" "$encoded" "$after"
+}
+
 resolve_database_url() {
-  local url=""
+  local url="" password="" runtime="$DATA_DIR/server-runtime.env"
   if [[ "$EXTERNAL_DEPS" == "1" ]]; then
-    url=$(env_get "$EXTERNAL_ENV_FILE" BEECODEAI_SERVER_DATABASE_URL)
-  elif [[ -n "$DATABASE_URL_FILE" ]]; then
+    DATABASE_URL=""
+    return
+  fi
+  if [[ -n "$DATABASE_URL_FILE" ]]; then
     url=$(env_get "$DATABASE_URL_FILE" DATABASE_URL)
   elif [[ -n "$DB_HOST" ]]; then
-    local password
     password=$(env_require "$MANIFEST" DB_PASSWORD)
     [[ -n "$DB_PORT" ]] || DB_PORT=5432
     [[ -n "$DB_NAME" ]] || DB_NAME=beecodeai
     [[ -n "$DB_USER" ]] || DB_USER=beecodeai
-    url="postgresql://$DB_USER:$password@$DB_HOST:$DB_PORT/$DB_NAME"
+    url="postgresql://$DB_USER:$(urlencode_password "$password")@$DB_HOST:$DB_PORT/$DB_NAME"
   else
-    url=$(env_get "$MANIFEST" DATABASE_URL)
+    url=$(env_get "$runtime" BEECODEAI_SERVER_DATABASE_URL)
+    password=$(env_get "$MANIFEST" DB_PASSWORD)
+    if [[ -n "$url" && -n "$password" ]]; then
+      url=$(replace_url_password "$url" "$password")
+    elif [[ -z "$url" && -n "$password" ]]; then
+      url="postgresql://beecodeai:$(urlencode_password "$password")@beecodeai-postgres-$DEPLOYMENT:5432/beecodeai"
+    fi
   fi
   [[ "$url" == postgres://* || "$url" == postgresql://* ]] ||
-    fail "a postgres(ql):// DATABASE_URL is required"
+    fail "a postgres(ql):// DATABASE_URL is required (pass --database-host or --database-url-file)"
   DATABASE_URL="$url"
+}
+
+write_runtime_env() {
+  local file="$DATA_DIR/server-runtime.env"
+  : >"$file"
+  chmod 600 "$file"
+  if [[ -n "$DATABASE_URL" ]]; then
+    printf 'BEECODEAI_SERVER_DATABASE_URL=%s\n' "$DATABASE_URL" >>"$file"
+  fi
 }
 
 resolve_meilisearch() {
@@ -162,6 +204,9 @@ resolve_meilisearch() {
     url=$(env_get "$MANIFEST" MEILISEARCH_URL)
     key=$(env_get "$MANIFEST" MEILISEARCH_API_KEY)
     index=$(env_get "$MANIFEST" MEILISEARCH_INDEX)
+    if [[ -z "$url" ]]; then
+      fail "Meilisearch is enabled but no endpoint was provided; run deploy.sh meilisearch install and pass --meilisearch-endpoint-file, or pass --skip-meilisearch for a Server without search"
+    fi
   fi
   [[ -n "$index" ]] || index=tasks
   MEILISEARCH_URL="$url"; MEILISEARCH_API_KEY="$key"; MEILISEARCH_INDEX="$index"
@@ -218,8 +263,8 @@ do_install() {
   copy_artifacts
   ensure_attachment_volume "$ATTACHMENT_VOLUME"
   ensure_backup_status_dir
+  write_runtime_env
   env_set "$MANIFEST" \
-    "DATABASE_URL=$DATABASE_URL" \
     "MEILISEARCH_URL=$MEILISEARCH_URL" \
     "MEILISEARCH_API_KEY=$MEILISEARCH_API_KEY" \
     "MEILISEARCH_INDEX=$MEILISEARCH_INDEX" \
@@ -251,7 +296,12 @@ do_status() {
   build=$(env_get "$MANIFEST" SERVER_BUILD_ID)
   deps=$(env_get "$MANIFEST" EXTERNAL_DEPS)
   [[ "$deps" == "1" ]] && deps="external" || deps="bundled"
-  url=$(env_get "$MANIFEST" DATABASE_URL)
+  if [[ "$deps" == "external" ]]; then
+    url=$(env_get "$EXTERNAL_ENV_FILE" BEECODEAI_SERVER_DATABASE_URL)
+  else
+    url=$(env_get "$DATA_DIR/server-runtime.env" BEECODEAI_SERVER_DATABASE_URL)
+    [[ -n "$url" ]] || url=$(env_get "$MANIFEST" DATABASE_URL)
+  fi
   host=$(printf '%s' "$url" | sed -E 's#^[a-z]+://([^@]*@)?([^/:]+).*#\2#')
   meili=$(env_get "$MANIFEST" MEILISEARCH_URL)
   gitea=$(env_get "$MANIFEST" GITEA_URL)
@@ -268,6 +318,8 @@ do_status() {
 }
 
 do_uninstall() {
+  : >>"$DATA_DIR/server-runtime.env"
+  chmod 600 "$DATA_DIR/server-runtime.env"
   if [[ -f "$SCRIPT_DIR/compose.yaml" ]]; then
     compose "$SCRIPT_DIR/compose.yaml" down >/dev/null 2>&1 || true
   fi

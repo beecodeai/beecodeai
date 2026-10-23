@@ -13,7 +13,6 @@ services:
     ports:
       - "${BIND_IP}:${SERVER_PORT}:9630"
     environment:
-      BEECODEAI_SERVER_DATABASE_URL: ${DATABASE_URL}
       BEECODEAI_SERVER_PUBLIC_URL: ${PUBLIC_URL}
       BEECODEAI_SERVER_INTERNAL_URL: ${PUBLIC_URL}
       BEECODEAI_SERVER_ATTACHMENT_DIR: /var/lib/beecodeai-server/attachments
@@ -32,6 +31,7 @@ services:
       BEECODEAI_SERVER_OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
     env_file:
       - ${EXTERNAL_ENV_FILE}
+      - ${DATA_DIR}/server-runtime.env
     volumes:
       - "attachments:/var/lib/beecodeai-server/attachments"
       - "${ARTIFACTS_DIR}:/var/lib/beecodeai-server/artifacts:ro"

@@ -19,7 +19,8 @@ SSH_PORT=""
 ROOT_URL=""
 SERVER_PUBLIC_URL=""
 ADMIN_USER=""
-NO_RUNNER=0
+RUNNER_ARG=""
+SKIP_OIDC=0
 DB_HOST=""
 DB_PORT=""
 DB_NAME=""
@@ -31,7 +32,7 @@ DB_NETWORK=""
 
 usage() {
   cat <<'EOF'
-Usage: deploy.sh gitea install|upgrade|status|uninstall [options]
+Usage: deploy.sh gitea install|upgrade|status|uninstall|configure-oidc [options]
 
 Options:
   --deployment <name>              deployment name (default: default)
@@ -43,6 +44,8 @@ Options:
   --server-public-url <url>       Server public URL for OIDC discovery
   --admin-user <name>             admin user (default: admin)
   --no-runner                     do not install/start act_runner
+  --runner                        install/start act_runner (re-enable after --no-runner)
+  --skip-oidc                     defer OIDC source creation (one-click: after Server starts)
   --database-host <host>          PostgreSQL host (required for external PG)
   --database-port <port>          PostgreSQL port (default: 5432)
   --database-name <name>          database (default: gitea)
@@ -56,7 +59,7 @@ EOF
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    install|upgrade|status|uninstall)
+    install|upgrade|status|uninstall|configure-oidc)
       [[ -z "$ACTION" ]] || fail "multiple actions: $ACTION and $1"
       ACTION="$1"; shift ;;
     --deployment) [[ $# -ge 2 ]] || fail "--deployment needs a value"; DEPLOYMENT="$2"; shift 2 ;;
@@ -75,7 +78,9 @@ while [[ $# -gt 0 ]]; do
     --server-public-url=*) SERVER_PUBLIC_URL=${1#*=}; shift ;;
     --admin-user) [[ $# -ge 2 ]] || fail "--admin-user needs a value"; ADMIN_USER="$2"; shift 2 ;;
     --admin-user=*) ADMIN_USER=${1#*=}; shift ;;
-    --no-runner) NO_RUNNER=1; shift ;;
+    --no-runner) RUNNER_ARG=0; shift ;;
+    --runner) RUNNER_ARG=1; shift ;;
+    --skip-oidc) SKIP_OIDC=1; shift ;;
     --database-host) [[ $# -ge 2 ]] || fail "--database-host needs a value"; DB_HOST="$2"; shift 2 ;;
     --database-host=*) DB_HOST=${1#*=}; shift ;;
     --database-port) [[ $# -ge 2 ]] || fail "--database-port needs a value"; DB_PORT="$2"; shift 2 ;;
@@ -142,8 +147,8 @@ SERVER_PUBLIC_URL=${SERVER_PUBLIC_URL%/}
   fail "Gitea ports must differ from the Server port"
 
 RUNNER_ENABLED=$(env_get "$MANIFEST" GITEA_RUNNER_ENABLED)
-if [[ "$NO_RUNNER" == "1" ]]; then
-  RUNNER_ENABLED=0
+if [[ -n "$RUNNER_ARG" ]]; then
+  RUNNER_ENABLED="$RUNNER_ARG"
 elif [[ -z "$RUNNER_ENABLED" ]]; then
   RUNNER_ENABLED=1
 fi
@@ -166,13 +171,22 @@ ensure_client_image() {
 }
 
 check_database() {
-  local password="$1"
+  local password="$1" escaped
   ensure_client_image
   docker network inspect "$DB_NETWORK" >/dev/null 2>&1 ||
     fail "database network does not exist: $DB_NETWORK"
   log "  [gitea] checking PostgreSQL $DB_HOST:$DB_PORT/$DB_NAME"
-  docker run --rm --network "$DB_NETWORK" -e PGPASSWORD="$password" "$POSTGRES_IMAGE" \
-    psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -Atc 'select 1' >/dev/null 2>&1 ||
+  escaped=$(pgpass_escape "$password")
+  printf '%s:%s:%s:%s:%s\n' "$DB_HOST" "$DB_PORT" "$DB_NAME" "$DB_USER" "$escaped" |
+    docker run --rm -i --entrypoint sh --network "$DB_NETWORK" "$POSTGRES_IMAGE" -c '
+      umask 077
+      cat > /tmp/.pgpass
+      chmod 600 /tmp/.pgpass
+      PGPASSFILE=/tmp/.pgpass psql -h "$1" -p "$2" -U "$3" -d "$4" -Atc "select 1"
+      rc=$?
+      rm -f /tmp/.pgpass
+      exit $rc
+    ' sh "$DB_HOST" "$DB_PORT" "$DB_USER" "$DB_NAME" >/dev/null 2>&1 ||
     fail "cannot connect to PostgreSQL; create database/role $DB_NAME/$DB_USER and check --database-*"
 }
 
@@ -180,18 +194,37 @@ wait_gitea() {
   wait_container_health "$GITEA_CONTAINER" 180 healthy || fail "Gitea did not become healthy"
 }
 
+gitea_user_exists() {
+  docker exec -u git "$GITEA_CONTAINER" gitea admin user list 2>/dev/null |
+    awk '{print $2}' | grep -qx "$ADMIN_USER"
+}
+
 ensure_admin() {
-  local password="$1" netrc="$GITEA_DATA_DIR/admin.netrc"
+  local netrc="$GITEA_DATA_DIR/admin.netrc" output
   log "  [gitea] ensuring admin user $ADMIN_USER"
-  docker exec -u git "$GITEA_CONTAINER" gitea admin user create \
-    --username "$ADMIN_USER" --password "$password" --email "$ADMIN_USER@localhost" \
-    --admin --must-change-password=false >/dev/null 2>&1 || true
-  if ! docker exec -u git "$GITEA_CONTAINER" gitea admin user list 2>/dev/null |
-    awk '{print $2}' | grep -qx "$ADMIN_USER"; then
-    fail "Gitea admin user $ADMIN_USER was not created (check email/password rules)"
+  if gitea_user_exists; then
+    if [[ -s "$GITEA_DATA_DIR/admin-password" ]]; then
+      GITEA_ADMIN_PASSWORD=$(tr -d '\r\n' <"$GITEA_DATA_DIR/admin-password")
+    elif [[ -n "$GITEA_ADMIN_PASSWORD" ]]; then
+      printf '%s' "$GITEA_ADMIN_PASSWORD" >"$GITEA_DATA_DIR/admin-password"
+    else
+      fail "Gitea admin $ADMIN_USER exists but admin-password is missing; restore it instead of resetting the password"
+    fi
+  else
+    output=$(docker exec -u git "$GITEA_CONTAINER" gitea admin user create \
+      --username "$ADMIN_USER" --random-password --email "$ADMIN_USER@localhost" \
+      --admin --must-change-password=false 2>&1) ||
+      fail "Gitea admin user $ADMIN_USER was not created: $output"
+    GITEA_ADMIN_PASSWORD=$(printf '%s' "$output" |
+      sed -n "s/.*generated random password is '\([^']*\)'.*/\1/p" | tail -1)
+    [[ -n "$GITEA_ADMIN_PASSWORD" ]] ||
+      fail "could not parse the generated Gitea admin password"
+    printf '%s' "$GITEA_ADMIN_PASSWORD" >"$GITEA_DATA_DIR/admin-password"
   fi
+  chmod 600 "$GITEA_DATA_DIR/admin-password"
+  env_set "$MANIFEST" "GITEA_ADMIN_PASSWORD=$GITEA_ADMIN_PASSWORD"
   printf 'machine %s login %s password %s\n' \
-    "$(host_from_url "$ROOT_URL")" "$ADMIN_USER" "$password" >"$netrc"
+    "$(host_from_url "$ROOT_URL")" "$ADMIN_USER" "$GITEA_ADMIN_PASSWORD" >"$netrc"
   chmod 600 "$netrc"
 }
 
@@ -209,17 +242,34 @@ ensure_oidc_source() {
   fi
   discovery="$SERVER_PUBLIC_URL/.well-known/openid-configuration"
   log "  [gitea] adding OIDC source beecodeai"
-  docker exec -u git "$GITEA_CONTAINER" gitea admin auth add-oauth \
-    --name beecodeai --provider openidConnect \
-    --key beecodeai --secret "$secret" \
-    --auto-discover-url "$discovery" \
-    --scopes openid --scopes profile --scopes email >/dev/null
+  printf '%s\n' "$secret" |
+    docker exec -i -u git "$GITEA_CONTAINER" sh -c '
+      IFS= read -r secret
+      gitea admin auth add-oauth \
+        --name beecodeai --provider openidConnect \
+        --key beecodeai --secret "$secret" \
+        --auto-discover-url "$1" \
+        --scopes openid --scopes profile --scopes email
+    ' sh "$discovery" >/dev/null ||
+    fail "Gitea OIDC source creation failed"
+}
+
+curl_auth_config() {
+  local token="$1" file
+  file=$(mktemp "$GITEA_DATA_DIR/.curl-auth.XXXXXX")
+  chmod 600 "$file"
+  printf 'header = "Authorization: token %s"\n' "$token" >"$file"
+  printf '%s' "$file"
 }
 
 token_ok() {
-  local token="$1"
+  local token="$1" cfg rc
   [[ -n "$token" ]] || return 1
-  curl -fsS -H "Authorization: token $token" "$ROOT_URL/api/v1/user" >/dev/null 2>&1
+  cfg=$(curl_auth_config "$token")
+  curl -fsS -K "$cfg" "$ROOT_URL/api/v1/user" >/dev/null 2>&1
+  rc=$?
+  rm -f "$cfg"
+  return $rc
 }
 
 create_service_token() {
@@ -249,10 +299,14 @@ EOF
 }
 
 fetch_runner_token() {
-  local response="$GITEA_DATA_DIR/runner-response.json" token
-  curl -fsS -H "Authorization: token $GITEA_SERVICE_TOKEN" -X POST \
-    "$ROOT_URL/api/v1/admin/actions/runners/registration-token" >"$response" ||
+  local response="$GITEA_DATA_DIR/runner-response.json" token cfg
+  cfg=$(curl_auth_config "$GITEA_SERVICE_TOKEN")
+  if ! curl -fsS -K "$cfg" -X POST \
+    "$ROOT_URL/api/v1/admin/actions/runners/registration-token" >"$response"; then
+    rm -f "$cfg"
     fail "Gitea runner token failed"
+  fi
+  rm -f "$cfg"
   token=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1]))[sys.argv[2]])" "$response" token)
   [[ -n "$token" ]] || fail "could not parse Gitea runner token"
   env_set "$MANIFEST" "GITEA_RUNNER_TOKEN=$token"
@@ -337,8 +391,8 @@ do_install() {
   check_database "$db_password"
 
   GITEA_ADMIN_PASSWORD=$(env_get "$MANIFEST" GITEA_ADMIN_PASSWORD)
-  if [[ -z "$GITEA_ADMIN_PASSWORD" ]]; then
-    GITEA_ADMIN_PASSWORD=$(random_hex 12)
+  if [[ -z "$GITEA_ADMIN_PASSWORD" && -s "$GITEA_DATA_DIR/admin-password" ]]; then
+    GITEA_ADMIN_PASSWORD=$(tr -d '\r\n' <"$GITEA_DATA_DIR/admin-password")
   fi
   GITEA_OIDC_SECRET=$(env_get "$MANIFEST" GITEA_OIDC_SECRET)
   if [[ -z "$GITEA_OIDC_SECRET" ]]; then
@@ -348,8 +402,6 @@ do_install() {
 
   mkdir -p "$GITEA_DATA_DIR" "$GITEA_DATA_DIR/runner"
   chown 1000:1000 "$GITEA_DATA_DIR" 2>/dev/null || true
-  printf '%s' "$GITEA_ADMIN_PASSWORD" >"$GITEA_DATA_DIR/admin-password"
-  chmod 600 "$GITEA_DATA_DIR/admin-password"
 
   env_set "$MANIFEST" \
     "GITEA_HTTP_PORT=$HTTP_PORT" \
@@ -367,11 +419,20 @@ do_install() {
     "GITEA_DATA_DIR=$GITEA_DATA_DIR" \
     "GITEA_RUNNER_ENABLED=$RUNNER_ENABLED"
 
+  local runtime="$DATA_DIR/gitea-runtime.yaml"
+  printf 'services:\n  gitea:\n    image: %s\n' "$IMAGE" >"$runtime"
+  chmod 600 "$runtime"
+
   log "Starting Gitea $IMAGE"
-  compose "$SCRIPT_DIR/compose.yaml" up -d gitea || fail "docker compose up gitea failed"
+  compose_with_overrides "$SCRIPT_DIR/compose.yaml" "$runtime" up -d gitea ||
+    fail "docker compose up gitea failed"
   wait_gitea
-  ensure_admin "$GITEA_ADMIN_PASSWORD"
-  ensure_oidc_source "$GITEA_OIDC_SECRET"
+  ensure_admin
+  if [[ "$SKIP_OIDC" == "1" ]]; then
+    log "  [gitea] OIDC source deferred until the Server is configured"
+  else
+    ensure_oidc_source "$GITEA_OIDC_SECRET"
+  fi
   create_service_token
   write_endpoint
 
@@ -380,13 +441,16 @@ do_install() {
     write_runner_config
     docker rm -f "$RUNNER_CONTAINER" >/dev/null 2>&1 || true
     log "  [runner] starting $RUNNER_IMAGE (job image $JOB_IMAGE)"
-    compose "$SCRIPT_DIR/compose.yaml" --profile runner up -d || fail "docker compose up runner failed"
+    compose_with_overrides "$SCRIPT_DIR/compose.yaml" "$runtime" --profile runner up -d ||
+      fail "docker compose up runner failed"
     sleep 3
     [[ "$(container_state "$RUNNER_CONTAINER")" == "running" ]] ||
       fail "Runner container did not start: $RUNNER_CONTAINER"
   else
+    docker rm -f "$RUNNER_CONTAINER" >/dev/null 2>&1 || true
     log "  [runner] skipped (--no-runner)"
   fi
+  rm -f "$runtime"
   log "Gitea is ready: $ROOT_URL"
   if docker inspect "$SERVER_CONTAINER" >/dev/null 2>&1; then
     log "Server endpoint: $ENDPOINT_DIR/gitea.env"
@@ -395,19 +459,40 @@ do_install() {
 }
 
 do_status() {
-  local state health runner
+  local state health runner running_image
   state=$(container_state "$GITEA_CONTAINER")
   health=$(container_health "$GITEA_CONTAINER")
   runner=$(container_state "$RUNNER_CONTAINER")
+  running_image=$(docker inspect --format '{{.Config.Image}}' "$GITEA_CONTAINER" 2>/dev/null || true)
   log "Component:      gitea"
   log "Container:      $GITEA_CONTAINER"
   log "State:          ${state:-not installed}"
   log "Health:         ${health:-unknown}"
-  log "Version:        $IMAGE"
+  log "Version:        ${running_image:-$IMAGE}"
   log "URL:            $(env_get "$MANIFEST" GITEA_ROOT_URL)"
   log "Database:       $(env_get "$MANIFEST" GITEA_DB_HOST):$(env_get "$MANIFEST" GITEA_DB_PORT)/$(env_get "$MANIFEST" GITEA_DB_NAME)"
   log "Runner:         ${runner:-not installed}"
   log "Admin password: $GITEA_DATA_DIR/admin-password"
+}
+
+do_configure_oidc() {
+  ensure_docker
+  [[ "$(container_state "$GITEA_CONTAINER")" == "running" ]] ||
+    fail "Gitea container is not running: $GITEA_CONTAINER"
+  if [[ -s "$GITEA_DATA_DIR/admin-password" ]]; then
+    GITEA_ADMIN_PASSWORD=$(tr -d '\r\n' <"$GITEA_DATA_DIR/admin-password")
+  else
+    GITEA_ADMIN_PASSWORD=$(env_get "$MANIFEST" GITEA_ADMIN_PASSWORD)
+  fi
+  [[ -n "$GITEA_ADMIN_PASSWORD" ]] ||
+    fail "Gitea admin password is missing; cannot configure OIDC"
+  GITEA_OIDC_SECRET=$(env_get "$MANIFEST" GITEA_OIDC_SECRET)
+  [[ -n "$GITEA_OIDC_SECRET" ]] ||
+    fail "GITEA_OIDC_SECRET is missing from deploy.env"
+  ensure_admin
+  ensure_oidc_source "$GITEA_OIDC_SECRET"
+  rm -f "$GITEA_DATA_DIR/admin.netrc"
+  log "Gitea OIDC source beecodeai is configured"
 }
 
 do_uninstall() {
@@ -415,7 +500,7 @@ do_uninstall() {
     compose "$SCRIPT_DIR/compose.yaml" --profile runner down >/dev/null 2>&1 || true
   fi
   docker rm -f "$RUNNER_CONTAINER" "$GITEA_CONTAINER" >/dev/null 2>&1 || true
-  rm -f "$ENDPOINT_DIR/gitea.env"
+  rm -f "$ENDPOINT_DIR/gitea.env" "$DATA_DIR/gitea-runtime.yaml"
   log "gitea containers removed; data preserved: $GITEA_DATA_DIR"
   log "If the Server no longer uses this Gitea: deploy.sh server install --deployment $DEPLOYMENT --clear-gitea"
   log "Also clear the App Git configuration page; DB rows take precedence over env."
@@ -425,5 +510,6 @@ case "$ACTION" in
   install|upgrade) do_install ;;
   status) do_status ;;
   uninstall) do_uninstall ;;
+  configure-oidc) do_configure_oidc ;;
   *) fail "unknown action: $ACTION" ;;
 esac

@@ -70,6 +70,11 @@ default_data_dir() {
   printf '%s/deploy/beecodeai-%s' "$home" "$deployment"
 }
 
+# .pgpass 字段转义：反斜杠和冒号需要加反斜杠。
+pgpass_escape() {
+  printf '%s' "$1" | sed 's/\\/\\\\/g; s/:/\\:/g'
+}
+
 is_canonical_build_id() {
   local id="$1" datepart normalized
   [[ "$id" =~ ^[0-9]{14}-[0-9a-f]{12}$ ]] || return 1

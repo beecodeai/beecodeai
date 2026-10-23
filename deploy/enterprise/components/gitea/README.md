@@ -38,7 +38,7 @@ rm -f /root/gitea-db.pw
 - HTTP / SSH：13300 / 13322
 - 管理员：`admin`，密码随机生成并写入 `<data-dir>/gitea/admin-password`（0600）
 - Gitea URL：`http://<PUBLIC_HOST>:13300`，可用 `--gitea-root-url` 覆盖
-- Runner：默认安装 `act_runner`，job 镜像 `node:24-bookworm-slim`；`--no-runner` 可跳过
+- Runner：默认安装 `act_runner`，job 镜像 `node:24-bookworm-slim`；`--no-runner` 跳过，`--runner` 重新启用；开关持久化为 `GITEA_RUNNER_ENABLED=0/1`
 - 数据库：PostgreSQL，database/role 默认 `gitea`
 
 ## 运维
@@ -47,6 +47,7 @@ rm -f /root/gitea-db.pw
 sudo ./deploy.sh gitea status     # 容器、URL、数据库、Runner
 sudo ./deploy.sh gitea upgrade    # 用新离线包里的镜像升级
 sudo ./deploy.sh gitea uninstall  # 删除容器，保留数据
+sudo ./deploy.sh gitea configure-oidc --deployment <代号> --server-public-url <Server URL>
 ~~~
 
 `gitea uninstall` 不会自动清空 Server 的 `GITEA_*` 配置。确认 Server 不再使用这个 Gitea 后，执行：
@@ -56,6 +57,8 @@ sudo ./deploy.sh server install --deployment <代号> --clear-gitea
 ~~~
 
 这只清 `deploy.env` 里的 Server 键；App 数据库里已保存的 Gitea 配置行需要在管理界面手动清理。
+
+一键安装会先 `--skip-oidc` 起 Gitea，等 Server OIDC 配置完成后再自动执行 `configure-oidc`；跨机/跨部署时手动执行同一条命令。
 
 ## 使用
 

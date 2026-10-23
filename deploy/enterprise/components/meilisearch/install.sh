@@ -53,19 +53,27 @@ require_root
 mkdir -p "$DATA_DIR"
 chmod 700 "$DATA_DIR" 2>/dev/null || true
 
-publish_override() {
-  local file="$DATA_DIR/meilisearch-publish.yaml"
-  if [[ -n "$PUBLISH_PORT" ]]; then
-    [[ "$PUBLISH_PORT" =~ ^[0-9]+$ ]] || fail "invalid --publish-port '$PUBLISH_PORT'"
-    cat >"$file" <<EOF
-services:
-  meilisearch:
-    ports:
-      - "$PUBLISH_BIND:$PUBLISH_PORT:7700"
-EOF
-  else
-    rm -f "$file"
+if [[ -z "$PUBLISH_PORT" ]]; then
+  stored_publish=$(env_get "$MANIFEST" MEILISEARCH_PUBLISH)
+  if [[ -n "$stored_publish" ]]; then
+    PUBLISH_BIND=${stored_publish%:*}
+    PUBLISH_PORT=${stored_publish##*:}
   fi
+fi
+if [[ -n "$PUBLISH_PORT" ]]; then
+  [[ "$PUBLISH_PORT" =~ ^[0-9]+$ ]] || fail "invalid --publish-port '$PUBLISH_PORT'"
+fi
+
+runtime_override() {
+  local file="$DATA_DIR/meilisearch-runtime.yaml"
+  rm -f "$DATA_DIR/meilisearch-publish.yaml"
+  {
+    printf 'services:\n  meilisearch:\n    image: %s\n' "$IMAGE"
+    if [[ -n "$PUBLISH_PORT" ]]; then
+      printf '    ports:\n      - "%s:%s:7700"\n' "$PUBLISH_BIND" "$PUBLISH_PORT"
+    fi
+  } >"$file"
+  chmod 600 "$file"
 }
 
 ensure_meili_image() {
@@ -109,28 +117,32 @@ do_install() {
   ensure_disk
   ensure_network
   ensure_key
-  env_set "$MANIFEST" "MEILISEARCH_PUBLISH=${PUBLISH_PORT:+$PUBLISH_BIND:$PUBLISH_PORT}"
+  if [[ -n "$PUBLISH_PORT" ]]; then
+    env_set "$MANIFEST" "MEILISEARCH_PUBLISH=$PUBLISH_BIND:$PUBLISH_PORT"
+  fi
   ensure_meili_image
-  publish_override
+  runtime_override
   log "Starting Meilisearch ($IMAGE)"
-  compose_with_overrides "$SCRIPT_DIR/compose.yaml" "$DATA_DIR/meilisearch-publish.yaml" up -d ||
+  compose_with_overrides "$SCRIPT_DIR/compose.yaml" "$DATA_DIR/meilisearch-runtime.yaml" up -d ||
     fail "docker compose up meilisearch failed"
   wait_container_health "$MEILISEARCH_CONTAINER" 120 healthy ||
     fail "Meilisearch did not become healthy"
+  rm -f "$DATA_DIR/meilisearch-runtime.yaml"
   write_endpoint
   log "Meilisearch is ready: $MEILISEARCH_CONTAINER"
 }
 
 do_status() {
-  local state health published
+  local state health published running_image
   state=$(container_state "$MEILISEARCH_CONTAINER")
   health=$(container_health "$MEILISEARCH_CONTAINER")
   published=$(env_get "$MANIFEST" MEILISEARCH_PUBLISH)
+  running_image=$(docker inspect --format '{{.Config.Image}}' "$MEILISEARCH_CONTAINER" 2>/dev/null || true)
   log "Component:      meilisearch"
   log "Container:      $MEILISEARCH_CONTAINER"
   log "State:          ${state:-not installed}"
   log "Health:         ${health:-unknown}"
-  log "Image:          $IMAGE"
+  log "Image:          ${running_image:-$IMAGE}"
   log "Volume:         $MEILISEARCH_VOLUME"
   log "Published:      ${published:-no}"
   log "Endpoint:       $ENDPOINT_DIR/meilisearch.env"

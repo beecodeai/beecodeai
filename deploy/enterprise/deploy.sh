@@ -94,7 +94,7 @@ if [[ "${1:-}" =~ ^(postgres|meilisearch|server|gitea)$ ]]; then
   COMPONENT="$1"; shift
   [[ $# -gt 0 ]] || fail "component command requires an action"
   case "$1" in
-    install|upgrade|status|uninstall|create-db) ACTION="$1"; CHILD_ARGS=("$1"); shift ;;
+    install|upgrade|status|uninstall|create-db|configure-oidc) ACTION="$1"; CHILD_ARGS=("$1"); shift ;;
     *) fail "unknown action for $COMPONENT: $1" ;;
   esac
   if [[ "$COMPONENT" != "postgres" && "$ACTION" == "create-db" ]]; then
@@ -104,7 +104,7 @@ fi
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    install|upgrade|status|uninstall)
+    install|upgrade|status|uninstall|configure-oidc)
       [[ -z "$ACTION" ]] || fail "multiple actions: $ACTION and $1"
       ACTION="$1"; shift ;;
     --deployment) [[ $# -ge 2 ]] || fail "--deployment needs a value"; DEPLOYMENT="$2"; shift 2 ;;
@@ -175,7 +175,7 @@ EXTERNAL_NETWORK=$(env_get "$MANIFEST" EXTERNAL_NETWORK)
 EXTERNAL_ENV_FILE=$(env_get "$MANIFEST" EXTERNAL_ENV_FILE)
 [[ -n "$EXTERNAL_ENV_FILE" ]] || EXTERNAL_ENV_FILE="$DATA_DIR/external.env"
 SKIP_MEILISEARCH=$(env_get "$MANIFEST" SKIP_MEILISEARCH)
-if [[ -n "$SKIP_MEILI_ARG" && "$MANIFEST_EXISTED" == "1" ]]; then
+if [[ -n "$SKIP_MEILI_ARG" && "$MANIFEST_EXISTED" == "1" && -n "$(env_get "$MANIFEST" COMPONENTS)" ]]; then
   warn "--skip-meilisearch only applies to a fresh install; existing deployments follow COMPONENTS"
   SKIP_MEILISEARCH=$(env_get "$MANIFEST" SKIP_MEILISEARCH)
 elif [[ -n "$SKIP_MEILI_ARG" ]]; then
@@ -192,6 +192,7 @@ GITEA_HTTP_PORT=$(env_get "$MANIFEST" GITEA_HTTP_PORT)
 GITEA_SSH_PORT=$(env_get "$MANIFEST" GITEA_SSH_PORT)
 [[ -n "$GITEA_SSH_PORT_ARG" ]] && GITEA_SSH_PORT="$GITEA_SSH_PORT_ARG"
 [[ -n "$GITEA_SSH_PORT" ]] || GITEA_SSH_PORT=13322
+GITEA_ROOT_URL=$(env_get "$MANIFEST" GITEA_ROOT_URL)
 
 if [[ -n "$EXTERNAL_ENV_FILE_ARG" ]]; then
   if [[ "$MANIFEST_EXISTED" == "1" && "$EXTERNAL_DEPS" != "1" ]]; then
@@ -221,32 +222,35 @@ SERVER_NETWORK="$NETWORK"
 [[ "$GITEA_HTTP_PORT" != "$PORT" && "$GITEA_SSH_PORT" != "$PORT" ]] ||
   fail "Gitea ports must differ from the Server port"
 
-# Resolve the component plan. Existing deployments always follow COMPONENTS.
-if [[ -z "$COMPONENTS" && "$MANIFEST_EXISTED" == "1" ]]; then
-  if [[ "$EXTERNAL_DEPS" == "1" ]]; then
-    COMPONENTS="server"
-  else
-    COMPONENTS="postgres"
-    [[ "$SKIP_MEILISEARCH" == "1" ]] || COMPONENTS="$COMPONENTS,meilisearch"
-    COMPONENTS="$COMPONENTS,server"
-    [[ "$WITH_GITEA" == "1" ]] && COMPONENTS="$COMPONENTS,gitea"
-  fi
-fi
-if [[ "$MANIFEST_EXISTED" != "1" && -z "$COMPONENT" ]]; then
-  if [[ "$EXTERNAL_DEPS" == "1" ]]; then
-    COMPONENTS="server"
-    WITH_GITEA=0
-  else
-    COMPONENTS="postgres"
-    [[ "$SKIP_MEILISEARCH" == "1" ]] || COMPONENTS="$COMPONENTS,meilisearch"
-    COMPONENTS="$COMPONENTS,server"
-    if [[ "$NO_GITEA" == "0" ]]; then
-      COMPONENTS="$COMPONENTS,gitea"
+# Resolve the component plan only for install/upgrade. status/create-db must show
+# and act on the recorded COMPONENTS, including the empty state after uninstall.
+if [[ "$ACTION" == "install" || "$ACTION" == "upgrade" ]]; then
+  # Upgrades follow COMPONENTS; a full uninstall clears it, so an explicit
+  # install after that starts again from the default stack.
+  if [[ -z "$COMPONENTS" && "$MANIFEST_EXISTED" == "1" && "$ACTION" != "install" && -z "$COMPONENT" ]]; then
+    if [[ "$EXTERNAL_DEPS" == "1" ]]; then
+      COMPONENTS="server"
+    else
+      COMPONENTS="postgres"
+      [[ "$SKIP_MEILISEARCH" == "1" ]] || COMPONENTS="$COMPONENTS,meilisearch"
+      COMPONENTS="$COMPONENTS,server"
+      [[ "$WITH_GITEA" == "1" ]] && COMPONENTS="$COMPONENTS,gitea"
     fi
-    WITH_GITEA=0
   fi
-elif [[ "$NO_GITEA" == "1" && "$MANIFEST_EXISTED" == "1" ]]; then
-  warn "--no-gitea only applies to a fresh install; existing deployments follow COMPONENTS"
+  if [[ -z "$COMPONENT" && ( "$MANIFEST_EXISTED" != "1" || ( "$ACTION" == "install" && -z "$COMPONENTS" ) ) ]]; then
+    if [[ "$EXTERNAL_DEPS" == "1" ]]; then
+      COMPONENTS="server"
+      WITH_GITEA=0
+    else
+      COMPONENTS="postgres"
+      [[ "$SKIP_MEILISEARCH" == "1" ]] || COMPONENTS="$COMPONENTS,meilisearch"
+      COMPONENTS="$COMPONENTS,server"
+      [[ "$NO_GITEA" == "0" ]] && COMPONENTS="$COMPONENTS,gitea"
+      WITH_GITEA=0
+    fi
+  elif [[ "$NO_GITEA" == "1" && "$MANIFEST_EXISTED" == "1" && -n "$COMPONENTS" ]]; then
+    warn "--no-gitea only applies to a fresh install; existing deployments follow COMPONENTS"
+  fi
 fi
 
 component_list_contains() {
@@ -517,10 +521,11 @@ one_click_install() {
       --database-name gitea --database-user gitea \
       --database-password-env GITEA_DB_PASSWORD \
       --http-port "$GITEA_HTTP_PORT" --ssh-port "$GITEA_SSH_PORT" \
-      --root-url "$root_url" --server-public-url "$PUBLIC_URL"
+      --root-url "$root_url" --server-public-url "$PUBLIC_URL" --skip-oidc
     env_set "$MANIFEST" "WITH_GITEA=1"
     WITH_GITEA=1
     run_component server install --gitea-endpoint-file "$ENDPOINT_DIR/gitea.env"
+    run_component gitea configure-oidc --server-public-url "$PUBLIC_URL"
   fi
   write_deployment_keys
   summary 1
@@ -568,16 +573,31 @@ cleanup_legacy() {
 }
 
 one_click_status() {
-  local comp list="$COMPONENTS"
+  local comp list="$COMPONENTS" gitea_in_plan=0 server_gitea=""
   if [[ ! -f "$MANIFEST" ]]; then
     log "Deployment '$DEPLOYMENT' is not installed at $DATA_DIR"
     return 0
   fi
+  component_list_contains "$list" "gitea" && gitea_in_plan=1
+  server_gitea=$(env_get "$MANIFEST" GITEA_URL)
   log "Deployment:     $DEPLOYMENT"
   log "Data dir:       $DATA_DIR"
   log "Public URL:     $PUBLIC_URL"
   log "Port:           $PORT"
   log "Components:     ${COMPONENTS:-none}"
+  log "WITH_GITEA:     ${WITH_GITEA:-0} (backup mirror)"
+  if [[ "$gitea_in_plan" == "1" && "${WITH_GITEA:-0}" == "1" ]]; then
+    log "Gitea mirror:   consistent"
+  elif [[ "$gitea_in_plan" == "1" ]]; then
+    warn "Gitea is in COMPONENTS but WITH_GITEA=0; the backup component will skip it (external PostgreSQL?)"
+  elif [[ "${WITH_GITEA:-0}" == "1" ]]; then
+    warn "WITH_GITEA=1 but COMPONENTS has no gitea; fix deploy.env or reinstall Gitea"
+  else
+    log "Gitea mirror:   consistent (no Gitea)"
+  fi
+  if [[ "$gitea_in_plan" == "0" && -n "$server_gitea" ]]; then
+    warn "Server has GITEA_URL but this deployment has no gitea component; run 'deploy.sh server install --clear-gitea' after confirming"
+  fi
   if [[ "$EXTERNAL_DEPS" == "1" ]]; then
     log "External deps:  yes"
   else
@@ -598,6 +618,7 @@ one_click_uninstall() {
   for comp in gitea server meilisearch postgres; do
     component_list_contains "$list" "$comp" || continue
     run_component "$comp" uninstall
+    remove_component "$comp"
   done
   if ! docker network rm "$NETWORK" >/dev/null 2>&1; then
     warn "network $NETWORK is still in use; remove it after the remaining containers are gone"
@@ -649,10 +670,55 @@ case "$ACTION" in
     fi
     one_click_status
     ;;
+  configure-oidc)
+    [[ "$COMPONENT" == "gitea" ]] || fail "configure-oidc is only available for the gitea component"
+    [[ -f "$MANIFEST" ]] || fail "deployment '$DEPLOYMENT' is not installed at $DATA_DIR"
+    run_component gitea configure-oidc "${CHILD_ARGS[@]:1}"
+    exit 0
+    ;;
   create-db)
     [[ "$COMPONENT" == "postgres" ]] || fail "create-db is only available for the postgres component"
     [[ -f "$MANIFEST" ]] || fail "deployment '$DEPLOYMENT' is not installed at $DATA_DIR"
+    cdb_name=""; cdb_user=""; cdb_pwfile=""; cdb_pwenv=""
+    for ((cdb_i = 1; cdb_i < ${#CHILD_ARGS[@]}; cdb_i++)); do
+      case "${CHILD_ARGS[cdb_i]}" in
+        --database) cdb_name="${CHILD_ARGS[cdb_i + 1]}"; ((cdb_i++)) ;;
+        --database=*) cdb_name="${CHILD_ARGS[cdb_i]#*=}" ;;
+        --user) cdb_user="${CHILD_ARGS[cdb_i + 1]}"; ((cdb_i++)) ;;
+        --user=*) cdb_user="${CHILD_ARGS[cdb_i]#*=}" ;;
+        --password-file) cdb_pwfile="${CHILD_ARGS[cdb_i + 1]}"; ((cdb_i++)) ;;
+        --password-file=*) cdb_pwfile="${CHILD_ARGS[cdb_i]#*=}" ;;
+        --password-env) cdb_pwenv="${CHILD_ARGS[cdb_i + 1]}"; ((cdb_i++)) ;;
+        --password-env=*) cdb_pwenv="${CHILD_ARGS[cdb_i]#*=}" ;;
+      esac
+    done
     run_component postgres create-db "${CHILD_ARGS[@]:1}"
+    cdb_password=""
+    if [[ -n "$cdb_pwfile" ]]; then
+      cdb_password=$(tr -d '\r\n' <"$cdb_pwfile")
+    elif [[ -n "$cdb_pwenv" ]]; then
+      cdb_password=$(printenv "$cdb_pwenv" 2>/dev/null || true)
+    fi
+    if [[ -n "$cdb_password" ]]; then
+      case "$cdb_name:$cdb_user" in
+        beecodeai:beecodeai)
+          if [[ "$cdb_password" != "$(env_get "$MANIFEST" DB_PASSWORD)" ]]; then
+            env_set "$MANIFEST" "DB_PASSWORD=$cdb_password"
+            if component_list_contains "$COMPONENTS" "server" && [[ "$EXTERNAL_DEPS" != "1" ]]; then
+              log "Rebuilding Server with the new database password"
+              run_component server install
+            fi
+          fi ;;
+        gitea:gitea)
+          if [[ "$cdb_password" != "$(env_get "$MANIFEST" GITEA_DB_PASSWORD)" ]]; then
+            env_set "$MANIFEST" "GITEA_DB_PASSWORD=$cdb_password"
+            if component_list_contains "$COMPONENTS" "gitea"; then
+              log "Rebuilding Gitea with the new database password"
+              run_component gitea install
+            fi
+          fi ;;
+      esac
+    fi
     exit 0
     ;;
   uninstall)
