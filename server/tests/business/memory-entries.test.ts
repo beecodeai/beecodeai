@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { repoMembers, repos, taskEvents, tasks, users } from '../../src/db/schema.js'
+import { memoryEntries, repoMembers, repos, taskEvents, tasks, users } from '../../src/db/schema.js'
 import {
   deleteMemoryEntry,
   getMemoryEntry,
   listMemoryEntries,
+  MEMORY_SCOPE_CAPACITY_TOKENS,
   recordMemoryEntry,
   renderSessionMemory,
+  restoreMemoryEntry,
   reviewMemoryEntry,
 } from '../../src/services/memory-entries.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
@@ -531,5 +533,383 @@ describe('memoryEntries list/get/delete', () => {
     expect(
       (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })).entry.deletedAt,
     ).not.toBeNull()
+  })
+})
+
+describe('memoryEntries restore', () => {
+  const OWNER_AUTHOR = { type: 'user' as const, id: 1, taskId: null }
+
+  async function acceptQuote(taskIndex = 0) {
+    const quote = await createQuote(taskIndex)
+    await reviewMemoryEntry(orm(), {
+      author: agent(11 + taskIndex * 2, 100 + taskIndex),
+      actor: ACTOR_OWNER,
+      id: quote.id,
+      action: 'accept',
+    })
+    return quote
+  }
+
+  async function addReinforce(parentId: number, taskIndex: number) {
+    const reinforce = await recordMemoryEntry(orm(), {
+      author: agent(10 + taskIndex * 2, 100 + taskIndex),
+      actor: ACTOR_OWNER,
+      eventId: 1001 + taskIndex * 100,
+      content: REINFORCE_CONTENT,
+      sourceText: COMMENT_1,
+      background: 'b',
+      exposition: 'r',
+      reinforceId: parentId,
+    })
+    await reviewMemoryEntry(orm(), {
+      author: agent(11 + taskIndex * 2, 100 + taskIndex),
+      actor: ACTOR_OWNER,
+      id: reinforce.id,
+      action: 'accept',
+    })
+    return reinforce
+  }
+
+  async function insertFilledQuote(input: {
+    id: number
+    tokenCount: number
+    createdAt: number
+    updatedAt: number
+  }) {
+    await orm()
+      .insert(memoryEntries)
+      .values({
+        id: input.id,
+        kind: 'quote',
+        parentId: null,
+        status: 'unverified',
+        scope: 'user',
+        repoId: null,
+        userId: 1,
+        content: `填充条目 ${input.id}`,
+        background: '',
+        exposition: '',
+        tokenCount: input.tokenCount,
+        sourceEventId: 9000 + input.id,
+        sourceTaskId: 100,
+        sourceText: COMMENT_2,
+        sourceUserId: 1,
+        createdAt: input.createdAt,
+        updatedAt: input.updatedAt,
+      })
+  }
+
+  it('恢复人工删除的 quote：清 deletedAt、状态与来源不变、重新注入', async () => {
+    const quote = await acceptQuote()
+    await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id })
+    expect((await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })).entry).toMatchObject(
+      { selfDeleted: true, deletedReason: 'manual' },
+    )
+    expect(await renderSessionMemory(orm(), { userId: 1, repoId: 29 })).not.toContain(QUOTE_CONTENT)
+
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id }),
+    ).resolves.toMatchObject({ id: quote.id, kind: 'quote', status: 'unverified' })
+
+    const detail = await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })
+    expect(detail.entry).toMatchObject({
+      deletedAt: null,
+      selfDeleted: false,
+      deletedReason: null,
+      sourceEventId: 1001,
+      status: 'unverified',
+    })
+    expect(await renderSessionMemory(orm(), { userId: 1, repoId: 29 })).toContain(QUOTE_CONTENT)
+  })
+
+  it('恢复被容量淘汰的 quote：识别 evicted、撤回留痕、重新注入', async () => {
+    await insertFilledQuote({
+      id: 900,
+      tokenCount: MEMORY_SCOPE_CAPACITY_TOKENS,
+      createdAt: 1000,
+      updatedAt: 1000,
+    })
+    await acceptQuote(1)
+
+    const evicted = await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: 900 })
+    expect(evicted.entry).toMatchObject({ selfDeleted: true, deletedReason: 'evicted' })
+
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: 900 }),
+    ).resolves.toMatchObject({ kind: 'quote', status: 'unverified' })
+    expect(
+      (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: 900 })).entry.deletedAt,
+    ).toBeNull()
+
+    const traces = await listMemoryEntries(orm(), {
+      author: agent(10, 100),
+      actor: ACTOR_OWNER,
+      parentId: 900,
+      includeDeleted: true,
+      status: 'all',
+    })
+    expect(traces).toHaveLength(1)
+    expect(traces[0]?.deletedAt).not.toBeNull()
+    expect(await renderSessionMemory(orm(), { userId: 1, repoId: 29 })).toContain('填充条目 900')
+  })
+
+  it('恢复强化：父 quote 从 unverified 回到 verified', async () => {
+    const quote = await acceptQuote()
+    const reinforce = await addReinforce(quote.id, 1)
+    expect((await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })).entry.status).toBe(
+      'verified',
+    )
+
+    await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: reinforce.id })
+    expect(
+      (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: reinforce.id })).entry,
+    ).toMatchObject({ selfDeleted: true, deletedReason: 'manual' })
+    expect((await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })).entry.status).toBe(
+      'unverified',
+    )
+
+    await expect(
+      restoreMemoryEntry(orm(), {
+        author: OWNER_AUTHOR,
+        actor: ACTOR_OWNER,
+        id: reinforce.id,
+      }),
+    ).resolves.toMatchObject({ kind: 'reinforce', status: 'active' })
+    expect((await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })).entry.status).toBe(
+      'verified',
+    )
+  })
+
+  it('草稿 / 已遗忘 / forgot 留痕不可恢复', async () => {
+    const draft = await createQuote()
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: draft.id }),
+    ).rejects.toMatchObject({ code: 'MEMORY_TARGET_INVALID' })
+
+    const forgotten = await acceptQuote(1)
+    const forget = await recordMemoryEntry(orm(), {
+      author: agent(14, 102),
+      actor: ACTOR_OWNER,
+      eventId: 1202,
+      content: FORGET_CONTENT,
+      sourceText: COMMENT_2,
+      background: 'b',
+      exposition: 'r',
+      forgetId: forgotten.id,
+    })
+    await reviewMemoryEntry(orm(), {
+      author: agent(15, 102),
+      actor: ACTOR_OWNER,
+      id: forget.id,
+      action: 'accept',
+    })
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: forgotten.id }),
+    ).rejects.toMatchObject({ code: 'MEMORY_TARGET_INVALID' })
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: forget.id }),
+    ).rejects.toMatchObject({ code: 'MEMORY_TARGET_INVALID' })
+  })
+
+  it('恢复 quote 时冲突镜像 quote_event', async () => {
+    const quote = await acceptQuote()
+    await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id })
+    // 同一来源事件重新记录：旧记录已删，唯一索引允许
+    await createQuote()
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id }),
+    ).rejects.toMatchObject({ code: 'MEMORY_EVENT_DUPLICATE' })
+  })
+
+  it('恢复强化时 child_event 覆盖 forgot 留痕', async () => {
+    const quote = await acceptQuote()
+    const reinforce = await addReinforce(quote.id, 1)
+    await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: reinforce.id })
+    await recordMemoryEntry(orm(), {
+      author: agent(12, 101),
+      actor: ACTOR_OWNER,
+      eventId: 1101,
+      content: QUOTE_CONTENT,
+      sourceText: COMMENT_1,
+      background: 'b',
+      exposition: 'r',
+      forgetId: quote.id,
+    })
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: reinforce.id }),
+    ).rejects.toMatchObject({ code: 'MEMORY_EVENT_DUPLICATE' })
+  })
+
+  it('同父条同任务的 forgotten 强化不挡恢复；deletedChildren 暴露已删强化', async () => {
+    const quote = await acceptQuote()
+    const first = await addReinforce(quote.id, 1)
+    await addReinforce(quote.id, 2)
+    await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: first.id })
+
+    const before = await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })
+    expect(before.entry.status).toBe('verified')
+    expect(before.deletedChildren.map((child) => child.id)).toEqual([first.id])
+
+    await orm().insert(memoryEntries).values({
+      kind: 'reinforce',
+      parentId: quote.id,
+      status: 'forgotten',
+      scope: 'user',
+      repoId: null,
+      userId: 1,
+      content: '已撤回强化',
+      background: '',
+      exposition: '',
+      tokenCount: 1,
+      sourceEventId: 9999,
+      sourceTaskId: 101,
+      sourceText: COMMENT_2,
+      sourceUserId: 1,
+      createdAt: 1,
+      updatedAt: 1,
+    })
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: first.id }),
+    ).resolves.toMatchObject({ status: 'active' })
+    expect(
+      (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: quote.id })).deletedChildren,
+    ).toEqual([])
+  })
+
+  it('父条不可用时强化不能恢复，且优先于幂等', async () => {
+    const quote = await acceptQuote()
+    const reinforce = await addReinforce(quote.id, 1)
+    await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id })
+
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: reinforce.id }),
+    ).rejects.toMatchObject({ code: 'MEMORY_TARGET_GONE' })
+    expect(
+      (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: reinforce.id })).entry,
+    ).toMatchObject({ selfDeleted: false, deletedReason: 'parent-deleted' })
+
+    await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: reinforce.id })
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: reinforce.id }),
+    ).rejects.toMatchObject({ code: 'MEMORY_TARGET_GONE' })
+    expect(
+      (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: reinforce.id })).entry,
+    ).toMatchObject({ selfDeleted: true, deletedReason: 'parent-deleted' })
+  })
+
+  it('父条已遗忘时强化不能恢复', async () => {
+    const quote = await acceptQuote()
+    const reinforce = await addReinforce(quote.id, 1)
+    const forget = await recordMemoryEntry(orm(), {
+      author: agent(14, 102),
+      actor: ACTOR_OWNER,
+      eventId: 1202,
+      content: FORGET_CONTENT,
+      sourceText: COMMENT_2,
+      background: 'b',
+      exposition: 'r',
+      forgetId: quote.id,
+    })
+    await reviewMemoryEntry(orm(), {
+      author: agent(15, 102),
+      actor: ACTOR_OWNER,
+      id: forget.id,
+      action: 'accept',
+    })
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: reinforce.id }),
+    ).rejects.toMatchObject({ code: 'MEMORY_TARGET_GONE' })
+    expect(
+      (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: reinforce.id })).entry,
+    ).toMatchObject({ selfDeleted: false, deletedReason: 'parent-forgotten' })
+  })
+
+  it('父条已遗忘且已删除时遗忘优先，子条与父条都不能恢复', async () => {
+    const quote = await acceptQuote()
+    const reinforce = await addReinforce(quote.id, 1)
+    const forget = await recordMemoryEntry(orm(), {
+      author: agent(14, 102),
+      actor: ACTOR_OWNER,
+      eventId: 1202,
+      content: FORGET_CONTENT,
+      sourceText: COMMENT_2,
+      background: 'b',
+      exposition: 'r',
+      forgetId: quote.id,
+    })
+    await reviewMemoryEntry(orm(), {
+      author: agent(15, 102),
+      actor: ACTOR_OWNER,
+      id: forget.id,
+      action: 'accept',
+    })
+    // 允许删除 forgotten quote；此时父条同时是 forgotten + deleted
+    await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id })
+
+    expect(
+      (await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: reinforce.id })).entry,
+    ).toMatchObject({ selfDeleted: false, deletedReason: 'parent-forgotten' })
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: reinforce.id }),
+    ).rejects.toMatchObject({
+      code: 'MEMORY_TARGET_GONE',
+      message: '所属记忆已被遗忘，无法恢复',
+    })
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id }),
+    ).rejects.toMatchObject({ code: 'MEMORY_TARGET_INVALID' })
+  })
+
+  it('普通 Agent 可恢复容量淘汰的 quote', async () => {
+    await insertFilledQuote({
+      id: 901,
+      tokenCount: MEMORY_SCOPE_CAPACITY_TOKENS,
+      createdAt: 1000,
+      updatedAt: 1000,
+    })
+    await acceptQuote(1)
+    expect((await getMemoryEntry(orm(), { actor: ACTOR_OWNER, id: 901 })).entry.deletedReason).toBe(
+      'evicted',
+    )
+
+    await expect(
+      restoreMemoryEntry(orm(), { author: agent(10, 100), actor: ACTOR_OWNER, id: 901 }),
+    ).resolves.toMatchObject({ id: 901, kind: 'quote', status: 'unverified' })
+  })
+
+  it('人工删除的记忆仍需负责人 / 超级管理员，重复恢复幂等', async () => {
+    const quote = await acceptQuote()
+    await deleteMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id })
+
+    await expect(
+      restoreMemoryEntry(orm(), {
+        author: { type: 'user', id: 2, taskId: null },
+        actor: ACTOR_MEMBER,
+        id: quote.id,
+      }),
+    ).rejects.toMatchObject({ code: 'PermissionDenied' })
+    await expect(
+      restoreMemoryEntry(orm(), { author: agent(10, 100), actor: ACTOR_OWNER, id: quote.id }),
+    ).rejects.toMatchObject({ code: 'PermissionDenied' })
+
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_SUPER, id: quote.id }),
+    ).resolves.toMatchObject({ status: 'unverified' })
+    await expect(
+      restoreMemoryEntry(orm(), { author: OWNER_AUTHOR, actor: ACTOR_OWNER, id: quote.id }),
+    ).resolves.toMatchObject({ status: 'unverified' })
+  })
+
+  it('淘汰按 updatedAt：刚恢复的条目不先被淘汰', async () => {
+    await insertFilledQuote({ id: 910, tokenCount: 8000, createdAt: 5000, updatedAt: 1000 })
+    await insertFilledQuote({ id: 911, tokenCount: 8000, createdAt: 1000, updatedAt: 2000 })
+    const fresh = await createQuote()
+    const reviewed = await reviewMemoryEntry(orm(), {
+      author: agent(11, 100),
+      actor: ACTOR_OWNER,
+      id: fresh.id,
+      action: 'accept',
+    })
+    expect(reviewed.evicted.map((entry) => entry.id)).toEqual([910])
   })
 })

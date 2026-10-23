@@ -40,8 +40,8 @@ function entry(overrides: Partial<MemoryEntryLite>): MemoryEntryLite {
 
 function StateProbe() {
   const location = useLocation()
-  const state = location.state as { canDelete?: boolean } | null
-  return <div>canDelete:{String(state?.canDelete)}</div>
+  const state = location.state as { canManage?: boolean } | null
+  return <div>canManage:{String(state?.canManage)}</div>
 }
 
 function renderUser(userId = 1) {
@@ -72,12 +72,19 @@ describe('MemoryList', () => {
     useRepoStore.setState({ repos: [], loading: false, error: null })
   })
 
-  it('groups quotes by status and only expands verified/unverified by default', async () => {
+  it('groups quotes by status, expands verified/unverified, and folds deleted by default', async () => {
     mocks.list.mockResolvedValue([
       entry({ id: 1, status: 'verified', content: '已验证规则' }),
       entry({ id: 2, status: 'unverified', content: '未验证规则' }),
       entry({ id: 3, status: 'draft', content: '草稿规则' }),
       entry({ id: 4, status: 'forgotten', content: '已遗忘规则' }),
+      entry({
+        id: 5,
+        status: 'unverified',
+        content: '已删除规则',
+        deletedAt: Date.now() - 2 * 24 * 60 * 60 * 1000,
+      }),
+      entry({ id: 6, status: 'draft', content: '已删草稿', deletedAt: Date.now() }),
     ])
     renderUser()
 
@@ -85,10 +92,22 @@ describe('MemoryList', () => {
     expect(screen.getByText('未验证规则')).toBeInTheDocument()
     expect(screen.queryByText('草稿规则')).not.toBeInTheDocument()
     expect(screen.queryByText('已遗忘规则')).not.toBeInTheDocument()
-    expect(mocks.list).toHaveBeenCalledWith({ userId: 1, kind: 'quote', status: 'all' })
+    expect(screen.queryByText('已删除规则')).not.toBeInTheDocument()
+    expect(screen.queryByText('已删草稿')).not.toBeInTheDocument()
+    expect(mocks.list).toHaveBeenCalledWith({
+      userId: 1,
+      kind: 'quote',
+      status: 'all',
+      includeDeleted: true,
+    })
 
     fireEvent.click(screen.getByRole('button', { name: /草稿 · 暂不生效/ }))
     expect(screen.getByText('草稿规则')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /已删除/ }))
+    expect(screen.getByText('已删除规则')).toBeInTheDocument()
+    expect(screen.getByText(/已删除 · 2 天前/)).toBeInTheDocument()
+    expect(screen.queryByText('已删草稿')).not.toBeInTheDocument()
   })
 
   it('shows the empty state without rendering empty groups', async () => {
@@ -99,7 +118,7 @@ describe('MemoryList', () => {
     expect(screen.queryByText('已验证')).not.toBeInTheDocument()
   })
 
-  it('titles another user’s list and passes read-only deletion context to the detail', async () => {
+  it('titles another user’s list, skips deleted, and passes read-only context to the detail', async () => {
     useUserStore.setState({
       users: [
         {
@@ -119,22 +138,30 @@ describe('MemoryList', () => {
     renderUser(2)
 
     expect(await screen.findByRole('heading', { name: '张三的记忆' })).toBeInTheDocument()
+    expect(mocks.list).toHaveBeenCalledWith({ userId: 2, kind: 'quote', status: 'all' })
     fireEvent.click(screen.getByText('他人规则'))
-    expect(screen.getByText('canDelete:false')).toBeInTheDocument()
+    expect(screen.getByText('canManage:false')).toBeInTheDocument()
   })
 
-  it('renders repo memories and passes member deletion context', async () => {
+  it('renders repo memories with deleted included and passes manage context', async () => {
     useRepoStore.setState({
       repos: [{ id: 7, name: 'beecodeai' }] as never,
       loading: false,
       error: null,
     })
-    mocks.list.mockResolvedValue([entry({ id: 9, status: 'unverified', content: '库规则' })])
+    mocks.list.mockResolvedValue([
+      entry({ id: 9, status: 'unverified', content: '库规则', scope: 'repo' }),
+    ])
     renderRepo(7)
 
     expect(await screen.findByRole('heading', { name: 'beecodeai的记忆' })).toBeInTheDocument()
     expect(screen.getByText('库规则')).toBeInTheDocument()
-    expect(mocks.list).toHaveBeenCalledWith({ repoId: 7, kind: 'quote', status: 'all' })
+    expect(mocks.list).toHaveBeenCalledWith({
+      repoId: 7,
+      kind: 'quote',
+      status: 'all',
+      includeDeleted: true,
+    })
   })
 
   it('renders row metadata with the active reinforce count and relative time', async () => {

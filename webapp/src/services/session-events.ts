@@ -44,6 +44,17 @@ export function handleSessionEvent(event: StreamEvent | null | undefined): void 
     return
   }
 
+  // 子代理活跃性渲染成时间线事件（开始/结束各一条）。
+  if (event.type === 'SubagentActivityChanged') {
+    store.applySessionEvent(sid, event.seq, {
+      _seq: event.seq,
+      _timestamp: event.timestamp,
+      type: 'subagent-activity',
+      active: (event.data as { active?: boolean }).active === true,
+    })
+    return
+  }
+
   // TurnEnded 渲染成时间线标记（#886）；TurnStarted 只是记账信号，不渲染。
   if (event.type === 'TurnEnded') {
     store.applySessionEvent(sid, event.seq, {

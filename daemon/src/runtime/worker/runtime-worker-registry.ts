@@ -6,7 +6,12 @@ import type { WorkerStartConfig, WorkerStartupResult } from './worker-protocol'
 
 type CallbackTarget = Pick<
   RuntimeWorkerSupervisor,
-  'attach' | 'bootstrap' | 'reportStartupResult' | 'reportCommitted' | 'terminateForAcceptance'
+  | 'attach'
+  | 'bootstrap'
+  | 'reportStartupResult'
+  | 'reportCommitted'
+  | 'reportInterruptUnsettled'
+  | 'terminateForAcceptance'
 >
 
 export interface RuntimeWorkerOwnership {
@@ -87,6 +92,10 @@ export class RuntimeWorkerRegistry {
 
   reportCommitted(sessionId: number, committedThrough: number, instanceId: string): void {
     this.get(sessionId, instanceId).reportCommitted(committedThrough)
+  }
+
+  reportInterruptUnsettled(sessionId: number, instanceId: string): void {
+    this.get(sessionId, instanceId).reportInterruptUnsettled()
   }
 }
 

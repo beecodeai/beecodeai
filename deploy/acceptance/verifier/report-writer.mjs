@@ -31,6 +31,20 @@ function assertReport(report) {
   ) {
     throw new Error('Final report does not match schema version 2')
   }
+  if (report.excludedScenarios !== undefined) {
+    if (!Array.isArray(report.excludedScenarios)) {
+      throw new Error('Final report excludedScenarios must be an array')
+    }
+    for (const excluded of report.excludedScenarios) {
+      if (
+        !excluded ||
+        typeof excluded.name !== 'string' ||
+        typeof excluded.reason !== 'string'
+      ) {
+        throw new Error('Final report contains an invalid excluded scenario')
+      }
+    }
+  }
   for (const result of report.cases) {
     if (
       !result ||
@@ -72,10 +86,18 @@ function renderMarkdown(report) {
     `- Verifier revision: \`${report.verifierRevision}\``,
     `- Setup: **${report.setup.status.toUpperCase()}**${report.setup.error ? ` — ${markdownCell(report.setup.error)}` : ''}`,
     `- Summary: ${report.summary.passed} passed, ${report.summary.failed} failed, ${report.summary.unavailable} unavailable, ${report.summary.invalid} invalid`,
+  ]
+  const excluded = report.excludedScenarios ?? []
+  if (excluded.length > 0) {
+    lines.push(
+      `- Excluded: ${excluded.map((item) => markdownCell(`${item.name} (${item.reason})`)).join('; ')}`,
+    )
+  }
+  lines.push(
     '',
     '| Case | Result | Prompt submitted | Runtime control entered | Duration |',
     '|---|---:|---:|---:|---:|',
-  ]
+  )
   for (const result of report.cases) {
     const outcome = result.error
       ? `${result.status} — ${markdownCell(result.error)}`

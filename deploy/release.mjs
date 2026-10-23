@@ -154,6 +154,7 @@ export function releaseEnterprise({
 	distDir = join(root, "dist"),
 	deployScriptPath = join(root, "deploy", "enterprise", "deploy.sh"),
 	installScriptPath = join(root, "deploy", "enterprise", "install.sh"),
+	dockerInstallPath = join(root, "deploy", "enterprise", "docker-install"),
 	cleanupScriptPath = join(root, "deploy", "cleanup-server-images.sh"),
 	installPs1Path = join(root, "deploy", "enterprise", "install.ps1"),
 	runbookPath = join(root, "docs", "enterprise-runbook.md"),
@@ -178,6 +179,7 @@ export function releaseEnterprise({
 	for (const [path, label] of [
 		[deployScriptPath, "deploy/enterprise/deploy.sh"],
 		[installScriptPath, "deploy/enterprise/install.sh"],
+		[dockerInstallPath, "deploy/enterprise/docker-install"],
 		[cleanupScriptPath, "deploy/cleanup-server-images.sh"],
 		[installPs1Path, "deploy/enterprise/install.ps1"],
 		[runbookPath, "docs/enterprise-runbook.md"],
@@ -273,6 +275,8 @@ export function releaseEnterprise({
 	try {
 		cpSync(deployScriptPath, join(stagingDir, "deploy.sh"));
 		chmodSync(join(stagingDir, "deploy.sh"), 0o755);
+		cpSync(dockerInstallPath, join(stagingDir, "docker-install"));
+		chmodSync(join(stagingDir, "docker-install"), 0o755);
 		cpSync(cleanupScriptPath, join(stagingDir, "cleanup-server-images.sh"));
 		chmodSync(join(stagingDir, "cleanup-server-images.sh"), 0o755);
 		cpSync(serverDockerPath, join(stagingDir, "server.docker"));

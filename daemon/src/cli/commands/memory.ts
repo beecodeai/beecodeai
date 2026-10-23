@@ -6,6 +6,7 @@
  * beecodeai memory list [--user <userId> | --repo <repoId>] [--kind quote|reinforce|forgot|all] [--status <v>[,<v>...]|all] [--parent <entryId>] [--include-deleted]
  * beecodeai memory get <entryId>
  * beecodeai memory delete <entryId>
+ * beecodeai memory restore <entryId>
  *
  * 所有命令统一走 services.output：默认 TOON，--json 输出全量原始结果。
  * 归属（user / repo）与权限由 Server 按当前任务派生，CLI 不传 owner id。
@@ -222,6 +223,18 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
       withErrorHandling(async (id: number) => {
         const result = await serverApiCall('memory/delete', { id })
         output(result)
+      }),
+    )
+
+  // memory restore
+  memory
+    .command('restore')
+    .description('恢复一条被软删的已生效记忆（用户 / 智能体；智能体只能恢复容量淘汰的条目）')
+    .argument('<id>', '记忆条目 ID', parsePositiveId)
+    .action(
+      withErrorHandling(async (id: number) => {
+        const result = await serverApiCall('memory/restore', { id })
+        output(result, mutationProjection)
       }),
     )
 }

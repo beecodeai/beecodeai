@@ -865,3 +865,102 @@ describe('Workfile byte ranges', () => {
     expect(stream).toHaveBeenCalledTimes(1)
   })
 })
+describe('Workfile text types', () => {
+  async function createWorkfile(filename: string, canonicalPath: string) {
+    transient.mockResolvedValueOnce({ canonicalPath, filename })
+    const sessionId = (await target.database.orm.select().from(sessions))[0]!.id
+    const created = await rpc('workfile/create', { sessionId, candidatePath: canonicalPath })
+    const [row] = await target.database.orm
+      .select()
+      .from(workfiles)
+      .where(eq(workfiles.id, Number(created.id)))
+    return row!
+  }
+
+  it('serves .bat as text/plain with a one-byte probe', async () => {
+    const row = await createWorkfile('run.bat', '/work/task/run.bat')
+    const ref = `${row.computerId}/${row.id}.${row.extension}`
+    stream.mockResolvedValueOnce(
+      new Response(new Uint8Array([0x65]), {
+        status: 206,
+        headers: {
+          'content-length': '1',
+          'content-range': 'bytes 0-0/12',
+          'accept-ranges': 'bytes',
+        },
+      }),
+    )
+    const head = await readWorkfileBinary(ctx, ref, ownerActor, {
+      head: true,
+      signal: new AbortController().signal,
+    })
+    expect(head).toMatchObject({ mediaType: 'text/plain; charset=utf-8', sizeBytes: 12 })
+    expect(stream).toHaveBeenNthCalledWith(
+      1,
+      row.computerId,
+      'workfile/read',
+      { canonicalPath: '/work/task/run.bat', range: { start: 0, end: 0 } },
+      'workfile-test',
+      expect.any(AbortSignal),
+    )
+
+    const body = new TextEncoder().encode('echo hello\n')
+    stream.mockResolvedValueOnce(
+      new Response(body, { headers: { 'content-length': String(body.length) } }),
+    )
+    const full = await readWorkfileBinary(ctx, ref, ownerActor, {
+      signal: new AbortController().signal,
+    })
+    expect(full).toMatchObject({ mediaType: 'text/plain; charset=utf-8', sizeBytes: body.length })
+    expect(new Uint8Array(await new Response(full.stream).arrayBuffer())).toEqual(body)
+    expect(stream).toHaveBeenLastCalledWith(
+      row.computerId,
+      'workfile/read',
+      { canonicalPath: '/work/task/run.bat' },
+      'workfile-test',
+      expect.any(AbortSignal),
+    )
+  })
+
+  it('samples extensionless Dockerfile before serving text/plain', async () => {
+    const row = await createWorkfile('Dockerfile', '/work/task/Dockerfile')
+    expect(row.extension).toBe('bin')
+    const ref = `${row.computerId}/${row.id}.${row.extension}`
+    const sample = new TextEncoder().encode('FROM node:24\n')
+    stream.mockResolvedValueOnce(
+      new Response(sample, {
+        status: 206,
+        headers: {
+          'content-length': String(sample.length),
+          'content-range': `bytes 0-${sample.length - 1}/20`,
+          'accept-ranges': 'bytes',
+        },
+      }),
+    )
+    const head = await readWorkfileBinary(ctx, ref, ownerActor, {
+      head: true,
+      signal: new AbortController().signal,
+    })
+    expect(head).toMatchObject({ mediaType: 'text/plain', sizeBytes: 20 })
+    expect(stream).toHaveBeenNthCalledWith(
+      1,
+      row.computerId,
+      'workfile/read',
+      { canonicalPath: '/work/task/Dockerfile', range: { start: 0, end: 7999 } },
+      'workfile-test',
+      expect.any(AbortSignal),
+    )
+
+    const body = new TextEncoder().encode('FROM node:24\nRUN echo hi\n')
+    stream.mockResolvedValueOnce(
+      new Response(body, {
+        headers: { 'content-length': String(body.length), 'accept-ranges': 'bytes' },
+      }),
+    )
+    const full = await readWorkfileBinary(ctx, ref, ownerActor, {
+      signal: new AbortController().signal,
+    })
+    expect(full).toMatchObject({ mediaType: 'text/plain', sizeBytes: body.length })
+    expect(new Uint8Array(await new Response(full.stream).arrayBuffer())).toEqual(body)
+  })
+})

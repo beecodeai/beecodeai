@@ -41,6 +41,7 @@ const excluded: readonly ExcludedMethod[] = [
   { method: 'memory/get', reason: '纯读：不改变状态' },
   { method: 'memory/list', reason: '纯读：不改变状态' },
   { method: 'memory/record', reason: '归属个人且不敏感：不记' },
+  { method: 'memory/restore', reason: '归属个人且不敏感：不记' },
   { method: 'memory/review', reason: '归属个人且不敏感：不记' },
   { method: 'modelPerformance/list', reason: '纯读：不改变状态' },
   { method: 'modelPerformance/summary', reason: '纯读：不改变状态' },

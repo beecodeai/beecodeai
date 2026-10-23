@@ -1,4 +1,17 @@
-import { and, asc, count, desc, eq, inArray, isNull, ne, notInArray, or, sum } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  ne,
+  notInArray,
+  or,
+  sum,
+} from 'drizzle-orm'
 import { objectNotFound } from '../business-shared.js'
 import type { ServerOrm } from '../db/database.js'
 import { memoryEntries, taskEvents, tasks } from '../db/schema.js'
@@ -26,6 +39,7 @@ export const MEMORY_SIMILARITY_MIN = 0.67
 export type MemoryKind = 'quote' | 'reinforce' | 'forgot'
 export type MemoryScope = 'user' | 'repo'
 export type MemoryStatus = 'draft' | 'unverified' | 'verified' | 'forgotten' | 'active'
+export type MemoryDeletedReason = 'evicted' | 'manual' | 'parent-deleted' | 'parent-forgotten'
 export interface MemoryAuthor {
   type: 'user' | 'agent' | 'system'
   id: number | null
@@ -94,6 +108,9 @@ export interface MemoryEntryView {
   createdAt: number
   updatedAt: number
   deletedAt: number | null
+  /** 该行自己的 deletedAt 是否非空；用于区分父条已删的两种文案。 */
+  selfDeleted: boolean
+  deletedReason: MemoryDeletedReason | null
   firstRecalledAt: number | null
   firstRecalledTaskId: number | null
   lastRecalledAt: number | null
@@ -102,6 +119,8 @@ export interface MemoryEntryView {
 export interface MemoryGetResult {
   entry: MemoryEntryView
   children: MemoryChildView[]
+  /** 该 quote 下已删的 active 强化，用于进入恢复；父条已删 / 已遗忘时为空。 */
+  deletedChildren: MemoryChildView[]
   parent: { id: number; kind: MemoryKind; content: string } | null
   source: MemorySourceView
 }
@@ -243,6 +262,48 @@ async function activeReinforceCount(db: MemoryDb, parentId: number): Promise<num
     )
   return Number(row?.value ?? 0)
 }
+async function hasEvictionTrace(db: MemoryDb, id: number): Promise<boolean> {
+  const [row] = await db
+    .select({ id: memoryEntries.id })
+    .from(memoryEntries)
+    .where(
+      and(
+        eq(memoryEntries.kind, 'forgot'),
+        eq(memoryEntries.parentId, id),
+        eq(memoryEntries.status, 'active'),
+        isNull(memoryEntries.deletedAt),
+        eq(memoryEntries.content, ''),
+      ),
+    )
+    .limit(1)
+  return row !== undefined
+}
+
+/**
+ * 删除原因只给能推出的事实：
+ * - 强化的父条不可用优先（父条已遗忘 / 已删），不论强化自身是否已删；
+ * - 父条「已遗忘」优先于「已删除」：已遗忘的父条本身不能恢复，不能把用户指向做不到的动作；
+ * - 自身已删且已生效时，有 active 空白 forgot 留痕 = 容量淘汰，否则人工删除；
+ * - 草稿 / 已遗忘 / forgot 留痕不给原因。
+ */
+async function deletedReasonOf(
+  db: MemoryDb,
+  entry: MemoryRow,
+  parentRow: MemoryRow | undefined,
+): Promise<MemoryDeletedReason | null> {
+  const selfDeleted = entry.deletedAt !== null
+  if (entry.kind === 'reinforce') {
+    if (entry.status !== 'active') return null
+    // 遗忘优先于删除：已遗忘的父条不能恢复，不能给「先恢复所属记忆」的误导。
+    if (parentRow?.status === 'forgotten') return 'parent-forgotten'
+    if (!parentRow || parentRow.deletedAt !== null) return 'parent-deleted'
+    return selfDeleted ? 'manual' : null
+  }
+  if (entry.kind === 'quote' && isEffectiveQuoteStatus(entry.status) && selfDeleted)
+    return (await hasEvictionTrace(db, Number(entry.id))) ? 'evicted' : 'manual'
+  return null
+}
+
 async function recomputeParentStatus(db: MemoryDb, parentId: number): Promise<void> {
   const parent = await loadEntryRow(db, parentId)
   if (parent?.status !== 'verified') return
@@ -260,7 +321,10 @@ export interface EvictedMemory {
 }
 
 /**
- * 容量淘汰：accept 超容量时，在本 scope 的「零召回」quote 里淘汰 createdAt 最早的一条。
+ * 容量淘汰：accept 超容量时，在本 scope 的「零召回」quote 里淘汰最久没活动的一条。
+ * 「最久没活动」用 updatedAt 升序近似（insert / accept / 状态回退 / 恢复都会刷新它）；
+ * 注意它是通用行更新时间，不是真实使用时间：任何新增的 memoryEntries 写路径如果更新
+ * updatedAt，都会隐式改变淘汰优先级。
  * 零召回 = firstRecalledAt IS NULL 且没有任何 active reinforce；reinforce 场景排除本次的父记忆。
  * 事务内 FOR UPDATE 锁候选行、每淘汰一条重算，避免同 scope 并发 accept 双淘汰。
  * 没有候选（仍装不下）时返回 ok=false，由上层抛 MEMORY_SCOPE_FULL 交给 Agent 兜底 forget。
@@ -315,7 +379,7 @@ async function makeRoomInScope(
       .select({ id: memoryEntries.id, content: memoryEntries.content })
       .from(memoryEntries)
       .where(and(...conditions))
-      .orderBy(asc(memoryEntries.createdAt), asc(memoryEntries.id))
+      .orderBy(asc(memoryEntries.updatedAt), asc(memoryEntries.id))
       .limit(1)
       .for('update')
     if (!victim) return { evicted, ok: false }
@@ -334,7 +398,8 @@ async function makeRoomInScope(
       userId: input.scope === 'user' ? input.scopeId : null,
       content: '',
       background: '',
-      exposition: '容量淘汰：本 scope 记忆已满，accept 新记忆时程序自动淘汰了零召回且最老的一条。',
+      exposition:
+        '容量淘汰：本 scope 记忆已满，accept 新记忆时程序自动淘汰了零召回且最久未活动的一条。',
       tokenCount: 0,
       sourceEventId: input.source.eventId,
       sourceTaskId: input.source.taskId,
@@ -904,10 +969,11 @@ export async function getMemoryEntry(
     .where(eq(taskEvents.id, entry.sourceEventId))
     .limit(1)
   let parent: { id: number; kind: MemoryKind; content: string } | null = null
+  let parentRow: MemoryRow | undefined
   let effectiveDeleted = entry.deletedAt !== null
   let deletedAt = entry.deletedAt
   if (entry.parentId !== null) {
-    const parentRow = await loadEntryRow(db, entry.parentId)
+    parentRow = await loadEntryRow(db, entry.parentId)
     if (!parentRow) {
       effectiveDeleted = true
     } else {
@@ -939,6 +1005,25 @@ export async function getMemoryEntry(
       .orderBy(asc(memoryEntries.id))
     children = rows.map((row) => childFromRow(row.entry, row.title))
   }
+  const deletedReason = await deletedReasonOf(db, entry, parentRow)
+  const selfDeleted = entry.deletedAt !== null
+  let deletedChildren: MemoryChildView[] = []
+  if (entry.kind === 'quote' && !selfDeleted && isEffectiveQuoteStatus(entry.status)) {
+    const rows = await db
+      .select({ entry: memoryEntries, title: tasks.title })
+      .from(memoryEntries)
+      .leftJoin(tasks, eq(tasks.id, memoryEntries.sourceTaskId))
+      .where(
+        and(
+          eq(memoryEntries.parentId, entry.id),
+          eq(memoryEntries.kind, 'reinforce'),
+          eq(memoryEntries.status, 'active'),
+          isNotNull(memoryEntries.deletedAt),
+        ),
+      )
+      .orderBy(asc(memoryEntries.createdAt), asc(memoryEntries.id))
+    deletedChildren = rows.map((row) => childFromRow(row.entry, row.title))
+  }
   const reinforceCount = entry.kind === 'quote' ? await activeReinforceCount(db, entry.id) : 0
   const view: MemoryEntryView = {
     id: Number(entry.id),
@@ -958,6 +1043,8 @@ export async function getMemoryEntry(
     createdAt: Number(entry.createdAt),
     updatedAt: Number(entry.updatedAt),
     deletedAt: deletedAt === null ? null : Number(deletedAt),
+    selfDeleted,
+    deletedReason,
     firstRecalledAt: entry.firstRecalledAt === null ? null : Number(entry.firstRecalledAt),
     firstRecalledTaskId:
       entry.firstRecalledTaskId === null ? null : Number(entry.firstRecalledTaskId),
@@ -967,6 +1054,7 @@ export async function getMemoryEntry(
   return {
     entry: view,
     children,
+    deletedChildren,
     parent,
     source: {
       eventId: Number(entry.sourceEventId),
@@ -984,30 +1072,45 @@ export interface DeleteMemoryInput {
   actor: MemoryActor
   id: number
 }
-async function assertCanDelete(
+/**
+ * 删除 / 恢复的范围判定共用；恢复额外允许普通 Agent 撤销容量淘汰。
+ * 普通 Agent 只能恢复 `evicted`；人工删除 / 父条不可用仍只限负责人或特权 Agent。
+ */
+async function assertCanManageMemory(
   db: ServerOrm,
   entry: MemoryRow,
   parent: MemoryRow | undefined,
   actor: MemoryActor,
   author: MemoryAuthor,
+  action: 'delete' | 'restore',
+  deletedReason: MemoryDeletedReason | null = null,
 ): Promise<void> {
+  const messages =
+    action === 'delete'
+      ? { agent: '普通智能体不能删除记忆，请改用遗忘', denied: '你没有权限删除这条记忆' }
+      : {
+          agent: '普通智能体只能恢复系统自动淘汰的记忆，请让负责人在客户端操作',
+          denied: '你没有权限恢复这条记忆',
+        }
   if (actor.isSuperAdmin) return
   if (author.type === 'agent') {
     const privileged =
       author.id !== null &&
       author.taskId !== null &&
       (await isPrivilegedExecutor(db, { type: 'agent', id: author.id, taskId: author.taskId }))
-    // 特权 Agent 只过「门」；删哪条仍走下方范围检查（actor.userId = 任务负责人）。
-    if (!privileged) permissionDenied('普通智能体不能删除记忆，请改用遗忘')
+    // 特权 Agent 只过「门」；删 / 恢复哪条仍走下方范围检查（actor.userId = 任务负责人）。
+    // 普通 Agent 只能撤销容量淘汰；人工删除仍要走负责人。
+    if (!privileged && (action !== 'restore' || deletedReason !== 'evicted'))
+      permissionDenied(messages.agent)
   }
   const source = entry.kind === 'quote' ? entry : parent
-  if (!source) permissionDenied('没有权限删除这条记忆')
+  if (!source) permissionDenied(messages.denied)
   if (source.scope === 'user') {
     if (Number(source.userId) === actor.userId) return
-    permissionDenied('你没有权限删除这条记忆')
+    permissionDenied(messages.denied)
   }
   if (await canUseRepo(db, actor, Number(source.repoId))) return
-  permissionDenied('你没有权限删除这条记忆')
+  permissionDenied(messages.denied)
 }
 export async function deleteMemoryEntry(
   db: ServerOrm,
@@ -1018,7 +1121,7 @@ export async function deleteMemoryEntry(
   if (entry.kind === 'forgot') throw new RpcError('MEMORY_NOT_DELETABLE', '遗忘记录不提供删除')
   if (entry.deletedAt !== null) return {}
   const parent = entry.parentId === null ? undefined : await loadEntryRow(db, entry.parentId)
-  await assertCanDelete(db, entry, parent, input.actor, input.author)
+  await assertCanManageMemory(db, entry, parent, input.actor, input.author, 'delete')
   const now = Date.now()
   await db.transaction(async (tx) => {
     await tx
@@ -1029,6 +1132,137 @@ export async function deleteMemoryEntry(
       await recomputeParentStatus(tx, entry.parentId)
   })
   return {}
+}
+
+export interface RestoreMemoryInput {
+  author: MemoryAuthor
+  actor: MemoryActor
+  id: number
+}
+export interface RestoredMemory {
+  id: number
+  kind: MemoryKind
+  status: MemoryStatus
+}
+
+/**
+ * 恢复一条已生效的软删记忆：只清 deletedAt / deletedByUserId，不新建、不改来源。
+ * - 强化先判父条可用（已删 / 已遗忘 → MEMORY_TARGET_GONE），再判幂等；
+ * - 冲突预检查严格镜像部分唯一索引（quote_event / child_event / reinforce_task）；
+ * - 恢复 quote 时撤回容量驱逐留痕（active、未删、正文为空的 forgot）；
+ * - 普通 Agent 只能恢复 `evicted`，范围仍按任务负责人 / 代码库权限判定；
+ * - 不做容量检查、不淘汰别的记忆；容量仍只在 accept 时执行。
+ */
+export async function restoreMemoryEntry(
+  db: ServerOrm,
+  input: RestoreMemoryInput,
+): Promise<RestoredMemory> {
+  const now = Date.now()
+  return db.transaction(async (tx) => {
+    const entry = await loadEntryRow(tx, input.id)
+    if (!entry) notFound(input.id)
+    const kind = entry.kind as MemoryKind
+    if (!isEffectiveTarget(kind, entry.status))
+      throw new RpcError('MEMORY_TARGET_INVALID', '只有已生效且被删除的记忆可以恢复')
+    const parent = entry.parentId === null ? undefined : await loadEntryRow(tx, entry.parentId)
+    if (kind === 'reinforce') {
+      // 遗忘优先于删除：遗忘的父条本身不能恢复，不能提示「先恢复所属记忆」。
+      if (parent?.status === 'forgotten')
+        throw new RpcError('MEMORY_TARGET_GONE', '所属记忆已被遗忘，无法恢复')
+      if (!parent || parent.deletedAt !== null)
+        throw new RpcError('MEMORY_TARGET_GONE', '所属记忆已删除，请先恢复所属记忆')
+    }
+    // 删除原因在事务内取；权限判定仍走外层连接（与 delete 一致）。
+    const deletedReason = await deletedReasonOf(tx, entry, parent)
+    await assertCanManageMemory(
+      db,
+      entry,
+      parent,
+      input.actor,
+      input.author,
+      'restore',
+      deletedReason,
+    )
+    if (entry.deletedAt === null)
+      return { id: Number(entry.id), kind, status: entry.status as MemoryStatus }
+    if (kind === 'quote') {
+      const [sameEvent] = await tx
+        .select({ id: memoryEntries.id })
+        .from(memoryEntries)
+        .where(
+          and(
+            eq(memoryEntries.kind, 'quote'),
+            eq(memoryEntries.sourceEventId, entry.sourceEventId),
+            isNull(memoryEntries.deletedAt),
+          ),
+        )
+        .limit(1)
+      if (sameEvent)
+        throw new RpcError('MEMORY_EVENT_DUPLICATE', '该来源已重新记录了一条记忆，无法恢复旧记录')
+      await tx
+        .update(memoryEntries)
+        .set({ deletedAt: null, deletedByUserId: null, updatedAt: now })
+        .where(eq(memoryEntries.id, entry.id))
+      // 撤回容量驱逐留痕；留着会挡住以后正常的 forget，也会被当成「已在遗忘流程里」。
+      await tx
+        .update(memoryEntries)
+        .set({ deletedAt: now, deletedByUserId: input.actor.userId, updatedAt: now })
+        .where(
+          and(
+            eq(memoryEntries.kind, 'forgot'),
+            eq(memoryEntries.parentId, entry.id),
+            eq(memoryEntries.status, 'active'),
+            isNull(memoryEntries.deletedAt),
+            eq(memoryEntries.content, ''),
+          ),
+        )
+      return { id: Number(entry.id), kind, status: entry.status as MemoryStatus }
+    }
+    const parentId = Number(entry.parentId)
+    if ((await activeReinforceCount(tx, parentId)) >= MEMORY_MAX_REINFORCES)
+      throw new RpcError('MEMORY_REINFORCE_LIMIT', '这条记忆已有 5 条强化，无法恢复')
+    // 镜像 idx_memoryEntries_child_event：(sourceEventId, parentId) 唯一，覆盖 reinforce 与 forgot。
+    const [sameEvent] = await tx
+      .select({ id: memoryEntries.id })
+      .from(memoryEntries)
+      .where(
+        and(
+          inArray(memoryEntries.kind, ['reinforce', 'forgot']),
+          eq(memoryEntries.parentId, parentId),
+          eq(memoryEntries.sourceEventId, entry.sourceEventId),
+          isNull(memoryEntries.deletedAt),
+        ),
+      )
+      .limit(1)
+    if (sameEvent)
+      throw new RpcError('MEMORY_EVENT_DUPLICATE', '该来源已用于这条记忆的强化或遗忘记录，无法恢复')
+    // 镜像 idx_memoryEntries_reinforce_task：(parentId, sourceTaskId) 唯一，排除 forgotten。
+    const [sameTask] = await tx
+      .select({ id: memoryEntries.id })
+      .from(memoryEntries)
+      .where(
+        and(
+          eq(memoryEntries.kind, 'reinforce'),
+          eq(memoryEntries.parentId, parentId),
+          eq(memoryEntries.sourceTaskId, entry.sourceTaskId),
+          isNull(memoryEntries.deletedAt),
+          ne(memoryEntries.status, 'forgotten'),
+        ),
+      )
+      .limit(1)
+    if (sameTask)
+      throw new RpcError('MEMORY_REINFORCE_DUPLICATE', '同一任务已重新强化这条记忆，无法恢复旧强化')
+    await tx
+      .update(memoryEntries)
+      .set({ deletedAt: null, deletedByUserId: null, updatedAt: now })
+      .where(eq(memoryEntries.id, entry.id))
+    if (parent?.status === 'unverified')
+      await tx
+        .update(memoryEntries)
+        .set({ status: 'verified', updatedAt: now })
+        .where(eq(memoryEntries.id, parent.id))
+    return { id: Number(entry.id), kind, status: entry.status as MemoryStatus }
+  })
 }
 
 export async function listEffectiveMemories(

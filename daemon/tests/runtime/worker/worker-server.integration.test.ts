@@ -44,7 +44,10 @@ function makeSession(): IRuntimeSession {
       activeTurn = true
       return { disposition: 'accepted' }
     }),
-    interrupt: vi.fn(async () => interrupt()),
+    interrupt: vi.fn(async () => {
+      interrupt()
+      return { settled: true }
+    }),
     close: vi.fn(async () => close()),
     async *messages(): AsyncIterable<RuntimeOutput> {
       // 适配器声明 turn 真正开始（框架据此落 TurnStarted 事实、打开 activeTurn）。
@@ -303,29 +306,46 @@ describe('managed Runtime Worker HTTP server', () => {
     expect(notifiedWatermarks.at(-1)).toBe(lastTurnCommittedThrough)
   })
 
-  it('acknowledges interrupt immediately and records the async interrupt failure', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'goose-worker-interrupt-failure-'))
+  it('reports an unsettled interrupt to the daemon without failing the session', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'goose-worker-interrupt-unsettled-'))
     dirs.push(dir)
     const storePath = join(dir, 'messages.sqlite')
     let releaseMessages!: () => void
     const messagesReleased = new Promise<void>((resolve) => {
       releaseMessages = resolve
     })
+    let emitInterrupted!: () => void
+    const interrupted = new Promise<void>((resolve) => {
+      emitInterrupted = resolve
+    })
     const runtime: IRuntimeSession = {
       sessionId: 335153,
       runtimeSessionId: 'goose-native-1',
       prompt: vi.fn().mockResolvedValue({ disposition: 'accepted' }),
-      interrupt: vi
-        .fn()
-        .mockRejectedValue(
-          new RuntimeInterruptFailedError(new Error('private-goose-cause-canary')),
-        ),
+      interrupt: vi.fn(async () => {
+        emitInterrupted()
+        return { settled: false }
+      }),
       close: vi.fn(async () => releaseMessages()),
       async *messages(): AsyncIterable<RuntimeOutput> {
         yield {
           raw: { type: 'TurnStarted' },
           normalized: [],
           rawContentType: 'control_fact',
+        }
+        await interrupted
+        yield {
+          raw: { type: 'result', subtype: 'success', terminal_reason: 'aborted_streaming' },
+          normalized: [
+            {
+              type: 'result',
+              subtype: 'success',
+              result: 'Turn interrupted',
+              is_error: false,
+              terminal_reason: 'aborted_streaming',
+            },
+          ],
+          rawContentType: 'sdk_message',
         }
         await messagesReleased
         yield* [] as RuntimeOutput[]
@@ -362,12 +382,24 @@ describe('managed Runtime Worker HTTP server', () => {
       body: JSON.stringify({ text: 'sleep 30', inputId: 'goose:interrupt' }),
     })
 
-    // 受理即返回：不再同步回 500，也不阻塞到 turn 终态。
+    // 受理即返回：不阻塞到 turn 终态。
     const response = await fetch(`${baseUrl}/api/worker/interrupt`, { method: 'POST' })
     expect(response.status).toBe(200)
     await expect(response.json()).resolves.toBeNull()
 
-    // 后台失败仍收尾：失败终态落库并关闭 Worker。
+    // 适配器未收口：Worker 请 Daemon 正常结束 Session，自己不能写 dead 终态。
+    await vi.waitFor(() => {
+      const paths = fetchImpl.mock.calls.map(([input]) => new URL(String(input)).pathname)
+      expect(paths).toContain('/api/daemon/runtimeWorker/interruptUnsettled')
+    })
+    expect(runtime.close).not.toHaveBeenCalled()
+
+    const closeResponse = await fetch(`${baseUrl}/api/worker/close`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    })
+    expect(closeResponse.status).toBe(200)
     await worker.closed
 
     expect(runtime.close).toHaveBeenCalledOnce()
@@ -383,11 +415,7 @@ describe('managed Runtime Worker HTTP server', () => {
         (message.content as { type?: unknown }).type === 'SessionTerminated',
     )
     expect(terminals).toHaveLength(1)
-    expect(terminals[0]?.content).toMatchObject({
-      reason: 'dead',
-      code: 'RUNTIME_WORKER_INTERRUPT_FAILED',
-      message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
-    })
+    expect(terminals[0]?.content).toMatchObject({ reason: 'closed' })
   })
 
   it('treats an unexpected interrupt error as fatal and records a dead terminal', async () => {

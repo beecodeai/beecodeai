@@ -28,6 +28,8 @@ function makeEntry(): SessionEntry {
     lastRuntimeOutputAt: 0,
     runtimeOutputCount: 0,
     lastActiveAt: Date.now(),
+    turnActive: false,
+    subagentActive: false,
     batchesDrained: 0,
     replyReminder: { agentIds: [AGENT_ID], strong: 1, soft: 0 },
   }

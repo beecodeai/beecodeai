@@ -107,16 +107,20 @@ export class RegisterController {
   }
   async stop(): Promise<void> {
     this.stopped = true
-    this.abort?.abort()
     this.wakeWaiter?.()
-    let errors = await this.drainRuntimes('daemon_shutdown')
-    if (errors.length > 0) errors = await this.drainRuntimes('daemon_shutdown')
-    if (errors.length > 0)
-      throw new AggregateError(
-        errors.map((error) => new Error(`${error.id}: ${error.message}`)),
-        'Runtime shutdown failed',
-      )
-    this.publish({ state: 'stopped', next_retry_at: null, next_runtime_stop_retry_at: null })
+    try {
+      let errors = await this.drainRuntimes('daemon_shutdown')
+      if (errors.length > 0) errors = await this.drainRuntimes('daemon_shutdown')
+      if (errors.length > 0)
+        throw new AggregateError(
+          errors.map((error) => new Error(`${error.id}: ${error.message}`)),
+          'Runtime shutdown failed',
+        )
+      this.publish({ state: 'stopped', next_retry_at: null, next_runtime_stop_retry_at: null })
+    } finally {
+      // abort 只影响尚未建立的连接尝试；放到 drain/publish 之后，避免抢先关隧道。
+      this.abort?.abort()
+    }
   }
 
   private wake(): void {

@@ -10,11 +10,10 @@ import type { ChildProcess } from 'node:child_process'
 import type { ClientSideConnection } from '@agentclientprotocol/sdk'
 import type { SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { RawContentType } from '../../session/message-store/types'
-import type { IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
+import type { InterruptOutcome, IRuntimeSession, PromptResult, RuntimeInput } from '../interface'
 import { InputInbox, type QueuedInput } from '../shared/input-inbox'
 import { inputConsumedOutput, turnStartedOutput } from '../shared/turn-started'
 import { toSDKMessage } from '../types'
-import { RuntimeInterruptFailedError } from '../worker/worker-protocol'
 import { ChunkAggregator } from './chunk-aggregator'
 import type { SessionUpdateHandler } from './client-connection'
 import {
@@ -36,6 +35,11 @@ export interface GooseSessionInit {
 
 interface ActiveTurn {
   interruptRequested: boolean
+  /**
+   * 第二次中断（重复点击，或 Session close 时的收口）不再等 provider 确认：
+   * 直接结束本轮，让 close 能正常收口。
+   */
+  finalizeRequested: boolean
   settled: Promise<void>
   resolveSettled(): void
 }
@@ -54,7 +58,6 @@ export class GooseRuntimeSession implements IRuntimeSession {
   private closeRequested = false
   private closePromise: Promise<void> | undefined
   private cleanupPromise: Promise<void> | undefined
-  private interruptFailure: RuntimeInterruptFailedError | undefined
 
   constructor(init: GooseSessionInit) {
     this.sessionId = init.sessionId
@@ -124,6 +127,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
         let resolveSettled!: () => void
         const activeTurn: ActiveTurn = {
           interruptRequested: false,
+          finalizeRequested: false,
           settled: new Promise<void>((resolve) => {
             resolveSettled = resolve
           }),
@@ -151,6 +155,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
         this.conn
           .prompt({ sessionId: this.extSessionId, prompt: [{ type: 'text', text }] })
           .then((result) => {
+            if (activeTurn.finalizeRequested) return
             const flushed = aggregator.flushAndDrain()
             for (const out of flushed.outputs) {
               pendingMessages.push({
@@ -189,6 +194,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
             turnCompleted = true
           })
           .catch((err) => {
+            if (activeTurn.finalizeRequested) return
             const flushed = aggregator.flushAndDrain()
             for (const out of flushed.outputs) {
               pendingMessages.push({
@@ -257,6 +263,24 @@ export class GooseRuntimeSession implements IRuntimeSession {
               rawContentType: item.rawContentType ?? 'sdk_message',
             }
           }
+          if (activeTurn.finalizeRequested && !turnCompleted) {
+            // goose 只在 provider 下一个 chunk 到达时才真正 abort。预算内没有 chunk：
+            // 先把已产出的内容收尾，再本地结束本轮（用户可见停止），并丢弃旧 run 的
+            // 迟到输出；随后由调用方 close 整个 Session，进程销毁时原生请求随之释放。
+            for (const out of aggregator.flushAndDrain().outputs) {
+              pendingMessages.push({
+                msg: out.msg,
+                raw: out.raw,
+                rawContentType: out.rawContentType,
+              })
+            }
+            pendingMessages.push({
+              msg: toSDKMessage({ type: 'interrupted' }),
+              rawContentType: 'sdk_message',
+            })
+            turnCompleted = true
+            this.onUpdateConnection(() => undefined)
+          }
           if (turnCompleted) break
           await new Promise((resolve) => setTimeout(resolve, 20))
         }
@@ -296,7 +320,7 @@ export class GooseRuntimeSession implements IRuntimeSession {
         const terminatedMsg = toSDKMessage({ type: 'terminated', reason: 'process_died' })
         yield { raw: terminatedMsg, normalized: [terminatedMsg], rawContentType: 'error' }
         if (!this.closeRequested) {
-          throw this.interruptFailure ?? new Error('Goose ACP process terminated unexpectedly')
+          throw new Error('Goose ACP process terminated unexpectedly')
         }
       }
     } finally {
@@ -306,27 +330,22 @@ export class GooseRuntimeSession implements IRuntimeSession {
     }
   }
 
-  async interrupt(): Promise<void> {
+  async interrupt(): Promise<InterruptOutcome> {
     const activeTurn = this.activeTurn
-    if (this._status !== 'turn-running' || !activeTurn) return
+    if (this._status !== 'turn-running' || !activeTurn) return { settled: true }
+    if (activeTurn.interruptRequested) {
+      // 第二次中断（重复点击，或 Session close 正在收口）：不再等 provider 确认，
+      // 直接结束本轮，让 close 能正常收口。
+      activeTurn.finalizeRequested = true
+      return { settled: false }
+    }
     activeTurn.interruptRequested = true
     try {
       await withGooseTimeout(this.conn.cancel({ sessionId: this.extSessionId }), 'session/cancel')
     } catch (error) {
-      activeTurn.interruptRequested = false
       if (!(error instanceof GooseRequestTimeoutError)) throw error
-      const failure = new RuntimeInterruptFailedError(error)
-      this.interruptFailure = failure
-      // Cancel timeout is fail-closed: terminate the session so pending requests
-      // drain via process death, and the output consumer enters fatal cleanup.
-      try {
-        await this._cleanup()
-      } catch (cleanupError) {
-        throw new RuntimeInterruptFailedError(
-          new AggregateError([error, cleanupError], 'Goose cancel timed out and cleanup failed'),
-        )
-      }
-      throw failure
+      // 取消通知没能写出去：本轮无法在预算内收口，交给调用方正常结束 Session。
+      return { settled: false }
     }
 
     // session/cancel is an ACP notification: successful completion only proves
@@ -340,22 +359,11 @@ export class GooseRuntimeSession implements IRuntimeSession {
       )
     } catch (error) {
       if (!(error instanceof GooseRequestTimeoutError)) throw error
-      const failure = new RuntimeInterruptFailedError(error)
-      this.interruptFailure = failure
-      // Keep interruptRequested set: terminating Goose rejects the pending ACP
-      // prompt, whose existing catch branch emits the one interrupted terminal.
-      try {
-        await this._cleanup()
-      } catch (cleanupError) {
-        throw new RuntimeInterruptFailedError(
-          new AggregateError(
-            [error, cleanupError],
-            'Goose prompt cancellation timed out and cleanup failed',
-          ),
-        )
-      }
-      throw failure
+      // goose 只在下一个 provider chunk 到达时才真正 abort；预算内没有 chunk，
+      // 说明本 Session 不能继续复用，交给调用方正常 close。
+      return { settled: false }
     }
+    return { settled: !activeTurn.finalizeRequested }
   }
 
   async close(): Promise<void> {

@@ -1,5 +1,9 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { ComputerConfigRead } from '../src/computer/config'
+import { ComputerControlPlane } from '../src/computer/control-plane'
 import {
   type RegisterConnection,
   RegisterController,
@@ -159,5 +163,52 @@ describe('RegisterController attempt invalidation', () => {
     expect(h.controller.snapshot().state).toBe('stopped')
     expect(h.sleeps).toHaveLength(0)
     expect(h.states.slice(h.states.findIndex((s) => s.state === 'stopped') + 1)).toHaveLength(0)
+  })
+})
+
+describe('ComputerControlPlane shutdown', () => {
+  it('closes the tunnel only after the runtime drain has finished', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'control-plane-'))
+    try {
+      const configPath = join(dir, 'daemon-config.json')
+      await writeFile(
+        configPath,
+        JSON.stringify({
+          computerId: 1,
+          serverUrl: 'https://server.test',
+          computerToken: `1.${'A'.repeat(43)}`,
+        }),
+      )
+      const drain = deferred<Array<{ id: number; message: string }>>()
+      const close = vi.fn()
+      const plane = new ComputerControlPlane({
+        configPath,
+        instanceId: 'instance-1',
+        connect: async () => ({
+          ready: Promise.resolve({ kind: 'success' as const, computerId: 1 }),
+          closed: new Promise<RegisterResult>(() => {}),
+          close,
+        }),
+        stopRuntimes: () => drain.promise,
+      })
+      await plane.start()
+      plane.listenerReady(9690)
+      await tick()
+      // 生产路径由 connectTunnel 持有 activeConnection；测试注入 connect 不会设置它，
+      // 这里直接挂一个假连接，验证 stop() 的关闭时机。
+      ;(plane as unknown as { activeConnection: { close(): void } }).activeConnection = {
+        close,
+      }
+
+      const stopping = plane.stop()
+      await tick()
+      expect(close).not.toHaveBeenCalled()
+
+      drain.resolve([])
+      await stopping
+      expect(close).toHaveBeenCalledOnce()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 })

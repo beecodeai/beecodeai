@@ -13,6 +13,7 @@ import type {
   SDKUserMessage as QwenSDKUserMessage,
 } from '@qwen-code/sdk'
 import type {
+  InterruptOutcome,
   IRuntimeSession,
   PromptResult,
   RuntimeContextUsageResult,
@@ -180,13 +181,14 @@ export class QwenCodeRuntimeSession implements IRuntimeSession {
 
   // ─── IRuntimeSession: interrupt / close ───────────────────────
 
-  async interrupt(): Promise<void> {
+  async interrupt(): Promise<InterruptOutcome> {
     try {
       await this.query.interrupt()
       this.interruptedResultPending = true
     } catch {
       // SDK 端 interrupt 抛错时忽略
     }
+    return { settled: true }
   }
 
   close(): Promise<void> {

@@ -1,7 +1,7 @@
 import type { ManagedRuntimeType } from '../managed-runtime-manifest'
 import type { RuntimeVerificationProviderIdentity } from './provider-config'
 
-export const RUNTIME_VERIFICATION_CURRICULUM_VERSION = 'runtime-adapter-v5'
+export const RUNTIME_VERIFICATION_CURRICULUM_VERSION = 'runtime-adapter-v6'
 
 export const RUNTIME_VERIFICATION_SCENARIOS = [
   'open-first-turn',

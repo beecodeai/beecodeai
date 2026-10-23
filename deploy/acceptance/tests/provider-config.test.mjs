@@ -36,16 +36,16 @@ dsmodel=deepseek-model
 `)
 
   assert.deepEqual(await loadProviderConfig(envFile, 'codex'), {
-    profile: 'openaiResponses',
+    profile: 'deepseekResponses',
     name: 'Runtime test codex provider',
-    apiKey: 'response-secret',
-    openaiUrl: 'https://response.invalid',
-    modelId: 'response-model',
+    apiKey: 'deepseek-secret',
+    openaiUrl: 'https://deepseek.invalid',
+    modelId: 'deepseek-model',
     modelApi: 'openai.responses',
     env: {
-      OPENAI_API_KEY: 'response-secret',
-      OPENAI_BASE_URL: 'https://response.invalid',
-      OPENAI_MODEL: 'response-model',
+      OPENAI_API_KEY: 'deepseek-secret',
+      OPENAI_BASE_URL: 'https://deepseek.invalid',
+      OPENAI_MODEL: 'deepseek-model',
     },
   })
   assert.deepEqual(await loadProviderConfig(envFile, 'claude'), {
@@ -163,12 +163,12 @@ dsmodel=deepseek-model
   ])
   assert.deepEqual(JSON.parse(await readFile(paths.codex, 'utf8')), {
     label: 'acceptance-codex',
-    model: 'response-model',
+    model: 'deepseek-model',
     modelProviderId: 1,
     env: {
-      OPENAI_API_KEY: 'response-secret',
-      OPENAI_BASE_URL: 'https://response.invalid',
-      OPENAI_MODEL: 'response-model',
+      OPENAI_API_KEY: 'deepseek-secret',
+      OPENAI_BASE_URL: 'https://deepseek.invalid',
+      OPENAI_MODEL: 'deepseek-model',
     },
   })
   assert.deepEqual(JSON.parse(await readFile(paths.opencode, 'utf8')), {

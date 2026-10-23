@@ -207,6 +207,42 @@ describe('MessageProjector', () => {
     expect(onTurnStarted).toHaveBeenCalledWith({ type: 'TurnStarted', turnId: 1 })
   })
 
+  it('routes subagent activity to its own effect instead of the terminal fallback', () => {
+    const fixture = makeStore()
+    stores.push(fixture)
+    const committed = fixture.store.append(
+      {
+        runtimeType: 'deepseekharness',
+        kind: 'raw',
+        contentType: 'control_fact',
+        refSeq: null,
+        content: JSON.stringify({ type: 'SubagentActivityChanged', active: true }),
+      },
+      [],
+    )
+    const onSubagentActivity = vi.fn()
+    const onTerminal = vi.fn()
+    const projector = new MessageProjector({
+      store: fixture.store,
+      effects: {
+        broadcast: vi.fn(),
+        onRawActivity: vi.fn(),
+        onTurnStarted: vi.fn(),
+        onTurnEnded: vi.fn(),
+        onTerminal,
+        onSubagentActivity,
+      },
+    })
+
+    projector.projectThrough(committed.committedThrough)
+
+    expect(onSubagentActivity).toHaveBeenCalledWith({
+      type: 'SubagentActivityChanged',
+      active: true,
+    })
+    expect(onTerminal).not.toHaveBeenCalled()
+  })
+
   it('fails closed on an unknown control fact type', () => {
     const fixture = makeStore()
     stores.push(fixture)

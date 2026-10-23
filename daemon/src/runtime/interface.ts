@@ -132,6 +132,7 @@ export type SessionContextUsage =
  *   - TurnStarted          → 框架分配 turnId，落 durable TurnStarted 事实（adapter 不产 turnId）
  *   - InputConsumed        → 直接作为 durable InputConsumed 事实落库（按输入回执）
  *   - ContinuationRequested → 框架缓存，随本轮 TurnEnded 事实写 continuationPrompt 并入队合成 prompt
+ *   - SubagentActivityChanged → 后台子代理活跃性；有活跃子代理时会话保持「运行中」，且无 turn 时可投递中断
  * **TurnEnded 仍是框架单点物化**：由 adapter 产出的终态 `result` 归一化消息驱动
  * （worker-session 映射 outcome/error/interrupted），不改成各 adapter 直产事实——
  * outcome 映射只留一个家，避免声明漂移。
@@ -183,6 +184,18 @@ export interface RuntimeSessionCloseContext {
 }
 
 /**
+ * interrupt() 的收口结果。
+ *
+ * settled=true：本轮已经（或会在适配器内部）收口，Session 可以继续使用。
+ * settled=false：适配器在自身预算内无法停止当前 turn（例如原生取消要等下一个
+ *   provider 数据块才生效）。调用方必须用正常 close 结束整个 Session：重启进程是
+ *   释放原生请求的唯一方式，保留 Session 会让下一条消息被卡住的请求挡住或与之重叠。
+ */
+export interface InterruptOutcome {
+  settled: boolean
+}
+
+/**
  * Daemon 编排 Runtime Session 所需的最小控制面。
  *
  * 它有意不暴露输出流或 Runtime/进程内部状态：local 实现通过组合
@@ -224,8 +237,8 @@ export interface IRuntimeSession {
    */
   messages(): AsyncIterable<RuntimeOutput>
 
-  /** 中断当前 turn */
-  interrupt(): Promise<void>
+  /** 中断当前 turn；返回 settled=false 时调用方必须正常结束 Session（见 InterruptOutcome）。 */
+  interrupt(): Promise<InterruptOutcome>
 
   /** 关闭 session，释放资源 */
   close(): Promise<void>

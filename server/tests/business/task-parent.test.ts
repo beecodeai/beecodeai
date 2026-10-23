@@ -7,6 +7,7 @@ import { buildApp } from '../../src/app-builder.js'
 import { createServerDependencies, type ServerDependencies } from '../../src/dependencies.js'
 import { toNodeHandler } from '../../src/http-bridge.js'
 import { createRouter } from '../../src/router-setup.js'
+import { recordTaskEvent } from '../../src/task-events.js'
 import { createTestDaemonTransport } from '../fixtures/daemon-transport.js'
 import { humanHeaders, seedHumanSession } from '../fixtures/human-session.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
@@ -322,5 +323,198 @@ describe('task parent relationship', () => {
       ['tasks_linked'],
     )
     expect(Number(links.n)).toBe(2)
+  })
+
+  it('comment reference does not create or reactivate the referenced task session', async () => {
+    const repo = await createRepo('link-session')
+    const computer = await rpc('computer/create', { name: 'link computer' })
+    const agent = (
+      await rpc('agent/create', {
+        name: 'link agent',
+        computerId: computer.body.computerId,
+        runtimeType: 'claude',
+      })
+    ).body
+    const a = await createTask(repo.id, 'A')
+    const b = await createTask(repo.id, 'B')
+    const c = await createTask(repo.id, 'C')
+    const now = Date.now()
+    for (const task of [b, c])
+      await target.query('UPDATE "tasks" SET "agentIds"=$2::jsonb WHERE "id"=$1', [
+        task.id,
+        JSON.stringify([agent.id]),
+      ])
+    // B 有可复用的已结束会话：旧逻辑会把它改回 active；C 从没有会话：旧逻辑会新建。
+    await target.query(
+      `INSERT INTO "sessions" ("taskId","agentId","computerId","desiredState","desiredReason","lastStatus","createdAt","updatedAt","desiredEndedAt")
+       VALUES ($1,$2,$3,'ended','agent_paused','ended',$4,$4,$4)`,
+      [b.id, agent.id, agent.computerId, now],
+    )
+
+    const res = await rpc('comment/create', {
+      taskId: a.id,
+      content: `[B](mention://task/${String(b.id)}) [C](mention://task/${String(c.id)})`,
+    })
+    expect(res.response.status).toBe(200)
+
+    expect(
+      await target.query('SELECT "desiredState" FROM "sessions" WHERE "taskId"=$1', [b.id]),
+    ).toEqual([{ desiredState: 'ended' }])
+    expect(await target.query('SELECT "id" FROM "sessions" WHERE "taskId"=$1', [c.id])).toEqual([])
+  })
+
+  it('light reaction does not create or reactivate a session but still wakes the task', async () => {
+    const repo = await createRepo('reaction-session')
+    const computer = await rpc('computer/create', { name: 'reaction computer' })
+    const agent = (
+      await rpc('agent/create', {
+        name: 'reaction agent',
+        computerId: computer.body.computerId,
+        runtimeType: 'claude',
+      })
+    ).body
+    const ended = await createTask(repo.id, 'Ended session')
+    const fresh = await createTask(repo.id, 'No session')
+    const endedTarget = (await rpc('comment/create', { taskId: ended.id, content: 'target' })).body
+    const freshTarget = (await rpc('comment/create', { taskId: fresh.id, content: 'target' })).body
+    for (const task of [ended, fresh])
+      await target.query('UPDATE "tasks" SET "agentIds"=$2::jsonb WHERE "id"=$1', [
+        task.id,
+        JSON.stringify([agent.id]),
+      ])
+    await target.query(
+      `INSERT INTO "sessions" ("taskId","agentId","computerId","desiredState","desiredReason","lastStatus","createdAt","updatedAt","desiredEndedAt")
+       VALUES ($1,$2,$3,'ended','close','ended',$4,$4,$4)`,
+      [ended.id, agent.id, agent.computerId, Date.now()],
+    )
+
+    const wakeTask = vi.spyOn(deps.coordinator, 'wakeTask')
+    wakeTask.mockClear()
+    const first = await rpc('comment/create', {
+      taskId: ended.id,
+      content: '👍',
+      reactionToEventId: endedTarget.id,
+    })
+    expect(first.response.status).toBe(200)
+    // 43590 的合同：轻回复仍全量广播唤醒已有 active 会话。
+    expect(wakeTask).toHaveBeenCalledWith(Number(ended.id))
+    expect(
+      await target.query('SELECT "desiredState" FROM "sessions" WHERE "taskId"=$1', [ended.id]),
+    ).toEqual([{ desiredState: 'ended' }])
+
+    const second = await rpc('comment/create', {
+      taskId: fresh.id,
+      content: '👍',
+      reactionToEventId: freshTarget.id,
+    })
+    expect(second.response.status).toBe(200)
+    expect(await target.query('SELECT "id" FROM "sessions" WHERE "taskId"=$1', [fresh.id])).toEqual(
+      [],
+    )
+    wakeTask.mockRestore()
+  })
+
+  it('privilege toggle creates a session so the agent learns the change', async () => {
+    const repo = await createRepo('privilege-session')
+    const computer = await rpc('computer/create', { name: 'privilege computer' })
+    const agent = (
+      await rpc('agent/create', {
+        name: 'privilege agent',
+        computerId: computer.body.computerId,
+        runtimeType: 'claude',
+      })
+    ).body
+    const task = await createTask(repo.id, 'Privilege')
+    await target.query('UPDATE "tasks" SET "agentIds"=$2::jsonb, "ownerUserId"=$3 WHERE "id"=$1', [
+      task.id,
+      JSON.stringify([agent.id]),
+      await userIdByLabel('task-parent'),
+    ])
+
+    const res = await rpc('comment/create', {
+      taskId: task.id,
+      content: '开启特权',
+      workflowAction: 'enter-privileged',
+    })
+    expect(res.response.status).toBe(200)
+    expect(
+      await target.query('SELECT "desiredState" FROM "sessions" WHERE "taskId"=$1', [task.id]),
+    ).toEqual([{ desiredState: 'active' }])
+    expect(
+      (await target.one('SELECT "privilegedMode" FROM "tasks" WHERE "id"=$1', [task.id]))
+        ?.privilegedMode,
+    ).toBe(true)
+  })
+
+  it('exit privilege also creates a session', async () => {
+    const repo = await createRepo('exit-privilege-session')
+    const computer = await rpc('computer/create', { name: 'exit privilege computer' })
+    const agent = (
+      await rpc('agent/create', {
+        name: 'exit privilege agent',
+        computerId: computer.body.computerId,
+        runtimeType: 'claude',
+      })
+    ).body
+    const task = await createTask(repo.id, 'Exit privilege')
+    await target.query(
+      'UPDATE "tasks" SET "agentIds"=$2::jsonb, "ownerUserId"=$3, "privilegedMode"=true WHERE "id"=$1',
+      [task.id, JSON.stringify([agent.id]), await userIdByLabel('task-parent')],
+    )
+
+    const res = await rpc('comment/create', {
+      taskId: task.id,
+      content: '关闭特权',
+      workflowAction: 'exit-privileged',
+    })
+    expect(res.response.status).toBe(200)
+    expect(
+      await target.query('SELECT "desiredState" FROM "sessions" WHERE "taskId"=$1', [task.id]),
+    ).toEqual([{ desiredState: 'active' }])
+    expect(
+      (await target.one('SELECT "privilegedMode" FROM "tasks" WHERE "id"=$1', [task.id]))
+        ?.privilegedMode,
+    ).toBe(false)
+  })
+
+  it('accept reaction still reactivates the session', async () => {
+    const repo = await createRepo('accept-session')
+    const computer = await rpc('computer/create', { name: 'accept computer' })
+    const agent = (
+      await rpc('agent/create', {
+        name: 'accept agent',
+        computerId: computer.body.computerId,
+        runtimeType: 'claude',
+      })
+    ).body
+    const task = await createTask(repo.id, 'Accept')
+    const reviewTarget = (await rpc('comment/create', { taskId: task.id, content: 'card' })).body
+    await target.query('UPDATE "tasks" SET "agentIds"=$2::jsonb WHERE "id"=$1', [
+      task.id,
+      JSON.stringify([agent.id]),
+    ])
+    await target.query(
+      `INSERT INTO "sessions" ("taskId","agentId","computerId","desiredState","desiredReason","lastStatus","createdAt","updatedAt","desiredEndedAt")
+       VALUES ($1,$2,$3,'ended','agent_paused','ended',$4,$4,$4)`,
+      [task.id, agent.id, agent.computerId, Date.now()],
+    )
+
+    await deps.committedChanges.transaction(deps.db.orm, (tx, changes) =>
+      recordTaskEvent(
+        tx,
+        {
+          taskId: Number(task.id),
+          type: 'reaction',
+          author: { type: 'system', id: null, taskId: null },
+          content: '',
+          reactionToEventId: Number(reviewTarget.id),
+          workflowAction: 'accept',
+        },
+        changes,
+      ),
+    )
+    expect(
+      await target.query('SELECT "desiredState" FROM "sessions" WHERE "taskId"=$1', [task.id]),
+    ).toEqual([{ desiredState: 'active' }])
   })
 })

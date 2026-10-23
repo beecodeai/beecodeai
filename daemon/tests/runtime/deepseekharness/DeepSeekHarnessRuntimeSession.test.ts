@@ -72,6 +72,12 @@ function makeSession(overrides: { request?: RequestHandler; contextWindow?: numb
     emitStatus(status: string) {
       notificationHandler({ method: 'session.status', params: { sessionId: 'native-1', status } })
     },
+    emitSubagentActivity(childId: string, active: boolean) {
+      notificationHandler({
+        method: 'subagent.activity',
+        params: { sessionId: 'native-1', childId, active },
+      })
+    },
     closeWith(error?: Error) {
       closeHandler(error)
     },
@@ -288,6 +294,75 @@ describe('DeepSeekHarnessRuntimeSession', () => {
     await done
   })
 
+  it('emits one subagent activity fact per 0 → >0 / >0 → 0 transition', async () => {
+    const f = makeSession()
+    const { outputs, done } = drain(f.session)
+
+    f.emitSubagentActivity('child-a', true)
+    f.emitSubagentActivity('child-a', true)
+    f.emitSubagentActivity('child-b', true)
+    await vi.waitFor(() => {
+      expect(outputs.map((output) => output.raw)).toEqual([
+        { type: 'SubagentActivityChanged', active: true },
+      ])
+    })
+
+    f.emitSubagentActivity('child-a', false)
+    // 还有 child-b 在跑：不产回落事实。
+    expect(outputs).toHaveLength(1)
+
+    f.emitSubagentActivity('child-b', false)
+    await vi.waitFor(() => {
+      expect(outputs.map((output) => output.raw)).toEqual([
+        { type: 'SubagentActivityChanged', active: true },
+        { type: 'SubagentActivityChanged', active: false },
+      ])
+    })
+
+    await f.session.close()
+    await done
+  })
+
+  it('cancels background subagents when no turn is active, without waiting for a turn end', async () => {
+    const f = makeSession()
+    const { outputs, done } = drain(f.session)
+    await f.session.prompt({ inputId: 'evt:1', text: 'delegate' })
+    f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
+    f.emitEvent({ type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } })
+    f.emitSubagentActivity('child-a', true)
+    await vi.waitFor(() => {
+      expect(outputs.map((output) => output.raw)).toContainEqual(
+        expect.objectContaining({ type: 'SubagentActivityChanged', active: true }),
+      )
+    })
+
+    // 本轮已结束：没有 turn 终态可等，中断必须立即返回并发出 session/cancel。
+    await expect(f.session.interrupt()).resolves.toEqual({ settled: true })
+    expect(f.request).toHaveBeenCalledWith('session/cancel', { sessionId: 'native-1' })
+
+    // 取消不影响之后的子代理结束事实。
+    f.emitSubagentActivity('child-a', false)
+    await vi.waitFor(() => {
+      expect(outputs.map((output) => output.raw)).toContainEqual(
+        expect.objectContaining({ type: 'SubagentActivityChanged', active: false }),
+      )
+    })
+
+    await f.session.close()
+    await done
+  })
+
+  it('keeps interrupt a no-op when idle with no background subagent', async () => {
+    const f = makeSession()
+    const { done } = drain(f.session)
+
+    await expect(f.session.interrupt()).resolves.toEqual({ settled: true })
+    expect(f.request).not.toHaveBeenCalledWith('session/cancel', expect.anything())
+
+    await f.session.close()
+    await done
+  })
+
   it('consumes a queued input at acceptance, without waiting for turn/start or user/message', async () => {
     const f = makeSession()
     const { outputs, done } = drain(f.session)
@@ -361,7 +436,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       expect(f.request).toHaveBeenCalledWith('session/cancel', { sessionId: 'native-1' })
     })
     f.closeWith(new Error('dsh died'))
-    await expect(interrupting).resolves.toBeUndefined()
+    await expect(interrupting).resolves.toEqual({ settled: true })
     await done
     expect(outputs.length).toBeGreaterThan(0)
   })
@@ -410,7 +485,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
       const interrupting = f.session.interrupt()
       await vi.advanceTimersByTimeAsync(4_000)
-      await expect(interrupting).resolves.toBeUndefined()
+      await expect(interrupting).resolves.toEqual({ settled: true })
       await Promise.resolve()
       expect(
         normalized(outputs).some((message) => message.terminal_reason === 'aborted_streaming'),

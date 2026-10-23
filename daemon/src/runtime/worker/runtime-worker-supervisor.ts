@@ -14,6 +14,8 @@ export interface RuntimeWorkerSupervisorOptions {
   startConfig: WorkerStartConfig
   spawn(): WorkerChild
   onUnexpectedExit?(error: Error): void | Promise<void>
+  /** Worker 报告：适配器在预算内无法停止当前 turn，Session 需要正常结束。 */
+  onInterruptUnsettled?(): void
   onAcceptanceTerminationStarted?(): void | Promise<void>
   onMessageCommitted?(committedThrough: number): void
   onScopeCleanup?(sessionId: number): void | Promise<void>
@@ -91,6 +93,11 @@ export class RuntimeWorkerSupervisor {
 
   getCleanupOutcome(): ScopeCleanupOutcome | undefined {
     return this.cleanupOutcome
+  }
+
+  /** Worker-reported interrupt outcome: the active turn could not be stopped in budget. */
+  reportInterruptUnsettled(): void {
+    this.options.onInterruptUnsettled?.()
   }
 
   /**

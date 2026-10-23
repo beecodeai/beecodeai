@@ -1,4 +1,4 @@
-"""restic repository integrity check (data + key repos)."""
+"""restic repository integrity check (single repo)."""
 from __future__ import annotations
 
 import argparse
@@ -47,21 +47,15 @@ def run(argv):
         record.phase("data_check")
         if not usb.mount():
             die("mount_error", "备份盘挂载失败或哨兵缺失")
-        repositories = (
-            ("data", "BEECODEAI_BACKUP_RESTIC_REPOSITORY", "BEECODEAI_BACKUP_RESTIC_PASSWORD_FILE"),
-            ("key", "BEECODEAI_BACKUP_KEY_REPOSITORY", "BEECODEAI_BACKUP_KEY_PASSWORD_FILE"),
+        env = dict(
+            os.environ,
+            RESTIC_REPOSITORY=cfg.need("BEECODEAI_BACKUP_RESTIC_REPOSITORY"),
+            RESTIC_PASSWORD_FILE=cfg.need("BEECODEAI_BACKUP_RESTIC_PASSWORD_FILE"),
         )
-        for name, repo_key, password_key in repositories:
-            record.phase("data_check" if name == "data" else "key_check")
-            env = dict(
-                os.environ,
-                RESTIC_REPOSITORY=cfg.need(repo_key),
-                RESTIC_PASSWORD_FILE=cfg.need(password_key),
-            )
-            if subprocess.run(
-                ["restic", "check", "--read-data"], env=env, stdout=subprocess.DEVNULL
-            ).returncode != 0:
-                die("check_failed", f"{'数据仓' if name == 'data' else '密钥仓'}全量校验失败")
+        if subprocess.run(
+            ["restic", "check", "--read-data"], env=env, stdout=subprocess.DEVNULL
+        ).returncode != 0:
+            die("check_failed", "备份仓全量校验失败")
         record.result = RESULT_SUCCESS
         record.error_code = ""
         record.error_message = ""

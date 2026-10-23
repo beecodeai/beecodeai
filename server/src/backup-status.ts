@@ -47,6 +47,7 @@ export interface BackupRun {
   deployment: string
   dbDumpBytes: number
   attachmentsBytes: number
+  giteaBytes: number
   repoTotalBytes: number
   dataSnapshotId: string
   serverBuildId: string
@@ -153,6 +154,7 @@ function foldEntry(entry: Entry, raw: string): FoldedRun | null {
   let durationMs = 0
   let dbDumpBytes = 0
   let attachmentsBytes = 0
+  let giteaBytes = 0
   let repoTotalBytes = 0
   let dataSnapshotId = ''
   let serverBuildId = ''
@@ -196,6 +198,7 @@ function foldEntry(entry: Entry, raw: string): FoldedRun | null {
       durationMs = toNumberValue(record.durationMs)
       dbDumpBytes = toNumberValue(record.dbDumpBytes)
       attachmentsBytes = toNumberValue(record.attachmentsBytes)
+      giteaBytes = toNumberValue(record.giteaBytes)
       repoTotalBytes = toNumberValue(record.repoTotalBytes)
       dataSnapshotId = toStringValue(record.dataSnapshotId)
       serverBuildId = toStringValue(record.serverBuildId)
@@ -224,6 +227,7 @@ function foldEntry(entry: Entry, raw: string): FoldedRun | null {
     deployment,
     dbDumpBytes,
     attachmentsBytes,
+    giteaBytes,
     repoTotalBytes,
     dataSnapshotId,
     serverBuildId,

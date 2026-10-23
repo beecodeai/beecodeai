@@ -22,6 +22,7 @@ import {
 	MACOS_HOST_TARGETS,
 	packageDaemonArtifacts,
 	packageRuntimeTestBundle,
+	readWorkingTreeStatus,
 	resolveMacosZig,
 	saveServerImage,
 } from "./build-products.mjs";
@@ -36,6 +37,37 @@ test("release builds refuse a dirty working tree", () => {
 		() => assertCleanReleaseBuild(" M deploy/enterprise/install.ps1\n"),
 		/干净的提交/,
 	);
+});
+
+test("working tree status includes untracked files and excludes ignored ones", () => {
+	const root = join(testRoot, "working-tree-status");
+	rmSync(root, { recursive: true, force: true });
+	mkdirSync(join(root, "server", "drizzle"), { recursive: true });
+	writeFileSync(join(root, ".gitignore"), "dist/\n");
+	writeFileSync(join(root, "tracked.txt"), "one\n");
+	writeFileSync(join(root, "server", "drizzle", "0000_init.sql"), "-- init\n");
+	execFileSync("git", ["init", "-q"], { cwd: root });
+	execFileSync("git", ["add", "."], { cwd: root });
+	execFileSync(
+		"git",
+		["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qm", "init"],
+		{ cwd: root },
+	);
+
+	assert.equal(readWorkingTreeStatus(root), "");
+
+	mkdirSync(join(root, "dist"));
+	writeFileSync(join(root, "dist", "out.js"), "ignored\n");
+	assert.equal(readWorkingTreeStatus(root), "");
+
+	writeFileSync(join(root, "server", "drizzle", "9999_probe.sql"), "-- probe\n");
+	assert.match(readWorkingTreeStatus(root), /9999_probe\.sql/);
+	rmSync(join(root, "server", "drizzle", "9999_probe.sql"));
+
+	writeFileSync(join(root, "tracked.txt"), "two\n");
+	assert.match(readWorkingTreeStatus(root), /tracked\.txt/);
+
+	assert.equal(readWorkingTreeStatus(join(root, "missing-directory")), "");
 });
 
 test("clean release guard is scoped to release entrypoints", () => {

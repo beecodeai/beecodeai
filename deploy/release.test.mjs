@@ -178,6 +178,7 @@ function dropWindowsSetup(distDir) {
 function createEnterpriseSources(root) {
 	write(join(root, "deploy", "enterprise", "deploy.sh"), "#!/usr/bin/env bash\necho deploy\n");
 	write(join(root, "deploy", "enterprise", "install.sh"), "#!/usr/bin/env bash\necho install\n");
+	write(join(root, "deploy", "enterprise", "docker-install"), "#!/usr/bin/env bash\necho docker-install\n");
 	write(join(root, "deploy", "cleanup-server-images.sh"), "#!/usr/bin/env bash\necho cleanup\n");
 	write(join(root, "deploy", "enterprise", "install.ps1"), "Write-Host install\n");
 	write(join(root, "docs", "enterprise-runbook.md"), "# RUNBOOK\n");
@@ -213,6 +214,7 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 		"backup",
 		"cleanup-server-images.sh",
 		"deploy.sh",
+		"docker-install",
 		"git",
 		"images",
 		"server-artifacts",
@@ -221,6 +223,10 @@ test("assembles the enterprise offline bundle and passes sha256sum -c", () => {
 	assert.equal(
 		readFileSync(join(bundle, "deploy.sh"), "utf8"),
 		readFileSync(join(testRoot, "deploy", "enterprise", "deploy.sh"), "utf8"),
+	);
+	assert.equal(
+		readFileSync(join(bundle, "docker-install"), "utf8"),
+		readFileSync(join(testRoot, "deploy", "enterprise", "docker-install"), "utf8"),
 	);
 	assert.equal(
 		readFileSync(join(bundle, "images", "postgres17.docker"), "utf8"),
@@ -330,6 +336,15 @@ test("fails when the T2 deploy.sh is missing", () => {
 	assert.throws(
 		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} }),
 		/deploy\/enterprise\/deploy\.sh is required/,
+	);
+});
+
+test("fails when docker-install is missing", () => {
+	prepare();
+	rmSync(join(testRoot, "deploy", "enterprise", "docker-install"));
+	assert.throws(
+		() => releaseEnterprise({ root: testRoot, writeImage: fakeWriteImage, assertImage: () => {} }),
+		/deploy\/enterprise\/docker-install is required/,
 	);
 });
 

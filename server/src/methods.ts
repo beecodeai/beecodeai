@@ -66,6 +66,7 @@ export const SERVER_METHODS = [
   'memory/get',
   'memory/list',
   'memory/record',
+  'memory/restore',
   'memory/review',
   'oidc/ssoTicket',
   'modelPerformance/list',

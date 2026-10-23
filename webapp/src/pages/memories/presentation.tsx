@@ -4,12 +4,12 @@
  * 视觉规格见《记忆界面与交互设计 v4》§8。
  */
 import type { ReactNode } from 'react'
-import type { MemoryKind, MemoryStatus } from '@/lib/schemas/memories-api'
+import type { MemoryEntryLite, MemoryKind, MemoryStatus } from '@/lib/schemas/memories-api'
 import { cn } from '@/lib/utils'
 
-export type MemoryGroupKey = 'verified' | 'unverified' | 'draft' | 'forgotten'
+export type MemoryGroupKey = 'verified' | 'unverified' | 'draft' | 'forgotten' | 'deleted'
 
-/** 列表分组顺序、标题与默认展开态（草稿 / 已遗忘默认折叠）。 */
+/** 列表分组顺序、标题与默认展开态（草稿 / 已遗忘 / 已删除默认折叠）。 */
 export const MEMORY_GROUPS: ReadonlyArray<{
   key: MemoryGroupKey
   label: string
@@ -19,9 +19,10 @@ export const MEMORY_GROUPS: ReadonlyArray<{
   { key: 'unverified', label: '未验证', defaultOpen: true },
   { key: 'draft', label: '草稿 · 暂不生效', defaultOpen: false },
   { key: 'forgotten', label: '已遗忘', defaultOpen: false },
+  { key: 'deleted', label: '已删除', defaultOpen: false },
 ]
 
-/** 列表条目按 quote 状态分组；非四组状态返回 null（正常不会出现）。 */
+/** 列表共五组：按 quote 状态映射前四组，「已删除」由 memoryGroupOf 处理；未知状态返回 null（正常不会出现）。 */
 export function memoryGroupKey(status: MemoryStatus | null): MemoryGroupKey | null {
   if (
     status === 'verified' ||
@@ -32,6 +33,20 @@ export function memoryGroupKey(status: MemoryStatus | null): MemoryGroupKey | nu
     return status
   }
   return null
+}
+
+/**
+ * 列表条目分组：已删且已生效的 quote 进「已删除」，其余按状态分组；
+ * 已删草稿 / 已遗忘不展示，返回 null。
+ */
+export function memoryGroupOf(
+  entry: Pick<MemoryEntryLite, 'status' | 'deletedAt'>,
+): MemoryGroupKey | null {
+  if (entry.deletedAt !== null) {
+    if (entry.status === 'unverified' || entry.status === 'verified') return 'deleted'
+    return null
+  }
+  return memoryGroupKey(entry.status)
 }
 
 /** 徽标文案与配色；active（生效强化 / 遗忘）不显示徽标。 */
@@ -78,8 +93,14 @@ export function MemoryStatusBadge({
   )
 }
 
-/** 列表行元信息：有强化显示数量与相对时间，无强化固定文案。 */
-export function memoryRowMeta(entry: { reinforceCount: number; createdAt: number }): string {
+/** 列表行元信息：已删除显示删除时间；否则有强化显示数量与相对时间，无强化固定文案。 */
+export function memoryRowMeta(entry: {
+  reinforceCount: number
+  createdAt: number
+  deletedAt?: number | null
+}): string {
+  if (entry.deletedAt !== undefined && entry.deletedAt !== null)
+    return `已删除 · ${formatMemoryRelativeTime(entry.deletedAt)}`
   if (entry.reinforceCount <= 0) return '还没有强化'
   return `强化 ${entry.reinforceCount} · ${formatMemoryRelativeTime(entry.createdAt)}`
 }

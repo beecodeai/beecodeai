@@ -10,8 +10,6 @@ interface BaseEvent {
   authorType: 'user' | 'agent' | 'system'
   authorTaskId: number | null
   createdAt: number
-  /** 服务端投影：该 Agent 评论已有 accept reaction 指向它。 */
-  reviewed?: boolean
 }
 export type TaskEvent =
   | (BaseEvent & { type: 'task_created' })

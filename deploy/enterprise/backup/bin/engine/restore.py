@@ -1,4 +1,4 @@
-"""Isolated restore: data repo + key repo -> throwaway PG/attachments/server."""
+"""Isolated restore: single repo -> throwaway PG/attachments/server (+ Gitea data)."""
 from __future__ import annotations
 
 import argparse
@@ -7,9 +7,11 @@ import shutil
 import subprocess
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+from . import gitea
 from .core import (
+    DEFAULT_PG_IMAGE,
     Config,
     EngineError,
     JobLock,
@@ -23,7 +25,6 @@ from .core import (
     usb_lock_path,
 )
 
-DEFAULT_PG_IMAGE = "postgres:17.11-bookworm"
 SERVER_INTERNAL_PORT = 9630
 BACKUP_TREE = "/var/lib/beecodeai-backup/"
 
@@ -45,6 +46,10 @@ class RestoreState:
     dump: str = ""
     attachments: str = ""
     manifest: str = ""
+    gitea_dump: str = ""
+    gitea_etc: str = ""
+    gitea_repos: str = ""
+    gitea_database: gitea.Database | None = field(default=None)
 
 
 def validate_data_dir(data_dir: str, force: bool):
@@ -66,7 +71,12 @@ def _pg_image(cfg: Config) -> str:
 
 def iso_down(code: str) -> None:
     subprocess.run(
-        ["docker", "rm", "-f", f"beecodeai-server-{code}", f"beecodeai-postgres-{code}"],
+        [
+            "docker", "rm", "-f",
+            f"beecodeai-server-{code}",
+            f"beecodeai-postgres-{code}",
+            f"beecodeai-gitea-{code}",
+        ],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
     )
     subprocess.run(
@@ -100,11 +110,11 @@ def iso_wait_health(port: str) -> bool:
     return False
 
 
-def _restic_restore(cfg: Config, repository_key: str, password_key: str, snapshot: str, target: str, code: str) -> None:
+def _restic_restore(cfg: Config, snapshot: str, target: str, code: str) -> None:
     env = dict(
         os.environ,
-        RESTIC_REPOSITORY=cfg.need(repository_key),
-        RESTIC_PASSWORD_FILE=cfg.need(password_key),
+        RESTIC_REPOSITORY=cfg.need("BEECODEAI_BACKUP_RESTIC_REPOSITORY"),
+        RESTIC_PASSWORD_FILE=cfg.need("BEECODEAI_BACKUP_RESTIC_PASSWORD_FILE"),
     )
     result = subprocess.run(
         ["restic", "restore", snapshot, "--target", target],
@@ -114,37 +124,31 @@ def _restic_restore(cfg: Config, repository_key: str, password_key: str, snapsho
         die(code, "restic 恢复失败")
 
 
-def restore_data(cfg: Config, code: str, data_dir: str, data_snap: str, key_snap: str, force: bool) -> RestoreState:
+def restore_data(cfg: Config, code: str, data_dir: str, data_snap: str, force: bool) -> RestoreState:
     real = validate_data_dir(data_dir, force)
     if real is None:
         die("config", f"恢复目录非法或非空：{data_dir}")
     data_dir = real
     shutil.rmtree(data_dir, ignore_errors=True)
     os.makedirs(os.path.join(data_dir, "data"), exist_ok=True)
-    os.makedirs(os.path.join(data_dir, "key"), exist_ok=True)
 
     stage_rel = cfg.need("BEECODEAI_BACKUP_STAGE_DIR").lstrip("/")
-    deploy_env = cfg.need("BEECODEAI_BACKUP_DEPLOY_ENV")
 
-    # data_snap / key_snap are normally the bare "latest" keyword. restic resolves
-    # bare latest to the globally newest snapshot (no --host/--path filter), so it is
-    # NOT affected by the per-host+path grouping of `snapshots --latest N` (see the
-    # dataSnapshotId fix). Do not add --host/--path here: with a filter, latest would
-    # pick the newest per host/path instead, which is a different snapshot.
-    _restic_restore(
-        cfg, "BEECODEAI_BACKUP_RESTIC_REPOSITORY", "BEECODEAI_BACKUP_RESTIC_PASSWORD_FILE",
-        data_snap, os.path.join(data_dir, "data"), "restore_failed",
-    )
+    # data_snap is normally the bare "latest" keyword. restic resolves bare
+    # latest to the globally newest snapshot (no --host/--path filter), so it is
+    # NOT affected by the per-host+path grouping of `snapshots --latest N` (see
+    # the dataSnapshotId fix). Do not add --host/--path here: with a filter,
+    # latest would pick the newest per host/path instead, which is a different
+    # snapshot.
+    _restic_restore(cfg, data_snap, os.path.join(data_dir, "data"), "restore_failed")
     restored_stage = os.path.join(data_dir, "data", stage_rel)
     dump = os.path.join(restored_stage, "db.dump")
     if not os.path.isfile(dump):
         die("restore_failed", f"恢复结果缺少 dump：{dump}")
-
-    _restic_restore(
-        cfg, "BEECODEAI_BACKUP_KEY_REPOSITORY", "BEECODEAI_BACKUP_KEY_PASSWORD_FILE",
-        key_snap, os.path.join(data_dir, "key"), "restore_failed",
-    )
-    restored_env = os.path.join(data_dir, "key") + deploy_env
+    # Always read the snapshot's copy: the config path points at the live host
+    # deploy.env, which does not exist on a new machine and must not override
+    # the SERVER_BUILD_ID/SECRET_KEY/DB_PASSWORD captured in the snapshot.
+    restored_env = os.path.join(restored_stage, "deploy.env")
     if not os.path.isfile(restored_env) or not os.access(restored_env, os.R_OK):
         die("restore_failed", f"恢复结果缺少 deploy.env：{restored_env}")
 
@@ -188,6 +192,17 @@ def restore_data(cfg: Config, code: str, data_dir: str, data_snap: str, key_snap
     if result.returncode != 0:
         die("restore_failed", "pg_restore 执行失败")
 
+    gitea_dump = os.path.join(restored_stage, "gitea-db.dump")
+    gitea_etc = os.path.join(restored_stage, "gitea-etc")
+    gitea_repos = os.path.join(restored_stage, "gitea", "git", "repositories")
+    restored_gitea_dump = ""
+    gitea_database = None
+    if os.path.isfile(gitea_dump):
+        gitea_database = gitea.read_database(os.path.join(gitea_etc, "app.ini"))
+        gitea.ensure_role_database(pg, gitea_database)
+        gitea.restore_database(pg, gitea_database, gitea_dump)
+        restored_gitea_dump = gitea_dump
+
     if subprocess.run(["docker", "volume", "create", att_volume], stdout=subprocess.DEVNULL).returncode != 0:
         die("restore_failed", "无法创建隔离附件卷")
     restored_attachments = os.path.join(restored_stage, "attachments")
@@ -209,6 +224,8 @@ def restore_data(cfg: Config, code: str, data_dir: str, data_snap: str, key_snap
         attachments_volume=att_volume, pg_volume=pg_volume, port="",
         dump=dump, attachments=restored_attachments,
         manifest=os.path.join(restored_stage, "MANIFEST.json"),
+        gitea_dump=restored_gitea_dump, gitea_etc=gitea_etc, gitea_repos=gitea_repos,
+        gitea_database=gitea_database,
     )
 
 
@@ -268,7 +285,6 @@ def restore_server(cfg: Config, state: RestoreState, code: str, port: str) -> No
 def _build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="beecodeai-backup restore", add_help=True)
     parser.add_argument("--data-snapshot", default="latest")
-    parser.add_argument("--key-snapshot", default="latest")
     parser.add_argument("--deployment", required=True)
     parser.add_argument("--data-dir", required=True)
     parser.add_argument("--target-port", required=True)
@@ -297,7 +313,7 @@ def run(argv):
             die("mount_error", f"无法获取备份盘锁：{usb_lock.path}")
         if not usb.mount():
             die("mount_error", "备份盘挂载失败或哨兵缺失")
-        state = restore_data(cfg, args.deployment, args.data_dir, args.data_snapshot, args.key_snapshot, args.force)
+        state = restore_data(cfg, args.deployment, args.data_dir, args.data_snapshot, args.force)
         if not args.no_server:
             restore_server(cfg, state, args.deployment, args.target_port)
             if not iso_wait_health(args.target_port):

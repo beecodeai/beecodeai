@@ -40,13 +40,13 @@ const PHASE_LABEL: Record<string, string> = {
   preflight: '预检',
   db_dump: '导出数据库',
   attachments: '备份附件',
+  gitea: '备份 Gitea',
   manifest: '生成备份清单',
-  data_repo: '写入数据仓',
-  key_repo: '写入密钥仓',
-  data_check: '校验数据仓',
-  key_check: '校验密钥仓',
+  data_repo: '写入备份仓',
+  data_check: '校验备份仓',
   restore: '恢复数据',
   audit: '数据审计',
+  gitea_restore: '恢复 Gitea',
   smoke: '服务健康验证',
 }
 
@@ -253,14 +253,18 @@ export function BackupStatusPage() {
                 />
                 {status.latestBackup.result === 'success' &&
                   (status.latestBackup.dbDumpBytes > 0 ||
-                    status.latestBackup.attachmentsBytes > 0) && (
+                    status.latestBackup.attachmentsBytes > 0 ||
+                    status.latestBackup.giteaBytes > 0) && (
                     <DetailRow
                       label="数据量"
                       value={
                         'DB ' +
                         formatBytes(status.latestBackup.dbDumpBytes) +
                         ' · 附件 ' +
-                        formatBytes(status.latestBackup.attachmentsBytes)
+                        formatBytes(status.latestBackup.attachmentsBytes) +
+                        (status.latestBackup.giteaBytes > 0
+                          ? ' · Gitea ' + formatBytes(status.latestBackup.giteaBytes)
+                          : '')
                       }
                     />
                   )}

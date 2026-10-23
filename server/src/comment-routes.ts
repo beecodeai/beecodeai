@@ -331,7 +331,6 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       // 纯成员指令且无实际变化（no-op）时不写任何事件，eventId 保持 undefined
       let eventId: number | undefined
       let childEventParentTaskId: number | null = null
-      let reviewedEventId: number | null = null
       let eventType: 'comment' | 'reaction' | 'workflow_action' = 'comment'
       if (input.workflowAction) {
         const applied = await applyWorkflow(tx, changes, {
@@ -351,7 +350,6 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         })
         eventId = applied.eventId
         childEventParentTaskId = applied.childEventParentTaskId
-        reviewedEventId = applied.reviewedEventId
         eventType =
           input.workflowAction === 'accept'
             ? 'reaction'
@@ -395,18 +393,22 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
           }
         }
       }
-      if (gateEnabled && input.workflowAction === 'accept' && reviewedEventId !== null) {
+      if (
+        gateEnabled &&
+        input.workflowAction === 'accept' &&
+        input.reactionToEventId !== undefined
+      ) {
         const [targetEvent] = await tx
           .select({ content: taskEvents.content })
           .from(taskEvents)
-          .where(eq(taskEvents.id, reviewedEventId))
+          .where(eq(taskEvents.id, input.reactionToEventId))
           .limit(1)
         const targetUserIds = await activeUserIdsInOrder(
           tx,
           extractMentions(targetEvent?.content ?? '').userIds,
         )
         for (const userId of targetUserIds) {
-          await recordDirectMention(tx, userId, input.taskId, reviewedEventId)
+          await recordDirectMention(tx, userId, input.taskId, input.reactionToEventId)
         }
       }
       const wakeTaskIds = new Set<number>()
@@ -439,7 +441,6 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       return {
         // 纯操作 no-op（eventId 可为 undefined）在响应构造处先行返回，0 不会被使用
         eventId: eventId ?? 0,
-        reviewedEventId,
         membershipChanged,
         wakeTaskIds: [...wakeTaskIds],
         pureAgentOps,
@@ -469,12 +470,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
   }
 
   if (result.pureAgentOps && result.eventId === 0) return {}
-  const row = await commentRow(ctx.deps.db.orm, result.eventId, true)
-  return {
-    ...row,
-    // accept 指向的被审评论 id，供客户端立即把该评论标为已审。
-    ...(result.reviewedEventId === null ? {} : { reviewedEventId: result.reviewedEventId }),
-  }
+  return commentRow(ctx.deps.db.orm, result.eventId, true)
 }
 
 export function registerCommentRoutes(register: Register) {

@@ -13,7 +13,13 @@
 
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { RawContentType } from '../../session/message-store/types'
-import type { IRuntimeSession, PromptResult, RuntimeInput, RuntimeOutput } from '../interface'
+import type {
+  InterruptOutcome,
+  IRuntimeSession,
+  PromptResult,
+  RuntimeInput,
+  RuntimeOutput,
+} from '../interface'
 import { toSDKMessage } from '../types'
 import { CONTENT_FILTER_CONTINUATION_PROMPT, ContentFilterRecovery } from './content-filter'
 import { inputConsumedOutput, turnStartedOutput } from './turn-started'
@@ -216,9 +222,10 @@ export abstract class TurnOrientedSession implements IRuntimeSession {
 
   // ─── interrupt / close（共享）─────────────────────────────────
 
-  async interrupt(): Promise<void> {
-    if (this.status !== 'turn-running') return
+  async interrupt(): Promise<InterruptOutcome> {
+    if (this.status !== 'turn-running') return { settled: true }
     await this.doInterrupt()
+    return { settled: true }
   }
 
   async close(): Promise<void> {

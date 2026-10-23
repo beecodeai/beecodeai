@@ -37,6 +37,7 @@ daemon/runtime/runtimeInfo
 daemon/runtime/usage
 daemon/runtimeWorker/attach
 daemon/runtimeWorker/bootstrap
+daemon/runtimeWorker/interruptUnsettled
 daemon/runtimeWorker/messageCommitted
 daemon/runtimeWorker/startupResult
 daemon/session/abandon

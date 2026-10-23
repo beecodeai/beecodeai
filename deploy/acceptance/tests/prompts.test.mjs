@@ -20,6 +20,10 @@ test('builds simple Runtime-neutral prompts for each product scenario', () => {
     '[@12](mention://agent/12) What number did I ask you to remember? Reply with it only.',
   )
   assert.equal(
+    prompts.interruptToolRecovery,
+    '[@12](mention://agent/12) Run the command `sleep 2 && echo recovery-5678` and reply with its output only.',
+  )
+  assert.equal(
     prompts.closeBefore,
     '[@12](mention://agent/12) Remember the number 1234, and reply with 1234 only.',
   )

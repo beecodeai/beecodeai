@@ -48,13 +48,6 @@ export const DEFAULT_TUNNEL_LIMITS: TunnelDuplexLimits = {
   drainPollMs: 5,
 }
 
-export class TunnelClosedError extends Error {
-  constructor() {
-    super('Daemon tunnel socket is closed')
-    this.name = 'TunnelClosedError'
-  }
-}
-
 /**
  * 一条隧道连接的 WS <-> Duplex 桥接，双向都有界：
  *
@@ -63,6 +56,11 @@ export class TunnelClosedError extends Error {
  * - 出站（h2 server -> WS）：write 回调只在 socket.bufferedAmount 低于高水位后
  *   才触发；因此 h2 stream.write() 会在本地缓冲耗尽时返回 false，读取响应体的
  *   循环随之停下，端到端内存有界（可用 256MiB 流式验证）。
+ *
+ * 关闭后的写按「已丢弃」完成：隧道关闭后数据不可能送达，且 h2 close() 会同步
+ * 冲刷挂起写，同步回调 error 会从 write() 抛出成为 uncaughtException，可能在
+ * Daemon drain 写完会话事实之前杀掉进程。socket.send 抛错、destroy(error) 等
+ * 真实失败仍原样回调 error。
  */
 export class TunnelDuplex {
   readonly stream: Duplex
@@ -106,6 +104,8 @@ export class TunnelDuplex {
   endFromSocket(): void {
     if (this.closed) return
     this.closed = true
+    this.clearDrainTimer()
+    this.discardPendingWrite()
     this.stream.push(null)
   }
 
@@ -118,7 +118,7 @@ export class TunnelDuplex {
 
   private queueWrite(chunk: Buffer, callback: (error?: Error | null) => void): void {
     if (this.closed) {
-      callback(new TunnelClosedError())
+      callback()
       return
     }
     // Node 的 Writable 保证同一时刻只有一个 _write 在途。
@@ -131,7 +131,7 @@ export class TunnelDuplex {
     if (!pending) return
     if (this.closed) {
       this.pendingWrite = null
-      pending.callback(new TunnelClosedError())
+      pending.callback()
       return
     }
     if (this.socket.bufferedAmount > this.limits.highWaterMark) {
@@ -187,6 +187,7 @@ export class TunnelDuplex {
     if (this.closed) return
     this.closed = true
     this.clearDrainTimer()
+    this.discardPendingWrite()
     try {
       this.socket.close()
     } catch {
@@ -199,12 +200,19 @@ export class TunnelDuplex {
     this.clearDrainTimer()
     const pending = this.pendingWrite
     this.pendingWrite = null
-    pending?.callback(error ?? new TunnelClosedError())
+    pending?.callback(error ?? undefined)
     try {
       this.socket.close()
     } catch {
       /* best-effort */
     }
+  }
+
+  /** 关闭转换时结算当前 pending write：数据已不可能送达，按丢弃完成。 */
+  private discardPendingWrite(): void {
+    const pending = this.pendingWrite
+    this.pendingWrite = null
+    pending?.callback()
   }
 
   private clearDrainTimer(): void {

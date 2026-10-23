@@ -48,6 +48,27 @@ describe('session message event projection', () => {
     ).toBeNull()
   })
 
+  it('projects subagent activity into the session timeline without warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      expect(
+        bufferEventToSessionMessageEvent(
+          controlFactEvent({ type: 'SubagentActivityChanged', active: true }),
+          1,
+          15,
+        ),
+      ).toEqual({
+        sessionId: 1,
+        seq: 15,
+        type: 'SubagentActivityChanged',
+        data: { type: 'SubagentActivityChanged', active: true },
+      })
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('drops an unknown control fact type instead of calling it a terminal', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     try {
