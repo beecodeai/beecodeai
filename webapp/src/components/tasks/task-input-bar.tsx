@@ -31,7 +31,7 @@ import {
   TaskMessageEditor,
   type TaskMessageEditorRef,
 } from '@/components/tasks/task-message-editor.js'
-import { isRepoVisibleHuman } from '@/components/tasks/task-owner-sheet.js'
+import { isTeamVisibleHuman } from '@/components/tasks/task-owner-sheet.js'
 import { WorkflowSheet } from '@/components/tasks/workflow-sheet.js'
 import { Button } from '@/components/ui'
 import type { TaskConfig } from '@/lib/schemas/task-events.js'
@@ -172,7 +172,8 @@ export function TaskInputBar({
   const candidateAgents = useMemo(() => {
     if (!task) return agents
     const memberIds = new Set([...task.agentIds, ...task.pausedAgentIds])
-    const repoAgentIds = new Set(repo?.agents.map((agent) => agent.agentId) ?? [])
+    const teamAgentIds = task.teamAgentIds ?? []
+    const repoAgentIds = new Set(teamAgentIds)
     const liveComputerIds = new Set(computers.map((computer) => computer.id))
     const ownedIds = new Set(
       agents
@@ -192,8 +193,8 @@ export function TaskInputBar({
     )
   }, [agents, task, repo, computers, currentUserId])
   const humanCandidates = useMemo(
-    () => users.filter((user) => isRepoVisibleHuman(user, repo)),
-    [users, repo],
+    () => users.filter((user) => isTeamVisibleHuman(user, task?.teamMemberIds)),
+    [users, task?.teamMemberIds],
   )
   const mentionedAgentIds = useMemo(() => extractMentionedAgentIds(input), [input])
 

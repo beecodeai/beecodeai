@@ -12,7 +12,7 @@ export interface UserRevocationResult {
 /**
  * 撤权事务内：清 userId 名下 Agent 在开放 Task 的引用，并结束相关 Session。
  *
- * - repoIds === undefined：全部库；显式数组：限定这些库（空数组 = 无需处理）。
+ * - teamIds === undefined：全部团队；显式数组：限定这些团队（空数组 = 无需处理）。
  * - 只处理 status='open' 的任务；inTask/历史任务不动。
  * - 负责人不因停用而改变；recurringAgentIds 直接更新并记 task.updated；Agent 成员/角色变化
  *   走 recordTaskEvent(agents_updated)，由 planner 把 Session 置 ended / agent_paused。
@@ -20,10 +20,10 @@ export interface UserRevocationResult {
 export async function revokeUserFromOpenTasks(
   tx: TaskTransaction,
   changes: CommittedChangeSet,
-  input: { userId: number; at: number; repoIds?: number[] },
+  input: { userId: number; at: number; teamIds?: number[] },
 ): Promise<UserRevocationResult> {
-  const { userId, at, repoIds } = input
-  if (repoIds !== undefined && repoIds.length === 0) return { taskIds: [], sessionIds: [] }
+  const { userId, at, teamIds } = input
+  if (teamIds !== undefined && teamIds.length === 0) return { taskIds: [], sessionIds: [] }
 
   const owned = await tx
     .select({ id: agents.id })
@@ -45,7 +45,7 @@ export async function revokeUserFromOpenTasks(
     ]),
   ]
   const scope =
-    repoIds === undefined ? undefined : or(...repoIds.map((repoId) => eq(tasks.repoId, repoId)))
+    teamIds === undefined ? undefined : or(...teamIds.map((teamId) => eq(tasks.teamId, teamId)))
   const candidates = await tx
     .select()
     .from(tasks)

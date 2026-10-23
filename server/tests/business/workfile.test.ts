@@ -5,7 +5,7 @@ import { DaemonClientError } from '../../src/daemon-client.js'
 import {
   agents,
   computers,
-  repoMembers,
+  teamMembers,
   repos,
   sessions,
   tasks,
@@ -442,9 +442,10 @@ describe('Workfile routes', () => {
     // 归属链 ①：Computer owner
     daemonBody()
     expect((await readWorkfileBinary(ctx, ref, ownerActor)).sizeBytes).toBe(7)
-    // 归属链 ②：sourceTask 所属库成员（非 Computer owner）
-    await target.database.orm.insert(repoMembers).values({
-      repoId: (await target.database.orm.select().from(repos))[0]!.id,
+    // 归属链 ②：sourceTask 所属团队成员（非 Computer owner）
+    const [workfileRepo] = await target.database.orm.select().from(repos)
+    await target.database.orm.insert(teamMembers).values({
+      teamId: workfileRepo!.teamId,
       userId: 3,
       role: 'member',
       createdAt: Date.now(),

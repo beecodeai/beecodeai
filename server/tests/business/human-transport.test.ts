@@ -692,8 +692,8 @@ describe('Human transport authentication and projections', () => {
     )
     const reader = await seedHuman('reader@example.test', 'Reader', 7)
     const addedReader = await rpc(
-      'repo/addMember',
-      { repoId: repo.body.id, userId: reader.userId },
+      'team/addMember',
+      { teamId: repo.body.teamId, userId: reader.userId },
       { token: ownerToken },
     )
     expect(addedReader.response.status, JSON.stringify(addedReader.body)).toBe(200)

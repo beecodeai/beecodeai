@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
 import { Client, type QueryResultRow } from 'pg'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
+import { teams } from '../../src/db/schema.js'
 import { clearRepoVisibilityCache } from '../../src/repo-visibility.js'
 
 function required(name: string): string {
@@ -65,6 +67,8 @@ export async function createTestDatabase(prefix: string): Promise<TestDatabase> 
 export interface OpenTestDatabase extends TestDatabase {
   readonly database: ServerDatabase
   readonly client: Client
+  /** 迁移后种下的默认团队（owner=1）；测试插入 repo/task 不显式给 teamId 时用它。 */
+  readonly defaultTeamId: number
   query<T extends QueryResultRow = QueryResultRow>(
     text: string,
     values?: readonly unknown[],
@@ -77,12 +81,39 @@ export interface OpenTestDatabase extends TestDatabase {
   cleanup(): Promise<void>
 }
 
+/** 直接 openDatabase 的测试用：种默认团队并把 repo/task teamId 列默认到它。 */
+export async function seedTestTeamDefaults(
+  database: ServerDatabase,
+  ownerUserId = 1,
+): Promise<number> {
+  const [defaultTeam] = await database.orm
+    .insert(teams)
+    .values({
+      ownerUserId,
+      name: 'test-default',
+      description: 'fixture default team',
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    })
+    .returning({ id: teams.id })
+  if (!defaultTeam) throw new Error('Default test team insert returned no row')
+  const defaultTeamId = Number(defaultTeam.id)
+  await database.orm.execute(
+    sql.raw(`ALTER TABLE "repos" ALTER COLUMN "teamId" SET DEFAULT ${defaultTeamId}`),
+  )
+  await database.orm.execute(
+    sql.raw(`ALTER TABLE "tasks" ALTER COLUMN "teamId" SET DEFAULT ${defaultTeamId}`),
+  )
+  return defaultTeamId
+}
+
 export async function openTestDatabase(prefix: string): Promise<OpenTestDatabase> {
   const target = await createTestDatabase(prefix)
   let database: ServerDatabase | undefined
   let client: Client | undefined
   try {
     database = await openDatabase(target.appUrl)
+    const defaultTeamId = await seedTestTeamDefaults(database)
     // 可见集缓存按 userId 进程内共享；每个测试库开始前清空，避免跨用例串扰。
     clearRepoVisibilityCache()
     client = new Client({ connectionString: target.appUrl })
@@ -91,6 +122,7 @@ export async function openTestDatabase(prefix: string): Promise<OpenTestDatabase
       ...target,
       database,
       client,
+      defaultTeamId,
       async query<T extends QueryResultRow = QueryResultRow>(
         text: string,
         values: readonly unknown[] = [],

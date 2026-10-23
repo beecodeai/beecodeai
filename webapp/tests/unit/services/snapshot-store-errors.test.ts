@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   listAgents: vi.fn(),
   listRepos: vi.fn(),
-  listCollections: vi.fn(),
+  listTeams: vi.fn(),
   listProviders: vi.fn(),
   listTasks: vi.fn(),
   listSessions: vi.fn(),
@@ -17,7 +17,7 @@ vi.mock('@/services/agent-client', () => ({
   getClient: () => ({
     agent: { list: mocks.listAgents },
     repo: { list: mocks.listRepos },
-    collection: { list: mocks.listCollections },
+    team: { list: mocks.listTeams },
     modelProvider: { list: mocks.listProviders },
     task: {
       list: mocks.listTasks,
@@ -30,11 +30,11 @@ vi.mock('@/services/agent-client', () => ({
 }))
 
 import { useAgentStore } from '@/services/agent-store'
-import { useCollectionStore } from '@/services/collection-store'
 import { useProviderStore } from '@/services/provider-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useSessionStore } from '@/services/session-store'
 import { useTaskStore } from '@/services/task-store'
+import { useTeamStore } from '@/services/team-store'
 
 type SnapshotOptions = { throwOnError?: boolean }
 type SnapshotLoad = (options?: SnapshotOptions) => Promise<void>
@@ -42,11 +42,7 @@ type SnapshotLoad = (options?: SnapshotOptions) => Promise<void>
 const operations: Array<[string, ReturnType<typeof vi.fn>, SnapshotLoad]> = [
   ['Agents', mocks.listAgents, useAgentStore.getState().fetchAgents as SnapshotLoad],
   ['Repositories', mocks.listRepos, useRepoStore.getState().fetchRepos as SnapshotLoad],
-  [
-    'Collections',
-    mocks.listCollections,
-    useCollectionStore.getState().fetchCollections as SnapshotLoad,
-  ],
+  ['Teams', mocks.listTeams, useTeamStore.getState().fetchTeams as SnapshotLoad],
   ['Providers', mocks.listProviders, useProviderStore.getState().fetchProviders as SnapshotLoad],
   [
     'Tasks',

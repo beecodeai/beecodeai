@@ -7,6 +7,11 @@ import type { PullRequestLink } from './task-events.js'
 export interface TaskResponse {
   id: number
   repoId: number
+  teamId: number
+  teamName?: string
+  repoName?: string
+  teamMemberIds?: number[]
+  teamAgentIds?: number[]
   title: string
   description?: string
   status: 'open' | 'closed'

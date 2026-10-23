@@ -13,6 +13,7 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RepoForm } from '@/pages/repos/form'
 import { useRepoStore } from '@/services/repo-store'
+import { useTeamStore } from '@/services/team-store'
 
 const { getMock, updateMock, createMock, listMemMock, listCompMock } = vi.hoisted(() => ({
   getMock: vi.fn(),
@@ -36,7 +37,8 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 function gitRepo(overrides: Record<string, unknown> = {}) {
   return {
     id: 1,
-    ownerUserId: 1,
+    teamId: 1,
+    teamName: '验收团队',
     name: 'Repo 1',
     repoType: 'git',
     computerId: null,
@@ -54,8 +56,6 @@ function gitRepo(overrides: Record<string, unknown> = {}) {
     canManage: true,
     canGovern: true,
     pinnedAt: null,
-    agents: [],
-    members: [],
     createdAt: 1,
     updatedAt: 1,
     deletedAt: null,
@@ -83,6 +83,24 @@ describe('RepoForm 清空与空白归一', () => {
     listMemMock.mockResolvedValue([])
     listCompMock.mockResolvedValue([])
     useRepoStore.setState({ repos: [], loading: false, error: null })
+    useTeamStore.setState({
+      teams: [
+        {
+          id: 1,
+          name: '验收团队',
+          description: null,
+          ownerUserId: 1,
+          repoCount: 0,
+          openTaskCount: 0,
+          canGovern: true,
+          createdAt: 0,
+          updatedAt: 0,
+        },
+      ],
+      activeTeamId: 1,
+      loading: false,
+      error: null,
+    })
   })
 
   it('编辑清空描述与默认分支：提交 null，按钮收敛，回填为空与 main', async () => {
@@ -156,6 +174,7 @@ describe('RepoForm 清空与空白归一', () => {
     await waitFor(() => expect(createMock).toHaveBeenCalledTimes(1))
     const params = createMock.mock.calls[0][0] as Record<string, unknown>
     expect(params.description).toBeUndefined()
+    expect(params.teamId).toBe(1)
     expect(params.branch).toBeUndefined()
   })
 

@@ -1,7 +1,7 @@
-import { and, asc, eq, inArray, lt, lte, ne } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, lt, lte, notExists, sql } from 'drizzle-orm'
 import { attachmentFilePath } from '../attachment-ref.js'
 import type { ServerOrm } from '../db/database.js'
-import { attachments, repos, searchOutbox, taskEvents, tasks } from '../db/schema.js'
+import { attachments, repos, searchOutbox, taskEvents, tasks, teams } from '../db/schema.js'
 import { isIndexableAttachment, readAttachmentText } from './attachment-text.js'
 import { MeilisearchError } from './meilisearch-client.js'
 import {
@@ -110,14 +110,26 @@ export class SearchOutboxWorker {
         : await this.db
             .select({
               id: tasks.id,
-              repoId: tasks.repoId,
+              teamId: tasks.teamId,
               title: tasks.title,
               description: tasks.description,
               createdAt: tasks.createdAt,
             })
             .from(tasks)
-            .innerJoin(repos, eq(repos.id, tasks.repoId))
-            .where(and(inArray(tasks.id, taskIds), ne(repos.repoType, 'systemTest')))
+            .innerJoin(teams, eq(teams.id, tasks.teamId))
+            .where(
+              and(
+                inArray(tasks.id, taskIds),
+                eq(teams.isSystem, false),
+                isNull(teams.deletedAt),
+                notExists(
+                  this.db
+                    .select({ id: repos.id })
+                    .from(repos)
+                    .where(and(eq(repos.id, tasks.repoId), sql`${repos.deletedAt} IS NOT NULL`)),
+                ),
+              ),
+            )
     const eventRows =
       eventIds.length === 0
         ? []
@@ -125,14 +137,26 @@ export class SearchOutboxWorker {
             .select({
               id: taskEvents.id,
               taskId: taskEvents.taskId,
-              repoId: tasks.repoId,
+              teamId: tasks.teamId,
               content: taskEvents.content,
               createdAt: taskEvents.createdAt,
             })
             .from(taskEvents)
             .innerJoin(tasks, eq(tasks.id, taskEvents.taskId))
-            .innerJoin(repos, eq(repos.id, tasks.repoId))
-            .where(and(inArray(taskEvents.id, eventIds), ne(repos.repoType, 'systemTest')))
+            .innerJoin(teams, eq(teams.id, tasks.teamId))
+            .where(
+              and(
+                inArray(taskEvents.id, eventIds),
+                eq(teams.isSystem, false),
+                isNull(teams.deletedAt),
+                notExists(
+                  this.db
+                    .select({ id: repos.id })
+                    .from(repos)
+                    .where(and(eq(repos.id, tasks.repoId), sql`${repos.deletedAt} IS NOT NULL`)),
+                ),
+              ),
+            )
     const attachmentRows =
       attachmentIds.length === 0
         ? []
@@ -143,12 +167,24 @@ export class SearchOutboxWorker {
               filename: attachments.filename,
               extension: attachments.extension,
               createdAt: attachments.createdAt,
-              repoId: tasks.repoId,
+              teamId: tasks.teamId,
             })
             .from(attachments)
             .innerJoin(tasks, eq(tasks.id, attachments.taskId))
-            .innerJoin(repos, eq(repos.id, tasks.repoId))
-            .where(and(inArray(attachments.id, attachmentIds), ne(repos.repoType, 'systemTest')))
+            .innerJoin(teams, eq(teams.id, tasks.teamId))
+            .where(
+              and(
+                inArray(attachments.id, attachmentIds),
+                eq(teams.isSystem, false),
+                isNull(teams.deletedAt),
+                notExists(
+                  this.db
+                    .select({ id: repos.id })
+                    .from(repos)
+                    .where(and(eq(repos.id, tasks.repoId), sql`${repos.deletedAt} IS NOT NULL`)),
+                ),
+              ),
+            )
     const taskById = new Map(taskRows.map((row) => [row.id, taskSearchDocument(row)]))
     const eventById = new Map(eventRows.map((row) => [row.id, eventSearchDocument(row)]))
     const attachmentById = new Map<number, SearchDocument>()
@@ -165,7 +201,7 @@ export class SearchOutboxWorker {
         attachmentSearchDocument({
           id: row.id,
           taskId: row.taskId,
-          repoId: row.repoId,
+          teamId: row.teamId,
           createdAt: row.createdAt,
           content,
         }),

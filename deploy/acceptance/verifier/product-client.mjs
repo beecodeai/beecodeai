@@ -79,8 +79,21 @@ export class ProductClient {
     return this.rpc('agent/create', params)
   }
 
-  createRepo({ name, repoType = 'local_path', computerId, gitUrl, localPath }) {
+  createTeam(params) {
+    return this.rpc('team/create', params)
+  }
+
+  addTeamMember(params) {
+    return this.rpc('team/addMember', params)
+  }
+
+  addTeamAgent(params) {
+    return this.rpc('team/addAgent', params)
+  }
+
+  createRepo({ teamId, name, repoType = 'local_path', computerId, gitUrl, localPath }) {
     return this.rpc('repo/create', {
+      teamId,
       name,
       repoType,
       ...(repoType === 'git' ? { gitUrl } : {}),
@@ -98,10 +111,6 @@ export class ProductClient {
 
   createCredential(params) {
     return this.rpc('credential/create', params)
-  }
-
-  createCollection(params) {
-    return this.rpc('collection/create', params)
   }
 
   setPinned({ taskId, pinned }) {

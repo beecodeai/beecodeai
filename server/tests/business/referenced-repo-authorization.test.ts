@@ -118,7 +118,8 @@ describe('referenced repo write authorization', () => {
     const R = await createRepo(A.token, 'main')
     const X = await createRepo(A.token, 'private-x')
     expect(
-      (await rpc('repo/addMember', { repoId: R, userId: B.id }, A.token)).response.status,
+      (const sharedRepo = await rpc('repo/get', { id: R }, A.token)
+    await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: B.id }, A.token)).response.status,
     ).toBe(200)
     const task = await createTask(A.token, R)
     const taskId = task.body.id as number
@@ -143,7 +144,8 @@ describe('referenced repo write authorization', () => {
   it('rejects task creation whose description references an unreadable repo', async () => {
     const R = await createRepo(A.token, 'main')
     const X = await createRepo(A.token, 'private-x')
-    await rpc('repo/addMember', { repoId: R, userId: B.id }, A.token)
+    const sharedRepo = await rpc('repo/get', { id: R }, A.token)
+    await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: B.id }, A.token)
 
     const denied = await createTask(B.token, R, repoMention(X))
     expect(denied.response.status).toBe(403)
@@ -161,7 +163,8 @@ describe('referenced repo write authorization', () => {
   it('skips refs already on the task (restating by another member is not 403)', async () => {
     const R = await createRepo(A.token, 'main')
     const X = await createRepo(A.token, 'private-x')
-    await rpc('repo/addMember', { repoId: R, userId: B.id }, A.token)
+    const sharedRepo = await rpc('repo/get', { id: R }, A.token)
+    await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: B.id }, A.token)
     const task = await createTask(A.token, R, repoMention(X))
     const taskId = task.body.id as number
     expect(await taskRefs(taskId, A.token)).toEqual([X])
@@ -174,7 +177,8 @@ describe('referenced repo write authorization', () => {
   it('rejects a workflow action body referencing an unreadable repo', async () => {
     const R = await createRepo(A.token, 'main')
     const X = await createRepo(A.token, 'private-x')
-    await rpc('repo/addMember', { repoId: R, userId: B.id }, A.token)
+    const sharedRepo = await rpc('repo/get', { id: R }, A.token)
+    await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: B.id }, A.token)
     const task = await createTask(A.token, R)
     const taskId = task.body.id as number
 
@@ -208,7 +212,8 @@ describe('referenced repo write authorization', () => {
   it('re-parses repo mentions on task/update description, union without delete', async () => {
     const R = await createRepo(A.token, 'main')
     const X = await createRepo(A.token, 'private-x')
-    await rpc('repo/addMember', { repoId: R, userId: B.id }, A.token)
+    const sharedRepo = await rpc('repo/get', { id: R }, A.token)
+    await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: B.id }, A.token)
     const task = await createTask(A.token, R)
     const taskId = task.body.id as number
 
@@ -240,7 +245,8 @@ describe('referenced repo write authorization', () => {
 
     const R = await createRepo(A.token, 'main')
     const X = await createRepo(A.token, 'private-x')
-    await rpc('repo/addMember', { repoId: R, userId: B.id }, A.token)
+    const sharedRepo = await rpc('repo/get', { id: R }, A.token)
+    await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: B.id }, A.token)
     const task = await createTask(A.token, R)
     const taskId = task.body.id as number
     await target.client.query(`UPDATE "tasks" SET "agentIds" = '[1,2]'::jsonb WHERE "id" = $1`, [

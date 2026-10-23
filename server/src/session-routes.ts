@@ -23,7 +23,7 @@ import {
   encodePageCursor,
   MAX_PAGE_SIZE,
 } from './page-cursor.js'
-import { visibleRepoIds } from './repo-visibility.js'
+import { visibleTeamIds } from './repo-visibility.js'
 import { requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import type { EndReason } from './session-planner.js'
@@ -88,7 +88,7 @@ const list: RpcHandler = async (ctx, raw) => {
   const actor = await requireResourceActor(ctx)
   const isHuman = ctx.humanPrincipal !== undefined
   if (!actor.isSuperAdmin) {
-    const visible = [...(await visibleRepoIds(ctx.deps.db.orm, actor))]
+    const visible = [...(await visibleTeamIds(ctx.deps.db.orm, actor))]
     const access: SQL[] = []
     if (visible.length > 0)
       access.push(
@@ -96,7 +96,18 @@ const list: RpcHandler = async (ctx, raw) => {
           ctx.deps.db.orm
             .select({ id: tasks.id })
             .from(tasks)
-            .where(and(eq(tasks.id, sessions.taskId), inArray(tasks.repoId, visible))),
+            .where(
+              and(
+                eq(tasks.id, sessions.taskId),
+                inArray(tasks.teamId, visible),
+                notExists(
+                  ctx.deps.db.orm
+                    .select({ id: repos.id })
+                    .from(repos)
+                    .where(and(eq(repos.id, tasks.repoId), isNotNull(repos.deletedAt))),
+                ),
+              ),
+            ),
         ),
       )
     // 设备 owner 豁免仅 Human，与 assertSessionAccess(opts.human) 同一谓词。

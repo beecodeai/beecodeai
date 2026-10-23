@@ -6,7 +6,7 @@
  */
 import { Loader2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { PageHeader } from '@/components/page-header.js'
 import { PageLayout } from '@/components/page-layout.js'
 import { TaskDetailSettings } from '@/components/tasks/task-detail-settings.js'
@@ -17,7 +17,6 @@ import { errorText } from '@/lib/sdk'
 import { countTaskActivity, isTaskRunning, taskRepoLockReason } from '@/lib/task-state.js'
 import { useAgentStore } from '@/services/agent-store.js'
 import { isOutcomeUnknown } from '@/services/central-mutation.js'
-import { isVirtualCollectionId, useCollectionStore } from '@/services/collection-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
 import { useSessionStore } from '@/services/session-store.js'
 import { useTaskStore } from '@/services/task-store.js'
@@ -72,8 +71,8 @@ export function TaskFormPage() {
     isEdit && taskId !== undefined ? (state.sessionIdsByTask[taskId]?.length ?? 0) : 0,
   )
 
-  const activeCollectionId = useCollectionStore((state) => state.activeCollectionId)
-  const collections = useCollectionStore((state) => state.collections)
+  const [searchParams] = useSearchParams()
+  const requestedTeamId = Number(searchParams.get('team') ?? 0)
 
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -110,11 +109,6 @@ export function TaskFormPage() {
     void fetchSessions(taskId)
   }, [isEdit, taskId, fetchSessions])
 
-  const activeCollection = useMemo(
-    () => collections.find((collection) => collection.id === activeCollectionId),
-    [collections, activeCollectionId],
-  )
-
   // 代码库：只有「从未开始」（开放、无 Agent、从未有过会话）可改；加载完成前不放开。
   const needsSessions = isEdit && !!task && task.status === 'open' && !isTaskRunning(task)
   const hasSessions = sessionsLoaded && sessionCount > 0
@@ -129,16 +123,12 @@ export function TaskFormPage() {
     return taskRepoLockReason(task, hasSessions) ?? undefined
   }, [isEdit, task, repoEditable, needsSessions, sessionsLoaded, sessionsError, hasSessions])
 
-  // 创建：按当前清单类型收窄可选库。
+  // 创建：从团队进入时只列该团队的库；编辑时任务不能跨团队换库（S1 合同）。
   const availableRepos = useMemo(() => {
-    const narrowed = isVirtualCollectionId(activeCollectionId)
-      ? repos.filter((repo) => repo.pinnedAt != null)
-      : !activeCollection || activeCollection.repoIds.length === 0
-        ? []
-        : repos.filter((repo) => activeCollection.repoIds.includes(repo.id))
-    // 平铺的库统一置顶优先；清单没收窄出候选库时，候选总数少就直接平铺
+    const teamId = isEdit ? (task?.teamId ?? requestedTeamId) : requestedTeamId
+    const narrowed = teamId > 0 ? repos.filter((repo) => repo.teamId === teamId) : repos
     return resolveTiledRepos(narrowed, repos)
-  }, [repos, activeCollectionId, activeCollection])
+  }, [repos, isEdit, task?.teamId, requestedTeamId])
 
   const repoName = useRepoStore((state) => (task ? state.getRepo(task.repoId)?.name : null))
   const activity = eventsForTask ? countTaskActivity(eventsForTask) : null

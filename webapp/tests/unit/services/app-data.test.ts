@@ -4,7 +4,7 @@ const mocks = vi.hoisted(() => ({
   fetchComputers: vi.fn(),
   fetchAgents: vi.fn(),
   fetchRepos: vi.fn(),
-  fetchCollections: vi.fn(),
+  fetchTeams: vi.fn(),
   fetchProviders: vi.fn(),
   fetchUsers: vi.fn(),
   refreshTaskLists: vi.fn(),
@@ -41,17 +41,17 @@ vi.mock('@/services/repo-store.js', () => ({
     setState: mocks.resetStore,
   },
 }))
-vi.mock('@/services/collection-store.js', () => ({
-  DEFAULT_COLLECTION_ID: 1,
-  MINE_COLLECTION_ID: -2,
-  useCollectionStore: {
+vi.mock('@/services/team-store.js', () => ({
+  DEFAULT_TEAM_ID: 1,
+  MINE_TEAM_ID: -2,
+  useTeamStore: {
     getState: () => ({
-      collections: [{ id: 1, repoIds: [] }],
-      activeCollectionId: 1,
-      fetchCollections: mocks.fetchCollections,
+      teams: [{ id: 1 }],
+      activeTeamId: 1,
+      fetchTeams: mocks.fetchTeams,
       resetSelection: mocks.resetSelection,
     }),
-    getInitialState: () => ({ store: 'collection' }),
+    getInitialState: () => ({ store: 'team' }),
     setState: mocks.resetStore,
   },
 }))

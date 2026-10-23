@@ -17,10 +17,10 @@ import { isPrivilegedExecutorTask } from './privileged-executor.js'
 import { recurringCursor } from './recurrence.js'
 import { closeTaskAndChainRecurring, triggerRecurringOccurrence } from './recurring-task.js'
 import {
-  canUseRepo,
+  canReadTeam,
   type RepoReadActor,
-  repoMemberUserIds,
   resolveReferencedRepoIds,
+  teamMemberUserIds,
 } from './repo-visibility.js'
 import {
   isParentExecutorOf,
@@ -381,7 +381,7 @@ const taskUpdate: RpcHandler = async (ctx, raw) => {
         await assertAllowedTaskAgentIds(tx, {
           actor,
           // repo 在同一次保存内变更时，候选按变更后的库判定（v2 §6）。
-          repoId: input.repoId ?? current.repoId,
+          teamId: current.teamId,
           // 存量 recurringAgentIds 允许保留（不因历史值不再属于候选而挡住周期编辑），
           // 新增值仍受候选集限制。
           memberIds: [...current.agentIds, ...current.pausedAgentIds, ...current.recurringAgentIds],
@@ -488,7 +488,7 @@ const taskLifecycle =
             .where(eq(repos.id, current.repoId))
             .limit(1)
           if (!repo || repo.deletedAt !== null) {
-            const memberIds = await repoMemberUserIds(tx, current.repoId)
+            const memberIds = await teamMemberUserIds(tx, Number(current.teamId))
             if (actor.isSuperAdmin || (author.type === 'user' && memberIds.has(actor.userId)))
               throw new RpcError('RepoDeleted', '该代码库已删除，请先更换代码库后再重开')
           }
@@ -497,13 +497,13 @@ const taskLifecycle =
         if (!actor.isSuperAdmin) {
           let allowed = false
           if (author.type === 'user') {
-            allowed = await canUseRepo(tx, actor, Number(current.repoId))
+            allowed = await canReadTeam(tx, actor, Number(current.teamId))
           } else {
             const authorTask =
               author.taskId === null ? undefined : (await lockTaskRows(tx, [author.taskId]))[0]
             if (isParentExecutorOf(author, authorTask, current)) allowed = true
             else if (
-              (await canUseRepo(tx, actor, Number(current.repoId))) &&
+              (await canReadTeam(tx, actor, Number(current.teamId))) &&
               (await isPrivilegedExecutorByOrm(ctx.deps.db.orm, author))
             )
               allowed = true

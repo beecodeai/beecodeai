@@ -17,7 +17,7 @@ import {
   resolvePullRequestUrl,
 } from './pull-request-contract.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
-import { canUseRepo } from './repo-visibility.js'
+import { canReadTeam } from './repo-visibility.js'
 import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { type ResourceActor, requireResourceActor } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -426,7 +426,7 @@ async function assertTaskMergeAccess(
   actor: ResourceActor,
 ): Promise<void> {
   const author = await resolveRequestAuthor(ctx)
-  const member = await canUseRepo(ctx.deps.db.orm, actor, Number(task.repoId))
+  const member = await canReadTeam(ctx.deps.db.orm, actor, Number(task.teamId))
   if (author.type !== 'agent') {
     if (!member) throw new RpcError('PermissionDenied', '你没有权限合并该变更')
     return

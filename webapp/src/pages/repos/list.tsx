@@ -14,6 +14,7 @@ import { Button } from '@/components/ui'
 import { repoMatchesQuery, repoSourceLabel, sortReposByPinned } from '@/lib/repo-source'
 import type { RepoType } from '@/lib/schemas/repos-api'
 import { useRepoStore } from '@/services/repo-store'
+import { useTeamStore } from '@/services/team-store'
 
 const TYPE_ICON_COLOR: Record<RepoType, string> = {
   git: '#4DB6AC',
@@ -29,16 +30,36 @@ function RepoTypeIcon({ type }: { type: RepoType }) {
 export function ReposList() {
   const navigate = useNavigate()
   const { repos, loading, error, fetchRepos } = useRepoStore()
+  const teams = useTeamStore((state) => state.teams)
+  const fetchTeams = useTeamStore((state) => state.fetchTeams)
   const [query, setQuery] = useState('')
 
   useEffect(() => {
     fetchRepos()
-  }, [fetchRepos])
+    void fetchTeams()
+  }, [fetchRepos, fetchTeams])
 
   const items = useMemo(
     () => sortReposByPinned(repos).filter((repo) => repoMatchesQuery(repo, query)),
     [repos, query],
   )
+  const groups = useMemo(() => {
+    const byTeam = new Map<number, typeof items>()
+    for (const repo of items) {
+      const list = byTeam.get(repo.teamId) ?? []
+      list.push(repo)
+      byTeam.set(repo.teamId, list)
+    }
+    const known = teams.map((team) => ({
+      id: team.id,
+      name: team.name,
+      items: byTeam.get(team.id) ?? [],
+    }))
+    const unknown = [...byTeam.entries()]
+      .filter(([teamId]) => !teams.some((team) => team.id === teamId))
+      .map(([teamId, list]) => ({ id: teamId, name: '未知团队', items: list }))
+    return [...known, ...unknown].filter((group) => group.items.length > 0)
+  }, [items, teams])
 
   return (
     <PageLayout>
@@ -109,35 +130,51 @@ export function ReposList() {
             </p>
           </div>
         ) : (
-          <div className="animate-page-enter divide-y divide-border">
-            {items.map((repo) => (
-              <button
-                type="button"
-                key={repo.id}
-                onClick={() => navigate(`/repos/${repo.id}`)}
-                className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors active:bg-muted/50"
-              >
-                <span className="shrink-0" style={{ color: TYPE_ICON_COLOR[repo.repoType] }}>
-                  <RepoTypeIcon type={repo.repoType} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <span className="text-scroll text-[17px] font-medium text-foreground">
-                      {repo.name}
+          <div className="animate-page-enter">
+            {groups.map((group) => (
+              <section key={group.id}>
+                <div className="flex items-center justify-between bg-muted/40 px-4 py-1.5">
+                  <span className="text-[12px] font-medium text-muted-foreground">
+                    {group.name} · {group.items.length}
+                  </span>
+                  <button
+                    type="button"
+                    className="text-[12px] text-primary"
+                    onClick={() => navigate(`/repos/create?team=${group.id}`)}
+                  >
+                    添加
+                  </button>
+                </div>
+                {group.items.map((repo) => (
+                  <button
+                    type="button"
+                    key={repo.id}
+                    onClick={() => navigate(`/repos/${repo.id}`)}
+                    className="flex w-full items-center gap-3 border-b border-border px-4 py-3 text-left transition-colors active:bg-muted/50"
+                  >
+                    <span className="shrink-0" style={{ color: TYPE_ICON_COLOR[repo.repoType] }}>
+                      <RepoTypeIcon type={repo.repoType} />
                     </span>
-                    {repo.pinnedAt !== null && (
-                      <Pin
-                        size={13}
-                        aria-label="已置顶"
-                        className="shrink-0 fill-current text-primary"
-                      />
-                    )}
-                  </span>
-                  <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-muted-foreground">
-                    {repoSourceLabel(repo)}
-                  </span>
-                </span>
-              </button>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="text-scroll text-[17px] font-medium text-foreground">
+                          {repo.name}
+                        </span>
+                        {repo.pinnedAt !== null && (
+                          <Pin
+                            size={13}
+                            aria-label="已置顶"
+                            className="shrink-0 fill-current text-primary"
+                          />
+                        )}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[13px] leading-[18px] text-muted-foreground">
+                        {repoSourceLabel(repo)}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              </section>
             ))}
           </div>
         )}

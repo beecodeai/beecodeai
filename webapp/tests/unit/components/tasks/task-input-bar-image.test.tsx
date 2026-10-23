@@ -1275,16 +1275,7 @@ describe('TaskInputBar — @ 候选（新建 / 停用 / 电脑删除）', () => 
     // Computer 属于别人，只能走「代码库共享」分支
     useComputerStore.setState({ computers: [liveComputer(99)] })
     useAgentStore.setState({ agents: [agentResponse(2, 'Gamma', 1)] as never })
-    useRepoStore.setState({
-      repos: [
-        {
-          id: 1,
-          name: '共享代码库',
-          agents: [{ agentId: 2, name: 'Gamma', computerId: 1, status: 'active' }],
-        },
-      ],
-    } as never)
-    render(<AgentHarness task={NO_MEMBER_TASK} />)
+    render(<AgentHarness task={{ ...NO_MEMBER_TASK, teamAgentIds: [2] }} />)
     fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
     expect(screen.getByRole('button', { name: '引用 Gamma' })).toBeInTheDocument()
   })
@@ -1292,16 +1283,7 @@ describe('TaskInputBar — @ 候选（新建 / 停用 / 电脑删除）', () => 
   it('代码库共享智能体其 Computer 已删 → 不可 @', () => {
     useComputerStore.setState({ computers: [] })
     useAgentStore.setState({ agents: [agentResponse(2, 'Gamma', 1)] as never })
-    useRepoStore.setState({
-      repos: [
-        {
-          id: 1,
-          name: '共享代码库',
-          agents: [{ agentId: 2, name: 'Gamma', computerId: 1, status: 'unavailable' }],
-        },
-      ],
-    } as never)
-    render(<AgentHarness task={NO_MEMBER_TASK} />)
+    render(<AgentHarness task={{ ...NO_MEMBER_TASK, teamAgentIds: [2] }} />)
     fireEvent.click(screen.getByRole('button', { name: '@ 成员' }))
     expect(screen.queryByRole('button', { name: '引用 Gamma' })).not.toBeInTheDocument()
   })

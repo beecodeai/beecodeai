@@ -264,7 +264,8 @@ describe('attachment ownership', () => {
 
   it('keeps first-wins and cross-task reference for attached attachments', async () => {
     const repoId = await ensureRepo(tokenA)
-    await rpc('repo/addMember', { repoId, userId: userB }, tokenA)
+    const sharedRepo = await rpc('repo/get', { id: repoId }, tokenA)
+    await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: userB }, tokenA)
     const first = (await rpc('task/create', { repoId, title: 'First' }, tokenA)).body
     const attached = await upload(
       formFor('owned.png', [4, 5, 6], first.id as number),
@@ -425,7 +426,8 @@ describe('attachment ownership', () => {
 
   it('rechecks attachment ownership when a ticket is used after the reader leaves the repo', async () => {
     const repoId = await ensureRepo(tokenA)
-    await rpc('repo/addMember', { repoId, userId: userB }, tokenA)
+    const sharedRepo = await rpc('repo/get', { id: repoId }, tokenA)
+    await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: userB }, tokenA)
     const task = (await rpc('task/create', { repoId, title: 'Revoke' }, tokenA)).body as {
       id: number
     }
@@ -438,7 +440,8 @@ describe('attachment ownership', () => {
       .accessPath as string
     expect((await fetch(base + path)).status).toBe(200)
 
-    await rpc('repo/removeMember', { repoId, userId: userB }, tokenA)
+    const removedRepo = await rpc('repo/get', { id: repoId }, tokenA)
+    await rpc('team/removeMember', { teamId: removedRepo.body.teamId, userId: userB }, tokenA)
     clearRepoVisibilityCache(userB)
 
     // 创建者 B 被移出库后不可读（createdByUserId 不是独立读路径）；
@@ -581,7 +584,8 @@ describe('attachment ownership', () => {
     expect((await agentUpload(memberComputer, memberSession, task.id)).status).toBe(200)
 
     // 库成员（非 owner）可上传；非成员该任务不存在时仍 404
-    await rpc('repo/addMember', { repoId, userId: userB }, tokenA)
+    const sharedRepo = await rpc('repo/get', { id: repoId }, tokenA)
+    await rpc('team/addMember', { teamId: sharedRepo.body.teamId, userId: userB }, tokenA)
     clearRepoVisibilityCache(userB)
     expect((await upload(formFor('member.png', [1], task.id), humanHeaders(tokenB))).status).toBe(
       200,

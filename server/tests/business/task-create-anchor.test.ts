@@ -40,7 +40,7 @@ beforeEach(async () => {
     `INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,$$A$$,1,$$claude$$,1,1),(2,$$B$$,1,$$claude$$,1,1),(3,$$D$$,1,$$claude$$,1,1)`,
   )
   await target.client.query(
-    `INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES (1,$$Repo$$,$$git$$,$$https://github.com/acme/repo.git$$,1,1,1)`,
+    `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,$$Repo$$,$$git$$,$$https://github.com/acme/repo.git$$,1,1)`,
   )
   await target.client.query(
     `INSERT INTO "tasks" ("id","repoId","title","status","parentTaskId","agentIds","executorAgentId","reviewerAgentId","workflowStage","privilegedMode","createdAt","updatedAt") VALUES (1,1,$$Source$$,$$open$$,NULL,$$[1,2]$$::jsonb,1,2,$$discussing$$,false,1,1),(2,1,$$Other$$,$$open$$,NULL,$$[2]$$::jsonb,2,2,$$discussing$$,false,1,1)`,

@@ -20,11 +20,6 @@ export type {
   UpdateAgentParams,
 } from './agents-api'
 export type {
-  CollectionResponse,
-  CreateCollectionParams,
-  UpdateCollectionParams,
-} from './collections-api'
-export type {
   CommentResponse,
   CreateCommentParams,
   CreateCommentResponse,
@@ -32,7 +27,6 @@ export type {
 export type {
   CreateRepoParams,
   RepoListResponse,
-  RepoMemberRole,
   RepoResponse,
   UpdateRepoParams,
 } from './repos-api'
@@ -46,3 +40,17 @@ export type {
   TaskResponse,
   UpdateTaskParams,
 } from './tasks-api'
+export type {
+  AddTeamAgentParams,
+  AddTeamMemberParams,
+  CreateTeamParams,
+  RemoveTeamAgentParams,
+  RemoveTeamMemberParams,
+  TeamAgent,
+  TeamBase,
+  TeamListResponse,
+  TeamMember,
+  TeamOwner,
+  TeamResponse,
+  UpdateTeamParams,
+} from './teams-api'

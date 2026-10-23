@@ -15,7 +15,6 @@ import { AttachmentModule } from './modules/attachment.js'
 import { AuditModule } from './modules/audit.js'
 import { AuthModule } from './modules/auth.js'
 import { CodeBuddyModule } from './modules/codebuddy.js'
-import { CollectionModule } from './modules/collection.js'
 import { CommentModule } from './modules/comment.js'
 import { ComputerModule } from './modules/computer.js'
 import { CredentialModule } from './modules/credential.js'
@@ -31,6 +30,7 @@ import { SearchModule } from './modules/search.js'
 import { ServerModule } from './modules/server.js'
 import { SessionModule } from './modules/session.js'
 import { TaskModule } from './modules/task.js'
+import { TeamModule } from './modules/team.js'
 import { UsageModule } from './modules/usage.js'
 import { UserModule } from './modules/user.js'
 import { WorkfileModule } from './modules/workfile.js'
@@ -90,7 +90,7 @@ export class SdkClient {
   readonly repo: RepoModule
   readonly task: TaskModule
   readonly comment: CommentModule
-  readonly collection: CollectionModule
+  readonly team: TeamModule
   readonly credential: CredentialModule
   readonly pullRequest: PullRequestModule
   readonly usage: UsageModule
@@ -140,7 +140,7 @@ export class SdkClient {
     this.repo = new RepoModule(http)
     this.task = new TaskModule(http)
     this.comment = new CommentModule(http)
-    this.collection = new CollectionModule(http)
+    this.team = new TeamModule(http)
     this.credential = new CredentialModule(http)
     this.pullRequest = new PullRequestModule(http)
     this.usage = new UsageModule(http)

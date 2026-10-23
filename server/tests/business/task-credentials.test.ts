@@ -46,19 +46,18 @@ beforeEach(async () => {
     ['A', 'claude'],
   )
   await target.client.query(
-    `INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES (1,$1,$2,$3,$4,1,1),(2,$5,$2,$6,$4,1,1)`,
+    `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1),(2,$4,$2,$5,1,1)`,
     [
       'Repo1',
       'git',
       'https://github.com/acme/r1.git',
-      ownerId,
       'Repo2',
       'https://github.com/acme/r2.git',
     ],
   )
   await target.client.query(
-    `INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","deletedAt","createdAt","updatedAt") VALUES (3,$1,$2,$3,$4,1,1,1)`,
-    ['Repo3', 'git', 'https://github.com/acme/r3.git', ownerId],
+    `INSERT INTO "repos" ("id","name","repoType","gitUrl","deletedAt","createdAt","updatedAt") VALUES (3,$1,$2,$3,1,1,1)`,
+    ['Repo3', 'git', 'https://github.com/acme/r3.git'],
   )
   await target.client.query(
     `INSERT INTO "credentials" ("id","name","description","instructions","envText","ownerUserId","repoId","taskId","deletedAt","createdAt","updatedAt") VALUES

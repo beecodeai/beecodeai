@@ -7,7 +7,7 @@ import { agents, attachments, computers, repos, taskEvents, tasks } from './db/s
 import { extractAttachmentRefs } from './markdown-attachments.js'
 import { extractMentions } from './markdown-mentions.js'
 import { enrichPullRequestLinks } from './pull-request-links.js'
-import { canUseRepo, isRepoOwnerCandidate, resolveRepoReadActor } from './repo-visibility.js'
+import { canReadTeam, isTaskOwnerCandidate, resolveRepoReadActor } from './repo-visibility.js'
 import { isParentExecutorOf, resolveRequestAuthor } from './request-author-context.js'
 import { assertTaskAccess } from './resource-access.js'
 import { RpcError, type RpcHandler } from './rpc.js'
@@ -230,7 +230,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         const agentById = new Map(mentionedAgents.map((agent) => [agent.id, agent]))
         await assertAllowedTaskAgentIds(tx, {
           actor: accessActor,
-          repoId: current.repoId,
+          teamId: current.teamId,
           memberIds: [...current.agentIds, ...current.pausedAgentIds],
           agentIds: mentionedAgents.map((agent) => agent.id),
         })
@@ -271,7 +271,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         const agentById = new Map(assignedAgents.map((agent) => [agent.id, agent]))
         await assertAllowedTaskAgentIds(tx, {
           actor: accessActor,
-          repoId: current.repoId,
+          teamId: current.teamId,
           memberIds: [...current.agentIds, ...current.pausedAgentIds],
           agentIds: assignedAgents.map((agent) => agent.id),
         })
@@ -316,7 +316,7 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
         current.status === 'open' &&
         current.ownerUserId === null &&
         ownerCandidateUserId !== undefined &&
-        (await isRepoOwnerCandidate(tx, Number(current.repoId), ownerCandidateUserId))
+        (await isTaskOwnerCandidate(tx, Number(current.teamId), ownerCandidateUserId))
       ) {
         await tx
           .update(tasks)
@@ -416,8 +416,8 @@ const commentCreate: RpcHandler = async (ctx, raw) => {
       if (childEventParentTaskId !== null) wakeTaskIds.add(childEventParentTaskId)
       for (const relatedTaskId of mentions.taskIds) {
         if (relatedTaskId === input.taskId || !taskById.has(relatedTaskId)) continue
-        // @任务：跨库只在自己也能访问的库写反链（决策 7 / Boss 211022）。
-        if (!(await canUseRepo(tx, accessActor, Number(taskById.get(relatedTaskId)!.repoId))))
+        // @任务：跨团队只在自己也能访问的团队写反链（决策 7 / Boss 211022）。
+        if (!(await canReadTeam(tx, accessActor, Number(taskById.get(relatedTaskId)!.teamId))))
           continue
         for (const [taskId, otherTaskId] of [
           [input.taskId, relatedTaskId],

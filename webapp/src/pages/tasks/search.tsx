@@ -4,50 +4,45 @@ import { useNavigate } from 'react-router'
 import { SearchResultCard } from '@/components/tasks/search-result-card'
 import { SearchScopeDrawer } from '@/components/tasks/search-scope-drawer'
 import { Button, Input } from '@/components/ui'
-import { DEFAULT_COLLECTION_ID, useCollectionStore } from '@/services/collection-store'
-import { useRepoStore } from '@/services/repo-store'
 import { useSearchStore } from '@/services/search-store'
+import { DEFAULT_TEAM_ID, useTeamStore } from '@/services/team-store'
 
 export function TaskSearch() {
   const navigate = useNavigate()
   const listRef = useRef<HTMLDivElement>(null)
   const restoredScrollTopRef = useRef(useSearchStore.getState().scrollTop)
   const [scopeOpen, setScopeOpen] = useState(false)
-  const repos = useRepoStore((state) => state.repos)
-  const collections = useCollectionStore((state) => state.collections)
-  const activeCollectionId = useCollectionStore((state) => state.activeCollectionId)
+  const teams = useTeamStore((state) => state.teams)
+  const activeTeamId = useTeamStore((state) => state.activeTeamId)
   const search = useSearchStore()
 
   const initialScope = useMemo(() => {
-    const collection = collections.find((item) => item.id === activeCollectionId)
-    const allRepoIds = repos.map((repo) => repo.id)
+    const team = teams.find((item) => item.id === activeTeamId)
+    const allTeamIds = teams.map((item) => item.id)
     return {
-      repoIds:
-        !collection || collection.id === DEFAULT_COLLECTION_ID || collection.repoIds.length === 0
-          ? allRepoIds
-          : collection.repoIds,
-      label: collection?.name ?? '全部任务',
+      teamIds: !team || team.id === DEFAULT_TEAM_ID ? allTeamIds : [team.id],
+      label: team?.name ?? '全部任务',
     }
-  }, [activeCollectionId, collections, repos])
+  }, [activeTeamId, teams])
 
   useEffect(() => {
-    if (repos.length === 0) return
-    search.initializeScope(initialScope.repoIds, initialScope.label)
-  }, [initialScope, repos.length, search.initializeScope])
+    if (teams.length === 0) return
+    search.initializeScope(initialScope.teamIds, initialScope.label)
+  }, [initialScope, teams.length, search.initializeScope])
 
   useLayoutEffect(() => {
     if (listRef.current) listRef.current.scrollTop = restoredScrollTopRef.current
   }, [])
 
   async function submit() {
-    if (!search.draftQuery.trim() || search.repoIds.length === 0) return
+    if (!search.draftQuery.trim() || search.teamIds.length === 0) return
     listRef.current?.scrollTo({ top: 0 })
     await search.submit()
   }
 
-  function searchAllRepos() {
-    const allRepoIds = repos.map((repo) => repo.id)
-    void search.applyFilters(allRepoIds, '全部任务', search.timeFilter)
+  function searchAllTeams() {
+    const allTeamIds = teams.map((team) => team.id)
+    void search.applyFilters(allTeamIds, '全部任务', search.timeFilter)
   }
 
   return (
@@ -104,7 +99,7 @@ export function TaskSearch() {
           <Button
             type="submit"
             size="lg"
-            disabled={!search.draftQuery.trim() || search.repoIds.length === 0 || search.loading}
+            disabled={!search.draftQuery.trim() || search.teamIds.length === 0 || search.loading}
           >
             搜索
           </Button>
@@ -134,9 +129,9 @@ export function TaskSearch() {
           <div className="flex flex-col items-center gap-3 px-6 py-20 text-center">
             <SearchX size={36} className="text-muted-foreground/50" />
             <p className="text-sm text-muted-foreground">没有找到相关任务</p>
-            {search.repoIds.length < repos.length && (
-              <Button variant="outline" size="sm" onClick={searchAllRepos}>
-                在全部代码库中搜索
+            {search.teamIds.length < teams.length && (
+              <Button variant="outline" size="sm" onClick={searchAllTeams}>
+                在全部团队中搜索
               </Button>
             )}
           </div>
@@ -183,13 +178,12 @@ export function TaskSearch() {
       <SearchScopeDrawer
         open={scopeOpen}
         onOpenChange={setScopeOpen}
-        collections={collections}
-        repos={repos}
-        repoIds={search.repoIds}
+        teams={teams}
+        teamIds={search.teamIds}
         scopeLabel={search.scopeLabel || initialScope.label}
         timeFilter={search.timeFilter}
-        onApply={(repoIds, label, timeFilter) =>
-          void search.applyFilters(repoIds, label, timeFilter)
+        onApply={(teamIds, label, timeFilter) =>
+          void search.applyFilters(teamIds, label, timeFilter)
         }
       />
     </div>

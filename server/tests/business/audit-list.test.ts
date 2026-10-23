@@ -43,8 +43,8 @@ beforeEach(async () => {
   superId = await userIdByLabel('audit-super')
   memberId = await userIdByLabel('audit-member')
   await target.client.query(
-    'INSERT INTO "repos" ("id","ownerUserId","name","repoType","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1),(2,$4,$5,$3,1,1)',
-    [superId, 'Super Repo', 'git', memberId, 'Member Repo'],
+    'INSERT INTO "repos" ("id","name","repoType","teamId","createdAt","updatedAt") VALUES (1,$1,$2,(SELECT "id" FROM "teams" WHERE "ownerUserId"=$3 AND "name" LIKE \'personal-%\' ORDER BY "id" LIMIT 1),1,1),(2,$4,$2,(SELECT "id" FROM "teams" WHERE "ownerUserId"=$5 AND "name" LIKE \'personal-%\' ORDER BY "id" LIMIT 1),1,1)',
+    ['Super Repo', 'git', superId, 'Member Repo', memberId],
   )
   await target.client.query(
     'INSERT INTO "computers" ("id","ownerUserId","name","computerToken","createdAt","updatedAt") VALUES (1,$1,$2,$3,1,1),(2,$4,$5,$6,1,1)',

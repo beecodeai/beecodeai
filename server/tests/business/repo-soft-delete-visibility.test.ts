@@ -129,7 +129,7 @@ beforeEach(async () => {
   const address = server.address()
   if (!address || typeof address === 'string') throw new Error('missing address')
   base = `http://127.0.0.1:${address.port}`
-  await rpc('repo/addMember', { repoId: 1, userId: B.id }, A.token)
+  await rpc('team/addMember', { teamId: 1, userId: B.id }, A.token)
   clearRepoVisibilityCache()
 })
 

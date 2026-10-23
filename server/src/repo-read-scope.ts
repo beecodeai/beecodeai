@@ -2,7 +2,7 @@ import { objectNotFound } from './business-shared.js'
 import type { SERVER_METHODS } from './methods.js'
 import {
   canReadRepo,
-  isSystemTestRepoType,
+  canReadTeam,
   repoExists,
   repoPermissionDenied,
   resolveRepoReadActor,
@@ -50,12 +50,16 @@ export const REPO_READ_SCOPE = {
   'codebuddy/authStart': { kind: 'none' },
   'codebuddy/authStatus': { kind: 'none' },
   'attachment/get': { kind: 'none' },
-  'collection/create': { kind: 'none' },
-  'collection/delete': { kind: 'none' },
-  'collection/get': { kind: 'none' },
-  'collection/list': { kind: 'none' },
-  'collection/update': { kind: 'none' },
   'comment/create': { kind: 'none' },
+  'team/create': { kind: 'none' },
+  'team/list': { kind: 'none' },
+  'team/get': { kind: 'none' },
+  'team/update': { kind: 'none' },
+  'team/delete': { kind: 'none' },
+  'team/addMember': { kind: 'none' },
+  'team/removeMember': { kind: 'none' },
+  'team/addAgent': { kind: 'none' },
+  'team/removeAgent': { kind: 'none' },
   'computer/create': { kind: 'none' },
   'computer/delete': { kind: 'none' },
   'computer/get': { kind: 'none' },
@@ -122,15 +126,11 @@ export const REPO_READ_SCOPE = {
   'pullRequest/merge': { kind: 'none' },
   'pullRequest/resolveLinks': { kind: 'none' },
   'pullRequest/view': { kind: 'none' },
-  'repo/addAgent': { kind: 'none' },
-  'repo/addMember': { kind: 'none' },
   'repo/create': { kind: 'none' },
   'repo/delete': { kind: 'none' },
   'repo/get': { kind: 'repo', param: 'id' },
   'repo/list': { kind: 'query-filtered' },
-  'repo/removeAgent': { kind: 'none' },
   'repo/removeCredentialShare': { kind: 'none' },
-  'repo/removeMember': { kind: 'none' },
   'repo/setCredentialAutoMaterialize': { kind: 'none' },
   'repo/setPinned': { kind: 'repo', param: 'id' },
   'repo/update': { kind: 'none' },
@@ -218,8 +218,8 @@ export async function assertRepoReadScope(
   if (taskId === undefined) return
   const target = await taskReadTarget(ctx.deps.db.orm, taskId)
   if (!target) return
-  if (target.repoDeleted) objectNotFound('task', taskId)
-  // systemTest 自检库没有 owner/成员（system-test-repo.ts），与会话 RPC 的 allowSystemTest 同一豁免。
-  if (isSystemTestRepoType(target.repoType)) return
-  if (!(await canReadRepo(ctx.deps.db.orm, actor, target.repoId))) repoPermissionDenied()
+  if (target.repoDeleted || target.teamDeleted) objectNotFound('task', taskId)
+  // system 团队是隐藏自检域：与会话 RPC 的 allowSystemTest 同一豁免。
+  if (target.teamIsSystem) return
+  if (!(await canReadTeam(ctx.deps.db.orm, actor, target.teamId))) repoPermissionDenied()
 }

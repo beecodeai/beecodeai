@@ -286,7 +286,11 @@ describe('task parent relationship', () => {
     )
     expect(Number(noLinks.n)).toBe(0)
 
-    await rpcAs(otherToken, 'repo/addMember', { repoId: repoB.body.id, userId: humanId })
+    const sharedRepo = await rpcAs(otherToken, 'repo/get', { id: repoB.body.id })
+    await rpcAs(otherToken, 'team/addMember', {
+      teamId: sharedRepo.body.teamId,
+      userId: humanId,
+    })
     const second = await rpc('comment/create', { taskId: aTask.id, content: mention })
     expect(second.response.status).toBe(200)
     const related = (await rpc('task/get', { id: aTask.id })).body.relatedIds as number[]

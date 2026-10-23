@@ -147,8 +147,8 @@ describe('legacy center API behavior', () => {
 
   it('uses legacy Credential Summary/Detail shapes and createdAt-desc ordering', async () => {
     await target.client.query(`
-      INSERT INTO "repos" ("id","ownerUserId","name","repoType","gitUrl","createdAt","updatedAt") VALUES
-        (1,1,'Fixture repo','git','git@example.com:fixture.git',1,1);
+      INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES
+        (1,'Fixture repo','git','git@example.com:fixture.git',1,1);
       INSERT INTO "credentials" ("id","name","description","instructions","envText","repoId","createdAt","updatedAt") VALUES
         (4,'Older','','','',1,10,10),
         (5,'Newer','','','TOKEN=x',1,20,20);
@@ -493,11 +493,11 @@ describe('legacy center API behavior', () => {
   it('filters task lists and projects only Markdown AST credential/repo mentions on create', async () => {
     const repo = await createGitRepo('repo')
     await target.client.query(
-      `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","createdAt","updatedAt") VALUES (2,'Repo 2','systemTest',NULL,NULL,false,1,1)`,
+      `INSERT INTO "teams" ("id","ownerUserId","name","isSystem","createdAt","updatedAt") VALUES (2,1,'systemtest',true,1,1) ON CONFLICT DO NOTHING; INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","teamId","createdAt","updatedAt") VALUES (2,'Repo 2','systemTest',NULL,NULL,false,2,1,1)`,
     )
     // 另造 actor 可读的第三库承接 repo mention 投影断言；repo 2 保留给下方的 systemTest 断言。
     await target.client.query(
-      `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","ownerUserId","createdAt","updatedAt") VALUES (3,'Repo 3','git','git@example/three.git','main',false,1,1,1)`,
+      `INSERT INTO "repos" ("id","name","repoType","gitUrl","branch","allowInitScript","createdAt","updatedAt") VALUES (3,'Repo 3','git','git@example/three.git','main',false,1,1)`,
     )
     // 统一 mention 校验要求被引用的凭证真实存在
     await target.client.query(

@@ -112,9 +112,11 @@ async function createRepoAs(token: string, name: string): Promise<number> {
 
 /** userB 需要读/操作 userA 的库时，先由负责人把 B 加为成员（43700 起非成员读被拒）。 */
 async function shareRepoWithB(repoId: number): Promise<void> {
-  const added = await rpcAs(userA.token, 'repo/addMember', { repoId, userId: userB.id })
+  const repo = await rpcAs(userA.token, 'repo/get', { id: repoId })
+  const teamId = Number(repo.body.teamId)
+  const added = await rpcAs(userA.token, 'team/addMember', { teamId, userId: userB.id })
   if (added.response.status !== 200)
-    throw new Error(`repo/addMember failed: ${added.response.status}`)
+    throw new Error(`team/addMember failed: ${added.response.status}`)
 }
 
 async function createTaskAs(
@@ -726,7 +728,11 @@ describe('task collaboration (S1)', () => {
   it('Agent 跨任务为子任务加入 Agent 时继承来源任务负责人', async () => {
     const repoId = await createRepoAs(userA.token, 'collab-inherit')
     await shareRepoWithB(repoId)
-    const addAgentRes = await rpcAs(userB.token, 'repo/addAgent', { repoId, agentId: 2 })
+    const repoView = await rpcAs(userB.token, 'repo/get', { id: repoId })
+    const addAgentRes = await rpcAs(userB.token, 'team/addAgent', {
+      teamId: repoView.body.teamId,
+      agentId: 2,
+    })
     expect(addAgentRes.response.status).toBe(200)
 
     // 父任务：负责人 userA；agent 1（电脑 A）为执行者
@@ -948,7 +954,11 @@ describe('AUTH-04 owner repo visibility', () => {
     await shareRepoWithB(repoId)
     const task = await createTaskAs(userA.token, repoId, 'T', mentionUser(userB.id, 'B'))
     await rpcAs(userA.token, 'task/close', { id: task.id })
-    const removed = await rpcAs(userA.token, 'repo/removeMember', { repoId, userId: userB.id })
+    const repoForRemove = await rpcAs(userA.token, 'repo/get', { id: repoId })
+    const removed = await rpcAs(userA.token, 'team/removeMember', {
+      teamId: repoForRemove.body.teamId,
+      userId: userB.id,
+    })
     expect(removed.response.status).toBe(200)
     const [before] = await target.query<{ ownerUserId: number | null }>(
       'SELECT "ownerUserId" FROM "tasks" WHERE "id"=$1',
@@ -1023,7 +1033,11 @@ describe('D1 owner access revoked', () => {
       if (event.type === 'task.updated') refreshed.push(event.taskId)
     })
     try {
-      const removed = await rpcAs(userA.token, 'repo/removeMember', { repoId, userId: userB.id })
+      const repoForRemove = await rpcAs(userA.token, 'repo/get', { id: repoId })
+      const removed = await rpcAs(userA.token, 'team/removeMember', {
+        teamId: repoForRemove.body.teamId,
+        userId: userB.id,
+      })
       expect(removed.response.status).toBe(200)
     } finally {
       unsubscribe()
@@ -1032,7 +1046,11 @@ describe('D1 owner access revoked', () => {
     expect(refreshed).toContain(taskId)
     expect(await ownerFlag(userA.token, taskId)).toBe(true)
 
-    const reAdded = await rpcAs(userA.token, 'repo/addMember', { repoId, userId: userB.id })
+    const reRepo = await rpcAs(userA.token, 'repo/get', { id: repoId })
+    const reAdded = await rpcAs(userA.token, 'team/addMember', {
+      teamId: reRepo.body.teamId,
+      userId: userB.id,
+    })
     expect(reAdded.response.status).toBe(200)
     expect(await ownerFlag(userA.token, taskId)).toBe(false)
   })
@@ -1078,7 +1096,11 @@ describe('D1 owner access revoked', () => {
     const noOwnerGet = await rpcAs(userA.token, 'task/get', { id: Number(noOwner.id) })
     expect(noOwnerGet.body.ownerAccessDenied).toBe(false)
 
-    await rpcAs(userA.token, 'repo/removeMember', { repoId, userId: userB.id })
+    const repoForRemove = await rpcAs(userA.token, 'repo/get', { id: repoId })
+    await rpcAs(userA.token, 'team/removeMember', {
+      teamId: repoForRemove.body.teamId,
+      userId: userB.id,
+    })
     expect(await ownerFlag(userA.token, taskId)).toBe(true)
 
     const transferred = await rpcAs(userA.token, 'task/setOwner', { id: taskId, userId: userA.id })

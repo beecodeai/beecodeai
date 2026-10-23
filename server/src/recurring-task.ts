@@ -68,6 +68,7 @@ export async function closeTaskAndChainRecurring(
     .insert(tasks)
     .values({
       repoId: task.repoId,
+      teamId: task.teamId,
       title: task.title,
       description: task.description,
       status: 'open',

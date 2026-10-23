@@ -83,7 +83,7 @@ export interface SearchSystem {
   stop(): Promise<void>
   search(input: {
     query: string
-    repoIds?: number[]
+    teamIds?: number[]
     createdAtFrom?: number
     createdAtTo?: number
     offset: number
@@ -105,6 +105,7 @@ export interface SearchIndexClient {
   bulkProgress(indexUid: string): Promise<MeilisearchBulkProgress | null>
   createIndex(indexUid: string): Promise<number>
   updateSettings(indexUid: string): Promise<number>
+  sampleDocument(): Promise<Record<string, unknown> | null>
   swapIndexes(first: string, second: string): Promise<number>
   deleteIndex(indexUid: string): Promise<number>
   indexExists(indexUid: string): Promise<boolean>
@@ -126,6 +127,14 @@ export class SearchService implements SearchSystem {
   private started = false
   private running: Promise<void> | null = null
   private activeIndex = false
+  /** 索引结构检查失败后的下次重试时间；null = 当前无需重试。 */
+  private schemaRetryAt: number | null = null
+  /** 最近一次 settings/sample 检查是否失败；health 必须可见，不能静默 normal。 */
+  private schemaError = false
+  /** 本次配置下已成功完成一次 settings/sample 检查；避免每个 tick 都打 Meilisearch。 */
+  private schemaChecked = false
+  /** 已因“最新重建失败”触发过恢复重建的 rebuild id，避免每个 tick 反复建。 */
+  private schemaRecoveryRebuildId: number | null = null
   /** 同一次重建的最近一次 bulk 进度，用于保证只增不减。 */
   private lastBulkProgress: { rebuildId: number; value: MeilisearchBulkProgress } | null = null
   private healthSnapshot: ReturnType<SearchSystem['health']> = {
@@ -205,6 +214,10 @@ export class SearchService implements SearchSystem {
         : null
       this.activeIndex = false
     }
+    this.schemaChecked = false
+    this.schemaError = false
+    this.schemaRetryAt = null
+    this.schemaRecoveryRebuildId = null
     this.settingsSignature = signature
     return true
   }
@@ -276,6 +289,11 @@ export class SearchService implements SearchSystem {
       })
       .where(eq(searchRebuilds.status, 'running'))
     await this.probeActiveIndex()
+    this.schemaRetryAt = null
+    this.schemaError = false
+    this.schemaChecked = false
+    this.schemaRecoveryRebuildId = null
+    await this.ensureIndexSchema()
     await this.refreshHealth()
     this.beginTimer()
     // 非阻塞消费：搜索是可降级能力，start() 不能被一次重建/慢写入拖住 Server 启动。
@@ -289,6 +307,62 @@ export class SearchService implements SearchSystem {
     await this.running
   }
 
+  /** 当前索引名下的最新一次重建（换索引名后旧名记录不影响当前状态）。 */
+  private async latestRebuild() {
+    const [row] = await this.db
+      .select()
+      .from(searchRebuilds)
+      .where(eq(searchRebuilds.indexName, this.indexName))
+      .orderBy(desc(searchRebuilds.id))
+      .limit(1)
+    return row ?? null
+  }
+
+  /**
+   * 启动/重试时检查索引结构：settings → 最新重建失败 → sample。
+   * 失败只置 degraded + nextRetryAt，不把“读不到”当空索引，也不用它触发重建。
+   * 只有“文档缺 teamId”或“当前索引最新重建失败（混合索引）”才触发重建。
+   */
+  private async ensureIndexSchema(): Promise<void> {
+    if (!this.client || !this.activeIndex) return
+    if (this.schemaChecked && !this.schemaError) return
+    if (this.schemaRetryAt !== null && this.now() < this.schemaRetryAt) return
+    try {
+      await this.client.updateSettings(this.indexName)
+      const latest = await this.latestRebuild()
+      if (latest && (latest.status === 'queued' || latest.status === 'running')) {
+        this.schemaError = false
+        this.schemaChecked = true
+        this.schemaRetryAt = null
+        return
+      }
+      if (latest?.status === 'failed') {
+        // 失败重建可能留下“部分文档有 teamId、部分没有”的混合索引；单条 sample 会误判。
+        if (this.schemaRecoveryRebuildId !== Number(latest.id)) {
+          this.schemaRecoveryRebuildId = Number(latest.id)
+          await this.requestRebuild()
+        }
+        this.schemaError = false
+        this.schemaChecked = true
+        this.schemaRetryAt = null
+        return
+      }
+      const doc = await this.client.sampleDocument()
+      if (doc && !('teamId' in doc)) await this.requestRebuild()
+      this.schemaError = false
+      this.schemaChecked = true
+      this.schemaRetryAt = null
+    } catch (error) {
+      this.schemaError = true
+      this.schemaChecked = false
+      this.schemaRetryAt = this.now() + 30_000
+      console.error('[search] index schema check failed; retry scheduled', {
+        indexName: this.indexName,
+        error,
+      })
+    }
+  }
+
   async search(input: Parameters<SearchSystem['search']>[0]): Promise<MeilisearchSearchResult> {
     if (!this.client || !this.activeIndex) throw new Error('SearchUnavailable')
     return this.client.search(input)
@@ -296,11 +370,7 @@ export class SearchService implements SearchSystem {
 
   async status(): Promise<SearchStatus> {
     const outbox = await this.outboxStatus()
-    const [rebuild] = await this.db
-      .select()
-      .from(searchRebuilds)
-      .orderBy(desc(searchRebuilds.id))
-      .limit(1)
+    const rebuild = await this.latestRebuild()
     const rebuildProgress = await this.readRebuildProgress(rebuild ?? null)
     if (!this.client)
       return {
@@ -321,13 +391,14 @@ export class SearchService implements SearchSystem {
       const meilisearch = await this.client.status()
       this.activeIndex = meilisearch.activeIndex
       const rebuilding = rebuild?.status === 'queued' || rebuild?.status === 'running'
+      const rebuildFailed = rebuild?.status === 'failed'
       const delayed = this.isDelayed(outbox.oldestPendingAt)
       return {
         state: !meilisearch.activeIndex
           ? 'unavailable'
           : rebuilding
             ? 'rebuilding'
-            : outbox.failedDocuments > 0 || delayed
+            : this.schemaError || rebuildFailed || outbox.failedDocuments > 0 || delayed
               ? 'degraded'
               : 'normal',
         meilisearch: {
@@ -407,7 +478,10 @@ export class SearchService implements SearchSystem {
       await this.refreshHealth()
       return
     }
-    if (this.activeIndex) await this.worker?.processOnce()
+    if (this.activeIndex) {
+      await this.ensureIndexSchema()
+      await this.worker?.processOnce()
+    }
     await this.refreshHealth()
   }
 
@@ -426,18 +500,19 @@ export class SearchService implements SearchSystem {
 
   private async refreshHealth(forcedState?: SearchState): Promise<void> {
     const outbox = await this.outboxStatus()
-    const [activeRebuild] = await this.db
-      .select({ id: searchRebuilds.id })
-      .from(searchRebuilds)
-      .where(sql`${searchRebuilds.status} IN ('queued', 'running')`)
-      .limit(1)
+    const latest = await this.latestRebuild()
+    const rebuilding = latest?.status === 'queued' || latest?.status === 'running'
+    const rebuildFailed = latest?.status === 'failed'
     this.healthSnapshot = {
       state:
         forcedState ??
         (this.activeIndex
-          ? activeRebuild
+          ? rebuilding
             ? 'rebuilding'
-            : outbox.failedDocuments || this.isDelayed(outbox.oldestPendingAt)
+            : this.schemaError ||
+                rebuildFailed ||
+                outbox.failedDocuments ||
+                this.isDelayed(outbox.oldestPendingAt)
               ? 'degraded'
               : 'normal'
           : 'unavailable'),

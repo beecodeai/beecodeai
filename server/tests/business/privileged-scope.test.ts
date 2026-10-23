@@ -65,11 +65,14 @@ beforeEach(async () => {
     `INSERT INTO "agents" ("id","name","computerId","runtimeType","createdAt","updatedAt") VALUES (1,'A1',1,'claude',1,1),(2,'A2',2,'claude',1,1),(3,'A3',3,'claude',1,1)`,
   )
   await target.client.query(
-    `INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","agentIds","createdAt","updatedAt") VALUES (1,'repo-one','git','https://github.com/acme/one.git',$1,'[1,2,3]'::jsonb,1,1),(2,'repo-two','git','https://github.com/acme/two.git',$2,'[3]'::jsonb,1,1)`,
+    `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES (1,'repo-one','git','https://github.com/acme/one.git',1,1),(2,'repo-two','git','https://github.com/acme/two.git',1,1)`,
     [u2, u3],
   )
   await target.client.query(
-    `INSERT INTO "repoMembers" ("repoId","userId","role","createdAt","updatedAt") VALUES (1,$1,'member',1,1),(1,$2,'member',1,1)`,
+    `UPDATE "teams" SET "agentIds"='[1,2,3]'::jsonb WHERE "id"=(SELECT "teamId" FROM "repos" WHERE "id"=1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "teamMembers" ("teamId","userId","role","createdAt","updatedAt") VALUES ((SELECT "teamId" FROM "repos" WHERE "id"=1),$1,'member',1,1),((SELECT "teamId" FROM "repos" WHERE "id"=1),$2,'member',1,1)`,
     [u1, u3],
   )
   await target.client.query(

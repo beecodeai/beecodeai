@@ -121,9 +121,15 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
         return Response.json({ id: 4 + calls.filter(([p]) => p.endsWith('/modelProvider/create')).length, name: body.name })
       if (pathname.endsWith('/agent/create'))
         return Response.json({ id: calls.filter(([p]) => p.endsWith('/agent/create')).length, ...body })
+      if (pathname.endsWith('/team/create'))
+        return Response.json({
+          id: 29 + calls.filter(([p]) => p.endsWith('/team/create')).length,
+          ...body,
+        })
+      if (pathname.endsWith('/team/addAgent'))
+        return Response.json({ teamId: body.teamId, agentId: body.agentId, added: true })
       if (pathname.endsWith('/repo/create')) return Response.json({ id: 9, ...body })
       if (pathname.endsWith('/credential/create')) return Response.json({ id: 20, ...body })
-      if (pathname.endsWith('/collection/create')) return Response.json({ id: 21, ...body })
       if (pathname.endsWith('/task/create')) return Response.json({ id: 12, ...body })
       if (pathname.endsWith('/task/setPinned'))
         return Response.json({ id: body.id })
@@ -152,8 +158,8 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     repoId: 9,
     repoIds: { main: 9, github: 9, gitee: 9, scp: 9, empty: 9 },
     credentialId: 20,
-    collectionId: 21,
-    bigCollectionId: 21,
+    teamId: 30,
+    teamIds: { main: 30, second: 31 },
     taskId: 12,
     taskIds: { primary: 12, backlog: 12, pinned: 12, closed: 12 },
   })
@@ -164,6 +170,19 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     'agent/create', 'agent/create', 'agent/create', 'agent/create', 'agent/create',
     'agent/create', 'agent/create', 'agent/create', 'agent/create', 'agent/create',
     'agent/create',
+    'team/create',
+    'team/create',
+    'team/addAgent',
+    'team/addAgent',
+    'team/addAgent',
+    'team/addAgent',
+    'team/addAgent',
+    'team/addAgent',
+    'team/addAgent',
+    'team/addAgent',
+    'team/addAgent',
+    'team/addAgent',
+    'team/addAgent',
     'repo/create',
     'repo/setPinned',
     'repo/create',
@@ -171,8 +190,6 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
     'repo/create',
     'repo/create',
     'credential/create',
-    'collection/create',
-    'collection/create',
     'task/create',
     'comment/create',
     'task/create',
@@ -188,8 +205,6 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
   const credentialCall = calls.find(([pathname]) => pathname.endsWith('/credential/create'))[1]
   assert.equal(credentialCall.repoId, 9)
   assert.equal(credentialCall.name, '验收演示凭证')
-  const collectionCall = calls.find(([pathname]) => pathname.endsWith('/collection/create'))[1]
-  assert.deepEqual(collectionCall.repoIds, [9])
   const pinnedCall = calls.find(([pathname]) => pathname.endsWith('/task/setPinned'))[1]
   assert.equal(pinnedCall.pinned, true)
   const closeCall = calls.find(([pathname]) => pathname.endsWith('/task/close'))[1]
@@ -216,6 +231,7 @@ test('seedManualAcceptance creates all Providers and Runtime Agents plus the exa
   assert.notEqual(deepSeekHarness.providerId, codeBuddy.providerId)
   assert.notEqual(deepSeekHarness.modelId, codeBuddy.modelId)
   assert.deepEqual(calls.find(([pathname]) => pathname.endsWith('/repo/create'))[1], {
+    teamId: 30,
     name: '验收代码库',
     repoType: 'local_path',
     computerId: 3,
@@ -261,9 +277,15 @@ test('seedManualAcceptance output never contains provider values', async () => {
         return Response.json({ id: 5, ...body })
       if (pathname.endsWith('/agent/create'))
         return Response.json({ id: calls.filter(([p]) => p.endsWith('/agent/create')).length, ...body })
+      if (pathname.endsWith('/team/create'))
+        return Response.json({
+          id: 29 + calls.filter(([p]) => p.endsWith('/team/create')).length,
+          ...body,
+        })
+      if (pathname.endsWith('/team/addAgent'))
+        return Response.json({ teamId: body.teamId, agentId: body.agentId, added: true })
       if (pathname.endsWith('/repo/create')) return Response.json({ id: 9, ...body })
       if (pathname.endsWith('/credential/create')) return Response.json({ id: 20, ...body })
-      if (pathname.endsWith('/collection/create')) return Response.json({ id: 21, ...body })
       if (pathname.endsWith('/task/create')) return Response.json({ id: 12, ...body })
       if (pathname.endsWith('/task/setPinned'))
         return Response.json({ id: body.id })

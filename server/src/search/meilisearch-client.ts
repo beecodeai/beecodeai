@@ -49,7 +49,7 @@ function bulkStepLabel(progress: BatchProgress | null | undefined): string | nul
 
 export type MeilisearchHit = {
   taskId: number
-  repoId: number
+  teamId: number
   kind: 'task' | 'event' | 'attachment'
   _formatted: { title?: string; content?: string }
 }
@@ -96,7 +96,7 @@ export class MeilisearchClient {
 
   async search(input: {
     query: string
-    repoIds?: number[]
+    teamIds?: number[]
     createdAtFrom?: number
     createdAtTo?: number
     offset: number
@@ -104,7 +104,7 @@ export class MeilisearchClient {
     highlightEnd: string
   }): Promise<MeilisearchSearchResult> {
     const filters = [
-      ...(input.repoIds ? [`repoId IN [${input.repoIds.join(', ')}]`] : []),
+      ...(input.teamIds ? [`teamId IN [${input.teamIds.join(', ')}]`] : []),
       ...(input.createdAtFrom === undefined
         ? []
         : [`createdAt >= ${input.createdAtFrom}`, `createdAt <= ${input.createdAtTo}`]),
@@ -115,7 +115,7 @@ export class MeilisearchClient {
       offset: input.offset,
       limit: 10,
       matchingStrategy: 'all',
-      attributesToRetrieve: ['taskId', 'repoId', 'kind'],
+      attributesToRetrieve: ['taskId', 'teamId', 'kind'],
       attributesToCrop: ['title:30', 'content:5'],
       attributesToHighlight: ['title', 'content'],
       cropMarker: '…',
@@ -257,12 +257,21 @@ export class MeilisearchClient {
       method: 'PATCH',
       body: JSON.stringify({
         searchableAttributes: ['title', 'content'],
-        filterableAttributes: ['repoId', 'createdAt'],
+        filterableAttributes: ['teamId', 'createdAt'],
         distinctAttribute: 'taskId',
         pagination: { maxTotalHits: 5_000 },
         typoTolerance: { disableOnNumbers: true },
       }),
     })
+  }
+
+  /** 取一条文档用于探测索引结构；索引为空返回 null，读取失败向上抛（不静默当空）。 */
+  async sampleDocument(): Promise<Record<string, unknown> | null> {
+    const result = await this.request<{ results?: Array<Record<string, unknown>> }>(
+      `/indexes/${encodeURIComponent(this.index)}/documents?limit=1`,
+      { method: 'GET' },
+    )
+    return result.results?.[0] ?? null
   }
 
   async swapIndexes(first: string, second: string): Promise<number> {

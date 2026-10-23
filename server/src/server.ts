@@ -18,7 +18,6 @@ import { createRouter } from './router-setup.js'
 import { createSecretBox } from './secret-box.js'
 import { assertSecretCanaries } from './secret-canary.js'
 import { readServerDeployment } from './server-deployment.js'
-import { ensureSystemTestRepo } from './system-test-repo.js'
 import { DEFAULT_TASK_TTL_SECONDS } from './task-cleanup-routes.js'
 import { createStreamUpgradeHandler } from './ws-stream.js'
 import { attachUpgradeDispatcher } from './ws-upgrade.js'
@@ -66,7 +65,6 @@ export class BeeCodeAIServer {
     const secretBox = createSecretBox()
     this.database = await openDatabase(this.config.databaseUrl)
     try {
-      await ensureSystemTestRepo(this.database.orm)
       // 密文健康检查：每张涉及表取一个密文深解，错钥/坏密文即启动失败、容器 unhealthy。
       // 明文迁移不在启动路径。
       await assertSecretCanaries(this.database.orm, secretBox)

@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { registerAgentRoutes } from '../../src/agent-routes.js'
-import { registerCollectionRoutes } from '../../src/collection-routes.js'
 import { registerComputerRoutes } from '../../src/computer-routes.js'
 import { registerCredentialRoutes } from '../../src/credential-routes.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
 import { registerProviderRoutes } from '../../src/provider-routes.js'
 import { registerRepoRoutes } from '../../src/repo-routes.js'
+import { registerTeamRoutes } from '../../src/team-routes.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
 import { createSecretBox } from '../../src/secret-box.js'
-import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
+import { createTestDatabase, seedTestTeamDefaults, type TestDatabase } from '../fixtures/postgres.js'
 
 const handlers = new Map<string, RpcHandler>()
 for (const register of [
@@ -16,7 +16,7 @@ for (const register of [
   registerProviderRoutes,
   registerCredentialRoutes,
   registerRepoRoutes,
-  registerCollectionRoutes,
+  registerTeamRoutes,
   registerAgentRoutes,
 ])
   register((method, handler) => handlers.set(method, handler))
@@ -34,6 +34,7 @@ async function rpc(method: string, params: Record<string, unknown> = {}) {
 beforeAll(async () => {
   target = await createTestDatabase('beecodeai_t541_resources')
   database = await openDatabase(target.appUrl)
+  await seedTestTeamDefaults(database)
   ctx = {
     deps: {
       db: database,
@@ -72,7 +73,9 @@ describe('resource routes on PostgreSQL', () => {
       models: [{ id: 'model-a[1m]' }],
     })
 
+    const team = await rpc('team/create', { name: 'Resource team' })
     const repo = await rpc('repo/create', {
+      teamId: team.id,
       name: 'Resource repo',
       repoType: 'git',
       computerId,
@@ -97,12 +100,6 @@ describe('resource routes on PostgreSQL', () => {
       enabled: true,
     })
     expect((await rpc('repo/get', { id: repo.id })).credentialIds).toEqual([credential.id])
-
-    const collection = await rpc('collection/create', {
-      name: 'Resource collection',
-      repoIds: [repo.id, repo.id],
-    })
-    expect(collection.repoIds).toEqual([repo.id])
 
     const agent = await rpc('agent/create', {
       name: 'Resource agent',
@@ -129,8 +126,9 @@ it('resolves request authors and creates the singleton system-test repo with Dri
     computerId: computer.computerId,
     runtimeType: 'claude',
   })
-  const repoId = await ensureSystemTestRepo(database.orm)
-  expect(await ensureSystemTestRepo(database.orm)).toBe(repoId)
+  const system = await ensureSystemTestRepo(database.orm)
+  expect(await ensureSystemTestRepo(database.orm)).toEqual(system)
+  const repoId = system.repoId
   const [task] = await database.orm
     .insert((await import('../../src/db/schema.js')).tasks)
     .values({

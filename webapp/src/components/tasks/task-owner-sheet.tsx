@@ -7,24 +7,23 @@
 import { type PickerItem, PickerModal } from '@/components/picker-modal'
 import type { HumanUser } from '@/lib/sdk/modules/auth'
 import { cn } from '@/lib/utils'
-import type { RepoConfig } from '@/services/repo-store'
-
-/** 与 server isRepoOwnerCandidate 同义：active ∧（超管 ∨ 库负责人 ∨ 库成员）。 */
-export function isRepoVisibleHuman(user: HumanUser, repo: RepoConfig | undefined): boolean {
+/** 与 server isTaskOwnerCandidate 同义：active ∧（超管 ∨ 团队成员）。 */
+export function isTeamVisibleHuman(
+  user: HumanUser,
+  memberUserIds: readonly number[] | undefined,
+): boolean {
   if (user.status !== 'active') return false
   if (user.isSuperAdmin) return true
-  if (!repo) return false
-  if (repo.ownerUserId === user.id) return true
-  return repo.members.some((member) => member.userId === user.id)
+  return memberUserIds?.includes(user.id) === true
 }
 
-/** 可转交的候选人：可见该 Repo 且不是当前负责人（同屏不出现两个同一人）。 */
+/** 可转交的候选人：可见该团队且不是当前负责人（同屏不出现两个同一人）。 */
 export function selectOwnerCandidates(
   users: HumanUser[],
-  repo: RepoConfig | undefined,
+  memberUserIds: readonly number[] | undefined,
   ownerUserId: number | null,
 ): HumanUser[] {
-  return users.filter((user) => user.id !== ownerUserId && isRepoVisibleHuman(user, repo))
+  return users.filter((user) => user.id !== ownerUserId && isTeamVisibleHuman(user, memberUserIds))
 }
 
 interface TaskOwnerSheetProps {

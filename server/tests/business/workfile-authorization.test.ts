@@ -143,7 +143,7 @@ async function insertAgent(computerId: number, name: string) {
 
 async function insertRepo(ownerUserId: number) {
   const row = await target.one<{ id: number }>(
-    `INSERT INTO "repos" ("name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES ($1,'git',$2,$3,1,1) RETURNING "id"`,
+    `INSERT INTO "repos" ("name","repoType","gitUrl","teamId","createdAt","updatedAt") VALUES ($1,'git',$2,(SELECT "id" FROM "teams" WHERE "ownerUserId"=$3 AND "name" LIKE 'personal-%' ORDER BY "id" LIMIT 1),1,1) RETURNING "id"`,
     ['Workfile repo', 'https://github.com/acme/workfile.git', ownerUserId],
   )
   return Number(row!.id)

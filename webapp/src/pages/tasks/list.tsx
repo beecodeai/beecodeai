@@ -47,15 +47,11 @@ import { onStatus } from '@/services/agent-client'
 import { useAgentStore } from '@/services/agent-store'
 import { refreshAppData } from '@/services/app-data'
 import { useBackupStatusStore } from '@/services/backup-status-store'
-import {
-  DEFAULT_COLLECTION_ID,
-  MINE_COLLECTION_ID,
-  useCollectionStore,
-} from '@/services/collection-store'
 import { useComputerStore } from '@/services/computer-store'
 import { useRepoStore } from '@/services/repo-store'
 import { useSearchStore } from '@/services/search-store'
 import { useTaskStore } from '@/services/task-store'
+import { DEFAULT_TEAM_ID, MINE_TEAM_ID, useTeamStore } from '@/services/team-store'
 import { getTriggerErrorMessage } from '@/utils/trigger-error.js'
 import { aggregateComputerHealth } from './system-health'
 
@@ -174,10 +170,10 @@ export function TaskList() {
     [myComputers.computers, healthByComputerId, connectionStatus],
   )
 
-  const collections = useCollectionStore((s) => s.collections)
-  const activeCollectionId = useCollectionStore((s) => s.activeCollectionId)
-  const setActiveCollection = useCollectionStore((s) => s.setActiveCollection)
-  const getCollectionTaskCount = useCollectionStore((s) => s.getCollectionTaskCount)
+  const teams = useTeamStore((s) => s.teams)
+  const activeTeamId = useTeamStore((s) => s.activeTeamId)
+  const setActiveTeam = useTeamStore((s) => s.setActiveTeam)
+  const getTeamTaskCount = useTeamStore((s) => s.getTeamTaskCount)
   const runtime = useAppRuntime()
   const currentUserId = runtime.user?.id
   const { copy, copied } = useClipboard()
@@ -227,13 +223,13 @@ export function TaskList() {
   const loadMoreClosedTasks = useTaskStore((s) => s.loadMoreClosedTasks)
   const loadClosedTasks = useTaskStore((s) => s.loadClosedTasks)
   const resetClosedTasks = useTaskStore((s) => s.resetClosedTasks)
-  const activeCollection = collections.find((c) => c.id === activeCollectionId)
+  const activeTeam = teams.find((c) => c.id === activeTeamId)
   // 首屏加载中：显示加载态，不把「加载中」渲染成「我的任务为空」。
   const showInitialLoading = taskLoading && !hasLoadedTasks
-  const activeCollectionName = activeCollection?.name ?? '全部任务'
+  const activeTeamName = activeTeam?.name ?? '全部任务'
 
   // The entity/index subscriptions above make this recompute only when the visible Task set changes.
-  const grouped = getGroupedTasks(activeCollectionId, undefined, collections, currentUserId)
+  const grouped = getGroupedTasks(activeTeamId, undefined, teams, currentUserId)
   const canCreateTask = repos.length > 0 && agents.length > 0
   const hasTasks =
     grouped.pinned.length > 0 ||
@@ -243,31 +239,31 @@ export function TaskList() {
     closedTotal > 0
   // 不能创建任务时由 SetupGuide 承担空态；能创建时列表自己显示「暂无任务」，避免两层叠加。
 
-  // 激活清单变化即失效 closed 缓存：覆盖 handleSelectCollection，也覆盖 collection-store
-  // 自身自动切换 activeCollectionId（删除/重拉清单）而不经过本函数的情况。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: activeCollectionId 只作失效触发器，effect 内不直接消费；删掉会丢「切换清单后已关闭任务仍是旧缓存」的失效路径。
+  // 激活清单变化即失效 closed 缓存：覆盖 handleSelectTeam，也覆盖 team-store
+  // 自身自动切换 activeTeamId（删除/重拉清单）而不经过本函数的情况。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: activeTeamId 只作失效触发器，effect 内不直接消费；删掉会丢「切换清单后已关闭任务仍是旧缓存」的失效路径。
   useEffect(() => {
     resetClosedTasks()
-  }, [activeCollectionId, resetClosedTasks])
+  }, [activeTeamId, resetClosedTasks])
 
-  const handleSelectCollection = useCallback(
+  const handleSelectTeam = useCallback(
     (id: number) => {
       setDrawerOpen(false)
-      if (id === activeCollectionId) return
+      if (id === activeTeamId) return
       // 切换清单 = 纯客户端：只切激活清单、重置 closed 缓存，重新分组渲染；不发网络请求。
-      setActiveCollection(id)
+      setActiveTeam(id)
       resetClosedTasks()
     },
-    [activeCollectionId, resetClosedTasks, setActiveCollection],
+    [activeTeamId, resetClosedTasks, setActiveTeam],
   )
 
   const handleLoadClosed = useCallback(() => {
-    if (!closedLoaded && !closedLoading) void loadClosedTasks({ collectionId: activeCollectionId })
-  }, [activeCollectionId, closedLoaded, closedLoading, loadClosedTasks])
+    if (!closedLoaded && !closedLoading) void loadClosedTasks({ teamId: activeTeamId })
+  }, [activeTeamId, closedLoaded, closedLoading, loadClosedTasks])
 
   const handleRetryClosed = useCallback(() => {
-    void loadClosedTasks({ collectionId: activeCollectionId })
-  }, [activeCollectionId, loadClosedTasks])
+    void loadClosedTasks({ teamId: activeTeamId })
+  }, [activeTeamId, loadClosedTasks])
 
   const handleTrigger = useCallback(
     async (taskId: number) => {
@@ -312,7 +308,7 @@ ${errorDetail || '无详细信息'}`
                   type="button"
                   className="flex items-center gap-1 hover:opacity-80 transition-opacity"
                 >
-                  <h1 className="text-[18px] font-bold text-foreground">{activeCollectionName}</h1>
+                  <h1 className="text-[18px] font-bold text-foreground">{activeTeamName}</h1>
                   <ChevronDown size={18} className="text-muted-foreground" />
                 </button>
               </DrawerTrigger>
@@ -320,15 +316,15 @@ ${errorDetail || '无详细信息'}`
                 <DrawerTitle className="sr-only">切换清单</DrawerTitle>
                 <DrawerDescription className="sr-only">选择一个清单查看对应任务</DrawerDescription>
                 <div className="min-h-0 flex-1 overflow-auto">
-                  {collections.map((collection) => {
-                    const count = getCollectionTaskCount(collection.id, taskById, currentUserId)
-                    const isActive = collection.id === activeCollectionId
+                  {teams.map((team) => {
+                    const count = getTeamTaskCount(team.id, taskById, currentUserId)
+                    const isActive = team.id === activeTeamId
                     return (
                       <button
                         type="button"
-                        key={collection.id}
+                        key={team.id}
                         className="flex items-center justify-between w-full px-4 py-3 text-left hover:bg-accent transition-colors"
-                        onClick={() => handleSelectCollection(collection.id)}
+                        onClick={() => handleSelectTeam(team.id)}
                       >
                         <div className="flex items-center gap-3">
                           {isActive ? (
@@ -341,7 +337,7 @@ ${errorDetail || '无详细信息'}`
                               isActive ? 'font-semibold text-foreground' : 'text-foreground'
                             }
                           >
-                            {collection.name}
+                            {team.name}
                           </span>
                         </div>
                         <span className="text-sm text-muted-foreground">{count}</span>
@@ -355,7 +351,7 @@ ${errorDetail || '无详细信息'}`
                     className="w-full"
                     onClick={() => {
                       setDrawerOpen(false)
-                      navigate('/collections/create')
+                      navigate('/teams/create')
                     }}
                   >
                     <Plus size={16} className="mr-2" />
@@ -418,6 +414,44 @@ ${errorDetail || '无详细信息'}`
             )}
           </div>
         </div>
+      </div>
+
+      {/* 团队 chip：横滑，只算未关闭；＋ 新建团队 */}
+      <div className="sticky top-[57px] z-10 flex gap-2 overflow-x-auto border-b border-border bg-background px-4 py-2">
+        {[
+          { id: MINE_TEAM_ID, name: '我的' },
+          { id: DEFAULT_TEAM_ID, name: '全部任务' },
+          ...teams,
+        ].map((chip) => {
+          const isActive = chip.id === activeTeamId
+          const count = getTeamTaskCount(chip.id, taskById, currentUserId)
+          return (
+            <button
+              type="button"
+              key={chip.id}
+              aria-pressed={isActive}
+              onClick={() => handleSelectTeam(chip.id)}
+              className={`flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[13px] ${
+                isActive
+                  ? 'bg-primary font-medium text-primary-foreground'
+                  : 'bg-muted text-foreground'
+              }`}
+            >
+              <span>{chip.name}</span>
+              <span className={isActive ? 'text-primary-foreground/80' : 'text-muted-foreground'}>
+                {count}
+              </span>
+            </button>
+          )
+        })}
+        <button
+          type="button"
+          aria-label="创建团队"
+          onClick={() => navigate('/teams/create')}
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"
+        >
+          <Plus size={16} />
+        </button>
       </div>
 
       {/* 内容区 */}
@@ -540,7 +574,7 @@ ${errorDetail || '无详细信息'}`
                   />
                   {/* closed 未加载前不显示数字（0 会误导）；展开后为服务端 total。 */}
                   <TaskGroup
-                    key={activeCollectionId}
+                    key={activeTeamId}
                     title="已关闭"
                     count={closedLoaded ? closedTotal : undefined}
                     tasks={grouped.closed}
@@ -569,15 +603,15 @@ ${errorDetail || '无详细信息'}`
                         <p className="text-muted-foreground text-sm">
                           {!closedLoaded
                             ? '暂无进行中的任务，可展开「已关闭」查看历史'
-                            : activeCollectionId === MINE_COLLECTION_ID
+                            : activeTeamId === MINE_TEAM_ID
                               ? '我的任务为空'
                               : '暂无任务'}
                         </p>
-                        {activeCollectionId === MINE_COLLECTION_ID ? (
+                        {activeTeamId === MINE_TEAM_ID ? (
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => handleSelectCollection(DEFAULT_COLLECTION_ID)}
+                            onClick={() => handleSelectTeam(DEFAULT_TEAM_ID)}
                           >
                             查看全部任务
                           </Button>

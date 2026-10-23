@@ -1,5 +1,4 @@
 import { useAgentStore } from '@/services/agent-store.js'
-import { useCollectionStore } from '@/services/collection-store.js'
 import { useComputerStore } from '@/services/computer-store.js'
 import { useCredentialStore } from '@/services/credential-store.js'
 import { useModelPerformanceStore } from '@/services/model-performance-store.js'
@@ -7,6 +6,7 @@ import { useProviderStore } from '@/services/provider-store.js'
 import { useRepoStore } from '@/services/repo-store.js'
 import { useSessionStore } from '@/services/session-store.js'
 import { useTaskStore } from '@/services/task-store.js'
+import { useTeamStore } from '@/services/team-store.js'
 import { useUsageStore } from '@/services/usage-store.js'
 import { useUserStore } from '@/services/user-store.js'
 
@@ -18,7 +18,7 @@ function resetStores(): void {
   useComputerStore.getState().reset()
   useAgentStore.setState(useAgentStore.getInitialState(), true)
   useRepoStore.setState(useRepoStore.getInitialState(), true)
-  useCollectionStore.setState(useCollectionStore.getInitialState(), true)
+  useTeamStore.setState(useTeamStore.getInitialState(), true)
   useCredentialStore.getState().reset()
   useProviderStore.setState(useProviderStore.getInitialState(), true)
   useTaskStore.setState(useTaskStore.getInitialState(), true)
@@ -53,7 +53,7 @@ async function refresh(generation: number): Promise<void> {
     useComputerStore.getState().fetchComputers(options),
     useAgentStore.getState().fetchAgents(options),
     useRepoStore.getState().fetchRepos(options),
-    useCollectionStore.getState().fetchCollections(options),
+    useTeamStore.getState().fetchTeams(options),
     useProviderStore.getState().fetchProviders(options),
     useUserStore.getState().fetchUsers(options),
   ])
@@ -86,6 +86,6 @@ export function refreshAppData(): Promise<void> {
 export function clearAppData(): void {
   dataGeneration += 1
   resetStores()
-  // 清单选择是账号级状态：除重置 store 外，还要清掉 localStorage 里的 activeCollectionId。
-  useCollectionStore.getState().resetSelection()
+  // 团队选择是账号级状态：除重置 store 外，还要清掉 localStorage 里的 activeTeamId。
+  useTeamStore.getState().resetSelection()
 }

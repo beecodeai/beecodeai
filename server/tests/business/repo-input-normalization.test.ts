@@ -10,7 +10,7 @@ import { HumanSessionRevocations } from '../../src/human-session-revocations.js'
 import { registerRepoRoutes } from '../../src/repo-routes.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
 import { TaskEventPublisher } from '../../src/task-event-publisher.js'
-import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
+import { createTestDatabase, seedTestTeamDefaults, type TestDatabase } from '../fixtures/postgres.js'
 
 const handlers = new Map<string, RpcHandler>()
 registerRepoRoutes((method, handler) => handlers.set(method, handler))
@@ -145,6 +145,7 @@ const validBranches = [
 beforeAll(async () => {
   target = await createTestDatabase('beecodeai_t43918_repo_input')
   database = await openDatabase(target.appUrl)
+  await seedTestTeamDefaults(database)
   const [user] = await database.orm
     .insert(users)
     .values({

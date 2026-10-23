@@ -16,10 +16,9 @@ import {
   Pin,
   Save,
   Trash2,
-  Users,
 } from 'lucide-react'
 import { type ElementType, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router'
+import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { toast } from 'sonner'
 import { DeletionImpactList } from '@/components/deletion-impact-list'
 import { PageFooter } from '@/components/page-footer'
@@ -49,6 +48,7 @@ import { useComputerStore } from '@/services/computer-store'
 import { tasksAffectedByRepo } from '@/services/deletion-impact'
 import { type RepoConfig, useRepoStore } from '@/services/repo-store'
 import { useTaskStore } from '@/services/task-store'
+import { useTeamStore } from '@/services/team-store'
 import { parsePositiveIdParam } from '@/utils/task-id'
 import { RepoSetupField } from './repo-setup-fields'
 import { useRepoOwnedCredentials } from './use-repo-credentials'
@@ -68,7 +68,12 @@ export function RepoForm() {
   const taskById = useTaskStore((state) => state.taskById)
   const refreshTaskLists = useTaskStore((state) => state.refreshTaskLists)
   const repo = isEdit ? repos.find((r) => r.id === id) : undefined
+  const teams = useTeamStore((state) => state.teams)
+  const fetchTeams = useTeamStore((state) => state.fetchTeams)
+  const [searchParams] = useSearchParams()
+  const requestedTeamId = Number(searchParams.get('team') ?? 0)
 
+  const [teamId, setTeamId] = useState<number>(() => repo?.teamId ?? requestedTeamId ?? 0)
   const [repoType, setRepoType] = useState<RepoType>(() => repo?.repoType ?? 'git')
   const [name, setName] = useState(() => repo?.name ?? '')
   const [description, setDescription] = useState(() => repo?.description ?? '')
@@ -153,8 +158,17 @@ export function RepoForm() {
   }, [computers.length, fetchComputers])
 
   useEffect(() => {
+    if (teams.length === 0) void fetchTeams()
+  }, [teams.length, fetchTeams])
+
+  useEffect(() => {
+    if (teamId === 0 && teams.length > 0) setTeamId(requestedTeamId || teams[0]!.id)
+  }, [requestedTeamId, teamId, teams])
+
+  useEffect(() => {
     if (repo && hydratedRepoId.current !== repo.id) {
       hydratedRepoId.current = repo.id
+      setTeamId(repo.teamId)
       setRepoType(repo.repoType)
       setName(repo.name)
       setDescription(repo.description ?? '')
@@ -178,10 +192,9 @@ export function RepoForm() {
 
   const isLocalPath = repo?.repoType === 'local_path'
   const isGit = repo?.repoType === 'git'
-  const activeAgentCount = repo?.agents.filter((agent) => agent.status === 'active').length ?? 0
-
   const canSave =
     normalizedName &&
+    teamId > 0 &&
     !nameDuplicate &&
     !saving &&
     (repoType === 'empty' ||
@@ -192,6 +205,7 @@ export function RepoForm() {
     repo === undefined
       ? false
       : name.trim() !== repo.name ||
+        teamId !== repo.teamId ||
         description !== (repo.description ?? '') ||
         (isLocalPath
           ? computerId !== repo.computerId || localPath !== (repo.localPath ?? '')
@@ -254,6 +268,7 @@ export function RepoForm() {
       setSaving(true)
 
       const base = {
+        teamId,
         name: normalizedName,
         repoType,
         description: description.trim() || undefined,
@@ -473,6 +488,28 @@ export function RepoForm() {
                 </button>
               </div>
             </FormField>
+
+            <FormField label="归属团队" required>
+              <select
+                value={teamId}
+                onChange={(event) => setTeamId(Number(event.target.value))}
+                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-[15px] text-foreground outline-none focus:border-primary"
+              >
+                {teams
+                  .filter((team) => team.canGovern)
+                  .map((team) => (
+                    <option key={team.id} value={team.id}>
+                      {team.name}
+                    </option>
+                  ))}
+              </select>
+              {isEdit && teamId !== repo?.teamId ? (
+                <p className="mt-2 text-[12px] text-amber-700">
+                  改归属会把该库全部任务（含已关闭）一起迁移；有开放任务负责人不在目标团队时会被拒绝。
+                </p>
+              ) : null}
+            </FormField>
+            <CardDivider />
 
             <FormField label="名称" required>
               <Input
@@ -795,6 +832,22 @@ export function RepoForm() {
         ) : (
           <>
             <FormCard className="mt-4">
+              <FormField label="归属团队" required>
+                <select
+                  value={teamId}
+                  onChange={(event) => setTeamId(Number(event.target.value))}
+                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-[15px] text-foreground outline-none focus:border-primary"
+                >
+                  {teams
+                    .filter((team) => team.canGovern)
+                    .map((team) => (
+                      <option key={team.id} value={team.id}>
+                        {team.name}
+                      </option>
+                    ))}
+                </select>
+              </FormField>
+              <CardDivider />
               <FormField label="名称" required>
                 <Input value={name} onChange={(event) => setName(event.target.value)} />
               </FormField>
@@ -880,10 +933,10 @@ export function RepoForm() {
             <SectionLabel>关联</SectionLabel>
             <FormCard>
               <EntryRow
-                icon={Users}
-                label="成员"
-                value={`${repo.members.length} 位用户 · ${activeAgentCount} 个智能体`}
-                onClick={() => navigate(`/repos/${repo.id}/members`)}
+                icon={Lock}
+                label="归属团队"
+                value={repo.teamName ?? '—'}
+                onClick={() => navigate(`/teams/${repo.teamId}`)}
               />
               <CardDivider />
               <EntryRow

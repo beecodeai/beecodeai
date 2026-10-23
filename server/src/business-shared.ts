@@ -3,19 +3,18 @@ import { z } from 'zod'
 import type { ServerOrm } from './db/database.js'
 import {
   agents,
-  collections,
   computers,
   credentialRepos,
   credentials,
   modelProviders,
-  repoMembers,
   repos,
-  repoUserPrefs,
   sessions,
   tasks,
+  teamMembers,
+  teams,
   users,
 } from './db/schema.js'
-import { repoMemberUserIds } from './repo-visibility.js'
+import { teamMemberUserIds } from './repo-visibility.js'
 import { RpcError, type RpcHandler } from './rpc.js'
 import './zod-locale.js'
 
@@ -49,13 +48,13 @@ export function sql(ctx: Parameters<RpcHandler>[0]): ServerOrm {
 
 const rowTables = {
   agents,
-  collections,
   computers,
   credentials,
   modelProviders,
   repos,
   sessions,
   tasks,
+  teams,
 } as const
 
 export type RowTableName = keyof typeof rowTables
@@ -90,7 +89,7 @@ export function repoRow(row: Record<string, unknown>, credentialIds: number[]) {
     throw new Error('InvalidCanonicalWorkdirCacheJson')
   return {
     id: Number(row.id),
-    ownerUserId: row.ownerUserId === null ? null : Number(row.ownerUserId),
+    teamId: Number(row.teamId),
     name: String(row.name),
     repoType: String(row.repoType),
     computerId: row.computerId === null ? null : Number(row.computerId),
@@ -102,6 +101,7 @@ export function repoRow(row: Record<string, unknown>, credentialIds: number[]) {
     allowInitScript: row.allowInitScript === true,
     initSh: row.initSh === null ? null : String(row.initSh),
     workdirCacheJson,
+    pinnedAt: row.pinnedAt == null ? null : Number(row.pinnedAt),
     credentialIds,
     deletedAt: row.deletedAt === null ? null : Number(row.deletedAt),
     createdAt: Number(row.createdAt),
@@ -138,31 +138,13 @@ export async function repoCredentialIdsMap(
   return result
 }
 
-/**
- * 当前用户对一批 repo 的置顶时间（repoUserPrefs.pinnedAt）；未置顶/无行不出现。
- * userId 为空（Agent 调用）或 repoIds 为空时返回空 Map。
- */
-export async function repoPinnedAtMap(
-  db: ServerOrm,
-  userId: number | undefined,
-  repoIds: number[],
-): Promise<Map<number, number>> {
-  const result = new Map<number, number>()
-  if (userId === undefined || repoIds.length === 0) return result
-  const rows = await db
-    .select({ repoId: repoUserPrefs.repoId, pinnedAt: repoUserPrefs.pinnedAt })
-    .from(repoUserPrefs)
-    .where(and(eq(repoUserPrefs.userId, userId), inArray(repoUserPrefs.repoId, repoIds)))
-  for (const row of rows) {
-    if (row.pinnedAt !== null) result.set(Number(row.repoId), Number(row.pinnedAt))
-  }
-  return result
-}
-
 export function taskRow(row: Record<string, unknown>) {
   return {
     id: Number(row.id),
     repoId: Number(row.repoId),
+    teamId: Number(row.teamId),
+    ...(row.teamName == null ? {} : { teamName: String(row.teamName) }),
+    ...(row.repoName == null ? {} : { repoName: String(row.repoName) }),
     title: String(row.title),
     description: String(row.description),
     status: String(row.status),
@@ -225,99 +207,110 @@ export async function assertRepo(db: ServerOrm, repoId: number) {
   return repo
 }
 
-export interface RepoOwnerOut {
+export interface TeamOwnerOut {
   userId: number
   displayName: string | null
+  email: string | null
   status: string | null
 }
 
-/** owner 只是 repos.ownerUserId 标记；指向的 user 不存在时 displayName/status 为 null（显式标记不完整）。 */
-export async function resolveRepoOwner(
+/** owner 指向的 user 不存在时 displayName/email/status 为 null（显式标记不完整）。 */
+export async function resolveTeamOwner(
   db: ServerOrm,
   ownerUserId: unknown,
-): Promise<RepoOwnerOut | null> {
+): Promise<TeamOwnerOut | null> {
   if (ownerUserId === null || ownerUserId === undefined) return null
   const userId = Number(ownerUserId)
   const [user] = await db
-    .select({ displayName: users.displayName, status: users.status })
+    .select({ displayName: users.displayName, email: users.email, status: users.status })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1)
   return {
     userId,
     displayName: user ? String(user.displayName) : null,
+    email: user ? String(user.email) : null,
     status: user ? String(user.status) : null,
   }
 }
 
-export interface RepoMemberOut {
+export interface TeamMemberOut {
   userId: number
   role: string
   displayName: string
+  email: string
   status: string
 }
 
-/** (repoId,userId) 唯一，按 maintainer 优先 → displayName 大小写不敏感 → userId 排序。 */
-export async function repoMembersByRepo(
+/** (teamId,userId) 唯一，按 maintainer 优先 → displayName 大小写不敏感 → userId 排序；不含 owner。 */
+export async function teamMembersByTeam(
   db: ServerOrm,
-  repoIds: number[],
-): Promise<Map<number, RepoMemberOut[]>> {
-  const result = new Map<number, RepoMemberOut[]>()
-  for (const repoId of repoIds) result.set(repoId, [])
-  if (repoIds.length === 0) return result
+  teamIds: number[],
+): Promise<Map<number, TeamMemberOut[]>> {
+  const result = new Map<number, TeamMemberOut[]>()
+  for (const teamId of teamIds) result.set(teamId, [])
+  if (teamIds.length === 0) return result
   const rows = await db
     .select({
-      repoId: repoMembers.repoId,
-      userId: repoMembers.userId,
-      role: repoMembers.role,
+      teamId: teamMembers.teamId,
+      userId: teamMembers.userId,
+      role: teamMembers.role,
       displayName: users.displayName,
+      email: users.email,
       status: users.status,
     })
-    .from(repoMembers)
-    .innerJoin(users, eq(users.id, repoMembers.userId))
-    .where(inArray(repoMembers.repoId, repoIds))
+    .from(teamMembers)
+    .innerJoin(users, eq(users.id, teamMembers.userId))
+    .innerJoin(teams, eq(teams.id, teamMembers.teamId))
+    .where(
+      and(
+        inArray(teamMembers.teamId, teamIds),
+        drizzleSql`${teamMembers.userId} <> ${teams.ownerUserId}`,
+      ),
+    )
     .orderBy(
-      asc(drizzleSql`CASE WHEN ${repoMembers.role} = 'maintainer' THEN 0 ELSE 1 END`),
+      asc(drizzleSql`CASE WHEN ${teamMembers.role} = 'maintainer' THEN 0 ELSE 1 END`),
       asc(drizzleSql`lower(${users.displayName})`),
-      asc(repoMembers.userId),
+      asc(teamMembers.userId),
     )
   for (const row of rows) {
-    result.get(Number(row.repoId))?.push({
+    result.get(Number(row.teamId))?.push({
       userId: Number(row.userId),
       role: String(row.role),
       displayName: String(row.displayName),
+      email: String(row.email),
       status: String(row.status),
     })
   }
   return result
 }
 
-export type RepoAgentStatus = 'active' | 'unavailable' | 'unknown'
+export type TeamAgentStatus = 'active' | 'unavailable' | 'unknown'
 
-export interface RepoAgentOut {
+export interface TeamAgentOut {
   agentId: number
   name: string | null
   computerId: number | null
-  status: RepoAgentStatus
-  /** owner 账号状态（additive）：非 active 时展示“已停用”，候选接口按此过滤。 */
+  ownerUserId: number | null
+  status: TeamAgentStatus
+  /** owner 账号状态（additive）：非 active 时展示“已停用”。 */
   ownerStatus: 'active' | 'disabled'
 }
 
 /**
- * 只返回「owner 仍是当前库成员」的 Agent（读侧过滤非成员脏数据），保留 active/unavailable。
- * 成员集合 = repos.ownerUserId ∪ repoMembers.userId，与 assertAllowedTaskAgentIds 同口径。
+ * 只返回「owner 仍是当前团队成员」的 Agent（读侧过滤历史脏数据）；保留 active/unavailable。
+ * 成员集合 = teams.ownerUserId ∪ teamMembers.userId，与 assertAllowedTaskAgentIds 同口径。
  * fail-closed：agent 行不存在（dangling）或 Computer 行缺失导致 owner 不可判 → 不返回。
- * active = agent 未软删 且 其 Computer 未软删；owner 非成员 → 直接过滤。
  */
-export async function repoAgentsByIds(
+export async function teamAgentsByIds(
   db: ServerOrm,
-  repoId: number,
+  teamId: number,
   agentIds: number[],
-): Promise<RepoAgentOut[]> {
+): Promise<TeamAgentOut[]> {
   const unique = [...new Set(agentIds)].sort((a, b) => a - b)
   if (unique.length === 0) return []
   const [memberUserIds, rows] = await Promise.all([
-    repoMemberUserIds(db, repoId),
+    teamMemberUserIds(db, teamId),
     db
       .select({
         id: agents.id,
@@ -334,7 +327,7 @@ export async function repoAgentsByIds(
       .where(inArray(agents.id, unique)),
   ])
   const rowsById = new Map(rows.map((row) => [Number(row.id), row]))
-  const result: RepoAgentOut[] = []
+  const result: TeamAgentOut[] = []
   for (const agentId of unique) {
     const row = rowsById.get(agentId)
     if (!row) continue
@@ -344,21 +337,12 @@ export async function repoAgentsByIds(
       agentId,
       name: String(row.name),
       computerId: Number(row.computerId),
+      ownerUserId: row.ownerUserId === null ? null : Number(row.ownerUserId),
       status: available ? ('active' as const) : ('unavailable' as const),
       ownerStatus: row.ownerStatus === 'active' ? ('active' as const) : ('disabled' as const),
     })
   }
   return result
-}
-
-/** 一次查询取得全部可用 Agent ID，供 repo/list 统计 active 数量，避免 per-repo count。 */
-export async function activeAgentIdSet(db: ServerOrm): Promise<Set<number>> {
-  const rows = await db
-    .select({ id: agents.id })
-    .from(agents)
-    .innerJoin(computers, eq(computers.id, agents.computerId))
-    .where(and(isNull(agents.deletedAt), isNull(computers.deletedAt)))
-  return new Set(rows.map((row) => Number(row.id)))
 }
 
 export type Register = (method: string, handler: RpcHandler) => void

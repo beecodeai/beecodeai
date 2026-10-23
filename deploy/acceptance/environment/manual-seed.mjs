@@ -2,7 +2,7 @@
  * 本地验收环境的自动播种逻辑。
  *
  * 默认用占位 Provider 播种可视化业务数据（Provider、全部 Runtime Agent、Repo、
- * Credential、Collection 与多状态示例 Task），页面打开即可查看；提供验收 env 文件时
+ * Credential 与多状态示例 Task），页面打开即可查看；提供验收 env 文件时
  * 改用真实密钥播种可运行 Session 的 Provider。
  * Provider 值只从验收 env 读取并写入环境私有文件，不进日志或返回值。
  */
@@ -170,7 +170,12 @@ export async function seedManualAcceptance({
     createdAgents.push(agent)
   }
   const [executor, reviewer] = createdAgents
+  const team = await client.createTeam({ name: '验收团队', description: '本地验收可见的团队' })
+  const secondTeam = await client.createTeam({ name: '验收第二团队', description: '多团队分组示例' })
+  for (const agent of createdAgents)
+    await client.addTeamAgent({ teamId: team.id, agentId: agent.id })
   const repo = await client.createRepo({
+    teamId: team.id,
     name: '验收代码库',
     computerId,
     localPath: fixtureRepoRoot,
@@ -187,6 +192,7 @@ export async function seedManualAcceptance({
   ]) {
     extraRepos.push(
       await client.createRepo({
+        teamId: definition.name === '验收空代码库' ? secondTeam.id : team.id,
         name: definition.name,
         repoType: definition.repoType ?? 'git',
         gitUrl: definition.gitUrl,
@@ -198,15 +204,6 @@ export async function seedManualAcceptance({
     repoId: repo.id,
     description: '本地验收用占位凭证，不含真实密钥',
     envText: 'DEMO_ACCEPTANCE_KEY=placeholder',
-  })
-  const collection = await client.createCollection({
-    name: '验收示例清单',
-    repoIds: [repo.id],
-  })
-  // 大清单：覆盖「关联多个代码库」的内联全量勾选
-  const bigCollection = await client.createCollection({
-    name: '验收多库清单',
-    repoIds: [repo.id, ...extraRepos.map((item) => item.id)],
   })
   const task = await client.createTask({ repoId: repo.id, title: taskTitle })
   await client.createComment({
@@ -282,8 +279,8 @@ export async function seedManualAcceptance({
       empty: extraRepos[3].id,
     },
     credentialId: credential.id,
-    collectionId: collection.id,
-    bigCollectionId: bigCollection.id,
+    teamId: team.id,
+    teamIds: { main: team.id, second: secondTeam.id },
     taskId: task.id,
     taskIds: {
       primary: task.id,

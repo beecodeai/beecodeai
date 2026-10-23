@@ -18,17 +18,14 @@ vi.mock('@/services/repo-store', () => ({
   useRepoStore: { getState: () => repoState },
 }))
 
-import {
-  DEFAULT_COLLECTION_ID,
-  MINE_COLLECTION_ID,
-  useCollectionStore,
-} from '@/services/collection-store'
 import { useTaskStore } from '@/services/task-store'
+import { DEFAULT_TEAM_ID, MINE_TEAM_ID, useTeamStore } from '@/services/team-store'
 
 function taskResponse(overrides: Partial<TaskResponse> = {}): TaskResponse {
   return {
     id: 1,
     repoId: 1,
+    teamId: 1,
     title: 'Task',
     status: 'open',
     agentIds: [],
@@ -85,7 +82,7 @@ const emptyClosed = {
   closedPageCursor: null as string | null,
   closedHasMore: false,
   closedTotal: 0,
-  closedQueryRepoIds: null as number[] | null,
+  closedQueryTeamId: null as number[] | null,
   closedQueryFilter: null as 'mine' | null,
   closedLoaded: false,
   closedLoading: false,
@@ -108,27 +105,43 @@ beforeEach(() => {
     error: null,
     errorDetail: null,
   })
-  useCollectionStore.setState({
-    collections: [
+  useTeamStore.setState({
+    teams: [
       {
-        id: MINE_COLLECTION_ID,
-        name: '我的任务',
-        repoIds: [],
-        order: -1,
+        id: MINE_TEAM_ID,
+        name: '我的',
+        description: null,
+        ownerUserId: 1,
+        repoCount: 0,
+        openTaskCount: 0,
+        canGovern: false,
         createdAt: 0,
         updatedAt: 0,
       },
       {
-        id: DEFAULT_COLLECTION_ID,
+        id: DEFAULT_TEAM_ID,
         name: '全部任务',
-        repoIds: [],
-        order: 0,
+        description: null,
+        ownerUserId: 1,
+        repoCount: 0,
+        openTaskCount: 0,
+        canGovern: false,
         createdAt: 0,
         updatedAt: 0,
       },
-      { id: 10, name: '前端', repoIds: [7], order: 1, createdAt: 0, updatedAt: 0 },
+      {
+        id: 10,
+        name: '前端',
+        description: null,
+        ownerUserId: 1,
+        repoCount: 1,
+        openTaskCount: 1,
+        canGovern: true,
+        createdAt: 0,
+        updatedAt: 0,
+      },
     ],
-    activeCollectionId: MINE_COLLECTION_ID,
+    activeTeamId: MINE_TEAM_ID,
     loading: false,
     error: null,
   })
@@ -159,8 +172,8 @@ describe('open 一次批量加载', () => {
     expect(useTaskStore.getState().closedTotal).toBe(0)
   })
 
-  it('switching collection is pure client (setActiveCollection + resetClosedTasks, no request)', () => {
-    useCollectionStore.getState().setActiveCollection(10)
+  it('switching team is pure client (setActiveTeam + resetClosedTasks, no request)', () => {
+    useTeamStore.getState().setActiveTeam(10)
     useTaskStore.getState().resetClosedTasks()
     expect(listPage).not.toHaveBeenCalled()
     expect(useTaskStore.getState().closedLoaded).toBe(false)
@@ -168,50 +181,50 @@ describe('open 一次批量加载', () => {
 })
 
 describe('closed 独立按需', () => {
-  it('loads closed for the current collection scope on demand', async () => {
+  it('loads closed for the current team scope on demand', async () => {
     listPage.mockResolvedValueOnce(
       page([taskResponse({ id: 9, repoId: 7, status: 'closed' })], { total: 3 }),
     )
-    await useTaskStore.getState().loadClosedTasks({ collectionId: 10 })
+    await useTaskStore.getState().loadClosedTasks({ teamId: 10 })
 
-    expect(listPage).toHaveBeenCalledWith({ status: 'closed', repoIds: [7] })
+    expect(listPage).toHaveBeenCalledWith({ status: 'closed', teamId: 10 })
     expect(useTaskStore.getState().closedLoaded).toBe(true)
     expect(useTaskStore.getState().closedPageIds).toEqual([9])
     expect(useTaskStore.getState().closedTotal).toBe(3)
-    expect(useTaskStore.getState().closedQueryRepoIds).toEqual([7])
+    expect(useTaskStore.getState().closedQueryTeamId).toBe(10)
   })
 
-  it('mine collection sends the server mine filter for paginated closed', async () => {
+  it('mine team sends the server mine filter for paginated closed', async () => {
     listPage.mockResolvedValueOnce(page([]))
-    await useTaskStore.getState().loadClosedTasks({ collectionId: MINE_COLLECTION_ID })
+    await useTaskStore.getState().loadClosedTasks({ teamId: MINE_TEAM_ID })
     expect(listPage).toHaveBeenCalledWith({ status: 'closed', filter: 'mine' })
     expect(useTaskStore.getState().closedQueryFilter).toBe('mine')
   })
 
   it('surfaces a closed load failure instead of hiding it', async () => {
     listPage.mockRejectedValueOnce(new Error('closed unavailable'))
-    await useTaskStore.getState().loadClosedTasks({ collectionId: 10 })
+    await useTaskStore.getState().loadClosedTasks({ teamId: 10 })
     expect(useTaskStore.getState().closedError).toBe('closed unavailable')
     expect(useTaskStore.getState().closedLoading).toBe(false)
   })
 
   it('resetClosedTasks clears loaded closed state', async () => {
     listPage.mockResolvedValueOnce(page([taskResponse({ id: 9, status: 'closed' })]))
-    await useTaskStore.getState().loadClosedTasks({ collectionId: 10 })
+    await useTaskStore.getState().loadClosedTasks({ teamId: 10 })
     useTaskStore.getState().resetClosedTasks()
     expect(useTaskStore.getState().closedPageIds).toEqual([])
     expect(useTaskStore.getState().closedLoaded).toBe(false)
     expect(useTaskStore.getState().closedTotal).toBe(0)
   })
 
-  it('discards an in-flight closed page that finishes after switching collection', async () => {
+  it('discards an in-flight closed page that finishes after switching team', async () => {
     let resolvePage: (value: unknown) => void = () => {}
     listPage.mockReturnValueOnce(
       new Promise((resolve) => {
         resolvePage = resolve
       }),
     )
-    const pending = useTaskStore.getState().loadClosedTasks({ collectionId: 10 })
+    const pending = useTaskStore.getState().loadClosedTasks({ teamId: 10 })
     // 在途时切换清单（list.tsx 会调用 resetClosedTasks）
     useTaskStore.getState().resetClosedTasks()
     resolvePage(page([taskResponse({ id: 9, repoId: 7, status: 'closed' })], { total: 1 }))
@@ -220,7 +233,7 @@ describe('closed 独立按需', () => {
     expect(useTaskStore.getState().closedLoaded).toBe(false)
     expect(useTaskStore.getState().closedPageIds).toEqual([])
     expect(useTaskStore.getState().closedTotal).toBe(0)
-    expect(useTaskStore.getState().closedQueryCollectionId).toBeNull()
+    expect(useTaskStore.getState().closedQueryTeamId).toBeNull()
   })
 
   it('discards an in-flight closed pagination that finishes after reset', async () => {
@@ -228,7 +241,7 @@ describe('closed 独立按需', () => {
       closedPageIds: [8],
       closedPageCursor: 'cursor-1',
       closedHasMore: true,
-      closedQueryRepoIds: [7],
+      closedQueryTeamId: 10,
       closedLoaded: true,
       closedTotal: 2,
     })
@@ -260,9 +273,7 @@ describe('客户端 mine 筛选', () => {
       },
     })
 
-    const grouped = useTaskStore
-      .getState()
-      .getGroupedTasks(MINE_COLLECTION_ID, undefined, undefined, 5)
+    const grouped = useTaskStore.getState().getGroupedTasks(MINE_TEAM_ID, undefined, undefined, 5)
     expect([...grouped.inProgress, ...grouped.backlog].map((task) => task.id).sort()).toEqual([
       1, 2, 3,
     ])
@@ -273,7 +284,7 @@ describe('客户端 mine 筛选', () => {
       openTaskIds: [1],
       taskById: { 1: makeTask({ id: 1, createdByUserId: 5 }) },
     })
-    const grouped = useTaskStore.getState().getGroupedTasks(MINE_COLLECTION_ID)
+    const grouped = useTaskStore.getState().getGroupedTasks(MINE_TEAM_ID)
     expect(grouped.backlog).toEqual([])
     expect(grouped.inProgress).toEqual([])
   })
@@ -285,7 +296,7 @@ describe('客户端 mine 筛选', () => {
     })
     const grouped = useTaskStore
       .getState()
-      .getGroupedTasks(DEFAULT_COLLECTION_ID, undefined, undefined, 5)
+      .getGroupedTasks(DEFAULT_TEAM_ID, undefined, undefined, 5)
     expect([...grouped.inProgress, ...grouped.backlog]).toHaveLength(2)
   })
 })

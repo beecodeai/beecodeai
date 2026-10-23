@@ -496,7 +496,7 @@ describe('legacy ordering', () => {
       [11, 'Newer', 200, 2],
     ] as const) {
       await target.client.query(
-        `INSERT INTO "repos" ("id","name","repoType","gitUrl","ownerUserId","createdAt","updatedAt") VALUES ($1,$2,'git',$3,$5,$4,$4)`,
+        `INSERT INTO "repos" ("id","name","repoType","gitUrl","createdAt","updatedAt") VALUES ($1,$2,'git',$3,$4,$4)`,
         [id, name, `https://example.test/${id}.git`, createdAt, humanUserId],
       )
       await target.client.query(

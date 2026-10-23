@@ -6,7 +6,7 @@ import { type GlobalEvent, GlobalEventPublisher } from '../../src/global-events.
 import { triggerRecurringTask } from '../../src/recurring-task.js'
 import { type PublishedTaskEvent, TaskEventPublisher } from '../../src/task-event-publisher.js'
 import { recordTaskEvent } from '../../src/task-events.js'
-import { createTestDatabase, type TestDatabase } from '../fixtures/postgres.js'
+import { createTestDatabase, seedTestTeamDefaults, type TestDatabase } from '../fixtures/postgres.js'
 
 const opened: ServerDatabase[] = []
 const provisioned: TestDatabase[] = []
@@ -20,6 +20,7 @@ async function database() {
   const testDatabase = await createTestDatabase('task_event')
   provisioned.push(testDatabase)
   const database = await openDatabase(testDatabase.appUrl)
+  await seedTestTeamDefaults(database)
   opened.push(database)
   await database.orm.insert(repos).values({
     id: 1,

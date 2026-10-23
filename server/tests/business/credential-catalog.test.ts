@@ -34,11 +34,11 @@ async function seed() {
   await target.client.query(`
     INSERT INTO "users" ("id","email","displayName","status","passwordHash","isSuperAdmin","createdAt","updatedAt")
       VALUES (1,'owner@test','Owner','active','x',true,1,1),(2,'disabled@test','Disabled','disabled','x',false,1,1),(3,'other@test','Other','active','x',false,1,1);
-    INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","ownerUserId","deletedAt","createdAt","updatedAt") VALUES
-      (1,'Task Repo','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,3,NULL,1,1),
-      (2,'Owner Repo Live','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,3,NULL,1,1),
-      (3,'Owner Repo Deleted','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,3,1,1,1),
-      (4,'Other Repo','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,3,NULL,1,1);
+    INSERT INTO "repos" ("id","name","repoType","computerId","gitUrl","branch","localPath","description","subdirectory","allowInitScript","initSh","workdirCacheJson","deletedAt","createdAt","updatedAt") VALUES
+      (1,'Task Repo','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,NULL,1,1),
+      (2,'Owner Repo Live','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,NULL,1,1),
+      (3,'Owner Repo Deleted','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,1,1,1),
+      (4,'Other Repo','git',NULL,'git:x',NULL,NULL,NULL,NULL,false,NULL,NULL,NULL,1,1);
     INSERT INTO "credentials" ("id","name","description","instructions","envText","ownerUserId","repoId","taskId","deletedAt","createdAt","updatedAt") VALUES
       (10,'auto','auto desc','','A=1',NULL,1,NULL,NULL,1,1),
       (11,'declared','','','B=2',NULL,2,NULL,NULL,1,1),

@@ -108,7 +108,6 @@ export function TaskDetailSettings({
 
   const users = useUserStore((state) => state.users)
   const getUser = useUserStore((state) => state.getUser)
-  const repo = useRepoStore((state) => state.getRepo(task.repoId))
   const runtime = useOptionalAppRuntime()
   const currentUserId = runtime?.user?.id
   const { copy, copied } = useClipboard()
@@ -121,7 +120,7 @@ export function TaskDetailSettings({
   const addComment = useTaskStore((state) => state.addComment)
   const fetchSessions = useSessionStore((state) => state.fetchSessions)
 
-  const ownerCandidates = selectOwnerCandidates(users, repo, task.ownerUserId ?? null)
+  const ownerCandidates = selectOwnerCandidates(users, task.teamMemberIds, task.ownerUserId ?? null)
   const owner = task.ownerUserId != null ? (getUser(task.ownerUserId) ?? null) : null
   const ownerName = owner
     ? owner.id === currentUserId
@@ -341,6 +340,7 @@ export function TaskDetailSettings({
                 state={recurringState}
                 onChange={setRecurringState}
                 agents={agents}
+                teamAgentIds={task.teamAgentIds}
                 taskMemberAgentIds={[
                   ...task.agentIds,
                   ...task.pausedAgentIds,

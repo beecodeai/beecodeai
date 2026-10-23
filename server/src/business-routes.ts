@@ -3,7 +3,6 @@ import { registerAgentRoutes } from './agent-routes.js'
 import { registerAttachmentRoutes } from './attachment-routes.js'
 import { registerAuditRoutes } from './audit-routes.js'
 import { registerBackupRoutes } from './backup-status-routes.js'
-import { registerCollectionRoutes } from './collection-routes.js'
 import { registerCommentRoutes } from './comment-routes.js'
 import { registerComputerRoutes } from './computer-routes.js'
 import { registerCredentialRoutes } from './credential-routes.js'
@@ -23,6 +22,7 @@ import { registerServerConfigRoutes } from './server-config-routes.js'
 import { registerSessionRoutes } from './session-routes.js'
 import { registerTaskCleanupRoutes } from './task-cleanup-routes.js'
 import { registerTaskRoutes } from './task-routes.js'
+import { registerTeamRoutes } from './team-routes.js'
 import { registerTransientRoutes } from './transient-routes.js'
 import { registerWorkfileRoutes } from './workfile-routes.js'
 import { registerWorkflowRoutes } from './workflow-routes.js'
@@ -38,6 +38,7 @@ export function registerBusinessRoutes(register: (method: string, handler: RpcHa
     registerDaemonStatusRoutes,
     registerAgentRoutes,
     registerRepoRoutes,
+    registerTeamRoutes,
     registerSearchRoutes,
     registerServerConfigRoutes,
     registerTaskRoutes,
@@ -45,7 +46,6 @@ export function registerBusinessRoutes(register: (method: string, handler: RpcHa
     registerSessionRoutes,
     registerCredentialRoutes,
     registerProviderRoutes,
-    registerCollectionRoutes,
     registerMemoryRoutes,
     registerOidcRoutes,
     registerWorkflowRoutes,
