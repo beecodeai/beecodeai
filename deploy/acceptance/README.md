@@ -45,6 +45,14 @@ beecodeai daemon verify-runtime \
 DeepSeek Harness 使用 env 模板中的 `dsurl_anthropic`（可选 `dsurl_openai`）、`dskey`、`dsmodel` DeepSeek 配置，其他
 Runtime 使用各自的标准 Anthropic/OpenAI 配置。密钥值只写入 0600 配置文件，不输出到日志。
 
+### Provider 响应慢
+
+用例等待按产品行为预算，不按 provider 延迟放宽。provider 首包可能偶发到分钟级（例如
+mimo），表现为 `comment deadline exceeded` 而不是 runtime 错误；先在 daemon session store
+里看该轮最后一条输出的时间，确认是 provider 慢后再复测。`follow-up-and-tool` 需要两次模型
+往返（写文件 → workfile create + 评论），慢 provider 更容易顶到 120s 的等待。必要时把 env
+里的模型切到 DeepSeek（`ds*` 配置）跑同一用例，避免把 provider 抖动当成产品回归。
+
 ## 本地源码模式
 
 要求 Node.js 24、Bun、仓库依赖，以及 PostgreSQL 17 的管理连接和受限应用连接：
