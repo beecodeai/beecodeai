@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import {
 	chmodSync,
 	cpSync,
@@ -13,7 +14,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import test from 'node:test'
 
 const root = resolve('deploy/enterprise/backup')
@@ -57,7 +58,7 @@ function finishedRecord(statusDir) {
 }
 
 test('python engine files exist and the entry points are executable', () => {
-	for (const name of ['core', 'backup', 'restore', 'drill', 'check', 'audit', 'cli']) {
+	for (const name of ['core', 'backup', 'gitea', 'restore', 'drill', 'check', 'audit', 'cli']) {
 		assert.equal(statSync(join(bin, 'engine', name + '.py')).isFile(), true, name + '.py missing')
 	}
 	assert.notEqual(statSync(entry).mode & 0o111, 0, 'beecodeai-backup not executable')
@@ -72,9 +73,24 @@ test('python engine files exist and the entry points are executable', () => {
 	}
 	assert.equal(existsSync(join(root, 'systemd', 'beecodeai-restic-check.service')), false)
 	assert.equal(existsSync(join(root, 'systemd', 'beecodeai-restic-check.timer')), false)
+	const backupUnit = readFileSync(join(root, 'systemd', 'beecodeai-backup.service'), 'utf8')
+	assert.match(
+		backupUnit,
+		/ExecStopPost=__PREFIX__\/bin\/beecodeai-backup resume-gitea/,
+		'backup service must restart Gitea after SIGKILL/OOM',
+	)
+	const resumeUnit = readFileSync(
+		join(root, 'systemd', 'beecodeai-backup-gitea-resume.service'),
+		'utf8',
+	)
+	assert.match(resumeUnit, /After=docker\.service/)
+	assert.match(resumeUnit, /WantedBy=multi-user\.target/)
+	assert.match(resumeUnit, /ExecStart=__PREFIX__\/bin\/beecodeai-backup resume-gitea/)
 	const envExample = readFileSync(join(root, 'config', 'backup.env.example'), 'utf8')
 	assert.match(envExample, /BEECODEAI_BACKUP_STATUS_DIR=\/var\/lib\/beecodeai-backup\/status\/__DEPLOYMENT__/)
 	assert.doesNotMatch(envExample, /CHECK_SUBSET/)
+	assert.doesNotMatch(envExample, /BEECODEAI_BACKUP_KEY_/)
+	assert.match(envExample, /BEECODEAI_BACKUP_GITEA_CONTAINER=/)
 })
 
 test('drill uses no credentials and check always reads full data (task 43870)', () => {
@@ -481,4 +497,386 @@ test('installer fails loud when systemctl enable/daemon-reload fails', () => {
 	assert.equal(r.status, 0, r.stderr)
 	assert.match(r.stdout, /enable_timers=InstallError/)
 	assert.match(r.stdout, /daemon_reload=InstallError/)
+})
+
+test('gitea container comes from the explicit override or deploy.env WITH_GITEA', () => {
+	const dir = tempDir('bcai-gitea-select-')
+	const giteaEnv = join(dir, 'deploy.env')
+	writeFileSync(giteaEnv, 'WITH_GITEA=1\n')
+	const plainEnv = join(dir, 'plain.env')
+	writeFileSync(plainEnv, 'WITH_GITEA=0\n')
+	const r = runPython(
+		[
+			'import sys, json',
+			'sys.path.insert(0, sys.argv[1])',
+			'from engine import core, gitea',
+			"derived = core.Config('/nonexistent', {'BEECODEAI_BACKUP_DEPLOY_ENV': sys.argv[2]})",
+			"explicit = core.Config('/nonexistent', {'BEECODEAI_BACKUP_DEPLOY_ENV': sys.argv[2], 'BEECODEAI_BACKUP_GITEA_CONTAINER': 'custom-gitea'})",
+			"plain = core.Config('/nonexistent', {'BEECODEAI_BACKUP_DEPLOY_ENV': sys.argv[3]})",
+			"print(json.dumps({",
+			"    'derived': gitea.select_container(derived, 'prod'),",
+			"    'explicit': gitea.select_container(explicit, 'prod'),",
+			"    'skipped': gitea.select_container(plain, 'prod'),",
+			'}))',
+		],
+		[bin, giteaEnv, plainEnv],
+	)
+	assert.equal(r.status, 0, r.stderr)
+	const out = JSON.parse(r.stdout.trim())
+	assert.equal(out.derived, 'beecodeai-gitea-prod')
+	assert.equal(out.explicit, 'custom-gitea')
+	assert.equal(out.skipped, '')
+})
+
+test('gitea app.ini parsing reads only the database section and rejects SQLite', () => {
+	const dir = tempDir('bcai-gitea-ini-')
+	const appIni = join(dir, 'app.ini')
+	writeFileSync(
+		appIni,
+		[
+			'[server]',
+			'NAME = not-the-database',
+			'[database]',
+			'DB_TYPE = postgres',
+			'HOST = postgres:5432',
+			'NAME = gitea',
+			'USER = gitea',
+			'PASSWD = db-secret',
+			'',
+		].join('\n'),
+	)
+	const sqliteIni = join(dir, 'sqlite.ini')
+	writeFileSync(sqliteIni, '[database]\nDB_TYPE = sqlite3\nNAME = gitea\nUSER = gitea\n')
+	const r = runPython(
+		[
+			'import sys, json',
+			'sys.path.insert(0, sys.argv[1])',
+			'from engine import core, gitea',
+			'db = gitea.read_database(sys.argv[2])',
+			"print(json.dumps({'name': db.name, 'user': db.user, 'password': db.password}))",
+			'try:',
+			'    gitea.read_database(sys.argv[3])',
+			"    print('no-raise')",
+			'except core.EngineError as exc:',
+			"    print('code=' + exc.code)",
+		],
+		[bin, appIni, sqliteIni],
+	)
+	assert.equal(r.status, 0, r.stderr)
+	assert.match(r.stdout, /"name": "gitea"/)
+	assert.match(r.stdout, /"password": "db-secret"/)
+	assert.match(r.stdout, /code=config/)
+})
+
+test('gitea recovery marker round-trips and bare repositories are counted', () => {
+	const dir = tempDir('bcai-gitea-marker-')
+	const statusDir = join(dir, 'status')
+	const repos = join(dir, 'repositories')
+	mkdirSync(join(repos, 'alice', 'demo.git'), { recursive: true })
+	mkdirSync(join(repos, 'alice', 'other.git'), { recursive: true })
+	mkdirSync(join(repos, 'bob', 'working-tree'), { recursive: true })
+	writeFileSync(join(repos, 'alice', 'demo.git', 'HEAD'), 'ref: refs/heads/main\n')
+	const r = runPython(
+		[
+			'import sys, json',
+			'sys.path.insert(0, sys.argv[1])',
+			'from engine import core, gitea',
+			"cfg = core.Config('/nonexistent', {'BEECODEAI_BACKUP_STATUS_DIR': sys.argv[2], 'BEECODEAI_BACKUP_DEPLOYMENT': 'prod'})",
+			"marker = gitea.marker_path(cfg, 'prod')",
+			"gitea.write_marker(marker, 'beecodeai-gitea-prod')",
+			'import os, stat',
+			'mode = stat.S_IMODE(os.stat(marker).st_mode)',
+			'before = gitea.read_marker(marker)',
+			'gitea.clear_marker(marker)',
+			'after = gitea.read_marker(marker)',
+			"print(json.dumps({'path': marker, 'mode': mode, 'container': before['container'], 'after': after, 'repos': gitea.count_bare_repos(sys.argv[3])}))",
+		],
+		[bin, statusDir, repos],
+	)
+	assert.equal(r.status, 0, r.stderr)
+	const out = JSON.parse(r.stdout.trim())
+	assert.match(out.path, /status\/state\/gitea-stopped$/)
+	assert.equal(out.container, 'beecodeai-gitea-prod')
+	assert.equal(out.after, null)
+	assert.equal(out.repos, 2)
+	assert.equal(out.mode, 0o600)
+})
+
+test('audit verifies deploy.env and Gitea against the manifest', () => {
+	const dir = tempDir('bcai-gitea-audit-')
+	const stage = join(dir, 'stage')
+	const repos = join(stage, 'gitea', 'git', 'repositories')
+	const etc = join(stage, 'gitea-etc')
+	mkdirSync(join(repos, 'alice', 'demo.git'), { recursive: true })
+	mkdirSync(join(etc, 'jwt'), { recursive: true })
+	writeFileSync(join(stage, 'deploy.env'), 'SECRET_KEY=x\n')
+	writeFileSync(join(stage, 'gitea-db.dump'), 'dump-bytes')
+	writeFileSync(join(repos, 'alice', 'demo.git', 'HEAD'), 'ref: refs/heads/main\n')
+	writeFileSync(join(etc, 'app.ini'), '[database]\nDB_TYPE = postgres\n')
+	writeFileSync(join(etc, 'jwt', 'private.pem'), 'pem-bytes')
+	const sha = (path) => createHash('sha256').update(readFileSync(path)).digest('hex')
+	const bytes = (path) =>
+		Number(
+			spawnSync('bash', ['-c', 'du -sb ' + JSON.stringify(path) + " | awk '{print $1}'"], {
+				encoding: 'utf8',
+			}).stdout.trim(),
+		)
+	const manifest = join(stage, 'MANIFEST.json')
+	writeFileSync(
+		manifest,
+		JSON.stringify({
+			schema: 1,
+			attachments: { files: 0, bytes: 0 },
+			deployEnv: {
+				file: 'deploy.env',
+				bytes: statSync(join(stage, 'deploy.env')).size,
+				sha256: sha(join(stage, 'deploy.env')),
+			},
+			gitea: {
+				present: true,
+				container: 'beecodeai-gitea-prod',
+				wasRunning: true,
+				repos: {
+					files: 1,
+					bytes: bytes(repos),
+					count: 1,
+				},
+				db: {
+					file: 'gitea-db.dump',
+					bytes: statSync(join(stage, 'gitea-db.dump')).size,
+					sha256: sha(join(stage, 'gitea-db.dump')),
+					sourceVersion: '17.11',
+					drillTargetVersion: '17.11',
+				},
+				etc: {
+					files: 2,
+					bytes: bytes(etc),
+					filesSha256: {
+						'app.ini': sha(join(etc, 'app.ini')),
+						'jwt/private.pem': sha(join(etc, 'jwt', 'private.pem')),
+					},
+				},
+			},
+		}),
+	)
+	const ok = runEntry(['audit', '--manifest', manifest])
+	assert.equal(ok.status, 0, ok.stderr)
+	assert.match(ok.stdout, /deploy\.env matches manifest/)
+	assert.match(ok.stdout, /gitea repositories: files=1/)
+	assert.match(ok.stdout, /gitea instance files match manifest \(2 files\)/)
+	assert.match(ok.stdout, /AUDIT OK/)
+
+	writeFileSync(join(etc, 'app.ini'), 'tampered')
+	const bad = runEntry(['audit', '--manifest', manifest])
+	assert.notEqual(bad.status, 0)
+	assert.match(bad.stderr, /gitea instance file sha256 differs: app\.ini/)
+})
+
+test('audit skips Gitea when the manifest says it was not present', () => {
+	const dir = tempDir('bcai-gitea-absent-')
+	const manifest = join(dir, 'MANIFEST.json')
+	writeFileSync(
+		manifest,
+		JSON.stringify({ schema: 1, attachments: { files: 0, bytes: 0 }, gitea: { present: false } }),
+	)
+	const r = runEntry(['audit', '--manifest', manifest])
+	assert.equal(r.status, 0, r.stderr)
+	assert.match(r.stdout, /AUDIT OK/)
+})
+
+test('installer copies and enables the Gitea resume oneshot', () => {
+	const dir = tempDir('bcai-gitea-unit-')
+	const fakebin = join(dir, 'fakebin')
+	mkdirSync(fakebin, { recursive: true })
+	const log = join(dir, 'systemctl.log')
+	writeFileSync(
+		join(fakebin, 'systemctl'),
+		'#!/bin/bash\nprintf \'%s\\n\' "$*" >> "$SYSTEMCTL_LOG"\nexit 0\n',
+		{ mode: 0o755 },
+	)
+	const r = runPython(
+		[
+			'import importlib.util, sys',
+			'spec = importlib.util.spec_from_file_location("installer", sys.argv[1])',
+			'mod = importlib.util.module_from_spec(spec)',
+			'spec.loader.exec_module(mod)',
+			"print(','.join(mod.deployment_units('prod')))",
+			"mod.enable_units('prod')",
+			"mod.disable_units('prod')",
+		],
+		[join(root, 'install.py')],
+		{ env: { ...process.env, PATH: fakebin + ':' + process.env.PATH, SYSTEMCTL_LOG: log } },
+	)
+	assert.equal(r.status, 0, r.stderr)
+	assert.match(r.stdout, /beecodeai-backup-gitea-resume-prod\.service/)
+	const calls = readFileSync(log, 'utf8')
+	assert.match(calls, /enable beecodeai-backup-gitea-resume-prod\.service/)
+	assert.match(calls, /disable --now beecodeai-backup-gitea-resume-prod\.service/)
+})
+
+test('backup component keeps one restic repo and no secret scan', () => {
+	const sources = {
+		core: readFileSync(join(bin, 'engine', 'core.py'), 'utf8'),
+		backup: readFileSync(join(bin, 'engine', 'backup.py'), 'utf8'),
+		check: readFileSync(join(bin, 'engine', 'check.py'), 'utf8'),
+		restore: readFileSync(join(bin, 'engine', 'restore.py'), 'utf8'),
+		install: readFileSync(join(root, 'install.py'), 'utf8'),
+	}
+	for (const [name, text] of Object.entries(sources)) {
+		assert.doesNotMatch(text, /KEY_REPOSITORY|KEY_PASSWORD|key_password/, name + ' still uses the key repo')
+	}
+	assert.doesNotMatch(sources.core, /SECRET_SCAN_KEYS|scan_dir_for_secret|file_contains_secret/)
+	assert.doesNotMatch(sources.backup, /scan_secrets|secret_scan_failed/)
+	assert.doesNotMatch(sources.restore, /--key-snapshot/)
+	// The manifest always carries a gitea section (present=false when not configured).
+	assert.match(sources.backup, /gitea_section = \{"present": False\}/)
+	assert.match(sources.backup, /"gitea": gitea_section/)
+	assert.match(sources.backup, /stage_deploy_env\(cfg, stage\)/)
+})
+
+test('restore reads the snapshot deploy.env, never the live host file', () => {
+	const dir = tempDir('bcai-restore-env-')
+	const tree = join(dir, 'backup-tree')
+	const source = join(dir, 'source')
+	const stage = join(source, 'var', 'lib', 'beecodeai-backup', 'stage', 'prod')
+	mkdirSync(join(stage, 'attachments'), { recursive: true })
+	writeFileSync(join(stage, 'db.dump'), 'snapshot-dump')
+	writeFileSync(
+		join(stage, 'deploy.env'),
+		'SERVER_BUILD_ID=from-snapshot\nSECRET_KEY=snapshot-secret\nDB_PASSWORD=snapshot-db\n',
+	)
+	writeFileSync(join(stage, 'attachments', 'a.bin'), 'x')
+	const liveEnv = join(dir, 'live-deploy.env')
+	writeFileSync(
+		liveEnv,
+		'SERVER_BUILD_ID=from-live-host\nSECRET_KEY=live-secret\nDB_PASSWORD=live-db\n',
+	)
+	const fakebin = join(dir, 'fakebin')
+	mkdirSync(fakebin, { recursive: true })
+	writeFileSync(
+		join(fakebin, 'restic'),
+		[
+			'#!/bin/bash',
+			'set -e',
+			'target=""',
+			'while [ $# -gt 0 ]; do',
+			'  if [ "$1" = "--target" ]; then target="$2"; shift 2; else shift; fi',
+			'done',
+			'[ -n "$target" ] || exit 2',
+			'mkdir -p "$target"',
+			'cp -a "$FAKE_RESTORE_SOURCE/." "$target/"',
+			'',
+		].join('\n'),
+		{ mode: 0o755 },
+	)
+	writeFileSync(
+		join(fakebin, 'docker'),
+		[
+			'#!/bin/bash',
+			'printf \'%s\\n\' "$*" >> "$DOCKER_LOG"',
+			'case " $* " in *" pg_restore "*) cat >/dev/null ;; esac',
+			'exit 0',
+			'',
+		].join('\n'),
+		{ mode: 0o755 },
+	)
+	const restoreScript = [
+		'import sys, json',
+		'sys.path.insert(0, sys.argv[1])',
+		'from engine import core, restore',
+		"restore.BACKUP_TREE = sys.argv[2].rstrip('/') + '/'",
+		'cfg = core.Config("/nonexistent", {',
+		'    "BEECODEAI_BACKUP_STAGE_DIR": "/var/lib/beecodeai-backup/stage/prod",',
+		'    "BEECODEAI_BACKUP_DEPLOY_ENV": sys.argv[3],',
+		'    "BEECODEAI_BACKUP_RESTIC_REPOSITORY": "/repo",',
+		'    "BEECODEAI_BACKUP_RESTIC_PASSWORD_FILE": "/pass",',
+		'})',
+		"state = restore.restore_data(cfg, 'drill', sys.argv[4], 'latest', force=True)",
+		"print(json.dumps({'envPath': state.env_path, 'build': state.server_build_id, 'secret': state.env.get('SECRET_KEY'), 'db': state.env.get('DB_PASSWORD')}))",
+	]
+	const runRestore = (dataDir, envFile) =>
+		runPython(restoreScript, [bin, tree, envFile, dataDir], {
+			env: {
+				...process.env,
+				PATH: fakebin + ':' + process.env.PATH,
+				FAKE_RESTORE_SOURCE: source,
+				DOCKER_LOG: join(dir, 'docker.log'),
+			},
+		})
+
+	const firstDir = join(tree, 'restore-live-exists')
+	const first = runRestore(firstDir, liveEnv)
+	assert.equal(first.status, 0, first.stderr)
+	const firstOut = JSON.parse(first.stdout.trim())
+	assert.equal(
+		firstOut.envPath,
+		join(firstDir, 'data', 'var', 'lib', 'beecodeai-backup', 'stage', 'prod', 'deploy.env'),
+	)
+	assert.equal(firstOut.build, 'from-snapshot')
+	assert.equal(firstOut.secret, 'snapshot-secret')
+	assert.equal(firstOut.db, 'snapshot-db')
+
+	// New machine: the live deploy.env does not exist at all.
+	const secondDir = join(tree, 'restore-no-live-env')
+	const second = runRestore(secondDir, join(dir, 'missing', 'deploy.env'))
+	assert.equal(second.status, 0, second.stderr)
+	const secondOut = JSON.parse(second.stdout.trim())
+	assert.equal(secondOut.build, 'from-snapshot')
+	assert.equal(secondOut.secret, 'snapshot-secret')
+})
+
+test('resume-gitea leaves the marker alone while another backup holds the lock', async () => {
+	const dir = tempDir('bcai-resume-lock-')
+	const statusDir = join(dir, 'status')
+	mkdirSync(join(statusDir, 'state'), { recursive: true })
+	const marker = join(statusDir, 'state', 'gitea-stopped')
+	writeFileSync(marker, JSON.stringify({ container: 'fake-gitea' }) + '\n')
+	chmodSync(marker, 0o600)
+	const lock = join(dir, 'backup.lock')
+	writeFileSync(lock, '')
+	const cfg = join(dir, 'backup.env')
+	writeFileSync(
+		cfg,
+		[
+			'BEECODEAI_BACKUP_DEPLOYMENT=prod',
+			'BEECODEAI_BACKUP_STATUS_DIR=' + statusDir,
+			'BEECODEAI_BACKUP_LOCK_FILE=' + lock,
+			'',
+		].join('\n'),
+	)
+	const fakebin = join(dir, 'fakebin')
+	mkdirSync(fakebin, { recursive: true })
+	const dockerLog = join(dir, 'docker.log')
+	writeFileSync(
+		join(fakebin, 'docker'),
+		[
+			'#!/bin/bash',
+			'printf \'%s\\n\' "$*" >> "$DOCKER_LOG"',
+			'exit 1',
+			'',
+		].join('\n'),
+		{ mode: 0o755 },
+	)
+
+	const holder = spawn('bash', ['-c', 'flock "$1" -c "echo ready; sleep 5"', '--', lock])
+	await new Promise((resolve, reject) => {
+		holder.once('error', reject)
+		holder.stdout.once('data', resolve)
+	})
+	try {
+		const r = runEntry(['resume-gitea'], {
+			env: {
+				...process.env,
+				BEECODEAI_BACKUP_ENV_FILE: cfg,
+				PATH: fakebin + ':' + process.env.PATH,
+				DOCKER_LOG: dockerLog,
+			},
+		})
+		assert.equal(r.status, 0, r.stderr)
+		assert.match(r.stderr, /another backup job is running/)
+		assert.equal(existsSync(dockerLog), false, 'resume-gitea must not touch docker')
+		assert.equal(existsSync(marker), true, 'marker must survive while the lock is held')
+	} finally {
+		holder.kill('SIGTERM')
+	}
 })

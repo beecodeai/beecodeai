@@ -32,6 +32,8 @@ const BackupRunSchema = z.object({
   deployment: z.string(),
   dbDumpBytes: z.number(),
   attachmentsBytes: z.number(),
+  // Server 先升级：旧 Server 不带该字段时按 0 处理，避免备份状态页解析失败。
+  giteaBytes: z.number().default(0),
   repoTotalBytes: z.number(),
   dataSnapshotId: z.string(),
   serverBuildId: z.string(),

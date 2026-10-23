@@ -37,14 +37,8 @@ RESULT_SUCCESS = "success"
 RESULT_FAILURE = "failure"
 RESULT_SKIPPED = "skipped"
 
-# Secrets that must never appear in staged backup data (mirrors the Bash list).
-SECRET_SCAN_KEYS = (
-    "SECRET_KEY",
-    "DB_PASSWORD",
-    "MEILI_MASTER_KEY",
-    "BOOTSTRAP_CODE",
-    "POSTGRES_PASSWORD",
-)
+# Bundled PostgreSQL image; restore drills start a throwaway instance from it.
+DEFAULT_PG_IMAGE = "postgres:17.11-bookworm"
 
 
 class EngineError(Exception):
@@ -281,6 +275,7 @@ class Run:
         self.error_message = ""
         self.db_dump_bytes = 0
         self.attachments_bytes = 0
+        self.gitea_bytes = 0
         self.repo_total_bytes = 0
         self.data_snapshot_id = ""
         self.server_build_id = ""
@@ -325,6 +320,7 @@ class Run:
             "durationMs": self.duration_ms(),
             "dbDumpBytes": int(self.db_dump_bytes),
             "attachmentsBytes": int(self.attachments_bytes),
+            "giteaBytes": int(self.gitea_bytes),
             "repoTotalBytes": int(self.repo_total_bytes),
             "dataSnapshotId": self.data_snapshot_id,
             "serverBuildId": self.server_build_id,
@@ -437,6 +433,14 @@ class Usb:
                 log(f"umount failed: {mnt}")
 
 
+def pg_version_from_image(image: str) -> str:
+    """Major.minor tag of a PostgreSQL image, e.g. 17.11 for postgres:17.11-bookworm."""
+    if ":" not in image:
+        return ""
+    tag = image.rsplit(":", 1)[-1]
+    return tag.split("-", 1)[0]
+
+
 def require_cmd(name: str) -> None:
     if shutil.which(name) is None:
         die("config", f"缺少必需命令：{name}")
@@ -477,34 +481,6 @@ def count_regular_files(root: str) -> int:
             except OSError:
                 continue
     return count
-
-
-def file_contains_secret(path: str, secret: str) -> bool:
-    needle = secret.encode("utf-8", "replace")
-    if not needle:
-        return False
-    overlap = len(needle) - 1
-    try:
-        with open(path, "rb") as handle:
-            tail = b""
-            while True:
-                chunk = handle.read(1024 * 1024)
-                if not chunk:
-                    break
-                if needle in tail + chunk:
-                    return True
-                tail = chunk[-overlap:] if overlap > 0 else b""
-    except OSError:
-        return False
-    return False
-
-
-def scan_dir_for_secret(root: str, secret: str) -> bool:
-    for dirpath, _dirnames, filenames in os.walk(root, followlinks=False):
-        for name in filenames:
-            if file_contains_secret(os.path.join(dirpath, name), secret):
-                return True
-    return False
 
 
 def http_post_json(url: str, payload, headers=None, timeout: float = 2.0):

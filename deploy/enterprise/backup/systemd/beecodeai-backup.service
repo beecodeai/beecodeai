@@ -1,5 +1,5 @@
 [Unit]
-Description=BeeCodeAI enterprise PostgreSQL + attachments backup (__DEPLOYMENT__)
+Description=BeeCodeAI enterprise PostgreSQL + attachments + Gitea backup (__DEPLOYMENT__)
 After=docker.service
 
 [Service]
@@ -8,3 +8,7 @@ Environment=HOME=/root
 EnvironmentFile=/etc/beecodeai/backup-__DEPLOYMENT__.env
 Environment=BEECODEAI_BACKUP_ENV_FILE=/etc/beecodeai/backup-__DEPLOYMENT__.env
 ExecStart=__PREFIX__/bin/beecodeai-backup backup
+# A SIGKILL/OOM during the stop window leaves Gitea down; this hook (and the
+# boot oneshot) restarts it. No marker means nothing was interrupted.
+ExecStopPost=__PREFIX__/bin/beecodeai-backup resume-gitea
+TimeoutStopSec=180

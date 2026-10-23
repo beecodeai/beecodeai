@@ -1,4 +1,4 @@
-"""Backup command: DB dump + attachments -> restic data repo, deploy.env -> key repo."""
+"""Backup command: Server DB + attachments + deploy.env + Gitea -> one restic repo."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,9 @@ import shutil
 import subprocess
 import traceback
 
+from . import gitea
 from .core import (
+    DEFAULT_PG_IMAGE,
     RESULT_SUCCESS,
     RESULT_SKIPPED,
     Config,
@@ -20,11 +22,9 @@ from .core import (
     du_sb,
     iso_now,
     log,
-    parse_env_file,
+    pg_version_from_image,
     require_cmd,
-    scan_dir_for_secret,
     sha256_file,
-    SECRET_SCAN_KEYS,
 )
 
 TABLES_SQL = (
@@ -86,7 +86,7 @@ def parse_backup_snapshot_id(output: bytes) -> str:
 
 
 def restic_backup_data(cfg: Config, stage: str, deployment: str) -> str:
-    """Back up the stage dir to the data repo; return this run's short snapshot id."""
+    """Back up the stage dir to the single repo; return this run's short snapshot id."""
     env = dict(
         os.environ,
         RESTIC_REPOSITORY=cfg.need("BEECODEAI_BACKUP_RESTIC_REPOSITORY"),
@@ -97,24 +97,96 @@ def restic_backup_data(cfg: Config, stage: str, deployment: str) -> str:
         env=env, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
     )
     if result.returncode != 0:
-        die("restic_failed", "写入数据仓失败")
+        die("restic_failed", "写入备份仓失败")
     snapshot_id = parse_backup_snapshot_id(result.stdout)
     if not snapshot_id:
         log("warning: cannot read snapshot id from restic backup output")
     return snapshot_id
 
 
-def scan_secrets(cfg: Config, stage: str) -> None:
-    env_file = cfg.need("BEECODEAI_BACKUP_DEPLOY_ENV")
-    if not os.path.isfile(env_file) or not os.access(env_file, os.R_OK):
-        die("config", f"deploy.env 不可读：{env_file}")
-    values = parse_env_file(env_file)
-    for key in SECRET_SCAN_KEYS:
-        value = values.get(key) or ""
-        if not value:
-            continue
-        if scan_dir_for_secret(stage, value):
-            die("secret_scan_failed", "检测到 deploy.env 的密钥出现在待备份数据中")
+def stage_deploy_env(cfg: Config, stage: str) -> dict:
+    source = cfg.need("BEECODEAI_BACKUP_DEPLOY_ENV")
+    if not os.path.isfile(source) or not os.access(source, os.R_OK):
+        die("config", f"deploy.env 不可读：{source}")
+    destination = os.path.join(stage, "deploy.env")
+    try:
+        shutil.copyfile(source, destination)
+    except OSError as exc:
+        die("config", f"复制 deploy.env 失败：{exc}")
+    os.chmod(destination, 0o600)
+    return {
+        "file": "deploy.env",
+        "bytes": os.path.getsize(destination),
+        "sha256": sha256_file(destination),
+    }
+
+
+def snapshot_gitea(cfg: Config, plan, stage: str, pg_container: str, deployment: str):
+    """Stop Gitea, stage dump + repos + instance files, start it again (health-gated).
+
+    An instance that is active while dumping is stopped first; afterwards it is
+    started only if it was running when the run began (or an operator started it
+    during the Server dump). An instance already stopped at run start stays
+    stopped and no recovery marker is written.
+    """
+    marker = gitea.marker_path(cfg, deployment)
+    repos_dst = os.path.join(stage, "gitea", "git", "repositories")
+    etc_dst = os.path.join(stage, "gitea-etc")
+    dump_path = os.path.join(stage, "gitea-db.dump")
+    tmp_dump = dump_path + ".tmp"
+    os.makedirs(repos_dst, exist_ok=True)
+    os.makedirs(etc_dst, mode=0o700, exist_ok=True)
+
+    # Consistency needs the instance stopped while dumping; the start afterwards
+    # only restores the state observed at run start (plus an instance an operator
+    # started during the Server dump).
+    active_now = gitea.is_active(plan.container)
+    was_running = plan.was_running or active_now
+    if was_running:
+        gitea.write_marker(marker, plan.container)
+    try:
+        if active_now:
+            gitea.stop_instance(plan.container)
+        gitea.dump_database(pg_container, plan.database, tmp_dump)
+        os.replace(tmp_dump, dump_path)
+        os.chmod(dump_path, 0o600)
+        gitea.copy_repositories(plan, repos_dst)
+        gitea.copy_instance_files(plan, etc_dst)
+        source_version = gitea.server_version(pg_container, plan.database)
+    finally:
+        if was_running:
+            gitea.resume_instance(plan.container, marker)
+
+    etc_files = gitea.list_files(etc_dst)
+    dump_bytes = os.path.getsize(dump_path)
+    repos_bytes = du_sb(repos_dst) or 0
+    section = {
+        "present": True,
+        "container": plan.container,
+        "wasRunning": was_running,
+        "repos": {
+            "files": count_regular_files(repos_dst),
+            "bytes": repos_bytes,
+            "count": gitea.count_bare_repos(repos_dst),
+        },
+        "db": {
+            "file": "gitea-db.dump",
+            "bytes": dump_bytes,
+            "sha256": sha256_file(dump_path),
+            "sourceVersion": source_version,
+            "drillTargetVersion": pg_version_from_image(
+                cfg.get("RESTORE_PG_IMAGE", DEFAULT_PG_IMAGE)
+            ),
+        },
+        "etc": {
+            "files": len(etc_files),
+            "bytes": du_sb(etc_dst) or 0,
+            "filesSha256": {
+                name: sha256_file(os.path.join(etc_dst, name)) for name in etc_files
+            },
+        },
+    }
+    return section, repos_bytes + dump_bytes
 
 
 def run(argv):
@@ -146,6 +218,11 @@ def run(argv):
         stage = cfg.need("BEECODEAI_BACKUP_STAGE_DIR")
         if not stage.startswith("/var/lib/beecodeai-backup/"):
             die("config", f"拒绝使用异常暂存目录：{stage}")
+        pg_container = cfg.need("BEECODEAI_BACKUP_PG_CONTAINER")
+        server_container = cfg.need("BEECODEAI_BACKUP_SERVER_CONTAINER")
+        # Resolve Gitea before touching locks or the disk: a configured but
+        # missing container must fail this run instead of silently skipping it.
+        gitea_plan = gitea.plan(cfg, record.deployment)
 
         # A skipped run must not touch resources the lock holder is using.
         if not record.lock.acquire():
@@ -155,9 +232,6 @@ def run(argv):
             return 0
         if not record.usb_lock.acquire(blocking=True):
             die("mount_error", f"无法获取备份盘锁：{record.usb_lock.path}")
-
-        pg_container = cfg.need("BEECODEAI_BACKUP_PG_CONTAINER")
-        server_container = cfg.need("BEECODEAI_BACKUP_SERVER_CONTAINER")
 
         # 1) preflight + window mount
         result = subprocess.run(
@@ -257,8 +331,19 @@ def run(argv):
         record.attachments_bytes = du_sb(attachments_dir) or 0
         attachment_files = count_regular_files(attachments_dir)
 
-        # 4) manifest
+        # 4) Gitea: stop -> dump + copy -> start + health. The Server dump and
+        # attachments above stay outside the stop window.
+        gitea_section = {"present": False}
+        if gitea_plan is not None:
+            record.phase("gitea")
+            gitea_section, gitea_bytes = snapshot_gitea(
+                cfg, gitea_plan, stage, pg_container, record.deployment
+            )
+            record.gitea_bytes = gitea_bytes
+
+        # 5) deploy.env + manifest
         record.phase("manifest")
+        deploy_env_section = stage_deploy_env(cfg, stage)
         db_sha = sha256_file(dump_path)
         manifest = {
             "schema": 1,
@@ -267,6 +352,8 @@ def run(argv):
             "serverBuildId": record.server_build_id,
             "db": {"file": "db.dump", "bytes": record.db_dump_bytes, "sha256": db_sha},
             "attachments": {"files": attachment_files, "bytes": record.attachments_bytes},
+            "deployEnv": deploy_env_section,
+            "gitea": gitea_section,
             "tables": json.loads(tables_json) if tables_json else {},
         }
         manifest_path = os.path.join(stage, "MANIFEST.json")
@@ -275,17 +362,15 @@ def run(argv):
             handle.write("\n")
         os.chmod(manifest_path, 0o600)
 
-        # 5) secret-leak self-check
-        scan_secrets(cfg, stage)
-
         if dry_run:
             log(
                 f"dry-run ok: db={record.db_dump_bytes} "
-                f"attachments={record.attachments_bytes} files={attachment_files}"
+                f"attachments={record.attachments_bytes} files={attachment_files} "
+                f"gitea={record.gitea_bytes} present={gitea_section.get('present')}"
             )
             return 0
 
-        # 6) data repo
+        # 6) single restic repo
         record.phase("data_repo")
         data_env = dict(
             os.environ,
@@ -303,29 +388,7 @@ def run(argv):
             forget += ["--keep-hourly", hourly]
         forget.append("--prune")
         if subprocess.run(forget, env=data_env, stdout=subprocess.DEVNULL).returncode != 0:
-            die("restic_failed", "数据仓 forget/prune 失败")
-
-        # 7) key repo
-        record.phase("key_repo")
-        key_env = dict(
-            os.environ,
-            RESTIC_REPOSITORY=cfg.need("BEECODEAI_BACKUP_KEY_REPOSITORY"),
-            RESTIC_PASSWORD_FILE=cfg.need("BEECODEAI_BACKUP_KEY_PASSWORD_FILE"),
-        )
-        if subprocess.run(
-            ["restic", "backup", cfg.need("BEECODEAI_BACKUP_DEPLOY_ENV"),
-             "--tag", f"deployment={record.deployment}"],
-            env=key_env, stdout=subprocess.DEVNULL,
-        ).returncode != 0:
-            die("restic_failed", "写入密钥仓失败")
-        if subprocess.run(
-            ["restic", "forget",
-             "--keep-daily", cfg.get("BEECODEAI_BACKUP_KEEP_DAILY", "14"),
-             "--keep-weekly", cfg.get("BEECODEAI_BACKUP_KEEP_WEEKLY", "8"),
-             "--prune"],
-            env=key_env, stdout=subprocess.DEVNULL,
-        ).returncode != 0:
-            die("restic_failed", "密钥仓 forget/prune 失败")
+            die("restic_failed", "备份仓 forget/prune 失败")
 
         record.repo_total_bytes = du_sb(cfg.need("BEECODEAI_BACKUP_USB_MOUNT")) or 0
         record.result = RESULT_SUCCESS
@@ -333,7 +396,8 @@ def run(argv):
         record.error_message = ""
         log(
             f"backup ok: snapshot={record.data_snapshot_id} db={record.db_dump_bytes} "
-            f"attachments={record.attachments_bytes} files={attachment_files}"
+            f"attachments={record.attachments_bytes} files={attachment_files} "
+            f"gitea={record.gitea_bytes}"
         )
     except EngineError as exc:
         record.fail(exc.code, str(exc))
