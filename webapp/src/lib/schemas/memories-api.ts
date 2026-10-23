@@ -8,6 +8,7 @@
 export type MemoryKind = 'quote' | 'reinforce' | 'forgot'
 export type MemoryScope = 'user' | 'repo'
 export type MemoryStatus = 'draft' | 'unverified' | 'verified' | 'forgotten' | 'active'
+export type MemoryDeletedReason = 'evicted' | 'manual' | 'parent-deleted' | 'parent-forgotten'
 
 /** 列表行投影（memory/list）。 */
 export interface MemoryEntryLite {
@@ -43,6 +44,9 @@ export interface MemoryEntry {
   createdAt: number
   updatedAt: number
   deletedAt: number | null
+  /** 该行自己的 deletedAt 是否非空；父条不可用时区分两种文案。 */
+  selfDeleted: boolean
+  deletedReason: MemoryDeletedReason | null
 }
 
 /** 子条投影：quote 的强化 / 遗忘；reinforce 的遗忘。 */
@@ -77,6 +81,8 @@ export interface MemoryParent {
 export interface MemoryGetResult {
   entry: MemoryEntry
   children: MemoryChild[]
+  /** 该 quote 下已删的 active 强化；父条已删 / 已遗忘时为空。 */
+  deletedChildren: MemoryChild[]
   parent: MemoryParent | null
   source: MemorySource
 }

@@ -104,6 +104,7 @@ export const REPO_READ_SCOPE = {
   'memory/get': { kind: 'none' },
   'memory/list': { kind: 'none' },
   'memory/record': { kind: 'none' },
+  'memory/restore': { kind: 'none' },
   'memory/review': { kind: 'none' },
   'modelPerformance/list': { kind: 'none' },
   'modelPerformance/summary': { kind: 'none' },
