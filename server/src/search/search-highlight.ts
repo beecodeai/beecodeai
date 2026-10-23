@@ -24,7 +24,7 @@ export function parseHighlightedText(value: string, start: string, end: string):
 }
 
 export function selectSearchMatch(
-  formatted: { kind: 'task' | 'event'; title?: string; content?: string },
+  formatted: { kind: 'task' | 'event' | 'attachment'; title?: string; content?: string },
   start: string,
   end: string,
 ): SearchText {

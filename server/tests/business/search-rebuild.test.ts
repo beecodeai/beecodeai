@@ -1,17 +1,32 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { repos, searchOutbox, searchRebuilds, taskEvents, tasks } from '../../src/db/schema.js'
+import { attachmentFilePath } from '../../src/attachment-ref.js'
+import {
+  attachments,
+  repos,
+  searchOutbox,
+  searchRebuilds,
+  taskEvents,
+  tasks,
+} from '../../src/db/schema.js'
 import {
   MeilisearchError,
   type MeilisearchSearchResult,
 } from '../../src/search/meilisearch-client.js'
 import type { SearchDocument } from '../../src/search/search-documents.js'
+import { chunkSearchDocuments } from '../../src/search/search-rebuild.js'
 import { type SearchIndexClient, SearchService } from '../../src/search/search-service.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 const databases: OpenTestDatabase[] = []
+let attachmentDir = ''
 
 afterEach(async () => {
   vi.restoreAllMocks()
+  if (attachmentDir) rmSync(attachmentDir, { recursive: true, force: true })
+  attachmentDir = ''
   for (const database of databases.splice(0).reverse()) await database.cleanup()
 })
 
@@ -132,11 +147,17 @@ class FakeSearchClient implements SearchIndexClient {
   }
 }
 
+function attachmentRoot(): string {
+  if (!attachmentDir) attachmentDir = mkdtempSync(join(tmpdir(), 'search-rebuild-attachments-'))
+  return attachmentDir
+}
+
 function service(target: OpenTestDatabase, client: FakeSearchClient, indexName = 'tasks') {
   return new SearchService(target.database.orm, {
     url: 'http://example.test',
     apiKey: 'key',
     indexName,
+    attachmentDir: attachmentRoot(),
     syncIntervalMs: 60_000,
     requestTimeoutMs: 1_000,
     taskTimeoutMs: 1_000,
@@ -399,5 +420,89 @@ describe('search index rebuild', () => {
 
     expect(result.rebuildProgress).toBeNull()
     expect(result.rebuild?.phase).toBe('bulk')
+  })
+  it('indexes readable Markdown attachments and skips unreadable or non-Markdown files', async () => {
+    const target = await database()
+    const [note] = await target.database.orm
+      .insert(attachments)
+      .values({
+        taskId: 1,
+        createdByUserId: null,
+        filename: 'note.md',
+        extension: 'md',
+        sizeBytes: 12,
+        createdAt: 31,
+      })
+      .returning()
+    const [image] = await target.database.orm
+      .insert(attachments)
+      .values({
+        taskId: 1,
+        createdByUserId: null,
+        filename: 'shot.png',
+        extension: 'png',
+        sizeBytes: 3,
+        createdAt: 32,
+      })
+      .returning()
+    const [missing] = await target.database.orm
+      .insert(attachments)
+      .values({
+        taskId: 2,
+        createdByUserId: null,
+        filename: 'missing.md',
+        extension: 'md',
+        sizeBytes: 10,
+        createdAt: 33,
+      })
+      .returning()
+    if (!note || !image || !missing) throw new Error('attachment insert failed')
+    const notePath = attachmentFilePath(attachmentRoot(), note)
+    mkdirSync(dirname(notePath), { recursive: true })
+    writeFileSync(notePath, '# 搜索标题\n\n附件正文')
+    const imagePath = attachmentFilePath(attachmentRoot(), image)
+    mkdirSync(dirname(imagePath), { recursive: true })
+    writeFileSync(imagePath, Buffer.from([1, 2, 3]))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+
+    const client = new FakeSearchClient()
+    const search = service(target, client)
+    await search.requestRebuild()
+    await search.processOnce()
+
+    const documents = client.calls
+      .filter((call) => call.name === 'enqueue')
+      .flatMap((call) => (call.value as { documents: SearchDocument[] }).documents)
+    expect(documents).toContainEqual({
+      id: `attachment_${note.id}`,
+      taskId: 1,
+      repoId: 1,
+      createdAt: 31,
+      kind: 'attachment',
+      content: '# 搜索标题\n\n附件正文',
+    })
+    expect(documents.some((document) => document.id === `attachment_${image.id}`)).toBe(false)
+    expect(documents.some((document) => document.id === `attachment_${missing.id}`)).toBe(false)
+    expect(log).toHaveBeenCalledWith(
+      '[search] attachment text unreadable',
+      expect.objectContaining({ attachmentId: missing.id, filename: 'missing.md', code: 'ENOENT' }),
+    )
+    expect(await target.database.orm.select().from(searchRebuilds)).toMatchObject([
+      { indexedDocuments: 4 },
+    ])
+  })
+
+  it('chunks rebuild documents by accumulated content bytes as well as document count', () => {
+    const documents: SearchDocument[] = Array.from({ length: 4 }, (_, index) => ({
+      id: `attachment_${index}`,
+      taskId: 1,
+      repoId: 1,
+      createdAt: 1,
+      kind: 'attachment',
+      content: 'a'.repeat(100),
+    }))
+    expect(chunkSearchDocuments(documents, 1_000).map((chunk) => chunk.length)).toEqual([2, 2])
+    expect(chunkSearchDocuments(documents, 10_000).map((chunk) => chunk.length)).toEqual([4])
+    expect(chunkSearchDocuments([], 1_000)).toEqual([])
   })
 })

@@ -50,7 +50,7 @@ function bulkStepLabel(progress: BatchProgress | null | undefined): string | nul
 export type MeilisearchHit = {
   taskId: number
   repoId: number
-  kind: 'task' | 'event'
+  kind: 'task' | 'event' | 'attachment'
   _formatted: { title?: string; content?: string }
 }
 

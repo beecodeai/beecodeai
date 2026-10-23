@@ -1,7 +1,11 @@
 import { eq } from 'drizzle-orm'
 import { afterEach, describe, expect, it } from 'vitest'
 import { repos, searchOutbox, taskEvents, tasks } from '../../src/db/schema.js'
-import { eventSearchDocument, taskSearchDocument } from '../../src/search/search-documents.js'
+import {
+  attachmentSearchDocument,
+  eventSearchDocument,
+  taskSearchDocument,
+} from '../../src/search/search-documents.js'
 import { recordTaskEvent } from '../../src/task-events.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
@@ -94,6 +98,22 @@ describe('search documents', () => {
         createdAt: 456,
       }),
     ).toBeNull()
+    expect(
+      attachmentSearchDocument({
+        id: 11,
+        taskId: 7,
+        repoId: 3,
+        createdAt: 789,
+        content: '# 附件正文',
+      }),
+    ).toEqual({
+      id: 'attachment_11',
+      taskId: 7,
+      repoId: 3,
+      createdAt: 789,
+      kind: 'attachment',
+      content: '# 附件正文',
+    })
   })
 })
 

@@ -17,7 +17,16 @@ export type EventSearchDocument = {
   content: string
 }
 
-export type SearchDocument = TaskSearchDocument | EventSearchDocument
+export type AttachmentSearchDocument = {
+  id: string
+  taskId: number
+  repoId: number
+  createdAt: number
+  kind: 'attachment'
+  content: string
+}
+
+export type SearchDocument = TaskSearchDocument | EventSearchDocument | AttachmentSearchDocument
 
 export function taskSearchDocument(input: {
   id: number
@@ -35,6 +44,23 @@ export function taskSearchDocument(input: {
     kind: 'task',
     title: input.title,
     ...(content ? { content } : {}),
+  }
+}
+
+export function attachmentSearchDocument(input: {
+  id: number
+  taskId: number
+  repoId: number
+  createdAt: number
+  content: string
+}): AttachmentSearchDocument {
+  return {
+    id: `attachment_${input.id}`,
+    taskId: input.taskId,
+    repoId: input.repoId,
+    createdAt: input.createdAt,
+    kind: 'attachment',
+    content: input.content,
   }
 }
 

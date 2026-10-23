@@ -1,6 +1,6 @@
 {
-  "id": "dcb0e20a-aaa6-46fb-8223-a10bf97778f1",
-  "prevId": "a43c8f58-a50f-4872-83fe-ac5ed7d11b1a",
+  "id": "b1d7311d-148c-4a08-a5b0-9b1ca3b868a5",
+  "prevId": "dcb0e20a-aaa6-46fb-8223-a10bf97778f1",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -399,7 +399,23 @@
           "notNull": true
         }
       },
-      "indexes": {},
+      "indexes": {
+        "idx_attachments_taskId": {
+          "name": "idx_attachments_taskId",
+          "columns": [
+            {
+              "expression": "taskId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
@@ -2588,7 +2604,7 @@
       "checkConstraints": {
         "searchOutbox_kind": {
           "name": "searchOutbox_kind",
-          "value": "\"searchOutbox\".\"kind\" IN ('task', 'event')"
+          "value": "\"searchOutbox\".\"kind\" IN ('task', 'event', 'attachment')"
         },
         "searchOutbox_attempts": {
           "name": "searchOutbox_attempts",
