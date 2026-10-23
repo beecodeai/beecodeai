@@ -5,10 +5,10 @@ import { DaemonClientError } from '../../src/daemon-client.js'
 import {
   agents,
   computers,
-  teamMembers,
   repos,
   sessions,
   tasks,
+  teamMembers,
   workfiles,
 } from '../../src/db/schema.js'
 import { assertFileRefReadable } from '../../src/file-access.js'

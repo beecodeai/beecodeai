@@ -5,9 +5,9 @@ import { registerCredentialRoutes } from '../../src/credential-routes.js'
 import { openDatabase, type ServerDatabase } from '../../src/db/database.js'
 import { registerProviderRoutes } from '../../src/provider-routes.js'
 import { registerRepoRoutes } from '../../src/repo-routes.js'
-import { registerTeamRoutes } from '../../src/team-routes.js'
 import type { HandlerCtx, RpcHandler } from '../../src/rpc.js'
 import { createSecretBox } from '../../src/secret-box.js'
+import { registerTeamRoutes } from '../../src/team-routes.js'
 import {
   createTestDatabase,
   seedTestTeamDefaults,

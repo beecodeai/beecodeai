@@ -6,10 +6,10 @@ import { attachmentDate, attachmentFilePath } from '../../src/attachment-ref.js'
 import {
   attachments,
   memoryEntries,
-  teamMembers,
   repos,
   taskEvents,
   tasks,
+  teamMembers,
   users,
 } from '../../src/db/schema.js'
 import {
