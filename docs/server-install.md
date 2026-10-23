@@ -13,7 +13,7 @@
 ## 企业私有化：前置
 
 - Ubuntu 主机（包内 `docker-install` 只支持 Ubuntu；其它发行版请先自行安装 Docker Engine + Compose v2）。
-- 能访问 `mirrors.aliyun.com`（自动装 Docker 用）；已预装 Docker 的主机不需要联网。
+- 能访问 `mirrors.aliyun.com`（自动装 Docker 用）；已预装 Docker Engine + Compose v2 的主机不需要联网。
 - 端口 9630 空闲；客户端设备能访问 Server。
 - 数据目录所在分区剩余不少于 2 GiB。
 
@@ -25,13 +25,13 @@ sudo ./deploy.sh
 ```
 
 - 没装 Docker 时自动调用包内 `docker-install`（阿里云 Docker CE 镜像）；
-- **离线镜像**：包内 `server.docker` 与 `images/*.docker` 由 `deploy.sh` 自动 `docker load`；Compose 使用 `pull_policy: never`，**不会联网拉镜像**。只有 Docker 引擎本身未安装时，才需要访问 `mirrors.aliyun.com`。
+- **离线镜像**：包内 `server.docker` 与 `images/*.docker` 由 `deploy.sh` 自动 `docker load`；Compose 使用 `pull_policy: never`，**不会联网拉镜像**。只有 Docker Engine 或 Compose v2 未装时，才需要访问 `mirrors.aliyun.com`。
 - 自动生成数据库口令、主密钥与 bootstrap code，起 PostgreSQL、Meilisearch、Server，并执行 migration；
 - 结束会打印：
   - `Access URL`（优先 Tailscale MagicDNS 名称）
-  - `LAN URL`（局域网地址）
+  - 如果还有另一个可达地址，会再打印 `Tailscale URL` 或 `LAN URL`；只有一个地址时就是 `Access URL`
   - `Bootstrap code`（首次管理员登录码）
-- 打开能通的地址，用 bootstrap code 创建管理员。
+- 打开 `Access URL`（或追加的地址），用 bootstrap code 创建管理员。
 
 验收：
 
@@ -70,8 +70,8 @@ sudo docker compose -f ~/deploy/beecodeai-<代号>/docker-compose.yaml up -d
 
 | 卡点 | 处理 |
 |---|---|
-| Docker 装不上 | `docker-install` 只支持 Ubuntu，且要能访问 `mirrors.aliyun.com`；完全离线请先预装 Docker |
-| 地址打不开 | 首装会打印 `Access URL`（MagicDNS）和 `LAN URL`（局域网），试另一个；Server 监听 0.0.0.0 |
+| Docker 装不上 | `docker-install` 只支持 Ubuntu，且要能访问 `mirrors.aliyun.com`；完全离线请先预装 Docker Engine + Compose v2 |
+| 地址打不开 | 首装先打印 `Access URL`；有另一个可达地址时才追加 `Tailscale URL` 或 `LAN URL`，试能通的那个；Server 监听 0.0.0.0 |
 | 端口占用 | 换端口：`sudo ./deploy.sh --port 9631`（首次）；或释放 9630 |
 | 装错地址 | `sudo ./deploy.sh --public-url http://<正确地址>:9630` 重跑升级 |
 | 防火墙 | 放行 9630；对外生产用 TLS 反代或 Tailscale/WireGuard |

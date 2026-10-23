@@ -38,13 +38,13 @@ RUNBOOK.md                   本手册
     cd beecodeai-enterprise-<buildId>
     sha256sum -c SHA256SUMS
 
-把整个目录拷到 U 盘 / 预装物理机，现场解压。没有 CDN / 对象存储 / 自定义下载 API；已预装 Docker 时断网可安装（依赖镜像已内置）；未装 Docker 时 `docker-install` 需要访问 mirrors.aliyun.com。
+把整个目录拷到 U 盘 / 预装物理机，现场解压。没有 CDN / 对象存储 / 自定义下载 API；已预装 Docker Engine + Compose v2 时断网可安装（依赖镜像已内置）；未装 Docker Engine / Compose v2 时 `docker-install` 需要访问 mirrors.aliyun.com。
 
 ## 2. Server 部署与升级
 
 ### 2.1 前提
 
-- Linux 宿主机（Ubuntu），数据目录所在分区剩余不少于 2 GiB。Docker Engine + Compose v2 未安装时，`deploy.sh` 会自动调用包内 `docker-install`（阿里云 Docker CE 镜像，需要能访问 mirrors.aliyun.com）；完全离线的主机请先预装 Docker。
+- Linux 宿主机（Ubuntu），数据目录所在分区剩余不少于 2 GiB。Docker Engine + Compose v2 未安装时，`deploy.sh` 会自动调用包内 `docker-install`（阿里云 Docker CE 镜像，需要能访问 mirrors.aliyun.com）；完全离线的主机请先预装 Docker Engine + Compose v2。
 - 客户端设备能访问 Server；Daemon 能出站访问 Server（同一局域网、同一 Tailscale / VPN 或公网均可，见 §0）。
 - 端口（默认 9630）空闲。
 - 复用已有 PostgreSQL 17 / Meilisearch 时用 external 模式（见 2.5），不在本机启动依赖容器。
@@ -58,9 +58,9 @@ RUNBOOK.md                   本手册
 完整参数见 `./deploy.sh --help`（--deployment / --port / --public-url / --data-dir / --skip-meilisearch / --with-gitea / --gitea-http-port / --gitea-ssh-port / --external-env-file / --external-network / --attachment-volume）。
 
 - 不传 `--public-url` 时自动探测：**优先 Tailscale MagicDNS 名称**（`tailscale status --json` 的 `Self.DNSName`），没有 Tailscale 时用默认路由地址（通常局域网 IP）。`PUBLIC_URL` 只影响生成的邀请/重置/OIDC 链接；Server **监听 0.0.0.0（所有网卡）**，不会因为地址变化或客户端走另一个网络而连不上。需要固定地址/域名时再传 `--public-url`。
-- 首装结束会打印 `Access URL`（通常是 MagicDNS 地址）和 `LAN URL`（局域网地址），打开能通的那个即可。默认部署 `default`、端口 `9630`；需要自定义时再加 `--deployment` / `--port` / `--public-url`。
+- 首装结束会**先打印 `Access URL`（通常是 MagicDNS 地址）**；如果还有另一个可达地址，会再打印 `Tailscale URL` 或 `LAN URL`，打开能通的那个即可。只有一个地址时就是它。默认部署 `default`、端口 `9630`；需要自定义时再加 `--deployment` / `--port` / `--public-url`。
 - 脚本自行提权（root / sudo / su）；首装生成 DB 密码、Meilisearch master key、凭据加密主密钥（`SECRET_KEY`）与 8 位 bootstrap code，写入 <data-dir>/deploy.env（0600），只打印 bootstrap code。升级时为空才生成、已有值（含运维手填）原样保留。
-- 只 docker load 包内镜像，Compose 用 pull_policy: never；已预装 Docker 时断网可装（未装 Docker 时 `docker-install` 需要访问 mirrors.aliyun.com）。
+- 只 docker load 包内镜像，Compose 用 pull_policy: never；已预装 Docker Engine + Compose v2 时断网可装（未装 Docker Engine / Compose v2 时 `docker-install` 需要访问 mirrors.aliyun.com）。
 - 把包内 server-artifacts/<buildId>/ 以「先写 <buildId>.staging 再原子 rename」复制到 <data-dir>/server-artifacts/，容器只读挂载并由 Server 静态托管在 /dl。
 
 验收：
@@ -69,7 +69,7 @@ RUNBOOK.md                   本手册
     curl -sS -o /dev/null -w '%{http_code} %{content_type}\n' http://<host>:9630/dl/<buildId>/metadata.json
     # 期望 200 且 content-type 非 text/html
 
-浏览器打开输出的 `Access URL` 或 `LAN URL`，用 bootstrap code 创建首位管理员。
+浏览器打开输出的 `Access URL`（或追加的 Tailscale/LAN URL），用 bootstrap code 创建首位管理员。
 
 ### 2.2.1 交付预置：DeepSeek Harness + DeepSeek + 智能体
 
@@ -155,7 +155,7 @@ Meilisearch 三项的**运行期生效优先级**是「App 数据库行 > 环境
 - 磁盘不足：清理 <data-dir> 或数据卷后重试。
 - Server 不健康：docker ps 看 beecodeai-server-<deployment>，docker logs 看原因。
 - Docker 装不上：`docker-install` 只支持 Ubuntu，且需要能访问 mirrors.aliyun.com；完全离线的主机请先预装 Docker Engine + Compose v2。
-- 地址打不开：首装会打印 `Access URL`（Tailscale MagicDNS）和 `LAN URL`（局域网），打开能通的那个；Server 监听 0.0.0.0。
+- 地址打不开：首装先打印 `Access URL`；有另一个可达地址时才追加 `Tailscale URL` 或 `LAN URL`，打开能通的那个；Server 监听 0.0.0.0。
 - /dl 返回 404：确认 <data-dir>/server-artifacts/<buildId>/metadata.json 存在，且 metadata.buildId 等于目录名；非规范或不匹配的目录会被跳过。新增 daemon 版本后无需重启 Server（每次扫描制品目录）。
 - 索引重建报 `task_timeout`：该等待上限固定为 10 小时，正常重建不会触发；一旦触发说明 Meilisearch 索引任务卡住，需排查 Meilisearch（而不是调参）。
 
