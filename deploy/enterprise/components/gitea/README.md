@@ -58,7 +58,7 @@ sudo ./deploy.sh server install --deployment <代号> --clear-gitea
 
 这只清 `deploy.env` 里的 Server 键；App 数据库里已保存的 Gitea 配置行需要在管理界面手动清理。
 
-一键安装会先 `--skip-oidc` 起 Gitea，等 Server OIDC 配置完成后再自动执行 `configure-oidc`；跨机/跨部署时手动执行同一条命令。
+一键安装会先 `--skip-oidc` 起 Gitea，等 Server OIDC 配置完成后再自动执行 `configure-oidc`；跨机/跨部署时手动执行同一条命令。`configure-oidc` 同名登录源已存在时跳过；不存在时才创建并重启 Gitea 加载。跨机 Server 需要在目标机重跑 `server install --gitea-endpoint-file <data-dir>/endpoints/gitea.env`。
 
 ## 使用
 

@@ -8,6 +8,7 @@ import test from 'node:test'
 const repo = process.cwd()
 const buildIdA = '20261023120000-0123456789ab'
 const buildIdB = '20261023130000-abcdefabcdef'
+const buildIdC = '20261023110000-ffffffffffff'
 
 const FAKE_DOCKER = String.raw`#!/bin/sh
 echo "$*" >> "$DOCKER_TEST_LOG"
@@ -23,7 +24,23 @@ if [ "$a" = "info" ]; then exit 0; fi
 if [ "$a" = "image" ]; then exit 0; fi
 if [ "$a" = "load" ]; then exit 0; fi
 if [ "$a" = "logs" ]; then exit 0; fi
-if [ "$a" = "run" ]; then exit 0; fi
+if [ "$a" = "restart" ]; then
+  echo "restart $2" >> "$STATE/restart.log"
+  exit 0
+fi
+if [ "$a" = "run" ]; then
+  stdin=""
+  if [ ! -t 0 ]; then stdin=$(cat); fi
+  case "$*" in
+    *psql*)
+      printf '%s' "$stdin" > "$STATE/last-sql"
+      case "$stdin" in
+        *"INSERT INTO login_source"*) touch "$STATE/oidc-row" ;;
+        *"select 1 from login_source"*) [ -f "$STATE/oidc-row" ] && echo 1 ;;
+      esac ;;
+  esac
+  exit 0
+fi
 
 if [ "$a" = "network" ]; then
   case "$b" in
@@ -70,6 +87,12 @@ if [ "$a" = "compose" ]; then
           *server-image.yaml|*runtime.yaml)
             sed -n 's/^[[:space:]]*image:[[:space:]]*//p' "$f" > "$STATE/server-image"
             cp "$f" "$STATE/last-runtime.yaml"
+            case "$f" in
+              *server-image.yaml) cp "$STATE/server-image" "$STATE/image-server" ;;
+              *postgres-runtime.yaml) cp "$STATE/server-image" "$STATE/image-postgres" ;;
+              *meilisearch-runtime.yaml) cp "$STATE/server-image" "$STATE/image-meilisearch" ;;
+              *gitea-runtime.yaml) cp "$STATE/server-image" "$STATE/image-gitea" ;;
+            esac
             ;;
         esac
         sed -n 's/^[[:space:]]*container_name:[[:space:]]*//p' "$f" | while IFS= read -r c; do
@@ -102,6 +125,16 @@ if [ "$a" = "inspect" ]; then
   if [ "$2" = "--format" ]; then fmt="$3"; name="$4"; else fmt=""; name="$2"; fi
   [ -e "$CTRS/$name" ] || exit 1
   case "$fmt" in
+    *"Config.Image"*)
+      case "$name" in
+        *server*) img="$STATE/image-server" ;;
+        *gitea*) img="$STATE/image-gitea" ;;
+        *postgres*) img="$STATE/image-postgres" ;;
+        *meilisearch*) img="$STATE/image-meilisearch" ;;
+        *) img="" ;;
+      esac
+      [ -n "$img" ] && [ -f "$img" ] && cat "$img"
+      exit 0 ;;
     *"State.Health"*)
       if [ "$(printenv DOCKER_TEST_SERVER_EXITED)" = "1" ]; then
         case "$name" in *server*) echo exited; exit 0 ;; esac
@@ -610,7 +643,23 @@ test('bundled Server without a Meilisearch endpoint fails loud', () => {
   const result = run(pkg, ['server', 'install', ...base(root, 'nm'), '--database-host', 'beecodeai-postgres-nm'], envFor(rt))
   assert.notEqual(result.status, 0)
   assert.match(result.stderr, /Meilisearch is enabled but no endpoint/)
+  assert.match(result.stderr, /deploy\.sh meilisearch install/)
+  assert.doesNotMatch(result.stderr, /pass --skip-meilisearch/)
   assert.doesNotMatch(log(rt), /\/server\/compose\.yaml .*up -d server/)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('server install after meilisearch install uses the published endpoint file', () => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-mefallback-'))
+  const rt = makeRuntime(root)
+  const pkg = writePackage(root, [buildIdA])
+  assertOk(run(pkg, ['postgres', 'install', ...base(root, 'mf')], envFor(rt)), 'postgres install')
+  assertOk(run(pkg, ['meilisearch', 'install', ...base(root, 'mf')], envFor(rt)), 'meili install')
+  const result = run(pkg, ['server', 'install', ...base(root, 'mf'), '--database-host', 'beecodeai-postgres-mf'], envFor(rt))
+  assertOk(result, 'server install uses meilisearch endpoint')
+  assert.match(log(rt), /\/server\/compose\.yaml .*up -d server/)
+  assert.equal(readEnv(manifest(root), 'MEILISEARCH_URL'), 'http://beecodeai-meilisearch-mf:7700')
+  assert.match(readEnv(manifest(root), 'MEILISEARCH_API_KEY'), /^[0-9a-f]{48}$/)
   rmSync(root, { recursive: true, force: true })
 })
 
@@ -629,5 +678,127 @@ test('full uninstall clears COMPONENTS and a new install starts from the default
   assert.match(status.stdout, /Components:\s+none/)
   assertOk(run(pkg, ['install', ...args], envFor(rt)), 'reinstall')
   assert.equal(readEnv(manifest(root), 'COMPONENTS'), 'postgres,server')
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('create-db --reset-password reads deploy.env and rebuilds with the running Server image', () => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-reset2-'))
+  const rt = makeRuntime(root)
+  const pkg = writePackage(root, [buildIdA])
+  assertOk(run(pkg, ['install', ...base(root, 'rst2', ['--no-gitea', '--skip-meilisearch'])], envFor(rt)), 'install')
+  assertOk(run(pkg, ['server', 'upgrade', ...base(root, 'rst2'), '--image', 'beecodeai-server:' + buildIdC], envFor(rt)), 'rollback')
+  assert.match(readFileSync(join(rt.state, 'image-server'), 'utf8'), new RegExp(buildIdC))
+  const file = manifest(root)
+  writeFileSync(file, readFileSync(file, 'utf8').replace(/^DB_PASSWORD=.*$/m, 'DB_PASSWORD=newpass-from-env'))
+  const env = envFor(rt, {
+    DOCKER_TEST_ROLE_EXISTS: '1',
+    DOCKER_TEST_DB_EXISTS: '1',
+    DOCKER_TEST_DB_OWNER: 'beecodeai',
+    DOCKER_TEST_LOGIN_FAIL: '1',
+  })
+  const args = ['postgres', 'create-db', ...base(root, 'rst2'), '--database', 'beecodeai', '--user', 'beecodeai', '--password-env', 'DB_PASSWORD', '--reset-password']
+  assertOk(run(pkg, args, env), 'reset from deploy.env')
+  assert.equal(readEnv(file, 'DB_PASSWORD'), 'newpass-from-env')
+  assert.match(readFileSync(join(root, 'data', 'server-runtime.env'), 'utf8'), /newpass-from-env/)
+  assert.match(readFileSync(join(rt.state, 'image-server'), 'utf8'), new RegExp(buildIdC))
+  assert.ok((log(rt).match(/\/server\/compose\.yaml .*up -d server/g) || []).length >= 3)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('create-db --reset-password rebuilds Gitea with its running image', () => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-greset-'))
+  const rt = makeRuntime(root)
+  const pkg = writePackage(root, [buildIdA])
+  const args = base(root, 'gres', ['--gitea-http-port', '19943', '--gitea-ssh-port', '19944'])
+  assertOk(run(pkg, ['install', ...args], envFor(rt)), 'install')
+  assertOk(run(pkg, ['gitea', 'upgrade', ...base(root, 'gres'), '--image', 'gitea/gitea:1.26'], envFor(rt)), 'gitea rollback')
+  assert.match(readFileSync(join(rt.state, 'image-gitea'), 'utf8'), /gitea\/gitea:1\.26/)
+  const file = manifest(root)
+  writeFileSync(file, readFileSync(file, 'utf8').replace(/^GITEA_DB_PASSWORD=.*$/m, 'GITEA_DB_PASSWORD=newgiteapass'))
+  const env = envFor(rt, {
+    DOCKER_TEST_ROLE_EXISTS: '1',
+    DOCKER_TEST_DB_EXISTS: '1',
+    DOCKER_TEST_DB_OWNER: 'gitea',
+    DOCKER_TEST_LOGIN_FAIL: '1',
+  })
+  const cdb = ['postgres', 'create-db', ...base(root, 'gres'), '--database', 'gitea', '--user', 'gitea', '--password-env', 'GITEA_DB_PASSWORD', '--reset-password']
+  assertOk(run(pkg, cdb, env), 'gitea reset')
+  assert.equal(readEnv(file, 'GITEA_DB_PASSWORD'), 'newgiteapass')
+  assert.match(readFileSync(join(rt.state, 'image-gitea'), 'utf8'), /gitea\/gitea:1\.26/)
+  rmSync(root, { recursive: true, force: true })
+})
+
+test('configure-oidc creates the source once without putting secrets in argv', () => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-oidc-'))
+  const rt = makeRuntime(root)
+  const pkg = writePackage(root, [buildIdA])
+  const args = base(root, 'oidc', ['--gitea-http-port', '19945', '--gitea-ssh-port', '19946'])
+  assertOk(run(pkg, ['install', ...args], envFor(rt)), 'install')
+  const endpoint = join(root, 'data', 'endpoints', 'gitea.env')
+  const secret = readEnv(manifest(root), 'GITEA_OIDC_SECRET')
+  assert.ok(secret)
+  rmSync(join(rt.state, 'last-sql'), { force: true })
+  rmSync(join(rt.state, 'restart.log'), { force: true })
+  const cfgArgs = ['gitea', 'configure-oidc', ...base(root, 'oidc'), '--server-public-url', 'http://git.example.test:9630']
+  assertOk(run(pkg, cfgArgs, envFor(rt)), 'create oidc source')
+  const sql = readFileSync(join(rt.state, 'last-sql'), 'utf8')
+  assert.match(sql, /INSERT INTO login_source/)
+  assert.match(sql, new RegExp(secret))
+  assert.match(sql, /http:\/\/git\.example\.test:9630\/\.well-known\/openid-configuration/)
+  assert.match(readFileSync(join(rt.state, 'restart.log'), 'utf8'), /beecodeai-gitea-oidc/)
+  assert.equal(readEnv(endpoint, 'GITEA_OIDC_CLIENT_SECRET'), secret)
+  assert.ok(!log(rt).includes(secret), 'secret leaked into docker argv/log')
+  writeFileSync(join(rt.state, 'last-sql'), '')
+  const restarts = readFileSync(join(rt.state, 'restart.log'), 'utf8').trim().split('\n').length
+  const again = run(pkg, cfgArgs, envFor(rt))
+  assertOk(again, 'configure oidc again')
+  assert.match(again.stdout, /already exists; skipping/)
+  assert.doesNotMatch(readFileSync(join(rt.state, 'last-sql'), 'utf8'), /INSERT INTO login_source/)
+  assert.equal(readFileSync(join(rt.state, 'restart.log'), 'utf8').trim().split('\n').length, restarts)
+  rmSync(root, { recursive: true, force: true })
+})
+
+
+test('upgrade derives Gitea DB keys for a pre-componentization deploy.env', () => {
+  const root = mkdtempSync(join(tmpdir(), 'beecodeai-legacy-'))
+  const rt = makeRuntime(root)
+  const pkg = writePackage(root, [buildIdA])
+  const data = join(root, 'data')
+  mkdirSync(join(data, 'gitea'), { recursive: true })
+  const oldEnv = [
+    'DEPLOYMENT=legacy',
+    'PORT=19931',
+    'PUBLIC_URL=http://127.0.0.1:19931',
+    'INSTALL_USER=ubuntu',
+    'DATA_DIR=' + data,
+    'DB_PASSWORD=olddbpass',
+    'MEILI_MASTER_KEY=oldmeili',
+    'BOOTSTRAP_CODE=ABCDEFGH',
+    'SECRET_KEY=' + 'a'.repeat(64),
+    'SKIP_MEILISEARCH=0',
+    'WITH_GITEA=1',
+    'GITEA_HTTP_PORT=19933',
+    'GITEA_SSH_PORT=19934',
+    'GITEA_DB_PASSWORD=oldgiteapass',
+    'GITEA_ADMIN_PASSWORD=adminpass',
+    'GITEA_OIDC_SECRET=oldoidc',
+    'GITEA_SERVICE_TOKEN=',
+    'SERVER_BUILD_ID=' + buildIdA,
+    'EXTERNAL_DEPS=0',
+    'EXTERNAL_ENV_FILE=' + join(data, 'external.env'),
+    'EXTERNAL_NETWORK=',
+    'ATTACHMENT_VOLUME=beecodeai-legacy-server-attachments',
+  ].join('\n') + '\n'
+  writeFileSync(join(data, 'deploy.env'), oldEnv)
+  chmodSync(join(data, 'deploy.env'), 0o600)
+  const result = run(pkg, ['upgrade', ...base(root, 'legacy')], envFor(rt))
+  assertOk(result, 'legacy upgrade')
+  assert.equal(readEnv(manifest(root), 'GITEA_DB_HOST'), 'beecodeai-postgres-legacy')
+  assert.equal(readEnv(manifest(root), 'GITEA_DB_PORT'), '5432')
+  assert.equal(readEnv(manifest(root), 'GITEA_DB_NAME'), 'gitea')
+  assert.equal(readEnv(manifest(root), 'GITEA_DB_USER'), 'gitea')
+  assert.equal(readEnv(manifest(root), 'COMPONENTS'), 'postgres,meilisearch,server,gitea')
+  assert.equal(readEnv(manifest(root), 'WITH_GITEA'), '1')
+  assert.match(log(rt), /gitea\/compose\.yaml .*up -d gitea/)
   rmSync(root, { recursive: true, force: true })
 })

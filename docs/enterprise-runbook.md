@@ -62,7 +62,7 @@ RUNBOOK.md                   本手册
 默认安装 PostgreSQL + Meilisearch + Server + Gitea（`COMPONENTS=postgres,meilisearch,server,gitea`）。Gitea 不需要时首装加 `--no-gitea`；已有部署始终按 `COMPONENTS` 执行，后续不能用 `--no-gitea` 删除 Gitea。单组件操作：
 
     sudo ./deploy.sh postgres install|status|uninstall
-    sudo ./deploy.sh postgres create-db --database <db> --user <role> [--password-env <name>|--password-file <path>] [--reset-password]
+    sudo ./deploy.sh postgres create-db --deployment <代号> --database <db> --user <role> [--password-env <name>|--password-file <path>] [--reset-password]
     sudo ./deploy.sh meilisearch install|upgrade|status|uninstall
     sudo ./deploy.sh server install|upgrade|status|uninstall [--image <buildId>] [--clear-gitea]
     sudo ./deploy.sh gitea install|upgrade|status|uninstall|configure-oidc [--database-*] [--root-url <url>]
@@ -119,6 +119,8 @@ RUNBOOK.md                   本手册
     sudo ./deploy.sh gitea status
     sudo ./deploy.sh uninstall              # 只删容器/网络，保留数据卷、制品目录、状态文件
 
+- `postgres create-db` 默认只建角色/库，不改已存在角色的口令；带 `--reset-password` 才 `ALTER ROLE`。重置后安装器会把口令写回 `DB_PASSWORD` / `GITEA_DB_PASSWORD`，并用**当前正在运行的镜像**重建对应消费者（Server 或 Gitea），不会把回滚过的镜像换回包内默认版本。
+- `server install` 未显式传 `--meilisearch-endpoint-file` 时，默认读取 `<data-dir>/endpoints/meilisearch.env`；先 `meilisearch install` 再 `server install` 即可，不需要手工拼参数。
 - `status` 的 `Server version` 是**最后一次成功升级**的版本；health 失败时不会推进版本。
 - `status` 会显示 `WITH_GITEA` 与 `COMPONENTS` 是否一致；Server 有 `GITEA_URL` 但本部署没有 gitea 时只提示，不自动清。
 - 顶层 `uninstall` 会逐个把组件从 `COMPONENTS` 去掉（最终为空），并置 `WITH_GITEA=0`；卸载后重新 `install` 会按默认栈重装，可用 `--no-gitea` / `--skip-meilisearch` 跳过。
@@ -519,13 +521,15 @@ Windows 客户端：
 
 默认 `COMPONENTS=postgres,meilisearch,server,gitea`。Gitea root URL 默认 `http://<PUBLIC_HOST>:13300`；需要域名/TLS 时用 `--gitea-root-url https://git.example.com`（不再拒绝 https；证书链要能被 Gitea 容器信任）。`127.0.0.1` 时安装器会跳过 OIDC 登录源自动配置。一键安装会先用 `--skip-oidc` 装 Gitea，等 Server OIDC 就绪后再执行 `gitea configure-oidc`；跨机/跨部署时也可单独运行 `sudo ./deploy.sh gitea configure-oidc --deployment <代号> --server-public-url <Server URL>`。
 
+`configure-oidc` 在同名登录源已存在时直接跳过；不存在时才创建并重启 Gitea 加载。跨机 Server 需要在该机器重跑 `server install --gitea-endpoint-file <data-dir>/endpoints/gitea.env`。旧版部署升级时 `GITEA_DB_HOST/PORT/NAME/USER` 会按内置 PostgreSQL 自动推导并写回，不需要手工改 `deploy.env`。
+
 Gitea 安装成功后写 `WITH_GITEA=1`；备份组件据此决定是否把 Gitea 纳入 restic 仓。组件参数与单独安装细节见 [components/gitea/README.md](components/gitea/README.md)。
 
 ### 6.3 单独安装（共享 / 外部 PG）
 
     umask 077; printf '%s' '<password>' > /root/gitea-db.pw
     sudo ./deploy.sh postgres install
-    sudo ./deploy.sh postgres create-db --database gitea --user gitea --password-file /root/gitea-db.pw
+    sudo ./deploy.sh postgres create-db --deployment <代号> --database gitea --user gitea --password-file /root/gitea-db.pw
 
     sudo ./deploy.sh gitea install \
       --database-host <pg-host> --database-port 5432 \

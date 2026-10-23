@@ -228,30 +228,56 @@ ensure_admin() {
   chmod 600 "$netrc"
 }
 
+OIDC_SOURCE_EXISTS_SQL="select 1 from login_source where name='beecodeai'"
+
+# Run one SQL statement against Gitea's own database. The password travels in a
+# 0600 .pgpass bind mount and SQL on stdin, so neither ever appears in argv.
+gitea_db_run() {
+  local password="$1" sql="$2" pgpass rc
+  pgpass=$(mktemp "$GITEA_DATA_DIR/.gitea-pgpass.XXXXXX")
+  chmod 600 "$pgpass"
+  printf '%s:%s:%s:%s:%s\n' "$DB_HOST" "$DB_PORT" "$DB_NAME" "$DB_USER" \
+    "$(pgpass_escape "$password")" >"$pgpass"
+  set +e
+  printf '%s\n' "$sql" | docker run --rm -i --network "$DB_NETWORK" \
+    -v "$pgpass:/tmp/.pgpass:ro" --entrypoint sh "$POSTGRES_IMAGE" -c '
+      PGPASSFILE=/tmp/.pgpass exec psql -h "$1" -p "$2" -U "$3" -d "$4" -At -v ON_ERROR_STOP=1 -f -
+    ' sh "$DB_HOST" "$DB_PORT" "$DB_USER" "$DB_NAME"
+  rc=$?
+  set -e
+  rm -f "$pgpass"
+  return "$rc"
+}
+
+# Gitea's admin CLI only accepts the OAuth2 client secret as an argv flag, which
+# would expose it in the process list. The login-source row is plain JSON in
+# login_source, so insert it directly (secret on stdin). An existing source is
+# left untouched, matching the documented "same name means skip" contract.
 ensure_oidc_source() {
-  local secret="$1" discovery
-  [[ -n "$SERVER_PUBLIC_URL" ]] || { log "  [gitea] OIDC skipped: no Server public URL"; return; }
-  local host
+  local password="$1" secret="$2" discovery host exists sql
+  [[ -n "$SERVER_PUBLIC_URL" ]] || { log "  [gitea] OIDC skipped: no Server public URL"; return 0; }
   host=$(host_from_url "$SERVER_PUBLIC_URL")
   if [[ "$host" == "127.0.0.1" || "$host" == "localhost" ]]; then
     log "  [gitea] OIDC auto-config skipped: Server URL is loopback"
-    return
-  fi
-  if docker exec -u git "$GITEA_CONTAINER" gitea admin auth list 2>/dev/null | grep -q beecodeai; then
-    return
+    return 0
   fi
   discovery="$SERVER_PUBLIC_URL/.well-known/openid-configuration"
-  log "  [gitea] adding OIDC source beecodeai"
-  printf '%s\n' "$secret" |
-    docker exec -i -u git "$GITEA_CONTAINER" sh -c '
-      IFS= read -r secret
-      gitea admin auth add-oauth \
-        --name beecodeai --provider openidConnect \
-        --key beecodeai --secret "$secret" \
-        --auto-discover-url "$1" \
-        --scopes openid --scopes profile --scopes email
-    ' sh "$discovery" >/dev/null ||
-    fail "Gitea OIDC source creation failed"
+  ensure_client_image
+  exists=$(gitea_db_run "$password" "$OIDC_SOURCE_EXISTS_SQL" || true)
+  if [[ -n "$exists" ]]; then
+    log "  [gitea] OIDC source beecodeai already exists; skipping"
+    return 0
+  fi
+  sql=$(cat <<SQL
+INSERT INTO login_source (type, name, is_active, is_sync_enabled, two_factor_policy, cfg, created_unix, updated_unix)
+VALUES (6, 'beecodeai', true, false, '', \$oidc\${"Provider":"openidConnect","ClientID":"beecodeai","ClientSecret":"$secret","OpenIDConnectAutoDiscoveryURL":"$discovery","Scopes":["openid","profile","email"]}\$oidc\$, extract(epoch from now())::bigint, extract(epoch from now())::bigint);
+SQL
+  )
+  log "  [gitea] creating OIDC source beecodeai"
+  gitea_db_run "$password" "$sql" >/dev/null || fail "Gitea OIDC source creation failed"
+  # Gitea registers OIDC providers at startup; restart once so the new source is live.
+  docker restart "$GITEA_CONTAINER" >/dev/null || fail "Gitea restart failed"
+  wait_gitea
 }
 
 curl_auth_config() {
@@ -431,7 +457,7 @@ do_install() {
   if [[ "$SKIP_OIDC" == "1" ]]; then
     log "  [gitea] OIDC source deferred until the Server is configured"
   else
-    ensure_oidc_source "$GITEA_OIDC_SECRET"
+    ensure_oidc_source "$db_password" "$GITEA_OIDC_SECRET"
   fi
   create_service_token
   write_endpoint
@@ -479,19 +505,18 @@ do_configure_oidc() {
   ensure_docker
   [[ "$(container_state "$GITEA_CONTAINER")" == "running" ]] ||
     fail "Gitea container is not running: $GITEA_CONTAINER"
-  if [[ -s "$GITEA_DATA_DIR/admin-password" ]]; then
-    GITEA_ADMIN_PASSWORD=$(tr -d '\r\n' <"$GITEA_DATA_DIR/admin-password")
-  else
-    GITEA_ADMIN_PASSWORD=$(env_get "$MANIFEST" GITEA_ADMIN_PASSWORD)
-  fi
-  [[ -n "$GITEA_ADMIN_PASSWORD" ]] ||
-    fail "Gitea admin password is missing; cannot configure OIDC"
+  local db_password
+  db_password=$(env_get "$MANIFEST" GITEA_DB_PASSWORD)
+  [[ -n "$db_password" ]] ||
+    fail "GITEA_DB_PASSWORD is missing from deploy.env"
   GITEA_OIDC_SECRET=$(env_get "$MANIFEST" GITEA_OIDC_SECRET)
   [[ -n "$GITEA_OIDC_SECRET" ]] ||
     fail "GITEA_OIDC_SECRET is missing from deploy.env"
-  ensure_admin
-  ensure_oidc_source "$GITEA_OIDC_SECRET"
-  rm -f "$GITEA_DATA_DIR/admin.netrc"
+  GITEA_SERVICE_TOKEN=$(env_get "$MANIFEST" GITEA_SERVICE_TOKEN)
+  ensure_oidc_source "$db_password" "$GITEA_OIDC_SECRET"
+  if [[ -n "$GITEA_SERVICE_TOKEN" ]]; then
+    write_endpoint
+  fi
   log "Gitea OIDC source beecodeai is configured"
 }
 

@@ -204,8 +204,15 @@ resolve_meilisearch() {
     url=$(env_get "$MANIFEST" MEILISEARCH_URL)
     key=$(env_get "$MANIFEST" MEILISEARCH_API_KEY)
     index=$(env_get "$MANIFEST" MEILISEARCH_INDEX)
+    # The Meilisearch component publishes endpoints/meilisearch.env; a plain
+    # "server install" after "meilisearch install" uses it without extra flags.
+    if [[ -z "$url" && -f "$ENDPOINT_DIR/meilisearch.env" ]]; then
+      url=$(env_get "$ENDPOINT_DIR/meilisearch.env" MEILISEARCH_URL)
+      key=$(env_get "$ENDPOINT_DIR/meilisearch.env" MEILISEARCH_API_KEY)
+      index=$(env_get "$ENDPOINT_DIR/meilisearch.env" MEILISEARCH_INDEX)
+    fi
     if [[ -z "$url" ]]; then
-      fail "Meilisearch is enabled but no endpoint was provided; run deploy.sh meilisearch install and pass --meilisearch-endpoint-file, or pass --skip-meilisearch for a Server without search"
+      fail "Meilisearch is enabled but no endpoint was provided; run 'deploy.sh meilisearch install' and retry, or deploy a fresh Server with --skip-meilisearch"
     fi
   fi
   [[ -n "$index" ]] || index=tasks

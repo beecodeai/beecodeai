@@ -193,6 +193,10 @@ GITEA_SSH_PORT=$(env_get "$MANIFEST" GITEA_SSH_PORT)
 [[ -n "$GITEA_SSH_PORT_ARG" ]] && GITEA_SSH_PORT="$GITEA_SSH_PORT_ARG"
 [[ -n "$GITEA_SSH_PORT" ]] || GITEA_SSH_PORT=13322
 GITEA_ROOT_URL=$(env_get "$MANIFEST" GITEA_ROOT_URL)
+GITEA_DB_HOST=$(env_get "$MANIFEST" GITEA_DB_HOST)
+GITEA_DB_PORT=$(env_get "$MANIFEST" GITEA_DB_PORT)
+GITEA_DB_NAME=$(env_get "$MANIFEST" GITEA_DB_NAME)
+GITEA_DB_USER=$(env_get "$MANIFEST" GITEA_DB_USER)
 
 if [[ -n "$EXTERNAL_ENV_FILE_ARG" ]]; then
   if [[ "$MANIFEST_EXISTED" == "1" && "$EXTERNAL_DEPS" != "1" ]]; then
@@ -378,6 +382,16 @@ preflight() {
 write_deployment_keys() {
   local install_user
   install_user=$(printenv SUDO_USER 2>/dev/null || id -un)
+  # Old deployments (before componentization) have no GITEA_DB_* keys; derive
+  # the bundled values so an upgrade does not need a hand-edited deploy.env.
+  if [[ "$EXTERNAL_DEPS" != "1" ]] &&
+    component_list_contains "$COMPONENTS" "postgres" &&
+    component_list_contains "$COMPONENTS" "gitea"; then
+    [[ -n "$GITEA_DB_HOST" ]] || GITEA_DB_HOST="$POSTGRES_CONTAINER"
+    [[ -n "$GITEA_DB_PORT" ]] || GITEA_DB_PORT=5432
+    [[ -n "$GITEA_DB_NAME" ]] || GITEA_DB_NAME=gitea
+    [[ -n "$GITEA_DB_USER" ]] || GITEA_DB_USER=gitea
+  fi
   env_set "$MANIFEST" \
     "DEPLOYMENT=$DEPLOYMENT" \
     "DATA_DIR=$DATA_DIR" \
@@ -400,6 +414,16 @@ write_deployment_keys() {
     "SERVER_NETWORK=$SERVER_NETWORK" \
     "COMPONENTS=$COMPONENTS" \
     "WITH_GITEA=${WITH_GITEA:-0}"
+  # Only rewrite keys this invocation actually knows. A component install
+  # records its own database endpoint after this function runs.
+  local -a gitea_db_keys=()
+  [[ -n "$GITEA_DB_HOST" ]] && gitea_db_keys+=("GITEA_DB_HOST=$GITEA_DB_HOST")
+  [[ -n "$GITEA_DB_PORT" ]] && gitea_db_keys+=("GITEA_DB_PORT=$GITEA_DB_PORT")
+  [[ -n "$GITEA_DB_NAME" ]] && gitea_db_keys+=("GITEA_DB_NAME=$GITEA_DB_NAME")
+  [[ -n "$GITEA_DB_USER" ]] && gitea_db_keys+=("GITEA_DB_USER=$GITEA_DB_USER")
+  if ((${#gitea_db_keys[@]})); then
+    env_set "$MANIFEST" "${gitea_db_keys[@]}"
+  fi
 }
 
 ensure_passwords() {
@@ -542,6 +566,11 @@ one_click_upgrade() {
       [[ -n "$GITEA_SSH_PORT_ARG" ]] && gitea_args+=(--ssh-port "$GITEA_SSH_PORT_ARG")
       [[ -n "$GITEA_ROOT_URL_ARG" ]] && gitea_args+=(--root-url "$GITEA_ROOT_URL_ARG")
       run_component gitea "${gitea_args[@]}"
+    elif [[ "$comp" == "server" && -f "$ENDPOINT_DIR/meilisearch.env" ]] &&
+      component_list_contains "$list" "meilisearch"; then
+      # Old deploy.env files have no MEILISEARCH_URL; hand the Server the
+      # endpoint the Meilisearch component just refreshed.
+      run_component server upgrade --meilisearch-endpoint-file "$ENDPOINT_DIR/meilisearch.env"
     else
       run_component "$comp" upgrade
     fi
@@ -679,7 +708,7 @@ case "$ACTION" in
   create-db)
     [[ "$COMPONENT" == "postgres" ]] || fail "create-db is only available for the postgres component"
     [[ -f "$MANIFEST" ]] || fail "deployment '$DEPLOYMENT' is not installed at $DATA_DIR"
-    cdb_name=""; cdb_user=""; cdb_pwfile=""; cdb_pwenv=""
+    cdb_name=""; cdb_user=""; cdb_pwfile=""; cdb_pwenv=""; cdb_reset=0
     for ((cdb_i = 1; cdb_i < ${#CHILD_ARGS[@]}; cdb_i++)); do
       case "${CHILD_ARGS[cdb_i]}" in
         --database) cdb_name="${CHILD_ARGS[cdb_i + 1]}"; ((cdb_i++)) ;;
@@ -690,6 +719,7 @@ case "$ACTION" in
         --password-file=*) cdb_pwfile="${CHILD_ARGS[cdb_i]#*=}" ;;
         --password-env) cdb_pwenv="${CHILD_ARGS[cdb_i + 1]}"; ((cdb_i++)) ;;
         --password-env=*) cdb_pwenv="${CHILD_ARGS[cdb_i]#*=}" ;;
+        --reset-password) cdb_reset=1 ;;
       esac
     done
     run_component postgres create-db "${CHILD_ARGS[@]:1}"
@@ -698,26 +728,42 @@ case "$ACTION" in
       cdb_password=$(tr -d '\r\n' <"$cdb_pwfile")
     elif [[ -n "$cdb_pwenv" ]]; then
       cdb_password=$(printenv "$cdb_pwenv" 2>/dev/null || true)
+      # The postgres installer falls back to deploy.env when the variable is not
+      # exported; resolve the same value here so records and consumers match.
+      [[ -n "$cdb_password" ]] || cdb_password=$(env_get "$MANIFEST" "$cdb_pwenv")
     fi
     if [[ -n "$cdb_password" ]]; then
+      cdb_key=""; cdb_consumer=""
       case "$cdb_name:$cdb_user" in
-        beecodeai:beecodeai)
-          if [[ "$cdb_password" != "$(env_get "$MANIFEST" DB_PASSWORD)" ]]; then
-            env_set "$MANIFEST" "DB_PASSWORD=$cdb_password"
-            if component_list_contains "$COMPONENTS" "server" && [[ "$EXTERNAL_DEPS" != "1" ]]; then
-              log "Rebuilding Server with the new database password"
+        beecodeai:beecodeai) cdb_key=DB_PASSWORD; cdb_consumer=server ;;
+        gitea:gitea) cdb_key=GITEA_DB_PASSWORD; cdb_consumer=gitea ;;
+      esac
+      if [[ -n "$cdb_key" ]] &&
+        { [[ "$cdb_reset" == "1" ]] || [[ "$cdb_password" != "$(env_get "$MANIFEST" "$cdb_key")" ]]; }; then
+        env_set "$MANIFEST" "$cdb_key=$cdb_password"
+        if component_list_contains "$COMPONENTS" "$cdb_consumer" &&
+          [[ "$cdb_consumer" != "server" || "$EXTERNAL_DEPS" != "1" ]]; then
+          # Rebuild with the image that is running now: a password reset must
+          # not silently swap a pinned or rolled-back component image.
+          if [[ "$cdb_consumer" == "server" ]]; then
+            cdb_image=$(docker inspect --format '{{.Config.Image}}' "$SERVER_CONTAINER" 2>/dev/null || true)
+            log "Rebuilding Server with the new database password"
+            if [[ -n "$cdb_image" ]]; then
+              run_component server install --image "$cdb_image"
+            else
               run_component server install
             fi
-          fi ;;
-        gitea:gitea)
-          if [[ "$cdb_password" != "$(env_get "$MANIFEST" GITEA_DB_PASSWORD)" ]]; then
-            env_set "$MANIFEST" "GITEA_DB_PASSWORD=$cdb_password"
-            if component_list_contains "$COMPONENTS" "gitea"; then
-              log "Rebuilding Gitea with the new database password"
+          else
+            cdb_image=$(docker inspect --format '{{.Config.Image}}' "$GITEA_CONTAINER" 2>/dev/null || true)
+            log "Rebuilding Gitea with the new database password"
+            if [[ -n "$cdb_image" ]]; then
+              run_component gitea install --image "$cdb_image"
+            else
               run_component gitea install
             fi
-          fi ;;
-      esac
+          fi
+        fi
+      fi
     fi
     exit 0
     ;;
