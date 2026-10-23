@@ -452,7 +452,7 @@ describe('MarkdownRenderer', () => {
       expect(onPreviewRequest).toHaveBeenCalledWith({
         kind: 'text',
         attachmentSrc: 'mention://attachment/4.bin',
-        filename: '二进制附件.bin',
+        filename: '二进制附件',
         typeFilename: '4.bin',
       })
       expect(mockOpenAttachment).not.toHaveBeenCalled()
@@ -565,7 +565,7 @@ describe('MarkdownRenderer', () => {
       expect(useActionSheetStore.getState().target).toEqual({
         kind: 'file',
         attachmentSrc: 'mention://attachment/9.bin',
-        filename: '下载文件.bin',
+        filename: '下载文件',
         typeFilename: '9.bin',
         actions: ['preview', 'download', 'copy-link', 'copy-reference'],
       })

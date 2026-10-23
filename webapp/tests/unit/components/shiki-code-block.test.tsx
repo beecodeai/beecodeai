@@ -15,6 +15,11 @@ vi.mock('@/lib/shiki', () => ({
       codeToHtml: mockCodeToHtml,
     })
   },
+  highlightCode: (code: string) => {
+    if (code.length > 100) return Promise.resolve(null)
+    mockGetHighlighter()
+    return Promise.resolve(mockCodeToHtml())
+  },
   guessLangFromPath: () => 'text',
 }))
 vi.mock('@/hooks/use-clipboard', () => ({

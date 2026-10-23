@@ -15,7 +15,13 @@ vi.mock('@/lib/shiki', () => ({
       codeToHtml: mockCodeToHtml,
     })
   },
+  highlightCode: (code: string) => {
+    if (code.length > 100) return Promise.resolve(null)
+    mockGetHighlighter()
+    return Promise.resolve(mockCodeToHtml(code))
+  },
   guessLangFromPath: () => 'json',
+  guessPreviewLang: () => 'json',
 }))
 vi.mock('@/hooks/use-clipboard', () => ({
   useClipboard: () => ({ copy: vi.fn(), copied: false }),

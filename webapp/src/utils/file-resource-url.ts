@@ -89,6 +89,9 @@ export function withExtensionFallback(linkText: string, src: string): string {
   if (!extensionMatch) return filename
   const suffix = `.${extensionMatch[1]}`
   if (filename.toLowerCase().endsWith(suffix.toLowerCase())) return filename
+  // bin 是“没有可用扩展名”的存储占位（Dockerfile/.env 都会存成 .bin），不是真实后缀。
+  // 大小写不敏感：ref 理论上已小写，这里仍防御大写 .BIN。
+  if (suffix.toLowerCase() === '.bin') return filename
 
   const displayedExtension = /\.[A-Za-z0-9]{1,10}$/.exec(filename)
   return displayedExtension

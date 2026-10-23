@@ -15,7 +15,7 @@ import { useClipboard } from '@/hooks/use-clipboard'
 import { clampJsonForRender, formatJsonForPreview, MAX_JSON_RENDER_LENGTH } from '@/lib/json-format'
 import type { PullRequestLink } from '@/lib/schemas/task-events'
 import { errorText, formatErrorDetail } from '@/lib/sdk'
-import { getHighlighter, guessLangFromPath, SHIKI_MAX_INPUT_LENGTH } from '@/lib/shiki'
+import { guessPreviewLang, highlightCode } from '@/lib/shiki'
 import { getClient } from '@/services/agent-client'
 import { useTaskStore } from '@/services/task-store'
 import { fileResourceKind, getFileResourceUrl } from '@/utils/file-resource-url'
@@ -63,17 +63,10 @@ function HighlightedCode({ code, lang }: { code: string; lang: string }) {
 
   useEffect(() => {
     mountedRef.current = true
-    // 超长内容不做高亮：Shiki 会生成几十 MB HTML 并长时间占用主线程，移动端会卡死。
-    if (code.length > SHIKI_MAX_INPUT_LENGTH) {
-      setHtml('')
-      return
-    }
-    getHighlighter()
-      .then((highlighter) => {
-        if (!mountedRef.current || !highlighter) return
-        const resolved = highlighter.getLoadedLanguages().includes(lang) ? lang : 'text'
-        const result = highlighter.codeToHtml(code, { lang: resolved, theme: 'github-light' })
-        if (mountedRef.current) setHtml(result)
+    // 超长内容不做高亮：highlightCode 返回 null，由下面的纯文本分支渲染。
+    highlightCode(code, lang)
+      .then((result) => {
+        if (mountedRef.current) setHtml(result ?? '')
       })
       .catch((error) => {
         console.warn('[AttachmentPreview] highlight failed:', error)
@@ -261,9 +254,11 @@ export function TextAttachmentPreviewContent({
   const [resolvedPullRequestLinks, setResolvedPullRequestLinks] = useState<PullRequestLink[]>([])
   const pullRequestStates = useTaskStore((state) => state.pullRequestStates)
   const recordPullRequestStates = useTaskStore((state) => state.recordPullRequestStates)
-  // 渲染模式：Server MIME 已判定可预览；扩展名仅决定 Markdown 专用渲染与代码高亮语言
+  // 渲染模式：Server MIME 已判定可预览；扩展名仅决定 Markdown 专用渲染与代码高亮语言。
+  // 语言优先取真实/显示文件名（Dockerfile、run.bat），识别不出再用存储名兜底
+  // （手写标签「报告」指向 .py 时仍能命中）。
   const isMarkdown = disposition === 'markdown'
-  const highlightLang = isMarkdown ? null : guessLangFromPath(target.typeFilename)
+  const highlightLang = isMarkdown ? null : guessPreviewLang(target.filename, target.typeFilename)
   // JSON 阅读态做无损格式化（保留大整数），原文模式仍看 content。
   const readingCode = useMemo(
     () => (highlightLang === 'json' && content !== null ? formatJsonForPreview(content) : content),
