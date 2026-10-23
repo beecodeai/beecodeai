@@ -136,11 +136,11 @@ export async function loadAcceptanceEnvValues(path) {
 function buildProviderConfig(values, runtimeType) {
   assertRuntimeType(runtimeType)
   const profile = runtimeProviderProfiles[runtimeType]
-  // claude/kimicode 特判：catalog 的 profile 只决定协议，凭据/地址固定走 DeepSeek 的 ds 键。
-  // kimicode 换 DeepSeek 是验收配置（xiaomimimo 的慢 continuation 链路不覆盖），
+  // claude/kimicode/qwencode 特判：catalog 的 profile 只决定协议，凭据/地址固定走 DeepSeek 的 ds 键。
+  // kimicode/qwencode 换 DeepSeek 是验收配置（xiaomimimo 的慢 continuation 链路不覆盖），
   // 产品运行时仍按用户配置的 Provider 工作。
   const definition =
-    runtimeType === 'claude' || runtimeType === 'kimicode'
+    runtimeType === 'claude' || runtimeType === 'kimicode' || runtimeType === 'qwencode'
       ? claudeFields
       : profileFields[profile]
   for (const name of definition.source) {
