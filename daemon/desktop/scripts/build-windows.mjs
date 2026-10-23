@@ -1,10 +1,10 @@
 import { cp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { globSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { join, resolve } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
 
-import { VPK_VERSION, packVersionFromBuildId } from './velopack-version.mjs'
+import { packVersionFromBuildId, readVpkVersion } from './velopack-version.mjs'
 
 const buildId = process.argv[4]
 if (!process.argv[2] || !process.argv[3] || !buildId) {
@@ -44,12 +44,17 @@ if (deployment === 'acceptance') {
 const root = resolve(import.meta.dirname, '..')
 const repoRoot = resolve(root, '../..')
 
-/** Velopack vpk 精确版本（与 Rust crate 同版本）；--noStub 满足「无 stub」布局。 */
+/**
+ * 期望的 vpk 版本跟随桌面 Rust 依赖（src-tauri/Cargo.toml 的 velopack 精确 pin），
+ * 不在这里另写一份；打包器与更新器库必须同版本，--noStub 才能得到「无 stub」布局。
+ */
+const vpkVersion = readVpkVersion()
+
 const toolchain = {
   rustc: '1.89.0',
   cargoXwin: '0.23.1',
   clang: '19.1.7',
-  velopack: VPK_VERSION,
+  velopack: vpkVersion,
   cargoXwinImage:
     'ghcr.io/rust-cross/cargo-xwin@sha256:9856b895265d4966f212228ba64802cf89337e2a2a537aa2533c1b8784cbc81b',
 }
@@ -67,29 +72,71 @@ function ensureDockerImage(image) {
   }
 }
 
-/** vpk 解析顺序：BEECODEAI_VPK → daemon/desktop/.toolchain/vpk/vpk；断言精确版本。 */
-function resolveVpk(env = process.env) {
-  const candidates = []
-  const explicit = env.BEECODEAI_VPK && env.BEECODEAI_VPK.trim()
-  if (explicit) candidates.push(explicit)
-  candidates.push(join(root, '.toolchain', 'vpk', 'vpk'))
-  for (const candidate of candidates) {
-    try {
-      const help = execFileSync(candidate, ['--help'], { encoding: 'utf8', timeout: 120000 })
-      if (!help.includes(VPK_VERSION)) {
-        throw new Error('vpk version mismatch: expected ' + VPK_VERSION)
-      }
-      return candidate
-    } catch (error) {
-      if (String(error && error.message).includes('version mismatch')) throw error
-    }
+/** 读取 vpk 版本；二进制不存在或不可执行时返回 undefined。 */
+function vpkVersionAt(binary) {
+  try {
+    const help = execFileSync(binary, ['--help'], { encoding: 'utf8', timeout: 120000 })
+    return /Velopack CLI ([^\s,]+)/.exec(help)?.[1]
+  } catch {
+    return undefined
   }
-  throw new Error(
-    'vpk ' +
-      VPK_VERSION +
-      ' not found; set BEECODEAI_VPK or run: dotnet tool install --tool-path daemon/desktop/.toolchain/vpk vpk --version ' +
-      VPK_VERSION,
+}
+
+/** PATH 里的 vpk（可能已被全局 dotnet tool 安装）；显式路径优先于 PATH。 */
+function pathVpkCandidates(env) {
+  const name = process.platform === 'win32' ? 'vpk.exe' : 'vpk'
+  return (env.PATH ?? '')
+    .split(delimiter)
+    .filter(Boolean)
+    .map((dir) => join(dir, name))
+}
+
+/**
+ * 解析顺序：BEECODEAI_VPK → 仓库内 .toolchain → PATH。
+ * 版本必须等于 Rust 依赖 pin；显式路径版本不符直接报错，其余情况缺失时自动安装同一版本。
+ */
+function resolveVpk(version, env = process.env) {
+  const explicit = env.BEECODEAI_VPK && env.BEECODEAI_VPK.trim()
+  if (explicit) {
+    const found = vpkVersionAt(explicit)
+    if (found === version) return explicit
+    throw new Error(
+      `BEECODEAI_VPK 指向的 vpk 版本不符：期望 ${version}，实际 ${found ?? '不可执行'}（${explicit}）`,
+    )
+  }
+  const installPath = join(
+    root,
+    '.toolchain',
+    'vpk',
+    process.platform === 'win32' ? 'vpk.exe' : 'vpk',
   )
+  for (const candidate of [installPath, ...pathVpkCandidates(env)]) {
+    if (vpkVersionAt(candidate) === version) return candidate
+  }
+  return installVpk(version, installPath)
+}
+
+/** 缺失时安装 Rust 依赖 pin 的同一版本（需要 dotnet 与 NuGet 访问）；装不上明确失败，不降级。 */
+function installVpk(version, binary) {
+  const target = join(root, '.toolchain', 'vpk')
+  console.error(`[vpk] 未找到 vpk ${version}，安装到 ${target} …`)
+  try {
+    execFileSync(
+      'dotnet',
+      ['tool', 'install', '--tool-path', target, 'vpk', '--version', version],
+      { stdio: 'inherit', timeout: 600_000 },
+    )
+  } catch (error) {
+    throw new Error(
+      `vpk ${version} 不可用，自动安装也失败（需要 dotnet 与 NuGet 访问）；请手动执行：dotnet tool install --tool-path ${target} vpk --version ${version}`,
+      { cause: error },
+    )
+  }
+  const found = vpkVersionAt(binary)
+  if (found !== version) {
+    throw new Error(`vpk 安装后版本不符：期望 ${version}，实际 ${found ?? '不可执行'}`)
+  }
+  return binary
 }
 
 function run(command, args, env = process.env) {
@@ -105,7 +152,7 @@ function run(command, args, env = process.env) {
 ensureDockerImage(toolchain.cargoXwinImage)
 const cargoCache = join(root, '.cargo-cache-user')
 await mkdir(cargoCache, { recursive: true })
-const vpk = resolveVpk()
+const vpk = resolveVpk(vpkVersion)
 
 await run('npm', ['ci'])
 // 内嵌 webapp：构建 webapp 产物供 Tauri frontendDist 使用，并带同一 Build ID。
@@ -321,7 +368,7 @@ const audit = {
   deployment,
   packId,
   packVersion,
-  vpkVersion: VPK_VERSION,
+  vpkVersion,
   mainExe: 'beecodeai-desktop.exe',
   stage: {
     desktop: desktopStage,
