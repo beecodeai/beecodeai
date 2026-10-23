@@ -6,11 +6,18 @@
  * - `TurnStarted`：一个 turn 真正开始；框架分配 turnId 并落 durable 事实。
  * - `InputConsumed`：某条输入被真实取队/送达；框架落 durable 回执，driver 据此提交水位。
  * - `ContinuationRequested`：本 turn 终态后要入队的合成 prompt；框架缓存后并入 `TurnEnded`。
+ * - `SubagentActivityChanged`：会话是否有活跃后台子代理；框架据此在有子代理时保持「运行中」，
+ *   并让无 turn 时的中断能投递给子代理。
  *
  * **不要给 RuntimeOutput 加字段**（历史教训：turnStarted / continuationPrompt 曾作为信封字段）。
  */
 
-import { CONTINUATION_REQUESTED, INPUT_CONSUMED, TURN_STARTED } from '../../session/control-facts'
+import {
+  CONTINUATION_REQUESTED,
+  INPUT_CONSUMED,
+  SUBAGENT_ACTIVITY_CHANGED,
+  TURN_STARTED,
+} from '../../session/control-facts'
 import type { RuntimeOutput } from '../interface'
 
 export function turnStartedOutput(): RuntimeOutput {
@@ -24,6 +31,14 @@ export function turnStartedOutput(): RuntimeOutput {
 export function inputConsumedOutput(inputId: string): RuntimeOutput {
   return {
     raw: { type: INPUT_CONSUMED, inputId },
+    normalized: [],
+    rawContentType: 'control_fact',
+  }
+}
+
+export function subagentActivityOutput(active: boolean): RuntimeOutput {
+  return {
+    raw: { type: SUBAGENT_ACTIVITY_CHANGED, active },
     normalized: [],
     rawContentType: 'control_fact',
   }

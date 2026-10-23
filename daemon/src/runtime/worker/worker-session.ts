@@ -1,6 +1,7 @@
 import {
   CONTINUATION_REQUESTED,
   SESSION_TERMINATED,
+  SUBAGENT_ACTIVITY_CHANGED,
   TURN_ENDED,
   TURN_STARTED,
   TurnIdAllocator,
@@ -144,6 +145,8 @@ export class WorkerSession {
   private committedThrough = 0
   private closing = false
   private activeTurn = false
+  /** 由 SubagentActivityChanged 维护；只有 DSH 适配器会产这条事实。 */
+  private subagentActive = false
   private readonly turnIds = new TurnIdAllocator()
   private currentTurnId: number | undefined
   private readonly inFlightInputs = new Set<Promise<PromptResult>>()
@@ -206,7 +209,14 @@ export class WorkerSession {
   }
 
   async interrupt(): Promise<void> {
-    if (this.closing || !this.activeTurn) return
+    if (this.closing) return
+    if (!this.activeTurn) {
+      // 父 turn 已结束但后台子代理仍在跑：本轮没有终态可等，投递取消后立即返回。
+      // 其他 runtime 不产 SubagentActivityChanged，保持原来的 no-op。
+      if (!this.subagentActive) return
+      await this.session.interrupt()
+      return
+    }
     const turnTerminal = this.waitForTurnTerminal()
     await this.session.interrupt()
     await turnTerminal
@@ -420,6 +430,10 @@ export class WorkerSession {
     if (factType === TURN_STARTED) {
       await this.persistTurnStarted()
       return
+    }
+    // 子代理活跃性：记录给无 turn 中断用，并继续落库交给 daemon 投影。
+    if (factType === SUBAGENT_ACTIVITY_CHANGED) {
+      this.subagentActive = (output.raw as { active?: unknown }).active === true
     }
     // 续跑信号：缓存到本轮终态，随 TurnEnded 落 continuationPrompt（不单独落库）。
     if (factType === CONTINUATION_REQUESTED) {

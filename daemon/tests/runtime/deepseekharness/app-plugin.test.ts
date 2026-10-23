@@ -30,6 +30,18 @@ describe('DSH app plugin source', () => {
     expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).not.toContain('require(')
   })
 
+  it('forwards only subagent activity transitions and interrupts children on cancel', () => {
+    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain("ctx.on('subagent/start'")
+    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain("ctx.on('subagent/end'")
+    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain("notify('subagent.activity'")
+    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain("ctx.get('subagents')")
+    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain(
+      "subagents.interrupt(childId, { kind: 'user', parentSessionId: sessionId })",
+    )
+    // 只转发活跃性，不把子代理事件或内容转给 daemon。
+    expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).not.toContain('childParents.get(sessionId)')
+  })
+
   it('bridges the DSH default model for agents created without an explicit route', () => {
     expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('agentDefaultModel')
     expect(DEEPSEEK_HARNESS_APP_PLUGIN_SOURCE).toContain('installDefaultModelRoute')

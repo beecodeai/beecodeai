@@ -11,6 +11,11 @@ export const SESSION_TERMINATED = 'SessionTerminated' as const
 /** 按输入的消费回执（durable control fact）。 */
 export const INPUT_CONSUMED = 'InputConsumed' as const
 /**
+ * 会话是否有活跃后台子代理（durable control fact，内部状态信号）。
+ * 只在 0 → >0 / >0 → 0 跃迁时各产一条；不投影给客户端，只驱动会话状态。
+ */
+export const SUBAGENT_ACTIVITY_CHANGED = 'SubagentActivityChanged' as const
+/**
  * 适配器 → 框架的续跑信号（transient）。**不落库为独立事实**：其 durable 表示是
  * `TurnEnded.continuationPrompt`（一个语义只留一条事实）。
  */

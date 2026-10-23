@@ -121,6 +121,22 @@ describe('handleSessionEvent', () => {
     })
   })
 
+  it('子代理活跃性进入专用时间线路由', async () => {
+    const { handleSessionEvent } = await import('@/services/session-events.js')
+    handleSessionEvent({
+      type: 'SubagentActivityChanged',
+      sessionId: 'sess-1',
+      seq: 9,
+      data: { type: 'SubagentActivityChanged', active: true },
+    })
+    expect(sessionStoreMock.applySessionEvent).toHaveBeenCalledWith('sess-1', 9, {
+      _seq: 9,
+      _timestamp: undefined,
+      type: 'subagent-activity',
+      active: true,
+    })
+  })
+
   it('event 不是对象 → 安全返回', async () => {
     const { handleSessionEvent } = await import('@/services/session-events.js')
     expect(() => handleSessionEvent(null)).not.toThrow()

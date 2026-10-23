@@ -17,6 +17,8 @@ function makeEntry(): SessionEntry {
     turnQueue: new TurnQueue<QueuedTaskEvent>(),
     buffer: { broadcast: vi.fn(), markCompleted: vi.fn() } as never,
     status: 'turn-running',
+    turnActive: false,
+    subagentActive: false,
     lastRuntimeOutputAt: 0,
     runtimeOutputCount: 0,
     lastActiveAt: Date.now(),

@@ -21,6 +21,8 @@ function makeEntry(): SessionEntry {
     turnQueue: { isClosed: () => false, push: vi.fn() } as never,
     buffer: { broadcast: vi.fn(), markCompleted: vi.fn() } as never,
     status: 'idle',
+    turnActive: false,
+    subagentActive: false,
     lastActiveAt: Date.now(),
     lastRuntimeOutputAt: 0,
     runtimeOutputCount: 0,

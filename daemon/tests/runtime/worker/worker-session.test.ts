@@ -574,6 +574,59 @@ describe('WorkerSession', () => {
     })
   })
 
+  it('interrupts a background subagent when no turn is active, without waiting for a turn terminal', async () => {
+    async function* messages() {
+      yield {
+        raw: { type: 'SubagentActivityChanged', active: true },
+        normalized: [],
+        rawContentType: 'control_fact' as const,
+      }
+      // 父 turn 已结束、子代理仍在跑：输出流不再产 turn 终态。
+      await new Promise<void>(() => undefined)
+    }
+    const writer = { append: vi.fn(() => ({ committedThrough: 1 })), close: vi.fn() }
+    const session = {
+      runtimeSessionId: 'dsh-1',
+      messages,
+      prompt: vi.fn().mockResolvedValue({ disposition: 'accepted' }),
+      interrupt: vi.fn(async () => {}),
+    }
+    const worker = new WorkerSession({
+      session: session as never,
+      runtimeType: 'deepseekharness',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+    worker.startOutputConsumer()
+    await vi.waitFor(() => expect(writer.append).toHaveBeenCalledTimes(1))
+
+    // 没有 turnTerminal 可等：必须立即返回并调用适配器中断。
+    await expect(worker.interrupt()).resolves.toBeUndefined()
+    expect(session.interrupt).toHaveBeenCalledOnce()
+  })
+
+  it('keeps interrupt a no-op for runtimes without background subagent activity', async () => {
+    async function* messages() {
+      await new Promise<void>(() => undefined)
+    }
+    const writer = { append: vi.fn(() => ({ committedThrough: 1 })), close: vi.fn() }
+    const session = {
+      runtimeSessionId: 'pi-1',
+      messages,
+      interrupt: vi.fn(async () => {}),
+    }
+    const worker = new WorkerSession({
+      session: session as never,
+      runtimeType: 'pi',
+      writer: writer as never,
+      notifyCommitted: vi.fn().mockResolvedValue(undefined),
+    })
+    worker.startOutputConsumer()
+
+    await expect(worker.interrupt()).resolves.toBeUndefined()
+    expect(session.interrupt).not.toHaveBeenCalled()
+  })
+
   it('writes a durable TurnEnded control fact after a Runtime result message', async () => {
     async function* messages() {
       yield {
