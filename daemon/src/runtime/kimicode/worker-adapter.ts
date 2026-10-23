@@ -8,7 +8,7 @@ import {
 } from '../worker/worker-protocol'
 import { createKimiConnection, type KimiConnection } from './client-connection'
 import { KimiCodeRuntimeSession } from './KimiCodeRuntimeSession'
-import { terminateKimiProcess, withKimiTimeout } from './process-cleanup'
+import { KIMI_STARTUP_TIMEOUT_MS, terminateKimiProcess, withKimiTimeout } from './process-cleanup'
 
 export interface KimiWorkerStartConfig extends ResolvedWorkerConfig {
   providerEnv: Record<string, string>
@@ -135,6 +135,7 @@ async function createOrResumeSession(
           mcpServers: [],
         }),
         'session/resume',
+        KIMI_STARTUP_TIMEOUT_MS,
       )
     } catch (error) {
       const reason = classifyKimiResumeFailure(error)
@@ -155,6 +156,7 @@ async function createOrResumeSession(
   const session = await withKimiTimeout(
     connection.conn.newSession({ cwd: config.workdir, mcpServers: [] }),
     'session/new',
+    KIMI_STARTUP_TIMEOUT_MS,
   )
   if (!session.sessionId) throw new Error('KimiRuntime: session/new returned no sessionId')
   return { nativeSessionId: session.sessionId, runtimeSessionId: session.sessionId }

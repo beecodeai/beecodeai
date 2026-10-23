@@ -1,6 +1,8 @@
 import type { ChildProcess } from 'node:child_process'
 
 export const KIMI_ACP_REQUEST_TIMEOUT_MS = 2_000
+/** Kimi CLI 冷启动实测约 1.7s；只给 session/new、session/resume 留余量，不拖慢取消。 */
+export const KIMI_STARTUP_TIMEOUT_MS = 5_000
 export const KIMI_INTERRUPT_SETTLE_TIMEOUT_MS = 4_000
 export const KIMI_PROCESS_SIGNAL_GRACE_MS = 1_500
 

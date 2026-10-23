@@ -119,6 +119,47 @@ describe('createKimiWorkerSession', () => {
     )
   })
 
+  it('allows session/new to take longer than the 2s request budget but within 5s', async () => {
+    vi.useFakeTimers()
+    try {
+      const fixture = connection()
+      fixture.conn.newSession.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            setTimeout(() => resolve({ sessionId: 'slow-native-id' }), 3_000)
+          }),
+      )
+      mockCreateKimiConnection.mockResolvedValue(fixture)
+
+      const pending = createKimiWorkerSession(config)
+      await vi.advanceTimersByTimeAsync(2_000)
+      await vi.advanceTimersByTimeAsync(1_000)
+
+      await expect(pending).resolves.toMatchObject({ runtimeSessionId: 'slow-native-id' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('rejects session/new after the 5s startup budget', async () => {
+    vi.useFakeTimers()
+    try {
+      const fixture = connection()
+      fixture.conn.newSession.mockImplementation(() => new Promise(() => {}))
+      mockCreateKimiConnection.mockResolvedValue(fixture)
+
+      const pending = createKimiWorkerSession(config)
+      const rejection = expect(pending).rejects.toThrow(
+        'Kimi ACP session/new timed out after 5000ms',
+      )
+      await vi.advanceTimersByTimeAsync(4_999)
+      await vi.advanceTimersByTimeAsync(1)
+      await rejection
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('resumes without replaying history and enables yolo mode', async () => {
     const fixture = connection()
     mockCreateKimiConnection.mockResolvedValue(fixture)
