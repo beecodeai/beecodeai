@@ -7,9 +7,10 @@ those repositories. A backup therefore stops the instance, dumps the gitea
 database and copies the data files, then starts it again and waits for
 `/api/healthz`.
 
-Only the integrated deployment (`deploy.sh --with-gitea`, bundled PostgreSQL)
-is supported; a standalone `git/install-git.sh` instance belongs to its own PG
-component and is out of scope.
+Only a deployment whose PostgreSQL and Gitea are both managed by this package
+(`COMPONENTS` contains postgres and gitea, `WITH_GITEA=1`) is supported. Gitea
+backed by an external PostgreSQL is out of scope: its database is the
+customer's DBA responsibility.
 """
 from __future__ import annotations
 

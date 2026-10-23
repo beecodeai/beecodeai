@@ -1,0 +1,48 @@
+# Server component. env_file carries external-mode overrides; explicit environment wins.
+services:
+  server:
+    image: beecodeai-server:${SERVER_BUILD_ID:-}
+    container_name: beecodeai-server-${DEPLOYMENT}
+    restart: unless-stopped
+    pull_policy: never
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - "${BIND_IP}:${SERVER_PORT}:9630"
+    environment:
+      BEECODEAI_SERVER_DATABASE_URL: ${DATABASE_URL}
+      BEECODEAI_SERVER_PUBLIC_URL: ${PUBLIC_URL}
+      BEECODEAI_SERVER_INTERNAL_URL: ${PUBLIC_URL}
+      BEECODEAI_SERVER_ATTACHMENT_DIR: /var/lib/beecodeai-server/attachments
+      BEECODEAI_SERVER_ARTIFACTS_DIR: /var/lib/beecodeai-server/artifacts
+      BEECODEAI_SERVER_BACKUP_STATUS_DIR: /var/lib/beecodeai-backup/status
+      BEECODEAI_SERVER_DEPLOYMENT: ${DEPLOYMENT}
+      BEECODEAI_SERVER_BOOTSTRAP_CODE: ${BOOTSTRAP_CODE}
+      BEECODEAI_SERVER_SECRET_KEY: ${SECRET_KEY}
+      BEECODEAI_SERVER_MEILISEARCH_URL: ${MEILISEARCH_URL}
+      BEECODEAI_SERVER_MEILISEARCH_API_KEY: ${MEILISEARCH_API_KEY}
+      BEECODEAI_SERVER_MEILISEARCH_INDEX: ${MEILISEARCH_INDEX}
+      BEECODEAI_SERVER_GITEA_URL: ${GITEA_URL}
+      BEECODEAI_SERVER_GITEA_SERVICE_TOKEN: ${GITEA_SERVICE_TOKEN}
+      BEECODEAI_SERVER_GITEA_SSO_SOURCE_NAME: ${GITEA_SSO_SOURCE_NAME}
+      BEECODEAI_SERVER_OIDC_CLIENT_ID: ${OIDC_CLIENT_ID}
+      BEECODEAI_SERVER_OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+    env_file:
+      - ${EXTERNAL_ENV_FILE}
+    volumes:
+      - "attachments:/var/lib/beecodeai-server/attachments"
+      - "${ARTIFACTS_DIR}:/var/lib/beecodeai-server/artifacts:ro"
+      - "${BACKUP_STATUS_DIR}:/var/lib/beecodeai-backup/status:ro"
+    networks:
+      - deployment
+networks:
+  deployment:
+    external: true
+    name: ${SERVER_NETWORK}
+volumes:
+  attachments:
+    external: true
+    name: ${ATTACHMENT_VOLUME}

@@ -1,0 +1,26 @@
+# Meilisearch component. No published port unless the installer adds an override.
+services:
+  meilisearch:
+    image: getmeili/meilisearch:v1.53.1
+    container_name: beecodeai-meilisearch-${DEPLOYMENT}
+    restart: unless-stopped
+    pull_policy: never
+    environment:
+      MEILI_ENV: production
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}
+    volumes:
+      - "meilisearch-data:/meili_data"
+    networks:
+      - deployment
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:7700/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+networks:
+  deployment:
+    external: true
+    name: ${NETWORK}
+volumes:
+  meilisearch-data:
+    name: beecodeai-${DEPLOYMENT}_meilisearch-data
