@@ -161,7 +161,7 @@ describe('subagent activity keeps the session running', () => {
     expect(entry.status).toBe('idle')
   })
 
-  it('stores the signal as an internal fact without broadcasting it to clients', () => {
+  it('stores and broadcasts the signal so the session timeline can show it', () => {
     const received: unknown[] = []
     entry.buffer.addListener((event) => received.push(event.event))
     const sink = createBufferSink(entry, {
@@ -179,7 +179,7 @@ describe('subagent activity keeps the session running', () => {
           (event as { kind?: string; data?: { type?: string } }).kind === 'control_fact' &&
           (event as { data?: { type?: string } }).data?.type === 'SubagentActivityChanged',
       ),
-    ).toBe(false)
+    ).toBe(true)
     const facts = reader
       .listAfter(0, reader.maxSeq())
       .filter((row) => row.contentType === 'control_fact')

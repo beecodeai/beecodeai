@@ -48,6 +48,13 @@ export type SessionMessageEvent =
       sessionId: number
       seq: number
       timestamp?: number
+      type: typeof SUBAGENT_ACTIVITY_CHANGED
+      data: import('./message-projector').SubagentActivityChangedFact
+    }
+  | {
+      sessionId: number
+      seq: number
+      timestamp?: number
       type: 'UserPrompt'
       data: { text: string }
     }
@@ -84,9 +91,11 @@ export function bufferEventToSessionMessageEvent(
       if (contentType === TURN_ENDED) return { ...base, type: TURN_ENDED, data: fact as never }
       // 终态事实不单独投影：客户端终态事件只由 normalized 行派生（同一字符串、同一事件名）。
       if (contentType === SESSION_TERMINATED) return null
-      // 消费回执与子代理活跃性是内部事实，不投影成 client 事件（也不告警）。
+      // 子代理活跃性要进会话时间线（用户可见「子代理开始/结束」）。
+      if (contentType === SUBAGENT_ACTIVITY_CHANGED)
+        return { ...base, type: SUBAGENT_ACTIVITY_CHANGED, data: fact as never }
+      // 消费回执是内部事实，不投影成 client 事件（也不告警）。
       if (contentType === INPUT_CONSUMED) return null
-      if (contentType === SUBAGENT_ACTIVITY_CHANGED) return null
       warnUnknownControlFact(fact.type)
       return null
     }

@@ -48,7 +48,7 @@ describe('session message event projection', () => {
     ).toBeNull()
   })
 
-  it('drops the subagent activity signal without warning', () => {
+  it('projects subagent activity into the session timeline without warning', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     try {
       expect(
@@ -57,7 +57,12 @@ describe('session message event projection', () => {
           1,
           15,
         ),
-      ).toBeNull()
+      ).toEqual({
+        sessionId: 1,
+        seq: 15,
+        type: 'SubagentActivityChanged',
+        data: { type: 'SubagentActivityChanged', active: true },
+      })
       expect(warn).not.toHaveBeenCalled()
     } finally {
       warn.mockRestore()

@@ -261,8 +261,8 @@ function createProjectionEffects(
       cleanup.onInputConsumed?.(entry.sessionId, fact.inputId),
     onSubagentActivity: (fact) => applySubagentActivity(entry, cleanup, fact),
     onControlFact: (fact, seq) => {
-      // InputConsumed 是内部回执、SubagentActivityChanged 是内部状态信号，都不进 Webapp 消息流。
-      if (fact.type !== INPUT_CONSUMED && fact.type !== SUBAGENT_ACTIVITY_CHANGED) {
+      // InputConsumed 是内部回执，不进 Webapp 消息流；SubagentActivityChanged 要投影成时间线事件。
+      if (fact.type !== INPUT_CONSUMED) {
         entry.buffer.broadcast({
           sessionId: entry.sessionId,
           seq,
