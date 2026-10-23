@@ -26,7 +26,7 @@ function event(overrides: Partial<TaskEvent> & Pick<TaskEvent, 'type'>): TaskEve
 }
 
 describe('Session reply reminder tracker', () => {
-  it('classifies every content event as strong for a single-Agent Task', () => {
+  it('classifies a comment as strong for a single-Agent Task', () => {
     const session = entry()
     updateReplyReminderMembers(session, [529838])
     observeReplyReminderEvents(session, [event({ type: 'comment' })])
@@ -58,6 +58,23 @@ describe('Session reply reminder tracker', () => {
     updateReplyReminderMembers(session, [529838])
     observeReplyReminderEvents(session, [
       event({ id: 1, type: 'auto_follow_up', authorType: 'system' }),
+    ])
+
+    expect(session.replyReminder).toMatchObject({ strong: 1, soft: 0 })
+  })
+
+  it('counts workflow_action as a reply-required event', () => {
+    const session = entry()
+    updateReplyReminderMembers(session, [529838])
+    observeReplyReminderEvents(session, [
+      event({
+        id: 1,
+        type: 'workflow_action',
+        authorType: 'agent',
+        authorId: 603396,
+        authorTaskId: 1017,
+        content: 'reject: 需要补充',
+      }),
     ])
 
     expect(session.replyReminder).toMatchObject({ strong: 1, soft: 0 })

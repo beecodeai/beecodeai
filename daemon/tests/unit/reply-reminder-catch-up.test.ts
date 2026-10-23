@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TaskEvent } from '../../src/schemas/task-events'
 import { observeReplyReminderEvents } from '../../src/services/reply-reminder'
+import { SessionRegistry } from '../../src/session/registry'
 import { type QueuedTaskEvent, TurnQueue } from '../../src/session/turn-queue'
 import type { SessionEntry } from '../../src/session/types'
 import {
@@ -8,7 +9,10 @@ import {
   EventAdmissionCoordinator,
 } from '../../src/session-manager/event-admission-coordinator'
 import { EventCatchUpLane } from '../../src/session-manager/event-catch-up-lane'
-import { createReplyReminderCandidateHandler } from '../../src/session-manager/session-composition'
+import {
+  createReplyReminderCandidateHandler,
+  createSessionComposition,
+} from '../../src/session-manager/session-composition'
 import { SessionManager } from '../../src/session-manager/session-manager'
 
 const SESSION_ID = 44133
@@ -172,7 +176,7 @@ describe('reply reminder candidate adjudication', () => {
     expect(catchUp).not.toHaveBeenCalled()
   })
 
-  it('uses the SessionManager effective deadline when none is passed', async () => {
+  it('passes the configured deadline to catch-up', async () => {
     const manager = new SessionManager({
       prepare: async () => ({ close: async () => undefined, status: () => 'idle' }),
     })
@@ -191,6 +195,48 @@ describe('reply reminder candidate adjudication', () => {
     await flush()
 
     expect(catchUp).toHaveBeenCalledTimes(1)
+    expect(entry.turnQueue).toMatchObject({
+      queue: [expect.objectContaining({ source: 'reply-reminder' })],
+    })
+  })
+
+  it('wires the production composition to the SessionManager effective deadline', async () => {
+    const registry = new SessionRegistry({ idleTimeoutMs: 0 })
+    const entry = registry.registerPlaceholder(434159)
+    entry.agentId = AGENT_ID
+    entry.taskId = TASK_ID
+    entry.replyReminder = { agentIds: [AGENT_ID], strong: 1, soft: 0 }
+    registry.attachTurnQueue(entry.sessionId)
+
+    createSessionComposition({
+      db: {} as never,
+      registry,
+      getComputerConfig: () => ({
+        computerId: 859458,
+        serverUrl: 'https://server.example',
+        computerToken: '1.AAAA',
+      }),
+      materialize: vi.fn(),
+      rollback: vi.fn(),
+      credentialRoot: '/unused',
+      createWorker: vi.fn(),
+      prepareWorkdir: vi.fn(),
+    })
+
+    const catchUp = vi
+      .spyOn(EventAdmissionCoordinator.prototype, 'catchUp')
+      .mockImplementation(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        return 'ok'
+      })
+    const handler = (
+      registry as unknown as { replyReminderCandidateHandler?: (sessionId: number) => void }
+    ).replyReminderCandidateHandler
+    expect(handler).toBeTypeOf('function')
+    handler!(entry.sessionId)
+    await new Promise((resolve) => setTimeout(resolve, 60))
+
+    expect(catchUp).toHaveBeenCalledWith(entry.sessionId, 5_000)
     expect(entry.turnQueue).toMatchObject({
       queue: [expect.objectContaining({ source: 'reply-reminder' })],
     })
