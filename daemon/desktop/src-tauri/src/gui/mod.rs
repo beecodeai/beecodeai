@@ -13,6 +13,8 @@ use crate::host::http::{Transport, UreqTransport};
 use crate::host::paths::windows_daemon_dir;
 use crate::host::paths::{adjacent_daemon, app_root, data_root_for, deployment, quit_marker_path};
 use crate::host::probe::{probe_local_daemon, LocalDaemonStatus};
+#[cfg(windows)]
+use crate::host::settings;
 use crate::platform::download::{download_to_path, sanitize_filename};
 use crate::platform::hidden_command;
 
@@ -57,6 +59,7 @@ struct UiStatus {
     output: String,
     register_state: Option<String>,
     startup_error: Option<String>,
+    elevated: Option<bool>,
 }
 
 fn current_probe() -> LocalDaemonStatus {
@@ -98,6 +101,148 @@ fn daemon_cli_working_directory() -> std::path::PathBuf {
     {
         app_root()
     }
+}
+
+#[cfg(windows)]
+fn current_data_root() -> Result<std::path::PathBuf, String> {
+    let code = deployment()?;
+    data_root_for(&code).ok_or_else(|| format!("找不到部署 {code} 的数据目录"))
+}
+
+/// 有效管理员模式：设置里有 boolean 用它；缺失时由当前任务 RunLevel 推导。读路径不写文件。
+fn resolved_run_as_admin() -> Result<bool, String> {
+    #[cfg(windows)]
+    {
+        let code = deployment()?;
+        let root = current_data_root()?;
+        if let Some(value) = settings::read_stored(&root).and_then(|stored| stored.run_as_admin) {
+            return Ok(value);
+        }
+        return Ok(
+            crate::windows_host::task_run_level(&format!("BeeCodeAI Daemon {code}"))
+                .is_some_and(|level| level.eq_ignore_ascii_case("Highest")),
+        );
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(false)
+    }
+}
+
+/// 管理员切换/修复前确认已安装 daemon 与桌面端同一 commit，避免旧 daemon 写回旧任务定义。
+#[cfg(windows)]
+fn ensure_daemon_build_matches() -> Result<(), String> {
+    let version = run_daemon_cli_with_timeout(&["--version"], Duration::from_secs(10))?;
+    if !crate::windows_host::same_build_commit(version.trim(), crate::host::BUILD_ID) {
+        return Err("后台服务正在升级，完成后重试".to_owned());
+    }
+    Ok(())
+}
+
+/// 以 runas 执行 daemon install：UAC 提升后的进程无法回传 stdout，用 --result-file 拿结果。
+#[cfg(windows)]
+fn run_daemon_install_elevated(config: Option<&str>) -> Result<String, String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, ERROR_CANCELLED, WAIT_OBJECT_0,
+    };
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows_sys::Win32::UI::Shell::{
+        ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
+
+    fn wide(value: &OsStr) -> Vec<u16> {
+        value.encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    let code = deployment()?;
+    let host_executable = std::env::current_exe().map_err(|error| error.to_string())?;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    let result_path = std::env::temp_dir().join(format!(
+        "beecodeai-install-{}-{nanos}.json",
+        std::process::id()
+    ));
+    let mut args = vec![
+        "daemon".to_owned(),
+        "install".to_owned(),
+        "--deployment".to_owned(),
+        code,
+        "--host-executable".to_owned(),
+        host_executable.to_string_lossy().into_owned(),
+    ];
+    if let Some(config) = config {
+        args.push("--config".to_owned());
+        args.push(config.to_owned());
+    }
+    args.push("--result-file".to_owned());
+    args.push(result_path.to_string_lossy().into_owned());
+    let parameters = args
+        .iter()
+        .map(|argument| crate::windows_host::quote_arg(argument))
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    let verb = wide(OsStr::new("runas"));
+    let file = wide(adjacent_daemon().as_os_str());
+    let parameters = wide(OsStr::new(&parameters));
+    let directory = wide(daemon_cli_working_directory().as_os_str());
+    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+    info.fMask = SEE_MASK_NOCLOSEPROCESS;
+    info.lpVerb = verb.as_ptr();
+    info.lpFile = file.as_ptr();
+    info.lpParameters = parameters.as_ptr();
+    info.lpDirectory = directory.as_ptr();
+    info.nShow = SW_HIDE;
+    let started = unsafe { ShellExecuteExW(&mut info) };
+    if started == 0 {
+        let error = unsafe { GetLastError() };
+        if error == ERROR_CANCELLED {
+            return Err("已取消管理员授权".to_owned());
+        }
+        return Err(format!("启动管理员安装失败（Win32 {error}）"));
+    }
+    let process = info.hProcess;
+    if process.is_null() {
+        return Err("管理员安装进程未启动".to_owned());
+    }
+    let waited = unsafe { WaitForSingleObject(process, 180_000) };
+    let mut exit_code = 0u32;
+    unsafe {
+        GetExitCodeProcess(process, &mut exit_code);
+        CloseHandle(process);
+    }
+    if waited != WAIT_OBJECT_0 {
+        return Err("管理员安装超时".to_owned());
+    }
+
+    let text = std::fs::read_to_string(&result_path)
+        .map_err(|error| format!("管理员安装未返回结果（exit {exit_code}）: {error}"));
+    let _ = std::fs::remove_file(&result_path);
+    let value: serde_json::Value =
+        serde_json::from_str(&text?).map_err(|error| format!("管理员安装结果无法解析: {error}"))?;
+    let code = value
+        .get("exitCode")
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or(exit_code as i64);
+    let stdout = value
+        .get("stdout")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let stderr = value
+        .get("stderr")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    if code != 0 {
+        return Err(if stderr.is_empty() { stdout } else { stderr });
+    }
+    Ok(stdout)
 }
 
 /// 安装/重启/停止等动作类命令内部会等健康，需要较长的窗口。
@@ -241,21 +386,33 @@ pub fn install_hook() {
         .unwrap_or_default();
     match deployment() {
         Ok(code) => {
-            let result = run_daemon_cli_with_timeout(
-                &[
-                    "daemon",
-                    "install",
-                    "--deployment",
-                    code.as_str(),
-                    "--host-executable",
-                    self_executable.as_str(),
-                    "--no-start",
-                ],
-                INSTALL_HOOK_TIMEOUT,
-            );
-            if let Err(error) = result {
-                hook_log(&format!("daemon install --no-start failed: {error}"));
-                ok = false;
+            let configured = data_root_for(&code)
+                .map(|root| root.join("daemon-config.json").is_file())
+                .unwrap_or(false);
+            if configured {
+                // 已有配置：只停止，不用已安装的（可能是旧版本）daemon 重注册任务。
+                if let Err(error) =
+                    run_daemon_cli_with_timeout(&["daemon", "stop"], INSTALL_HOOK_TIMEOUT)
+                {
+                    hook_log(&format!("daemon stop (existing config) failed: {error}"));
+                }
+            } else {
+                let result = run_daemon_cli_with_timeout(
+                    &[
+                        "daemon",
+                        "install",
+                        "--deployment",
+                        code.as_str(),
+                        "--host-executable",
+                        self_executable.as_str(),
+                        "--no-start",
+                    ],
+                    INSTALL_HOOK_TIMEOUT,
+                );
+                if let Err(error) = result {
+                    hook_log(&format!("daemon install --no-start failed: {error}"));
+                    ok = false;
+                }
             }
         }
         Err(error) => {
@@ -317,6 +474,7 @@ fn status() -> Result<UiStatus, String> {
         output,
         register_state: probe.register_state,
         startup_error: startup_error().lock().ok().and_then(|value| value.clone()),
+        elevated: probe.elevated,
     })
 }
 
@@ -334,24 +492,166 @@ fn save_config(daemon_install_config: String) -> Result<String, String> {
     let deployment = deployment()?;
     let host_executable = std::env::current_exe().map_err(|error| error.to_string())?;
     let host_executable = host_executable.to_string_lossy().into_owned();
-    let result = run_daemon_cli_with_timeout(
-        &[
-            "daemon",
-            "install",
-            "--config",
-            daemon_install_config,
-            "--deployment",
-            deployment.as_str(),
-            "--host-executable",
-            host_executable.as_str(),
-        ],
-        DAEMON_ACTION_TIMEOUT,
-    )?;
+    let run_as_admin = resolved_run_as_admin()?;
+    #[cfg(windows)]
+    if run_as_admin {
+        ensure_daemon_build_matches()?;
+    }
+    #[cfg(windows)]
+    let result = if run_as_admin {
+        run_daemon_install_elevated(Some(daemon_install_config))?
+    } else {
+        run_daemon_cli_with_timeout(
+            &[
+                "daemon",
+                "install",
+                "--config",
+                daemon_install_config,
+                "--deployment",
+                deployment.as_str(),
+                "--host-executable",
+                host_executable.as_str(),
+            ],
+            DAEMON_ACTION_TIMEOUT,
+        )?
+    };
+    #[cfg(not(windows))]
+    let result = {
+        let _ = run_as_admin;
+        run_daemon_cli_with_timeout(
+            &[
+                "daemon",
+                "install",
+                "--config",
+                daemon_install_config,
+                "--deployment",
+                deployment.as_str(),
+                "--host-executable",
+                host_executable.as_str(),
+            ],
+            DAEMON_ACTION_TIMEOUT,
+        )?
+    };
     wait_for_health()?;
     if let Ok(mut error) = startup_error().lock() {
         *error = None;
     }
     Ok(result)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HostSettingsView {
+    supported: bool,
+    keep_awake: bool,
+    run_as_admin: bool,
+}
+
+/// 读路径：设置缺失时由当前任务 RunLevel 推导管理员模式，不写文件。
+#[tauri::command(async)]
+fn host_settings() -> Result<HostSettingsView, String> {
+    #[cfg(windows)]
+    {
+        let root = current_data_root()?;
+        let current = settings::read(&root);
+        return Ok(HostSettingsView {
+            supported: true,
+            keep_awake: current.keep_awake,
+            run_as_admin: resolved_run_as_admin()?,
+        });
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(HostSettingsView {
+            supported: false,
+            keep_awake: true,
+            run_as_admin: false,
+        })
+    }
+}
+
+#[tauri::command(async)]
+fn set_keep_awake(enabled: bool) -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let root = current_data_root()?;
+        let mut current = settings::read(&root);
+        current.keep_awake = enabled;
+        // 保留有效的管理员模式，避免只改 keepAwake 时把已有 Highest 部署写成 false。
+        current.run_as_admin = resolved_run_as_admin()?;
+        return settings::write(&root, current);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Err("仅 Windows 支持保持系统唤醒".to_owned())
+    }
+}
+
+#[tauri::command(async)]
+fn set_run_as_admin(enabled: bool) -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        let _guard = lifecycle_lock()
+            .lock()
+            .map_err(|_| "lifecycle lock poisoned".to_owned())?;
+        let root = current_data_root()?;
+        let mut previous = settings::read(&root);
+        previous.run_as_admin = resolved_run_as_admin()?;
+        if previous.run_as_admin == enabled {
+            return Ok("管理员模式未变化".to_owned());
+        }
+        settings::write(
+            &root,
+            settings::HostSettings {
+                run_as_admin: enabled,
+                ..previous
+            },
+        )?;
+        if let Err(error) = ensure_daemon_build_matches() {
+            let _ = settings::write(&root, previous);
+            return Err(error);
+        }
+        match run_daemon_install_elevated(None) {
+            Ok(result) => {
+                wait_for_health()?;
+                if let Ok(mut error) = startup_error().lock() {
+                    *error = None;
+                }
+                Ok(result)
+            }
+            Err(error) => {
+                let _ = settings::write(&root, previous);
+                Err(error)
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enabled;
+        Err("仅 Windows 支持管理员模式".to_owned())
+    }
+}
+
+#[tauri::command(async)]
+fn repair_daemon() -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        let _guard = lifecycle_lock()
+            .lock()
+            .map_err(|_| "lifecycle lock poisoned".to_owned())?;
+        ensure_daemon_build_matches()?;
+        let result = run_daemon_install_elevated(None)?;
+        wait_for_health()?;
+        if let Ok(mut error) = startup_error().lock() {
+            *error = None;
+        }
+        Ok(result)
+    }
+    #[cfg(not(windows))]
+    {
+        Err("仅 Windows 支持修复管理员权限".to_owned())
+    }
 }
 
 #[tauri::command(async)]
@@ -1096,6 +1396,10 @@ pub fn run(start_hidden: bool) {
         .invoke_handler(tauri::generate_handler![
             status,
             save_config,
+            host_settings,
+            set_keep_awake,
+            set_run_as_admin,
+            repair_daemon,
             start_daemon,
             stop_daemon,
             restart_daemon,

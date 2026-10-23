@@ -8,6 +8,7 @@ export interface ControlPlaneStatus {
   output: string
   register_state: string | null
   startup_error: string | null
+  elevated: boolean | null
 }
 
 /** Tauri gui/update.rs 的序列化结果（camelCase）。 */
@@ -28,11 +29,22 @@ export interface UpdateDownloadResult {
   version: string
 }
 
+/** Tauri gui/mod.rs HostSettingsView（camelCase）。 */
+export interface HostSettings {
+  supported: boolean
+  keepAwake: boolean
+  runAsAdmin: boolean
+}
+
 /** 控制面「本机」与 Tauri 命令的唯一封装；命令清单见 gui/mod.rs、gui/update.rs。 */
 export const controlPlane = {
   status: () => tauriInvoke<ControlPlaneStatus>('status'),
   saveConfig: (daemonInstallConfig: string) =>
     tauriInvoke<string>('save_config', { daemonInstallConfig }),
+  hostSettings: () => tauriInvoke<HostSettings>('host_settings'),
+  setKeepAwake: (enabled: boolean) => tauriInvoke<void>('set_keep_awake', { enabled }),
+  setRunAsAdmin: (enabled: boolean) => tauriInvoke<string>('set_run_as_admin', { enabled }),
+  repairDaemon: () => tauriInvoke<string>('repair_daemon'),
   startDaemon: () => tauriInvoke<string>('start_daemon'),
   stopDaemon: () => tauriInvoke<string>('stop_daemon'),
   restartDaemon: () => tauriInvoke<string>('restart_daemon'),

@@ -247,7 +247,7 @@ webapp → 电脑列表 → 新建 → 详情页安装面板给出一行命令�
     curl -fsSL '<serverUrl>/install.sh' -o /tmp/bcai-install.sh
     bash /tmp/bcai-install.sh --config '<配置码>'
 
-Windows 用户主路径：详情页下载安装程序（保存为 `艺爪编程安装程序-<buildId>.exe`），双击安装，打开艺爪编程粘贴配置码。Windows 安装不需要管理员（安装器 `RequestExecutionLevel user`）、不触发 UAC；开机自启 Scheduled Task 归当前用户所有。
+Windows 用户主路径：详情页下载安装程序（保存为 `艺爪编程安装程序-<buildId>.exe`），双击安装，打开艺爪编程粘贴配置码。Windows 安装不需要管理员（安装器 `RequestExecutionLevel user`）、不触发 UAC；开机自启 Scheduled Task 归当前用户所有。默认以当前用户（Medium）运行，系统唤醒不需要管理员；只有控制面「以管理员权限运行」开关显式打开时，才弹一次 UAC 把任务改成 `HighestAvailable` 并重启为 High。
 Windows 自动化（PowerShell，保留）：
 
     iwr '<serverUrl>/install.ps1' -OutFile $env:TEMP\bcai-install.ps1 -UseBasicParsing; if ($?) { powershell -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\bcai-install.ps1 -Config '<配置码>' }
@@ -358,10 +358,13 @@ Windows 没有独立 root host 进程，也没有 systemd/launchd：host 就是�
     %LOCALAPPDATA%\BeeCodeAI-<代号>\.beecodeai-upgrade-*                  # 升级临时目录（每次收尾清理）
     %USERPROFILE%\.beecodeai-<代号>\daemon-config.json    # 连接配置（含 token）
     %USERPROFILE%\.beecodeai-<代号>\daemon.runtime.json   # 运行期端口（无 secret）
+    %USERPROFILE%\.beecodeai-<代号>\host-settings.json    # { keepAwake, runAsAdmin }；系统唤醒与管理员模式
 
-Scheduled Task：名称 BeeCodeAI Daemon <代号>；动作 %LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe --daemon-host；触发 AtLogOn；当前用户、LogonType Interactive、RunLevel Limited（不需要管理员）。Task 定义唯一来源是 beecodeai.exe daemon inspect --data-root %USERPROFILE%\.beecodeai-<代号> --json 的 service.content。
+Scheduled Task：名称 BeeCodeAI Daemon <代号>；动作 %LOCALAPPDATA%\BeeCodeAI-Desktop-<代号>\current\beecodeai-desktop.exe --daemon-host；触发 AtLogOn；当前用户、LogonType Interactive。`RunLevel` 默认 `LeastPrivilege`（新装零 UAC），管理员模式为 `HighestAvailable`；`IdleSettings.StopOnIdleEnd` 显式 false。Task 定义唯一来源是 beecodeai.exe daemon inspect --data-root %USERPROFILE%\.beecodeai-<代号> --json 的 service.content。
 
-重跑 Setup 或 `daemon install` 时，若同名 Scheduled Task 的动作/参数与实际安装目录不一致（例如指向旧 root 的残留 task），CLI 会先停止该任务、再按当前安装目录重新注册；定义一致则不重复注册。`daemon install` 的 JSON 结果中 `taskRegistered` 表示本次是否注册/重注册了 Scheduled Task。
+重跑 Setup 或 `daemon install` 时，若同名 Scheduled Task 的动作/参数与实际安装目录不一致（例如指向旧 root 的残留 task），CLI 会先停止该任务、再按当前安装目录重新注册；定义一致则不重复注册。`daemon install` 的 JSON 结果中 `taskRegistered` 表示本次是否注册/重注册了 Scheduled Task。安装 hook 在已有 `daemon-config.json` 时只 `daemon stop`，不用已安装的（可能是旧版本的）daemon 重注册任务；无配置时才 `daemon install --no-start`（默认 Limited，不弹 UAC）。控制面「保存并重启」在管理员模式下会请求 UAC；普通模式不弹。
+
+控制面「系统」：**保持系统唤醒**默认开，Windows host 持 `ES_CONTINUOUS|ES_SYSTEM_REQUIRED`（屏幕照常熄灭）；不需要 UAC，也不区分交流电/电池。**以管理员权限运行**默认关，打开/关闭各请求一次 UAC 并重启后台服务；任务 RunLevel 随之在 `LeastPrivilege` / `HighestAvailable` 间切换。
 
 查看与手动操作（PowerShell）：
 
@@ -371,13 +374,14 @@ Scheduled Task：名称 BeeCodeAI Daemon <代号>；动作 %LOCALAPPDATA%\BeeCod
     Get-Content "$env:LOCALAPPDATA\BeeCodeAI-<代号>\logs\daemon.log" -Tail 200
     & "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai.exe" daemon status --json
     & "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai.exe" daemon inspect --data-root "$env:USERPROFILE\.beecodeai-<代号>" --json
+    # 权限: 管理员 / 标准（Medium） / 受限（需要管理员权限）；管理员模式: 开/关
 
 升级与回滚（与 Linux/macOS 共用 Server 控制面；native host 每 10s sync）：
 
 - 成功：下载 beecodeai-windows-x64.exe 校验 sha256 → 前检查 --version/daemon inspect → 停 Job 进程树并等到全部退出 → 备份 beecodeai.exe.bak → 原子替换 → 按需重注册 Task → 重启 daemon（host 重新拉起自己的子进程，不是 Stop/Start-ScheduledTask）→ 健康门禁（buildId==目标、register 收敛、连续约 30s）→ 删 .bak。
 - 失败/坏包：还原 .bak + 旧 Task XML + 重启，二次 sync 报 failed，界面保留到用户重试。
-- 升级全程不替换 beecodeai-desktop.exe、不跑 Setup、不需要管理员、不弹 UAC（安装用的 Setup 同样在当前用户态运行，不需要管理员）。
-- 开机自启任务归当前用户所有：任务被删或定义漂移时，会在下次升级自动重新注册修复。若删任务后又重启、没有进程触发升级，则用界面「保存并重启」或 `daemon install` 修复。
+- 升级全程不替换 beecodeai-desktop.exe、不跑 Setup。默认 Medium 路径不需要管理员、不弹 UAC（安装用的 Setup 同样在当前用户态运行，不需要管理员）；管理员模式的任务以 High 运行，切换/修复管理员模式或修复 Highest 任务时才由用户显式触发一次 UAC。
+- 开机自启任务归当前用户所有：默认 Limited 任务被删或定义漂移时，可在普通权限下重新注册修复；管理员模式 Highest 任务需要 High host 或控制面「修复管理员权限」的一次 UAC。若删任务后又重启、没有进程触发修复，则用界面「保存并重启」或 `daemon install` 修复。
 
 ### 3.7 编程引擎（Runtime）安装 / 升级的网络前提
 
@@ -465,12 +469,13 @@ macOS 客户端：
 Windows 客户端：
 
     Get-ScheduledTask -TaskName 'BeeCodeAI Daemon <代号>' | Select-Object TaskName,State        # Running
-    (Get-ScheduledTask -TaskName 'BeeCodeAI Daemon <代号>').Principal.RunLevel                  # Limited（不需要管理员）
+    (Get-ScheduledTask -TaskName 'BeeCodeAI Daemon <代号>').Principal.RunLevel                  # 默认 LeastPrivilege；管理员模式 HighestAvailable
+    (Get-ScheduledTask -TaskName 'BeeCodeAI Daemon <代号>').Settings.IdleSettings.StopOnIdleEnd  # False
     & "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai.exe" --version                                # == 目标 buildId
     Get-FileHash "$env:LOCALAPPDATA\BeeCodeAI-<代号>\beecodeai-desktop.exe" -Algorithm SHA256      # host 前后一致（固定不变）
     Get-ChildItem "$env:LOCALAPPDATA\BeeCodeAI-<代号>" -Force | Where-Object { $_.Name -like '*.bak' -or $_.Name -like '.beecodeai-upgrade-*' }   # 应为空
 
-判据：installedBuildId == 目标 buildId、syncStatus == ok、lastError == null、daemon 进程非 root、codesign --verify 通过、无 .bak/临时文件残留。
+判据：installedBuildId == 目标 buildId、syncStatus == ok、lastError == null、daemon 进程非 root（Windows 默认 Medium；管理员模式为 High）、codesign --verify 通过、无 .bak/临时文件残留。
 
 ## 6. 可选内网 Gitea 部署
 

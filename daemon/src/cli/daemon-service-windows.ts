@@ -7,6 +7,11 @@ import { join, resolve } from 'node:path'
 import type { DaemonRuntimeState } from '../daemon-runtime-state'
 import { operationFailed } from './runtime'
 import { probeDaemonStatus, readDeploymentRuntimeState } from './shared'
+import {
+  readWindowsHostSettings,
+  windowsHostSettingsPath,
+  writeWindowsRunAsAdmin,
+} from './windows-host-settings'
 
 export function windowsTaskName(deployment: string): string {
   return `BeeCodeAI Daemon ${deployment}`
@@ -84,6 +89,10 @@ export interface WindowsDaemonServiceDependencies {
   runCommand: WindowsCommandRunner
   /** 读取计划任务存在性、Enabled 与当前定义（一次 schtasks /Query /XML）。 */
   readTask: () => Promise<WindowsScheduledTask>
+  /** 读取管理员模式设置；null 表示设置里没有 runAsAdmin，按当前任务 RunLevel 推导。 */
+  readRunAsAdmin?: () => Promise<boolean | null>
+  /** daemon install 迁移落盘；只在安装/用户显式切换时调用，读路径不写。 */
+  writeRunAsAdmin?: (value: boolean) => Promise<void>
   readHealth: () => Promise<boolean>
   readRegistered?: () => Promise<boolean>
   /** 一次本地探测；提供时 status() 不再分别调用 readHealth/readRegistered。 */
@@ -104,6 +113,8 @@ export interface WindowsTaskScriptOptions {
   workingDirectory: string
   logPath: string
   taskName: string
+  /** 默认 Limited（新装零 UAC）；管理员模式显式传 Highest。 */
+  runLevel?: 'Limited' | 'Highest'
 }
 
 /** Windows Scheduled Task 定义的结构化事实（唯一生成源，覆盖 XML 发出的全部字段）。 */
@@ -113,6 +124,7 @@ export interface WindowsTaskDefinition {
   arguments: string
   workingDirectory: string
   runLevel: string
+  stopOnIdleEnd: boolean
   logonType: string
   triggerAtLogon: boolean
   startWhenAvailable: boolean
@@ -135,7 +147,8 @@ export function windowsTaskDefinition(options: WindowsTaskScriptOptions): Window
     hostExecutablePath: options.hostExecutablePath,
     arguments: '--daemon-host',
     workingDirectory: options.workingDirectory,
-    runLevel: 'Limited',
+    runLevel: options.runLevel ?? 'Limited',
+    stopOnIdleEnd: false,
     logonType: 'Interactive',
     triggerAtLogon: true,
     startWhenAvailable: true,
@@ -225,6 +238,9 @@ export function generateWindowsTaskXml(
     '    <Enabled>true</Enabled>',
     '    <Hidden>false</Hidden>',
     '    <RunOnlyIfIdle>false</RunOnlyIfIdle>',
+    '    <IdleSettings>',
+    `      <StopOnIdleEnd>${String(definition.stopOnIdleEnd)}</StopOnIdleEnd>`,
+    '    </IdleSettings>',
     '    <WakeToRun>false</WakeToRun>',
     '    <ExecutionTimeLimit>' +
       (definition.executionTimeLimitZero ? 'PT0S' : 'PT72H') +
@@ -324,6 +340,7 @@ export function parseWindowsTaskXml(
 ): { enabled: boolean; definition: WindowsRegisteredTaskDefinition } | null {
   if (!/<Task(?:\s[^>]*)?>/i.test(xml)) return null
   const settings = xmlSection(xml, 'Settings')
+  const idleSettings = xmlSection(xml, 'IdleSettings')
   const principal = xmlSection(xml, 'Principals')
   const logonTrigger = xmlSection(xml, 'LogonTrigger')
   const exec = xmlSection(xml, 'Exec')
@@ -336,6 +353,7 @@ export function parseWindowsTaskXml(
       arguments: xmlValue(exec, 'Arguments'),
       workingDirectory: xmlValue(exec, 'WorkingDirectory'),
       runLevel: definitionRunLevel(xmlValue(principal, 'RunLevel')),
+      stopOnIdleEnd: parseXmlBoolean(xmlValue(idleSettings, 'StopOnIdleEnd'), true),
       logonType: definitionLogonType(xmlValue(principal, 'LogonType')),
       triggerAtLogon: logonTrigger !== null,
       startWhenAvailable: parseXmlBoolean(xmlValue(settings, 'StartWhenAvailable'), false),
@@ -377,6 +395,11 @@ export async function readWindowsScheduledTask(
   return { exists: true, enabled: parsed.enabled, definition: parsed.definition }
 }
 
+/** 读当前任务定义（inspect 用；只读，不写设置）。 */
+export async function readWindowsTaskDefinition(taskName: string): Promise<WindowsScheduledTask> {
+  return readWindowsScheduledTask(defaultCommandRunner(), taskName)
+}
+
 function asciiLowercase(value: string): string {
   return value.replace(/[A-Z]/g, (character) => character.toLowerCase())
 }
@@ -410,6 +433,7 @@ export function sameWindowsTaskDefinition(
     normalizeWindowsPath(expected.workingDirectory) ===
       normalizeWindowsPath(current.workingDirectory) &&
     asciiLowercase(expected.runLevel) === asciiLowercase(current.runLevel) &&
+    expected.stopOnIdleEnd === current.stopOnIdleEnd &&
     asciiLowercase(expected.logonType) === asciiLowercase(current.logonType) &&
     expected.triggerAtLogon === current.triggerAtLogon &&
     expected.startWhenAvailable === current.startWhenAvailable &&
@@ -565,6 +589,7 @@ export function createWindowsDaemonService(
   })
   const logPath = join(root, 'logs', 'daemon.log')
   const taskName = windowsTaskName(deployment)
+  const settingsPath = windowsHostSettingsPath(join(home, `.beecodeai-${deployment}`))
   const runCommand = defaultCommandRunner()
   const probePublishedStatus = async (): Promise<Record<string, unknown> | null> =>
     (await probeDaemonStatus({ deployment, home, fetchImpl }))?.body ?? null
@@ -576,6 +601,13 @@ export function createWindowsDaemonService(
     taskName,
     runCommand,
     readTask: () => readWindowsScheduledTask(runCommand, taskName),
+    readRunAsAdmin: async () => {
+      const settings = await readWindowsHostSettings(settingsPath)
+      return typeof settings?.runAsAdmin === 'boolean' ? settings.runAsAdmin : null
+    },
+    writeRunAsAdmin: async (value) => {
+      await writeWindowsRunAsAdmin(settingsPath, value)
+    },
     readHealth: async () => (await probePublishedStatus()) !== null,
     readLocalStatus: async (explicitPort?: number) => {
       const published =
@@ -623,14 +655,20 @@ export class WindowsDaemonService {
     options: { start?: boolean; waitForHealth?: boolean; enable?: boolean } = {},
   ): Promise<WindowsDaemonServiceResult> {
     await mkdir(this.dependencies.workingDirectory, { recursive: true })
+    const task = await this.dependencies.readTask()
+    const setting = (await this.dependencies.readRunAsAdmin?.()) ?? null
+    const runAsAdmin = setting ?? task.definition?.runLevel.toLowerCase() === 'highest'
+    if (setting === null && this.dependencies.writeRunAsAdmin) {
+      await this.dependencies.writeRunAsAdmin(runAsAdmin)
+    }
     const taskOptions: WindowsTaskScriptOptions = {
       executablePath: this.dependencies.executablePath,
       hostExecutablePath: this.dependencies.hostExecutablePath,
       workingDirectory: this.dependencies.workingDirectory,
       logPath: this.dependencies.logPath,
       taskName: this.dependencies.taskName,
+      runLevel: runAsAdmin ? 'Highest' : 'Limited',
     }
-    const task = await this.dependencies.readTask()
     const definitionMatches =
       task.exists &&
       task.definition !== null &&
@@ -852,9 +890,12 @@ export class WindowsDaemonService {
     const xml = generateWindowsTaskXml(options)
     const writeTaskXml = this.dependencies.writeTaskXmlFile ?? writeTaskXmlFileDefault
     const path = await writeTaskXml(xml)
-    const failureMessage = taskExisted
-      ? `schtasks /Create failed：计划任务“${taskName}”已存在，跨登录会话覆盖会被拒绝访问；请执行 schtasks /Delete /TN "${taskName}" /F 后重试，或在该任务所属会话重新安装`
-      : 'schtasks /Create failed'
+    const failureMessage =
+      options.runLevel === 'Highest'
+        ? `创建管理员计划任务需要管理员权限；请在控制面打开「以管理员权限运行」重试，或以管理员身份重新运行安装${taskExisted ? `；若任务已存在，跨登录会话覆盖也会被拒绝，可执行 schtasks /Delete /TN "${taskName}" /F 后重试` : ''}`
+        : taskExisted
+          ? `schtasks /Create failed：计划任务“${taskName}”已存在，跨登录会话覆盖会被拒绝访问；请执行 schtasks /Delete /TN "${taskName}" /F 后重试，或在该任务所属会话重新安装`
+          : 'schtasks /Create failed'
     try {
       await this.runOrFail(
         ['schtasks', '/Create', '/TN', taskName, '/XML', path, '/F'],

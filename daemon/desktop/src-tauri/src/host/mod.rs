@@ -6,6 +6,7 @@ pub mod env_block;
 pub mod http;
 pub mod paths;
 pub mod probe;
+pub mod settings;
 pub mod sync;
 
 #[cfg(unix)]

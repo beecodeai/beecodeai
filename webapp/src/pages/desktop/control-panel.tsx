@@ -8,10 +8,16 @@ import {
   DialogHeader,
   DialogTitle,
   Input,
+  Switch,
 } from '@/components/ui'
 import { buildId } from '@/lib/build-id'
 import { errorText } from '@/lib/sdk'
-import { type ControlPlaneStatus, controlPlane, type UpdateStatus } from '@/services/control-plane'
+import {
+  type ControlPlaneStatus,
+  controlPlane,
+  type HostSettings,
+  type UpdateStatus,
+} from '@/services/control-plane'
 
 interface DaemonOutput {
   health?: boolean
@@ -68,6 +74,8 @@ export function ControlPanel() {
   const [downloadedVersion, setDownloadedVersion] = useState<string | null>(null)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [updateError, setUpdateError] = useState<string | null>(null)
+  const [hostSettings, setHostSettings] = useState<HostSettings | null>(null)
+  const [hostSettingsError, setHostSettingsError] = useState<string | null>(null)
   const busyRef = useRef(false)
   busyRef.current = busy !== null
   const errorRef = useRef<HTMLDivElement | null>(null)
@@ -97,6 +105,19 @@ export function ControlPanel() {
     await Promise.all([refresh(), refreshUpdate()])
   }, [refresh, refreshUpdate])
 
+  const refreshHostSettings = useCallback(async () => {
+    try {
+      setHostSettings(await controlPlane.hostSettings())
+      setHostSettingsError(null)
+    } catch (error) {
+      setHostSettingsError(errorText(error))
+    }
+  }, [])
+
+  useEffect(() => {
+    void refreshHostSettings()
+  }, [refreshHostSettings])
+
   useEffect(() => {
     void refreshAll()
     const timer = window.setInterval(() => {
@@ -119,8 +140,10 @@ export function ControlPanel() {
       const result = await action()
       setFeedback(typeof success === 'function' ? success(result) : success)
       await refreshAll()
+      await refreshHostSettings()
     } catch (error) {
       setActionError(errorText(error))
+      void refreshHostSettings()
     } finally {
       setBusy(null)
     }
@@ -153,12 +176,20 @@ export function ControlPanel() {
   const configured = status?.configured === true
   const healthy = output.health === true
   const actionName = actionLabel ? actionLabel.replace('正在', '').replace('…', '') : ''
+  const elevated = status?.elevated
+  const adminMode = hostSettings?.runAsAdmin === true
+  const permission =
+    elevated === true ? '管理员' : elevated === false ? (adminMode ? '受限' : '标准') : '—'
   const displayError =
     status?.startup_error ??
-    (actionError ? (actionName ? actionName + '失败：' + actionError : actionError) : loadError)
+    (actionError
+      ? actionName
+        ? actionName + '失败：' + actionError
+        : actionError
+      : (hostSettingsError ?? loadError))
 
   useEffect(() => {
-    if (displayError && errorRef.current) errorRef.current.scrollIntoView({ block: 'center' })
+    if (displayError && errorRef.current) errorRef.current.scrollIntoView?.({ block: 'center' })
   }, [displayError])
 
   return (
@@ -189,7 +220,95 @@ export function ControlPanel() {
           <Row label="版本">
             daemon {output.buildId ?? '—'} / 桌面 {buildId ?? '开发构建'}
           </Row>
+          {hostSettings?.supported ? (
+            <Row label="运行权限">
+              <span
+                className={elevated === false && adminMode ? 'text-destructive' : 'font-medium'}
+              >
+                {permission}
+              </span>
+            </Row>
+          ) : null}
         </Section>
+
+        {hostSettings?.supported && configured ? (
+          <Section title="系统">
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-sm font-medium">保持系统唤醒</p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  系统空闲或息屏时保持网络连接，Daemon
+                  不会掉线；屏幕仍会按电源计划熄灭。电池供电时会增加耗电。
+                </p>
+              </div>
+              <Switch
+                checked={hostSettings.keepAwake}
+                disabled={busy !== null}
+                onCheckedChange={(checked) => {
+                  void run(
+                    '正在保存系统设置…',
+                    () => controlPlane.setKeepAwake(checked),
+                    checked ? '已开启保持系统唤醒。' : '已关闭保持系统唤醒。',
+                  )
+                }}
+              />
+            </div>
+            <div className="my-3 border-t border-border" />
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-sm font-medium">以管理员权限运行</p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  用于需要管理员权限的 Agent 操作（UIA、装依赖、管理计划任务）。切换会请求 Windows
+                  授权并重启后台服务；默认关闭。
+                </p>
+              </div>
+              <Switch
+                checked={hostSettings.runAsAdmin}
+                disabled={busy !== null}
+                onCheckedChange={(checked) => {
+                  void run(
+                    '正在切换运行权限…',
+                    () => controlPlane.setRunAsAdmin(checked),
+                    checked ? '已开启管理员模式。' : '已关闭管理员模式。',
+                  )
+                }}
+              />
+            </div>
+            {adminMode && elevated === false ? (
+              <div className="mt-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3">
+                <p className="text-sm text-destructive">
+                  管理员模式已开启，但后台服务当前不是管理员权限。请点「重启」应用权限；若任务定义本身不是管理员，点「修复管理员权限」。
+                </p>
+                <div className="mt-2 flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    disabled={busy !== null}
+                    onClick={() => {
+                      void run('正在重启…', () => controlPlane.restartDaemon(), 'Daemon 已重启。')
+                    }}
+                  >
+                    重启
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy !== null}
+                    onClick={() => {
+                      void run(
+                        '正在修复管理员权限…',
+                        () => controlPlane.repairDaemon(),
+                        '已修复管理员权限。',
+                      )
+                    }}
+                  >
+                    修复管理员权限
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+          </Section>
+        ) : null}
 
         <Section title="安装配置">
           <Input
