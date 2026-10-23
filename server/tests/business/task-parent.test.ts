@@ -446,6 +446,37 @@ describe('task parent relationship', () => {
     ).toBe(true)
   })
 
+  it('exit privilege also creates a session', async () => {
+    const repo = await createRepo('exit-privilege-session')
+    const computer = await rpc('computer/create', { name: 'exit privilege computer' })
+    const agent = (
+      await rpc('agent/create', {
+        name: 'exit privilege agent',
+        computerId: computer.body.computerId,
+        runtimeType: 'claude',
+      })
+    ).body
+    const task = await createTask(repo.id, 'Exit privilege')
+    await target.query(
+      'UPDATE "tasks" SET "agentIds"=$2::jsonb, "ownerUserId"=$3, "privilegedMode"=true WHERE "id"=$1',
+      [task.id, JSON.stringify([agent.id]), await userIdByLabel('task-parent')],
+    )
+
+    const res = await rpc('comment/create', {
+      taskId: task.id,
+      content: '关闭特权',
+      workflowAction: 'exit-privileged',
+    })
+    expect(res.response.status).toBe(200)
+    expect(
+      await target.query('SELECT "desiredState" FROM "sessions" WHERE "taskId"=$1', [task.id]),
+    ).toEqual([{ desiredState: 'active' }])
+    expect(
+      (await target.one('SELECT "privilegedMode" FROM "tasks" WHERE "id"=$1', [task.id]))
+        ?.privilegedMode,
+    ).toBe(false)
+  })
+
   it('accept reaction still reactivates the session', async () => {
     const repo = await createRepo('accept-session')
     const computer = await rpc('computer/create', { name: 'accept computer' })
