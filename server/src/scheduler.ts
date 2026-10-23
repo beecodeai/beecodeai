@@ -81,7 +81,11 @@ export class Scheduler {
               taskId: null,
             }),
         )
-        if (triggeredId !== null) await this.options.enqueueTask(triggeredId)
+        if (triggeredId !== null) {
+          // 滚动会关闭源实例；它的会话已被 planner 置为 ended，必须一起入队才能下发 stop。
+          if (triggeredId !== id) await this.options.enqueueTask(id)
+          await this.options.enqueueTask(triggeredId)
+        }
       } catch (error) {
         console.error(
           JSON.stringify({
