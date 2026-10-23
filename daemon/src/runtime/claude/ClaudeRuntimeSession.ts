@@ -9,6 +9,7 @@
 import type { Query, SDKMessage, SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type { SessionStatus } from '../../session/sdk-adapter'
 import type {
+  InterruptOutcome,
   IRuntimeSession,
   PromptResult,
   RuntimeContextUsageResult,
@@ -313,14 +314,15 @@ export class ClaudeRuntimeSession implements IRuntimeSession {
 
   // ─── IRuntimeSession: interrupt / close ────────────────────────
 
-  async interrupt(): Promise<void> {
-    if (this._status !== 'turn-running' || this._interrupting) return
+  async interrupt(): Promise<InterruptOutcome> {
+    if (this._status !== 'turn-running' || this._interrupting) return { settled: true }
     this._interrupting = true
     try {
       await this.query?.interrupt()
     } catch {
       // SDK 端 interrupt 抛错时忽略
     }
+    return { settled: true }
   }
 
   async close(): Promise<void> {

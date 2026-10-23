@@ -361,7 +361,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       expect(f.request).toHaveBeenCalledWith('session/cancel', { sessionId: 'native-1' })
     })
     f.closeWith(new Error('dsh died'))
-    await expect(interrupting).resolves.toBeUndefined()
+    await expect(interrupting).resolves.toEqual({ settled: true })
     await done
     expect(outputs.length).toBeGreaterThan(0)
   })
@@ -410,7 +410,7 @@ describe('DeepSeekHarnessRuntimeSession', () => {
       f.emitEvent({ type: 'turn/start', data: { turn: 1 } })
       const interrupting = f.session.interrupt()
       await vi.advanceTimersByTimeAsync(4_000)
-      await expect(interrupting).resolves.toBeUndefined()
+      await expect(interrupting).resolves.toEqual({ settled: true })
       await Promise.resolve()
       expect(
         normalized(outputs).some((message) => message.terminal_reason === 'aborted_streaming'),

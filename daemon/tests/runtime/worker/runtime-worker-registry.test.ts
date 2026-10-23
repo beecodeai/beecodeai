@@ -7,6 +7,7 @@ function supervisor() {
     bootstrap: vi.fn(),
     reportStartupResult: vi.fn(),
     reportCommitted: vi.fn(),
+    reportInterruptUnsettled: vi.fn(),
     terminateForAcceptance: vi.fn(async () => undefined),
   }
 }
@@ -30,6 +31,20 @@ describe('RuntimeWorkerRegistry acceptance termination', () => {
     await expect(registry.terminateForAcceptance(335153)).rejects.toThrow(
       'runtime worker not found for session 335153',
     )
+  })
+
+  it('routes an unsettled interrupt only to the currently owned Worker', () => {
+    const registry = new RuntimeWorkerRegistry()
+    const owned = supervisor()
+    registry.register(335153, owned, 'worker-instance-1')
+
+    registry.reportInterruptUnsettled(335153, 'worker-instance-1')
+    expect(owned.reportInterruptUnsettled).toHaveBeenCalledOnce()
+
+    expect(() => registry.reportInterruptUnsettled(335153, 'worker-instance-2')).toThrow(
+      'runtime worker not found for session 335153 instance worker-instance-2',
+    )
+    expect(owned.reportInterruptUnsettled).toHaveBeenCalledOnce()
   })
 
   it('does not terminate a replacement Worker for a stale expected instance', async () => {

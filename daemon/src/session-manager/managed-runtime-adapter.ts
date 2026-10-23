@@ -272,6 +272,7 @@ export async function openManagedRuntime(
       if (status === 'turn-error') return 'turn_error'
       return 'idle'
     },
+    isClosing: () => registry.get(sessionId)?.status === 'closing',
     interrupt: async () => {
       const entry = registry.get(sessionId)
       if (!entry) throw new Error(`managed Runtime ${sessionId} is unavailable`)

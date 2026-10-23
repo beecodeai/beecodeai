@@ -96,19 +96,35 @@ export function createWorkerServer(options: WorkerServerOptions): WorkerServerHa
     if (path === '/api/worker/interrupt') {
       EmptyWorkerControlSchema.parse(await readJson(request))
       // 中断是「请求」不是「已停止」：立即受理，投递与 turn 终态在后台完成。
+      // 适配器报「预算内未收口」时，Session 生命周期归 Daemon：请它走既有 close
+      // 正常结束 Session，下一条消息从 checkpoint 在新进程里恢复。
       // 失败一律 fail-loud：写失败终态并收尾 worker；非 RIF 的意外错误与既有
       // output-consumer 致命路径同源处理，不再同步回 500 而让 turn 继续悬挂。
       const workerSession = active.session
-      void workerSession.interrupt().catch(async (error) => {
-        if (!(error instanceof RuntimeInterruptFailedError)) fatalError = error
-        try {
-          await workerSession.fail(error)
-        } catch (cleanupError) {
-          console.error('[runtime-worker] interrupt failure cleanup failed:', cleanupError)
-        } finally {
-          server.close()
-        }
-      })
+      void workerSession
+        .interrupt()
+        .then(async (outcome) => {
+          if (outcome.settled) return
+          try {
+            await postDaemon(
+              '/api/daemon/runtimeWorker/interruptUnsettled',
+              { sessionId: options.sessionId, workerInstanceId: options.workerInstanceId },
+              z.null(),
+            )
+          } catch (error) {
+            console.error('[runtime-worker] interrupt-unsettled notification failed:', error)
+          }
+        })
+        .catch(async (error) => {
+          if (!(error instanceof RuntimeInterruptFailedError)) fatalError = error
+          try {
+            await workerSession.fail(error)
+          } catch (cleanupError) {
+            console.error('[runtime-worker] interrupt failure cleanup failed:', cleanupError)
+          } finally {
+            server.close()
+          }
+        })
       sendJson(response, 200, null)
       return
     }

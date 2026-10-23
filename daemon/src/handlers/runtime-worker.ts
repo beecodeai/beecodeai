@@ -28,6 +28,13 @@ const MessageCommittedParamsSchema = z
   })
   .strict()
 
+const InterruptUnsettledParamsSchema = z
+  .object({
+    sessionId: z.number().int().positive().safe(),
+    workerInstanceId: z.string().min(1),
+  })
+  .strict()
+
 export const handleRuntimeWorkerAttach: RpcHandler<Record<string, unknown>, null> = async (
   _ctx,
   rawParams,
@@ -66,6 +73,24 @@ export const handleRuntimeWorkerStartupResult: RpcHandler<Record<string, unknown
   try {
     runtimeWorkerRegistry.reportStartupResult(params.sessionId, params, params.workerInstanceId)
   } catch (error) {
+    throw new RpcError('SessionNotFound', error instanceof Error ? error.message : String(error))
+  }
+  return null
+}
+
+export const handleRuntimeWorkerInterruptUnsettled: RpcHandler<
+  Record<string, unknown>,
+  null
+> = async (_ctx, rawParams) => {
+  const params = parseInbound(
+    'daemon/runtimeWorker/interruptUnsettled',
+    InterruptUnsettledParamsSchema,
+    rawParams,
+  )
+  try {
+    runtimeWorkerRegistry.reportInterruptUnsettled(params.sessionId, params.workerInstanceId)
+  } catch (error) {
+    if (error instanceof RpcError) throw error
     throw new RpcError('SessionNotFound', error instanceof Error ? error.message : String(error))
   }
   return null

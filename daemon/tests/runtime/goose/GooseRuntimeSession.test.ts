@@ -7,10 +7,6 @@ import {
   GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS,
 } from '../../../src/runtime/goose/process-cleanup'
 import type { RuntimeOutput } from '../../../src/runtime/interface'
-import {
-  RUNTIME_INTERRUPT_FAILED_MESSAGE,
-  RuntimeInterruptFailedError,
-} from '../../../src/runtime/worker/worker-protocol'
 
 function makeSession(
   overrides: {
@@ -438,132 +434,111 @@ describe('GooseRuntimeSession close', () => {
     await consumer
   })
 
-  it('bounds an unresponsive ACP cancel rather than hanging interrupt', async () => {
+  it('reports unsettled instead of killing Goose when the ACP cancel cannot be written', async () => {
     vi.useFakeTimers()
     try {
       const { session, proc } = makeSession({
         cancel: vi.fn(() => new Promise<void>(() => undefined)),
         prompt: vi.fn(() => new Promise(() => undefined)),
       })
-      const consumerNext = nextOutput(session.messages())
+      const messages = session.messages()[Symbol.asyncIterator]()
+      const consumerNext = nextOutput(messages)
       await session.prompt({ inputId: crypto.randomUUID(), text: 'long-running turn' })
       await vi.advanceTimersByTimeAsync(0)
       const interrupting = session.interrupt()
-      const interruptFailure = expect(interrupting).rejects.toMatchObject({
-        name: 'RuntimeInterruptFailedError',
-        message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
-      })
       await vi.advanceTimersByTimeAsync(GOOSE_ACP_REQUEST_TIMEOUT_MS)
-      await interruptFailure
-      expect(proc.kill).toHaveBeenCalledOnce()
+      // The Session owner (Daemon) decides to end the Session; interrupt() itself
+      // must not kill the process or fabricate a terminal.
+      await expect(interrupting).resolves.toEqual({ settled: false })
+      expect(proc.kill).not.toHaveBeenCalled()
+      await session.close()
+      // Close marks the session dead, then the turn drains the interrupted prompt.
+      await vi.runAllTimersAsync()
       await consumerNext
     } finally {
       vi.useRealTimers()
     }
   })
 
-  it('terminates Goose when a cancelled prompt does not settle', async () => {
-    vi.useFakeTimers()
-    try {
-      let rejectPrompt!: (error: Error) => void
-      const prompt = vi.fn(
-        () =>
-          new Promise((_resolve, reject) => {
-            rejectPrompt = reject
-          }),
-      )
-      const outputs: RuntimeOutput[] = []
-      const { session, proc } = makeSession({
-        prompt,
-        emitExitOnKill: false,
-        kill: vi.fn(() => {
-          setTimeout(() => {
-            proc.exitCode = 0
-            proc.emit('exit', 0, null)
-            setTimeout(() => rejectPrompt(new Error('ACP connection closed')), 30)
-          }, 50)
-          return true
-        }),
-      })
-      const consumer = (async () => {
-        try {
-          for await (const output of session.messages()) outputs.push(output)
-        } catch {
-          // Process termination is the intended fail-closed outcome.
-        }
-      })()
-
-      await session.prompt({ inputId: crypto.randomUUID(), text: 'long-running turn' })
-      await vi.advanceTimersByTimeAsync(0)
-      const interrupting = session.interrupt()
-      const interruptFailure = expect(interrupting).rejects.toBeInstanceOf(
-        RuntimeInterruptFailedError,
-      )
-      await vi.advanceTimersByTimeAsync(0)
-      await session.prompt({
-        inputId: crypto.randomUUID(),
-        text: 'must not overlap the cancelled turn',
-      })
-      await vi.advanceTimersByTimeAsync(GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS)
-      await vi.advanceTimersByTimeAsync(80)
-      await interruptFailure
-      await vi.runAllTimersAsync()
-      await consumer
-
-      expect(proc.kill).toHaveBeenCalledOnce()
-      expect(prompt).toHaveBeenCalledOnce()
-      const normalized = outputs.flatMap((output) => output.normalized)
-      expect(
-        normalized.filter(
-          (message) => message.type === 'result' && message.terminal_reason === 'aborted_streaming',
-        ),
-      ).toHaveLength(1)
-      const interruptedIndex = normalized.findIndex(
-        (message) => message.type === 'result' && message.terminal_reason === 'aborted_streaming',
-      )
-      const terminatedIndex = normalized.findIndex((message) => message.status === 'process_died')
-      expect(interruptedIndex).toBeGreaterThanOrEqual(0)
-      expect(terminatedIndex).toBeGreaterThan(interruptedIndex)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('fails closed without fabricating an aborted turn when the killed prompt never settles', async () => {
+  it('does not kill Goose when a cancelled prompt does not settle; close finalizes the turn', async () => {
     vi.useFakeTimers()
     try {
       const outputs: RuntimeOutput[] = []
       const { session, proc } = makeSession({
         prompt: vi.fn(() => new Promise(() => undefined)),
       })
-      const consumerFailure = (async () => {
+      const consumer = (async () => {
         for await (const output of session.messages()) outputs.push(output)
-      })().catch((error) => error)
+      })()
 
       await session.prompt({ inputId: crypto.randomUUID(), text: 'long-running turn' })
       await vi.advanceTimersByTimeAsync(0)
-      const interrupting = session.interrupt().catch((error) => error)
+      const interrupting = session.interrupt()
       await vi.advanceTimersByTimeAsync(GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS)
-      await expect(interrupting).resolves.toMatchObject({
-        name: 'RuntimeInterruptFailedError',
-        message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
-      })
-      await vi.advanceTimersByTimeAsync(GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS)
-      await expect(consumerFailure).resolves.toMatchObject({
-        name: 'RuntimeInterruptFailedError',
-        message: RUNTIME_INTERRUPT_FAILED_MESSAGE,
-      })
+      await expect(interrupting).resolves.toEqual({ settled: false })
+      expect(proc.kill).not.toHaveBeenCalled()
+
+      // The Session owner closes it: the close drain calls interrupt() again, which
+      // finalizes the turn locally so close can proceed and the user sees the stop.
+      await expect(session.interrupt()).resolves.toEqual({ settled: false })
+      await vi.advanceTimersByTimeAsync(50)
+      await session.close()
+      await consumer
 
       expect(proc.kill).toHaveBeenCalledOnce()
-      expect(outputs.flatMap((output) => output.normalized)).toEqual([
-        expect.objectContaining({ status: 'process_died' }),
-      ])
-      await expect(
-        session.prompt({ inputId: crypto.randomUUID(), text: 'must be rejected' }),
-      ).resolves.toEqual({
-        disposition: 'dropped',
-        reason: 'session-dead',
+      const normalized = outputs.flatMap((output) => output.normalized)
+      expect(
+        normalized.filter(
+          (message) => message.type === 'result' && message.terminal_reason === 'aborted_streaming',
+        ),
+      ).toHaveLength(1)
+      expect(
+        normalized.filter((message) => message.type === 'result' && message.is_error === true),
+      ).toHaveLength(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('ignores a late ACP result after an unsettled interrupt was finalized', async () => {
+    vi.useFakeTimers()
+    try {
+      let rejectPrompt!: (error: Error) => void
+      const outputs: RuntimeOutput[] = []
+      const { session } = makeSession({
+        prompt: vi.fn(
+          () =>
+            new Promise((_resolve, reject) => {
+              rejectPrompt = reject
+            }),
+        ),
       })
+      const consumer = (async () => {
+        for await (const output of session.messages()) outputs.push(output)
+      })()
+
+      await session.prompt({ inputId: crypto.randomUUID(), text: 'long-running turn' })
+      await vi.advanceTimersByTimeAsync(0)
+      const interrupting = session.interrupt()
+      await vi.advanceTimersByTimeAsync(GOOSE_INTERRUPT_SETTLE_TIMEOUT_MS)
+      await expect(interrupting).resolves.toEqual({ settled: false })
+      await session.interrupt()
+      await vi.advanceTimersByTimeAsync(50)
+      // The killed ACP request rejects later; the finalized turn must not emit again.
+      rejectPrompt(new Error('ACP connection closed'))
+      await vi.advanceTimersByTimeAsync(10)
+      await session.close()
+      await consumer
+
+      const normalized = outputs.flatMap((output) => output.normalized)
+      expect(
+        normalized.filter(
+          (message) => message.type === 'result' && message.terminal_reason === 'aborted_streaming',
+        ),
+      ).toHaveLength(1)
+      expect(
+        normalized.filter((message) => message.type === 'result' && message.is_error === true),
+      ).toHaveLength(0)
     } finally {
       vi.useRealTimers()
     }
@@ -590,7 +565,7 @@ describe('GooseRuntimeSession close', () => {
       settlePrompt({ stopReason: 'cancelled' })
       await vi.advanceTimersByTimeAsync(1)
 
-      await expect(interrupting).resolves.toBeUndefined()
+      await expect(interrupting).resolves.toEqual({ settled: true })
       expect(proc.kill).not.toHaveBeenCalled()
       await session.close()
       await consumer

@@ -8,6 +8,7 @@ import {
 import { serializeRawForStore } from '../../session/message-store/schema'
 import type { SessionMessageWriter } from '../../session/message-store/sqlite-store'
 import type {
+  InterruptOutcome,
   IRuntimeSession,
   PromptResult,
   RuntimeInput,
@@ -205,11 +206,14 @@ export class WorkerSession {
     return this.consumerDone
   }
 
-  async interrupt(): Promise<void> {
-    if (this.closing || !this.activeTurn) return
+  async interrupt(): Promise<InterruptOutcome> {
+    if (this.closing || !this.activeTurn) return { settled: true }
     const turnTerminal = this.waitForTurnTerminal()
-    await this.session.interrupt()
+    const outcome = await this.session.interrupt()
+    // 未收口时不能等 turn 终态：本轮要等 Session close 时才由适配器收口。
+    if (!outcome.settled) return outcome
     await turnTerminal
+    return outcome
   }
 
   async close(options: RuntimeSessionCloseContext = {}): Promise<{ committedThrough: number }> {

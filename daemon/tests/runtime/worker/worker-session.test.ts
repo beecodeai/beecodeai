@@ -531,7 +531,10 @@ describe('WorkerSession', () => {
       runtimeSessionId: 'opencode-1',
       messages,
       prompt: vi.fn().mockResolvedValue({ disposition: 'accepted' }),
-      interrupt: vi.fn(async () => releaseInterruptedTurn()),
+      interrupt: vi.fn(async () => {
+        releaseInterruptedTurn()
+        return { settled: true }
+      }),
     }
     const worker = new WorkerSession({
       session: session as never,

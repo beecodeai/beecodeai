@@ -2,6 +2,7 @@ import type { ChildProcess } from 'node:child_process'
 import type { ClientSideConnection } from '@agentclientprotocol/sdk'
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk'
 import type {
+  InterruptOutcome,
   IRuntimeSession,
   PromptResult,
   RuntimeContextUsageResult,
@@ -232,9 +233,9 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
     }
   }
 
-  async interrupt(): Promise<void> {
+  async interrupt(): Promise<InterruptOutcome> {
     const activeTurn = this.activeTurn
-    if (this.status !== 'turn-running' || !activeTurn) return
+    if (this.status !== 'turn-running' || !activeTurn) return { settled: true }
     activeTurn.interruptRequested = true
     try {
       await withKimiTimeout(this.conn.cancel({ sessionId: this.extSessionId }), 'session/cancel')
@@ -266,6 +267,7 @@ export class KimiCodeRuntimeSession implements IRuntimeSession {
       }
       throw error
     }
+    return { settled: true }
   }
 
   async close(): Promise<void> {

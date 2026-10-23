@@ -27,6 +27,7 @@ import {
 import {
   handleRuntimeWorkerAttach,
   handleRuntimeWorkerBootstrap,
+  handleRuntimeWorkerInterruptUnsettled,
   handleRuntimeWorkerMessageCommitted,
   handleRuntimeWorkerStartupResult,
 } from './handlers/runtime-worker'
@@ -174,6 +175,7 @@ export function createRouter(options: RouterSetupOptions = {}): Router {
   router.register(Methods.runtimeWorker.bootstrap, handleRuntimeWorkerBootstrap)
   router.register(Methods.runtimeWorker.startupResult, handleRuntimeWorkerStartupResult)
   router.register(Methods.runtimeWorker.messageCommitted, handleRuntimeWorkerMessageCommitted)
+  router.register(Methods.runtimeWorker.interruptUnsettled, handleRuntimeWorkerInterruptUnsettled)
   const workfile = options.workfileOperations
     ? createWorkfileHandlers(options.workfileOperations)
     : {

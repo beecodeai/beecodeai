@@ -295,6 +295,7 @@ describe('chat-state-machine V4: flat block model', () => {
       '运行实例因空闲已释放，后续消息会自动恢复',
       'info',
     ],
+    [{ reason: 'closed', closeCause: 'interrupted' }, '运行实例已释放，后续消息会自动恢复', 'info'],
     [{ reason: 'closed' }, '运行实例已结束', 'info'],
     [
       {
