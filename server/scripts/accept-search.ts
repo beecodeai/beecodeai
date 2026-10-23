@@ -130,7 +130,7 @@ async function main(): Promise<void> {
       )
       if (content) expectedAttachments += 1
     }
-    // 目录配错时所有候选 .md 都会读不到；不能让它以「两边都为 0」静默通过。
+    // 这里只判断「所有候选都读不到」，用于抓目录/权限错误；候选全为空/空白/NUL 时也会命中，不区分。
     if (candidateAttachments > 0 && expectedAttachments === 0)
       throw new Error(
         `No Markdown attachment text readable under ${attachmentDir}; set BEECODEAI_SERVER_ATTACHMENT_DIR`,
