@@ -105,8 +105,6 @@ export interface AppliedWorkflow {
   eventId: number
   /** 本次实际写入 child_event 的父任务 id；父 executor 自执 / 特权动作 / 无父任务时为 null。 */
   childEventParentTaskId: number | null
-  /** accept 时被审评论 id，供已审通知与响应；其余为 null。 */
-  reviewedEventId: number | null
 }
 
 /**
@@ -156,7 +154,7 @@ export async function applyWorkflow(
       },
       changes,
     )
-    return { eventId, childEventParentTaskId: null, reviewedEventId: null }
+    return { eventId, childEventParentTaskId: null }
   }
 
   // 目标事件（accept / reviewer reject）：必须存在且属于本任务。
@@ -180,7 +178,6 @@ export async function applyWorkflow(
   const ownerForm = bossEquivalent || parentDelegated
 
   let eventType: 'comment' | 'reaction' | 'workflow_action'
-  let reviewedEventId: number | null = null
   let targetAction: string | null = null
   switch (action) {
     case 'proposal':
@@ -195,14 +192,12 @@ export async function applyWorkflow(
       if (!reviewerActor) throw new RpcError('PermissionDenied', reviewerDenied(action))
       if (!target) throw new RpcError('InvalidParams', '审查通过必须指向被审评论')
       eventType = WORKFLOW_EVENT_TYPE.accept
-      reviewedEventId = target.id
       targetAction = target.workflowAction
       break
     case 'reject':
       if (reviewerActor && input.reactionToEventId !== undefined) {
         // reviewer 退回 = comment + 指针 + 必填原因。
         eventType = 'comment'
-        reviewedEventId = target?.id ?? null
         targetAction = target?.workflowAction ?? null
       } else if (reviewerActor && !ownerForm) {
         throw new RpcError('InvalidParams', '审查退回必须指向被审评论')
@@ -274,7 +269,7 @@ export async function applyWorkflow(
       childEventParentTaskId = parentTaskId
     }
   }
-  return { eventId, childEventParentTaskId, reviewedEventId }
+  return { eventId, childEventParentTaskId }
 }
 
 async function requiredTask(tx: TaskTransaction, taskId: number): Promise<LockedTask> {

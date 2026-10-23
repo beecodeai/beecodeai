@@ -106,6 +106,21 @@ function collectReactionChips(
   return byTarget
 }
 
+/** accept 是评论上的派生关系；只在展示层从事件流计算，不依赖服务端投影。 */
+function collectAcceptedEventIds(events: TaskEvent[]): Set<number> {
+  const ids = new Set<number>()
+  for (const event of events) {
+    if (
+      event.type === 'reaction' &&
+      event.workflowAction === 'accept' &&
+      event.reactionToEventId !== undefined &&
+      !('optimisticStatus' in event)
+    )
+      ids.add(event.reactionToEventId)
+  }
+  return ids
+}
+
 export function buildTaskDisplayItems(
   task:
     | Pick<
@@ -132,10 +147,18 @@ export function buildTaskDisplayItems(
   )
   const mainEvents = visibleEvents.filter((event) => event.type !== 'reaction')
   const chipsByTarget = collectReactionChips(chipEvents)
+  const acceptedEventIds = collectAcceptedEventIds(visibleEvents)
 
   const items: TaskDisplayItem[] = mainEvents.map((event) => {
+    const displayEvent =
+      event.type === 'comment' &&
+      event.authorType === 'agent' &&
+      event.reviewed !== true &&
+      acceptedEventIds.has(event.id)
+        ? { ...event, reviewed: true }
+        : event
     const chips = chipsByTarget.get(event.id)
-    return chips ? { ...event, reactions: chips } : event
+    return chips ? { ...displayEvent, reactions: chips } : displayEvent
   })
 
   if (!task?.description) return items

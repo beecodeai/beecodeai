@@ -134,4 +134,35 @@ describe('Task Event sync watermark', () => {
       { content: '👍', agentIds: [2] },
     ])
   })
+
+  it('derives reviewed when an accept arrives through incremental loadTask', async () => {
+    useTaskStore.setState({
+      taskById: { 101: fromApi(taskResponse({ lastEventId: 11 })) },
+      eventLogs: { 101: [SERVER_EVENTS[0]!] },
+      lastSyncedEventId: { 101: 11 },
+    })
+    const accept: TaskEvent = {
+      id: 15,
+      taskId: 101,
+      type: 'reaction',
+      authorId: 2,
+      authorType: 'agent',
+      authorTaskId: 101,
+      createdAt: 15,
+      content: '',
+      reactionToEventId: 11,
+      workflowAction: 'accept',
+    }
+    getTask.mockResolvedValue(taskResponse({ lastEventId: 15 }))
+    getEventsPage.mockImplementation(async ({ afterEventId }: { afterEventId: number }) => {
+      const items = accept.id > afterEventId && accept.id <= 15 ? [accept] : []
+      return { items, nextAfterEventId: items.at(-1)?.id ?? afterEventId, hasMore: false }
+    })
+
+    await useTaskStore.getState().loadTask(101)
+
+    const events = useTaskStore.getState().eventLogs[101] ?? []
+    const items = buildTaskDisplayItems(useTaskStore.getState().taskById[101], events)
+    expect(items.find((item) => item.id === 11)).toMatchObject({ reviewed: true })
+  })
 })

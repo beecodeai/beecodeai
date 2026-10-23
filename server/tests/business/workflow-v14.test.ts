@@ -139,6 +139,21 @@ describe('v14 阶段转移', () => {
     }
   })
 
+  it('accept 只返回事实指针，不返回 reviewed / reviewedEventId 投影', async () => {
+    await setStage('discussing')
+    const id = await postCard('proposal')
+    const accepted = await accept(id)
+    expect(accepted.response.status).toBe(200)
+    expect(accepted.body.reactionToEventId).toBe(id)
+    expect(accepted.body).not.toHaveProperty('reviewedEventId')
+
+    const events = await agentRpc('task/getEvents', { taskId: 1 })
+    expect(events.response.status).toBe(200)
+    for (const item of events.body.items as Array<Record<string, unknown>>) {
+      expect(item).not.toHaveProperty('reviewed')
+    }
+  })
+
   it('accept acceptance：developing → acceptance；验收阶段重发后仍 acceptance', async () => {
     await setStage('developing')
     const first = await postCard('acceptance')
