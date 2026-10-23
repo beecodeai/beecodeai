@@ -243,6 +243,38 @@ describe('MemoryDetailPage', () => {
     await waitFor(() => expect(mocks.restore).toHaveBeenCalledWith(12))
   })
 
+  it('shows redundant-reinforce copy for a capacity-evicted reinforce', async () => {
+    mocks.get
+      .mockResolvedValueOnce(
+        result({
+          entry: entry({
+            id: 12,
+            kind: 'reinforce',
+            status: 'active',
+            parentId: 1,
+            deletedAt: 123,
+            selfDeleted: true,
+            deletedReason: 'evicted',
+          }),
+          parent: { id: 1, kind: 'quote', content: '父规则摘要' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        result({
+          entry: entry({ id: 12, kind: 'reinforce', status: 'active', parentId: 1 }),
+          parent: { id: 1, kind: 'quote', content: '父规则摘要' },
+        }),
+      )
+    renderDetail(12, true)
+
+    expect(await screen.findByText('系统已清理这条冗余强化')).toBeInTheDocument()
+    expect(
+      screen.getByText('记忆容量满时，系统优先清理了所属记忆仍有多条强化的冗余记录。'),
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '恢复这条强化' }))
+    await waitFor(() => expect(mocks.restore).toHaveBeenCalledWith(12))
+  })
+
   it('shows parent-deleted copy and no restore for a live or deleted reinforce', async () => {
     mocks.get.mockResolvedValue(
       result({
