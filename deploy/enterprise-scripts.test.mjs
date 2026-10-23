@@ -4,6 +4,7 @@ import { test } from 'node:test'
 
 const deploySh = readFileSync(new URL('./enterprise/deploy.sh', import.meta.url), 'utf8')
 const installPs1 = readFileSync(new URL('./enterprise/install.ps1', import.meta.url), 'utf8')
+const dockerInstall = readFileSync(new URL('./enterprise/docker-install', import.meta.url), 'utf8')
 
 test('deploy.sh publishes the stable desktop feed directory', () => {
   assert.ok(deploySh.includes('server-artifacts'))
@@ -28,4 +29,11 @@ test('enterprise install.ps1 uses the Velopack silent + daemon install chain', (
   assert.ok(installPs1.includes("Fail ('daemon start 退出码 ' + $LASTEXITCODE"))
   // PowerShell 5.1 无 BOM 时按 ANSI 解码中文注释，注释会吞掉下一行。
   assert.equal(installPs1.charCodeAt(0), 0xfeff)
+})
+
+test('deploy.sh installs Docker via the bundled docker-install command', () => {
+	assert.ok(deploySh.includes('docker_ready'))
+	assert.ok(deploySh.includes('"$SCRIPT_DIR/docker-install"'))
+	assert.ok(dockerInstall.includes('mirrors.aliyun.com/docker-ce'))
+	assert.ok(dockerInstall.includes('docker-compose-plugin'))
 })
