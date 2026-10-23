@@ -1073,7 +1073,8 @@ export interface DeleteMemoryInput {
   id: number
 }
 /**
- * 删除 / 恢复共用同一套权限判定，只替换文案；两者都是对已生效记忆的人工操作。
+ * 删除 / 恢复的范围判定共用；恢复额外允许普通 Agent 撤销容量淘汰。
+ * 普通 Agent 只能恢复 `evicted`；人工删除 / 父条不可用仍只限负责人或特权 Agent。
  */
 async function assertCanManageMemory(
   db: ServerOrm,
@@ -1082,12 +1083,13 @@ async function assertCanManageMemory(
   actor: MemoryActor,
   author: MemoryAuthor,
   action: 'delete' | 'restore',
+  deletedReason: MemoryDeletedReason | null = null,
 ): Promise<void> {
   const messages =
     action === 'delete'
       ? { agent: '普通智能体不能删除记忆，请改用遗忘', denied: '你没有权限删除这条记忆' }
       : {
-          agent: '普通智能体不能恢复记忆，请让负责人在客户端操作',
+          agent: '普通智能体只能恢复系统自动淘汰的记忆，请让负责人在客户端操作',
           denied: '你没有权限恢复这条记忆',
         }
   if (actor.isSuperAdmin) return
@@ -1097,7 +1099,9 @@ async function assertCanManageMemory(
       author.taskId !== null &&
       (await isPrivilegedExecutor(db, { type: 'agent', id: author.id, taskId: author.taskId }))
     // 特权 Agent 只过「门」；删 / 恢复哪条仍走下方范围检查（actor.userId = 任务负责人）。
-    if (!privileged) permissionDenied(messages.agent)
+    // 普通 Agent 只能撤销容量淘汰；人工删除仍要走负责人。
+    if (!privileged && (action !== 'restore' || deletedReason !== 'evicted'))
+      permissionDenied(messages.agent)
   }
   const source = entry.kind === 'quote' ? entry : parent
   if (!source) permissionDenied(messages.denied)
@@ -1146,6 +1150,7 @@ export interface RestoredMemory {
  * - 强化先判父条可用（已删 / 已遗忘 → MEMORY_TARGET_GONE），再判幂等；
  * - 冲突预检查严格镜像部分唯一索引（quote_event / child_event / reinforce_task）；
  * - 恢复 quote 时撤回容量驱逐留痕（active、未删、正文为空的 forgot）；
+ * - 普通 Agent 只能恢复 `evicted`，范围仍按任务负责人 / 代码库权限判定；
  * - 不做容量检查、不淘汰别的记忆；容量仍只在 accept 时执行。
  */
 export async function restoreMemoryEntry(
@@ -1167,8 +1172,17 @@ export async function restoreMemoryEntry(
       if (!parent || parent.deletedAt !== null)
         throw new RpcError('MEMORY_TARGET_GONE', '所属记忆已删除，请先恢复所属记忆')
     }
-    // 权限读取走外层连接（只读），与 delete 的判定一致。
-    await assertCanManageMemory(db, entry, parent, input.actor, input.author, 'restore')
+    // 删除原因在事务内取；权限判定仍走外层连接（与 delete 一致）。
+    const deletedReason = await deletedReasonOf(tx, entry, parent)
+    await assertCanManageMemory(
+      db,
+      entry,
+      parent,
+      input.actor,
+      input.author,
+      'restore',
+      deletedReason,
+    )
     if (entry.deletedAt === null)
       return { id: Number(entry.id), kind, status: entry.status as MemoryStatus }
     if (kind === 'quote') {
