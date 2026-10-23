@@ -3,6 +3,14 @@ import { fileTypeFromBuffer } from 'file-type'
 import { charset as mimeCharset, lookup as mimeLookup } from 'mime-types'
 
 /**
+ * MIME 读时派生，不落库：
+ * - 扩展名/内容规则会演进，读时派生让历史附件自动收敛，避免按上传时间分叉；
+ * - 常见类型只查表（亚微秒），未知扩展名最多读 8000 字节，远小于一次网络往返；
+ * - 附件不可变、Workfile 正文可变，两者都只应有一个当前真源。
+ * 只有出现「按类型筛选大量附件」或附件存储变慢/远端时，才重新评估持久化。
+ */
+
+/**
  * 未知扩展名正文的探测窗口。
  * 与 Git buffer_is_binary() 的 FIRST_FEW_BYTES（xdiff-interface.c）一致：
  * 样本内含 null byte 视为二进制，否则视为文本；窗口外的字节不参与判定。
