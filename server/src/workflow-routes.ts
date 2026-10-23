@@ -561,7 +561,11 @@ const taskTrigger: RpcHandler = async (ctx, raw) => {
       return { triggeredId, task: await requiredTask(tx, triggeredId ?? input.id) }
     },
   )
-  if (result.triggeredId !== null) ctx.deps.coordinator.enqueueTask(result.triggeredId)
+  if (result.triggeredId !== null) {
+    // 滚动关闭的源实例也要入队：planner 只改目标态，stop 需要 coordinator 投递。
+    if (result.triggeredId !== input.id) ctx.deps.coordinator.enqueueTask(input.id)
+    ctx.deps.coordinator.enqueueTask(result.triggeredId)
+  }
   return taskUserSnapshot(ctx.deps.db.orm, ctx.humanPrincipal?.userId ?? null, result.task)
 }
 
