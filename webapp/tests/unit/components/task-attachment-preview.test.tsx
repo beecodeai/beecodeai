@@ -8,7 +8,9 @@ import { openLink } from '@/utils/open-link'
 vi.mock('@/lib/shiki', () => ({
   SHIKI_MAX_INPUT_LENGTH: 100 * 1024,
   getHighlighter: () => Promise.resolve(null),
+  highlightCode: () => Promise.resolve(null),
   guessLangFromPath: () => 'text',
+  guessPreviewLang: () => 'text',
 }))
 vi.mock('@/plugins/file-download', () => ({ enqueueDownload: vi.fn() }))
 vi.mock('@/utils/open-link', () => ({ openLink: vi.fn() }))
@@ -168,8 +170,8 @@ describe('TaskAttachmentPreview', () => {
     fireEvent.click(await screen.findByRole('button', { name: '下载图片' }))
     await waitFor(() =>
       expect(mockEnqueueDownload).toHaveBeenLastCalledWith({
-        url: 'https://server.test/api/attachment/3.bin?name=photo.bin&download=1',
-        filename: 'photo.bin',
+        url: 'https://server.test/api/attachment/3.bin?name=photo.png&download=1',
+        filename: 'photo.png',
       }),
     )
   })

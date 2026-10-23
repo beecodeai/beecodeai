@@ -56,7 +56,15 @@ describe('file resource URLs', () => {
   })
 
   it('uses the Markdown label with the canonical ref extension and leaves empty names to Server fallback', () => {
-    expect(withExtensionFallback('报告', 'mention://attachment/2.bin')).toBe('报告.bin')
+    // bin 是“没有可用扩展名”的存储占位，不再拼给用户；大小写不敏感
+    expect(withExtensionFallback('报告', 'mention://attachment/2.bin')).toBe('报告')
+    expect(withExtensionFallback('Dockerfile', 'mention://attachment/2.bin')).toBe('Dockerfile')
+    expect(withExtensionFallback('.env', 'mention://attachment/2.bin')).toBe('.env')
+    expect(withExtensionFallback('file.bin', 'mention://attachment/2.bin')).toBe('file.bin')
+    expect(withExtensionFallback('Dockerfile', 'mention://attachment/2.BIN')).toBe('Dockerfile')
+    expect(withExtensionFallback('Dockerfile', 'mention://workfile/12/345.bin')).toBe('Dockerfile')
+    expect(withExtensionFallback('run.bat', 'mention://workfile/12/345.bat')).toBe('run.bat')
+    expect(withExtensionFallback('run.bat', 'mention://workfile/12/345.bin')).toBe('run.bat')
     expect(withExtensionFallback('报告.txt', 'mention://workfile/12/345.md')).toBe('报告.md')
     expect(withExtensionFallback('archive.tar.gz', 'mention://workfile/12/345.gz')).toBe(
       'archive.tar.gz',

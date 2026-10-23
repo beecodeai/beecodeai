@@ -50,6 +50,15 @@ describe('resolveFileContentType', () => {
     },
   )
 
+  it.each(['deploy', 'run', 'install', 'Dockerfile', 'Makefile'])(
+    'does not treat extensionless name %s as an extension',
+    async (filename) => {
+      const path = await fixture('#!/bin/sh\necho hello\n')
+      expect(resolveKnownContentType(filename)).toBeUndefined()
+      await expect(resolveFileContentType(filename, path)).resolves.toBe('text/plain')
+    },
+  )
+
   it.each([
     ['file.jsonl', 'application/x-ndjson; charset=utf-8'],
     ['file.ndjson', 'application/x-ndjson; charset=utf-8'],
@@ -62,8 +71,22 @@ describe('resolveFileContentType', () => {
     ['file.diff', 'text/x-diff; charset=utf-8'],
     ['file.patch', 'text/x-patch; charset=utf-8'],
     ['file.rs', 'text/x-rust; charset=utf-8'],
+    ['file.bat', 'text/plain; charset=utf-8'],
+    ['file.dart', 'text/plain; charset=utf-8'],
+    ['file.pl', 'text/plain; charset=utf-8'],
+    ['file.pm', 'text/plain; charset=utf-8'],
+    ['file.tex', 'text/plain; charset=utf-8'],
+    ['file.tcl', 'text/plain; charset=utf-8'],
+    ['file.scm', 'text/plain; charset=utf-8'],
+    ['file.dtd', 'text/plain; charset=utf-8'],
+    ['file.srt', 'text/plain; charset=utf-8'],
   ])('resolves expanded extension %s from the override table', (filename, expected) => {
     expect(resolveKnownContentType(filename)).toBe(expected)
+  })
+
+  it('keeps C headers and Windows binaries on their standard types', () => {
+    expect(resolveKnownContentType('main.h')).toBe('text/x-c; charset=utf-8')
+    expect(resolveKnownContentType('setup.exe')).toBe('application/x-msdos-program')
   })
 
   it('treats unknown content containing a null byte as binary', async () => {
@@ -105,6 +128,15 @@ describe('resolveKnownContentType', () => {
   it('returns undefined for unknown extensions instead of guessing', () => {
     expect(resolveKnownContentType('noext')).toBeUndefined()
     expect(resolveKnownContentType('file.definitely-unknown')).toBeUndefined()
+    // deployment 脚本的名字在 mime-types 里恰好是别的格式的扩展名，不能被当成扩展名
+    expect(resolveKnownContentType('deploy')).toBeUndefined()
+    expect(resolveKnownContentType('run')).toBeUndefined()
+    expect(resolveKnownContentType('install')).toBeUndefined()
+  })
+
+  it('keeps dotfile extensions working', () => {
+    expect(resolveKnownContentType('.env')).toBe('text/x-dotenv; charset=utf-8')
+    expect(resolveKnownContentType('.env.local')).toBeUndefined()
   })
 
   it('never lets a bin-normalised storage extension shadow the original filename', () => {
