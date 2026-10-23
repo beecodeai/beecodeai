@@ -528,17 +528,24 @@ try {
       )
       await art.screenshot(browser, '20-t5-download')
 
-      // 外链（seed 指向本地 webapp URL）→ open_webview，断言标题 + 真实渲染内容
+      // 外链（seed 指向本地 webapp URL）→ open_webview，断言标题 + 真实渲染内容。
+      // seed 的链接 host 跟随验收环境 --host（回环或 LAN/Tailscale），不能写死 127.0.0.1。
+      const linkHost = await browser.execute(() => {
+        const target = Array.from(document.querySelectorAll('a')).find(
+          (anchor) => (anchor.textContent ?? '').trim() === 't5-link',
+        )
+        return target instanceof HTMLAnchorElement ? new URL(target.href).hostname : ''
+      })
       check('T5 外链链接存在', await clickLinkByText('t5-link'))
       await waitButtonText('访问网页')
       check('T5 点击访问网页', await clickButtonByText('访问网页'))
       await sleep(3000)
-      const linkIds = await searchWindows('127.0.0.1')
-      check('T5 open_webview 打开内嵌窗口', linkIds.length > 0, linkIds)
+      const linkIds = await searchWindows(linkHost.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      check('T5 open_webview 打开内嵌窗口', linkIds.length > 0, linkIds + ' :: host=' + linkHost)
       if (linkIds) {
         const linkId = linkIds.split('\n').filter(Boolean)[0]
         const linkTitle = (await sh('xdotool', ['getwindowname', linkId])).trim()
-        check('T5 内嵌窗口标题为链接 host', linkTitle.includes('127.0.0.1'), linkTitle)
+        check('T5 内嵌窗口标题为链接 host', linkTitle.includes(linkHost), linkTitle)
         await sh('import', ['-window', linkId, join(art.dir, '21-t5-link-window.png')])
         check('T5 内嵌窗口渲染了内容', await hasContent(join(art.dir, '21-t5-link-window.png')))
       }
