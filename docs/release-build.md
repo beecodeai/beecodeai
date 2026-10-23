@@ -18,6 +18,8 @@ npm --prefix deploy/acceptance ci
 node deploy/build-all.mjs --deployment <代号>
 ```
 
+Windows 桌面打包用的 Velopack `vpk` 版本跟随 `daemon/desktop/src-tauri/Cargo.toml` 的 `velopack` 精确 pin，不另存一份版本号；构建时按 `BEECODEAI_VPK` → 仓库内 `daemon/desktop/.toolchain/vpk` → `PATH` 解析，都没找到就按该版本自动 `dotnet tool install` 到 `.toolchain/vpk`（需要 dotnet 与 NuGet 访问）。自动安装失败会明确报错并给出可复制命令，不会降级到其它版本。
+
 发布/验收入口 `build-all.mjs`、`build-desktop.mjs` 要求工作区干净（无未提交的跟踪文件改动），脏工作区直接失败并列出改动，避免制品 metadata 记录 base commit、验收证据无法对应最终提交；本地 POC 需带未提交改动时可加 `--allow-dirty`。`build-daemon.mjs`、`build-app.mjs`、`build-server.mjs` 不受此限制。
 
 演示等不需要 Windows 首次安装器的场景，构建与打包两步都加 `--skip-windows-desktop`：跳过 Windows 桌面安装器（Velopack Setup）与 `windows-x64-setup` target，保留 `windows-x64` 裸 daemon（已装 Windows 机器的 hostSync 就地升级不受影响）。不带参数时企业包行为不变。
@@ -108,7 +110,7 @@ Server 镜像发布后检查入口 HTML、静态资源和 Server Public URL 配�
 
 ## Daemon 安装
 
-Windows Setup 必须在固定工具链构建机上生成：cargo-xwin 镜像 `ghcr.io/rust-cross/cargo-xwin@sha256:9856b895265d4966f212228ba64802cf89337e2a2a537aa2533c1b8784cbc81b`（rustc/cargo 1.89.0、cargo-xwin 0.23.1、Clang 19.1.7）与 Velopack vpk 1.3.39-g8d2844f（dotnet tool，安装到仓库内 .toolchain/vpk/，`BEECODEAI_VPK` 可覆盖）；构建脚本会拒绝版本漂移，并把工具链记录写入 Windows Desktop audit（vpkVersion、stage、feed）。`vpk pack` 的 `--packVersion` 可用 `--pack-version <x.y.z>` 或 `BEECODEAI_PACK_VERSION` 覆盖（缺省由 buildId 单调映射），用于产出 A/B 两个 feed 做升级验收。正式入口使用 `cargo-xwin` runner 交叉构建 MSVC target。验收机不安装这些开发工具，只运行生成的 Setup。
+Windows Setup 必须在固定工具链构建机上生成：cargo-xwin 镜像 `ghcr.io/rust-cross/cargo-xwin@sha256:9856b895265d4966f212228ba64802cf89337e2a2a537aa2533c1b8784cbc81b`（rustc/cargo 1.89.0、cargo-xwin 0.23.1、Clang 19.1.7）与 Velopack vpk（dotnet tool；版本跟随 `src-tauri/Cargo.toml` 的 `velopack` 精确 pin，解析顺序 `BEECODEAI_VPK` → 仓库内 `.toolchain/vpk` → `PATH`，缺失时自动安装同一版本到 `.toolchain/vpk`）；构建脚本会拒绝版本漂移，并把工具链记录写入 Windows Desktop audit（vpkVersion、stage、feed）。`vpk pack` 的 `--packVersion` 可用 `--pack-version <x.y.z>` 或 `BEECODEAI_PACK_VERSION` 覆盖（缺省由 buildId 单调映射），用于产出 A/B 两个 feed 做升级验收。正式入口使用 `cargo-xwin` runner 交叉构建 MSVC target。验收机不安装这些开发工具，只运行生成的 Setup。
 
 Linux/macOS 解压对应平台压缩包后执行；Windows 首次安装运行 `beecodeai-windows-x64-setup.exe`（界面下载保存为 `艺爪编程安装程序-<buildId>.exe`），已装机器升级由 hostSync 使用 `beecodeai-windows-x64.exe`。
 
