@@ -72,7 +72,7 @@ node daemon/desktop/tests/gui/run.mjs
   ① 剪贴板：About 点击复制 build id → `xclip` 读回一致；
   ② 诊断导出：真实点击 → 真实文件含注入标记；
   ③ 附件下载：seed 的 `.zip` 附件链接 → action sheet「下载」→ 等固定最终路径 `t5-download.zip`，内容与 fixture 一致且无 `.part` 残留（走 `download_file`）；
-  ④ 内嵌外链：seed 指向本地 webapp 的 markdown 链接 → action sheet「访问网页」→ 找到 link 窗口，断言标题为 host 且窗口渲染了内容（`convert` 灰度均值非纯白）；
+  ④ 内嵌外链：seed 指向本地 webapp 的 markdown 链接 → action sheet「访问网页」→ 找到 link 窗口，断言标题为 host 且窗口渲染了内容（`convert` 灰度标准差 > 0.002）；
   ⑤ 图片附件预览：seed 为 64×64 可见图，断言 `img[alt=t5-preview].naturalWidth > 1`；
   ⑥ PDF 导出：点 `.md` 附件 → 预览 → 导出 PDF → 断言原生 GTK 打印对话框出现（锚定 `^打印$`/`^Print$`）→ Escape 关闭后无未处理错误；
   ⑦ 系统浏览器：`open_external` IPC → 断言出现新的 Chrome/Firefox 窗口；
