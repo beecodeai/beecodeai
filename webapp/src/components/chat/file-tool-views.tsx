@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AttachmentPreviewDialog } from '@/components/attachment-preview/attachment-preview-dialog'
 import type { AttachmentPreviewTarget } from '@/components/attachment-preview/types'
 import { useClipboard } from '@/hooks/use-clipboard'
-import { getHighlighter, guessLangFromPath, SHIKI_MAX_INPUT_LENGTH } from '@/lib/shiki'
+import { guessLangFromPath, highlightCode } from '@/lib/shiki'
 import { cn } from '@/lib/utils'
 import { generateUnifiedDiff } from '@/utils/line-diff'
 import {
@@ -38,17 +38,10 @@ export function ShikiCodeBlock({ code, lang, filename, className }: ShikiCodeBlo
 
   useEffect(() => {
     mountedRef.current = true
-    // 超长内容不做高亮：Shiki 会生成几十 MB HTML 并长时间占用主线程。
-    if (code.length > SHIKI_MAX_INPUT_LENGTH) {
-      setHtml('')
-      return
-    }
-    getHighlighter()
-      .then((hl) => {
-        if (!mountedRef.current) return
-        const resolved = hl.getLoadedLanguages().includes(lang) ? lang : 'text'
-        const result = hl.codeToHtml(code, { lang: resolved, theme: 'github-light' })
-        if (mountedRef.current) setHtml(result)
+    // 超长内容不做高亮：highlightCode 返回 null，由纯文本分支渲染。
+    highlightCode(code, lang)
+      .then((result) => {
+        if (mountedRef.current) setHtml(result ?? '')
       })
       .catch((e) => {
         console.warn('[FileToolViews] highlighter failed:', e)

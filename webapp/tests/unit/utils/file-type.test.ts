@@ -50,6 +50,12 @@ describe('dispositionForMediaType', () => {
     expect(dispositionForMediaType('application/x-ndjson')).toBe('text')
   })
 
+  it('未列入白名单的 application 文本类型仍走外部（bat 在 Server 按扩展名修正）', () => {
+    expect(dispositionForMediaType('application/x-msdownload')).toBe('external')
+    expect(dispositionForMediaType('application/vnd.dart')).toBe('external')
+    expect(dispositionForMediaType('application/x-perl')).toBe('external')
+  })
+
   it('带 +json/+xml 后缀的类型进入文本预览', () => {
     expect(dispositionForMediaType('application/problem+json')).toBe('text')
     expect(dispositionForMediaType('application/atom+xml')).toBe('text')

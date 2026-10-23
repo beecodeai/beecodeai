@@ -19,7 +19,9 @@ vi.mock('@/utils/open-link', async (importOriginal) => ({
 vi.mock('@/lib/shiki', () => ({
   SHIKI_MAX_INPUT_LENGTH: 100 * 1024,
   getHighlighter: () => Promise.resolve(null),
+  highlightCode: () => Promise.resolve(null),
   guessLangFromPath: () => 'text',
+  guessPreviewLang: () => 'text',
   resolveLang: (lang: string) => lang,
 }))
 const { mockCopy, mockCreateAccessUrl, mockRenderMermaid, resolveLinks } = vi.hoisted(() => ({
@@ -104,11 +106,11 @@ describe('MarkdownContent central Attachment links', () => {
     )
     expect(screen.getByText('报告.pdf')).toHaveAttribute(
       'href',
-      'https://server.test/api/attachment/1.bin?name=%E6%8A%A5%E5%91%8A.bin',
+      'https://server.test/api/attachment/1.bin?name=%E6%8A%A5%E5%91%8A.pdf',
     )
     expect(screen.getByAltText('图片.png')).toHaveAttribute(
       'src',
-      'https://server.test/api/attachment/2.bin?name=%E5%9B%BE%E7%89%87.bin',
+      'https://server.test/api/attachment/2.bin?name=%E5%9B%BE%E7%89%87.png',
     )
   })
 
