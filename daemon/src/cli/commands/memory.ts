@@ -229,7 +229,7 @@ export function registerMemoryCommands(program: Command, services: CliCommandSer
   // memory restore
   memory
     .command('restore')
-    .description('恢复一条被软删的已生效记忆（用户 / 特权 Agent）')
+    .description('恢复一条被软删的已生效记忆（用户 / 智能体；智能体只能恢复容量淘汰的条目）')
     .argument('<id>', '记忆条目 ID', parsePositiveId)
     .action(
       withErrorHandling(async (id: number) => {

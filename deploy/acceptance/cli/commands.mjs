@@ -22,6 +22,7 @@ import { readRuntimeInfoWithConvergence } from '../verifier/runtime-info.mjs'
 import { runRuntimeSuite } from '../verifier/runtime-suite.mjs'
 
 const execFileAsync = promisify(execFile)
+const repositoryRoot = fileURLToPath(new URL('../../../', import.meta.url))
 
 function assertRevision(value) {
   if (!/^[0-9a-f]{40}$/u.test(value)) throw new Error('Verifier revision is invalid')
@@ -33,10 +34,19 @@ export async function resolveVerifierRevision({
   readBundleInfo = async () =>
     JSON.parse(await readFile(new URL('../build-info.json', import.meta.url), 'utf8')),
   readGitRevision = async () => {
-    const { stdout } = await execFileAsync('git', ['rev-parse', 'HEAD'], {
-      cwd: new URL('../../../', import.meta.url),
-    })
+    const { stdout } = await execFileAsync('git', ['rev-parse', 'HEAD'], { cwd: repositoryRoot })
     return stdout.trim()
+  },
+  // 与发布守卫 deploy/build-products.mjs 同一判据：工作区相对 HEAD 有任何非忽略改动
+  // （含未跟踪文件）就算脏。未跟踪文件也可能进入被测代码，例如 server/drizzle 下新增的
+  // 迁移 SQL 会在 Server 启动时被读取执行。gitignore 的构建产物不算。
+  readGitStatus = async () => {
+    const { stdout } = await execFileAsync(
+      'git',
+      ['status', '--porcelain', '--untracked-files=normal'],
+      { cwd: repositoryRoot },
+    )
+    return stdout
   },
 } = {}) {
   if (environment.BEECODEAI_VERIFIER_REVISION) {
@@ -51,7 +61,8 @@ export async function resolveVerifierRevision({
   } catch (error) {
     if (error?.code !== 'ENOENT') throw error
   }
-  return assertRevision(await readGitRevision())
+  const revision = assertRevision(await readGitRevision())
+  return (await readGitStatus()).trim() !== '' ? `${revision}-dirty` : revision
 }
 
 async function verifierRevision() {
@@ -100,7 +111,7 @@ export function assertFormalTargetComputer(manifest, { computer, health, status 
   }
 }
 
-async function runVerifier(options, manifest, runtimeClient) {
+async function runVerifier(options, manifest, runtimeClient, resolvedRevision) {
   const providerConfig = await loadProviderConfig(options.envFile, options.runtimeType)
   const client =
     runtimeClient ??
@@ -111,7 +122,7 @@ async function runVerifier(options, manifest, runtimeClient) {
   if (typeof client.token !== 'string' || client.token.length === 0) {
     throw new Error('auth/login returned no Human Session token')
   }
-  const revision = await verifierRevision()
+  const revision = resolvedRevision ?? (await verifierRevision())
   assertTargetRevision(manifest.target, revision)
   return await runRuntimeSuite({
     client,
@@ -137,6 +148,9 @@ export async function verifyCommand(options) {
 }
 
 export async function runLocalCommand(options) {
+  // 在启动环境（含产品构建）之前快照工作区：revision 描述本轮开始时的代码，
+  // 也避免本轮构建产物被误判成脏。
+  const revision = await verifierRevision()
   const environment = await startLocalAcceptanceEnvironment(
     parseEnvironmentArguments(options.environmentArgs),
   )
@@ -161,6 +175,7 @@ export async function runLocalCommand(options) {
           serverUrl: environment.network.serverUrl,
           token: environment.humanToken,
         }),
+        revision,
       ),
       environment.unexpectedExit,
     ])

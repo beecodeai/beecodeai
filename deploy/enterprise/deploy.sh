@@ -3,17 +3,18 @@
 #
 # Runs from the root of an enterprise offline package that contains:
 #   server.docker, images/postgres17.docker, images/meilisearch.docker,
-#   server-artifacts/<buildId>/, SHA256SUMS (optional)
+#   server-artifacts/<buildId>/, docker-install, SHA256SUMS (optional)
 #
 # By default it loads the bundled images without pulling, starts PostgreSQL 17,
 # Meilisearch and the Server with Docker Compose, publishes the bundled
 # daemon/APK artifacts read-only under /dl, and reuses the existing data
-# volumes on every later run.
+# volumes on every later run. If Docker Engine + Compose v2 are not ready it
+# runs the bundled docker-install (Ubuntu only, Aliyun Docker CE mirror).
 #
 #   deploy.sh [install|upgrade|status|uninstall]
 #     --deployment <name>    default: default
 #     --port <port>          default: 9630
-#     --public-url <URL>     default: auto-detect the Tailscale primary IP
+#     --public-url <URL>     default: auto-detect the Tailscale MagicDNS name
 #     --data-dir <path>      default: <install user HOME>/deploy/beecodeai-<deployment>
 #     --skip-meilisearch
 #     --with-gitea                also install Gitea + runner (bundled PostgreSQL, http only)
@@ -73,7 +74,7 @@ fail() {
 ensure_backup_status_dir() {
   install -d -m 0755 "$BACKUP_STATUS_DIR"
 }
-usage() { sed -n '2,24p' "$0" | sed 's/^# *//'; }
+usage() { sed -n '2,26p' "$0" | sed 's/^# *//'; }
 
 ACTION=""
 DEPLOYMENT="default"
@@ -261,8 +262,6 @@ user_home() {
   printf '%s' "$home"
 }
 
-is_ipv4() { [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]; }
-
 is_canonical_build_id() {
   local id="$1" datepart normalized
   [[ "$id" =~ ^[0-9]{14}-[0-9a-f]{12}$ ]] || return 1
@@ -435,19 +434,33 @@ dependency_summary() {
   fi
 }
 
-detect_public_ip() {
-  local ip=""
-  if command -v tailscale >/dev/null 2>&1; then
-    ip=$(tailscale ip -4 2>/dev/null | sed -n '1p')
+detect_public_host() {
+  local host=""
+  # PUBLIC_URL 优先 Tailscale MagicDNS 名称；没有 Tailscale 时用默认路由地址，最后用 hostname。
+  host=$(detect_tailscale_dns_name)
+  if [[ -z "$host" ]]; then host=$(detect_default_route_ip); fi
+  if [[ -z "$host" ]] && command -v hostname >/dev/null 2>&1; then
+    host=$(hostname -I 2>/dev/null | awk '{print $1}')
   fi
-  if [[ -z "$ip" ]] && command -v hostname >/dev/null 2>&1; then
-    ip=$(hostname -I 2>/dev/null | awk '{print $1}')
-  fi
-  if [[ -z "$ip" ]] && command -v ip >/dev/null 2>&1; then
-    ip=$(ip -4 route get 1.1.1.1 2>/dev/null |
-      awk '{for (i = 1; i <= NF; i++) if ($i == "src") print $(i + 1)}' | sed -n '1p')
-  fi
-  printf '%s' "$ip"
+  printf '%s' "$host"
+}
+
+detect_default_route_ip() {
+  command -v ip >/dev/null 2>&1 || return 0
+  ip -4 route get 1.1.1.1 2>/dev/null |
+    awk '{for (i = 1; i <= NF; i++) if ($i == "src") print $(i + 1)}' | sed -n '1p'
+}
+
+detect_tailscale_dns_name() {
+  command -v tailscale >/dev/null 2>&1 || return 0
+  # tailscale status --json 是缩进 JSON；Self 在 Peer 之前，第一个 DNSName 就是本机。
+  # 纯 sed，不依赖 jq/python3（干净 Ubuntu 默认没有 jq）。
+  local name
+  name=$(tailscale status --json 2>/dev/null |
+    sed -n 's/.*"DNSName"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p')
+  [[ "$name" == "null" ]] && name=""
+  name="${name%.}"
+  printf '%s' "$name"
 }
 
 port_in_use() {
@@ -463,13 +476,25 @@ port_in_use() {
   fi
 }
 
+docker_ready() {
+  command -v docker >/dev/null 2>&1 || return 1
+  docker info >/dev/null 2>&1 || return 1
+  docker compose version >/dev/null 2>&1 || return 1
+}
+
 preflight() {
   local check_port="$1"
   [[ -n "$check_port" ]] || check_port="check"
   [[ "$(uname -s)" == "Linux" ]] || fail "only Linux is supported (found $(uname -s))"
-  command -v docker >/dev/null 2>&1 || fail "docker is required"
-  docker info >/dev/null 2>&1 || fail "the docker daemon is not reachable"
-  docker compose version >/dev/null 2>&1 || fail "docker compose v2 is required"
+  if ! docker_ready; then
+    if [[ -x "$SCRIPT_DIR/docker-install" ]]; then
+      log "Docker is not ready; installing Docker Engine + Compose v2 (Ubuntu, Aliyun mirror)"
+      "$SCRIPT_DIR/docker-install" || fail "docker-install failed"
+    else
+      fail "docker is required; install Docker Engine + Compose v2 or include docker-install in the package"
+    fi
+  fi
+  docker_ready || fail "docker is not ready after docker-install"
   mkdir -p "$DATA_DIR"
   local avail_kb
   avail_kb=$(df -Pk "$DATA_DIR" | awk 'NR == 2 {print $4}')
@@ -880,6 +905,14 @@ print_summary() {
   log ""
   log "艺爪编程服务器已就绪。"
   log "  Access URL:     $PUBLIC_URL"
+  local default_ip tailscale_name
+  default_ip=$(detect_default_route_ip)
+  tailscale_name=$(detect_tailscale_dns_name)
+  if [[ -n "$tailscale_name" && "$tailscale_name" != "$PUBLIC_HOST" ]]; then
+    log "  Tailscale URL:  http://$tailscale_name:$PORT"
+  elif [[ -n "$default_ip" && "$default_ip" != "$PUBLIC_HOST" ]]; then
+    log "  LAN URL:        http://$default_ip:$PORT"
+  fi
   if [[ "$show_bootstrap" == "1" ]]; then
     log "  Bootstrap code: $BOOTSTRAP_CODE"
   fi
@@ -1149,7 +1182,6 @@ do_upgrade() {
   if [[ "$WITH_GITEA" == "1" && -z "$GITEA_ADMIN_PASSWORD" ]]; then
     fail "Gitea is enabled but not initialized; install a fresh deployment with --with-gitea"
   fi
-  write_state
   write_compose
   ensure_attachment_volume
   ensure_backup_status_dir
@@ -1170,6 +1202,7 @@ do_upgrade() {
     ensure_gitea_initialized
     start_gitea_runner
   fi
+  write_state
   log "Upgraded to $SERVER_BUILD_ID"
   if [[ "$port_changed" == "1" ]]; then
     log "Server now listens on port $PORT"
@@ -1329,19 +1362,18 @@ if [[ -n "$EXTERNAL_NETWORK" && ! "$EXTERNAL_NETWORK" =~ ^[A-Za-z0-9][A-Za-z0-9_
 fi
 
 if [[ -z "$PUBLIC_URL" ]]; then
-  detected_ip=$(detect_public_ip)
-  [[ -n "$detected_ip" ]] ||
-    fail "cannot auto-detect a public IP; pass --public-url http://<host>:$PORT"
-  PUBLIC_URL="http://$detected_ip:$PORT"
+  detected_host=$(detect_public_host)
+  [[ -n "$detected_host" ]] ||
+    fail "cannot auto-detect a public host; pass --public-url http://<host>:$PORT"
+  PUBLIC_URL="http://$detected_host:$PORT"
 fi
 [[ "$PUBLIC_URL" =~ $PUBLIC_URL_PATTERN ]] || fail "invalid public URL '$PUBLIC_URL'"
 PUBLIC_HOST=$(printf '%s' "$PUBLIC_URL" | sed -E 's#^https?://##')
 PUBLIC_HOST=$(printf '%s' "$PUBLIC_HOST" | sed -E 's#[/:].*##')
-if is_ipv4 "$PUBLIC_HOST"; then
-  BIND_IP="$PUBLIC_HOST"
-else
-  BIND_IP="0.0.0.0"
-fi
+# Listen on all interfaces: a one-command install cannot know which address
+# clients will use, and binding a single IP breaks when the address changes.
+# Restrict exposure with the firewall or a reverse proxy instead.
+BIND_IP="0.0.0.0"
 if [[ "$WITH_GITEA" == "1" ]]; then
   if [[ "$PUBLIC_URL" == https://* ]]; then
     fail "--with-gitea currently requires an http public URL; use git/install-git.sh behind your TLS reverse proxy"
