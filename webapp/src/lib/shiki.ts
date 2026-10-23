@@ -189,7 +189,7 @@ export function guessLangFromPath(filePath: string): string {
   const base = filePath.split(/[\\/]/).pop() ?? filePath
   const lower = base.toLowerCase()
 
-  // 链接文字会把下划线规范成连字符（sshd_config → sshd-config），精确名匹配时还原一次。
+  // 修复前写入的消息把下划线规范成了连字符（sshd_config → sshd-config）；历史内容精确名匹配时还原一次。
   const exact = FILENAME_LANGS[lower] ?? FILENAME_LANGS[lower.replace(/-/g, '_')]
   if (exact) return exact
 
