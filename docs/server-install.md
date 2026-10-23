@@ -2,31 +2,18 @@
 
 适用：企业私有化 / 自托管 Server，Linux + Docker。完整手册见 [enterprise-runbook.md](./enterprise-runbook.md)。
 
-## 两种路径
+## 三种路径
 
 | 用户 | 当前方式 |
 |---|---|
-| 免费开源用户 | 源码构建（见下）；公共镜像的一行命令待发布 |
+| 免费开源用户 | **正式安装待发布**：公共镜像与公开仓库里的 Server 代码就绪后，这里给出一行安装命令。当前不要照搬仓库根 `compose.yaml` 上线（它是本地试用）。 |
 | 企业私有化 | 离线包 `sudo ./deploy.sh`（Ubuntu 上自动装 Docker，见下） |
-
-## 免费开源版（当前：源码构建）
-
-```bash
-# 安装
-git clone <仓库地址> && cd beecodeai
-docker compose up -d --build
-
-# 升级
-cd beecodeai && git pull && docker compose up -d --build
-```
-
-- 版本 = 构建出的镜像 tag；migration 随 Server 启动自动执行。
-- 公共镜像发布后，这里换成一行安装/升级命令。
+| 内部/开发（有源码访问权） | 源码构建预览（见文末；不是免费用户的正式安装） |
 
 ## 企业私有化：前置
 
 - Ubuntu 主机（包内 `docker-install` 只支持 Ubuntu；其它发行版请先自行安装 Docker Engine + Compose v2）。
-- 能访问 `mirrors.aliyun.com`（自动装 Docker 用）；完全离线的主机请先预装 Docker。
+- 能访问 `mirrors.aliyun.com`（自动装 Docker 用）；已预装 Docker 的主机不需要联网。
 - 端口 9630 空闲；客户端设备能访问 Server。
 - 数据目录所在分区剩余不少于 2 GiB。
 
@@ -38,6 +25,7 @@ sudo ./deploy.sh
 ```
 
 - 没装 Docker 时自动调用包内 `docker-install`（阿里云 Docker CE 镜像）；
+- **离线镜像**：包内 `server.docker` 与 `images/*.docker` 由 `deploy.sh` 自动 `docker load`；Compose 使用 `pull_policy: never`，**不会联网拉镜像**。只有 Docker 引擎本身未安装时，才需要访问 `mirrors.aliyun.com`。
 - 自动生成数据库口令、主密钥与 bootstrap code，起 PostgreSQL、Meilisearch、Server，并执行 migration；
 - 结束会打印：
   - `Access URL`（优先 Tailscale MagicDNS 名称）
@@ -89,6 +77,21 @@ sudo docker compose -f ~/deploy/beecodeai-<代号>/docker-compose.yaml up -d
 | 防火墙 | 放行 9630；对外生产用 TLS 反代或 Tailscale/WireGuard |
 | 首装失败 | 重跑同一条命令；数据目录脏了按报错提示清理 |
 
+## 内部/开发预览（不是免费用户的正式安装）
+
+> 仅限有源码访问权的人做开发/联调。公共仓库 `guyskk/beecodeai` 当前只有 daemon/webapp，没有 Server 代码与 `compose.yaml`，免费用户拿不到；不要把它当正式安装推荐给用户。
+>
+> 仓库根 `compose.yaml` 是**本地试用**：DB 口令与主密钥写死、buildId 是占位值、不含 Meilisearch（搜索需另配）。上线前必须替换口令/主密钥、使用真实 buildId、按需配置 Meilisearch。
+
+```bash
+# 本地/开发预览（不是生产安装）
+git clone <仓库地址> && cd beecodeai
+docker compose up -d --build
+
+# 升级
+cd beecodeai && git pull && docker compose up -d --build
+```
+
 ## 在线安装（公共镜像，待发布）
 
-公共镜像发布后，这里会给出网页一行安装命令；当前请使用上面的源码构建或离线包方式。
+公共镜像发布后，这里会给出网页一行安装命令；当前免费用户的正式安装待发布，请使用企业离线包或上面的内部/开发预览。
