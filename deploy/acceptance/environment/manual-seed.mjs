@@ -297,7 +297,7 @@ export async function seedManualAcceptance({
 /** 读取环境私有文件并构造三种 Model API 及 DeepSeek Provider 配置。 */
 export async function loadManualProviderConfigs(providerEnvPath) {
   return await Promise.all(
-    ['claude', 'opencode', 'codex', 'deepseekharness'].map((runtimeType) =>
+    ['claude', 'goose', 'codex', 'deepseekharness'].map((runtimeType) =>
       loadProviderConfig(providerEnvPath, runtimeType),
     ),
   )
