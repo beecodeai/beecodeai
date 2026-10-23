@@ -1,10 +1,32 @@
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, test } from 'node:test'
 
-import { VPK_VERSION, packVersionFromBuildId } from './velopack-version.mjs'
+import { readVpkVersion, packVersionFromBuildId } from './velopack-version.mjs'
 
 const script = await readFile(new URL('./build-windows.mjs', import.meta.url), 'utf8')
+
+describe('Velopack vpk version', () => {
+  test('follows the exact velopack dependency pin in Cargo.toml instead of a duplicate constant', async () => {
+    const cargoToml = await readFile(new URL('../src-tauri/Cargo.toml', import.meta.url), 'utf8')
+    const pin = /^\s*velopack\s*=\s*\{[^}]*version\s*=\s*"=([^"]+)"/m.exec(cargoToml)?.[1]
+    assert.ok(pin, 'Cargo.toml must pin velopack to an exact version')
+    assert.equal(readVpkVersion(), pin)
+  })
+
+  test('rejects a dependency without an exact pin', async () => {
+    const file = join(tmpdir(), 'velopack-cargo-' + process.pid + '.toml')
+    const wrong = 'velopack = { version = "1.3.0", optional = true }\n'
+    await writeFile(file, wrong)
+    try {
+      assert.throws(() => readVpkVersion(file), /必须以精确版本/)
+    } finally {
+      await rm(file, { force: true })
+    }
+  })
+})
 
 describe('Velopack packVersion mapping', () => {
   test('maps buildId to a monotonic semver', () => {
@@ -35,10 +57,14 @@ describe('Windows desktop build (Velopack)', () => {
     assert.ok(!script.includes("'--runner'"))
   })
 
-  test('uses vpk pack with the pinned version and no stub', () => {
-    assert.ok(script.includes('const vpk = resolveVpk()'))
-    assert.ok(script.includes("join(root, '.toolchain', 'vpk', 'vpk')"))
+  test('uses vpk pack with the crate-pinned version and no stub', () => {
+    assert.ok(script.includes('const vpkVersion = readVpkVersion()'))
+    assert.ok(script.includes('const vpk = resolveVpk(vpkVersion)'))
+    assert.ok(script.includes("join(root, '.toolchain', 'vpk'"))
     assert.ok(script.includes('BEECODEAI_VPK'))
+    assert.ok(script.includes('pathVpkCandidates'))
+    assert.ok(script.includes("'dotnet'"))
+    assert.ok(script.includes("'tool', 'install', '--tool-path'"))
     for (const flag of [
       "'[win]'",
       "'pack'",
@@ -83,14 +109,13 @@ describe('Windows desktop build (Velopack)', () => {
     assert.ok(script.includes("'beecodeai-windows-x64-setup.exe'"))
     assert.ok(script.includes("'desktop-feed'"))
     assert.ok(script.includes("'releases.win.json'"))
-    assert.ok(script.includes("vpkVersion: VPK_VERSION"))
+    assert.ok(script.includes('  vpkVersion,'))
     assert.ok(script.includes("file: 'beecodeai.exe'"))
     assert.ok(script.includes("file: 'beecodeai-desktop.exe'"))
     assert.ok(script.includes('Buffer.from(buildId)'))
     assert.ok(script.includes('stage: {'))
     assert.ok(script.includes('daemonSeed: seedStage'))
     assert.ok(script.includes('desktop: desktopStage'))
-    assert.ok(VPK_VERSION.length > 0)
   })
 
   test('bakes the deployment into the Tauri identity and build env', () => {

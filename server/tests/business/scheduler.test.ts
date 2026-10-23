@@ -1,13 +1,21 @@
 import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { CommittedChangePublisher } from '../../src/committed-changes.js'
+import { DaemonClient } from '../../src/daemon-client.js'
 import type { ServerDatabase } from '../../src/db/database.js'
 import { GlobalEventPublisher } from '../../src/global-events.js'
 import { triggerRecurringTask } from '../../src/recurring-task.js'
 import { Scheduler } from '../../src/scheduler.js'
+import { SessionCoordinator } from '../../src/session-coordinator.js'
 import { TaskEventPublisher } from '../../src/task-event-publisher.js'
+import {
+  clearTestDaemonEndpoint,
+  createTestDaemonTransport,
+  setTestDaemonEndpoint,
+} from '../fixtures/daemon-transport.js'
 import { type OpenTestDatabase, openTestDatabase } from '../fixtures/postgres.js'
 
 let root: string
@@ -45,6 +53,13 @@ function scheduler() {
     autoFollowUpMs: 100,
     committedChanges,
   })
+}
+async function until(check: () => boolean, timeoutMs = 1_000) {
+  const deadline = Date.now() + timeoutMs
+  while (!check()) {
+    if (Date.now() >= deadline) throw new Error('condition timeout')
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
 }
 async function task(autoFollowUpEnabled: boolean) {
   await target.client.query(
@@ -143,7 +158,92 @@ it('rolls a triggered recurring Task into a new instance when the next occurrenc
     { taskId: nextId, type: 'task_triggered' },
     { taskId: nextId, type: 'agents_updated' },
   ])
-  expect(wakes).toEqual([nextId])
+  expect(wakes).toEqual([1, nextId])
+})
+
+it('delivers stop to the closed source Session and ensure to the new instance', async () => {
+  await target.client.query(
+    `INSERT INTO "tasks" ("id","repoId","title","status","isRecurring","recurrenceRule","dtstart","nextRunAt","lastTriggeredAt","recurringAgentIds","agentIds","executorAgentId","reviewerAgentId","createdAt","updatedAt") VALUES (1,1,'T','open',true,'FREQ=SECONDLY;INTERVAL=10',900000,999999,950000,'[1]'::jsonb,'[1]'::jsonb,1,1,1,1)`,
+  )
+  await target.client.query(
+    `INSERT INTO "sessions" ("id","taskId","agentId","computerId","desiredState","lastStatus","lastStatusAt","createdAt","updatedAt") VALUES (1,1,1,1,'active','idle',1,1,1)`,
+  )
+  await target.syncIdentities()
+
+  const requests: Array<{ path: string; body: Record<string, unknown> }> = []
+  const daemon = createServer(async (request, response) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of request) chunks.push(Buffer.from(chunk))
+    const body = (chunks.length > 0 ? JSON.parse(Buffer.concat(chunks).toString()) : {}) as Record<
+      string,
+      unknown
+    >
+    const path = request.url ?? ''
+    requests.push({ path, body })
+    response.setHeader('content-type', 'application/json')
+    if (path === '/api/daemon/session/stop') {
+      response.end(JSON.stringify({ status: 'stopped' }))
+    } else if (path === '/api/daemon/session/ensure') {
+      response.end(
+        JSON.stringify({ status: 'accepted', lastStatus: 'preparing', disposition: 'started' }),
+      )
+    } else if (path === '/api/daemon/session/eventsAvailable') {
+      response.end(JSON.stringify({ status: 'accepted' }))
+    } else {
+      response.statusCode = 404
+      response.end(JSON.stringify({ code: 'MethodNotFound', message: 'unexpected request' }))
+    }
+  })
+  await new Promise<void>((resolve) => daemon.listen(0, '127.0.0.1', resolve))
+  const address = daemon.address()
+  if (!address || typeof address === 'string') throw new Error('missing daemon address')
+  setTestDaemonEndpoint(1, `http://127.0.0.1:${address.port}`)
+
+  const coordinator = new SessionCoordinator(
+    db.orm,
+    new DaemonClient({ transport: createTestDaemonTransport(db), timeoutMs: 1_000 }),
+    5,
+    20,
+  )
+  const s = new Scheduler(db.orm, {
+    now: () => now,
+    wakeTask: () => undefined,
+    enqueueTask: (id) => coordinator.enqueueTask(id),
+    autoFollowUpMs: 100,
+    committedChanges,
+  })
+  try {
+    await s.tick()
+    const nextId = Number((await target.one('SELECT max("id")::int AS "id" FROM "tasks"'))?.id)
+    await until(
+      () =>
+        requests.some(
+          (request) =>
+            request.path === '/api/daemon/session/stop' &&
+            request.body.sessionId === 1 &&
+            request.body.reason === 'task_lifecycle',
+        ) &&
+        requests.some(
+          (request) =>
+            request.path === '/api/daemon/session/ensure' &&
+            request.body.taskId === nextId &&
+            request.body.agentId === 1,
+        ),
+    )
+    expect(requests).toContainEqual({
+      path: '/api/daemon/session/stop',
+      body: { sessionId: 1, reason: 'task_lifecycle' },
+    })
+    expect(
+      requests.filter(
+        (request) => request.path === '/api/daemon/session/ensure' && request.body.sessionId === 1,
+      ),
+    ).toEqual([])
+  } finally {
+    await coordinator.stop()
+    clearTestDaemonEndpoint(1)
+    await new Promise<void>((resolve) => daemon.close(() => resolve()))
+  }
 })
 
 it('triggers a never-triggered recurring Task in place even when an Agent is already assigned', async () => {
