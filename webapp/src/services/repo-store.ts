@@ -4,7 +4,12 @@
  * 代码库归属团队；列表顺序由服务端契约决定：置顶优先 → 名称 → id。
  */
 import { create } from 'zustand'
-import type { RepoListResponse, RepoResponse, RepoType } from '@/lib/schemas/repos-api.js'
+import type {
+  RepoListResponse,
+  RepoResponse,
+  RepoType,
+  RepoUpdateResponse,
+} from '@/lib/schemas/repos-api.js'
 import { errorText } from '@/lib/sdk'
 import { getClient } from '@/services/agent-client.js'
 import type { StoreRefreshOptions } from '@/services/store-refresh-options.js'
@@ -72,7 +77,7 @@ interface RepoActions {
       initSh?: string | null
       workdirCacheJson?: string | null
     },
-  ) => Promise<void>
+  ) => Promise<RepoUpdateResponse>
   fetchRepo: (id: number, options?: StoreRefreshOptions) => Promise<RepoConfig | undefined>
   /** 全局置顶（团队共享，立即更新内存；返回最新 pinnedAt）。 */
   setPinned: (id: number, pinned: boolean) => Promise<number | null>
@@ -191,6 +196,7 @@ export const useRepoStore = create<RepoState & RepoActions>((set, get) => ({
     })
     const mapped = fromApi(res)
     set((s) => ({ repos: sortRepos(s.repos.map((r) => (r.id === id ? mapped : r))) }))
+    return res
   },
 
   fetchRepo: async (id, options) => {

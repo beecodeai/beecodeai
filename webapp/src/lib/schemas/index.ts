@@ -28,6 +28,7 @@ export type {
   CreateRepoParams,
   RepoListResponse,
   RepoResponse,
+  RepoUpdateResponse,
   UpdateRepoParams,
 } from './repos-api'
 export type { AgentModelOptions } from './runtime-api'

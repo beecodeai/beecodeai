@@ -1,0 +1,83 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { TeamDetail } from '@/pages/teams/detail'
+import { useRepoStore } from '@/services/repo-store'
+import { useTeamStore } from '@/services/team-store'
+
+const { getMock, removeMock } = vi.hoisted(() => ({
+  getMock: vi.fn(),
+  removeMock: vi.fn(),
+}))
+
+vi.mock('@/services/agent-client', () => ({
+  getClient: () => ({
+    team: { get: getMock, delete: removeMock },
+    repo: { list: vi.fn().mockResolvedValue([]) },
+  }),
+}))
+
+function team(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 1,
+    name: '验收团队',
+    description: '示例',
+    ownerUserId: 1,
+    repoCount: 0,
+    openTaskCount: 0,
+    taskCount: 0,
+    memberCount: 1,
+    canGovern: true,
+    owner: { userId: 1, displayName: '负责人', email: null, status: 'active' },
+    members: [],
+    agents: [],
+    createdAt: 1,
+    updatedAt: 1,
+    ...overrides,
+  }
+}
+
+function renderDetail() {
+  return render(
+    <MemoryRouter initialEntries={['/teams/1']}>
+      <Routes>
+        <Route path="/teams/:id" element={<TeamDetail />} />
+      </Routes>
+    </MemoryRouter>,
+  )
+}
+
+describe('TeamDetail 删除入口', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useRepoStore.setState({ repos: [], loading: false, error: null })
+    useTeamStore.setState({ teams: [], loading: false, error: null })
+  })
+
+  it('有代码库时禁用删除并说明原因', async () => {
+    getMock.mockResolvedValue(team({ repoCount: 4, taskCount: 4 }))
+    renderDetail()
+
+    const button = await screen.findByRole('button', { name: '删除团队' })
+    expect(button).toBeDisabled()
+    expect(screen.getByText('仍有 4 个代码库、4 个任务，不能删除')).toBeInTheDocument()
+  })
+
+  it('只有任务时禁用删除并说明任务数', async () => {
+    getMock.mockResolvedValue(team({ taskCount: 4 }))
+    renderDetail()
+
+    const button = await screen.findByRole('button', { name: '删除团队' })
+    expect(button).toBeDisabled()
+    expect(screen.getByText('仍有 4 个任务，不能删除')).toBeInTheDocument()
+  })
+
+  it('没有库和任务时可删除', async () => {
+    getMock.mockResolvedValue(team())
+    renderDetail()
+
+    const button = await screen.findByRole('button', { name: '删除团队' })
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(screen.queryByText(/不能删除/)).not.toBeInTheDocument()
+  })
+})

@@ -45,6 +45,16 @@ export function TeamDetail() {
   }, [id, fetchRepos])
 
   const teamRepos = repos.filter((repo) => repo.teamId === id)
+  // 有库或任务时服务端会拒绝删除；入口直接禁用并说明原因，避免用户点下去才看到错误
+  const deleteBlocked = team !== null && (team.repoCount > 0 || team.taskCount > 0)
+  const deleteBlockedReason = team
+    ? [
+        team.repoCount > 0 ? `${team.repoCount} 个代码库` : '',
+        team.taskCount > 0 ? `${team.taskCount} 个任务` : '',
+      ]
+        .filter(Boolean)
+        .join('、')
+    : ''
 
   async function remove() {
     if (!team || deleting) return
@@ -159,15 +169,22 @@ export function TeamDetail() {
             </div>
 
             {team.canGovern ? (
-              <Button
-                variant="outline"
-                className="w-full text-destructive"
-                disabled={deleting}
-                onClick={() => void remove()}
-              >
-                <Trash2 size={16} className="mr-2" />
-                {deleting ? '删除中…' : '删除团队'}
-              </Button>
+              <div className="space-y-2">
+                <Button
+                  variant="outline"
+                  className="w-full text-destructive"
+                  disabled={deleting || deleteBlocked}
+                  onClick={() => void remove()}
+                >
+                  <Trash2 size={16} className="mr-2" />
+                  {deleting ? '删除中…' : '删除团队'}
+                </Button>
+                {deleteBlocked ? (
+                  <p className="text-center text-[12px] text-muted-foreground">
+                    仍有 {deleteBlockedReason}，不能删除
+                  </p>
+                ) : null}
+              </div>
             ) : null}
           </div>
         )}

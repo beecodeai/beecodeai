@@ -306,6 +306,7 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
   )
   if (matches.length !== 1) throw new Error('Expected exactly one local acceptance Computer')
   const computerId = matches[0].id
+  const computerName = String(matches[0].name)
   const team = await rpc.call('team/create', { name: 'ST-9 真机验收团队' })
   const createdRepo = await rpc.call('repo/create', {
     teamId: team.id,
@@ -349,6 +350,7 @@ export async function createFixture(rpc, { providerBaseUrl, attachmentBytes }) {
   })
   return {
     computerId,
+    computerName,
     repoId,
     teamId: team.id,
     taskId: task.id,
@@ -549,6 +551,11 @@ export function buildVisibleNavigationMatrix(fixture) {
       to: `/computers/${fixture.computerId}`,
     },
     computerList: { role: 'button', name: '返回', to: '/computers' },
+    computerResources: {
+      role: 'button',
+      name: `资源监控 ${fixture.computerName}`,
+      to: `/resources/${fixture.computerId}`,
+    },
     homeFromComputers: { role: 'button', name: '进入首页', to: '/home' },
     taskDetail: {
       role: 'button',
@@ -728,8 +735,11 @@ async function main() {
       .getByText(/在线|运行正常/)
       .first()
       .waitFor({ state: 'visible', timeout: 20_000 })
-    await page.getByText('实时资源').waitFor({ state: 'visible' })
-    await page.getByText('实时资源').scrollIntoViewIfNeeded()
+    // 运行观察信息在独立的资源监控页，不再嵌在电脑详情里
+    await clickVisibleRoute(page, routes.computerList)
+    await clickVisibleRoute(page, routes.computerResources)
+    await page.getByRole('button', { name: '刷新实时资源' }).waitFor({ state: 'visible' })
+    await page.getByText('内存').first().waitFor({ state: 'visible' })
     await capture('03-computer-resource.png')
 
     await clickVisibleRoute(page, routes.computerList)

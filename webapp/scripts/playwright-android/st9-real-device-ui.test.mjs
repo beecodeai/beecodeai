@@ -115,6 +115,7 @@ test('parseLocalAcceptanceReady and driver arguments consume the runner marker',
 test('visible navigation matrix covers every parent route through semantic controls', () => {
   const routes = buildVisibleNavigationMatrix({
     computerId: 'computer-1',
+    computerName: 'Local runtime test computer',
     taskId: 'task-1',
     agentId: 'agent-1',
     teamId: 41,
@@ -125,6 +126,7 @@ test('visible navigation matrix covers every parent route through semantic contr
     {
       computerDetail: '/computers/computer-1',
       computerList: '/computers',
+      computerResources: '/resources/computer-1',
       homeFromComputers: '/home',
       taskDetail: '/home/tasks/task-1',
       taskList: '/home',
@@ -289,6 +291,7 @@ test('createFixture builds isolated business data and preserves attachment bytes
   })
   assert.deepEqual(result, {
     computerId: 'computer-1',
+    computerName: 'Local acceptance computer',
     repoId: 'st9-realdevice',
     teamId: 41,
     taskId: 'task-1',

@@ -84,6 +84,15 @@ export function TeamMembers() {
     )
   }
 
+  // 有库或任务时服务端会拒绝删除；入口直接禁用并说明原因
+  const deleteBlocked = team.repoCount > 0 || team.taskCount > 0
+  const deleteBlockedReason = [
+    team.repoCount > 0 ? `${team.repoCount} 个代码库` : '',
+    team.taskCount > 0 ? `${team.taskCount} 个任务` : '',
+  ]
+    .filter(Boolean)
+    .join('、')
+
   const memberIds = new Set([team.ownerUserId, ...team.members.map((member) => member.userId)])
   const memberCandidates: PickerItem[] = users
     .filter((user) => user.status === 'active' && !memberIds.has(user.id))
@@ -155,21 +164,42 @@ export function TeamMembers() {
                   </span>
                 </span>
                 {team.canGovern ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={pending}
-                    aria-label={`移除成员 ${member.displayName}`}
-                    onClick={() =>
-                      void run(async () => {
-                        const client = getClient()
-                        if (!client) return
-                        await client.team.removeMember({ teamId: id, userId: member.userId })
-                      })
-                    }
-                  >
-                    <Trash2 size={16} />
-                  </Button>
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={pending}
+                      aria-label={`${member.role === 'maintainer' ? '设为成员' : '设为维护者'} ${member.displayName}`}
+                      onClick={() =>
+                        void run(async () => {
+                          const client = getClient()
+                          if (!client) return
+                          await client.team.addMember({
+                            teamId: id,
+                            userId: member.userId,
+                            role: member.role === 'maintainer' ? 'member' : 'maintainer',
+                          })
+                        })
+                      }
+                    >
+                      {member.role === 'maintainer' ? '设为成员' : '设为维护者'}
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={pending}
+                      aria-label={`移除成员 ${member.displayName}`}
+                      onClick={() =>
+                        void run(async () => {
+                          const client = getClient()
+                          if (!client) return
+                          await client.team.removeMember({ teamId: id, userId: member.userId })
+                        })
+                      }
+                    >
+                      <Trash2 size={16} />
+                    </Button>
+                  </>
                 ) : null}
               </div>
             ))
@@ -228,20 +258,27 @@ export function TeamMembers() {
         </div>
 
         {team.canGovern ? (
-          <Button
-            variant="outline"
-            className="w-full text-destructive"
-            disabled={pending}
-            onClick={() =>
-              void run(async () => {
-                await removeTeam(id)
-                navigate('/teams', { replace: true })
-              })
-            }
-          >
-            <Trash2 size={16} className="mr-2" />
-            删除团队
-          </Button>
+          <div className="space-y-2">
+            <Button
+              variant="outline"
+              className="w-full text-destructive"
+              disabled={pending || deleteBlocked}
+              onClick={() =>
+                void run(async () => {
+                  await removeTeam(id)
+                  navigate('/teams', { replace: true })
+                })
+              }
+            >
+              <Trash2 size={16} className="mr-2" />
+              删除团队
+            </Button>
+            {deleteBlocked ? (
+              <p className="text-center text-[12px] text-muted-foreground">
+                仍有 {deleteBlockedReason}，不能删除
+              </p>
+            ) : null}
+          </div>
         ) : null}
       </div>
 

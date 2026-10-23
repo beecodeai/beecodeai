@@ -40,6 +40,16 @@ export interface RepoResponse extends RepoBase {
   workdirCacheJson: string | null
 }
 
+/** repo/update 在改归属时额外返回的迁移影响计数。 */
+export interface RepoUpdateResponse extends RepoResponse {
+  /** 随库迁移的任务数（含已关闭）。 */
+  movedTaskCount: number
+  /** 迁移时该库运行中的会话数。 */
+  activeSessionCount: number
+  /** 已分配智能体中，负责人不在目标团队的人数（按人去重）。 */
+  detachedAgentCount: number
+}
+
 export interface CreateRepoParams {
   teamId: number
   name: string

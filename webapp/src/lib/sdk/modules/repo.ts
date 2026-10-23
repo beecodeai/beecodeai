@@ -8,6 +8,7 @@ import type {
   CreateRepoParams,
   RepoListResponse,
   RepoResponse,
+  RepoUpdateResponse,
   UpdateRepoParams,
 } from '../../schemas/index.js'
 import type { HttpClient } from '../http-transport.js'
@@ -33,7 +34,7 @@ export class RepoModule {
     return this.#http.post('repo/create', { ...params })
   }
 
-  update(params: UpdateRepoParams): Promise<RepoResponse> {
+  update(params: UpdateRepoParams): Promise<RepoUpdateResponse> {
     return this.#http.post('repo/update', { ...params })
   }
 

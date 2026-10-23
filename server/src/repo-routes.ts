@@ -9,7 +9,6 @@ import {
   IdSchema,
   NameSchema,
   stamp as now,
-  numberArray,
   objectNotFound,
   parse,
   type Register,
@@ -497,6 +496,11 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
         .select({ id: tasks.id, title: tasks.title, ownerUserId: tasks.ownerUserId })
         .from(tasks)
         .where(and(eq(tasks.repoId, p.id), eq(tasks.status, 'open')))
+      // 迁移的是该库全部任务（含已关闭）；openTasks 只用于负责人前置校验
+      const [taskCountRow] = await tx
+        .select({ count: sql<number>`count(*)::int` })
+        .from(tasks)
+        .where(eq(tasks.repoId, p.id))
       const missing: Array<{
         id: number
         title: string
@@ -556,7 +560,7 @@ const repoUpdate: RpcHandler = async (ctx, raw) => {
         .where(and(eq(tasks.repoId, p.id), eq(sessions.desiredState, 'active')))
       activeSessionCount = Number(sessionRow?.count ?? 0)
       await tx.update(tasks).set({ teamId: nextTeamId }).where(eq(tasks.repoId, p.id))
-      movedTaskCount = openTasks.length
+      movedTaskCount = Number(taskCountRow?.count ?? 0)
       await enqueueRepoSearchRefresh(tx, p.id, now())
       targetTeamName = await teamNameOf(orm, nextTeamId)
     }

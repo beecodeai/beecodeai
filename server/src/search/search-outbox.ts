@@ -60,14 +60,14 @@ export async function enqueueRepoSearchRefresh(
 ): Promise<void> {
   await tx.execute(sql`
     INSERT INTO "searchOutbox" ("kind","sourceId","availableAt","createdAt")
-    SELECT 'task', t."id", ${at}, ${at}
+    SELECT 'task', t."id", ${at}::bigint, ${at}::bigint
     FROM "tasks" t WHERE t."repoId" = ${repoId}
     UNION ALL
-    SELECT 'event', e."id", ${at}, ${at}
+    SELECT 'event', e."id", ${at}::bigint, ${at}::bigint
     FROM "taskEvents" e JOIN "tasks" t ON t."id" = e."taskId"
     WHERE t."repoId" = ${repoId} AND length(trim(coalesce(e."content", ''))) > 0
     UNION ALL
-    SELECT 'attachment', a."id", ${at}, ${at}
+    SELECT 'attachment', a."id", ${at}::bigint, ${at}::bigint
     FROM "attachments" a JOIN "tasks" t ON t."id" = a."taskId"
     WHERE t."repoId" = ${repoId} AND a."taskId" IS NOT NULL
   `)
