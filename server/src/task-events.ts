@@ -418,22 +418,30 @@ export async function recordTaskEvent(
     recordTaskChange(changes, input.type === 'task_created' ? 'created' : 'updated', updated)
     recordTaskEventChange(changes, event)
   }
-  await planSessionTargetInTransaction(
-    tx,
-    input.taskId,
-    at,
-    input.type === 'task_closed' || input.type === 'task_reopened'
-      ? { endReason: 'task_lifecycle' }
-      : input.type === 'agents_updated' || agentTask
-        ? {
-            endReason:
-              input.type === 'agents_updated'
-                ? (input.endReason ?? 'agent_paused')
-                : 'agent_paused',
-          }
-        : undefined,
-    changes,
-  )
+  // 纯记账事件不触发会话规划（不代表有新工作）：
+  // - tasks_linked：跨任务反链，没有任何 wake 路径；
+  // - 轻回复：reaction 且没有 workflowAction，43590 的“全量广播”只 wake 已有 active 会话。
+  // 特权开关不在此列：Agent 必须知道权限变化，没有会话时要建出来投递。
+  const noSessionPlanning =
+    input.type === 'tasks_linked' ||
+    (input.type === 'reaction' && workflowFields.workflowAction === undefined)
+  if (!noSessionPlanning)
+    await planSessionTargetInTransaction(
+      tx,
+      input.taskId,
+      at,
+      input.type === 'task_closed' || input.type === 'task_reopened'
+        ? { endReason: 'task_lifecycle' }
+        : input.type === 'agents_updated' || agentTask
+          ? {
+              endReason:
+                input.type === 'agents_updated'
+                  ? (input.endReason ?? 'agent_paused')
+                  : 'agent_paused',
+            }
+          : undefined,
+      changes,
+    )
   return event.id
 }
 
