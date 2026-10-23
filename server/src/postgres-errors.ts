@@ -23,6 +23,8 @@ export function mapPostgresError(error: unknown): Error {
       return new RpcError('InvalidParams', '数据约束校验失败')
     case '55P03':
       return new RpcError('ObjectInUse', '数据对象正在使用中')
+    case '40P01':
+      return new RpcError('ObjectInUse', '数据对象发生冲突，请重试')
     default:
       return error instanceof Error ? error : new Error(String(error))
   }
